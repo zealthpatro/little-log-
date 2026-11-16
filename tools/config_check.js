@@ -182,8 +182,9 @@ const CHECKS = [
 
   ['config carries nothing beyond pro, rollout and home', (src) => {
     const { api } = load(src);
+    // layout is validated by tools/sdui_layout_check.js; one that fails it adds no key at all.
     const out = api.cubbyConfigClean({ features: { den: true }, logging: {}, html: '<p>', pro: { launch: 'June', extra: 1 },
-      home: { hide: [], order: {}, layout: 'free' }, rollout: {} });
+      home: { hide: [], order: {}, layout: 'free' }, rollout: {}, layout: { v: 2, html: '<p>' } });
     const wrong = [];
     if (!same(sorted(Object.keys(out)), TOP_KEYS)) wrong.push('top keys ' + Object.keys(out).join(','));
     if (Object.keys(out.pro).some((k) => PRO_KEYS.indexOf(k) < 0)) wrong.push('pro keys ' + Object.keys(out.pro).join(','));
@@ -242,9 +243,9 @@ const MUTATIONS = [
   ['link pattern loosened to any https', 'checkout links', (s) => s.replace(/const CONFIG_URL = [^\n]*;/, 'const CONFIG_URL = /^https:\\/\\//;')],
   ['the dose pill unlocked in the registry', 'locked widgets are exactly', (s) => s.replace("['dose',1]", "['dose',0]")],
   ['the validator stops honouring locks', 'can never be hidden', (s) => s.replace('if(l) locked[id]=1;', 'void l;')],
-  ['a short order list drops the rest', 'never drops', (s) => s.replace('return first.concat(ids.filter(id=>first.indexOf(id)<0));', 'return first.length?first:ids;')],
+  ['a short order list drops the rest', 'never drops', (s) => s.replace('const order=first.concat(ids.filter(id=>first.indexOf(id)<0));', 'const order=first.length?first.slice():ids.slice();')],
   ['taste cap raised to 200', 'taste counts', (s) => s.replace('n>=0 && n<=20', 'n>=0 && n<=200')],
-  ['an extra key passed through', 'nothing beyond', (s) => s.replace('if(seen.length) out.home.order[a]=seen; });\n  return out;', 'if(seen.length) out.home.order[a]=seen; });\n  if(raw.features) out.features=raw.features;\n  return out;')],
+  ['an extra key passed through', 'nothing beyond', (s) => s.replace('  if(layout) out.layout=layout;\n  return out;', '  if(layout) out.layout=layout;\n  if(raw.features) out.features=raw.features;\n  return out;')],
   ['the boot read writes itself back', 'never written back', (s) => s.replace('if(!fromCache){', 'if(true){')],
   ['renderHome builds a widget the registry lacks', 'every widget renderHome', (s) => s.replace('  const slot = a =>', "  w.promo = '';\n  const slot = a =>")],
   ['the launch accessor loses its fallback', 'no document', (s) => s.replace("function proLaunch(){ return ('launch' in CFG.pro) ? CFG.pro.launch : PRO_LAUNCH; }", 'function proLaunch(){ return CFG.pro.launch; }')]

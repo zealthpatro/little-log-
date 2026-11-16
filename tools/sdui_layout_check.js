@@ -1,0 +1,403 @@
+#!/usr/bin/env node
+/* Layer 2 of docs/plans/2026-10-09-ADR-001-sdui.md: config/app may now carry words for the Pro sheet
+ * and one card for home (config.layout). It reaches every phone with no deploy and no review, and a
+ * mistake in it is not loud: a validator that loosens, a card that drifts above a due dose, an offer
+ * that shows during loss holding, a sheet that quietly loses today's words when the document is
+ * missing, none of these fail anything a person would notice on the day. So the contract is written
+ * here and the real code is held to it:
+ *   - no layout, or a broken one, draws exactly today's Pro sheet and no card
+ *   - layout.v must be exactly 1; text is plain (no markup, backticks, backslashes, control
+ *     characters or edge spaces) and capped per slot; apostrophes, quotes and & are allowed because
+ *     every component escapes what it prints
+ *   - the feature list and the card are all or nothing: half a list or half a card never renders
+ *   - glyphs, card icons, tints, views and actions come from closed lists; a read is a slug
+ *   - the server card sits after the alerts whatever home.order says, and only there
+ *   - the card never shows during loss holding or after a pregnancy loss, and "Not now" holds
+ *   - each card action re-checks its own argument when tapped
+ *   - the iPhone app never offers the web checkout (Apple 3.1.1)
+ *
+ * Static: it lifts the config core, the component block, PRO_FEATURES and openPro out of
+ * app/index.html and runs them together in a vm, no browser. The probes are plain text.
+ *
+ *   node tools/sdui_layout_check.js               check the tree
+ *   node tools/sdui_layout_check.js --self-test   first break the source many ways and require each
+ *                                                 break to turn its own check red, then check the tree
+ */
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.join(__dirname, '..');
+const SELF_TEST = process.argv.includes('--self-test');
+
+/* THE SPEC. Written here, not read from the code it checks. */
+const GLYPHS = ['frames', 'heart', 'mic', 'moon', 'palette', 'report', 'sparkle', 'star'];
+const CARD_ICONS = ['bell', 'book', 'heart', 'moon', 'note', 'star', 'sun'];
+const TINTS = ['diaper', 'feed', 'med', 'note', 'preg', 'pump', 'sleep', 'star'];
+const VIEWS = ['album', 'health', 'log'];
+// Today's Pro sheet, word for word, as a parent reads it with no config. A default that drifts is red.
+const TODAY = {
+  intro: 'The essentials, your data and your privacy stay free, always. Pro brings hands-free voice logging, a doctor-ready summary for every visit, and the keepsake studio.',
+  note: 'Every treat comes with a free taste or two, so try before you decide',
+  register: 'Register for Pro',
+  features: [
+    ['🎙️', 'Voice logging & notes', 'Just say it, "fed her 120ml" or a quick note for the circle, and Cubby writes the entry for you. Hands-free for the arms-full, 3am moments.'],
+    ['📄', 'Doctor visit report (PDF)', 'A clean summary to bring to every appointment: recent days, growth, vaccines, medicines, and your pregnancy health log.'],
+    ['🖼️', 'Then & Now + watermark-free', 'Side-by-side keepsakes, and your shares without the "made with Cubby" mark.'],
+    ['🎨', 'The full keepsake studio', 'Every template, font and palette, portrait and story formats, the whole sticker set.'],
+    ['✨', 'Auto-enhance & background cutout', 'One-tap polish and sticker-style cutouts, all on your device.']
+  ],
+  annual: 'Start 7-day free trial · $90 a year',
+  monthly: 'Or pay $9 a month',
+  checkoutNote: 'Cancel anytime in the trial and pay nothing. One plan covers your whole family.'
+};
+const NOW = new Date(2026, 10, 16, 12, 0, 0).getTime();   // pinned to a DAY and an hour: 16 Nov 2026, noon
+const PROBE = `Night feeds, "together" & it's fine`;      // plain text with the characters prose needs
+const CARD = { id: 'night-feeds', icon: 'moon', tint: 'sleep', title: 'Sharing the night feeds',
+  body: `A two-minute read on splitting nights with your partner, and how Cubby shows who did what.`,
+  button: 'Read it', action: 'open.read', arg: 'sharing-night-feeds' };
+const SHEET = { intro: 'Pro is on its way.', note: 'Try every treat first.', register: 'Count me in',
+  annual: 'Start the trial, yearly', monthly: 'Or monthly', checkoutNote: 'Cancel in the trial, pay nothing.',
+  features: [{ icon: 'mic', title: 'Voice notes', sub: 'Say it, Cubby logs it.' }, { icon: 'report', title: 'The doctor report', sub: 'One page for every visit.' }] };
+
+const sorted = (a) => a.slice().sort();
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const decode = (s) => s.replace(/<[^>]*>/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+
+function slice(src, start, end, label) {
+  const i = src.indexOf(start);
+  if (i < 0) throw new Error(`cannot find ${label} (${JSON.stringify(start)}) in app/index.html`);
+  const j = src.indexOf(end, i + start.length);
+  if (j < 0) throw new Error(`cannot find the end of ${label} in app/index.html`);
+  return src.slice(i, j + end.length);
+}
+
+/* Everything layer 2 touches, in one fresh context per load, with recorders for what it calls out to. */
+function load(src, opts) {
+  const o = Object.assign({ loss: false, pregLoss: false, stage: 'baby', pro: false, native: false, seen: [], reads: {}, layout: null, checkoutUrl: '' }, opts || {});
+  const defaults = [
+    slice(src, 'const PRO_CFG = {', '\n};', 'PRO_CFG'),
+    slice(src, 'const PRO_LAUNCH =', ';', 'PRO_LAUNCH'),
+    slice(src, 'const PRO_TASTE=', ';', 'PRO_TASTE')
+  ].join('\n');
+  const core = slice(src, 'const CONFIG_KEY', '\nconst AVATAR_COLORS', 'the remote config core').replace(/\nconst AVATAR_COLORS$/, '');
+  const esc = slice(src, 'function escapeHtml(s){', '\n', 'escapeHtml');
+  const comp = slice(src, 'const UI_ACTIONS=', '/* ---------- HOME ---------- */', 'the component block').replace('/* ---------- HOME ---------- */', '');
+  const feats = slice(src, 'const PRO_FEATURES = [', '\n];', 'PRO_FEATURES');
+  const openPro = slice(src, 'function openPro(lockedFeature, tastedOut, entry){', '\n}\n', 'openPro');
+  const calls = [], sheets = [], anchors = [];
+  const rec = (name) => function () { calls.push([name, Array.from(arguments)]); };
+  const store = {};
+  const ctx = {
+    I: { moon: '<svg data-i="moon"></svg>', star: '<svg data-i="star"></svg>', heart: '<svg data-i="heart"></svg>', note: '<svg data-i="note"></svg>',
+      sun: '<svg data-i="sun"></svg>', bell: '<svg data-i="bell"></svg>', book: '<svg data-i="book"></svg>', chev: '<svg data-i="chev"></svg>' },
+    now: () => NOW,
+    window: { LL: {} },
+    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
+    document: {
+      addEventListener: () => {},
+      body: { appendChild: () => {} },
+      createElement: () => { const a = { click() { anchors.push({ href: a.href, target: a.target, rel: a.rel }); }, remove() {} }; return a; }
+    },
+    hasSeen: (k) => o.seen.indexOf(k) >= 0,
+    markSeen: rec('markSeen'), render: rec('render'), go: rec('go'), openReadCarousel: rec('openReadCarousel'),
+    myLossHolding: () => (o.loss ? { at: 1 } : null), pregAfterLoss: () => o.pregLoss,
+    stageOf: () => o.stage, activeBaby: () => ({ id: 'b1' }),
+    readBySlug: (s) => (Object.prototype.hasOwnProperty.call(o.reads, s) ? o.reads[s] : null),
+    readUrl: (s) => '/articles/' + s + '/',
+    cubbyStep: rec('cubbyStep'), funnelStage: () => 'baby', isPro: () => o.pro, isNativeApp: () => o.native,
+    openSheet: (html) => sheets.push(html), fmtDue: () => ''
+  };
+  vm.createContext(ctx);
+  vm.runInContext([defaults, core, esc, comp, feats, openPro,
+    'this.api = { cubbyConfigClean, cubbyApplyConfig, cubbyLayoutClean, layoutFor, homeOrder, HOME_WIDGETS, serverCard, serverCardGo, openPro, UI_ACTIONS };'].join('\n'), ctx);
+  const api = ctx.api;
+  api.cubbyApplyConfig({ pro: o.checkoutUrl ? { checkoutUrl: o.checkoutUrl } : {}, layout: o.layout }, true);
+  return { api, ctx, calls, sheets, anchors };
+}
+const layout = (extra) => Object.assign({ v: 1 }, extra || {});
+const withCard = (patch) => layout({ homeCard: Object.assign(clone(CARD), patch || {}) });
+
+const CHECKS = [
+  ['no layout, or a broken one, means no layout at all', (src) => {
+    const wrong = [];
+    [undefined, null, 'free', [], 7, {}, { v: 1 }, { v: 1, proSheet: {}, homeCard: {} }, { v: 1, html: '<p>' }].forEach((raw) => {
+      const { api } = load(src, { layout: raw });
+      const out = api.cubbyConfigClean({ layout: raw });
+      if ('layout' in out) wrong.push(JSON.stringify(raw) + ' kept a layout key: ' + JSON.stringify(out.layout));
+      if (api.layoutFor('proSheet') !== null || api.layoutFor('homeCard') !== null) wrong.push(JSON.stringify(raw) + ' left a surface set');
+    });
+    return wrong.length ? wrong : true;
+  }],
+
+  ['a complete layout is kept exactly (the companion: real copy with apostrophes, quotes and & passes)', (src) => {
+    const { api } = load(src);
+    const raw = layout({ proSheet: Object.assign(clone(SHEET), { intro: PROBE }), homeCard: Object.assign(clone(CARD), { title: PROBE, stages: ['baby'], from: '2026-11-01', until: '2026-12-31' }) });
+    const want = { proSheet: raw.proSheet, homeCard: raw.homeCard };
+    const wrong = [];
+    const out = api.cubbyLayoutClean(raw);
+    if (!same(out, want)) wrong.push('the layout cleaner returned ' + JSON.stringify(out));
+    // And through the path the app takes: the whole-document cleaner, then the accessor.
+    const { api: live } = load(src, { layout: raw });
+    if (!same(live.cubbyConfigClean({ layout: raw }).layout, want)) wrong.push('cubbyConfigClean dropped or changed it');
+    if (!same(live.layoutFor('proSheet'), want.proSheet) || !same(live.layoutFor('homeCard'), want.homeCard)) wrong.push('layoutFor does not hand it on');
+    return wrong.length ? wrong : true;
+  }],
+
+  ['layout.v must be exactly 1', (src) => {
+    const { api } = load(src);
+    const wrong = [];
+    [0, 2, '1', 1.5, null, undefined].forEach((v) => {
+      const out = api.cubbyLayoutClean({ v, proSheet: { intro: 'Hello' } });
+      if (out !== null) wrong.push('v=' + JSON.stringify(v) + ' was accepted');
+    });
+    if (!api.cubbyLayoutClean({ v: 1, proSheet: { intro: 'Hello' } })) wrong.push('v=1 was refused');
+    return wrong.length ? wrong : true;
+  }],
+
+  ['a text slot that is not plain text, or too long, is dropped on its own', (src) => {
+    const { api } = load(src);
+    const wrong = [];
+    const caps = { intro: 320, note: 160, register: 40, annual: 60, monthly: 60, checkoutNote: 200 };
+    Object.keys(caps).forEach((k) => {
+      ['<b>x</b>', 'a > b', 'tick `x`', 'back\\slash', 'line\nbreak', 'tab\tx', ' edge', 'edge ', '', 'x'.repeat(caps[k] + 1)].forEach((bad) => {
+        const out = api.cubbyLayoutClean({ v: 1, proSheet: { [k]: bad, note: k === 'note' ? bad : 'Kept' } });
+        const p = (out && out.proSheet) || {};
+        if (k in p && p[k] === bad) wrong.push(k + ' kept ' + JSON.stringify(bad.slice(0, 20)));
+        if (k !== 'note' && p.note !== 'Kept') wrong.push(k + ': a bad slot took its neighbour with it');
+      });
+      const max = 'x'.repeat(caps[k]);
+      const ok = api.cubbyLayoutClean({ v: 1, proSheet: { [k]: max } });
+      if (!ok || !ok.proSheet || ok.proSheet[k] !== max) wrong.push(k + ' refused ' + caps[k] + ' characters, its cap');
+    });
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the feature list is all or nothing, 1 to 6 rows, each a known glyph and two plain strings', (src) => {
+    const { api } = load(src);
+    const wrong = [];
+    const row = (icon, title, sub) => ({ icon, title, sub });
+    const good = [row('mic', 'Voice', 'Say it.')];
+    const bad = [
+      [], new Array(7).fill(row('mic', 'Voice', 'Say it.')),
+      [row('mic', 'Voice', 'Say it.'), row('bomb', 'X', 'Y')],
+      [row('constructor', 'X', 'Y')], [row('__proto__', 'X', 'Y')], [row('toString', 'X', 'Y')],
+      [row('mic', '<b>x</b>', 'Y')], [row('mic', 'X', 'x'.repeat(201))], [row('mic', 'x'.repeat(61), 'Y')],
+      [row('mic', 'Voice', 'Say it.'), 'mic'], 'mic'
+    ];
+    bad.forEach((f) => {
+      const out = api.cubbyLayoutClean({ v: 1, proSheet: { features: f, note: 'Kept' } });
+      if (!out || !out.proSheet || out.proSheet.note !== 'Kept') wrong.push('a bad list took the note with it');
+      else if ('features' in out.proSheet) wrong.push('kept ' + JSON.stringify(f).slice(0, 80));
+    });
+    GLYPHS.forEach((g) => { const out = api.cubbyLayoutClean({ v: 1, proSheet: { features: [row(g, 'T', 'S')] } }); if (!out) wrong.push('refused glyph ' + g); });
+    const six = api.cubbyLayoutClean({ v: 1, proSheet: { features: new Array(6).fill(row('mic', 'T', 'S')) } });
+    if (!six || six.proSheet.features.length !== 6) wrong.push('refused six rows');
+    const extra = api.cubbyLayoutClean({ v: 1, proSheet: { features: [Object.assign(row('mic', 'T', 'S'), { html: '<p>' })] } });
+    if (!extra || 'html' in extra.proSheet.features[0]) wrong.push('carried an extra key in a row');
+    if (!api.cubbyLayoutClean({ v: 1, proSheet: { features: good } })) wrong.push('refused a good one-row list');
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the card is all or nothing: closed icons, tints, actions, views; a read is a slug', (src) => {
+    const { api } = load(src);
+    const wrong = [];
+    const bad = [
+      { id: undefined }, { id: 'Night Feeds' }, { id: 'a--b' }, { id: 'x'.repeat(41) }, { icon: 'chev' }, { icon: '__proto__' }, { icon: 'constructor' },
+      { tint: 'danger' }, { tint: 'line' }, { tint: 'sleep;color:red' }, { title: '<i>x</i>' }, { title: '' }, { title: 'x'.repeat(61) },
+      { body: 'x'.repeat(201) }, { button: 'x'.repeat(33) }, { button: undefined }, { action: 'eval' }, { action: 'pro.checkout.annual' },
+      { action: 'pro.open', arg: 'x' }, { action: 'open.view', arg: 'home' }, { action: 'open.view', arg: 'settings' },
+      { action: 'open.view', arg: '__proto__' }, { action: 'open.read', arg: '../secret' }, { action: 'open.read', arg: 'A-b' },
+      { action: 'open.read', arg: undefined }, { stages: [] }, { stages: ['pregnancy'] }, { stages: ['baby', 'baby'] }, { stages: 'baby' },
+      { from: '16/11/2026' }, { until: 20261231 }
+    ];
+    bad.forEach((patch) => {
+      const raw = withCard(patch); Object.keys(patch).forEach((k) => { if (patch[k] === undefined) delete raw.homeCard[k]; });
+      const out = api.cubbyLayoutClean(raw);
+      if (out && out.homeCard) wrong.push('kept a card with ' + JSON.stringify(patch).slice(0, 60));
+    });
+    CARD_ICONS.forEach((i) => { if (!api.cubbyLayoutClean(withCard({ icon: i }))) wrong.push('refused icon ' + i); });
+    TINTS.forEach((t) => { if (!api.cubbyLayoutClean(withCard({ tint: t }))) wrong.push('refused tint ' + t); });
+    VIEWS.forEach((v) => { if (!api.cubbyLayoutClean(withCard({ action: 'open.view', arg: v }))) wrong.push('refused view ' + v); });
+    const pro = withCard({ action: 'pro.open' }); delete pro.homeCard.arg;
+    if (!api.cubbyLayoutClean(pro)) wrong.push('refused pro.open with no argument');
+    const extra = api.cubbyLayoutClean(withCard({ html: '<p>', onclick: 'x' }));
+    if (!extra || 'html' in extra.homeCard || 'onclick' in extra.homeCard) wrong.push('carried an extra key on the card');
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the server card sits after the alerts, whatever home.order says', (src) => {
+    const wrong = [];
+    const { api: base } = load(src);
+    const ids = base.HOME_WIDGETS.feed.map((w) => w[0]);
+    for (let i = 0; i < ids.length; i++) {
+      // Every placement of 'server' at the front of a configured order, with alerts pushed to the end too.
+      [['server'].concat(ids.slice(0, i)), ids.slice(0, i).concat(['server']), ['server', 'away', 'alerts'], ['alerts'].concat(ids.filter((x) => x !== 'alerts'))].forEach((order) => {
+        const { api } = load(src);
+        api.cubbyApplyConfig({ home: { order: { feed: order } } }, true);
+        const got = api.homeOrder('feed');
+        if (got.indexOf('server') < got.indexOf('alerts')) wrong.push('server above alerts for ' + order.join(','));
+        if (!same(sorted(got), sorted(ids)) || got.length !== ids.length) wrong.push('lost or invented a widget for ' + order.join(','));
+      });
+    }
+    return wrong.length ? [...new Set(wrong)].slice(0, 6) : true;
+  }],
+
+  ['home registers the server card right after the alerts, unlocked, and renderHome builds it', (src) => {
+    const wrong = [];
+    const { api } = load(src);
+    const feed = api.HOME_WIDGETS.feed;
+    const a = feed.findIndex((w) => w[0] === 'alerts'), s = feed.findIndex((w) => w[0] === 'server');
+    if (s !== a + 1) wrong.push('default feed order puts server at ' + s + ', alerts at ' + a);
+    if (s >= 0 && feed[s][1] !== 0) wrong.push('server is locked, so config could never hide a bad card');
+    const fn = slice(src, 'function renderHome(){', '\n}\n', 'renderHome');
+    if (!/w\.server\s*=\s*homeHidden\('server'\)\s*\?\s*''\s*:\s*serverCard\(\)/.test(fn)) wrong.push('renderHome does not build w.server from serverCard()');
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the card draws escaped words and named actions, and stays away when it should', (src) => {
+    const wrong = [];
+    const show = (opts) => load(src, Object.assign({ layout: withCard({ title: PROBE, body: PROBE, button: 'Read "it"' }) }, opts)).api.serverCard();
+    const html = show();
+    if (!html) return ['no card with a valid layout'];
+    if (/"together"|it's|& it/.test(html)) wrong.push('printed a raw quote, apostrophe or ampersand');
+    if (decode(html).indexOf(PROBE) < 0) wrong.push('the title does not read back as typed');
+    if (!/data-act="serverCardGo" data-args="\[&quot;open\.read&quot;,&quot;sharing-night-feeds&quot;\]"/.test(html)) wrong.push('the button does not carry its action and slug as data');
+    if (!/data-act="serverCardDismiss" data-args="\[&quot;night-feeds&quot;\]"/.test(html)) wrong.push('Not now does not carry the card id');
+    if (/\son[a-z]+=/i.test(html)) wrong.push('the card carries an inline handler');
+    if (html.indexOf('<svg data-i="moon"></svg>') < 0 || html.indexOf('background:var(--sleep-soft);color:var(--sleep)') < 0) wrong.push('icon or tint not drawn from the registry');
+    if (!/^<div class="coach">/.test(html)) wrong.push('not the existing .coach card');
+    if (load(src).api.serverCard() !== '') wrong.push('drew a card with no layout');
+    if (show({ loss: true }) !== '') wrong.push('drew a card during loss holding');
+    if (show({ pregLoss: true }) !== '') wrong.push('drew a card after a pregnancy loss');
+    if (show({ seen: ['card_night-feeds'] }) !== '') wrong.push('drew a card she waved away');
+    if (show({ seen: ['card_other-card'] }) === '') wrong.push('another card\'s Not now hid this one');
+    const staged = (stage, stages) => load(src, { stage, layout: withCard({ stages }) }).api.serverCard();
+    if (staged('child', ['baby']) !== '' || staged('baby', ['baby']) === '') wrong.push('stages not honoured');
+    const dated = (from, until) => load(src, { layout: withCard(Object.assign({}, from ? { from } : {}, until ? { until } : {})) }).api.serverCard();
+    if (dated('2026-11-17') !== '' || dated(null, '2026-11-15') !== '') wrong.push('drew a card outside its dates');
+    if (dated('2026-11-16') === '' || dated(null, '2026-11-16') === '') wrong.push('dates exclude their own day');
+    return wrong.length ? wrong : true;
+  }],
+
+  ['each card action re-checks what it was given', (src) => {
+    const wrong = [];
+    const go = (action, arg, reads) => { const L = load(src, { reads: reads || {} }); L.ctx.openPro = function () { L.calls.push(['openPro', Array.from(arguments)]); }; L.api.serverCardGo(action, arg); return { calls: L.calls.map((c) => [c[0], c[1]]), anchors: L.anchors }; };
+    const exact = (v) => JSON.stringify(v, (k, x) => (x === undefined ? '<undefined>' : x));
+    let r = go('pro.open');
+    if (exact(r.calls) !== exact([['openPro', [undefined, undefined, 'other']]])) wrong.push('pro.open made ' + exact(r.calls));
+    VIEWS.forEach((v) => { r = go('open.view', v); if (!same(r.calls, [['go', [v]]])) wrong.push('open.view ' + v + ' made ' + JSON.stringify(r.calls)); });
+    ['home', 'settings', '__proto__', '', 7, null].forEach((v) => { r = go('open.view', v); if (r.calls.length) wrong.push('open.view ' + JSON.stringify(v) + ' went somewhere'); });
+    r = go('open.read', 'sharing-night-feeds', { 'sharing-night-feeds': { s: 'sharing-night-feeds', k: ['a', 'b'] } });
+    if (!same(r.calls, [['openReadCarousel', ['sharing-night-feeds']]])) wrong.push('a quick read did not open its carousel: ' + JSON.stringify(r.calls));
+    r = go('open.read', 'sharing-night-feeds', { 'sharing-night-feeds': { s: 'sharing-night-feeds', k: ['a'] } });
+    if (r.calls.length || !same(r.anchors, [{ href: '/articles/sharing-night-feeds/', target: '_blank', rel: 'noopener' }])) wrong.push('a plain read did not open its article: ' + JSON.stringify(r));
+    ['../secret', 'javascript:x', 'A', 'a--b', '', 'x'.repeat(81), 7].forEach((s) => { r = go('open.read', s); if (r.calls.length || r.anchors.length) wrong.push('open.read ' + JSON.stringify(s).slice(0, 30) + ' opened something'); });
+    ['eval', 'pro.checkout.annual', '__proto__', undefined].forEach((a) => { r = go(a, 'log'); if (r.calls.length || r.anchors.length) wrong.push('action ' + JSON.stringify(a) + ' did something'); });
+    return wrong.length ? wrong : true;
+  }],
+
+  ['with no layout the Pro sheet says exactly what it says today; with one, only the slots change', (src) => {
+    const wrong = [];
+    const sheet = (opts, args) => { const L = load(src, opts); L.api.openPro.apply(null, args || []); return L.sheets[L.sheets.length - 1] || ''; };
+    const plain = decode(sheet());
+    [TODAY.intro, TODAY.note, TODAY.register].concat(TODAY.features.map((f) => f[0] + ' ' + f[1] + ' ' + f[2])).forEach((t) => {
+      if (plain.indexOf(t) < 0) wrong.push('today\'s sheet lost: ' + t.slice(0, 50));
+    });
+    const order = TODAY.features.map((f) => plain.indexOf(f[1]));
+    if (order.some((x, i) => i && x < order[i - 1])) wrong.push('today\'s feature rows changed order');
+    const buy = decode(sheet({ checkoutUrl: 'https://cubby-billing.workers.dev/checkout' }));
+    [TODAY.annual, TODAY.monthly, TODAY.checkoutNote].forEach((t) => { if (buy.indexOf(t) < 0) wrong.push('today\'s checkout lost: ' + t); });
+    const custom = decode(sheet({ layout: layout({ proSheet: clone(SHEET) }) }));
+    [SHEET.intro, SHEET.note, SHEET.register, '🎙️ Voice notes Say it, Cubby logs it.', '📄 The doctor report One page for every visit.'].forEach((t) => {
+      if (custom.indexOf(t) < 0) wrong.push('the layout did not print: ' + t);
+    });
+    if (custom.indexOf(TODAY.features[2][1]) >= 0) wrong.push('a layout feature list was merged with today\'s instead of replacing it');
+    const lead = decode(sheet({ layout: layout({ proSheet: clone(SHEET) }) }, ['voice logging']));
+    if (lead.indexOf('voice logging is a Pro treat.') < 0) wrong.push('the locked-feature lead-in stopped being compiled');
+    const raw = sheet({ layout: layout({ proSheet: { intro: PROBE } }) });
+    if (/"together"|it's|& it/.test(raw)) wrong.push('a layout slot printed raw');
+    const proBuy = decode(sheet({ checkoutUrl: 'https://cubby-billing.workers.dev/checkout', layout: layout({ proSheet: clone(SHEET) }) }));
+    [SHEET.annual, SHEET.monthly, SHEET.checkoutNote].forEach((t) => { if (proBuy.indexOf(t) < 0) wrong.push('the layout did not word checkout: ' + t); });
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the iPhone app never offers the web checkout (Apple 3.1.1)', (src) => {
+    const wrong = [];
+    const html = (native) => { const L = load(src, { native, checkoutUrl: 'https://cubby-billing.workers.dev/checkout' }); L.api.openPro(); return L.sheets[0] || ''; };
+    if (/startProCheckout/.test(html(true))) wrong.push('the native sheet offers checkout');
+    if (!/joinProWaitlist|pro-joined/.test(html(true))) wrong.push('the native sheet lost the register path');
+    if (!/startProCheckout\('annual'\)/.test(html(false))) wrong.push('the web sheet lost checkout (the companion: the matcher can see it)');
+    const fn = slice(src, 'async function startProCheckout(plan){', '\n}\n', 'startProCheckout');
+    if (!/if\(!proCfg\('checkoutUrl'\) \|\| isNativeApp\(\)\)\{ openPro\(undefined,undefined,'rerender'\); return; \}/.test(fn)) wrong.push('startProCheckout does not refuse inside the app');
+    return wrong.length ? wrong : true;
+  }]
+];
+
+function run(src) {
+  return CHECKS.map(([name, fn], i) => {
+    let r;
+    try { r = fn(src); } catch (e) { r = ['threw: ' + e.message]; }
+    return { n: i + 1, name, ok: r === true, detail: r === true ? null : r };
+  });
+}
+
+/* Each break names the numbered check it must turn red. A break whose search text is not in the file
+   exactly once is itself a failure: the source moved, and a self-test that mutates nothing proves nothing. */
+const swap = (from, to) => (s) => (s.split(from).length === 2 ? s.replace(from, () => to) : s);
+const MUTATIONS = [
+  ['an empty layout still counts as one', 1, swap('return Object.keys(out).length ? out : null;', 'return out;')],
+  ['the cleaner drops the layout it validated', 2, swap('  if(layout) out.layout=layout;', '  void layout;')],
+  ['any version is taken', 3, swap('if(!obj(raw) || raw.v!==LAYOUT_V) return null;', 'if(!obj(raw)) return null;')],
+  ['prose may carry markup', 4, swap('const LAYOUT_TEXT = /^[^<>`\\\\\\u0000-\\u001f]+$/;', 'const LAYOUT_TEXT = /^[\\s\\S]+$/;')],
+  ['edge spaces are taken', 4, swap('LAYOUT_TEXT.test(v) && v.trim()===v;', 'LAYOUT_TEXT.test(v);')],
+  ['the intro cap is lifted', 4, swap("[['intro',320]", "[['intro',3200]")],
+  ['one good row is enough for the list', 5, swap('&& s.features.every(f=>obj(f)', '&& s.features.some(f=>obj(f)')],
+  ['the list may run to sixty rows', 5, swap('s.features.length<=6', 's.features.length<=60')],
+  ['a glyph may be inherited', 5, swap('Object.prototype.hasOwnProperty.call(LAYOUT_GLYPHS,f.icon)', '(f.icon in LAYOUT_GLYPHS)')],
+  ['any card icon is taken', 6, swap('LAYOUT_CARD_ICONS.indexOf(c.icon)>=0', 'true')],
+  ['pro.open may carry an argument', 6, swap("c.action==='pro.open' ? c.arg===undefined", "c.action==='pro.open' ? true")],
+  ['Settings becomes a view a card may open', 6, swap("const LAYOUT_VIEWS = ['log','album','health'];", "const LAYOUT_VIEWS = ['log','album','health','settings'];")],
+  ['home.order may put the card above the alerts', 7, swap("if(s>=0 && s<order.indexOf('alerts')){", 'if(false){')],
+  ['the registry lists the card before the alerts', 8, swap("['alerts',1],['server',0]", "['server',0],['alerts',1]")],
+  ['the card is built and never drawn', 8, swap("  w.server = homeHidden('server') ? '' : serverCard();", "  w.server = '';")],
+  ['the card shows during loss holding', 9, swap("if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';", '')],
+  ['Not now stops holding', 9, swap("if(hasSeen('card_'+c.id)) return '';", '')],
+  ['the card title is printed raw', 9, swap('<div class="cm-t">${uiTxt(c.title)}</div>', '<div class="cm-t">${c.title}</div>')],
+  ['the card ignores its dates', 9, swap("if((c.from && today<c.from) || (c.until && today>c.until)) return '';", '')],
+  ['open.view goes anywhere', 10, swap("if(action==='open.view'){ if(LAYOUT_VIEWS.indexOf(arg)>=0) go(arg); return; }", "if(action==='open.view'){ go(arg); return; }")],
+  ['open.read takes any string', 10, swap("if(action==='open.read' && typeof arg==='string' && arg.length<=80 && LAYOUT_SLUG.test(arg)){", "if(action==='open.read'){")],
+  ['the intro default drifts', 11, swap("uiTxt(L.intro||'The essentials, your data", "uiTxt(L.intro||'The basics, your data")],
+  ['a layout feature list is ignored', 11, swap('const feats=(L.features||PRO_FEATURES).map(', 'const feats=(PRO_FEATURES).map(')],
+  ['a layout slot is printed raw', 11, swap("${uiTxt(L.intro||'The essentials", "${(L.intro||'The essentials")],
+  ['the app offers the web checkout again', 12, swap("const canBuy = !!proCfg('checkoutUrl') && !isNativeApp();", "const canBuy = !!proCfg('checkoutUrl');")],
+  ['a deep link reaches checkout in the app', 12, swap("if(!proCfg('checkoutUrl') || isNativeApp()){ openPro(undefined,undefined,'rerender'); return; }", "if(!proCfg('checkoutUrl')){ openPro(undefined,undefined,'rerender'); return; }")]
+];
+
+function selfTest(src) {
+  let good = true;
+  MUTATIONS.forEach(([label, target, mutate]) => {
+    const bent = mutate(src);
+    const applied = bent !== src;
+    const red = applied ? run(bent).filter((r) => !r.ok).map((r) => r.n) : [];
+    const pass = applied && red.includes(target);
+    if (!pass) good = false;
+    console.log(`  self-test ${pass ? 'ok ' : 'BAD'} ${String(target).padStart(2)} ${label}${!applied ? ' (mutation did not apply: the source moved)' : (pass ? '' : ' (check ' + target + ' stayed green)')}`);
+  });
+  return good;
+}
+
+const src = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
+if (SELF_TEST) {
+  console.log('self-test: every break must turn its own check red');
+  if (!selfTest(src)) {
+    console.error('sdui-layout: FAIL, self-test broken; a gate that cannot go red proves nothing');
+    process.exit(1);
+  }
+}
+const results = run(src);
+results.forEach((r) => console.log(`  ${r.ok ? 'ok  ' : 'FAIL'} ${String(r.n).padStart(2)} ${r.name}${r.ok ? '' : '\n         got: ' + JSON.stringify(r.detail)}`));
+const failed = results.filter((r) => !r.ok).length;
+if (failed) { console.error(`sdui-layout: FAIL, ${failed} of ${results.length} checks`); process.exit(1); }
+console.log(`sdui-layout: PASS, ${results.length} checks${SELF_TEST ? `, ${MUTATIONS.length} breaks each went red` : ''}`);

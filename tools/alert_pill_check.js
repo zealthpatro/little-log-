@@ -67,11 +67,13 @@ const PASS_THROUGH = {
   // setItem rows in the Settings and Data sheets
   openAppearance: 0, addToHomeScreen: 1, openBabySheet: 0, openPregArchive: 0, openBabyProfile: 0, shareCubby: 0,
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
-  confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0
+  confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
+  // the home server card (layer 2); serverCardGo re-checks its own action and argument
+  serverCardGo: 2
 };
 // The entries that did more than one thing inline, or guarded a late-loading global; check 13 spells
 // out each step and its order.
-const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback'];
+const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback', 'serverCardDismiss'];
 // Every handler a UI_ACTIONS entry may reach. Each is stubbed as a recorder.
 const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render', 'openTemp', 'openFeverSafetyNet',
   'openVisitSummary', 'openMemoryCard', 'dismissTip', 'openPosterOffer', 'dismissPosterOffer', 'ackChild',
@@ -80,7 +82,8 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openPro', 'shareCubby', 'openReminders', 'openQuickSettings', 'openMoodNote', 'openLogBP', 'openTrash',
   'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
-  'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime'];
+  'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime',
+  'serverCardGo', 'markSeen'];
 // Attached to window by store-firebase.js, which can load after the inline script.
 const WINDOW_HANDLERS = ['openFamily', 'openFeedback'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
@@ -123,7 +126,12 @@ function load(src) {
   ctx.window = {};
   WINDOW_HANDLERS.forEach((h) => { ctx.window[h] = function () { calls.push(['window.' + h, Array.from(arguments), ctx.healthTab]); }; });
   vm.createContext(ctx);
-  vm.runInContext(esc + '\n' + core + '\nthis.api = { UI_ACTIONS, alertPill, escapeHtml };', ctx);
+  // The server card's id check reads LAYOUT_SLUG, which lives with the config core; take the real line.
+  const slug = slice(src, 'const LAYOUT_SLUG =', ';', 'LAYOUT_SLUG');
+  vm.runInContext(esc + '\n' + slug + '\n' + core + '\nthis.api = { UI_ACTIONS, alertPill, escapeHtml };', ctx);
+  // The block defines serverCardGo itself, which would shadow its recorder; the registry is what is
+  // tested here (tools/sdui_layout_check.js tests serverCardGo), so the recorders go back on top.
+  HANDLERS.forEach((h) => { ctx[h] = function () { calls.push([h, Array.from(arguments), ctx.healthTab]); }; });
   return { api: ctx.api, calls, clicks, other, ctx };
 }
 
@@ -547,6 +555,14 @@ const CHECKS = [
     steps('openFeedback', [['window.openFeedback', []]]);
     // undefined, not null: openPro reads its first argument as truthy, and JSON could never carry it
     steps('openProSettings', [['openPro', [undefined, undefined, 'settings']]]);
+    // A card id from config is a slug; anything else (a planted data-act) marks nothing and repaints nothing.
+    if (own(L.api.UI_ACTIONS, 'serverCardDismiss')) {
+      L.calls.length = 0; L.api.UI_ACTIONS.serverCardDismiss('night-feeds');
+      const ok1 = same(L.calls.map((c) => [c[0], c[1]]), [['markSeen', ['card_night-feeds']], ['render', []]]);
+      L.calls.length = 0; ['<b>x</b>', 'a b', '', 42, null, '__proto__'].forEach((v) => L.api.UI_ACTIONS.serverCardDismiss(v));
+      if (!ok1) wrong.push('serverCardDismiss(night-feeds) did not mark card_night-feeds then render');
+      if (L.calls.length) wrong.push('serverCardDismiss acted on an id that is not a slug: ' + JSON.stringify(L.calls));
+    }
     // and a guarded global that has not loaded yet does nothing and throws nothing, as the inline && did
     WINDOW_HANDLERS.forEach((h) => {
       if (!own(L.api.UI_ACTIONS, h)) return;
@@ -706,6 +722,8 @@ const MUTATIONS = [
   ['openVaccines sets the tab before go', 13, swap("openVaccines:()=>{ go('health'); healthTab='vaccines'; render(); },", "openVaccines:()=>{ healthTab='vaccines'; go('health'); render(); },")],
   ['openMonthCard dismisses before it opens', 13, swap("{ openMemoryCard(month,photoId); dismissTip('bday'+month); }", "{ dismissTip('bday'+month); openMemoryCard(month,photoId); }")],
   ['snooze drops its due', 13, swap('snoozeMedAlert:(id,due)=>snoozeMedAlert(id,due),', 'snoozeMedAlert:(id,due)=>snoozeMedAlert(id),')],
+  ['the card dismissal loses its slug check', 13, swap("serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ markSeen('card_'+id); render(); } },", "serverCardDismiss:(id)=>{ markSeen('card_'+id); render(); },")],
+  ['the server card names an action the registry lacks', 15, swap("uiAct('serverCardDismiss',[c.id])", "uiAct('serverCardHide',[c.id])")],
   ['openFeedback loses its guard for a late-loading global', 13, swap('openFeedback:()=>{ window.openFeedback&&window.openFeedback(); },', 'openFeedback:()=>{ window.openFeedback(); },')],
   ['openFamily loses its guard for a late-loading global', 13, swap('openFamily:()=>{ window.openFamily&&window.openFamily(); },', 'openFamily:()=>{ window.openFamily(); },')],
   ['openPro gets null where the inline handler passed undefined', 13, swap("openProSettings:()=>openPro(undefined,undefined,'settings'),", "openProSettings:()=>openPro(null,null,'settings'),")],
