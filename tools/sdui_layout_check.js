@@ -13,6 +13,10 @@
  *   - glyphs, card icons, tints, views and actions come from closed lists; a read is a slug
  *   - the server card sits after the alerts whatever home.order says, and only there
  *   - the card never shows during loss holding or after a pregnancy loss, and "Not now" holds
+ *   - it waits for Get started and the guide, and spends home's one-mark-per-session ask budget
+ *     (CubbyTeach.askMark), only once everything else has said it may show
+ *   - the closed lists in the code ARE the lists here (a widened list is red, not just a bad value), every
+ *     card icon has a drawing in the real icon registry, and every tint is a declared colour in both themes
  *   - each card action re-checks its own argument when tapped
  *   - the iPhone app never offers the web checkout (Apple 3.1.1)
  *
@@ -75,7 +79,7 @@ function slice(src, start, end, label) {
 
 /* Everything layer 2 touches, in one fresh context per load, with recorders for what it calls out to. */
 function load(src, opts) {
-  const o = Object.assign({ loss: false, pregLoss: false, stage: 'baby', pro: false, native: false, seen: [], reads: {}, layout: null, checkoutUrl: '' }, opts || {});
+  const o = Object.assign({ loss: false, pregLoss: false, stage: 'baby', pro: false, native: false, seen: [], reads: {}, layout: null, checkoutUrl: '', mark: true }, opts || {});
   const defaults = [
     slice(src, 'const PRO_CFG = {', '\n};', 'PRO_CFG'),
     slice(src, 'const PRO_LAUNCH =', ';', 'PRO_LAUNCH'),
@@ -86,14 +90,14 @@ function load(src, opts) {
   const comp = slice(src, 'const UI_ACTIONS=', '/* ---------- HOME ---------- */', 'the component block').replace('/* ---------- HOME ---------- */', '');
   const feats = slice(src, 'const PRO_FEATURES = [', '\n];', 'PRO_FEATURES');
   const openPro = slice(src, 'function openPro(lockedFeature, tastedOut, entry){', '\n}\n', 'openPro');
-  const calls = [], sheets = [], anchors = [];
+  const calls = [], sheets = [], anchors = [], marks = [];
   const rec = (name) => function () { calls.push([name, Array.from(arguments)]); };
   const store = {};
   const ctx = {
     I: { moon: '<svg data-i="moon"></svg>', star: '<svg data-i="star"></svg>', heart: '<svg data-i="heart"></svg>', note: '<svg data-i="note"></svg>',
       sun: '<svg data-i="sun"></svg>', bell: '<svg data-i="bell"></svg>', book: '<svg data-i="book"></svg>', chev: '<svg data-i="chev"></svg>' },
     now: () => NOW,
-    window: { LL: {} },
+    window: { LL: {}, CubbyTeach: { askMark: (id) => { marks.push(id); return o.mark; } } },
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
     document: {
       addEventListener: () => {},
@@ -111,10 +115,11 @@ function load(src, opts) {
   };
   vm.createContext(ctx);
   vm.runInContext([defaults, core, esc, comp, feats, openPro,
-    'this.api = { cubbyConfigClean, cubbyApplyConfig, cubbyLayoutClean, layoutFor, homeOrder, HOME_WIDGETS, serverCard, serverCardGo, openPro, UI_ACTIONS };'].join('\n'), ctx);
+    'this.api = { cubbyConfigClean, cubbyApplyConfig, cubbyLayoutClean, layoutFor, homeOrder, HOME_WIDGETS, serverCard, serverCardGo, openPro, UI_ACTIONS,',
+    '  lists: { glyphs: Object.keys(LAYOUT_GLYPHS), cardIcons: LAYOUT_CARD_ICONS, tints: LAYOUT_TINTS, views: LAYOUT_VIEWS } };'].join('\n'), ctx);
   const api = ctx.api;
   api.cubbyApplyConfig({ pro: o.checkoutUrl ? { checkoutUrl: o.checkoutUrl } : {}, layout: o.layout }, true);
-  return { api, ctx, calls, sheets, anchors };
+  return { api, ctx, calls, sheets, anchors, marks };
 }
 const layout = (extra) => Object.assign({ v: 1 }, extra || {});
 const withCard = (patch) => layout({ homeCard: Object.assign(clone(CARD), patch || {}) });
@@ -244,7 +249,7 @@ const CHECKS = [
     return wrong.length ? [...new Set(wrong)].slice(0, 6) : true;
   }],
 
-  ['home registers the server card right after the alerts, unlocked, and renderHome builds it', (src) => {
+  ['home registers the server card right after the alerts, unlocked, and renderHome builds it after Get started and the guide', (src) => {
     const wrong = [];
     const { api } = load(src);
     const feed = api.HOME_WIDGETS.feed;
@@ -252,11 +257,13 @@ const CHECKS = [
     if (s !== a + 1) wrong.push('default feed order puts server at ' + s + ', alerts at ' + a);
     if (s >= 0 && feed[s][1] !== 0) wrong.push('server is locked, so config could never hide a bad card');
     const fn = slice(src, 'function renderHome(){', '\n}\n', 'renderHome');
-    if (!/w\.server\s*=\s*homeHidden\('server'\)\s*\?\s*''\s*:\s*serverCard\(\)/.test(fn)) wrong.push('renderHome does not build w.server from serverCard()');
+    const line = (fn.match(/w\.server\s*=\s*\((.*)\)\s*\?\s*''\s*:\s*serverCard\(\)/) || [])[1];
+    if (line === undefined) wrong.push('renderHome does not build w.server from serverCard() behind a condition');
+    else ['gsCard', 'guideCard', "homeHidden('server')"].forEach((t) => { if (line.split('||').map((x) => x.trim()).indexOf(t) < 0) wrong.push('the card does not wait for ' + t); });
     return wrong.length ? wrong : true;
   }],
 
-  ['the card draws escaped words and named actions, and stays away when it should', (src) => {
+  ['the card draws escaped words and named actions, stays away when it should, and asks the budget last', (src) => {
     const wrong = [];
     const show = (opts) => load(src, Object.assign({ layout: withCard({ title: PROBE, body: PROBE, button: 'Read "it"' }) }, opts)).api.serverCard();
     const html = show();
@@ -278,6 +285,15 @@ const CHECKS = [
     const dated = (from, until) => load(src, { layout: withCard(Object.assign({}, from ? { from } : {}, until ? { until } : {})) }).api.serverCard();
     if (dated('2026-11-17') !== '' || dated(null, '2026-11-15') !== '') wrong.push('drew a card outside its dates');
     if (dated('2026-11-16') === '' || dated(null, '2026-11-16') === '') wrong.push('dates exclude their own day');
+    // The ask budget: one mark a session, shared with the coach marks and the install card.
+    const L = load(src, { layout: withCard() });
+    if (L.api.serverCard() === '' || !same(L.marks, ['server:night-feeds'])) wrong.push('a card that may show did not ask the budget as server:<id>: ' + JSON.stringify(L.marks));
+    if (load(src, { layout: withCard(), mark: false }).api.serverCard() !== '') wrong.push('drew a card the ask budget refused');
+    [{ loss: true }, { pregLoss: true }, { seen: ['card_night-feeds'] }, { stage: 'child', layout: withCard({ stages: ['baby'] }) }, { layout: withCard({ until: '2026-11-15' }) }].forEach((opts) => {
+      const M = load(src, Object.assign({ layout: withCard() }, opts));
+      M.api.serverCard();
+      if (M.marks.length) wrong.push('spent the session\'s mark on a card that could not show: ' + JSON.stringify(opts).slice(0, 60));
+    });
     return wrong.length ? wrong : true;
   }],
 
@@ -332,6 +348,26 @@ const CHECKS = [
     const fn = slice(src, 'async function startProCheckout(plan){', '\n}\n', 'startProCheckout');
     if (!/if\(!proCfg\('checkoutUrl'\) \|\| isNativeApp\(\)\)\{ openPro\(undefined,undefined,'rerender'\); return; \}/.test(fn)) wrong.push('startProCheckout does not refuse inside the app');
     return wrong.length ? wrong : true;
+  }],
+
+  ['the closed lists are exactly the spec, every card icon is drawn, every tint is a colour in both themes', (src) => {
+    const wrong = [];
+    const L = load(src).api.lists;
+    [['glyphs', GLYPHS], ['card icons', CARD_ICONS], ['tints', TINTS], ['views', VIEWS]].forEach(([k, spec]) => {
+      const got = L[k === 'card icons' ? 'cardIcons' : k];
+      if (!same(sorted(Array.from(got)), sorted(spec)) || new Set(got).size !== got.length) wrong.push('the code\'s ' + k + ' are ' + JSON.stringify(Array.from(got)) + ', the spec says ' + JSON.stringify(spec));
+    });
+    // The real icon registry, not the stub the other checks draw with.
+    const ctx = {}; vm.createContext(ctx);
+    vm.runInContext(slice(src, 'const I = {', '\n};', 'the icon registry I') + ';this.I = I;', ctx);
+    CARD_ICONS.forEach((k) => { if (!Object.prototype.hasOwnProperty.call(ctx.I, k) || !/^<svg[\s>]/.test(ctx.I[k])) wrong.push('card icon ' + k + ' has no drawing in I'); });
+    TINTS.forEach((t) => {
+      [t, t + '-soft'].forEach((v) => {
+        const n = (src.match(new RegExp('(^|[;{\\s])--' + v + '\\s*:', 'g')) || []).length;
+        if (n < 2) wrong.push('--' + v + ' is declared ' + n + ' time(s); a card tint needs it in the day and the night theme');
+      });
+    });
+    return wrong.length ? wrong : true;
   }]
 ];
 
@@ -361,17 +397,29 @@ const MUTATIONS = [
   ['Settings becomes a view a card may open', 6, swap("const LAYOUT_VIEWS = ['log','album','health'];", "const LAYOUT_VIEWS = ['log','album','health','settings'];")],
   ['home.order may put the card above the alerts', 7, swap("if(s>=0 && s<order.indexOf('alerts')){", 'if(false){')],
   ['the registry lists the card before the alerts', 8, swap("['alerts',1],['server',0]", "['server',0],['alerts',1]")],
-  ['the card is built and never drawn', 8, swap("  w.server = homeHidden('server') ? '' : serverCard();", "  w.server = '';")],
+  ['the card is built and never drawn', 8, swap("  w.server = (gsCard || guideCard || homeHidden('server')) ? '' : serverCard();", "  w.server = '';")],
+  ['the card stops waiting for Get started', 8, swap("  w.server = (gsCard || guideCard || homeHidden('server')) ? '' : serverCard();", "  w.server = (guideCard || homeHidden('server')) ? '' : serverCard();")],
+  ['the card stops waiting for the guide', 8, swap("  w.server = (gsCard || guideCard || homeHidden('server')) ? '' : serverCard();", "  w.server = (gsCard || homeHidden('server')) ? '' : serverCard();")],
   ['the card shows during loss holding', 9, swap("if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';", '')],
   ['Not now stops holding', 9, swap("if(hasSeen('card_'+c.id)) return '';", '')],
   ['the card title is printed raw', 9, swap('<div class="cm-t">${uiTxt(c.title)}</div>', '<div class="cm-t">${c.title}</div>')],
   ['the card ignores its dates', 9, swap("if((c.from && today<c.from) || (c.until && today>c.until)) return '';", '')],
+  ['the card skips the ask budget', 9, swap("  if(window.CubbyTeach && !window.CubbyTeach.askMark('server:'+c.id)) return '';\n", '')],
+  ['the card spends the mark before it knows it can show', 9, (s) => {
+    const ask = "  if(window.CubbyTeach && !window.CubbyTeach.askMark('server:'+c.id)) return '';\n";
+    const head = "  const c=layoutFor('homeCard'); if(!c) return '';\n";
+    return s.split(ask).length === 2 && s.split(head).length === 2 ? s.replace(ask, '').replace(head, () => head + ask) : s;
+  }],
   ['open.view goes anywhere', 10, swap("if(action==='open.view'){ if(LAYOUT_VIEWS.indexOf(arg)>=0) go(arg); return; }", "if(action==='open.view'){ go(arg); return; }")],
   ['open.read takes any string', 10, swap("if(action==='open.read' && typeof arg==='string' && arg.length<=80 && LAYOUT_SLUG.test(arg)){", "if(action==='open.read'){")],
   ['the intro default drifts', 11, swap("uiTxt(L.intro||'The essentials, your data", "uiTxt(L.intro||'The basics, your data")],
   ['a layout feature list is ignored', 11, swap('const feats=(L.features||PRO_FEATURES).map(', 'const feats=(PRO_FEATURES).map(')],
   ['a layout slot is printed raw', 11, swap("${uiTxt(L.intro||'The essentials", "${(L.intro||'The essentials")],
   ['the app offers the web checkout again', 12, swap("const canBuy = !!proCfg('checkoutUrl') && !isNativeApp();", "const canBuy = !!proCfg('checkoutUrl');")],
+  ['a card may open the parked Den', 13, swap("const LAYOUT_VIEWS = ['log','album','health'];", "const LAYOUT_VIEWS = ['log','album','health','den'];")],
+  ['a card icon with no drawing is allowed', 13, swap("const LAYOUT_CARD_ICONS = ['moon','star','heart','note','sun','bell','book'];", "const LAYOUT_CARD_ICONS = ['moon','star','heart','note','sun','bell','book','rocket'];")],
+  ['an allowed card icon loses its drawing', 13, (s) => { const i = s.indexOf('const I = {'), j = s.indexOf('\n  book:', i); return i >= 0 && j > i && j < s.indexOf('\n};', i) ? s.slice(0, j) + '\n  bookX:' + s.slice(j + '\n  book:'.length) : s; }],
+  ['a tint with no night colour is allowed', 13, swap("const LAYOUT_TINTS = ['star','feed','sleep','pump','note','diaper','preg','med'];", "const LAYOUT_TINTS = ['star','feed','sleep','pump','note','diaper','preg','med','accent2'];")],
   ['a deep link reaches checkout in the app', 12, swap("if(!proCfg('checkoutUrl') || isNativeApp()){ openPro(undefined,undefined,'rerender'); return; }", "if(!proCfg('checkoutUrl')){ openPro(undefined,undefined,'rerender'); return; }")]
 ];
 
@@ -388,16 +436,19 @@ function selfTest(src) {
   return good;
 }
 
+/* The tree's own checks print first, every time: a behaviour that broke is named by the check that
+   caught it, even when the same edit also moved a self-test break's search text (20 Nov review: the
+   self-test used to stop the run first, so the red read "source moved" instead of the real failure). */
 const src = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
-if (SELF_TEST) {
-  console.log('self-test: every break must turn its own check red');
-  if (!selfTest(src)) {
-    console.error('sdui-layout: FAIL, self-test broken; a gate that cannot go red proves nothing');
-    process.exit(1);
-  }
-}
 const results = run(src);
 results.forEach((r) => console.log(`  ${r.ok ? 'ok  ' : 'FAIL'} ${String(r.n).padStart(2)} ${r.name}${r.ok ? '' : '\n         got: ' + JSON.stringify(r.detail)}`));
 const failed = results.filter((r) => !r.ok).length;
-if (failed) { console.error(`sdui-layout: FAIL, ${failed} of ${results.length} checks`); process.exit(1); }
+let selfOk = true;
+if (SELF_TEST) {
+  console.log('self-test: every break must turn its own check red');
+  selfOk = selfTest(src);
+}
+if (failed) console.error(`sdui-layout: FAIL, ${failed} of ${results.length} checks`);
+if (!selfOk) console.error('sdui-layout: FAIL, self-test broken; a gate that cannot go red proves nothing');
+if (failed || !selfOk) process.exit(1);
 console.log(`sdui-layout: PASS, ${results.length} checks${SELF_TEST ? `, ${MUTATIONS.length} breaks each went red` : ''}`);

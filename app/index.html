@@ -3387,6 +3387,8 @@ function serverCard(){
   if(c.stages && c.stages.indexOf(stageOf(activeBaby()))<0) return '';
   const d=new Date(now()), today=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
   if((c.from && today<c.from) || (c.until && today>c.until)) return '';
+  // Last, so a card that could not show anyway never spends the session's one mark.
+  if(window.CubbyTeach && !window.CubbyTeach.askMark('server:'+c.id)) return '';
   return `<div class="coach"><div class="cm-ico" style="background:var(--${c.tint}-soft);color:var(--${c.tint})">${I[c.icon]}</div>
     <div class="cm-body"><div class="cm-t">${uiTxt(c.title)}</div><div class="cm-s">${uiTxt(c.body)}</div>
     <button class="btn-primary" style="margin-top:9px"${uiAct('serverCardGo',c.arg===undefined?[c.action]:[c.action,c.arg])}>${uiTxt(c.button)}</button></div>
@@ -4480,7 +4482,10 @@ function renderHome(){
   w.teach = promptCard || ((quiet || gsCard || guideCard || homeHidden('teach')) ? '' : teachCue());
   w.nudge = (gsCard || homeHidden('nudge')) ? '' : renderNudge();
   w['good-read'] = homeHidden('good-read') ? '' : goodReadCard('baby');
-  w.server = homeHidden('server') ? '' : serverCard();
+  /* The server card waits for Get started and the guide like every other ask on home (20 Nov review:
+     the January Pro card stacked under onboarding), and serverCard() spends the same one-mark-per-session
+     budget coachMark and the install card spend. */
+  w.server = (gsCard || guideCard || homeHidden('server')) ? '' : serverCard();
   /* One card at a time (board 6): the first of these that has something shows, the rest wait. A prompt or
      an earned teach cue first, then the Get started list, then the gentle celebrations, then the rest. */
   const homeWait={};

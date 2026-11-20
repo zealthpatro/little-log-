@@ -11,9 +11,15 @@
  *   node tools/config_app.js show                            the live document, read with the admin key
  *   node tools/config_app.js set file.json                   check, then show the change against live
  *   node tools/config_app.js set file.json --yes             ...and write it (the whole document)
+ *   node tools/config_app.js set file.json --yes --ahead     ...even though the live build drops part of it
  *   node tools/config_app.js --self-test                     the examples in docs/config-app.md validate
  *                                                            with nothing dropped, and a broken one is caught
  *
+ * The validator is read twice: from this checkout, and from the build production serves right now
+ * (https://little-cubby.com/app/). They differ whenever this checkout is ahead of or behind the deploy,
+ * and only the live one is what phones run today (20 Nov review: before layer 2 is deployed, this tree
+ * accepts `layout` and every live phone drops it). `set` refuses a document that either build would
+ * lose a field of; `--ahead` writes one the live build is not ready for yet, and says so.
  * `set` refuses any document that loses a field, so what is written is what phones use. The admin key
  * is tools/serviceAccountKey.json (gitignored, the same key tools/ops.js reads); only the main checkout
  * has it. Reads and writes go to the project in .firebaserc.
@@ -40,7 +46,9 @@ function validator(src) {
     slice(src, 'const PRO_LAUNCH =', ';', 'PRO_LAUNCH'),
     slice(src, 'const PRO_TASTE=', ';', 'PRO_TASTE'),
     slice(src, 'const CONFIG_KEY', '\nconst AVATAR_COLORS', 'the remote config core').replace(/\nconst AVATAR_COLORS$/, ''),
-    'this.api = { cubbyConfigClean, cubbyApplyConfig, proLaunch, proCfg, proTasteMax, homeHidden, homeOrder, layoutFor, HOME_WIDGETS };'
+    // A build from before layer 2 has no layoutFor: it simply has no layout to hand on.
+    'this.api = { cubbyConfigClean, cubbyApplyConfig, proLaunch, proCfg, proTasteMax, homeHidden, homeOrder, HOME_WIDGETS,',
+    "  layoutFor: typeof layoutFor === 'function' ? layoutFor : () => null };"
   ].join('\n');
   const ctx = { window: {}, localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } };
   vm.createContext(ctx);
@@ -108,17 +116,37 @@ function readJson(file) {
   try { return JSON.parse(fs.readFileSync(path.resolve(file), 'utf8')); }
   catch (e) { console.error('Could not read ' + file + ': ' + e.message); process.exit(2); }
 }
-function check(raw, label) {
+/* The build production serves right now, and its service-worker version, or why it could not be read. */
+const LIVE = 'https://little-cubby.com/app/';
+async function liveBuild() {
+  try {
+    const page = await fetch(LIVE, { redirect: 'follow' });
+    if (!page.ok) return { error: 'HTTP ' + page.status + ' from ' + LIVE };
+    const src = await page.text();
+    let version = '?';
+    try { const sw = await (await fetch(LIVE + 'sw.js')).text(); version = (sw.match(/little-log-v\d+/) || ['?'])[0]; } catch (e) { /* the page is what matters */ }
+    validator(src); // it must load, or it cannot judge anything
+    return { src, version };
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+}
+function check(raw, label, live) {
   const api = validator();
-  const clean = api.cubbyConfigClean(raw);
-  const lost = dropped(raw, clean);
+  const lost = dropped(raw, api.cubbyConfigClean(raw));
   console.log('\n' + label + '\n');
   describe(api, raw).forEach((l) => console.log('  ' + l));
   if (lost.length) {
-    console.log('\n  DROPPED, phones would ignore these and use what the app ships:');
+    console.log('\n  DROPPED by this checkout\'s build, phones on it would ignore these and use what the app ships:');
     lost.forEach((l) => console.log('    ' + l));
-  } else console.log('\n  Nothing dropped: every field is used as written.');
-  return lost;
+  } else console.log('\n  Nothing dropped by this checkout\'s build.');
+  if (!live) return { lost, liveLost: null };
+  if (live.error) { console.log('\n  The live build could not be read (' + live.error + '), so what phones do TODAY is not checked.'); return { lost, liveLost: null }; }
+  const lapi = validator(live.src);
+  const liveLost = dropped(raw, lapi.cubbyConfigClean(raw));
+  if (liveLost.length) {
+    console.log('\n  DROPPED by the live build (' + live.version + '), what phones run today; they ignore these until a deploy carries them:');
+    liveLost.forEach((l) => console.log('    ' + l));
+  } else console.log('  Nothing dropped by the live build (' + live.version + ') either: phones use every field as written.');
+  return { lost, liveLost };
 }
 async function admin() {
   const keyPath = path.join(__dirname, 'serviceAccountKey.json');
@@ -164,25 +192,52 @@ function selfTest() {
     console.log('  ' + (caught ? 'ok  ' : 'FAIL') + ' a broken ' + want + ' is reported as dropped');
     if (!caught) bad++;
   });
+  /* The live build is judged with the same loader, and it can be OLDER than this tree. A build from
+     before layer 2 (made here by taking layer 2 out of this one, so the test needs no network and no
+     history) must still load, and the January card must read as dropped there, or `set` would call a
+     document live that no phone uses. */
+  const src = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
+  const keep = "  const layout=cubbyLayoutClean(raw.layout);\n  if(layout) out.layout=layout;\n";
+  const older = src.split(keep).length === 2 ? src.replace(keep, '').replace(/\nfunction layoutFor\(k\)\{[^\n]*\}/, '') : null;
+  let olderApi = null; try { olderApi = older && validator(older); } catch (e) { olderApi = null; }
+  const january = JSON.parse(blocks[1] || '{}');
+  const olderLost = olderApi ? dropped(january, olderApi.cubbyConfigClean(january)) : [];
+  const olderOk = !!olderApi && older.indexOf('function layoutFor(') < 0 && olderLost.some((l) => l.indexOf('layout.homeCard.') === 0);
+  console.log('  ' + (olderOk ? 'ok  ' : 'FAIL') + ' a build from before layer 2 still loads, and reports the January card as dropped' + (olderOk ? '' : ': ' + JSON.stringify(olderLost).slice(0, 160)));
+  if (!olderOk) bad++;
+  const thisLost = dropped(january, validator().cubbyConfigClean(january));
+  console.log('  ' + (!thisLost.length ? 'ok  ' : 'FAIL') + ' (the companion) this build keeps the same card whole');
+  if (thisLost.length) bad++;
   if (bad) { console.error('config-app: FAIL, ' + bad); process.exit(1); }
-  console.log('config-app: PASS, ' + blocks.length + ' examples, ' + breaks.length + ' breaks each caught');
+  console.log('config-app: PASS, ' + blocks.length + ' examples, ' + breaks.length + ' breaks each caught, an older build judged');
 }
 
 (async () => {
   const cmd = ARGS[0];
   if (cmd === '--self-test') return selfTest();
-  if (cmd === 'check' && ARGS[1]) { const lost = check(readJson(ARGS[1]), 'What every phone does with ' + ARGS[1] + ':'); process.exit(lost.length ? 1 : 0); }
+  if (cmd === 'check' && ARGS[1]) {
+    const r = check(readJson(ARGS[1]), 'What every phone does with ' + ARGS[1] + ':', await liveBuild());
+    process.exit(r.lost.length || (r.liveLost && r.liveLost.length) ? 1 : 0);
+  }
   if (cmd === 'show') {
     const ref = await admin(); const doc = await ref.get();
     if (!doc.exists) { console.log('\nconfig/app does not exist: every phone runs what the app ships.'); process.exit(0); }
     console.log('\nThe live config/app:\n' + JSON.stringify(doc.data(), null, 2));
-    check(doc.data(), 'What every phone does with it:');
+    check(doc.data(), 'What every phone does with it:', await liveBuild());
     process.exit(0);
   }
   if (cmd === 'set' && ARGS[1]) {
     const raw = readJson(ARGS[1]);
-    const lost = check(raw, 'What every phone will do with ' + ARGS[1] + ':');
+    const live = await liveBuild();
+    const { lost, liveLost } = check(raw, 'What every phone will do with ' + ARGS[1] + ':', live);
     if (lost.length) { console.error('\nNot written: fix the dropped fields first, so what is live is what phones use.'); process.exit(1); }
+    const ahead = ARGS.includes('--ahead');
+    if (live.error && !ahead) { console.error('\nNot written: the live build could not be read, so this cannot say what phones do today. Add --ahead to write anyway.'); process.exit(1); }
+    if (liveLost && liveLost.length && !ahead) {
+      console.error('\nNot written: the live build (' + live.version + ') drops the fields above, so phones would not use them yet.'
+        + '\nDeploy the build that carries them first, or add --ahead to write it now and let them switch on with that deploy.');
+      process.exit(1);
+    }
     const ref = await admin(); const doc = await ref.get();
     console.log('\nLive now:   ' + (doc.exists ? JSON.stringify(doc.data()) : 'no document (phones run what the app ships)'));
     console.log('Will write: ' + JSON.stringify(raw));
@@ -190,9 +245,11 @@ function selfTest() {
     await ref.set(raw);
     const back = await ref.get();
     const same = JSON.stringify(back.data()) === JSON.stringify(raw);
-    console.log(same ? '\nWritten and read back. Phones pick it up on their next open.' : '\nWritten, but the read-back differs: ' + JSON.stringify(back.data()));
+    const note = (liveLost && liveLost.length) ? ' Written AHEAD of the live build: ' + liveLost.length + ' field(s) above stay unused until the deploy that carries them.'
+      : (live.error ? ' The live build was not checked.' : '');
+    console.log(same ? '\nWritten and read back. Phones pick it up on their next open.' + note : '\nWritten, but the read-back differs: ' + JSON.stringify(back.data()));
     process.exit(same ? 0 : 1);
   }
-  console.log('usage: node tools/config_app.js check <file.json> | show | set <file.json> [--yes] | --self-test');
+  console.log('usage: node tools/config_app.js check <file.json> | show | set <file.json> [--yes] [--ahead] | --self-test');
   process.exit(2);
 })().catch((e) => { console.error(e.message || e); process.exit(2); });

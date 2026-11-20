@@ -18,8 +18,14 @@ Run from the main checkout, which has the admin key (`tools/serviceAccountKey.js
     node tools/config_app.js set docs/config-app.json       # the change against live, nothing written
     node tools/config_app.js set docs/config-app.json --yes # write it, read it back
 
-`set` refuses a document that loses any field, so what is written is exactly what phones use. The
-file is the whole document: a key left out of the file is removed from config/app.
+Each command judges the document twice: with this checkout's own validator, and with the one in the
+build production serves right now (`https://little-cubby.com/app/`), because only the live build is
+what phones run today. A checkout ahead of the deploy accepts fields every live phone still drops.
+
+`set` refuses a document that either build would lose a field of, so what is written is exactly what
+phones use. To write fields ahead of the deploy that carries them, add `--ahead`: it writes, and says
+which fields stay unused until that deploy. The file is the whole document: a key left out of the file
+is removed from config/app.
 
 ## The starting document
 
@@ -74,6 +80,7 @@ put anything above the three answers, the quick log or a due dose.
 ## Example: the Pro card for January
 
 Ready, not live. To show it, add the `layout` block to `docs/config-app.json`, run `check`, then `set`.
+Until the build that carries layer 2 is deployed, `check` reports the card as dropped by the live build.
 
 ```json
 {
