@@ -1842,7 +1842,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
   transition:opacity var(--mo-enter) var(--ease-fade);}
 html[data-native] #cubbySplash{background:#F7F2E8;--sp-S:max(100vw,100vh);}
 html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
-#cubbySplash .sp-face{position:absolute;left:50%;top:var(--sp-cy);width:calc(.22 * var(--sp-S));height:auto;
+#cubbySplash .sp-face{position:absolute;left:var(--sp-cx,50%);top:var(--sp-cy);width:calc(.22 * var(--sp-S));height:auto;
   transform:translate(-50%,-50%);transform-origin:50% 50%;}
 #cubbySplash.sp-live .sp-face{animation:spBreathe 2.2s ease-in-out infinite;}
 @keyframes spBreathe{0%,100%{scale:1}50%{scale:1.035}}
@@ -1880,7 +1880,9 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
    says so, and this says so once the face has decoded and two frames have painted it: the two
    pictures are identical, so the hand-over cannot be seen. hide() is a no-op once hidden, so it is also
    asked again a little later (the plugin ignores a hide that lands before its own fade-in finished),
-   and native-bridge.js asks at 8 s whatever happens here. */
+   and native-bridge.js asks at 8 s whatever happens here. A page that never runs at all (offline first
+   launch, a captive portal) is covered natively: native-ios/App/CubbyLaunch.swift hides the launch
+   screen at 8 s and gives touches back, whatever the web does. */
 (function(){
   var d=document, de=d.documentElement, sp=d.getElementById('cubbySplash');
   if(!sp) return;
@@ -1889,14 +1891,37 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   try{ native=!!(cap && typeof cap.isNativePlatform==='function' && cap.isNativePlatform()); }catch(e){}
   if(native){
     try{ de.setAttribute('data-native', (cap.getPlatform && cap.getPlatform()) || 'native'); }catch(e){}
-    /* The web view sits inside the safe areas (ios.contentInset "always") while the launch screen fills
-       the whole display, so place the face in SCREEN points and subtract the web view's top inset. */
+  }
+  /* NATIVE geometry. The web view sits inside the safe areas (ios.contentInset "always") while the launch
+     screen fills the whole window, so the face is placed in WINDOW points less the web view's top and
+     left insets. Those come from the app itself: native-ios/App/CubbyLaunch.swift hands over the window's
+     size and real safeAreaInsets as window.__cubbySafeArea (and again through cubbyBootSplash.inset, for
+     a page that was already parsing). Only without them is the split guessed from the screen: a
+     home-indicator phone loses 34 pt at the bottom, a Face ID iPad 20, a landscape phone all of it. */
+  var geo=null, geoWait=null;
+  function geoOk(g){ return !!(g && g.w>0 && g.h>0 && g.top>=0); }
+  function place(){
     try{
-      var sw=screen.width, sh=screen.height, S=Math.max(sw,sh), gap=Math.max(0, sh-innerHeight);
-      var top=gap>=54 ? gap-34 : gap;   // a home-indicator phone loses 34pt at the bottom; the rest is the top
+      var w, h, top, left;
+      if(geoOk(geo)){ w=+geo.w; h=+geo.h; top=+geo.top||0; left=+geo.left||0; }
+      else {
+        w=screen.width; h=screen.height;
+        if((innerWidth>innerHeight)!==(w>h)){ var t=w; w=h; h=t; }
+        var gap=Math.max(0, h-innerHeight), tablet=Math.min(w,h)>=744, bottom=0;
+        if(w>h && !tablet) bottom=gap; else if(gap>=54) bottom=34; else if(tablet && gap>=40) bottom=20;
+        top=gap-bottom; left=Math.max(0, (w-innerWidth)/2);
+      }
+      var S=Math.max(w,h);
       sp.style.setProperty('--sp-S', S+'px');
-      sp.style.setProperty('--sp-cy', (sh/2 - .04*S - top)+'px');
+      sp.style.setProperty('--sp-cy', (h/2 - .04*S - top)+'px');
+      sp.style.setProperty('--sp-cx', (w/2 - left)+'px');
     }catch(e){}
+  }
+  if(native){ try{ if(geoOk(window.__cubbySafeArea)) geo=window.__cubbySafeArea; }catch(e){} place(); }
+  function inset(g){
+    if(!geoOk(g)) return; geo=g;
+    if(native) place();
+    if(geoWait){ var f=geoWait; geoWait=null; requestAnimationFrame(function(){ requestAnimationFrame(f); }); }
   }
   // Loss-safe on purpose: the home, the parent and the small chaos, never the baby's body.
   var LINES=['Putting the kettle on…','Finding the other sock…','Folding the tiny washing…','Brewing you a fresh coffee…',
@@ -1921,10 +1946,15 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   function startLines(){ if(rot||gone||failed) return; nextLine(); rot=setInterval(nextLine, 2600); }
   function stopLines(){ clearTimeout(linesT); linesT=null; clearInterval(rot); rot=null; }
   function armLines(){ stopLines(); linesT=setTimeout(startLines, 1200); }
+  function handOff(){ hideNative(); setTimeout(hideNative, 1000); setTimeout(hideNative, 3000); }
+  /* The hand-over waits for the real geometry, briefly: a face placed on a guess and then moved would be
+     the one jump this is here to hide. 600 ms at most, then the guess it is. */
   function live(){ requestAnimationFrame(function(){ requestAnimationFrame(function(){
     if(!S.shownAt) S.shownAt=now();
-    hideNative(); setTimeout(hideNative, 1000); setTimeout(hideNative, 3000);
     sp.classList.add('sp-live');
+    if(!native || geoOk(geo)) { handOff(); return; }
+    geoWait=handOff;
+    setTimeout(function(){ if(geoWait){ var f=geoWait; geoWait=null; f(); } }, 600);
   }); }); }
   function arrived(){ if(img.decode) img.decode().then(live, live); else live(); }
   if(img.complete && img.naturalWidth) arrived(); else { img.addEventListener('load', arrived); img.addEventListener('error', live); }
@@ -1934,13 +1964,19 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
      cover (#llAuthOv.ll-booting, kept so everything that asks "is the overlay still up?" still can)
      is not a screen. Watching for it, rather than trusting every path to call us, is what makes a
      forgotten path a slower fade instead of a splash that never leaves. */
+  /* Anything that asks her something or tells her something before the first screen is a screen too,
+     even with the boot cover gone and #app still the static page under it: the invite question (#sheet,
+     outside #app), the invite notes, the access-lost note, a store sheet, the goodbye. Each used to sit
+     under the splash, which then never left (store-firebase.js hideOverlay() also calls done()). */
+  var FRONT='#sheet.show,#ll-invite-mismatch,#ll-access-lost,#llModalOv,#cb-del-goodbye';
   function painted(){
+    if(d.querySelector(FRONT)) return true;
     var ov=d.getElementById('llAuthOv');
     if(ov) return !ov.classList.contains('ll-booting') && !!ov.firstElementChild;
     var app=d.getElementById('app');
     return !!(app && app.firstElementChild && !d.getElementById('seo-fallback'));
   }
-  function watch(){ if(mo) return; mo=new MutationObserver(function(){ if(!gone && !failed && painted()) done(); }); mo.observe(de,{childList:true,subtree:true}); }
+  function watch(){ if(mo) return; mo=new MutationObserver(function(){ if(!gone && !failed && painted()) done(); }); mo.observe(de,{childList:true,subtree:true,attributes:true,attributeFilter:['class']}); }
   function unwatch(){ if(mo){ mo.disconnect(); mo=null; } }
   watch();
 
@@ -1961,13 +1997,15 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   function show(msg){
     var meaningful=msg && msg!=='Loading…' && msg!=='Loading...';
     if(meaningful) lead=msg;
+    var wasFailed=failed;
     if(failed){ failed=false; var f=sp.querySelector('.sp-fail'); if(f) f.remove(); line.style.display=''; }
     if(gone){
       gone=false; S.shows++; sp.style.pointerEvents=''; sp.classList.remove('sp-out');
       if(!sp.parentNode){ d.body.appendChild(sp); sp.classList.add('sp-in','sp-live'); }
       line.textContent=''; line.classList.remove('on');
       armLines();
-    } else if(meaningful && rot){ nextLine(); }
+    } else if(wasFailed){ line.textContent=''; line.classList.remove('on'); armLines(); }   // fail() stopped them
+    else if(meaningful && rot){ nextLine(); }
     watch();
   }
   /* The boot itself broke: a script never arrived, or never ran. Say so where she is already looking,
@@ -1980,7 +2018,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     f.querySelector('button').onclick=function(){ location.reload(); };
     sp.appendChild(f);
   }
-  window.cubbyBootSplash={show:show, done:done, fail:fail, isUp:function(){ return !gone; }};
+  window.cubbyBootSplash={show:show, done:done, fail:fail, inset:inset, isUp:function(){ return !gone; }};
   window.cubbyBootFail=function(){ if(!gone) fail(); };
   /* Every boot script has run by DOMContentLoaded. If by then nothing has taken the screen, not even the
      boot's own cover, store-firebase.js never got going (lost, or it threw), and nothing else would ever

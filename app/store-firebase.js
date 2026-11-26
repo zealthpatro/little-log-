@@ -410,7 +410,13 @@
   }
   // Boot's cover is up: the splash is what she sees, and nothing else has taken the screen yet.
   function statusUp() { return !!document.querySelector('#llAuthOv.ll-booting'); }
-  function hideOverlay() { if (_statusRot) { clearInterval(_statusRot); _statusRot = null; } var ov = document.getElementById('llAuthOv'); if (ov) ov.remove(); }
+  /* Whoever takes boot's cover down is putting something else in front of her (her Cubby, the invite
+     question, a note), so the splash goes too. It used to stay over all of them, for good. */
+  function hideOverlay() {
+    if (_statusRot) { clearInterval(_statusRot); _statusRot = null; }
+    var ov = document.getElementById('llAuthOv'); if (ov) ov.remove();
+    try { if (window.cubbyBootSplash && window.cubbyBootSplash.done) window.cubbyBootSplash.done(); } catch (e) {}
+  }
 
   /* Signed in, and we still could not reach her Cubby. This used to fall through to showSignIn(),
      which paints the whole marketing landing with "Continue with Google" on top of a parent who IS
@@ -994,12 +1000,15 @@
       if (err && err.code === 'auth/popup-closed-by-user') { showSignIn(''); return; }
       if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request'
         || err.code === 'auth/operation-not-supported-in-this-environment')) {
-        auth.signInWithRedirect(window.LL.googleProvider); return;
+        markRedirect(); auth.signInWithRedirect(window.LL.googleProvider); return;
       }
       showSignIn(errText(err, 'That sign-in did not go through. Give it another go.'));
     });
   }
 
+  /* The page that comes back from a redirect sign-in must not have Google's helper cut off at 4 s
+     (app/firebase-init.js boundGoogleHelper reads this): finishing the sign-in needs it. */
+  function markRedirect() { try { sessionStorage.setItem('cubby-redirect', String(Date.now())); } catch (e) {} }
   function signInApple() {
     signInBusy();
     signinTrack('apple', 'started', 'succeeded');
@@ -1010,7 +1019,7 @@
       if (err && err.code === 'auth/popup-closed-by-user') { showSignIn(''); return; }
       if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request'
         || err.code === 'auth/operation-not-supported-in-this-environment')) {
-        auth.signInWithRedirect(window.LL.appleProvider); return;
+        markRedirect(); auth.signInWithRedirect(window.LL.appleProvider); return;
       }
       showSignIn(errText(err, 'That sign-in did not go through. Give it another go.'));
     });
@@ -1385,12 +1394,16 @@
     var cachedHid = cached && cached.exists && cached.data().householdId;
     if (!cachedHid) return userRef.get();
     userRef.get().then(function (fresh) {
-      if (!fresh || !fresh.exists) return;
-      var d = fresh.data() || {}, c = cached.data() || {};
+      if (!fresh || (fresh.metadata && fresh.metadata.fromCache)) return;   // offline: the copy is all there is
+      var d = (fresh.exists && fresh.data()) || {}, c = cached.data() || {};
       if ((d.pregnancyArchiveAt || 0) > (c.pregnancyArchiveAt || 0)) applyPregArchive(user.uid, d);
-      if (d.householdId && d.householdId !== cachedHid && auth.currentUser && auth.currentUser.uid === user.uid) {
+      /* The server names another family, or none at all (her pointer was cleared when she lost access,
+         or the doc is gone): the copy booted a family that is no longer hers, so open again on the
+         server's answer. Once a session per answer, so a stale copy can never loop. */
+      var now = d.householdId || 'none';
+      if (now !== cachedHid && auth.currentUser && auth.currentUser.uid === user.uid) {
         var k = 'cubby-hid-moved:' + user.uid;
-        try { if (sessionStorage.getItem(k) === d.householdId) return; sessionStorage.setItem(k, d.householdId); } catch (e) { return; }
+        try { if (sessionStorage.getItem(k) === now) return; sessionStorage.setItem(k, now); } catch (e) { return; }
         location.reload();
       }
     }, function () {});
@@ -5370,7 +5383,9 @@
      redirect error, which is the branch an installed iOS app takes: the popup has no opener, Firebase
      falls through to a redirect, the redirect fails or lands in Safari, and this discarded the reason.
      Nobody could have reported what went wrong because nothing was ever said. */
-  auth.getRedirectResult().catch(function (err) {
+  var redirectBack = function () { try { sessionStorage.removeItem('cubby-redirect'); } catch (e) {} };
+  auth.getRedirectResult().then(redirectBack, function (err) {
+    redirectBack();
     signInIdle();
     if (err && err.code === 'auth/popup-closed-by-user') return;   // backing out is a choice, stay quiet
     showSignIn(errText(err, 'That sign-in did not come back. Mind trying again?'));

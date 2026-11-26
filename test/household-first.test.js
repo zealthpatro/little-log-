@@ -93,6 +93,30 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     Q.server.open(snap({ householdId: 'H9' })); await settle();
     ok('but only once a session, so a stale copy can never loop', Q.calls.reload === 0, Q.calls.reload);
   }
+  console.log('3b. the server names no family at all (pointer cleared, or the doc is gone)');
+  {
+    // Seen red on 91eda505: only a DIFFERENT family was corrected, so these booted the stale one for good.
+    for (const [name, doc] of [['householdId cleared', { householdId: null }], ['users doc gone', null]]) {
+      const P = phone({ cached: { householdId: 'H1' } });
+      await within(P.ctx.resolveHousehold(USER), 300);
+      P.server.open(doc ? snap(doc) : snap(null)); await settle();
+      ok(name + ': the app opens again on the server\'s answer', P.calls.reload === 1, P.calls.reload);
+      const Q = phone({ cached: { householdId: 'H1' } });
+      Q.ctx.sessionStorage.setItem('cubby-hid-moved:olive', 'none');
+      await within(Q.ctx.resolveHousehold(USER), 300);
+      Q.server.open(doc ? snap(doc) : snap(null)); await settle();
+      ok(name + ': once a session', Q.calls.reload === 0, Q.calls.reload);
+    }
+    // Offline, get() hands back this phone's own copy: that is no news, and must not reload.
+    const R = phone({ cached: { householdId: 'H1' } });
+    await within(R.ctx.resolveHousehold(USER), 300);
+    R.server.open(Object.assign(snap(null), { metadata: { fromCache: true } })); await settle();
+    ok('an answer from this phone\'s own copy (offline) is not the server\'s', R.calls.reload === 0, R.calls.reload);
+    const T = phone({ cached: { householdId: 'H1' } });
+    await within(T.ctx.resolveHousehold(USER), 300);
+    T.server.open(snap({ householdId: 'H1' })); await settle();
+    ok('and the same family from the server changes nothing', T.calls.reload === 0, T.calls.reload);
+  }
   console.log('4. nothing on this phone yet: the server decides, as before');
   {
     const P = phone({ cached: null });
