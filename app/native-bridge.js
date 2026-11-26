@@ -106,7 +106,16 @@
     try { document.documentElement.setAttribute('data-native', platform); } catch (e) {}
     var P = Cap.Plugins || {};
 
-    try { P.SplashScreen && P.SplashScreen.hide && P.SplashScreen.hide(); } catch (e) {}
+    /* The launch screen is no longer hidden here. capacitor.config.json has launchAutoHide false, and the
+       web splash at the top of app/index.html hides it once the same picture is painted underneath, so
+       the hand-over cannot be seen. Hiding it here, the moment this deferred file runs, showed whatever
+       was painted by then: on a cold start a blank cream screen, sometimes before the face had decoded.
+       This is the safety net only: 8 s after the page started, whatever the splash managed. */
+    try {
+      setTimeout(function () {
+        try { P.SplashScreen && P.SplashScreen.hide && P.SplashScreen.hide({ fadeOutDuration: 200 }); } catch (e) {}
+      }, Math.max(0, 8000 - Math.round((window.performance && performance.now()) || 0)));
+    } catch (e) {}
     /* Status bar follows the app's appearance. In Capacitor's naming Style.LIGHT means "light
        background, therefore dark glyphs", which reads backwards but is correct: cream chrome wants
        LIGHT, the near-black night chrome wants DARK. This used to be hardcoded to LIGHT, so a Night

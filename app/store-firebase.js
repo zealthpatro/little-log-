@@ -224,8 +224,7 @@
     /* Boot loader is a splash, not a dialog. The iOS app opens with a full-bleed bear splash; the
        card version made the very next moment feel like a popup. Same content, no card chrome —
        the page itself carries it, in both themes. */
-    + '.ll-auth-card.ll-boot{background:transparent;border-radius:0;box-shadow:none;padding:0;}'
-    + '[data-theme="night"] .ll-auth-card.ll-boot{background:transparent;outline:none;}'
+    + '#llAuthOv.ll-booting{background:transparent;}'
     + '.ll-auth-logo{font-size:54px;line-height:1;margin-bottom:8px;}'
     + '.ll-auth-logo-img{width:84px;height:84px;border-radius:20px;display:block;margin:0 auto 12px;box-shadow:0 6px 18px rgba(0,0,0,.12);}'
     + '.ll-auth-card h1{font-family:"Fraunces",Georgia,serif;font-size:30px;margin:6px 0 4px;color:#2C2521;}'
@@ -399,11 +398,17 @@
     + '[data-theme="night"] .ll-modal-btn.ll-ghost{color:var(--ink-soft);}';
   document.head.appendChild(st);
 
+  /* Whoever asks for the overlay is about to paint a screen into it, so it stops being boot's blank
+     cover (.ll-booting). showStatus() puts the class back; the splash (app/index.html) leaves once a
+     screen is painted here. */
   function overlay() {
     var ov = document.getElementById('llAuthOv');
     if (!ov) { ov = document.createElement('div'); ov.id = 'llAuthOv'; document.body.appendChild(ov); }
+    ov.classList.remove('ll-booting');
     return ov;
   }
+  // Boot's cover is up: the splash is what she sees, and nothing else has taken the screen yet.
+  function statusUp() { return !!document.querySelector('#llAuthOv.ll-booting'); }
   function hideOverlay() { if (_statusRot) { clearInterval(_statusRot); _statusRot = null; } var ov = document.getElementById('llAuthOv'); if (ov) ov.remove(); }
 
   /* Signed in, and we still could not reach her Cubby. This used to fall through to showSignIn(),
@@ -791,47 +796,19 @@
     if (llAppleBtn) llAppleBtn.onclick = signInApple;
     wireEmailRow(ov); wireInstall(ov);
   }
-  // Gentle loader lines, rotated while the app wakes. Deliberately loss-safe: about the home, the
-  // parent and the relatable chaos (the kettle, the missing sock) — never the baby's body, which
-  // could sting before we know whether a parent is grieving. Warm, brief, British, no guilt.
-  var LOADER_LINES = [
-    'Putting the kettle on…',
-    'Finding the other sock…',
-    'Folding the tiny washing…',
-    'Brewing you a fresh coffee…',
-    'Smoothing out the day…',
-    'Gathering your little moments…',
-    'Plumping the cushions…',
-    'Tidying the nook…',
-    'Letting the quiet settle…',
-    'Dusting off the memories…',
-    'Untangling the muslins…',
-    'Keeping it all private and yours…',
-    'Lining up the good bits…',
-    'Taking a deep breath…',
-    'Almost there…'
-  ];
+  /* Waiting is the splash's job now (app/index.html #cubbySplash): one picture from the first frame to
+     the first screen, with the gentle lines under it. The boot loader card that used to come up here,
+     several seconds after a blank screen, is gone. #llAuthOv stays as boot's blank cover so everything
+     that asks "is the overlay still up?" (deep links, first run, the gates) still can; the splash sits
+     above it. "Loading…" means nothing to say; anything else ("Setting things up…") leads the lines. */
   var _statusRot = null;
   function showStatus(msg) {
-    overlay().classList.remove('landing');
-    // Always rotate the gentle lines so the delight covers the whole wait, including the data
-    // load. A meaningful message (e.g. "Setting things up…") leads, then drifts into LOADER_LINES;
-    // the generic "Loading…" just starts on a random gentle line.
-    var meaningful = msg && msg !== 'Loading…' && msg !== 'Loading...';
-    var lines = meaningful ? [msg].concat(LOADER_LINES) : LOADER_LINES;
-    var i = meaningful ? 0 : Math.floor(Math.random() * lines.length);
-    overlay().innerHTML =
-      '<div class="ll-auth-card ll-boot"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby" class="ll-auth-logo-img">'
-      + '<h1>Cubby</h1><div class="ll-spin"></div>'
-      + '<div class="ll-auth-msg" id="llAuthMsg"></div></div>';
-    var mEl = document.getElementById('llAuthMsg'); if (mEl) mEl.textContent = lines[i];
-    if (_statusRot) { clearInterval(_statusRot); _statusRot = null; }
-    _statusRot = setInterval(function () {
-      var el = document.getElementById('llAuthMsg');
-      if (!el) { clearInterval(_statusRot); _statusRot = null; return; }
-      i = (i + 1) % lines.length;
-      el.textContent = lines[i];
-    }, 2200);
+    var ov = overlay();
+    ov.classList.remove('landing');
+    ov.classList.add('ll-booting');
+    ov.innerHTML = '';
+    if (window.cubbySplash) { window.cubbySplash.show(msg); return; }
+    ov.innerHTML = '<div class="ll-auth-card"><div class="ll-auth-msg">' + esc(msg && msg !== 'Loading…' ? msg : 'One moment…') + '</div></div>';
   }
 
   /* ---------- native (Capacitor) sign-in ----------
@@ -2689,7 +2666,7 @@
     function arm() {
       timer = setTimeout(function () {
         timer = null;
-        if (settled || !document.getElementById('llAuthMsg')) return; // something else owns the screen
+        if (settled || !statusUp()) return; // something else owns the screen
         if (!showConnTrouble({
           title: 'We can’t reach your Cubby',
           body: 'You look offline. Anything already saved on this phone is still here, safe. Try again once you have a connection.',
