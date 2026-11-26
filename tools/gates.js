@@ -230,6 +230,9 @@ const TREE = [
      blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
      false, a safety hide at 8 s). Cold slow, warm and signed-in boots. Seen red on gh/main 747bfdfe. */
   { name: 'splash',         cmd: ['node', 'tools/splash_check.js', 'url'] },
+  /* A boot script lost or broken (store-firebase.js, firebase-init.js) gives a calm card and "Try again",
+     never a blank screen with nothing to tap. Seen red on gh/main 747bfdfe (body '' for 12 s). */
+  { name: 'boot-lost-script', cmd: ['node', 'test/boot-lost-script.test.js', 'url'] },
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },

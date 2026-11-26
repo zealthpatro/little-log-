@@ -107,7 +107,7 @@
 <script defer src="vendor/firebase/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="vendor/firebase/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="vendor/firebase/10.12.2/firebase-messaging-compat.js"></script>
-<script defer src="firebase-init.js"></script>
+<script defer src="firebase-init.js" onerror="window.cubbyBootFail&&cubbyBootFail()"></script>
 <script>
 /* Paint the appearance before the first frame. This repeats a few lines of the appearance engine
    at the bottom of the file on purpose: that engine only runs once the app boots, and a cream
@@ -1954,6 +1954,14 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;
 #cubbySplash.sp-out{opacity:0;pointer-events:none;}
 #cubbySplash.sp-in{animation:spIn var(--mo-settle) var(--ease-fade);}
 @keyframes spIn{from{opacity:0}to{opacity:1}}
+#cubbySplash .sp-fail{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-S) + 26px);padding:0 28px;
+  text-align:center;font-family:"Nunito Sans",system-ui,-apple-system,sans-serif;color:#2C2521;}
+#cubbySplash .sp-fail p{margin:0 0 6px;font:800 19px/1.35 "Fraunces",Georgia,serif;}
+#cubbySplash .sp-fail span{display:block;font-size:15.5px;line-height:1.5;color:#6E635B;max-width:320px;margin:0 auto;}
+#cubbySplash .sp-fail button{margin-top:16px;min-height:48px;padding:12px 26px;border:none;border-radius:14px;
+  background:#C97FA0;color:#1A1614;font:800 16px "Nunito Sans",system-ui,sans-serif;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail{color:#F2EAE0;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4B8AB;}
 @media(prefers-reduced-motion:reduce){
   #cubbySplash,#cubbySplash .sp-line{transition:none!important;}
   #cubbySplash.sp-live .sp-face,#cubbySplash.sp-in{animation:none!important;}
@@ -2062,7 +2070,26 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;
     } else if(meaningful && rot){ nextLine(); }
     watch();
   }
-  window.cubbySplash={show:show, done:done, isUp:function(){ return !gone; }};
+  /* The boot itself broke: a script never arrived, or never ran. Say so where she is already looking,
+     in the connectivity card's own words (app/firebase-init.js), and give her the one thing that helps. */
+  function fail(){
+    if(gone || failed) return; failed=true; S.fails++; stopLines(); hideNative();
+    line.style.display='none';
+    var f=d.createElement('div'); f.className='sp-fail';
+    f.innerHTML='<p>Cubby needs a moment</p><span>We could not finish loading. Check your connection, then try again.</span><button type="button">Try again</button>';
+    f.querySelector('button').onclick=function(){ location.reload(); };
+    sp.appendChild(f);
+  }
+  window.cubbySplash={show:show, done:done, fail:fail, isUp:function(){ return !gone; }};
+  window.cubbyBootFail=function(){ if(!gone) fail(); };
+  /* Every boot script has run by DOMContentLoaded. If by then nothing has taken the screen, not even the
+     boot's own cover, store-firebase.js never got going (lost, or it threw), and nothing else would ever
+     say so. A boot that hangs before DOMContentLoaded gets the same card at 30 s; if the page then
+     finishes after all, showStatus() takes the card down again. */
+  d.addEventListener('DOMContentLoaded', function(){ setTimeout(function(){
+    if(!gone && !d.getElementById('llAuthOv') && !painted()) fail();
+  }, 2500); });
+  setTimeout(function(){ if(!gone && !d.getElementById('llAuthOv') && !painted()) fail(); }, 30000);
 })();
 </script>
 <div id="app"><!-- Static, crawlable content. The app replaces this on first render(); no-JS crawlers and link previews read it. -->
@@ -20829,7 +20856,7 @@ try{
 <script defer src="teach.js"></script>
 <script defer src="teach-ui.js"></script>
 <script defer src="vax-card.js"></script>
-<script defer src="store-firebase.js"></script>
+<script defer src="store-firebase.js" onerror="window.cubbyBootFail&&cubbyBootFail()"></script>
 <!-- Cubby's own usage events (spec 2026-11-13 §8): the allowlist generated from workers/usage/core.mjs, then the tracker. -->
 <script defer src="usage-allowlist.js"></script>
 <script defer src="cubby-track.js"></script>
