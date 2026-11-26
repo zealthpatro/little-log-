@@ -70,6 +70,54 @@
 
   firebase.initializeApp(firebaseConfig);
 
+  /* Google's sign-in helper must not hold the door shut.
+     On an iPhone, in Safari or in the app, and on any phone browser, the Auth SDK loads
+     apis.google.com/js/api.js and its iframe BEFORE it reports whether anyone is signed in (it does this
+     early so a later Google popup can open inside the tap). Its script loader has no timeout, so a held
+     request kept the boot waiting forever: measured with the app's user agent, auth never resolved in an
+     80 s run, and an ordinary launch paid 0.7 s warm and 1.2 to 1.8 s cold for it.
+     The SDK only loads that script when window.gapi.load does not exist yet, so this stands in for it:
+       - in the app, the first (boot) load is declined at once. The app signs in natively and never
+         uses Google's web helper, so boot pays nothing for it. A later call loads the real one.
+       - on a phone browser the first load gets 4 s, then the SDK is told it timed out and carries on
+         (it retries on the next sign-in tap). The real script keeps loading and takes over gapi.load.
+     Desktop browsers do not load it at boot, so they are left alone. */
+  (function boundGoogleHelper() {
+    if (window.gapi) return;
+    var ua = navigator.userAgent || '', native = false;
+    try { native = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()); } catch (e) {}
+    var early = native || /iPhone|iPad|iPod|Android|Mobi/i.test(ua) || (/Safari\//.test(ua) && !/Chrome\/|Chromium|CriOS|Edg\//.test(ua));
+    if (!early) return;
+    var real = null, first = true;
+    function loadReal() {
+      if (!real) real = new Promise(function (res, rej) {
+        var s = document.createElement('script');
+        s.src = 'https://apis.google.com/js/api.js'; s.async = true;
+        s.onload = res; s.onerror = function () { real = null; rej(); };
+        document.head.appendChild(s);
+      });
+      return real;
+    }
+    function ours(name, o) {
+      o = o || {};
+      var bound = first, settled = false, t = null;
+      first = false;
+      function gaveUp() { if (settled) return; settled = true; clearTimeout(t); try { if (o.ontimeout) o.ontimeout(); } catch (e) {} }
+      if (bound && native) { setTimeout(gaveUp, 0); return; }
+      if (bound) t = setTimeout(gaveUp, 4000);
+      loadReal().then(function () {
+        if (settled) return;
+        var g = window.gapi;
+        if (!g || typeof g.load !== 'function' || g.load === ours) { gaveUp(); return; }
+        g.load(name, {
+          callback: function () { if (settled) return; settled = true; clearTimeout(t); if (o.callback) o.callback(); },
+          ontimeout: gaveUp, timeout: o.timeout
+        });
+      }, gaveUp);
+    }
+    window.gapi = { load: ours };
+  })();
+
   var auth = firebase.auth();
   var db = firebase.firestore();
 
