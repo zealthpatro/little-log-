@@ -1611,20 +1611,36 @@
     letGoOfRecord(held);
   }
 
-  async function resolveHousehold(user) {
-    var userRef = db.collection('users').doc(user.uid);
-    var snap = await userRef.get();
-    // Kept-after-loss memories ride this same read (no extra fetch), and this await sits BEFORE
-    // startSync/booted — so renderLossHolding and the look-back see them on the very first paint.
-    applyPregArchive(user.uid, snap.exists ? snap.data() : null);
-    // Feed, pump and visit reminders are chosen per account: a device that has not chosen takes the
-    // account's answer from this same read (app/index.html cubbyAdoptRemindPrefs).
-    try { if (snap.exists && window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(snap.data().push || null); } catch (e) {}
-    if (snap.exists && snap.data().householdId) {
-      var curHid = snap.data().householdId;
-      // If a DIFFERENT pending invite also exists for this email, stash it so we can surface it
-      // after boot. (The old code returned here and the invite sat pending forever — an existing
-      // Cubby user could never accept an invite, a silent dead-end for beta testers.)
+  /* Her users doc, from this phone's copy when it has her family in it, so the household can start
+     without waiting on the network: on a slow connection the server read alone was 1.2 s of a 2.45 s
+     chain before anything was subscribed, and it had no timeout. The server's copy is read alongside.
+     If it names a DIFFERENT family (she moved on another phone), the app opens again once, on that. */
+  async function readUserDoc(user, userRef) {
+    var cached = null;
+    try { cached = await userRef.get({ source: 'cache' }); } catch (e) { cached = null; }
+    var cachedHid = cached && cached.exists && cached.data().householdId;
+    if (!cachedHid) return userRef.get();
+    userRef.get().then(function (fresh) {
+      if (!fresh || !fresh.exists) return;
+      var d = fresh.data() || {}, c = cached.data() || {};
+      if ((d.pregnancyArchiveAt || 0) > (c.pregnancyArchiveAt || 0)) applyPregArchive(user.uid, d);
+      // The server's reminder answer too (a device choice still wins; cubbyAdoptRemindPrefs is idempotent).
+      try { if (window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(d.push || null); } catch (e) {}
+      if (d.householdId && d.householdId !== cachedHid && auth.currentUser && auth.currentUser.uid === user.uid) {
+        var k = 'cubby-hid-moved:' + user.uid;
+        try { if (sessionStorage.getItem(k) === d.householdId) return; sessionStorage.setItem(k, d.householdId); } catch (e) { return; }
+        location.reload();
+      }
+    }, function () {});
+    return cached;
+  }
+
+  /* Offers from other families, for someone who already has one. They only stash an offer that
+     maybePromptPendingInvite shows once the app is up, so they no longer stand in front of the household:
+     two more serial reads (1.2 s on a slow connection, no timeout) used to. If they land after the boot,
+     the offer is put to her then. */
+  function lookForOffers(user, curHid) {
+    (async function () {
       try {
         var em0 = (user.email || '').toLowerCase();
         if (em0) {
@@ -1645,6 +1661,27 @@
           if (lk0) window.LL.pendingInvite = Object.assign({ viaLink: true }, lk0);
         }
       } catch (e) {}
+      // Still the same person and family, and the app is up (the boot asks for itself otherwise).
+      if (window.LL.pendingInvite && window.LL.householdId === curHid && auth.currentUser && auth.currentUser.uid === user.uid
+        && !document.getElementById('llAuthOv')) maybePromptPendingInvite();
+    })();
+  }
+
+  async function resolveHousehold(user) {
+    var userRef = db.collection('users').doc(user.uid);
+    var snap = await readUserDoc(user, userRef);
+    // Kept-after-loss memories ride this same read (no extra fetch), and this await sits BEFORE
+    // startSync/booted — so renderLossHolding and the look-back see them on the very first paint.
+    applyPregArchive(user.uid, snap.exists ? snap.data() : null);
+    // Feed, pump and visit reminders are chosen per account: a device that has not chosen takes the
+    // account's answer from this same read (app/index.html cubbyAdoptRemindPrefs).
+    try { if (snap.exists && window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(snap.data().push || null); } catch (e) {}
+    if (snap.exists && snap.data().householdId) {
+      var curHid = snap.data().householdId;
+      // If a DIFFERENT pending invite also exists for this email, stash it so we can surface it
+      // after boot. (The old code returned here and the invite sat pending forever — an existing
+      // Cubby user could never accept an invite, a silent dead-end for beta testers.)
+      lookForOffers(user, curHid);
       return curHid;
     }
 

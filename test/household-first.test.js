@@ -1,0 +1,107 @@
+/* Her family starts loading before anything else is asked of the network.
+ *
+ * Measured on gh/main 747bfdfe (Fast 3G, emulators): resolveHousehold read users/{uid} from the
+ * server, then invites/{email}, then invites/{email}/from, one after another and none with a timeout,
+ * before the household was subscribed. 949 -> 3396 ms warm and cold, all of it before her Cubby could
+ * paint, and a hung read meant a boot that never finished. Now the users doc comes from this phone's
+ * copy when it names her family (the server's is read alongside), and the offers from other families,
+ * which only stash something shown after boot, are looked up in the background.
+ *
+ * Judged on the real functions (lifted from app/store-firebase.js by name) with Firestore stubbed and
+ * every network read held open.
+ *
+ *   node test/household-first.test.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+let pass = 0, fail = 0;
+const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
+const STORE = fs.readFileSync(path.join(__dirname, '..', 'app', 'store-firebase.js'), 'utf8');
+function lift(src, name) {
+  const m = new RegExp('\\n\\s*(?:async\\s+)?function ' + name + '\\s*\\(').exec(src);
+  if (!m) return null;
+  let i = src.indexOf('{', m.index), depth = 0;
+  for (let j = i; j < src.length; j++) {
+    if (src[j] === '{') depth++;
+    else if (src[j] === '}' && --depth === 0) return src.slice(m.index, j + 1);
+  }
+  return null;
+}
+// resolveHousehold is the subject; the two helpers exist only once the change is in, so they are optional.
+const SRC = ['resolveHousehold', 'readUserDoc', 'lookForOffers'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
+ok('app/store-firebase.js has resolveHousehold', /function resolveHousehold/.test(SRC));
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+const within = (p, ms) => Promise.race([p.then((v) => ({ v })), new Promise((r) => setTimeout(() => r(null), ms))]);
+const held = () => { let open; const p = new Promise((r) => { open = r; }); p.open = open; return p; };
+const snap = (d) => ({ exists: !!d, data: () => Object.assign({}, d) });
+
+function phone(o) {
+  const server = held(), invites = held(), offers = held(), link = held();
+  const calls = { prompt: 0, reload: 0, preg: [] }, session = new Map();
+  const ctx = {
+    console: { warn() {}, log() {} }, Object, JSON, Promise,
+    window: { LL: { householdId: null } },
+    auth: { currentUser: { uid: 'olive' } },
+    document: { getElementById: () => null },
+    sessionStorage: { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => session.set(k, v) },
+    location: { reload() { calls.reload++; } },
+    db: { collection: (c) => ({ doc: (id) => ({
+      get: (opts) => {
+        if (c === 'users' && opts && opts.source === 'cache') return o.cached ? Promise.resolve(snap(o.cached)) : Promise.reject(new Error('not cached'));
+        if (c === 'users') return server;
+        return invites;
+      } }) }) },
+    readInviteOffers: () => offers, readInviteLink: () => link, joinToken: () => null,
+    applyPregArchive(uid, d) { calls.preg.push(d && d.pregnancyArchiveAt); },
+    maybePromptPendingInvite() { calls.prompt++; },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(SRC, ctx);
+  return { ctx, server, invites, offers, link, calls };
+}
+const USER = { uid: 'olive', email: 'olive@example.test' };
+
+(async () => {
+  console.log('1. her phone knows her family; the network says nothing');
+  {
+    const P = phone({ cached: { householdId: 'H1', pregnancyArchiveAt: 5 } });
+    const r = await within(P.ctx.resolveHousehold(USER), 300);
+    ok('her family is known at once, without a single network answer', !!r && r.v === 'H1', r);
+    ok('the archive is applied from that same read, before the household starts', P.calls.preg[0] === 5, P.calls.preg);
+  }
+  console.log('2. offers from another family land after the boot');
+  {
+    const P = phone({ cached: { householdId: 'H1' } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    P.ctx.window.LL.householdId = 'H1';                         // startSync has run, the app is up
+    P.invites.open(snap(null)); P.offers.open([{ householdId: 'H2', invitedBy: 'u2' }]); await settle();
+    ok('the offer is stashed', !!P.ctx.window.LL.pendingInvite && P.ctx.window.LL.pendingInvite.householdId === 'H2', P.ctx.window.LL.pendingInvite);
+    ok('and put to her now, since the boot has already asked', P.calls.prompt === 1, P.calls.prompt);
+  }
+  console.log('3. the server names a different family');
+  {
+    const P = phone({ cached: { householdId: 'H1' } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    P.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9 })); await settle();
+    ok('the app opens again on it', P.calls.reload === 1, P.calls.reload);
+    ok('and the newer archive is applied', P.calls.preg.indexOf(9) >= 0, P.calls.preg);
+    const Q = phone({ cached: { householdId: 'H1' } });
+    Q.ctx.sessionStorage.setItem('cubby-hid-moved:olive', 'H9');
+    await within(Q.ctx.resolveHousehold(USER), 300);
+    Q.server.open(snap({ householdId: 'H9' })); await settle();
+    ok('but only once a session, so a stale copy can never loop', Q.calls.reload === 0, Q.calls.reload);
+  }
+  console.log('4. nothing on this phone yet: the server decides, as before');
+  {
+    const P = phone({ cached: null });
+    const pr = P.ctx.resolveHousehold(USER);
+    ok('it waits for the server', (await within(pr, 100)) === null);
+    P.server.open(snap({ householdId: 'H3' }));
+    const r = await within(pr, 300);
+    ok('and returns the family the server names', !!r && r.v === 'H3', r);
+  }
+  console.log('\n' + pass + ' passed, ' + fail + ' failed\nHOUSEHOLD-FIRST: ' + (fail ? 'FAIL' : 'PASS'));
+  process.exit(fail ? 1 : 0);
+})();
