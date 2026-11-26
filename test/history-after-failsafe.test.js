@@ -52,7 +52,7 @@ function phone() {
     window: { cubbyHistoryPending: true }, console,
     state: { events: [] }, knownEvents: {}, serverAuthor: {}, applyingRemote: false,
     gotApp: true, gotEvents: false, booted: false, hydratedHistory: false, hid: 'H1', hhRef: { id: 'H1' },
-    replayEv: null, unsub: [], eventsRef, renders: 0, boots: 0,
+    replayEv: null, replayLater: null, unsub: [], eventsRef, renders: 0, boots: 0,
     ing: () => ({ event: (d, id) => Object.assign({}, d, { id }) }), ingestId: (x) => x,
     stripMeta: (x) => x, noteServerAuthor() {}, letGoOfHeldHere() {}, scheduledPush() {}, outboxBack() {},
     replayOutboxEvents: () => 0,

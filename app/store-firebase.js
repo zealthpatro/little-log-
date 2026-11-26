@@ -74,6 +74,7 @@
   var blobOut = 0;           // blob writes issued and not yet settled
   var outboxSaved = false;   // an outbox for this page is in localStorage now (it is hidden or going away)
   var replayEv = null, replayHold = null; // a stored outbox read at boot, not yet put back by its first snapshot
+  var replayLater = null; // its edits to entries older than the boot window, put back once the full history is in
   var firstRunShown = false;
   var lastHhSig = null; // signature of the last-applied household doc (dedupes our own write echoes)
   /* The household `app` blob is ONE Firestore field holding babies, medicines, vaccines, illnesses
@@ -1035,7 +1036,7 @@
        (startSync). */
     if (!deletingAccount) window.__cubbyDeleting = false;
     householdSeen('');
-    unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null;
+    unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null; replayLater = null;
     unsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
@@ -3074,7 +3075,7 @@
     var outbox = readOutbox(user.uid, hid);
     replayEv = (outbox && outbox.events) || null; replayHold = (outbox && outbox.blob) || null;
     if (replayHold && !Object.keys(replayHold).length) replayHold = null;
-    function outboxBack() { if (outbox && !replayEv && !replayHold && hhHydrated) { outbox = null; dropOutbox(user.uid, hid); } }
+    function outboxBack() { if (outbox && !replayEv && !replayHold && !replayLater && hhHydrated) { outbox = null; dropOutbox(user.uid, hid); } }
 
     function maybeBoot(force) {
       // Always need the app blob (babies/settings) to render a meaningful home. Normally also wait
@@ -3238,6 +3239,8 @@
         });
         applyingRemote = false;
         window.cubbyHistoryPending = false;
+        // Edits a quick close left for entries older than the boot window: their base is known only now.
+        if (replayLater) { var rl = replayLater; replayLater = null; try { if (replayOutboxEvents(rl)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
         if (gotApp && hhRef && hhRef.id === hid) letGoOfHeldHere(); // all of this family is known now: what it holds leaves the phone's record
         if (booted) rerender(); // even with nothing added: surfaces that were waiting can now answer
       }).catch(function (e) { if (histRef === eventsRef) window.cubbyHistoryPending = false; console.warn('events hydrate', e); });
@@ -3258,7 +3261,9 @@
         });
         applyingRemote = false;
         gotEvents = true;
-        if (replayEv) { var re = replayEv; replayEv = null; if (replayOutboxEvents(re)) scheduledPush(); outboxBack(); } // a quick close's unsent entries
+        /* A quick close's unsent entries. Guarded: whatever a stored outbox holds, it must never stop this
+           snapshot from booting the app (a throw here skipped maybeBoot and left the boot to the failsafe). */
+        if (replayEv) { var re = replayEv; replayEv = null; try { if (replayOutboxEvents(re)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
         if (isFallback) window.cubbyHistoryPending = false; // unbounded listener: this IS all of it
         /* The full read starts with the first windowed snapshot whether or not this snapshot is the one that
            boots. It used to start only inside `if (!booted)`, so when the 3.5 s failsafe had already booted
@@ -3663,6 +3668,10 @@
     Object.keys(saved || {}).forEach(function (id) {
       var o = saved[id];
       if (!o || typeof o !== 'object') return;
+      /* An edit to an entry older than the boot window: knownEvents has no base for it until the full history
+         is in, and comparing against nothing used to skip it, after which the outbox was dropped and the edit
+         was gone. Kept, and put back by hydrateFullHistory once the base is known. */
+      if (knownEvents[id] === undefined && o.baseSer != null && window.cubbyHistoryPending) { (replayLater = replayLater || {})[id] = o; return; }
       if (evCanon(knownEvents[id]) !== (o.baseSer === undefined ? null : o.baseSer)) return; // it moved: landed, or changed elsewhere
       var list = state.events = state.events || [];
       var i = list.findIndex(function (e) { return String(e.id) === String(id); });
