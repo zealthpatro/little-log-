@@ -88,7 +88,21 @@
     try { native = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()); } catch (e) {}
     var early = native || /iPhone|iPad|iPod|Android|Mobi/i.test(ua) || (/Safari\//.test(ua) && !/Chrome\/|Chromium|CriOS|Edg\//.test(ua));
     if (!early) return;
-    var real = null, first = true;
+    /* Coming back from a redirect sign-in (a blocked popup falls back to one), the SDK needs this helper
+       to finish it: cut off at 4 s on a slow phone network, the return failed with
+       network-request-failed and she was told the sign-in did not come back. So that load gets 20 s,
+       still a bound, so a held request can never keep the door shut for good. Firebase marks the
+       return itself (firebase:pendingRedirect:*), and store-firebase.js marks it too (cubby-redirect)
+       in case that key ever changes. */
+    var returning = false;
+    try {
+      var mark = +sessionStorage.getItem('cubby-redirect') || 0;
+      if (mark && Date.now() - mark < 15 * 60000) returning = true;
+      for (var i = 0; !returning && i < sessionStorage.length; i++) {
+        if (/^firebase:pendingRedirect:/.test(sessionStorage.key(i) || '')) returning = true;
+      }
+    } catch (e) {}
+    var real = null, first = true, limit = returning ? 20000 : 4000;
     function loadReal() {
       if (!real) real = new Promise(function (res, rej) {
         var s = document.createElement('script');
@@ -103,8 +117,8 @@
       var bound = first, settled = false, t = null;
       first = false;
       function gaveUp() { if (settled) return; settled = true; clearTimeout(t); try { if (o.ontimeout) o.ontimeout(); } catch (e) {} }
-      if (bound && native) { setTimeout(gaveUp, 0); return; }
-      if (bound) t = setTimeout(gaveUp, 4000);
+      if (bound && native && !returning) { setTimeout(gaveUp, 0); return; }
+      if (bound) t = setTimeout(gaveUp, limit);
       loadReal().then(function () {
         if (settled) return;
         var g = window.gapi;

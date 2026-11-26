@@ -228,14 +228,23 @@ const TREE = [
   { name: 'offline',        cmd: ['node', 'tools/offline_gate.js', 'url'] },
   /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
      blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
-     false, a safety hide at 8 s). Cold slow, warm and signed-in boots. Seen red on gh/main 747bfdfe. */
+     false, a safety hide at 8 s, and a NATIVE one in native-ios/App/CubbyLaunch.swift that gives touches
+     back). Cold slow, warm and signed-in boots; and nothing put in front of her before the first screen
+     (the invite question, the invite notes) is under it. Seen red on gh/main 747bfdfe, the last two on 91eda505. */
   { name: 'splash',         cmd: ['node', 'tools/splash_check.js', 'url'] },
+  /* The splash controller on a virtual clock: pre-boot sheets and notes take it down, the face is placed
+     from the app's real safe areas (a Face ID iPad was 20 pt off), the lines restart after the fail card.
+     Seen red on 91eda505. */
+  { name: 'splash-unit',    cmd: ['node', 'test/splash-unit.test.js'] },
   /* A boot script lost or broken (store-firebase.js, firebase-init.js) gives a calm card and "Try again",
      never a blank screen with nothing to tap. Seen red on gh/main 747bfdfe (body '' for 12 s). */
   { name: 'boot-lost-script', cmd: ['node', 'test/boot-lost-script.test.js', 'url'] },
   /* apis.google.com held open never holds the door shut: declined at launch in the app, 4 s on a phone
      browser. Seen red on gh/main 747bfdfe (auth never resolved). */
   { name: 'auth-gapi-bound', cmd: ['node', 'test/auth-gapi-bound.test.js', 'url'] },
+  /* The page coming back from a redirect sign-in gives Google's helper 20 s, not 4: finishing the
+     sign-in needs it. Seen red on 91eda505. */
+  { name: 'auth-gapi-redirect', cmd: ['node', 'test/auth-gapi-redirect.test.js'] },
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
@@ -245,7 +254,7 @@ const TREE = [
   { name: 'history-failsafe', cmd: ['node', 'test/history-after-failsafe.test.js'] }, // a failsafe boot still reads the whole history (red on gh/main 747bfdfe)
   { name: 'outbox-boot',    cmd: ['node', 'test/outbox-old-entry.test.js'] },  // a stored outbox never stops the boot; an old entry's edit is kept (red on gh/main 747bfdfe)
   { name: 'refused-save',   cmd: ['node', 'test/refused-save-toast.test.js'] }, // a refused save is said once, in DESIGN.md §A7 voice (red on gh/main 747bfdfe)
-  { name: 'household-first', cmd: ['node', 'test/household-first.test.js'] }, // her family starts from this phone's copy; offers are looked up behind it (red on gh/main 747bfdfe)
+  { name: 'household-first', cmd: ['node', 'test/household-first.test.js'] }, // her family starts from this phone's copy; offers are looked up behind it (red on gh/main 747bfdfe); a server that names no family reloads too (red on 91eda505)
   { name: 'dose-ticket',    cmd: ['node', 'test/dose-ticket.test.js'] },
   /* dose-ticket proves a ticket cannot be forged; this proves only a current owner or caregiver can
      get or redeem one. Drives the real worker.js; --self-test re-breaks a temp copy of it. */
