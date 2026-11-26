@@ -142,6 +142,12 @@ async function section1() {
     await seed(); await signIn(null);
     r = await run("addEvent({ type: 'diaper', kind: 'wet', time: Date.now() })");
     ok('signed out: addEvent has no authorId key, never local', r.length === 1 && noKey(r[0]), r);
+    // The production shape: Firebase has loaded and nobody is signed in, so auth exists with currentUser null.
+    await page.evaluate(() => { window.LL.auth = { currentUser: null }; });
+    r = await run("addEvent({ type: 'diaper', kind: 'wet', time: Date.now() })");
+    const r2 = await run("setBirthWeight(state.babies[0], { weight: 3.2, wUnit: 'kg' })");
+    ok('signed out with auth loaded (currentUser null): addEvent and setBirthWeight carry no authorId key', r.length === 1 && noKey(r[0]) && r2.length === 1 && noKey(r2[0]), { r, r2 });
+    await signIn(null);
     r = await run("setBirthWeight(state.babies[1], { weight: 3.1, wUnit: 'kg' })");
     ok('signed out: setBirthWeight has no authorId key, never local', r.length === 1 && noKey(r[0]), r);
     r = await run("toggleRoutine('rt1')");
