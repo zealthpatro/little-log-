@@ -176,6 +176,12 @@ if (SELF_TEST) {
   console.log('\nself-test');
   ok('a missing hook script, a bogus event, a guard that never denies, and a stale path all go RED (' + staged + ' lines)', staged >= 11, staged);
   /* Each budget line by name, so one going quiet cannot hide behind the others. */
+  /* And the default path: the same over-budget index must WARN, never FAIL, or a release is blocked again. */
+  const seen2 = []; const f2 = fail; console.log = (l) => seen2.push(String(l));
+  check(tmp, 'self-test scratch, not strict', path.join(tmp, 'MEMORY.md'), false);
+  console.log = quiet; fail = f2;
+  ok('without --strict an over-budget memory index WARNs and does not FAIL',
+    seen2.some((l) => l.startsWith('  WARN memory index within')) && !seen2.some((l) => l.startsWith('  FAIL memory index within')));
   for (const what of ['CLAUDE.md within', 'memory index within', 'fat.md within']) ok('an over-budget ' + what.split(' within')[0] + ' goes RED', seen.some((l) => l.startsWith('  FAIL ' + what)));
   fs.rmSync(tmp, { recursive: true, force: true });
 }
