@@ -126,7 +126,7 @@
         ? 'You look offline. Cubby will pick this up when you’re back.'
         : 'You look offline. This part needs a connection, so give it another go when you have one.';
     }
-    if (code === 'permission-denied') return 'Cubby wasn’t allowed to save that. If this keeps happening, sign out and back in.';
+    if (code === 'permission-denied') return 'That didn’t save. If you see this again, sign out and back in.';
     if (code === 'auth/invalid-action-code' || code === 'auth/expired-action-code') return 'That sign-in link has expired or was already used. Send yourself a fresh one.';
     if (code === 'auth/invalid-email') return 'That email doesn’t look right. Mind checking it?';
     if (code === 'auth/too-many-requests') return 'Lots of tries in a row. Give it a minute, then try again.';
@@ -1709,7 +1709,7 @@
           /* Refused AFTER she said yes: the owner withdrew the invite while she read the sheet, or
              the family has since closed (the rules never let anyone join a household flagged for
              deletion). Thrown on, that reached onAuthStateChanged and put a signed-in parent on the
-             sign-in landing under "Cubby wasn't allowed to save that". Nothing was written, so say
+             sign-in landing under a refused-save message. Nothing was written, so say
              what happened and let her start her own. The dead invite is hers to throw away, so it
              is not offered again; another family's invite is not touched. */
           var joinLanded = watchJoinWait(); // offline, the loader gives way to the connectivity card
@@ -3828,7 +3828,9 @@
             : /resource-exhausted/.test(code) ? 'quota' : /too large|exceeds/i.test(String(e && e.message)) ? 'too_large' : 'other', retries: Math.min(50, pushNow._fails - 1), offline: navigator.onLine === false ? 'yes' : 'no' });
         } catch (e3) {}
         try {
-          if (denied) window.toast && window.toast('Cubby wasn’t allowed to save that. If you’ve been removed from this circle, sign out and back in.');
+          /* DESIGN.md §A7: the plain fact first, then the one thing that helps, to her, in her words.
+             "Cubby wasn’t allowed to save that" spoke about Cubby in a rules engine's terms. */
+          if (denied) window.toast && window.toast('That didn’t save. If you’ve been removed from this circle, sign out and back in.');
           else if (navigator.onLine === false) window.toast && window.toast('You look offline. Cubby will sync when you’re back.');
           else window.toast && window.toast('That didn’t sync just now. We’ll try again.');
         } catch (e2) {}
