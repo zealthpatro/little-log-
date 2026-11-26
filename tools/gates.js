@@ -265,6 +265,9 @@ const TREE = [
      Offline: a TestFlight text log and a simulator .ips of one crash share a signature, known/new/regressed
      follow the build numerically, each alert fires once, and no tester address reaches a report. */
   { name: 'crash-watch',    cmd: ['node', 'tools/crash_watch.js', '--self-test'] },
+  /* No "Continue with Apple" on Android (founder A-9, 27 Nov): appleBtnHtml lifted into a vm with Capacitor
+     stubbed as android, ios and absent. Watched red on the parent and on a mutant that hides it on iOS too. */
+  { name: 'apple-button-android', cmd: ['node', 'test/apple-button-android.test.js'] },
 ];
 
 /* ---- Wiring and the push itself (Nov 2026, "a test not in gates.js does not exist"). ----
