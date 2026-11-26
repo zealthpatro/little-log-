@@ -18,6 +18,15 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const SELF_TEST = process.argv.includes('--self-test');
 const RULES_MAX_LINES = 120;
+/* Token budget (.claude/rules/ways-of-working.md): these load into every session before the first word. */
+const BUDGET = { claudemd: 4096, rule: 9216, memory: 8192 };
+function memoryIndex(root) {
+  /* Claude Code keys auto-memory by the MAIN checkout's path, so a worktree shares it. Absent on CI: skipped. */
+  let common = null;
+  try { common = path.resolve(root, require('child_process').execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()); } catch (e) { return null; }
+  const key = path.dirname(common).replace(/[^A-Za-z0-9]/g, '-');
+  return path.join(require('os').homedir(), '.claude', 'projects', key, 'memory', 'MEMORY.md');
+}
 const EVENTS = new Set(['SessionStart','Setup','UserPromptSubmit','UserPromptExpansion','PreToolUse','PermissionRequest',
   'PermissionDenied','PostToolUse','PostToolUseFailure','PostToolBatch','Notification','MessageDisplay','SubagentStart',
   'SubagentStop','TaskCreated','TaskCompleted','Stop','StopFailure','TeammateIdle','InstructionsLoaded','ConfigChange',
@@ -48,8 +57,14 @@ function runHook(script, stdinJson) {
 }
 const bashCall = (command) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
 
-function check(root, label) {
+function check(root, label, memPath) {
   console.log('\n' + label);
+  const size = (p) => { try { return fs.statSync(p).size; } catch (e) { return -1; } };
+  const cm = size(path.join(root, 'CLAUDE.md'));
+  if (cm >= 0) ok('CLAUDE.md within the ' + BUDGET.claudemd + ' byte token budget (' + cm + ')', cm <= BUDGET.claudemd, 'cut a line before adding one');
+  const mem = memPath === undefined ? memoryIndex(root) : memPath;
+  const ms = mem ? size(mem) : -1;
+  if (ms >= 0) ok('memory index within the ' + BUDGET.memory + ' byte token budget (' + ms + ')', ms <= BUDGET.memory, mem + ': pointers only, detail goes in the memory files');
   const sp = path.join(root, '.claude', 'settings.json');
   let settings = null;
   try { settings = JSON.parse(fs.readFileSync(sp, 'utf8')); } catch (e) { settings = null; }
@@ -115,6 +130,8 @@ function check(root, label) {
     const text = fs.readFileSync(path.join(rd, f), 'utf8');
     const lines = text.split('\n').length;
     ok(f + ' stays under ' + RULES_MAX_LINES + ' lines (' + lines + ')', lines <= RULES_MAX_LINES);
+    const bytes = Buffer.byteLength(text);
+    ok(f + ' within the ' + BUDGET.rule + ' byte token budget (' + bytes + ')', bytes <= BUDGET.rule, 'cut a line before adding one');
     /* .git paths resolve against git's COMMON dir. In a worktree .git is a file pointing at the main
        repository, so ".git/hooks" never exists under root there and this went red in every worktree over
        a rules file that was correct. Same fix, same reason, as tools/claudemd_check.js. */
@@ -139,14 +156,19 @@ if (SELF_TEST) {
   fs.writeFileSync(path.join(tmp, '.claude', 'hooks', 'guard-bash.sh'), '#!/bin/sh\nexit 0\n'); // a guard that never denies
   fs.chmodSync(path.join(tmp, '.claude', 'hooks', 'guard-bash.sh'), 0o755);
   fs.writeFileSync(path.join(tmp, '.claude', 'rules', 'r.md'), '# r\nSee tools/does_not_exist.js\n');
+  fs.writeFileSync(path.join(tmp, '.claude', 'rules', 'fat.md'), '# fat\n' + ('x'.repeat(200) + '\n').repeat(50)); // over budget, under the line cap
+  fs.writeFileSync(path.join(tmp, 'CLAUDE.md'), 'y'.repeat(BUDGET.claudemd + 1));
+  fs.writeFileSync(path.join(tmp, 'MEMORY.md'), 'z'.repeat(BUDGET.memory + 1));
   const before = fail;
-  const quiet = console.log; console.log = () => {};
-  check(tmp, 'self-test scratch');
+  const quiet = console.log; const seen = []; console.log = (l) => seen.push(String(l));
+  check(tmp, 'self-test scratch', path.join(tmp, 'MEMORY.md'));
   console.log = quiet;
   const staged = fail - before;
   fail = before; // the scratch failures are the point, not a verdict on this checkout
   console.log('\nself-test');
-  ok('a missing hook script, a bogus event, a guard that never denies, and a stale path all go RED (' + staged + ' lines)', staged >= 8, staged);
+  ok('a missing hook script, a bogus event, a guard that never denies, and a stale path all go RED (' + staged + ' lines)', staged >= 11, staged);
+  /* Each budget line by name, so one going quiet cannot hide behind the others. */
+  for (const what of ['CLAUDE.md within', 'memory index within', 'fat.md within']) ok('an over-budget ' + what.split(' within')[0] + ' goes RED', seen.some((l) => l.startsWith('  FAIL ' + what)));
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
