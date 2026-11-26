@@ -2,6 +2,7 @@
  *
  *   node tools/harness_check.js
  *   node tools/harness_check.js --self-test     also prove every line here can go red
+ *   node tools/harness_check.js --strict        an over-budget memory index fails instead of warning
  *
  * WHY. CLAUDE.md is context, not enforcement. The docs say to block an action regardless of what
  * Claude decides you use a PreToolUse hook, and that hooks in .claude/settings.json ship with the
@@ -17,6 +18,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const SELF_TEST = process.argv.includes('--self-test');
+const STRICT = process.argv.includes('--strict');
 const RULES_MAX_LINES = 120;
 /* Token budget (.claude/rules/ways-of-working.md): these load into every session before the first word. */
 const BUDGET = { claudemd: 4096, rule: 9216, memory: 8192 };
@@ -57,14 +59,20 @@ function runHook(script, stdinJson) {
 }
 const bashCall = (command) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
 
-function check(root, label, memPath) {
+function check(root, label, memPath, strict) {
   console.log('\n' + label);
   const size = (p) => { try { return fs.statSync(p).size; } catch (e) { return -1; } };
   const cm = size(path.join(root, 'CLAUDE.md'));
   if (cm >= 0) ok('CLAUDE.md within the ' + BUDGET.claudemd + ' byte token budget (' + cm + ')', cm <= BUDGET.claudemd, 'cut a line before adding one');
   const mem = memPath === undefined ? memoryIndex(root) : memPath;
   const ms = mem ? size(mem) : -1;
-  if (ms >= 0) ok('memory index within the ' + BUDGET.memory + ' byte token budget (' + ms + ')', ms <= BUDGET.memory, mem + ': pointers only, detail goes in the memory files');
+  /* The index lives outside the repo, so any session adding a pointer mid-release would turn every pre-push red
+     over a file nobody pushed. It warns here; --strict (and the self-test) make it fail. */
+  if (ms >= 0) {
+    const name = 'memory index within the ' + BUDGET.memory + ' byte token budget (' + ms + ')';
+    if (ms <= BUDGET.memory || strict) ok(name, ms <= BUDGET.memory, mem + ': pointers only, detail goes in the memory files');
+    else console.log('  WARN ' + name + '\n         ' + mem + ': trim it; run with --strict to fail on this');
+  }
   const sp = path.join(root, '.claude', 'settings.json');
   let settings = null;
   try { settings = JSON.parse(fs.readFileSync(sp, 'utf8')); } catch (e) { settings = null; }
@@ -144,7 +152,7 @@ function check(root, label, memPath) {
 }
 
 console.log('\nharness: are the hooks and rules that every session gets actually real?');
-check(ROOT, 'this checkout');
+check(ROOT, 'this checkout', undefined, STRICT);
 
 if (SELF_TEST) {
   /* Stage the failures this gate exists to catch, in a scratch tree, and require red. */
@@ -161,7 +169,7 @@ if (SELF_TEST) {
   fs.writeFileSync(path.join(tmp, 'MEMORY.md'), 'z'.repeat(BUDGET.memory + 1));
   const before = fail;
   const quiet = console.log; const seen = []; console.log = (l) => seen.push(String(l));
-  check(tmp, 'self-test scratch', path.join(tmp, 'MEMORY.md'));
+  check(tmp, 'self-test scratch', path.join(tmp, 'MEMORY.md'), true);
   console.log = quiet;
   const staged = fail - before;
   fail = before; // the scratch failures are the point, not a verdict on this checkout
