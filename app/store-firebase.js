@@ -3516,8 +3516,15 @@
         gotEvents = true;
         if (replayEv) { var re = replayEv; replayEv = null; if (replayOutboxEvents(re)) scheduledPush(); outboxBack(); } // a quick close's unsent entries
         if (isFallback) window.cubbyHistoryPending = false; // unbounded listener: this IS all of it
-        if (!booted) { maybeBoot(); if (!isFallback) hydrateFullHistory(); }
-        else if (!(snap.metadata && snap.metadata.hasPendingWrites)) rerender();
+        /* The full read starts with the first windowed snapshot whether or not this snapshot is the one that
+           boots. It used to start only inside `if (!booted)`, so when the 3.5 s failsafe had already booted
+           the app (a slow first snapshot), entries older than four months never loaded and "Still catching
+           up on older entries" stayed up for the whole session (measured: 240 of 600 entries, flag still
+           true 12 s later). hydrateFullHistory runs once however often it is called. */
+        var wasBooted = booted;
+        if (!booted) maybeBoot();
+        if (!isFallback) hydrateFullHistory();
+        if (wasBooted && !(snap.metadata && snap.metadata.hasPendingWrites)) rerender();
       }, function (e) {
         console.warn('events listen', e);
         if (!isFallback) { try { unsub.push(subscribeEvents(eventsRef, true)); } catch (x) {} } // windowed query failed -> full listener, so boot never hangs
