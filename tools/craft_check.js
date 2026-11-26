@@ -30,7 +30,10 @@
  *     .next-appt)
  *   - also kept: offset rose shadows under the pink CTAs (elevation, not a glow), 0 0 0 Npx focus and
  *     selection rings (blur 0), :active press scale, the live timer's pulse, spinners and the listening mic,
- *     a lone "—" used as a "no value" glyph, digit to digit en dash ranges (0–12 months, £60–120), and one
+ *     a lone "—" used as a "no value" glyph, en dash ranges between numbers, units allowed (0–12 months,
+ *     £60–120, 9pm–7am, 3m–6m) and between weekdays or months (Mon–Fri, Jan–Mar), a trailing or expressive
+ *     emoji on a heading or button ("Saved 🤍", "First tooth! 🦷"), any emoji in a moment, milestone,
+ *     keepsake, memory or share-card context, and one
  *     earned "calm" per page (the shared footer's "one calm place"; meta tags do not count)
  *
  * MODES. hard: any hit fails (each is at zero today). ratchet: per file, per check, against the committed
@@ -43,7 +46,8 @@
  *   - elevate, magic, unlock, AI-powered, empower, robust, transformative: literal or clinical use dominates
  *     ("elevated risk", "robust evidence", a legal entitlement, a competitor described)
  *   - Title Case headings: sentence case is already kept; every hit was a proper noun
- *   - "calm" on clinical articles ("stay calm" is advice, not a mood word) and in the app (labels are
+ *   - "calm" on clinical articles, on the article index and on the hubs ("stay calm" is advice, not a mood
+ *     word, and the index and hubs are built from clinical blurbs) and in the app (labels are
  *     assembled at runtime, so a static count per screen would be a guess)
  *   - purple-to-blue surface gradients: the one literal hit is dead CSS, and every real hue to hue gradient
  *     is a Cubby category pairing written as var(), which cannot be told from slop without resolving tokens
@@ -76,7 +80,6 @@ const EXCLUDE_TOP = new Set(['test', 'tools', 'design', 'docs', 'mockups', 'soci
 /* Shipped JS whose strings are not Cubby's copy or CSS: the service workers, Firebase glue, the event
    tracker and its allowlist, the Worker, and vendored libraries. */
 const JS_SKIP = /^(sw\.js|worker\.js|app\/sw\.js|app\/firebase-[^/]*\.js|app\/cubby-track\.js|app\/usage-allowlist\.js|app\/vendor\/.*)$/;
-const HUBS = new Set(['baby', 'breastfeeding', 'feeding', 'fertility', 'health', 'pregnancy', 'sleep', 'toddler', 'you']);
 
 function listFiles(root) {
   const r = spawnSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
@@ -133,11 +136,23 @@ function decode(s) {
 }
 const BLOCK = /^(p|div|li|ul|ol|h[1-6]|dt|dd|dl|tr|td|th|table|thead|tbody|section|article|header|footer|nav|main|aside|br|hr|button|summary|details|figcaption|figure|label|option|select|blockquote|pre|form|fieldset|legend|caption|noscript|input|textarea|img)$/i;
 
-/* Comments, script, style, template, svg and head out (noscript stays: it is shown), newlines kept, so every
+/* Comments, script, style, template and head out (noscript stays: it is shown), and of inline svg only its
+   <text>, <tspan> and <title> stay, since those are read and shown; newlines kept, so every
    offset in what follows is still on its source line. */
 function htmlStage1(html) {
   let h = mask(html, /<!--[\s\S]*?-->/g);
-  return mask(h, /<(script|style|template|svg|head)\b[\s\S]*?<\/\1\s*>/gi);
+  return h.replace(/<(script|style|template|svg|head)\b[\s\S]*?<\/\1\s*>/gi, (m, tag) => (tag.toLowerCase() === 'svg' ? svgText(m) : blank(m)));
+}
+/* An svg block blanked except the content of its <text> and <title> elements (tspans inside stay as inline
+   tags), each opened with a block boundary so no phrase rule joins two labels. */
+function svgText(svg) {
+  const out = blank(svg).split('');
+  for (const m of svg.matchAll(/<(text|title)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
+    const off = m.index + m[0].indexOf('>') + 1;
+    out[m.index] = '\u0001';
+    for (let k = 0; k < m[2].length; k++) out[off + k] = m[2][k];
+  }
+  return out.join('');
 }
 /* Visible body text: block tags become a \u0001 boundary that no phrase rule crosses, inline tags a space. */
 function bodyText(stage1) {
@@ -189,19 +204,31 @@ const unescapeJs = (s) => s.replace(/\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})|\\x([0-
   return d === 'n' || d === 't' || d === 'r' ? ' ' : d;
 });
 /* A string is copy when, with tags stripped and entities decoded, it holds two words in a row. */
-const proseOf = (s) => decode(unescapeJs(s).replace(/<[^>]*>/g, ' '));
+/* Tags out first with a quote-aware pattern, so an attribute holding code (onclick="x=>x.on=!!x.on") goes with
+   its tag instead of ending at the arrow's '>'; then any unbalanced fragment the plain way. */
+const proseOf = (s) => decode(unescapeJs(s).replace(/<\/?[a-zA-Z](?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ').replace(/<[^>]*>/g, ' '));
 const isProse = (t) => /[A-Za-z]{2,}[\s ]+[A-Za-z]{2,}/.test(t) && !/^[\s\w.#:>[\]="'(),*-]*\{[^}]*:[^}]*\}/.test(t.trim());
 /* Developer text, not a parent's: console output and thrown errors. */
 const DEV_CALL = /(?:console\.\w+|\bError)\s*\(\s*(?:[^()]*?[,+]\s*)?$/;
 
 /* ------------------------------------------------------------------ the copy checks */
 
+/* An en dash is a range when it runs number to number, a unit allowed on either side (0–12 months, 6 – 8,
+   £60–120, 9pm–7am, 6 pm–7 am, 3m–6m, 20–30%), or weekday to weekday, month to month (Mon–Fri, Jan–Mar). */
+const UNIT = '(?:am|pm|a\\.m\\.|p\\.m\\.|m|mo|mos|months?|w|wk|wks|weeks?|y|yr|yrs|years?|d|days?|h|hr|hrs|hours?|mins?|s|ml|l|kg|g|lb|lbs|oz|cm|mm|%)';
+const SPAN = '(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)';
+const RANGE_L = new RegExp('\\d[\\s\\u00a0]?' + UNIT + '?\\.?[\\s\\u00a0]?$', 'i');
+const RANGE_R = /^[\s\u00a0]?[£$€]?\d/;
+const SPAN_L = new RegExp('\\b' + SPAN + '\\.?[\\s\\u00a0]?$', 'i');
+const SPAN_R = new RegExp('^[\\s\\u00a0]?' + SPAN + '\\b', 'i');
+const enRange = (before, after) => (RANGE_L.test(before) && RANGE_R.test(after)) || (SPAN_L.test(before) && SPAN_R.test(after));
+
 const ALL = ['body', 'meta', 'ld', 'attr', 'js'];
 const CHECKS = [
   /* hard: zero today, any hit fails */
   { id: 'emdash-attr', mode: 'hard', zones: ['attr'], re: /—/g, why: 'alt, aria-label, title and placeholder are read aloud; DESIGN.md A1/A7 ban the em dash' },
   { id: 'endash-nonrange', mode: 'hard', zones: ALL, re: /–/g, why: 'an en dash is only a range between two numbers (0–12 months); anywhere else it is an em dash in disguise',
-    keep: (t, i) => !(/\d[\s ]?$/.test(t.slice(Math.max(0, i - 2), i)) && /^[\s ]?[£$€]?\d/.test(t.slice(i + 1, i + 4))) },
+    keep: (t, i) => !enRange(t.slice(Math.max(0, i - 12), i), t.slice(i + 1, i + 14)) },
   { id: 'multi-exclamation', mode: 'hard', zones: ALL, re: /!{2,}|\?!|!\?/g, why: 'stacked marks shout; a single ! is kept for celebrations' },
   { id: 'buzz-hard', mode: 'hard', zones: ALL, why: 'marketing filler a tired parent reads past',
     re: /\b(supercharg\w*|revolutioni[sz]\w*|game[- ]?chang\w*|cutting[- ]edge|next[- ]level|unleash\w*|best[- ]in[- ]class|world[- ]class|state[- ]of[- ]the[- ]art|synerg\w*|leverag\w*)\b/gi },
@@ -225,8 +252,8 @@ const CHECKS = [
   { id: 'social-proof', mode: 'ratchet', zones: ['body', 'meta'], why: 'a crowd claim with no source; Cubby counts its households and does not round them up',
     re: /\b(join(ed)?|trusted by|loved by)\s+(over\s+|more than\s+)?(thousands|hundreds|millions|\d[\d,.]*\s*(k|m)?\+?)|\b\d[\d,.]*\s*(k|m)?\+\s*(parents|families|users|households)\b/gi },
   { id: 'calm-per-page', mode: 'ratchet', zones: ['body'], re: /\bcalm\b/gi, metric: 'excess',
-    why: 'founder rule (2026-06-23): one earned "calm" per page, meta not counted; marketing pages, hubs and cubby articles only',
-    scope: (f) => !f.startsWith('articles/') || f === 'articles/index.html' || /^articles\/cubby[^/]*\/index\.html$/.test(f) || HUBS.has(f.split('/')[1]) && f.split('/').length === 3 },
+    why: 'founder rule (2026-06-23): one earned "calm" per page, meta not counted; marketing pages and cubby articles only (the index and hubs are clinical blurbs)',
+    scope: (f) => !f.startsWith('articles/') || /^articles\/cubby[^/]*\/index\.html$/.test(f) },
   /* web only, hard */
   { id: 'vague-link-label', mode: 'hard', zones: [], why: 'a link or button whose whole label is "learn more" tells a screen reader nothing' },
   /* CSS */
@@ -238,7 +265,7 @@ const CHECKS = [
   { id: 'transition-all', mode: 'ratchet', css: true, why: 'transition:all animates layout by accident; name the properties' },
   { id: 'pulse-on-non-live', mode: 'ratchet', css: true, why: 'endless motion on something that is not live (a running timer, a spinner, the listening mic are allowed by name)' },
   { id: 'reduced-motion-missing', mode: 'ratchet', css: true, why: 'a source that animates with no prefers-reduced-motion rule (inside the app, motion_check owns this)' },
-  { id: 'emoji-as-ui-icon', mode: 'ratchet', css: true, why: 'emoji as the icon of a button, heading, label or nav; the debt waits for a founder ruling on sheet titles' },
+  { id: 'emoji-as-ui-icon', mode: 'ratchet', css: true, why: 'emoji standing as the icon of a button, heading, label, nav or th (its first glyph or its whole label); trailing emoji and moment, milestone, keepsake and share-card contexts are brand; the rest waits for a founder ruling on sheet titles' },
 ];
 const BY_ID = Object.fromEntries(CHECKS.map((c) => [c.id, c]));
 
@@ -290,6 +317,7 @@ function jsZones(file, src, baseLine, out) {
     const text = proseOf(t.s.replace(/>\s*(?:—|\\u2014|&mdash;)\s*</g, '><'));
     if (!isProse(text) || text.trim() === '—') continue;
     if (DEV_CALL.test(src.slice(Math.max(0, t.at - 160), t.at))) continue;
+    if (/\bRegExp\s*\(\s*$/.test(src.slice(Math.max(0, t.at - 40), t.at))) continue;   // a pattern, not copy
     const line = baseLine + at(t.at) - 1;
     out.push({ zone: 'js', file, text, line: () => line });
   }
@@ -393,7 +421,42 @@ function glowLayer(layer, vars) {
   return !!rgb && chroma(rgb) > 30;
 }
 
-function cssChecks(units, appCovers) {
+/* A bare outline:none is excused only when, in the CSS the page loads, a :focus-visible rule gives the
+   outline back: one for the same selector, or a global one (:focus-visible, *:focus-visible,
+   button:focus-visible), which outranks a one-class rule. Mentioning :focus-visible somewhere is not enough. */
+const RESTORES = /(?:^|[;\s])outline\s*:\s*(?!none|0\b)[^;]|outline-(?:color|width|style|offset)\s*:|box-shadow\s*:\s*(?!none)/i;
+const GLOBAL_FV = /^(?:\*|[a-z][\w-]*|\[[^\]]*\])?(?::focus-visible)+$/i;
+function focusRestores(units) {
+  const out = new Map();   // file -> [selector part]
+  for (const u of units) for (const r of cssRules(u.css)) {
+    if (!/:focus-visible/.test(r.sel) || !RESTORES.test(r.body)) continue;
+    if (!out.has(u.file)) out.set(u.file, []);
+    for (const p of r.sel.split(',')) out.get(u.file).push(p.replace(/\s+/g, ' ').trim());
+  }
+  return out;
+}
+function outlineCovered(sel, files, restores) {
+  const have = [].concat(...[...files].map((f) => restores.get(f) || []));
+  const global = have.some((q) => GLOBAL_FV.test(q.split(/[\s>+~]+/).pop()));
+  return global || sel.split(',').map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean).every((p) => have.includes(p + ':focus-visible'));
+}
+
+/* A reduced-motion rule covers motion only when it stops it: a reduce block that sets animation (none, a
+   duration, an iteration count, a play state), or a no-preference block, which is where motion is switched
+   on only for those who allow it. A reduce block that only resets scroll-behavior or a transition covers
+   no keyframes. */
+function reduceStopsMotion(css) {
+  for (const m of css.matchAll(/@media\b([^{]*prefers-reduced-motion[^{]*)\{/gi)) {
+    if (/no-preference/i.test(m[1])) return true;
+    let d = 1, i = m.index + m[0].length; const s = i;
+    while (i < css.length && d) { if (css[i] === '{') d++; else if (css[i] === '}') d--; i++; }
+    if (/(?:^|[;{\s])animation(?:-name|-duration|-iteration-count|-play-state)?\s*:/i.test(css.slice(s, i - 1))) return true;
+  }
+  return false;
+}
+
+function cssChecks(units, scopeOf) {
+  const restores = focusRestores(units);
   const hits = [];
   const add = (id, u, i, text) => hits.push({ id, file: u.file, line: u.line(i), text: text.replace(/\s+/g, ' ').trim().slice(0, 140) });
   const vars = new Map();
@@ -402,8 +465,8 @@ function cssChecks(units, appCovers) {
   for (const u of units) {
     const css = u.css;
     for (const m of css.matchAll(/(?:-webkit-)?background-clip\s*:\s*text\b|-webkit-text-fill-color\s*:\s*transparent/gi)) add('gradient-text', u, m.index, m[0]);
-    for (const m of css.matchAll(/transition(?:-property)?\s*:\s*[^;}]*\ball\b/gi)) add('transition-all', u, m.index, m[0]);
-    for (const m of css.matchAll(/(?:^|[;{\s"'])((?:min-|max-)?width\s*:\s*100vw)/gi)) add('100vw-width', u, m.index, m[1]);
+    for (const m of css.matchAll(/transition(?:-property)?\s*:\s*(?:[^;}]*?,\s*)?all(?![\w-])/gi)) add('transition-all', u, m.index, m[0]);   // `all` as a value, not --mo-all
+    for (const m of css.matchAll(/(?:^|[;{\s"'])((?:min-)?width\s*:\s*100vw)/gi)) add('100vw-width', u, m.index, m[1]);   // max-width:100vw is a cap, it never forces width
     for (const m of css.matchAll(/(?:^|[;{\s])((?:box|text)-shadow|--[\w-]*(?:shadow|glow|elev)[\w-]*)\s*:\s*([^;{}]+)/gi)) {
       if (splitTop(m[2]).some((l) => glowLayer(l, vars))) add('coloured-glow', u, m.index, m[0]);
     }
@@ -414,7 +477,7 @@ function cssChecks(units, appCovers) {
       if (/(?:^|[;\s])outline(?:-style)?\s*:\s*(?:none|0)\s*(?:!important)?\s*(?:;|$)/i.test(r.body) && !/:focus:not\(:focus-visible\)/.test(sel)) {
         const replaced = /box-shadow\s*:\s*(?!none)|(?:^|[;\s])border(?:-[a-z-]+)?\s*:|(?:^|[;\s])outline\s*:\s*(?!none|0\b)[^;]|outline-(?:color|width|offset)\s*:/i.test(r.body);
         const focusSel = /:focus/.test(sel);
-        const covered = appCovers(u.file) || units.some((v) => v.file === u.file && /:focus-visible/.test(v.css));
+        const covered = outlineCovered(sel, scopeOf(u.file), restores);
         if (focusSel ? !replaced : !covered) add('outline-none', u, r.at, sel + '{' + r.body + '}');
       }
       if (/animation(?:-iteration-count)?\s*:[^;]*\binfinite\b/i.test(r.body)) {
@@ -425,7 +488,7 @@ function cssChecks(units, appCovers) {
     const mo = motion.get(u.file) || { animates: false, at: null, reduce: false, unit: u };
     const am = css.match(/@keyframes|(?:^|[;{\s])animation(?:-name)?\s*:\s*(?!none\b)[^;}\s]/i);
     if (am && !mo.animates) { mo.animates = true; mo.at = am.index; mo.unit = u; mo.what = /keyframes/.test(am[0]) ? '@keyframes' : 'animation'; }
-    if (/prefers-reduced-motion/i.test(css)) mo.reduce = true;
+    if (reduceStopsMotion(css)) mo.reduce = true;
     motion.set(u.file, mo);
   }
   return { hits, motion };
@@ -433,9 +496,37 @@ function cssChecks(units, appCovers) {
 
 /* ------------------------------------------------------------------ the run */
 
-function emojiCount(text) {
+/* Emoji is an icon when it stands where an icon goes: the first glyph of the label, which covers a label that
+   is only the emoji ("🍼 Feed", "📄 Doctor report", an icon button's "👶"). A trailing or expressive emoji
+   ("Saved 🤍", "First tooth! 🦷", "Maya's day 🌿") is the brand speaking, and so is any emoji in a moment,
+   milestone, keepsake, memory or share-card context: a class on the element or an open ancestor, or the
+   element's own handler (makeMomentFromPhoto, openKeptMemories, welcomeBaby, openBirthPoster). */
+const BRAND_EMOJI_CLASS = /\bclass\s*=\s*["'][^"']*\b(?:mem-card|moment[\w-]*|share-card|keepsake[\w-]*|milestone[\w-]*|scrapbook[\w-]*)\b/i;
+const BRAND_EMOJI_CALL = /\b\w*(?:Moment|Keepsake|Memor(?:y|ies)|Milestone|Poster|Scrapbook)\w*\s*\(|\b(?:welcomeBaby|openPositiveTest)\s*\(/;
+const VOID = /^(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i;
+function brandEmojiContext(t, at, openTag) {
+  if (BRAND_EMOJI_CLASS.test(openTag) || BRAND_EMOJI_CALL.test(openTag)) return true;
+  let back = t.slice(Math.max(0, at - 3000), at);
+  const cut = Math.max(back.lastIndexOf('openSheet('), back.lastIndexOf('\nfunction '));
+  if (cut >= 0) back = back.slice(cut);
+  const stack = [];
+  for (const m of back.matchAll(/<(\/?)([a-zA-Z][\w-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
+    if (VOID.test(m[2]) || m[3].endsWith('/')) continue;
+    if (m[1]) { const k = stack.map((x) => x.name).lastIndexOf(m[2].toLowerCase()); if (k >= 0) stack.length = k; }
+    else stack.push({ name: m[2].toLowerCase(), tag: m[0] });
+  }
+  return stack.some((x) => BRAND_EMOJI_CLASS.test(x.tag));
+}
+
+function emojiLeads(text) {
   const clean = text.replace(/[©®™←-⇿ -⁯]/g, '');
-  return /\p{Extended_Pictographic}/u.test(clean);
+  const t = clean.trim();
+  /* An icon button whose whole label is one ${} with an emoji fallback: ${I.pencil||'✏️'} */
+  if (/^\$\{[^`]*\}$/.test(t)) {
+    const lits = [...t.matchAll(/'([^']*)'|"([^"]*)"/g)].map((m) => (m[1] != null ? m[1] : m[2]).trim()).filter(Boolean);
+    if (lits.length && lits.every((l) => /^\p{Extended_Pictographic}/u.test(l))) return true;
+  }
+  return /^\p{Extended_Pictographic}/u.test(t);
 }
 
 function scan(root) {
@@ -453,7 +544,8 @@ function scan(root) {
     zones.push({ zone: 'body', file: f, text: bt, line: bi });
     for (const m of s1.matchAll(/<(a|button)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
       const label = decode(m[2].replace(/<[^>]+>/g, ' ')).replace(/[←-⇿›»→↗\s.:]+/g, ' ').trim();
-      if (/^(learn more|read more|click here|find out more|see more|more|here)$/i.test(label)) hits.push({ id: 'vague-link-label', file: f, line: at(m.index), text: m[0].replace(/\s+/g, ' ').slice(0, 140) });
+      const disclosure = /^more$/i.test(label) && /^<button\b[^>]*\baria-(?:expanded|haspopup)\b/i.test(m[0]);   // a nav overflow toggle
+      if (/^(learn more|read more|click here|find out more|see more|more|here)$/i.test(label) && !disclosure) hits.push({ id: 'vague-link-label', file: f, line: at(m.index), text: m[0].replace(/\s+/g, ' ').slice(0, 140) });
     }
     for (const s of inlineScripts(html)) jsZones(f, s.src, s.line, zones);
     pageLinks.set(f, [...html.matchAll(/<link\b[^>]*rel\s*=\s*["']?stylesheet[^>]*>/gi)].map((m) => ((m[0].match(/href\s*=\s*["']([^"']+)["']/i) || [])[1] || '')).filter((h) => h && !/^(https?:)?\/\//.test(h))
@@ -486,8 +578,9 @@ function scan(root) {
   // CSS
   const units = cssUnits(root, surf, read);
   const appCss = units.filter((u) => u.file.startsWith('app/') && u.file.endsWith('.html')).map((u) => u.css).join('\n');
-  const appCovers = (f) => f.startsWith('app/') && /:focus-visible/.test(appCss);
-  const { hits: ch, motion } = cssChecks(units, appCovers);
+  const appFiles = [...new Set(units.filter((u) => u.file.startsWith('app/') && u.file.endsWith('.html')).map((u) => u.file))];
+  const scopeOf = (f) => new Set([f].concat(pageLinks.get(f) || [], f.startsWith('app/') ? appFiles : []));   // the CSS a file is shown with
+  const { hits: ch, motion } = cssChecks(units, scopeOf);
   hits.push(...ch);
   const appReduce = /prefers-reduced-motion/.test(appCss);
   for (const [f, mo] of motion) {
@@ -503,7 +596,7 @@ function scan(root) {
     const t = mask(mask(html, /<!--[\s\S]*?-->/g), /<(style|svg|head)\b[\s\S]*?<\/\1\s*>/gi);
     for (const m of t.matchAll(/<(button|h[1-3]|label|nav|th)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
       const inner = decode(m[2].replace(/<[^>]*>/g, ' '));
-      if (emojiCount(inner)) hits.push({ id: 'emoji-as-ui-icon', file: f, line: at(m.index), text: inner.replace(/\s+/g, ' ').trim().slice(0, 100) });
+      if (emojiLeads(inner) && !brandEmojiContext(t, m.index, m[0].slice(0, m[0].indexOf('>') + 1))) hits.push({ id: 'emoji-as-ui-icon', file: f, line: at(m.index), text: inner.replace(/\s+/g, ' ').trim().slice(0, 100) });
     }
   }
   return { hits, files: surf.web.length + surf.appHtml.length + surf.css.length + surf.js.length };
@@ -643,6 +736,10 @@ function selfTest(ok, controlGreen) {
   const run = (files, baseline) => judge(scan(tree(files)), baseline || { ceilings: {} });
   const RM = '@media (prefers-reduced-motion: reduce){*{animation:none!important}}';
 
+  /* The harness's own control: a clean fixture through the same run() is green, so a red below is the tell's. */
+  const ctl = run({ 'index.html': page('<h1>Good morning</h1><p>Two feeds since midnight.</p>'), 'site.css': '.card{border-radius:22px}\n' });
+  ok('CONTROL: a clean fixture is green through the fixture harness', ctl.ok, ctl.lines.filter((l) => /FAIL|^ {9}/.test(l)).join(' / '));
+
   console.log('\n  (a) every check goes red on its own tell, and names itself');
   const RED = {
     'emdash-attr': { 'index.html': page('<img src="a.png" alt="A cub — asleep">') },
@@ -681,9 +778,47 @@ function selfTest(ok, controlGreen) {
     ok(c.id + ' goes RED on its tell and names ' + c.id, !j.ok && j.failedIds.has(c.id), [...j.failedIds].join(', ') + ' | ' + j.lines.filter((l) => /FAIL/.test(l)).join(' / '));
   }
 
+  console.log('\n  and on every surface and matcher branch, so a regression in one cannot hide behind the others');
+  const SITE = '<title>Cubby</title><link rel="stylesheet" href="/site.css">';
+  const RED_MORE = [
+    ['coloured-glow', 'a filter:drop-shadow() neon glow', { 'site.css': '.x{filter:drop-shadow(0 0 16px rgba(6,182,212,.8))}\n' }],
+    ['multi-exclamation', 'a tell in the body text of app/index.html', { 'app/index.html': page('<p>Saved?! Already</p>') }],
+    ['emdash-js', 'an em dash in a string of an inline <script> on a web page', { 'index.html': page('<p>Hi there.</p><script>toast("That photo did not open — try again");</script>') }],
+    ['buzz-hard', 'a tell in the meta description', { 'index.html': page('<p>Hi there.</p>', '<title>Cubby</title><meta name="description" content="A game-changing baby log">') }],
+    ['buzz-hard', 'a tell in og:description', { 'index.html': page('<p>Hi there.</p>', '<title>Cubby</title><meta property="og:description" content="A game-changing baby log">') }],
+    ['buzz-hard', 'a tell in twitter:title', { 'index.html': page('<p>Hi there.</p>', '<title>Cubby</title><meta name="twitter:title" content="Unleash your nights">') }],
+    ['buzz-hard', '"leverage"', { 'index.html': page('<p>Leverage your village at night.</p>') }],
+    ['emdash-body', 'an em dash in the <text> of an inline svg', { 'index.html': page('<svg viewBox="0 0 10 10"><text x="0" y="10">Feeds — naps</text></svg>') }],
+    ['vague-link-label', '"Read more"', { 'index.html': page('<a href="/x/">Read more</a>') }],
+    ['vague-link-label', '"Click here"', { 'index.html': page('<a href="/x/">Click here</a>') }],
+    ['vague-link-label', 'a bare "More" button that is not a disclosure', { 'index.html': page('<button>More</button>') }],
+    ['emoji-as-ui-icon', 'a leading emoji in an h2', { 'index.html': page('<h2>📄 Doctor report</h2>') }],
+    ['emoji-as-ui-icon', 'a leading emoji in a label', { 'index.html': page('<label>📅 Date</label>') }],
+    ['emoji-as-ui-icon', 'an emoji that is the whole nav item', { 'index.html': page('<nav>🏠</nav>') }],
+    ['emoji-as-ui-icon', 'an emoji that is the whole th', { 'index.html': page('<table><tr><th>👶</th></tr></table>') }],
+    ['emoji-as-ui-icon', 'an icon button whose label is a ${} with an emoji fallback', { 'app/index.html': page('<script>el.innerHTML = `<button class="icon-btn">${(I&&I.pencil)||\'✏️\'}</button>`;</script>') }],
+    ['100vw-width', 'min-width:100vw', { 'site.css': '.band{min-width:100vw}\n' }],
+    ['transition-all', 'transition-property:all', { 'site.css': '.x{transition-property:all}\n' }],
+    ['transition-all', 'all after another transition', { 'site.css': '.x{transition:opacity .2s, all .3s}\n' }],
+    ['outline-none', 'a bare outline:none excused only by an unrelated :focus-visible in the same file', { 'site.css': '.hx-cta{outline:none}\n.homex .hx-rail-arrow:focus-visible{outline:2px solid #5E6AA8}\n' }],
+    ['reduced-motion-missing', 'an animated page whose linked sheet only resets scroll-behavior under reduce', { 'site.css': '@media(prefers-reduced-motion:reduce){.homex .hx-rail{scroll-behavior:auto !important}.homex .hx-rail-arrow{transition:none}}\n', 'index.html': page('<style>@keyframes fadeup{from{opacity:0}to{opacity:1}}.hx-in{animation:fadeup .4s ease}</style><p>Hello there.</p>', SITE) }],
+    ['reduced-motion-missing', 'an inline style animation on a page whose linked sheet stops nothing', { 'site.css': '@media(prefers-reduced-motion:reduce){.r{scroll-behavior:auto}}\n', 'index.html': page('<p style="animation:fadeup .4s">Hello there.</p>', SITE) }],
+    ['endash-nonrange', 'an en dash between a number and a word', { 'index.html': page('<p>Feeds at 9pm – then sleep</p>') }],
+  ];
+  for (const [id, label, fx] of RED_MORE) {
+    const j = run(fx);
+    ok(id + ' goes RED on ' + label, !j.ok && j.failedIds.has(id), [...j.failedIds].join(', ') + ' | ' + j.lines.filter((l) => /FAIL/.test(l)).join(' / '));
+  }
+
   console.log('\n  the shapes next to each tell stay green');
   const GREEN = [
     ['an en dash between two numbers is a range (0–12 months, £60–120, 6 – 8)', { 'index.html': page('<p>0–12 months, £60–120 a day, weeks 6 – 8.</p>') }],
+    ['an en dash range with units, days or months (9pm–7am, 6 pm–7 am, 3m–6m, 20–30%, Mon–Fri, Jan–Mar)', { 'index.html': page('<p>Quiet hours 9pm–7am, or 6 pm–7 am, Mon–Fri. Sizes 3m–6m, 20–30% of feeds, Jan–Mar.</p>') }],
+    ['code in an attribute of a template, and a RegExp pattern, are not copy', { 'app/x.js': 'el.innerHTML = `<button onclick="S.list.forEach(x=>x.on=!!x.on)">Turn reminders on</button>`;\nvar re = new RegExp(\'(?!foo) bar baz\');\n' }],
+    ['max-width:100vw is a cap, and a token named --mo-all is not transition:all', { 'site.css': ':root{--mo-all:opacity .2s}\n.cap{max-width:100vw}\n.x{transition:var(--mo-all)}\n' }],
+    ['a "More" button that opens a menu is a disclosure, not a vague label', { 'index.html': page('<nav><button aria-expanded="false">More</button><button aria-haspopup="menu">More</button></nav>') }],
+    ['outline:none with the same selector restored at :focus-visible, or a global element rule, is fine', { 'site.css': '.hx-cta{outline:none}\n.hx-cta:focus-visible{outline:2px solid #5E6AA8}\n.vx-btn{outline:none}\nbutton:focus-visible,a:focus-visible{outline:3px solid #C97FA0}\n' }],
+    ['an animated page whose linked sheet gates motion with no-preference is covered', { 'site.css': '@media (prefers-reduced-motion: no-preference){.hx-in{animation:fadeup .4s ease}}\n@keyframes fadeup{from{opacity:0}}\n', 'index.html': page('<p class="hx-in">Hello there.</p>', SITE) }],
     ['console and Error text is developer text, not copy', { 'app/x.js': "console.warn('sync failed — will retry soon');\nthrow new Error('bad state — no family attached');\n" }],
     ['a lone "—" is a no-value glyph', { 'app/x.js': "var opts = ['—', 'Mama', 'Papa'];\nel.innerHTML = '<option value=\"\">—</option>';\n" }],
     ['an em dash in a JS comment is not copy', { 'app/x.js': "// Saved — the next tap retries\n/* a — b */\nvar x = 1;\n" }],
@@ -694,7 +829,7 @@ function selfTest(ok, controlGreen) {
     [':active press scale is feedback, not hover zoom', { 'site.css': '.btn:active{transform:scale(.96)}\n' }],
     ['a focus outline swapped for a ring, and :focus:not(:focus-visible), are fine', { 'site.css': '.f:focus{outline:none;box-shadow:0 0 0 3px var(--focus)}\n:focus:not(:focus-visible){outline:none}\n' }],
     ['the live timer pulse, spinners and the listening mic may loop', { 'site.css': '.active-banner .pulse{animation:pulse 1.2s infinite}\n.loader-spin{animation:spin 1s linear infinite}\n.vc-mic.on{animation:vcpulse 1.2s infinite}\n@keyframes spin{to{transform:rotate(1turn)}}\n' + RM + '\n' }],
-    ['an animated page whose linked stylesheet has the reduce rule is covered', { 'site.css': RM + '\n', 'index.html': page('<style>.x{animation:fade .3s}@keyframes fade{from{opacity:0}}</style><p>Hello there.</p>', '<title>Cubby</title><link rel="stylesheet" href="/site.css">') }],
+    ['an animated page whose linked stylesheet has a reduce rule that stops animation is covered', { 'site.css': RM + '\n', 'index.html': page('<style>.x{animation:fade .3s}@keyframes fade{from{opacity:0}}</style><p>Hello there.</p>', '<title>Cubby</title><link rel="stylesheet" href="/site.css">') }],
     ['an arrow after a real label is not an emoji, and a specific link label is fine', { 'index.html': page('<a href="/x/">Read the sleep guide ↗</a><button>Save ✓</button>') }],
   ];
   for (const [label, fx] of GREEN) { const j = run(fx); ok(label, j.ok, j.lines.filter((l) => /FAIL|^ {9}/.test(l)).join(' / ')); }
@@ -711,6 +846,8 @@ function selfTest(ok, controlGreen) {
     ['category colours on chips, tiles and chart lines; tinted icon chips; radii 14 to 30; the 480px shell; brand elevation and rings', { 'site.css': ':root{--feed:#E29A3B;--sleep:#5E6AA8;--diaper:#56A08E;--pump:#C97FA0;--note:#9A8C6E;--focus-halo:rgba(94,106,168,.35)}\n.chip.feed{background:#E29A3B22;color:#E29A3B;border-radius:14px;box-shadow:0 2px 6px rgba(226,154,59,.25)}\n.ico{width:36px;height:36px;border-radius:12px;background:color-mix(in srgb,var(--sleep) 14%,transparent);color:var(--sleep)}\n.line{stroke:#5E6AA8}\n.tile{border-radius:30px}\n.shell{max-width:480px;margin:0 auto}\n.cta{box-shadow:0 10px 24px rgba(201,127,160,.34)}\n.cta:focus-visible{box-shadow:0 0 0 2px var(--focus-halo),0 0 0 4px #5E6AA8}\n@keyframes ring{0%{box-shadow:0 0 0 0 rgba(201,127,160,.5)}100%{box-shadow:0 0 0 10px rgba(201,127,160,0)}}\n' + RM + '\n' }],
     ['emoji inside moments, milestones, toasts and share cards', { 'app/journey-catalogue.js': "var M = [{ title: 'First tooth! 🦷', note: 'A tiny pearl 💛' }, { title: 'Loved by everyone', note: 'Grandma came round 🌿' }];\ntoast('Saved to your moments 🌿');\n", 'index.html': page('<div class="moment-card"><p>First smile 😊</p><span class="when">3 weeks · Papa</span></div>') }],
     ['a greeting in a heading', { 'index.html': page('<h1>Good morning, Aisha</h1><h2>Hello again, little one</h2>') }],
+    ['a trailing emoji on a moment title, a share card, a greeting and the saved nudge, through the heading path', { 'index.html': page('<div class="mem-card"><h3>First tooth! 🦷</h3></div><div class="share-card"><h2>Maya is one! 🎂</h2></div><h2>A fresh day with Maya 🌿</h2><h2>Saved 🤍</h2><button>Kept memories 🤍</button>') }],
+    ['a leading emoji in a moment, keepsake or milestone context', { 'index.html': page('<div class="moment-card"><h3>🎉 First steps</h3></div><button onclick="openKeptMemories(\'a\')">🤍 Your kept memories</button><button onclick="welcomeBaby()">🎉 Welcome our baby</button><button onclick="makeKeepsakeFromMoment()">✨ Make a keepsake</button>'), 'app/index.html': page('<script>openSheet(`<div class="keepsake-sheet"><h2>🎀 Her birth poster</h2></div>`);</script>') }],
   ];
   for (const [label, fx] of BRAND) {
     const s = scan(tree(fx));

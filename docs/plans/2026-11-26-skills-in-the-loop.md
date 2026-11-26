@@ -19,8 +19,8 @@ full, and narrowed where their trigger text would have taken over unrelated requ
 | cloudflare/security-audit-skill (MIT) | Defensive, source-first security review with a guidance mode and a full audit mode | Installed, pinned c1c8a8c1 | It asks the questions Cubby's last audit had to learn: who the lower-trust principal is, which boundary, which rule enforces it | Guidance mode by default; a full audit only before a release milestone, source only, no target executed; reports outside the repo |
 | DietrichGebert/ponytail (MIT) | A lean code review lens (correct, safe, under load, tested, fast, lean) | Review skill installed, pinned ebd8654c | A good lean lens for the Governor, without its always-on persona | Persona, hooks and band left out; trigger narrowed; repo gates and red-then-green tests win over its "one good test" |
 | cathrynlavery/diagram-design (MIT) | Editorial docs diagrams as self-contained HTML and SVG | Installed, pinned b228c5d7 | Docs diagrams were hand-drawn or missing | Only for a docs diagram someone asked for; a cubby profile from local tokens; output to a scratch path; no trust-boundary diagram committed before its fix is live |
-| caveman (a terse chat voice skill) | A compressed response voice | Voice updated to v4.2.0 | The founder uses it in chat | Chat only, only when the founder types it; never in briefs, docs, commits or founder-facing reports. Its stats, cavecrew, review and commit skills were retired |
-| superpowers (official plugin) | Process skills: test-driven development, verification, brainstorming, plans | Already installed; two skills placed in the loop | Test-driven development and verification before completion match the repo's red-then-green rule | The Cubby loop takes precedence over its brainstorming and plan writing; specs stay in Cubby's format; its brainstorm visual companion is never used for Cubby UI; its session folder `.superpowers/` is gitignored |
+| JuliusBrussee/caveman (Apache-2.0) | A terse chat voice skill: a compressed response voice | Voice updated to v4.2.0 | The founder uses it in chat | Chat only, only when the founder types it; never in briefs, docs, commits or founder-facing reports. Its stats, cavecrew, review and commit skills were retired |
+| superpowers (claude-plugins-official) | Process skills: test-driven development, verification, brainstorming, plans | Already installed at 7.0.2; two skills placed in the loop | Test-driven development and verification before completion match the repo's red-then-green rule | The Cubby loop takes precedence over its brainstorming and plan writing; specs stay in Cubby's format; its brainstorm visual companion is never used for Cubby UI; its session folder `.superpowers/` is gitignored |
 
 ## The founder's four decisions (26 Nov 2026)
 
@@ -40,7 +40,8 @@ full, and narrowed where their trigger text would have taken over unrelated requ
 | security-audit | c1c8a8c1 |
 | ponytail-review | ebd8654c |
 | diagram-design | b228c5d7 |
-| caveman | v4.2.0 |
+| caveman | v4.2.0 (founder-reported; the installed SKILL.md and README carry no version, the repo's newest tag is v4.2.0, and ~/.claude/skills-retired/2026-11-26/README.md names the replaced file as pre-4.2.0) |
+| superpowers (claude-plugins-official) | 7.0.2 (the active install in ~/.claude/plugins/installed_plugins.json; the cache also holds 7.0.0) |
 
 A pin moves only after the new commit is read in full again. No skill updates itself.
 
@@ -89,6 +90,14 @@ Ratchet, the first measurement (count, then files):
 | pulse-on-non-live | 3 | 2 |
 | reduced-motion-missing | 1 | 1 |
 | emoji-as-ui-icon | 81 | 3 |
+
+Re-measured the same day after the verifier round, and the ceilings lowered with `--write-baseline`:
+calm-per-page is 6 in 3 files, since the article index and the hubs are built from clinical blurbs and left
+its scope; emoji-as-ui-icon is 52 in 3 files, since a trailing emoji and any emoji in a moment, milestone,
+keepsake or share-card context is brand. No other count moved. The same round made a reduced-motion rule count
+only when it stops animation, excused a bare outline:none only by a :focus-visible rule that restores it for
+that selector or globally, read the text inside inline SVG, and staged a red fixture for every matcher branch
+and scan zone; a sweep of 22 checker mutants was killed by the self-test.
 
 Dropped, with the reason kept in the gate header: a single exclamation mark, a list of words whose literal or
 clinical use dominates (elevated risk, robust evidence), Title Case headings (every hit a proper noun), "calm"

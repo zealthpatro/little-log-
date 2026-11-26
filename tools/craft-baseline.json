@@ -12,14 +12,15 @@
   "negation-run": "\"not just X, it is Y\": a rhetorical tic",
   "placeholder": "unfinished text on a live page (privacy and terms still carry the legal entity placeholders)",
   "social-proof": "a crowd claim with no source; Cubby counts its households and does not round them up",
-  "calm-per-page": "founder rule (2026-06-23): one earned \"calm\" per page, meta not counted; marketing pages, hubs and cubby articles only",
+  "calm-per-page": "founder rule (2026-06-23): one earned \"calm\" per page, meta not counted; marketing pages and cubby articles only (the index and hubs are clinical blurbs)",
   "transition-all": "transition:all animates layout by accident; name the properties",
   "pulse-on-non-live": "endless motion on something that is not live (a running timer, a spinner, the listening mic are allowed by name)",
   "reduced-motion-missing": "a source that animates with no prefers-reduced-motion rule (inside the app, motion_check owns this)",
-  "emoji-as-ui-icon": "emoji as the icon of a button, heading, label or nav; the debt waits for a founder ruling on sheet titles"
+  "emoji-as-ui-icon": "emoji standing as the icon of a button, heading, label, nav or th (its first glyph or its whole label); trailing emoji and moment, milestone, keepsake and share-card contexts are brand; the rest waits for a founder ruling on sheet titles"
  },
  "history": [
-  "2026-11-26: first measurement by --write-baseline"
+  "2026-11-26: first measurement by --write-baseline",
+  "2026-11-26: 4 ceilings lowered by --write-baseline"
  ],
  "ceilings": {
   "emdash-body": {
@@ -295,9 +296,6 @@
   "calm-per-page": {
    "articles/cubby-article-library/index.html": 1,
    "articles/cubby-vs-babyconnect/index.html": 3,
-   "articles/index.html": 9,
-   "articles/sleep/index.html": 2,
-   "articles/toddler/index.html": 1,
    "features/index.html": 2
   },
   "transition-all": {
@@ -313,7 +311,7 @@
    "install.js": 1
   },
   "emoji-as-ui-icon": {
-   "app/index.html": 73,
+   "app/index.html": 44,
    "articles/index.html": 3,
    "g/index.html": 5
   }
