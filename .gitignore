@@ -12,6 +12,7 @@ tools/node_modules
 # The worktree recipe and the pre-push hook both say `ln -s .../test/node_modules`; a symlink is a file,
 # so `node_modules/` above never matched it and every worktree showed it as untracked.
 test/node_modules
+/node_modules
 tools/package.json
 tools/package-lock.json
 *.log

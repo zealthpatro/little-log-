@@ -328,6 +328,9 @@ const TREE = [
    Kept as its own list so parallel edits to TREE above do not collide with it. */
 TREE.push(
   /* Every test/*.js and tools/*_check|_gate|_test.js is named here or excused with a checked reason. */
+  /* The Android shell (native-android/) and the script that copies it into android/: a fake scaffold, every refusal
+     naming its path, the backup posture (A-14) run on flipped copies. */
+  { name: 'android-configure', cmd: ['node', 'test/android-configure.test.js'] },
   { name: 'test-wiring',    cmd: ['node', 'tools/test_wiring_check.js', '--self-test'] },
   /* The pre-push refusal of product code with no test, proven in a throwaway repo. */
   { name: 'change-test',    cmd: ['node', 'tools/change_test_check.js', '--self-test'] },

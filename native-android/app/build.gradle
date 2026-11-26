@@ -1,0 +1,117 @@
+// Copied into android/ by tools/cap_android_configure.js from native-android/. Edit it there.
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+
+// Release signing reads ~/.android-keys/keystore.properties (outside the repo, never committed, never printed).
+// storeFile there may be relative; it is resolved against ~/.android-keys.
+def cubbyKeysDir = new File(System.getProperty("user.home"), ".android-keys")
+def cubbyKeystoreProps = new Properties()
+def cubbyKeystoreFile = new File(cubbyKeysDir, "keystore.properties")
+if (cubbyKeystoreFile.exists()) { cubbyKeystoreFile.withInputStream { cubbyKeystoreProps.load(it) } }
+
+// A release build says which version it is: -PcubbyVersionName=1.0.3 -PcubbyVersionCode=12.
+// Debug builds fall back to 1 and "0.0.0-dev".
+def cubbyVersionCode = project.findProperty("cubbyVersionCode")
+def cubbyVersionName = project.findProperty("cubbyVersionName")
+
+android {
+    signingConfigs {
+        release {
+            if (cubbyKeystoreFile.exists()) {
+                def sf = cubbyKeystoreProps.getProperty("storeFile")
+                storeFile new File(sf).isAbsolute() ? new File(sf) : new File(cubbyKeysDir, sf)
+                storePassword cubbyKeystoreProps.getProperty("storePassword")
+                keyAlias cubbyKeystoreProps.getProperty("keyAlias")
+                keyPassword cubbyKeystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+    namespace = "com.littlecubby.app"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.littlecubby.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode cubbyVersionCode ? cubbyVersionCode.toString().toInteger() : 1
+        versionName cubbyVersionName ? cubbyVersionName.toString() : "0.0.0-dev"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures {
+        compose true
+    }
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
+    buildTypes {
+        release {
+            // Assigned only when the file exists, so testReleaseUnitTest runs without the keys;
+            // the task-graph guard below refuses to package a release without them.
+            if (cubbyKeystoreFile.exists()) { signingConfig signingConfigs.release }
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+// The Kotlin plugin was written against the compileOptions Capacitor sets (Java 21); say so out loud.
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
+    }
+}
+
+// Packaging a release needs a version and the upload key. Anything else (tests, debug) does not.
+gradle.taskGraph.whenReady { graph ->
+    if (graph.hasTask(":app:bundleRelease") || graph.hasTask(":app:assembleRelease")) {
+        def missing = []
+        if (!cubbyVersionCode) missing << "-PcubbyVersionCode"
+        if (!cubbyVersionName) missing << "-PcubbyVersionName"
+        if (!cubbyKeystoreFile.exists()) missing << "~/.android-keys/keystore.properties"
+        if (!missing.isEmpty()) {
+            throw new GradleException("A release build needs " + missing.join(", ") + ". Missing, so nothing was packaged.")
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // Widgets: Glance for the surface, WorkManager for refresh, coroutines for both.
+    implementation "androidx.glance:glance-appwidget:$glanceVersion"
+    implementation "androidx.work:work-runtime-ktx:$workVersion"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion"
+    // The Firebase Messaging plugin keeps its dependency `implementation`, so the app names its own.
+    implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.robolectric:robolectric:$robolectricVersion"
+    testImplementation "androidx.test:core:$androidxTestCoreVersion"
+    testImplementation "androidx.glance:glance-appwidget-testing:$glanceVersion"
+    testImplementation "androidx.work:work-testing:$workVersion"
+    testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:$coroutinesVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+// Last, and unconditional: a missing google-services.json fails the build instead of shipping a shell
+// that cannot sign anyone in (tools/cap_android_configure.js copies it in from ~/.android-keys).
+apply plugin: 'com.google.gms.google-services'
