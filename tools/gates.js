@@ -243,6 +243,7 @@ const TREE = [
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
   { name: 'quick-close',    cmd: ['node', 'test/quick-close.test.js'] },    // an entry logged just before a reload or close is kept: flush on hide, outbox, guarded replay
   { name: 'history-failsafe', cmd: ['node', 'test/history-after-failsafe.test.js'] }, // a failsafe boot still reads the whole history (red on gh/main 747bfdfe)
+  { name: 'outbox-boot',    cmd: ['node', 'test/outbox-old-entry.test.js'] },  // a stored outbox never stops the boot; an old entry's edit is kept (red on gh/main 747bfdfe)
   { name: 'dose-ticket',    cmd: ['node', 'test/dose-ticket.test.js'] },
   /* dose-ticket proves a ticket cannot be forged; this proves only a current owner or caregiver can
      get or redeem one. Drives the real worker.js; --self-test re-breaks a temp copy of it. */
