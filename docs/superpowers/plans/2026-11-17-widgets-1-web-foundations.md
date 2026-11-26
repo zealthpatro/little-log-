@@ -63,7 +63,7 @@ Notes 1-9 and 11-16 are accepted into roadmap section 2 (17 Nov); each keeps the
 2. **A render storm.** A running feed or nap timer repaints every second; if each paint writes, iOS's daily reload budget is gone by 3am and the widget stops moving. Expected: one write per real change, plus one re-stamp per `restampMs` while live. Test: Task 8, Section C1-C2.
 3. **Names that are long, emoji, non-Latin, or an email.** A cut through a surrogate pair draws a broken glyph; an email in memberInfo lands on a home screen. Expected: 20 whole code points for a baby, 12 for a circle label, never an `@`. Tests: Task 3 Section A6 (baby name), Task 8 Section A2 (circle label).
 4. **A link naming a baby this family does not have.** A deleted baby, a twin id from the account that was signed in before, `both` in a one- or three-baby family, or junk. Expected: the active baby, silently, never All, never an error. Test: Task 7, Section B5.
-5. **An owner edits an older entry that has no author.** pushNow's fallback (store-firebase.js:3340) stamps the editor, so Dad's widget then reads "Last feed · Mum" on a feed Dad logged. Expected: only a create is stamped. Test: Task 1, Section 2.
+5. **An owner edits an older entry that has no author.** pushNow's fallback (store-firebase.js:3340) stamps the editor, so Dad's widget then reads "Last feed · Mum" on a feed Dad logged. Task 1-lite does NOT change this: the sync code is untouched, so an edit of an old entry with no author still writes the editor's uid, as production does today. Accepted by the founder (24 Nov). Task 1, Section 2 pins today's rule so a later change must flip it on purpose.
 6. **A month day during a loss, or on the wrong day.** A "3 months today" on glass the week a twin was lost, or a birth on the 31st celebrated on a day the app does not (F10). Expected: no `moments` while `myLossHolding()` is set, even beside a living child, a monthcard link swallowed then, and the day the app's own setMonth arithmetic gives. Tests: Task 8 Section B6, Task 7 B11, Task 3 A10.
 
 ## File map
@@ -71,7 +71,7 @@ Notes 1-9 and 11-16 are accepted into roadmap section 2 (17 Nov); each keeps the
 | Path | Task | Role |
 |---|---|---|
 | app/index.html | 1, 3, 4, 7, 8, 9, 10 | stampAuthor; QUICK_ACTIONS widget fields; router targets (`monthcard` included); export, wipes; lock-hide; C6 client copy |
-| app/store-firebase.js | 1, 8, 9 | eventForPush; LL.live, LL.liveAt, LL.hhBooted; wipe hooks; users/{uid}.widget read |
+| app/store-firebase.js | 8, 9 (not 1) | LL.live, LL.liveAt, LL.hhBooted; wipe hooks; users/{uid}.widget read |
 | app/native-bridge.js | 7 | window.cubbyWidget (`__cubbyHasWidgets` = the whole answer); `baby`/`from`/`m` whitelist; launch URL once |
 | app/since-rules.js, workers/shared/widget-rules.mjs | 3 (GENERATED) | browser and Worker copies of the rules |
 | workers/shared/since-rules.mjs | 3 | anchors, health switch, twins, age, month days (`monthMoments`), sleep ids |
@@ -92,72 +92,49 @@ Notes 1-9 and 11-16 are accepted into roadmap section 2 (17 Nov); each keeps the
 
 ---
 
-### Task 1: Every new log carries its author (F7)
+### Task 1: Every new log carries its author (F7), with no change to the sync code
+
+Founder, 24 Nov 2026: "simple version". The earlier attempt also changed `app/store-firebase.js` (pre-write reads, markers, a late outbox) and failed five review rounds, so this task stops at the doors. The sync layer is not touched.
 
 **Files:**
-- Modify: `app/index.html:2308-2319` (addEvent; add `stampAuthor` just above it), `:2451` (commitEvent's per-target push), `:5893` (stopFeed), `:5970` (saveFeedCorrect), `:6242` (stopSleep), `:6287` (saveSleepCorrect), `:16192` (setBirthWeight), `:17996` (toggleRoutine)
-- Modify: `app/store-firebase.js:3313-3345` (pushNow; add `eventForPush` above it at :3312, call it at :3340)
-- Modify: `app/sw.js:3`, `tools/gates.js` (new `TREE.push(` block after :279)
+- Modify: `app/index.html`: add `stampAuthor(ev)` just above `addEvent`, and use it at the nine doors that write an entry: `addEvent`, `commitEvent` (every target, Both included), `stopFeed`, `saveFeedCorrect`, `stopSleep`, `saveSleepCorrect`, `toggleRoutine` (through `routinePayload`, which no longer sets an author), `setBirthWeight` and `importCommit`. `myUid()` comes out of `routinePayload`, `setBirthWeight` and `importCommit`; `importCommit` also drops any `authorId` that came in the file, then stamps the person importing.
+- Do NOT modify `app/store-firebase.js`. `git diff <parent> -- app/store-firebase.js` must be empty.
+- Modify: `app/sw.js` (bump CACHE once), `tools/gates.js` (register `widget-logger` in the widgets `TREE.push(` block), `tools/getstarted_author_check.js` (block 4: the new nappy now carries the joiner's uid, and the card still retires), `test/local-author-sync-emulator.test.js` (cases A1, R and the new RL).
 - Create: `test/widget-logger.test.js`
 
 **Interfaces:**
-- Produces: `stampAuthor(ev: Event) -> Event` (index.html global). Sets `ev.authorId = window.LL.auth.currentUser.uid` when someone is signed in and `ev.authorId` is falsy; otherwise leaves `ev` untouched. Never writes `'local'`.
-- Produces: `eventForPush(ev: Event, isCreate: boolean, uidNow: string|null) -> object` (store-firebase.js, IIFE scope, lifted by tests). Create: `Object.assign({ authorId: ev.authorId || uidNow }, ev)` (today's line 3340). Update: a shallow copy of `ev` with nothing added. pushNow computes `isCreate = knownEvents[id] === undefined` before `knownEvents[id] = ser`.
+- Produces: `stampAuthor(ev) -> ev` (index.html global). When someone is signed in and the entry has no author, or the stray `'local'`, it sets `ev.authorId` to the signed-in uid. Signed out it adds no `authorId` key at all, never `'local'`. A real author the entry already has is kept. It never throws (a missing `LL` or `auth`, or a throwing getter, leaves the entry as it was).
+- The sync rule is NOT changed and is pinned by the test: `authorToWrite` keeps the server's author when the server holds one; otherwise a create writes the entry's real author or the writer. So editing an old entry that has no author writes the editor's uid, as production does today. That is accepted.
 - Consumed by: Task 8 (`by` labels read `authorId`), P4 (the Worker stamps its own).
 
 - [ ] **Step 1: Write the failing test `test/widget-logger.test.js`**
 
-Section 1 (browser, `node test/widget-logger.test.js <base>`): seed the ?e2e=1 app with babies b1, b2, a sleep timer and a breast-feed timer on b1 started 40 minutes earlier, and a ritual; assign `window.LL.auth = { currentUser: { uid: 'uMum' } }` onto the existing LL (as `asMember` at tools/getstarted_author_check.js:160-167 does). Drive each door through its global and read the newest matching event:
+The runner must not be able to pass by ending early: a run that hangs or exits before its summary is a failure (a `finished` flag checked on `beforeExit` and `exit`, plus a hard timeout). Prove it once by staging a row that awaits a promise that never settles and seeing the gate go red.
 
-```js
-ok('addEvent stamps the signed-in uid', ev.authorId === 'uMum');
-ok('commitEvent stamps every target (Both)', two.length === 2 && two.every((e) => e.authorId === 'uMum'));
-ok('stopSleep stamps', sleepEv.authorId === 'uMum');
-ok('saveSleepCorrect stamps', correctedEv.authorId === 'uMum');
-ok('stopFeed and saveFeedCorrect stamp', feedA.authorId === 'uMum' && feedB.authorId === 'uMum');
-ok('toggleRoutine stamps', ritualEv.authorId === 'uMum');
-ok('setBirthWeight stamps the uid, not local', bw.authorId === 'uMum');
-ok('an existing author is kept', kept.authorId === 'uDad');
-// window.LL.auth = null, then addEvent and setBirthWeight:
-ok('signed out: no authorId key at all, never local', !('authorId' in a) && !('authorId' in b));
-```
+Section 1 (browser, `?e2e=1`, day, hour and zone pinned): two babies, a ritual, timers started 40 minutes earlier; `window.LL.auth` assigned onto, never replaced. One row per door signed in (the uid is stamped), the signed-out rows (no `authorId` key for `addEvent`, `commitEvent`, `setBirthWeight`, `toggleRoutine`, `importCommit`), "an existing author is kept", "an entry that arrives stamped local becomes the signed-in uid", and a throwing `LL.auth` getter. The served `index.html` must contain `function stampAuthor(` before anything is graded, and Chrome is launched with `tools/gate_downloads.js` on the browser and on every context.
 
-Section 2 (Node): lift `eventForPush` and `pushNow` from app/store-firebase.js with the brace-matching `lift()` of test/blob-merge.test.js:23-32 and run `eventForPush` in a `vm` context:
+Section 2 (Node): lift `noteServerAuthor` and `authorToWrite` with the brace-matching `lift()` of test/blob-merge.test.js and pin today's rule: (a) a create with no author writes the writer; (b) a create stamped local writes the writer; (c) an update of an entry the server holds with an author keeps it; (d) "today's rule: editing an entry with no author names the editor". A later change to the sync rule has to flip a row on purpose.
 
-```js
-ok('create without author: the writer', f({ id: 'e1' }, true, 'uMum').authorId === 'uMum');
-ok('update without author: still none (no back-fill, Review Focus 5)', !('authorId' in f({ id: 'e2' }, false, 'uMum')));
-ok('update keeps an author', f({ id: 'e3', authorId: 'uDad' }, false, 'uMum').authorId === 'uDad');
-ok('create keeps an author', f({ id: 'e4', authorId: 'uDad' }, true, 'uMum').authorId === 'uDad');
-ok('pushNow decides create before it records the write',
-   push.indexOf('isCreate') > -1 && push.indexOf('isCreate') < push.indexOf('knownEvents[id] = ser'));
-```
+- [ ] **Step 2: Run it on the parent and see it fail**
 
-End with `WIDGET-LOGGER: PASS|FAIL` and exit 1 on any failure. Register `{ name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] }` in a new `TREE.push(` block after tools/gates.js:279, headed `/* Home-screen widgets, P1 (docs/superpowers/plans/2026-11-17-widgets-1-web-foundations.md). */`.
+Run: `node tools/gates.js --only=widget-logger` with the parent's `app/index.html`. Expected: FAIL on every stamping row and both never-throws rows. The signed-out `addEvent` and `commitEvent` rows, "an existing author is kept" and the signed-in `importCommit` row are green on the parent for a reason (the parent adds no author, keeps one, and `myUid()` is the uid when signed in); the mutants below turn them red.
 
-- [ ] **Step 2: Run it and see it fail**
-
-Run: `node tools/gates.js --only=widget-logger`
-Expected: FAIL; Section 1 fails on every door but "an existing author is kept" (today only pushNow stamps, on the server copy), and the signed-out setBirthWeight carries `'local'`; Section 2 fails "app/store-firebase.js has eventForPush".
-
-- [ ] **Step 3: Implement `stampAuthor` and `eventForPush`**
-
-Wrap each of the eight pushes in `stampAuthor(...)` (addEvent stamps before `state.events.push`; commitEvent stamps each copy). setBirthWeight drops `authorId:myUid()` for `stampAuthor`. Bump CACHE.
+- [ ] **Step 3: Implement `stampAuthor` and the nine doors; bump CACHE**
 
 - [ ] **Step 4: Run it and see it pass**
 
-Run: `node tools/gates.js --only=widget-logger` then `node tools/gates.js --only=getstarted,blob-merge,quick-close,sleep-timer,ritual-flow,birth-weight`
-Expected: `WIDGET-LOGGER: PASS`; the others PASS (getstarted's "unstamped counts as mine" rule still holds for older entries).
+Run: `node tools/gates.js --only=widget-logger,getstarted,blob-clobber,quick-close,test-wiring,widget-parity,widget-snapshot`, then the emulator gates `EMU_PORT_RANGE=7801-7819 node tools/gates.js --emulator --only=local-author-sync-emu,quick-close-emu`.
+Expected: all PASS.
 
-- [ ] **Step 5: See the roadmap's red run**
+- [ ] **Step 5: Mutants, each alone, each red**
 
-Remove `stampAuthor(` from addEvent only, rerun `--only=widget-logger`: FAIL "addEvent stamps the signed-in uid". Restore.
+`stampAuthor` removed from `addEvent` only; from `commitEvent`'s second target; from `importCommit`; writing `'local'` when signed out; overwriting an existing author; the try/catch removed; the `toggleRoutine` stamp dropped. Case RL (a ritual entry left stamped local, signed in) must go red with `app/store-firebase.js` from 58733b16 and green on this tree.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add test/widget-logger.test.js
-git commit -o app/index.html app/store-firebase.js app/sw.js tools/gates.js test/widget-logger.test.js -m "Every new log carries who made it, stamped at write and never as local, and an edit names no new author" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -o app/index.html app/sw.js tools/gates.js tools/getstarted_author_check.js test/widget-logger.test.js test/local-author-sync-emulator.test.js docs/superpowers/plans/2026-11-17-widgets-1-web-foundations.md -m "Every new log carries who made it, stamped at the nine doors and never as local" -m "Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>"
 ```
 
 ---
