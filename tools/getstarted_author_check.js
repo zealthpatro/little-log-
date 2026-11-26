@@ -418,9 +418,9 @@ const history = (author, n, endedDaysAgo) => {
 
   await block('4d. the latch is proof this person logged HERE, not a guess that follows them around', async () => {
     /* The reproduction, in three parts.
-       authorId is stamped by the sync layer at write time, so every household older than that line
-       is full of entries the OWNER wrote with no author on them at all. The live read counts an
-       unstamped entry as the reader's own on purpose, because an offline nappy has no stamp either
+       Every door stamps the signed-in uid when it writes (stampAuthor), but every household older than
+       that line is full of entries the OWNER wrote with no author on them at all. The live read counts an
+       unstamped entry as the reader's own on purpose, because a signed-out, pre-auth or older-build entry has no stamp either
        and a strict check would leave the row unfinished. That lenience is fine for a guess we make
        again on the next paint. Written down it is not: the first version of this latch put a bare
        tip_gs_logged into a map that is keyed by person and never cleared, so ONE legacy nappy of
@@ -524,8 +524,8 @@ const history = (author, n, endedDaysAgo) => {
   });
 
   await block('7. a signed-out parent is not left with a checklist she can never finish', async () => {
-    /* The events a local-only session writes carry NO authorId, because the stamp is added by the
-       sync layer. Under a strict equality check this parent logs every day for a year and the setup
+    /* The events a local-only session writes carry NO authorId, because the doors stamp only a signed-in
+       uid (signed out, before auth loads, or from an older build, an entry has none). Under a strict equality check this parent logs every day for a year and the setup
        card sits on her home screen forever, muting the tips ticker and the coach mark with it. */
     await load(seed({ events: [{ id: 'e1', type: 'diaper', babyId: 'b1', kind: 'wet', time: now - HOUR }] }));
     const r = await page.evaluate(() => ({ card: renderGetStarted(), stamped: (state.events || []).some((e) => e.authorId) }));
