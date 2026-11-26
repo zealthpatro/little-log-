@@ -226,6 +226,10 @@ const TREE = [
   { name: 'vax-calendar',   cmd: ['node', 'tools/vax_calendar_check.js', 'url'] },
   { name: 'homelogs',       cmd: ['node', 'tools/homelogs_gate.js', 'url'] },
   { name: 'offline',        cmd: ['node', 'tools/offline_gate.js', 'url'] },
+  /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
+     blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
+     false, a safety hide at 8 s). Cold slow, warm and signed-in boots. Seen red on gh/main 747bfdfe. */
+  { name: 'splash',         cmd: ['node', 'tools/splash_check.js', 'url'] },
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
