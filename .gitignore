@@ -54,3 +54,6 @@ proof/
 # Chaos and fuzz output: open bugs, with repro steps. The repo is public, so these never leave this Mac.
 chaos-failures/
 reports-dryrun/
+
+# The superpowers plugin writes brainstorm sessions here. The repo is public, so they never leave this Mac.
+.superpowers/

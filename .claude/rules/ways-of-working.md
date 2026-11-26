@@ -84,3 +84,21 @@ catalogue behind it. Each rule below cost real time in Aug-Sep 2026 and each has
 - Prove on the real surface: `tools/ios_launch_smoke.sh` before any upload and against the live site after a
   push that changes what the native app loads, the live site itself, and real engines (the Firestore and
   Auth emulators, Miniflare's D1) rather than stubs.
+
+## Skills in the build loop (founder, 26 Nov 2026)
+- RENDER stays the Design canvas in Cubby tokens; no third-party taste skill steers it. Impeccable, hallmark,
+  taste-skill and unslop were vetted and not installed, because they flag Cubby's brand as slop. Their
+  mechanical checks live in `tools/craft_check.js`, with the brand exempt by name.
+- SPEC: the security-audit skill, in guidance mode, for any change to data, roles, sign-in, deep links or a
+  Worker route. Name the lower-trust principal, the boundary, and the rule or check that enforces it.
+- BUILD: superpowers test-driven-development and verification-before-completion, inside the Cubby loop, which
+  wins over superpowers brainstorming and writing-plans. Specs stay in Cubby's format, and the brainstorm
+  visual companion is never used for Cubby UI.
+- REVIEW: the repo gates (craft included), ux-ui-audit and audit-suite, and the Governor with ponytail-review
+  as its lean lens. Run /security-review on any diff that touches `worker.js`, `workers/`, the rules,
+  `app/sw.js` or auth.
+- RELEASE: a full security-audit run (source only, no target is executed) before each TestFlight or
+  production milestone. Reports go under `$HOME/cubby-reports/security`, never in the repo.
+- DOCS: diagram-design only for a docs diagram someone asked for, with a cubby profile onboarded from the
+  local tokens. caveman is a chat voice only when the founder types it, never in briefs, docs, commits or
+  founder-facing reports. The vetting record is `docs/plans/2026-11-26-skills-in-the-loop.md`.
