@@ -1873,7 +1873,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 <script>
 /* The one splash: the only thing on screen from the first frame until the first real screen (the
    sign-in door, a card that explains itself, or her Cubby). store-firebase.js drives it through
-   window.cubbySplash (show, from showStatus; it leaves on its own once a real screen is painted).
+   window.cubbyBootSplash (show, from showStatus; not window.cubbySplash, which is the element itself by id; it leaves on its own once a real screen is painted).
    There is no other loader at boot. tools/splash_check.js watches it frame by frame in a real browser.
 
    NATIVE: capacitor.config.json has launchAutoHide false, so the iOS launch screen stays until this
@@ -1980,7 +1980,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     f.querySelector('button').onclick=function(){ location.reload(); };
     sp.appendChild(f);
   }
-  window.cubbySplash={show:show, done:done, fail:fail, isUp:function(){ return !gone; }};
+  window.cubbyBootSplash={show:show, done:done, fail:fail, isUp:function(){ return !gone; }};
   window.cubbyBootFail=function(){ if(!gone) fail(); };
   /* Every boot script has run by DOMContentLoaded. If by then nothing has taken the screen, not even the
      boot's own cover, store-firebase.js never got going (lost, or it threw), and nothing else would ever

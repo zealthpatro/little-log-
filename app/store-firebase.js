@@ -808,7 +808,7 @@
     ov.classList.remove('landing');
     ov.classList.add('ll-booting');
     ov.innerHTML = '';
-    if (window.cubbySplash) { window.cubbySplash.show(msg); return; }
+    if (window.cubbyBootSplash && window.cubbyBootSplash.show) { window.cubbyBootSplash.show(msg); return; }
     ov.innerHTML = '<div class="ll-auth-card"><div class="ll-auth-msg">' + esc(msg && msg !== 'Loading…' ? msg : 'One moment…') + '</div></div>';
   }
 
