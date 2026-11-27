@@ -3298,7 +3298,7 @@ const UI_ACTIONS={
   openDeleteAccount:()=>openDeleteAccount(),
   // The home server card (layer 2). Its action and argument come from config/app, so both are checked again.
   serverCardGo:(action,arg)=>serverCardGo(action,arg),
-  serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ markSeen('card_'+id); render(); } },
+  serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ const c=layoutFor('homeCard'); if(c && c.id===id) serverCardTrack('dismissed',c.action); markSeen('card_'+id); render(); } },
 };
 /* Registered once, on the document, because paintShell replaces the pills on nearly every render and a
    listener on a pill would die with it. Synchronous, like the inline handler it replaces: gates read the
@@ -3389,17 +3389,28 @@ function serverCard(){
   if((c.from && today<c.from) || (c.until && today>c.until)) return '';
   // Last, so a card that could not show anyway never spends the session's one mark.
   if(window.CubbyTeach && !window.CubbyTeach.askMark('server:'+c.id)) return '';
+  if(!SERVER_CARD_SHOWN[c.id]){ SERVER_CARD_SHOWN[c.id]=1; serverCardTrack('shown',c.action); }   // once a visit, not once a render
   return `<div class="coach"><div class="cm-ico" style="background:var(--${c.tint}-soft);color:var(--${c.tint})">${I[c.icon]}</div>
     <div class="cm-body"><div class="cm-t">${uiTxt(c.title)}</div><div class="cm-s">${uiTxt(c.body)}</div>
     <button class="btn-primary" style="margin-top:9px"${uiAct('serverCardGo',c.arg===undefined?[c.action]:[c.action,c.arg])}>${uiTxt(c.button)}</button></div>
     <button class="cm-x"${uiAct('serverCardDismiss',[c.id])}>Not now</button></div>`;
 }
+/* home_card.prompted (.telemetry/tracking-plan.yaml, first-party, through cubbyTrack and its allowlist):
+   shown, tapped, dismissed, and which action the card offered. No card id: there is one card at a time,
+   so config/app's dates say which it was. Nothing during loss holding (the card never draws then, and
+   cubbyTrack refuses anything while she is held). */
+const SERVER_CARD_SHOWN = {};
+const SERVER_CARD_EVENT = { 'pro.open':'pro_open', 'open.view':'open_view', 'open.read':'open_read' };
+function serverCardTrack(outcome, action){
+  try{ if(window.cubbyTrack && Object.prototype.hasOwnProperty.call(SERVER_CARD_EVENT,action)) window.cubbyTrack('home_card.prompted',{outcome, action:SERVER_CARD_EVENT[action]}); }catch(e){}
+}
 /* Only the three actions a card may take, each with the argument it may carry. Whatever reaches here
    is checked again, because a data-act button can be planted by anything else that draws markup. */
 function serverCardGo(action,arg){
-  if(action==='pro.open'){ openPro(undefined,undefined,'other'); return; }
-  if(action==='open.view'){ if(LAYOUT_VIEWS.indexOf(arg)>=0) go(arg); return; }
+  if(action==='pro.open'){ serverCardTrack('tapped',action); openPro(undefined,undefined,'other'); return; }
+  if(action==='open.view'){ if(LAYOUT_VIEWS.indexOf(arg)>=0){ serverCardTrack('tapped',action); go(arg); } return; }
   if(action==='open.read' && typeof arg==='string' && arg.length<=80 && LAYOUT_SLUG.test(arg)){
+    serverCardTrack('tapped',action);
     const r=readBySlug(arg);
     if(r && r.k && r.k.length>=2){ openReadCarousel(arg); return; }
     // Not a quick read: the article itself, the way goodReadCard opens one (native-bridge takes target=_blank).
@@ -7757,6 +7768,11 @@ function openPro(lockedFeature, tastedOut, entry){
      changes today, while checkoutUrl is empty; it stops a link to an outside checkout reaching the
      app the day config switches selling on. */
   const canBuy = !!proCfg('checkoutUrl') && !isNativeApp();
+  /* Once selling is open on the web, the app says so plainly, with no button and no link (the founder's
+     choice, 28 Nov 2026): the waitlist words ("arrives in January", "we'll email you the moment it
+     opens") would no longer be true. These words are compiled, not a layout slot, on purpose: plain text
+     from config/app could name an outside checkout inside the app, which 3.1.1 rules out. */
+  const sellingElsewhere = !!proCfg('checkoutUrl') && isNativeApp();
   const joined = (()=>{ try{ return localStorage.getItem('cubby-pro-waitlist')==='1'; }catch(e){ return false; } })();
   if(isPro()){
     const p=window.LL&&window.LL.pro||{};
@@ -7774,6 +7790,8 @@ function openPro(lockedFeature, tastedOut, entry){
       ? `<button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="startProCheckout('annual')">${uiTxt(L.annual||'Start 7-day free trial · $90 a year')}</button>
          <button class="btn-ghost" onclick="startProCheckout('monthly')">${uiTxt(L.monthly||'Or pay $9 a month')}</button>
          <div class="csub" style="text-align:center;margin-top:8px">${uiTxt(L.checkoutNote||'Cancel anytime in the trial and pay nothing. One plan covers your whole family.')}</div>`
+      : sellingElsewhere
+      ? `<div class="sub pro-here" style="text-align:center;margin-top:4px">Cubby Pro is here. It isn't sold inside the app yet, and everything you use today stays free.</div>`
       : (joined
         ? `<div class="pro-joined">✅ You're registered for Pro. We'll email you the moment it opens, ${escapeHtml(proLaunch())}</div>`
         : `<button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="joinProWaitlist()">${uiTxt(L.register||'Register for Pro')}</button>

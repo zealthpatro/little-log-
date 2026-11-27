@@ -19,6 +19,8 @@
  *     card icon has a drawing in the real icon registry, and every tint is a declared colour in both themes
  *   - each card action re-checks its own argument when tapped
  *   - the iPhone app never offers the web checkout (Apple 3.1.1)
+ *   - it reports itself first-party (home_card.prompted): shown once a visit, tapped only when its action
+ *     runs, dismissed on Not now, and every event it sends passes the phone's own usage allowlist
  *
  * Static: it lifts the config core, the component block, PRO_FEATURES and openPro out of
  * app/index.html and runs them together in a vm, no browser. The probes are plain text.
@@ -90,14 +92,14 @@ function load(src, opts) {
   const comp = slice(src, 'const UI_ACTIONS=', '/* ---------- HOME ---------- */', 'the component block').replace('/* ---------- HOME ---------- */', '');
   const feats = slice(src, 'const PRO_FEATURES = [', '\n];', 'PRO_FEATURES');
   const openPro = slice(src, 'function openPro(lockedFeature, tastedOut, entry){', '\n}\n', 'openPro');
-  const calls = [], sheets = [], anchors = [], marks = [];
+  const calls = [], sheets = [], anchors = [], marks = [], tracks = [];
   const rec = (name) => function () { calls.push([name, Array.from(arguments)]); };
   const store = {};
   const ctx = {
     I: { moon: '<svg data-i="moon"></svg>', star: '<svg data-i="star"></svg>', heart: '<svg data-i="heart"></svg>', note: '<svg data-i="note"></svg>',
       sun: '<svg data-i="sun"></svg>', bell: '<svg data-i="bell"></svg>', book: '<svg data-i="book"></svg>', chev: '<svg data-i="chev"></svg>' },
     now: () => NOW,
-    window: { LL: {}, CubbyTeach: { askMark: (id) => { marks.push(id); return o.mark; } } },
+    window: { LL: {}, CubbyTeach: { askMark: (id) => { marks.push(id); return o.mark; } }, cubbyTrack: (name, props) => tracks.push([name, props]) },
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
     document: {
       addEventListener: () => {},
@@ -115,11 +117,11 @@ function load(src, opts) {
   };
   vm.createContext(ctx);
   vm.runInContext([defaults, core, esc, comp, feats, openPro,
-    'this.api = { cubbyConfigClean, cubbyApplyConfig, cubbyLayoutClean, layoutFor, homeOrder, HOME_WIDGETS, serverCard, serverCardGo, openPro, UI_ACTIONS,',
+    'this.api = { cubbyConfigClean, cubbyApplyConfig, cubbyLayoutClean, layoutFor, homeOrder, HOME_WIDGETS, serverCard, serverCardGo, openPro, UI_ACTIONS, serverCardTrack,',
     '  lists: { glyphs: Object.keys(LAYOUT_GLYPHS), cardIcons: LAYOUT_CARD_ICONS, tints: LAYOUT_TINTS, views: LAYOUT_VIEWS } };'].join('\n'), ctx);
   const api = ctx.api;
   api.cubbyApplyConfig({ pro: o.checkoutUrl ? { checkoutUrl: o.checkoutUrl } : {}, layout: o.layout }, true);
-  return { api, ctx, calls, sheets, anchors, marks };
+  return { api, ctx, calls, sheets, anchors, marks, tracks };
 }
 const layout = (extra) => Object.assign({ v: 1 }, extra || {});
 const withCard = (patch) => layout({ homeCard: Object.assign(clone(CARD), patch || {}) });
@@ -339,12 +341,28 @@ const CHECKS = [
     return wrong.length ? wrong : true;
   }],
 
-  ['the iPhone app never offers the web checkout (Apple 3.1.1)', (src) => {
+  ['the iPhone app never offers the web checkout (Apple 3.1.1), and once it opens says Pro is here, with no link', (src) => {
     const wrong = [];
-    const html = (native) => { const L = load(src, { native, checkoutUrl: 'https://cubby-billing.workers.dev/checkout' }); L.api.openPro(); return L.sheets[0] || ''; };
-    if (/startProCheckout/.test(html(true))) wrong.push('the native sheet offers checkout');
-    if (!/joinProWaitlist|pro-joined/.test(html(true))) wrong.push('the native sheet lost the register path');
+    const html = (native, url, joined) => {
+      const L = load(src, { native, checkoutUrl: url === undefined ? 'https://cubby-billing.workers.dev/checkout' : url });
+      if (joined) L.ctx.localStorage.setItem('cubby-pro-waitlist', '1');
+      L.api.openPro(); return L.sheets[0] || '';
+    };
+    const HERE = "Cubby Pro is here. It isn't sold inside the app yet, and everything you use today stays free.";
+    // Selling open on the web, inside the app (the founder's choice, 28 Nov): the plain line, nothing to tap.
+    [false, true].forEach((joined) => {
+      const a = html(true, undefined, joined), t = decode(a), who = joined ? 'a registered parent' : 'a parent';
+      if (/startProCheckout/.test(a)) wrong.push('the app offers checkout to ' + who);
+      if (/joinProWaitlist/.test(a)) wrong.push('the app still asks ' + who + ' to register once selling is open');
+      if (/href=|https?:|little-cubby|workers\.dev|lemonsqueezy/i.test(a)) wrong.push('the app sheet points ' + who + ' somewhere else to buy');
+      if (/arrives|the moment it opens|No charge today/.test(t)) wrong.push('the app tells ' + who + ' a launch that has happened is still coming');
+      if (t.indexOf(HERE) < 0) wrong.push('the app does not tell ' + who + ' that Pro is here');
+    });
+    // Before selling opens, the app keeps today's register path, word for word.
+    const before = html(true, '');
+    if (!/joinProWaitlist/.test(before) || decode(before).indexOf(HERE) >= 0) wrong.push('the app lost the register path before selling opens');
     if (!/startProCheckout\('annual'\)/.test(html(false))) wrong.push('the web sheet lost checkout (the companion: the matcher can see it)');
+    if (decode(html(false)).indexOf(HERE) >= 0) wrong.push('the web sheet, which can sell, says Pro is not sold here');
     const fn = slice(src, 'async function startProCheckout(plan){', '\n}\n', 'startProCheckout');
     if (!/if\(!proCfg\('checkoutUrl'\) \|\| isNativeApp\(\)\)\{ openPro\(undefined,undefined,'rerender'\); return; \}/.test(fn)) wrong.push('startProCheckout does not refuse inside the app');
     return wrong.length ? wrong : true;
@@ -367,6 +385,36 @@ const CHECKS = [
         if (n < 2) wrong.push('--' + v + ' is declared ' + n + ' time(s); a card tint needs it in the day and the night theme');
       });
     });
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the card reports itself: shown once a visit, tapped when its action runs, dismissed on Not now, all inside the allowlist', (src) => {
+    const wrong = [];
+    // The phone's own allowlist, generated from workers/usage/core.mjs, is what cubbyTrack keeps or drops.
+    const actx = { window: {} }; vm.createContext(actx);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'app/usage-allowlist.js'), 'utf8'), actx);
+    const spec = (actx.window.CUBBY_USAGE_ALLOWLIST || { events: {} }).events['home_card.prompted'];
+    if (!spec) return ['home_card.prompted is not in app/usage-allowlist.js, so the phone would drop every one'];
+    const allowed = ([name, props]) => name === 'home_card.prompted' && props && Object.keys(props).length === Object.keys(spec.props).length
+      && Object.keys(spec.props).every((k) => spec.props[k].enum && spec.props[k].enum.indexOf(props[k]) >= 0);
+    const L = load(src, { layout: withCard({ action: 'pro.open', arg: undefined }) });
+    L.api.serverCard(); L.api.serverCard(); L.api.serverCard();
+    if (!same(L.tracks, [['home_card.prompted', { outcome: 'shown', action: 'pro_open' }]])) wrong.push('three renders sent ' + JSON.stringify(L.tracks) + ', not one shown');
+    [{ loss: true }, { seen: ['card_night-feeds'] }, { mark: false }].forEach((opts) => {
+      const M = load(src, Object.assign({ layout: withCard() }, opts)); M.api.serverCard();
+      if (M.tracks.length) wrong.push('a card that did not draw reported ' + JSON.stringify(M.tracks) + ' for ' + JSON.stringify(opts));
+    });
+    const tap = (action, arg, reads) => { const T = load(src, { reads: reads || {} }); T.ctx.openPro = () => {}; T.api.serverCardGo(action, arg); return T.tracks; };
+    if (!same(tap('pro.open'), [['home_card.prompted', { outcome: 'tapped', action: 'pro_open' }]])) wrong.push('pro.open did not report one tap');
+    if (!same(tap('open.view', 'album'), [['home_card.prompted', { outcome: 'tapped', action: 'open_view' }]])) wrong.push('open.view did not report one tap');
+    if (!same(tap('open.read', 'sharing-night-feeds', { 'sharing-night-feeds': { k: ['a', 'b'] } }), [['home_card.prompted', { outcome: 'tapped', action: 'open_read' }]])) wrong.push('open.read did not report one tap');
+    [['open.view', 'settings'], ['open.read', '../x'], ['eval', 'log']].forEach(([a, g]) => { const t = tap(a, g); if (t.length) wrong.push(a + ' ' + g + ' went nowhere but reported ' + JSON.stringify(t)); });
+    const D = load(src, { layout: withCard() }); D.api.UI_ACTIONS.serverCardDismiss('night-feeds');
+    if (!same(D.tracks, [['home_card.prompted', { outcome: 'dismissed', action: 'open_read' }]])) wrong.push('Not now reported ' + JSON.stringify(D.tracks));
+    const X = load(src, { layout: withCard() }); X.api.UI_ACTIONS.serverCardDismiss('another-card');
+    if (X.tracks.length) wrong.push('a Not now for a card that is not the live one reported ' + JSON.stringify(X.tracks));
+    const all = [].concat(L.tracks, tap('pro.open'), tap('open.view', 'log'), D.tracks);
+    all.forEach((t) => { if (!allowed(t)) wrong.push('the allowlist would drop ' + JSON.stringify(t)); });
     return wrong.length ? wrong : true;
   }]
 ];
@@ -410,7 +458,7 @@ const MUTATIONS = [
     const head = "  const c=layoutFor('homeCard'); if(!c) return '';\n";
     return s.split(ask).length === 2 && s.split(head).length === 2 ? s.replace(ask, '').replace(head, () => head + ask) : s;
   }],
-  ['open.view goes anywhere', 10, swap("if(action==='open.view'){ if(LAYOUT_VIEWS.indexOf(arg)>=0) go(arg); return; }", "if(action==='open.view'){ go(arg); return; }")],
+  ['open.view goes anywhere', 10, swap("if(action==='open.view'){ if(LAYOUT_VIEWS.indexOf(arg)>=0){ serverCardTrack('tapped',action); go(arg); } return; }", "if(action==='open.view'){ serverCardTrack('tapped',action); go(arg); return; }")],
   ['open.read takes any string', 10, swap("if(action==='open.read' && typeof arg==='string' && arg.length<=80 && LAYOUT_SLUG.test(arg)){", "if(action==='open.read'){")],
   ['the intro default drifts', 11, swap("uiTxt(L.intro||'The essentials, your data", "uiTxt(L.intro||'The basics, your data")],
   ['a layout feature list is ignored', 11, swap('const feats=(L.features||PRO_FEATURES).map(', 'const feats=(PRO_FEATURES).map(')],
@@ -420,6 +468,13 @@ const MUTATIONS = [
   ['a card icon with no drawing is allowed', 13, swap("const LAYOUT_CARD_ICONS = ['moon','star','heart','note','sun','bell','book'];", "const LAYOUT_CARD_ICONS = ['moon','star','heart','note','sun','bell','book','rocket'];")],
   ['an allowed card icon loses its drawing', 13, (s) => { const i = s.indexOf('const I = {'), j = s.indexOf('\n  book:', i); return i >= 0 && j > i && j < s.indexOf('\n};', i) ? s.slice(0, j) + '\n  bookX:' + s.slice(j + '\n  book:'.length) : s; }],
   ['a tint with no night colour is allowed', 13, swap("const LAYOUT_TINTS = ['star','feed','sleep','pump','note','diaper','preg','med'];", "const LAYOUT_TINTS = ['star','feed','sleep','pump','note','diaper','preg','med','accent2'];")],
+  ['the card reports shown on every render', 14, swap("if(!SERVER_CARD_SHOWN[c.id]){ SERVER_CARD_SHOWN[c.id]=1; serverCardTrack('shown',c.action); }", "serverCardTrack('shown',c.action);")],
+  ['a view the card may not open still counts as a tap', 14, swap("if(LAYOUT_VIEWS.indexOf(arg)>=0){ serverCardTrack('tapped',action); go(arg); } return; }", "serverCardTrack('tapped',action); if(LAYOUT_VIEWS.indexOf(arg)>=0){ go(arg); } return; }")],
+  ['Not now goes unreported', 14, swap("if(c && c.id===id) serverCardTrack('dismissed',c.action); ", '')],
+  ['the card sends a value the allowlist drops', 14, swap("'pro.open':'pro_open',", "'pro.open':'pro',")],
+  ['the app keeps the waitlist words after selling opens', 12, swap("const sellingElsewhere = !!proCfg('checkoutUrl') && isNativeApp();", 'const sellingElsewhere = false;')],
+  ['the app words point to the web to buy', 12, swap("It isn't sold inside the app yet, and everything", "It isn't sold inside the app yet (start it at little-cubby.com), and everything")],
+  ['the app shows the Pro line before selling opens', 12, swap("const sellingElsewhere = !!proCfg('checkoutUrl') && isNativeApp();", 'const sellingElsewhere = isNativeApp();')],
   ['a deep link reaches checkout in the app', 12, swap("if(!proCfg('checkoutUrl') || isNativeApp()){ openPro(undefined,undefined,'rerender'); return; }", "if(!proCfg('checkoutUrl')){ openPro(undefined,undefined,'rerender'); return; }")]
 ];
 

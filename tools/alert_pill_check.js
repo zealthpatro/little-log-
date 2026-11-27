@@ -120,7 +120,10 @@ function load(src) {
     healthTab: 'overview',
     now: () => NOW,
     fmtDue: (ms) => (ms <= 0 ? 'due now' : 'in ' + Math.round(ms / 60000) + ' min'),
-    document: { addEventListener: (type, fn) => (type === 'click' ? clicks : other).push(fn) }
+    document: { addEventListener: (type, fn) => (type === 'click' ? clicks : other).push(fn) },
+    // Not now reports itself for the live card (home_card.prompted); tools/sdui_layout_check.js owns that.
+    // Here there is no live card, so the registry's steps are what is left to compare.
+    layoutFor: () => null
   };
   HANDLERS.forEach((h) => { ctx[h] = function () { calls.push([h, Array.from(arguments), ctx.healthTab]); }; });
   ctx.window = {};
@@ -722,7 +725,7 @@ const MUTATIONS = [
   ['openVaccines sets the tab before go', 13, swap("openVaccines:()=>{ go('health'); healthTab='vaccines'; render(); },", "openVaccines:()=>{ healthTab='vaccines'; go('health'); render(); },")],
   ['openMonthCard dismisses before it opens', 13, swap("{ openMemoryCard(month,photoId); dismissTip('bday'+month); }", "{ dismissTip('bday'+month); openMemoryCard(month,photoId); }")],
   ['snooze drops its due', 13, swap('snoozeMedAlert:(id,due)=>snoozeMedAlert(id,due),', 'snoozeMedAlert:(id,due)=>snoozeMedAlert(id),')],
-  ['the card dismissal loses its slug check', 13, swap("serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ markSeen('card_'+id); render(); } },", "serverCardDismiss:(id)=>{ markSeen('card_'+id); render(); },")],
+  ['the card dismissal loses its slug check', 13, swap("serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ const c=layoutFor('homeCard');", "serverCardDismiss:(id)=>{ if(true){ const c=layoutFor('homeCard');")],
   ['the server card names an action the registry lacks', 15, swap("uiAct('serverCardDismiss',[c.id])", "uiAct('serverCardHide',[c.id])")],
   ['openFeedback loses its guard for a late-loading global', 13, swap('openFeedback:()=>{ window.openFeedback&&window.openFeedback(); },', 'openFeedback:()=>{ window.openFeedback(); },')],
   ['openFamily loses its guard for a late-loading global', 13, swap('openFamily:()=>{ window.openFamily&&window.openFamily(); },', 'openFamily:()=>{ window.openFamily(); },')],

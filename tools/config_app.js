@@ -93,7 +93,7 @@ function describe(api, raw) {
   const lines = [];
   lines.push('Pro launch:      ' + api.proLaunch());
   lines.push('Price line:      ' + api.proCfg('priceLine'));
-  lines.push('Selling:         ' + (api.proCfg('checkoutUrl') ? 'yes, on the web (never inside the iPhone app): ' + api.proCfg('checkoutUrl') : 'no, the sheet registers interest'));
+  lines.push('Selling:         ' + (api.proCfg('checkoutUrl') ? 'yes, on the web (the apps say Pro is here, with no button and no link): ' + api.proCfg('checkoutUrl') : 'no, the sheet registers interest'));
   const taste = Object.keys(CFG.pro.taste);
   if (taste.length) lines.push('Free tastes:     ' + taste.map((k) => k + ' ' + CFG.pro.taste[k]).join(', '));
   const roll = Object.keys(CFG.rollout);
