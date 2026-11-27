@@ -3,12 +3,20 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
-// Release signing reads ~/.android-keys/keystore.properties (outside the repo, never committed, never printed).
-// storeFile there may be relative; it is resolved against ~/.android-keys.
-def cubbyKeysDir = new File(System.getProperty("user.home"), ".android-keys")
+// Release signing reads keystore.properties from ${CUBBY_ANDROID_KEYS:-~/.android-keys} (outside the repo, never
+// committed, never printed; tools/cap_android_configure.js reads the same folder for google-services.json).
+// storeFile there may be relative; it is resolved against that folder.
+def cubbyKeysDir = new File(System.getenv("CUBBY_ANDROID_KEYS") ?: new File(System.getProperty("user.home"), ".android-keys").path)
 def cubbyKeystoreProps = new Properties()
 def cubbyKeystoreFile = new File(cubbyKeysDir, "keystore.properties")
-if (cubbyKeystoreFile.exists()) { cubbyKeystoreFile.withInputStream { cubbyKeystoreProps.load(it) } }
+if (cubbyKeystoreFile.exists()) {
+    cubbyKeystoreFile.withInputStream { cubbyKeystoreProps.load(it) }
+    // A half-filled file fails the build now, naming the missing KEYS (never a value).
+    def cubbyMissingKeys = ["storeFile", "storePassword", "keyAlias", "keyPassword"].findAll { !cubbyKeystoreProps.getProperty(it) }
+    if (!cubbyMissingKeys.isEmpty()) {
+        throw new GradleException("keystore.properties is missing " + cubbyMissingKeys.join(", ") + ".")
+    }
+}
 
 // A release build says which version it is: -PcubbyVersionName=1.0.3 -PcubbyVersionCode=12.
 // Debug builds fall back to 1 and "0.0.0-dev".
@@ -74,7 +82,7 @@ gradle.taskGraph.whenReady { graph ->
         def missing = []
         if (!cubbyVersionCode) missing << "-PcubbyVersionCode"
         if (!cubbyVersionName) missing << "-PcubbyVersionName"
-        if (!cubbyKeystoreFile.exists()) missing << "~/.android-keys/keystore.properties"
+        if (!cubbyKeystoreFile.exists()) missing << "keystore.properties in the keys folder"
         if (!missing.isEmpty()) {
             throw new GradleException("A release build needs " + missing.join(", ") + ". Missing, so nothing was packaged.")
         }
