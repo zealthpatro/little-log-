@@ -82,6 +82,9 @@ const TREE = [
   /* Health caution: every MEDICAL article carries the one caution under its title and links an official
      source in its sources list (docs/HEALTH-COPY-RULES.md); NON-MEDICAL ones carry the general line. */
   { name: 'health-caution', cmd: ['node', 'tools/health_caution_check.js', '--self-test'] },
+  /* No deployed page may promise a vaccine reminder: Cubby queues medicine doses only. More than twenty
+     pages promised "gentle reminders, so you never miss a dose". Visible text, meta and structured data. */
+  { name: 'reminder-claims', cmd: ['python3', 'tools/reminder_claims_check.py', '--self-test'] },
   { name: 'claude-md',      cmd: ['node', 'tools/claudemd_check.js', '--self-test'] },
   { name: 'hooks',          cmd: ['node', 'tools/hooks_check.js', '--self-test'] },
   /* Every route worker.js serves is in run_worker_first; an unlisted one is answered by the asset layer
