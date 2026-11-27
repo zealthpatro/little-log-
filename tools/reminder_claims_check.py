@@ -40,16 +40,10 @@ ALLOW = [
     ('a list of the FAQ topics', r'photos, reminders and pricing'),
 ]
 
-# The comparison pages are being corrected on claude/lane-a-compare-truth. Each entry must still need
-# its exemption: once that lands, this gate goes red until the entry is deleted.
-EXEMPT_UNTIL_LANE_A = [
-    'articles/best-baby-tracker-app/index.html',
-    'articles/cubby-vs-babyconnect/index.html',
-    'articles/cubby-vs-glow-baby/index.html',
-    'articles/cubby-vs-huckleberry/index.html',
-    'articles/cubby-vs-nara-baby/index.html',
-    'articles/cubby-vs-tinybeans/index.html',
-    'articles/index.html',
+# The German schedule page keeps its old lines until someone who reads German has read the new ones. The
+# entry must still need its exemption: once the page is fixed, this gate goes red until it is deleted.
+EXEMPT_UNTIL_GERMAN_READ = [
+    'de/impfkalender/index.html',
 ]
 
 
@@ -128,14 +122,14 @@ def promises(root, rel):
     return found
 
 
-def judge(root, exempt=EXEMPT_UNTIL_LANE_A):
+def judge(root, exempt=EXEMPT_UNTIL_GERMAN_READ):
     fails = []
     pages = deployed(root)
     for rel in pages:
         found = promises(root, rel)
         if rel in exempt:
             if not found:
-                fails.append('%s: its exemption is stale, delete it from EXEMPT_UNTIL_LANE_A' % rel)
+                fails.append('%s: its exemption is stale, delete it from EXEMPT_UNTIL_GERMAN_READ' % rel)
             continue
         fails.extend('%s: %s' % (rel, s[:200]) for s in found)
     return pages, fails
@@ -188,5 +182,5 @@ if __name__ == '__main__':
     pages, fails = judge(os.path.abspath(root))
     for f in fails:
         print('  FAIL ' + f)
-    print('reminder-claims: %d deployed pages, %d promise(s), %d page(s) exempt until lane A lands' % (len(pages), len(fails), len(EXEMPT_UNTIL_LANE_A)))
+    print('reminder-claims: %d deployed pages, %d promise(s), %d page(s) held until the German lines are read' % (len(pages), len(fails), len(EXEMPT_UNTIL_GERMAN_READ)))
     sys.exit(1 if fails else 0)
