@@ -7,8 +7,7 @@
  * parts of it that are ours. Run `npx --no-install cap sync android` first.
  *
  * - native-android/<rel> lands at android/<rel>, written only when the bytes differ. Nothing is deleted.
- * - Five files are OWNED (below). They are replaced only when they are still Capacitor's scaffold (every
- *   marker present) or already ours (the header). Anything else is a hand edit, and is refused.
+ * - Five files are OWNED (below). They are replaced only when they are still Capacitor's scaffold (whole-file sha256) or already ours (the header). Anything else is a hand edit, and is refused.
  * - Capacitor's own files are never overwritten: a native-android/ copy of one is refused.
  * - google-services.json is copied from ${CUBBY_ANDROID_KEYS:-~/.android-keys}, never from the repo.
  * - Every check runs before the first write, so a refusal leaves android/ as it was.
@@ -20,14 +19,19 @@ const os = require('os');
 const path = require('path');
 
 const HEADER = 'Copied into android/ by tools/cap_android_configure.js from native-android/. Edit it there.';
-const SCAFFOLD_MARKERS = {
-  'build.gradle': "classpath 'com.android.tools.build:gradle:8.13.0'",
-  'variables.gradle': "cordovaAndroidVersion = '14.0.1'",
-  'app/build.gradle': 'if (servicesJSON.text)',
-  'app/src/main/AndroidManifest.xml': 'androidx.core.content.FileProvider',
-  'app/src/main/java/com/littlecubby/app/MainActivity.java': 'public class MainActivity extends BridgeActivity {}',
+/* What `npx cap add android` writes for each OWNED file, by sha256 of the WHOLE file, for @capacitor/android 8.4.2
+   (taken from a fresh `cap add android` in a scratch dir, 28 Nov 2026). A scaffold is only a scaffold when every
+   byte matches: a file that keeps one marker line and carries a hand edit elsewhere is refused, not overwritten.
+   A new Capacitor release changes these, and the refusal then says the template moved. */
+const SCAFFOLD_SHA256 = {
+  'build.gradle': '46ade7db7afeb8049ccea59fce83095dca736ceb8c9acd79cc944e988c3357d9',
+  'variables.gradle': '83d502c9ed8fcf1dd4791482067abeedbebae49fafe9cd14a8a1f5891deb0d88',
+  'app/build.gradle': '1ab31fa834dae9ad53ae023433357eb32b1e393ec30a802820768c0e84e4ea5a',
+  'app/src/main/AndroidManifest.xml': 'b642d0f51d088301d0107c9b94c85994fbc612e0a7b6a9cb1754113ae1be90cd',
+  'app/src/main/java/com/littlecubby/app/MainActivity.java': '2959131db1ca221c821d2106fe58bde3079fbe28a41cc387936c6eb37aaed8fe',
 };
-const OWNED = Object.keys(SCAFFOLD_MARKERS);
+const OWNED = Object.keys(SCAFFOLD_SHA256);
+const sha256 = (buf) => require('crypto').createHash('sha256').update(buf).digest('hex');
 // Capacitor's own files: a native-android/ copy of any of these would silently replace them.
 const PROTECTED = ['app/src/main/res/values/strings.xml', 'app/src/main/res/values/styles.xml', 'app/src/main/res/values/ic_launcher_background.xml',
   'app/src/main/res/xml/config.xml', 'app/src/main/res/xml/file_paths.xml', 'app/capacitor.build.gradle', 'capacitor.settings.gradle', 'settings.gradle', 'gradle.properties'];
@@ -64,21 +68,26 @@ function configure(opts) {
   if (lacking.length) throw new Error(cap + ' does not name :' + lacking.join(', :') + ': ' + SYNC_HINT);
   if (capText.includes("':capacitor-push-notifications'")) throw new Error(cap + " still names :capacitor-push-notifications (the old shell): " + SYNC_HINT);
 
-  // 3. Owned files must still be the scaffold or already ours.
+  // 3. Owned files must still be exactly the scaffold, or already ours.
+  const scaffold = opts.scaffoldSha256 || SCAFFOLD_SHA256;
   for (const rel of OWNED) {
     const target = path.join(dst, rel);
     if (!fs.existsSync(target)) throw new Error(target + ' is missing: run npx --no-install cap add android first');
-    const text = fs.readFileSync(target, 'utf8');
+    const buf = fs.readFileSync(target);
+    const text = buf.toString('utf8');
     if (text.includes(HEADER)) continue;
-    if (text.includes(SCAFFOLD_MARKERS[rel])) continue;
-    if (rel === 'build.gradle' && /com\.android\.tools\.build:gradle:/.test(text)) {
-      throw new Error("Capacitor's template moved: " + target + ' names a different Android Gradle Plugin than 8.13.0. Re-pin native-android/build.gradle and the marker here, then retry.');
+    if (sha256(buf) === scaffold[rel]) continue;
+    if (rel === 'build.gradle' && /com\.android\.tools\.build:gradle:(?!8\.13\.0')/.test(text)) {
+      throw new Error("Capacitor's template moved: " + target + ' names a different Android Gradle Plugin than 8.13.0. Re-pin native-android/build.gradle and the hashes here, then retry.');
     }
-    throw new Error(target + ' is neither the Capacitor scaffold nor a copy of native-android/ (a hand edit?). Move your change into native-android/' + rel + ' and restore the scaffold.');
+    throw new Error(target + ' is neither the pristine Capacitor scaffold (whole-file match) nor a copy of native-android/ (a hand edit?). Move your change into native-android/' + rel + ' and restore the scaffold.');
   }
 
   // 4. Our sources must not shadow Capacitor's files.
   const files = walk(src);
+  for (const rel of files) {
+    if (path.basename(rel) === 'google-services.json') throw new Error('native-android/' + rel + ' is a Firebase config: it lives in ' + keysDir + ' and is never tracked. Remove it from native-android/.');
+  }
   for (const rel of files) {
     if (PROTECTED.includes(rel)) throw new Error('native-android/' + rel + " would replace Capacitor's own " + rel + ' (' + path.join(dst, rel) + '). Name it differently.');
   }
@@ -97,7 +106,7 @@ function configure(opts) {
   return { wrote };
 }
 
-module.exports = { configure, OWNED, HEADER };
+module.exports = { configure, OWNED, HEADER, SCAFFOLD_SHA256 };
 
 if (require.main === module) {
   const i = process.argv.indexOf('--root');
