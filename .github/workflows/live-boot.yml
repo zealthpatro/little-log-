@@ -1,0 +1,78 @@
+name: Live boot
+
+# Push to main IS the deploy (Cloudflare builds main itself), so nothing in gates.yml ever opens the
+# shipped app. This does, right after every push: /app/ on https://little-cubby.com in headless
+# Chromium and WebKit (Playwright's WebKit is the iPhone Safari / WKWebView engine) at 390 and 320 px,
+# with zero uncaught errors allowed, the served sw.js CACHE equal to this commit's, and /api/health and
+# both apple-app-site-association paths answering 200. tools/live_boot_check.js holds the rules.
+#
+# Cloudflare can take a few minutes to serve a new build, so it retries every 30 s for up to 5 minutes.
+# Before it trusts a green it proves it can go red: --self-test-browser boots THIS commit in a staged
+# production and stages a throw, an unhandled rejection and a page whose scripts never ran.
+#
+# On red the job fails AND opens (or comments on) an issue labelled prod-down, assigned to the owner,
+# because GitHub mails the owner. What to do next: OPERATIONS.md, "If the app crashes after a release".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Site to check'
+        required: false
+        default: 'https://little-cubby.com'
+
+# A newer push supersedes this run: its CACHE is the one production should end up serving.
+concurrency:
+  group: live-boot
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Playwright with Chromium and WebKit
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix tools playwright@1.62.1
+          node tools/node_modules/playwright/cli.js install --with-deps chromium webkit
+      - name: The check can go red (staged boot crashes against this commit)
+        id: selftest
+        run: node tools/live_boot_check.js --self-test-browser
+      # Runs even when the self-test is red: a red here is still a real signal about production.
+      - name: Production opens clean (retries up to 5 minutes for Cloudflare)
+        id: live
+        if: success() || failure()
+        env:
+          BASE: ${{ inputs.base || 'https://little-cubby.com' }}
+        run: node tools/live_boot_check.js "$BASE" --retry-minutes=5 --report=live-boot-report.md
+      - name: Open a prod-down issue
+        if: failure() && steps.live.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create prod-down --color B60205 --description "Production is broken after a release" 2>/dev/null || true
+          [ -f live-boot-report.md ] || echo "The live boot check failed before it could write a report." > live-boot-report.md
+          printf '\nCommit: %s\nRun: %s\n' "$SHA" "$RUN_URL" >> live-boot-report.md
+          OPEN=$(gh issue list --label prod-down --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$OPEN" ]; then
+            gh issue comment "$OPEN" --body-file live-boot-report.md
+          else
+            gh issue create --title "prod-down: the app did not open cleanly after ${SHA:0:7}" \
+              --label prod-down --assignee "$OWNER" --body-file live-boot-report.md \
+            || gh issue create --title "prod-down: the app did not open cleanly after ${SHA:0:7}" \
+              --label prod-down --body-file live-boot-report.md
+          fi
