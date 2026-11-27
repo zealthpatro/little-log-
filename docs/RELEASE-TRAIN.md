@@ -20,12 +20,19 @@ batch: many PRs, one suite, one push.
    `origin/main`, merges every green, non-draft PR in number order, and ends with `CACHE` above
    production's. Nothing is pushed.
 2. Reads the train's diff (`git diff origin/main...HEAD`). The root reads every diff that ships.
-3. `node tools/train.js --go`, or `git push origin train/<stamp>:main`. The pre-push hook runs the
+3. If the train changes what the native app loads (`app/`, `capacitor.config.json`, `cap-web/`), the
+   dry run says so: on the train branch, in the checkout that has `ios/`, run
+   `npx cap copy ios && ruby tools/cap_ios_configure.rb && bash tools/ios_launch_smoke.sh`. A pass is
+   recorded against the train's tree hash (`tools/launch_smoke_record.js`).
+4. `node tools/train.js --go`. It refuses when step 3 applies and THIS tree has no recorded pass. A bare
+   `git push origin train/<stamp>:main` steps round that check, so do not. The pre-push hook runs the
    suite once for the whole train (the emulator tier when any rider touches rules, Worker or store).
-4. If the suite goes red: find the rider that broke it, drop it (rebuild the train without it), and
+5. If the suite goes red: find the rider that broke it, drop it (rebuild the train without it), and
    push the rest. Tell that rider's chat what went red.
-5. After it lands: `node tools/gates.js --live`, then check the live CACHE (`curl` `/app/sw.js`; the
-   asset cache can lag about 3 minutes). GitHub marks every rider's PR merged on its own.
+6. After it lands: the Live boot workflow (`.github/workflows/live-boot.yml`) opens the live app in
+   Chromium and WebKit and checks the live CACHE, retrying for 5 minutes; red opens a `prod-down` issue.
+   Then `node tools/gates.js --live`. GitHub marks every rider's PR merged on its own. If it broke:
+   OPERATIONS.md, "If the app crashes after a release" (`node tools/rollback.js`).
 
 **What the train does and does not settle**
 - Two PRs that both bumped `CACHE` conflict on that one line. The train keeps the higher number. It does
