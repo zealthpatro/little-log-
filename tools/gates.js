@@ -365,6 +365,16 @@ TREE.push(
   { name: 'guide',          cmd: ['node', 'tools/guide_test.js', 'url'] },
   { name: 'vaxcard',        cmd: ['node', 'tools/vaxcard_test.js', 'url'] },
 );
+/* Campaign tags (27 Nov 2026): 3 of 691 pages kept an outside tag and our own buttons relabelled the rest.
+   Its own block, so parallel edits to the lists above do not collide.
+   acq-capture (static, so CI runs it): every marketing page loads /acq.js, the app inlines the same code,
+   no internal link carries utm_*. --self-test breaks copies of the tree and each break must be caught.
+   acq-journey (Chrome): a tagged visit to each non-article page, every vaccine country and sample articles
+   reaches the app with the same record. */
+TREE.push(
+  { name: 'acq-capture', cmd: ['node', 'tools/acq_check.js', '--self-test'] },
+  { name: 'acq-journey', cmd: ['node', 'tools/acq_journey_check.js', 'url'] },
+);
 /* Home-screen widgets, plan 1 (web foundations). One block; each task adds its gate here. */
 TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal
