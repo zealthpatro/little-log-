@@ -114,19 +114,23 @@ function apply(git, p, { stamp, push, gh, log = console.log }) {
   const back = git(['rev-parse', '--abbrev-ref', 'HEAD']);
   const backTo = back === 'HEAD' ? git(['rev-parse', 'HEAD']) : back;
   git(['checkout', '-q', '-b', branch, p.main]);
+  let stay = false; // a hook refused the commit: stay on the branch so the person sees what it staged
   try {
     /* The planned tree, exactly: main with this release reverted and the forward CACHE. read-tree, not git
        revert, so the commit is what the dry run simulated, and the CACHE line cannot conflict. */
     git(['read-tree', '-u', '-m', 'HEAD', p.finalTree]);
     const title = 'Rollback: revert ' + short(p.target) + ' "' + p.subject.slice(0, 60) + '"';
-    git(['commit', '-q', '-m', title + ', CACHE v' + p.mainCache + ' -> v' + p.next,
+    try { git(['commit', '-q', '-m', title + ', CACHE v' + p.mainCache + ' -> v' + p.next,
       '-m', 'This reverts commit ' + p.target + '.',
       '-m', 'Back to the tree of ' + short(p.good) + ' (' + p.goodSubject + ') for everything this release changed, with a NEW\n'
         + 'service-worker CACHE so every phone that took the bad build refetches. Made by tools/rollback.js --go.',
-      '-m', 'Test-exempt: a rollback restores the last good tree ' + short(p.good) + '; its tests come back with it']);
-    /* The commit must be exactly the planned tree (a pre-commit hook could have staged more). */
-    const extra = git(['diff', '--name-only', p.finalTree, 'HEAD']);
-    if (extra) throw new Error('the commit is not the planned tree: ' + extra.split('\n').join(', ') + '; nothing pushed, branch ' + branch + ' left for a look');
+      '-m', 'Test-exempt: a rollback restores the last good tree ' + short(p.good) + '; its tests come back with it']); }
+    catch (e) { stay = true; throw new Error('a hook refused the commit (' + String(e.stderr || e.stdout || e.message).trim().split('\n').slice(-3).join(' / ') + '); nothing pushed; you are on ' + branch + ' with the rollback staged'); }
+    /* The commit must be exactly the planned tree. The pre-commit hook may restamp sitemap.xml when the
+       revert touches public pages (tools/gen_sitemap.py); anything else is a surprise and stops it. */
+    const extra = git(['diff', '--name-only', p.finalTree, 'HEAD']).split('\n').filter(Boolean);
+    if (extra.some((f) => f !== 'sitemap.xml')) throw new Error('the commit is not the planned tree: ' + extra.join(', ') + '; nothing pushed, branch ' + branch + ' left for a look');
+    if (extra.length) log('▸ The pre-commit hook restamped sitemap.xml; that is the only difference from the plan.');
     const body = [
       'Rolls main back to what Cloudflare should be serving after the dashboard rollback (step 0).', '',
       '- Reverts ' + short(p.target) + ' ' + p.subject + (p.merge ? ' (merge, -m 1)' : ''),
@@ -140,7 +144,7 @@ function apply(git, p, { stamp, push, gh, log = console.log }) {
     log('▸ PR: ' + String(url || '').trim());
     return { branch, title };
   } finally {
-    try { git(['checkout', '-q', backTo]); } catch (_) { /* leave it where it is; the message above says what happened */ }
+    if (!stay) { try { git(['checkout', '-q', backTo]); } catch (_) { /* leave it where it is; the message above says what happened */ } }
   }
 }
 
@@ -275,6 +279,18 @@ function selfTest() {
     try { apply(c, p3, { stamp: 'y', push: () => {}, gh: () => {}, log: () => {} }); } catch (e) { threw = e.message; }
     ok(/conflicts/.test(threw) && !/hotfix\/rollback-y/.test(c(['branch', '--list'])), '--go refuses a conflicting revert before making a branch', threw);
     // 7. A non-merge release (a direct commit) is reverted without -m.
+    const hooks = path.join(tmp, 'hooks'); fs.mkdirSync(hooks);
+    c(['config', 'core.hooksPath', hooks]);
+    fs.writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh\necho "<urlset/>" > sitemap.xml && git add sitemap.xml\n', { mode: 0o755 });
+    const p5 = plan(c, { bad: c(['rev-parse', 'origin/main~1']) });
+    let hookLog = []; const r5 = apply(c, p5, { stamp: 'hook', push: () => {}, gh: () => '', log: (m) => hookLog.push(m) });
+    ok(r5.branch === 'hotfix/rollback-hook' && hookLog.some((m) => /restamped sitemap\.xml/.test(m)), 'a pre-commit hook that restamps sitemap.xml is allowed, and said', hookLog);
+    fs.writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh\necho "refused by the hook" >&2; exit 1\n', { mode: 0o755 });
+    c(['checkout', '-q', '-B', 'my-work', 'origin/main']); // same commit as main: a checkout back would carry the staged rollback over
+    let pushed5 = 0; threw = '';
+    try { apply(c, p5, { stamp: 'refused', push: () => { pushed5++; }, gh: () => { pushed5++; }, log: () => {} }); } catch (e) { threw = e.message; }
+    ok(/a hook refused the commit.*refused by the hook/.test(threw) && !pushed5 && c(['rev-parse', '--abbrev-ref', 'HEAD']) === 'hotfix/rollback-refused', 'a hook that refuses: nothing pushed, and the person is left on the branch to see why', threw);
+    c(['config', '--unset', 'core.hooksPath']); c(['reset', '-q', '--hard']); c(['checkout', '-q', 'my-work']);
     const p4 = plan(c, {});
     ok(!p4.merge && p4.good === c(['rev-parse', 'origin/main^']), 'a direct commit on main is reverted as a plain commit');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
