@@ -2716,10 +2716,85 @@ function render(){
   try{ window.__cubbyScreen=usageScreen(); if(window.cubbyTrackScreen) window.cubbyTrackScreen(window.__cubbyScreen); }catch(_ut){}   // deduped there: a repaint is not a view
   if(_sy){ var _ns=document.getElementById('scroll'); if(_ns && _ns!==_ss) _ns.scrollTop=_sy; }
   maybeRunDeepLink();
+  widgetCheckLoss(); exportWidgetSnapshot();   // the home-screen widget and shortcuts follow every paint (plan 1 Task 8)
 }
 /* The SCREENS name (workers/usage/core.mjs) for what _renderView just drew, in its own order. The loss
    holding screen has no name at all: it is never instrumented, and the tracker is silent there anyway. */
 function usageScreen(){ if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))) return state.pregnancy.stage==='planning'?'cycle':'pregnancy_week'; if(state.babies.length===0 && myLossHolding()) return null; if(state.babies.length===0) return (window.LL && window.LL.role==='caregiver')?'home':'onboarding'; return ({home:'home',log:'timeline',album:'photos',health:'health',den:'den'})[view]||null; }
+
+/* ---- Home-screen widgets: the snapshot export and the ONE wipe (plan 1 Task 8; roadmap 2.2; spec 6.6, 6.10) ----
+   What is written lives in app/widget-snapshot.js (window.CubbyWidgetSnapshot); this decides when. Inert on the web:
+   with no binary (window.__cubbyWidgetBinary, app/native-bridge.js) nothing is built and nothing is sent. */
+/* The SnapshotCtx (roadmap 2.2) from this page as it is. userLoaded waits for a household boot (LL.hhBooted), so
+   the boot paint, drawn from whatever this phone had before, writes nothing. naps is runningNap per baby (F10b),
+   read only where a timer record exists, so building it never creates one. lockHide is false until Task 9. */
+function widgetSnapshotCtx(){
+  var L=window.LL||{}, u=null; try{ u=L.auth&&L.auth.currentUser; }catch(e){}
+  var stage=quickStage(), naps={};
+  (state.babies||[]).forEach(function(b){ naps[b.id]=(state.timers&&state.timers[b.id])?runningNap(b.id):null; });
+  return { now:Date.now(), state:state, viewerUid:(u&&u.uid)||null, userLoaded:!!(u&&L.hhBooted), live:!!L.live, liveAt:L.liveAt||0,
+    memberInfo:L.memberInfo||{}, formerMemberInfo:L.formerMemberInfo||{}, lossHolding:!!myLossHolding(), lockHide:false,
+    stage:stage, chosen:stage==='child'?QUICK_DEFAULTS.child.slice():quickChosen(stage), quickActions:QUICK_ACTIONS,
+    binary:window.__cubbyWidgetBinary||null, naps:naps };
+}
+/* One write per real change (Review Focus 2): the first call arms a 400 ms timer, calls inside it ride along, and
+   the build reads the page as it is when the timer fires. A write goes only when the snapshot with at: 0 differs
+   from the last one written, or restampMs has passed since that one's at (a live re-stamp). */
+var _wsTimer=null, _wsLastJson=null, _wsLastAt=0, _wsBlocked=false, _wsBlockAt=0;
+function widgetBlocked(){
+  if(!_wsBlocked) return false;
+  var hb=(window.LL&&window.LL.hhBooted)||0;
+  if(hb>_wsBlockAt){ _wsBlocked=false; return false; }
+  return true;
+}
+function exportWidgetSnapshot(){
+  if(!window.__cubbyWidgetBinary || !window.CubbyWidgetSnapshot || !window.cubbyWidget) return;
+  if(widgetBlocked() || _wsTimer) return;
+  _wsTimer=setTimeout(function(){
+    _wsTimer=null;
+    var snap=null; try{ snap=window.CubbyWidgetSnapshot.buildWidgetSnapshot(widgetSnapshotCtx()); }catch(e){ return; }
+    if(!snap) return;
+    var cmp=JSON.stringify(Object.assign({}, snap, {at:0}));
+    var restamp=((window.CubbySince&&window.CubbySince.RULES)||{}).restampMs||600000;
+    if(cmp===_wsLastJson && snap.at-_wsLastAt<restamp) return;
+    _wsLastJson=cmp; _wsLastAt=snap.at;
+    try{ window.cubbyWidget.setSnapshot(JSON.stringify(snap)); }catch(e){}
+  }, 400);
+}
+/* While the household is live, its times are re-stamped every restampMs (the check above decides). */
+setInterval(function(){ try{ if(window.LL && window.LL.live) exportWidgetSnapshot(); }catch(e){} }, 60000);
+/* The ONE wipe (CEO, 28 Nov): the only thing that clears the glass and the shortcuts, called from every exit, and
+   synchronous, before the action that called it goes on. The pending export is cancelled and the last write
+   forgotten; cubbyWidget.clear(); for a sign-out, a deletion, a lost family or a refused token the glass then
+   says signed out, and for those and a family switch no export goes until a household boots again (LL.hhBooted
+   passes its value now). A loss or a closed pregnancy exports again at once: the quiet state, or a living child's
+   times (F3). Reasons: signout, switch, delete, loss, endPregnancy, accessLost, unauthorized (P4). */
+function widgetWipe(reason){
+  try{
+    if(_wsTimer){ clearTimeout(_wsTimer); _wsTimer=null; }
+    _wsLastJson=null; _wsLastAt=0;
+    var W=window.cubbyWidget;
+    try{ if(W) W.clear(); }catch(e){}
+    var out=(reason==='signout'||reason==='delete'||reason==='accessLost'||reason==='unauthorized');
+    if(out){
+      try{
+        var bin=window.__cubbyWidgetBinary, S=window.CubbySince, WS=window.CubbyWidgetSnapshot;
+        var v=(bin&&S&&WS)?WS.widgetVersion(S.SNAPSHOT_VERSIONS, bin.snapshot):null;
+        if(W && v!==null) W.setSnapshot(JSON.stringify(WS.buildSignedOutSnapshot(v, Date.now())));
+      }catch(e){}
+    }
+    if(out || reason==='switch'){ _wsBlocked=true; _wsBlockAt=(window.LL&&window.LL.hhBooted)||0; }
+    if(reason==='loss' || reason==='endPregnancy') exportWidgetSnapshot();
+  }catch(e){}
+}
+/* A loss recorded on another phone arrives here as lossHolding in the synced blob. The glass and the menu on THIS
+   phone empty on the first paint where her holding turns on, not on her next close of the app. Once per entry. */
+var _widgetLossOn=false;
+function widgetCheckLoss(){
+  var on=false; try{ on=!!myLossHolding(); }catch(e){}
+  if(on && !_widgetLossOn) widgetWipe('loss');
+  _widgetLossOn=on;
+}
 
 /* ---- Deep-link router: a CTA / email / push / article button can open a specific screen in one tap ----
    e.g. /app/?go=kicks · ?stage=expecting · ?read=<slug> · ?tab=care. The intent is stashed at load so it
@@ -13777,6 +13852,7 @@ function endPregnancy(keep){
   // Owner-only: this was a cosmetic gap (any member viewing the pregnancy could trigger it and wipe
   // their local state while the cloud delete silently no-op'd, leaving them confused).
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
+  widgetWipe('endPregnancy');   // the press-and-hold menu and the widget empty before anything else happens
   // Capture who was sharing this journey BEFORE pregClear() wipes the sharing state. They are the
   // people whose home was showing the cheerful week hero; each must land on the calm holding screen,
   // not the "Where are you on the journey?" chooser, when the pregnancy disappears from under them.
@@ -20042,6 +20118,7 @@ try{
 <!-- Curated, week-mapped pregnancy reads (same-origin article links) for the Home good-read card + Reading room. -->
 <script src="reads-data.js"></script>
 <script defer src="since-rules.js"></script>
+<script defer src="widget-snapshot.js"></script>
 <!-- Capacitor native bridge (push + deep links inside the App Store / Play Store wrapper). Inert on the web. -->
 <script defer src="native-bridge.js"></script>
 <script>

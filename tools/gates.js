@@ -324,6 +324,7 @@ TREE.push(
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
   { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
   { name: 'widget-deeplink', cmd: ['node', 'test/widget-deeplink.test.js', 'url'] },   // widget and shortcut links: the right sheet, the right baby, once per launch, never Pro
+  { name: 'preg-shortcuts', cmd: ['node', 'tools/preg_shortcuts_check.js', 'url'] },   // no pregnancy on the press-and-hold list; a loss empties it; a stale tap opens nothing
 );
 /* Did the sign-in email actually go? (P0, 16 Nov 2026: Resend accepted three sends to a new Gmail address and
    none arrived, while the app said "we just emailed you".) A send's sendRef and its one log line (Resend's id,

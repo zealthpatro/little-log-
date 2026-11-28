@@ -41,6 +41,9 @@
  *           treated like a rejected write: one toast, a retry with backoff, the baseline untouched
  *        3b the medicine with no babyId never produces undefined, so her saves land
  *
+ *   Task 8 (widgets plan 1) LL.LIVE FOLLOWS THE SERVER: true with a server copy, false with the network off and
+ *      liveAt unchanged, true again and later once it is back.
+ *
  * Harness: test/circle-manage.test.js's. ?authemu runs the real Auth SDK against the Auth emulator, so
  * every write carries a real token and the Firestore emulator enforces firestore.rules.
  *
@@ -329,6 +332,23 @@ async function until(fn, ms) {
     return window.LL.db.doc('households/' + window.LL.householdId).update({ ['memberInfo.' + uid + '.name']: 'Nina', ['memberInfo.' + uid + '.setupDone']: true });
   });
   ok('both phones see the baby', !!(await until(async () => (await N.evaluate(() => (state.babies || []).length)) === 1 && (await O.evaluate(() => (state.babies || []).length)) === 1, 10000)));
+  /* Plan 1 Task 8: the widget's freshness flags follow the server, not the cache. */
+  console.log('\nLL.live follows the server');
+  const liveOf = (page) => page.evaluate(() => ({ live: window.LL.live, liveAt: window.LL.liveAt, booted: window.LL.hhBooted, now: Date.now() }));
+  await until(async () => (await liveOf(O)).live === true, 10000);
+  const l1 = await liveOf(O);
+  ok('after sign-in: LL.live is true and LL.liveAt is within 10 s', l1.live === true && typeof l1.liveAt === 'number' && l1.now - l1.liveAt >= 0 && l1.now - l1.liveAt < 10000, l1);
+  ok('after sign-in: LL.hhBooted counts the household boot', typeof l1.booted === 'number' && l1.booted >= 1, l1);
+  await O.evaluate(() => window.LL.db.disableNetwork());
+  await until(async () => (await liveOf(O)).live === false, 10000);
+  const l2 = await liveOf(O);
+  ok('network off: LL.live is false and LL.liveAt is unchanged', l2.live === false && l2.liveAt === l1.liveAt, { l1, l2 });
+  await sleep(200);
+  await O.evaluate(() => window.LL.db.enableNetwork());
+  await until(async () => (await liveOf(O)).live === true, 15000);
+  const l3 = await liveOf(O);
+  ok('network back: LL.live is true again and LL.liveAt is later', l3.live === true && l3.liveAt > l2.liveAt, { l2, l3 });
+
   await N.evaluate(() => { state.activeBabyId = 'bpip'; });
   await sleep(3500); // the bear claims (2 s after a snapshot) settle before any timing-sensitive case
   await watch(O); await watch(N);

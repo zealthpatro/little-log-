@@ -64,6 +64,7 @@
 
   var hhRef = null, eventsRef = null, photosRef = null, notesRef = null;
   var booted = false;
+  var hhBootSeq = 0;         // household boots on this page; LL.hhBooted takes each new value (plan 1 Task 8)
   var unsub = [];
   var knownEvents = {};      // id -> JSON of last-synced event (for diffing)
   var serverAuthor = {};     // id -> the authorId the server holds (stripMeta drops it from knownEvents; rules make it immutable)
@@ -1261,6 +1262,8 @@
   }
 
   window.LL.signOut = async function () {
+    // The home-screen widget and shortcuts empty first, before anything else (plan 1 Task 8).
+    try { if (typeof window.widgetWipe === 'function') window.widgetWipe('signout'); } catch (e) {}
     // Flush any debounced write before signing out, so the last-logged entry isn't lost
     // (confirmLogout promises "your data stays safely synced").
     if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; try { await pushNow(); } catch (e) {} }
@@ -1271,6 +1274,8 @@
 
   function teardown() {
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
+    // The widget's flags (plan 1 Task 8): no household is booted or live until the next one boots.
+    window.LL.hhBooted = 0; window.LL.live = false; window.LL.liveAt = 0;
     syncUid = null;
     // Sign-out flushed and waited for the push; nothing of this person's is left in the outbox.
     if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);
@@ -3062,6 +3067,7 @@
     // deletion flow owns the screen until it finishes.
     if (typeof deletingAccount !== 'undefined' && deletingAccount) return;
     accessLostShown = true;
+    try { if (typeof window.widgetWipe === 'function') window.widgetWipe('accessLost'); } catch (e) {}   // the widget and shortcuts no longer show this family
     // Family & sharing, or the first-run sheet, is a store sheet at z-index 99998, and this note is 3000:
     // left open, it hid the one thing she needs to read.
     try { closeModal(); } catch (e) {}
@@ -3252,6 +3258,7 @@
           return;
         }
         try { if (window.toast) window.toast('Joined the family'); } catch (e2) {}
+        try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {}   // the widget forgets the family she is leaving before the page does
         setTimeout(function () { try { location.reload(); } catch (e2) {} }, 500);
         return;
       }
@@ -3259,6 +3266,7 @@
       writeOwnMemberEmail(inv.householdId); // PRIV-2: email goes to the gated doc, not memberInfo
       await db.collection('users').doc(user.uid).set({ householdId: inv.householdId }, { merge: true });
       try { if (window.toast) window.toast('Joined the family'); } catch (e) {}
+      try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {}   // the widget forgets the family she is leaving before the page does
       setTimeout(function () { try { location.reload(); } catch (e) {} }, 500);
     } catch (e) {
       console.warn('join invite', e);
@@ -3338,6 +3346,7 @@
       if (state.activeBabyId && !state.babies.some(function (b) { return b.id === state.activeBabyId; }))
         state.activeBabyId = (state.babies[0] && state.babies[0].id) || null;
       booted = true;
+      window.LL.hhBooted = ++hhBootSeq;   // the widget's export waits for this (plan 1 Task 8): a count that only rises
       // One-time relocation (Item 7): if a legacy blob carried the pregnancy journey (and any
       // maternal-private fields), the owner moves it into the owner-owned pregnancy doc (plus
       // mhealth), then strips it from the shared blob. Done once, by the phone whose move it is
@@ -3454,6 +3463,15 @@
       householdSeen(user.uid);
     }, function () {});
     unsub.push(offServerSeen);
+    /* The widget's freshness (plan 1 Task 8; roadmap 2.2): the same watch again, for its metadata. LL.live is true
+       while the newest household copy came from the server and the phone is online; LL.liveAt is when a server copy
+       last arrived (the events listener stamps it too). The widget's `at` is now while live, else liveAt. */
+    unsub.push(hhRef.onSnapshot({ includeMetadataChanges: true }, function (snap) {
+      if (hhRef !== attached || !snap || !snap.metadata) return;
+      var fromCache = !!snap.metadata.fromCache;
+      window.LL.live = !fromCache && navigator.onLine !== false;
+      if (!fromCache) window.LL.liveAt = Date.now();
+    }, function () { window.LL.live = false; }));
 
     // ---- Two-stage events load (fast signed-in boot) ----
     // The old listener loaded the ENTIRE event history before the first render (behind the SDK
@@ -3509,6 +3527,7 @@
         });
         applyingRemote = false;
         gotEvents = true;
+        if (snap.metadata && !snap.metadata.fromCache && hhRef === attached) window.LL.liveAt = Date.now();   // the widget's freshness
         if (replayEv) { var re = replayEv; replayEv = null; if (replayOutboxEvents(re)) scheduledPush(); outboxBack(); } // a quick close's unsent entries
         if (isFallback) window.cubbyHistoryPending = false; // unbounded listener: this IS all of it
         if (!booted) { maybeBoot(); if (!isFallback) hydrateFullHistory(); }
@@ -3947,7 +3966,10 @@
   persist = async function () {
     if (!hhRef) { try { await Store.save(state); } catch (e) {} }
     scheduledPush();
+    try { if (window.exportWidgetSnapshot) window.exportWidgetSnapshot(); } catch (e) {}   // the widget follows every save
   };
+  // Offline is not live: the widget's `at` stops moving with the clock (plan 1 Task 8).
+  window.addEventListener('offline', function () { window.LL.live = false; });
 
   /* ---------- maternal sharing API (consumed by the consent UI in index.html) ---------- */
   // Owner = the subject of the pregnancy. Once an ownerUid is assigned, only that uid is owner.
@@ -4145,6 +4167,7 @@
        leave it set, so the tracker stayed silent for the rest of the page. What happens to it when the
        deletion does not finish is decided in the catch below. */
     window.__cubbyDeleting = true;
+    try { if (typeof window.widgetWipe === 'function') window.widgetWipe('delete'); } catch (e) {}   // the widget and shortcuts empty before anything is deleted
     var loginLeft = false;
 
     try {

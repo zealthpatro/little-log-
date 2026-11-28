@@ -1,17 +1,27 @@
 process.env.TZ = 'UTC';
-/* Home-screen widgets: the shared since-rules (plan 1, Section A).
+/* Home-screen widgets: the shared since-rules (plan 1 Task 3, Sections A1-A11) and the app's snapshot export
+ * (plan 1 Task 8, Sections A12, B, C, D).
  *
- *   node test/widget-snapshot.test.js
+ *   node test/widget-snapshot.test.js <base-url>     (tools/gates.js passes THIS tree's URL)
  *
- * Every assertion runs against BOTH copies, workers/shared/since-rules.mjs (imported) and the generated
+ * A1-A11: every assertion runs against BOTH copies, workers/shared/since-rules.mjs (imported) and the generated
  * app/since-rules.js (run in a vm with a window), and the two are compared. The app's own sinceAnchor,
  * ageString and monthiversary are lifted out of app/index.html, so a drift in either side goes red.
- * Fixtures are UTC (roadmap 2.3); monthMoments works in local time and TZ is pinned above. */
+ * Fixtures are UTC (roadmap 2.3); monthMoments works in local time and TZ is pinned above.
+ * A12 (Node): app/widget-snapshot.js's widgetByLabel, widgetVersion and widgetShortcuts (Review Focus 3). Named A12
+ *   because Task 3's own sections already use A2 and A11 (preflight F12).
+ * B (browser, ?e2e=1, a fake native Capacitor whose CubbyWidget logs every set and clear; the clock pinned at
+ *   N = 2026-11-17T03:14Z in UTC; Robin born 2026-08-17T09:00Z): what the app really writes after a paint.
+ * C (Review Focus 1, 2): one write per real change, a re-stamp per restampMs while live, nothing after a wipe.
+ * D: every wipe trigger that can run here records a clear; the closure exits in app/store-firebase.js are
+ *   lifted and read in source order.
+ */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { pathToFileURL } = require('url');
+const http = require('http');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -33,6 +43,316 @@ function lift(src, name) {
 const DAY = 86400000;
 const NOW = Date.UTC(2026, 10, 17, 3, 14);
 const U = Date.UTC;
+
+/* ---------------------------------------------------------------- Task 8 */
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fetchText = (url) => new Promise((res) => {
+  http.get(url, (r) => { let b = ''; r.setEncoding('utf8'); r.on('data', (c) => { b += c; }); r.on('end', () => res(r.statusCode === 200 ? b : '')); }).on('error', () => res(''));
+});
+/* A `const NAME=...;` block of index.html, by bracket matching from its first [ or {. */
+function liftConst(src, name) {
+  const i = src.indexOf('const ' + name + '=');
+  if (i < 0) throw new Error('index.html has no const ' + name);
+  let j = i + ('const ' + name + '=').length, depth = 0;
+  const open = src[j], close = open === '[' ? ']' : '}';
+  for (; j < src.length; j++) { if (src[j] === open) depth++; else if (src[j] === close && --depth === 0) break; }
+  return src.slice(i, j + 1) + ';';
+}
+/* A closure function of app/store-firebase.js (or `window.LL.x = async function`), by brace matching. */
+function liftStore(src, head) {
+  const i = src.indexOf(head);
+  if (i < 0) return null;
+  let depth = 0;
+  for (let j = src.indexOf('{', i); j < src.length; j++) {
+    if (src[j] === '{') depth++;
+    else if (src[j] === '}' && --depth === 0) return src.slice(i, j + 1);
+  }
+  return null;
+}
+/* What a binary built for iOS reads (no voice: spec 6.10, voice is Android only), and an Android one. */
+const BIN_IOS = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'activity', 'measure', 'milestone'] };
+/* JSON.parse that never throws and never returns null: a missing write reads as {}. */
+const parse = (j) => { try { const v = JSON.parse(j); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
+const BIN_ANDROID = { snapshot: [1], shortcuts: BIN_IOS.shortcuts.concat(['voice']) };
+
+async function sectionA12(win, idx) {
+  console.log('A12 widgetByLabel, widgetVersion and widgetShortcuts (app/widget-snapshot.js)');
+  globalThis.CubbySince = win.CubbySince;   // the browser copy, as the page has it
+  let W;
+  try { W = require(path.join(ROOT, 'app', 'widget-snapshot.js')); } catch (e) { ok('A12 app/widget-snapshot.js loads in Node', false, e.message); return; }
+  ok('A12 app/widget-snapshot.js exports the five functions', ['buildWidgetSnapshot', 'widgetShortcuts', 'widgetByLabel', 'widgetVersion', 'buildSignedOutSnapshot'].every((k) => typeof W[k] === 'function'));
+  const MI = { uMum: { relationship: 'Mum' }, uDad: { relationship: 'Dad' }, uGran: { name: 'Grandma Priya' }, uMail: { name: 'priya@example.com' }, uLong: { name: 'Abcdefghijklmnop' } };
+  const FMI = { uEx: { name: 'Sam Lee' } };
+  const L = (a) => W.widgetByLabel(a, 'uMum', MI, FMI);
+  ok('A12 a member\'s relationship: Dad', L('uDad') === 'Dad', L('uDad'));
+  ok('A12 null for the viewer, for local, for no author', L('uMum') === null && L('local') === null && L(undefined) === null && L('') === null, [L('uMum'), L('local'), L(undefined)]);
+  ok('A12 no relationship: the name\'s first word, Grandma', L('uGran') === 'Grandma', L('uGran'));
+  ok('A12 an email is never a label (Review Focus 3)', L('uMail') === null, L('uMail'));
+  ok('A12 over 12 code points with no shorter first word: the first 12', L('uLong') === 'Abcdefghijkl', L('uLong'));
+  ok('A12 a member who left is still named: Sam', L('uEx') === 'Sam', L('uEx'));
+  ok('A12 a long relationship gives its first word when that fits', W.widgetByLabel('uA', 'uMum', { uA: { relationship: 'Grandmother Priya' } }, {}) === 'Grandmother');
+  ok('A12 an emoji relationship is cut on whole code points', Array.from(W.widgetByLabel('uE', 'uMum', { uE: { relationship: '\u{1F43B}'.repeat(15) } }, {}) || '').length === 12);
+  ok('A12 an unknown author: null', L('uNobody') === null, L('uNobody'));
+  ok('A12 widgetVersion: the highest both read, else null',
+    W.widgetVersion([1], [1, 2]) === 1 && W.widgetVersion([1, 2], [2, 3]) === 2 && W.widgetVersion([1], [2]) === null && W.widgetVersion([1], null) === null && W.widgetVersion(null, [1]) === null);
+
+  const QA = vm.runInNewContext(liftConst(idx, 'QUICK_ACTIONS') + '\nQUICK_ACTIONS', { I: {}, window: {} });
+  const QD = vm.runInNewContext('(' + liftConst(idx, 'QUICK_DEFAULTS').replace(/^const QUICK_DEFAULTS=/, '').replace(/;$/, '') + ')');
+  const ROBIN = { id: 'b1', name: 'Robin', birth: NOW - 92 * DAY };
+  const ctx = (o) => Object.assign({ state: { babies: [ROBIN] }, stage: 'baby', chosen: QD.baby, quickActions: QA, binary: BIN_IOS }, o);
+  const S = (o) => W.widgetShortcuts(ctx(o));
+  ok('A12 default baby: feed, sleep, diaper, then the first chosen, measure', same(S({}), ['feed', 'sleep', 'diaper', 'measure']), S({}));
+  ok('A12 chosen starting with voice on an iOS binary: voice skipped, pump next', same(S({ chosen: ['voice', 'pump', 'activity'] }), ['feed', 'sleep', 'diaper', 'pump']), S({ chosen: ['voice', 'pump', 'activity'] }));
+  ok('A12 the same pick on an Android binary: voice comes through', same(S({ chosen: ['voice', 'pump'], binary: BIN_ANDROID }), ['feed', 'sleep', 'diaper', 'voice']), S({ chosen: ['voice', 'pump'], binary: BIN_ANDROID }));
+  ok('A12 a chosen key already in the three is not added twice', same(S({ chosen: ['sleep', 'feed', 'milestone'] }), ['feed', 'sleep', 'diaper', 'milestone']), S({ chosen: ['sleep', 'feed', 'milestone'] }));
+  ok('A12 child: QUICK_DEFAULTS.child, allowed: sleep, measure, milestone, activity', same(S({ stage: 'child', chosen: QD.child }), ['sleep', 'measure', 'milestone', 'activity']), S({ stage: 'child', chosen: QD.child }));
+  ok('A12 at most shortcutsMax: the Android child list of five gives four', S({ stage: 'child', chosen: QD.child, binary: BIN_ANDROID }).length === win.CubbySince.RULES.shortcutsMax && win.CubbySince.RULES.shortcutsMax === 4);
+  ok('A12 a key the binary cannot draw is dropped (an older binary without diaper)', same(S({ binary: { snapshot: [1], shortcuts: ['feed', 'sleep', 'measure'] } }), ['feed', 'sleep', 'measure']), S({ binary: { snapshot: [1], shortcuts: ['feed', 'sleep', 'measure'] } }));
+  ok('A12 a key with no shortcut place never comes (health; a pregnancy key)', same(S({ chosen: ['health', 'kicks', 'pump'], binary: { snapshot: [1], shortcuts: BIN_IOS.shortcuts.concat(['health', 'kicks']) } }), ['feed', 'sleep', 'diaper', 'pump']));
+  ok('A12 pregnancy (expecting or trying): []', same(S({ stage: 'pregnancy', chosen: QD.pregnancy }), []));
+  ok('A12 no babies: []', same(S({ state: { babies: [] } }), []) && same(S({ state: {} }), []));
+  ok('A12 no binary: []', same(S({ binary: null }), []));
+}
+
+/* ---------------------------------------------------------------- B, C, D (browser) */
+const N = Date.UTC(2026, 10, 17, 3, 14);
+const ROBIN_BIRTH = Date.UTC(2026, 7, 17, 9, 0);
+const PREG = /dueDate|bornBabyId|planning|careTeam|kicks/;
+
+async function sectionBCD(idx) {
+  const BASE = (process.argv[2] || '').replace(/\/$/, '');
+  console.log('\nB. what the app writes after a paint (browser)');
+  if (!/^https?:\/\//.test(BASE)) { ok('B the gate gives this tree\'s base URL', false, BASE); return; }
+  const src = await fetchText(BASE + '/app/index.html');
+  ok('B the served app/index.html is this tree\'s, with the export, the wipe and the script tag',
+    src === idx && src.indexOf('function exportWidgetSnapshot(') >= 0 && src.indexOf('function widgetWipe(') >= 0 && src.indexOf('<script defer src="widget-snapshot.js"></script>') >= 0);
+  const ws = await fetchText(BASE + '/app/widget-snapshot.js');
+  ok('B the served app/widget-snapshot.js is this tree\'s', fs.existsSync(path.join(ROOT, 'app', 'widget-snapshot.js')) && ws === read('app/widget-snapshot.js'));
+
+  const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
+  const dlb = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dlb.downloadBehavior(), args: ['--no-sandbox', '--disable-gpu'] });
+  try {
+    const bctx = await browser.createBrowserContext({ downloadBehavior: dlb.downloadBehavior() });
+    const page = await bctx.newPage();
+    const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    await page.emulateTimezone('UTC');
+    await page.evaluateOnNewDocument((pin, bin) => {
+      const R = Date, shift = pin - R.now();
+      function D(...a) { return a.length === 0 ? new R(R.now() + shift + (window.__zzAdd || 0)) : new R(...a); }
+      D.prototype = R.prototype; D.now = () => R.now() + shift + (window.__zzAdd || 0); D.parse = R.parse; D.UTC = R.UTC;
+      window.Date = D;
+      /* The native wrapper as Capacitor presents it, with a CubbyWidget that logs what reaches it. */
+      const Z = window.__zz = { L: {}, log: [] };
+      window.Capacitor = {
+        isNativePlatform: () => true, getPlatform: () => 'ios',
+        Plugins: {
+          App: { addListener: (n, cb) => { Z.L[n] = cb; return Promise.resolve({ remove() {} }); }, getLaunchUrl: () => Promise.resolve({}) },
+          CubbyWidget: {
+            versions: () => Promise.resolve(Object.assign({ inPlace: false }, bin)),
+            hasWidgets: () => Promise.resolve({ value: true, kinds: { medium: 1, small: 0, lock: 0 } }),
+            setSnapshot: (a) => { Z.log.push({ op: 'set', v: a && a.v, json: a && a.json }); return Promise.resolve({ ok: true }); },
+            clear: () => { Z.log.push({ op: 'clear' }); return Promise.resolve({ ok: true }); },
+          },
+        },
+      };
+    }, N, BIN_IOS);
+    await page.setViewport({ width: 390, height: 844 });
+    await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+    await page.waitForFunction(() => typeof render === 'function' && typeof state !== 'undefined' && !!window.__cubbyWidgetBinary && !document.getElementById('llAuthOv'), { timeout: 25000 }).catch(() => {});
+
+    /* One household on this page, as the cloud would leave it. window.LL is assigned onto, never replaced. */
+    const seed = (o) => page.evaluate((o, rb) => {
+      const t0 = Date.now(), H = 3600000, DAY = 86400000;
+      const kid = ([id, name, birth]) => ({ id, name, birth: birth === null ? undefined : (birth || rb), sex: 'F', routines: [], doctors: [], allergies: [], feedType: 'combo' });
+      state.babies = (o.babies || []).map(kid);
+      state.activeBabyId = state.babies[0] ? state.babies[0].id : null;
+      state.events = (o.events || []).map((e, i) => Object.assign({ id: 'e' + i, babyId: 'b1' }, e, { time: t0 - e.ago }, e.endAgo !== undefined ? { end: t0 - e.endAgo } : {}));
+      if (o.tag && state.babies.length) state.events.push({ id: 'tag' + o.tag, type: 'diaper', kind: 'wet', babyId: state.babies[0].id, time: t0 - o.tag * 60000 });
+      state.illnesses = (o.illnesses || []).map((x) => Object.assign({}, x, { startedAt: t0 - x.ago }));
+      state.timers = {}; (o.naps || []).forEach(([bid, startAgo, ackAgo]) => { state.timers[bid] = { sleep: Object.assign({ start: t0 - startAgo }, ackAgo != null ? { ack: t0 - ackAgo } : {}) }; });
+      state.pregnancy = o.pregnancy ? Object.assign({ id: 'p1', appts: [], bp: [], weights: [], periods: [] }, o.pregnancy, o.pregnancy.due ? { dueDate: t0 + o.pregnancy.due * DAY } : {}) : null;
+      if (state.pregnancy) delete state.pregnancy.due;
+      state.lossHolding = o.loss ? { [o.viewer || 'uMum']: { at: t0 - H } } : null;
+      const L = window.LL = window.LL || {};
+      const uid = o.viewer || 'uMum';
+      L.auth = { currentUser: { uid, getIdToken: () => Promise.resolve('test') } };
+      L.role = uid === 'uMum' ? 'owner' : 'caregiver';
+      L.members = { uMum: 'owner', uDad: 'caregiver' };
+      L.memberInfo = { uMum: { relationship: 'Mum' }, uDad: { relationship: 'Dad' } };
+      L.formerMemberInfo = {};
+      L.hhBooted = o.hhBooted === undefined ? 1 : o.hhBooted;
+      L.live = o.live === undefined ? true : o.live;
+      L.liveAt = o.liveAt === undefined ? t0 : o.liveAt;
+      viewingPreg = false;
+      if (typeof closeSheet === 'function') closeSheet();
+    }, o, ROBIN_BIRTH);
+    const reset = () => page.evaluate(() => { window.__zz.log.length = 0; });
+    const paint = async () => { await page.evaluate(() => render()); await sleep(750); };
+    const log = () => page.evaluate(() => window.__zz.log.slice());
+    const sets = async () => (await log()).filter((x) => x.op === 'set');
+    const lastJson = async () => { const s = await sets(); return s.length ? s[s.length - 1].json : null; };
+    /* Seed, paint, and read back what was written for it. */
+    let tagN = 0;
+    const written = async (o) => {
+      await seed(Object.assign({ tag: ++tagN }, o)); await reset(); await paint();
+      const j = await lastJson();
+      return { j: j || '', s: parse(j) };
+    };
+    const ROBIN = ['b1', 'Robin'];
+    const WREN = ['b2', 'Wren', null];
+
+    /* B1, B2: nothing before a household boots, one write after */
+    await seed({ babies: [ROBIN], hhBooted: 0 }); await reset(); await paint();
+    ok('B1 the boot paint writes nothing (hhBooted 0)', (await sets()).length === 0, await log());
+    await seed({ babies: [ROBIN], live: false, liveAt: 0 }); await reset(); await paint();
+    ok('B1 never live this session (live false, liveAt 0): nothing is written, the glass keeps the last session', (await sets()).length === 0, await log());
+    await seed({ babies: [ROBIN] }); await reset(); await paint();
+    const s1 = await sets();
+    const snap = parse(s1[0] && s1[0].json);
+    ok('B2 one write after boot, v 1', s1.length === 1 && snap.v === 1 && s1[0].v === 1, s1);
+    ok('B2 the contract\'s keys, in order', same(Object.keys(snap), ['v', 'state', 'at', 'twins', 'lockScreen', 'activeBabyId', 'shortcuts', 'pregnancy', 'babies']), Object.keys(snap));
+    ok('B2 lockScreen is { hide: false } until Task 9', same(snap.lockScreen, { hide: false }), snap.lockScreen);
+    ok('B8 the written shortcuts are the default baby\'s four, from the app\'s own pick and the binary\'s list', same(snap.shortcuts, ['feed', 'sleep', 'diaper', 'measure']), snap.shortcuts);
+
+    const snapOf = {}, jsonOf = {};
+    const PREGS = {
+      owner: { pregnancy: { stage: 'expecting', due: 70, ownerUid: 'uMum' } },
+      caregiver: { pregnancy: { stage: 'expecting', due: 70, ownerUid: 'uMum' }, viewer: 'uDad' },
+      trying: { pregnancy: { stage: 'planning', lmp: N - 10 * DAY, ownerUid: 'uMum' } },
+      born: { pregnancy: { stage: 'expecting', due: 70, ownerUid: 'uMum', bornBabyId: 'b1' } },
+    };
+    for (const who of Object.keys(PREGS)) { const w = await written(Object.assign({ babies: [ROBIN] }, PREGS[who])); snapOf[who] = w.s; jsonOf[who] = w.j; }
+    for (const who of Object.keys(PREGS))
+      ok('B2 pregnancy is null and no pregnancy field leaks: ' + who, snapOf[who].pregnancy === null && !!jsonOf[who] && !PREG.test(jsonOf[who]), jsonOf[who]);
+    ok('B2 the matcher finds a pregnancy field when one is there', PREG.test(JSON.stringify({ pregnancy: { dueDate: 1 } })) && PREG.test('"kicks"'));
+
+    /* B3: the anchors are Home's own */
+    await seed({ babies: [ROBIN], events: [
+      { id: 'f-del', type: 'feed', ago: 10 * 60000, deleted: true },
+      { id: 'f-old', type: 'feed', ago: 3 * 3600000, dur: 600000 },
+      { id: 's-open', type: 'sleep', ago: 20 * 60000 },
+      { id: 's-ended', type: 'sleep', ago: 5 * 3600000, endAgo: 4 * 3600000 },
+      { id: 'd1', type: 'diaper', kind: 'wet', ago: 2 * 3600000 },
+    ] });
+    await reset(); await paint();
+    const homeAnchors = await page.evaluate(() => {
+      const evs = babyEvents();
+      return { feed: sinceAnchor('feed', evs.find((e) => e.type === 'feed')), sleep: sinceAnchor('sleep', evs.find((e) => e.type === 'sleep' && e.end)), nappy: sinceAnchor('diaper', evs.find((e) => e.type === 'diaper')) };
+    });
+    const b3 = parse(await lastJson());
+    const hasPresent = await page.evaluate(() => state.events.some((e) => e.deleted) && state.events.some((e) => e.type === 'sleep' && !e.end));
+    ok('B3 anchors equal Home: deleted feed and open sleep present', hasPresent && !!b3.babies && same(b3.babies[0].last, homeAnchors) && homeAnchors.feed !== null && homeAnchors.sleep !== null, { last: b3.babies && b3.babies[0].last, homeAnchors });
+
+    /* B4: an illness says only healthOpen */
+    const w4 = await written({ babies: [ROBIN],
+      illnesses: [{ id: 'i1', babyId: 'b1', name: 'Bronchiolitis', ago: 2 * DAY, endedAt: null, notes: 'Calpol at 6' }],
+      events: [{ type: 'temperature', temp: 39.2, unit: 'C', ago: 3600000, illnessId: 'i1' }, { type: 'medicine', medId: 'm1', medName: 'Calpol', dose: '2.5', unit: 'ml', ago: 1800000 }] });
+    ok('B4 the illness shows as healthOpen', !!w4.s.babies && w4.s.babies[0].healthOpen === true, w4.j);
+    ok('B4 illness gives only healthOpen: no illness name, temperature, medicine name or "pro" key in the JSON', !!w4.j && !/Bronchiolitis|39\.2|Calpol/.test(w4.j) && !/"pro/i.test(w4.j), w4.j);
+    ok('B4 the matcher finds each when it is there', /Bronchiolitis|39\.2|Calpol/.test('{"x":"Calpol"}') && /"pro/i.test('{"proUntil":1}'));
+
+    /* B5, B6: a loss, and the month days */
+    const q = (await written({ babies: [], loss: true })).s;
+    ok('B5 loss with no living child: state quiet, babies [], shortcuts []', q.state === 'quiet' && same(q.babies, []) && same(q.shortcuts, []), q);
+    const k = (await written({ babies: [ROBIN], loss: true })).s;
+    ok('B5 loss with a living child: ok, and only that child', k.state === 'ok' && same((k.babies || []).map((b) => b.id), ['b1']) && k.pregnancy === null, k);
+    ok('B5 loss with a living child keeps that child\'s shortcuts (F3)', same(k.shortcuts, ['feed', 'sleep', 'diaper', 'measure']), k.shortcuts);
+    const s6 = (await written({ babies: [ROBIN, WREN] })).s;
+    ok('B6 moments: Robin\'s month 3 today, then month 4; Wren with no birth has none',
+      !!s6.babies && same(s6.babies[0].moments, [{ at: Date.UTC(2026, 10, 17), unit: 'month', n: 3 }, { at: Date.UTC(2026, 11, 17), unit: 'month', n: 4 }])
+      && same(s6.babies[1].moments, []), s6.babies);
+    ok('B6 loss with a living child: no moments, even on her month day', !!k.babies && same(k.babies[0].moments, []), k.babies);
+    ok('B6 moments are the last key of each baby, typed only', !!s6.babies && Object.keys(s6.babies[0]).pop() === 'moments'
+      && s6.babies[0].moments.every((m) => Object.keys(m).join() === 'at,unit,n'));
+
+    /* B7 (preflight F10b): nap is runningNap's { start, ack } */
+    const s7 = (await written({ babies: [ROBIN, WREN], naps: [['b1', 30 * 60000, 10 * 60000]] })).s;
+    const nowIn = await page.evaluate(() => Date.now());
+    ok('B7 a running nap with an ack exports exactly that; no nap exports null', !!s7.babies && !!s7.babies[0].nap
+      && Math.abs(s7.babies[0].nap.start - (nowIn - 30 * 60000)) < 5000 && Math.abs(s7.babies[0].nap.ack - (nowIn - 10 * 60000)) < 5000
+      && Object.keys(s7.babies[0].nap).join() === 'start,ack' && s7.babies[1].nap === null, s7.babies);
+
+    console.log('\nC. one write per real change (Review Focus 1, 2)');
+    await written({ babies: [ROBIN] });
+    await reset();
+    for (let i = 0; i < 30; i++) { await page.evaluate(() => render()); await sleep(66); }
+    await sleep(750);
+    ok('C1 30 renders in 2 s with nothing changed: at most 1 write', (await sets()).length <= 1, (await sets()).length);
+    await reset();
+    await page.evaluate(() => { addEvent({ type: 'feed', method: 'bottle', amount: 90, time: Date.now() }); render(); });
+    await sleep(750);
+    ok('C1 a new feed: exactly one more write', (await sets()).length === 1, (await sets()).length);
+    const atBefore = parse(await lastJson()).at || 0;
+    await reset();
+    await page.evaluate(() => { window.__zzAdd = 10 * 60000; render(); });
+    await sleep(750);
+    const c2 = await sets(); const c2s = parse(c2[0] && c2[0].json);
+    ok('C2 the clock 10 min on while live: one re-stamp, with the new at', c2.length === 1 && c2s.at - atBefore >= 600000, { n: c2.length, at: c2s.at, atBefore });
+    const T0 = N - 3600000;
+    await reset();
+    await page.evaluate((t0) => { window.LL.live = false; window.LL.liveAt = t0; addEvent({ type: 'diaper', kind: 'wet', time: Date.now() }); render(); }, T0);
+    await sleep(750);
+    const c2b = parse(await lastJson());
+    ok('C2 not live: the write\'s at is liveAt (T0)', c2b.at === T0, c2b.at);
+    await page.evaluate(() => { window.__zzAdd = 0; });
+
+    /* C3: a wipe beats a late export */
+    await written({ babies: [ROBIN] });
+    await reset();
+    await page.evaluate(() => { addEvent({ type: 'diaper', kind: 'dirty', time: Date.now() }); render(); });
+    await sleep(100);
+    await page.evaluate(() => { if (typeof widgetWipe === 'function') widgetWipe('signout'); });
+    await sleep(600);
+    const c3 = await log();
+    const lastC3 = c3[c3.length - 1] || {};
+    const lastC3s = parse(lastC3.json);
+    const ci = c3.map((x) => x.op).lastIndexOf('clear');
+    ok('C3 the last call is set of a signedOut snapshot, after clear', lastC3.op === 'set' && lastC3s.state === 'signedOut' && same(lastC3s.babies, []) && ci >= 0 && ci < c3.length - 1, c3.map((x) => x.op + (x.json ? ':' + parse(x.json).state : '')));
+    ok('C3 no write carries Robin', c3.length > 0 && !c3.some((x) => x.op === 'set' && /Robin/.test(x.json || '')), c3.map((x) => x.op));
+    await reset(); await paint();
+    ok('C3 another render writes nothing until LL.hhBooted rises', (await sets()).length === 0, await log());
+    await reset(); await page.evaluate(() => { window.LL.hhBooted = (window.LL.hhBooted || 0) + 1; }); await paint();
+    ok('C3 once LL.hhBooted rises, the next paint writes again', (await sets()).length === 1 && /Robin/.test((await lastJson()) || ''), await sets());
+
+    console.log('\nD. every wipe trigger');
+    await written({ babies: [], pregnancy: { stage: 'expecting', due: 70, ownerUid: 'uMum' } });
+    await reset();
+    await page.evaluate(() => endPregnancy(true));
+    await sleep(600);
+    ok('D endPregnancy(true) on her own pregnancy records clear', (await log()).some((x) => x.op === 'clear') && (await page.evaluate(() => !state.pregnancy)), await log());
+    await page.evaluate(() => { if (typeof closeSheet === 'function') closeSheet(); });
+    await written({ babies: [], pregnancy: { stage: 'expecting', due: 70, ownerUid: 'uMum' } });
+    await reset();
+    await page.evaluate(() => { state.lossHolding = { uMum: { at: Date.now() } }; state.pregnancy = null; render(); });
+    await sleep(300);
+    ok('D a lossHolding arriving for the viewer, then render(): clear', (await log()).filter((x) => x.op === 'clear').length === 1, await log());
+    await written({ babies: [ROBIN] });
+    await reset();
+    await page.evaluate(() => window.LL.signOut());
+    await sleep(300);
+    const so = await log(); const so1 = parse((so.filter((x) => x.op === 'set').pop() || {}).json);
+    ok('D LL.signOut() records clear, then a signedOut snapshot', so.length >= 2 && so[0].op === 'clear' && so1.state === 'signedOut', so.map((x) => x.op));
+    ok('B, C, D: no page errors', errors.length === 0, errors.slice(0, 3));
+  } finally { await browser.close(); }
+
+  /* The closure exits, which cannot run in ?e2e=1 without an account: read in source order. */
+  const STORE = read('app/store-firebase.js');
+  const after = (body, marker, call) => { if (!body) return false; const a = body.indexOf(marker), b = body.indexOf(call); return a >= 0 && b > a && !/\bawait\b/.test(body.slice(a, b)); };
+  const del = liftStore(STORE, 'window.LL.deleteAccount = async function');
+  ok('D deleteAccount calls widgetWipe(\'delete\') right after window.__cubbyDeleting = true;', after(del, 'window.__cubbyDeleting = true;', "widgetWipe('delete')"));
+  const acc = liftStore(STORE, 'function showAccessLost(');
+  ok('D showAccessLost calls widgetWipe(\'accessLost\') right after accessLostShown = true;', after(acc, 'accessLostShown = true;', "widgetWipe('accessLost')"));
+  const jpi = liftStore(STORE, 'async function joinPendingInvite(');
+  const reloads = jpi ? jpi.split('location.reload').slice(0, -1) : [];
+  ok('D joinPendingInvite calls widgetWipe(\'switch\') before each location.reload', reloads.length === 2 && reloads.every((seg) => {
+    const w = seg.lastIndexOf("widgetWipe('switch')"); return w >= 0 && seg.indexOf('setTimeout', w) > w; }), reloads.length);
+  const so2 = liftStore(STORE, 'window.LL.signOut = async function');
+  ok('D LL.signOut wipes first, before the flush', !!so2 && so2.indexOf("widgetWipe('signout')") > 0 && so2.indexOf("widgetWipe('signout')") < so2.indexOf('pushNow'));
+  const td = liftStore(STORE, 'function teardown(');
+  ok('D teardown resets LL.hhBooted, LL.live and LL.liveAt', !!td && /LL\.hhBooted = 0/.test(td) && /LL\.live = false/.test(td) && /LL\.liveAt = 0/.test(td));
+}
 
 (async () => {
   const idx = read('app/index.html');
@@ -200,6 +520,9 @@ const U = Date.UTC;
   ok('A11 index.html loads since-rules.js before native-bridge.js; the service worker precaches it',
      idx.indexOf('<script defer src="since-rules.js"></script>') > 0 && idx.indexOf('since-rules.js') < idx.indexOf('<script defer src="native-bridge.js">')
      && read('app/sw.js').includes("'/app/since-rules.js',"));
+
+  try { await sectionA12(win, idx); } catch (e) { ok('A12 ran to its end', false, e && e.stack); }
+  try { await sectionBCD(idx); } catch (e) { ok('B, C and D ran to their end', false, e && e.stack); }
 
   console.log('\nWIDGET-SNAPSHOT: ' + (fail ? 'FAIL' : 'PASS') + ' (' + pass + ' ok, ' + fail + ' failed)');
   process.exit(fail ? 1 : 0);
