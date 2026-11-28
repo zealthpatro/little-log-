@@ -16,8 +16,9 @@ process.env.TZ = 'UTC';
  * D: every wipe trigger that can run here records a clear; the closure exits in app/store-firebase.js are
  *   lifted and read in source order.
  * E (B2): the pre-bridge race on the real signed-out store (no ?e2e=1): auth answering nobody before
- *   app/native-bridge.js has defined window.cubbyWidget, with a family key on the phone, is wiped by the bridge;
- *   with no key, a signed-out cold launch sends no clear and no write, in either order.
+ *   app/native-bridge.js has defined window.cubbyWidget, with a family key on the phone, is wiped by the bridge.
+ *   With no key the first answer still wipes once (E2, E3, E8: the OS can clear the webview's storage and keep the
+ *   glass), and later answers on that page read the key (no loop).
  */
 'use strict';
 const fs = require('fs');
@@ -363,6 +364,19 @@ async function sectionBCD(idx) {
     const c4c = await sets();
     await refuseKey(false);
     ok('C4 the key already this account\'s: a refused store still lets the write go (nothing new to keep)', c4c.length === 1 && c4c[0].mark === 'uMum', c4c.map((x) => x.mark));
+    /* C5: the family is the booted household's (LL.hhUid). Her old household finishing its boot while the new
+       account's resolves raises LL.hhBooted with HER family on the page: it is never written under his uid. */
+    await reset();
+    await page.evaluate(() => { window.LL.hhUid = 'uA'; window.LL.hhBooted = (window.LL.hhBooted || 0) + 1; addEvent({ type: 'diaper', kind: 'wet', time: Date.now() }); render(); });
+    await sleep(750);
+    const c5 = await sets();
+    ok('C5 a household booted for uA while uMum is signed in: no family is written', !c5.some((x) => /^(ok|quiet)$/.test(parse(x.json).state)), c5.map((x) => parse(x.json).state + ':' + x.mark));
+    await reset();
+    await page.evaluate(() => { window.LL.hhUid = 'uMum'; addEvent({ type: 'feed', method: 'bottle', amount: 80, time: Date.now() }); render(); });
+    await sleep(750);
+    const c5b = await sets();
+    await page.evaluate(() => { delete window.LL.hhUid; });
+    ok('C5 her own household booted: the next paint writes, marked with her uid', c5b.length === 1 && parse(c5b[0].json).state === 'ok' && c5b[0].mark === 'uMum', c5b.map((x) => parse(x.json).state + ':' + x.mark));
 
     console.log('\nD. every wipe trigger');
     await written({ babies: [], pregnancy: { stage: 'expecting', due: 70, ownerUid: 'uMum' } });
@@ -405,7 +419,9 @@ async function sectionBCD(idx) {
   const metaErr = (/\}, function \(\) \{([^}]*)\}\)\);/.exec(meta.slice(0, 900)) || [])[1] || '';
   ok('D the household metadata listener\'s error callback sets LL.live false and hhFromCache true', /window\.LL\.live = false;/.test(metaErr) && /hhFromCache = true;/.test(metaErr), metaErr.trim());
   const td = liftStore(STORE, 'function teardown(');
-  ok('D teardown resets LL.hhBooted, LL.live and LL.liveAt', !!td && /LL\.hhBooted = 0/.test(td) && /LL\.live = false/.test(td) && /LL\.liveAt = 0/.test(td));
+  ok('D teardown resets LL.hhBooted, LL.hhUid, LL.live and LL.liveAt', !!td && /LL\.hhBooted = 0/.test(td) && /LL\.hhUid = null/.test(td) && /LL\.live = false/.test(td) && /LL\.liveAt = 0/.test(td));
+  const mb = liftStore(STORE, 'function maybeBoot(');
+  ok('D maybeBoot sets LL.hhUid to its own account before LL.hhBooted rises', !!mb && mb.indexOf('window.LL.hhUid = user.uid;') > 0 && mb.indexOf('window.LL.hhUid = user.uid;') < mb.indexOf('window.LL.hhBooted = ++hhBootSeq'), (mb || '').slice(0, 80));
   /* A sign-out that never went through LL.signOut (a refused token, an account disabled elsewhere, another tab) lands
      in onAuthStateChanged with no user and runs teardown: the glass must forget the family there too, first. */
   const oas = liftStore(STORE, 'auth.onAuthStateChanged(async function (user) {');
@@ -485,7 +501,15 @@ async function sectionE() {
       await sleep(1500);
       const out = await page.evaluate(() => ({ log: window.__zz.log.slice(), key: localStorage.getItem('cubby-widget-family'), authNull: !!(window.LL && window.LL.authNull === true),
         uid: (window.LL && window.LL.auth && window.LL.auth.currentUser && window.LL.auth.currentUser.uid) || null }));
-      return Object.assign(out, { race, held: !!held, errors, offHost });
+      /* A later answer on the same page (no loop): the store's auth-null guard run again as it is written there (as
+         leaveFamily and a second sign-out run it), and the account guard's key half, read once the launch settled. */
+      const again = await page.evaluate(async (u) => {
+        const n = window.__zz.log.length;
+        if (window.LL && window.LL.authNull === true && typeof window.widgetWipe === 'function' && (typeof window.widgetFamilyOnGlass !== 'function' || window.widgetFamilyOnGlass())) window.widgetWipe('signout');
+        await new Promise((r) => setTimeout(r, 300));
+        return { extra: window.__zz.log.slice(n).map((x) => x.op), notOf: u && typeof window.widgetFamilyNotOf === 'function' ? window.widgetFamilyNotOf(u) : null };
+      }, user || null);
+      return Object.assign(out, { race, held: !!held, errors, offHost, again });
     } finally { await bctx.close(); }
   };
   const ops = (r) => r.log.map((x) => x.op + (x.json ? ':' + parse(x.json).state : ''));
@@ -499,11 +523,20 @@ async function sectionE() {
     ok('E1 the bridge wipes when it arrives: clear, then a signedOut snapshot', c1 >= 0 && s1 > c1, ops(e1));
     ok('E1 and nothing but the signed-out snapshot is written', e1.log.filter((x) => x.op === 'set').every((x) => parse(x.json).state === 'signedOut'), ops(e1));
     ok('E1 the family key is gone once the clear has gone', e1.key === null, e1.key);
+    ok('E1 a later auth-null answer on that page sends nothing more', e1.again.extra.length === 0, e1.again);
+    /* E2, E3: the OS cleared the webview's storage (the key with it) and kept the glass, which can still hold her
+       family. Nobody is signed in: the first answer wipes once, and never again on that page. */
+    /* One clear, first, and nothing written but signedOut (whether the signedOut write follows depends on the binary
+       having said its versions by then, which is not this guard's to decide). */
+    const once = (r) => { const w = wrote(r); return w.filter((x) => x.op === 'clear').length === 1 && w[0].op === 'clear' && w.slice(1).every((x) => x.op === 'set' && parse(x.json).state === 'signedOut'); };
     const e2 = await launch(false, false);
-    ok('E2 a signed-out cold launch with no family key: no clear and no write reach the plugin', e2.authNull && wrote(e2).length === 0, ops(e2));
+    ok('E2 a signed-out cold launch with no family key: one clear, and nothing written but signedOut', e2.authNull && once(e2), ops(e2));
     ok('E2 (the plugin was there to call: the bridge asked versions and hasWidgets)', e2.log.some((x) => x.op === 'versions') && e2.log.some((x) => x.op === 'hasWidgets'), ops(e2));
+    ok('E2 a later auth-null answer on that page sends nothing more (no loop)', e2.again.extra.length === 0, e2.again);
     const e3 = await launch(false, true);
-    ok('E3 the same with auth answering before the bridge: no clear and no write', e3.held && !!e3.race && e3.race.authNull && e3.race.bridge === 'undefined' && wrote(e3).length === 0, { race: e3.race, ops: ops(e3) });
+    ok('E3 (staged: auth answered nobody before window.cubbyWidget existed, with no family key)', e3.held && !!e3.race && e3.race.authNull && e3.race.bridge === 'undefined' && e3.race.key === null, { held: e3.held, race: e3.race });
+    ok('E3 the bridge wipes once when it arrives: one clear, and nothing written but signedOut', once(e3), ops(e3));
+    ok('E3 a later auth-null answer on that page sends nothing more (no loop)', e3.again.extra.length === 0, e3.again);
     /* E4-E6 (an account over another on a fresh page): a sign-in link for B opened while A is signed in reloads the
        page (native-bridge routeUrl), so syncUid starts empty and only the family key can say the glass holds A's. */
     const e4 = await launch('uA', false, 'uB');
@@ -517,7 +550,19 @@ async function sectionE() {
     ok('E6 (staged: uB answered before window.cubbyWidget existed, uA\'s key still on the phone)', e6.held && !!e6.race && e6.race.uid === 'uB' && !e6.race.authNull && e6.race.bridge === 'undefined' && e6.race.key === 'uA', { held: e6.held, race: e6.race });
     ok('E6 the bridge replays the switch wipe when it arrives: clear, the key gone, no family written', e6.log.some((x) => x.op === 'clear') && e6.key === null
       && !e6.log.some((x) => x.op === 'set' && /^(ok|quiet)$/.test(parse(x.json).state)), { key: e6.key, ops: ops(e6) });
-    ok('E no page errors on the six launches', [e1, e2, e3, e4, e5, e6].every((r) => r.errors.length === 0), [e1, e2, e3, e4, e5, e6].map((r) => r.errors.slice(0, 2)));
+    ok('E5 and the account guard still reads her key on that page', e5.again.notOf === false, e5.again);
+    /* E8: an account's first answer with no key (the webview's storage cleared, the glass kept, or a fresh install
+       over an old glass): it may be another account's family, so the glass is cleared, once. */
+    const e8 = await launch(false, false, 'uB');
+    ok('E8 (staged: the first auth answer is uB, with no family key on the phone)', e8.uid === 'uB' && !e8.authNull, { uid: e8.uid, authNull: e8.authNull, ops: ops(e8) });
+    ok('E8 uB with no key on a fresh page: the glass is cleared, and no family is written for want of uB\'s household', e8.log.some((x) => x.op === 'clear')
+      && !e8.log.some((x) => x.op === 'set' && /^(ok|quiet)$/.test(parse(x.json).state)), ops(e8));
+    ok('E8 a later answer for uB on that page reads the key (no loop)', e8.again.notOf === false, e8.again);
+    const e9 = await launch(false, true, 'uB');
+    ok('E9 (staged: uB answered before window.cubbyWidget existed, with no family key)', e9.held && !!e9.race && e9.race.uid === 'uB' && !e9.race.authNull && e9.race.bridge === 'undefined' && e9.race.key === null, { held: e9.held, race: e9.race });
+    ok('E9 the bridge replays that switch wipe when it arrives: clear, no family written', e9.log.some((x) => x.op === 'clear')
+      && !e9.log.some((x) => x.op === 'set' && /^(ok|quiet)$/.test(parse(x.json).state)), ops(e9));
+    ok('E no page errors on the eight launches', [e1, e2, e3, e4, e5, e6, e8, e9].every((r) => r.errors.length === 0), [e1, e2, e3, e4, e5, e6, e8, e9].map((r) => r.errors.slice(0, 2)));
     const e7 = await launch(false, false, null, true);
     ok('E7 the page-error collector catches a staged one (so the line above can go red)', e7.errors.some((m) => /staged page error/.test(m)), e7.errors);
   } finally { await browser.close(); }

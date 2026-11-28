@@ -1277,7 +1277,7 @@
   function teardown() {
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
     // The widget's flags (plan 1 Task 8): no household is booted or live until the next one boots.
-    window.LL.hhBooted = 0; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
+    window.LL.hhBooted = 0; window.LL.hhUid = null; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
     syncUid = null;
     // Sign-out flushed and waited for the push; nothing of this person's is left in the outbox.
     if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);
@@ -3348,6 +3348,7 @@
       if (state.activeBabyId && !state.babies.some(function (b) { return b.id === state.activeBabyId; }))
         state.activeBabyId = (state.babies[0] && state.babies[0].id) || null;
       booted = true;
+      window.LL.hhUid = user.uid;   // whose household this is: the widget marks its family with it (app/index.html widgetFamilyMark)
       window.LL.hhBooted = ++hhBootSeq;   // the widget's export waits for this (plan 1 Task 8): a count that only rises
       // One-time relocation (Item 7): if a legacy blob carried the pregnancy journey (and any
       // maternal-private fields), the owner moves it into the owner-owned pregnancy doc (plus
@@ -5651,8 +5652,8 @@
        writes signedOut again). */
     /* window.LL.authNull says the first answer has come and nobody is signed in: native-bridge reads it when it
        defines window.cubbyWidget, and wipes then if this wipe came before it (widgetBridgeWipe, B2). The wipe is
-       skipped when the glass cannot hold a family (app/index.html widgetFamilyOnGlass): a signed-out cold launch,
-       or the second wipe after LL.signOut's own. */
+       skipped when the glass cannot hold a family (app/index.html widgetFamilyOnGlass): the second wipe after
+       LL.signOut's own. A page's first answer never trusts an absent key (the OS can clear it and keep the glass). */
     window.LL.authNull = !user;
     if (!user) { try { if (typeof window.widgetWipe === 'function' && (typeof window.widgetFamilyOnGlass !== 'function' || window.widgetFamilyOnGlass())) window.widgetWipe('signout'); } catch (e) {} teardown(); showSignIn(''); return; }
     /* Another account signed in over this one never passes through no user: the glass forgets the family she was in

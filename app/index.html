@@ -2775,16 +2775,29 @@ function exportWidgetSnapshot(){
    glass cannot hold a family (a signed-out cold launch, the second wipe after LL.signOut); the auth answer for an
    account reads whose it is, so a family left by another account is wiped on a fresh page too (a sign-in link
    reloads the page, and syncUid starts empty there). Storage that cannot be read counts as a family on glass, and
-   as someone else's: a wipe too many, never one too few. */
+   as someone else's: a wipe too many, never one too few.
+   An absent key is trusted only once this page has sent a clear itself (_wsGlassKnown). The glass lives in the App
+   Group or SharedPreferences, which the OS does not clear with the webview's storage: a fresh page whose key was
+   cleared (or a fresh install over an old glass) can still show a family, so its first auth answer wipes anyway
+   ('signout' for nobody, 'switch' for an account). One clear per such launch, of a glass that is already signed out
+   or empty; later answers on the page read the key, so it cannot loop.
+   Storage that throws on every access is safe and leaves her widget blank for good: no mark, so no family write,
+   and every account answer wipes 'switch'. WKWebView and the Android WebView do not throw here, and the web never
+   exports. Never turn that into an unmarked write. */
 var WIDGET_FAMILY_KEY='cubby-widget-family';
+var _wsGlassKnown=false;   /* this page has sent a clear, so an absent key now means no family on glass */
 function widgetFamilyRead(){ try{ return localStorage.getItem(WIDGET_FAMILY_KEY); }catch(e){ return undefined; } }
-function widgetFamilyOnGlass(){ var v=widgetFamilyRead(); return v===undefined || !!v; }
-function widgetFamilyNotOf(uid){ var v=widgetFamilyRead(); return v===undefined || (!!v && v!==String(uid)); }
-/* Returns whether the key now says what was asked (on: this account's family; off: removed or unreadable). */
+function widgetFamilyOnGlass(){ var v=widgetFamilyRead(); return v===undefined || !!v || !_wsGlassKnown; }
+function widgetFamilyNotOf(uid){ var v=widgetFamilyRead(); return v===undefined || (!!v && v!==String(uid)) || (!v && !_wsGlassKnown); }
+/* Returns whether the key now says what was asked (on: this account's family; off: removed or unreadable). The
+   family is the booted household's (LL.hhUid, set by the store as it boots): one that booted for another account
+   (her old household finishing its boot while the new account's resolves) is never written under this one's uid. */
 function widgetFamilyMark(on){
   try{
     if(!on){ localStorage.removeItem(WIDGET_FAMILY_KEY); return true; }
     var u=window.LL&&window.LL.auth&&window.LL.auth.currentUser&&window.LL.auth.currentUser.uid;
+    var h=window.LL&&window.LL.hhUid;
+    if(u && h && String(h)!==String(u)) return false;
     var v=u?String(u):'1';
     if(localStorage.getItem(WIDGET_FAMILY_KEY)!==v) localStorage.setItem(WIDGET_FAMILY_KEY,v);
     return localStorage.getItem(WIDGET_FAMILY_KEY)===v;
@@ -2807,6 +2820,7 @@ function widgetGlassClear(reason){
   if(!W){ _wsDue=reason; return; }
   _wsDue=null;
   try{ W.clear(); }catch(e){}
+  _wsGlassKnown=true;
   widgetFamilyMark(false);
   if(widgetWipeOut(reason)){
     try{

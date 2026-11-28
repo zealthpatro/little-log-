@@ -132,8 +132,8 @@
     clear: function () { return widgetCall('clear', undefined, false); },
   };
   /* The pre-bridge race (B2). Auth can answer before this file runs, and then the wipe it ran had no
-     window.cubbyWidget to clear with, so the last family stayed on glass. That wipe left the family key set
-     (app/index.html widgetFamilyOnGlass) and its reason waiting (widgetWipeDue), so once the binary has said which
+     window.cubbyWidget to clear with, so the last family stayed on glass. That wipe left the family key set, or a
+     page that has sent no clear yet (app/index.html widgetFamilyOnGlass), and its reason waiting (widgetWipeDue), so once the binary has said which
      snapshot version it reads (the signed-out snapshot needs it): nobody signed in wipes 'signout', and any other
      wipe that came first (an account over another, a lost family) runs its glass half now. */
   function widgetBridgeWipe() {
