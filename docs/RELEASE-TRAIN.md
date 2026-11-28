@@ -37,7 +37,10 @@ batch: many PRs, one suite, one push.
 5. If the suite goes red: find the rider that broke it, drop it (rebuild the train without it), and
    push the rest. Tell that rider's chat what went red.
 6. After it lands: the Live boot workflow (`.github/workflows/live-boot.yml`) opens the live app in
-   Chromium and WebKit and checks the live CACHE, retrying for 5 minutes; red opens a `prod-down` issue.
+   Chromium and WebKit, signed out and in the signed-in shell, checks the live CACHE and that every
+   precached url answers 2xx (else no phone can take the new build), retrying for 5 minutes; a production
+   red opens a `prod-down` issue. It judges only the engines that proved themselves on that commit first,
+   and the same proof runs on every PR that touches `app/`, so a WebKit-only crash is red before the merge.
    Then `node tools/gates.js --live`. GitHub marks every rider's PR merged on its own. If it broke:
    OPERATIONS.md, "If the app crashes after a release" (`node tools/rollback.js`).
 
