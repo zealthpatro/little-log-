@@ -2904,10 +2904,11 @@ function dlHealth(baby){
   }
   openWidgetWhoFor('health');
 }
-/* "Who is this for?" (app.whoFor), one button per baby; each runs the same link again for that baby alone. */
+/* "Who is this for?" (app.whoFor), one button per baby; each runs the same link again for that baby alone. The title and
+   the babies only: a widget path never shows dose or medicine wording (addition D), so no app.whoForWhy subline. */
 function openWidgetWhoFor(g){
   var C=window.CubbyWidgetCopy||{};
-  openSheet(`<h2>${escapeHtml(C['app.whoFor']||'')}</h2>${C['app.whoForWhy']?`<div class="sub">${escapeHtml(C['app.whoForWhy'])}</div>`:''}
+  openSheet(`<h2>${escapeHtml(C['app.whoFor']||'')}</h2>
     ${(state.babies||[]).map(b=>`<button type="button" class="baby-item" style="width:100%;border:0;font:inherit;font-weight:800;color:inherit;text-align:left;cursor:pointer" data-go="${escapeHtml(String(g))}" data-baby="${escapeHtml(String(b.id))}" onclick="widgetWhoForTap(this)">${escapeHtml(b.name)}</button>`).join('')}`);
 }
 // The go and the id arrive as attribute values, never as script (no id is interpolated into a handler).

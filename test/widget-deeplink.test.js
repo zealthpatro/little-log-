@@ -183,6 +183,8 @@ async function sectionA() {
   p = proc(); pg = await load(p, { web: true, plugin: fakePlugin() });
   let cw = pg.win.cubbyWidget;
   ok('A8 window.cubbyWidget exists on the web', !!cw && ['versions', 'hasWidgets', 'setSnapshot', 'clear'].every((k) => typeof cw[k] === 'function'));
+  // Task 9 and P3 read the cache directly (window.__cubbyHasWidgets.value === true), and on the web nothing ever calls hasWidgets.
+  ok('A8 on the web, before any call, __cubbyHasWidgets is already false and __cubbyWidgetBinary null', pg.win.__cubbyHasWidgets === false && pg.win.__cubbyWidgetBinary === null, [pg.win.__cubbyHasWidgets, pg.win.__cubbyWidgetBinary]);
   let r = cw ? await allOf(cw) : null;
   ok('A8 on the web it resolves null, false, null, false and never reaches a plugin', same(r, [null, false, null, false]), r);
   ok('A8 on the web __cubbyHasWidgets is false', pg.win.__cubbyHasWidgets === false, pg.win.__cubbyHasWidgets);
@@ -233,6 +235,14 @@ async function sectionA() {
     open(APP + '?go=feed&baby=../x&from=email'); await sleep(10);
     d = pg.dl();
     ok('A10 junk keys inside a real link are dropped as appUrlOpen drops them', !!d && d.go === 'feed' && d.baby === null && d.from === null, d);
+    /* Widgets and shortcuts only ever send https://little-cubby.com/app/?... links; a sign-in link comes through appUrlOpen. */
+    p.session.delete('cubby-dl');
+    const offBefore = [pg.dlRuns, pg.tracked, pg.replaced.length];
+    for (const off of ['https://evil.example/app/?go=feed', 'http://little-cubby.com/app/?go=feed', 'https://little-cubby.com/blog/?go=feed',
+      'little-cubby://app/?go=feed', APP + '?mode=signIn&oobCode=oob-1', 'https://little-cubby.com/__/auth/action?apiKey=AIzaFAKE&mode=signIn&oobCode=oob-1&lang=en']) open(off);
+    await sleep(10);
+    ok('A10 another host, scheme or path, and every sign-in link, are dropped: nothing stashed, routed, counted or loaded',
+      pg.dl() === null && pg.dlRuns === offBefore[0] && pg.tracked === offBefore[1] && pg.replaced.length === offBefore[2], [pg.dl(), pg.dlRuns, pg.tracked, pg.replaced]);
   }
   /* Two calls with one URL behave as two appUrlOpens of that URL: the same effects, call by call. */
   const trace = async (useOpen, url) => {
@@ -246,10 +256,29 @@ async function sectionA() {
   };
   const U = APP + '?go=sleep&baby=b1&from=widget';
   const viaOpen = await trace(true, U), viaTap = await trace(false, U);
-  ok('A10 two cubbyOpenLink calls with one URL do what two appUrlOpens of it do (both route)', same(viaOpen, viaTap) && viaOpen[1].dlRuns === 2, { viaOpen, viaTap });
-  const SIGNIN = 'https://little-cubby.com/__/auth/action?apiKey=AIzaFAKE&mode=signIn&oobCode=oob-1&lang=en';
-  const sOpen = await trace(true, SIGNIN), sTap = await trace(false, SIGNIN);
-  ok('A10 a sign-in link through cubbyOpenLink is handed to the page as appUrlOpen hands it', same(sOpen, sTap) && sOpen[0].replaced.length === 1, { sOpen, sTap });
+  const effects = (steps) => steps.map((s) => ({ dl: s.dl, dlRuns: s.dlRuns, tracked: s.tracked, replaced: s.replaced }));
+  ok('A10 two cubbyOpenLink calls with one URL do what two appUrlOpens of it do (both route)', same(effects(viaOpen), effects(viaTap)) && viaOpen[1].dlRuns === 2, { viaOpen, viaTap });
+  ok('A10 cubbyOpenLink leaves lane L\'s launch mark alone (an appUrlOpen writes it, with lastURL)', viaOpen.every((s) => s.mark === null) && viaTap.every((s) => typeof s.mark === 'string'), { viaOpen: viaOpen.map((s) => s.mark), viaTap: viaTap.map((s) => s.mark) });
+
+  /* A11 (spec 6.5, "a later reload never replays a tap"): Capacitor's lastURL is still the launch link after a warm
+     cubbyOpenLink, so a reload (sign-out, family switch, invite) must find that link already routed. */
+  const replay = async (launch) => {
+    const q = proc(launch); let g = await load(q);
+    const first = { dl: g.dl(), replaced: g.replaced.length };
+    q.session.delete('cubby-dl');
+    if (typeof g.win.cubbyOpenLink === 'function') g.win.cubbyOpenLink(APP + '?go=feed&baby=b1&from=shortcut');
+    await sleep(10);
+    const warm = g.dl();
+    q.session.delete('cubby-dl');
+    g = await load(q);
+    return { first, warm, after: { dl: g.dl(), replaced: g.replaced.slice() } };
+  };
+  const ra = await replay(APP + '?go=pump&baby=b2&from=widget');
+  ok('A11 launch A, cubbyOpenLink B, then a reload with lastURL A: nothing stashed, nothing loaded',
+    !!ra.first.dl && ra.first.dl.go === 'pump' && !!ra.warm && ra.warm.go === 'feed' && ra.after.dl === null && ra.after.replaced.length === 0, ra);
+  const rs = await replay(APP + '?mode=signIn&oobCode=oob-1');
+  ok('A11 a sign-in launch, cubbyOpenLink B, then a reload: the spent sign-in link is not loaded again',
+    rs.first.replaced === 1 && !!rs.warm && rs.warm.go === 'feed' && rs.after.dl === null && rs.after.replaced.length === 0, rs);
   p = proc(); pg = await load(p, { web: true });
   ok('A10 the web has no cubbyOpenLink (inert off the native app)', typeof pg.win.cubbyOpenLink === 'undefined');
 }
@@ -402,6 +431,27 @@ async function sectionB() {
     const m = await open('?go=measure&baby=b1&from=shortcut'), n = await open('?go=milestone&from=shortcut');
     ok('B3 measure and milestone land on Measurement and New moment', m.sheet === 'Measurement' && n.sheet === 'New moment', [m.sheet, n.sheet]);
 
+    /* sleepfix (spec 6.5): the long nap's "Stop sleep" is openSleepCorrect for the first target with a running nap,
+       Save wired to that baby. Wren's nap runs, Robin is active and has none. */
+    const napFor = (id) => ({ [id]: { sleep: { start: Date.UTC(2026, 5, 15, 12, 20, 0) } } });
+    const saveWiring = () => page.evaluate(() => {
+      const s = document.getElementById('sheet'); if (!s || !s.classList.contains('show')) return null;
+      const b = Array.from(s.querySelectorAll('button')).find((x) => /Save this nap/.test(x.textContent || ''));
+      return b ? b.getAttribute('onclick') : null;
+    });
+    const sfx = [];
+    for (const q of ['?go=sleepfix&baby=b2&from=widget', '?go=sleepfix&baby=both&from=widget']) {
+      await seed(Object.assign({}, TWINS, { timers: napFor('b2') }));
+      const r = await open(q, true);
+      sfx.push({ q, sheet: r.sheet, save: await saveWiring(), active: r.active });
+      await closeHome();
+    }
+    ok('B12 sleepfix, Wren\'s nap running: "When did this nap end?" with Save wired to Wren, for baby=b2 and baby=both',
+      sfx.every((x) => x.sheet === 'When did this nap end?' && /saveSleepCorrect\(\s*'b2'\s*\)/.test(x.save || '')), sfx);
+    await seed(TWINS);
+    const sfn = await open('?go=sleepfix&baby=b2&from=widget');
+    ok('B12 sleepfix with no nap running: the Sleep sheet for the link\'s baby', sfn.sheet === 'Sleep' && sfn.active === 'b2' && same(sfn.targets, ['b2']), sfn);
+
     const ill = (id, days) => ({ id: 'i-' + id, babyId: id, name: 'Cold', startedAt: Date.UTC(2026, 5, 15) - days * 86400000, endedAt: null, notes: '', by: 'local' });
     await seed(Object.assign({}, TWINS, { illnesses: [ill('b2', 2)] }));
     const h1 = await open('?go=health&baby=both&from=widget');
@@ -411,6 +461,7 @@ async function sectionB() {
     ok('B4 health, one ill twin: her illness tab', h1.view === 'health' && h1.active === 'b2' && h1.tab === 'illness', h1);
     ok('B4 health, one target not ill: his health view', h2.view === 'health' && h2.active === 'b1' && h2.tab === null, h2);
     ok('B4 health, both ill: Who is this for?, one button per baby', h3.sheet === 'Who is this for?' && same(h3.buttons, ['Robin', 'Wren']), h3);
+    ok('B4 Who is this for? is the title and the babies only: no dose or medicine wording (addition D)', !/\b(dose|doses|dosage|dosing|medicine|medicines|medication|medications|meds)\b/i.test(h3.text), h3.text);
     await page.evaluate(() => { const s = document.getElementById('sheet'); if (!s || !s.classList.contains('show')) return; const b = Array.from(s.querySelectorAll('button')).find((x) => (x.textContent || '').trim() === 'Wren'); if (b) b.click(); });
     await sleep(500);
     const h4 = await read(); await closeHome();
@@ -515,6 +566,10 @@ async function sectionB() {
       held && ml.sheet === null && lf.sheet === 'Feed' && !lt.some((e) => e.target === 'moment') && lt.some((e) => e.target === 'feed'), { held, ml: ml.sheet, lf: lf.sheet, lt });
 
     ok('no page errors', errors.length === 0, errors.slice(0, 3));
+    // The companion of every no-error line: the collector does see a page error when there is one.
+    await page.evaluate(() => { setTimeout(() => { throw new Error('zz-staged-pageerror'); }, 0); });
+    await sleep(300);
+    ok('the page-error collector sees a staged page error (companion of "no page errors" and B5)', errors.some((e) => /zz-staged-pageerror/.test(e)), errors.slice(-2));
   } finally { await browser.close(); }
 }
 

@@ -120,6 +120,8 @@
     });
   }
   var isObj = function (r) { return !!r && typeof r === 'object'; };
+  // Readers use the caches directly (window.__cubbyHasWidgets.value === true), and on the web nothing ever asks.
+  window.__cubbyHasWidgets = false; window.__cubbyWidgetBinary = null;
   window.cubbyWidget = {
     versions: function () { return widgetCall('versions', undefined, null).then(function (r) { var v = isObj(r) ? r : null; window.__cubbyWidgetBinary = v; return v; }); },
     hasWidgets: function () { return widgetCall('hasWidgets', undefined, false).then(function (r) { var v = isObj(r) ? r : false; window.__cubbyHasWidgets = v; return v; }); },
@@ -218,7 +220,11 @@
       return h.toString(36) + '.' + s.length;
     }
     function signedIn() { try { return !!(window.LL && window.LL.auth && window.LL.auth.currentUser); } catch (e) { return false; } }
-    function routeUrl(rawUrl, fromLaunch) {
+    /* warm (cubbyOpenLink only): route without writing the mark. The mark answers "was lastURL routed?" for the
+       launch guard, and only an appUrlOpen or the launch itself also moves lastURL; a warm call overwriting it let
+       the next reload (sign-out, family switch, invite) route the old launch link again, a spent sign-in code
+       included (Task 7 fix round 1). */
+    function routeUrl(rawUrl, fromLaunch, warm) {
       var mark = linkMark(rawUrl), seen = null, u, code;
       try { u = new URL(rawUrl); code = u.searchParams.get('oobCode'); } catch (e) { return; }
       var signin = /[?&](oobCode|mode=signIn)/.test(u.search);
@@ -231,7 +237,7 @@
       try { if (window.cubbyTrackLinkOpened) window.cubbyTrackLinkOpened(); } catch (e) {}
       if (!fromLaunch && signin && seen === mark && signedIn()) return;
       if (fromLaunch) { bootRouted = mark; bootAt = Date.now(); }
-      try { sessionStorage.setItem(ROUTED, mark); } catch (e) {}
+      if (!warm) { try { sessionStorage.setItem(ROUTED, mark); } catch (e) {} }
       try {
         // An email sign-in link must be HANDLED, not just parsed for deep-link keys: hand the whole
         // URL to the web app so signInWithEmailLink() can finish inside the webview (in Safari it
@@ -244,9 +250,16 @@
     }
     /* The native app's own way in when it is already running (home-screen widgets, long-press shortcuts): native
        code calls this through evaluateJavascript with the full https://little-cubby.com/app/?... link, instead of
-       an appUrlOpen and Capacitor's lastURL, and with no page reload. It is exactly an appUrlOpen: the same routeUrl,
-       the same mark. Anything that is not a link is dropped (routeUrl cannot parse it). */
-    window.cubbyOpenLink = function (url) { if (typeof url === 'string' && url) routeUrl(url, false); };
+       an appUrlOpen and Capacitor's lastURL, and with no page reload. It routes as an appUrlOpen does (the same
+       routeUrl), but leaves the launch mark alone, since lastURL did not move. Only a little-cubby.com /app/ link that
+       is not a sign-in link is taken: widgets and shortcuts send nothing else, and a sign-in link comes through
+       appUrlOpen. Anything else, junk included, is dropped. */
+    window.cubbyOpenLink = function (url) {
+      var u; try { u = new URL(String(url)); } catch (e) { return; }
+      if (typeof url !== 'string' || u.origin !== 'https://little-cubby.com' || u.pathname !== '/app/') return;
+      if (/[?&](oobCode|mode=signIn)/.test(u.search)) return;
+      routeUrl(url, false, true);
+    };
     try {
       P.App && P.App.addListener && P.App.addListener('appUrlOpen', function (ev) { routeUrl(ev && ev.url, false); });
       // A universal link that COLD-LAUNCHES the app does not always fire appUrlOpen — the tapped URL
