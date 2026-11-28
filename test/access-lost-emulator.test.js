@@ -1,0 +1,397 @@
+/* A caregiver removed from her family while her page listens reaches the note that says so, on the real SDK.
+ *
+ * The REAL app/store-firebase.js client and the SDK it ships (app/vendor/firebase) against the Firestore + Auth
+ * emulators and the real rules, two browser contexts (two phones). Olga owns a family; Cara is a caregiver in it,
+ * booted with the household listeners live. Olga removes her with the update removeMember sends (members.<uid> and
+ * memberInfo.<uid> deleted, formerMemberInfo.<uid> written), under Olga's own sign-in. Cara's page must then show
+ * #ll-access-lost (showAccessLost), the calm "You're no longer in this family" note, and the SDK must not throw.
+ *
+ * Reported 28 Nov 2026 by the widgets lane (~/cubby-reports/findings/firestore-internal-assertion-removed-member.md):
+ * on 10.12.2 the household listener's error callback never fired and the page threw "INTERNAL ASSERTION FAILED:
+ * Unexpected state" four times.
+ *
+ *   R  the removal while she is idle on Home
+ *   R2 the same, a second removal right after she is re-added and has booted again (a page that has already been
+ *      through one removal)
+ *   R3 the removal made by an admin write (the server, bypassing the rules), as the widgets lane's setup did
+ *   R4 the removal lands while Cara has her own writes in flight: an entry logged and a setting changed a moment
+ *      before, so the server refuses writes the SDK has already sent or queued
+ *   R5 Cara has Cubby open in two tabs of one browser (one IndexedDB, Firestore's multi-tab persistence:
+ *      firebase-init.js enablePersistence synchronizeTabs) when she is removed: both tabs reach the note
+ *   R6 the failure as reported: the household listener's error never reaches the app (dropped in the SDK on a fresh
+ *      page of hers). No note while she stays on the page (so the listener's error is the only path, and it is
+ *      gone); she switches away and back, and the note comes up from that return's own check with the server
+ *
+ * SDK_DIR=<dir> serves the four compat bundles from <dir> in place of app/vendor/firebase/10.12.2 (to grade another
+ * SDK build on the same test; the server is this checkout's own serve.js either way).
+ *
+ *   node test/access-lost-emulator.test.js
+ *
+ * Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT, WS_PORT.
+ */
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { spawn, execFileSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const FS_PORT = Number(process.env.FS_PORT) || 8807;
+const AUTH_PORT = Number(process.env.AUTH_PORT) || 9807;
+const WEB_PORT = Number(process.env.WEB_PORT) || 8808;
+const HUB_PORT = Number(process.env.HUB_PORT) || 0, LOG_PORT = Number(process.env.LOG_PORT) || 0, WS_PORT = Number(process.env.WS_PORT) || 0;
+const EXEC_PROJECT = 'demo-cubby-accesslost';
+const PAGE_PROJECT = 'little-log-a9caa'; // the id app/firebase-init.js gives the SDK; emulator only
+const RULES_FILE = process.env.RULES_FILE || path.join(ROOT, 'firestore.rules');
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const PW = 'emulator-only-pw-accesslost';
+
+let pass = 0, fail = 0;
+const ok = (n, c, extra) => {
+  if (c) { pass++; console.log('  ok   ' + n); }
+  else { fail++; console.log('  FAIL ' + n + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 700) : '')); }
+  return !!c;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const get = (url) => new Promise((res) => {
+  http.get(url, (r) => { r.resume(); res({ status: r.statusCode }); }).on('error', () => res({ status: 0 }));
+});
+
+/* ---------- outer phase: both emulators up, then re-run ourselves inside them ---------- */
+if (!process.env.ACCESS_LOST_INNER) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-accesslost-'));
+  fs.copyFileSync(RULES_FILE, path.join(scratch, 'firestore.rules'));
+  fs.writeFileSync(path.join(scratch, 'firebase.json'), JSON.stringify({
+    firestore: { rules: 'firestore.rules' },
+    emulators: Object.assign({ firestore: Object.assign({ port: FS_PORT }, WS_PORT ? { websocketPort: WS_PORT } : {}), auth: { port: AUTH_PORT }, ui: { enabled: false } },
+      HUB_PORT ? { hub: { port: HUB_PORT } } : {}, LOG_PORT ? { logging: { port: LOG_PORT } } : {})
+  }));
+  const firebaseBin = path.join(__dirname, 'node_modules', '.bin', 'firebase');
+  const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '/opt/homebrew/opt/openjdk/bin';
+  const env = Object.assign({}, process.env, { ACCESS_LOST_INNER: '1', PATH: javaBin + ':' + process.env.PATH });
+  try {
+    execFileSync(firebaseBin, [
+      'emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT,
+      '--config', path.join(scratch, 'firebase.json'),
+      `node ${JSON.stringify(__filename)}`
+    ], { cwd: scratch, env, stdio: 'inherit' });
+  } catch (e) { process.exitCode = e.status || 1; }
+  try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
+  return;
+}
+
+/* ---------- emulator admin access (bypasses the rules; reads back) ---------- */
+const FS_DOCS = `http://localhost:${FS_PORT}/v1/projects/${PAGE_PROJECT}/databases/(default)/documents/`;
+const ADMIN = { 'content-type': 'application/json', authorization: 'Bearer owner' };
+function fromValue(v) {
+  if (!v || typeof v !== 'object') return v;
+  if ('stringValue' in v) return v.stringValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('nullValue' in v) return null;
+  if ('timestampValue' in v) return new Date(v.timestampValue).getTime();
+  if ('arrayValue' in v) return ((v.arrayValue && v.arrayValue.values) || []).map(fromValue);
+  if ('mapValue' in v) { const o = {}; const f = (v.mapValue && v.mapValue.fields) || {}; Object.keys(f).forEach((k) => { o[k] = fromValue(f[k]); }); return o; }
+  return v;
+}
+function toValue(x) {
+  if (x === null || x === undefined) return { nullValue: null };
+  if (typeof x === 'boolean') return { booleanValue: x };
+  if (typeof x === 'number') return Number.isInteger(x) ? { integerValue: String(x) } : { doubleValue: x };
+  if (typeof x === 'string') return { stringValue: x };
+  if (Array.isArray(x)) return { arrayValue: { values: x.map(toValue) } };
+  const fields = {}; Object.keys(x).forEach((k) => { fields[k] = toValue(x[k]); }); return { mapValue: { fields } };
+}
+async function adminGet(p) {
+  const r = await fetch(FS_DOCS + p, { headers: ADMIN });
+  if (r.status === 404) return null;
+  const j = await r.json();
+  return fromValue({ mapValue: { fields: j.fields || {} } });
+}
+async function adminList(p) {
+  const out = [];
+  let tok = '';
+  for (let i = 0; i < 20; i++) {
+    const r = await fetch(FS_DOCS + p + '?pageSize=300' + (tok ? '&pageToken=' + encodeURIComponent(tok) : ''), { headers: ADMIN });
+    if (!r.ok) break;
+    const j = await r.json();
+    (j.documents || []).forEach((d) => out.push({ id: d.name.split('/').pop(), data: fromValue({ mapValue: { fields: d.fields || {} } }) }));
+    if (!j.nextPageToken) break;
+    tok = j.nextPageToken;
+  }
+  return out;
+}
+/* Set top-level fields of a document as the server (the billing Worker writes pro this way). */
+async function adminPatch(p, obj) {
+  const mask = Object.keys(obj).map((k) => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&');
+  const fields = {}; Object.keys(obj).forEach((k) => { fields[k] = toValue(obj[k]); });
+  const r = await fetch(FS_DOCS + p + '?' + mask, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields }) });
+  return r.ok;
+}
+async function until(fn, ms) {
+  const stop = Date.now() + (ms || 10000);
+  let v;
+  while (Date.now() < stop) { v = await fn(); if (v) return v; await sleep(100); }
+  return v;
+}
+
+/* ---------- inner phase ---------- */
+(async () => {
+  console.log('\na caregiver removed while her page listens reaches the note, real client, real rules' + (process.env.SDK_DIR ? ', SDK from ' + process.env.SDK_DIR : ', the SDK the app ships') + '\n');
+  const serveProc = spawn('node', [path.join(ROOT, 'tools', 'serve.js')],
+    { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(WEB_PORT) }) });
+  process.on('exit', () => { try { serveProc.kill(); } catch (e) {} });
+  for (let i = 0; i < 40 && (await get(`http://localhost:${WEB_PORT}/app/`)).status !== 200; i++) await sleep(250);
+  const servedStore = await fetch(`http://localhost:${WEB_PORT}/app/store-firebase.js`).then((r) => r.text()).catch(() => '');
+  ok('the static server serves THIS checkout\'s store-firebase.js, byte for byte', servedStore === fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8'));
+
+  const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
+  const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(),
+    args: ['--no-sandbox', '--disable-gpu', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
+  const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
+  const appUrl = () => `http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`;
+  const SDK_DIR = process.env.SDK_DIR || '';
+  const SDK_FILES = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js', 'firebase-messaging-compat.js'];
+  const sdkVersion = SDK_DIR ? ((fs.readFileSync(path.join(SDK_DIR, 'firebase-firestore-compat.js'), 'utf8').match(/FIRESTORE \(([0-9.]+)\)|"([0-9]+\.[0-9]+\.[0-9]+)"/) || [])[0] || SDK_DIR) : '10.12.2 (app/vendor)';
+  const phones = [];
+  const openPhone = async (label) => {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const page = await ctx.newPage();
+    const rec = { label, errs: [], asserts: [], warns: [], page };
+    page.on('pageerror', (e) => { rec.errs.push(e.message); if (/INTERNAL ASSERTION FAILED/.test(e.message)) rec.asserts.push(e.message.slice(0, 200)); });
+    page.on('console', (m) => {
+      const t = m.text();
+      if (/INTERNAL ASSERTION FAILED/.test(t)) rec.asserts.push(t.slice(0, 200));
+      if (m.type() === 'warning' || m.type() === 'warn') rec.warns.push(t.slice(0, 200));
+    });
+    if (SDK_DIR) {
+      await page.setRequestInterception(true);
+      page.on('request', (rq) => {
+        const u = new URL(rq.url()), f = u.pathname.split('/').pop();
+        if (/\/app\/vendor\/firebase\//.test(u.pathname) && SDK_FILES.includes(f)) {
+          return rq.respond({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(path.join(SDK_DIR, f)) });
+        }
+        rq.continue();
+      });
+    }
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
+    await page.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 20000 });
+    phones.push(rec);
+    return rec;
+  };
+  const makeAccount = async (email) => {
+    const made = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`,
+      { method: 'POST', headers: ADMIN, body: JSON.stringify({ email, password: PW, emailVerified: true }) }).then((r) => r.json()).catch(() => ({}));
+    if (!made.localId) throw new Error('could not make the emulator account: ' + JSON.stringify(made).slice(0, 200));
+    return made.localId;
+  };
+  const signIn = (page, email) => page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW);
+  const hidOf = async (uid) => ((await adminGet('users/' + uid)) || {}).householdId || null;
+  const booted = async (page, uid, hid, ms) => {
+    const stop = Date.now() + (ms || 45000);
+    while (Date.now() < stop) {
+      const on = await page.evaluate(() => ({ uid: window.LL.auth.currentUser && window.LL.auth.currentUser.uid, hid: window.LL.householdId || null, door: !!document.getElementById('llAuthOv') }));
+      if (on.uid === uid && on.hid === hid && !on.door) return true;
+      await sleep(200);
+    }
+    console.log('    (not booted as ' + uid + ' into ' + hid + ': ' + JSON.stringify(await page.evaluate(() => ({ uid: window.LL.auth.currentUser && window.LL.auth.currentUser.uid, hid: window.LL.householdId || null, door: ((document.getElementById('llAuthOv') || {}).innerText || '').slice(0, 120) }))) + ')');
+    return false;
+  };
+  /* Put Cara into Olga's family as a caregiver, the shape a join leaves: her role and info on the household, and her
+     own users doc naming it (what resolveHousehold reads at her sign-in). */
+  const addCaregiver = async (hid, uid) => {
+    const hh = (await adminGet('households/' + hid)) || {};
+    const fm = Object.assign({}, hh.formerMemberInfo || {}); delete fm[uid];
+    return (await adminPatch('households/' + hid, {
+      members: Object.assign({}, hh.members || {}, { [uid]: 'caregiver' }),
+      memberInfo: Object.assign({}, hh.memberInfo || {}, { [uid]: { name: 'Cara Lind', relationship: 'Auntie', role: 'caregiver', setupDone: true } }),
+      formerMemberInfo: fm
+    })) && (await adminPatch('users/' + uid, { householdId: hid }));
+  };
+  /* Olga removes her: the update removeMember sends, from Olga's own page, under the real rules. */
+  const removeFrom = (owner, hid, uid) => owner.page.evaluate((h, u) => {
+    const del = firebase.firestore.FieldValue.delete(), up = {};
+    up['members.' + u] = del; up['memberInfo.' + u] = del; up['formerMemberInfo.' + u] = { name: 'Cara Lind', relationship: 'Auntie', avatar: null };
+    return window.LL.db.collection('households').doc(h).update(up).then(() => 'removed', (e) => 'refused: ' + (e && e.code));
+  }, hid, uid);
+  const noteUp = (page) => page.evaluate(() => {
+    const n = document.getElementById('ll-access-lost');
+    return n ? (n.innerText || '').slice(0, 80) : null;
+  });
+
+  /* ================================================================================================ */
+  console.log('R. Olga removes Cara while Cara\'s page listens (' + sdkVersion + ')');
+  const olgaUid = await makeAccount('olga@accesslost.test');
+  const caraUid = await makeAccount('cara@accesslost.test');
+  const O = await openPhone('olga');
+  await signIn(O.page, 'olga@accesslost.test');
+  const hid = await until(() => hidOf(olgaUid), 20000);
+  ok('Olga boots into a family of her own', !!hid && await booted(O.page, olgaUid, hid));
+  ok('(Cara is put into it as a caregiver)', await addCaregiver(hid, caraUid));
+  const C = await openPhone('cara');
+  await signIn(C.page, 'cara@accesslost.test');
+  ok('Cara boots into Olga\'s family', await booted(C.page, caraUid, hid));
+  await sleep(1500); // every listener startSync attaches has had its first answer
+  ok('(no note before the removal, and no SDK assertion so far)', !(await noteUp(C.page)) && C.asserts.length === 0, { note: await noteUp(C.page), asserts: C.asserts });
+  const warnsBefore = C.warns.length;
+  const r1 = await removeFrom(O, hid, caraUid);
+  ok('(Olga\'s removal is taken by the server)', r1 === 'removed', r1);
+  const t0 = Date.now();
+  const note = await until(() => noteUp(C.page), 15000);
+  const tookMs = Date.now() - t0;
+  console.log('    (Cara\'s page after the removal: note ' + (note ? 'up in ' + tookMs + ' ms' : 'NOT up after 15 s') + '; household listen warnings ' + JSON.stringify(C.warns.slice(warnsBefore).filter((w) => /household listen/.test(w)))
+    + '; SDK assertions ' + C.asserts.length + ')');
+  ok('R Cara\'s page shows "You\'re no longer in this family" within 15 s of the removal', !!note && /no longer in this family/.test(note), { note, tookMs, warns: C.warns.slice(warnsBefore) });
+  ok('R and the SDK throws no INTERNAL ASSERTION on the way', C.asserts.length === 0, C.asserts.slice(0, 4));
+  ok('R and her page throws nothing else', C.errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, C.errs.slice(0, 4));
+  const ptr = await until(async () => { const u = await adminGet('users/' + caraUid); return u && u.householdId === null ? u : null; }, 8000);
+  ok('R and her users doc lets go of the family (householdId cleared, the family remembered as former)', !!ptr && (ptr.formerHouseholdIds || []).includes(hid), await adminGet('users/' + caraUid));
+
+  /* ================================================================================================ */
+  console.log('R2. Cara is added back, signs in again on the same page, and is removed a second time');
+  await C.page.evaluate(() => { const b = document.getElementById('ll-al-btn'); if (b) b.click(); else window.LL.signOut(); });
+  await C.page.waitForFunction(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).catch(() => {});
+  ok('(Cara is back at the door, the note gone)', !(await noteUp(C.page)) && await C.page.evaluate(() => !window.LL.auth.currentUser));
+  ok('(Cara is put back into the family)', await addCaregiver(hid, caraUid));
+  const assertsBefore = C.asserts.length, errsBefore = C.errs.length;
+  await signIn(C.page, 'cara@accesslost.test');
+  ok('Cara boots into Olga\'s family again', await booted(C.page, caraUid, hid));
+  await sleep(1500);
+  const r2 = await removeFrom(O, hid, caraUid);
+  ok('(the second removal is taken by the server)', r2 === 'removed', r2);
+  const note2 = await until(() => noteUp(C.page), 15000);
+  ok('R2 the note comes up again', !!note2 && /no longer in this family/.test(note2), { note2 });
+  ok('R2 with no INTERNAL ASSERTION', C.asserts.length === assertsBefore, C.asserts.slice(assertsBefore, assertsBefore + 4));
+  ok('R2 and nothing else thrown', C.errs.slice(errsBefore).filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, C.errs.slice(errsBefore, errsBefore + 4));
+
+  /* Cara out through the note's button, back into the family, and booted again; then `remove` takes her out. */
+  const cycle = async (tag, remove, before) => {
+    await C.page.evaluate(() => { const b = document.getElementById('ll-al-btn'); if (b) b.click(); else window.LL.signOut(); });
+    await C.page.waitForFunction(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).catch(() => {});
+    ok('(' + tag + ': Cara is back at the door and put back into the family)', !(await noteUp(C.page)) && await addCaregiver(hid, caraUid));
+    await signIn(C.page, 'cara@accesslost.test');
+    ok(tag + ': Cara boots into Olga\'s family again', await booted(C.page, caraUid, hid));
+    await sleep(1500);
+    const a0 = C.asserts.length, e0 = C.errs.length, w0 = C.warns.length;
+    if (before) await before();
+    const how = await remove();
+    ok('(' + tag + ': the removal is taken by the server)', how === 'removed', how);
+    const t = Date.now();
+    const n = await until(() => noteUp(C.page), 15000);
+    await sleep(1500); // anything the refusals set off has landed
+    console.log('    (' + tag + ': note ' + (n ? 'up in ' + (Date.now() - t - 1500) + ' ms' : 'NOT up after 15 s') + '; household listen warnings ' + JSON.stringify(C.warns.slice(w0).filter((w) => /household listen/.test(w)))
+      + '; SDK assertions ' + (C.asserts.length - a0) + ')');
+    ok(tag + ' the note comes up', !!n && /no longer in this family/.test(n), { n, warns: C.warns.slice(w0, w0 + 6) });
+    ok(tag + ' with no INTERNAL ASSERTION', C.asserts.length === a0, C.asserts.slice(a0, a0 + 4));
+    ok(tag + ' and nothing else thrown', C.errs.slice(e0).filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, C.errs.slice(e0, e0 + 4));
+  };
+  /* The same fields, written as the server (the Admin SDK and the REST API bypass the rules). */
+  const adminRemove = async () => {
+    const hh = (await adminGet('households/' + hid)) || {};
+    const members = Object.assign({}, hh.members || {}), info = Object.assign({}, hh.memberInfo || {});
+    delete members[caraUid]; delete info[caraUid];
+    return (await adminPatch('households/' + hid, { members, memberInfo: info, formerMemberInfo: Object.assign({}, hh.formerMemberInfo || {}, { [caraUid]: { name: 'Cara Lind', relationship: 'Auntie', avatar: null } }) })) ? 'removed' : 'admin write failed';
+  };
+
+  console.log('R3. An admin write removes her');
+  await cycle('R3', adminRemove);
+
+  console.log('R4. The removal lands while her own writes are in flight');
+  await cycle('R4', () => removeFrom(O, hid, caraUid), async () => {
+    await C.page.evaluate(() => {
+      try { addEvent({ type: 'diaper', kind: 'wet', time: Date.now() - 60000, notes: 'cara-in-flight' }); } catch (e) {}
+      try { state.settings.unit = state.settings.unit === 'oz' ? 'ml' : 'oz'; persist(); } catch (e) {}
+    });
+    await sleep(150);
+  });
+
+  console.log('R5. Two tabs of hers, one browser, when she is removed');
+  {
+    await C.page.evaluate(() => { const b = document.getElementById('ll-al-btn'); if (b) b.click(); else window.LL.signOut(); });
+    await C.page.waitForFunction(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).catch(() => {});
+    ok('(R5: Cara is put back into the family)', await addCaregiver(hid, caraUid));
+    await signIn(C.page, 'cara@accesslost.test');
+    ok('R5: Cara boots into Olga\'s family in her first tab', await booted(C.page, caraUid, hid));
+    /* Her second tab: the same browser context (one IndexedDB, one sign-in). */
+    const T2 = { label: 'cara-tab2', errs: [], asserts: [], warns: [] };
+    T2.page = await C.page.browserContext().newPage();
+    T2.page.on('pageerror', (e) => { T2.errs.push(e.message); if (/INTERNAL ASSERTION FAILED/.test(e.message)) T2.asserts.push(e.message.slice(0, 200)); });
+    T2.page.on('console', (m) => { const t = m.text(); if (/INTERNAL ASSERTION FAILED/.test(t)) T2.asserts.push(t.slice(0, 200)); if (m.type() === 'warning' || m.type() === 'warn') T2.warns.push(t.slice(0, 200)); });
+    if (SDK_DIR) {
+      await T2.page.setRequestInterception(true);
+      T2.page.on('request', (rq) => { const u = new URL(rq.url()), f = u.pathname.split('/').pop();
+        if (/\/app\/vendor\/firebase\//.test(u.pathname) && SDK_FILES.includes(f)) return rq.respond({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(path.join(SDK_DIR, f)) });
+        rq.continue(); });
+    }
+    await T2.page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await T2.page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
+    ok('R5: and in her second tab, signed in already', await booted(T2.page, caraUid, hid));
+    await sleep(1500);
+    const a0 = C.asserts.length, e0 = C.errs.length;
+    const how = await removeFrom(O, hid, caraUid);
+    ok('(R5: the removal is taken by the server)', how === 'removed', how);
+    const n1 = await until(() => noteUp(C.page), 15000), n2 = await until(() => noteUp(T2.page), 15000);
+    await sleep(1500);
+    console.log('    (R5: first tab note ' + (n1 ? 'up' : 'NOT up') + ', second tab note ' + (n2 ? 'up' : 'NOT up') + '; SDK assertions ' + (C.asserts.length - a0) + ' + ' + T2.asserts.length + ')');
+    ok('R5 the note comes up in both tabs', !!n1 && !!n2, { n1, n2, warns1: C.warns.slice(-4), warns2: T2.warns.slice(-4) });
+    ok('R5 with no INTERNAL ASSERTION in either', C.asserts.length === a0 && T2.asserts.length === 0, C.asserts.slice(a0).concat(T2.asserts).slice(0, 4));
+    ok('R5 and nothing else thrown in either', C.errs.slice(e0).concat(T2.errs).filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, C.errs.slice(e0).concat(T2.errs).slice(0, 4));
+    try { await T2.page.close(); } catch (e) {}
+  }
+
+  console.log('R6. The household listener\'s error never reaches the app; she switches away and back');
+  {
+    await C.page.evaluate(() => { const b = document.getElementById('ll-al-btn'); if (b) b.click(); else window.LL.signOut(); });
+    await C.page.waitForFunction(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).catch(() => {});
+    try { await C.page.browserContext().close(); } catch (e) {}
+    ok('(R6: Cara is put back into the family)', await addCaregiver(hid, caraUid));
+    const D = await openPhone('cara-r6');
+    /* Every error a households/{id} listener attached from now on would get is swallowed: its success callback
+       still runs, its error callback never does, as in the report. */
+    const dropped = await D.page.evaluate(() => {
+      const f = window.firebase && window.firebase.firestore;
+      if (!f || !f.DocumentReference) return false;
+      window.__hhErrorsDropped = 0;
+      const orig = f.DocumentReference.prototype.onSnapshot;
+      f.DocumentReference.prototype.onSnapshot = function () {
+        const args = Array.prototype.slice.call(arguments);
+        if (/^households\/[^/]+$/.test(this.path || '')) {
+          const fns = args.map((a, i) => (typeof a === 'function' ? i : -1)).filter((i) => i >= 0);
+          if (fns.length >= 2) args[fns[1]] = function () { window.__hhErrorsDropped++; };
+        }
+        return orig.apply(this, args);
+      };
+      return true;
+    });
+    ok('(R6: the household listener\'s errors are dropped in the SDK on her fresh page)', dropped);
+    await signIn(D.page, 'cara@accesslost.test');
+    ok('R6: Cara boots into Olga\'s family', await booted(D.page, caraUid, hid));
+    await sleep(1500);
+    const how = await removeFrom(O, hid, caraUid);
+    ok('(R6: the removal is taken by the server)', how === 'removed', how);
+    await sleep(5000);
+    const quiet = { note: await noteUp(D.page), dropped: await D.page.evaluate(() => window.__hhErrorsDropped) };
+    ok('(R6: with that error gone, nothing on the page notices while she stays on it: no note after 5 s, the error was swallowed)', !quiet.note && quiet.dropped >= 1, quiet);
+    /* She switches to another app and back (the page goes hidden, then visible). */
+    await D.page.evaluate(() => {
+      const set = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); };
+      set('hidden'); set('visible');
+    });
+    const back = await until(() => noteUp(D.page), 8000);
+    ok('R6 coming back to the page brings the note up', !!back && /no longer in this family/.test(back), { back });
+    ok('R6 with no INTERNAL ASSERTION and nothing thrown', D.asserts.length === 0 && D.errs.length === 0, D.errs.slice(0, 4));
+  }
+
+  /* ================================================================================================ */
+  ok('Olga\'s page threw nothing', O.errs.length === 0, O.errs.slice(0, 4));
+  for (const p of phones) { try { await p.page.browserContext().close(); } catch (e) {} }
+  await browser.close();
+  serveProc.kill();
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  console.log('ACCESS-LOST: ' + (fail ? 'FAIL' : 'PASS') + '\n');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error('threw:', e); process.exit(1); });
