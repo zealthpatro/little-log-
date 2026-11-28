@@ -235,6 +235,7 @@ const TREE = [
      malformed reply and a denial are each logged. Production went months without one 429. */
   { name: 'ratelimit',      cmd: ['node', 'test/ratelimit.test.js', '--self-test'] },
   { name: 'push-delivery',  cmd: ['node', 'test/push-delivery.test.js'] },
+  { name: 'push-reminder-cats', cmd: ['node', 'test/push-reminder-cats.test.js'] },
   { name: 'signin-canary',  cmd: ['node', 'test/signin-canary.test.js'] },
   /* The funnel: derivation, Worker, client, and the plan they all answer to. Each proven red. */
   { name: 'funnel-core',    cmd: ['node', 'test/funnel-core.test.js'] },
@@ -289,6 +290,7 @@ const TREE = [
   /* What the FAQ says about quiet hours matches the app's default: medicine comes through, so no page may
      promise "nothing is sent" (CEO follow-up on #11, 28 Nov). The self-test stages the old line and 3 more breaks. */
   { name: 'quiet-hours-copy', cmd: ['node', 'tools/quiet_hours_copy_check.js', '--self-test'] },
+  { name: 'parent-reminders', cmd: ['node', 'test/parent-reminders.test.js', 'url'] },
   /* The November 2026 security fixes. Each was watched failing on the live code (1a6df125) first.
      page-stats: a stranger looping 404s must make zero Firestore writes and stay under the D1 cap. */
   { name: 'page-stats',     cmd: ['node', 'test/page-stats.test.js'] },
