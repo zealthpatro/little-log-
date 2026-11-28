@@ -2391,6 +2391,13 @@ function paintYield(){ return new Promise(r=>requestAnimationFrame(()=>setTimeou
 async function persist(){ await Store.save(state); try{ maybeSyncReminders(); }catch(e){} }
 
 /* ---------- Event creation ---------- */
+/* Every new entry carries who made it (widgets F7, "Last feed · Dad"). The signed-in uid, or no authorId key
+   at all: never 'local' (the rules refuse it, and myUid() says 'local' before auth restores); a stray 'local' is replaced. An author the
+   entry already has is kept. Never throws: a door that logs must not fail over a label. */
+function stampAuthor(ev){
+  try{ const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; if(u&&u.uid&&ev&&(!ev.authorId||ev.authorId==='local')) ev.authorId=u.uid; }catch(_){}
+  return ev;
+}
 function addEvent(ev){
   ev.id = uid();
   /* The active baby is the right default for every logging sheet, because a sheet is always open on
@@ -2399,6 +2406,7 @@ function addEvent(ev){
      stamping it with whoever was on screen puts a real medicine in the wrong baby's health record.
      So a caller may state the baby. Only the dose path does. */
   if(!ev.babyId) ev.babyId = state.activeBabyId;
+  stampAuthor(ev);
   state.events.push(ev);
   persist();
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry(ev.type,'logged'); }catch(_ut){}   // usage: the tool only (app/cubby-track.js)
@@ -2534,7 +2542,7 @@ function commitEvent(payload){
   _lastCommit={sig:sig, at:now()};
   armFirstEntryLine(payload&&payload.type, targets);   // before the push, while "is this the first" is still true
   const written=[];
-  targets.forEach(bid=>{ const ev=Object.assign({},payload); ev.id=uid(); ev.babyId=bid; state.events.push(ev); written.push(ev.id); });
+  targets.forEach(bid=>{ const ev=Object.assign({},payload); ev.id=uid(); ev.babyId=bid; stampAuthor(ev); state.events.push(ev); written.push(ev.id); });
   markUndo(written, payload&&payload.type);
   persist();
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry(payload&&payload.type,'logged'); }catch(_ut){}   // once per save, however many babies
@@ -3446,9 +3454,10 @@ function renderGetStarted(){
      note below says this card was just rescued from, rebuilt on the other side of the function. One
      predicate cannot serve two subjects: haveLog is a fact about the family, haveMyLog about the
      reader, and only the joiner branch is asking about the reader.
-     An entry carrying no authorId counts as mine, which is the rule canEditEvent already uses. The
-     stamp is added by the sync layer at write time, so an offline nappy has no author on it at all,
-     and a strict equality check would leave a checklist permanently unfinished.
+     An entry carrying no authorId counts as mine, which is the rule canEditEvent already uses. Every
+     door stamps the signed-in uid when it writes (stampAuthor), but an entry made signed out, before auth
+     loaded, or by an older build has no author at all, and a strict equality check would leave a
+     checklist permanently unfinished.
      quickUid, not myUid: the Firebase chain is deferred, so myUid() is 'local' on the first paint
      and none of this person's own entries would match their own uid. It is also the identity the
      seen map is keyed by, so the two can never disagree about who is reading. */
@@ -3466,8 +3475,8 @@ function renderGetStarted(){
      second household, or a partner who leaves and later joins someone else's Cubby, arrives already
      retired and is never asked to log once.
      Only a STAMPED entry of their own writes it. The live read above deliberately counts an entry
-     with no authorId as mine, because the sync layer adds the stamp at write time and an offline
-     nappy has none, but that lenience is safe for a guess we make again on the next paint and
+     with no authorId as mine, because an entry made signed out, before auth loaded or by an older
+     build has none, but that lenience is safe for a guess we make again on the next paint and
      ruinous for a line on disk we never revisit. Every household older than that stamping line is
      full of unstamped entries the OWNER wrote, and one of them was enough to switch this card off
      for a joiner permanently, everywhere, before they had logged anything at all. A guess may not
@@ -6120,7 +6129,7 @@ function stopFeed(babyId){
   if(dur > FEED_MAX_MS){ openFeedCorrect(babyId); return; }
   const _fid=uid();
   armFirstEntryLine('feed',[babyId]);     // this door pushes straight to state.events, so it arms its own
-  state.events.push({id:_fid,babyId,type:'feed',method:'breast',side:t.side,time:t.start,dur});
+  state.events.push(stampAuthor({id:_fid,babyId,type:'feed',method:'breast',side:t.side,time:t.start,dur}));
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry('feed','logged'); }catch(_ut){}
   delete tt.feed; persist(); render(); loggedToast('Feed logged · '+fmtDur(dur), [_fid], 'feed');
 }
@@ -6197,7 +6206,7 @@ function saveFeedCorrect(babyId){
   if(end>now()){ toast('That is in the future'); return; }
   const _fid=uid();
   armFirstEntryLine('feed',[babyId]);     // the correction path is still somebody's first feed
-  state.events.push({id:_fid,babyId,type:'feed',method:'breast',side:t.side,time:t.start,dur:end-t.start});
+  state.events.push(stampAuthor({id:_fid,babyId,type:'feed',method:'breast',side:t.side,time:t.start,dur:end-t.start}));
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry('feed','logged'); }catch(_ut){}
   delete tt.feed; persist(); closeSheet(); render(); toast('Feed logged · '+fmtDur(end-t.start));
 }
@@ -6469,7 +6478,7 @@ function stopSleep(babyId){
   if(end-t.start > SLEEP_MAX_MS){ openSleepCorrect(babyId); return; }
   const _sid=uid();
   armFirstEntryLine('sleep',[babyId]);    // same: the timer stops bypass commitEvent entirely
-  state.events.push({id:_sid,babyId,type:'sleep',time:t.start,end});
+  state.events.push(stampAuthor({id:_sid,babyId,type:'sleep',time:t.start,end}));
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry('sleep','logged'); }catch(_ut){}
   delete tt.sleep; persist();
   wwNotYetArm(babyId,_sid);   // Stop is on every tab; hold the promise until she is next on home
@@ -6514,7 +6523,7 @@ function saveSleepCorrect(babyId){
   if(!(end>t.start)){ toast('That is before they fell asleep'); return; }
   if(end>now()){ toast('That is in the future'); return; }
   armFirstEntryLine('sleep',[babyId]);    // and so is the nap somebody forgot to stop
-  state.events.push({id:uid(),babyId,type:'sleep',time:t.start,end});
+  state.events.push(stampAuthor({id:uid(),babyId,type:'sleep',time:t.start,end}));
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry('sleep','logged'); }catch(_ut){}
   delete tt.sleep; persist(); closeSheet(); render(); toast('Nap logged · '+fmtDur(end-t.start));
 }
@@ -9391,9 +9400,11 @@ function importCommit(){
   const plan=importDraft;
   if(!plan||!plan.take||!plan.take.length){ toast('Nothing to bring in'); return; }
   const b=activeBaby(); if(!b){ toast('Add a baby first'); return; }
-  const me=myUid(), at=now(), n=plan.take.length;
+  const at=now(), n=plan.take.length;
   plan.take.forEach(function(ev){
-    state.events.push(Object.assign({},ev,{id:uid(),babyId:b.id,authorId:me,imported:true,importedAt:at}));
+    const c=Object.assign({},ev,{id:uid(),babyId:b.id,imported:true,importedAt:at});
+    delete c.authorId;   // it was always the person importing, never a name inside the file
+    state.events.push(stampAuthor(c));
   });
   importDraft=null;
   persist(); closeSheet(); render();
@@ -16877,7 +16888,7 @@ function setBirthWeight(b, bw){
   // `deleted` is cleared deliberately: typing the number again is her un-deleting it, and leaving
   // the flag set would store a value that nothing on the chart or the report can see.
   if(existing){ existing.weight=bw.weight; existing.wUnit=bw.wUnit; existing.time=at; delete existing.deleted; }
-  else state.events.push({id:uid(), type:'growth', babyId:b.id, time:at, weight:bw.weight, wUnit:bw.wUnit, birthWeight:true, authorId:myUid()});
+  else state.events.push(stampAuthor({id:uid(), type:'growth', babyId:b.id, time:at, weight:bw.weight, wUnit:bw.wUnit, birthWeight:true}));
   // Fill the poster's caption if it is empty, but never rewrite her own wording: somebody who typed
   // "7 lb 8 oz" should not find it turned into "7.5 lb" because the chart prefers one number.
   if(!b.birthWeight) b.birthWeight = bw.weight+' '+bw.wUnit;
@@ -18756,7 +18767,7 @@ function toggleRoutine(id){
   // tick: write a genuine event into the log for this baby only.
   const payload=routinePayload(r);
   const evId=uid();
-  payload.id=evId; payload.babyId=b.id;
+  payload.id=evId; payload.babyId=b.id; stampAuthor(payload);
   /* The fifth write door. RITUAL_TYPES covers feed, sleep and nappy, so a ticked ritual is a real
      entry on the since-row, and for a parent who set her rituals up in the wizard it is very often
      the first one. It pushes straight to state.events, so like the timers it arms its own. */
@@ -18766,14 +18777,15 @@ function toggleRoutine(id){
   persist(); render();
   toast(r.title+' done');
 }
-/* Build the event payload for a routine. authorId is the current user, the person
+/* Build the event payload for a routine. It carries no authorId: toggleRoutine stamps the signed-in uid
+   through stampAuthor (nothing when signed out, never 'local'). The author is the person
    tapping done and so the real logger: only the author or an owner may later edit or
    undo an entry (mirrors the events rule), so stamping the routine's "who usually does
    it" hint here produced an un-tick the server rejected (a zombie event that reappeared
    on sync). The assignee stays a planning hint on the list, not the log author. */
 function routinePayload(r){
   const t=routineEventTime(r);
-  const base={time:t, authorId:myUid(), fromRoutine:true};
+  const base={time:t, fromRoutine:true};
   const ty=routineEvType(r);
   if(ty==='feed') return Object.assign(base,{type:'feed',method:'breast'});
   // A routine nap is a completed entry, not a live timer, so give it an end.

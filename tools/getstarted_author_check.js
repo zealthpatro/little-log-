@@ -17,9 +17,11 @@
  *     made the shared retire gate per-person, which handed the five-row setup checklist back, forever,
  *     to every owner whose partner does the logging, with the tips ticker and the coach mark switched
  *     off behind it. Block 6 is that reproduction.
- *  2. authorId is stamped by the SYNC layer at write time, not by saveDiaper. An offline nappy carries
- *     no author at all, so a strict `e.authorId===myUid()` check leaves a checklist permanently
- *     unfinished. An unstamped entry has to count as mine, which is the rule canEditEvent uses.
+ *  2. Every door stamps the signed-in uid at write time (stampAuthor, widgets Task 1), but an entry made
+ *     signed out, before auth loaded, or by an older build carries no author at all, so a strict
+ *     `e.authorId===myUid()` check leaves a checklist permanently unfinished. An unstamped entry has to
+ *     count as mine, which is the rule canEditEvent uses. (Block 4 asserts the door stamped the new
+ *     nappy; block 7 keeps the unstamped case.)
  *  3. The boot snapshot only fetches the last 120 days, and hydrateFullHistory is skipped whenever the
  *     3.5s failsafe boots first. Without a latch, a joiner who logs and then has a quiet four months
  *     boots back into "Get started" for the whole session. Block 4c is that reproduction.
@@ -357,10 +359,14 @@ const history = (author, n, endedDaysAgo) => {
        on the count, which is the fix restated as its own proof and never called the function. */
     const r = await page.evaluate(() => {
       saveDiaper('wet');
-      return { total: (state.events || []).length, unstamped: (state.events || []).filter((e) => !e.authorId).length, card: renderGetStarted() };
+      const me = window.LL.auth.currentUser.uid;
+      return { total: (state.events || []).length, unstamped: (state.events || []).filter((e) => !e.authorId).length, mine: (state.events || []).filter((e) => e.authorId === me).length, card: renderGetStarted() };
     });
     ok('their nappy is written', r.total === 41, r.total);
-    ok('and the sync layer has not stamped it, which is why an author check has to be lenient', r.unstamped === 1, r.unstamped);
+    /* Since widgets Task 1 the door stamps the signed-in uid at write time (stampAuthor), so the new entry is the
+       joiner's own by stamp. The lenient filter still has to hold for entries made before this and a signed-out one
+       (block 7); renderGetStarted retiring below is what is graded. */
+    ok('and the door stamped it with their own uid (nothing is left unstamped; the lenient check still covers older and signed-out entries, block 7)', r.mine === 1 && r.unstamped === 0, { mine: r.mine, unstamped: r.unstamped });
     ok('renderGetStarted retires on it anyway', r.card === '', r.card.slice(0, 160));
     ok('and the card is gone from the home screen', (await painted()) === null, await painted());
   });
@@ -369,8 +375,8 @@ const history = (author, n, endedDaysAgo) => {
     /* Re-seeded rather than reloaded in place, because a plain reload would boot whatever the last
        save left in little-log-v1 (persist() writes it whenever no family is attached, ?e2e=1
        included), not a state this block chose. This is the state a returning caregiver actually
-       boots into: the family's history plus the one entry of theirs, stamped by the sync layer on
-       the way up. */
+       boots into: the family's history plus the one entry of theirs, stamped with their uid when it
+       was logged. */
     await load(seed({ events: history('uidMama', 40).concat([{ id: 'mine', type: 'diaper', babyId: 'b1', kind: 'wet', time: now - HOUR, authorId: 'uidNana' }]) }));
     await asMember('uidNana', 'caregiver', MAMA, INFO);
     ok('their own stamped entry keeps it retired', (await painted()) === null, await painted());
@@ -412,9 +418,9 @@ const history = (author, n, endedDaysAgo) => {
 
   await block('4d. the latch is proof this person logged HERE, not a guess that follows them around', async () => {
     /* The reproduction, in three parts.
-       authorId is stamped by the sync layer at write time, so every household older than that line
-       is full of entries the OWNER wrote with no author on them at all. The live read counts an
-       unstamped entry as the reader's own on purpose, because an offline nappy has no stamp either
+       Every door stamps the signed-in uid when it writes (stampAuthor), but every household older than
+       that line is full of entries the OWNER wrote with no author on them at all. The live read counts an
+       unstamped entry as the reader's own on purpose, because a signed-out, pre-auth or older-build entry has no stamp either
        and a strict check would leave the row unfinished. That lenience is fine for a guess we make
        again on the next paint. Written down it is not: the first version of this latch put a bare
        tip_gs_logged into a map that is keyed by person and never cleared, so ONE legacy nappy of
@@ -520,8 +526,8 @@ const history = (author, n, endedDaysAgo) => {
   });
 
   await block('7. a signed-out parent is not left with a checklist she can never finish', async () => {
-    /* The events a local-only session writes carry NO authorId, because the stamp is added by the
-       sync layer. Under a strict equality check this parent logs every day for a year and the setup
+    /* The events a local-only session writes carry NO authorId, because the doors stamp only a signed-in
+       uid (signed out, before auth loads, or from an older build, an entry has none). Under a strict equality check this parent logs every day for a year and the setup
        card sits on her home screen forever, muting the tips ticker and the coach mark with it. */
     await load(seed({ events: [{ id: 'e1', type: 'diaper', babyId: 'b1', kind: 'wet', time: now - HOUR }] }));
     const r = await page.evaluate(() => ({ card: renderGetStarted(), stamped: (state.events || []).some((e) => e.authorId) }));
