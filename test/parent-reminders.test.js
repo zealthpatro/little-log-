@@ -281,6 +281,13 @@ const seed = (now, push) => ({
     const n = faq.split(FAQ_LINE).length - 1;
     ok('the FAQ says the same, in the visible answer and the JSON-LD', n === 2, n);
     ok('and no longer promises vaccine visit reminders', !/vaccine visit reminders|visit reminders are skipped|Feed, pumping and visit reminders/i.test(faq));
+    /* The whole answer, not one line of it (lane A, 28 Nov): it used to open "Today Cubby shows what is due the
+       moment you open it. Yes." and end "Quiet hours apply.", neither of which says what happens. */
+    const CLOSED = 'Yes, once you turn them on. A medicine dose is the only one on by default. Feed and pumping reminders are yours to choose, and news about a new feature is a separate opt in you can withdraw at any time. Cubby plans them two days ahead each time you open it, so open it every day or two to keep them coming. During quiet hours, tips and news wait until the morning, feed and pumping reminders are skipped unless you let them through, and medicine reminders still come through unless you turn that off.';
+    const jsonld = (faq.match(/"name":"Do reminders work when the app is closed\?","acceptedAnswer":\{"@type":"Answer","text":"([^"]*)"/) || [])[1];
+    const visible = (faq.match(/<dt>Do reminders work when the app is closed\?<\/dt>\s*<dd>([\s\S]*?)<\/dd>/) || [])[1];
+    ok('"Do reminders work when the app is closed?" says what really happens, in the JSON-LD', jsonld === CLOSED, jsonld);
+    ok('and word for word in the visible answer', visible === CLOSED, visible);
   }
 
   ok('no page errors', errs.length === 0, errs);
