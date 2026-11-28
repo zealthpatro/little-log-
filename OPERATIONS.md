@@ -155,9 +155,19 @@ per-second document sweep), not on laptop noise.
    the app stops working. Upgrade to Blaze (pay-as-you-go) early and set a **budget alert**. At 3k subs
    (~$27k MRR) the backend bill (~$50–150/mo) is <1% of revenue — do not migrate for cost.
 2. **Backups.** Blaze unlocks scheduled Firestore exports — turn one on. It's irreplaceable family health data.
-3. **Recommended next build (mine):** lean first-party **error monitoring** — `window.onerror` +
-   `unhandledrejection` → POST to the Worker → a table in the existing `cubby-games` D1 (no new infra). So you
-   *see* breakage across users instead of waiting for a report.
+3. **Built (Nov 2026): first-party web crash reports.** `app/crash.js` (the app page's first script) catches
+   `window.onerror`, `unhandledrejection`, a `<script>` that fails to load, and a boot that reaches no first
+   screen within 20 s of visible time (the watchdog), and beacons one scrubbed report each (5 a load, one per
+   signature) to `POST /api/err`. `worker.js` `recordWebError` re-scrubs it (`workers/crash/core.mjs`: URLs to
+   their path, emails, quoted text, id-like tokens, 6+ digit runs), rate-limits per IP (`ERR_RATE_LIMITER`,
+   fails closed), caps the UTC day (`ERR_DAILY_CAP`, default 1000; `"0"` stops storing) and counts it per
+   signature, hour, build and platform in `cubby-games` (`web_errors`, `web_error_sigs`, `web_errors_total`;
+   30-day retention). No uid, household, entry, email, IP or URL query is stored.
+   **Read it:** `node tools/web_crash_report.js` (top signatures of the last 24 h, NEW marks, a per-build SPIKE
+   flag: newest build over 3x the previous build's reports an hour, from 5 reports) or the admin's **Crashes**
+   check and card. **Gate:** `test/web-crash.test.js` (tree tier `web-crash`, and `web-crash-d1` on workerd's D1).
+   **After a deploy:** run the report; a NEW signature or a SPIKE right after a release is the release's to
+   answer for. Roll back (below) first, investigate second.
 
 ## Portability (cheap insurance, no work now)
 The data layer is abstracted: `index.html` has a `Store` interface and all Firebase lives in
@@ -168,6 +178,7 @@ keeps a future backend swap (e.g. to Cloudflare D1) a contained job rather than 
 - `tools/serve.js` — local static server (:8080)
 - `tools/shot.js` — headless screenshots (the mcp preview tool is broken here; uses the system Chrome)
 - `tools/smoke.js` — app load smoke test
+- `tools/web_crash_report.js` — the web crash reports from D1: top signatures of the last 24 h and a per-build spike flag (`--self-test` needs no credentials)
 - `tools/validate.js` — marketing static validation
 - `tools/uitest.js` — authed-UI harness: dead taps + WCAG contrast in both themes (`?e2e=1`)
 - `tools/perf_check.js` — jitter gate: render/tick budgets on a seeded 4-month history (`?e2e=1`)

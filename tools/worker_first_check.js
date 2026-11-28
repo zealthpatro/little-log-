@@ -44,6 +44,9 @@ ok('worker.js names its routes (' + found.length + ')', found.length >= 10, foun
 const r = judge(w, t);
 ok('run_worker_first is set', !r.none);
 ok('every route reaches the Worker', !r.none && r.missing.length === 0, 'missing: ' + r.missing.join(', '));
+/* The web crash reporter (app/crash.js beacons to it). A crash report that the asset layer answers with a 405
+   is a crash nobody sees, so the route is named here, not only found by the pattern above. */
+ok('the web crash reporter /api/err is a route worker.js serves', found.includes('/api/err'), found.join(' '));
 
 if (process.argv.includes('--self-test')) {
   console.log('\nself-test');
@@ -53,6 +56,8 @@ if (process.argv.includes('--self-test')) {
   ok('a route under a listed prefix is covered', covered('/api/health', ['/api/*']) && covered('/g/x', ['/g/*']));
   ok('a bare path is NOT covered by its /* pattern (Cloudflare does not match /g with /g/*)', !covered('/g', ['/g/*']));
   ok('a sibling prefix is not', !covered('/apix', ['/api/*']));
+  const noApi = t.replace(/"\/api\/\*",\s*/, '');
+  ok('dropping /api/* from the list names /api/err as missing', noApi !== t && judge(w, noApi).missing.includes('/api/err'), judge(w, noApi).missing.join(', '));
   const extra = w + "\nif (url.pathname === '/new-route') {}\n";
   ok('a new route added to worker.js without the list goes red', judge(extra, t).missing.includes('/new-route'));
 }

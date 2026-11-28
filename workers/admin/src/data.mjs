@@ -6,6 +6,7 @@
  */
 import { utcDay } from './meter.mjs';
 import { sha256hex } from './log.mjs';
+import { summarize as crashSummarize, hourKey as crashHour } from '../../crash/core.mjs';
 
 const DAY = 86400000;
 export const RANGE_DAYS = { today: 1, '7': 7, '30': 30, '90': 90 };
@@ -112,6 +113,29 @@ export async function remindersCheck(cfg, now) {
     if ((s.failed || 0) > 0 && !(s.sent || 0)) return { state: 'bad', line: 'Not sending · ' + tally };
     return { state: 'ok', line: 'Working · ' + tally };
   } catch (e) { return { state: 'bad', line: 'Not working · could not read the cron record' }; }
+}
+
+/* Crashes: the web crash reports the main Worker stores in cubby-games (worker.js recordWebError, from
+   app/crash.js). Two SELECTs, read only. The verdict is workers/crash/core.mjs summarize(), the same one
+   tools/web_crash_report.js prints. Red only on a spike (the newest build crashing more than 3 times as
+   often as the one before it): a few reports a day are normal for a web app, and a check that is always
+   red is a check nobody reads. No table yet means no report has ever been stored. */
+export async function crashCheck(cfg, now) {
+  if (!cfg.games) return { state: 'off', line: 'Not connected yet', top: [] };
+  let rows, sigs;
+  try {
+    rows = await allRows(cfg.games, 'SELECT sig, hour, build, platform, n, first_at, last_at FROM web_errors WHERE hour >= ?', crashHour(now - 14 * DAY));
+    sigs = await allRows(cfg.games, 'SELECT sig, kind, name, message, file, line, col, route, first_build, n, first_at, last_at FROM web_error_sigs WHERE last_at >= ?', now - DAY);
+  } catch (e) {
+    if (/no such table/i.test(String((e && e.message) || e))) return { state: 'off', line: 'No crash reported yet', top: [] };
+    return { state: 'bad', line: 'Not working · could not read the crash reports', top: [] };
+  }
+  const s = crashSummarize(rows, sigs, now);
+  const kinds = s.top.length + (s.top.length === 1 ? ' kind' : ' kinds');
+  if (s.spike) return { state: 'bad', line: 'Spike · ' + s.newest.build + ' is crashing ' + Math.round(s.newest.rate / Math.max(s.previous.rate, 1e-9)) + ' times as often as ' + s.previous.build, note: s.why, top: s.top };
+  if (!s.total) return { state: 'ok', line: 'None in the last 24 hours', top: [] };
+  const fresh = s.top.filter((x) => x.isNew).length;
+  return { state: 'ok', line: s.total + (s.total === 1 ? ' report' : ' reports') + ' in the last 24 hours, ' + kinds + (fresh ? ', ' + fresh + ' new' : ''), top: s.top };
 }
 
 export function lastMonday(now) {

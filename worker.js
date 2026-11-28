@@ -14,6 +14,7 @@
 */
 
 import { snapshot as funnelSnapshotOf, activity as funnelActivityOf, stepKey, dayKey as funnelDay } from './workers/funnel/core.mjs';
+import { normalize as crashNormalize, signatureInput as crashSignatureInput, frameText as crashFrameText, hourKey as crashHour, SCHEMA as CRASH_SCHEMA, LIMITS as CRASH_LIMITS } from './workers/crash/core.mjs';
 import { ingest as usageIngest, newIsolate as usageNewIsolate, modeOf as usageModeOf, LIMITS as USAGE_LIMITS, runRetention as usageRunRetention, eraseUid as usageEraseUid, eraseHid as usageEraseHid, orphanSweep as usageOrphanSweep, markHidErase as usageMarkHidErase, erasePending as usageErasePending, internalSet as usageInternalSet, ceilingsOf as usageCeilingsOf, takeSlots as usageTakeSlots, retentionSpent as usageRetentionSpent, ceilingKey as usageCeilingKey, MEMBERSHIP_TTL_MS as USAGE_MEMBERSHIP_TTL_MS, PENDING_UID as USAGE_PENDING_UID, ERASE_STEPS_PER_TICK as USAGE_ERASE_STEPS, RETENTION_DAY_EXTRA as USAGE_RETENTION_DAY_EXTRA } from './workers/usage/core.mjs';
 
 const OAUTH_SCOPE = 'https://www.googleapis.com/auth/identitytoolkit';
@@ -3197,6 +3198,82 @@ async function recordStep(request, env) {
 const stepsTotalReadyDbs = new WeakSet();
 let stepsFullDay = '';
 
+/* ---- POST /api/err: the web crash reports (app/crash.js) ----------------------------------------------
+
+   Before this, a JavaScript crash in a family's browser or in the iPhone or Android app's web view was
+   invisible: nobody saw it until a parent wrote in, if she did. The page sends one small report per crash
+   (5 a load at most, one per signature) and this stores a COUNT per signature, hour, build and platform in
+   cubby-games, beside the page and step counters, never in the family Firestore.
+
+   ANONYMOUS BY CONSTRUCTION, and not on the page's word: workers/crash/core.mjs normalize() re-scrubs every
+   string (URLs to their path, email addresses, quoted text, id-like tokens, runs of 6 or more digits) and
+   keeps only the fields it names, so a client that skipped the scrub still cannot land a uid, an email or a
+   household id. No IP, cookie, header or query is stored; the IP keys the limiter and is gone.
+
+   BOUNDED like the other counters (recordPageView, recordStep): same-origin only, 4 KB, a per-IP limiter
+   that fails CLOSED (a lost report costs nothing; telemetry that can be flooded is a lever), and a hard
+   ceiling per UTC day, ERR_DAILY_CAP (default 1000; 0 switches storing off without a deploy of code). A
+   stored report writes 3 rows (the day's total and two WITHOUT ROWID upserts): 3,000 rows at the cap, of the
+   account's 100,000 a day. Retention is 30 days, swept by the day's first stored report. Read by
+   tools/web_crash_report.js and the admin's Crashes section, through core.mjs summarize(). */
+const crashReadyDbs = new WeakSet();
+let crashFullDay = '';
+async function recordWebError(request, env) {
+  const url = new URL(request.url);
+  const origin = request.headers.get('Origin'), referer = request.headers.get('Referer');
+  let same = false;
+  try { same = origin ? new URL(origin).host === url.host : (referer ? new URL(referer).host === url.host : false); } catch (e) { same = false; }
+  if (!same) return json({ error: 'forbidden' }, 403);
+  const db = env.GAMES_DB;
+  const capRaw = parseInt(env.ERR_DAILY_CAP, 10);
+  const cap = Number.isFinite(capRaw) && capRaw >= 0 ? capRaw : CRASH_LIMITS.DAILY_CAP;
+  const day = new Date(Date.now()).toISOString().slice(0, 10);
+  if (!db || cap < 1 || crashFullDay === day) return new Response(null, { status: 204 });
+  const limiter = env.ERR_RATE_LIMITER || env.PAGE_RATE_LIMITER;
+  if (!limiter) return new Response(null, { status: 204 });
+  if (await rateLimited(limiter, 'err:' + clientIpKey(request), 'web_error', { failClosed: true })) return json({ error: 'rate' }, 429);
+  let raw;
+  try { raw = await usageReadCapped(request, CRASH_LIMITS.BODY_BYTES); } catch (e) { return json({ error: 'bad_request' }, 400); }
+  if (raw === null) return json({ error: 'too_large' }, 413);
+  let body;
+  try { body = JSON.parse(raw); } catch (e) { return json({ error: 'bad_request' }, 400); }
+  const n = crashNormalize(body, url.host);
+  if (!n.ok) return json({ error: 'bad_report', reason: n.reason }, 400);
+  const r = n.report;
+  try {
+    if (!crashReadyDbs.has(db)) {
+      await db.batch(CRASH_SCHEMA.map((q) => db.prepare(q)));
+      crashReadyDbs.add(db);
+    }
+    const slot = await db.prepare('INSERT INTO web_errors_total (day, n) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n')
+      .bind(day, cap).first();
+    if (!slot) { crashFullDay = day; console.log('web_errors_cap_reached', day, cap); return new Response(null, { status: 204 }); }
+    const now = Date.now();
+    const sig = (await sha256hex(crashSignatureInput(r))).slice(0, 16);
+    const stack = r.stack.map(crashFrameText).join('\n').slice(0, 1000);
+    await db.batch([
+      db.prepare('INSERT INTO web_errors (sig, hour, build, platform, n, first_at, last_at) VALUES (?, ?, ?, ?, 1, ?, ?) '
+        + 'ON CONFLICT(sig, hour, build, platform) DO UPDATE SET n = n + 1, last_at = excluded.last_at')
+        .bind(sig, crashHour(now), r.build, r.platform, now, now),
+      db.prepare('INSERT INTO web_error_sigs (sig, kind, name, message, file, line, col, stack, route, first_build, n, first_at, last_at) '
+        + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT(sig) DO UPDATE SET n = n + 1, last_at = excluded.last_at, '
+        + 'line = excluded.line, col = excluded.col, stack = excluded.stack, route = excluded.route')
+        .bind(sig, r.kind, r.name, r.message, r.where.file, r.where.line, r.where.col, stack, r.route, r.build, now, now),
+    ]);
+    /* The day's first stored report sweeps what is past retention: one sweep a UTC day for everyone, not
+       one per isolate, because only one request ever gets the day's slot 1. */
+    if (Number(slot.n) === 1) {
+      const old = now - CRASH_LIMITS.RETAIN_DAYS * 86400000;
+      await db.batch([
+        db.prepare('DELETE FROM web_errors WHERE hour < ?').bind(crashHour(old)),
+        db.prepare('DELETE FROM web_error_sigs WHERE last_at < ?').bind(old),
+        db.prepare('DELETE FROM web_errors_total WHERE day < ?').bind(new Date(old).toISOString().slice(0, 10)),
+      ]);
+    }
+  } catch (e) { console.error('web_error_fail', (e && e.message) || String(e)); }
+  return new Response(null, { status: 204 });
+}
+
 /* account.deleted is counted at the moment erasure completes, because erasure removes every record
    that could otherwise prove it happened. Aggregate only. */
 async function countAccountDeleted(env) {
@@ -3659,6 +3736,11 @@ export default {
     if (url.pathname === '/api/usage') {
       if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
       return usageRoute(request, env);
+    }
+    /* Web crash reports from the app (app/crash.js). See recordWebError. */
+    if (url.pathname === '/api/err') {
+      if (request.method !== 'POST') return json({ error: 'method' }, 405);
+      return recordWebError(request, env);
     }
     if (url.pathname === '/api/step') {
       if (request.method !== 'POST') return json({ error: 'method' }, 405);

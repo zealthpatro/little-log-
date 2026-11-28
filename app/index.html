@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<!-- Cubby's own crash reports (first-party, to /api/err, scrubbed of every id). First, so it sees the whole boot. -->
+<script src="crash.js"></script>
 <!-- Campaign attribution: remember utm_* (FIRST touch) for the funnel report. First-party only,
      stored on the user's own record, never sent to any third party. Same snippet as the marketing site. -->
 <script>(function(){try{

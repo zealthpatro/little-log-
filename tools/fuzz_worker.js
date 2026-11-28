@@ -129,7 +129,7 @@ const ROUTES = [
   ['GET', '/api/invite-peek'], ['POST', '/api/send-invite'], ['POST', '/api/step'], ['GET', '/api/canary'],
   ['POST', '/api/signin-code'], ['POST', '/api/signin-verify'], ['POST', '/api/send-signin-link'], ['POST', '/api/newsletter'],
   ['POST', '/api/signin-status'],
-  ['POST', '/api/dose'], ['GET', '/api/health'], ['POST', '/api/account/purge'],
+  ['POST', '/api/dose'], ['GET', '/api/health'], ['POST', '/api/account/purge'], ['POST', '/api/err'],
   ['POST', '/api/game/create'], ['GET', '/api/game/abcd1234'], ['POST', '/api/game/abcd1234/guess'], ['POST', '/api/game/abcd1234/reveal'],
   ['POST', '/api/hub/create'], ['GET', '/api/hub/abcd1234'], ['POST', '/api/hub/abcd1234/game'], ['POST', '/api/hub/abcd1234/guess'],
   ['GET', '/.well-known/apple-app-site-association'], ['GET', '/g/abcd1234'], ['GET', '/__/auth/action'], ['GET', '/'], ['GET', '/app/'],
@@ -222,7 +222,8 @@ function makeEnv(state) {
     GAMES_DB: state.games || (state.games = makeD1(failD1)), NEWSLETTER_DB: state.news || (state.news = makeD1(failD1)),
     SIGNIN_RATE_LIMITER: limiter('signin'), DOSE_RATE_LIMITER: limiter('dose'), GAMES_RATE_LIMITER: limiter('games'),
     NEWSLETTER_RATE_LIMITER: limiter('newsletter'), PAGE_RATE_LIMITER: limiter('page'), STEP_RATE_LIMITER: limiter('step'),
-    SEND_INVITE_DAILY_CAP: '50', GAMES_DAILY_CAP: '200', PAGE_STATS_DAILY_CAP: '200', STEP_STATS_DAILY_CAP: '200',
+    ERR_RATE_LIMITER: limiter('err'),
+    SEND_INVITE_DAILY_CAP: '50', GAMES_DAILY_CAP: '200', PAGE_STATS_DAILY_CAP: '200', STEP_STATS_DAILY_CAP: '200', ERR_DAILY_CAP: '200',
     ASSETS: { fetch: async (req) => {
       const u = new URL(req.url);
       if (u.pathname === '/no/such/page' || /\/x$/.test(u.pathname)) return new Response('<h1>Not found</h1>', { status: 404, headers: { 'content-type': 'text/html' } });

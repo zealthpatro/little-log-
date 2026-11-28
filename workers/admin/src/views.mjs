@@ -200,6 +200,22 @@ ${v.devices && v.newest ? html`<p class="note">${pct(v.onNewest, v.devices)}% of
 </section>`;
 }
 
+/* The web crash reports of the last 24 hours (data.mjs crashCheck), most frequent first. The message and
+   file are the scrubbed text the phone sent (workers/crash/core.mjs), escaped like every value here. */
+const CRASH_PLATFORM = { web: 'Browser', pwa: 'Home screen', ios: 'iPhone app', android: 'Android app' };
+function crashesCard(c, now) {
+  if (!c) return '';
+  if (!c.top || !c.top.length) return waitingCard('Crashes', 'Errors the app hit on families\' phones, the last 24 hours', 'h-crashes', c.line);
+  return html`<section class="card" aria-labelledby="h-crashes">
+<div><h2 id="h-crashes">Crashes</h2><p class="lead">Errors the app hit on families' phones, the last 24 hours, most frequent first. No family is named: every id is taken out on the phone and again by the server.</p></div>
+<div class="scroll"><table class="table-narrow">
+<thead><tr><th scope="col">Times</th><th scope="col">Error</th><th scope="col">Where</th><th scope="col">On</th><th scope="col">Builds</th></tr></thead>
+<tbody>${c.top.slice(0, 8).map((x) => html`<tr><td class="strong">${num(x.n)}${x.isNew ? ' new' : ''}</td><td>${x.name}: ${x.message}</td><td>${x.file || '?'}:${x.line}${x.route ? ' · ' + x.route : ''}</td><td>${Object.keys(x.platforms).map((p) => (CRASH_PLATFORM[p] || 'Other') + ' ' + x.platforms[p]).join(', ')}</td><td>${x.builds.join(' ')}</td></tr>`)}</tbody>
+</table></div>
+${c.note ? html`<p class="note">${c.note}</p>` : ''}
+</section>`;
+}
+
 /* ---------------- Overview, / ---------------- */
 export function overviewPage(m) {
   const n = m.numbers;
@@ -233,6 +249,7 @@ ${check('Saving and sync', savingCheck(u, m.now))}
 ${check('Sign-in codes', m.checks.canary)}
 ${check('Reminders sending', m.checks.reminders)}
 ${check('Weekly report email', m.checks.digest)}
+${m.checks.crashes ? check('Crashes', m.checks.crashes) : ''}
 </section>
 
 <section class="tiles" aria-label="Headline numbers">
@@ -257,6 +274,7 @@ ${n.funnel.map(([label, v]) => html`<div class="funnel"><span class="funnel-labe
 </section>
 </div>
 
+${crashesCard(m.checks.crashes, m.now)}
 ${featuresCard(u, m)}
 <div class="row">
 <div class="grow-3">${timeCard(u)}</div>
