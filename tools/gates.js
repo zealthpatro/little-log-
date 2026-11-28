@@ -327,6 +327,13 @@ TREE.push(
   { name: 'preg-shortcuts', cmd: ['node', 'tools/preg_shortcuts_check.js', 'url'] },   // no pregnancy on the press-and-hold list; a loss empties it; a stale tap opens nothing
   { name: 'widget-wipe-coverage', cmd: ['node', 'tools/widget_wipe_check.js', '--self-test'] },   // ONE wipe from every exit: each exit calls widgetWipe with its reason, every page load and teardown is classified
 );
+/* The native build scripts refuse an argument they do not know (at 0c078f6f a `--test` or a typo fell through
+   to archive, export and TestFlight upload), --test stops before anything signs or uploads, and the previous
+   archive is moved to ~/cubby-work/archives, never deleted (CEO, 29 Nov 2026). Runs temp copies only, with an
+   empty HOME and stubbed build tools; --self-test plants each defect first. */
+TREE.push(
+  { name: 'native-build-scripts', cmd: ['node', 'tools/native_build_scripts_check.js', '--self-test'] },
+);
 /* Did the sign-in email actually go? (P0, 16 Nov 2026: Resend accepted three sends to a new Gmail address and
    none arrived, while the app said "we just emailed you".) A send's sendRef and its one log line (Resend's id,
    never the address), /api/signin-status's coarse answer for every Resend event and every failure, the bound

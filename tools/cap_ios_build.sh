@@ -25,6 +25,9 @@
 #
 # Usage:  bash tools/cap_ios_build.sh            # build + upload to TestFlight
 #         bash tools/cap_ios_build.sh --local    # build + export an IPA locally, no upload
+#         bash tools/cap_ios_build.sh --test     # configure + simulator checks only: no version, archive,
+#                                                # sign or upload, and no App Store key needed
+# Any other argument is refused (exit 2). Before that guard, a typo or a --test fell through to UPLOAD.
 # See docs/plans/2026-07-15-native-wrapper-app-store.md
 set -euo pipefail
 
@@ -35,9 +38,16 @@ ARCHIVE="/tmp/Cubby.xcarchive"
 DD="/tmp/cubby-dd"
 OUT="/tmp/Cubby-export"
 ENTITLEMENTS="ios/App/App/App.entitlements"
-LOCAL=${1:-}
+# The first argument is checked before anything else runs: an argument this script does not know must
+# never fall through to archive, export and upload (tools/native_build_scripts_check.js holds this).
+MODE=${1:-}
+case "$MODE" in ''|--local|--test) ;; *) echo "✖ Unknown argument '$MODE' (use --local or --test)"; exit 2 ;; esac
+LOCAL=$MODE
 
-[ -f "$KEY_PATH" ] || { echo "✖ No API key at $KEY_PATH"; exit 1; }
+# --test stops before anything that signs or uploads, so it needs no App Store key.
+if [ "$MODE" != "--test" ]; then
+  [ -f "$KEY_PATH" ] || { echo "✖ No API key at $KEY_PATH"; exit 1; }
+fi
 
 # The offline fallback page (cap-web/, shown if the phone is offline before the app has ever loaded) is
 # COPIED into the native projects by Capacitor; the build never reads cap-web/ itself. Without this step
@@ -64,13 +74,39 @@ python3 tools/gen_splash.py
 # launch, and stop here unless it is still running with no crash report. set -e makes red fatal.
 bash tools/ios_launch_smoke.sh
 
+# --test ends here: everything below versions, archives, signs and uploads.
+if [ "$MODE" = "--test" ]; then echo "▸ --test: stopping before version, archive, sign and upload"; exit 0; fi
+
 # CalVer: year.ISOweek.release (founder-approved 2026-08-02). A second build in the same week:
 # CUBBY_REL=2 bash tools/cap_ios_build.sh. Apple compares segments numerically, so 2027.4 > 2026.53.
 VER="$(date +%G).$(date +%V | sed 's/^0//').${CUBBY_REL:-1}"
 echo "▸ Version $VER (CalVer year.week.release)"
 
 echo "▸ Archiving (unsigned — see the header for why)…"
-rm -rf "$ARCHIVE" "$OUT"
+# >>> keep-previous-build (tools/native_build_scripts_check.js runs this block on a fake archive)
+# The previous archive and export are never deleted (CEO, 29 Nov 2026): they are the only copy of what
+# was built and uploaded last. Each is moved to ~/cubby-work/archives/<version>(<build>)-<time>, read
+# from the archive's own Info.plist; a plist that cannot be read names it "unknown".
+KEEP_DIR="$HOME/cubby-work/archives"
+if [ -e "$ARCHIVE" ] || [ -e "$OUT" ]; then
+  plist_value() {
+    python3 -I -c 'import plistlib, sys
+try:
+    d = plistlib.load(open(sys.argv[1], "rb")).get("ApplicationProperties") or {}
+    print(d.get(sys.argv[2]) or "")
+except Exception:
+    print("")' "$ARCHIVE/Info.plist" "$1" 2>/dev/null | tr -cd 'A-Za-z0-9._-' || true
+  }
+  SHORT=$(plist_value CFBundleShortVersionString); BUILD=$(plist_value CFBundleVersion)
+  STEM="$KEEP_DIR/${SHORT:-unknown}(${BUILD:-unknown})-$(date +%Y%m%d-%H%M%S)"
+  for DEST in "$STEM.xcarchive" "$STEM.export"; do
+    [ ! -e "$DEST" ] || { echo "✖ $DEST already exists; moving nothing. Wait a second and run again."; exit 1; }
+  done
+  mkdir -p "$KEEP_DIR"
+  if [ -e "$ARCHIVE" ]; then mv "$ARCHIVE" "$STEM.xcarchive"; echo "  ✓ previous archive kept at $STEM.xcarchive"; fi
+  if [ -e "$OUT" ]; then mv "$OUT" "$STEM.export"; echo "  ✓ previous export kept at $STEM.export"; fi
+fi
+# <<< keep-previous-build
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -derivedDataPath "$DD" \
   MARKETING_VERSION="$VER" \
