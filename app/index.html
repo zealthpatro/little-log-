@@ -5412,12 +5412,12 @@ function renderStats(){
     <div class="stat-tiles" id="avgTiles">
       <div class="stat-tile"><div class="n" style="color:var(--feed-ink)">${avgFeed}</div><div class="l">Avg feeds / day</div></div>
       <div class="stat-tile"><div class="n" style="color:var(--sleep-ink)">${avgSleep}h</div><div class="l">Avg sleep / day</div></div>
-      <div class="stat-tile"><div class="n" style="color:var(--diaper-ink)">${avgDia}</div><div class="l">Avg diapers / day</div></div>
+      <div class="stat-tile"><div class="n" style="color:var(--diaper-ink)">${avgDia}</div><div class="l">Avg nappies / day</div></div>
     </div>
     ${avgNote}
     ${barCard('Feeds','Last 7 days',feedData,labels,'feed','')}
     ${barCard('Sleep','Hours per day',sleepData,labels,'sleep','h')}
-    ${barCard('Diapers','Last 7 days',diaperData,labels,'diaper','')}
+    ${barCard('Nappies','Last 7 days',diaperData,labels,'diaper','')}
     ${pumpStatCard(evs)}
     ${renderGrowthSection()}
   </div>`;
@@ -9723,6 +9723,14 @@ function pregWeek(){
 function pregTri(){ return (window.PREG?PREG.tri(pregWeek()):1); }
 function triName(t){ return t===1?'First trimester':(t===2?'Second trimester':'Third trimester'); }
 function pregWeekData(){ const wk=Math.max(4,Math.min(41,pregWeek())); return (window.PREG&&PREG.weeks[wk])||null; }
+/* "about the size of an apple". The article is chosen here and nowhere else: each screen used to type
+   its own "a", so weeks 15, 16 and 28 got the wrong one, on screen and in the calendar file that stays
+   in her calendar for months. Chard takes none. Plain text: callers that build HTML escape it.
+   tools/wording_check.js lists the phrase for every week. */
+function pregSizeLine(size,startsSentence){
+  const article=size==='chard'?'':(/^[aeiou]/i.test(size)?'an ':'a ');
+  return (startsSentence?'About':'about')+' the size of '+article+size;
+}
 function pregDueLabel(){ const p=state.pregnancy; if(!p||!p.dueDate) return ''; return new Date(p.dueDate).toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'}); }
 function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return Math.round((p.dueDate-now())/86400000); }
 function pregCountryKey(c){ c=c||(state.pregnancy&&state.pregnancy.country)||detectCountry(); return (window.PREG&&PREG.antenatal[c])?c:'generic'; }
@@ -10111,7 +10119,7 @@ function openWeeksCalendar(){
          not the -6px the doctor-visit row uses, because there it follows an add-row that carries a
          bottom margin of its own, and here it follows a button with none: the negative pulled the
          footnote up onto the pink. */''}
-    <div class="preg-card"><div class="pc-ico">📅</div><div style="flex:1;min-width:0"><div class="pc-t">Week ${first} · about the size of a ${escapeHtml(d.size)}</div><div class="pc-b">First of ${wks.length}, on ${escapeHtml(new Date(pregWeekStart(first)).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}. Each one shows in the morning, with a link back to Cubby for that week.</div></div></div>
+    <div class="preg-card"><div class="pc-ico">📅</div><div style="flex:1;min-width:0"><div class="pc-t">Week ${first} · ${escapeHtml(pregSizeLine(d.size))}</div><div class="pc-b">First of ${wks.length}, on ${escapeHtml(new Date(pregWeekStart(first)).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}. Each one shows in the morning, with a link back to Cubby for that week.</div></div></div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="exportPregWeeks()">${rec?'Add them again':'Add '+wks.length+' week'+(wks.length===1?'':'s')}</button>
     ${rec?`<div class="sub" style="margin:10px 0 4px">You added these before. Adding them again updates the same entries rather than making new ones.</div>
     <button class="btn-ghost btn-danger" onclick="cancelPregWeeks()">Take these off my calendar</button>`:''}
@@ -10122,7 +10130,7 @@ function pregWeeksIcsText(wks,seq){
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Cubby//Pregnancy//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH'];
   wks.forEach(function(n){
     const s=new Date(pregWeekStart(n)), e=new Date(pregWeekStart(n)+86400000);
-    const w=PREG.weeks[n]||{}, title='Week '+n+(w.size?' · about the size of a '+w.size:'');
+    const w=PREG.weeks[n]||{}, title='Week '+n+(w.size?' · '+pregSizeLine(w.size):'');
     L.push('BEGIN:VEVENT',
       'UID:'+pregWeekUid(n),
       'SEQUENCE:'+seq,
@@ -10432,7 +10440,7 @@ function openWeekDetail(kind){
   let title, body;
   if(kind==='baby'){
     title='Baby this week';
-    body=`<div class="preg-card"><div class="pc-ico">${emoji}</div><div><div class="pc-t">Week ${wk} · about the size of a ${escapeHtml(data.size)}</div><div class="pc-b">${escapeHtml(data.baby)}</div></div></div>`
+    body=`<div class="preg-card"><div class="pc-ico">${emoji}</div><div><div class="pc-t">Week ${wk} · ${escapeHtml(pregSizeLine(data.size))}</div><div class="pc-b">${escapeHtml(data.baby)}</div></div></div>`
       +(na?`<div class="next-appt" onclick="closeSheet();pregGo('care')"><div class="pc-ico" style="background:var(--preg-soft)">📅</div><div class="na-body"><div class="na-t">Next: ${escapeHtml(na.title)}</div><div class="na-s">${na.when?escapeHtml(apptWhenLine(na,wk)):('Around week '+na.week+(na.place?' · '+escapeHtml(na.place):''))}</div></div><span class="chev">${I.chev}</span></div>`:'');
   } else if(kind==='you'){
     title='You this week';
@@ -10440,7 +10448,7 @@ function openWeekDetail(kind){
       +`<div class="preg-card"><div class="pc-ico">💛</div><div><div class="pc-t">Be gentle with yourself</div><div class="pc-b">Every pregnancy feels different. Rest when you can, and trust what your body is telling you.</div></div></div>`
       +`<button class="btn-ghost" onclick="openDangerSigns()" style="color:var(--danger-ink);margin-top:8px">⚠️ Urgent warning signs, when to seek care</button>`;
   } else {
-    title='About the size of a '+data.size;
+    title=pregSizeLine(data.size,true);
     body=`<div style="text-align:center;font-size:60px;line-height:1;margin:4px 0 12px">${emoji}</div>`
       +`<div class="preg-card"><div class="pc-ico">📏</div><div><div class="pc-t">Week ${wk} of about 40 · ${triName(tri)}</div><div class="pc-b">These "size of a..." comparisons are a friendly way to picture how your baby is growing. They are gentle guides, not measurements, and every baby grows at their own pace.</div></div></div>`
       +`<div class="preg-card"><div class="pc-ico">👶</div><div><div class="pc-t">What's developing</div><div class="pc-b">${escapeHtml(data.baby)}</div></div></div>`;
@@ -11224,7 +11232,7 @@ function renderPregMoments(lookBack){
     return `<div class="moment-card">
       ${src?`<img src="${escapeHtml(src)}" alt="Week ${escapeHtml(String(m.week))} scan">`:''}
       <div class="moment-cap">
-        <div class="mc-top"><div class="mc-week">Week ${m.week}</div><div class="mc-size">${size?'🍐 about the size of a '+escapeHtml(size):''}</div></div>
+        <div class="mc-top"><div class="mc-week">Week ${m.week}</div><div class="mc-size">${size?'🍐 '+escapeHtml(pregSizeLine(size)):''}</div></div>
         ${m.note?`<div class="mc-note">${escapeHtml(m.note)}</div>`:''}
         <div class="mc-row"><span class="mc-date">${dayLabel(m.at)}</span>${mine?`<button class="lli-x" onclick="deleteMoment('${hArg(m.id)}')">${I.trash}</button>`:''}</div>
       </div>
@@ -11262,8 +11270,8 @@ function renderAddMoment(){
       ${d.photoData?`<div class="food-preview"><img src="${escapeHtml(d.photoData)}"><button class="rm" onclick="momentDraft.photoData=null;renderAddMoment()">×</button></div>`:`<button class="btn-ghost" style="margin:0" onclick="document.getElementById('momPhoto').click()">${I.camera} Choose a photo</button>`}
       <input type="file" id="momPhoto" accept="image/*" style="display:none" onchange="loadMomentPhoto(this)">
     </div>
-    <div class="field"><label>Week</label><input type="number" id="momWeek" min="1" max="42" value="${escapeHtml(String(d.week))}" oninput="momentDraft.week=this.value;var s=momentSize(this.value);var el=document.getElementById('momSize');if(el)el.textContent=s?('About the size of a '+s+' that week'):''"></div>
-    <div class="csub" id="momSize" style="margin:-6px 0 12px">${size?'About the size of a '+size+' that week':''}</div>
+    <div class="field"><label>Week</label><input type="number" id="momWeek" min="1" max="42" value="${escapeHtml(String(d.week))}" oninput="momentDraft.week=this.value;var s=momentSize(this.value);var el=document.getElementById('momSize');if(el)el.textContent=s?(pregSizeLine(s,true)+' that week'):''"></div>
+    <div class="csub" id="momSize" style="margin:-6px 0 12px">${size?escapeHtml(pregSizeLine(size,true)+' that week'):''}</div>
     <div class="field"><label>Note (optional)</label><input id="momNote" placeholder="e.g. The 20 week scan, waving at us" value="${escapeHtml(d.note)}" oninput="momentDraft.note=this.value"></div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="saveMoment()">Save moment</button>`,'preg');
 }
@@ -12211,7 +12219,7 @@ function renderPregHome(){
   const nn=pregNoNumbers(), al=pregAfterLoss();  // R4: quiet (no-numbers) + pregnancy-after-loss softening
   // No countdown, no filling birth bar (they spike anxiety and break the no-countdowns promise): lead
   // with the qualitative week + baby size. In quiet mode the week number is dropped entirely.
-  const heroLine=data?`${carrier?'You and baby':'Baby'}${nn?'':', week '+wk} · about the size of a ${escapeHtml(data.size)}${(window.PREG&&PREG.sizeEmoji)?' '+PREG.sizeEmoji(data.size):''}`:`${carrier?'You and baby':'Baby'}${nn?'':' · week '+wk}`;
+  const heroLine=data?`${carrier?'You and baby':'Baby'}${nn?'':', week '+wk} · ${escapeHtml(pregSizeLine(data.size))}${(window.PREG&&PREG.sizeEmoji)?' '+PREG.sizeEmoji(data.size):''}`:`${carrier?'You and baby':'Baby'}${nn?'':' · week '+wk}`;
   const p=state.pregnancy;
   /* The third place that seeds the list, and the first one a shared partner reaches, because Home is
      where he lands. Same reason as renderPregLog: seeding is a write to her owner-owned journey doc,
@@ -13763,7 +13771,7 @@ function openKeptMemories(id){
   const momentHtml=m=>{
     const src=photoSrc(m.photoId), size=momentSize(m.week);
     return `<div class="moment-card">${src?`<img src="${escapeHtml(src)}" alt="Week ${escapeHtml(String(m.week))}">`:''}
-      <div class="moment-cap"><div class="mc-top"><div class="mc-week">Week ${m.week}</div><div class="mc-size">${size?'🍐 about the size of a '+escapeHtml(size):''}</div></div>
+      <div class="moment-cap"><div class="mc-top"><div class="mc-week">Week ${m.week}</div><div class="mc-size">${size?'🍐 '+escapeHtml(pregSizeLine(size)):''}</div></div>
       ${m.note?`<div class="mc-note">${escapeHtml(m.note)}</div>`:''}
       <div class="mc-row"><span class="mc-date">${dayLabel(m.at)}</span></div></div></div>`;
   };
@@ -17741,7 +17749,7 @@ function composeShareCard(canvas,maxW){
     ctx.fillStyle=pal.sub; ctx.font=`800 ${Math.round(W*0.028)}px ${NUN}`;
     ctx.fillText(slotLabel(i).toUpperCase()+'  ·  '+dateStr, cx, cTop+capH*0.30);
     // Only logged numbers make the keepsake; an unlogged month shows a soft line, never "0.0".
-    const cols=[[st.feedsPerDay,'feeds / day',+st.feedsPerDay>0],[st.sleepPerDay+'h','sleep / day',+st.sleepPerDay>0],[String(st.diapers),'nappies',st.diapers>0]].filter(c2=>c2[2]);
+    const cols=[[st.feedsPerDay,'feeds / day',+st.feedsPerDay>0],[st.sleepPerDay+'h','sleep / day',+st.sleepPerDay>0],[String(st.diapers),st.diapers===1?'nappy':'nappies',st.diapers>0]].filter(c2=>c2[2]);
     if(cols.length){
       const xs=cols.map((c2,j)=>W*(0.5+(j-(cols.length-1)/2)*0.23));
       cols.forEach((c2,j)=>{
@@ -17803,9 +17811,9 @@ function renderHeatmap(){
   days.forEach(d=>{ byDay[dayKey(d.getTime())]={feed:0,sleepMs:0,diaper:0}; });
   evs.forEach(e=>{ const k=dayKey(e.time); if(!byDay[k])return; if(e.type==='feed')byDay[k].feed++; else if(e.type==='diaper')byDay[k].diaper++; else if(e.type==='sleep'&&e.end)byDay[k].sleepMs+=netSleepMs(e); });
   const rows=[
-    {label:'Feeds',color:'--feed',val:k=>byDay[k].feed, fmt:v=>v+' feeds'},
+    {label:'Feeds',color:'--feed',val:k=>byDay[k].feed, fmt:v=>v+(v===1?' feed':' feeds')},
     {label:'Sleep',color:'--sleep',val:k=>byDay[k].sleepMs/3600000, fmt:v=>v.toFixed(1)+'h sleep'},
-    {label:'Nappies',color:'--diaper',val:k=>byDay[k].diaper, fmt:v=>v+' nappies'}
+    {label:'Nappies',color:'--diaper',val:k=>byDay[k].diaper, fmt:v=>v+(v===1?' nappy':' nappies')}
   ];
   const max={}; rows.forEach((r,i)=>{ max[i]=Math.max(1,...days.map(d=>r.val(dayKey(d.getTime())))); });
   const cell=(r,i,d)=>{ const k=dayKey(d.getTime()); const v=r.val(k); const dl=d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}); const title=dl+' · '+(v>0?r.fmt(v):'nothing logged');
@@ -19271,7 +19279,7 @@ function composeMemoryCard(canvas,month,img){
   y+=190;
   const tiles=[['Avg sleep', st.sleepPerDay+'h', 'per day', '#5E6AA8', +st.sleepPerDay>0],
                ['Feeds', st.feedsPerDay, 'per day', '#E29A3B', +st.feedsPerDay>0],
-               ['Diapers', String(st.diapers), 'this month', '#56A08E', st.diapers>0]].filter(t=>t[4]);
+               [st.diapers===1?'Nappy':'Nappies', String(st.diapers), 'this month', '#56A08E', st.diapers>0]].filter(t=>t[4]);
   if(tiles.length){
     const tw=(W-pad*2-20*(tiles.length-1))/tiles.length;
     tiles.forEach((t,i)=>{
