@@ -249,7 +249,7 @@ planted('pregFruitImg without alt, onerror or guard', fnOk(fnSrc.replace(/alt=""
     ok('kept memories: the size in words, no painting', kept2.art === 0 && /about the size of a pumpkin/.test(kept2.text), JSON.stringify(kept2).slice(0, 200));
     const plantK = await pk.evaluate(async () => {
       const real = openKeptMemories.toString();
-      const src = real.replace("'about the size of a '+escapeHtml(size):''", "'about the size of a '+escapeHtml(size)+pregFruitImg(size,'mc-fruit'):''");
+      const src = real.replace("escapeHtml(pregSizeLine(size)):''", "escapeHtml(pregSizeLine(size))+pregFruitImg(size,'mc-fruit'):''");
       if (src === real) return -1;
       const keep = window.openKeptMemories; window.openKeptMemories = eval('(' + src + ')');
       try { closeSheet(); await new Promise((r) => setTimeout(r, 300)); window.openKeptMemories(); await new Promise((r) => setTimeout(r, 500)); return document.querySelectorAll('#sheet img[src*="fruit-art"]').length; }

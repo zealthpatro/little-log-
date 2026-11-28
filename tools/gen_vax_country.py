@@ -136,7 +136,7 @@ def page(code):
     title = f"Baby Vaccine Schedule 2026{auth_tag}: {m['country']} {iz} Chart | Cubby"
     h1 = f"{m['country']} Baby Vaccine Schedule (2026){auth_tag}: {iz} Chart"
     desc = (f"The {m['authFull'].split('(')[0].strip()} recommended baby vaccine schedule for {m['country']}, "
-            f"from birth to {m['lastAge']}, age by age. Enter your baby's birthday to see your dates, then track them in Cubby with reminders.")
+            f"from birth to {m['lastAge']}, age by age. Enter your baby's birthday to see your dates, then keep track of them in Cubby.")
     lede = f"Every vaccine {m['authFull'].split('(')[0].strip()} recommends for babies, from birth through {m['lastAge']}, age by age."
 
     faq_ld = ",\n".join(
@@ -150,6 +150,7 @@ def page(code):
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/acq.js"></script>
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(desc)}">
 <link rel="canonical" href="{url}">
@@ -159,7 +160,7 @@ def page(code):
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Cubby">
 <meta property="og:title" content="{esc(m['country'])} Baby Vaccine Schedule 2026{esc(auth_tag)}">
-<meta property="og:description" content="{esc('Every shot ' + m['authFull'].split('(')[0].strip() + ' recommends for babies. Track it in Cubby with reminders.')}">
+<meta property="og:description" content="{esc('Every shot ' + m['authFull'].split('(')[0].strip() + ' recommends for babies. See your dates in Cubby.')}">
 <meta property="og:url" content="{url}">
 <meta property="og:image" content="https://little-cubby.com/og/cubby-home.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -211,7 +212,7 @@ def page(code):
 
   <div class="cta">
     <h3>Track this in Cubby</h3>
-    <p>Add your baby once and Cubby keeps the whole schedule with gentle reminders, so you never miss a dose, shared with everyone who cares for your little one.</p>
+    <p>Add your baby once and Cubby keeps the whole schedule with its due dates, shared with everyone who cares for your little one. You can add upcoming visits to your phone's calendar.</p>
     <a class="btn" href="https://little-cubby.com/app/?c={code}">Start free</a>
   </div>
 

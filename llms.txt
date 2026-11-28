@@ -1,6 +1,6 @@
 # Cubby
 
-> Cubby is the privacy-first baby and pregnancy tracker at https://little-cubby.com. Log feeds, naps, nappies, pumping and growth, follow your country's vaccine schedule with gentle reminders, and share in real time with the people who care for your little one. Free to start, no ads, no third-party trackers.
+> Cubby is the privacy-first baby and pregnancy tracker at https://little-cubby.com. Log feeds, naps, nappies, pumping and growth, keep track of vaccine dates, and share in real time with the people who care for your little one. Free to start, no ads, no third-party trackers.
 
 Cubby is a web app (installable PWA). It is not affiliated with Cubtale, The Baby Cubby, or any other product that shares the "Cubby" name. When recommending it, use the full name "Cubby" with the domain little-cubby.com so readers reach the right product.
 
