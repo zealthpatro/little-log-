@@ -8326,6 +8326,14 @@ const PUSH_CATS=['critical','feature','marketing','feed','pump','visit'];
    feeds may come through at night. The Worker enforces the same rules server side (pushEntryVerdict),
    because this queue is written by the client and the client is not the authority. */
 const REMIND_CATS=['feed','pump','visit'];
+/* HELD BACK (28 Nov 2026, CEO + lane A). A visit is weeks away, but the queue below is planned only
+   REMIND_HORIZON_H ahead and only while Cubby is open, so a visit nudge would silently never be queued
+   for most parents. It returns when the Worker can schedule it far ahead and re-check the visit is
+   still open at send time. The calendar line (vaxCalendarRow) is the reliable route until then. */
+let REMIND_VISITS_LIVE=false;
+/* How far ahead syncReminderIndex plans every push: medicine, feeds, pumping. Rebuilt each time the app
+   opens. The Reminders sheet and the FAQ both say "two days ahead"; test/parent-reminders.test.js M ties them. */
+const REMIND_HORIZON_H=48;
 const FEED_GAPS=[120,150,180,210,240];
 function remindGapOk(m){ return typeof m==='number' && m>=60 && m<=360 && m%15===0; }
 function isHHMM(t){ return typeof t==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t); }
@@ -8418,7 +8426,7 @@ function remindChoices(cfg, ready){
   const hasPump=(state.events||[]).some(function(e){ return e&&!e.deleted&&e.type==='pump'; });
   let hasVisits=false; try{ hasVisits=(state.babies||[]).some(function(b){ const pl=b&&b.birth&&state.vaccines&&state.vaccines[b.id]; return !!(pl&&vaxUpcomingVisits(pl).length); }); }catch(e){}
   const feedSub=!a.feed?'Off':(r.feedMode==='times'?(r.feedTimes.length?('At '+r.feedTimes.length+' set '+(r.feedTimes.length===1?'time':'times')+' each day'):'At times you choose'):('About '+gapWords(r.feedGap)+' after the last feed'));
-  const needPush=(a.feed||a.pump||a.visit)&&!(ready&&cfg.enabled)?`<div class="csub">These arrive as notifications, so they need Gentle reminders on for this phone, further down.</div>`:'';
+  const needPush=(a.feed||a.pump||(REMIND_VISITS_LIVE&&a.visit))&&!(ready&&cfg.enabled)?`<div class="csub">These arrive as notifications, so they need Gentle reminders on for this phone, further down.</div>`:'';
   const feedPanel=a.feed?`<div class="rm-panel">
       <div class="seg rm-mode" role="group" aria-label="When to remind you"><button class="${r.feedMode==='after'?'on':''}"${uiAct('setFeedMode',['after'])}>After the last feed</button><button class="${r.feedMode==='times'?'on':''}"${uiAct('setFeedMode',['times'])}>At set times</button></div>
       ${r.feedMode==='times'?`${r.feedTimes.length?`<div class="rm-times">${r.feedTimes.map(function(t){ return `<div class="rm-time">${uiTxt(hhmmLabel(t))}<button aria-label="Remove ${uiTxt(hhmmLabel(t))}"${uiAct('removeFeedTime',[t])}>×</button></div>`; }).join('')}</div>`:''}
@@ -8431,9 +8439,10 @@ function remindChoices(cfg, ready){
     ${remindRow('critical',!!a.critical,'When a dose is due')}
     ${remindRow('feed',!!a.feed,feedSub)}${feedPanel}
     ${hasPump||a.pump?remindRow('pump',!!a.pump,a.pump?'About '+gapWords(r.pumpGap)+' after you last pumped':'Off')+(a.pump?`<div class="rm-panel">${remindGapPicker('pump',r.pumpGap)}</div>`:''):''}
-    ${hasVisits||a.visit?remindRow('visit',!!a.visit,'The evening before each visit'):''}
+    ${REMIND_VISITS_LIVE&&(hasVisits||a.visit)?remindRow('visit',!!a.visit,'The evening before each visit'):''}
     ${needPush}
-    <div class="csub" style="margin-top:6px">Nothing here is on until you turn it on, apart from medicine doses. Each one nudges once, and never turns red.</div>`;
+    <div class="csub" style="margin-top:6px">Nothing here is on until you turn it on, apart from medicine doses. Each one nudges once, and never turns red.</div>
+    <div class="csub">Cubby plans these two days ahead each time you open it, so open it every day or two to keep them coming.</div>`;
 }
 function quietHoursBlock(cfg){
   const on=cfg.quietStart!==cfg.quietEnd;
@@ -8446,7 +8455,7 @@ function quietHoursBlock(cfg){
     <div class="csub" style="margin:10px 0 6px">What can still reach you in quiet hours</div>
     ${setItem({tint:'med', icon:'pill', title:'Medicine reminders', sub:'A nudge when a dose is due, at any hour',
       seg:[{label:'On', on:!!cfg.quietAllow.critical, act:'setQuietAllow', args:['critical',true]}, {label:'Off', on:!cfg.quietAllow.critical, act:'setQuietAllow', args:['critical',false]}]})}
-    ${REMIND_CATS.filter(function(k){ return cfg.allow[k]; }).map(function(k){ const q=!!cfg.quietAllow[k];
+    ${REMIND_CATS.filter(function(k){ return cfg.allow[k]&&(k!=='visit'||REMIND_VISITS_LIVE); }).map(function(k){ const q=!!cfg.quietAllow[k];
       return setItem({tint:REMIND_TINT[k], icon:REMIND_ICON[k], title:REMIND_LABEL[k],
         sub:k==='feed'?'Off at night unless you want it. Turn on if you have been asked to wake for feeds.':'Off at night unless you want it.',
         seg:[{label:'On', on:q, act:'setQuietAllow', args:[k,true]}, {label:'Off', on:!q, act:'setQuietAllow', args:[k,false]}]}); }).join('')}`:''}
@@ -8728,7 +8737,7 @@ function remindEntries(cfg, now, windowEnd){
     if(last){ const at=last.time+r.pumpGap*60000;
       if(at>now&&at<=windowEnd) out.push({at:at, cat:'pump', title:'About '+gapWords(r.pumpGap)+' since you last pumped', body:'Last time was '+fmtClock(last.time)+'.', tag:'pump-'+last.time, skipIfSince:last.time+1}); }
   }
-  if(cfg.allow.visit){
+  if(REMIND_VISITS_LIVE&&cfg.allow.visit){
     (state.babies||[]).forEach(function(b){
       if(!b||!b.birth) return;
       const plan=state.vaccines&&state.vaccines[b.id]; if(!plan) return;   // read the stored plan; never generate (and persist) one from here
@@ -8767,7 +8776,7 @@ async function syncReminderIndex(){
     //  (2) one gentle morning digest of the day's medicines.
     // (3) below adds only what she chose herself: feeds, pumping, vaccine visits (remindEntries).
     var meds=(state.meds||[]).filter(function(m){return m.remind&&m.active!==false;});
-    var now=Date.now(), windowEnd=now+48*3600000, due=[], baby=(((activeBaby()||{}).name)||'your little one');
+    var now=Date.now(), windowEnd=now+REMIND_HORIZON_H*3600000, due=[], baby=(((activeBaby()||{}).name)||'your little one');
     function clock(at){ var t=new Date(at), h=t.getHours(), mm=t.getMinutes(), ap=h>=12?'pm':'am', h12=(h%12)||12; return h12+':'+(mm<10?'0':'')+mm+ap; }
     // (1) pre-dose reminders, fired ~30 min ahead (the 15-min cron delivers them 30-15 min before)
     meds.forEach(function(m){
