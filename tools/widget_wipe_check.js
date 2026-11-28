@@ -10,7 +10,8 @@
  *   1. exits        each exit function is lifted by name from the source (comments blanked) and must call
  *                   widgetWipe('<its reason>'); a wipe that is never run counts for nothing, so render must run
  *                   widgetCheckLoss and native-bridge must run widgetBridgeWipe.
- *   2. page loads   every location.reload, location.replace and location.assign in app/store-firebase.js,
+ *   2. page loads   every location.reload, location.replace and location.assign, and every assignment to location or
+ *                   location.href (window.location.href = ..., location = ...), in app/store-firebase.js,
  *                   app/index.html and app/native-bridge.js sits in an exit, after its wipe (in joinPendingInvite each
  *                   reload has a wipe of its own), or in a function listed below with the one line that says why it is
  *                   not an exit, and that list's counts are exact: a new one anywhere is red until it is classified.
@@ -43,7 +44,7 @@ const AUTH = 'auth.onAuthStateChanged(async function (user) {';
 const EXITS = [
   { name: 'LL.signOut', file: SF, head: 'window.LL.signOut = async function', reason: 'signout' },
   { name: 'the auth-null answer', file: SF, head: AUTH, line: /^\s*if \(!user\) \{/, reason: 'signout' },
-  { name: 'an account signed in over another', file: SF, head: AUTH, line: /^\s*if \(syncUid && syncUid !== user\.uid\)/, reason: 'switch' },
+  { name: 'an account signed in over another', file: SF, head: AUTH, line: /^\s*if \(\(syncUid && syncUid !== user\.uid\) \|\| \(typeof window\.widgetFamilyNotOf === 'function' && window\.widgetFamilyNotOf\(user\.uid\)\)\)/, reason: 'switch' },
   { name: 'leaveFamily', file: SF, head: 'function leaveFamily(', reason: 'signout' },
   { name: 'showAccessLost', file: SF, head: 'function showAccessLost(', reason: 'accessLost' },
   { name: 'joinPendingInvite', file: SF, head: 'async function joinPendingInvite(', reason: 'switch', perReload: true },
@@ -63,7 +64,13 @@ const LISTED = [
   { file: IDX, head: 'function doLogout(', loads: 1, teardowns: 0,
     why: 'the reload is the fallback for a page whose store never loaded (LL.signOut, which wipes, runs whenever it exists); without the store no household booted, so nothing was ever exported' },
   { file: NB, head: 'function routeUrl(', loads: 1, teardowns: 0,
-    why: 'a sign-in link\'s page load: who is signed in changes only in onAuthStateChanged, where no account wipes \'signout\' and an account over another wipes \'switch\'' },
+    why: 'a sign-in link\'s page load: the fresh page has no syncUid, so its first auth answer wipes \'switch\' when the family key names another account (widgetFamilyNotOf), and \'signout\' when nobody is signed in' },
+  { file: SF, head: 'function showReady(', loads: 1, teardowns: 0,
+    why: 'the invite\'s Email button opens a mailto: link, which hands the address to the mail app and leaves this page, its account and its family where they are' },
+  { file: IDX, head: 'async function startProCheckout(', loads: 1, teardowns: 0,
+    why: 'Pro checkout goes to the payment page and comes back to the same account and family; nobody signs out or switches' },
+  { file: IDX, head: 'async function openProPortal(', loads: 1, teardowns: 0,
+    why: 'the billing portal is the same round trip as checkout: the same account and family when she comes back' },
   { file: SF, head: 'function teardown(', loads: 0, teardowns: 0, calls: ['leaveFamily()'],
     why: 'teardown empties memory through leaveFamily, an exit; every caller of teardown is an exit or listed here' },
 ];
@@ -137,7 +144,8 @@ function codeHits(src, file, re) {
   });
   return hits;
 }
-const LOAD_RE = /\blocation\.(reload|replace|assign)\s*\(/;
+/* A call, or a navigation written as an assignment (location.href = ..., window.location = ...); == and === are reads. */
+const LOAD_RE = /\blocation\.(reload|replace|assign)\s*\(|\blocation(\.href)?\s*=(?!=)/;
 const TEAR_RE = /(?<!function\s)\b(teardown|dropFamilyFromMemory)\(\)/;
 
 function judge() {
@@ -228,6 +236,9 @@ PLANTS.push(
   ['native-bridge no longer runs widgetBridgeWipe()', 'native-bridge runs widgetBridgeWipe()', [[NB, (s) => s.replace('\n  widgetBridgeWipe();\n', '\n')]]],
   ['a new location.reload in householdSeen', 'every location.reload, replace and assign', [inBody(SF, 'function householdSeen(', (b) => b.replace('{', '{ try { location.reload(); } catch (e) {}'))]],
   ['a new location.replace in index.html\'s refCode', 'every location.reload, replace and assign', [inBody(IDX, 'function refCode(', (b) => b.replace('{', '{ location.replace(\'/app/\');'))]],
+  ['a new location.href = in householdSeen', 'every location.reload, replace and assign', [inBody(SF, 'function householdSeen(', (b) => b.replace('{', '{ if (!who) location.href = \'/app/\';'))]],
+  ['a new window.location = in index.html\'s refCode', 'every location.reload, replace and assign', [inBody(IDX, 'function refCode(', (b) => b.replace('{', '{ if (0) window.location = \'/app/\';'))]],
+  ['the account-over-another wipe reads only syncUid (a fresh page after a sign-in link keeps the last family)', 'an account signed in over another is found', [inBody(SF, AUTH, (b) => b.replace(" || (typeof window.widgetFamilyNotOf === 'function' && window.widgetFamilyNotOf(user.uid))", ''))]],
   ['a fourth page load in the listed showInviteMismatch', 'listed counts are exact: function showInviteMismatch(', [inBody(SF, 'function showInviteMismatch(', (b) => b.replace('{', '{ if (!email) location.reload();'))]],
   ['a page load before the wipe in showAccessLost', 'in every other exit the wipe comes before', [inBody(SF, 'function showAccessLost(', (b) => b.replace('accessLostShown = true;', 'accessLostShown = true; if (!hhRef) location.reload();'))]],
   ['a new teardown() in householdSeen', 'every teardown() and dropFamilyFromMemory() call', [inBody(SF, 'function householdSeen(', (b) => b.replace('{', '{ if (!who) teardown();'))]],

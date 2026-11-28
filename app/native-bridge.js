@@ -131,16 +131,21 @@
     },
     clear: function () { return widgetCall('clear', undefined, false); },
   };
-  /* The pre-bridge race (B2). Auth can answer "nobody" before this file runs, and then the auth-null wipe had no
+  /* The pre-bridge race (B2). Auth can answer before this file runs, and then the wipe it ran had no
      window.cubbyWidget to clear with, so the last family stayed on glass. That wipe left the family key set
-     (app/index.html widgetFamilyOnGlass), so: a family may be on glass and nobody is signed in, wipe now, once the
-     binary has said which snapshot version it reads, so the wipe can write the signed-out one after its clear. */
+     (app/index.html widgetFamilyOnGlass) and its reason waiting (widgetWipeDue), so once the binary has said which
+     snapshot version it reads (the signed-out snapshot needs it): nobody signed in wipes 'signout', and any other
+     wipe that came first (an account over another, a lost family) runs its glass half now. */
   function widgetBridgeWipe() {
     try {
       var out = function () { return !!(window.LL && window.LL.authNull === true); };
-      if (!out() || typeof window.widgetFamilyOnGlass !== 'function' || !window.widgetFamilyOnGlass()) return;
+      if (typeof window.widgetFamilyOnGlass !== 'function' || !window.widgetFamilyOnGlass()) return;
       window.cubbyWidget.versions().then(function () {
-        try { if (out() && window.widgetFamilyOnGlass() && typeof window.widgetWipe === 'function') window.widgetWipe('signout'); } catch (e) {}
+        try {
+          if (!window.widgetFamilyOnGlass()) return;
+          if (out() && typeof window.widgetWipe === 'function') window.widgetWipe('signout');
+          else if (typeof window.widgetWipeDue === 'function') window.widgetWipeDue();
+        } catch (e) {}
       });
     } catch (e) {}
   }

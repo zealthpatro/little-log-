@@ -32,7 +32,7 @@ const SELF_TEST = ARGS.includes('--self-test');
 const ROOT_ARG = (ARGS.find((a) => a.startsWith('--root=')) || '').slice(7);
 const ROOT = ROOT_ARG ? path.resolve(ROOT_ARG) : path.join(__dirname, '..');
 const REAL = path.join(__dirname, '..');
-const INPUTS = ['docs/widgets/widget-copy.json', 'workers/shared/since-rules.mjs', 'workers/shared/widget-rules.mjs',
+const INPUTS = ['app/ask-data.json', 'docs/widgets/widget-copy.json', 'workers/shared/since-rules.mjs', 'workers/shared/widget-rules.mjs',
   'app/since-rules.js', 'app/index.html', 'docs/widgets/widget-fixtures.json',
   'native-ios/CubbyWidget/Generated.swift', 'native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt',
   'native-android/app/src/main/res/values/widget_strings.xml', 'DESIGN.md', 'tools/cap_ios_configure.rb'];
@@ -264,9 +264,12 @@ function judge() {
  * plus the medicine names the app itself knows. The app keeps no list of medicines (a parent types her own), so the
  * names are read from app/index.html where it names one: every medName:'...' literal (the routine starters) and the
  * Medicine name field's placeholder (id="mName", "e.g. ..."), with MED_NAMES, the medicines its own medicine code
- * names, each of which must still be in app/index.html. */
+ * names, each of which must still be in app/index.html; MED_NAMES_ASK, the medicines the app's answers name
+ * (app/ask-data.json), each of which must still be there; and MED_BRANDS, common brands the app need not name. */
 const DOSE_WORDS = ['dose', 'doses', 'dosage', 'dosing', 'medicine', 'medicines', 'medication', 'medications', 'meds'];
 const MED_NAMES = ['paracetamol', 'ibuprofen', 'Calpol', 'amoxicillin'];
+const MED_NAMES_ASK = ['acetaminophen', 'simethicone', 'Infacol', 'gripe water'];
+const MED_BRANDS = ['Tylenol', 'Motrin', 'Nurofen', 'Advil'];
 function appMedicineNames(html) {
   const lit = []; let m; const re = /\bmedName:\s*'([^'\\]+)'/g;
   while ((m = re.exec(html))) lit.push(m[1]);
@@ -280,7 +283,10 @@ function doseWording() {
   ok('the app\'s medicine names are found: medName literals in app/index.html and the Medicine name placeholder', found.lit.length > 0 && !!found.ph, found);
   const lost = MED_NAMES.filter((n) => !new RegExp('\\b' + n + '\\b', 'i').test(html));
   ok('every MED_NAMES medicine is one app/index.html names', !lost.length, lost);
-  const terms = DOSE_WORDS.concat(MED_NAMES, found.lit, found.ph ? [found.ph] : []);
+  let ask = ''; try { ask = rd('app/ask-data.json'); } catch (e) { /* red below */ }
+  const lostAsk = MED_NAMES_ASK.filter((n) => !new RegExp('\\b' + n.replace(/\s+/g, '\\s+') + '\\b', 'i').test(ask));
+  ok('every MED_NAMES_ASK medicine is one app/ask-data.json names', !!ask && !lostAsk.length, ask ? lostAsk : 'app/ask-data.json unreadable');
+  const terms = DOSE_WORDS.concat(MED_NAMES, MED_NAMES_ASK, MED_BRANDS, found.lit, found.ph ? [found.ph] : []);
   const words = terms.map((t) => t.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'));
   const BAN = new RegExp('(?<![A-Za-z])(' + words.join('|') + ')(?![A-Za-z])', 'i');
   const hits = (pairs) => pairs.filter(([, t]) => BAN.test(t)).map(([w, t]) => w + ': ' + JSON.stringify(t.match(BAN)[0]) + ' in ' + JSON.stringify(t.length > 120 ? t.slice(0, 120) + '...' : t));
@@ -506,6 +512,9 @@ PLANTS.push(
   ['D5) the Measure label renamed Meds', 'no dose or medicine wording in QUICK_ACTIONS labels', [edit('app/index.html', (s) => s.replace("label:'Measure',", "label:'Meds',"))]],
   ['D6) the medName literals and the Medicine name placeholder gone', 'the app\'s medicine names are found', [edit('app/index.html', (s) => s.replace(/\bmedName:\s*'/g, 'medName:"').replace('placeholder="e.g. Infant paracetamol"', 'placeholder=""'))]],
   ['D7) amoxicillin no longer named anywhere in app/index.html', 'every MED_NAMES medicine is one app/index.html names', [edit('app/index.html', (s) => s.replace(/amoxicillin/gi, 'antibiotic'))]],
+  ['D8) "gripe water" (a name the app\'s answers know) in a comment of Generated.swift', 'no dose or medicine wording in native-ios/CubbyWidget/Generated.swift', [edit('native-ios/CubbyWidget/Generated.swift', (t) => t + '// gripe water\n')]],
+  ['D9) "Tylenol" (a brand) in Generated.kt', 'no dose or medicine wording in native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt', [edit('native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt', (t) => t + '// Tylenol\n')]],
+  ['D10) simethicone no longer named in app/ask-data.json', 'every MED_NAMES_ASK medicine is one app/ask-data.json names', [edit('app/ask-data.json', (s) => s.replace(/simethicone/gi, 'wind drops'))]],
   ['z2) allowed shapes pass: WCopy references, @string/ labels, NapIntent, NapActionCallback', null, [
     addFile(SW, 'struct V { var body: some View { Text(WCopy.statusLastFeed); Button(action: go) { Label(WCopy.statusLastFeed, systemImage: "x") } } }\nstruct NapIntent: AppIntent { }\n'),
     addFile(KT, 'fun f() { Text(WCopy.statusLastFeed) }\nclass NapActionCallback : ActionCallback { }\n'),

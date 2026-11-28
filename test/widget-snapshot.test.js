@@ -155,7 +155,8 @@ async function sectionBCD(idx) {
           CubbyWidget: {
             versions: () => Promise.resolve(Object.assign({ inPlace: false }, bin)),
             hasWidgets: () => Promise.resolve({ value: true, kinds: { medium: 1, small: 0, lock: 0 } }),
-            setSnapshot: (a) => { Z.log.push({ op: 'set', v: a && a.v, json: a && a.json }); return Promise.resolve({ ok: true }); },
+            /* mark: the family key as it stood when the write reached the plugin (C4). */
+            setSnapshot: (a) => { let mark; try { mark = localStorage.getItem('cubby-widget-family'); } catch (e) { mark = 'unreadable'; } Z.log.push({ op: 'set', v: a && a.v, json: a && a.json, mark }); return Promise.resolve({ ok: true }); },
             clear: () => { Z.log.push({ op: 'clear' }); return Promise.resolve({ ok: true }); },
           },
         },
@@ -331,6 +332,38 @@ async function sectionBCD(idx) {
     await page.evaluate(() => { _wsBlocked = false; });
     ok('C3 a block that lands while the export timer is armed: the timer writes nothing', c3t.length === 0, c3t.map((x) => x.op));
 
+    /* C4 (B2): the family key cannot be stored (storage full: the record, the photos and the outboxes share it). A
+       family written anyway would sit on glass unmarked, and the auth-null wipe (the store's own guard, run here as
+       it is written there) would read "no family on glass" and skip it. */
+    const glassFamily = (L) => { let fam = false; L.forEach((x) => { if (x.op === 'clear') fam = false; else if (x.op === 'set') { const st = parse(x.json).state; fam = st === 'ok' || st === 'quiet'; } }); return fam; };
+    ok('C4 the matcher sees a family on glass when one is written after the clear, and none after a clear',
+      glassFamily([{ op: 'clear' }, { op: 'set', json: '{"state":"ok"}' }]) && !glassFamily([{ op: 'set', json: '{"state":"ok"}' }, { op: 'clear' }]));
+    const authNullWipe = () => page.evaluate(() => { if (typeof window.widgetWipe === 'function' && (typeof window.widgetFamilyOnGlass !== 'function' || window.widgetFamilyOnGlass())) window.widgetWipe('signout'); });
+    const refuseKey = (on) => page.evaluate((on) => {
+      if (!window.__zzRealSet) window.__zzRealSet = Storage.prototype.setItem;
+      const real = window.__zzRealSet;
+      Storage.prototype.setItem = on ? function (k, v) { if (k === 'cubby-widget-family') throw new DOMException('full', 'QuotaExceededError'); return real.call(this, k, v); } : real;
+    }, on);
+    await written({ babies: [ROBIN] });
+    await page.evaluate(() => { widgetWipe('switch'); window.LL.hhBooted = (window.LL.hhBooted || 0) + 1; });   // an empty, unmarked glass
+    await reset(); await refuseKey(true);
+    await page.evaluate(() => { addEvent({ type: 'feed', method: 'bottle', amount: 60, time: Date.now() }); render(); });
+    await sleep(750);
+    await authNullWipe();
+    const c4 = await log();
+    await refuseKey(false);
+    ok('C4 the key refused, a paint, then the auth-null wipe: no family is left on glass', !glassFamily(c4), c4.map((x) => x.op + (x.json ? ':' + parse(x.json).state + ':' + x.mark : '')));
+    await reset(); await page.evaluate(() => { window.LL.hhBooted = (window.LL.hhBooted || 0) + 1; addEvent({ type: 'diaper', kind: 'wet', time: Date.now() }); render(); });
+    await sleep(750);
+    const c4b = await sets();
+    ok('C4 the key storable again: the next paint writes, marked with the account\'s uid', c4b.length === 1 && parse(c4b[0].json).state === 'ok' && c4b[0].mark === 'uMum', c4b.map((x) => x.mark));
+    await reset(); await refuseKey(true);
+    await page.evaluate(() => { addEvent({ type: 'feed', method: 'bottle', amount: 70, time: Date.now() }); render(); });
+    await sleep(750);
+    const c4c = await sets();
+    await refuseKey(false);
+    ok('C4 the key already this account\'s: a refused store still lets the write go (nothing new to keep)', c4c.length === 1 && c4c[0].mark === 'uMum', c4c.map((x) => x.mark));
+
     console.log('\nD. every wipe trigger');
     await written({ babies: [], pregnancy: { stage: 'expecting', due: 70, ownerUid: 'uMum' } });
     await reset();
@@ -395,9 +428,13 @@ async function sectionE() {
   const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
   const dlb = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dlb.downloadBehavior(), args: ['--no-sandbox', '--disable-gpu'] });
-  /* One cold launch in a fresh browser context: marked says the family key is on the phone already, hold keeps
-     native-bridge.js back until auth has answered. Returns what reached the plugin and what the page said. */
-  const launch = async (marked, hold) => {
+  /* One cold launch in a fresh browser context: marked says the family key is on the phone already (true is '1',
+     a string is the uid it names), hold keeps native-bridge.js back until auth has answered. user, a uid, is an
+     account Firebase restores from this phone's storage with no network (its reload is refused, so the SDK keeps
+     her): the first auth answer is that account, as on a fresh page after a sign-in link. boom stages a page error,
+     so the collector the last E line reads is seen catching one. Returns what reached the plugin and what the page said. */
+  const API_KEY = (/apiKey:\s*"([^"]+)"/.exec(read('app/firebase-init.js')) || [])[1] || '';
+  const launch = async (marked, hold, user, boom) => {
     const bctx = await browser.createBrowserContext({ downloadBehavior: dlb.downloadBehavior() });
     try {
       const page = await bctx.newPage();
@@ -410,8 +447,14 @@ async function sectionE() {
         if (hold && /\/app\/native-bridge\.js$/.test(u.pathname) && !held) { held = r; return; }
         r.continue();
       });
-      await page.evaluateOnNewDocument((marked) => {
-        try { if (marked) localStorage.setItem('cubby-widget-family', '1'); } catch (e) {}
+      await page.evaluateOnNewDocument((marked, user, key, boom) => {
+        try { if (marked) localStorage.setItem('cubby-widget-family', marked === true ? '1' : marked); } catch (e) {}
+        try {
+          if (user) localStorage.setItem('firebase:authUser:' + key + ':[DEFAULT]', JSON.stringify({ uid: user, email: user + '@example.test',
+            emailVerified: true, isAnonymous: false, providerData: [], createdAt: '1700000000000', lastLoginAt: '1700000000000', apiKey: key, appName: '[DEFAULT]',
+            stsTokenManager: { refreshToken: 'r-' + user, accessToken: 'a-' + user, expirationTime: Date.now() + 3600000 } }));
+        } catch (e) {}
+        if (boom) window.addEventListener('DOMContentLoaded', () => { setTimeout(() => { throw new Error('staged page error'); }, 0); });
         const Z = window.__zz = { L: {}, log: [] };
         window.Capacitor = {
           isNativePlatform: () => true, getPlatform: () => 'ios',
@@ -425,21 +468,23 @@ async function sectionE() {
             },
           },
         };
-      }, marked);
+      }, marked, user || null, API_KEY, !!boom);
       // Not awaited first: with native-bridge.js held, DOMContentLoaded waits for it.
       const nav = page.goto(BASE + '/app/', { waitUntil: 'domcontentloaded', timeout: 40000 }).catch(() => {});
       let race = null;
       if (hold) {
         const t = Date.now();
         while (!held && Date.now() - t < 15000) await sleep(50);
-        await page.waitForFunction(() => !!(window.LL && window.LL.authNull === true), { timeout: 20000 }).catch(() => {});
-        race = await page.evaluate(() => ({ authNull: !!(window.LL && window.LL.authNull === true), bridge: typeof window.cubbyWidget, key: localStorage.getItem('cubby-widget-family') }));
+        await page.waitForFunction((u) => !!(window.LL && (u ? window.LL.authNull === false : window.LL.authNull === true)), { timeout: 20000 }, user || null).catch(() => {});
+        race = await page.evaluate(() => ({ authNull: !!(window.LL && window.LL.authNull === true), answered: !!(window.LL && typeof window.LL.authNull === 'boolean'),
+          uid: (window.LL && window.LL.auth && window.LL.auth.currentUser && window.LL.auth.currentUser.uid) || null, bridge: typeof window.cubbyWidget, key: localStorage.getItem('cubby-widget-family') }));
         if (held) held.continue();
       }
       await nav;
-      await page.waitForFunction(() => !!(window.LL && window.LL.authNull === true) && !!window.cubbyWidget, { timeout: 20000 }).catch(() => {});
+      await page.waitForFunction((u) => !!(window.LL && (u ? window.LL.authNull === false : window.LL.authNull === true)) && !!window.cubbyWidget, { timeout: 20000 }, user || null).catch(() => {});
       await sleep(1500);
-      const out = await page.evaluate(() => ({ log: window.__zz.log.slice(), key: localStorage.getItem('cubby-widget-family'), authNull: !!(window.LL && window.LL.authNull === true) }));
+      const out = await page.evaluate(() => ({ log: window.__zz.log.slice(), key: localStorage.getItem('cubby-widget-family'), authNull: !!(window.LL && window.LL.authNull === true),
+        uid: (window.LL && window.LL.auth && window.LL.auth.currentUser && window.LL.auth.currentUser.uid) || null }));
       return Object.assign(out, { race, held: !!held, errors, offHost });
     } finally { await bctx.close(); }
   };
@@ -459,7 +504,22 @@ async function sectionE() {
     ok('E2 (the plugin was there to call: the bridge asked versions and hasWidgets)', e2.log.some((x) => x.op === 'versions') && e2.log.some((x) => x.op === 'hasWidgets'), ops(e2));
     const e3 = await launch(false, true);
     ok('E3 the same with auth answering before the bridge: no clear and no write', e3.held && !!e3.race && e3.race.authNull && e3.race.bridge === 'undefined' && wrote(e3).length === 0, { race: e3.race, ops: ops(e3) });
-    ok('E no page errors on the three launches', [e1, e2, e3].every((r) => r.errors.length === 0), [e1, e2, e3].map((r) => r.errors.slice(0, 2)));
+    /* E4-E6 (an account over another on a fresh page): a sign-in link for B opened while A is signed in reloads the
+       page (native-bridge routeUrl), so syncUid starts empty and only the family key can say the glass holds A's. */
+    const e4 = await launch('uA', false, 'uB');
+    ok('E4 (staged: the first auth answer is uB, with uA\'s family key on the phone)', e4.uid === 'uB' && !e4.authNull, { uid: e4.uid, authNull: e4.authNull, ops: ops(e4) });
+    ok('E4 uB over uA\'s family on a fresh page: the glass is cleared, and no family is written for want of uB\'s household', e4.log.some((x) => x.op === 'clear')
+      && !e4.log.some((x) => x.op === 'set' && /^(ok|quiet)$/.test(parse(x.json).state)), ops(e4));
+    ok('E4 the family key is gone once the clear has gone', e4.key === null, e4.key);
+    const e5 = await launch('uB', false, 'uB');
+    ok('E5 uB with her own family key: no clear and no write (the switch wipe reads whose, it is not blind)', e5.uid === 'uB' && wrote(e5).length === 0 && e5.key === 'uB', { uid: e5.uid, key: e5.key, ops: ops(e5) });
+    const e6 = await launch('uA', true, 'uB');
+    ok('E6 (staged: uB answered before window.cubbyWidget existed, uA\'s key still on the phone)', e6.held && !!e6.race && e6.race.uid === 'uB' && !e6.race.authNull && e6.race.bridge === 'undefined' && e6.race.key === 'uA', { held: e6.held, race: e6.race });
+    ok('E6 the bridge replays the switch wipe when it arrives: clear, the key gone, no family written', e6.log.some((x) => x.op === 'clear') && e6.key === null
+      && !e6.log.some((x) => x.op === 'set' && /^(ok|quiet)$/.test(parse(x.json).state)), { key: e6.key, ops: ops(e6) });
+    ok('E no page errors on the six launches', [e1, e2, e3, e4, e5, e6].every((r) => r.errors.length === 0), [e1, e2, e3, e4, e5, e6].map((r) => r.errors.slice(0, 2)));
+    const e7 = await launch(false, false, null, true);
+    ok('E7 the page-error collector catches a staged one (so the line above can go red)', e7.errors.some((m) => /staged page error/.test(m)), e7.errors);
   } finally { await browser.close(); }
 }
 

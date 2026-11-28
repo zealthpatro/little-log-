@@ -5655,9 +5655,11 @@
        or the second wipe after LL.signOut's own. */
     window.LL.authNull = !user;
     if (!user) { try { if (typeof window.widgetWipe === 'function' && (typeof window.widgetFamilyOnGlass !== 'function' || window.widgetFamilyOnGlass())) window.widgetWipe('signout'); } catch (e) {} teardown(); showSignIn(''); return; }
-    /* Another account signed in over this one (an email link opened while signed in) never passes through no user:
-       the glass forgets the family she was in before this account's household boots. */
-    if (syncUid && syncUid !== user.uid) { try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {} }
+    /* Another account signed in over this one never passes through no user: the glass forgets the family she was in
+       before this account's household boots. On this page that is syncUid; a sign-in link reloads the page
+       (native-bridge routeUrl), where syncUid starts empty, so the family key says whose family the glass holds
+       (app/index.html widgetFamilyNotOf). */
+    if ((syncUid && syncUid !== user.uid) || (typeof window.widgetFamilyNotOf === 'function' && window.widgetFamilyNotOf(user.uid))) { try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {} }
     signInNote = '';   // said what was left to do; she has signed in to do it
     try { localStorage.setItem('cubby-member', '1'); } catch (e) {}
     try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
