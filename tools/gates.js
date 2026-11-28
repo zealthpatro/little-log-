@@ -91,6 +91,9 @@ const TREE = [
   /* The daily merge train (docs/RELEASE-TRAIN.md): green PRs only, CACHE-only sw.js conflicts settled,
      real conflicts skipped and aborted, CACHE ends above production. Real git in a temp repo. */
   { name: 'train',          cmd: ['node', 'tools/train.js', '--self-test'] },
+  /* Claims the app does not keep (item-by-item sharing, 170 countries, export for everyone). */
+  { name: 'claims-truth',   cmd: ['python3', 'tools/claims_truth_check.py'] },
+  { name: 'claims-truth-red', cmd: ['python3', 'tools/claims_truth_check.py', '--self-test'] },
   /* Clinical lock: a health page's words change only with 2+ clinician sign-offs at the new hash
      (docs/clinical-review/approved.json; reviewer details stay private in $CUBBY_SIGNOFFS) or a 14-day
      safety fix (docs/clinical-review/safety-fixes.json); other pages hold at tools/clinical-lock-baseline.json. */

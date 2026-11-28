@@ -13465,7 +13465,7 @@ function openMaternalPrivacy(){
   const memberName=(u)=>{ const m=info[u]; return (m&&(m.relationship||((m.name||'').split(' ')[0])))||'Member'; };
   let body;
   if(!others.length){
-    body=`<div class="csub">Your health stays private to you. When you invite someone to your circle, you'll be able to choose, item by item, what they can see. Nothing is shared until you say so.</div>`;
+    body=`<div class="csub">Your health stays private to you. When you invite someone to your circle, you'll be able to choose who sees your health logs, care team and trackers. Nothing is shared until you say so.</div>`;
   } else {
     const cards=MAT_SHARE_CATS.map(c=>{
       const shared=(window.LL&&window.LL.matShared&&window.LL.matShared(c.key))||[];
@@ -16657,7 +16657,7 @@ function detectCountry(){
   }catch(e){}
   return 'us';
 }
-/* Vaccines cover the same 170 countries as the pregnancy flow: verified national schedules where we
+/* Vaccines use the pregnancy flow's country list: verified national schedules where we
    have them, the WHO general schedule otherwise (never a US fallback). */
 function vaxCountryKey(c){ c=c||detectCountry(); return VAX_SCHEDULES[c]?c:'who'; }
 function scheduleFor(b){ return (VAX_SCHEDULES[vaxCountryKey(b&&b.country)]||VAX_SCHEDULES.who).list; }
