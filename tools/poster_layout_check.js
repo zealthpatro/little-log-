@@ -40,6 +40,9 @@ const CASES = {
   full: { at: [3, 12], baby: { name: 'Poppy', fullName: 'Poppy Jane Whitfield', birthWeight: '3.4 kg', birthLength: '50 cm', place: 'Rosie Hospital', parents: 'Sam and Alex' } },
   bare: { at: [8, 0], baby: { name: 'Robin' } },
   noTime: { at: [8, 0], baby: { name: 'Robin', birthWeight: '3.4 kg', birthLength: '50 cm' } },
+  // A long full name, with every closing line filled in under it.
+  longName: { at: [3, 12], baby: { name: 'Max', fullName: 'Maximilian Alexander Jeremy Montgomery-Fitzwilliam Peyton-Ypres', birthWeight: '3.4 kg', birthLength: '50 cm',
+    place: 'Rosie Hospital', town: 'Cambridge', headCirc: '35 cm', blood: 'O+', parents: 'Sam and Alex' } },
 };
 const OPTIONAL = ['fullName', 'birthWeight', 'birthLength', 'place', 'town', 'parents', 'headCirc', 'blood', 'sign', 'birthTimeSet'];
 
@@ -131,6 +134,14 @@ const centre = (box) => box.x + box.w / 2;
   console.log('\n2. no line of text is drawn over another');
   for (const key of Object.keys(shots)) ok(key, overlaps(shots[key].texts).length === 0, overlaps(shots[key].texts));
   ok('and the full name is still on the poster', said(shots['full-saved'], 'Poppy Jane Whitfield').length === 1);
+  const MARGIN = 34; // the poster's own inner border
+  const off = [].concat(...Object.keys(shots).map((k) => shots[k].texts.filter((t) => t.x < MARGIN || t.x + t.w > shots[k].W - MARGIN || t.y < MARGIN || t.y + t.h > shots[k].H - MARGIN)
+    .map((t) => [k, t.t, Math.round(t.x), Math.round(t.x + t.w)])));
+  ok('every line of text stays inside the poster, a long full name too', off.length === 0, off);
+  ok('and that long name is drawn whole', said(shots['longName-saved'], CASES.longName.baby.fullName).length === 1);
+  // With the decorations on, the cloud ends 227 units in and the balloons start 975 in.
+  const long = said(shots['longName-saved'], CASES.longName.baby.fullName)[0];
+  ok('and sits between the cloud and the balloons, not across them', !!long && long.x >= 227 && long.x + long.w <= 975, long && [Math.round(long.x), Math.round(long.x + long.w)]);
 
   console.log('\n3. a saved poster has no label without a value');
   const full = shots['full-saved'], bare = shots['bare-saved'], bareP = shots['bare-preview'], noTime = shots['noTime-saved'];

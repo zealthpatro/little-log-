@@ -19680,6 +19680,9 @@ function composePoster(canvas,scale,preview){
   const fullName=b.fullName||'';
   if(fullName && fullName.toLowerCase()!==(b.name||'').toLowerCase()){
     ctx.fillStyle=t.accent; ctx.font=`400 italic ${40*S}px Fraunces, serif`;
+    // A long one shrinks, as the short name does: never off the edge, nor across the cloud and balloons.
+    let fsize=40; const room=W*((posterDeco().cloud||posterDeco().balloons)?0.62:0.84);
+    while(fsize>20 && ctx.measureText(fullName).width>room){ fsize-=2; ctx.font=`400 italic ${fsize*S}px Fraunces, serif`; }
     // Clear the tail of the name above: a fixed 34 units was less than a "y" in a 132px hand.
     y=Math.max(y, nameY+nameDrop+ctx.measureText(fullName).actualBoundingBoxAscent+10*S);
     ctx.fillText(fullName, W/2, y); y+=18*S;
