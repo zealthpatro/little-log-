@@ -2752,6 +2752,7 @@ function exportWidgetSnapshot(){
   if(widgetBlocked() || _wsTimer) return;
   _wsTimer=setTimeout(function(){
     _wsTimer=null;
+    if(widgetBlocked()) return;   /* a block that landed while armed (defence in depth beside the wipe's clearTimeout) */
     var snap=null; try{ snap=window.CubbyWidgetSnapshot.buildWidgetSnapshot(widgetSnapshotCtx()); }catch(e){ return; }
     if(!snap) return;
     var cmp=JSON.stringify(Object.assign({}, snap, {at:0}));

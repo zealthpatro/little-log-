@@ -95,7 +95,7 @@ async function sectionA12(win, idx) {
   ok('A12 an emoji relationship is cut on whole code points', Array.from(W.widgetByLabel('uE', 'uMum', { uE: { relationship: '\u{1F43B}'.repeat(15) } }, {}) || '').length === 12);
   ok('A12 an unknown author: null', L('uNobody') === null, L('uNobody'));
   ok('A12 widgetVersion: the highest both read, else null',
-    W.widgetVersion([1], [1, 2]) === 1 && W.widgetVersion([1, 2], [2, 3]) === 2 && W.widgetVersion([1], [2]) === null && W.widgetVersion([1], null) === null && W.widgetVersion(null, [1]) === null);
+    W.widgetVersion([1], [1, 2]) === 1 && W.widgetVersion([1, 2], [2, 3]) === 2 && W.widgetVersion([1, 2], [1, 2]) === 2 && W.widgetVersion([2, 1], [1, 2]) === 2 && W.widgetVersion([1], [2]) === null && W.widgetVersion([1], null) === null && W.widgetVersion(null, [1]) === null);
 
   const QA = vm.runInNewContext(liftConst(idx, 'QUICK_ACTIONS') + '\nQUICK_ACTIONS', { I: {}, window: {} });
   const QD = vm.runInNewContext('(' + liftConst(idx, 'QUICK_DEFAULTS').replace(/^const QUICK_DEFAULTS=/, '').replace(/;$/, '') + ')');
@@ -161,6 +161,10 @@ async function sectionBCD(idx) {
     await page.setViewport({ width: 390, height: 844 });
     await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
     await page.waitForFunction(() => typeof render === 'function' && typeof state !== 'undefined' && !!window.__cubbyWidgetBinary && !document.getElementById('llAuthOv'), { timeout: 25000 }).catch(() => {});
+
+    /* Before any household boots (?e2e=1 never boots one, and never runs teardown), the count is 0, not undefined. */
+    const hb0 = await page.evaluate(() => (window.LL ? window.LL.hhBooted : 'no LL'));
+    ok('B1 LL.hhBooted is 0, not undefined, until a household boots', hb0 === 0, String(hb0));
 
     /* One household on this page, as the cloud would leave it. window.LL is assigned onto, never replaced. */
     const seed = (o) => page.evaluate((o, rb) => {
@@ -315,6 +319,14 @@ async function sectionBCD(idx) {
     ok('C3 another render writes nothing until LL.hhBooted rises', (await sets()).length === 0, await log());
     await reset(); await page.evaluate(() => { window.LL.hhBooted = (window.LL.hhBooted || 0) + 1; }); await paint();
     ok('C3 once LL.hhBooted rises, the next paint writes again', (await sets()).length === 1 && /Robin/.test((await lastJson()) || ''), await sets());
+    /* Defence in depth: a block that lands while the export timer is armed, with no clearTimeout (the wipe's own
+       barrier), still stops that write. The timer callback asks widgetBlocked() again. */
+    await reset();
+    await page.evaluate(() => { addEvent({ type: 'diaper', kind: 'wet', time: Date.now() }); render(); _wsBlocked = true; _wsBlockAt = (window.LL && window.LL.hhBooted) || 0; });
+    await sleep(750);
+    const c3t = await sets();
+    await page.evaluate(() => { _wsBlocked = false; });
+    ok('C3 a block that lands while the export timer is armed: the timer writes nothing', c3t.length === 0, c3t.map((x) => x.op));
 
     console.log('\nD. every wipe trigger');
     await written({ babies: [], pregnancy: { stage: 'expecting', due: 70, ownerUid: 'uMum' } });
@@ -352,6 +364,11 @@ async function sectionBCD(idx) {
   ok('D LL.signOut wipes first, before the flush', !!so2 && so2.indexOf("widgetWipe('signout')") > 0 && so2.indexOf("widgetWipe('signout')") < so2.indexOf('pushNow'));
   const td = liftStore(STORE, 'function teardown(');
   ok('D teardown resets LL.hhBooted, LL.live and LL.liveAt', !!td && /LL\.hhBooted = 0/.test(td) && /LL\.live = false/.test(td) && /LL\.liveAt = 0/.test(td));
+  /* A sign-out that never went through LL.signOut (a refused token, an account disabled elsewhere, another tab) lands
+     in onAuthStateChanged with no user and runs teardown: the glass must forget the family there too, first. */
+  const oas = liftStore(STORE, 'auth.onAuthStateChanged(async function (user) {');
+  const noUser = oas ? (oas.split('\n').find((l) => /if \(!user\) \{/.test(l)) || '') : '';
+  ok('D onAuthStateChanged with no user calls widgetWipe(\'signout\') before teardown()', noUser.indexOf("widgetWipe('signout')") >= 0 && noUser.indexOf("widgetWipe('signout')") < noUser.indexOf('teardown()'), noUser.trim());
 }
 
 (async () => {

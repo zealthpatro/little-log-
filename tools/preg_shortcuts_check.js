@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 /* PREGNANCY ON THE HOME SCREEN: the press-and-hold list, and what a loss does to it.
  *
- * Spec: docs/plans/2026-11-28-pregnancy-quick-actions-and-widgets.md (branch claude/preg-quick-actions), folded into
- * widgets plan 1 Task 8: these are widgetShortcuts' stage rules and two of widgetWipe's exits. Before the carrier handover
+ * Spec: the pregnancy lane's plan, docs/plans/2026-11-28-pregnancy-quick-actions-and-widgets.md, which lives only on
+ * branch claude/preg-quick-actions (commit b841e71e), not in this tree; folded into widgets plan 1 Task 8: these are widgetShortcuts' stage rules and two of widgetWipe's exits. Before the carrier handover
  * (F4) nothing on the home screen may name a pregnancy, and after a loss nothing may say week or
  * baby again. Three things can break that and none of them is visible by reading index.html:
  *
  * 1. THE LIST. CubbyWidgetSnapshot.widgetShortcuts(ctx) (app/widget-snapshot.js) feeds the native press-and-hold
  *    menu, from the ctx the app itself builds (widgetSnapshotCtx) and a binary that can draw every shortcut key.
  *    An expecting or trying household must get [] (a static Feed, Sleep, Nappy offers her "Log a feed"; a
- *    pregnancy key names her pregnancy to whoever holds the phone). A loss with a living child keeps that
+ *    pregnancy key names her pregnancy to whoever holds the phone), and so must a parent of a living child while
+ *    her new pregnancy is in view (viewingPreg, quickStage 'pregnancy'). A loss with a living child keeps that
  *    child's, the same list a baby's household gets.
  * 2. THE WIPE. endPregnancy must clear the native list BEFORE its sheet closes, and a loss that
  *    arrives from another phone (lossHolding in the synced blob) must clear it on the next paint.
@@ -17,7 +18,10 @@
  *    kick counter. runDeepLink swallows every link during her holding with no living child.
  *
  * Every section has a plant: the same assertions run against a broken copy of the code and must
- * fail, so a green here has been seen red (ways-of-working: a gate must be able to go red).
+ * fail, so a green here has been seen red (ways-of-working: a gate must be able to go red). In section 1 the
+ * broken copy is the served app/widget-snapshot.js with one stage rule cut out, run on the same real ctx.
+ * The base URL must serve THIS tree: app/index.html and app/widget-snapshot.js are compared byte for byte, and a
+ * mismatch fails the gate before anything else runs.
  * Runs the app in local mode (cubby-quick-uid=local), so a PASS attests to index.html, app/widget-snapshot.js and
  * app/native-bridge.js's window.cubbyWidget, not to store-firebase.js, firestore.rules or the native plugin. The
  * wipe's clear() is seen where it really lands: a stand-in Capacitor.Plugins.CubbyWidget behind a native
@@ -30,6 +34,9 @@ const dl = require('./gate_downloads');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = (process.argv[2] || 'http://localhost:8123').replace(/\/$/, '');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
 
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         ' + String(x).slice(0, 240) : '')); } };
@@ -61,7 +68,13 @@ const BIN = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'act
     lossWithChild: Object.assign({}, base, { babies: [ROBIN], activeBabyId: 'b1', lossHolding: { local: { at: now } } }),
     /* The sync race: her lossHolding has reached this phone, the deleted journey has not. */
     lossRace: Object.assign({}, base, { pregnancy: preg('expecting'), lossHolding: { local: { at: now } } }),
+    /* Robin and a new pregnancy: with the pregnancy in view (viewingPreg) the stage is 'pregnancy'; with Robin in view
+       it is hers (addition C's rule follows quickStage, so the list follows the view). */
+    childAndPreg: Object.assign({}, base, { babies: [ROBIN], activeBabyId: 'b1', pregnancy: preg('expecting') }),
+    childAndPregRobinView: Object.assign({}, base, { babies: [ROBIN], activeBabyId: 'b1', pregnancy: preg('expecting') }),
   };
+  /* Run after boot, before the list is read. */
+  const VIEW = { childAndPreg: 'viewingPreg = true; render();', childAndPregRobinView: 'viewingPreg = false; render();' };
 
   /* Seeds go in BEFORE boot (a reload's teardown re-stamps anything written into the old document). */
   const arrive = async (state, qs) => {
@@ -102,34 +115,42 @@ const BIN = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'act
     };
   });
 
-  /* Which checkout answered? */
-  const probe = await arrive(S.baby);
-  const marker = await probe.evaluate(() => !!(window.CubbyWidgetSnapshot && typeof window.CubbyWidgetSnapshot.widgetShortcuts === 'function') && typeof widgetWipe === 'function' && typeof widgetSnapshotCtx === 'function' && !!window.cubbyWidget);
-  console.log(marker
-    ? '\n  [checkout] ' + BASE + ' serves a tree with widgetShortcuts and widgetWipe. Good.'
-    : '\n  [checkout] WARNING: ' + BASE + ' has no widgetShortcuts. This port probably belongs to another checkout.');
-  await probe.close();
+  /* Which checkout answered? Byte for byte this tree's, or nothing below is graded. */
+  const served = async (rel) => { try { const r = await fetch(BASE + '/' + rel); return r.status === 200 ? await r.text() : ''; } catch (e) { return ''; } };
+  const mine = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  const sameTree = (await served('app/index.html')) === mine('app/index.html') && (await served('app/widget-snapshot.js')) === mine('app/widget-snapshot.js');
+  ok('the base URL serves this tree (app/index.html and app/widget-snapshot.js, byte for byte)', sameTree, BASE + ' serves another checkout, or nothing');
+  if (!sameTree) { await browser.close(); console.log('\nFAIL  ' + pass + ' passed, ' + fail + ' failed'); process.exit(1); }
 
   /* ------------------------------------------------------------------ 1. the list */
   console.log('\n1. the press-and-hold list, from the real state of each household');
   /* Robin (13 months, the baby stage): Feed, Sleep, Nappy and the first of her default pick, Measure (plan 1 Task 8). */
   const BABY = ['feed', 'sleep', 'diaper', 'measure'];
-  const EXPECT = { baby: BABY, expecting: [], trying: [], loss: [], lossWithChild: BABY, lossRace: [] };
-  const lists = {};
+  const EXPECT = { baby: BABY, expecting: [], trying: [], loss: [], lossWithChild: BABY, lossRace: [], childAndPreg: [], childAndPregRobinView: BABY };
+  /* The plants: the served app/widget-snapshot.js with one stage rule cut out, loaded beside the real one, run on the
+     same real ctx. Each cut must find its text (checked below), or the plant would be the product itself. */
+  const CUTS = {
+    nostage: ["if (!ctx || ctx.stage === 'pregnancy') return [];", 'if (!ctx) return [];'],
+    nobabies: ['if (!Array.isArray(babies) || !babies.length) return [];', ''],
+  };
+  const lists = {}, cutFound = {};
   for (const k of Object.keys(EXPECT)) {
     const p = await arrive(S[k]);
+    if (VIEW[k]) { await p.evaluate(VIEW[k]); await sleep(300); }
     const ctxOf = 'Object.assign(widgetSnapshotCtx(), { binary: ' + JSON.stringify(BIN) + ' })';
     lists[k] = await p.evaluate('(function(){ try { return window.CubbyWidgetSnapshot.widgetShortcuts(' + ctxOf + '); } catch (e) { return ["threw: " + e.message]; } })()');
-    /* The plant: the static list this replaces, given the same real context. */
-    lists[k + ':planted'] = await p.evaluate('(function(){ try { return (function () { return ["feed", "sleep", "diaper"]; })(' + ctxOf + '); } catch (e) { return ["threw: " + e.message]; } })()');
+    for (const c of Object.keys(CUTS)) {
+      const r = await p.evaluate('(async function(cut){ try { var src = await (await fetch("/app/widget-snapshot.js")).text(); var cutSrc = src.split(cut[0]).join(cut[1]); var root = { CubbySince: window.CubbySince }; new Function("window", "globalThis", "module", cutSrc)(root, root, undefined); return { found: cutSrc !== src, list: root.CubbyWidgetSnapshot.widgetShortcuts(' + ctxOf + ') }; } catch (e) { return { found: false, list: ["threw: " + e.message] }; } })(' + JSON.stringify(CUTS[c]) + ')');
+      lists[k + ':' + c] = r.list; cutFound[c] = (cutFound[c] !== false) && r.found;
+    }
     await p.close();
   }
   const listOk = (k, got) => JSON.stringify(got) === JSON.stringify(EXPECT[k]);
   Object.keys(EXPECT).forEach((k) => ok(k + ' gets ' + JSON.stringify(EXPECT[k]), listOk(k, lists[k]), JSON.stringify(lists[k])));
   ok('no household ever gets a pregnancy key', Object.keys(EXPECT).every((k) => !(lists[k] || []).some((x) => PREG_KEYS.indexOf(x) >= 0)), JSON.stringify(lists));
-  planted('a static Feed, Sleep, Nappy for an expecting household', listOk('expecting', lists['expecting:planted']));
-  planted('a static Feed, Sleep, Nappy for a trying household', listOk('trying', lists['trying:planted']));
-  planted('a static Feed, Sleep, Nappy after a loss with no child', listOk('loss', lists['loss:planted']));
+  ok('the stage rules the plants cut out are still in widgetShortcuts', cutFound.nostage === true && cutFound.nobabies === true, JSON.stringify(cutFound));
+  planted('widgetShortcuts without its pregnancy stage rule, Robin with her pregnancy in view', listOk('childAndPreg', lists['childAndPreg:nostage']));
+  planted('widgetShortcuts without its no-babies rule, after a loss with no child', listOk('loss', lists['loss:nobabies']));
   /* The pregnancy-key matcher must be able to find one: a list that named her kicks. */
   ok('plant caught: a list naming kicks is seen as a pregnancy key', ['kicks', 'feed'].some((x) => PREG_KEYS.indexOf(x) >= 0));
 

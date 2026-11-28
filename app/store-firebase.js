@@ -65,6 +65,8 @@
   var hhRef = null, eventsRef = null, photosRef = null, notesRef = null;
   var booted = false;
   var hhBootSeq = 0;         // household boots on this page; LL.hhBooted takes each new value (plan 1 Task 8)
+  window.LL.hhBooted = 0;    // 0, not undefined, until the first household boot (the export and the wipe read it)
+  var hhFromCache = true;    // the newest household snapshot's metadata.fromCache, so an 'online' event can say live again
   var unsub = [];
   var knownEvents = {};      // id -> JSON of last-synced event (for diffing)
   var serverAuthor = {};     // id -> the authorId the server holds (stripMeta drops it from knownEvents; rules make it immutable)
@@ -1275,7 +1277,7 @@
   function teardown() {
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
     // The widget's flags (plan 1 Task 8): no household is booted or live until the next one boots.
-    window.LL.hhBooted = 0; window.LL.live = false; window.LL.liveAt = 0;
+    window.LL.hhBooted = 0; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
     syncUid = null;
     // Sign-out flushed and waited for the push; nothing of this person's is left in the outbox.
     if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);
@@ -3469,6 +3471,7 @@
     unsub.push(hhRef.onSnapshot({ includeMetadataChanges: true }, function (snap) {
       if (hhRef !== attached || !snap || !snap.metadata) return;
       var fromCache = !!snap.metadata.fromCache;
+      hhFromCache = fromCache;
       window.LL.live = !fromCache && navigator.onLine !== false;
       if (!fromCache) window.LL.liveAt = Date.now();
     }, function () { window.LL.live = false; }));
@@ -3970,6 +3973,8 @@
   };
   // Offline is not live: the widget's `at` stops moving with the clock (plan 1 Task 8).
   window.addEventListener('offline', function () { window.LL.live = false; });
+  /* And back: an OS blip Firestore never noticed sends no snapshot, so live is read again from the last one. */
+  window.addEventListener('online', function () { window.LL.live = !!hhRef && hhFromCache === false; });
 
   /* ---------- maternal sharing API (consumed by the consent UI in index.html) ---------- */
   // Owner = the subject of the pregnancy. Once an ownerUid is assigned, only that uid is owner.
@@ -5637,7 +5642,10 @@
     return;
   }
   auth.onAuthStateChanged(async function (user) {
-    if (!user) { teardown(); showSignIn(''); return; }
+    /* Signed out by anything but LL.signOut (a refused token, an account disabled or deleted elsewhere, another
+       tab): the glass forgets this family first, as LL.signOut's own wipe does (a second wipe after that one only
+       writes signedOut again). */
+    if (!user) { try { if (typeof window.widgetWipe === 'function') window.widgetWipe('signout'); } catch (e) {} teardown(); showSignIn(''); return; }
     signInNote = '';   // said what was left to do; she has signed in to do it
     try { localStorage.setItem('cubby-member', '1'); } catch (e) {}
     try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
