@@ -578,6 +578,11 @@ async function selfTest() {
   const base = stageTree([]);
   const b = await runOn(base.dir);
   fs.rmSync(base.dir, { recursive: true, force: true });
+  /* Each staging is judged by its child's output, so the gate must never end by exiting mid-write (see the end
+     of this file): a queued tail of piped stdout is dropped by an immediate exit. */
+  const EXITS = /process\.exit\(/;
+  if (!EXITS.test(fs.readFileSync(__filename, 'utf8'))) console.log('  ok   the gate ends by exitCode, so a piped run keeps its whole output');
+  else { bad++; console.log('  FAIL the gate calls an immediate exit, which drops the tail of piped output (sections 11 and 12)'); }
   if (b.code === 0) console.log('  ok   an unaltered copy passes, so every red below is the staging\'s');
   else { bad++; console.log('  FAIL an unaltered copy does not pass:\n' + b.out.split('\n').filter((l) => /FAIL|threw/.test(l)).join('\n')); }
 
@@ -587,7 +592,10 @@ async function selfTest() {
     const r = await runOn(t.dir);
     fs.rmSync(t.dir, { recursive: true, force: true });
     const hit = r.out.split('\n').some((l) => l.startsWith('  FAIL ' + expect));
-    return { name, caught: r.code !== 0 && hit, why: r.code === 0 ? 'the gate passed' : 'red, but not for: ' + expect };
+    /* A run whose output stops before its verdict cannot say why it went red; name that, not a wrong reason. */
+    const cut = !/^TRACKING-PLAN: (?:PASS|FAIL)$/m.test(r.out);
+    return { name, caught: r.code !== 0 && hit,
+      why: r.code === 0 ? 'the gate passed' : cut ? 'its output was cut before the verdict line, so its reason cannot be read' : 'red, but not for: ' + expect };
   });
   for (const r of results) {
     if (r.caught) console.log('  ok   caught: ' + r.name);
@@ -608,9 +616,13 @@ async function selfTest() {
   return bad;
 }
 
+/* exitCode, never an immediate exit: stdout to a pipe is written asynchronously once the pipe is full, and
+   an immediate exit drops whatever is still queued. Each self-test staging is run as a child with a pipe,
+   eight at once; on a loaded CI runner (28 Nov 2026, train 202611282300) the tail of a child's output,
+   sections 11 and 12, was lost, and eight stagings read as "red, but not for" their own reason. */
 (async () => {
   let failed = 0;
   if (SELF_TEST) failed += await selfTest();
   failed += await judge();
-  process.exit(failed ? 1 : 0);
-})().catch((e) => { console.error('threw:', e && e.message || e); process.exit(1); });
+  process.exitCode = failed ? 1 : 0;
+})().catch((e) => { console.error('threw:', e && e.message || e); process.exitCode = 1; });

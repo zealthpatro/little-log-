@@ -470,6 +470,46 @@
     "shots/app/trying-getting-ready.webp": "db70de262a081492499b2c9198ae534f1cb453f85639470d1e8bcc5925cecdfe",
     "shots/app/while-you-were-away.webp": "d08f528ea191bab03122e5f6ee5172bba3164b468328251b4d8926c31f447d7b"
    }
+  },
+  {
+   "name": "Week's fruit paintings",
+   "provenance": "ChatGPT painted art: gpt-image-2 paintings of the week's fruit and vegetables (founder, 28 Nov 2026: \"it should be vibrant and better than the emojis\"; samples approved on the Design canvas, the rest anchored to the approved pumpkin; PR #18, 5e97e046). tools/fruit_art.py bakes art-src/fruit/*.png (gitignored) into these 320 px WebPs: it cuts the white ground and makes the contact shadow translucent, nothing is drawn. Shown by pregFruitImg() beside \"about the size of a ...\"; tools/preg_fruit_check.js holds the set.",
+   "files": {
+    "app/fruit-art/apple.webp": "178904be55428bf184dde5962111afef3211b812e219b780d0f9af675ada8e4a",
+    "app/fruit-art/aubergine.webp": "f2abed277f86d204203156f1254f60f6baab8f0ce83cc300d3d76ae26ebee007",
+    "app/fruit-art/avocado.webp": "934e842dc1a66e10ad01949ec408186c8713bd202ce7e45ff4b178c49ce21bb7",
+    "app/fruit-art/banana.webp": "3c3b21567d10e15c4c9de208c27dffc6187750b4eb1f23a101bb528f791cdd93",
+    "app/fruit-art/bell-pepper.webp": "8f3888bbd39a74964d6a3d1678b9bf47b1bb2fae18928eb73bb328d712f4ee28",
+    "app/fruit-art/blueberry.webp": "852b89aaae2f2312df1c73bffcfc42626449479d2d69e39dc21abc7675792c43",
+    "app/fruit-art/butternut-squash.webp": "6f15b0314826c1bb4357a91868bf6b410acf8e00b7131483d4d287aa73e0be29",
+    "app/fruit-art/cabbage.webp": "0c234ca78b051aeae4e5db324baea594ca1efad5c6c55b8f0e24065ba1c963dd",
+    "app/fruit-art/cantaloupe.webp": "4ed578112646bc16b471fb833b7a8969e31bc16b216f333555bfb2d50d587044",
+    "app/fruit-art/carrot.webp": "c637adcd34c90a014d990e7c91864296e3b4372daf14cf6b5b166d39ca71943e",
+    "app/fruit-art/cauliflower.webp": "0deeea976d786b534032988bf09406dc229ee2a6510f2a9c11a5f8531e4f8c91",
+    "app/fruit-art/chard.webp": "d072b50c439b1047a9ec2680a1b060cfbe1a0f3963bdb9928a4024fda6308bc1",
+    "app/fruit-art/cherry.webp": "54bec5782446ba5add5482a96649aeebce1d07a30be3c859e03a53fae599fa65",
+    "app/fruit-art/coconut.webp": "62045decc2925a48691f8acc7bb0c103cd5c31524095a27735fededf46a48ffd",
+    "app/fruit-art/corn-cob.webp": "b994bda4fbee05841b107979507f6fcbf940863793fc4a6de65e3764274fa5c0",
+    "app/fruit-art/fig.webp": "15330866cd557cf43c69962723b87f41906aeb23bbbfb3ee2830ea40d781212e",
+    "app/fruit-art/grapefruit.webp": "197d7970e9069b5651e93d64ad8850256fca27da63156a01c8a4cd81a5816e5f",
+    "app/fruit-art/honeydew-melon.webp": "5c02b4db305fdfc951b65251fe8ef0d2897e59efb342d26bcbee6e2339d4bec5",
+    "app/fruit-art/kumquat.webp": "10b15a7d2a1bedb93cfdaa8a7390044a477ef563939d436b1bdf0ea151814097",
+    "app/fruit-art/leek.webp": "b4c69958410d1e01c1acdf5b22eef51c674a0a3a3346816304eb92a3d170f120",
+    "app/fruit-art/lemon.webp": "9e634eedf510fbb2393a735b5a530c1c65b5fc8d2a9efb83b12e881063dc6c43",
+    "app/fruit-art/lentil.webp": "41afb62ad86f3219c491af1a9d2fb16e8d7d85da4953d6cd6324a2437ec6d6dc",
+    "app/fruit-art/lettuce.webp": "5a3948dd93c5ba0c3a167d7048d34127dadd585a4a1886105946f431810fba68",
+    "app/fruit-art/lime.webp": "999d0bea1f78d8d65346e59f8fd08eb1d451f3ded718839ed4e749b65dcaf5bb",
+    "app/fruit-art/mango.webp": "565be66ae5e7feb80acf3e2c1dc9addd9ae3af5840b9a16465409f7ec056176b",
+    "app/fruit-art/papaya.webp": "2afffbdf49eeb4a0db6fd127ad0b407ac04836bc56f279776bde3d323c5f1d07",
+    "app/fruit-art/pea-pod.webp": "58d3d17fb97cc642071e5359dd9c70afd2ce83faa974d067fbfe2f7041261252",
+    "app/fruit-art/pineapple.webp": "37deaa7a2e2b67e354d0503cbaeb16fd7474f3e97b5e6e1216f2a03fe288c104",
+    "app/fruit-art/pomegranate.webp": "60c872560ec71b5b2c704ef7856e70115a9119ee10e368f246c32942cba413b8",
+    "app/fruit-art/poppy-seed.webp": "a29f8446333e3194db9675a61a22332dca24834016d5f383319974c55849e0dc",
+    "app/fruit-art/pumpkin.webp": "dd127f95f2f6eb36a3c217c30cf52f4e7ed6a2486ae86b17f4275a6e4de5cc10",
+    "app/fruit-art/raspberry.webp": "a2ae184f7fada14de0964fdf0c93ee38a7706431237ee9aa90bc9cb7ee6bc322",
+    "app/fruit-art/sesame-seed.webp": "4c957e78c7aa443c35578b05f8d90780b7201c1269e10fc752123e5e3e7ab6cc",
+    "app/fruit-art/small-watermelon.webp": "29355d0b861761a783002bc31bfcd46637148f85ae9b447614470845eb0c8743"
+   }
   }
  ],
  "inline": [
