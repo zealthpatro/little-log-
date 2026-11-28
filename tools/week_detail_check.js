@@ -10,11 +10,12 @@
  *    that resolves to an official https host; no line names a person ("you", "she"), so carrier and
  *    partner read the same words; no em-dash; no survival line at week 24 (founder, 29 Nov).
  *    Plants: a line with no source, an unofficial source, a line that says "you".
- * 2. Clinician sign-off: the words' sha256 must be in docs/clinical-review/approved.json under
+ * 2. Clinician sign-off: the words' sha256 must be in docs/clinical-review/app-approved.json under
  *    'app-week-detail' with 2+ sign-offs. Until two clinicians sign, this check is RED on purpose: the
  *    words cannot merge unsigned. `node tools/week_detail_check.js --hash` prints the hash to record.
- *    Reviewer names stay private (~/cubby-reports/clinical-signoffs), as for the health pages.
- *    Plants: one changed word must change the hash; a staged approval at the right hash must pass.
+ *    app-approved.json, not approved.json: tools/clinical_lock_check.js refuses any approved.json entry
+ *    that is not a site page. Same shape (slug, sha256, signoffs, date) and the same rule: no reviewer
+ *    details in the public file. Plants: one changed word, one sign-off only, a reviewer name.
  * 3. The sheets in the app, and Home's two week cards that lead into them: the size sheet, "Baby this week" and "You this week" show exactly these
  *    lines, the cravings card from week 5 only, the NHS link for the week, the health caution word for
  *    word, "the baby" on the friendly-size card; her partner reads "How Maya might be feeling".
@@ -108,17 +109,21 @@ if (typeof PREG.detail === 'function') {
 
 /* ---- 2. clinician sign-off -------------------------------------------------------------------- */
 console.log('\n2. clinician sign-off');
-const approvedFile = path.join(ROOT, 'docs', 'clinical-review', 'approved.json');
-const approved = JSON.parse(fs.readFileSync(approvedFile, 'utf8'));
-const signed = (list, hash) => (list.pages || []).some((p) => p.slug === SLUG && p.sha256 === hash && p.signoffs >= 2);
+const approvedFile = path.join(ROOT, 'docs', 'clinical-review', 'app-approved.json');
+const approved = fs.existsSync(approvedFile) ? JSON.parse(fs.readFileSync(approvedFile, 'utf8')) : { entries: [] };
+const signed = (list, hash) => (list.entries || []).some((p) => p.slug === SLUG && p.sha256 === hash && p.signoffs >= 2);
+const KEYS = ['slug', 'sha256', 'signoffs', 'date'];
+const onlyPublic = (list) => (list.entries || []).every((e) => Object.keys(e).every((k) => KEYS.includes(k)));
 if (typeof PREG.detail === 'function') {
   const h = hashOf(PREG);
   console.log('  words hash ' + h);
-  ok('two clinicians have signed these exact words (approved.json, ' + SLUG + ')', signed(approved, h), 'not yet signed: send docs/clinical-review/PACK.md plus the week-detail pack; record with --hash');
+  ok('two clinicians have signed these exact words (app-approved.json, ' + SLUG + ')', signed(approved, h), 'not yet signed: send docs/clinical-review/PACK.md plus the week-detail pack; record with --hash');
+  ok('app-approved.json holds only slug, sha256, signoffs and date: no reviewer details in public', onlyPublic(approved));
+  planted('a reviewer name in the public file', onlyPublic({ entries: [{ slug: SLUG, sha256: h, signoffs: 2, date: '2026-11-29', reviewers: ['Dr A'] }] }));
   const changed = Object.assign({}, PREG, { detail: (w) => { const d = JSON.parse(JSON.stringify(PREG.detail(w))); if (w === 30) d.dev[1].t = d.dev[1].t.replace('focus', 'see'); return d; } });
-  planted('one changed word keeps the old sign-off', hashOf(changed) === h ? true : signed({ pages: [{ slug: SLUG, sha256: h, signoffs: 2 }] }, hashOf(changed)));
-  ok('a staged approval at this hash would pass', signed({ pages: [{ slug: SLUG, sha256: h, signoffs: 2, date: '2026-11-29' }] }, h));
-  planted('one sign-off only', signed({ pages: [{ slug: SLUG, sha256: h, signoffs: 1 }] }, h));
+  planted('one changed word keeps the old sign-off', hashOf(changed) === h ? true : signed({ entries: [{ slug: SLUG, sha256: h, signoffs: 2 }] }, hashOf(changed)));
+  ok('a staged approval at this hash would pass', signed({ entries: [{ slug: SLUG, sha256: h, signoffs: 2, date: '2026-11-29' }] }, h));
+  planted('one sign-off only', signed({ entries: [{ slug: SLUG, sha256: h, signoffs: 1 }] }, h));
 }
 
 (async () => {

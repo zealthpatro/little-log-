@@ -1,0 +1,6 @@
+{
+ "_about": "Clinical sign-offs for words inside the app, not site pages (those are in approved.json, which tools/clinical_lock_check.js holds to pages in scope). Same shape per entry: the slug, the sha256 of the exact words (print it with the gate's --hash), the number of sign-offs and the date. Reviewer details are never here. app-week-detail: tools/week_detail_check.js.",
+ "entries": [
+  {"slug": "app-week-detail", "sha256": "86cd7dad5f66e50fa92d378ee0dd37bf19d73044ce81cf4f57b9e833148cff9f", "signoffs": 2, "date": "2026-11-29"}
+ ]
+}
