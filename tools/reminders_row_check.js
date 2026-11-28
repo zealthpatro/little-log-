@@ -154,8 +154,10 @@ const DAILY_MED = { id: 'm1', babyId: 'b1', name: 'Infant paracetamol', dose: '2
     const mine = s.toggles.filter((t) => /^(Medicine doses|Feeds|Pumping|Vaccine visits)$/.test(t));
     const news = s.toggles.filter((t) => /^(New in Cubby|Offers)$/.test(t));
     const devs = s.toggles.filter((t) => /^(Dose alerts in the app|Gentle reminders|Quiet hours|Medicine reminders)$/.test(t));
-    ok('her reminders: medicine and feeds, and vaccine visits because this baby has visits ahead',
-      ['Medicine doses', 'Feeds', 'Vaccine visits'].every((t) => mine.includes(t)), s.toggles);
+    ok('her reminders: medicine and feeds', ['Medicine doses', 'Feeds'].every((t) => mine.includes(t)), s.toggles);
+    /* Visit nudges are held back (REMIND_VISITS_LIVE, 28 Nov 2026): planned only two days ahead, a visit weeks
+       away would never be queued. This baby has visits ahead, so the row would show if the hold slipped. */
+    ok('vaccine visits are not offered as a push while they are held back, though this baby has visits ahead', !mine.includes('Vaccine visits'), s.toggles);
     ok('pumping is not offered to someone who has never logged a pump', !mine.includes('Pumping'), s.toggles);
     ok('exactly two kinds of news from Cubby', news.length === 2, s.toggles);
     ok('and every row in the sheet is one of those, nothing unaccounted for',
