@@ -331,7 +331,7 @@ TREE.push(
   /* The real .githooks/pre-push, fed git's stdin: main refused up front, no gates on a branch push, and the
      change-needs-test refusal. */
   { name: 'prepush-tier',   cmd: ['node', 'test/prepush-tier.test.js'] },
-  /* One push suite at a time per machine (a kernel flock): a live holder is waited for, a dead one never is. */
+  /* A branch push never waits on the machine lock (a kernel flock job.sh suites hold): a live holder is not waited for. */
   { name: 'push-lock',      cmd: ['node', 'test/push-lock.test.js'] },
   /* CI: a push to main runs only live and the IndexNow ping; a PR runs every required check (test-speed item 1). */
   { name: 'ci-tier',        cmd: ['node', 'tools/ci_tier_check.js', '--self-test'] },

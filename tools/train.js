@@ -133,7 +133,7 @@ function run(go, deps = {}) {
   console.log(`▸ Pushing ${branch} (a branch, never main: main takes merges through a PR with green checks).`);
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k.startsWith('GIT_')) delete env[k];
-  // The pre-push hook runs here (change-needs-test and the push lock; it refuses main, so this is never main).
+  // The pre-push hook runs here (change-needs-test, no machine lock; it refuses main, so this is never main).
   execFileSync('git', ['push', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], { cwd, env, stdio: deps.cwd ? 'pipe' : 'inherit' });
   const body = ['Daily merge train (docs/RELEASE-TRAIN.md), cut from origin/main.', '', `CACHE v${base} → v${v}`, '', 'Riding:']
     .concat(merged.map((m) => `- #${m.number} ${m.title}`))

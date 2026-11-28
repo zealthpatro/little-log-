@@ -122,8 +122,8 @@ function scenario(label, files) {
   git(WT, ['add', 'docs/notes.md']); git(WT, ['commit', '-q', '--no-verify', '-m', 'docs only']);
 
   const before = snapshot(M, WT, BARE);
-  /* CUBBY_PUSH_LOCK: the hook's machine push lock inside this scenario's temp dir, never the real one, which a
-     real push holds while this runs inside it. */
+  /* CUBBY_PUSH_LOCK: where the hook would find the machine push lock, inside this scenario's temp dir, never the
+     real one (a branch push no longer takes it; an older hook graded via PREPUSH_WT_FROM still does). */
   const push = spawnSync('git', ['push', 'origin', 'feature-wt'], { cwd: WT, encoding: 'utf8', timeout: 300000,
     env: Object.assign({}, ENV, { CUBBY_PUSH_LOCK: path.join(T, 'push.flock') }) });
   const out = (push.stdout || '') + (push.stderr || '');
