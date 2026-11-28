@@ -3938,10 +3938,9 @@
   flushOnPageHide(window, document);
 
   /* Removed from the family while this page was open: the household listener's error (startSync) is what puts
-     up the note, and it is the only thing that does. Firestore 10.12.2 was seen to throw INTERNAL ASSERTION
-     FAILED instead of calling it (~/cubby-reports/findings/firestore-internal-assertion-removed-member.md; not
-     reproduced here, test/access-lost-emulator.test.js), which would leave her on a family she can no longer
-     see. So each time she comes back to the page, at most once every half minute, the server is asked once for
+     up the note, and it is the only thing that does. Firestore 10.12.2 was once seen to throw INTERNAL ASSERTION
+     FAILED instead of calling it, on uncommitted code (Nov 2026; never on a committed tree or the SDK as shipped,
+     test/access-lost-emulator.test.js), which would leave her on a family she can no longer see. So each time she comes back to the page, at most once every half minute, the server is asked once for
      the family's record: a refusal from the server (never the cache, never an offline failure) means she is no
      longer in it, the same proof the listener's own path asks for. R6 drops that listener's error and needs this. */
   var memberCheckAt = 0;

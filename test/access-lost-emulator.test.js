@@ -6,10 +6,13 @@
  * memberInfo.<uid> deleted, formerMemberInfo.<uid> written), under Olga's own sign-in. Cara's page must then show
  * #ll-access-lost (showAccessLost), the calm "You're no longer in this family" note, and the SDK must not throw.
  *
- * Reported 28 Nov 2026 by the widgets lane (~/cubby-reports/findings/firestore-internal-assertion-removed-member.md):
- * on 10.12.2 the household listener's error callback never fired and the page threw "INTERNAL ASSERTION FAILED:
- * Unexpected state" four times.
+ * Reported 28 Nov 2026 by the widgets lane: on 10.12.2 the household listener's error callback never fired and the
+ * page threw "INTERNAL ASSERTION FAILED: Unexpected state" four times. That run was on uncommitted code; R to R7
+ * (R7 is its exact staging) and its own blob-sync section re-run on the committed trees never reproduced it.
  *
+ *   M  nobody is removed: a member coming back to the page (Olga, online) sees no note; Cara coming back while the
+ *      check's server read fails as offline, then as a token blip (staged in the SDK), sees none either and keeps
+ *      her family pointer. The return-to-page check must never fire on a doubt.
  *   R  the removal while she is idle on Home
  *   R2 the same, a second removal right after she is re-added and has booted again (a page that has already been
  *      through one removal)
@@ -21,6 +24,12 @@
  *   R6 the failure as reported: the household listener's error never reaches the app (dropped in the SDK on a fresh
  *      page of hers). No note while she stays on the page (so the listener's error is the only path, and it is
  *      gone); she switches away and back, and the note comes up from that return's own check with the server
+ *   R7 the widgets lane's exact staging (Android team, 29 Nov: ~/cubby-reports/findings/
+ *      firestore-internal-assertion-removed-member.md, "Exact staging"): Olga has just signed out through the SDK
+ *      (auth.signOut, not LL.signOut); Cara's page went to about:blank and came back (a reload that boots from the
+ *      persisted cache, resuming its listeners); an admin PATCH with updateMask members.`<uid>` and no fields
+ *      removes only her members key; then an OS 'online' event. Recorded: whether the listener's own path put the
+ *      note up, and every SDK assertion. Required: after she switches away and back, the note is up.
  *
  * SDK_DIR=<dir> serves the four compat bundles from <dir> in place of app/vendor/firebase/10.12.2 (to grade another
  * SDK build on the same test; the server is this checkout's own serve.js either way).
@@ -237,6 +246,43 @@ async function until(fn, ms) {
   ok('Cara boots into Olga\'s family', await booted(C.page, caraUid, hid));
   await sleep(1500); // every listener startSync attaches has had its first answer
   ok('(no note before the removal, and no SDK assertion so far)', !(await noteUp(C.page)) && C.asserts.length === 0, { note: await noteUp(C.page), asserts: C.asserts });
+
+  console.log('M. Nobody is removed: coming back to the page, online and offline, puts up nothing');
+  const flip = (page) => page.evaluate(() => {
+    const set = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); };
+    set('hidden'); set('visible');
+  });
+  const unflip = (page) => page.evaluate(() => { delete document.visibilityState; delete document.hidden; });
+  await flip(O.page);
+  await sleep(3000);
+  ok('M Olga (the owner, online) comes back to the page: no note, and still in her family on the server', !(await noteUp(O.page)) && await hidOf(olgaUid) === hid, { note: await noteUp(O.page), hid: await hidOf(olgaUid) });
+  await unflip(O.page);
+  /* A doubt, not a refusal: the server read fails the way an offline phone or a token blip makes it fail. Staged in
+     the SDK (its get rejects with that code), because the emulated offline mode does not cut Firestore's open
+     connection: a server read made under it resolved in 1 ms. */
+  const doubt = async (page, code) => {
+    await page.evaluate((c) => {
+      const f = window.firebase.firestore, orig = f.DocumentReference.prototype.get;
+      window.__doubtGets = 0;
+      f.DocumentReference.prototype.get = function () {
+        if (/^households\/[^/]+$/.test(this.path || '')) { window.__doubtGets++; return Promise.reject(Object.assign(new Error('staged: ' + c), { code: c })); }
+        return orig.apply(this, arguments);
+      };
+      window.__undoDoubt = () => { f.DocumentReference.prototype.get = orig; };
+    }, code);
+    await flip(page);
+    await sleep(1500);
+    const r = { note: await noteUp(page), gets: await page.evaluate(() => window.__doubtGets) };
+    await page.evaluate(() => window.__undoDoubt());
+    await unflip(page);
+    return r;
+  };
+  const dOff = await doubt(C.page, 'unavailable');
+  ok('M Cara comes back to the page and the check is answered "offline": it asked, and put up no note', dOff.gets >= 1 && !dOff.note, dOff);
+  await sleep(31000); // past the check's half-minute throttle
+  const dTok = await doubt(C.page, 'unauthenticated');
+  ok('M and answered "unauthenticated" (a token blip): no note either', dTok.gets >= 1 && !dTok.note, dTok);
+  ok('M and her pointer still names the family', await hidOf(caraUid) === hid, await hidOf(caraUid));
   const warnsBefore = C.warns.length;
   const r1 = await removeFrom(O, hid, caraUid);
   ok('(Olga\'s removal is taken by the server)', r1 === 'removed', r1);
@@ -373,9 +419,10 @@ async function until(fn, ms) {
     await sleep(1500);
     const how = await removeFrom(O, hid, caraUid);
     ok('(R6: the removal is taken by the server)', how === 'removed', how);
-    await sleep(5000);
+    await until(async () => (await D.page.evaluate(() => window.__hhErrorsDropped)) >= 1, 15000);
+    await sleep(2500); // past the 1.5 s re-check the listener's own path would have made
     const quiet = { note: await noteUp(D.page), dropped: await D.page.evaluate(() => window.__hhErrorsDropped) };
-    ok('(R6: with that error gone, nothing on the page notices while she stays on it: no note after 5 s, the error was swallowed)', !quiet.note && quiet.dropped >= 1, quiet);
+    ok('(R6: with that error gone, nothing on the page notices while she stays on it: no note, the error was swallowed)', !quiet.note && quiet.dropped >= 1, quiet);
     /* She switches to another app and back (the page goes hidden, then visible). */
     await D.page.evaluate(() => {
       const set = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); };
@@ -384,6 +431,38 @@ async function until(fn, ms) {
     const back = await until(() => noteUp(D.page), 8000);
     ok('R6 coming back to the page brings the note up', !!back && /no longer in this family/.test(back), { back });
     ok('R6 with no INTERNAL ASSERTION and nothing thrown', D.asserts.length === 0 && D.errs.length === 0, D.errs.slice(0, 4));
+  }
+
+  console.log('R7. The widgets lane\'s staging: an SDK sign-out on Olga\'s phone, Cara\'s page reloaded, her members key removed');
+  {
+    ok('(R7: Cara is put back into the family)', await addCaregiver(hid, caraUid));
+    const E = await openPhone('cara-r7');
+    await signIn(E.page, 'cara@accesslost.test');
+    ok('R7: Cara boots into Olga\'s family', await booted(E.page, caraUid, hid));
+    await sleep(1500);
+    const oOut = await O.page.evaluate(() => window.LL.auth.signOut().then(() => !window.LL.auth.currentUser));
+    ok('(R7: Olga signs out through the SDK on her own phone)', oOut);
+    await E.page.goto('about:blank');
+    await E.page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
+    ok('R7: Cara opens Cubby again and boots from her phone\'s cache', await booted(E.page, caraUid, hid));
+    const a0 = E.asserts.length;
+    const rm = await fetch(FS_DOCS + 'households/' + hid + '?updateMask.fieldPaths=' + encodeURIComponent('members.`' + caraUid + '`'), { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: {} }) });
+    ok('(R7: only her members key is removed, by an admin write)', rm.status === 200 && !(((await adminGet('households/' + hid)) || {}).members || {})[caraUid], rm.status);
+    const viaListener = await until(() => noteUp(E.page), 15000);
+    const assertsAtRemoval = E.asserts.length - a0;
+    await sleep(500);
+    await E.page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await sleep(1500);
+    const assertsAfterOnline = E.asserts.length - a0 - assertsAtRemoval;
+    console.log('    (R7: the listener\'s own path ' + (viaListener ? 'put the note up' : 'put NOTHING up in 15 s') + '; SDK assertions after the removal ' + assertsAtRemoval + ', after the online event ' + assertsAfterOnline
+      + '; household listen warnings ' + JSON.stringify(E.warns.filter((w) => /household listen/.test(w))) + ')');
+    await E.page.evaluate(() => {
+      const set = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); };
+      set('hidden'); set('visible');
+    });
+    const n = viaListener || await until(() => noteUp(E.page), 8000);
+    ok('R7 the note is up once she has come back to the page, whatever the SDK did', !!n && /no longer in this family/.test(n), { n, asserts: E.asserts.slice(a0, a0 + 4) });
+    ok('R7 and her page throws nothing but the SDK\'s own assertions (recorded above)', E.errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, E.errs.slice(0, 4));
   }
 
   /* ================================================================================================ */
