@@ -2328,7 +2328,10 @@ function addEvent(ev){
 }
 /* ---- multi-baby logging: single child unaffected; 2+ babies can log for one or all ---- */
 let logTargets=null;
-function initTargets(){ logTargets=[state.activeBabyId]; }
+/* A widget or shortcut link names its baby (or Both) BEFORE the sheet opens, and every open calls initTargets, so the
+   link leaves a one-shot list that the next initTargets takes once (applyDeepLinkBaby). Anything else: the active baby. */
+let dlOneShot=null;
+function initTargets(){ if(dlOneShot){ logTargets=dlOneShot.slice(); dlOneShot=null; return; } logTargets=[state.activeBabyId]; }
 function targetSetOne(id){ logTargets=[id]; }
 function targetSetAll(){ logTargets=state.babies.map(b=>b.id); }
 function targetsResolved(){ return (state.babies.length>1 && logTargets && logTargets.length) ? logTargets : [state.activeBabyId]; }
@@ -2724,6 +2727,13 @@ function usageScreen(){ if(state.pregnancy && (viewingPreg || (!state.pregnancy.
    booted and usable. Stage-guarded (a pregnancy action on a baby account just no-ops). Note: on iOS a link
    opens the web app in Safari — Apple won't route external links into an installed home-screen PWA. */
 var _dlRan=false;
+/* The link rules for home-screen widgets and long-press shortcuts (spec 6.5, F10), the ONE copy: app/native-bridge.js
+   calls these too. A baby is an id of 1-64 safe characters or 'both'; from is widget or shortcut; m is a whole month
+   1..600 and becomes a number (openMemoryCard falls back to the baby's own age for anything that is not one).
+   Anything else is dropped silently. */
+function dlBaby(v){ v=(v==null)?'':String(v); return /^[A-Za-z0-9_-]{1,64}$/.test(v)?v:null; }
+function dlFrom(v){ return (v==='widget'||v==='shortcut')?v:null; }
+function dlM(v){ v=(v==null)?'':String(v); if(!/^[1-9][0-9]{0,2}$/.test(v)) return null; var n=Number(v); return n<=600?n:null; }
 function stashDeepLink(){
   try{
     var q=new URLSearchParams(location.search||'');
@@ -2735,10 +2745,11 @@ function stashDeepLink(){
     // invite"; a tokenised link says ?join=<token> and also carries which invite. Both survive the
     // sign-in redirect, and neither contains anything personal.
     if(q.get('join')){ try{ sessionStorage.setItem('cubby-join', String(q.get('join')).slice(0,120)); }catch(e){} }
-    var dl={go:q.get('go'),stage:q.get('stage'),read:q.get('read'),tab:q.get('tab')};
-    if(dl.go||dl.stage||dl.read||dl.tab||q.get('join')){
-      if(dl.go||dl.stage||dl.read||dl.tab) sessionStorage.setItem('cubby-dl', JSON.stringify(dl));
-      ['go','stage','read','tab','join'].forEach(function(k){ q.delete(k); });   // strip ONLY the deep-link keys; keep utm/e2e/etc
+    var dl={go:q.get('go'),stage:q.get('stage'),read:q.get('read'),tab:q.get('tab'),baby:dlBaby(q.get('baby')),from:dlFrom(q.get('from')),m:dlM(q.get('m'))};
+    if(dl.go||dl.stage||dl.read||dl.tab||dl.from||q.get('join')||q.has('baby')||q.has('from')||q.has('m')){
+      // A widget body link (?baby=<id>&from=widget) has no go of its own and still has to survive sign-in.
+      if(dl.go||dl.stage||dl.read||dl.tab||dl.from) sessionStorage.setItem('cubby-dl', JSON.stringify(dl));
+      ['go','stage','read','tab','join','baby','from','m'].forEach(function(k){ q.delete(k); });   // strip ONLY the deep-link keys; keep utm/e2e/etc
       var qs=q.toString();
       try{ history.replaceState({}, '', location.pathname + (qs?('?'+qs):'') + (location.hash||'')); }catch(e){}
     }
@@ -2763,7 +2774,13 @@ function runDeepLink(dl){
   // Swallowed, not queued: maybeRunDeepLink has already cleared the stash, so the intent dies here
   // rather than waiting to ambush her later. She can navigate herself, when she is ready.
   if(typeof myLossHolding==='function' && myLossHolding() && !(state.babies&&state.babies.length)) return;
+  /* A month-day link opens a celebration card. During her holding it opens nothing, even beside a living child (whose
+     feed links still route), and it returns before widget.opened counts it (F10, contract note 18h). */
+  if(dl.go==='monthcard' && typeof myLossHolding==='function' && myLossHolding()) return;
   var hasPreg=!!state.pregnancy, hasBaby=!!(state.babies&&state.babies.length);
+  var from=dlFrom(dl.from);
+  // Usage (D8, first-party): that a widget or shortcut opened the app, and only a coarse class of where to.
+  if(from){ try{ if(window.cubbyTrack) window.cubbyTrack('widget.opened',{from:from,target:dlTargetClass(dl.go)}); }catch(_ut){} }
   if(dl.read){ var fr=_fn('openReadCarousel'); if(fr) fr(dl.read); return; }
   if(dl.stage){
     /* Guarded the same way the expecting branch beside it always was. openPlanningSetup renders its
@@ -2789,6 +2806,14 @@ function runDeepLink(dl){
     var gv=_fn('go'); if(gv) gv(dl.tab);
     return;
   }
+  /* The widget body (contract note 2): no screen of its own. That baby's Home, or Home as it is. Nothing is armed for a
+     later sheet: the one-shot list is disarmed, so Feed opened by hand afterwards is for the active baby only. */
+  if(from && !dl.go){
+    if(dl.baby) applyDeepLinkBaby(dl.baby);
+    dlOneShot=null;
+    go('home');
+    return;
+  }
   if(dl.go){
     if(dl.go==='reads'){ var rr=_fn('openReadingRoom'); if(rr) rr(hasPreg?'preg':(hasBaby?'baby':'planning')); return; }
     // The guide guards itself on loss and on who is holding the phone, so a link can be shared
@@ -2803,15 +2828,90 @@ function runDeepLink(dl){
     // `visit` is here because the appointment .ics written by exportDoctorVisit carries this link in
     // its description. An alert fires the morning before, she taps through from her calendar, and it
     // has to land on the care team and the visit summary rather than a generic home.
-    var BABY_GO={feed:'openFeed',diaper:'openDiaper',sleep:'openSleep',temp:'openTemp',visit:'openDoctor'};
+    // pump, activity, measure and milestone are the widget's and the long-press menu's (spec 6.5, 6.10): without
+    // them a tap on Measure, a default parent's fourth shortcut, landed on Home.
+    var BABY_GO={feed:'openFeed',diaper:'openDiaper',sleep:'openSleep',temp:'openTemp',visit:'openDoctor',
+      pump:'openPump',activity:'openActivity',measure:'openGrowth',milestone:'openCustomMilestone'};
     // Mood is owner-only forever. The deep link must respect the same gate as the home card and
     // quick tiles, or any member could open the "never shared" sheet. Swallowed silently: even a
     // toast here would leak that the record exists.
     if(dl.go==='mood' && typeof pregIsOwner==='function' && !pregIsOwner()) return;
+    // Kicks, contractions and symptoms are her own records too: the same both-owners check as their Quick tiles.
+    if((dl.go==='kicks'||dl.go==='contractions'||dl.go==='symptom') && !quickOwnerOnlyOk()) return;
     if(hasPreg && PREG_GO[dl.go]){ var f1=_fn(PREG_GO[dl.go]); if(f1){ f1(); return; } }
-    if(hasBaby && BABY_GO[dl.go]){ var f2=_fn(BABY_GO[dl.go]); if(f2){ f2(); return; } }
+    /* The month card, as Home's "See it" opens it: the baby first (memCandPhoto reads the active baby), no Pro gate,
+       the month a number. No month, or one outside 1..600: nothing changes and Home stays. */
+    if(dl.go==='monthcard'){
+      var mm=dlM(dl.m);
+      if(hasBaby && mm){ applyDeepLinkBaby(dl.baby); dlOneShot=null; UI_ACTIONS.openMonthCard(mm, memCandPhoto(mm)); return; }
+      go('home'); return;
+    }
+    if(hasBaby && dl.go==='health'){ dlHealth(dl.baby); return; }
+    if(hasBaby && dl.go==='sleepfix'){
+      var st=dlTargets(dl.baby), nap=st.find(function(id){ return !!runningNap(id); });
+      if(nap){ openSleepCorrect(nap); return; }
+      applyDeepLinkBaby(dl.baby); openSleep(); dlOneShot=null; return;
+    }
+    // Say it opens only while it is free to use (Pro or a taste left): a widget never leads to the Pro sheet.
+    if(dl.go==='voice'){
+      var vl=_fn('openVoiceLog');
+      if(hasBaby && vl && (isPro() || tasteLeft('voice')>0)){ applyDeepLinkBaby(dl.baby); vl(); dlOneShot=null; return; }
+      go('home'); return;
+    }
+    if(hasBaby && BABY_GO[dl.go]){ var f2=_fn(BABY_GO[dl.go]); if(f2){ applyDeepLinkBaby(dl.baby); f2(); dlOneShot=null; return; } }
   }
 }
+/* widget.opened's coarse target (workers/usage/core.mjs): never a health, pregnancy or medicine destination. */
+function dlTargetClass(g){
+  if(g==='feed') return 'feed';
+  if(g==='sleep'||g==='sleepfix') return 'sleep';
+  if(g==='diaper') return 'nappy';
+  if(g==='pump'||g==='activity'||g==='measure'||g==='milestone'||g==='voice') return 'other';
+  if(g==='monthcard') return 'moment';
+  return 'none';
+}
+/* The baby a link names (contract note 2, Review Focus 4). A known id: that baby becomes the active one (saved only when
+   it changed) and the next sheet is for her alone. 'both' with exactly two babies: the next sheet is for both. Anything
+   else (an id this family does not have, 'both' with one or three babies, junk): nothing, so the active baby, silently. */
+function applyDeepLinkBaby(baby){
+  dlOneShot=null;
+  var bs=state.babies||[];
+  if(baby==='both'){ if(bs.length===2) dlOneShot=bs.map(function(b){ return b.id; }); return; }
+  var b=baby?bs.find(function(x){ return x.id===baby; }):null;
+  if(!b) return;
+  viewingPreg=false;
+  if(state.activeBabyId!==b.id){ state.activeBabyId=b.id; persist(); }
+  dlOneShot=[b.id];
+}
+/* Who a health or sleepfix link is about: both ids, the one id, or the active baby. */
+function dlTargets(baby){
+  var bs=state.babies||[];
+  if(baby==='both' && bs.length===2) return bs.map(function(b){ return b.id; });
+  if(baby && bs.some(function(b){ return b.id===baby; })) return [baby];
+  return [state.activeBabyId];
+}
+/* Health is kept for one baby at a time. One ill baby among the targets: her illness. Two ill, or two well: ask who.
+   One well: that baby's health view. */
+function dlHealth(baby){
+  var t=dlTargets(baby);
+  var ill=t.filter(function(id){ return (state.illnesses||[]).some(function(i){ return i.babyId===id && !i.endedAt; }); });
+  if(ill.length===1 || t.length===1){
+    var id=ill.length===1?ill[0]:t[0];
+    applyDeepLinkBaby(id); dlOneShot=null;
+    healthTab=ill.length===1?'illness':null;
+    go('health');
+    return;
+  }
+  openWidgetWhoFor('health');
+}
+/* "Who is this for?" (app.whoFor), one button per baby; each runs the same link again for that baby alone. */
+function openWidgetWhoFor(g){
+  var C=window.CubbyWidgetCopy||{};
+  openSheet(`<h2>${escapeHtml(C['app.whoFor']||'')}</h2>${C['app.whoForWhy']?`<div class="sub">${escapeHtml(C['app.whoForWhy'])}</div>`:''}
+    ${(state.babies||[]).map(b=>`<button type="button" class="baby-item" style="width:100%;border:0;font:inherit;font-weight:800;color:inherit;text-align:left;cursor:pointer" data-go="${escapeHtml(String(g))}" data-baby="${escapeHtml(String(b.id))}" onclick="widgetWhoForTap(this)">${escapeHtml(b.name)}</button>`).join('')}`);
+}
+// The go and the id arrive as attribute values, never as script (no id is interpolated into a handler).
+function widgetWhoForTap(el){ var g=el.getAttribute('data-go'), id=el.getAttribute('data-baby'); closeSheet(); runDeepLink({go:g, baby:id}); }
 function scheduleDeepLink(){
   var raw=null; try{ raw=sessionStorage.getItem('cubby-dl'); }catch(e){}
   if(!raw) return;                                  // nothing to route
