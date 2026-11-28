@@ -167,7 +167,9 @@ worktree through the real hook and compares the shared repository byte for byte.
 ## Adding a test so the wiring gate is happy
 
 `tools/test_wiring_check.js` (gate `test-wiring`) fails any of these that nothing runs:
-`test/*.js`, `tools/*_check.js`, `tools/*_gate.js`, `tools/*_test.js`.
+`test/*.js`, `tools/*_check.js`, `tools/*_gate.js`, `tools/*_test.js`, and four Mac-only native shapes:
+`tools/*_check.sh`, `tools/*_smoke.sh`, `native-ios/Tests/*Tests.swift` and
+`native-android/app/src/test/java/com/littlecubby/app/widget/*Test.kt`.
 
 1. Make it exit non-zero on failure and print one summary line (`NAME: PASS` / `NAME: FAIL`).
 2. Watch it fail once: break the product on purpose, or give it a `--self-test` that plants the bug.
@@ -184,17 +186,21 @@ worktree through the real hook and compares the shared repository byte for byte.
    - anything that needs java or an emulator goes in the emulator tier, never the tree tier: every push
      runs the tree tier, and a push that touches no rules, Worker or Firestore layer is not asked for java
 4. Only if it truly cannot run there, add it to `ALLOW` in `tools/test_wiring_check.js` with a reason a
-   stranger can check, and `ranBy:` the file that does run it. Today that list is five files: two
+   stranger can check, and `ranBy:` the file that does run it. Today that list is six files: two
    production-only checks, the Android parity check (red by design until Android lands), the real push
-   sender, and `tools/noteshome_test.js` (red for a product reason since 552f36fb; `tools/nightly.sh`
-   runs it every night and the report says when it passes, so it can be wired).
+   sender, `tools/noteshome_test.js` (red for a product reason since 552f36fb; `tools/nightly.sh`
+   runs it every night and the report says when it passes, so it can be wired), and
+   `tools/ios_launch_smoke.sh` (needs Xcode and a simulator; `tools/cap_ios_build.sh` runs it).
+   A Mac-only file (a `*_check.sh` or `*_smoke.sh` gate, an XCTest file, a Kotlin widget test) is
+   always excused this way, with `ranBy:` the script that runs it, and that script must name the file.
 
 ## When a push is refused
 
 - `product code changed and no test or gate did`: product code is `app/**/*.js`, `app/**/*.html`,
-  `worker.js`, `workers/**`, `firestore.rules`, `storage.rules`. Change or add the test that proves the
-  change (`test/**`, `tools/*check*`, `tools/*gate*`, `tools/*_test.js`, `tools/chaos*.js`,
-  `tools/fuzz_*.js`), or add a trailer to one commit in the range, which every push then prints:
+  `worker.js`, `workers/**`, `firestore.rules`, `storage.rules`, `native-ios/**`, `native-android/**`.
+  Change or add the test that proves the change (`test/**`, `tools/*check*`, `tools/*gate*`,
+  `tools/*_test.js`, `tools/chaos*.js`, `tools/fuzz_*.js`, `native-ios/Tests/**`,
+  `native-android/app/src/test/**`), or add a trailer to one commit in the range, which every push then prints:
 
       Test-exempt: copy-only change to the privacy page, no behaviour
 

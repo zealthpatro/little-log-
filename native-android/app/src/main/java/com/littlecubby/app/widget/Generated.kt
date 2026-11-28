@@ -85,6 +85,9 @@ object WCopy {
     val momentYears: Int get() = R.string.w_moment_years
     val namesAnd: Int get() = R.string.w_names_and
     val sepDot: Int get() = R.string.w_sep_dot
+    val shortcutDiaper: Int get() = R.string.w_shortcut_diaper
+    val shortcutFeed: Int get() = R.string.w_shortcut_feed
+    val shortcutSleep: Int get() = R.string.w_shortcut_sleep
     val smallLastFeed: Int get() = R.string.w_small_last_feed
     val smallMomentMonth1: Int get() = R.string.w_small_moment_month1
     val smallMomentMonths: Int get() = R.string.w_small_moment_months
@@ -199,6 +202,9 @@ object WCopy {
         "moment.years" to R.string.w_moment_years,
         "names.and" to R.string.w_names_and,
         "sep.dot" to R.string.w_sep_dot,
+        "shortcut.diaper" to R.string.w_shortcut_diaper,
+        "shortcut.feed" to R.string.w_shortcut_feed,
+        "shortcut.sleep" to R.string.w_shortcut_sleep,
         "small.lastFeed" to R.string.w_small_last_feed,
         "small.moment.month1" to R.string.w_small_moment_month1,
         "small.moment.months" to R.string.w_small_moment_months,
@@ -257,6 +263,7 @@ object WRules {
     const val byMax = 12L
     const val dayRuleMs = 72000000L
     const val futureStartMs = 300000L
+    const val glassWaitMs = 3000L
     const val healthReturnMs = 1209600000L
     const val lineMs = 900000L
     const val nameMax = 20L

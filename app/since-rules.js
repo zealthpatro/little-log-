@@ -6,6 +6,7 @@ const RULES = {
   "byMax": 12,
   "dayRuleMs": 72000000,
   "futureStartMs": 300000,
+  "glassWaitMs": 3000,
   "healthReturnMs": 1209600000,
   "lineMs": 900000,
   "nameMax": 20,

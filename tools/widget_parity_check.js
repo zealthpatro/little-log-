@@ -24,7 +24,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
-const { generate, readQuickActions, readAllActions, snakeName } = require('./widget_gen');
+const { generate, readQuickActions, readAllActions, snakeName, camelName } = require('./widget_gen');
 const { createModel } = require('./widget_model');
 
 const ARGS = process.argv.slice(2);
@@ -48,7 +48,7 @@ const rd = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const BANNED = ['don\'t forget', 'last chance', 'time for', 'streak', 'goal', 'total', 'Pro'];
 const PROPER = ['Cubby', 'Smart Rotate', 'AM', 'PM'];
 const PLACEHOLDERS = ['name', 'names', 'time', 'day', 'by', 'age'];
-const SURFACES = ['gallery', 'home', 'small', 'lock', 'a11y', 'line', 'config', 'app'];
+const SURFACES = ['gallery', 'home', 'small', 'lock', 'a11y', 'line', 'config', 'app', 'shortcut'];
 /* Copied from tools/shortcuts_check.js; asserted byte-equal to that file's line so the two cannot drift. */
 const ROW_RE_LITERAL = "/\\{k:'([a-z]+)',\\s*s:\\[([^\\]]*)\\],\\s*label:'([^']*)',\\s*hint:(?:'([^']*)'|\\([^)]*\\)=>)/g";
 
@@ -106,6 +106,16 @@ function judge() {
       have ? { missing: want.filter((x) => !have.includes(x)), extra: have.filter((x) => !want.includes(x)) } : 'no byKey map in Generated.kt');
   } catch (e) { ok('kotlin byKey: Generated.kt can be read', false, e.message); }
 
+  try {   // the twin of byKey: Swift WCopy.text(_:) answers every iOS key and no other (the long shortcut labels go through it)
+    const sw = rd('native-ios/CubbyWidget/Generated.swift');
+    const cp = JSON.parse(rd('docs/widgets/widget-copy.json'));
+    const want = Object.keys(cp.strings).filter((k) => cp.strings[k].platforms.includes('ios')).map((k) => 'case "' + k + '": return ' + camelName(k)).sort();
+    const m = /static func text\(_ key: String\) -> String\? \{\n\s*switch key \{\n([\s\S]*?)\n\s*default: return nil\n/.exec(sw);
+    const have = m ? m[1].split('\n').map((l) => l.trim()).filter(Boolean).sort() : null;
+    ok('swift WCopy.text: exactly one case per key whose platforms include ios, and no other', !!have && JSON.stringify(have) === JSON.stringify(want),
+      have ? { missing: want.filter((x) => !have.includes(x)), extra: have.filter((x) => !want.includes(x)) } : 'no static func text in Generated.swift');
+  } catch (e) { ok('swift WCopy.text: Generated.swift can be read', false, e.message); }
+
   try {   // what aapt2 would ship: trim the raw text first, then read the escapes, and compare with the copy file
     const xml = rd('native-android/app/src/main/res/values/widget_strings.xml');
     const cp = JSON.parse(rd('docs/widgets/widget-copy.json'));
@@ -157,7 +167,7 @@ function judge() {
   const kb = bad((k) => /^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/.test(k));
   ok('keys are dotted lowerCamel names', keys.length > 0 && !kb.length, kb);
   const on = bad((k, s) => Array.isArray(s.on) && s.on.length > 0 && s.on.every((x) => SURFACES.includes(x)));
-  ok('every string is on at least one of the eight surfaces', !on.length, on);
+  ok('every string is on at least one of the nine surfaces', !on.length, on);
   const pl = bad((k, s) => Array.isArray(s.platforms) && s.platforms.length > 0 && s.platforms.every((x) => x === 'ios' || x === 'android'));
   ok('platforms are ios and android only', !pl.length, pl);
   const ph = bad((k, s) => (s.text.match(/\{[^}]*\}/g) || []).every((p) => PLACEHOLDERS.includes(p.slice(1, -1))));
@@ -326,7 +336,16 @@ const LITERAL_MATCHERS = [   // [name, file kind, regex]: a string literal where
   ['Glance text = "', 'kt', new RegExp('\\btext\\s*=' + LIT)],
   ['android:label="', 'xml', /android:label="(?!@string\/)/],
   ['android:description="', 'xml', /android:description="(?!@string\/)/],
+  // the long-press shortcut APIs (native plugin brief T0): titles and labels come from WCopy and WActions
+  ['localizedTitle: "', 'swift', new RegExp('\\blocalizedTitle:' + LIT)],
+  ['localizedSubtitle: "', 'swift', new RegExp('\\blocalizedSubtitle:' + LIT)],
+  ['setShortLabel("', 'kt', new RegExp('\\bsetShortLabel\\(' + LIT)],
+  ['setLongLabel("', 'kt', new RegExp('\\bsetLongLabel\\(' + LIT)],
+  ['setDisabledMessage("', 'kt', new RegExp('\\bsetDisabledMessage\\(' + LIT)],
 ];
+/* The SceneDelegate is Swift written by tools/cap_ios_configure.rb from a heredoc, so it is not under native-ios/ and the
+   file walk never sees it. The Swift matchers read the heredoc too; a heredoc that cannot be found is a FAIL, not a pass. */
+const HEREDOC_RE = /^SCENEDELEGATE_SRC = <<~'SWIFT'\n([\s\S]*?)\nSWIFT$/m;
 const INTENT_DECL = /^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]+)*(?:(?:public|private|internal|fileprivate|final|open)[ \t]+)*(?:struct|class|enum|extension)[ \t]+(\w+)[^{\n]*?:[^{\n]*\b(AppIntent|OpenIntent|LiveActivityIntent|AudioPlaybackIntent)\b/gm;
 const CALLBACK_DECL = /^[ \t]*(?:(?:public|private|internal|open|data|abstract)[ \t]+)*(?:class|object)[ \t]+(\w+)[^{\n]*?:[^{\n]*\bActionCallback\b/gm;
 function walkFiles(rel) {
@@ -352,9 +371,14 @@ function nativeSource() {
   const src = files.filter((f) => kindOf(f) && !isGenerated(f));
   const text = {};
   src.forEach((f) => { text[f] = rd(f); });
+  const HEREDOC = 'tools/cap_ios_configure.rb (SCENEDELEGATE_SRC)';
+  let rbSrc = ''; try { rbSrc = rd('tools/cap_ios_configure.rb'); } catch (e) { /* red below */ }
+  const hd = HEREDOC_RE.exec(rbSrc);
+  ok('native source: the SceneDelegate heredoc is found in tools/cap_ios_configure.rb (the Swift matchers read it)', !!hd && hd[1].trim().length > 0, rbSrc ? 'no SCENEDELEGATE_SRC = <<~\'SWIFT\' ... SWIFT block' : 'tools/cap_ios_configure.rb unreadable');
+  if (hd) text[HEREDOC] = hd[1];
   LITERAL_MATCHERS.forEach(([name, kind, re]) => {
     const hits = [];
-    src.filter((f) => kindOf(f) === kind).forEach((f) => {
+    src.filter((f) => kindOf(f) === kind).concat(kind === 'swift' && hd ? [HEREDOC] : []).forEach((f) => {
       const g = new RegExp(re.source, 'g'); let m;
       while ((m = g.exec(text[f]))) hits.push(f + ':' + lineOf(text[f], m.index));
     });
@@ -481,6 +505,12 @@ const LIT_PLANTS = [   // each literal matcher gets its own tree and must be the
   ['Glance text = "', KT, 'fun f() { Text(text = "Last feed", style = s) }'],
   ['android:label="', XM, '<appwidget-provider android:label="Last feed" />'],
   ['android:description="', XM, '<appwidget-provider android:description="When your baby last fed" />'],
+  // the long-press shortcut APIs (native plugin brief T0): their titles come from WCopy, never a literal
+  ['localizedTitle: "', SW, 'let i = UIApplicationShortcutItem(type: t, localizedTitle: "Log a feed")'],
+  ['localizedSubtitle: "', SW, 'let i = UIApplicationShortcutItem(type: t, localizedTitle: WCopy.shortcutFeed, localizedSubtitle: "Now", icon: nil)'],
+  ['setShortLabel("', KT, 'val b = ShortcutInfoCompat.Builder(ctx, id).setShortLabel("Feed")'],
+  ['setLongLabel("', KT, 'val b = ShortcutInfoCompat.Builder(ctx, id).setLongLabel("Log a feed")'],
+  ['setDisabledMessage("', KT, 'fun off(m: ShortcutManager) { m.disableShortcuts(listOf(id), "Sign in again") }; val b = ShortcutInfoCompat.Builder(ctx, id).setDisabledMessage("Sign in again")'],
 ];
 LIT_PLANTS.forEach(([name, rel, body], n) => {
   PLANTS.push(['s' + (n + 1) + ') a literal in ' + name, 'native source: no string literal in ' + name, [addFile(rel, body + '\n')]]);
@@ -515,6 +545,18 @@ PLANTS.push(
   ['D8) "gripe water" (a name the app\'s answers know) in a comment of Generated.swift', 'no dose or medicine wording in native-ios/CubbyWidget/Generated.swift', [edit('native-ios/CubbyWidget/Generated.swift', (t) => t + '// gripe water\n')]],
   ['D9) "Tylenol" (a brand) in Generated.kt', 'no dose or medicine wording in native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt', [edit('native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt', (t) => t + '// Tylenol\n')]],
   ['D10) simethicone no longer named in app/ask-data.json', 'every MED_NAMES_ASK medicine is one app/ask-data.json names', [edit('app/ask-data.json', (s) => s.replace(/simethicone/gi, 'wind drops'))]],
+  // The shortcut copy (native plugin brief T0): voice and dose rules reach the shortcut.* strings, the shortcut APIs are
+  // fenced in the SceneDelegate heredoc too, and both generated lookups carry every shortcut key.
+  ['SC1) "dose" inside shortcut.feed (regenerated)', 'no dose or medicine wording in docs/widgets/widget-copy.json', [jsonEdit((o) => { if (o.strings['shortcut.feed']) o.strings['shortcut.feed'].text = 'Log a dose'; })], true],
+  ['SC2) an em-dash inside shortcut.sleep (regenerated)', 'no em-dash', [jsonEdit((o) => { if (o.strings['shortcut.sleep']) o.strings['shortcut.sleep'].text = 'Log \u2014 sleep'; })], true],
+  ['SC3) a localizedTitle literal inside the SceneDelegate heredoc of tools/cap_ios_configure.rb', 'native source: no string literal in localizedTitle: "', [edit('tools/cap_ios_configure.rb', (t) => t.replace(/\nSWIFT\n/, '\n  let i = UIApplicationShortcutItem(type: t, localizedTitle: "Log a feed")\nSWIFT\n'))]],
+  ['SC4) the SceneDelegate heredoc renamed, so the fence would read nothing', 'native source: the SceneDelegate heredoc is found', [edit('tools/cap_ios_configure.rb', (t) => t.replace("SCENEDELEGATE_SRC = <<~'SWIFT'", "SCENE_SRC = <<~'SWIFT'"))]],
+  ['SC5) the shortcut.feed case dropped from WCopy.text in Generated.swift', 'swift WCopy.text', [edit(SWIFT_FILL, (t) => t.replace(/^ +case "shortcut\.feed": .*\n/m, ''))]],
+  ['SC6) the shortcut.feed entry dropped from byKey in Generated.kt', 'kotlin byKey', [edit(KOTLIN_FILL, (t) => t.replace(/^ {8}"shortcut\.feed" to .*\n/m, ''))]],
+  ['SC7) shortcut APIs fed from WCopy pass, in native source and in the heredoc', null, [
+    addFile(SW, 'let i = UIApplicationShortcutItem(type: "go-" + a.key, localizedTitle: WCopy.text("shortcut." + a.key) ?? a.label, localizedSubtitle: nil, icon: nil)\n'),
+    addFile(KT, 'val b = ShortcutInfoCompat.Builder(ctx, "go-" + a.key).setShortLabel(a.label).setLongLabel(ctx.getString(WCopy.byKey["shortcut." + a.key] ?: 0))\n'),
+    edit('tools/cap_ios_configure.rb', (t) => t.replace(/\nSWIFT\n/, '\n  // OpenRouter only; titles come from WCopy\nSWIFT\n'))]],
   ['z2) allowed shapes pass: WCopy references, @string/ labels, NapIntent, NapActionCallback', null, [
     addFile(SW, 'struct V { var body: some View { Text(WCopy.statusLastFeed); Button(action: go) { Label(WCopy.statusLastFeed, systemImage: "x") } } }\nstruct NapIntent: AppIntent { }\n'),
     addFile(KT, 'fun f() { Text(WCopy.statusLastFeed) }\nclass NapActionCallback : ActionCallback { }\n'),
