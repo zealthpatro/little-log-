@@ -39,7 +39,6 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const dl = require('./gate_downloads');
-const { emuEnv: emuEnvFor } = require('./emu_env');
 
 const ROOT = path.join(__dirname, '..');
 const ARGS = process.argv.slice(2);
@@ -85,7 +84,6 @@ const TREE = [
   { name: 'health-caution', cmd: ['node', 'tools/health_caution_check.js', '--self-test'] },
   { name: 'claude-md',      cmd: ['node', 'tools/claudemd_check.js', '--self-test'] },
   { name: 'hooks',          cmd: ['node', 'tools/hooks_check.js', '--self-test'] },
-  { name: 'emu-cli-env',    cmd: ['node', 'test/emu-cli-env.test.js'] },   // emulator gates: quiet CLI, and its debug-log tail on a catch-all death
   /* Every route worker.js serves is in run_worker_first; an unlisted one is answered by the asset layer
      (/api/* and AASA failed in production 24-27 Nov 2026). */
   { name: 'worker-first',   cmd: ['node', 'tools/worker_first_check.js', '--self-test'] },
@@ -412,6 +410,8 @@ const LIVE_GATES = [
    why they live in test/ and still belong here. loss-archive starts what it needs itself, on the
    free ports the loop below hands it (it used to bind 8181 and 8080, and 8080 is usually taken). */
 const EMU_GATES = [
+  // The env every gate below runs in: a quiet Firebase CLI, and its debug-log tail on a catch-all death. Here because it needs firebase-tools.
+  { name: 'emu-cli-env',  self: ['node', 'test/emu-cli-env.test.js'] },
   { name: 'rules',        emu: 'node rules-test.js' },
   { name: 'invite-link',  emu: 'node invite-link.test.js' },
   { name: 'push-query',   emu: 'node push-query.test.js' },
@@ -525,6 +525,8 @@ async function portIsFree(port) {
 /* One env for every emulator gate: its ports, Java on PATH, a quiet Firebase CLI (no update check, no usage pings) and,
    when the CLI dies with its catch-all, the tail of its debug log in the gate's output (tools/emu_env.js, 28 Nov). */
 function emuEnv(ports) {
+  // Required here, not at the top: self-tests copy gates.js into trees without this module and never reach an emulator gate.
+  const { emuEnv: emuEnvFor } = require('./emu_env');
   return emuEnvFor(ports, process.env);
 }
 function emuConfig(ports) {
