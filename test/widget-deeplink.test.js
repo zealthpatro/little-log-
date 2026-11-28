@@ -539,6 +539,13 @@ async function sectionB() {
     ok('B10 the widget body ?baby=b2&from=widget lands on Wren\'s Home, no sheet', w.view === 'home' && w.sheet === null && w.active === 'b2', w);
     ok('B10 ?from=widget alone: Home, the active baby unchanged', x.view === 'home' && x.sheet === null && x.active === 'b2', x);
     ok('B10 a body link arms nothing: Feed opened by hand afterwards is for the active baby only', same(handFeedTargets, ['b2']), handFeedTargets);
+    /* An open that throws after the link armed its babies (T7 carry-over b): the one-shot list is disarmed all the same,
+       so Feed opened by hand afterwards is for the active baby only, not for both. */
+    await seed(TWINS);
+    await page.evaluate(() => { window.__zzPump = window.openPump; window.openPump = function () { throw new Error('zz-staged-open-throws'); }; });
+    await open('?go=pump&baby=both&from=widget');
+    const thrownTargets = await page.evaluate(() => { window.openPump = window.__zzPump; openFeed(); const t = logTargets.slice(); const a = state.activeBabyId; closeSheet(); return { t, a }; });
+    ok('B10 an open that throws leaves nothing armed: Feed by hand afterwards is for the active baby only', same(thrownTargets.t, [thrownTargets.a]), thrownTargets);
 
     /* F10. 40 days old, so their own month is 1: a month of 3 or 12 can only come from m. */
     await seed(TWINS);
@@ -548,6 +555,8 @@ async function sectionB() {
     await page.evaluate(() => { state.activeBabyId = 'b1'; });
     const mx = await open('?go=monthcard&baby=b2&m=601&from=widget');
     const mn = await open('?go=monthcard&baby=b2&from=widget');
+    const mu = await open('?go=monthcard&baby=zz9&m=3&from=widget');
+    const mb = await open('?go=monthcard&baby=both&m=3&from=widget');
     const pc11 = await proCalls();
     // The card is drawn for the baby that is active when it opens (its name, its numbers, memCandPhoto's photo), so the
     // baby must be applied BEFORE it opens: the sheet's own words name her.
@@ -556,6 +565,10 @@ async function sectionB() {
     ok('B11 the month card shows no Pro mark and never calls openPro', !/\bPro\b/.test(mc.text) && !mc.proPill && !/\bPro\b/.test(my.text) && !my.proPill && pc11 === 0, { proPill: mc.proPill, pc11, text: mc.text.slice(0, 200) });
     ok('B11 m outside 1..600: Home, nothing opened, the active baby unchanged', mx.sheet === null && mx.view === 'home' && mx.active === 'b1', mx);
     ok('B11 no m: Home, nothing opened, the active baby unchanged', mn.sheet === null && mn.view === 'home' && mn.active === 'b1', mn);
+    /* A month day is one baby's: with an unknown baby or 'both' the active baby's card must not open with a month that
+       came from another baby's link (T7 carry-over a). */
+    ok('B11 a baby this family does not have: Home, nothing opened, the active baby unchanged', mu.sheet === null && mu.view === 'home' && mu.active === 'b1', mu);
+    ok('B11 baby=both: Home, nothing opened, the active baby unchanged', mb.sheet === null && mb.view === 'home' && mb.active === 'b1', mb);
     await seed({ babies: [['b1', 'Robin']], active: 'b1', lossHolding: { local: { at: Date.UTC(2026, 5, 10) } } });
     await page.evaluate(() => { window.__zz.tracked = []; });
     const held = await page.evaluate(() => !!myLossHolding());

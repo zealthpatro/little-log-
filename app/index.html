@@ -2329,7 +2329,8 @@ function addEvent(ev){
 /* ---- multi-baby logging: single child unaffected; 2+ babies can log for one or all ---- */
 let logTargets=null;
 /* A widget or shortcut link names its baby (or Both) BEFORE the sheet opens, and every open calls initTargets, so the
-   link leaves a one-shot list that the next initTargets takes once (applyDeepLinkBaby). Anything else: the active baby. */
+   link leaves a one-shot list that the next initTargets takes once (applyDeepLinkBaby), and runDeepLink disarms what is
+   left when it returns or throws. Anything else: the active baby. */
 let dlOneShot=null;
 function initTargets(){ if(dlOneShot){ logTargets=dlOneShot.slice(); dlOneShot=null; return; } logTargets=[state.activeBabyId]; }
 function targetSetOne(id){ logTargets=[id]; }
@@ -2852,7 +2853,10 @@ function maybeRunDeepLink(){
   var dl; try{ dl=JSON.parse(raw); }catch(e){ return; }
   setTimeout(function(){ try{ runDeepLink(dl); }catch(e){} }, 350);
 }
-function runDeepLink(dl){
+/* The one-shot baby list a link arms lives for this call only: the sheet takes it as it opens (initTargets), and the
+   finally at the end disarms whatever is left, so an open that throws never leaves it armed for a sheet opened by
+   hand later. (The body is not re-indented inside the try.) */
+function runDeepLink(dl){ try{
   // Loss-safety. After a loss the holding screen is the entire screen, deliberately: no chooser, no
   // prompts, nothing to do until she moves on herself. A stashed intent from an older link or an old
   // notification (`?stage=expecting`) would otherwise land a "when is your due date?" sheet on top
@@ -2926,27 +2930,28 @@ function runDeepLink(dl){
     if((dl.go==='kicks'||dl.go==='contractions'||dl.go==='symptom') && !quickOwnerOnlyOk()) return;
     if(hasPreg && PREG_GO[dl.go]){ var f1=_fn(PREG_GO[dl.go]); if(f1){ f1(); return; } }
     /* The month card, as Home's "See it" opens it: the baby first (memCandPhoto reads the active baby), no Pro gate,
-       the month a number. No month, or one outside 1..600: nothing changes and Home stays. */
+       the month a number. A month day is one baby's: a baby this family does not have, 'both' or none, or no month, or
+       one outside 1..600: nothing changes and Home stays (never the active baby's card with another baby's month). */
     if(dl.go==='monthcard'){
-      var mm=dlM(dl.m);
-      if(hasBaby && mm){ applyDeepLinkBaby(dl.baby); dlOneShot=null; UI_ACTIONS.openMonthCard(mm, memCandPhoto(mm)); return; }
+      var mm=dlM(dl.m), mb=(dl.baby && dl.baby!=='both')?(state.babies||[]).find(function(x){ return x.id===dl.baby; }):null;
+      if(mb && mm){ applyDeepLinkBaby(mb.id); UI_ACTIONS.openMonthCard(mm, memCandPhoto(mm)); return; }
       go('home'); return;
     }
     if(hasBaby && dl.go==='health'){ dlHealth(dl.baby); return; }
     if(hasBaby && dl.go==='sleepfix'){
       var st=dlTargets(dl.baby), nap=st.find(function(id){ return !!runningNap(id); });
       if(nap){ openSleepCorrect(nap); return; }
-      applyDeepLinkBaby(dl.baby); openSleep(); dlOneShot=null; return;
+      applyDeepLinkBaby(dl.baby); openSleep(); return;
     }
     // Say it opens only while it is free to use (Pro or a taste left): a widget never leads to the Pro sheet.
     if(dl.go==='voice'){
       var vl=_fn('openVoiceLog');
-      if(hasBaby && vl && (isPro() || tasteLeft('voice')>0)){ applyDeepLinkBaby(dl.baby); vl(); dlOneShot=null; return; }
+      if(hasBaby && vl && (isPro() || tasteLeft('voice')>0)){ applyDeepLinkBaby(dl.baby); vl(); return; }
       go('home'); return;
     }
-    if(hasBaby && BABY_GO[dl.go]){ var f2=_fn(BABY_GO[dl.go]); if(f2){ applyDeepLinkBaby(dl.baby); f2(); dlOneShot=null; return; } }
+    if(hasBaby && BABY_GO[dl.go]){ var f2=_fn(BABY_GO[dl.go]); if(f2){ applyDeepLinkBaby(dl.baby); f2(); return; } }
   }
-}
+}finally{ dlOneShot=null; } }
 /* widget.opened's coarse target (workers/usage/core.mjs): never a health, pregnancy or medicine destination. */
 function dlTargetClass(g){
   if(g==='feed') return 'feed';
