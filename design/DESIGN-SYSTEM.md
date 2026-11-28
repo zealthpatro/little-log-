@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **269** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **270** times and as a literal **0** times. Across the other
 ten, **341** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**541** distinct class names carry a rule across the eleven stylesheets, **323** of them in the main
+**543** distinct class names carry a rule across the eleven stylesheets, **325** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -575,3 +575,4 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-11-13 | The emoji bear that stood in for art at the top of five full-screen notes (44px and 52px glyphs) is the painted Cubby face as an image now, so those five font-size literals went with it: 366 to 361 outside the main sheet (the prose said 373, a count that had already drifted), 35 to 33 distinct values. The ratchet ceiling stays at 373 while other lanes are in flight; lower it to the merged count. |
 | 2026-11-14 | Merged onto the component and security release: 341 literals outside the main sheet (346 there, less the five above), still 33 distinct values. The ratchet row and `tools/type_scale_check.js` both hold the ceiling at 341 now (the row still said 373, the script 346). |
 | 2026-11-28 | The week's fruit is painted (app/fruit-art/, PR 18). The 60px emoji block in the size sheet went with the emoji, so 33 to 32 distinct font-size values; five classes for the painting (`.wh-row`, `.wh-fruit`, `.fruit-big`, `.pc-fruit`, `.mc-fruit`), 536 to 541 class names, 318 to 323 in the main sheet. |
+| 2026-11-29 | Week detail (sourced lines in the week sheets): `.pd-list` and `.pd-src`, 541 to 543 class names, 323 to 325 in the main sheet; `.pd-src` sets its size with the `--fs-small` token, 269 to 270 token uses. |

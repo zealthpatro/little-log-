@@ -1,0 +1,216 @@
+#!/usr/bin/env node
+/* WEEK DETAIL: what's developing and how she might be feeling, every line sourced, none after a loss.
+ *
+ * Founder, 28-29 Nov 2026: the week sheets say what is developing and how she might be feeling, with
+ * cravings, "biologically sound", only from named official sources (docs/HEALTH-COPY-RULES.md), never
+ * after a loss. PREG.detail(week) holds 2 or 3 lines of each for weeks 4 to 41, every line carrying
+ * its own source key; PREG.detailSource(key) turns a key into the NHS page it came from.
+ *
+ * 1. The words (no browser): every week 4 to 41 has 2 or 3 lines of each; every line names a source
+ *    that resolves to an official https host; no line names a person ("you", "she"), so carrier and
+ *    partner read the same words; no em-dash; no survival line at week 24 (founder, 29 Nov).
+ *    Plants: a line with no source, an unofficial source, a line that says "you".
+ * 2. Clinician sign-off: the words' sha256 must be in docs/clinical-review/approved.json under
+ *    'app-week-detail' with 2+ sign-offs. Until two clinicians sign, this check is RED on purpose: the
+ *    words cannot merge unsigned. `node tools/week_detail_check.js --hash` prints the hash to record.
+ *    Reviewer names stay private (~/cubby-reports/clinical-signoffs), as for the health pages.
+ *    Plants: one changed word must change the hash; a staged approval at the right hash must pass.
+ * 3. The sheets in the app: the size sheet, "Baby this week" and "You this week" show exactly these
+ *    lines, the cravings card from week 5 only, the NHS link for the week, the health caution word for
+ *    word, "the baby" on the friendly-size card; her partner reads "How Maya might be feeling".
+ * 4. After a loss, nothing: openWeekDetail opens no sheet during loss holding, in the sync race too.
+ *    Plant: openWeekDetail with its loss guard stripped must open.
+ *
+ * Runs the app in local mode (cubby-quick-uid=local): a PASS attests to index.html and
+ * pregnancy-data.js. It cannot judge whether a line says only what its page says: that is the
+ * clinicians' reading, which the sign-off records.
+ *
+ *   node tools/serve.js &   &&   node tools/week_detail_check.js http://localhost:8123
+ */
+const fs = require('fs');
+const vm = require('vm');
+const path = require('path');
+const crypto = require('crypto');
+
+const ROOT = path.join(__dirname, '..');
+const SLUG = 'app-week-detail';
+const CAUTION = 'In an emergency, call your local emergency number straight away. For anything else, please check with your own doctor before acting on health information, including what you read here. Information online can never replace a doctor who knows you.';
+
+const sandbox = { window: {} };
+vm.createContext(sandbox);
+const dataSrc = fs.readFileSync(path.join(ROOT, 'app', 'pregnancy-data.js'), 'utf8');
+vm.runInContext(dataSrc, sandbox);
+const PREG = sandbox.window.PREG;
+const WEEKS = []; for (let w = 4; w <= 41; w++) WEEKS.push(w);
+
+/* The exact words a clinician signs: every line in order, the cravings line, the caution. Sources are
+   not part of the hash; a changed source is caught by section 1. */
+const wordsOf = (P) => JSON.stringify({
+  weeks: WEEKS.map((w) => { const d = P.detail(w) || {}; return [w, (d.dev || []).map((l) => l.t), (d.feel || []).map((l) => l.t)]; }),
+  cravings: P.cravings && P.cravings.t, caution: P.caution,
+});
+const hashOf = (P) => crypto.createHash('sha256').update(wordsOf(P)).digest('hex');
+
+if (process.argv.includes('--hash')) {
+  if (typeof PREG.detail !== 'function') { console.error('no PREG.detail'); process.exit(2); }
+  console.log(SLUG + ' ' + hashOf(PREG));
+  process.exit(0);
+}
+
+const BASE = (process.argv.find((a, i) => i >= 2 && /^https?:/.test(a)) || 'http://localhost:8123').replace(/\/$/, '');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let pass = 0, fail = 0;
+const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         ' + String(x).slice(0, 240) : '')); } };
+const planted = (n, real) => { ok('plant caught: ' + n, real === false, 'the check stayed green on broken code'); };
+
+/* Official hosts, as tools/clinical_lock_check.js lists them (PACK.md's order: NHS first). */
+const OFFICIAL = ['nhs.uk', 'nhs.scot', 'nhsinform.scot', 'nice.org.uk', 'gov.uk', 'who.int', 'healthdirect.gov.au', 'hse.ie', 'canada.ca'];
+const official = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && OFFICIAL.some((d) => x.hostname === d || x.hostname.endsWith('.' + d)); } catch (e) { return false; } };
+const NAMES_A_PERSON = /\b(you|your|yours|she|her|hers)\b/i;
+
+/* ---- 1. the words ------------------------------------------------------------------------------ */
+const wordProblems = (P) => {
+  const out = [];
+  if (typeof P.detail !== 'function') return ['no PREG.detail'];
+  for (const w of WEEKS) {
+    const d = P.detail(w);
+    if (!d) { out.push('week ' + w + ' missing'); continue; }
+    for (const k of ['dev', 'feel']) {
+      const L = d[k] || [];
+      if (L.length < 2 || L.length > 3) out.push('week ' + w + ' ' + k + ' has ' + L.length + ' lines');
+      for (const l of L) {
+        if (!l || typeof l.t !== 'string' || !l.t.trim()) out.push('week ' + w + ' empty line');
+        else {
+          if (!official(P.detailSource(l.src))) out.push('week ' + w + ' "' + l.t.slice(0, 30) + '" source ' + l.src);
+          if (NAMES_A_PERSON.test(l.t)) out.push('week ' + w + ' names a person: ' + l.t.slice(0, 40));
+          if (/[—–]/.test(l.t)) out.push('week ' + w + ' em-dash');
+        }
+      }
+    }
+  }
+  const c = P.cravings;
+  if (!c || !c.t || !(c.src || []).length || !c.src.every((s) => official(P.detailSource(s)))) out.push('cravings line unsourced');
+  if (P.caution !== CAUTION) out.push('caution is not word for word');
+  if (P.detail(24) && P.detail(24).dev.some((l) => /surviv/i.test(l.t))) out.push('week 24 survival line (left out, founder 29 Nov)');
+  return out;
+};
+console.log('\n1. the words');
+const wp = wordProblems(PREG);
+ok('every week 4 to 41: 2 or 3 lines each, every line from an official source, no one named, no em-dash, caution word for word', wp.length === 0, wp.slice(0, 5).join('; '));
+if (typeof PREG.detail === 'function') {
+  const n = WEEKS.reduce((t, w) => t + PREG.detail(w).dev.length + PREG.detail(w).feel.length, 0);
+  ok('189 lines in all', n === 189, n);
+  const stage = (mut) => Object.assign({}, PREG, { detail: (w) => { const d = JSON.parse(JSON.stringify(PREG.detail(w))); if (w === 12) mut(d); return d; } });
+  planted('a line with no source', wordProblems(stage((d) => { d.dev[0].src = ''; })).length === 0);
+  planted('a line from an unofficial site', wordProblems(stage((d) => { d.feel[0].src = 'https://example.com/pregnancy'; })).length === 0);
+  planted('a line that says "you"', wordProblems(stage((d) => { d.feel[0].t = 'You may feel tired.'; })).length === 0);
+}
+
+/* ---- 2. clinician sign-off -------------------------------------------------------------------- */
+console.log('\n2. clinician sign-off');
+const approvedFile = path.join(ROOT, 'docs', 'clinical-review', 'approved.json');
+const approved = JSON.parse(fs.readFileSync(approvedFile, 'utf8'));
+const signed = (list, hash) => (list.pages || []).some((p) => p.slug === SLUG && p.sha256 === hash && p.signoffs >= 2);
+if (typeof PREG.detail === 'function') {
+  const h = hashOf(PREG);
+  console.log('  words hash ' + h);
+  ok('two clinicians have signed these exact words (approved.json, ' + SLUG + ')', signed(approved, h), 'not yet signed: send docs/clinical-review/PACK.md plus the week-detail pack; record with --hash');
+  const changed = Object.assign({}, PREG, { detail: (w) => { const d = JSON.parse(JSON.stringify(PREG.detail(w))); if (w === 30) d.dev[1].t = d.dev[1].t.replace('focus', 'see'); return d; } });
+  planted('one changed word keeps the old sign-off', hashOf(changed) === h ? true : signed({ pages: [{ slug: SLUG, sha256: h, signoffs: 2 }] }, hashOf(changed)));
+  ok('a staged approval at this hash would pass', signed({ pages: [{ slug: SLUG, sha256: h, signoffs: 2, date: '2026-11-29' }] }, h));
+  planted('one sign-off only', signed({ pages: [{ slug: SLUG, sha256: h, signoffs: 1 }] }, h));
+}
+
+(async () => {
+  const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+  const dl = require('./gate_downloads');
+  const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'], downloadBehavior: dl.downloadBehavior() });
+  const errs = [];
+  const now = Date.now(), DAY = 86400000, HOUR = 3600000;
+  const base = { babies: [], activeBabyId: null, events: [], illnesses: [],
+    settings: { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', seen: { home: 1, welcome: 1, log: 1 } },
+    timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, notes: [], pregnancy: null };
+  const preg = (w) => ({ id: 'p1', stage: 'expecting', dueDate: now + (40 - w) * 7 * DAY - HOUR, appts: [], bp: [], weights: [], periods: [], ownerUid: 'local' });
+  const atWeek = (w) => Object.assign({}, base, { pregnancy: preg(w) });
+  const race = Object.assign({}, atWeek(24), { lossHolding: { local: { at: now } } });
+  const arrive = async (state) => {
+    const p = await browser.newPage();
+    p.on('pageerror', (e) => errs.push(e.message));
+    await p.setViewport({ width: 390, height: 844 });
+    await p.evaluateOnNewDocument((x) => { localStorage.setItem('cubby-quick-uid', 'local'); localStorage.setItem('little-log-v1', JSON.stringify(x)); }, state);
+    await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+    await sleep(2000);
+    return p;
+  };
+  /* What a sheet shows: its lists, headings, cravings, source link and caution. */
+  const sheet = (p, kind) => p.evaluate(async (k) => {
+    openWeekDetail(k); await new Promise((r) => setTimeout(r, 400));
+    const s = document.getElementById('sheet');
+    const open = !!(s && s.classList.contains('show'));
+    const txt = (sel) => [...(s ? s.querySelectorAll(sel) : [])].map((e) => e.textContent.replace(/\s+/g, ' ').trim());
+    const out = { open, dev: txt('.pd-dev li'), feel: txt('.pd-feel li'), feelHead: txt('.pd-feel-head')[0] || '', crave: txt('.pd-crave')[0] || '',
+      src: ((s && s.querySelector('.pd-src a')) || {}).href || '', caution: txt('.pd-caution')[0] || '', body: s ? s.innerText.replace(/\s+/g, ' ') : '' };
+    if (open) closeSheet();
+    await new Promise((r) => setTimeout(r, 300));
+    return out;
+  }, kind);
+
+  try {
+    console.log('\n3. the sheets');
+    if (typeof PREG.detail !== 'function') throw new Error('no PREG.detail: nothing to compare the sheets with');
+    const p24 = await arrive(atWeek(24));
+    const wk = await p24.evaluate(() => pregWeek());
+    console.log('  [checkout] ' + BASE + (wk === 24 ? ' boots a pregnancy at week 24. Good.' : ' answered week ' + wk + '.'));
+    const d24 = PREG.detail(24);
+    const s = await sheet(p24, 'size');
+    ok('size sheet, week 24: exactly the developing lines', JSON.stringify(s.dev) === JSON.stringify(d24.dev.map((l) => l.t)), JSON.stringify(s.dev));
+    ok('size sheet, week 24: exactly the feeling lines, headed "How you might be feeling"', JSON.stringify(s.feel) === JSON.stringify(d24.feel.map((l) => l.t)) && s.feelHead === 'How you might be feeling', s.feelHead + ' ' + JSON.stringify(s.feel));
+    ok('size sheet, week 24: the cravings line', s.crave.includes(PREG.cravings.t), s.crave);
+    ok('size sheet, week 24: links its NHS page', s.src === PREG.detailSource('nhs-week-24'), s.src);
+    ok('size sheet, week 24: the health caution, word for word', s.caution === CAUTION, s.caution);
+    ok('size sheet: the friendly-size card says "the baby"', /how the baby is growing/.test(s.body) && !/how your baby is growing/.test(s.body), s.body.slice(0, 200));
+    const b = await sheet(p24, 'baby');
+    ok('"Baby this week", week 24: the developing lines, the link and the caution', JSON.stringify(b.dev) === JSON.stringify(d24.dev.map((l) => l.t)) && b.src === s.src && b.caution === CAUTION, JSON.stringify(b));
+    const y = await sheet(p24, 'you');
+    ok('"You this week", week 24: the feeling lines, cravings, link and caution', JSON.stringify(y.feel) === JSON.stringify(d24.feel.map((l) => l.t)) && y.crave.includes(PREG.cravings.t) && y.caution === CAUTION, JSON.stringify(y).slice(0, 220));
+
+    /* Her partner: the same words, her name on the heading. */
+    const partner = await p24.evaluate(async () => {
+      window.LL = Object.assign(window.LL || {}, { pregIsOwner: () => false, matIsOwner: () => false, memberInfo: { u2: { name: 'Maya Rao' } } });
+      state.pregnancy.ownerUid = 'u2';
+      openWeekDetail('size'); await new Promise((r) => setTimeout(r, 400));
+      const h = (document.querySelector('#sheet .pd-feel-head') || {}).textContent || '';
+      closeSheet(); return h.trim();
+    });
+    ok('her partner reads "How Maya might be feeling"', partner === 'How Maya might be feeling', partner);
+    await p24.close();
+
+    const p4 = await arrive(atWeek(4));
+    const s4 = await sheet(p4, 'size');
+    ok('week 4: no cravings card (it starts at week 5, where the NHS page has it)', s4.open && s4.crave === '' && s4.dev.length >= 2, JSON.stringify(s4).slice(0, 200));
+    await p4.close();
+
+    console.log('\n4. after a loss');
+    const pr = await arrive(race);
+    const r = await sheet(pr, 'size');
+    const r2 = await sheet(pr, 'you');
+    ok('loss synced, journey not yet gone: no week sheet opens', !r.open && !r2.open, JSON.stringify({ size: r.open, you: r2.open }));
+    const plant = await pr.evaluate(async () => {
+      const src = openWeekDetail.toString().replace(/if\s*\(\s*typeof myLossHolding[^;]*;/, '');
+      if (src === openWeekDetail.toString()) return 'no guard found';
+      const keep = window.openWeekDetail; window.openWeekDetail = eval('(' + src + ')');
+      try { window.openWeekDetail('size'); await new Promise((r) => setTimeout(r, 400)); const s = document.getElementById('sheet'); return !!(s && s.classList.contains('show')); }
+      finally { window.openWeekDetail = keep; try { closeSheet(); } catch (e) {} }
+    });
+    planted('openWeekDetail without its loss guard opens during the race', !(plant === true));
+    await pr.close();
+  } catch (e) {
+    ok('the run finished', false, e.stack);
+  }
+  ok('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  console.log(fail ? 'FAIL' : 'PASS');
+  process.exit(fail ? 1 : 0);
+})();
