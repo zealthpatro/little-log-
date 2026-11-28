@@ -39,6 +39,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const dl = require('./gate_downloads');
+const { emuEnv: emuEnvFor } = require('./emu_env');
 
 const ROOT = path.join(__dirname, '..');
 const ARGS = process.argv.slice(2);
@@ -84,6 +85,7 @@ const TREE = [
   { name: 'health-caution', cmd: ['node', 'tools/health_caution_check.js', '--self-test'] },
   { name: 'claude-md',      cmd: ['node', 'tools/claudemd_check.js', '--self-test'] },
   { name: 'hooks',          cmd: ['node', 'tools/hooks_check.js', '--self-test'] },
+  { name: 'emu-cli-env',    cmd: ['node', 'test/emu-cli-env.test.js'] },   // emulator gates: quiet CLI, and its debug-log tail on a catch-all death
   /* Every route worker.js serves is in run_worker_first; an unlisted one is answered by the asset layer
      (/api/* and AASA failed in production 24-27 Nov 2026). */
   { name: 'worker-first',   cmd: ['node', 'tools/worker_first_check.js', '--self-test'] },
@@ -520,11 +522,10 @@ async function portIsFree(port) {
   for (const h of PORT_HOSTS) if (!(await portFreeOn(port, h))) return false;
   return true;
 }
+/* One env for every emulator gate: its ports, Java on PATH, a quiet Firebase CLI (no update check, no usage pings) and,
+   when the CLI dies with its catch-all, the tail of its debug log in the gate's output (tools/emu_env.js, 28 Nov). */
 function emuEnv(ports) {
-  const env = Object.assign({}, process.env);
-  Object.keys(ports).forEach((k) => { env[k] = String(ports[k]); });
-  if (process.env.JAVA_HOME) env.PATH = path.join(process.env.JAVA_HOME, 'bin') + path.delimiter + (process.env.PATH || '');
-  return env;
+  return emuEnvFor(ports, process.env);
 }
 function emuConfig(ports) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-emu-'));
