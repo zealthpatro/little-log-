@@ -383,6 +383,12 @@ TREE.push(
      a gate's. */
   { name: 'mail-delivery-self', cmd: ['node', 'tools/mail_delivery_check.js', '--self-test'] },
 );
+/* The website's app screenshots (shots/app/, taken by tools/web_shots.js): every page that points at one
+   points at a file that exists, ships, can be taken again, and has a description and its own shape.
+   --self-test plants each defect, a page pointing at a missing picture first. No browser. */
+TREE.push(
+  { name: 'web-shots', cmd: ['node', 'tools/web_shots_check.js', '--self-test'] },
+);
 // These judge PRODUCTION, not this checkout, so a failure is a deploy problem rather than a code
 // problem. Opt-in, because they need the network and they are the founder's to act on.
 /* The real host, for the gates that must grade what is DEPLOYED rather than what is in the tree. */
