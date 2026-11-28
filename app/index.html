@@ -2759,9 +2759,19 @@ function exportWidgetSnapshot(){
     var restamp=((window.CubbySince&&window.CubbySince.RULES)||{}).restampMs||600000;
     if(cmp===_wsLastJson && snap.at-_wsLastAt<restamp) return;
     _wsLastJson=cmp; _wsLastAt=snap.at;
+    if(snap.state==='ok' || snap.state==='quiet') widgetFamilyMark(true);   /* before the write: a family may be on glass from here */
     try{ window.cubbyWidget.setSnapshot(JSON.stringify(snap)); }catch(e){}
   }, 400);
 }
+/* The glass may hold a family (B2, the pre-bridge race): one key in localStorage, '1' and nothing else, set before
+   any write that carries a family (state ok, or quiet with a household) and removed by widgetWipe once its clear
+   has been sent. A wipe that runs before app/native-bridge.js defines window.cubbyWidget cannot clear, so the key
+   stays and native-bridge wipes when it arrives (widgetBridgeWipe). The auth-null wipe and leaveFamily read it to
+   skip a clear and a write when the glass cannot hold a family (a signed-out cold launch, the second wipe after
+   LL.signOut). Storage that cannot be read counts as a family on glass: a wipe too many, never one too few. */
+var WIDGET_FAMILY_KEY='cubby-widget-family';
+function widgetFamilyOnGlass(){ try{ return localStorage.getItem(WIDGET_FAMILY_KEY)==='1'; }catch(e){ return true; } }
+function widgetFamilyMark(on){ try{ if(on) localStorage.setItem(WIDGET_FAMILY_KEY,'1'); else localStorage.removeItem(WIDGET_FAMILY_KEY); }catch(e){} }
 /* While the household is live, its times are re-stamped every restampMs (the check above decides). */
 setInterval(function(){ try{ if(window.LL && window.LL.live) exportWidgetSnapshot(); }catch(e){} }, 60000);
 /* The ONE wipe (CEO, 28 Nov): the only thing that clears the glass and the shortcuts, called from every exit, and
@@ -2775,7 +2785,7 @@ function widgetWipe(reason){
     if(_wsTimer){ clearTimeout(_wsTimer); _wsTimer=null; }
     _wsLastJson=null; _wsLastAt=0;
     var W=window.cubbyWidget;
-    try{ if(W) W.clear(); }catch(e){}
+    if(W){ try{ W.clear(); }catch(e){} widgetFamilyMark(false); }   /* no bridge yet: the key stays for widgetBridgeWipe */
     var out=(reason==='signout'||reason==='delete'||reason==='accessLost'||reason==='unauthorized');
     if(out){
       try{

@@ -3474,7 +3474,7 @@
       hhFromCache = fromCache;
       window.LL.live = !fromCache && navigator.onLine !== false;
       if (!fromCache) window.LL.liveAt = Date.now();
-    }, function () { window.LL.live = false; }));
+    }, function () { window.LL.live = false; hhFromCache = true; }));   // a dead listener is never live again on an 'online' event
 
     // ---- Two-stage events load (fast signed-in boot) ----
     // The old listener loaded the ENTIRE event history before the first render (behind the SDK
@@ -4129,6 +4129,10 @@
      alone at her next sign-in), so emptying memory loses nothing of hers. Never for an account being deleted
      (its own sign-out lands here too): nothing of hers is kept on the phone. */
   function leaveFamily() {
+    /* The glass forgets the family as the memory does (CEO, 28 Nov: one wipe from every exit). Every caller has
+       wiped already (LL.signOut, the auth-null answer, a deletion), so this one is skipped unless a family is
+       still on glass (app/index.html widgetFamilyOnGlass). */
+    try { if (typeof window.widgetWipe === 'function' && (typeof window.widgetFamilyOnGlass !== 'function' || window.widgetFamilyOnGlass())) window.widgetWipe('signout'); } catch (e) {}
     if (!auth.currentUser && syncUid && hhHydrated && !deletingAccount) saveOwedFor(syncUid);
     if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; }
     try { dropFamilyFromMemory(); } catch (e) {}
@@ -5645,7 +5649,15 @@
     /* Signed out by anything but LL.signOut (a refused token, an account disabled or deleted elsewhere, another
        tab): the glass forgets this family first, as LL.signOut's own wipe does (a second wipe after that one only
        writes signedOut again). */
-    if (!user) { try { if (typeof window.widgetWipe === 'function') window.widgetWipe('signout'); } catch (e) {} teardown(); showSignIn(''); return; }
+    /* window.LL.authNull says the first answer has come and nobody is signed in: native-bridge reads it when it
+       defines window.cubbyWidget, and wipes then if this wipe came before it (widgetBridgeWipe, B2). The wipe is
+       skipped when the glass cannot hold a family (app/index.html widgetFamilyOnGlass): a signed-out cold launch,
+       or the second wipe after LL.signOut's own. */
+    window.LL.authNull = !user;
+    if (!user) { try { if (typeof window.widgetWipe === 'function' && (typeof window.widgetFamilyOnGlass !== 'function' || window.widgetFamilyOnGlass())) window.widgetWipe('signout'); } catch (e) {} teardown(); showSignIn(''); return; }
+    /* Another account signed in over this one (an email link opened while signed in) never passes through no user:
+       the glass forgets the family she was in before this account's household boots. */
+    if (syncUid && syncUid !== user.uid) { try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {} }
     signInNote = '';   // said what was left to do; she has signed in to do it
     try { localStorage.setItem('cubby-member', '1'); } catch (e) {}
     try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}

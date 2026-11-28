@@ -44,6 +44,7 @@
  *   Task 8 (widgets plan 1) LL.LIVE FOLLOWS THE SERVER: true with a server copy, false with the network off and
  *      liveAt unchanged, true again and later once it is back; an OS offline/online blip with no snapshot between
  *      says false then true at once; an entry from the other phone alone moves liveAt (the events listener's stamp).
+ *      Signed out by the SDK alone, the glass forgets the family (an export armed just before may not land).
  *
  * Harness: test/circle-manage.test.js's. ?authemu runs the real Auth SDK against the Auth emulator, so
  * every write carries a real token and the Firestore emulator enforces firestore.rules.
@@ -774,7 +775,9 @@ async function until(fn, ms) {
   const FAMILY = /Pip|Olive|Nina|Auntie|bpip/;
   const glassHad = await until(() => O.evaluate(() => (window.__wz || []).some((x) => x.op === 'set' && /Pip/.test(x.json))), 8000);
   ok('(before: the glass carries Pip, so there is a family to forget)', !!glassHad, await O.evaluate(() => (window.__wz || []).map((x) => x.op)));
-  await O.evaluate(() => { window.__wz.length = 0; return window.LL.auth.signOut(); });   // the SDK's own, not LL.signOut
+  /* An export is armed just before the sign-out (render), so a late write has its chance: if the wipe let that
+     pending export land, the row below sees an actual write carrying her family, not only an empty log (B3). */
+  await O.evaluate(() => { window.__wz.length = 0; render(); return window.LL.auth.signOut(); });   // the SDK's own, not LL.signOut
   await until(() => O.evaluate(() => !window.LL.auth.currentUser && (window.__wz || []).length > 0), 8000);
   await sleep(1200);
   await O.evaluate(() => { try { render(); } catch (e) {} });

@@ -15,6 +15,9 @@ process.env.TZ = 'UTC';
  * C (Review Focus 1, 2): one write per real change, a re-stamp per restampMs while live, nothing after a wipe.
  * D: every wipe trigger that can run here records a clear; the closure exits in app/store-firebase.js are
  *   lifted and read in source order.
+ * E (B2): the pre-bridge race on the real signed-out store (no ?e2e=1): auth answering nobody before
+ *   app/native-bridge.js has defined window.cubbyWidget, with a family key on the phone, is wiped by the bridge;
+ *   with no key, a signed-out cold launch sends no clear and no write, in either order.
  */
 'use strict';
 const fs = require('fs');
@@ -362,6 +365,12 @@ async function sectionBCD(idx) {
     const w = seg.lastIndexOf("widgetWipe('switch')"); return w >= 0 && seg.indexOf('setTimeout', w) > w; }), reloads.length);
   const so2 = liftStore(STORE, 'window.LL.signOut = async function');
   ok('D LL.signOut wipes first, before the flush', !!so2 && so2.indexOf("widgetWipe('signout')") > 0 && so2.indexOf("widgetWipe('signout')") < so2.indexOf('pushNow'));
+  /* B4: a household listener that errored (refused, the family gone) is never read as live again on an OS 'online'
+     event, which trusts hhFromCache. A real refusal on the emulator trips the Firestore SDK's own internal assertion
+     (10.12.2, "Unexpected state"), so the error callback is read here rather than driven. */
+  const meta = STORE.slice(STORE.indexOf('unsub.push(hhRef.onSnapshot({ includeMetadataChanges: true }'));
+  const metaErr = (/\}, function \(\) \{([^}]*)\}\)\);/.exec(meta.slice(0, 900)) || [])[1] || '';
+  ok('D the household metadata listener\'s error callback sets LL.live false and hhFromCache true', /window\.LL\.live = false;/.test(metaErr) && /hhFromCache = true;/.test(metaErr), metaErr.trim());
   const td = liftStore(STORE, 'function teardown(');
   ok('D teardown resets LL.hhBooted, LL.live and LL.liveAt', !!td && /LL\.hhBooted = 0/.test(td) && /LL\.live = false/.test(td) && /LL\.liveAt = 0/.test(td));
   /* A sign-out that never went through LL.signOut (a refused token, an account disabled elsewhere, another tab) lands
@@ -369,6 +378,89 @@ async function sectionBCD(idx) {
   const oas = liftStore(STORE, 'auth.onAuthStateChanged(async function (user) {');
   const noUser = oas ? (oas.split('\n').find((l) => /if \(!user\) \{/.test(l)) || '') : '';
   ok('D onAuthStateChanged with no user calls widgetWipe(\'signout\') before teardown()', noUser.indexOf("widgetWipe('signout')") >= 0 && noUser.indexOf("widgetWipe('signout')") < noUser.indexOf('teardown()'), noUser.trim());
+}
+
+/* E (B2, privacy): the pre-bridge race. Signed out, the real store's auth answer (no ?e2e=1, nobody signed in; every
+   request off this tree's server is refused, so nothing reaches Firebase) can come before app/native-bridge.js
+   defines window.cubbyWidget, when the wipe has nothing to clear with. The family key ('cubby-widget-family', set
+   before a family is written) stays, and native-bridge wipes when it arrives. Holding native-bridge.js's response
+   stages the race for certain: deferred scripts run in order, so store-firebase.js runs and auth answers first. */
+async function sectionE() {
+  const BASE = (process.argv[2] || '').replace(/\/$/, '');
+  console.log('\nE. the pre-bridge race: signed out before the bridge (B2)');
+  if (!/^https?:\/\//.test(BASE)) { ok('E the gate gives this tree\'s base URL', false, BASE); return; }
+  const nb = await fetchText(BASE + '/app/native-bridge.js'), sf = await fetchText(BASE + '/app/store-firebase.js');
+  ok('E the served native-bridge.js and store-firebase.js are this tree\'s', nb === read('app/native-bridge.js') && sf === read('app/store-firebase.js'));
+  const host = new URL(BASE).host;
+  const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
+  const dlb = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dlb.downloadBehavior(), args: ['--no-sandbox', '--disable-gpu'] });
+  /* One cold launch in a fresh browser context: marked says the family key is on the phone already, hold keeps
+     native-bridge.js back until auth has answered. Returns what reached the plugin and what the page said. */
+  const launch = async (marked, hold) => {
+    const bctx = await browser.createBrowserContext({ downloadBehavior: dlb.downloadBehavior() });
+    try {
+      const page = await bctx.newPage();
+      const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+      await page.setRequestInterception(true);
+      let held = null, offHost = 0;
+      page.on('request', (r) => {
+        let u; try { u = new URL(r.url()); } catch (e) { r.abort(); return; }
+        if (u.protocol !== 'data:' && u.host !== host) { offHost++; r.abort(); return; }
+        if (hold && /\/app\/native-bridge\.js$/.test(u.pathname) && !held) { held = r; return; }
+        r.continue();
+      });
+      await page.evaluateOnNewDocument((marked) => {
+        try { if (marked) localStorage.setItem('cubby-widget-family', '1'); } catch (e) {}
+        const Z = window.__zz = { L: {}, log: [] };
+        window.Capacitor = {
+          isNativePlatform: () => true, getPlatform: () => 'ios',
+          Plugins: {
+            App: { addListener: (n, cb) => { Z.L[n] = cb; return Promise.resolve({ remove() {} }); }, getLaunchUrl: () => Promise.resolve({}) },
+            CubbyWidget: {
+              versions: () => { Z.log.push({ op: 'versions' }); return Promise.resolve({ snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper'], inPlace: false }); },
+              hasWidgets: () => { Z.log.push({ op: 'hasWidgets' }); return Promise.resolve({ value: true, kinds: { medium: 1, small: 0, lock: 0 } }); },
+              setSnapshot: (a) => { Z.log.push({ op: 'set', json: a && a.json }); return Promise.resolve({ ok: true }); },
+              clear: () => { Z.log.push({ op: 'clear' }); return Promise.resolve({ ok: true }); },
+            },
+          },
+        };
+      }, marked);
+      // Not awaited first: with native-bridge.js held, DOMContentLoaded waits for it.
+      const nav = page.goto(BASE + '/app/', { waitUntil: 'domcontentloaded', timeout: 40000 }).catch(() => {});
+      let race = null;
+      if (hold) {
+        const t = Date.now();
+        while (!held && Date.now() - t < 15000) await sleep(50);
+        await page.waitForFunction(() => !!(window.LL && window.LL.authNull === true), { timeout: 20000 }).catch(() => {});
+        race = await page.evaluate(() => ({ authNull: !!(window.LL && window.LL.authNull === true), bridge: typeof window.cubbyWidget, key: localStorage.getItem('cubby-widget-family') }));
+        if (held) held.continue();
+      }
+      await nav;
+      await page.waitForFunction(() => !!(window.LL && window.LL.authNull === true) && !!window.cubbyWidget, { timeout: 20000 }).catch(() => {});
+      await sleep(1500);
+      const out = await page.evaluate(() => ({ log: window.__zz.log.slice(), key: localStorage.getItem('cubby-widget-family'), authNull: !!(window.LL && window.LL.authNull === true) }));
+      return Object.assign(out, { race, held: !!held, errors, offHost });
+    } finally { await bctx.close(); }
+  };
+  const ops = (r) => r.log.map((x) => x.op + (x.json ? ':' + parse(x.json).state : ''));
+  const wrote = (r) => r.log.filter((x) => x.op === 'clear' || x.op === 'set');
+  try {
+    const e1 = await launch(true, true);
+    ok('E1 (staged: auth answered nobody before window.cubbyWidget existed, with a family key on the phone)',
+      e1.held && !!e1.race && e1.race.authNull && e1.race.bridge === 'undefined' && e1.race.key === '1', { held: e1.held, race: e1.race });
+    const c1 = e1.log.findIndex((x) => x.op === 'clear');
+    const s1 = e1.log.findIndex((x, i) => i > c1 && x.op === 'set' && parse(x.json).state === 'signedOut');
+    ok('E1 the bridge wipes when it arrives: clear, then a signedOut snapshot', c1 >= 0 && s1 > c1, ops(e1));
+    ok('E1 and nothing but the signed-out snapshot is written', e1.log.filter((x) => x.op === 'set').every((x) => parse(x.json).state === 'signedOut'), ops(e1));
+    ok('E1 the family key is gone once the clear has gone', e1.key === null, e1.key);
+    const e2 = await launch(false, false);
+    ok('E2 a signed-out cold launch with no family key: no clear and no write reach the plugin', e2.authNull && wrote(e2).length === 0, ops(e2));
+    ok('E2 (the plugin was there to call: the bridge asked versions and hasWidgets)', e2.log.some((x) => x.op === 'versions') && e2.log.some((x) => x.op === 'hasWidgets'), ops(e2));
+    const e3 = await launch(false, true);
+    ok('E3 the same with auth answering before the bridge: no clear and no write', e3.held && !!e3.race && e3.race.authNull && e3.race.bridge === 'undefined' && wrote(e3).length === 0, { race: e3.race, ops: ops(e3) });
+    ok('E no page errors on the three launches', [e1, e2, e3].every((r) => r.errors.length === 0), [e1, e2, e3].map((r) => r.errors.slice(0, 2)));
+  } finally { await browser.close(); }
 }
 
 (async () => {
@@ -540,6 +632,7 @@ async function sectionBCD(idx) {
 
   try { await sectionA12(win, idx); } catch (e) { ok('A12 ran to its end', false, e && e.stack); }
   try { await sectionBCD(idx); } catch (e) { ok('B, C and D ran to their end', false, e && e.stack); }
+  try { await sectionE(); } catch (e) { ok('E ran to its end', false, e && e.stack); }
 
   console.log('\nWIDGET-SNAPSHOT: ' + (fail ? 'FAIL' : 'PASS') + ' (' + pass + ' ok, ' + fail + ' failed)');
   process.exit(fail ? 1 : 0);

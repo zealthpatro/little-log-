@@ -131,6 +131,20 @@
     },
     clear: function () { return widgetCall('clear', undefined, false); },
   };
+  /* The pre-bridge race (B2). Auth can answer "nobody" before this file runs, and then the auth-null wipe had no
+     window.cubbyWidget to clear with, so the last family stayed on glass. That wipe left the family key set
+     (app/index.html widgetFamilyOnGlass), so: a family may be on glass and nobody is signed in, wipe now, once the
+     binary has said which snapshot version it reads, so the wipe can write the signed-out one after its clear. */
+  function widgetBridgeWipe() {
+    try {
+      var out = function () { return !!(window.LL && window.LL.authNull === true); };
+      if (!out() || typeof window.widgetFamilyOnGlass !== 'function' || !window.widgetFamilyOnGlass()) return;
+      window.cubbyWidget.versions().then(function () {
+        try { if (out() && window.widgetFamilyOnGlass() && typeof window.widgetWipe === 'function') window.widgetWipe('signout'); } catch (e) {}
+      });
+    } catch (e) {}
+  }
+  widgetBridgeWipe();
 
   function boot() {
     var Cap = window.Capacitor;
