@@ -183,9 +183,9 @@ names the tool that does it.
    Why forward: a phone that already took the bad build compares CACHE names; an old name would never make
    it refetch. See "Rolling back the root service worker" below.
 4. **Fix.** From the rolled-back main, a `hotfix/<name>` branch that re-lands the release with the fix and
-   a test that goes red on the bad version, by PR like every change. If it changes what the native app
-   loads, `node tools/train.js --go` will refuse it until `bash tools/ios_launch_smoke.sh` has passed on that
-   tree.
+   a test that goes red on the bad version, by PR like every change. If it changes what the native app is
+   built from (capacitor config, cap-web/, native-ios/, the cap_ios_* tools, package*.json), the pre-push hook
+   refuses its train (or a push to main) until `bash tools/ios_launch_smoke.sh` has passed on that tree.
 5. **Postmortem.** A blameless 5-whys in `docs/postmortems/` (template there), timeline dated from
    `git log` before the whys, and the finding codified twice: a doc and a gate seen red. Close the
    `prod-down` issue with its link.
@@ -215,7 +215,7 @@ keeps a future backend swap (e.g. to Cloudflare D1) a contained job rather than 
 - `tools/smoke.js` — app load smoke test
 - `tools/live_boot_check.js` — production boot in Chromium and WebKit at 390/320 px, live CACHE, health, AASA (the Live boot workflow, and `nav-links(live)`)
 - `tools/rollback.js` — dry-run rollback plan; `--go` opens the rollback PR (see "If the app crashes after a release")
-- `tools/ios_sim_pick.js`, `tools/launch_smoke_record.js` — the iOS launch smoke's newest-runtime pick, and its per-tree pass record that `tools/train.js --go` requires
+- `tools/ios_sim_pick.js`, `tools/launch_smoke_record.js` — the iOS launch smoke's newest-runtime pick, and its per-tree, per-toolchain pass record that the pre-push launch gate and `tools/train.js --go` require
 - `tools/validate.js` — marketing static validation
 - `tools/uitest.js` — authed-UI harness: dead taps + WCAG contrast in both themes (`?e2e=1`)
 - `tools/perf_check.js` — jitter gate: render/tick budgets on a seeded 4-month history (`?e2e=1`)

@@ -8,14 +8,17 @@
  * pushes once, so the pre-push hook runs the suite once for all of them.
  *
  *   node tools/train.js             build the train branch locally and report; pushes nothing
- *   node tools/train.js --go        same, then `git push origin HEAD:main` (pre-push runs the suite)
+ *   node tools/train.js --go        same, then land it the only way protected main allows: push the branch
+ *                                   train/<stamp> (plain, never to main) and open its PR into main. The root
+ *                                   merges it with `gh pr merge --merge` once its checks are green.
  *   node tools/train.js --self-test stage the conflicts it must handle in a temp repo, then judge
  *
- * A train that changes what the native app loads (app/, capacitor.config.json, cap-web/) is refused at --go
- * unless tools/ios_launch_smoke.sh passed on THIS tree (tools/launch_smoke_record.js, keyed by tree hash): the
- * 2026.46.1 beta crashed at launch on every iPhone because nothing had opened it on the newest iOS. What that
- * proves is the native shell this tree builds, on the newest iOS; the shell then loads the LIVE site, so the
- * web code itself is graded after the push by .github/workflows/live-boot.yml (WebKit = WKWebView's engine).
+ * A train that changes what the native app is BUILT from (tools/launch_smoke_record.js NATIVE: capacitor
+ * config, cap-web/, native-ios/, the cap_ios_* tools, package*.json) needs tools/ios_launch_smoke.sh to have
+ * passed on THIS tree with this Xcode and the newest iOS runtime: the 2026.46.1 beta crashed at launch on every
+ * iPhone because nothing had opened it there. --go refuses without one, and so does the pre-push hook for ANY
+ * push to main or train/* (`launch_smoke_record.js gate`), which is the gate a hand-pushed train meets too.
+ * app/ is not native: the shell loads it from the LIVE site, graded by .github/workflows/live-boot.yml.
  *
  * Every branch bumps CACHE (pre-commit demands it), so two PRs collide on that one line. The train
  * settles a conflict ONLY when app/sw.js is the sole conflicted file and the CACHE line is the sole
@@ -58,6 +61,13 @@ function resolveSwConflict(text) {
   });
   if (!ok || /^(<<<<<<<|=======|>>>>>>>)/m.test(out)) return null;
   return out;
+}
+
+/* The environment with git's hook exports removed (a hook's GIT_DIR names the shared repo). */
+function cleanEnv() {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (k.startsWith('GIT_')) delete env[k];
+  return env;
 }
 
 function makeGit(cwd) {
@@ -130,34 +140,45 @@ function run(go) {
   const v = ensureCacheAbove(git, cwd, base);
   console.log(`▸ ${branch}: ${merged.length} PRs, CACHE v${base} → v${v}`);
   for (const m of merged) console.log(`   riding   #${m.number} ${m.title}`);
-  const r = finish(git, cwd, { go, branch, base: 'origin/main',
-    push: () => execFileSync('git', ['push', 'origin', `${branch}:main`], { stdio: 'inherit' }) });
+  const body = 'The daily train (docs/RELEASE-TRAIN.md). Riders, in merge order:\n\n' + merged.map((m) => `- #${m.number} ${m.title}`).join('\n')
+    + `\n\nCACHE v${base} -> v${v}.` + (skipped.length ? '\n\nSkipped (conflicts; their chats rebase):\n' + skipped.map((x) => `- #${x.pr.number} ${x.pr.title}`).join('\n') : '');
+  const r = finish(git, cwd, { go, branch, base: 'origin/main', push: () => land(branch, body) });
   if (r.refused) process.exitCode = 1;
-  if (r.pushed) console.log('▸ Pushed. Next: the Live boot workflow on main (or node tools/gates.js --live), and the live CACHE.');
+  if (r.pushed) console.log('▸ Opened. Next: `gh pr checks --watch`, then `gh pr merge --merge`; then the Live boot workflow on main and the live CACHE.');
 }
 
-/* Does this train change what the native app loads, and if so has THIS tree passed the launch smoke? */
-function nativeGate(git, cwd, base) {
-  const touched = smoke.touchesNative(git(['diff', '--name-only', base, 'HEAD']).split('\n').filter(Boolean));
-  const tree = git(['rev-parse', 'HEAD^{tree}']);
-  const rec = touched.length ? smoke.lookup(cwd, tree) : null;
-  return { needed: touched.length > 0, ok: !touched.length || !!rec, touched, tree, rec };
+/* The ONLY commands a train lands with. Main is protected (PR + green CI, enforce_admins), so a push to main
+   is refused; the train pushes its own branch, plainly (no force, no refspec onto another ref), and opens the
+   PR. The pre-push hook runs on that push, launch gate included. The self-test reads these back. */
+function landCommands(branch, body) {
+  return [
+    ['git', ['push', 'origin', branch]],
+    ['gh', ['pr', 'create', '--base', 'main', '--head', branch, '--title', `Train ${branch.replace('train/', '')}`, '--body', body]],
+  ];
+}
+function land(branch, body) {
+  for (const [cmd, args] of landCommands(branch, body)) execFileSync(cmd, args, { stdio: 'inherit', env: cleanEnv() });
 }
 
-/* The last step of every train: report the native gate, then push only on --go and only when it holds. */
-function finish(git, cwd, { go, branch, base, push, log = console.log }) {
-  const g = nativeGate(git, cwd, base);
-  if (!g.needed) log('▸ Native: nothing the app loads changed; no launch smoke needed.');
-  else if (g.ok) log(`▸ Native: ${g.touched.length} file(s) the app loads changed; launch smoke passed on this tree ${g.tree.slice(0, 12)} (${g.rec.runtime}, ${g.rec.at}).`);
+/* Does this train change what the native app is built from, and if so has THIS tree passed the launch smoke? */
+function nativeGate(git, cwd, base, probe) {
+  return smoke.nativeGate(cwd, base, 'HEAD', probe);
+}
+
+/* The last step of every train: report the native gate, then land only on --go and only when it holds. */
+function finish(git, cwd, { go, branch, base, push, log = console.log, probe }) {
+  const g = nativeGate(git, cwd, base, probe);
+  if (!g.needed) log('▸ Native: nothing the app is built from changed; no launch smoke needed.');
+  else if (g.ok) log(`▸ Native: ${g.touched.length} file(s) the app is built from changed; launch smoke passed on this tree ${g.tree.slice(0, 12)} (${g.rec.runtime}, ${g.rec.at}).`);
   else {
-    log(`▸ Native: ${g.touched.length} file(s) the app loads changed (${g.touched.slice(0, 4).join(', ')}${g.touched.length > 4 ? ', ...' : ''}),`);
-    log(`  and no launch smoke has passed on this tree ${g.tree.slice(0, 12)}. In this checkout, on ${branch}:`);
+    log(`▸ Native: ${g.touched.length} file(s) the app is built from changed (${g.touched.slice(0, 4).join(', ')}${g.touched.length > 4 ? ', ...' : ''}),`);
+    log(`  and no launch smoke has passed on this tree ${g.tree.slice(0, 12)} with this Xcode. In this checkout, on ${branch}:`);
     log('    npx cap copy ios && ruby tools/cap_ios_configure.rb && bash tools/ios_launch_smoke.sh');
     log('  then rerun with --go (the same PRs make the same tree, so the pass still counts).');
   }
   if (!go) { log(`▸ Dry run. To ship: rerun with --go${g.ok ? '' : ' after the launch smoke'}.`); return { pushed: false, gate: g }; }
-  if (!g.ok) { log('✋ Refusing --go: this train changes what the native app loads and THIS tree has not passed tools/ios_launch_smoke.sh.'); return { pushed: false, refused: true, gate: g }; }
-  log('▸ Pushing. The pre-push hook runs the full suite once for the whole train.');
+  if (!g.ok) { log('✋ Refusing --go: this train changes what the native app is built from and THIS tree has not passed tools/ios_launch_smoke.sh on this toolchain.'); return { pushed: false, refused: true, gate: g }; }
+  log(`▸ Pushing ${branch} and opening its PR into main.`);
   push();
   return { pushed: true, gate: g };
 }
@@ -193,7 +214,7 @@ function selfTest() {
     branch('one', 101, 'app/a.js', 'a one\n');
     branch('two', 102, 'app/b.js', 'b two\n');     // CACHE-only conflict with `one`: must merge
     branch('three', 101, 'app/a.js', 'a three\n'); // real conflict with `one` in a.js: must be skipped
-    git(['checkout', '-qb', 'train', 'main']);
+    git(['checkout', '-qb', 'merged', 'main']);
     const r = mergeAll(git, dir, [
       { number: 1, title: 'one', ref: 'one' }, { number: 2, title: 'two', ref: 'two' }, { number: 3, title: 'three', ref: 'three' }]);
     ok(r.merged.map((m) => m.number).join() === '1,2', `CACHE-only conflict merged (rode: ${r.merged.map((m) => m.number)})`);
@@ -208,46 +229,117 @@ function selfTest() {
     const mixed = `<<<<<<< a\nconst CACHE = 'little-log-v5';\nconst Y = 1;\n=======\nconst CACHE = 'little-log-v6';\nconst Y = 2;\n>>>>>>> b\n`;
     ok(resolveSwConflict(mixed) === null, 'sw.js conflict beyond the CACHE line is refused');
 
-    // The native launch gate: --go refuses a train that changes what the app loads without a smoke pass on its tree.
+    // The native launch gate: --go refuses a train that changes what the app is BUILT from without a smoke pass
+    // on its tree and this toolchain. Every simulator answer is staged (probe), so each refusal can go red here.
     git(['checkout', '-qb', 'native', 'main']);
     const quiet = { log: () => {} };
-    const go = (o = {}) => { let pushed = 0; const r = finish(git, dir, { go: true, branch: 'native', base: 'main', push: () => { pushed++; }, ...quiet, ...o }); return { ...r, pushedCalls: pushed }; };
+    const TOOL = { xcode: 'Xcode 27.2 Build version 27B52', sdk: '27.2', newest: 'iOS 27.2' };
+    const installed = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-train-app-')); // the App.app on the simulator
+    const probe = (o = {}) => ({ toolchain: () => o.tool || TOOL, deviceRuntime: () => ('rt' in o ? o.rt : 'iOS 27.2'),
+      running: () => ('pid' in o ? o.pid : 4242), container: () => ('app' in o ? o.app : installed) });
+    const go = (o = {}) => { let pushed = 0; const r = finish(git, dir, { go: true, branch: 'native', base: 'main', push: () => { pushed++; }, probe: probe(o), ...quiet }); return { ...r, pushedCalls: pushed }; };
     write('docs/x.md', 'notes\n'); git(['add', '.']); git(['commit', '-qm', 'docs only']);
     let g = go();
-    ok(!g.gate.needed && g.pushed && g.pushedCalls === 1, 'a train that changes nothing the app loads ships with no smoke');
-    write('app/a.js', 'native change\n'); write('app/sw.js', sw(200)); git(['add', '.']); git(['commit', '-qm', 'app change']);
+    ok(!g.gate.needed && g.pushed && g.pushedCalls === 1, 'a train that changes nothing the app is built from ships with no smoke');
+    write('app/a.js', 'web change\n'); write('app/sw.js', sw(200)); git(['add', '.']); git(['commit', '-qm', 'app change']);
     g = go();
-    ok(g.gate.needed && g.refused && g.pushedCalls === 0, '--go REFUSES an app/ change with no launch-smoke pass on its tree', g.gate);
-    let dry = 0; const d = finish(git, dir, { go: false, branch: 'native', base: 'main', push: () => { dry++; }, ...quiet });
+    ok(!g.gate.needed && g.pushed, 'an app/ change (and the sw.js bump every train makes) needs no smoke: the shell loads app/ from the live site', g.gate);
+    for (const f of ['native-ios/CubbyWidget/Generated.swift', 'tools/cap_ios_configure.rb', 'tools/cap_ios_build.sh', 'tools/cap_strip_facebook.js',
+      'package.json', 'package-lock.json', 'capacitor.config.json', 'cap-web/index.html']) {
+      ok(smoke.touchesNative([f]).length === 1, f + ' is something the native app is built from (needs a smoke)');
+    }
+    ok(!smoke.touchesNative(['app/sw.js', 'app/index.html', 'tools/train.js', 'docs/x.md', 'native-iosX/y']).length, 'app/, other tools and docs are not');
+    write('native-ios/CubbyWidget/Generated.swift', 'struct W {}\n'); git(['add', '.']); git(['commit', '-qm', 'widget swift']);
+    g = go();
+    ok(g.gate.needed && g.refused && g.pushedCalls === 0 && g.gate.touched.includes('native-ios/CubbyWidget/Generated.swift'), '--go REFUSES a widget Swift change with no launch-smoke pass on its tree', g.gate);
+    let dry = 0; const d = finish(git, dir, { go: false, branch: 'native', base: 'main', push: () => { dry++; }, probe: probe(), ...quiet });
     ok(!d.pushed && dry === 0, 'a dry run never pushes');
-    // Recording: only a tree the native project was really built from.
+    // Recording: only a tree the native project was really built from, while its launch is up on the newest iOS.
     const cap = { appId: 'com.littlecubby.app', server: { url: 'https://little-cubby.com/app/' } };
-    write('capacitor.config.json', JSON.stringify(cap, null, 2)); write('cap-web/index.html', 'offline\n'); git(['add', '.']); git(['commit', '-qm', 'cap']);
-    let rec = smoke.record(dir, { runtime: 'iOS 27.0', udid: 'U' });
+    write('capacitor.config.json', JSON.stringify(cap, null, 2)); write('cap-web/index.html', 'offline\n');
+    for (const f of ['launch_smoke_record.js', 'ios_sim_pick.js']) write('tools/' + f, fs.readFileSync(path.join(__dirname, f), 'utf8'));
+    git(['add', '.']); git(['commit', '-qm', 'cap']);
+    const rec1 = (o, info = { udid: 'U' }) => smoke.record(dir, info, probe(o));
+    let rec = rec1();
     ok(!rec.recorded && /cap copy ios/.test(rec.why), 'no ios/ build: not recorded', rec);
     write('ios/App/App/capacitor.config.json', JSON.stringify({ ...cap, packageClassList: ['AppPlugin'] }));
     write('ios/App/App/public/index.html', 'an older offline page\n');
-    rec = smoke.record(dir, { runtime: 'iOS 27.0', udid: 'U' });
-    ok(!rec.recorded && /public\/index\.html/.test(rec.why), 'an ios/ copied from another tree (stale offline page): not recorded', rec);
+    rec = rec1();
+    ok(!rec.recorded && /ios\/App\/App\/public\/index\.html/.test(rec.why), 'an ios/ copied from another tree (stale offline page): not recorded', rec);
     write('ios/App/App/public/index.html', 'offline\n');
     write('app/a.js', 'uncommitted\n');
-    rec = smoke.record(dir, { runtime: 'iOS 27.0', udid: 'U' });
+    rec = rec1();
     ok(!rec.recorded && /tracked files changed/.test(rec.why), 'a checkout with uncommitted changes: not recorded', rec);
     git(['checkout', '--', 'app/a.js']);
     write('ios/App/App/capacitor.config.json', JSON.stringify({ ...cap, server: { url: 'http://elsewhere/' } }));
-    rec = smoke.record(dir, { runtime: 'iOS 27.0', udid: 'U' });
+    rec = rec1();
     ok(!rec.recorded && /capacitor\.config\.json/.test(rec.why), 'an ios/ built from another capacitor config: not recorded', rec);
     write('ios/App/App/capacitor.config.json', JSON.stringify({ ...cap, packageClassList: ['AppPlugin'] }));
-    rec = smoke.record(dir, { runtime: 'iOS 27.0', udid: 'U' });
-    ok(rec.recorded && rec.tree === git(['rev-parse', 'HEAD^{tree}']), 'the tree the native project was built from: recorded (packageClassList aside)', rec);
+    // The bundle INSTALLED on the simulator, as `simctl get_app_container` would find it.
+    fs.writeFileSync(path.join(installed, 'capacitor.config.json'), JSON.stringify({ ...cap, packageClassList: ['AppPlugin'] }));
+    fs.mkdirSync(path.join(installed, 'public'), { recursive: true }); fs.writeFileSync(path.join(installed, 'public', 'index.html'), 'an older offline page\n');
+    // Tied to a real launch: a hand-run `record` with no smoke records nothing.
+    const cli = (args) => { try { return { code: 0, out: execFileSync('node', [path.join(dir, 'tools', 'launch_smoke_record.js'), ...args], { cwd: dir, encoding: 'utf8', env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] }) }; } catch (e) { return { code: e.status, out: String(e.stdout) + String(e.stderr) }; } };
+    let c = cli(['record', '--runtime=x']);
+    ok(c.code !== 0 && /NOT recorded: no --udid/.test(c.out) && !fs.existsSync(smoke.dirOf(dir)), '`record --runtime=x` by hand, no launch: refused, nothing written', c);
+    c = cli(['record', '--udid=00000000-0000-0000-0000-000000000000']);
+    ok(c.code !== 0 && /NOT recorded/.test(c.out) && !fs.existsSync(smoke.dirOf(dir)), '`record --udid=<a simulator that ran nothing>`: refused, nothing written', c);
+    rec = rec1({}, {});
+    ok(!rec.recorded && /no --udid/.test(rec.why), 'no simulator named: not recorded', rec);
+    rec = rec1({ rt: 'iOS 26.5' });
+    ok(!rec.recorded && /not the newest installed \(iOS 27\.2\)/.test(rec.why), 'a launch on an older iOS than the newest installed: not recorded', rec);
+    rec = rec1({ pid: null });
+    ok(!rec.recorded && /is not running/.test(rec.why), 'the app is not running on that simulator (crashed, or never launched): not recorded', rec);
+    rec = rec1({ app: null });
+    ok(!rec.recorded && /not installed/.test(rec.why), 'the app is not installed on that simulator: not recorded', rec);
+    rec = rec1();
+    ok(!rec.recorded && /installed App\.app\/public\/index\.html/.test(rec.why), 'the app running there was built from another tree (its offline page differs): not recorded', rec);
+    fs.writeFileSync(path.join(installed, 'public', 'index.html'), 'offline\n');
+    rec = rec1({ tool: { ...TOOL, xcode: '' } });
+    ok(!rec.recorded && /no Xcode/.test(rec.why), 'no Xcode on the machine: not recorded', rec);
+    rec = rec1();
+    ok(rec.recorded && rec.tree === git(['rev-parse', 'HEAD^{tree}']) && rec.rec.pid === 4242 && rec.rec.toolchain.xcode === TOOL.xcode,
+      'the tree the running, installed app was built from, on the newest iOS: recorded with its toolchain', rec);
     g = go();
-    ok(g.pushed && g.pushedCalls === 1 && g.gate.rec && g.gate.rec.runtime === 'iOS 27.0', 'with a pass on THIS tree, --go ships', g.gate);
+    ok(g.pushed && g.pushedCalls === 1 && g.gate.rec && g.gate.rec.runtime === 'iOS 27.2', 'with a pass on THIS tree and toolchain, --go ships', g.gate);
+    g = go({ tool: { ...TOOL, xcode: 'Xcode 27.3 Build version 27C10', sdk: '27.3' } });
+    ok(g.gate.needed && g.refused && g.pushedCalls === 0, 'the same tree after an Xcode/SDK update does NOT count (46.1 was an SDK change, not a repo one)', g.gate);
+    g = go({ tool: { ...TOOL, newest: 'iOS 27.3' } });
+    ok(g.gate.needed && g.refused, 'nor after a newer iOS runtime is installed', g.gate);
     write('capacitor.config.json', JSON.stringify({ ...cap, appName: 'Cubby' }, null, 2)); git(['add', '.']); git(['commit', '-qm', 'cap change']);
     g = go();
     ok(g.gate.needed && g.refused && g.gate.touched.includes('capacitor.config.json'), 'a pass on an EARLIER tree does not count (capacitor.config.json changed since)', g.gate);
+    fs.rmSync(installed, { recursive: true, force: true });
+
+    // The landing commands themselves, run for real against a temp origin: protected main is never pushed,
+    // and nothing is forced. A diverged branch of the same name must be refused, not overwritten.
+    const origin = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-train-origin-'));
+    try {
+      makeGit(origin)(['init', '-q', '--bare', '-b', 'main']);
+      git(['remote', 'add', 'origin', origin]);
+      git(['push', '-q', 'origin', 'main']);
+      const mainBefore = makeGit(origin)(['rev-parse', 'main']);
+      // Someone else's train of the same name, on a commit that is not in ours: only a force could replace it.
+      const theirs = git(['commit-tree', 'main^{tree}', '-p', 'main', '-m', 'their train']);
+      git(['push', '-q', 'origin', theirs + ':refs/heads/train/202611280000']);
+      git(['branch', 'train/202611280000']); // ours, as run() cuts it
+      const cmds = landCommands('train/202611280000', 'riders');
+      ok(cmds[0][0] === 'git' && cmds[0][1].join(' ') === 'push origin train/202611280000', 'the push is `git push origin train/<stamp>`: the branch itself, nothing else', cmds[0]);
+      ok(!cmds[0][1].some((a) => /^(-f|--force.*|\+.*|.*:.*)$/.test(a)), 'no force, no + refspec, no src:dst onto another ref (main)', cmds[0][1]);
+      ok(cmds[1][0] === 'gh' && cmds[1][1].slice(0, 2).join(' ') === 'pr create' && cmds[1][1][cmds[1][1].indexOf('--base') + 1] === 'main'
+        && cmds[1][1][cmds[1][1].indexOf('--head') + 1] === 'train/202611280000', 'then a PR from that branch into main (the only way protected main takes a change)', cmds[1]);
+      const at = (ref) => { try { return makeGit(origin)(['rev-parse', '--verify', '-q', ref]); } catch (_) { return null; } };
+      const pushIn = (args) => { try { execFileSync('git', args, { cwd: dir, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] }); return true; } catch (_) { return false; } };
+      ok(!pushIn(cmds[0][1]) && at('train/202611280000') === theirs, 'run for real onto a diverged branch of that name: refused, theirs kept (never forced)');
+      git(['branch', 'train/202611280001']); // the train branch, as run() cuts it
+      ok(pushIn(landCommands('train/202611280001', '')[0][1]) && at('train/202611280001') === git(['rev-parse', 'HEAD']), 'run for real with a new stamp: the branch lands on origin');
+      ok(at('main') === mainBefore, 'and origin main is untouched by any of it', at('main'));
+    } finally { fs.rmSync(origin, { recursive: true, force: true }); }
     const src = fs.readFileSync(__filename, 'utf8');
-    const runSrc = src.slice(src.indexOf('function run(go)'), src.indexOf('function nativeGate('));
-    ok((runSrc.match(/\['push'/g) || []).length === 1 && runSrc.indexOf("['push'") > runSrc.indexOf('finish(git'), 'run() pushes only through finish(), so the gate cannot be stepped round');
+    const runSrc = src.slice(src.indexOf('function run(go)'), src.indexOf('/* The ONLY commands a train lands with.'));
+    ok(!/['"]push['"]/.test(runSrc) && /finish\(git, cwd, \{[^}]*push: \(\) => land\(branch, body\)/.test(runSrc), 'run() lands only through finish() and land(), so the gate cannot be stepped round', runSrc.slice(-400));
+    const landSrc = src.slice(src.indexOf('function land('), src.indexOf('/* Does this train change'));
+    ok(/for \(const \[cmd, args\] of landCommands\(branch, body\)\) execFileSync\(cmd, args,/.test(landSrc), 'land() runs exactly landCommands(), the commands read back above', landSrc);
     ok(smoke.dirOf(dir).startsWith(fs.realpathSync(path.join(dir, '.git'))) || smoke.dirOf(dir).startsWith(path.join(dir, '.git')), 'records live in the git dir, never in the tree');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 
@@ -260,4 +352,4 @@ if (require.main === module) {
   if (a.includes('--self-test')) selfTest();
   else run(a.includes('--go'));
 }
-module.exports = { isGreen, resolveSwConflict, cacheOf, nativeGate, finish };
+module.exports = { isGreen, resolveSwConflict, cacheOf, nativeGate, finish, landCommands };

@@ -73,9 +73,11 @@ xcrun simctl io "$UDID" screenshot "$OUT_DIR/launch.png" >/dev/null 2>&1 || true
 
 if [ -n "$PID" ] && [ -z "$CRASH" ]; then
   echo "  ✓ alive after ${SECS}s (pid $PID), no crash report; screenshot $OUT_DIR/launch.png"
+  # Recorded WHILE the app is still up: the record asks the simulator itself that the app is running on
+  # $UDID and that the bundle installed there is this tree's. The pre-push hook refuses a push to main or
+  # train/* that changes what the native app is built from unless THIS tree passed here on this toolchain.
+  node "$ROOT/tools/launch_smoke_record.js" record --udid="$UDID" || true
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
-  # tools/train.js --go refuses a train that changes what the native app loads unless THIS tree passed here.
-  node "$ROOT/tools/launch_smoke_record.js" record --runtime="$RUNTIME" --udid="$UDID" || true
   exit 0
 fi
 

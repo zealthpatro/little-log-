@@ -20,13 +20,20 @@ batch: many PRs, one suite, one push.
    `origin/main`, merges every green, non-draft PR in number order, and ends with `CACHE` above
    production's. Nothing is pushed.
 2. Reads the train's diff (`git diff origin/main...HEAD`). The root reads every diff that ships.
-3. If the train changes what the native app loads (`app/`, `capacitor.config.json`, `cap-web/`), the
-   dry run says so: on the train branch, in the checkout that has `ios/`, run
-   `npx cap copy ios && ruby tools/cap_ios_configure.rb && bash tools/ios_launch_smoke.sh`. A pass is
-   recorded against the train's tree hash (`tools/launch_smoke_record.js`).
-4. `node tools/train.js --go`. It refuses when step 3 applies and THIS tree has no recorded pass. A bare
-   `git push origin train/<stamp>:main` steps round that check, so do not. The pre-push hook runs the
-   suite once for the whole train (the emulator tier when any rider touches rules, Worker or store).
+3. If the train changes what the native app is BUILT from (`capacitor.config.json`, `cap-web/`, `native-ios/`,
+   `tools/cap_ios_configure.rb`, `tools/cap_ios_build.sh`, `tools/cap_strip_facebook.js`, `package.json`,
+   `package-lock.json`), the dry run says so: on the train branch, in the checkout that has `ios/`, run
+   `npx cap copy ios && ruby tools/cap_ios_configure.rb && bash tools/ios_launch_smoke.sh`. A pass is recorded
+   against the train's tree hash AND this Mac's toolchain (Xcode, simulator SDK, newest iOS runtime), and only
+   while the launched app is still running there (`tools/launch_smoke_record.js`); a newer Xcode needs a new
+   smoke. `app/` is not on the list: the shell loads it from the live site, and the Live boot workflow grades
+   it, on every PR in a staged production and after the merge on production.
+4. Run the full suite on the train branch (`node tools/gates.js`, `--emulator` when a rider touches rules,
+   Worker or store): a branch push runs only the Chrome-free gates. Then `node tools/train.js --go`. Main is
+   protected (PR plus green CI, enforce_admins), so it pushes `train/<stamp>` (plainly, never to main) and
+   opens its PR into main. It refuses when step 3 applies and this tree has no pass on this toolchain, and so
+   does the pre-push hook for any push to `main` or `train/*`, so a hand-run `git push origin train/<stamp>`
+   meets the same gate. When the PR's checks are green: `gh pr merge --merge`.
 5. If the suite goes red: find the rider that broke it, drop it (rebuild the train without it), and
    push the rest. Tell that rider's chat what went red.
 6. After it lands: the Live boot workflow (`.github/workflows/live-boot.yml`) opens the live app in

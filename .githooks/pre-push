@@ -61,6 +61,18 @@ if ! printf '%s\n' "$RANGES" | node "$ROOT/tools/change_test_check.js" --stdin; 
   exit 1
 fi
 
+# The native launch gate (tools/launch_smoke_record.js gate). Every release lands through here: the train
+# pushes train/<stamp>, then its PR is merged into main on GitHub, where no hook runs. So a push to main OR
+# to train/* whose range changes what the native app is built from (capacitor.config.json, cap-web/,
+# native-ios/, tools/cap_ios_configure.rb, tools/cap_ios_build.sh, package*.json) is refused unless
+# tools/ios_launch_smoke.sh passed on that tree with this Xcode and the newest iOS runtime. The 2026.46.1 beta
+# crashed at launch on every iPhone because nothing had opened it there. test/prepush-tier.test.js drives it.
+if ! printf '%s\n' "$RANGES" | node "$ROOT/tools/launch_smoke_record.js" gate; then
+  echo ""
+  echo "Push stopped: run the launch smoke on this tree first (above), then push again."
+  exit 1
+fi
+
 # Only a push to main deploys. A branch push (a PR for the daily train, docs/RELEASE-TRAIN.md) runs the
 # change-needs-test check above and the Chrome-free gates, then leaves the rest to CI on the PR and to the
 # train's one push to main, which still runs the full tier below. Without this every PR branch cost a
