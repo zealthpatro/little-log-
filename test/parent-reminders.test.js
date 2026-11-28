@@ -10,6 +10,10 @@
  *   H. the server is told her choices, and only the ones this device made (one doc, many devices)
  *   J. a device that never chose takes the account's choice at sign-in; K. medicine keeps its queue slots
  *   I. a new feed rebuilds the queue at once, not on the 10 minute throttle
+ *   M. what ships, said honestly: visit nudges are held back (REMIND_VISITS_LIVE), and the queue is
+ *      planned REMIND_HORIZON_H ahead only while the app is open, which the sheet and the FAQ say
+ *      (CEO + lane A, 28 Nov: a visit weeks away was silently never queued). F and L flip the flag on
+ *      to keep proving the visit logic for when it returns.
  *
  *   node test/parent-reminders.test.js <base url of this tree's server>
  * Fictional family (Bo, Ada, Sam). Seen red on a4c7795b, the commit before the feature.
@@ -126,7 +130,7 @@ const seed = (now, push) => ({
     const othersOnly = remindEntries(c, now, now + 48 * 3600000);
     state.events.push({ id: 'p2', type: 'pump', babyId: 'b1', time: now - 2 * 3600000, amount: 60, unit: 'ml', authorId: 'local' });
     const mine = remindEntries(c, now, now + 48 * 3600000);
-    c.allow.pump = false; c.allow.visit = true;
+    c.allow.pump = false; c.allow.visit = true; const wasLive = REMIND_VISITS_LIVE; REMIND_VISITS_LIVE = true;
     const b = activeBaby(); const plan = scheduleFor(b).map((x) => ({ name: x[0], group: x[1], dueMonths: x[2], given: false }));
     state.vaccines = {};
     const noPlan = remindEntries(c, now, now + 120 * 86400000).length;
@@ -134,6 +138,7 @@ const seed = (now, push) => ({
     const v = vaxUpcomingVisits(plan)[0];
     const visits = remindEntries(c, now, now + 120 * 86400000);
     const want = new Date(v.due); want.setHours(0, 0, 0, 0); want.setDate(want.getDate() - 1); want.setHours(18, 0, 0, 0);
+    REMIND_VISITS_LIVE = wasLive;
     return { now, othersOnly, mine, noPlan, visits, want: want.getTime(), age: v.age };
   });
   ok('someone else pumping queues nothing for her', ef.othersOnly.length === 0, ef.othersOnly);
@@ -236,15 +241,47 @@ const seed = (now, push) => ({
 
   console.log('\nL. every reminder row in the sheet is drawn whole');
   const lq = await p.evaluate(async () => {
-    const c = pushCfg(); c.allow.feed = true; c.allow.pump = true; c.allow.visit = true;
+    const c = pushCfg(); c.allow.feed = true; c.allow.pump = true; c.allow.visit = true; const wasLive = REMIND_VISITS_LIVE; REMIND_VISITS_LIVE = true;
     const b = activeBaby(); state.vaccines = { b1: scheduleFor(b).map((x) => ({ name: x[0], group: x[1], dueMonths: x[2], given: false })) };
     if (!state.events.some((e) => e.type === 'pump')) state.events.push({ id: 'p9', type: 'pump', babyId: 'b1', time: Date.now() - 3600000, authorId: 'local' });
     openReminders(); await new Promise((r) => setTimeout(r, 300));
     const rows = Array.from(document.querySelectorAll('#sheet .set-item')).filter((r) => /^(Medicine doses|Feeds|Pumping|Vaccine visits)$/.test(((r.querySelector('.si-body .a') || {}).textContent || '').trim()));
-    return rows.map((r) => ({ t: r.querySelector('.si-body .a').textContent.trim(), icon: !!r.querySelector('.si-ico svg'), seg: r.querySelectorAll('.seg button').length }));
+    const out = rows.map((r) => ({ t: r.querySelector('.si-body .a').textContent.trim(), icon: !!r.querySelector('.si-ico svg'), seg: r.querySelectorAll('.seg button').length }));
+    REMIND_VISITS_LIVE = wasLive;
+    return out;
   });
   ok('all four choices are shown when each applies', lq.length === 4, lq);
   ok('each has its icon and its On/Off', lq.every((r) => r.icon && r.seg === 2), lq);
+
+  console.log('\nM. what ships, said honestly');
+  const mq = await p.evaluate(async () => {
+    const live = typeof REMIND_VISITS_LIVE === 'undefined' ? 'missing' : REMIND_VISITS_LIVE;
+    const horizon = typeof REMIND_HORIZON_H === 'undefined' ? null : REMIND_HORIZON_H;
+    const c = pushCfg(); c.allow.visit = true;
+    const b = activeBaby(); state.vaccines = { b1: scheduleFor(b).map((x) => ({ name: x[0], group: x[1], dueMonths: x[2], given: false })) };
+    const visits = remindEntries(c, Date.now(), Date.now() + 120 * 86400000).filter((e) => e.cat === 'visit').length;
+    openReminders(); await new Promise((r) => setTimeout(r, 300));
+    const sheet = document.getElementById('sheet').textContent.replace(/\s+/g, ' ');
+    const rowVisit = Array.from(document.querySelectorAll('#sheet .set-item .si-body .a')).some((a) => a.textContent.trim() === 'Vaccine visits');
+    c.allow.visit = false;
+    return { live, horizon, visits, rowVisit, sheet };
+  });
+  ok('visit nudges are held back in this release', mq.live === false, mq.live);
+  ok('so none is queued, even for a parent whose saved choice says on', mq.visits === 0, mq.visits);
+  ok('and the sheet does not offer them', mq.rowVisit === false);
+  const LINE = 'Cubby plans these two days ahead each time you open it, so open it every day or two to keep them coming.';
+  ok('the queue is planned 48 hours ahead', mq.horizon === 48, mq.horizon);
+  ok('and the sheet says so, in the words that match 48 hours', mq.sheet.includes(LINE), mq.sheet.slice(0, 400));
+  {
+    const fs = require('fs'), path = require('path');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 'utf8');
+    ok('syncReminderIndex plans to REMIND_HORIZON_H, the number the copy describes', /windowEnd=now\+REMIND_HORIZON_H\*3600000/.test(app));
+    const faq = fs.readFileSync(path.join(__dirname, '..', 'faq', 'index.html'), 'utf8');
+    const FAQ_LINE = 'Cubby plans them two days ahead each time you open it, so open it every day or two to keep them coming.';
+    const n = faq.split(FAQ_LINE).length - 1;
+    ok('the FAQ says the same, in the visible answer and the JSON-LD', n === 2, n);
+    ok('and no longer promises vaccine visit reminders', !/vaccine visit reminders|visit reminders are skipped|Feed, pumping and visit reminders/i.test(faq));
+  }
 
   ok('no page errors', errs.length === 0, errs);
   console.log(`\n${pass} passed, ${fail} failed`);
