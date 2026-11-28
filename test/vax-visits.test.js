@@ -95,21 +95,23 @@ const seed = (now, ageDays) => ({
     const dv = document.getElementById('vxvDate') ? document.getElementById('vxvDate').value : null;
     document.querySelector('#sheet .btn-primary').click(); await wait(500);
     const v = vaccinePlan().find((x) => x.group === 'Birth' || x.group === 'At birth');
-    const birthDay = new Date(birth).toISOString().slice(0, 10);
+    // Local calendar days, as the app's date fields are (_dpYMD). toISOString is UTC and gave the day
+    // before or after between 00:00 and 04:00 in Dubai (CI, 29 Nov 2026).
+    const birthDay = _dpYMD(birth);
     const card = document.querySelector('#scroll .vx-next').innerText.replace(/\s+/g, ' ');
     // the 2-month visit: untick one dose and record the rest on a chosen date
     const g = vaccinePlan().find((x) => x.group === '2 months').group;
     openVisitDone(g); await wait(400);
     const boxes = [...document.querySelectorAll('#sheet .vxv')];
     const keep = boxes.find((x) => /Rotavirus/.test(x.parentElement.textContent)); keep.checked = false;
-    document.getElementById('vxvDate').value = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
+    document.getElementById('vxvDate').value = _dpYMD(Date.now() - 3 * 86400000);
     markVisit(g); await wait(500);
     const two = vaccinePlan().filter((x) => x.group === '2 months');
     const evs = state.events.filter((e) => e.type === 'vaccine').length;
-    return { sheet, dv, birthDay, birthGiven: !!(v && v.given), birthAt: v && new Date(v.givenAt).toISOString().slice(0, 10), card,
+    return { sheet, dv, birthDay, birthGiven: !!(v && v.given), birthAt: v && _dpYMD(v.givenAt), card,
       twoGiven: two.filter((x) => x.given).length, twoTotal: two.length,
       rotaOwed: !two.find((x) => /Rotavirus/.test(x.name)).given,
-      twoDates: [...new Set(two.filter((x) => x.given).map((x) => new Date(x.givenAt).toISOString().slice(0, 10)))], evs,
+      twoDates: [...new Set(two.filter((x) => x.given).map((x) => _dpYMD(x.givenAt)))], evs,
       after: document.querySelector('#scroll .vx-next').innerText.replace(/\s+/g, ' ') };
   });
   ok('the sheet lets her untick and change the date', /Untick any that were not given/.test(rec.sheet), rec.sheet.slice(0, 120));
