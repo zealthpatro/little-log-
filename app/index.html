@@ -1411,6 +1411,27 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .mem-card .mt{font-weight:800;font-size:var(--fs-lead);}
 .mem-card .mh{font-size:var(--fs-small);font-weight:600;opacity:.8;margin-top:2px;}
 .mem-card.hero .mbody{flex:1;}
+/* Watch them grow: the Memories card and its preview. The recorded video draws this same layout on a
+   canvas (growDrawFrame); reduced motion is handled in openGrowVideo, which then never advances. */
+.mem-card.gv-entry{grid-column:span 2;flex-direction:row;align-items:center;gap:14px;}
+.mem-card.gv-entry .mi{background:var(--star-soft);color:var(--star);}
+.mem-card.gv-quiet{cursor:default;}
+.gv-stage{position:relative;aspect-ratio:4/5;border-radius:var(--r-card);overflow:hidden;background:var(--surface-2);margin-bottom:12px;box-shadow:var(--elev-over);}
+.gv-stage::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(0,0,0,.3),transparent 14%,transparent 50%,rgba(0,0,0,.55));pointer-events:none;}
+.gv-ph{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%;opacity:0;transition:opacity .42s ease;}
+.gv-ph.on{opacity:1;}
+.gv-bars{position:absolute;top:12px;left:12px;right:12px;display:flex;gap:4px;z-index:1;}
+.gv-bar{flex:1;height:4px;border-radius:var(--r-pill);background:rgba(255,255,255,.35);overflow:hidden;}
+.gv-bar i{display:block;height:100%;width:0;background:#fff;}
+.gv-bar.done i{width:100%;}
+.gv-bar.now i{animation:gvFill var(--gv-ms,1.6s) linear forwards;}
+@keyframes gvFill{from{width:0}to{width:100%}}
+.gv-stamp{position:absolute;left:18px;right:18px;bottom:16px;z-index:1;color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.35);}
+.gv-eyebrow{font-size:var(--fs-small);font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.9;}
+.gv-age{font-family:var(--font-display);font-weight:600;font-size:var(--fs-brand);line-height:1.05;margin-top:2px;overflow-wrap:anywhere;}
+.gv-cap{text-align:center;font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);margin-bottom:6px;}
+.gv-status{text-align:center;font-size:var(--fs-small);font-weight:600;color:var(--ink-faint);margin-top:8px;}
+.gv-act:disabled{opacity:.4;cursor:default;}
 .month-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
 .month-slot{aspect-ratio:1;border-radius:var(--r-card);overflow:hidden;position:relative;cursor:pointer;background:var(--surface-2);border:2px dashed var(--line);display:grid;place-items:center;transition:transform .12s;}
 .month-slot:active{transform:scale(.95);}
@@ -2040,6 +2061,7 @@ const I = {
   star:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg>',
   flag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V4M4 4h13l-2 4 2 4H4"/></svg>',
   camera:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h3l2-3h8l2 3h3v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/><circle cx="12" cy="13" r="4"/></svg>',
+  video:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5Z"/></svg>',
   upload:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>',
   download:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 19h16"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>',
@@ -3106,6 +3128,10 @@ const UI_ACTIONS={
   openDeleteRequest:()=>openDeleteRequest(),
   openGuardians:()=>openGuardians(),
   openDeleteAccount:()=>openDeleteAccount(),
+  // Watch them grow (the Memories card and its sheet)
+  openGrowVideo:()=>openGrowVideo(),
+  shareGrowVideo:()=>shareGrowVideo(),
+  saveGrowVideo:()=>saveGrowVideo(),
 };
 /* Registered once, on the document, because paintShell replaces the pills on nearly every render and a
    listener on a pill would die with it. Synchronous, like the inline handler it replaces: gates read the
@@ -19079,6 +19105,7 @@ function renderMemories(){
         <div class="mi">${I.flag}</div>
         <div class="mbody"><div class="mt">Birth announcement poster</div><div class="mh">Name, born-on, weight, length, place & star sign, printable</div></div>
       </button>
+      ${growEntry(mm)}
       <button class="mem-card" onclick="openMemoryCard()"><div class="mi" style="background:var(--star-soft);color:var(--star)">${I.star}</div><div class="mt">Memory card</div><div class="mh">A month's real stats</div></button>
       <button class="mem-card" onclick="openThenNow()"><div class="mi" style="background:var(--sleep-soft);color:var(--sleep)">${I.camera}</div><div class="mt">Then vs Now</div><div class="mh">Side by side${proTag('thennow')}</div></button>
       <button class="mem-card" onclick="makeCollage()"><div class="mi" style="background:var(--diaper-soft);color:var(--diaper)">${I.list}</div><div class="mt">Growth collage</div><div class="mh">${filled} photo${filled===1?'':'s'}</div></button>
@@ -19087,6 +19114,171 @@ function renderMemories(){
     <div class="month-grid">${grid}</div>
     <input type="file" id="monthInput" accept="image/*" style="display:none" onchange="handleMonthly(this)">
     <p style="font-size:12px;color:var(--ink-faint);font-weight:600;text-align:center;margin-top:2px">Tap a month to add a photo. It's stamped automatically.</p>`;
+}
+
+/* ---- Watch them grow (6A, founder-approved 29 Nov 2026): the monthly photos as a short video, each under
+   a big age stamp, with a gentle cross-fade. Made on this phone and never uploaded: the frames are
+   PhotoStore's own bytes, the video is a local Blob that only leaves when she shares or saves it.
+   Three layers, kept apart because the Album may move the entry: the engine (growPlan is pure;
+   growDrawFrame and recordGrowVideo draw and record), the sheet, and growEntry, the card. Never
+   offered under loss holding, nor where the browser cannot record (canRecordVideo, the studio's own
+   check). Gate: test/grow-video.test.js. ---- */
+const GROW_FRAME_MS=1600, GROW_FADE_MS=420, GROW_W=1080, GROW_H=1350;
+function growPlan(mm){
+  const frames=MONTH_SLOTS.filter(i=>mm&&mm[i]&&mm[i].photoId).map(i=>({slot:i,label:slotLabel(i),photoId:mm[i].photoId}));
+  const durationMs=frames.length*GROW_FRAME_MS, seconds=Math.round(durationMs/1000);
+  const span=frames.length>1?frames[0].label+' to '+frames[frames.length-1].label:(frames[0]?frames[0].label:'');
+  return {frames, frameMs:GROW_FRAME_MS, fadeMs:GROW_FADE_MS, durationMs, seconds,
+    caption: frames.length? span+' · '+seconds+' second'+(seconds===1?'':'s') : ''};
+}
+function growOffered(){ return !myLossHolding() && canRecordVideo(); }
+function growReduced(){ try{ return !!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches); }catch(e){ return false; } }
+function growCover(ctx,img,W,H,alpha){
+  const r=Math.max(W/img.naturalWidth,H/img.naturalHeight), w=img.naturalWidth*r, h=img.naturalHeight*r;
+  ctx.globalAlpha=alpha; ctx.drawImage(img,(W-w)/2,coverY(0,H,h),w,h); ctx.globalAlpha=1;
+}
+/* One moment of the video at t ms: the photo (the next one fading in over the last fadeMs of each
+   frame), a wash for legibility, a bar per month across the top, and the stamp in the studio's fonts. */
+function growDrawFrame(ctx,imgs,plan,t,name){
+  const W=GROW_W, H=GROW_H, n=plan.frames.length, F=plan.frameMs, D=plan.fadeMs;
+  const i=Math.max(0,Math.min(n-1,Math.floor(t/F))), local=Math.min(F,t-i*F);
+  const a=(i<n-1&&local>F-D)?(local-(F-D))/D:0;
+  ctx.fillStyle='#1d1814'; ctx.fillRect(0,0,W,H);
+  growCover(ctx,imgs[i],W,H,1);
+  if(a>0) growCover(ctx,imgs[i+1],W,H,a);
+  let g=ctx.createLinearGradient(0,H*0.5,0,H); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.55)');
+  ctx.fillStyle=g; ctx.fillRect(0,H*0.5,W,H*0.5);
+  g=ctx.createLinearGradient(0,0,0,H*0.14); g.addColorStop(0,'rgba(0,0,0,.3)'); g.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H*0.14);
+  const pad=W*0.045, gap=W*0.012, bw=(W-pad*2-gap*(n-1))/n, by=H*0.03, bh=Math.round(H*0.006);
+  for(let k=0;k<n;k++){
+    const x=pad+k*(bw+gap), f=k<i?1:(k===i?local/F:0);
+    ctx.fillStyle='rgba(255,255,255,.35)'; roundRect(ctx,x,by,bw,bh,bh/2); ctx.fill();
+    if(f>0){ ctx.fillStyle='#fff'; roundRect(ctx,x,by,Math.max(bh,bw*f),bh,bh/2); ctx.fill(); }
+  }
+  ctx.save();
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic'; ctx.fillStyle='#fff';
+  ctx.shadowColor='rgba(0,0,0,.35)'; ctx.shadowBlur=W*0.02;
+  ctx.font=`800 ${Math.round(W*0.032)}px "Nunito Sans", sans-serif`;
+  if('letterSpacing' in ctx) ctx.letterSpacing=Math.round(W*0.005)+'px';
+  ctx.globalAlpha=0.9; ctx.fillText(name, pad, H*0.80);
+  if('letterSpacing' in ctx) ctx.letterSpacing='0px';
+  ctx.font=`600 ${Math.round(W*0.12)}px Fraunces, serif`;
+  // The stamp hands over in two halves (old out, then new in) so two ages never sit on top of each other.
+  if(a<0.5){ ctx.globalAlpha=1-2*a; ctx.fillText(plan.frames[i].label, pad, H*0.905); }
+  else { ctx.globalAlpha=2*a-1; ctx.fillText(plan.frames[i+1].label, pad, H*0.905); }
+  ctx.restore();
+}
+function growLoadImages(plan){
+  return Promise.all(plan.frames.map(f=>new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=()=>rej(new Error('A photo would not load')); im.src=photoSrc(f.photoId); })));
+}
+/* Resolves {blob, mime, durationMs}. MediaRecorder records in real time, so this takes as long as the video. */
+async function recordGrowVideo(plan){
+  if(!plan||plan.frames.length<2) throw new Error('Two monthly photos are needed');
+  if(!canRecordVideo()) throw new Error('Video is not supported here');
+  const imgs=await growLoadImages(plan);
+  try{ if(document.fonts&&document.fonts.load) await Promise.all([document.fonts.load('600 120px Fraunces'),document.fonts.load('800 34px "Nunito Sans"')]); }catch(e){}
+  const name=String((activeBaby()||{}).name||'').toUpperCase();
+  const c=document.createElement('canvas'); c.width=GROW_W; c.height=GROW_H; const ctx=c.getContext('2d');
+  growDrawFrame(ctx,imgs,plan,0,name);
+  let mime=MediaRecorder.isTypeSupported('video/mp4')?'video/mp4':'video/webm';
+  const stream=c.captureStream(30); let rec;
+  try{ rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000}); }
+  catch(e){ rec=new MediaRecorder(stream); mime=rec.mimeType||'video/webm'; }
+  return await new Promise((resolve,reject)=>{
+    const chunks=[]; let t0=0, timer=0, ended=0;
+    const end=()=>{ clearInterval(timer); stream.getTracks().forEach(tr=>{ try{ tr.stop(); }catch(e){} }); };
+    rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+    rec.onerror=()=>{ end(); reject(new Error('Recording stopped')); };
+    rec.onstop=()=>{ end(); const blob=new Blob(chunks,{type:mime}); if(!blob.size){ reject(new Error('The video came out empty')); return; }
+      resolve({blob, mime, durationMs:Math.round((ended||performance.now())-t0)}); };
+    try{ rec.start(250); }catch(e){ end(); reject(e); return; }
+    t0=performance.now();
+    // A timer, not requestAnimationFrame: rAF stops dead in a hidden tab, and the clock below keeps the
+    // video's own timing whatever the tick rate.
+    timer=setInterval(()=>{
+      const t=performance.now()-t0;
+      growDrawFrame(ctx,imgs,plan,Math.min(t,plan.durationMs-1),name);
+      if(t>=plan.durationMs&&!ended){ ended=performance.now(); try{ rec.stop(); }catch(e){ end(); reject(e); } }
+    },1000/30);
+  });
+}
+
+/* The sheet: a live preview of the same layout, made with the photos themselves, while the real video
+   records alongside. The buttons wait, disabled, until there is a video to hand over. */
+let _grow=null;
+function growKey(plan){ return (state.activeBabyId||'')+'|'+plan.frames.map(f=>f.slot+':'+f.photoId).join(','); }
+function openGrowVideo(){
+  if(!growOffered()) return;
+  const plan=growPlan(monthlyMap()); if(plan.frames.length<2) return;
+  const name=((activeBaby()||{}).name)||'';
+  const key=growKey(plan);
+  if(!_grow||_grow.key!==key){ if(_grow&&_grow.timer) clearInterval(_grow.timer); _grow={key,plan,result:null,making:null,failed:false,timer:0}; }
+  const g=_grow, ready=!!g.result, reduce=growReduced(), n=plan.frames.length, at=reduce?n-1:0;
+  openSheet(`<h2>Watch ${escapeHtml(name)} grow</h2>
+    <div class="gv-stage" id="gvStage" style="--gv-ms:${hNum(plan.frameMs)}ms">
+      ${plan.frames.map((f,i)=>`<img class="gv-ph${i===at?' on':''}" src="${photoSrc(f.photoId)}" alt="">`).join('')}
+      <div class="gv-bars">${plan.frames.map((f,i)=>`<span class="gv-bar${reduce||i<at?' done':(i===at?' now':'')}"><i></i></span>`).join('')}</div>
+      <div class="gv-stamp"><div class="gv-eyebrow">${escapeHtml(name)}</div><div class="gv-age">${escapeHtml(plan.frames[at].label)}</div></div>
+    </div>
+    <div class="gv-cap">${escapeHtml(plan.caption)}</div>
+    <button class="btn-primary gv-act" id="gvShare"${uiAct('shareGrowVideo')}${ready?'':' disabled'}>Share the video</button>
+    <button class="btn-ghost gv-act" id="gvSave"${uiAct('saveGrowVideo')}${ready?'':' disabled'}>Save to your phone</button>
+    <div class="gv-status" id="gvStatus" aria-live="polite">${escapeHtml(growStatus(g))}</div>`,'star');
+  if(g.timer) clearInterval(g.timer); g.timer=0;
+  if(!reduce){
+    let i=0;
+    g.timer=setInterval(()=>{
+      const st=document.getElementById('gvStage');
+      if(!st){ clearInterval(g.timer); g.timer=0; return; }
+      i=(i+1)%n;
+      st.querySelectorAll('.gv-ph').forEach((el,k)=>el.classList.toggle('on',k===i));
+      st.querySelectorAll('.gv-bar').forEach((el,k)=>{ el.classList.toggle('done',k<i); el.classList.toggle('now',k===i); });
+      const age=st.querySelector('.gv-age'); if(age) age.textContent=plan.frames[i].label;
+    },plan.frameMs);
+  }
+  growMake(g);
+}
+function growStatus(g){
+  if(g.failed) return 'This phone could not make the video this time. Your photos are safe.';
+  if(g.result) return 'Ready. It stays on your phone until you share it.';
+  return 'Making your video on this phone. About '+g.plan.seconds+' seconds.';
+}
+function growMake(g){
+  if(g.result||g.making||g.failed) return;
+  g.making=recordGrowVideo(g.plan).then(r=>{ g.result=r; },()=>{ g.failed=true; }).then(()=>{
+    g.making=null;
+    if(_grow!==g) return;
+    const s=document.getElementById('gvStatus'); if(s) s.textContent=growStatus(g);
+    ['gvShare','gvSave'].forEach(id=>{ const b=document.getElementById(id); if(!b) return; if(g.failed) b.remove(); else b.disabled=false; });
+  });
+}
+function growFileName(r){
+  const nm=String(((activeBaby()||{}).name)||'baby').toLowerCase().replace(/[^a-z0-9]/g,'')||'baby';
+  return 'cubby-'+nm+'-growing.'+(r.mime.indexOf('mp4')>=0?'mp4':'webm');
+}
+function growSaveBlob(r,okMsg){
+  const url=URL.createObjectURL(r.blob); saveFile(url, growFileName(r), okMsg);
+  setTimeout(()=>URL.revokeObjectURL(url),60000);   // long enough for the wrapper's own fetch of it
+}
+async function shareGrowVideo(){
+  const r=_grow&&_grow.result; if(!r) return;
+  try{
+    const file=new File([r.blob],growFileName(r),{type:r.mime});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file]}); return; }
+  }catch(e){ if(e&&e.name==='AbortError') return; }
+  growSaveBlob(r,'Saved the video, share it anywhere');
+}
+function saveGrowVideo(){ const r=_grow&&_grow.result; if(!r) return; growSaveBlob(r,isNativeApp()?'Saved':'Video saved'); }
+/* The card in Memories: two monthly photos or more make the video; one gets a calm line instead of a
+   button; none, loss holding, or a browser that cannot record, and there is nothing. */
+function growEntry(mm){
+  if(!growOffered()) return '';
+  const n=growPlan(mm).frames.length; if(!n) return '';
+  const name=escapeHtml(((activeBaby()||{}).name)||'');
+  const ic=`<div class="mi">${I.video}</div>`;
+  if(n<2) return `<div class="mem-card gv-entry gv-quiet">${ic}<div class="mbody"><div class="mt">Watch ${name} grow</div><div class="mh">Add one more monthly photo to make the video</div></div></div>`;
+  return `<button class="mem-card gv-entry"${uiAct('openGrowVideo')}>${ic}<div class="mbody"><div class="mt">Watch ${name} grow</div><div class="mh">Your ${n} monthly photos, as a little video</div></div></button>`;
 }
 
 /* ---- monthly slots (one-tap, auto-stamped) ---- */

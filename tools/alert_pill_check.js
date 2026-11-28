@@ -62,7 +62,9 @@ const PASS_THROUGH = {
   // setItem rows in the Settings and Data sheets
   openAppearance: 0, addToHomeScreen: 1, openBabySheet: 0, openPregArchive: 0, openBabyProfile: 0, shareCubby: 0,
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
-  confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0
+  confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
+  // Watch them grow: new controls, no inline handler before them; each passes nothing on, like the rows above
+  openGrowVideo: 0, shareGrowVideo: 0, saveGrowVideo: 0
 };
 // The entries that did more than one thing inline, or guarded a late-loading global; check 13 spells
 // out each step and its order.
@@ -73,7 +75,8 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openWeeksTakeBack', 'openConsentReview', 'downloadExport', 'ackDecline',
   'openAppearance', 'addToHomeScreen', 'closeSheet', 'goDen', 'openBabySheet', 'openPregArchive', 'openBabyProfile',
   'openPro', 'shareCubby', 'openReminders', 'openQuickSettings', 'openMoodNote', 'openLogBP', 'openTrash',
-  'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount'];
+  'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
+  'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo'];
 // Attached to window by store-firebase.js, which can load after the inline script.
 const WINDOW_HANDLERS = ['openFamily', 'openFeedback'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
@@ -574,6 +577,19 @@ const CHECKS = [
         if (!own(api.UI_ACTIONS, lit[2])) wrong.push(`line ${line}: act '${lit[2]}' is not in UI_ACTIONS`);
       }
     });
+    /* A control that is not a component (the grow-video card and its sheet) names its act straight in
+       uiAct('name'). Those count the same way; the components' own uiAct(a.act...) / (p.act...) pass a
+       name through and are skipped, as is the definition. */
+    const direct = /(?<![\w$.])uiAct\(\s*/g; let d;
+    while ((d = direct.exec(src))) {
+      if (src.slice(Math.max(0, d.index - 9), d.index) === 'function ') continue;
+      const rest = src.slice(d.index + d[0].length);
+      if (/^[ap]\.act\b/.test(rest)) continue;
+      const lit = /^(['"])([A-Za-z_$][\w$]*)\1/.exec(rest);
+      if (!lit) { wrong.push(`line ${lineOf(src, d.index)}: uiAct( with an act that is not a quoted name`); continue; }
+      used[lit[2]] = 1;
+      if (!own(api.UI_ACTIONS, lit[2])) wrong.push(`line ${lineOf(src, d.index)}: uiAct('${lit[2]}') is not in UI_ACTIONS`);
+    }
     keys.filter((k) => !used[k]).forEach((k) => wrong.push(`UI_ACTIONS.${k} is used by no call`));
     if (!Object.keys(used).length) wrong.push('the matcher found no act at all');
     return wrong.length ? wrong : true;
@@ -697,6 +713,8 @@ const MUTATIONS = [
   ['a pill hand-written again', 14, swap("return alertPill({edge:'preg', glyph:'📅', ink:false, title:t, sub:s, acts:[{label:'Take off', act:'openWeeksTakeBack'}]});",
     'return `<div class="alert-pill" style="border-color:var(--preg)">\n    <div class="ap-ico" style="background:var(--preg-soft);font-size:18px">📅</div>\n    <div class="ap-body"><div class="ap-t">${t}</div><div class="ap-s">${s}</div></div>\n    <button data-act="openWeeksTakeBack">Take off</button></div>`;')],
   ['a call names an action the registry lacks', 15, swap("act:'ackChild'", "act:'ackKid'")],
+  ['a direct uiAct( names an action the registry lacks', 15, swap("uiAct('saveGrowVideo')", "uiAct('saveGrowVid')")],
+  ['a direct uiAct( action loses its only caller', 15, swap("${uiAct('openGrowVideo')}", '')],
   ['the registry gains an entry no call uses', 15, swap('ackChild:()=>ackChild(),', 'ackChild:()=>ackChild(),\n  ackKid:()=>ackChild(),')],
   ['a call passes escaped text', 16, swap("title:`${_cab.name||''} is growing up`", 'title:`${escapeHtml(_cab.name)} is growing up`')],
   ['an element carries data-act and an onclick', 17, swap('<button class="pc-hide" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>', '<button class="pc-hide" data-act="ackChild" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>')],
