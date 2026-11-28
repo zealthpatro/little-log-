@@ -458,6 +458,16 @@ async function judge() {
     for (const mm of src.matchAll(/cubbyTrack\(\s*'([a-z_.]+)'/g)) emits.push({ rel, name: mm[1] });
     if (rel === 'app/cubby-track.js') for (const mm of src.matchAll(/\btrack\(\s*'([a-z_.]+)'/g)) emits.push({ rel, name: mm[1] });
   }
+  /* The matcher above reads single-quoted names only, so a call written any other way ("x", `x`, a variable) would be
+     invisible to it. Every call outside a comment must name its event as a single-quoted literal. */
+  const opaque = [];
+  for (const rel of appFiles) {
+    read(rel).split('\n').forEach((line, i) => {
+      const code = line.replace(/^\s*(\*|\/\/).*$/, '').replace(/\/\/.*$/, '');
+      for (const mm of code.matchAll(/cubbyTrack\(\s*(?!['\s)])/g)) opaque.push(rel + ':' + (i + 1) + ' ' + code.trim().slice(0, 80));
+    });
+  }
+  ok('every cubbyTrack( call names its event as a single-quoted literal (so the check below can read it)', opaque.length === 0, opaque);
   const unplanned = emits.filter((x) => !Object.prototype.hasOwnProperty.call(U, x.name)).map((x) => x.rel + ': ' + x.name);
   ok('every event the app emits is planned', unplanned.length === 0, unplanned);
   /* Paired: the matcher above must find today's emits, from a page and from the tracker itself. */
@@ -498,6 +508,9 @@ const STAGES = [
     [[I, "window.cubbyTrack('feature.used',{feature:'report',action:'opened'})", 'window.cubbyTrack("feature.used",{feature:\'report\',action:\'opened\'})']]],
   ['the emit matcher loses cubby-track.js\'s visit.started', 'companion: the emit matcher finds feature.used in index.html',
     [['app/cubby-track.js', "track('visit.started', {", 'track("visit.started", {']]],
+  /* A double-quoted unplanned emit: the literal check catches what the name matcher cannot read. */
+  ['an unplanned emit written with double quotes', 'every cubbyTrack( call names its event as a single-quoted literal',
+    [[I, "window.cubbyTrack('feature.used',{feature:'report',action:'opened'})", 'window.cubbyTrack("widget.unplanned",{feature:\'report\',action:\'opened\'})']]],
   // 6. plan and allowlist
   ['core.mjs gains an event the plan does not list', 'linked: the plan and core.mjs name the same device-sent events',
     [[C, "  'install.prompted': {", "  'help.opened': { anon: false, props: { start: e('cold', 'warm') } },\n  'install.prompted': {"]]],
