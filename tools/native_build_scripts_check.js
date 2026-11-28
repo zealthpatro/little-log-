@@ -13,9 +13,11 @@
  * was uploaded last; the CEO ruled on 29 Nov 2026 that an archive is never deleted, only moved aside.
  *
  * Every check here is safe on any tree, old or new: nothing runs the real script. The behaviour checks
- * run a TEMP COPY with an empty HOME (so no App Store key exists) and a PATH whose first directory stubs
- * every build tool (npx, xcodebuild, codesign, ...) to exit 97, so even a script that ignored its guard
- * could reach nothing. An unguarded script exits 1 at its key check there, uploading nothing.
+ * run a TEMP COPY with an empty HOME (so no App Store key exists), a PATH whose first directory stubs
+ * every build tool (npx, xcodebuild, codesign, ...), and every /tmp/ path in the copy (ARCHIVE, OUT, DD,
+ * the export plist) rewritten into the temp dir, so even a script that ignored its guard could reach,
+ * move or overwrite nothing real (the real /tmp/Cubby.xcarchive was once one keep block away from a
+ * temp HOME the cleanup deletes). An unguarded script exits 1 at its key check there, uploading nothing.
  *
  * iOS (tools/cap_ios_build.sh):
  *   (1) a `case` on the first argument admits exactly '', --local and --test, exits non-zero otherwise,
@@ -25,9 +27,16 @@
  *       and before the first xcodebuild and the -exportArchive line
  *   (4) behaviour: the temp copy run as `--bogus` exits 2 and reaches no build tool
  *   (5) no `rm` of $ARCHIVE, $OUT or the kept archives anywhere in the script
- *   (6) behaviour: the keep-previous-build block, run alone on a fake archive and export, moves them to
- *       ~/cubby-work/archives/<short>(<build>)-<YYYYmmdd-HHMMSS>.xcarchive / .export, reads `unknown` from an
+ *   (6) behaviour: the keep-previous-build block, run alone on a fake archive, export and export log, moves
+ *       them to ~/cubby-work/archives/<short>(<build>)-<YYYYmmdd-HHMMSS>.xcarchive / .export / .export.log
+ *       (the log is the only record of whether the last upload succeeded), reads `unknown` from an
  *       unreadable plist, and deletes nothing; it runs before the first xcodebuild
+ *   (7) behaviour: the temp copy run with more than one argument (`--test --bogus`, `--local --test`) or an
+ *       explicit empty one (`""`, `"" --test`) exits 2 and reaches no build tool: checking only $1 let
+ *       `--local --test` archive, sign and export, and `"$FLAG" --test` with FLAG empty UPLOAD
+ *   (8) behaviour: the temp copy run as `--test`, every build tool stubbed to succeed, exits 0 after the
+ *       launch smoke with no App Store key, and reaches no xcodebuild, codesign, security or altool and
+ *       moves nothing: (2) and (3) read the text, this runs it
  * (Android: tools/cap_android_build.sh's --unit section arrives with the Android shell, brief T6.)
  */
 'use strict';
@@ -40,7 +49,9 @@ const ROOT = path.join(__dirname, '..');
 const IOS = path.join(ROOT, 'tools', 'cap_ios_build.sh');
 const BLOCK_START = '# >>> keep-previous-build';
 const BLOCK_END = '# <<< keep-previous-build';
-const STUBBED = ['npx', 'xcodebuild', 'codesign', 'security', 'ruby', 'python3', 'plutil', 'xcrun', 'node', 'git', 'curl'];
+const STUBBED = ['npx', 'xcodebuild', 'codesign', 'security', 'ruby', 'python3', 'plutil', 'xcrun', 'node', 'git', 'curl',
+  'altool', 'pod', 'swift', 'fastlane'];
+const SIGN_OR_SHIP = ['xcodebuild', 'codesign', 'security', 'altool', 'xcrun'];   // nothing past the --test exit may reach these
 
 const temps = [];
 function tmp(tag) { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-nbs-' + tag + '-')); temps.push(d); return d; }
@@ -118,27 +129,70 @@ function checkTestExit(text) {
   return { ok: true };
 }
 
-function checkBogus(text) {
-  const t = tmp('bogus');
+/* Run a TEMP COPY of the script, sandboxed: an empty HOME, every build tool and every `bash tools/<x>.sh` the
+   script runs stubbed (logging to reached.log, exiting stubExit), and every /tmp/ path pointed into the temp dir. */
+function runCopy(text, tag, argv, stubExit) {
+  const t = tmp(tag);
   const home = path.join(t, 'home'); fs.mkdirSync(home);
   const stubs = path.join(t, 'stubs'); fs.mkdirSync(stubs);
+  const sbx = path.join(t, 'sbx'); fs.mkdirSync(sbx);
   const log = path.join(t, 'reached.log');
-  for (const s of STUBBED) {
-    const p = path.join(stubs, s);
-    fs.writeFileSync(p, '#!/bin/sh\necho "' + s + ' $*" >> "' + log + '"\nexit 97\n');
-    fs.chmodSync(p, 0o755);
-  }
+  const stub = (p, name) => { fs.writeFileSync(p, '#!/bin/sh\necho "' + name + ' $*" >> "' + log + '"\nexit ' + stubExit + '\n'); fs.chmodSync(p, 0o755); };
+  for (const s of STUBBED) stub(path.join(stubs, s), s);
   fs.mkdirSync(path.join(t, 'tools'));
+  for (const m of text.matchAll(/^\s*bash\s+tools\/([\w.-]+\.sh)\b/gm)) stub(path.join(t, 'tools', m[1]), 'tools/' + m[1]);
+  /* the offline-fallback compare reads these; identical, so a --test run gets as far as it would on a good tree */
+  for (const d of ['cap-web', 'ios/App/App/public']) {
+    fs.mkdirSync(path.join(t, d), { recursive: true });
+    for (const f of ['index.html', 'logo.png']) fs.writeFileSync(path.join(t, d, f), 'same');
+  }
+  const sandboxed = text.split('/tmp/').join(sbx + '/');
+  /* refuse to run a copy whose build paths would still land outside the temp dir */
+  const loose = sandboxed.split('\n').filter((l) => /^\s*(ARCHIVE|OUT|DD|KEEP_DIR)=/.test(l)
+    && !(l.includes(sbx) || /=\s*"?\$\{?HOME\b/.test(l)));
+  if (loose.length) return { refused: 'cannot sandbox the copy, a build path is not under /tmp/ or $HOME: ' + loose[0].trim() };
   const copy = path.join(t, 'tools', 'cap_ios_build.sh');
-  fs.writeFileSync(copy, text);
-  const r = spawnSync('/bin/bash', [copy, '--bogus'], {
+  fs.writeFileSync(copy, sandboxed);
+  const r = spawnSync('/bin/bash', [copy, ...argv], {
     cwd: t, encoding: 'utf8', timeout: 20000,
     env: { HOME: home, PATH: stubs + ':/usr/bin:/bin', TMPDIR: t, LANG: 'C' },
   });
-  const reached = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim() : '';
-  if (reached) return { ok: false, detail: 'a build tool was reached: ' + reached.split('\n')[0] };
-  if (r.status !== 2) return { ok: false, detail: '`--bogus` exited ' + r.status + ', not 2: ' + ((r.stdout || '') + (r.stderr || '')).trim().split('\n').pop() };
-  if (!/Unknown argument '--bogus'/.test(r.stdout || '')) return { ok: false, detail: 'exit 2 without the "Unknown argument" line' };
+  const reached = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
+  const kept = path.join(home, 'cubby-work', 'archives');
+  const moved = fs.existsSync(kept) ? fs.readdirSync(kept) : [];
+  return { r, reached, moved, sbx, out: ((r.stdout || '') + (r.stderr || '')).trim() };
+}
+const lastLine = (x) => x.out.split('\n').pop();
+
+function checkBogus(text) {
+  const x = runCopy(text, 'bogus', ['--bogus'], 97);
+  if (x.refused) return { ok: false, detail: x.refused };
+  if (x.reached.length) return { ok: false, detail: 'a build tool was reached: ' + x.reached[0] };
+  if (x.r.status !== 2) return { ok: false, detail: '`--bogus` exited ' + x.r.status + ', not 2: ' + lastLine(x) };
+  if (!/Unknown argument '--bogus'/.test(x.r.stdout || '')) return { ok: false, detail: 'exit 2 without the "Unknown argument" line' };
+  return { ok: true };
+}
+
+function checkExtraArgs(text) {
+  for (const argv of [['--test', '--bogus'], ['--local', '--test'], [''], ['', '--test']]) {
+    const shown = argv.map((a) => JSON.stringify(a)).join(' ');
+    const x = runCopy(text, 'extra', argv, 97);
+    if (x.refused) return { ok: false, detail: x.refused };
+    if (x.reached.length) return { ok: false, detail: shown + ': a build tool was reached: ' + x.reached[0] };
+    if (x.r.status !== 2) return { ok: false, detail: shown + ' exited ' + x.r.status + ', not 2: ' + lastLine(x) };
+    if (x.moved.length || fs.readdirSync(x.sbx).length) return { ok: false, detail: shown + ': something was written or moved' };
+  }
+  return { ok: true };
+}
+
+function checkTestRun(text) {
+  const x = runCopy(text, 'test', ['--test'], 0);
+  if (x.refused) return { ok: false, detail: x.refused };
+  const ship = x.reached.filter((l) => SIGN_OR_SHIP.includes(l.split(' ')[0]));
+  if (ship.length) return { ok: false, detail: '--test reached ' + ship[0] };
+  if (x.r.status !== 0) return { ok: false, detail: '--test exited ' + x.r.status + ', not 0: ' + lastLine(x) };
+  if (!x.reached.some((l) => l.startsWith('tools/ios_launch_smoke.sh'))) return { ok: false, detail: '--test exited 0 without running the launch smoke' };
+  if (x.moved.length || fs.readdirSync(x.sbx).length) return { ok: false, detail: '--test wrote or moved something: ' + x.moved.concat(fs.readdirSync(x.sbx)).join(', ') };
   return { ok: true };
 }
 
@@ -171,7 +225,7 @@ function runBlock(block, tag, plant) {
   const build = path.join(t, 'build'); fs.mkdirSync(build);
   const archive = path.join(build, 'Cubby.xcarchive');
   const out = path.join(build, 'Cubby-export');
-  const planted = plant(archive, out);   // { rel path inside archive/out -> content }
+  const planted = plant(archive, out);   // { 'archive:<rel>' | 'export:<rel>' | 'log:' -> content }
   const sh = path.join(t, 'block.sh');
   fs.writeFileSync(sh, 'set -euo pipefail\nARCHIVE="' + archive + '"\nOUT="' + out + '"\n' + block + '\n');
   const r = spawnSync('/bin/bash', [sh], { cwd: t, encoding: 'utf8', timeout: 20000, env: Object.assign({}, process.env, { HOME: home }) });
@@ -188,22 +242,22 @@ function checkKeep(text) {
   if (xb >= 0 && b > xb) return { ok: false, detail: 'the keep block ends after the first xcodebuild (line ' + (xb + 1) + ')' };
   const block = lines.slice(a + 1, b).join('\n');
   const stamp = '\\d{8}-\\d{6}';
-  const verify = (res, wantStem, wantArchive, wantExport) => {
+  const KIND = { archive: '.xcarchive', export: '.export', log: '.export.log' };
+  const verify = (res, wantStem, kinds) => {
     if (res.r.status !== 0) return 'the block exited ' + res.r.status + ': ' + ((res.r.stdout || '') + (res.r.stderr || '')).trim().split('\n').pop();
-    if (fs.existsSync(res.archive) || fs.existsSync(res.out)) return 'the archive or export is still at its old path';
+    if (fs.existsSync(res.archive) || fs.existsSync(res.out) || fs.existsSync(res.out + '.log')) return 'the archive, export or export log is still at its old path';
     const names = fs.existsSync(res.keep) ? fs.readdirSync(res.keep).sort() : [];
-    const want = [];
-    if (wantArchive) want.push(new RegExp('^' + wantStem + '-' + stamp + '\\.xcarchive$'));
-    if (wantExport) want.push(new RegExp('^' + wantStem + '-' + stamp + '\\.export$'));
+    const want = kinds.map((k) => new RegExp('^' + wantStem + '-' + stamp + KIND[k].replace(/\./g, '\\.') + '$'));
     if (names.length !== want.length || !want.every((re) => names.some((n) => re.test(n)))) {
       return 'kept as [' + names.join(', ') + '] under ~/cubby-work/archives, not ' + want.map(String).join(' + ');
     }
-    if (names.length === 2 && names[0].replace(/\.export$/, '') !== names[1].replace(/\.xcarchive$/, '')) return 'the archive and export do not share one stem: ' + names.join(', ');
+    const stems = new Set(names.map((n) => n.replace(/\.(xcarchive|export\.log|export)$/, '')));
+    if (stems.size !== 1) return 'the kept files do not share one stem: ' + names.join(', ');
     /* nothing deleted: every planted file is under the kept copy, byte for byte, and nothing else moved */
     for (const [rel, body] of Object.entries(res.planted)) {
       const [kind, inner] = rel.split(':');
-      const name = names.find((n) => n.endsWith(kind === 'archive' ? '.xcarchive' : '.export'));
-      const p = name && path.join(res.keep, name, inner);
+      const name = names.find((n) => n.endsWith(KIND[kind]) && !(kind === 'export' && n.endsWith('.log')));
+      const p = name && path.join(res.keep, name, inner || '');
       if (!p || !fs.existsSync(p) || fs.readFileSync(p, 'utf8') !== body) return 'planted ' + rel + ' is not in the kept copy byte for byte';
     }
     const all = listFiles(res.t).filter((p) => !p.endsWith('block.sh'));
@@ -216,17 +270,24 @@ function checkKeep(text) {
     fs.writeFileSync(path.join(archive, 'Products', 'Applications', 'App.app', 'App'), 'binary-A');
     fs.mkdirSync(out);
     fs.writeFileSync(path.join(out, 'Cubby.ipa'), 'ipa-A');
-    return { 'archive:Info.plist': PLIST('2026.48.1', '7'), 'archive:Products/Applications/App.app/App': 'binary-A', 'export:Cubby.ipa': 'ipa-A' };
+    fs.writeFileSync(out + '.log', 'Upload succeeded');
+    return { 'archive:Info.plist': PLIST('2026.48.1', '7'), 'archive:Products/Applications/App.app/App': 'binary-A', 'export:Cubby.ipa': 'ipa-A', 'log:': 'Upload succeeded' };
   });
-  let why = verify(A, '2026\\.48\\.1\\(7\\)', true, true);
+  let why = verify(A, '2026\\.48\\.1\\(7\\)', ['archive', 'export', 'log']);
   if (why) return { ok: false, detail: 'archive + export: ' + why };
   const B = runBlock(block, 'b', (archive) => {
     fs.mkdirSync(archive);
     fs.writeFileSync(path.join(archive, 'Info.plist'), 'not a plist');
     return { 'archive:Info.plist': 'not a plist' };
   });
-  why = verify(B, 'unknown\\(unknown\\)', true, false);
+  why = verify(B, 'unknown\\(unknown\\)', ['archive']);
   if (why) return { ok: false, detail: 'unreadable plist: ' + why };
+  const D = runBlock(block, 'd', (archive, out) => {   // an export that failed before writing $OUT still leaves its log
+    fs.writeFileSync(out + '.log', 'EXPORT FAILED');
+    return { 'log:': 'EXPORT FAILED' };
+  });
+  why = verify(D, 'unknown\\(unknown\\)', ['log']);
+  if (why) return { ok: false, detail: 'export log alone: ' + why };
   const C = runBlock(block, 'c', () => ({}));
   if (C.r.status !== 0) return { ok: false, detail: 'nothing to keep: the block exited ' + C.r.status };
   if (fs.existsSync(C.keep) && fs.readdirSync(C.keep).length) return { ok: false, detail: 'nothing to keep, yet something was kept' };
@@ -239,7 +300,9 @@ const CHECKS = [
   ['(3) --test exits 0 after the launch smoke and before any xcodebuild or -exportArchive', checkTestExit],
   ['(4) a temp copy run as --bogus exits 2 and reaches no build tool', checkBogus],
   ['(5) no rm of $ARCHIVE, $OUT or the kept archives', checkNoRm],
-  ['(6) the previous archive and export are moved to ~/cubby-work/archives, nothing deleted', checkKeep],
+  ['(6) the previous archive, export and export log are moved to ~/cubby-work/archives, nothing deleted', checkKeep],
+  ['(7) a temp copy given two arguments or an empty one exits 2 and reaches no build tool', checkExtraArgs],
+  ['(8) a temp copy run as --test exits 0 after the smoke, with no key, reaching no xcodebuild or signing', checkTestRun],
 ];
 
 function judge(text) {
@@ -259,14 +322,18 @@ const PLANTS = [
     const [g] = L.splice(c, 1); const k = lineIndex(L, KEY_RE); if (k < 0) return s;
     let f = L.findIndex((l, i) => i > k && /^\s*fi\b/.test(l)); if (f < 0) f = k;
     L.splice(f + 1, 0, g); return L.join('\n'); } },
-  { name: 'the --test exit moved below the archive', expect: ['(3)'], apply: (s) => {
+  { name: 'the --test exit moved below the archive', expect: ['(3)', '(8)'], apply: (s) => {
     const L = s.split('\n'); const g = L.findIndex((l) => TEST_EQ_RE.test(l) && /exit 0/.test(l)); if (g < 0) return s;
     const [line] = L.splice(g, 1); const a = L.findIndex((l) => /\[ -d "\$APP" \]/.test(l)); if (a < 0) return s;
     L.splice(a + 1, 0, line); return L.join('\n'); } },
   { name: '--bogus admitted', expect: ['(1)', '(4)'], apply: (s) => s.replace("''|--local|--test)", "''|--local|--test|--bogus)") },
-  { name: 'the key check runs for --test too', expect: ['(2)'], apply: (s) => s.replace(/if \[ "\$MODE" != "--test" \]; then\n(\s*\[ -f "\$KEY_PATH" \][^\n]*)\nfi\n/, (m, k) => k.trim() + '\n') },
+  { name: 'the key check runs for --test too', expect: ['(2)', '(8)'], apply: (s) => s.replace(/if \[ "\$MODE" != "--test" \]; then\n(\s*\[ -f "\$KEY_PATH" \][^\n]*)\nfi\n/, (m, k) => k.trim() + '\n') },
   { name: 'rm -rf "$ARCHIVE" restored', expect: ['(5)'], apply: (s) => s.replace(BLOCK_END, BLOCK_END + '\nrm -rf "$ARCHIVE" "$OUT"') },
   { name: 'the move target outside ~/cubby-work/archives', expect: ['(6)'], apply: (s) => s.replace('KEEP_DIR="$HOME/cubby-work/archives"', 'KEEP_DIR="$HOME/cubby-work/old-builds"') },
+  { name: 'the export log left behind', expect: ['(6)'], apply: (s) => s.split('\n').filter((l) => !/^\s*if \[ -e "\$OUT\.log" \]; then mv\b/.test(l)).join('\n') },
+  { name: 'only the first argument checked (one-argument guard removed)', expect: ['(7)'], apply: (s) => s.split('\n').filter((l) => !/^\s*\[ \$# -le 1 \]/.test(l)).join('\n') },
+  { name: 'an explicit empty argument admitted', expect: ['(7)'], apply: (s) => s.split('\n').filter((l) => !/^\s*\[ \$# -eq 0 \] \|\| \[ -n "\$MODE" \]/.test(l)).join('\n') },
+  { name: 'the --test exit removed', expect: ['(3)', '(8)'], apply: (s) => s.split('\n').filter((l) => !(TEST_EQ_RE.test(l) && /exit 0/.test(l))).join('\n') },
 ];
 
 let fail = 0;
@@ -298,5 +365,5 @@ try {
   for (const d of temps) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* a temp dir this run made */ } }
 }
 
-console.log('\n' + (fail ? fail + ' FAIL' : 'all ok') + '\n');
+console.log('\nNATIVE-BUILD-SCRIPTS: ' + (fail ? 'FAIL (' + fail + ')' : 'PASS'));
 process.exit(fail ? 1 : 0);

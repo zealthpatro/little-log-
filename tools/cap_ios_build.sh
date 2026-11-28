@@ -27,7 +27,8 @@
 #         bash tools/cap_ios_build.sh --local    # build + export an IPA locally, no upload
 #         bash tools/cap_ios_build.sh --test     # configure + simulator checks only: no version, archive,
 #                                                # sign or upload, and no App Store key needed
-# Any other argument is refused (exit 2). Before that guard, a typo or a --test fell through to UPLOAD.
+# Any other argument, a second argument or an empty one is refused (exit 2). Before that guard, a typo
+# or a --test fell through to UPLOAD, and later `--local --test` or `"$FLAG" --test` (FLAG empty) did.
 # See docs/plans/2026-07-15-native-wrapper-app-store.md
 set -euo pipefail
 
@@ -41,6 +42,10 @@ ENTITLEMENTS="ios/App/App/App.entitlements"
 # The first argument is checked before anything else runs: an argument this script does not know must
 # never fall through to archive, export and upload (tools/native_build_scripts_check.js holds this).
 MODE=${1:-}
+# One argument at most, and never an empty one: only $1 was read, so `--local --test` archived, signed and
+# exported, and a wrapper's `"$FLAG" --test` with FLAG empty went to the bare UPLOAD path.
+[ $# -le 1 ] || { echo "✖ One argument at most, got $# ($*): use none, --local or --test"; exit 2; }
+[ $# -eq 0 ] || [ -n "$MODE" ] || { echo "✖ An empty argument is not a mode: run with none to upload, or --local or --test"; exit 2; }
 case "$MODE" in ''|--local|--test) ;; *) echo "✖ Unknown argument '$MODE' (use --local or --test)"; exit 2 ;; esac
 LOCAL=$MODE
 
@@ -84,11 +89,13 @@ echo "▸ Version $VER (CalVer year.week.release)"
 
 echo "▸ Archiving (unsigned — see the header for why)…"
 # >>> keep-previous-build (tools/native_build_scripts_check.js runs this block on a fake archive)
-# The previous archive and export are never deleted (CEO, 29 Nov 2026): they are the only copy of what
-# was built and uploaded last. Each is moved to ~/cubby-work/archives/<version>(<build>)-<time>, read
-# from the archive's own Info.plist; a plist that cannot be read names it "unknown".
+# The previous archive, export and export log are never deleted (CEO, 29 Nov 2026): they are the only
+# copy of what was built and uploaded last, and the log the only record of whether that upload succeeded
+# (it sits beside $OUT, not in it, so it is moved on its own). Each is moved to
+# ~/cubby-work/archives/<version>(<build>)-<time>, read from the archive's own Info.plist; a plist that
+# cannot be read names it "unknown".
 KEEP_DIR="$HOME/cubby-work/archives"
-if [ -e "$ARCHIVE" ] || [ -e "$OUT" ]; then
+if [ -e "$ARCHIVE" ] || [ -e "$OUT" ] || [ -e "$OUT.log" ]; then
   plist_value() {
     python3 -I -c 'import plistlib, sys
 try:
@@ -99,12 +106,13 @@ except Exception:
   }
   SHORT=$(plist_value CFBundleShortVersionString); BUILD=$(plist_value CFBundleVersion)
   STEM="$KEEP_DIR/${SHORT:-unknown}(${BUILD:-unknown})-$(date +%Y%m%d-%H%M%S)"
-  for DEST in "$STEM.xcarchive" "$STEM.export"; do
+  for DEST in "$STEM.xcarchive" "$STEM.export" "$STEM.export.log"; do
     [ ! -e "$DEST" ] || { echo "✖ $DEST already exists; moving nothing. Wait a second and run again."; exit 1; }
   done
   mkdir -p "$KEEP_DIR"
   if [ -e "$ARCHIVE" ]; then mv "$ARCHIVE" "$STEM.xcarchive"; echo "  ✓ previous archive kept at $STEM.xcarchive"; fi
   if [ -e "$OUT" ]; then mv "$OUT" "$STEM.export"; echo "  ✓ previous export kept at $STEM.export"; fi
+  if [ -e "$OUT.log" ]; then mv "$OUT.log" "$STEM.export.log"; echo "  ✓ previous export log kept at $STEM.export.log"; fi
 fi
 # <<< keep-previous-build
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \

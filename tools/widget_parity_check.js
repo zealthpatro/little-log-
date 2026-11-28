@@ -342,6 +342,12 @@ const LITERAL_MATCHERS = [   // [name, file kind, regex]: a string literal where
   ['setShortLabel("', 'kt', new RegExp('\\bsetShortLabel\\(' + LIT)],
   ['setLongLabel("', 'kt', new RegExp('\\bsetLongLabel\\(' + LIT)],
   ['setDisabledMessage("', 'kt', new RegExp('\\bsetDisabledMessage\\(' + LIT)],
+  // the same surfaces through their other call shapes: a mutable item's title set as a property, and the disabled
+  // message passed straight to ShortcutManager.disableShortcuts(ids, msg) or ShortcutManagerCompat.disableShortcuts(ctx, ids, msg)
+  ['localizedTitle = "', 'swift', new RegExp('\\blocalizedTitle\\s*=(?!=)' + LIT)],
+  ['localizedSubtitle = "', 'swift', new RegExp('\\blocalizedSubtitle\\s*=(?!=)' + LIT)],
+  ['disableShortcuts(ids, "', 'kt', new RegExp('\\bdisableShortcuts\\((?:[^()",]|\\([^()]*\\))*,' + LIT)],
+  ['disableShortcuts(ctx, ids, "', 'kt', new RegExp('\\bdisableShortcuts\\((?:[^()",]|\\([^()]*\\))*,(?:[^()",]|\\([^()]*\\))*,' + LIT)],
 ];
 /* The SceneDelegate is Swift written by tools/cap_ios_configure.rb from a heredoc, so it is not under native-ios/ and the
    file walk never sees it. The Swift matchers read the heredoc too; a heredoc that cannot be found is a FAIL, not a pass. */
@@ -511,6 +517,12 @@ const LIT_PLANTS = [   // each literal matcher gets its own tree and must be the
   ['setShortLabel("', KT, 'val b = ShortcutInfoCompat.Builder(ctx, id).setShortLabel("Feed")'],
   ['setLongLabel("', KT, 'val b = ShortcutInfoCompat.Builder(ctx, id).setLongLabel("Log a feed")'],
   ['setDisabledMessage("', KT, 'fun off(m: ShortcutManager) { m.disableShortcuts(listOf(id), "Sign in again") }; val b = ShortcutInfoCompat.Builder(ctx, id).setDisabledMessage("Sign in again")'],
+  // the same surfaces through their other call shapes: a mutable item's title as a property, the disabled message
+  // passed straight to ShortcutManager.disableShortcuts(ids, msg) or ShortcutManagerCompat.disableShortcuts(ctx, ids, msg)
+  ['localizedTitle = "', SW, 'let i = UIMutableApplicationShortcutItem(type: t, localizedTitle: WCopy.text("shortcut.feed") ?? ""); i.localizedTitle = "Log a feed"'],
+  ['localizedSubtitle = "', SW, 'let i = UIMutableApplicationShortcutItem(type: t, localizedTitle: WCopy.text("shortcut.feed") ?? ""); i.localizedSubtitle = "Now"'],
+  ['disableShortcuts(ids, "', KT, 'fun off(m: ShortcutManager) { m.disableShortcuts(listOf("go-feed"), "Sign in again") }'],
+  ['disableShortcuts(ctx, ids, "', KT, 'fun off(ctx: Context) { ShortcutManagerCompat.disableShortcuts(ctx, listOf("go-feed", "go-sleep"), "Sign in again") }'],
 ];
 LIT_PLANTS.forEach(([name, rel, body], n) => {
   PLANTS.push(['s' + (n + 1) + ') a literal in ' + name, 'native source: no string literal in ' + name, [addFile(rel, body + '\n')]]);
@@ -555,7 +567,9 @@ PLANTS.push(
   ['SC6) the shortcut.feed entry dropped from byKey in Generated.kt', 'kotlin byKey', [edit(KOTLIN_FILL, (t) => t.replace(/^ {8}"shortcut\.feed" to .*\n/m, ''))]],
   ['SC7) shortcut APIs fed from WCopy pass, in native source and in the heredoc', null, [
     addFile(SW, 'let i = UIApplicationShortcutItem(type: "go-" + a.key, localizedTitle: WCopy.text("shortcut." + a.key) ?? a.label, localizedSubtitle: nil, icon: nil)\n'),
-    addFile(KT, 'val b = ShortcutInfoCompat.Builder(ctx, "go-" + a.key).setShortLabel(a.label).setLongLabel(ctx.getString(WCopy.byKey["shortcut." + a.key] ?: 0))\n'),
+    addFile(KT, 'val b = ShortcutInfoCompat.Builder(ctx, "go-" + a.key).setShortLabel(a.label).setLongLabel(ctx.getString(WCopy.byKey["shortcut." + a.key] ?: 0))\n'
+      + 'fun off(ctx: Context, m: ShortcutManager) { m.disableShortcuts(listOf("go-feed"), ctx.getString(WCopy.byKey["shortcut.off"] ?: 0)); ShortcutManagerCompat.disableShortcuts(ctx, listOf("go-feed", "go-sleep"), ctx.getString(R.string.w_off)) }\n'),
+    addFile(SW.replace(/\.swift$/, 'Mutable.swift'), 'let i = UIMutableApplicationShortcutItem(type: "go-" + a.key, localizedTitle: a.label); i.localizedTitle = WCopy.text("shortcut." + a.key) ?? a.label; i.localizedSubtitle = nil\n'),
     edit('tools/cap_ios_configure.rb', (t) => t.replace(/\nSWIFT\n/, '\n  // OpenRouter only; titles come from WCopy\nSWIFT\n'))]],
   ['z2) allowed shapes pass: WCopy references, @string/ labels, NapIntent, NapActionCallback', null, [
     addFile(SW, 'struct V { var body: some View { Text(WCopy.statusLastFeed); Button(action: go) { Label(WCopy.statusLastFeed, systemImage: "x") } } }\nstruct NapIntent: AppIntent { }\n'),
