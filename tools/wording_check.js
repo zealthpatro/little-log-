@@ -154,7 +154,7 @@ const withBaby = () => {
     await load(expecting(preg({ dueDate: dueForWeek(38), moments: moments })));
     const cards = await textIn('renderPregMoments()', '.moment-card .mc-size');
     is('moment cards, newest week first', cards.join(' | '),
-      [37, 28, 15].map((w) => '🍐 about the size of ' + SIZE[w]).join(' | '));
+      [37, 28, 15].map((w) => 'about the size of ' + SIZE[w]).join(' | '));
 
     await page.evaluate(() => openAddMomentAt(15)); await sleep(250);
     is('the hint when the sheet opens', await text('#momSize'), 'About the size of an apple that week');
@@ -166,7 +166,7 @@ const withBaby = () => {
     await page.evaluate((m) => { state.pregnancyArchive = [{ id: 'a1', moments: m, journey: {}, archivedAt: Date.now() }]; openKeptMemories(); }, moments);
     await sleep(250);
     const kept = await page.evaluate(() => [].map.call(document.querySelectorAll('.sheet .moment-card .mc-size'), (el) => el.textContent.trim()).sort());
-    is('kept memories', kept.join(' | '), [15, 28, 37].map((w) => '🍐 about the size of ' + SIZE[w]).sort().join(' | '));
+    is('kept memories', kept.join(' | '), [15, 28, 37].map((w) => 'about the size of ' + SIZE[w]).sort().join(' | '));
   });
 
   await section('6. no screen types the article for itself', async () => {

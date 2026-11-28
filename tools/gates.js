@@ -182,6 +182,7 @@ const TREE = [
   { name: 'preg-bp-row',     cmd: ['node', 'tools/preg_bp_row_check.js', 'url'] },
   { name: 'cycle-median',    cmd: ['node', 'tools/cycle_median_check.js', 'url'] },
   { name: 'preg-weeks-cal',  cmd: ['node', 'tools/preg_weeks_cal_check.js', 'url'] },
+  { name: 'preg-fruit',      cmd: ['node', 'tools/preg_fruit_check.js', 'url'] },   // every week has its painting within budget, none precached; none after a loss, kept memories in words
   /* Words a parent reads: "an apple" not "a apple" on every size surface, the .ics included; the memory
      card and Stats say nappy, not diaper; the family games page says "1 guess", and the strips and the
      stats poster say "1 nappy". Seen on real screens. */
