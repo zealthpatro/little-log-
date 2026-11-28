@@ -36,7 +36,6 @@ enum WCopy {
     static let appStackHelp = "One widget per baby? Turn off Smart Rotate so the stack stays where you left it."
     static let appUnwellMarker = "Unwell"
     static let appWhoFor = "Who is this for?"
-    static let appWhoForWhy = "Health is kept for one baby at a time, so a dose or a temperature always lands on the right one."
     static let buttonStartBoth = "Start both"
     static let buttonStartSleep = "Start sleep"
     static let buttonStopBoth = "Stop both"

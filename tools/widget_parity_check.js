@@ -15,6 +15,8 @@
  *                                  no static shortcuts anywhere.
  *   6. design pairs                DESIGN.md's widget colour pairs equal app/index.html's tokens, and each ratio is
  *                                  the WCAG ratio, rounded to two places.
+ *   7. dose wording                no dose or medicine word, nor a medicine name the app knows, in the copy file, the
+ *                                  generated native files or a widget-placed QUICK_ACTIONS label (C6, C7, R1).
  * Later tasks add the native halves. */
 'use strict';
 const fs = require('fs');
@@ -254,6 +256,52 @@ function judge() {
 
   nativeSource();
   designPairs();
+  doseWording();
+}
+/* ---- 7. no dose or medicine wording on glass or in a shortcut (spec C6, C7; glass rule R1; CEO addition D) ----
+ * Every string of docs/widgets/widget-copy.json, the three generated native files whole, and the label of every
+ * QUICK_ACTIONS row whose widget.places is non-empty. Banned, case-insensitive and whole word: the dose words below,
+ * plus the medicine names the app itself knows. The app keeps no list of medicines (a parent types her own), so the
+ * names are read from app/index.html where it names one: every medName:'...' literal (the routine starters) and the
+ * Medicine name field's placeholder (id="mName", "e.g. ..."), with MED_NAMES, the medicines its own medicine code
+ * names, each of which must still be in app/index.html. */
+const DOSE_WORDS = ['dose', 'doses', 'dosage', 'dosing', 'medicine', 'medicines', 'medication', 'medications', 'meds'];
+const MED_NAMES = ['paracetamol', 'ibuprofen', 'Calpol', 'amoxicillin'];
+function appMedicineNames(html) {
+  const lit = []; let m; const re = /\bmedName:\s*'([^'\\]+)'/g;
+  while ((m = re.exec(html))) lit.push(m[1]);
+  const ph = /id="mName"[^>]*placeholder="e\.g\. ([^"]+)"/.exec(html);
+  return { lit, ph: ph ? ph[1] : null };
+}
+function doseWording() {
+  section('7. no dose or medicine wording (C6, C7, R1)');
+  const html = rd('app/index.html');
+  const found = appMedicineNames(html);
+  ok('the app\'s medicine names are found: medName literals in app/index.html and the Medicine name placeholder', found.lit.length > 0 && !!found.ph, found);
+  const lost = MED_NAMES.filter((n) => !new RegExp('\\b' + n + '\\b', 'i').test(html));
+  ok('every MED_NAMES medicine is one app/index.html names', !lost.length, lost);
+  const terms = DOSE_WORDS.concat(MED_NAMES, found.lit, found.ph ? [found.ph] : []);
+  const words = terms.map((t) => t.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'));
+  const BAN = new RegExp('(?<![A-Za-z])(' + words.join('|') + ')(?![A-Za-z])', 'i');
+  const hits = (pairs) => pairs.filter(([, t]) => BAN.test(t)).map(([w, t]) => w + ': ' + JSON.stringify(t.match(BAN)[0]) + ' in ' + JSON.stringify(t.length > 120 ? t.slice(0, 120) + '...' : t));
+  const walk = (v, at, out) => {
+    if (typeof v === 'string') out.push([at, v]);
+    else if (Array.isArray(v)) v.forEach((x, i) => walk(x, at + '[' + i + ']', out));
+    else if (v && typeof v === 'object') Object.keys(v).forEach((k) => walk(v[k], at ? at + '.' + k : k, out));
+    return out;
+  };
+  let cp = null; try { cp = JSON.parse(rd('docs/widgets/widget-copy.json')); } catch (e) { /* section 3 says so */ }
+  const cj = cp ? hits(walk(cp, '', [])) : ['unreadable'];
+  ok('no dose or medicine wording in docs/widgets/widget-copy.json', !cj.length, cj);
+  ['native-ios/CubbyWidget/Generated.swift', 'native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt',
+    'native-android/app/src/main/res/values/widget_strings.xml'].forEach((rel) => {
+    let t = null; try { t = rd(rel); } catch (e) { /* section 1 says so */ }
+    const h = t === null ? ['missing'] : hits(t.split('\n').map((l, i) => ['line ' + (i + 1), l]));
+    ok('no dose or medicine wording in ' + rel, !h.length, h);
+  });
+  let rows = []; try { rows = readQuickActions(ROOT); } catch (e) { /* section 2 says so */ }
+  const lh = hits(rows.filter((r) => r.places.length > 0).map((r) => [r.key, r.label]));
+  ok('no dose or medicine wording in QUICK_ACTIONS labels with a widget place', rows.length > 0 && !lh.length, lh);
 }
 
 /* ---- 5. native source --------------------------------------------------------------------------- */
@@ -450,6 +498,14 @@ PLANTS.push(
   // why the check under test is matched by name, and the companion below regenerates so only the escaping can differ.
   ['z3) names.and written with plain edge spaces (the old escaping), which aapt2 trims', 'android strings: after aapt2', [edit('native-android/app/src/main/res/values/widget_strings.xml', (t) => t.replace('\\u0020and\\u0020', ' and '))]],
   ['z4) a copy string with no edge space is generated unchanged and passes', null, [jsonEdit((o) => { o.strings['gallery.smallTitle'].text = "Last feed, it's \"fine\" & <ok>"; })], true],
+  // Addition D: one plant per source, each caught by its own line.
+  ['D1) "dose" in app.lockHideHelp (the copy file, regenerated)', 'no dose or medicine wording in docs/widgets/widget-copy.json', [jsonEdit((o) => { o.strings['app.lockHideHelp'].text = 'The widget will show Cubby, never a dose.'; })], true],
+  ['D2) "Calpol" in a comment of Generated.swift', 'no dose or medicine wording in native-ios/CubbyWidget/Generated.swift', [edit('native-ios/CubbyWidget/Generated.swift', (t) => t + '// Calpol\n')]],
+  ['D3) "Medication" in Generated.kt', 'no dose or medicine wording in native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt', [edit('native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt', (t) => t + '// Medication\n')]],
+  ['D4) "Vitamin D" (a name the app knows, from its medName literal) in widget_strings.xml', 'no dose or medicine wording in native-android/app/src/main/res/values/widget_strings.xml', [edit('native-android/app/src/main/res/values/widget_strings.xml', (t) => t.replace('</resources>', '<!-- Vitamin D -->\n</resources>'))]],
+  ['D5) the Measure label renamed Meds', 'no dose or medicine wording in QUICK_ACTIONS labels', [edit('app/index.html', (s) => s.replace("label:'Measure',", "label:'Meds',"))]],
+  ['D6) the medName literals and the Medicine name placeholder gone', 'the app\'s medicine names are found', [edit('app/index.html', (s) => s.replace(/\bmedName:\s*'/g, 'medName:"').replace('placeholder="e.g. Infant paracetamol"', 'placeholder=""'))]],
+  ['D7) amoxicillin no longer named anywhere in app/index.html', 'every MED_NAMES medicine is one app/index.html names', [edit('app/index.html', (s) => s.replace(/amoxicillin/gi, 'antibiotic'))]],
   ['z2) allowed shapes pass: WCopy references, @string/ labels, NapIntent, NapActionCallback', null, [
     addFile(SW, 'struct V { var body: some View { Text(WCopy.statusLastFeed); Button(action: go) { Label(WCopy.statusLastFeed, systemImage: "x") } } }\nstruct NapIntent: AppIntent { }\n'),
     addFile(KT, 'fun f() { Text(WCopy.statusLastFeed) }\nclass NapActionCallback : ActionCallback { }\n'),

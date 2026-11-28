@@ -120,7 +120,6 @@
     "app.healthSwitched": { "text": "Your widget now shows Health until {name} is better.", "on": ["app"], "platforms": ["ios","android"] },
     "app.lockHide": { "text": "Hide details on the lock screen", "on": ["app"], "platforms": ["ios","android"] },
     "app.lockHideHelp": { "text": "The widget will show Cubby and nothing else.", "on": ["app"], "platforms": ["ios","android"] },
-    "app.whoForWhy": { "text": "Health is kept for one baby at a time, so a dose or a temperature always lands on the right one.", "on": ["app"], "platforms": ["ios","android"] },
     "app.unwellMarker": { "text": "Unwell", "on": ["app"], "platforms": ["ios","android"] },
     "app.settingsGroup": { "text": "Cubby widgets on this phone", "on": ["app"], "platforms": ["ios","android"] },
     "app.stackHelp": { "text": "One widget per baby? Turn off Smart Rotate so the stack stays where you left it.", "on": ["app"], "platforms": ["ios"] }

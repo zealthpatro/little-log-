@@ -38,7 +38,6 @@ object WCopy {
     val appSettingsGroup: Int get() = R.string.w_app_settings_group
     val appUnwellMarker: Int get() = R.string.w_app_unwell_marker
     val appWhoFor: Int get() = R.string.w_app_who_for
-    val appWhoForWhy: Int get() = R.string.w_app_who_for_why
     val buttonStartBoth: Int get() = R.string.w_button_start_both
     val buttonStartSleep: Int get() = R.string.w_button_start_sleep
     val buttonStopBoth: Int get() = R.string.w_button_stop_both
@@ -153,7 +152,6 @@ object WCopy {
         "app.settingsGroup" to R.string.w_app_settings_group,
         "app.unwellMarker" to R.string.w_app_unwell_marker,
         "app.whoFor" to R.string.w_app_who_for,
-        "app.whoForWhy" to R.string.w_app_who_for_why,
         "button.startBoth" to R.string.w_button_start_both,
         "button.startSleep" to R.string.w_button_start_sleep,
         "button.stopBoth" to R.string.w_button_stop_both,

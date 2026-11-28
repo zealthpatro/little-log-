@@ -35,7 +35,6 @@
     <string name="w_app_settings_group">Cubby widgets on this phone</string>
     <string name="w_app_unwell_marker">Unwell</string>
     <string name="w_app_who_for">Who is this for?</string>
-    <string name="w_app_who_for_why">Health is kept for one baby at a time, so a dose or a temperature always lands on the right one.</string>
     <string name="w_button_start_both">Start both</string>
     <string name="w_button_start_sleep">Start sleep</string>
     <string name="w_button_stop_both">Stop both</string>

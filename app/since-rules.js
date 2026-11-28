@@ -141,7 +141,6 @@ window.CubbyWidgetCopy = {
   "app.settingsGroup": "Cubby widgets on this phone",
   "app.stackHelp": "One widget per baby? Turn off Smart Rotate so the stack stays where you left it.",
   "app.unwellMarker": "Unwell",
-  "app.whoFor": "Who is this for?",
-  "app.whoForWhy": "Health is kept for one baby at a time, so a dose or a temperature always lands on the right one."
+  "app.whoFor": "Who is this for?"
 };
 })();

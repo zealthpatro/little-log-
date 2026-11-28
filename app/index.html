@@ -2991,7 +2991,8 @@ function dlHealth(baby){
   openWidgetWhoFor('health');
 }
 /* "Who is this for?" (app.whoFor), one button per baby; each runs the same link again for that baby alone. The title and
-   the babies only: a widget path never shows dose or medicine wording (addition D), so no app.whoForWhy subline. */
+   the babies only: a widget path never shows dose or medicine wording (addition D; its old subline key is gone from
+   docs/widgets/widget-copy.json, and tools/widget_parity_check.js section 7 keeps that wording off every surface). */
 function openWidgetWhoFor(g){
   var C=window.CubbyWidgetCopy||{};
   openSheet(`<h2>${escapeHtml(C['app.whoFor']||'')}</h2>
