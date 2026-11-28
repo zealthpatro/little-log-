@@ -456,17 +456,18 @@
   },
   {
    "name": "Real app screenshots on the website",
-   "provenance": "Captures of the running app (little-log-v381) with an invented family, taken by tools/web_shots.js from the scenes in tools/web_shot_scenes.js. Nothing is drawn or edited.",
+   "provenance": "Captures of the running app (little-log-v389) with an invented family, taken by tools/web_shots.js from the scenes in tools/web_shot_scenes.js. Nothing is drawn or edited.",
    "files": {
     "shots/app/album-memories.webp": "f5cea5ab5f73410bb0233127dbca27127527000812bfc01acfd45b24fed3133a",
     "shots/app/boy-or-girl.webp": "75b766842e7bc4ffd567725280b6efb59253b0819c41b8565fe1f55d14877526",
     "shots/app/family-circle.webp": "e4f6218341e06990c85c195d6dfb6d75e384463b5b661ebcc700298606e3bbe1",
     "shots/app/home.webp": "45c9019ab90dd976fbabe6d8a22ef460840eaa99e21ebd1eabb559e30ec7d4a4",
+    "shots/app/nanny-day.webp": "3e8242f7c0071b4e19a3b45b80991adec0eca8fb99cc6b9cc7e1e7df29b3b9fd",
+    "shots/app/night-log.webp": "eb8d0b0401545e450ceb0dcb752eefc3b7193386092a8e8253b21321548d39d7",
     "shots/app/pregnancy-week.webp": "96e7d664431e6a7e45179387334dfcd221db9153a2ce65af284f0329c58b65a0",
     "shots/app/rituals.webp": "9ceb90149b557598bac6cce5cc70d3183bffe64171316e46550dba793fff9778",
     "shots/app/timeline-two-carers.webp": "4c0173471eb9574aac67f5115b1f398459e295d14a44aeb23885ed2ca08e8f50",
     "shots/app/trying-getting-ready.webp": "db70de262a081492499b2c9198ae534f1cb453f85639470d1e8bcc5925cecdfe",
-    "shots/app/vaccines-uk.webp": "d8f4d9d7e52d58e8a100451bb834d764be140e4494db8985443ffa1dd9f92e2e",
     "shots/app/while-you-were-away.webp": "d08f528ea191bab03122e5f6ee5172bba3164b468328251b4d8926c31f447d7b"
    }
   }

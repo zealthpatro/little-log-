@@ -87,7 +87,7 @@ async function serveThisTree() {
         await cdp.send('Emulation.setLocaleOverride', { locale: W.LOCALE });
         await page.emulateTimezone(W.TZ);
         await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
-        await page.evaluateOnNewDocument(W.pinClock, W.PIN - Date.now());
+        await page.evaluateOnNewDocument(W.pinClock, (s.pin || W.PIN) - Date.now());
         await page.setViewport(W.VIEWPORT);
         await W.stage(page, base, s, sleep);
         await page.evaluate(() => document.fonts && document.fonts.ready);

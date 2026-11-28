@@ -244,6 +244,62 @@ scene({
   clear: ['.away-card'],
 });
 
+/* ---- the log at other hours ---- */
+/* A scene may set its own clock with `pin` (same day, another hour). Its seed is written against it. */
+
+/* 3:17 in the morning, Night appearance. The partner fed at 1:04 (left side, 14 minutes) after a wet
+   nappy at 12:48: the night the night-feed article describes. */
+scene({
+  name: 'night-log',
+  why: 'Log at 3:17 AM in Night appearance',
+  pin: at(317),
+  seed: family({ events: [
+    ev('n1', 'diaper', at(48), 'uidPapa', { kind: 'wet' }),
+    ev('n2', 'feed', at(104), 'uidPapa', { method: 'breast', side: 'left', dur: 14 * MIN }),
+    ev('n3', 'sleep', at(125), 'uidPapa', { end: at(305) }),
+    ev('n4', 'sleep', at(2215, 1), 'local', { end: at(30) }),
+    ev('n5', 'feed', at(2130, 1), 'local', { method: 'breast', side: 'right', dur: 18 * MIN }),
+    ev('n6', 'diaper', at(2120, 1), 'local', { kind: 'dirty' }),
+  ].concat(wholeDay(1, 'y').filter((e) => e.time < at(2000, 1)), FORTNIGHT) }),
+  must: ['Nursed · left', '1:04 AM', 'logged by Papa Bear', 'Nappy · wet', '12:48 AM'],
+  go: async (page, sleep) => {
+    await page.evaluate(() => { go('log'); if (themeResolved() !== 'night') toggleTheme(); });
+    await sleep(900);
+    const theme = await page.evaluate(() => themeResolved());
+    if (theme !== 'night') throw new Error('Night appearance did not take: ' + theme);
+    await scrollTop(page, '.day-group');
+    await sleep(500);
+  },
+});
+
+/* Early evening, the end of a nanny's day: the morning logged by a parent, the afternoon by Rosa. */
+scene({
+  name: 'nanny-day',
+  why: 'Log at the end of a nanny\'s day',
+  pin: at(1831),
+  seed: family({ events: [
+    ev('h1', 'diaper', at(1745), 'uidNanny', { kind: 'dirty' }),
+    ev('h2', 'sleep', at(1615), 'uidNanny', { end: at(1700) }),
+    ev('h3', 'feed', at(1530), 'uidNanny', { method: 'bottle', amount: 150, unit: 'ml' }),
+    ev('h4', 'diaper', at(1310), 'uidNanny', { kind: 'wet' }),
+    ev('h5', 'sleep', at(1145), 'uidNanny', { end: at(1250) }),
+    ev('h6', 'feed', at(1100), 'uidNanny', { method: 'bottle', amount: 130, unit: 'ml' }),
+    ev('h7', 'feed', at(715), 'local', { method: 'breast', side: 'left', dur: 16 * MIN }),
+    ev('h8', 'diaper', at(700), 'local', { kind: 'wet' }),
+  ].concat(wholeDay(1, 'y'), FORTNIGHT) }),
+  must: ['logged by Nanny', 'Bottle', '150 ml', 'Nappy · dirty', '3:30 PM'],
+  go: async (page, sleep) => {
+    await page.evaluate(() => {
+      window.LL.members.uidNanny = 'caregiver';
+      window.LL.memberInfo.uidNanny = { name: 'Rosa', relationship: 'Nanny', role: 'caregiver' };
+      go('log');
+    });
+    await sleep(900);
+    await scrollTop(page, '.day-group');
+    await sleep(500);
+  },
+});
+
 /* ---- rituals ---- */
 const dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
 const ticks = (...daysAgo) => { const o = {}; daysAgo.forEach((d) => { o[dayKey(PIN - d * DAY)] = 'rt-ev-' + d; }); return o; };
@@ -274,6 +330,9 @@ scene({
    days from the app's two-week status boundary, so the words on screen do not depend on the hour. */
 scene({
   name: 'vaccines-uk',
+  /* Off the pages since 28 Nov 2026: the Health redesign (vaccines as visits) replaces this screen. Write
+     its scene against the live app, take it, and put it back on /features/. */
+  pending: true,
   why: 'Health, Vaccines tab on the United Kingdom schedule',
   seed: family({ babies: [BO({ birth: PIN - 75 * DAY })] }),
   must: ['United Kingdom (NHS) schedule', '8 weeks', '6-in-1 (1st dose)', '12 weeks', '6-in-1 (2nd dose)', 'Due soon', 'given '],
