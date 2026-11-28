@@ -44,7 +44,9 @@ const ENV = Object.assign({}, process.env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFI
 const ROOT = path.join(__dirname, '..');
 const SRC = path.resolve(process.env.PREPUSH_WT_FROM || ROOT);
 const FILES = ['.githooks/pre-push', 'tools/gates.js', 'tools/gate_downloads.js', 'tools/serve.js',
-  'tools/change_test_check.js', 'test/prepush-tier.test.js'];
+  'tools/change_test_check.js', 'test/prepush-tier.test.js',
+  /* The hook's launch gate, and the simulator picker its toolchain reading loads. */
+  'tools/launch_smoke_record.js', 'tools/ios_sim_pick.js'];
 const SCRUB = 'for (const k of GIT_REPO_ENV) delete e[k];';
 
 let pass = 0, fail = 0;
