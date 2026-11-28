@@ -148,6 +148,16 @@ function apply(git, p, { stamp, push, gh, log = console.log }) {
   }
 }
 
+/* The ONE push a rollback makes: its own new branch, plainly. No --force (a branch of that name that is
+   not ours is refused, never replaced), no src:dst onto another ref, never main: main is protected, and the
+   PR is the only way in. run() uses exactly this, and the self-test runs it for real against a temp origin. */
+const pushArgs = (branch) => ['push', '-u', 'origin', branch];
+function pushBranch(cwd, branch, stdio = 'inherit') {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (k.startsWith('GIT_')) delete env[k];
+  execFileSync('git', pushArgs(branch), { cwd, env, stdio });
+}
+
 function liveCacheOf(base) {
   try {
     const out = execFileSync('curl', ['-fsS', '--max-time', '10', base + '/app/sw.js?rollback=' + Date.now()], { encoding: 'utf8' });
@@ -167,7 +177,7 @@ function run(args) {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
   apply(git, p, {
     stamp,
-    push: (b) => execFileSync('git', ['push', '-u', 'origin', b], { stdio: 'inherit' }),
+    push: (b) => pushBranch(process.cwd(), b),
     gh: (a) => execFileSync('gh', a, { encoding: 'utf8' }),
   });
   console.log('▸ Next: merge the PR when green, then watch the Live boot workflow on main.');
@@ -228,13 +238,15 @@ function selfTest() {
     const calls = [];
     const r = apply(c, p, {
       stamp: '202611280000',
-      push: (b) => { calls.push(['push', b]); c(['push', '-q', 'origin', b]); },
+      push: (b) => { calls.push(['push', b]); pushBranch(clone, b, 'pipe'); }, // the real push run() makes
       gh: (a) => { calls.push(['gh', ...a]); return 'https://example.invalid/pr/1'; },
       log: () => {},
     });
     const o = makeGit(originDir);
     const b = 'hotfix/rollback-202611280000';
-    ok(r.branch === b && o(['rev-parse', '--verify', 'refs/heads/' + b]).length === 40, 'the hotfix branch is on origin', calls);
+    const onOrigin = (ref) => { try { return o(['rev-parse', '--verify', '-q', ref]); } catch (_) { return null; } };
+    ok(onOrigin('refs/heads/main') === badMerge, 'the real push left origin main where it was (it pushes the branch, never main)', onOrigin('refs/heads/main'));
+    ok(r.branch === b && (onOrigin('refs/heads/' + b) || '').length === 40, 'the hotfix branch is on origin', calls);
     ok(o(['show', b + ':app/a.js']) === 'good a' && !/new\.js/.test(o(['ls-tree', '-r', '--name-only', b])), 'the revert is correct: a.js is the good one again and the release\'s new file is gone');
     ok(cacheOf(o(['show', b + ':app/sw.js'])) === 102, 'the branch ships CACHE v102 (forward)', o(['show', b + ':app/sw.js']));
     ok(o(['diff', '--name-only', good, b]) === 'app/sw.js', 'against the last good commit, only the CACHE line differs', o(['diff', '--name-only', good, b]));
@@ -246,6 +258,19 @@ function selfTest() {
     ok(calls.findIndex((x) => x[0] === 'push') < calls.findIndex((x) => x[0] === 'gh'), 'pushed before the PR is opened');
     ok(c(['rev-parse', '--abbrev-ref', 'HEAD']) === 'my-work' && !c(['status', '--porcelain']), 'the person is back on their own branch, tree clean');
     ok(o(['rev-parse', 'main']) === badMerge, 'main itself is untouched: the PR is the only way in');
+    /* The real push, held red on its own: never forced, never onto another ref. A branch of the same name on
+       origin that is not ours (someone else's rollback this minute) must be refused, not replaced. */
+    ok(pushArgs('hotfix/rollback-x').join(' ') === 'push -u origin hotfix/rollback-x' && !pushArgs('b').some((a) => /^(-f|--force.*|\+.*|.*:.*|--mirror|--delete|-d)$/.test(a)),
+      'the push is `git push -u origin <branch>`: no force, no + or src:dst refspec, no delete', pushArgs('hotfix/rollback-x'));
+    const theirs = c(['commit-tree', badMerge + '^{tree}', '-p', badMerge, '-m', 'their rollback']);
+    c(['push', '-q', 'origin', theirs + ':refs/heads/hotfix/rollback-clash']);
+    c(['branch', 'hotfix/rollback-clash', c(['rev-parse', b])]);
+    let refusedClash = false;
+    try { pushBranch(clone, 'hotfix/rollback-clash', 'pipe'); } catch (_) { refusedClash = true; }
+    ok(refusedClash && o(['rev-parse', 'hotfix/rollback-clash']) === theirs, 'run for real onto a diverged branch of that name: refused, theirs kept (never forced)');
+    ok(o(['rev-parse', 'main']) === badMerge, 'and main is still untouched after every real push');
+    const runSrc2 = src.slice(src.indexOf('function run('), src.indexOf('/* ---------- self-test'));
+    ok(/push: \(b\) => pushBranch\(process\.cwd\(\), b\)/.test(runSrc2) && !/execFileSync\('git'/.test(runSrc2), 'run() pushes only through pushBranch(), the push held red here', runSrc2.slice(-500));
 
     // 4. Refusals.
     let threw = '';
@@ -303,4 +328,4 @@ if (require.main === module) {
   try { process.exit(a.includes('--self-test') ? (selfTest() ? 1 : 0) : run(a)); }
   catch (e) { console.error('✋ ' + e.message); process.exit(1); }
 }
-module.exports = { plan, apply, cacheOf };
+module.exports = { plan, apply, cacheOf, pushArgs, pushBranch };
