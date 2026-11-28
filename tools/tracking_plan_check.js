@@ -39,6 +39,9 @@
  *  12. THE STORE ANSWERS (spec §15.1). While the allowlist is not empty, the App Store package (the
  *      listing's §4, its review note, and the submit runbook) must not say usage data is not collected
  *      or that no user id is used, and must declare what §15.1 declares.
+ *  13. The app emits only what the plan lists: every cubbyTrack('name' in the app files it reads (and every
+ *      track('name' inside cubby-track.js) is a USAGE_EVENTS name, and every app file that calls cubbyTrack(
+ *      is one this gate reads.
  */
 'use strict';
 const fs = require('fs');
@@ -56,7 +59,9 @@ const LISTING = 'docs/plans/2026-08-04-app-store-listing.md';
 const RUNBOOK = 'docs/plans/2026-08-15-submit-runbook.md';
 /* Every file this gate reads. The self-test copies exactly these. */
 const INPUTS = [PLAN, 'workers/funnel/core.mjs', 'workers/usage/core.mjs', 'worker.js', 'app/usage-allowlist.js',
-  'wrangler.toml', LISTING, RUNBOOK];
+  'wrangler.toml', LISTING, RUNBOOK,
+  /* Every app file that emits a usage event (section 13 reads them, and fails if one is missing here). */
+  'app/index.html', 'app/native-bridge.js', 'app/store-firebase.js', 'app/cubby-track.js', 'app/voice-log.js'];
 
 /* ---- the matchers, named once so the companions below test the very same objects ---- */
 
@@ -442,6 +447,31 @@ async function judge() {
      && staleSentences('| Usage data: product interaction | Yes | App functionality, Analytics | Never what anyone types or logs. |\n| Contact info: name | Yes | App functionality | No. |').length === 0
      && staleSentences('There is no analytics SDK, no ads SDK and no crash SDK.').length === 0);
 
+  console.log('\n13. the app emits only what the plan lists');
+  /* Every usage event a screen can send goes through window.cubbyTrack; cubby-track.js itself sends the visit,
+     screen and push events through its inner track(). A name outside USAGE_EVENTS is dropped on the phone and
+     refused by /api/usage, so it is a measurement nobody planned and nobody gets. */
+  const appFiles = INPUTS.filter((r) => r.startsWith('app/') && r !== 'app/usage-allowlist.js');
+  const emits = [];
+  for (const rel of appFiles) {
+    const src = read(rel);
+    for (const mm of src.matchAll(/cubbyTrack\(\s*'([a-z_.]+)'/g)) emits.push({ rel, name: mm[1] });
+    if (rel === 'app/cubby-track.js') for (const mm of src.matchAll(/\btrack\(\s*'([a-z_.]+)'/g)) emits.push({ rel, name: mm[1] });
+  }
+  const unplanned = emits.filter((x) => !Object.prototype.hasOwnProperty.call(U, x.name)).map((x) => x.rel + ': ' + x.name);
+  ok('every event the app emits is planned', unplanned.length === 0, unplanned);
+  /* Paired: the matcher above must find today's emits, from a page and from the tracker itself. */
+  const emitNames = new Set(emits.map((x) => x.name));
+  ok('companion: the emit matcher finds feature.used in index.html and visit.started in cubby-track.js',
+     emits.some((x) => x.rel === 'app/index.html' && x.name === 'feature.used') && emits.some((x) => x.rel === 'app/cubby-track.js' && x.name === 'visit.started') && emitNames.size >= 5,
+     Array.from(emitNames));
+  /* A file this gate never reads could emit anything. Every app/ file (any depth) that calls cubbyTrack( must be
+     in INPUTS; the self-test stages a new one (preflight F7). */
+  const walk = (rel) => { let out = []; let ents = []; try { ents = fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true }); } catch (e) { return out; }
+    for (const d of ents) { const r = rel + '/' + d.name; if (d.isDirectory()) out = out.concat(walk(r)); else if (/\.(js|html)$/.test(d.name)) out.push(r); } return out; };
+  const unread = walk('app').filter((r) => r !== 'app/usage-allowlist.js' && !INPUTS.includes(r) && /cubbyTrack\(/.test(read(r)));
+  ok('every emitting file is read (each app file calling cubbyTrack( is in INPUTS)', unread.length === 0, unread);
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   console.log('TRACKING-PLAN: ' + (fail ? 'FAIL' : 'PASS') + '\n');
   return fail;
@@ -450,7 +480,24 @@ async function judge() {
 /* ---------- self-test: every failure, staged in a temporary copy, must be caught for its reason ---------- */
 
 const P = PLAN, C = 'workers/usage/core.mjs', F = 'workers/funnel/core.mjs', W = 'worker.js', A = 'app/usage-allowlist.js', T = 'wrangler.toml', L = LISTING, R = RUNBOOK;
+const I = 'app/index.html';
 const STAGES = [
+  // 13. the app emits only what the plan lists
+  ['the app emits an event the plan does not list', 'every event the app emits is planned',
+    [[I, "window.cubbyTrack('feature.used',{feature:'report',action:'opened'})", "window.cubbyTrack('widget.unplanned',{feature:'report',action:'opened'})"]]],
+  ['the plan drops widget.opened\'s moment target', 'widget.opened.target: same values in plan and core.mjs',
+    [[P, 'enum: [feed, sleep, nappy, other, none, moment]', 'enum: [feed, sleep, nappy, other, none]']]],
+  /* Preflight F7: a new emitting app file outside INPUTS. A find of null writes the file whole. */
+  ['an app file that emits is not in INPUTS', 'every emitting file is read',
+    [['app/zz-unlisted.js', null, "window.cubbyTrack('feature.used',{feature:'report',action:'opened'});\n"]]],
+  /* The walk goes to any depth, so an unlisted emitter one folder down is caught too. */
+  ['an app file one folder down that emits is not in INPUTS', 'every emitting file is read',
+    [['app/zz-sub/zz-unlisted.js', null, "window.cubbyTrack('feature.used',{feature:'report',action:'opened'});\n"]]],
+  /* The emit companion has two halves; each is broken on its own (a double-quoted name the matcher cannot see). */
+  ['the emit matcher loses index.html\'s feature.used', 'companion: the emit matcher finds feature.used in index.html',
+    [[I, "window.cubbyTrack('feature.used',{feature:'report',action:'opened'})", 'window.cubbyTrack("feature.used",{feature:\'report\',action:\'opened\'})']]],
+  ['the emit matcher loses cubby-track.js\'s visit.started', 'companion: the emit matcher finds feature.used in index.html',
+    [['app/cubby-track.js', "track('visit.started', {", 'track("visit.started", {']]],
   // 6. plan and allowlist
   ['core.mjs gains an event the plan does not list', 'linked: the plan and core.mjs name the same device-sent events',
     [[C, "  'install.prompted': {", "  'help.opened': { anon: false, props: { start: e('cold', 'warm') } },\n  'install.prompted': {"]]],
@@ -494,7 +541,7 @@ const STAGES = [
   ['the plan\'s pattern drifts', 'the plan\'s never-instrumented pattern is core.mjs\'s', [[P, "|blood|archive|private'", "|blood|archive'"]]],
   ['an event named mood.logged', 'no linked event name matches the never-instrumented pattern', [[C, "  'install.prompted': {", "  'mood.logged': { anon: false, props: { action: e('logged') } },\n  'install.prompted': {"],
     [P, '    - name: install.prompted\n', '    - name: mood.logged\n      source: new\n      before_sign_in: false\n      properties:\n        - { name: action, type: string, enum: [logged] }\n\n    - name: install.prompted\n'],
-    [P, '11 of the 16 linked', '12 of the 17 linked']]],
+    [P, '13 of the 18 linked', '14 of the 19 linked']]],
   ['a push kind named mood', 'no linked property value matches the never-instrumented pattern', [[C, "'team_note', 'other'];", "'team_note', 'mood', 'other'];"],
     [P, 'enum: [medicine, feed, sleep, appointment, vaccine, feature, marketing, team_note, other]', 'enum: [medicine, feed, sleep, appointment, vaccine, feature, marketing, team_note, mood, other]']]],
   // 4. loss
@@ -519,7 +566,7 @@ const STAGES = [
   ['rule 1 stops saying families are not measured', 'while families are not measured, the plan says so', [[P, '#      FAMILIES ARE NOT MEASURED until the last step of phase 3', '#      Families are measured from phase 2']]],
   ['the privacy label goes back to Not Linked', 'the plan\'s privacy_label declares Usage Data linked', [[P, '{ data: "Usage Data: Product Interaction", linked: true,', '{ data: "Usage Data: Product Interaction", linked: false,']]],
   // 5. counts
-  ['the linked count is wrong', 'its header states the true linked counts', [[P, '11 of the 16 linked', '11 of the 15 linked']]],
+  ['the linked count is wrong', 'its header states the true linked counts', [[P, '13 of the 18 linked', '13 of the 17 linked']]],
   ['the household count is wrong', 'its header states the true derived and total counts', [[P, '13 of the 19 events here are', '12 of the 19 events here are']]],
   // 1 and 3, kept from version 1
   ['the funnel allowlist gains a value', 'onboarding.step_reached.step: same values in plan and allowlist', [[F, "step: ['stage_chosen', 'details_entered', 'invite_offered'],", "step: ['stage_chosen', 'details_entered', 'invite_offered', 'x_step'],"]]],
@@ -549,6 +596,12 @@ function stageTree(edits) {
   }
   for (const [rel, find, repl] of edits) {
     const f = path.join(dir, rel);
+    if (find === null) {   // a new file, which must not already be there
+      if (fs.existsSync(f)) { fs.rmSync(dir, { recursive: true, force: true }); return { error: 'new file already exists: ' + rel }; }
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, repl);
+      continue;
+    }
     const s = fs.readFileSync(f, 'utf8');
     const at = s.indexOf(find);
     if (at < 0 || s.indexOf(find, at + 1) >= 0) { fs.rmSync(dir, { recursive: true, force: true }); return { error: (at < 0 ? 'anchor missing' : 'anchor not unique') + ' in ' + rel + ': ' + find.slice(0, 60) }; }

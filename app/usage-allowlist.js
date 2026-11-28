@@ -283,6 +283,43 @@ window.CUBBY_USAGE_ALLOWLIST = {
      ]
     }
    }
+  },
+  "widget.opened": {
+   "anon": false,
+   "props": {
+    "from": {
+     "enum": [
+      "widget",
+      "shortcut"
+     ]
+    },
+    "target": {
+     "enum": [
+      "feed",
+      "sleep",
+      "nappy",
+      "other",
+      "none",
+      "moment"
+     ]
+    }
+   }
+  },
+  "widget.setting": {
+   "anon": false,
+   "props": {
+    "setting": {
+     "enum": [
+      "lock_hide"
+     ]
+    },
+    "state": {
+     "enum": [
+      "on",
+      "off"
+     ]
+    }
+   }
   }
  },
  "formats": {

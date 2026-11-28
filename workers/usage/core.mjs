@@ -60,6 +60,8 @@ export const USAGE_EVENTS = {
   'push.opened': { anon: false, props: { kind: e(...NOTIFICATION_KINDS) } },
   'nudge.seen': { anon: false, props: { nudge_id: fmt('nudge_id'), channel: e('note', 'email', 'push') } },
   'install.prompted': { anon: true, props: { outcome: e('shown', 'accepted', 'dismissed'), prompt: e('android_chrome', 'ios_instructions') } },
+  'widget.opened': { anon: false, props: { from: e('widget', 'shortcut'), target: e('feed', 'sleep', 'nappy', 'other', 'none', 'moment') } },
+  'widget.setting': { anon: false, props: { setting: e('lock_hide'), state: e('on', 'off') } },
 };
 
 export const FORMATS = {
