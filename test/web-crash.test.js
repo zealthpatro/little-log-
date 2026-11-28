@@ -14,17 +14,21 @@
  *   3. POST /api/err through the real worker.js fetch handler over D1, clock pinned (Saturday 28 November 2026,
  *      06:00 UTC, day and hour): a RAW report (as a page that skipped the scrub would send it) lands with every
  *      id gone; same-origin, 4 KB, the limiter failing closed, the day's ceiling, one row per signature, the
- *      retention sweep;
+ *      retention sweep; a build above the deployed CACHE stored as v0 (a forged v99999 cannot silence the spike
+ *      flag); one network's share of the day (one source cannot blind everyone's reports);
  *   4. a real page in Chrome: the app at /app/?baby=mayaname throws and rejects; the beacon the page sends
  *      is already scrubbed (the client half), the row in D1 is scrubbed (the server half), the build is the
- *      tree's CACHE, 5 a load and one per signature; a script that does not load is reported; the boot
+ *      tree's CACHE, 5 a load and one per signature; offline, reports are kept (5 at most) and sent when the
+ *      browser is back online or by the next load; a script that does not load is reported; the boot
  *      watchdog fires on a page that never renders (store-firebase.js held forever) and on the connection
  *      card, and stays quiet on a page that renders (the companion);
  *   5. the CLI's render and the admin's Crashes check over those rows: a spike turns the check red.
  * --self-test, each in a temp tree, each required RED in the section it breaks while the rest stays green:
  *   the page's scrub off (4 red at the beacon, D1 still clean: the server half holds), the Worker's scrub off
  *   (3 red), the watchdog not started (4 red), the route gone from fetch (3 and 4 red), the spike ratio 30
- *   (the CLI's own self-test red).
+ *   (the CLI's own self-test red); and from review round 2 (28 Nov): control and format characters kept (1, 2
+ *   red), the build claim not bounded by the deployed CACHE (3 red), no per-source share of the day (3 red),
+ *   nothing kept while offline (4 red).
  */
 'use strict';
 const D1 = process.argv.includes('--d1');
@@ -69,7 +73,7 @@ const DATE = '2026-03-14';
 const QWORD = 'mayaname';                       // only the URL rule can remove it (lowercase, short)
 const TYPED = 'Maya Rose';                      // a family's text, quoted by a JSON.parse error
 const INVITE = 'Ab12Cd34Ef56Gh78Ij90';
-const SECRETS = [EMAIL, 'parent.one', 'example.com', FSID, FSID2, FSID3, FSIDL, UID, '1234567', '4567', DATE, '03-14', QWORD, TYPED, 'Maya', INVITE, 'evil.example'];
+const SECRETS = [EMAIL, 'parent.one', 'example.com', FSID, FSID2, FSID3, FSIDL, UID, '1234567', '4567', DATE, '03-14', QWORD, TYPED, 'Maya', INVITE, 'evil.example', '\x1b', '‮'];
 const leaks = (text) => SECRETS.filter((s) => String(text).includes(s));
 const HOST = 'little-cubby.com';
 
@@ -97,6 +101,17 @@ const CASES = [
   ["Can't find variable: cubbyGuide", [], ["Can't find variable: cubbyGuide"]],
   ['bundle firebase-firestore-compat failed, and abcdefghijklmnopabcdefghijklmnop', ['abcdefghijklmnopabcdefghijklmnop'], ['firebase-firestore-compat', 'and <id>']],
   ['word '.repeat(400), [], []],
+  /* Review round 2 (28 Nov). A forged report carried terminal escapes (retitle, clear, move the cursor, an
+     OSC 8 link) and a bidi override into the CLI; a zero-width space split an id so the id rule missed it. */
+  ['x \x1b]0;owned\x07\x1b[2J\x1b[1A fake line ‮evil\u0000 \x1b]8;;https://evil.example\x07link\x1b]8;;\x07', ['\x1b', '\x07', '‮', '\u0000', 'evil.example'], ['fake line', 'evil']],
+  ['no document Xk3p​Q9rT2vLm8NwZ4bHc to update\r\n\tnext', ['Xk3p', 'Q9rT2v', '​', '\r', '\n', '\t'], ['no document <id> to update next']],
+  ['open wss://' + HOST + '/x?token=abc failed, and ws://evil.example/s', ['token', 'abc', 'evil.example'], ['open /x failed, and <url>']],
+  ['img data:text/plain;base64,TWF5YSBSb3Nl failed', ['base64', 'TWF5YSBSb3Nl'], ['img <data> failed']],
+  ['GET /g/ab12cd34 404 and /h/Zx9q81kd', ['ab12cd34', 'Zx9q81kd'], ['GET /g/<id> 404 and /h/<id>']],
+  ['no document ' + FSIDL + ' here', [FSIDL], ['no document <id> here']],
+  ["Cannot read properties of undefined (reading 'Maya')", ['Maya'], ["(reading '<str>')"]],
+  ['at /app/icons/icon-512x512.png and /app/vendor/firebase/10.12.2/firebase-app-compat.js', [], ['/app/icons/icon-512x512.png', '/app/vendor/firebase/10.12.2/firebase-app-compat.js']],
+  ["undefined (reading 'getItem') and (reading '_seq') and (reading 'FieldValue')", [], ["'getItem'", "'_seq'", "'FieldValue'"]],
 ];
 const STACKS = [
   'TypeError: x\n    at saveEntry (https://' + HOST + '/app/store-firebase.js:120:14)\n    at https://' + HOST + '/app/index.html?baby=' + QWORD + ':2700:3\n    at async Promise.all (index 0)',
@@ -155,6 +170,10 @@ async function tools() {
   });
   return { makeD1, worker, all };
 }
+/* The app's own sw.js as the Worker's ASSETS binding serves it: the deployed build is its CACHE. */
+const SW_SRC = () => fs.readFileSync(path.join(REPO, 'app', 'sw.js'), 'utf8');
+const DEPLOYED = Number((/const CACHE = 'little-log-v(\d+)'/.exec(SW_SRC()) || [])[1]);
+const assetsAt = (src) => { const a = { asked: 0 }; a.fetch = async (req) => { a.asked++; return new URL(req.url).pathname === '/app/sw.js' ? new Response(src) : new Response('nope', { status: 404 }); }; return a; };
 const allow = () => { const l = { keys: [], mode: 'allow' }; l.limit = async ({ key }) => { l.keys.push(key); if (l.mode === 'throw') throw new Error('down ' + key); if (l.mode === 'nonsense') return { echo: key }; return { success: l.mode !== 'deny' }; }; return l; };
 const rawReport = () => ({ v: 1, kind: 'error', name: 'TypeError', message: 'save failed for ' + EMAIL + ' in households/' + FSID + ' uid ' + UID + ' tel ' + PHONE,
   where: { file: 'https://' + HOST + '/app/index.html?baby=' + QWORD, line: 2700, col: 3 },
@@ -181,7 +200,8 @@ async function routeSection() {
       finally { loud(); }
     };
     let db = T.makeD1(), lim = allow();
-    let env = { GAMES_DB: db, ERR_RATE_LIMITER: lim };
+    const ASSETS = assetsAt(SW_SRC());
+    let env = { GAMES_DB: db, ERR_RATE_LIMITER: lim, ASSETS };
     let st = await send(env, rawReport());
     let a = T.all(db);
     ok('a raw report (no scrub on the page) is accepted: 204', st === 204, st);
@@ -236,7 +256,7 @@ async function routeSection() {
     // The day's ceiling, on a fresh worker (the isolate remembers a full day) and a fresh database.
     let w2 = (await imp(ROOT, 'worker.js')).default;
     db = T.makeD1();
-    env = { GAMES_DB: db, ERR_RATE_LIMITER: allow(), ERR_DAILY_CAP: '2' };
+    env = { GAMES_DB: db, ERR_RATE_LIMITER: allow(), ERR_DAILY_CAP: '2', ASSETS };
     for (let i = 0; i < 4; i++) await send(env, Object.assign(rawReport(), { message: 'capped ' + i }), null, w2);
     a = T.all(db);
     ok('ERR_DAILY_CAP=2: two stored, the rest dropped with a 204', a.sigs.length === 2 && a.totals.length === 1 && a.totals[0].n === 2, a.totals);
@@ -252,7 +272,7 @@ async function routeSection() {
     // Retention: rows past 30 days go when the next UTC day's first report is stored.
     w2 = (await imp(ROOT, 'worker.js')).default;
     db = T.makeD1();
-    env = { GAMES_DB: db, ERR_RATE_LIMITER: allow() };
+    env = { GAMES_DB: db, ERR_RATE_LIMITER: allow(), ASSETS };
     clock = Date.UTC(2026, 10, 28, 6, 0, 0);
     await send(env, rawReport(), null, w2);
     const old = Date.UTC(2026, 9, 20, 6, 0, 0);
@@ -267,6 +287,63 @@ async function routeSection() {
     a = T.all(db);
     ok('the next day\'s first report sweeps every row past 30 days, and keeps the rest', !a.rows.some((r) => r.sig === 'old0000000000000') && !a.sigs.some((r) => r.sig === 'old0000000000000')
       && !a.totals.some((r) => r.day === '2026-10-20') && a.sigs.length === 3, a);
+
+    /* THE BUILD IS BOUNDED BY WHAT IS DEPLOYED (review round 2, 28 Nov). One forged POST claiming v99999 stayed
+       30 days as "the newest build", and every real spike was measured against it instead of the build before. */
+    w2 = (await imp(ROOT, 'worker.js')).default;
+    db = T.makeD1();
+    env = { GAMES_DB: db, ERR_RATE_LIMITER: allow(), ASSETS: assetsAt(SW_SRC()) };
+    clock = Date.UTC(2026, 10, 18, 6, 0, 0);
+    st = await send(env, Object.assign(rawReport(), { message: 'forged build', build: 'v99999' }), { 'CF-Connecting-IP': '198.51.100.7' }, w2);
+    a = T.all(db);
+    ok('RED-FIRST CASE: a build above the deployed CACHE (v' + DEPLOYED + ') is never stored as itself: v99999 lands as v0', st === 204 && a.rows.length === 1 && a.rows[0].build === 'v0', a.rows);
+    await send(env, Object.assign(rawReport(), { message: 'next build', build: 'v' + (DEPLOYED + 1) }), { 'CF-Connecting-IP': '198.51.100.7' }, w2);
+    ok('nor is the next build before it ships (v' + (DEPLOYED + 1) + ')', T.all(db).rows.every((r) => r.build === 'v0'), T.all(db).rows);
+    await send(env, Object.assign(rawReport(), { message: 'deployed build', build: 'v' + DEPLOYED }), null, w2);
+    ok('(companion) the deployed build itself is kept: v' + DEPLOYED, T.all(db).rows.some((r) => r.build === 'v' + DEPLOYED), T.all(db).rows);
+    ok('and the deployed CACHE was read once for all three (cached per isolate)', env.ASSETS.asked === 1, env.ASSETS.asked);
+    {
+      // The probe that found it: v389 at 10 an hour against v388 at 1 an hour, with the forged row from 10 days ago.
+      const C = await imp(ROOT, 'workers/crash/core.mjs');
+      const NOW = Date.UTC(2026, 10, 28, 6, 0, 0), H = 3600000;
+      const rows = T.all(db).rows.filter((r) => r.build !== 'v' + DEPLOYED);   // the two forged claims, as stored
+      const forged = rows.length;
+      for (let h = 0; h < 24; h++) rows.push({ sig: 'p', hour: C.hourKey(NOW - 72 * H + h * H), build: 'v388', platform: 'web', n: 1, first_at: 0, last_at: 0 });
+      for (let h = 0; h < 4; h++) rows.push({ sig: 'q', hour: C.hourKey(NOW - 3 * H + h * H), build: 'v389', platform: 'web', n: 10, first_at: 0, last_at: 0 });
+      const s = C.summarize(rows, [], NOW);
+      ok('RED-FIRST CASE: the forged reports stored, v389 at 10/h over v388 at 1/h is still a SPIKE', forged === 2 && s.spike && s.newest.build === 'v389' && s.previous.build === 'v388', s.why);
+    }
+    w2 = (await imp(ROOT, 'worker.js')).default;
+    db = T.makeD1();
+    await send({ GAMES_DB: db, ERR_RATE_LIMITER: allow() }, Object.assign(rawReport(), { build: 'v' + DEPLOYED }), null, w2);
+    await send({ GAMES_DB: db, ERR_RATE_LIMITER: allow(), ASSETS: assetsAt('no cache name here') }, Object.assign(rawReport(), { message: 'unreadable', build: 'v' + DEPLOYED }), null, w2);
+    ok('no ASSETS, or a sw.js with no CACHE: the report is kept, its build claim is not (v0)', T.all(db).sigs.length === 2 && T.all(db).rows.every((r) => r.build === 'v0'), T.all(db).rows);
+
+    /* ONE SOURCE CANNOT SPEND EVERYONE'S DAY (review round 2). The day's cap was one counter for all: one IP
+       with a forged Origin filled it in 100 minutes and every real report after that was dropped. */
+    w2 = (await imp(ROOT, 'worker.js')).default;
+    db = T.makeD1();
+    env = { GAMES_DB: db, ERR_RATE_LIMITER: allow(), ASSETS: assetsAt(SW_SRC()) };
+    clock = Date.UTC(2026, 10, 28, 7, 0, 0);
+    for (let i = 0; i < 60; i++) await send(env, Object.assign(rawReport(), { message: 'flood ' + i }), { 'CF-Connecting-IP': '198.51.100.66' }, w2);
+    a = T.all(db);
+    ok('RED-FIRST CASE: one IP sending 60 stores its share, ' + 50 + ', and no more', a.sigs.length === 50 && a.totals[0] && a.totals[0].n === 50, [a.sigs.length, a.totals]);
+    st = await send(env, Object.assign(rawReport(), { message: 'a real family' }), { 'CF-Connecting-IP': '203.0.113.20' }, w2);
+    a = T.all(db);
+    ok('and a family on another network is still stored after it', st === 204 && a.sigs.some((r) => r.message === 'a real family'), a.sigs.length);
+    w2 = (await imp(ROOT, 'worker.js')).default;
+    db = T.makeD1();
+    env = { GAMES_DB: db, ERR_RATE_LIMITER: allow(), ASSETS: assetsAt(SW_SRC()), ERR_SOURCE_CAP: '2' };
+    for (let i = 0; i < 3; i++) await send(env, Object.assign(rawReport(), { message: 'v6 a ' + i }), { 'CF-Connecting-IP': '2001:db8:1:2::' + (i + 1) }, w2);
+    await send(env, Object.assign(rawReport(), { message: 'v6 other' }), { 'CF-Connecting-IP': '2001:db8:1:3::1' }, w2);
+    a = T.all(db);
+    ok('ERR_SOURCE_CAP=2: three addresses in one IPv6 /64 are one source (2 stored), another /64 is its own', a.sigs.length === 3 && a.sigs.some((r) => r.message === 'v6 other') && a.totals[0].n === 3, a.sigs.map((r) => r.message));
+    const src = db.raw.prepare("SELECT * FROM sqlite_master WHERE name = 'web_errors_src'").all().length ? db.raw.prepare('SELECT * FROM web_errors_src').all() : [];
+    ok('the share is counted by a bucket number, never an address', src.length >= 1 && src.every((r) => Number.isInteger(r.bucket) && !/2001|db8|198\.51|203\.0/.test(JSON.stringify(r))), src);
+    clock = Date.UTC(2026, 10, 29, 7, 0, 0);
+    await send(env, Object.assign(rawReport(), { message: 'v6 a tomorrow' }), { 'CF-Connecting-IP': '2001:db8:1:2::9' }, w2);
+    ok('the share is per UTC day: the same /64 stores again tomorrow, and yesterday\'s buckets are swept', T.all(db).sigs.some((r) => r.message === 'v6 a tomorrow')
+      && db.raw.prepare('SELECT day FROM web_errors_src').all().every((r) => r.day === '2026-11-29'), db.raw.prepare('SELECT * FROM web_errors_src').all());
   } finally { Date.now = realNow; loud(); }
 }
 
@@ -280,7 +357,7 @@ async function pageSection(cliRows) {
   const crashJs = fs.readFileSync(path.join(ROOT, 'app', 'crash.js'));
   const CACHE = (/const CACHE = '(little-log-v\d+)'/.exec(fs.readFileSync(path.join(REPO, 'app', 'sw.js'), 'utf8')) || [])[1];
   const db = T.makeD1();
-  const env = { GAMES_DB: db, ERR_RATE_LIMITER: allow() };
+  const env = { GAMES_DB: db, ERR_RATE_LIMITER: allow(), ASSETS: assetsAt(SW_SRC()) };
   const bodies = [];
   const front = { hold: null, notFound: null, held: [], probe: '' };
   const srv = http.createServer((req, res) => {
@@ -377,6 +454,42 @@ async function pageSection(cliRows) {
     ok('ten errors in one load send five reports, the repeated one once', got.length === 5 && got.filter((b) => b.json.message === 'same one').length === 1, got.map((b) => b.json.message));
     await ctx.close();
 
+    /* 4c2. OFFLINE (review round 2, 28 Nov). sendBeacon answers true with no connection and the request is lost,
+       so the failed offline boot, the case the reporter most needs to see, never arrived. Kept, then sent. */
+    ({ ctx, page } = await open(60000));
+    await page.goto(BASE + '/app/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await waitFor(() => shown(page), { timeout: 45000 });
+    await sleep(1600);   // the build is known (crash.js waits up to 1.5 s for it)
+    await page.setOfflineMode(true);
+    w = await waitFor(() => page.evaluate(() => navigator.onLine === false), { timeout: 5000 });
+    t0 = Date.now();
+    await inject(page, 'setTimeout(function(){ throw new Error("while offline " + "' + EMAIL + '"); }, 0); Promise.reject(new Error("offline rejection"));');
+    await sleep(1500);
+    got = since(t0);
+    const kept = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('cubby-crash-q') || '[]'); } catch (e) { return 'unreadable'; } });
+    ok('OFFLINE: nothing is sent while the browser is offline', w.ok && got.length === 0, got.map((b) => b.text.slice(0, 120)));
+    ok('RED-FIRST CASE: both reports are kept on the phone, already scrubbed', Array.isArray(kept) && kept.length === 2 && !leaks(JSON.stringify(kept)).length
+      && kept.some((r) => r.message === 'while offline <email>'), kept);
+    await page.setOfflineMode(false);
+    w = await waitFor(() => since(t0).length >= 2, { timeout: 15000 });
+    got = since(t0);
+    const left = await page.evaluate(() => localStorage.getItem('cubby-crash-q'));
+    ok('back online, both are sent (the online event), and the queue is empty', got.length === 2 && got.some((b) => b.json && b.json.message === 'offline rejection') && !left, [got.map((b) => b.text.slice(0, 100)), left]);
+    // The next load flushes what an earlier one kept (a boot that failed offline and was closed).
+    await page.evaluate((r) => localStorage.setItem('cubby-crash-q', JSON.stringify([r])), { v: 1, kind: 'boot', name: 'BootTimeout', message: 'no first screen after 20 s (sdk no, scripts no, loader yes, online no)', where: { file: '', line: 0, col: 0 }, stack: [], build: 'v' + DEPLOYED, platform: 'web', route: 'boot' });
+    t0 = Date.now();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    w = await waitFor(() => since(t0).some((b) => b.json && b.json.kind === 'boot'), { timeout: 15000 });
+    got = since(t0).filter((b) => b.json && b.json.kind === 'boot');
+    ok('a boot kept offline by an earlier load is sent by the next one, once', w.ok && got.length === 1 && /online no\)$/.test(got[0].json.message), got.map((b) => b.json));
+    for (let i = 0; i < 7; i++) await page.evaluate((m) => { const q = JSON.parse(localStorage.getItem('cubby-crash-q') || '[]'); q.push(m); localStorage.setItem('cubby-crash-q', JSON.stringify(q)); }, 'junk ' + i);
+    await page.setOfflineMode(true);
+    await inject(page, 'for (var i = 0; i < 8; i++) (function(i){ setTimeout(function(){ throw new Error("kept " + i); }, 0); })(i);');
+    await sleep(800);
+    const capped = await page.evaluate(() => JSON.parse(localStorage.getItem('cubby-crash-q') || '[]'));
+    ok('the queue never holds more than 5, and only reports (not whatever else was in it)', Array.isArray(capped) && capped.length <= 5 && capped.every((r) => r && typeof r === 'object' && r.v === 1), capped);
+    await ctx.close();   // closed while still offline, so these five never reach the sections below
+
     // 4d. a script that never arrives: the boot never reaches a screen. The watchdog says so.
     t0 = Date.now();
     front.hold = /^\/app\/store-firebase\.js$/;
@@ -467,6 +580,17 @@ async function readSection(cliRows) {
   });
   c = checkLine(h);
   ok('admin: v382 at 5 an hour against v381 at 1: red, "Spike · v382 is crashing 5 times as often as v381"', c && c.state === 'bad' && c.line === 'Spike · v382 is crashing 5 times as often as v381', c);
+  /* A row stored before the scrub dropped control and format characters still reaches neither screen with them:
+     a bidi override reorders what the admin shows, an escape rewrites the founder's terminal. */
+  const EVIL = 'boom \u202Edesrever\u202C \x1b[2J\x1b]0;owned\x07 done';
+  h = await page((raw) => { put(raw, 'eeee000000000000', N - 2 * H, 'v381', 2, EVIL); });
+  {
+    const card = h.slice(h.indexOf('h-crashes'), h.indexOf('h-crashes') + 1500);
+    ok('admin: a stored message with a bidi override or an escape is shown without them', /boom desrever \[2J\]0;owned done/.test(card) && !/[\u202A-\u202E\u2066-\u2069\x00-\x08\x0b-\x1f\x7f]/.test(card), JSON.stringify(card.slice(0, 600)));
+    const out = render(C.summarize([{ sig: 'eeee000000000000', hour: C.hourKey(N - 2 * H), build: 'v381', platform: 'web', n: 2, first_at: N - 2 * H, last_at: N - 2 * H }],
+      [{ sig: 'eeee000000000000', kind: 'error\x1b[1A', name: 'TypeError', message: EVIL, file: '/app/\x1b]8;;x\x07', line: 1, col: 1, route: 'home', first_build: 'v381', first_at: N - 2 * H, last_at: N - 2 * H }], N), [], 1000, N);
+    ok('CLI: nothing it prints carries a control or format character (only its own newlines)', /boom desrever/.test(out) && !/[\p{Cf}]|[\x00-\x09\x0b-\x1f\x7f-\x9f]/u.test(out), JSON.stringify(out));
+  }
   h = await page((raw) => { put(raw, 'aaaa000000000000', N - 30 * H, 'v381', 3, 'x is undefined'); });
   c = checkLine(h);
   ok('admin: (companion) reports older than 24 hours: "None in the last 24 hours"', c && c.state === 'ok' && c.line === 'None in the last 24 hours', c);
@@ -508,6 +632,15 @@ async function selfTest() {
       red: [/FAIL WATCHDOG/, /FAIL and the boot that ended on the connection card/], green: [/ok {3}CLIENT HALF/, /ok {3}\(companion\) and the watchdog stayed quiet/] },
     { name: 'the route gone from fetch()', sections: '3,4', edits: [['worker.js', "if (url.pathname === '/api/err') {", "if (url.pathname === '/api/err-gone') {"]],
       red: [/FAIL it lands/, /FAIL SERVER HALF/], green: [/ok {3}CLIENT HALF/] },
+    // Review round 2 (28 Nov): each new defence, taken away, is seen red where it holds.
+    { name: 'control and format characters kept', sections: '1,2', edits: [['workers/crash/core.mjs', "  t = t.replace(CC_RE, ' ').replace(CF_RE, '');\n  t = t.replace(BLOB_RE", '  t = t.replace(BLOB_RE']],
+      red: [/FAIL scrub: x /, /FAIL the page and the Worker scrub all/], green: [/ok {3}scrub: onAuthStateChanged is not a function/] },
+    { name: 'the build not bounded by the deployed one', sections: '3', edits: [['workers/crash/core.mjs', "if (opts && 'maxBuild' in opts && ", "if (false && opts && 'maxBuild' in opts && "]],
+      red: [/FAIL RED-FIRST CASE: a build above the deployed CACHE/, /FAIL RED-FIRST CASE: the forged reports stored/], green: [/ok {3}\(companion\) the deployed build itself is kept/] },
+    { name: 'no per-source share', sections: '3', edits: [['worker.js', 'if (!mine || Number(mine.n) > share) return new Response(null, { status: 204 });', '']],
+      red: [/FAIL RED-FIRST CASE: one IP sending 60/, /FAIL ERR_SOURCE_CAP=2/], green: [/ok {3}and a family on another network is still stored/] },
+    { name: 'nothing kept offline', sections: '4', edits: [['app/crash.js', 'if (offline()) { keep(r); return; }', '']],
+      red: [/FAIL RED-FIRST CASE: both reports are kept/, /FAIL back online, both are sent/], green: [/ok {3}CLIENT HALF/] },
   ];
   for (const m of MUTANTS) {
     const dir = mutantTree(m.edits);

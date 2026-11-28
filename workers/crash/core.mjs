@@ -12,18 +12,27 @@
  * Never a uid, a household, an entry, an email address, a URL query or fragment, or anything a family typed.
  *
  * THE SCRUB, in this order, on every string:
- *   1. URLs: the path alone, if the host is the page's own; any other host is <url>; a blob: URL is <blob>.
- *      Query and fragment always go, so an invite token or ?go= deep link never travels.
+ *   0. Control and format characters (Unicode Cc and Cf): a control character (ESC, BEL, NUL, a newline) is a
+ *      space, a format character (a zero-width space, a bidi override) is removed. A forged report could
+ *      otherwise retitle, clear or rewrite the founder's terminal through the CLI, or reorder what the admin
+ *      shows; and a zero-width space inside an id would split it under the length the id rule needs.
+ *   1. URLs: the path alone, if the host is the page's own; any other host is <url>; a blob: URL is <blob>, a
+ *      data: URL <data>. ws: and wss: are URLs like any other. Query and fragment always go, so an invite token
+ *      or ?go= deep link never travels.
  *   2. Email addresses (and %40-encoded ones): <email>.
  *   3. Quoted text: "..." and `...` are always <str> (a JSON.parse error quotes the input it choked on).
- *      '...' stays only when it is a short code-like name, as in (reading 'babies'); otherwise <str>.
+ *      '...' stays only when it is a short code-like name, as in (reading 'babies') or 'FieldValue': one
+ *      character, or lowercase first, or a capital inside it. A plain capitalised word ('Maya') is <str>.
  *      Then a JSON web token (eyJ...): <token>.
  *   4. Id-like tokens, runs of [A-Za-z0-9_-] of 16 or more: <id> when the run has a digit, two capitals in
  *      a row, four capitals or more, or is 24 or longer, or follows a '/' (a path segment, as in
  *      households/<id>): unless it is lowercase words joined by hyphens, a file name such as
  *      firebase-firestore-compat. Firestore ids are 20, Firebase uids 28. A bare random 20 drawn from 62
  *      characters escapes all of these about once in 35,000; one in a path never does. A code name such as
- *      renderPregMoments (two capitals) or onAuthStateChanged (three) stays.
+ *      renderPregMoments (two capitals) or onAuthStateChanged (three) stays. A run of 20 or more lowercase
+ *      letters alone is <id> too (no code name is one word that long). After a '/', a SHORTER run, 8 to 15, is
+ *      <id> when it has a digit (a game or hub code, /g/ab12cd34), unless a file extension follows it
+ *      (icon-512x512.png).
  *   5. Digits: any run of 6 or more, separators allowed between them (a phone number, a date): <n>.
  */
 
@@ -36,13 +45,21 @@ export const LIMITS = {
   FN: 60, FILE: 120,       // per frame
   PER_LOAD: 5,             // reports a page load may send (the page enforces it)
   DAILY_CAP: 1000,         // reports stored per UTC day across everyone (ERR_DAILY_CAP overrides)
+  SOURCE_DAILY: 50,        // of those, per source a UTC day (ERR_SOURCE_CAP overrides): one network cannot spend the day
+  SOURCE_BUCKETS: 4096,    // a source is one of this many buckets of the day, never an address
   RETAIN_DAYS: 30,
 };
 
-const URL_RE = /\b(?:https?|capacitor|file|blob|ionic|chrome-extension|moz-extension|safari-web-extension|webkit-masked-url):\/\/[^\s'"`()<>]*/gi;
+const URL_RE = /\b(?:https?|wss?|capacitor|file|blob|ionic|chrome-extension|moz-extension|safari-web-extension|webkit-masked-url):\/\/[^\s'"`()<>]*/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*/gi;
 const TOKEN_RE = /[A-Za-z0-9_-]{16,}/g;
 const BLOB_RE = /\bblob:[^\s'"`()<>]*/gi;
+const DATA_RE = /\bdata:(?:[a-z]+\/[a-z0-9.+-]+)?(?:;[^\s,'"`()<>]*)*,[^\s'"`()<>]*/gi;
+const SEG_RE = /\/([A-Za-z0-9_-]{8,15})(?![A-Za-z0-9_-]|\.[A-Za-z])/g;
+export const CC_RE = /\p{Cc}/gu, CF_RE = /\p{Cf}/gu;
+/* What any screen shows of a stored string: no control or format character at all. The scrub already
+   leaves none; this is for the screens (the CLI, the admin), which never trust what D1 holds. */
+export const plain = (v) => String(v == null ? '' : v).replace(CC_RE, '').replace(CF_RE, '');
 const JWT_RE = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?/g;
 /* A single-quoted run opens after a space, a bracket or punctuation, never inside a word ("can't"). */
 const SQUOTE_RE = /(^|[\s(\[{,:=])'([^'\n]{0,400})'(?=$|[\s)\]},.:;!?])/g;
@@ -50,8 +67,12 @@ const DIGITS_RE = /\d(?:[\s().+\/:-]?\d){5,}/g;
 
 const WORDS_RE = /^[a-z]+(?:-[a-z]+)+$/;   // lowercase words joined by hyphens: a file name
 export function idLike(t, afterSlash) {
-  return /\d/.test(t) || /[A-Z]{2}/.test(t) || (t.match(/[A-Z]/g) || []).length >= 4
+  return /\d/.test(t) || /[A-Z]{2}/.test(t) || (t.match(/[A-Z]/g) || []).length >= 4 || /^[a-z]{20,}$/.test(t)
     || ((t.length >= 24 || afterSlash) && !WORDS_RE.test(t));
+}
+/* A single-quoted name that stays: code-like, as in (reading 'babies'), 'FieldValue', 'M'. */
+export function codeName(inner) {
+  return /^[A-Za-z_$][\w$.-]{0,39}$/.test(inner) && (inner.length === 1 || /^[a-z_$]/.test(inner) || /[A-Z0-9_$.]/.test(inner.slice(1)));
 }
 
 /* A URL as the page's own path, or <url>. ownHost is the host the page was served from. */
@@ -67,13 +88,16 @@ export function urlPart(u, ownHost) {
 
 export function scrubText(s, ownHost, max) {
   let t = String(s == null ? '' : s).slice(0, 4000);
+  t = t.replace(CC_RE, ' ').replace(CF_RE, '');
   t = t.replace(BLOB_RE, '<blob>');
+  t = t.replace(DATA_RE, '<data>');
   t = t.replace(URL_RE, (u) => urlPart(u, ownHost));
   t = t.replace(EMAIL_RE, '<email>');
   t = t.replace(/"[^"\n]{0,400}"|“[^”\n]{0,400}”|`[^`\n]{0,400}`/g, '"<str>"');
-  t = t.replace(SQUOTE_RE, (all, pre, inner) => (/^[A-Za-z_$][\w$.-]{0,39}$/.test(inner) ? all : pre + "'<str>'"));
+  t = t.replace(SQUOTE_RE, (all, pre, inner) => (codeName(inner) ? all : pre + "'<str>'"));
   t = t.replace(JWT_RE, '<token>');
   t = t.replace(TOKEN_RE, (tok, at, all) => (idLike(tok, all.charAt(at - 1) === '/') ? '<id>' : tok));
+  t = t.replace(SEG_RE, (all, seg) => (/\d/.test(seg) ? '/<id>' : all));
   t = t.replace(DIGITS_RE, '<n>');
   t = t.replace(/\s+/g, ' ').trim();
   return t.slice(0, max || LIMITS.MESSAGE).trim();
@@ -108,7 +132,11 @@ export function parseStack(stack, ownHost) {
 
 /* A report as the Worker will store it, or { ok: false, reason }. Everything is re-scrubbed here, whatever
    the page claims to have done: the page is a client, and a client is never trusted to have scrubbed. */
-export function normalize(body, ownHost) {
+/* opts.maxBuild: the deployed build's number (the CACHE in app/sw.js, which worker.js reads through ASSETS).
+   A build claimed above it is stored as v0, build unknown: the report still counts, its claim does not. A
+   forged v99999 would otherwise stay 30 days as "the newest build", and every real spike would be measured
+   against it. With no maxBuild known (null), every build is v0: a claim the Worker cannot bound is not taken. */
+export function normalize(body, ownHost, opts) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, reason: 'shape' };
   if (body.v !== 1) return { ok: false, reason: 'version' };
   if (!KINDS.includes(body.kind)) return { ok: false, reason: 'kind' };
@@ -124,7 +152,8 @@ export function normalize(body, ownHost) {
   }
   if (!where.file && frames.length) Object.assign(where, { file: frames[0].file, line: frames[0].line, col: frames[0].col });
   if (!message && !where.file) return { ok: false, reason: 'empty' };
-  const build = /^v\d{1,5}$/.test(str(body.build)) ? body.build : 'v0';
+  let build = /^v\d{1,5}$/.test(str(body.build)) ? body.build : 'v0';
+  if (opts && 'maxBuild' in opts && !(Number.isInteger(opts.maxBuild) && buildNo(build) <= opts.maxBuild)) build = 'v0';
   const platform = PLATFORMS.includes(body.platform) ? body.platform : 'web';
   const route = /^[a-z][a-z0-9_]{0,23}$/.test(str(body.route)) ? body.route : '';
   return { ok: true, report: { kind: body.kind, name, message, where, stack: frames, build, platform, route } };
@@ -154,6 +183,7 @@ export const SCHEMA = [
     + 'file TEXT NOT NULL, line INTEGER NOT NULL, col INTEGER NOT NULL, stack TEXT NOT NULL, route TEXT NOT NULL, '
     + 'first_build TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS web_errors_total (day TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS web_errors_src (day TEXT NOT NULL, bucket INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, bucket)) WITHOUT ROWID',
 ];
 
 /* The last 24 hours, for the CLI and the admin. rows: web_errors rows (any window, at least the last 24
@@ -178,8 +208,8 @@ export function summarize(rows, sigs, now) {
   const info = new Map((sigs || []).map((s) => [s.sig, s]));
   const top = [...bySig.values()].sort((a, b) => b.n - a.n || b.last_at - a.last_at || (a.sig < b.sig ? -1 : 1)).map((s) => {
     const i = info.get(s.sig) || {};
-    return { sig: s.sig, n: s.n, kind: i.kind || '', name: i.name || '', message: i.message || '', file: i.file || '', line: Number(i.line) || 0,
-      col: Number(i.col) || 0, route: i.route || '', first_build: i.first_build || '', builds: [...s.builds].sort((a, b) => buildNo(b) - buildNo(a)),
+    return { sig: plain(s.sig), n: s.n, kind: plain(i.kind), name: plain(i.name), message: plain(i.message), file: plain(i.file), line: Number(i.line) || 0,
+      col: Number(i.col) || 0, route: plain(i.route), first_build: plain(i.first_build), builds: [...s.builds].sort((a, b) => buildNo(b) - buildNo(a)).map(plain),
       platforms: Object.fromEntries([...s.platforms.entries()].sort()), first_at: Number(i.first_at) || 0, last_at: s.last_at,
       isNew: !!i.first_at && Number(i.first_at) >= now - 24 * 3600000 };
   });
@@ -187,7 +217,7 @@ export function summarize(rows, sigs, now) {
 
   const builds = new Map();
   for (const r of rows) {
-    if (buildNo(r.build) < 0) continue;
+    if (buildNo(r.build) <= 0) continue;   // v0 is build unknown: never a build to compare with
     const b = builds.get(r.build) || { build: r.build, firstHour: r.hour, rows: [] };
     if (r.hour < b.firstHour) b.firstHour = r.hour;
     b.rows.push(r); builds.set(r.build, b);

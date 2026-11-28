@@ -158,7 +158,8 @@ simple = { limit = 30, period = 60 }
 # load, one per signature; ten a minute per IP is a family on one wifi with two phones crashing, and stops a
 # loop. Fails CLOSED like the 404 counter (a lost report costs nothing), and falls back to PAGE_RATE_LIMITER
 # ('err:' key prefix) if absent. ERR_DAILY_CAP (default 1000 in workers/crash/core.mjs; add it under [vars]
-# to change it, "0" stops storing) is the hard bound per UTC day across everyone.
+# to change it, "0" stops storing) is the hard bound per UTC day across everyone; ERR_SOURCE_CAP (default 50)
+# is each network's share of it, so one source cannot spend the day (worker.js recordWebError).
 [[unsafe.bindings]]
 name = "ERR_RATE_LIMITER"
 type = "ratelimit"

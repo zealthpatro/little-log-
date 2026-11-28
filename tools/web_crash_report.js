@@ -38,6 +38,11 @@ const ago = (ms, now) => {
   return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago';
 };
 
+/* Every value printed goes through this: no control or format character reaches the terminal (an ESC could
+   retitle, clear or rewrite it, an OSC 8 plant a link, a bidi override reorder a line). summarize() already
+   strips what D1 holds; this does not take that on trust. */
+const plain = (v) => String(v == null ? '' : v).replace(/[\p{Cc}\p{Cf}]/gu, '');
+
 /* rows/sigs/totals as D1 returns them. Returns the text the founder reads. */
 function render(s, totals, cap, now) {
   const lines = [];
@@ -47,17 +52,17 @@ function render(s, totals, cap, now) {
   const t = (totals || []).find((r) => r.day === today);
   if (t && Number(t.n) >= cap) L('  CAP REACHED: ' + t.n + ' reports stored today, the ceiling (ERR_DAILY_CAP ' + cap + '). Later reports today were dropped, so the real number is higher.\n');
   L('── Builds ──');
-  L('  ' + (s.spike ? 'SPIKE  ' : 'ok     ') + s.why);
+  L('  ' + (s.spike ? 'SPIKE  ' : 'ok     ') + plain(s.why));
   if (!s.top.length) {
     L('\n  No crash reported in the last 24 hours.');
     return lines.join('\n');
   }
   L('\n── Top signatures: ' + s.total + ' report' + (s.total === 1 ? '' : 's') + ' in ' + s.top.length + ' signature' + (s.top.length === 1 ? '' : 's') + ' ──');
   s.top.slice(0, 15).forEach((x, i) => {
-    const plat = Object.keys(x.platforms).map((p) => p + ' ' + x.platforms[p]).join(', ');
-    L('  ' + String(i + 1).padStart(2) + '. ' + String(x.n).padStart(4) + '  ' + (x.isNew ? 'NEW ' : '    ') + x.kind.padEnd(9) + ' ' + x.name + ': ' + x.message);
-    L('            at ' + (x.file || '?') + ':' + x.line + ':' + x.col + (x.route ? '  on ' + x.route : '') + '   ' + plat + '   builds ' + x.builds.join(' ')
-      + '   last ' + ago(x.last_at, now) + '   sig ' + x.sig);
+    const plat = Object.keys(x.platforms).map((p) => plain(p) + ' ' + Number(x.platforms[p])).join(', ');
+    L('  ' + String(i + 1).padStart(2) + '. ' + String(Number(x.n)).padStart(4) + '  ' + (x.isNew ? 'NEW ' : '    ') + plain(x.kind).padEnd(9) + ' ' + plain(x.name) + ': ' + plain(x.message));
+    L('            at ' + (plain(x.file) || '?') + ':' + Number(x.line) + ':' + Number(x.col) + (x.route ? '  on ' + plain(x.route) : '') + '   ' + plat + '   builds ' + x.builds.map(plain).join(' ')
+      + '   last ' + ago(x.last_at, now) + '   sig ' + plain(x.sig));
   });
   return lines.join('\n');
 }
@@ -116,6 +121,23 @@ async function selfTest() {
   for (let h = 0; h < 4; h++) rows.push(row('aaaa', NOW - 4 * H + h * H, 'v100', 6));
   s = C.summarize(rows, [], NOW);
   ok('v100 is newer than v99', s.newest && s.newest.build === 'v100' && s.previous.build === 'v99' && s.spike, JSON.stringify([s.newest, s.previous]));
+
+  // G: v0 is "build unknown" (a first visit, or a claim above the deployed build the Worker would not take).
+  // It is never a build to compare with, however many reports it holds.
+  rows = [];
+  for (let h = 0; h < 24; h++) rows.push(row('aaaa', NOW - 240 * H + h * H, 'v0', 40));
+  for (let h = 0; h < 24; h++) rows.push(row('aaaa', NOW - 72 * H + h * H, 'v388', 1));
+  for (let h = 0; h < 4; h++) rows.push(row('bbbb', NOW - 3 * H + h * H, 'v389', 10));
+  s = C.summarize(rows, [], NOW);
+  ok('v0 rows never stand in for a build: v389 is compared with v388 and is a SPIKE', s.spike && s.newest.build === 'v389' && s.previous.build === 'v388', s.why);
+  s = C.summarize([row('aaaa', NOW - 72 * H, 'v0', 50), row('bbbb', NOW - 2 * H, 'v389', 30)], [], NOW);
+  ok('(companion) against v0 alone there is nothing to compare with', !s.spike && /no earlier build to compare v389/.test(s.why), s.why);
+
+  // H: what reaches the founder's terminal carries no escape (retitle, clear, cursor up, an OSC 8 link) or bidi override.
+  const evil = 'boom \x1b]0;owned\x07\x1b[2J\x1b[1A ok ‮desrever‬ \x1b]8;;https://x\x07link\x1b]8;;\x07';
+  out = render({ from: '2026-11-27T13', total: 1, spike: false, why: 'v1\x1b[2J', top: [{ sig: 's\x07', n: 1, kind: 'error\x1b[1A', name: 'TypeError', message: evil, file: '/app/‮', line: 1, col: 1,
+    route: 'home\x1b', builds: ['v1\x9b'], platforms: { web: 1 }, isNew: false, last_at: NOW }] }, [], 1000, NOW);
+  ok('the CLI prints no control or format character but its own newlines', /boom \]0;owned\[2J\[1A ok desrever/.test(out) && !/[\p{Cf}]|[\x00-\x09\x0b-\x1f\x7f-\x9f]/u.test(out), JSON.stringify(out));
   console.log('\n' + pass + ' passed, ' + fail + ' failed\nWEB-CRASH-REPORT: ' + (fail ? 'FAIL' : 'PASS'));
   process.exit(fail ? 1 : 0);
 }

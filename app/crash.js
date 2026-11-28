@@ -13,6 +13,11 @@
  * email address, URL query or fragment, or anything a family typed. test/web-crash.test.js holds this file's
  * scrubber to core.mjs's, case by case, and stages each rule breaking.
  *
+ * OFFLINE. sendBeacon answers true with no connection and the request is simply lost, so a report made while
+ * navigator.onLine is false (or whose fetch fails) is kept, already scrubbed, in localStorage (cubby-crash-q,
+ * 5 at most) and sent on the 'online' event or by the next load. A boot that failed offline is the case this
+ * reporter most needs to see.
+ *
  * LIMITS. 5 reports a page load at most, and never the same signature twice in one load. It never throws,
  * never awaits on a tap and never shows anything: a crash reporter that can crash the app is worse than none.
  * Silent off little-cubby.com (tests set window.__cubbyCrashLive before the page loads).
@@ -28,17 +33,26 @@
     try { return location.hostname === 'little-cubby.com' || window.__cubbyCrashLive === true; } catch (e) { return false; }
   }
 
-  /* ---- the scrub: the same five rules, in the same order, as workers/crash/core.mjs scrubText ---- */
-  var URL_RE = /\b(?:https?|capacitor|file|blob|ionic|chrome-extension|moz-extension|safari-web-extension|webkit-masked-url):\/\/[^\s'"`()<>]*/gi;
+  /* ---- the scrub: the same rules, in the same order, as workers/crash/core.mjs scrubText ---- */
+  /* Control (Cc) and format (Cf) characters. \p{} where the engine has it (every browser the app runs on); a
+     literal \p{} in an older engine would be a SyntaxError that stops this whole file, so it is built here. */
+  var CC_RE = /[\u0000-\u001F\u007F-\u009F]/g, CF_RE = /[\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]/g;
+  try { CC_RE = new RegExp('\\p{Cc}', 'gu'); CF_RE = new RegExp('\\p{Cf}', 'gu'); } catch (e) {}
+  var URL_RE = /\b(?:https?|wss?|capacitor|file|blob|ionic|chrome-extension|moz-extension|safari-web-extension|webkit-masked-url):\/\/[^\s'"`()<>]*/gi;
   var EMAIL_RE = /[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*/gi;
   var TOKEN_RE = /[A-Za-z0-9_-]{16,}/g;
   var BLOB_RE = /\bblob:[^\s'"`()<>]*/gi;
+  var DATA_RE = /\bdata:(?:[a-z]+\/[a-z0-9.+-]+)?(?:;[^\s,'"`()<>]*)*,[^\s'"`()<>]*/gi;
+  var SEG_RE = /\/([A-Za-z0-9_-]{8,15})(?![A-Za-z0-9_-]|\.[A-Za-z])/g;
   var JWT_RE = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?/g;
   var SQUOTE_RE = /(^|[\s(\[{,:=])'([^'\n]{0,400})'(?=$|[\s)\]},.:;!?])/g;
   var DIGITS_RE = /\d(?:[\s().+\/:-]?\d){5,}/g;
   function idLike(t, afterSlash) {
-    return /\d/.test(t) || /[A-Z]{2}/.test(t) || (t.match(/[A-Z]/g) || []).length >= 4
+    return /\d/.test(t) || /[A-Z]{2}/.test(t) || (t.match(/[A-Z]/g) || []).length >= 4 || /^[a-z]{20,}$/.test(t)
       || ((t.length >= 24 || afterSlash) && !/^[a-z]+(?:-[a-z]+)+$/.test(t));
+  }
+  function codeName(inner) {
+    return /^[A-Za-z_$][\w$.-]{0,39}$/.test(inner) && (inner.length === 1 || /^[a-z_$]/.test(inner) || /[A-Z0-9_$.]/.test(inner.slice(1)));
   }
   function urlPart(u) {
     var m = /^([a-z][a-z0-9+.-]*):\/\/([^\/?#]*)([^?#]*)/i.exec(String(u));
@@ -49,13 +63,16 @@
   }
   function scrub(s, max) {
     var t = String(s == null ? '' : s).slice(0, 4000);
+    t = t.replace(CC_RE, ' ').replace(CF_RE, '');
     t = t.replace(BLOB_RE, '<blob>');
+    t = t.replace(DATA_RE, '<data>');
     t = t.replace(URL_RE, function (u) { return urlPart(u); });
     t = t.replace(EMAIL_RE, '<email>');
     t = t.replace(/"[^"\n]{0,400}"|“[^”\n]{0,400}”|`[^`\n]{0,400}`/g, '"<str>"');
-    t = t.replace(SQUOTE_RE, function (all, pre, inner) { return /^[A-Za-z_$][\w$.-]{0,39}$/.test(inner) ? all : pre + "'<str>'"; });
+    t = t.replace(SQUOTE_RE, function (all, pre, inner) { return codeName(inner) ? all : pre + "'<str>'"; });
     t = t.replace(JWT_RE, '<token>');
     t = t.replace(TOKEN_RE, function (tok, at, all) { return idLike(tok, all.charAt(at - 1) === '/') ? '<id>' : tok; });
+    t = t.replace(SEG_RE, function (all, seg) { return /\d/.test(seg) ? '/<id>' : all; });
     t = t.replace(DIGITS_RE, '<n>');
     t = t.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
     return t.slice(0, max || MSG).replace(/\s+$/, '');
@@ -116,15 +133,42 @@
     if (!buildKnown) return;
     var q = waiting; waiting = [];
     for (var i = 0; i < q.length; i++) { q[i].build = build; beacon(q[i]); }
+    drain();
+  }
+  /* ---- kept while offline (see OFFLINE above); every touch of storage inside try ---- */
+  var QKEY = 'cubby-crash-q', QMAX = 5;
+  function offline() { try { return navigator.onLine === false; } catch (e) { return false; } }
+  function kept() {
+    try {
+      var a = JSON.parse(localStorage.getItem(QKEY) || '[]'), out = [];
+      if (!a || !a.length) return out;
+      for (var i = 0; i < a.length; i++) if (a[i] && typeof a[i] === 'object' && a[i].v === 1) out.push(a[i]);
+      return out.slice(-QMAX);
+    } catch (e) { return []; }
+  }
+  function keepAll(a) {
+    try { if (a.length) localStorage.setItem(QKEY, JSON.stringify(a.slice(-QMAX))); else localStorage.removeItem(QKEY); } catch (e) {}
+  }
+  function keep(r) { try { var a = kept(); a.push(r); keepAll(a); } catch (e) {} }
+  function drain() {
+    try {
+      if (offline() || !live()) return;
+      var a = kept();
+      try { localStorage.removeItem(QKEY); } catch (e) {}
+      for (var i = 0; i < a.length; i++) beacon(a[i]);
+    } catch (e) {}
   }
   function beacon(r) {
     try {
+      if (offline()) { keep(r); return; }
       var body = JSON.stringify(r);
-      if (body.length > 4000) { r.stack = r.stack.slice(0, 2); body = JSON.stringify(r); }
+      if (body.length > 4000) { r.stack = (r.stack || []).slice(0, 2); body = JSON.stringify(r); }
       if (navigator.sendBeacon && navigator.sendBeacon('/api/err', body)) return;
-      if (window.fetch) fetch('/api/err', { method: 'POST', body: body, keepalive: true, credentials: 'same-origin' }).catch(function () {});
+      if (window.fetch) fetch('/api/err', { method: 'POST', body: body, keepalive: true, credentials: 'same-origin' }).catch(function () { keep(r); });
+      else keep(r);
     } catch (e) {}
   }
+  try { window.addEventListener('online', drain); } catch (e) {}
   function report(kind, name, message, file, line, col, stack) {
     try {
       if (!live() || sent >= MAX) return;

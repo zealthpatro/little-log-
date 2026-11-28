@@ -3212,12 +3212,37 @@ let stepsFullDay = '';
 
    BOUNDED like the other counters (recordPageView, recordStep): same-origin only, 4 KB, a per-IP limiter
    that fails CLOSED (a lost report costs nothing; telemetry that can be flooded is a lever), and a hard
-   ceiling per UTC day, ERR_DAILY_CAP (default 1000; 0 switches storing off without a deploy of code). A
-   stored report writes 3 rows (the day's total and two WITHOUT ROWID upserts): 3,000 rows at the cap, of the
-   account's 100,000 a day. Retention is 30 days, swept by the day's first stored report. Read by
-   tools/web_crash_report.js and the admin's Crashes section, through core.mjs summarize(). */
+   ceiling per UTC day, ERR_DAILY_CAP (default 1000; 0 switches storing off without a deploy of code).
+   ONE SOURCE, ONE SHARE (review round 2, 28 Nov). Origin is trivial to forge outside a browser, so one IP
+   at the limiter's 10 a minute filled the whole day in 100 minutes and every real report after it was
+   dropped. Each source now has ERR_SOURCE_CAP a UTC day (default 50, LIMITS.SOURCE_DAILY), counted in
+   web_errors_src by a BUCKET: the first 12 bits of sha256(day, network), one of 4,096 a day. Never an
+   address, nor anything that names one (a bucket holds a million IPv4 addresses, and the day re-deals them);
+   the network is clientIpKey's, so one IPv6 /64 is one source. Filling the day now takes 20 networks.
+   THE BUILD IS BOUNDED by the deployed one (crashMaxBuild: the CACHE in app/sw.js, read through ASSETS and
+   kept per isolate): a claim above it is stored as v0, so a forged v99999 cannot become "the newest build"
+   that every real spike is measured against.
+   A stored report writes 4 rows (the source's and the day's counts and two WITHOUT ROWID upserts): 4,000 rows
+   at the cap, of the account's 100,000 a day. Retention is 30 days (the source buckets: the day only), swept
+   by the day's first stored report. Read by tools/web_crash_report.js and the admin's Crashes section,
+   through core.mjs summarize(). */
 const crashReadyDbs = new WeakSet();
 let crashFullDay = '';
+const crashBuilds = new WeakMap();   // env.ASSETS -> { n, at }: the deployed build, read at most once a minute
+async function crashMaxBuild(env, url, claimed) {
+  const a = env.ASSETS;
+  if (!a || typeof a.fetch !== 'function') return null;
+  const had = crashBuilds.get(a), now = Date.now();
+  /* Kept until a claim is above it and a minute has passed: a deploy starts new isolates, but a page can be
+     served the new sw.js by a new version while this isolate is still the old one. */
+  if (had && (claimed <= had.n || now - had.at < 60000)) return had.n;
+  try {
+    const r = await a.fetch(new Request(new URL('/app/sw.js', url)));
+    const m = r && r.ok ? /const CACHE = 'little-log-v(\d{1,5})'/.exec(await r.text()) : null;
+    if (m) { crashBuilds.set(a, { n: Number(m[1]), at: now }); return Number(m[1]); }
+  } catch (e) {}
+  return had ? had.n : null;
+}
 async function recordWebError(request, env) {
   const url = new URL(request.url);
   const origin = request.headers.get('Origin'), referer = request.headers.get('Referer');
@@ -3237,7 +3262,9 @@ async function recordWebError(request, env) {
   if (raw === null) return json({ error: 'too_large' }, 413);
   let body;
   try { body = JSON.parse(raw); } catch (e) { return json({ error: 'bad_request' }, 400); }
-  const n = crashNormalize(body, url.host);
+  const claimed = /^v(\d{1,5})$/.exec(body && typeof body.build === 'string' ? body.build : '');
+  const maxBuild = claimed ? await crashMaxBuild(env, url, Number(claimed[1])) : null;
+  const n = crashNormalize(body, url.host, { maxBuild });
   if (!n.ok) return json({ error: 'bad_report', reason: n.reason }, 400);
   const r = n.report;
   try {
@@ -3245,6 +3272,12 @@ async function recordWebError(request, env) {
       await db.batch(CRASH_SCHEMA.map((q) => db.prepare(q)));
       crashReadyDbs.add(db);
     }
+    const shareRaw = parseInt(env.ERR_SOURCE_CAP, 10);
+    const share = Number.isFinite(shareRaw) && shareRaw >= 0 ? shareRaw : CRASH_LIMITS.SOURCE_DAILY;
+    const bucket = parseInt((await sha256hex('web_err_src:' + day + ':' + clientIpKey(request))).slice(0, 3), 16) % CRASH_LIMITS.SOURCE_BUCKETS;
+    const mine = await db.prepare('INSERT INTO web_errors_src (day, bucket, n) VALUES (?, ?, 1) ON CONFLICT(day, bucket) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n')
+      .bind(day, bucket, share).first();
+    if (!mine || Number(mine.n) > share) return new Response(null, { status: 204 });
     const slot = await db.prepare('INSERT INTO web_errors_total (day, n) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n')
       .bind(day, cap).first();
     if (!slot) { crashFullDay = day; console.log('web_errors_cap_reached', day, cap); return new Response(null, { status: 204 }); }
@@ -3268,6 +3301,7 @@ async function recordWebError(request, env) {
         db.prepare('DELETE FROM web_errors WHERE hour < ?').bind(crashHour(old)),
         db.prepare('DELETE FROM web_error_sigs WHERE last_at < ?').bind(old),
         db.prepare('DELETE FROM web_errors_total WHERE day < ?').bind(new Date(old).toISOString().slice(0, 10)),
+        db.prepare('DELETE FROM web_errors_src WHERE day < ?').bind(day),
       ]);
     }
   } catch (e) { console.error('web_error_fail', (e && e.message) || String(e)); }
