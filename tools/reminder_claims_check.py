@@ -40,15 +40,16 @@ ALLOW = [
     ('a list of the FAQ topics', r'photos, reminders and pricing'),
 ]
 
-# Medicine reminders exist. That excuses a sentence about them and nothing more: one that also names a
-# vaccine is judged like any other, or "reminders for vaccines and medicines" would pass.
-MEDICINE = re.compile(r'\bmedicine\b|\bvitamin D\b|\bsupplement\b', re.I)
+# Medicine, feeding and pumping reminders exist. That excuses a sentence about them and nothing more:
+# one that also names a vaccine is judged like any other, or "reminders for vaccines and medicines"
+# would pass.
+REAL_REMINDER = re.compile(r'\bmedicine\b|\bvitamin D\b|\bsupplement\b|\bfeed(?:ing)?(?: and pumping)? reminders\b|\bpumping reminders\b', re.I)
 
 
 def allowed(sentence):
     if any(re.search(p, sentence, re.I) for _, p in ALLOW):
         return True
-    return bool(MEDICINE.search(sentence)) and not VAX.search(sentence)
+    return bool(REAL_REMINDER.search(sentence)) and not VAX.search(sentence)
 
 # The German schedule page keeps its old lines until someone who reads German has read the new ones. The
 # entry must still need its exemption: once the page is fixed, this gate goes red until it is deleted.
@@ -159,9 +160,11 @@ def self_test():
         'a jab promise in a sentence that also says vitamin D': ('e/index.html', page % ('', '<p>Cubby sends reminders for every jab and for vitamin D drops.</p>')),
         'a vaccine promise in a sentence that also says supplement': ('f/index.html', page % ('', '<p>Never miss an immunisation or a supplement, with Cubby reminders.</p>')),
         "the app's install description": ('app/manifest.webmanifest', '{"name": "Cubby", "description": "Follow your country\'s vaccine schedule with gentle reminders."}'),
+        'a vaccine promise beside the feed reminders that do exist': ('g/index.html', page % ('', '<p>Choose feed and vaccine reminders, and never miss a jab.</p>')),
+        'a vague push promise in a paragraph about vaccines': ('h/index.html', page % ('', '<p>Your vaccine dates show in the app. Gentle push reminders can nudge you with the app closed.</p>')),
     }
     honest = page % ('', "<p>Cubby does not send vaccine reminders.</p><p>Add vaccine visits to your phone's calendar, so your phone can remind you.</p>"
-                         '<p>Vaccines show in the app. Reminders with the app closed are for medicine doses only.</p><h3>Does Cubby have vaccine reminders?</h3>')
+                         '<p>Vaccines show in the app. You can also choose feed and pumping reminders, each off until you turn it on.</p><h3>Does Cubby have vaccine reminders?</h3>')
     bad = 0
 
     def check(name, cond, extra=None):
