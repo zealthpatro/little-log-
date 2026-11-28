@@ -82,6 +82,9 @@ const TREE = [
   /* Health caution: every MEDICAL article carries the one caution under its title and links an official
      source in its sources list (docs/HEALTH-COPY-RULES.md); NON-MEDICAL ones carry the general line. */
   { name: 'health-caution', cmd: ['node', 'tools/health_caution_check.js', '--self-test'] },
+  /* No deployed page may promise a vaccine reminder: Cubby queues medicine doses only. More than twenty
+     pages promised "gentle reminders, so you never miss a dose". Visible text, meta and structured data. */
+  { name: 'reminder-claims', cmd: ['python3', 'tools/reminder_claims_check.py', '--self-test'] },
   { name: 'claude-md',      cmd: ['node', 'tools/claudemd_check.js', '--self-test'] },
   { name: 'hooks',          cmd: ['node', 'tools/hooks_check.js', '--self-test'] },
   /* Every route worker.js serves is in run_worker_first; an unlisted one is answered by the asset layer
@@ -182,6 +185,11 @@ const TREE = [
   { name: 'preg-bp-row',     cmd: ['node', 'tools/preg_bp_row_check.js', 'url'] },
   { name: 'cycle-median',    cmd: ['node', 'tools/cycle_median_check.js', 'url'] },
   { name: 'preg-weeks-cal',  cmd: ['node', 'tools/preg_weeks_cal_check.js', 'url'] },
+  { name: 'preg-fruit',      cmd: ['node', 'tools/preg_fruit_check.js', 'url'] },   // every week has its painting within budget, none precached; none after a loss, kept memories in words
+  /* Words a parent reads: "an apple" not "a apple" on every size surface, the .ics included; the memory
+     card and Stats say nappy, not diaper; the family games page says "1 guess", and the strips and the
+     stats poster say "1 nappy". Seen on real screens. */
+  { name: 'wording',        cmd: ['node', 'tools/wording_check.js', 'url'] },
   { name: 'timer-banner',    cmd: ['node', 'tools/timer_banner_tap_check.js', 'url'] },
   { name: 'jaundice',        cmd: ['node', 'tools/jaundice_symptom_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
@@ -235,6 +243,7 @@ const TREE = [
      malformed reply and a denial are each logged. Production went months without one 429. */
   { name: 'ratelimit',      cmd: ['node', 'test/ratelimit.test.js', '--self-test'] },
   { name: 'push-delivery',  cmd: ['node', 'test/push-delivery.test.js'] },
+  { name: 'push-reminder-cats', cmd: ['node', 'test/push-reminder-cats.test.js'] },
   { name: 'signin-canary',  cmd: ['node', 'test/signin-canary.test.js'] },
   /* The funnel: derivation, Worker, client, and the plan they all answer to. Each proven red. */
   { name: 'funnel-core',    cmd: ['node', 'test/funnel-core.test.js'] },
@@ -268,6 +277,29 @@ const TREE = [
   { name: 'push-caps',      cmd: ['node', 'test/push-caps.test.js'] },
   { name: 'duedate-cycle',  cmd: ['node', 'test/duedate-cycle.test.js', 'url'] },
   { name: 'fab-quicklog',   cmd: ['node', 'test/fab-quicklog.test.js', 'url'] },
+  /* Calm Health (27 Nov UX review, board 3A): no danger-red Health button, never "overdue", a measurement-only
+     day is not a zero day, nothing clips at 320px. Seen red on main 747bfdfe. */
+  { name: 'calm-health',    cmd: ['node', 'test/calm-health.test.js', 'url'] },
+  /* Vaccines as visits (board 1A): the next visit leads, no 0-of-25 score, a whole visit in one tap, a past
+     date never reads "Due soon". Seen red on main 747bfdfe. */
+  { name: 'vax-visits',     cmd: ['node', 'test/vax-visits.test.js', 'url'] },
+  /* Health as one calm hub (board 2A): Right now first, the doctor summary on the first screen, every record
+     a row, nothing said twice, the nav always returns to the hub. Seen red on main 747bfdfe. */
+  { name: 'health-hub',     cmd: ['node', 'test/health-hub.test.js', 'url'] },
+  /* First log in under a minute, then invite first (boards 5A and 4A): name + Today, "What just happened?",
+     Nappy, Wet; identity and the invite follow the log. Seen red on main 747bfdfe. */
+  { name: 'first-log-path', cmd: ['node', 'test/first-log-path.test.js', 'url'] },
+  /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
+     never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
+  { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
+  /* Quiet hours chosen by the parent (founder, 27 Nov): the setting, the caution, what may still reach her,
+     suggestions wait, medicine reminders come through. Seen red on 7058d033. */
+  { name: 'quiet-hours',    cmd: ['node', 'test/quiet-hours.test.js', 'url'] },
+  /* What the FAQ says about quiet hours matches the app's default: medicine comes through, so no page may
+     promise "nothing is sent" (CEO follow-up on #11, 28 Nov). The self-test stages the old line and 3 more breaks. */
+  { name: 'quiet-hours-copy', cmd: ['node', 'tools/quiet_hours_copy_check.js', '--self-test'] },
+  { name: 'parent-reminders', cmd: ['node', 'test/parent-reminders.test.js', 'url'] },
+  { name: 'news-optin',       cmd: ['node', 'test/news-optin.test.js', 'url'] },
   /* The November 2026 security fixes. Each was watched failing on the live code (1a6df125) first.
      page-stats: a stranger looping 404s must make zero Firestore writes and stay under the D1 cap. */
   { name: 'page-stats',     cmd: ['node', 'test/page-stats.test.js'] },
@@ -319,19 +351,25 @@ const TREE = [
      Offline: a TestFlight text log and a simulator .ips of one crash share a signature, known/new/regressed
      follow the build numerically, each alert fires once, and no tester address reaches a report. */
   { name: 'crash-watch',    cmd: ['node', 'tools/crash_watch.js', '--self-test'] },
+  /* No "Continue with Apple" on Android (founder A-9, 27 Nov): appleBtnHtml lifted into a vm with Capacitor
+     stubbed as android, ios and absent. Watched red on the parent and on a mutant that hides it on iOS too. */
+  { name: 'apple-button-android', cmd: ['node', 'test/apple-button-android.test.js'] },
 ];
 
 /* ---- Wiring and the push itself (Nov 2026, "a test not in gates.js does not exist"). ----
    Kept as its own list so parallel edits to TREE above do not collide with it. */
 TREE.push(
   /* Every test/*.js and tools/*_check|_gate|_test.js is named here or excused with a checked reason. */
+  /* The Android shell (native-android/) and the script that copies it into android/: a fake scaffold, every refusal
+     naming its path, the backup posture (A-14) run on flipped copies. */
+  { name: 'android-configure', cmd: ['node', 'test/android-configure.test.js'] },
   { name: 'test-wiring',    cmd: ['node', 'tools/test_wiring_check.js', '--self-test'] },
   /* The pre-push refusal of product code with no test, proven in a throwaway repo. */
   { name: 'change-test',    cmd: ['node', 'tools/change_test_check.js', '--self-test'] },
   /* The real .githooks/pre-push, fed git's stdin: main refused up front, no gates on a branch push, and the
      change-needs-test refusal. */
   { name: 'prepush-tier',   cmd: ['node', 'test/prepush-tier.test.js'] },
-  /* One push suite at a time per machine (a kernel flock): a live holder is waited for, a dead one never is. */
+  /* A branch push never waits on the machine lock (a kernel flock job.sh suites hold): a live holder is not waited for. */
   { name: 'push-lock',      cmd: ['node', 'test/push-lock.test.js'] },
   /* CI: a push to main runs only live and the IndexNow ping; a PR runs every required check (test-speed item 1). */
   { name: 'ci-tier',        cmd: ['node', 'tools/ci_tier_check.js', '--self-test'] },
@@ -365,10 +403,21 @@ TREE.push(
   { name: 'guide',          cmd: ['node', 'tools/guide_test.js', 'url'] },
   { name: 'vaxcard',        cmd: ['node', 'tools/vaxcard_test.js', 'url'] },
 );
+/* Campaign tags (27 Nov 2026): 3 of 691 pages kept an outside tag and our own buttons relabelled the rest.
+   Its own block, so parallel edits to the lists above do not collide.
+   acq-capture (static, so CI runs it): every marketing page loads /acq.js, the app inlines the same code,
+   no internal link carries utm_*. --self-test breaks copies of the tree and each break must be caught.
+   acq-journey (Chrome): a tagged visit to each non-article page, every vaccine country and sample articles
+   reaches the app with the same record. */
+TREE.push(
+  { name: 'acq-capture', cmd: ['node', 'tools/acq_check.js', '--self-test'] },
+  { name: 'acq-journey', cmd: ['node', 'tools/acq_journey_check.js', 'url'] },
+);
 /* Home-screen widgets, plan 1 (web foundations). One block; each task adds its gate here. */
 TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
+  { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
 );
 /* Did the sign-in email actually go? (P0, 16 Nov 2026: Resend accepted three sends to a new Gmail address and
    none arrived, while the app said "we just emailed you".) A send's sendRef and its one log line (Resend's id,
@@ -382,6 +431,12 @@ TREE.push(
      email through Resend and refuses to start without --live --yes-send-real-email: the founder's call, never
      a gate's. */
   { name: 'mail-delivery-self', cmd: ['node', 'tools/mail_delivery_check.js', '--self-test'] },
+);
+/* The website's app screenshots (shots/app/, taken by tools/web_shots.js): every page that points at one
+   points at a file that exists, ships, can be taken again, and has a description and its own shape.
+   --self-test plants each defect, a page pointing at a missing picture first. No browser. */
+TREE.push(
+  { name: 'web-shots', cmd: ['node', 'tools/web_shots_check.js', '--self-test'] },
 );
 // These judge PRODUCTION, not this checkout, so a failure is a deploy problem rather than a code
 // problem. Opt-in, because they need the network and they are the founder's to act on.
@@ -432,6 +487,7 @@ const EMU_GATES = [
   { name: 'circle-manage', self: ['node', 'test/circle-manage.test.js'] },    // remove/cancel tap through, a removal closes every live link
   { name: 'signin-claim-auth', self: ['node', 'test/signin-claim-auth-emu.test.js'] }, // claiming an unproven account keeps HER one account (real Auth emulator)
   { name: 'next-account-cache-emu', self: ['node', 'test/next-account-cache-emulator.test.js'] }, // what one person logged before signing in never reaches the next account on that phone (real client, real rules)
+  { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
   { name: 'removed-records-ui', self: ['node', 'test/removed-records-ui.test.js'] }, // ...from the note, and from account deletion
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands

@@ -6,7 +6,7 @@ machine, and the push in front was stopped. The fix is to batch: many PRs, one t
 
 **What runs where (28 Nov 2026, docs/TESTING.md).** `main` takes merges only through a PR whose required
 checks passed (strict, enforce_admins), so a direct push to `main` is refused by GitHub, and now by the
-pre-push hook up front. A branch push runs no gates (change-needs-test and the push lock only). CI runs the
+pre-push hook up front. A branch push runs no gates and takes no lock (change-needs-test only). CI runs the
 gates on the PR, and only `live` and the IndexNow ping on the push to `main`.
 
 ## Daily: the merge train
@@ -16,7 +16,7 @@ gates on the PR, and only `live` and the IndexNow ping on the push to `main`.
 2. Opens a PR into `main`. `.github/workflows/gates.yml` runs the Chrome-free gates and the emulator suites
    on the PR, on GitHub, in parallel (every mutation pass: plan item 14 is held on CI, docs/TESTING.md).
 3. Is done when the PR is green. It cannot push `main`: the hook refuses it, and so does GitHub.
-   Pushing the branch runs no gates (`.githooks/pre-push`: change-needs-test and the push lock). Run what
+   Pushing the branch runs no gates (`.githooks/pre-push`: change-needs-test only, no machine lock). Run what
    you touched first: `node tools/gates.js --only=<name>`.
 
 **The release root (one chat, today Cubbydesign), once or twice a day**

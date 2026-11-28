@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<script src="/acq.js"></script>
 <title>Family games · Cubby</title>
 <meta name="robots" content="noindex">
 <!-- Unfurl card. This page exists to be pasted into a family WhatsApp or iMessage group, and it
@@ -86,9 +87,9 @@
   <div class="note">A bit of fun, just guesses. The only sure way is a scan. No account needed, nothing tracked.</div>
   <div class="cta">
     <div class="t">Expecting too, or caring for a little one?</div>
-    <a href="/?utm_source=guest-game&amp;utm_medium=share">Try Cubby, free</a>
+    <a href="/?cta=guest-game.share">Try Cubby, free</a>
   </div>
-  <div class="foot">Made with <a href="/?utm_source=guest-game&amp;utm_medium=footer">Cubby</a> · a calm, private baby log</div>
+  <div class="foot">Made with <a href="/?cta=guest-game.footer">Cubby</a> · a calm, private baby log</div>
 </div>
 <script>
 (function(){
@@ -164,6 +165,8 @@
     return head+'<div class="picks" data-sex="'+g.id+'"><button class="pick girl" data-g="F"><span class="em">🎀</span>Girl</button><button class="pick boy" data-g="M"><span class="em">💙</span>Boy</button></div>'+tallyHtml(t)+'</div>';
   }
 
+  function guessCount(g){ var n=g.count||0; return n+(n===1?' guess':' guesses'); }
+
   function ddCard(g, guessed){
     var head='<div class="gcard"><div class="ghd">'+esc(g.prompt||'When will baby arrive?')+'</div>';
     if(g.result){ var res=null; try{res=JSON.parse(g.result);}catch(e){}
@@ -171,15 +174,15 @@
         var bestd=1e9, winners=[];
         (g.guesses||[]).forEach(function(x){ var o=null; try{o=JSON.parse(x.guess);}catch(e){} if(o&&o.date){ var d=dayDiff(o.date,res.date); if(d<bestd){bestd=d;winners=[x.nickname];} else if(d===bestd){winners.push(x.nickname);} } });
         var st=ddStats(res), win = winners.length? '<p>Closest: <b>'+winners.map(esc).join(', ')+'</b>'+(bestd===0?' nailed the day! 🎯':' ('+bestd+' day'+(bestd===1?'':'s')+' off)')+'</p>':'';
-        return head+'<div class="reveal"><div class="burst">🎉👶</div><h2>Born '+fmtDate(res.date)+'</h2>'+(st?'<p>'+st+'</p>':'')+win+'</div>'+(guessed?'<div class="mine">Your guess: '+fmtDate(guessed.date)+'</div>':'')+'<div class="small">'+(g.count||0)+' guesses</div></div>';
+        return head+'<div class="reveal"><div class="burst">🎉👶</div><h2>Born '+fmtDate(res.date)+'</h2>'+(st?'<p>'+st+'</p>':'')+win+'</div>'+(guessed?'<div class="mine">Your guess: '+fmtDate(guessed.date)+'</div>':'')+'<div class="small">'+guessCount(g)+'</div></div>';
       }
     }
-    if(guessed){ var gs=ddStats(guessed); return head+'<div class="mine">Your guess: <b>'+fmtDate(guessed.date)+'</b>'+(gs?' · '+gs:'')+' 🤍 waiting for the big day…</div><div class="small">'+(g.count||0)+' guesses</div></div>'; }
+    if(guessed){ var gs=ddStats(guessed); return head+'<div class="mine">Your guess: <b>'+fmtDate(guessed.date)+'</b>'+(gs?' · '+gs:'')+' 🤍 waiting for the big day…</div><div class="small">'+guessCount(g)+'</div></div>'; }
     return head
       +'<input type="date" data-dd-date="'+g.id+'" autocomplete="off">'
       +'<div class="ddrow"><input type="number" inputmode="decimal" class="ddsmall" data-dd-w="'+g.id+'" placeholder="kg (opt)" step="0.01" min="0" max="8"><input type="number" inputmode="numeric" class="ddsmall" data-dd-l="'+g.id+'" placeholder="cm (opt)" min="0" max="80"></div>'
       +'<button class="pick" data-dd-go="'+g.id+'" style="width:100%;margin-top:4px">Add my guess</button>'
-      +'<div class="small">'+(g.count||0)+' guesses so far</div></div>';
+      +'<div class="small">'+guessCount(g)+' so far</div></div>';
   }
 
   function renderHub(st){
