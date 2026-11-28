@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/acq.js"></script>
 <script>/* lifecycle stage (Expecting/Baby): set root class pre-paint, no flash */(function(){try{var K='cubby-stage',p=document.documentElement.getAttribute('data-page-stage'),u=new URLSearchParams(location.search).get('stage'),s=(u==='expecting'||u==='baby')?u:((p==='expecting'||p==='baby')?p:(localStorage.getItem(K)||'baby'));if(u||p)localStorage.setItem(K,s);document.documentElement.classList.add('stage-'+s);}catch(e){document.documentElement.classList.add('stage-baby');}})();</script>
 <!-- Installed PWA users (start_url was "/") jump straight to the app -->
 <script>try{if((window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone){location.replace('/app/');}}catch(e){}</script>
@@ -42,7 +43,7 @@
 <nav class="nav"><div class="nav-in">
   <a class="nav-brand" href="/"><img src="/icons/logo-96.png?v=09cba32f" srcset="/icons/logo-96.png?v=09cba32f 96w, /icons/logo-192.png?v=09cba32f 192w" sizes="34px" alt="Cubby" width="34" height="34"><b>Cubby</b></a>
   <div class="nav-tabs"><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/pricing/">Pricing</a><details class="nav-about"><summary>About</summary><div class="nav-menu"><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/faq/">FAQ</a></div></details></div>
-  <a class="nav-cta" href="/app/?utm_source=home&utm_medium=organic&utm_campaign=nav-start-free">Start free</a>
+  <a class="nav-cta" href="/app/?cta=home.nav-start-free">Start free</a>
 </div></nav>
 
 <main class="homex">
@@ -55,7 +56,7 @@
       <h1>Every feed, nap and vaccine, <em>shared with everyone who helps.</em></h1>
       <p class="hx-kick">At 3am, you already know when the last feed was.</p>
       <p class="hx-lede">Last feed, last sleep, last nappy, counting up on their own. Nobody to wake and ask, and whoever else is with them today sees the same screen.</p>
-      <div><a href="/app/?utm_source=home&utm_medium=organic&utm_campaign=nav-start-free" class="hx-bigcta hero-cta">Start free</a></div>
+      <div><a href="/app/?cta=home.nav-start-free" class="hx-bigcta hero-cta">Start free</a></div>
       <p class="hx-fineprint">No app store · no ads · we never sell your data &nbsp;·&nbsp; <a href="/pregnancy/">Expecting? Start here</a></p>
     </div>
     <div class="hx-phone-col">
@@ -298,7 +299,7 @@
   <div class="hx-wrap">
     <h2>Come in. Let your hands go free.</h2>
     <p>The next 3am, the answer is already on the screen. Free to start, private to your family. No app store, and no password to invent.</p>
-    <a href="/app/?utm_source=home&utm_medium=organic&utm_campaign=nav-start-free" class="hx-bigcta hero-cta">Start free</a>
+    <a href="/app/?cta=home.nav-start-free" class="hx-bigcta hero-cta">Start free</a>
     <p class="hx-fineprint">Cubby is informational and not a substitute for medical advice.</p>
   </div>
 </section>
@@ -309,7 +310,7 @@
 
 <footer class="foot">
   <div class="fl">
-    <a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?utm_source=home&utm_medium=organic&utm_campaign=nav-start-free">Open app</a>
+    <a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?cta=home.nav-start-free">Open app</a>
   </div>
   Cubby, a warm private baby tracker
   <div class="tiny">Cubby is informational and not a substitute for medical advice. Always follow your doctor and your country's official guidance.</div>
@@ -322,21 +323,6 @@
     if(r&&/^[a-z0-9]{4,12}$/i.test(r)) localStorage.setItem('cubby-ref',r.toLowerCase());
   }catch(e){}
 })();
-/* Campaign attribution: remember utm_* (FIRST touch) until sign-in, stamped onto the
-   new family + Pro waitlist in /app/. First-party only, stored on the user's own record,
-   never sent to any third party. Keeps the "no third-party trackers" promise intact. */
-(function(){
-  try{
-    var q=new URLSearchParams(location.search);
-    var get=function(k){ return (q.get(k)||'').slice(0,64); };
-    if((q.get('utm_source')||q.get('utm_campaign')||q.get('utm_content')) && !localStorage.getItem('cubby-acq')){
-      localStorage.setItem('cubby-acq', JSON.stringify({
-        source:get('utm_source'), medium:get('utm_medium'), campaign:get('utm_campaign'),
-        content:get('utm_content'), term:get('utm_term'), ts:Date.now()
-      }));
-    }
-  }catch(e){}
-})();
 /* Returning members: swap CTAs to "Open Cubby" and show a welcome-back strip (no redirect). */
 (function(){
   try{
@@ -346,7 +332,7 @@
     if(nav){
       var s=document.createElement('div');
       s.style.cssText='background:var(--surface2);border-bottom:1px solid var(--line);text-align:center;padding:8px 14px;font-size:13px;font-weight:700;color:var(--soft)';
-      s.innerHTML='Welcome back! <a href="/app/?utm_source=home&utm_medium=organic&utm_campaign=nav-start-free" style="color:var(--pink-d)">Open Cubby</a> to see today\'s log.';
+      s.innerHTML='Welcome back! <a href="/app/?cta=home.nav-start-free" style="color:var(--pink-d)">Open Cubby</a> to see today\'s log.';
       nav.insertAdjacentElement('afterend',s);
     }
   }catch(e){}
