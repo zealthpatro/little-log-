@@ -9,6 +9,7 @@ the visits still ahead into the parent's own phone calendar.
 A sentence is judged when it speaks of a reminder AND its paragraph, meta tag or structured-data string
 speaks of vaccines, or the page itself is a vaccine page. It passes only for a stated reason (ALLOW).
 Visible text, meta content and structured data are all judged, because a search result shows the last two.
+So is the web manifest, whose description a phone shows when someone installs the app.
 
   python3 tools/reminder_claims_check.py              judge this checkout
   python3 tools/reminder_claims_check.py --root=DIR   judge another tree
@@ -32,13 +33,22 @@ ALLOW = [
     ('a question, which claims nothing', r'\?\s*$'),
     ('says Cubby does not send it', r"\b(does not|doesn't|do not|we never|never) (send|push)s?\b[^.]{0,40}\breminders?\b|\bno vaccine reminders\b"),
     ("the parent's own phone calendar does the reminding", r"\b(your|their|your own) (own )?phone(?:'s)? calendar\b|\byour own calendar\b|\bKalender Ihres Handys\b"),
-    ('about medicine reminders, which exist', r'\bmedicine\b|\bvitamin D\b|\bsupplement\b'),
     ('the title of an advice article', r'how to never miss a (baby )?vaccine|^(more reading: )?never miss a vaccine\b'),
     ('general advice about a calendar of your own', r'put in a calendar, set a reminder for'),
     ("about a clinic's or country's own system, not Cubby", r'forgotten appointment reminder|WeChat notification'),
     ('advice to the reader about any app', r'whether anything will remind you'),
     ('a list of the FAQ topics', r'photos, reminders and pricing'),
 ]
+
+# Medicine reminders exist. That excuses a sentence about them and nothing more: one that also names a
+# vaccine is judged like any other, or "reminders for vaccines and medicines" would pass.
+MEDICINE = re.compile(r'\bmedicine\b|\bvitamin D\b|\bsupplement\b', re.I)
+
+
+def allowed(sentence):
+    if any(re.search(p, sentence, re.I) for _, p in ALLOW):
+        return True
+    return bool(MEDICINE.search(sentence)) and not VAX.search(sentence)
 
 # The German schedule page keeps its old lines until someone who reads German has read the new ones. The
 # entry must still need its exemption: once the page is fixed, this gate goes red until it is deleted.
@@ -48,7 +58,7 @@ EXEMPT_UNTIL_GERMAN_READ = [
 
 
 def deployed(root):
-    """Every .html file and llms.txt the deploy would upload (.assetsignore names what it leaves out)."""
+    """Every .html file, web manifest and llms.txt the deploy would upload (.assetsignore names what it leaves out)."""
     try:
         rules = [l.strip() for l in open(os.path.join(root, '.assetsignore'), encoding='utf-8') if l.strip() and not l.startswith('#')]
     except FileNotFoundError:
@@ -58,7 +68,7 @@ def deployed(root):
         dn[:] = [d for d in dn if d not in ('node_modules', '.git')]
         for f in fn:
             rel = os.path.relpath(os.path.join(dp, f), root).replace(os.sep, '/')
-            if not (rel.endswith('.html') or rel == 'llms.txt'):
+            if not (rel.endswith(('.html', '.webmanifest')) or rel == 'llms.txt'):
                 continue
             parts = rel.split('/')
             skip = False
@@ -117,7 +127,7 @@ def promises(root, rel):
         if not REM.search(seg) or not (VAXPAGE.search(rel) or VAX.search(seg)):
             continue
         for sentence in re.split(r'(?<=[.!?])\s+(?=[A-ZÄÖÜ"“(])', seg):
-            if REM.search(sentence) and not any(re.search(p, sentence, re.I) for _, p in ALLOW) and sentence not in found:
+            if REM.search(sentence) and not allowed(sentence) and sentence not in found:
                 found.append(sentence)
     return found
 
@@ -145,6 +155,10 @@ def self_test():
         'the llms.txt summary': ('llms.txt', '> Follow your vaccine schedule with gentle reminders.\n'),
         'a yes to the reminder question': ('faq/index.html', page % ('', '<dt>Does it remind me when a vaccine is due?</dt><dd>Yes, with due dates and reminders in the app.</dd>')),
         'a promise beside an honest sentence': ('c/index.html', page % ('', "<p>Add vaccine visits to your phone's calendar. We also send vaccine reminders.</p>")),
+        'a vaccine promise in a sentence that also says medicine': ('d/index.html', page % ('', '<p>Get gentle reminders for vaccines and medicine doses.</p>')),
+        'a jab promise in a sentence that also says vitamin D': ('e/index.html', page % ('', '<p>Cubby sends reminders for every jab and for vitamin D drops.</p>')),
+        'a vaccine promise in a sentence that also says supplement': ('f/index.html', page % ('', '<p>Never miss an immunisation or a supplement, with Cubby reminders.</p>')),
+        "the app's install description": ('app/manifest.webmanifest', '{"name": "Cubby", "description": "Follow your country\'s vaccine schedule with gentle reminders."}'),
     }
     honest = page % ('', "<p>Cubby does not send vaccine reminders.</p><p>Add vaccine visits to your phone's calendar, so your phone can remind you.</p>"
                          '<p>Vaccines show in the app. Reminders with the app closed are for medicine doses only.</p><h3>Does Cubby have vaccine reminders?</h3>')
