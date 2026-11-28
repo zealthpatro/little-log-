@@ -188,7 +188,7 @@ ok('tools/ops.js is one of the scripts on the modular entry points', modular.inc
    every push). A package that IS there but lacks an entry point, or whose entry point fails to load,
    is exactly what this exists to catch, and fails (the second review: the first skip caught every error
    as "not installed"). In CI the entry points are still exercised where the package is installed, by
-   the emulator job: test/ops-admin.test.js builds a client from app and firestore, and
+   the emulator-shard legs: test/ops-admin.test.js builds a client from app and firestore, and
    test/invite-cleanup.test.js uses auth. */
 function installed() {
   const tools = path.join(ROOT, 'tools');
@@ -211,7 +211,7 @@ function installed() {
   } catch (e) { return { version, error: e.code + ': ' + String(e.message).split('\n')[0] }; }
 }
 const pkg = installed();
-if (!pkg) console.log('  skip firebase-admin is not installed here, so its entry points are not checked here (CI\'s emulator job installs it and builds a client from it)');
+if (!pkg) console.log('  skip firebase-admin is not installed here, so its entry points are not checked here (CI\'s emulator-shard legs install it and build a client from it)');
 else ok('firebase-admin ' + pkg.version + ' loads, and has initializeApp, cert, getApps, getFirestore and getAuth',
   !pkg.error && ['initializeApp', 'cert', 'getApps'].every((k) => typeof pkg.app[k] === 'function')
     && typeof pkg.fs.getFirestore === 'function' && typeof pkg.auth.getAuth === 'function', pkg.error);
