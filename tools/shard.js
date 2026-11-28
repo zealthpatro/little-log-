@@ -3,9 +3,10 @@
  *
  *   used by tools/gates.js --shard=i/N (and --list)
  *   node tools/shard.js --complete=<dir> --of=N --legs=<result> -- <gates.js flags>
- *                       CI's tree-complete and emulator-complete jobs: every shard's results file is
- *                       there, every gate passed, and the union of what the shards ran is exactly
- *                       `gates.js --list <the same flags>`, each gate once. --legs is needs.<matrix>.result.
+ *                       CI's tree-complete and emulator jobs (`emulator`, a required check, is this and
+ *                       nothing else): every shard's results file is there, every gate passed, and the union
+ *                       of what the shards ran is exactly `gates.js --list <the same flags>`, each gate once.
+ *                       --legs is needs.<matrix>.result.
  *   node tools/shard.js --times-from=<file>[,<file>...]
  *                       rebuild tools/gate-times.json from timing lines ("452.6 admin-ui", a full run's
  *                       ~/cubby-work/suite-times.txt) or --record-times files; a later file wins per gate
@@ -251,7 +252,7 @@ function selfTest() {
     } catch (e) { ok('section 3 ran to its end', false, e && e.message || e); }
 
     /* 4. The aggregator, each way a run can be incomplete, staged. */
-    console.log('\n4. the aggregator (tree-complete, emulator-complete): each incomplete run staged\n');
+    console.log('\n4. the aggregator (tree-complete, emulator): each incomplete run staged\n');
     /* 40: above the floor (MIN_EXPECTED), as every real tier is (37 emulator suites, 73 Chrome-free, 175 tree). */
     const names = Array.from({ length: 40 }, (_, k) => 'gate-' + k);
     const flags = ['--mutants'];

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Which mutation passes run on this run: all of them nightly, and on a PR only those whose inputs changed.
  * HELD ON CI (28 Nov 2026): every CI job passes --mutants, pinned by tools/ci_tier_check.js, until protection
- * requires tree-complete and emulator-complete and plan item 15 traces the inputs (docs/TESTING.md).
+ * requires tree-complete (as it already requires emulator, the shard aggregator) and plan item 15 traces the inputs
+ * (docs/TESTING.md).
  *
  *   used by tools/gates.js (--mutants, --changed=<rev>)
  *   node tools/mut_select.js --self-test     the selection rules, staged; then every mut gate's declared

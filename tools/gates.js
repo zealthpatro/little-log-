@@ -16,7 +16,7 @@
  *   node tools/gates.js              tree gates: everything that can be judged from this checkout
  *   node tools/gates.js --live       also check production (third-party trackers, shipped claims)
  *   node tools/gates.js --emulator   also run the Firestore rules suites (needs java + firebase-tools)
- *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator job runs)
+ *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator-shard legs run, 4 ways)
  *   node tools/gates.js --all
  *   --only=<name> filters the emulator tier too, so --emulator --only=household-guard runs one suite.
  *   --mutants          every mutation pass (nightly, and every CI job while plan item 14 is held there). Without
@@ -62,7 +62,7 @@ const RECORD = (ARGS.find((a) => a.startsWith('--record-times=')) || '').slice(1
 /* What each mutation pass guards (`mut`), for tools/mut_select.js: without --mutants a pass runs only when one of
    these changed (or the gate is new, or its entry or the runner changed); nightly runs every one with --mutants.
    The founder's call of 28 Nov 2026 (test-speed plan item 14). CI still passes --mutants on every job (ci-tier
-   pins it) until branch protection requires tree-complete and emulator-complete and plan item 15 traces these. A trailing / is a directory. Wide on purpose: a
+   pins it) until branch protection requires tree-complete (emulator, the shard aggregator, it already does) and plan item 15 traces these. A trailing / is a directory. Wide on purpose: a
    missed input ships a weakened assertion for up to a day, an extra one costs a few minutes. mut_select's
    --self-test fails any entry whose file reads a repo path these leave out. mutOnly: the gate is only the
    mutants (its suite is a gate of its own, or it has none), so off means not run; otherwise off means the

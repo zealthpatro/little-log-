@@ -12,26 +12,28 @@ name: Gates
 #
 # THE SPLIT (test-speed plan items 4-7, 28 Nov 2026). The whole tree tier, browser gates included, runs here
 # as 8 shards side by side (`tree`, gates.js --shard=i/8, about 13 min each by tools/gate-times.json), and the
-# emulator tier as 4 (`emulator-shard`). `tree-complete` and `emulator-complete` are the checks branch
-# protection is to require: each passes only if every leg passed, every shard left its results file, and the
-# union of what the shards ran is exactly `gates.js --list` with the same flags, each gate once
-# (tools/shard.js --complete). A gate that falls out of every shard turns them red, not green.
-# Until protection requires them (the command is in docs/TESTING.md), `gates` and `emulator` below stay as
-# they are, required, and the split runs beside them; after the switch those two are removed. Until then the
-# browser tier also still runs in the train's full local run (docs/RELEASE-TRAIN.md).
+# emulator tier as 4 (`emulator-shard`). `tree-complete` and `emulator` aggregate them: each passes only if every
+# leg passed, every shard left its results file, and the union of what the shards ran is exactly
+# `gates.js --list` with the same flags, each gate once (tools/shard.js --complete). A gate that falls out of
+# every shard turns them red, not green.
+# Branch protection requires gates, emulator, seo-guard and teach-guard. `emulator` IS the shard aggregator now
+# (28 Nov 2026): the single serial job of that name, which ran all 34 suites again in one sequence, is gone, and
+# protection did not change, because the context name did not. `gates` stays the Chrome-free tier, required;
+# tree-complete is not required yet (the command is in docs/TESTING.md), so until then the browser tier also
+# still runs in the train's full local run (docs/RELEASE-TRAIN.md).
 #
 #   node tools/gates.js               everything judged from the checkout
 #   node tools/gates.js --live        also audit what is actually deployed
-#   node tools/gates.js --emulator    also the Firestore rules suites (the `emulator` job below)
+#   node tools/gates.js --emulator    also the Firestore rules suites (the `emulator-shard` legs below)
 #   node tools/gates.js --mutants     every mutation pass. EVERY job here passes it, for now.
 #
 # MUTATION PASSES STAY ON IN CI (test-speed plan item 14 is held, 28 Nov 2026). Item 14 runs a mutation pass on a
 # PR only when the PR touched its inputs (--changed=HEAD^1, tools/mut_select.js), and it is only safe once
-# (a) branch protection requires tree-complete and emulator-complete, and (b) plan item 15 traces each pass's
-# inputs instead of the hand-declared `mut` lists. Neither holds yet, so turning them off here would leave
-# chaos, fuzz-rules, the usage and admin self-tests and usage-d1 with nightly as their only net. ci-tier fails
-# this file if any gates.js job (or its -complete check) runs without --mutants; dropping it is an edit to
-# tools/ci_tier_check.js's TIER list, made on purpose once (a) and (b) hold.
+# (a) branch protection requires tree-complete, as it already requires emulator (the shard aggregator), and
+# (b) plan item 15 traces each pass's inputs instead of the hand-declared `mut` lists. Neither holds yet, so
+# turning them off here would leave chaos, fuzz-rules, the usage and admin self-tests and usage-d1 with nightly
+# as their only net. ci-tier fails this file if any gates.js job (or its aggregator) runs without --mutants;
+# dropping it is an edit to tools/ci_tier_check.js's TIER list, made on purpose once (a) and (b) hold.
 
 on:
   push:
@@ -174,60 +176,16 @@ jobs:
       - name: Every shard ran and passed, and each gate ran in exactly one
         run: node tools/shard.js --complete=${{ runner.temp }}/results --of=8 --legs=${{ needs.tree.result }} -- --mutants
 
-  # THE SECOND NET for the Firestore emulator tier (Nov 2026). The rules suites, the Worker-against-
-  # Firestore suites and the chaos/fuzz self-tests ran on nothing automatic: the founder's pre-push
-  # hook used to run them when a push touched the rules, the Worker or the Firestore layer. This job runs
-  # them on every PR (a required check), so nothing merges unjudged; a push to main skips it (above).
+  # THE EMULATOR TIER (Nov 2026): the rules suites, the Worker-against-Firestore suites and the chaos/fuzz
+  # self-tests, on every PR, so nothing merges unjudged; a push to main skips them (above). tools/gates.js
+  # --emulator-only gives each suite its own free ports (never the 8080 default) and uses test/node_modules' own
+  # firebase-tools. The self-hosting suites drive the app in Chrome, named in CHROME_PATH.
   #
-  # tools/gates.js --emulator-only gives each suite its own free ports (never the 8080 default) and
-  # uses test/node_modules' own firebase-tools, which `npm ci --prefix test` puts there. The
-  # self-hosting suites drive the app in Chrome, so this runner's Chrome is named in CHROME_PATH and
-  # puppeteer-core is installed next to the gates, exactly as the live job does.
-  emulator:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    # Measured on the founder's Mac (16 Nov 2026): the 34 suites of --emulator-only (ops-admin, 7.5 s, included)
-    # sum to about 37.6 min at their slowest runs across every log of that day (usage-tracker-emu 645 s, chaos
-    # 327 s, usage-d1 195 s, invite-family 185 s, blob-sync 139 s), before the installs. Not yet timed on this
-    # runner. Raise this when a run here passes 45 minutes.
-    timeout-minutes: 60
-    steps:
-      # Full history: test/links-leave.test.js grades old app builds against the rules published BEFORE
-      # (git show 866851ac:firestore.rules). A depth-1 checkout has no such commit, so that half went red
-      # on every CI run while it passed on the laptop.
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      # The Firestore and Auth emulators are Java; 21 is what current firebase-tools asks for.
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Install firebase-tools and the rules-testing SDK (test/package-lock.json)
-        run: npm ci --prefix test --no-audit --no-fund
-      # puppeteer-core AND firebase-admin in ONE install: `npm install --no-save X` prunes every package X
-      # does not depend on, and the invite suites load firebase-admin from tools/node_modules (adminFrom).
-      # Installing puppeteer-core alone left them failing on "Cannot find module 'firebase-admin/app'".
-      # miniflare goes in the same install for the same reason: usage-d1 (test/usage-d1-engine.test.js) runs the
-      # usage SQL on workerd's own D1 and looks for it in tools/node_modules. Pinned to the version that test pins
-      # (MINIFLARE_PIN in workers/admin/dev/d1-miniflare.mjs, what wrangler 4.162.0 ships); another one fails it.
-      - name: Install the browser driver, the admin SDK and the local D1 runtime the self-hosting suites use
-        run: npm install --no-save --prefix tools puppeteer-core@25.2.1 firebase-admin miniflare@5.20261113.0-beta
-      - name: A Downloads folder, so the downloads guard is on
-        run: mkdir -p ~/Downloads
-      - name: Firestore emulator tier (each suite on its own free ports)
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-        run: node tools/gates.js --emulator-only --mutants
-
-  # The emulator tier in 4 shards, on 4 machines (one VM each, never suites side by side on one). Measured
-  # serially it is about 38 min; split by tools/gate-times.json each shard is about 10-11 min, the floor being
-  # usage-tracker-emu alone. Each suite already takes its own free ports. The Firestore jar is fetched up front:
-  # usage-tracker-emu starts it from firebase-tools' cache, which `rules` used to fill first, and a shard need
-  # not hold `rules`.
+  # In 4 shards, on 4 machines (one VM each, never suites side by side on one). Measured serially it is about
+  # 38 min (the founder's Mac, 16 Nov 2026, slowest runs of the day: usage-tracker-emu 645 s, chaos 327 s, usage-d1
+  # 195 s, invite-family 185 s, blob-sync 139 s; tools/gate-times.json takes those four from here); split by tools/gate-times.json each shard is about 10-11 min, the floor being usage-tracker-emu
+  # alone. The Firestore jar is fetched up front: usage-tracker-emu starts it from firebase-tools' cache, which
+  # `rules` used to fill first, and a shard need not hold `rules`.
   emulator-shard:
     name: emulator (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
@@ -240,7 +198,9 @@ jobs:
     env:
       CHROME_PATH: /usr/bin/google-chrome
     steps:
-      # Full history, as the emulator job: links-leave grades old builds against rules from older commits.
+      # Full history: test/links-leave.test.js grades old app builds against the rules published BEFORE
+      # (git show 866851ac:firestore.rules). A depth-1 checkout has no such commit, so that half went red
+      # on every CI run while it passed on the laptop.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -253,6 +213,12 @@ jobs:
           java-version: '21'
       - name: Install firebase-tools and the rules-testing SDK (test/package-lock.json)
         run: npm ci --prefix test --no-audit --no-fund
+      # puppeteer-core AND firebase-admin in ONE install: `npm install --no-save X` prunes every package X
+      # does not depend on, and the invite suites load firebase-admin from tools/node_modules (adminFrom).
+      # Installing puppeteer-core alone left them failing on "Cannot find module 'firebase-admin/app'".
+      # miniflare goes in the same install for the same reason: usage-d1 (test/usage-d1-engine.test.js) runs the
+      # usage SQL on workerd's own D1 and looks for it in tools/node_modules. Pinned to the version that test pins
+      # (MINIFLARE_PIN in workers/admin/dev/d1-miniflare.mjs, what wrangler 4.162.0 ships); another one fails it.
       - name: Install the browser driver, the admin SDK and the local D1 runtime the self-hosting suites use
         run: npm install --no-save --prefix tools puppeteer-core@25.2.1 firebase-admin miniflare@5.20261113.0-beta
       - name: The Firestore emulator jar, before any suite needs it
@@ -269,8 +235,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The required emulator check, built as tree-complete is (always(), the legs' result, the same flags).
-  emulator-complete:
+  # The required `emulator` check: the aggregator of the 4 shards, built as tree-complete is (always(), the legs'
+  # result, the same flags). Its job id IS the context branch protection requires (`emulator`), so it carries no
+  # name: of its own; a name would report another context, and protection would wait for `emulator` forever.
+  # It replaced the single serial `emulator` job (28 Nov 2026), which ran every suite again on one machine.
+  emulator:
     runs-on: ubuntu-latest
     if: always() && github.event_name == 'pull_request'
     needs: emulator-shard

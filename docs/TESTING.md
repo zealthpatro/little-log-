@@ -17,12 +17,12 @@ random, seeded, realistic trouble at the real app.
    ▼
  GitHub Actions on the PR (.github/workflows/gates.yml, seo.yml, teach.yml), the one gating run
    gates     node tools/gates.js --no-browser --mutants   (Chrome-free tree gates)
-   emulator  node tools/gates.js --emulator-only --mutants (Java 21, firebase-tools, Chrome)
    tree (1/8 .. 8/8)      gates.js --shard=i/8 --mutants: the WHOLE tree tier, browser gates included, on Linux
      └► tree-complete     tools/shard.js --complete: every leg passed, every shard's results file is
                           there, and the union is exactly gates.js --list with the same flags (20 gates at least)
-   emulator (1/4 .. 4/4)  gates.js --emulator-only --shard=i/4 --mutants, one VM each
-     └► emulator-complete the same proof for the emulator tier
+   emulator (1/4 .. 4/4)  gates.js --emulator-only --shard=i/4 --mutants, one VM each (Java 21, firebase-tools,
+     │                    Chrome); the legs are the `emulator-shard` job
+     └► emulator          the same proof for the emulator tier: the REQUIRED `emulator` check is this aggregator
    seo-guard, teach-guard
    (every mutation pass runs here, for now: plan item 14 is held on CI; see "Mutation passes")
    ▼
@@ -40,7 +40,7 @@ random, seeded, realistic trouble at the real app.
 |---|---|
 | `node tools/gates.js` | the tree tier: every gate that can judge this checkout (it serves THIS tree on its own port) |
 | `node tools/gates.js --emulator` | the tree tier, then every Firestore emulator suite |
-| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator` job runs) |
+| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 4 ways; `emulator` aggregates them) |
 | `node tools/gates.js --live` | also production |
 | `--only=a,b` | only gates whose name contains `a` or `b`, in BOTH tiers (`--emulator --only=household-guard`) |
 | `--no-browser` | drop the tree gates that need Chrome (CI's `gates` job) |
@@ -68,25 +68,32 @@ the full suite, the train's push ran `--no-browser` again, and the push to `main
   runs on that push, or if any required check stops running on a PR (it would never report). This is only
   safe while strict=true; re-check whenever protection changes:
   `gh api repos/zealthpatro/little-log-/branches/main/protection/required_status_checks --jq .strict`.
+- **The emulator tier is required as its shards** (28 Nov 2026). The `emulator` context branch protection
+  requires is now the aggregator of `emulator-shard`, the job once called `emulator-complete`. The single serial
+  `emulator` job it replaced ran all 34 suites again, in one sequence on one machine, beside the shards that
+  already ran them; protection did not change, because the context name did not. The aggregator's job id is
+  the context, so it carries no `name:` (a name reports another context, and protection waits for `emulator`
+  forever); `ci-tier` refuses one, refuses the old id, and refuses an `emulator` that runs gates.js itself
+  instead of `shard.js --complete`. `gates` is untouched: it is the Chrome-free tier, not a duplicate.
 - **The browser tier runs on CI, not yet as a required check** (test-speed plan items 4-7, 28 Nov 2026).
   The `tree` matrix runs the whole tree tier in 8 shards on Linux (`CHROME_PATH=/usr/bin/google-chrome`,
   `TZ=Asia/Dubai`, puppeteer-core@25.2.1, a `~/Downloads` so the downloads guard is on), and the emulator
-  tier runs in 4 (`emulator-shard`). Neither matrix is what protection requires: `tree-complete` and
-  `emulator-complete` are, once switched on, because a leg that is skipped, cancelled or refused never
+  tier runs in 4 (`emulator-shard`). Neither matrix is what protection requires: `emulator` (the shard
+  aggregator) is, and `tree-complete` is to be, because a leg that is skipped, cancelled or refused never
   fails by itself. Each aggregator runs `always()`, reads the matrix result, demands one results file per
   shard and compares the union with `gates.js --list` run with the legs' own flags, each gate exactly once.
   `ci-tier` holds the workflow to all of that; `shard` stages each way the split or the proof can go wrong.
   `ci-tier` also pins each gates.js job's tier exactly (`TIER` in `tools/ci_tier_check.js`: `--only=type` on
   the legs and their check together, or `--no-browser` for `--emulator-only` on both, agreed with itself and
-  was green), and refuses anything that turns a failure into a pass on the six jobs or the step doing their work:
+  was green), and refuses anything that turns a failure into a pass on the five jobs or the step doing their work:
   `continue-on-error`, a step `if:`, `shell:`, `defaults:`, or any text before or after the one command.
   `shard.js --complete` refuses a list of fewer than 20 gates (a filter that leaves nothing was COMPLETE).
-  The switch, once three PRs in a row are green on both (the founder runs it; `strict` and `enforce_admins`
-  are untouched, `gates` and `emulator` stay required until their jobs are removed in the same step):
+  The switch for the tree tier, once three PRs in a row are green on it (the founder runs it; `strict` and
+  `enforce_admins` are untouched; `emulator` already is the emulator tier's aggregator, so it stays as it is):
 
   ```
   gh api -X PATCH repos/zealthpatro/little-log-/branches/main/protection/required_status_checks --input - <<'JSON'
-  {"strict":true,"checks":[{"context":"gates","app_id":15368},{"context":"emulator","app_id":15368},{"context":"seo-guard","app_id":15368},{"context":"teach-guard","app_id":15368},{"context":"tree-complete","app_id":15368},{"context":"emulator-complete","app_id":15368}]}
+  {"strict":true,"checks":[{"context":"gates","app_id":15368},{"context":"emulator","app_id":15368},{"context":"seo-guard","app_id":15368},{"context":"teach-guard","app_id":15368},{"context":"tree-complete","app_id":15368}]}
   JSON
   ```
 
@@ -98,7 +105,8 @@ the full suite, the train's push ran `--no-browser` again, and the push to `main
 
 **Mutation passes: nightly every one, on a PR only what it touched** (the founder's call, 28 Nov 2026), **held
 on CI for now.** Every CI job passes `--mutants`, and `ci-tier` fails the workflow if one does not. The PR half
-is only safe once (a) branch protection requires `tree-complete` and `emulator-complete` (the command above),
+is only safe once (a) branch protection requires `tree-complete` (the command above; it already requires
+`emulator`, the shard aggregator),
 and (b) plan item 15 traces each pass's inputs instead of the hand-declared lists below. Turning it on before
 both would leave chaos, fuzz-rules, the usage and admin self-tests, usage-tracker(-emu) and usage-d1 with the
 nightly run as their only net on any PR that misses a declared input. The switch, once (a) and (b) hold, is
@@ -410,6 +418,18 @@ that only a since-corrected harness produced can be closed as a harness artifact
 corrected harness. The list is empty: the two "timer stopped" ids of 14 Nov replay clean from their
 short lists now, and a longer list still reproduces both, so they stay open.
 
+## Follow-up: links-leave in one long emulator sequence (open, 28 Nov 2026)
+
+On PR #16 the old serial `emulator` job failed `links-leave` (`test/links-leave.test.js`) twice, on the same
+line, "she taps Send again beside the older link" with `{found:false}`, while the same gate passed in its
+`emulator-shard` leg and the shard aggregator was green. That job ran all 34 suites one after another on one
+Linux runner, so the likely cause is test isolation in a long sequence (state or load left by an earlier suite),
+not the product. It was not fixed then: the serial job was retired as a duplicate of the shards, and the
+`emulator` check is the aggregator now. Still to do: reproduce it with
+`node tools/gates.js --emulator-only` in full on Linux (or the suites that run before links-leave in that
+order), find what the earlier suite leaves behind, and make links-leave independent of it. A shard that one day
+lands links-leave late in a long run would meet the same failure.
+
 ## Known intermittent: loss-archive (closed 14 Nov 2026)
 
 `test/loss-archive-reload.test.js` (emulator tier) used to fail on some runs of an unchanged tree, always on
@@ -443,6 +463,7 @@ restores the holding screen, and update `FLAKE` in the test.
 | flow-walk (CI's runner) | PR #16's first CI run: `Runtime.callFunctionOn timed out` at 193 s, the 180 s default. protocolTimeout is 600 s; no assertion changed. Mac: PASS in 56.8 s |
 | ci-tier (splits) | 28 Nov 2026: the workflow before the split is red (no `tree`, `tree-complete`, `emulator-shard`, `emulator-complete`). `--self-test` stages tree-complete without `always()`, `--of=7` of 8, shard 8 left out of the matrix, fail-fast on, other list flags than the legs, `--legs` dropped, no `--record-times`, emulator-complete `--of=3` and renamed |
 | ci-tier (tier, swallowing) | 28 Nov 2026: the 15 new staged cases were each red on the checker before `TIER` and `judgeWork` (20 passed, 15 failed), among them `--only=type` on the tree legs and tree-complete together, `--no-browser` for `--emulator-only` on both emulator jobs, `--changed=HEAD^1` on the tree pair, `gates` and `emulator` without `--mutants`, `continue-on-error` on the tree-complete step, on the tree-complete, emulator-complete and gates jobs and on a leg's step, `\|\| true` after and `true;` before shard.js, a step `if:`, a step `shell:` and a workflow `defaults:`. With them: 35 of 35. `--dir=` the workflows of 45c121ec: red on all six jobs running `--changed=HEAD^1` |
+| ci-tier (emulator is the aggregator) | 28 Nov 2026: the checker before this change, run on the workflow without the serial job, was red three times (no `emulator-complete` job, `emulator` running gates.js with null). `--self-test` stages the aggregator given a `name:`, back under its old id `emulator-complete`, removed with its shards left running, without `always()`, `--of=3` of 4, a serial gates.js run in its place, `continue-on-error` on its job and its step, a `shell:` on its step, and the emulator pair without `--mutants`: each red (50 of 50). Each rule then removed from a copy of the checker turned its cases red: the name check, `always()`, `--of`, the aggregator's tier pin, the missing-job check with `emulator` out of `REQUIRED_ON_PR`, and `continue-on-error` |
 | shard (floor) | 28 Nov 2026: on `complete()` with no floor, a list of 0 gates with four empty results files, a list of 5, and a 1-gate run at the default floor each came back COMPLETE (3 red); with `MIN_EXPECTED` = 20 all three are refused |
 | downloads-guard (CI) | 28 Nov 2026: on the runner before the CI refusal, `CI=true` with `HOME` at a folder with no `Downloads` started the tree server and exited 0 (1 red); now exit 2, "REFUSED: on CI with no ...Downloads", no tree server. Companions: CI with a Downloads folder watches it, off CI it says there is nothing to watch, `CI=false` is not CI |
 | ci-tier | `--dir=<4e50b5e6's .github/workflows>`: red on gates, emulator, the seo guard step and teach-guard running on the push to main. `--self-test` stages each one back, a required check that stops running on a PR, an unreadable `if`, the IndexNow ping gone and `live` on a PR |

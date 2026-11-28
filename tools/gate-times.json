@@ -1,6 +1,6 @@
 {
   "_about": "Seconds per gate, for tools/gates.js --shard (longest first). Rebuild: node tools/shard.js --times-from=<files>. A gate missing here counts 60 s.",
-  "_source": "~/cubby-work/suite-times.txt (the serial full run of 28 Nov 2026 on the founder's Mac), and usage-tracker-emu, chaos, usage-d1 and invite-family as timed on 16 Nov 2026 (the emulator job comment in .github/workflows/gates.yml)",
+  "_source": "~/cubby-work/suite-times.txt (the serial full run of 28 Nov 2026 on the founder's Mac), and usage-tracker-emu, chaos, usage-d1 and invite-family as timed on 16 Nov 2026 (the emulator-shard comment in .github/workflows/gates.yml)",
   "seconds": {
     "admin-access": 62.8,
     "admin-access-log": 336.7,

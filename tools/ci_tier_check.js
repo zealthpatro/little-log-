@@ -19,8 +19,11 @@
  *                  waits forever (or, worse, someone loosens protection to get it in). `live` does not run.
  *
  * THE SPLIT (items 5-7). The tree tier runs as an N-way matrix (`tree`, gates.js --shard=i/N) and the emulator
- * tier as a 4-way one (`emulator-shard`); `tree-complete` and `emulator-complete` are what branch protection
- * requires. Each pair must hold together, or a gate can drop out of every shard while the check is green:
+ * tier as a 4-way one (`emulator-shard`); `tree-complete` and `emulator` aggregate them. `emulator` IS the
+ * required check of that name (28 Nov 2026): the single serial job it replaced ran every suite again in one
+ * sequence, and branch protection never changed, because the context name did not. So the aggregator's job id
+ * is the required context, and it may carry no other name: protection would wait for `emulator` forever.
+ * Each pair must hold together, or a gate can drop out of every shard while the check is green:
  *   the matrix lists every shard 1..N, does not fail fast (a red leg must not cancel the rest unrecorded), and
  *   each leg records its results; the aggregator needs the matrix and runs always() (a needed job that failed
  *   SKIPS a plain dependant, and a skipped required check counts as passed), passes the matrix's result as
@@ -29,7 +32,7 @@
  * THE TIER AND NO SWALLOWING (28 Nov 2026 skeptic). Matching legs to aggregator is not enough: both edited
  * together (--only=type, or --no-browser for --emulator-only) agreed and were green while grading one gate or no
  * Firestore suite. So each gates.js job's selecting flags are pinned exactly (TIER below), --mutants included
- * while plan item 14 is held on CI. And none of the six jobs, nor the step doing its work, may turn a failure
+ * while plan item 14 is held on CI. And none of the five jobs, nor the step doing its work, may turn a failure
  * into a pass: no continue-on-error, no step if:, no shell:, no defaults:, and the step is the one command.
  *
  * HOW. A small YAML reader for the subset these files use (mappings, lists, flow lists, quoted scalars,
@@ -153,9 +156,10 @@ function whatRuns(dir, ctx) {
   return out;
 }
 
-const REQUIRED_ON_PR = { 'gates.yml': ['gates', 'emulator', 'tree', 'tree-complete', 'emulator-shard', 'emulator-complete'], 'seo.yml': ['seo-guard'], 'teach.yml': ['teach-guard'] };
-/* [matrix job, aggregator job] in gates.yml. */
-const SPLITS = [['tree', 'tree-complete'], ['emulator-shard', 'emulator-complete']];
+const REQUIRED_ON_PR = { 'gates.yml': ['gates', 'emulator', 'tree', 'tree-complete', 'emulator-shard'], 'seo.yml': ['seo-guard'], 'teach.yml': ['teach-guard'] };
+/* [matrix job, aggregator job] in gates.yml. The aggregator's job id is the check it reports: `emulator` is a
+   context branch protection requires, so that aggregator must keep exactly that id and no other name. */
+const SPLITS = [['tree', 'tree-complete'], ['emulator-shard', 'emulator']];
 /* A run line's words, with ${{ x }} kept as one word. */
 const words = (run) => String(run || '').replace(/\$\{\{[^}]*\}\}/g, (m) => m.replace(/\s+/g, '')).split(/\s+/).filter(Boolean);
 const legFlags = (ws) => ws.slice(ws.indexOf('tools/gates.js') + 1).filter((w) => !/^--(shard|record-times)=/.test(w)).sort();
@@ -164,11 +168,11 @@ const legFlags = (ws) => ws.slice(ws.indexOf('tools/gates.js') + 1).filter((w) =
    aggregator: --only=type on both, or --no-browser for --emulator-only on both, agreed with itself and was green
    while it graded one gate or no Firestore suite (28 Nov 2026).
    --mutants everywhere: test-speed plan item 14 (mutation passes only where a PR touched their inputs) is held on
-   CI until branch protection requires tree-complete and emulator-complete AND plan item 15 traces the inputs.
+   CI until branch protection requires tree-complete (as it already does emulator, the shard aggregator) AND plan
+   item 15 traces the inputs.
    Swapping --mutants for --changed=HEAD^1 here is that switch, made on purpose, once both hold. */
 const TIER = {
   gates: ['--mutants', '--no-browser'],
-  emulator: ['--emulator-only', '--mutants'],
   tree: ['--mutants'],
   'emulator-shard': ['--emulator-only', '--mutants'],
 };
@@ -196,7 +200,9 @@ function judgeSplits(wf) {
   const out = [];
   const jobs = (wf && wf.jobs) || {};
   if (wf && wf.defaults !== undefined) out.push('gates.yml has a defaults: block: it sets the shell of every step, and a shell can ignore an exit');
-  for (const name of ['gates', 'emulator']) {
+  /* The one required job that still runs gates.js itself (the Chrome-free tier). `emulator` is the shard
+     aggregator now and is judged with its split below. */
+  for (const name of ['gates']) {
     const j = jobs[name];
     if (!j) continue;   // a missing required job is reported by the PR rule
     out.push(...judgeWork(j, name, 'gates.js'));
@@ -315,7 +321,7 @@ function judge(dir) {
 function report(dir) {
   const p = judge(dir).concat(judgeLock(ROOT));
   console.log('\nCI tiers: what a push to main and a PR run (' + path.relative(ROOT, dir) + ')\n');
-  if (!p.length) console.log('  ok   push to main runs only live and the IndexNow ping; a PR runs every required check, and each split holds with its -complete check');
+  if (!p.length) console.log('  ok   push to main runs only live and the IndexNow ping; a PR runs every required check, and each split holds with its aggregator');
   for (const x of p) console.log('  FAIL ' + x);
   return p;
 }
@@ -334,9 +340,10 @@ function selfTest() {
     ok('the reader reads every real workflow', Object.keys(src).every((f) => parseYaml(src[f]) && parseYaml(src[f]).jobs), Object.keys(src));
     const gy = parseYaml(src['gates.yml']);
     ok('the reader finds gates.yml\'s jobs and the live job\'s if', !!gy.jobs.gates && !!gy.jobs.emulator && /github\.ref == 'refs\/heads\/main'/.test(gy.jobs.live.if || ''), JSON.stringify(Object.keys(gy.jobs)));
-    const drop = (s) => s.split('\n').filter((l) => !/^\s+if: github\.event_name == 'pull_request'\s*$/.test(l)).join('\n');
+    const drop = (s) => s.split('\n').filter((l) => !/^\s+if: (always\(\) && )?github\.event_name == 'pull_request'\s*$/.test(l)).join('\n');
     let p = judge(stage((f, s) => f === 'gates.yml' ? drop(s) : s));
-    ok('gates and emulator on every push again (the job ifs dropped): red', p.some((x) => /gates\.yml:gates/.test(x)) && p.some((x) => /gates\.yml:emulator/.test(x)), p);
+    /* Whole tokens: "gates.yml:emulator" is inside "gates.yml:emulator-shard". */
+    ok('gates and emulator on every push again (the job ifs dropped): red', p.some((x) => /gates\.yml:gates \(/.test(x)) && p.some((x) => /gates\.yml:emulator \(/.test(x)), p);
     p = judge(stage((f, s) => f === 'seo.yml' ? must(s, "      - name: Guard (broken links, social images, JSON-LD, sitemap)\n        if: github.event_name != 'push'\n", "      - name: Guard (broken links, social images, JSON-LD, sitemap)\n") : s));
     ok('the seo guard step on push again: red, naming the extra step', p.some((x) => /seo-guard work beyond the IndexNow ping/.test(x) && /seo_check/.test(x)), p);
     p = judge(stage((f, s) => f === 'teach.yml' ? must(s, 'on:\n  pull_request:\n', 'on:\n  push:\n    branches: [main]\n  pull_request:\n') : s));
@@ -359,10 +366,21 @@ function selfTest() {
       ['tree-complete listing with other flags than the legs', ['--of=8 --legs=${{ needs.tree.result }} -- --mutants', '--of=8 --legs=${{ needs.tree.result }} -- --no-browser --mutants'], /tree-complete lists the gates with/],
       ['tree-complete not reading the legs\' result', [' --legs=${{ needs.tree.result }}', ''], /does not pass --legs/],
       ['the legs recording nothing', [' --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-8.json', ''], /tree records no results/],
-      ['emulator-complete checking 3 shards of 4', ['--of=4', '--of=3'], /emulator-complete checks --of=3, but emulator-shard has 4 shards/],
-      ['emulator-complete renamed (protection would wait for a check that never reports)', ['  emulator-complete:\n    runs-on: ubuntu-latest\n', '  emulator-complete:\n    name: emulator complete\n    runs-on: ubuntu-latest\n'], /emulator-complete is named "emulator complete"/],
+      ['emulator checking 3 shards of 4', ['--of=4', '--of=3'], /^emulator checks --of=3, but emulator-shard has 4 shards/],
+      ['emulator given a name: (it would report "emulator complete", and protection would wait for emulator forever)', ['  emulator:\n    runs-on: ubuntu-latest\n', '  emulator:\n    name: emulator complete\n    runs-on: ubuntu-latest\n'], /^emulator is named "emulator complete"/],
+      ['emulator without always() (a failed shard skips it, and skipped passes)', ["if: always() && github.event_name == 'pull_request'\n    needs: emulator-shard\n", "if: github.event_name == 'pull_request'\n    needs: emulator-shard\n"], /^emulator has no always\(\)/],
+      ['the aggregator back under its old id, emulator-complete (the required emulator context never reports)', ['  emulator:\n    runs-on: ubuntu-latest\n', '  emulator-complete:\n    runs-on: ubuntu-latest\n'], /^a PR does not run gates\.yml:emulator,/],
+      ['the emulator check a serial gates.js run again, not the shards\' aggregator', ['run: node tools/shard.js --complete=${{ runner.temp }}/results --of=4 --legs=${{ needs.emulator-shard.result }} -- --emulator-only --mutants', 'run: node tools/gates.js --emulator-only --mutants'], /^emulator does not run tools\/shard\.js --complete/],
     ];
     for (const [label, [a, b], want] of SP) { const q = judge(G(a, b)); ok(label + ': red', q.some((x) => want.test(x)), q); }
+    /* The aggregator gone altogether, the legs left running: nothing reports the required emulator context. */
+    p = judge(stage((f, s) => {
+      if (f !== 'gates.yml') return s;
+      const i = s.indexOf("  # The required `emulator` check"), j = s.indexOf('  # Production is a separate job');
+      if (i < 0 || j < i) throw new Error('plant does not apply: the emulator aggregator block');
+      return s.slice(0, i) + s.slice(j);
+    }));
+    ok('the emulator aggregator removed (the shards still run): red', p.some((x) => /^a PR does not run gates\.yml:emulator,/.test(x)) && p.some((x) => /^gates\.yml has no emulator job/.test(x)), p);
     /* The tier each job runs, pinned exactly, and nothing that turns a failure into a pass (28 Nov 2026 skeptic:
        each of these was CI-TIER: PASS before). Several edits at once, because a pair edited together (the legs
        AND their -complete) is the case the flag-match rule alone cannot see. */
@@ -371,26 +389,27 @@ function selfTest() {
     const EMU_STEP = '      - name: Every emulator shard ran and passed, and each suite ran in exactly one\n';
     const TP = [
       ['--only=type on both the tree legs and tree-complete (tree-complete would grade one gate)', [['/8 --mutants --record', '/8 --mutants --only=type --record'], ['-- --mutants\n', '-- --mutants --only=type\n']], /^tree runs gates\.js with .*--only=type/],
-      ['--no-browser for --emulator-only on emulator-shard and emulator-complete (no Firestore suite would run)', [['gates.js --emulator-only --shard=', 'gates.js --no-browser --shard='], ['-- --emulator-only --mutants', '-- --no-browser --mutants']], /^emulator-shard runs gates\.js with .*--no-browser/],
+      ['--no-browser for --emulator-only on emulator-shard and emulator (no Firestore suite would run)', [['gates.js --emulator-only --shard=', 'gates.js --no-browser --shard='], ['-- --emulator-only --mutants', '-- --no-browser --mutants']], /^emulator-shard runs gates\.js with .*--no-browser/],
       ['the tree pair on --changed=HEAD^1 (item 14 switched on before protection and the trace)', [['/8 --mutants --record', '/8 --changed=HEAD^1 --record'], ['-- --mutants\n', '-- --changed=HEAD^1\n']], /^tree runs gates\.js with .*--changed=HEAD\^1/],
       ['the required gates job without --mutants', [['gates.js --no-browser --mutants', 'gates.js --no-browser --changed=HEAD^1']], /^gates runs gates\.js with/],
-      ['the required emulator job without --mutants', [['run: node tools/gates.js --emulator-only --mutants\n', 'run: node tools/gates.js --emulator-only\n']], /^emulator runs gates\.js with/],
+      ['the emulator pair without --mutants (the shards and the required emulator check together)', [['--emulator-only --shard=${{ matrix.shard }}/4 --mutants', '--emulator-only --shard=${{ matrix.shard }}/4'], ['-- --emulator-only --mutants', '-- --emulator-only']], /^emulator lists the gates with \["--emulator-only"\], not exactly/],
       ['continue-on-error on the tree-complete step (green while shard.js says INCOMPLETE)', [[TREE_STEP, TREE_STEP + '        continue-on-error: true\n']], /^tree-complete's shard\.js step has continue-on-error/],
       ['continue-on-error on the tree-complete job', [['  tree-complete:\n    runs-on: ubuntu-latest\n', '  tree-complete:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n']], /^tree-complete has continue-on-error/],
-      ['continue-on-error on the emulator-complete job', [['  emulator-complete:\n    runs-on: ubuntu-latest\n', '  emulator-complete:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n']], /^emulator-complete has continue-on-error/],
+      ['continue-on-error on the emulator job', [['  emulator:\n    runs-on: ubuntu-latest\n', '  emulator:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n']], /^emulator has continue-on-error/],
+      ['continue-on-error on the emulator step (green while shard.js says INCOMPLETE)', [[EMU_STEP, EMU_STEP + '        continue-on-error: true\n']], /^emulator's shard\.js step has continue-on-error/],
       ['continue-on-error on the required gates job', [['  gates:\n    runs-on: ubuntu-latest\n', '  gates:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n']], /^gates has continue-on-error/],
       ['continue-on-error on a tree leg\'s gates.js step', [['      - name: Tree gates, one shard of 8\n', '      - name: Tree gates, one shard of 8\n        continue-on-error: true\n']], /^tree's gates\.js step has continue-on-error/],
       ['"|| true" after the tree-complete command', [['-- --mutants\n', '-- --mutants || true\n']], /^tree-complete's step is not only the shard\.js command/],
       ['a command before shard.js on the tree-complete step', [['run: node tools/shard.js --complete=${{ runner.temp }}/results --of=8', 'run: true; node tools/shard.js --complete=${{ runner.temp }}/results --of=8']], /^tree-complete's step is not only the shard\.js command/],
       ['an if: on the tree-complete step (skipped, and the job passes)', [[TREE_STEP, TREE_STEP + "        if: github.event_name == 'push'\n"]], /^tree-complete's shard\.js step has if/],
-      ['a shell: on the emulator-complete step', [[EMU_STEP, EMU_STEP + '        shell: bash {0}\n']], /^emulator-complete's shard\.js step has shell/],
+      ['a shell: on the emulator step', [[EMU_STEP, EMU_STEP + '        shell: bash {0}\n']], /^emulator's shard\.js step has shell/],
       ['a workflow defaults: block (it sets the shell of every step)', [['\njobs:\n', '\ndefaults:\n  run:\n    shell: bash {0}\n\njobs:\n']], /gates\.yml has a defaults: block/],
     ];
     for (const [label, pairs, want] of TP) { const q = judge(GG(pairs)); ok(label + ': red', q.some((x) => want.test(x)), q); }
     /* test/ from the lockfile: each way CI could drift from the Mac's tree, then the lock itself, staged. */
     const DP = [
       ['a tree leg back on npm install for test/', [["if: steps.test-deps.outputs.cache-hit != 'true'\n        run: npm ci --prefix test", "if: steps.test-deps.outputs.cache-hit != 'true'\n        run: npm install --prefix test"]], /^tree installs test\/ with "npm install --prefix test/],
-      ['the emulator job on npm install for test/', [['      - name: Install firebase-tools and the rules-testing SDK (test/package-lock.json)\n        run: npm ci --prefix test', '      - name: Install firebase-tools and the rules-testing SDK (test/package-lock.json)\n        run: npm install --prefix test']], /^emulator installs test\/ with/],
+      ['the emulator shards on npm install for test/', [['      - name: Install firebase-tools and the rules-testing SDK (test/package-lock.json)\n        run: npm ci --prefix test', '      - name: Install firebase-tools and the rules-testing SDK (test/package-lock.json)\n        run: npm install --prefix test']], /^emulator-shard installs test\/ with/],
       ['npm ci with something after it', [["if: steps.test-deps.outputs.cache-hit != 'true'\n        run: npm ci --prefix test --no-audit --no-fund", "if: steps.test-deps.outputs.cache-hit != 'true'\n        run: npm ci --prefix test --no-audit --no-fund && npm update --prefix test"]], /^tree installs test\/ with "npm ci --prefix test --no-audit --no-fund && npm update/],
       ['the test/ cache keyed on package.json again', [["test-deps-${{ runner.os }}-node22-${{ hashFiles('test/package-lock.json') }}", "test-deps-${{ runner.os }}-node22-${{ hashFiles('test/package.json') }}"]], /^tree caches test\/node_modules under .*not keyed on test\/package-lock\.json/],
       ['the emulator jar cache keyed on package.json again', [["firebase-emulators-${{ runner.os }}-${{ hashFiles('test/package-lock.json') }}", "firebase-emulators-${{ runner.os }}-${{ hashFiles('test/package.json') }}"]], /^tree caches ~\/\.cache\/firebase\/emulators under/],
