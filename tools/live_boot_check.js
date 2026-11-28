@@ -11,7 +11,8 @@
  *     (or, signed in, the app shell) with ZERO uncaught errors or unhandled rejections;
  *   - the served /app/sw.js CACHE must equal this checkout's (otherwise phones keep the old build);
  *   - /api/health and both apple-app-site-association paths must answer 200.
- * /api/usage is answered locally with {"mode":"off"}, so a check never writes a usage row in production.
+ * /api/usage (answered {"mode":"off"}) and /api/step are answered inside the browser, so a check never
+ * writes a usage row or a funnel step in production.
  *
  *   node tools/live_boot_check.js [base]            one pass (default https://little-cubby.com)
  *   node tools/live_boot_check.js [base] --retry-minutes=5   retry every 30 s until green or time is up
@@ -119,6 +120,7 @@ async function bootOne(pw, engine, base, width, stage) {
     });
     await ctx.addInitScript(LISTEN);
     await ctx.route('**/api/usage**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"mode":"off"}' }));
+    await ctx.route('**/api/step**', (r) => r.fulfill({ status: 204, body: '' }));
     if (stage) await stage(ctx);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => { res._pe = (res._pe || []).concat(String(e.message || e).slice(0, 300)); });
@@ -254,6 +256,13 @@ async function selfTest() {
   ok('a host that does not answer is a failure, not a pass', judge({ ...green, ...h }).length >= 4, judge({ ...green, ...h }));
 
   console.log('\nwiring\n');
+  /* A check that opens production must not count as a family: the two first-party write beacons a page can
+     send without a tap (usage batches, funnel steps) are answered inside the browser and never reach the Worker. */
+  const me = fs.readFileSync(__filename, 'utf8');
+  const bootSrc = me.slice(me.indexOf('async function bootOne('), me.indexOf('async function browserHalf('));
+  for (const ep of ['/api/usage', '/api/step']) {
+    ok('the boot answers ' + ep + ' itself, so a check never writes a row in production', new RegExp("ctx\\.route\\('\\*\\*" + ep.replace(/\//g, '\\/') + "\\*\\*'[^\\n]*fulfill\\(").test(bootSrc));
+  }
   const nav = fs.readFileSync(path.join(__dirname, 'live_nav_check.js'), 'utf8');
   const navLive = nav.slice(nav.indexOf('async function live()'), nav.indexOf('function selfTest()'));
   ok('tools/live_nav_check.js runs a pass of this in its live half (gates.js --live and the nightly)', /require\('\.\/live_boot_check'\)/.test(navLive) && /\.checkOnce\(BASE/.test(navLive));
