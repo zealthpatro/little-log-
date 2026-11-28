@@ -12284,6 +12284,9 @@ function renderPregHome(){
   const naWhen=na?(na.when?apptWhenLine(na,wk):(apptWhenLine(na,wk)+' · around week '+na.week)):'';
   const act=pregNextAction();
   const roll=pregWeekRolled();   // the one recurring event in this stage, marked once and then let go
+  /* The two week cards quote the sourced week detail they open (PREG.detail), never the old unsourced lines. */
+  const det=(window.PREG&&PREG.detail)?PREG.detail(wk):null;
+  const homeDev=det?(det.dev[1]||det.dev[0]).t:(data&&data.baby), homeFeel=det?det.feel[0].t:(data&&data.mum);
   return `<div class="fade-in">
     <div class="greeting">${pregGreeting()}</div>
     ${consentBanners()}
@@ -12294,8 +12297,8 @@ function renderPregHome(){
       ${roll?`<div class="wh-new">${pregWeekRollLine(roll)}</div>`:''}
     </div>
     ${data?`<div class="preg-cards">
-      <div class="preg-card" onclick="openWeekDetail('baby')" style="cursor:pointer"><div class="pc-ico">👶</div><div style="flex:1;min-width:0"><div class="pc-t">Baby this week</div><div class="pc-b">${escapeHtml(data.baby)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>
-      ${carrier?`<div class="preg-card" onclick="openWeekDetail('you')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">You this week</div><div class="pc-b">${escapeHtml(data.mum)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`:''}
+      <div class="preg-card" onclick="openWeekDetail('baby')" style="cursor:pointer"><div class="pc-ico">👶</div><div style="flex:1;min-width:0"><div class="pc-t">Baby this week</div><div class="pc-b">${escapeHtml(homeDev)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>
+      ${carrier?`<div class="preg-card" onclick="openWeekDetail('you')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">You this week</div><div class="pc-b">${escapeHtml(homeFeel)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`:''}
     </div>`:`<div class="preg-card" onclick="openWeekDetail('early')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">Early days</div><div class="pc-b">Week-by-week guidance appears from week 4. Tap for more.</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`}
     ${pregWeeksCalendarRow()}
     ${na?`<div class="next-appt" onclick="openVisitPrep('${hArg(na.id)}')">

@@ -15,7 +15,7 @@
  *    words cannot merge unsigned. `node tools/week_detail_check.js --hash` prints the hash to record.
  *    Reviewer names stay private (~/cubby-reports/clinical-signoffs), as for the health pages.
  *    Plants: one changed word must change the hash; a staged approval at the right hash must pass.
- * 3. The sheets in the app: the size sheet, "Baby this week" and "You this week" show exactly these
+ * 3. The sheets in the app, and Home's two week cards that lead into them: the size sheet, "Baby this week" and "You this week" show exactly these
  *    lines, the cravings card from week 5 only, the NHS link for the week, the health caution word for
  *    word, "the baby" on the friendly-size card; her partner reads "How Maya might be feeling".
  * 4. After a loss, nothing: openWeekDetail opens no sheet during loss holding, in the sync race too.
@@ -170,6 +170,12 @@ if (typeof PREG.detail === 'function') {
     ok('size sheet, week 24: links its NHS page', s.src === PREG.detailSource('nhs-week-24'), s.src);
     ok('size sheet, week 24: the health caution, word for word', s.caution === CAUTION, s.caution);
     ok('size sheet: the friendly-size card says "the baby"', /how the baby is growing/.test(s.body) && !/how your baby is growing/.test(s.body), s.body.slice(0, 200));
+    /* Home's two week cards lead into these sheets and must quote them, not the old unsourced lines
+       (week 24's said "viability milestones", the survival point the founder left out). */
+    const home = await p24.evaluate(() => [...document.querySelectorAll('.preg-card')].filter((c) => /Baby this week|You this week/.test(c.textContent)).map((c) => (c.querySelector('.pc-b') || {}).textContent || ''));
+    const homeOk = (h) => h.length === 2 && h[0] === (d24.dev[1] || d24.dev[0]).t && h[1] === d24.feel[0].t;
+    ok('Home week cards quote the sourced lines (developing, feeling)', homeOk(home), JSON.stringify(home));
+    planted('the old unsourced Home lines', homeOk(['Baby reaches viability milestones; taste buds form.', 'Glucose test window opens (24-28w).']));
     const b = await sheet(p24, 'baby');
     ok('"Baby this week", week 24: the developing lines, the link and the caution', JSON.stringify(b.dev) === JSON.stringify(d24.dev.map((l) => l.t)) && b.src === s.src && b.caution === CAUTION, JSON.stringify(b));
     const y = await sheet(p24, 'you');
