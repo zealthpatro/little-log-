@@ -5,7 +5,8 @@
  * five times is five suites queued behind each other and a machine too loaded to finish any of them
  * (26 Nov 2026). The train turns N green PRs into ONE push: it merges every green, non-draft PR into a
  * local train branch cut from origin/main, makes the service-worker CACHE end above production's, and
- * pushes once, so the pre-push hook runs the suite once for all of them.
+ * lands them as ONE PR, so the full suite runs once for all of them (node tools/gates.js on the train
+ * branch before --go, then CI on its PR).
  *
  *   node tools/train.js             build the train branch locally and report; pushes nothing
  *   node tools/train.js --go        same, then land it the only way protected main allows: push the branch
