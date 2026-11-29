@@ -3132,6 +3132,7 @@ const UI_ACTIONS={
   openGrowVideo:()=>openGrowVideo(),
   shareGrowVideo:()=>shareGrowVideo(),
   saveGrowVideo:()=>saveGrowVideo(),
+  retryGrowVideo:()=>retryGrowVideo(),
 };
 /* Registered once, on the document, because paintShell replaces the pills on nearly every render and a
    listener on a pill would die with it. Synchronous, like the inline handler it replaces: gates read the
@@ -19173,7 +19174,10 @@ function growLoadImages(plan){
   return Promise.all(plan.frames.map(f=>new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=()=>rej(new Error('A photo would not load')); im.src=photoSrc(f.photoId); })));
 }
 /* Resolves {blob, mime, durationMs}. MediaRecorder records in real time, so this takes as long as the video. */
-async function recordGrowVideo(plan){
+/* `ctl` (optional) gets a cancel(): a baby or photo change stops this recording rather than leaving two
+   encoders running. A recording the phone paused (screen locked, app switched) is thrown away, not
+   handed over: timers stop in the background, so what came out would be a stutter and a frozen frame. */
+async function recordGrowVideo(plan,ctl){
   if(!plan||plan.frames.length<2) throw new Error('Two monthly photos are needed');
   if(!canRecordVideo()) throw new Error('Video is not supported here');
   const imgs=await growLoadImages(plan);
@@ -19183,14 +19187,22 @@ async function recordGrowVideo(plan){
   growDrawFrame(ctx,imgs,plan,0,name);
   let mime=MediaRecorder.isTypeSupported('video/mp4')?'video/mp4':'video/webm';
   const stream=c.captureStream(30); let rec;
+  const stopTracks=()=>stream.getTracks().forEach(tr=>{ try{ tr.stop(); }catch(e){} });
   try{ rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000}); }
-  catch(e){ rec=new MediaRecorder(stream); mime=rec.mimeType||'video/webm'; }
+  catch(e){ try{ rec=new MediaRecorder(stream); mime=rec.mimeType||'video/webm'; }catch(e2){ stopTracks(); throw e2; } }
   return await new Promise((resolve,reject)=>{
-    const chunks=[]; let t0=0, timer=0, ended=0;
-    const end=()=>{ clearInterval(timer); stream.getTracks().forEach(tr=>{ try{ tr.stop(); }catch(e){} }); };
+    const chunks=[]; let t0=0, timer=0, ended=0, drawn=0, broken='';
+    const onVis=()=>{ if(document.hidden) halt('paused'); };
+    const end=()=>{ clearInterval(timer); document.removeEventListener('visibilitychange',onVis); stopTracks(); };
+    const halt=(why)=>{ if(broken||ended) return; broken=why; ended=performance.now(); try{ rec.stop(); }catch(e){ end(); reject(new Error(why)); } };
+    if(ctl) ctl.cancel=()=>halt('cancelled');
+    document.addEventListener('visibilitychange',onVis);
     rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
     rec.onerror=()=>{ end(); reject(new Error('Recording stopped')); };
-    rec.onstop=()=>{ end(); const blob=new Blob(chunks,{type:mime}); if(!blob.size){ reject(new Error('The video came out empty')); return; }
+    rec.onstop=()=>{ end(); if(broken){ reject(new Error(broken)); return; }
+      // Fewer than two thirds of the frames drawn means the phone stalled; the file would not play smoothly.
+      if(drawn<(plan.durationMs/(1000/30))*0.66){ reject(new Error('stalled')); return; }
+      const blob=new Blob(chunks,{type:mime}); if(!blob.size){ reject(new Error('The video came out empty')); return; }
       resolve({blob, mime, durationMs:Math.round((ended||performance.now())-t0)}); };
     try{ rec.start(250); }catch(e){ end(); reject(e); return; }
     t0=performance.now();
@@ -19198,7 +19210,8 @@ async function recordGrowVideo(plan){
     // video's own timing whatever the tick rate.
     timer=setInterval(()=>{
       const t=performance.now()-t0;
-      growDrawFrame(ctx,imgs,plan,Math.min(t,plan.durationMs-1),name);
+      if(broken) return;
+      growDrawFrame(ctx,imgs,plan,Math.min(t,plan.durationMs-1),name); drawn++;
       if(t>=plan.durationMs&&!ended){ ended=performance.now(); try{ rec.stop(); }catch(e){ end(); reject(e); } }
     },1000/30);
   });
@@ -19213,7 +19226,8 @@ function openGrowVideo(){
   const plan=growPlan(monthlyMap()); if(plan.frames.length<2) return;
   const name=((activeBaby()||{}).name)||'';
   const key=growKey(plan);
-  if(!_grow||_grow.key!==key){ if(_grow&&_grow.timer) clearInterval(_grow.timer); _grow={key,plan,result:null,making:null,failed:false,timer:0}; }
+  if(!_grow||_grow.key!==key){ if(_grow){ if(_grow.timer) clearInterval(_grow.timer); if(_grow.ctl.cancel) _grow.ctl.cancel(); } _grow={key,plan,result:null,making:null,failed:false,timer:0,ctl:{}}; }
+  else if(_grow.failed) _grow.failed=false;   // opening it again is the retry
   const g=_grow, ready=!!g.result, reduce=growReduced(), n=plan.frames.length, at=reduce?n-1:0;
   openSheet(`<h2>Watch ${escapeHtml(name)} grow</h2>
     <div class="gv-stage" id="gvStage" style="--gv-ms:${hNum(plan.frameMs)}ms">
@@ -19224,13 +19238,14 @@ function openGrowVideo(){
     <div class="gv-cap">${escapeHtml(plan.caption)}</div>
     <button class="btn-primary gv-act" id="gvShare"${uiAct('shareGrowVideo')}${ready?'':' disabled'}>Share the video</button>
     <button class="btn-ghost gv-act" id="gvSave"${uiAct('saveGrowVideo')}${ready?'':' disabled'}>Save to your phone</button>
-    <div class="gv-status" id="gvStatus" aria-live="polite">${escapeHtml(growStatus(g))}</div>`,'star');
+    <div class="gv-status" id="gvStatus" aria-live="polite">${escapeHtml(growStatus(g))}</div>
+    <button class="btn-ghost gv-act" id="gvRetry"${uiAct('retryGrowVideo')} hidden>Try again</button>`,'star');
   if(g.timer) clearInterval(g.timer); g.timer=0;
   if(!reduce){
     let i=0;
     g.timer=setInterval(()=>{
-      const st=document.getElementById('gvStage');
-      if(!st){ clearInterval(g.timer); g.timer=0; return; }
+      const st=document.getElementById('gvStage'), sh=document.getElementById('sheet');
+      if(!st||!(sh&&sh.classList.contains('show'))){ clearInterval(g.timer); g.timer=0; return; }
       i=(i+1)%n;
       st.querySelectorAll('.gv-ph').forEach((el,k)=>el.classList.toggle('now',k===i));
       st.querySelectorAll('.gv-bar').forEach((el,k)=>{ el.classList.toggle('done',k<i); el.classList.toggle('now',k===i); });
@@ -19240,17 +19255,19 @@ function openGrowVideo(){
   growMake(g);
 }
 function growStatus(g){
-  if(g.failed) return 'This phone could not make the video this time. Your photos are safe.';
+  if(g.failed) return g.paused?'Paused while Cubby was in the background. Your photos are safe.':'This phone could not make the video this time. Your photos are safe.';
   if(g.result) return 'Ready. It stays on your phone until you share it.';
   return 'Making your video on this phone. About '+g.plan.seconds+' seconds.';
 }
 function growMake(g){
   if(g.result||g.making||g.failed) return;
-  g.making=recordGrowVideo(g.plan).then(r=>{ g.result=r; },()=>{ g.failed=true; }).then(()=>{
-    g.making=null;
+  g.paused=false;
+  g.making=recordGrowVideo(g.plan,g.ctl).then(r=>{ g.result=r; },e=>{ g.failed=true; g.paused=!!(e&&e.message==='paused'); }).then(()=>{
+    g.making=null; g.ctl.cancel=null;
     if(_grow!==g) return;
     const s=document.getElementById('gvStatus'); if(s) s.textContent=growStatus(g);
-    ['gvShare','gvSave'].forEach(id=>{ const b=document.getElementById(id); if(!b) return; if(g.failed) b.remove(); else b.disabled=false; });
+    ['gvShare','gvSave'].forEach(id=>{ const b=document.getElementById(id); if(b) b.disabled=!g.result; });
+    const t=document.getElementById('gvRetry'); if(t) t.hidden=!g.failed;
   });
 }
 function growFileName(r){
@@ -19268,6 +19285,12 @@ async function shareGrowVideo(){
     if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file]}); return; }
   }catch(e){ if(e&&e.name==='AbortError') return; }
   growSaveBlob(r,'Saved the video, share it anywhere');
+}
+function retryGrowVideo(){
+  const g=_grow; if(!g||g.making||g.result) return;
+  g.failed=false; const s=document.getElementById('gvStatus'); if(s) s.textContent=growStatus(g);
+  const t=document.getElementById('gvRetry'); if(t) t.hidden=true;
+  growMake(g);
 }
 function saveGrowVideo(){ const r=_grow&&_grow.result; if(!r) return; growSaveBlob(r,isNativeApp()?'Saved':'Video saved'); }
 /* The card in Memories: two monthly photos or more make the video; one gets a calm line instead of a

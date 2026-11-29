@@ -64,7 +64,7 @@ const PASS_THROUGH = {
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
   confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
   // Watch them grow: new controls, no inline handler before them; each passes nothing on, like the rows above
-  openGrowVideo: 0, shareGrowVideo: 0, saveGrowVideo: 0
+  openGrowVideo: 0, shareGrowVideo: 0, saveGrowVideo: 0, retryGrowVideo: 0
 };
 // The entries that did more than one thing inline, or guarded a late-loading global; check 13 spells
 // out each step and its order.
@@ -76,7 +76,7 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openAppearance', 'addToHomeScreen', 'closeSheet', 'goDen', 'openBabySheet', 'openPregArchive', 'openBabyProfile',
   'openPro', 'shareCubby', 'openReminders', 'openQuickSettings', 'openMoodNote', 'openLogBP', 'openTrash',
   'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
-  'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo'];
+  'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo', 'retryGrowVideo'];
 // Attached to window by store-firebase.js, which can load after the inline script.
 const WINDOW_HANDLERS = ['openFamily', 'openFeedback'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock

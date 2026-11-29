@@ -196,6 +196,83 @@ const STAGE = (slots, loss) => `(()=>{
   const size = saved.length ? fs.statSync(path.join(dir, saved[0])).size : 0;
   ok('Save to your phone lands a video file', saved.length === 1 && size > 1000, { saved, size });
 
+  console.log('G. what the frames actually show (pixels, not just a non-empty file)');
+  const px = await page.evaluate(async () => {
+    const p = growPlan(monthlyMap()); const imgs = await growLoadImages(p);
+    const src = imgs.map((im) => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0); return [...x.getImageData(2, 2, 1, 1).data].slice(0, 3); });
+    const c = document.createElement('canvas'); c.width = GROW_W; c.height = GROW_H; const ctx = c.getContext('2d');
+    const at = (t, x, y) => { growDrawFrame(ctx, imgs, p, t, 'BO'); return [...ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3); };
+    const P = [GROW_W * 0.15, GROW_H * 0.4];
+    const pad = GROW_W * 0.045, gap = GROW_W * 0.012, bw = (GROW_W - pad * 2 - gap * (p.frames.length - 1)) / p.frames.length, by = GROW_H * 0.03 + 2;
+    const n = p.frames.length, F = p.frameMs, D = p.fadeMs;
+    // the stamp sits bottom-left; compare the stamp area with and without a label by drawing the same moment twice
+    const stampBox = (t) => { growDrawFrame(ctx, imgs, p, t, 'BO'); return ctx.getImageData(pad, GROW_H * 0.84, GROW_W * 0.5, GROW_H * 0.08).data; };
+    const lit = (d) => { let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) k++; return k; };
+    return { src, first: at(0, ...P), last: at(p.durationMs - 1, ...P), mid: at(F - D / 2, ...P),
+      bar0Start: at(5, pad + bw * 0.9, by), bar0Later: at(F + 50, pad + bw * 0.9, by),
+      stampLit: lit(stampBox(F / 2)), stampHandover: lit(stampBox(F - D / 2)), n };
+  });
+  const near = (a, b, tol) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
+  const between = (m, a, b) => m.every((v, i) => v >= Math.min(a[i], b[i]) - 12 && v <= Math.max(a[i], b[i]) + 12) && !near(m, a, 12) && !near(m, b, 12);
+  ok('the first moment shows the first month\'s photo', near(px.first, px.src[0], 14), [px.first, px.src[0]]);
+  ok('the last moment shows the last month\'s photo', near(px.last, px.src[px.n - 1], 14), [px.last, px.src[px.n - 1]]);
+  ok('halfway through a fade, the two photos are blended', between(px.mid, px.src[0], px.src[1]), [px.mid, px.src[0], px.src[1]]);
+  ok('the first progress bar starts empty and fills once its month has played', !near(px.bar0Start, [255, 255, 255], 6) && near(px.bar0Later, [255, 255, 255], 6), [px.bar0Start, px.bar0Later]);
+  ok('the age stamp is drawn (white type in the stamp area)', px.stampLit > 500, px.stampLit);
+  ok('and dims while it hands over to the next age', px.stampHandover < px.stampLit / 2, [px.stampHandover, px.stampLit]);
+
+  console.log('H. a phone that pauses, a change of photos, and trying again');
+  const intr = await page.evaluate(async () => {
+    const p = growPlan(monthlyMap()); const out = {};
+    // cancel: a baby or photo change stops the recording instead of leaving two encoders running
+    let ctl = {}; let t0 = performance.now();
+    const c1 = recordGrowVideo(p, ctl).then(() => 'resolved', (e) => e.message);
+    await new Promise((r) => setTimeout(r, 600)); ctl.cancel && ctl.cancel();
+    out.cancel = await c1; out.cancelMs = Math.round(performance.now() - t0);
+    // paused: the screen locks mid-recording; the half-made video is thrown away, not handed over
+    ctl = {};
+    const c2 = recordGrowVideo(p, ctl).then(() => 'resolved', (e) => e.message);
+    await new Promise((r) => setTimeout(r, 600));
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    out.paused = await c2;
+    delete document.hidden;
+    return out;
+  });
+  ok('cancelling stops the recording at once', intr.cancel === 'cancelled' && intr.cancelMs < 2500, intr);
+  ok('a recording the phone paused is thrown away, not saved as a frozen video', intr.paused === 'paused', intr);
+  const sheetRetry = await page.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    closeSheet(); _grow = null; openGrowVideo(); await wait(500);
+    const old = _grow;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange')); delete document.hidden;
+    await wait(800);
+    const st = () => (document.getElementById('gvStatus') || {}).textContent || '';
+    const retry = () => { const b = document.getElementById('gvRetry'); return !!b && !b.hidden; };
+    const a = { status: st(), retry: retry(), saveDisabled: document.getElementById('gvSave').disabled };
+    UI_ACTIONS.retryGrowVideo(); await wait(300);
+    const b = { status: st(), retry: retry(), making: !!_grow.making, same: _grow === old };
+    return { a, b };
+  });
+  ok('after a pause the sheet says so, calmly, and offers Try again', /Paused while Cubby was in the background/.test(sheetRetry.a.status) && sheetRetry.a.retry && sheetRetry.a.saveDisabled, sheetRetry.a);
+  ok('Try again starts a fresh recording', /Making your video/.test(sheetRetry.b.status) && !sheetRetry.b.retry && sheetRetry.b.making, sheetRetry.b);
+  const swap = await page.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const old = _grow;
+    const m = monthlyMap(); const slots = Object.keys(m).map(Number);
+    m[slots[1]].photoId = m[slots[0]].photoId;   // a different set of photos = a different video
+    openGrowVideo(); await wait(1200);
+    return { oldFailed: old.failed, oldMaking: !!old.making, fresh: _grow !== old, freshMaking: !!_grow.making };
+  });
+  ok('changing the photos stops the old recording and starts the new one', swap.fresh && swap.oldFailed && !swap.oldMaking && swap.freshMaking, swap);
+  await page.evaluate(() => { try { if (_grow && _grow.ctl && _grow.ctl.cancel) _grow.ctl.cancel(); } catch (e) {} closeSheet(); });
+  await sleep(500);
+  await page.evaluate(STAGE([0, 1, 2, 6]));
+  await page.click('[data-act="openGrowVideo"]').catch((e) => errs.push('click: ' + e.message));
+  await sleep(300);
+
   console.log('E. 320px');
   await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await sleep(400);
