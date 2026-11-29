@@ -179,7 +179,20 @@ async function until(fn, ms) {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(),
     args: ['--no-sandbox', '--disable-gpu', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
   const errs = [], warns = [];
+  /* Every page's errors in one list, in order: uncaught page errors AND console errors (Firestore reports an internal
+     assertion on the console as well as by throwing). A wipe or sign-out step reads its own slice of it. */
+  const pageErrs = [];
   const offHostAnswered = [];
+  /* A Firestore internal assertion, or any "Firestore (x.y.z)" error, during a wipe or sign-out step. On 28 Nov four
+     "INTERNAL ASSERTION FAILED" lines appeared in a run of a mutated tree; the end-of-run line alone cannot say which
+     step they came from. BLOB_SYNC_STAGE_FS_ASSERT=1 throws one in-page during the SDK sign-out, so the step line
+     below can be watched going red. */
+  const FS_ASSERT = /INTERNAL ASSERTION FAILED|FIRESTORE \(/i;
+  const STAGE_FS_ASSERT = process.env.BLOB_SYNC_STAGE_FS_ASSERT === '1';
+  const noFsAssertSince = (step, from) => {
+    const hit = pageErrs.slice(from).filter((m) => FS_ASSERT.test(m));
+    return ok(step + ': no Firestore assertion', hit.length === 0, hit.slice(0, 4));
+  };
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
   const makeAccount = async (email) => {
     const r = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`,
@@ -219,8 +232,11 @@ async function until(fn, ms) {
   const person = async (email, query) => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => errs.push(email + ': ' + e.message));
-    page.on('console', (m) => { if (m.type() === 'warn' || m.type() === 'warning' || m.type() === 'error') warns.push(email.split('@')[0] + ': ' + m.text().slice(0, 200)); });
+    page.on('pageerror', (e) => { errs.push(email + ': ' + e.message); pageErrs.push(email + ' pageerror: ' + e.message); });
+    page.on('console', (m) => {
+      if (m.type() === 'warn' || m.type() === 'warning' || m.type() === 'error') warns.push(email.split('@')[0] + ': ' + m.text().slice(0, 200));
+      if (m.type() === 'error') pageErrs.push(email + ' console.error: ' + m.text().slice(0, 400));
+    });
     page.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await page.evaluateOnNewDocument(PROBES);
@@ -777,11 +793,22 @@ async function until(fn, ms) {
   ok('(before: the glass carries Pip, so there is a family to forget)', !!glassHad, await O.evaluate(() => (window.__wz || []).map((x) => x.op)));
   /* An export is armed just before the sign-out (render), so a late write has its chance: if the wipe let that
      pending export land, the row below sees an actual write carrying her family, not only an empty log (B3). */
-  await O.evaluate(() => { window.__wz.length = 0; render(); return window.LL.auth.signOut(); });   // the SDK's own, not LL.signOut
+  const fsAtSignOut = pageErrs.length;
+  await O.evaluate((stage) => {
+    window.__wz.length = 0; render();
+    if (stage) setTimeout(() => { throw new Error('FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state'); }, 50); // staged (test-only flag)
+    return window.LL.auth.signOut();   // the SDK's own, not LL.signOut
+  }, STAGE_FS_ASSERT);
+  if (STAGE_FS_ASSERT) console.log('  ..   staged: a Firestore internal assertion is thrown in-page during the SDK sign-out');
   await until(() => O.evaluate(() => !window.LL.auth.currentUser && (window.__wz || []).length > 0), 8000);
   await sleep(1200);
+  noFsAssertSince('the SDK sign-out (B3), on either phone', fsAtSignOut);
+  const fsAtWipe = pageErrs.length;
   await O.evaluate(() => { try { render(); } catch (e) {} });
   await sleep(900);
+  noFsAssertSince('the auth-null wipe and the render after it, on either phone', fsAtWipe);
+  ok('the Firestore matcher finds an internal assertion when there is one', FS_ASSERT.test('olive pageerror: FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state')
+    && FS_ASSERT.test('nina console.error: @firebase/firestore: Firestore (10.12.2): INTERNAL ASSERTION FAILED: Unexpected state (ID: ca9)') && !FS_ASSERT.test('olive console.error: Failed to load resource'));
   const wz = await O.evaluate(() => (window.__wz || []).map((x) => ({ op: x.op, json: x.json || '' })));
   const wzState = (x) => { try { return JSON.parse(x.json).state; } catch (e) { return null; } };
   const wzClear = wz.findIndex((x) => x.op === 'clear');
