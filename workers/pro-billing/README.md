@@ -63,4 +63,9 @@ app "Start 7-day free trial"          Stripe                      this Worker
 - `until` = Stripe `current_period_end`; `active` covers `trialing | active | past_due`.
 - The household id travels as `client_reference_id` and subscription `metadata.hid`.
 - One subscription covers the whole household (family-friendly by design).
+- `/checkout` and `/portal` answer only a signed-in owner of the household: the app sends
+  `{hid, idToken}`, and `guard.js` checks the token against Google's keys and this project, then
+  reads `households/{hid}.members` with the service account. The portal looks the customer up from
+  `households/{hid}.pro`; nothing in the request names one. The Origin check is only for CORS.
+  `test/billing-guard-emulator.test.js` proves both Workers against the Firestore emulator.
 - This directory is excluded from the static-site deploy via `.assetsignore`.
