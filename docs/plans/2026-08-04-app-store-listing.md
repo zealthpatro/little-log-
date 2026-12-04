@@ -41,9 +41,9 @@ What you can do
 Privacy is the point
 
 - No ads, no third-party trackers, and your family's data is never sold.
-- A mother owns her health. She chooses, item by item, who in her circle sees what. Mood notes can never be shared with anyone, because that lock lives in the security rules, not in a setting.
+- A mother owns her health. She chooses who in her circle sees her health logs, care team and trackers. Mood notes can never be shared with anyone, because that lock lives in the security rules, not in a setting.
 - Encrypted in transit and at rest, and locked to the people you invite by server-side rules.
-- Export or delete your data anytime.
+- Parents can export the family record anytime.
 
 Built for real life
 
@@ -223,7 +223,7 @@ Order sells the story: shared calm first, privacy in the middle, lifecycle last.
 | 1 | Home, "Today, together" feed | Nap in progress with live timer, a bottle feed and a nappy logged by "Nanny", next vaccine card visible | The shared live day. "Every feed, nap and vaccine, on every phone." |
 | 2 | Quick-log sheet mid-entry (feed) | Open the log sheet with a bottle amount selected, one tap from done | One-thumb logging. "Two taps, even at 3am." |
 | 3 | Care: vaccine schedule | US schedule with 2-month doses marked done, 4-month due with a date, source citation visible | Official schedules. "Your country's schedule, cited and linked." |
-| 4 | Family & sharing: the circle plus item-by-item privacy controls | Mama Bear (owner), Papa Bear, Nanny; the mother's health-sharing list showing weight shared, glucose "just you", mood "only ever you" | The privacy wedge. "You choose who sees what. Mood notes are never shareable." |
+| 4 | Family & sharing: the circle plus grouped health-sharing controls | Mama Bear (owner), Papa Bear, Nanny; the mother's health-sharing list showing health logs shared, care team "just you", mood "only ever you" | The privacy wedge. "You choose who sees what. Mood notes are never shareable." |
 | 5 | Pregnancy week view | Switch the demo family's second profile to an active pregnancy around week 24: week card, antenatal schedule, kick counter entry | The lifecycle. "From two lines to first steps, one app, no restarts." |
 | 6 | Moments: album and milestones | The 3 or 4 seeded photos, the "first smile" milestone logged, a monthly recap card generated | Memories. "Every photo and every first, kept beautifully." |
 
