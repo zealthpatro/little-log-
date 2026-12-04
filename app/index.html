@@ -7829,25 +7829,35 @@ async function startProCheckout(plan){
   if(!hid){ toast('Sign in first'); return; }
   // The same rule as canBuy in openPro, held here too because a deep link can call this directly.
   if(!proCfg('checkoutUrl') || isNativeApp()){ openPro(undefined,undefined,'rerender'); return; }
+  if(window.LL.role!=='owner'){ toast('Only an owner can start Pro'); return; }
   showLoader(['Opening secure checkout']);
   try{
+    // The billing Worker answers only a signed-in owner of this household (workers/pro-billing/guard.js),
+    // and takes the email from the sign-in itself
+    const tok = await idToken();
+    if(!tok){ hideLoader(); toast('Sign in first'); return; }
     const r = await fetch(proCfg('checkoutUrl'), { method:'POST', headers:{'content-type':'application/json'},
-      body: JSON.stringify({ hid, origin: location.origin, plan: plan==='monthly'?'monthly':'annual',
-        email: (window.LL.auth&&window.LL.auth.currentUser&&window.LL.auth.currentUser.email)||'' }) });
+      body: JSON.stringify({ hid, idToken: tok, plan: plan==='monthly'?'monthly':'annual' }) });
     const d = await r.json(); hideLoader();
-    if(d && d.url) location.href = d.url; else toast('Could not start checkout, try again');
+    if(d && d.url) location.href = d.url; else toast(r.status===403?'Only an owner can start Pro':'Could not start checkout, try again');
   }catch(e){ hideLoader(); toast('Could not start checkout, try again'); }
 }
 async function openProPortal(){
   if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)
   const p = window.LL && window.LL.pro;
   if(!proCfg('portalUrl') || !p || !p.customer){ toast('Manage your plan from the purchase email'); return; }
+  const hid = window.LL.householdId;
+  if(!hid){ toast('Sign in first'); return; }
+  if(window.LL.role!=='owner'){ toast('Only an owner can manage the plan'); return; }
   showLoader(['Opening your billing portal']);
   try{
+    // The Worker looks the customer up from this household itself; nothing here names one
+    const tok = await idToken();
+    if(!tok){ hideLoader(); toast('Sign in first'); return; }
     const r = await fetch(proCfg('portalUrl'), { method:'POST', headers:{'content-type':'application/json'},
-      body: JSON.stringify({ customer: p.customer, origin: location.origin }) });
+      body: JSON.stringify({ hid, idToken: tok }) });
     const d = await r.json(); hideLoader();
-    if(d && d.url) location.href = d.url; else toast('Could not open the portal');
+    if(d && d.url) location.href = d.url; else toast(r.status===403?'Only an owner can manage the plan':'Could not open the portal');
   }catch(e){ hideLoader(); toast('Could not open the portal'); }
 }
 /* Returning from Stripe checkout: a warm hello (the webhook flips the household to Pro). */

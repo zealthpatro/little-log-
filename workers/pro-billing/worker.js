@@ -1,11 +1,15 @@
 /* Cubby Pro billing Worker (Cloudflare Workers, free tier).
    The ONLY writer of households/{hid}.pro. Three endpoints:
-     POST /checkout  {hid, origin, email?}    -> Stripe Checkout session URL (7-day trial sub)
+     POST /checkout  {hid, idToken}           -> Stripe Checkout session URL (7-day trial sub)
      POST /webhook   (Stripe-Signature)       -> updates households/{hid}.pro in Firestore
-     POST /portal    {customer, origin}       -> Stripe billing portal URL
+     POST /portal    {hid, idToken}           -> Stripe billing portal URL for that household's customer
+   /checkout and /portal answer only an owner of the household, signed in (guard.js). The customer
+   is read from households/{hid}.pro, never taken from the request.
    Secrets (wrangler secret put ...): STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
      STRIPE_PRICE_ID, FIREBASE_SA_KEY (the service-account JSON, one line).
    Vars (wrangler.toml): ALLOWED_ORIGINS (comma separated). */
+
+import { ownerOf, googleToken, householdUrl } from './guard.js';
 
 export default {
   async fetch(request, env) {
@@ -74,17 +78,17 @@ async function stripeGet(env, path) {
 async function checkout(request, env, cors) {
   const origin = request.headers.get('Origin') || '';
   if (!okOrigin(origin, env)) return json({ error: 'origin' }, cors, 403);
-  const { hid, email } = await request.json();
-  if (!hid || !/^[A-Za-z0-9_-]{4,80}$/.test(hid)) return json({ error: 'bad hid' }, cors, 400);
+  const who = await ownerOf(await request.json().catch(() => ({})), env);
+  if (!who.ok) return json({ error: who.error }, cors, who.status);
   const session = await stripe(env, 'checkout/sessions', {
     mode: 'subscription',
     'line_items[0][price]': env.STRIPE_PRICE_ID,
     'line_items[0][quantity]': 1,
     'subscription_data[trial_period_days]': 7,
-    'subscription_data[metadata][hid]': hid,
-    client_reference_id: hid,
+    'subscription_data[metadata][hid]': who.hid,
+    client_reference_id: who.hid,
     allow_promotion_codes: 'true',
-    ...(email ? { customer_email: email } : {}),
+    ...(who.email ? { customer_email: who.email } : {}),
     success_url: origin + '/app/?pro=success',
     cancel_url: origin + '/app/?pro=cancel'
   });
@@ -94,8 +98,10 @@ async function checkout(request, env, cors) {
 async function portal(request, env, cors) {
   const origin = request.headers.get('Origin') || '';
   if (!okOrigin(origin, env)) return json({ error: 'origin' }, cors, 403);
-  const { customer } = await request.json();
-  if (!customer || !/^cus_[A-Za-z0-9]+$/.test(customer)) return json({ error: 'bad customer' }, cors, 400);
+  const who = await ownerOf(await request.json().catch(() => ({})), env);
+  if (!who.ok) return json({ error: who.error }, cors, who.status);
+  const customer = who.pro.customer;
+  if (!customer || !/^cus_[A-Za-z0-9]+$/.test(customer)) return json({ error: 'no plan' }, cors, 404);
   const session = await stripe(env, 'billing_portal/sessions', { customer, return_url: origin + '/app/' });
   return json({ url: session.url }, cors);
 }
@@ -129,7 +135,7 @@ async function setPro(env, hid, sub, customer) {
   const until = (sub.current_period_end || sub.trial_end || 0) * 1000;
   const sa = JSON.parse(env.FIREBASE_SA_KEY);
   const token = await googleToken(sa);
-  const doc = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/households/${encodeURIComponent(hid)}?updateMask.fieldPaths=pro`;
+  const doc = householdUrl(sa, hid) + '?updateMask.fieldPaths=pro';
   const r = await fetch(doc, {
     method: 'PATCH',
     headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -160,30 +166,4 @@ async function verifyStripeSig(payload, header, secret) {
   let diff = 0;
   for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ v1.charCodeAt(i);
   return diff === 0;
-}
-
-/* ---------- Google service-account token (RS256 JWT -> access token) ---------- */
-async function googleToken(sa) {
-  const iat = Math.floor(Date.now() / 1000);
-  const enc = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  const header = enc(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claims = enc(JSON.stringify({
-    iss: sa.client_email,
-    scope: 'https://www.googleapis.com/auth/datastore',
-    aud: 'https://oauth2.googleapis.com/token',
-    iat, exp: iat + 3600
-  }));
-  const pem = sa.private_key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
-  const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
-  const key = await crypto.subtle.importKey('pkcs8', der.buffer, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(header + '.' + claims));
-  const jwt = header + '.' + claims + '.' + btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  const r = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + jwt
-  });
-  const d = await r.json();
-  if (!d.access_token) throw new Error('google token: ' + JSON.stringify(d));
-  return d.access_token;
 }
