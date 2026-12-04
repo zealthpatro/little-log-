@@ -8768,6 +8768,7 @@ function openReminders(){
     <div class="csub" style="margin-bottom:8px">Separate from your reminders on purpose. Turning one off never touches the others, and a reminder is never counted as news.</div>
     ${[['feature','New in Cubby','An occasional note when we add something. At most five a month.'],
        ['marketing','Offers','News about Pro and anything we charge for. At most two a month, and never if you are on Pro.']]
+      .filter(function(r){ return !(r[0]==='marketing' && proHidden()); })   // iPhone 1.0: offers are about Pro, and the iPhone app shows no Pro
       .map(function(r){ var on=!!cfg.allow[r[0]]; return `<div class="set-item"><div class="si-body"><div class="a">${r[1]}</div><div class="b">${r[2]}</div></div>
         <div class="seg"><button class="${on?'on':''}" onclick="setPushAllow('${hArg(r[0])}',true)">On</button><button class="${!on?'on':''}" onclick="setPushAllow('${hArg(r[0])}',false)">Off</button></div></div>`; }).join('')}
     <div class="csub" style="margin-top:6px">Change any of these whenever you like. Turning one off takes effect straight away.</div>

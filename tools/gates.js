@@ -298,6 +298,10 @@ const TREE = [
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
+  /* iPhone 1.0 shows no Pro (founder via the CEO, 4 Dec 2026): every tab and the Settings, Reminders and visit
+     summary sheets carry no Pro word in the iPhone app, the sheet never opens, and the same sweep finds Pro on
+     the web and Android. Seen red on df7bf4d6 and on 2294bc83 (the Offers row). */
+  { name: 'ios-no-pro',     cmd: ['node', 'test/ios-no-pro.test.js', 'url'] },
   /* Quiet hours chosen by the parent (founder, 27 Nov): the setting, the caution, what may still reach her,
      suggestions wait, medicine reminders come through. Seen red on 7058d033. */
   { name: 'quiet-hours',    cmd: ['node', 'test/quiet-hours.test.js', 'url'] },

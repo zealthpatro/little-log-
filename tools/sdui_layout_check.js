@@ -433,7 +433,7 @@ const CHECKS = [
     all.forEach((t) => { if (!allowed(t)) wrong.push('the allowlist would drop ' + JSON.stringify(t)); });
     return wrong.length ? wrong : true;
   }],
-  ['the iPhone app shows no Pro and every extra is free in it; Android and the web keep Pro', (src) => {
+  ['the iPhone app shows no Pro and every extra is free in it; Android and the web keep Pro', (src, td) => {
     const wrong = [];
     // the real isIOSApp, proHidden and isPro, on each platform
     const fns = ['function isIOSApp(){', 'function proHidden(){'].map((h) => slice(src, h, '\n', h)).join('\n')
@@ -463,19 +463,31 @@ const CHECKS = [
     const portal = slice(src, 'async function openProPortal(){', '\n}\n', 'openProPortal');
     if (!/^async function openProPortal\(\)\{\n\s*if\(proHidden\(\)\) return;/.test(portal)) wrong.push('the billing portal opens in the iPhone app');
     if (!/\bhas: \{ pro: !proHidden\(\),/.test(src)) wrong.push('the teach rows about Pro are not told when Pro is hidden');
-    const td = fs.readFileSync(path.join(ROOT, 'app/teach-data.js'), 'utf8');
+    /* Each row's own text only, from its key to the next key at the same depth: a lazy match running on to
+       the next row's `who` stayed green when openPro lost its door (review of 2294bc83). */
     ['openPro', 'openProPortal'].forEach((id) => {
-      const row = (td.match(new RegExp('\\n\\s*' + id + ': \\{[\\s\\S]*?who: \\{([^}]*)\\}')) || [])[1];
-      if (row === undefined || !/needs: 'pro'/.test(row)) wrong.push('teach row ' + id + ' does not need the Pro door');
+      const head = new RegExp('\\n([ \\t]*)' + id + ': \\{').exec(td);
+      let who;
+      if (head) {
+        const from = head.index + head[0].length;
+        const next = new RegExp('\\n' + head[1] + '[\'"]?[\\w$-]+[\'"]?: \\{', 'g'); next.lastIndex = from;
+        const end = next.exec(td);
+        who = (td.slice(from, end ? end.index : td.length).match(/\bwho: \{([^}]*)\}/) || [])[1];
+      }
+      if (who === undefined || !/\bneeds: 'pro'/.test(who)) wrong.push('teach row ' + id + ' does not need the Pro door');
     });
+    // Reminders: the Offers row is about Pro, so the iPhone app leaves it out; New in Cubby stays
+    if (src.indexOf(".filter(function(r){ return !(r[0]==='marketing' && proHidden()); })") < 0) wrong.push('the Offers row (news about Pro) shows in the iPhone app');
     return wrong.length ? wrong : true;
   }],
 ];
 
-function run(src) {
+const TEACH_DATA = fs.readFileSync(path.join(ROOT, 'app/teach-data.js'), 'utf8');
+function run(src, td) {
+  td = td === undefined ? TEACH_DATA : td;
   return CHECKS.map(([name, fn], i) => {
     let r;
-    try { r = fn(src); } catch (e) { r = ['threw: ' + e.message]; }
+    try { r = fn(src, td); } catch (e) { r = ['threw: ' + e.message]; }
     return { n: i + 1, name, ok: r === true, detail: r === true ? null : r };
   });
 }
@@ -544,14 +556,20 @@ const MUTATIONS = [
   ['the Settings row shows in the iPhone app', 15, swap("${proHidden()?'':setItem({act:'openProSettings'", "${setItem({act:'openProSettings'")],
   ['the billing portal opens in the iPhone app', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)\n", '')],
   ['the Pro teach rows show in the iPhone app', 15, swap('has: { pro: !proHidden(),', 'has: { pro: true,')],
+  ['the Offers row shows in the iPhone app', 15, swap(".filter(function(r){ return !(r[0]==='marketing' && proHidden()); })", ".filter(function(r){ return true; })")],
+  // teach-data.js breaks (the fourth field says which file the break bends)
+  ['the openPro teach row loses its who, so it is for everyone', 15, swap("      who: { stage: null, needs: 'pro' },\n      what: 'What Pro adds", "      what: 'What Pro adds"), 'td'],
+  ['the openPro teach row loses its door', 15, swap("      who: { stage: null, needs: 'pro' },\n      what: 'What Pro adds", "      who: { stage: null },\n      what: 'What Pro adds"), 'td'],
+  ['the openProPortal teach row loses its door', 15, swap("      who: { stage: null, needs: 'pro' } },\n    showSignIn", "      who: { stage: null } },\n    showSignIn"), 'td'],
 ];
 
 function selfTest(src) {
   let good = true;
-  MUTATIONS.forEach(([label, target, mutate]) => {
-    const bent = mutate(src);
-    const applied = bent !== src;
-    const red = applied ? run(bent).filter((r) => !r.ok).map((r) => r.n) : [];
+  MUTATIONS.forEach(([label, target, mutate, file]) => {
+    const onTd = file === 'td';
+    const bent = mutate(onTd ? TEACH_DATA : src);
+    const applied = bent !== (onTd ? TEACH_DATA : src);
+    const red = applied ? run(onTd ? src : bent, onTd ? bent : TEACH_DATA).filter((r) => !r.ok).map((r) => r.n) : [];
     const pass = applied && red.includes(target);
     if (!pass) good = false;
     console.log(`  self-test ${pass ? 'ok ' : 'BAD'} ${String(target).padStart(2)} ${label}${!applied ? ' (mutation did not apply: the source moved)' : (pass ? '' : ' (check ' + target + ' stayed green)')}`);

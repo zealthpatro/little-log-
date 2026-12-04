@@ -211,7 +211,9 @@ function seed(now, o) {
   ok('alone: no second card beside it', h.cards === 1 && !/A GOOD READ FOR YOU/i.test(h.text), { cards: h.cards, offered: h.one && h.one.offered });
   ok('and it is counted shown, once', cardShown(h.track) === 1, h.track);
   await p.close();
-  p = await open(3, { cfg: CARD, seen: asksSeen }, done);
+  // clear here too: with the keepsake offer or a cue holding the place, the card would stay away even if
+  // the quiet-hours guard broke, so only quiet hours may be what keeps it off (review of 2294bc83)
+  p = await open(3, { cfg: CARD, seen: asksSeen, clear: true }, done);
   h = await home(p);
   ok('in quiet hours the card stays away and spends nothing', h.one && h.one.quiet && !/Cubby Pro arrives in January/.test(h.text) && !h.asks.some((a) => /^server:/.test(a)) && cardShown(h.track) === 0, { one: h.one, asks: h.asks, shown: cardShown(h.track) });
   await p.close();
