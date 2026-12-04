@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copied into android/ by tools/cap_android_configure.js from native-android/. Edit it there.
+     Home-screen shortcuts. One list for Android, iOS (tools/cap_ios_configure.rb QUICK_ACTIONS) and the
+     web app (app/manifest.webmanifest), held equal by tools/shortcut_parity_check.js. No medicine or
+     dose wording (founder decisions C6, C7; glass rule R1). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="feed"
+        android:enabled="true"
+        android:icon="@drawable/ic_quick_feed"
+        android:shortcutShortLabel="@string/quick_feed_short"
+        android:shortcutLongLabel="@string/quick_feed_long">
+        <intent
+            android:action="com.littlecubby.app.QUICK"
+            android:targetPackage="com.littlecubby.app"
+            android:targetClass="com.littlecubby.app.MainActivity">
+            <extra android:name="go" android:value="feed" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="sleep"
+        android:enabled="true"
+        android:icon="@drawable/ic_quick_sleep"
+        android:shortcutShortLabel="@string/quick_sleep_short"
+        android:shortcutLongLabel="@string/quick_sleep_long">
+        <intent
+            android:action="com.littlecubby.app.QUICK"
+            android:targetPackage="com.littlecubby.app"
+            android:targetClass="com.littlecubby.app.MainActivity">
+            <extra android:name="go" android:value="sleep" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="diaper"
+        android:enabled="true"
+        android:icon="@drawable/ic_quick_nappy"
+        android:shortcutShortLabel="@string/quick_diaper_short"
+        android:shortcutLongLabel="@string/quick_diaper_long">
+        <intent
+            android:action="com.littlecubby.app.QUICK"
+            android:targetPackage="com.littlecubby.app"
+            android:targetClass="com.littlecubby.app.MainActivity">
+            <extra android:name="go" android:value="diaper" />
+        </intent>
+    </shortcut>
+</shortcuts>

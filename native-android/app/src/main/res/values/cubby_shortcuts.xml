@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copied into android/ by tools/cap_android_configure.js from native-android/. Edit it there.
+     Short labels are the manifest's short_name, long labels its name (tools/shortcut_parity_check.js). -->
+<resources>
+    <string name="quick_feed_short">Feed</string>
+    <string name="quick_feed_long">Log a feed</string>
+    <string name="quick_sleep_short">Sleep</string>
+    <string name="quick_sleep_long">Log sleep</string>
+    <string name="quick_diaper_short">Nappy</string>
+    <string name="quick_diaper_long">Log a nappy</string>
+</resources>

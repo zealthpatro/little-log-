@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copied into android/ by tools/cap_android_configure.js from native-android/. Edit it there. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#5A4636" android:pathData="M12,3L13.6,7.4L18,9L13.6,10.6L12,15L10.4,10.6L6,9L10.4,7.4ZM18,14L18.9,16.1L21,17L18.9,17.9L18,20L17.1,17.9L15,17L17.1,16.1Z" />
+</vector>

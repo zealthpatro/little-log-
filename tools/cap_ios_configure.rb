@@ -82,6 +82,41 @@ SCENEDELEGATE_SRC = <<~'SWIFT'
           for activity in connectionOptions.userActivities {
               forward(activity)
           }
+          // A home-screen quick action that LAUNCHES the app arrives here. The bridge has not loaded its
+          // page yet, so the target is held and loaded once the scene is active.
+          if let item = connectionOptions.shortcutItem, let url = Self.quickActionURL(item) {
+              pendingQuickAction = url
+          }
+      }
+
+      // Home-screen quick actions (long-press on the icon): Log a feed, Log sleep, Log a nappy.
+      // The page is loaded straight into the web view, never through Capacitor's appUrlOpen, so the
+      // launch-link path (getLaunchUrl) never sees it and cannot re-route it on a later reload.
+      private var pendingQuickAction: URL?
+
+      func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+          guard let url = Self.quickActionURL(shortcutItem) else { completionHandler(false); return }
+          load(url)
+          completionHandler(true)
+      }
+
+      func sceneDidBecomeActive(_ scene: UIScene) {
+          guard let url = pendingQuickAction else { return }
+          pendingQuickAction = nil
+          load(url)
+      }
+
+      static func quickActionURL(_ item: UIApplicationShortcutItem) -> URL? {
+          let prefix = "com.littlecubby.app.quick."
+          guard item.type.hasPrefix(prefix) else { return nil }
+          let go = String(item.type.dropFirst(prefix.count))
+          guard ["feed", "sleep", "diaper"].contains(go) else { return nil }
+          return URL(string: "https://little-cubby.com/app/?go=" + go)
+      }
+
+      private func load(_ url: URL) {
+          guard let bridge = window?.rootViewController as? CAPBridgeViewController, let web = bridge.webView else { return }
+          web.load(URLRequest(url: url))
       }
 
       // Custom-scheme links while running (the app delegate's application(_:open:options:) under scenes).
@@ -219,6 +254,27 @@ if File.exist?(INFO)
     system(pb, '-c', "Delete :#{key}", INFO, out: File::NULL, err: File::NULL)
     system(pb, '-c', "Add :#{key} string #{val}", INFO)
   end
+
+  # Home-screen quick actions (long-press on the icon). One list for iOS, Android
+  # (native-android/app/src/main/res/xml/shortcuts.xml) and the web app (app/manifest.webmanifest),
+  # held equal by tools/shortcut_parity_check.js. Titles are the manifest's names, in its order.
+  # No medicine or dose wording on any of them (founder decisions C6, C7; glass rule R1).
+  QUICK_ACTIONS = [
+    ['feed',   'Log a feed',  'drop.fill'],
+    ['sleep',  'Log sleep',   'moon.fill'],
+    ['diaper', 'Log a nappy', 'sparkles']
+  ].freeze
+  system(pb, '-c', 'Delete :UIApplicationShortcutItems', INFO, out: File::NULL, err: File::NULL)
+  system(pb, '-c', 'Add :UIApplicationShortcutItems array', INFO)
+  QUICK_ACTIONS.each_with_index do |(go, title, symbol), i|
+    abort("✖ quick action #{go}: an apostrophe breaks PlistBuddy") if title.include?("'")
+    system(pb, '-c', "Add :UIApplicationShortcutItems:#{i} dict", INFO)
+    system(pb, '-c', "Add :UIApplicationShortcutItems:#{i}:UIApplicationShortcutItemType string com.littlecubby.app.quick.#{go}", INFO)
+    system(pb, '-c', "Add :UIApplicationShortcutItems:#{i}:UIApplicationShortcutItemTitle string #{title}", INFO)
+    system(pb, '-c', "Add :UIApplicationShortcutItems:#{i}:UIApplicationShortcutItemIconSymbolName string #{symbol}", INFO)
+  end
+  got = `#{pb} -c "Print :UIApplicationShortcutItems" #{INFO} 2>/dev/null`
+  QUICK_ACTIONS.each { |(go, title, _)| abort("✖ quick action #{title} did not land in Info.plist") unless got.include?(title) && got.include?("quick.#{go}") }
 
   # 6. The scene manifest (see header). One window scene, built from Main.storyboard exactly as the
   # app-delegate lifecycle built it, so CAPBridgeViewController is still the root.

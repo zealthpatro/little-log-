@@ -37,6 +37,9 @@
                 <data android:scheme="https" android:host="little-cubby.com" android:path="/__/auth/action" />
             </intent-filter>
 
+            <!-- Home-screen shortcuts: res/xml/shortcuts.xml. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+
         </activity>
 
         <provider
