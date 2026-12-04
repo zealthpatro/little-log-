@@ -7793,9 +7793,14 @@ const PRO_FEATURES = [
    on shares (App Store 3.1.1 can't bite what isn't offered). isPro() is the one place features ask, so it
    answers yes there, and proHidden() hides what sells or manages Pro: the sheet, the Settings row, a home
    card that opens Pro, and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
-   billing Worker's entitlement) is untouched, and nothing reports isPro() as a payment. */
+   billing Worker's entitlement) is untouched, and nothing reports isPro() as a payment.
+   The in-app Safari sheet the iPhone app opens for links counts as the app too (Apple says so): Capacitor
+   is not there, so isIOSApp() cannot see it, and inAppSheet() reads the mark /acq.js keeps for that
+   session (html.in-app, from ?in=app that app/native-bridge.js adds). proHidden() is THE one predicate
+   for "no Pro here": every surface asks it, app/landing.js included (it calls window.proHidden). */
 function isIOSApp(){ try{ const C=window.Capacitor; return !!(C && typeof C.isNativePlatform==='function' && C.isNativePlatform() && typeof C.getPlatform==='function' && C.getPlatform()==='ios'); }catch(e){ return false; } }
-function proHidden(){ return isIOSApp(); }
+function inAppSheet(){ try{ return document.documentElement.classList.contains('in-app'); }catch(e){ return false; } }
+function proHidden(){ return isIOSApp() || inAppSheet(); }
 function isPro(){
   if(proHidden()) return true;   // iPhone 1.0: every extra is free in the iPhone app
   try{ if(localStorage.getItem('cubby-pro-dev')==='1') return true; }catch(e){}

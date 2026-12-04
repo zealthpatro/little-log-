@@ -283,6 +283,9 @@
       return appSignIn(msg);
     }
     var cta = GOOGLE_BTN;
+    // No Pro and no Pricing where the app hides Pro: the in-app Safari sheet (proHidden in index.html is
+    // the one predicate; the wrapper itself took the appSignIn branch above)
+    var noPro = native || (typeof window.proHidden === 'function' && window.proHidden());
     var features = [
       ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H13z"/></svg>', 'One-thumb logging', 'Feeds, sleep, nappies, pumping, logged in seconds, even at 3am.'],
       ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.8 20a6.2 6.2 0 0 1 12.4 0"/><circle cx="17.2" cy="9.4" r="2.6"/><path d="M16 20a5.4 5.4 0 0 1 5.2-4.4"/></svg>', 'Your whole care circle', 'Parents, grandparents, the nanny, daycare or playschool, anyone who helps sees the same log, live.'],
@@ -304,7 +307,7 @@
     }).join('');
     return '<div class="lp' + (native ? ' lp-native' : '') + '">'
       + (native ? '' : '<nav class="lp-nav"><a href="/" class="lp-nav-brand"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby">Cubby</a>'
-      + '<span class="lp-nav-links"><a href="/features/">Features</a><a href="/articles/">Articles</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a></span></nav>')
+      + '<span class="lp-nav-links"><a href="/features/">Features</a><a href="/articles/">Articles</a>' + (noPro ? '' : '<a href="/pricing/">Pricing</a>') + '<a href="/faq/">FAQ</a></span></nav>')
       + '<header class="lp-hero">'
       + '<div class="lp-logo"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby"></div>'
       + '<h1 class="lp-name">Cubby</h1>'
@@ -319,7 +322,7 @@
       + '<section class="lp-steps-wrap"><h2>How it works</h2><div class="lp-steps">' + steps + '</div></section>'
       + '<section class="lp-why lp-working"><h2>Made for working parents</h2>'
       + '<p>Leave your little one with a nanny, grandparent or daycare and still feel close. They log the feeds, naps and meals; you see it the moment it happens, and get a tidy recap of the whole day, from wherever you are.</p></section>'
-      + (native ? '' : '<section class="lp-pro"><h2>Free forever, with Pro for the extras</h2>'
+      + (noPro ? '' : '<section class="lp-pro"><h2>Free forever, with Pro for the extras</h2>'
       + '<div class="lp-cmp">'
       + '<div class="lp-col"><div class="lp-col-h">Free</div><ul>'
       + '<li>Unlimited logging: feeds, sleep, nappies, pumping</li>'
