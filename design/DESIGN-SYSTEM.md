@@ -323,7 +323,7 @@ The durations themselves are the `--mo-*` scale in §2. These are the floors and
 | A state change you tap | **150ms** | `--mo-quick`, and it is what most of the app already did |
 | A sheet arriving | **350ms** | `--mo-enter`, measured live on `#sheet` |
 | Ceiling on the logging path | **350ms** | nothing a parent taps to record something may take longer than the sheet that carries it |
-| `prefers-reduced-motion` blocks | **12** across the app, **4** in the main stylesheet | WCAG 2.2 SC 2.3.3 |
+| `prefers-reduced-motion` blocks | **13** across the app, **4** in the main stylesheet | WCAG 2.2 SC 2.3.3 |
 
 The ceiling is enforced against the logging path specifically, measured live: `.action` 140ms,
 `.chip` 150ms, `.qadd` 150ms, `.icon-btn` 150ms, `.btn-primary` 150ms, `.nav-btn` 200ms, `#sheet`
@@ -335,8 +335,8 @@ how a stylesheet loses a rule, so it was deliberately left for a pass of its own
 
 | Ratchet | Today | What |
 |---|---|---|
-| `transition` declarations app-wide | 51 | the denominator, and it is a fixed count, not a ratchet |
-| of those, already tokenised onto `--mo-*` | 17 | may rise, and should |
+| `transition` declarations app-wide | 52 | the denominator, and it is a fixed count, not a ratchet |
+| of those, already tokenised onto `--mo-*` | 18 | may rise, and should |
 | of those, still carrying a literal | 33 | may fall and may not rise |
 
 That is **37** literal durations, because a declaration can carry two, and they land at **8**
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**536** distinct class names carry a rule across the eleven stylesheets, **318** of them in the main
+**546** distinct class names carry a rule across the eleven stylesheets, **328** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -409,10 +409,10 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **181**, `.btn-primary` **145**,
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **182**, `.btn-primary` **145**,
 `.chip` **72**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
 2026; the component's own template is one of the 41). The app's most-used button is the one with no visual chrome, and
-it outnumbers the primary 1.25 to 1. That is not automatically wrong, but only 23 of those ghosts are
+it outnumbers the primary 1.26 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
 
@@ -515,7 +515,7 @@ as evidence of anything.
 | 44 x 44 primary target | Apple HIG | Adopted as the floor for anything on the logging path |
 | 24 x 24 absolute minimum | WCAG 2.2 SC 2.5.8 (AA) | Adopted. Every measured hit area now clears it, and `tools/touch_target_check.js` holds that |
 | 4.5:1 text, 3:1 non-text | WCAG 2.2 SC 1.4.3 and 1.4.11 | Adopted, both themes, no exemptions |
-| Respect `prefers-reduced-motion` | WCAG 2.2 SC 2.3.3 | Adopted, 12 blocks |
+| Respect `prefers-reduced-motion` | WCAG 2.2 SC 2.3.3 | Adopted, 13 blocks |
 | 48dp targets | Material Design | **Rejected.** 48 would push `.icon-btn` and the whole topbar into a redesign for 4px. 44 matches the platform we actually ship on. |
 | "Spend your boldness in one place" | `frontend-design` skill | Adopted. `--fs-burst` at 54px is the whole budget, and it is spent on exactly two moments: the kick count and the welcome burst. |
 | "Take one real aesthetic risk" | `frontend-design` skill | **Diverged.** That advice is written for a portfolio page a person visits once. This is a utility a frightened person opens at 3am on the worst night of her month. Our charter test is whether a screen makes that person feel worse, and a surprise is a way to fail it. Our risk budget goes into the keepsake surfaces, which she chooses to open, and nowhere near the logging path. |
