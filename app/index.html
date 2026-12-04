@@ -1038,7 +1038,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .set-label{font-size:var(--fs-caption);font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-faint);margin:18px 4px 8px;}
 .set-item .si-ico{width:40px;height:40px;border-radius:var(--r-ctl);display:grid;place-items:center;flex-shrink:0;}
 .set-item .si-ico svg{width:20px;height:20px;}
-.set-item .si-body{flex:1;}
+.set-item .si-body{flex:1;min-width:0;overflow-wrap:anywhere;}
 .set-item .si-body .a{font-weight:800;font-size:var(--fs-lead);}
 .set-item .si-body .b{font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;}
 .seg{display:flex;background:var(--surface-2);border-radius:var(--r-ctl);padding:3px;gap:3px;}
@@ -10075,7 +10075,11 @@ function pregPlanSub(p){
   const appts=(p.appts||[]).slice().sort((a,b)=>a.week-b.week);
   if(!appts.length) return '';
   const first=appts[0].week, last=appts[appts.length-1].week;
-  return `${appts.length} appointment${appts.length===1?'':'s'}, ${first===last?'at week '+first:'week '+first+' to week '+last}`;
+  /* Where the plan comes from, as the vaccine row says it ("7 visits, United States (CDC)"): the source is
+     what makes a list of dates trustworthy at the moment she is deciding whether this app knows anything. */
+  const sk=pregCountryKey(p.country);
+  const src=sk==='custom'?'':(sk==='generic'?'WHO-aligned':((window.PREG&&PREG.antenatal[sk]&&PREG.antenatal[sk].label)||''));
+  return `${appts.length} appointment${appts.length===1?'':'s'}, ${first===last?'at week '+first:'week '+first+' to week '+last}${src?', '+src:''}`;
 }
 
 /* Restored at integration, item p15.

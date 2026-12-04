@@ -185,6 +185,7 @@ const seed = (p, over) => Object.assign({
     await sleep(250);
     const t = await sheetText();
     ok('the last screen of setup shows it', /13 appointments/.test(t || ''), t);
+    ok('and says whose schedule it is, as the old proof line did', /13 appointments, week \d+ to week \d+, United Kingdom \(NHS\)/.test(t || ''), t);
     ok('and offers the plan itself', /Your appointment plan/.test(t || ''), t);
     const bs = await sheetButtons();
     const exp = bs.filter((b) => /exportAntenatalSchedule/.test(b.on));

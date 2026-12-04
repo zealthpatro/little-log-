@@ -164,17 +164,26 @@ const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{FF0B}]/u;
 
   console.log('\nB. 320px');
   await view(320);
-  for (const [name, st] of Object.entries(BRANCHES)) {
-    await load(st); await openLast(); await sleep(300);
-    const over = await p.evaluate(() => {
+  const overflow = () => p.evaluate(() => {
       document.querySelectorAll('#sheet details').forEach((d) => { d.open = true; });
       const sr = document.getElementById('sheet').getBoundingClientRect();
       return [...document.querySelectorAll('#sheet *')].filter((e) => e.getClientRects().length &&
         (e.getBoundingClientRect().right > sr.right + 0.5 || (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'auto' && e.clientWidth > 0)))
         .map((e) => (e.className && e.className.baseVal == null ? e.className : e.tagName) + ': ' + (e.textContent || '').trim().slice(0, 30));
     });
+  for (const [name, st] of Object.entries(BRANCHES)) {
+    await load(st); await openLast(); await sleep(300);
+    const over = await overflow();
     ok(name + ': nothing overflows at 320px, fold open', over.length === 0, over.slice(0, 4));
   }
+  // A long name is where a row title breaks first ("{name}'s birth poster").
+  const longSt = JSON.parse(JSON.stringify(BRANCHES['not logged']));
+  (longSt.babies || [])[0].name = 'Bartholomewmaximilianalexander';
+  await load(longSt); await openLast(); await sleep(300);
+  const overLong = await overflow();
+  const sawLong = await p.evaluate(() => /Bartholomewmaximilianalexander's birth poster/.test(document.getElementById('sheet').textContent));
+  ok('a very long baby name is on the poster row (the probe is live)', sawLong);
+  ok('and still fits at 320px', overLong.length === 0, overLong.slice(0, 4));
   await view(390);
 
   console.log('\nC. it says it is private, where it matters, once');
