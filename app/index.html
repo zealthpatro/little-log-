@@ -27,6 +27,50 @@
     }
   } catch (e) {}
 })();
+/* Inside the iPhone app (Apple 3.1.1): the app opens articles in an in-app Safari sheet and marks the
+   address with ?in=app (app/native-bridge.js). There the site shows no Pro and no prices: Pricing links,
+   Pro copy and price lines are hidden, and /pricing/ itself becomes a neutral note. The mark is kept in
+   sessionStorage, so every page opened inside that sheet stays covered, and nowhere else. Checked by
+   tools/inapp_pro_check.js, which also loads the same page WITHOUT the mark and expects Pro to show. */
+(function () {
+  try {
+    var ss = window.sessionStorage, d = document.documentElement;
+    if (/(?:^|[?&])in=app(?:&|$)/.test(location.search)) ss.setItem('cubby-in-app', '1');
+    if (ss.getItem('cubby-in-app') !== '1') return;
+    d.classList.add('in-app');
+    (document.head || d).insertAdjacentHTML('beforeend', '<style>html.in-app a[href^="/pricing"],html.in-app a[href*="little-cubby.com/pricing"],' +
+      'html.in-app [data-pro]{display:none!important}html.in-app:not(.in-app-ready) body{visibility:hidden}</style>');
+    var ready = function () { d.classList.add('in-app-ready'); };
+    setTimeout(ready, 1500);
+    var PRO = /\bPro\b|Register for Pro|\$\s?90?(?![\d,.])/;
+    var BLOCK = 'details,li,tr,p,h1,h2,h3,h4,h5,h6,dt,dd,figure,blockquote';
+    var tidy = function () {
+      try {
+        var path = location.pathname;
+        if (/^\/pricing(\/|$)/.test(path)) {
+          var main = document.querySelector('main') || document.body;
+          main.innerHTML = '<section style="max-width:36rem;margin:4rem auto;padding:0 1.25rem;text-align:center">' +
+            '<h1>Open this on the web</h1><p>This page is available at little-cubby.com in your browser.</p></section>';
+          document.title = 'Cubby';
+        } else if (!/^\/(privacy|terms)(\/|$)/.test(path)) {
+          var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null), n, hit = [];
+          while ((n = w.nextNode())) {
+            if (!PRO.test(n.nodeValue)) continue;
+            var p = n.parentElement;
+            if (!p || p.closest('script,style,noscript')) continue;
+            var sm = p.closest('summary'), b = (sm && sm.closest('details')) || p.closest(BLOCK) || p;
+            hit.push(b);
+            if (b.tagName === 'DT' && b.nextElementSibling && b.nextElementSibling.tagName === 'DD') hit.push(b.nextElementSibling);
+          }
+          for (var i = 0; i < hit.length; i++) hit[i].style.setProperty('display', 'none', 'important');
+        }
+      } catch (e) {}
+      ready();
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tidy);
+    else tidy();
+  } catch (e) {}
+})();
 </script>
 <title>Cubby: Baby Tracker, Vaccine Schedule &amp; Keepsakes</title>
 <meta name="description" content="At 3am you know when the last feed was, and so does everyone helping. Cubby keeps feeds, sleep, nappies, your country's vaccine schedule and every memory, shared with whoever cares for your little one. Free to start, no ads, private to your family.">
