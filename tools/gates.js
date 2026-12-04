@@ -413,6 +413,10 @@ TREE.push(
   { name: 'acq-capture', cmd: ['node', 'tools/acq_check.js', '--self-test'] },
   { name: 'acq-journey', cmd: ['node', 'tools/acq_journey_check.js', 'url'] },
 );
+/* Apple 3.1.1 (4 Dec 2026): the iPhone app opens articles in an in-app Safari sheet marked ?in=app, and
+   /acq.js hides Pricing, Pro and prices there. inapp-pro (Chrome) loads each page with and without the mark;
+   --self-test serves an acq.js blind to the mark and every in-app check must go red. */
+TREE.push({ name: 'inapp-pro', cmd: ['node', 'tools/inapp_pro_check.js', 'url', '--self-test'] });
 /* Home-screen widgets, plan 1 (web foundations). One block; each task adds its gate here. */
 TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal
