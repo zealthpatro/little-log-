@@ -289,6 +289,10 @@ const TREE = [
   /* First log in under a minute, then invite first (boards 5A and 4A): name + Today, "What just happened?",
      Nappy, Wet; identity and the invite follow the log. Seen red on main 747bfdfe. */
   { name: 'first-log-path', cmd: ['node', 'test/first-log-path.test.js', 'url'] },
+  /* A calm first run (TestFlight, 2 Dec 2026): the last onboarding sheet has one primary, "Maybe later", at most
+     three setItem rows and one closed fold, no emoji, a short sub; the privacy line on the baby and feed sheets;
+     the greeting by first name; "Bo is all set up". Seen red on main 0ad138a3 (38 failed). */
+  { name: 'onboarding-calm', cmd: ['node', 'test/onboarding-calm.test.js', 'url'] },
   /* A link invite is signed with the sender's first name, the way the email invite is (inviterName), not the
      bear label. Static; --self-test stages the old nameForUid expression and requires it red. */
   { name: 'inviter-name',   cmd: ['node', 'test/inviter-name.test.js', '--self-test'] },

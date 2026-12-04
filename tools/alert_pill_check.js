@@ -67,11 +67,14 @@ const PASS_THROUGH = {
   // setItem rows in the Settings and Data sheets
   openAppearance: 0, addToHomeScreen: 1, openBabySheet: 0, openPregArchive: 0, openBabyProfile: 0, shareCubby: 0,
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
-  confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0
+  confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
+  // 2 Dec 2026 onboarding-calm: the last onboarding sheet's setItem rows, each the inline handler it replaced
+  openBirthPoster: 0, exportVaccineSchedule: 0, exportAntenatalSchedule: 0
 };
 // The entries that did more than one thing inline, or guarded a late-loading global; check 13 spells
 // out each step and its order.
-const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback'];
+const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback',
+  'obInvite', 'obVaccines', 'obPregPlan', 'obAddBaby', 'obGuide'];
 // Every handler a UI_ACTIONS entry may reach. Each is stubbed as a recorder.
 const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render', 'openTemp', 'openFeverSafetyNet',
   'openVisitSummary', 'openMemoryCard', 'dismissTip', 'openPosterOffer', 'dismissPosterOffer', 'ackChild',
@@ -80,9 +83,10 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openPro', 'shareCubby', 'openReminders', 'openQuickSettings', 'openMoodNote', 'openLogBP', 'openTrash',
   'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
-  'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime'];
-// Attached to window by store-firebase.js, which can load after the inline script.
-const WINDOW_HANDLERS = ['openFamily', 'openFeedback'];
+  'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime',
+  'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby'];
+// Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.
+const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
 const ICONS = { pill: '<svg data-i="pill"></svg>', syringe: '<svg data-i="syringe"></svg>',
   stetho: '<svg data-i="stetho"></svg>', snow: '<svg data-i="snow"></svg>' };
@@ -115,6 +119,7 @@ function load(src) {
   const ctx = {
     I: Object.assign({}, ICONS),
     healthTab: 'overview',
+    lastBabyBirth: '2026-12-01',
     now: () => NOW,
     fmtDue: (ms) => (ms <= 0 ? 'due now' : 'in ' + Math.round(ms / 60000) + ' min'),
     document: { addEventListener: (type, fn) => (type === 'click' ? clicks : other).push(fn) }
@@ -547,6 +552,25 @@ const CHECKS = [
     steps('openFeedback', [['window.openFeedback', []]]);
     // undefined, not null: openPro reads its first argument as truthy, and JSON could never carry it
     steps('openProSettings', [['openPro', [undefined, undefined, 'settings']]]);
+    // The last onboarding sheet's rows (2 Dec 2026), each the inline handler its button used to carry.
+    steps('obInvite', [['window.openFamily', ['invite', 'onboarding']]]);
+    steps('obPregPlan', [['closeSheet', []], ['pregGo', ['care']]]);
+    steps('obAddBaby', [['openAddBaby', [{ onboarding: true, birth: '2026-12-01' }]]]);
+    steps('obGuide', [['closeSheet', []], ['window.cubbyOpenGuide', []]]);
+    if (own(L.api.UI_ACTIONS, 'obVaccines')) {
+      L.calls.length = 0; L.ctx.healthTab = 'overview';
+      L.api.UI_ACTIONS.obVaccines();
+      // the tab is set BEFORE go() paints Health, so Health opens on the vaccines
+      const want = [['closeSheet', [], 'overview'], ['go', ['health'], 'vaccines']];
+      if (!same(L.calls, want)) wrong.push(`obVaccines made ${JSON.stringify(L.calls)}`);
+    }
+    [['obInvite', 'openFamily'], ['obGuide', 'cubbyOpenGuide']].forEach(([a, h]) => {
+      if (!own(L.api.UI_ACTIONS, a)) return;
+      const keep = L.ctx.window[h]; delete L.ctx.window[h]; L.calls.length = 0;
+      try { L.api.UI_ACTIONS[a](); if (L.calls.some((c) => c[0] === 'window.' + h)) wrong.push(`${a} reached ${h} with none loaded`); }
+      catch (e) { wrong.push(`${a} threw with no ${h} loaded: ${e.message}`); }
+      L.ctx.window[h] = keep;
+    });
     // and a guarded global that has not loaded yet does nothing and throws nothing, as the inline && did
     WINDOW_HANDLERS.forEach((h) => {
       if (!own(L.api.UI_ACTIONS, h)) return;
