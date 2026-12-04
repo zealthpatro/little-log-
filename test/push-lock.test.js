@@ -51,6 +51,9 @@ fs.chmodSync(path.join(W, '.githooks', 'pre-push'), 0o755);
 w('tools/change_test_check.js', "const fs = require('fs'); try { fs.readFileSync(0); } catch (e) {}\n"
   + "fs.appendFileSync(" + JSON.stringify(CALLS) + ", JSON.stringify({ args: process.argv.slice(2), t: Date.now() }) + '\\n');\n"
   + "process.exit(process.env.STUB_CHECK_FAIL ? 1 : 0);\n");
+/* The hook's launch gate, real (a read-only look at the range; a branch push here is not train/*, so it passes),
+   with the simulator picker its toolchain reading loads. */
+for (const f of ['launch_smoke_record.js', 'ios_sim_pick.js']) w('tools/' + f, fs.readFileSync(path.join(ROOT, 'tools', f), 'utf8'));
 w('README.md', 'x\n');
 w('.gitignore', 'tools/node_modules\ntest/node_modules\n');
 git(['add', '-A']); git(['commit', '-q', '-m', 'root']);
