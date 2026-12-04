@@ -142,6 +142,7 @@ def build(slug):
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/acq.js"></script>
 <title>{h["title"]}</title>
 <meta name="description" content="{h["desc"]}">
 <link rel="canonical" href="https://little-cubby.com/articles/{slug}/">
@@ -168,12 +169,13 @@ def build(slug):
 <nav class="nav"><div class="nav-in">
   <a class="nav-brand" href="/"><img src="/icons/logo-96.png" srcset="/icons/logo-96.png 96w, /icons/logo-192.png 192w" sizes="34px" alt="Cubby" width="34" height="34"><b>Cubby</b></a>
   <div class="nav-tabs"><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/" class="on">Articles</a><a href="/pricing/">Pricing</a><details class="nav-about"><summary>About</summary><div class="nav-menu"><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/faq/">FAQ</a></div></details></div>
-  <a class="nav-cta" href="/app/?utm_source=hub&utm_medium=organic&utm_campaign={slug}-hub">Start free</a>
+  <a class="nav-cta" href="/app/?cta=hub.{slug}-hub">Start free</a>
 </div></nav>
 <main class="wrap article">
   <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span class="sep" aria-hidden="true">›</span><a href="/articles/">Articles</a><span class="sep" aria-hidden="true">›</span><span class="cur">{h["h1"]}</span></nav>
   <h1>{h["h1"]}</h1>
   <p class="art-meta">{len(arts)} guides · {h["crumb"]}</p>
+  <div class="art-caution" role="note">In an emergency, call your local emergency number straight away. For anything else, please check with your own doctor before acting on health information, including what you read here. Information online can never replace a doctor who knows you.</div>
 
   <p>{h["intro"]}</p>
 
@@ -188,7 +190,7 @@ def build(slug):
   <div class="cta">
     <h3>One calm place for all of it</h3>
     <p>Cubby keeps the feeds, sleep, milestones and memories in one shared, private place, so the details never live in one tired head.</p>
-    <a class="btn" href="/app/?utm_source=hub&utm_medium=organic&utm_campaign={slug}-hub">Start free</a>
+    <a class="btn" href="/app/?cta=hub.{slug}-hub">Start free</a>
   </div>
 
   <footer class="src">Hub · Summarised from NHS, AAP and WHO guidance. Informational only and not medical advice. See our <a href="/editorial/">editorial process</a>.</footer>

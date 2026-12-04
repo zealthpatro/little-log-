@@ -39,6 +39,9 @@ button[disabled]{opacity:.7}
   <p class="small" id="note" aria-live="polite"></p>
 </main>
 <script>
+/* This page is on screen, so the launch screen goes: with launchAutoHide false (the app-opening work) it
+   waits for a page to hide it, and this bundled page is one. A no-op where it already went. */
+try { var P = window.Capacitor && window.Capacitor.Plugins; if (P && P.SplashScreen) P.SplashScreen.hide({ fadeOutDuration: 200 }); } catch (e) {}
 (function () {
   var APP = 'https://little-cubby.com/app/';
   // The failed link, if CubbyBridgeViewController passed one: only ever this site, never anywhere else.

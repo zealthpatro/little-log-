@@ -31,10 +31,24 @@ function seed(ageDays) {
   };
 }
 
-async function boot(browser, state) {
+/* A page clock at `hour`:10 local on TODAY's date, so the day never moves under the seed, only the
+   hour. Home holds every suggestion card in the parent's quiet hours (21:00 to 07:00 unless she
+   changes them, claude/journey-health, founder 27 Nov 2026), and the Get started list that carries
+   the guide is one of them. Unpinned, section 6 read 0 at 23:14 in CI (TZ Asia/Dubai) and passed
+   by day. Installed before boot, because the first paint is what is graded. */
+function pin(shift) {
+  const R = Date;
+  function D(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
+  D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
+  window.Date = D;
+}
+const offsetTo = (hour) => { const d = new Date(); d.setHours(hour, 10, 0, 0); return d.getTime() - Date.now(); };
+
+async function boot(browser, state, hour) {
   const page = await browser.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(e.message));
+  if (hour != null) await page.evaluateOnNewDocument(pin, offsetTo(hour));
   await page.setViewport({ width: 390, height: 850, deviceScaleFactor: 1 });
   await page.goto(APP, { waitUntil: 'networkidle2', timeout: 30000 });
   await page.evaluate(s => {
@@ -211,7 +225,18 @@ async function chapterLabels(page) {
      would hide it from exactly the person it is for: a second caregiver joining a household that
      already has 400 feeds in it and has never been told what any of them are for. */
   console.log('\n6. the home card retires when used, and not because the household is busy');
-  page = await boot(browser, seed(45));
+  /* The other half of the clock: in her quiet hours the list, and the guide inside it, wait for the
+     morning (test/quiet-hours.test.js section C owns that rule; this line proves the pin below is
+     what decides it, so the daytime count cannot pass by luck of the hour). */
+  page = await boot(browser, seed(45), 23);
+  const night = await page.evaluate(() => {
+    var sc = document.getElementById('scroll');
+    return { quiet: inQuietHours(), n: sc ? sc.textContent.split('See what to log, and why').length - 1 : -1 };
+  });
+  check(night.quiet && night.n === 0, 'at 23:10, inside her quiet hours, the setup list and its guide row wait',
+    JSON.stringify(night));
+  await page.close();
+  page = await boot(browser, seed(45), 11);
   const card = await page.evaluate(() => {
     var out = {};
     out.fresh = CubbyGuide.homeCard(false).length > 0;

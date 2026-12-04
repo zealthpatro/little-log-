@@ -424,6 +424,8 @@
   /* Sign in with Apple button. variant 'lp' = big landing button; otherwise the
      bordered auth-card style. Uses Apple's official logo + "Continue with Apple". */
   function appleBtnHtml(variant) {
+    /* Android: no Sign in with Apple until it is proven there (founder, 27 Nov 2026). iOS and web unchanged. */
+    if (window.Capacitor && Capacitor.getPlatform && Capacitor.getPlatform() === 'android') return '';
     var logo = '<svg viewBox="0 0 384 512" aria-hidden="true" fill="currentColor">'
       + '<path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg>';
     if (variant === 'lp') {
@@ -454,8 +456,13 @@
      the device holding the mail and leaves the other exactly where it was. It is one tap when it works
      and a dead end when it does not, so it is offered second. */
   var SEND_LABEL = 'Send code';
+  /* width:100% as the Google button beside it has (.lp-cta). In the app's sign-in column (.lp-app-auth, a
+     flex column) a child with auto side margins is sized to its content, not to the column, and the code
+     box's own width (an input's intrinsic size, plus Sign in) is wider than a 320 px phone's column: the row
+     ran from the left gutter to the screen's edge, with the button's corner cut off (round-6 skeptic
+     R6M2-5). Filling the column, capped at 340 px and centred, gives it the same gutter on both sides. */
   function emailRowHtml() {
-    return '<div class="ll-email-row" style="margin:14px auto 0;max-width:340px;text-align:center">'
+    return '<div class="ll-email-row" style="margin:14px auto 0;width:100%;max-width:340px;text-align:center">'
       + '<button type="button" class="ll-email-toggle" style="border:none;background:none;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;color:var(--ink-soft,#6E635B);text-decoration:underline;padding:6px">'
       + 'Prefer email? Get a sign-in code</button>'
       + '<form class="ll-email-form" style="display:none;gap:8px;margin-top:8px">'
@@ -506,19 +513,31 @@
      bring the field up, and the address and Send code sat under the keys (device test, 16 Nov 2026). The
      code step only escaped because its longer note made the screen taller than the phone. So while a
      field of the email row has focus and the keys cover part of the screen, the overlay gets that much
-     room below its content and the row is moved up above the keys; when the keys go, the room goes. */
+     room below its content and the row is moved up above the keys; when the keys go, the room goes.
+     WHAT ELSE STAYS ABOVE THE KEYS (round 7, 17 Nov 2026). She waits in the code box with the keys up,
+     which is the designed flow (iOS offers the code from Mail there), and the note about her email sits
+     under the box. "We couldn't get that email to you" arrived under the keys and was never seen, which is
+     the incident itself, again. So in the code box, once the note has something new to say (the status
+     line or a code error has words), the block kept above the keys runs from the box to the end of the
+     note, "Wrong email?" included; if it cannot all fit, the box wins, because it is where she is typing. */
+  function keysHeight() {
+    var vv = window.visualViewport;
+    return vv ? Math.max(0, Math.round(document.documentElement.clientHeight - vv.height)) : 0;
+  }
   function fitAboveKeys() {
     var vv = window.visualViewport, ov = document.getElementById('llAuthOv');
     if (!vv || !ov) return;
     var a = document.activeElement, row = a && a.closest ? a.closest('.ll-email-row') : null;
-    var keys = row && ov.contains(row) && ov.classList.contains('landing')
-      ? Math.max(0, Math.round(document.documentElement.clientHeight - vv.height)) : 0;
+    var keys = row && ov.contains(row) && ov.classList.contains('landing') ? keysHeight() : 0;
     if (keys < 80) { ov.style.paddingBottom = ''; return; }
     ov.style.paddingBottom = keys + 'px';
-    var f = a.closest('form') || a, r = f.getBoundingClientRect();
+    var f = a.closest('form') || a, r = f.getBoundingClientRect(), rTop = r.top, rBottom = r.bottom;
+    var nt = f.classList && f.classList.contains('ll-code-form') ? row.querySelector('.ll-email-note') : null;
+    var said = nt && [nt.querySelector('.ll-mail-status'), nt.querySelector('.ll-code-err')].some(function (x) { return x && x.textContent; });
+    if (said) rBottom = Math.max(rBottom, nt.getBoundingClientRect().bottom);
     var top = vv.offsetTop + 12, bottom = vv.offsetTop + vv.height - 16;
-    if (r.bottom > bottom) ov.scrollTop += Math.min(r.bottom - bottom, r.top - top);
-    else if (r.top < top) ov.scrollTop -= top - r.top;
+    if (rBottom > bottom) ov.scrollTop += Math.min(rBottom - bottom, rTop - top);
+    else if (rTop < top) ov.scrollTop -= top - rTop;
   }
   (function () {
     var vv = window.visualViewport, t = null;
@@ -538,6 +557,10 @@
     /* SEND_LABEL is module-level and used by the markup too: the button label had been hardcoded
        separately from the mode that chose it, so the toggle once read "Sign in with an email code"
        over a button reading "Send link". One variable, so they cannot disagree again. */
+    /* It leaves the mail watch alone (skeptic M-S1, 16 Nov 2026). The undeliverable note says "Check the
+       address", so "Wrong email?" is exactly where she goes next, and dropping what the panel knew here meant
+       the same address sent again inside the minute came back "We already sent an email ... so use that
+       one". Whatever she sends next decides the watch (showEmailSent); until then it draws nowhere. */
     function openForm() { if (cdTimer) { clearInterval(cdTimer); cdTimer = null; } note.textContent = ''; toggle.style.display = 'none'; form.style.display = 'flex'; btn.disabled = false; btn.textContent = SEND_LABEL; input.focus(); input.select(); }
     toggle.onclick = openForm;
 
@@ -565,12 +588,152 @@
         : 'Check your inbox: we just emailed <b>' + escHtml(email) + '</b>.';
     }
 
+    /* ---- did that email actually go? (16 Nov 2026) ----
+       Resend accepting an email is not the email arriving. It accepts one for an address on its
+       suppression list and then never sends it, and a bounce comes after it accepted. A new Gmail
+       address met exactly that: "we just emailed you", three times, and nothing in any folder, Spam
+       included, with no hint that Google or Apple would let her straight in. So when the sender hands
+       back a sendRef, the panel asks the Worker what became of that email a few times while she waits
+       (MAIL_CHECKS, seconds after the send), and stops at the first settled answer or after the last.
+         undeliverable: say so plainly, drop "check your inbox", and point to the other doors.
+         delivered:     say it arrived, and where it may be hiding.
+         anything else: sent, delayed or unknown (a sending-only Resend key, another colo, a timeout)
+                        changes nothing on her screen until about 45 seconds have passed (below).
+       A status answer only ever writes into its own line. It never touches what she has typed, because a
+       code that did arrive must always still work.
+       The line is a polite live region, and it is on the page, empty, from the moment the note is drawn: a
+       screen reader reads out a change to a region it already has, and may skip one that was hidden until
+       the words arrived (skeptic M-S4). So the words go in after the region (fresh: a note just drawn).
+       NO ANSWER YET (round 7). Production's Resend key may only be allowed to send, and then every ask is
+       unknown; an ask can land in another data centre; Resend can still be trying (delayed); an older
+       Worker sends no sendRef; a reload or a second panel inside the minute gets only the cooldown's
+       answer. Each of those left her with "check your inbox" and nothing else, which is the incident. So
+       when nothing is settled about 45 seconds after the email went, the line says, once, that it can take
+       a few minutes and that Google or Apple will let her in now (SLOW_LINE). Never over delivered or
+       undeliverable, which say more; a settled answer that comes later replaces it.
+       It is timed from the send, on the page's own clock (a timer of MAIL_SLOW), not from a step of the
+       asking chain: the chain's steps are each counted from the answer before, and iOS suspends the app
+       while she looks in Mail, so on her return the chain is wherever it stopped. Back 60 seconds after
+       the send, she had the line 37 seconds later, at the chain's 45-second step (round 7, R7M-1). A
+       suspended page runs its overdue timers the moment she is back, so the timer is due at once. A phone
+       that slept (locked, its screen off) can come back with its timers behind the wall clock instead, so
+       any answer that is not settled also brings the line once Date.now() is 45 seconds past the send. It
+       still never draws the line by itself while an ask could contradict it a moment later: with an ask
+       on its way, the line comes with that answer if it is not settled (an ask gives up after
+       MAIL_ASK_GIVE_UP); with none, the chain's next ask is made now instead, and the line comes with it.
+       ABOVE THE KEYS (round 7). The line is under the code box, so under the keys while she waits in the
+       box. A line with words is fitted above the keys with the box (fitAboveKeys). Undeliverable over an
+       EMPTY box lets go of the box instead, so the keys go down and she sees the note and the Google and
+       Apple buttons; a box she has typed into is never let go, and neither is any other line's. */
+    var MAIL_CHECKS = [8000, 20000, 45000, 90000];
+    var MAIL_SLOW = 45000;          // from the send: the next answer that is not settled brings the slow line
+    var MAIL_SLOW_AGAIN = 15000;    // after a cooldown answer: that email went out before it, up to a minute ago
+    var MAIL_ASK_GIVE_UP = 7000;    // an ask that hangs must not hold the line back (the Worker answers inside ~5 s)
+    var SLOW_LINE = 'It can take a few minutes to arrive. You can also continue with Google or Apple now.';
+    var mailWatch = null;   // { email, ref, hasCode, state, slow, timer, t0, due, dueTimer, asking }: the one send this panel is about
+    function stopMailWatch() {
+      if (mailWatch) { if (mailWatch.timer) clearTimeout(mailWatch.timer); if (mailWatch.dueTimer) clearTimeout(mailWatch.dueTimer); }
+      mailWatch = null;
+    }
+    function drawMailStatus(fresh) {
+      var el = note.querySelector('.ll-mail-status'), lead = note.querySelector('.ll-sent-lead'), ask = note.querySelector('.ll-resend-ask');
+      var w = mailWatch, st = w ? w.state : '';
+      var html = st === 'undeliverable'
+        ? 'We couldn’t get that email to <b>' + escHtml(w.email) + '</b>, so ' + (w.hasCode ? 'no code is on its way' : 'it won’t arrive') + '. Check the address, or continue with Google or Apple.'
+        : st === 'delivered'
+          ? 'It’s been delivered. If it isn’t in your inbox, have a look in Spam or Promotions.'
+          : w && w.slow ? SLOW_LINE : '';
+      if (lead) lead.style.display = st === 'undeliverable' ? 'none' : '';   // "check your inbox" is no longer true
+      /* A resend to an address Resend could not reach is not sent either (a suppressed address stays
+         suppressed), and each one spends a code from the address's hourly allowance. "Wrong email?" stays. */
+      if (ask) ask.style.display = st === 'undeliverable' ? 'none' : '';
+      if (!el) return;
+      var put = function () { el.innerHTML = html; el.style.marginTop = html ? '7px' : '0'; if (html) inSight(st); };
+      if (fresh && html) setTimeout(put, 150); else put();
+    }
+    /* Make a line that just got its words visible while she is in the code box (ABOVE THE KEYS). */
+    function inSight(st) {
+      var ci = codeForm.querySelector('input');
+      if (st === 'undeliverable' && ci && document.activeElement === ci && !ci.value && keysHeight() >= 80) ci.blur();
+      else fitAboveKeys();
+    }
+    /* The Worker already knows what became of the email (a cooldown answer carries its settled state): no
+       asking, just say so. */
+    function knownMail(email, state, hasCode) {
+      stopMailWatch();
+      mailWatch = { email: email, ref: '', hasCode: !!hasCode, state: state, slow: false, timer: null };
+    }
+    /* Nothing to ask with (no sendRef: an older Worker, Firebase's own sender, a cooldown answer): only the
+       slow line can come, `after` milliseconds from now, unless something replaces this watch first. */
+    function waitMail(email, hasCode, after) {
+      stopMailWatch();
+      var w = mailWatch = { email: email, ref: '', hasCode: !!hasCode, state: '', slow: false, timer: null };
+      w.timer = setTimeout(function () {
+        if (mailWatch !== w) return;
+        w.timer = null;
+        if (!row.isConnected) { stopMailWatch(); return; }
+        w.slow = true; drawMailStatus();
+      }, after);
+    }
+    function watchMail(email, ref, hasCode) {
+      stopMailWatch();
+      var w = mailWatch = { email: email, ref: ref, hasCode: !!hasCode, state: '', slow: false, timer: null, t0: Date.now(), due: false, dueTimer: null, asking: false }, i = 0;
+      function ask() {
+        w.timer = null;
+        if (mailWatch !== w) return;
+        /* This panel is no longer on screen: stop. That is also how a sign-in stops it, because every
+           sign-in that changes who is signed in redraws the overlay (onAuthStateChanged -> showStatus),
+           which takes this row with it. It used to stop on auth.currentUser as well, which no sign-in
+           ever needed (round-6 mutant: removing it turned nothing red) and which silenced the whole
+           watch for a parent who is already signed in and on this screen ("Could not load your data
+           just now"), the one case where the panel stays up with someone signed in. */
+        if (!row.isConnected) { stopMailWatch(); return; }
+        i++;
+        w.asking = true;
+        var ac = typeof AbortController === 'function' ? new AbortController() : null;
+        var giveUp = ac ? setTimeout(function () { ac.abort(); }, MAIL_ASK_GIVE_UP) : null;
+        fetch('/api/signin-status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref: ref }), signal: ac ? ac.signal : undefined })
+          .then(function (r) { return r.ok ? r.json() : {}; })
+          .catch(function () { return {}; })
+          .then(function (d) {
+            if (giveUp) clearTimeout(giveUp);
+            w.asking = false;
+            if (mailWatch !== w) return;
+            var st = d && d.state;
+            if (st === 'undeliverable' || st === 'delivered') { w.state = st; drawMailStatus(); return; }   // the due timer then does nothing
+            if (!w.slow && (w.due || Date.now() - w.t0 >= MAIL_SLOW)) { w.slow = true; drawMailStatus(); }
+            next();
+          });
+      }
+      function next() {
+        if (mailWatch !== w || i >= MAIL_CHECKS.length) return;
+        w.timer = setTimeout(ask, MAIL_CHECKS[i] - (i ? MAIL_CHECKS[i - 1] : 0));
+      }
+      /* NO ANSWER YET, from the send (above). Never the line on its own here: an answer on its way brings
+         it, and with none on its way the next ask goes now. */
+      w.dueTimer = setTimeout(function () {
+        w.dueTimer = null;
+        if (mailWatch !== w || w.state) return;
+        w.due = true;
+        if (w.asking) return;
+        if (w.timer) clearTimeout(w.timer);
+        ask();
+      }, MAIL_SLOW);
+      next();
+    }
+
     /* ---- the code path: the way in, everywhere ---- */
     var codeForm = row.querySelector('.ll-code-form');
     function sendCode(email) {
       signinTrack('email_code', 'started', 'succeeded');
       return fetch('/api/signin-code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: email }) })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { var er = new Error(d.error || 'send_failed'); er.retryAfter = Number(d.retryAfter) || 0; er.liveCode = d.liveCode === true; er.liveFor = Number(d.liveFor) || 0; throw er; } return d; }); });
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { var er = new Error(d.error || 'send_failed'); er.retryAfter = Number(d.retryAfter) || 0; er.liveCode = d.liveCode === true; er.liveFor = Number(d.liveFor) || 0; throw er; } return d; }); })
+        /* The code email carries the sign-in link too, and on this phone the link opens this app, which
+           needs her address to finish it (maybeFinishEmailLink). Only sendLink kept it, so the link met a
+           bare "Confirm your email" box every time (founder's simulator, 16 Nov 2026). Kept as sendLink
+           keeps it, when the answer says that email has a link: hasLink, or cached (the email this exact
+           address got in the last minute, which every client reads as code and link). */
+        .then(function (d) { if (d && (d.hasLink === true || d.cached === true)) { try { localStorage.setItem('cubby-email-signin', email); } catch (e) {} } return d; });
     }
     /* How long codes are paused, in words. The worker's hourly ceilings say when a slot frees
        (retryAfter, seconds); a pause from the per-IP limiter carries none and lasts about a minute. */
@@ -594,6 +757,16 @@
       try { return typeof isStandaloneApp === 'function' && isStandaloneApp() && typeof isIOSDevice === 'function' && isIOSDevice(); }
       catch (e) { return false; }
     }
+    /* A code that did not work is said in its own line at the top of the note (skeptic M-S2). It used to
+       replace the whole note, which wiped what the panel had learned about the email (an undeliverable note
+       arriving after that had nowhere to go) and took Resend and "Wrong email?" with it, so an expired code
+       left her nothing to tap but the box. */
+    function codeError(m) {
+      var el = note.querySelector('.ll-code-err');
+      if (!el) { note.textContent = m; return; }
+      el.textContent = m; el.style.marginBottom = m ? '6px' : '0';
+      if (m) fitAboveKeys();   // she is in the box with the keys up: the error comes up with it (round 7)
+    }
     /* Reveal the six-digit box and wire it. ONE implementation for one control: two copies of a
        sign-in submit is how the two routes drifted apart in the first place. */
     function showCodeBox(email) {
@@ -602,7 +775,7 @@
       codeForm.onsubmit = function (ev2) {
         ev2.preventDefault();
         var code = (ci.value || '').replace(/\D/g, '');
-        if (code.length !== 6) { note.textContent = 'That code should be six digits.'; ci.focus(); return; }
+        if (code.length !== 6) { codeError('That code should be six digits.'); ci.focus(); return; }
         var cb = codeForm.querySelector('button');
         cb.disabled = true; cb.textContent = 'Signing in…';
         fetch('/api/signin-verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: email, code: code }) })
@@ -627,7 +800,7 @@
                   ? 'There have been a lot of tries for this email, so codes are paused for ' + pauseWords(err.retryAfter) + '. Nothing is wrong with your account. Try again then.'
                   : 'That was a lot of tries in a minute. Wait a moment, then type your code again.')
                 : errText(err, 'Could not finish signing in just now. Mind trying again?');
-            note.textContent = m; ci.select();
+            codeError(m); ci.select();
           });
       };
       return ci;
@@ -663,8 +836,24 @@
       var lead = res.liveCode
         ? 'New codes are paused for ' + pauseWords(res.retryAfter) + ', but the code in your most recent email still works for ' + liveWords(res.liveFor) + '. Type it here.'
         : sentLine(email, res.cached) + how;
-      note.innerHTML = lead
-        + '<div class="ll-resend-row" style="margin-top:8px">Not arrived yet? <button type="button" class="ll-resend" style="' + LINKBTN + '">Resend email</button> &middot; <button type="button" class="ll-changeemail" style="' + LINKBTN + '">Wrong email?</button></div>';
+      /* What became of the email. A sendRef is a new email to ask about. A cooldown answer that carries a
+         settled state is the Worker saying what it already found (a reload, or a second panel, inside the
+         minute). Any other answer for the same address with no sendRef sent no new email of ours (the
+         cooldown, cached or not, or codes paused with her newest still live), so the email being asked about
+         is still the one in question: keep asking, and keep saying what is known. Firebase's own sender
+         (fallback) is a different email by a different road, and a different address is a different email. */
+      if (res.sendRef && !res.liveCode) watchMail(email, String(res.sendRef), hasCode);
+      else if (res.state === 'undeliverable' || res.state === 'delivered') knownMail(email, res.state, hasCode);
+      else if (!(mailWatch && mailWatch.email === email && !res.fallback)) stopMailWatch();
+      /* Nothing to ask about and nothing known (round 7, NO ANSWER YET): the slow line, in time. A cooldown
+         answer (cached) is about an email that went out before it, so its wait is shorter. Not when codes are
+         paused and her newest code still works: that email went long ago, and the lead says so. */
+      if (!mailWatch && !res.liveCode) waitMail(email, hasCode, res.cached ? MAIL_SLOW_AGAIN : MAIL_SLOW);
+      note.innerHTML = '<div class="ll-code-err" role="alert"></div>'
+        + '<span class="ll-sent-lead">' + lead + '</span>'
+        + '<div class="ll-mail-status" role="status" aria-live="polite" style="margin-top:0;color:var(--ink,#2C2521)"></div>'
+        + '<div class="ll-resend-row" style="margin-top:8px"><span class="ll-resend-ask">Not arrived yet? <button type="button" class="ll-resend" style="' + LINKBTN + '">Resend email</button> &middot; </span><button type="button" class="ll-changeemail" style="' + LINKBTN + '">Wrong email?</button></div>';
+      drawMailStatus(true);
       if (hasCode) showCodeBox(email).focus(); else codeForm.style.display = 'none';
       var rb = note.querySelector('.ll-resend');
       note.querySelector('.ll-changeemail').onclick = function () { codeForm.style.display = 'none'; input.value = email; openForm(); }; // fix a typo or use a different address
@@ -712,18 +901,21 @@
         .catch(function (err) { btn.disabled = false; btn.textContent = SEND_LABEL; note.textContent = errText(err, 'Could not send that just now. Mind trying again?'); });
     };
   }
-  function maybeFinishEmailLink() {
+  function maybeFinishEmailLink(notKept) {
     try {
       if (!auth.isSignInWithEmailLink(window.location.href)) return;
     } catch (e) { return; }
-    var email = null;
-    try { email = localStorage.getItem('cubby-email-signin'); } catch (e) {}
+    var email = null, kept = false;
+    if (!notKept) { try { email = localStorage.getItem('cubby-email-signin'); kept = !!email; } catch (e) {} }
     if (!email) email = window.prompt('Confirm your email to finish signing in');
     /* This used to `return` in silence. The key is missing whenever the link is opened in a DIFFERENT
        storage container from the one that asked for it — which on iOS is every time, because Mail opens
        Safari and the request was made in the home-screen app. So the person is shown a bare prompt with
        no context, dismisses it, and lands on a sign-in screen that says nothing at all. */
-    if (!email) { showSignIn('To finish signing in, we need the email address you asked for the link with.'); return; }
+    /* As a note (window.LL.signInNote), not a message of the moment: this runs at boot, before the first
+       auth answer, and that answer (signed out) redraws the screen with showSignIn(''), which wiped the
+       line a moment after it appeared. She saw a plain sign-in screen (test/native-signin-link.test.js S1). */
+    if (!email) { window.LL.signInNote('To finish signing in, we need the email address you asked for the link with.'); return; }
     auth.signInWithEmailLink(email.trim(), window.location.href)
       .then(function (res) {
         try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
@@ -733,8 +925,40 @@
         }
       })
       .catch(function (err) {
+        var code = (err && err.code) || '';
+        /* The address kept on this phone is not this link's: she asked for a code here for one address
+           and opened a link asked for with another. Forgotten, and she is asked once, as if nothing had
+           been kept; it used to end on "doesn't look right" with no box to fix it (test K). */
+        if (kept && code === 'auth/invalid-email') {
+          try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
+          maybeFinishEmailLink(true);
+          return;
+        }
         signinTrack('email_link', 'verified', 'failed', err);
-        showSignIn(errText(err, 'That sign-in didn’t finish. Send yourself a fresh link and try once more.'));
+        /* A used or expired code never works, so it comes off the address, or every later load of this
+           page (a join's reload, Try again) runs it again over whatever she is doing then (test X). */
+        var dead = code === 'auth/invalid-action-code' || code === 'auth/expired-action-code';
+        if (dead) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+        /* Who is signed in is known only from the first auth answer, which on a phone can come before or
+           after this one. Signed in (a link she had already used, tapped again after iOS closed the app),
+           she stays on her app with a short note; the sign-in screen used to come down over it and stay
+           (test D). Signed out, the sign-in screen says what went wrong, drawn after that answer's own
+           plain one, so it is not wiped. */
+        var answered = false, off = auth.onAuthStateChanged(function (user) {
+          if (answered) return; answered = true;
+          if (off) off();
+          if (user) {
+            var said = dead ? 'That sign-in link was already used. You’re still signed in.' : 'That sign-in didn’t finish. You’re still signed in.';
+            // Her app is still behind "Setting things up…" for a moment, and that cover hides toasts.
+            (function note(tries) {
+              if (document.getElementById('llAuthOv') && tries < 40) { setTimeout(function () { note(tries + 1); }, 250); return; }
+              try { if (window.toast) window.toast(said, { ms: 4000 }); } catch (e) {}
+            })(0);
+            return;
+          }
+          showSignIn(errText(err, 'That sign-in didn’t finish. Send yourself a fresh link and try once more.'));
+        });
+        if (answered && off) off();
       });
   }
 
@@ -1043,6 +1267,8 @@
     // (confirmLogout promises "your data stays safely synced").
     if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; try { await pushNow(); } catch (e) {} }
     teardown(); auth.signOut();
+    // The address kept for her sign-in link (sendCode, sendLink) goes with her: a shared phone keeps nothing of hers.
+    try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
   };
 
   function teardown() {
@@ -1080,6 +1306,16 @@
     if (configUnsub) { try { configUnsub(); } catch (e) {} configUnsub = null; }
     if (avatarClaimT) { clearTimeout(avatarClaimT); avatarClaimT = null; } // never claim a bear into the account being left
     window.LL.memberEmails = {}; memberEmailsMigrated = false; ownEmailWritten = false;
+    /* What this page knew about her family (set from the household snapshot, startSync) and about her own
+       sign-in (an invite still to offer her, a join just made, her first run) goes with her, back to how a
+       fresh page starts: unknown until the next account's own snapshot and sign-in say. Left behind, the next
+       account's feedback was stamped with the previous family's id, its family sheet listed that family's
+       people, invites and Pro, an invite meant for her could be offered to the next account, and that account's
+       own first run was skipped (test/stale-family-memory-emulator.test.js). */
+    ['householdId', 'members', 'memberInfo', 'formerMemberInfo', 'hhPending', 'hhPendingLinks', 'pro', 'role',
+      'pendingInvite', 'pendingInviteQueue', 'justJoined', 'needsIdentity']
+      .forEach(function (k) { delete window.LL[k]; });
+    firstRunShown = false;
     hhRef = eventsRef = photosRef = notesRef = null;
     // The next account starts unhydrated with no baseline, or this account's blob would be the
     // thing the next one's first push is diffed against.
@@ -1403,6 +1639,9 @@
     // Kept-after-loss memories ride this same read (no extra fetch), and this await sits BEFORE
     // startSync/booted — so renderLossHolding and the look-back see them on the very first paint.
     applyPregArchive(user.uid, snap.exists ? snap.data() : null);
+    // Feed, pump and visit reminders are chosen per account: a device that has not chosen takes the
+    // account's answer from this same read (app/index.html cubbyAdoptRemindPrefs).
+    try { if (snap.exists && window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(snap.data().push || null); } catch (e) {}
     if (snap.exists && snap.data().householdId) {
       var curHid = snap.data().householdId;
       // If a DIFFERENT pending invite also exists for this email, stash it so we can surface it
@@ -2376,10 +2615,19 @@
     for (var k in ol) { if (Object.prototype.hasOwnProperty.call(ol, k) && ol[k] && ol[k].token === token) return k; }
     return token;
   }
+  /* An invite step started for one family can answer after she has left it (signed out, or another account's
+     family attached in this tab): its answer belongs to nobody on this page now. So each async invite step
+     captures the family it was started for (attached = hhRef), writes only to that one, and drops what comes
+     back once hhRef is no longer it. Without this a late answer put her link token into the next account's
+     memory, tried her invite for her family as the next account, and filed her invitee as that account's last
+     invite
+     (test/stale-family-memory-emulator.test.js, L). */
+  function leftSince(attached) { return !attached || attached !== hhRef; }
   window.LL.createInviteLink = async function (opts) {
     opts = opts || {};
     var u = auth.currentUser;
     if (!u || !hhRef || window.LL.role !== 'owner') return null;
+    var attached = hhRef;
     var token = newInviteToken();
     var linkDoc = {
       householdId: window.LL.householdId,
@@ -2410,10 +2658,11 @@
     var rowId = newLinkRowId();
     try {
       var b = db.batch();
-      b.set(hhRef.collection('ownerLinks').doc(rowId), { token: token, at: row.at, expiresAt: row.expiresAt });
+      b.set(attached.collection('ownerLinks').doc(rowId), { token: token, at: row.at, expiresAt: row.expiresAt });
       b.set(db.collection('inviteLinks').doc(token), Object.assign({ rowId: rowId }, linkDoc));
-      b.update(hhRef, new firebase.firestore.FieldPath('pendingLinks', rowId), row);
+      b.update(attached, new firebase.firestore.FieldPath('pendingLinks', rowId), row);
       await b.commit();
+      if (leftSince(attached)) return null; // made, in her family; this page is somebody else's now
       window.LL.ownerLinks[rowId] = { token: token, at: row.at, expiresAt: row.expiresAt };
       // The rules have ownerLinks now. If this session's listener was refused under the ones before,
       // attach it now, so the tidy moves the rows made the old way without a relaunch.
@@ -2427,7 +2676,8 @@
          AND a refused read of ownerLinks. A refusal under rules that do have it is some other
          problem, and the old shape would put the token back where every member can read it. */
       var older = false;
-      try { await hhRef.collection('ownerLinks').limit(1).get(); } catch (e2) { older = !!e2 && e2.code === 'permission-denied'; }
+      try { await attached.collection('ownerLinks').limit(1).get(); } catch (e2) { older = !!e2 && e2.code === 'permission-denied'; }
+      if (leftSince(attached)) return null;
       if (!older) { console.warn('createInviteLink', e); return null; }
       if (!ownerLinksDenied) { ownerLinksDenied = true; ownerLinksDeniedAt = Date.now(); }
       rowId = '';
@@ -2436,10 +2686,12 @@
       try {
         await db.collection('inviteLinks').doc(token).set(linkDoc);
       } catch (e) { console.warn('createInviteLink', e); return null; }
+      if (leftSince(attached)) return null;
       try {
-        await hhRef.update(new firebase.firestore.FieldPath('pendingLinks', token), row);
+        await attached.update(new firebase.firestore.FieldPath('pendingLinks', token), row);
       } catch (e) { /* the link still works; only the owner's list of it is poorer */ }
     }
+    if (leftSince(attached)) return null;
     return { token: token, rowId: rowId || token, url: location.origin + '/app/?join=' + token, hours: INVITE_LINK_HOURS };
   };
   /* Read a token WITHOUT joining. Returns null for anything a person should not walk through:
@@ -3099,11 +3351,15 @@
     if (replayHold && !Object.keys(replayHold).length) replayHold = null;
     function outboxBack() { if (outbox && !replayEv && !replayHold && hhHydrated) { outbox = null; dropOutbox(user.uid, hid); } }
 
+    var attached = hhRef; // this call's family: a fresh reference every time, even for the same family
     function maybeBoot(force) {
       // Always need the app blob (babies/settings) to render a meaningful home. Normally also wait
       // for the first events snapshot so the activity is complete on first paint — but `force` (the
       // boot failsafe below) skips that wait so a slow/hanging events query can never pin the loader.
-      if (booted || !gotApp || (!gotEvents && !force)) return;
+      // Never for a family she has since signed out of: the failsafe timer outlives teardown, and run
+      // after it, it hid the sign-in screen and marked the app booted, so her next sign-in on this page
+      // never drew her family and the loader turned for good (tools/usage_tracker_check.js S21 part c).
+      if (booted || !gotApp || (!gotEvents && !force) || hhRef !== attached) return;
       if (!state.timers) state.timers = {}; // timers come from the cloud app blob
       if (prefs.theme) state.settings.theme = prefs.theme;
       state.activeBabyId = prefs.activeBabyId || (state.babies[0] && state.babies[0].id) || null;
@@ -4582,12 +4838,13 @@
      list, so it goes second and its failure cannot leave a live link behind. */
   async function cancelInviteLink(rowKey) {
     if (!rowKey || !hhRef) return;
+    var attached = hhRef;
     // Lane B, D1: the row key opens nothing; the token is the owner-only copy (or the key itself, for
     // a row written before row ids). If this device has not loaded it yet, ask the server once.
     var token = linkTokenFor(rowKey), copyGone = false;
     if (!token && isLinkRowId(rowKey)) {
       try {
-        var os = await hhRef.collection('ownerLinks').doc(rowKey).get();
+        var os = await attached.collection('ownerLinks').doc(rowKey).get();
         token = (os.exists && (os.data() || {}).token) || '';
         copyGone = !os.exists && !os.metadata.fromCache;
       } catch (e) {}
@@ -4597,9 +4854,11 @@
        the link first, and the tidy drops a copy with its link or after the link is used. So this row
        points at nothing that still opens a door (an interrupted removal can leave one behind), and
        clearing it strands nothing. Without this it would sit on her list for good. */
+    if (leftSince(attached)) return;
     if (!token && copyGone) {
-      try { await hhRef.update(new firebase.firestore.FieldPath('pendingLinks', rowKey), firebase.firestore.FieldValue.delete()); }
-      catch (e) { try { if (window.toast) window.toast('Could not cancel that link just now. Try again in a moment.'); } catch (e2) {} return; }
+      try { await attached.update(new firebase.firestore.FieldPath('pendingLinks', rowKey), firebase.firestore.FieldValue.delete()); }
+      catch (e) { if (leftSince(attached)) return; try { if (window.toast) window.toast('Could not cancel that link just now. Try again in a moment.'); } catch (e2) {} return; }
+      if (leftSince(attached)) return;
       try { if (window.toast) window.toast('That link was already gone, so it has been tidied away.'); } catch (e) {}
       reopenFamily();
       return;
@@ -4612,9 +4871,11 @@
       return;
     }
     try { await db.collection('inviteLinks').doc(token).delete(); }
-    catch (e) { try { if (window.toast) window.toast('Could not cancel that link'); } catch (e2) {} return; }
-    try { await hhRef.update(new firebase.firestore.FieldPath('pendingLinks', rowKey), firebase.firestore.FieldValue.delete()); } catch (e) {}
-    if (isLinkRowId(rowKey)) { try { await hhRef.collection('ownerLinks').doc(rowKey).delete(); } catch (e) {} }
+    catch (e) { if (leftSince(attached)) return; try { if (window.toast) window.toast('Could not cancel that link'); } catch (e2) {} return; }
+    // The link is closed; its row and copy are tidied in the family it was in, wherever this page is now.
+    try { await attached.update(new firebase.firestore.FieldPath('pendingLinks', rowKey), firebase.firestore.FieldValue.delete()); } catch (e) {}
+    if (isLinkRowId(rowKey)) { try { await attached.collection('ownerLinks').doc(rowKey).delete(); } catch (e) {} }
+    if (leftSince(attached)) return;
     try { if (window.toast) window.toast('Link cancelled'); } catch (e) {}
     reopenFamily();
   }
@@ -4623,7 +4884,7 @@
      when she closes it. The endpoint verifies her ID token AND that she owns the household the link
      points at, so this cannot become a relay for sending Cubby-branded mail to strangers. */
   window.LL.sendInviteEmail = async function (token, email) {
-    var u = auth.currentUser;
+    var u = auth.currentUser, attached = hhRef;
     if (!u || !token || !email) return { error: 'bad_request' };
     var idToken;
     try { idToken = await u.getIdToken(); } catch (e) { return { error: 'unauthorized' }; }
@@ -4636,13 +4897,14 @@
       out = await r.json().catch(function () { return {}; });
     } catch (e) { return { error: 'network' }; }
     if (!r.ok || !out.ok) return { error: (out && out.error) || 'failed' };
+    if (leftSince(attached)) return { ok: true }; // sent; whose row it was is not this page's to mark now
     // Record who it went to, so the pending row can say so instead of just "waiting". On the row,
     // which is keyed by its row id now (lane B, D1), or by the token for a row written before.
     // Only onto a row that is there: a field path write to a missing row would make one, keyed by
     // the token, which is exactly what every member must not be able to read.
     var rk = linkRowFor(token);
     if (Object.prototype.hasOwnProperty.call(window.LL.hhPendingLinks || {}, rk)) {
-      try { await hhRef.update(new firebase.firestore.FieldPath('pendingLinks', rk, 'sentTo'), String(email).trim().toLowerCase()); } catch (e) {}
+      try { await attached.update(new firebase.firestore.FieldPath('pendingLinks', rk, 'sentTo'), String(email).trim().toLowerCase()); } catch (e) {}
     }
     return { ok: true };
   };
@@ -4691,11 +4953,12 @@
   // Ask the server about each of this family's own invites. Offline, refused, or any doubt: the row
   // stays as it is drawn. Only a definite "not there" from the server turns a row to "Not joined yet".
   function checkPendingInvites(emails) {
-    var hid = window.LL.householdId; if (!hid) return;
+    var hid = window.LL.householdId, attached = hhRef; if (!hid) return;
     (emails || []).forEach(function (em) {
       var pv = (window.LL.hhPending || {})[em] || {};
       if (pv.perFamily !== true) return;
       familyInviteRef(em, hid).get({ source: 'server' }).then(function (snap) {
+        if (leftSince(attached)) return;
         var gone = !snap.exists, k = hid + '|' + em;
         if ((inviteGone[k] === true) === gone) return;
         if (gone) inviteGone[k] = true; else delete inviteGone[k];
@@ -4705,18 +4968,20 @@
   }
   // "Invite again": the same invite, made again through the one path that makes invites.
   function inviteAgain(em, btn) {
-    var pv = (window.LL.hhPending || {})[em] || {};
+    var pv = (window.LL.hhPending || {})[em] || {}, attached = hhRef;
     if (btn) { btn.disabled = true; btn.textContent = 'Creating…'; }
     var settle = function (text) {
       redrawPendingRow(em);
       try { window.toast && window.toast(text); } catch (e) {}
     };
     createEmailInvite({ email: em, name: pv.name || '', rel: pv.relationship || '', role: pv.role || 'caregiver' }).then(function (kind) {
+      if (leftSince(attached)) return;
       if (kind === 'withdrawn') { redrawPendingRow(em); return; }
       // The mirror row was rewritten by createEmailInvite; keep the local copy in step for the redraw.
       if (window.LL.hhPending) window.LL.hhPending[em] = Object.assign({}, pv, { perFamily: kind === 'family' });
       settle('Invite ready for ' + em + '.');
     }, function (e) {
+      if (leftSince(attached)) return;
       if (btn) { btn.disabled = false; btn.textContent = 'Invite again'; }
       try {
         window.toast && window.toast((e && e.code === 'permission-denied')
@@ -4732,9 +4997,10 @@
   // her household. Both doors are closed, because an older build may have written the other one.
   function cancelInvite(email) {
     if (!email || !hhRef) return;
-    var hid = window.LL.householdId;
+    var hid = window.LL.householdId, attached = hhRef;
     function tidy(text) {
-      try { hhRef.update(new firebase.firestore.FieldPath('pendingInvites', email), firebase.firestore.FieldValue.delete()).catch(function () {}); } catch (e) {}
+      if (leftSince(attached)) return;
+      try { attached.update(new firebase.firestore.FieldPath('pendingInvites', email), firebase.firestore.FieldValue.delete()).catch(function () {}); } catch (e) {}
       if (window.LL.hhPending) delete window.LL.hhPending[email];
       delete inviteGone[goneKey(email)];
       if (getLastInvite() === email) setLastInvite('');
@@ -4757,6 +5023,7 @@
       var settled = function (p) { return p.then(function () { return null; }, function (e) { return e || { code: 'unknown' }; }); };
       Promise.all([settled(familyInviteRef(email, hid).delete()), settled(db.collection('invites').doc(email).delete())]).then(function (r) {
         if (done) return; done = true; clearTimeout(t);
+        if (leftSince(attached)) return;
         if (!r[0] || !r[1]) { tidy('Invite cancelled.'); return; }
         // Both refused: under the rules live before this change the per-family delete always is, and
         // a refused address-keyed delete almost always means that invite is already gone (used, or
@@ -5171,8 +5438,9 @@
     var msg = document.getElementById('llInvMsg');
     if (!email || email.indexOf('@') < 1) { msg.textContent = 'Please enter a valid email.'; return; }
     var btn = document.getElementById('llInvBtn'); btn.disabled = true; btn.textContent = 'Creating…';
-    var done = false;
+    var done = false, attached = hhRef;
     function showReady() {
+      if (leftSince(attached)) return; // her invite's answer, and her last-invite address, are not the next account's
       // One message, used by every route out of here. It used to be composed twice, and only the
       // mailto: copy carried the "sign in with this address" line that makes the invite work at all.
       setLastInvite(email);
@@ -5202,6 +5470,7 @@
       if (done) return; done = true; clearTimeout(t); showReady();
     }).catch(function (e) {
         if (done) return; done = true; clearTimeout(t);
+        if (leftSince(attached)) return;
         /* Refused. With one invite per family this is no longer another family holding the address;
            it is the rules saying no to this owner (an address nobody proved, say). Saying more would
            tell anyone with a Cubby who else has invited an address, so the copy names the way
@@ -5242,7 +5511,7 @@
     });
   }
   function createEmailInvite(o) {
-    var hid = window.LL.householdId;
+    var hid = window.LL.householdId, attached = hhRef, byUid = auth.currentUser && auth.currentUser.uid;
     var mySeq = ++inviteSeq;
     var invDoc = {
       householdId: hid, role: o.role === 'owner' ? 'owner' : 'caregiver',
@@ -5264,10 +5533,10 @@
        who was never invited. */
     var pendingRow = new firebase.firestore.FieldPath('pendingInvites', o.email);
     try {
-      if (hhRef) hhRef.update(pendingRow, { name: invDoc.name, relationship: invDoc.relationship, role: invDoc.role, at: Date.now() }).catch(function () {});
+      if (attached) attached.update(pendingRow, { name: invDoc.name, relationship: invDoc.relationship, role: invDoc.role, at: Date.now() }).catch(function () {});
     } catch (e) {}
     var dropRow = function () {
-      try { if (hhRef) hhRef.update(pendingRow, firebase.firestore.FieldValue.delete()).catch(function () {}); } catch (e2) {}
+      try { if (attached) attached.update(pendingRow, firebase.firestore.FieldValue.delete()).catch(function () {}); } catch (e2) {}
     };
     var legacy = function () {
       return db.collection('invites').doc(o.email).set(invDoc).then(function () { delete inviteGone[hid + '|' + o.email]; return 'legacy'; }, function (e2) {
@@ -5277,6 +5546,10 @@
       });
     };
     return familyInvitesAllowed(o.email, hid).then(function (allowed) {
+      /* She left the family before the rules answered: nothing more is made for it from this page. Its mirror
+         row, queued above, comes off again only if she is the one signed in now (back in, say); nobody else on
+         this page writes to her family. */
+      if (leftSince(attached)) { if (byUid && auth.currentUser && auth.currentUser.uid === byUid) dropRow(); return 'withdrawn'; }
       /* Cancelled while Cubby was still asking which invite to write (a slow connection): her Cancel
          had nothing to delete yet, so writing it now would leave a live invite she has withdrawn. */
       if ((inviteCancelled[hid + '|' + o.email] || 0) > mySeq) return 'withdrawn';
@@ -5289,7 +5562,7 @@
         var withdrawn = (inviteCancelled[hid + '|' + o.email] || 0) > mySeq;
         var listed = !!(window.LL.hhPending && window.LL.hhPending[o.email]);
         if (!withdrawn && listed) {
-          try { if (hhRef) hhRef.update(new firebase.firestore.FieldPath('pendingInvites', o.email, 'perFamily'), true).catch(function () {}); } catch (e) {}
+          try { if (!leftSince(attached)) attached.update(new firebase.firestore.FieldPath('pendingInvites', o.email, 'perFamily'), true).catch(function () {}); } catch (e) {}
         }
         delete inviteGone[hid + '|' + o.email];
         return 'family';
