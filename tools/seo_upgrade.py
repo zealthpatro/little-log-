@@ -246,12 +246,12 @@ def _patch(html, slug, title, age, theme, keywords):
             flags=re.S
         )
 
-    # 6. UTM on CTA /app/ link
-    utm = f'utm_source=article&utm_medium=organic&utm_campaign={slug}'
-    if utm not in html:
+    # 6. Placement tag on CTA /app/ link (cta=, never utm_*: that is for links from outside)
+    cta = f'cta=article.{slug}'
+    if cta not in html:
         html = re.sub(
             r'href="/app/"',
-            f'href="/app/?{utm}"',
+            f'href="/app/?{cta}"',
             html
         )
 
