@@ -494,15 +494,15 @@ const STAGES = [
   ['the plan\'s pattern drifts', 'the plan\'s never-instrumented pattern is core.mjs\'s', [[P, "|blood|archive|private'", "|blood|archive'"]]],
   ['an event named mood.logged', 'no linked event name matches the never-instrumented pattern', [[C, "  'install.prompted': {", "  'mood.logged': { anon: false, props: { action: e('logged') } },\n  'install.prompted': {"],
     [P, '    - name: install.prompted\n', '    - name: mood.logged\n      source: new\n      before_sign_in: false\n      properties:\n        - { name: action, type: string, enum: [logged] }\n\n    - name: install.prompted\n'],
-    [P, '11 of the 16 linked', '12 of the 17 linked']]],
+    [P, '15 of the 20 linked', '16 of the 21 linked']]],
   ['a push kind named mood', 'no linked property value matches the never-instrumented pattern', [[C, "'team_note', 'other'];", "'team_note', 'mood', 'other'];"],
-    [P, 'enum: [medicine, feed, sleep, appointment, vaccine, feature, marketing, team_note, other]', 'enum: [medicine, feed, sleep, appointment, vaccine, feature, marketing, team_note, mood, other]']]],
+    [P, 'enum: [medicine, feed, pump, sleep, appointment, vaccine, feature, marketing, team_note, other]', 'enum: [medicine, feed, pump, sleep, appointment, vaccine, feature, marketing, team_note, mood, other]']]],
   // 4. loss
   ['a loss event in the linked plan', 'no event measures a pregnancy loss', [[P, '    - name: nudge.acted\n', '    - name: pregnancy.ended\n      source: derived\n      before_sign_in: false\n      properties: []\n\n    - name: nudge.acted\n']]],
   ['a loss event in core.mjs', 'no event measures a pregnancy loss', [[C, "  'install.prompted': {", "  'loss.recorded': { anon: false, props: {} },\n  'install.prompted': {"]]],
   ['a loss event in the household plan', 'no event measures a pregnancy loss', [[P, '  - name: pro.waitlist_joined\n', '  - name: pregnancy.ended\n    source: derived\n    properties: []\n\n  - name: pro.waitlist_joined\n']]],
   ['a loss value in a push kind (miscarriage_followup), outside the never pattern', 'no linked property value names a loss', [[C, "'team_note', 'other'];", "'team_note', 'miscarriage_followup', 'other'];"],
-    [P, 'enum: [medicine, feed, sleep, appointment, vaccine, feature, marketing, team_note, other]', 'enum: [medicine, feed, sleep, appointment, vaccine, feature, marketing, team_note, miscarriage_followup, other]']]],
+    [P, 'enum: [medicine, feed, pump, sleep, appointment, vaccine, feature, marketing, team_note, other]', 'enum: [medicine, feed, pump, sleep, appointment, vaccine, feature, marketing, team_note, miscarriage_followup, other]']]],
   // 9. the phone's copy
   ['app/usage-allowlist.js hand-edited', 'app/usage-allowlist.js is exactly what core.mjs generates', [[A, '"ios_instructions"', '"ios_instruction"']]],
   // 10. journey keys
@@ -519,10 +519,10 @@ const STAGES = [
   ['rule 1 stops saying families are not measured', 'while families are not measured, the plan says so', [[P, '#      FAMILIES ARE NOT MEASURED until the last step of phase 3', '#      Families are measured from phase 2']]],
   ['the privacy label goes back to Not Linked', 'the plan\'s privacy_label declares Usage Data linked', [[P, '{ data: "Usage Data: Product Interaction", linked: true,', '{ data: "Usage Data: Product Interaction", linked: false,']]],
   // 5. counts
-  ['the linked count is wrong', 'its header states the true linked counts', [[P, '11 of the 16 linked', '11 of the 15 linked']]],
+  ['the linked count is wrong', 'its header states the true linked counts', [[P, '15 of the 20 linked', '15 of the 19 linked']]],
   ['the household count is wrong', 'its header states the true derived and total counts', [[P, '13 of the 19 events here are', '12 of the 19 events here are']]],
   // 1 and 3, kept from version 1
-  ['the funnel allowlist gains a value', 'onboarding.step_reached.step: same values in plan and allowlist', [[F, "step: ['stage_chosen', 'details_entered', 'invite_offered'],", "step: ['stage_chosen', 'details_entered', 'invite_offered', 'x_step'],"]]],
+  ['the funnel allowlist gains a value', 'onboarding.step_reached.step: same values in plan and allowlist', [[F, "step: ['stage_chosen', 'details_entered', 'first_log_offered', 'invite_offered'],", "step: ['stage_chosen', 'details_entered', 'first_log_offered', 'invite_offered', 'x_step'],"]]],
   ['the funnel reader reads mhealth', 'the reader never names mhealth', [[W, 'async function funnelStepTotals(', "const readsHer = 'mhealth';\nasync function funnelStepTotals("]]],
   // 12. the store answers
   ['§4 answers No to usage data again', 'store: the listing §4 never says usage data, diagnostics or a device id is not collected', [[L, 'financial info, sensitive info categories', 'financial info, usage data (no analytics SDK), sensitive info categories']]],
@@ -578,6 +578,11 @@ async function selfTest() {
   const base = stageTree([]);
   const b = await runOn(base.dir);
   fs.rmSync(base.dir, { recursive: true, force: true });
+  /* Each staging is judged by its child's output, so the gate must never end by exiting mid-write (see the end
+     of this file): a queued tail of piped stdout is dropped by an immediate exit. */
+  const EXITS = /process\.exit\(/;
+  if (!EXITS.test(fs.readFileSync(__filename, 'utf8'))) console.log('  ok   the gate ends by exitCode, so a piped run keeps its whole output');
+  else { bad++; console.log('  FAIL the gate calls an immediate exit, which drops the tail of piped output (sections 11 and 12)'); }
   if (b.code === 0) console.log('  ok   an unaltered copy passes, so every red below is the staging\'s');
   else { bad++; console.log('  FAIL an unaltered copy does not pass:\n' + b.out.split('\n').filter((l) => /FAIL|threw/.test(l)).join('\n')); }
 
@@ -587,7 +592,10 @@ async function selfTest() {
     const r = await runOn(t.dir);
     fs.rmSync(t.dir, { recursive: true, force: true });
     const hit = r.out.split('\n').some((l) => l.startsWith('  FAIL ' + expect));
-    return { name, caught: r.code !== 0 && hit, why: r.code === 0 ? 'the gate passed' : 'red, but not for: ' + expect };
+    /* A run whose output stops before its verdict cannot say why it went red; name that, not a wrong reason. */
+    const cut = !/^TRACKING-PLAN: (?:PASS|FAIL)$/m.test(r.out);
+    return { name, caught: r.code !== 0 && hit,
+      why: r.code === 0 ? 'the gate passed' : cut ? 'its output was cut before the verdict line, so its reason cannot be read' : 'red, but not for: ' + expect };
   });
   for (const r of results) {
     if (r.caught) console.log('  ok   caught: ' + r.name);
@@ -608,9 +616,13 @@ async function selfTest() {
   return bad;
 }
 
+/* exitCode, never an immediate exit: stdout to a pipe is written asynchronously once the pipe is full, and
+   an immediate exit drops whatever is still queued. Each self-test staging is run as a child with a pipe,
+   eight at once; on a loaded CI runner (28 Nov 2026, train 202611282300) the tail of a child's output,
+   sections 11 and 12, was lost, and eight stagings read as "red, but not for" their own reason. */
 (async () => {
   let failed = 0;
   if (SELF_TEST) failed += await selfTest();
   failed += await judge();
-  process.exit(failed ? 1 : 0);
-})().catch((e) => { console.error('threw:', e && e.message || e); process.exit(1); });
+  process.exitCode = failed ? 1 : 0;
+})().catch((e) => { console.error('threw:', e && e.message || e); process.exitCode = 1; });

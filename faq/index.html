@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/acq.js"></script>
 <script>/* lifecycle stage (Expecting/Baby): set root class pre-paint, no flash */(function(){try{var K='cubby-stage',p=document.documentElement.getAttribute('data-page-stage'),u=new URLSearchParams(location.search).get('stage'),s=(u==='expecting'||u==='baby')?u:((p==='expecting'||p==='baby')?p:(localStorage.getItem(K)||'baby'));if(u||p)localStorage.setItem(K,s);document.documentElement.classList.add('stage-'+s);}catch(e){document.documentElement.classList.add('stage-baby');}})();</script>
 <title>Cubby FAQ: Setup, Sharing, Vaccines, Pregnancy, Privacy &amp; Pricing</title>
 <meta name="description" content="Answers about Cubby, the calm private baby and pregnancy tracker: installing, logging, sharing with your care circle, vaccines by country, the trying months, the private pregnancy journey, who owns your data, photos, reminders and pricing.">
@@ -75,7 +76,7 @@
 {"@type":"Question","name":"How are vaccine due dates calculated?","acceptedAnswer":{"@type":"Answer","text":"From your baby's date of birth, against the official schedule for the country you pick."}},
 {"@type":"Question","name":"What if my baby is older and behind?","acceptedAnswer":{"@type":"Answer","text":"Cubby shows a an easy catch-up view with confirm-with-your-clinic guidance, never a wall of overdue."}},
 {"@type":"Question","name":"Can I mark a dose as already given?","acceptedAnswer":{"@type":"Answer","text":"Yes. Tick off past doses so the schedule reflects reality."}},
-{"@type":"Question","name":"Does it remind me when a vaccine is due?","acceptedAnswer":{"@type":"Answer","text":"Yes, with due dates and reminders in the app, so a dose isn't forgotten."}},
+{"@type":"Question","name":"Does it remind me when a vaccine is due?","acceptedAnswer":{"@type":"Answer","text":"Cubby shows each due date in the app, but it does not send vaccine reminders. You can add the visits still ahead to your phone's calendar, so your phone can remind you."}},
 {"@type":"Question","name":"What does each vaccine protect against?","acceptedAnswer":{"@type":"Answer","text":"Each item links to plain-language guidance with cited official sources."}},
 {"@type":"Question","name":"Can I keep a record to show the doctor?","acceptedAnswer":{"@type":"Answer","text":"Yes. Your logged doses form a record you can review at appointments."}},
 {"@type":"Question","name":"Is there an India vaccine schedule?","acceptedAnswer":{"@type":"Answer","text":"Yes. Cubby supports the India (IAP/ACVIP) childhood schedule, editable to your paediatrician."}},
@@ -94,11 +95,11 @@
 {"@type":"Question","name":"Can I track head circumference?","acceptedAnswer":{"@type":"Answer","text":"Yes. Head circumference charts on WHO and CDC curves alongside weight and height."}},
 {"@type":"Question","name":"Are there developmental milestones?","acceptedAnswer":{"@type":"Answer","text":"Yes. Gentle, age-aware nudges like around now, lots of babies are working on this, never a pass or fail."}},
 {"@type":"Question","name":"Can I share the growth picture with my doctor?","acceptedAnswer":{"@type":"Answer","text":"Yes. Show the chart at checkups."}},
-{"@type":"Question","name":"Does Cubby remind me about vaccines and medicine?","acceptedAnswer":{"@type":"Answer","text":"Your medicines, vaccine dates and appointments all show in the app, ready the moment you open it. Gentle push reminders can nudge you with the app closed. They are off until you turn them on, and a medicine dose is the only one on by default. You can separately opt in to occasional news about new features or about Pro, capped at five and two a month, and turn either off whenever you like. Quiet hours apply, and we never send feed reminders."}},
+{"@type":"Question","name":"Does Cubby remind me about vaccines and medicine?","acceptedAnswer":{"@type":"Answer","text":"Your medicines, vaccine dates and appointments all show in the app, ready the moment you open it. Gentle medicine reminders can nudge you with the app closed. They are off until you turn them on, and a medicine dose is the only one on by default. You can separately opt in to occasional news about new features or about Pro, capped at five and two a month, and turn either off whenever you like. You can also choose feed and pumping reminders, each off until you turn it on. Cubby does not send vaccine reminders, but you can add upcoming vaccine visits to your phone's calendar. Quiet hours apply."}},
 {"@type":"Question","name":"Are reminders on by default?","acceptedAnswer":{"@type":"Answer","text":"No. They are off until you choose to turn them on."}},
-{"@type":"Question","name":"Will it nag me about feeds?","acceptedAnswer":{"@type":"Answer","text":"Never. Cubby deliberately does not send feed reminders."}},
-{"@type":"Question","name":"Can I set quiet hours?","acceptedAnswer":{"@type":"Answer","text":"Yes. By default nothing is sent between 21:00 and 7:00."}},
-{"@type":"Question","name":"Do reminders work when the app is closed?","acceptedAnswer":{"@type":"Answer","text":"Today Cubby shows what is due the moment you open it. Yes. A nudge with the app closed is off until you turn it on, and a medicine dose is the only one on by default. Anything else, like news about a new feature, is a separate opt in you can withdraw at any time. Quiet hours apply and we never send feed reminders."}},
+{"@type":"Question","name":"Will it nag me about feeds?","acceptedAnswer":{"@type":"Answer","text":"No. Feed reminders are off unless you turn them on. If you do, you choose when, and each one is a single gentle nudge that never repeats."}},
+{"@type":"Question","name":"Can I set quiet hours?","acceptedAnswer":{"@type":"Answer","text":"Yes, in Reminders. They run from 21:00 to 7:00 unless you change them. Tips and news wait until the morning, and medicine reminders still come through unless you turn that off. Feed and pumping reminders are skipped during them unless you let them through."}},
+{"@type":"Question","name":"Do reminders work when the app is closed?","acceptedAnswer":{"@type":"Answer","text":"Yes, once you turn them on. A medicine dose is the only one on by default. Feed and pumping reminders are yours to choose, and news about a new feature is a separate opt in you can withdraw at any time. Cubby plans them two days ahead each time you open it, so open it every day or two to keep them coming. During quiet hours, tips and news wait until the morning, feed and pumping reminders are skipped unless you let them through, and medicine reminders still come through unless you turn that off."}},
 {"@type":"Question","name":"Does Cubby track pregnancy?","acceptedAnswer":{"@type":"Answer","text":"Yes. Week-by-week development, your antenatal schedule, simple health trackers, a kick counter and contraction timer, and a Moments album, becoming your baby tracker on the big day."}},
 {"@type":"Question","name":"Can I start before I know my due date?","acceptedAnswer":{"@type":"Answer","text":"Yes. Enter the first day of your last period and Cubby works out your weeks."}},
 {"@type":"Question","name":"What does the week view show?","acceptedAnswer":{"@type":"Answer","text":"How far along you are, your baby's development and size of, what you may feel, plus quick health check-ins."}},
@@ -155,7 +156,7 @@
 <nav class="nav"><div class="nav-in">
   <a class="nav-brand" href="/"><img src="/icons/logo-96.png?v=09cba32f" srcset="/icons/logo-96.png?v=09cba32f 96w, /icons/logo-192.png?v=09cba32f 192w" sizes="34px" alt="Cubby" width="34" height="34"><b>Cubby</b></a>
   <div class="nav-tabs"><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/pricing/">Pricing</a><details class="nav-about"><summary class="on">About</summary><div class="nav-menu"><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/faq/">FAQ</a></div></details></div>
-  <a class="nav-cta" href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">Start free</a>
+  <a class="nav-cta" href="/app/?cta=faq.nav-start-free">Start free</a>
 </div></nav>
 
 <main class="wrap" style="padding-top:30px">
@@ -163,7 +164,7 @@
   <p class="lede" style="margin-top:6px">Choosing where to keep the story of your baby, or your pregnancy, is a tender decision. These are honest answers for the parent weighing exactly that: how your days are logged, who can see what, how your privacy is protected, and what always stays yours. New here? See <a href="/why/">what Cubby stands for</a>. Can't find your question? In the app, Settings &gt; Family &amp; sharing &gt; Send feedback, and a real person reads every note.</p>
 
   <div class="faq-search"><span class="faq-search-i" aria-hidden="true">🔍</span><input type="search" id="faqQ" placeholder="Search questions, e.g. nanny, India vaccines, offline, private" aria-label="Search the FAQ" autocomplete="off"></div>
-  <p class="faq-none" id="faqNone" hidden>No questions match that yet. Try another word, or <a href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">just start free</a>.</p>
+  <p class="faq-none" id="faqNone" hidden>No questions match that yet. Try another word, or <a href="/app/?cta=faq.nav-start-free">just start free</a>.</p>
 
   <h2>Getting started &amp; installing</h2>
   <dl class="faq">
@@ -176,7 +177,7 @@
     <dt>Which devices and browsers work?</dt>
     <dd>Any modern phone, tablet or computer browser. Your log syncs across all of them.</dd>
     <dt>Do I need to create a password?</dt>
-    <dd>No. Continue with Google, or ask for a one-tap email sign-in link. About ten seconds either way, and no password to remember. <a href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">Start free.</a></dd>
+    <dd>No. Continue with Google, or ask for a one-tap email sign-in link. About ten seconds either way, and no password to remember. <a href="/app/?cta=faq.nav-start-free">Start free.</a></dd>
     <dt>How long does setup take?</dt>
     <dd>Under a minute: choose expecting or baby, add a name and a date, and you're in.</dd>
     <dt>Is there a tutorial, or do I just start?</dt>
@@ -298,7 +299,7 @@
     <dt>Can I mark a dose as already given?</dt>
     <dd>Yes. Tick off past doses so the schedule reflects reality.</dd>
     <dt>Does it remind me when a vaccine is due?</dt>
-    <dd>Yes, with due dates and reminders in the app, so a dose isn't forgotten.</dd>
+    <dd>Cubby shows each due date in the app, but it does not send vaccine reminders. You can add the visits still ahead to your phone's calendar, so your phone can remind you.</dd>
     <dt>What does each vaccine protect against?</dt>
     <dd>Each item links to plain-language guidance with cited official sources.</dd>
     <dt>Can I keep a record to show the doctor?</dt>
@@ -348,15 +349,15 @@
   <h2>Reminders &amp; notifications</h2>
   <dl class="faq">
     <dt>Does Cubby remind me about vaccines and medicine?</dt>
-    <dd>Your medicines, vaccine dates and appointments all show in the app, ready the moment you open it. Gentle push reminders can nudge you with the app closed. They are off until you turn them on, and a medicine dose is the only one on by default. You can separately opt in to occasional news about new features or about Pro, capped at five and two a month, and turn either off whenever you like. Quiet hours apply, and we never send feed reminders.</dd>
+    <dd>Your medicines, vaccine dates and appointments all show in the app, ready the moment you open it. Gentle medicine reminders can nudge you with the app closed. They are off until you turn them on, and a medicine dose is the only one on by default. You can separately opt in to occasional news about new features or about Pro, capped at five and two a month, and turn either off whenever you like. You can also choose feed and pumping reminders, each off until you turn it on. Cubby does not send vaccine reminders, but you can add upcoming vaccine visits to your phone's calendar. Quiet hours apply.</dd>
     <dt>Are reminders on by default?</dt>
     <dd>No. They're off until you choose to turn them on.</dd>
     <dt>Will it nag me about feeds?</dt>
-    <dd>Never. Cubby deliberately doesn't send feed reminders.</dd>
+    <dd>No. Feed reminders are off unless you turn them on. If you do, you choose when, and each one is a single gentle nudge that never repeats.</dd>
     <dt>Can I set quiet hours?</dt>
-    <dd>Yes. By default nothing is sent between 21:00 and 7:00.</dd>
+    <dd>Yes, in Reminders. They run from 21:00 to 7:00 unless you change them. Tips and news wait until the morning, and medicine reminders still come through unless you turn that off. Feed and pumping reminders are skipped during them unless you let them through.</dd>
     <dt>Do reminders work when the app is closed?</dt>
-    <dd>Today Cubby shows what is due the moment you open it. Yes. A nudge with the app closed is off until you turn it on, and a medicine dose is the only one on by default. Anything else, like news about a new feature, is a separate opt in you can withdraw at any time. Quiet hours apply and we never send feed reminders.</dd>
+    <dd>Yes, once you turn them on. A medicine dose is the only one on by default. Feed and pumping reminders are yours to choose, and news about a new feature is a separate opt in you can withdraw at any time. Cubby plans them two days ahead each time you open it, so open it every day or two to keep them coming. During quiet hours, tips and news wait until the morning, feed and pumping reminders are skipped unless you let them through, and medicine reminders still come through unless you turn that off.</dd>
   </dl>
 
   <h2>Pregnancy: the journey</h2>
@@ -479,11 +480,11 @@
     <dd>Settings &gt; Family &amp; sharing &gt; Send feedback. We read every note.</dd>
   </dl>
 
-  <div class="cta" style="margin-top:28px"><h3>Ready to try it?</h3><p>Free to start, private to your family, ready in seconds.</p><a class="btn" href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">Start free</a></div>
+  <div class="cta" style="margin-top:28px"><h3>Ready to try it?</h3><p>Free to start, private to your family, ready in seconds.</p><a class="btn" href="/app/?cta=faq.nav-start-free">Start free</a></div>
 </main>
 
 <footer class="foot">
-  <div class="fl"><a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">Open app</a></div>
+  <div class="fl"><a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?cta=faq.nav-start-free">Open app</a></div>
   Cubby, a warm private baby tracker
   <div class="tiny">Cubby is informational and not a substitute for medical advice. Always follow your doctor and your country's official guidance.</div>
 </footer>

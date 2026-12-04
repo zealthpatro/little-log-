@@ -264,7 +264,7 @@ const pump = (id, tOffset, amount, unit, baby) => ({ id: id, type: 'pump', babyI
     /* Exactly one, and in the log block rather than adrift among the growth cards below it. The
        count of .stat-card as a whole is not the assertion: renderGrowthSection draws its own. */
     ok('exactly one Expressed card', r.n === 1, r.heads);
-    ok('and it sits after the three log cards', r.heads.slice(0, 4).join(',') === 'Feeds,Sleep,Diapers,Expressed', r.heads);
+    ok('and it sits after the three log cards', r.heads.slice(0, 4).join(',') === 'Feeds,Sleep,Nappies,Expressed', r.heads);
     ok('it names the window it covers', /Last 7 days/.test(r.text || ''), r.text);
     ok('it states the sessions and the total', /3 sessions · 240 ml/.test(r.text || ''), r.text);
     // Same rule as above: an absent card must not satisfy an absence check.
@@ -372,7 +372,7 @@ const pump = (id, tOffset, amount, unit, baby) => ({ id: id, type: 'pump', babyI
       return { heads: cards.map((c) => { const h = c.querySelector('h3'); return h ? h.textContent.trim() : ''; }) };
     });
     ok('no Expressed card at all', r.heads.indexOf('Expressed') === -1, r.heads);
-    ok('and the three that belong are still drawn', r.heads.slice(0, 3).join(',') === 'Feeds,Sleep,Diapers', r.heads);
+    ok('and the three that belong are still drawn', r.heads.slice(0, 3).join(',') === 'Feeds,Sleep,Nappies', r.heads);
   }
 
   console.log('\n10. a second save, and a reload');
