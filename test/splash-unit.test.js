@@ -46,6 +46,7 @@ class El {
   appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
   removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  get firstElementChild() { return this.children[0] || null; }
   addEventListener() {}
   setAttribute(k, v) { this.attrs[k] = v; }
   querySelector(sel) {
@@ -83,9 +84,11 @@ function boot(o) {
   const front = new Set(o.front || []);
   const observers = [];
   const hid = [];
+  // Boot's own cover (store-firebase.js showStatus): #llAuthOv.ll-booting, empty. Not a screen.
+  const ov = o.booting ? new El('div') : null; if (ov) ov.classList.add('ll-booting');
   const doc = {
     documentElement: new El('html'), body,
-    getElementById: (id) => (id === 'cubbySplash' ? (sp.parentNode ? sp : null) : null),
+    getElementById: (id) => (id === 'cubbySplash' ? (sp.parentNode ? sp : null) : id === 'llAuthOv' ? ov : null),
     querySelector: (sel) => (sel.split(',').some((x) => front.has(x.trim())) ? {} : null),
     createElement: (t) => new El(t),
     addEventListener() {},
@@ -106,7 +109,7 @@ function boot(o) {
   vm.createContext(win);
   vm.runInContext(SRC, win);
   return {
-    win, sp, line, hid, advance, front,
+    win, sp, line, hid, advance, front, ov,
     mutate: async () => { observers.filter((m) => m.on).forEach((m) => m.cb([])); await flush(); },
     cy: () => parseFloat(sp.props['--sp-cy']), S: () => parseFloat(sp.props['--sp-S']),
   };
@@ -180,6 +183,27 @@ function boot(o) {
     ok('and her line comes back, gently, after the usual 1.2 s', P.line.textContent === 'Setting things up…' && P.line.classList.contains('on'), { text: P.line.textContent, on: P.line.classList.contains('on') });
     await P.advance(3000);
     ok('then the others in turn', P.line.textContent !== 'Setting things up…' && P.line.textContent.length > 0, P.line.textContent);
+  }
+
+  console.log('4. a boot that stalls under its own cover still gets the card (review, 4 Dec)');
+  {
+    // Signed in, users doc read, then the household snapshot never comes (offline mid-boot): store-firebase.js
+    // has put up #llAuthOv.ll-booting, which used to exempt the page from both fail timers for good.
+    const P = boot({ booting: true });
+    await P.advance(29000);
+    ok('(before 30 s) the lines turn, no card', !P.sp.querySelector('.sp-fail') && P.win.cubbyBootSplash.isUp());
+    await P.advance(2000);
+    ok('at 30 s under the boot cover, the card is up: never a splash with nothing to tap', !!P.sp.querySelector('.sp-fail'));
+    // The boot finishes after all: the door or the app takes the cover's place.
+    P.ov.classList.remove('ll-booting'); P.ov.appendChild(new El('div')); await P.mutate(); await P.advance(1000);
+    ok('a boot that lands after the card takes the splash down', !P.win.cubbyBootSplash.isUp() && !P.sp.parentNode, { up: P.win.cubbyBootSplash.isUp() });
+  }
+  {
+    const P = boot({ booting: true });
+    await P.advance(31000);
+    P.win.cubbyBootSplash.done(); await P.advance(1000);       // hideOverlay() calls done() directly
+    P.win.cubbyBootSplash.show('Setting things up…');          // a later join puts the splash back up
+    ok('done() after the card leaves no stale card for a later show()', !P.sp.querySelector('.sp-fail') && P.line.style.display === '', { card: !!P.sp.querySelector('.sp-fail'), display: P.line.style.display });
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed\nSPLASH-UNIT: ' + (fail ? 'FAIL' : 'PASS'));

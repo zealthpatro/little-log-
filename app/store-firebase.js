@@ -1631,6 +1631,9 @@
     if (!cachedHid) return userRef.get();
     userRef.get().then(function (fresh) {
       if (!fresh || (fresh.metadata && fresh.metadata.fromCache)) return;   // offline: the copy is all there is
+      // Still her, before ANYTHING of this answer is used: a slow read can land after she signed out and
+      // someone else signed in on this phone, and her archive or reminder choices must never reach them.
+      if (!auth.currentUser || auth.currentUser.uid !== user.uid) return;
       var d = (fresh.exists && fresh.data()) || {}, c = cached.data() || {};
       if ((d.pregnancyArchiveAt || 0) > (c.pregnancyArchiveAt || 0)) applyPregArchive(user.uid, d);
       // The server's reminder answer too (a device choice still wins; cubbyAdoptRemindPrefs is idempotent).
@@ -1639,7 +1642,8 @@
          or the doc is gone): the copy booted a family that is no longer hers, so open again on the
          server's answer. Once a session per answer, so a stale copy can never loop. */
       var now = d.householdId || 'none';
-      if (now !== cachedHid && auth.currentUser && auth.currentUser.uid === user.uid) {
+      // The access-lost note already tells her why (removed from the family); a reload would wipe it.
+      if (now !== cachedHid && !document.getElementById('ll-access-lost')) {
         var k = 'cubby-hid-moved:' + user.uid;
         try { if (sessionStorage.getItem(k) === now) return; sessionStorage.setItem(k, now); } catch (e) { return; }
         location.reload();

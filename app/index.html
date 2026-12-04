@@ -2076,7 +2076,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     var app=d.getElementById('app');
     return !!(app && app.firstElementChild && !d.getElementById('seo-fallback'));
   }
-  function watch(){ if(mo) return; mo=new MutationObserver(function(){ if(!gone && !failed && painted()) done(); }); mo.observe(de,{childList:true,subtree:true,attributes:true,attributeFilter:['class']}); }
+  function watch(){ if(mo) return; mo=new MutationObserver(function(){ if(!gone && painted()) done(); }); mo.observe(de,{childList:true,subtree:true,attributes:true,attributeFilter:['class']}); }
   function unwatch(){ if(mo){ mo.disconnect(); mo=null; } }
   watch();
 
@@ -2084,7 +2084,9 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   /* One fade, after the first screen has settled: its first renders come in a burst (four or five in
      300 ms after a signed-in boot), so wait for 150 ms without a change, never more than 800 ms. */
   function done(){
-    if(gone) return; gone=true; failed=false; stopLines(); unwatch(); hideNative();
+    if(gone) return; gone=true; stopLines(); unwatch(); hideNative();
+    // A card from fail() goes with the splash, so a later show() never brings it back without its lines.
+    if(failed){ failed=false; var f0=sp.querySelector('.sp-fail'); if(f0) f0.remove(); line.style.display=''; }
     if(test){ remove(); return; }
     sp.style.pointerEvents='none';
     var quietT=null, capT=null, q=new MutationObserver(function(){ clearTimeout(quietT); quietT=setTimeout(fade,150); });
@@ -2122,12 +2124,14 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   window.cubbyBootFail=function(){ if(!gone) fail(); };
   /* Every boot script has run by DOMContentLoaded. If by then nothing has taken the screen, not even the
      boot's own cover, store-firebase.js never got going (lost, or it threw), and nothing else would ever
-     say so. A boot that hangs before DOMContentLoaded gets the same card at 30 s; if the page then
-     finishes after all, showStatus() takes the card down again. */
+     say so. Any boot that has not put a screen up by 30 s gets the same card, including one stalled under
+     its own cover (#llAuthOv.ll-booting: signed in, then the household never answered), which used to be
+     exempt and turned the lines for good. If the page finishes after all, the first screen or showStatus()
+     takes the card down again. */
   d.addEventListener('DOMContentLoaded', function(){ setTimeout(function(){
     if(!gone && !d.getElementById('llAuthOv') && !painted()) fail();
   }, 2500); });
-  setTimeout(function(){ if(!gone && !d.getElementById('llAuthOv') && !painted()) fail(); }, 30000);
+  setTimeout(function(){ if(!gone && !painted()) fail(); }, 30000);
 })();
 </script>
 <div id="app"><!-- Static, crawlable content. The app replaces this on first render(); no-JS crawlers and link previews read it. -->

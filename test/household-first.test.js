@@ -39,12 +39,12 @@ const snap = (d) => ({ exists: !!d, data: () => Object.assign({}, d) });
 
 function phone(o) {
   const server = held(), invites = held(), offers = held(), link = held();
-  const calls = { prompt: 0, reload: 0, preg: [], adopt: [] }, session = new Map();
+  const calls = { prompt: 0, reload: 0, preg: [], adopt: [] }, session = new Map(), shown = new Set();
   const ctx = {
     console: { warn() {}, log() {} }, Object, JSON, Promise,
     window: { LL: { householdId: null }, cubbyAdoptRemindPrefs(sp) { calls.adopt.push(sp && sp.tag); } },
     auth: { currentUser: { uid: 'olive' } },
-    document: { getElementById: () => null },
+    document: { getElementById: (id) => (shown.has(id) ? {} : null) },
     sessionStorage: { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => session.set(k, v) },
     location: { reload() { calls.reload++; } },
     db: { collection: (c) => ({ doc: (id) => ({
@@ -59,7 +59,7 @@ function phone(o) {
   };
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
-  return { ctx, server, invites, offers, link, calls };
+  return { ctx, server, invites, offers, link, calls, shown };
 }
 const USER = { uid: 'olive', email: 'olive@example.test' };
 
@@ -128,6 +128,30 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     const pr = Q.ctx.resolveHousehold(USER);
     Q.server.open(snap({ householdId: 'H3', push: { tag: 'first' } })); await within(pr, 300);
     ok('nothing on this phone: the server\'s answer is offered', Q.calls.adopt[0] === 'first', Q.calls.adopt);
+  }
+  console.log('3d. her slow server read lands after someone else signed in on this phone (review, 4 Dec)');
+  {
+    const P = phone({ cached: { householdId: 'H1', pregnancyArchiveAt: 5, push: { tag: 'olive-copy' } } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    const before = { preg: P.calls.preg.length, adopt: P.calls.adopt.length };
+    P.ctx.auth.currentUser = { uid: 'bea' };                     // Olive signed out, Bea signed in
+    P.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
+    ok('her newer archive is not applied to the next account', P.calls.preg.length === before.preg, P.calls.preg);
+    ok('nor her reminder choices', P.calls.adopt.length === before.adopt, P.calls.adopt);
+    ok('nor does it reload the next account\'s app', P.calls.reload === 0, P.calls.reload);
+    const Q = phone({ cached: { householdId: 'H1' } });
+    await within(Q.ctx.resolveHousehold(USER), 300);
+    Q.ctx.auth.currentUser = null;                               // signed out, nobody in yet
+    Q.server.open(snap({ householdId: 'H1', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
+    ok('signed out: nothing of it is used', Q.calls.preg.indexOf(9) < 0 && Q.calls.adopt.indexOf('olive-server') < 0, Q.calls);
+  }
+  console.log('3e. she has just been told she was removed from the family');
+  {
+    const P = phone({ cached: { householdId: 'H1' } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    P.shown.add('ll-access-lost');
+    P.server.open(snap({ householdId: null })); await settle();
+    ok('the server\'s "no family" does not reload the note away', P.calls.reload === 0, P.calls.reload);
   }
   console.log('4. nothing on this phone yet: the server decides, as before');
   {
