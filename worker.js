@@ -1625,6 +1625,7 @@ function _inQuiet(hr, qs, qe){ if(qs==null||qe==null||qs===qe) return false; ret
    category or invent a campaign. The three parent-chosen ones need explicit consent, a timezone, and
    quiet-hours permission, and are at most one per category and baby per tick. */
 const PUSH_CAP = { marketing: 2, feature: 5 };   // per calendar month, per user. critical is uncapped.
+const NO_OFFER_PLAT = 'ios';                      // a token tagged this never hears an offer (see deliverCampaign)
 
 /* The month key is decided in the USER's timezone. Doing it in UTC would roll someone in Auckland
    over on the 31st and someone in Honolulu on the 2nd, and "2 a month" should mean their month.
@@ -1885,6 +1886,17 @@ async function deliverCampaign(base, token, now, camp, uid, userFields) {
 
   if (!campaignConsent(push, camp.cat)) return 'noConsent';
 
+  /* Offers are about Pro, and the iPhone app shows no Pro (App Store 3.1.1; CEO, 5 Dec 2026). The app
+     tags each token with where it lives (push.tokens.<token>.plat: ios, android or web; pushPlat in
+     app/index.html), and an offer skips every token tagged ios. An untagged token still hears it: the
+     iPhone app re-registers its token silently on every launch (native-bridge.js), so it is tagged
+     the next time it opens, but a browser only stores its token when she taps On, so an untagged
+     token is most often a web one that has every right to the offer. Feature news is not about Pro
+     and goes to every token. */
+  const platOf = (tk) => { const f = tokensMap[tk] && tokensMap[tk].mapValue && tokensMap[tk].mapValue.fields; return (f && _fsStr(f.plat)) || ''; };
+  const sendTo = camp.cat === 'marketing' ? tokens.filter((tk) => platOf(tk) !== NO_OFFER_PLAT) : tokens;
+  if (!sendTo.length) return 'platform';
+
   const tz = _fsStr(push.tz);
   // Quiet hours, in their time. Deferred, not dropped, and the cap is NOT consumed: a deferred offer
   // still gets its slot on a later tick rather than being silently spent at 3am.
@@ -1918,7 +1930,7 @@ async function deliverCampaign(base, token, now, camp, uid, userFields) {
   if (limit != null && used >= limit) return 'capped';
 
   let anyOk = false;
-  for (const tk of tokens) {
+  for (const tk of sendTo) {
     const ok = await fetch('https://fcm.googleapis.com/v1/projects/' + FS_PROJECT + '/messages:send', {
       method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
       body: JSON.stringify({ message: { token: tk, notification: { title: camp.title, body: camp.body },
@@ -1947,6 +1959,8 @@ async function deliverCampaign(base, token, now, camp, uid, userFields) {
   return 'sent';
 }
 
+export const __camp = { deliverCampaign: (base, token, now, camp, uid, userFields) => deliverCampaign(base, token, now, camp, uid, userFields) };
+
 /* Fan a campaign out across users, resuming from a cursor so a run that hits the Worker's time limit
    continues on the next tick rather than starting over (and re-reading everyone it already did). */
 async function sendCampaigns(env, base, token, now) {
@@ -1967,7 +1981,7 @@ async function sendCampaigns(env, base, token, now) {
          A feature nudge goes to everyone unless the operator deliberately narrows it. */
       nonPayingOnly: cat === 'marketing' ? true : !!(f.nonPayingOnly && f.nonPayingOnly.booleanValue === true)
     };
-    const stats = { sent: 0, capped: 0, noConsent: 0, failed: 0, quiet: 0, off: 0, already: 0, paying: 0 };
+    const stats = { sent: 0, capped: 0, noConsent: 0, failed: 0, quiet: 0, off: 0, already: 0, paying: 0, platform: 0 };
     let pageToken = _fsStr(f.cursor) || undefined, processed = 0, done = false;
     while (processed < 200) {
       const page = await fsGet(base, token, '/users?pageSize=50' + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''));

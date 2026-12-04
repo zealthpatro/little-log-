@@ -1,0 +1,88 @@
+/* Offers never reach the iPhone app (T76, CEO 5 Dec 2026), proved through the REAL deliverCampaign in
+ * worker.js against a REAL Firestore (the emulator holds each user's pushLedger). FCM is recorded, never
+ * called.
+ *
+ * Offers are about Pro, and the iPhone app shows no Pro (App Store 3.1.1). The app tags each push token
+ * with where it lives (push.tokens.<token>.plat: ios, android or web; pushPlat in app/index.html).
+ *   A. An offer goes to the android and web tokens of a family and never to its iPhone token. A user
+ *      whose only token is the iPhone's is sent nothing, and no cap is spent (her ledger stays empty).
+ *   B. What still goes. Feature news is not about Pro, so it reaches the iPhone token: that proves the
+ *      recorder sees a send to an iPhone token and the ledger read sees a write, so A's absences can be
+ *      trusted. And an untagged token still hears an offer: a browser stores its token only when she
+ *      taps On, so an untagged token is most often a web one (the iPhone app re-tags on every launch).
+ *
+ *   cd test && npx firebase-tools emulators:exec --only firestore --project demo-cubby 'node campaign-platform-emulator.test.js [<worker.js>]'
+ *
+ * Pass a worker.js (or CAMPAIGN_WORKER) to grade another tree: main before T76, with only its __camp
+ * export added, must go red in A.
+ */
+'use strict';
+const path = require('path');
+const { pathToFileURL } = require('url');
+
+let pass = 0, fail = 0;
+const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '  ' + JSON.stringify(x) : '')); } };
+const done = () => {
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  console.log(fail ? 'CAMPAIGN-PLATFORM-EMU: FAIL' : 'CAMPAIGN-PLATFORM-EMU: PASS');
+  process.exit(fail ? 1 : 0);
+};
+
+const EMU = process.env.FIRESTORE_EMULATOR_HOST;
+if (!EMU) { console.log('  FAIL FIRESTORE_EMULATOR_HOST is not set: this test needs the Firestore emulator'); fail++; done(); }
+const WORKER = path.resolve(process.argv[2] || process.env.CAMPAIGN_WORKER || path.join(__dirname, '..', 'worker.js'));
+const BASE = 'http://' + EMU + '/v1/projects/demo-cubby/databases/(default)/documents';
+const TOKEN = 'owner';   // the emulator's admin credential stands in for the Worker's service account
+
+const realFetch = globalThis.fetch;
+let sent = [];
+globalThis.fetch = async (input, init) => {
+  const url = String(input && input.url ? input.url : input);
+  if (url.startsWith('https://fcm.googleapis.com/')) {
+    const m = JSON.parse(String((init && init.body) || '{}')).message || {};
+    sent.push(m.token);
+    return new Response('{"name":"projects/x/messages/1"}', { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  if (url.startsWith('http://' + EMU + '/')) return realFetch(input, init);
+  throw new Error('unexpected fetch ' + url);
+};
+
+const NOW = Date.UTC(2026, 11, 5, 13, 0, 0);   // 13:00 in her time zone (UTC): no quiet hours
+const tok = (plat) => ({ mapValue: { fields: Object.assign({ ua: { stringValue: 'Mozilla/5.0 (test)' }, at: { integerValue: '1' } }, plat ? { plat: { stringValue: plat } } : {}) } });
+const user = (tokens) => ({ push: { mapValue: { fields: {
+  enabled: { booleanValue: true }, tz: { stringValue: 'UTC' }, quietStart: { integerValue: '21' }, quietEnd: { integerValue: '7' },
+  allow: { mapValue: { fields: { critical: { booleanValue: true }, marketing: { booleanValue: true }, feature: { booleanValue: true } } } },
+  chosen: { mapValue: { fields: { feature: { booleanValue: true } } } },
+  tokens: { mapValue: { fields: tokens } },
+} } } });
+const offer = (id) => ({ id, cat: 'marketing', title: 'Cubby', body: 'An offer', url: '', nonPayingOnly: true });
+const news = (id) => ({ id, cat: 'feature', title: 'Cubby', body: 'New in Cubby', url: '', nonPayingOnly: false });
+const ledger = async (uid) => { const r = await realFetch(BASE + '/pushLedger/' + uid, { headers: { authorization: 'Bearer owner' } }); return r.ok ? (await r.json()).fields : null; };
+
+(async () => {
+  console.log('grading ' + WORKER);
+  const mod = await import(pathToFileURL(WORKER).href);
+  const deliver = mod.__camp && mod.__camp.deliverCampaign;
+  ok('worker.js exports __camp.deliverCampaign', typeof deliver === 'function');
+  if (typeof deliver !== 'function') done();
+  const run = async (camp, uid, tokens) => { sent = []; const why = await deliver(BASE, TOKEN, NOW, camp, uid, user(tokens)); return { why, sent: sent.slice() }; };
+
+  console.log('\nA. an offer never reaches the iPhone app');
+  let r = await run(offer('offer-mixed'), 'u-mixed', { 'tok-ios': tok('ios'), 'tok-web': tok('web'), 'tok-android': tok('android') });
+  ok('a family on all three: the offer goes to android and web', r.why === 'sent' && r.sent.includes('tok-web') && r.sent.includes('tok-android'), r);
+  ok('and never to the iPhone token', !r.sent.includes('tok-ios'), r);
+  r = await run(offer('offer-ios'), 'u-ios', { 'tok-ios': tok('ios') });
+  ok('a user whose only token is the iPhone\'s is sent nothing, and the run says why ("platform")', r.why === 'platform' && r.sent.length === 0, r);
+  ok('and her monthly offer cap is not spent (no ledger written)', (await ledger('u-ios')) === null, await ledger('u-ios'));
+  r = await run(offer('offer-old-ios'), 'u-old-ios', { 'tok-old': tok(''), 'tok-ios': tok('ios') });
+  ok('an untagged token beside an iPhone one: only the untagged one hears the offer', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-old', r);
+
+  console.log('\nB. what still goes: feature news reaches the iPhone, and an offer reaches an untagged token');
+  r = await run(offer('offer-old'), 'u-old', { 'tok-old': tok('') });
+  ok('an untagged token (a browser that stored it before tagging) still hears an offer', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-old', r);
+  r = await run(news('news-ios'), 'u-ios-news', { 'tok-ios': tok('ios') });
+  ok('news to a user whose only token is the iPhone\'s is sent to it', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-ios', r);
+  const led = await ledger('u-ios-news');
+  ok('and her ledger records the send (the cap is spent on a real delivery)', !!(led && led.sends && led.sends.mapValue && led.sends.mapValue.fields && led.sends.mapValue.fields['news-ios']), led);
+  done();
+})().catch((e) => { console.log('  FAIL threw: ' + (e && e.stack || e)); fail++; done(); });

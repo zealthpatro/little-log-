@@ -5,9 +5,11 @@
  *   I. The iPhone app (Capacitor native, platform 'ios'): every tab and the sheets that sell, gate or
  *      mention Pro (Settings, Reminders, the visit summary, Pro itself) carry no Pro word, the Pro sheet
  *      never opens, and spending a PDF try spends nothing.
- *   M. Offers push (CEO, 5 Dec 2026): a phone that said yes to offers on an older build (v402) writes no
- *      on its next launch, and the switch cannot say yes again. The web writes the same staged yes
- *      (its companion). The Worker sends offers to every token on the account, so this write is the guard.
+ *   M. Offers push (CEO, 5 Dec 2026; T76): a phone that said yes to offers on an older build (v402)
+ *      writes no answer about offers at all on its next launch, so her choice on the web stands, and
+ *      the switch cannot write one either. Its token is tagged ios, which is what keeps offers off it
+ *      (deliverCampaign; test/campaign-platform-emulator.test.js). The web and Android write the same
+ *      staged yes and tag their tokens web and android (the companions).
  *   W. The companion, so an absence can be trusted: the SAME sweep on the web and on Android finds Pro on
  *      the surfaces that sell it (the Settings row, the Offers row, the PDF try tag, the sheet). If the
  *      matcher or the surfaces stopped working, these go red instead of section I going quietly green.
@@ -95,7 +97,7 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
   ok('the Pro sheet never opens', ios.sheets.pro === '', ios.sheets.pro);
   ok('a PDF try is not rationed: it is allowed and spends nothing', ios.tasteOk === true && ios.tasteSpent === false, { ok: ios.tasteOk, spent: ios.tasteSpent });
 
-  console.log('\nM. offers push: a phone that said yes on an older build says no in the iPhone app');
+  console.log('\nM. offers push: the iPhone app leaves the account\'s answer alone and tags its token ios');
   const offers = async (platform) => {
     const p = await b.newPage(); p.on('pageerror', (e) => errs.push('offers ' + platform + ': ' + e.message));
     await p.setViewport({ width: 320, height: 760, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -119,15 +121,20 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
       const launch = await storePushToken('tok-staged', false);   // the silent token refresh every launch makes
       setPushAllow('marketing', true);                             // the switch, if anything ever reached it
       await new Promise((x) => setTimeout(x, 300)); closeSheet();
-      return { before, launch, offers: writes.filter((w) => w.push && w.push.allow).map((w) => w.push.allow.marketing) };
+      const allows = writes.filter((w) => w.push && w.push.allow).map((w) => w.push.allow);
+      const plats = writes.filter((w) => w.push && w.push.tokens).map((w) => (w.push.tokens['tok-staged'] || {}).plat);
+      return { before, launch, allows: allows.length, offers: allows.filter((a) => 'marketing' in a).map((a) => a.marketing), plats };
     }, platform);
     await p.close();
     return r;
   };
-  { const ios = await offers('ios'), web = await offers('web');
-    ok('the staged phone said yes to offers before this launch (the staging holds)', ios.before === true && web.before === true, { ios: ios.before, web: web.before });
-    ok('iPhone app: the launch writes the account\'s choices, and they say no to offers', ios.launch === true && ios.offers.length >= 1 && ios.offers.every((v) => v === false), ios);
-    ok('web: the same staged phone writes yes, so the iPhone\'s no is not a write that never says yes (the companion)', web.launch === true && web.offers.length >= 2 && web.offers.every((v) => v === true), web); }
+  { const ios = await offers('ios'), web = await offers('web'), android = await offers('android');
+    ok('the staged phone said yes to offers before this launch (the staging holds)', ios.before === true && web.before === true && android.before === true, { ios: ios.before, web: web.before, android: android.before });
+    ok('iPhone app: the launch and the switch write her choices, and none of them names offers', ios.launch === true && ios.allows >= 2 && ios.offers.length === 0, ios);
+    ok('iPhone app: its token is tagged ios', ios.plats.length >= 1 && ios.plats.every((v) => v === 'ios'), ios.plats);
+    ok('web: the same staged phone writes yes, so the matcher sees an answer about offers (the companion)', web.launch === true && web.offers.length >= 2 && web.offers.every((v) => v === true), web);
+    ok('web: its token is tagged web', web.plats.length >= 1 && web.plats.every((v) => v === 'web'), web.plats);
+    ok('android: offers stay hers to answer, and its token is tagged android', android.launch === true && android.offers.length >= 2 && android.offers.every((v) => v === true) && android.plats.length >= 1 && android.plats.every((v) => v === 'android'), android); }
 
   console.log('\nW. the web and Android keep Pro (the same sweep finds it, so the absence above can be trusted)');
   for (const platform of ['web', 'android']) {
