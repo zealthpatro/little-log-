@@ -52,6 +52,10 @@ const UA = {
   iphoneApp: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
   android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
   mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+  macChrome: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  ipadApp: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',   // the app's web view on an iPad
+  ipadMobile: 'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+  ipod: 'Mozilla/5.0 (iPod touch; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
 };
 const tok = (plat, ua) => ({ mapValue: { fields: Object.assign({ ua: { stringValue: (ua || UA.android).slice(0, 120) }, at: { integerValue: '1' } }, plat ? { plat: { stringValue: plat } } : {}) } });
 const user = (tokens) => ({ push: { mapValue: { fields: {
@@ -85,6 +89,10 @@ const ledger = async (uid) => { const r = await realFetch(BASE + '/pushLedger/' 
   ok('an untagged token stored from an iPhone (a parent who has not opened the app since) is sent nothing', r.why === 'platform' && r.sent.length === 0, r);
   r = await run(offer('offer-lapsed-mac'), 'u-lapsed-mac', { 'tok-iphone-old': tok('', UA.iphoneApp), 'tok-mac': tok('', UA.mac) });
   ok('beside an untagged Mac token: only the Mac hears the offer', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-mac', r);
+  for (const [who, ua] of [['the app on an iPad (its web view reports a Mac)', UA.ipadApp], ['an iPad in mobile mode', UA.ipadMobile], ['an iPod', UA.ipod]]) {
+    r = await run(offer('offer-' + who.length), 'u-' + who.length, { 'tok-old': tok('', ua), 'tok-chrome': tok('', UA.macChrome) });
+    ok('an untagged token from ' + who + ' is sent nothing; Chrome on a Mac beside it hears the offer', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-chrome', r);
+  }
   r = await run(offer('offer-iphone-web'), 'u-iphone-web', { 'tok-home-screen': tok('web', UA.iphoneApp) });
   ok('a token tagged web wins over an iPhone device (her home-screen web app still hears offers)', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-home-screen', r);
 

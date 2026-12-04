@@ -1892,12 +1892,16 @@ async function deliverCampaign(base, token, now, camp, uid, userFields) {
      plat, and the iPhone app re-tags its own only when it next opens with reminders on, so it may
      stay untagged for good (a lapsed parent, or an account she signed out of on that phone). Such a
      token is judged by the device it was stored from (ua, kept on every token): an iPhone, iPad or
-     iPod counts as ios. That also skips an iPhone home-screen web token from before tagging, until
-     she next taps On there: silence is the safe side of 3.1.1. Feature news goes to every token. */
+     iPod counts as ios, and so does the app on an iPad, whose web view reports a Mac (AppleWebKit with
+     neither Safari's Version/ nor a Chrome-family mark). That also skips an iPhone home-screen web token
+     from before tagging, until she next taps On there: silence is the safe side of 3.1.1. Feature news
+     goes to every token. */
+  const iosUa = (ua) => /\b(iPhone|iPad|iPod)\b/.test(ua)
+    || (/\bMacintosh\b/.test(ua) && /\bAppleWebKit\//.test(ua) && !/\b(Version|Chrome|CriOS|Edg|FxiOS)\//.test(ua));
   const platOf = (tk) => {
     const f = tokensMap[tk] && tokensMap[tk].mapValue && tokensMap[tk].mapValue.fields;
     if (!f) return '';
-    return _fsStr(f.plat) || (/\b(iPhone|iPad|iPod)\b/.test(_fsStr(f.ua) || '') ? NO_OFFER_PLAT : '');
+    return _fsStr(f.plat) || (iosUa(_fsStr(f.ua) || '') ? NO_OFFER_PLAT : '');
   };
   const sendTo = camp.cat === 'marketing' ? tokens.filter((tk) => platOf(tk) !== NO_OFFER_PLAT) : tokens;
   if (!sendTo.length) return 'platform';
