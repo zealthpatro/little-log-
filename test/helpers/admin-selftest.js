@@ -12,14 +12,15 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const REPO = path.join(__dirname, '..', '..');
-const COPY = ['workers/admin', 'workers/shared', 'workers/funnel', 'workers/usage', 'schema/newsletter.sql', 'schema/usage.sql', 'app/fonts', 'tools/admin_assets_build.js', 'wrangler.toml', '.assetsignore', 'worker.js'];
+const COPY = ['workers/admin', 'workers/shared', 'workers/funnel', 'workers/usage', 'workers/crash', 'schema/newsletter.sql', 'schema/usage.sql', 'app/fonts', 'tools/admin_assets_build.js', 'wrangler.toml', '.assetsignore', 'worker.js'];
 /* A mutant that dies because the copy is missing a file proves nothing about the rule it broke. Before
    workers/usage joined this list, the copy's worker.js could not load (from the usage-pipeline base on it
    imports workers/usage/core.mjs), so test/admin-access-log.test.js, which imports worker.js and catches
    the failure, failed "worker.js exposes the Monday digest to tests" under every mutant: red for a reason
    this matcher cannot see, since the error is swallowed. Suites that load workers/usage directly
    (admin-screens and admin-no-content, through the dev sample, from phase 2) die on ERR_MODULE_NOT_FOUND,
-   which it does see. Suites that load neither were not affected. */
+   which it does see. Suites that load neither were not affected. workers/crash joined for the same reason
+   (Nov 2026): data.mjs's Crashes check and worker.js both import workers/crash/core.mjs. */
 const WRONG_REASON = /ERR_MODULE_NOT_FOUND|Cannot find module|mutation "[^"]*" did not apply/;
 
 function copyTree() {

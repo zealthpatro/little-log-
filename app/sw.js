@@ -1,9 +1,12 @@
 /* Cubby service worker.
    Bump CACHE on every deploy so old assets are cleared. */
-const CACHE = 'little-log-v409';
+const CACHE = 'little-log-v410';
 const ASSETS = [
   '/app/',
   '/app/index.html',
+  // The crash reporter, the page's first script (index.html): an offline boot that breaks is the one
+  // it most needs to see.
+  '/app/crash.js',
   '/app/firebase-init.js',
   '/app/store-firebase.js',
   // The boot chain's hardest dependency. Precached with everything else so `addAll` is atomic: an

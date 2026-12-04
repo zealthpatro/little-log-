@@ -324,6 +324,13 @@ const TREE = [
   /* signin-budget: a reissue never resets an address's guesses, and every limiter keys an IPv6 /64. */
   { name: 'signin-budget',  cmd: ['node', 'test/signin-code-budget.test.js'] },
   { name: 'worker-routes',  cmd: ['node', 'test/worker-routes.test.js'] },   // invite mail caps, newsletter consent, game ceilings, no throws
+  /* Web crash reports (app/crash.js -> POST /api/err -> cubby-games): the scrub on both ends, the route's bounds,
+     the real app in Chrome throwing, rejecting, losing a script and never rendering (the boot watchdog), and
+     what the CLI and the admin's Crashes check say. --self-test: the page's scrub, the Worker's scrub, the
+     watchdog and the route each broken in a temp tree, each red where it breaks. The same suite runs on
+     workerd's own D1 in the emulator tier (web-crash-d1). */
+  { name: 'web-crash',      cmd: ['node', 'test/web-crash.test.js', 'url', '--self-test'] },
+  { name: 'web-crash-report', cmd: ['node', 'tools/web_crash_report.js', '--self-test'] },   // the spike flag, the cap, an empty table
   /* xss-sink: markup in anything a circle member can write is drawn as text, in every view. It runs
      xss_leaf_check.js as its last section (each leaf field, each sink, mutants included). */
   /* Cubby Ops, the admin Worker (workers/admin), phase 1 of docs/superpowers/specs/2026-11-13-admin-dashboard-design.md.
@@ -650,6 +657,11 @@ EMU_GATES.push(
    (what she sees for each answer) is in ios-signin, above. */
 EMU_GATES.push(
   { name: 'signin-delivery-workerd', self: ['node', 'test/signin-delivery-workerd.test.js'] },
+);
+/* The web crash suite again with every statement on workerd's OWN D1 (Miniflare, offline), the pinned build
+   usage-d1 finds: the crash tables are WITHOUT ROWID upserts with RETURNING, which the shim takes on faith. */
+EMU_GATES.push(
+  { name: 'web-crash-d1', self: ['node', 'test/web-crash.test.js', 'url', '--d1'] },
 );
 
 /* The tree server's port. Inside EMU_PORT_RANGE when one is set, so a session that agreed a band stays in

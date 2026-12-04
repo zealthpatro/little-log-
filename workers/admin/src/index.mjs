@@ -21,7 +21,7 @@ import { appendLog, recordDenied, tabChain, checkChain, actorId, brokenLine, MAN
 import { createTokenSource } from '../../shared/google-auth.mjs';
 import { runTick, readHouseholdFresh } from './directory.mjs';
 import { budgetState } from './meter.mjs';
-import { directory, overviewNumbers, canaryCheck, remindersCheck, digestCheck, newsletterFor, visibleHousehold, visiblePerson, allRows, RANGE_DAYS } from './data.mjs';
+import { directory, overviewNumbers, canaryCheck, remindersCheck, digestCheck, crashCheck, newsletterFor, visibleHousehold, visiblePerson, allRows, RANGE_DAYS } from './data.mjs';
 import { overviewPage, householdPage, recordsPage, manualPage, messagePage, bands, peopleCells, householdCells, accessCells, usageCells,
   PEOPLE_COLUMNS, HOUSEHOLD_COLUMNS, ACCESS_COLUMNS, USAGE_COLUMNS } from './views.mjs';
 import { usageOverview, usageHousehold, usageTab, usageCounts, USAGE_TABS } from './usage.mjs';
@@ -98,9 +98,9 @@ export function createHandler(deps) {
     catch (e) { console.error('admin_log_fail', code(e)); return logFailed(e); }
     const dir = await directory(cfg);
     const numbers = overviewNumbers(dir, t, range, hideInternal);
-    const [canary, reminders, digest] = await Promise.all([canaryCheck(cfg), remindersCheck(cfg, t), digestCheck(cfg, t, (d) => dayFromKey(d))]);
+    const [canary, reminders, digest, crashes] = await Promise.all([canaryCheck(cfg), remindersCheck(cfg, t), digestCheck(cfg, t, (d) => dayFromKey(d)), crashCheck(cfg, t)]);
     const usage = await usageOverview(cfg, t, numbers.from, RANGE_DAYS[range] || 7, hideInternal);
-    return htmlResponse(overviewPage({ range, hideInternal, numbers, usage, now: t, checks: { canary, reminders, digest }, bands: await pageBands(cfg, t) }));
+    return htmlResponse(overviewPage({ range, hideInternal, numbers, usage, now: t, checks: { canary, reminders, digest, crashes }, bands: await pageBands(cfg, t) }));
   }
 
   /* ---- /household/<n> ---- */

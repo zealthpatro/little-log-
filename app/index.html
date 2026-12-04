@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<!-- Cubby's own crash reports (first-party, to /api/err, scrubbed of every id). First, so it sees the whole boot. -->
+<script src="crash.js"></script>
 <!-- Campaign attribution: this is /acq.js inlined, so opening the app costs no extra request.
      Change both together: tools/acq_check.js fails when they differ. -->
 <script>
