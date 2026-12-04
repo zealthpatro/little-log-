@@ -1317,8 +1317,10 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .prof-card .cflex{flex:1;min-width:0;}
 .prof-card .cflex .a{font-weight:800;font-size:var(--fs-lead);}
 .prof-card .cflex .b{font-size:var(--fs-body);color:var(--ink-soft);font-weight:600;margin-top:2px;}
-.prof-card .chev{color:var(--ink-faint);flex-shrink:0;display:grid;place-items:center;}
-.prof-card .chev svg{width:18px;height:18px;}
+/* .set-item shares it: setItem has drawn a chevron span since it was written, but nothing sized its svg,
+   so every chev:true row in Settings rendered a 0px-wide chevron. */
+.prof-card .chev,.set-item .chev{color:var(--ink-faint);flex-shrink:0;display:grid;place-items:center;}
+.prof-card .chev svg,.set-item .chev svg{width:18px;height:18px;}
 .tgt-row{display:flex;gap:8px;flex-wrap:wrap;}
 .tgt{display:inline-flex;align-items:center;gap:7px;border:2px solid var(--line);background:var(--surface-2);border-radius:var(--r-pill);padding:9px 14px;font-weight:800;font-size:var(--fs-body);color:var(--ink-soft);cursor:pointer;font-family:var(--font-body);transition:all .15s;}
 .tgt.on{border-color:var(--feed);color:var(--feed);background:var(--feed-soft);}
