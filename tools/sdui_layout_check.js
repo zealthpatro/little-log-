@@ -13,8 +13,10 @@
  *   - glyphs, card icons, tints, views and actions come from closed lists; a read is a slug
  *   - the server card sits after the alerts whatever home.order says, and only there
  *   - the card never shows during loss holding or after a pregnancy loss, and "Not now" holds
- *   - it waits for Get started and the guide, and spends home's one-mark-per-session ask budget
- *     (CubbyTeach.askMark), only once everything else has said it may show
+ *   - it takes its turn in home's one-card queue (board 6): after Get started, the celebrations and the
+ *     guide, before the nudge, coach mark, tips and good read; it is built only while nothing holds the
+ *     place and never in quiet hours, and spends home's one-mark-per-session ask budget
+ *     (CubbyTeach.askMark) only once everything else has said it may show
  *   - the closed lists in the code ARE the lists here (a widened list is red, not just a bad value), every
  *     card icon has a drawing in the real icon registry, and every tint is a declared colour in both themes
  *   - each card action re-checks its own argument when tapped
@@ -251,7 +253,7 @@ const CHECKS = [
     return wrong.length ? [...new Set(wrong)].slice(0, 6) : true;
   }],
 
-  ['home registers the server card right after the alerts, unlocked, and renderHome builds it after Get started and the guide', (src) => {
+  ['home registers the server card right after the alerts, unlocked, and renderHome builds it in its turn of the one-card queue', (src) => {
     const wrong = [];
     const { api } = load(src);
     const feed = api.HOME_WIDGETS.feed;
@@ -259,10 +261,22 @@ const CHECKS = [
     if (s !== a + 1) wrong.push('default feed order puts server at ' + s + ', alerts at ' + a);
     if (s >= 0 && feed[s][1] !== 0) wrong.push('server is locked, so config could never hide a bad card');
     const fn = slice(src, 'function renderHome(){', '\n}\n', 'renderHome');
-    const line = (fn.match(/w\.server\s*=\s*\((.*)\)\s*\?\s*''\s*:\s*serverCard\(\)/) || [])[1];
-    if (line === undefined) wrong.push('renderHome does not build w.server from serverCard() behind a condition');
-    else ['gsCard', 'guideCard', "homeHidden('server')"].forEach((t) => { if (line.split('||').map((x) => x.trim()).indexOf(t) < 0) wrong.push('the card does not wait for ' + t); });
-    return wrong.length ? wrong : true;
+    // Built in one place only: serverCard() spends the session's one ask, so an eager build before the
+    // queue would spend it on a card that then waits.
+    const calls = (fn.match(/[=:?(&|][ \t]*serverCard\(\)/g) || []).length;   // call sites, not the comments naming it
+    if (calls !== 1) wrong.push('renderHome calls serverCard() ' + calls + ' times, not once');
+    const m = /\n(\s*)w\.server\s*=\s*\((.*)\)\s*\?\s*serverCard\(\)\s*:\s*'';/.exec(fn);
+    if (!m) wrong.push('renderHome does not build w.server from serverCard() behind a condition');
+    else ['!kept', '!quiet', "!homeHidden('server')"].forEach((t) => { if (m[2].split('&&').map((x) => x.trim()).indexOf(t) < 0) wrong.push('the card is built without ' + t); });
+    // Its turn: after Get started, the celebrations and the guide; it takes the place; the rest come after.
+    const at = (t) => fn.indexOf(t);
+    const build = m ? m.index : -1, take = at("waits('server', w.server)");
+    const before = ["waits('get-started'", 'gentle.forEach(', "waits('guide', w.guide)"];
+    before.forEach((t) => { if (at(t) < 0 || build < 0 || at(t) > build) wrong.push('the card is not built after ' + t); });
+    if (take < 0 || take < build) wrong.push('the card does not take its place in the queue once built');
+    const rest = at("['nudge','coach','tips','good-read'].forEach(");
+    if (rest < 0 || rest < take) wrong.push('the nudge, coach mark, tips and good read do not wait behind the card');
+    return wrong.length ? [...new Set(wrong)] : true;
   }],
 
   ['the card draws escaped words and named actions, stays away when it should, and asks the budget last', (src) => {
@@ -445,9 +459,16 @@ const MUTATIONS = [
   ['Settings becomes a view a card may open', 6, swap("const LAYOUT_VIEWS = ['log','album','health'];", "const LAYOUT_VIEWS = ['log','album','health','settings'];")],
   ['home.order may put the card above the alerts', 7, swap("if(s>=0 && s<order.indexOf('alerts')){", 'if(false){')],
   ['the registry lists the card before the alerts', 8, swap("['alerts',1],['server',0]", "['server',0],['alerts',1]")],
-  ['the card is built and never drawn', 8, swap("  w.server = (gsCard || guideCard || homeHidden('server')) ? '' : serverCard();", "  w.server = '';")],
-  ['the card stops waiting for Get started', 8, swap("  w.server = (gsCard || guideCard || homeHidden('server')) ? '' : serverCard();", "  w.server = (guideCard || homeHidden('server')) ? '' : serverCard();")],
-  ['the card stops waiting for the guide', 8, swap("  w.server = (gsCard || guideCard || homeHidden('server')) ? '' : serverCard();", "  w.server = (gsCard || homeHidden('server')) ? '' : serverCard();")],
+  ['the card is never built', 8, swap("    w.server = (!kept && !quiet && !homeHidden('server')) ? serverCard() : '';\n", "    w.server = '';\n")],
+  ['the card is built before the queue, spending the ask on a card that waits', 8, swap("  const homeWait={};\n", "  const early = homeHidden('server') ? '' : serverCard();\n  const homeWait={};\n")],
+  ['the card is built while another card holds the place', 8, swap("w.server = (!kept && !quiet && !homeHidden('server'))", "w.server = (!quiet && !homeHidden('server'))")],
+  ['the card is built in quiet hours', 8, swap("w.server = (!kept && !quiet && !homeHidden('server'))", "w.server = (!kept && !homeHidden('server'))")],
+  ['a hidden card is still built', 8, swap("w.server = (!kept && !quiet && !homeHidden('server'))", "w.server = (!kept && !quiet)")],
+  ['the card jumps above the guide', 8, (s) => {
+    const g = "    if(waits('guide', w.guide)) homeWait.guide=1;\n", t = "    waits('server', w.server);\n";
+    return s.split(g).length === 2 && s.split(t).length === 2 ? s.replace(g, '').replace(t, () => t + g) : s;
+  }],
+  ['the card never takes the place, so a second card shows beside it', 8, swap("    waits('server', w.server);\n", '')],
   ['the card shows during loss holding', 9, swap("if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';", '')],
   ['Not now stops holding', 9, swap("if(hasSeen('card_'+c.id)) return '';", '')],
   ['the card title is printed raw', 9, swap('<div class="cm-t">${uiTxt(c.title)}</div>', '<div class="cm-t">${c.title}</div>')],

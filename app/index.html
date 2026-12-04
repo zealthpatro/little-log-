@@ -4493,10 +4493,6 @@ function renderHome(){
   w.teach = promptCard || ((quiet || gsCard || guideCard || homeHidden('teach')) ? '' : teachCue());
   w.nudge = (gsCard || homeHidden('nudge')) ? '' : renderNudge();
   w['good-read'] = homeHidden('good-read') ? '' : goodReadCard('baby');
-  /* The server card waits for Get started and the guide like every other ask on home (20 Nov review:
-     the January Pro card stacked under onboarding), and serverCard() spends the same one-mark-per-session
-     budget coachMark and the install card spend. */
-  w.server = (gsCard || guideCard || homeHidden('server')) ? '' : serverCard();
   /* One card at a time (board 6): the first of these that has something shows, the rest wait. A prompt or
      an earned teach cue first, then the Get started list, then the gentle celebrations, then the rest. */
   const homeWait={};
@@ -4508,8 +4504,15 @@ function renderHome(){
     if(waits(promptCard?'prompt':'teach', w.teach)) homeWait.teach=1;
     if(waits('get-started', w['get-started'])) homeWait['get-started']=1;
     gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });
-    ['guide','nudge','coach','tips','good-read'].forEach(id=>{ if(waits(id, w[id])) homeWait[id]=1; });
-    if(quiet){ if(kept){ ['teach','get-started','guide','nudge','coach','tips','good-read'].forEach(id=>{ homeWait[id]=1; }); gentle.forEach(id=>{ al[id]=''; }); } kept=null; }
+    if(waits('guide', w.guide)) homeWait.guide=1;
+    // The team's card (config/app layout.homeCard) ranks after Get started, the celebrations and the guide
+    // (20 Nov review: the January Pro card stacked under onboarding) and before the nudge, coach mark, tips
+    // and good read. serverCard() spends the session's one ask, so it is built only while nothing holds the
+    // place and never in quiet hours: a card that would wait never spends it.
+    w.server = (!kept && !quiet && !homeHidden('server')) ? serverCard() : '';
+    waits('server', w.server);
+    ['nudge','coach','tips','good-read'].forEach(id=>{ if(waits(id, w[id])) homeWait[id]=1; });
+    if(quiet){ if(kept){ ['teach','get-started','guide','server','nudge','coach','tips','good-read'].forEach(id=>{ homeWait[id]=1; }); gentle.forEach(id=>{ al[id]=''; }); } kept=null; }
     window.__homeOneCard={offered:offered, kept:kept, quiet:quiet};   // read by test/home-one-card.test.js
   }
   w.alerts = homeOrder('alerts').filter(id=>!homeHidden(id)).map(id=>al[id]).join('');
