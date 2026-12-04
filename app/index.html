@@ -31,20 +31,29 @@
    address with ?in=app (app/native-bridge.js). There the site shows no Pro and no prices.
      - The mark counts on the page that carries it even if storage is blocked, and is kept in
        sessionStorage so every later page in that sheet stays covered (and only that sheet).
-     - It is taken out of the address at once, so Share, Copy and "Open in Safari" hand out a clean link.
-     - A MutationObserver started here in <head> hides Pricing links, Pro copy and price lines AS THEY ARE
-       PARSED or drawn (the app's screens too), so nothing is painted first and no timer ever reveals it.
+     - It is taken out of the address once sessionStorage reads it back, so Share, Copy and "Open in
+       Safari" hand out a clean link. If storage is blocked or full, the address keeps it and window.name
+       carries it to the next page in the sheet (a new tab, Share and Open in Safari never get a name).
+     - A MutationObserver started here in <head> marks Pricing links, Pro copy and price lines AS THEY ARE
+       PARSED or drawn (the app's screens too) with data-inapp-off, and one stylesheet rule hides them, so
+       nothing is painted first and no timer ever reveals it. Never an inline style: the /faq/ search box
+       resets style.display as you type, which brought every Pro answer back.
      - /pricing/ becomes a neutral note; /terms/ keeps its legal text but not the paid-plan prices;
        /privacy/ is left whole. The app treats html.in-app like the iPhone app (proHidden, landing.js).
    Checked by tools/inapp_pro_check.js, which also loads each page WITHOUT the mark and expects Pro. */
 (function () {
-  var d = document.documentElement, mark = false, kept = false;
+  var d = document.documentElement, mark = false, kept = false, named = false;
   try { mark = /(?:^|[?&])in=app(?:&|$)/.test(location.search); } catch (e) {}
-  try { if (mark) sessionStorage.setItem('cubby-in-app', '1'); } catch (e) {}
+  try { named = /(?:^|\s)cubby-in-app(?:\s|$)/.test(window.name || ''); } catch (e) {}
+  try { if (mark || named) sessionStorage.setItem('cubby-in-app', '1'); } catch (e) {}
   try { kept = sessionStorage.getItem('cubby-in-app') === '1'; } catch (e) {}
-  if (!mark && !kept) return;
+  if (!mark && !kept && !named) return;
   try { d.classList.add('in-app'); } catch (e) {}
-  if (mark) {
+  try { (document.head || d).insertAdjacentHTML('beforeend', '<style>html.in-app [data-inapp-off]{display:none!important}</style>'); } catch (e) {}
+  if (!kept && !named) {
+    try { window.name = (window.name ? window.name + ' ' : '') + 'cubby-in-app'; } catch (e) {}
+  }
+  if (mark && kept) {
     try {
       var q = location.search.replace(/([?&])in=app(?:&|$)/, '$1').replace(/[?&]$/, '');
       history.replaceState(history.state, '', location.pathname + q + location.hash);
@@ -57,7 +66,7 @@
     var PRO = /\bPro\b|Register for Pro|\$\s?90?(?![\d,.])/;
     var PAID = /\$\s?\d|free trial|Merchant of Record|Price changes/;
     var BLOCK = 'details,li,tr,p,h1,h2,h3,h4,h5,h6,dt,dd,figure,blockquote';
-    var hide = function (el) { try { el.style.setProperty('display', 'none', 'important'); } catch (e) {} };
+    var hide = function (el) { try { el.setAttribute('data-inapp-off', ''); } catch (e) {} };
     var toPricing = function (a) {
       return /^(?:[a-z]+:\/\/[^\/?#]*little-cubby\.com)?\/pricing(?:[\/?#]|$)/i.test(a.getAttribute('href') || '');
     };

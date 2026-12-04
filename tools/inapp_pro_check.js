@@ -12,6 +12,11 @@
  * leaked, and each is a check here: the app's own landing and Pro sheet drawn after load, a 1.5 s timer
  * that revealed untidied copy on a slow link, the mark left in the address (so Share and Open in Safari
  * carried it to the web), storage that throws making it fail open, and /terms/ showing prices.
+ * Round 2 found three more, each a check too: the /faq/ search box wiped the hider's inline style and
+ * brought every Pro answer back (so the hider marks blocks with data-inapp-off and one stylesheet rule
+ * hides them); with storage blocked only the first page was covered (now the mark leaves the address
+ * only once storage reads it back, and window.name carries it through the sheet); and nothing tested the
+ * other half, app/native-bridge.js writing the mark on iPhone (the "bridge" check, with a stub Capacitor).
  *
  * Real Chrome, real pages from the tree server, shown AS https://little-cubby.com with the real CSP.
  * Every request is answered from the tree server or refused. Each visitor is a fresh browser context.
@@ -60,10 +65,19 @@ function get(url) {
 /* Broken copies of the hider for --self-test. Each names the files it rewrites and how. */
 const swap = (from, to) => (s) => { if (!s.includes(from)) throw new Error('self-test anchor gone: ' + from); return s.split(from).join(to); };
 const HIDER = ['/acq.js', '/app/', '/app/index.html'];
+const each = (fn) => Object.fromEntries(HIDER.map((f) => [f, fn]));
 const MUTANTS = {
-  blind: { checks: 'all', files: { ...Object.fromEntries(HIDER.map((f) => [f, swap('in=app', 'in=never')])) } },
-  'mark-stays-in-address': { checks: ['address'], files: Object.fromEntries(HIDER.map((f) => [f, swap('history.replaceState(', '(function () {})(')])) },
-  'storage-decides-alone': { checks: ['storage'], files: Object.fromEntries(HIDER.map((f) => [f, swap('if (!mark && !kept) return;', 'if (!kept) return;')])) },
+  blind: { checks: 'all', files: { ...each(swap('in=app', 'in=never')) } },
+  'mark-stays-in-address': { checks: ['address'], files: each(swap('history.replaceState(', '(function () {})(')) },
+  'storage-decides-alone': { checks: ['storage'], files: each(swap('if (!mark && !kept && !named) return;', 'if (!kept) return;')) },
+  // round 2: the hider back on an inline style, which the /faq/ search box resets on every keystroke
+  'inline-style-hide': { checks: ['search'], files: each(swap("el.setAttribute('data-inapp-off', '')", "el.style.setProperty('display', 'none', 'important')")) },
+  // round 2: the mark taken out of the address before storage has kept it (a reload with storage and name gone)
+  'strip-before-storage': { checks: ['storage'], files: each(swap('if (mark && kept) {', 'if (mark) {')) },
+  // round 2: nothing carries the mark when storage is blocked (the next page in the sheet)
+  'name-not-carried': { checks: ['storage'], files: each(swap("window.name = (window.name ? window.name + ' ' : '') + 'cubby-in-app';", '')) },
+  // round 2: the writing half. The bridge stops marking the sheet it opens on iPhone.
+  'bridge-unmarked': { checks: ['bridge'], files: { '/app/native-bridge.js': swap("if (platform === 'ios') u.searchParams.set('in', 'app');", '') } },
   'tidy-only-at-load': {
     checks: ['slow', 'app'],
     files: {
@@ -92,10 +106,15 @@ async function visitor(browser, mutant, opts) {
   const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
   const page = await ctx.newPage();
   await page.setViewport({ width: 390, height: 844 });
-  if (o.storageThrows) {
-    await page.evaluateOnNewDocument(() => {
-      Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } });
-    });
+  /* storageThrows: 'get' = reading sessionStorage throws (Safari "Block All Cookies"); 'set' = setItem throws
+     (a full quota). nameLost: window.name keeps nothing between pages (a browser that clears it). Each runs
+     before the page's own scripts on every load of this tab, reloads included. */
+  if (o.storageThrows || o.nameLost) {
+    await page.evaluateOnNewDocument((mode, nameLost) => {
+      if (mode === 'set') Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); };
+      else if (mode) Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } });
+      if (nameLost) Object.defineProperty(window, 'name', { configurable: true, get() { return ''; }, set() {} });
+    }, o.storageThrows === true ? 'get' : (o.storageThrows || ''), !!o.nameLost);
   }
   await page.setRequestInterception(true);
   page.on('request', async (req) => {
@@ -162,6 +181,85 @@ const CHECKS = {
         const s = await seen(page, p + '?in=app'), bad = shown(s);
         ck(!bad.length && (p !== '/pricing/' || /open this on the web/i.test(s.text)), p + ' with the mark still hides Pro when sessionStorage throws', 'shows: ' + bad.join(', '));
       } catch (e) { ck(false, p + ' storage-throws loaded', e.message); } finally { await ctx.close(); }
+    }
+    /* Round 2: blocked storage used to cover the first page only. The article links /how-it-works/ and
+       /pricing/ directly, so the next page, a reload and Back must stay covered too. */
+    const ART = '/articles/aap-safe-sleep-guidelines/';
+    for (const mode of ['get', 'set']) {
+      const why = mode === 'get' ? 'reading sessionStorage throws' : 'sessionStorage.setItem throws';
+      const { ctx, page } = await visitor(browser, m, { storageThrows: mode });
+      try {
+        let bad = shown(await seen(page, ART + '?in=app'));
+        ck(!bad.length, 'the article with the mark hides Pro when ' + why, 'shows: ' + bad.join(', '));
+        await page.reload({ waitUntil: 'load', timeout: 30000 }); await new Promise((r) => setTimeout(r, 150));
+        bad = shown(await read(page));
+        ck(!bad.length, '...a reload of it still hides Pro when ' + why, 'shows: ' + bad.join(', '));
+        bad = shown(await seen(page, '/how-it-works/'));
+        ck(!bad.length, '...the next page in the sheet (/how-it-works/) still hides Pro when ' + why, 'shows: ' + bad.join(', '));
+        const s = await seen(page, '/pricing/');
+        ck(!shown(s).length && /open this on the web/i.test(s.text), '...and /pricing/ after that is still the note when ' + why, 'shows: ' + shown(s).join(', ') + ' | ' + s.text.slice(0, 80));
+        await page.goBack({ waitUntil: 'load', timeout: 30000 }); await new Promise((r) => setTimeout(r, 150));
+        bad = shown(await read(page));
+        ck(!bad.length, '...and Back to /how-it-works/ still hides Pro when ' + why, 'shows: ' + bad.join(', '));
+      } catch (e) { ck(false, 'storage-throws (' + mode + ') journey ran', e.message); } finally { await ctx.close(); }
+    }
+    /* Storage blocked AND window.name keeping nothing: only the address can carry the mark, so it must
+       stay there and a reload must still hide Pro. */
+    {
+      const { ctx, page } = await visitor(browser, m, { storageThrows: 'get', nameLost: true });
+      try {
+        let bad = shown(await seen(page, ART + '?in=app'));
+        ck(!bad.length, 'storage blocked and window.name lost: the article with the mark hides Pro', 'shows: ' + bad.join(', '));
+        await page.reload({ waitUntil: 'load', timeout: 30000 }); await new Promise((r) => setTimeout(r, 150));
+        const s = await read(page); bad = shown(s);
+        ck(!bad.length && /in=app/.test(s.search), '...the mark stays in the address (nothing else kept it), so a reload still hides Pro', 'search: ' + s.search + ' shows: ' + bad.join(', '));
+      } catch (e) { ck(false, 'storage-and-name-lost reload ran', e.message); } finally { await ctx.close(); }
+    }
+  },
+  /* Round 2: the /faq/ search box sets style.display on every question as you type, which wiped an
+     inline-style hide. Type a price digit, then a word, then clear it: no Pro answer may come back. */
+  async search(browser, m) {
+    const { ctx, page } = await visitor(browser, m);
+    try {
+      await seen(page, '/faq/?in=app');
+      if (!(await page.$('#faqQ'))) { ck(false, '/faq/ has its search box (#faqQ)', 'no #faqQ on the page'); return; }
+      for (const q of ['9', 'pro']) {
+        await page.click('#faqQ', { clickCount: 3 }); await page.keyboard.press('Backspace');
+        await page.type('#faqQ', q); await new Promise((r) => setTimeout(r, 120));
+        let bad = shown(await read(page));
+        ck(!bad.length, '/faq/ in the sheet: typing "' + q + '" in the search box brings no Pro back', 'shows: ' + bad.join(', '));
+        await page.click('#faqQ', { clickCount: 3 }); await page.keyboard.press('Backspace'); await new Promise((r) => setTimeout(r, 120));
+        bad = shown(await read(page));
+        ck(!bad.length, '...and clearing it brings none back either', 'shows: ' + bad.join(', '));
+      }
+    } catch (e) { ck(false, '/faq/ search check ran', e.message); } finally { await ctx.close(); }
+  },
+  /* Round 2: the WRITING half. app/native-bridge.js, inside the app, opens a same-origin _blank link in the
+     Browser sheet and must add in=app on iPhone (and only there: Android sells nothing differently). Loaded
+     here with a stub Capacitor and a Browser.open spy, then a real click on an article link. */
+  async bridge(browser, m) {
+    for (const platform of ['ios', 'android']) {
+      const { ctx, page } = await visitor(browser, m);
+      try {
+        await seen(page, '/privacy/');
+        const opened = await page.evaluate(async (plat) => {
+          window.__opened = [];
+          window.Capacitor = { isNativePlatform: () => true, getPlatform: () => plat,
+            Plugins: { Browser: { open: (o) => { window.__opened.push(o && o.url); return Promise.resolve(); } } } };
+          await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '/app/native-bridge.js'; s.onload = res; s.onerror = () => rej(new Error('bridge did not load')); document.head.appendChild(s); });
+          const a = document.createElement('a');
+          a.href = '/articles/aap-safe-sleep-guidelines/?cta=x.y'; a.target = '_blank'; a.textContent = 'read';
+          document.body.appendChild(a); a.click();
+          return window.__opened;
+        }, platform);
+        const u = opened.length === 1 ? new URL(opened[0]) : null;
+        if (platform === 'ios') {
+          ck(!!u && u.searchParams.get('in') === 'app' && u.searchParams.get('cta') === 'x.y' && u.pathname === '/articles/aap-safe-sleep-guidelines/',
+            'native-bridge.js on iPhone opens an article in the sheet with ?in=app (its other params kept)', 'opened: ' + JSON.stringify(opened));
+        } else {
+          ck(!!u && !u.searchParams.has('in') && u.searchParams.get('cta') === 'x.y', 'native-bridge.js on Android opens the sheet without the mark', 'opened: ' + JSON.stringify(opened));
+        }
+      } catch (e) { ck(false, 'bridge (' + platform + ') ran', e.message); } finally { await ctx.close(); }
     }
   },
   async terms(browser, m) {
@@ -252,6 +350,13 @@ async function control(browser) {
     try { const s = await seen(page, p); ck(shown(s).length > 0 && (p !== '/terms/' || /\$\s?\d/.test(s.text)), p + ' without the mark shows Pricing or Pro', s.text.slice(0, 120)); }
     catch (e) { ck(false, p + ' without the mark loaded', e.message); } finally { await ctx.close(); }
   }
+  // the search step's matcher, on the web: typing "9" in /faq/ search DOES find a price there
+  const { ctx, page } = await visitor(browser, null);
+  try {
+    await seen(page, '/faq/'); await page.type('#faqQ', '9'); await new Promise((r) => setTimeout(r, 120));
+    const s = await read(page);
+    ck(/\$\s?9\b/.test(s.text), '/faq/ on the web: typing "9" in the search box finds the price', s.text.slice(0, 120));
+  } catch (e) { ck(false, '/faq/ web search ran', e.message); } finally { await ctx.close(); }
 }
 
 (async () => {
@@ -262,13 +367,15 @@ async function control(browser) {
   try {
     await control(browser);
     const titles = { pages: '1. inside the app (?in=app): no Pricing link, no Pro, no price', next: '2. the mark lasts for the sheet',
-      note: '3. /pricing/ is a neutral note', address: '4. the mark never reaches the web', storage: '5. blocked storage still hides',
-      terms: '6. /terms/ keeps its law, not its prices', app: '7. "Start free" into the app, and its Pro sheet', slow: '8. a slow link shows nothing first' };
+      note: '3. /pricing/ is a neutral note', address: '4. the mark never reaches the web', storage: '5. blocked storage still hides, page after page',
+      search: '6. the /faq/ search box brings no Pro back', bridge: '7. the app marks the sheet it opens, on iPhone only',
+      terms: '8. /terms/ keeps its law, not its prices', app: '9. "Start free" into the app, and its Pro sheet', slow: '10. a slow link shows nothing first' };
     for (const k of Object.keys(CHECKS)) { console.log('\n' + titles[k] + '\n'); await CHECKS[k](browser, null); }
     if (SELF_TEST) {
       console.log('\nSELF-TEST: broken copies of the hider. Each promise\'s check must go red on its own break.\n');
       for (const [name, mu] of Object.entries(MUTANTS)) {
-        const keys = mu.checks === 'all' ? Object.keys(CHECKS).filter((k) => k !== 'slow') : mu.checks;
+        // "all" is every check of the READING half; the bridge (the writing half) has its own mutant
+        const keys = mu.checks === 'all' ? Object.keys(CHECKS).filter((k) => k !== 'slow' && k !== 'bridge') : mu.checks;
         for (const k of keys) {
           const before = fails; quiet = true;
           const p0 = passes;
