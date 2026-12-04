@@ -14,7 +14,8 @@
  * Nothing outside the temp dir is touched; nothing is pushed anywhere real.
  *
  *   PREPUSH_HOOK=/path/to/old/pre-push node test/prepush-tier.test.js   grade another hook (the red run:
- *   the hook of 4e50b5e6, and the push-lock one after it, each fail 16 of these 23 lines; see docs/TESTING.md)
+ *   the hook of 4e50b5e6, and the push-lock one after it, each failed 16 of the then 23 lines; the 6731b9de hook,
+ *   which took the machine lock around the check, fails 1 of 24, the no-lock line; see docs/TESTING.md)
  */
 'use strict';
 const fs = require('fs');
@@ -39,8 +40,8 @@ const W = path.join(T, 'work'), BARE = path.join(T, 'origin.git');
 const git = (args, cwd) => execFileSync('git', args, { cwd: cwd || W, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const w = (p, s) => { fs.mkdirSync(path.dirname(path.join(W, p)), { recursive: true }); fs.writeFileSync(path.join(W, p), s); };
 const CALLS = path.join(T, 'gates-calls.txt');
-/* The hook's machine push lock, here and in every run below, never the real one (a real push holds that while
-   this runs inside it, and would be waited for forever). */
+/* Where the hook would find the machine push lock, here and in every run below, never the real one. No push here
+   may make it: a branch push runs its check without the lock, and a push to main is refused first. */
 process.env.CUBBY_PUSH_LOCK = path.join(T, 'push.flock');
 /* java, hermetic: every hook run sees a fake java that runs (or, where a line says so, one that cannot), never
    this machine's. JAVA_HOME is dropped so the hook asks the java on PATH unless a line sets one. */
@@ -120,6 +121,10 @@ r = hook(BRANCH(rules), { PATH: path.join(JAVA_STUB, 'bin') + path.delimiter + P
 ok('2. nor asks for java on a rules change', r.code === 0 && r.calls.length === 0 && !/does not run/.test(r.out), r.out);
 r = hook(BRANCH(rules), { STUB_GATES_FAIL: '1' });
 ok('2. so a failing gate cannot stop a branch push here (the PR is where it goes red)', r.code === 0 && r.calls.length === 0, r.out);
+/* The machine push lock is a job.sh suite's for 15-45 min; a branch push runs only a read-only range check with no
+   ports, so it never asks for that lock (test/push-lock.test.js stages a live holder; the push-lock hook made the
+   file on every branch push above). */
+ok('2. and no branch push above made or took the machine push lock (it never queues behind a suite)', noLock(), process.env.CUBBY_PUSH_LOCK);
 
 /* 3. Product code, no test: stopped on a branch push too. */
 git(['checkout', '-q', '-b', 'code-only', root]);

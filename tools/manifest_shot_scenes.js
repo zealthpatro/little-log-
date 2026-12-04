@@ -98,7 +98,13 @@ const PRIVATE_MOOD = {
   babies: [], activeBabyId: null, events: [],
   settings: SETTINGS,
   pregnancy: {
-    id: 'p1', stage: 'expecting', edd: now + 96 * DAY, country: 'us',
+    /* dueDate, NOT edd. pregWeek() (app/index.html) reads p.dueDate, then p.lmp, else returns 1.
+       Nothing anywhere reads a state key called `edd` (the three `preg.edd` hits in the app are a
+       help-text key for the why-we-ask tooltip, not a field), so this seed used to put the harness
+       at Week 1, first trimester, size of a poppy seed, behind a sheet about a third-trimester
+       mother. It is blurred behind the modal on the shipped shot, which is the only reason it was
+       never caught. */
+    id: 'p1', stage: 'expecting', dueDate: now + 96 * DAY, country: 'us',
     moments: [], appts: [], symptoms: [], weights: [], kicks: [], contractions: [],
     moodLog: [
       { id: 'm1', at: now - 2 * DAY, mood: 'Tired', note: 'Did not sleep much. Still glad.' },
@@ -289,4 +295,89 @@ async function onScreenText(page) {
   });
 }
 
-module.exports = { DAY, CLOCK, OFFSET, VIEWPORT, pinClock, SHOTS, stage, onScreenText };
+
+/* Is the thing we are photographing actually VISIBLE, or is the app's own chrome sitting on top of
+   it? onScreenText() answers "did this text land inside the viewport", never "is anything painted
+   over it". Cubby's .topbar, .nav and the round button.qadd are FIXED and float above #scroll, so a
+   card scrolled to the bottom of the scroll box can pass every must-have phrase with its last two
+   lines hidden under the tab bar. That is a wrong screenshot the gate certifies as right, and three
+   separate capture runs hit it before it was named.
+
+   Probe the four corners and the centre with elementFromPoint. Inset 20px: the cards have a 14px
+   corner radius, so a smaller inset reports the PARENT at the corners and goes red on a clean shot.
+   Returns [] when the element is fully clear, else a description of each covered point. */
+async function occluded(page, selector, inset) {
+  return page.evaluate((sel, I) => {
+    const el = document.querySelector(sel);
+    if (!el) return ['no element matches ' + sel];
+    const c = el.getBoundingClientRect();
+    if (!c.width || !c.height) return [sel + ' has no box'];
+    /* Points must stay INSIDE the element. Fixed corner insets work on a 124px card and fall
+       straight off a 20px line of inline text onto its neighbour, which reported "logged by Mama
+       Bear (you)" as covered on a shot where it is plainly legible. A gate that cries wolf gets
+       switched off, so probe proportionally: the centre, and four points well within the box. */
+    const mx = c.left + c.width / 2, my = c.top + c.height / 2;
+    const dx = Math.min(I, c.width / 4), dy = Math.min(I, c.height / 4);
+    const pts = [[mx, my], [c.left + dx, my], [c.right - dx, my], [mx, c.top + dy], [mx, c.bottom - dy]];
+    return pts.map(([x, y]) => {
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
+        return Math.round(x) + ',' + Math.round(y) + ' is outside the frame';
+      }
+      const hit = document.elementFromPoint(x, y);
+      return (hit && (el.contains(hit) || hit.contains(el))) ? null
+        : Math.round(x) + ',' + Math.round(y) + ' covered by '
+          + (hit ? (hit.tagName.toLowerCase() + (hit.className ? '.' + String(hit.className).split(' ')[0] : '')) : 'nothing');
+    }).filter(Boolean);
+  }, selector, inset || 20);
+}
+
+/* The same question, asked about a PHRASE rather than a selector, so a gate needs no per-shot
+   configuration: find the smallest element that contains this must-have text, then probe it.
+   This is what turns a `must` list from "the words are somewhere in the DOM" into "a reader can
+   actually see them". */
+async function occludedText(page, phrase, inset) {
+  /* Measure the TEXT, not its element. A heading like "How are you, in yourself? <span>..</span>
+     <button>i</button>" has a box wider and taller than the words, so probing the element reported
+     the subtitle underneath as the thing covering it. A Range around the matching text node gives
+     the rect the reader actually looks at. */
+  return page.evaluate((txt, I) => {
+    const want = txt.toLowerCase();
+    /* A phrase can appear more than once (a heading and a history row, a body copy and its FAQ).
+       The reader only needs to see it ONCE, so collect every occurrence and pass if any one of
+       them is clear. Taking the first in DOM order reported a visible heading as covered because
+       a later, hidden copy was found first. */
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      const v = walker.currentNode.nodeValue;
+      if (v && v.toLowerCase().indexOf(want) >= 0) nodes.push(walker.currentNode);
+    }
+    if (!nodes.length) return ['text not found on the page: ' + txt];
+    const probe = (node) => {
+    const i = node.nodeValue.toLowerCase().indexOf(want);
+    const range = document.createRange();
+    range.setStart(node, i);
+    range.setEnd(node, i + txt.length);
+    const c = range.getBoundingClientRect();
+    if (!c.width || !c.height) return [txt + ' has no rendered box'];
+    const mx = c.left + c.width / 2, my = c.top + c.height / 2;
+    const dx = Math.min(I, c.width / 4), dy = Math.min(I, c.height / 4);
+    const pts = [[mx, my], [c.left + dx, my], [c.right - dx, my], [mx, c.top + dy], [mx, c.bottom - dy]];
+    const owner = node.parentElement;
+    return pts.map(([x, y]) => {
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
+        return Math.round(x) + ',' + Math.round(y) + ' is outside the frame';
+      }
+      const hit = document.elementFromPoint(x, y);
+      return (hit && (hit === owner || owner.contains(hit) || hit.contains(owner))) ? null
+        : Math.round(x) + ',' + Math.round(y) + ' covered by '
+          + (hit ? (hit.tagName.toLowerCase() + (hit.className ? '.' + String(hit.className).split(' ')[0] : '')) : 'nothing');
+    }).filter(Boolean);
+    };
+    const tries = nodes.map(probe);
+    const clear = tries.find((r) => r.length === 0);
+    return clear ? [] : tries[0];
+  }, phrase, inset || 6);
+}
+
+module.exports = { DAY, CLOCK, OFFSET, VIEWPORT, pinClock, SHOTS, stage, onScreenText, occluded, occludedText };

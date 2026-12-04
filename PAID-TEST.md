@@ -133,8 +133,15 @@ That's the number that decides everything.
 
 ## 7. What's wired (code, all on `main`)
 
-- **Capture:** `index.html` (`?ref=` block) + `app/index.html` (`<head>`) remember first-touch `utm_*`
-  into `localStorage['cubby-acq']`. First-party only; never sent to a third party.
+- **Capture:** `/acq.js`, loaded in `<head>` by every marketing page and inlined in `app/index.html`,
+  keeps the first outside `utm_source`, `utm_medium`, `utm_campaign` and `utm_content` in
+  `localStorage['cubby-acq']`, so a destination URL above can point at any page. `utm_term` is not
+  kept. Values must be plain letters, digits and `. _ ~ -` (no spaces), so write `paid_social`, never
+  `Paid social`. First-party only; never sent to a third party.
+- **Our own buttons use `cta=<place>.<name>`, never `utm_*`** (e.g. `/app/?cta=article.counting-kicks`).
+  It is recorded only when there is no outside tag, as `medium: "internal"`, and a later outside tag
+  replaces it. `tools/acq_check.js` fails a page without the capture or an internal link with `utm_*`;
+  `node tools/acq_check.js --fix` repairs both.
 - **Stamp at signup:** `app/store-firebase.js` writes `userDoc.acq` on new-family creation.
 - **Stamp at Pro intent:** `app/index.html` `joinProWaitlist()` attaches `acq` to the `waitlist` doc.
 - **Report:** `tools/analytics.js` → "Acquisition (UTM, first-party)" block.

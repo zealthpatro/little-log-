@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/acq.js"></script>
 <script>/* lifecycle stage: set root class pre-paint, no flash */(function(){try{var K='cubby-stage',p=document.documentElement.getAttribute('data-page-stage'),u=new URLSearchParams(location.search).get('stage'),s=(u==='expecting'||u==='baby')?u:((p==='expecting'||p==='baby')?p:(localStorage.getItem(K)||'baby'));if(u||p)localStorage.setItem(K,s);document.documentElement.classList.add('stage-'+s);}catch(e){document.documentElement.classList.add('stage-baby');}})();</script>
 <title>Cubby for Baby: Logging, Vaccines, Growth &amp; Keepsakes</title>
 <meta name="description" content="Log feeds, sleep, nappies and pumping in a thumb, follow your country's vaccine schedule, plot growth on WHO and CDC curves, and keep a health hub with a one-tap doctor summary, all shared in real time with your whole care circle. Free, private, no ads.">
@@ -29,7 +30,7 @@
 <nav class="nav"><div class="nav-in">
   <a class="nav-brand" href="/"><img src="/icons/logo-96.png?v=09cba32f" srcset="/icons/logo-96.png?v=09cba32f 96w, /icons/logo-192.png?v=09cba32f 192w" sizes="34px" alt="Cubby" width="34" height="34"><b>Cubby</b></a>
   <div class="nav-tabs"><a href="/pregnancy/">Pregnancy</a><a href="/features/" class="on">Baby</a><a href="/articles/">Articles</a><a href="/pricing/">Pricing</a><details class="nav-about"><summary>About</summary><div class="nav-menu"><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/faq/">FAQ</a></div></details></div>
-  <a class="nav-cta" href="/app/?utm_source=features&utm_medium=organic&utm_campaign=nav-start-free">Start free</a>
+  <a class="nav-cta" href="/app/?cta=features.nav-start-free">Start free</a>
 </div></nav>
 
 <main class="homex">
@@ -42,22 +43,14 @@
       <h1>Log the whole day <em>in two taps.</em></h1>
       <p class="hx-kick">It is written down before you put them down.</p>
       <p class="hx-lede">Feeds, sleep and nappies go in with two taps and reach everyone's phone the moment you lift your thumb. In a waiting room with no signal it still saves, and it lands when you are back.</p>
-      <div><a href="/app/?utm_source=features&utm_medium=organic&utm_campaign=nav-start-free" class="hx-bigcta hero-cta">Start free</a></div>
+      <div><a href="/app/?cta=features.nav-start-free" class="hx-bigcta hero-cta">Start free</a></div>
       <p class="hx-fineprint">Free to start · no ads · we never sell your data</p>
       <p class="hx-fineprint" style="margin-top:6px">You sign in with Apple, Google or an email link. About ten seconds, no password to invent.</p>
     </div>
     <div class="hx-phone-col">
-      <div class="hx-phone"><div class="hx-island"></div><div class="hx-screen">
+      <div class="hx-phone"><div class="hx-island"></div><div class="hx-screen hx-real">
         <div class="hx-statusbar"><span class="time">9:41</span><span class="sys"><span class="hx-sig"><i></i><i></i><i></i><i></i></span><span class="hx-net">5G</span><span class="hx-bat"><i></i></span></span></div>
-        <div class="hx-scr">
-          <div class="hx-apphead"><span class="b"><img src="/icons/logo-96.png?v=09cba32f" alt="" width="30" height="30" style="border-radius:inherit"></span> Today, together</div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-green-bg)">😴</div><div class="t"><b>Nap · in progress 1h 12m</b><span>1:40 PM · by Mama Bear</span></div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-blue-bg)">🍼</div><div class="t"><b>Bottle · 120 ml</b><span>2:10 PM · by Nanny</span></div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-cream3)">🧷</div><div class="t"><b>Nappy · wet</b><span>2:15 PM · by Nanny</span></div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-rose-bg)">💉</div><div class="t"><b>Vaccines · 12 weeks</b><span>on your country's schedule</span></div></div>
-          <p class="hx-scrnote">live on every phone, with who did what</p>
-        </div>
-        <div class="hx-tabbar"><div class="on"><span class="gl">🏠</span>Home</div><div><span class="gl">📋</span>Log</div><div><span class="gl">🖼️</span>Album</div><div><span class="gl">💗</span>Health</div></div>
+        <img class="hx-shot" src="/shots/app/timeline-two-carers.webp" width="276" height="517" decoding="async" alt="Cubby's log for today. Each nappy, sleep and feed shows its time and who logged it, Mama Bear or Papa Bear.">
       </div></div>
     </div>
   </div>
@@ -129,17 +122,9 @@
       <p>Add your partner, a grandparent or your nanny, and each entry shows who did it, in a warm name like Mama Bear or Nanny, the moment it happens. Take their access away in one tap and their entries stay part of the story, still shown under their name. The confirmation says that before you tap.</p>
     </div>
     <div class="hx-phone-col">
-      <div class="hx-phone"><div class="hx-island"></div><div class="hx-screen">
+      <div class="hx-phone"><div class="hx-island"></div><div class="hx-screen hx-real hx-dim">
         <div class="hx-statusbar"><span class="time">9:41</span><span class="sys"><span class="hx-sig"><i></i><i></i><i></i><i></i></span><span class="hx-net">5G</span><span class="hx-bat"><i></i></span></span></div>
-        <div class="hx-scr">
-          <div class="hx-apphead"><span class="b">👨‍👩‍👧</span> Your circle</div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-rose-bg)"><img src="/app/avatars/av-honey-a.webp" alt="" width="36" height="36" style="border-radius:inherit"></div><div class="t"><b>Mama Bear · you</b><span>owner</span></div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-blue-bg)"><img src="/app/avatars/av-cinnamon-a.webp" alt="" width="36" height="36" style="border-radius:inherit"></div><div class="t"><b>Papa Bear</b><span>can do everything</span></div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-green-bg)"><img src="/app/avatars/av-cream-a.webp" alt="" width="36" height="36" style="border-radius:inherit"></div><div class="t"><b>Nanny</b><span>caregiver</span></div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-cream3)">➕</div><div class="t"><b>Add someone</b><span>partner, grandparent or nanny</span></div></div>
-          <p class="hx-scrnote">every entry shows who did what</p>
-        </div>
-        <div class="hx-tabbar"><div class="on"><span class="gl">🏠</span>Home</div><div><span class="gl">📋</span>Log</div><div><span class="gl">🖼️</span>Album</div><div><span class="gl">💗</span>Health</div></div>
+        <img class="hx-shot" src="/shots/app/family-circle.webp" width="276" height="517" loading="lazy" decoding="async" alt="Cubby's Family and sharing screen for Bo's family: Maya as Mama Bear and owner, Sam as Papa Bear and Rosa as Nanny, with a Remove button beside Sam and Rosa.">
       </div></div>
     </div>
   </div>
@@ -149,17 +134,9 @@
 <section class="hx-band hx-tint">
   <div class="hx-wide hx-split rev">
     <div class="hx-phone-col">
-      <div class="hx-phone"><div class="hx-island"></div><div class="hx-screen">
+      <div class="hx-phone"><div class="hx-island"></div><div class="hx-screen hx-real">
         <div class="hx-statusbar"><span class="time">9:41</span><span class="sys"><span class="hx-sig"><i></i><i></i><i></i><i></i></span><span class="hx-net">5G</span><span class="hx-bat"><i></i></span></span></div>
-        <div class="hx-scr">
-          <div class="hx-apphead"><span class="b">🖼️</span> Memories</div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-blue-bg)">✨</div><div class="t"><b>3 months · monthly recap</b><span>made from this month's photos</span></div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-green-bg)">🦷</div><div class="t"><b>First tooth</b><span>milestone · logged today</span></div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-rose-bg)">📸</div><div class="t"><b>Album · 42 photos</b><span>with a home-screen slideshow</span></div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-cream3)">📜</div><div class="t"><b>Birth poster</b><span>ready to print</span></div></div>
-          <p class="hx-scrnote">your photos, firsts and keepsakes, together 🖼️</p>
-        </div>
-        <div class="hx-tabbar"><div><span class="gl">🏠</span>Home</div><div><span class="gl">📋</span>Log</div><div class="on"><span class="gl">🖼️</span>Album</div><div><span class="gl">💗</span>Health</div></div>
+        <img class="hx-shot" src="/shots/app/album-memories.webp" width="276" height="517" loading="lazy" decoding="async" alt="The Memories tab in Cubby's album: memory card, then and now, growth collage, and monthly photo spaces with the first three filled.">
       </div></div>
     </div>
     <div class="hx-copy">
@@ -181,18 +158,9 @@
       <p>Cubby starts you with a few age-right rituals, a morning feed, tummy time, a bath, a bedtime feed, and you can rename, retime or remove any of them. Tap one when it happens and it lands in your log, credited to whoever did it. Then "your rhythm this week" shows the last seven days as soft dots: a look back, not a target. A quiet day is always allowed, and a gap is a chapter, not a failure.</p>
     </div>
     <div class="hx-phone-col">
-      <div class="hx-phone"><div class="hx-island"></div><div class="hx-screen">
+      <div class="hx-phone"><div class="hx-island"></div><div class="hx-screen hx-real">
         <div class="hx-statusbar"><span class="time">9:41</span><span class="sys"><span class="hx-sig"><i></i><i></i><i></i><i></i></span><span class="hx-net">5G</span><span class="hx-bat"><i></i></span></span></div>
-        <div class="hx-scr">
-          <div class="hx-seg"><span>Log</span><span class="on">Rituals</span><span>Stats</span></div>
-          <div class="hx-apphead"><span class="b">🌿</span> Today's rituals</div>
-          <div class="hx-erow done"><div class="ic" style="background:var(--h-blue-bg)">🍼</div><div class="t"><b>Morning feed</b><span>7:00 · by Papa Bear</span></div><div class="chk">✓</div></div>
-          <div class="hx-erow done"><div class="ic" style="background:var(--h-green-bg)">🤸</div><div class="t"><b>Tummy time</b><span>10:00 · by Nanny</span></div><div class="chk">✓</div></div>
-          <div class="hx-erow"><div class="ic" style="background:var(--h-rose-bg)">🛁</div><div class="t"><b>Bath</b><span>around 6:30 PM</span></div><div class="chk"></div></div>
-          <div class="hx-rhythm"><div class="rh-head"><b>Your rhythm this week</b><span>5 of 7 🌿</span></div><div class="rh-dots"><i class="on"></i><i></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i class="on today"></i></div></div>
-          <p class="hx-scrnote">optional moments, never a streak 🌿</p>
-        </div>
-        <div class="hx-tabbar"><div><span class="gl">🏠</span>Home</div><div class="on"><span class="gl">📋</span>Log</div><div><span class="gl">🖼️</span>Album</div><div><span class="gl">💗</span>Health</div></div>
+        <img class="hx-shot" src="/shots/app/rituals.webp" width="276" height="517" loading="lazy" decoding="async" alt="Today's rituals in Cubby: morning feed ticked off, then tummy time, midday nap, bath with Papa Bear and bedtime feed.">
       </div></div>
     </div>
   </div>
@@ -259,14 +227,14 @@
   <div class="hx-wrap">
     <h2>Come in. Let Cubby remember for you.</h2>
     <p>The next 3am, the answer will already be on the screen. Free to start, private to your family. No app store, and no password to invent.</p>
-    <a href="/app/?utm_source=features&utm_medium=organic&utm_campaign=nav-start-free" class="hx-bigcta hero-cta">Start free</a>
+    <a href="/app/?cta=features.nav-start-free" class="hx-bigcta hero-cta">Start free</a>
   </div>
 </section>
 
 </main>
 
 <footer class="foot">
-  <div class="fl"><a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?utm_source=features&utm_medium=organic&utm_campaign=nav-start-free">Open app</a></div>
+  <div class="fl"><a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?cta=features.nav-start-free">Open app</a></div>
   Cubby, a warm private baby tracker
   <div class="tiny">Cubby is informational and not a substitute for medical advice. Always follow your doctor and your country's official guidance.</div>
 </footer>

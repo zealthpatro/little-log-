@@ -17,9 +17,8 @@
 #    passing status checks), so it used to fail only after the full suite had run here for 104-140 min.
 #    The way in is a PR: the daily train is `node tools/train.js --go`, which pushes train/<stamp> and
 #    opens its PR.
-# 2. One push at a time on this machine (the push lock, below).
-# 3. tools/change_test_check.js reads the ranges: product code changed with no test or gate changed,
-#    and no "Test-exempt: <reason>" trailer, stops the push.
+# 2. tools/change_test_check.js reads the ranges: product code changed with no test or gate changed,
+#    and no "Test-exempt: <reason>" trailer, stops the push. It runs WITHOUT the machine push lock (below).
 # That is all. A branch push runs NO gates here: CI runs them on the PR (.github/workflows/gates.yml), and a
 # red PR cannot merge. The 23-minute Chrome-free run this hook used to make was the very command CI's `gates`
 # job runs again on the same tree minutes later.
@@ -37,30 +36,29 @@ if printf '%s\n' "$RANGES" | awk '$3 == "refs/heads/main" { found = 1 } END { ex
   exit 1
 fi
 
-# One push at a time on this machine. Two pushes ran their suites together on 27 Nov 2026: they clashed on
-# ports and load, and a self-test failed that passes alone. A branch push runs no gates now, so what the lock
-# holds is the hook's one remaining job, tools/change_test_check.js, which goes through with_push_lock: perl
-# takes an exclusive flock on one file (waiting, and saying for whom, while another push holds it), writes
-# "pid name branch" into it for the next waiter's message, and runs the check.
-# A kernel flock and not a mkdir with a pid in it, because a flock has no stale state: the kernel lets it go
-# when perl exits, however it exits, SIGKILL and reboot included. The first version was a mkdir lock and a
-# skeptic broke it three ways (28 Nov): six waiters behind a dead holder all took it over and ran at once, a
-# lock left with no name was waited on forever, and so was a lock path that could not be made.
-# The lock fd is close-on-exec (perl's default above fd 2), so a process the check leaks cannot keep it.
-# CUBBY_PUSH_LOCK moves it (tests point it at temp dirs, never the real one). A job that already holds this
-# lock and pushes (e.g. a queued train run) exports CUBBY_PUSH_LOCK_HELD=<the lock>, and the push runs
-# at once instead of waiting forever on its own parent; with_push_lock exports it for
-# everything it runs. A push to main is refused above, before the lock, so it never waits behind a holder.
-# test/push-lock.test.js stages a live holder, a SIGKILLed one, six pushes at once and an unmakeable path.
-PUSH_LOCK=${CUBBY_PUSH_LOCK:-${XDG_CACHE_HOME:-$HOME/.cache}/cubby/push.flock}
-if ! { mkdir -p "$(dirname "$PUSH_LOCK")" && : >> "$PUSH_LOCK"; } 2>/dev/null || ! command -v perl >/dev/null 2>&1; then
-  echo "✋ the machine push lock $PUSH_LOCK cannot be made (or perl, which takes it, is missing)."
-  echo "   Point CUBBY_PUSH_LOCK at a writable file, or push with --no-verify if you have decided that is acceptable."
-  exit 1
-fi
-PUSH_OWNER="$$ $(basename "$ROOT") $(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+# The machine push lock (a kernel flock on push.flock in the user cache) is NOT taken on a branch push.
+# tools/change_test_check.js is a read-only git-range check of a second or two that opens no ports, so
+# nothing it does can clash with a suite. Yet ~/cubby-work/job.sh suites hold that same flock for 15-45 min,
+# and until 28 Nov 2026 a one-line branch push sat behind them, waiting for nothing. A push to main is
+# refused above and runs nothing. test/push-lock.test.js stages a live holder and proves a branch push
+# neither waits for it nor touches the lock file; test/prepush-tier.test.js checks no lock file is made.
+#
+# with_push_lock stays here for any future step that runs gates (ports, load) and so must queue behind a
+# suite. Nothing calls it today (tools/hooks_check.js fails a hook that runs change_test_check inside it).
+# It is a kernel flock and not a mkdir with a pid in it, because a flock has no stale state: the kernel
+# lets it go when perl exits, however it exits, SIGKILL and reboot included (a skeptic broke the mkdir
+# lock three ways on 28 Nov: six waiters behind a dead holder all took it over and ran at once). The lock
+# fd is close-on-exec (perl's default above fd 2), so a leaked child cannot keep it. CUBBY_PUSH_LOCK moves
+# it; a job that already holds it exports CUBBY_PUSH_LOCK_HELD=<the lock> and runs at once. Before it is
+# used again, bring back the holder cases test/push-lock.test.js had at 6731b9de (git show 6731b9de:test/push-lock.test.js).
 with_push_lock() {
+  PUSH_LOCK=${CUBBY_PUSH_LOCK:-${XDG_CACHE_HOME:-$HOME/.cache}/cubby/push.flock}
   if [ "${CUBBY_PUSH_LOCK_HELD:-}" = "$PUSH_LOCK" ]; then "$@"; return; fi
+  if ! { mkdir -p "$(dirname "$PUSH_LOCK")" && : >> "$PUSH_LOCK"; } 2>/dev/null || ! command -v perl >/dev/null 2>&1; then
+    echo "✋ the machine push lock $PUSH_LOCK cannot be made (or perl, which takes it, is missing)."
+    echo "   Point CUBBY_PUSH_LOCK at a writable file."
+    return 1
+  fi
   perl -MFcntl=:flock -e '
     $| = 1;
     my ($lock, $who) = (shift, shift);
@@ -74,10 +72,10 @@ with_push_lock() {
     $ENV{CUBBY_PUSH_LOCK_HELD} = $lock;
     my $rc = system { $ARGV[0] } @ARGV;
     exit($rc == -1 ? 127 : ($rc & 127) ? 128 + ($rc & 127) : $rc >> 8);
-  ' "$PUSH_LOCK" "$PUSH_OWNER" "$@"
+  ' "$PUSH_LOCK" "$$ $(basename "$ROOT") $(git rev-parse --abbrev-ref HEAD 2>/dev/null)" "$@"
 }
 
-if ! printf '%s\n' "$RANGES" | with_push_lock node "$ROOT/tools/change_test_check.js" --stdin; then
+if ! printf '%s\n' "$RANGES" | node "$ROOT/tools/change_test_check.js" --stdin; then
   echo ""
   echo "Push stopped: product code changed and no test did. Add the test that proves it, or put"
   echo "   Test-exempt: <why no test can see this>"

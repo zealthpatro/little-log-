@@ -314,6 +314,16 @@ html:has(.homex) body{background:#FDFBF6;}
 .homex .hx-tabbar div{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:9.5px;color:var(--h-faint);font-weight:600;}
 .homex .hx-tabbar div.on{color:var(--h-accent);}
 .homex .hx-tabbar .gl{font-size:15px;line-height:1;}
+/* Real app screens inside the same phone frame (shots/app/, taken by tools/web_shots.js). The frame's
+   status bar takes the colour of the screen's top edge, dimmed where the screen has a sheet open. */
+/* height:auto: where the frame narrows (320px phones) the picture gets shorter, and a fixed 560px screen
+   would leave an empty band under it. At 390px and up the two add to the same 560. */
+.homex .hx-screen.hx-real{background:#F7F2E8;height:auto;}
+.homex .hx-screen.hx-real .hx-statusbar{height:43px;box-sizing:border-box;padding-top:12px;background:linear-gradient(90deg,#F0EADC,#F7F2E8 50%,#F2EBDD);}
+.homex .hx-screen.hx-dim{background:#fff;}
+.homex .hx-screen.hx-dim .hx-statusbar{background:linear-gradient(90deg,#8F877E,#918A80 50%,#8F877E);}
+.homex .hx-shot{display:block;width:100%;height:auto;}
+.app-shot img[src^="/shots/"]{display:block;border-radius:26px;border:1px solid #E9DFCA;box-shadow:0 22px 44px -28px rgba(43,38,32,.55);}
 .homex .hx-journey{position:relative;margin-top:46px;}
 .homex .hx-jline{position:absolute;top:31px;left:10%;right:10%;height:3px;background:linear-gradient(90deg,var(--h-line),var(--h-accent) 28%,var(--h-accent) 58%,var(--h-line));border-radius:2px;opacity:.55;}
 .homex .hx-jstages{display:flex;justify-content:space-between;position:relative;gap:6px;}
