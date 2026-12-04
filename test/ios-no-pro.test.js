@@ -5,6 +5,9 @@
  *   I. The iPhone app (Capacitor native, platform 'ios'): every tab and the sheets that sell, gate or
  *      mention Pro (Settings, Reminders, the visit summary, Pro itself) carry no Pro word, the Pro sheet
  *      never opens, and spending a PDF try spends nothing.
+ *   D. The last doors (CEO, 5 Dec 2026): a link that carries ?pro=success into the app shows no Pro toast,
+ *      the plain sign-in card (drawn only if landing.js fails) has no link to the marketing home, and How
+ *      to use Cubby (drawn without teach.js) lists no Pro rows. The web is the companion for each.
  *   W. The companion, so an absence can be trusted: the SAME sweep on the web and on Android finds Pro on
  *      the surfaces that sell it (the Settings row, the Offers row, the PDF try tag, the sheet). If the
  *      matcher or the surfaces stopped working, these go red instead of section I going quietly green.
@@ -105,6 +108,56 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
     // the taster tag alone, with "Pro" taken out of the text: the matcher must still see it
     ok(`${platform}: the matcher sees a taster with no "Pro" in it`, !!hit((w.sheets['visit summary'] || '').replace(/\bPro\b/g, '')), hit((w.sheets['visit summary'] || '').replace(/\bPro\b/g, '')));
   }
+
+  console.log('\nD. the last doors: a link into the app and a script that failed to load show no Pro on the iPhone either');
+  // Each in its own context with the service worker bypassed, so a blocked script is really missing.
+  // The iPhone has Capacitor BEFORE boot here, as the wrapper gives it; the web is the companion each time.
+  const door = async (platform, o) => {
+    const ctx = await b.createBrowserContext({ downloadBehavior: downloadBehavior() });
+    const p = await ctx.newPage(), perr = [];
+    p.on('pageerror', (e) => perr.push(e.message));
+    await p.setBypassServiceWorker(true);
+    await p.setViewport({ width: 320, height: 760, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await p.evaluateOnNewDocument(pin, CLOCK - Date.now());
+    if (platform !== 'web' && o.capBefore) await p.evaluateOnNewDocument((pl) => { window.Capacitor = { isNativePlatform: () => true, getPlatform: () => pl, isPluginAvailable: () => false, Plugins: {} }; }, platform);
+    // every toast as it is shown: a toast does not stay
+    await p.evaluateOnNewDocument(() => { window.__toasts = []; setInterval(() => { const t = document.getElementById('toast'), x = t && t.textContent.trim(); if (x && window.__toasts[window.__toasts.length - 1] !== x) window.__toasts.push(x); }, 50); });
+    if (o.block) { await p.setRequestInterception(true); p.on('request', (q) => (q.url().split('?')[0].endsWith(o.block) ? q.abort() : q.continue())); }
+    if (o.seed) {
+      await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
+      await p.evaluate((st) => {
+        localStorage.clear(); sessionStorage.clear();
+        localStorage.setItem('little-log-v1', JSON.stringify(st)); localStorage.setItem('cubby-quick-uid', 'local');
+        localStorage.setItem('cubby-seen-local', JSON.stringify({ tip_getstarted: 1, tip_logguide: 1, home: 1, tip_install: 1 }));
+      }, seed());
+    }
+    await p.goto(BASE + o.path, { waitUntil: 'networkidle2', timeout: 60000 }); await sleep(2500);
+    const r = await p.evaluate(o.read, platform);
+    await ctx.close();
+    return Object.assign(r, { perr: perr.slice(0, 2) });
+  };
+  { // D1. a link that carries ?pro=success into the app (native-bridge keeps a universal link's query)
+    const read = () => ({ toasts: window.__toasts.slice(), left: location.search });
+    const ios = await door('ios', { capBefore: true, path: '/app/?pro=success', read }), web = await door('web', { path: '/app/?pro=success', read });
+    ok('a link with ?pro=success reaches the iPhone app and is read there (the query is cleared)', ios.left === '' && web.left === '', { ios: ios.left, web: web.left });
+    ok('iPhone app: no "Welcome to Cubby Pro" toast, and no Pro in any toast', !ios.toasts.some((t) => PRO.test(t)), ios);
+    ok('web: the same link says "Welcome to Cubby Pro" (the companion: the toast is seen when it shows)', web.toasts.some((t) => /Welcome to Cubby Pro/.test(t)), web); }
+  { // D2. the plain sign-in card, drawn only when landing.js failed to load
+    const read = () => { const c = document.querySelector('.ll-auth-card'); return { landing: typeof window.cubbyLanding, card: !!c, about: !!(c && c.querySelector('a[href="/"]')) }; };
+    const ios = await door('ios', { capBefore: true, block: '/app/landing.js', path: '/app/', read }), web = await door('web', { block: '/app/landing.js', path: '/app/', read });
+    ok('landing.js really failed and the plain sign-in card drew, on both', ios.landing === 'undefined' && web.landing === 'undefined' && ios.card && web.card, { ios, web });
+    ok('iPhone app: the card has no link to the marketing home (Pro and prices, in the app\'s own webview)', ios.card && !ios.about, ios);
+    ok('web: the card keeps its "About Cubby" link (the companion)', web.about, web); }
+  { // D3. How to use Cubby, drawn by teach-ui.js when teach.js failed to load
+    const read = async (platform) => {
+      if (platform !== 'web') window.Capacitor = { isNativePlatform: () => true, getPlatform: () => platform, isPluginAvailable: () => false, Plugins: {} };
+      CubbyTeachUI.howto(); await new Promise((x) => setTimeout(x, 500));
+      const g = document.getElementById('logGuide'); return { teach: typeof window.CubbyTeach, text: g ? g.innerText : '' };
+    };
+    const ios = await door('ios', { seed: true, block: '/app/teach.js', path: '/app/?e2e=1', read }), web = await door('web', { seed: true, path: '/app/?e2e=1', read });
+    ok('teach.js really failed on the iPhone, and How to use Cubby still drew', ios.teach === 'undefined' && /How to use Cubby/.test(ios.text) && ios.text.length > 200, { teach: ios.teach, text: ios.text.slice(0, 120) });
+    ok('iPhone app: How to use Cubby lists no Pro rows ("Cubby Pro", "Manage Pro")', !/Cubby Pro|Manage Pro/.test(ios.text), hit(ios.text));
+    ok('web, with teach.js: How to use Cubby lists "Cubby Pro" (the companion: the guide shows the row when it may)', web.teach === 'object' && /Cubby Pro/.test(web.text), hit(web.text) || web.text.slice(0, 120)); }
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3));
   await b.close();

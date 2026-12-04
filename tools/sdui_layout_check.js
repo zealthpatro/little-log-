@@ -465,6 +465,17 @@ const CHECKS = [
       if (r.api.serverCard() || r.marks.length) wrong.push('a Pro card drew (or spent the ask) in the iPhone app'); }
     { const r = load(src, { ios: true, native: true, layout: withCard({ action: 'open.view', arg: 'log' }) });
       if (!r.api.serverCard()) wrong.push('the iPhone app hid a card that does not open Pro'); }
+    // config/app alone can never put Pro words there: a card that names Pro or a price, whatever its action,
+    // never draws in the iPhone app; the same card draws on the web; a word that merely contains "pro" still draws
+    [{ title: 'Cubby Pro arrives in January' }, { body: 'Every extra, from $9 a month' }, { button: 'Start your trial' },
+      { body: 'Try it free for 7 days' }, { title: 'AED 30 a year' }].forEach((words) => {
+      const card = withCard(Object.assign({ action: 'open.read', arg: 'sharing-night-feeds' }, words));
+      const r = load(src, { ios: true, native: true, reads: { 'sharing-night-feeds': {} }, layout: card });
+      if (r.api.serverCard() || r.marks.length) wrong.push('a card whose words sell Pro drew (or spent the ask) in the iPhone app: ' + JSON.stringify(words));
+      if (!load(src, { reads: { 'sharing-night-feeds': {} }, layout: card }).api.serverCard()) wrong.push('the web hid a card whose words name Pro (the companion): ' + JSON.stringify(words));
+    });
+    { const r = load(src, { ios: true, native: true, layout: withCard({ action: 'open.view', arg: 'log', title: 'Productive nights, approached gently' }) });
+      if (!r.api.serverCard()) wrong.push('the iPhone app hid a card for a word that only contains "pro"'); }
     // the Settings row, the billing portal and the teach rows
     if (src.indexOf("${proHidden()?'':setItem({act:'openProSettings'") < 0) wrong.push('the Settings row for Pro shows in the iPhone app');
     const portal = slice(src, 'async function openProPortal(){', '\n}\n', 'openProPortal');
@@ -590,8 +601,13 @@ const MUTATIONS = [
   ['the iPhone app has to pay for its extras', 15, swap("  if(proHidden()) return true;   // iPhone 1.0: every extra is free in the iPhone app\n", '')],
   ['Android loses Pro too', 15, swap("C.getPlatform()==='ios'", "C.getPlatform()!=='web'")],
   ['the iPhone app opens the Pro sheet', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro sheet in the iPhone app (see isIOSApp)\n", '')],
-  ['a Pro card draws in the iPhone app', 15, swap("  if(c.action==='pro.open' && proHidden()) return '';   // iPhone 1.0: no Pro in the iPhone app\n", '')],
-  ['every card is hidden in the iPhone app', 15, swap("if(c.action==='pro.open' && proHidden()) return '';", "if(proHidden()) return '';")],
+  ['a Pro card draws in the iPhone app', 15, swap("  if(proHidden() && (c.action==='pro.open' || LAYOUT_PRO_WORDS.test(c.title+' '+c.body+' '+c.button))) return '';", "  if(false) return '';")],
+  ['every card is hidden in the iPhone app', 15, swap("if(proHidden() && (c.action==='pro.open' || LAYOUT_PRO_WORDS.test(", "if(proHidden() && (true || LAYOUT_PRO_WORDS.test(")],
+  ['a card whose words sell Pro draws in the iPhone app', 15, swap("(c.action==='pro.open' || LAYOUT_PRO_WORDS.test(c.title+' '+c.body+' '+c.button))", "(c.action==='pro.open')")],
+  ['only the card title is read for Pro words', 15, swap("LAYOUT_PRO_WORDS.test(c.title+' '+c.body+' '+c.button)", "LAYOUT_PRO_WORDS.test(c.title)")],
+  ['the Pro word matcher matches inside a word', 15, swap("const LAYOUT_PRO_WORDS = /\\b(pro|premium|upgrade|unlock|trial|pricing|price|prices|checkout|billing|subscribe|subscription)\\b|", "const LAYOUT_PRO_WORDS = /(pro|premium|upgrade|unlock|trial|pricing|price|prices|checkout|billing|subscribe|subscription)|")],
+  ['a price is not Pro talk', 15, swap("|[$£€¥₹]\\s?\\d|", "|")],
+  ['a free trial phrasing is not Pro talk', 15, swap("|\\bfree for \\d+\\s?(day|days|week|weeks|month|months)\\b/i;", "/i;")],
   ['the Settings row shows in the iPhone app', 15, swap("${proHidden()?'':setItem({act:'openProSettings'", "${setItem({act:'openProSettings'")],
   ['the billing portal opens in the iPhone app', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)\n", '')],
   ['the Pro teach rows show in the iPhone app', 15, swap('has: { pro: !proHidden(),', 'has: { pro: true,')],

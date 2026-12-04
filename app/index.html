@@ -2081,6 +2081,10 @@ const PRO_SELLING = false;
    is dropped and the compiled words render. docs/config-app.md is the operator's guide. */
 const LAYOUT_V = 1;
 const LAYOUT_TEXT = /^[^<>`\\\u0000-\u001f]+$/;
+/* Words that sell Pro or name a price, matched as whole words. The iPhone app shows none (App Store 3.1.1),
+   so config/app alone can never put them there: serverCard drops a card whose words carry one, whatever
+   its action. A card that only means well ("Pro tip") is dropped too; on the iPhone, silence is the safe side. */
+const LAYOUT_PRO_WORDS = /\b(pro|premium|upgrade|unlock|trial|pricing|price|prices|checkout|billing|subscribe|subscription)\b|[$£€¥₹]\s?\d|\b(usd|aed|eur|gbp|inr)\s?\d|\/\s?(mo|month|yr|year)\b|\bper (month|year)\b|\bfree (taste|tastes|try|tries)\b|\bfree for \d+\s?(day|days|week|weeks|month|months)\b/i;
 // The Pro sheet's feature glyphs, by name: the five it draws today plus three the mockup offers.
 const LAYOUT_GLYPHS = {mic:'🎙️', report:'📄', frames:'🖼️', palette:'🎨', sparkle:'✨', star:'⭐', moon:'🌙', heart:'🤍'};
 const LAYOUT_CARD_ICONS = ['moon','star','heart','note','sun','bell','book'];   // keys of I
@@ -3391,7 +3395,7 @@ function setItem(p){
    .coach card, so it looks like every other card that asks something of her. */
 function serverCard(){
   const c=layoutFor('homeCard'); if(!c) return '';
-  if(c.action==='pro.open' && proHidden()) return '';   // iPhone 1.0: no Pro in the iPhone app
+  if(proHidden() && (c.action==='pro.open' || LAYOUT_PRO_WORDS.test(c.title+' '+c.body+' '+c.button))) return '';   // iPhone 1.0: no Pro in the iPhone app, by action or by word
   if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';
   if(hasSeen('card_'+c.id)) return '';
   if(c.stages && c.stages.indexOf(stageOf(activeBaby()))<0) return '';
@@ -7853,7 +7857,8 @@ async function openProPortal(){
 /* Returning from Stripe checkout: a warm hello (the webhook flips the household to Pro). */
 (function(){ try{
   const q=new URLSearchParams(location.search);
-  if(q.get('pro')==='success'){ setTimeout(()=>toast('Welcome to Cubby Pro 🎉 Your trial has started'),1200); history.replaceState(null,'',location.pathname); }
+  // Asked when the toast is due, not at parse: a link can carry ?pro=success into the iPhone app, which shows no Pro.
+  if(q.get('pro')==='success'){ setTimeout(()=>{ if(!proHidden()) toast('Welcome to Cubby Pro 🎉 Your trial has started'); },1200); history.replaceState(null,'',location.pathname); }
   else if(q.get('pro')==='cancel'){ history.replaceState(null,'',location.pathname); }
 }catch(e){} })();
 async function joinProWaitlist(){

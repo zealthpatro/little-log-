@@ -77,6 +77,12 @@ spaces at either end.
 The card never shows during loss holding or after a pregnancy loss, and nothing in this document can
 put anything above the three answers, the quick log or a due dose.
 
+The iPhone app shows no Pro (Apple 3.1.1), so it never draws a card whose action is `pro.open`, nor one
+whose title, body or button names Pro or a price, whatever its action: Pro, premium, upgrade, unlock,
+trial, price or pricing, checkout, billing, subscribe, an amount like $9 or AED 30, "/month", "per year",
+"free for 7 days". They are matched as whole words, so "Productive" is fine and "Pro tip" is not. Android
+and the web draw the card as written. To reach every phone, keep the words off those terms.
+
 ## Example: the Pro card for January
 
 Ready, not live. To show it, add the `layout` block to `docs/config-app.json`, run `check`, then `set`.
