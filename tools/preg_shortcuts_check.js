@@ -124,8 +124,9 @@ const BIN = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'act
 
   /* ------------------------------------------------------------------ 1. the list */
   console.log('\n1. the press-and-hold list, from the real state of each household');
-  /* Robin (13 months, the baby stage): Feed, Sleep, Nappy and the first of her default pick, Measure (plan 1 Task 8). */
-  const BABY = ['feed', 'sleep', 'diaper', 'measure'];
+  /* Robin (13 months, the baby stage): Feed, Sleep, Nappy, the three with an approved long label, and no fourth
+     (CEO decision 29 Nov for TestFlight 49.1: shortcutsMax 3; her chosen action waits for the UXR study). */
+  const BABY = ['feed', 'sleep', 'diaper'];
   const EXPECT = { baby: BABY, expecting: [], trying: [], loss: [], lossWithChild: BABY, lossRace: [], childAndPreg: [], childAndPregRobinView: BABY };
   /* The plants: the served app/widget-snapshot.js with one stage rule cut out, loaded beside the real one, run on the
      same real ctx. Each cut must find its text (checked below), or the plant would be the product itself. */

@@ -106,14 +106,31 @@ async function sectionA12(win, idx) {
   const ROBIN = { id: 'b1', name: 'Robin', birth: NOW - 92 * DAY };
   const ctx = (o) => Object.assign({ state: { babies: [ROBIN] }, stage: 'baby', chosen: QD.baby, quickActions: QA, binary: BIN_IOS }, o);
   const S = (o) => W.widgetShortcuts(ctx(o));
-  ok('A12 default baby: feed, sleep, diaper, then the first chosen, measure', same(S({}), ['feed', 'sleep', 'diaper', 'measure']), S({}));
-  ok('A12 chosen starting with voice on an iOS binary: voice skipped, pump next', same(S({ chosen: ['voice', 'pump', 'activity'] }), ['feed', 'sleep', 'diaper', 'pump']), S({ chosen: ['voice', 'pump', 'activity'] }));
-  ok('A12 the same pick on an Android binary: voice comes through', same(S({ chosen: ['voice', 'pump'], binary: BIN_ANDROID }), ['feed', 'sleep', 'diaper', 'voice']), S({ chosen: ['voice', 'pump'], binary: BIN_ANDROID }));
-  ok('A12 a chosen key already in the three is not added twice', same(S({ chosen: ['sleep', 'feed', 'milestone'] }), ['feed', 'sleep', 'diaper', 'milestone']), S({ chosen: ['sleep', 'feed', 'milestone'] }));
-  ok('A12 child: QUICK_DEFAULTS.child, allowed: sleep, measure, milestone, activity', same(S({ stage: 'child', chosen: QD.child }), ['sleep', 'measure', 'milestone', 'activity']), S({ stage: 'child', chosen: QD.child }));
-  ok('A12 at most shortcutsMax: the Android child list of five gives four', S({ stage: 'child', chosen: QD.child, binary: BIN_ANDROID }).length === win.CubbySince.RULES.shortcutsMax && win.CubbySince.RULES.shortcutsMax === 4);
-  ok('A12 a key the binary cannot draw is dropped (an older binary without diaper)', same(S({ binary: { snapshot: [1], shortcuts: ['feed', 'sleep', 'measure'] } }), ['feed', 'sleep', 'measure']), S({ binary: { snapshot: [1], shortcuts: ['feed', 'sleep', 'measure'] } }));
-  ok('A12 a key with no shortcut place never comes (health; a pregnancy key)', same(S({ chosen: ['health', 'kicks', 'pump'], binary: { snapshot: [1], shortcuts: BIN_IOS.shortcuts.concat(['health', 'kicks']) } }), ['feed', 'sleep', 'diaper', 'pump']));
+  /* CEO decision 29 Nov (TestFlight 49.1): at most three, and only keys with an approved shortcut.<key> long label in
+     docs/widgets/widget-copy.json (Log a feed, Log sleep, Log a nappy), feed, sleep, diaper, for baby and child alike.
+     Her chosen fourth waits for the UXR study. */
+  const COPY = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'widgets', 'widget-copy.json'), 'utf8'));
+  const LABELLED = Object.keys(COPY.strings || {}).filter((k) => /^shortcut\./.test(k) && typeof COPY.strings[k].text === 'string' && COPY.strings[k].text.trim()).map((k) => k.slice('shortcut.'.length)).sort();
+  ok('A12 the copy file approves exactly feed, sleep and diaper as long labels', same(LABELLED, ['diaper', 'feed', 'sleep']), LABELLED);
+  ok('A12 the browser copy carries those approved keys (CubbySince.SHORTCUT_KEYS, generated)', same(win.CubbySince.SHORTCUT_KEYS, LABELLED), win.CubbySince.SHORTCUT_KEYS);
+  const THREE = ['feed', 'sleep', 'diaper'];
+  const ROWS = [
+    ['default baby: feed, sleep, diaper, and no measure', {}, THREE],
+    ['chosen starting with voice on an iOS binary: feed, sleep, diaper, no pump', { chosen: ['voice', 'pump', 'activity'] }, THREE],
+    ['the same pick on an Android binary: voice never comes', { chosen: ['voice', 'pump'], binary: BIN_ANDROID }, THREE],
+    ['a chosen key already in the three is not added twice, and milestone never comes', { chosen: ['sleep', 'feed', 'milestone'] }, THREE],
+    ['child: feed, sleep, diaper, not her pick', { stage: 'child', chosen: QD.child }, THREE],
+    ['child on an Android binary: the same three', { stage: 'child', chosen: QD.child, binary: BIN_ANDROID }, THREE],
+    ['child on a binary without feed or diaper: only sleep, never measure or milestone', { stage: 'child', chosen: QD.child, binary: { snapshot: [1], shortcuts: ['sleep', 'measure', 'milestone', 'activity', 'voice'] } }, ['sleep']],
+    ['a key the binary cannot draw is dropped, and nothing fills its place (an older binary without diaper)', { binary: { snapshot: [1], shortcuts: ['feed', 'sleep', 'measure'] } }, ['feed', 'sleep']],
+    ['a key with no shortcut place never comes (health; a pregnancy key)', { chosen: ['health', 'kicks', 'pump'], binary: { snapshot: [1], shortcuts: BIN_IOS.shortcuts.concat(['health', 'kicks']) } }, THREE],
+  ];
+  const got = ROWS.map((r) => S(r[1]));
+  ROWS.forEach((r, i) => ok('A12 ' + r[0], same(got[i], r[2]), got[i]));
+  const unlabelled = (list) => (list || []).filter((k) => LABELLED.indexOf(k) < 0);
+  ok('A12 no row returns a key without an approved shortcut.<key> label (voice, measure, milestone never)', got.every((g) => !unlabelled(g).length), JSON.stringify(got));
+  ok('A12 the label matcher finds an unlabelled key when one is there', same(unlabelled(['feed', 'measure', 'voice']), ['measure', 'voice']));
+  ok('A12 at most shortcutsMax, and shortcutsMax is 3', win.CubbySince.RULES.shortcutsMax === 3 && got.every((g) => g.length <= 3), win.CubbySince.RULES.shortcutsMax);
   ok('A12 pregnancy (expecting or trying): []', same(S({ stage: 'pregnancy', chosen: QD.pregnancy }), []));
   ok('A12 no babies: []', same(S({ state: { babies: [] } }), []) && same(S({ state: {} }), []));
   ok('A12 no binary: []', same(S({ binary: null }), []));
@@ -223,7 +240,7 @@ async function sectionBCD(idx) {
     ok('B2 one write after boot, v 1', s1.length === 1 && snap.v === 1 && s1[0].v === 1, s1);
     ok('B2 the contract\'s keys, in order', same(Object.keys(snap), ['v', 'state', 'at', 'twins', 'lockScreen', 'activeBabyId', 'shortcuts', 'pregnancy', 'babies']), Object.keys(snap));
     ok('B2 lockScreen is { hide: false } until Task 9', same(snap.lockScreen, { hide: false }), snap.lockScreen);
-    ok('B8 the written shortcuts are the default baby\'s four, from the app\'s own pick and the binary\'s list', same(snap.shortcuts, ['feed', 'sleep', 'diaper', 'measure']), snap.shortcuts);
+    ok('B8 the written shortcuts are the default baby\'s three approved ones (CEO, 29 Nov), within the binary\'s list', same(snap.shortcuts, ['feed', 'sleep', 'diaper']), snap.shortcuts);
 
     const snapOf = {}, jsonOf = {};
     const PREGS = {
@@ -267,7 +284,7 @@ async function sectionBCD(idx) {
     ok('B5 loss with no living child: state quiet, babies [], shortcuts []', q.state === 'quiet' && same(q.babies, []) && same(q.shortcuts, []), q);
     const k = (await written({ babies: [ROBIN], loss: true })).s;
     ok('B5 loss with a living child: ok, and only that child', k.state === 'ok' && same((k.babies || []).map((b) => b.id), ['b1']) && k.pregnancy === null, k);
-    ok('B5 loss with a living child keeps that child\'s shortcuts (F3)', same(k.shortcuts, ['feed', 'sleep', 'diaper', 'measure']), k.shortcuts);
+    ok('B5 loss with a living child keeps that child\'s shortcuts (F3)', same(k.shortcuts, ['feed', 'sleep', 'diaper']), k.shortcuts);
     const s6 = (await written({ babies: [ROBIN, WREN] })).s;
     ok('B6 moments: Robin\'s month 3 today, then month 4; Wren with no birth has none',
       !!s6.babies && same(s6.babies[0].moments, [{ at: Date.UTC(2026, 10, 17), unit: 'month', n: 3 }, { at: Date.UTC(2026, 11, 17), unit: 'month', n: 4 }])
