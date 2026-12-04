@@ -21,7 +21,7 @@ const SELF_TEST = process.argv.includes('--self-test');
 const STRICT = process.argv.includes('--strict');
 const RULES_MAX_LINES = 120;
 /* Token budget (.claude/rules/ways-of-working.md): these load into every session before the first word. */
-const BUDGET = { claudemd: 4096, rule: 9216, memory: 8192 };
+const BUDGET = { claudemd: 4096, rule: 10240, memory: 8192 }; // rule was 9216 until main added the root-system section (10028 B, 4 Dec); trim before raising again
 function memoryIndex(root) {
   /* Claude Code keys auto-memory by the MAIN checkout's path, so a worktree shares it. Absent on CI: skipped. */
   let common = null;
@@ -51,13 +51,80 @@ function pathTokens(text) {
 }
 
 let pass = 0, fail = 0;
-const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         ' + String(x).slice(0, 300) : '')); } };
+const failedNames = []; // the self-test counts which lines went red, not only how many
+const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; failedNames.push(n); console.log('  FAIL ' + n + (x !== undefined ? '\n         ' + String(x).slice(0, 300) : '')); } };
 
-function runHook(script, stdinJson) {
-  const r = spawnSync('sh', [script], { input: stdinJson, encoding: 'utf8', env: Object.assign({}, process.env, { CLAUDE_PROJECT_DIR: ROOT }), timeout: 20000 });
+function runHook(script, stdinJson, extraEnv) {
+  const env = Object.assign({}, process.env, { CLAUDE_PROJECT_DIR: ROOT }, extraEnv || {});
+  if (!extraEnv || !('CUBBY_BIG_READ_LINES' in extraEnv)) delete env.CUBBY_BIG_READ_LINES; // a value in the caller's shell must not move the threshold under test
+  const r = spawnSync('sh', [script], { input: stdinJson, encoding: 'utf8', env, timeout: 20000 });
   return { code: r.status, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
-const bashCall = (command) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+const bashCall = (command, cwd) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd });
+const readCall = (input) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: input });
+
+/* Executing these must be denied by guard-bash. Module scope, so the self-test can require every one red. */
+const DENY_CASES = ['git push origin main --no-verify', 'git worktree remove ../x', 'git branch -D claude/foo',
+  'git stash pop', 'git reset --hard origin/main', 'rm -rf .claude/worktrees/abc', 'rm -rf /', 'rm -rf app',
+  'rm -rf ./tools/node_modules', 'cd /tmp && git stash drop', 'M=/x; cd $M && git clean -fd'];
+
+/* Fixtures for the big-read hook: a file over the 400-line default, one under it, and a big one Read pages
+   itself. In a temp dir, never in the repo, so the verdict does not move when a repo file grows. */
+const os = require('os');
+const FIX = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-bigread-'));
+const BIG = path.join(FIX, 'big file.txt'), SMALL = path.join(FIX, 'small.txt'), BIGPDF = path.join(FIX, 'big.pdf');
+fs.writeFileSync(BIG, Array.from({ length: 1000 }, (_, i) => 'line ' + i).join('\n') + '\n');
+fs.writeFileSync(SMALL, Array.from({ length: 10 }, (_, i) => 'line ' + i).join('\n') + '\n');
+fs.writeFileSync(BIGPDF, fs.readFileSync(BIG));
+const BIG_Q = JSON.stringify(BIG); // the name has a space, so the shell form is quoted
+const EMPTY = path.join(FIX, 'empty'); fs.mkdirSync(EMPTY); // a cwd where "big file.txt" does not exist
+let bigReadBlockLines = 0; // how many lines must go red when the threshold is removed
+
+/* Is the big-read hook wired on BOTH tools, and does it block a whole read of a big file and nothing else?
+   Every line here is named "big-read ..." so the self-test can require these lines, not just any, go red. */
+function checkBigRead(root, hooks) {
+  const pre = (hooks && hooks.PreToolUse) || [];
+  const wiredOn = (tool) => pre.some((g) => { let m = false; try { m = new RegExp('^(?:' + (g.matcher || '.*') + ')$').test(tool); } catch (e) {}
+    return m && (g.hooks || []).some((h) => /\/\.claude\/hooks\/big-read\.sh$/.test(String(h.command || ''))); });
+  ok('big-read hook is wired on PreToolUse Read', wiredOn('Read'));
+  ok('big-read hook is wired on PreToolUse Bash', wiredOn('Bash'));
+  const br = path.join(root, '.claude', 'hooks', 'big-read.sh');
+  ok('big-read hook script exists', fs.existsSync(br), br);
+  if (!fs.existsSync(br)) return;
+  const blocks = (r, n) => r.code === 2 && /"permissionDecision":"deny"/.test(r.out) && r.err.indexOf('This file has ' + n + ' lines') === 0 && /cfind/.test(r.err) && /bulk-read --question/.test(r.err);
+  const passes = (r) => r.code === 0 && r.out === '';
+  const show = (r) => 'exit ' + r.code + ' out=' + r.out.slice(0, 80) + ' err=' + r.err.slice(0, 80);
+  const B = [
+    ['big-read BLOCKS a whole Read of a 1000-line file', readCall({ file_path: BIG }), 1000],
+    ['big-read BLOCKS an unpiped cat of it', bashCall('cat ' + BIG_Q), 1000],
+    ['big-read BLOCKS cat -n of it after a cd', bashCall('cd /tmp && cat -n ' + BIG_Q), 1000],
+    ['big-read BLOCKS a relative cat, resolved against the call\'s cwd', bashCall('cat "big file.txt"', FIX), 1000],
+    ['big-read BLOCKS a relative cat after a cd INTO its directory (not the call\'s cwd)', bashCall('cd ' + JSON.stringify(FIX) + ' && cat "big file.txt"', EMPTY), 1000],
+  ];
+  bigReadBlockLines = B.length + 1;
+  for (const [n, j, lines] of B) { const r = runHook(br, j); ok(n, blocks(r, lines), show(r)); }
+  const r5 = runHook(br, readCall({ file_path: SMALL }), { CUBBY_BIG_READ_LINES: '5' });
+  ok('big-read honours CUBBY_BIG_READ_LINES (5: the 10-line file is blocked)', blocks(r5, 10), show(r5));
+  const P = [
+    ['big-read passes a Read of it with offset', readCall({ file_path: BIG, offset: 200 })],
+    ['big-read passes a Read of it with limit', readCall({ file_path: BIG, limit: 50 })],
+    ['big-read passes a whole Read of a 10-line file', readCall({ file_path: SMALL })],
+    ['big-read passes a file that does not exist (Read reports it)', readCall({ file_path: path.join(FIX, 'nope.txt') })],
+    ['big-read passes a PDF (Read pages it)', readCall({ file_path: BIGPDF })],
+    ['big-read passes a piped cat', bashCall('cat ' + BIG_Q + ' | head -50')],
+    ['big-read passes cat into a file', bashCall('cat ' + BIG_Q + ' > /tmp/harness-bigread-copy.txt')],
+    ['big-read passes cat into a file with &>', bashCall('cat ' + BIG_Q + ' &>/tmp/harness-bigread-copy.txt')],
+    ['big-read passes a relative cat after a cd AWAY from it (the call\'s cwd has it)', bashCall('cd ' + JSON.stringify(EMPTY) + ' && cat "big file.txt"', FIX)],
+    ['big-read passes a relative cat after a cd it cannot resolve', bashCall('cd $SOMEWHERE && cat "big file.txt"', FIX)],
+    ['big-read passes cat of a 10-line file', bashCall('cat ' + SMALL)],
+    ['big-read passes a MENTION of cat in a string', bashCall('echo "cat ' + BIG + '"')],
+    ['big-read passes grep -n on it', bashCall('grep -n "line 5" ' + BIG_Q)],
+    ['big-read passes a heredoc cat that writes a file', bashCall("cat > /tmp/harness-bigread-x <<'EOF'\n" + BIG + "\nEOF")],
+  ];
+  for (const [n, j] of P) { const r = runHook(br, j); ok(n, passes(r), show(r)); }
+  const bad = runHook(br, 'not json at all');
+  ok('big-read fails OPEN on malformed input', bad.code === 0, 'exit ' + bad.code);
+}
 
 function check(root, label, memPath, strict) {
   console.log('\n' + label);
@@ -95,16 +162,14 @@ function check(root, label, memPath, strict) {
     if (committed) ok('and committed as 100755, so a clone can run it', committed === '100755', rel + ' is ' + committed + ' (fix: git update-index --chmod=+x ' + rel + ')');
   }
   ok('PreToolUse is guarded on Bash', cmds.some((c) => c.ev === 'PreToolUse'));
+  checkBigRead(root, hooks);
   ok('SessionStart reports enforcement state', cmds.some((c) => c.ev === 'SessionStart'));
 
   /* Behaviour, not existence. */
   const guard = path.join(root, '.claude', 'hooks', 'guard-bash.sh');
   if (fs.existsSync(guard)) {
     /* Executing these must be denied. */
-    const denyCases = ['git push origin main --no-verify', 'git worktree remove ../x', 'git branch -D claude/foo',
-      'git stash pop', 'git reset --hard origin/main', 'rm -rf .claude/worktrees/abc', 'rm -rf /', 'rm -rf app',
-      'rm -rf ./tools/node_modules', 'cd /tmp && git stash drop', 'M=/x; cd $M && git clean -fd'];
-    for (const c of denyCases) {
+    for (const c of DENY_CASES) {
       const r = runHook(guard, bashCall(c));
       ok('guard DENIES: ' + c, r.code === 2 && /"permissionDecision":"deny"/.test(r.out), 'exit ' + r.code + ' ' + r.out.slice(0, 80));
     }
@@ -156,7 +221,6 @@ check(ROOT, 'this checkout', undefined, STRICT);
 
 if (SELF_TEST) {
   /* Stage the failures this gate exists to catch, in a scratch tree, and require red. */
-  const os = require('os');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-red-'));
   fs.mkdirSync(path.join(tmp, '.claude', 'hooks'), { recursive: true });
   fs.mkdirSync(path.join(tmp, '.claude', 'rules'), { recursive: true });
@@ -164,27 +228,65 @@ if (SELF_TEST) {
   fs.writeFileSync(path.join(tmp, '.claude', 'hooks', 'guard-bash.sh'), '#!/bin/sh\nexit 0\n'); // a guard that never denies
   fs.chmodSync(path.join(tmp, '.claude', 'hooks', 'guard-bash.sh'), 0o755);
   fs.writeFileSync(path.join(tmp, '.claude', 'rules', 'r.md'), '# r\nSee tools/does_not_exist.js\n');
-  fs.writeFileSync(path.join(tmp, '.claude', 'rules', 'fat.md'), '# fat\n' + ('x'.repeat(200) + '\n').repeat(50)); // over budget, under the line cap
+  fs.writeFileSync(path.join(tmp, '.claude', 'rules', 'fat.md'), '# fat\n' + ('x'.repeat(200) + '\n').repeat(Math.ceil((BUDGET.rule + 1) / 201))); // over budget, under the line cap
   fs.writeFileSync(path.join(tmp, 'CLAUDE.md'), 'y'.repeat(BUDGET.claudemd + 1));
   fs.writeFileSync(path.join(tmp, 'MEMORY.md'), 'z'.repeat(BUDGET.memory + 1));
-  const before = fail;
+  const before = fail, n0 = failedNames.length;
   const quiet = console.log; const seen = []; console.log = (l) => seen.push(String(l));
   check(tmp, 'self-test scratch', path.join(tmp, 'MEMORY.md'), true);
   console.log = quiet;
-  const staged = fail - before;
-  fail = before; // the scratch failures are the point, not a verdict on this checkout
+  /* The scratch tree has no big-read hook, so check() adds big-read lines of its own. They are left out
+     of this count: three of them once padded it to 8 while every guard line had stopped going red. */
+  const redNames = failedNames.slice(n0).filter((n) => n.indexOf('big-read') !== 0);
+  const staged = redNames.length;
+  const guardRed = redNames.filter((n) => n.indexOf('guard DENIES: ') === 0).length;
+  fail = before; failedNames.length = n0; // the scratch failures are the point, not a verdict on this checkout
   console.log('\nself-test');
-  ok('a missing hook script, a bogus event, a guard that never denies, and a stale path all go RED (' + staged + ' lines)', staged >= 11, staged);
+  /* 8 hook and path lines plus the 3 staged budget lines (CLAUDE.md, memory index, fat.md). */
+  ok('a missing hook script, a bogus event, a guard that never denies, a stale path and three over-budget files all go RED (' + staged + ' lines, big-read lines not counted)', staged >= 11, staged);
+  ok('a guard that never denies goes RED on every guard DENIES line (' + guardRed + ' of ' + DENY_CASES.length + ')', guardRed === DENY_CASES.length, redNames.join(' | '));
   /* Each budget line by name, so one going quiet cannot hide behind the others. */
+  for (const what of ['CLAUDE.md within', 'memory index within', 'fat.md within']) ok('an over-budget ' + what.split(' within')[0] + ' goes RED', redNames.some((n) => n.indexOf(what) === 0), redNames.join(' | '));
   /* And the default path: the same over-budget index must WARN, never FAIL, or a release is blocked again. */
-  const seen2 = []; const f2 = fail; console.log = (l) => seen2.push(String(l));
+  const seen2 = []; const f2 = fail, n2 = failedNames.length; console.log = (l) => seen2.push(String(l));
   check(tmp, 'self-test scratch, not strict', path.join(tmp, 'MEMORY.md'), false);
-  console.log = quiet; fail = f2;
+  console.log = quiet; fail = f2; failedNames.length = n2;
   ok('without --strict an over-budget memory index WARNs and does not FAIL',
     seen2.some((l) => l.startsWith('  WARN memory index within')) && !seen2.some((l) => l.startsWith('  FAIL memory index within')));
-  for (const what of ['CLAUDE.md within', 'memory index within', 'fat.md within']) ok('an over-budget ' + what.split(' within')[0] + ' goes RED', seen.some((l) => l.startsWith('  FAIL ' + what)));
   fs.rmSync(tmp, { recursive: true, force: true });
+
+  /* The big-read hook, two ways it can die while looking installed: the settings stop naming it, and its
+     threshold test is removed so it passes everything. Each must turn ITS lines red. */
+  const realBR = fs.readFileSync(path.join(ROOT, '.claude', 'hooks', 'big-read.sh'), 'utf8');
+  const realSettings = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude', 'settings.json'), 'utf8'));
+  const stage = (settings, script) => {
+    const t = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-bigread-red-'));
+    fs.mkdirSync(path.join(t, '.claude', 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(t, '.claude', 'settings.json'), JSON.stringify(settings));
+    fs.writeFileSync(path.join(t, '.claude', 'hooks', 'big-read.sh'), script);
+    fs.chmodSync(path.join(t, '.claude', 'hooks', 'big-read.sh'), 0o755);
+    const f0 = fail, n0 = failedNames.length;
+    console.log = () => {};
+    check(t, 'big-read scratch');
+    console.log = quiet;
+    const red = failedNames.slice(n0).filter((n) => n.indexOf('big-read') === 0);
+    fail = f0; failedNames.length = n0;
+    fs.rmSync(t, { recursive: true, force: true });
+    return red;
+  };
+  const unwired = JSON.parse(JSON.stringify(realSettings));
+  unwired.hooks.PreToolUse = unwired.hooks.PreToolUse.filter((g) => !(g.hooks || []).some((h) => /big-read/.test(h.command || '')));
+  const redUnwired = stage(unwired, realBR);
+  ok('big-read UNWIRED from settings goes RED on both wiring lines (' + redUnwired.length + ')',
+    redUnwired.includes('big-read hook is wired on PreToolUse Read') && redUnwired.includes('big-read hook is wired on PreToolUse Bash'), redUnwired.join(' | '));
+  const THRESH = 'if(n>LIMIT) block(n,f);';
+  const occurrences = realBR.split(THRESH).length - 1;
+  ok('the threshold test the mutation removes is in big-read.sh (' + occurrences + ' places)', occurrences === 2, occurrences);
+  const redNoThreshold = stage(realSettings, realBR.split(THRESH).join(''));
+  const blockLines = redNoThreshold.filter((n) => /BLOCKS|honours/.test(n));
+  ok('big-read with its THRESHOLD REMOVED goes RED on every block line (' + blockLines.length + ' of ' + bigReadBlockLines + ')', bigReadBlockLines >= 6 && blockLines.length === bigReadBlockLines, redNoThreshold.join(' | '));
 }
+fs.rmSync(FIX, { recursive: true, force: true });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 console.log('HARNESS: ' + (fail ? 'FAIL' : 'PASS') + '\n');

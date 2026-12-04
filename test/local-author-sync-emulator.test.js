@@ -2,9 +2,11 @@
  *
  * The REAL app/store-firebase.js client against the Firestore + Auth emulators and the real rules.
  * firestore.rules requires an events CREATE to carry authorId == the writer's uid, and makes authorId
- * immutable on update. Writers that stamp authorId themselves with myUid() (importCommit, setBirthWeight)
- * stamp the literal 'local' while nobody is signed in, and the sync layer let that 'local' win, so the
- * write was refused for ever (the denial toast, then one retry every 5 minutes).
+ * immutable on update. Writers that stamped authorId themselves with myUid() (importCommit, setBirthWeight,
+ * rituals) stamped the literal 'local' while nobody was signed in, and the sync layer let that 'local' win,
+ * so the write was refused for ever (the denial toast, then one retry every 5 minutes). Since widgets Task 1-lite
+ * those doors stamp through stampAuthor and can no longer make a 'local'; the hotfix's rule is proven by the
+ * entries that still carry one (an older build left them on phones): A1's addEvent entry, A2 and RL.
  *
  *   A1 signed out: a birth weight (setBirthWeight) and an entry carrying authorId 'local'; she then signs
  *      in to a brand-new family (the sign-in migration): the server holds both, authored by her uid
@@ -17,6 +19,7 @@
  *      edited there from a copy that has lost its authorId: the edit lands and the author stays the caregiver
  *   X  the owner deletes a caregiver's entry and the same id comes back stamped local: a create, authored by
  *      the owner (the phone let go of the caregiver as its author when the entry was removed)
+ *   RL a ritual entry an older build left stamped 'local', signed in: it still reaches the server, authored by her
  *   E  a solo parent's first entry, made before any household exists: reaches the server once it does
  *
  *   node test/local-author-sync-emulator.test.js
@@ -196,9 +199,11 @@ async function until(fn, ms) {
     const bw = state.events.find((e) => e.birthWeight);
     return { id, bwId: bw && bw.id, bwAuthor: bw && bw.authorId };
   }, babyBlob);
-  ok('(setBirthWeight stamped the literal local while she was signed out)', a1.bwAuthor === 'local', a1);
+  // The birth-weight lines guard the sign-in MIGRATION create (an entry with no authorId gets her uid); they are not hotfix
+  // proofs, since setBirthWeight can no longer make a 'local'. The addEvent entry carrying authorId 'local' is the proof.
+  ok('(setBirthWeight, signed out, carries no authorId: stampAuthor never writes local)', a1.bwAuthor === undefined, a1);
   await sleep(600);
-  ok('(both are on her phone: little-log-v1 holds them, authored local)', await P.evaluate((a, b) => { const s = JSON.parse(localStorage.getItem('little-log-v1') || '{}'); const ev = s.events || []; return ev.some((e) => e.id === a && e.authorId === 'local') && ev.some((e) => e.id === b && e.authorId === 'local'); }, a1.id, a1.bwId));
+  ok('(both are on her phone: little-log-v1 holds them; the entry authored local, the birth weight with no author)', await P.evaluate((a, b) => { const s = JSON.parse(localStorage.getItem('little-log-v1') || '{}'); const ev = s.events || []; return ev.some((e) => e.id === a && e.authorId === 'local') && ev.some((e) => e.id === b && !e.authorId); }, a1.id, a1.bwId));
   const annUid = await makeAccount('ann@localauthor.test');
   await signIn(P, 'ann@localauthor.test');
   ok('she signs in and boots into a new family', await booted(P, 45000), await P.evaluate(() => ({ overlay: (document.getElementById('llAuthOv') || {}).innerText, toasts: window.__toasts, hid: window.LL.householdId })));
@@ -286,20 +291,40 @@ async function until(fn, ms) {
   console.log('       (A2 phone after the push: ' + JSON.stringify(a2Phone) + ')');
 
   /* ================================================================================================ */
-  console.log('\nR. a ritual ticked while myUid() is still local (the Firebase chain loads late)');
+  console.log('\nR. a ritual ticked before auth has loaded (no author on the entry)');
   await O.evaluate(() => { window.__toasts.length = 0; });
   const rId = await O.evaluate(() => {
     const b = activeBaby(); const list = ensureRoutines(b);
     list.push({ id: 'rR', title: 'Bottle', time: '07:00', evType: 'feed', done: {} });
-    const real = myUid; myUid = function () { return 'local'; };
-    try { toggleRoutine('rR'); } finally { myUid = real; }
-    const e = state.events.find((x) => x.fromRoutine && x.authorId === 'local');
+    const before = new Set(state.events.map((x) => x.id));
+    const realAuth = window.LL.auth; window.LL.auth = null;   // the Firebase chain has not loaded yet
+    try { toggleRoutine('rR'); } finally { window.LL.auth = realAuth; }
+    const e = state.events.find((x) => !before.has(x.id) && x.fromRoutine);   // found by its NEW id, so a missing authorId cannot hide the entry
     return e && e.id;
   });
-  ok('(the ritual stamped the literal local on its entry)', !!rId, rId);
+  ok('(the ritual, ticked before auth loads, made a new entry)', !!rId, rId);
+  ok('(and it carries no authorId)', !!rId && await O.evaluate((id) => !('authorId' in state.events.find((x) => x.id === id)), rId));
   const sR = rId && await settle(hid, rId, () => true);
   ok('R the ritual entry reached the server', !!sR, { rId, toasts: await toasts(O) });
   ok('R and it is authored by Olive\'s uid', !!sR && sR.authorId === oliveUid, sR && sR.authorId);
+
+  /* ================================================================================================ */
+  console.log('\nRL. a ritual entry an older build left stamped local on the phone, signed in (the hotfix\'s own proof)');
+  await O.evaluate(() => { window.__toasts.length = 0; });
+  const rl = await O.evaluate(() => {
+    const b = activeBaby(); const list = ensureRoutines(b);
+    list.push({ id: 'rRL', title: 'Bottle', time: '07:30', evType: 'feed', done: {} });
+    const before = new Set(state.events.map((x) => x.id));
+    toggleRoutine('rRL');
+    const e = state.events.find((x) => !before.has(x.id) && x.fromRoutine);
+    const stamped = e && e.authorId;
+    e.authorId = 'local'; persist();   // before the push debounce fires
+    return { id: e.id, stamped };
+  });
+  ok('(the tick stamped the signed-in uid, then the test set it back to local)', rl.stamped === oliveUid, rl);
+  const sRL = await settle(hid, rl.id, () => true);
+  ok('RL the entry reached the server', !!sRL, { rl, toasts: await toasts(O) });
+  ok('RL and it is authored by Olive\'s uid', !!sRL && sRL.authorId === oliveUid, sRL && sRL.authorId);
 
   /* ================================================================================================ */
   console.log('\nE. a solo parent\'s first entry, made before any household exists');
