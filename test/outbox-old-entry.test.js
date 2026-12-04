@@ -28,7 +28,7 @@ function lift(src, name) {
   }
   return null;
 }
-const NAMES = ['stableStringify', 'evCanon', 'replayOutboxEvents', 'subscribeEvents', 'hydrateFullHistory'];
+const NAMES = ['stableStringify', 'evCanon', 'replayOutboxEvents', 'subscribeEvents', 'hydrateFullHistory', 'buildOutbox'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);
 ok('app/store-firebase.js has the functions this judges', !missing.length, missing);
@@ -51,6 +51,7 @@ function phone(outbox, opts) {
     state: { events: [] }, knownEvents: {}, serverAuthor: {}, applyingRemote: false,
     gotApp: true, gotEvents: false, booted: false, boots: 0, hydratedHistory: false, hid: 'H1', hhRef: { id: 'H1' },
     replayEv: outbox, replayHold: null, replayLater: null, unsub: [], eventsRef, pushes: 0, dropped: false,
+    unackedEv: {}, blobBase: null, pushTimer: null, pushWhenHydrated: false, blobOut: 0, Date,
     ing: () => ({ event: (d, id) => Object.assign({}, d, { id }) }), ingestId: (x) => x,
     stripMeta: (x) => x, noteServerAuthor() {}, letGoOfHeldHere() {}, rerender() {},
     scheduledPush() { ctx.pushes++; },
@@ -88,6 +89,18 @@ function phone(outbox, opts) {
     ok('and it is sent again', P.ctx.pushes >= 1, P.ctx.pushes);
     ok('and only then is the stored copy let go', P.ctx.dropped === true, P.ctx.dropped);
     ok('nothing is left waiting', P.ctx.replayLater === null, P.ctx.replayLater);
+  }
+  console.log('2b. the page is hidden before the full history is in (review, 4 Dec)');
+  {
+    // visibilitychange -> saveOutbox -> buildOutbox rewrites the stored copy. Waiting for the old entries,
+    // her edit lives only in replayLater; a stored copy built without it would lose it at the next close.
+    const P = phone(null);
+    const baseSer = P.ctx.evCanon(JSON.stringify(Object.assign({}, O1, { id: 'o1' })));
+    P.ctx.replayEv = { o1: { baseSer, evData: Object.assign({}, O1, { id: 'o1', note: 'second' }) } };
+    P.fire();                                                   // no settle: the full history has not come
+    const ob = P.ctx.buildOutbox();
+    ok('(staged) her edit is waiting for the full history', !!P.ctx.replayLater && !!P.ctx.replayLater.o1, P.ctx.replayLater);
+    ok('the stored copy written now still carries it', !!ob && !!ob.events.o1 && /^second/.test(ob.events.o1.evData.note), ob);
   }
   console.log('3. a recent entry is put back by the first snapshot, as before');
   {

@@ -3953,6 +3953,9 @@
     // Read at boot and not put back yet (its first snapshot has not come): carried over as it was.
     if (replayEv) Object.keys(replayEv).forEach(function (id) { if (!events[id]) { events[id] = replayEv[id]; any = true; } });
     if (replayHold) Object.keys(replayHold).forEach(function (k) { if (!blob[k]) { blob[k] = replayHold[k]; any = true; } });
+    // Edits to entries older than the boot window wait for the full history in replayLater; a stored copy
+    // written meanwhile (the page hidden) must keep them, or the next quick close loses them.
+    if (replayLater) Object.keys(replayLater).forEach(function (id) { if (!events[id]) { events[id] = replayLater[id]; any = true; } });
     return any ? { v: 1, at: Date.now(), events: events, blob: blob } : null;
   }
   function saveOutbox() {
