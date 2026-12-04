@@ -35,46 +35,90 @@
   } catch (e) {}
 })();
 /* Inside the iPhone app (Apple 3.1.1): the app opens articles in an in-app Safari sheet and marks the
-   address with ?in=app (app/native-bridge.js). There the site shows no Pro and no prices: Pricing links,
-   Pro copy and price lines are hidden, and /pricing/ itself becomes a neutral note. The mark is kept in
-   sessionStorage, so every page opened inside that sheet stays covered, and nowhere else. Checked by
-   tools/inapp_pro_check.js, which also loads the same page WITHOUT the mark and expects Pro to show. */
+   address with ?in=app (app/native-bridge.js). There the site shows no Pro and no prices.
+     - The mark counts on the page that carries it even if storage is blocked, and is kept in
+       sessionStorage so every later page in that sheet stays covered (and only that sheet).
+     - It is taken out of the address at once, so Share, Copy and "Open in Safari" hand out a clean link.
+     - A MutationObserver started here in <head> hides Pricing links, Pro copy and price lines AS THEY ARE
+       PARSED or drawn (the app's screens too), so nothing is painted first and no timer ever reveals it.
+     - /pricing/ becomes a neutral note; /terms/ keeps its legal text but not the paid-plan prices;
+       /privacy/ is left whole. The app treats html.in-app like the iPhone app (proHidden, landing.js).
+   Checked by tools/inapp_pro_check.js, which also loads each page WITHOUT the mark and expects Pro. */
 (function () {
+  var d = document.documentElement, mark = false, kept = false;
+  try { mark = /(?:^|[?&])in=app(?:&|$)/.test(location.search); } catch (e) {}
+  try { if (mark) sessionStorage.setItem('cubby-in-app', '1'); } catch (e) {}
+  try { kept = sessionStorage.getItem('cubby-in-app') === '1'; } catch (e) {}
+  if (!mark && !kept) return;
+  try { d.classList.add('in-app'); } catch (e) {}
+  if (mark) {
+    try {
+      var q = location.search.replace(/([?&])in=app(?:&|$)/, '$1').replace(/[?&]$/, '');
+      history.replaceState(history.state, '', location.pathname + q + location.hash);
+    } catch (e) {}
+  }
   try {
-    var ss = window.sessionStorage, d = document.documentElement;
-    if (/(?:^|[?&])in=app(?:&|$)/.test(location.search)) ss.setItem('cubby-in-app', '1');
-    if (ss.getItem('cubby-in-app') !== '1') return;
-    d.classList.add('in-app');
-    (document.head || d).insertAdjacentHTML('beforeend', '<style>html.in-app a[href^="/pricing"],html.in-app a[href*="little-cubby.com/pricing"],' +
-      'html.in-app [data-pro]{display:none!important}html.in-app:not(.in-app-ready) body{visibility:hidden}</style>');
-    var ready = function () { d.classList.add('in-app-ready'); };
-    setTimeout(ready, 1500);
+    var path = location.pathname;
+    var pricing = /^\/pricing(\/|$)/.test(path), terms = /^\/terms(\/|$)/.test(path);
+    var whole = /^\/privacy(\/|$)/.test(path);
     var PRO = /\bPro\b|Register for Pro|\$\s?90?(?![\d,.])/;
+    var PAID = /\$\s?\d|free trial|Merchant of Record|Price changes/;
     var BLOCK = 'details,li,tr,p,h1,h2,h3,h4,h5,h6,dt,dd,figure,blockquote';
-    var tidy = function () {
+    var hide = function (el) { try { el.style.setProperty('display', 'none', 'important'); } catch (e) {} };
+    var toPricing = function (a) {
+      return /^(?:[a-z]+:\/\/[^\/?#]*little-cubby\.com)?\/pricing(?:[\/?#]|$)/i.test(a.getAttribute('href') || '');
+    };
+    var text = function (t) {
+      var p = t.parentElement, v = t.nodeValue || '';
+      if (!p || whole || p.closest('script,style,noscript,template')) return;
+      if (terms) {
+        if (/Cubby Pro \(subscriptions/.test(v)) t.nodeValue = v.replace(/Cubby Pro \(subscriptions[^)]*\)/, 'Paid plans');
+        else if (/Lemon Squeezy for payments,\s*/.test(v)) t.nodeValue = v.replace(/Lemon Squeezy for payments,\s*/, '');
+        if (PAID.test(v)) hide(p.closest('li,p') || p);
+        return;
+      }
+      if (!PRO.test(v)) return;
+      var sm = p.closest('summary'), b = (sm && sm.closest('details')) || p.closest(BLOCK) || p;
+      hide(b);
+      if (b.tagName === 'DT' && b.nextElementSibling && b.nextElementSibling.tagName === 'DD') hide(b.nextElementSibling);
+    };
+    var el = function (n) {
+      if (n.tagName === 'A' && toPricing(n)) hide(n);
+      if (n.hasAttribute && n.hasAttribute('data-pro')) hide(n);
+      var a = n.querySelectorAll ? n.querySelectorAll('a[href],[data-pro]') : [];
+      for (var i = 0; i < a.length; i++) if (a[i].hasAttribute('data-pro') || toPricing(a[i])) hide(a[i]);
+      if (!n.ownerDocument) return;
+      var w = n.ownerDocument.createTreeWalker(n, 4, null), t;
+      while ((t = w.nextNode())) text(t);
+    };
+    var mo = new MutationObserver(function (recs) {
+      for (var r = 0; r < recs.length; r++) {
+        if (recs[r].type === 'characterData') { text(recs[r].target); continue; }
+        var add = recs[r].addedNodes;
+        for (var k = 0; k < add.length; k++) {
+          if (add[k].nodeType === 1) el(add[k]); else if (add[k].nodeType === 3) text(add[k]);
+        }
+      }
+    });
+    if (pricing) d.style.setProperty('visibility', 'hidden', 'important');
+    el(d);
+    mo.observe(d, { childList: true, subtree: true, characterData: true });
+    var done = function () {
       try {
-        var path = location.pathname;
-        if (/^\/pricing(\/|$)/.test(path)) {
+        if (pricing) {
           var main = document.querySelector('main') || document.body;
           main.innerHTML = '<section style="max-width:36rem;margin:4rem auto;padding:0 1.25rem;text-align:center">' +
             '<h1>Open this on the web</h1><p>This page is available at little-cubby.com in your browser.</p></section>';
           document.title = 'Cubby';
-        } else if (!/^\/(privacy|terms)(\/|$)/.test(path)) {
-          var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null), n, hit = [];
-          while ((n = w.nextNode())) {
-            if (!PRO.test(n.nodeValue)) continue;
-            var p = n.parentElement;
-            if (!p || p.closest('script,style,noscript')) continue;
-            var sm = p.closest('summary'), b = (sm && sm.closest('details')) || p.closest(BLOCK) || p;
-            hit.push(b);
-            if (b.tagName === 'DT' && b.nextElementSibling && b.nextElementSibling.tagName === 'DD') hit.push(b.nextElementSibling);
-          }
-          for (var i = 0; i < hit.length; i++) hit[i].style.setProperty('display', 'none', 'important');
+        } else if (terms) {
+          var h = [].filter.call(document.querySelectorAll('h2'), function (x) { return /^\s*5\.\s*Paid plans/.test(x.textContent); })[0];
+          var ul = h && h.nextElementSibling;
+          if (ul && /^(UL|OL)$/.test(ul.tagName)) ul.insertAdjacentHTML('beforeend', '<li>Paid plans are described on our website.</li>');
         }
       } catch (e) {}
-      ready();
+      if (pricing) d.style.removeProperty('visibility');
     };
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tidy);
-    else tidy();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', done);
+    else done();
   } catch (e) {}
 })();
