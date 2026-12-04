@@ -8663,6 +8663,11 @@ function quietHoursBlock(cfg){
 function pushPrefsShape(cfg){
   const allow={}, quietAllow={};
   PUSH_CATS.forEach(function(k){ allow[k]=!!cfg.allow[k]; });
+  /* iPhone 1.0 (CEO, 5 Dec 2026): offers are about Pro, and the iPhone app shows no Pro, so a phone there
+     always says no to them, even one that said yes on an older build. Every launch writes this shape
+     (storePushToken), and the Worker sends offers to every token on the account, so writing the stored
+     yes back would reach the phone. Until tokens carry their platform (T76), this has to be false. */
+  if(proHidden()) allow.marketing=false;
   quietAllow.critical=!!cfg.quietAllow.critical;
   /* users/{uid}.push is ONE doc for every device she signs in on, and a merge write replaces each key it
      names. So a device writes a feed, pump or visit choice only once she has made it there; a tablet
