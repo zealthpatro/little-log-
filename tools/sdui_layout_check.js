@@ -85,13 +85,20 @@ function slice(src, start, end, label) {
 
 /* Everything layer 2 touches, in one fresh context per load, with recorders for what it calls out to. */
 function load(src, opts) {
-  const o = Object.assign({ loss: false, pregLoss: false, stage: 'baby', pro: false, native: false, ios: false, seen: [], reads: {}, layout: null, checkoutUrl: '', mark: true }, opts || {});
+  const o = Object.assign({ loss: false, pregLoss: false, stage: 'baby', pro: false, native: false, ios: false, seen: [], reads: {}, layout: null, checkoutUrl: '', mark: true, selling: false, compiled: {} }, opts || {});
+  // selling: PRO_SELLING as a later release will set it; compiled: checkoutUrl / portalUrl written into PRO_CFG in code
+  const sw = (text, from, to, what) => { if (text.split(from).length !== 2) throw new Error('cannot find ' + what + ' exactly once'); return text.replace(from, () => to); };
   const defaults = [
-    slice(src, 'const PRO_CFG = {', '\n};', 'PRO_CFG'),
+    Object.keys(o.compiled).reduce((t, k) => {
+      const m = t.match(new RegExp('\\b' + k + ":[ \\t]*'',", 'g'));
+      if (!m || m.length !== 1) throw new Error('cannot find PRO_CFG.' + k + ' exactly once');
+      return t.replace(m[0], () => k + ': ' + JSON.stringify(o.compiled[k]) + ',');
+    }, slice(src, 'const PRO_CFG = {', '\n};', 'PRO_CFG')),
     slice(src, 'const PRO_LAUNCH =', ';', 'PRO_LAUNCH'),
     slice(src, 'const PRO_TASTE=', ';', 'PRO_TASTE')
   ].join('\n');
-  const core = slice(src, 'const CONFIG_KEY', '\nconst AVATAR_COLORS', 'the remote config core').replace(/\nconst AVATAR_COLORS$/, '');
+  let core = slice(src, 'const CONFIG_KEY', '\nconst AVATAR_COLORS', 'the remote config core').replace(/\nconst AVATAR_COLORS$/, '');
+  if (o.selling) core = sw(core, 'const PRO_SELLING = false;', 'const PRO_SELLING = true;', 'the compiled PRO_SELLING switch');
   const esc = slice(src, 'function escapeHtml(s){', '\n', 'escapeHtml');
   const comp = slice(src, 'const UI_ACTIONS=', '/* ---------- HOME ---------- */', 'the component block').replace('/* ---------- HOME ---------- */', '');
   const feats = slice(src, 'const PRO_FEATURES = [', '\n];', 'PRO_FEATURES');
@@ -121,10 +128,10 @@ function load(src, opts) {
   };
   vm.createContext(ctx);
   vm.runInContext([defaults, core, esc, comp, feats, openPro,
-    'this.api = { cubbyConfigClean, cubbyApplyConfig, cubbyLayoutClean, layoutFor, homeOrder, HOME_WIDGETS, serverCard, serverCardGo, openPro, UI_ACTIONS, serverCardTrack,',
+    'this.api = { cubbyConfigClean, cubbyApplyConfig, cubbyLayoutClean, layoutFor, homeOrder, HOME_WIDGETS, serverCard, serverCardGo, openPro, UI_ACTIONS, serverCardTrack, proCfg,',
     '  lists: { glyphs: Object.keys(LAYOUT_GLYPHS), cardIcons: LAYOUT_CARD_ICONS, tints: LAYOUT_TINTS, views: LAYOUT_VIEWS } };'].join('\n'), ctx);
   const api = ctx.api;
-  api.cubbyApplyConfig({ pro: o.checkoutUrl ? { checkoutUrl: o.checkoutUrl } : {}, layout: o.layout }, true);
+  api.cubbyApplyConfig({ pro: Object.assign(o.checkoutUrl ? { checkoutUrl: o.checkoutUrl } : {}, o.portalUrl ? { portalUrl: o.portalUrl } : {}), layout: o.layout }, true);
   return { api, ctx, calls, sheets, anchors, marks, tracks };
 }
 const layout = (extra) => Object.assign({ v: 1 }, extra || {});
@@ -341,7 +348,7 @@ const CHECKS = [
     });
     const order = TODAY.features.map((f) => plain.indexOf(f[1]));
     if (order.some((x, i) => i && x < order[i - 1])) wrong.push('today\'s feature rows changed order');
-    const buy = decode(sheet({ checkoutUrl: 'https://cubby-billing.workers.dev/checkout' }));
+    const buy = decode(sheet({ selling: true, checkoutUrl: 'https://cubby-billing.workers.dev/checkout' }));
     [TODAY.annual, TODAY.monthly, TODAY.checkoutNote].forEach((t) => { if (buy.indexOf(t) < 0) wrong.push('today\'s checkout lost: ' + t); });
     const custom = decode(sheet({ layout: layout({ proSheet: clone(SHEET) }) }));
     [SHEET.intro, SHEET.note, SHEET.register, '🎙️ Voice notes Say it, Cubby logs it.', '📄 The doctor report One page for every visit.'].forEach((t) => {
@@ -352,7 +359,7 @@ const CHECKS = [
     if (lead.indexOf('voice logging is a Pro treat.') < 0) wrong.push('the locked-feature lead-in stopped being compiled');
     const raw = sheet({ layout: layout({ proSheet: { intro: PROBE } }) });
     if (/"together"|it's|& it/.test(raw)) wrong.push('a layout slot printed raw');
-    const proBuy = decode(sheet({ checkoutUrl: 'https://cubby-billing.workers.dev/checkout', layout: layout({ proSheet: clone(SHEET) }) }));
+    const proBuy = decode(sheet({ selling: true, checkoutUrl: 'https://cubby-billing.workers.dev/checkout', layout: layout({ proSheet: clone(SHEET) }) }));
     [SHEET.annual, SHEET.monthly, SHEET.checkoutNote].forEach((t) => { if (proBuy.indexOf(t) < 0) wrong.push('the layout did not word checkout: ' + t); });
     return wrong.length ? wrong : true;
   }],
@@ -360,7 +367,7 @@ const CHECKS = [
   ['the iPhone app never offers the web checkout (Apple 3.1.1), and once it opens says Pro is here, with no link', (src) => {
     const wrong = [];
     const html = (native, url, joined) => {
-      const L = load(src, { native, checkoutUrl: url === undefined ? 'https://cubby-billing.workers.dev/checkout' : url });
+      const L = load(src, { native, selling: true, checkoutUrl: url === undefined ? 'https://cubby-billing.workers.dev/checkout' : url });
       if (joined) L.ctx.localStorage.setItem('cubby-pro-waitlist', '1');
       L.api.openPro(); return L.sheets[0] || '';
     };
@@ -480,6 +487,38 @@ const CHECKS = [
     if (src.indexOf(".filter(function(r){ return !(r[0]==='marketing' && proHidden()); })") < 0) wrong.push('the Offers row (news about Pro) shows in the iPhone app');
     return wrong.length ? wrong : true;
   }],
+
+  /* CEO, 4 Dec 2026: config/app alone can never turn selling on. Selling needs PRO_SELLING in code, which
+     ships in the same release as the billing Worker it calls. Flipping it is meant to turn this check red:
+     change the check in that same PR, on purpose. */
+  ['config/app alone can never open a checkout or a billing portal: selling is a switch in code', (src, td) => {
+    const wrong = [];
+    if (!/\nconst PRO_SELLING = false;\n/.test(src)) wrong.push('PRO_SELLING is not false in code: selling ships only with the billing Worker it calls (change this check in that PR)');
+    const CO = 'https://cubby-billing.acct.workers.dev/checkout', PO = 'https://cubby-billing.acct.workers.dev/portal';
+    const off = load(src), cleaned = off.api.cubbyConfigClean({ pro: { checkoutUrl: CO, portalUrl: PO, priceLine: 'Cubby Pro, soon' } }).pro;
+    if ('checkoutUrl' in cleaned || 'portalUrl' in cleaned) wrong.push('the validator kept a checkout or portal URL from config/app: ' + JSON.stringify(cleaned));
+    if (cleaned.priceLine !== 'Cubby Pro, soon') wrong.push('the validator dropped the words too (the companion: it still takes what it may)');
+    // a document that names both, on the web and in the apps: the register path, word for word, and no "Pro is here"
+    const HERE = "Cubby Pro is here.";
+    [false, true].forEach((native) => {
+      const L = load(src, { native, checkoutUrl: CO, portalUrl: PO }); L.api.openPro();
+      const a = L.sheets[0] || '', who = native ? 'the apps' : 'the web';
+      if (/startProCheckout/.test(a)) wrong.push(who + ': config/app opened checkout');
+      if (!/joinProWaitlist/.test(a)) wrong.push(who + ': config/app took the register path away');
+      if (decode(a).indexOf(HERE) >= 0) wrong.push(who + ': config/app made the sheet say Pro is here');
+      if (L.api.proCfg('checkoutUrl') !== '' || L.api.proCfg('portalUrl') !== '') wrong.push(who + ': proCfg reads a checkout or portal from config/app');
+    });
+    // even a URL written into PRO_CFG reads empty until the switch: one code change can never sell on its own
+    { const L = load(src, { compiled: { checkoutUrl: CO, portalUrl: PO } });
+      if (L.api.proCfg('checkoutUrl') !== '') wrong.push('a compiled checkoutUrl sells without PRO_SELLING');
+      if (L.api.proCfg('portalUrl') !== '') wrong.push('a compiled portalUrl opens the billing portal without PRO_SELLING'); }
+    // the companion: with the switch on, the very same document does sell on the web
+    { const L = load(src, { selling: true, checkoutUrl: CO }); L.api.openPro();
+      if (!/startProCheckout\('annual'\)/.test(L.sheets[0] || '')) wrong.push('with PRO_SELLING on, the web sheet still does not sell (the companion)'); }
+    const fn = slice(src, 'async function openProPortal(){', '\n}\n', 'openProPortal');
+    if (!/if\(!proCfg\('portalUrl'\) \|\| !p \|\| !p\.customer\)/.test(fn)) wrong.push('openProPortal stopped asking proCfg for the portal');
+    return wrong.length ? wrong : true;
+  }],
 ];
 
 const TEACH_DATA = fs.readFileSync(path.join(ROOT, 'app/teach-data.js'), 'utf8');
@@ -560,6 +599,10 @@ const MUTATIONS = [
   // teach-data.js breaks (the fourth field says which file the break bends)
   ['the openPro teach row loses its who, so it is for everyone', 15, swap("      who: { stage: null, needs: 'pro' },\n      what: 'What Pro adds", "      what: 'What Pro adds"), 'td'],
   ['the openPro teach row loses its door', 15, swap("      who: { stage: null, needs: 'pro' },\n      what: 'What Pro adds", "      who: { stage: null },\n      what: 'What Pro adds"), 'td'],
+  ['the switch is on in code', 16, swap('\nconst PRO_SELLING = false;\n', '\nconst PRO_SELLING = true;\n')],
+  ['config/app may carry a checkout again', 16, swap("  if(PRO_SELLING) ['checkoutUrl','portalUrl'].forEach(", "  if(true) ['checkoutUrl','portalUrl'].forEach(")],
+  ['proCfg reads the checkout without the switch', 16, swap("  if(!PRO_SELLING && (k==='checkoutUrl' || k==='portalUrl')) return '';", "  if(!PRO_SELLING && k==='portalUrl') return '';")],
+  ['proCfg reads the portal without the switch', 16, swap("  if(!PRO_SELLING && (k==='checkoutUrl' || k==='portalUrl')) return '';", "  if(!PRO_SELLING && k==='checkoutUrl') return '';")],
   ['the openProPortal teach row loses its door', 15, swap("      who: { stage: null, needs: 'pro' } },\n    showSignIn", "      who: { stage: null } },\n    showSignIn"), 'td'],
 ];
 

@@ -2051,7 +2051,8 @@ function rolloutOn(key){
 
    What it can change, and nothing else:
      pro.launch, pro.priceLine        the launch month and the price line the Pro sheet prints
-     pro.checkoutUrl, pro.portalUrl   flip the sheet from register to sell (https, known hosts only)
+     pro.checkoutUrl, pro.portalUrl   flip the sheet from register to sell (https, known hosts only), and
+                                      only once PRO_SELLING below is true in code; until then both are dropped
      pro.taste.<treat>                how many free tastes each Pro treat gives (0 to 20)
      rollout.<key>                    'native' | 'all' | 'off', overriding ROLLOUT above
      home.hide                        home widgets to leave out (a locked widget cannot be hidden)
@@ -2066,6 +2067,11 @@ function rolloutOn(key){
 const CONFIG_KEY = 'cubby-config-v1';
 const CONFIG_TEXT = /^[^<>"'`\\&\u0000-\u001f]{1,160}$/;
 const CONFIG_URL = /^https:\/\/([a-z0-9-]+\.)*(little-cubby\.com|workers\.dev|lemonsqueezy\.com)(\/[A-Za-z0-9._~\/-]*)?$/;
+/* Selling is switched on in CODE, never by config/app alone (CEO, 4 Dec 2026). It ships in the same release
+   as the billing Worker it calls, so a config document may word the Pro sheet but can never open a checkout
+   or a billing portal. While this is false, config/app's checkoutUrl and portalUrl are dropped by the
+   validator, and proCfg() reads both as empty, the compiled PRO_CFG values included. */
+const PRO_SELLING = false;
 /* Layer 2 (config.layout): words and one card, inside frames fixed in code. The Pro sheet keeps its
    header, rows, price and buttons in that order; config may only replace the words in its slots. The
    home card is one card in a slot the frame places after the alerts; config chooses its icon, words,
@@ -2133,7 +2139,7 @@ function cubbyConfigClean(raw){
   const obj=v=>v && typeof v==='object' && !Array.isArray(v);
   const pro=obj(raw.pro)?raw.pro:{};
   ['launch','priceLine'].forEach(k=>{ if(typeof pro[k]==='string' && CONFIG_TEXT.test(pro[k])) out.pro[k]=pro[k]; });
-  ['checkoutUrl','portalUrl'].forEach(k=>{ if(pro[k]==='' || (typeof pro[k]==='string' && CONFIG_URL.test(pro[k]))) out.pro[k]=pro[k]; });
+  if(PRO_SELLING) ['checkoutUrl','portalUrl'].forEach(k=>{ if(pro[k]==='' || (typeof pro[k]==='string' && CONFIG_URL.test(pro[k]))) out.pro[k]=pro[k]; });
   if(obj(pro.taste)) Object.keys(PRO_TASTE).forEach(k=>{
     const n=pro.taste[k]; if(Number.isInteger(n) && n>=0 && n<=20) out.pro.taste[k]=n; });
   if(obj(raw.rollout)) Object.keys(raw.rollout).slice(0,50).forEach(k=>{
@@ -2162,7 +2168,10 @@ function cubbyApplyConfig(raw, fromCache){
 }
 window.cubbyApplyConfig = cubbyApplyConfig;
 function proLaunch(){ return ('launch' in CFG.pro) ? CFG.pro.launch : PRO_LAUNCH; }
-function proCfg(k){ return (k in CFG.pro) ? CFG.pro[k] : PRO_CFG[k]; }
+function proCfg(k){
+  if(!PRO_SELLING && (k==='checkoutUrl' || k==='portalUrl')) return '';   // selling is a code switch (see PRO_SELLING)
+  return (k in CFG.pro) ? CFG.pro[k] : PRO_CFG[k];
+}
 function proTasteMax(k){ return (k in CFG.pro.taste) ? CFG.pro.taste[k] : (PRO_TASTE[k]||0); }
 function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0; }
 /* An anchor's ids in display order: the configured ones first, in the configured order, then every
@@ -7716,15 +7725,15 @@ function babyIdentity(b,opts){
    keepsake studio, watermark-free shares, and the doctor PDF report.
    ============================================================ */
 const PRO_CFG = {
-  // Set these after deploying workers/pro-billing (see its README), then this
-  // sheet sells; while empty, the sheet falls back to the waitlist.
+  // Set these after deploying workers/pro-billing (see its README) AND switching PRO_SELLING on in the
+  // same release; until both, the sheet falls back to the waitlist.
   checkoutUrl: '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/checkout'
   portalUrl:   '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/portal'
   priceLine:   'Cubby Pro · $9/month, or $90/year (save 17%) · 7-day free trial'
 };
 /* Pre-launch: payments aren't open yet, so the Pro sheet collects registrations
    and shows the target launch window. Change this one string when the date moves;
-   set PRO_CFG.checkoutUrl (see workers/pro-billing) to flip the sheet to selling. */
+   PRO_SELLING plus a checkoutUrl (see workers/pro-billing) flip the sheet to selling. */
 const PRO_LAUNCH = 'January 2027';
 /* The Pro sheet's feature rows as the app ships them. config/app (layout.proSheet.features) may
    replace the whole list, never part of it. Glyphs are named; LAYOUT_GLYPHS draws them. */

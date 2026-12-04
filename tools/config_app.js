@@ -182,7 +182,9 @@ function selfTest() {
     (r) => { r.pro = Object.assign({}, r.pro, { launch: 'January <b>2027</b>' }); return 'pro.launch'; },
     (r) => { r.layout = { v: 1, homeCard: { id: 'x', icon: 'rocket', tint: 'star', title: 'T', body: 'B', button: 'Go', action: 'pro.open' } }; return 'layout.homeCard.icon'; },
     (r) => { r.home = { hide: ['dose'] }; return 'home.hide[0]'; },
-    (r) => { r.layout = { v: 2, proSheet: { intro: 'Hello' } }; return 'layout.v'; }
+    (r) => { r.layout = { v: 2, proSheet: { intro: 'Hello' } }; return 'layout.v'; },
+    // selling is a switch in code (PRO_SELLING), so config/app's checkout is dropped and `set` refuses it
+    (r) => { r.pro = Object.assign({}, r.pro, { checkoutUrl: 'https://cubby-billing.acct.workers.dev/checkout' }); return 'pro.checkoutUrl'; }
   ];
   breaks.forEach((brk) => {
     const raw = JSON.parse(blocks[0] || '{}');
