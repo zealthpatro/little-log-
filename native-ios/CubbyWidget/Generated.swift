@@ -288,7 +288,7 @@ enum WRules {
     static let pullEveryMs = 3600000
     static let pullMinMs = 600000
     static let restampMs = 600000
-    static let shortcutsMax = 4
+    static let shortcutsMax = 3
     static let staleMs = 21600000
     static let twinsToleranceMs = 86400000
     static let undoMs = 10000

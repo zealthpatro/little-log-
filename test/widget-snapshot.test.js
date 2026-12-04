@@ -141,6 +141,15 @@ const N = Date.UTC(2026, 10, 17, 3, 14);
 const ROBIN_BIRTH = Date.UTC(2026, 7, 17, 9, 0);
 const PREG = /dueDate|bornBabyId|planning|careTeam|kicks/;
 
+/* A Firestore internal assertion, or any "Firestore (x.y.z)" error. The SDK reports one on the console as well as by
+   throwing, so a page-error collector alone can miss it (28 Nov: four appeared in a run of a mutated tree, see
+   ~/cubby-reports/findings/firestore-internal-assertion-removed-member.md). Every wipe page collects both. */
+const FS_ASSERT = /INTERNAL ASSERTION FAILED|FIRESTORE \(/i;
+const watchFs = (page, into) => {
+  page.on('console', (m) => { if (m.type() === 'error' && FS_ASSERT.test(m.text())) into.push(m.text()); });
+  page.on('pageerror', (e) => { if (FS_ASSERT.test(e.message)) into.push(e.message); });
+};
+
 async function sectionBCD(idx) {
   const BASE = (process.argv[2] || '').replace(/\/$/, '');
   console.log('\nB. what the app writes after a paint (browser)');
@@ -158,6 +167,7 @@ async function sectionBCD(idx) {
     const bctx = await browser.createBrowserContext({ downloadBehavior: dlb.downloadBehavior() });
     const page = await bctx.newPage();
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    const fsErrs = []; watchFs(page, fsErrs);
     await page.emulateTimezone('UTC');
     await page.evaluateOnNewDocument((pin, bin) => {
       const R = Date, shift = pin - R.now();
@@ -414,6 +424,11 @@ async function sectionBCD(idx) {
     const so = await log(); const so1 = parse((so.filter((x) => x.op === 'set').pop() || {}).json);
     ok('D LL.signOut() records clear, then a signedOut snapshot', so.length >= 2 && so[0].op === 'clear' && so1.state === 'signedOut', so.map((x) => x.op));
     ok('B, C, D: no page errors', errors.length === 0, errors.slice(0, 3));
+    ok('B, C, D: no Firestore internal assertion on the console or thrown, across every wipe', fsErrs.length === 0, fsErrs.slice(0, 3));
+    /* The companion: stage one on the console and the same collector must catch it, so the line above can go red. */
+    await page.evaluate(() => console.error('FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: staged by the test'));
+    await sleep(150);
+    ok('D the Firestore-assertion collector catches a staged one (so the line above can go red)', fsErrs.some((t) => /staged by the test/.test(t)), fsErrs);
   } finally { await browser.close(); }
 
   /* The closure exits, which cannot run in ?e2e=1 without an account: read in source order. */
@@ -472,6 +487,7 @@ async function sectionE() {
     try {
       const page = await bctx.newPage();
       const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+      watchFs(page, errors);   // a console-only Firestore assertion counts as a page error here too
       await page.setRequestInterception(true);
       let held = null, offHost = 0;
       page.on('request', (r) => {

@@ -273,7 +273,7 @@ object WRules {
     const val pullEveryMs = 3600000L
     const val pullMinMs = 600000L
     const val restampMs = 600000L
-    const val shortcutsMax = 4L
+    const val shortcutsMax = 3L
     const val staleMs = 21600000L
     const val twinsToleranceMs = 86400000L
     const val undoMs = 10000L

@@ -16,7 +16,7 @@ const RULES = {
   "pullEveryMs": 3600000,
   "pullMinMs": 600000,
   "restampMs": 600000,
-  "shortcutsMax": 4,
+  "shortcutsMax": 3,
   "staleMs": 21600000,
   "twinsToleranceMs": 86400000,
   "undoMs": 10000

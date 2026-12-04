@@ -58,7 +58,7 @@
       ['feed', 'sleep', 'diaper'].forEach(function (k) { if (ok(k)) out.push(k); });
       for (var i = 0; i < chosen.length; i++) { if (ok(chosen[i]) && out.indexOf(chosen[i]) < 0) { out.push(chosen[i]); break; } }
     }
-    return out.slice(0, rule('shortcutsMax', 4));
+    return out.slice(0, rule('shortcutsMax', 3));
   }
 
   /* The AppSnapshot (roadmap 2.5), keys in the contract's order, or null: write nothing (no user, no household
