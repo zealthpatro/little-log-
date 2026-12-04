@@ -1,0 +1,95 @@
+name: Live boot
+
+# Push to main IS the deploy (Cloudflare builds main itself), so nothing in gates.yml ever opens the
+# shipped app. This does, right after every push: /app/ on https://little-cubby.com in headless
+# Chromium and WebKit (Playwright's WebKit is the iPhone Safari / WKWebView engine) at 390 and 320 px,
+# signed out and in the signed-in shell, with zero uncaught errors allowed, the served sw.js CACHE equal
+# to this commit's, every precached url 2xx (so the new service worker can install), and /api/health
+# and both apple-app-site-association paths answering 200. tools/live_boot_check.js holds the rules.
+#
+# Cloudflare can take a few minutes to serve a new build, so it retries every 30 s for up to 5 minutes.
+# Before it trusts a green it proves it can go red: --self-test-browser boots THIS commit in a staged
+# production and stages a throw, an unhandled rejection and a page whose scripts never ran.
+#
+# On red the job fails AND opens (or comments on) an issue labelled prod-down, assigned to the owner,
+# because GitHub mails the owner. What to do next: OPERATIONS.md, "If the app crashes after a release".
+
+on:
+  push:
+    branches: [main]
+  # Before a merge: the same staged boot crashes against the PR's own tree, in BOTH engines, so WebKit (and
+  # the signed-in shell) is proven on GitHub before anything reaches production. No production check here.
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'tools/live_boot_check.js'
+      - '.github/workflows/live-boot.yml'
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Site to check'
+        required: false
+        default: 'https://little-cubby.com'
+
+# A newer push to the same ref supersedes this run: on main, its CACHE is the one production should end up
+# serving. Per ref, so a PR's run never cancels main's.
+concurrency:
+  group: live-boot-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Playwright with Chromium and WebKit
+        id: install
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix tools playwright@1.62.1
+          node tools/node_modules/playwright/cli.js install --with-deps chromium webkit
+      # Writes the engines whose every case passed (this tree boots clean, each staged break goes red).
+      - name: The check can go red (staged boot crashes against this commit)
+        id: selftest
+        run: node tools/live_boot_check.js --self-test-browser --proven=proven-engines.txt
+      # Production is judged only when the browsers installed (a failed install is the runner, not a prod-down)
+      # and only in the engines that proved themselves above: an engine that falsely reds this tree would
+      # otherwise open a prod-down issue on every push. A red self-test still fails the job.
+      - name: Production opens clean (retries up to 5 minutes for Cloudflare)
+        id: live
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.install.outcome == 'success' }}
+        env:
+          BASE: ${{ inputs.base || 'https://little-cubby.com' }}
+        run: |
+          ENGINES=$(cat proven-engines.txt 2>/dev/null)
+          [ -n "$ENGINES" ] || { echo "No engine proved it can go red on this commit (self-test above): production was not judged."; exit 1; }
+          node tools/live_boot_check.js "$BASE" --engines="$ENGINES" --retry-minutes=5 --report=live-boot-report.md
+      # Only a production finding writes live-boot-report.md; a runner that could not start a browser writes none.
+      - name: Open a prod-down issue
+        if: failure() && steps.live.outcome == 'failure' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -f live-boot-report.md ] || { echo "No production finding (runner or self-test problem, above): no prod-down issue."; exit 0; }
+          gh label create prod-down --color B60205 --description "Production is broken after a release" 2>/dev/null || true
+          printf '\nCommit: %s\nRun: %s\n' "$SHA" "$RUN_URL" >> live-boot-report.md
+          OPEN=$(gh issue list --label prod-down --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$OPEN" ]; then
+            gh issue comment "$OPEN" --body-file live-boot-report.md
+          else
+            gh issue create --title "prod-down: the app did not open cleanly after ${SHA:0:7}" \
+              --label prod-down --assignee "$OWNER" --body-file live-boot-report.md \
+            || gh issue create --title "prod-down: the app did not open cleanly after ${SHA:0:7}" \
+              --label prod-down --body-file live-boot-report.md
+          fi
