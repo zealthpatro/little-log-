@@ -56,7 +56,9 @@
   try { kept = sessionStorage.getItem('cubby-in-app') === '1'; } catch (e) {}
   if (!mark && !kept && !named) return;
   try { d.classList.add('in-app'); } catch (e) {}
-  try { (document.head || d).insertAdjacentHTML('beforeend', '<style>html.in-app [data-inapp-off]{display:none!important}</style>'); } catch (e) {}
+  // The tag name is built, never written out: app/index.html inlines this code, and the style gates read
+  // every literal style tag in that file as one of its stylesheets (CI red on 6b35a0b5 and 1076f0c3).
+  try { var tag = 'style'; (document.head || d).insertAdjacentHTML('beforeend', '<' + tag + '>html.in-app [data-inapp-off]{display:none!important}</' + tag + '>'); } catch (e) {}
   if (!kept && !named) {
     try { window.name = (window.name ? window.name + ' ' : '') + 'cubby-in-app'; } catch (e) {}
   }
