@@ -7415,7 +7415,11 @@ let obAwaitFirstLog=false;
 function openFirstLogStep(){
   cubbyStep('onboarding.step_reached',{step:'first_log_offered', stage:'baby'});
   const b=activeBaby()||{};
-  openSheet(`<h2>What just happened?</h2><div class="sub">Log the last thing ${escapeHtml(b.name||'your baby')} did. It takes two taps, and it starts the day everyone sees.</div>
+  /* A bridge, not a quiz. "What just happened?" opened the instant the baby was saved, with nothing to say
+     the save had worked, and a TestFlight parent (2 Dec 2026) liked the question but said it "came out of
+     the blue". So the title closes the step she has just finished and the sub asks the question. */
+  const nm=escapeHtml(b.name||'your baby');
+  openSheet(`<h2>${b.name?nm:'Your baby'} is all set up</h2><div class="sub">What did ${nm} do last? Log it in two taps, and today starts here.</div>
     <div class="fl-tiles">
       <button type="button" class="fl-tile" onclick="obFirstLog('feed')"><span class="fl-ico" style="background:var(--feed-soft);color:var(--feed)">${I.bottle||I.feed}</span><b>Feed</b><span>Breast, bottle, solids</span></button>
       <button type="button" class="fl-tile" onclick="obFirstLog('sleep')"><span class="fl-ico" style="background:var(--sleep-soft);color:var(--sleep)">${I.moon||I.sleep}</span><b>Sleep</b><span>Asleep now, or a nap</span></button>
