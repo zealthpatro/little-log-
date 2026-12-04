@@ -11,6 +11,9 @@
  *   C. the clock does not move it (same card at 03:00); nothing on a fever day
  *   D. a visit a week out offers the calendar; a visit just passed offers to mark it done
  *   E. the first nap; every prompt is counted shown and answered (prompt.shown, prompt.acted)
+ *   G. the team's card (config/app layout.homeCard) takes its turn: it waits behind a prompt without
+ *      spending the session's ask, holds the place alone when nothing ranks above it, and stays away in
+ *      quiet hours
  *
  *   node test/home-one-card.test.js [<base url of this tree's server>]
  * Fictional baby (Bo). Seen red on main 747bfdfe.
@@ -60,26 +63,51 @@ function seed(now, o) {
     await p.evaluateOnNewDocument(() => { window.__track = []; Object.defineProperty(window, 'cubbyTrack', { configurable: true, get() { return (n, pr) => window.__track.push([n, pr]); }, set() {} }); });
     await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
     const now = await p.evaluate(() => Date.now());
-    await p.evaluate((s, keep, fresh) => {
+    await p.evaluate((s, keep, fresh, seen, clear) => {
       const prompts = localStorage.getItem('cubby-prompts:local');
       localStorage.clear(); localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local');
       if (keep && prompts) localStorage.setItem('cubby-prompts:local', prompts);
       if (keep && keep !== true) localStorage.setItem('cubby-prompts:local', keep);
       // the setup checklist and the one-time guide are done, so the prompts are what is graded (section F grades the order)
-      if (!fresh) localStorage.setItem('cubby-seen-local', JSON.stringify({ tip_getstarted: 1, tip_logguide: 1 }));
-    }, seed(now, o), keepPrompts, !!o.fresh);
+      if (!fresh) localStorage.setItem('cubby-seen-local', JSON.stringify(Object.assign({ tip_getstarted: 1, tip_logguide: 1 }, seen, clear ? { tip_poster_b1: 1 } : {})));
+      /* clear: she has already answered every teach cue and the keepsake offer, so nothing ranks above the
+         card. This has to exist BEFORE boot: the first Home render decides the session's teach cue once
+         (CubbyTeachUI.homeCue) and spends the session's one ask on it, so marking cues seen afterwards
+         changes nothing (CI, 4 Dec: the boot picked "Vaccine schedule" and the card never got its turn).
+         The session flag lives in sessionStorage, which a reload keeps, so the first load's ask is undone too. */
+      if (clear) {
+        sessionStorage.clear();
+        const ids = Object.keys((window.CubbyTeachData && window.CubbyTeachData.rows) || {});
+        if (!ids.length) throw new Error('clear: the teach registry did not load, nothing to mark answered');
+        localStorage.setItem('cubby-teach:local', JSON.stringify({ seen: Object.fromEntries(ids.map((id) => [id, 1])) }));
+      }
+    }, seed(now, o), keepPrompts, !!o.fresh, o.seen || {}, !!o.clear);
     await p.reload({ waitUntil: 'networkidle2' }); await sleep(1300);
     // the member list as production loads it: just her, or her and a partner
     await p.evaluate((two) => { window.LL = window.LL || {}; window.LL.members = two ? { local: 'owner', uidSam: 'caregiver' } : { local: 'owner' }; }, !!o.two);
     if (o.ill) await p.evaluate(() => { state.illnesses = [{ id: 'i1', babyId: 'b1', name: 'Cold', startedAt: Date.now() - 86400000, endedAt: null, notes: '', by: 'local' }]; persist(); });
     if (o.given) await p.evaluate((g) => { const plan = vaccinePlan(); plan.forEach((v) => { if (v.dueMonths === 0) { v.given = true; v.givenAt = activeBaby().birth; } }); persist(); }, o.given);
+    // every ask for the session's one mark from here on, by id (the card asks as server:<id>)
+    if (o.cfg) await p.evaluate((c) => {
+      const T = window.CubbyTeach;
+      window.__asks = []; const real = T && T.askMark;
+      if (real) T.askMark = (id) => { window.__asks.push(id); return real(id); };
+      window.cubbyApplyConfig(c, true);
+    }, o.cfg);
+    // what clear staged must be what the app sees: no earned cue, and the session's ask still unspent
+    if (o.clear) {
+      const st = await p.evaluate(() => ({ eligible: window.CubbyTeach ? window.CubbyTeach.eligible() : null, spent: sessionStorage.getItem('cubby-teach-session'), poster: hasSeen(posterOfferKey(activeBaby())) }));
+      ok('(staging) she has answered every cue, and the session ask is unspent', Array.isArray(st.eligible) && st.eligible.length === 0 && st.spent !== '1' && st.poster, st);
+    }
     await p.evaluate(() => { go('home'); }); await sleep(500);
     return p;
   };
   const home = (p) => p.evaluate(() => {
     const sc = document.getElementById('scroll');
     const card = sc.querySelector('.home-prompt');
-    return { one: window.__homeOneCard || null, prompt: card ? card.getAttribute('data-prompt') : null, promptText: card ? card.innerText.replace(/\s+/g, ' ') : '',
+    // every card that speaks first, of every kind (the team's card, the coach mark and install share .coach)
+    const cards = sc.querySelectorAll('.coach, .home-prompt, .nudge, .tip-static, .ticker').length;
+    return { cards, asks: (window.__asks || []).slice(), one: window.__homeOneCard || null, prompt: card ? card.getAttribute('data-prompt') : null, promptText: card ? card.innerText.replace(/\s+/g, ' ') : '',
       text: sc.innerText, track: window.__track.slice() };
   });
 
@@ -165,6 +193,29 @@ function seed(now, o) {
   p = await open(10, { fresh: true, dose: true });
   h = await home(p);
   ok('while the one-time guide is still to come, no prompt is offered at all', h.one && h.one.offered.includes('guide') && !h.one.offered.includes('prompt') && h.prompt === null, h.one);
+  await p.close();
+
+  console.log("\nG. the team's card (config/app layout.homeCard) takes its turn");
+  const CARD = { layout: { v: 1, homeCard: { id: 'pro-january', icon: 'star', tint: 'star', title: 'Cubby Pro arrives in January',
+    body: 'Voice logging, a doctor visit report and the keepsake studio.', button: 'See Pro', action: 'pro.open' } } };
+  const asksSeen = { home: 1, tip_install: 1 };   // the coach mark and the install card are seen, so the ask is free
+  const cardShown = (t) => t.filter((x) => x[0] === 'home_card.prompted' && x[1].outcome === 'shown').length;
+  p = await open(10, { cfg: CARD, seen: asksSeen });
+  h = await home(p);
+  ok('behind the invite prompt the card waits', h.one && h.one.kept === 'prompt' && !h.one.offered.includes('server') && !/Cubby Pro arrives in January/.test(h.text), h.one);
+  ok('and spends nothing: no ask, no "shown"', !h.asks.some((a) => /^server:/.test(a)) && cardShown(h.track) === 0, { asks: h.asks, track: h.track });
+  await p.close();
+  p = await open(10, { cfg: CARD, seen: asksSeen, clear: true }, done);
+  h = await home(p);
+  ok('with nothing ranked above it, the card holds the place', h.one && h.one.kept === 'server' && /Cubby Pro arrives in January/.test(h.text) && h.asks.includes('server:pro-january'), { one: h.one, asks: h.asks });
+  ok('alone: no second card beside it', h.cards === 1 && !/A GOOD READ FOR YOU/i.test(h.text), { cards: h.cards, offered: h.one && h.one.offered });
+  ok('and it is counted shown, once', cardShown(h.track) === 1, h.track);
+  await p.close();
+  // clear here too: with the keepsake offer or a cue holding the place, the card would stay away even if
+  // the quiet-hours guard broke, so only quiet hours may be what keeps it off (review of 2294bc83)
+  p = await open(3, { cfg: CARD, seen: asksSeen, clear: true }, done);
+  h = await home(p);
+  ok('in quiet hours the card stays away and spends nothing', h.one && h.one.quiet && !/Cubby Pro arrives in January/.test(h.text) && !h.asks.some((a) => /^server:/.test(a)) && cardShown(h.track) === 0, { one: h.one, asks: h.asks, shown: cardShown(h.track) });
   await p.close();
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3));
