@@ -63,28 +63,42 @@ function seed(now, o) {
     await p.evaluateOnNewDocument(() => { window.__track = []; Object.defineProperty(window, 'cubbyTrack', { configurable: true, get() { return (n, pr) => window.__track.push([n, pr]); }, set() {} }); });
     await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
     const now = await p.evaluate(() => Date.now());
-    await p.evaluate((s, keep, fresh, seen) => {
+    await p.evaluate((s, keep, fresh, seen, clear) => {
       const prompts = localStorage.getItem('cubby-prompts:local');
       localStorage.clear(); localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local');
       if (keep && prompts) localStorage.setItem('cubby-prompts:local', prompts);
       if (keep && keep !== true) localStorage.setItem('cubby-prompts:local', keep);
       // the setup checklist and the one-time guide are done, so the prompts are what is graded (section F grades the order)
-      if (!fresh) localStorage.setItem('cubby-seen-local', JSON.stringify(Object.assign({ tip_getstarted: 1, tip_logguide: 1 }, seen)));
-    }, seed(now, o), keepPrompts, !!o.fresh, o.seen || {});
+      if (!fresh) localStorage.setItem('cubby-seen-local', JSON.stringify(Object.assign({ tip_getstarted: 1, tip_logguide: 1 }, seen, clear ? { tip_poster_b1: 1 } : {})));
+      /* clear: she has already answered every teach cue and the keepsake offer, so nothing ranks above the
+         card. This has to exist BEFORE boot: the first Home render decides the session's teach cue once
+         (CubbyTeachUI.homeCue) and spends the session's one ask on it, so marking cues seen afterwards
+         changes nothing (CI, 4 Dec: the boot picked "Vaccine schedule" and the card never got its turn).
+         The session flag lives in sessionStorage, which a reload keeps, so the first load's ask is undone too. */
+      if (clear) {
+        sessionStorage.clear();
+        const ids = Object.keys((window.CubbyTeachData && window.CubbyTeachData.rows) || {});
+        if (!ids.length) throw new Error('clear: the teach registry did not load, nothing to mark answered');
+        localStorage.setItem('cubby-teach:local', JSON.stringify({ seen: Object.fromEntries(ids.map((id) => [id, 1])) }));
+      }
+    }, seed(now, o), keepPrompts, !!o.fresh, o.seen || {}, !!o.clear);
     await p.reload({ waitUntil: 'networkidle2' }); await sleep(1300);
     // the member list as production loads it: just her, or her and a partner
     await p.evaluate((two) => { window.LL = window.LL || {}; window.LL.members = two ? { local: 'owner', uidSam: 'caregiver' } : { local: 'owner' }; }, !!o.two);
     if (o.ill) await p.evaluate(() => { state.illnesses = [{ id: 'i1', babyId: 'b1', name: 'Cold', startedAt: Date.now() - 86400000, endedAt: null, notes: '', by: 'local' }]; persist(); });
     if (o.given) await p.evaluate((g) => { const plan = vaccinePlan(); plan.forEach((v) => { if (v.dueMonths === 0) { v.given = true; v.givenAt = activeBaby().birth; } }); persist(); }, o.given);
     // every ask for the session's one mark from here on, by id (the card asks as server:<id>)
-    if (o.cfg) await p.evaluate((c, clear) => {
+    if (o.cfg) await p.evaluate((c) => {
       const T = window.CubbyTeach;
-      // clear: she has already answered every earned cue and the keepsake offer, so nothing ranks above the card
-      if (clear) { if (T) T.eligible().forEach((id) => T.markSeen(id)); const b = activeBaby(); if (b) markSeen(posterOfferKey(b)); }
       window.__asks = []; const real = T && T.askMark;
       if (real) T.askMark = (id) => { window.__asks.push(id); return real(id); };
       window.cubbyApplyConfig(c, true);
-    }, o.cfg, !!o.clear);
+    }, o.cfg);
+    // what clear staged must be what the app sees: no earned cue, and the session's ask still unspent
+    if (o.clear) {
+      const st = await p.evaluate(() => ({ eligible: window.CubbyTeach ? window.CubbyTeach.eligible() : null, spent: sessionStorage.getItem('cubby-teach-session'), poster: hasSeen(posterOfferKey(activeBaby())) }));
+      ok('(staging) she has answered every cue, and the session ask is unspent', Array.isArray(st.eligible) && st.eligible.length === 0 && st.spent !== '1' && st.poster, st);
+    }
     await p.evaluate(() => { go('home'); }); await sleep(500);
     return p;
   };
