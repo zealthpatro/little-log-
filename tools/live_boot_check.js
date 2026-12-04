@@ -191,7 +191,13 @@ const LISTEN = `(() => {
   window.__bootErrors = [];
   const push = (s) => { try { window.__bootErrors.push(String(s).slice(0, 300)); } catch (_) {} };
   addEventListener('error', (e) => { if (e && e.target && e.target !== window) return; push((e.error && e.error.stack) ? (e.message + ' at ' + String(e.error.stack).split('\\n')[1]) : (e.message || 'error') + (e.filename ? ' (' + e.filename + ':' + e.lineno + ')' : '')); }, true);
-  addEventListener('unhandledrejection', (e) => { const r = e.reason; push('unhandled rejection: ' + ((r && (r.stack || r.message)) || r)); });
+  /* Name and message first, then where: Chromium's stack starts with "Error: message", but WebKit's and Firefox's
+     stack is frames only ("global code@...landing.js:553:25"), so a stack alone loses the message in WebKit. */
+  addEventListener('unhandledrejection', (e) => { const r = e.reason;
+    if (!r || typeof r !== 'object') { push('unhandled rejection: ' + String(r)); return; }
+    const head = String(r.name || 'Error') + ': ' + String(r.message == null ? '' : r.message);
+    const at = String(r.stack || '').split('\\n').map((l) => l.trim()).find((l) => l && l.indexOf(head) !== 0) || '';
+    push('unhandled rejection: ' + head + (at ? ' at ' + at : '')); });
 })();`;
 
 /* One boot. mode 'signed-out': base + '/app/' as a stranger opens it. mode 'signed-in': base through a local
@@ -426,6 +432,23 @@ async function selfTest() {
   fs.rmSync(tmp, { recursive: true, force: true });
 
   console.log('\nwiring\n');
+  /* The page's rejection listener, run here on reasons shaped as each engine makes them. WebKit's Error.stack is
+     frames only, so a line built from the stack alone lost the message there (PR #38's first CI run: the
+     staged rejection was reported as "global code@.../landing.js:553:25" and the named check went red). */
+  {
+    const fired = [];
+    const on = {};
+    const sandbox = { window: {}, addEventListener: (t, f) => { on[t] = f; } };
+    new Function('window', 'addEventListener', LISTEN)(sandbox.window, sandbox.addEventListener);
+    const named = (w) => /unhandled rejection.*cubby-staged-rejection/.test(w);
+    on.unhandledrejection({ reason: { name: 'Error', message: 'cubby-staged-rejection', stack: 'global code@http://127.0.0.1/app/landing.js:553:25' } });
+    on.unhandledrejection({ reason: { name: 'Error', message: 'cubby-staged-rejection', stack: 'Error: cubby-staged-rejection\n    at http://127.0.0.1/app/landing.js:553:25' } });
+    on.unhandledrejection({ reason: { name: 'Error', message: '', stack: 'global code@http://127.0.0.1/app/landing.js:553:25' } });
+    fired.push(...sandbox.window.__bootErrors);
+    ok('a WebKit-shaped rejection (stack of frames only) is reported with its name and message, and where', named(fired[0]) && /landing\.js:553/.test(fired[0]), fired[0]);
+    ok('a Chromium-shaped rejection likewise, the message not doubled', named(fired[1]) && fired[1].split('cubby-staged-rejection').length === 2 && /landing\.js:553/.test(fired[1]), fired[1]);
+    ok('(companion) a rejection with no message does not pass for the named one', !named(fired[2]) && /^unhandled rejection: Error: /.test(fired[2]), fired[2]);
+  }
   /* A check that opens production must not count as a family: the two first-party write beacons a page can
      send without a tap (usage batches, funnel steps, crash reports) are answered inside the browser and never reach the Worker. */
   const me = fs.readFileSync(__filename, 'utf8');
