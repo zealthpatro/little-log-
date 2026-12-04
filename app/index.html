@@ -20434,50 +20434,60 @@ function composePoster(canvas,scale,preview){
   ctx.fillStyle=t.ink; ctx.font=`700 ${132*S}px Caveat, cursive`;
   let nm=b.name||'', nsize=132;
   while(nsize>60 && ctx.measureText(nm).width>W*0.78){ nsize-=6; ctx.font=`700 ${nsize*S}px Caveat, cursive`; }
+  const nameY=y, nameDrop=ctx.measureText(nm).actualBoundingBoxDescent;
   ctx.fillText(nm, W/2, y); y+=34*S;
   const fullName=b.fullName||'';
   if(fullName && fullName.toLowerCase()!==(b.name||'').toLowerCase()){
     ctx.fillStyle=t.accent; ctx.font=`400 italic ${40*S}px Fraunces, serif`;
+    // A long one shrinks, as the short name does: never off the edge, nor across the cloud and balloons.
+    let fsize=40; const room=W*((posterDeco().cloud||posterDeco().balloons)?0.62:0.84);
+    while(fsize>20 && ctx.measureText(fullName).width>room){ fsize-=2; ctx.font=`400 italic ${fsize*S}px Fraunces, serif`; }
+    // Clear the tail of the name above: a fixed 34 units was less than a "y" in a 132px hand.
+    y=Math.max(y, nameY+nameDrop+ctx.measureText(fullName).actualBoundingBoxAscent+10*S);
     ctx.fillText(fullName, W/2, y); y+=18*S;
   }
   y+=46*S;
 
-  // ---- the four facts, in quadrants ----
+  // ---- the facts, in quadrants ----
   const born=b.birth?new Date(b.birth):null;
-  const gx=W*0.5, gTop=y, gH=470*S, gMid=gTop+gH/2, gBot=gTop+gH;
-  const mL=W*0.10, mR=W-mL;
-  dot(mL,gTop,mR,gTop);
-  dot(mL,gMid,mR,gMid);
-  dot(gx,gTop+14*S,gx,gBot-14*S);
-  const qy=[gTop+gH*0.25, gTop+gH*0.75];
-  const qx=[W*0.30, W*0.70];
-
-  // top left: the date
+  /* Each fact draws itself around (cx, cy). The preview keeps every slot, dotted where it is empty, as
+     the list of what can still be added. A saved poster gets only the facts that have a value, so a
+     name and a birthday make a finished poster and not three empty boxes. */
+  const emptySlot=(cx,cy,icon,w)=>{ blank(cx, cy+18*S, W*0.20); if(posterDeco().icons) art(icon, cx-70*S, cy+12*S, w, 0.35); };
+  const fact=(label,value,num,icon,iconW)=>(cx,cy)=>{
+    cap(label, cx, cy-52*S, 24*S, value?1:0.45);
+    if(value) bigUnit(value, cx, cy+42*S, num, 28*S, icon);
+    else emptySlot(cx, cy, icon, iconW);
+  };
+  const facts=[];
   if(born){
-    // The day of the week is the half of a birth date people actually repeat out loud ("she came on
-    // a Sunday"), and every printed announcement carries it.
-    cap(born.toLocaleDateString(undefined,{weekday:'long'})+' · '+born.toLocaleDateString(undefined,{month:'long'}), qx[0], qy[0]-52*S, 24*S);
-    /* Day and year go through bigUnit like every other quadrant, which is also how the date finally
-       gets its icon: it was the one of the four standing without one, so the top-left read quieter
-       than its three neighbours. This used to be a hand-rolled copy of bigUnit's measure-and-centre,
-       which is exactly the kind of duplicate that drifts the moment one of them is adjusted. */
-    bigUnit(born.getDate()+' '+born.getFullYear(), qx[0], qy[0]+42*S, 96*S, 30*S, 'icon_cal');
-    // top right: the time, when there is one. An hour nobody gave is dotted exactly the way an
-    // empty WEIGHING is, because "we were not told" is the same fact in both cells.
-    const knownT=birthTimeKnown(b);
-    cap('at', qx[1], qy[0]-52*S, 24*S, knownT?1:0.45);
-    if(knownT) bigUnit(born.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}).replace(/\s/g,' '), qx[1], qy[0]+42*S, 82*S, 28*S, 'icon_clock');
-    else { if(preview) blank(qx[1], qy[0]+18*S, W*0.20); if(posterDeco().icons) art('icon_clock', qx[1]-70*S, qy[0]+12*S, 92*S, 0.35); }
+    facts.push((cx,cy)=>{
+      // The day of the week is the half of a birth date people actually repeat out loud ("she came on
+      // a Sunday"), and every printed announcement carries it.
+      cap(born.toLocaleDateString(undefined,{weekday:'long'})+' · '+born.toLocaleDateString(undefined,{month:'long'}), cx, cy-52*S, 24*S);
+      /* Day and year go through bigUnit like every other quadrant, which is also how the date finally
+         gets its icon: it was the one of the four standing without one, so the top-left read quieter
+         than its three neighbours. This used to be a hand-rolled copy of bigUnit's measure-and-centre,
+         which is exactly the kind of duplicate that drifts the moment one of them is adjusted. */
+      bigUnit(born.getDate()+' '+born.getFullYear(), cx, cy+42*S, 96*S, 30*S, 'icon_cal');
+    });
+    // The time, when there is one. An hour nobody gave is empty exactly the way a missing weight is,
+    // because "we were not told" is the same fact in both.
+    const time=birthTimeKnown(b)?born.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}).replace(/\s/g,' '):'';
+    if(time||preview) facts.push(fact('at', time, 82*S, 'icon_clock', 92*S));
   }
-  // bottom left: weight
-  cap('weighing', qx[0], qy[1]-52*S, 24*S, b.birthWeight?1:0.45);
-  if(b.birthWeight) bigUnit(b.birthWeight, qx[0], qy[1]+42*S, 88*S, 28*S, 'icon_scale');
-  else { if(preview) blank(qx[0], qy[1]+18*S, W*0.20); if(posterDeco().icons) art('icon_scale', qx[0]-70*S, qy[1]+12*S, 96*S, 0.35); }
-  // bottom right: length
-  cap('measuring', qx[1], qy[1]-52*S, 24*S, b.birthLength?1:0.45);
-  if(b.birthLength) bigUnit(b.birthLength, qx[1], qy[1]+42*S, 88*S, 28*S, 'icon_tape');
-  else { if(preview) blank(qx[1], qy[1]+18*S, W*0.20); if(posterDeco().icons) art('icon_tape', qx[1]-70*S, qy[1]+12*S, 92*S, 0.35); }
-  dot(mL,gBot,mR,gBot);
+  if(b.birthWeight||preview) facts.push(fact('weighing', b.birthWeight, 88*S, 'icon_scale', 96*S));
+  if(b.birthLength||preview) facts.push(fact('measuring', b.birthLength, 88*S, 'icon_tape', 92*S));
+
+  // Two to a row; a fact with a row to itself is centred.
+  const rows=[]; for(let i=0;i<facts.length;i+=2) rows.push(facts.slice(i,i+2));
+  const rowH=235*S, gTop=y, gBot=gTop+rows.length*rowH;
+  const mL=W*0.10, mR=W-mL;
+  if(rows.length){ for(let r=0;r<=rows.length;r++) dot(mL,gTop+r*rowH,mR,gTop+r*rowH); }
+  // One unbroken upright when every row has two; otherwise only where there are two to part.
+  if(rows.length && rows.every(r=>r.length===2)) dot(W*0.5,gTop+14*S,W*0.5,gBot-14*S);
+  else rows.forEach((row,r)=>{ if(row.length===2) dot(W*0.5,gTop+r*rowH+14*S,W*0.5,gTop+(r+1)*rowH-14*S); });
+  rows.forEach((row,r)=>row.forEach((draw,i)=>draw(row.length===1?W*0.5:W*(i?0.70:0.30), gTop+(r+0.5)*rowH)));
   y=gBot;
 
   // ---- the painted cub, or the parent's own photo if they chose one ----
@@ -20502,8 +20512,11 @@ function composePoster(canvas,scale,preview){
   const tailH=tailLines*100*S;
   const artRoom=(H-footH-tailH-26*S)-y;
   if(slotIm && artRoom>120*S){
-    const ah=Math.min(artRoom-18*S, 440*S), aw=ah*(slotIm.naturalWidth/slotIm.naturalHeight||1);
+    // A row the facts did not need goes to the picture, up to what a 640px painting prints well at.
+    const spare=Math.max(0,2-rows.length)*rowH;
+    const ah=Math.min(artRoom-18*S, Math.min(440*S+spare, 560*S)), aw=ah*(slotIm.naturalWidth/slotIm.naturalHeight||1);
     const awc=Math.min(aw, W*0.58), ahc=awc/(slotIm.naturalWidth/slotIm.naturalHeight||1);
+    if(spare) y+=Math.max(0,(artRoom-18*S-ahc)/2);   // and sits midway in whatever is left
     if(posterDraft.withPhoto && posterDraft.img){
       ctx.save(); roundRect(ctx,(W-awc)/2,y+18*S,awc,ahc,18*S); ctx.clip();
       ctx.drawImage(slotIm,(W-awc)/2,y+18*S,awc,ahc); ctx.restore();
