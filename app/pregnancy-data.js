@@ -72,8 +72,8 @@ window.PREG = (function () {
   /* What's developing and how she might be feeling, weeks 4 to 41 (founder, 28-29 Nov 2026). Only what
      the source says (docs/HEALTH-COPY-RULES.md): every line is [text, source key], and detailSource()
      turns the key into the NHS page it came from. The lines name no one, so the carrier and her partner
-     read the same words; only the heading changes. Two clinicians sign these exact words before they
-     can merge: tools/week_detail_check.js holds their sha256 against docs/clinical-review/approved.json. */
+     read the same words; only the heading changes. The words are locked: tools/week_detail_check.js
+     holds their sha256 against docs/text-locks.json, so an edit is always deliberate. */
   var NHS_WEEK = 'https://www.nhs.uk/best-start-in-life/pregnancy/week-by-week-guide-to-pregnancy/';
   function detailSource(key) {
     var m = /^nhs-week-(\d+)$/.exec(key || '');

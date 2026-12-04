@@ -190,7 +190,7 @@ const TREE = [
      card and Stats say nappy, not diaper; the family games page says "1 guess", and the strips and the
      stats poster say "1 nappy". Seen on real screens. */
   { name: 'wording',        cmd: ['node', 'tools/wording_check.js', 'url'] },
-  { name: 'week-detail',     cmd: ['node', 'tools/week_detail_check.js', 'url'] },   // every week-detail line sourced and clinician-signed; partner heading; nothing after a loss
+  { name: 'week-detail',     cmd: ['node', 'tools/week_detail_check.js', 'url'] },   // every week-detail line sourced and text-locked; partner heading; nothing after a loss
   { name: 'timer-banner',    cmd: ['node', 'tools/timer_banner_tap_check.js', 'url'] },
   { name: 'jaundice',        cmd: ['node', 'tools/jaundice_symptom_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },

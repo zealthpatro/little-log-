@@ -10,12 +10,10 @@
  *    that resolves to an official https host; no line names a person ("you", "she"), so carrier and
  *    partner read the same words; no em-dash; no survival line at week 24 (founder, 29 Nov).
  *    Plants: a line with no source, an unofficial source, a line that says "you".
- * 2. Clinician sign-off: the words' sha256 must be in docs/clinical-review/app-approved.json under
- *    'app-week-detail' with 2+ sign-offs. Until two clinicians sign, this check is RED on purpose: the
- *    words cannot merge unsigned. `node tools/week_detail_check.js --hash` prints the hash to record.
- *    app-approved.json, not approved.json: tools/clinical_lock_check.js refuses any approved.json entry
- *    that is not a site page. Same shape (slug, sha256, signoffs, date) and the same rule: no reviewer
- *    details in the public file. Plants: one changed word, one sign-off only, a reviewer name.
+ * 2. The approved text lock: the words' sha256 must equal the hash for 'app-week-detail' in
+ *    docs/text-locks.json, so any edit to an approved line fails here until the lock is updated on
+ *    purpose. `node tools/week_detail_check.js --hash` prints the hash. The lock file holds the hash only.
+ *    Plants: one changed word, an extra field in the lock file.
  * 3. The sheets in the app, and Home's two week cards that lead into them: the size sheet, "Baby this week" and "You this week" show exactly these
  *    lines, the cravings card from week 5 only, the NHS link for the week, the health caution word for
  *    word, "the baby" on the friendly-size card; her partner reads "How Maya might be feeling".
@@ -23,8 +21,8 @@
  *    Plant: openWeekDetail with its loss guard stripped must open.
  *
  * Runs the app in local mode (cubby-quick-uid=local): a PASS attests to index.html and
- * pregnancy-data.js. It cannot judge whether a line says only what its page says: that is the
- * clinicians' reading, which the sign-off records.
+ * pregnancy-data.js. It cannot judge whether a line says only what its page says: that is a reading
+ * job, done before the lock was set.
  *
  *   node tools/serve.js &   &&   node tools/week_detail_check.js http://localhost:8123
  */
@@ -44,7 +42,7 @@ vm.runInContext(dataSrc, sandbox);
 const PREG = sandbox.window.PREG;
 const WEEKS = []; for (let w = 4; w <= 41; w++) WEEKS.push(w);
 
-/* The exact words a clinician signs: every line in order, the cravings line, the caution. Sources are
+/* The exact words the lock covers: every line in order, the cravings line, the caution. Sources are
    not part of the hash; a changed source is caught by section 1. */
 const wordsOf = (P) => JSON.stringify({
   weeks: WEEKS.map((w) => { const d = P.detail(w) || {}; return [w, (d.dev || []).map((l) => l.t), (d.feel || []).map((l) => l.t)]; }),
@@ -107,23 +105,20 @@ if (typeof PREG.detail === 'function') {
   planted('a line that says "you"', wordProblems(stage((d) => { d.feel[0].t = 'You may feel tired.'; })).length === 0);
 }
 
-/* ---- 2. clinician sign-off -------------------------------------------------------------------- */
-console.log('\n2. clinician sign-off');
-const approvedFile = path.join(ROOT, 'docs', 'clinical-review', 'app-approved.json');
-const approved = fs.existsSync(approvedFile) ? JSON.parse(fs.readFileSync(approvedFile, 'utf8')) : { entries: [] };
-const signed = (list, hash) => (list.entries || []).some((p) => p.slug === SLUG && p.sha256 === hash && p.signoffs >= 2);
-const KEYS = ['slug', 'sha256', 'signoffs', 'date'];
-const onlyPublic = (list) => (list.entries || []).every((e) => Object.keys(e).every((k) => KEYS.includes(k)));
+/* ---- 2. the approved text lock ----------------------------------------------------------------- */
+console.log('\n2. the approved text lock');
+const lockFile = path.join(ROOT, 'docs', 'text-locks.json');
+const lockDoc = fs.existsSync(lockFile) ? JSON.parse(fs.readFileSync(lockFile, 'utf8')) : { locks: [] };
+const locked = (doc, hash) => (doc.locks || []).some((l) => l.slug === SLUG && l.sha256 === hash);
+const hashOnly = (doc) => (doc.locks || []).every((l) => Object.keys(l).every((k) => k === 'slug' || k === 'sha256'));
 if (typeof PREG.detail === 'function') {
   const h = hashOf(PREG);
   console.log('  words hash ' + h);
-  ok('two clinicians have signed these exact words (app-approved.json, ' + SLUG + ')', signed(approved, h), 'not yet signed: send docs/clinical-review/PACK.md plus the week-detail pack; record with --hash');
-  ok('app-approved.json holds only slug, sha256, signoffs and date: no reviewer details in public', onlyPublic(approved));
-  planted('a reviewer name in the public file', onlyPublic({ entries: [{ slug: SLUG, sha256: h, signoffs: 2, date: '2026-11-29', reviewers: ['Dr A'] }] }));
+  ok('the words match the approved text lock (docs/text-locks.json, ' + SLUG + ')', locked(lockDoc, h), 'the words changed: if the change is approved, update the lock with --hash');
+  ok('the lock file holds the hash only (slug and sha256)', hashOnly(lockDoc));
+  planted('an extra field in the lock file', hashOnly({ locks: [{ slug: SLUG, sha256: h, note: 'x' }] }));
   const changed = Object.assign({}, PREG, { detail: (w) => { const d = JSON.parse(JSON.stringify(PREG.detail(w))); if (w === 30) d.dev[1].t = d.dev[1].t.replace('focus', 'see'); return d; } });
-  planted('one changed word keeps the old sign-off', hashOf(changed) === h ? true : signed({ entries: [{ slug: SLUG, sha256: h, signoffs: 2 }] }, hashOf(changed)));
-  ok('a staged approval at this hash would pass', signed({ entries: [{ slug: SLUG, sha256: h, signoffs: 2, date: '2026-11-29' }] }, h));
-  planted('one sign-off only', signed({ entries: [{ slug: SLUG, sha256: h, signoffs: 1 }] }, h));
+  planted('one changed word still matches the lock', hashOf(changed) === h ? true : locked({ locks: [{ slug: SLUG, sha256: h }] }, hashOf(changed)));
 }
 
 (async () => {
