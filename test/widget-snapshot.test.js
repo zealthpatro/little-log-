@@ -332,7 +332,9 @@ async function sectionBCD(idx) {
     await sleep(750);
     const c2b = parse(await lastJson());
     ok('C2 not live: the write\'s at is liveAt (T0)', c2b.at === T0, c2b.at);
-    await page.evaluate(() => { window.__zzAdd = 0; });
+    /* The clock stays 10 min on: it never runs backward on this page. Firestore's IndexedDB owner lease was stamped
+       with the later clock, and a rewind makes the SDK log "Detected an update time that is in the future" (an error
+       the B-D Firestore collector rightly counts). Everything after this reads Date.now() afresh. */
 
     /* C3: a wipe beats a late export */
     await written({ babies: [ROBIN] });
@@ -492,6 +494,11 @@ async function sectionE() {
       let held = null, offHost = 0;
       page.on('request', (r) => {
         let u; try { u = new URL(r.url()); } catch (e) { r.abort(); return; }
+        /* Firestore's channel is held, never answered: nothing reaches Firebase, and the SDK is not handed a failed
+           connection. A refusal makes it log "Could not reach Cloud Firestore backend" at error level on every launch
+           with an account, which the Firestore collector rightly counts; a held channel stays silent for its 10 s
+           online-state timeout, and each launch closes in about 2 s. Auth's requests are still refused (see above). */
+        if (u.host === 'firestore.googleapis.com') { offHost++; return; }
         if (u.protocol !== 'data:' && u.host !== host) { offHost++; r.abort(); return; }
         if (hold && /\/app\/native-bridge\.js$/.test(u.pathname) && !held) { held = r; return; }
         r.continue();
