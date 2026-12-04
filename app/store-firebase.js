@@ -2636,7 +2636,10 @@
       role: 'caregiver',
       relationship: opts.relationship || '',
       invitedBy: u.uid,
-      invitedByName: nameForUid(u.uid) || (u.displayName || '').split(' ')[0] || '',
+      /* Her first name, as the email invite has always said it (inviterName). nameForUid leads with the
+         bear label, so a link invitee's landing page read "Papa Bear invited you" (TestFlight, 2 Dec 2026):
+         a costume the circle uses, meaningless to someone who has not joined it yet. */
+      invitedByName: inviterName(),
       usedBy: null,
       createdAt: window.LL.serverTimestamp(),
       expiresAt: new Date(Date.now() + INVITE_LINK_HOURS * 3600000)

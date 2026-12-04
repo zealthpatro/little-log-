@@ -289,6 +289,9 @@ const TREE = [
   /* First log in under a minute, then invite first (boards 5A and 4A): name + Today, "What just happened?",
      Nappy, Wet; identity and the invite follow the log. Seen red on main 747bfdfe. */
   { name: 'first-log-path', cmd: ['node', 'test/first-log-path.test.js', 'url'] },
+  /* A link invite is signed with the sender's first name, the way the email invite is (inviterName), not the
+     bear label. Static; --self-test stages the old nameForUid expression and requires it red. */
+  { name: 'inviter-name',   cmd: ['node', 'test/inviter-name.test.js', '--self-test'] },
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },

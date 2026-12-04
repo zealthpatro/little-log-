@@ -3316,6 +3316,19 @@ function lastOf(type){ return babyEvents().find(e=>e.type===type); }
 function myName(){
   try{ const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; const mi=u&&window.LL.memberInfo&&window.LL.memberInfo[u.uid]; return (mi&&(mi.relationship||((mi.name||'').split(' ')[0])))||''; }catch(e){ return ''; }
 }
+/* The person's own name, for the words Cubby says TO her: the greeting, and the family name before
+   there is a baby to name it after. myName() leads with the bear label on purpose, because inside the
+   circle "Papa Bear logged a feed" is how the family talks. Said to his own face it is a costume, and a
+   TestFlight father told us so (2 Dec 2026): "You have my name. It would be familiar if you use it."
+   The same order inviterName() in store-firebase.js uses: first name, sign-in name, then the label. */
+function myFirstName(){
+  try{
+    const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; if(!u) return '';
+    const mi=(window.LL.memberInfo&&window.LL.memberInfo[u.uid])||{};
+    const first=v=>String(v||'').trim().split(/\s+/)[0]||'';
+    return first(mi.name)||first(u.displayName)||String(mi.relationship||'').trim()||'';
+  }catch(e){ return ''; }
+}
 /* THE FAMILY HAS A NAME NOW.
    Until this, a household had no name at all: only an ownerId, a members map and the shared blob.
    So an invite could only say "Someone has added you to their Cubby", and there was nothing to
@@ -3343,7 +3356,7 @@ function defaultHouseholdName(){
       const b=(state.babies||[])[0];
       if(b&&b.name) return b.name+"'s family";
     }
-    const mine=myName();                       // bear label or first name
+    const mine=myFirstName();                  // her own name, the bear label only when there is none
     if(mine) return mine+"'s family";
     return 'Your family';
   }catch(e){ return 'Your family'; }
@@ -3375,7 +3388,7 @@ function openHouseholdName(back){
     <button class="btn-ghost" onclick="closeSheet()${ret}">Cancel</button>`,'diaper');
 }
 function meGreeting(){
-  const name=myName();
+  const name=myFirstName();
   const h=new Date().getHours();
   const part = (h<5||h>=23)?'Still up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening'));
   return name ? `${part}, ${escapeHtml(name)}` : `${part}`;
@@ -12157,7 +12170,7 @@ function renderPregShell(){
     </div></div>`);
   startTick();
 }
-function pregGreeting(){ const name=myName(); const h=new Date().getHours(); const part=(h<5||h>=23)?'Resting up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening')); return name?`${part}, ${escapeHtml(name)} 🤍`:`${part} 🤍`; }
+function pregGreeting(){ const name=myFirstName(); const h=new Date().getHours(); const part=(h<5||h>=23)?'Resting up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening')); return name?`${part}, ${escapeHtml(name)} 🤍`:`${part} 🤍`; }
 /* Home anchor: your doctor one tap away (a real phone call, no friction). Comfort when it matters. */
 function pregDoctorCard(){
   const p=state.pregnancy; const team=(p&&p.careTeam)||[];
