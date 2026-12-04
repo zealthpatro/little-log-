@@ -1,19 +1,23 @@
 # Release train: many merges a day, one app build a week
 
-**Why this exists.** A push to `main` is a deploy, and every push runs the full pre-push suite on one Mac,
-which takes 45 to 60 minutes. On 26 Nov 2026 five chats each pushed their own work. The suites queued
-behind each other, two at once overloaded the machine, and the push in front was stopped. The fix is to
-batch: many PRs, one suite, one push.
+**Why this exists.** A merge to `main` is a deploy. On 26 Nov 2026 five chats each pushed their own work, and
+every push ran the full suite on one Mac. The suites queued behind each other, two at once overloaded the
+machine, and the push in front was stopped. The fix is to batch: many PRs, one train, one merge.
+
+**What runs where (28 Nov 2026, docs/TESTING.md).** `main` takes merges only through a PR whose required
+checks passed (strict, enforce_admins), so a direct push to `main` is refused by GitHub, and now by the
+pre-push hook up front. A branch push runs no gates and takes no lock (change-needs-test only). CI runs the
+gates on the PR, and only `live` and the IndexNow ping on the push to `main`.
 
 ## Daily: the merge train
 
 **Each chat**
 1. Works on its own branch and bumps `CACHE` in `app/sw.js` as usual (pre-commit still demands it).
-2. Opens a PR into `main` instead of pushing to `main`. `.github/workflows/gates.yml` runs the
-   Chrome-free gates and the emulator suites on the PR, on GitHub, in parallel.
-3. Is done when the PR is green. It does not push `main`.
-   Pushing the branch runs only the Chrome-free gates (`.githooks/pre-push`); the full suite runs once, on the
-   train's push to `main`.
+2. Opens a PR into `main`. `.github/workflows/gates.yml` runs the Chrome-free gates and the emulator suites
+   on the PR, on GitHub, in parallel (every mutation pass: plan item 14 is held on CI, docs/TESTING.md).
+3. Is done when the PR is green. It cannot push `main`: the hook refuses it, and so does GitHub.
+   Pushing the branch runs no gates (`.githooks/pre-push`: change-needs-test only, no machine lock). Run what
+   you touched first: `node tools/gates.js --only=<name>`.
 
 **The release root (one chat, today Cubbydesign), once or twice a day**
 1. In a clean checkout: `node tools/train.js`. It lists the open PRs, cuts `train/<stamp>` from
@@ -28,21 +32,25 @@ batch: many PRs, one suite, one push.
    while the launched app is still running there (`tools/launch_smoke_record.js`); a newer Xcode needs a new
    smoke. `app/` is not on the list: the shell loads it from the live site, and the Live boot workflow grades
    it, on every PR in a staged production and after the merge on production.
-4. Run the full suite on the train branch (`node tools/gates.js`, `--emulator` when a rider touches rules,
-   Worker or store): a branch push runs only the Chrome-free gates. Then `node tools/train.js --go`. Main is
-   protected (PR plus green CI, enforce_admins), so it pushes `train/<stamp>` (plainly, never to main) and
-   opens its PR into main. It refuses when step 3 applies and this tree has no pass on this toolchain, and so
-   does the pre-push hook for any push to `main` or `train/*`, so a hand-run `git push origin train/<stamp>`
-   meets the same gate. When the PR's checks are green: `gh pr merge --merge`.
-5. If the suite goes red: find the rider that broke it, drop it (rebuild the train without it), and
-   push the rest. Tell that rider's chat what went red.
-6. After it lands: the Live boot workflow (`.github/workflows/live-boot.yml`) opens the live app in
+4. The browser gates run only on the Mac until CI runs them as a required check (test-speed plan items 4-6),
+   so first the full local run on the train branch: `node tools/gates.js` (add `--emulator` when a rider
+   touches rules, Worker or store). Keep this step until `tree-complete` is required; today it is the only
+   net for the browser tier.
+5. `node tools/train.js --go`. It pushes `train/<stamp>` (never `main`) and opens its PR into `main`
+   (`gh pr create`, the riders listed in the body). It refuses when step 3 applies and this tree has no pass on
+   this toolchain, and so does the pre-push hook for any push of `train/*`, so a hand-run
+   `git push origin train/<stamp>` meets the same gate. That PR's CI is the train's gating run:
+   `gh pr checks train/<stamp> --watch`, then `gh pr merge --merge`. Never auto-merge, never bypass protection.
+6. If the local run or the PR goes red: find the rider that broke it, drop it (rebuild the train without
+   it), and ship the rest. Tell that rider's chat what went red.
+7. After it lands: the Live boot workflow (`.github/workflows/live-boot.yml`) opens the live app in
    Chromium and WebKit, signed out and in the signed-in shell, checks the live CACHE and that every
    precached url answers 2xx (else no phone can take the new build), retrying for 5 minutes; a production
    red opens a `prod-down` issue. It judges only the engines that proved themselves on that commit first,
    and the same proof runs on every PR that touches `app/`, so a WebKit-only crash is red before the merge.
-   Then `node tools/gates.js --live`. GitHub marks every rider's PR merged on its own. If it broke:
-   OPERATIONS.md, "If the app crashes after a release" (`node tools/rollback.js`).
+   Then `node tools/gates.js --live`, and `curl` `/app/sw.js` for the live CACHE (the asset cache can lag
+   about 3 minutes). GitHub marks every rider's PR merged on its own. If it broke: OPERATIONS.md, "If the app
+   crashes after a release" (`node tools/rollback.js`).
 
 **What the train does and does not settle**
 - Two PRs that both bumped `CACHE` conflict on that one line. The train keeps the higher number. It does
@@ -51,7 +59,9 @@ batch: many PRs, one suite, one push.
   it onto `main` for the next train. The train never guesses at a real conflict.
 - A PR with no checks, a pending check, or a red check waits. No checks is not green.
 
-`tools/train.js --self-test` (the `train` gate) stages each of these in a temp repo with real git.
+`tools/train.js --self-test` (the `train` gate) stages each of these in a temp repo with real git, and runs
+`--go` against a bare origin with a recording `gh`: the train lands as its own branch with a PR opened from it,
+and origin's `main` does not move.
 
 ## Weekly: the app build (Thursdays, after that day's train is live)
 
@@ -72,6 +82,7 @@ App Store submission stays the founder's call, every time.
 
 ## Later: take the Mac out of the loop
 
-The browser gates run only on the Mac (via pre-push). GitHub runners have Chrome. Moving those gates
-into `gates.yml` would let every PR prove itself fully on GitHub, and the train's push would stop being
-the slow step.
+The browser gates run only on the Mac (the train's step 3). GitHub runners have Chrome. Moving those gates
+into `gates.yml` as a sharded, required check (test-speed plan items 4-6) would let every PR prove itself fully
+on GitHub, and step 3 could go. Delete step 3 only after `tree-complete` is required and has been green on
+three PRs in a row.

@@ -1,29 +1,35 @@
 # Testing Cubby: gates, the push hook, CI, chaos, fuzz and the nightly run
 
-A push to `main` is a deploy. Everything below exists so that the last honest place to stop a bad
-change (the push) asks the right questions, and so that the questions nobody thought to ask are asked
-every night by tools that throw random, seeded, realistic trouble at the real app.
+A merge to `main` is a deploy, and `main` takes merges only through a PR whose required checks passed
+(`gates`, `emulator`, `seo-guard`, `teach-guard`; strict, so the PR is up to date with `main` and its run
+is a run of the tree that merges; enforce_admins). Everything below exists so that the PR asks the right
+questions once, and so that the questions nobody thought to ask are asked every night by tools that throw
+random, seeded, realistic trouble at the real app.
 
 ```
  edit ──► pre-commit (.githooks/pre-commit: SW bump, JS syntax, page SEO)
    │
- git push ──► pre-push (.githooks/pre-push)
-   │            1. tools/node_modules and test/node_modules present?  no → refused up front
+ git push ──► pre-push (.githooks/pre-push), seconds, no gates
+   │            1. a main ref (push, or delete)? → refused up front: open a PR (node tools/train.js --go)
    │            2. tools/change_test_check.js --stdin: product code changed with no test? → refused
    │               (unless a commit carries "Test-exempt: <why>")
-   │            3. tier: range touches firestore.rules, storage.rules, worker.js, workers/,
-   │               wrangler.toml, schema/usage.sql, app/store-firebase.js, tools/gates.js,
-   │               test/*emu*, test/*rules*, or any file an emulator gate runs (read from
-   │               tools/gates.js) → node tools/gates.js --emulator
-   │                                                     otherwise → node tools/gates.js
    ▼
- GitHub Actions (.github/workflows/gates.yml), every push to main and every PR
-   gates     node tools/gates.js --no-browser          (Chrome-free tree gates)
-   emulator  node tools/gates.js --emulator-only       (Java 21, firebase-tools, Chrome: the second net)
-   live      production checks, after a push to main
+ GitHub Actions on the PR (.github/workflows/gates.yml, seo.yml, teach.yml), the one gating run
+   gates     node tools/gates.js --no-browser --mutants   (Chrome-free tree gates)
+   tree (1/8 .. 8/8)      gates.js --shard=i/8 --mutants: the WHOLE tree tier, browser gates included, on Linux
+     └► tree-complete     tools/shard.js --complete: every leg passed, every shard's results file is
+                          there, and the union is exactly gates.js --list with the same flags (20 gates at least)
+   emulator (1/4 .. 4/4)  gates.js --emulator-only --shard=i/4 --mutants, one VM each (Java 21, firebase-tools,
+     │                    Chrome); the legs are the `emulator-shard` job
+     └► emulator          the same proof for the emulator tier: the REQUIRED `emulator` check is this aggregator
+   seo-guard, teach-guard
+   (every mutation pass runs here, for now: plan item 14 is held on CI; see "Mutation passes")
+   ▼
+ merge = deploy. GitHub Actions on the push to main: only these, nothing that re-grades the tree
+   live      production checks, after the deploy;  seo-guard's IndexNow ping
    ▼
  02:30 every night, from ~/cubby-ops/little-log-pwa (tools/nightly.sh, launchd com.cubby.nightly)
-   gates --emulator, 30 min of chaos, 5 min of each fuzzer
+   gates --emulator --mutants (every mutation pass), 30 min of chaos, 5 min of each fuzzer
    → ~/cubby-reports/nightly-<date>.md, one line on ~/cubby-reports/BOARD.md, a notification if red or new
 ```
 
@@ -33,10 +39,95 @@ every night by tools that throw random, seeded, realistic trouble at the real ap
 |---|---|
 | `node tools/gates.js` | the tree tier: every gate that can judge this checkout (it serves THIS tree on its own port) |
 | `node tools/gates.js --emulator` | the tree tier, then every Firestore emulator suite |
-| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator` job runs) |
+| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 4 ways; `emulator` aggregates them) |
 | `node tools/gates.js --live` | also production |
 | `--only=a,b` | only gates whose name contains `a` or `b`, in BOTH tiers (`--emulator --only=household-guard`) |
 | `--no-browser` | drop the tree gates that need Chrome (CI's `gates` job) |
+| `--browser-only` | only the tree gates that need Chrome (the complement of `--no-browser`; both together exit 2) |
+| `--shard=i/N` | only shard `i` of `N` (1-based) of whatever the other flags chose, split longest first by `tools/gate-times.json` (`tools/shard.js`); a gate with no time counts 60 s. An invalid `i/N` exits 2 and runs nothing |
+| `--list` | print the names the other flags choose (shard and mutation plan applied), one per line, and exit: no tree server, no gate |
+| `--record-times=<f>` | write the shard, the flags and each gate's verdict and time to `<f>` (JSON), however the run went |
+| `--mutants` | every mutation pass (nightly, and every CI job for now). Without it, only the passes this change touched (below) |
+| `--changed=<rev>` | the base the change is measured from (once item 14 is on CI: `HEAD^1`, `main` under the PR's merge commit); default: the merge-base with `origin/main` |
+
+On CI (`CI` set) the runner refuses to start, exit 2, when there is no `~/Downloads`: the downloads guard would be
+off without a word. Every gates.js job in gates.yml makes one first (`--self-test-downloads` stages the refusal).
+
+**Where each check runs (28 Nov 2026).** The same suite used to run up to seven times per change, mostly on
+the Mac: the branch push ran `--no-browser` (23 min), the PR's CI ran the identical command, the train ran
+the full suite, the train's push ran `--no-browser` again, and the push to `main` re-ran `gates` and
+`emulator` after Cloudflare had already deployed it. Now:
+- **A branch push runs no gates.** The hook asks change-needs-test, then stops. It does not take the machine
+  lock that `~/cubby-work/job.sh` suites hold for 15-45 min: the check is read-only with no ports, so a branch
+  push never queues behind a suite (`test/push-lock.test.js`). A red result shows on the PR minutes later, and
+  a red PR cannot merge (`test/prepush-tier.test.js`).
+- **A push to `main` is refused by the hook up front.** GitHub refuses it anyway (required checks, strict),
+  and the old hook found that out after 104-140 min of suite. `node tools/train.js --go` pushes
+  `train/<stamp>` and opens its PR; that PR's CI is the train's run.
+- **CI on a push to `main` runs only `live` and the IndexNow ping.** `tools/ci_tier_check.js` (gate
+  `ci-tier`) reads the three workflows and fails if `gates`, `emulator`, the seo guard or `teach-guard`
+  runs on that push, or if any required check stops running on a PR (it would never report). This is only
+  safe while strict=true; re-check whenever protection changes:
+  `gh api repos/zealthpatro/little-log-/branches/main/protection/required_status_checks --jq .strict`.
+- **The emulator tier is required as its shards** (28 Nov 2026). The `emulator` context branch protection
+  requires is now the aggregator of `emulator-shard`, the job once called `emulator-complete`. The single serial
+  `emulator` job it replaced ran all 34 suites again, in one sequence on one machine, beside the shards that
+  already ran them; protection did not change, because the context name did not. The aggregator's job id is
+  the context, so it carries no `name:` (a name reports another context, and protection waits for `emulator`
+  forever); `ci-tier` refuses one, refuses the old id, and refuses an `emulator` that runs gates.js itself
+  instead of `shard.js --complete`. `gates` is untouched: it is the Chrome-free tier, not a duplicate.
+- **The browser tier runs on CI, not yet as a required check** (test-speed plan items 4-7, 28 Nov 2026).
+  The `tree` matrix runs the whole tree tier in 8 shards on Linux (`CHROME_PATH=/usr/bin/google-chrome`,
+  `TZ=Asia/Dubai`, puppeteer-core@25.2.1, a `~/Downloads` so the downloads guard is on), and the emulator
+  tier runs in 4 (`emulator-shard`). Neither matrix is what protection requires: `emulator` (the shard
+  aggregator) is, and `tree-complete` is to be, because a leg that is skipped, cancelled or refused never
+  fails by itself. Each aggregator runs `always()`, reads the matrix result, demands one results file per
+  shard and compares the union with `gates.js --list` run with the legs' own flags, each gate exactly once.
+  `ci-tier` holds the workflow to all of that; `shard` stages each way the split or the proof can go wrong.
+  `ci-tier` also pins each gates.js job's tier exactly (`TIER` in `tools/ci_tier_check.js`: `--only=type` on
+  the legs and their check together, or `--no-browser` for `--emulator-only` on both, agreed with itself and
+  was green), and refuses anything that turns a failure into a pass on the five jobs or the step doing their work:
+  `continue-on-error`, a step `if:`, `shell:`, `defaults:`, or any text before or after the one command.
+  `shard.js --complete` refuses a list of fewer than 20 gates (a filter that leaves nothing was COMPLETE).
+  The switch for the tree tier, once three PRs in a row are green on it (the founder runs it; `strict` and
+  `enforce_admins` are untouched; `emulator` already is the emulator tier's aggregator, so it stays as it is):
+
+  ```
+  gh api -X PATCH repos/zealthpatro/little-log-/branches/main/protection/required_status_checks --input - <<'JSON'
+  {"strict":true,"checks":[{"context":"gates","app_id":15368},{"context":"emulator","app_id":15368},{"context":"seo-guard","app_id":15368},{"context":"teach-guard","app_id":15368},{"context":"tree-complete","app_id":15368}]}
+  JSON
+  ```
+
+  Until then the train's manual full run (docs/RELEASE-TRAIN.md) stays the browser tier's only enforced net.
+- **Shard times** live in `tools/gate-times.json` (from `~/cubby-work/suite-times.txt`, the serial run of
+  28 Nov 2026, plus four emulator suites timed on 16 Nov). Refresh from CI's results with
+  `node tools/shard.js --times-from=<shard-*.json,...>` (the `tree-shard-*` artifacts); a stale time only
+  unbalances the shards, it can never drop a gate.
+
+**Mutation passes: nightly every one, on a PR only what it touched** (the founder's call, 28 Nov 2026), **held
+on CI for now.** Every CI job passes `--mutants`, and `ci-tier` fails the workflow if one does not. The PR half
+is only safe once (a) branch protection requires `tree-complete` (the command above; it already requires
+`emulator`, the shard aggregator),
+and (b) plan item 15 traces each pass's inputs instead of the hand-declared lists below. Turning it on before
+both would leave chaos, fuzz-rules, the usage and admin self-tests, usage-tracker(-emu) and usage-d1 with the
+nightly run as their only net on any PR that misses a declared input. The switch, once (a) and (b) hold, is
+`--mutants` to `--changed=HEAD^1` in gates.yml and in `TIER` together. Locally, a run without `--mutants`
+already selects. A mutation pass breaks the code in a temp copy and requires the suite to go red; it proves the suite can still
+see. In `tools/gates.js` such a gate carries `mut: [inputs]` (a trailing `/` is a directory), and
+`mutOnly: true` when the gate is nothing but mutants. `tools/mut_select.js` decides per run:
+- runs: `--mutants`; or the gate is new, or its entry line changed; or a changed file is one of its inputs;
+  or the change set is unknown (no base, git fails), the runner part of `tools/gates.js` changed, or
+  `tools/mut_select.js` changed: then every pass runs. Unknown never means skip.
+- off: a suite + mutants gate runs as its suite alone (`--self-test` dropped); a `mutOnly` gate does not run.
+  The run prints which passes are off.
+Today: usage-ingest-mut, usage-route-mut, usage-erasure-mut, the seven admin gates, usage-tracker,
+fuzz-rules, chaos, usage-tracker-emu and usage-d1. The inputs are declared by hand, wide on purpose, until the
+traced input sets of plan item 15 exist; `mut-select`'s self-test reads each gate's script, follows its
+relative requires, and fails any repo path they name that the inputs leave out (it found
+`docs/ADMIN-DEPLOY.md` and `firebase.json` missing on its first run). A missed input means a loosened
+assertion is found by the nightly run, within 24 hours, instead of before merge.
+`test/mutants-tier.test.js` (gate `mutants-tier`) proves it through a real runner in a throwaway repo, and that
+`tools/nightly.sh` passes `--mutants`.
 
 **The tree server is THIS tree's, or the run refuses.** On 16 Nov 2026 a run graded another checkout while
 its banner said it served this one: another session's orphaned `serve.js` held `[::]:7739`, the port check
@@ -162,7 +253,8 @@ worktree it names the SHARED repository. A gate that builds a throwaway repo wit
 `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES` and
 `GIT_PREFIX` from every child, and any test that makes a temp repo deletes `GIT_*` from its own
 environment before its first git call. `test/prepush-worktree.test.js` pushes from a real linked
-worktree through the real hook and compares the shared repository byte for byte.
+worktree through the real hook (which runs no gates now) and, through a two-line test hook that adds
+`gates.js --no-browser` after it, through the runner too, and compares the shared repository byte for byte.
 
 ## Adding a test so the wiring gate is happy
 
@@ -181,8 +273,10 @@ worktree through the real hook and compares the shared repository byte for byte.
      ports from the environment (`Number(process.env.FS_PORT) || <default>`) and launch Chrome with
      `downloadBehavior` from `tools/gate_downloads.js` (every browser AND every `createBrowserContext`).
      Add `'url'` to the command to be given the tree server instead of serving the app yourself.
-   - anything that needs java or an emulator goes in the emulator tier, never the tree tier: every push
-     runs the tree tier, and a push that touches no rules, Worker or Firestore layer is not asked for java
+   - anything that needs java or an emulator goes in the emulator tier, never the tree tier: CI's `gates`
+     job has no java
+   - a gate whose `--self-test` is a mutation pass gets `mut: [what it reads]` (see "Mutation passes";
+     `mut-select` names any path its file reads that the list leaves out)
 4. Only if it truly cannot run there, add it to `ALLOW` in `tools/test_wiring_check.js` with a reason a
    stranger can check, and `ranBy:` the file that does run it. Today that list is five files: two
    production-only checks, the Android parity check (red by design until Android lands), the real push
@@ -200,12 +294,13 @@ worktree through the real hook and compares the shared repository byte for byte.
 
   By hand: `node tools/change_test_check.js origin/main..HEAD`. A new branch is judged from its
   merge-base with `origin/main`.
-- `test/node_modules is missing` / `tools/node_modules is missing`: in a worktree,
-  `ln -s "$(git rev-parse --git-common-dir)/../tools/node_modules" tools/node_modules` and the same for `test/`.
-- `... does not run (no JDK, or a JAVA_HOME without one)`: an emulator-tier push asks the java the suites
-  will use (`$JAVA_HOME/bin/java`, else `java` on PATH) to run `-version`. A Mac always has `/usr/bin/java`,
-  Apple's stub, so merely finding one proves nothing. `export JAVA_HOME=$(/usr/libexec/java_home)`.
-- A gate failed: fix it. `--no-verify` is for a failure you have decided to accept AND written down why.
+- `This push targets main`: main takes merges only through a PR with green checks. Push your branch and
+  `gh pr create --base main`; the daily train is `node tools/train.js --go`. `--no-verify` does not help:
+  GitHub refuses the push itself.
+- `Waiting for another push on this machine to finish`: another push holds the lock; its holder is named. A
+  holder whose pid is gone is taken over by itself.
+- A gate failed on the PR: fix it on the branch and push again. Nothing gates a branch push locally any more;
+  run what you touched first with `node tools/gates.js --only=<name>`.
 
 ## Chaos: tools/chaos.js
 
@@ -304,7 +399,8 @@ sh tools/install_nightly.sh --install  # write ~/Library/LaunchAgents/com.cubby.
 ```
 
 It runs from `~/cubby-ops/little-log-pwa` (never `~/Downloads`, which launchd cannot read), moves it to
-`origin/main` (detached; a dirty clone is reported, not reset), runs `gates.js --emulator`, the one
+`origin/main` (detached; a dirty clone is reported, not reset), runs `gates.js --emulator --mutants` (every
+mutation pass, the ones a PR left off included), the one
 excused test, chaos for 30 minutes with the date as seed, and both fuzzers for 5 minutes, each under a
 watchdog. `tools/nightly_report.js` then writes `~/cubby-reports/nightly-<date>.md` (what ran, every
 gate, every finding with its repro, timings), appends one line to `~/cubby-reports/BOARD.md` (date,
@@ -322,6 +418,18 @@ that only a since-corrected harness produced can be closed as a harness artifact
 (`ARTIFACTS` in `tools/nightly_report.js`), but only when no saved list brings its signature back on the
 corrected harness. The list is empty: the two "timer stopped" ids of 14 Nov replay clean from their
 short lists now, and a longer list still reproduces both, so they stay open.
+
+## Follow-up: links-leave in one long emulator sequence (open, 28 Nov 2026)
+
+On PR #16 the old serial `emulator` job failed `links-leave` (`test/links-leave.test.js`) twice, on the same
+line, "she taps Send again beside the older link" with `{found:false}`, while the same gate passed in its
+`emulator-shard` leg and the shard aggregator was green. That job ran all 34 suites one after another on one
+Linux runner, so the likely cause is test isolation in a long sequence (state or load left by an earlier suite),
+not the product. It was not fixed then: the serial job was retired as a duplicate of the shards, and the
+`emulator` check is the aggregator now. Still to do: reproduce it with
+`node tools/gates.js --emulator-only` in full on Linux (or the suites that run before links-leave in that
+order), find what the earlier suite leaves behind, and make links-leave independent of it. A shard that one day
+lands links-leave late in a long run would meet the same failure.
 
 ## Known intermittent: loss-archive (closed 14 Nov 2026)
 
@@ -341,9 +449,28 @@ restores the holding screen, and update `FLAKE` in the test.
 | tree-server | `GATES_SELF_TEST_SOURCE=<72d7c68f's gates.js> node tools/gates.js --self-test-tree-server`: 15 of 24 red. That runner took a planted older checkout's answers when it listened on the wildcard address or on `0.0.0.0`, saying "serving THIS tree" each time, started beside one on `::1` (where a `localhost` URL reaches it), took the planted top port of a two-port band, accepted a `serve.js` serving other bytes, did not notice its server dying mid-run or a stranger answering on `127.0.0.1` mid-run, and a SIGTERM, a SIGALRM or a SIGKILL left its `serve.js` behind (the first two the running gate too). Against the runner of de27b1c7 (the first round of this fix): 2 of 25 red, nightly.sh's SIGALRM and a SIGKILL each left `serve.js` listening with PPID 1. Mutants of the new runner (16 Nov 2026), each turning its own line red: every `PORT_HOSTS` entry removed in turn (stage 1 only: stage 3 now swaps the runner's own `PORT_HOSTS` declaration; it used to swap the first match of that line's text, which in such a mutant is a string inside the self-test, so stage 3 graded the mutant's picker and went red too), the wait for its own `serve.js` to listen (stage 3), the byte comparison (4, 5b and 7), each half of the after-the-last-gate check on its own: the server gone (5) and the bytes compared (5b; before 5b, a mutant that dropped the byte half passed every stage), the stop after the server has gone (5), the watch on its exit (3 and 5), the SIGTERM handler and passing the SIGTERM on (6), the SIGALRM handler and passing the SIGALRM on (6b), the wrapper left out and the wrapper not exiting when its stdin closes (6c) |
 | test-wiring | `--self-test` plants an unwired test, a comment-only mention, a stale excuse, a missing file; on the base tree it named 12 orphans |
 | change-test | `--self-test` builds a throwaway repo: code-only push red, code + test green, `Test-exempt` green |
-| prepush-tier | `PREPUSH_HOOK=<old hook> node test/prepush-tier.test.js`: the hook before Nov 2026 fails 11 of 15; the 13 Nov hook fails the two java lines (a stub java that cannot run was waved through) |
+| prepush-tier | 28 Nov 2026 rewrite: `PREPUSH_HOOK=<old hook> node test/prepush-tier.test.js`, the hook of 4e50b5e6 and the push-lock hook after it each fail 16 of 23 (main not refused, gates on a branch push, node_modules demanded); the new hook passes 23 of 23. Before that: the hook before Nov 2026 failed 11 of 15; the 13 Nov hook failed the two java lines (a stub java that cannot run was waved through). 28 Nov 2026 (claude/push-no-lock): the 6731b9de hook fails 1 of 24, "no branch push above made or took the machine push lock"; this hook 24 of 24 |
 | prepush-worktree | `PREPUSH_WT_FROM=<tree before the scrub>`: the shared config came back `bare = true`, `hooksPath = /dev/null`, a test `user.email`, moved heads. Built in: gates.js with its scrub line cut must let a planted leaky gate through, and each self-test with its own scrub cut goes red |
-| hooks | `--self-test`, plus the old hook swapped in (a `command -v java` guard is caught) |
+| prepush-worktree (28 Nov) | `PREPUSH_WT_FROM=<the push-lock tree>`: A red twice (the hook ran gates on a branch push, and the push did not land); A2-D, the runner under a test hook, stay green on both |
+| hooks | `--self-test`, plus the old hook swapped in (a `command -v java` guard is caught). 28 Nov 2026: the push-lock hook swapped in fails "refuses a push to main up front" and "runs no gates on a branch push"; the self-test stages the mkdir lock and a flock the check runs outside, and both fail "runs that check under the machine push lock, a kernel flock". 28 Nov 2026 (claude/push-no-lock): the 6731b9de hook swapped in fails "runs that check WITHOUT the machine push lock" and the real-hook companion; the self-test stages the check inside with_push_lock, the same flock taken inline and the mkdir lock, each red |
+| push-lock | 28 Nov 2026, no lock on a branch push (claude/push-no-lock): `PREPUSH_HOOK=<6731b9de hook, the check inside with_push_lock>` 7 of 14 red (1 a lock file made, 2 a push behind a live job.sh-style holder killed at 10 s still "Waiting for another push", 3 a refusal held behind it, 4 six pushes held, 5 the branch companion held, 6 an unmakeable lock path stops the push); the main-refusal lines stay green on both; this hook 14 of 14. Before that, the flock lock around change_test_check: `PREPUSH_HOOK=<fix/concurrent-runs hook, 7c7657d4>` 17 of 25 red, `PREPUSH_HOOK=<test-speed mkdir hook, 2f13d368>` 4 of 25 red; those holder cases are at `git show 6731b9de:test/push-lock.test.js` |
+| shard | 28 Nov 2026: run against the runner before `--list` existed, section 3 went red ("--list is understood": the old runner printed a run banner, not a list). Built in: five one-line mutants of the partition (shard `i` read 0-based, the last bin never chosen, the tie-break dropped, one gate dropped from every shard, the load never added) and `0/8` accepted each turn a property red for N=1..12; the aggregator is red on a failed or cancelled leg, a missing shard file, a gate dropped from every shard, a gate run twice, a failed gate, a failed served-tree, a gate the list does not name, a shard run with other flags, a file from another split and no results at all |
+| chrome-path | 28 Nov 2026, before the fix: 20 FAILs, two for each of the ten files that named the Mac Chrome bare (household_name, support_reach, family_portrait, vax_calendar, report_truth, invite_arrival, home_truth, marketing_type, duedate-cycle, fab-quicklog). `--self-test` stages a bare constant, a bare path in the launch, a path built elsewhere and a bare path beside a CHROME_PATH read |
+| chrome-path (its own lines) | 28 Nov 2026, PR #16's first CI run and the Mac alike: the checker flagged its own lines 25 and 58, which named the Mac path as data (6 passed, 1 failed). The path is now built from parts in the checker; no file is exempt by name. Built in: a bare path planted in a file called `tools/chrome_path_check.js` in the walk's scratch repo must be found; with a name exemption mutated into `judge()` that case is red |
+| design-doc (the cited skill, on CI) | PR #16's first CI run: "the skill the doc cites is a file that exists on this machine", red on every Linux runner (no `~/.claude` there). The file is looked for only on the Mac (darwin); elsewhere the run prints a note saying so. Everywhere: exactly one `SKILL.md` path, shaped as a plugin skill path, whose skill folder is the skill the sentence names (the repo keeps no index of skills). Built in: three companions on section 5 (no path, a non-plugin path, another skill's folder) must be refused; `--self-test` case "the cited skill path is moved to a skill the sentence does not name" is RED |
+| brand-images (CI's Linux) | PR #16's first CI run: "the web icons are exactly what the painted master gives", DIFFERS `icons/icon-maskable-512.png` and `cap-web/logo.png`, the same encoder bytes as brand-py's (above). `gen_brand_icons.py --check` now takes its mode from `tools/brand.py`'s `ENCODER_FINGERPRINT`, never from the tree: byte for byte where it matches (the Mac), else the same PNG mode, size and decoded pixels, named in the line and on `BRAND ICONS:`. Pixel mode on an encoder that makes every icon's own bytes fails as a stale fingerprint. Built in: `--self-test-check`, run by brand-images' `--self-test`, stages 6 cases in both modes (12 judgements): other bytes for the same pixels (byte mode red, pixel mode green), one pixel, one palette index, a lost palette and a missing icon (red in both). Mutants: pixel mode accepting everything, 4 of 12 red; byte mode comparing pixels, 1 of 12 red; the Mac forced into pixel mode, the real check red ("STALE"). Proven on CI only by brand-py: its pixel-mode way back regenerates every from-master icon there and matches the committed pixels Round 2 (PR #16, second CI run): brand-py red on Linux, 75 passed, 12 failed, all from `set --yes`'s "gen_brand_icons.py --check: BRAND ICONS: FAIL". The STALE guard read the files on disk, which `set` had just written with this encoder, so after any `set` off the Mac every icon was "this encoder's own bytes". The icons are still graded on disk in both modes (byte mode reads nothing else, unchanged); the guard now asks whether this encoder makes every icon git HEAD holds (the disk only outside a git tree). Reproduced on the Mac with `CUBBY_BRAND_SIM_ENCODER=rle`: 75 passed, 12 failed, as on CI. Built in: `--self-test-check` adds R1-R5 on scratch git trees (22 judgements, brand-images asks for at least 22), and its "other bytes" case gets a text chunk, since Z_RLE made the maskable icon's compress_level=1 re-save the same bytes and brand-images was red under the simulation. Mutants: the guard reading the disk, brand-py red under the simulation (75 passed, 12 failed, the CI failure) and R1 and R4 red; grading what HEAD holds, R1, R3 and R4 red (5 judgements). Green: brand-py and brand-images in both byte mode and the simulation. |
+| manifest-shots (CI's Linux) | PR #16's first CI run: "the shipped PNG is this screen (mean grey diff 8.18, limit 6)": Chrome on Linux rasterises the same screen differently from the Mac Chrome that made the PNGs. The limit 6 is graded only on the Mac (darwin), unchanged; elsewhere an absolute ceiling of 10 (`LIMITS` in the checker): above the 8.18 CI's Linux measured on 01-two-names (02 and 03 passed under 6 there), below the 16.4 a wrong scene sits at on the Mac. Section 1b grades both renderers' limits on every run, whatever the OS (Linux 8.18 green, 12 and 10 red; the Mac at 8.18 red, at 1.37 green). On every platform, section 2b: each shipped PNG must be strictly nearest the live render of its own scene of the three (measured on the Mac: own 0.00 to 1.37, another scene 16.4 to 31.7). Built in: the same measured numbers with the PNGs declared for each other's scenes must be refused. Also built in (2b): the ceiling in force is under every PNG's distance to another scene. Mutant: the shipped PNGs mapped in reverse order, red ("01-two-names.png is 16.44 from its own scene and 0.00 from another"). 28 Nov 2026, the ceiling's own reds, each in a scratch copy through gates.js on the Mac: `LIMITS.darwin` 20, red on 1b and on the 2b companion ("the ceiling 20 is under every PNG's distance to another scene (nearest 16.44)"); 01-two-names.png moved up one timeline row (180 px, a stale shot of the right screen), red at 16.39, above the Linux ceiling too. Proven only by the next CI run: the Linux numbers of 02, 03 and the 2b companion; if Linux's nearest other scene is under 10, the companion goes red and says so |
+| tree legs (test/ dependencies) | PR #16's first CI run: preg-tick-race and two-caregivers died at `spawn test/node_modules/.bin/firebase ENOENT`, fab-quicklog and duedate-cycle at `Cannot find module 'puppeteer-core'`, before any assertion. The two emulator suites are tree-tier by design (`test/helpers/tree-base.js`: every push runs them on the Mac), so they stay there: each `tree` leg now installs test/, Java 21 and a cached Firestore emulator jar, as the emulator jobs do. 28 Nov 2026 (review nit, a cache miss could resolve newer in-range versions than the Mac): `test/package-lock.json` is tracked, the Mac's own lock (721 packages, each the version installed there, devDependencies equal to `test/package.json`'s); every test/ install in gates.yml is `npm ci --prefix test`, and the test/node_modules and emulator-jar caches key on the lockfile. ci-tier asserts all of it (judgeTestDeps, judgeLock): `--dir=` the workflows of ca30ec6b, red five times (three `npm install`, two caches keyed on package.json); nine staged cases each red (npm install on a tree leg and on the emulator job, `npm ci && npm update`, either cache on package.json, the lock missing, package.json moved on without it, either .gitignore ignoring it), the real files staged unaltered green. Proven only by the next CI run: `npm ci` from a Mac-made lock on Linux, setup-java and the cached jar |
+| flow-walk (CI's runner) | PR #16's first CI run: `Runtime.callFunctionOn timed out` at 193 s, the 180 s default. protocolTimeout is 600 s; no assertion changed. Mac: PASS in 56.8 s |
+| ci-tier (splits) | 28 Nov 2026: the workflow before the split is red (no `tree`, `tree-complete`, `emulator-shard`, `emulator-complete`). `--self-test` stages tree-complete without `always()`, `--of=7` of 8, shard 8 left out of the matrix, fail-fast on, other list flags than the legs, `--legs` dropped, no `--record-times`, emulator-complete `--of=3` and renamed |
+| ci-tier (tier, swallowing) | 28 Nov 2026: the 15 new staged cases were each red on the checker before `TIER` and `judgeWork` (20 passed, 15 failed), among them `--only=type` on the tree legs and tree-complete together, `--no-browser` for `--emulator-only` on both emulator jobs, `--changed=HEAD^1` on the tree pair, `gates` and `emulator` without `--mutants`, `continue-on-error` on the tree-complete step, on the tree-complete, emulator-complete and gates jobs and on a leg's step, `\|\| true` after and `true;` before shard.js, a step `if:`, a step `shell:` and a workflow `defaults:`. With them: 35 of 35. `--dir=` the workflows of 45c121ec: red on all six jobs running `--changed=HEAD^1` |
+| ci-tier (emulator is the aggregator) | 28 Nov 2026: the checker before this change, run on the workflow without the serial job, was red three times (no `emulator-complete` job, `emulator` running gates.js with null). `--self-test` stages the aggregator given a `name:`, back under its old id `emulator-complete`, removed with its shards left running, without `always()`, `--of=3` of 4, a serial gates.js run in its place, `continue-on-error` on its job and its step, a `shell:` on its step, and the emulator pair without `--mutants`: each red (50 of 50). Each rule then removed from a copy of the checker turned its cases red: the name check, `always()`, `--of`, the aggregator's tier pin, the missing-job check with `emulator` out of `REQUIRED_ON_PR`, and `continue-on-error` |
+| shard (floor) | 28 Nov 2026: on `complete()` with no floor, a list of 0 gates with four empty results files, a list of 5, and a 1-gate run at the default floor each came back COMPLETE (3 red); with `MIN_EXPECTED` = 20 all three are refused |
+| downloads-guard (CI) | 28 Nov 2026: on the runner before the CI refusal, `CI=true` with `HOME` at a folder with no `Downloads` started the tree server and exited 0 (1 red); now exit 2, "REFUSED: on CI with no ...Downloads", no tree server. Companions: CI with a Downloads folder watches it, off CI it says there is nothing to watch, `CI=false` is not CI |
+| ci-tier | `--dir=<4e50b5e6's .github/workflows>`: red on gates, emulator, the seo guard step and teach-guard running on the push to main. `--self-test` stages each one back, a required check that stops running on a PR, an unreadable `if`, the IndexNow ping gone and `live` on a PR |
+| mut-select | `--self-test`: the selection rules (unrelated change off, `--mutants` all, input dir on, whole paths only, new gate, changed entry, runner change, unknown base, a git-show base without its last newline); its input check found two real gaps on its first run and flags admin-access declared as only its own file |
+| mutants-tier | `GATES_FROM=<the push-lock gates.js>`: 8 of 14 red (it ignores `mut`, so every pass runs on every PR), and F red on the nightly.sh without `--mutants`. A runner with `--mutants` cut out: B red ("the weakened assertion turns the run RED" never happens). A selector that never runs a pass: 6 red |
+| train (--go) | the old `--go` put back in a temp copy (push `train/<stamp>:main`, no `gh pr create`): 5 of 20 red, origin main moved |
 | fuzz-worker | three planted bugs in a temp copy of `worker.js`; the 14 Nov value generator, run on the `worker.js` before the sign-in code field was hardened, finds the throw in 60 s (the 13 Nov generator does not) |
 | fuzz-rules | four planted rule bugs, each in its own demo project; the 13 Nov model let the planted photo-read hole through as AGREE |
 | chaos | a planted lost write (nappies never leave the phone), a generator with its lock removed, the old name-bearing signature, a baby wiped from one phone's blob and saved, a planted 420 px row in the scroller (and the night wash that must NOT count), and a replay that breaks another invariant (exit 2). A member whose sign-in is ten minutes old (the Auth emulator's `lastLoginAt` moved back, read from her phone) deletes her account; with the action's sign-in again taken out, the same deletion must be refused (`reauth_unsupported`), and planted to skip the leave it must break the new invariant (a resolved deletion with her still in the family). And a deletion that stops at the login on the real SDK (its account delete failing on the wire), then a reload, then signing in again and deleting: against `app/store-firebase.js` of 93730af1 she was left signed in on the family she had left, and after a reload she was still signed in ("not left signed out on the sign-in screen", "not still signed out ... after a reload"). And a family's exit (Olive on two phones removes Nina, then deletes her account): against the app files of 72d7c68f, "the goodbye is not what she sees: the centre of her screen is signin" and "her user record is on the server again (her other phone wrote it back)"; both are planted in the self-test (the goodbye at z-index 4000, the pointer as a merge). With the pointer write taken out, "nina was removed and her own record does not say so" (a replay of the same script, not a standing plant) |
@@ -357,6 +484,7 @@ restores the holding screen, and update `FLAKE` in the test.
 | admin-sdk | `--self-test` reads main's `tools/ops.js` from before 16 Nov 2026 (or, at CI's depth 1, the same three lines) and must catch the namespace `require`, `admin.credential` and `admin.firestore()`; five staged legacy lines are caught and five modular or comment lines are left alone. 20 Nov 2026: a token-level comment stripper; 5 staged legacy shapes are wrong on the 8f3508b9 matcher; each of 13 stripper branches broken in memory turns a staged line wrong; with firebase-admin ABSENT (CI static job) it skips, but a present package missing an entry point or failing to load fails |
 | ops-admin | `tools/ops.js` with its old `admin.credential.cert` / `admin.firestore()` lines put back: `/api/data` answered 500 "reading 'cert'" and 12 of 14 checks failed, the crash Cubby Ops had on firebase-admin 14. 20 Nov 2026: the old namespace client, a throwing cert(sa) line (driven with an in-memory throwaway key), a dropped credential and a misspelt key path each fail it |
 | next-account-cache-emu | `app/store-firebase.js` put back to v370 (909bd480), real client on the Firestore + Auth emulators, re-measured 24 Nov 2026 with the 106-check test: 73 passed, 33 failed, `NEXT-ACCOUNT-CACHE: FAIL`. After Ann logged signed out, signed in and signed out, the next account to sign in on that browser profile got Ann's baby, entry and photo in its own new family (after a reload and in the same tab); when the next person logged first, her sign-in never finished and a household she owns held the previous person's baby; an entry unsent at a sign-out from elsewhere reached the next account's family; an older build's copy reached the next account; and H, H2 and H3 were red too. Put back to 1a488e43's (the fix before its history-read guard): 97 passed, 9 failed, all in H, H2 and H3: a full history read that landed after Nora signed out put her two older entries back into memory, the next signed-out save wrote them into the phone's record with her uid, and Pam's sign-in was refused and never finished; a late failure of that read told Sue's family its history was in; and in H3, a read Olive left out that landed after Quinn's family was attached put Olive's two older entries into memory under Quinn and told Quinn's family its history was in while her own read was still out. H lands its read with nobody signed in, so a weaker guard passes it: `if (!eventsRef) return` or `if (!auth.currentUser) return` in place of `histRef !== eventsRef` gives 103 passed, 3 failed, all three in H3, with H and H2 green; a guard that drops every answer turns H3's own-read companion red. Each part of the fix reverted on its own (nine mutants, listed in docs/postmortems/2026-11-19-pre-sign-in-data-reaches-next-account.md) turns its own cases red, and the guard's two halves (M8, M9) each only its own. Its "booted" first passed on the PREVIOUS family's id (`window.LL.householdId` survives a sign-out); it now requires the family the server's `users/{uid}` names. With the fix, as the release ships (CACHE v379): 106 passed, 0 failed (the counts first recorded here, 24 passed and 13 failed on 909bd480 and 68 passed with the fix, then 59 passed and 30 failed on 909bd480, 83 passed and 6 failed on 1a488e43 and 89 passed with the fix, came from shorter versions of this test) |
+| stale-family-emu | Real client on the Firestore + Auth emulators, one tab, two accounts, run through job.sh on 28 Nov 2026 against main 4e50b5e6. `app/store-firebase.js` as main had it (no reset, no late-answer guard): 36 passed, 16 failed, `STALE-FAMILY-MEMORY: FAIL`. At the door after Ann's sign-out, and in the gap while Bea's household snapshot was held, all eight household fields still named Ann's family (her id, roster, former nanny, pending invite and link, owner role, Pro); feedback Bea sent in the gap was accepted by the server stamped with Ann's family id; her family sheet listed Annabelle, Zinnia and the invited address; isPro() was true; Ann's pending invite, invite queue, join and first-run flag were still there for Bea; a sign-out from elsewhere left the same; and the two invite steps Ann started and whose answers landed after Bea booted put Ann's link token into Bea's memory, handed the link back, tried the invite for Ann's family as Bea, and filed the invitee as Bea's last invite. With the reset but no late-answer guard: 47 passed, 5 failed, all in L. With the fix: 52 passed, 0 failed. Mutants: the reset without formerMemberInfo and hhPendingLinks 28 passed, 3 failed (an earlier, shorter version of this test: S, G1, E); no first-run reset 48 passed, 2 failed (F); no guard after the link's commit 51 passed, 1 failed (L1); no guards in the invite form and createEmailInvite 49 passed, 3 failed (both L2 checks, and the page error from writing into the closed form). The avatar claim is not staged: it writes only for a uid in memberInfo, so it tries nothing on either tree |
 | nav-links, nav-links(live) | production on 17 Nov 2026, asked as a browser asks (`Sec-Fetch-Mode: navigate`): the sign-in link `/__/auth/action` and a game link `/g/<code>` both answered the 404 page with status 404 (0 of 2), while a plain request got Firebase's handler and the game page. Its first version asked with `fetch()`, whose `sec-fetch-mode` is always `cors`, and PASSED against that same production (2 of 2); the self-test now fails a live half that uses `fetch()` (seen red by putting it back). The matcher is red on this repo's 404 page at status 404 and at 200, and on the wrong page at 200 |
 | design-doc (class vocabulary) | 17 Nov 2026: red on every tree since the iPhone keyboard fix ("doc says 696, code says 698") with no CSS changed: a script that injects a `<style>` was read whole, so `r.bottom >` and `a.closest ?` counted as classes, as 157 JavaScript words already had. It now reads only such a script's strings, and a planted script must give its two CSS classes and none of `bottom`, `closest`, a comment's or a lone `'.row'`'s. Put back to whole-source reading: 698 against the doc's 536, red; with comments kept, the planted check is red |
 | local-author-sync-emu | `app/store-firebase.js` put back to 909bd480 (v370), real client on the Firestore + Auth emulators, 19 Nov 2026: 24 passed, 11 failed, `LOCAL-AUTHOR-SYNC: FAIL`. Red: the first sign-in of a parent whose phone holds an entry or birth weight stamped `'local'` (she never boots), a signed-in push of a `'local'` entry from a direct write and from a ticked ritual (never reaches the server, and it leaves her phone), and an owner's edit of a caregiver's entry from a copy that lost `authorId`. With the fix: 35 passed, 0 failed |

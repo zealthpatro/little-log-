@@ -1,24 +1,24 @@
 #!/usr/bin/env node
 /* The daily merge train (docs/RELEASE-TRAIN.md).
  *
- * Push = deploy, and every push runs the full pre-push suite on one Mac (~45-60 min). Five chats pushing
- * five times is five suites queued behind each other and a machine too loaded to finish any of them
- * (26 Nov 2026). The train turns N green PRs into ONE push: it merges every green, non-draft PR into a
- * local train branch cut from origin/main, makes the service-worker CACHE end above production's, and
- * lands them as ONE PR, so the full suite runs once for all of them (node tools/gates.js on the train
- * branch before --go, then CI on its PR).
+ * A merge to main is a deploy. The train turns N green PRs into ONE merge: it merges every green, non-draft
+ * PR into a local train branch cut from origin/main, makes the service-worker CACHE end above production's,
+ * and ships that once.
  *
  *   node tools/train.js             build the train branch locally and report; pushes nothing
- *   node tools/train.js --go        same, then land it the only way protected main allows: push the branch
- *                                   train/<stamp> (plain, never to main) and open its PR into main. The root
- *                                   merges it with `gh pr merge --merge` once its checks are green.
+ *   node tools/train.js --go        same, then push train/<stamp> and open its PR into main (gh pr create)
  *   node tools/train.js --self-test stage the conflicts it must handle in a temp repo, then judge
+ *
+ * --go never pushes main. It used to (`git push origin train/<stamp>:main`), and main's protection (required
+ * checks, strict, enforce_admins) refuses that, after the pre-push hook had run the full suite for 104-140
+ * min. The hook now refuses a main ref up front too. The train's PR is the run: its CI goes green, then the
+ * release root merges it (gh pr merge --merge, never auto-merge).
  *
  * A train that changes what the native app is BUILT from (tools/launch_smoke_record.js NATIVE: capacitor
  * config, cap-web/, native-ios/, the cap_ios_* tools, package*.json) needs tools/ios_launch_smoke.sh to have
  * passed on THIS tree with this Xcode and the newest iOS runtime: the 2026.46.1 beta crashed at launch on every
- * iPhone because nothing had opened it there. --go refuses without one, and so does the pre-push hook for ANY
- * push to main or train/* (`launch_smoke_record.js gate`), which is the gate a hand-pushed train meets too.
+ * iPhone because nothing had opened it there. --go refuses without one, and so does the pre-push hook for any
+ * push of train/* (`launch_smoke_record.js gate`), which is the gate a hand-pushed train meets too.
  * app/ is not native: the shell loads it from the LIVE site, graded by .github/workflows/live-boot.yml.
  *
  * Every branch bumps CACHE (pre-commit demands it), so two PRs collide on that one line. The train
@@ -117,13 +117,16 @@ function ensureCacheAbove(git, cwd, baseVersion) {
   return next;
 }
 
-function run(go) {
-  const cwd = process.cwd();
+/* deps: { cwd, gh(args) -> stdout, log }. The self-test passes its own gh and a temp repo; nothing else does. */
+function run(go, deps = {}) {
+  const cwd = deps.cwd || process.cwd();
   const git = makeGit(cwd);
-  if (git(['status', '--porcelain'])) { console.error('✋ Working tree not clean. The train needs a clean checkout.'); process.exit(1); }
+  const gh = deps.gh || ((args) => execFileSync('gh', args, { cwd, encoding: 'utf8' }));
+  const console = deps.log ? { log: deps.log, error: deps.log } : global.console;
+  if (git(['status', '--porcelain'])) { console.error('✋ Working tree not clean. The train needs a clean checkout.'); if (deps.cwd) return { error: 'dirty' }; process.exit(1); }
   git(['fetch', 'origin', 'main']);
-  const raw = execFileSync('gh', ['pr', 'list', '--state', 'open', '--base', 'main', '--limit', '50',
-    '--json', 'number,title,headRefName,isDraft,baseRefName,statusCheckRollup'], { encoding: 'utf8' });
+  const raw = gh(['pr', 'list', '--state', 'open', '--base', 'main', '--limit', '50',
+    '--json', 'number,title,headRefName,isDraft,baseRefName,statusCheckRollup']);
   const all = JSON.parse(raw);
   const green = all.filter(isGreen).sort((a, b) => a.number - b.number);
   const waiting = all.filter((p) => !isGreen(p));
@@ -141,24 +144,23 @@ function run(go) {
   const v = ensureCacheAbove(git, cwd, base);
   console.log(`▸ ${branch}: ${merged.length} PRs, CACHE v${base} → v${v}`);
   for (const m of merged) console.log(`   riding   #${m.number} ${m.title}`);
-  const body = 'The daily train (docs/RELEASE-TRAIN.md). Riders, in merge order:\n\n' + merged.map((m) => `- #${m.number} ${m.title}`).join('\n')
-    + `\n\nCACHE v${base} -> v${v}.` + (skipped.length ? '\n\nSkipped (conflicts; their chats rebase):\n' + skipped.map((x) => `- #${x.pr.number} ${x.pr.title}`).join('\n') : '');
-  const r = finish(git, cwd, { go, branch, base: 'origin/main', push: () => land(branch, body) });
-  if (r.refused) process.exitCode = 1;
-  if (r.pushed) console.log('▸ Opened. Next: `gh pr checks --watch`, then `gh pr merge --merge`; then the Live boot workflow on main and the live CACHE.');
-}
-
-/* The ONLY commands a train lands with. Main is protected (PR + green CI, enforce_admins), so a push to main
-   is refused; the train pushes its own branch, plainly (no force, no refspec onto another ref), and opens the
-   PR. The pre-push hook runs on that push, launch gate included. The self-test reads these back. */
-function landCommands(branch, body) {
-  return [
-    ['git', ['push', 'origin', branch]],
-    ['gh', ['pr', 'create', '--base', 'main', '--head', branch, '--title', `Train ${branch.replace('train/', '')}`, '--body', body]],
-  ];
-}
-function land(branch, body) {
-  for (const [cmd, args] of landCommands(branch, body)) execFileSync(cmd, args, { stdio: 'inherit', env: cleanEnv() });
+  let url = '';
+  const r = finish(git, cwd, { go, branch, base: 'origin/main', log: console.log, probe: deps.probe, push: () => {
+    const env = { ...process.env };
+    for (const k of Object.keys(env)) if (k.startsWith('GIT_')) delete env[k];
+    // The pre-push hook runs here (change-needs-test and the launch gate, no machine lock; it refuses main, so this is never main).
+    execFileSync('git', ['push', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], { cwd, env, stdio: deps.cwd ? 'pipe' : 'inherit' });
+    const body = ['Daily merge train (docs/RELEASE-TRAIN.md), cut from origin/main.', '', `CACHE v${base} → v${v}`, '', 'Riding:']
+      .concat(merged.map((m) => `- #${m.number} ${m.title}`))
+      .concat(skipped.length ? ['', 'Skipped (each chat rebases its own):'].concat(skipped.map((x) => `- #${x.pr.number} ${x.pr.title}: ${x.why}`)) : [])
+      .join('\n');
+    url = String(gh(['pr', 'create', '--base', 'main', '--head', branch, '--title', `Train ${stamp}: ${merged.map((m) => '#' + m.number).join(' ')}`, '--body', body]) || '').trim();
+  } });
+  if (r.refused) { if (!deps.cwd) process.exitCode = 1; return { branch, merged, skipped, refused: true, gate: r.gate }; }
+  if (!r.pushed) return { branch, merged, skipped, gate: r.gate };
+  console.log(`▸ Opened ${url || 'the train PR'}. Its CI is the run: gh pr checks ${branch} --watch, then gh pr merge --merge (never auto-merge).`);
+  console.log('▸ After it lands: the Live boot workflow on main, node tools/gates.js --live, then confirm the live CACHE.');
+  return { branch, merged, skipped, url, gate: r.gate };
 }
 
 /* Does this train change what the native app is built from, and if so has THIS tree passed the launch smoke? */
@@ -177,7 +179,7 @@ function finish(git, cwd, { go, branch, base, push, log = console.log, probe }) 
     log('    npx cap copy ios && ruby tools/cap_ios_configure.rb && bash tools/ios_launch_smoke.sh');
     log('  then rerun with --go (the same PRs make the same tree, so the pass still counts).');
   }
-  if (!go) { log(`▸ Dry run. To ship: rerun with --go${g.ok ? '' : ' after the launch smoke'}.`); return { pushed: false, gate: g }; }
+  if (!go) { log(`▸ Dry run. To ship: node tools/train.js --go${g.ok ? '' : ' after the launch smoke'} (pushes ${branch} and opens its PR into main).`); return { pushed: false, gate: g }; }
   if (!g.ok) { log('✋ Refusing --go: this train changes what the native app is built from and THIS tree has not passed tools/ios_launch_smoke.sh on this toolchain.'); return { pushed: false, refused: true, gate: g }; }
   log(`▸ Pushing ${branch} and opening its PR into main.`);
   push();
@@ -312,37 +314,75 @@ function selfTest() {
     ok(g.gate.needed && g.refused && g.gate.touched.includes('capacitor.config.json'), 'a pass on an EARLIER tree does not count (capacitor.config.json changed since)', g.gate);
     fs.rmSync(installed, { recursive: true, force: true });
 
-    // The landing commands themselves, run for real against a temp origin: protected main is never pushed,
-    // and nothing is forced. A diverged branch of the same name must be refused, not overwritten.
-    const origin = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-train-origin-'));
-    try {
-      makeGit(origin)(['init', '-q', '--bare', '-b', 'main']);
-      git(['remote', 'add', 'origin', origin]);
-      git(['push', '-q', 'origin', 'main']);
-      const mainBefore = makeGit(origin)(['rev-parse', 'main']);
-      // Someone else's train of the same name, on a commit that is not in ours: only a force could replace it.
-      const theirs = git(['commit-tree', 'main^{tree}', '-p', 'main', '-m', 'their train']);
-      git(['push', '-q', 'origin', theirs + ':refs/heads/train/202611280000']);
-      git(['branch', 'train/202611280000']); // ours, as run() cuts it
-      const cmds = landCommands('train/202611280000', 'riders');
-      ok(cmds[0][0] === 'git' && cmds[0][1].join(' ') === 'push origin train/202611280000', 'the push is `git push origin train/<stamp>`: the branch itself, nothing else', cmds[0]);
-      ok(!cmds[0][1].some((a) => /^(-f|--force.*|\+.*|.*:.*)$/.test(a)), 'no force, no + refspec, no src:dst onto another ref (main)', cmds[0][1]);
-      ok(cmds[1][0] === 'gh' && cmds[1][1].slice(0, 2).join(' ') === 'pr create' && cmds[1][1][cmds[1][1].indexOf('--base') + 1] === 'main'
-        && cmds[1][1][cmds[1][1].indexOf('--head') + 1] === 'train/202611280000', 'then a PR from that branch into main (the only way protected main takes a change)', cmds[1]);
-      const at = (ref) => { try { return makeGit(origin)(['rev-parse', '--verify', '-q', ref]); } catch (_) { return null; } };
-      const pushIn = (args) => { try { execFileSync('git', args, { cwd: dir, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] }); return true; } catch (_) { return false; } };
-      ok(!pushIn(cmds[0][1]) && at('train/202611280000') === theirs, 'run for real onto a diverged branch of that name: refused, theirs kept (never forced)');
-      git(['branch', 'train/202611280001']); // the train branch, as run() cuts it
-      ok(pushIn(landCommands('train/202611280001', '')[0][1]) && at('train/202611280001') === git(['rev-parse', 'HEAD']), 'run for real with a new stamp: the branch lands on origin');
-      ok(at('main') === mainBefore, 'and origin main is untouched by any of it', at('main'));
-    } finally { fs.rmSync(origin, { recursive: true, force: true }); }
-    const src = fs.readFileSync(__filename, 'utf8');
-    const runSrc = src.slice(src.indexOf('function run(go)'), src.indexOf('/* The ONLY commands a train lands with.'));
-    ok(!/['"]push['"]/.test(runSrc) && /finish\(git, cwd, \{[^}]*push: \(\) => land\(branch, body\)/.test(runSrc), 'run() lands only through finish() and land(), so the gate cannot be stepped round', runSrc.slice(-400));
-    const landSrc = src.slice(src.indexOf('function land('), src.indexOf('/* Does this train change'));
-    ok(/for \(const \[cmd, args\] of landCommands\(branch, body\)\) execFileSync\(cmd, args,/.test(landSrc), 'land() runs exactly landCommands(), the commands read back above', landSrc);
     ok(smoke.dirOf(dir).startsWith(fs.realpathSync(path.join(dir, '.git'))) || smoke.dirOf(dir).startsWith(path.join(dir, '.git')), 'records live in the git dir, never in the tree');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+
+  /* --go, end to end: a bare origin with main and one green rider, a clone, and a gh that answers pr list and
+     records pr create. The train must land as its own branch on origin with a PR opened from it, and origin's
+     main must not move. (The train of 4e50b5e6 pushed train/<stamp>:main here and opened nothing.) */
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-train-go-'));
+  try {
+    const BARE = path.join(T, 'origin.git'), SEED = path.join(T, 'seed'), W = path.join(T, 'work');
+    makeGit(T)(['init', '-q', '--bare', '-b', 'main', BARE]);
+    fs.mkdirSync(SEED);
+    const sg = makeGit(SEED);
+    sg(['init', '-q', '-b', 'main']); sg(['config', 'user.email', 't@t']); sg(['config', 'user.name', 't']); sg(['config', 'commit.gpgsign', 'false']);
+    const put = (d, f, txt) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), txt); };
+    put(SEED, 'app/sw.js', "const CACHE = 'little-log-v200';\n"); put(SEED, 'app/a.js', 'a\n');
+    sg(['add', '.']); sg(['commit', '-qm', 'base']); sg(['remote', 'add', 'origin', BARE]); sg(['push', '-q', 'origin', 'main']);
+    sg(['checkout', '-qb', 'rider']); put(SEED, 'app/sw.js', "const CACHE = 'little-log-v201';\n"); put(SEED, 'app/a.js', 'a rider\n');
+    sg(['commit', '-qam', 'rider']); sg(['push', '-q', 'origin', 'rider']);
+    const mainBefore = makeGit(BARE)(['rev-parse', 'refs/heads/main']);
+    makeGit(T)(['clone', '-q', BARE, W]);
+    const wg = makeGit(W);
+    wg(['config', 'user.email', 't@t']); wg(['config', 'user.name', 't']); wg(['config', 'commit.gpgsign', 'false']);
+    const calls = [];
+    const fakeGh = (args) => {
+      calls.push(args);
+      if (args[0] === 'pr' && args[1] === 'list') return JSON.stringify([{ number: 7, title: 'rider', headRefName: 'rider', isDraft: false, baseRefName: 'main', statusCheckRollup: [chk('SUCCESS')] }]);
+      if (args[0] === 'pr' && args[1] === 'create') return 'https://example.test/pull/8\n';
+      return '';
+    };
+    const said = [];
+    const res = run(true, { cwd: W, gh: fakeGh, log: (m) => said.push(String(m)) }) || {};
+    const og = makeGit(BARE);
+    const trainSha = res.branch ? (() => { try { return og(['rev-parse', 'refs/heads/' + res.branch]); } catch (_) { return ''; } })() : '';
+    ok(og(['rev-parse', 'refs/heads/main']) === mainBefore, '--go leaves origin main where it was (it never pushes main)');
+    ok(!!trainSha && og(['show', trainSha + ':app/a.js']) === 'a rider', `--go pushes the train branch itself to origin (${res.branch || 'no branch'})`);
+    const create = calls.find((a) => a[0] === 'pr' && a[1] === 'create') || [];
+    const flag = (f) => { const i = create.indexOf(f); return i >= 0 ? create[i + 1] : undefined; };
+    ok(flag('--base') === 'main' && !!res.branch && flag('--head') === res.branch, '--go opens a PR from the train branch into main (gh pr create --base main --head train/<stamp>)');
+    ok(/#7 rider/.test(flag('--body') || ''), 'and the PR body lists every rider');
+    ok(calls.indexOf(create) > calls.findIndex((a) => a[1] === 'list') && !!trainSha, 'the PR is opened after the branch is on origin');
+    ok(said.some((l) => /gh pr checks/.test(l)) && !said.some((l) => /:main\b/.test(l)), 'and it says the PR\'s checks are the run, never to push :main');
+
+    /* The same --go, end to end, for a rider that changes what the native app is built from, on a tree with no
+       launch-smoke pass: nothing reaches origin and no PR is opened. The toolchain is staged (a Linux runner has
+       no Xcode); the record lookup is the real one. */
+    sg(['checkout', '-qb', 'rider-native', 'main']); put(SEED, 'app/sw.js', "const CACHE = 'little-log-v202';\n");
+    put(SEED, 'native-ios/CubbyWidget/Generated.swift', 'struct W {}\n');
+    sg(['add', '.']); sg(['commit', '-qm', 'rider native']); sg(['push', '-q', 'origin', 'rider-native']);
+    const W2 = path.join(T, 'work2');
+    makeGit(T)(['clone', '-q', BARE, W2]);
+    const wg2 = makeGit(W2);
+    wg2(['config', 'user.email', 't@t']); wg2(['config', 'user.name', 't']); wg2(['config', 'commit.gpgsign', 'false']);
+    const trains = () => og(['for-each-ref', '--format=%(refname)', 'refs/heads/train/']).split('\n').filter(Boolean).sort().join(' ');
+    const trainsBefore = trains(), createsBefore = calls.filter((a) => a[1] === 'create').length;
+    const fakeGh2 = (args) => {
+      calls.push(args);
+      if (args[0] === 'pr' && args[1] === 'list') return JSON.stringify([{ number: 9, title: 'rider native', headRefName: 'rider-native', isDraft: false, baseRefName: 'main', statusCheckRollup: [chk('SUCCESS')] }]);
+      if (args[0] === 'pr' && args[1] === 'create') return 'https://example.test/pull/10\n';
+      return '';
+    };
+    const said2 = [];
+    const probe0 = { toolchain: () => ({ xcode: 'Xcode staged', sdk: '27.2', newest: 'iOS 27.2' }) };
+    const res2 = run(true, { cwd: W2, gh: fakeGh2, log: (m) => said2.push(String(m)), probe: probe0 }) || {};
+    ok(res2.refused === true && res2.gate && res2.gate.touched.includes('native-ios/CubbyWidget/Generated.swift'), '--go of a native rider with no launch-smoke pass is refused', res2);
+    ok(trains() === trainsBefore && calls.filter((a) => a[1] === 'create').length === createsBefore, 'and nothing reached origin, no PR was opened', trains());
+    ok(said2.some((l) => /ios_launch_smoke\.sh/.test(l)), 'and it names the smoke to run');
+  } catch (e) {
+    ok(false, '--go self-test ran to its end: ' + (e && e.stack || e));
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
 
   console.log(fails ? `TRAIN: FAIL (${fails})` : 'TRAIN: PASS');
   process.exit(fails ? 1 : 0);
@@ -353,4 +393,4 @@ if (require.main === module) {
   if (a.includes('--self-test')) selfTest();
   else run(a.includes('--go'));
 }
-module.exports = { isGreen, resolveSwConflict, cacheOf, nativeGate, finish, landCommands };
+module.exports = { isGreen, resolveSwConflict, cacheOf, nativeGate, finish, run };

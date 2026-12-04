@@ -63,12 +63,21 @@ const SCENES = require(__dirname + '/manifest_shot_scenes.js');
     await SCENES.stage(page, BASE, s, sleep);
     const seen = (await SCENES.onScreenText(page)).toLowerCase();
     const missing = s.must.filter((m) => seen.indexOf(m.toLowerCase()) < 0);
+    /* Landing inside the viewport is not the same as being visible. The fixed chrome (.topbar,
+       .nav, button.qadd) floats over #scroll, so a must-have phrase can pass the text check with
+       the tab bar sitting on top of it. Probe each one that WAS found. */
+    const covered = [];
+    for (const m of s.must) {
+      if (seen.indexOf(m.toLowerCase()) < 0) continue;
+      const bad = await SCENES.occludedText(page, m);
+      if (bad.length) covered.push(m + ' (' + bad[0] + ')');
+    }
     const banned = (s.mustNot || []).filter((m) => seen.indexOf(m.toLowerCase()) >= 0);
-    const hit = !missing.length && !banned.length;
+    const hit = !missing.length && !banned.length && !covered.length;
     const f = path.join(OUT, s.file + '.png');
     await page.screenshot({ path: f });
     const { w, h } = pngSize(f);
-    made.push({ file: s.file, why: s.why, hit, missing, banned, w, h, kb: Math.round(fs.statSync(f).size / 1024) });
+    made.push({ file: s.file, why: s.why, hit, missing, banned, covered, w, h, kb: Math.round(fs.statSync(f).size / 1024) });
   }
   await browser.close();
 
@@ -76,7 +85,8 @@ const SCENES = require(__dirname + '/manifest_shot_scenes.js');
   made.forEach((m) => console.log('  ' + m.file.padEnd(19) + m.why.padEnd(37)
     + (m.hit ? 'ok          ' : 'WRONG SCREEN ') + (m.w + 'x' + m.h).padEnd(12) + m.kb + 'kb'
     + (m.missing.length ? '  missing: ' + m.missing.join(' | ') : '')
-    + (m.banned.length ? '  should not be here: ' + m.banned.join(' | ') : '')));
+    + (m.banned.length ? '  should not be here: ' + m.banned.join(' | ') : '')
+    + (m.covered && m.covered.length ? '  COVERED BY CHROME: ' + m.covered.join(' | ') : '')));
   const wrong = made.filter((m) => !m.hit || m.w !== 1170 || m.h !== 2532);
   console.log('\npage errors: ' + (errs.length ? errs.slice(0, 3).join(' | ') : 'none'));
   console.log(wrong.length ? '\nMANIFEST SHOTS: FAIL — ' + wrong.length + ' wrong screen or wrong size'
