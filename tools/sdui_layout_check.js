@@ -21,6 +21,8 @@
  *     card icon has a drawing in the real icon registry, and every tint is a declared colour in both themes
  *   - each card action re-checks its own argument when tapped
  *   - the iPhone app never offers the web checkout (Apple 3.1.1)
+ *   - iPhone 1.0 (4 Dec 2026): inside the iPhone app every extra is free and nothing mentions Pro (no
+ *     sheet, Settings row, Pro card, billing portal or Pro teach row); Android and the web keep Pro
  *   - it reports itself first-party (home_card.prompted): shown once a visit, tapped only when its action
  *     runs, dismissed on Not now, and every event it sends passes the phone's own usage allowlist
  *
@@ -83,7 +85,7 @@ function slice(src, start, end, label) {
 
 /* Everything layer 2 touches, in one fresh context per load, with recorders for what it calls out to. */
 function load(src, opts) {
-  const o = Object.assign({ loss: false, pregLoss: false, stage: 'baby', pro: false, native: false, seen: [], reads: {}, layout: null, checkoutUrl: '', mark: true }, opts || {});
+  const o = Object.assign({ loss: false, pregLoss: false, stage: 'baby', pro: false, native: false, ios: false, seen: [], reads: {}, layout: null, checkoutUrl: '', mark: true }, opts || {});
   const defaults = [
     slice(src, 'const PRO_CFG = {', '\n};', 'PRO_CFG'),
     slice(src, 'const PRO_LAUNCH =', ';', 'PRO_LAUNCH'),
@@ -114,7 +116,7 @@ function load(src, opts) {
     stageOf: () => o.stage, activeBaby: () => ({ id: 'b1' }),
     readBySlug: (s) => (Object.prototype.hasOwnProperty.call(o.reads, s) ? o.reads[s] : null),
     readUrl: (s) => '/articles/' + s + '/',
-    cubbyStep: rec('cubbyStep'), funnelStage: () => 'baby', isPro: () => o.pro, isNativeApp: () => o.native,
+    cubbyStep: rec('cubbyStep'), funnelStage: () => 'baby', isPro: () => o.pro, isNativeApp: () => o.native, proHidden: () => o.ios,
     openSheet: (html) => sheets.push(html), fmtDue: () => ''
   };
   vm.createContext(ctx);
@@ -430,7 +432,44 @@ const CHECKS = [
     const all = [].concat(L.tracks, tap('pro.open'), tap('open.view', 'log'), D.tracks);
     all.forEach((t) => { if (!allowed(t)) wrong.push('the allowlist would drop ' + JSON.stringify(t)); });
     return wrong.length ? wrong : true;
-  }]
+  }],
+  ['the iPhone app shows no Pro and every extra is free in it; Android and the web keep Pro', (src) => {
+    const wrong = [];
+    // the real isIOSApp, proHidden and isPro, on each platform
+    const fns = ['function isIOSApp(){', 'function proHidden(){'].map((h) => slice(src, h, '\n', h)).join('\n')
+      + '\n' + slice(src, 'function isPro(){', '\n}\n', 'isPro');
+    const plat = (cap) => {
+      const c = { window: { Capacitor: cap, LL: {} }, localStorage: { getItem: () => null }, now: () => NOW };
+      vm.createContext(c); vm.runInContext(fns + '\nthis.r = { ios: isIOSApp(), hidden: proHidden(), pro: isPro() };', c);
+      return c.r;
+    };
+    const native = (p) => ({ isNativePlatform: () => true, getPlatform: () => p });
+    const ios = plat(native('ios')), android = plat(native('android')), web = plat(undefined);
+    if (!(ios.hidden && ios.pro)) wrong.push('the iPhone app: hidden ' + ios.hidden + ', every extra free ' + ios.pro);
+    if (android.hidden || android.pro) wrong.push('Android lost Pro: hidden ' + android.hidden + ', pro ' + android.pro);
+    if (web.hidden || web.pro) wrong.push('the web lost Pro: hidden ' + web.hidden + ', pro ' + web.pro);
+    // no Pro sheet, and no funnel step for one, in the iPhone app; Android still opens it
+    { const r = load(src, { ios: true, native: true }); r.api.openPro(undefined, undefined, 'settings');
+      if (r.sheets.length || r.calls.some((c) => c[0] === 'cubbyStep')) wrong.push('the iPhone app opened the Pro sheet'); }
+    { const r = load(src, { native: true }); r.api.openPro(undefined, undefined, 'settings');
+      if (!r.sheets.length) wrong.push('Android no longer opens the Pro sheet'); }
+    // a card that opens Pro never draws there and spends no ask; a card that opens a tab still does
+    { const r = load(src, { ios: true, native: true, layout: withCard({ action: 'pro.open', arg: undefined }) });
+      if (r.api.serverCard() || r.marks.length) wrong.push('a Pro card drew (or spent the ask) in the iPhone app'); }
+    { const r = load(src, { ios: true, native: true, layout: withCard({ action: 'open.view', arg: 'log' }) });
+      if (!r.api.serverCard()) wrong.push('the iPhone app hid a card that does not open Pro'); }
+    // the Settings row, the billing portal and the teach rows
+    if (src.indexOf("${proHidden()?'':setItem({act:'openProSettings'") < 0) wrong.push('the Settings row for Pro shows in the iPhone app');
+    const portal = slice(src, 'async function openProPortal(){', '\n}\n', 'openProPortal');
+    if (!/^async function openProPortal\(\)\{\n\s*if\(proHidden\(\)\) return;/.test(portal)) wrong.push('the billing portal opens in the iPhone app');
+    if (!/\bhas: \{ pro: !proHidden\(\),/.test(src)) wrong.push('the teach rows about Pro are not told when Pro is hidden');
+    const td = fs.readFileSync(path.join(ROOT, 'app/teach-data.js'), 'utf8');
+    ['openPro', 'openProPortal'].forEach((id) => {
+      const row = (td.match(new RegExp('\\n\\s*' + id + ': \\{[\\s\\S]*?who: \\{([^}]*)\\}')) || [])[1];
+      if (row === undefined || !/needs: 'pro'/.test(row)) wrong.push('teach row ' + id + ' does not need the Pro door');
+    });
+    return wrong.length ? wrong : true;
+  }],
 ];
 
 function run(src) {
@@ -496,7 +535,15 @@ const MUTATIONS = [
   ['the app keeps the waitlist words after selling opens', 12, swap("const sellingElsewhere = !!proCfg('checkoutUrl') && isNativeApp();", 'const sellingElsewhere = false;')],
   ['the app words point to the web to buy', 12, swap("It isn't sold inside the app yet, and everything", "It isn't sold inside the app yet (start it at little-cubby.com), and everything")],
   ['the app shows the Pro line before selling opens', 12, swap("const sellingElsewhere = !!proCfg('checkoutUrl') && isNativeApp();", 'const sellingElsewhere = isNativeApp();')],
-  ['a deep link reaches checkout in the app', 12, swap("if(!proCfg('checkoutUrl') || isNativeApp()){ openPro(undefined,undefined,'rerender'); return; }", "if(!proCfg('checkoutUrl')){ openPro(undefined,undefined,'rerender'); return; }")]
+  ['a deep link reaches checkout in the app', 12, swap("if(!proCfg('checkoutUrl') || isNativeApp()){ openPro(undefined,undefined,'rerender'); return; }", "if(!proCfg('checkoutUrl')){ openPro(undefined,undefined,'rerender'); return; }")],
+  ['the iPhone app has to pay for its extras', 15, swap("  if(proHidden()) return true;   // iPhone 1.0: every extra is free in the iPhone app\n", '')],
+  ['Android loses Pro too', 15, swap("C.getPlatform()==='ios'", "C.getPlatform()!=='web'")],
+  ['the iPhone app opens the Pro sheet', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro sheet in the iPhone app (see isIOSApp)\n", '')],
+  ['a Pro card draws in the iPhone app', 15, swap("  if(c.action==='pro.open' && proHidden()) return '';   // iPhone 1.0: no Pro in the iPhone app\n", '')],
+  ['every card is hidden in the iPhone app', 15, swap("if(c.action==='pro.open' && proHidden()) return '';", "if(proHidden()) return '';")],
+  ['the Settings row shows in the iPhone app', 15, swap("${proHidden()?'':setItem({act:'openProSettings'", "${setItem({act:'openProSettings'")],
+  ['the billing portal opens in the iPhone app', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)\n", '')],
+  ['the Pro teach rows show in the iPhone app', 15, swap('has: { pro: !proHidden(),', 'has: { pro: true,')],
 ];
 
 function selfTest(src) {

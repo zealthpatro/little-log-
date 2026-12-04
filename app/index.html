@@ -3382,6 +3382,7 @@ function setItem(p){
    .coach card, so it looks like every other card that asks something of her. */
 function serverCard(){
   const c=layoutFor('homeCard'); if(!c) return '';
+  if(c.action==='pro.open' && proHidden()) return '';   // iPhone 1.0: no Pro in the iPhone app
   if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';
   if(hasSeen('card_'+c.id)) return '';
   if(c.stages && c.stages.indexOf(stageOf(activeBaby()))<0) return '';
@@ -5097,7 +5098,8 @@ window.cubbyTeachCtx = function(){
        adding 'pregnancy' made it visible to everyone in the stage, including a shared partner, and
        its Try it button prints her cycle dates verbatim. Cycle details are the carrier's alone, so
        the flag carries both halves: she owns the record, and there is one. */
-    has: { pregBp: !!(state.pregnancy && (!state.pregnancy.bornBabyId || pregBpDoor())),
+    has: { pro: !proHidden(),   // iPhone 1.0: the Pro rows stay out of cues, the door and the library there
+           pregBp: !!(state.pregnancy && (!state.pregnancy.bornBabyId || pregBpDoor())),
            pregArchive: !!(typeof pregArchiveList==='function' && pregArchiveList().length),
            tryingRecord: !!(state.pregnancy && typeof tryingRecordCount==='function' && tryingRecordCount(state.pregnancy)
                             && typeof ttcReportMine==='function' && ttcReportMine(state.pregnancy)) },
@@ -7733,7 +7735,16 @@ const PRO_FEATURES = [
   {icon:'palette', title:'The full keepsake studio', sub:'Every template, font and palette, portrait and story formats, the whole sticker set.'},
   {icon:'sparkle', title:'Auto-enhance & background cutout', sub:'One-tap polish and sticker-style cutouts, all on your device.'}
 ];
+/* iPhone 1.0 (founder, 4 Dec 2026): Pro goes on sale after the user beta, so inside the iPhone app every
+   extra is free and nothing mentions Pro: no Pro sheet, no price, no lock, no taster count, no Cubby mark
+   on shares (App Store 3.1.1 can't bite what isn't offered). isPro() is the one place features ask, so it
+   answers yes there, and proHidden() hides what sells or manages Pro: the sheet, the Settings row, a home
+   card that opens Pro, and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
+   billing Worker's entitlement) is untouched, and nothing reports isPro() as a payment. */
+function isIOSApp(){ try{ const C=window.Capacitor; return !!(C && typeof C.isNativePlatform==='function' && C.isNativePlatform() && typeof C.getPlatform==='function' && C.getPlatform()==='ios'); }catch(e){ return false; } }
+function proHidden(){ return isIOSApp(); }
 function isPro(){
+  if(proHidden()) return true;   // iPhone 1.0: every extra is free in the iPhone app
   try{ if(localStorage.getItem('cubby-pro-dev')==='1') return true; }catch(e){}
   const p = window.LL && window.LL.pro;
   if(!p || !p.active) return false;
@@ -7758,6 +7769,7 @@ function useTaste(k,featureName){
 function refundTaste(k){ if(isPro())return; try{ const t=state.settings.proTaste; if(t&&t[k]>0){ t[k]--; persist(); } }catch(e){} }
 function proTag(k){ return isPro()?'':(tasteLeft(k)>0?` · ${tasteLeft(k)} free`:' · Pro ✨'); }
 function openPro(lockedFeature, tastedOut, entry){
+  if(proHidden()) return;   // iPhone 1.0: no Pro sheet in the iPhone app (see isIOSApp)
   /* 'rerender' is the sheet redrawing itself (after registering, or when checkout is not open yet),
      which is not a second view and must not be counted as one. */
   if(entry!=='rerender') cubbyStep('pro.sheet_viewed',{stage:funnelStage(), entry_point:lockedFeature?'feature_gate':(entry||'other')});
@@ -7818,6 +7830,7 @@ async function startProCheckout(plan){
   }catch(e){ hideLoader(); toast('Could not start checkout, try again'); }
 }
 async function openProPortal(){
+  if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)
   const p = window.LL && window.LL.pro;
   if(!proCfg('portalUrl') || !p || !p.customer){ toast('Manage your plan from the purchase email'); return; }
   showLoader(['Opening your billing portal']);
@@ -9011,7 +9024,7 @@ function openSettings(){
     ${pregArchiveList().length?setItem({act:'openPregArchive', tint:'preg', glyph:'🤍', title:pregArchiveList().length>1?'Your earlier pregnancies':'Your earlier pregnancy', sub:'Kept, and still yours', chev:true}):''}
     ${activeBaby()?setItem({act:'openBabyProfile', tint:'star', icon:'star', title:`${activeBaby().name||''}'s profile`, sub:'Birth details, food & allergies'}):''}
     ${setItem({act:'openFamily', tint:'feed', glyph:'👨‍👩‍👧', title:'Your profile & family', teach:{id:'openFamily', label:'your circle', guide:'sharing'}, sub:'Your name & relationship, invite people, your bear'})}
-    ${setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · launching ${proLaunch()}`})}
+    ${proHidden()?'':setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · launching ${proLaunch()}`})}
     ${setItem({act:'shareCubby', tint:'pump', icon:'heart', title:'Share Cubby with a friend', sub:'Know another tired parent? Send them your link', chev:true})}
     ${setItem({act:'openFeedback', tint:'note', glyph:'💬', title:'Tell us how it feels', sub:'Two minutes of your thoughts makes Cubby better for every family.', chev:true})}
     ${/* This row used to promise "gentle nudges for medicine, vaccines & rituals" and two of those
