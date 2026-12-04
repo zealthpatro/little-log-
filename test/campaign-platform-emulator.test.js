@@ -6,10 +6,10 @@
  * with where it lives (push.tokens.<token>.plat: ios, android or web; pushPlat in app/index.html).
  *   A. An offer goes to the android and web tokens of a family and never to its iPhone token. A user
  *      whose only token is the iPhone's is sent nothing, and no cap is spent (her ledger stays empty).
- *   B. What still goes. Feature news is not about Pro, so it reaches the iPhone token: that proves the
- *      recorder sees a send to an iPhone token and the ledger read sees a write, so A's absences can be
- *      trusted. And an untagged token still hears an offer: a browser stores its token only when she
- *      taps On, so an untagged token is most often a web one (the iPhone app re-tags on every launch).
+ *      A token stored before tagging is judged by the device it came from (ua): from an iPhone, nothing.
+ *   B. What still goes. Feature news is not about Pro, so it reaches the iPhone token, tagged or not: that
+ *      proves the recorder sees a send to an iPhone token and the ledger read sees a write, so A's
+ *      absences can be trusted. And an untagged Android or Mac token still hears an offer.
  *
  *   cd test && npx firebase-tools emulators:exec --only firestore --project demo-cubby 'node campaign-platform-emulator.test.js [<worker.js>]'
  *
@@ -48,7 +48,12 @@ globalThis.fetch = async (input, init) => {
 };
 
 const NOW = Date.UTC(2026, 11, 5, 13, 0, 0);   // 13:00 in her time zone (UTC): no quiet hours
-const tok = (plat) => ({ mapValue: { fields: Object.assign({ ua: { stringValue: 'Mozilla/5.0 (test)' }, at: { integerValue: '1' } }, plat ? { plat: { stringValue: plat } } : {}) } });
+const UA = {
+  iphoneApp: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+  android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+  mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+};
+const tok = (plat, ua) => ({ mapValue: { fields: Object.assign({ ua: { stringValue: (ua || UA.android).slice(0, 120) }, at: { integerValue: '1' } }, plat ? { plat: { stringValue: plat } } : {}) } });
 const user = (tokens) => ({ push: { mapValue: { fields: {
   enabled: { booleanValue: true }, tz: { stringValue: 'UTC' }, quietStart: { integerValue: '21' }, quietEnd: { integerValue: '7' },
   allow: { mapValue: { fields: { critical: { booleanValue: true }, marketing: { booleanValue: true }, feature: { booleanValue: true } } } },
@@ -75,11 +80,19 @@ const ledger = async (uid) => { const r = await realFetch(BASE + '/pushLedger/' 
   ok('a user whose only token is the iPhone\'s is sent nothing, and the run says why ("platform")', r.why === 'platform' && r.sent.length === 0, r);
   ok('and her monthly offer cap is not spent (no ledger written)', (await ledger('u-ios')) === null, await ledger('u-ios'));
   r = await run(offer('offer-old-ios'), 'u-old-ios', { 'tok-old': tok(''), 'tok-ios': tok('ios') });
-  ok('an untagged token beside an iPhone one: only the untagged one hears the offer', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-old', r);
+  ok('an untagged Android token beside an iPhone one: only the untagged one hears the offer', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-old', r);
+  r = await run(offer('offer-lapsed'), 'u-lapsed', { 'tok-iphone-old': tok('', UA.iphoneApp) });
+  ok('an untagged token stored from an iPhone (a parent who has not opened the app since) is sent nothing', r.why === 'platform' && r.sent.length === 0, r);
+  r = await run(offer('offer-lapsed-mac'), 'u-lapsed-mac', { 'tok-iphone-old': tok('', UA.iphoneApp), 'tok-mac': tok('', UA.mac) });
+  ok('beside an untagged Mac token: only the Mac hears the offer', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-mac', r);
+  r = await run(offer('offer-iphone-web'), 'u-iphone-web', { 'tok-home-screen': tok('web', UA.iphoneApp) });
+  ok('a token tagged web wins over an iPhone device (her home-screen web app still hears offers)', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-home-screen', r);
 
   console.log('\nB. what still goes: feature news reaches the iPhone, and an offer reaches an untagged token');
   r = await run(offer('offer-old'), 'u-old', { 'tok-old': tok('') });
-  ok('an untagged token (a browser that stored it before tagging) still hears an offer', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-old', r);
+  ok('an untagged Android token (stored before tagging) still hears an offer', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-old', r);
+  r = await run(news('news-lapsed'), 'u-lapsed-news', { 'tok-iphone-old': tok('', UA.iphoneApp) });
+  ok('feature news still reaches an untagged iPhone token', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-iphone-old', r);
   r = await run(news('news-ios'), 'u-ios-news', { 'tok-ios': tok('ios') });
   ok('news to a user whose only token is the iPhone\'s is sent to it', r.why === 'sent' && r.sent.length === 1 && r.sent[0] === 'tok-ios', r);
   const led = await ledger('u-ios-news');

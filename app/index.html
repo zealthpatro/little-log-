@@ -8805,7 +8805,8 @@ function openReminders(){
    silent refresh, which is why the flag is threaded all the way from the tap. */
 var _pendingPushTok=null;
 /* Where this token lives, so the Worker can keep offers off the iPhone app: 'ios' wherever Pro is hidden
-   (the iPhone app and its in-app sheet), else 'android' or 'web'. Every launch re-writes it. */
+   (proHidden), else 'android' or 'web'. Written with the token: the native app re-writes it each time it
+   opens with reminders on, a browser when she taps On. The Worker judges an untagged token by its ua. */
 function pushPlat(){ return proHidden() ? 'ios' : (isNativeApp() ? 'android' : 'web'); }
 async function storePushToken(tok, explicit){
   if(!tok) return false;

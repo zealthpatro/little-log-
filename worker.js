@@ -1888,12 +1888,17 @@ async function deliverCampaign(base, token, now, camp, uid, userFields) {
 
   /* Offers are about Pro, and the iPhone app shows no Pro (App Store 3.1.1; CEO, 5 Dec 2026). The app
      tags each token with where it lives (push.tokens.<token>.plat: ios, android or web; pushPlat in
-     app/index.html), and an offer skips every token tagged ios. An untagged token still hears it: the
-     iPhone app re-registers its token silently on every launch (native-bridge.js), so it is tagged
-     the next time it opens, but a browser only stores its token when she taps On, so an untagged
-     token is most often a web one that has every right to the offer. Feature news is not about Pro
-     and goes to every token. */
-  const platOf = (tk) => { const f = tokensMap[tk] && tokensMap[tk].mapValue && tokensMap[tk].mapValue.fields; return (f && _fsStr(f.plat)) || ''; };
+     app/index.html), and an offer skips every token tagged ios. A token stored before tagging has no
+     plat, and the iPhone app re-tags its own only when it next opens with reminders on, so it may
+     stay untagged for good (a lapsed parent, or an account she signed out of on that phone). Such a
+     token is judged by the device it was stored from (ua, kept on every token): an iPhone, iPad or
+     iPod counts as ios. That also skips an iPhone home-screen web token from before tagging, until
+     she next taps On there: silence is the safe side of 3.1.1. Feature news goes to every token. */
+  const platOf = (tk) => {
+    const f = tokensMap[tk] && tokensMap[tk].mapValue && tokensMap[tk].mapValue.fields;
+    if (!f) return '';
+    return _fsStr(f.plat) || (/\b(iPhone|iPad|iPod)\b/.test(_fsStr(f.ua) || '') ? NO_OFFER_PLAT : '');
+  };
   const sendTo = camp.cat === 'marketing' ? tokens.filter((tk) => platOf(tk) !== NO_OFFER_PLAT) : tokens;
   if (!sendTo.length) return 'platform';
 
