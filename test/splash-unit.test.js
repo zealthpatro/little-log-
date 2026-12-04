@@ -111,7 +111,7 @@ function boot(o) {
   return {
     win, sp, line, hid, advance, front, ov,
     mutate: async () => { observers.filter((m) => m.on).forEach((m) => m.cb([])); await flush(); },
-    cy: () => parseFloat(sp.props['--sp-cy']), S: () => parseFloat(sp.props['--sp-S']),
+    cy: () => parseFloat(sp.props['--sp-cy']), S: () => parseFloat(sp.props['--sp-s']),
   };
 }
 

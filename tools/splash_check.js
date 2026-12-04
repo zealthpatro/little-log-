@@ -53,8 +53,8 @@ ok(/P\.hide\(\{fadeOutDuration:200\}\)/.test(html) && /function live\(\)\{[^]*hi
 // The web face must sit where the native one does, or the hand-over jumps. Both come from these numbers.
 const gen = fs.readFileSync(path.join(ROOT, 'tools', 'gen_splash.py'), 'utf8');
 const FRAC = +(/^FACE_FRAC = ([\d.]+)/m.exec(gen) || [])[1], CY = +(/^CENTRE_Y = ([\d.]+)/m.exec(gen) || [])[1];
-const cssW = +(/#cubbySplash \.sp-face\{[^}]*width:calc\(([\d.]+) \* var\(--sp-S\)\)/.exec(html) || [])[1];
-const cssY = +(/--sp-cy:calc\(50vh - ([\d.]+) \* var\(--sp-S\)\)/.exec(html) || [])[1];
+const cssW = +(/#cubbySplash \.sp-face\{[^}]*width:calc\(([\d.]+) \* var\(--sp-s\)\)/.exec(html) || [])[1];
+const cssY = +(/--sp-cy:calc\(50vh - ([\d.]+) \* var\(--sp-s\)\)/.exec(html) || [])[1];
 const jsY = +(/\(h\/2 - ([\d.]+)\*S - top\)/.exec(html) || [])[1];
 ok(FRAC === cssW && Math.abs((0.5 - CY) - cssY) < 1e-9 && cssY === jsY, 'the web face has the native face\'s size and centre (gen_splash.py FACE_FRAC, CENTRE_Y)', { FRAC, CY, cssW, cssY, jsY });
 // A page that never runs JS cannot hide anything: the app hides its own launch screen and gives touches back.

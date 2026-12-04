@@ -1938,15 +1938,15 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
    into the first real screen. On the web there is no native splash, so it follows the night theme and
    its size is capped on a wide screen. */
 #cubbySplash{position:fixed;inset:0;z-index:2147483600;background:#F7F2E8;overflow:hidden;
-  --sp-S:min(max(100vw,100vh),1000px);--sp-cy:calc(50vh - .04 * var(--sp-S));
+  --sp-cx:50%;--sp-s:min(max(100vw,100vh),1000px);--sp-cy:calc(50vh - .04 * var(--sp-s));
   transition:opacity var(--mo-enter) var(--ease-fade);}
-html[data-native] #cubbySplash{background:#F7F2E8;--sp-S:max(100vw,100vh);}
+html[data-native] #cubbySplash{background:#F7F2E8;--sp-s:max(100vw,100vh);}
 html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
-#cubbySplash .sp-face{position:absolute;left:var(--sp-cx,50%);top:var(--sp-cy);width:calc(.22 * var(--sp-S));height:auto;
+#cubbySplash .sp-face{position:absolute;left:var(--sp-cx);top:var(--sp-cy);width:calc(.22 * var(--sp-s));height:auto;
   transform:translate(-50%,-50%);transform-origin:50% 50%;}
 #cubbySplash.sp-live .sp-face{animation:spBreathe 2.2s ease-in-out infinite;}
 @keyframes spBreathe{0%,100%{scale:1}50%{scale:1.035}}
-#cubbySplash .sp-line{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-S) + 30px);margin:0;
+#cubbySplash .sp-line{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 30px);margin:0;
   padding:0 28px;text-align:center;font:700 17px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;color:#6E635B;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
 #cubbySplash .sp-line.on{opacity:1;}
@@ -1954,11 +1954,11 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;
 #cubbySplash.sp-out{opacity:0;pointer-events:none;}
 #cubbySplash.sp-in{animation:spIn var(--mo-settle) var(--ease-fade);}
 @keyframes spIn{from{opacity:0}to{opacity:1}}
-#cubbySplash .sp-fail{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-S) + 26px);padding:0 28px;
+#cubbySplash .sp-fail{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 26px);padding:0 28px;
   text-align:center;font-family:"Nunito Sans",system-ui,-apple-system,sans-serif;color:#2C2521;}
 #cubbySplash .sp-fail p{margin:0 0 6px;font:800 19px/1.35 "Fraunces",Georgia,serif;}
 #cubbySplash .sp-fail span{display:block;font-size:var(--fs-lead);line-height:1.5;color:#6E635B;max-width:320px;margin:0 auto;}
-#cubbySplash .sp-fail button{margin-top:16px;min-height:48px;padding:12px 26px;border:none;border-radius:14px;
+#cubbySplash .sp-fail button{margin-top:16px;min-height:48px;padding:12px 26px;border:none;border-radius:var(--r-lg);
   background:#C97FA0;color:#1A1614;font:800 16px "Nunito Sans",system-ui,sans-serif;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail{color:#F2EAE0;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4B8AB;}
@@ -2012,7 +2012,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
         top=gap-bottom; left=Math.max(0, (w-innerWidth)/2);
       }
       var S=Math.max(w,h);
-      sp.style.setProperty('--sp-S', S+'px');
+      sp.style.setProperty('--sp-s', S+'px');
       sp.style.setProperty('--sp-cy', (h/2 - .04*S - top)+'px');
       sp.style.setProperty('--sp-cx', (w/2 - left)+'px');
     }catch(e){}
