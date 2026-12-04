@@ -2,7 +2,7 @@
 // Relative to this file, never an absolute path into one checkout: the weekly job runs from a copy
 // outside ~/Downloads, where macOS denies a background job any read of that folder.
 const p=require(require('path').join(__dirname,'node_modules','puppeteer-core'));
-const C='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const C=process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const s=ms=>new Promise(r=>setTimeout(r,ms));
 // Base URL first: a hardcoded port grades whatever server happens to be listening, which in a
 // shared checkout is another tree. tools/gates.js always passes one.
@@ -24,7 +24,7 @@ let pass=0,fail=0; const ok=(n,c,x)=>{c?(pass++,console.log('  ok   '+n)):(fail+
  await pg.reload({waitUntil:'networkidle2'}); await s(2000);
 
  const r=await pg.evaluate(()=>{
-   go('health'); if(typeof healthGo==='function'){try{healthGo('vaccines')}catch(e){}}
+   go('health'); setHealthTab('vaccines'); /* Health opens on the hub since 27 Nov; vaccines is one row in */
    const plan=vaccinePlan();
    const visits=vaxUpcomingVisits(plan);
    // Build the file without downloading it, by intercepting the blob.
