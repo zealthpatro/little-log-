@@ -74,6 +74,7 @@
   var blobOut = 0;           // blob writes issued and not yet settled
   var outboxSaved = false;   // an outbox for this page is in localStorage now (it is hidden or going away)
   var replayEv = null, replayHold = null; // a stored outbox read at boot, not yet put back by its first snapshot
+  var replayLater = null; // its edits to entries older than the boot window, put back once the full history is in
   var firstRunShown = false;
   var lastHhSig = null; // signature of the last-applied household doc (dedupes our own write echoes)
   /* The household `app` blob is ONE Firestore field holding babies, medicines, vaccines, illnesses
@@ -125,7 +126,7 @@
         ? 'You look offline. Cubby will pick this up when you’re back.'
         : 'You look offline. This part needs a connection, so give it another go when you have one.';
     }
-    if (code === 'permission-denied') return 'Cubby wasn’t allowed to save that. If this keeps happening, sign out and back in.';
+    if (code === 'permission-denied') return 'That didn’t save. If you see this again, sign out and back in.';
     if (code === 'auth/invalid-action-code' || code === 'auth/expired-action-code') return 'That sign-in link has expired or was already used. Send yourself a fresh one.';
     if (code === 'auth/invalid-email') return 'That email doesn’t look right. Mind checking it?';
     if (code === 'auth/too-many-requests') return 'Lots of tries in a row. Give it a minute, then try again.';
@@ -224,8 +225,7 @@
     /* Boot loader is a splash, not a dialog. The iOS app opens with a full-bleed bear splash; the
        card version made the very next moment feel like a popup. Same content, no card chrome —
        the page itself carries it, in both themes. */
-    + '.ll-auth-card.ll-boot{background:transparent;border-radius:0;box-shadow:none;padding:0;}'
-    + '[data-theme="night"] .ll-auth-card.ll-boot{background:transparent;outline:none;}'
+    + '#llAuthOv.ll-booting{background:transparent;}'
     + '.ll-auth-logo{font-size:54px;line-height:1;margin-bottom:8px;}'
     + '.ll-auth-logo-img{width:84px;height:84px;border-radius:20px;display:block;margin:0 auto 12px;box-shadow:0 6px 18px rgba(0,0,0,.12);}'
     + '.ll-auth-card h1{font-family:"Fraunces",Georgia,serif;font-size:30px;margin:6px 0 4px;color:#2C2521;}'
@@ -399,12 +399,24 @@
     + '[data-theme="night"] .ll-modal-btn.ll-ghost{color:var(--ink-soft);}';
   document.head.appendChild(st);
 
+  /* Whoever asks for the overlay is about to paint a screen into it, so it stops being boot's blank
+     cover (.ll-booting). showStatus() puts the class back; the splash (app/index.html) leaves once a
+     screen is painted here. */
   function overlay() {
     var ov = document.getElementById('llAuthOv');
     if (!ov) { ov = document.createElement('div'); ov.id = 'llAuthOv'; document.body.appendChild(ov); }
+    ov.classList.remove('ll-booting');
     return ov;
   }
-  function hideOverlay() { if (_statusRot) { clearInterval(_statusRot); _statusRot = null; } var ov = document.getElementById('llAuthOv'); if (ov) ov.remove(); }
+  // Boot's cover is up: the splash is what she sees, and nothing else has taken the screen yet.
+  function statusUp() { return !!document.querySelector('#llAuthOv.ll-booting'); }
+  /* Whoever takes boot's cover down is putting something else in front of her (her Cubby, the invite
+     question, a note), so the splash goes too. It used to stay over all of them, for good. */
+  function hideOverlay() {
+    if (_statusRot) { clearInterval(_statusRot); _statusRot = null; }
+    var ov = document.getElementById('llAuthOv'); if (ov) ov.remove();
+    try { if (window.cubbyBootSplash && window.cubbyBootSplash.done) window.cubbyBootSplash.done(); } catch (e) {}
+  }
 
   /* Signed in, and we still could not reach her Cubby. This used to fall through to showSignIn(),
      which paints the whole marketing landing with "Continue with Google" on top of a parent who IS
@@ -1015,47 +1027,19 @@
     if (llAppleBtn) llAppleBtn.onclick = signInApple;
     wireEmailRow(ov); wireInstall(ov);
   }
-  // Gentle loader lines, rotated while the app wakes. Deliberately loss-safe: about the home, the
-  // parent and the relatable chaos (the kettle, the missing sock) — never the baby's body, which
-  // could sting before we know whether a parent is grieving. Warm, brief, British, no guilt.
-  var LOADER_LINES = [
-    'Putting the kettle on…',
-    'Finding the other sock…',
-    'Folding the tiny washing…',
-    'Brewing you a fresh coffee…',
-    'Smoothing out the day…',
-    'Gathering your little moments…',
-    'Plumping the cushions…',
-    'Tidying the nook…',
-    'Letting the quiet settle…',
-    'Dusting off the memories…',
-    'Untangling the muslins…',
-    'Keeping it all private and yours…',
-    'Lining up the good bits…',
-    'Taking a deep breath…',
-    'Almost there…'
-  ];
+  /* Waiting is the splash's job now (app/index.html #cubbySplash): one picture from the first frame to
+     the first screen, with the gentle lines under it. The boot loader card that used to come up here,
+     several seconds after a blank screen, is gone. #llAuthOv stays as boot's blank cover so everything
+     that asks "is the overlay still up?" (deep links, first run, the gates) still can; the splash sits
+     above it. "Loading…" means nothing to say; anything else ("Setting things up…") leads the lines. */
   var _statusRot = null;
   function showStatus(msg) {
-    overlay().classList.remove('landing');
-    // Always rotate the gentle lines so the delight covers the whole wait, including the data
-    // load. A meaningful message (e.g. "Setting things up…") leads, then drifts into LOADER_LINES;
-    // the generic "Loading…" just starts on a random gentle line.
-    var meaningful = msg && msg !== 'Loading…' && msg !== 'Loading...';
-    var lines = meaningful ? [msg].concat(LOADER_LINES) : LOADER_LINES;
-    var i = meaningful ? 0 : Math.floor(Math.random() * lines.length);
-    overlay().innerHTML =
-      '<div class="ll-auth-card ll-boot"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby" class="ll-auth-logo-img">'
-      + '<h1>Cubby</h1><div class="ll-spin"></div>'
-      + '<div class="ll-auth-msg" id="llAuthMsg"></div></div>';
-    var mEl = document.getElementById('llAuthMsg'); if (mEl) mEl.textContent = lines[i];
-    if (_statusRot) { clearInterval(_statusRot); _statusRot = null; }
-    _statusRot = setInterval(function () {
-      var el = document.getElementById('llAuthMsg');
-      if (!el) { clearInterval(_statusRot); _statusRot = null; return; }
-      i = (i + 1) % lines.length;
-      el.textContent = lines[i];
-    }, 2200);
+    var ov = overlay();
+    ov.classList.remove('landing');
+    ov.classList.add('ll-booting');
+    ov.innerHTML = '';
+    if (window.cubbyBootSplash && window.cubbyBootSplash.show) { window.cubbyBootSplash.show(msg); return; }
+    ov.innerHTML = '<div class="ll-auth-card"><div class="ll-auth-msg">' + esc(msg && msg !== 'Loading…' ? msg : 'One moment…') + '</div></div>';
   }
 
   /* ---------- native (Capacitor) sign-in ----------
@@ -1240,12 +1224,15 @@
       if (err && err.code === 'auth/popup-closed-by-user') { showSignIn(''); return; }
       if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request'
         || err.code === 'auth/operation-not-supported-in-this-environment')) {
-        auth.signInWithRedirect(window.LL.googleProvider); return;
+        markRedirect(); auth.signInWithRedirect(window.LL.googleProvider); return;
       }
       showSignIn(errText(err, 'That sign-in did not go through. Give it another go.'));
     });
   }
 
+  /* The page that comes back from a redirect sign-in must not have Google's helper cut off at 4 s
+     (app/firebase-init.js boundGoogleHelper reads this): finishing the sign-in needs it. */
+  function markRedirect() { try { sessionStorage.setItem('cubby-redirect', String(Date.now())); } catch (e) {} }
   function signInApple() {
     signInBusy();
     signinTrack('apple', 'started', 'succeeded');
@@ -1256,7 +1243,7 @@
       if (err && err.code === 'auth/popup-closed-by-user') { showSignIn(''); return; }
       if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request'
         || err.code === 'auth/operation-not-supported-in-this-environment')) {
-        auth.signInWithRedirect(window.LL.appleProvider); return;
+        markRedirect(); auth.signInWithRedirect(window.LL.appleProvider); return;
       }
       showSignIn(errText(err, 'That sign-in did not go through. Give it another go.'));
     });
@@ -1284,7 +1271,7 @@
        (startSync). */
     if (!deletingAccount) window.__cubbyDeleting = false;
     householdSeen('');
-    unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null;
+    unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null; replayLater = null;
     unsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
@@ -1633,9 +1620,79 @@
     letGoOfRecord(held);
   }
 
+  /* The account this boot started for is still the one signed in. Every read below can take a while, and
+     the signed-in account can change meanwhile (a sign-in link opened during "Setting things up…"): an
+     answer for the account before is not used, and that boot stops (the new account has its own). */
+  function sameAccount(user) { return !!(auth.currentUser && user && auth.currentUser.uid === user.uid); }
+
+  /* Her users doc, from this phone's copy when it has her family in it, so the household can start
+     without waiting on the network: on a slow connection the server read alone was 1.2 s of a 2.45 s
+     chain before anything was subscribed, and it had no timeout. The server's copy is read alongside.
+     If it names a DIFFERENT family (she moved on another phone), the app opens again once, on that. */
+  async function readUserDoc(user, userRef) {
+    var cached = null;
+    try { cached = await userRef.get({ source: 'cache' }); } catch (e) { cached = null; }
+    var cachedHid = cached && cached.exists && cached.data().householdId;
+    if (!cachedHid) return userRef.get();
+    userRef.get().then(function (fresh) {
+      if (!fresh || (fresh.metadata && fresh.metadata.fromCache)) return;   // offline: the copy is all there is
+      // Still her, before ANYTHING of this answer is used: a slow read can land after she signed out and
+      // someone else signed in on this phone, and her archive or reminder choices must never reach them.
+      if (!sameAccount(user)) return;
+      var d = (fresh.exists && fresh.data()) || {}, c = cached.data() || {};
+      if ((d.pregnancyArchiveAt || 0) > (c.pregnancyArchiveAt || 0)) applyPregArchive(user.uid, d);
+      // The server's reminder answer too (a device choice still wins; cubbyAdoptRemindPrefs is idempotent).
+      try { if (window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(d.push || null); } catch (e) {}
+      /* The server names another family, or none at all (her pointer was cleared when she lost access,
+         or the doc is gone): the copy booted a family that is no longer hers, so open again on the
+         server's answer. Once a session per answer, so a stale copy can never loop. */
+      var now = d.householdId || 'none';
+      // The access-lost note already tells her why (removed from the family); a reload would wipe it.
+      if (now !== cachedHid && !document.getElementById('ll-access-lost')) {
+        var k = 'cubby-hid-moved:' + user.uid;
+        try { if (sessionStorage.getItem(k) === now) return; sessionStorage.setItem(k, now); } catch (e) { return; }
+        location.reload();
+      }
+    }, function () {});
+    return cached;
+  }
+
+  /* Offers from other families, for someone who already has one. They only stash an offer that
+     maybePromptPendingInvite shows once the app is up, so they no longer stand in front of the household:
+     two more serial reads (1.2 s on a slow connection, no timeout) used to. If they land after the boot,
+     the offer is put to her then. */
+  function lookForOffers(user, curHid) {
+    (async function () {
+      try {
+        var em0 = (user.email || '').toLowerCase();
+        if (em0) {
+          var pend = await db.collection('invites').doc(em0).get();
+          // Every family that has invited her, one offer each, most recent first (readInviteOffers).
+          // The one into the family she is already in is not an offer.
+          var offers0 = (await readInviteOffers(em0, pend)).filter(function (o) { return o.householdId !== curHid; });
+          if (offers0.length && sameAccount(user)) {
+            window.LL.pendingInvite = offers0[0];
+            window.LL.pendingInviteQueue = offers0.slice(1);
+          }
+        }
+        // Same for a token link. Someone who already has a Cubby must never be moved into another
+        // family silently: this only surfaces the offer, and maybePromptPendingInvite asks first,
+        // with the honest copy about losing their own circle.
+        if (!window.LL.pendingInvite) {
+          var lk0 = await readInviteLink(joinToken(), curHid);
+          if (lk0 && sameAccount(user)) window.LL.pendingInvite = Object.assign({ viaLink: true }, lk0);
+        }
+      } catch (e) {}
+      // Still the same person and family, and the app is up (the boot asks for itself otherwise).
+      if (window.LL.pendingInvite && window.LL.householdId === curHid && sameAccount(user)
+        && !document.getElementById('llAuthOv')) maybePromptPendingInvite();
+    })();
+  }
+
   async function resolveHousehold(user) {
     var userRef = db.collection('users').doc(user.uid);
-    var snap = await userRef.get();
+    var snap = await readUserDoc(user, userRef);
+    if (!sameAccount(user)) return null;
     // Kept-after-loss memories ride this same read (no extra fetch), and this await sits BEFORE
     // startSync/booted — so renderLossHolding and the look-back see them on the very first paint.
     applyPregArchive(user.uid, snap.exists ? snap.data() : null);
@@ -1647,26 +1704,7 @@
       // If a DIFFERENT pending invite also exists for this email, stash it so we can surface it
       // after boot. (The old code returned here and the invite sat pending forever — an existing
       // Cubby user could never accept an invite, a silent dead-end for beta testers.)
-      try {
-        var em0 = (user.email || '').toLowerCase();
-        if (em0) {
-          var pend = await db.collection('invites').doc(em0).get();
-          // Every family that has invited her, one offer each, most recent first (readInviteOffers).
-          // The one into the family she is already in is not an offer.
-          var offers0 = (await readInviteOffers(em0, pend)).filter(function (o) { return o.householdId !== curHid; });
-          if (offers0.length) {
-            window.LL.pendingInvite = offers0[0];
-            window.LL.pendingInviteQueue = offers0.slice(1);
-          }
-        }
-        // Same for a token link. Someone who already has a Cubby must never be moved into another
-        // family silently: this only surfaces the offer, and maybePromptPendingInvite asks first,
-        // with the honest copy about losing their own circle.
-        if (!window.LL.pendingInvite) {
-          var lk0 = await readInviteLink(joinToken(), curHid);
-          if (lk0) window.LL.pendingInvite = Object.assign({ viaLink: true }, lk0);
-        }
-      } catch (e) {}
+      lookForOffers(user, curHid);
       return curHid;
     }
 
@@ -1731,7 +1769,7 @@
           /* Refused AFTER she said yes: the owner withdrew the invite while she read the sheet, or
              the family has since closed (the rules never let anyone join a household flagged for
              deletion). Thrown on, that reached onAuthStateChanged and put a signed-in parent on the
-             sign-in landing under "Cubby wasn't allowed to save that". Nothing was written, so say
+             sign-in landing under a refused-save message. Nothing was written, so say
              what happened and let her start her own. The dead invite is hers to throw away, so it
              is not offered again; another family's invite is not touched. */
           var joinLanded = watchJoinWait(); // offline, the loader gives way to the connectivity card
@@ -2941,7 +2979,7 @@
     function arm() {
       timer = setTimeout(function () {
         timer = null;
-        if (settled || !document.getElementById('llAuthMsg')) return; // something else owns the screen
+        if (settled || !statusUp()) return; // something else owns the screen
         if (!showConnTrouble({
           title: 'We can’t reach your Cubby',
           body: 'You look offline. Anything already saved on this phone is still here, safe. Try again once you have a connection.',
@@ -3349,7 +3387,7 @@
     var outbox = readOutbox(user.uid, hid);
     replayEv = (outbox && outbox.events) || null; replayHold = (outbox && outbox.blob) || null;
     if (replayHold && !Object.keys(replayHold).length) replayHold = null;
-    function outboxBack() { if (outbox && !replayEv && !replayHold && hhHydrated) { outbox = null; dropOutbox(user.uid, hid); } }
+    function outboxBack() { if (outbox && !replayEv && !replayHold && !replayLater && hhHydrated) { outbox = null; dropOutbox(user.uid, hid); } }
 
     var attached = hhRef; // this call's family: a fresh reference every time, even for the same family
     function maybeBoot(force) {
@@ -3517,6 +3555,8 @@
         });
         applyingRemote = false;
         window.cubbyHistoryPending = false;
+        // Edits a quick close left for entries older than the boot window: their base is known only now.
+        if (replayLater) { var rl = replayLater; replayLater = null; try { if (replayOutboxEvents(rl)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
         if (gotApp && hhRef && hhRef.id === hid) letGoOfHeldHere(); // all of this family is known now: what it holds leaves the phone's record
         if (booted) rerender(); // even with nothing added: surfaces that were waiting can now answer
       }).catch(function (e) { if (histRef === eventsRef) window.cubbyHistoryPending = false; console.warn('events hydrate', e); });
@@ -3537,10 +3577,19 @@
         });
         applyingRemote = false;
         gotEvents = true;
-        if (replayEv) { var re = replayEv; replayEv = null; if (replayOutboxEvents(re)) scheduledPush(); outboxBack(); } // a quick close's unsent entries
+        /* A quick close's unsent entries. Guarded: whatever a stored outbox holds, it must never stop this
+           snapshot from booting the app (a throw here skipped maybeBoot and left the boot to the failsafe). */
+        if (replayEv) { var re = replayEv; replayEv = null; try { if (replayOutboxEvents(re)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
         if (isFallback) window.cubbyHistoryPending = false; // unbounded listener: this IS all of it
-        if (!booted) { maybeBoot(); if (!isFallback) hydrateFullHistory(); }
-        else if (!(snap.metadata && snap.metadata.hasPendingWrites)) rerender();
+        /* The full read starts with the first windowed snapshot whether or not this snapshot is the one that
+           boots. It used to start only inside `if (!booted)`, so when the 3.5 s failsafe had already booted
+           the app (a slow first snapshot), entries older than four months never loaded and "Still catching
+           up on older entries" stayed up for the whole session (measured: 240 of 600 entries, flag still
+           true 12 s later). hydrateFullHistory runs once however often it is called. */
+        var wasBooted = booted;
+        if (!booted) maybeBoot();
+        if (!isFallback) hydrateFullHistory();
+        if (wasBooted && !(snap.metadata && snap.metadata.hasPendingWrites)) rerender();
       }, function (e) {
         console.warn('events listen', e);
         if (!isFallback) { try { unsub.push(subscribeEvents(eventsRef, true)); } catch (x) {} } // windowed query failed -> full listener, so boot never hangs
@@ -3839,7 +3888,9 @@
             : /resource-exhausted/.test(code) ? 'quota' : /too large|exceeds/i.test(String(e && e.message)) ? 'too_large' : 'other', retries: Math.min(50, pushNow._fails - 1), offline: navigator.onLine === false ? 'yes' : 'no' });
         } catch (e3) {}
         try {
-          if (denied) window.toast && window.toast('Cubby wasn’t allowed to save that. If you’ve been removed from this circle, sign out and back in.');
+          /* DESIGN.md §A7: the plain fact first, then the one thing that helps, to her, in her words.
+             "Cubby wasn’t allowed to save that" spoke about Cubby in a rules engine's terms. */
+          if (denied) window.toast && window.toast('That didn’t save. If you’ve been removed from this circle, sign out and back in.');
           else if (navigator.onLine === false) window.toast && window.toast('You look offline. Cubby will sync when you’re back.');
           else window.toast && window.toast('That didn’t sync just now. We’ll try again.');
         } catch (e2) {}
@@ -3908,6 +3959,9 @@
     // Read at boot and not put back yet (its first snapshot has not come): carried over as it was.
     if (replayEv) Object.keys(replayEv).forEach(function (id) { if (!events[id]) { events[id] = replayEv[id]; any = true; } });
     if (replayHold) Object.keys(replayHold).forEach(function (k) { if (!blob[k]) { blob[k] = replayHold[k]; any = true; } });
+    // Edits to entries older than the boot window wait for the full history in replayLater; a stored copy
+    // written meanwhile (the page hidden) must keep them, or the next quick close loses them.
+    if (replayLater) Object.keys(replayLater).forEach(function (id) { if (!events[id]) { events[id] = replayLater[id]; any = true; } });
     return any ? { v: 1, at: Date.now(), events: events, blob: blob } : null;
   }
   function saveOutbox() {
@@ -3935,6 +3989,10 @@
     Object.keys(saved || {}).forEach(function (id) {
       var o = saved[id];
       if (!o || typeof o !== 'object') return;
+      /* An edit to an entry older than the boot window: knownEvents has no base for it until the full history
+         is in, and comparing against nothing used to skip it, after which the outbox was dropped and the edit
+         was gone. Kept, and put back by hydrateFullHistory once the base is known. */
+      if (knownEvents[id] === undefined && o.baseSer != null && window.cubbyHistoryPending) { (replayLater = replayLater || {})[id] = o; return; }
       if (evCanon(knownEvents[id]) !== (o.baseSer === undefined ? null : o.baseSer)) return; // it moved: landed, or changed elsewhere
       var list = state.events = state.events || [];
       var i = list.findIndex(function (e) { return String(e.id) === String(id); });
@@ -5613,7 +5671,9 @@
      redirect error, which is the branch an installed iOS app takes: the popup has no opener, Firebase
      falls through to a redirect, the redirect fails or lands in Safari, and this discarded the reason.
      Nobody could have reported what went wrong because nothing was ever said. */
-  auth.getRedirectResult().catch(function (err) {
+  var redirectBack = function () { try { sessionStorage.removeItem('cubby-redirect'); } catch (e) {} };
+  auth.getRedirectResult().then(redirectBack, function (err) {
+    redirectBack();
     signInIdle();
     if (err && err.code === 'auth/popup-closed-by-user') return;   // backing out is a choice, stay quiet
     showSignIn(errText(err, 'That sign-in did not come back. Mind trying again?'));
@@ -5667,6 +5727,7 @@
       showStatus('Setting things up…');
       ensureConfigListener(); // runs beside the household read, never in front of it
       var hid = await resolveHousehold(user);
+      if (!sameAccount(user)) return;   // another account signed in meanwhile: its own boot runs
       // null means resolveHousehold deliberately declined to place this user: they followed an
       // invite link but no invite matches the address they signed in with, and showInviteMismatch()
       // already owns the screen. Starting a sync against a null household would throw over the top
@@ -5679,6 +5740,7 @@
       try { if (window.cubbyFlushPendingPush) window.cubbyFlushPendingPush(); } catch (e) {}
     } catch (err) {
       console.error(err);
+      if (!sameAccount(user)) return;   // the account before's boot failing is not this account's problem
       // Losing signal is not a sign-in problem, so it must not send her back to the door. Only a
       // genuine auth or permission failure does that.
       if (isConnErr(err) && showConnTrouble({
