@@ -1459,6 +1459,8 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .ob-country{margin:-4px 0 12px;}
 .ob-invite-art{display:block;margin:10px auto 0;width:112px;height:112px;object-fit:contain;}
 .ob-setup{margin-top:10px;}
+.priv-note{display:flex;align-items:flex-start;gap:8px;margin:0 0 var(--stack);}
+.priv-note svg{width:14px;height:14px;flex-shrink:0;margin-top:1px;}
 .qh-times{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;margin-top:8px;}
 .qh-times label{margin:0;}
 /* Parent-chosen reminders (board 8A). A reminder's controls sit in a panel under its setItem row. Every
@@ -2163,6 +2165,7 @@ const I = {
   gut:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9c2-3 5-3 7 0s5 3 7 0"/><path d="M3 15c2-3 5-3 7 0s5 3 7 0"/></svg>',
   ear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8.5a6 6 0 0 1 12 0c0 3-2.2 4-2.2 6.3A3.3 3.3 0 0 1 10 16"/><path d="M9 8.5a3 3 0 0 1 6 0c0 1.7-1.5 2.2-1.5 3.5"/></svg>',
   tooth:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5C5 3.5 4 5.5 4 8.5c0 4 1 6 2 9.5.5 1.8 2 1.8 2.4 0l1-3.8c.3-1 .9-1 1.2 0l1 3.8c.4 1.8 1.9 1.8 2.4 0 1-3.5 2-5.5 2-9.5 0-3-1-5-3-5-1.6 0-2.2 1-3.2 1S8.6 3.5 7 3.5Z"/></svg>',
+  lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
   stetho:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v5a4 4 0 0 0 8 0V3"/><path d="M5 3H3.5M13 3h1.5"/><path d="M9 16v1a5 5 0 0 0 5 5 5 5 0 0 0 5-5v-3"/><circle cx="19" cy="11" r="2.2"/></svg>',
   swirl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19a6 6 0 1 0-6-6 4 4 0 0 0 8 0"/></svg>'
@@ -3309,6 +3312,21 @@ function setItem(p){
       <span class="chev">${I.chev}</span>`:''}${p.seg?`
       <div class="seg">${p.seg.map(b=>`<button class="${b.on?'on':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`).join('')}</div>`:''}
     </div>`;
+}
+
+/* PrivNote: one quiet line that says this is private, with the lock. Said where a parent is asked for
+   something personal (the baby's details, how she feeds), once, and not on every sheet: a TestFlight
+   parent (2 Dec 2026) had "privacy concerns at two stages: baby details, breastfeeding details" and
+   nothing on either screen spoke to them. Plain text in, escaped here. */
+function privNote(text){
+  return `<div class="csub priv-note">${I.lock}<span>${uiTxt(text)}</span></div>`;
+}
+/* On the feed sheet only while the family is new to it: after five feeds she has her answer, and a line
+   that repeats itself on every feed is how a sheet grows busy for the parent who uses it most. */
+const FEED_PRIV_UNTIL=5;
+function feedPrivNote(){
+  const feeds=(state.events||[]).filter(e=>e&&e.type==='feed'&&!e.deleted).length;
+  return feeds<FEED_PRIV_UNTIL?privNote('Private to your family. Only the people you invite see your feeds.'):'';
 }
 
 /* ---------- HOME ---------- */
@@ -6125,7 +6143,7 @@ function renderFeedSheet(){
       ${timeStrip('when','Time')}
       <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent))" onclick="saveSolids()">Log solids</button>`;
   }
-  openSheet(`<h2>Feed</h2><div class="sub">How are they feeding right now?</div>${body}`,'feed');
+  openSheet(`<h2>Feed</h2><div class="sub">How are they feeding right now?</div>${feedPrivNote()}${body}`,'feed');
 }
 function startFeedTimer(){
   const targets=targetsResolved();
@@ -7203,6 +7221,7 @@ function openAddBaby(opts){
 function openAddBabyFirstRun(){
   const cc=(state.pregnancy&&state.pregnancy.country)||detectCountry();
   openSheet(`<h2>Who are we looking after?</h2>
+    ${privNote('Private to your family. Only you and the people you invite can see this, and we never sell it.')}
     <div class="field"><label for="bName">Their name</label><input id="bName" placeholder="Baby's name" autofocus></div>
     <div class="field"><label>Born</label>
       <div class="unit-toggle ob-born" role="group" aria-label="Born">
