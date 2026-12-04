@@ -30,7 +30,7 @@ function lift(src, name) {
   return null;
 }
 // resolveHousehold is the subject; the two helpers exist only once the change is in, so they are optional.
-const SRC = ['resolveHousehold', 'readUserDoc', 'lookForOffers'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
+const SRC = ['sameAccount', 'resolveHousehold', 'readUserDoc', 'lookForOffers'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
 ok('app/store-firebase.js has resolveHousehold', /function resolveHousehold/.test(SRC));
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 const within = (p, ms) => Promise.race([p.then((v) => ({ v })), new Promise((r) => setTimeout(() => r(null), ms))]);
@@ -144,6 +144,13 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     Q.ctx.auth.currentUser = null;                               // signed out, nobody in yet
     Q.server.open(snap({ householdId: 'H1', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
     ok('signed out: nothing of it is used', Q.calls.preg.indexOf(9) < 0 && Q.calls.adopt.indexOf('olive-server') < 0, Q.calls);
+    // Nothing on this phone yet: the boot waits for the server, and the account can change meanwhile.
+    const N = phone({ cached: null });
+    const nr = N.ctx.resolveHousehold(USER);
+    N.ctx.auth.currentUser = { uid: 'bea' };
+    N.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } }));
+    const nv = await within(nr, 300);
+    ok('no copy here: her server answer is not used for the next account either', N.calls.preg.length === 0 && N.calls.adopt.length === 0 && !!nv && nv.v === null, { calls: N.calls, nv });
   }
   console.log('3e. she has just been told she was removed from the family');
   {
