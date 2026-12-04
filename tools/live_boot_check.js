@@ -18,8 +18,8 @@
  *     installed app stays on the old build. In Chromium the worker must also really install: active, with
  *     the served CACHE in caches.keys();
  *   - /api/health and both apple-app-site-association paths must answer 200.
- * /api/usage (answered {"mode":"off"}) and /api/step are answered inside the browser, so a check never
- * writes a usage row or a funnel step in production.
+ * /api/usage (answered {"mode":"off"}), /api/step and /api/err (the app's own crash reports, app/crash.js) are
+ * answered inside the browser, so a check never writes a usage row, a funnel step or a crash count in production.
  * A browser that cannot START is the runner's problem, not production's: it is reported as infra, and
  * --report writes no prod-down body for it.
  *
@@ -210,6 +210,7 @@ async function bootOne(pw, engine, base, width, stage, { mode = 'signed-out', sw
     await ctx.addInitScript(LISTEN);
     await ctx.route('**/api/usage**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"mode":"off"}' }));
     await ctx.route('**/api/step**', (r) => r.fulfill({ status: 204, body: '' }));
+    await ctx.route('**/api/err**', (r) => r.fulfill({ status: 204, body: '' }));
     let url = base + '/app/';
     if (mode === 'signed-in') {
       mir = await mirror(base);
@@ -426,10 +427,10 @@ async function selfTest() {
 
   console.log('\nwiring\n');
   /* A check that opens production must not count as a family: the two first-party write beacons a page can
-     send without a tap (usage batches, funnel steps) are answered inside the browser and never reach the Worker. */
+     send without a tap (usage batches, funnel steps, crash reports) are answered inside the browser and never reach the Worker. */
   const me = fs.readFileSync(__filename, 'utf8');
   const bootSrc = me.slice(me.indexOf('async function bootOne('), me.indexOf('const MODES = '));
-  for (const ep of ['/api/usage', '/api/step']) {
+  for (const ep of ['/api/usage', '/api/step', '/api/err']) {
     ok('the boot answers ' + ep + ' itself, so a check never writes a row in production', new RegExp("ctx\\.route\\('\\*\\*" + ep.replace(/\//g, '\\/') + "\\*\\*'[^\\n]*fulfill\\(").test(bootSrc));
   }
   const mirSrc = me.slice(me.indexOf('function mirror('), me.indexOf('/* ---------- the browser half'));

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* One command to roll a bad release back (OPERATIONS.md, "If the app crashes after a release").
  *
- * Push to main is deploy, so "roll back" has two halves and they are different speeds:
+ * A merge to main is a deploy, so "roll back" has two halves and they are different speeds:
  *   step 0  Cloudflare's dashboard rollback: seconds, and families get the last good build now. But main
  *           still holds the bad release, so the next push would ship it again.
  *   step 1  this tool: a branch with a revert of the release merge, plus a CACHE bumped FORWARD, opened as
@@ -16,7 +16,8 @@
  *   node tools/rollback.js --go             do it: hotfix/rollback-<stamp>, revert + CACHE bump, push, PR
  *   node tools/rollback.js --self-test      a temp origin and clone: the revert is right, CACHE moves
  *                                           forward, a dry run changes nothing, refusals refuse
- * --go needs a clean checkout. The push runs the pre-push hook like any other push; that is why step 0 exists.
+ * --go needs a clean checkout. The branch lands on main only through its PR, once CI is green; that is why
+ * step 0 exists.
  */
 'use strict';
 const { execFileSync } = require('child_process');

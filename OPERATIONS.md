@@ -146,7 +146,7 @@ per-second document sweep), not on laptop noise.
 
 ## If the app crashes after a release
 
-Push to main is deploy, so a bad release reaches families within minutes. Work these five in order; each one
+A merge to main is a deploy, so a bad release reaches families within minutes. Work these five in order; each one
 names the tool that does it.
 
 1. **See it.**
@@ -176,16 +176,16 @@ names the tool that does it.
 3. **Make main match.** In a clean checkout: `node tools/rollback.js` to read the plan, then
    `node tools/rollback.js --go`. It makes `hotfix/rollback-<stamp>` from main with the release merge
    reverted (the tree is simulated first, so a revert that would conflict is refused before any branch
-   exists) and the service-worker CACHE bumped FORWARD past main's and production's, pushes it (the pre-push
-   suite runs, which is why step 2 comes first) and opens a PR titled "Rollback: ...". `--bad=<sha>` rolls
-   back an older release and keeps everything merged after it. Merge the PR once its checks are green; the
+   exists) and the service-worker CACHE bumped FORWARD past main's and production's, pushes it and opens a PR titled "Rollback: ...". `--bad=<sha>` rolls
+   back an older release and keeps everything merged after it. Merge the PR once its checks are green (CI on
+   the PR takes a while, which is why step 2 comes first); the
    Live boot run on that merge must go green, with the served CACHE equal to main's.
    Why forward: a phone that already took the bad build compares CACHE names; an old name would never make
    it refetch. See "Rolling back the root service worker" below.
 4. **Fix.** From the rolled-back main, a `hotfix/<name>` branch that re-lands the release with the fix and
    a test that goes red on the bad version, by PR like every change. If it changes what the native app is
    built from (capacitor config, cap-web/, native-ios/, the cap_ios_* tools, package*.json), the pre-push hook
-   refuses its train (or a push to main) until `bash tools/ios_launch_smoke.sh` has passed on that tree.
+   refuses its train push until `bash tools/ios_launch_smoke.sh` has passed on that tree.
 5. **Postmortem.** A blameless 5-whys in `docs/postmortems/` (template there), timeline dated from
    `git log` before the whys, and the finding codified twice: a doc and a gate seen red. Close the
    `prod-down` issue with its link.
