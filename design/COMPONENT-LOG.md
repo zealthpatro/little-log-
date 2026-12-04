@@ -59,7 +59,16 @@ Decision: `docs/plans/2026-10-09-ADR-001-sdui.md`.
 | `Code / AlertPill` | not needed: it reproduces today's pills | 2026-10-12 (plan) | waiting on a team | 2026-10-27, branch `claude/config-sdui`: all 13 pills, gate `alert-pill` |
 | `Code / SetItemRow` | not needed: it reproduces today's rows | 2026-10-12 (plan) | waiting on a team | 2026-10-27, branch `claude/config-sdui`: the Settings and Data sheets (23 rows), gate `set-item`. The other 40 hand-written rows move when their screen is next touched; the gate's ratchet only lets that number fall |
 | `Code / Card`, `ChipRow`, `Seg`, `Button`, `SheetHeader` | as above | 2026-10-12 (plan) | waiting on a team | November to December |
-| `SDUI / ProSheet` and `SDUI / NudgeCard` from registry components | 2026-10-27 | — | waiting on a team | mid-December, for the January Pro launch |
+| `SDUI / ProSheet` and `SDUI / NudgeCard` from registry components | 2026-10-27 | 2026-11-16 ("lets do all", on the canvas) | waiting on a team | 2026-11-16, branch `claude/sdui-layer2`: config `layout.proSheet` words and `layout.homeCard`, gates `sdui-layout` and `config-app`, operator guide docs/config-app.md |
+
+**Layer 2, as built (16 November 2026).** The four open questions, answered by the build: a Pro card may
+appear on home, but only through the server card slot, off unless config names one, never during loss
+holding or after a pregnancy loss, "Not now" kept per person; the slot sits after the alerts and the
+frame enforces it (homeOrder moves it back even when `home.order` names it first); the intro, the feature
+rows, the note and the button labels are server words with today's words as the fallback; and the iPhone
+app never offers the web checkout (Apple 3.1.1), which changes nothing until config switches selling on.
+With no layout, every Pro sheet state (waitlist, registered, locked, tasted out, checkout, Pro, night,
+320px) and home in both themes measured byte-identical to main.
 
 Render: Design canvas, https://claude.ai/artifact/SQwjG6QC8uiw1NbXLiLwQn (private). Four boards: the Pro sheet
 built from server blocks (waitlist and checkout states), home with a server card in a new feed-anchor slot that

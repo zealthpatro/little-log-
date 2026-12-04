@@ -409,10 +409,10 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **149**,
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **150**,
 `.chip` **75**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
-2026; the component's own template is one of the 41). The app's most-used button is the one with no visual chrome, and
-it outnumbers the primary 1.28 to 1. That is not automatically wrong, but only 23 of those ghosts are
+2026; the component's own template is one of the 41; one primary is the server card's button, 16 November 2026). The app's most-used button is the one with no visual chrome, and
+it outnumbers the primary 1.27 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
 
