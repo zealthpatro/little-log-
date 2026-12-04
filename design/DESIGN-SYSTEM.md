@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **269** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **273** times and as a literal **0** times. Across the other
 ten, **341** literals survive at **33** distinct values.
 
 | Ratchet | Today | Held by |
@@ -95,7 +95,7 @@ input role, and the quick-log sheet uses a 24px title with a 15px subtitle.
 ## 2. Token groups, and which are authoritative
 
 **98** custom properties are declared in `:root`. **54** of them are given a different value under
-`[data-theme="night"]`. **115** distinct properties are referenced with `var()` across the app.
+`[data-theme="night"]`. **116** distinct properties are referenced with `var()` across the app.
 
 ### Authoritative
 
@@ -170,7 +170,7 @@ rungs now, and the colour steps with the height: near the page a shadow takes `-
 | `--elev-over` | 0 12px 30px | lifted clear of it all: the FAB, the timer banner |
 | `--elev-modal` | 0 24px 60px | a card sitting on a full-screen scrim |
 
-The main stylesheet reaches for `var(--elev-*)` **64** times. Against that, hand-typed
+The main stylesheet reaches for `var(--elev-*)` **65** times. Against that, hand-typed
 `box-shadow` triples still left there: **11**, and that one is a ratchet.
 
 ### The motion scale
