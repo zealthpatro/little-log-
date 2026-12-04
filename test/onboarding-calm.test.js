@@ -125,6 +125,7 @@ const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{FF0B}]/u;
     ok(name + ': everything else is in ONE fold, "More you can set up"', r.foldCount === 1 && r.foldLabel[0] === 'More you can set up', r.foldLabel);
     ok(name + ': the fold starts closed and holds rows', !r.foldOpen && r.folded.length >= 1, { open: r.foldOpen, folded: r.folded });
     ok(name + ': no emoji in any button or row', r.emoji.length === 0, r.emoji);
+    ok(name + ': no emoji in the title either', !EMOJI.test(r.h2), r.h2);
     const words = r.sub.split(/\s+/).filter(Boolean).length;
     ok(name + ': the sub is one short sentence, 25 words or fewer (' + words + ')', words > 0 && words <= 25 && (r.sub.match(/[.!?](\s|$)/g) || []).length === 1, r.sub);
     ok(name + ': every row acts through UI_ACTIONS', r.badActs.length === 0, r.badActs);

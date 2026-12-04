@@ -7335,7 +7335,7 @@ function openOnboardInvite(){
        appears only when at least one visit is genuinely still ahead of her. */
     const plan=pregPlanSub();
     const apptN=pregApptsAhead().length;
-    openSheet(`<h2>${planning?'They help, and your notes stay yours 🌱':'Nobody sees this until you say so 🌸'}</h2><div class="sub">${planning?'Invite your partner whenever you like, and they get ways to help while your cycle details stay off their screen.':'Invite your partner or a grandparent whenever you like, and they see your pregnancy only once you do.'}</div>
+    openSheet(`<h2>${planning?'They help, and your notes stay yours':'Nobody sees this until you say so'}</h2><div class="sub">${planning?'Invite your partner whenever you like, and they get ways to help while your cycle details stay off their screen.':'Invite your partner or a grandparent whenever you like, and they see your pregnancy only once you do.'}</div>
       <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent));margin-top:14px" onclick="window.openFamily&&window.openFamily('invite','onboarding')">Invite someone</button>
       ${later}
       ${rows([
