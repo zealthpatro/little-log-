@@ -409,10 +409,10 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **149**,
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **150**,
 `.chip` **75**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
-2026; the component's own template is one of the 41). The app's most-used button is the one with no visual chrome, and
-it outnumbers the primary 1.28 to 1. That is not automatically wrong, but only 23 of those ghosts are
+2026; the component's own template is one of the 41; one primary is the server card's button, 16 November 2026). The app's most-used button is the one with no visual chrome, and
+it outnumbers the primary 1.27 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
 
@@ -519,7 +519,7 @@ as evidence of anything.
 | 48dp targets | Material Design | **Rejected.** 48 would push `.icon-btn` and the whole topbar into a redesign for 4px. 44 matches the platform we actually ship on. |
 | "Spend your boldness in one place" | `frontend-design` skill | Adopted. `--fs-burst` at 54px is the whole budget, and it is spent on exactly two moments: the kick count and the welcome burst. |
 | "Take one real aesthetic risk" | `frontend-design` skill | **Diverged.** That advice is written for a portfolio page a person visits once. This is a utility a frightened person opens at 3am on the worst night of her month. Our charter test is whether a screen makes that person feel worse, and a surprise is a way to fail it. Our risk budget goes into the keepsake surfaces, which she chooses to open, and nowhere near the logging path. |
-| Serif display faces read as an AI default | `frontend-design` skill | **Diverged, deliberately.** Fraunces is the keepsake brand serif. It is the face on the birth poster and the memory card, and the app uses it so that the thing she prints and the thing she logs in are recognisably the same product. That is a considered choice with a job attached, not a default reached for. The check is discipline: Fraunces appears at **50** references across the app against **10** for `Caveat` and body-face everything else. If it starts showing up on labels and buttons, it has stopped being a signal. |
+| Serif display faces read as an AI default | `frontend-design` skill | **Diverged, deliberately.** Fraunces is the keepsake brand serif. It is the face on the birth poster and the memory card, and the app uses it so that the thing she prints and the thing she logs in are recognisably the same product. That is a considered choice with a job attached, not a default reached for. The check is discipline: Fraunces appears at **51** references across the app against **10** for `Caveat` and body-face everything else. If it starts showing up on labels and buttons, it has stopped being a signal. |
 | Three faces mean three speakers | ours, from `DESIGN.md` §A3.1 | `Caveat` means a **person** wrote this. Cubby's own words never use it. Enforced by `tools/type_check.js`. |
 | Flat page base under tinted bands | `design/MARKETING-SYSTEM.md` §2 | Site only. The app has no bands. |
 

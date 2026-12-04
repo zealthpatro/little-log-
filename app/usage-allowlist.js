@@ -386,6 +386,25 @@ window.CUBBY_USAGE_ALLOWLIST = {
      ]
     }
    }
+  },
+  "home_card.prompted": {
+   "anon": false,
+   "props": {
+    "outcome": {
+     "enum": [
+      "shown",
+      "tapped",
+      "dismissed"
+     ]
+    },
+    "action": {
+     "enum": [
+      "pro_open",
+      "open_view",
+      "open_read"
+     ]
+    }
+   }
   }
  },
  "formats": {

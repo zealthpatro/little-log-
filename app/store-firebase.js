@@ -1640,9 +1640,15 @@
     letGoOfRecord(held);
   }
 
+  /* The account this boot started for is still the one signed in. Every read below can take a while, and
+     the signed-in account can change meanwhile (a sign-in link opened during "Setting things up…"): an
+     answer for the account before is not used, and that boot stops (the new account has its own). */
+  function sameAccount(user) { return !!(auth.currentUser && user && auth.currentUser.uid === user.uid); }
+
   async function resolveHousehold(user) {
     var userRef = db.collection('users').doc(user.uid);
     var snap = await userRef.get();
+    if (!sameAccount(user)) return null;
     // Kept-after-loss memories ride this same read (no extra fetch), and this await sits BEFORE
     // startSync/booted — so renderLossHolding and the look-back see them on the very first paint.
     applyPregArchive(user.uid, snap.exists ? snap.data() : null);
@@ -1661,7 +1667,7 @@
           // Every family that has invited her, one offer each, most recent first (readInviteOffers).
           // The one into the family she is already in is not an offer.
           var offers0 = (await readInviteOffers(em0, pend)).filter(function (o) { return o.householdId !== curHid; });
-          if (offers0.length) {
+          if (offers0.length && sameAccount(user)) {
             window.LL.pendingInvite = offers0[0];
             window.LL.pendingInviteQueue = offers0.slice(1);
           }
@@ -1671,7 +1677,7 @@
         // with the honest copy about losing their own circle.
         if (!window.LL.pendingInvite) {
           var lk0 = await readInviteLink(joinToken(), curHid);
-          if (lk0) window.LL.pendingInvite = Object.assign({ viaLink: true }, lk0);
+          if (lk0 && sameAccount(user)) window.LL.pendingInvite = Object.assign({ viaLink: true }, lk0);
         }
       } catch (e) {}
       return curHid;
@@ -5713,6 +5719,7 @@
       showStatus('Setting things up…');
       ensureConfigListener(); // runs beside the household read, never in front of it
       var hid = await resolveHousehold(user);
+      if (!sameAccount(user)) return;   // another account signed in meanwhile: its own boot runs
       // null means resolveHousehold deliberately declined to place this user: they followed an
       // invite link but no invite matches the address they signed in with, and showInviteMismatch()
       // already owns the screen. Starting a sync against a null household would throw over the top
@@ -5725,6 +5732,7 @@
       try { if (window.cubbyFlushPendingPush) window.cubbyFlushPendingPush(); } catch (e) {}
     } catch (err) {
       console.error(err);
+      if (!sameAccount(user)) return;   // the account before's boot failing is not this account's problem
       // Losing signal is not a sign-in problem, so it must not send her back to the door. Only a
       // genuine auth or permission failure does that.
       if (isConnErr(err) && showConnTrouble({
