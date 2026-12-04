@@ -9,8 +9,8 @@ Only claims that are TRUE and verifiable. Journalists fact-check; the whole bran
 - ✅ **Mother-owned health**: she controls, per item, who in her circle sees what (server-enforced Firestore rules, live).
 - ✅ **Mood / mental-health notes can never be shared** with anyone — enforced in the rules, not a toggle.
 - ✅ One app across the lifecycle: **trying → pregnancy → baby → child**.
-- ✅ **170 countries**: antenatal schedules (15 verified national + WHO-aligned) + official vaccine schedules.
-- ✅ Export / delete your data anytime. Early access.
+- ✅ **Schedules**: antenatal (15 verified national + WHO-aligned) and vaccines (11 national schedules + a WHO-based fallback).
+- ✅ Parents can export the family record anytime. Early access.
 - ❌ Do NOT claim end-to-end / zero-knowledge encryption or "we can't see your data" — NOT accurate (it's strict access-control + no-selling/ads, not E2E). If asked, say exactly that.
 - ❌ No user-count claims, no fake reviews, no upvote-begging (PH rule).
 
@@ -29,11 +29,11 @@ Only claims that are TRUE and verifiable. Journalists fact-check; the whole bran
 **Description (about field):**
 > Cubby is the calm, private tracker for the whole journey — trying, pregnancy, and your baby — in one app the family shares.
 >
-> **Pregnancy:** week-by-week, your country's antenatal schedule (170 countries), kick counter, contraction timer, blood-pressure & glucose logs, and a Moments album for every scan. The day your baby arrives, the same Cubby becomes your baby tracker — same app, same story.
+> **Pregnancy:** week-by-week, your antenatal schedule (15 national ones, WHO-aligned elsewhere), kick counter, contraction timer, blood-pressure & glucose logs, and a Moments album for every scan. The day your baby arrives, the same Cubby becomes your baby tracker — same app, same story.
 >
 > **Baby:** one-thumb logging (feeds, sleep, nappies), your country's official vaccine schedule with reminders, growth percentiles — shared live with parents, grandparents and the nanny, each entry showing who did what.
 >
-> **Privacy is the point.** Your health is mother-owned: you choose, item by item, who in your circle sees what, and your mood notes stay private to you alone — built into the rules, not a setting. No ads, no third-party trackers, never sold. Export or delete anytime.
+> **Privacy is the point.** Your health is mother-owned: you choose who in your circle sees your health logs, care team and trackers, and your mood notes stay private to you alone — built into the rules, not a setting. No ads, no third-party trackers, never sold. Parents can export the family record anytime.
 >
 > Free for the essentials, runs in any browser (add to home screen, no app store). Early access — I'd love your feedback.
 
@@ -44,21 +44,21 @@ Only claims that are TRUE and verifiable. Journalists fact-check; the whole bran
 > • **One app for the whole journey** — trying → pregnancy → the day baby arrives → toddler. No restarting in a new app at birth.
 > • **Mother-owned privacy** — your health is yours; you decide per item what your partner/circle sees, and your mood/mental-health notes can never be shared with anyone. Enforced in the security rules, not a toggle.
 > • **No ads, no trackers, never sold.** Free for the essentials.
-> • **170 countries** — antenatal + official vaccine schedules, from the real sources, editable to your own clinic.
+> • **Schedules from the real sources**: antenatal, plus 11 national vaccine schedules and a WHO-based fallback, editable to your own clinic.
 > It's early access. I'd love to know: what made you *quit* a pregnancy or baby app? That's what I want to get right. 🐻
 
 **Reply talking points:**
 - vs **Flo / Ovia:** they monetise via ads/partners (Flo settled with the FTC over data sharing); Cubby is mother-owned, mood-locked, no ads, never sold.
 - vs **BabyCenter / What to Expect:** they're ad/content businesses; Cubby is a private tool.
-- vs **Huckleberry / Glow:** Cubby spans pregnancy→baby in one app, with whole-circle live sharing + 170-country schedules.
-- **Privacy, if pressed:** per-category consent enforced server-side; mood never shareable; export/delete anytime; no third-party trackers. Be honest: it's strict access control + no selling/ads, **not** zero-knowledge/E2E.
+- vs **Huckleberry / Glow:** Cubby spans pregnancy→baby in one app, with whole-circle live sharing + built-in antenatal and vaccine schedules.
+- **Privacy, if pressed:** per-category consent enforced server-side; mood never shareable; parents can export anytime; no third-party trackers. Be honest: it's strict access control + no selling/ads, **not** zero-knowledge/E2E.
 - **Business model:** free core forever; optional Pro ($9/mo, later) = the doctor visit report + premium keepsakes.
 
 ---
 
 ## PART B — Privacy-wedge PR pitch
 
-**The hook (why now):** post-Roe + post-Flo-FTC, parents are newly wary of what pregnancy/period/baby apps do with their data. Cubby is a pregnancy-to-baby tracker built the opposite way — mother-owned health, mood notes that can never be shared, nothing sold or ad-targeted — plus free, official-sourced antenatal + vaccine schedules for 170 countries as a public reference.
+**The hook (why now):** post-Roe + post-Flo-FTC, parents are newly wary of what pregnancy/period/baby apps do with their data. Cubby is a pregnancy-to-baby tracker built the opposite way — mother-owned health, mood notes that can never be shared, nothing sold or ad-targeted — plus free, official-sourced antenatal and vaccine schedules as a public reference.
 
 **Cold pitch email (parenting / femtech / privacy-tech writers):**
 > **Subject:** The pregnancy app built to be un-creepy — mother-owned data, mood notes that can't be shared
@@ -66,10 +66,10 @@ Only claims that are TRUE and verifiable. Journalists fact-check; the whole bran
 > Hi [name],
 > After the Flo FTC settlement and the post-Roe worry about period/pregnancy data, I built the opposite kind of app — thought it might fit your [beat / recent piece on X].
 > Cubby (little-cubby.com) is a free pregnancy-to-baby tracker where:
-> • health data is **mother-owned** — she chooses, item by item, who in her circle sees what;
+> • health data is **mother-owned** — she chooses who in her circle sees her health logs, care team and trackers;
 > • **mood / mental-health notes can never be shared** with anyone — enforced in the security rules, not a toggle;
-> • **no ads, no third-party trackers, never sold**; export/delete anytime.
-> It also publishes free, official-sourced **antenatal + vaccine schedules for 170 countries** — useful as a reference regardless of the app.
+> • **no ads, no third-party trackers, never sold**; parents can export the family record anytime.
+> It also publishes free, official-sourced **antenatal and vaccine schedules** (11 national vaccine schedules plus a WHO-based fallback), useful as a reference regardless of the app.
 > Full disclosure: I'm the maker. Happy to walk you through how the privacy model actually works (server-enforced — I can show the rules), or talk about why femtech privacy is having a moment. Early access, no user-count spin.
 > — [name] · [contact] · little-cubby.com
 
