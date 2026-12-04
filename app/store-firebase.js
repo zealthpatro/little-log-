@@ -2085,7 +2085,7 @@
 
   /* ---------- maternal-private sync (mhealth subcollection) ---------- */
   // Fold a category doc's data back into state.pregnancy (private fields live in memory only).
-  function applyMatDoc(cat, d, keepHeld) {
+  function applyMatDoc(cat, d) {
     if (!d) return;
     /* ONLY the maternal categories fold into state.pregnancy. This guard looks redundant today and
        is not: the mhealth collection is a general owner-private store, this listener is a
@@ -2105,11 +2105,19 @@
     MAT_CATS[cat].forEach(function (k) { if (data[k] !== undefined) own[k] = data[k]; });
     knownMat[cat] = stableStringify([own, matShared[cat]]); // don't immediately re-write what we just received
     if (!state.pregnancy) state.pregnancy = {};
-    if (!keepHeld) { Object.keys(own).forEach(function (k) { state.pregnancy[k] = own[k]; }); return; }
-    /* Her own read, before the server has answered it (matLoaded): what she did on this phone since the copy
-       it last folded stays on top of this one, and the first write once the server answers sends it. */
+    Object.keys(own).forEach(function (k) { state.pregnancy[k] = own[k]; });
+    return own;
+  }
+  /* Her own read, before the server has answered it (matLoaded). The doc folds in through applyMatDoc like
+     every other, its ingest check first; then what she did on this phone since the copy it last folded
+     goes back on top, and the first write once the server answers sends it. applyMatDoc stays the one way
+     a snapshot reaches state: this only chooses between what it let in and what this phone already held. */
+  function applyHeldMatDoc(cat, d) {
+    var mine = Object.assign({}, state.pregnancy);
+    var own = applyMatDoc(cat, d);
+    if (!own) return;
     var seen = matSeen[cat] || {};
-    Object.keys(own).forEach(function (k) { state.pregnancy[k] = keepMine(state.pregnancy[k], seen[k], own[k]); });
+    Object.keys(own).forEach(function (k) { state.pregnancy[k] = keepMine(mine[k], seen[k], own[k]); });
     matSeen[cat] = JSON.parse(JSON.stringify(own));
   }
   /* One field of her record: `remote` as a snapshot brings it, with what she did on this phone since `base`
@@ -2151,7 +2159,7 @@
         if (matLoaded && !snap.docChanges().length) return; // a write of ours settling: nothing new to fold
         var held = !matLoaded, fromServer = !(snap.metadata && snap.metadata.fromCache);
         applyingRemote = true;
-        snap.forEach(function (doc) { applyMatDoc(doc.id, doc.data(), held); });
+        snap.forEach(function (doc) { (held ? applyHeldMatDoc : applyMatDoc)(doc.id, doc.data()); });
         applyingRemote = false;
         var first = held && fromServer;
         if (first) { matLoaded = true; matSeen = {}; ensureMaternalListeners._retryMs = 0; }

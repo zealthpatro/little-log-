@@ -413,7 +413,7 @@ const FAULTS = `(() => {
       noSyncGuard: mutate("    if (!matLoaded || matOwner !== uidNow) return; // her own read has not landed: see matLoaded\n", ''),
       noShareGuard: mutate("    if (owned && !matLoaded) return false;", ''),
       onSavedCopy: mutate("        var first = held && fromServer;", "        var first = held;"),
-      noKeep: mutate("    if (!keepHeld) { Object.keys(own)", "    if (true) { Object.keys(own)"),
+      noKeep: mutate("(held ? applyHeldMatDoc : applyMatDoc)(doc.id", "applyMatDoc(doc.id"),
       noRetry: mutate("        if (matOwner !== uidNow || hhRef !== ref) return;\n        matOwner = null;", "        if (matOwner !== uidNow || hhRef !== ref) return;\n        return;"),
     };
     ok('M0 every mutation still applies to this store-firebase.js', Object.keys(M).every((k) => !!M[k]), Object.keys(M).filter((k) => !M[k]));
