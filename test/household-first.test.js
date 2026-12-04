@@ -39,10 +39,10 @@ const snap = (d) => ({ exists: !!d, data: () => Object.assign({}, d) });
 
 function phone(o) {
   const server = held(), invites = held(), offers = held(), link = held();
-  const calls = { prompt: 0, reload: 0, preg: [] }, session = new Map();
+  const calls = { prompt: 0, reload: 0, preg: [], adopt: [] }, session = new Map();
   const ctx = {
     console: { warn() {}, log() {} }, Object, JSON, Promise,
-    window: { LL: { householdId: null } },
+    window: { LL: { householdId: null }, cubbyAdoptRemindPrefs(sp) { calls.adopt.push(sp && sp.tag); } },
     auth: { currentUser: { uid: 'olive' } },
     document: { getElementById: () => null },
     sessionStorage: { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => session.set(k, v) },
@@ -116,6 +116,18 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     await within(T.ctx.resolveHousehold(USER), 300);
     T.server.open(snap({ householdId: 'H1' })); await settle();
     ok('and the same family from the server changes nothing', T.calls.reload === 0, T.calls.reload);
+  }
+  console.log('3c. her reminder choices ride the same read (main\'s cubbyAdoptRemindPrefs, kept through the rebase)');
+  {
+    const P = phone({ cached: { householdId: 'H1', push: { tag: 'copy' } } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    ok('the copy\'s reminder answer is offered at once', P.calls.adopt[0] === 'copy', P.calls.adopt);
+    P.server.open(snap({ householdId: 'H1', push: { tag: 'server' } })); await settle();
+    ok('and the server\'s answer when it lands', P.calls.adopt.indexOf('server') >= 0, P.calls.adopt);
+    const Q = phone({ cached: null });
+    const pr = Q.ctx.resolveHousehold(USER);
+    Q.server.open(snap({ householdId: 'H3', push: { tag: 'first' } })); await within(pr, 300);
+    ok('nothing on this phone: the server\'s answer is offered', Q.calls.adopt[0] === 'first', Q.calls.adopt);
   }
   console.log('4. nothing on this phone yet: the server decides, as before');
   {
