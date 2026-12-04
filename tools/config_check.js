@@ -48,9 +48,16 @@ function slice(src, start, end, label) {
 }
 
 /* The config core plus the three compiled defaults it falls back to, in a fresh context each time,
-   because CFG is module state and one check must never see another check's document. */
-function load(src) {
-  const core = slice(src, 'const CONFIG_KEY', '\nconst AVATAR_COLORS', 'the remote config core').replace(/\nconst AVATAR_COLORS$/, '');
+   because CFG is module state and one check must never see another check's document.
+   selling: run the core with PRO_SELLING on, as the release that ships billing will (the URL rules
+   below are what that release enforces); off, tools/sdui_layout_check.js check 16 proves config/app
+   alone can never carry a checkout. */
+function load(src, opts) {
+  let core = slice(src, 'const CONFIG_KEY', '\nconst AVATAR_COLORS', 'the remote config core').replace(/\nconst AVATAR_COLORS$/, '');
+  if (opts && opts.selling) {
+    if (core.split('const PRO_SELLING = false;').length !== 2) throw new Error('cannot find the compiled PRO_SELLING switch exactly once');
+    core = core.replace('const PRO_SELLING = false;', 'const PRO_SELLING = true;');
+  }
   const defaults = [
     slice(src, 'const PRO_CFG = {', '\n};', 'PRO_CFG'),
     slice(src, 'const PRO_LAUNCH =', ';', 'PRO_LAUNCH'),
@@ -106,8 +113,8 @@ const CHECKS = [
     return bad.length ? bad : true;
   }],
 
-  ['checkout links are https on the three known hosts, and nothing else', (src) => {
-    const { api } = load(src);
+  ['checkout links are https on the three known hosts, and nothing else (once PRO_SELLING ships)', (src) => {
+    const { api } = load(src, { selling: true });
     const takes = (u) => 'checkoutUrl' in api.cubbyConfigClean({ pro: { checkoutUrl: u } }).pro;
     const good = ['https://cubby-billing.acct.workers.dev/checkout', 'https://little-cubby.com/pro',
       'https://pay.lemonsqueezy.com/buy/abc', ''];
@@ -118,6 +125,7 @@ const CHECKS = [
       .concat(bad.filter(takes).map((u) => 'took ' + JSON.stringify(u)));
     const portal = 'portalUrl' in api.cubbyConfigClean({ pro: { portalUrl: 'http://little-cubby.com/x' } }).pro;
     if (portal) wrong.push('portalUrl took http');
+    if (!('portalUrl' in api.cubbyConfigClean({ pro: { portalUrl: 'https://little-cubby.com/portal' } }).pro)) wrong.push('portalUrl refused a good https link (the companion)');
     return wrong.length ? wrong : true;
   }],
 
@@ -182,8 +190,9 @@ const CHECKS = [
 
   ['config carries nothing beyond pro, rollout and home', (src) => {
     const { api } = load(src);
+    // layout is validated by tools/sdui_layout_check.js; one that fails it adds no key at all.
     const out = api.cubbyConfigClean({ features: { den: true }, logging: {}, html: '<p>', pro: { launch: 'June', extra: 1 },
-      home: { hide: [], order: {}, layout: 'free' }, rollout: {} });
+      home: { hide: [], order: {}, layout: 'free' }, rollout: {}, layout: { v: 2, html: '<p>' } });
     const wrong = [];
     if (!same(sorted(Object.keys(out)), TOP_KEYS)) wrong.push('top keys ' + Object.keys(out).join(','));
     if (Object.keys(out.pro).some((k) => PRO_KEYS.indexOf(k) < 0)) wrong.push('pro keys ' + Object.keys(out.pro).join(','));
@@ -242,9 +251,9 @@ const MUTATIONS = [
   ['link pattern loosened to any https', 'checkout links', (s) => s.replace(/const CONFIG_URL = [^\n]*;/, 'const CONFIG_URL = /^https:\\/\\//;')],
   ['the dose pill unlocked in the registry', 'locked widgets are exactly', (s) => s.replace("['dose',1]", "['dose',0]")],
   ['the validator stops honouring locks', 'can never be hidden', (s) => s.replace('if(l) locked[id]=1;', 'void l;')],
-  ['a short order list drops the rest', 'never drops', (s) => s.replace('return first.concat(ids.filter(id=>first.indexOf(id)<0));', 'return first.length?first:ids;')],
+  ['a short order list drops the rest', 'never drops', (s) => s.replace('const order=first.concat(ids.filter(id=>first.indexOf(id)<0));', 'const order=first.length?first.slice():ids.slice();')],
   ['taste cap raised to 200', 'taste counts', (s) => s.replace('n>=0 && n<=20', 'n>=0 && n<=200')],
-  ['an extra key passed through', 'nothing beyond', (s) => s.replace('if(seen.length) out.home.order[a]=seen; });\n  return out;', 'if(seen.length) out.home.order[a]=seen; });\n  if(raw.features) out.features=raw.features;\n  return out;')],
+  ['an extra key passed through', 'nothing beyond', (s) => s.replace('  if(layout) out.layout=layout;\n  return out;', '  if(layout) out.layout=layout;\n  if(raw.features) out.features=raw.features;\n  return out;')],
   ['the boot read writes itself back', 'never written back', (s) => s.replace('if(!fromCache){', 'if(true){')],
   ['renderHome builds a widget the registry lacks', 'every widget renderHome', (s) => s.replace('  const slot = a =>', "  w.promo = '';\n  const slot = a =>")],
   ['the launch accessor loses its fallback', 'no document', (s) => s.replace("function proLaunch(){ return ('launch' in CFG.pro) ? CFG.pro.launch : PRO_LAUNCH; }", 'function proLaunch(){ return CFG.pro.launch; }')]
