@@ -39,9 +39,10 @@
   /* The press-and-hold list (spec 6.10): QUICK_ACTIONS keys the widget places as a shortcut and the binary can draw.
      Stage rules (the pregnancy lane, folded in): an expecting or trying household (stage 'pregnancy') gets none, never
      "Log a feed" for a baby who is not here and nothing that names her pregnancy; no babies, none. A loss beside a
-     living child keeps that child's list (F3): nothing here reads the holding. Baby: Feed, Sleep, Nappy, then the
-     first of her own pick not already in. Child: her pick (QUICK_DEFAULTS.child, contract note 8). At most
-     shortcutsMax. */
+     living child keeps that child's list (F3): nothing here reads the holding. Baby and child alike: Feed, Sleep,
+     Nappy, and only keys with an approved long label (CubbySince.SHORTCUT_KEYS, generated from the shortcut.<key>
+     strings: Log a feed, Log sleep, Log a nappy) that the binary can draw. Her own pick waits for the UXR study (CEO,
+     29 Nov, TestFlight 49.1). At most shortcutsMax. */
   function widgetShortcuts(ctx) {
     if (!ctx || ctx.stage === 'pregnancy') return [];
     var babies = ctx.state && ctx.state.babies;
@@ -50,14 +51,10 @@
     var allowed = (ctx.quickActions || []).filter(function (q) {
       return q && q.widget && Array.isArray(q.widget.places) && q.widget.places.indexOf('shortcut') >= 0 && bin.indexOf(q.k) >= 0;
     }).map(function (q) { return q.k; });
-    var ok = function (k) { return allowed.indexOf(k) >= 0; };
-    var chosen = Array.isArray(ctx.chosen) ? ctx.chosen : [];
+    var approved = Array.isArray(since().SHORTCUT_KEYS) ? since().SHORTCUT_KEYS : [];
+    var ok = function (k) { return allowed.indexOf(k) >= 0 && approved.indexOf(k) >= 0; };
     var out = [];
-    if (ctx.stage === 'child') chosen.forEach(function (k) { if (ok(k) && out.indexOf(k) < 0) out.push(k); });
-    else {
-      ['feed', 'sleep', 'diaper'].forEach(function (k) { if (ok(k)) out.push(k); });
-      for (var i = 0; i < chosen.length; i++) { if (ok(chosen[i]) && out.indexOf(chosen[i]) < 0) { out.push(chosen[i]); break; } }
-    }
+    ['feed', 'sleep', 'diaper'].forEach(function (k) { if (ok(k)) out.push(k); });
     return out.slice(0, rule('shortcutsMax', 3));
   }
 

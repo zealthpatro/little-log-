@@ -31,6 +31,11 @@ const DEFAULTS = {
 const SNAPSHOT_VERSIONS = [
   1
 ];
+const SHORTCUT_KEYS = [
+  "diaper",
+  "feed",
+  "sleep"
+];
 /* One set of "since" rules for the home-screen widgets, shared by the app (as the generated
    app/since-rules.js) and the Worker. Pure: no I/O, no clock of its own, no storage.
    RULES, DEFAULTS and SNAPSHOT_VERSIONS come from docs/widgets/widget-copy.json through the generated
@@ -134,7 +139,7 @@ function snapshotBaby({ baby, events, illnesses, nap, now, label }) {
     moments: monthMoments(baby.birth, now),
   };
 }
-window.CubbySince = { sinceAnchor, babyAnchors, healthOpen, isTwins, ageOf, monthMoments, sleepEventId, snapshotBaby, RULES, DEFAULTS, SNAPSHOT_VERSIONS };
+window.CubbySince = { sinceAnchor, babyAnchors, healthOpen, isTwins, ageOf, monthMoments, sleepEventId, snapshotBaby, RULES, DEFAULTS, SNAPSHOT_VERSIONS, SHORTCUT_KEYS };
 window.CubbyWidgetCopy = {
   "app.healthSwitched": "Your widget now shows Health until {name} is better.",
   "app.lockHide": "Hide details on the lock screen",
