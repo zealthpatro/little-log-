@@ -7845,8 +7845,9 @@ async function startProCheckout(plan){
 async function openProPortal(){
   if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)
   const p = window.LL && window.LL.pro;
-  const hid = window.LL && window.LL.householdId;
-  if(!proCfg('portalUrl') || !p || !p.customer || !hid){ toast('Manage your plan from the purchase email'); return; }
+  if(!proCfg('portalUrl') || !p || !p.customer){ toast('Manage your plan from the purchase email'); return; }
+  const hid = window.LL.householdId;
+  if(!hid){ toast('Sign in first'); return; }
   if(window.LL.role!=='owner'){ toast('Only an owner can manage the plan'); return; }
   showLoader(['Opening your billing portal']);
   try{
