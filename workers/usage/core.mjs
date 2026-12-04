@@ -68,6 +68,7 @@ export const USAGE_EVENTS = {
   'install.prompted': { anon: true, props: { outcome: e('shown', 'accepted', 'dismissed'), prompt: e('android_chrome', 'ios_instructions') } },
   'prompt.shown': { anon: false, props: { prompt: e(...PROMPTS) } },
   'prompt.acted': { anon: false, props: { prompt: e(...PROMPTS), action: e('primary', 'secondary', 'not_now') } },
+  'home_card.prompted': { anon: false, props: { outcome: e('shown', 'tapped', 'dismissed'), action: e('pro_open', 'open_view', 'open_read') } },
 };
 
 export const FORMATS = {

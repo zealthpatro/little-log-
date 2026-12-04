@@ -2,7 +2,7 @@
 #
 # Two parts. `events` is the household plan of September 2026: in `events`, 13 of the 19 events here are
 # derived. `linked_usage` is Cubby's own usage events, linked to a signed-in person, built in phase 2 of
-# docs/superpowers/specs/2026-11-13-admin-dashboard-design.md (§8, §9.1, §10): 15 of the 20 linked
+# docs/superpowers/specs/2026-11-13-admin-dashboard-design.md (§8, §9.1, §10): 16 of the 21 linked
 # events are sent by a device, 4 are derived and 1 is written by the server.
 #
 # Five rules, in priority order. Every event below was checked against all five.
@@ -614,6 +614,15 @@ linked_usage:
       properties:
         - { name: prompt, type: string, enum: [first_log_invite, first_nap, visit_passed, visit_week_ahead, solo_night_invite] }
         - { name: action, type: string, enum: [primary, secondary, not_now] }
+
+    - name: home_card.prompted
+      source: new
+      before_sign_in: false
+      fires_when: The one home card config/app can carry (layout.homeCard) is shown, tapped, or waved away with Not now.
+      how: "shown once a visit per card, the first time it draws; tapped only when its action really runs; dismissed on Not now. There is one card at a time, so config/app's dates say which card it was: no card id is sent."
+      properties:
+        - { name: outcome, type: string, enum: [shown, tapped, dismissed] }
+        - { name: action, type: string, enum: [pro_open, open_view, open_read] }
 
 # ── Monitoring ────────────────────────────────────────────────────────────────────────────────────
 snapshot_sync:

@@ -94,6 +94,9 @@ const TREE = [
   /* The daily merge train (docs/RELEASE-TRAIN.md): green PRs only, CACHE-only sw.js conflicts settled,
      real conflicts skipped and aborted, CACHE ends above production. Real git in a temp repo. */
   { name: 'train',          cmd: ['node', 'tools/train.js', '--self-test'] },
+  /* Claims the app does not keep (item-by-item sharing, 170 countries, export for everyone). */
+  { name: 'claims-truth',   cmd: ['python3', 'tools/claims_truth_check.py'] },
+  { name: 'claims-truth-red', cmd: ['python3', 'tools/claims_truth_check.py', '--self-test'] },
   /* Clinical lock: a health page's words change only with 2+ clinician sign-offs at the new hash
      (docs/clinical-review/approved.json; reviewer details stay private in $CUBBY_SIGNOFFS) or a 14-day
      safety fix (docs/clinical-review/safety-fixes.json); other pages hold at tools/clinical-lock-baseline.json. */
@@ -129,6 +132,12 @@ const TREE = [
   /* The second component, the icon-title-subtitle row, held the same way; it also ratchets the
      hand-written .set-item rows that are left, so they can only move onto it. */
   { name: 'set-item',       cmd: ['node', 'tools/set_item_check.js', '--self-test'] },
+  /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
+     contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
+  { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },
+  /* The operator's one command for config/app. Its examples (docs/config-app.md) and the file it writes
+     (docs/config-app.json) are held to the app's own validator, so the guide cannot drift from the code. */
+  { name: 'config-app',     cmd: ['node', 'tools/config_app.js', '--self-test'] },
   /* ...and the dose pill's ways out are tapped for real here. It was orphaned until the AlertPill
      migration: the only test that taps In 15 min and Not now on the pill, and nothing ran it. With the
      listener broken it fails 12 checks; that was watched on 2026-10-27 before it was wired. It reads the
@@ -175,6 +184,7 @@ const TREE = [
   { name: 'birth-weight',   cmd: ['node', 'tools/birth_weight_check.js', 'url'] },
   { name: 'nappy-note',      cmd: ['node', 'tools/nappy_note_check.js', 'url'] },
   { name: 'poster-beat',     cmd: ['node', 'tools/poster_second_beat_check.js', 'url'] },
+  { name: 'poster-layout',   cmd: ['node', 'tools/poster_layout_check.js', 'url'] },
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
   { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url'] },
@@ -231,6 +241,7 @@ const TREE = [
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
+  { name: 'boot-one-account', cmd: ['node', 'test/boot-one-account.test.js'] }, // a boot answers only the account it started for (red on main 0ad138a3)
   { name: 'quick-close',    cmd: ['node', 'test/quick-close.test.js'] },    // an entry logged just before a reload or close is kept: flush on hide, outbox, guarded replay
   { name: 'dose-ticket',    cmd: ['node', 'test/dose-ticket.test.js'] },
   /* dose-ticket proves a ticket cannot be forged; this proves only a current owner or caregiver can
@@ -292,6 +303,10 @@ const TREE = [
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
+  /* iPhone 1.0 shows no Pro (founder via the CEO, 4 Dec 2026): every tab and the Settings, Reminders and visit
+     summary sheets carry no Pro word in the iPhone app, the sheet never opens, and the same sweep finds Pro on
+     the web and Android. Seen red on df7bf4d6 and on 2294bc83 (the Offers row). */
+  { name: 'ios-no-pro',     cmd: ['node', 'test/ios-no-pro.test.js', 'url'] },
   /* Quiet hours chosen by the parent (founder, 27 Nov): the setting, the caution, what may still reach her,
      suggestions wait, medicine reminders come through. Seen red on 7058d033. */
   { name: 'quiet-hours',    cmd: ['node', 'test/quiet-hours.test.js', 'url'] },
