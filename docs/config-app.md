@@ -1,8 +1,8 @@
 # config/app: changing Cubby without a deploy
 
 One Firestore document, `config/app`, changes words, switches, the home order, the Pro sheet's words
-and one home card on every phone at once. No push, no 45-minute suite, no App Store review: phones
-read it on their next open. It is read-only to every client (firestore.rules, `match /config/{doc}`);
+and one home card on every phone at once. No push, no 45-minute suite, no App Store review: an open
+app reads it at once, the rest on their next open. It is read-only to every client (firestore.rules, `match /config/{doc}`);
 only the admin key writes it.
 
 The app validates every field with its own rules (`cubbyConfigClean` in `app/index.html`) and drops
@@ -79,16 +79,20 @@ put anything above the three answers, the quick log or a due dose.
 
 The iPhone app draws no config home card at all, whatever its action or words (Apple 3.1.1). It shows
 no Pro, and a list of words that sell Pro could never be finished, so this is a switch in code, like
-`PRO_SELLING`: config alone can never put anything on the iPhone home. Showing config cards there needs
-a release and a review. Android and the web draw the card as written. `node tools/config_app.js check`
-reads each build's own code and says what the iPhone app does with the card, for this checkout and for
-the live build. `set` stops while the live build would still draw it there (v409, the build before this
-switch, drew any card that did not open Pro), or when it cannot tell, and no flag writes past that:
-`--ahead` only writes ahead of a deploy. An iPhone keeps an older build for longer than one launch: the
-first launch after a deploy still runs the cached build, an app left open in the background keeps it until
-it is closed, and a card you write reaches open pages at once. So for a week after the no-card build goes
-live, write only cards that open Pro, which v409 already keeps off the iPhone. Today that window reaches
-TestFlight phones only; App Review always loads a fresh build.
+`PRO_SELLING`: `IPHONE_CONFIG_CARD` in `app/index.html` is false, and config alone can never put anything
+on the iPhone home. Turning it on needs a release and a review. Android and the web draw the card as
+written. `node tools/config_app.js check` reads the switch from each build, this checkout and the live
+one, and says what the iPhone app does with the card. `set` stops when the live build has the switch on,
+when it predates the switch (v409 draws any card that does not open Pro there), or when it cannot be read
+and the document has a card. No flag writes past that: `--ahead` only writes ahead of a deploy.
+
+An iPhone that ran an older build keeps it until the app has been opened twice since the deploy (the first
+open still serves the cached build), however long that takes, and a card you write reaches an open app at
+once. So a card that does not open Pro can still reach an iPhone that last ran v409. When to start writing
+such cards is the founder's call; until then, write only cards that open Pro, which v409 already keeps off
+the iPhone. A fresh install always loads the live build. Before rolling production back past the build
+with the switch, take any card that does not open Pro out of config/app: the older build would draw it on
+the iPhone, and `set` never runs on a rollback.
 
 ## Example: the Pro card for January
 
