@@ -74,6 +74,8 @@
   var blobOut = 0;           // blob writes issued and not yet settled
   var outboxSaved = false;   // an outbox for this page is in localStorage now (it is hidden or going away)
   var replayEv = null, replayHold = null; // a stored outbox read at boot, not yet put back by its first snapshot
+  var replayMat = null;      // ... and its health half (heldMat), not yet put back by her own listener (putBackMat)
+  var outboxBackNow = null;  // startSync's outboxBack: the stored copy goes once every half is back in memory
   var firstRunShown = false;
   var lastHhSig = null; // signature of the last-applied household doc (dedupes our own write echoes)
   /* The household `app` blob is ONE Firestore field holding babies, medicines, vaccines, illnesses
@@ -154,6 +156,16 @@
   var matOwner = null;    // uid we are currently listening to
   var matShared = {};     // category -> sharedWith[] (last seen, so a data write keeps consent)
   var knownMat = {};      // category -> sig of last-synced {data, sharedWith} (diffing)
+  /* NEVER WRITE HER HEALTH BEFORE THE SERVER HAS ANSWERED HER OWN READ. Each category doc is written whole,
+     from what this phone holds. A phone signing in holds nothing for it yet, or only the empty defaults
+     ensurePregFields fills in, and a phone used before is handed its saved copy first, which can be older
+     than the server (a weight or a care team saved on her other phone since). Writing either would replace
+     what the server holds. True once her own collection has been read FROM THE SERVER and folded in (or the
+     legacy move's server read has). Until then each fold keeps what she did on this phone on top of what it
+     folds (matSeen, keepMine), so a weight she logs in that moment is written once the server has answered.
+     test/mhealth-read-first-emulator.test.js holds that answer back and checks both. */
+  var matLoaded = false;
+  var matSeen = {};       // category -> a copy of the data this phone last folded while matLoaded was false
 
   /* ---------- pregnancy JOURNEY (owner-owned, Privacy Max, Item 7) ----------
      The journey (stage, dueDate, lmp, week, appts, kicks, contractions, birthPlan, bag,
@@ -168,6 +180,7 @@
   var PREG_META_KEYS = ['ownerUid', 'id']; // routing, not journey payload
   var pregUnsub = [];     // pregnancy-journey doc listeners
   var pregOwner = null;   // uid whose journey we are currently listening to
+  var pregBack = false;   // her own listener has had her journey from the server, not only her own write's echo
   var pregShared = [];    // sharedWith[] for the journey (last seen, so a data write keeps consent)
   var knownPregJourney = null; // sig of last-synced {data, sharedWith} (diffing)
   /* The preparation checklist gets its OWN last-synced signature, and it has to.
@@ -1284,14 +1297,14 @@
        (startSync). */
     if (!deletingAccount) window.__cubbyDeleting = false;
     householdSeen('');
-    unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null;
+    unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null; replayMat = null; outboxBackNow = null;
     unsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
     matOwner = null; matShared = {}; knownMat = {};
-    pregOwner = null; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
+    pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
     pregPhotoOtherOwner = null; circlePhotoIds = {}; pregBytesMigrating = false;
@@ -2102,6 +2115,68 @@
     knownMat[cat] = stableStringify([own, matShared[cat]]); // don't immediately re-write what we just received
     if (!state.pregnancy) state.pregnancy = {};
     Object.keys(own).forEach(function (k) { state.pregnancy[k] = own[k]; });
+    return own;
+  }
+  /* Her own read, before the server has answered it (matLoaded). The doc folds in through applyMatDoc like
+     every other, its ingest check first; then what she did on this phone since the copy it last folded
+     goes back on top, and the first write once the server answers sends it. applyMatDoc stays the one way
+     a snapshot reaches state: this only chooses between what it let in and what this phone already held. */
+  function applyHeldMatDoc(cat, d) {
+    var mine = Object.assign({}, state.pregnancy);
+    var own = applyMatDoc(cat, d);
+    if (!own) return;
+    var seen = matSeen[cat] || {};
+    Object.keys(own).forEach(function (k) { state.pregnancy[k] = keepMine(mine[k], seen[k], own[k]); });
+    matSeen[cat] = JSON.parse(JSON.stringify(own));
+  }
+  /* One field of her record: `remote` as a snapshot brings it, with what she did on this phone since `base`
+     (the copy it last folded; none on a phone that has folded nothing yet) kept on top. Lists of entries
+     with ids (every list in MAT_CATS) merge entry by entry: an entry she added stays; one she changed or
+     deleted here stays that way unless the server changed it too; everything else is the server's. Any
+     other field is hers only if she changed it and the server did not. */
+  function keepMine(local, base, remote) {
+    var S = stableStringify;
+    if (local === undefined || S(local) === S(base)) return remote;  // nothing of hers since: the server's
+    var withIds = function (a) { return Array.isArray(a) && a.every(function (e) { return e && typeof e === 'object' && e.id != null; }); };
+    if (!withIds(local) || !withIds(remote)) return S(remote) === S(base) ? local : remote;
+    var byId = function (a) { var m = {}; (a || []).forEach(function (e) { m[e.id] = e; }); return m; };
+    var L = byId(local), B = byId(withIds(base) ? base : []), out = [], taken = {};
+    remote.forEach(function (r) {
+      var b = B[r.id];
+      taken[r.id] = true;
+      if (b && S(r) === S(b)) { if (L[r.id]) out.push(L[r.id]); }   // the server's is the one this phone had: hers wins (kept, changed, or deleted)
+      else out.push(r);                                                 // new or changed on the server
+    });
+    local.forEach(function (l) { if (!B[l.id] && !taken[l.id]) out.push(l); }); // added on this phone
+    return out;
+  }
+  /* What she does here before her own read is answered is owed to the server like an unsent entry, and her
+     write waits for that answer: with no connection that can be a while, and once she has a family nothing
+     else of hers is saved on this phone. So it rides the outbox (buildOutbox) as `mat`, beside the copy it was
+     done on top of (matSeen): saved when the page hides, replayed to her alone at her next start, dropped at
+     sign-out. heldMat is that part; putBackMat hands a replayed one to her listener's first fold to keep. */
+  function heldMat() {
+    if (replayMat) return replayMat; // read at boot and not put back yet: carried over as it was
+    var uid = syncUid, p = state.pregnancy, mine = {}, any = false; // syncUid: a sign-out from elsewhere saves after auth has gone
+    if (matLoaded || !uid || !p || p.ownerUid !== uid) return null;
+    Object.keys(MAT_CATS).forEach(function (cat) {
+      var seen = matSeen[cat] || {};
+      MAT_CATS[cat].forEach(function (k) {
+        if (p[k] !== undefined && stableStringify(p[k]) !== stableStringify(seen[k])) { mine[k] = p[k]; any = true; }
+      });
+    });
+    return any ? { seen: matSeen, mine: mine } : null;
+  }
+  // Back into state through the ingest check a snapshot gets. `seen` is only ever compared against (keepMine).
+  function putBackMat() {
+    var rec = replayMat;
+    replayMat = null;
+    if (rec && typeof rec === 'object' && state.pregnancy) {
+      var I = ing(), mine = ('mat' in I ? I : PASS).mat(rec.mine || {});
+      MAT_PRIVATE_KEYS.forEach(function (k) { if (mine[k] !== undefined) state.pregnancy[k] = mine[k]; });
+      matSeen = (rec.seen && typeof rec.seen === 'object') ? rec.seen : {};
+    }
+    if (outboxBackNow) outboxBackNow();
   }
   // Listen to the owner's category docs we're permitted to read (own collection, or specific shared docs).
   function ensureMaternalListeners(uidNow) {
@@ -2110,17 +2185,35 @@
     if (!owner || owner === 'local') return;     // no real owner yet
     if (owner === matOwner) return;              // already listening for this owner
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
-    matUnsub = []; matShared = {}; knownMat = {};
+    matUnsub = []; matShared = {}; knownMat = {}; matLoaded = false; matSeen = {};
     matOwner = owner;
     var base = hhRef.collection('mhealth').doc(owner).collection('cat');
     if (owner === uidNow) {
-      // The owner reads her whole category collection.
-      matUnsub.push(base.onSnapshot(function (snap) {
+      /* The owner reads her whole category collection. Metadata changes are asked for so the moment the
+         server answers is seen even when it brings nothing new (a saved copy that was already current). */
+      var ref = hhRef;
+      if (replayMat) putBackMat();
+      matUnsub.push(base.onSnapshot({ includeMetadataChanges: true }, function (snap) {
+        if (matLoaded && !snap.docChanges().length) return; // a write of ours settling: nothing new to fold
+        var held = !matLoaded, fromServer = !(snap.metadata && snap.metadata.fromCache);
         applyingRemote = true;
-        snap.forEach(function (doc) { applyMatDoc(doc.id, doc.data()); });
+        snap.forEach(function (doc) { (held ? applyHeldMatDoc : applyMatDoc)(doc.id, doc.data()); });
         applyingRemote = false;
+        var first = held && fromServer;
+        if (first) { matLoaded = true; matSeen = {}; ensureMaternalListeners._retryMs = 0; }
         if (booted) rerender();
-      }, function (e) { console.warn('mhealth own listen', e); }));
+        if (first) syncMaternal(uidNow); // what she did here before the server answered goes now, on top of its answer
+      }, function (e) {
+        console.warn('mhealth own listen', e && e.code);
+        /* A failed listen never answers, and nothing of hers is written until one does: listen again on a
+           backoff (5 s, doubling, 5 min at most), or one refused listen would hold her health back all session. */
+        if (matOwner !== uidNow || hhRef !== ref) return;
+        matOwner = null;
+        var wait = ensureMaternalListeners._retryMs = Math.min((ensureMaternalListeners._retryMs || 2500) * 2, 300000);
+        setTimeout(function () {
+          if (hhRef === ref && matOwner === null && auth.currentUser && auth.currentUser.uid === uidNow) ensureMaternalListeners(uidNow);
+        }, wait);
+      }));
     } else {
       // A non-owner: try each shareable category; ones not shared with us fail permission and are ignored.
       Object.keys(MAT_CATS).forEach(function (cat) {
@@ -2137,6 +2230,7 @@
   async function syncMaternal(uidNow) {
     var p = state.pregnancy;
     if (!hhRef || !p || !p.ownerUid || p.ownerUid !== uidNow) return; // only the owner writes her own health
+    if (!matLoaded || matOwner !== uidNow) return; // her own read has not landed: see matLoaded (and heldMat)
     var base = hhRef.collection('mhealth').doc(uidNow).collection('cat');
     var writes = [];
     Object.keys(MAT_CATS).forEach(function (cat) {
@@ -2210,7 +2304,7 @@
   function clearPregJourneyState() {
     state.pregnancy = null;
     preconDenied = false; knownPrecon = null; // a refusal belongs to one journey; the next one starts unjudged
-    matOwner = null; matShared = {}; knownMat = {};
+    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matSeen = {};
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} }); matUnsub = [];
     ensureOtherPregPhotoListener(null); // and stop rendering byte we may no longer see
   }
@@ -2302,14 +2396,23 @@
   // a non-owner tries each member's doc (ones not shared with us fail permission and are ignored).
   function ensurePregListeners(uidNow) {
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
-    pregUnsub = []; pregOwner = null; pregShared = []; knownPregJourney = null; knownPrecon = null;
+    pregUnsub = []; pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null;
     if (!hhRef || !uidNow) return;
     var base = hhRef.collection('pregnancy');
     // The owner (or whoever holds her own doc) reads her own journey.
     pregUnsub.push(base.doc(uidNow).onSnapshot(function (doc) {
       applyingRemote = true;
-      if (doc.exists) { pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow); }
-      else if (pregOwner === uidNow) { pregOwner = null; clearPregJourneyState(); }
+      if (doc.exists) {
+        if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregBack = true; // the server's copy, not the echo of her own write
+        pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);
+      } else {
+        /* Gone. Taken from this phone only if the server had shown it her journey. One she has just written
+           here, that has not come back yet, stays: the Firestore emulator can report it gone when another
+           write's answer overtakes hers (preg-tick-race and loss-archive, red in CI; main too under 400 ms of
+           latency), and on the real server that can only be her write being refused. */
+        if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }
+        pregBack = false;
+      }
       applyingRemote = false;
       maybeMigratePregPhotoBytes(); // my journey metadata just (re)arrived: relocate any circle-visible bytes
       if (booted) rerender();
@@ -2528,6 +2631,7 @@
       if (snaps[0].exists) applyPregJourney(uidNow, snaps[0].data());
       cats.forEach(function (c, i) { if (snaps[i + 1].exists) applyMatDoc(c, snaps[i + 1].data()); });
       applyingRemote = false;
+      matLoaded = true; // every category was just read from the server and folded in (see matLoaded)
       // Then the legacy copy fills only what is still missing.
       p = state.pregnancy;
       Object.keys(legacy).forEach(function (k) { if (p[k] === undefined) p[k] = legacy[k]; });
@@ -3354,8 +3458,10 @@
     // it belongs to; the stored copy goes once both are back in memory, where the next hide saves them again.
     var outbox = readOutbox(user.uid, hid);
     replayEv = (outbox && outbox.events) || null; replayHold = (outbox && outbox.blob) || null;
+    replayMat = (outbox && outbox.mat && typeof outbox.mat === 'object') ? outbox.mat : null;
     if (replayHold && !Object.keys(replayHold).length) replayHold = null;
-    function outboxBack() { if (outbox && !replayEv && !replayHold && hhHydrated) { outbox = null; dropOutbox(user.uid, hid); } }
+    function outboxBack() { if (outbox && !replayEv && !replayHold && !replayMat && hhHydrated) { outbox = null; dropOutbox(user.uid, hid); } }
+    outboxBackNow = outboxBack;
 
     var attached = hhRef; // this call's family: a fresh reference every time, even for the same family
     function maybeBoot(force) {
@@ -3914,7 +4020,8 @@
     // Read at boot and not put back yet (its first snapshot has not come): carried over as it was.
     if (replayEv) Object.keys(replayEv).forEach(function (id) { if (!events[id]) { events[id] = replayEv[id]; any = true; } });
     if (replayHold) Object.keys(replayHold).forEach(function (k) { if (!blob[k]) { blob[k] = replayHold[k]; any = true; } });
-    return any ? { v: 1, at: Date.now(), events: events, blob: blob } : null;
+    var mat = heldMat(); // her health edits waiting on her own read (see matLoaded)
+    return (any || mat) ? { v: 1, at: Date.now(), events: events, blob: blob, mat: mat } : null;
   }
   function saveOutbox() {
     var u = auth.currentUser;
@@ -4014,6 +4121,7 @@
     if (cat === 'mood' || !MAT_CATS[cat]) return false;
     var owned = p.ownerUid && p.ownerUid !== 'local';
     if (owned && p.ownerUid !== u.uid) return false;        // someone else owns it
+    if (owned && !matLoaded) return false;                  // her record has not loaded: this whole write would replace it
     if (!owned && window.LL.role !== 'owner') return false; // unassigned: only the household owner may claim
     if (!owned) p.ownerUid = u.uid;                          // claim (household owner only)
     matShared[cat] = (uids || []).slice();
