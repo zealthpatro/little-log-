@@ -135,7 +135,7 @@ const CLAIMS = { u: 'uid123', h: 'hhABC', m: 'med9', b: 'baby1', mn: 'Calpol', d
        src.includes("if (r.status === 409 || /ALREADY_EXISTS/.test(txt)) return json({ ok: true, already: true });"));
     ok('every rejection returns the same message', src.includes("return json({ error: 'bad_ticket' }, 401);"));
     ok('a ticket is minted only for a real per-medicine reminder, never a feed, pump or visit nudge', src.includes('const ticket = isCrit && msg.medId ? await mintDoseTicket'));
-    ok('the digest therefore carries no category and no button', src.includes('} : {}) })'));
+    ok('the digest therefore carries no category and no button', src.includes('} : {}));\n          if (res.dead) mute.add(tk);'));
 
     const sw = fs.readFileSync(path.join(__dirname, '..', 'app', 'sw.js'), 'utf8');
     ok('the web button appears only when a ticket came with the push', sw.includes("if (d.nonce) opts.actions = [{ action: 'dose', title: 'Log it' }];"));

@@ -1795,6 +1795,96 @@ async function pushGate(base, token, hid, uid) {
   if (f.deleteAfter) return 'no';
   return _isCarer(f, uid) ? 'member' : 'no';
 }
+/* ---- One phone, one listener: a push token delivers only for its LATEST holder -------------------
+   An FCM token names a phone (an app install), not a person. When Ann signs out and Bea signs in on
+   the same phone, the app stores the same token under Bea, and Ann's copy stays in her own user doc,
+   where nobody else may delete it. Without this, Ann's medicine reminders (her child's medicine names)
+   kept landing on Bea's lock screen. So before any send, ask who else holds the token: one structured
+   query on users where push.tokens.`<token>`.at > 0 (the automatic single-field index serves it; the
+   segment is backtick-quoted because a token carries ':' '-' '_'), at most 10, once per token per tick.
+   The owner is the holder with the newest `at`. An `at` more than TOKEN_SKEW_MS ahead of our clock is
+   ignored when choosing, because users/{uid} is its owner's to write and a forged far-future stamp
+   must not take a phone over. Canary, fail closed: the asking user's own doc must come back. If it does
+   not, or the query fails, we cannot tell whose phone it is, so nothing goes to that token this tick.
+   Subrequests: one query per distinct token per tick, one documents:commit per user with a key to drop.
+   Tokens are logged only as tokHash (sha256, first 12 hex). */
+const TOKEN_SKEW_MS = 5 * 60000;
+const tokHash = (tk) => sha256hex(String(tk)).then((h) => h.slice(0, 12));
+const _fpQuote = (seg) => '`' + String(seg).replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`';
+function _tokAt(fields, tk) {
+  const push = fields && fields.push && fields.push.mapValue && fields.push.mapValue.fields;
+  const map = push && push.tokens && push.tokens.mapValue && push.tokens.mapValue.fields;
+  if (!map || !Object.prototype.hasOwnProperty.call(map, tk)) return null;
+  const e = map[tk] && map[tk].mapValue && map[tk].mapValue.fields;
+  return _fsNum(e && e.at);
+}
+/* [{uid, at}] for every user holding `tk`, or null when Firestore did not answer. The body of a failed
+   query is not logged: it can echo the field path, and the field path is the raw token. */
+async function tokenHolders(base, token, tk) {
+  const fieldPath = 'push.tokens.' + _fpQuote(tk) + '.at';
+  const sq = { from: [{ collectionId: 'users' }],
+    where: { fieldFilter: { field: { fieldPath }, op: 'GREATER_THAN', value: { integerValue: '0' } } },
+    select: { fields: [{ fieldPath }] }, limit: 10 };
+  try {
+    const r = await fetch(base + ':runQuery', { method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ structuredQuery: sq }) });
+    if (!r.ok) { console.error('push_owner_query_fail', await tokHash(tk), r.status); return null; }
+    const j = await r.json().catch(() => null);
+    if (!Array.isArray(j)) return null;
+    return j.map((e) => e && e.document).filter(Boolean)
+      .map((d) => ({ uid: String(d.name || '').split('/documents/users/')[1] || '', at: _tokAt(d.fields, tk) }))
+      .filter((h) => h.uid && h.at > 0);
+  } catch (e) { console.error('push_owner_query_fail', await tokHash(tk), 0); return null; }
+}
+/* 'mine' send | 'other' a newer holder has this phone: send nothing, drop our copy | 'unsure' send nothing. */
+async function tokenOwner(base, token, cache, tk, uid, now) {
+  if (!cache.has(tk)) cache.set(tk, tokenHolders(base, token, tk));
+  const holders = await cache.get(tk);
+  const mine = holders && holders.find((h) => h.uid === uid);
+  if (!mine) { console.error('push_token_unsure', await tokHash(tk)); return 'unsure'; }
+  const fair = holders.filter((h) => h.at <= now + TOKEN_SKEW_MS);
+  const newest = fair.reduce((m, h) => Math.max(m, h.at), 0);
+  if (!fair.length || (fair.includes(mine) && mine.at === newest)) return 'mine';
+  console.log('push_token_moved', await tokHash(tk));
+  return 'other';
+}
+/* Delete only these keys of this user's push.tokens: an updateMask naming each key, an empty body, and
+   the version we read as a precondition in the commit body, so a token she stored again since is kept. */
+async function dropTokenKeys(base, token, name, updateTime, keys) {
+  const hs = await Promise.all(keys.map(tokHash));
+  try {
+    const r = await fetch(base + ':commit', { method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ writes: [{ update: { name, fields: {} },
+        updateMask: { fieldPaths: keys.map((k) => 'push.tokens.' + _fpQuote(k)) },
+        currentDocument: updateTime ? { updateTime } : { exists: true } }] }) });
+    console[r.ok ? 'log' : 'error'](r.ok ? 'push_token_drop' : 'push_token_drop_fail', r.status, hs.join(','));
+  } catch (e) { console.error('push_token_drop_fail', 0, hs.join(',')); }
+}
+/* A token is dead only when FCM says so in its own words: UNREGISTERED, or INVALID_ARGUMENT naming
+   message.token. Never on an HTTP status alone, and never for 403, QUOTA_EXCEEDED, INTERNAL or a bad
+   payload: those say nothing about the phone, and a pruned token is a parent who silently hears nothing. */
+function fcmTokenDead(body) {
+  const err = body && body.error;
+  const det = (err && Array.isArray(err.details)) ? err.details : [];
+  const fe = det.find((x) => x && typeof x.errorCode === 'string');
+  const code = fe ? fe.errorCode : '';
+  if (code === 'UNREGISTERED') return true;
+  if (code !== 'INVALID_ARGUMENT' && !(err && err.status === 'INVALID_ARGUMENT')) return false;
+  return det.some((x) => x && Array.isArray(x.fieldViolations) && x.fieldViolations.some((v) => v && v.field === 'message.token'));
+}
+async function fcmSend(token, message) {
+  let r;
+  try {
+    r = await fetch('https://fcm.googleapis.com/v1/projects/' + FS_PROJECT + '/messages:send', {
+      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ message }) });
+  } catch (e) { console.error('push_fcm_fail', await tokHash(message.token), (e && e.message) || String(e)); return { ok: false, dead: false }; }
+  if (r.ok) return { ok: true, dead: false };
+  const dead = fcmTokenDead(await r.json().catch(() => null));
+  console.error('push_fcm_refused', await tokHash(message.token), r.status, dead ? 'dead' : '');
+  return { ok: false, dead };
+}
 /* Values as the app wrote them. A dose may be "5" or 2.5, hours may be 6 or "6". */
 function _fsScalar(v) {
   if (!v) return '';
@@ -1876,7 +1966,7 @@ function campaignConsent(push, cat) {
   return !!(chosen && chosen.feature && chosen.feature.booleanValue === true);
 }
 
-async function deliverCampaign(base, token, now, camp, uid, userFields) {
+async function deliverCampaign(base, token, now, camp, uid, userFields, owners, doc) {
   const push = userFields && userFields.push && userFields.push.mapValue && userFields.push.mapValue.fields;
   if (!push || !(push.enabled && push.enabled.booleanValue)) return 'off';
   const tokensMap = push.tokens && push.tokens.mapValue && push.tokens.mapValue.fields;
@@ -1918,15 +2008,19 @@ async function deliverCampaign(base, token, now, camp, uid, userFields) {
   if (limit != null && used >= limit) return 'capped';
 
   let anyOk = false;
+  const mute = [];
   for (const tk of tokens) {
-    const ok = await fetch('https://fcm.googleapis.com/v1/projects/' + FS_PROJECT + '/messages:send', {
-      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify({ message: { token: tk, notification: { title: camp.title, body: camp.body },
-        data: { tag: 'camp-' + camp.id, cat: camp.cat, url: camp.url || '' },
-        webpush: { fcmOptions: { link: camp.url || 'https://little-cubby.com/app/' } } } })
-    }).then(r => r.ok).catch(() => false);
-    if (ok) anyOk = true;
+    // Only the phone's latest holder hears it (tokenOwner); a dead token or one handed on is dropped.
+    const who = await tokenOwner(base, token, owners || new Map(), tk, uid, now);
+    if (who === 'other') { mute.push(tk); continue; }
+    if (who !== 'mine') continue;
+    const r = await fcmSend(token, { token: tk, notification: { title: camp.title, body: camp.body },
+      data: { tag: 'camp-' + camp.id, cat: camp.cat, url: camp.url || '' },
+      webpush: { fcmOptions: { link: camp.url || 'https://little-cubby.com/app/' } } });
+    if (r.dead) mute.push(tk);
+    if (r.ok) anyOk = true;
   }
+  if (mute.length && doc && doc.name) await dropTokenKeys(base, token, doc.name, doc.updateTime, mute);
   if (!anyOk) return 'failed';   // cap NOT consumed, no send recorded: the next tick tries again
 
   /* Count only after a real delivery. A crash between the send and this write can let one extra
@@ -1949,7 +2043,7 @@ async function deliverCampaign(base, token, now, camp, uid, userFields) {
 
 /* Fan a campaign out across users, resuming from a cursor so a run that hits the Worker's time limit
    continues on the next tick rather than starting over (and re-reading everyone it already did). */
-async function sendCampaigns(env, base, token, now) {
+async function sendCampaigns(env, base, token, now, owners) {
   const list = await fsGet(base, token, '/campaigns?pageSize=20');
   const docs = (list && list.documents) || [];
   for (const c of docs) {
@@ -1975,7 +2069,7 @@ async function sendCampaigns(env, base, token, now) {
       for (const u of users) {
         const uid = u.name.split('/documents/users/')[1];
         try {
-          const why = await deliverCampaign(base, token, now, camp, uid, u.fields || {});
+          const why = await deliverCampaign(base, token, now, camp, uid, u.fields || {}, owners, u);
           if (stats[why] != null) stats[why]++;
         } catch (e) { stats.failed++; console.error('camp_user_fail', (e && e.message) || String(e)); }
         processed++;
@@ -2100,6 +2194,9 @@ async function sendPushReminders(env){
   /* refused = entries held back because the uid is not an owner or caregiver of the household it names.
      Logged, never put in the /api/health summary: that endpoint is public. */
   let sent = 0, userErrors = 0, failed = 0, dropped = 0, refused = 0;
+  /* Who holds each token, asked once per token per tick and shared with the campaigns below (tokenOwner).
+     owners.size is how many subrequests that cost, and push_run logs it. */
+  const owners = new Map();
   await backfillPushNextAt(env, base, token);
   // Only the users with something actually due. `push.nextAt` is the earliest unsent fire time,
   // written by the client alongside push.due and kept honest below. Users who have never enabled
@@ -2194,6 +2291,7 @@ async function sendPushReminders(env){
       const plan = pushPlan(entries, prefs, now, hourNow, recent, id, sentUpTo);
 
       let maxAt = sentUpTo, stuck = false;
+      const mute = new Set();   // keys of this user's push.tokens to drop: handed on to a newer holder, or dead
       for (const msg of plan) {
         if (msg.drop) { dropped++; if (!stuck) maxAt = msg.at; continue; }
         /* Every entry here is about this family (medicines, a baby's feeds, a vaccine visit), so nothing
@@ -2213,11 +2311,15 @@ async function sendPushReminders(env){
           u: id, h: hid, m: msg.medId, b: msg.babyId || '', mn: msg.medName || '',
           d: msg.dose || '', n: msg.unit || '', t: msg.due || msg.at, i: msg.iv || 0
         }) : '';
-        let anyOk = false;
+        let anyOk = false, unsure = false, away = 0;
         for (const tk of tokens) {
-          const fcmOk = await fetch('https://fcm.googleapis.com/v1/projects/' + FS_PROJECT + '/messages:send', {
-            method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-            body: JSON.stringify({ message: Object.assign({
+          /* Only the phone's latest holder hears this family's reminders (tokenOwner, cached per tick).
+             Handed on: nothing sent, our copy dropped. Could not tell: nothing sent, cursor held below. */
+          const who = await tokenOwner(base, token, owners, tk, id, now);
+          if (who === 'other') { mute.add(tk); away++; continue; }
+          if (who !== 'mine') { unsure = true; continue; }
+          if (mute.has(tk)) continue;   // FCM called it dead earlier this tick
+          const res = await fcmSend(token, Object.assign({
               token: tk,
               notification: { title: msg.title, body: msg.body },
               // FCM v1 requires every data value to be a string.
@@ -2231,10 +2333,14 @@ async function sendPushReminders(env){
                  so a retry replaces rather than stacks. */
               apns: { headers: { 'apns-priority': '10', 'apns-collapse-id': msg.tag },
                       payload: { aps: { category: 'CUBBY_DOSE', 'interruption-level': 'time-sensitive' } } }
-            } : {}) })
-          }).then(r => r.ok).catch(e => { console.error('push_fcm_fail', (e && e.message) || String(e)); return false; });
-          if (fcmOk) { anyOk = true; sent++; }
+            } : {}));
+          if (res.dead) mute.add(tk);
+          if (res.ok) { anyOk = true; sent++; }
         }
+        // Could not tell whose phone a token is on: a failure, and the cursor holds, as for pushGate's 'error'.
+        if (unsure) { failed++; stuck = true; continue; }
+        // Every token now belongs to someone else: nowhere left to send it, so it is done with, a drop.
+        if (!anyOk && away === tokens.length) { dropped++; if (!stuck) maxAt = msg.at; continue; }
         if (anyOk) { if (!stuck) maxAt = msg.at; }
         // Freeze the cursor at the first undelivered message so the next tick retries from exactly
         // here. Later messages are still attempted (a single bad payload must not block the queue
@@ -2242,6 +2348,8 @@ async function sendPushReminders(env){
         // repeat in the OS notification centre rather than stacking a second one.
         else { failed++; stuck = true; }
       }
+      // Before the cursor PATCH below, which would move the updateTime this precondition names.
+      if (mute.size) await dropTokenKeys(base, token, d.name, d.updateTime, [...mute]);
       // Advance the send cursor and the query key together. nextAt = the earliest fire time still
       // unsent, and it is CLEARED rather than nulled when nothing is left, so the doc drops out of
       // the single-field index entirely instead of merely failing to match (test/push-query.test.js).
@@ -2260,11 +2368,11 @@ async function sendPushReminders(env){
       }
     } catch (e) { userErrors++; console.error('push_user_fail', (e && e.message) || String(e)); }
   }
-  console.log('push_run', JSON.stringify({ due: docs.length, sent, failed, dropped, refused, userErrors, queryError }));
+  console.log('push_run', JSON.stringify({ due: docs.length, sent, failed, dropped, refused, userErrors, queryError, ownerQueries: owners.size }));
   /* Campaigns run AFTER the critical queue, on the same tick and the same token. Ordering is the
      point: a dose reminder must never wait behind a marketing fan-out. Isolated so a broken campaign
      cannot take the medicine path down with it. */
-  try { await sendCampaigns(env, base, token, now); }
+  try { await sendCampaigns(env, base, token, now, owners); }
   catch (e) { console.error('campaign_cron_fail', (e && e.message) || String(e)); }
 
   await recordCronRun(env, queryError ? { due: docs.length, sent, failed, dropped, userErrors, queryError, fallback: 'scan' }

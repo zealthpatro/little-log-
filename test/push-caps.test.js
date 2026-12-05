@@ -204,7 +204,7 @@ const camp = (cat, id, over) => Object.assign({ id: id || (cat + '1'), cat, titl
     ok('Pro is read from the household, not the user', src.includes("'/households/' + encodeURIComponent(hid)"));
     ok('marketing excludes Pro by policy, not by an operator toggle', src.includes("cat === 'marketing' ? true :"));
     // the CALL, not the definition: indexOf found `async function sendCampaigns(...)` at the top
-    ok('campaigns run after the critical queue', src.indexOf('await sendCampaigns(env, base, token, now);') > src.indexOf('push_run'));
+    ok('campaigns run after the critical queue', src.indexOf('await sendCampaigns(env, base, token, now, owners);') > src.indexOf('push_run'));
     ok('a broken campaign cannot take the medicine path down', src.includes("catch (e) { console.error('campaign_cron_fail'"));
     ok('critical respects an explicit opt-out only', src.includes("allowF.critical.booleanValue === false"));
 

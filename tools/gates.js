@@ -495,6 +495,7 @@ const EMU_GATES = [
   { name: 'dose-emu',     emu: 'node dose-slot-emulator.test.js' },       // "Log it": the real create, repeat and earlier-dose query
   { name: 'purge-erase-emu', emu: 'node purge-erase-emulator.test.js' },   // mhealth, pregnancy photos and memberEmails really go
   { name: 'feedback-purge-emu', emu: 'node feedback-purge-emulator.test.js' }, // her notes go by commit, and her hubs inside 50 subrequests
+  { name: 'push-token-owner-emu', emu: 'node push-token-owner-emulator.test.js --self-test' }, // a shared phone's token hears only its latest holder; dead tokens pruned on FCM's word
   { name: 'invite-consent', self: ['node', 'test/invite-consent.test.js'] },  // a newcomer is asked before joining
   { name: 'invite-cleanup', self: ['node', 'test/invite-cleanup.test.js'] },  // the one-off cleanup closes every lingering way back in
   { name: 'ios-signin', self: ['node', 'test/ios-signin-code.test.js'] },       // the installed iOS app signs in by code, in its own container
