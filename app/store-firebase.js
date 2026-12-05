@@ -1270,7 +1270,9 @@
        being reachable (window.cubbyReleaseDevicePush, app/index.html). Bounded, so an offline phone still signs
        out: a write that has not landed in 3 s stays in HER mutation queue (Firestore keeps one per user, in
        IndexedDB here, enablePersistence) and is sent the next time she signs in on this phone, never under the
-       next account; until then the dropped registration is what stops delivery, because FCM refuses the token.
+       next account. Until then only dropping the device registration stops delivery, and offline that fails
+       too (FCM's deleteToken needs the network), so the drop stays owed on this device and is tried again on
+       'online' and at every launch; while it is owed her token is stored to no one.
        test/signout-push-token-emulator.test.js. */
     var me = auth.currentUser;
     if (me && typeof window.cubbyReleaseDevicePush === 'function') {
@@ -4164,8 +4166,9 @@
     } catch (e) {}
   }
   /* A sign-out this page did not ask for writes nothing to her users doc: here it is already deleted, and from
-     elsewhere auth has gone. This device still stops being reachable and its opt-in goes back to off
-     (window.cubbyReleaseDevicePush, app/index.html); her token's key stays in her map, and FCM refuses it. */
+     elsewhere auth has gone. This device still stops being reachable and its push setup goes back to a fresh
+     device's (window.cubbyReleaseDevicePush, app/index.html); her token's key stays in her map, so the dropped
+     registration is all that stops delivery, and it stays owed on this device until FCM has taken it. */
   function releaseDevicePushNoWrite() {
     try { if (typeof window.cubbyReleaseDevicePush === 'function') window.cubbyReleaseDevicePush(null).catch(function () {}); } catch (e) {}
   }

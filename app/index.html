@@ -8802,6 +8802,8 @@ var _pendingPushTok=null;
 const PUSH_TOKEN_KEY='cubby-push-token';   // the last token THIS device stored, device-scoped (see cubbyReleaseDevicePush)
 async function storePushToken(tok, explicit){
   if(!tok) return false;
+  // A token whose drop a sign-out still owes is the last account's, still live at FCM: never anyone's here.
+  if(pushOwed().toks.indexOf(tok)>=0){ window.cubbyRetryPushRelease(); return false; }
   const cfg=pushCfg();
   if(explicit) cfg.enabled=true;
   else if(!cfg.enabled) return false;   // silent refresh, and the parent hasn't opted in: store nothing
@@ -8832,6 +8834,8 @@ async function enablePush(){
   // Delivery is dead in prod (see REMINDERS_LIVE). Never request OS notification permission for a
   // channel that will never fire — the sheet already shows the honest "still in testing" state.
   if(!remindersLive()){ toast('Not switched on in the app yet 🤍'); openReminders(); return; }
+  // A drop the last sign-out still owes goes first: until it lands, FCM would hand back that account's token.
+  if(!(await window.cubbyRetryPushRelease())){ toast('Could not enable reminders'); return; }
   // The wrapper has no VAPID + service-worker path: permission and registration are native, and the
   // token comes back through onNativePushToken above.
   if(isNativeApp()){
@@ -8876,7 +8880,8 @@ function disablePush(){
       nextAt:firebase.firestore.FieldValue.delete()}},{merge:true}); }catch(e){}
     try{ if(window.firebase&&firebase.messaging&&firebase.messaging.isSupported&&firebase.messaging.isSupported()) firebase.messaging().deleteToken().catch(function(){}); }catch(e){}
   }
-  try{ if(window.cubbyDisableNativePush) window.cubbyDisableNativePush(); }catch(e){}
+  // It rejects when FCM cannot be reached (native-bridge.js); Off has already deleted the keys, which is what counts here.
+  try{ if(window.cubbyDisableNativePush) Promise.resolve(window.cubbyDisableNativePush()).catch(function(){}); }catch(e){}
   try{ localStorage.removeItem(PUSH_TOKEN_KEY); }catch(e){}
   persist(); openReminders(); toast('Reminders off');
 }
@@ -8886,45 +8891,115 @@ function disablePush(){
    reminders kept reaching this phone, onto the lock screen of whoever signs in here next.
    Called at every sign-out (store-firebase.js):
    - with her uid, while she is still signed in (Log out, LL.signOut): this device's own key leaves her map,
-     and only that key, so her other phones keep their reminders;
+     and only that key, so her other phones keep their reminders. The keys this device already knows are
+     deleted first, before anything waits on the network, so a stalled FCM call cannot hold the delete back
+     past LL.signOut's bound. Offline that write waits in HER Firestore queue, sent only at her next sign-in here;
    - with none, once auth has gone (a deletion that stopped at the login, a sign-out from elsewhere): nothing
-     can be written to her doc any more, so the backstop below is all there is.
-   Either way the device registration itself is dropped (web: FCM deleteToken, then the push subscription;
-   native: cubbyDisableNativePush), so FCM refuses that token whatever her map still says, and this device's
-   own opt-in goes back to off: left on, the next account's silent token refresh (storePushToken) was stored
-   to that account without it ever choosing reminders.
+     can be written to her doc any more.
+   Either way the device registration itself is dropped (native: cubbyDisableNativePush, FCM's deleteToken;
+   web: the push subscription, and FCM's deleteToken when its token is known), because until her key leaves
+   her map that is the only thing that stops delivery. Both need the network and neither queues itself, so
+   the drop is OWED (PUSH_OWED_KEY, device-scoped) until it lands: written before any step that can fail,
+   tried again on 'online' and at every launch, and while it is owed Reminders On waits on it and her token
+   is never stored to anyone (storePushToken). And this device's whole push setup goes back to a fresh
+   device's: left in place, the next account inherited her opt-in (its silent token refresh was stored
+   without it choosing reminders), her news consent and her feed times.
    Never throws. Resolves once every step has settled; LL.signOut bounds how long it waits. */
+const PUSH_OWED_KEY='cubby-push-release-owed';   // {toks:[...], native:bool, endpoint:string|null}
+function pushOwed(){
+  try{ const o=JSON.parse(localStorage.getItem(PUSH_OWED_KEY)||'null'); if(o&&typeof o==='object') return {toks:Array.isArray(o.toks)?o.toks.filter(function(t){ return typeof t==='string'&&t; }):[], native:o.native===true, endpoint:(typeof o.endpoint==='string'&&o.endpoint)||null}; }catch(e){}
+  return {toks:[], native:false, endpoint:null};
+}
+function setPushOwed(o){
+  try{ if(o.native||o.endpoint) localStorage.setItem(PUSH_OWED_KEY, JSON.stringify(o)); else localStorage.removeItem(PUSH_OWED_KEY); }catch(e){}
+}
+function owePush(more){
+  const o=pushOwed();
+  (more.toks||[]).forEach(function(t){ if(t&&o.toks.indexOf(t)<0) o.toks.push(t); });
+  if(more.native) o.native=true;
+  if(more.endpoint) o.endpoint=more.endpoint;
+  setPushOwed(o); return o;
+}
+function pushTimeout(p, ms){ return Promise.race([Promise.resolve(p), new Promise(function(_r,j){ setTimeout(function(){ j(new Error('timeout')); }, ms); })]); }
+/* One attempt at whatever this device still owes; resolves true once nothing is owed. One at a time, so a
+   release and an 'online' retry never race over the record. */
+let _pushOwedRun=Promise.resolve(true);
+window.cubbyRetryPushRelease=function(){
+  const run=_pushOwedRun.then(payPushOwed, payPushOwed);
+  _pushOwedRun=run.catch(function(){ return false; });
+  return _pushOwedRun;
+};
+async function payPushOwed(){
+  const o=pushOwed();
+  if(!o.native&&!o.endpoint){ setPushOwed(o); return true; }
+  let nativeDone=!o.native, webDone=!o.endpoint;
+  if(o.native){
+    // native-bridge.js: nulls the handed-over token, then Msg.deleteToken(), which rejects with no network.
+    if(typeof window.cubbyDisableNativePush==='function'){
+      try{ await pushTimeout(window.cubbyDisableNativePush(), 10000); nativeDone=true; }catch(e){}
+    }
+  }
+  if(o.endpoint){
+    try{
+      const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();
+      const sub=(reg&&reg.pushManager)?await reg.pushManager.getSubscription():null;
+      // Only HER subscription is owed; one this browser has since made for someone else is theirs.
+      if(!sub||sub.endpoint!==o.endpoint) webDone=true;
+      else { await pushTimeout(sub.unsubscribe(), 10000); webDone=!(await reg.pushManager.getSubscription()); }
+    }catch(e){}
+  }
+  // Re-read: a release may have added to the record while this attempt ran.
+  const now=pushOwed();
+  if(nativeDone) now.native=false;
+  if(webDone&&now.endpoint===o.endpoint) now.endpoint=null;
+  if(!now.native&&!now.endpoint) now.toks=[];
+  setPushOwed(now);
+  return !now.native&&!now.endpoint;
+}
+window.addEventListener('online', function(){ window.cubbyRetryPushRelease(); });
+// The next launch (native-bridge.js has defined its half by 'load'): a drop that never landed is tried again.
+window.addEventListener('load', function(){ setTimeout(function(){ try{ if(pushOwed().native||pushOwed().endpoint) window.cubbyRetryPushRelease(); }catch(e){} }, 0); });
 window.cubbyReleaseDevicePush=async function(uid){
-  const toks=[], add=function(t){ if(t&&typeof t==='string'&&toks.indexOf(t)<0) toks.push(t); };
+  const toks=[], add=function(t){ if(t&&typeof t==='string'&&toks.indexOf(t)<0){ toks.push(t); return true; } return false; };
   try{ add(localStorage.getItem(PUSH_TOKEN_KEY)); }catch(e){}
   add(window.__cubbyPushToken);                         // native: the token the wrapper handed over at launch
-  // The opt-in is this device's, and it goes first, before anything below waits on the network.
-  const c=state.settings&&state.settings.push; if(c) c.enabled=false;
+  // This device's push setup goes first, before anything below waits on the network: a fresh device's.
+  if(state.settings) state.settings.push={enabled:false,quietStart:21,quietEnd:7};
   _pendingPushTok=null;
   try{ localStorage.removeItem(PUSH_TOKEN_KEY); }catch(e){}
-  const msgOk=function(){ try{ return !!(window.firebase&&firebase.messaging&&firebase.messaging.isSupported&&firebase.messaging.isSupported()); }catch(e){ return false; } };
-  /* Web: the subscription this browser can be reached at. A token stored before this build was never
-     remembered, so ask FCM which one it is, but only where a subscription exists: with none there is nothing
-     to reach, and getToken would make one. getToken also hands the SDK the registration deleteToken needs
-     (without it deleteToken tries to register a worker that is not there, and drops nothing). */
-  let reg=null, sub=null, webTok=null;
-  if(!isNativeApp()){
-    try{ reg=await navigator.serviceWorker.getRegistration(); sub=(reg&&reg.pushManager)?await reg.pushManager.getSubscription():null; }catch(e){}
-    if(sub&&CUBBY_VAPID&&msgOk()){ try{ webTok=await firebase.messaging().getToken({vapidKey:CUBBY_VAPID, serviceWorkerRegistration:reg}); add(webTok); }catch(e){} }
-  }
-  const jobs=[], u=window.LL&&LL.auth&&LL.auth.currentUser;
-  if(uid&&u&&u.uid===uid&&LL.db&&toks.length){
-    // One key per token, FieldPath so a token's own characters are never read as a path.
-    const args=[]; toks.forEach(function(t){ args.push(new firebase.firestore.FieldPath('push','tokens',t), firebase.firestore.FieldValue.delete()); });
+  const jobs=[];
+  // One key per token, FieldPath so a token's own characters are never read as a path. Only while SHE is signed in.
+  const dropKeys=function(list){
+    const u=window.LL&&LL.auth&&LL.auth.currentUser;
+    if(!(uid&&u&&u.uid===uid&&LL.db&&list.length)) return;
+    const args=[]; list.forEach(function(t){ args.push(new firebase.firestore.FieldPath('push','tokens',t), firebase.firestore.FieldValue.delete()); });
     const ref=LL.db.collection('users').doc(uid);
     jobs.push(ref.update.apply(ref,args).catch(function(e){ console.warn('[cubby] could not drop this device’s push token', e&&(e.code||e.message)); }));
+  };
+  dropKeys(toks.slice());
+  // Native: owed whether or not a token is known here (a launch can be signed out before its token arrives).
+  const native=typeof window.cubbyDisableNativePush==='function';
+  if(native) owePush({toks:toks, native:true});
+  /* Web: the subscription this browser can be reached at is owed a drop. A token stored before this build was
+     never remembered, so ask FCM which one it is, but only where a subscription exists (with none, getToken
+     would make one) and never for long: past 7 days getToken goes to the network, with no timeout of its own.
+     getToken also hands the SDK the registration deleteToken needs. */
+  if(!isNativeApp()){
+    let reg=null, sub=null;
+    try{ reg=await navigator.serviceWorker.getRegistration(); sub=(reg&&reg.pushManager)?await reg.pushManager.getSubscription():null; }catch(e){}
+    if(sub){
+      owePush({toks:toks, endpoint:sub.endpoint||null});
+      const msgOk=function(){ try{ return !!(window.firebase&&firebase.messaging&&firebase.messaging.isSupported&&firebase.messaging.isSupported()); }catch(e){ return false; } };
+      if(CUBBY_VAPID&&msgOk()){
+        let webTok=null;
+        try{ webTok=await pushTimeout(firebase.messaging().getToken({vapidKey:CUBBY_VAPID, serviceWorkerRegistration:reg}), 1500); }catch(e){}
+        if(webTok&&add(webTok)){ owePush({toks:[webTok]}); dropKeys([webTok]); }
+        // FCM's half; its own unsubscribe comes after a network call, so the unsubscribe below does not wait on it.
+        if(webTok) jobs.push(Promise.resolve().then(function(){ return firebase.messaging().deleteToken(); }).catch(function(){}));
+      }
+    }
   }
-  if(sub) jobs.push((async function(){
-    try{ if(webTok&&msgOk()) await firebase.messaging().deleteToken(); }catch(e){}
-    // deleteToken asks FCM first and stops there offline; the subscription goes either way.
-    try{ const left=await reg.pushManager.getSubscription(); if(left) await left.unsubscribe(); }catch(e){}
-  })());
-  if(window.cubbyDisableNativePush) jobs.push(Promise.resolve().then(function(){ return window.cubbyDisableNativePush(); }).catch(function(){}));
+  jobs.push(window.cubbyRetryPushRelease());
   await Promise.all(jobs);
 };
 /* Reminder index: the client (which has the medicine logic) precomputes the next ~36h of fire-times
