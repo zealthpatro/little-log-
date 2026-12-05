@@ -38,7 +38,6 @@ object WCopy {
     val appSettingsGroup: Int get() = R.string.w_app_settings_group
     val appUnwellMarker: Int get() = R.string.w_app_unwell_marker
     val appWhoFor: Int get() = R.string.w_app_who_for
-    val appWhoForWhy: Int get() = R.string.w_app_who_for_why
     val buttonStartBoth: Int get() = R.string.w_button_start_both
     val buttonStartSleep: Int get() = R.string.w_button_start_sleep
     val buttonStopBoth: Int get() = R.string.w_button_stop_both
@@ -86,6 +85,9 @@ object WCopy {
     val momentYears: Int get() = R.string.w_moment_years
     val namesAnd: Int get() = R.string.w_names_and
     val sepDot: Int get() = R.string.w_sep_dot
+    val shortcutDiaper: Int get() = R.string.w_shortcut_diaper
+    val shortcutFeed: Int get() = R.string.w_shortcut_feed
+    val shortcutSleep: Int get() = R.string.w_shortcut_sleep
     val smallLastFeed: Int get() = R.string.w_small_last_feed
     val smallMomentMonth1: Int get() = R.string.w_small_moment_month1
     val smallMomentMonths: Int get() = R.string.w_small_moment_months
@@ -153,7 +155,6 @@ object WCopy {
         "app.settingsGroup" to R.string.w_app_settings_group,
         "app.unwellMarker" to R.string.w_app_unwell_marker,
         "app.whoFor" to R.string.w_app_who_for,
-        "app.whoForWhy" to R.string.w_app_who_for_why,
         "button.startBoth" to R.string.w_button_start_both,
         "button.startSleep" to R.string.w_button_start_sleep,
         "button.stopBoth" to R.string.w_button_stop_both,
@@ -201,6 +202,9 @@ object WCopy {
         "moment.years" to R.string.w_moment_years,
         "names.and" to R.string.w_names_and,
         "sep.dot" to R.string.w_sep_dot,
+        "shortcut.diaper" to R.string.w_shortcut_diaper,
+        "shortcut.feed" to R.string.w_shortcut_feed,
+        "shortcut.sleep" to R.string.w_shortcut_sleep,
         "small.lastFeed" to R.string.w_small_last_feed,
         "small.moment.month1" to R.string.w_small_moment_month1,
         "small.moment.months" to R.string.w_small_moment_months,
@@ -259,6 +263,7 @@ object WRules {
     const val byMax = 12L
     const val dayRuleMs = 72000000L
     const val futureStartMs = 300000L
+    const val glassWaitMs = 3000L
     const val healthReturnMs = 1209600000L
     const val lineMs = 900000L
     const val nameMax = 20L
@@ -268,7 +273,7 @@ object WRules {
     const val pullEveryMs = 3600000L
     const val pullMinMs = 600000L
     const val restampMs = 600000L
-    const val shortcutsMax = 4L
+    const val shortcutsMax = 3L
     const val staleMs = 21600000L
     const val twinsToleranceMs = 86400000L
     const val undoMs = 10000L
