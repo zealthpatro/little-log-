@@ -1,0 +1,174 @@
+/* Her family starts loading before anything else is asked of the network.
+ *
+ * Measured on gh/main 747bfdfe (Fast 3G, emulators): resolveHousehold read users/{uid} from the
+ * server, then invites/{email}, then invites/{email}/from, one after another and none with a timeout,
+ * before the household was subscribed. 949 -> 3396 ms warm and cold, all of it before her Cubby could
+ * paint, and a hung read meant a boot that never finished. Now the users doc comes from this phone's
+ * copy when it names her family (the server's is read alongside), and the offers from other families,
+ * which only stash something shown after boot, are looked up in the background.
+ *
+ * Judged on the real functions (lifted from app/store-firebase.js by name) with Firestore stubbed and
+ * every network read held open.
+ *
+ *   node test/household-first.test.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+let pass = 0, fail = 0;
+const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
+const STORE = fs.readFileSync(path.join(__dirname, '..', 'app', 'store-firebase.js'), 'utf8');
+function lift(src, name) {
+  const m = new RegExp('\\n\\s*(?:async\\s+)?function ' + name + '\\s*\\(').exec(src);
+  if (!m) return null;
+  let i = src.indexOf('{', m.index), depth = 0;
+  for (let j = i; j < src.length; j++) {
+    if (src[j] === '{') depth++;
+    else if (src[j] === '}' && --depth === 0) return src.slice(m.index, j + 1);
+  }
+  return null;
+}
+// resolveHousehold is the subject; the two helpers exist only once the change is in, so they are optional.
+const SRC = ['sameAccount', 'resolveHousehold', 'readUserDoc', 'lookForOffers'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
+ok('app/store-firebase.js has resolveHousehold', /function resolveHousehold/.test(SRC));
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+const within = (p, ms) => Promise.race([p.then((v) => ({ v })), new Promise((r) => setTimeout(() => r(null), ms))]);
+const held = () => { let open; const p = new Promise((r) => { open = r; }); p.open = open; return p; };
+const snap = (d) => ({ exists: !!d, data: () => Object.assign({}, d) });
+
+function phone(o) {
+  const server = held(), invites = held(), offers = held(), link = held();
+  const calls = { prompt: 0, reload: 0, preg: [], adopt: [] }, session = new Map(), shown = new Set();
+  const ctx = {
+    console: { warn() {}, log() {} }, Object, JSON, Promise,
+    window: { LL: { householdId: null }, cubbyAdoptRemindPrefs(sp) { calls.adopt.push(sp && sp.tag); } },
+    auth: { currentUser: { uid: 'olive' } },
+    document: { getElementById: (id) => (shown.has(id) ? {} : null) },
+    sessionStorage: { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => session.set(k, v) },
+    location: { reload() { calls.reload++; } },
+    db: { collection: (c) => ({ doc: (id) => ({
+      get: (opts) => {
+        if (c === 'users' && opts && opts.source === 'cache') return o.cached ? Promise.resolve(snap(o.cached)) : Promise.reject(new Error('not cached'));
+        if (c === 'users') return server;
+        return invites;
+      } }) }) },
+    readInviteOffers: () => offers, readInviteLink: () => link, joinToken: () => null,
+    applyPregArchive(uid, d) { calls.preg.push(d && d.pregnancyArchiveAt); },
+    maybePromptPendingInvite() { calls.prompt++; },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(SRC, ctx);
+  return { ctx, server, invites, offers, link, calls, shown };
+}
+const USER = { uid: 'olive', email: 'olive@example.test' };
+
+(async () => {
+  console.log('1. her phone knows her family; the network says nothing');
+  {
+    const P = phone({ cached: { householdId: 'H1', pregnancyArchiveAt: 5 } });
+    const r = await within(P.ctx.resolveHousehold(USER), 300);
+    ok('her family is known at once, without a single network answer', !!r && r.v === 'H1', r);
+    ok('the archive is applied from that same read, before the household starts', P.calls.preg[0] === 5, P.calls.preg);
+  }
+  console.log('2. offers from another family land after the boot');
+  {
+    const P = phone({ cached: { householdId: 'H1' } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    P.ctx.window.LL.householdId = 'H1';                         // startSync has run, the app is up
+    P.invites.open(snap(null)); P.offers.open([{ householdId: 'H2', invitedBy: 'u2' }]); await settle();
+    ok('the offer is stashed', !!P.ctx.window.LL.pendingInvite && P.ctx.window.LL.pendingInvite.householdId === 'H2', P.ctx.window.LL.pendingInvite);
+    ok('and put to her now, since the boot has already asked', P.calls.prompt === 1, P.calls.prompt);
+  }
+  console.log('3. the server names a different family');
+  {
+    const P = phone({ cached: { householdId: 'H1' } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    P.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9 })); await settle();
+    ok('the app opens again on it', P.calls.reload === 1, P.calls.reload);
+    ok('and the newer archive is applied', P.calls.preg.indexOf(9) >= 0, P.calls.preg);
+    const Q = phone({ cached: { householdId: 'H1' } });
+    Q.ctx.sessionStorage.setItem('cubby-hid-moved:olive', 'H9');
+    await within(Q.ctx.resolveHousehold(USER), 300);
+    Q.server.open(snap({ householdId: 'H9' })); await settle();
+    ok('but only once a session, so a stale copy can never loop', Q.calls.reload === 0, Q.calls.reload);
+  }
+  console.log('3b. the server names no family at all (pointer cleared, or the doc is gone)');
+  {
+    // Seen red on 91eda505: only a DIFFERENT family was corrected, so these booted the stale one for good.
+    for (const [name, doc] of [['householdId cleared', { householdId: null }], ['users doc gone', null]]) {
+      const P = phone({ cached: { householdId: 'H1' } });
+      await within(P.ctx.resolveHousehold(USER), 300);
+      P.server.open(doc ? snap(doc) : snap(null)); await settle();
+      ok(name + ': the app opens again on the server\'s answer', P.calls.reload === 1, P.calls.reload);
+      const Q = phone({ cached: { householdId: 'H1' } });
+      Q.ctx.sessionStorage.setItem('cubby-hid-moved:olive', 'none');
+      await within(Q.ctx.resolveHousehold(USER), 300);
+      Q.server.open(doc ? snap(doc) : snap(null)); await settle();
+      ok(name + ': once a session', Q.calls.reload === 0, Q.calls.reload);
+    }
+    // Offline, get() hands back this phone's own copy: that is no news, and must not reload.
+    const R = phone({ cached: { householdId: 'H1' } });
+    await within(R.ctx.resolveHousehold(USER), 300);
+    R.server.open(Object.assign(snap(null), { metadata: { fromCache: true } })); await settle();
+    ok('an answer from this phone\'s own copy (offline) is not the server\'s', R.calls.reload === 0, R.calls.reload);
+    const T = phone({ cached: { householdId: 'H1' } });
+    await within(T.ctx.resolveHousehold(USER), 300);
+    T.server.open(snap({ householdId: 'H1' })); await settle();
+    ok('and the same family from the server changes nothing', T.calls.reload === 0, T.calls.reload);
+  }
+  console.log('3c. her reminder choices ride the same read (main\'s cubbyAdoptRemindPrefs, kept through the rebase)');
+  {
+    const P = phone({ cached: { householdId: 'H1', push: { tag: 'copy' } } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    ok('the copy\'s reminder answer is offered at once', P.calls.adopt[0] === 'copy', P.calls.adopt);
+    P.server.open(snap({ householdId: 'H1', push: { tag: 'server' } })); await settle();
+    ok('and the server\'s answer when it lands', P.calls.adopt.indexOf('server') >= 0, P.calls.adopt);
+    const Q = phone({ cached: null });
+    const pr = Q.ctx.resolveHousehold(USER);
+    Q.server.open(snap({ householdId: 'H3', push: { tag: 'first' } })); await within(pr, 300);
+    ok('nothing on this phone: the server\'s answer is offered', Q.calls.adopt[0] === 'first', Q.calls.adopt);
+  }
+  console.log('3d. her slow server read lands after someone else signed in on this phone (review, 4 Dec)');
+  {
+    const P = phone({ cached: { householdId: 'H1', pregnancyArchiveAt: 5, push: { tag: 'olive-copy' } } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    const before = { preg: P.calls.preg.length, adopt: P.calls.adopt.length };
+    P.ctx.auth.currentUser = { uid: 'bea' };                     // Olive signed out, Bea signed in
+    P.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
+    ok('her newer archive is not applied to the next account', P.calls.preg.length === before.preg, P.calls.preg);
+    ok('nor her reminder choices', P.calls.adopt.length === before.adopt, P.calls.adopt);
+    ok('nor does it reload the next account\'s app', P.calls.reload === 0, P.calls.reload);
+    const Q = phone({ cached: { householdId: 'H1' } });
+    await within(Q.ctx.resolveHousehold(USER), 300);
+    Q.ctx.auth.currentUser = null;                               // signed out, nobody in yet
+    Q.server.open(snap({ householdId: 'H1', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
+    ok('signed out: nothing of it is used', Q.calls.preg.indexOf(9) < 0 && Q.calls.adopt.indexOf('olive-server') < 0, Q.calls);
+    // Nothing on this phone yet: the boot waits for the server, and the account can change meanwhile.
+    const N = phone({ cached: null });
+    const nr = N.ctx.resolveHousehold(USER);
+    N.ctx.auth.currentUser = { uid: 'bea' };
+    N.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } }));
+    const nv = await within(nr, 300);
+    ok('no copy here: her server answer is not used for the next account either', N.calls.preg.length === 0 && N.calls.adopt.length === 0 && !!nv && nv.v === null, { calls: N.calls, nv });
+  }
+  console.log('3e. she has just been told she was removed from the family');
+  {
+    const P = phone({ cached: { householdId: 'H1' } });
+    await within(P.ctx.resolveHousehold(USER), 300);
+    P.shown.add('ll-access-lost');
+    P.server.open(snap({ householdId: null })); await settle();
+    ok('the server\'s "no family" does not reload the note away', P.calls.reload === 0, P.calls.reload);
+  }
+  console.log('4. nothing on this phone yet: the server decides, as before');
+  {
+    const P = phone({ cached: null });
+    const pr = P.ctx.resolveHousehold(USER);
+    ok('it waits for the server', (await within(pr, 100)) === null);
+    P.server.open(snap({ householdId: 'H3' }));
+    const r = await within(pr, 300);
+    ok('and returns the family the server names', !!r && r.v === 'H3', r);
+  }
+  console.log('\n' + pass + ' passed, ' + fail + ' failed\nHOUSEHOLD-FIRST: ' + (fail ? 'FAIL' : 'PASS'));
+  process.exit(fail ? 1 : 0);
+})();

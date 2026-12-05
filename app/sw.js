@@ -42,6 +42,8 @@ const ASSETS = [
      belong to screens a parent reaches with a connection, and 250KB on every offline launch to
      decorate an empty Rituals tab is not a trade worth making. 22KB. */
   '/app/spot-art/offline_balloon.webp',
+  // The splash's face (app/index.html #cubbySplash): the first thing every launch paints, online or not.
+  '/app/splash-face.webp',
   '/icons/icon-192.png?v=09cba32f',
   '/icons/icon-512.png?v=09cba32f',
   '/icons/apple-touch-icon.png?v=09cba32f',
