@@ -16,5 +16,10 @@
   <p>Opening Cubby…</p>
   <p><a href="https://little-cubby.com/app/" style="color:#C97FA0;font-weight:700">Tap to continue</a></p>
 </div>
+<script>
+/* launchAutoHide is false (capacitor.config.json): the launch screen waits for the page to hide it. This
+   offline fallback is a page too, so it hides it as soon as it is on screen. */
+try { var P = window.Capacitor && window.Capacitor.Plugins; if (P && P.SplashScreen) P.SplashScreen.hide({ fadeOutDuration: 200 }); } catch (e) {}
+</script>
 </body>
 </html>

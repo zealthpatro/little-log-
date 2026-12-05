@@ -198,7 +198,9 @@ const seed = (now, push) => ({
   });
   ok('feeds and visits turned on elsewhere are on here too', jq.took === true && jq.feed === true && jq.visit === true && jq.qa === true, jq);
   ok('the account\'s gap is adopted, and a bad stored time is still refused', jq.gap === 210 && jq.times.length === 0, jq);
-  ok('medicine is never touched by this', jq.critical === true, jq);
+  // The account doc is the source of truth for medicine too: her opt-out made on another phone, or before a Log out
+  // put this device back to the default, is not switched back on here (test/signout-push-token-emulator.test.js P).
+  ok('medicine follows the account\'s own choice', jq.critical === false, jq);
   ok('a choice made on this device wins over the account\'s', jq.ownWins === false, jq);
 
   console.log('\nK. medicine keeps its place in the queue');

@@ -2,6 +2,7 @@
  *
  *   node tools/harness_check.js
  *   node tools/harness_check.js --self-test     also prove every line here can go red
+ *   node tools/harness_check.js --strict        an over-budget memory index fails instead of warning
  *
  * WHY. CLAUDE.md is context, not enforcement. The docs say to block an action regardless of what
  * Claude decides you use a PreToolUse hook, and that hooks in .claude/settings.json ship with the
@@ -17,7 +18,17 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const SELF_TEST = process.argv.includes('--self-test');
+const STRICT = process.argv.includes('--strict');
 const RULES_MAX_LINES = 120;
+/* Token budget (.claude/rules/ways-of-working.md): these load into every session before the first word. */
+const BUDGET = { claudemd: 4096, rule: 10240, memory: 8192 }; // rule was 9216 until main added the root-system section (10028 B, 4 Dec); trim before raising again
+function memoryIndex(root) {
+  /* Claude Code keys auto-memory by the MAIN checkout's path, so a worktree shares it. Absent on CI: skipped. */
+  let common = null;
+  try { common = path.resolve(root, require('child_process').execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()); } catch (e) { return null; }
+  const key = path.dirname(common).replace(/[^A-Za-z0-9]/g, '-');
+  return path.join(require('os').homedir(), '.claude', 'projects', key, 'memory', 'MEMORY.md');
+}
 const EVENTS = new Set(['SessionStart','Setup','UserPromptSubmit','UserPromptExpansion','PreToolUse','PermissionRequest',
   'PermissionDenied','PostToolUse','PostToolUseFailure','PostToolBatch','Notification','MessageDisplay','SubagentStart',
   'SubagentStop','TaskCreated','TaskCompleted','Stop','StopFailure','TeammateIdle','InstructionsLoaded','ConfigChange',
@@ -115,8 +126,20 @@ function checkBigRead(root, hooks) {
   ok('big-read fails OPEN on malformed input', bad.code === 0, 'exit ' + bad.code);
 }
 
-function check(root, label) {
+function check(root, label, memPath, strict) {
   console.log('\n' + label);
+  const size = (p) => { try { return fs.statSync(p).size; } catch (e) { return -1; } };
+  const cm = size(path.join(root, 'CLAUDE.md'));
+  if (cm >= 0) ok('CLAUDE.md within the ' + BUDGET.claudemd + ' byte token budget (' + cm + ')', cm <= BUDGET.claudemd, 'cut a line before adding one');
+  const mem = memPath === undefined ? memoryIndex(root) : memPath;
+  const ms = mem ? size(mem) : -1;
+  /* The index lives outside the repo, so any session adding a pointer mid-release would turn every pre-push red
+     over a file nobody pushed. It warns here; --strict (and the self-test) make it fail. */
+  if (ms >= 0) {
+    const name = 'memory index within the ' + BUDGET.memory + ' byte token budget (' + ms + ')';
+    if (ms <= BUDGET.memory || strict) ok(name, ms <= BUDGET.memory, mem + ': pointers only, detail goes in the memory files');
+    else console.log('  WARN ' + name + '\n         ' + mem + ': trim it; run with --strict to fail on this');
+  }
   const sp = path.join(root, '.claude', 'settings.json');
   let settings = null;
   try { settings = JSON.parse(fs.readFileSync(sp, 'utf8')); } catch (e) { settings = null; }
@@ -180,6 +203,8 @@ function check(root, label) {
     const text = fs.readFileSync(path.join(rd, f), 'utf8');
     const lines = text.split('\n').length;
     ok(f + ' stays under ' + RULES_MAX_LINES + ' lines (' + lines + ')', lines <= RULES_MAX_LINES);
+    const bytes = Buffer.byteLength(text);
+    ok(f + ' within the ' + BUDGET.rule + ' byte token budget (' + bytes + ')', bytes <= BUDGET.rule, 'cut a line before adding one');
     /* .git paths resolve against git's COMMON dir. In a worktree .git is a file pointing at the main
        repository, so ".git/hooks" never exists under root there and this went red in every worktree over
        a rules file that was correct. Same fix, same reason, as tools/claudemd_check.js. */
@@ -192,7 +217,7 @@ function check(root, label) {
 }
 
 console.log('\nharness: are the hooks and rules that every session gets actually real?');
-check(ROOT, 'this checkout');
+check(ROOT, 'this checkout', undefined, STRICT);
 
 if (SELF_TEST) {
   /* Stage the failures this gate exists to catch, in a scratch tree, and require red. */
@@ -203,9 +228,12 @@ if (SELF_TEST) {
   fs.writeFileSync(path.join(tmp, '.claude', 'hooks', 'guard-bash.sh'), '#!/bin/sh\nexit 0\n'); // a guard that never denies
   fs.chmodSync(path.join(tmp, '.claude', 'hooks', 'guard-bash.sh'), 0o755);
   fs.writeFileSync(path.join(tmp, '.claude', 'rules', 'r.md'), '# r\nSee tools/does_not_exist.js\n');
+  fs.writeFileSync(path.join(tmp, '.claude', 'rules', 'fat.md'), '# fat\n' + ('x'.repeat(200) + '\n').repeat(Math.ceil((BUDGET.rule + 1) / 201))); // over budget, under the line cap
+  fs.writeFileSync(path.join(tmp, 'CLAUDE.md'), 'y'.repeat(BUDGET.claudemd + 1));
+  fs.writeFileSync(path.join(tmp, 'MEMORY.md'), 'z'.repeat(BUDGET.memory + 1));
   const before = fail, n0 = failedNames.length;
-  const quiet = console.log; console.log = () => {};
-  check(tmp, 'self-test scratch');
+  const quiet = console.log; const seen = []; console.log = (l) => seen.push(String(l));
+  check(tmp, 'self-test scratch', path.join(tmp, 'MEMORY.md'), true);
   console.log = quiet;
   /* The scratch tree has no big-read hook, so check() adds big-read lines of its own. They are left out
      of this count: three of them once padded it to 8 while every guard line had stopped going red. */
@@ -214,8 +242,17 @@ if (SELF_TEST) {
   const guardRed = redNames.filter((n) => n.indexOf('guard DENIES: ') === 0).length;
   fail = before; failedNames.length = n0; // the scratch failures are the point, not a verdict on this checkout
   console.log('\nself-test');
-  ok('a missing hook script, a bogus event, a guard that never denies, and a stale path all go RED (' + staged + ' lines, big-read lines not counted)', staged >= 8, staged);
+  /* 8 hook and path lines plus the 3 staged budget lines (CLAUDE.md, memory index, fat.md). */
+  ok('a missing hook script, a bogus event, a guard that never denies, a stale path and three over-budget files all go RED (' + staged + ' lines, big-read lines not counted)', staged >= 11, staged);
   ok('a guard that never denies goes RED on every guard DENIES line (' + guardRed + ' of ' + DENY_CASES.length + ')', guardRed === DENY_CASES.length, redNames.join(' | '));
+  /* Each budget line by name, so one going quiet cannot hide behind the others. */
+  for (const what of ['CLAUDE.md within', 'memory index within', 'fat.md within']) ok('an over-budget ' + what.split(' within')[0] + ' goes RED', redNames.some((n) => n.indexOf(what) === 0), redNames.join(' | '));
+  /* And the default path: the same over-budget index must WARN, never FAIL, or a release is blocked again. */
+  const seen2 = []; const f2 = fail, n2 = failedNames.length; console.log = (l) => seen2.push(String(l));
+  check(tmp, 'self-test scratch, not strict', path.join(tmp, 'MEMORY.md'), false);
+  console.log = quiet; fail = f2; failedNames.length = n2;
+  ok('without --strict an over-budget memory index WARNs and does not FAIL',
+    seen2.some((l) => l.startsWith('  WARN memory index within')) && !seen2.some((l) => l.startsWith('  FAIL memory index within')));
   fs.rmSync(tmp, { recursive: true, force: true });
 
   /* The big-read hook, two ways it can die while looking installed: the settings stop naming it, and its
