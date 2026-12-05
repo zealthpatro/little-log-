@@ -5,6 +5,12 @@
  *   I. The iPhone app (Capacitor native, platform 'ios'): every tab and the sheets that sell, gate or
  *      mention Pro (Settings, Reminders, the visit summary, Pro itself) carry no Pro word, the Pro sheet
  *      never opens, and spending a PDF try spends nothing.
+ *   D. The last doors (CEO, 5 Dec 2026): a link that carries ?pro=success into the app shows no Pro toast,
+ *      the plain sign-in card (drawn only if landing.js fails) has no link to the marketing home, and How
+ *      to use Cubby (drawn without teach.js) says nothing about Pro. The web, through the same door, is the
+ *      companion for each, and no door may throw. Android goes through each door too and keeps the toast and
+ *      the Pro rows; its sign-in card leaves the marketing link out as the iPhone's does, because landing.js,
+ *      which that card stands in for, leaves it out of both native apps (the wrapper has no way back from it).
  *   W. The companion, so an absence can be trusted: the SAME sweep on the web and on Android finds Pro on
  *      the surfaces that sell it (the Settings row, the Offers row, the PDF try tag, the sheet). If the
  *      matcher or the surfaces stopped working, these go red instead of section I going quietly green.
@@ -41,7 +47,17 @@ const seed = () => ({
 });
 // Any of these on an iPhone surface is Pro talk: the name, a price, a taster in any of its wordings
 // ("try one free", "· ✨ free", "3 free", "free tries"), a lock, the launch
-const PRO = /\bPro\b|\$\s?\d|\/\s?month|\/\s?year|free (try|tries|taste)|try one free|✨ ?free|\d+ free\b|taster|\bunlock|🔒|launching/i;
+// Widened 5 Dec 2026 (review of #47): a trial, a subscription, premium, an upgrade, any price word or sign on
+// either side of the amount, a currency code glued or spaced, billing, a sale, and every lock glyph. Not the
+// word "locked": the app never writes it for Pro, and its family copy does ("Nothing is locked in").
+const PRO = new RegExp([
+  '\\bPro\\b', 'CubbyPro', '\\bpremium\\b', '\\b(upgrad|unlock|subscri)\\w*', '\\btrials?\\b', '\\btasters?\\b', '\\b\\d+ tastes? left\\b',
+  '\\b(price|prices|pricing|checkout|billing|billed|paywall|discount)\\b', '\\bon sale\\b', '\\d+\\s?% off\\b',
+  '[$£€¥₹]\\s?\\d', '\\d[\\d.,]*\\s?[$£€¥₹]', '\\b(usd|aed|eur|gbp|inr|sar|dhs?)\\s?\\d', '\\d\\s?(usd|aed|eur|gbp|inr|sar|dhs?)\\b',
+  '\\b\\d+\\s?(dollars?|dirhams?|euros?|pounds?|rupees?|riyals?)\\b', '\\/\\s?(mo|month|yr|year|week)\\b', '\\bper (month|year|week)\\b',
+  '\\bfree (try|tries|taste|tastes|trial)\\b', '\\btry (one|it)? ?(for )?free\\b', '✨ ?free', '\\b\\d+ free\\b',
+  '🔒', '🔐', '🔏', '🔓', '\\blaunching\\b',
+].join('|'), 'i');
 const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const i = m.index; return t.slice(Math.max(0, i - 40), i + 40).replace(/\s+/g, ' '); };
 
 (async () => {
@@ -105,6 +121,70 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
     // the taster tag alone, with "Pro" taken out of the text: the matcher must still see it
     ok(`${platform}: the matcher sees a taster with no "Pro" in it`, !!hit((w.sheets['visit summary'] || '').replace(/\bPro\b/g, '')), hit((w.sheets['visit summary'] || '').replace(/\bPro\b/g, '')));
   }
+
+  console.log('\nD. the last doors: a link into the app and a script that failed to load show no Pro on the iPhone either');
+  // Each in its own context with the service worker bypassed, so a blocked script is really missing.
+  // D1 and D2 give a native app Capacitor BEFORE boot, as the wrapper does. D3 reports it after boot, at the
+  // moment the fallback asks (it reads cubbyTeachCtx().has as it draws). The web is the companion each time.
+  const door = async (platform, o) => {
+    const ctx = await b.createBrowserContext({ downloadBehavior: downloadBehavior() });
+    const p = await ctx.newPage(), perr = [];
+    p.on('pageerror', (e) => perr.push(e.message));
+    await p.setBypassServiceWorker(true);
+    await p.setViewport({ width: 320, height: 760, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await p.evaluateOnNewDocument(pin, CLOCK - Date.now());
+    if (platform !== 'web' && o.capBefore) await p.evaluateOnNewDocument((pl) => { window.Capacitor = { isNativePlatform: () => true, getPlatform: () => pl, isPluginAvailable: () => false, Plugins: {} }; }, platform);
+    // every toast as it is shown: a toast does not stay
+    await p.evaluateOnNewDocument(() => { window.__toasts = []; setInterval(() => { const t = document.getElementById('toast'), x = t && t.textContent.trim(); if (x && window.__toasts[window.__toasts.length - 1] !== x) window.__toasts.push(x); }, 50); });
+    if (o.block) { await p.setRequestInterception(true); p.on('request', (q) => (q.url().split('?')[0].endsWith(o.block) ? q.abort() : q.continue())); }
+    if (o.seed) {
+      await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
+      await p.evaluate((st) => {
+        localStorage.clear(); sessionStorage.clear();
+        localStorage.setItem('little-log-v1', JSON.stringify(st)); localStorage.setItem('cubby-quick-uid', 'local');
+        localStorage.setItem('cubby-seen-local', JSON.stringify({ tip_getstarted: 1, tip_logguide: 1, home: 1, tip_install: 1 }));
+      }, seed());
+    }
+    await p.goto(BASE + o.path, { waitUntil: 'networkidle2', timeout: 60000 }); await sleep(2500);
+    const r = await p.evaluate(o.read, platform);
+    await ctx.close();
+    return Object.assign(r, { perr: perr.slice(0, 2) });
+  };
+  { // D1. a link that carries ?pro=success into the app (native-bridge keeps a universal link's query)
+    const read = () => ({ toasts: window.__toasts.slice(), left: location.search });
+    const ios = await door('ios', { capBefore: true, path: '/app/?pro=success', read }), web = await door('web', { path: '/app/?pro=success', read });
+    const android = await door('android', { capBefore: true, path: '/app/?pro=success', read });
+    ok('a link with ?pro=success reaches the iPhone app and is read there (the query is cleared)', ios.left === '' && web.left === '' && android.left === '', { ios: ios.left, web: web.left, android: android.left });
+    ok('D1: no page errors on any', !ios.perr.length && !web.perr.length && !android.perr.length, { ios: ios.perr, web: web.perr, android: android.perr });
+    ok('Android app: the same link still says "Welcome to Cubby Pro" (Android keeps Pro)', android.toasts.some((t) => /Welcome to Cubby Pro/.test(t)), android);
+    ok('iPhone app: no "Welcome to Cubby Pro" toast, and no Pro in any toast', !ios.toasts.some((t) => PRO.test(t)), ios);
+    ok('web: the same link says "Welcome to Cubby Pro" (the companion: the toast is seen when it shows)', web.toasts.some((t) => /Welcome to Cubby Pro/.test(t)), web); }
+  { // D2. the plain sign-in card, drawn only when landing.js failed to load
+    // the real signed-out card, never the "Loading..." one (.ll-boot) drawn while auth starts
+    const read = () => { const c = document.querySelector('.ll-auth-card:not(.ll-boot)'); return { landing: typeof window.cubbyLanding, card: !!(c && c.querySelector('#llGoogleBtn')), about: !!(c && c.querySelector('a[href="/"]')) }; };
+    const ios = await door('ios', { capBefore: true, block: '/app/landing.js', path: '/app/', read }), web = await door('web', { block: '/app/landing.js', path: '/app/', read });
+    const android = await door('android', { capBefore: true, block: '/app/landing.js', path: '/app/', read });
+    ok('landing.js really failed and the plain sign-in card drew, on all three', [ios, web, android].every((r) => r.landing === 'undefined' && r.card), { ios, web, android });
+    ok('Android app: the card leaves the link out too, as landing.js does in both native apps', android.card && !android.about, android);
+    ok('iPhone app: the card has no link to the marketing home (Pro and prices, in the app\'s own webview)', ios.card && !ios.about, ios);
+    ok('web: the card keeps its "About Cubby" link (the companion)', web.about, web);
+    ok('D2: no page errors on any', !ios.perr.length && !web.perr.length && !android.perr.length, { ios: ios.perr, web: web.perr, android: android.perr }); }
+  { // D3. How to use Cubby, drawn by teach-ui.js when teach.js failed to load
+    const read = async (platform) => {
+      if (platform !== 'web') window.Capacitor = { isNativePlatform: () => true, getPlatform: () => platform, isPluginAvailable: () => false, Plugins: {} };
+      CubbyTeachUI.howto(); await new Promise((x) => setTimeout(x, 500));
+      // textContent, not innerText: a row's what, get and why sit in a closed drawer, and a parent who opens it reads them
+      const g = document.getElementById('logGuide'); return { teach: typeof window.CubbyTeach, text: g ? g.textContent : '' };
+    };
+    // the same failed teach.js on both, so the two differ only by the platform
+    const ios = await door('ios', { seed: true, block: '/app/teach.js', path: '/app/?e2e=1', read }), web = await door('web', { seed: true, block: '/app/teach.js', path: '/app/?e2e=1', read });
+    const android = await door('android', { seed: true, block: '/app/teach.js', path: '/app/?e2e=1', read });
+    ok('teach.js really failed on both, and How to use Cubby still drew its rows (Add someone special)', ios.teach === 'undefined' && web.teach === 'undefined' && /Add someone special/.test(ios.text) && /Add someone special/.test(web.text),
+      { ios: ios.teach + ' ' + ios.text.slice(0, 80), web: web.teach + ' ' + web.text.slice(0, 80) });
+    ok('iPhone app: How to use Cubby says nothing about Pro', !hit(ios.text), hit(ios.text));
+    ok('web: the same fallback lists "Cubby Pro", and the matcher sees it (the companion)', /Cubby Pro/.test(web.text) && !!hit(web.text), hit(web.text) || web.text.slice(0, 120));
+    ok('Android app: the same fallback lists "Cubby Pro" (Android keeps Pro)', android.teach === 'undefined' && /Cubby Pro/.test(android.text), android.teach + ' ' + android.text.slice(0, 120));
+    ok('D3: no page errors on any', !ios.perr.length && !web.perr.length && !android.perr.length, { ios: ios.perr, web: web.perr, android: android.perr }); }
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3));
   await b.close();

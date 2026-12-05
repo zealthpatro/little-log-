@@ -2072,6 +2072,12 @@ const CONFIG_URL = /^https:\/\/([a-z0-9-]+\.)*(little-cubby\.com|workers\.dev|le
    or a billing portal. While this is false, config/app's checkoutUrl and portalUrl are dropped by the
    validator, and proCfg() reads both as empty, the compiled PRO_CFG values included. */
 const PRO_SELLING = false;
+/* Config home cards in the iPhone app are switched in CODE as well (CEO, 5 Dec 2026; Apple 3.1.1). While this
+   is false, serverCard draws no config card where proHidden() (the iPhone app), whatever its words or action,
+   so config/app alone can never put anything on the iPhone home: a list of Pro words could never be finished.
+   Turning it on needs a release and a review. tools/config_app.js reads it from the live build before it
+   writes a card, and tools/sdui_layout_check.js and test/home-one-card.test.js prove serverCard obeys it. */
+const IPHONE_CONFIG_CARD = false;
 /* Layer 2 (config.layout): words and one card, inside frames fixed in code. The Pro sheet keeps its
    header, rows, price and buttons in that order; config may only replace the words in its slots. The
    home card is one card in a slot the frame places after the alerts; config chooses its icon, words,
@@ -3391,7 +3397,8 @@ function setItem(p){
    .coach card, so it looks like every other card that asks something of her. */
 function serverCard(){
   const c=layoutFor('homeCard'); if(!c) return '';
-  if(c.action==='pro.open' && proHidden()) return '';   // iPhone 1.0: no Pro in the iPhone app
+  // iPhone 1.0: no config card in the iPhone app while IPHONE_CONFIG_CARD is false. Showing one there needs a release and a review.
+  if(proHidden() && !IPHONE_CONFIG_CARD) return '';
   if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';
   if(hasSeen('card_'+c.id)) return '';
   if(c.stages && c.stages.indexOf(stageOf(activeBaby()))<0) return '';
@@ -7747,8 +7754,8 @@ const PRO_FEATURES = [
 /* iPhone 1.0 (founder, 4 Dec 2026): Pro goes on sale after the user beta, so inside the iPhone app every
    extra is free and nothing mentions Pro: no Pro sheet, no price, no lock, no taster count, no Cubby mark
    on shares (App Store 3.1.1 can't bite what isn't offered). isPro() is the one place features ask, so it
-   answers yes there, and proHidden() hides what sells or manages Pro: the sheet, the Settings row, a home
-   card that opens Pro, and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
+   answers yes there, and proHidden() hides what sells or manages Pro: the sheet, the Settings row, every
+   config home card (5 Dec, serverCard), and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
    billing Worker's entitlement) is untouched, and nothing reports isPro() as a payment. */
 function isIOSApp(){ try{ const C=window.Capacitor; return !!(C && typeof C.isNativePlatform==='function' && C.isNativePlatform() && typeof C.getPlatform==='function' && C.getPlatform()==='ios'); }catch(e){ return false; } }
 function proHidden(){ return isIOSApp(); }
@@ -7853,7 +7860,8 @@ async function openProPortal(){
 /* Returning from Stripe checkout: a warm hello (the webhook flips the household to Pro). */
 (function(){ try{
   const q=new URLSearchParams(location.search);
-  if(q.get('pro')==='success'){ setTimeout(()=>toast('Welcome to Cubby Pro 🎉 Your trial has started'),1200); history.replaceState(null,'',location.pathname); }
+  // Asked when the toast is due, not at parse: a link can carry ?pro=success into the iPhone app, which shows no Pro.
+  if(q.get('pro')==='success'){ setTimeout(()=>{ if(!proHidden()) toast('Welcome to Cubby Pro 🎉 Your trial has started'); },1200); history.replaceState(null,'',location.pathname); }
   else if(q.get('pro')==='cancel'){ history.replaceState(null,'',location.pathname); }
 }catch(e){} })();
 async function joinProWaitlist(){
