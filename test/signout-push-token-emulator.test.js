@@ -8,19 +8,24 @@
  *
  *   W  Ann turns reminders on on this device (storePushToken, the real write) and has a second phone whose token
  *      is in her map too. She logs out: this device's key is gone from users/{Ann}, her other phone's key and
- *      push.enabled are still there, and this device's own opt-in and remembered token are reset.
+ *      push.enabled are still there, and this device's own opt-in and remembered token are reset. Every push
+ *      choice she made on this device (feed, news, marketing, quiet hours, feed gaps) goes back to the signed-out
+ *      defaults too: state.settings.push survives a sign-out in the tab (applyAppBlob keeps it as per-device).
  *   N  Cleo, on the native wrapper: her token reached the page the way the wrapper hands it over
  *      (window.__cubbyPushToken + onNativePushToken), on an install that never remembered it (stored before this
  *      build). She logs out: that key is gone, her other phone's survives, and the device registration is
  *      dropped (window.cubbyDisableNativePush, a spy here: it is the native SDK's).
  *   B  Bea signs in next in that same tab and the wrapper's silent token refresh arrives (onNativePushToken,
  *      explicit=false): nothing is stored to Bea, who never chose reminders. Companion: Bea taps On (explicit),
- *      and the same matcher finds the token in her doc.
+ *      and the same matcher finds the token in her doc. The prefs that write sends to users/{Bea}.push carry
+ *      none of Ann's choices; companion: Bea's own feed choice, and the same matcher finds it there.
  *   E  Ann signs back in, turns reminders on, and is signed out from elsewhere (auth.signOut, the way another tab
  *      or a revoked session lands): nothing can be written, so her key stays, but the registration is dropped and
  *      the opt-in reset.
  *   O  Dana logs out OFFLINE: the sign-out still reaches the door inside the 3 s bound (plus slack), and the token
  *      delete waits in HER mutation queue: once she is online and signs in again, it lands.
+ *   S  Eve logs out while this browser's push lookup is slow (getRegistration held 10 s, past the 3 s bound): the
+ *      token this device already knows is queued for deletion before anything waits, so it still leaves her map.
  *
  * Every "gone" is read by the same admin matcher that first finds the key there.
  *
@@ -53,7 +58,8 @@ const TOK = {
   cleoOther: 'hCleoTablet-w_4:APA91bOtherCleo-Token_dd',
   rotated: 'iRotatedSilent-v_5:APA91bRotated-Token_ee',
   annAgain: 'jAnnAgain-u_6:APA91bAgainAnn-Token_ff',
-  dana: 'kDanaOffline-t_7:APA91bDana-Token_gg'
+  dana: 'kDanaOffline-t_7:APA91bDana-Token_gg',
+  eve: 'lEveSlowLookup-s_8:APA91bEve-Token_hh'
 };
 
 let pass = 0, fail = 0;
@@ -135,6 +141,11 @@ async function pushOf(uid) {
   const p = d.push || {};
   return { tokens: Object.keys(p.tokens || {}), enabled: p.enabled === undefined ? null : p.enabled };
 }
+/* Her whole push prefs as the server holds them (what pushPrefsShape last wrote). */
+async function prefsOf(uid) {
+  const d = (await adminGet('users/' + uid)) || {};
+  return d.push || {};
+}
 async function until(fn, ms) {
   const stop = Date.now() + (ms || 10000);
   let v;
@@ -187,6 +198,24 @@ async function until(fn, ms) {
     const c = (typeof state !== 'undefined' && state.settings && state.settings.push) || null;
     return { enabled: !!(c && c.enabled), remembered, unreg: window.__nativeUnreg || 0 };
   });
+  /* Every push pref this device holds that differs from the signed-out default (pushCfg() on an empty
+     state.settings.push). Empty means nothing of the last account's choices is left on the device. */
+  const prefsLeft = (page) => page.evaluate(() => {
+    const c = (typeof state !== 'undefined' && state.settings && state.settings.push) || {};
+    const left = [], a = c.allow || {}, q = c.quietAllow || {}, r = c.remind || {}, ch = c.remindChosen || {};
+    if (c.quietStart != null && c.quietStart !== 21) left.push('quietStart');
+    if (c.quietEnd != null && c.quietEnd !== 7) left.push('quietEnd');
+    ['feature', 'marketing', 'feed', 'pump', 'visit'].forEach((k) => { if (a[k]) left.push('allow.' + k); if (q[k]) left.push('quietAllow.' + k); });
+    if (a.critical === false) left.push('allow.critical');
+    if (q.critical === false) left.push('quietAllow.critical');
+    Object.keys(ch).forEach((k) => { if (ch[k]) left.push('remindChosen.' + k); });
+    if (c.newsAdopted) left.push('newsAdopted');
+    if (r.feedMode && r.feedMode !== 'after') left.push('remind.feedMode');
+    if (r.feedGap != null && r.feedGap !== 180) left.push('remind.feedGap');
+    if (r.pumpGap != null && r.pumpGap !== 180) left.push('remind.pumpGap');
+    if (Array.isArray(r.feedTimes) && r.feedTimes.length) left.push('remind.feedTimes');
+    return left;
+  });
   /* The wrapper's native SDK is not in Chrome: stand in for its two ends, as native-bridge.js defines them. */
   const installNativeSpy = (page) => page.evaluate(() => {
     window.__nativeUnreg = window.__nativeUnreg || 0;
@@ -214,6 +243,7 @@ async function until(fn, ms) {
   const cleoUid = await makeAccount('cleo@signoutpush.test');
   const beaUid = await makeAccount('bea@signoutpush.test');
   const danaUid = await makeAccount('dana@signoutpush.test');
+  const eveUid = await makeAccount('eve@signoutpush.test');
 
   /* ---------------- W ---------------- */
   console.log('\n  W  Ann logs out on this device; her other phone keeps its reminders');
@@ -226,6 +256,18 @@ async function until(fn, ms) {
   ok('(before: the matcher finds BOTH keys in users/{Ann}, and push.enabled true)',
     annBefore.tokens.includes(TOK.annHere) && annBefore.tokens.includes(TOK.annOther) && annBefore.enabled === true, annBefore);
   ok('(before: this device is opted in)', (await deviceOf(P)).enabled === true);
+  // Ann's choices on this device, as setRemind / setPushAllow / setQuietAllow / the feed sheet record them.
+  await P.evaluate(() => {
+    const c = pushCfg();
+    c.allow.feed = true; c.quietAllow.feed = true; c.remindChosen.feed = true;
+    c.allow.feature = true; c.remindChosen.feature = true; c.newsAdopted = true;
+    c.allow.marketing = true; c.quietAllow.critical = false;
+    c.quietStart = 23; c.quietEnd = 6;
+    c.remind.feedMode = 'times'; c.remind.feedTimes = ['02:00', '06:00']; c.remind.feedGap = 120; c.remindChosen.remind = true;
+    persist();
+  });
+  const annPrefs = await prefsLeft(P);
+  ok('(before: the matcher finds Ann\'s choices on this device)', ['allow.feed', 'allow.feature', 'allow.marketing', 'quietStart', 'remindChosen.feed', 'newsAdopted', 'remind.feedGap'].every((k) => annPrefs.includes(k)), annPrefs);
   const unregW0 = (await deviceOf(P)).unreg;
   const outW = await logOut(P);
   ok('W Log out finishes', outW.done, outW);
@@ -238,6 +280,8 @@ async function until(fn, ms) {
   ok('W this device\'s own opt-in is reset', devW.enabled === false, devW);
   ok('W and it no longer remembers a token of hers', devW.remembered === null, devW);
   ok('W the device registration is dropped', devW.unreg > unregW0, { devW, unregW0 });
+  const leftW = await prefsLeft(P);
+  ok('W every push choice Ann made on this device is back to the signed-out default', leftW.length === 0, leftW);
 
   /* ---------------- B ---------------- */
   console.log('\n  B  Bea signs in next in that tab; the silent token refresh stores nothing for her');
@@ -251,6 +295,19 @@ async function until(fn, ms) {
   await P.evaluate((t) => window.onNativePushToken(t, 'ios', true), TOK.rotated);
   const beaChose = await until(async () => { const p = await pushOf(beaUid); return p.tokens.includes(TOK.rotated) ? p : null; }, 8000);
   ok('B companion: once Bea taps On, the same matcher finds the token in her doc', !!beaChose, await pushOf(beaUid));
+  const beaPrefs = await prefsOf(beaUid);
+  const annInBea = [];
+  const ba = beaPrefs.allow || {}, bq = beaPrefs.quietAllow || {};
+  ['feed', 'feature', 'marketing'].forEach((k) => { if (ba[k]) annInBea.push('allow.' + k); });
+  if (bq.feed) annInBea.push('quietAllow.feed');
+  if (bq.critical === false) annInBea.push('quietAllow.critical');
+  if (beaPrefs.chosen) annInBea.push('chosen');
+  if (beaPrefs.remind) annInBea.push('remind');
+  if (beaPrefs.quietStart !== 21 || beaPrefs.quietEnd !== 7) annInBea.push('quiet hours ' + beaPrefs.quietStart + '-' + beaPrefs.quietEnd);
+  ok('B the prefs written to users/{Bea}.push carry none of Ann\'s choices', annInBea.length === 0, { annInBea, beaPrefs });
+  await P.evaluate(() => { const c = pushCfg(); c.remindChosen.feed = true; c.allow.feed = true; persist(); return pushSyncPrefs(); });
+  const beaFeed = await until(async () => { const p = await prefsOf(beaUid); return p.allow && p.allow.feed === true ? p : null; }, 8000);
+  ok('B companion: Bea\'s own feed choice, and the same matcher finds it in her doc', !!beaFeed, await prefsOf(beaUid));
   await logOut(P);
   ok('(Bea logs out)', await atDoor(P));
   ok('(and her own key goes with her)', !(await pushOf(beaUid)).tokens.includes(TOK.rotated), await pushOf(beaUid));
@@ -313,6 +370,25 @@ async function until(fn, ms) {
   const danaLater = await until(async () => { const p = await pushOf(danaUid); return p.tokens.includes(TOK.dana) ? null : p; }, 15000);
   ok('O the delete waited in HER queue and lands once she is back', !!danaLater, await pushOf(danaUid));
   await logOut(P);
+  ok('(Dana logs out)', await atDoor(P));
+
+  /* ---------------- S ---------------- */
+  console.log('\n  S  Eve logs out while this browser\'s push lookup is slow');
+  await signIn(P, 'eve@signoutpush.test');
+  ok('Eve boots into her own family', await booted(P, eveUid));
+  await P.evaluate((t) => storePushToken(t, true), TOK.eve);
+  ok('(before: the matcher finds Eve\'s key)', (await pushOf(eveUid)).tokens.includes(TOK.eve), await pushOf(eveUid));
+  // The lookup a Log out waits on, held past the 3 s bound (a slow worker start, a busy phone).
+  await P.evaluate(() => {
+    const sw = navigator.serviceWorker; window.__realGetReg = sw.getRegistration;
+    sw.getRegistration = function () { return new Promise((r) => setTimeout(() => r(undefined), 10000)); };
+  });
+  const outS = await logOut(P);
+  ok('S Log out still finishes inside the bound (under 6 s)', outS.done && outS.ms < 6000, outS);
+  ok('S and reaches the door', await atDoor(P));
+  const eveAfter = await until(async () => { const p = await pushOf(eveUid); return p.tokens.includes(TOK.eve) ? null : p; }, 5000);
+  ok('S the token this device knew still left users/{Eve}: its delete was queued before the slow lookup', !!eveAfter, await pushOf(eveUid));
+  await P.evaluate(() => { const sw = navigator.serviceWorker; delete sw.getRegistration; if (sw.getRegistration !== window.__realGetReg) sw.getRegistration = window.__realGetReg; });
 
   await ctx.close();
   if (consoleErrs.length) console.log('\n  (console errors seen, for reading: ' + JSON.stringify([...new Set(consoleErrs)].slice(0, 8)) + ')');

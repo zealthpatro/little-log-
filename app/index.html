@@ -8890,41 +8890,51 @@ function disablePush(){
    - with none, once auth has gone (a deletion that stopped at the login, a sign-out from elsewhere): nothing
      can be written to her doc any more, so the backstop below is all there is.
    Either way the device registration itself is dropped (web: FCM deleteToken, then the push subscription;
-   native: cubbyDisableNativePush), so FCM refuses that token whatever her map still says, and this device's
-   own opt-in goes back to off: left on, the next account's silent token refresh (storePushToken) was stored
-   to that account without it ever choosing reminders.
+   native: cubbyDisableNativePush), so FCM refuses that token whatever her map still says, and every push
+   choice on this device goes back to the signed-out default: state.settings.push outlives the sign-out in this
+   tab (applyAppBlob keeps it as per-device), so her opt-in let the next account's silent token refresh be
+   stored to it, and her feed, news and quiet-hour choices were written into its users doc at its first On.
+   NOT covered here: an offline Log out whose delete never reaches the server, a sign-out from elsewhere, and
+   the next account reusing this phone's same FCM token. The server-side token-ownership thread owns those.
    Never throws. Resolves once every step has settled; LL.signOut bounds how long it waits. */
 window.cubbyReleaseDevicePush=async function(uid){
   const toks=[], add=function(t){ if(t&&typeof t==='string'&&toks.indexOf(t)<0) toks.push(t); };
   try{ add(localStorage.getItem(PUSH_TOKEN_KEY)); }catch(e){}
   add(window.__cubbyPushToken);                         // native: the token the wrapper handed over at launch
-  // The opt-in is this device's, and it goes first, before anything below waits on the network.
-  const c=state.settings&&state.settings.push; if(c) c.enabled=false;
+  // Her push choices are this device's, and they go first, before anything below waits on the network.
+  if(state.settings){ delete state.settings.push; pushCfg(); }
   _pendingPushTok=null;
   try{ localStorage.removeItem(PUSH_TOKEN_KEY); }catch(e){}
+  const jobs=[];
+  // One key per token, FieldPath so a token's own characters are never read as a path. Only while she is the
+  // one signed in: a write after that would go to nobody's doc, or to the next account's.
+  const dropKeys=function(list){
+    const u=window.LL&&LL.auth&&LL.auth.currentUser;
+    if(!(uid&&u&&u.uid===uid&&LL.db&&list.length)) return;
+    const args=[]; list.forEach(function(t){ args.push(new firebase.firestore.FieldPath('push','tokens',t), firebase.firestore.FieldValue.delete()); });
+    const ref=LL.db.collection('users').doc(uid);
+    jobs.push(ref.update.apply(ref,args).catch(function(e){ console.warn('[cubby] could not drop this device’s push token', e&&(e.code||e.message)); }));
+  };
+  // A token this device already knows is queued now, before any lookup below can eat the 3 s bound.
+  dropKeys(toks);
+  if(window.cubbyDisableNativePush) jobs.push(Promise.resolve().then(function(){ return window.cubbyDisableNativePush(); }).catch(function(){}));
   const msgOk=function(){ try{ return !!(window.firebase&&firebase.messaging&&firebase.messaging.isSupported&&firebase.messaging.isSupported()); }catch(e){ return false; } };
   /* Web: the subscription this browser can be reached at. A token stored before this build was never
      remembered, so ask FCM which one it is, but only where a subscription exists: with none there is nothing
-     to reach, and getToken would make one. getToken also hands the SDK the registration deleteToken needs
-     (without it deleteToken tries to register a worker that is not there, and drops nothing). */
+     to reach, and getToken would make one. Only that unknown token's delete waits on this lookup. getToken
+     also hands the SDK the registration deleteToken needs (without it deleteToken tries to register a worker
+     that is not there, and drops nothing). */
   let reg=null, sub=null, webTok=null;
   if(!isNativeApp()){
     try{ reg=await navigator.serviceWorker.getRegistration(); sub=(reg&&reg.pushManager)?await reg.pushManager.getSubscription():null; }catch(e){}
-    if(sub&&CUBBY_VAPID&&msgOk()){ try{ webTok=await firebase.messaging().getToken({vapidKey:CUBBY_VAPID, serviceWorkerRegistration:reg}); add(webTok); }catch(e){} }
-  }
-  const jobs=[], u=window.LL&&LL.auth&&LL.auth.currentUser;
-  if(uid&&u&&u.uid===uid&&LL.db&&toks.length){
-    // One key per token, FieldPath so a token's own characters are never read as a path.
-    const args=[]; toks.forEach(function(t){ args.push(new firebase.firestore.FieldPath('push','tokens',t), firebase.firestore.FieldValue.delete()); });
-    const ref=LL.db.collection('users').doc(uid);
-    jobs.push(ref.update.apply(ref,args).catch(function(e){ console.warn('[cubby] could not drop this device’s push token', e&&(e.code||e.message)); }));
+    if(sub&&CUBBY_VAPID&&msgOk()){ try{ webTok=await firebase.messaging().getToken({vapidKey:CUBBY_VAPID, serviceWorkerRegistration:reg}); }catch(e){} }
+    if(webTok&&toks.indexOf(webTok)<0) dropKeys([webTok]);
   }
   if(sub) jobs.push((async function(){
     try{ if(webTok&&msgOk()) await firebase.messaging().deleteToken(); }catch(e){}
     // deleteToken asks FCM first and stops there offline; the subscription goes either way.
     try{ const left=await reg.pushManager.getSubscription(); if(left) await left.unsubscribe(); }catch(e){}
   })());
-  if(window.cubbyDisableNativePush) jobs.push(Promise.resolve().then(function(){ return window.cubbyDisableNativePush(); }).catch(function(){}));
   await Promise.all(jobs);
 };
 /* Reminder index: the client (which has the medicine logic) precomputes the next ~36h of fire-times
