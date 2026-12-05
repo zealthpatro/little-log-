@@ -47,6 +47,7 @@ const EXITS = [
   { name: 'an account signed in over another', file: SF, head: AUTH, line: /^\s*if \(\(syncUid && syncUid !== user\.uid\) \|\| \(typeof window\.widgetFamilyNotOf === 'function' && window\.widgetFamilyNotOf\(user\.uid\)\)\)/, reason: 'switch' },
   { name: 'leaveFamily', file: SF, head: 'function leaveFamily(', reason: 'signout' },
   { name: 'showAccessLost', file: SF, head: 'function showAccessLost(', reason: 'accessLost' },
+  { name: 'readUserDoc', file: SF, head: 'async function readUserDoc(', reason: 'switch', perReload: true },
   { name: 'joinPendingInvite', file: SF, head: 'async function joinPendingInvite(', reason: 'switch', perReload: true },
   { name: 'LL.deleteAccount', file: SF, head: 'window.LL.deleteAccount = async function', reason: 'delete' },
   { name: 'endPregnancy', file: IDX, head: 'function endPregnancy(', reason: 'endPregnancy' },
@@ -71,6 +72,8 @@ const LISTED = [
     why: 'Pro checkout goes to the payment page and comes back to the same account and family; nobody signs out or switches' },
   { file: IDX, head: 'async function openProPortal(', loads: 1, teardowns: 0,
     why: 'the billing portal is the same round trip as checkout: the same account and family when she comes back' },
+  { file: IDX, head: 'function fail(', loads: 1, teardowns: 0,
+    why: 'the splash\'s Try again: the boot never finished, so no household booted and nothing was ever exported' },
   { file: SF, head: 'function teardown(', loads: 0, teardowns: 0, calls: ['leaveFamily()'],
     why: 'teardown empties memory through leaveFamily, an exit; every caller of teardown is an exit or listed here' },
 ];

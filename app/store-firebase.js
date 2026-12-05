@@ -1672,6 +1672,9 @@
       if (now !== cachedHid && !document.getElementById('ll-access-lost')) {
         var k = 'cubby-hid-moved:' + user.uid;
         try { if (sessionStorage.getItem(k) === now) return; sessionStorage.setItem(k, now); } catch (e) { return; }
+        /* The copy booted, and may have exported, a family that is no longer hers: the widget forgets it before the
+           page opens again, or a removed caregiver keeps that baby on her home screen (tools/widget_wipe_check.js). */
+        try { if (typeof window.widgetWipe === 'function') { if (now === 'none') window.widgetWipe('accessLost'); else window.widgetWipe('switch'); } } catch (e) {}
         location.reload();
       }
     }, function () {});
