@@ -58,19 +58,25 @@ function validator(src) {
 }
 
 /* What the iPhone app does with a config home card, read from the build's own serverCard, because the live
-   build can be older than this tree. Since 5 Dec 2026 (v412) the iPhone app draws no config card at all:
-   showing one there needs a release and a review, never a config write. v409 to v411 drew any card that did
-   not open Pro. Any other shape is reported as unknown, so `set` stops rather than guess.
+   build can be older than this tree. From PR #47 the iPhone app draws no config card at all: showing one there
+   needs a release and a review, never a config write. v409 (live before #47) drew any card that did not open
+   Pro. Only the guard's first place counts: it must be the very next statement after `if(!c) return '';`, so
+   nothing can draw before it and it sits in no other block. Any other shape is unknown, and `set` stops.
    { show: true | false | null, why } */
+const CARD_HEAD = "const c=layoutFor('homeCard'); if(!c) return '';";
+const NO_CARD = "if(proHidden()) return '';";
+const PRO_ONLY = "if(c.action==='pro.open' && proHidden()) return '';";
 function iphoneCard(src, card) {
   let body;
   try { body = slice(src, 'function serverCard(){', '\n}', 'serverCard'); } catch (e) { return { show: null, why: 'unknown (this build has no serverCard to read)' }; }
   const code = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-  if (/\n\s*if\(proHidden\(\)\) return '';/.test(code)) return { show: false, why: 'not shown (the iPhone app draws no config card; showing one there needs a release)' };
-  if (/\n\s*if\(c\.action==='pro\.open' && proHidden\(\)\) return '';/.test(code)) {
+  const at = code.indexOf(CARD_HEAD);
+  const next = at < 0 || code.indexOf(CARD_HEAD, at + 1) >= 0 ? null : code.slice(at + CARD_HEAD.length).trimStart();
+  if (next && next.startsWith(NO_CARD)) return { show: false, why: 'not shown (the iPhone app draws no config card; showing one there needs a release)' };
+  if (next && next.startsWith(PRO_ONLY)) {
     return card.action === 'pro.open' ? { show: false, why: 'not shown (it opens Pro)' } : { show: true, why: 'SHOWN (this build draws any card that does not open Pro)' };
   }
-  return { show: null, why: 'unknown (this build\'s serverCard is not a shape this tool knows: read it before writing)' };
+  return { show: null, why: 'unknown (this build\'s serverCard is not a shape this tool knows: read it, then teach this tool)' };
 }
 
 /* Every leaf of the raw document that did not survive into the cleaned one, as a path. Lists of plain
@@ -125,7 +131,7 @@ function describe(api, raw) {
     lines.push('Home card:       "' + card.title + '" (' + card.icon + ', ' + card.tint + '), button "' + card.button + '" -> ' + card.action + (card.arg ? ' ' + card.arg : ''));
     lines.push('                 for ' + (card.stages ? card.stages.join(' and ') : 'every baby stage') + ', ' + (card.from || 'from now') + ' to ' + (card.until || 'no end')
       + '; after the alerts; never in loss holding; "Not now" is per person, keyed ' + card.id);
-    // The iPhone app shows no Pro (Apple 3.1.1) and, from v412, no config card at all: say which, read from the build.
+    // The iPhone app shows no Pro (Apple 3.1.1) and, from PR #47, no config card at all: say which, read from the build.
     lines.push('                 in the iPhone app: ' + iphoneCard(api.src, card).why);
   }
   return lines;
@@ -157,8 +163,9 @@ function check(raw, label, live) {
     console.log('\n  DROPPED by this checkout\'s build, phones on it would ignore these and use what the app ships:');
     lost.forEach((l) => console.log('    ' + l));
   } else console.log('\n  Nothing dropped by this checkout\'s build.');
-  if (!live) return { lost, liveLost: null, liveIphone: null };
-  if (live.error) { console.log('\n  The live build could not be read (' + live.error + '), so what phones do TODAY is not checked.'); return { lost, liveLost: null, liveIphone: null }; }
+  const hasCard = !!(raw && raw.layout && raw.layout.homeCard);
+  if (!live) return { lost, liveLost: null, liveIphone: null, hasCard };
+  if (live.error) { console.log('\n  The live build could not be read (' + live.error + '), so what phones do TODAY is not checked.'); return { lost, liveLost: null, liveIphone: null, hasCard }; }
   const lapi = validator(live.src);
   const liveLost = dropped(raw, lapi.cubbyConfigClean(raw));
   if (liveLost.length) {
@@ -170,14 +177,27 @@ function check(raw, label, live) {
   const card = lapi.layoutFor('homeCard');
   const liveIphone = card ? iphoneCard(live.src, card) : null;
   if (liveIphone) console.log('  The home card in the iPhone app on the live build (' + live.version + '): ' + liveIphone.why);
-  return { lost, liveLost, liveIphone };
+  return { lost, liveLost, liveIphone, hasCard };
 }
-/* `set` stops, unless --ahead, when the live build would draw the card in the iPhone app, or cannot say. */
+/* Why `set` must not write this document, or null. Nothing overrides the iPhone stop: config alone can never
+   put a card on the iPhone home (CEO, 5 Dec 2026), so --ahead, which only means "ahead of a deploy", does not
+   reach it. An iPhone that cannot be judged (the live build unread, or a serverCard shape this tool does not
+   know) stops too, when there is a card. */
 function iphoneRefusal(liveIphone, version) {
   if (!liveIphone || liveIphone.show === false) return null;
   return liveIphone.show ? 'the live build (' + version + ') still draws this home card in the iPhone app, which must show nothing from config.'
-    + '\nDeploy the build that draws no config card there first (v412 or later), or add --ahead to write it now anyway.'
-    : 'cannot tell what the live build (' + version + ') does with this card in the iPhone app. Read its serverCard, then add --ahead if it is safe.';
+    + '\nDeploy the build that draws no config card there first. No flag writes past this.'
+    : 'cannot tell what the live build (' + version + ') does with this card in the iPhone app. Read its serverCard and teach this tool first. No flag writes past this.';
+}
+function setRefusal(r) {
+  if (r.lost.length) return 'fix the dropped fields first, so what is live is what phones use.';
+  if (r.liveError && r.hasCard) return 'the live build could not be read (' + r.liveError + '), so this cannot say whether the iPhone app would draw the home card. No flag writes past this; try again when the site answers.';
+  if (r.liveError && !r.ahead) return 'the live build could not be read, so this cannot say what phones do today. Add --ahead to write anyway.';
+  const iphone = iphoneRefusal(r.liveIphone, r.version);
+  if (iphone) return iphone;
+  if (r.liveLost && r.liveLost.length && !r.ahead) return 'the live build (' + r.version + ') drops the fields above, so phones would not use them yet.'
+    + '\nDeploy the build that carries them first, or add --ahead to write it now and let them switch on with that deploy.';
+  return null;
 }
 async function admin() {
   const keyPath = path.join(__dirname, 'serviceAccountKey.json');
@@ -247,7 +267,11 @@ function selfTest() {
   const NOCARD = "  if(proHidden()) return '';\n  if((typeof myLossHolding";
   const shapes = { 'this tree': src,
     'the v409 shape': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(c.action==='pro.open' && proHidden()) return '';\n  if((typeof myLossHolding") : null,
-    'an unknown shape': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(false) return '';\n  if((typeof myLossHolding") : null };
+    'an unknown shape': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(false) return '';\n  if((typeof myLossHolding") : null,
+    // the guard is there, but not first, or not at the top level: the build draws plain cards, so never "not shown"
+    'the guard nested in a Pro-only block': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(c.action==='pro.open'){\n    if(proHidden()) return '';\n  }\n  if((typeof myLossHolding") : null,
+    'the guard after an early draw': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(c.pinned) return '<div class=\"coach\">'+c.title+'</div>';\n  if(proHidden()) return '';\n  if((typeof myLossHolding") : null,
+    'the guard inside if(false)': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(false){\n    if(proHidden()) return '';\n  }\n  if((typeof myLossHolding") : null };
   const PLAIN = { id: 'night-feeds', action: 'open.view', arg: 'log', title: 'Sharing night feeds', body: 'Take turns, and both of you can sleep.', button: 'Read it' };
   const line = (shape, card) => { const r = JSON.parse(blocks[1] || '{}'); if (card) r.layout.homeCard = Object.assign({}, r.layout.homeCard, card);
     let api = null; try { api = shapes[shape] && validator(shapes[shape]); } catch (e) { api = null; }
@@ -257,12 +281,15 @@ function selfTest() {
     ['this tree', PLAIN, /not shown \(the iPhone app draws no config card/, false, 'a plain card'],
     ['the v409 shape', null, /not shown \(it opens Pro\)/, false, 'the January card'],
     ['the v409 shape', PLAIN, /SHOWN/, true, 'a plain card'],
-    ['an unknown shape', PLAIN, /unknown/, null, 'a plain card']
+    ['an unknown shape', PLAIN, /unknown/, null, 'a plain card'],
+    ['the guard nested in a Pro-only block', PLAIN, /unknown/, null, 'a plain card'],
+    ['the guard after an early draw', PLAIN, /unknown/, null, 'a plain card'],
+    ['the guard inside if(false)', PLAIN, /unknown/, null, 'a plain card']
   ].forEach(([shape, card, want, show, what]) => {
     const r = line(shape, card);
     const stop = iphoneRefusal(r.v, 'vX');
     const good = want.test(r.said) && !!r.v && r.v.show === show && (show === false ? stop === null : !!stop);
-    console.log('  ' + (good ? 'ok  ' : 'FAIL') + ' ' + shape + ': the iPhone line for ' + what + ' reads ' + want + (show === false ? '' : ', and set stops without --ahead') + (good ? '' : ': ' + JSON.stringify({ said: r.said, v: r.v, stop })));
+    console.log('  ' + (good ? 'ok  ' : 'FAIL') + ' ' + shape + ': the iPhone line for ' + what + ' reads ' + want + (show === false ? '' : ', and set stops (no flag writes past it)') + (good ? '' : ': ' + JSON.stringify({ said: r.said, v: r.v, stop })));
     if (!good) bad++;
   });
   // And through check() itself, the path `set` takes, with the live build staged as each shape.
@@ -272,6 +299,27 @@ function selfTest() {
     const got = shapes[shape] ? quiet(() => check(r, '', { src: shapes[shape], version: shape })).liveIphone : null;
     const good = !!got && got.show === show && (show ? !!iphoneRefusal(got, shape) : iphoneRefusal(got, shape) === null);
     console.log('  ' + (good ? 'ok  ' : 'FAIL') + ' check() with the live build as ' + shape + ': a plain card ' + (show ? 'reaches the iPhone there, so set stops' : 'does not reach the iPhone, so set goes on') + (good ? '' : ': ' + JSON.stringify(got)));
+    if (!good) bad++;
+  });
+  /* What `set` decides, with and without --ahead. --ahead writes past a deploy that has not happened yet and
+     nothing else: never past an iPhone that would draw the card, or one that cannot be judged. */
+  const SHOWN = { show: true, why: 'SHOWN' }, UNKNOWN = { show: null, why: 'unknown' }, HIDDEN = { show: false, why: 'not shown' };
+  const base = { lost: [], liveLost: [], liveIphone: HIDDEN, hasCard: true, liveError: null, version: 'vX', ahead: false };
+  [['the live build draws the card on the iPhone', { liveIphone: SHOWN }, true],
+    ['...and --ahead does not write past it', { liveIphone: SHOWN, ahead: true }, true],
+    ['...nor past fields the live build drops as well', { liveIphone: SHOWN, ahead: true, liveLost: ['layout.x'] }, true],
+    ['the live build\'s shape is unknown, with --ahead', { liveIphone: UNKNOWN, ahead: true }, true],
+    ['the live build unread, with a card, with --ahead', { liveIphone: null, liveError: 'offline', ahead: true }, true],
+    ['the live build unread, no card, with --ahead (the companion: it writes)', { liveIphone: null, hasCard: false, liveError: 'offline', ahead: true }, false],
+    ['the live build unread, no card, without --ahead', { liveIphone: null, hasCard: false, liveError: 'offline' }, true],
+    ['the live build drops a field, without --ahead', { liveLost: ['layout.x'] }, true],
+    ['the live build drops a field, with --ahead, iPhone draws nothing (the companion: it writes)', { liveLost: ['layout.x'], ahead: true }, false],
+    ['this checkout drops a field, with --ahead', { lost: ['layout.x'], ahead: true }, true],
+    ['the iPhone draws nothing and nothing is dropped (the companion: it writes)', {}, false]
+  ].forEach(([what, patch, stops]) => {
+    const why = setRefusal(Object.assign({}, base, patch));
+    const good = stops ? !!why : why === null;
+    console.log('  ' + (good ? 'ok  ' : 'FAIL') + ' set ' + (stops ? 'stops' : 'writes') + ': ' + what + (good ? '' : ': ' + JSON.stringify(why)));
     if (!good) bad++;
   });
   if (bad) { console.error('config-app: FAIL, ' + bad); process.exit(1); }
@@ -295,17 +343,12 @@ function selfTest() {
   if (cmd === 'set' && ARGS[1]) {
     const raw = readJson(ARGS[1]);
     const live = await liveBuild();
-    const { lost, liveLost, liveIphone } = check(raw, 'What every phone will do with ' + ARGS[1] + ':', live);
-    if (lost.length) { console.error('\nNot written: fix the dropped fields first, so what is live is what phones use.'); process.exit(1); }
-    const ahead = ARGS.includes('--ahead');
-    if (live.error && !ahead) { console.error('\nNot written: the live build could not be read, so this cannot say what phones do today. Add --ahead to write anyway.'); process.exit(1); }
-    if (liveLost && liveLost.length && !ahead) {
-      console.error('\nNot written: the live build (' + live.version + ') drops the fields above, so phones would not use them yet.'
-        + '\nDeploy the build that carries them first, or add --ahead to write it now and let them switch on with that deploy.');
-      process.exit(1);
-    }
-    const iphoneStop = iphoneRefusal(liveIphone, live.version);
-    if (iphoneStop && !ahead) { console.error('\nNot written: ' + iphoneStop); process.exit(1); }
+    const { lost, liveLost, liveIphone, hasCard } = check(raw, 'What every phone will do with ' + ARGS[1] + ':', live);
+    const stop = setRefusal({ lost, liveLost, liveIphone, hasCard, liveError: live.error, version: live.version, ahead: ARGS.includes('--ahead') });
+    if (stop) { console.error('\nNot written: ' + stop); process.exit(1); }
+    // An iPhone runs the build it cached until it next relaunches (app/sw.js), so one that has not relaunched
+    // since the no-card build went live still draws what its older build draws (docs/config-app.md).
+    if (hasCard) console.log('\n  An iPhone still on a cached older build draws what that build draws until it relaunches: let a day pass after the no-card build goes live.');
     const ref = await admin(); const doc = await ref.get();
     console.log('\nLive now:   ' + (doc.exists ? JSON.stringify(doc.data()) : 'no document (phones run what the app ships)'));
     console.log('Will write: ' + JSON.stringify(raw));

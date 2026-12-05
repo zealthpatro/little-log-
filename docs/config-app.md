@@ -77,13 +77,15 @@ spaces at either end.
 The card never shows during loss holding or after a pregnancy loss, and nothing in this document can
 put anything above the three answers, the quick log or a due dose.
 
-The iPhone app draws no config home card at all, whatever its action or words (Apple 3.1.1, from v412).
-It shows no Pro, and a list of words that sell Pro could never be finished, so this is a switch in code,
-like `PRO_SELLING`: config alone can never put anything on the iPhone home. Showing config cards there
-needs a release and a review. Android and the web draw the card as written. `node tools/config_app.js
-check` reads each build's own code and says what the iPhone app does with the card, for this checkout
-and for the live build. `set` stops, unless `--ahead`, while the live build would still draw it there
-(v409 to v411 drew any card that did not open Pro).
+The iPhone app draws no config home card at all, whatever its action or words (Apple 3.1.1). It shows
+no Pro, and a list of words that sell Pro could never be finished, so this is a switch in code, like
+`PRO_SELLING`: config alone can never put anything on the iPhone home. Showing config cards there needs
+a release and a review. Android and the web draw the card as written. `node tools/config_app.js check`
+reads each build's own code and says what the iPhone app does with the card, for this checkout and for
+the live build. `set` stops while the live build would still draw it there (v409, the build before this
+switch, drew any card that did not open Pro), or when it cannot tell, and no flag writes past that:
+`--ahead` only writes ahead of a deploy. An iPhone runs the build it cached until it next relaunches, so
+let a day pass after the no-card build goes live before writing a card that does not open Pro.
 
 ## Example: the Pro card for January
 

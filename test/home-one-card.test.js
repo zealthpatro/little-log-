@@ -101,7 +101,8 @@ function seed(now, o) {
       ok('(staging) she has answered every cue, and the session ask is unspent', Array.isArray(st.eligible) && st.eligible.length === 0 && st.spent !== '1' && st.poster, st);
     }
     // the iPhone app (Capacitor 'ios'), reported after boot as the shell asks at call time; Home is drawn again below
-    if (o.ios) await p.evaluate(() => { window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios', isPluginAvailable: () => false, Plugins: {} }; });
+    // __homeOneCard is cleared with it, so what is read below is this render's queue, never the web-mode boot's
+    if (o.ios) await p.evaluate(() => { window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios', isPluginAvailable: () => false, Plugins: {} }; window.__homeOneCard = null; });
     await p.evaluate(() => { go('home'); }); await sleep(500);
     return p;
   };
@@ -233,6 +234,10 @@ function seed(now, o) {
   for (const [name, cfg, title] of [['a plain card', PLAIN, /Sharing night feeds/], ['the Pro card', CARD, /Cubby Pro arrives in January/]]) {
     p = await open(10, { cfg, seen: asksSeen, clear: true, ios: true }, done);
     h = await home(p);
+    /* Not vacuous: the place went to a card that ranks AFTER the team's card, outside quiet hours, so nothing
+       above held it and serverCard() was asked this render; it answered nothing. */
+    ok('iPhone app: ' + name + ' got its turn (nothing above held the place, not quiet hours)',
+      !!h.one && !h.one.quiet && ['nudge', 'coach', 'tips', 'good-read'].includes(h.one.kept), h.one);
     ok('iPhone app: ' + name + ' from config is not drawn, asks for nothing and is not counted shown',
       !title.test(h.text) && !(h.one && h.one.offered.includes('server')) && !h.asks.some((a) => /^server:/.test(a)) && cardShown(h.track) === 0,
       { one: h.one, asks: h.asks, shown: cardShown(h.track) });
