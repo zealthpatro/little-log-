@@ -16,12 +16,19 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IOS="$ROOT/ios/App"
 OUT_DIR="${CUBBY_SMOKE_OUT:-${TMPDIR:-/tmp}/cubby-launch-smoke}"
 BUILT_PLIST="$OUT_DIR/dd/Build/Products/Debug-iphonesimulator/App.app/Info.plist"
+BUILT_APPEX="$OUT_DIR/dd/Build/Products/Debug-iphonesimulator/App.app/PlugIns/CubbyWidget.appex"
+# The render proof's PNGs (RenderTests): look at them. Passed to the test process as TEST_RUNNER_CUBBY_RENDER_OUT.
+RENDER_OUT="${CUBBY_RENDER_OUT:-$OUT_DIR/widget-shots}"
+WX_BUNDLE=com.littlecubby.app.widget
 APP_GROUP=group.com.littlecubby.app
 # Every XCTest file the CubbyWidgetTests target runs; each must report `Test Suite '<Name>' passed`.
 TESTS=(
   native-ios/Tests/BundleTests.swift
   native-ios/Tests/PluginTests.swift
   native-ios/Tests/RouterTests.swift
+  native-ios/Tests/SmallWidgetTests.swift
+  native-ios/Tests/WidgetRouteTests.swift
+  native-ios/Tests/RenderTests.swift
 )
 PLUGIN_METHODS=(versions hasWidgets glass setSnapshot clear)
 
@@ -44,6 +51,28 @@ check_entitlements() {   # <App.entitlements>
   return $r
 }
 
+check_wx_entitlements() {   # <CubbyWidget.entitlements>: the App Group, nothing else the app holds
+  local f=$1 r=0
+  [ -f "$f" ] || { fail "CubbyWidget.entitlements missing ($f)"; return 1; }
+  grep -q "<string>$APP_GROUP</string>" "$f" && grep -q 'com.apple.security.application-groups' "$f" \
+    || { fail "CubbyWidget.entitlements lacks $APP_GROUP"; r=1; }
+  grep -q 'aps-environment\|applesignin\|AppIdentifierPrefix' "$f" && { fail "CubbyWidget.entitlements holds an app-only key or \$(AppIdentifierPrefix)"; r=1; }
+  [ $r = 0 ] && ok "CubbyWidget.entitlements: App Group only"
+  return $r
+}
+
+check_appex() {   # <built CubbyWidget.appex>: in the simulator build, a WidgetKit extension with its id and privacy manifest
+  local d=$1 r=0
+  [ -d "$d" ] || { fail "no PlugIns/CubbyWidget.appex in the simulator build ($d)"; return 1; }
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$d/Info.plist" 2>/dev/null)" = com.apple.widgetkit-extension ] \
+    || { fail "CubbyWidget.appex is not a com.apple.widgetkit-extension"; r=1; }
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$d/Info.plist" 2>/dev/null)" = "$WX_BUNDLE" ] \
+    || { fail "CubbyWidget.appex bundle id is not $WX_BUNDLE"; r=1; }
+  plutil -lint "$d/PrivacyInfo.xcprivacy" >/dev/null 2>&1 || { fail "CubbyWidget.appex has no valid PrivacyInfo.xcprivacy"; r=1; }
+  [ $r = 0 ] && ok "built CubbyWidget.appex: widgetkit-extension, $WX_BUNDLE, privacy manifest"
+  return $r
+}
+
 check_membership() {   # <App.xcodeproj> <native-ios dir>: what each target compiles
   local proj=$1 nat=$2 out
   out=$(ruby -rxcodeproj -e '
@@ -60,19 +89,42 @@ check_membership() {   # <App.xcodeproj> <native-ios dir>: what each target comp
     appsrc = Dir[File.join(nat, "App", "*.swift")].map { |f| File.basename(f) }
     rootsrc = Dir[File.join(nat, "*.swift")].map { |f| File.basename(f) }   # App only (the PR #5 error-page guard)
     testsrc = Dir[File.join(nat, "Tests", "*.swift")].map { |f| File.basename(f) }
-    { "App" => [app, ["Generated.swift"] + shared + appsrc + rootsrc], "CubbyWidgetTests" => [tests, ["Generated.swift"] + shared + testsrc] }.each do |tn, (t, want)|
+    wxsrc = Dir[File.join(nat, "CubbyWidget", "*.swift")].map { |f| File.basename(f) }
+    wx = p.targets.find { |t| t.name == "CubbyWidget" }
+    puts "FAIL no CubbyWidget target" unless wx
+    (names.(app) & (wxsrc - ["Generated.swift"])).each { |n| puts "FAIL #{n} (extension-only) is compiled into App" }
+    puts "FAIL CubbyWidgetBundle.swift (the @main) is compiled into CubbyWidgetTests" if names.(tests).include?("CubbyWidgetBundle.swift")
+    { "App" => [app, ["Generated.swift"] + shared + appsrc + rootsrc], "CubbyWidgetTests" => [tests, shared + testsrc + (wxsrc - ["CubbyWidgetBundle.swift"])],
+      "CubbyWidget" => [wx, shared + wxsrc] }.each do |tn, (t, want)|
       next unless t
       have = names.(t)
       (want - have).each { |n| puts "FAIL #{n} is not compiled into #{tn}" }
     end
     (names.(tests) & (appsrc + rootsrc)).each { |n| puts "FAIL #{n} (app-only, it needs Capacitor) is compiled into CubbyWidgetTests" }
+    (names.(wx) & (appsrc + rootsrc)).each { |n| puts "FAIL #{n} (app-only, it needs Capacitor) is compiled into CubbyWidget" }
+    if wx
+      wx.build_configurations.each do |c|
+        bs = c.build_settings
+        puts "FAIL CubbyWidget #{c.name} bundle id is #{bs["PRODUCT_BUNDLE_IDENTIFIER"].inspect}" unless bs["PRODUCT_BUNDLE_IDENTIFIER"] == "com.littlecubby.app.widget"
+        puts "FAIL CubbyWidget #{c.name} deployment target is #{bs["IPHONEOS_DEPLOYMENT_TARGET"].inspect}, not 17.0" unless bs["IPHONEOS_DEPLOYMENT_TARGET"] == "17.0"
+        puts "FAIL CubbyWidget #{c.name} lacks CUBBY_WIDGET_EXT" unless bs["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].to_s.split.include?("CUBBY_WIDGET_EXT")
+        puts "FAIL CubbyWidget #{c.name} entitlements are #{bs["CODE_SIGN_ENTITLEMENTS"].inspect}" unless bs["CODE_SIGN_ENTITLEMENTS"] == "CubbyWidget/CubbyWidget.entitlements"
+        puts "FAIL CubbyWidget #{c.name} team is #{bs["DEVELOPMENT_TEAM"].inspect}" unless bs["DEVELOPMENT_TEAM"] == "F5NVQV7NVB"
+      end
+      app && app.build_configurations.each do |c|
+        puts "FAIL App #{c.name} sets CUBBY_WIDGET_EXT" if c.build_settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"].to_s.split.include?("CUBBY_WIDGET_EXT")
+      end
+      embed = app && app.copy_files_build_phases.find { |ph| ph.dst_subfolder_spec.to_s == "13" && ph.files_references.include?(wx.product_reference) }
+      puts "FAIL CubbyWidget.appex is not embedded in App (no PlugIns copy phase holds it)" unless embed
+      puts "FAIL App does not depend on CubbyWidget" unless app && app.dependencies.any? { |d| d.target == wx }
+    end
     ios = app && app.build_configurations.map { |c| c.build_settings["IPHONEOS_DEPLOYMENT_TARGET"] }.uniq
     puts "FAIL App deployment target is #{ios.inspect}, not 15.0" unless ios == ["15.0"]
-  ' "$proj" "$nat" 2>&1)
+  ' "$proj" "$nat" 2>&1 | grep -v '^Ignoring ')
   if echo "$out" | grep -q '^FAIL\|Error\|error'; then
     echo "$out" | sed 's/^FAIL /  FAIL /; s/^\([^ ]\)/  FAIL \1/'; FAILS=$((FAILS + 1)); return 1
   fi
-  ok "targets: App compiles native-ios/App + Shared + Generated.swift (iOS 15.0); hostless CubbyWidgetTests compiles Shared + Generated.swift + Tests"
+  ok "targets: App compiles native-ios/App + Shared + Generated.swift (iOS 15.0); CubbyWidget (com.littlecubby.app.widget, iOS 17.0, CUBBY_WIDGET_EXT) compiles Shared + native-ios/CubbyWidget and is embedded; hostless CubbyWidgetTests compiles Shared + Tests + the widget's views"
 }
 
 check_registered() {   # <native-ios dir>: the root view controller's capacitorDidLoad registers Cubby's plugins
@@ -94,6 +146,8 @@ check_plugin() {   # <CubbyWidgetPlugin.swift>
     grep -q "@objc func $m(_ call: CAPPluginCall)" "$f" || { fail "plugin has no @objc func $m"; r=1; }
   done
   [ "$(grep -c 'CAPPluginMethod(name:' "$f")" = "${#PLUGIN_METHODS[@]}" ] || { fail "plugin lists a method that is not one of the five"; r=1; }
+  grep -q 'reload: { WidgetCenter.shared.reloadAllTimelines() }' "$f" \
+    || { fail "plugin's reload does not call WidgetCenter.shared.reloadAllTimelines() (the widget would keep old data)"; r=1; }
   [ $r = 0 ] && ok "plugin: jsName CubbyWidget and exactly the five methods"
   return $r
 }
@@ -130,8 +184,8 @@ PY
 check_scene() {   # <SceneDelegate.swift>
   local f=$1 r=0 b n name re
   [ -f "$f" ] || { fail "SceneDelegate.swift missing ($f)"; return 1; }
-  for n in performActionFor shortcutItem sceneDidBecomeActive OpenRouter.tap OpenRouter.openPending OpenRouter.hold; do
-    grep -q "$n" "$f" || { fail "SceneDelegate.swift has no $n"; r=1; }
+  for n in performActionFor shortcutItem sceneDidBecomeActive "OpenRouter.tap(" "OpenRouter.openPending(" "OpenRouter.hold("; do   # whole calls: openPendingWidget( must not satisfy openPending
+    grep -qF "$n" "$f" || { fail "SceneDelegate.swift has no $n"; r=1; }
   done
   for name in performActionFor sceneDidBecomeActive; do
     case $name in
@@ -142,6 +196,11 @@ check_scene() {   # <SceneDelegate.swift>
     if echo "$b" | grep -q ApplicationDelegateProxy; then fail "SceneDelegate.swift: the $name body calls ApplicationDelegateProxy (lastURL, the reload loop)"; r=1; fi
     echo "$b" | grep -q 'OpenRouter\.' || { fail "SceneDelegate.swift: the $name body does not go through OpenRouter"; r=1; }
   done
+  for n in 'OpenRouter.holdWidget(context.url)' 'OpenRouter.tapWidget(context.url' 'OpenRouter.openPendingWidget('; do
+    grep -qF "$n" "$f" || { fail "SceneDelegate.swift has no $n (a widget tap would go to Capacitor)"; r=1; }
+  done
+  b=$(body_of "$f" 'func scene\(_ scene: UIScene, openURLContexts') || { fail "SceneDelegate.swift: no openURLContexts body found"; r=1; }
+  echo "$b" | grep -q 'tapWidget' || { fail "SceneDelegate.swift: openURLContexts does not try the widget slot first"; r=1; }
   n=$(grep -o ApplicationDelegateProxy "$f" | wc -l | tr -d ' ')
   [ "$n" = 2 ] || { fail "SceneDelegate.swift names ApplicationDelegateProxy $n times, not 2 (URL contexts and user activities only)"; r=1; }
   [ $r = 0 ] && ok "SceneDelegate.swift: shortcuts held cold and opened warm through OpenRouter only; ApplicationDelegateProxy exactly twice, never on the shortcut path"
@@ -218,6 +277,7 @@ judge() {
   echo "▸ iOS widget check ($ROOT)"
   [ -d "$IOS/App.xcodeproj" ] || { fail "no ios/App/App.xcodeproj (npx cap add ios, then ruby tools/cap_ios_configure.rb)"; return; }
   check_entitlements "$IOS/App/App.entitlements"
+  check_wx_entitlements "$IOS/CubbyWidget/CubbyWidget.entitlements"
   check_membership "$IOS/App.xcodeproj" "$ROOT/native-ios"
   check_plugin "$ROOT/native-ios/App/CubbyWidgetPlugin.swift"
   check_registered "$ROOT/native-ios"
@@ -225,15 +285,18 @@ judge() {
   check_fixtures "$ROOT/native-ios" "$ROOT/tools/cap_ios_configure.rb"
   check_stray "$IOS" "$ROOT/native-ios"
   check_built_plist "$BUILT_PLIST"
+  check_appex "$BUILT_APPEX"
   check_idempotent "$IOS/App.xcodeproj/project.pbxproj" ruby "$ROOT/tools/cap_ios_configure.rb"
   local udid="${CUBBY_SIM_UDID:-$(newest_iphone)}" log="$OUT_DIR/widget-tests.log" rc
   [ -n "$udid" ] || { fail "no iPhone simulator for the XCTest run"; return; }
   echo "▸ xcodebuild test -scheme CubbyWidgetTests on $udid (log: $log)"
-  xcodebuild test -project "$IOS/App.xcodeproj" -scheme CubbyWidgetTests -destination "id=$udid" \
+  mkdir -p "$RENDER_OUT"
+  TEST_RUNNER_CUBBY_RENDER_OUT="$RENDER_OUT" xcodebuild test -project "$IOS/App.xcodeproj" -scheme CubbyWidgetTests -destination "id=$udid" \
     -derivedDataPath "$OUT_DIR/dd-tests" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1
   rc=$?
   [ $rc = 0 ] || grep -E "error:|failed|XCTAssert" "$log" | head -20
   check_test_log "$log" $rc
+  echo "  the render proof's PNGs (read them): $RENDER_OUT"
 }
 
 # ---- --self-test: every check must go red on its planted target --------------------------------------------------
@@ -264,6 +327,16 @@ EOF
   local P="$ROOT/native-ios/App/CubbyWidgetPlugin.swift"
   grep -v 'name: "glass"' "$P" > "$T/p1.swift"; plant_red "plugin with glass dropped from pluginMethods" "no CAPPluginMethod \"glass\"" check_plugin "$T/p1.swift"
   sed 's/jsName = "CubbyWidget"/jsName = "Widget"/' "$P" > "$T/p2.swift"; plant_red "plugin jsName renamed" "jsName" check_plugin "$T/p2.swift"
+
+  grep -v 'reloadAllTimelines' "$P" > "$T/p3.swift"; plant_red "plugin whose reload no longer reloads the widget" "reloadAllTimelines" check_plugin "$T/p3.swift"
+
+  # the extension's entitlements and built appex
+  printf '<plist version="1.0"><dict><key>com.apple.security.application-groups</key><array/></dict></plist>\n' > "$T/wx.plist"
+  plant_red "extension entitlements without the App Group" "CubbyWidget.entitlements lacks" check_wx_entitlements "$T/wx.plist"
+  plant_red "no appex in the simulator build" "no PlugIns/CubbyWidget.appex" check_appex "$T/nope/CubbyWidget.appex"
+  mkdir -p "$T/fake.appex"; printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.littlecubby.app.widget</string><key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string></dict></dict></plist>\n' > "$T/fake.appex/Info.plist"
+  cp "$ROOT/native-ios/CubbyWidget/PrivacyInfo.xcprivacy" "$T/fake.appex/"
+  plant_red "an appex that is not a WidgetKit extension" "not a com.apple.widgetkit-extension" check_appex "$T/fake.appex"
 
   mkdir -p "$T/reg/App"; cp "$ROOT/native-ios/App/CubbyPlugins.swift" "$ROOT/native-ios/App/CubbyWidgetPlugin.swift" "$T/reg/App/"
   plant_red "a root view controller that never calls registerCubbyPlugins()" "nothing calls registerCubbyPlugins" check_registered "$T/reg"
@@ -297,6 +370,10 @@ PY
   sed 's/^\([[:space:]]*\)OpenRouter\.openPending(web:/\1_ = (web:/' "$T/Scene.swift" > "$T/s3.swift"
   cmp -s "$T/Scene.swift" "$T/s3.swift" && { echo "  MISSED could not plant the untaken key"; missed=$((missed + 1)); }
   plant_red "sceneDidBecomeActive that never opens the held key" "no OpenRouter.openPending" check_scene "$T/s3.swift"
+  sed 's/if OpenRouter.holdWidget(context.url) { continue }//' "$T/Scene.swift" > "$T/s4.swift"
+  plant_red "a cold widget tap sent on to Capacitor" "no OpenRouter.holdWidget" check_scene "$T/s4.swift"
+  sed 's/if OpenRouter.tapWidget(context.url, web:.*{ continue }//' "$T/Scene.swift" > "$T/s5.swift"
+  plant_red "a warm widget tap sent on to Capacitor" "no OpenRouter.tapWidget" check_scene "$T/s5.swift"
 
   # DEBUG fixtures
   mkdir -p "$T/nat/App" "$T/nat/Shared"
@@ -322,7 +399,9 @@ PY
   # the XCTest log
   printf "Test Suite 'BundleTests' passed\nTest Suite 'PluginTests' passed\n" > "$T/t1.log"
   plant_red "a test log missing RouterTests" "RouterTests' passed" check_test_log "$T/t1.log" 0
-  printf "Test Suite 'BundleTests' passed\nTest Suite 'PluginTests' passed\nTest Suite 'RouterTests' passed\n" > "$T/t2.log"
+  : > "$T/t2.log"; for t in "${TESTS[@]}"; do echo "Test Suite '$(basename "$t" .swift)' passed" >> "$T/t2.log"; done
+  grep -v "RenderTests" "$T/t2.log" > "$T/t3.log"
+  plant_red "a test log missing RenderTests (the render proof)" "RenderTests' passed" check_test_log "$T/t3.log" 0
   plant_red "a nonzero xcodebuild exit" "exited 65" check_test_log "$T/t2.log" 65
   check_test_log "$T/t2.log" 0 >/dev/null 2>&1 || { echo "  MISSED a full log should pass"; missed=$((missed + 1)); }
 
@@ -334,6 +413,17 @@ PY
       t.source_build_phase.remove_build_file(bf); p.save' "$T/proj/App.xcodeproj" \
       && plant_red "Generated.swift removed from the App target" "Generated.swift is not compiled into App" check_membership "$T/proj/App.xcodeproj" "$ROOT/native-ios" \
       || { echo "  MISSED could not plant the membership case"; missed=$((missed + 1)); }
+    rm -rf "$T/proj2" && mkdir -p "$T/proj2" && cp -R "$IOS/App.xcodeproj" "$T/proj2/"
+    ruby -rxcodeproj -e 'p = Xcodeproj::Project.open(ARGV[0]); t = p.targets.find { |x| x.name == "App" }
+      ph = t.copy_files_build_phases.find { |x| x.dst_subfolder_spec.to_s == "13" } or abort("no embed phase")
+      ph.files.dup.each { |f| ph.remove_build_file(f) }; p.save' "$T/proj2/App.xcodeproj" \
+      && plant_red "CubbyWidget.appex no longer embedded in App" "not embedded in App" check_membership "$T/proj2/App.xcodeproj" "$ROOT/native-ios" \
+      || { echo "  MISSED could not plant the embed case"; missed=$((missed + 1)); }
+    rm -rf "$T/proj3" && mkdir -p "$T/proj3" && cp -R "$IOS/App.xcodeproj" "$T/proj3/"
+    ruby -rxcodeproj -e 'p = Xcodeproj::Project.open(ARGV[0]); t = p.targets.find { |x| x.name == "CubbyWidget" } or abort("no CubbyWidget")
+      t.build_configurations.each { |c| c.build_settings["IPHONEOS_DEPLOYMENT_TARGET"] = "15.0" }; p.save' "$T/proj3/App.xcodeproj" \
+      && plant_red "CubbyWidget deployment target 15.0" "CubbyWidget Debug deployment target" check_membership "$T/proj3/App.xcodeproj" "$ROOT/native-ios" \
+      || { echo "  MISSED could not plant the deployment case"; missed=$((missed + 1)); }
   else
     echo "  MISSED membership plant: no ios/App/App.xcodeproj to copy (configure first)"; missed=$((missed + 1))
   fi

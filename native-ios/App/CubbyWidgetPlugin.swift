@@ -2,6 +2,7 @@
 // hops to one serial queue and asks WidgetBridge (native-ios/Shared), so a clear sent after a setSnapshot lands after
 // it. Nothing on the main thread ever waits on that queue, so the menu's main.sync cannot deadlock.
 import UIKit
+import WidgetKit
 import Capacitor
 
 @objc(CubbyWidgetPlugin)
@@ -18,7 +19,10 @@ public class CubbyWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
     static let queue = DispatchQueue(label: "com.littlecubby.app.widget")
     let widgets = WidgetBridge(store: WidgetStore.shared(), sink: AppShortcutSink(),
-                               container: { WidgetStore.containerURL() }, reload: {})
+                               container: { WidgetStore.containerURL() },
+                               // After every write and clear, on this plugin's serial queue: the widget redraws from
+                               // the new snapshot (or the wordmark) now, not at its next timeline entry.
+                               reload: { WidgetCenter.shared.reloadAllTimelines() })
 
     override public func load() {
         let widgets = self.widgets

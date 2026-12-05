@@ -55,6 +55,11 @@ struct WidgetStore: GlassStore {
         return (SnapshotHead.state(snap) != "signedOut", owner)
     }
 
+    /// The stored app snapshot, as the app wrote it (the widget decodes it; nil when nothing is stored).
+    func appJSON() -> String? {
+        defaults.string(forKey: Key.appSnapshot.rawValue)
+    }
+
     func clearAll() {
         for k in Key.allCases { defaults.removeObject(forKey: k.rawValue) }
     }

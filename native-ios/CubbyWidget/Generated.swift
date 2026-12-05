@@ -29,6 +29,9 @@ enum WCopy {
     static let ageWeeks = "{age} weeks old"
     static let ageYear = "{age} year old"
     static let ageYears = "{age} years old"
+    static let agoHr = "hr"
+    static let agoMin = "min"
+    static let agoNow = "Just now"
     static let appHealthSwitched = "Your widget now shows Health until {name} is better."
     static let appLockHide = "Hide details on the lock screen"
     static let appLockHideHelp = "The widget will show Cubby and nothing else."
@@ -154,6 +157,9 @@ enum WCopy {
         case "age.weeks": return ageWeeks
         case "age.year": return ageYear
         case "age.years": return ageYears
+        case "ago.hr": return agoHr
+        case "ago.min": return agoMin
+        case "ago.now": return agoNow
         case "app.healthSwitched": return appHealthSwitched
         case "app.lockHide": return appLockHide
         case "app.lockHideHelp": return appLockHideHelp

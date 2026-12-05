@@ -106,6 +106,83 @@ enum OpenRouter {
         return true
     }
 
+    // ---- the widget slot: a small widget's tap (its widgetURL), with the same hold, take and retry rules ----------
+    // SceneDelegate hands every incoming URL context here first. A widget link (https://little-cubby.com/app/ with
+    // from=widget) is never forwarded to Capacitor: it is rebuilt by WidgetLink from a validated baby id and opened
+    // warm (window.cubbyOpenLink) or by ONE load. Anything else answers false and goes on exactly as before.
+
+    struct WidgetTap: Equatable { let baby: String? }
+
+    /// A cold launch's widget tap, held until the scene is active. Main thread only.
+    static var pendingWidget: WidgetTap?
+
+    /// Cold: true when url is a widget tap (held, or dropped and logged when its baby id is bad); false when it is not
+    /// a widget link at all, so the caller forwards it as before.
+    @discardableResult
+    static func holdWidget(_ url: URL) -> Bool {
+        switch WidgetLink.incoming(url) {
+        case .notWidget:
+            return false
+        case .drop:
+            log("CUBBY-ROUTE drop widget")
+            return true
+        case .open(let baby):
+            pendingWidget = WidgetTap(baby: baby)
+            return true
+        }
+    }
+
+    /// The held widget tap, once: the slot is emptied before anything runs.
+    static func takeWidget() -> WidgetTap? {
+        let t = pendingWidget
+        pendingWidget = nil
+        return t
+    }
+
+    /// Warm: the app was running. Held, then opened as a cold one is. False (nothing held) for a non-widget URL.
+    @discardableResult
+    static func tapWidget(_ url: URL, web: @escaping () -> WebRunner, later: @escaping (@escaping () -> Void) -> Void) -> Bool {
+        guard holdWidget(url) else { return false }
+        openPendingWidget(web: web, later: later)
+        return true
+    }
+
+    /// Opens the held widget tap, if any; with no web view yet it is held again and retried, maxTries in all.
+    static func openPendingWidget(attempt: Int = 1, web: @escaping () -> WebRunner, later: @escaping (@escaping () -> Void) -> Void) {
+        guard let t = takeWidget() else { return }
+        openWidget(t, web: web())
+        guard pendingWidget == t else { return }
+        if attempt < maxTries {
+            later { openPendingWidget(attempt: attempt + 1, web: web, later: later) }
+        } else {
+            pendingWidget = nil
+            log("CUBBY-ROUTE drop widget")
+        }
+    }
+
+    /// Rebuilds the link from the tap's baby id, tries the running page, else loads it once.
+    @discardableResult
+    static func openWidget(_ t: WidgetTap, web: WebRunner) -> Bool {
+        guard let url = WidgetLink.url(baby: t.baby) else {
+            log("CUBBY-ROUTE drop widget")
+            return false
+        }
+        guard web.ready else {
+            pendingWidget = t   // put back: a tap is never spent on a page that is not there
+            log("CUBBY-ROUTE wait widget")
+            return true
+        }
+        web.run(jsCall(url.absoluteString)) { answer in
+            if isOne(answer) {
+                log("CUBBY-ROUTE warm widget")
+            } else {
+                log("CUBBY-ROUTE load widget")
+                web.load(url)
+            }
+        }
+        return true
+    }
+
     /// Routed iff the page answered the number 1 (not true, not "1").
     static func isOne(_ answer: Any?) -> Bool {
         guard let n = answer as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return false }
