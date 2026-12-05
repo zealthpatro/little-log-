@@ -20,8 +20,12 @@
  *
  * And the same home as before (ADR-001 item 5), so a component or config change cannot move it quietly:
  *   - with no document, every anchor lays out exactly the widgets DEFAULT_HOME writes out, in order
- *   - the frame is the top slot, Quick log, the feed, then the today strip, each once, nothing between
- *   - the one-card queue holds exactly the QUEUE cards and can never make a locked widget wait
+ *   - nothing is hidden with no document, and no document hides a locked widget, by hide or rollout
+ *   - the frame above and below the today strip is printed exactly as FRAME_HEAD and FRAME_TAIL write it
+ *   - the lines between the queue and the screen are the PINNED ones, written once, and it returns once
+ *   - the one-card queue holds exactly the QUEUE cards and can never make a locked widget wait; every use
+ *     of al, homeWait, gentle and waits is a form this check reads, and the locked pills read no queue state
+ *   renderHome is read with its comments blanked, so a comment never counts as code.
  *
  * Static: it lifts the config core out of app/index.html and runs it in a vm, no browser.
  *
@@ -50,9 +54,38 @@ const DEFAULT_HOME = {
   alerts: [['dose', 1], ['vaccine', 1], ['illness', 1], ['fever', 1], ['visit', 1], ['month', 0], ['poster', 0],
     ['child', 0], ['preg-weeks', 1], ['install', 0]]
 };
-/* renderHome's frame, top to bottom. Nothing else is printed between the first three; between the feed and
-   the today strip only a ${/* comment *\/''} may sit. */
-const FRAME = ["${slot('top')}", '${quickBlock}', "${slot('feed')}", '<div class="today-strip">'];
+/* renderHome's frame: everything its template prints outside the three today-strip cells, whitespace
+   collapsed and ${/* note *\/''} comments dropped. A card added, moved or made conditional here is a
+   product change, so it edits these in the same commit. */
+const FRAME_HEAD = '<div class="fade-in home-today"> <div class="greeting">${greet}</div> ${subLine} ${timers} '
+  + '<div class="since-row stagger"> ${sinceFeed} ${sinceSleep} ${sinceNappy} </div> ${firstLine} ${wwLine} '
+  + "${surfaceUp ? surfaceCard : ''} ${slot('top')} ${quickBlock} ${slot('feed')} <div class=\"today-strip\">";
+const FRAME_TAIL = " ${surfaceUp ? '' : surfaceCard} </div>";
+/* The lines between the queue and the screen, written once each, exactly so. A filter, a cap or a condition
+   added to any of them changes what she sees after the queue has decided, so it edits the spec too. */
+const PINNED = [
+  ["const waits=(id,has)=>{ if(!has) return false; offered.push(id); if(kept) return true; kept=id; return false; };", 'the first card that has something takes the place, and only the first'],
+  ["w.alerts = homeOrder('alerts').filter(id=>!homeHidden(id)).map(id=>al[id]).join('');", 'every alert pill the queue leaves is printed'],
+  ["const slot = a => homeOrder(a).filter(id=>!homeHidden(id) && !homeWait[id]).map(id=>w[id]).join('\\n    ');", 'every widget the queue leaves is printed, in config order'],
+  ['w.consent = consentBanners();', 'the consent banners wait on nothing'],
+  ["\n  al['preg-weeks'] += pregWeeksLeftAlert();\n", 'the pregnancy weeks pill waits on nothing'],
+  ['const quickBlock = `<div class="sec-title with-act">', 'Quick log is always built']
+];
+const WRITTEN_ONCE = ['w.alerts', 'w.consent', 'slot', 'quickBlock', 'waits'];
+/* The two loops that empty a gentle pill, whole: one when it waits its turn, one in quiet hours. */
+const GENTLE_LOOPS = ["gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });", "gentle.forEach(id=>{ al[id]=''; });"];
+/* Every form the queue's names may take in renderHome. Any other use (an alias, Object.assign, delete, a
+   Set, a spread) is one this check cannot read, so it is red, never harmless. */
+const QUEUE_FORMS = {
+  al: [/^const al=\{/, /^al(?:\.[a-z]\w*|\['[a-z-]+'\])\s*\+=/, /^al\[id\]=''/, /^al\[id\]\)/],
+  homeWait: [/^const homeWait=\{\};/, /^homeWait(?:\.[a-z]\w*|\['[a-z-]+'\]|\[id\])=1;/, /^homeWait\[id\]\)/],
+  gentle: [/^const gentle=\[[^\]]*\];/, /^gentle\.forEach\(id=>\{/],
+  waits: [/^const waits=\(id,has\)=>/, /^waits\(/]
+};
+/* What the queue decides. The locked pills are filled before it and may read none of it. */
+// __homeOneCard is reached as window.__homeOneCard, so it is matched after a dot as well
+const QUEUE_STATE = '(?<![\\w$.])(gsCard|guideCard|promptCard|quiet|inQuietHours|kept|offered|homeWait|waits)\\b|(__homeOneCard)\\b';
+const LOCKED_FILLS = ['dose', 'vaccine', 'illness', 'fever', 'visit'];
 /* What the one-card queue (board 6) may make wait: what waits() names and what homeWait empties. 'prompt'
    is the name a pending prompt takes in place of the teach cue. */
 const QUEUE = ['child', 'coach', 'get-started', 'good-read', 'guide', 'install', 'month', 'nudge', 'poster',
@@ -100,6 +133,43 @@ function load(src, opts) {
   return { api: ctx.api, store };
 }
 
+/* renderHome with its comments blanked (code) and, in a second copy, its string and template text blanked
+   too (bare). Both keep every character where it was, so a name found in bare is read in code at the same
+   index, and a word in a comment or in copy is never read as code. renderHome holds no regex literal; a
+   string that runs past its line, or a scan that ends unbalanced, throws, and the check goes red. */
+function scrub(fn) {
+  const code = fn.split(''), bare = fn.split('');
+  const blank = (arr, a, b) => { for (let k = a; k < b; k++) if (arr[k] !== '\n') arr[k] = ' '; };
+  const stack = [{ t: 'code', b: 0 }];
+  for (let i = 0; i < fn.length; i++) {
+    const f = stack[stack.length - 1], c = fn[i];
+    if (f.t === 'code') {
+      if (c === '/' && fn[i + 1] === '/') { const e = fn.indexOf('\n', i); const j = e < 0 ? fn.length : e; blank(code, i, j); blank(bare, i, j); i = j - 1; }
+      else if (c === '/' && fn[i + 1] === '*') {
+        const e = fn.indexOf('*/', i + 2); if (e < 0) throw new Error('an unclosed comment in renderHome');
+        blank(code, i, e + 2); blank(bare, i, e + 2); i = e + 1;
+      }
+      else if (c === "'" || c === '"') stack.push({ t: 'str', q: c });
+      else if (c === '`') stack.push({ t: 'tpl' });
+      else if (c === '{') f.b++;
+      else if (c === '}') { if (f.b === 0 && stack.length > 1) stack.pop(); else f.b--; }
+    } else if (f.t === 'str') {
+      if (c === '\\') { blank(bare, i, i + 2); i++; }
+      else if (c === f.q) stack.pop();
+      else if (c === '\n') throw new Error('a string in renderHome runs past its line (a regex literal?)');
+      else blank(bare, i, i + 1);
+    } else if (c === '\\') { blank(bare, i, i + 2); i++; }
+    else if (c === '`') stack.pop();
+    else if (c === '$' && fn[i + 1] === '{') { stack.push({ t: 'code', b: 0 }); i++; }
+    else blank(bare, i, i + 1);
+  }
+  if (stack.length !== 1) throw new Error('renderHome does not scan to a balanced end');
+  return { code: code.join(''), bare: bare.join('') };
+}
+const home = (src) => scrub(slice(src, 'function renderHome(){', '\n}\n', 'renderHome'));
+const lineIn = (src, h, i) => { const at = src.indexOf('function renderHome(){'); return src.slice(0, at).split('\n').length + h.code.slice(0, i).split('\n').length - 1; };
+const count = (text, sub) => text.split(sub).length - 1;
+
 /* The ids of a literal list ('a','b',...), or null when any item is not a quoted id. */
 function listIds(text) {
   const items = text.split(',').map((t) => t.trim()).filter(Boolean);
@@ -119,6 +189,8 @@ function forEachList(fn, pos, named) {
       else if (fn[k] === '}' && --depth === 0) { end = k; break; }
     }
     if (end < pos) continue;
+    // a callback inside the loop could rename id (shadowing it), so the list would not be what it walks
+    if (/=>|\bfunction\b/.test(fn.slice(at + head.length, end))) return { unknown: 'a callback inside the loop body' };
     if (fn[at - 1] === ']') {
       let d = 0, k = at - 1;
       for (; k >= 0; k--) { if (fn[k] === ']') d++; else if (fn[k] === '[' && --d === 0) break; }
@@ -133,7 +205,7 @@ function forEachList(fn, pos, named) {
 
 /* Everything renderHome's one-card queue can make wait or empty, read from the source. */
 function readQueue(src) {
-  const fn = slice(src, 'function renderHome(){', '\n}\n', 'renderHome');
+  const fn = home(src).code;
   const wrong = [], touched = [], emptied = [], alBad = [];
   const g = fn.match(/const gentle\s*=\s*\[([^\]]*)\]/g) || [];
   const gentle = g.length === 1 ? listIds(g[0].replace(/^[^[]*\[/, '').replace(/\]$/, '')) : null;
@@ -340,26 +412,91 @@ const CHECKS = [
       const want = DEFAULT_HOME[a].map((w) => w[0]);
       if (!same(got, want)) wrong.push({ anchor: a, homeOrder: got, spec: want });
     });
+    // nothing is hidden with no document, and no document can hide a locked widget, by hide or by rollout
+    const ids = [].concat(...Object.keys(DEFAULT_HOME).map((a) => DEFAULT_HOME[a].map((w) => w[0])));
+    ids.forEach((id) => { if (api.homeHidden(id)) wrong.push('hidden with no document: ' + id); });
+    const { api: H } = load(src);
+    const off = {}; ids.forEach((id) => { off[id] = 'off'; });
+    H.cubbyApplyConfig({ home: { hide: ids }, rollout: off }, true);
+    LOCKED.forEach((id) => { if (H.homeHidden(id)) wrong.push('a document hid a locked widget: ' + id); });
+    if (!H.homeHidden('tips')) wrong.push('the hide-everything document hid nothing (the companion)');
     return wrong.length ? wrong : true;
   }],
 
-  ['the home frame: the top slot, Quick log, the feed, then the today strip, each printed once and nothing between', (src) => {
-    const fn = slice(src, 'function renderHome(){', '\n}\n', 'renderHome');
+  ['the home frame: everything above and below the today strip is printed exactly as the spec writes it', (src) => {
+    const h = home(src);
+    const s0 = h.code.indexOf('return `<div class="fade-in home-today">');
+    const s1 = h.code.lastIndexOf('`;');
+    if (s0 < 0 || s1 < s0) return ['cannot find renderHome\'s return `<div class="fade-in home-today">...`;'];
+    const t = h.code.slice(s0 + 8, s1).replace(/\$\{\s*''\}/g, '').replace(/\s+/g, ' ');
+    const ts = t.indexOf('<div class="today-strip">');
+    if (ts < 0) return ['the today strip is gone from the template'];
+    let d = 0, end = -1; const re = /<div\b|<\/div>/g; re.lastIndex = ts; let m;
+    while ((m = re.exec(t))) { if (m[0] === '</div>') { if (--d === 0) { end = m.index + 6; break; } } else d++; }
+    const head = t.slice(0, ts + '<div class="today-strip">'.length), tail = end < 0 ? null : t.slice(end);
     const wrong = [];
-    let prevEnd = -1;
-    FRAME.forEach((t, i) => {
-      const n = fn.split(t).length - 1;
-      if (n !== 1) { wrong.push(t + ' is printed ' + n + ' times'); prevEnd = -1; return; }
-      const at = fn.indexOf(t);
-      if (prevEnd >= 0) {
-        if (at < prevEnd) wrong.push(t + ' is printed above ' + FRAME[i - 1]);
-        else {
-          const gap = fn.slice(prevEnd, at).replace(/\$\{\/\*[\s\S]*?\*\/''\}/g, '').trim();
-          if (gap) wrong.push('printed between ' + FRAME[i - 1] + ' and ' + t + ': ' + gap.slice(0, 80));
-        }
-      }
-      prevEnd = at + t.length;
+    const diff = (got, want, where) => {
+      let k = 0; while (k < got.length && got[k] === want[k]) k++;
+      wrong.push(`${where} differs at ${k}: got ${JSON.stringify(got.slice(Math.max(0, k - 20), k + 50))}, the spec says ${JSON.stringify(want.slice(Math.max(0, k - 20), k + 50))}`);
+    };
+    if (head !== FRAME_HEAD) diff(head, FRAME_HEAD, 'above the today strip');
+    if (tail !== FRAME_TAIL) diff(tail || '', FRAME_TAIL, 'below the today strip');
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the home prints what the queue leaves: its fixed lines are written once, as the spec writes them, and it returns once', (src) => {
+    const h = home(src);
+    const wrong = [];
+    PINNED.forEach(([line, why]) => { const n = count(h.code, line); if (n !== 1) wrong.push(`${why}: ${JSON.stringify(line.trim())} is written ${n} times, not once`); });
+    WRITTEN_ONCE.forEach((name) => {
+      const n = (h.bare.match(new RegExp('(?<![\\w$.])' + name.replace('.', '\\.') + '\\s*=(?![=>])', 'g')) || []).length;
+      if (n !== 1) wrong.push(`${name} is assigned ${n} times, not once`);
     });
+    // one return: the template. The ones inside waits are its own.
+    const w = h.code.indexOf(PINNED[0][0]);
+    const rest = w < 0 ? h.bare : h.bare.slice(0, w) + h.bare.slice(w + PINNED[0][0].length);
+    const r = (rest.match(/(?<![\w$.])return\b/g) || []).length;
+    if (r !== 1) wrong.push(`renderHome returns in ${r} places outside waits, not once: an early return skips the alert pills`);
+    return wrong.length ? wrong : true;
+  }],
+
+  ['every use of the queue\'s names in renderHome is a form this check can read', (src) => {
+    const h = home(src);
+    const wrong = [];
+    Object.keys(QUEUE_FORMS).forEach((name) => {
+      const re = new RegExp('(?<![\\w$.])' + name + '\\b', 'g'); let m, n = 0;
+      while ((m = re.exec(h.bare))) {
+        n++;
+        const at = h.code.slice(m.index - 6, m.index) === 'const ' ? m.index - 6 : m.index;
+        const text = h.code.slice(at, at + 160);
+        if (!QUEUE_FORMS[name].some((f) => f.test(text))) wrong.push(`line ${lineIn(src, h, m.index)}: ${name} used as ${JSON.stringify(text.split('\n')[0].slice(0, 70))}, a form this check cannot read`);
+      }
+      if (!n) wrong.push(`found no ${name} in renderHome: the queue moved, so this check would read nothing`);
+    });
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the locked pills are filled before the queue and read nothing it decides', (src) => {
+    const h = home(src);
+    const wrong = [];
+    const a = h.bare.indexOf('const al={'), b = h.bare.indexOf('al.month', a);
+    if (a < 0 || b < 0) return ['cannot find const al={ ... al.month in renderHome'];
+    const region = h.bare.slice(a, b);
+    LOCKED_FILLS.forEach((id) => {
+      const re = () => new RegExp('(?<![\\w$.])al\\.' + id + '\\s*\\+=', 'g');
+      const inside = (region.match(re()) || []).length, all = (h.bare.match(re()) || []).length;
+      if (!inside || inside !== all) wrong.push(`al.${id} is filled ${all} times, ${inside} of them in the locked fills (const al={ up to al.month)`);
+    });
+    const state = () => new RegExp(QUEUE_STATE, 'g');
+    let m; const sr = state();
+    while ((m = sr.exec(region))) wrong.push(`line ${lineIn(src, h, a + m.index)}: the locked fills read ${m[1] || m[2]}`);
+    // one step back: a const or let defined above the fills that they read
+    const dre = /(?<![\w$.])(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=([^\n]*)/g; const read = new Set(region.match(/[A-Za-z_$][\w$]*/g) || []);
+    while ((m = dre.exec(h.bare.slice(0, a)))) {
+      if (!read.has(m[1])) continue;
+      const q = state().exec(m[2]);
+      if (q) wrong.push(`the locked fills read ${m[1]}, which is built from ${q[1] || q[2]}`);
+    }
     return wrong.length ? wrong : true;
   }],
 
@@ -377,6 +514,11 @@ const CHECKS = [
     const q = readQueue(src);
     const locked = q.touched.filter(([id]) => LOCKED.includes(id)).map(([id, where]) => id + ' (' + where + ')');
     const wrong = q.wrong.concat(q.alBad, locked);
+    // the two loops that empty a gentle pill, whole, so nothing can ride inside one
+    const code = home(src).code;
+    GENTLE_LOOPS.forEach((l) => { const n = count(code, l); if (n !== 1) wrong.push(`${JSON.stringify(l)} is written ${n} times, not once`); });
+    const loops = count(code, 'gentle.forEach(');
+    if (loops !== GENTLE_LOOPS.length) wrong.push(`gentle.forEach( appears ${loops} times, the spec writes ${GENTLE_LOOPS.length}`);
     return wrong.length ? wrong : true;
   }]
 ];
@@ -411,6 +553,23 @@ const MUTATIONS = [
   ['a due visit joins the gentle cards', 'never makes a locked', (s) => once(s, "const gentle=['month','poster','child','install'];", "const gentle=['month','poster','child','install','visit'];")],
   ['the dose pill waits its turn', 'never makes a locked', (s) => once(s, "    if(waits('guide', w.guide)) homeWait.guide=1;", "    if(waits('dose', al.dose)) al.dose='';\n    if(waits('guide', w.guide)) homeWait.guide=1;")],
   ['the gentle loop walks every alert pill', 'never makes a locked', (s) => once(s, "gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });", "homeOrder('alerts').forEach(id=>{ if(waits(id, al[id])) al[id]=''; });")],
+  ['alert pills drawn one at a time', 'fixed lines', (s) => once(s, ".map(id=>al[id]).join('');", ".map(id=>al[id]).filter(Boolean).slice(0,1).join('');")],
+  ['the feed capped at three cards', 'fixed lines', (s) => once(s, ".map(id=>w[id]).join('\\n    ');", ".map(id=>w[id]).filter(Boolean).slice(0,3).join('\\n    ');")],
+  ['the consent banners wait for Get started', 'fixed lines', (s) => once(s, 'w.consent = consentBanners();', "w.consent = gsCard ? '' : consentBanners();")],
+  ['nothing ever waits its turn', 'fixed lines', (s) => once(s, 'if(kept) return true;', 'if(kept) return false;')],
+  ['an early return at night skips the pills', 'fixed lines', (s) => once(s, "  const al={dose:''", "  if(isNightHome()) return '';\n  const al={dose:''")],
+  ['Quick log hidden at night', 'fixed lines', (s) => once(s, 'const quickBlock = `', "const quickBlock = isNightHome() ? '' : `")],
+  ['a visit waits while Get started shows', 'locked pills', (s) => once(s, 'if(uv){', 'if(uv && !gsCard){')],
+  ['a visit waits on the last paint\'s queue', 'locked pills', (s) => once(s, 'const uv=upcomingVisit();', 'const uv=(window.__homeOneCard&&window.__homeOneCard.kept)?null:upcomingVisit();')],
+  ['a fever waits for the morning', 'locked pills', (s) => once(s, 'const fev=lastFeverEvent();', 'const fev=inQuietHours()?null:lastFeverEvent();')],
+  ['homeWait written through Object.assign', 'every use', (s) => once(s, "if(waits('guide', w.guide)) homeWait.guide=1;", "if(waits('guide', w.guide)) Object.assign(homeWait,{guide:1,alerts:1});")],
+  ['an alert pill emptied through Object.assign', 'every use', (s) => once(s, "if(waits('guide', w.guide)) homeWait.guide=1;", "Object.assign(al,{visit:''});\n    if(waits('guide', w.guide)) homeWait.guide=1;")],
+  ['the gentle list grows at run time', 'every use', (s) => once(s, "const gentle=['month','poster','child','install'];", "const gentle=['month','poster','child','install'].concat(quiet?['visit']:[]);")],
+  ['a shadowed id empties a locked pill', 'never makes a locked', (s) => once(s, "gentle.forEach(id=>{ al[id]=''; });", "gentle.forEach(id=>{ [id,'visit'].map(id=>{ al[id]=''; }); });")],
+  ['the gentle loop commented out', 'never makes a locked', (s) => once(s, "    gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });\n", "    // gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });\n")],
+  ['a promo card above the top slot', 'home frame', (s) => once(s, '    ${wwLine}\n', '    ${wwLine}\n    ${promoBanner()}\n')],
+  ['rollout off hides a locked widget', 'keeps its order', (s) => once(s, 'function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0; }', "function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0 || CFG.rollout[id]==='off'; }")],
+  ['the nudge hidden with no document', 'keeps its order', (s) => once(s, 'function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0; }', "function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0 || id==='nudge'; }")],
   ['quiet hours make the alerts slot wait', 'never makes a locked', (s) => once(s, "['teach','get-started','guide','server','nudge','coach','tips','good-read'].forEach(id=>{ homeWait[id]=1; })", "['teach','get-started','guide','server','nudge','coach','tips','good-read','alerts'].forEach(id=>{ homeWait[id]=1; })")]
 ];
 
