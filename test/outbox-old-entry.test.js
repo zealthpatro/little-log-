@@ -59,6 +59,8 @@ function phone(outbox, opts) {
   ctx.maybeBoot = function (force) { if (ctx.booted || !ctx.gotApp || (!ctx.gotEvents && !force)) return; ctx.booted = true; ctx.boots++; };
   // startSync's own outboxBack: the stored copy goes once everything in it is back in memory.
   ctx.outboxBack = function () { if (!ctx.replayEv && !ctx.replayHold && !ctx.replayLater) ctx.dropped = true; };
+  ctx.attached = ctx.hhRef;   // startSync's own family reference: the events listener stamps the widget's liveAt against it
+  if (ctx.window && !ctx.window.LL) ctx.window.LL = {};   // where that stamp lands
   vm.createContext(ctx);
   vm.runInContext(parts.map((p) => p[1]).join('\n'), ctx);
   if (opts.throwing) ctx.replayOutboxEvents = function () { throw new TypeError('a stored outbox nobody expected'); };

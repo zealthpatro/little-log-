@@ -275,6 +275,7 @@ const LIVE_ANIM = [
   ['.loader-spin', 'a loading spinner'],
   ['.ll-spin', 'the sign-in spinner'],
   ['.vc-mic.on', 'the mic while it is listening'],
+  ['#cubbySplash.sp-live .sp-face', 'the splash face while the app is still loading (sp-live comes off when the boot ends; reduced motion stills it)'],
 ];
 
 /* ------------------------------------------------------------------ zones */
