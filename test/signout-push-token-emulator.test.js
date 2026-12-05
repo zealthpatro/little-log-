@@ -28,6 +28,15 @@
  *      session in HER mutation queue, and lands when Dana signs in again.
  *   ON Cleo logs out of the native app offline before this launch's token has reached the page: the drop is
  *      owed all the same, and lands once back online.
+ *   NP the same with the OS permission never granted (so no launch ever made a token): the drop is tried once
+ *      but never owed, so a deleteToken that can never land cannot hold Reminders On back on that phone.
+ *      Companion: only the permission changed to granted, and the same failure is owed.
+ *   G  FCM refuses the drop while online, over and over: after five online failures AND an hour it is let go
+ *      and logged. Each half is staged apart (an hour old with three failures; six inside the hour), and
+ *      failures offline are not counted.
+ *   V  the drop is owed and FCM becomes reachable while the app is in the background (no 'online', no
+ *      reload): the app coming to the front (visibilitychange) lands it.
+ *   S  the same, and the next sign-in on the phone lands it, with no Reminders On tap.
  *   Web (a second tab with no native spy; the browser's push subscription and FCM's getToken/deleteToken are
  *      stand-ins, since headless Chrome cannot subscribe):
  *   WA Eve's token was stored before this build remembered it: Log out finds it through getToken on the live
@@ -74,7 +83,9 @@ const TOK = {
   fresh: 'lFreshForBea-s_8:APA91bFresh-Token_hh',
   eve: 'mEveWeb-r_9:APA91bEveWeb-Token_ii',
   eveOther: 'nEvePhone-q_0:APA91bEveOther-Token_jj',
-  eveAgain: 'oEveAgain-p_1:APA91bEveAgain-Token_kk'
+  eveAgain: 'oEveAgain-p_1:APA91bEveAgain-Token_kk',
+  gina: 'pGinaOnline-o_2:APA91bGina-Token_ll',
+  ginaAgain: 'qGinaAgain-n_3:APA91bGinaAgain-Token_mm'
 };
 const OWED_KEY = 'cubby-push-release-owed';
 
@@ -180,7 +191,7 @@ async function until(fn, ms) {
   const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(),
     args: ['--no-sandbox', '--disable-gpu', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
-  const errs = [], offHostAnswered = [], consoleErrs = [];
+  const errs = [], offHostAnswered = [], consoleErrs = [], warns = [];
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
   const appUrl = () => `http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`;
   const ready = (page) => page.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 20000 });
@@ -224,6 +235,11 @@ async function until(fn, ms) {
       if (fail) return Promise.reject(new Error('SERVICE_NOT_AVAILABLE'));
       window.__nativeUnregOk++; return Promise.resolve();
     };
+    // Msg.checkPermissions().receive === 'granted', as native-bridge.js answers it (test/native-push-bridge.test.js).
+    window.cubbyNativePushGranted = function () {
+      let g = true; try { if (localStorage.getItem('test:native-permission') === 'denied') g = false; } catch (e) {}
+      return Promise.resolve(g);
+    };
   });
   /* The web page's push stand-ins: one subscription the browser holds (or not), counting unsubscribe(); and
      FCM's getToken/deleteToken, counting. getRegistration goes in before any script runs; messaging after the
@@ -258,7 +274,7 @@ async function until(fn, ms) {
   const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
   const P = await ctx.newPage();
   P.on('pageerror', (e) => errs.push(e.message));
-  P.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(m.text().slice(0, 300)); });
+  P.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(m.text().slice(0, 300)); if (m.type() === 'warn' || m.type() === 'warning') warns.push(m.text().slice(0, 300)); });
   P.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
   await P.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await installNativeSpy(P);
@@ -270,6 +286,7 @@ async function until(fn, ms) {
   const beaUid = await makeAccount('bea@signoutpush.test');
   const danaUid = await makeAccount('dana@signoutpush.test');
   const eveUid = await makeAccount('eve@signoutpush.test');
+  const ginaUid = await makeAccount('gina@signoutpush.test');
 
   /* ---------------- W ---------------- */
   console.log('\n  W  Ann logs out on this device; her other phone keeps its reminders');
@@ -436,6 +453,101 @@ async function until(fn, ms) {
   await P.setOfflineMode(false);
   const onCleared = await until(async () => { const d = await deviceOf(P); return (d.unreg > onBefore && d.owed === null) ? d : null; }, 8000);
   ok('ON back online it lands, and nothing is owed', !!onCleared, await deviceOf(P));
+
+  /* ---------------- NP ---------------- */
+  console.log('\n  NP  a native Log out where this install can hold no registration: no token here, permission never granted');
+  const fails = (on) => P.evaluate((v) => { if (v) localStorage.setItem('test:native-deletetoken-fails', '1'); else localStorage.removeItem('test:native-deletetoken-fails'); }, on);
+  const permission = (granted) => P.evaluate((v) => { if (v) localStorage.removeItem('test:native-permission'); else localStorage.setItem('test:native-permission', 'denied'); }, granted);
+  const noTokenHere = () => P.evaluate(() => { window.__cubbyPushToken = null; try { localStorage.removeItem('cubby-push-token'); } catch (e) {} });
+  await signIn(P, 'cleo@signoutpush.test');
+  ok('Cleo boots again', await booted(P, cleoUid));
+  await noTokenHere(); await permission(false); await fails(true);   // deleteToken fails for an install that never registered
+  const np0 = await deviceOf(P);
+  const outNP = await logOut(P);
+  ok('NP Log out finishes and reaches the door', outNP.done && await atDoor(P), outNP);
+  const devNP = await deviceOf(P);
+  ok('NP the registration drop is still tried once', devNP.tries > np0.tries, { np0, devNP });
+  ok('NP but with no token here and no permission, it is not owed', devNP.owed === null, devNP);
+  ok('NP so nothing holds Reminders On back (the release reports done)', (await P.evaluate(() => window.cubbyRetryPushRelease())) === true);
+  // Companion: one thing changed, the permission granted (the launch then makes a token): the same matcher finds it owed.
+  await signIn(P, 'cleo@signoutpush.test');
+  ok('Cleo boots again', await booted(P, cleoUid));
+  await noTokenHere(); await permission(true);
+  await logOut(P);
+  ok('(she logs out)', await atDoor(P));
+  const devNPc = await deviceOf(P);
+  ok('NP companion: with the permission granted, the same failed drop is owed', !!(devNPc.owed && devNPc.owed.native === true), devNPc);
+  await fails(false);
+  ok('(and lands once FCM answers)', (await P.evaluate(() => window.cubbyRetryPushRelease())) === true && (await deviceOf(P)).owed === null, await deviceOf(P));
+
+  /* ---------------- G ---------------- */
+  console.log('\n  G  FCM refuses the drop while online, again and again: after five tries and an hour it is let go');
+  const owedNow = async () => (await deviceOf(P)).owed;
+  const age = (ms) => P.evaluate((K, v) => { const o = JSON.parse(localStorage.getItem(K)); o.since = Date.now() - v; localStorage.setItem(K, JSON.stringify(o)); }, OWED_KEY, ms);
+  const retry = () => P.evaluate(() => window.cubbyRetryPushRelease());
+  await signIn(P, 'gina@signoutpush.test');
+  ok('Gina boots into her own family', await booted(P, ginaUid));
+  await P.evaluate((t) => { window.__cubbyPushToken = t; window.onNativePushToken(t, 'ios', true); }, TOK.gina);
+  ok('(her token is stored)', !!(await until(async () => ((await pushOf(ginaUid)).tokens.includes(TOK.gina) ? 1 : 0), 8000)), await pushOf(ginaUid));
+  await fails(true);
+  await logOut(P);
+  ok('(she logs out)', await atDoor(P));
+  const g0 = await owedNow();
+  ok('G the failed drop is owed, and the failure online is counted', !!(g0 && g0.native === true && g0.fails === 1 && g0.since > 0), g0);
+  await age(2 * 3600e3); await retry(); await retry();
+  const gCount = await owedNow();
+  ok('G an hour old with three failures: still owed (the count half)', !!(gCount && gCount.native === true && gCount.fails === 3), gCount);
+  await age(0); await retry(); await retry(); await retry();
+  const gTime = await owedNow();
+  ok('G six failures inside the hour: still owed (the time half)', !!(gTime && gTime.native === true && gTime.fails === 6), gTime);
+  await P.setOfflineMode(true); await sleep(300);
+  await retry(); await retry();
+  ok('G failures offline are not counted', ((await owedNow()) || {}).fails === 6, await owedNow());
+  await age(2 * 3600e3);
+  ok('(still owed while offline, an hour on)', !!(await owedNow()));
+  await P.setOfflineMode(false);
+  const gLet = await until(async () => ((await owedNow()) === null ? 1 : 0), 8000);
+  ok('G online again, past five failures and an hour, the drop is let go: nothing is owed', !!gLet, await deviceOf(P));
+  ok('G and the release reports done, so Reminders On works on this phone again', (await retry()) === true);
+  ok('G letting it go is written to the console', warns.some((w) => /gave up/.test(w)), warns.slice(-4));
+  await fails(false);
+
+  /* ---------------- V ---------------- */
+  console.log('\n  V  FCM is reachable again while the app sat in the background: coming to the front lands the drop');
+  await signIn(P, 'gina@signoutpush.test');
+  ok('Gina boots again', await booted(P, ginaUid));
+  await P.evaluate((t) => { window.__cubbyPushToken = t; window.onNativePushToken(t, 'ios', true); }, TOK.ginaAgain);
+  ok('(her token is stored)', !!(await until(async () => ((await pushOf(ginaUid)).tokens.includes(TOK.ginaAgain) ? 1 : 0), 8000)), await pushOf(ginaUid));
+  await fails(true);
+  await logOut(P);
+  ok('(she logs out, and the drop is owed)', await atDoor(P) && !!(await owedNow()), await deviceOf(P));
+  await fails(false);   // the network came back while suspended: no 'online', no reload
+  await sleep(1500);
+  ok('(nothing has tried it since: still owed)', !!(await owedNow()), await deviceOf(P));
+  const v0 = (await deviceOf(P)).unreg;
+  await P.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const vDone = await until(async () => { const d = await deviceOf(P); return (d.unreg > v0 && d.owed === null) ? d : null; }, 8000);
+  ok('V the app coming to the front lands the owed drop', !!vDone, await deviceOf(P));
+
+  /* ---------------- S ---------------- */
+  console.log('\n  S  the next sign-in on this phone lands an owed drop, with no Reminders On tap');
+  await signIn(P, 'gina@signoutpush.test');
+  ok('Gina boots again', await booted(P, ginaUid));
+  await P.evaluate((t) => { window.__cubbyPushToken = t; window.onNativePushToken(t, 'ios', true); }, TOK.ginaAgain);
+  ok('(her token is stored)', !!(await until(async () => ((await pushOf(ginaUid)).tokens.includes(TOK.ginaAgain) ? 1 : 0), 8000)), await pushOf(ginaUid));
+  await fails(true);
+  await logOut(P);
+  ok('(she logs out, and the drop is owed)', await atDoor(P) && !!(await owedNow()), await deviceOf(P));
+  await fails(false);
+  await sleep(1500);
+  ok('(nothing has tried it since: still owed)', !!(await owedNow()), await deviceOf(P));
+  const s0 = (await deviceOf(P)).unreg;
+  await signIn(P, 'bea@signoutpush.test');
+  const sDone = await until(async () => { const d = await deviceOf(P); return (d.unreg > s0 && d.owed === null) ? d : null; }, 10000);
+  ok('S Bea signing in lands the owed drop', !!sDone, await deviceOf(P));
+  ok('(Bea boots into her own family)', await booted(P, beaUid));
+  await logOut(P);
+  ok('(Bea logs out)', await atDoor(P));
 
   /* ---------------- Web ---------------- */
   console.log('\n  Web  a browser tab with no native SDK');

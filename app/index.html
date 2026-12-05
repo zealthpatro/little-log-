@@ -8900,15 +8900,23 @@ function disablePush(){
    web: the push subscription, and FCM's deleteToken when its token is known), because until her key leaves
    her map that is the only thing that stops delivery. Both need the network and neither queues itself, so
    the drop is OWED (PUSH_OWED_KEY, device-scoped) until it lands: written before any step that can fail,
-   tried again on 'online' and at every launch, and while it is owed Reminders On waits on it and her token
-   is never stored to anyone (storePushToken). And this device's whole push setup goes back to a fresh
+   tried again on 'online', at every launch, whenever the app comes back to the front (visibilitychange here,
+   appStateChange in native-bridge.js: a resume is not a launch, and a WebView's 'online' is not proven to fire
+   for a network change made while it was suspended) and at the next sign-in on this device. While it is owed
+   Reminders On waits on it and her token is never stored to anyone (storePushToken).
+   It must never lock a phone out of reminders for good, so a native drop is owed only where this install can
+   hold a registration (a token reached this page, or the OS lets the app receive: the launch then makes one;
+   otherwise it is tried once and not owed), and a drop FCM keeps refusing while the device is online (five
+   failures, the first an hour ago) is let go and logged. And this device's whole push setup goes back to a fresh
    device's: left in place, the next account inherited her opt-in (its silent token refresh was stored
    without it choosing reminders), her news consent and her feed times.
    Never throws. Resolves once every step has settled; LL.signOut bounds how long it waits. */
-const PUSH_OWED_KEY='cubby-push-release-owed';   // {toks:[...], native:bool, endpoint:string|null}
+const PUSH_OWED_KEY='cubby-push-release-owed';   // {toks:[...], native:bool, endpoint:string|null, fails:int, since:ms}
+const PUSH_OWED_GIVE_UP={fails:5, ms:3600e3};    // failures while online, and how long since the first of them
 function pushOwed(){
-  try{ const o=JSON.parse(localStorage.getItem(PUSH_OWED_KEY)||'null'); if(o&&typeof o==='object') return {toks:Array.isArray(o.toks)?o.toks.filter(function(t){ return typeof t==='string'&&t; }):[], native:o.native===true, endpoint:(typeof o.endpoint==='string'&&o.endpoint)||null}; }catch(e){}
-  return {toks:[], native:false, endpoint:null};
+  try{ const o=JSON.parse(localStorage.getItem(PUSH_OWED_KEY)||'null'); if(o&&typeof o==='object') return {toks:Array.isArray(o.toks)?o.toks.filter(function(t){ return typeof t==='string'&&t; }):[], native:o.native===true, endpoint:(typeof o.endpoint==='string'&&o.endpoint)||null,
+    fails:(Number.isInteger(o.fails)&&o.fails>0)?o.fails:0, since:(typeof o.since==='number'&&o.since>0)?o.since:0}; }catch(e){}
+  return {toks:[], native:false, endpoint:null, fails:0, since:0};
 }
 function setPushOwed(o){
   try{ if(o.native||o.endpoint) localStorage.setItem(PUSH_OWED_KEY, JSON.stringify(o)); else localStorage.removeItem(PUSH_OWED_KEY); }catch(e){}
@@ -8916,8 +8924,9 @@ function setPushOwed(o){
 function owePush(more){
   const o=pushOwed();
   (more.toks||[]).forEach(function(t){ if(t&&o.toks.indexOf(t)<0) o.toks.push(t); });
-  if(more.native) o.native=true;
-  if(more.endpoint) o.endpoint=more.endpoint;
+  // A new drop owed starts its own count: an older one's failures never let it go early.
+  if(more.native&&!o.native){ o.native=true; o.fails=0; o.since=0; }
+  if(more.endpoint&&more.endpoint!==o.endpoint){ o.endpoint=more.endpoint; o.fails=0; o.since=0; }
   setPushOwed(o); return o;
 }
 function pushTimeout(p, ms){ return Promise.race([Promise.resolve(p), new Promise(function(_r,j){ setTimeout(function(){ j(new Error('timeout')); }, ms); })]); }
@@ -8932,11 +8941,11 @@ window.cubbyRetryPushRelease=function(){
 async function payPushOwed(){
   const o=pushOwed();
   if(!o.native&&!o.endpoint){ setPushOwed(o); return true; }
-  let nativeDone=!o.native, webDone=!o.endpoint;
+  let nativeDone=!o.native, webDone=!o.endpoint, why=null;
   if(o.native){
     // native-bridge.js: nulls the handed-over token, then Msg.deleteToken(), which rejects with no network.
     if(typeof window.cubbyDisableNativePush==='function'){
-      try{ await pushTimeout(window.cubbyDisableNativePush(), 10000); nativeDone=true; }catch(e){}
+      try{ await pushTimeout(window.cubbyDisableNativePush(), 10000); nativeDone=true; }catch(e){ why=e; }
     }
   }
   if(o.endpoint){
@@ -8946,19 +8955,34 @@ async function payPushOwed(){
       // Only HER subscription is owed; one this browser has since made for someone else is theirs.
       if(!sub||sub.endpoint!==o.endpoint) webDone=true;
       else { await pushTimeout(sub.unsubscribe(), 10000); webDone=!(await reg.pushManager.getSubscription()); }
-    }catch(e){}
+    }catch(e){ why=why||e; }
   }
   // Re-read: a release may have added to the record while this attempt ran.
   const now=pushOwed();
   if(nativeDone) now.native=false;
   if(webDone&&now.endpoint===o.endpoint) now.endpoint=null;
+  if(now.native||now.endpoint){
+    // Offline is the expected failure and is never counted. Online, FCM may simply never take it (an install whose
+    // registration it does not know): past the limit the drop is let go, so Reminders On is never refused for good.
+    if(navigator.onLine!==false){ now.fails++; if(!now.since) now.since=Date.now(); }
+    if(now.fails>=PUSH_OWED_GIVE_UP.fails&&Date.now()-now.since>=PUSH_OWED_GIVE_UP.ms){
+      console.warn('[cubby] gave up on a push drop FCM kept refusing while online', now.fails, why&&(why.code||why.message||String(why)));
+      now.native=false; now.endpoint=null;
+    }
+  }
   if(!now.native&&!now.endpoint) now.toks=[];
   setPushOwed(now);
   return !now.native&&!now.endpoint;
 }
+/* Every moment an owed drop is tried again: back online, the next launch (native-bridge.js has defined its half
+   by 'load'), the app coming back to the front, and the next sign-in (store-firebase.js). */
+window.cubbyRetryPushReleaseIfOwed=function(){
+  try{ const o=pushOwed(); if(o.native||o.endpoint) return window.cubbyRetryPushRelease(); }catch(e){}
+  return Promise.resolve(true);
+};
 window.addEventListener('online', function(){ window.cubbyRetryPushRelease(); });
-// The next launch (native-bridge.js has defined its half by 'load'): a drop that never landed is tried again.
-window.addEventListener('load', function(){ setTimeout(function(){ try{ if(pushOwed().native||pushOwed().endpoint) window.cubbyRetryPushRelease(); }catch(e){} }, 0); });
+window.addEventListener('load', function(){ setTimeout(window.cubbyRetryPushReleaseIfOwed, 0); });
+document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible') window.cubbyRetryPushReleaseIfOwed(); });
 window.cubbyReleaseDevicePush=async function(uid){
   const toks=[], add=function(t){ if(t&&typeof t==='string'&&toks.indexOf(t)<0){ toks.push(t); return true; } return false; };
   try{ add(localStorage.getItem(PUSH_TOKEN_KEY)); }catch(e){}
@@ -8977,9 +9001,18 @@ window.cubbyReleaseDevicePush=async function(uid){
     jobs.push(ref.update.apply(ref,args).catch(function(e){ console.warn('[cubby] could not drop this device’s push token', e&&(e.code||e.message)); }));
   };
   dropKeys(toks.slice());
-  // Native: owed whether or not a token is known here (a launch can be signed out before its token arrives).
-  const native=typeof window.cubbyDisableNativePush==='function';
-  if(native) owePush({toks:toks, native:true});
+  /* Native: owed when a token is known here, and also when none is but the OS lets this app receive (a launch can
+     be signed out before its token arrives). Never granted, no token was ever made: tried once, owed to no one,
+     so a deleteToken that can never land cannot hold Reminders On back on this phone. A plugin that cannot say
+     is answered by owing it. */
+  if(typeof window.cubbyDisableNativePush==='function'){
+    let canHold=toks.length>0;
+    if(!canHold){
+      try{ canHold=(typeof window.cubbyNativePushGranted!=='function')||(await pushTimeout(window.cubbyNativePushGranted(), 1500))!==false; }catch(e){ canHold=true; }
+    }
+    if(canHold) owePush({toks:toks, native:true});
+    else jobs.push(Promise.resolve().then(function(){ return window.cubbyDisableNativePush(); }).catch(function(){}));
+  }
   /* Web: the subscription this browser can be reached at is owed a drop. A token stored before this build was
      never remembered, so ask FCM which one it is, but only where a subscription exists (with none, getToken
      would make one) and never for long: past 7 days getToken goes to the network, with no timeout of its own.

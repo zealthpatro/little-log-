@@ -217,7 +217,14 @@
       }
     } catch (e) {}
     // Usage visits (app/cubby-track.js): the app coming to the front or going away. JavaScript only, no store review.
-    try { P.App && P.App.addListener && P.App.addListener('appStateChange', function (s) { try { if (window.cubbyTrackAppState) window.cubbyTrackAppState(!!(s && s.isActive)); } catch (e) {} }); } catch (e) {}
+    try {
+      P.App && P.App.addListener && P.App.addListener('appStateChange', function (s) {
+        try { if (window.cubbyTrackAppState) window.cubbyTrackAppState(!!(s && s.isActive)); } catch (e) {}
+        // Back at the front: a push drop a sign-out still owes is tried again (app/index.html). A resume is not a
+        // page load, and the WebView's 'online' may never fire for a network change made while it was suspended.
+        try { if (s && s.isActive && window.cubbyRetryPushReleaseIfOwed) window.cubbyRetryPushReleaseIfOwed(); } catch (e) {}
+      });
+    } catch (e) {}
 
     /* Android hardware back. Without this, back on the home screen quits the app instantly, which is a
        horrible way to lose a half-typed note. Close whatever is open first; only exit from the top. */
@@ -283,6 +290,11 @@
         // owed until it lands (cubbyReleaseDevicePush, app/index.html), so a failure must never read as done.
         window.cubbyDisableNativePush = function () {
           try { window.__cubbyPushToken = null; return Msg.deleteToken(); } catch (e) { return Promise.reject(e); }
+        };
+        // Whether this install may receive at all. Never granted, no token was ever made, so a sign-out owes no drop
+        // (cubbyReleaseDevicePush, app/index.html). Rejects when the plugin cannot say; the page then owes it.
+        window.cubbyNativePushGranted = function () {
+          return new Promise(function (r) { r(Msg.checkPermissions()); }).then(function (p) { return !!(p && p.receive === 'granted'); });
         };
         // FCM rotates tokens; keep the stored one current or reminders quietly stop arriving. Never
         // explicit — a rotation is not a request to switch reminders back on.
