@@ -403,10 +403,13 @@
     var g = G();
     if (!g || !g._mount('How to use Cubby')) return;   // carries the loss-safety refusal
     injectCss();
-    /* Without teach.js nothing can say which doors this parent has, so a row that needs one (Pro, a
-       pregnancy record) is left out rather than shown to someone it is not for, the iPhone app included. */
+    /* Without teach.js, the app's own context still says which doors this parent has (cubbyTeachCtx().has:
+       Pro is not one in the iPhone app), so a row that needs a door she lacks is left out. If even that
+       cannot be read, every such row is left out: silence is the safe side. */
+    var has = {};
+    try { has = (typeof window.cubbyTeachCtx === 'function' && window.cubbyTeachCtx().has) || {}; } catch (e) {}
     var ids = window.CubbyTeach ? window.CubbyTeach.visible()
-      : Object.keys(rows()).filter(function (id) { var w = rows()[id].who; return !(w && w.needs); });
+      : Object.keys(rows()).filter(function (id) { var w = rows()[id].who; return !(w && w.needs && !has[w.needs]); });
     var R = rows(), body = '<div class="lg-h">How to use Cubby</div>'
       + '<div class="lg-sub">Everything Cubby can do, and what each one gives you back. Nothing here will ever open itself.</div>'
       + '<div class="ht-s"><input id="htSearch" type="search" inputmode="search" autocomplete="off"'

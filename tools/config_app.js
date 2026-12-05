@@ -48,7 +48,9 @@ function validator(src) {
     slice(src, 'const CONFIG_KEY', '\nconst AVATAR_COLORS', 'the remote config core').replace(/\nconst AVATAR_COLORS$/, ''),
     // A build from before layer 2 has no layoutFor: it simply has no layout to hand on.
     'this.api = { cubbyConfigClean, cubbyApplyConfig, proLaunch, proCfg, proTasteMax, homeHidden, homeOrder, HOME_WIDGETS,',
-    "  layoutFor: typeof layoutFor === 'function' ? layoutFor : () => null };"
+    "  layoutFor: typeof layoutFor === 'function' ? layoutFor : () => null,",
+    // A build from before the iPhone's word check shows any card that does not open Pro.
+    "  proWords: typeof LAYOUT_PRO_WORDS !== 'undefined' ? LAYOUT_PRO_WORDS : null };"
   ].join('\n');
   const ctx = { window: {}, localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } };
   vm.createContext(ctx);
@@ -108,6 +110,10 @@ function describe(api, raw) {
     lines.push('Home card:       "' + card.title + '" (' + card.icon + ', ' + card.tint + '), button "' + card.button + '" -> ' + card.action + (card.arg ? ' ' + card.arg : ''));
     lines.push('                 for ' + (card.stages ? card.stages.join(' and ') : 'every baby stage') + ', ' + (card.from || 'from now') + ' to ' + (card.until || 'no end')
       + '; after the alerts; never in loss holding; "Not now" is per person, keyed ' + card.id);
+    // The iPhone app shows no Pro (Apple 3.1.1): say so here, so a card that will not reach it is never a surprise.
+    const said = api.proWords ? ((card.title + ' ' + card.body + ' ' + card.button).match(api.proWords) || [])[0] : null;
+    lines.push('                 in the iPhone app: ' + (card.action === 'pro.open' ? 'not shown (it opens Pro)'
+      : said ? 'not shown (its words say "' + said + '", which sells Pro or names a price)' : api.proWords ? 'shown' : 'shown (this build does not read the words)'));
   }
   return lines;
 }
@@ -210,6 +216,14 @@ function selfTest() {
   const thisLost = dropped(january, validator().cubbyConfigClean(january));
   console.log('  ' + (!thisLost.length ? 'ok  ' : 'FAIL') + ' (the companion) this build keeps the same card whole');
   if (thisLost.length) bad++;
+  /* The iPhone line: the operator must read which card will not reach the iPhone app, and why. The January
+     example opens Pro; a card that sells only in its words, and a plain card (the companion), are judged too. */
+  const iphone = (card) => { const r = JSON.parse(blocks[1] || '{}'); if (card) r.layout.homeCard = Object.assign({}, r.layout.homeCard, card);
+    return (describe(validator(), r).find((l) => /in the iPhone app:/.test(l)) || '').trim(); };
+  [[null, /not shown \(it opens Pro\)/, 'the January card (it opens Pro)'],
+    [{ action: 'open.view', arg: 'log', title: 'Every extra, for you', body: 'Every extra, from $9 a month', button: 'See more' }, /not shown \(its words say "\$9"/, 'a card whose words name a price'],
+    [{ action: 'open.view', arg: 'log', title: 'Sharing night feeds', body: 'Take turns, and both of you can sleep.', button: 'Read it' }, /in the iPhone app: shown$/, 'a plain card (the companion)']
+  ].forEach(([card, want, what]) => { const l = iphone(card); const good = want.test(l); console.log('  ' + (good ? 'ok  ' : 'FAIL') + ' says what the iPhone app does with ' + what + (good ? '' : ': ' + JSON.stringify(l))); if (!good) bad++; });
   if (bad) { console.error('config-app: FAIL, ' + bad); process.exit(1); }
   console.log('config-app: PASS, ' + blocks.length + ' examples, ' + breaks.length + ' breaks each caught, an older build judged');
 }

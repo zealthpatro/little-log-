@@ -78,10 +78,13 @@ The card never shows during loss holding or after a pregnancy loss, and nothing 
 put anything above the three answers, the quick log or a due dose.
 
 The iPhone app shows no Pro (Apple 3.1.1), so it never draws a card whose action is `pro.open`, nor one
-whose title, body or button names Pro or a price, whatever its action: Pro, premium, upgrade, unlock,
-trial, price or pricing, checkout, billing, subscribe, an amount like $9 or AED 30, "/month", "per year",
-"free for 7 days". They are matched as whole words, so "Productive" is fine and "Pro tip" is not. Android
-and the web draw the card as written. To reach every phone, keep the words off those terms.
+whose title, body or button sells Pro, names a price, rations a free try or shows a lock, whatever its
+action: Pro or premium; upgrade, unlock or subscribe in any form; trial; taster; price, pricing, checkout,
+billing; an amount like $9, 9,99 € or 30 AED; "/month", "per year", "annual plan"; "free tries", "try one
+free", "3 free", "free for a week"; 🔒. Whole words, so "Productive" and "First tastes of solids" are fine,
+while "Pro tip" and "a clinical trial" are not. Android and the web draw the card as written, and
+`node tools/config_app.js check` says, for every card, whether the iPhone app shows it and which word
+kept it out. To reach every phone, keep the words off those terms.
 
 ## Example: the Pro card for January
 

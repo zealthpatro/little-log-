@@ -7,7 +7,8 @@
  *      never opens, and spending a PDF try spends nothing.
  *   D. The last doors (CEO, 5 Dec 2026): a link that carries ?pro=success into the app shows no Pro toast,
  *      the plain sign-in card (drawn only if landing.js fails) has no link to the marketing home, and How
- *      to use Cubby (drawn without teach.js) lists no Pro rows. The web is the companion for each.
+ *      to use Cubby (drawn without teach.js) says nothing about Pro. The web, through the same door, is the
+ *      companion for each, and no door may throw.
  *   W. The companion, so an absence can be trusted: the SAME sweep on the web and on Android finds Pro on
  *      the surfaces that sell it (the Settings row, the Offers row, the PDF try tag, the sheet). If the
  *      matcher or the surfaces stopped working, these go red instead of section I going quietly green.
@@ -140,6 +141,7 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
     const read = () => ({ toasts: window.__toasts.slice(), left: location.search });
     const ios = await door('ios', { capBefore: true, path: '/app/?pro=success', read }), web = await door('web', { path: '/app/?pro=success', read });
     ok('a link with ?pro=success reaches the iPhone app and is read there (the query is cleared)', ios.left === '' && web.left === '', { ios: ios.left, web: web.left });
+    ok('D1: no page errors on either', !ios.perr.length && !web.perr.length, { ios: ios.perr, web: web.perr });
     ok('iPhone app: no "Welcome to Cubby Pro" toast, and no Pro in any toast', !ios.toasts.some((t) => PRO.test(t)), ios);
     ok('web: the same link says "Welcome to Cubby Pro" (the companion: the toast is seen when it shows)', web.toasts.some((t) => /Welcome to Cubby Pro/.test(t)), web); }
   { // D2. the plain sign-in card, drawn only when landing.js failed to load
@@ -147,17 +149,21 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
     const ios = await door('ios', { capBefore: true, block: '/app/landing.js', path: '/app/', read }), web = await door('web', { block: '/app/landing.js', path: '/app/', read });
     ok('landing.js really failed and the plain sign-in card drew, on both', ios.landing === 'undefined' && web.landing === 'undefined' && ios.card && web.card, { ios, web });
     ok('iPhone app: the card has no link to the marketing home (Pro and prices, in the app\'s own webview)', ios.card && !ios.about, ios);
-    ok('web: the card keeps its "About Cubby" link (the companion)', web.about, web); }
+    ok('web: the card keeps its "About Cubby" link (the companion)', web.about, web);
+    ok('D2: no page errors on either', !ios.perr.length && !web.perr.length, { ios: ios.perr, web: web.perr }); }
   { // D3. How to use Cubby, drawn by teach-ui.js when teach.js failed to load
     const read = async (platform) => {
       if (platform !== 'web') window.Capacitor = { isNativePlatform: () => true, getPlatform: () => platform, isPluginAvailable: () => false, Plugins: {} };
       CubbyTeachUI.howto(); await new Promise((x) => setTimeout(x, 500));
       const g = document.getElementById('logGuide'); return { teach: typeof window.CubbyTeach, text: g ? g.innerText : '' };
     };
-    const ios = await door('ios', { seed: true, block: '/app/teach.js', path: '/app/?e2e=1', read }), web = await door('web', { seed: true, path: '/app/?e2e=1', read });
-    ok('teach.js really failed on the iPhone, and How to use Cubby still drew', ios.teach === 'undefined' && /How to use Cubby/.test(ios.text) && ios.text.length > 200, { teach: ios.teach, text: ios.text.slice(0, 120) });
-    ok('iPhone app: How to use Cubby lists no Pro rows ("Cubby Pro", "Manage Pro")', !/Cubby Pro|Manage Pro/.test(ios.text), hit(ios.text));
-    ok('web, with teach.js: How to use Cubby lists "Cubby Pro" (the companion: the guide shows the row when it may)', web.teach === 'object' && /Cubby Pro/.test(web.text), hit(web.text) || web.text.slice(0, 120)); }
+    // the same failed teach.js on both, so the two differ only by the platform
+    const ios = await door('ios', { seed: true, block: '/app/teach.js', path: '/app/?e2e=1', read }), web = await door('web', { seed: true, block: '/app/teach.js', path: '/app/?e2e=1', read });
+    ok('teach.js really failed on both, and How to use Cubby still drew its rows (Add someone special)', ios.teach === 'undefined' && web.teach === 'undefined' && /Add someone special/.test(ios.text) && /Add someone special/.test(web.text),
+      { ios: ios.teach + ' ' + ios.text.slice(0, 80), web: web.teach + ' ' + web.text.slice(0, 80) });
+    ok('iPhone app: How to use Cubby says nothing about Pro', !hit(ios.text), hit(ios.text));
+    ok('web: the same fallback lists "Cubby Pro", and the matcher sees it (the companion)', /Cubby Pro/.test(web.text) && !!hit(web.text), hit(web.text) || web.text.slice(0, 120));
+    ok('D3: no page errors on either', !ios.perr.length && !web.perr.length, { ios: ios.perr, web: web.perr }); }
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3));
   await b.close();
