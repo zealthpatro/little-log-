@@ -68,6 +68,8 @@ const PASS_THROUGH = {
   openAppearance: 0, addToHomeScreen: 1, openBabySheet: 0, openPregArchive: 0, openBabyProfile: 0, shareCubby: 0,
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
   confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
+  // Watch them grow: new controls, no inline handler before them; each passes nothing on, like the rows above
+  openGrowVideo: 0, shareGrowVideo: 0, saveGrowVideo: 0, retryGrowVideo: 0,
   // the home server card (layer 2); serverCardGo re-checks its own action and argument
   serverCardGo: 2
 };
@@ -81,6 +83,7 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openAppearance', 'addToHomeScreen', 'closeSheet', 'goDen', 'openBabySheet', 'openPregArchive', 'openBabyProfile',
   'openPro', 'shareCubby', 'openReminders', 'openQuickSettings', 'openMoodNote', 'openLogBP', 'openTrash',
   'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
+  'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo', 'retryGrowVideo',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
   'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime',
   'serverCardGo', 'markSeen'];
@@ -735,6 +738,8 @@ const MUTATIONS = [
   ['a pill hand-written again', 14, swap("return alertPill({edge:'preg', glyph:'📅', ink:false, title:t, sub:s, acts:[{label:'Take off', act:'openWeeksTakeBack'}]});",
     'return `<div class="alert-pill" style="border-color:var(--preg)">\n    <div class="ap-ico" style="background:var(--preg-soft);font-size:18px">📅</div>\n    <div class="ap-body"><div class="ap-t">${t}</div><div class="ap-s">${s}</div></div>\n    <button data-act="openWeeksTakeBack">Take off</button></div>`;')],
   ['a call names an action the registry lacks', 15, swap("act:'ackChild'", "act:'ackKid'")],
+  ['a direct uiAct( names an action the registry lacks', 15, swap("uiAct('saveGrowVideo')", "uiAct('saveGrowVid')")],
+  ['a direct uiAct( action loses its only caller', 15, swap("${uiAct('openGrowVideo')}", '')],
   ['the registry gains an entry no call uses', 15, swap('ackChild:()=>ackChild(),', 'ackChild:()=>ackChild(),\n  ackKid:()=>ackChild(),')],
   ['a call passes escaped text', 16, swap("title:`${_cab.name||''} is growing up`", 'title:`${escapeHtml(_cab.name)} is growing up`')],
   ['an element carries data-act and an onclick', 17, swap('<button class="pc-hide" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>', '<button class="pc-hide" data-act="ackChild" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>')],
