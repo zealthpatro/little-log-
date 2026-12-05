@@ -7,7 +7,8 @@
  * stdin: a push to main is refused before anything else runs (GitHub refuses it anyway: main needs passing
  * status checks, so the old hook spent 104-140 min of suite on a push that could not land); a branch push
  * runs NO gates (CI runs them on the PR); and a push that changes product code without a test is stopped
- * (tools/change_test_check.js). Each is only worth something if it is made from what git really hands the
+ * (tools/change_test_check.js); and a push of train/* that changes what the native app is built from needs a
+ * launch-smoke pass on its tree (tools/launch_smoke_record.js gate, section 5b). Each is only worth something if it is made from what git really hands the
  * hook, so this builds a throwaway repo in os.tmpdir(), copies in the REAL hook and the REAL
  * change_test_check.js, stands a stub in for tools/gates.js that records any call, and drives the hook two
  * ways: with git's stdin lines written by hand, and through a real `git push` to a bare repo next to it.
@@ -60,6 +61,8 @@ git(['config', 'user.email', 'prepush@example.test']); git(['config', 'user.name
 w('.githooks/pre-push', fs.readFileSync(process.env.PREPUSH_HOOK || path.join(ROOT, '.githooks', 'pre-push'), 'utf8'));
 fs.chmodSync(path.join(W, '.githooks', 'pre-push'), 0o755);
 w('tools/change_test_check.js', fs.readFileSync(path.join(ROOT, 'tools', 'change_test_check.js'), 'utf8'));
+/* The launch gate the hook asks (section 7b), real, with the simulator picker its toolchain reading loads. */
+for (const f of ['launch_smoke_record.js', 'ios_sim_pick.js']) w('tools/' + f, fs.readFileSync(path.join(ROOT, 'tools', f), 'utf8'));
 /* The stub: records its arguments, and fails when the test asks it to. */
 w('tools/gates.js', "require('fs').appendFileSync(" + JSON.stringify(CALLS) + ", JSON.stringify(process.argv.slice(2)) + '\\n');\n" +
   "process.exit(process.env.STUB_GATES_FAIL ? 1 : 0);\n");
@@ -147,6 +150,44 @@ r = hook(BRANCH(docs, 'docs'));
 ok('5. a branch push from a tree with no tools/ or test/node_modules passes (nothing it runs needs them)', r.code === 0 && r.calls.length === 0, r.out);
 fs.renameSync(path.join(W, 'tools', 'node_modules-away'), path.join(W, 'tools', 'node_modules'));
 fs.renameSync(path.join(W, 'test', 'node_modules-away'), path.join(W, 'test', 'node_modules'));
+
+/* 5b. The native launch gate. Every release lands as a push of train/<stamp> (then its PR is merged on GitHub,
+   where no hook runs), so the hook must refuse one when the range changes what the native app is built from and
+   that tree has no launch-smoke pass on this machine's toolchain. A main push never gets this far (section 1). The REAL
+   tools/launch_smoke_record.js decides; the pass record is staged where it would write one. */
+const smokeMod = require(path.join(W, 'tools', 'launch_smoke_record.js'));
+const passFor = (sha, tool) => { const d = smokeMod.dirOf(W); fs.mkdirSync(d, { recursive: true });
+  const tree = git(['rev-parse', sha + '^{tree}']); const f = path.join(d, tree + '-' + smokeMod.toolKey(tool) + '.json');
+  fs.writeFileSync(f, JSON.stringify({ tree, runtime: 'iOS staged', at: 'staged' })); return f; };
+const TOOL_HERE = smokeMod.realProbe.toolchain();
+git(['checkout', '-q', '-B', 'train-src', root]);
+const widget = commit({ 'native-ios/CubbyWidget/Generated.swift': 'struct W {}\n' }, 'widget swift\n\nTest-exempt: staged');
+const trainLine = (sha) => 'refs/heads/train/202611280000 ' + sha + ' refs/heads/train/202611280000 ' + ZERO + '\n';
+r = hook(trainLine(widget));
+ok('5b. a train push that changes native-ios/ with no launch-smoke pass is refused', r.code === 1 && r.calls.length === 0 && /launch smoke: this push to train\/202611280000/.test(r.out) && /native-ios\/CubbyWidget\/Generated\.swift/.test(r.out) && /ios_launch_smoke\.sh/.test(r.out), r.out);
+r = hook('refs/heads/train-src ' + widget + ' refs/heads/main ' + root + '\n');
+ok('5b. a push of it to main is refused up front by the main rule, as every main push is', r.code === 1 && r.calls.length === 0 && MAIN_MSG.test(r.out), r.out);
+r = hook('refs/heads/train-src ' + widget + ' refs/heads/feature-x ' + ZERO + '\n');
+ok('5b. a feature-branch push of the same change is not a release: not asked (its train will be)', r.code === 0 && r.calls.length === 0 && !/launch smoke/.test(r.out), r.out);
+let staged = passFor(widget, { ...TOOL_HERE, xcode: TOOL_HERE.xcode + ' (another Xcode)' });
+r = hook(trainLine(widget));
+ok('5b. a pass on the same tree with ANOTHER toolchain does not count', r.code === 1 && /has not passed/.test(r.out), r.out);
+fs.unlinkSync(staged); staged = passFor(widget, TOOL_HERE);
+r = hook(trainLine(widget));
+ok('5b. with a pass on this tree and this toolchain the train push goes through (and still runs no gate)', r.code === 0 && r.calls.length === 0 && /launch smoke: 1 native file\(s\) changed; tree [0-9a-f]{12} passed/.test(r.out), r.out);
+fs.unlinkSync(staged);
+for (const f of ['package.json', 'tools/cap_ios_configure.rb', 'capacitor.config.json']) {
+  git(['checkout', '-q', '-B', 'train-src', root]);
+  /* Valid JSON for the .json files: node reads the nearest package.json before it runs any script. */
+  const c = commit({ [f]: /\.json$/.test(f) ? JSON.stringify({ name: 'staged-' + f }) + '\n' : 'changed ' + f + '\n', 'test/native-staged.test.js': f + '\n' }, f + ', with a test');
+  r = hook(trainLine(c));
+  ok('5b. a train push that changes ' + f + ' with no pass is refused by the launch gate', r.code === 1 && r.calls.length === 0 && /launch smoke: this push/.test(r.out) && r.out.includes(f), r.out);
+}
+git(['checkout', '-q', '-B', 'train-src', root]);
+const webOnly = commit({ 'app/index.html': '<p>web</p>\n', 'app/sw.js': "const CACHE = 'little-log-v2';\n" }, 'web only\n\nTest-exempt: staged');
+r = hook(trainLine(webOnly));
+ok('5b. a train that changes only app/ (the shell loads it from the live site) needs no smoke', r.code === 0 && r.calls.length === 0 && !/launch smoke/.test(r.out), r.out);
+git(['checkout', '-q', 'main']);
 
 /* 6. The real thing: git itself runs the hook on `git push`, with its own stdin. */
 git(['config', 'core.hooksPath', '.githooks']);

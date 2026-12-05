@@ -24,17 +24,33 @@ gates on the PR, and only `live` and the IndexNow ping on the push to `main`.
    `origin/main`, merges every green, non-draft PR in number order, and ends with `CACHE` above
    production's. Nothing is pushed.
 2. Reads the train's diff (`git diff origin/main...HEAD`). The root reads every diff that ships.
-3. The browser gates run only on the Mac until CI runs them as a required check (test-speed plan items 4-6),
+3. If the train changes what the native app is BUILT from (`capacitor.config.json`, `cap-web/`, `native-ios/`,
+   `tools/cap_ios_configure.rb`, `tools/cap_ios_build.sh`, `tools/cap_strip_facebook.js`, `package.json`,
+   `package-lock.json`), the dry run says so: on the train branch, in the checkout that has `ios/`, run
+   `npx cap copy ios && ruby tools/cap_ios_configure.rb && bash tools/ios_launch_smoke.sh`. A pass is recorded
+   against the train's tree hash AND this Mac's toolchain (Xcode, simulator SDK, newest iOS runtime), and only
+   while the launched app is still running there (`tools/launch_smoke_record.js`); a newer Xcode needs a new
+   smoke. `app/` is not on the list: the shell loads it from the live site, and the Live boot workflow grades
+   it, on every PR in a staged production and after the merge on production.
+4. The browser gates run only on the Mac until CI runs them as a required check (test-speed plan items 4-6),
    so first the full local run on the train branch: `node tools/gates.js` (add `--emulator` when a rider
    touches rules, Worker or store). Keep this step until `tree-complete` is required; today it is the only
    net for the browser tier.
-4. `node tools/train.js --go`. It pushes `train/<stamp>` (never `main`) and opens its PR into `main`
-   (`gh pr create`, the riders listed in the body). That PR's CI is the train's gating run:
+5. `node tools/train.js --go`. It pushes `train/<stamp>` (never `main`) and opens its PR into `main`
+   (`gh pr create`, the riders listed in the body). It refuses when step 3 applies and this tree has no pass on
+   this toolchain, and so does the pre-push hook for any push of `train/*`, so a hand-run
+   `git push origin train/<stamp>` meets the same gate. That PR's CI is the train's gating run:
    `gh pr checks train/<stamp> --watch`, then `gh pr merge --merge`. Never auto-merge, never bypass protection.
-5. If the local run or the PR goes red: find the rider that broke it, drop it (rebuild the train without
+6. If the local run or the PR goes red: find the rider that broke it, drop it (rebuild the train without
    it), and ship the rest. Tell that rider's chat what went red.
-6. After it lands: `node tools/gates.js --live`, then check the live CACHE (`curl` `/app/sw.js`; the
-   asset cache can lag about 3 minutes). GitHub marks every rider's PR merged on its own.
+7. After it lands: the Live boot workflow (`.github/workflows/live-boot.yml`) opens the live app in
+   Chromium and WebKit, signed out and in the signed-in shell, checks the live CACHE and that every
+   precached url answers 2xx (else no phone can take the new build), retrying for 5 minutes; a production
+   red opens a `prod-down` issue. It judges only the engines that proved themselves on that commit first,
+   and the same proof runs on every PR that touches `app/`, so a WebKit-only crash is red before the merge.
+   Then `node tools/gates.js --live`, and `curl` `/app/sw.js` for the live CACHE (the asset cache can lag
+   about 3 minutes). GitHub marks every rider's PR merged on its own. If it broke: OPERATIONS.md, "If the app
+   crashes after a release" (`node tools/rollback.js`).
 
 **What the train does and does not settle**
 - Two PRs that both bumped `CACHE` conflict on that one line. The train keeps the higher number. It does
