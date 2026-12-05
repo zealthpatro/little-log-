@@ -18,11 +18,16 @@
  *   - every widget renderHome builds is in the registry and every registry id is built, because a
  *     widget missing from HOME_WIDGETS silently never renders
  *
+ * And the same home as before (ADR-001 item 5), so a component or config change cannot move it quietly:
+ *   - with no document, every anchor lays out exactly the widgets DEFAULT_HOME writes out, in order
+ *   - the frame is the top slot, Quick log, the feed, then the today strip, each once, nothing between
+ *   - the one-card queue holds exactly the QUEUE cards and can never make a locked widget wait
+ *
  * Static: it lifts the config core out of app/index.html and runs it in a vm, no browser.
  *
  *   node tools/config_check.js               check the tree
- *   node tools/config_check.js --self-test   first break the source ten ways and require each break
- *                                            to turn its own check red, then check the tree
+ *   node tools/config_check.js --self-test   first break the source every way MUTATIONS lists and require
+ *                                            each break to turn its own check red, then check the tree
  */
 const fs = require('fs');
 const path = require('path');
@@ -35,6 +40,23 @@ const SELF_TEST = process.argv.includes('--self-test');
 const LOCKED = ['alerts', 'consent', 'dose', 'fever', 'illness', 'preg-weeks', 'vaccine', 'visit'];
 const TOP_KEYS = ['home', 'pro', 'rollout'];
 const PRO_KEYS = ['checkoutUrl', 'launch', 'portalUrl', 'priceLine', 'taste'];
+/* The home as it stood on main 7a588daf (5 Dec 2026): every anchor's widgets in their default order, with
+   their lock flags. Moving, adding or dropping a home widget is a product change, so it edits this literal
+   in the same commit, on purpose (ADR-001 item 5: the same home as before). */
+const DEFAULT_HOME = {
+  top: [['coach', 0], ['consent', 1]],
+  feed: [['away', 0], ['hero', 0], ['tips', 0], ['get-started', 0], ['guide', 0], ['teach', 0], ['nudge', 0],
+    ['alerts', 1], ['server', 0], ['ask', 0], ['good-read', 0]],
+  alerts: [['dose', 1], ['vaccine', 1], ['illness', 1], ['fever', 1], ['visit', 1], ['month', 0], ['poster', 0],
+    ['child', 0], ['preg-weeks', 1], ['install', 0]]
+};
+/* renderHome's frame, top to bottom. Nothing else is printed between the first three; between the feed and
+   the today strip only a ${/* comment *\/''} may sit. */
+const FRAME = ["${slot('top')}", '${quickBlock}', "${slot('feed')}", '<div class="today-strip">'];
+/* What the one-card queue (board 6) may make wait: what waits() names and what homeWait empties. 'prompt'
+   is the name a pending prompt takes in place of the teach cue. */
+const QUEUE = ['child', 'coach', 'get-started', 'good-read', 'guide', 'install', 'month', 'nudge', 'poster',
+  'prompt', 'server', 'teach', 'tips'];
 
 const sorted = (a) => a.slice().sort();
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -76,6 +98,78 @@ function load(src, opts) {
   vm.createContext(ctx);
   vm.runInContext(defaults + '\n' + core + '\nthis.api = { cubbyConfigClean, cubbyApplyConfig, proLaunch, proCfg, proTasteMax, homeHidden, homeOrder, HOME_WIDGETS, CONFIG_KEY, PRO_CFG, PRO_LAUNCH, PRO_TASTE };', ctx);
   return { api: ctx.api, store };
+}
+
+/* The ids of a literal list ('a','b',...), or null when any item is not a quoted id. */
+function listIds(text) {
+  const items = text.split(',').map((t) => t.trim()).filter(Boolean);
+  const ids = items.map((t) => (t.match(/^'([a-z-]+)'$/) || [])[1]);
+  return ids.every(Boolean) ? ids : null;
+}
+
+/* The list walked by the innermost `<list>.forEach(id=>{ ... })` around pos: a literal ['a','b'] or a name
+   in `named`. {ids, label} when it can be read, {unknown} when the list is anything else, null when pos
+   sits in no such loop. Unreadable is never read as harmless: every caller turns it red. */
+function forEachList(fn, pos, named) {
+  const head = '.forEach(id=>{';
+  for (let at = fn.lastIndexOf(head, pos); at >= 0; at = fn.lastIndexOf(head, at - 1)) {
+    let depth = 0, end = -1;
+    for (let k = at + head.length - 1; k < fn.length; k++) {
+      if (fn[k] === '{') depth++;
+      else if (fn[k] === '}' && --depth === 0) { end = k; break; }
+    }
+    if (end < pos) continue;
+    if (fn[at - 1] === ']') {
+      let d = 0, k = at - 1;
+      for (; k >= 0; k--) { if (fn[k] === ']') d++; else if (fn[k] === '[' && --d === 0) break; }
+      const ids = listIds(fn.slice(k + 1, at - 1));
+      return ids ? { ids, label: '[' + ids.join(',') + ']' } : { unknown: fn.slice(k, at) };
+    }
+    const name = (fn.slice(0, at).match(/([A-Za-z_$][\w$]*)$/) || [])[1];
+    return name && named[name] ? { ids: named[name], label: name } : { unknown: fn.slice(Math.max(0, at - 40), at) };
+  }
+  return null;
+}
+
+/* Everything renderHome's one-card queue can make wait or empty, read from the source. */
+function readQueue(src) {
+  const fn = slice(src, 'function renderHome(){', '\n}\n', 'renderHome');
+  const wrong = [], touched = [], emptied = [], alBad = [];
+  const g = fn.match(/const gentle\s*=\s*\[([^\]]*)\]/g) || [];
+  const gentle = g.length === 1 ? listIds(g[0].replace(/^[^[]*\[/, '').replace(/\]$/, '')) : null;
+  if (!gentle) { wrong.push('cannot read one const gentle=[...] list of quoted ids in renderHome'); return { wrong, touched, emptied, alBad }; }
+  const named = { gentle };
+  const take = (ids, where) => ids.forEach((id) => touched.push([id, where]));
+  const viaId = (pos, where) => {
+    const l = forEachList(fn, pos, named);
+    if (!l || l.unknown !== undefined) wrong.push(where + ' walks a list this check cannot read: ' + (l ? l.unknown : 'no forEach(id=>{...}) around it'));
+    else take(l.ids, where + ' over ' + l.label);
+  };
+  take(gentle, 'gentle');
+  let m, calls = 0;
+  const wRe = /\bwaits\(\s*([^,]+?)\s*,/g;
+  while ((m = wRe.exec(fn))) {
+    calls++;
+    if (m[1] === 'id') { viaId(m.index, 'waits(id)'); continue; }
+    const q = (m[1].match(/'([a-z-]+)'/g) || []).map((s) => s.slice(1, -1));
+    if (!q.length) wrong.push('waits(' + m[1] + ') names no widget this check can read');
+    take(q, 'waits(' + m[1] + ')');
+  }
+  if (!calls) wrong.push('found no waits(...) call in renderHome: the queue moved, so this check would read nothing');
+  const hRe = /\bhomeWait(?:\.([a-z]\w*)|\[\s*'([a-z-]+)'\s*\]|\[\s*([^\]]+?)\s*\])\s*=(?!=)/g;
+  while ((m = hRe.exec(fn))) {
+    if (m[1] || m[2]) take([m[1] || m[2]], 'homeWait');
+    else if (m[3] === 'id') viaId(m.index, 'homeWait[id]');
+    else wrong.push('homeWait[' + m[3] + '] is written with a key this check cannot read');
+  }
+  // Every write to an alert slot empties a pill. Only the gentle celebrations may be emptied, by id, inside gentle.forEach.
+  const aRe = /\bal(?:\.([a-z]\w*)|\[\s*([^\]]+?)\s*\])\s*=(?!=)/g;
+  while ((m = aRe.exec(fn))) {
+    const l = m[2] === 'id' ? forEachList(fn, m.index, named) : null;
+    emptied.push(m[0]);
+    if (!l || l.label !== 'gentle') alBad.push('an alert pill is written outside gentle.forEach: ' + m[0]);
+  }
+  return { wrong, touched, emptied, alBad };
 }
 
 const CHECKS = [
@@ -233,6 +327,57 @@ const CHECKS = [
     ['top', 'feed'].forEach((a) => { if (!fn.includes(`slot('${a}')`)) wrong.push(`renderHome never prints slot('${a}')`); });
     if (!/w\.alerts\s*=\s*homeOrder\('alerts'\)/.test(fn)) wrong.push("the alert pills are not ordered by homeOrder('alerts')");
     return wrong.length ? wrong : true;
+  }],
+
+  ['the home keeps its order: with no document, every anchor lays out exactly the widgets the spec writes out', (src) => {
+    const { api } = load(src);
+    api.cubbyApplyConfig(null, true);
+    const wrong = [];
+    if (!same(sorted(Object.keys(api.HOME_WIDGETS)), sorted(Object.keys(DEFAULT_HOME)))) wrong.push('anchors ' + Object.keys(api.HOME_WIDGETS).join(','));
+    Object.keys(DEFAULT_HOME).forEach((a) => {
+      if (!same(api.HOME_WIDGETS[a], DEFAULT_HOME[a])) wrong.push({ anchor: a, registry: api.HOME_WIDGETS[a], spec: DEFAULT_HOME[a] });
+      let got; try { got = api.homeOrder(a); } catch (e) { got = 'threw ' + e.message; }
+      const want = DEFAULT_HOME[a].map((w) => w[0]);
+      if (!same(got, want)) wrong.push({ anchor: a, homeOrder: got, spec: want });
+    });
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the home frame: the top slot, Quick log, the feed, then the today strip, each printed once and nothing between', (src) => {
+    const fn = slice(src, 'function renderHome(){', '\n}\n', 'renderHome');
+    const wrong = [];
+    let prevEnd = -1;
+    FRAME.forEach((t, i) => {
+      const n = fn.split(t).length - 1;
+      if (n !== 1) { wrong.push(t + ' is printed ' + n + ' times'); prevEnd = -1; return; }
+      const at = fn.indexOf(t);
+      if (prevEnd >= 0) {
+        if (at < prevEnd) wrong.push(t + ' is printed above ' + FRAME[i - 1]);
+        else {
+          const gap = fn.slice(prevEnd, at).replace(/\$\{\/\*[\s\S]*?\*\/''\}/g, '').trim();
+          if (gap) wrong.push('printed between ' + FRAME[i - 1] + ' and ' + t + ': ' + gap.slice(0, 80));
+        }
+      }
+      prevEnd = at + t.length;
+    });
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the one-card queue holds exactly the cards the spec names (the companion: the matcher reads every one)', (src) => {
+    const q = readQueue(src);
+    const ids = sorted([...new Set(q.touched.map(([id]) => id))]);
+    const wrong = q.wrong.slice();
+    if (!same(ids, QUEUE)) wrong.push({ queue: ids, spec: QUEUE });
+    // the alert-slot matcher must find the two real places that empty a gentle pill: when one waits, and in quiet hours
+    if (q.emptied.length !== 2) wrong.push('found ' + q.emptied.length + " writes to an alert slot, not the two al[id]='' in gentle.forEach");
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the one-card queue never makes a locked widget wait: a due dose, fever or visit always shows', (src) => {
+    const q = readQueue(src);
+    const locked = q.touched.filter(([id]) => LOCKED.includes(id)).map(([id, where]) => id + ' (' + where + ')');
+    const wrong = q.wrong.concat(q.alBad, locked);
+    return wrong.length ? wrong : true;
   }]
 ];
 
@@ -246,6 +391,7 @@ function run(src) {
 
 /* Each break names the check it must turn red. A break that no longer applies is itself a failure:
    the source moved, and a self-test that mutates nothing proves nothing. */
+const once = (s, a, b) => (s.split(a).length === 2 ? s.replace(a, () => b) : s);   // exactly one match, or no break
 const MUTATIONS = [
   ['plain-text pattern loosened', 'markup, quotes', (s) => s.replace(/const CONFIG_TEXT = [^\n]*;/, 'const CONFIG_TEXT = /^[\\s\\S]{0,999}$/;')],
   ['link pattern loosened to any https', 'checkout links', (s) => s.replace(/const CONFIG_URL = [^\n]*;/, 'const CONFIG_URL = /^https:\\/\\//;')],
@@ -256,7 +402,16 @@ const MUTATIONS = [
   ['an extra key passed through', 'nothing beyond', (s) => s.replace('  if(layout) out.layout=layout;\n  return out;', '  if(layout) out.layout=layout;\n  if(raw.features) out.features=raw.features;\n  return out;')],
   ['the boot read writes itself back', 'never written back', (s) => s.replace('if(!fromCache){', 'if(true){')],
   ['renderHome builds a widget the registry lacks', 'every widget renderHome', (s) => s.replace('  const slot = a =>', "  w.promo = '';\n  const slot = a =>")],
-  ['the launch accessor loses its fallback', 'no document', (s) => s.replace("function proLaunch(){ return ('launch' in CFG.pro) ? CFG.pro.launch : PRO_LAUNCH; }", 'function proLaunch(){ return CFG.pro.launch; }')]
+  ['the launch accessor loses its fallback', 'no document', (s) => s.replace("function proLaunch(){ return ('launch' in CFG.pro) ? CFG.pro.launch : PRO_LAUNCH; }", 'function proLaunch(){ return CFG.pro.launch; }')],
+  ['hero and tips swap places in the feed', 'keeps its order', (s) => once(s, "['hero',0],['tips',0]", "['tips',0],['hero',0]")],
+  ['homeOrder turns the alert pills round when no document is set', 'keeps its order', (s) => once(s, '  return order;\n', "  return anchor==='alerts' ? order.slice().reverse() : order;\n")],
+  ['the top slot drops below Quick log', 'home frame', (s) => once(s, "${slot('top')}\n    ${quickBlock}", "${quickBlock}\n    ${slot('top')}")],
+  ['something is printed between Quick log and the feed', 'home frame', (s) => once(s, "${quickBlock}\n    ${slot('feed')}", "${quickBlock}\n    ${w.ask}\n    ${slot('feed')}")],
+  ['the install card leaves the queue', 'holds exactly the cards', (s) => once(s, "const gentle=['month','poster','child','install'];", "const gentle=['month','poster','child'];")],
+  ['a due visit joins the gentle cards', 'never makes a locked', (s) => once(s, "const gentle=['month','poster','child','install'];", "const gentle=['month','poster','child','install','visit'];")],
+  ['the dose pill waits its turn', 'never makes a locked', (s) => once(s, "    if(waits('guide', w.guide)) homeWait.guide=1;", "    if(waits('dose', al.dose)) al.dose='';\n    if(waits('guide', w.guide)) homeWait.guide=1;")],
+  ['the gentle loop walks every alert pill', 'never makes a locked', (s) => once(s, "gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });", "homeOrder('alerts').forEach(id=>{ if(waits(id, al[id])) al[id]=''; });")],
+  ['quiet hours make the alerts slot wait', 'never makes a locked', (s) => once(s, "['teach','get-started','guide','server','nudge','coach','tips','good-read'].forEach(id=>{ homeWait[id]=1; })", "['teach','get-started','guide','server','nudge','coach','tips','good-read','alerts'].forEach(id=>{ homeWait[id]=1; })")]
 ];
 
 function selfTest(src) {
