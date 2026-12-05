@@ -597,7 +597,6 @@ const MUTATIONS = [
   ['Android loses Pro too', 15, swap("C.getPlatform()==='ios'", "C.getPlatform()!=='web'")],
   ['the iPhone app opens the Pro sheet', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro sheet in the iPhone app (see isIOSApp)\n", '')],
   ['the iPhone app draws a config card that does not open Pro (the live v409 shape)', 15, swap("  if(proHidden() && !IPHONE_CONFIG_CARD) return '';\n  if((typeof myLossHolding", "  if(c.action==='pro.open' && proHidden()) return '';\n  if((typeof myLossHolding")],
-  ['the iPhone app draws every config card', 15, swap("  if(proHidden() && !IPHONE_CONFIG_CARD) return '';\n  if((typeof myLossHolding", "  if(false) return '';\n  if((typeof myLossHolding")],
   ['the switch in code is turned on, so the iPhone app draws config cards', 15, swap('const IPHONE_CONFIG_CARD = false;', 'const IPHONE_CONFIG_CARD = true;')],
   ['the web loses its config card too', 15, swap("  if(proHidden() && !IPHONE_CONFIG_CARD) return '';\n  if((typeof myLossHolding", "  if(true) return '';\n  if((typeof myLossHolding")],
   ['the Settings row shows in the iPhone app', 15, swap("${proHidden()?'':setItem({act:'openProSettings'", "${setItem({act:'openProSettings'")],

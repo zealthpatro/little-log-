@@ -86,8 +86,9 @@ one, and says what the iPhone app does with the card. `set` stops when the live 
 when it predates the switch (v409 draws any card that does not open Pro there), or when it cannot be read
 and the document has a card. No flag writes past that: `--ahead` only writes ahead of a deploy.
 
-An iPhone that ran an older build keeps it until the app has been opened twice since the deploy (the first
-open still serves the cached build), however long that takes, and a card you write reaches an open app at
+An iPhone that ran an older build keeps it until the app has been launched twice since the deploy, closed
+and opened again each time (the first launch still serves the cached build, and coming back to an app left
+in the background does not count), however long that takes, and a card you write reaches an open app at
 once. So a card that does not open Pro can still reach an iPhone that last ran v409. When to start writing
 such cards is the founder's call; until then, write only cards that open Pro, which v409 already keeps off
 the iPhone. A fresh install always loads the live build. Before rolling production back past the build

@@ -328,9 +328,9 @@ function selfTest() {
     const { lost, liveLost, liveIphone, hasCard } = check(raw, 'What every phone will do with ' + ARGS[1] + ':', live);
     const stop = setRefusal({ lost, liveLost, liveIphone, hasCard, liveError: live.error, version: live.version, ahead: ARGS.includes('--ahead') });
     if (stop) { console.error('\nNot written: ' + stop); process.exit(1); }
-    // An iPhone keeps an older build until the app has been opened twice since the deploy (app/sw.js serves the
-    // cached page first), and a written card reaches an open app at once (docs/config-app.md).
-    if (hasCard && raw.layout.homeCard.action !== 'pro.open') console.log('\n  This card does not open Pro. An iPhone not opened twice since the switch went live still runs its older build,'
+    // An iPhone keeps an older build until the app has been launched twice since the deploy (app/sw.js serves the
+    // cached page first; coming back from the background is no launch), and a written card reaches an open app at once.
+    if (hasCard && raw.layout.homeCard.action !== 'pro.open') console.log('\n  This card does not open Pro. An iPhone not launched twice since the switch went live (closed and opened again;\n  coming back from the background does not count) still runs its older build,'
       + '\n  and v409 draws this card there. When to write such cards is the founder\'s call (docs/config-app.md).');
     const ref = await admin(); const doc = await ref.get();
     console.log('\nLive now:   ' + (doc.exists ? JSON.stringify(doc.data()) : 'no document (phones run what the app ships)'));
