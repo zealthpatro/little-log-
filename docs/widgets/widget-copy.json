@@ -7,7 +7,7 @@
     "gallery.mediumDescA": { "text": "When your baby last fed, slept and had a nappy, and a tap to log the next.", "on": ["gallery"], "platforms": ["ios","android"] },
     "gallery.mediumDescB": { "text": "When your baby last fed, slept and had a nappy. Start and stop sleep right here.", "on": ["gallery"], "platforms": ["ios","android"] },
     "gallery.smallTitle": { "text": "Last feed", "on": ["gallery"], "platforms": ["ios","android"] },
-    "gallery.smallDesc": { "text": "When your baby last fed, and a tap to log the next one.", "on": ["gallery"], "platforms": ["ios","android"] },
+    "gallery.smallDesc": { "text": "When your baby last fed, and a tap to open Cubby.", "on": ["gallery"], "platforms": ["ios","android"] },
     "gallery.lockTitle": { "text": "Last feed and sleep", "on": ["gallery"], "platforms": ["ios"] },
     "gallery.lockDesc": { "text": "When your baby last fed and slept.", "on": ["gallery"], "platforms": ["ios"] },
     "header.updated": { "text": "Updated {time}", "on": ["home","small"], "platforms": ["ios","android"] },

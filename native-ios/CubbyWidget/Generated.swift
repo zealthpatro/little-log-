@@ -71,7 +71,7 @@ enum WCopy {
     static let galleryMediumDescA = "When your baby last fed, slept and had a nappy, and a tap to log the next."
     static let galleryMediumDescB = "When your baby last fed, slept and had a nappy. Start and stop sleep right here."
     static let galleryMediumTitle = "Feed, sleep, nappy"
-    static let gallerySmallDesc = "When your baby last fed, and a tap to log the next one."
+    static let gallerySmallDesc = "When your baby last fed, and a tap to open Cubby."
     static let gallerySmallTitle = "Last feed"
     static let headerAsk = "Still asleep?"
     static let headerUpdated = "Updated {time}"
