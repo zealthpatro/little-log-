@@ -109,6 +109,17 @@ async function adminGet(p) {
   const j = await r.json();
   return fromValue({ mapValue: { fields: j.fields || {} } });
 }
+// A document as the emulator holds it (its raw fields), and back: each mutant starts from the record the real
+// run left, because a mutant that writes over her health (M1 does) must not be the next mutant's start.
+async function adminRaw(p) {
+  const r = await fetch(FS_DOCS + p, { headers: ADMIN });
+  return r.status === 404 ? null : ((await r.json()).fields || {});
+}
+async function adminPut(p, fields) {
+  const r = fields ? await fetch(FS_DOCS + p, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields }) })
+    : await fetch(FS_DOCS + p, { method: 'DELETE', headers: ADMIN });
+  if (!r.ok) throw new Error('admin put ' + p + ': ' + r.status);
+}
 async function until(fn, ms) {
   const stop = Date.now() + (ms || 10000);
   let v;
@@ -122,6 +133,10 @@ async function until(fn, ms) {
    server's answer and everything after it (a phone used before, on a slow connection). Until
    window.__failListenUntil (a time), each listen to it is refused as permission-denied. */
 const FAULTS = `(() => {
+  // How many outboxes on this phone carry her health, read before the app does (a reload's hide wrote them).
+  window.__matOutboxes = () => Object.keys(localStorage).filter((k) => k.indexOf('cubby-outbox:') === 0)
+    .filter((k) => { try { return !!JSON.parse(localStorage.getItem(k)).mat; } catch (e) { return false; } }).length;
+  try { window.__bootMat = window.__matOutboxes(); } catch (e) { window.__bootMat = -1; }
   let done = false;
   const tick = setInterval(() => {
     const F = window.firebase && window.firebase.firestore;
@@ -180,6 +195,10 @@ const FAULTS = `(() => {
     const ctx = opts.ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push(e.message));
+    /* The app's service worker caches the real store-firebase.js and serves it first, so a reload or a second
+       page in this context would run it instead of `store` (no mutant of sections 3 and 4 ever ran). Every
+       request goes to the network here, where `store` is served. */
+    await page.setBypassServiceWorker(true);
     page.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
     /* `net`: while net.offline is true, every request to the Firestore emulator fails as a lost
        connection (the app itself still loads, as an installed app does). */
@@ -327,14 +346,22 @@ const FAULTS = `(() => {
     const stale = await until(async () => { const k = await phoneKgs(T2); return same(k, was) && k; }, 12000);
     ok('(precondition: it folded its older saved copy, and the server\'s answer is held)', !!stale && (await T2.evaluate(() => window.__holdMat === 'server')), { was, got: await phoneKgs(T2) });
     ok('(precondition: her tick really went out from the tablet meanwhile)', await tickFrom(T2));
+    /* She logs a weight on the tablet meanwhile. Her health doc is written whole, so this is the write that
+       would carry the older copy over the server: without it nothing of her health changes here, and a
+       tablet that wrote too early would have nothing to write. */
+    const tab = weightOf(60 + seq / 10, 0.3);
+    await logWeight(T2, tab);
     await sleep(2500);
     const h = await healthOf(), c = await careOf();
     ok('3.1 the server still holds her newer weight: the older copy was never written over it', same((h || {}).data, (before || {}).data), { before: kgs((before || {}).data), after: kgs((h || {}).data) });
     ok('3.2 and the care team only the server had', same((c || {}).data, (careBefore || {}).data), { before: careBefore && careBefore.data, after: c && c.data });
     await release(T2);
-    const caught = await until(async () => same(await phoneKgs(T2), now)
+    const all = plus(now, tab.kg);
+    const caught = await until(async () => same(await phoneKgs(T2), all)
       && (await T2.evaluate((id) => ((state.pregnancy || {}).careTeam || []).some((x) => x.id === id), cid)), 10000);
-    ok('3.3 once the server answers, the tablet shows both', !!caught, { want: now, got: await phoneKgs(T2) });
+    ok('3.3 once the server answers, the tablet shows her newer weight, the care team, and the weight she logged on it', !!caught, { want: all, got: await phoneKgs(T2) });
+    const kept = await until(async () => same(kgs(((await healthOf()) || {}).data), all), 10000);
+    ok('3.4 and the server holds all of them', !!kept, { want: all, got: kgs(((await healthOf()) || {}).data) });
     await tablet.close();
   };
   await returningPhone('3. her tablet, used before, writes none of its older copy over the server');
@@ -365,6 +392,8 @@ const FAULTS = `(() => {
     await O2.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
     await O2.waitForFunction(() => !!(window.LL && window.LL.auth && window.__faultsReady), { timeout: 20000 });
     ok('(it opens again, the server still unreachable)', await booted(O2));
+    // The reload hid the page, and the hide put it in her outbox. The same matcher as 4.5, so 4.5 can see one.
+    ok('(precondition: the reload\'s hide kept it in her outbox)', (await O2.evaluate(() => window.__bootMat)) === 1, await O2.evaluate(() => window.__bootMat));
     await sleep(3000); // its saved copy of her health has been folded in by now
     ok('4.2 after the reload it is still there: the saved copy did not fold over it', same(await phoneKgs(O2), want), { want, got: await phoneKgs(O2) });
     ok('(the server has not seen it yet)', same(kgs(((await healthOf()) || {}).data), was));
@@ -374,6 +403,13 @@ const FAULTS = `(() => {
     const sent = await until(async () => same(kgs(((await healthOf()) || {}).data), want), 20000);
     ok('4.3 once the server answers, it is written beside her saved weights', !!sent, { want, got: kgs(((await healthOf()) || {}).data) });
     ok('4.4 and her phone shows all of them', same(await phoneKgs(O2), want), await phoneKgs(O2));
+    // She leaves the app now: the hide saves what is still owed, and her health is not.
+    const hidden = await O2.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      return window.__matOutboxes();
+    });
+    ok('4.5 once it is written, a hide keeps none of her health on the phone', hidden === 0, hidden);
     await ctx.close();
   };
   await offlinePhone('4. no connection: what she logs survives a reload and is written when the server answers');
@@ -410,7 +446,9 @@ const FAULTS = `(() => {
     console.log('\nmutants (each must go red; a pass here is the bug)');
     const mutate = (a, b) => (REAL_STORE.indexOf(a) < 0 ? null : REAL_STORE.split(a).join(b));
     const M = {
-      noSyncGuard: mutate("    if (!matLoaded || matOwner !== uidNow) return; // her own read has not landed: see matLoaded\n", ''),
+      noSyncGuard: mutate("    if (!matLoaded || matOwner !== uidNow) return; // her own read has not landed: see matLoaded (and heldMat)\n", ''),
+      noHeldSave: mutate("    var mat = heldMat(); //", "    var mat = null; //"),
+      heldForever: mutate("    if (matLoaded || !uid || !p || p.ownerUid !== uid) return null;", "    if (!uid || !p || p.ownerUid !== uid) return null;"),
       noShareGuard: mutate("    if (owned && !matLoaded) return false;", ''),
       onSavedCopy: mutate("        var first = held && fromServer;", "        var first = held;"),
       noKeep: mutate("(held ? applyHeldMatDoc : applyMatDoc)(doc.id", "applyMatDoc(doc.id"),
@@ -418,12 +456,23 @@ const FAULTS = `(() => {
     };
     ok('M0 every mutation still applies to this store-firebase.js', Object.keys(M).every((k) => !!M[k]), Object.keys(M).filter((k) => !M[k]));
     // Runs a section on a mutant with its checks counted apart, and returns what it printed.
+    // Her health and journey as the real run left them: every mutant section starts from these.
+    const kept = ['mhealth/' + herUid + '/cat/health', 'mhealth/' + herUid + '/cat/careteam', 'mhealth/' + herUid + '/cat/conditions',
+      'mhealth/' + herUid + '/cat/mood', 'pregnancy/' + herUid].map((p) => 'households/' + hid + '/' + p);
+    const startFrom = {};
+    for (const p of kept) startFrom[p] = await adminRaw(p);
     const quiet = async (fn) => {
+      for (const p of kept) await adminPut(p, startFrom[p]);
       const p0 = pass, f0 = fail, log = console.log, lines = [];
       console.log = (...a) => { lines.push(a.join(' ')); log('     |' + a.join(' ')); };
-      try { await fn(); } catch (e) { lines.push('FAIL threw ' + e.message); } finally { console.log = log; pass = p0; fail = f0; }
+      try { await fn(); } catch (e) { console.log('FAIL threw ' + e.message); } finally {
+        console.log = log; pass = p0; fail = f0;
+        // A section that threw leaves its phones open, still listening and writing: none outlives its section.
+        for (const c of browser.browserContexts()) if (c !== browser.defaultBrowserContext()) await c.close().catch(() => {});
+      }
       return lines;
     };
+    ok('(precondition: the record each mutant starts from holds her weights)', kgs(fromValue({ mapValue: { fields: (startFrom[kept[0]] || {}) } }).data).length > 0);
     const redOn = (lines, ids) => ids.some((id) => lines.some((l) => l.indexOf('FAIL ' + id + ' ') >= 0));
     if (M.noSyncGuard) ok('M1 with the sync guard taken out, 1.1 goes red', redOn(await quiet(() => secondPhone('M1. no sync guard', M.noSyncGuard, { firstHalfOnly: true })), ['1.1']));
     if (M.noShareGuard) ok('M2 with the sharing guard taken out, 1.2 goes red', redOn(await quiet(() => secondPhone('M2. no sharing guard', M.noShareGuard, { firstHalfOnly: true })), ['1.2']));
@@ -431,6 +480,8 @@ const FAULTS = `(() => {
     if (M.noKeep) ok('M4 without keeping what she logged before the answer, 2.1 or 2.2 goes red', redOn(await quiet(() => secondPhone('M4. nothing kept', M.noKeep)), ['2.1', '2.2']));
     if (M.noKeep) ok('M5 the same, with no connection: 4.2 or 4.3 goes red', redOn(await quiet(() => offlinePhone('M5. nothing kept, no connection', M.noKeep)), ['4.2', '4.3']));
     if (M.noRetry) ok('M6 without listening again, 5.1 goes red', redOn(await quiet(() => refusedListen('M6. no listening again', M.noRetry)), ['5.1']));
+    if (M.noHeldSave) ok('M7 without her outbox carrying it, a reload with no connection loses it: 4.2 goes red', redOn(await quiet(() => offlinePhone('M7. not in her outbox', M.noHeldSave)), ['4.2']));
+    if (M.heldForever) ok('M8 with her outbox carrying it after it is written, 4.5 goes red', redOn(await quiet(() => offlinePhone('M8. carried after it is written', M.heldForever)), ['4.5']));
   }
 
   await browser.close();

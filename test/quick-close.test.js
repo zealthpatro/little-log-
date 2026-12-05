@@ -37,7 +37,7 @@ function lift(src, name) {
   return null;
 }
 const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow',
-  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'saveOutbox', 'dropOutbox', 'readOutbox',
+  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'heldMat', 'buildOutbox', 'saveOutbox', 'dropOutbox', 'readOutbox',
   'replayOutboxEvents', 'flushPendingPush', 'flushOnPageHide'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);
@@ -56,6 +56,7 @@ function phone(opts) {
   const ctx = {
     state: clone(opts.state || { events: [], meds: [], babies: [], settings: {} }),
     knownEvents: clone(opts.knownEvents || {}), serverAuthor: {}, unackedEv: {}, blobOut: 0, outboxSaved: false, replayEv: null, replayHold: null,
+    replayMat: null, matLoaded: false, matSeen: {}, MAT_CATS: {}, syncUid: 'olive', // heldMat: no pregnancy here, so no health half
     blobBase: opts.blobBase === undefined ? null : clone(opts.blobBase),
     pushTimer: null, pushWhenHydrated: false, hhHydrated: opts.hydrated !== false, lastHhSig: null, pregOwner: null,
     auth: { currentUser: { uid: 'olive' } },

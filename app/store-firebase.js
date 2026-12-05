@@ -74,6 +74,8 @@
   var blobOut = 0;           // blob writes issued and not yet settled
   var outboxSaved = false;   // an outbox for this page is in localStorage now (it is hidden or going away)
   var replayEv = null, replayHold = null; // a stored outbox read at boot, not yet put back by its first snapshot
+  var replayMat = null;      // ... and its health half (heldMat), not yet put back by her own listener (putBackMat)
+  var outboxBackNow = null;  // startSync's outboxBack: the stored copy goes once every half is back in memory
   var firstRunShown = false;
   var lastHhSig = null; // signature of the last-applied household doc (dedupes our own write echoes)
   /* The household `app` blob is ONE Firestore field holding babies, medicines, vaccines, illnesses
@@ -1294,7 +1296,7 @@
        (startSync). */
     if (!deletingAccount) window.__cubbyDeleting = false;
     householdSeen('');
-    unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null;
+    unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null; replayMat = null; outboxBackNow = null;
     unsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
@@ -2147,6 +2149,34 @@
     local.forEach(function (l) { if (!B[l.id] && !taken[l.id]) out.push(l); }); // added on this phone
     return out;
   }
+  /* What she does here before her own read is answered is owed to the server like an unsent entry, and her
+     write waits for that answer: with no connection that can be a while, and once she has a family nothing
+     else of hers is saved on this phone. So it rides the outbox (buildOutbox) as `mat`, beside the copy it was
+     done on top of (matSeen): saved when the page hides, replayed to her alone at her next start, dropped at
+     sign-out. heldMat is that part; putBackMat hands a replayed one to her listener's first fold to keep. */
+  function heldMat() {
+    if (replayMat) return replayMat; // read at boot and not put back yet: carried over as it was
+    var uid = syncUid, p = state.pregnancy, mine = {}, any = false; // syncUid: a sign-out from elsewhere saves after auth has gone
+    if (matLoaded || !uid || !p || p.ownerUid !== uid) return null;
+    Object.keys(MAT_CATS).forEach(function (cat) {
+      var seen = matSeen[cat] || {};
+      MAT_CATS[cat].forEach(function (k) {
+        if (p[k] !== undefined && stableStringify(p[k]) !== stableStringify(seen[k])) { mine[k] = p[k]; any = true; }
+      });
+    });
+    return any ? { seen: matSeen, mine: mine } : null;
+  }
+  // Back into state through the ingest check a snapshot gets. `seen` is only ever compared against (keepMine).
+  function putBackMat() {
+    var rec = replayMat;
+    replayMat = null;
+    if (rec && typeof rec === 'object' && state.pregnancy) {
+      var I = ing(), mine = ('mat' in I ? I : PASS).mat(rec.mine || {});
+      MAT_PRIVATE_KEYS.forEach(function (k) { if (mine[k] !== undefined) state.pregnancy[k] = mine[k]; });
+      matSeen = (rec.seen && typeof rec.seen === 'object') ? rec.seen : {};
+    }
+    if (outboxBackNow) outboxBackNow();
+  }
   // Listen to the owner's category docs we're permitted to read (own collection, or specific shared docs).
   function ensureMaternalListeners(uidNow) {
     var p = state.pregnancy;
@@ -2161,6 +2191,7 @@
       /* The owner reads her whole category collection. Metadata changes are asked for so the moment the
          server answers is seen even when it brings nothing new (a saved copy that was already current). */
       var ref = hhRef;
+      if (replayMat) putBackMat();
       matUnsub.push(base.onSnapshot({ includeMetadataChanges: true }, function (snap) {
         if (matLoaded && !snap.docChanges().length) return; // a write of ours settling: nothing new to fold
         var held = !matLoaded, fromServer = !(snap.metadata && snap.metadata.fromCache);
@@ -2198,7 +2229,7 @@
   async function syncMaternal(uidNow) {
     var p = state.pregnancy;
     if (!hhRef || !p || !p.ownerUid || p.ownerUid !== uidNow) return; // only the owner writes her own health
-    if (!matLoaded || matOwner !== uidNow) return; // her own read has not landed: see matLoaded
+    if (!matLoaded || matOwner !== uidNow) return; // her own read has not landed: see matLoaded (and heldMat)
     var base = hhRef.collection('mhealth').doc(uidNow).collection('cat');
     var writes = [];
     Object.keys(MAT_CATS).forEach(function (cat) {
@@ -3417,8 +3448,10 @@
     // it belongs to; the stored copy goes once both are back in memory, where the next hide saves them again.
     var outbox = readOutbox(user.uid, hid);
     replayEv = (outbox && outbox.events) || null; replayHold = (outbox && outbox.blob) || null;
+    replayMat = (outbox && outbox.mat && typeof outbox.mat === 'object') ? outbox.mat : null;
     if (replayHold && !Object.keys(replayHold).length) replayHold = null;
-    function outboxBack() { if (outbox && !replayEv && !replayHold && hhHydrated) { outbox = null; dropOutbox(user.uid, hid); } }
+    function outboxBack() { if (outbox && !replayEv && !replayHold && !replayMat && hhHydrated) { outbox = null; dropOutbox(user.uid, hid); } }
+    outboxBackNow = outboxBack;
 
     var attached = hhRef; // this call's family: a fresh reference every time, even for the same family
     function maybeBoot(force) {
@@ -3977,7 +4010,8 @@
     // Read at boot and not put back yet (its first snapshot has not come): carried over as it was.
     if (replayEv) Object.keys(replayEv).forEach(function (id) { if (!events[id]) { events[id] = replayEv[id]; any = true; } });
     if (replayHold) Object.keys(replayHold).forEach(function (k) { if (!blob[k]) { blob[k] = replayHold[k]; any = true; } });
-    return any ? { v: 1, at: Date.now(), events: events, blob: blob } : null;
+    var mat = heldMat(); // her health edits waiting on her own read (see matLoaded)
+    return (any || mat) ? { v: 1, at: Date.now(), events: events, blob: blob, mat: mat } : null;
   }
   function saveOutbox() {
     var u = auth.currentUser;
