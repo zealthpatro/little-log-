@@ -60,6 +60,7 @@ function phone() {
     startSync(hid, user) { calls.sync.push(hid + ':' + user.uid); },
     isConnErr: () => false, showConnTrouble() { calls.conn++; return true; }, errText: (e, d) => d,
     signInNote: '',
+    syncUid: null,   // the store's own closure variable: whose family this memory holds (the widget switch wipe reads it)
   };
   vm.createContext(ctx);
   vm.runInContext(SRC + '\nvar onAuth = ' + HANDLER + ';', ctx);

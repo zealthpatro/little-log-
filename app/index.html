@@ -2721,7 +2721,11 @@ function addEvent(ev){
 }
 /* ---- multi-baby logging: single child unaffected; 2+ babies can log for one or all ---- */
 let logTargets=null;
-function initTargets(){ logTargets=[state.activeBabyId]; }
+/* A widget or shortcut link names its baby (or Both) BEFORE the sheet opens, and every open calls initTargets, so the
+   link leaves a one-shot list that the next initTargets takes once (applyDeepLinkBaby), and runDeepLink disarms what is
+   left when it returns or throws. Anything else: the active baby. */
+let dlOneShot=null;
+function initTargets(){ if(dlOneShot){ logTargets=dlOneShot.slice(); dlOneShot=null; return; } logTargets=[state.activeBabyId]; }
 function targetSetOne(id){ logTargets=[id]; }
 function targetSetAll(){ logTargets=state.babies.map(b=>b.id); }
 function targetsResolved(){ return (state.babies.length>1 && logTargets && logTargets.length) ? logTargets : [state.activeBabyId]; }
@@ -3107,10 +3111,153 @@ function render(){
   try{ window.__cubbyScreen=usageScreen(); if(window.cubbyTrackScreen) window.cubbyTrackScreen(window.__cubbyScreen); }catch(_ut){}   // deduped there: a repaint is not a view
   if(_sy){ var _ns=document.getElementById('scroll'); if(_ns && _ns!==_ss) _ns.scrollTop=_sy; }
   maybeRunDeepLink();
+  widgetCheckLoss(); exportWidgetSnapshot();   // the home-screen widget and shortcuts follow every paint (plan 1 Task 8)
 }
 /* The SCREENS name (workers/usage/core.mjs) for what _renderView just drew, in its own order. The loss
    holding screen has no name at all: it is never instrumented, and the tracker is silent there anyway. */
 function usageScreen(){ if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))) return state.pregnancy.stage==='planning'?'cycle':'pregnancy_week'; if(state.babies.length===0 && myLossHolding()) return null; if(state.babies.length===0) return (window.LL && window.LL.role==='caregiver')?'home':'onboarding'; return ({home:'home',log:'timeline',album:'photos',health:'health',den:'den'})[view]||null; }
+
+/* ---- Home-screen widgets: the snapshot export and the ONE wipe (plan 1 Task 8; roadmap 2.2; spec 6.6, 6.10) ----
+   What is written lives in app/widget-snapshot.js (window.CubbyWidgetSnapshot); this decides when. Inert on the web:
+   with no binary (window.__cubbyWidgetBinary, app/native-bridge.js) nothing is built and nothing is sent. */
+/* The SnapshotCtx (roadmap 2.2) from this page as it is. userLoaded waits for a household boot (LL.hhBooted), so
+   the boot paint, drawn from whatever this phone had before, writes nothing. naps is runningNap per baby (F10b),
+   read only where a timer record exists, so building it never creates one. lockHide is false until Task 9. */
+function widgetSnapshotCtx(){
+  var L=window.LL||{}, u=null; try{ u=L.auth&&L.auth.currentUser; }catch(e){}
+  var stage=quickStage(), naps={};
+  (state.babies||[]).forEach(function(b){ naps[b.id]=(state.timers&&state.timers[b.id])?runningNap(b.id):null; });
+  return { now:Date.now(), state:state, viewerUid:(u&&u.uid)||null, userLoaded:!!(u&&L.hhBooted), live:!!L.live, liveAt:L.liveAt||0,
+    memberInfo:L.memberInfo||{}, formerMemberInfo:L.formerMemberInfo||{}, lossHolding:!!myLossHolding(), lockHide:false,
+    stage:stage, chosen:stage==='child'?QUICK_DEFAULTS.child.slice():quickChosen(stage), quickActions:QUICK_ACTIONS,
+    binary:window.__cubbyWidgetBinary||null, naps:naps };
+}
+/* One write per real change (Review Focus 2): the first call arms a 400 ms timer, calls inside it ride along, and
+   the build reads the page as it is when the timer fires. A write goes only when the snapshot with at: 0 differs
+   from the last one written, or restampMs has passed since that one's at (a live re-stamp). */
+var _wsTimer=null, _wsLastJson=null, _wsLastAt=0, _wsBlocked=false, _wsBlockAt=0;
+function widgetBlocked(){
+  if(!_wsBlocked) return false;
+  var hb=(window.LL&&window.LL.hhBooted)||0;
+  if(hb>_wsBlockAt){ _wsBlocked=false; return false; }
+  return true;
+}
+function exportWidgetSnapshot(){
+  if(!window.__cubbyWidgetBinary || !window.CubbyWidgetSnapshot || !window.cubbyWidget) return;
+  if(widgetBlocked() || _wsTimer) return;
+  _wsTimer=setTimeout(function(){
+    _wsTimer=null;
+    if(widgetBlocked()) return;   /* a block that landed while armed (defence in depth beside the wipe's clearTimeout) */
+    var snap=null; try{ snap=window.CubbyWidgetSnapshot.buildWidgetSnapshot(widgetSnapshotCtx()); }catch(e){ return; }
+    if(!snap) return;
+    var cmp=JSON.stringify(Object.assign({}, snap, {at:0}));
+    var restamp=((window.CubbySince&&window.CubbySince.RULES)||{}).restampMs||600000;
+    if(cmp===_wsLastJson && snap.at-_wsLastAt<restamp) return;
+    _wsLastJson=cmp; _wsLastAt=snap.at;
+    /* Before the write: a family may be on glass from here. A key that cannot be stored (storage full: the record,
+       the photos and the outboxes share it) means no family write, or the later wipes would read 'no family on
+       glass' and skip it. The glass keeps what it last held, which is marked. */
+    if((snap.state==='ok' || snap.state==='quiet') && !widgetFamilyMark(true)){ _wsLastJson=null; _wsLastAt=0; return; }
+    try{ window.cubbyWidget.setSnapshot(JSON.stringify(snap)); }catch(e){}
+  }, 400);
+}
+/* The glass may hold a family (B2, the pre-bridge race): one key in localStorage, holding the uid of the account
+   whose family it is ('1' when none was known), set before any write that carries a family (state ok, or quiet with
+   a household) and removed by widgetWipe once its clear has been sent. A wipe that runs before app/native-bridge.js
+   defines window.cubbyWidget cannot clear, so the key stays and native-bridge replays it when it arrives
+   (widgetBridgeWipe, widgetWipeDue). The auth-null wipe and leaveFamily read it to skip a clear and a write when the
+   glass cannot hold a family (a signed-out cold launch, the second wipe after LL.signOut); the auth answer for an
+   account reads whose it is, so a family left by another account is wiped on a fresh page too (a sign-in link
+   reloads the page, and syncUid starts empty there). Storage that cannot be read counts as a family on glass, and
+   as someone else's: a wipe too many, never one too few.
+   An absent key is trusted only once this page has sent a clear itself (_wsGlassKnown). The glass lives in the App
+   Group or SharedPreferences, which the OS does not clear with the webview's storage: a fresh page whose key was
+   cleared (or a fresh install over an old glass) can still show a family, so its first auth answer wipes anyway
+   ('signout' for nobody, 'switch' for an account). One clear per such launch, of a glass that is already signed out
+   or empty; later answers on the page read the key, so it cannot loop.
+   Storage that throws on every access is safe and leaves her widget blank for good: no mark, so no family write,
+   and every account answer wipes 'switch'. WKWebView and the Android WebView do not throw here, and the web never
+   exports. Never turn that into an unmarked write. */
+var WIDGET_FAMILY_KEY='cubby-widget-family';
+var _wsGlassKnown=false;   /* this page has sent a clear, so an absent key now means no family on glass */
+function widgetFamilyRead(){ try{ return localStorage.getItem(WIDGET_FAMILY_KEY); }catch(e){ return undefined; } }
+function widgetFamilyOnGlass(){ var v=widgetFamilyRead(); return v===undefined || !!v || !_wsGlassKnown; }
+function widgetFamilyNotOf(uid){ var v=widgetFamilyRead(); return v===undefined || (!!v && v!==String(uid)) || (!v && !_wsGlassKnown); }
+/* Returns whether the key now says what was asked (on: this account's family; off: removed or unreadable). The
+   family is the booted household's (LL.hhUid, set by the store as it boots): one that booted for another account
+   (her old household finishing its boot while the new account's resolves) is never written under this one's uid. */
+function widgetFamilyMark(on){
+  try{
+    if(!on){ localStorage.removeItem(WIDGET_FAMILY_KEY); return true; }
+    var u=window.LL&&window.LL.auth&&window.LL.auth.currentUser&&window.LL.auth.currentUser.uid;
+    var h=window.LL&&window.LL.hhUid;
+    if(u && h && String(h)!==String(u)) return false;
+    var v=u?String(u):'1';
+    if(localStorage.getItem(WIDGET_FAMILY_KEY)!==v) localStorage.setItem(WIDGET_FAMILY_KEY,v);
+    return localStorage.getItem(WIDGET_FAMILY_KEY)===v;
+  }catch(e){ return !on; }
+}
+/* While the household is live, its times are re-stamped every restampMs (the check above decides). */
+setInterval(function(){ try{ if(window.LL && window.LL.live) exportWidgetSnapshot(); }catch(e){} }, 60000);
+/* The ONE wipe (CEO, 28 Nov): the only thing that clears the glass and the shortcuts, called from every exit, and
+   synchronous, before the action that called it goes on. The pending export is cancelled and the last write
+   forgotten; cubbyWidget.clear(); for a sign-out, a deletion, a lost family or a refused token the glass then
+   says signed out, and for those and a family switch no export goes until a household boots again (LL.hhBooted
+   passes its value now). A loss or a closed pregnancy exports again at once: the quiet state, or a living child's
+   times (F3). Reasons: signout, switch, delete, loss, endPregnancy, accessLost, unauthorized (P4). */
+var _wsDue=null;   /* the reason of a wipe that ran before window.cubbyWidget existed, for widgetWipeDue */
+function widgetWipeOut(reason){ return reason==='signout'||reason==='delete'||reason==='accessLost'||reason==='unauthorized'; }
+/* The glass half of a wipe: clear, unmark, and the signed-out snapshot for a way out. No bridge yet: the key stays
+   and the reason waits in _wsDue. */
+function widgetGlassClear(reason){
+  var W=window.cubbyWidget;
+  if(!W){ _wsDue=reason; return; }
+  _wsDue=null;
+  try{ W.clear(); }catch(e){}
+  _wsGlassKnown=true;
+  widgetFamilyMark(false);
+  if(widgetWipeOut(reason)){
+    try{
+      var bin=window.__cubbyWidgetBinary, S=window.CubbySince, WS=window.CubbyWidgetSnapshot;
+      var v=(bin&&S&&WS)?WS.widgetVersion(S.SNAPSHOT_VERSIONS, bin.snapshot):null;
+      if(v!==null) W.setSnapshot(JSON.stringify(WS.buildSignedOutSnapshot(v, Date.now())));
+    }catch(e){}
+  }
+}
+function widgetWipe(reason){
+  try{
+    if(_wsTimer){ clearTimeout(_wsTimer); _wsTimer=null; }
+    _wsLastJson=null; _wsLastAt=0;
+    widgetGlassClear(reason);
+    var out=widgetWipeOut(reason);
+    if(out || reason==='switch'){ _wsBlocked=true; _wsBlockAt=(window.LL&&window.LL.hhBooted)||0; }
+    if(reason==='loss' || reason==='endPregnancy') exportWidgetSnapshot();
+  }catch(e){}
+}
+/* native-bridge calls this once window.cubbyWidget exists and the binary has said its versions: a wipe that ran
+   before it (any reason: an account over another on a cold launch, a removed member's showAccessLost) clears the
+   glass now. Only the glass half runs again: the block that wipe set stands as it was, so a household that booted
+   in between still exports. */
+function widgetWipeDue(){
+  try{
+    var r=_wsDue;
+    if(!r || !window.cubbyWidget) return false;
+    if(!widgetFamilyOnGlass()){ _wsDue=null; return false; }
+    if(_wsTimer){ clearTimeout(_wsTimer); _wsTimer=null; }
+    _wsLastJson=null; _wsLastAt=0;
+    widgetGlassClear(r);
+    if(r==='loss' || r==='endPregnancy') exportWidgetSnapshot();
+    return true;
+  }catch(e){ return false; }
+}
+/* A loss recorded on another phone arrives here as lossHolding in the synced blob. The glass and the menu on THIS
+   phone empty on the first paint where her holding turns on, not on her next close of the app. Once per entry. */
+var _widgetLossOn=false;
+function widgetCheckLoss(){
+  var on=false; try{ on=!!myLossHolding(); }catch(e){}
+  if(on && !_widgetLossOn) widgetWipe('loss');
+  _widgetLossOn=on;
+}
 
 /* ---- Deep-link router: a CTA / email / push / article button can open a specific screen in one tap ----
    e.g. /app/?go=kicks · ?stage=expecting · ?read=<slug> · ?tab=care. The intent is stashed at load so it
@@ -3118,6 +3265,13 @@ function usageScreen(){ if(state.pregnancy && (viewingPreg || (!state.pregnancy.
    booted and usable. Stage-guarded (a pregnancy action on a baby account just no-ops). Note: on iOS a link
    opens the web app in Safari — Apple won't route external links into an installed home-screen PWA. */
 var _dlRan=false;
+/* The link rules for home-screen widgets and long-press shortcuts (spec 6.5, F10), the ONE copy: app/native-bridge.js
+   calls these too. A baby is an id of 1-64 safe characters or 'both'; from is widget or shortcut; m is a whole month
+   1..600 and becomes a number (openMemoryCard falls back to the baby's own age for anything that is not one).
+   Anything else is dropped silently. */
+function dlBaby(v){ v=(v==null)?'':String(v); return /^[A-Za-z0-9_-]{1,64}$/.test(v)?v:null; }
+function dlFrom(v){ return (v==='widget'||v==='shortcut')?v:null; }
+function dlM(v){ v=(v==null)?'':String(v); if(!/^[1-9][0-9]{0,2}$/.test(v)) return null; var n=Number(v); return n<=600?n:null; }
 function stashDeepLink(){
   try{
     var q=new URLSearchParams(location.search||'');
@@ -3129,10 +3283,11 @@ function stashDeepLink(){
     // invite"; a tokenised link says ?join=<token> and also carries which invite. Both survive the
     // sign-in redirect, and neither contains anything personal.
     if(q.get('join')){ try{ sessionStorage.setItem('cubby-join', String(q.get('join')).slice(0,120)); }catch(e){} }
-    var dl={go:q.get('go'),stage:q.get('stage'),read:q.get('read'),tab:q.get('tab')};
-    if(dl.go||dl.stage||dl.read||dl.tab||q.get('join')){
-      if(dl.go||dl.stage||dl.read||dl.tab) sessionStorage.setItem('cubby-dl', JSON.stringify(dl));
-      ['go','stage','read','tab','join'].forEach(function(k){ q.delete(k); });   // strip ONLY the deep-link keys; keep utm/e2e/etc
+    var dl={go:q.get('go'),stage:q.get('stage'),read:q.get('read'),tab:q.get('tab'),baby:dlBaby(q.get('baby')),from:dlFrom(q.get('from')),m:dlM(q.get('m'))};
+    if(dl.go||dl.stage||dl.read||dl.tab||dl.from||q.get('join')||q.has('baby')||q.has('from')||q.has('m')){
+      // A widget body link (?baby=<id>&from=widget) has no go of its own and still has to survive sign-in.
+      if(dl.go||dl.stage||dl.read||dl.tab||dl.from) sessionStorage.setItem('cubby-dl', JSON.stringify(dl));
+      ['go','stage','read','tab','join','baby','from','m'].forEach(function(k){ q.delete(k); });   // strip ONLY the deep-link keys; keep utm/e2e/etc
       var qs=q.toString();
       try{ history.replaceState({}, '', location.pathname + (qs?('?'+qs):'') + (location.hash||'')); }catch(e){}
     }
@@ -3149,7 +3304,10 @@ function maybeRunDeepLink(){
   var dl; try{ dl=JSON.parse(raw); }catch(e){ return; }
   setTimeout(function(){ try{ runDeepLink(dl); }catch(e){} }, 350);
 }
-function runDeepLink(dl){
+/* The one-shot baby list a link arms lives for this call only: the sheet takes it as it opens (initTargets), and the
+   finally at the end disarms whatever is left, so an open that throws never leaves it armed for a sheet opened by
+   hand later. (The body is not re-indented inside the try.) */
+function runDeepLink(dl){ try{
   // Loss-safety. After a loss the holding screen is the entire screen, deliberately: no chooser, no
   // prompts, nothing to do until she moves on herself. A stashed intent from an older link or an old
   // notification (`?stage=expecting`) would otherwise land a "when is your due date?" sheet on top
@@ -3157,7 +3315,13 @@ function runDeepLink(dl){
   // Swallowed, not queued: maybeRunDeepLink has already cleared the stash, so the intent dies here
   // rather than waiting to ambush her later. She can navigate herself, when she is ready.
   if(typeof myLossHolding==='function' && myLossHolding() && !(state.babies&&state.babies.length)) return;
+  /* A month-day link opens a celebration card. During her holding it opens nothing, even beside a living child (whose
+     feed links still route), and it returns before widget.opened counts it (F10, contract note 18h). */
+  if(dl.go==='monthcard' && typeof myLossHolding==='function' && myLossHolding()) return;
   var hasPreg=!!state.pregnancy, hasBaby=!!(state.babies&&state.babies.length);
+  var from=dlFrom(dl.from);
+  // Usage (D8, first-party): that a widget or shortcut opened the app, and only a coarse class of where to.
+  if(from){ try{ if(window.cubbyTrack) window.cubbyTrack('widget.opened',{from:from,target:dlTargetClass(dl.go)}); }catch(_ut){} }
   if(dl.read){ var fr=_fn('openReadCarousel'); if(fr) fr(dl.read); return; }
   if(dl.stage){
     /* Guarded the same way the expecting branch beside it always was. openPlanningSetup renders its
@@ -3183,6 +3347,14 @@ function runDeepLink(dl){
     var gv=_fn('go'); if(gv) gv(dl.tab);
     return;
   }
+  /* The widget body (contract note 2): no screen of its own. That baby's Home, or Home as it is. Nothing is armed for a
+     later sheet: the one-shot list is disarmed, so Feed opened by hand afterwards is for the active baby only. */
+  if(from && !dl.go){
+    if(dl.baby) applyDeepLinkBaby(dl.baby);
+    dlOneShot=null;
+    go('home');
+    return;
+  }
   if(dl.go){
     if(dl.go==='reads'){ var rr=_fn('openReadingRoom'); if(rr) rr(hasPreg?'preg':(hasBaby?'baby':'planning')); return; }
     // The guide guards itself on loss and on who is holding the phone, so a link can be shared
@@ -3197,15 +3369,93 @@ function runDeepLink(dl){
     // `visit` is here because the appointment .ics written by exportDoctorVisit carries this link in
     // its description. An alert fires the morning before, she taps through from her calendar, and it
     // has to land on the care team and the visit summary rather than a generic home.
-    var BABY_GO={feed:'openFeed',diaper:'openDiaper',sleep:'openSleep',temp:'openTemp',visit:'openDoctor'};
+    // pump, activity, measure and milestone are the widget's and the long-press menu's (spec 6.5, 6.10): without
+    // them a tap on Measure, a default parent's fourth shortcut, landed on Home.
+    var BABY_GO={feed:'openFeed',diaper:'openDiaper',sleep:'openSleep',temp:'openTemp',visit:'openDoctor',
+      pump:'openPump',activity:'openActivity',measure:'openGrowth',milestone:'openCustomMilestone'};
     // Mood is owner-only forever. The deep link must respect the same gate as the home card and
     // quick tiles, or any member could open the "never shared" sheet. Swallowed silently: even a
     // toast here would leak that the record exists.
     if(dl.go==='mood' && typeof pregIsOwner==='function' && !pregIsOwner()) return;
+    // Kicks, contractions and symptoms are her own records too: the same both-owners check as their Quick tiles.
+    if((dl.go==='kicks'||dl.go==='contractions'||dl.go==='symptom') && !quickOwnerOnlyOk()) return;
     if(hasPreg && PREG_GO[dl.go]){ var f1=_fn(PREG_GO[dl.go]); if(f1){ f1(); return; } }
-    if(hasBaby && BABY_GO[dl.go]){ var f2=_fn(BABY_GO[dl.go]); if(f2){ f2(); return; } }
+    /* The month card, as Home's "See it" opens it: the baby first (memCandPhoto reads the active baby), no Pro gate,
+       the month a number. A month day is one baby's: a baby this family does not have, 'both' or none, or no month, or
+       one outside 1..600: nothing changes and Home stays (never the active baby's card with another baby's month). */
+    if(dl.go==='monthcard'){
+      var mm=dlM(dl.m), mb=(dl.baby && dl.baby!=='both')?(state.babies||[]).find(function(x){ return x.id===dl.baby; }):null;
+      if(mb && mm){ applyDeepLinkBaby(mb.id); UI_ACTIONS.openMonthCard(mm, memCandPhoto(mm)); return; }
+      go('home'); return;
+    }
+    if(hasBaby && dl.go==='health'){ dlHealth(dl.baby); return; }
+    if(hasBaby && dl.go==='sleepfix'){
+      var st=dlTargets(dl.baby), nap=st.find(function(id){ return !!runningNap(id); });
+      if(nap){ openSleepCorrect(nap); return; }
+      applyDeepLinkBaby(dl.baby); openSleep(); return;
+    }
+    // Say it opens only while it is free to use (Pro or a taste left): a widget never leads to the Pro sheet.
+    if(dl.go==='voice'){
+      var vl=_fn('openVoiceLog');
+      if(hasBaby && vl && (isPro() || tasteLeft('voice')>0)){ applyDeepLinkBaby(dl.baby); vl(); return; }
+      go('home'); return;
+    }
+    if(hasBaby && BABY_GO[dl.go]){ var f2=_fn(BABY_GO[dl.go]); if(f2){ applyDeepLinkBaby(dl.baby); f2(); return; } }
   }
+}finally{ dlOneShot=null; } }
+/* widget.opened's coarse target (workers/usage/core.mjs): never a health, pregnancy or medicine destination. */
+function dlTargetClass(g){
+  if(g==='feed') return 'feed';
+  if(g==='sleep'||g==='sleepfix') return 'sleep';
+  if(g==='diaper') return 'nappy';
+  if(g==='pump'||g==='activity'||g==='measure'||g==='milestone'||g==='voice') return 'other';
+  if(g==='monthcard') return 'moment';
+  return 'none';
 }
+/* The baby a link names (contract note 2, Review Focus 4). A known id: that baby becomes the active one (saved only when
+   it changed) and the next sheet is for her alone. 'both' with exactly two babies: the next sheet is for both. Anything
+   else (an id this family does not have, 'both' with one or three babies, junk): nothing, so the active baby, silently. */
+function applyDeepLinkBaby(baby){
+  dlOneShot=null;
+  var bs=state.babies||[];
+  if(baby==='both'){ if(bs.length===2) dlOneShot=bs.map(function(b){ return b.id; }); return; }
+  var b=baby?bs.find(function(x){ return x.id===baby; }):null;
+  if(!b) return;
+  viewingPreg=false;
+  if(state.activeBabyId!==b.id){ state.activeBabyId=b.id; persist(); }
+  dlOneShot=[b.id];
+}
+/* Who a health or sleepfix link is about: both ids, the one id, or the active baby. */
+function dlTargets(baby){
+  var bs=state.babies||[];
+  if(baby==='both' && bs.length===2) return bs.map(function(b){ return b.id; });
+  if(baby && bs.some(function(b){ return b.id===baby; })) return [baby];
+  return [state.activeBabyId];
+}
+/* Health is kept for one baby at a time. One ill baby among the targets: her illness. Two ill, or two well: ask who.
+   One well: that baby's health view. */
+function dlHealth(baby){
+  var t=dlTargets(baby);
+  var ill=t.filter(function(id){ return (state.illnesses||[]).some(function(i){ return i.babyId===id && !i.endedAt; }); });
+  if(ill.length===1 || t.length===1){
+    var id=ill.length===1?ill[0]:t[0];
+    applyDeepLinkBaby(id); dlOneShot=null;
+    healthTab=ill.length===1?'illness':null;
+    go('health');
+    return;
+  }
+  openWidgetWhoFor('health');
+}
+/* "Who is this for?" (app.whoFor), one button per baby; each runs the same link again for that baby alone. The title and
+   the babies only: a widget path never shows dose or medicine wording (addition D; its old subline key is gone from
+   docs/widgets/widget-copy.json, and tools/widget_parity_check.js section 7 keeps that wording off every surface). */
+function openWidgetWhoFor(g){
+  var C=window.CubbyWidgetCopy||{};
+  openSheet(`<h2>${escapeHtml(C['app.whoFor']||'')}</h2>
+    ${(state.babies||[]).map(b=>`<button type="button" class="baby-item" style="width:100%;border:0;font:inherit;font-weight:800;color:inherit;text-align:left;cursor:pointer" data-go="${escapeHtml(String(g))}" data-baby="${escapeHtml(String(b.id))}" onclick="widgetWhoForTap(this)">${escapeHtml(b.name)}</button>`).join('')}`);
+}
+// The go and the id arrive as attribute values, never as script (no id is interpolated into a handler).
+function widgetWhoForTap(el){ var g=el.getAttribute('data-go'), id=el.getAttribute('data-baby'); closeSheet(); runDeepLink({go:g, baby:id}); }
 function scheduleDeepLink(){
   var raw=null; try{ raw=sessionStorage.getItem('cubby-dl'); }catch(e){}
   if(!raw) return;                                  // nothing to route
@@ -14758,6 +15008,7 @@ function endPregnancy(keep){
   // Owner-only: this was a cosmetic gap (any member viewing the pregnancy could trigger it and wipe
   // their local state while the cloud delete silently no-op'd, leaving them confused).
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
+  widgetWipe('endPregnancy');   // the press-and-hold menu and the widget empty before anything else happens
   // Capture who was sharing this journey BEFORE pregClear() wipes the sharing state. They are the
   // people whose home was showing the cheerful week hero; each must land on the calm holding screen,
   // not the "Where are you on the journey?" chooser, when the pregnancy disappears from under them.
@@ -21163,6 +21414,7 @@ try{
 <!-- Curated, week-mapped pregnancy reads (same-origin article links) for the Home good-read card + Reading room. -->
 <script src="reads-data.js"></script>
 <script defer src="since-rules.js"></script>
+<script defer src="widget-snapshot.js"></script>
 <!-- Capacitor native bridge (push + deep links inside the App Store / Play Store wrapper). Inert on the web. -->
 <script defer src="native-bridge.js"></script>
 <script>

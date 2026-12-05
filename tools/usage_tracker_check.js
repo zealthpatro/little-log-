@@ -838,6 +838,14 @@ SECTIONS.S11 = async (b, base, R) => {
     const ev = eventsOf(await sent(o.page));
     R.ok('S11.link', 'opened from a link (?go=, tidied away before the tracker runs): visit.started {link}', named(ev, 'visit.started', { opened_from: 'link' }).length === 1, ev.filter((e) => e.name === 'visit.started').map((e) => e.props));
   } finally { await o.ctx.close(); }
+  /* A cold tap on a widget's body (?baby=<id>&from=widget, no go of its own) is a link visit too, as the same tap on a
+     running app is (native-bridge's cubbyTrackLinkOpened). */
+  o = await openApp(b, base, { query: '&baby=b2&from=widget' });
+  try {
+    await settle(o.page);
+    const ev = eventsOf(await sent(o.page));
+    R.ok('S11.widget-body', 'opened cold from a widget body link (?from=widget, no go): visit.started {link}', named(ev, 'visit.started', { opened_from: 'link' }).length === 1, ev.filter((e) => e.name === 'visit.started').map((e) => e.props));
+  } finally { await o.ctx.close(); }
 };
 
 SECTIONS.S12 = async (b, base, R) => {
