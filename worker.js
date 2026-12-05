@@ -1801,12 +1801,20 @@ async function pushGate(base, token, hid, uid) {
    where nobody else may delete it. Without this, Ann's medicine reminders (her child's medicine names)
    kept landing on Bea's lock screen. So before any send, ask who else holds the token: one structured
    query on users where push.tokens.`<token>`.at > 0 (the automatic single-field index serves it; the
-   segment is backtick-quoted because a token carries ':' '-' '_'), at most 10, once per token per tick.
-   The owner is the holder with the newest `at`. An `at` more than TOKEN_SKEW_MS ahead of our clock is
-   ignored when choosing, because users/{uid} is its owner's to write and a forged far-future stamp
+   segment is backtick-quoted because a token carries ':' '-' '_'), newest `at` first, at most 10, once per
+   token per tick. Newest first, or Firestore orders an inequality ascending and a phone held by ten older
+   accounts would cut its latest holder off the page. The owner is the holder with the newest `at`.
+   An `at` more than TOKEN_SKEW_MS ahead of our clock is ignored when choosing, because users/{uid} is its owner's to write and a forged far-future stamp
    must not take a phone over. Canary, fail closed: the asking user's own doc must come back. If it does
    not, or the query fails, we cannot tell whose phone it is, so nothing goes to that token this tick.
-   Subrequests: one query per distinct token per tick, one documents:commit per user with a key to drop.
+   An older holder's key is never deleted for being older, only skipped, so the choice undoes itself
+   when the newer holder switches reminders off or her stamp is not the newest any more.
+   Limits, for the CEO: `at` is written by the client, and only when a parent taps On or a native app
+   re-registers at launch. Signing out and back in does not stamp it, so on a shared phone the newest
+   stamp is the last account to switch reminders on, not the one signed in now. And an account that
+   once held the token can stamp `at` = now in its own doc and become the newest holder. Closing either
+   needs a client stamp on every sign-in, or a stamp the client cannot write; neither is in this change.
+   Subrequests: one query per distinct token per tick, one documents:commit per user with a dead key.
    Tokens are logged only as tokHash (sha256, first 12 hex). */
 const TOKEN_SKEW_MS = 5 * 60000;
 const tokHash = (tk) => sha256hex(String(tk)).then((h) => h.slice(0, 12));
@@ -1824,6 +1832,7 @@ async function tokenHolders(base, token, tk) {
   const fieldPath = 'push.tokens.' + _fpQuote(tk) + '.at';
   const sq = { from: [{ collectionId: 'users' }],
     where: { fieldFilter: { field: { fieldPath }, op: 'GREATER_THAN', value: { integerValue: '0' } } },
+    orderBy: [{ field: { fieldPath }, direction: 'DESCENDING' }],
     select: { fields: [{ fieldPath }] }, limit: 10 };
   try {
     const r = await fetch(base + ':runQuery', { method: 'POST',
@@ -1836,7 +1845,7 @@ async function tokenHolders(base, token, tk) {
       .filter((h) => h.uid && h.at > 0);
   } catch (e) { console.error('push_owner_query_fail', await tokHash(tk), 0); return null; }
 }
-/* 'mine' send | 'other' a newer holder has this phone: send nothing, drop our copy | 'unsure' send nothing. */
+/* 'mine' send | 'other' a newer holder has this phone: send nothing, keep our copy | 'unsure' send nothing. */
 async function tokenOwner(base, token, cache, tk, uid, now) {
   if (!cache.has(tk)) cache.set(tk, tokenHolders(base, token, tk));
   const holders = await cache.get(tk);
@@ -2010,9 +2019,8 @@ async function deliverCampaign(base, token, now, camp, uid, userFields, owners, 
   let anyOk = false;
   const mute = [];
   for (const tk of tokens) {
-    // Only the phone's latest holder hears it (tokenOwner); a dead token or one handed on is dropped.
+    // Only the phone's latest holder hears it (tokenOwner); only a dead token is dropped.
     const who = await tokenOwner(base, token, owners || new Map(), tk, uid, now);
-    if (who === 'other') { mute.push(tk); continue; }
     if (who !== 'mine') continue;
     const r = await fcmSend(token, { token: tk, notification: { title: camp.title, body: camp.body },
       data: { tag: 'camp-' + camp.id, cat: camp.cat, url: camp.url || '' },
@@ -2291,7 +2299,7 @@ async function sendPushReminders(env){
       const plan = pushPlan(entries, prefs, now, hourNow, recent, id, sentUpTo);
 
       let maxAt = sentUpTo, stuck = false;
-      const mute = new Set();   // keys of this user's push.tokens to drop: handed on to a newer holder, or dead
+      const mute = new Set();   // keys of this user's push.tokens to drop: FCM called them dead
       for (const msg of plan) {
         if (msg.drop) { dropped++; if (!stuck) maxAt = msg.at; continue; }
         /* Every entry here is about this family (medicines, a baby's feeds, a vaccine visit), so nothing
@@ -2314,9 +2322,9 @@ async function sendPushReminders(env){
         let anyOk = false, unsure = false, away = 0;
         for (const tk of tokens) {
           /* Only the phone's latest holder hears this family's reminders (tokenOwner, cached per tick).
-             Handed on: nothing sent, our copy dropped. Could not tell: nothing sent, cursor held below. */
+             Handed on: nothing sent, our copy kept. Could not tell: nothing sent, cursor held below. */
           const who = await tokenOwner(base, token, owners, tk, id, now);
-          if (who === 'other') { mute.add(tk); away++; continue; }
+          if (who === 'other') { away++; continue; }
           if (who !== 'mine') { unsure = true; continue; }
           if (mute.has(tk)) continue;   // FCM called it dead earlier this tick
           const res = await fcmSend(token, Object.assign({

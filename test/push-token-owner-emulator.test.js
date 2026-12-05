@@ -1,7 +1,7 @@
 /* One phone, one listener: a push token delivers only for its LATEST holder. Driven through the REAL
  * worker.js cron (sendPushReminders, campaigns included) against a REAL Firestore (the emulator). Only
  * Google's token endpoint and FCM's HTTP send are stubbed; the owner query (a backtick-quoted map key in a
- * runQuery), the single-key delete (documents:commit with an updateMask and a precondition in the body)
+ * runQuery, newest first), the dead-key delete (documents:commit with an updateMask and a precondition in the body)
  * and every read meet Firestore itself.
  *
  * The story: Ann signs out on a shared phone and Bea signs in. The app stores the phone's token T under
@@ -84,6 +84,7 @@ globalThis.fetch = async (input, init) => {
         const wrong = 'push.tokens.`not-this-token`.at';
         q.structuredQuery.where.fieldFilter.field.fieldPath = wrong;
         if (q.structuredQuery.select) q.structuredQuery.select = { fields: [{ fieldPath: wrong }] };
+        if (q.structuredQuery.orderBy) q.structuredQuery.orderBy[0].field.fieldPath = wrong;
         body = JSON.stringify(q);
       }
     }
@@ -146,32 +147,40 @@ async function suite(mod, quiet) {
   await tick(async () => { await parent('uAnn', { [T]: now() - 2 * HR }); await parent('uBea', { [T]: now() - HR }); });
   ok('Ann\'s reminder is NOT sent to the phone Bea now holds', !sentTo(T, 'uAnn-r1'), W.fcm);
   ok('Bea\'s reminder IS sent to it', sentTo(T, 'uBea-r1'), W.fcm);
-  ok('Ann\'s copy of the token is deleted', !(await tokensOf('uAnn')).includes(T), await tokensOf('uAnn'));
+  ok('Ann\'s copy is kept, only skipped: hers again once Bea\'s goes', (await tokensOf('uAnn')).includes(T) && W.commits === 0, [await tokensOf('uAnn'), W.commits]);
   ok('Bea\'s copy is kept', (await tokensOf('uBea')).includes(T), await tokensOf('uBea'));
   ok('Ann\'s reminder had nowhere to go: a drop, her cursor moves on, nothing counted failed',
      (await sentUpToOf('uAnn')) > 0 && run.failed === 0 && run.dropped >= 1, [await sentUpToOf('uAnn'), run]);
 
-  head('a2. Ann stores the token again between the read and the delete');
+  head('a2. Ann stores a token FCM calls dead again between the read and the delete');
   await tick(async () => {
-    await parent('uAnn', { [T]: now() - 2 * HR }); await parent('uBea', { [T]: now() - HR });
-    W.beforeCommit = async () => { const u = await get('/users/uAnn'); u.push.tokens[T].at = Date.now(); await put('/users/uAnn', u); };
+    await parent('uAnn', { [TD]: now() - HR });
+    W.beforeCommit = async () => { const u = await get('/users/uAnn'); u.push.tokens[TD].at = Date.now(); await put('/users/uAnn', u); };
   });
-  ok('the precondition is real: Firestore refuses the delete, her fresh copy stays', (await tokensOf('uAnn')).includes(T) && W.commits === 1, [await tokensOf('uAnn'), W.commits]);
+  ok('the precondition is real: Firestore refuses the delete, her fresh copy stays', (await tokensOf('uAnn')).includes(TD) && W.commits === 1, [await tokensOf('uAnn'), W.commits]);
 
   head('b. Ann\'s other device');
   await tick(async () => { await parent('uAnn', { [T]: now() - 2 * HR, [TA2]: now() - 3 * HR }, { two: true }); await parent('uBea', { [T]: now() - HR }); });
   ok('her tablet still gets both her reminders', sentTo(TA2, 'uAnn-r1') && sentTo(TA2, 'uAnn-r0'), W.fcm);
   ok('the shared phone gets neither', !sentTo(T, 'uAnn-r1') && !sentTo(T, 'uAnn-r0'), W.fcm);
-  ok('only the one key goes: her tablet\'s token is untouched', JSON.stringify(await tokensOf('uAnn')) === JSON.stringify([TA2]), await tokensOf('uAnn'));
+  ok('neither of her keys is touched', JSON.stringify((await tokensOf('uAnn')).sort()) === JSON.stringify([T, TA2].sort()), await tokensOf('uAnn'));
   ok('one owner query per token per tick, two messages notwithstanding', W.ownerQueries === 2 && run.ownerQueries === 2, [W.ownerQueries, run]);
 
   head('c. a forged far-future stamp');
   await tick(async () => { await parent('uEve', { [T]: now() + 30 * DAY }); await parent('uBea', { [T]: now() - HR }); });
   ok('Eve\'s month-ahead "at" does not take the phone: Bea still hears hers', sentTo(T, 'uBea-r1') && (await tokensOf('uBea')).includes(T), W.fcm);
   ok('and Eve\'s reminder does not reach it', !sentTo(T, 'uEve-r1'), W.fcm);
-  ok('Eve\'s copy is the one dropped', !(await tokensOf('uEve')).includes(T), await tokensOf('uEve'));
+  await tick(async () => { await parent('uEve', { [T]: now() + 6 * MIN }); await parent('uBea', { [T]: now() - HR }); });
+  ok('just over the five-minute cap, six minutes ahead, does not take it either', sentTo(T, 'uBea-r1') && !sentTo(T, 'uEve-r1'), W.fcm);
   await tick(async () => { await parent('uEve', { [T]: now() + 2 * MIN }); await parent('uBea', { [T]: now() - HR }); });
-  ok('control: a clock two minutes ahead is honest and does win', sentTo(T, 'uEve-r1') && !sentTo(T, 'uBea-r1') && !(await tokensOf('uBea')).includes(T), W.fcm);
+  ok('control: a clock two minutes ahead is honest and does win', sentTo(T, 'uEve-r1') && !sentTo(T, 'uBea-r1'), W.fcm);
+
+  head('c2. ten older holders before her');
+  await tick(async () => {
+    for (let i = 0; i < 10; i++) await parent('uOld' + i, { [T]: now() - (i + 2) * HR }, { noReminder: true });
+    await parent('uBea', { [T]: now() - HR });
+  });
+  ok('the newest holder still comes back on a full page, and hears hers', sentTo(T, 'uBea-r1') && run.failed === 0, [W.fcm, run]);
 
   head('d. canary: the query misses her own doc, or fails');
   for (const mode of ['wrongPath', 'error']) {
@@ -201,7 +210,7 @@ async function suite(mod, quiet) {
     await put('/campaigns/c1', { state: 'sending', cat: 'feature', title: 'New', body: 'Something new' });
   });
   ok('the campaign reaches the phone once, for Bea', W.fcm.filter((c) => c.token === T && c.tag === 'camp-c1').length === 1, W.fcm);
-  ok('and Ann\'s copy is dropped there too', !(await tokensOf('uAnn')).includes(T) && (await tokensOf('uBea')).includes(T), [await tokensOf('uAnn'), await tokensOf('uBea')]);
+  ok('and both copies are kept there too', (await tokensOf('uAnn')).includes(T) && (await tokensOf('uBea')).includes(T) && W.commits === 0, [await tokensOf('uAnn'), await tokensOf('uBea'), W.commits]);
   ok('Bea\'s ledger records the send, Ann\'s does not', !!(await get('/pushLedger/uBea')) && !(await get('/pushLedger/uAnn')));
 
   head('f. no log line carries a raw token');
@@ -226,10 +235,14 @@ async function suite(mod, quiet) {
       ['the reminder loop asks nobody', 'const who = await tokenOwner(base, token, owners, tk, id, now);', "const who = 'mine';"],
       ['the campaign loop asks nobody', 'const who = await tokenOwner(base, token, owners || new Map(), tk, uid, now);', "const who = 'mine';"],
       ['a far-future stamp counts', 'const fair = holders.filter((h) => h.at <= now + TOKEN_SKEW_MS);', 'const fair = holders;'],
+      ['the cap relaxed to two days', 'const TOKEN_SKEW_MS = 5 * 60000;', 'const TOKEN_SKEW_MS = 2 * 24 * 3600000;'],
+      ['the owner query is not newest first', "    orderBy: [{ field: { fieldPath }, direction: 'DESCENDING' }],\n", ''],
       ['no canary: a query that misses her reads as hers', "if (!mine) { console.error('push_token_unsure', await tokHash(tk)); return 'unsure'; }", "if (!mine) return 'mine';"],
       ['a canary miss advances the cursor', "if (unsure) { failed++; stuck = true; continue; }", "if (unsure) { dropped++; if (!stuck) maxAt = msg.at; continue; }"],
       ['no answer per token per tick (no cache)', 'if (!cache.has(tk)) cache.set(tk, tokenHolders(base, token, tk));', 'cache.set(tk, tokenHolders(base, token, tk));'],
-      ['the handed-on key is never dropped', 'if (mute.size) await dropTokenKeys(base, token, d.name, d.updateTime, [...mute]);', ''],
+      ['a dead key is never dropped', 'if (mute.size) await dropTokenKeys(base, token, d.name, d.updateTime, [...mute]);', ''],
+      ['the reminder loop drops a handed-on key', "if (who === 'other') { away++; continue; }", "if (who === 'other') { mute.add(tk); away++; continue; }"],
+      ['the campaign loop drops a handed-on key', "if (who !== 'mine') continue;", "if (who === 'other') mute.push(tk); if (who !== 'mine') continue;"],
       ['the delete takes the whole map', "updateMask: { fieldPaths: keys.map((k) => 'push.tokens.' + _fpQuote(k)) },", "updateMask: { fieldPaths: ['push.tokens'] },"],
       ['the delete has no precondition', 'currentDocument: updateTime ? { updateTime } : { exists: true } }] }) });', '}] }) });'],
       ['a dead token is never pruned', 'if (res.dead) mute.add(tk);', ''],
