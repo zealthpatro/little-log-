@@ -30,8 +30,15 @@
            owner's link sat unclaimed. Token-shaped values only: this lands in a document path. */
         try { sessionStorage.setItem('cubby-join', obj.join); } catch (e) {}
       }
-      var dl = { go: obj.go || null, stage: obj.stage || null, read: obj.read || null, tab: obj.tab || null };
-      if (dl.go || dl.stage || dl.read || dl.tab) {
+      /* baby, from and m (home-screen widgets and long-press shortcuts) through index.html's own rules, dlBaby,
+         dlFrom and dlM, so each rule has one copy (the inline script defines them before this deferred file runs).
+         A page without them drops all three: the link still opens its screen, just for the active baby. */
+      var dl = { go: obj.go || null, stage: obj.stage || null, read: obj.read || null, tab: obj.tab || null,
+        baby: typeof dlBaby === 'function' ? dlBaby(obj.baby) : null,
+        from: typeof dlFrom === 'function' ? dlFrom(obj.from) : null,
+        m: typeof dlM === 'function' ? dlM(obj.m) : null };
+      // A widget body link (?baby=<id>&from=widget, or ?from=widget) has no screen of its own but still routes.
+      if (dl.go || dl.stage || dl.read || dl.tab || dl.from) {
         sessionStorage.setItem('cubby-dl', JSON.stringify(dl));
         try { window._dlRan = false; } catch (e) {}
         if (typeof maybeRunDeepLink === 'function') maybeRunDeepLink();
@@ -96,6 +103,54 @@
     return true;
   }
 
+  /* Home-screen widgets (plan 1, Task 7). The one door to the binary's CubbyWidget plugin, defined on the web too so
+     callers never guard: off the native app, or on a binary without the plugin or the method, or when the call throws
+     or refuses, versions and setSnapshot resolve null and hasWidgets and clear resolve false. hasWidgets caches the
+     plugin's WHOLE answer, { value, kinds: { medium, small, lock } }, on window.__cubbyHasWidgets (false otherwise);
+     versions caches { snapshot, shortcuts, inPlace } (or null) on window.__cubbyWidgetBinary. */
+  function widgetCall(name, arg, none) {
+    return new Promise(function (resolve) {
+      try {
+        var Cap = window.Capacitor;
+        if (!Cap || typeof Cap.isNativePlatform !== 'function' || !Cap.isNativePlatform()) { resolve(none); return; }
+        var W = (Cap.Plugins || {}).CubbyWidget;
+        if (!W || typeof W[name] !== 'function') { resolve(none); return; }
+        Promise.resolve(arg === undefined ? W[name]() : W[name](arg)).then(function (r) { resolve(r === undefined ? none : r); }, function () { resolve(none); });
+      } catch (e) { resolve(none); }
+    });
+  }
+  var isObj = function (r) { return !!r && typeof r === 'object'; };
+  // Readers use the caches directly (window.__cubbyHasWidgets.value === true), and on the web nothing ever asks.
+  window.__cubbyHasWidgets = false; window.__cubbyWidgetBinary = null;
+  window.cubbyWidget = {
+    versions: function () { return widgetCall('versions', undefined, null).then(function (r) { var v = isObj(r) ? r : null; window.__cubbyWidgetBinary = v; return v; }); },
+    hasWidgets: function () { return widgetCall('hasWidgets', undefined, false).then(function (r) { var v = isObj(r) ? r : false; window.__cubbyHasWidgets = v; return v; }); },
+    setSnapshot: function (json) {
+      var v; try { v = JSON.parse(json).v; } catch (e) { return Promise.resolve(null); }
+      return widgetCall('setSnapshot', { v: v, json: json }, null);
+    },
+    clear: function () { return widgetCall('clear', undefined, false); },
+  };
+  /* The pre-bridge race (B2). Auth can answer before this file runs, and then the wipe it ran had no
+     window.cubbyWidget to clear with, so the last family stayed on glass. That wipe left the family key set, or a
+     page that has sent no clear yet (app/index.html widgetFamilyOnGlass), and its reason waiting (widgetWipeDue), so once the binary has said which
+     snapshot version it reads (the signed-out snapshot needs it): nobody signed in wipes 'signout', and any other
+     wipe that came first (an account over another, a lost family) runs its glass half now. */
+  function widgetBridgeWipe() {
+    try {
+      var out = function () { return !!(window.LL && window.LL.authNull === true); };
+      if (typeof window.widgetFamilyOnGlass !== 'function' || !window.widgetFamilyOnGlass()) return;
+      window.cubbyWidget.versions().then(function () {
+        try {
+          if (!window.widgetFamilyOnGlass()) return;
+          if (out() && typeof window.widgetWipe === 'function') window.widgetWipe('signout');
+          else if (typeof window.widgetWipeDue === 'function') window.widgetWipeDue();
+        } catch (e) {}
+      });
+    } catch (e) {}
+  }
+  widgetBridgeWipe();
+
   function boot() {
     var Cap = window.Capacitor;
     if (!Cap || typeof Cap.isNativePlatform !== 'function' || !Cap.isNativePlatform()) return; // web PWA -> no-op
@@ -106,7 +161,16 @@
     try { document.documentElement.setAttribute('data-native', platform); } catch (e) {}
     var P = Cap.Plugins || {};
 
-    try { P.SplashScreen && P.SplashScreen.hide && P.SplashScreen.hide(); } catch (e) {}
+    /* The launch screen is no longer hidden here. capacitor.config.json has launchAutoHide false, and the
+       web splash at the top of app/index.html hides it once the same picture is painted underneath, so
+       the hand-over cannot be seen. Hiding it here, the moment this deferred file runs, showed whatever
+       was painted by then: on a cold start a blank cream screen, sometimes before the face had decoded.
+       This is the safety net only: 8 s after the page started, whatever the splash managed. */
+    try {
+      setTimeout(function () {
+        try { P.SplashScreen && P.SplashScreen.hide && P.SplashScreen.hide({ fadeOutDuration: 200 }); } catch (e) {}
+      }, Math.max(0, 8000 - Math.round((window.performance && performance.now()) || 0)));
+    } catch (e) {}
     /* Status bar follows the app's appearance. In Capacitor's naming Style.LIGHT means "light
        background, therefore dark glyphs", which reads backwards but is correct: cream chrome wants
        LIGHT, the near-black night chrome wants DARK. This used to be hardcoded to LIGHT, so a Night
@@ -186,7 +250,11 @@
       return h.toString(36) + '.' + s.length;
     }
     function signedIn() { try { return !!(window.LL && window.LL.auth && window.LL.auth.currentUser); } catch (e) { return false; } }
-    function routeUrl(rawUrl, fromLaunch) {
+    /* warm (cubbyOpenLink only): route without writing the mark. The mark answers "was lastURL routed?" for the
+       launch guard, and only an appUrlOpen or the launch itself also moves lastURL; a warm call overwriting it let
+       the next reload (sign-out, family switch, invite) route the old launch link again, a spent sign-in code
+       included (Task 7 fix round 1). */
+    function routeUrl(rawUrl, fromLaunch, warm) {
       var mark = linkMark(rawUrl), seen = null, u, code;
       try { u = new URL(rawUrl); code = u.searchParams.get('oobCode'); } catch (e) { return; }
       var signin = /[?&](oobCode|mode=signIn)/.test(u.search);
@@ -199,16 +267,29 @@
       try { if (window.cubbyTrackLinkOpened) window.cubbyTrackLinkOpened(); } catch (e) {}
       if (!fromLaunch && signin && seen === mark && signedIn()) return;
       if (fromLaunch) { bootRouted = mark; bootAt = Date.now(); }
-      try { sessionStorage.setItem(ROUTED, mark); } catch (e) {}
+      if (!warm) { try { sessionStorage.setItem(ROUTED, mark); } catch (e) {} }
       try {
         // An email sign-in link must be HANDLED, not just parsed for deep-link keys: hand the whole
         // URL to the web app so signInWithEmailLink() can finish inside the webview (in Safari it
         // would sign in to the wrong place entirely).
         if (signin) { location.replace('/app/' + u.search + u.hash); return; }
         var q = u.searchParams;
-        routeDeepLink({ join: q.get('join'), go: q.get('go'), stage: q.get('stage'), read: q.get('read'), tab: q.get('tab') });
+        routeDeepLink({ join: q.get('join'), go: q.get('go'), stage: q.get('stage'), read: q.get('read'), tab: q.get('tab'),
+          baby: q.get('baby'), from: q.get('from'), m: q.get('m') });
       } catch (e) {}
     }
+    /* The native app's own way in when it is already running (home-screen widgets, long-press shortcuts): native
+       code calls this through evaluateJavascript with the full https://little-cubby.com/app/?... link, instead of
+       an appUrlOpen and Capacitor's lastURL, and with no page reload. It routes as an appUrlOpen does (the same
+       routeUrl), but leaves the launch mark alone, since lastURL did not move. Only a little-cubby.com /app/ link that
+       is not a sign-in link is taken: widgets and shortcuts send nothing else, and a sign-in link comes through
+       appUrlOpen. Anything else, junk included, is dropped. */
+    window.cubbyOpenLink = function (url) {
+      var u; try { u = new URL(String(url)); } catch (e) { return; }
+      if (typeof url !== 'string' || u.origin !== 'https://little-cubby.com' || u.pathname !== '/app/') return;
+      if (/[?&](oobCode|mode=signIn)/.test(u.search)) return;
+      routeUrl(url, false, true);
+    };
     try {
       P.App && P.App.addListener && P.App.addListener('appUrlOpen', function (ev) { routeUrl(ev && ev.url, false); });
       // A universal link that COLD-LAUNCHES the app does not always fire appUrlOpen — the tapped URL
@@ -219,7 +300,26 @@
       }
     } catch (e) {}
     // Usage visits (app/cubby-track.js): the app coming to the front or going away. JavaScript only, no store review.
-    try { P.App && P.App.addListener && P.App.addListener('appStateChange', function (s) { try { if (window.cubbyTrackAppState) window.cubbyTrackAppState(!!(s && s.isActive)); } catch (e) {} }); } catch (e) {}
+    /* Home-screen widgets: ask the binary once per page what it can draw and what is on the home screen, and again
+       each time the app comes to the front (a widget added or removed meanwhile). A changed answer repaints. */
+    var widgetAnswers = function () { try { return JSON.stringify([window.__cubbyHasWidgets, window.__cubbyWidgetBinary]); } catch (e) { return ''; } };
+    var widgetAsk = function () {
+      var before = widgetAnswers();
+      return Promise.all([window.cubbyWidget.hasWidgets(), window.cubbyWidget.versions()]).then(function () { return widgetAnswers() !== before; });
+    };
+    try { widgetAsk(); } catch (e) {}
+    try {
+      P.App && P.App.addListener && P.App.addListener('appStateChange', function (s) {
+        try { if (window.cubbyTrackAppState) window.cubbyTrackAppState(!!(s && s.isActive)); } catch (e) {}
+        try {
+          if (s && s.isActive) widgetAsk().then(function (changed) {
+            if (!changed) return;
+            try { if (typeof window.renderSoon === 'function') window.renderSoon(); } catch (e) {}
+            try { if (typeof window.exportWidgetSnapshot === 'function') window.exportWidgetSnapshot(); } catch (e) {}
+          });
+        } catch (e) {}
+      });
+    } catch (e) {}
 
     /* Android hardware back. Without this, back on the home screen quits the app instantly, which is a
        horrible way to lose a half-typed note. Close whatever is open first; only exit from the top. */

@@ -6,6 +6,7 @@ const RULES = {
   "byMax": 12,
   "dayRuleMs": 72000000,
   "futureStartMs": 300000,
+  "glassWaitMs": 3000,
   "healthReturnMs": 1209600000,
   "lineMs": 900000,
   "nameMax": 20,
@@ -15,7 +16,7 @@ const RULES = {
   "pullEveryMs": 3600000,
   "pullMinMs": 600000,
   "restampMs": 600000,
-  "shortcutsMax": 4,
+  "shortcutsMax": 3,
   "staleMs": 21600000,
   "twinsToleranceMs": 86400000,
   "undoMs": 10000
@@ -29,6 +30,11 @@ const DEFAULTS = {
 };
 const SNAPSHOT_VERSIONS = [
   1
+];
+const SHORTCUT_KEYS = [
+  "diaper",
+  "feed",
+  "sleep"
 ];
 /* One set of "since" rules for the home-screen widgets, shared by the app (as the generated
    app/since-rules.js) and the Worker. Pure: no I/O, no clock of its own, no storage.
@@ -133,7 +139,7 @@ function snapshotBaby({ baby, events, illnesses, nap, now, label }) {
     moments: monthMoments(baby.birth, now),
   };
 }
-window.CubbySince = { sinceAnchor, babyAnchors, healthOpen, isTwins, ageOf, monthMoments, sleepEventId, snapshotBaby, RULES, DEFAULTS, SNAPSHOT_VERSIONS };
+window.CubbySince = { sinceAnchor, babyAnchors, healthOpen, isTwins, ageOf, monthMoments, sleepEventId, snapshotBaby, RULES, DEFAULTS, SNAPSHOT_VERSIONS, SHORTCUT_KEYS };
 window.CubbyWidgetCopy = {
   "app.healthSwitched": "Your widget now shows Health until {name} is better.",
   "app.lockHide": "Hide details on the lock screen",
@@ -141,7 +147,6 @@ window.CubbyWidgetCopy = {
   "app.settingsGroup": "Cubby widgets on this phone",
   "app.stackHelp": "One widget per baby? Turn off Smart Rotate so the stack stays where you left it.",
   "app.unwellMarker": "Unwell",
-  "app.whoFor": "Who is this for?",
-  "app.whoForWhy": "Health is kept for one baby at a time, so a dose or a temperature always lands on the right one."
+  "app.whoFor": "Who is this for?"
 };
 })();

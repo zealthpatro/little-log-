@@ -10,6 +10,9 @@
  *      sheet as the app.
  *   L. The signed-out landing (app/landing.js): no Pro section and no Pricing link in the iPhone app or
  *      the sheet, while the web landing keeps both (its companion).
+ *   M. Offers push (CEO, 5 Dec 2026): a phone that said yes to offers on an older build (v402) writes no
+ *      on its next launch, and the switch cannot say yes again. The web writes the same staged yes
+ *      (its companion). The Worker sends offers to every token on the account, so this write is the guard.
  *   W. The companion, so an absence can be trusted: the SAME sweep on the web and on Android finds Pro on
  *      the surfaces that sell it (the Settings row, the Offers row, the PDF try tag, the sheet). If the
  *      matcher or the surfaces stopped working, these go red instead of section I going quietly green.
@@ -132,6 +135,40 @@ const hit = (t0) => { const t = (t0 || '').replace(/🔒\s*Private/g, 'Private')
   }
   { const r = await landing('web');
     ok('web: the landing keeps its Pro section and Pricing link, and the matcher sees them (the companion)', r.drawn && r.section && r.pricing && !!hit(r.text), { section: r.section, pricing: r.pricing, hit: hit(r.text) }); }
+
+  console.log('\nM. offers push: a phone that said yes on an older build says no in the iPhone app');
+  const offers = async (platform) => {
+    const p = await b.newPage(); p.on('pageerror', (e) => errs.push('offers ' + platform + ': ' + e.message));
+    await p.setViewport({ width: 320, height: 760, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await p.evaluateOnNewDocument(pin, CLOCK - Date.now());
+    const st = seed();   // a v402 phone: push on, offers on
+    st.settings.push = { enabled: true, quietStart: 21, quietEnd: 7, allow: { critical: true, feature: false, marketing: true }, quietAllow: { critical: true } };
+    await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
+    await p.evaluate((s) => {
+      localStorage.clear(); sessionStorage.clear();
+      localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local');
+      localStorage.setItem('cubby-seen-local', JSON.stringify({ tip_getstarted: 1, tip_logguide: 1, home: 1, tip_install: 1 }));
+    }, st);
+    await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 }); await sleep(1200);
+    const r = await p.evaluate(async (platform) => {
+      if (platform !== 'web') window.Capacitor = { isNativePlatform: () => true, getPlatform: () => platform, isPluginAvailable: () => false, Plugins: {} };
+      // users/{uid}.push as the account sees it: every write the launch and the switch make
+      const writes = [], doc = { set: (d) => { writes.push(JSON.parse(JSON.stringify(d))); return Promise.resolve(); } };
+      window.LL.db = { collection: () => ({ doc: () => doc }) };
+      window.LL.auth = { currentUser: { uid: 'u-robin-parent' } };
+      const before = state.settings.push.allow.marketing;
+      const launch = await storePushToken('tok-staged', false);   // the silent token refresh every launch makes
+      setPushAllow('marketing', true);                             // the switch, if anything ever reached it
+      await new Promise((x) => setTimeout(x, 300)); closeSheet();
+      return { before, launch, offers: writes.filter((w) => w.push && w.push.allow).map((w) => w.push.allow.marketing) };
+    }, platform);
+    await p.close();
+    return r;
+  };
+  { const ios = await offers('ios'), web = await offers('web');
+    ok('the staged phone said yes to offers before this launch (the staging holds)', ios.before === true && web.before === true, { ios: ios.before, web: web.before });
+    ok('iPhone app: the launch writes the account\'s choices, and they say no to offers', ios.launch === true && ios.offers.length >= 1 && ios.offers.every((v) => v === false), ios);
+    ok('web: the same staged phone writes yes, so the iPhone\'s no is not a write that never says yes (the companion)', web.launch === true && web.offers.length >= 2 && web.offers.every((v) => v === true), web); }
 
   console.log('\nW. the web and Android keep Pro (the same sweep finds it, so the absence above can be trusted)');
   for (const platform of ['web', 'android']) {
