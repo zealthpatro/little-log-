@@ -84,8 +84,11 @@ a release and a review. Android and the web draw the card as written. `node tool
 reads each build's own code and says what the iPhone app does with the card, for this checkout and for
 the live build. `set` stops while the live build would still draw it there (v409, the build before this
 switch, drew any card that did not open Pro), or when it cannot tell, and no flag writes past that:
-`--ahead` only writes ahead of a deploy. An iPhone runs the build it cached until it next relaunches, so
-let a day pass after the no-card build goes live before writing a card that does not open Pro.
+`--ahead` only writes ahead of a deploy. An iPhone keeps an older build for longer than one launch: the
+first launch after a deploy still runs the cached build, an app left open in the background keeps it until
+it is closed, and a card you write reaches open pages at once. So for a week after the no-card build goes
+live, write only cards that open Pro, which v409 already keeps off the iPhone. Today that window reaches
+TestFlight phones only; App Review always loads a fresh build.
 
 ## Example: the Pro card for January
 

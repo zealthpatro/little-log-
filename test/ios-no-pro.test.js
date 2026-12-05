@@ -160,7 +160,8 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
     ok('iPhone app: no "Welcome to Cubby Pro" toast, and no Pro in any toast', !ios.toasts.some((t) => PRO.test(t)), ios);
     ok('web: the same link says "Welcome to Cubby Pro" (the companion: the toast is seen when it shows)', web.toasts.some((t) => /Welcome to Cubby Pro/.test(t)), web); }
   { // D2. the plain sign-in card, drawn only when landing.js failed to load
-    const read = () => { const c = document.querySelector('.ll-auth-card'); return { landing: typeof window.cubbyLanding, card: !!c, about: !!(c && c.querySelector('a[href="/"]')) }; };
+    // the real signed-out card, never the "Loading..." one (.ll-boot) drawn while auth starts
+    const read = () => { const c = document.querySelector('.ll-auth-card:not(.ll-boot)'); return { landing: typeof window.cubbyLanding, card: !!(c && c.querySelector('#llGoogleBtn')), about: !!(c && c.querySelector('a[href="/"]')) }; };
     const ios = await door('ios', { capBefore: true, block: '/app/landing.js', path: '/app/', read }), web = await door('web', { block: '/app/landing.js', path: '/app/', read });
     const android = await door('android', { capBefore: true, block: '/app/landing.js', path: '/app/', read });
     ok('landing.js really failed and the plain sign-in card drew, on all three', [ios, web, android].every((r) => r.landing === 'undefined' && r.card), { ios, web, android });

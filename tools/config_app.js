@@ -60,23 +60,27 @@ function validator(src) {
 /* What the iPhone app does with a config home card, read from the build's own serverCard, because the live
    build can be older than this tree. From PR #47 the iPhone app draws no config card at all: showing one there
    needs a release and a review, never a config write. v409 (live before #47) drew any card that did not open
-   Pro. Only the guard's first place counts: it must be the very next statement after `if(!c) return '';`, so
-   nothing can draw before it and it sits in no other block. Any other shape is unknown, and `set` stops.
+   Pro. The build must have one serverCard, read left to right from its opening brace: the card head first,
+   then the guard, with only whitespace and comments between, so nothing can draw before the guard and it
+   sits in no other block. Any other shape is unknown, and `set` stops.
    { show: true | false | null, why } */
 const CARD_HEAD = "const c=layoutFor('homeCard'); if(!c) return '';";
 const NO_CARD = "if(proHidden()) return '';";
 const PRO_ONLY = "if(c.action==='pro.open' && proHidden()) return '';";
+const GAP = /^(?:\s+|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*/;   // whitespace and whole comments, nothing else
+const past = (t) => t.slice(t.match(GAP)[0].length);
 function iphoneCard(src, card) {
-  let body;
-  try { body = slice(src, 'function serverCard(){', '\n}', 'serverCard'); } catch (e) { return { show: null, why: 'unknown (this build has no serverCard to read)' }; }
-  const code = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-  const at = code.indexOf(CARD_HEAD);
-  const next = at < 0 || code.indexOf(CARD_HEAD, at + 1) >= 0 ? null : code.slice(at + CARD_HEAD.length).trimStart();
-  if (next && next.startsWith(NO_CARD)) return { show: false, why: 'not shown (the iPhone app draws no config card; showing one there needs a release)' };
-  if (next && next.startsWith(PRO_ONLY)) {
+  const unknown = (why) => ({ show: null, why: 'unknown (' + why + ')' });
+  const parts = src.split('function serverCard(){');
+  if (parts.length !== 2) return unknown(parts.length < 2 ? 'this build has no serverCard to read' : 'this build has more than one serverCard');
+  const top = past(parts[1]);
+  if (!top.startsWith(CARD_HEAD)) return unknown('serverCard does not open with the card head: read it, then teach this tool');
+  const next = past(top.slice(CARD_HEAD.length));
+  if (next.startsWith(NO_CARD)) return { show: false, why: 'not shown (the iPhone app draws no config card; showing one there needs a release)' };
+  if (next.startsWith(PRO_ONLY)) {
     return card.action === 'pro.open' ? { show: false, why: 'not shown (it opens Pro)' } : { show: true, why: 'SHOWN (this build draws any card that does not open Pro)' };
   }
-  return { show: null, why: 'unknown (this build\'s serverCard is not a shape this tool knows: read it, then teach this tool)' };
+  return unknown('this build\'s serverCard is not a shape this tool knows: read it, then teach this tool');
 }
 
 /* Every leaf of the raw document that did not survive into the cleaned one, as a path. Lists of plain
@@ -265,13 +269,17 @@ function selfTest() {
      v409 shape (the guard as it shipped, made here from this tree) draws any card that does not open Pro;
      a shape this tool does not know is unknown, and `set` stops on both of the last two. */
   const NOCARD = "  if(proHidden()) return '';\n  if((typeof myLossHolding";
+  const reshape = (guard) => (src.split(NOCARD).length === 2 ? src.replace(NOCARD, guard + "\n  if((typeof myLossHolding") : null);
   const shapes = { 'this tree': src,
-    'the v409 shape': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(c.action==='pro.open' && proHidden()) return '';\n  if((typeof myLossHolding") : null,
-    'an unknown shape': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(false) return '';\n  if((typeof myLossHolding") : null,
+    'the v409 shape': reshape("  if(c.action==='pro.open' && proHidden()) return '';"),
+    'an unknown shape': reshape("  if(false) return '';"),
     // the guard is there, but not first, or not at the top level: the build draws plain cards, so never "not shown"
-    'the guard nested in a Pro-only block': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(c.action==='pro.open'){\n    if(proHidden()) return '';\n  }\n  if((typeof myLossHolding") : null,
-    'the guard after an early draw': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(c.pinned) return '<div class=\"coach\">'+c.title+'</div>';\n  if(proHidden()) return '';\n  if((typeof myLossHolding") : null,
-    'the guard inside if(false)': src.split(NOCARD).length === 2 ? src.replace(NOCARD, "  if(false){\n    if(proHidden()) return '';\n  }\n  if((typeof myLossHolding") : null };
+    'the guard nested in a Pro-only block': reshape("  if(c.action==='pro.open'){\n    if(proHidden()) return '';\n  }"),
+    'the guard after an early draw': reshape("  if(c.pinned) return '<div class=\"coach\">'+c.title+'</div>';\n  if(proHidden()) return '';"),
+    'the guard inside if(false)': reshape("  if(false){\n    if(proHidden()) return '';\n  }"),
+    'a draw before the card head': src.split('function serverCard(){\n').length === 2
+      ? src.replace('function serverCard(){\n', "function serverCard(){\n  if(layoutFor('homeCard') && layoutFor('homeCard').pinned) return '<div class=\"coach\">pinned</div>';\n") : null,
+    'a second serverCard': src + "\n<script>function serverCard(){ return ''; }</script>\n" };
   const PLAIN = { id: 'night-feeds', action: 'open.view', arg: 'log', title: 'Sharing night feeds', body: 'Take turns, and both of you can sleep.', button: 'Read it' };
   const line = (shape, card) => { const r = JSON.parse(blocks[1] || '{}'); if (card) r.layout.homeCard = Object.assign({}, r.layout.homeCard, card);
     let api = null; try { api = shapes[shape] && validator(shapes[shape]); } catch (e) { api = null; }
@@ -284,7 +292,9 @@ function selfTest() {
     ['an unknown shape', PLAIN, /unknown/, null, 'a plain card'],
     ['the guard nested in a Pro-only block', PLAIN, /unknown/, null, 'a plain card'],
     ['the guard after an early draw', PLAIN, /unknown/, null, 'a plain card'],
-    ['the guard inside if(false)', PLAIN, /unknown/, null, 'a plain card']
+    ['the guard inside if(false)', PLAIN, /unknown/, null, 'a plain card'],
+    ['a draw before the card head', PLAIN, /unknown/, null, 'a plain card'],
+    ['a second serverCard', PLAIN, /unknown/, null, 'a plain card']
   ].forEach(([shape, card, want, show, what]) => {
     const r = line(shape, card);
     const stop = iphoneRefusal(r.v, 'vX');
@@ -346,9 +356,11 @@ function selfTest() {
     const { lost, liveLost, liveIphone, hasCard } = check(raw, 'What every phone will do with ' + ARGS[1] + ':', live);
     const stop = setRefusal({ lost, liveLost, liveIphone, hasCard, liveError: live.error, version: live.version, ahead: ARGS.includes('--ahead') });
     if (stop) { console.error('\nNot written: ' + stop); process.exit(1); }
-    // An iPhone runs the build it cached until it next relaunches (app/sw.js), so one that has not relaunched
-    // since the no-card build went live still draws what its older build draws (docs/config-app.md).
-    if (hasCard) console.log('\n  An iPhone still on a cached older build draws what that build draws until it relaunches: let a day pass after the no-card build goes live.');
+    // An iPhone keeps an older build past the first launch after a deploy (app/sw.js serves the cached page
+    // first) and for as long as the app stays open, and a written card reaches open pages at once, so a card
+    // that does not open Pro can still reach one running v409 for a while (docs/config-app.md).
+    if (hasCard && raw.layout.homeCard.action !== 'pro.open') console.log('\n  An iPhone that has not been closed and opened twice since the no-card build went live still runs its older build,'
+      + '\n  and v409 draws a card that does not open Pro. For a week after that deploy, write only cards that open Pro.');
     const ref = await admin(); const doc = await ref.get();
     console.log('\nLive now:   ' + (doc.exists ? JSON.stringify(doc.data()) : 'no document (phones run what the app ships)'));
     console.log('Will write: ' + JSON.stringify(raw));

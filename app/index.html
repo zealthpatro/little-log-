@@ -7750,8 +7750,8 @@ const PRO_FEATURES = [
 /* iPhone 1.0 (founder, 4 Dec 2026): Pro goes on sale after the user beta, so inside the iPhone app every
    extra is free and nothing mentions Pro: no Pro sheet, no price, no lock, no taster count, no Cubby mark
    on shares (App Store 3.1.1 can't bite what isn't offered). isPro() is the one place features ask, so it
-   answers yes there, and proHidden() hides what sells or manages Pro: the sheet, the Settings row, a home
-   card that opens Pro, and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
+   answers yes there, and proHidden() hides what sells or manages Pro: the sheet, the Settings row, every
+   config home card (5 Dec, serverCard), and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
    billing Worker's entitlement) is untouched, and nothing reports isPro() as a payment. */
 function isIOSApp(){ try{ const C=window.Capacitor; return !!(C && typeof C.isNativePlatform==='function' && C.isNativePlatform() && typeof C.getPlatform==='function' && C.getPlatform()==='ios'); }catch(e){ return false; } }
 function proHidden(){ return isIOSApp(); }
