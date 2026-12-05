@@ -1277,8 +1277,9 @@
     }
     // Then flush any debounced write, the last thing before teardown, so an entry logged while the release
     // above was waiting still lands (confirmLogout promises "your data stays safely synced"); teardown clears
-    // the timer and forgets the family, so a flush before that wait lost it (test section L).
-    if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; try { await pushNow(); } catch (e) {} }
+    // the timer and forgets the family, so a flush before that wait lost it (test section L). An entry logged while
+    // a flush waits for the server re-arms the timer, so flush again, at most three times (section L2).
+    for (var flushes = 0; pushTimer && flushes < 3; flushes++) { clearTimeout(pushTimer); pushTimer = null; try { await pushNow(); } catch (e) {} }
     teardown(); auth.signOut();
     // The address kept for her sign-in link (sendCode, sendLink) goes with her: a shared phone keeps nothing of hers.
     try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}

@@ -8669,7 +8669,11 @@ function pushPrefsShape(cfg){
      that never chose leaves her phone's choice alone instead of writing its own default over it. */
   const ch=cfg.remindChosen||{};
   REMIND_CATS.forEach(function(k){ if(ch[k]){ allow[k]=!!cfg.allow[k]; quietAllow[k]=!!cfg.quietAllow[k]; } else delete allow[k]; });
-  const out={enabled:!!cfg.enabled, quietStart:cfg.quietStart, quietEnd:cfg.quietEnd, tz:cfg.tz||'', allow:allow, quietAllow:quietAllow};
+  /* enabled is the account's switch too (the Worker skips every token she has when it is false), so a device that
+     is not On never writes it: a tap here after a Log out, or on a new device, turned her phone's reminders off.
+     Only Off (disablePush) writes false. */
+  const out={quietStart:cfg.quietStart, quietEnd:cfg.quietEnd, tz:cfg.tz||'', allow:allow, quietAllow:quietAllow};
+  if(cfg.enabled) out.enabled=true;
   // News the same way, plus the record that she chose: the Worker sends it only when both say yes.
   if(ch.feature){ allow.feature=!!cfg.allow.feature; out.chosen={feature:true}; } else delete allow.feature;
   if(ch.remind&&cfg.remind) out.remind={feedMode:cfg.remind.feedMode, feedGap:cfg.remind.feedGap, pumpGap:cfg.remind.pumpGap, feedTimes:cfg.remind.feedTimes.slice()};
@@ -8905,8 +8909,10 @@ function disablePush(){
    the next account reusing this phone's same FCM token. The server-side token-ownership thread owns those.
    Never throws. Resolves once every step has settled; LL.signOut bounds how long it waits. */
 window.cubbyReleaseDevicePush=async function(uid){
-  // Who was signed in when this started: a slow web job below never tears down a subscription the next account now uses.
+  // Who was signed in when this started: a slow web job below never tears down a subscription the next account now
+  // uses. Nobody signed in is not someone else: a job that outlives her Log out still tears hers down (section X0).
   const whoNow=function(){ const u=window.LL&&LL.auth&&LL.auth.currentUser; return (u&&u.uid)||null; }, startUid=whoNow();
+  const notSomeoneElse=function(){ const w=whoNow(); return !w||w===startUid; };
   const toks=[], add=function(t){ if(t&&typeof t==='string'&&toks.indexOf(t)<0) toks.push(t); };
   try{ add(localStorage.getItem(PUSH_TOKEN_KEY)); }catch(e){}
   add(window.__cubbyPushToken);                         // native: the token the wrapper handed over at launch
@@ -8940,9 +8946,9 @@ window.cubbyReleaseDevicePush=async function(uid){
     if(webTok&&toks.indexOf(webTok)<0) dropKeys([webTok]);
   }
   if(sub) jobs.push((async function(){
-    try{ if(webTok&&msgOk()&&whoNow()===startUid) await firebase.messaging().deleteToken(); }catch(e){}
+    try{ if(webTok&&msgOk()&&notSomeoneElse()) await firebase.messaging().deleteToken(); }catch(e){}
     // deleteToken asks FCM first and stops there offline; the subscription goes either way.
-    try{ const left=await reg.pushManager.getSubscription(); if(left&&whoNow()===startUid) await left.unsubscribe(); }catch(e){}
+    try{ const left=await reg.pushManager.getSubscription(); if(left&&notSomeoneElse()) await left.unsubscribe(); }catch(e){}
   })());
   await Promise.all(jobs);
 };

@@ -32,10 +32,16 @@
  *      this browser's subscription (reg.pushManager.getSubscription and firebase.messaging stubbed, they need a
  *      real push service), her web token's key leaves her map, FCM deleteToken and unsubscribe both run, and her
  *      other phone's key stays.
+ *   L2 Mia logs a second entry while the Log out's flush waits for the server to take the first (that write held
+ *      in the network until she has): it is in her family record too, not erased by teardown.
+ *   X0 Ann logs out with the lookup held past the bound and nobody signs in: the late job still deletes her token
+ *      at FCM and unsubscribes this browser. X's companion, so X's "no teardown" cannot pass by never acting late.
  *   X  Ann logs out with that lookup held past the bound and Bea signs in before it returns: the late job does not
  *      deleteToken or unsubscribe the subscription Bea now holds. WB is the companion: same spies, same counts.
  *   P  Ann turns quiet hours off, medicine reminders off and offers on, logs out, signs back in and taps On:
- *      users/{Ann}.push keeps her values, not the signed-out defaults the release put back on this device.
+ *      users/{Ann}.push keeps her values, not the signed-out defaults the release put back on this device. Before
+ *      her On, a choice synced from this device (not On since the Log out) leaves the account's push.enabled true,
+ *      which her other phone set; companion: Off on this device, and the same matcher reads false.
  *
  * Every "gone" is read by the same admin matcher that first finds the key there.
  *
@@ -144,6 +150,13 @@ async function adminAddToken(uid, tok) {
   tokens[tok] = { ua: 'her other phone', at: Date.now() };
   const r = await fetch(FS_DOCS + 'users/' + uid + '?updateMask.fieldPaths=push.tokens', {
     method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: { push: toValue({ tokens }) } })
+  });
+  return r.ok;
+}
+/* Her other phone turned reminders on: push.enabled true, as the server holds it, beside what is there. */
+async function adminSetEnabled(uid, on) {
+  const r = await fetch(FS_DOCS + 'users/' + uid + '?updateMask.fieldPaths=push.enabled', {
+    method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: { push: toValue({ enabled: on }) } })
   });
   return r.ok;
 }
@@ -257,6 +270,7 @@ async function until(fn, ms) {
   const danaUid = await makeAccount('dana@signoutpush.test');
   const eveUid = await makeAccount('eve@signoutpush.test');
   const liaUid = await makeAccount('lia@signoutpush.test');
+  const miaUid = await makeAccount('mia@signoutpush.test');
 
   /* ---------------- W ---------------- */
   console.log('\n  W  Ann logs out on this device; her other phone keeps its reminders');
@@ -424,6 +438,45 @@ async function until(fn, ms) {
   ok('L the entry logged while the release waited is in her family record', !!(liaEntry && liaEntry.notes === 'Logged while signing out'), { liaHid, id: outL.id, liaEntry });
   await P.evaluate(() => { const sw = navigator.serviceWorker; delete sw.getRegistration; if (sw.getRegistration !== window.__realGetReg) sw.getRegistration = window.__realGetReg; });
 
+  /* ---------------- L2 ---------------- */
+  console.log('\n  L2 Mia logs a second entry while the Log out\'s flush waits for the server');
+  await signIn(P, 'mia@signoutpush.test');
+  ok('Mia boots into her own family', await booted(P, miaUid));
+  const miaHid = await hidOf(miaUid);
+  await P.evaluate(() => {
+    const sw = navigator.serviceWorker; window.__realGetReg = sw.getRegistration;
+    sw.getRegistration = function () { return new Promise((r) => setTimeout(() => r(undefined), 10000)); };
+  });
+  const L2 = { first: 'miaa' + Date.now().toString(36), second: 'miab' + Date.now().toString(36), held: false, released: false };
+  // The flush's write of the first entry is held in the network; while it is held she logs the second, then it goes.
+  await P.setRequestInterception(true);
+  const holdFirst = async (req) => {
+    if (!L2.held && req.method() === 'POST' && String(req.postData() || '').includes(L2.first)) {
+      L2.held = true;
+      await sleep(1000);
+      await P.evaluate((id) => { state.events.push({ id, type: 'feed', kind: 'bottle', time: Date.now(), notes: 'Logged while the flush waited' }); persist(); }, L2.second).catch(() => {});
+      await sleep(30); // its 350 ms debounce is still waiting when the first write is taken
+      L2.released = true;
+    }
+    try { await req.continue(); } catch (e) {}
+  };
+  P.on('request', holdFirst);
+  const outL2 = await P.evaluate((id) => {
+    const t0 = Date.now();
+    setTimeout(() => { state.events.push({ id, type: 'diaper', kind: 'wet', time: Date.now(), notes: 'Logged while signing out' }); persist(); }, 2750);
+    return Promise.race([window.LL.signOut().then(() => ({ ms: Date.now() - t0, done: true })),
+      new Promise((r) => setTimeout(() => r({ ms: Date.now() - t0, done: false }), 20000))]);
+  }, L2.first);
+  P.off('request', holdFirst);
+  await P.setRequestInterception(false);
+  ok('L2 Log out finishes and reaches the door', outL2.done && await atDoor(P), outL2);
+  ok('(the flush\'s write of the first entry was held, and the second was logged while it was)', L2.held && L2.released, L2);
+  const miaFirst = await until(() => adminGet('households/' + miaHid + '/events/' + L2.first), 8000);
+  ok('(the first entry is in her family record)', !!(miaFirst && miaFirst.notes === 'Logged while signing out'), { miaHid, miaFirst });
+  const miaSecond = await until(() => adminGet('households/' + miaHid + '/events/' + L2.second), 8000);
+  ok('L2 the entry logged while the flush waited is in her family record too', !!(miaSecond && miaSecond.notes === 'Logged while the flush waited'), { miaHid, id: L2.second, miaSecond });
+  await P.evaluate(() => { const sw = navigator.serviceWorker; delete sw.getRegistration; if (sw.getRegistration !== window.__realGetReg) sw.getRegistration = window.__realGetReg; });
+
   /* ---------------- WB ---------------- */
   console.log('\n  WB Ann on the web: a subscription this browser holds, a token it never remembered');
   await signIn(P, 'ann@signoutpush.test');
@@ -457,6 +510,18 @@ async function until(fn, ms) {
   const wbSpy = await P.evaluate(() => window.__web);
   ok('WB FCM deleteToken ran', wbSpy.deleteToken === 1, wbSpy);
   ok('WB and the push subscription was unsubscribed', wbSpy.unsub === 1, wbSpy);
+
+  /* ---------------- X0 ---------------- */
+  console.log('\n  X0 Ann\'s web lookup returns after her Log out, and nobody has signed in');
+  await signIn(P, 'ann@signoutpush.test');
+  ok('Ann boots again', await booted(P, annUid));
+  await P.evaluate(() => { window.__web = { getToken: 0, deleteToken: 0, unsub: 0 }; window.__webSubLive = true; window.__webHoldMs = 6000; });
+  const outX0 = await logOut(P);
+  ok('(Ann\'s Log out finishes inside the bound)', outX0.done && await atDoor(P), outX0);
+  await sleep(5000); // the held lookup has returned and its job has run by now
+  const x0Spy = await P.evaluate(() => ({ spy: window.__web, live: window.__webSubLive, who: (window.LL.auth.currentUser && window.LL.auth.currentUser.uid) || null }));
+  ok('(nobody signed in while it was held)', x0Spy.who === null, x0Spy);
+  ok('X0 the late job still deleted her token at FCM and unsubscribed this browser', x0Spy.spy.deleteToken === 1 && x0Spy.spy.unsub === 1 && x0Spy.live === false, x0Spy);
 
   /* ---------------- X ---------------- */
   console.log('\n  X  Ann\'s web lookup returns only after Bea has signed in');
@@ -496,10 +561,20 @@ async function until(fn, ms) {
   ok('(Ann logs out)', await atDoor(P));
   await signIn(P, 'ann@signoutpush.test');
   ok('Ann signs back in', await booted(P, annUid));
+  ok('(her other phone is On: users/{Ann}.push.enabled true)', await adminSetEnabled(annUid, true) && (await pushOf(annUid)).enabled === true, await pushOf(annUid));
+  ok('(this device is not On since her Log out)', (await deviceOf(P)).enabled === false, await deviceOf(P));
+  // What every Reminders tap other than On sends (setPushAllow, setQuietAllow, remindSave).
+  const pSync = await P.evaluate(() => pushSyncPrefs());
+  ok('(the tap\'s prefs reached her doc)', pSync === true, pSync);
+  const pEnabled = await pushOf(annUid);
+  ok('P a choice synced from this device leaves her account\'s push.enabled true, for her other phone', pEnabled.enabled === true, pEnabled);
   await P.evaluate((t) => storePushToken(t, true), TOK.annBack);
   const pAfter = await until(async () => { const p = await prefsOf(annUid); return p.tokens && p.tokens[TOK.annBack] ? p : null; }, 8000) || await prefsOf(annUid);
   ok('(her On stored the token)', !!(pAfter.tokens && pAfter.tokens[TOK.annBack]), Object.keys(pAfter.tokens || {}));
   ok('P her On kept her choices in users/{Ann}.push: quiet hours off, medicine off, offers on', sameChoice(pAfter), { want: ANN_CHOICE, got: choiceOf(pAfter) });
+  await P.evaluate(() => disablePush());
+  const pOff = await until(async () => { const p = await pushOf(annUid); return p.enabled === false ? p : null; }, 8000) || await pushOf(annUid);
+  ok('P companion: Off on this device, and the same matcher reads push.enabled false', pOff.enabled === false, pOff);
 
   await ctx.close();
   if (consoleErrs.length) console.log('\n  (console errors seen, for reading: ' + JSON.stringify([...new Set(consoleErrs)].slice(0, 8)) + ')');
