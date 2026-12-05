@@ -170,6 +170,12 @@ const TREE = [
   { name: 'caregiver-read',  cmd: ['node', 'tools/caregiver_read_check.js', 'url'] },
   { name: 'loss-keepsake',   cmd: ['node', 'tools/loss_keepsake_check.js', 'url'] },
   { name: 'teach',          cmd: ['node', 'tools/teach_gate.js'] },
+  /* The craft gate reads the marketing site, the article library, the app's strings and every shipped
+     stylesheet for the tells agent-made work leaves (em dashes, buzzwords, placeholders, neon glows, hover
+     zoom, lost focus rings). Hard checks are at zero; the rest is a per-file ratchet in
+     tools/craft-baseline.json. The self-test runs the real tree first, then stages every tell red and every
+     brand ruling (uppercase labels, middle-dot meta, eyebrows, border-left stripes) green. Static, about 2 s. */
+  { name: 'craft',          cmd: ['node', 'tools/craft_check.js', '--self-test'] },
   { name: 'perf',           cmd: ['node', 'tools/perf_check.js', 'url'] },
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
