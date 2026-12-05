@@ -337,7 +337,8 @@ async function sectionB() {
       const Z = window.__zz = { L: {}, widget: [], proCalls: 0, tracked: [] };
       let launch = null; try { launch = localStorage.getItem('zz-launch-url'); } catch (e) {}
       window.Capacitor = {
-        isNativePlatform: () => true, getPlatform: () => 'ios',
+        /* iOS unless a check sets zz-platform: the iPhone app gives every extra free (proHidden), Android still counts tastes. */
+        isNativePlatform: () => true, getPlatform: () => { try { return localStorage.getItem('zz-platform') || 'ios'; } catch (e) { return 'ios'; } },
         Plugins: {
           App: { addListener: (n, cb) => { Z.L[n] = cb; return Promise.resolve({ remove() {} }); }, getLaunchUrl: () => Promise.resolve(launch ? { url: launch } : {}) },
           CubbyWidget: {
@@ -480,10 +481,18 @@ async function sectionB() {
     ok('B5 unknown baby, junk, both with one baby, both with three: Feed for the active baby, no error (Review Focus 4)',
       [u, j, o, t].every((r) => r.sheet === 'Feed' && r.active === 'b1' && same(r.targets, ['b1'])) && errors.length === 0, [u, j, o, t].map((r) => [r.sheet, r.active, r.targets]).concat([errors.slice(0, 2)]));
 
+    /* B6 on Android, where Pro still counts tastes: no tastes left goes Home, never to Pro. */
+    await page.evaluate(() => localStorage.setItem('zz-platform', 'android'));
     await seed(Object.assign({}, TWINS, { voiceUsed: 5 }));
     const v6 = await open('?go=voice&baby=b1&from=widget');
     const pc = await proCalls();
-    ok('B6 voice with no tastes left goes Home; no target ever calls openPro or shows "Pro"', v6.view === 'home' && v6.sheet === null && pc === 0 && proText.length === 0, { v6: [v6.view, v6.sheet], pc, proText });
+    ok('B6 Android: voice with no tastes left goes Home; no target ever calls openPro or shows "Pro"', v6.view === 'home' && v6.sheet === null && pc === 0 && proText.length === 0, { v6: [v6.view, v6.sheet], pc, proText });
+    /* B6 on the iPhone app, where every extra is free (proHidden, main 4 Dec): the same link opens Say it, and still no Pro. */
+    await page.evaluate(() => localStorage.removeItem('zz-platform'));
+    await seed(Object.assign({}, TWINS, { voiceUsed: 5 }));
+    const v6i = await open('?go=voice&baby=b1&from=widget');
+    const pci = await proCalls();
+    ok('B6 iPhone app: every extra is free there, so the same link opens Say it; nothing calls openPro or shows "Pro"', v6i.view === 'home' && /Say it/.test(v6i.sheet || '') && pci === 0 && proText.length === 0, { v6i: [v6i.view, v6i.sheet], pci, proText });
 
     /* F5: an owner's pregnancy, the viewer a caregiver; then the owner herself */
     const PREG = { babies: [], pregnancy: { id: 'p1', stage: 'expecting', dueDate: Date.UTC(2026, 7, 24), appts: [], bp: [], weights: [], periods: [] } };
