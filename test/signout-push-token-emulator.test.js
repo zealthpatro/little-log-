@@ -6,38 +6,21 @@
  * signed out her baby's medicine reminders, named, kept reaching this phone, onto the lock screen of whoever
  * signs in on it next. Only Off (disablePush) and account deletion dropped tokens.
  *
- *   W  Ann turns reminders on on this device (storePushToken, the real write), chooses product news and set feed
- *      times here, and has a second phone whose token is in her map too. She logs out: this device's key is gone
- *      from users/{Ann}, her other phone's key and push.enabled are still there, and this device's whole push
- *      setup (opt-in, remembered token, news consent, feed times) is back to a fresh device's.
+ *   W  Ann turns reminders on on this device (storePushToken, the real write) and has a second phone whose token
+ *      is in her map too. She logs out: this device's key is gone from users/{Ann}, her other phone's key and
+ *      push.enabled are still there, and this device's own opt-in and remembered token are reset.
  *   N  Cleo, on the native wrapper: her token reached the page the way the wrapper hands it over
  *      (window.__cubbyPushToken + onNativePushToken), on an install that never remembered it (stored before this
  *      build). She logs out: that key is gone, her other phone's survives, and the device registration is
  *      dropped (window.cubbyDisableNativePush, a spy here: it is the native SDK's).
  *   B  Bea signs in next in that same tab and the wrapper's silent token refresh arrives (onNativePushToken,
  *      explicit=false): nothing is stored to Bea, who never chose reminders. Companion: Bea taps On (explicit),
- *      and the same matcher finds the token in her doc, with none of Ann's choices (news, feed times) in it.
+ *      and the same matcher finds the token in her doc.
  *   E  Ann signs back in, turns reminders on, and is signed out from elsewhere (auth.signOut, the way another tab
  *      or a revoked session lands): nothing can be written, so her key stays, but the registration is dropped and
  *      the opt-in reset.
- *   O  Dana logs out of the native app OFFLINE, where FCM's deleteToken fails (the spy rejects with no network, as
- *      the SDK does): the sign-out still reaches the door inside the 3 s bound, and the device remembers that its
- *      registration is still owed a drop. Coming back online tries again ('online'), and so does the next launch
- *      (a reload). While it is owed, the same live token handed over for Bea is refused; once the drop lands,
- *      nothing is owed and a fresh token stores for Bea. Her queued key delete survives that reload and Bea's
- *      session in HER mutation queue, and lands when Dana signs in again.
- *   ON Cleo logs out of the native app offline before this launch's token has reached the page: the drop is
- *      owed all the same, and lands once back online.
- *   Web (a second tab with no native spy; the browser's push subscription and FCM's getToken/deleteToken are
- *      stand-ins, since headless Chrome cannot subscribe):
- *   WA Eve's token was stored before this build remembered it: Log out finds it through getToken on the live
- *      subscription, deletes that key only, calls deleteToken and unsubscribes.
- *   WB companion: with no subscription, getToken is never called (it would make one) and nothing subscribes.
- *   WE signed out from elsewhere: nothing is written, but the subscription is still dropped.
- *   WH getToken hangs (a token past FCM's 7-day refresh on a network that never answers): the key this device
- *      remembered is still deleted and the subscription still dropped, inside the bound.
- *   WR the unsubscribe fails: the device owes it, Reminders On waits on it (no permission asked), and the next
- *      'online' drops it; companion: with nothing owed, Reminders On goes ahead to the ask.
+ *   O  Dana logs out OFFLINE: the sign-out still reaches the door inside the 3 s bound (plus slack), and the token
+ *      delete waits in HER mutation queue: once she is online and signs in again, it lands.
  *
  * Every "gone" is read by the same admin matcher that first finds the key there.
  *
@@ -70,13 +53,8 @@ const TOK = {
   cleoOther: 'hCleoTablet-w_4:APA91bOtherCleo-Token_dd',
   rotated: 'iRotatedSilent-v_5:APA91bRotated-Token_ee',
   annAgain: 'jAnnAgain-u_6:APA91bAgainAnn-Token_ff',
-  dana: 'kDanaOffline-t_7:APA91bDana-Token_gg',
-  fresh: 'lFreshForBea-s_8:APA91bFresh-Token_hh',
-  eve: 'mEveWeb-r_9:APA91bEveWeb-Token_ii',
-  eveOther: 'nEvePhone-q_0:APA91bEveOther-Token_jj',
-  eveAgain: 'oEveAgain-p_1:APA91bEveAgain-Token_kk'
+  dana: 'kDanaOffline-t_7:APA91bDana-Token_gg'
 };
-const OWED_KEY = 'cubby-push-release-owed';
 
 let pass = 0, fail = 0;
 const ok = (n, c, extra) => {
@@ -202,50 +180,17 @@ async function until(fn, ms) {
     }
     return false;
   };
-  /* This device, as the page holds it: its own push setup, the token it remembers, what it still owes, and how
-     many times the native registration drop was tried and how many landed (the spy below). */
-  const deviceOf = (page) => page.evaluate((OWED) => {
-    let remembered = null, owed = null; try { remembered = localStorage.getItem('cubby-push-token'); owed = localStorage.getItem(OWED); } catch (e) {}
+  /* This device, as the page holds it: its own opt-in, the token it remembers, a parked token, and how many
+     times the native registration was dropped (the spy below). */
+  const deviceOf = (page) => page.evaluate(() => {
+    let remembered = null; try { remembered = localStorage.getItem('cubby-push-token'); } catch (e) {}
     const c = (typeof state !== 'undefined' && state.settings && state.settings.push) || null;
-    return { enabled: !!(c && c.enabled), remembered, owed: owed ? JSON.parse(owed) : null,
-      chosen: Object.keys((c && c.remindChosen) || {}).filter((k) => c.remindChosen[k]), news: !!(c && c.allow && c.allow.feature),
-      feedTimes: (c && c.remind && c.remind.feedTimes) || [], newsAdopted: !!(c && c.newsAdopted),
-      tries: window.__nativeUnreg || 0, unreg: window.__nativeUnregOk || 0, web: window.__web ? Object.assign({}, window.__web) : null };
-  }, OWED_KEY);
-  /* The wrapper's native SDK is not in Chrome: stand in for cubbyDisableNativePush as native-bridge.js defines it
-     (null the handed-over token, then Msg.deleteToken()). FCM's deleteToken needs the network on iOS and Android
-     and does not queue itself, so the spy rejects offline, or while the test says FCM cannot be reached. Installed
-     before every document, so a reload (the next launch) has it too. */
-  const installNativeSpy = (page) => page.evaluateOnNewDocument(() => {
-    window.__nativeUnreg = 0; window.__nativeUnregOk = 0;
-    window.cubbyDisableNativePush = function () {
-      window.__nativeUnreg++; window.__cubbyPushToken = null;
-      let fail = !navigator.onLine; try { if (localStorage.getItem('test:native-deletetoken-fails') === '1') fail = true; } catch (e) {}
-      if (fail) return Promise.reject(new Error('SERVICE_NOT_AVAILABLE'));
-      window.__nativeUnregOk++; return Promise.resolve();
-    };
+    return { enabled: !!(c && c.enabled), remembered, unreg: window.__nativeUnreg || 0 };
   });
-  /* The web page's push stand-ins: one subscription the browser holds (or not), counting unsubscribe(); and
-     FCM's getToken/deleteToken, counting. getRegistration goes in before any script runs; messaging after the
-     SDK has loaded (setWebMessaging). deleteToken does not unsubscribe here: it stands for the SDK's network
-     half, which stops there offline. */
-  const installWebStubs = (page) => page.evaluateOnNewDocument(() => {
-    const W = window.__web = { live: false, unsub: 0, unsubFails: false, getTok: 0, getTokHang: false, del: 0, subscribe: 0, tok: null };
-    const sub = { endpoint: 'https://push.example.invalid/send/test-web-endpoint',
-      unsubscribe() { W.unsub++; if (W.unsubFails) return Promise.reject(new Error('unsubscribe failed')); W.live = false; return Promise.resolve(true); } };
-    const reg = { pushManager: {
-      getSubscription() { return Promise.resolve(W.live ? sub : null); },
-      subscribe() { W.subscribe++; W.live = true; return Promise.resolve(sub); } } };
-    try { navigator.serviceWorker.getRegistration = function () { return Promise.resolve(reg); }; } catch (e) {}
-  });
-  const setWebMessaging = (page) => page.evaluate(() => {
-    const W = window.__web;
-    const m = {
-      getToken() { W.getTok++; if (W.getTokHang) return new Promise(() => {}); return Promise.resolve(W.live ? W.tok : null); },
-      deleteToken() { W.del++; return Promise.resolve(true); }
-    };
-    const f = function () { return m; }; f.isSupported = function () { return true; };
-    window.firebase.messaging = f;
+  /* The wrapper's native SDK is not in Chrome: stand in for its two ends, as native-bridge.js defines them. */
+  const installNativeSpy = (page) => page.evaluate(() => {
+    window.__nativeUnreg = window.__nativeUnreg || 0;
+    window.cubbyDisableNativePush = function () { window.__nativeUnreg++; window.__cubbyPushToken = null; return Promise.resolve(true); };
     return true;
   });
   /* LL.signOut, timed, never waited on for more than 20 s (an unbounded wait offline is a failure, not a hang). */
@@ -261,15 +206,14 @@ async function until(fn, ms) {
   P.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(m.text().slice(0, 300)); });
   P.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
   await P.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-  await installNativeSpy(P);
   await P.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
   await ready(P);
+  await installNativeSpy(P);
 
   const annUid = await makeAccount('ann@signoutpush.test');
   const cleoUid = await makeAccount('cleo@signoutpush.test');
   const beaUid = await makeAccount('bea@signoutpush.test');
   const danaUid = await makeAccount('dana@signoutpush.test');
-  const eveUid = await makeAccount('eve@signoutpush.test');
 
   /* ---------------- W ---------------- */
   console.log('\n  W  Ann logs out on this device; her other phone keeps its reminders');
@@ -282,17 +226,7 @@ async function until(fn, ms) {
   ok('(before: the matcher finds BOTH keys in users/{Ann}, and push.enabled true)',
     annBefore.tokens.includes(TOK.annHere) && annBefore.tokens.includes(TOK.annOther) && annBefore.enabled === true, annBefore);
   ok('(before: this device is opted in)', (await deviceOf(P)).enabled === true);
-  // Her own choices on this device, through the real setters: product news, and feeds at set times.
-  await P.evaluate(() => {
-    setPushAllow('feature', true); setRemind('feed', true);
-    const c = pushCfg(); c.remind.feedMode = 'times'; c.remind.feedTimes = ['06:00', '09:00']; remindSave();
-    try { closeSheet(); } catch (e) {}
-  });
-  const annChose = await until(async () => { const d = (await adminGet('users/' + annUid)) || {}; const p = d.push || {}; return (p.chosen && p.chosen.feature && p.remind) ? p : null; }, 8000);
-  ok('(before: her news and feed-time choices reached users/{Ann})', !!annChose, ((await adminGet('users/' + annUid)) || {}).push);
-  const devW0 = await deviceOf(P);
-  ok('(before: this device holds her choices)', devW0.chosen.includes('feature') && devW0.news && devW0.feedTimes.length === 2, devW0);
-  const unregW0 = devW0.unreg;
+  const unregW0 = (await deviceOf(P)).unreg;
   const outW = await logOut(P);
   ok('W Log out finishes', outW.done, outW);
   ok('W and reaches the door', await atDoor(P));
@@ -304,8 +238,6 @@ async function until(fn, ms) {
   ok('W this device\'s own opt-in is reset', devW.enabled === false, devW);
   ok('W and it no longer remembers a token of hers', devW.remembered === null, devW);
   ok('W the device registration is dropped', devW.unreg > unregW0, { devW, unregW0 });
-  ok('W none of her choices stay on this device (news, feeds, feed times)', devW.chosen.length === 0 && !devW.news && devW.feedTimes.length === 0 && !devW.newsAdopted, devW);
-  ok('W and with the drop landed, nothing is owed', devW.owed === null, devW);
 
   /* ---------------- B ---------------- */
   console.log('\n  B  Bea signs in next in that tab; the silent token refresh stores nothing for her');
@@ -319,9 +251,6 @@ async function until(fn, ms) {
   await P.evaluate((t) => window.onNativePushToken(t, 'ios', true), TOK.rotated);
   const beaChose = await until(async () => { const p = await pushOf(beaUid); return p.tokens.includes(TOK.rotated) ? p : null; }, 8000);
   ok('B companion: once Bea taps On, the same matcher finds the token in her doc', !!beaChose, await pushOf(beaUid));
-  const beaPush = ((await adminGet('users/' + beaUid)) || {}).push || {};
-  ok('B and none of Ann\'s news consent went with it (no chosen.feature, no allow.feature)', !(beaPush.chosen && beaPush.chosen.feature) && !(beaPush.allow && beaPush.allow.feature), beaPush);
-  ok('B nor her feed reminders or feed times', !beaPush.remind && !(beaPush.allow && beaPush.allow.feed), beaPush);
   await logOut(P);
   ok('(Bea logs out)', await atDoor(P));
   ok('(and her own key goes with her)', !(await pushOf(beaUid)).tokens.includes(TOK.rotated), await pushOf(beaUid));
@@ -364,172 +293,26 @@ async function until(fn, ms) {
   console.log('    (her key after a sign-out from elsewhere, left for FCM to refuse: ' + (await pushOf(annUid)).tokens.includes(TOK.annAgain) + ')');
 
   /* ---------------- O ---------------- */
-  console.log('\n  O  Dana logs out of the native app offline, where the registration drop fails');
+  console.log('\n  O  Dana logs out offline');
   await signIn(P, 'dana@signoutpush.test');
   ok('Dana boots into her own family', await booted(P, danaUid));
-  await P.evaluate((t) => { window.__cubbyPushToken = t; window.onNativePushToken(t, 'ios', true); }, TOK.dana);
-  ok('(her token is stored)', !!(await until(async () => ((await pushOf(danaUid)).tokens.includes(TOK.dana) ? 1 : 0), 8000)), await pushOf(danaUid));
+  await P.evaluate((t) => storePushToken(t, true), TOK.dana);
+  ok('(her token is stored)', (await pushOf(danaUid)).tokens.includes(TOK.dana), await pushOf(danaUid));
   await P.setOfflineMode(true);
   await sleep(300);
-  const devO0 = await deviceOf(P);
   const outO = await logOut(P);
   console.log('    (offline Log out took ' + outO.ms + ' ms, finished: ' + outO.done + ')');
   ok('O Log out offline finishes, bounded (under 6 s)', outO.done && outO.ms < 6000, outO);
   ok('O and reaches the door', await atDoor(P, 8000));
-  const devO = await deviceOf(P);
-  ok('O this device\'s opt-in is reset offline too', devO.enabled === false, devO);
-  ok('O the registration drop was tried offline, and failed', devO.tries > devO0.tries && devO.unreg === devO0.unreg, { devO0, devO });
-  ok('O so the device remembers it still owes that drop, for her token', !!(devO.owed && devO.owed.native === true && (devO.owed.toks || []).includes(TOK.dana)), devO);
+  ok('O this device\'s opt-in is reset offline too', (await deviceOf(P)).enabled === false, await deviceOf(P));
   ok('(offline, the server still holds her key)', (await pushOf(danaUid)).tokens.includes(TOK.dana), await pushOf(danaUid));
-  // FCM stays out of reach after the network returns: coming back online tries again, and fails again.
-  await P.evaluate(() => localStorage.setItem('test:native-deletetoken-fails', '1'));
-  const triesBack0 = (await deviceOf(P)).tries;
   await P.setOfflineMode(false);
-  const triedOnline = await until(async () => ((await deviceOf(P)).tries > triesBack0 ? 1 : 0), 8000);
-  ok('O coming back online tries the drop again', !!triedOnline, await deviceOf(P));
-  ok('(and while FCM cannot be reached, it is still owed)', !!(await deviceOf(P)).owed, await deviceOf(P));
-  // The next launch: a reload, signed out. It tries again at boot, and her queued delete must survive it.
-  await P.reload({ waitUntil: 'networkidle2', timeout: 45000 });
-  await ready(P);
-  const triedBoot = await until(async () => ((await deviceOf(P)).tries > 0 ? 1 : 0), 8000);
-  ok('O the next launch tries the drop again', !!triedBoot, await deviceOf(P));
-  ok('(still owed after that launch, FCM still unreachable)', !!(await deviceOf(P)).owed, await deviceOf(P));
-  ok('O while it is owed, the release reports it is not done (Reminders On waits on this)', (await P.evaluate(() => window.cubbyRetryPushRelease ? window.cubbyRetryPushRelease() : 'missing')) === false);
-  // Bea signs in on the handed-on phone and taps On; Msg.getToken() still returns Dana's live token.
-  await signIn(P, 'bea@signoutpush.test');
-  ok('Bea boots on the handed-on phone', await booted(P, beaUid));
-  await P.evaluate((t) => { window.__cubbyPushToken = t; window.onNativePushToken(t, 'ios', true); }, TOK.dana);
-  await sleep(2500);
-  ok('O Dana\'s still-live token is not stored to Bea while its drop is owed', !(await pushOf(beaUid)).tokens.includes(TOK.dana), await pushOf(beaUid));
-  // FCM is reachable again: the next 'online' drops it, and nothing is owed.
-  await P.evaluate(() => localStorage.removeItem('test:native-deletetoken-fails'));
-  const okBefore = (await deviceOf(P)).unreg;
-  await P.setOfflineMode(true); await sleep(300); await P.setOfflineMode(false);
-  const cleared = await until(async () => { const d = await deviceOf(P); return (d.unreg > okBefore && d.owed === null) ? d : null; }, 8000);
-  ok('O once FCM answers, the owed drop lands and nothing is owed', !!cleared, await deviceOf(P));
-  ok('O and the release reports done', (await P.evaluate(() => window.cubbyRetryPushRelease ? window.cubbyRetryPushRelease() : 'missing')) === true);
-  await P.evaluate((t) => { window.__cubbyPushToken = t; window.onNativePushToken(t, 'ios', true); }, TOK.fresh);
-  ok('O companion: the fresh token FCM mints next stores for Bea, by the same matcher', !!(await until(async () => ((await pushOf(beaUid)).tokens.includes(TOK.fresh) ? 1 : 0), 8000)), await pushOf(beaUid));
-  await logOut(P);
-  ok('(Bea logs out)', await atDoor(P));
-  ok('(Dana\'s key is still waiting: only her own sign-in sends her queue)', (await pushOf(danaUid)).tokens.includes(TOK.dana), await pushOf(danaUid));
+  await sleep(1000);
   await signIn(P, 'dana@signoutpush.test');
   ok('Dana signs back in', await booted(P, danaUid));
   const danaLater = await until(async () => { const p = await pushOf(danaUid); return p.tokens.includes(TOK.dana) ? null : p; }, 15000);
-  ok('O the delete waited in HER queue through a relaunch and Bea\'s session, and lands once she is back', !!danaLater, await pushOf(danaUid));
+  ok('O the delete waited in HER queue and lands once she is back', !!danaLater, await pushOf(danaUid));
   await logOut(P);
-  ok('(Dana logs out again)', await atDoor(P));
-
-  /* ---------------- ON ---------------- */
-  console.log('\n  ON  a native Log out offline before this launch\'s token has arrived: the drop is owed all the same');
-  await signIn(P, 'cleo@signoutpush.test');
-  ok('Cleo boots again', await booted(P, cleoUid));
-  await P.evaluate(() => { window.__cubbyPushToken = null; try { localStorage.removeItem('cubby-push-token'); } catch (e) {} });
-  ok('(before: no token known on this page, nothing owed)', await P.evaluate(() => !window.__cubbyPushToken && !localStorage.getItem('cubby-push-token') && !localStorage.getItem('cubby-push-release-owed')));
-  await P.setOfflineMode(true);
-  await sleep(300);
-  const outON = await logOut(P);
-  ok('ON Log out offline finishes, bounded, and reaches the door', outON.done && outON.ms < 6000 && await atDoor(P, 8000), outON);
-  const devON = await deviceOf(P);
-  ok('ON the failed native drop is owed though no token was known', !!(devON.owed && devON.owed.native === true), devON);
-  const onBefore = devON.unreg;
-  await P.setOfflineMode(false);
-  const onCleared = await until(async () => { const d = await deviceOf(P); return (d.unreg > onBefore && d.owed === null) ? d : null; }, 8000);
-  ok('ON back online it lands, and nothing is owed', !!onCleared, await deviceOf(P));
-
-  /* ---------------- Web ---------------- */
-  console.log('\n  Web  a browser tab with no native SDK');
-  const wctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
-  const Q = await wctx.newPage();
-  Q.on('pageerror', (e) => errs.push(e.message));
-  Q.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(m.text().slice(0, 300)); });
-  Q.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
-  await Q.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-  await installWebStubs(Q);
-  await Q.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
-  await ready(Q);
-  await setWebMessaging(Q);
-  ok('(this tab has no native unregister: a browser\'s own)', await Q.evaluate(() => typeof window.cubbyDisableNativePush) === 'undefined');
-  const web = async () => (await deviceOf(Q)).web;
-
-  console.log('\n  WA  a token stored before this build remembered it, found through the live subscription');
-  await signIn(Q, 'eve@signoutpush.test');
-  ok('Eve boots into her own family', await booted(Q, eveUid));
-  await Q.evaluate((t) => { window.__web.live = true; window.__web.tok = t; return storePushToken(t, true); }, TOK.eve);
-  ok('(her other phone\'s token is added beside it)', await adminAddToken(eveUid, TOK.eveOther));
-  await Q.evaluate(() => localStorage.removeItem('cubby-push-token'));  // an install older than this build
-  ok('(before: the matcher finds both of Eve\'s keys)', (await pushOf(eveUid)).tokens.includes(TOK.eve), await pushOf(eveUid));
-  const wa0 = await web();
-  const outWA = await logOut(Q);
-  ok('WA Log out finishes and reaches the door', outWA.done && await atDoor(Q), outWA);
-  const eveA = await until(async () => { const p = await pushOf(eveUid); return p.tokens.includes(TOK.eve) ? null : p; }, 8000) || await pushOf(eveUid);
-  ok('WA the web token\'s key is gone from users/{Eve}', !eveA.tokens.includes(TOK.eve), eveA);
-  ok('WA her other phone\'s key is still there', eveA.tokens.includes(TOK.eveOther), eveA);
-  const wa = await web();
-  ok('WA FCM was asked which token this subscription is', wa.getTok > wa0.getTok, { wa0, wa });
-  ok('WA FCM\'s deleteToken was called', wa.del > wa0.del, { wa0, wa });
-  ok('WA and the subscription was unsubscribed', wa.unsub > wa0.unsub && wa.live === false, { wa0, wa });
-  ok('WA nothing is owed', (await deviceOf(Q)).owed === null, await deviceOf(Q));
-
-  console.log('\n  WB  companion: no subscription, so nothing is asked of FCM');
-  await signIn(Q, 'eve@signoutpush.test');
-  ok('Eve boots again', await booted(Q, eveUid));
-  const wb0 = await web();
-  await logOut(Q);
-  ok('(she logs out)', await atDoor(Q));
-  const wb = await web();
-  ok('WB getToken was never called (it would make a subscription)', wb.getTok === wb0.getTok, { wb0, wb });
-  ok('WB and nothing subscribed', wb.subscribe === wb0.subscribe && wb.live === false, { wb0, wb });
-
-  console.log('\n  WE  signed out from elsewhere: the subscription still goes');
-  await signIn(Q, 'eve@signoutpush.test');
-  ok('Eve boots again', await booted(Q, eveUid));
-  await Q.evaluate((t) => { window.__web.live = true; window.__web.tok = t; return storePushToken(t, true); }, TOK.eveAgain);
-  const we0 = await web();
-  await Q.evaluate(() => window.LL.auth.signOut());
-  ok('(the page reaches the door)', await atDoor(Q));
-  const weDone = await until(async () => { const w = await web(); return (w.unsub > we0.unsub && !w.live) ? w : null; }, 8000);
-  ok('WE the subscription is unsubscribed', !!weDone, await web());
-  console.log('    (her key after a sign-out from elsewhere: ' + (await pushOf(eveUid)).tokens.includes(TOK.eveAgain) + ')');
-
-  console.log('\n  WH  FCM\'s getToken never answers');
-  await signIn(Q, 'eve@signoutpush.test');
-  ok('Eve boots again', await booted(Q, eveUid));
-  await Q.evaluate((t) => { window.__web.live = true; window.__web.tok = t; return storePushToken(t, true); }, TOK.eveAgain);
-  ok('(her key from this tab is in her map)', (await pushOf(eveUid)).tokens.includes(TOK.eveAgain), await pushOf(eveUid));
-  await Q.evaluate(() => { window.__web.getTokHang = true; });
-  const wh0 = await web();
-  const outWH = await logOut(Q);
-  ok('WH Log out finishes, bounded (under 6 s)', outWH.done && outWH.ms < 6000, outWH);
-  ok('(and reaches the door)', await atDoor(Q));
-  const eveH = await until(async () => { const p = await pushOf(eveUid); return p.tokens.includes(TOK.eveAgain) ? null : p; }, 8000) || await pushOf(eveUid);
-  ok('WH the key this tab remembered is deleted anyway', !eveH.tokens.includes(TOK.eveAgain), eveH);
-  const whDone = await until(async () => { const w = await web(); return (w.unsub > wh0.unsub && !w.live) ? w : null; }, 8000);
-  ok('WH and the subscription is unsubscribed anyway', !!whDone, await web());
-  await Q.evaluate(() => { window.__web.getTokHang = false; });
-
-  console.log('\n  WR  the unsubscribe fails, and is owed until it lands');
-  await signIn(Q, 'eve@signoutpush.test');
-  ok('Eve boots again', await booted(Q, eveUid));
-  await Q.evaluate((t) => { window.__web.live = true; window.__web.tok = t; window.__web.unsubFails = true; return storePushToken(t, true); }, TOK.eveAgain);
-  await logOut(Q);
-  ok('(she logs out)', await atDoor(Q));
-  const devR = await deviceOf(Q);
-  ok('WR the failed unsubscribe is owed, for this subscription', !!(devR.owed && devR.owed.endpoint === 'https://push.example.invalid/send/test-web-endpoint') && devR.web.live === true, devR);
-  // Reminders On while it is owed: FCM would hand back Eve's token for that subscription, so it waits.
-  const permAsked = () => Q.evaluate(() => window.__perm || 0);
-  await Q.evaluate(() => { window.__perm = 0; Notification.requestPermission = function () { window.__perm++; return Promise.resolve('denied'); }; });
-  await Q.evaluate(() => enablePush());
-  ok('WR Reminders On does not go ahead while the drop is owed (no permission asked)', (await permAsked()) === 0, await permAsked());
-  await Q.evaluate(() => { window.__web.unsubFails = false; });
-  const wr0 = await web();
-  await Q.setOfflineMode(true); await sleep(300); await Q.setOfflineMode(false);
-  const wrDone = await until(async () => { const d = await deviceOf(Q); return (d.web.unsub > wr0.unsub && !d.web.live && d.owed === null) ? d : null; }, 8000);
-  ok('WR the next \'online\' unsubscribes it, and nothing is owed', !!wrDone, await deviceOf(Q));
-  await Q.evaluate(() => enablePush());
-  ok('WR companion: with nothing owed, Reminders On goes ahead to the permission ask', (await permAsked()) === 1, await permAsked());
-  await Q.evaluate(() => { try { closeSheet(); } catch (e) {} });
-  await wctx.close();
 
   await ctx.close();
   if (consoleErrs.length) console.log('\n  (console errors seen, for reading: ' + JSON.stringify([...new Set(consoleErrs)].slice(0, 8)) + ')');

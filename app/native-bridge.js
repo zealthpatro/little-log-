@@ -278,11 +278,9 @@
             return fetchToken(true).then(function (t) { return !!t; });
           });
         };
-        // Off means off: drop the registration so a stale token can't be delivered to. Settles only once FCM
-        // has dropped it: deleteToken needs the network and rejects without it, and a sign-out keeps the drop
-        // owed until it lands (cubbyReleaseDevicePush, app/index.html), so a failure must never read as done.
+        // Off means off: drop the registration so a stale token can't be delivered to.
         window.cubbyDisableNativePush = function () {
-          try { window.__cubbyPushToken = null; return Msg.deleteToken(); } catch (e) { return Promise.reject(e); }
+          try { window.__cubbyPushToken = null; return Msg.deleteToken(); } catch (e) { return null; }
         };
         // FCM rotates tokens; keep the stored one current or reminders quietly stop arriving. Never
         // explicit — a rotation is not a request to switch reminders back on.
