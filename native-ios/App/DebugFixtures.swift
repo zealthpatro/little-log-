@@ -16,6 +16,7 @@ enum DebugFixtures {
         case "pregnancy": write(widgets, state: "ok", keys: [])
         case "quiet-with-feed": write(widgets, state: "quiet", keys: ["feed"])
         case "signed-out": write(widgets, state: "signedOut", keys: [])
+        case "baby": writeBaby(widgets)
         case "clear": _ = widgets.clear()
         case "wipe-keys-only": widgets.store?.clearAll()
         default:
@@ -27,6 +28,19 @@ enum DebugFixtures {
 
     private static func write(_ widgets: WidgetBridge, state: String, keys: [String]) {
         let snap: [String: Any] = ["v": WSnapshot.versions[0], "state": state, "shortcuts": keys]
+        let r = widgets.setSnapshot(v: WSnapshot.versions[0], json: json(snap), owner: owner)
+        NSLog("CUBBY-FIXTURE write ok=%@", "\(r["ok"] ?? "nil")")
+    }
+
+    /// One baby, fed 65 minutes ago, written 10 minutes ago: what the small widget draws on the simulator proofs.
+    private static func writeBaby(_ widgets: WidgetBridge) {
+        let now = Date().timeIntervalSince1970 * 1000
+        let baby: [String: Any] = ["id": "b1", "name": "Robin", "age": NSNull(), "healthOpen": false, "moments": [],
+                                   "last": ["feed": now - 65 * 60000, "sleep": NSNull(), "nappy": NSNull()],
+                                   "by": ["feed": NSNull(), "sleep": NSNull(), "nappy": NSNull()], "nap": NSNull()]
+        let snap: [String: Any] = ["v": WSnapshot.versions[0], "state": "ok", "at": now - 10 * 60000, "twins": false,
+                                   "lockScreen": ["hide": false], "activeBabyId": "b1", "pregnancy": NSNull(),
+                                   "shortcuts": ["feed", "sleep", "diaper"], "babies": [baby]]
         let r = widgets.setSnapshot(v: WSnapshot.versions[0], json: json(snap), owner: owner)
         NSLog("CUBBY-FIXTURE write ok=%@", "\(r["ok"] ?? "nil")")
     }
