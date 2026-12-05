@@ -533,6 +533,7 @@ const EMU_GATES = [
   { name: 'next-account-cache-emu', self: ['node', 'test/next-account-cache-emulator.test.js'] }, // what one person logged before signing in never reaches the next account on that phone (real client, real rules)
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
+  { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
   { name: 'removed-records-ui', self: ['node', 'test/removed-records-ui.test.js'] }, // ...from the note, and from account deletion
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands

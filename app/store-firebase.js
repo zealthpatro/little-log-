@@ -1250,9 +1250,23 @@
   }
 
   window.LL.signOut = async function () {
-    // Flush any debounced write before signing out, so the last-logged entry isn't lost
-    // (confirmLogout promises "your data stays safely synced").
-    if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; try { await pushNow(); } catch (e) {} }
+    /* While she is still signed in, this device's push token leaves her users doc, and this device stops
+       being reachable (window.cubbyReleaseDevicePush, app/index.html). Bounded, so an offline phone still signs
+       out: a write that has not landed in 3 s stays in HER mutation queue (Firestore keeps one per user, in
+       IndexedDB here, enablePersistence) and is sent the next time she signs in on this phone, never under the
+       next account; until then the dropped registration is what stops delivery, because FCM refuses the token.
+       test/signout-push-token-emulator.test.js. */
+    var me = auth.currentUser;
+    if (me && typeof window.cubbyReleaseDevicePush === 'function') {
+      try {
+        await Promise.race([window.cubbyReleaseDevicePush(me.uid), new Promise(function (r) { setTimeout(r, 3000); })]);
+      } catch (e) {}
+    }
+    // Then flush any debounced write, the last thing before teardown, so an entry logged while the release
+    // above was waiting still lands (confirmLogout promises "your data stays safely synced"); teardown clears
+    // the timer and forgets the family, so a flush before that wait lost it (test section L). An entry logged while
+    // a flush waits for the server re-arms the timer, so flush again, at most three times (section L2).
+    for (var flushes = 0; pushTimer && flushes < 3; flushes++) { clearTimeout(pushTimer); pushTimer = null; try { await pushNow(); } catch (e) {} }
     teardown(); auth.signOut();
     // The address kept for her sign-in link (sendCode, sendLink) goes with her: a shared phone keeps nothing of hers.
     try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
@@ -4220,9 +4234,16 @@
       if (ob) localStorage.setItem(outboxKey(uid, hhRef.id), JSON.stringify(ob));
     } catch (e) {}
   }
+  /* A sign-out this page did not ask for writes nothing to her users doc: here it is already deleted, and from
+     elsewhere auth has gone. This device still stops being reachable and its opt-in goes back to off
+     (window.cubbyReleaseDevicePush, app/index.html); her token's key stays in her map, and FCM refuses it. */
+  function releaseDevicePushNoWrite() {
+    try { if (typeof window.cubbyReleaseDevicePush === 'function') window.cubbyReleaseDevicePush(null).catch(function () {}); } catch (e) {}
+  }
   async function signOutAfterStop() {
     if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; }
     try { dropFamilyFromMemory(); } catch (e) {}
+    releaseDevicePushNoWrite();
     teardown();
     try { await auth.signOut(); } catch (e) { console.warn('sign-out after a deletion stopped at the login', e && (e.code || e.message)); }
   }
@@ -5736,7 +5757,8 @@
     return;
   }
   auth.onAuthStateChanged(async function (user) {
-    if (!user) { teardown(); showSignIn(''); return; }
+    // syncUid: someone was signed in on this page (a cold start with nobody signed in has nothing to release).
+    if (!user) { if (syncUid) releaseDevicePushNoWrite(); teardown(); showSignIn(''); return; }
     signInNote = '';   // said what was left to do; she has signed in to do it
     try { localStorage.setItem('cubby-member', '1'); } catch (e) {}
     try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
