@@ -172,6 +172,7 @@ const TREE = [
   { name: 'birth-weight',   cmd: ['node', 'tools/birth_weight_check.js', 'url'] },
   { name: 'nappy-note',      cmd: ['node', 'tools/nappy_note_check.js', 'url'] },
   { name: 'poster-beat',     cmd: ['node', 'tools/poster_second_beat_check.js', 'url'] },
+  { name: 'album-copy',      cmd: ['node', 'tools/album_copy_check.js', '--self-test'] },   // Album copy (T51): no em dash, possessive inside the bold name; seen red on 4db9d98e
   { name: 'grow-video',      cmd: ['node', 'test/grow-video.test.js', 'url'] },   // Watch them grow (6A): seen red on 6731b9de before the feature, 16 of 25 failing
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },

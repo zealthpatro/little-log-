@@ -11261,7 +11261,7 @@ function renderPregMoments(lookBack){
   const togo=(days!=null&&days>=0)?(days<=7?'almost here':Math.round(days/7)+' weeks to go'):'';
   return `<div class="fade-in">
     <div class="greeting">${escapeHtml(pregJourneyTitle())}</div>
-    <div class="greeting-sub">${lookBack?'The little moments on the way to meeting them, kept.':`Your story before they arrive${togo?', '+escapeHtml(togo):''} — the little moments on the way to meeting them.`}</div>
+    <div class="greeting-sub">${lookBack?'The little moments on the way to meeting them, kept.':`Your story before they arrive${togo?', '+escapeHtml(togo):''}. The little moments on the way to meeting them.`}</div>
     ${renderPregLibrary(lookBack)}
     ${lookBack?'':`<div class="preg-card" onclick="openGuessGame()" style="cursor:pointer;border-left:4px solid var(--feed);margin-top:14px"><div class="pc-ico">🎉</div><div style="flex:1;min-width:0"><div class="pc-t">Family games</div><div class="pc-b">${guessSummaryLine()}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`}
     <div class="sec-title" style="margin-top:18px">Bump &amp; scan album</div>
@@ -17136,7 +17136,7 @@ function renderJourneyLibrary(){
     :`<div class="rel-done rel-pending" onclick="openRelCapture('${jArg(r.relation)}','${jArg(r.label)}','${hArg(r.id)}')"><div class="rel-ph">${I.camera}</div><div class="rel-cap">${escapeHtml(r.label)}</div></div>`).join('')}</div>`:'';
   const addSomeone=loss?'':`<div class="add-row" onclick="openAddSomeone()">${I.plus} Add someone special</div>`;
   const petRow=(b.hasPet)
-    ? `<div class="ms-petbar">🐾 <b>${escapeHtml(b.petName||'Your pet')}</b>&rsquo;s firsts are on<button class="ms-petedit" onclick="openPetSetup()">edit</button></div>`
+    ? `<div class="ms-petbar">🐾 <b>${escapeHtml(b.petName||'Your pet')}&rsquo;s</b> firsts are on<button class="ms-petedit" onclick="openPetSetup()">edit</button></div>`
     : (loss?'':`<button class="ms-petadd" onclick="openPetSetup()">🐾 Have a pet? Add their firsts together</button>`);
   return `<div class="fade-in" id="glRoot">
     <div class="gl-head"><div class="a">${name}’s moments</div><div class="b">Capture the little things, in your own time.</div></div>
@@ -17189,7 +17189,7 @@ function renderPhotoPrep(){
   const chips=PREP_PRESETS.map((p,i)=>`<div class="pp-chip${st.preset===i?' on':''}" onclick="prepPreset(${i})"><img src="${escapeHtml(st.url)}" style="filter:${prepCss(p)}"><div class="n">${p.n}</div></div>`).join('');
   openSheet(`<h2>Make it just right</h2><div class="sub">Drag and pinch to frame it. Press and hold to compare.</div>
     <div class="pp-stage" id="ppStage" style="aspect-ratio:${st.aspect}"><img id="ppImg" src="${escapeHtml(st.url)}" alt=""></div>
-    <div class="pp-hint">A soft touch is plenty — the original is lovely too.</div>
+    <div class="pp-hint">A soft touch is plenty. The original is lovely too.</div>
     <div class="pp-presets">${chips}</div>
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="prepConfirm()">Use this photo</button>
     <button class="btn-ghost" style="margin-top:8px" onclick="prepUseAsIs()">Keep it exactly as it is</button>
