@@ -2081,31 +2081,6 @@ const PRO_SELLING = false;
    is dropped and the compiled words render. docs/config-app.md is the operator's guide. */
 const LAYOUT_V = 1;
 const LAYOUT_TEXT = /^[^<>`\\\u0000-\u001f]+$/;
-/* Words that sell Pro, name a price, ration a free try or show a lock. The iPhone app shows none (App Store
-   3.1.1), so config/app alone can never put them there: serverCard drops a card whose words carry one,
-   whatever its action, and `node tools/config_app.js check` says so. Whole words, so "Productive" and
-   "First tastes of solids" still show; a card that only means well ("Pro tip", "a clinical trial") is
-   dropped too, because on the iPhone silence is the safe side. One part per line: each is held to a
-   phrase only it catches (tools/sdui_layout_check.js, check 15). */
-const LAYOUT_PRO_PARTS = [
-  '\\b(pro|premium)\\b',                                        // the plan
-  '\\b(upgrad|unlock|subscri)\\w*',                             // selling verbs, any form
-  '\\btrials?\\b',
-  '\\btasters?\\b',                                             // the app's own word for a rationed try
-  '\\b(price|prices|priced|pricing|checkout|billing|paywall)\\b',
-  '[$£€¥₹]\\s?\\d',                                             // $9
-  '\\d[\\d.,]*\\s?[$£€¥₹]',                                     // 9,99 €
-  '\\b(usd|aed|eur|gbp|inr|sar|cad|aud|dhs?)\\b',               // 30 AED, Dhs 30
-  '\\/\\s?(mo|month|yr|year)\\b',                               // /month
-  '\\bper (month|year)\\b',
-  '\\b(monthly|yearly|annual) plans?\\b',
-  '\\bfree (taste|tastes|taster|tasters|try|tries|trial|trials)\\b',
-  '\\btry (one|it) free\\b',
-  '\\b\\d+\\s?free\\b',                                         // 3 free reports
-  '\\bfree for (a|an|one|two|three|\\d+)\\s?(day|days|week|weeks|month|months)\\b',
-  '🔒',                                                          // a lock
-];
-const LAYOUT_PRO_WORDS = new RegExp(LAYOUT_PRO_PARTS.join('|'), 'i');
 // The Pro sheet's feature glyphs, by name: the five it draws today plus three the mockup offers.
 const LAYOUT_GLYPHS = {mic:'🎙️', report:'📄', frames:'🖼️', palette:'🎨', sparkle:'✨', star:'⭐', moon:'🌙', heart:'🤍'};
 const LAYOUT_CARD_ICONS = ['moon','star','heart','note','sun','bell','book'];   // keys of I
@@ -3416,7 +3391,10 @@ function setItem(p){
    .coach card, so it looks like every other card that asks something of her. */
 function serverCard(){
   const c=layoutFor('homeCard'); if(!c) return '';
-  if(proHidden() && (c.action==='pro.open' || LAYOUT_PRO_WORDS.test(c.title+' '+c.body+' '+c.button))) return '';   // iPhone 1.0: no Pro in the iPhone app, by action or by word
+  /* iPhone 1.0 (Apple 3.1.1; CEO, 5 Dec 2026): the iPhone app draws no config home card, whatever its words or
+     action. A list of Pro words could never be finished, so this is a switch in code, like PRO_SELLING: config
+     alone can never put anything on the iPhone home. Showing config cards on the iPhone needs a release and a review. */
+  if(proHidden()) return '';
   if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';
   if(hasSeen('card_'+c.id)) return '';
   if(c.stages && c.stages.indexOf(stageOf(activeBaby()))<0) return '';

@@ -45,7 +45,17 @@ const seed = () => ({
 });
 // Any of these on an iPhone surface is Pro talk: the name, a price, a taster in any of its wordings
 // ("try one free", "· ✨ free", "3 free", "free tries"), a lock, the launch
-const PRO = /\bPro\b|\$\s?\d|\/\s?month|\/\s?year|free (try|tries|taste)|try one free|✨ ?free|\d+ free\b|taster|\bunlock|🔒|launching/i;
+// Widened 5 Dec 2026 (review of #47): a trial, a subscription, premium, an upgrade, any price word or sign on
+// either side of the amount, a currency code glued or spaced, billing, a sale, and every lock glyph. Not the
+// word "locked": the app never writes it for Pro, and its family copy does ("Nothing is locked in").
+const PRO = new RegExp([
+  '\\bPro\\b', 'CubbyPro', '\\bpremium\\b', '\\b(upgrad|unlock|subscri)\\w*', '\\btrials?\\b', '\\btasters?\\b', '\\b\\d+ tastes? left\\b',
+  '\\b(price|prices|pricing|checkout|billing|billed|paywall|discount)\\b', '\\bon sale\\b', '\\d+\\s?% off\\b',
+  '[$£€¥₹]\\s?\\d', '\\d[\\d.,]*\\s?[$£€¥₹]', '\\b(usd|aed|eur|gbp|inr|sar|dhs?)\\s?\\d', '\\d\\s?(usd|aed|eur|gbp|inr|sar|dhs?)\\b',
+  '\\b\\d+\\s?(dollars?|dirhams?|euros?|pounds?|rupees?|riyals?)\\b', '\\/\\s?(mo|month|yr|year|week)\\b', '\\bper (month|year|week)\\b',
+  '\\bfree (try|tries|taste|tastes|trial)\\b', '\\btry (one|it)? ?(for )?free\\b', '✨ ?free', '\\b\\d+ free\\b',
+  '🔒', '🔐', '🔏', '🔓', '\\blaunching\\b',
+].join('|'), 'i');
 const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const i = m.index; return t.slice(Math.max(0, i - 40), i + 40).replace(/\s+/g, ' '); };
 
 (async () => {
@@ -155,7 +165,8 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
     const read = async (platform) => {
       if (platform !== 'web') window.Capacitor = { isNativePlatform: () => true, getPlatform: () => platform, isPluginAvailable: () => false, Plugins: {} };
       CubbyTeachUI.howto(); await new Promise((x) => setTimeout(x, 500));
-      const g = document.getElementById('logGuide'); return { teach: typeof window.CubbyTeach, text: g ? g.innerText : '' };
+      // textContent, not innerText: a row's what, get and why sit in a closed drawer, and a parent who opens it reads them
+      const g = document.getElementById('logGuide'); return { teach: typeof window.CubbyTeach, text: g ? g.textContent : '' };
     };
     // the same failed teach.js on both, so the two differ only by the platform
     const ios = await door('ios', { seed: true, block: '/app/teach.js', path: '/app/?e2e=1', read }), web = await door('web', { seed: true, block: '/app/teach.js', path: '/app/?e2e=1', read });

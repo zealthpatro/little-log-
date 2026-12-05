@@ -22,7 +22,8 @@
  *   - each card action re-checks its own argument when tapped
  *   - the iPhone app never offers the web checkout (Apple 3.1.1)
  *   - iPhone 1.0 (4 Dec 2026): inside the iPhone app every extra is free and nothing mentions Pro (no
- *     sheet, Settings row, Pro card, billing portal or Pro teach row); Android and the web keep Pro
+ *     sheet, Settings row, billing portal or Pro teach row), and it draws no config card at all (5 Dec);
+ *     Android and the web keep Pro and the card
  *   - it reports itself first-party (home_card.prompted): shown once a visit, tapped only when its action
  *     runs, dismissed on Not now, and every event it sends passes the phone's own usage allowlist
  *
@@ -129,7 +130,7 @@ function load(src, opts) {
   vm.createContext(ctx);
   vm.runInContext([defaults, core, esc, comp, feats, openPro,
     'this.api = { cubbyConfigClean, cubbyApplyConfig, cubbyLayoutClean, layoutFor, homeOrder, HOME_WIDGETS, serverCard, serverCardGo, openPro, UI_ACTIONS, serverCardTrack, proCfg,',
-    '  lists: { glyphs: Object.keys(LAYOUT_GLYPHS), cardIcons: LAYOUT_CARD_ICONS, tints: LAYOUT_TINTS, views: LAYOUT_VIEWS, proParts: LAYOUT_PRO_PARTS } };'].join('\n'), ctx);
+    '  lists: { glyphs: Object.keys(LAYOUT_GLYPHS), cardIcons: LAYOUT_CARD_ICONS, tints: LAYOUT_TINTS, views: LAYOUT_VIEWS } };'].join('\n'), ctx);
   const api = ctx.api;
   api.cubbyApplyConfig({ pro: Object.assign(o.checkoutUrl ? { checkoutUrl: o.checkoutUrl } : {}, o.portalUrl ? { portalUrl: o.portalUrl } : {}), layout: o.layout }, true);
   return { api, ctx, calls, sheets, anchors, marks, tracks };
@@ -460,33 +461,15 @@ const CHECKS = [
       if (r.sheets.length || r.calls.some((c) => c[0] === 'cubbyStep')) wrong.push('the iPhone app opened the Pro sheet'); }
     { const r = load(src, { native: true }); r.api.openPro(undefined, undefined, 'settings');
       if (!r.sheets.length) wrong.push('Android no longer opens the Pro sheet'); }
-    // a card that opens Pro never draws there and spends no ask; a card that opens a tab still does
-    { const r = load(src, { ios: true, native: true, layout: withCard({ action: 'pro.open', arg: undefined }) });
-      if (r.api.serverCard() || r.marks.length) wrong.push('a Pro card drew (or spent the ask) in the iPhone app'); }
-    { const r = load(src, { ios: true, native: true, layout: withCard({ action: 'open.view', arg: 'log' }) });
-      if (!r.api.serverCard()) wrong.push('the iPhone app hid a card that does not open Pro'); }
-    // config/app alone can never put Pro words there. Every phrase below sells Pro, names a price, rations a
-    // free try or shows a lock, and each part of LAYOUT_PRO_PARTS must be the ONLY part that catches at least
-    // one of them, so deleting any part leaves a phrase that draws (red), and a part added with no phrase of
-    // its own is red too. Each phrase, in the title, the body or the button, never draws in the iPhone app and
-    // spends no ask; the same card draws on the web (the companion).
-    const SELLS = ['Cubby Pro arrives in January', 'Upgrades for your album', 'A clinical trial on colic', 'Taster: the doctor report',
-      'Prices change in January', '$9 a month', '9,99 € a month', 'Just 30 AED a year', 'Nine dollars /month', 'Nine dollars per month',
-      'The annual plan', 'Two free tries', 'Try one free', '3 free reports, on us', 'Free for a week', '🔒 Some extras open in January'];
-    const parts = load(src).api.lists.proParts.map((p) => new RegExp(p, 'i'));
-    parts.forEach((re, i) => { if (!SELLS.some((t) => re.test(t) && parts.filter((q) => q.test(t)).length === 1)) wrong.push('Pro-word part ' + i + ' (' + re.source + ') has no phrase only it catches'); });
-    const slot = ['title', 'body', 'button'];
-    SELLS.forEach((t, i) => {
-      const words = {}; words[slot[i % 3]] = t;
-      const card = withCard(Object.assign({ action: 'open.read', arg: 'sharing-night-feeds' }, words));
-      const r = load(src, { ios: true, native: true, reads: { 'sharing-night-feeds': {} }, layout: card });
-      if (r.api.serverCard() || r.marks.length) wrong.push('a card whose ' + slot[i % 3] + ' sells Pro drew (or spent the ask) in the iPhone app: ' + t);
-      if (!load(src, { reads: { 'sharing-night-feeds': {} }, layout: card }).api.serverCard()) wrong.push('the web hid a card whose words name Pro (the companion): ' + t);
-    });
-    // whole words: these only look like Pro talk, and still draw in the iPhone app
-    ['Productive nights, approached gently', 'Your feeding plan for a month of firsts', 'First tastes of solids', 'Process the day together'].forEach((t) => {
-      const r = load(src, { ios: true, native: true, layout: withCard({ action: 'open.view', arg: 'log', title: t.slice(0, 60) }) });
-      if (!r.api.serverCard()) wrong.push('the iPhone app hid a card that does not sell Pro: ' + t);
+    // The iPhone app draws no config card at all, whatever its action or words (CEO, 5 Dec 2026): a list of Pro
+    // words could never be finished, so it is a switch in code. Each staged card draws nothing there and spends no
+    // ask; the web draws the same card (the companion), so the absence is the guard and not a card that never draws.
+    [{ action: 'pro.open', arg: undefined }, { action: 'open.view', arg: 'log', title: 'Sharing night feeds' },
+      { action: 'open.read', arg: 'sharing-night-feeds', title: 'Take turns at night', body: 'Both of you can sleep.' }].forEach((patch) => {
+      const card = withCard(patch), reads = { 'sharing-night-feeds': {} };
+      const r = load(src, { ios: true, native: true, reads, layout: card });
+      if (r.api.serverCard() || r.marks.length) wrong.push('the iPhone app drew (or spent the ask on) a config card: ' + patch.action);
+      if (!load(src, { reads, layout: card }).api.serverCard()) wrong.push('the web did not draw the same config card (the companion): ' + patch.action);
     });
     // the Settings row, the billing portal and the teach rows
     if (src.indexOf("${proHidden()?'':setItem({act:'openProSettings'") < 0) wrong.push('the Settings row for Pro shows in the iPhone app');
@@ -613,16 +596,9 @@ const MUTATIONS = [
   ['the iPhone app has to pay for its extras', 15, swap("  if(proHidden()) return true;   // iPhone 1.0: every extra is free in the iPhone app\n", '')],
   ['Android loses Pro too', 15, swap("C.getPlatform()==='ios'", "C.getPlatform()!=='web'")],
   ['the iPhone app opens the Pro sheet', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro sheet in the iPhone app (see isIOSApp)\n", '')],
-  ['a Pro card draws in the iPhone app', 15, swap("  if(proHidden() && (c.action==='pro.open' || LAYOUT_PRO_WORDS.test(c.title+' '+c.body+' '+c.button))) return '';", "  if(false) return '';")],
-  ['every card is hidden in the iPhone app', 15, swap("if(proHidden() && (c.action==='pro.open' || LAYOUT_PRO_WORDS.test(", "if(proHidden() && (true || LAYOUT_PRO_WORDS.test(")],
-  ['a card whose words sell Pro draws in the iPhone app', 15, swap("(c.action==='pro.open' || LAYOUT_PRO_WORDS.test(c.title+' '+c.body+' '+c.button))", "(c.action==='pro.open')")],
-  ['only the card title is read for Pro words', 15, swap("LAYOUT_PRO_WORDS.test(c.title+' '+c.body+' '+c.button)", "LAYOUT_PRO_WORDS.test(c.title)")],
-  ['the web drops a card whose words name Pro', 15, swap("if(proHidden() && (c.action==='pro.open' || LAYOUT_PRO_WORDS.test(", "if((proHidden() || true) && (c.action==='pro.open' || LAYOUT_PRO_WORDS.test(")],
-  ['the Pro word matcher matches inside a word', 15, swap("  '\\\\b(pro|premium)\\\\b',", "  '(pro|premium)',")],
-  ['a Pro-word part is deleted (the lock)', 15, swap("  '🔒',", "")],
-  ['a Pro-word part is deleted (a price written number-first)', 15, swap("  '\\\\d[\\\\d.,]*\\\\s?[$£€¥₹]',", "")],
-  ['a Pro-word part is added with no phrase of its own', 15, swap("  '🔒',", "  '🔒',\n  '\\\\bzzzq\\\\b',")],
-  ['the matcher is case-sensitive', 15, swap("new RegExp(LAYOUT_PRO_PARTS.join('|'), 'i')", "new RegExp(LAYOUT_PRO_PARTS.join('|'))")],
+  ['the iPhone app draws a config card that does not open Pro (the live v409 shape)', 15, swap("  if(proHidden()) return '';\n  if((typeof myLossHolding", "  if(c.action==='pro.open' && proHidden()) return '';\n  if((typeof myLossHolding")],
+  ['the iPhone app draws every config card', 15, swap("  if(proHidden()) return '';\n  if((typeof myLossHolding", "  if(false) return '';\n  if((typeof myLossHolding")],
+  ['the web loses its config card too', 15, swap("  if(proHidden()) return '';\n  if((typeof myLossHolding", "  if(true) return '';\n  if((typeof myLossHolding")],
   ['the Settings row shows in the iPhone app', 15, swap("${proHidden()?'':setItem({act:'openProSettings'", "${setItem({act:'openProSettings'")],
   ['the billing portal opens in the iPhone app', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)\n", '')],
   ['the Pro teach rows show in the iPhone app', 15, swap('has: { pro: !proHidden(),', 'has: { pro: true,')],

@@ -77,14 +77,13 @@ spaces at either end.
 The card never shows during loss holding or after a pregnancy loss, and nothing in this document can
 put anything above the three answers, the quick log or a due dose.
 
-The iPhone app shows no Pro (Apple 3.1.1), so it never draws a card whose action is `pro.open`, nor one
-whose title, body or button sells Pro, names a price, rations a free try or shows a lock, whatever its
-action: Pro or premium; upgrade, unlock or subscribe in any form; trial; taster; price, pricing, checkout,
-billing; an amount like $9, 9,99 € or 30 AED; "/month", "per year", "annual plan"; "free tries", "try one
-free", "3 free", "free for a week"; 🔒. Whole words, so "Productive" and "First tastes of solids" are fine,
-while "Pro tip" and "a clinical trial" are not. Android and the web draw the card as written, and
-`node tools/config_app.js check` says, for every card, whether the iPhone app shows it and which word
-kept it out. To reach every phone, keep the words off those terms.
+The iPhone app draws no config home card at all, whatever its action or words (Apple 3.1.1, from v412).
+It shows no Pro, and a list of words that sell Pro could never be finished, so this is a switch in code,
+like `PRO_SELLING`: config alone can never put anything on the iPhone home. Showing config cards there
+needs a release and a review. Android and the web draw the card as written. `node tools/config_app.js
+check` reads each build's own code and says what the iPhone app does with the card, for this checkout
+and for the live build. `set` stops, unless `--ahead`, while the live build would still draw it there
+(v409 to v411 drew any card that did not open Pro).
 
 ## Example: the Pro card for January
 

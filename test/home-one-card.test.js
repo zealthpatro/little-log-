@@ -11,7 +11,8 @@
  *   C. the clock does not move it (same card at 03:00); nothing on a fever day
  *   D. a visit a week out offers the calendar; a visit just passed offers to mark it done
  *   E. the first nap; every prompt is counted shown and answered (prompt.shown, prompt.acted)
- *   G. the team's card (config/app layout.homeCard) takes its turn: it waits behind a prompt without
+ *   G. the team's card (config/app layout.homeCard) takes its turn (and never in the iPhone app, which draws
+ *      no config card: a plain one and the Pro one, each with the web as companion): it waits behind a prompt without
  *      spending the session's ask, holds the place alone when nothing ranks above it, and stays away in
  *      quiet hours
  *
@@ -99,6 +100,8 @@ function seed(now, o) {
       const st = await p.evaluate(() => ({ eligible: window.CubbyTeach ? window.CubbyTeach.eligible() : null, spent: sessionStorage.getItem('cubby-teach-session'), poster: hasSeen(posterOfferKey(activeBaby())) }));
       ok('(staging) she has answered every cue, and the session ask is unspent', Array.isArray(st.eligible) && st.eligible.length === 0 && st.spent !== '1' && st.poster, st);
     }
+    // the iPhone app (Capacitor 'ios'), reported after boot as the shell asks at call time; Home is drawn again below
+    if (o.ios) await p.evaluate(() => { window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios', isPluginAvailable: () => false, Plugins: {} }; });
     await p.evaluate(() => { go('home'); }); await sleep(500);
     return p;
   };
@@ -217,6 +220,24 @@ function seed(now, o) {
   h = await home(p);
   ok('in quiet hours the card stays away and spends nothing', h.one && h.one.quiet && !/Cubby Pro arrives in January/.test(h.text) && !h.asks.some((a) => /^server:/.test(a)) && cardShown(h.track) === 0, { one: h.one, asks: h.asks, shown: cardShown(h.track) });
   await p.close();
+
+  /* The iPhone app draws no config card at all, whatever its action or words (CEO, 5 Dec 2026). A plain card
+     that opens a tab, with nothing ranked above it: the web draws it and holds the place (the companion, the
+     same staging as above), the iPhone app draws nothing, asks for nothing and counts nothing shown. */
+  const PLAIN = { layout: { v: 1, homeCard: { id: 'night-feeds', icon: 'moon', tint: 'sleep', title: 'Sharing night feeds',
+    body: 'Take turns, and both of you can sleep.', button: 'Open the log', action: 'open.view', arg: 'log' } } };
+  p = await open(10, { cfg: PLAIN, seen: asksSeen, clear: true }, done);
+  h = await home(p);
+  ok('web: a plain config card holds the place (the companion)', h.one && h.one.kept === 'server' && /Sharing night feeds/.test(h.text) && h.asks.includes('server:night-feeds'), { one: h.one, asks: h.asks });
+  await p.close();
+  for (const [name, cfg, title] of [['a plain card', PLAIN, /Sharing night feeds/], ['the Pro card', CARD, /Cubby Pro arrives in January/]]) {
+    p = await open(10, { cfg, seen: asksSeen, clear: true, ios: true }, done);
+    h = await home(p);
+    ok('iPhone app: ' + name + ' from config is not drawn, asks for nothing and is not counted shown',
+      !title.test(h.text) && !(h.one && h.one.offered.includes('server')) && !h.asks.some((a) => /^server:/.test(a)) && cardShown(h.track) === 0,
+      { one: h.one, asks: h.asks, shown: cardShown(h.track) });
+    await p.close();
+  }
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3));
   await b.close();
