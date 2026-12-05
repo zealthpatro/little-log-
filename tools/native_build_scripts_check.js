@@ -144,7 +144,7 @@ function runCopy(text, tag, argv, stubExit) {
   /* the offline-fallback compare reads these; identical, so a --test run gets as far as it would on a good tree */
   for (const d of ['cap-web', 'ios/App/App/public']) {
     fs.mkdirSync(path.join(t, d), { recursive: true });
-    for (const f of ['index.html', 'logo.png']) fs.writeFileSync(path.join(t, d, f), 'same');
+    for (const f of ['index.html', 'error.html', 'logo.png']) fs.writeFileSync(path.join(t, d, f), 'same');
   }
   const sandboxed = text.split('/tmp/').join(sbx + '/');
   /* refuse to run a copy whose build paths would still land outside the temp dir */
