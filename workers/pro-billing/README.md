@@ -48,8 +48,12 @@ app "Start 7-day free trial"          Stripe                      this Worker
      portalUrl:   'https://cubby-pro-billing.<your-account>.workers.dev/portal',
      ...
    ```
-   then bump `app/sw.js` CACHE and push. Until these URLs are set, the Pro sheet safely
-   falls back to the waitlist.
+   and, in the same release, switch selling on in code: `const PRO_SELLING = true;` (next to
+   `CONFIG_URL`). Do that only in a release whose billing Worker has passed its security review,
+   and change check 16 of `tools/sdui_layout_check.js` in the same PR (it is red on purpose once
+   the switch flips). Then bump `app/sw.js` CACHE and push. Until both the URLs and the switch are
+   set, the Pro sheet safely falls back to the waitlist, and config/app alone can never set a
+   checkout or a billing portal (its `pro.checkoutUrl` and `pro.portalUrl` are dropped).
 
 ## Test the loop (Stripe test mode)
 1. Open the app on localhost, Settings > Cubby Pro > Start 7-day free trial.

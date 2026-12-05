@@ -3,17 +3,31 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<!-- Campaign attribution: remember utm_* (FIRST touch) for the funnel report. First-party only,
-     stored on the user's own record, never sent to any third party. Same snippet as the marketing site. -->
-<script>(function(){try{
-  var q=new URLSearchParams(location.search), get=function(k){return (q.get(k)||'').slice(0,64);};
-  if((q.get('utm_source')||q.get('utm_campaign')||q.get('utm_content')) && !localStorage.getItem('cubby-acq')){
-    localStorage.setItem('cubby-acq', JSON.stringify({
-      source:get('utm_source'), medium:get('utm_medium'), campaign:get('utm_campaign'),
-      content:get('utm_content'), term:get('utm_term'), ts:Date.now()
-    }));
-  }
-}catch(e){}})();</script>
+<!-- Campaign attribution: this is /acq.js inlined, so opening the app costs no extra request.
+     Change both together: tools/acq_check.js fails when they differ. -->
+<script>
+(function () {
+  try {
+    var q = new URLSearchParams(location.search);
+    var word = function (key) {
+      var v = (q.get(key) || '').slice(0, 64);
+      return /^[A-Za-z0-9_.~-]*$/.test(v) ? v : '';
+    };
+    var kept = null;
+    try { kept = JSON.parse(localStorage.getItem('cubby-acq')); } catch (e) {}
+    var keep = function (source, medium, campaign, content) {
+      localStorage.setItem('cubby-acq', JSON.stringify({ source: source, medium: medium, campaign: campaign, content: content, ts: Date.now() }));
+    };
+    var source = word('utm_source'), campaign = word('utm_campaign'), content = word('utm_content');
+    if (source || campaign || content) {
+      if (!kept || kept.medium === 'internal') keep(source, word('utm_medium'), campaign, content);
+    } else if (!kept) {
+      var own = /^([a-z0-9-]{1,32})\.([a-z0-9-]{1,64})$/.exec(q.get('cta') || '');
+      if (own) keep(own[1], 'internal', own[2], '');
+    }
+  } catch (e) {}
+})();
+</script>
 <title>Cubby: Baby Tracker, Vaccine Schedule &amp; Keepsakes</title>
 <meta name="description" content="At 3am you know when the last feed was, and so does everyone helping. Cubby keeps feeds, sleep, nappies, your country's vaccine schedule and every memory, shared with whoever cares for your little one. Free to start, no ads, private to your family.">
 <link rel="canonical" href="https://little-cubby.com/app/">
@@ -32,7 +46,7 @@
 <!-- Twitter -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Cubby: Baby Tracker, Vaccine Schedule &amp; Keepsakes">
-<meta name="twitter:description" content="Track your baby, never miss a vaccine, keep every memory. Free, private, no ads.">
+<meta name="twitter:description" content="Track your baby, see every vaccine date, keep every memory. Free, private, no ads.">
 <meta name="twitter:image" content="https://little-cubby.com/og/cubby-home.png?v=09cba32f">
 <!-- Structured data: app + organisation + FAQ (also powers SERP rich results) -->
 <script type="application/ld+json">
@@ -42,7 +56,7 @@
 {"@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"Is Cubby free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Logging feeds, sleep, nappies and pumping, plus sharing with caregivers, is free. Pro adds extras like insights and exports."}},
 {"@type":"Question","name":"Can both parents and a nanny use the same baby?","acceptedAnswer":{"@type":"Answer","text":"Yes. Cubby syncs in real time across every caregiver, parents, grandparents, the nanny or daycare, with shared handoff notes."}},
-{"@type":"Question","name":"Does Cubby track vaccines?","acceptedAnswer":{"@type":"Answer","text":"Yes. Cubby includes an editable childhood vaccine schedule with due dates and reminders, which you can adapt to your country's schedule."}},
+{"@type":"Question","name":"Does Cubby track vaccines?","acceptedAnswer":{"@type":"Answer","text":"Yes. Cubby includes an editable childhood vaccine schedule with due dates, which you can adapt to your country's schedule. It does not send vaccine reminders, but you can add upcoming visits to your phone's calendar."}},
 {"@type":"Question","name":"Is my baby's data private?","acceptedAnswer":{"@type":"Answer","text":"Yes. No ads, no third-party trackers, and we never sell your data. Cubby talks only to its own secure backend."}}
 ]}
 ]}
@@ -998,8 +1012,8 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .stepper input{flex:1;border:none;text-align:center;background:none;font-size:var(--fs-title);font-weight:800;font-family:var(--font-display);min-width:0;}
 /* Compact stepper for two-up layouts (e.g. weeks + days) so 2-digit values never clip. */
 .stepper-sm button{width:40px;font-size:var(--fs-head);}
-.unit-toggle{display:flex;gap:8px;}
-.unit-toggle button{flex:1;border:2px solid var(--line);background:var(--surface-2);border-radius:var(--r-ctl);padding:11px;font-weight:800;font-family:var(--font-body);color:var(--ink-soft);cursor:pointer;font-size:var(--fs-base);}
+.unit-toggle{display:flex;gap:8px;flex-wrap:wrap;}
+.unit-toggle button{flex:1 1 auto;border:2px solid var(--line);background:var(--surface-2);border-radius:var(--r-ctl);padding:11px;font-weight:800;font-family:var(--font-body);color:var(--ink-soft);cursor:pointer;font-size:var(--fs-base);}
 .unit-toggle button.on{border-color:var(--accent,var(--feed));background:var(--accent-soft,var(--feed-soft));color:var(--ink);}
 .btn-primary{
   width:100%;border:none;border-radius:var(--r-lg);padding:17px;font-family:var(--font-body);
@@ -1008,11 +1022,16 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
   display:flex;align-items:center;justify-content:center;gap:9px;
 }
 .btn-primary:active{transform:scale(.97);}
+/* Health actions are routine, not alarms (Experience Charter: red is earned). --med is the same hex as
+   --danger, so a Health button filled with it read as a warning on every tap. Red stays on the reading. */
+.btn-primary.btn-calm{background:var(--ink);--accent-ink:var(--bg);}
 .btn-primary:disabled{opacity:.4;}
 .btn-ghost{width:100%;border:none;background:none;padding:14px;font-family:var(--font-body);font-weight:800;font-size:var(--fs-base);color:var(--ink-soft);cursor:pointer;margin-top:6px;display:flex;align-items:center;justify-content:center;gap:8px;}
 .btn-primary svg,.btn-ghost svg,.dose-btn svg{width:18px;height:18px;flex-shrink:0;}
 .btn-danger{color:var(--danger-ink);}
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+/* At 320px two 1fr columns grew to their labels and pushed "Symptom" off the screen. */
+.row2>.btn-primary,.row2>.btn-ghost{min-width:0;padding-left:8px;padding-right:8px;}
 
 /* settings */
 .set-item{display:flex;align-items:center;gap:14px;background:var(--surface);border-radius:var(--r-card);padding:var(--pad-card);margin-bottom:10px;box-shadow:var(--elev-card);}
@@ -1158,7 +1177,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .med-card .mc-body .a{font-weight:800;font-size:var(--fs-lead);}
 .med-card .mc-body .b{font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;margin-top:1px;}
 .med-card .mc-body .b.due{color:var(--med-ink);font-weight:800;}
-.dose-btn{border:none;background:var(--med-soft);color:var(--med-ink);font-weight:800;font-size:var(--fs-body);border-radius:13px;padding:11px 14px;cursor:pointer;font-family:var(--font-body);flex-shrink:0;transition:transform var(--mo-quick);}
+.dose-btn{border:none;background:var(--ink);color:var(--bg);font-weight:800;font-size:var(--fs-body);border-radius:13px;padding:11px 14px;cursor:pointer;font-family:var(--font-body);flex-shrink:0;transition:transform var(--mo-quick);}
 .dose-btn:active{transform:scale(.93);}
 .add-row{display:flex;align-items:center;justify-content:center;gap:9px;background:var(--surface);border:2px dashed var(--line);border-radius:var(--r-card);padding:var(--pad-card);margin-bottom:var(--row);cursor:pointer;font-weight:800;color:var(--ink-soft);font-size:var(--fs-base);}
 .add-row svg{width:18px;height:18px;}
@@ -1172,7 +1191,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ring{position:relative;width:74px;height:74px;flex-shrink:0;}
 .ring svg{transform:rotate(-90deg);}
 .ring .rt{font-family:var(--font-display);font-weight:600;font-size:var(--fs-head);position:absolute;inset:0;display:grid;place-items:center;}
-.ms-hero .mh-body .a{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;}
+.ms-hero .mh-body .a,.hub-ill-t{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;}
 .ms-hero .mh-body .b{font-size:var(--fs-body);color:var(--ink-soft);font-weight:600;margin-top:3px;}
 .ms-row{display:flex;align-items:center;gap:13px;background:var(--surface);border-radius:var(--r-card);padding:12px 14px;margin-bottom:var(--row);box-shadow:var(--elev-card);cursor:pointer;transition:transform .12s;}
 .ms-row:active{transform:scale(.985);}
@@ -1449,6 +1468,79 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .pick-item.sel .pk{display:grid;}
 
 /* ---- vaccines ---- */
+.fl-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0 10px;}
+.fl-tile{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-card);padding:16px 14px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;font-family:var(--font-body);color:var(--ink);cursor:pointer;min-height:var(--tap-min);}
+.fl-tile b{font-size:var(--fs-base);}
+.fl-tile span:not(.fl-ico){font-size:var(--fs-small);color:var(--ink-soft);}
+.fl-ico{width:40px;height:40px;border-radius:var(--r-ctl);display:grid;place-items:center;}
+.fl-ico svg{width:20px;height:20px;}
+.fl-none{background:transparent;border-style:dashed;justify-content:center;}
+.ob-more{margin:6px 0 4px;}
+.ob-more>summary{cursor:pointer;font-weight:700;color:var(--ink-soft);min-height:var(--tap-min);display:flex;align-items:center;}
+.ob-country{margin:-4px 0 12px;}
+.ob-invite-art{display:block;margin:10px auto 0;width:112px;height:112px;object-fit:contain;}
+.ob-setup{margin-top:10px;}
+.qh-times{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;margin-top:8px;}
+.qh-times label{margin:0;}
+/* Parent-chosen reminders (board 8A). A reminder's controls sit in a panel under its setItem row. Every
+   target is --tap-min; everything wraps at 320px. */
+.rm-panel{display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--surface);border-radius:var(--r-card);padding:var(--pad-card);margin:-4px 0 10px;box-shadow:var(--elev-card);}
+.rm-mode{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+.rm-mode button{white-space:normal;line-height:1.25;min-height:var(--tap-min);}
+.rm-chip,.rm-step button,.rm-add button,.rm-add input{min-height:var(--tap-min);border:1px solid var(--line);background:var(--surface-2);font:inherit;font-weight:700;color:var(--ink);}
+.rm-chip{padding:0 14px;border-radius:var(--r-pill);}
+.rm-chip.sel{background:var(--feed-soft);border-color:var(--feed);}
+.rm-step{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.rm-step button{min-width:var(--tap-min);border-radius:var(--r-ctl);font-size:var(--fs-head);}
+.rm-step .v{font-weight:800;font-size:var(--fs-lead);}
+.rm-times{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px;}
+.rm-time{display:flex;align-items:center;justify-content:space-between;gap:6px;white-space:nowrap;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-ctl);padding:2px 2px 2px 12px;font-weight:700;min-width:0;}
+.rm-time button{flex:none;width:var(--tap-min);height:var(--tap-min);border:0;background:none;color:var(--ink-soft);font:inherit;font-size:var(--fs-title);}
+.rm-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;}
+.rm-add button{padding:0 14px;border-radius:var(--r-ctl);}
+.rm-add input{min-width:0;width:100%;box-sizing:border-box;padding:0 12px;border-radius:var(--r-ctl);}
+.qh-caution{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px;margin-top:12px;font-size:var(--fs-small);line-height:1.5;color:var(--ink-soft);}
+.home-prompt{display:flex;gap:14px;align-items:flex-start;margin-bottom:var(--stack);}
+.home-prompt .hp-art{width:72px;height:72px;object-fit:contain;flex:none;}
+.home-prompt .hp-body{flex:1;min-width:0;display:flex;flex-direction:column;}
+.home-prompt .hp-t,.vx-next-t{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;line-height:1.2;}
+.home-prompt .hp-s{font-size:var(--fs-body);color:var(--ink-soft);margin:4px 0 4px;}
+.hub-row{display:flex;align-items:center;gap:13px;background:var(--surface);border-radius:var(--r-card);padding:12px 14px;margin-bottom:var(--row);box-shadow:var(--elev-card);cursor:pointer;min-height:var(--tap-min);}
+.hub-row .lead{width:36px;height:36px;border-radius:var(--r-ctl);display:grid;place-items:center;flex-shrink:0;}
+.hub-row .lead svg{width:19px;height:19px;}
+.hub-row .chev{color:var(--ink-faint);display:flex;}
+.hub-row .chev svg{width:16px;height:16px;}
+.hub-row .cflex{flex:1;min-width:0;}
+.hub-row .a{font-weight:700;}
+.hub-row .b{font-size:var(--fs-small);color:var(--ink-soft);margin-top:2px;}
+.hub-list .hub-row{margin-bottom:0;border-radius:0;box-shadow:none;border-bottom:1px solid var(--line);}
+.hub-list{background:var(--surface);border-radius:var(--r-card);overflow:hidden;box-shadow:var(--elev-card);margin-bottom:var(--stack);}
+.hub-list .hub-row:last-child{border-bottom:none;}
+.hub-ill{background:var(--pump-soft);border-radius:var(--r-card);padding:14px 16px;margin-bottom:var(--row);cursor:pointer;}
+.hub-ill-s{font-size:var(--fs-small);color:var(--ink-soft);margin:2px 0 10px;}
+.hub-ill .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.hub-btn{background:var(--surface);border-radius:var(--r-ctl);margin-top:0;color:var(--ink);min-height:var(--tap-min);min-width:0;padding:10px 6px;gap:6px;}
+.hub-visit{margin-bottom:var(--stack);background:var(--surface);box-shadow:var(--elev-card);}
+.vx-visit:not([open])>.ms-row{display:none;}
+.hub-back{border:none;background:none;font-family:var(--font-body);font-weight:700;font-size:var(--fs-body);color:var(--ink-soft);padding:8px 0;min-height:var(--tap-min);cursor:pointer;display:flex;align-items:center;gap:4px;margin-bottom:var(--stack);}
+.hub-h{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;margin:0 0 var(--stack);}
+.vx-next{display:flex;flex-direction:column;gap:8px;margin-bottom:var(--stack);}
+.vx-next-eb{font-size:var(--fs-small);font-weight:700;color:var(--diaper-ink);}
+.vx-next-when{font-size:var(--fs-small);color:var(--ink-soft);}
+.vx-next-s{font-size:var(--fs-body);color:var(--ink-soft);}
+.vx-chips,.rm-chips{display:flex;flex-wrap:wrap;gap:6px;}
+.vx-chip{font-size:var(--fs-small);font-weight:600;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-pill);padding:4px 10px;}
+.vx-visit{background:var(--surface);border-radius:var(--r-card);margin-bottom:var(--stack);box-shadow:var(--elev-card);}
+.vx-visit>summary{list-style:none;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 16px;min-height:var(--tap-min);box-sizing:border-box;cursor:pointer;}
+.vx-visit>summary::-webkit-details-marker{display:none;}
+.vx-visit-t{font-weight:700;}
+.vx-visit-m{font-size:var(--fs-small);color:var(--ink-soft);}
+.vx-visit[open]{padding-bottom:4px;}
+.vx-visit[open]>.ms-row{margin:0 8px var(--row);box-shadow:none;background:var(--surface-2);}
+.add-row + .disclaimer{margin-top:var(--stack);}
+.vx-tick{display:flex;flex-direction:column;gap:2px;margin:4px 0 8px;}
+.vx-tick-row{display:flex;align-items:center;gap:12px;min-height:var(--tap-min);font-weight:600;}
+.vx-tick-row input{width:22px;height:22px;accent-color:var(--diaper);}
 .vx-status{font-size:var(--fs-micro);font-weight:800;padding:5px 10px;border-radius:20px;text-transform:uppercase;letter-spacing:.04em;flex-shrink:0;}
 /* Ink on a soft wash comes from the --*-ink rung, never from the accent itself: the accent is a
    FILL. These four were the accent, at 10px/800 on its own tint, and "Due soon" measured 1.99:1 in
@@ -1542,10 +1634,18 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .preg-pill h1{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;letter-spacing:-.01em;line-height:1.1;}
 .preg-pill span{font-size:var(--fs-small);color:var(--ink-soft);font-weight:700;}
 .week-hero{background:linear-gradient(140deg,var(--preg-soft),var(--surface));border-radius:var(--r-card);padding:20px 20px 22px;margin-bottom:16px;box-shadow:var(--elev-lift);}
-.week-hero .wh-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+.week-hero .wh-top,.vx-next-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
 .week-hero .wh-week{font-family:var(--font-display);font-size:var(--fs-display);font-weight:600;letter-spacing:-.02em;color:var(--ink);line-height:1;}
 .week-hero .wh-tri{font-size:var(--fs-body);font-weight:800;color:var(--preg-ink);text-transform:uppercase;letter-spacing:.04em;}
 .week-hero .wh-count{font-size:var(--fs-body);color:var(--ink-soft);font-weight:700;margin-top:7px;}
+/* The week's painting (PREG.sizeArt): beside the size line on Home, large in the size sheet, small in a tile and on her moments. */
+.week-hero .wh-row{display:flex;align-items:flex-end;gap:12px;margin-top:6px;}
+.week-hero .wh-row .wh-count{flex:1;min-width:0;margin-top:0;}
+.wh-fruit{width:64px;height:64px;flex:none;margin:-6px -2px -6px 0;}
+.fruit-big{width:148px;height:148px;display:block;margin:0 auto 12px;}
+.pc-fruit{width:34px;height:34px;display:block;}
+.moment-cap .mc-size img.mc-fruit{width:26px;height:26px;max-height:none;display:inline-block;object-fit:contain;background:none;vertical-align:-7px;margin-left:4px;}   /* beats .moment-card img, the photo rule */
+[data-theme="night"] .moment-card img.mc-fruit{outline:none;}
 .week-hero .wh-new{font-size:var(--fs-body);color:var(--preg-ink);font-weight:800;margin-top:9px;}
 .preg-bar{height:9px;border-radius:6px;background:var(--surface-2);overflow:hidden;margin-top:14px;}
 .preg-bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--preg),var(--pump));}
@@ -1862,7 +1962,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 <ul style="line-height:1.7;color:var(--ink)">
 <li><strong>One-thumb logging</strong> for feeds, sleep, nappies and pumping, even at 3am.</li>
 <li><strong>Your whole care circle</strong> sees the same log, live, with who-did-what attribution.</li>
-<li><strong>Vaccine schedule</strong> with due dates and reminders so you never miss a dose.</li>
+<li><strong>Vaccine schedule</strong> with due dates you can add to your phone's calendar.</li>
 <li><strong>Growth charts</strong> on WHO and CDC percentile curves.</li>
 <li><strong>Health hub</strong>: medicine reminders, gentle fever guidance and a one-tap doctor summary.</li>
 <li><strong>Keepsakes</strong>: monthly memory cards, milestones and a birth poster from your real moments.</li>
@@ -1972,7 +2072,8 @@ function rolloutOn(key){
 
    What it can change, and nothing else:
      pro.launch, pro.priceLine        the launch month and the price line the Pro sheet prints
-     pro.checkoutUrl, pro.portalUrl   flip the sheet from register to sell (https, known hosts only)
+     pro.checkoutUrl, pro.portalUrl   flip the sheet from register to sell (https, known hosts only), and
+                                      only once PRO_SELLING below is true in code; until then both are dropped
      pro.taste.<treat>                how many free tastes each Pro treat gives (0 to 20)
      rollout.<key>                    'native' | 'all' | 'off', overriding ROLLOUT above
      home.hide                        home widgets to leave out (a locked widget cannot be hidden)
@@ -1987,13 +2088,70 @@ function rolloutOn(key){
 const CONFIG_KEY = 'cubby-config-v1';
 const CONFIG_TEXT = /^[^<>"'`\\&\u0000-\u001f]{1,160}$/;
 const CONFIG_URL = /^https:\/\/([a-z0-9-]+\.)*(little-cubby\.com|workers\.dev|lemonsqueezy\.com)(\/[A-Za-z0-9._~\/-]*)?$/;
+/* Selling is switched on in CODE, never by config/app alone (CEO, 4 Dec 2026). It ships in the same release
+   as the billing Worker it calls, so a config document may word the Pro sheet but can never open a checkout
+   or a billing portal. While this is false, config/app's checkoutUrl and portalUrl are dropped by the
+   validator, and proCfg() reads both as empty, the compiled PRO_CFG values included. */
+const PRO_SELLING = false;
+/* Layer 2 (config.layout): words and one card, inside frames fixed in code. The Pro sheet keeps its
+   header, rows, price and buttons in that order; config may only replace the words in its slots. The
+   home card is one card in a slot the frame places after the alerts; config chooses its icon, words,
+   one action and who sees it. Every list below is closed, every string is plain text, and the
+   components escape what they print, so prose may carry the apostrophes and quotes real copy needs
+   (the layer 1 strings above are interpolated in more places and stay stricter). Anything that fails
+   is dropped and the compiled words render. docs/config-app.md is the operator's guide. */
+const LAYOUT_V = 1;
+const LAYOUT_TEXT = /^[^<>`\\\u0000-\u001f]+$/;
+// The Pro sheet's feature glyphs, by name: the five it draws today plus three the mockup offers.
+const LAYOUT_GLYPHS = {mic:'🎙️', report:'📄', frames:'🖼️', palette:'🎨', sparkle:'✨', star:'⭐', moon:'🌙', heart:'🤍'};
+const LAYOUT_CARD_ICONS = ['moon','star','heart','note','sun','bell','book'];   // keys of I
+const LAYOUT_TINTS = ['star','feed','sleep','pump','note','diaper','preg','med'];  // tokens with a -soft pair
+const LAYOUT_VIEWS = ['log','album','health'];
+const LAYOUT_SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+function cubbyLayoutClean(raw){
+  const obj=v=>v && typeof v==='object' && !Array.isArray(v);
+  if(!obj(raw) || raw.v!==LAYOUT_V) return null;
+  const txt=(v,max)=>typeof v==='string' && v.length<=max && LAYOUT_TEXT.test(v) && v.trim()===v;
+  const out={};
+  if(obj(raw.proSheet)){
+    const s=raw.proSheet, p={};
+    [['intro',320],['note',160],['register',40],['annual',60],['monthly',60],['checkoutNote',200]]
+      .forEach(([k,max])=>{ if(txt(s[k],max)) p[k]=s[k]; });
+    // All or nothing: half a feature list never renders. 1 to 6 rows, each a known glyph and two strings.
+    if(Array.isArray(s.features) && s.features.length>=1 && s.features.length<=6
+       && s.features.every(f=>obj(f) && Object.prototype.hasOwnProperty.call(LAYOUT_GLYPHS,f.icon) && txt(f.title,60) && txt(f.sub,200)))
+      p.features=s.features.map(f=>({icon:f.icon, title:f.title, sub:f.sub}));
+    if(Object.keys(p).length) out.proSheet=p;
+  }
+  if(obj(raw.homeCard)){
+    const c=raw.homeCard, day=/^\d{4}-\d{2}-\d{2}$/;
+    const argOk = c.action==='pro.open' ? c.arg===undefined
+      : c.action==='open.view' ? LAYOUT_VIEWS.indexOf(c.arg)>=0
+      : c.action==='open.read' ? (typeof c.arg==='string' && c.arg.length<=80 && LAYOUT_SLUG.test(c.arg)) : false;
+    const stagesOk = c.stages===undefined || (Array.isArray(c.stages) && c.stages.length>=1
+      && c.stages.every(x=>x==='baby'||x==='child') && new Set(c.stages).size===c.stages.length);
+    // All or nothing too: a card missing its words or its action is not shown at all.
+    if(typeof c.id==='string' && c.id.length<=40 && LAYOUT_SLUG.test(c.id)
+       && LAYOUT_CARD_ICONS.indexOf(c.icon)>=0 && LAYOUT_TINTS.indexOf(c.tint)>=0
+       && txt(c.title,60) && txt(c.body,200) && txt(c.button,32) && argOk && stagesOk
+       && (c.from===undefined || (typeof c.from==='string' && day.test(c.from)))
+       && (c.until===undefined || (typeof c.until==='string' && day.test(c.until)))){
+      out.homeCard={id:c.id, icon:c.icon, tint:c.tint, title:c.title, body:c.body, button:c.button, action:c.action};
+      if(c.arg!==undefined) out.homeCard.arg=c.arg;
+      if(c.stages) out.homeCard.stages=c.stages.slice();
+      if(c.from) out.homeCard.from=c.from;
+      if(c.until) out.homeCard.until=c.until;
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
 /* Every home widget config may refer to, by anchor, in default order. [id, locked]. A locked widget
    can be reordered inside its anchor but never hidden: due doses, fever, illness, vaccines, visits,
    pregnancy dates after the journey ended, and the consent banners. 'alerts' is itself one slot of
    'feed', so the alert pills move as a group unless their own anchor is reordered. */
 const HOME_WIDGETS = {
   top:    [['coach',0],['consent',1]],
-  feed:   [['away',0],['hero',0],['tips',0],['get-started',0],['guide',0],['teach',0],['nudge',0],['alerts',1],['ask',0],['good-read',0]],
+  feed:   [['away',0],['hero',0],['tips',0],['get-started',0],['guide',0],['teach',0],['nudge',0],['alerts',1],['server',0],['ask',0],['good-read',0]],
   alerts: [['dose',1],['vaccine',1],['illness',1],['fever',1],['visit',1],['month',0],['poster',0],['child',0],['preg-weeks',1],['install',0]]
 };
 function cubbyConfigClean(raw){
@@ -2002,7 +2160,7 @@ function cubbyConfigClean(raw){
   const obj=v=>v && typeof v==='object' && !Array.isArray(v);
   const pro=obj(raw.pro)?raw.pro:{};
   ['launch','priceLine'].forEach(k=>{ if(typeof pro[k]==='string' && CONFIG_TEXT.test(pro[k])) out.pro[k]=pro[k]; });
-  ['checkoutUrl','portalUrl'].forEach(k=>{ if(pro[k]==='' || (typeof pro[k]==='string' && CONFIG_URL.test(pro[k]))) out.pro[k]=pro[k]; });
+  if(PRO_SELLING) ['checkoutUrl','portalUrl'].forEach(k=>{ if(pro[k]==='' || (typeof pro[k]==='string' && CONFIG_URL.test(pro[k]))) out.pro[k]=pro[k]; });
   if(obj(pro.taste)) Object.keys(PRO_TASTE).forEach(k=>{
     const n=pro.taste[k]; if(Number.isInteger(n) && n>=0 && n<=20) out.pro.taste[k]=n; });
   if(obj(raw.rollout)) Object.keys(raw.rollout).slice(0,50).forEach(k=>{
@@ -2016,6 +2174,8 @@ function cubbyConfigClean(raw){
     const list=home.order[a]; if(!Array.isArray(list)) return;
     const seen=[]; list.forEach(id=>{ if(anchorOf[id]===a && seen.indexOf(id)<0) seen.push(id); });
     if(seen.length) out.home.order[a]=seen; });
+  const layout=cubbyLayoutClean(raw.layout);
+  if(layout) out.layout=layout;
   return out;
 }
 let CFG = cubbyConfigClean(null);
@@ -2029,15 +2189,24 @@ function cubbyApplyConfig(raw, fromCache){
 }
 window.cubbyApplyConfig = cubbyApplyConfig;
 function proLaunch(){ return ('launch' in CFG.pro) ? CFG.pro.launch : PRO_LAUNCH; }
-function proCfg(k){ return (k in CFG.pro) ? CFG.pro[k] : PRO_CFG[k]; }
+function proCfg(k){
+  if(!PRO_SELLING && (k==='checkoutUrl' || k==='portalUrl')) return '';   // selling is a code switch (see PRO_SELLING)
+  return (k in CFG.pro) ? CFG.pro[k] : PRO_CFG[k];
+}
 function proTasteMax(k){ return (k in CFG.pro.taste) ? CFG.pro.taste[k] : (PRO_TASTE[k]||0); }
 function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0; }
 /* An anchor's ids in display order: the configured ones first, in the configured order, then every
    other id in its default order, so a short list can never drop a widget. */
 function homeOrder(anchor){
   const ids=HOME_WIDGETS[anchor].map(w=>w[0]); const first=CFG.home.order[anchor]||[];
-  return first.concat(ids.filter(id=>first.indexOf(id)<0));
+  const order=first.concat(ids.filter(id=>first.indexOf(id)<0));
+  // The server card goes after the alerts whatever the order says: config never puts an offer above a due dose.
+  const s=order.indexOf('server');
+  if(s>=0 && s<order.indexOf('alerts')){ order.splice(s,1); order.splice(order.indexOf('alerts')+1,0,'server'); }
+  return order;
 }
+// A layer 2 surface's validated layout, or null: then the caller draws exactly what this file says.
+function layoutFor(k){ return (CFG.layout && CFG.layout[k]) || null; }
 
 const AVATAR_COLORS = ['#E29A3B','#5E6AA8','#56A08E','#C97FA0','#D2654E','#7B9E5B'];
 
@@ -2327,6 +2496,13 @@ function paintYield(){ return new Promise(r=>requestAnimationFrame(()=>setTimeou
 async function persist(){ await Store.save(state); try{ maybeSyncReminders(); }catch(e){} }
 
 /* ---------- Event creation ---------- */
+/* Every new entry carries who made it (widgets F7, "Last feed · Dad"). The signed-in uid, or no authorId key
+   at all: never 'local' (the rules refuse it, and myUid() says 'local' before auth restores); a stray 'local' is replaced. An author the
+   entry already has is kept. Never throws: a door that logs must not fail over a label. */
+function stampAuthor(ev){
+  try{ const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; if(u&&u.uid&&ev&&(!ev.authorId||ev.authorId==='local')) ev.authorId=u.uid; }catch(_){}
+  return ev;
+}
 function addEvent(ev){
   ev.id = uid();
   /* The active baby is the right default for every logging sheet, because a sheet is always open on
@@ -2335,6 +2511,7 @@ function addEvent(ev){
      stamping it with whoever was on screen puts a real medicine in the wrong baby's health record.
      So a caller may state the baby. Only the dose path does. */
   if(!ev.babyId) ev.babyId = state.activeBabyId;
+  stampAuthor(ev);
   state.events.push(ev);
   persist();
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry(ev.type,'logged'); }catch(_ut){}   // usage: the tool only (app/cubby-track.js)
@@ -2470,7 +2647,7 @@ function commitEvent(payload){
   _lastCommit={sig:sig, at:now()};
   armFirstEntryLine(payload&&payload.type, targets);   // before the push, while "is this the first" is still true
   const written=[];
-  targets.forEach(bid=>{ const ev=Object.assign({},payload); ev.id=uid(); ev.babyId=bid; state.events.push(ev); written.push(ev.id); });
+  targets.forEach(bid=>{ const ev=Object.assign({},payload); ev.id=uid(); ev.babyId=bid; stampAuthor(ev); state.events.push(ev); written.push(ev.id); });
   markUndo(written, payload&&payload.type);
   persist();
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry(payload&&payload.type,'logged'); }catch(_ut){}   // once per save, however many babies
@@ -2713,6 +2890,7 @@ function refreshTickTargets(){
 }
 
 function render(){
+  try{ if(obAwaitFirstLog) obFirstLogDone(); }catch(e){}   // the first-run log step carries on after any save (board 5A)
   // Scroll position: paintShell keeps the #scroll node alive, so the browser holds the offset for
   // us. Only a real rebuild (a different shell shape, or another screen having painted over #app)
   // needs it put back by hand. Reading and writing scrollTop on every render forced two extra
@@ -2852,12 +3030,17 @@ function _renderView(){
   // completely unreachable the instant welcomeBaby() set bornBabyId, while the birth screen was
   // telling her "your pregnancy is saved as part of their story" — true only in the sense that the
   // rows were still in the database. She could never look at it again.
+  /* Her quiet state comes BEFORE the pregnancy. A loss syncs as two writes: her lossHolding and the
+     journey's removal. When the first lands before the second, the pregnancy check below used to win
+     and a bereaved phone painted "You and baby, week 30 · about the size of a large carrot" until the
+     second arrived. Nothing on the holding screen starts a new journey, so this cannot hide one she
+     chose (tools/preg_fruit_check.js stages the race). */
+  if(state.babies.length===0 && myLossHolding()){ renderLossHolding(); return; }
   if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))){ renderPregShell(); return; }
   /* No passive clear. This used to read `if(myLossHolding() && state.babies.length) clearMyLossHolding()`,
      which meant a surviving twin silently ended the quiet state on the very next paint and dropped a
      bereaved mother onto "A fresh day with Aria 🌿". Quiet ends when she says so, never because the
      app noticed a baby. The takeover below is still gated on having none. */
-  if(state.babies.length===0 && myLossHolding()){ renderLossHolding(); return; }
   // A caregiver in a family that has no baby yet (expecting, or the pregnancy is owner-private and not
   // shared with them) must NOT see the owner's "Where are you on the journey?" stage picker — tapping
   // it would start a SECOND pregnancy inside the family they joined. Only owners set up a stage.
@@ -2897,7 +3080,7 @@ function _renderView(){
       <button class="nav-btn ${view==='home'?'active':''}" onclick="go('home')">${I.home}Home</button>
       <button class="nav-btn ${view==='log'?'active':''}" onclick="go('log')">${I.list}Log</button>
       <button class="nav-btn ${view==='album'?'active':''}" onclick="go('album')">${I.camera}Album</button>
-      <button class="nav-btn ${view==='health'?'active':''}" onclick="go('health')">${I.cross}Health</button>
+      <button class="nav-btn ${view==='health'?'active':''}" onclick="healthTab=null;go('health')">${I.cross}Health</button>
     </div></div>`);
   startTick();
   paintTimeline();      // the days live in the DOM, not in the shell string
@@ -3098,6 +3281,22 @@ const UI_ACTIONS={
   // The photo is chosen when the pill is drawn, as it always was, so the card she opens is the one offered.
   openMonthCard:(month,photoId)=>{ openMemoryCard(month,photoId); dismissTip('bday'+month); },
   openPosterOffer:()=>openPosterOffer(),
+  // 27 Nov 2026 UX review: visits, the Health hub, the first-run step and the Home prompts
+  openVisitDone:(g)=>openVisitDone(g),
+  markVisit:(g)=>markVisit(g),
+  healthRowGo:(k)=>healthRowGo(k),
+  obLogNappy:(k)=>obLogNappy(k),
+  pickColor:(c)=>pickColor(c),
+  promptAct:(id,a)=>promptAct(id,a),
+  setQuietHours:(on)=>setQuietHours(on),
+  setQuietAllow:(c,on)=>setQuietAllow(c,on),
+  setRemind:(c,on)=>setRemind(c,on),
+  setFeedMode:(m)=>setFeedMode(m),
+  setRemindGap:(c,m)=>setRemindGap(c,m),
+  openRemindCustom:(c)=>openRemindCustom(c),
+  stepRemindGap:(c,d)=>stepRemindGap(c,d),
+  addFeedTime:()=>addFeedTime(),
+  removeFeedTime:(t)=>removeFeedTime(t),
   dismissPosterOffer:()=>dismissPosterOffer(),
   ackChild:()=>ackChild(),
   openWeeksTakeBack:()=>openWeeksTakeBack(),
@@ -3133,6 +3332,9 @@ const UI_ACTIONS={
   shareGrowVideo:()=>shareGrowVideo(),
   saveGrowVideo:()=>saveGrowVideo(),
   retryGrowVideo:()=>retryGrowVideo(),
+  // The home server card (layer 2). Its action and argument come from config/app, so both are checked again.
+  serverCardGo:(action,arg)=>serverCardGo(action,arg),
+  serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ const c=layoutFor('homeCard'); if(c && c.id===id) serverCardTrack('dismissed',c.action); markSeen('card_'+id); render(); } },
 };
 /* Registered once, on the document, because paintShell replaces the pills on nearly every render and a
    listener on a pill would die with it. Synchronous, like the inline handler it replaces: gates read the
@@ -3194,7 +3396,8 @@ function alertPill(p){
                    the guide's where that has not loaded. The dot stops its own click, so tapping it
                    never fires the row.
      value         short text at the right edge (Appearance: Light, Night or System)
-     chev          the chevron, for a row that leads somewhere deeper */
+     chev          the chevron, for a row that leads somewhere deeper
+     seg           an On/Off switch at the right edge: [{label, on, act, args}], each a UI_ACTIONS name */
 function setItem(p){
   const dot=!p.teach?'':(window.CubbyTeachUI?CubbyTeachUI.dot(p.teach.id,p.teach.label)
     :((window.CubbyGuide&&CubbyGuide.info)?CubbyGuide.info(p.teach.guide):''));
@@ -3202,8 +3405,55 @@ function setItem(p){
       ${uiIco('si-ico',p,uiTok(p.tint))}
       <div class="si-body"><div class="a"${p.danger?' style="color:var(--danger-ink)"':''}>${uiTxt(p.title)}${dot}</div><div class="b">${uiTxt(p.sub)}</div></div>${p.value!=null?`
       <span style="font-weight:800;font-size:var(--fs-body);color:var(--ink-soft)">${uiTxt(p.value)}</span>`:''}${p.chev?`
-      <span class="chev">${I.chev}</span>`:''}
+      <span class="chev">${I.chev}</span>`:''}${p.seg?`
+      <div class="seg">${p.seg.map(b=>`<button class="${b.on?'on':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`).join('')}</div>`:''}
     </div>`;
+}
+
+/* The server card (layer 2): one card whose icon, words, single action and audience come from
+   config/app (layoutFor('homeCard')), drawn in the feed anchor, which homeOrder keeps after the
+   alerts. Off unless config names one. It never shows during loss holding or after a pregnancy loss,
+   because an offer is the wrong thing to meet there, and "Not now" is remembered per person (the seen
+   map is per uid), so one parent waving it away does not take it from the other. It is the existing
+   .coach card, so it looks like every other card that asks something of her. */
+function serverCard(){
+  const c=layoutFor('homeCard'); if(!c) return '';
+  if(c.action==='pro.open' && proHidden()) return '';   // iPhone 1.0: no Pro in the iPhone app
+  if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';
+  if(hasSeen('card_'+c.id)) return '';
+  if(c.stages && c.stages.indexOf(stageOf(activeBaby()))<0) return '';
+  const d=new Date(now()), today=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  if((c.from && today<c.from) || (c.until && today>c.until)) return '';
+  // Last, so a card that could not show anyway never spends the session's one mark.
+  if(window.CubbyTeach && !window.CubbyTeach.askMark('server:'+c.id)) return '';
+  if(!SERVER_CARD_SHOWN[c.id]){ SERVER_CARD_SHOWN[c.id]=1; serverCardTrack('shown',c.action); }   // once a visit, not once a render
+  return `<div class="coach"><div class="cm-ico" style="background:var(--${c.tint}-soft);color:var(--${c.tint})">${I[c.icon]}</div>
+    <div class="cm-body"><div class="cm-t">${uiTxt(c.title)}</div><div class="cm-s">${uiTxt(c.body)}</div>
+    <button class="btn-primary" style="margin-top:9px"${uiAct('serverCardGo',c.arg===undefined?[c.action]:[c.action,c.arg])}>${uiTxt(c.button)}</button></div>
+    <button class="cm-x"${uiAct('serverCardDismiss',[c.id])}>Not now</button></div>`;
+}
+/* home_card.prompted (.telemetry/tracking-plan.yaml, first-party, through cubbyTrack and its allowlist):
+   shown, tapped, dismissed, and which action the card offered. No card id: there is one card at a time,
+   so config/app's dates say which it was. Nothing during loss holding (the card never draws then, and
+   cubbyTrack refuses anything while she is held). */
+const SERVER_CARD_SHOWN = {};
+const SERVER_CARD_EVENT = { 'pro.open':'pro_open', 'open.view':'open_view', 'open.read':'open_read' };
+function serverCardTrack(outcome, action){
+  try{ if(window.cubbyTrack && Object.prototype.hasOwnProperty.call(SERVER_CARD_EVENT,action)) window.cubbyTrack('home_card.prompted',{outcome, action:SERVER_CARD_EVENT[action]}); }catch(e){}
+}
+/* Only the three actions a card may take, each with the argument it may carry. Whatever reaches here
+   is checked again, because a data-act button can be planted by anything else that draws markup. */
+function serverCardGo(action,arg){
+  if(action==='pro.open'){ serverCardTrack('tapped',action); openPro(undefined,undefined,'other'); return; }
+  if(action==='open.view'){ if(LAYOUT_VIEWS.indexOf(arg)>=0){ serverCardTrack('tapped',action); go(arg); } return; }
+  if(action==='open.read' && typeof arg==='string' && arg.length<=80 && LAYOUT_SLUG.test(arg)){
+    serverCardTrack('tapped',action);
+    const r=readBySlug(arg);
+    if(r && r.k && r.k.length>=2){ openReadCarousel(arg); return; }
+    // Not a quick read: the article itself, the way goodReadCard opens one (native-bridge takes target=_blank).
+    const a=document.createElement('a'); a.href=readUrl(arg); a.target='_blank'; a.rel='noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
 }
 
 /* ---------- HOME ---------- */
@@ -3363,9 +3613,10 @@ function renderGetStarted(){
      note below says this card was just rescued from, rebuilt on the other side of the function. One
      predicate cannot serve two subjects: haveLog is a fact about the family, haveMyLog about the
      reader, and only the joiner branch is asking about the reader.
-     An entry carrying no authorId counts as mine, which is the rule canEditEvent already uses. The
-     stamp is added by the sync layer at write time, so an offline nappy has no author on it at all,
-     and a strict equality check would leave a checklist permanently unfinished.
+     An entry carrying no authorId counts as mine, which is the rule canEditEvent already uses. Every
+     door stamps the signed-in uid when it writes (stampAuthor), but an entry made signed out, before auth
+     loaded, or by an older build has no author at all, and a strict equality check would leave a
+     checklist permanently unfinished.
      quickUid, not myUid: the Firebase chain is deferred, so myUid() is 'local' on the first paint
      and none of this person's own entries would match their own uid. It is also the identity the
      seen map is keyed by, so the two can never disagree about who is reading. */
@@ -3383,8 +3634,8 @@ function renderGetStarted(){
      second household, or a partner who leaves and later joins someone else's Cubby, arrives already
      retired and is never asked to log once.
      Only a STAMPED entry of their own writes it. The live read above deliberately counts an entry
-     with no authorId as mine, because the sync layer adds the stamp at write time and an offline
-     nappy has none, but that lenience is safe for a guess we make again on the next paint and
+     with no authorId as mine, because an entry made signed out, before auth loaded or by an older
+     build has none, but that lenience is safe for a guess we make again on the next paint and
      ruinous for a line on disk we never revisit. Every household older than that stamping line is
      full of unstamped entries the OWNER wrote, and one of them was enough to switch this card off
      for a joiner permanently, everywhere, before they had logged anything at all. A guess may not
@@ -4137,7 +4388,7 @@ function renderHome(){
       // schedule would then key every snooze and dismissal to '@0' and never quiet the pill; as a
       // string it survives, and both handlers already read +due.
       const dueArg = Number.isFinite(due) ? due : String(due);
-      al.dose += alertPill({edge:'med', icon:'pill', title:`${m.name||''} ${now()-due>60000?'overdue':'due'}`,
+      al.dose += alertPill({edge:'med', icon:'pill', title:`${m.name||''} due`,
         sub:`${who}${m.dose==null?'':m.dose} ${m.unit||''} · `, due,
         acts:[{label:'Log', act:'logDose', args:[m.id]},
               {label:'In 15 min', act:'snoozeMedAlert', args:[m.id,dueArg], kind:'soft'},
@@ -4146,7 +4397,7 @@ function renderHome(){
   });
   const odv=vaccineOverdue();
   if(odv){
-    al.vaccine += alertPill({edge:'sleep', icon:'syringe', title:'Vaccine overdue',
+    al.vaccine += alertPill({edge:'sleep', icon:'syringe', title:'A vaccine to catch up',
       sub:`${odv.name||''} · due ${fmtSince(odv._due)}`, acts:[{label:'Open', act:'openVaccines'}]});
   }
   const ill=activeIllness();
@@ -4272,12 +4523,38 @@ function renderHome(){
   w.tips = tipsBlock;
   w['get-started'] = gsCard;
   w.guide = guideCard;
-  w.teach = (gsCard || guideCard || homeHidden('teach')) ? '' : teachCue();
+  // Prompts wait for the Get started list and the one-time guide, exactly as earned teach cues do: the list
+  // already carries the invite, and the guide is her one orientation (app/log-guide.js homeCard).
+  const quiet = inQuietHours();   // her quiet hours: suggestions wait for the morning, nothing is spent
+  const promptCard = (quiet || gsCard || guideCard || homeHidden('teach')) ? '' : homePromptCard();
+  w.teach = promptCard || ((quiet || gsCard || guideCard || homeHidden('teach')) ? '' : teachCue());
   w.nudge = (gsCard || homeHidden('nudge')) ? '' : renderNudge();
+  w['good-read'] = homeHidden('good-read') ? '' : goodReadCard('baby');
+  /* One card at a time (board 6): the first of these that has something shows, the rest wait. A prompt or
+     an earned teach cue first, then the Get started list, then the gentle celebrations, then the rest. */
+  const homeWait={};
+  {
+    const gentle=['month','poster','child','install'];
+    let kept=null; const offered=[];
+    // true when this card must wait because an earlier one already has the place
+    const waits=(id,has)=>{ if(!has) return false; offered.push(id); if(kept) return true; kept=id; return false; };
+    if(waits(promptCard?'prompt':'teach', w.teach)) homeWait.teach=1;
+    if(waits('get-started', w['get-started'])) homeWait['get-started']=1;
+    gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });
+    if(waits('guide', w.guide)) homeWait.guide=1;
+    // The team's card (config/app layout.homeCard) ranks after Get started, the celebrations and the guide
+    // (20 Nov review: the January Pro card stacked under onboarding) and before the nudge, coach mark, tips
+    // and good read. serverCard() spends the session's one ask, so it is built only while nothing holds the
+    // place and never in quiet hours: a card that would wait never spends it.
+    w.server = (!kept && !quiet && !homeHidden('server')) ? serverCard() : '';
+    waits('server', w.server);
+    ['nudge','coach','tips','good-read'].forEach(id=>{ if(waits(id, w[id])) homeWait[id]=1; });
+    if(quiet){ if(kept){ ['teach','get-started','guide','server','nudge','coach','tips','good-read'].forEach(id=>{ homeWait[id]=1; }); gentle.forEach(id=>{ al[id]=''; }); } kept=null; }
+    window.__homeOneCard={offered:offered, kept:kept, quiet:quiet};   // read by test/home-one-card.test.js
+  }
   w.alerts = homeOrder('alerts').filter(id=>!homeHidden(id)).map(id=>al[id]).join('');
   w.ask = homeHidden('ask') ? '' : askBoxRow();
-  w['good-read'] = homeHidden('good-read') ? '' : goodReadCard('baby');
-  const slot = a => homeOrder(a).filter(id=>!homeHidden(id)).map(id=>w[id]).join('\n    ');
+  const slot = a => homeOrder(a).filter(id=>!homeHidden(id) && !homeWait[id]).map(id=>w[id]).join('\n    ');
 
   return `<div class="fade-in home-today">
     <div class="greeting">${greet}</div>
@@ -4857,7 +5134,8 @@ window.cubbyTeachCtx = function(){
        adding 'pregnancy' made it visible to everyone in the stage, including a shared partner, and
        its Try it button prints her cycle dates verbatim. Cycle details are the carrier's alone, so
        the flag carries both halves: she owns the record, and there is one. */
-    has: { pregBp: !!(state.pregnancy && (!state.pregnancy.bornBabyId || pregBpDoor())),
+    has: { pro: !proHidden(),   // iPhone 1.0: the Pro rows stay out of cues, the door and the library there
+           pregBp: !!(state.pregnancy && (!state.pregnancy.bornBabyId || pregBpDoor())),
            pregArchive: !!(typeof pregArchiveList==='function' && pregArchiveList().length),
            tryingRecord: !!(state.pregnancy && typeof tryingRecordCount==='function' && tryingRecordCount(state.pregnancy)
                             && typeof ttcReportMine==='function' && ttcReportMine(state.pregnancy)) },
@@ -4871,6 +5149,88 @@ function teachFire(name){ try{ if(window.CubbyTeach) window.CubbyTeach.fire(name
    to say one thing. Returns '' far more often than not, which is the point.
    The caller also holds it back while the home coach mark is still up, so a first-time parent never
    gets a mark and a cue stacked in the same paint. */
+/* ONE CARD AT A TIME, AND ONLY WHEN IT HELPS (27 Nov 2026 UX review, canvas boards 6 and 7A).
+   The teach ledger (app/teach.js) already rations its own cues, but five other Home surfaces did not share
+   that allowance, so the Home after a first log carried six suggestions at once. Now everything that
+   speaks first on Home is ranked and only the first one shows (homeOneCard, in renderHome). Live state is
+   never rationed: a dose due, an illness, a fever, an appointment, a nap running.
+
+   The contextual prompts below are the cues no ledger row covers, each tied to something her own data
+   just made true. One new prompt a day at most, nothing in loss holding, nothing while an illness runs or
+   on a fever day (health has the screen), and "Not now" twice means never again.
+   Quiet hours are the parent's own setting (Reminders, quietHoursBlock): during them no suggestion shows.
+   With quiet hours off, Home never rearranges itself by the clock (tools/night_home_check.js). */
+const PROMPT_IDS=['first_log_invite','first_nap','visit_passed','visit_week_ahead','solo_night_invite'];
+function promptKey(){ return 'cubby-prompts:'+quickUid(); }
+function promptLoad(){ try{ return JSON.parse(localStorage.getItem(promptKey())||'{}')||{}; }catch(e){ return {}; } }
+function promptSave(o){ try{ localStorage.setItem(promptKey(), JSON.stringify(o)); }catch(e){} }
+function promptOpen(r){ return !!r && !r.done && (r.no||0)<2 && !(r.snooze && now()<r.snooze); }
+function promptWants(id, b){
+  const evs=babyEvents(), care=evs.filter(e=>/^(feed|sleep|diaper|pump)$/.test(e.type));
+  // Solo only once the member list has loaded and includes her: a cold start must not invite a caregiver to invite.
+  const mem=(window.LL&&window.LL.members)||null;
+  const solo=!!(mem && mem[myUid()] && Object.keys(mem).length<=1);
+  const next=(b&&b.birth)?vxNextVisit(vxVisitGroups(vaccinePlan())):null;
+  const day=86400000;
+  if(id==='first_log_invite') return solo && care.length>=1;
+  if(id==='first_nap'){ const naps=evs.filter(e=>e.type==='sleep'&&e.end); return naps.length>=1 && naps.length<=2; }
+  if(id==='visit_passed') return !!next && next.months>0 && now()-next.due>=day && now()-next.due<=14*day;
+  if(id==='visit_week_ahead') return !!next && next.months>0 && next.due-now()>0 && next.due-now()<=7*day;
+  if(id==='solo_night_invite'){
+    const me=myUid();
+    const nights=care.filter(e=>(!e.authorId||e.authorId===me) && (()=>{ const h=new Date(e.time).getHours(); return h>=22||h<5; })()).length;
+    return solo && nights>=3;
+  }
+  return false;
+}
+function homePromptId(){
+  try{ if(myLossHolding()) return null; }catch(e){}
+  const b=activeBaby(); if(!b) return null;
+  if(activeIllness() || babyEvents().some(e=>e.type==='temperature' && now()-e.time<86400000 && isFever(e.temp,e.unit))) return null;
+  const o=promptLoad(), today=dayKey(now());
+  // A prompt already started today keeps its place; once it is answered, no other prompt starts today.
+  const started=PROMPT_IDS.find(id=>o[id] && o[id].day===today);
+  if(started) return (promptOpen(o[started]) && promptWants(started,b)) ? started : null;
+  const id=PROMPT_IDS.find(x=>promptOpen(o[x]||{}) && !(o[x]&&o[x].day) && promptWants(x,b))
+        || PROMPT_IDS.find(x=>o[x] && promptOpen(o[x]) && promptWants(x,b));
+  if(!id) return null;
+  o[id]=Object.assign(o[id]||{}, {day:today}); promptSave(o);
+  try{ if(window.cubbyTrack) window.cubbyTrack('prompt.shown',{prompt:id}); }catch(e){}
+  return id;
+}
+function homePromptCard(){
+  const id=homePromptId(); if(!id) return '';
+  const b=activeBaby()||{}, nm=escapeHtml(b.name||'your baby');
+  const next=(b.birth)?vxNextVisit(vxVisitGroups(vaccinePlan())):null;
+  const vt=next?escapeHtml(vxVisitTitle(next.group)):'';
+  const C={
+    first_log_invite:{art:'spot-art/invite_bears.webp', t:"That's the first one. Who's on the next?", s:'Invite your partner, a grandparent or the nanny. What they log shows up here with their name on it.', p:'Invite someone', n:'Not now'},
+    first_nap:{t:'Naps add up on their own', s:`Each sleep you log joins today's total for ${nm}, on every phone in your circle.`, p:"See today's sleep", n:'Got it'},
+    visit_passed:{t:`Back from the ${vt}?`, s:'Mark the whole visit in one tap, or fill it in from their vaccination card. You can change any dose after.', p:'Mark the visit done', q:'Fill in from their card', n:'Not yet'},
+    visit_week_ahead:{t:`${nm}'s ${vt} is coming up`, s:`Around ${next?vxShortDate(next.due):''}. Put it in your calendar and it will remind you two days before.`, p:'Put it in my calendar', n:'Not now'},
+    solo_night_invite:{art:'spot-art/invite_bears.webp', t:'Want someone to take the next one?', s:'They see the last feed the moment they open Cubby.', p:'Invite someone', n:'Not now'},
+  }[id];
+  return `<div class="card home-prompt" data-prompt="${id}">
+    ${C.art?`<img class="hp-art" src="${C.art}" alt="" width="72" height="72">`:''}
+    <div class="hp-body"><div class="hp-t">${C.t}</div><div class="hp-s">${C.s}</div>
+    <button class="btn-primary btn-calm"${uiAct('promptAct',[id,'primary'])}>${C.p}</button>
+    ${C.q?`<button class="btn-ghost"${uiAct('promptAct',[id,'secondary'])}>${C.q}</button>`:''}
+    <button class="btn-ghost"${uiAct('promptAct',[id,'not_now'])}>${C.n}</button></div></div>`;
+}
+function promptAct(id, action){
+  const o=promptLoad(); const r=o[id]=o[id]||{};
+  // "Got it" on the nap prompt is an answer, not a snooze.
+  if(action==='not_now' && id!=='first_nap'){ r.no=(r.no||0)+1; r.snooze=now()+3*86400000; } else { r.done=1; }
+  promptSave(o);
+  try{ if(window.cubbyTrack) window.cubbyTrack('prompt.acted',{prompt:id, action:action}); }catch(e){}
+  if(action==='not_now'){ render(); return; }
+  const b=activeBaby()||{}; const next=(b.birth)?vxNextVisit(vxVisitGroups(vaccinePlan())):null;
+  if(id==='first_log_invite'||id==='solo_night_invite'){ render(); if(window.openFamily) window.openFamily('invite','home'); return; }
+  if(id==='first_nap'){ go('log'); try{ setLogTab('stats'); }catch(e){} return; }
+  if(id==='visit_week_ahead'){ render(); exportVaccineSchedule(); return; }
+  if(id==='visit_passed'){ render(); if(action==='secondary' && window.CubbyVaxCard) CubbyVaxCard.open(); else if(next) openVisitDone(next.group); return; }
+  render();
+}
 function teachCue(){
   try{
     if(!window.CubbyTeachUI) return '';
@@ -4890,6 +5250,8 @@ function teachScan(){
     if(n>=10) teachFire('logs-10');
     if(n>=25) teachFire('logs-25');
     if(b&&b.birth) teachFire('birthday-set');
+    // the vaccine cue speaks a week before a visit, not on the day the birthday is typed (board 6)
+    if(b&&b.birth){ const nx=vxNextVisit(vxVisitGroups(vaccinePlan())); if(nx&&nx.months>0&&nx.due-now()<=7*86400000) teachFire('visit-due-7d'); }
     if((state.meds||[]).length) teachFire('med-added');
     if((state.photos||[]).length>=1) teachFire('first-photo');
     if((state.photos||[]).length>=3) teachFire('3-photos');
@@ -5221,8 +5583,14 @@ function tlGroupHtml(k,list){
   const sleepMs=list.filter(e=>e.type==='sleep'&&e.end).reduce((a,e)=>a+netSleepMs(e),0);
   const dia=list.filter(e=>e.type==='diaper').length;
   // data-day is the patch key: it lets a day that has not changed keep its nodes untouched.
+  /* A day that holds none of the three (a measurement, a photo, a temperature) is not a zero day: heading it
+     "0 feeds · 0m sleep · 0 nappies" reads as a neglected baby. It says how many entries it has instead.
+     A day with any of the three keeps the full line, zeros included, because there the zero means something. */
+  const sum = (feeds||sleepMs||dia)
+    ? `${feeds} feed${feeds===1?'':'s'} · ${sleepMs?fmtDur(sleepMs):'0m'} sleep · ${dia} ${dia===1?'nappy':'nappies'}`
+    : `${list.length} ${list.length===1?'entry':'entries'}`;
   let html=`<div class="day-group" data-day="${escapeHtml(String(k))}"><div class="day-head">${dayLabel(list[0].time)}
-      <span class="day-sum">${feeds} feed${feeds===1?'':'s'} · ${sleepMs?fmtDur(sleepMs):'0m'} sleep · ${dia} ${dia===1?'nappy':'nappies'}</span></div>`;
+      <span class="day-sum">${sum}</span></div>`;
   list.forEach(e=>html+=tlItem(e));
   return html+'</div>';
 }
@@ -5439,12 +5807,12 @@ function renderStats(){
     <div class="stat-tiles" id="avgTiles">
       <div class="stat-tile"><div class="n" style="color:var(--feed-ink)">${avgFeed}</div><div class="l">Avg feeds / day</div></div>
       <div class="stat-tile"><div class="n" style="color:var(--sleep-ink)">${avgSleep}h</div><div class="l">Avg sleep / day</div></div>
-      <div class="stat-tile"><div class="n" style="color:var(--diaper-ink)">${avgDia}</div><div class="l">Avg diapers / day</div></div>
+      <div class="stat-tile"><div class="n" style="color:var(--diaper-ink)">${avgDia}</div><div class="l">Avg nappies / day</div></div>
     </div>
     ${avgNote}
     ${barCard('Feeds','Last 7 days',feedData,labels,'feed','')}
     ${barCard('Sleep','Hours per day',sleepData,labels,'sleep','h')}
-    ${barCard('Diapers','Last 7 days',diaperData,labels,'diaper','')}
+    ${barCard('Nappies','Last 7 days',diaperData,labels,'diaper','')}
     ${pumpStatCard(evs)}
     ${renderGrowthSection()}
   </div>`;
@@ -5675,7 +6043,14 @@ function openSheet(html,accent){
   refreshTickTargets();   // a sheet can hold a running timer, and the tick works off this list now
 }
 function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; refreshTickTargets(); }
-function closeSheet(){ var _no=__confirmNo; __confirmNo=null; if(_no) setTimeout(function(){ _no('dismiss'); },50); _sheetStack=[]; var s=document.getElementById('sheet'); if(s){ s.style.transition=''; s.style.transform=''; s.style.zIndex=''; } var sc=document.getElementById('scrim'); if(sc){ sc.classList.remove('show'); sc.style.zIndex=''; } if(s)s.classList.remove('show'); refreshTickTargets(); }
+/* The first-run step opened Feed or Sleep and she closed it without logging: carry the wizard on now (who she
+   is, then the invite), rather than leaving it to pop up over whatever she logs next. A save also closes the
+   sheet, but render() has already cleared the flag by the time this looks. */
+function obSheetClosed(){
+  if(!obAwaitFirstLog) return;
+  setTimeout(()=>{ if(obAwaitFirstLog && !document.querySelector('#sheet.show')){ obAwaitFirstLog=false; obAfterFirstLog(); } },700);
+}
+function closeSheet(){ try{ obSheetClosed(); }catch(e){} var _no=__confirmNo; __confirmNo=null; if(_no) setTimeout(function(){ _no('dismiss'); },50); _sheetStack=[]; var s=document.getElementById('sheet'); if(s){ s.style.transition=''; s.style.transform=''; s.style.zIndex=''; } var sc=document.getElementById('scrim'); if(sc){ sc.classList.remove('show'); sc.style.zIndex=''; } if(s)s.classList.remove('show'); refreshTickTargets(); }
 /* One calm confirm sheet, reused everywhere instead of the native window.confirm (which is jarring
    and off-brand). Stands alone (closes any trigger sheet first, so no stray back button). */
 var __confirmCb=null, __confirmNo=null;
@@ -5921,7 +6296,7 @@ function stopFeed(babyId){
   if(dur > FEED_MAX_MS){ openFeedCorrect(babyId); return; }
   const _fid=uid();
   armFirstEntryLine('feed',[babyId]);     // this door pushes straight to state.events, so it arms its own
-  state.events.push({id:_fid,babyId,type:'feed',method:'breast',side:t.side,time:t.start,dur});
+  state.events.push(stampAuthor({id:_fid,babyId,type:'feed',method:'breast',side:t.side,time:t.start,dur}));
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry('feed','logged'); }catch(_ut){}
   delete tt.feed; persist(); render(); loggedToast('Feed logged · '+fmtDur(dur), [_fid], 'feed');
 }
@@ -5998,7 +6373,7 @@ function saveFeedCorrect(babyId){
   if(end>now()){ toast('That is in the future'); return; }
   const _fid=uid();
   armFirstEntryLine('feed',[babyId]);     // the correction path is still somebody's first feed
-  state.events.push({id:_fid,babyId,type:'feed',method:'breast',side:t.side,time:t.start,dur:end-t.start});
+  state.events.push(stampAuthor({id:_fid,babyId,type:'feed',method:'breast',side:t.side,time:t.start,dur:end-t.start}));
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry('feed','logged'); }catch(_ut){}
   delete tt.feed; persist(); closeSheet(); render(); toast('Feed logged · '+fmtDur(end-t.start));
 }
@@ -6247,7 +6622,7 @@ function renderSleepSheet(){
     </div>
     <button class="btn-ghost" onclick="openPastSleep(true)">Log a nap that finished earlier</button>`,'sleep');
 }
-function startSleep(){ const targets=targetsResolved(); targets.forEach(bid=>{ timersFor(bid).sleep={start:now()}; }); persist(); closeSheet(); go('home'); toast(targets.length>1?'Sleep timers started · sweet dreams':'Sleep timer started · sweet dreams'); }
+function startSleep(){ const targets=targetsResolved(); targets.forEach(bid=>{ timersFor(bid).sleep={start:now()}; }); persist(); closeSheet(); go('home'); toast(targets.length>1?'Sleep timers started · sweet dreams':'Sleep timer started · sweet dreams');  obFirstLogDone(); }
 function openSleepOngoing(){
   logTimes={ when: now()-1800000, end: now() }; // default: fell asleep 30 min ago
   openSheet(`<h2>Already napping</h2><div class="sub">When did they fall asleep? We'll keep a live timer running until they wake.</div>
@@ -6270,7 +6645,7 @@ function stopSleep(babyId){
   if(end-t.start > SLEEP_MAX_MS){ openSleepCorrect(babyId); return; }
   const _sid=uid();
   armFirstEntryLine('sleep',[babyId]);    // same: the timer stops bypass commitEvent entirely
-  state.events.push({id:_sid,babyId,type:'sleep',time:t.start,end});
+  state.events.push(stampAuthor({id:_sid,babyId,type:'sleep',time:t.start,end}));
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry('sleep','logged'); }catch(_ut){}
   delete tt.sleep; persist();
   wwNotYetArm(babyId,_sid);   // Stop is on every tab; hold the promise until she is next on home
@@ -6315,7 +6690,7 @@ function saveSleepCorrect(babyId){
   if(!(end>t.start)){ toast('That is before they fell asleep'); return; }
   if(end>now()){ toast('That is in the future'); return; }
   armFirstEntryLine('sleep',[babyId]);    // and so is the nap somebody forgot to stop
-  state.events.push({id:uid(),babyId,type:'sleep',time:t.start,end});
+  state.events.push(stampAuthor({id:uid(),babyId,type:'sleep',time:t.start,end}));
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry('sleep','logged'); }catch(_ut){}
   delete tt.sleep; persist(); closeSheet(); render(); toast('Nap logged · '+fmtDur(end-t.start));
 }
@@ -6951,6 +7326,11 @@ function openAddBaby(opts){
   /* "Just a name to get started" was not true: saveBaby blocks on the birthday too, so the very
      first form in the product promised one field and then refused on a second. Say what is actually
      needed. Everything below the birthday genuinely is optional, and stays optional. */
+  /* FIRST LOG IN UNDER A MINUTE (27 Nov 2026 UX review, canvas board 5A). On the first run the sheet
+     asks only what the first log needs: a name and when they were born, as three taps rather than a date
+     picker. Colour, sex and birth weight fold under "More details"; the country is one line with a
+     Change. Every field is still here, and "Add another little one" keeps the full form. */
+  if(addBabyCtx.onboarding) return openAddBabyFirstRun();
   openSheet(`<h2>Add a baby</h2><div class="sub">Their name and birthday is all it takes for their vaccine plan to be waiting for you, on your country's schedule. You can add another little one any time.</div>
     <div class="avatar-pick" id="apick">${AVATAR_COLORS.map(c=>`<div class="ap ${c===newBabyColor?'sel':''}" data-c="${c}" style="background:${c}" onclick="pickColor('${hArg(c)}')"></div>`).join('')}</div>
     <div class="field"><label>Name</label><input id="bName" placeholder="Baby's name" autofocus></div>
@@ -6959,6 +7339,36 @@ function openAddBaby(opts){
     <div class="field"><label>Sex (optional, for growth charts)</label>${sexSegHtml('bSex','')}</div>
     ${birthWeightHtml('bWt','bWtU')}
     <button class="btn-primary" onclick="saveBaby()">Add baby</button>`,'diaper');
+}
+function openAddBabyFirstRun(){
+  const cc=(state.pregnancy&&state.pregnancy.country)||detectCountry();
+  openSheet(`<h2>Who are we looking after?</h2>
+    <div class="field"><label for="bName">Their name</label><input id="bName" placeholder="Baby's name" autofocus></div>
+    <div class="field"><label>Born</label>
+      <div class="unit-toggle ob-born" role="group" aria-label="Born">
+        <button type="button" data-born="0" onclick="obBorn(0,this)">Today</button>
+        <button type="button" data-born="1" onclick="obBorn(1,this)">Yesterday</button>
+        <button type="button" data-born="x" onclick="obBorn('x',this)">Earlier</button>
+      </div>
+      <div class="ob-born-pick" hidden>${datePicker('bDate',addBabyCtx.birth,{max:now(),empty:true})}</div>
+    </div>
+    <div class="csub ob-country">Their vaccine plan follows the ${escapeHtml(vaxCountryName(cc))} schedule. <span class="link-inline" onclick="this.parentElement.hidden=true;document.querySelector('.ob-country-pick').hidden=false">Change</span></div>
+    <div class="field ob-country-pick" hidden><label>Country (sets the vaccine schedule, editable anytime)</label>${searchPickerHtml('bCountry', vaxCountryList(), cc, 'Search your country')}</div>
+    <details class="ob-more"><summary>More details, optional</summary>
+      <div class="avatar-pick" id="apick">${AVATAR_COLORS.map(c=>`<div class="ap ${c===newBabyColor?'sel':''}" data-c="${c}" style="background:${c}" ${uiAct('pickColor',[c])}></div>`).join('')}</div>
+      <div class="field"><label>Sex (optional, for growth charts)</label>${sexSegHtml('bSex','')}</div>
+      ${birthWeightHtml('bWt','bWtU')}
+    </details>
+    <button class="btn-primary" onclick="saveBaby()">Continue</button>`,'diaper');
+}
+function obBorn(k,btn){
+  document.querySelectorAll('.ob-born button').forEach(b=>b.classList.toggle('on',b===btn));
+  const pick=document.querySelector('.ob-born-pick');
+  if(k==='x'){ if(pick) pick.hidden=false; return; }
+  if(pick) pick.hidden=true;
+  const d=new Date(now()-k*86400000);
+  const v=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const el=$('#bDate'); if(el) el.value=v;
 }
 function pickColor(c){
   newBabyColor=c;
@@ -6990,10 +7400,9 @@ function saveBaby(){
   closeSheet(); go('home');
   if(onb){
     cubbyStep('onboarding.step_reached',{step:'details_entered', stage:'baby'});
-    // New-owner wizard: now that the baby exists, collect identity (so "relationship to baby" makes
-    // sense), then offer the invite. Returning/secondary adds skip straight to the invite.
-    if(window.LL && window.LL.needsIdentity && typeof window.LL.collectIdentity==='function'){ window.LL.collectIdentity('baby', openOnboardInvite); }
-    else { openOnboardInvite(); }
+    // The first log comes straight after the name, before anything else is asked (board 5A). Who she is
+    // to the baby and the invite follow it, in obAfterFirstLog.
+    openFirstLogStep();
   } else { toast('Welcome, '+name+'!'); }
 }
 /* The post-setup hub: affirm they're set up, offer the activation (invite), and quietly make it
@@ -7036,6 +7445,29 @@ function openOnboardInvite(){
      counts every distinct due age including the ones already behind her, and two numbers that
      disagree that close together read as a bug. */
   const vaxN=vaxCalendarCount(activeBaby());
+  /* INVITE FIRST, ONCE THERE IS SOMETHING TO SHARE (27 Nov 2026 UX review, canvas board 4A). The log-first
+     layout below exists because the invite used to be asked before she had any reason to believe the log
+     was worth sharing. The first run now logs before this sheet (openFirstLogStep), so when an entry exists
+     the invite leads: one primary action, "Maybe later", and everything else folded under one line. */
+  const logged=babyEvents().some(e=>/^(feed|sleep|diaper|pump)$/.test(e.type));
+  if(logged){
+    openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">You're set up. Invite whoever else has ${n>1?'them':'your little one'}, your partner, a grandparent or the nanny, and what they log shows up on your screen with their name on it.</div>
+    <div class="preg-card"><div class="pc-ico" style="background:var(--feed-soft)">👨‍👩‍👧</div><div><div class="pc-t">Nobody has to remember it for you</div><div class="pc-b">Feeds, sleep and nappies with their names on them, waiting when you get in. Tap it for the whole day.</div></div></div>
+    ${vaxProofLine()?`<div class="sub" style="margin-top:12px;text-align:left">💉 ${vaxProofLine()}</div>`:''}
+    <img class="ob-invite-art" src="spot-art/invite_bears.webp" alt="" width="112" height="112">
+    <button class="btn-primary" style="background:var(--feed);--accent-ink:var(--on-feed,var(--on-accent));margin-top:14px" onclick="window.openFamily&&window.openFamily('invite','onboarding')">Invite someone</button>
+    ${/* The second beat stays a beat: what she gets back, straight under the ask, not folded away. */''}
+    ${posterOfferRow()}
+    <button class="btn-ghost" onclick="closeSheet()">Maybe later</button>
+    <details class="ob-more ob-setup"><summary>More you can set up</summary>
+    ${vaxProofLine()?`<button class="btn-ghost" onclick="closeSheet();healthTab='vaccines';go('health')">💉 See their vaccine plan</button>`:''}
+    ${vaxN?`<button class="btn-ghost" onclick="exportVaccineSchedule()">${vaxCalendarLabel(vaxN)}</button>`:''}
+    <button class="btn-ghost" onclick="openAddBaby({onboarding:true,birth:lastBabyBirth})">＋ Add another little one</button>
+    ${(typeof canShowInstall==='function'&&canShowInstall())?`<div class="sub" style="margin-top:14px;font-size:var(--fs-small)">Use Cubby right here, or add it to your home screen to open it like an app, one tap away.</div><button class="btn-ghost" onclick="addToHomeScreen('obInstallMsg')">Add Cubby to your home screen</button><div id="obInstallMsg" class="sub" style="display:none;text-align:left"></div>`:''}
+    <button class="btn-ghost" onclick="closeSheet();window.cubbyOpenGuide&&cubbyOpenGuide()">Show me what to log</button>
+    </details>`,'feed');
+    return;
+  }
   openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">You're set up. Invite whoever else has ${n>1?'them':'your little one'}, your partner, a grandparent or the nanny, and what they log shows up on your screen with their name on it.</div>
     <div class="preg-card"><div class="pc-ico" style="background:var(--feed-soft)">👨‍👩‍👧</div><div><div class="pc-t">Nobody has to remember it for you</div><div class="pc-b">Feeds, sleep and nappies with their names on them, waiting when you get in. Tap it for the whole day.</div></div></div>
     ${vaxProofLine()?`<div class="sub" style="margin-top:12px;text-align:left">💉 ${vaxProofLine()}</div>`:''}
@@ -7116,6 +7548,52 @@ window.cubbyAppOpened=cubbyAppOpened;
    it. Anyone can mark their own device: the only effect is that it stops being counted. */
 try{ const iq=new URLSearchParams(location.search).get('internal');
   if(iq==='1') localStorage.setItem('cubby-internal','1'); else if(iq==='0') localStorage.removeItem('cubby-internal'); }catch(e){}
+/* "What just happened?" The last thing the baby did, in two taps, the moment the baby exists. A nappy logs
+   in place; a feed and a sleep open their usual sheets. Whatever she logs, or "Nothing yet", the wizard
+   then continues with who she is to the baby and the invite (obAfterFirstLog). */
+let obAwaitFirstLog=false;
+function openFirstLogStep(){
+  cubbyStep('onboarding.step_reached',{step:'first_log_offered', stage:'baby'});
+  const b=activeBaby()||{};
+  openSheet(`<h2>What just happened?</h2><div class="sub">Log the last thing ${escapeHtml(b.name||'your baby')} did. It takes two taps, and it starts the day everyone sees.</div>
+    <div class="fl-tiles">
+      <button type="button" class="fl-tile" onclick="obFirstLog('feed')"><span class="fl-ico" style="background:var(--feed-soft);color:var(--feed)">${I.bottle||I.feed}</span><b>Feed</b><span>Breast, bottle, solids</span></button>
+      <button type="button" class="fl-tile" onclick="obFirstLog('sleep')"><span class="fl-ico" style="background:var(--sleep-soft);color:var(--sleep)">${I.moon||I.sleep}</span><b>Sleep</b><span>Asleep now, or a nap</span></button>
+      <button type="button" class="fl-tile" onclick="obFirstLog('diaper')"><span class="fl-ico" style="background:var(--diaper-soft);color:var(--diaper)">${I.diaper}</span><b>Nappy</b><span>Wet, dirty, both</span></button>
+      <button type="button" class="fl-tile fl-none" onclick="obFirstLog('none')"><b>Nothing yet</b><span>Have a look around first</span></button>
+    </div>
+    <div id="flMore"></div>`,'feed');
+}
+function obFirstLog(k){
+  if(k==='diaper'){
+    const m=$('#flMore'); if(!m) return;
+    m.innerHTML=`<div class="unit-toggle fl-kind">${[['wet','Wet'],['dirty','Dirty'],['both','Both']].map(o=>`<button type="button"${uiAct('obLogNappy',[o[0]])}>${o[1]}</button>`).join('')}</div>
+      <div class="csub" style="text-align:center;margin-top:8px">Just now. You can change the time after.</div>`;
+    return;
+  }
+  if(k==='none'){ closeSheet(); obAfterFirstLog(); return; }
+  obAwaitFirstLog=true; closeSheet();
+  if(k==='feed') openFeed(); else openSleep();
+}
+function obLogNappy(kind){
+  addEvent({type:'diaper',kind:kind,time:now()});
+  closeSheet(); render(); toast('Nappy logged');
+  obAfterFirstLog();
+}
+/* A feed or a sleep logged from the step, or a timer started from it, carries the wizard on. Checked from
+   render(), because the logging sheets write their entries several ways (addEvent, commitEvent, a timer)
+   and every one of them re-renders; persist() is replaced by store-firebase.js, so it is not a safe hook. */
+function obFirstLogDone(){
+  if(!obAwaitFirstLog) return;
+  const b=activeBaby(); if(!b) return;
+  const t=timersFor(b.id)||{};
+  if(!(babyEvents().some(e=>/^(feed|sleep|diaper|pump)$/.test(e.type)) || t.sleep || t.feed)) return;
+  obAwaitFirstLog=false; setTimeout(obAfterFirstLog,650);
+}
+function obAfterFirstLog(){
+  if(window.LL && window.LL.needsIdentity && typeof window.LL.collectIdentity==='function'){ window.LL.collectIdentity('baby', openOnboardInvite); }
+  else { openOnboardInvite(); }
+}
 function obStage(kind){
   obFunnel=true;
   cubbyStep('onboarding.step_reached',{step:'stage_chosen', stage:kind==='expecting'?'pregnancy':(kind==='planning'?'trying':'baby')});
@@ -7274,17 +7752,35 @@ function babyIdentity(b,opts){
    keepsake studio, watermark-free shares, and the doctor PDF report.
    ============================================================ */
 const PRO_CFG = {
-  // Set these after deploying workers/pro-billing (see its README), then this
-  // sheet sells; while empty, the sheet falls back to the waitlist.
+  // Set these after deploying workers/pro-billing (see its README) AND switching PRO_SELLING on in the
+  // same release; until both, the sheet falls back to the waitlist.
   checkoutUrl: '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/checkout'
   portalUrl:   '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/portal'
   priceLine:   'Cubby Pro · $9/month, or $90/year (save 17%) · 7-day free trial'
 };
 /* Pre-launch: payments aren't open yet, so the Pro sheet collects registrations
    and shows the target launch window. Change this one string when the date moves;
-   set PRO_CFG.checkoutUrl (see workers/pro-billing) to flip the sheet to selling. */
+   PRO_SELLING plus a checkoutUrl (see workers/pro-billing) flip the sheet to selling. */
 const PRO_LAUNCH = 'January 2027';
+/* The Pro sheet's feature rows as the app ships them. config/app (layout.proSheet.features) may
+   replace the whole list, never part of it. Glyphs are named; LAYOUT_GLYPHS draws them. */
+const PRO_FEATURES = [
+  {icon:'mic', title:'Voice logging & notes', sub:'Just say it, "fed her 120ml" or a quick note for the circle, and Cubby writes the entry for you. Hands-free for the arms-full, 3am moments.'},
+  {icon:'report', title:'Doctor visit report (PDF)', sub:'A clean summary to bring to every appointment: recent days, growth, vaccines, medicines, and your pregnancy health log.'},
+  {icon:'frames', title:'Then & Now + watermark-free', sub:'Side-by-side keepsakes, and your shares without the "made with Cubby" mark.'},
+  {icon:'palette', title:'The full keepsake studio', sub:'Every template, font and palette, portrait and story formats, the whole sticker set.'},
+  {icon:'sparkle', title:'Auto-enhance & background cutout', sub:'One-tap polish and sticker-style cutouts, all on your device.'}
+];
+/* iPhone 1.0 (founder, 4 Dec 2026): Pro goes on sale after the user beta, so inside the iPhone app every
+   extra is free and nothing mentions Pro: no Pro sheet, no price, no lock, no taster count, no Cubby mark
+   on shares (App Store 3.1.1 can't bite what isn't offered). isPro() is the one place features ask, so it
+   answers yes there, and proHidden() hides what sells or manages Pro: the sheet, the Settings row, a home
+   card that opens Pro, and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
+   billing Worker's entitlement) is untouched, and nothing reports isPro() as a payment. */
+function isIOSApp(){ try{ const C=window.Capacitor; return !!(C && typeof C.isNativePlatform==='function' && C.isNativePlatform() && typeof C.getPlatform==='function' && C.getPlatform()==='ios'); }catch(e){ return false; } }
+function proHidden(){ return isIOSApp(); }
 function isPro(){
+  if(proHidden()) return true;   // iPhone 1.0: every extra is free in the iPhone app
   try{ if(localStorage.getItem('cubby-pro-dev')==='1') return true; }catch(e){}
   const p = window.LL && window.LL.pro;
   if(!p || !p.active) return false;
@@ -7309,17 +7805,25 @@ function useTaste(k,featureName){
 function refundTaste(k){ if(isPro())return; try{ const t=state.settings.proTaste; if(t&&t[k]>0){ t[k]--; persist(); } }catch(e){} }
 function proTag(k){ return isPro()?'':(tasteLeft(k)>0?` · ${tasteLeft(k)} free`:' · Pro ✨'); }
 function openPro(lockedFeature, tastedOut, entry){
+  if(proHidden()) return;   // iPhone 1.0: no Pro sheet in the iPhone app (see isIOSApp)
   /* 'rerender' is the sheet redrawing itself (after registering, or when checkout is not open yet),
      which is not a second view and must not be counted as one. */
   if(entry!=='rerender') cubbyStep('pro.sheet_viewed',{stage:funnelStage(), entry_point:lockedFeature?'feature_gate':(entry||'other')});
-  const feats=[
-    ['🎙️','Voice logging & notes','Just say it, "fed her 120ml" or a quick note for the circle, and Cubby writes the entry for you. Hands-free for the arms-full, 3am moments.'],
-    ['📄','Doctor visit report (PDF)','A clean summary to bring to every appointment: recent days, growth, vaccines, medicines, and your pregnancy health log.'],
-    ['🖼️','Then & Now + watermark-free','Side-by-side keepsakes, and your shares without the "made with Cubby" mark.'],
-    ['🎨','The full keepsake studio','Every template, font and palette, portrait and story formats, the whole sticker set.'],
-    ['✨','Auto-enhance & background cutout','One-tap polish and sticker-style cutouts, all on your device.']
-  ].map(f=>`<div class="pro-feat"><span class="pf-ico">${f[0]}</span><div><div class="pf-t">${f[1]}</div><div class="pf-s">${f[2]}</div></div></div>`).join('');
-  const canBuy = !!proCfg('checkoutUrl');
+  /* The frame is fixed here: header, rows, price, buttons, always in this order. config/app may only
+     replace the words in its slots (layoutFor('proSheet'), layer 2); every slot it leaves out, or
+     fails, prints exactly the words below. */
+  const L=layoutFor('proSheet')||{};
+  const feats=(L.features||PRO_FEATURES).map(f=>`<div class="pro-feat"><span class="pf-ico">${LAYOUT_GLYPHS[f.icon]}</span><div><div class="pf-t">${uiTxt(f.title)}</div><div class="pf-s">${uiTxt(f.sub)}</div></div></div>`).join('');
+  /* Apple 3.1.1: unlocking a feature inside the iPhone app has to go through In-App Purchase, and
+     there is none, so the app never offers the web checkout; it keeps the register path. Nothing
+     changes today, while checkoutUrl is empty; it stops a link to an outside checkout reaching the
+     app the day config switches selling on. */
+  const canBuy = !!proCfg('checkoutUrl') && !isNativeApp();
+  /* Once selling is open on the web, the app says so plainly, with no button and no link (the founder's
+     choice, 28 Nov 2026): the waitlist words ("arrives in January", "we'll email you the moment it
+     opens") would no longer be true. These words are compiled, not a layout slot, on purpose: plain text
+     from config/app could name an outside checkout inside the app, which 3.1.1 rules out. */
+  const sellingElsewhere = !!proCfg('checkoutUrl') && isNativeApp();
   const joined = (()=>{ try{ return localStorage.getItem('cubby-pro-waitlist')==='1'; }catch(e){ return false; } })();
   if(isPro()){
     const p=window.LL&&window.LL.pro||{};
@@ -7330,16 +7834,18 @@ function openPro(lockedFeature, tastedOut, entry){
     return;
   }
   openSheet(`<h2>Cubby Pro ✨</h2>
-    <div class="sub">${lockedFeature?(tastedOut?`You've enjoyed your free tastes of <b>${escapeHtml(lockedFeature)}</b>. `:`<b>${escapeHtml(lockedFeature)}</b> is a Pro treat. `):''}The essentials, your data and your privacy stay free, always. Pro brings hands-free voice logging, a doctor-ready summary for every visit, and the keepsake studio.</div>
+    <div class="sub">${lockedFeature?(tastedOut?`You've enjoyed your free tastes of <b>${escapeHtml(lockedFeature)}</b>. `:`<b>${escapeHtml(lockedFeature)}</b> is a Pro treat. `):''}${uiTxt(L.intro||'The essentials, your data and your privacy stay free, always. Pro brings hands-free voice logging, a doctor-ready summary for every visit, and the keepsake studio.')}</div>
     <div class="pro-list">${feats}</div>
-    <div class="csub" style="text-align:center;margin:2px 0 10px">Every treat comes with a free taste or two, so try before you decide</div>
+    <div class="csub" style="text-align:center;margin:2px 0 10px">${uiTxt(L.note||'Every treat comes with a free taste or two, so try before you decide')}</div>
     ${canBuy
-      ? `<button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="startProCheckout('annual')">Start 7-day free trial · $90 a year</button>
-         <button class="btn-ghost" onclick="startProCheckout('monthly')">Or pay $9 a month</button>
-         <div class="csub" style="text-align:center;margin-top:8px">Cancel anytime in the trial and pay nothing. One plan covers your whole family.</div>`
+      ? `<button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="startProCheckout('annual')">${uiTxt(L.annual||'Start 7-day free trial · $90 a year')}</button>
+         <button class="btn-ghost" onclick="startProCheckout('monthly')">${uiTxt(L.monthly||'Or pay $9 a month')}</button>
+         <div class="csub" style="text-align:center;margin-top:8px">${uiTxt(L.checkoutNote||'Cancel anytime in the trial and pay nothing. One plan covers your whole family.')}</div>`
+      : sellingElsewhere
+      ? `<div class="sub pro-here" style="text-align:center;margin-top:4px">Cubby Pro is here. It isn't sold inside the app yet, and everything you use today stays free.</div>`
       : (joined
         ? `<div class="pro-joined">✅ You're registered for Pro. We'll email you the moment it opens, ${escapeHtml(proLaunch())}</div>`
-        : `<button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="joinProWaitlist()">Register for Pro</button>
+        : `<button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="joinProWaitlist()">${uiTxt(L.register||'Register for Pro')}</button>
            <div class="csub" style="text-align:center;margin-top:8px">Cubby Pro arrives ${escapeHtml(proLaunch())}. Register now to claim your 7-day free trial at launch, ${escapeHtml(proCfg('priceLine'))}. No charge today.</div>`)}`,'star');
 }
 /* `plan` is required: the billing Worker picks the variant with
@@ -7348,7 +7854,8 @@ function openPro(lockedFeature, tastedOut, entry){
 async function startProCheckout(plan){
   const hid = window.LL && window.LL.householdId;
   if(!hid){ toast('Sign in first'); return; }
-  if(!proCfg('checkoutUrl')){ openPro(undefined,undefined,'rerender'); return; }
+  // The same rule as canBuy in openPro, held here too because a deep link can call this directly.
+  if(!proCfg('checkoutUrl') || isNativeApp()){ openPro(undefined,undefined,'rerender'); return; }
   showLoader(['Opening secure checkout']);
   try{
     const r = await fetch(proCfg('checkoutUrl'), { method:'POST', headers:{'content-type':'application/json'},
@@ -7359,6 +7866,7 @@ async function startProCheckout(plan){
   }catch(e){ hideLoader(); toast('Could not start checkout, try again'); }
 }
 async function openProPortal(){
+  if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)
   const p = window.LL && window.LL.pro;
   if(!proCfg('portalUrl') || !p || !p.customer){ toast('Manage your plan from the purchase email'); return; }
   showLoader(['Opening your billing portal']);
@@ -8030,34 +8538,209 @@ function pushSupported(){ try{ if(isNativeApp()) return true; /* the wrapper reg
    send. marketing defaults FALSE and can only become true from an explicit tap: App Store 4.5.4
    requires promotional push to be opted into, never pre-ticked. `tz` is what lets the WORKER apply
    quiet hours; without it a campaign has no way to know it is 3am where the parent is. */
-const PUSH_CATS=['critical','feature','marketing'];
+const PUSH_CATS=['critical','feature','marketing','feed','pump','visit'];
+/* PARENT-CHOSEN REMINDERS (27 Nov 2026, founder approved canvas board 8A). Feeds, pumping and vaccine
+   visits: each OFF until she turns it on, one nudge per feed, pump or visit, never repeated and never red.
+   A feed logged by anyone in the circle moves or skips the nudge; quiet hours let it go unless she says
+   feeds may come through at night. The Worker enforces the same rules server side (pushEntryVerdict),
+   because this queue is written by the client and the client is not the authority. */
+const REMIND_CATS=['feed','pump','visit'];
+/* HELD BACK (28 Nov 2026, CEO + lane A). A visit is weeks away, but the queue below is planned only
+   REMIND_HORIZON_H ahead and only while Cubby is open, so a visit nudge would silently never be queued
+   for most parents. It returns when the Worker can schedule it far ahead and re-check the visit is
+   still open at send time. The calendar line (vaxCalendarRow) is the reliable route until then. */
+let REMIND_VISITS_LIVE=false;
+/* How far ahead syncReminderIndex plans every push: medicine, feeds, pumping. Rebuilt each time the app
+   opens. The Reminders sheet and the FAQ both say "two days ahead"; test/parent-reminders.test.js M ties them. */
+const REMIND_HORIZON_H=48;
+const FEED_GAPS=[120,150,180,210,240];
+function remindGapOk(m){ return typeof m==='number' && m>=60 && m<=360 && m%15===0; }
+function isHHMM(t){ return typeof t==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t); }
 function pushCfg(){
   var c=state.settings.push;
   if(!c) c=state.settings.push={enabled:false,quietStart:21,quietEnd:7};
-  if(!c.allow) c.allow={critical:true,feature:true,marketing:false};
-  PUSH_CATS.forEach(function(k){ if(typeof c.allow[k]!=='boolean') c.allow[k]=(k!=='marketing'); });
+  if(!c.allow) c.allow={critical:true,feature:false,marketing:false};
+  // What may still reach her during quiet hours (27 Nov 2026). Medicine reminders come through by default.
+  if(!c.quietAllow) c.quietAllow={critical:true};
+  if(typeof c.quietAllow.critical!=='boolean') c.quietAllow.critical=true;
+  // Absence is never consent: only medicine defaults on. News is a separate opt in (privacy/index.html).
+  PUSH_CATS.forEach(function(k){ if(typeof c.allow[k]!=='boolean') c.allow[k]=(k==='critical'); });
+  REMIND_CATS.forEach(function(k){ if(typeof c.quietAllow[k]!=='boolean') c.quietAllow[k]=false; });
+  if(!c.remind||typeof c.remind!=='object') c.remind={};
+  const r=c.remind;
+  if(r.feedMode!=='times') r.feedMode='after';
+  if(!remindGapOk(r.feedGap)) r.feedGap=180;
+  if(!remindGapOk(r.pumpGap)) r.pumpGap=180;
+  r.feedTimes=(Array.isArray(r.feedTimes)?r.feedTimes:[]).filter(isHHMM).filter(function(t,i,a){ return a.indexOf(t)===i; }).sort().slice(0,12);
+  // Which of these THIS device has actually chosen (see cubbyAdoptRemindPrefs): only those are written.
+  if(!c.remindChosen||typeof c.remindChosen!=='object') c.remindChosen={};
+  /* Before 28 Nov 2026 news defaulted on and every device saved that true, so a saved true is not a choice.
+     It counts only once she taps it here (remindChosen.feature) or her account recorded a tap (newsAdopted). */
+  if(!c.remindChosen.feature&&!c.newsAdopted) c.allow.feature=false;
   if(!c.tz){ try{ c.tz=Intl.DateTimeFormat().resolvedOptions().timeZone||''; }catch(e){ c.tz=''; } }
   return c;
 }
+/* QUIET HOURS, CHOSEN BY THE PARENT (27 Nov 2026). One setting per device, the one push already used.
+   During her hours Cubby holds what can wait: suggestions on Home (tips, prompts, teach cues, celebrations,
+   the setup list) and product news and offers (the Worker defers those). What she says may still reach her
+   comes through: medicine reminders by default. Live state (a dose due, an illness, a fever, a nap
+   running) always shows. Off is start equal to end, the convention the Worker and medAlertHaptic share. */
+function quietCfg(){ const c=(state.settings&&state.settings.push)||{}; return { qs:(c.quietStart==null?21:c.quietStart), qe:(c.quietEnd==null?7:c.quietEnd), allow:(c.quietAllow||{critical:true}) }; }
+function quietOn(){ const q=quietCfg(); return q.qs!==q.qe; }
+function inQuietHours(at){ const q=quietCfg(); if(q.qs===q.qe) return false; const h=new Date(at==null?now():at).getHours(); return q.qs<q.qe ? (h>=q.qs&&h<q.qe) : (h>=q.qs||h<q.qe); }
+function setQuietHours(on, start, end){
+  const cfg=pushCfg();
+  if(on===false){ cfg.quietPrev=[cfg.quietStart,cfg.quietEnd]; cfg.quietStart=0; cfg.quietEnd=0; }
+  else {
+    const prev=(cfg.quietStart!==cfg.quietEnd)?[cfg.quietStart,cfg.quietEnd]:(cfg.quietPrev||[21,7]);
+    let a=(start==null?prev[0]:+start), b=(end==null?prev[1]:+end);
+    if(!(a>=0&&a<=23)) a=21; if(!(b>=0&&b<=23)) b=7;
+    if(a===b) b=(a+1)%24;      // equal means off; a chosen window is never zero hours long
+    cfg.quietStart=a; cfg.quietEnd=b;
+  }
+  persist(); pushSyncPrefs(); try{ syncReminderIndex(); }catch(e){} openReminders(); render();
+}
+// One rule for what quiet hours hold back on the push queue: a dose only when she has turned that off,
+// a feed, pump or visit nudge unless she has let it through. Held back means let go, never sent at 7am.
+function quietDropsPush(e, cfg){
+  const qs=cfg.quietStart, qe=cfg.quietEnd;
+  if(qs==null||qe==null||qs===qe) return false;
+  const h=new Date(e.at).getHours(); const inQ = qs<qe ? (h>=qs&&h<qe) : (h>=qs||h<qe);
+  if(!inQ) return false;
+  const qa=cfg.quietAllow||{};
+  if(e.cat==='critical') return qa.critical===false;   // medicine comes through unless she said not to
+  return qa[e.cat]!==true;                              // anything else only when she let it through
+}
+function setQuietAllow(cat,on){ if(cat!=='critical'&&REMIND_CATS.indexOf(cat)<0) return; const cfg=pushCfg(); cfg.quietAllow[cat]=!!on; if(cat!=='critical') cfg.remindChosen[cat]=true; persist(); pushSyncPrefs(); try{ syncReminderIndex(); }catch(e){} openReminders(); }
+/* ---------- Parent-chosen reminders: the choice list (board 8A) ---------- */
+const REMIND_LABEL={critical:'Medicine doses', feed:'Feeds', pump:'Pumping', visit:'Vaccine visits'};
+const REMIND_TINT={critical:'med', feed:'feed', pump:'pump', visit:'diaper'};
+const REMIND_ICON={critical:'pill', feed:'bottle', pump:'pump', visit:'syringe'};
+var _remindCustom={};   // which gap pickers she opened this time; a gap off the chips opens its own
+function remindSave(){ pushCfg().remindChosen.remind=true; persist(); pushSyncPrefs(); try{ syncReminderIndex(); }catch(e){} openReminders(); }
+function setRemind(cat,on){ if(cat!=='critical'&&REMIND_CATS.indexOf(cat)<0) return; if(cat!=='critical') pushCfg().remindChosen[cat]=true; setPushAllow(cat,on); try{ if(window.cubbyTrack) window.cubbyTrack('reminders.choice',{kind:({critical:'medicine',feed:'feed',pump:'pump',visit:'vaccine_visit'})[cat],state:on?'on':'off'}); }catch(_ut){} }
+function setFeedMode(m){ const c=pushCfg(); c.remind.feedMode=(m==='times'?'times':'after'); try{ if(window.cubbyTrack) window.cubbyTrack('reminders.feed_mode',{mode:c.remind.feedMode==='times'?'set_times':'after_last'}); }catch(_ut){} remindSave(); }
+function setRemindGap(cat,min){ if(cat!=='feed'&&cat!=='pump') return; min=+min; if(!remindGapOk(min)) return; const c=pushCfg(); c.remind[cat+'Gap']=min; _remindCustom[cat]=FEED_GAPS.indexOf(min)<0; remindSave(); }
+function openRemindCustom(cat){ if(cat!=='feed'&&cat!=='pump') return; _remindCustom[cat]=true; openReminders(); }
+function stepRemindGap(cat,d){ if(cat!=='feed'&&cat!=='pump') return; const c=pushCfg(); const v=Math.max(60,Math.min(360,(c.remind[cat+'Gap']||180)+(d>0?15:-15))); _remindCustom[cat]=true; c.remind[cat+'Gap']=v; remindSave(); }
+function addFeedTime(){
+  const el=document.getElementById('feedTimeNew'); const t=el&&el.value;
+  if(!isHHMM(t)){ toast('Pick a time first'); return; }
+  const c=pushCfg(); if(c.remind.feedTimes.indexOf(t)>=0){ toast('That time is already there'); return; }
+  if(c.remind.feedTimes.length>=12){ toast('Twelve times is the most'); return; }
+  c.remind.feedTimes.push(t); c.remind.feedTimes.sort(); remindSave();
+}
+function removeFeedTime(t){ const c=pushCfg(); c.remind.feedTimes=c.remind.feedTimes.filter(function(x){ return x!==t; }); remindSave(); }
+function hhmmLabel(t){ const d=new Date(); d.setHours(+t.slice(0,2),+t.slice(3,5),0,0); return fmtClock(d.getTime()); }
+// One row per reminder, drawn by setItem like every other Settings row; a reminder's own controls sit in a panel just under it.
+function remindRow(cat,on,sub){ return setItem({tint:REMIND_TINT[cat], icon:REMIND_ICON[cat], title:REMIND_LABEL[cat], sub:sub,
+  seg:[{label:'On', on:on, act:'setRemind', args:[cat,true]}, {label:'Off', on:!on, act:'setRemind', args:[cat,false]}]}); }
+function remindGapPicker(cat,gap){
+  const custom=_remindCustom[cat]||FEED_GAPS.indexOf(gap)<0;
+  const chips=FEED_GAPS.map(function(m){ return `<button class="rm-chip ${!custom&&gap===m?'sel':''}"${uiAct('setRemindGap',[cat,m])}>${uiTxt(gapWords(m).replace(' hours','h').replace(' hour','h'))}</button>`; }).join('')
+    +`<button class="rm-chip ${custom?'sel':''}"${uiAct('openRemindCustom',[cat])}>${custom?uiTxt('Custom · '+gapWords(gap)):'Custom'}</button>`;
+  return `<div class="rm-chips" role="group" aria-label="${cat==='feed'?'Hours after the last feed':'Hours after you last pumped'}">${chips}</div>
+    ${custom?`<div class="rm-step"><button aria-label="15 minutes less"${uiAct('stepRemindGap',[cat,-1])}${gap<=60?' disabled':''}>−</button><div class="v">${uiTxt(gapWords(gap))}</div><button aria-label="15 minutes more"${uiAct('stepRemindGap',[cat,1])}${gap>=360?' disabled':''}>+</button></div>
+    <div class="csub" style="text-align:center">Anywhere from 1 to 6 hours, in 15 minute steps.</div>`:''}`;
+}
+function remindChoices(cfg, ready){
+  const r=cfg.remind, a=cfg.allow;
+  const hasPump=(state.events||[]).some(function(e){ return e&&!e.deleted&&e.type==='pump'; });
+  let hasVisits=false; try{ hasVisits=(state.babies||[]).some(function(b){ const pl=b&&b.birth&&state.vaccines&&state.vaccines[b.id]; return !!(pl&&vaxUpcomingVisits(pl).length); }); }catch(e){}
+  const feedSub=!a.feed?'Off':(r.feedMode==='times'?(r.feedTimes.length?('At '+r.feedTimes.length+' set '+(r.feedTimes.length===1?'time':'times')+' each day'):'At times you choose'):('About '+gapWords(r.feedGap)+' after the last feed'));
+  const needPush=(a.feed||a.pump||(REMIND_VISITS_LIVE&&a.visit))&&!(ready&&cfg.enabled)?`<div class="csub">These arrive as notifications, so they need Gentle reminders on for this phone, further down.</div>`:'';
+  const feedPanel=a.feed?`<div class="rm-panel">
+      <div class="seg rm-mode" role="group" aria-label="When to remind you"><button class="${r.feedMode==='after'?'on':''}"${uiAct('setFeedMode',['after'])}>After the last feed</button><button class="${r.feedMode==='times'?'on':''}"${uiAct('setFeedMode',['times'])}>At set times</button></div>
+      ${r.feedMode==='times'?`${r.feedTimes.length?`<div class="rm-times">${r.feedTimes.map(function(t){ return `<div class="rm-time">${uiTxt(hhmmLabel(t))}<button aria-label="Remove ${uiTxt(hhmmLabel(t))}"${uiAct('removeFeedTime',[t])}>×</button></div>`; }).join('')}</div>`:''}
+        <div class="rm-add"><input type="time" id="feedTimeNew" value="09:00" aria-label="New feed time"><button${uiAct('addFeedTime')}>Add a time</button></div>
+        <div class="csub">One nudge at each time. If someone logs a feed in the half hour before, that one is skipped.</div>`
+      :`${remindGapPicker('feed',r.feedGap)}
+        <div class="csub">Cubby doesn't set a feeding schedule. Pick what your midwife or doctor suggested, or what feels right for you. If someone logs a feed first, that nudge is skipped.</div>`}
+    </div>`:'';
+  return `<div class="sec-title" style="margin-top:14px">What would you like reminding about?</div>
+    ${remindRow('critical',!!a.critical,'When a dose is due')}
+    ${remindRow('feed',!!a.feed,feedSub)}${feedPanel}
+    ${hasPump||a.pump?remindRow('pump',!!a.pump,a.pump?'About '+gapWords(r.pumpGap)+' after you last pumped':'Off')+(a.pump?`<div class="rm-panel">${remindGapPicker('pump',r.pumpGap)}</div>`:''):''}
+    ${REMIND_VISITS_LIVE&&(hasVisits||a.visit)?remindRow('visit',!!a.visit,'The evening before each visit'):''}
+    ${needPush}
+    <div class="csub" style="margin-top:6px">Nothing here is on until you turn it on, apart from medicine doses. Each one nudges once, and never turns red.</div>
+    <div class="csub">Cubby plans these two days ahead each time you open it, so open it every day or two to keep them coming.</div>`;
+}
+function quietHoursBlock(cfg){
+  const on=cfg.quietStart!==cfg.quietEnd;
+  const opt=(sel)=>Array.from({length:24},(_,h)=>`<option value="${h}" ${h===sel?'selected':''}>${String(h).padStart(2,'0')}:00</option>`).join('');
+  return `<div class="sec-title" style="margin-top:18px">Quiet hours</div>
+    ${setItem({tint:'sleep', icon:'moon', title:'Quiet hours', sub:on?`From ${String(cfg.quietStart).padStart(2,'0')}:00 to ${String(cfg.quietEnd).padStart(2,'0')}:00 on this phone`:'Off on this phone',
+      seg:[{label:'On', on:on, act:'setQuietHours', args:[true]}, {label:'Off', on:!on, act:'setQuietHours', args:[false]}]})}
+    ${on?`<div class="field qh-times"><label for="qhFrom">From</label><select id="qhFrom" onchange="setQuietHours(true,this.value,null)">${opt(cfg.quietStart)}</select>
+      <label for="qhTo">To</label><select id="qhTo" onchange="setQuietHours(true,null,this.value)">${opt(cfg.quietEnd)}</select></div>
+    <div class="csub" style="margin:10px 0 6px">What can still reach you in quiet hours</div>
+    ${setItem({tint:'med', icon:'pill', title:'Medicine reminders', sub:'A nudge when a dose is due, at any hour',
+      seg:[{label:'On', on:!!cfg.quietAllow.critical, act:'setQuietAllow', args:['critical',true]}, {label:'Off', on:!cfg.quietAllow.critical, act:'setQuietAllow', args:['critical',false]}]})}
+    ${REMIND_CATS.filter(function(k){ return cfg.allow[k]&&(k!=='visit'||REMIND_VISITS_LIVE); }).map(function(k){ const q=!!cfg.quietAllow[k];
+      return setItem({tint:REMIND_TINT[k], icon:REMIND_ICON[k], title:REMIND_LABEL[k],
+        sub:k==='feed'?'Off at night unless you want it. Turn on if you have been asked to wake for feeds.':'Off at night unless you want it.',
+        seg:[{label:'On', on:q, act:'setQuietAllow', args:[k,true]}, {label:'Off', on:!q, act:'setQuietAllow', args:[k,false]}]}); }).join('')}`:''}
+    <div class="qh-caution">During quiet hours we won't disturb you with tips, suggestions or news from Cubby, so you might miss a few until the morning. A reminder held back at night is let go, not saved for later. Medicine reminders still come through unless you turn them off here, and anything that needs you now, like a dose that is due, still shows when you open Cubby.</div>`;
+}
 /* The server needs consent, quiet hours and timezone even when no token is being minted, so every
    path that changes them writes the same shape. Never writes `tokens`: that is storePushToken's. */
+/* The one shape both writers send. quietAllow goes to the server too: the Worker re-applies quiet hours
+   to feed, pump and visit nudges, and it can only honour a choice it can read. */
+function pushPrefsShape(cfg){
+  const allow={}, quietAllow={};
+  PUSH_CATS.forEach(function(k){ allow[k]=!!cfg.allow[k]; });
+  quietAllow.critical=!!cfg.quietAllow.critical;
+  /* users/{uid}.push is ONE doc for every device she signs in on, and a merge write replaces each key it
+     names. So a device writes a feed, pump or visit choice only once she has made it there; a tablet
+     that never chose leaves her phone's choice alone instead of writing its own default over it. */
+  const ch=cfg.remindChosen||{};
+  REMIND_CATS.forEach(function(k){ if(ch[k]){ allow[k]=!!cfg.allow[k]; quietAllow[k]=!!cfg.quietAllow[k]; } else delete allow[k]; });
+  const out={enabled:!!cfg.enabled, quietStart:cfg.quietStart, quietEnd:cfg.quietEnd, tz:cfg.tz||'', allow:allow, quietAllow:quietAllow};
+  // News the same way, plus the record that she chose: the Worker sends it only when both say yes.
+  if(ch.feature){ allow.feature=!!cfg.allow.feature; out.chosen={feature:true}; } else delete allow.feature;
+  if(ch.remind&&cfg.remind) out.remind={feedMode:cfg.remind.feedMode, feedGap:cfg.remind.feedGap, pumpGap:cfg.remind.pumpGap, feedTimes:cfg.remind.feedTimes.slice()};
+  return out;
+}
+/* At sign-in (store-firebase.js resolveHousehold, on the user doc it already reads): a device that has
+   not chosen takes the account's answer, so feeds turned on on her phone are on here too and this
+   device's queue keeps them. A choice made on this device always wins over the account's. */
+window.cubbyAdoptRemindPrefs=function(sp){
+  try{
+    if(!sp||typeof sp!=='object') return false;
+    const c=pushCfg(), ch=c.remindChosen; let changed=false;
+    REMIND_CATS.forEach(function(k){
+      if(ch[k]) return;
+      if(sp.allow&&typeof sp.allow[k]==='boolean'&&c.allow[k]!==sp.allow[k]){ c.allow[k]=sp.allow[k]; changed=true; }
+      if(sp.quietAllow&&typeof sp.quietAllow[k]==='boolean'&&c.quietAllow[k]!==sp.quietAllow[k]){ c.quietAllow[k]=sp.quietAllow[k]; changed=true; }
+    });
+    // News: only a choice the account recorded (push.chosen.feature), never an old default true.
+    if(!ch.feature&&sp.chosen&&sp.chosen.feature===true&&sp.allow&&typeof sp.allow.feature==='boolean'&&(c.allow.feature!==sp.allow.feature||!c.newsAdopted)){
+      c.allow.feature=sp.allow.feature; c.newsAdopted=true; changed=true;
+    }
+    if(!ch.remind&&sp.remind&&typeof sp.remind==='object'){
+      ['feedMode','feedGap','pumpGap','feedTimes'].forEach(function(k){ if(sp.remind[k]!=null) c.remind[k]=sp.remind[k]; });
+      pushCfg(); changed=true;               // pushCfg re-validates every adopted value
+    }
+    if(changed) persist();
+    return changed;
+  }catch(e){ return false; }
+};
 async function pushSyncPrefs(){
   const cfg=pushCfg();
   const uid=(window.LL&&LL.auth&&LL.auth.currentUser&&LL.auth.currentUser.uid)||null;
   if(!(window.LL&&LL.db&&uid)) return false;
   try{
-    await LL.db.collection('users').doc(uid).set({push:{
-      enabled:!!cfg.enabled, quietStart:cfg.quietStart, quietEnd:cfg.quietEnd,
-      tz:cfg.tz||'', allow:{critical:!!cfg.allow.critical, feature:!!cfg.allow.feature, marketing:!!cfg.allow.marketing}
-    }},{merge:true});
+    await LL.db.collection('users').doc(uid).set({push:pushPrefsShape(cfg)},{merge:true});
     return true;
   }catch(e){ console.warn('[cubby] could not save notification choices', e); return false; }
 }
 function setPushAllow(cat,on){
   const cfg=pushCfg();
   if(PUSH_CATS.indexOf(cat)<0) return;
+  if(cat==='feature') cfg.remindChosen.feature=true;
   cfg.allow[cat]=!!on;
-  persist(); pushSyncPrefs(); openReminders();
+  persist(); pushSyncPrefs(); if(REMIND_CATS.indexOf(cat)>=0){ try{ syncReminderIndex(); }catch(e){} } openReminders();
   toast(on?'On':'Off');
 }
 /* Which calendar routes this parent can actually reach right now. Reachability, not stage, because
@@ -8104,7 +8787,9 @@ function openReminders(){
   const sup=pushSupported(), cfg=pushCfg(), ready=remindersLive()&&sup&&(isNativeApp()||!!CUBBY_VAPID);  // VAPID is a web-push concept; the wrapper goes via APNs
   const muted=medAlertsMuted();
   const calLine=reminderCalendarLine();
-  openSheet(`<h2>Reminders 🔔</h2><div class="sub">A gentle nudge when a medicine is due. One nudge per dose, always with a way out, and never for feeds, naps, rituals or milestones.</div>
+  openSheet(`<h2>Reminders 🔔</h2><div class="sub">Choose what you would like a nudge for. One nudge each time, always with a way out.</div>
+    ${remindChoices(cfg, ready)}
+    <div class="sec-title" style="margin-top:18px">While Cubby is open</div>
     <div class="set-item"><div class="si-ico" style="background:var(--med-soft);color:var(--med);font-size:18px">⏰</div><div class="si-body"><div class="a">Dose alerts in the app</div><div class="b">${muted?'Off on this device':'One nudge per dose, while Cubby is open'}</div></div>
       <div class="seg"><button class="${!muted?'on':''}" onclick="setMedAlerts(true)">On</button><button class="${muted?'on':''}" onclick="setMedAlerts(false)">Off</button></div></div>
     <div class="csub" style="margin-top:8px">Every alert gives you two ways out. In 15 min hides it and brings it back once, at a time it tells you. Not now ends it for that dose. Neither one logs a dose you did not give.</div>
@@ -8115,19 +8800,20 @@ function openReminders(){
           vaccine list and openDoseCalendar off a saved medicine with set times, neither of which a
           parent would think to look for from here. Omitted outright when neither screen exists. */''}
     ${calLine?`<div class="csub" style="margin-top:6px">${calLine}</div>`:''}
-    <div class="sec-title" style="margin-top:18px">What we may send you</div>
-    <div class="csub" style="margin-bottom:8px">These are separate on purpose. Turning one off never touches the others, and a dose reminder is never counted as news.</div>
-    ${[['critical','Dose reminders','A nudge when a medicine is due. No limit, because a missed dose is not marketing.'],
-       ['feature','New in Cubby','An occasional note when we add something. At most five a month.'],
+    <div class="sec-title" style="margin-top:18px">News from Cubby</div>
+    <div class="csub" style="margin-bottom:8px">Separate from your reminders on purpose. Turning one off never touches the others, and a reminder is never counted as news.</div>
+    ${[['feature','New in Cubby','An occasional note when we add something. At most five a month.'],
        ['marketing','Offers','News about Pro and anything we charge for. At most two a month, and never if you are on Pro.']]
+      .filter(function(r){ return !(r[0]==='marketing' && proHidden()); })   // iPhone 1.0: offers are about Pro, and the iPhone app shows no Pro
       .map(function(r){ var on=!!cfg.allow[r[0]]; return `<div class="set-item"><div class="si-body"><div class="a">${r[1]}</div><div class="b">${r[2]}</div></div>
         <div class="seg"><button class="${on?'on':''}" onclick="setPushAllow('${hArg(r[0])}',true)">On</button><button class="${!on?'on':''}" onclick="setPushAllow('${hArg(r[0])}',false)">Off</button></div></div>`; }).join('')}
     <div class="csub" style="margin-top:6px">Change any of these whenever you like. Turning one off takes effect straight away.</div>
     ${!ready?`<div class="preg-disclaim">${!remindersLive()?(isNativeApp()?nativePushWhyNot():'Reminders with the app closed are not switched on in the app yet. We’re making sure a nudge always arrives before we turn them on, because we don’t want to be the reason a dose is missed. A due dose still speaks up while Cubby is open.'):/* tail trimmed: calLine above now carries the calendar route for every device, so leaving it here said it twice the moment REMINDERS_LIVE flips, and it promised the dose calendar to a parent with no saved medicine */!sup?(isNativeApp()?'Reminders need notification permission for Cubby. You can turn it on in your phone settings.':'Reminders need a browser that supports notifications. On iPhone, add Cubby to your home screen first, then open it from there.'):'Reminders are coming soon.'}</div>`:`
     <div class="set-item"><div class="si-ico" style="background:var(--star-soft);color:var(--star);font-size:18px">🔔</div><div class="si-body"><div class="a">Gentle reminders</div><div class="b">${cfg.enabled?'On for this device':'Off'}</div></div>
       <div class="seg"><button class="${cfg.enabled?'on':''}" onclick="enablePush()">On</button><button class="${!cfg.enabled?'on':''}" onclick="disablePush()">Off</button></div></div>
-    <div class="csub" style="margin-top:8px">Quiet hours: no notification between ${cfg.quietStart}:00 and ${cfg.quietEnd}:00. A dose due in those hours still shows inside the app, with a softer buzz, because we would rather you saw it than slept through it.</div>`}
-    <div class="preg-disclaim" style="margin-top:12px">Cubby never sends feed reminders. Delivery uses Firebase, our own sign-in and database provider, not a third-party ad tracker.</div>`,'star');
+    `}
+    ${quietHoursBlock(cfg)}
+    <div class="preg-disclaim" style="margin-top:12px">Delivery uses Firebase, our own sign-in and database provider, not a third-party ad tracker.</div>`,'star');
 }
 /* Store a push token the Worker cron can deliver to. Shared by the web (VAPID/service-worker token)
    and the wrapper (native FCM token) — both are FCM registration tokens, so the cron, the quiet hours
@@ -8152,9 +8838,7 @@ async function storePushToken(tok, explicit){
   if(!(window.LL&&LL.db&&uid)){ _pendingPushTok={tok:tok,explicit:!!explicit}; return false; }
   const t={}; t[tok]={ua:(navigator.userAgent||'').slice(0,120),at:Date.now()};
   try{
-    await LL.db.collection('users').doc(uid).set({push:{enabled:true,quietStart:cfg.quietStart,quietEnd:cfg.quietEnd,
-      tz:cfg.tz||'', allow:{critical:!!cfg.allow.critical,feature:!!cfg.allow.feature,marketing:!!cfg.allow.marketing},
-      tokens:t}},{merge:true});
+    await LL.db.collection('users').doc(uid).set({push:Object.assign(pushPrefsShape(cfg),{enabled:true,tokens:t})},{merge:true});
   }catch(e){ console.warn('[cubby] could not store the push token', e); return false; }
   persist(); syncReminderIndex();
   return true;
@@ -8223,7 +8907,80 @@ function disablePush(){
    into users/{uid}.push.due; the Worker cron only reads + sends, so it needs no domain logic.
    Refreshed on app use (throttled), on enabling push, and on any medicine change. */
 var _remSync=0;
-function maybeSyncReminders(){ try{ if(state.settings&&state.settings.push&&state.settings.push.enabled && Date.now()-_remSync>600000){ _remSync=Date.now(); syncReminderIndex(); } }catch(e){} }
+/* A feed or pump nudge hangs off the LAST one logged, so the queue is rebuilt the moment that changes
+   (a feed logged here, or one from another phone arriving), not on the 10-minute throttle: a nudge
+   for a feed that already happened is the one thing this feature must not send. */
+var _remSig='';
+function remindSig(){
+  const c=state.settings&&state.settings.push; if(!c||!c.allow||!(c.allow.feed||c.allow.pump)) return '';
+  const last={}; (state.events||[]).forEach(function(e){ if(!e||e.deleted||(e.type!=='feed'&&e.type!=='pump')) return; const k=e.type+(e.type==='feed'?':'+e.babyId:''); if(!last[k]||e.time>last[k]) last[k]=e.time; });
+  return Object.keys(last).sort().map(function(k){ return k+'='+last[k]; }).join('|');
+}
+function maybeSyncReminders(){ try{
+  if(!(state.settings&&state.settings.push&&state.settings.push.enabled)) return;
+  const sig=remindSig();
+  if(sig!==_remSig || Date.now()-_remSync>600000){ _remSig=sig; _remSync=Date.now(); syncReminderIndex(); }
+}catch(e){} }
+function gapWords(min){ const h=Math.floor(min/60), m=min%60; if(!m) return h+(h===1?' hour':' hours'); if(m===30) return h+'½ hours'; return (h?h+'h ':'')+m+'m'; }
+function visitAgeWords(age){ return age===0?'birth check':(age<24||age%12)?(age+'-month check'):((age/12)+'-year check'); }
+/* The newest non-deleted entry of a type. mineOnly: logged on this account (an entry with no author yet
+   is a local one, so it is hers). */
+function lastLogged(type, babyId, mineOnly){
+  let best=null; const me=myUid();
+  (state.events||[]).forEach(function(e){
+    if(!e||e.deleted||e.type!==type) return;
+    if(babyId&&e.babyId!==babyId) return;
+    if(mineOnly&&e.authorId&&e.authorId!==me&&e.authorId!=='local') return;
+    if(!best||e.time>best.time) best=e;
+  });
+  return best;
+}
+/* Parent-chosen reminder entries for the push queue. Feeds: one per baby with a feed in the last three
+   days (a baby she has stopped logging gets nothing), either about N hours after the last feed or at her
+   set times. skipIfSince is what the Worker checks against the household's events before sending:
+   any feed for that baby at or after it means the nudge is let go. */
+function remindEntries(cfg, now, windowEnd){
+  const out=[], r=cfg.remind||{}, me=myUid();
+  const nameOf=function(id){ const b=(state.babies||[]).find(function(x){ return x.id===id; }); return (b&&b.name)||'your little one'; };
+  const who=function(e){ return (!e.authorId||e.authorId===me||e.authorId==='local')?'you':(loggerName(e.authorId)||'someone in your circle'); };
+  if(cfg.allow.feed){
+    const ids=[]; (state.events||[]).forEach(function(e){ if(e&&!e.deleted&&e.type==='feed'&&e.time>=now-3*86400000&&ids.indexOf(e.babyId)<0) ids.push(e.babyId); });
+    ids.forEach(function(bid){
+      const last=lastLogged('feed',bid,false); if(!last) return; const nm=nameOf(bid);
+      if(r.feedMode==='times'){
+        for(let day=0; day<2; day++){
+          const d0=new Date(now); d0.setHours(0,0,0,0); d0.setDate(d0.getDate()+day);
+          (r.feedTimes||[]).forEach(function(t){
+            const at=new Date(d0); at.setHours(+t.slice(0,2),+t.slice(3,5),0,0); const ms=at.getTime();
+            if(ms<=now||ms>windowEnd) return;
+            out.push({at:ms, cat:'feed', title:nm+'\u2019s '+fmtClock(ms)+' feed', body:'One of the feed times you chose.', tag:'feed-'+bid+'-'+ms, babyId:bid, skipIfSince:ms-30*60000});
+          });
+        }
+      } else {
+        const at=last.time+r.feedGap*60000; if(at<=now||at>windowEnd) return;
+        out.push({at:at, cat:'feed', title:'About '+gapWords(r.feedGap)+' since '+nm+'\u2019s last feed', body:'Last one was '+fmtClock(last.time)+', logged by '+who(last)+'.', tag:'feed-'+bid+'-'+last.time, babyId:bid, skipIfSince:last.time+1});
+      }
+    });
+  }
+  if(cfg.allow.pump){
+    const last=lastLogged('pump',null,true);
+    if(last){ const at=last.time+r.pumpGap*60000;
+      if(at>now&&at<=windowEnd) out.push({at:at, cat:'pump', title:'About '+gapWords(r.pumpGap)+' since you last pumped', body:'Last time was '+fmtClock(last.time)+'.', tag:'pump-'+last.time, skipIfSince:last.time+1}); }
+  }
+  if(REMIND_VISITS_LIVE&&cfg.allow.visit){
+    (state.babies||[]).forEach(function(b){
+      if(!b||!b.birth) return;
+      const plan=state.vaccines&&state.vaccines[b.id]; if(!plan) return;   // read the stored plan; never generate (and persist) one from here
+      let visits=[]; try{ visits=vaxUpcomingVisits(plan); }catch(e){}
+      visits.forEach(function(v){
+        const d=new Date(v.due); d.setHours(0,0,0,0); d.setDate(d.getDate()-1); d.setHours(18,0,0,0);
+        const at=d.getTime(); if(at<=now||at>windowEnd) return;
+        out.push({at:at, cat:'visit', title:(b.name||'Your little one')+'\u2019s '+visitAgeWords(v.age)+' is tomorrow', body:'Your vaccine list has what is due, and you can mark the visit done after.', tag:'visit-'+b.id+'-'+v.age, babyId:b.id});
+      });
+    });
+  }
+  return out;
+}
 function medFireTimes(m,fromTs,toTs){
   var out=[]; if(!m||!m.pattern) return out;
   if(m.pattern.type==='everyX'){
@@ -8244,11 +9001,12 @@ async function syncReminderIndex(){
   try{
     if(!(window.LL&&LL.db&&myUid())) return;
     var cfg=state.settings.push; if(!cfg||!cfg.enabled) return;
-    // ONLY medicine is critical enough to push. Two kinds, nothing else ever:
+    // Medicine is the only CRITICAL push, in two kinds:
     //  (1) a per-medicine reminder ~30 min before each due dose, and
     //  (2) one gentle morning digest of the day's medicines.
+    // (3) below adds only what she chose herself: feeds, pumping, vaccine visits (remindEntries).
     var meds=(state.meds||[]).filter(function(m){return m.remind&&m.active!==false;});
-    var now=Date.now(), windowEnd=now+48*3600000, due=[], baby=(((activeBaby()||{}).name)||'your little one');
+    var now=Date.now(), windowEnd=now+REMIND_HORIZON_H*3600000, due=[], baby=(((activeBaby()||{}).name)||'your little one');
     function clock(at){ var t=new Date(at), h=t.getHours(), mm=t.getMinutes(), ap=h>=12?'pm':'am', h12=(h%12)||12; return h12+':'+(mm<10?'0':'')+mm+ap; }
     // (1) pre-dose reminders, fired ~30 min ahead (the 15-min cron delivers them 30-15 min before)
     meds.forEach(function(m){
@@ -8272,16 +9030,19 @@ async function syncReminderIndex(){
       if(!names.length) continue; var fireAt=ds+9*3600000; if(fireAt<=now) continue;
       due.push({at:fireAt, cat:'critical', title:'Today with '+baby, body:names.length<=3?('Medicines today: '+names.join(', ')):(names.length+' medicines to give today'), tag:'digest-'+ds});
     }
-    // Quiet hours applied client-side (the client knows the timezone) so overnight doses never ping.
-    var qs=cfg.quietStart, qe=cfg.quietEnd;
-    function _q(at){ if(qs==null||qe==null||qs===qe) return false; var h=new Date(at).getHours(); return qs<qe?(h>=qs&&h<qe):(h>=qs||h<qe); }
-    due=due.filter(function(e){ return !_q(e.at); });
+    due=due.concat(remindEntries(cfg, now, windowEnd));
+    // Quiet hours applied client-side (the client knows the timezone). A dose reminder inside her quiet
+    // hours comes through when she has said medicine reminders may (the default since 27 Nov 2026).
+    due=due.filter(function(e){ return !quietDropsPush(e, cfg); });
     due.sort(function(a,b){return a.at-b.at;});
     // `nextAt` is what the Worker cron QUERIES on (users where push.nextAt <= now), so it must be
     // written with every index refresh. Without it the cron had to page the entire /users collection
     // 96 times a day. Deleted rather than nulled when nothing is due, so the doc leaves the
     // single-field index altogether instead of just failing to match.
-    var slice=due.slice(0,60);
+    /* Medicine first: the queue holds 60, and a parent's feed times (up to 12 a day, per baby) must never
+       push a dose reminder out of it. Her own reminders get whatever room the medicine leaves. */
+    var crit=due.filter(function(e){ return e.cat==='critical'; }), mine=due.filter(function(e){ return e.cat!=='critical'; });
+    var slice=crit.slice(0,60).concat(mine.slice(0,Math.max(0,60-crit.length))).sort(function(a,b){return a.at-b.at;});
     await LL.db.collection('users').doc(myUid()).set({push:{due:slice,
       nextAt: slice.length ? slice[0].at : firebase.firestore.FieldValue.delete()}},{merge:true});
   }catch(e){}
@@ -8300,7 +9061,7 @@ function openSettings(){
     ${pregArchiveList().length?setItem({act:'openPregArchive', tint:'preg', glyph:'🤍', title:pregArchiveList().length>1?'Your earlier pregnancies':'Your earlier pregnancy', sub:'Kept, and still yours', chev:true}):''}
     ${activeBaby()?setItem({act:'openBabyProfile', tint:'star', icon:'star', title:`${activeBaby().name||''}'s profile`, sub:'Birth details, food & allergies'}):''}
     ${setItem({act:'openFamily', tint:'feed', glyph:'👨‍👩‍👧', title:'Your profile & family', teach:{id:'openFamily', label:'your circle', guide:'sharing'}, sub:'Your name & relationship, invite people, your bear'})}
-    ${setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · launching ${proLaunch()}`})}
+    ${proHidden()?'':setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · launching ${proLaunch()}`})}
     ${setItem({act:'shareCubby', tint:'pump', icon:'heart', title:'Share Cubby with a friend', sub:'Know another tired parent? Send them your link', chev:true})}
     ${setItem({act:'openFeedback', tint:'note', glyph:'💬', title:'Tell us how it feels', sub:'Two minutes of your thoughts makes Cubby better for every family.', chev:true})}
     ${/* This row used to promise "gentle nudges for medicine, vaccines & rituals" and two of those
@@ -8837,9 +9598,11 @@ function importCommit(){
   const plan=importDraft;
   if(!plan||!plan.take||!plan.take.length){ toast('Nothing to bring in'); return; }
   const b=activeBaby(); if(!b){ toast('Add a baby first'); return; }
-  const me=myUid(), at=now(), n=plan.take.length;
+  const at=now(), n=plan.take.length;
   plan.take.forEach(function(ev){
-    state.events.push(Object.assign({},ev,{id:uid(),babyId:b.id,authorId:me,imported:true,importedAt:at}));
+    const c=Object.assign({},ev,{id:uid(),babyId:b.id,imported:true,importedAt:at});
+    delete c.authorId;   // it was always the person importing, never a name inside the file
+    state.events.push(stampAuthor(c));
   });
   importDraft=null;
   persist(); closeSheet(); render();
@@ -9750,6 +10513,14 @@ function pregWeek(){
 function pregTri(){ return (window.PREG?PREG.tri(pregWeek()):1); }
 function triName(t){ return t===1?'First trimester':(t===2?'Second trimester':'Third trimester'); }
 function pregWeekData(){ const wk=Math.max(4,Math.min(41,pregWeek())); return (window.PREG&&PREG.weeks[wk])||null; }
+/* "about the size of an apple". The article is chosen here and nowhere else: each screen used to type
+   its own "a", so weeks 15, 16 and 28 got the wrong one, on screen and in the calendar file that stays
+   in her calendar for months. Chard takes none. Plain text: callers that build HTML escape it.
+   tools/wording_check.js lists the phrase for every week. */
+function pregSizeLine(size,startsSentence){
+  const article=size==='chard'?'':(/^[aeiou]/i.test(size)?'an ':'a ');
+  return (startsSentence?'About':'about')+' the size of '+article+size;
+}
 function pregDueLabel(){ const p=state.pregnancy; if(!p||!p.dueDate) return ''; return new Date(p.dueDate).toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'}); }
 function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return Math.round((p.dueDate-now())/86400000); }
 function pregCountryKey(c){ c=c||(state.pregnancy&&state.pregnancy.country)||detectCountry(); return (window.PREG&&PREG.antenatal[c])?c:'generic'; }
@@ -10138,7 +10909,7 @@ function openWeeksCalendar(){
          not the -6px the doctor-visit row uses, because there it follows an add-row that carries a
          bottom margin of its own, and here it follows a button with none: the negative pulled the
          footnote up onto the pink. */''}
-    <div class="preg-card"><div class="pc-ico">📅</div><div style="flex:1;min-width:0"><div class="pc-t">Week ${first} · about the size of a ${escapeHtml(d.size)}</div><div class="pc-b">First of ${wks.length}, on ${escapeHtml(new Date(pregWeekStart(first)).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}. Each one shows in the morning, with a link back to Cubby for that week.</div></div></div>
+    <div class="preg-card"><div class="pc-ico">📅</div><div style="flex:1;min-width:0"><div class="pc-t">Week ${first} · ${escapeHtml(pregSizeLine(d.size))}</div><div class="pc-b">First of ${wks.length}, on ${escapeHtml(new Date(pregWeekStart(first)).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}. Each one shows in the morning, with a link back to Cubby for that week.</div></div></div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="exportPregWeeks()">${rec?'Add them again':'Add '+wks.length+' week'+(wks.length===1?'':'s')}</button>
     ${rec?`<div class="sub" style="margin:10px 0 4px">You added these before. Adding them again updates the same entries rather than making new ones.</div>
     <button class="btn-ghost btn-danger" onclick="cancelPregWeeks()">Take these off my calendar</button>`:''}
@@ -10149,7 +10920,7 @@ function pregWeeksIcsText(wks,seq){
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Cubby//Pregnancy//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH'];
   wks.forEach(function(n){
     const s=new Date(pregWeekStart(n)), e=new Date(pregWeekStart(n)+86400000);
-    const w=PREG.weeks[n]||{}, title='Week '+n+(w.size?' · about the size of a '+w.size:'');
+    const w=PREG.weeks[n]||{}, title='Week '+n+(w.size?' · '+pregSizeLine(w.size):'');
     L.push('BEGIN:VEVENT',
       'UID:'+pregWeekUid(n),
       'SEQUENCE:'+seq,
@@ -10454,12 +11225,12 @@ function openWeekDetail(kind){
       +`<div class="preg-disclaim">${PREG_DISCLAIM}</div>`,'preg');
     return;
   }
-  const emoji=(window.PREG&&PREG.sizeEmoji)?PREG.sizeEmoji(data.size):'🌱';
+  const fruitSm=pregFruitImg(data.size,'pc-fruit',{sprout:true}), fruitBig=pregFruitImg(data.size,'fruit-big');
   const na=pregNextAppt();
   let title, body;
   if(kind==='baby'){
     title='Baby this week';
-    body=`<div class="preg-card"><div class="pc-ico">${emoji}</div><div><div class="pc-t">Week ${wk} · about the size of a ${escapeHtml(data.size)}</div><div class="pc-b">${escapeHtml(data.baby)}</div></div></div>`
+    body=`<div class="preg-card"><div class="pc-ico">${fruitSm||'🌱'}</div><div><div class="pc-t">Week ${wk} · ${escapeHtml(pregSizeLine(data.size))}</div><div class="pc-b">${escapeHtml(data.baby)}</div></div></div>`
       +(na?`<div class="next-appt" onclick="closeSheet();pregGo('care')"><div class="pc-ico" style="background:var(--preg-soft)">📅</div><div class="na-body"><div class="na-t">Next: ${escapeHtml(na.title)}</div><div class="na-s">${na.when?escapeHtml(apptWhenLine(na,wk)):('Around week '+na.week+(na.place?' · '+escapeHtml(na.place):''))}</div></div><span class="chev">${I.chev}</span></div>`:'');
   } else if(kind==='you'){
     title='You this week';
@@ -10467,8 +11238,8 @@ function openWeekDetail(kind){
       +`<div class="preg-card"><div class="pc-ico">💛</div><div><div class="pc-t">Be gentle with yourself</div><div class="pc-b">Every pregnancy feels different. Rest when you can, and trust what your body is telling you.</div></div></div>`
       +`<button class="btn-ghost" onclick="openDangerSigns()" style="color:var(--danger-ink);margin-top:8px">⚠️ Urgent warning signs, when to seek care</button>`;
   } else {
-    title='About the size of a '+data.size;
-    body=`<div style="text-align:center;font-size:60px;line-height:1;margin:4px 0 12px">${emoji}</div>`
+    title=pregSizeLine(data.size,true);
+    body=fruitBig
       +`<div class="preg-card"><div class="pc-ico">📏</div><div><div class="pc-t">Week ${wk} of about 40 · ${triName(tri)}</div><div class="pc-b">These "size of a..." comparisons are a friendly way to picture how your baby is growing. They are gentle guides, not measurements, and every baby grows at their own pace.</div></div></div>`
       +`<div class="preg-card"><div class="pc-ico">👶</div><div><div class="pc-t">What's developing</div><div class="pc-b">${escapeHtml(data.baby)}</div></div></div>`;
   }
@@ -11232,6 +12003,22 @@ function renderPlanningHome(){
 
 /* ---- Moments: ultrasounds and bump photos, paired with the week's size ---- */
 let momentDraft={photoData:null, week:null, note:''};
+/* The week's painting (PREG.sizeArt, app/fruit-art/), or nothing. Never after a loss: a painted pumpkin
+   on a screen she reaches from the holding screen would be the cruellest thing left behind, so the guard
+   is here as well as in the screens that call it (tools/preg_fruit_check.js strips it and must see paint).
+   Decorative, so alt="": the words beside it already say the size. A file that never arrives
+   (offline before it was ever fetched) is removed, or swapped for the sprout (o.sprout) where an empty box would
+   show. o.lazy for lists: an album of moments fetches only the cards that scroll into view. Both
+   handlers are literal strings on purpose: xss-leaf-static and alert-pill refuse a value interpolated
+   into an inline handler. */
+function pregFruitImg(size, cls, o){
+  if(typeof myLossHolding==='function' && myLossHolding()) return '';
+  const src=(window.PREG&&PREG.sizeArt)?PREG.sizeArt(size):'';
+  if(!src) return '';
+  o=o||{};
+  const head=`<img class="${cls}" src="${src}" alt="" decoding="async"${o.lazy?' loading="lazy"':''}`;
+  return o.sprout?head+` onerror="this.replaceWith('🌱')">`:head+` onerror="this.remove()">`;
+}
 function momentSize(week){ const w=Math.max(4,Math.min(41,+week||4)); return (window.PREG&&PREG.weeks[w]&&PREG.weeks[w].size)||''; }
 function renderPregMoments(lookBack){
   const p=state.pregnancy;
@@ -11251,7 +12038,7 @@ function renderPregMoments(lookBack){
     return `<div class="moment-card">
       ${src?`<img src="${escapeHtml(src)}" alt="Week ${escapeHtml(String(m.week))} scan">`:''}
       <div class="moment-cap">
-        <div class="mc-top"><div class="mc-week">Week ${m.week}</div><div class="mc-size">${size?'🍐 about the size of a '+escapeHtml(size):''}</div></div>
+        <div class="mc-top"><div class="mc-week">Week ${m.week}</div><div class="mc-size">${size?escapeHtml(pregSizeLine(size))+pregFruitImg(size,'mc-fruit',{lazy:true}):''}</div></div>
         ${m.note?`<div class="mc-note">${escapeHtml(m.note)}</div>`:''}
         <div class="mc-row"><span class="mc-date">${dayLabel(m.at)}</span>${mine?`<button class="lli-x" onclick="deleteMoment('${hArg(m.id)}')">${I.trash}</button>`:''}</div>
       </div>
@@ -11289,8 +12076,8 @@ function renderAddMoment(){
       ${d.photoData?`<div class="food-preview"><img src="${escapeHtml(d.photoData)}"><button class="rm" onclick="momentDraft.photoData=null;renderAddMoment()">×</button></div>`:`<button class="btn-ghost" style="margin:0" onclick="document.getElementById('momPhoto').click()">${I.camera} Choose a photo</button>`}
       <input type="file" id="momPhoto" accept="image/*" style="display:none" onchange="loadMomentPhoto(this)">
     </div>
-    <div class="field"><label>Week</label><input type="number" id="momWeek" min="1" max="42" value="${escapeHtml(String(d.week))}" oninput="momentDraft.week=this.value;var s=momentSize(this.value);var el=document.getElementById('momSize');if(el)el.textContent=s?('About the size of a '+s+' that week'):''"></div>
-    <div class="csub" id="momSize" style="margin:-6px 0 12px">${size?'About the size of a '+size+' that week':''}</div>
+    <div class="field"><label>Week</label><input type="number" id="momWeek" min="1" max="42" value="${escapeHtml(String(d.week))}" oninput="momentDraft.week=this.value;var s=momentSize(this.value);var el=document.getElementById('momSize');if(el)el.textContent=s?(pregSizeLine(s,true)+' that week'):''"></div>
+    <div class="csub" id="momSize" style="margin:-6px 0 12px">${size?escapeHtml(pregSizeLine(size,true)+' that week'):''}</div>
     <div class="field"><label>Note (optional)</label><input id="momNote" placeholder="e.g. The 20 week scan, waving at us" value="${escapeHtml(d.note)}" oninput="momentDraft.note=this.value"></div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="saveMoment()">Save moment</button>`,'preg');
 }
@@ -12238,7 +13025,8 @@ function renderPregHome(){
   const nn=pregNoNumbers(), al=pregAfterLoss();  // R4: quiet (no-numbers) + pregnancy-after-loss softening
   // No countdown, no filling birth bar (they spike anxiety and break the no-countdowns promise): lead
   // with the qualitative week + baby size. In quiet mode the week number is dropped entirely.
-  const heroLine=data?`${carrier?'You and baby':'Baby'}${nn?'':', week '+wk} · about the size of a ${escapeHtml(data.size)}${(window.PREG&&PREG.sizeEmoji)?' '+PREG.sizeEmoji(data.size):''}`:`${carrier?'You and baby':'Baby'}${nn?'':' · week '+wk}`;
+  const heroLine=data?`${carrier?'You and baby':'Baby'}${nn?'':', week '+wk} · ${escapeHtml(pregSizeLine(data.size))}`:`${carrier?'You and baby':'Baby'}${nn?'':' · week '+wk}`;
+  const fruit=data?pregFruitImg(data.size,'wh-fruit'):'';
   const p=state.pregnancy;
   /* The third place that seeds the list, and the first one a shared partner reaches, because Home is
      where he lands. Same reason as renderPregLog: seeding is a write to her owner-owned journey doc,
@@ -12258,7 +13046,7 @@ function renderPregHome(){
     ${al?`<div class="preg-card" style="border-left:4px solid var(--preg)"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">One day at a time</div><div class="pc-b">However this week feels is okay. We'll go gently, and there's a private place for anything on your mind.</div></div></div>`:''}
     <div class="week-hero">
       <div class="wh-top"><div class="wh-week">${nn?triName(tri):('Week '+wk)}</div><div class="wh-tri">${nn?'':triName(tri)}</div></div>
-      <div class="wh-count">${heroLine}</div>
+      ${fruit?`<div class="wh-row"><div class="wh-count">${heroLine}</div>${fruit}</div>`:`<div class="wh-count">${heroLine}</div>`}
       ${roll?`<div class="wh-new">${pregWeekRollLine(roll)}</div>`:''}
     </div>
     ${data?`<div class="preg-cards">
@@ -13492,7 +14280,7 @@ function openMaternalPrivacy(){
   const memberName=(u)=>{ const m=info[u]; return (m&&(m.relationship||((m.name||'').split(' ')[0])))||'Member'; };
   let body;
   if(!others.length){
-    body=`<div class="csub">Your health stays private to you. When you invite someone to your circle, you'll be able to choose, item by item, what they can see. Nothing is shared until you say so.</div>`;
+    body=`<div class="csub">Your health stays private to you. When you invite someone to your circle, you'll be able to choose who sees your health logs, care team and trackers. Nothing is shared until you say so.</div>`;
   } else {
     const cards=MAT_SHARE_CATS.map(c=>{
       const shared=(window.LL&&window.LL.matShared&&window.LL.matShared(c.key))||[];
@@ -13788,9 +14576,9 @@ function openKeptMemories(id){
   const withMem=pregKeptOrder(arr.filter(a=>(a.moments||[]).length||Object.keys(a.journey||{}).length));
   const multi=withMem.length>1;
   const momentHtml=m=>{
-    const src=photoSrc(m.photoId), size=momentSize(m.week);
+    const src=photoSrc(m.photoId), size=momentSize(m.week);   // kept after the pregnancy ended, a loss included: the size in words alone, never a fruit
     return `<div class="moment-card">${src?`<img src="${escapeHtml(src)}" alt="Week ${escapeHtml(String(m.week))}">`:''}
-      <div class="moment-cap"><div class="mc-top"><div class="mc-week">Week ${m.week}</div><div class="mc-size">${size?'🍐 about the size of a '+escapeHtml(size):''}</div></div>
+      <div class="moment-cap"><div class="mc-top"><div class="mc-week">Week ${m.week}</div><div class="mc-size">${size?escapeHtml(pregSizeLine(size)):''}</div></div>
       ${m.note?`<div class="mc-note">${escapeHtml(m.note)}</div>`:''}
       <div class="mc-row"><span class="mc-date">${dayLabel(m.at)}</span></div></div></div>`;
   };
@@ -14748,7 +15536,7 @@ function medNextDue(m){
   return null;
 }
 function fmtDue(ms){
-  if(ms<=0){ const o=fmtDur(-ms); return -ms<60000?'due now':'overdue '+o; }
+  if(ms<=0){ const o=fmtDur(-ms); return -ms<60000?'due now':'due '+o+' ago'; }  // a time, never "overdue" (charter)
   return 'in '+fmtDur(ms);
 }
 /* How a prescription actually reads. A parent copying "three times a day" off a pharmacy label
@@ -14869,7 +15657,7 @@ function renderMedSheet(editing){
     ${(editing&&p.type==='daily')?`<button class="btn-ghost" onclick="openDoseCalendar('${hArg(d.id)}')">📅 ${d.ics?'Update these times in my calendar':'Add these times to my calendar'}</button>
       <div class="csub">Your phone reminds you at each dose time, even when Cubby is closed.</div>`:''}
     ${(editing&&p.type==='everyX')?`<div class="csub">Doses set to every few hours move each time you log one, so a calendar entry would go stale without us being able to fix it. Set times can go in your calendar.</div>`:''}
-    <button class="btn-primary" style="background:var(--med);--accent-ink:var(--on-med,var(--on-accent))" onclick="saveMed('${hArg(editing?d.id:'')}')">${editing?'Save changes':'Add medicine'}</button>
+    <button class="btn-primary btn-calm" onclick="saveMed('${hArg(editing?d.id:'')}')">${editing?'Save changes':'Add medicine'}</button>
     ${editing?`<button class="btn-ghost btn-danger" onclick="deleteMed('${hArg(d.id)}')">${I.trash} Remove medicine</button>`:''}`,'med');
 }
 function toggleMedRemind(editing){
@@ -15148,31 +15936,78 @@ function checkMedReminders(){
    Medicine, because then it is the answer to the question they opened the app with. */
 let healthTab=null;
 function setHealthTab(t){ healthTab=t; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
+/* HEALTH AS ONE CALM HUB (27 Nov 2026 UX review, canvas board 2A).
+   Three sub-tabs each ended in the same footer, the visit summary sat at the bottom of all three, a running
+   illness hid behind the third tab, and growth lived in Log, Stats. Now Health opens on what needs her right
+   now, then the records as plain rows. Every sub-view is still one tap away (setHealthTab keeps every route
+   that already pointed into it), and the Health nav button always comes back here. */
+const HEALTH_ROW_GO={meds:()=>setHealthTab('meds'), vaccines:()=>setHealthTab('vaccines'), growth:()=>setHealthTab('growth'),
+  illness:()=>setHealthTab('illness'), doctor:()=>openDoctor(), food:()=>openFoodPrefs(), visit:()=>openVisitSummary()};
+function healthRowGo(k){ const f=HEALTH_ROW_GO[k]; if(f) f(); }
+function healthRecordRow(icon, tint, ink, title, meta, key, extra){
+  return `<div class="hub-row"${uiAct('healthRowGo',[key])}><span class="lead" style="background:${tint};color:${ink}">${icon}</span>
+    <div class="cflex"><div class="a">${title}${extra||''}</div><div class="b">${meta}</div></div><span class="chev">${I.chev}</span></div>`;
+}
+function healthNow(b){
+  const out=[];
+  const ill=activeIllness();
+  if(ill){
+    const lt=lastTemp(ill.id);
+    out.push(`<div class="hub-ill" onclick="setHealthTab('illness')"><div class="hub-ill-t">${escapeHtml(ill.name)}, day ${illnessDays(ill)}</div>
+      <div class="hub-ill-s">${lt?('Last temperature '+escapeHtml(String(lt.temp))+'°'+escapeHtml(String(lt.unit||'C'))+', '+fmtClock(lt.time)):'No temperature logged yet'}</div>
+      <div class="row2" onclick="event.stopPropagation()"><button class="btn-ghost hub-btn" onclick="openTemp()">${I.thermo} Temperature</button><button class="btn-ghost hub-btn" onclick="openSymptom()">${I.pulse} Symptom</button></div></div>`);
+  }
+  medsForBaby(state.activeBabyId).forEach(m=>{
+    if(m.active===false) return;
+    const due=medNextDue(m); if(due===null || now()<due) return;
+    out.push(`<div class="hub-row"><span class="lead" style="background:var(--med-soft);color:var(--med-ink)">${I.pill}</span>
+      <div class="cflex"><div class="a">${escapeHtml(m.name||'')}</div><div class="b">${escapeHtml(String(m.dose==null?'':m.dose))} ${escapeHtml(m.unit||'')} · ${fmtDue(due-now())}</div></div>
+      <button class="dose-btn"${uiAct('logDose',[m.id])}>Given</button></div>`);
+  });
+  if(b && b.birth){
+    const next=vxNextVisit(vxVisitGroups(vaccinePlan()));
+    if(next && next.due-now()<=14*86400000){
+      out.push(healthRecordRow(I.syringe,'var(--diaper-soft)','var(--diaper-ink)',escapeHtml(vxVisitTitle(next.group)),
+        `${vxWhen(next.due)} · ${next.pending.length} vaccine${next.pending.length===1?'':'s'}`,'vaccines'));
+    }
+  }
+  return out;
+}
+function renderHealthHub(b){
+  const now_=healthNow(b);
+  const meds=medsForBaby(state.activeBabyId).filter(m=>m.active!==false);
+  const next=vxNextVisit(vxVisitGroups(vaccinePlan()));
+  const g=babyEvents().find(e=>e.type==='growth');
+  const gDays=g?Math.floor((dayStartMs(now())-dayStartMs(g.time))/86400000):0;
+  const gMeta=g?[g.weight?g.weight+' '+(g.wUnit||'kg'):'', g.height?g.height+' '+(g.hUnit||'cm'):''].filter(Boolean).join(' · ')+' · '+(gDays===0?'today':gDays===1?'yesterday':gDays+' days ago'):'No measurements yet';
+  const ills=babyIllnesses(); const live=ills.filter(i=>!i.endedAt).length;
+  const illMeta=ills.length?[live?live+' now':'', (ills.length-live)?(ills.length-live)+' before':''].filter(Boolean).join(' · '):'None logged';
+  const al=(b.allergies||[]); const docs=(b.doctors||[]).length;
+  const dot=(window.CubbyTeachUI)?CubbyTeachUI.dot('openVisitSummary','the visit summary'):((window.CubbyGuide&&CubbyGuide.info)?CubbyGuide.info('health'):'');
+  // The same .prof-card it has always been: its info dot keeps the 44px hit area the touch gate measures.
+  const visit=`<div class="prof-card hub-visit" onclick="openVisitSummary()"><span class="lead" style="background:var(--sleep-soft);color:var(--sleep)">${I.stetho}</span>
+      <div class="cflex"><div class="a">Going to the doctor?${dot}</div><div class="b">The last week on one page, ready to read out</div></div><span class="chev">${I.chev}</span></div>`;
+  return `<div class="fade-in">${coachMark('health','This is Health','What needs you right now, then every record: medicines, vaccines, growth and illnesses.')}
+    ${/* With an illness running, the doctor summary sits straight under it: that is when it is wanted. */''}
+    ${now_.length?`<div class="sec-title">Right now</div>${activeIllness()?now_[0]+visit+now_.slice(1).join(''):now_.join('')+visit}`:visit}
+    <div class="sec-title">${escapeHtml(b.name||'Baby')}'s records</div>
+    <div class="hub-list">
+      ${healthRecordRow(I.pill,'var(--med-soft)','var(--med-ink)','Medicines',meds.length?meds.length+' regular · reminders '+(meds.some(m=>m.remind)?'on':'off'):'None added yet','meds')}
+      ${healthRecordRow(I.syringe,'var(--diaper-soft)','var(--diaper-ink)','Vaccines',next?'Next: '+escapeHtml(vxVisitTitle(next.group))+' · '+escapeHtml(vaxCountryName((b&&b.country)||detectCountry())):'Everything on the plan is recorded','vaccines')}
+      ${healthRecordRow(I.ruler,'var(--feed-soft)','var(--feed-ink)','Growth',escapeHtml(gMeta),'growth')}
+      ${healthRecordRow(I.thermo,'var(--pump-soft)','var(--pump-ink,var(--pump))','Illnesses',illMeta,'illness')}
+      ${healthRecordRow(I.stetho,'var(--sleep-soft)','var(--sleep)','Care team',docs?docs+' doctor'+(docs===1?'':'s'):'Add a doctor and log visits','doctor')}
+      ${healthRecordRow(I.cross,'var(--med-soft)','var(--med-ink)','Allergies and diet',al.length?escapeHtml(al.map(capWord).join(', ')):'None noted','food')}
+    </div>
+    ${askBoxRow()}</div>`;
+}
+const HEALTH_VIEWS={meds:'Medicines',vaccines:'Vaccines',illness:'Illnesses',growth:'Growth'};
 function renderHealth(){
   const b=activeBaby();
-  const tab = healthTab || (medsForBaby(state.activeBabyId).length ? 'meds' : 'vaccines');
-  const seg=`<div class="seg seg-full">
-    <button class="${tab==='meds'?'on':''}" onclick="setHealthTab('meds')">Medicine</button>
-    <button class="${tab==='vaccines'?'on':''}" onclick="setHealthTab('vaccines')">Vaccines</button>
-    <button class="${tab==='illness'?'on':''}" onclick="setHealthTab('illness')">Illness</button></div>`;
-  const body = tab==='vaccines'?renderVaccines() : tab==='illness'?renderIllness() : renderHomeMeds();
-  const al=(b.allergies||[]); const diet=b.diet&&b.diet!=='all'?(b.diet==='veg'?'Vegetarian':'Vegan'):'';
-  const docCount=(b.doctors||[]).length;
-  const care=`<div class="sec-title" style="margin-top:var(--stack)">Doctors &amp; allergies</div>
-    <div class="prof-cards">
-      <div class="prof-card" onclick="openDoctor()"><span class="lead" style="background:var(--sleep-soft);color:var(--sleep)">${I.stetho}</span><div class="cflex"><div class="a">Care team</div><div class="b">${docCount?docCount+' doctor'+(docCount===1?'':'s')+' · visit log':'Add a doctor & log visits'}</div></div><span class="chev">${I.chev}</span></div>
-      <div class="prof-card" onclick="openFoodPrefs()"><span class="lead" style="background:var(--med-soft);color:var(--med)">${I.cross}</span><div class="cflex"><div class="a">Allergies &amp; diet</div><div class="b">${al.length?escapeHtml(al.map(capWord).join(', ')):'None noted'}${diet?' · '+diet:''}</div></div><span class="chev">${I.chev}</span></div>
-    </div>
-    <div class="csub" style="margin-top:2px">Tap either to update. Changes show on ${escapeHtml(b.name)}'s profile too.</div>`;
-  /* The visit summary was reachable from four places and every one of them needed a SICK baby or a
-     doctor record with a date already typed in. A parent with a well baby and a routine Friday
-     check had no path to it at all, which is the one thing an exhausted first-timer said she
-     actually wanted from this app. It is free: only openDoctorReport inside it spends a taste. */
-  const visit=`<div class="prof-card" style="margin-top:var(--stack)" onclick="openVisitSummary()">
-      <span class="lead" style="background:var(--sleep-soft);color:var(--sleep)">${I.stetho}</span>
-      <div class="cflex"><div class="a">Going to the doctor?${(window.CubbyTeachUI)?CubbyTeachUI.dot('openVisitSummary','the visit summary'):((window.CubbyGuide&&CubbyGuide.info)?CubbyGuide.info('health'):'')}</div><div class="b">A one-tap summary of the last week, ready to read out</div></div>
-      <span class="chev">${I.chev}</span></div>`;
-  return `<div class="fade-in">${coachMark('health','This is Health','Regular medicines with reminders, the vaccine schedule, and any illness to manage, all in one place.')}${seg}${body}${askBoxRow()}${care}${visit}</div>`;
+  if(!healthTab || !HEALTH_VIEWS[healthTab]) return renderHealthHub(b);
+  const body = healthTab==='vaccines'?renderVaccines() : healthTab==='illness'?renderIllness() : healthTab==='growth'?renderGrowthSection() : renderHomeMeds();
+  return `<div class="fade-in"><button class="hub-back" onclick="setHealthTab(null)">‹ Health</button>
+    ${(healthTab==='growth'||healthTab==='meds')?'':`<h2 class="hub-h">${HEALTH_VIEWS[healthTab]}</h2>`}${body}</div>`;
 }
 
 /* ---- illness episodes, temperature & symptoms ---- */
@@ -15308,7 +16143,7 @@ function renderIllness(){
         <div class="info"><div class="lbl" style="cursor:pointer" onclick="openIllnessStart('${hArg(ill.id)}')">Day ${days} · since ${new Date(ill.startedAt).toLocaleDateString(undefined,{month:'short',day:'numeric'})} · <span style="text-decoration:underline;text-underline-offset:2px;opacity:.85">change</span></div>
         <div class="nm">${escapeHtml(ill.name)}</div>
         <div class="sub">${lt?('last temp '+escapeHtml(String(lt.temp))+'°'+escapeHtml(String(lt.unit||'C'))+(isFever(lt.temp,lt.unit)?' · fever':'')):'no temperature logged yet'}</div></div></div>
-      <div class="row2"><button class="btn-primary" style="background:var(--med);--accent-ink:var(--on-med,var(--on-accent))" onclick="openTemp()">${I.thermo} Temperature</button>
+      <div class="row2"><button class="btn-primary btn-calm" onclick="openTemp()">${I.thermo} Temperature</button>
         <button class="btn-primary" style="background:var(--pump);--accent-ink:var(--on-pump,var(--on-accent))" onclick="openSymptom()">${I.pulse} Symptom</button></div>
       ${/* The second durable door to the safety net, on the screen a parent is already on while an
             illness is running, and shown to whoever opens it rather than to whoever logged it. The
@@ -15323,7 +16158,7 @@ function renderIllness(){
       <button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent));margin-top:16px" onclick="endIllness('${hArg(ill.id)}')">${I.check} Mark recovered</button>`;
   } else {
     head=`<div class="stat-card" style="text-align:center"><h3>Everyone's well 🌿</h3><div class="csub" style="margin-bottom:14px">When they're under the weather, log it here to keep track of temperature, symptoms and the medicine you give.</div>
-      <button class="btn-primary" style="background:var(--med);--accent-ink:var(--on-med,var(--on-accent))" onclick="openStartIllness()">${I.thermo} Log an illness</button></div>`;
+      <button class="btn-primary btn-calm" onclick="openStartIllness()">${I.thermo} Log an illness</button></div>`;
   }
   // history
   /* EVERY OTHER RECORD, not only the recovered ones. This list used to be filtered on endedAt while
@@ -15352,7 +16187,7 @@ function openStartIllness(){
       <div class="opt" onclick="startIllness('Ear infection')">${I.ear}<span>Ear infection</span></div>
     </div>
     <div class="field" style="margin-top:6px"><label>Or name it</label><input id="illName" placeholder="e.g. Teething, chesty cough"></div>
-    <button class="btn-primary" style="background:var(--med);--accent-ink:var(--on-med,var(--on-accent))" onclick="startIllness(($('#illName').value||'Illness'))">Log it</button>`,'med');
+    <button class="btn-primary btn-calm" onclick="startIllness(($('#illName').value||'Illness'))">Log it</button>`,'med');
 }
 function startIllness(name){
   name=(typeof name==='string'?name:'Illness').trim()||'Illness';
@@ -15397,7 +16232,7 @@ function reopenIllness(id){
   const primary = !i.endedAt
     ? `<button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent))" onclick="closeSheet();endIllness('${hArg(id)}')">${I.check} Mark recovered</button>`
     : (blocked?`<div class="preg-disclaim">${escapeHtml(blocked)}</div>`
-             :`<button class="btn-primary" style="background:var(--med);--accent-ink:var(--on-med,var(--on-accent))" onclick="resumeIllness('${hArg(id)}')">Reopen this illness</button>`);
+             :`<button class="btn-primary btn-calm" onclick="resumeIllness('${hArg(id)}')">Reopen this illness</button>`);
   openSheet(`<h2>${escapeHtml(i.name)}</h2><div class="sub">${new Date(i.startedAt).toLocaleDateString()} – ${i.endedAt?new Date(i.endedAt).toLocaleDateString():'ongoing'}</div>
     ${primary}
     <button class="btn-ghost" onclick="openIllnessStart('${hArg(id)}')">Change the start date</button>
@@ -15441,7 +16276,7 @@ function openIllnessStart(id){
   openSheet(`<h2>When did it start?</h2><div class="sub">${escapeHtml(i.name)}. The first day you noticed it, even if you logged it later.</div>
     ${canEd?`<div class="field"><label>First day</label>${datePicker('illStart', i.startedAt, {max:cap, min:floorMs||''})}</div>`:''}
     ${last?`<div class="csub" style="margin:-4px 0 8px">edited by ${escapeHtml(loggerName(last.by)||'someone')} · ${dayLabel(last.at)}</div>`:''}
-    ${canEd?`<button class="btn-primary" style="background:var(--med);--accent-ink:var(--on-med,var(--on-accent))" onclick="saveIllnessStart('${hArg(id)}')">Save</button>`
+    ${canEd?`<button class="btn-primary btn-calm" onclick="saveIllnessStart('${hArg(id)}')">Save</button>`
            :`<div class="preg-disclaim">Only ${escapeHtml(loggerName(i.by)||'the person who logged this')} or an owner can change when this started. It stays on the record either way.</div>`}`,'med');
 }
 function saveIllnessStart(id){
@@ -15515,7 +16350,7 @@ function renderTempSheet(){
         </div>
       </div>
     </div>
-    <button class="btn-primary" style="background:var(--med);--accent-ink:var(--on-med,var(--on-accent))" onclick="saveTemp()">Log temperature</button>`,'med');
+    <button class="btn-primary btn-calm" onclick="saveTemp()">Log temperature</button>`,'med');
 }
 function saveTemp(){
   const v=parseFloat(tempDraft.temp); if(isNaN(v)){ toast('Enter a reading'); return; }
@@ -16031,7 +16866,7 @@ function openFeverSymptomNudge(){
   openSheet(`<h2>Noted, a fever</h2>
     <div class="sub">Saved without a number, which is fine. If you can take a temperature later it is worth adding, because your doctor will ask.</div>
     <div class="csub" style="margin:-4px 0 16px">${feverGuidance()} This is not medical advice, trust your instincts and your doctor.</div>
-    <button class="btn-primary" style="background:var(--med);--accent-ink:var(--on-med,var(--on-accent))" onclick="closeSheet();openTemp()">${I.thermo} Add a temperature</button>
+    <button class="btn-primary btn-calm" onclick="closeSheet();openTemp()">${I.thermo} Add a temperature</button>
     <button class="btn-ghost" onclick="openFeverSafetyNet()">What would make you call sooner</button>
     <button class="btn-ghost" onclick="closeSheet();openVisitSummary()">${I.stetho} Prepare a summary for the doctor</button>
     <button class="btn-ghost" onclick="closeSheet()">Close</button>`,'med');
@@ -16251,7 +17086,7 @@ function setBirthWeight(b, bw){
   // `deleted` is cleared deliberately: typing the number again is her un-deleting it, and leaving
   // the flag set would store a value that nothing on the chart or the report can see.
   if(existing){ existing.weight=bw.weight; existing.wUnit=bw.wUnit; existing.time=at; delete existing.deleted; }
-  else state.events.push({id:uid(), type:'growth', babyId:b.id, time:at, weight:bw.weight, wUnit:bw.wUnit, birthWeight:true, authorId:myUid()});
+  else state.events.push(stampAuthor({id:uid(), type:'growth', babyId:b.id, time:at, weight:bw.weight, wUnit:bw.wUnit, birthWeight:true}));
   // Fill the poster's caption if it is empty, but never rewrite her own wording: somebody who typed
   // "7 lb 8 oz" should not find it turned into "7.5 lb" because the chart prefers one number.
   if(!b.birthWeight) b.birthWeight = bw.weight+' '+bw.wUnit;
@@ -16684,7 +17519,7 @@ function detectCountry(){
   }catch(e){}
   return 'us';
 }
-/* Vaccines cover the same 170 countries as the pregnancy flow: verified national schedules where we
+/* Vaccines use the pregnancy flow's country list: verified national schedules where we
    have them, the WHO general schedule otherwise (never a US fallback). */
 function vaxCountryKey(c){ c=c||detectCountry(); return VAX_SCHEDULES[c]?c:'who'; }
 function scheduleFor(b){ return (VAX_SCHEDULES[vaxCountryKey(b&&b.country)]||VAX_SCHEDULES.who).list; }
@@ -16750,49 +17585,129 @@ function vaccineOverdue(){
   const v=od[0]; v._due=vxDueDate(v); return v;
 }
 
+/* VACCINES AS VISITS (27 Nov 2026 UX review, canvas board 1A).
+   A parent asks "what's next and when", not "how many are left". The tab used to open on a ring reading
+   "0 of 25 done" over 25 dose rows, five screens deep, all labelled Upcoming, two years out. Now it opens
+   on the next VISIT: the doses given together at one appointment, when, the calendar, and one tap to
+   record the whole visit. Later and recorded visits fold away; every dose is still one tap inside them.
+   The schedule data, the country choice, the disclaimer's wording and every per-dose sheet are unchanged. */
+function vxVisitGroups(plan){
+  const groups={}; plan.forEach(v=>{ (groups[v.group]=groups[v.group]||[]).push(v); });
+  const order=[...VX_GROUPS.filter(g=>groups[g]), ...Object.keys(groups).filter(g=>!VX_GROUPS.includes(g))];
+  return order.map(g=>({ group:g, doses:groups[g], pending:groups[g].filter(v=>!v.given),
+    due:Math.min(...groups[g].map(v=>vxDueDate(v))), months:Math.min(...groups[g].map(v=>v.dueMonths)) }));
+}
+/* The visit that leads: the first one with a dose still to record that is not more than two weeks past
+   its date. Older unrecorded visits do not hold the card for months; they sit under "Not recorded yet". */
+function vxNextVisit(visits){
+  return visits.find(x=>x.pending.length && x.due>=now()-14*86400000) || visits.find(x=>x.pending.length) || null;
+}
+function vxVisitTitle(g){
+  if(/birth/i.test(g)) return 'Birth dose';
+  const m=String(g).match(/^(\d+)\s*(month|week|year)s?$/i);
+  return m ? `${m[1]}-${m[2].toLowerCase()} check` : `${g} check`;
+}
+function vxShortDate(t){ return new Date(t).toLocaleDateString(undefined,{day:'numeric',month:'short'}); }
+// "Due soon" on a date that has already passed read as a mistake; inside the same window a past date is "Due now".
+function vxLabel(v,st){ return (st==='soon' && vxDueDate(v)<now()) ? 'Due now' : VX_LABEL[st]; }
+function vxDoseRow(v,bb){
+  const st=vxStatus(v);
+  const dueStr=(bb&&bb.birth)?new Date(vxDueDate(v)).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):(v.dueMonths===0?'at birth':'at ~'+v.dueMonths+' mo');
+  const estTag=(v.given&&v.estimated)?' <span class="vx-est">est.</span>':'';
+  const sub=v.given?('given '+new Date(v.givenAt).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})+estTag):('due '+dueStr);
+  return `<div class="ms-row ${v.given?'done':''}" onclick="openVaccine('${hArg(v.id)}')">
+        <div class="ms-check" style="${v.given?'background:var(--diaper);border-color:var(--diaper)':''}">${I.check}</div>
+        <div class="ms-body"><div class="a">${escapeHtml(v.name)}</div><div class="b">${sub}</div></div>
+        <div class="vx-status ${st}">${vxLabel(v,st)}</div></div>`;
+}
+function vxWhen(due){
+  const d=due-now(), day=86400000;
+  if(d>14*day) return d>=21*day ? `in about ${Math.round(d/(7*day))} weeks` : `in ${Math.round(d/day)} days`;
+  if(d>=-14*day) return 'due around now';
+  return 'not recorded yet';
+}
+function vxNextVisitCard(bb,visits){
+  const next=vxNextVisit(visits);
+  if(!next){
+    const n=visits.reduce((a,x)=>a+x.doses.length,0);
+    return `<div class="card vx-next"><div class="vx-next-eb">Vaccines</div>
+      <div class="vx-next-t">Everything on the plan is recorded</div>
+      <div class="vx-next-s">${n} vaccine${n===1?'':'s'} recorded. Anything extra your doctor gives can be added below.</div></div>`;
+  }
+  const hasBirth=!!(bb&&bb.birth);
+  const title=vxVisitTitle(next.group)+(hasBirth&&next.months>0?`, around ${vxShortDate(next.due)}`:'');
+  const n=next.pending.length;
+  const names=next.pending.map(v=>escapeHtml(String(v.name).replace(/\s*\([^)]*\)\s*$/,'')));
+  const ready=!hasBirth || next.due-now()<=14*86400000;
+  const sub=next.months===0
+    ? 'If it was given before you came home, record it here.'
+    : `${n} vaccine${n===1?'':'s'}, usually given at one appointment.`;
+  return `<div class="card vx-next" data-group="${escapeHtml(next.group)}">
+      <div class="vx-next-row"><div class="vx-next-eb">Next visit</div>${hasBirth?`<div class="vx-next-when">${vxWhen(next.due)}</div>`:''}</div>
+      <div class="vx-next-t">${escapeHtml(title)}</div>
+      <div class="vx-next-s">${sub}</div>
+      <div class="vx-chips">${names.map(x=>`<span class="vx-chip">${x}</span>`).join('')}</div>
+      ${ready?`<button class="btn-primary btn-calm"${uiAct('openVisitDone',[next.group])}>${I.check} ${next.months===0?'Yes, it was given':'Mark the visit done'}</button>`:''}
+    </div>`;
+}
+function vxVisitFold(x,bb,kind){
+  const hasBirth=!!(bb&&bb.birth);
+  const n=x.doses.length;
+  const p=x.pending.length;
+  const meta = (kind==='done' || !p)
+    ? `${n} vaccine${n===1?'':'s'} recorded`
+    : kind==='owed'
+    ? `${p} vaccine${p===1?'':'s'} to record`
+    : `${hasBirth?'around '+vxShortDate(x.due)+' · ':''}${p} vaccine${p===1?'':'s'}`;
+  return `<details class="vx-visit ${kind}"><summary><span class="vx-visit-t">${escapeHtml(vxVisitTitle(x.group))}</span><span class="vx-visit-m">${meta}</span></summary>
+      ${x.doses.map(v=>vxDoseRow(v,bb)).join('')}</details>`;
+}
 function renderVaccines(){
   const plan=vaccinePlan();
   const bb=activeBaby();
-  const done=plan.filter(v=>v.given).length;
   const toConfirm=plan.filter(v=>vxStatus(v)==='toconfirm').length;
-  const catchup=plan.filter(v=>vxStatus(v)==='catchup').length;
-  const R=30,C=2*Math.PI*R,off=C-(done/(plan.length||1))*C;
-  const groups={}; plan.forEach(v=>{ (groups[v.group]=groups[v.group]||[]).push(v); });
-  const order=[...VX_GROUPS.filter(g=>groups[g]), ...Object.keys(groups).filter(g=>!VX_GROUPS.includes(g))];
-  let list='';
-  order.forEach(g=>{
-    list+=`<div class="sec-title">${g}</div>`;
-    groups[g].forEach(v=>{
-      const st=vxStatus(v);
-      const dueStr=(bb&&bb.birth)?new Date(vxDueDate(v)).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):(v.dueMonths===0?'at birth':'at ~'+v.dueMonths+' mo');
-      const estTag=(v.given&&v.estimated)?' <span class="vx-est">est.</span>':'';
-      const sub=v.given?('given '+new Date(v.givenAt).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})+estTag):('due '+dueStr);
-      list+=`<div class="ms-row ${v.given?'done':''}" onclick="openVaccine('${hArg(v.id)}')">
-        <div class="ms-check" style="${v.given?'background:var(--diaper);border-color:var(--diaper)':''}">${I.check}</div>
-        <div class="ms-body"><div class="a">${escapeHtml(v.name)}</div><div class="b">${sub}</div></div>
-        <div class="vx-status ${st}">${VX_LABEL[st]}</div></div>`;
-    });
-  });
-  // Calm, age-aware hero: never lead with red. "On track" is the resting state.
-  const heroSub = catchup ? (catchup+' to catch up · talk to your doctor') : (toConfirm ? 'tap a dose to confirm it was given' : 'tap any vaccine to update it');
-  const heroTitle = (toConfirm && !catchup) ? `${escapeHtml((bb||{}).name||'Baby')} is on track 🌿` : `${done} of ${plan.length} done`;
+  const visits=vxVisitGroups(plan);
+  const next=vxNextVisit(visits);
+  const nextIdx=next?visits.indexOf(next):-1;
+  const later=nextIdx<0?[]:visits.slice(nextIdx+1);
+  const done=visits.filter((x,i)=>!x.pending.length && (nextIdx<0||i<nextIdx));
+  const owed=visits.filter((x,i)=>x.pending.length && nextIdx>=0 && i<nextIdx);
   return `
-    <div class="ms-hero">
-      <div class="ring"><svg width="74" height="74"><circle cx="37" cy="37" r="${R}" fill="none" stroke="var(--line)" stroke-width="7"/>
-        <circle cx="37" cy="37" r="${R}" fill="none" stroke="var(--diaper)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${off}"/></svg>
-        <div class="rt">${done}</div></div>
-      <div class="mh-body"><div class="a">${heroTitle}</div><div class="b">${done} of ${plan.length} recorded · ${heroSub}</div></div>
-    </div>
-    ${/* The calendar row used to be the LAST thing on this sub-tab, below the ring, the catch-up
-         card, the disclaimer, twenty-odd vaccine rows and two add-rows. The one action here that
-         survives closing the app was the one action nobody scrolled to. It sits with the ring now,
-         because the ring is the answer to "where are we" and this is the answer to "and when". */''}
+    ${vxNextVisitCard(bb,visits)}
     ${vaxCalendarRow(bb,plan)}
     ${vaxSetupCard(bb,plan,toConfirm)}
-    <div class="disclaimer">⚕️ Showing the ${vaxCountryName((bb&&bb.country)||detectCountry())} schedule as a starting template. <span class="link-inline" onclick="openVaccineCountry()">Change country</span>. Always follow your doctor and local health authority, and edit any item to match your child's actual plan.</div>
-    ${list}
+    ${next?`<details class="vx-visit next"><summary><span class="vx-visit-t">Each vaccine in this visit</span><span class="vx-visit-m">${next.doses.length}</span></summary>${next.doses.map(v=>vxDoseRow(v,bb)).join('')}</details>`:''}
+    ${later.length?`<div class="sec-title">Later visits</div>${later.map(x=>vxVisitFold(x,bb,'later')).join('')}`:''}
+    ${owed.length?`<div class="sec-title">Not recorded yet</div>${owed.map(x=>vxVisitFold(x,bb,'owed')).join('')}`:''}
+    ${done.length?`<div class="sec-title">Recorded</div>${done.map(x=>vxVisitFold(x,bb,'done')).join('')}`:''}
     <div class="add-row" onclick="openAddVaccine()">${I.plus} Add a vaccine</div>
-    ${window.CubbyVaxCard?`<div class="add-row" onclick="CubbyVaxCard.open()">📷 Fill these in from their card</div>`:''}`;
+    ${window.CubbyVaxCard?`<div class="add-row" onclick="CubbyVaxCard.open()">📷 Fill these in from their card</div>`:''}
+    <div class="disclaimer">⚕️ Showing the ${vaxCountryName((bb&&bb.country)||detectCountry())} schedule as a starting template. <span class="link-inline" onclick="openVaccineCountry()">Change country</span>. Always follow your doctor and local health authority, and edit any item to match your child's actual plan.</div>`;
+}
+/* Record a whole visit in one go: the doses given together, each still its own record and its own timeline
+   entry (the same write markVaccine makes), each still editable alone afterwards. */
+function openVisitDone(group){
+  const visits=vxVisitGroups(vaccinePlan()); const x=visits.find(v=>v.group===group); if(!x) return;
+  const bb=activeBaby();
+  // Local calendar dates, like every other date field here (toISOString is UTC: yesterday or tomorrow near midnight).
+  const def=(x.months===0&&bb&&bb.birth)?_dpYMD(bb.birth):_dpYMD(now());
+  openSheet(`<h2>${escapeHtml(vxVisitTitle(group))}</h2><div class="sub">Untick any that were not given. You can change each one later.</div>
+    <div class="field"><label>Date given</label>${datePicker('vxvDate', def, {max:now()})}</div>
+    <div class="vx-tick">${x.pending.map(v=>`<label class="vx-tick-row"><input type="checkbox" class="vxv" value="${escapeHtml(v.id)}" checked> <span>${escapeHtml(v.name)}</span></label>`).join('')}</div>
+    <button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent))" ${uiAct('markVisit',[group])}>${I.check} Mark as given</button>`,'diaper');
+}
+function markVisit(group){
+  const plan=vaccinePlan();
+  const dt=$('#vxvDate')?$('#vxvDate').value:'';
+  const at=Math.min(dt?new Date(dt+'T12:00').getTime():now(), now());   // never a dose given in the future
+  const ids=[...document.querySelectorAll('#sheet .vxv:checked')].map(e=>e.value);
+  let n=0;
+  plan.forEach(v=>{ if(v.group===group && !v.given && ids.includes(v.id)){
+    v.given=true; v.givenAt=at; v.estimated=false; v.missed=false; n++;
+    addEvent({type:'vaccine',vName:v.name,notes:v.note||'',time:at});
+  }});
+  persist(); closeSheet(); render();
+  if(n) toast(`${vxVisitTitle(group)}: ${n} vaccine${n===1?'':'s'} recorded`);
 }
 /* Six marketing surfaces promise vaccine reminders. syncReminderIndex has only ever iterated
    state.meds and says so in its own comment ("ONLY medicine is critical enough to push"), so no
@@ -17768,7 +18683,7 @@ function composeShareCard(canvas,maxW){
     ctx.fillStyle=pal.sub; ctx.font=`800 ${Math.round(W*0.028)}px ${NUN}`;
     ctx.fillText(slotLabel(i).toUpperCase()+'  ·  '+dateStr, cx, cTop+capH*0.30);
     // Only logged numbers make the keepsake; an unlogged month shows a soft line, never "0.0".
-    const cols=[[st.feedsPerDay,'feeds / day',+st.feedsPerDay>0],[st.sleepPerDay+'h','sleep / day',+st.sleepPerDay>0],[String(st.diapers),'nappies',st.diapers>0]].filter(c2=>c2[2]);
+    const cols=[[st.feedsPerDay,'feeds / day',+st.feedsPerDay>0],[st.sleepPerDay+'h','sleep / day',+st.sleepPerDay>0],[String(st.diapers),st.diapers===1?'nappy':'nappies',st.diapers>0]].filter(c2=>c2[2]);
     if(cols.length){
       const xs=cols.map((c2,j)=>W*(0.5+(j-(cols.length-1)/2)*0.23));
       cols.forEach((c2,j)=>{
@@ -17830,9 +18745,9 @@ function renderHeatmap(){
   days.forEach(d=>{ byDay[dayKey(d.getTime())]={feed:0,sleepMs:0,diaper:0}; });
   evs.forEach(e=>{ const k=dayKey(e.time); if(!byDay[k])return; if(e.type==='feed')byDay[k].feed++; else if(e.type==='diaper')byDay[k].diaper++; else if(e.type==='sleep'&&e.end)byDay[k].sleepMs+=netSleepMs(e); });
   const rows=[
-    {label:'Feeds',color:'--feed',val:k=>byDay[k].feed, fmt:v=>v+' feeds'},
+    {label:'Feeds',color:'--feed',val:k=>byDay[k].feed, fmt:v=>v+(v===1?' feed':' feeds')},
     {label:'Sleep',color:'--sleep',val:k=>byDay[k].sleepMs/3600000, fmt:v=>v.toFixed(1)+'h sleep'},
-    {label:'Nappies',color:'--diaper',val:k=>byDay[k].diaper, fmt:v=>v+' nappies'}
+    {label:'Nappies',color:'--diaper',val:k=>byDay[k].diaper, fmt:v=>v+(v===1?' nappy':' nappies')}
   ];
   const max={}; rows.forEach((r,i)=>{ max[i]=Math.max(1,...days.map(d=>r.val(dayKey(d.getTime())))); });
   const cell=(r,i,d)=>{ const k=dayKey(d.getTime()); const v=r.val(k); const dl=d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}); const title=dl+' · '+(v>0?r.fmt(v):'nothing logged');
@@ -18050,7 +18965,7 @@ function toggleRoutine(id){
   // tick: write a genuine event into the log for this baby only.
   const payload=routinePayload(r);
   const evId=uid();
-  payload.id=evId; payload.babyId=b.id;
+  payload.id=evId; payload.babyId=b.id; stampAuthor(payload);
   /* The fifth write door. RITUAL_TYPES covers feed, sleep and nappy, so a ticked ritual is a real
      entry on the since-row, and for a parent who set her rituals up in the wizard it is very often
      the first one. It pushes straight to state.events, so like the timers it arms its own. */
@@ -18060,14 +18975,15 @@ function toggleRoutine(id){
   persist(); render();
   toast(r.title+' done');
 }
-/* Build the event payload for a routine. authorId is the current user, the person
+/* Build the event payload for a routine. It carries no authorId: toggleRoutine stamps the signed-in uid
+   through stampAuthor (nothing when signed out, never 'local'). The author is the person
    tapping done and so the real logger: only the author or an owner may later edit or
    undo an entry (mirrors the events rule), so stamping the routine's "who usually does
    it" hint here produced an un-tick the server rejected (a zombie event that reappeared
    on sync). The assignee stays a planning hint on the list, not the log author. */
 function routinePayload(r){
   const t=routineEventTime(r);
-  const base={time:t, authorId:myUid(), fromRoutine:true};
+  const base={time:t, fromRoutine:true};
   const ty=routineEvType(r);
   if(ty==='feed') return Object.assign(base,{type:'feed',method:'breast'});
   // A routine nap is a completed entry, not a live timer, so give it an end.
@@ -19486,7 +20402,7 @@ function composeMemoryCard(canvas,month,img){
   y+=190;
   const tiles=[['Avg sleep', st.sleepPerDay+'h', 'per day', '#5E6AA8', +st.sleepPerDay>0],
                ['Feeds', st.feedsPerDay, 'per day', '#E29A3B', +st.feedsPerDay>0],
-               ['Diapers', String(st.diapers), 'this month', '#56A08E', st.diapers>0]].filter(t=>t[4]);
+               [st.diapers===1?'Nappy':'Nappies', String(st.diapers), 'this month', '#56A08E', st.diapers>0]].filter(t=>t[4]);
   if(tiles.length){
     const tw=(W-pad*2-20*(tiles.length-1))/tiles.length;
     tiles.forEach((t,i)=>{
@@ -19890,50 +20806,60 @@ function composePoster(canvas,scale,preview){
   ctx.fillStyle=t.ink; ctx.font=`700 ${132*S}px Caveat, cursive`;
   let nm=b.name||'', nsize=132;
   while(nsize>60 && ctx.measureText(nm).width>W*0.78){ nsize-=6; ctx.font=`700 ${nsize*S}px Caveat, cursive`; }
+  const nameY=y, nameDrop=ctx.measureText(nm).actualBoundingBoxDescent;
   ctx.fillText(nm, W/2, y); y+=34*S;
   const fullName=b.fullName||'';
   if(fullName && fullName.toLowerCase()!==(b.name||'').toLowerCase()){
     ctx.fillStyle=t.accent; ctx.font=`400 italic ${40*S}px Fraunces, serif`;
+    // A long one shrinks, as the short name does: never off the edge, nor across the cloud and balloons.
+    let fsize=40; const room=W*((posterDeco().cloud||posterDeco().balloons)?0.62:0.84);
+    while(fsize>20 && ctx.measureText(fullName).width>room){ fsize-=2; ctx.font=`400 italic ${fsize*S}px Fraunces, serif`; }
+    // Clear the tail of the name above: a fixed 34 units was less than a "y" in a 132px hand.
+    y=Math.max(y, nameY+nameDrop+ctx.measureText(fullName).actualBoundingBoxAscent+10*S);
     ctx.fillText(fullName, W/2, y); y+=18*S;
   }
   y+=46*S;
 
-  // ---- the four facts, in quadrants ----
+  // ---- the facts, in quadrants ----
   const born=b.birth?new Date(b.birth):null;
-  const gx=W*0.5, gTop=y, gH=470*S, gMid=gTop+gH/2, gBot=gTop+gH;
-  const mL=W*0.10, mR=W-mL;
-  dot(mL,gTop,mR,gTop);
-  dot(mL,gMid,mR,gMid);
-  dot(gx,gTop+14*S,gx,gBot-14*S);
-  const qy=[gTop+gH*0.25, gTop+gH*0.75];
-  const qx=[W*0.30, W*0.70];
-
-  // top left: the date
+  /* Each fact draws itself around (cx, cy). The preview keeps every slot, dotted where it is empty, as
+     the list of what can still be added. A saved poster gets only the facts that have a value, so a
+     name and a birthday make a finished poster and not three empty boxes. */
+  const emptySlot=(cx,cy,icon,w)=>{ blank(cx, cy+18*S, W*0.20); if(posterDeco().icons) art(icon, cx-70*S, cy+12*S, w, 0.35); };
+  const fact=(label,value,num,icon,iconW)=>(cx,cy)=>{
+    cap(label, cx, cy-52*S, 24*S, value?1:0.45);
+    if(value) bigUnit(value, cx, cy+42*S, num, 28*S, icon);
+    else emptySlot(cx, cy, icon, iconW);
+  };
+  const facts=[];
   if(born){
-    // The day of the week is the half of a birth date people actually repeat out loud ("she came on
-    // a Sunday"), and every printed announcement carries it.
-    cap(born.toLocaleDateString(undefined,{weekday:'long'})+' · '+born.toLocaleDateString(undefined,{month:'long'}), qx[0], qy[0]-52*S, 24*S);
-    /* Day and year go through bigUnit like every other quadrant, which is also how the date finally
-       gets its icon: it was the one of the four standing without one, so the top-left read quieter
-       than its three neighbours. This used to be a hand-rolled copy of bigUnit's measure-and-centre,
-       which is exactly the kind of duplicate that drifts the moment one of them is adjusted. */
-    bigUnit(born.getDate()+' '+born.getFullYear(), qx[0], qy[0]+42*S, 96*S, 30*S, 'icon_cal');
-    // top right: the time, when there is one. An hour nobody gave is dotted exactly the way an
-    // empty WEIGHING is, because "we were not told" is the same fact in both cells.
-    const knownT=birthTimeKnown(b);
-    cap('at', qx[1], qy[0]-52*S, 24*S, knownT?1:0.45);
-    if(knownT) bigUnit(born.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}).replace(/\s/g,' '), qx[1], qy[0]+42*S, 82*S, 28*S, 'icon_clock');
-    else { if(preview) blank(qx[1], qy[0]+18*S, W*0.20); if(posterDeco().icons) art('icon_clock', qx[1]-70*S, qy[0]+12*S, 92*S, 0.35); }
+    facts.push((cx,cy)=>{
+      // The day of the week is the half of a birth date people actually repeat out loud ("she came on
+      // a Sunday"), and every printed announcement carries it.
+      cap(born.toLocaleDateString(undefined,{weekday:'long'})+' · '+born.toLocaleDateString(undefined,{month:'long'}), cx, cy-52*S, 24*S);
+      /* Day and year go through bigUnit like every other quadrant, which is also how the date finally
+         gets its icon: it was the one of the four standing without one, so the top-left read quieter
+         than its three neighbours. This used to be a hand-rolled copy of bigUnit's measure-and-centre,
+         which is exactly the kind of duplicate that drifts the moment one of them is adjusted. */
+      bigUnit(born.getDate()+' '+born.getFullYear(), cx, cy+42*S, 96*S, 30*S, 'icon_cal');
+    });
+    // The time, when there is one. An hour nobody gave is empty exactly the way a missing weight is,
+    // because "we were not told" is the same fact in both.
+    const time=birthTimeKnown(b)?born.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}).replace(/\s/g,' '):'';
+    if(time||preview) facts.push(fact('at', time, 82*S, 'icon_clock', 92*S));
   }
-  // bottom left: weight
-  cap('weighing', qx[0], qy[1]-52*S, 24*S, b.birthWeight?1:0.45);
-  if(b.birthWeight) bigUnit(b.birthWeight, qx[0], qy[1]+42*S, 88*S, 28*S, 'icon_scale');
-  else { if(preview) blank(qx[0], qy[1]+18*S, W*0.20); if(posterDeco().icons) art('icon_scale', qx[0]-70*S, qy[1]+12*S, 96*S, 0.35); }
-  // bottom right: length
-  cap('measuring', qx[1], qy[1]-52*S, 24*S, b.birthLength?1:0.45);
-  if(b.birthLength) bigUnit(b.birthLength, qx[1], qy[1]+42*S, 88*S, 28*S, 'icon_tape');
-  else { if(preview) blank(qx[1], qy[1]+18*S, W*0.20); if(posterDeco().icons) art('icon_tape', qx[1]-70*S, qy[1]+12*S, 92*S, 0.35); }
-  dot(mL,gBot,mR,gBot);
+  if(b.birthWeight||preview) facts.push(fact('weighing', b.birthWeight, 88*S, 'icon_scale', 96*S));
+  if(b.birthLength||preview) facts.push(fact('measuring', b.birthLength, 88*S, 'icon_tape', 92*S));
+
+  // Two to a row; a fact with a row to itself is centred.
+  const rows=[]; for(let i=0;i<facts.length;i+=2) rows.push(facts.slice(i,i+2));
+  const rowH=235*S, gTop=y, gBot=gTop+rows.length*rowH;
+  const mL=W*0.10, mR=W-mL;
+  if(rows.length){ for(let r=0;r<=rows.length;r++) dot(mL,gTop+r*rowH,mR,gTop+r*rowH); }
+  // One unbroken upright when every row has two; otherwise only where there are two to part.
+  if(rows.length && rows.every(r=>r.length===2)) dot(W*0.5,gTop+14*S,W*0.5,gBot-14*S);
+  else rows.forEach((row,r)=>{ if(row.length===2) dot(W*0.5,gTop+r*rowH+14*S,W*0.5,gTop+(r+1)*rowH-14*S); });
+  rows.forEach((row,r)=>row.forEach((draw,i)=>draw(row.length===1?W*0.5:W*(i?0.70:0.30), gTop+(r+0.5)*rowH)));
   y=gBot;
 
   // ---- the painted cub, or the parent's own photo if they chose one ----
@@ -19958,8 +20884,11 @@ function composePoster(canvas,scale,preview){
   const tailH=tailLines*100*S;
   const artRoom=(H-footH-tailH-26*S)-y;
   if(slotIm && artRoom>120*S){
-    const ah=Math.min(artRoom-18*S, 440*S), aw=ah*(slotIm.naturalWidth/slotIm.naturalHeight||1);
+    // A row the facts did not need goes to the picture, up to what a 640px painting prints well at.
+    const spare=Math.max(0,2-rows.length)*rowH;
+    const ah=Math.min(artRoom-18*S, Math.min(440*S+spare, 560*S)), aw=ah*(slotIm.naturalWidth/slotIm.naturalHeight||1);
     const awc=Math.min(aw, W*0.58), ahc=awc/(slotIm.naturalWidth/slotIm.naturalHeight||1);
+    if(spare) y+=Math.max(0,(artRoom-18*S-ahc)/2);   // and sits midway in whatever is left
     if(posterDraft.withPhoto && posterDraft.img){
       ctx.save(); roundRect(ctx,(W-awc)/2,y+18*S,awc,ahc,18*S); ctx.clip();
       ctx.drawImage(slotIm,(W-awc)/2,y+18*S,awc,ahc); ctx.restore();

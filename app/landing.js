@@ -484,6 +484,11 @@
     + '.lp-app{min-height:100dvh;display:flex;flex-direction:column;justify-content:space-between;'
     + 'padding:calc(28px + env(safe-area-inset-top)) 22px calc(20px + env(safe-area-inset-bottom));max-width:520px;gap:14px;}'
     + '.lp-app-top{text-align:center;}'
+    /* The trust line and the support row sit under centred content; they inherited start alignment and read
+       left-hung on Android (27 Nov). .lp-app is the sign-in screen of the native wrappers, the installed PWA
+       and the invite screen on plain web, so this centres them on all of those; the ordinary web landing
+       (.lp, not .lp-app) already centred them and is untouched. */
+    + '.lp-app .lp-trust,.lp-app .lp-help{text-align:center;}'
     + '.lp-app .lp-logo img{width:76px;height:76px;}'
     + '.lp-app .lp-name{font-size:34px;margin:10px 0 4px;}'
     + '.lp-app-tag{font-size:15.5px;line-height:1.5;color:var(--ink-soft,#6E635B);font-weight:600;margin:0 auto;max-width:300px;}'

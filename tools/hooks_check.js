@@ -69,13 +69,15 @@ for (const h of ['pre-commit', 'pre-push']) {
 /* What the pre-push must do (28 Nov 2026, docs/TESTING.md). main takes merges only through a PR whose CI is green,
    so the hook refuses a main ref UP FRONT (before the lock, the check or anything else: the old hook ran the full
    suite for 104-140 min on a push GitHub then refused), stops a product change that came with no test
-   (tools/change_test_check.js) under the machine push lock (a kernel flock, never a mkdir with a pid in it: a
-   skeptic broke that one three ways on 28 Nov), and runs NO gates on a branch push: CI runs them on the PR, and a
-   red PR cannot merge. Behaviour is proven by test/prepush-tier.test.js and test/push-lock.test.js
+   (tools/change_test_check.js) WITHOUT the machine push lock (a read-only range check with no ports; job.sh suites
+   hold that flock for 15-45 min, and until 28 Nov a one-line branch push queued behind them), and runs NO gates on
+   a branch push: CI runs them on the PR, and a red PR cannot merge. A lock kept for later (with_push_lock) must be
+   a kernel flock, never a mkdir with a pid in it: a skeptic broke that one three ways on 28 Nov. Behaviour is proven by test/prepush-tier.test.js and test/push-lock.test.js
    in throwaway repos; these lines only stop the wiring being edited out. */
 const pp = resolved['pre-push'];
 const body = fs.existsSync(pp) ? fs.readFileSync(pp, 'utf8') : '';
 const codeOf = (b) => b.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');   // comments may name the old way
+const LOCK_FN = /^with_push_lock\(\) \{\n[\s\S]*?\n\}\n/m;   // the definition, up to its closing brace at column 0
 const hookAsks = (b) => {
   const code = codeOf(b);
   const mainAt = code.search(/\$3 == "refs\/heads\/main"/), checkAt = code.indexOf('change_test_check.js'), lockAt = code.search(/flock\(\$fh, LOCK_EX/);
@@ -83,9 +85,11 @@ const hookAsks = (b) => {
     mainFirst: mainAt >= 0 && /refs\/heads\/main"[^\n]*\n(?:[^\n]*\n){0,6}?\s*exit 1/.test(code.slice(mainAt)) &&
       (checkAt < 0 || mainAt < checkAt) && (lockAt < 0 || mainAt < lockAt),
     changeTest: /tools\/change_test_check\.js"? --stdin/.test(code) && /change_test_check[\s\S]*?exit 1/.test(code),
-    /* The kernel flock (released by the kernel however its holder ends), and the check runs inside it. A mkdir
-       lock is refused outright: six waiters behind a dead mkdir holder all took it over (test/push-lock.test.js). */
-    pushLock: lockAt >= 0 && /with_push_lock node "\$ROOT\/tools\/change_test_check\.js"/.test(code) && !/mkdir "\$PUSH_LOCK"/.test(code),
+    /* The check runs with no lock: outside the with_push_lock definition nothing names the lock or a flock. */
+    checkUnlocked: /node "\$ROOT\/tools\/change_test_check\.js" --stdin/.test(code) && !/with_push_lock|flock|PUSH_LOCK/.test(code.replace(LOCK_FN, '')),
+    /* A lock kept for later is the kernel flock (released by the kernel however its holder ends). A mkdir lock is
+       refused outright: six waiters behind a dead mkdir holder all took it over (6731b9de:test/push-lock.test.js). */
+    lockKind: !/mkdir "\$PUSH_LOCK"/.test(code) && (!LOCK_FN.test(code) || /flock\(\$fh, LOCK_EX/.test(code.match(LOCK_FN)[0])),
     noGates: !/tools\/gates\.js/.test(code),
   };
 };
@@ -94,7 +98,9 @@ ok('pre-push refuses a push to main up front, before the lock, the check or any 
   'a push to main would run here and then be refused by GitHub (main needs passing status checks)');
 ok('pre-push stops a product change that came with no test (change_test_check.js --stdin)', asks.changeTest,
   'the hook never asks tools/change_test_check.js, or does not stop the push when it says no');
-ok('and runs that check under the machine push lock, a kernel flock', asks.pushLock, 'no flock($fh, LOCK_EX) around change_test_check.js (with_push_lock), or a mkdir "$PUSH_LOCK" lock');
+ok('and runs that check WITHOUT the machine push lock (a branch push never queues behind a suite)', asks.checkUnlocked,
+  'change_test_check.js runs inside with_push_lock, or the lock or a flock is named outside the with_push_lock definition');
+ok('and any push lock it keeps for later is a kernel flock, never a mkdir', asks.lockKind, 'a mkdir "$PUSH_LOCK" lock, or a with_push_lock with no flock($fh, LOCK_EX)');
 ok('and runs no gates on a branch push (CI runs them on the PR)', asks.noGates,
   'the hook still calls tools/gates.js: the 23-minute run CI repeats on the PR minutes later');
 
@@ -135,7 +141,7 @@ if (SELF_TEST) {
   console.log('\nself-test: the same assertions against hooks that do the wrong thing');
   const fake = '#!/bin/sh\necho "I look like a hook"\nexit 0\n';
   const f = hookAsks(fake);
-  ok('a hook that does nothing is caught (no main refusal, no change-test, no lock)', !f.mainFirst && !f.changeTest && !f.pushLock);
+  ok('a hook that does nothing is caught (no main refusal, no change-test)', !f.mainFirst && !f.changeTest && !f.checkUnlocked);
   /* The hook of 4e50b5e6: change-test, then the Chrome-free gates on a branch push, the full suite on main. */
   const oldHook = '#!/bin/sh\nROOT=$(git rev-parse --show-toplevel)\nRANGES=$(cat)\n' +
     'if ! printf \'%s\\n\' "$RANGES" | node "$ROOT/tools/change_test_check.js" --stdin; then\n  exit 1\nfi\n' +
@@ -148,15 +154,25 @@ if (SELF_TEST) {
   const lateMain = '#!/bin/sh\nRANGES=$(cat)\n' + flockFn +
     'printf \'%s\\n\' "$RANGES" | with_push_lock node "$ROOT/tools/change_test_check.js" --stdin || exit 1\n' +
     'if printf \'%s\\n\' "$RANGES" | awk \'$3 == "refs/heads/main" { found = 1 } END { exit !found }\'; then\n  exit 1\nfi\n';
-  ok('a hook that refuses main only after the lock and the check is caught', !hookAsks(lateMain).mainFirst && hookAsks(lateMain).pushLock);
+  ok('a hook that refuses main only after the lock and the check is caught', !hookAsks(lateMain).mainFirst && !hookAsks(lateMain).checkUnlocked);
   /* The first push lock of 28 Nov: a mkdir with a pid in it, released by a trap. */
   const mkdirHook = '#!/bin/sh\nRANGES=$(cat)\n' +
     'if printf \'%s\\n\' "$RANGES" | awk \'$3 == "refs/heads/main" { found = 1 } END { exit !found }\'; then\n  exit 1\nfi\n' +
     'until mkdir "$PUSH_LOCK" 2>/dev/null; do sleep 15; done\ntrap \'rm -f x; rmdir "$PUSH_LOCK"\' EXIT\n' +
     'printf \'%s\\n\' "$RANGES" | node "$ROOT/tools/change_test_check.js" --stdin || exit 1\n';
-  ok('a mkdir push lock (the design a skeptic broke) is caught', hookAsks(mkdirHook).mainFirst && hookAsks(mkdirHook).changeTest && !hookAsks(mkdirHook).pushLock);
-  ok('and so is a flock that the check does not run inside', !hookAsks('#!/bin/sh\nRANGES=$(cat)\n' + flockFn + 'node "$ROOT/tools/change_test_check.js" --stdin || exit 1\n').pushLock);
-  ok('and its companion, the real hook, passes all four (the matchers can say yes)', (() => { const r = hookAsks(body); return r.mainFirst && r.changeTest && r.pushLock && r.noGates; })());
+  ok('a mkdir push lock (the design a skeptic broke) is caught twice: a lock on the branch path, and not a flock',
+    hookAsks(mkdirHook).mainFirst && hookAsks(mkdirHook).changeTest && !hookAsks(mkdirHook).checkUnlocked && !hookAsks(mkdirHook).lockKind);
+  /* The hook of 6731b9de: main refused first, then the check inside with_push_lock, so a branch push queued
+     behind a 15-45 min job.sh suite. And the same lock taken inline, with no function to name. */
+  const mainFirstHead = '#!/bin/sh\nRANGES=$(cat)\n' +
+    'if printf \'%s\\n\' "$RANGES" | awk \'$3 == "refs/heads/main" { found = 1 } END { exit !found }\'; then\n  exit 1\nfi\n';
+  const lockedCheck = mainFirstHead + flockFn + 'printf \'%s\\n\' "$RANGES" | with_push_lock node "$ROOT/tools/change_test_check.js" --stdin || exit 1\n';
+  ok('the hook of 6731b9de, the check inside with_push_lock, is caught', hookAsks(lockedCheck).mainFirst && hookAsks(lockedCheck).lockKind && !hookAsks(lockedCheck).checkUnlocked);
+  const inlineLock = mainFirstHead + 'printf \'%s\\n\' "$RANGES" | perl -MFcntl=:flock -e \'open(my $fh, ">>", shift); flock($fh, LOCK_EX); exit(system(@ARGV) >> 8)\' "$PUSH_LOCK" node "$ROOT/tools/change_test_check.js" --stdin || exit 1\n';
+  ok('and so is the same lock taken inline, outside any with_push_lock', !hookAsks(inlineLock).checkUnlocked);
+  ok('a with_push_lock kept but never called, around nothing, passes (the shape this hook has)',
+    hookAsks(mainFirstHead + flockFn + 'printf \'%s\\n\' "$RANGES" | node "$ROOT/tools/change_test_check.js" --stdin || exit 1\n').checkUnlocked);
+  ok('and its companion, the real hook, passes all five (the matchers can say yes)', (() => { const r = hookAsks(body); return r.mainFirst && r.changeTest && r.checkUnlocked && r.lockKind && r.noGates; })());
   const commented = '#!/bin/sh\n# it used to run node "$ROOT/tools/gates.js"\n';
   ok('a gates.js named only in a comment does not count as running gates', hookAsks(commented).noGates);
   const deadPath = root + '/.git/hooks/pre-push';

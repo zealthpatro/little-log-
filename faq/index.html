@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/acq.js"></script>
 <script>/* lifecycle stage (Expecting/Baby): set root class pre-paint, no flash */(function(){try{var K='cubby-stage',p=document.documentElement.getAttribute('data-page-stage'),u=new URLSearchParams(location.search).get('stage'),s=(u==='expecting'||u==='baby')?u:((p==='expecting'||p==='baby')?p:(localStorage.getItem(K)||'baby'));if(u||p)localStorage.setItem(K,s);document.documentElement.classList.add('stage-'+s);}catch(e){document.documentElement.classList.add('stage-baby');}})();</script>
 <title>Cubby FAQ: Setup, Sharing, Vaccines, Pregnancy, Privacy &amp; Pricing</title>
 <meta name="description" content="Answers about Cubby, the calm private baby and pregnancy tracker: installing, logging, sharing with your care circle, vaccines by country, the trying months, the private pregnancy journey, who owns your data, photos, reminders and pricing.">
@@ -61,9 +62,9 @@
 {"@type":"Question","name":"Can I get a while-you-were-away recap?","acceptedAnswer":{"@type":"Answer","text":"Yes. See a tidy recap of feeds, naps and meals logged by the nanny while you were at work."}},
 {"@type":"Question","name":"Can grandparents or daycare join too?","acceptedAnswer":{"@type":"Answer","text":"Yes. Invite anyone who helps care for your baby, with the role you choose."}},
 {"@type":"Question","name":"What happens when I remove a caregiver?","acceptedAnswer":{"@type":"Answer","text":"Any time, and only an owner can do it, from Settings, Family and sharing. Their access ends immediately, enforced by server-side rules, so they can no longer open your log on any device and they keep nothing of your baby's data. Everything they logged while caring for your baby stays in the story, still credited to them by name, so the history is never broken, and any pending invite is cancelled. You can re-invite them later."}},
-{"@type":"Question","name":"What can a caregiver see, and what can't they?","acceptedAnswer":{"@type":"Answer","text":"A caregiver sees the shared baby log in real time and can add entries and edit their own. They cannot see a mother's private health or her pregnancy unless she shares those item by item, and only an owner can manage who is in the circle, edit other people's entries, or erase the household's shared data. Anyone can delete their own account, on their own, at any time."}},
+{"@type":"Question","name":"What can a caregiver see, and what can't they?","acceptedAnswer":{"@type":"Answer","text":"A caregiver sees the shared baby log in real time and can add entries and edit their own. They cannot see a mother's private health or her pregnancy unless she chooses to share them, and only an owner can manage who is in the circle, edit other people's entries, or erase the household's shared data. Anyone can delete their own account, on their own, at any time."}},
 {"@type":"Question","name":"Can a caregiver keep private notes?","acceptedAnswer":{"@type":"Answer","text":"Yes. Notes can be shared with everyone or kept private to you or to one person."}},
-{"@type":"Question","name":"Does everyone see everything, or can I share by parts?","acceptedAnswer":{"@type":"Answer","text":"The baby's day-to-day log is shared with your circle, while a mother's own health and pregnancy are private by default and shared item by item."}},
+{"@type":"Question","name":"Does everyone see everything, or can I share by parts?","acceptedAnswer":{"@type":"Answer","text":"The baby's day-to-day log is shared with your circle, while a mother's own health and pregnancy are private by default. She chooses who to share them with."}},
 {"@type":"Question","name":"Can I track twins or more than one baby?","acceptedAnswer":{"@type":"Answer","text":"Yes. Add as many as you like, switch between them, or log for more than one at once."}},
 {"@type":"Question","name":"How do I switch between children?","acceptedAnswer":{"@type":"Answer","text":"Tap the name at the top to open Switch, then pick a child or your pregnancy."}},
 {"@type":"Question","name":"Can a pregnancy and a baby live in the same account?","acceptedAnswer":{"@type":"Answer","text":"Yes. Your pregnancy and every child coexist in one private family account."}},
@@ -75,7 +76,7 @@
 {"@type":"Question","name":"How are vaccine due dates calculated?","acceptedAnswer":{"@type":"Answer","text":"From your baby's date of birth, against the official schedule for the country you pick."}},
 {"@type":"Question","name":"What if my baby is older and behind?","acceptedAnswer":{"@type":"Answer","text":"Cubby shows a an easy catch-up view with confirm-with-your-clinic guidance, never a wall of overdue."}},
 {"@type":"Question","name":"Can I mark a dose as already given?","acceptedAnswer":{"@type":"Answer","text":"Yes. Tick off past doses so the schedule reflects reality."}},
-{"@type":"Question","name":"Does it remind me when a vaccine is due?","acceptedAnswer":{"@type":"Answer","text":"Yes, with due dates and reminders in the app, so a dose isn't forgotten."}},
+{"@type":"Question","name":"Does it remind me when a vaccine is due?","acceptedAnswer":{"@type":"Answer","text":"Cubby shows each due date in the app, but it does not send vaccine reminders. You can add the visits still ahead to your phone's calendar, so your phone can remind you."}},
 {"@type":"Question","name":"What does each vaccine protect against?","acceptedAnswer":{"@type":"Answer","text":"Each item links to plain-language guidance with cited official sources."}},
 {"@type":"Question","name":"Can I keep a record to show the doctor?","acceptedAnswer":{"@type":"Answer","text":"Yes. Your logged doses form a record you can review at appointments."}},
 {"@type":"Question","name":"Is there an India vaccine schedule?","acceptedAnswer":{"@type":"Answer","text":"Yes. Cubby supports the India (IAP/ACVIP) childhood schedule, editable to your paediatrician."}},
@@ -94,11 +95,11 @@
 {"@type":"Question","name":"Can I track head circumference?","acceptedAnswer":{"@type":"Answer","text":"Yes. Head circumference charts on WHO and CDC curves alongside weight and height."}},
 {"@type":"Question","name":"Are there developmental milestones?","acceptedAnswer":{"@type":"Answer","text":"Yes. Gentle, age-aware nudges like around now, lots of babies are working on this, never a pass or fail."}},
 {"@type":"Question","name":"Can I share the growth picture with my doctor?","acceptedAnswer":{"@type":"Answer","text":"Yes. Show the chart at checkups."}},
-{"@type":"Question","name":"Does Cubby remind me about vaccines and medicine?","acceptedAnswer":{"@type":"Answer","text":"Your medicines, vaccine dates and appointments all show in the app, ready the moment you open it. Gentle push reminders can nudge you with the app closed. They are off until you turn them on, and a medicine dose is the only one on by default. You can separately opt in to occasional news about new features or about Pro, capped at five and two a month, and turn either off whenever you like. Quiet hours apply, and we never send feed reminders."}},
+{"@type":"Question","name":"Does Cubby remind me about vaccines and medicine?","acceptedAnswer":{"@type":"Answer","text":"Your medicines, vaccine dates and appointments all show in the app, ready the moment you open it. Gentle medicine reminders can nudge you with the app closed. They are off until you turn them on, and a medicine dose is the only one on by default. You can separately opt in to occasional news about new features or about Pro, capped at five and two a month, and turn either off whenever you like. You can also choose feed and pumping reminders, each off until you turn it on. Cubby does not send vaccine reminders, but you can add upcoming vaccine visits to your phone's calendar. Quiet hours apply."}},
 {"@type":"Question","name":"Are reminders on by default?","acceptedAnswer":{"@type":"Answer","text":"No. They are off until you choose to turn them on."}},
-{"@type":"Question","name":"Will it nag me about feeds?","acceptedAnswer":{"@type":"Answer","text":"Never. Cubby deliberately does not send feed reminders."}},
-{"@type":"Question","name":"Can I set quiet hours?","acceptedAnswer":{"@type":"Answer","text":"Yes. By default nothing is sent between 21:00 and 7:00."}},
-{"@type":"Question","name":"Do reminders work when the app is closed?","acceptedAnswer":{"@type":"Answer","text":"Today Cubby shows what is due the moment you open it. Yes. A nudge with the app closed is off until you turn it on, and a medicine dose is the only one on by default. Anything else, like news about a new feature, is a separate opt in you can withdraw at any time. Quiet hours apply and we never send feed reminders."}},
+{"@type":"Question","name":"Will it nag me about feeds?","acceptedAnswer":{"@type":"Answer","text":"No. Feed reminders are off unless you turn them on. If you do, you choose when, and each one is a single gentle nudge that never repeats."}},
+{"@type":"Question","name":"Can I set quiet hours?","acceptedAnswer":{"@type":"Answer","text":"Yes, in Reminders. They run from 21:00 to 7:00 unless you change them. Tips and news wait until the morning, and medicine reminders still come through unless you turn that off. Feed and pumping reminders are skipped during them unless you let them through."}},
+{"@type":"Question","name":"Do reminders work when the app is closed?","acceptedAnswer":{"@type":"Answer","text":"Yes, once you turn them on. A medicine dose is the only one on by default. Feed and pumping reminders are yours to choose, and news about a new feature is a separate opt in you can withdraw at any time. Cubby plans them two days ahead each time you open it, so open it every day or two to keep them coming. During quiet hours, tips and news wait until the morning, feed and pumping reminders are skipped unless you let them through, and medicine reminders still come through unless you turn that off."}},
 {"@type":"Question","name":"Does Cubby track pregnancy?","acceptedAnswer":{"@type":"Answer","text":"Yes. Week-by-week development, your antenatal schedule, simple health trackers, a kick counter and contraction timer, and a Moments album, becoming your baby tracker on the big day."}},
 {"@type":"Question","name":"Can I start before I know my due date?","acceptedAnswer":{"@type":"Answer","text":"Yes. Enter the first day of your last period and Cubby works out your weeks."}},
 {"@type":"Question","name":"What does the week view show?","acceptedAnswer":{"@type":"Answer","text":"How far along you are, your baby's development and size of, what you may feel, plus quick health check-ins."}},
@@ -127,10 +128,10 @@
 {"@type":"Question","name":"Do you show ads or sell my data?","acceptedAnswer":{"@type":"Answer","text":"Never, and that's the whole point of Cubby. No ads, no third-party trackers, nothing sold. Your baby's day is not a product."}},
 {"@type":"Question","name":"Is my data encrypted?","acceptedAnswer":{"@type":"Answer","text":"Yes. Encrypted in transit and at rest, stored in Google Cloud Firestore, with server-side security rules locking your log to invited people only."}},
 {"@type":"Question","name":"Who can see my baby's data?","acceptedAnswer":{"@type":"Answer","text":"Only the people you invite, nobody else. Your log is locked to your family by server-side rules, so no other user and no advertiser can reach it, and the most sensitive parts, a mother's health and her pregnancy, are seen only by whom she chooses."}},
-{"@type":"Question","name":"What does item-by-item sharing mean?","acceptedAnswer":{"@type":"Answer","text":"You choose, part by part, who in your circle can see each piece of your health, not all-or-nothing."}},
+{"@type":"Question","name":"How does health sharing work?","acceptedAnswer":{"@type":"Answer","text":"You choose who in your circle sees your health, one group at a time: your health logs, your care team and your health trackers. Pregnancy is shared separately. Mood notes can never be shared."}},
 {"@type":"Question","name":"Can I recover something I deleted by accident?","acceptedAnswer":{"@type":"Answer","text":"Yes. A deleted entry moves to Recently deleted and can be restored, and the original logger and time stay on the record. Deleting your own account is permanent, and you can do it yourself in Settings, without anyone else agreeing."}},
 {"@type":"Question","name":"Where are my photos stored?","acceptedAnswer":{"@type":"Answer","text":"Privately in Cubby's secure backend, visible only to your family. On-device enhance uploads nothing."}},
-{"@type":"Question","name":"Is Cubby GDPR-friendly?","acceptedAnswer":{"@type":"Answer","text":"You can export a copy of your data at any time and delete your account whenever you choose. Erasing a shared family record asks both guardians to agree when there are two of you. Data minimisation and user control are built in: no ads, no third-party trackers, and nothing sold."}},
+{"@type":"Question","name":"Is Cubby GDPR-friendly?","acceptedAnswer":{"@type":"Answer","text":"Parents who are guardians can export a copy of the family's data at any time, and you can delete your account whenever you choose. Erasing a shared family record asks both guardians to agree when there are two of you. Data minimisation and user control are built in: no ads, no third-party trackers, and nothing sold."}},
 {"@type":"Question","name":"What keepsakes can I make?","acceptedAnswer":{"@type":"Answer","text":"Turn any photo into a square card today, plus monthly memory cards, milestones and a birth poster. Portrait and story formats and the full keepsake studio are part of Cubby Pro, launching January 2027."}},
 {"@type":"Question","name":"Do the photo tools upload my pictures?","acceptedAnswer":{"@type":"Answer","text":"No. Auto-enhance and background cutout run entirely on your device."}},
 {"@type":"Question","name":"Are keepsakes private?","acceptedAnswer":{"@type":"Answer","text":"Yes. They are made from your real moments and kept private to your family."}},
@@ -155,7 +156,7 @@
 <nav class="nav"><div class="nav-in">
   <a class="nav-brand" href="/"><img src="/icons/logo-96.png?v=09cba32f" srcset="/icons/logo-96.png?v=09cba32f 96w, /icons/logo-192.png?v=09cba32f 192w" sizes="34px" alt="Cubby" width="34" height="34"><b>Cubby</b></a>
   <div class="nav-tabs"><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/pricing/">Pricing</a><details class="nav-about"><summary class="on">About</summary><div class="nav-menu"><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/faq/">FAQ</a></div></details></div>
-  <a class="nav-cta" href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">Start free</a>
+  <a class="nav-cta" href="/app/?cta=faq.nav-start-free">Start free</a>
 </div></nav>
 
 <main class="wrap" style="padding-top:30px">
@@ -163,7 +164,7 @@
   <p class="lede" style="margin-top:6px">Choosing where to keep the story of your baby, or your pregnancy, is a tender decision. These are honest answers for the parent weighing exactly that: how your days are logged, who can see what, how your privacy is protected, and what always stays yours. New here? See <a href="/why/">what Cubby stands for</a>. Can't find your question? In the app, Settings &gt; Family &amp; sharing &gt; Send feedback, and a real person reads every note.</p>
 
   <div class="faq-search"><span class="faq-search-i" aria-hidden="true">🔍</span><input type="search" id="faqQ" placeholder="Search questions, e.g. nanny, India vaccines, offline, private" aria-label="Search the FAQ" autocomplete="off"></div>
-  <p class="faq-none" id="faqNone" hidden>No questions match that yet. Try another word, or <a href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">just start free</a>.</p>
+  <p class="faq-none" id="faqNone" hidden>No questions match that yet. Try another word, or <a href="/app/?cta=faq.nav-start-free">just start free</a>.</p>
 
   <h2>Getting started &amp; installing</h2>
   <dl class="faq">
@@ -176,7 +177,7 @@
     <dt>Which devices and browsers work?</dt>
     <dd>Any modern phone, tablet or computer browser. Your log syncs across all of them.</dd>
     <dt>Do I need to create a password?</dt>
-    <dd>No. Continue with Google, or ask for a one-tap email sign-in link. About ten seconds either way, and no password to remember. <a href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">Start free.</a></dd>
+    <dd>No. Continue with Google, or ask for a one-tap email sign-in link. About ten seconds either way, and no password to remember. <a href="/app/?cta=faq.nav-start-free">Start free.</a></dd>
     <dt>How long does setup take?</dt>
     <dd>Under a minute: choose expecting or baby, add a name and a date, and you're in.</dd>
     <dt>Is there a tutorial, or do I just start?</dt>
@@ -262,11 +263,11 @@
     <dt>What happens when I remove a caregiver?</dt>
     <dd>Any time, and only an owner can do it, from Settings &gt; Family &amp; sharing. Their access ends immediately, enforced by server-side rules, so they can no longer open your log on any device and they keep nothing of your baby's data. Everything they logged while caring for your baby stays in the story, still credited to them by name, so the history is never broken, and any pending invite is cancelled. You can re-invite them later.</dd>
     <dt>What can a caregiver see, and what can't they?</dt>
-    <dd>A caregiver sees the shared baby log in real time and can add entries and edit their own. They cannot see a mother's private health or her pregnancy unless she shares those item by item, and only an owner can manage who's in the circle, edit other people's entries, or erase the household's shared data. Anyone can delete their own account, on their own, at any time.</dd>
+    <dd>A caregiver sees the shared baby log in real time and can add entries and edit their own. They cannot see a mother's private health or her pregnancy unless she chooses to share them, and only an owner can manage who's in the circle, edit other people's entries, or erase the household's shared data. Anyone can delete their own account, on their own, at any time.</dd>
     <dt>Can a caregiver keep private notes?</dt>
     <dd>Yes. Notes can be shared with everyone or kept private to you or to one person.</dd>
     <dt>Does everyone see everything, or can I share by parts?</dt>
-    <dd>The baby's day-to-day log is shared with your circle, while a mother's own health and pregnancy are private by default and shared item by item. <a href="/why/">More on what we stand for.</a></dd>
+    <dd>The baby's day-to-day log is shared with your circle, while a mother's own health and pregnancy are private by default. She chooses who to share them with. <a href="/why/">More on what we stand for.</a></dd>
   </dl>
 
   <h2>More than one child &amp; switching</h2>
@@ -298,7 +299,7 @@
     <dt>Can I mark a dose as already given?</dt>
     <dd>Yes. Tick off past doses so the schedule reflects reality.</dd>
     <dt>Does it remind me when a vaccine is due?</dt>
-    <dd>Yes, with due dates and reminders in the app, so a dose isn't forgotten.</dd>
+    <dd>Cubby shows each due date in the app, but it does not send vaccine reminders. You can add the visits still ahead to your phone's calendar, so your phone can remind you.</dd>
     <dt>What does each vaccine protect against?</dt>
     <dd>Each item links to plain-language guidance with cited official sources.</dd>
     <dt>Can I keep a record to show the doctor?</dt>
@@ -348,15 +349,15 @@
   <h2>Reminders &amp; notifications</h2>
   <dl class="faq">
     <dt>Does Cubby remind me about vaccines and medicine?</dt>
-    <dd>Your medicines, vaccine dates and appointments all show in the app, ready the moment you open it. Gentle push reminders can nudge you with the app closed. They are off until you turn them on, and a medicine dose is the only one on by default. You can separately opt in to occasional news about new features or about Pro, capped at five and two a month, and turn either off whenever you like. Quiet hours apply, and we never send feed reminders.</dd>
+    <dd>Your medicines, vaccine dates and appointments all show in the app, ready the moment you open it. Gentle medicine reminders can nudge you with the app closed. They are off until you turn them on, and a medicine dose is the only one on by default. You can separately opt in to occasional news about new features or about Pro, capped at five and two a month, and turn either off whenever you like. You can also choose feed and pumping reminders, each off until you turn it on. Cubby does not send vaccine reminders, but you can add upcoming vaccine visits to your phone's calendar. Quiet hours apply.</dd>
     <dt>Are reminders on by default?</dt>
     <dd>No. They're off until you choose to turn them on.</dd>
     <dt>Will it nag me about feeds?</dt>
-    <dd>Never. Cubby deliberately doesn't send feed reminders.</dd>
+    <dd>No. Feed reminders are off unless you turn them on. If you do, you choose when, and each one is a single gentle nudge that never repeats.</dd>
     <dt>Can I set quiet hours?</dt>
-    <dd>Yes. By default nothing is sent between 21:00 and 7:00.</dd>
+    <dd>Yes, in Reminders. They run from 21:00 to 7:00 unless you change them. Tips and news wait until the morning, and medicine reminders still come through unless you turn that off. Feed and pumping reminders are skipped during them unless you let them through.</dd>
     <dt>Do reminders work when the app is closed?</dt>
-    <dd>Today Cubby shows what is due the moment you open it. Yes. A nudge with the app closed is off until you turn it on, and a medicine dose is the only one on by default. Anything else, like news about a new feature, is a separate opt in you can withdraw at any time. Quiet hours apply and we never send feed reminders.</dd>
+    <dd>Yes, once you turn them on. A medicine dose is the only one on by default. Feed and pumping reminders are yours to choose, and news about a new feature is a separate opt in you can withdraw at any time. Cubby plans them two days ahead each time you open it, so open it every day or two to keep them coming. During quiet hours, tips and news wait until the morning, feed and pumping reminders are skipped unless you let them through, and medicine reminders still come through unless you turn that off.</dd>
   </dl>
 
   <h2>Pregnancy: the journey</h2>
@@ -429,14 +430,14 @@
     <dd>Yes. Encrypted in transit and at rest, stored in Google Cloud Firestore, with server-side security rules locking your log to invited people only.</dd>
     <dt>Who can see my baby's data?</dt>
     <dd>Only the people you invite, nobody else. Your log is locked to your family by server-side rules, so no other user and no advertiser can reach it, and the most sensitive parts, a mother's health and her pregnancy, are seen only by whom she chooses.</dd>
-    <dt>What does "item-by-item" sharing mean?</dt>
-    <dd>You choose, part by part, who in your circle can see each piece of your health, not all-or-nothing.</dd>
+    <dt>How does health sharing work?</dt>
+    <dd>You choose who in your circle sees your health, one group at a time: your health logs, your care team and your health trackers. Pregnancy is shared separately. Mood notes can never be shared.</dd>
     <dt>Can I recover something I deleted by accident?</dt>
     <dd>Yes. A deleted entry moves to "Recently deleted" and can be restored, and the original logger and time stay on the record. Deleting your own account is permanent, and you can do it yourself in Settings, without anyone else agreeing.</dd>
     <dt>Where are my photos stored?</dt>
     <dd>Privately in Cubby's secure backend, visible only to your family. On-device enhance uploads nothing.</dd>
     <dt>Is Cubby GDPR-friendly?</dt>
-    <dd>You can export a copy of your data at any time and delete your account whenever you choose. Erasing a shared family record asks both guardians to agree when there are two of you. Data minimisation and user control are built in: no ads, no third-party trackers, and nothing sold.</dd>
+    <dd>Parents who are guardians can export a copy of the family's data at any time, and you can delete your account whenever you choose. Erasing a shared family record asks both guardians to agree when there are two of you. Data minimisation and user control are built in: no ads, no third-party trackers, and nothing sold.</dd>
   </dl>
 
   <h2>Photos &amp; keepsakes</h2>
@@ -479,11 +480,11 @@
     <dd>Settings &gt; Family &amp; sharing &gt; Send feedback. We read every note.</dd>
   </dl>
 
-  <div class="cta" style="margin-top:28px"><h3>Ready to try it?</h3><p>Free to start, private to your family, ready in seconds.</p><a class="btn" href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">Start free</a></div>
+  <div class="cta" style="margin-top:28px"><h3>Ready to try it?</h3><p>Free to start, private to your family, ready in seconds.</p><a class="btn" href="/app/?cta=faq.nav-start-free">Start free</a></div>
 </main>
 
 <footer class="foot">
-  <div class="fl"><a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?utm_source=faq&utm_medium=organic&utm_campaign=nav-start-free">Open app</a></div>
+  <div class="fl"><a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?cta=faq.nav-start-free">Open app</a></div>
   Cubby, a warm private baby tracker
   <div class="tiny">Cubby is informational and not a substitute for medical advice. Always follow your doctor and your country's official guidance.</div>
 </footer>

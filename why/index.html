@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/acq.js"></script>
 <script>/* lifecycle stage (Expecting/Baby): set root class pre-paint, no flash */(function(){try{var K='cubby-stage',p=document.documentElement.getAttribute('data-page-stage'),u=new URLSearchParams(location.search).get('stage'),s=(u==='expecting'||u==='baby')?u:((p==='expecting'||p==='baby')?p:(localStorage.getItem(K)||'baby'));if(u||p)localStorage.setItem(K,s);document.documentElement.classList.add('stage-'+s);}catch(e){document.documentElement.classList.add('stage-baby');}})();</script>
 <title>Why Cubby: a private home for your family's story</title>
 <meta name="description" content="Why we made Cubby: for the person quietly carrying everything. One calm place for the whole care circle, private by design, your data yours and never sold, free for what matters, built on official guidance. From two lines to a big kid.">
@@ -92,7 +93,7 @@
 <nav class="nav"><div class="nav-in">
   <a class="nav-brand" href="/"><img src="/icons/logo-96.png?v=09cba32f" srcset="/icons/logo-96.png?v=09cba32f 96w, /icons/logo-192.png?v=09cba32f 192w" sizes="34px" alt="Cubby" width="34" height="34"><b>Cubby</b></a>
   <div class="nav-tabs"><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/pricing/">Pricing</a><details class="nav-about"><summary class="on">About</summary><div class="nav-menu"><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/faq/">FAQ</a></div></details></div>
-  <a class="nav-cta" href="/app/?utm_source=why&utm_medium=organic&utm_campaign=nav-start-free">Start free</a>
+  <a class="nav-cta" href="/app/?cta=why.nav-start-free">Start free</a>
 </div></nav>
 
 <main class="whyx">
@@ -123,7 +124,7 @@
 
 <section class="w-story wrap">
   <p class="w-pull">Shared with your circle.<br>And yet, where it matters, <em>yours alone.</em></p>
-  <p>Here's the line we refuse to blur. The baby's day belongs to the whole care circle, partner, grandparents, the nanny, so no one is left guessing. But <strong>a mother's own body is not a family feed.</strong> Your weight, your blood pressure, your glucose, your pregnancy, those live in your space, shared item by item with only the people you choose. And your mood notes can never be shared with anyone, ever. Not by us, not by a setting we could silently flip later. It's built into the lock.</p>
+  <p>Here's the line we refuse to blur. The baby's day belongs to the whole care circle, partner, grandparents, the nanny, so no one is left guessing. But <strong>a mother's own body is not a family feed.</strong> Your weight, your blood pressure, your glucose, your pregnancy, those live in your space, shared only with the people you choose. And your mood notes can never be shared with anyone, ever. Not by us, not by a setting we could silently flip later. It's built into the lock.</p>
 </section>
 
 <div class="wrap">
@@ -152,8 +153,8 @@
   <p class="ph">Promises are easy. Here's where each one actually lives.</p>
   <div class="w-pgrid">
     <div class="w-pcard"><div class="k">🔒 Private by design</div><p>Your log is locked to the people you invite, enforced by server-side rules, encrypted in transit and at rest.</p><a class="pf" href="/faq/#privacy">See how privacy works →</a></div>
-    <div class="w-pcard"><div class="k">🤍 Yours, never sold</div><p>No ads, no trackers, never sold. Export everything as a file, or delete it permanently, yourself, anytime.</p><a class="pf" href="/faq/">Your data, your control →</a></div>
-    <div class="w-pcard"><div class="k">🤝 Shared by consent</div><p>Nothing is shared until you say so, item by item. Mood notes can never be shared with anyone.</p><a class="pf" href="/pregnancy/">See the pregnancy space →</a></div>
+    <div class="w-pcard"><div class="k">🤍 Yours, never sold</div><p>No ads, no trackers, never sold. Parents can export the family record as a file anytime.</p><a class="pf" href="/faq/">Your data, your control →</a></div>
+    <div class="w-pcard"><div class="k">🤝 Shared by consent</div><p>Nothing is shared until you say so, and you choose with whom. Mood notes can never be shared with anyone.</p><a class="pf" href="/pregnancy/">See the pregnancy space →</a></div>
     <div class="w-pcard"><div class="k">🎁 Free for what matters</div><p>Logging, sharing, your country's vaccine schedule, growth and health, free, always.</p><a class="pf" href="/pricing/">See pricing →</a></div>
     <div class="w-pcard full"><div class="k">📚 Built on official guidance, and honest about our limits</div><p>Our schedules and articles come from official sources, fetched fresh and verified at the URL. We tell you plainly what we don't yet have, including that we're still appointing a named clinical reviewer.</p><a class="pf" href="/editorial/">Read our editorial process →</a></div>
   </div>
@@ -173,13 +174,13 @@
 <section class="w-close wrap">
   <h2>Come in. Set the weight down.</h2>
   <p>Free to start, private to your family, ready in seconds, no app store and no password.</p>
-  <a href="/app/?utm_source=why&utm_medium=organic&utm_campaign=nav-start-free" class="w-bigcta">Start free</a>
+  <a href="/app/?cta=why.nav-start-free" class="w-bigcta">Start free</a>
 </section>
 
 </main>
 
 <footer class="foot">
-  <div class="fl"><a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?utm_source=why&utm_medium=organic&utm_campaign=nav-start-free">Open app</a></div>
+  <div class="fl"><a href="/">Home</a><a href="/why/">Why Cubby</a><a href="/how-it-works/">How it works</a><a href="/pregnancy/">Pregnancy</a><a href="/features/">Baby</a><a href="/articles/">Articles</a><a href="/articles/baby-vaccination-schedules-compared/">Vaccine schedules</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a><a href="/editorial/">Our standards</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refund/">Refunds</a><a href="/contact/">Contact</a><a href="/app/?cta=why.nav-start-free">Open app</a></div>
   Cubby, a warm private baby tracker
   <div class="tiny">Cubby is informational and not a substitute for medical advice. Always follow your doctor and your country's official guidance.</div>
 </footer>

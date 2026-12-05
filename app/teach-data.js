@@ -386,7 +386,7 @@
     openVaccine: { label: 'A vaccine', fn: 'openVaccine()', domain: 'health', depth: 'chapter',
       one: 'One vaccine, when it is due, and whether it has been given.',
       who: { stage: ['baby','child'] },
-      earn: { on: 'birthday-set' },
+      earn: { on: 'visit-due-7d' },
       what: 'One vaccine: when it is due, whether it has been given, and on what date.',
       get: 'The answer to what has she had, and when, is on your phone rather than in a folder at home.'
     },
@@ -984,13 +984,13 @@
     },
     openPro: { label: 'Cubby Pro', fn: 'openPro()', domain: 'account', depth: 'chapter',
       one: 'What Pro adds. You can register now, and it opens in January 2027.',
-      who: { stage: null },
+      who: { stage: null, needs: 'pro' },
       what: 'What Pro adds, and how to register your interest in it.',
       get: 'You can register now. Nothing is charged, and Pro does not go on sale until January 2027.'
     },
     openProPortal: { label: 'Manage Pro', fn: 'openProPortal()', domain: 'account', depth: 'one',
       one: 'Your subscription, when there is one to manage.',
-      who: { stage: null } },
+      who: { stage: null, needs: 'pro' } },
     showSignIn: { label: 'Signing in', fn: 'showSignIn()', domain: 'account', depth: 'chapter',
       one: 'Google, Apple, or a link by email. No password to forget at 3am.',
       who: { stage: null },
@@ -1013,6 +1013,11 @@
   };
 
   var NO_TEACH = {
+    /* First-run steps and one-sheet shortcuts (27 Nov 2026): reached only from the flow they belong to */
+    openAddBabyFirstRun: 'The first-run form of Add a baby. Reached only from the stage picker; the capability is openAddBaby.',
+    openFirstLogStep: 'The "What just happened?" step, shown once, straight after the first baby is added. A step, not a capability.',
+    openRemindCustom: 'The Custom gap stepper inside the Reminders sheet, under Feeds or Pumping. A step inside openReminders, which is taught, and the stepper explains itself on screen.',
+    openVisitDone: 'Records a whole vaccine visit from its card. The capability, recording a vaccine, is taught on openVaccine.',
     /* Plumbing, not capability */
     openDateTimePicker: 'The shared date and time picker. One component, reused everywhere, by design.',
     openTimePicker: 'Time half of the same component.',
