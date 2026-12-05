@@ -7,6 +7,9 @@
  * from either replaces what the server holds. The REAL app/store-firebase.js client on several phones, the
  * Firestore + Auth emulators and the real firestore.rules:
  *
+ *   0  She starts her pregnancy on a phone and a "not there" for her journey lands on the echo of her first
+ *      write, as the emulator sent in CI: her journey stays on the phone (0.1, 0.2). Once the server has shown
+ *      it, the same "not there" takes it away (0.3).
  *   1  Maya saves her weights on her first phone. Her second phone signs in with her own mhealth read HELD
  *      (a staged slow answer) while she ticks the checklist, and that push really goes out. Her health on
  *      the server must be exactly what it was (1.1). Changing who sees it is refused meanwhile (1.2). A
@@ -25,8 +28,9 @@
  *
  * MUTANTS, every run: M1 the sync guard taken out (1.1 red), M2 the sharing guard taken out (1.2 red), M3
  * the guard opening on the saved copy instead of the server's answer (section 3 red), M4 and M5 no keeping
- * what she did before the answer (sections 2 and 4 red), M6 no listening again (section 5 red). Each must go
- * red, or this test could not see the bug it is for.
+ * what she did before the answer (sections 2 and 4 red), M6 no listening again (section 5 red), M7 her outbox
+ * not carrying it (4.2 red), M8 her outbox still carrying it once written (4.5 red), M9 any "not there" taking
+ * her journey away, even on the echo of her own first write (0.1 red). Each must go red, or this test could not see the bug it is for.
  *
  *   node test/mhealth-read-first-emulator.test.js           (tools/gates.js: `mhealth-read-first-emu`)
  *   STORE_FROM=/path/to/store-firebase.js node test/mhealth-read-first-emulator.test.js
@@ -140,8 +144,31 @@ const FAULTS = `(() => {
   let done = false;
   const tick = setInterval(() => {
     const F = window.firebase && window.firebase.firestore;
-    if (done || !F || !F.Query) return;
+    if (done || !F || !F.Query || !F.DocumentReference) return;
     done = true; clearInterval(tick);
+    /* Section 0: her journey listener, as the app gave it. window.__goneOnEcho hands it a "not there" right
+       after the echo of her own first write, before the server has shown that write back, as the Firestore
+       emulator did in CI when another write's answer overtook hers; __goneAfter records whether her journey
+       was still on the phone straight after. window.__journeyGone(path) hands it the same "not there" later. */
+    const GONE = { exists: false, metadata: { hasPendingWrites: false, fromCache: false }, data: () => undefined, get: () => undefined };
+    const isJourney = (r) => /^households\\/[^/]+\\/pregnancy\\/[^/]+$/.test(String(r.path || ''));
+    const cbs = {};
+    window.__journeyGone = (p) => { if (cbs[p]) cbs[p](GONE); return !state.pregnancy; };
+    const dSnap = F.DocumentReference.prototype.onSnapshot;
+    F.DocumentReference.prototype.onSnapshot = function () {
+      const args = Array.prototype.slice.call(arguments), i = args.findIndex((a) => typeof a === 'function');
+      if (isJourney(this) && i >= 0) { const cb = args[i]; cbs[this.path] = cb; args[i] = function (doc) {
+        const m = (doc && doc.metadata) || {};
+        if (!m.fromCache) window.__journeyAnswered = true; // the server has answered her journey listen at least once
+        if (doc && doc.exists && !m.hasPendingWrites) window.__journeyBack = true;
+        const r = cb.apply(this, arguments);
+        if (window.__goneOnEcho && doc && doc.exists && m.hasPendingWrites && !window.__journeyBack) {
+          window.__goneOnEcho = false; cb(GONE); window.__goneAfter = !!state.pregnancy;
+        }
+        return r;
+      }; }
+      return dSnap.apply(this, args);
+    };
     const qSnap = F.Query.prototype.onSnapshot;
     F.Query.prototype.onSnapshot = function () {
       const args = Array.prototype.slice.call(arguments);
@@ -232,6 +259,37 @@ const FAULTS = `(() => {
     return made.localId;
   };
   const signIn = (page, email) => page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW);
+
+  /* ================================================================================================
+     She starts her pregnancy on a phone, and a "not there" for her journey lands on the echo of her own first
+     write, before the server has shown that write back. The Firestore emulator sent exactly that in CI when
+     another write's answer overtook hers, and her own listener cleared her journey from the phone
+     (preg-tick-race and loss-archive, red on c38a1299 and c7d742bd; main does the same under 400 ms of
+     latency, traced to the clear). Staged here, so it lands every run: her journey stays (0.1, 0.2). Once the
+     server has shown her journey, the same "not there" does take it away (0.3), as a journey she ended on her
+     other phone must. */
+  const startsHere = async (label, who, store) => {
+    console.log('\n' + label);
+    await makeAccount(who);
+    const P = await openPhone({ store });
+    await signIn(P, who);
+    ok('(she boots into a family of her own)', await booted(P));
+    // The server has answered her journey listen (no journey yet), as on a phone in use: her write's echo is then live.
+    ok('(the server has answered her journey listen)', !!(await until(() => P.evaluate(() => !!window.__journeyAnswered), 12000)));
+    await P.evaluate(() => {
+      window.__goneOnEcho = true;
+      state.pregnancy = { id: 'jS', ownerUid: window.LL.auth.currentUser.uid, stage: 'planning', dueDate: null, createdAt: Date.now() };
+      persist();
+    });
+    const where = await P.evaluate(() => 'households/' + window.LL.householdId + '/pregnancy/' + window.LL.auth.currentUser.uid);
+    ok('(her journey reached the server)', !!(await until(() => adminGet(where), 12000)));
+    ok('(the "not there" landed on the echo of her write)', !!(await until(() => P.evaluate(() => window.__goneAfter !== undefined), 12000)));
+    ok('0.1 her journey is still on her phone straight after it', await P.evaluate(() => window.__goneAfter === true));
+    ok('0.2 and still there once the server has shown it back', !!(await until(() => P.evaluate(() => !!window.__journeyBack && !!(state.pregnancy && state.pregnancy.id === 'jS')), 12000)));
+    ok('0.3 then the same "not there" takes it away, as a journey ended on her other phone', await P.evaluate((w) => window.__journeyGone(w), where));
+    await P.browserContext().close();
+  };
+  await startsHere('she starts her pregnancy on a phone', 'maya0@readfirst.test');
 
   const T0 = Date.now();
   let seq = 0;
@@ -453,6 +511,7 @@ const FAULTS = `(() => {
       onSavedCopy: mutate("        var first = held && fromServer;", "        var first = held;"),
       noKeep: mutate("(held ? applyHeldMatDoc : applyMatDoc)(doc.id", "applyMatDoc(doc.id"),
       noRetry: mutate("        if (matOwner !== uidNow || hhRef !== ref) return;\n        matOwner = null;", "        if (matOwner !== uidNow || hhRef !== ref) return;\n        return;"),
+      goneOnEcho: mutate("if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }", "if (pregOwner === uidNow) { pregOwner = null; clearPregJourneyState(); }"),
     };
     ok('M0 every mutation still applies to this store-firebase.js', Object.keys(M).every((k) => !!M[k]), Object.keys(M).filter((k) => !M[k]));
     // Runs a section on a mutant with its checks counted apart, and returns what it printed.
@@ -482,6 +541,7 @@ const FAULTS = `(() => {
     if (M.noRetry) ok('M6 without listening again, 5.1 goes red', redOn(await quiet(() => refusedListen('M6. no listening again', M.noRetry)), ['5.1']));
     if (M.noHeldSave) ok('M7 without her outbox carrying it, a reload with no connection loses it: 4.2 goes red', redOn(await quiet(() => offlinePhone('M7. not in her outbox', M.noHeldSave)), ['4.2']));
     if (M.heldForever) ok('M8 with her outbox carrying it after it is written, 4.5 goes red', redOn(await quiet(() => offlinePhone('M8. carried after it is written', M.heldForever)), ['4.5']));
+    if (M.goneOnEcho) ok('M9 with any "not there" taking her journey away, 0.1 goes red', redOn(await quiet(() => startsHere('M9. cleared on the echo', 'maya9@readfirst.test', M.goneOnEcho)), ['0.1']));
   }
 
   await browser.close();

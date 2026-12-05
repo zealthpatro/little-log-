@@ -180,6 +180,7 @@
   var PREG_META_KEYS = ['ownerUid', 'id']; // routing, not journey payload
   var pregUnsub = [];     // pregnancy-journey doc listeners
   var pregOwner = null;   // uid whose journey we are currently listening to
+  var pregBack = false;   // her own listener has had her journey from the server, not only her own write's echo
   var pregShared = [];    // sharedWith[] for the journey (last seen, so a data write keeps consent)
   var knownPregJourney = null; // sig of last-synced {data, sharedWith} (diffing)
   /* The preparation checklist gets its OWN last-synced signature, and it has to.
@@ -1303,7 +1304,7 @@
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
     matOwner = null; matShared = {}; knownMat = {};
-    pregOwner = null; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
+    pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
     pregPhotoOtherOwner = null; circlePhotoIds = {}; pregBytesMigrating = false;
@@ -2395,14 +2396,23 @@
   // a non-owner tries each member's doc (ones not shared with us fail permission and are ignored).
   function ensurePregListeners(uidNow) {
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
-    pregUnsub = []; pregOwner = null; pregShared = []; knownPregJourney = null; knownPrecon = null;
+    pregUnsub = []; pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null;
     if (!hhRef || !uidNow) return;
     var base = hhRef.collection('pregnancy');
     // The owner (or whoever holds her own doc) reads her own journey.
     pregUnsub.push(base.doc(uidNow).onSnapshot(function (doc) {
       applyingRemote = true;
-      if (doc.exists) { pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow); }
-      else if (pregOwner === uidNow) { pregOwner = null; clearPregJourneyState(); }
+      if (doc.exists) {
+        if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregBack = true; // the server's copy, not the echo of her own write
+        pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);
+      } else {
+        /* Gone. Taken from this phone only if the server had shown it her journey. One she has just written
+           here, that has not come back yet, stays: the Firestore emulator can report it gone when another
+           write's answer overtakes hers (preg-tick-race and loss-archive, red in CI; main too under 400 ms of
+           latency), and on the real server that can only be her write being refused. */
+        if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }
+        pregBack = false;
+      }
       applyingRemote = false;
       maybeMigratePregPhotoBytes(); // my journey metadata just (re)arrived: relocate any circle-visible bytes
       if (booted) rerender();
