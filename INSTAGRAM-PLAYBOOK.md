@@ -146,17 +146,17 @@ of HER data · user-count / "thousands of parents" · `tag a tired mom` (engagem
 
 ```
 your data is yours.
-· your health is mother-owned. you choose, item by item, who in your circle sees what.
+· your health is mother-owned. you choose who in your circle sees your health logs, care team and trackers.
 · your mood notes can never be shared, with anyone. it's built into the rules, not a setting.
 · no ads. no third-party trackers. never sold.
-· export or delete everything, anytime.
+· parents can export the family record anytime.
 (to be honest about what that means: it's strict access control and never selling your data,
 not a claim that no one could ever see it.)
 ```
 
 ## Verified privacy-claim scope (checked against deployed firestore.rules, June 2026)
 
-- **Safe to claim (server-enforced):** mother-owned health, item by item, who sees what
+- **Safe to claim (server-enforced):** mother-owned health, shared in groups (health logs, care team, trackers)
   (`mhealth/{owner}/cat/{category}` sharedWith); mood notes can never be shared (mood category is
   owner-only, rules forbid any sharedWith); notes private-to-one or circle, locked at create; pregnancy
   journey owner-owned; outsiders blocked; Pro entitlement set only by the billing Worker.
@@ -200,7 +200,7 @@ toward what earned saves and sends. Check waitlist 30-day retention and the IG f
 
 - Any "we can't see your data" / E2E / zero-knowledge privacy claim. Copy-lock the true wording.
 - The full mother-owned-circle model as a proven guarantee before the emulator cross-account test passes
-  (the mood-lock + item-by-item sharing ARE enforced; do not stretch beyond them).
+  (the mood-lock + grouped sharing ARE enforced; do not stretch beyond them).
 - The "she's been fussy?" doctor framing. Credit her; never shame.
 - Any fear / urgency / comparison hook. Categorical Anxiety-Test failure regardless of performance.
 - The public "47 naps" monthly-stats count. A count implies a target.
@@ -291,10 +291,10 @@ toward what earned saves and sends. Check waitlist 30-day retention and the IG f
 > here's where cubby stands, in plain words.
 >
 > your data is yours.
-> · your health is mother-owned. you choose, item by item, who in your circle sees what.
+> · your health is mother-owned. you choose who in your circle sees your health logs, care team and trackers.
 > · your mood notes can never be shared, with anyone. it's built into the rules, not a setting.
 > · no ads. no third-party trackers. never sold.
-> · export or delete everything, anytime.
+> · parents can export the family record anytime.
 > (to be honest about what that means: it's strict access control and never selling your data, not a claim
 > that no one could ever see it.)
 >
