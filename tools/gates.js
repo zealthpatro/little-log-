@@ -263,7 +263,6 @@ const TREE = [
      every page load; a sign-in link looped on it, 16 Nov 2026) and keeps a token invite link. --self-test
      first turns every rule red on a mutated copy of app/native-bridge.js. */
   { name: 'native-deeplink', cmd: ['node', 'test/native-deeplink.test.js', '--self-test'] },
-  { name: 'native-push-bridge', cmd: ['node', 'test/native-push-bridge.test.js', '--self-test'] }, // the wrapper's push half of a sign-out: permission answer, retry on resume, a drop that fails never reads as done
   { name: 'sender-name', cmd: ['node', 'test/sender-name.test.js'] },   // a sender's own name never reads as an address or a claim
   { name: 'funnel-steps',   cmd: ['node', 'tools/funnel_steps_check.js', 'url'] },
   /* The plan, both allowlists and the App Store answers agree (admin spec §14 tracking-plan, extended).

@@ -5690,9 +5690,6 @@
     // syncUid: someone was signed in on this page (a cold start with nobody signed in has nothing to release).
     if (!user) { if (syncUid) releaseDevicePushNoWrite(); teardown(); showSignIn(''); return; }
     signInNote = '';   // said what was left to do; she has signed in to do it
-    // A push drop the last sign-out on this device still owes is tried again now (app/index.html): the next
-    // person to sign in here may never tap Reminders On, and a resume from the background is not a launch.
-    try { if (window.cubbyRetryPushReleaseIfOwed) window.cubbyRetryPushReleaseIfOwed(); } catch (e) {}
     try { localStorage.setItem('cubby-member', '1'); } catch (e) {}
     try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
     try {
