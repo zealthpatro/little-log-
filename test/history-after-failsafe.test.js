@@ -60,6 +60,8 @@ function phone() {
   };
   // The real maybeBoot renders the home; here it only has to say whether it booted, by the same rule.
   ctx.maybeBoot = function (force) { if (ctx.booted || !ctx.gotApp || (!ctx.gotEvents && !force)) return; ctx.booted = true; ctx.boots++; };
+  ctx.attached = ctx.hhRef;   // startSync's own family reference: the events listener stamps the widget's liveAt against it
+  if (ctx.window && !ctx.window.LL) ctx.window.LL = {};   // where that stamp lands
   vm.createContext(ctx);
   vm.runInContext(parts.map((p) => p[1]).join('\n'), ctx);
   ctx.unsub.push(ctx.subscribeEvents(eventsRef.where('time', '>=', 0), false));

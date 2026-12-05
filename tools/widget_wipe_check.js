@@ -47,7 +47,7 @@ const EXITS = [
   { name: 'an account signed in over another', file: SF, head: AUTH, line: /^\s*if \(\(syncUid && syncUid !== user\.uid\) \|\| \(typeof window\.widgetFamilyNotOf === 'function' && window\.widgetFamilyNotOf\(user\.uid\)\)\)/, reason: 'switch' },
   { name: 'leaveFamily', file: SF, head: 'function leaveFamily(', reason: 'signout' },
   { name: 'showAccessLost', file: SF, head: 'function showAccessLost(', reason: 'accessLost' },
-  { name: 'readUserDoc', file: SF, head: 'async function readUserDoc(', reason: 'switch', perReload: true },
+  { name: 'readUserDoc', file: SF, head: 'async function readUserDoc(', reason: 'switch' },   // one reload, so the plain wipe-before rule covers it
   { name: 'joinPendingInvite', file: SF, head: 'async function joinPendingInvite(', reason: 'switch', perReload: true },
   { name: 'LL.deleteAccount', file: SF, head: 'window.LL.deleteAccount = async function', reason: 'delete' },
   { name: 'endPregnancy', file: IDX, head: 'function endPregnancy(', reason: 'endPregnancy' },
