@@ -8677,7 +8677,7 @@ function pushPrefsShape(cfg){
 }
 /* At sign-in (store-firebase.js resolveHousehold, on the user doc it already reads): a device that has
    not chosen takes the account's answer, so feeds turned on on her phone are on here too and this
-   device's queue keeps them. A choice made on this device always wins over the account's. */
+   device's queue keeps them. A feed, pump, visit or news choice made on this device wins over the account's. */
 window.cubbyAdoptRemindPrefs=function(sp){
   try{
     if(!sp||typeof sp!=='object') return false;
@@ -8691,6 +8691,13 @@ window.cubbyAdoptRemindPrefs=function(sp){
     if(!ch.feature&&sp.chosen&&sp.chosen.feature===true&&sp.allow&&typeof sp.allow.feature==='boolean'&&(c.allow.feature!==sp.allow.feature||!c.newsAdopted)){
       c.allow.feature=sp.allow.feature; c.newsAdopted=true; changed=true;
     }
+    /* The rest of what pushPrefsShape writes for every device: the account doc is the source of truth. Without
+       this a device back at the signed-out default (cubbyReleaseDevicePush) wrote 21 to 7, medicine on and
+       offers off over her own choices at her next On. enabled and tz stay this device's own. */
+    const hour=function(v){ return typeof v==='number'&&v>=0&&v<=23&&v%1===0; };
+    ['quietStart','quietEnd'].forEach(function(k){ if(hour(sp[k])&&c[k]!==sp[k]){ c[k]=sp[k]; changed=true; } });
+    ['critical','marketing'].forEach(function(k){ if(sp.allow&&typeof sp.allow[k]==='boolean'&&c.allow[k]!==sp.allow[k]){ c.allow[k]=sp.allow[k]; changed=true; } });
+    if(sp.quietAllow&&typeof sp.quietAllow.critical==='boolean'&&c.quietAllow.critical!==sp.quietAllow.critical){ c.quietAllow.critical=sp.quietAllow.critical; changed=true; }
     if(!ch.remind&&sp.remind&&typeof sp.remind==='object'){
       ['feedMode','feedGap','pumpGap','feedTimes'].forEach(function(k){ if(sp.remind[k]!=null) c.remind[k]=sp.remind[k]; });
       pushCfg(); changed=true;               // pushCfg re-validates every adopted value
@@ -8898,6 +8905,8 @@ function disablePush(){
    the next account reusing this phone's same FCM token. The server-side token-ownership thread owns those.
    Never throws. Resolves once every step has settled; LL.signOut bounds how long it waits. */
 window.cubbyReleaseDevicePush=async function(uid){
+  // Who was signed in when this started: a slow web job below never tears down a subscription the next account now uses.
+  const whoNow=function(){ const u=window.LL&&LL.auth&&LL.auth.currentUser; return (u&&u.uid)||null; }, startUid=whoNow();
   const toks=[], add=function(t){ if(t&&typeof t==='string'&&toks.indexOf(t)<0) toks.push(t); };
   try{ add(localStorage.getItem(PUSH_TOKEN_KEY)); }catch(e){}
   add(window.__cubbyPushToken);                         // native: the token the wrapper handed over at launch
@@ -8931,9 +8940,9 @@ window.cubbyReleaseDevicePush=async function(uid){
     if(webTok&&toks.indexOf(webTok)<0) dropKeys([webTok]);
   }
   if(sub) jobs.push((async function(){
-    try{ if(webTok&&msgOk()) await firebase.messaging().deleteToken(); }catch(e){}
+    try{ if(webTok&&msgOk()&&whoNow()===startUid) await firebase.messaging().deleteToken(); }catch(e){}
     // deleteToken asks FCM first and stops there offline; the subscription goes either way.
-    try{ const left=await reg.pushManager.getSubscription(); if(left) await left.unsubscribe(); }catch(e){}
+    try{ const left=await reg.pushManager.getSubscription(); if(left&&whoNow()===startUid) await left.unsubscribe(); }catch(e){}
   })());
   await Promise.all(jobs);
 };

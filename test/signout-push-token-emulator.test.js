@@ -26,6 +26,16 @@
  *      delete waits in HER mutation queue: once she is online and signs in again, it lands.
  *   S  Eve logs out while this browser's push lookup is slow (getRegistration held 10 s, past the 3 s bound): the
  *      token this device already knows is queued for deletion before anything waits, so it still leaves her map.
+ *   L  Lia logs an entry while her Log out waits on that slow lookup (inside the 350 ms debounce of its end): the
+ *      flush runs after the release, the last thing before teardown, so the entry is in her family record.
+ *   WB Ann on the web, no native spy and no remembered token (an install older than this build): the lookup finds
+ *      this browser's subscription (reg.pushManager.getSubscription and firebase.messaging stubbed, they need a
+ *      real push service), her web token's key leaves her map, FCM deleteToken and unsubscribe both run, and her
+ *      other phone's key stays.
+ *   X  Ann logs out with that lookup held past the bound and Bea signs in before it returns: the late job does not
+ *      deleteToken or unsubscribe the subscription Bea now holds. WB is the companion: same spies, same counts.
+ *   P  Ann turns quiet hours off, medicine reminders off and offers on, logs out, signs back in and taps On:
+ *      users/{Ann}.push keeps her values, not the signed-out defaults the release put back on this device.
  *
  * Every "gone" is read by the same admin matcher that first finds the key there.
  *
@@ -59,7 +69,9 @@ const TOK = {
   rotated: 'iRotatedSilent-v_5:APA91bRotated-Token_ee',
   annAgain: 'jAnnAgain-u_6:APA91bAgainAnn-Token_ff',
   dana: 'kDanaOffline-t_7:APA91bDana-Token_gg',
-  eve: 'lEveSlowLookup-s_8:APA91bEve-Token_hh'
+  eve: 'lEveSlowLookup-s_8:APA91bEve-Token_hh',
+  annWeb: 'mAnnWebOnly-r_9:APA91bWebAnn-Token_ii',
+  annBack: 'nAnnBackAgain-q_10:APA91bBackAnn-Token_jj'
 };
 
 let pass = 0, fail = 0;
@@ -244,6 +256,7 @@ async function until(fn, ms) {
   const beaUid = await makeAccount('bea@signoutpush.test');
   const danaUid = await makeAccount('dana@signoutpush.test');
   const eveUid = await makeAccount('eve@signoutpush.test');
+  const liaUid = await makeAccount('lia@signoutpush.test');
 
   /* ---------------- W ---------------- */
   console.log('\n  W  Ann logs out on this device; her other phone keeps its reminders');
@@ -389,6 +402,104 @@ async function until(fn, ms) {
   const eveAfter = await until(async () => { const p = await pushOf(eveUid); return p.tokens.includes(TOK.eve) ? null : p; }, 5000);
   ok('S the token this device knew still left users/{Eve}: its delete was queued before the slow lookup', !!eveAfter, await pushOf(eveUid));
   await P.evaluate(() => { const sw = navigator.serviceWorker; delete sw.getRegistration; if (sw.getRegistration !== window.__realGetReg) sw.getRegistration = window.__realGetReg; });
+
+  /* ---------------- L ---------------- */
+  console.log('\n  L  Lia logs an entry while her Log out waits on the slow lookup');
+  await signIn(P, 'lia@signoutpush.test');
+  ok('Lia boots into her own family', await booted(P, liaUid));
+  const liaHid = await hidOf(liaUid);
+  await P.evaluate(() => {
+    const sw = navigator.serviceWorker; window.__realGetReg = sw.getRegistration;
+    sw.getRegistration = function () { return new Promise((r) => setTimeout(() => r(undefined), 10000)); };
+  });
+  // Logged 2.75 s in: its 350 ms debounce is still waiting when the 3 s bound ends.
+  const outL = await P.evaluate(() => {
+    const id = 'lia' + Date.now().toString(36), t0 = Date.now();
+    setTimeout(() => { state.events.push({ id, type: 'diaper', kind: 'wet', time: Date.now(), notes: 'Logged while signing out' }); persist(); }, 2750);
+    return Promise.race([window.LL.signOut().then(() => ({ id, ms: Date.now() - t0, done: true })),
+      new Promise((r) => setTimeout(() => r({ id, ms: Date.now() - t0, done: false }), 20000))]);
+  });
+  ok('L Log out finishes and reaches the door', outL.done && await atDoor(P), outL);
+  const liaEntry = await until(() => adminGet('households/' + liaHid + '/events/' + outL.id), 8000);
+  ok('L the entry logged while the release waited is in her family record', !!(liaEntry && liaEntry.notes === 'Logged while signing out'), { liaHid, id: outL.id, liaEntry });
+  await P.evaluate(() => { const sw = navigator.serviceWorker; delete sw.getRegistration; if (sw.getRegistration !== window.__realGetReg) sw.getRegistration = window.__realGetReg; });
+
+  /* ---------------- WB ---------------- */
+  console.log('\n  WB Ann on the web: a subscription this browser holds, a token it never remembered');
+  await signIn(P, 'ann@signoutpush.test');
+  ok('Ann boots again', await booted(P, annUid));
+  ok('(her web token is in her map, as an older build stored it)', await adminAddToken(annUid, TOK.annWeb));
+  // No native spy, no native token, no remembered token: only the web lookup can find this key.
+  await P.evaluate((tok) => {
+    try { localStorage.removeItem('cubby-push-token'); } catch (e) {}
+    window.__cubbyPushToken = null; delete window.cubbyDisableNativePush;
+    window.__web = { getToken: 0, deleteToken: 0, unsub: 0 }; window.__webSubLive = true; window.__webHoldMs = 0;
+    const sub = { unsubscribe() { window.__web.unsub++; window.__webSubLive = false; return Promise.resolve(true); } };
+    const reg = { pushManager: { getSubscription() { return Promise.resolve(window.__webSubLive ? sub : null); } } };
+    const sw = navigator.serviceWorker; window.__realGetReg = sw.getRegistration;
+    sw.getRegistration = function () { return new Promise((r) => setTimeout(() => r(reg), window.__webHoldMs)); };
+    window.__realMessaging = firebase.messaging;
+    const m = function () {
+      return { getToken() { window.__web.getToken++; return Promise.resolve(tok); }, deleteToken() { window.__web.deleteToken++; return Promise.resolve(true); } };
+    };
+    m.isSupported = function () { return true; };
+    firebase.messaging = m;
+  }, TOK.annWeb);
+  const wbBefore = await pushOf(annUid);
+  const wbDev = await P.evaluate(() => ({ native: typeof window.cubbyDisableNativePush, remembered: localStorage.getItem('cubby-push-token') }));
+  ok('(before: the matcher finds her web key and her other phone\'s; no native spy, nothing remembered)',
+    wbBefore.tokens.includes(TOK.annWeb) && wbBefore.tokens.includes(TOK.annOther) && wbDev.native === 'undefined' && wbDev.remembered === null, { wbBefore, wbDev });
+  const outWB = await logOut(P);
+  ok('WB Log out finishes and reaches the door', outWB.done && await atDoor(P), outWB);
+  const wbAfter = await until(async () => { const p = await pushOf(annUid); return p.tokens.includes(TOK.annWeb) ? null : p; }, 8000) || await pushOf(annUid);
+  ok('WB her web token\'s key, found by the lookup, is gone from users/{Ann}', !wbAfter.tokens.includes(TOK.annWeb), wbAfter);
+  ok('WB her other phone\'s key is still there', wbAfter.tokens.includes(TOK.annOther), wbAfter);
+  const wbSpy = await P.evaluate(() => window.__web);
+  ok('WB FCM deleteToken ran', wbSpy.deleteToken === 1, wbSpy);
+  ok('WB and the push subscription was unsubscribed', wbSpy.unsub === 1, wbSpy);
+
+  /* ---------------- X ---------------- */
+  console.log('\n  X  Ann\'s web lookup returns only after Bea has signed in');
+  await signIn(P, 'ann@signoutpush.test');
+  ok('Ann boots again', await booted(P, annUid));
+  await P.evaluate(() => { window.__web = { getToken: 0, deleteToken: 0, unsub: 0 }; window.__webSubLive = true; window.__webHoldMs = 6000; });
+  const outX = await logOut(P);
+  ok('(Ann\'s Log out finishes inside the bound)', outX.done && await atDoor(P), outX);
+  await signIn(P, 'bea@signoutpush.test');
+  const xWho = await P.evaluate(() => window.LL.auth.currentUser && window.LL.auth.currentUser.uid);
+  ok('(Bea is signed in before Ann\'s lookup returns)', xWho === beaUid, { xWho, beaUid });
+  await sleep(5000); // the held lookup has returned and its job has run by now
+  const xSpy = await P.evaluate(() => ({ spy: window.__web, live: window.__webSubLive }));
+  ok('X the late job left the subscription Bea now holds alone: no deleteToken, no unsubscribe', xSpy.spy.deleteToken === 0 && xSpy.spy.unsub === 0 && xSpy.live === true, xSpy);
+  await P.evaluate(() => {
+    const sw = navigator.serviceWorker; delete sw.getRegistration; if (sw.getRegistration !== window.__realGetReg) sw.getRegistration = window.__realGetReg;
+    firebase.messaging = window.__realMessaging;
+  });
+  await installNativeSpy(P);
+  ok('(Bea boots into her own family)', await booted(P, beaUid));
+  await logOut(P);
+  ok('(Bea logs out)', await atDoor(P));
+
+  /* ---------------- P ---------------- */
+  console.log('\n  P  Ann\'s own choices survive Log out and her next On');
+  await signIn(P, 'ann@signoutpush.test');
+  ok('Ann boots again', await booted(P, annUid));
+  const ANN_CHOICE = { quietStart: 0, quietEnd: 0, critical: false, quietCritical: false, marketing: true };
+  const choiceOf = (p) => ({ quietStart: p.quietStart, quietEnd: p.quietEnd, critical: (p.allow || {}).critical,
+    quietCritical: (p.quietAllow || {}).critical, marketing: (p.allow || {}).marketing });
+  const sameChoice = (p) => JSON.stringify(choiceOf(p)) === JSON.stringify(ANN_CHOICE);
+  // Quiet hours off, medicine reminders off (and let through at night off), offers on: what her taps write.
+  await P.evaluate(() => { const c = pushCfg(); c.quietStart = 0; c.quietEnd = 0; c.allow.critical = false; c.quietAllow.critical = false; c.allow.marketing = true; persist(); return pushSyncPrefs(); });
+  const pBefore = await until(async () => { const p = await prefsOf(annUid); return sameChoice(p) ? p : null; }, 8000);
+  ok('(before: the matcher finds her choices in users/{Ann}.push)', !!pBefore, choiceOf(await prefsOf(annUid)));
+  await logOut(P);
+  ok('(Ann logs out)', await atDoor(P));
+  await signIn(P, 'ann@signoutpush.test');
+  ok('Ann signs back in', await booted(P, annUid));
+  await P.evaluate((t) => storePushToken(t, true), TOK.annBack);
+  const pAfter = await until(async () => { const p = await prefsOf(annUid); return p.tokens && p.tokens[TOK.annBack] ? p : null; }, 8000) || await prefsOf(annUid);
+  ok('(her On stored the token)', !!(pAfter.tokens && pAfter.tokens[TOK.annBack]), Object.keys(pAfter.tokens || {}));
+  ok('P her On kept her choices in users/{Ann}.push: quiet hours off, medicine off, offers on', sameChoice(pAfter), { want: ANN_CHOICE, got: choiceOf(pAfter) });
 
   await ctx.close();
   if (consoleErrs.length) console.log('\n  (console errors seen, for reading: ' + JSON.stringify([...new Set(consoleErrs)].slice(0, 8)) + ')');

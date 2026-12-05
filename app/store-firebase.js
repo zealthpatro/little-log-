@@ -1263,10 +1263,7 @@
   }
 
   window.LL.signOut = async function () {
-    // Flush any debounced write before signing out, so the last-logged entry isn't lost
-    // (confirmLogout promises "your data stays safely synced").
-    if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; try { await pushNow(); } catch (e) {} }
-    /* Then, while she is still signed in, this device's push token leaves her users doc, and this device stops
+    /* While she is still signed in, this device's push token leaves her users doc, and this device stops
        being reachable (window.cubbyReleaseDevicePush, app/index.html). Bounded, so an offline phone still signs
        out: a write that has not landed in 3 s stays in HER mutation queue (Firestore keeps one per user, in
        IndexedDB here, enablePersistence) and is sent the next time she signs in on this phone, never under the
@@ -1278,6 +1275,10 @@
         await Promise.race([window.cubbyReleaseDevicePush(me.uid), new Promise(function (r) { setTimeout(r, 3000); })]);
       } catch (e) {}
     }
+    // Then flush any debounced write, the last thing before teardown, so an entry logged while the release
+    // above was waiting still lands (confirmLogout promises "your data stays safely synced"); teardown clears
+    // the timer and forgets the family, so a flush before that wait lost it (test section L).
+    if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; try { await pushNow(); } catch (e) {} }
     teardown(); auth.signOut();
     // The address kept for her sign-in link (sendCode, sendLink) goes with her: a shared phone keeps nothing of hers.
     try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
