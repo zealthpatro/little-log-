@@ -12,6 +12,7 @@ class CubbyBridgeViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        registerCubbyPlugins()   // Cubby's own plugins (native-ios/App/CubbyPlugins.swift), before the guard can return
         guard let webView = webView, let inner = webView.navigationDelegate, let bridge = bridge else { return }
         let errorPage = bridge.config.localURL.appendingPathComponent("error.html")
         let guardian = CubbyNavigationGuard(inner: inner, errorPage: errorPage)

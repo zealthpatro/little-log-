@@ -78,6 +78,8 @@ python3 tools/gen_splash.py
 # crashed at launch on every iPhone (iOS 27 + no UIScene adoption). Build for the newest simulator,
 # launch, and stop here unless it is still running with no crash report. set -e makes red fatal.
 bash tools/ios_launch_smoke.sh
+# The widget plumbing (plugin, long-press routing, App Group, XCTest), its plants first: reads the smoke's build.
+bash tools/ios_widget_check.sh --self-test
 
 # --test ends here: everything below versions, archives, signs and uploads.
 if [ "$MODE" = "--test" ]; then echo "▸ --test: stopping before version, archive, sign and upload"; exit 0; fi

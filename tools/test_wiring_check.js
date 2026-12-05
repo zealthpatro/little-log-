@@ -45,6 +45,13 @@ const ALLOW = {
     ranBy: 'tools/cap_ios_build.sh' },
   'tools/noteshome_test.js': { reason: 'RED for a real reason (quote of the day 14px = its heading since 552f36fb\'s type scale); a product fix, not this lane\'s. Watched nightly until it passes, then move it into gates.js',
     ranBy: 'tools/nightly.sh' },
+  // >>> widgets-native (native plugin brief T1-T3): Mac-only, run inside cap_ios_build.sh --test
+  'tools/ios_widget_check.sh': { reason: 'needs Xcode, ruby xcodeproj and an iOS simulator; the build runs it with --self-test after the launch smoke',
+    ranBy: 'tools/cap_ios_build.sh' },
+  'native-ios/Tests/BundleTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/PluginTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/RouterTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  // <<< widgets-native
 };
 
 const CANDIDATE_RES = [/^test\/[^/]+\.js$/, /^tools\/[^/]+_check\.js$/, /^tools\/[^/]+_gate\.js$/, /^tools\/[^/]+_test\.js$/,
