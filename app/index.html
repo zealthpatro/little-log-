@@ -15220,7 +15220,21 @@ function confirmEndPregnancy(){
      too. Offer the choice whenever there is something to choose about, and name the parts, because
      "memories" does not sound like a year of cycle dates and it is the same button. */
   const cards=Object.keys((p.journey&&p.journey.saved)||{}).length;
-  const notes=tryingRecordCount(p);
+  /* One ownership test for everything this sheet offers to keep, the same one endPregnancy applies
+     before it archives the trying record and her notes. The sheet used to count the trying record
+     on any viewer, so a record that was not the viewer's (signed out, ownerUid a real uid) was
+     promised dates the keep branch then dropped. Promising to keep what it will not keep is worse
+     than not offering. */
+  const mine=!p.ownerUid||p.ownerUid==='local'||p.ownerUid===myUid();
+  const notes=mine?tryingRecordCount(p):0;
+  /* Her private notes about how she felt count too. endPregnancy(true) archived them but this sheet
+     never counted them, so a woman whose only record was those notes got one button, "Close and
+     clear everything", which deleted them with no warning (UX flow audit, 6 Dec 2026, T86). They are
+     not a keepsake: nothing shows them after a loss and Remove leaves them (keptMoodLog), so they get
+     their own sentence that promises only what is true: they stay hers and come back when she starts
+     tracking again. */
+  const feelings=(mine&&p.moodLog&&p.moodLog.length)||0;
+  const feelLine=feelings?"Your private notes about how you felt stay with you, and come back if you start tracking again.":'';
   const keepBits=[];
   /* HEAD said "Your scans and photos stay saved", always plural because the list was always
      photos. Naming the parts made every bit singular-capable, and the verb and the pronouns after
@@ -15232,13 +15246,15 @@ function confirmEndPregnancy(){
   if(notes){ keepBits.push('the dates and notes you kept while trying'); keepPlural=true; }
   if(keepBits.length>1) keepPlural=true;
   const keepList=keepBits.length>1?(keepBits.slice(0,-1).join(', ')+' and '+keepBits[keepBits.length-1]):(keepBits[0]||'');
-  const keepable=keepBits.length;
-  const pureMoments=moments&&!cards&&!notes;   // the shape this sheet already had, worded as it was
+  const keepable=keepBits.length||feelings;
+  const pureMoments=moments&&!cards&&!notes&&!feelings;   // the shape this sheet already had, worded as it was
+  const onlyFeelings=feelings&&!keepBits.length;
   openSheet(`<h2>Closing this pregnancy</h2>
     <div class="sub">Whatever brings you here, take it gently and in your own time. If you've experienced a loss, we're so sorry, and you don't have to do anything right now.</div>
-    ${keepable?`<div class="preg-card"><div class="pc-ico">🤍</div><div><div class="pc-t">${pureMoments?`Keep your ${moments===1?'memory':moments+' memories'}`:"Keep what you've saved"}</div><div class="pc-b">${escapeHtml(keepList.charAt(0).toUpperCase()+keepList.slice(1))} ${keepPlural?'stay':'stays'} saved in your Cubby, for whenever you want ${keepPlural?'them':'it'}, until you choose to remove ${keepPlural?'them':'it'}. Your health logs are cleared either way.</div></div></div>`:''}
-    ${keepable?`<button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="endPregnancy(true)">${pureMoments?`Keep my ${moments===1?'memory':'memories'}`:"Keep what I've saved"}</button>`:''}
+    ${keepable?`<div class="preg-card"><div class="pc-ico">🤍</div><div><div class="pc-t">${pureMoments?`Keep your ${moments===1?'memory':moments+' memories'}`:onlyFeelings?'Keep your private notes':"Keep what you've saved"}</div><div class="pc-b">${keepBits.length?`${escapeHtml(keepList.charAt(0).toUpperCase()+keepList.slice(1))} ${keepPlural?'stay':'stays'} saved in your Cubby, for whenever you want ${keepPlural?'them':'it'}, until you choose to remove ${keepPlural?'them':'it'}. `:''}${feelLine?feelLine+' ':''}Your health logs are cleared either way.</div></div></div>`:''}
+    ${keepable?`<button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="endPregnancy(true)">${pureMoments?`Keep my ${moments===1?'memory':'memories'}`:onlyFeelings?'Keep my notes':"Keep what I've saved"}</button>`:''}
     ${keepable?`<div class="sub" style="font-size:12px;color:var(--ink-faint);margin:2px 2px 6px">Clearing ${pureMoments?(moments===1?'also deletes that photo':'also deletes those photos'):'deletes all of this'} for good. This can't be undone.</div>`:''}
+    ${keepable?'':`<div class="sub" style="font-size:12px;color:var(--ink-faint);margin:2px 2px 6px">Closing clears everything you logged for this pregnancy. This can't be undone.</div>`}
     <button class="${keepable?'btn-ghost':'btn-primary'}" style="${keepable?'color:var(--ink-soft)':'background:var(--preg)'}" onclick="endPregnancy(false)">Close and clear everything</button>
     <button class="btn-ghost" onclick="closeSheet()">Not now</button>
     <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor, or a pregnancy loss support line, can help, day or night. Informational only, not medical advice.</div>`,'preg');
@@ -16690,6 +16706,11 @@ function checkMedReminders(){
     : ready.length+' medicines are due';
   // tag: without it every repeat stacks a fresh row in the OS notification centre instead of
   // replacing the last one, which is its own version of "I couldn't make it stop".
+  /* Names the medicine and the dose, on purpose. Founder decision, 7 Dec 2026 (relayed by the CEO after
+     the UX flow audit, T86): a medicine reminder the parent set up may name the medicine, the dose and
+     the child, on the lock screen as in the app, because she chose it and needs to know which dose.
+     R1/C7 still hold for every surface she did not set up: widgets, shortcuts and home-screen
+     surfaces stay nameless. */
   try{ if('Notification' in window && Notification.permission==='granted') new Notification('Medicine due', {body:msg,tag:'cubby-med-due'}); }catch(e){}
   // ONE buzz, because the line above proves this runs at most once per due event. Tappable and
   // slower, because a health alert the parent cannot read in 1.9s or clear on purpose is not an
