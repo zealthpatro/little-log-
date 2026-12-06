@@ -136,7 +136,10 @@ function seed(now) {
   await p.setViewport({ width: 320, height: 640, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await sleep(300);
   const clip = await p.evaluate(async () => {
-    closeSheet(); openAddMed(); await new Promise((r) => setTimeout(r, 500));
+    /* A new medicine has no schedule until she picks one (T87), so pick "Every few hours" first. */
+    closeSheet(); openAddMed(); await new Promise((r) => setTimeout(r, 300));
+    [...document.querySelectorAll('#sheet .unit-toggle button')].find((x) => x.textContent.trim() === 'Every few hours').click();
+    await new Promise((r) => setTimeout(r, 300));
     const sheet = document.getElementById('sheet').getBoundingClientRect();
     const btns = [...document.querySelectorAll('#sheet .unit-toggle button')];
     return { n: btns.length, labels: btns.map((x) => x.textContent.trim()), sheetRight: sheet.right,
