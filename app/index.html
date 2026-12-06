@@ -3877,13 +3877,14 @@ function setItem(p){
      title, body   plain text, escaped here. Pass raw values: '&', never '&amp;'.
      btn           optional {label, act, args, compact}: one .btn-primary under the sentence, act a
                    UI_ACTIONS name. compact:true is the 44px button the install card has
-     close         {label, act, args}: the chip, Not now or Got it. Every card has one. */
+     close         {label, act, args}: the chip, Not now or Got it. Every call site passes one; a card
+                   without it draws no chip rather than one that does nothing. */
 function askCard(p){
-  const b=p.btn, x=p.close||{};
+  const b=p.btn, x=p.close;
   return `<div class="coach">${uiIco('cm-ico',p,uiTok(p.tint))}
     <div class="cm-body"><div class="cm-t">${uiTxt(p.title)}</div><div class="cm-s">${uiTxt(p.body)}</div>${b?`
-    <button class="btn-primary" style="margin-top:9px${b.compact?';padding:8px 14px':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`:''}</div>
-    <button class="cm-x"${uiAct(x.act,x.args)}>${uiTxt(x.label)}</button></div>`;
+    <button class="btn-primary" style="margin-top:9px${b.compact?';padding:8px 14px':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`:''}</div>${x?`
+    <button class="cm-x"${uiAct(x.act,x.args)}>${uiTxt(x.label)}</button>`:''}</div>`;
 }
 
 /* The server card (layer 2): one card whose icon, words, single action and audience come from
@@ -4945,7 +4946,7 @@ function renderHome(){
      && !(window.CubbyTeach && !window.CubbyTeach.askMark('firstopen:install'))){
     al.install += askCard({tint:'feed', icon:'addHome', title:'Use Cubby like an app',
       body:'Add it to your home screen for one-tap, full-screen, offline access. No app store.',
-      btn:{label:'Add to home screen', act:'addToHomeScreen', args:['homeInstallMsg'], compact:true},
+      btn:{label:'Add to home screen', act:'addToHomeScreen', compact:true},
       close:{label:'Not now', act:'dismissTip', args:['install']}});
   }
 

@@ -17,11 +17,16 @@
  *   - the card decides nothing: drawing one spends no ask, marks nothing seen and reports nothing
  *   - in app/index.html: no hand-written .coach, every call hands an object with a close and registry acts,
  *     no call (nor a coachMark call, which passes its words straight on) is handed escapeHtml or an entity,
- *     the modules' own cards and the other ask looks only fall, and exactly the three call sites
+ *     the modules' own cards (every app/*.js) and the other ask looks only fall, exactly the three call
+ *     sites, and no alias or other use of askCard or coachMark the scanner cannot read
+ *   - the real call sites, run: every coach mark, the install card and the team's card draw the words,
+ *     icon, colour, button and close their spec names, with icons from the real I and tokens the CSS defines
  * The registry and the dispatcher belong to tools/alert_pill_check.js, which reads askCard calls too.
  *
  * Static: escapeHtml and the component block run in a vm with stubs, no browser. The probes are plain
- * text: tags, quotes, ampersands, backslashes, U+2028 and numbers. No probe is a script.
+ * text: tags, quotes, ampersands, backslashes, U+2028 and numbers. No probe is a script. Calls are found by
+ * tools/js_scan.js, which lexes the inline scripts (strings, templates, comments, regex literals), so a call
+ * in copy or a comment is never one and a call after an accept="image/*" is never hidden.
  *
  *   node tools/ask_card_check.js               check the tree
  *   node tools/ask_card_check.js --self-test   first break the source many ways and require each break
@@ -30,6 +35,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const J = require('./js_scan.js');
 
 const ROOT = path.join(__dirname, '..');
 const SELF_TEST = process.argv.includes('--self-test');
@@ -39,7 +45,14 @@ const SELF_TEST = process.argv.includes('--self-test');
 const EXPECTED_CALLS = 3;
 // Ratchets: they may fall and may not rise. Lower them when the count drops; never raise one to go green.
 // The cards app/teach-ui.js (2) and app/log-guide.js (1) still write themselves; they move with those modules.
+// Counted across every app/*.js, so a card hand-written in any other module is seen too.
 const MODULE_CEILING = 3;
+// The four tabs that open with a coach mark, and what each real call site must hand the card.
+const COACH_TABS = ['album', 'health', 'home', 'log'];
+const INSTALL_SPEC = { tint: 'feed', icon: 'addHome', btn: { act: 'addToHomeScreen', compact: true }, close: { label: 'Not now', act: 'dismissTip', args: ['install'] } };
+// What the team's card looks like when config names one (serverCard runs against this, check 13).
+const SERVER_CFG = { id: 'night-feeds', tint: 'sleep', icon: 'moon', title: 'Night feeds, shared', body: 'How two of you can split the nights.',
+  button: 'Read it', action: 'open.read', arg: 'sharing-night-feeds' };
 // The other looks the ask job has in app/index.html: .vx-setup (2) and .home-prompt (1). Whether they
 // converge on the card is the founder's call; until then none may be added.
 const ASK_SHAPES_CEILING = 3;
@@ -160,28 +173,8 @@ function cardOf(html) {
   return root;
 }
 
-/* Every call of a function in a text, with its argument text. A call inside a comment or a string is not
-   one, nor is the function's own definition. (The line test is a heuristic: a '/*' inside a string ahead
-   of a call would hide it, which makes a count fall and a check go red, never the other way.) */
-function inCommentOrString(s, i) {
-  if (s.lastIndexOf('/*', i) > s.lastIndexOf('*/', i)) return true;
-  const pre = s.slice(s.lastIndexOf('\n', i) + 1, i); let q = null;
-  for (let k = 0; k < pre.length; k++) {
-    const c = pre[k];
-    if (q) { if (c === '\\') k++; else if (c === q) q = null; }
-    else if (c === "'" || c === '"') q = c;
-    else if (c === '/' && pre[k + 1] === '/') return true;
-  }
-  return q !== null;
-}
-function calls(s, name) {
-  const out = []; const re = new RegExp('(?<![\\w$.])' + name + '\\(', 'g'); let m;
-  while ((m = re.exec(s))) {
-    if (s.slice(Math.max(0, m.index - 9), m.index) === 'function ' || inCommentOrString(s, m.index)) continue;
-    out.push({ fn: name, line: lineOf(s, m.index), args: callArgs(s, m.index + m[0].length) });
-  }
-  return out;
-}
+// Every call of a function in app/index.html's code, with its argument text (tools/js_scan.js).
+const calls = (s, name) => J.calls(s, name).map((c) => ({ fn: name, line: c.line, args: c.args }));
 // The act a call names: the quoted name after each act:, or null when it is not a quoted name.
 function actsIn(args) {
   const out = []; const re = /(?<![\w$.])act\s*:\s*/g; let m;
@@ -191,8 +184,8 @@ function actsIn(args) {
   }
   return out;
 }
-// A hand-written card: class="coach" (or className, or classList.add) as a whole token, any quote.
-const COACH_RE = () => /class(?:Name)?\s*=\s*\\?["'`][^"'`]*(?<![\w-])coach(?![\w-])|classList\.add\([^)]*(?<![\w-])coach(?![\w-])/g;
+// A hand-written card: class="coach" (or className, or classList.add) as a whole token, any quote or none.
+const COACH_RE = () => /class(?:Name)?\s*=\s*(?:\\?["'`][^"'`]*)?(?<![\w-])coach(?![\w-])|classList\.add\([^)]*(?<![\w-])coach(?![\w-])/g;
 function coachAt(s) { const out = []; const re = COACH_RE(); let m; while ((m = re.exec(s))) out.push(m.index); return out; }
 function askFn(src) {
   const a = src.indexOf('function askCard(p){'), b = src.indexOf('\n}\n', a);
@@ -218,11 +211,11 @@ const COACH_GOLDEN = '<div class="coach"><div class="cm-ico" style="background:v
   + '    <div class="cm-body"><div class="cm-t">This is Health</div><div class="cm-s">What needs you right now, then every record.</div></div>\n'
   + '    <button class="cm-x" data-act="dismissCoach" data-args="[&quot;health&quot;]">Got it</button></div>';
 const INSTALL_PROPS = { tint: 'feed', icon: 'addHome', title: 'Use Cubby like an app', body: 'Add it to your home screen.',
-  btn: { label: 'Add to home screen', act: 'addToHomeScreen', args: ['homeInstallMsg'], compact: true },
+  btn: { label: 'Add to home screen', act: 'addToHomeScreen', compact: true },
   close: { label: 'Not now', act: 'dismissTip', args: ['install'] } };
 const INSTALL_GOLDEN = '<div class="coach"><div class="cm-ico" style="background:var(--feed-soft);color:var(--feed)"><svg data-i="addHome"></svg></div>\n'
   + '    <div class="cm-body"><div class="cm-t">Use Cubby like an app</div><div class="cm-s">Add it to your home screen.</div>\n'
-  + '    <button class="btn-primary" style="margin-top:9px;padding:8px 14px" data-act="addToHomeScreen" data-args="[&quot;homeInstallMsg&quot;]">Add to home screen</button></div>\n'
+  + '    <button class="btn-primary" style="margin-top:9px;padding:8px 14px" data-act="addToHomeScreen">Add to home screen</button></div>\n'
   + '    <button class="cm-x" data-act="dismissTip" data-args="[&quot;install&quot;]">Not now</button></div>';
 
 const CHECKS = [
@@ -296,11 +289,13 @@ const CHECKS = [
     return wrong.length ? wrong : true;
   }],
 
-  ['no btn draws no button; a btn draws one .btn-primary under the sentence, with the 44px padding only when compact', (src) => {
+  ['no btn draws no button and no close no chip; a btn draws one .btn-primary under the sentence, with the 44px padding only when compact', (src) => {
     const { api } = load(src); const wrong = [];
     const base = { tint: 'feed', icon: 'star', title: 't', body: 'b', close: { label: 'x', act: 'dismissCoach' } };
     const r0 = cardOf(api.askCard(base));
     if (byClass(r0, 'btn-primary').length || tags(r0, 'button').length !== 1) wrong.push('a card with no btn drew a button besides the chip');
+    const nx = cardOf(api.askCard({ tint: 'feed', icon: 'star', title: 't', body: 'b' }));
+    if (tags(nx, 'button').length) wrong.push('a card with no close drew a chip that does nothing');
     [[false, 'margin-top:9px'], [true, 'margin-top:9px;padding:8px 14px']].forEach(([compact, style]) => {
       const r = cardOf(api.askCard(Object.assign({}, base, { btn: { label: 'go', act: 'serverCardGo', compact } })));
       const b = byClass(r, 'btn-primary');
@@ -363,26 +358,100 @@ const CHECKS = [
     return wrong.length ? wrong : true;
   }],
 
-  [`the cards the modules write themselves, and the other ask looks, can only fall (ceilings ${MODULE_CEILING} and ${ASK_SHAPES_CEILING})`, (src, T) => {
-    const mod = coachAt(T.teach).length + coachAt(T.guide).length;
+  [`the cards the modules (every app/*.js) write themselves, and the other ask looks, can only fall (ceilings ${MODULE_CEILING} and ${ASK_SHAPES_CEILING})`, (src, T) => {
+    const mod = Object.keys(T.mods).reduce((n, f) => n + coachAt(T.mods[f]).length, 0);
     const shapes = (src.match(/class="[^"]*(?<![\w-])(?:vx-setup|home-prompt)(?![\w-])/g) || []).length;
     const wrong = [];
-    if (!mod) wrong.push('the matcher found no card in teach-ui.js or log-guide.js: they moved onto askCard (retire this half) or the scan is broken');
+    if (!mod) wrong.push('the matcher found no card in app/*.js: the modules moved onto askCard (retire this half) or the scan is broken');
+    if (Object.keys(T.mods).length < 20 || !own(T.mods, 'app/teach-ui.js') || !own(T.mods, 'app/log-guide.js')) wrong.push('the module list is short: ' + Object.keys(T.mods).length + ' files');
     if (!shapes) wrong.push('the matcher found no .vx-setup or .home-prompt: they converged (retire this half) or the scan is broken');
     if (mod > MODULE_CEILING) wrong.push(`${mod} hand-written cards in teach-ui.js and log-guide.js, ceiling ${MODULE_CEILING}: draw a new one with askCard`);
     if (shapes > ASK_SHAPES_CEILING) wrong.push(`${shapes} .vx-setup and .home-prompt, ceiling ${ASK_SHAPES_CEILING}: a new ask is an askCard`);
-    if (wrong.length) return wrong;
-    const low = [mod < MODULE_CEILING ? 'lower MODULE_CEILING to ' + mod : '', shapes < ASK_SHAPES_CEILING ? 'lower ASK_SHAPES_CEILING to ' + shapes : ''].filter(Boolean);
-    return { note: `module cards ${mod}, other ask looks ${shapes}` + (low.length ? ': ' + low.join('; ') : '') };
+    // Exact, not only a ceiling: a count that fell and was not written down here could quietly rise again.
+    if (mod < MODULE_CEILING) wrong.push(`${mod} hand-written cards in app/*.js: lower MODULE_CEILING to ${mod} in the same commit`);
+    if (shapes < ASK_SHAPES_CEILING) wrong.push(`${shapes} .vx-setup and .home-prompt: lower ASK_SHAPES_CEILING to ${shapes} in the same commit`);
+    return wrong.length ? wrong : { note: `module cards ${mod}, other ask looks ${shapes}` };
   }],
 
-  [`exactly ${EXPECTED_CALLS} askCard( call sites (a string, a comment and the definition are not calls)`, (src) => {
-    const staged = "const a = 'askCard(';\n// askCard({})\n/* askCard({}) */\nfunction askCard(p){ return ''; }\nconst b = x.askCard({});\nconst c = askCard({close:{}});\n";
+  [`exactly ${EXPECTED_CALLS} askCard( call sites, and no other use of askCard or coachMark (an alias, a .call) the scanner cannot read`, (src) => {
+    // Staged: text, a string, comments and the definition are not calls; a call after an accept="image/*"
+    // template, one with a space before its bracket and one through window are.
+    const staged = '<p>askCard(1)</p><script>\nconst a = \'askCard(\';\n// askCard({})\n/* askCard({}) */\nconst t = `<input accept="image/*">`;\n'
+      + 'function askCard(p){ return \'\'; }\nconst c = askCard({close:{}});\nconst d = window.askCard ({close:{}});\n</script>';
     const seen = calls(staged, 'askCard').length;
-    if (seen !== 1) return [`the scanner counted ${seen} calls in a staged text that holds one`];
+    if (seen !== 2) return [`the scanner counted ${seen} calls in a staged text that holds two`];
+    if (J.refs(staged + '<script>const f=askCard;</script>', 'askCard').length !== 1) return ['the scanner cannot see an alias'];
+    // The lexer's own proof can fire: a regex holding ) and a quote lexes, a bracket left open throws.
+    try { J.scrub('<script>const r=/[)\'"]/g, d=a/b; f(r);</script>'); } catch (e) { return ['the lexer misread a regex literal: ' + e.message]; }
+    let threw = false; try { J.scrub('<script>const s="a)"; f(</script>'); } catch (e) { threw = true; }
+    if (!threw) return ['the lexer accepted a bracket left open'];
+    const wrong = [];
+    ['askCard', 'coachMark'].forEach((n) => J.refs(src, n).forEach((r) => wrong.push(`line ${r.line}: ${n} used other than by a call`)));
     const list = calls(src, 'askCard');
     const note = `askCard( call sites: ${list.length} (lines ${list.map((c) => c.line).join(', ')})`;
-    return list.length === EXPECTED_CALLS ? { note } : [`found ${list.length}, the spec says ${EXPECTED_CALLS}. A card added or removed on purpose edits EXPECTED_CALLS in tools/ask_card_check.js in the same commit.`, note];
+    if (list.length !== EXPECTED_CALLS) wrong.push(`found ${list.length}, the spec says ${EXPECTED_CALLS}. A card added or removed on purpose edits EXPECTED_CALLS in tools/ask_card_check.js in the same commit.`, note);
+    return wrong.length ? wrong : { note };
+  }],
+
+  ['the real call sites, run: every coach mark, the install card and the team\'s card draw what their spec names', (src) => {
+    const wrong = [];
+    // The real I, the real coachMark and serverCard, the real install call's object, in one vm.
+    const Isrc = slice(src, 'const I = {', '\n};', 'the icon set I');
+    const esc = slice(src, 'function escapeHtml(s){', '\n', 'escapeHtml');
+    const core = slice(src, 'const UI_ACTIONS=', '/* ---------- HOME ---------- */', 'the component block').replace('/* ---------- HOME ---------- */', '');
+    const coach = slice(src, 'function coachMark(tab,title,text){', '\n}\n', 'coachMark');
+    const ctx = { document: { addEventListener: () => {} }, window: {}, hasSeen: () => false, markSeen: () => {}, render: () => {},
+      layoutFor: (k) => (k === 'homeCard' ? Object.assign({}, SERVER_CFG) : null), proHidden: () => false, IPHONE_CONFIG_CARD: false,
+      now: () => 1800000000000, activeBaby: () => null, stageOf: () => 'baby', serverCardTrack: () => {} };
+    vm.createContext(ctx);
+    // The real I's keys, each drawn as a stub the strict reader can read: the check is which key, not the path.
+    vm.runInContext(esc + '\n' + Isrc + '\nfor (const k of Object.keys(I)) I[k] = \'<svg data-i="\' + k + \'"></svg>\';\n' + core + '\n' + coach + '\nthis.api = { askCard, coachMark, serverCard }; this.I = I;', ctx);
+    const realI = ctx.I, ev = (code) => vm.runInContext(code, ctx);
+    if (Object.keys(realI).length < 20 || !own(realI, 'star') || !own(realI, 'addHome')) wrong.push('the real I read short: ' + Object.keys(realI).length + ' keys');
+    const token = (t) => new RegExp('--' + t + '-soft\\s*:').test(src) && new RegExp('--' + t + '\\s*:').test(src);
+    const readCard = (html) => {
+      const root = cardOf(html), x = one(root, 'cm-x'), btn = byClass(root, 'btn-primary')[0];
+      return { title: decode(raw(one(root, 'cm-t'))), body: decode(raw(one(root, 'cm-s'))), ico: inner(one(root, 'cm-ico')), icoStyle: one(root, 'cm-ico').attrs.style,
+        close: { label: decode(raw(x)), act: x.attrs['data-act'], args: back(x) },
+        btn: btn ? { label: decode(raw(btn)), act: btn.attrs['data-act'], args: back(btn), compact: /padding:8px 14px/.test(btn.attrs.style || '') } : null };
+    };
+    const back = (e) => { try { return JSON.parse(decode(e.attrs['data-args'] || '[]')); } catch (x) { return 'unparseable'; } };
+    // Every coach mark: the words its call hands over, a star in feed, Got it, and its own tab.
+    const marks = calls(src, 'coachMark'), tabs = [];
+    marks.forEach(({ line, args }) => {
+      let a; try { a = ev('[' + args + ']'); } catch (e) { wrong.push(`line ${line}: a coachMark call whose words are not plain literals`); return; }
+      const [tab, title, text] = a; tabs.push(tab);
+      const c = readCard(ctx.api.coachMark(tab, title, text));
+      if (typeof title !== 'string' || !title.trim() || typeof text !== 'string' || !text.trim()) wrong.push(`line ${line}: an empty title or sentence`);
+      if (c.title !== title || c.body !== text) wrong.push(`line ${line}: the card says ${JSON.stringify([c.title, c.body])}, the call ${JSON.stringify([title, text])}`);
+      if (!same(c.close, { label: 'Got it', act: 'dismissCoach', args: [tab] })) wrong.push(`line ${line}: the close is ${JSON.stringify(c.close)}`);
+      if (c.btn) wrong.push(`line ${line}: a coach mark drew a button`);
+      if (c.ico !== realI.star || c.icoStyle !== 'background:var(--feed-soft);color:var(--feed)') wrong.push(`line ${line}: the icon box is not the feed star`);
+    });
+    if (!same(tabs.slice().sort(), COACH_TABS)) wrong.push(`the coach marks open on ${JSON.stringify(tabs.slice().sort())}, the spec says ${JSON.stringify(COACH_TABS)}`);
+    // The install card: the real call's object, run.
+    const inst = calls(src, 'askCard').filter((c) => /act\s*:\s*'addToHomeScreen'/.test(c.args));
+    if (inst.length !== 1) wrong.push(`${inst.length} askCard calls name addToHomeScreen, want the install card's 1`);
+    else {
+      let p; try { p = ev('(' + inst[0].args + ')'); } catch (e) { wrong.push(`line ${inst[0].line}: the install card is not handed plain literals`); }
+      if (p) {
+        if (p.tint !== INSTALL_SPEC.tint || p.icon !== INSTALL_SPEC.icon) wrong.push(`line ${inst[0].line}: tint ${p.tint}, icon ${p.icon}`);
+        const c = readCard(ctx.api.askCard(p));
+        if (!c.title.trim() || !c.body.trim()) wrong.push(`line ${inst[0].line}: an empty title or sentence`);
+        if (!c.btn || !c.btn.label.trim() || c.btn.act !== INSTALL_SPEC.btn.act || c.btn.compact !== INSTALL_SPEC.btn.compact) wrong.push(`line ${inst[0].line}: the button is ${JSON.stringify(c.btn)}`);
+        if (!same(c.close, INSTALL_SPEC.close)) wrong.push(`line ${inst[0].line}: the close is ${JSON.stringify(c.close)}`);
+        if (c.ico !== realI[INSTALL_SPEC.icon] || !realI[INSTALL_SPEC.icon]) wrong.push(`line ${inst[0].line}: the icon box does not hold I.${INSTALL_SPEC.icon}`);
+      }
+    }
+    // Every literal icon a call names is a key of the real I, and every literal tint a colour the CSS defines.
+    calls(src, 'askCard').forEach(({ line, args }) => {
+      [...args.matchAll(/(?<![\w$.])icon\s*:\s*'([^']*)'/g)].forEach((m) => { if (!Object.prototype.hasOwnProperty.call(realI, m[1])) wrong.push(`line ${line}: icon '${m[1]}' is not a key of I`); });
+      [...args.matchAll(/(?<![\w$.])tint\s*:\s*'([^']*)'/g)].forEach((m) => { if (!token(m[1])) wrong.push(`line ${line}: tint '${m[1]}' is not a colour the CSS defines`); });
+    });
+    // The team's card: serverCard against a config, byte for byte (the golden with the real moon).
+    const got = ctx.api.serverCard(), want = SERVER_GOLDEN;
+    if (got !== want) wrong.push('serverCard drew ' + JSON.stringify(got));
+    return wrong.length ? wrong : true;
   }]
 ];
 
@@ -404,7 +473,9 @@ const swap = (from, to, file) => (T) => {
 };
 // askCard's own button, which no other component writes the same way (setItem's seg also says uiAct(b.act,b.args))
 const BTN = "${b.compact?';padding:8px 14px':''}\"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>";
-const add = (file, text) => (T) => Object.assign({}, T, { [file]: T[file] + text });
+const addMod = (file, text) => (T) => Object.assign({}, T, { mods: Object.assign({}, T.mods, { [file]: T.mods[file] + text }) });
+// serverCard's call, which no other text in the file shares whole
+const SRV = "return askCard({tint:c.tint, icon:c.icon, title:c.title, body:c.body,\n    btn:{label:c.button,";
 const MUTATIONS = [
   ['the title printed raw', 1, swap('<div class="cm-t">${uiTxt(p.title)}</div>', '<div class="cm-t">${p.title}</div>')],
   ['the body printed raw', 1, swap('<div class="cm-s">${uiTxt(p.body)}</div>', '<div class="cm-s">${p.body}</div>')],
@@ -423,17 +494,37 @@ const MUTATIONS = [
   ['line breaks lost', 6, swap("${uiIco('cm-ico',p,uiTok(p.tint))}\n    <div class=\"cm-body\">", "${uiIco('cm-ico',p,uiTok(p.tint))}<div class=\"cm-body\">")],
   ['cm-body renamed', 6, swap('<div class="cm-body"><div class="cm-t">${uiTxt(p.title)}', '<div class="cm-main"><div class="cm-t">${uiTxt(p.title)}')],
   ['a newline before the card', 6, swap('return `<div class="coach">${uiIco(', 'return `\n<div class="coach">${uiIco(')],
-  ['drawing a card spends the ask', 7, swap('  const b=p.btn, x=p.close||{};', "  const b=p.btn, x=p.close||{}; if(window.CubbyTeach) window.CubbyTeach.askMark('card');")],
+  ['drawing a card spends the ask', 7, swap('  const b=p.btn, x=p.close;', "  const b=p.btn, x=p.close; if(window.CubbyTeach) window.CubbyTeach.askMark('card');")],
   ['a card hand-written again', 8, swap("  return askCard({tint:'feed', icon:'star', title, body:text,", "  if(tab==='x') return '<div class=\"coach\"></div>';\n  return askCard({tint:'feed', icon:'star', title, body:text,")],
   ['the component\'s class hidden from the matcher', 8, swap('return `<div class="coach">${uiIco(', "return `<div class=\"${'coa'+'ch'}\">${uiIco(")],
   ['a call names an act the registry lacks', 9, swap("act:'dismissCoach', args:[tab]", "act:'dismissCoachX', args:[tab]")],
   ['a call without close', 9, swap(", close:{label:'Got it', act:'dismissCoach', args:[tab]}});", '});')],
   ['a coach mark handed escaped text', 10, swap("coachMark('health','This is Health'", "coachMark('health',escapeHtml('This is Health')")],
   ['a coach mark handed an entity', 10, swap("'Log, Rituals & Stats'", "'Log, Rituals &amp; Stats'")],
-  ['a fourth card in log-guide.js', 11, add('guide', "\nvar extraCard = '<div class=\"coach\"></div>';\n")],
+  ['a fourth card in log-guide.js', 11, addMod('app/log-guide.js', "\nvar extraCard = '<div class=\"coach\"></div>';\n")],
+  ['a card hand-written in a module nobody counted before', 11, addMod('app/cubby-extras.js', "\nvar extraCard = '<div class=\"coach\"></div>';\n")],
+  ['a module card retired and the ceiling left high', 11, (T) => { const f = 'app/log-guide.js', m = T.mods[f].match(/class=\\?["'][^"']*\bcoach\b/); return m ? addMod(f, '')(Object.assign({}, T, { mods: Object.assign({}, T.mods, { [f]: T.mods[f].replace(m[0], m[0].replace('coach', 'coax')) }) })) : T; }],
   ['a third .vx-setup', 11, swap('/* ---------- HOME ---------- */', 'const vx3 = \'<div class="vx-setup"></div>\';\n/* ---------- HOME ---------- */')],
   ['a fourth call site', 12, swap("  al['preg-weeks'] += pregWeeksLeftAlert();", "  al['preg-weeks'] += pregWeeksLeftAlert();\n  al.child += askCard({tint:'star', icon:'star', title:'x', body:'y', close:{label:'Not now', act:'dismissTip', args:['x']}});")],
-  ['a call site removed', 12, swap("  return askCard({tint:'feed', icon:'star', title, body:text, close:{label:'Got it', act:'dismissCoach', args:[tab]}});", "  return '';")]
+  ['a call site removed', 12, swap("  return askCard({tint:'feed', icon:'star', title, body:text, close:{label:'Got it', act:'dismissCoach', args:[tab]}});", "  return '';")],
+  // The skeptic's holes (6 Dec 2026), each held red now.
+  ['a card without close draws a chip again', 5, swap('const b=p.btn, x=p.close;', 'const b=p.btn, x=p.close||{};')],
+  ['an unquoted hand-written card', 8, swap('function dismissCoach(tab){', "const extraCoach='<div class=coach onclick=\"x()\"></div>';\nfunction dismissCoach(tab){")],
+  ['a coach mark handed escaped tags', 10, swap("coachMark('album','This is your Album'", "coachMark('album','This is your &lt;b&gt;Album&lt;/b&gt;'")],
+  ['a fourth card after an accept="image/*" (it hid 479 lines from the old scanner)', 12, swap('  // editor\n', "  // editor\n  const tip = hasSeen('tip_frames') ? '' : askCard({tint:'star', icon:'star', title:'Frames', body:'Try one.', close:{label:'Not now', act:'dismissTip', args:['frames']}});\n")],
+  ['a fourth card with a space before its bracket', 12, swap("  al['preg-weeks'] += pregWeeksLeftAlert();", "  al['preg-weeks'] += pregWeeksLeftAlert();\n  al.child += askCard ({tint:'star', icon:'star', title:'x', body:'y', close:{label:'Not now', act:'dismissTip', args:['x']}});")],
+  ['a fourth card through window', 12, swap("  al['preg-weeks'] += pregWeeksLeftAlert();", "  al['preg-weeks'] += pregWeeksLeftAlert();\n  al.child += window.askCard({tint:'star', icon:'star', title:'x', body:'y', close:{label:'Not now', act:'dismissTip', args:['x']}});")],
+  ['askCard under another name', 12, swap('/* ---------- HOME ---------- */', 'const ask2 = askCard;\n/* ---------- HOME ---------- */')],
+  ['Got it dismisses the word "tab", not the tab', 13, swap("act:'dismissCoach', args:[tab]}", "act:'dismissCoach', args:['tab']}")],
+  ['the coach mark loses its Got it', 13, swap("close:{label:'Got it', act:'dismissCoach'", "close:{act:'dismissCoach'")],
+  ['the coach mark\'s title and sentence swapped', 13, swap('title, body:text, close:', 'title:text, body:title, close:')],
+  ['a coach mark on a tab the spec does not name', 13, swap("coachMark('home',", "coachMark('homes',")],
+  ['the install button loses compact', 13, swap("act:'addToHomeScreen', compact:true}", "act:'addToHomeScreen'}")],
+  ['the install icon misspelt', 13, swap("icon:'addHome'", "icon:'addhome'")],
+  ['the install tint misspelt', 13, swap("al.install += askCard({tint:'feed'", "al.install += askCard({tint:'fed'")],
+  ['Add to home screen dismisses instead', 13, swap("btn:{label:'Add to home screen', act:'addToHomeScreen'", "btn:{label:'Add to home screen', act:'dismissTip'")],
+  ['the install card loses its button', 13, swap("\n      btn:{label:'Add to home screen', act:'addToHomeScreen', compact:true},", '')],
+  ['the team\'s card swaps its title and button words', 13, swap(SRV, SRV.replace('title:c.title', 'title:c.button').replace('btn:{label:c.button', 'btn:{label:c.title'))]
 ];
 
 function selfTest(T) {
@@ -449,11 +540,9 @@ function selfTest(T) {
   return good;
 }
 
-const T = {
-  index: fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8'),
-  teach: fs.readFileSync(path.join(ROOT, 'app/teach-ui.js'), 'utf8'),
-  guide: fs.readFileSync(path.join(ROOT, 'app/log-guide.js'), 'utf8')
-};
+const T = { index: fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8'), mods: {} };
+fs.readdirSync(path.join(ROOT, 'app')).filter((f) => f.endsWith('.js')).sort()
+  .forEach((f) => { T.mods['app/' + f] = fs.readFileSync(path.join(ROOT, 'app', f), 'utf8'); });
 if (SELF_TEST) {
   console.log('self-test: every break must turn its own numbered check red');
   if (!selfTest(T)) { console.error('ask-card: FAIL, self-test broken; a gate that cannot go red proves nothing'); process.exit(1); }

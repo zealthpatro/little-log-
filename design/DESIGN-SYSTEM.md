@@ -413,7 +413,7 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **149**,
 `.chip` **75**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
 2026; the component's own template is one of the 41; one primary is the ask card's button, which the server card
-and the install card share since 5 December 2026). The app's most-used button is the one with no visual chrome, and
+and the install card share since 6 December 2026). The app's most-used button is the one with no visual chrome, and
 it outnumbers the primary 1.28 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
@@ -444,7 +444,7 @@ moves those selectors to the action name in the same commit, or the gate goes bl
 And a migration that changes nothing a parent sees is recorded in `design/COMPONENT-LOG.md` as shipped
 without a widget stage; anything new a parent would see is rendered and approved first.
 
-**Built so far (5 December 2026): the alert pill, the set-item row and the ask card.** `alertPill(props)`,
+**Built so far (6 December 2026): the alert pill, the set-item row and the ask card.** `alertPill(props)`,
 `setItem(props)`, `askCard(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
 `uiTxt` (escaping), `uiTok` (colour tokens), `uiAct` (an action and its arguments) and `uiIco` (the icon
 box). Every alert pill is drawn by `alertPill`; every row the Settings and Data sheets write themselves
@@ -457,7 +457,10 @@ interpolate a value (onclick, oninput, onchange, onkeydown), so that count can o
 `askCard` draws every card in `app/index.html` that asks her one thing: the first-open coach marks, the
 install card and the team's card from config. `tools/ask_card_check.js` holds it, and ratchets the cards the
 teaching and guide modules still write themselves, and the other looks the ask job has (`.vx-setup`,
-`.home-prompt`), so none can grow while the founder decides whether they converge.
+`.home-prompt`), so none can grow while the founder decides whether they converge. It runs the real call
+sites too (every coach mark, the install card, the team's card against a config), and `ask-card-taps` taps
+them in a real page. The component gates find calls with `tools/js_scan.js`, which lexes the inline scripts
+the way an engine does: a text-only heuristic once hid 479 lines behind an `accept="image/*"`.
 
 ---
 
