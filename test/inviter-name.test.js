@@ -20,6 +20,7 @@ const path = require('path');
 const vm = require('vm');
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'app', 'store-firebase.js'), 'utf8');
+const IDX = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 'utf8');
 const SELF = process.argv.includes('--self-test');
 
 function fnSource(src, name) {
@@ -57,6 +58,8 @@ function grade(src, label) {
     vm.runInContext(code + 'var u = auth.currentUser; var __out = (' + expr + ');', ctx);
     return ctx.__out;
   };
+  const greetCode = fnSource(IDX, 'myFirstName');
+  const greet = (user, info) => { const ctx = { window: { LL: { memberInfo: info, auth: { currentUser: user } } } }; vm.createContext(ctx); vm.runInContext(greetCode + '; var __g = myFirstName();', ctx); return ctx.__g; };
   const U = { uid: 'u1', displayName: 'Sam Rivers' };
   ok('a father with a name and a bear label is signed with his first name',
     run(U, { u1: { name: 'Sam Rivers', relationship: 'Papa Bear' } }) === 'Sam', run(U, { u1: { name: 'Sam Rivers', relationship: 'Papa Bear' } }));
@@ -66,6 +69,13 @@ function grade(src, label) {
     run({ uid: 'u1', displayName: '' }, { u1: { relationship: 'Mama Bear' } }) === 'Mama Bear');
   ok('nothing at all: an empty string, never undefined',
     run({ uid: 'u1', displayName: '' }, {}) === '', run({ uid: 'u1', displayName: '' }, {}));
+  const H = { uid: 'u1', email: 'sarah.j.smith1987@example.com', displayName: 'sarah.j.smith1987' };
+  ok('an email handle is not a name: the bear label signs her invite',
+    run(H, { u1: { name: 'sarah.j.smith1987', relationship: 'Mama Bear' } }) === 'Mama Bear', run(H, { u1: { name: 'sarah.j.smith1987', relationship: 'Mama Bear' } }));
+  ok('(companion) a real name she typed still leads, whatever her address',
+    run(H, { u1: { name: 'Sarah Jones', relationship: 'Mama Bear' } }) === 'Sarah', run(H, { u1: { name: 'Sarah Jones', relationship: 'Mama Bear' } }));
+  ok('the greeting (myFirstName) skips the handle the same way', greet(H, { u1: { name: 'sarah.j.smith1987', relationship: 'Mama Bear' } }) === 'Mama Bear' && greet(H, { u1: { name: 'Sarah Jones' } }) === 'Sarah',
+    [greet(H, { u1: { name: 'sarah.j.smith1987', relationship: 'Mama Bear' } }), greet(H, { u1: { name: 'Sarah Jones' } })]);
   ok('the link and the email invite say the same name (one rule, inviterName)', /^inviterName\(\)$/.test(expr.trim()), expr);
   console.log(`  ${pass} passed, ${fail} failed`);
   return fail;

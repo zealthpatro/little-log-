@@ -3895,7 +3895,7 @@ function privNote(text){
 const FEED_PRIV_UNTIL=5;
 function feedPrivNote(){
   const feeds=(state.events||[]).filter(e=>e&&e.type==='feed'&&!e.deleted).length;
-  return feeds<FEED_PRIV_UNTIL?privNote('Private to your family. Only the people you invite see your feeds.'):'';
+  return feeds<FEED_PRIV_UNTIL?privNote('Private to your family. Only the people in it see your feeds.'):'';
 }
 /* The server card (layer 2): one card whose icon, words, single action and audience come from
    config/app (layoutFor('homeCard')), drawn in the feed anchor, which homeOrder keeps after the
@@ -3957,7 +3957,9 @@ function myFirstName(){
   try{
     const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; if(!u) return '';
     const mi=(window.LL.memberInfo&&window.LL.memberInfo[u.uid])||{};
-    const first=v=>String(v||'').trim().split(/\s+/)[0]||'';
+    // An email handle (the sign-in name of an email link) is not a name; the label greets her instead (inviterName).
+    const handle=String(u.email||'').split('@')[0].trim().toLowerCase();
+    const first=v=>{ const t=String(v||'').trim(); return t&&t.toLowerCase()!==handle?(t.split(/\s+/)[0]||''):''; };
     return first(mi.name)||first(u.displayName)||String(mi.relationship||'').trim()||'';
   }catch(e){ return ''; }
 }

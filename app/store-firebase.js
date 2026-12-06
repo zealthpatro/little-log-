@@ -3737,7 +3737,11 @@
   function inviterName() {
     var u = auth.currentUser; if (!u) return '';
     var m = ((window.LL && window.LL.memberInfo) || {})[u.uid] || {};
-    return (m.name ? String(m.name).split(' ')[0] : '') || (u.displayName || '').split(' ')[0] || m.relationship || '';
+    /* An email-link sign-in names her by the address before the @ ("sarah.j.smith1987"), and the name field is
+       pre-filled with it. A handle is not a name: it never signs an invite, and the bear label does instead. */
+    var handle = String(u.email || '').split('@')[0].trim().toLowerCase();
+    var named = function (v) { v = String(v || '').trim(); return v && v.toLowerCase() !== handle ? v.split(' ')[0] : ''; };
+    return named(m.name) || named(u.displayName) || m.relationship || '';
   }
   function nameForUid(uid) {
     var info = (window.LL && window.LL.memberInfo) || {};

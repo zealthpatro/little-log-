@@ -206,7 +206,7 @@ const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{FF0B}]/u;
       });
     };
     const f0 = await feedNote(0), f4 = await feedNote(4), f5 = await feedNote(5);
-    ok('the feed sheet with no feeds yet says it', f0.n === 1 && f0.text[0] === 'Private to your family. Only the people you invite see your feeds.', f0);
+    ok('the feed sheet with no feeds yet says it', f0.n === 1 && f0.text[0] === 'Private to your family. Only the people in it see your feeds.', f0);
     ok('still there at 4 feeds', f4.n === 1 && f4.feeds === 4, f4);
     ok('gone at 5, so the sheet does not grow busy for a parent who uses it daily', f5.n === 0 && f5.feeds === 5 && /^Feed/.test(f5.h2), f5);
   }
