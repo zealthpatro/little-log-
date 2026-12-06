@@ -76,6 +76,23 @@ ok(/LAUNCH_SRC = File\.join\(ROOT, 'native-ios', 'App', 'CubbyLaunch\.swift'\)/.
 const sw = fs.readFileSync(path.join(ROOT, 'app', 'sw.js'), 'utf8');
 ok(/'\/app\/splash-face\.webp'/.test(sw), 'the face is in the service worker precache, so an offline launch has it');
 
+/* A slow download stops the parser anywhere. #app's static markup starts with the seo-fallback's <style> (and its
+   <noscript>), about 1.7 KB before <main id="seo-fallback">, so a page cut between them has #app with a first child
+   and no #seo-fallback yet. painted() must not call that a screen: it once did, the splash left at about 2 s on a
+   slow cold boot, the parent saw a blank page until the real first screen near 9 s, and a show() brought the
+   splash back (CI shard 5 on PR 29, 6 Dec 2026, red at 6e9a962f: shows 2, a blank frame at 1980 ms). Judged on the
+   real painted() lifted from the page, against that half-parsed document and the finished states around it. */
+const paintedSrc = (() => { const i = html.indexOf('function painted(){'); if (i < 0) return null; let d = 0; for (let j = html.indexOf('{', i); j < html.length; j++) { if (html[j] === '{') d++; else if (html[j] === '}' && --d === 0) return html.slice(i, j + 1); } return null; })();
+const fakeDoc = (appFirst, seo) => ({ querySelector: () => null, getElementById: (id) => (id === 'app' ? { firstElementChild: appFirst } : id === 'seo-fallback' ? seo : null) });
+const FRONT_SEL = (/var FRONT='([^']*)'/.exec(html) || [])[1] || '';
+const judgePainted = (src, doc) => { try { return new Function('d', 'FRONT', src + '\nreturn painted();')(doc, FRONT_SEL); } catch (e) { return 'error: ' + e.message; } };
+const halfStates = (src) => [judgePainted(src, fakeDoc({ tagName: 'STYLE' }, null)), judgePainted(src, fakeDoc({ tagName: 'NOSCRIPT' }, null))];
+ok(!!paintedSrc && halfStates(paintedSrc).every((v) => v === false), 'a page cut mid-download (#app holds only the static <style> or <noscript>) is not a screen', paintedSrc ? halfStates(paintedSrc) : 'no painted()');
+ok(!!paintedSrc && judgePainted(paintedSrc, fakeDoc({ tagName: 'STYLE' }, {})) === false && judgePainted(paintedSrc, fakeDoc({ tagName: 'DIV' }, null)) === true,
+  'the whole static page is not a screen, and the app\'s own first render is');
+const oldPainted = paintedSrc && paintedSrc.replace(/var first=app&&app\.firstElementChild;[\s\S]*?return [^;]*;/, "return !!(app && app.firstElementChild && !d.getElementById('seo-fallback'));");
+ok(!!oldPainted && oldPainted !== paintedSrc && halfStates(oldPainted).some((v) => v === true), 'plant caught: the old painted() calls the half-parsed page a screen', oldPainted ? halfStates(oldPainted) : 'no plant');
+
 /* ---- 2. frames ---- */
 // Installed before the page's own scripts. One row per change of what is on screen, with the time.
 const WATCH = () => {
