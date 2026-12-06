@@ -38,6 +38,29 @@
 #      arms it: a NATIVE 8 s timeout on the launch screen that also gives touches back, whatever the web
 #      does (launchAutoHide is false, so before this every hide was JavaScript and a page that never ran
 #      froze the app on the bear), and the window's real safe areas for the page's own splash.
+#   8. Bundles the privacy manifest. Apple requires PrivacyInfo.xcprivacy in the app (tracking, collected
+#      data types, required-reason APIs). The tracked source is native-ios/PrivacyInfo.xcprivacy, because
+#      ios/ is regenerated; it is copied in on every run and added to Copy Bundle Resources.
+#      tools/privacy_manifest_check.js gates it; tools/ios_launch_smoke.sh asserts it is in the built .app.
+#   9. Shows the bundled error page (cap-web/error.html) only for a real failure. Capacitor's
+#      server.errorPath fires on cancelled loads too (-999: a sign-in or invite link interrupting the first
+#      load), which stranded a parent on a false error page and dropped the link, so errorPath is off and
+#      native-ios/CubbyBridgeViewController.swift (the storyboard's root, set here) asks
+#      native-ios/CubbyLoadFailure.swift instead. tools/native_error_page_check.js gates it.
+#   W. (widgets-native block, below) The home-screen widget plumbing without the widget UI yet: App.entitlements
+#      gains the App Group group.com.littlecubby.app; native-ios/App, native-ios/Shared, native-ios/Tests and
+#      native-ios/CubbyWidget/Generated.swift are copied in (overwriting, never deleting); the root view controller
+#      calls registerCubbyPlugins() (native-ios/App/CubbyPlugins.swift; step 9 makes CubbyBridgeViewController the
+#      storyboard's root); the hostless CubbyWidgetTests target
+#      and its shared scheme compile Shared + Generated.swift + the tests. Signed builds need the App Group enabled
+#      on the App ID first (founder step); simulator builds do not.
+#   X. (widget-extension block, below) The CubbyWidget extension itself: one small widget (cubby.small). Target
+#      CubbyWidget, bundle id com.littlecubby.app.widget, iOS 17.0 (the App stays 15.0), its own entitlements (the
+#      App Group only), Info.plist and privacy manifest from native-ios/CubbyWidget, SWIFT_ACTIVE_COMPILATION_CONDITIONS
+#      with CUBBY_WIDGET_EXT, compiling Shared + native-ios/CubbyWidget/*.swift, embedded in the App by an "Embed
+#      Foundation Extensions" phase with a target dependency. Its versions are the App's. The App compiles only
+#      Generated.swift from native-ios/CubbyWidget; the tests compile every file there but CubbyWidgetBundle.swift
+#      (the @main). A widget tap reaches SceneDelegate as a URL context and goes through OpenRouter's widget slot.
 #
 # Requires: gem install --user-install xcodeproj
 # See docs/plans/2026-07-15-native-wrapper-app-store.md
@@ -57,6 +80,12 @@ ENTITLEMENTS = File.join(APP_DIR, 'App.entitlements')
 SCENEDELEGATE = File.join(APP_DIR, 'SceneDelegate.swift')
 LAUNCH_SRC = File.join(ROOT, 'native-ios', 'App', 'CubbyLaunch.swift')
 LAUNCH_DST = File.join(APP_DIR, 'CubbyLaunch.swift')
+PRIVACY_SRC = File.join(ROOT, 'native-ios', 'PrivacyInfo.xcprivacy')
+PRIVACY_DST = File.join(APP_DIR, 'PrivacyInfo.xcprivacy')
+NATIVE_SWIFT = %w[CubbyLoadFailure.swift CubbyBridgeViewController.swift]
+STORYBOARD = File.join(APP_DIR, 'Base.lproj', 'Main.storyboard')
+CAP_ROOT_VC = 'customClass="CAPBridgeViewController" customModule="Capacitor"'
+CUBBY_ROOT_VC = 'customClass="CubbyBridgeViewController" customModule="App" customModuleProvider="target"'
 SCENE_CONFIG = 'Default Configuration'
 # Xcode expands $(PRODUCT_MODULE_NAME) in Info.plist at build time (to "App"), the same way it expands
 # $(PRODUCT_BUNDLE_IDENTIFIER). A bare "SceneDelegate" would not resolve: Swift classes are module-qualified.
@@ -84,25 +113,57 @@ SCENEDELEGATE_SRC = <<~'SWIFT'
           // The launch screen's native 8 s timeout (touches back too) and the page's real safe areas.
           CubbyLaunch.arm(windowScene)
           // A link that LAUNCHES the app arrives here, never in openURLContexts or continue below.
+          // >>> widget (cold): a small widget's tap is held (OpenRouter's widget slot), then opened once the scene is
+          // active; it never reaches Capacitor. Every other URL goes on exactly as before.
           for context in connectionOptions.urlContexts {
+              if OpenRouter.holdWidget(context.url) { continue }
               open(context)
           }
+          // <<< widget (cold)
           for activity in connectionOptions.userActivities {
               forward(activity)
           }
+          // >>> shortcuts (cold): a long-press item that LAUNCHES the app is held, then opened once the scene is active.
+          if let item = connectionOptions.shortcutItem {
+              OpenRouter.hold(type: item.type)
+          }
+          // <<< shortcuts (cold)
       }
 
       // Custom-scheme links while running (the app delegate's application(_:open:options:) under scenes).
+      // >>> widget (warm): a small widget's tap (its widgetURL arrives here) is routed by OpenRouter, rebuilt from a
+      // validated baby id: the page's cubbyOpenLink, else one load. Never Capacitor's proxy, so no lastURL, no reload loop.
       func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
           for context in URLContexts {
+              if OpenRouter.tapWidget(context.url, web: { [weak self] in CubbyWebRunner(window: self?.window) }, later: Self.later) { continue }
               open(context)
           }
       }
+      // <<< widget (warm)
 
       // Universal links while running, e.g. the sign-in link from the email.
       func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
           forward(userActivity)
       }
+
+      // >>> shortcuts: the long-press menu (native-ios/Shared/OpenRouter.swift). Neither path calls Capacitor's
+      // app-delegate proxy, so the tap never becomes lastURL and no reload can replay it.
+      // Warm: the app was running; the page routes it, else one load of the rebuilt URL.
+      func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+          completionHandler(OpenRouter.tap(type: shortcutItem.type, web: { [weak self] in CubbyWebRunner(window: self?.window) }, later: Self.later))
+      }
+
+      // Cold: the item held in willConnectTo, taken once (the slot is emptied before it is opened). With no web view
+      // yet it is held again and retried shortly, three tries in all.
+      func sceneDidBecomeActive(_ scene: UIScene) {
+          OpenRouter.openPending(web: { [weak self] in CubbyWebRunner(window: self?.window) }, later: Self.later)
+          OpenRouter.openPendingWidget(web: { [weak self] in CubbyWebRunner(window: self?.window) }, later: Self.later)
+      }
+
+      private static func later(_ retry: @escaping () -> Void) {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: retry)
+      }
+      // <<< shortcuts
 
       private func open(_ context: UIOpenURLContext) {
           let url = context.url
@@ -173,6 +234,13 @@ File.write(ENTITLEMENTS, <<~PLIST)
   </plist>
 PLIST
 puts '✓ Wrote App.entitlements (Sign in with Apple + push + universal links)'
+# >>> widgets-native: App Group (the shared container the widget reads; every clear empties it)
+APP_GROUP = 'group.com.littlecubby.app'
+system('/usr/libexec/PlistBuddy', '-c', 'Add :com.apple.security.application-groups array', ENTITLEMENTS, out: File::NULL)
+system('/usr/libexec/PlistBuddy', '-c', "Add :com.apple.security.application-groups:0 string #{APP_GROUP}", ENTITLEMENTS, out: File::NULL)
+abort("✖ App.entitlements lacks #{APP_GROUP} after the write") unless File.read(ENTITLEMENTS).include?("<string>#{APP_GROUP}</string>")
+puts "✓ App.entitlements: App Group #{APP_GROUP}"
+# <<< widgets-native: App Group
 
 # WKAppBoundDomains: the Service Worker / offline unlock (see header). Applied with PlistBuddy because
 # `npx cap add ios` regenerates Info.plist.
@@ -310,6 +378,58 @@ if File.exist?(APPDELEGATE)
   end
 end
 
+# >>> widgets-native: copy native-ios in, overwriting and never deleting (ios_widget_check.sh fails a stray .swift)
+WN_IOS = File.join(ROOT, 'ios', 'App')
+WN_COPIES = [   # [source dir, glob, destination dir]
+  ['native-ios/App', '*.swift', File.join(WN_IOS, 'App')],
+  ['native-ios/Shared', '*.swift', File.join(WN_IOS, 'Shared')],
+  ['native-ios/Tests', '*.swift', File.join(WN_IOS, 'CubbyWidgetTests')],
+  ['native-ios/CubbyWidget', '*.swift', File.join(WN_IOS, 'CubbyWidget')]   # the App compiles only Generated.swift of these
+].freeze
+wn_copied = Hash.new { |h, k| h[k] = [] }
+WN_COPIES.each do |src, glob, dst|
+  FileUtils.mkdir_p(dst)
+  Dir.glob(File.join(ROOT, src, glob)).sort.each do |f|
+    to = File.join(dst, File.basename(f))
+    FileUtils.cp(f, to) unless File.exist?(to) && FileUtils.compare_file(f, to)
+    wn_copied[dst] << to
+  end
+  abort("✖ Nothing copied from #{src}") if wn_copied[dst].empty?
+end
+puts "✓ Copied native-ios (#{wn_copied.values.flatten.size} Swift files)"
+# <<< widgets-native: copy
+
+# >>> widget-extension: the extension's Info.plist and privacy manifest (tracked), and its entitlements (written here,
+# like App.entitlements, so a changed entitlement can never be left behind)
+WX_NAME = 'CubbyWidget'
+WX_BUNDLE = 'com.littlecubby.app.widget'
+WX_DIR = File.join(WN_IOS, WX_NAME)
+WX_MAIN = 'CubbyWidgetBundle.swift'   # @main: the extension only, never the hostless tests
+WX_ENTITLEMENTS = File.join(WX_DIR, "#{WX_NAME}.entitlements")
+%w[Info.plist PrivacyInfo.xcprivacy].each do |name|
+  src = File.join(ROOT, 'native-ios', WX_NAME, name)
+  abort("✖ Missing #{src}") unless File.exist?(src)
+  abort("✖ #{src} does not lint") unless system('plutil', '-lint', src, out: File::NULL)
+  dst = File.join(WX_DIR, name)
+  FileUtils.cp(src, dst) unless File.exist?(dst) && FileUtils.compare_file(src, dst)
+end
+wx_ent = <<~PLIST
+  <?xml version="1.0" encoding="UTF-8"?>
+  <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+  <plist version="1.0">
+  <dict>
+  	<key>com.apple.security.application-groups</key>
+  	<array>
+  		<string>#{APP_GROUP}</string>
+  	</array>
+  </dict>
+  </plist>
+PLIST
+File.write(WX_ENTITLEMENTS, wx_ent) unless File.exist?(WX_ENTITLEMENTS) && File.read(WX_ENTITLEMENTS) == wx_ent
+abort("✖ #{WX_NAME}.entitlements lacks #{APP_GROUP}") unless File.read(WX_ENTITLEMENTS).include?("<string>#{APP_GROUP}</string>")
+puts "✓ #{WX_NAME}: Info.plist, PrivacyInfo.xcprivacy, entitlements (App Group #{APP_GROUP})"
+# <<< widget-extension: files
+
 project = Xcodeproj::Project.open(PROJ)
 target = project.targets.find { |t| t.name == 'App' } or abort('✖ No "App" target')
 group = project.main_group.find_subpath('App', true)
@@ -322,6 +442,36 @@ if group.files.none? { |f| f.display_name == 'GoogleService-Info.plist' }
 else
   puts '· GoogleService-Info.plist already in the project'
 end
+
+# 8. The privacy manifest, always re-copied (like App.entitlements) so the tracked source always ships.
+abort("✖ Missing #{PRIVACY_SRC}") unless File.exist?(PRIVACY_SRC)
+abort('✖ native-ios/PrivacyInfo.xcprivacy does not lint') unless system('plutil', '-lint', PRIVACY_SRC, out: File::NULL)
+FileUtils.cp(PRIVACY_SRC, PRIVACY_DST)
+priv_ref = group.files.find { |f| f.display_name == 'PrivacyInfo.xcprivacy' } || group.new_reference(PRIVACY_DST)
+if target.resources_build_phase.files_references.include?(priv_ref)
+  puts '· PrivacyInfo.xcprivacy already in Copy Bundle Resources'
+else
+  target.add_resources([priv_ref])
+  puts '✓ Added PrivacyInfo.xcprivacy to Copy Bundle Resources'
+end
+abort('✖ PrivacyInfo.xcprivacy is not in the App target resources') unless target.resources_build_phase.files_references.include?(priv_ref)
+
+# 9. The error-page guard (see header): both Swift files re-copied and compiled, the storyboard's root
+# view controller pointed at the subclass. A storyboard still naming CAPBridgeViewController would build and
+# launch fine with no error page at all for a phone that is offline at first launch.
+NATIVE_SWIFT.each do |name|
+  src = File.join(ROOT, 'native-ios', name)
+  abort("✖ Missing #{src}") unless File.exist?(src)
+  FileUtils.cp(src, File.join(APP_DIR, name))
+  ref = group.files.find { |f| f.display_name == name } || group.new_reference(File.join(APP_DIR, name))
+  target.source_build_phase.add_file_reference(ref) unless target.source_build_phase.files_references.include?(ref)
+  abort("✖ #{name} is not in the App target sources") unless target.source_build_phase.files_references.include?(ref)
+end
+board = File.read(STORYBOARD)
+board = board.sub(CAP_ROOT_VC, CUBBY_ROOT_VC) unless board.include?(CUBBY_ROOT_VC)
+File.write(STORYBOARD, board)
+abort('✖ Main.storyboard root is not CubbyBridgeViewController: Capacitor changed the template. Fix this script.') unless board.include?(CUBBY_ROOT_VC)
+puts '✓ Error-page guard: CubbyLoadFailure + CubbyBridgeViewController compiled, Main.storyboard root points at it'
 
 # 6. SceneDelegate.swift must be COMPILED into the target, not just referenced: the manifest names the
 # class, and a missing class is the same launch crash with a different message.
@@ -371,5 +521,112 @@ target.build_configurations.each do |config|
 end
 puts "✓ CODE_SIGN_ENTITLEMENTS + DEVELOPMENT_TEAM=#{TEAM_ID} set on all configurations"
 
+# >>> widgets-native: sources and the hostless test target
+wn_ref = lambda do |grp, file|
+  grp.files.find { |f| f.display_name == File.basename(file) } || grp.new_reference(file)
+end
+wn_compile = lambda do |tgt, ref|
+  tgt.source_build_phase.add_file_reference(ref, true) unless tgt.source_build_phase.files_references.include?(ref)
+end
+wn_groups = {
+  File.join(WN_IOS, 'App') => group,
+  File.join(WN_IOS, 'Shared') => project.main_group.find_subpath('Shared', true),
+  File.join(WN_IOS, 'CubbyWidgetTests') => project.main_group.find_subpath('CubbyWidgetTests', true),
+  File.join(WN_IOS, 'CubbyWidget') => project.main_group.find_subpath('CubbyWidget', true)
+}
+wn_refs = {}
+wn_copied.each { |dst, files| wn_refs[dst] = files.map { |f| wn_ref.call(wn_groups.fetch(dst), f) } }
+tests = project.targets.find { |t| t.name == 'CubbyWidgetTests' } ||
+        project.new_target(:unit_test_bundle, 'CubbyWidgetTests', :ios, '17.0', nil, :swift)
+tests.build_configurations.each do |config|
+  bs = config.build_settings
+  bs.delete('TEST_HOST')       # hostless: the tests load Shared + Generated.swift on their own, no app
+  bs.delete('BUNDLE_LOADER')
+  bs['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.littlecubby.app.CubbyWidgetTests'
+  bs['PRODUCT_NAME'] = '$(TARGET_NAME)'
+  bs['GENERATE_INFOPLIST_FILE'] = 'YES'
+  bs['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
+  bs['SWIFT_VERSION'] = '5.0'
+  bs['TARGETED_DEVICE_FAMILY'] = '1,2'
+  bs['DEVELOPMENT_TEAM'] = TEAM_ID
+  bs['CODE_SIGN_STYLE'] = 'Automatic'
+  bs['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = config.name == 'Debug' ? 'DEBUG $(inherited)' : '$(inherited)'
+end
+wx_refs = wn_refs[File.join(WN_IOS, 'CubbyWidget')]
+gen = wx_refs.find { |r| r.display_name == 'Generated.swift' } or abort('✖ native-ios/CubbyWidget/Generated.swift was not copied')
+(wn_refs[File.join(WN_IOS, 'App')] + wn_refs[File.join(WN_IOS, 'Shared')] + [gen]).each { |r| wn_compile.call(target, r) }
+(wn_refs[File.join(WN_IOS, 'Shared')] + wx_refs.reject { |r| r.display_name == WX_MAIN } + wn_refs[File.join(WN_IOS, 'CubbyWidgetTests')]).each { |r| wn_compile.call(tests, r) }
+abort('✖ Generated.swift is not compiled into App and CubbyWidgetTests') unless [target, tests].all? { |t| t.source_build_phase.files_references.include?(gen) }
+puts '✓ App compiles native-ios/App + Shared + Generated.swift; CubbyWidgetTests (hostless) compiles Shared + Generated.swift + Tests'
+# <<< widgets-native: sources and the hostless test target
+
+# >>> widget-extension: the CubbyWidget target, its sources and resources, and its embedding in the App
+wx = project.targets.find { |t| t.name == WX_NAME } ||
+     project.new_target(:app_extension, WX_NAME, :ios, '17.0', nil, :swift)
+wx_group = wn_groups.fetch(WX_DIR)
+app_release = target.build_configurations.find { |c| c.name == 'Release' } || target.build_configurations.first
+wx.build_configurations.each do |config|
+  bs = config.build_settings
+  bs['PRODUCT_BUNDLE_IDENTIFIER'] = WX_BUNDLE
+  bs['PRODUCT_NAME'] = '$(TARGET_NAME)'
+  bs['INFOPLIST_FILE'] = "#{WX_NAME}/Info.plist"
+  bs['GENERATE_INFOPLIST_FILE'] = 'NO'
+  bs['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
+  bs['SWIFT_VERSION'] = '5.0'
+  bs['TARGETED_DEVICE_FAMILY'] = '1,2'
+  bs['APPLICATION_EXTENSION_API_ONLY'] = 'YES'
+  bs['SKIP_INSTALL'] = 'YES'
+  bs['LD_RUNPATH_SEARCH_PATHS'] = ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']
+  bs['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = config.name == 'Debug' ? 'DEBUG CUBBY_WIDGET_EXT $(inherited)' : 'CUBBY_WIDGET_EXT $(inherited)'
+  bs['CODE_SIGN_ENTITLEMENTS'] = "#{WX_NAME}/#{WX_NAME}.entitlements"
+  bs['DEVELOPMENT_TEAM'] = TEAM_ID
+  bs['CODE_SIGN_STYLE'] = 'Automatic'
+  if config.name == 'Release'   # as the App target (step 3): a distribution identity, never "iPhone Developer"
+    bs['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
+    bs['CODE_SIGN_IDENTITY[sdk=iphoneos*]'] = 'Apple Distribution'
+  end
+  # The App's own versions, so the extension's CFBundleShortVersionString and CFBundleVersion equal the app's
+  # (cap_ios_build.sh passes MARKETING_VERSION on the command line, which reaches both targets).
+  app_cfg = target.build_configurations.find { |c| c.name == config.name } || app_release
+  %w[MARKETING_VERSION CURRENT_PROJECT_VERSION].each do |k|
+    v = app_cfg.build_settings[k]
+    abort("✖ The App target has no #{k} (#{config.name}): the extension's version could not follow it") if v.to_s.empty?
+    bs[k] = v
+  end
+end
+(wn_refs[File.join(WN_IOS, 'Shared')] + wx_refs).each { |r| wn_compile.call(wx, r) }
+%w[PrivacyInfo.xcprivacy].each do |name|
+  ref = wn_ref.call(wx_group, File.join(WX_DIR, name))
+  wx.add_resources([ref]) unless wx.resources_build_phase.files_references.include?(ref)
+end
+%w[Info.plist].each { |name| wn_ref.call(wx_group, File.join(WX_DIR, name)) }   # referenced, never a resource
+wn_ref.call(wx_group, WX_ENTITLEMENTS)
+embed = target.copy_files_build_phases.find { |p| p.name == 'Embed Foundation Extensions' } ||
+        target.new_copy_files_build_phase('Embed Foundation Extensions')
+embed.dst_subfolder_spec = '13'   # PlugIns
+embed.dst_path = ''
+unless embed.files_references.include?(wx.product_reference)
+  bf = embed.add_file_reference(wx.product_reference, true)
+  bf.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
+end
+target.add_dependency(wx) unless target.dependencies.any? { |d| d.target == wx }
+abort("✖ #{WX_NAME} is not embedded in the App") unless embed.files_references.include?(wx.product_reference)
+abort("✖ #{WX_NAME} does not compile Generated.swift") unless wx.source_build_phase.files_references.include?(gen)
+abort("✖ #{WX_MAIN} is compiled into CubbyWidgetTests (two @main)") if tests.source_build_phase.files_references.any? { |r| r.display_name == WX_MAIN }
+abort("✖ #{WX_MAIN} is compiled into App") if target.source_build_phase.files_references.any? { |r| r.display_name == WX_MAIN }
+puts "✓ #{WX_NAME} (#{WX_BUNDLE}, iOS 17.0, CUBBY_WIDGET_EXT) compiles Shared + native-ios/CubbyWidget and is embedded in App"
+# <<< widget-extension: target
+
 project.save
 puts '✓ Saved. Xcode project is configured for native sign-in.'
+
+# >>> widgets-native: the shared CubbyWidgetTests scheme (xcodebuild test -scheme CubbyWidgetTests), written only when it changes
+wn_scheme = Xcodeproj::XCScheme.new
+wn_scheme.add_build_target(tests)
+wn_scheme.add_test_target(tests)
+wn_scheme_path = File.join(Xcodeproj::XCScheme.shared_data_dir(PROJ).to_s, 'CubbyWidgetTests.xcscheme')
+unless File.exist?(wn_scheme_path) && File.read(wn_scheme_path) == wn_scheme.to_s
+  wn_scheme.save_as(PROJ, 'CubbyWidgetTests', true)
+  puts '✓ Saved the shared CubbyWidgetTests scheme'
+end
+# <<< widgets-native: scheme

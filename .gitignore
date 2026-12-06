@@ -8,6 +8,10 @@ serviceAccountKey.json
 .dev.vars
 .env
 node_modules/
+# A worktree links the main checkout's node_modules and native-build as symlinks; a symlink is a file, so the
+# trailing-slash rules never match it (native plugin brief T1 step 0).
+/node_modules
+/native-build
 tools/node_modules
 # Android signing and Firebase config: keys live in ~/.android-keys, never in the repo.
 *.jks

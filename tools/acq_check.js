@@ -31,6 +31,8 @@ const CTA = /^[a-z0-9-]{1,32}\.[a-z0-9-]{1,64}$/;
    for a file that is gone is itself a failure. */
 const EXEMPT = {
   'cap-web/index.html': 'the native wrapper\'s fallback shim: it redirects to the app and is never linked',
+  'cap-web/error.html': 'the native wrapper\'s load-failure page: bundled at capacitor://localhost, shown only when the site '
+    + 'cannot load, never linked, and /acq.js is not in the bundle (tools/cap_ios_build.sh copies three files)',
   'mockups/video-loader.html': 'an internal design mock with no links',
   'offline.html': 'shown by sw.js only when the network is gone, so it is self-contained by design',
 };
