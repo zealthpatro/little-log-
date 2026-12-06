@@ -3813,6 +3813,31 @@ const UI_ACTIONS={
   setCondition:(k,on)=>setCondition(k,on),
   setGlucoseTiming:(t)=>setGlucoseTiming(t),
   setNzFluids:(v)=>setNzFluids(v),
+  /* The buttons (uiButton): the log's timers, edits, deletes and restores, and the keepsake buttons.
+     The ones that closed the sheet first still do, before anything else runs. */
+  closeSheet:()=>closeSheet(),
+  openSleepCorrect:(id,vol)=>openSleepCorrect(id,vol),
+  openFeedCorrect:(id,vol)=>openFeedCorrect(id,vol),
+  openFeedCorrectFresh:(id)=>{ closeSheet(); openFeedCorrect(id); },
+  stopSleepNow:(id)=>{ closeSheet(); stopSleep(id); },
+  stopFeedNow:(id)=>{ closeSheet(); stopFeed(id); },
+  openFeed:()=>openFeed(),
+  openTimerControl:(type,id)=>openTimerControl(type,id),
+  saveFeedCorrect:(id)=>saveFeedCorrect(id),
+  saveSleepCorrect:(id)=>saveSleepCorrect(id),
+  keepSleepRunning:(id)=>keepSleepRunning(id),
+  discardRunningFeed:(id)=>discardRunningFeed(id),
+  discardRunningNap:(id)=>discardRunningNap(id),
+  saveEdit:(id)=>saveEdit(id),
+  deleteEvent:(id)=>deleteEvent(id),
+  confirmDeleteEvent:(id)=>confirmDeleteEvent(id),
+  recoverEvent:(id)=>recoverEvent(id),
+  restorePhoto:(id)=>restorePhoto(id),
+  restoreNote:(id)=>restoreNote(id),
+  openRelCapture:(relation,label,id)=>openRelCapture(String(relation==null?'':relation),String(label==null?'':label),id),   // strings, as jArg made them
+  removeRelMoment:(id)=>removeRelMoment(id),
+  // The caption is a member's words, so it arrives as a value, and as a string as jArg made it; the date as hNum read it, a number or null.
+  makeKeepsake:(photoId,caption,at)=>{ closeSheet(); const n=hNum(at); makeMomentFromPhoto(photoSrc(String(photoId)), String(caption==null?'':caption), n==='null'?null:Number(n)); },
   // The home server card (layer 2). Its action and argument come from config/app, so both are checked again.
   serverCardGo:(action,arg)=>serverCardGo(action,arg),
   serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ const c=layoutFor('homeCard'); if(c && c.id===id) serverCardTrack('dismissed',c.action); markSeen('card_'+id); render(); } },
@@ -3943,6 +3968,33 @@ function segRow(opts,o){
   const id=v=>v!=null&&v!==''?` id="${uiTxt(v)}"`:'';
   return `<div class="seg${o.full?' seg-full':''}${cls}"${id(o.id)}${o.label?` role="group" aria-label="${uiTxt(o.label)}"`:''}>${(opts||[]).map(b=>
     `<button type="button"${id(b.id)} class="${b.on?'on':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`).join('')}</div>`;
+}
+
+/* Button: the primary and ghost buttons (.btn-primary and .btn-ghost in design/DESIGN-SYSTEM.md §4), the
+   way out of nearly every sheet. type="button" because nothing here submits. It reproduces the
+   hand-written buttons it replaced.
+     label    plain text, escaped here. Pass raw values: '&', never '&amp;'.
+     icon     optional: a key of I, drawn before the label (the edit sheet's bin)
+     kind     'primary' (the default) or 'ghost'
+     act,args what a tap does, a UI_ACTIONS name. Every arg reaches its handler as a value: a baby's id,
+              an entry's id, a caption a member of the circle wrote.
+     tint     a colour token: this one button in that colour (a nap's Save in --sleep), its ink from
+              --on-<tint> where the token has one
+     danger   .btn-danger: the red of a button that deletes
+     quiet    a ghost in --ink-soft (Remove)
+     mt       margin above, in px (8 or 10)
+     line     the smaller primary inside a home line (Set when they woke)
+     inline   the small ghost at a row's right edge (Restore) */
+const UI_BTN_MT=[8,10];
+function uiButton(p){
+  const t=p.tint?uiTok(p.tint):'', st=[];
+  if(t) st.push(`background:var(--${t});--accent-ink:var(--on-${t},var(--on-accent))`);
+  if(p.line) st.push('margin-top:10px;padding:9px 14px;font-size:14px');
+  else if(UI_BTN_MT.indexOf(p.mt)>=0) st.push(`margin-top:${p.mt}px`);
+  if(p.inline) st.push('width:auto;padding:7px 12px');
+  if(p.quiet) st.push('color:var(--ink-soft)');
+  const ico=p.icon&&Object.prototype.hasOwnProperty.call(I,p.icon)?I[p.icon]+' ':'';
+  return `<button type="button" class="${p.kind==='ghost'?'btn-ghost':'btn-primary'}${p.danger?' btn-danger':''}"${st.length?` style="${st.join(';')}"`:''}${uiAct(p.act,p.args)}>${ico}${uiTxt(p.label)}</button>`;
 }
 
 /* The server card (layer 2): one card whose icon, words, single action and audience come from
@@ -5938,7 +5990,7 @@ function timerBanners(withOverrun){
       out += `<div class="ww-line" style="border-left:4px solid var(--sleep)">
         <div class="ww-t">${multi?escapeHtml(bb.name)+' has':'This nap has'} been running ${fmtDur(napRunFor(t.sleep))}. Did it end earlier?</div>
         <div class="ww-s">Tap to say when they woke, and we will log the nap properly.</div>
-        <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent));margin-top:10px;padding:9px 14px;font-size:14px" onclick="openSleepCorrect('${hArg(bb.id)}')">Set when they woke</button>
+        ${uiButton({label:'Set when they woke', tint:'sleep', line:true, act:'openSleepCorrect', args:[bb.id]})}
       </div>`;
     }
     /* "Nursing" either way. A timer saved before sides were recorded has no side, and the old
@@ -6009,9 +6061,6 @@ function openTimerControl(type, babyId){
   const lead = (state.babies.length>1 && b && b.name) ? escapeHtml(b.name)+'’s timer, running ' : 'Running ';
   const ran = isSleep ? napRunFor(t) : feedRunFor(t);
   const acc = isSleep ? 'sleep' : 'feed';
-  const stopFn = isSleep ? 'stopSleep' : 'stopFeed';
-  const correctFn = isSleep ? 'openSleepCorrect' : 'openFeedCorrect';
-  const forgetFn = isSleep ? 'discardRunningNap' : 'discardRunningFeed';
   /* The picker opens at the LIVE timer, never at the logTimes draft. This sheet is a parent: "Stop
      at a different time" pushes a child that reassigns logTimes, and coming back with ‹ restores
      this HTML but not those times. Read from state and the Started row can never open at a value
@@ -6021,9 +6070,9 @@ function openTimerControl(type, babyId){
   openSheet(`<h2>${isSleep?'Nap timer':'Nursing timer'}</h2>
     <div class="sub">${lead}${fmtDur(ran)}. You can move the start, stop it at the right time, or forget it.</div>
     ${timeStrip('tstart','Started', `setTimerStart('${hArg(type)}','${hArg(babyId)}',m);`, liveStart)}
-    <button class="btn-primary" style="background:var(--${acc});--accent-ink:var(--on-${acc},var(--on-accent))" onclick="closeSheet();${stopFn}('${hArg(babyId)}')">Stop now</button>
-    <button class="btn-ghost" onclick="${correctFn}('${hArg(babyId)}',1)">Stop at a different time</button>
-    <button class="btn-ghost btn-danger" onclick="${forgetFn}('${hArg(babyId)}')">Forget this timer</button>
+    ${uiButton({label:'Stop now', tint:acc, act:isSleep?'stopSleepNow':'stopFeedNow', args:[babyId]})}
+    ${uiButton({kind:'ghost', label:'Stop at a different time', act:isSleep?'openSleepCorrect':'openFeedCorrect', args:[babyId,1]})}
+    ${uiButton({kind:'ghost', danger:true, label:'Forget this timer', act:isSleep?'discardRunningNap':'discardRunningFeed', args:[babyId]})}
     ${/* .csub is sized for the inside of a stat card, so in a sheet it lands at 16px full ink and
           shouts over the buttons it is explaining. Sized here for this sheet only, the way
           openFeedRunning already does. */''}
@@ -6854,9 +6903,9 @@ function openFeedRunning(babyId){
   openSheet(`<h2>A feed is running</h2>
     <div class="sub">${which} ${fmtClock(t.start)}, ${fmtDur(ran)} so far.</div>
     ${stale
-      ? `<button class="btn-primary" onclick="closeSheet();openFeedCorrect('${hArg(babyId)}')">Stop the timer and say when it ended</button>`
-      : `<button class="btn-primary" onclick="closeSheet();stopFeed('${hArg(babyId)}')">Stop the timer and log it</button>`}
-    <button class="btn-ghost" onclick="openFeed()">Log something else instead</button>
+      ? uiButton({label:'Stop the timer and say when it ended', act:'openFeedCorrectFresh', args:[babyId]})
+      : uiButton({label:'Stop the timer and log it', act:'stopFeedNow', args:[babyId]})}
+    ${uiButton({kind:'ghost', label:'Log something else instead', act:'openFeed'})}
     <div class="csub" style="margin-top:8px;font-size:12px;color:var(--ink-soft);font-weight:600">Logging something else leaves the timer running.</div>`,'feed');
 }
 /* "When did this feed end?" The feed half of openSleepCorrect, same time strip, same three answers.
@@ -6890,11 +6939,13 @@ function openFeedCorrect(babyId, voluntary){
       ? `${nm?nm+"'s timer":'The timer'} started at ${fmtClock(t.start)} and has been running ${fmtDur(ran)}. Tell us when ${nm||'it'} finished and we will log the feed up to then.`
       : `${nm?nm+"'s timer":'The timer'} has been running ${fmtDur(ran)}, since ${fmtClock(t.start)}, ${dayLabel(t.start)}. That is longer than a feed usually goes, so it looks like Stop never got tapped. No hurry, just tell us when ${nm||'it'} finished.`}</div>
     ${timeStrip('end','Finished')}
-    <button class="btn-primary" onclick="saveFeedCorrect('${hArg(babyId)}')">Save this feed</button>
+    ${uiButton({label:'Save this feed', act:'saveFeedCorrect', args:[babyId]})}
     ${/* Backing out of a sheet she chose should put her back where she chose it from, not on the
           home screen. closeSheet on the overrun route is right: nothing sent her there. */''}
-    <button class="btn-ghost" onclick="${voluntary?`openTimerControl('feed','${hArg(babyId)}')`:'closeSheet()'}">Keep the timer running</button>
-    <button class="btn-ghost btn-danger" onclick="discardRunningFeed('${hArg(babyId)}')">Forget this timer</button>
+    ${voluntary
+      ? uiButton({kind:'ghost', label:'Keep the timer running', act:'openTimerControl', args:['feed',babyId]})
+      : uiButton({kind:'ghost', label:'Keep the timer running', act:'closeSheet'})}
+    ${uiButton({kind:'ghost', danger:true, label:'Forget this timer', act:'discardRunningFeed', args:[babyId]})}
     <div class="csub" style="margin-top:8px;font-size:12px;color:var(--ink-soft);font-weight:600">Forgetting it removes the timer and logs nothing.</div>`,'feed');
 }
 function saveFeedCorrect(babyId){
@@ -7208,11 +7259,11 @@ function openSleepCorrect(babyId, voluntary){
       ? `The timer started at ${fmtClock(t.start)} and has been running ${fmtDur(ran)}. Tell us when ${nm} woke and we will log the nap up to then.`
       : `The timer has been running ${fmtDur(ran)}, since ${fmtClock(t.start)}, ${dayLabel(t.start)}. That is longer than a nap usually goes, so it looks like Stop never got tapped. No hurry, just tell us when ${nm} woke.`}</div>
     ${timeStrip('end','Woke up')}
-    <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="saveSleepCorrect('${hArg(babyId)}')">Save this nap</button>
+    ${uiButton({label:'Save this nap', tint:'sleep', act:'saveSleepCorrect', args:[babyId]})}
     ${voluntary
-      ? `<button class="btn-ghost" onclick="openTimerControl('sleep','${hArg(babyId)}')">Keep the timer running</button>`
-      : `<button class="btn-ghost" onclick="keepSleepRunning('${hArg(babyId)}')">No, they are still asleep</button>`}
-    <button class="btn-ghost btn-danger" onclick="discardRunningNap('${hArg(babyId)}')">Forget this timer</button>
+      ? uiButton({kind:'ghost', label:'Keep the timer running', act:'openTimerControl', args:['sleep',babyId]})
+      : uiButton({kind:'ghost', label:'No, they are still asleep', act:'keepSleepRunning', args:[babyId]})}
+    ${uiButton({kind:'ghost', danger:true, label:'Forget this timer', act:'discardRunningNap', args:[babyId]})}
     <div class="csub" style="margin-top:8px">Forgetting it removes the timer and logs nothing.</div>`,'sleep');
 }
 function saveSleepCorrect(babyId){
@@ -7649,8 +7700,8 @@ function openEdit(id){
   openSheet(`<h2>${escapeHtml(eventTitle(e))}</h2><div class="sub">${dayLabel(e.time)} at ${fmtClock(e.time)}${e.imported?' · brought in from another app':((e.authorId&&loggerName(e.authorId))?' · logged by '+escapeHtml(loggerName(e.authorId)):'')}</div>${edNote}
     ${whenRows}
     ${extra}
-    ${canEd?`<button class="btn-primary" style="background:var(--${m.c});--accent-ink:var(--on-${m.c},var(--on-accent))" onclick="saveEdit('${hArg(id)}')">Save changes</button>
-    <button class="btn-ghost btn-danger" onclick="deleteEvent('${hArg(id)}')">${I.trash} Delete entry</button>`:`<div class="preg-disclaim">Only ${escapeHtml(loggerName(e.authorId)||'the person who logged this')} or an owner can change this entry. It stays on the record either way.</div>`}`,m.c);
+    ${canEd?`${uiButton({label:'Save changes', tint:m.c, act:'saveEdit', args:[id]})}
+    ${uiButton({kind:'ghost', danger:true, icon:'trash', label:'Delete entry', act:'deleteEvent', args:[id]})}`:`<div class="preg-disclaim">Only ${escapeHtml(loggerName(e.authorId)||'the person who logged this')} or an owner can change this entry. It stays on the record either way.</div>`}`,m.c);
 }
 function saveEdit(id){
   const e=state.events.find(x=>x.id===id); if(!e)return;
@@ -7728,8 +7779,8 @@ function deleteEvent(id){
   const e=state.events.find(x=>x.id===id); if(!e)return;
   if(!canEditEvent(e)){ toast('Only the logger or an owner can delete this'); return; }
   openSheet(`<h2>Delete this entry?</h2><div class="sub">It moves to recently deleted, where you can bring it back for 30 days. The original logger and time stay on the record.</div>
-    <button class="btn-primary btn-danger" onclick="confirmDeleteEvent('${hArg(id)}')">Delete entry</button>
-    <button class="btn-ghost" onclick="closeSheet()">Keep it</button>`,'note');
+    ${uiButton({danger:true, label:'Delete entry', act:'confirmDeleteEvent', args:[id]})}
+    ${uiButton({kind:'ghost', label:'Keep it', act:'closeSheet'})}`,'note');
 }
 function confirmDeleteEvent(id){
   const e=state.events.find(x=>x.id===id); if(!e)return;
@@ -7766,13 +7817,13 @@ function openTrash(){
   const del=babyDeletedEvents(), ph=babyDeletedPhotos(), nt=myDeletedNotes();
   const evRows=del.map(e=>`<div class="log-list-item"><div class="lli-ico">${(TYPE_META[e.type]&&TYPE_META[e.type].icon)||'🗒️'}</div>
     <div class="lli-body"><div class="lli-t">${escapeHtml(eventTitle(e))}</div><div class="lli-s">${dayLabel(e.time)} at ${fmtClock(e.time)}${e.deletedBy?' · deleted by '+escapeHtml(loggerName(e.deletedBy)||'someone'):''}</div></div>
-    ${canEditEvent(e)?`<button class="btn-ghost" style="width:auto;padding:7px 12px" onclick="recoverEvent('${hArg(e.id)}')">Restore</button>`:''}</div>`).join('');
+    ${canEditEvent(e)?uiButton({kind:'ghost', inline:true, label:'Restore', act:'recoverEvent', args:[e.id]}):''}</div>`).join('');
   const phRows=ph.map(p=>`<div class="log-list-item">${photoSrc(p.photoId)?`<img src="${photoSrc(p.photoId)}" style="width:34px;height:34px;border-radius:11px;object-fit:cover;flex-shrink:0">`:`<div class="lli-ico">📷</div>`}
     <div class="lli-body"><div class="lli-t">${escapeHtml(p.caption||'Photo')}</div><div class="lli-s">${dayLabel(p.createdAt||now())}${p.deletedBy?' · deleted by '+escapeHtml(loggerName(p.deletedBy)||'someone'):''}</div></div>
-    <button class="btn-ghost" style="width:auto;padding:7px 12px" onclick="restorePhoto('${hArg(p.id)}')">Restore</button></div>`).join('');
+    ${uiButton({kind:'ghost', inline:true, label:'Restore', act:'restorePhoto', args:[p.id]})}</div>`).join('');
   const ntRows=nt.map(n=>`<div class="log-list-item"><div class="lli-ico">✍️</div>
     <div class="lli-body"><div class="lli-t">${escapeHtml((n.text||'').length>60?(n.text||'').slice(0,60)+'…':(n.text||'Note'))}</div><div class="lli-s">${dayLabel(n.at||now())} · ${escapeHtml(noteAudienceLabel(n))}</div></div>
-    <button class="btn-ghost" style="width:auto;padding:7px 12px" onclick="restoreNote('${hArg(n.id)}')">Restore</button></div>`).join('');
+    ${uiButton({kind:'ghost', inline:true, label:'Restore', act:'restoreNote', args:[n.id]})}</div>`).join('');
   const body=(del.length||ph.length||nt.length)
     ? `${del.length?`<div class="sec-title">Log entries</div>${evRows}`:''}
        ${ph.length?`<div class="sec-title">Photos</div>${phRows}`:''}
@@ -8244,9 +8295,9 @@ function openRelView(id){
   const r=journeyRel(b.id).find(x=>x.id===id); if(!r||!r.photoId) return;
   openSheet(`<h2>With ${escapeHtml(r.label)}</h2><div class="sub">${glDateLabel(r.at)}</div>
     <img class="card-prev" src="${photoSrc(r.photoId)}" alt="${escapeHtml(r.label)}">
-    <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="closeSheet();makeMomentFromPhoto(photoSrc('${hArg(r.photoId)}'),'With ${jArg(r.label)}',${hNum(r.at)})">✨ Make a keepsake</button>
-    <button class="btn-ghost" style="margin-top:8px" onclick="openRelCapture('${jArg(r.relation)}','${jArg(r.label)}','${hArg(r.id)}')">${I.camera} New photo together</button>
-    <button class="btn-ghost" style="margin-top:8px;color:var(--ink-soft)" onclick="removeRelMoment('${hArg(r.id)}')">Remove</button>`,'star');
+    ${uiButton({label:'✨ Make a keepsake', tint:'star', act:'makeKeepsake', args:[r.photoId,'With '+(r.label==null?'':r.label),r.at]})}
+    ${uiButton({kind:'ghost', mt:8, icon:'camera', label:'New photo together', act:'openRelCapture', args:[r.relation,r.label,r.id]})}
+    ${uiButton({kind:'ghost', mt:8, quiet:true, label:'Remove', act:'removeRelMoment', args:[r.id]})}`,'star');
 }
 function removeRelMoment(id){
   const b=activeBaby(); if(!b) return;
@@ -18906,8 +18957,8 @@ function openKeepsakeNudge(cap, photoId, date){
   const when=date?new Date(String(date)+'T08:00').getTime():null;
   openSheet(`<h2>Saved 🤍</h2><div class="sub">Tucked into ${escapeHtml(b.name||'your baby')}’s scrapbook.</div>
     <img class="card-prev" src="${photoSrc(photoId)}" alt="">
-    <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="closeSheet();makeMomentFromPhoto(photoSrc('${hArg(photoId)}'),'${jArg(cap)}',${hNum(when)})">✨ Make a keepsake of it</button>
-    <button class="btn-ghost" style="margin-top:8px" onclick="closeSheet()">Done for now</button>`,'star');
+    ${uiButton({label:'✨ Make a keepsake of it', tint:'star', act:'makeKeepsake', args:[photoId,cap,when]})}
+    ${uiButton({kind:'ghost', mt:8, label:'Done for now', act:'closeSheet'})}`,'star');
 }
 function removeJourneyMoment(id){ const isPreg=glDraft&&glDraft.scope==='preg'; if(isPreg&&!pregJourneyCanWrite()) return; const m=isPreg?pregJSaved():journeySaved(); const pid=(m[id]||{}).photoId; delete m[id]; glDraft=null; persist(); closeSheet(); render(); toast('Removed'); if(pid) maybeDelPhoto(pid); }
 

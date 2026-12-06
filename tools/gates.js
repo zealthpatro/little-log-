@@ -151,6 +151,13 @@ const TREE = [
      exactly 18 call sites with no other use, and every option's label matching the value it sends (On sends
      true, Boy sends M, by a table in the gate). Seen red on 3e11a036, the tree before it: 12 of 12. */
   { name: 'seg',            cmd: ['node', 'tools/seg_check.js', '--self-test'] },
+  /* The sixth component, the button (uiButton): 27 primary and ghost buttons in the log's timer, edit, delete,
+     trash and keepsake sheets were hand-written onclick strings, three of them with a caption or a name a
+     member of the circle writes. Escaping, actions as values, the class, the five looks by a table, the icon,
+     five goldens, purity, exactly 27 call sites in ten named functions, quoted registry acts, a table of all
+     27 (label, look, act, args), exact ratchets on the hand-written .btn-primary and .btn-ghost left (139 and
+     174), and none left in the ten functions. Seen red on da870bad, the tree before it: 12 of 12. */
+  { name: 'btn',            cmd: ['node', 'tools/btn_check.js', '--self-test'] },
   /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
      contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
   { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },
@@ -241,6 +248,12 @@ const TREE = [
      game and every reveal, gentle mode, every condition, glucose timing, nausea). After each tap the strip
      shows its options and marks what the state says. Seen red on 42 copies, each breaking one button. */
   { name: 'seg-taps',        cmd: ['node', 'tools/seg_taps_check.js', 'url'] },
+  /* The 27 buttons (uiButton), tapped for real at 320px, each a round trip with the state read before and
+     after: the timer sheets with twins (every tap for the second baby, the first's timers checked untouched),
+     the forgotten-nap line, a feed running (fresh and stale), edit, delete, Keep it, every Restore, and the
+     keepsake and Together buttons with a member's words (quotes, tags, U+2028, a script probe) arriving byte
+     for byte. Seen red on 67 copies, each breaking one button. */
+  { name: 'btn-taps',        cmd: ['node', 'tools/btn_taps_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },

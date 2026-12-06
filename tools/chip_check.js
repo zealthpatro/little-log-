@@ -385,7 +385,9 @@ function run(T) {
 const swap = (from, to) => (T) => (T.index.split(from).length === 2 ? Object.assign({}, T, { index: T.index.replace(from, () => to) }) : T);
 const CHIP_RET = 'return `<div class="chip${p.sel?\' sel\':\'\'}"${uiAct(p.act,p.args)}>${ico}${uiTxt(p.label)}</div>`;';
 const ROW_RET = 'return `<div class="chip-row"${o&&o.wrap?\' style="flex-wrap:wrap"\':\'\'}>${(chips||[]).map(chip).join(\'\')}</div>`;';
-const ICO = "const ico=p.icon&&Object.prototype.hasOwnProperty.call(I,p.icon)?I[p.icon]+' ':'';";
+// Anchored on chip's own opening line: uiButton draws its icon with the same text, so the bare line is in the file twice.
+const CHIP_OPEN = 'function chip(p){\n  ';
+const ICO = CHIP_OPEN + "const ico=p.icon&&Object.prototype.hasOwnProperty.call(I,p.icon)?I[p.icon]+' ':'';";
 const MUTATIONS = [
   ['the label printed raw', 1, swap(CHIP_RET, CHIP_RET.replace('${uiTxt(p.label)}', '${p.label}'))],
   ['the label goes straight to escapeHtml, which drops 0', 2, swap(CHIP_RET, CHIP_RET.replace('${uiTxt(p.label)}', '${escapeHtml(p.label)}'))],
@@ -396,7 +398,7 @@ const MUTATIONS = [
   ['every chip carries the first chip\'s args', 3, swap('(chips||[]).map(chip).join', '(chips||[]).map(c=>chip(Object.assign({},c,{args:(chips[0]||{}).args}))).join')],
   ['the old class shape, with its trailing space', 4, swap(CHIP_RET, CHIP_RET.replace("class=\"chip${p.sel?' sel':''}\"", "class=\"chip ${p.sel?'sel':''}\""))],
   ['sel tested as === true', 4, swap(CHIP_RET, CHIP_RET.replace('${p.sel?', '${p.sel===true?'))],
-  ['the icon looked up without the own-key test', 5, swap(ICO, "const ico=p.icon&&I[p.icon]?I[p.icon]+' ':'';")],
+  ['the icon looked up without the own-key test', 5, swap(ICO, CHIP_OPEN + "const ico=p.icon&&I[p.icon]?I[p.icon]+' ':'';")],
   ['the icon loses its space', 5, swap(ICO, ICO.replace("I[p.icon]+' '", 'I[p.icon]'))],
   ['the icon after the label', 5, swap(CHIP_RET, CHIP_RET.replace('${ico}${uiTxt(p.label)}', '${uiTxt(p.label)}${ico}'))],
   ['wrap always on', 6, swap(ROW_RET, ROW_RET.replace('${o&&o.wrap?\' style="flex-wrap:wrap"\':\'\'}', ' style="flex-wrap:wrap"'))],
