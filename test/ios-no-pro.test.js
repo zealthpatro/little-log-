@@ -5,6 +5,11 @@
  *   I. The iPhone app (Capacitor native, platform 'ios'): every tab and the sheets that sell, gate or
  *      mention Pro (Settings, Reminders, the visit summary, Pro itself) carry no Pro word, the Pro sheet
  *      never opens, and spending a PDF try spends nothing.
+ *   S. The in-app Safari sheet the iPhone app opens for links (no Capacitor; /app/?in=app, the mark
+ *      app/native-bridge.js adds and /acq.js keeps): the same sweep, the same verdicts. Apple counts the
+ *      sheet as the app.
+ *   L. The signed-out landing (app/landing.js): no Pro section and no Pricing link in the iPhone app or
+ *      the sheet, while the web landing keeps both (its companion).
  *   M. Offers push (CEO, 5 Dec 2026): a phone that said yes to offers on an older build (v402) writes no
  *      on its next launch, and the switch cannot say yes again. The web writes the same staged yes
  *      (its companion). The Worker sends offers to every token on the account, so this write is the guard.
@@ -14,7 +19,9 @@
  *
  * The platform is reported after boot, as the shell asks Capacitor at call time, and Home is drawn again.
  *   node test/ios-no-pro.test.js [<base url of this tree's server>]
- * Fictional baby (Robin). Seen red on df7bf4d6 (before iPhone 1.0) and on 2294bc83 (the Offers row).
+ * Fictional baby (Robin). Seen red on df7bf4d6 (before iPhone 1.0) and on 2294bc83 (the Offers row); S and L
+ * seen red on 0e120338 merged with #39 (the sheet before proHidden knew it), and on de690641 with proHidden
+ * blind to the sheet (4) or the landing blind to it (1).
  */
 'use strict';
 const puppeteer = require('puppeteer-core');
@@ -45,7 +52,8 @@ const seed = () => ({
 // Any of these on an iPhone surface is Pro talk: the name, a price, a taster in any of its wordings
 // ("try one free", "· ✨ free", "3 free", "free tries"), a lock, the launch
 const PRO = /\bPro\b|\$\s?\d|\/\s?month|\/\s?year|free (try|tries|taste)|try one free|✨ ?free|\d+ free\b|taster|\bunlock|🔒|launching/i;
-const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const i = m.index; return t.slice(Math.max(0, i - 40), i + 40).replace(/\s+/g, ' '); };
+// The landing's privacy line carries a padlock ("🔒 Private to your family"): that is not a Pro lock
+const hit = (t0) => { const t = (t0 || '').replace(/🔒\s*Private/g, 'Private'); const m = t.match(PRO); if (!m) return null; const i = m.index; return t.slice(Math.max(0, i - 40), i + 40).replace(/\s+/g, ' '); };
 
 (async () => {
   const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'], downloadBehavior: downloadBehavior() });
@@ -55,19 +63,21 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
     await p.setViewport({ width: 320, height: 760, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
     await p.evaluateOnNewDocument(pin, CLOCK - Date.now());
-    await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
+    const url = BASE + '/app/?e2e=1' + (platform === 'sheet' ? '&in=app' : '');
+    await p.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
     await p.evaluate((s) => {
-      localStorage.clear(); sessionStorage.clear();
+      localStorage.clear(); sessionStorage.clear();   // the second load below opens the marked address again, as the bridge does
       localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local');
       localStorage.setItem('cubby-seen-local', JSON.stringify({ tip_getstarted: 1, tip_logguide: 1, home: 1, tip_install: 1 }));
     }, seed());
-    await p.reload({ waitUntil: 'networkidle2' }); await sleep(1200);
+    // the same address again, not a reload: /acq.js takes ?in=app out of the address as soon as it reads it
+    await p.goto(url, { waitUntil: 'networkidle2', timeout: 60000 }); await sleep(1200);
     const r = await p.evaluate(async (platform) => {
       const wait = (ms) => new Promise((x) => setTimeout(x, ms));
-      if (platform !== 'web') window.Capacitor = { isNativePlatform: () => true, getPlatform: () => platform, isPluginAvailable: () => false, Plugins: {} };
+      if (platform !== 'web' && platform !== 'sheet') window.Capacitor = { isNativePlatform: () => true, getPlatform: () => platform, isPluginAvailable: () => false, Plugins: {} };
       const sheet = document.getElementById('sheet'), sc = document.getElementById('scroll');
       const shown = () => sheet.classList.contains('show');
-      const out = { tabs: {}, sheets: {} };
+      const out = { tabs: {}, sheets: {}, mark: document.documentElement.classList.contains('in-app') };
       for (const v of ['home', 'log', 'album', 'health']) { go(v); await wait(350); out.tabs[v] = sc.innerText; }
       go('home'); await wait(300);
       const open = async (name, fn) => { closeSheet(); await wait(250); try { fn(); } catch (e) { out.sheets[name] = 'threw: ' + e.message; return; } await wait(450); out.sheets[name] = shown() ? sheet.innerText : ''; };
@@ -86,14 +96,45 @@ const hit = (t) => { const m = (t || '').match(PRO); if (!m) return null; const 
     return r;
   };
 
+  const noPro = (who, r) => {
+    Object.keys(r.tabs).forEach((v) => ok(`${who}: the ${v} tab says nothing about Pro`, !hit(r.tabs[v]) && r.tabs[v].length > 20, hit(r.tabs[v]) || r.tabs[v].slice(0, 80)));
+    ['settings', 'reminders', 'visit summary'].forEach((s) => ok(`${who}: the ${s} sheet opens and says nothing about Pro`, r.sheets[s] && !hit(r.sheets[s]), hit(r.sheets[s]) || r.sheets[s]));
+    ok(`${who}: the visit summary still offers the doctor report, free`, /Doctor PDF report/.test(r.sheets['visit summary']), r.sheets['visit summary']);
+    ok(`${who}: Reminders still offers the news it may: New in Cubby`, /New in Cubby/.test(r.sheets.reminders), r.sheets.reminders);
+    ok(`${who}: the Pro sheet never opens`, r.sheets.pro === '', r.sheets.pro);
+    ok(`${who}: a PDF try is not rationed: it is allowed and spends nothing`, r.tasteOk === true && r.tasteSpent === false, { ok: r.tasteOk, spent: r.tasteSpent });
+  };
   console.log('I. the iPhone app');
-  const ios = await sweep('ios');
-  Object.keys(ios.tabs).forEach((v) => ok(`the ${v} tab says nothing about Pro`, !hit(ios.tabs[v]) && ios.tabs[v].length > 20, hit(ios.tabs[v]) || ios.tabs[v].slice(0, 80)));
-  ['settings', 'reminders', 'visit summary'].forEach((s) => ok(`the ${s} sheet opens and says nothing about Pro`, ios.sheets[s] && !hit(ios.sheets[s]), hit(ios.sheets[s]) || ios.sheets[s]));
-  ok('the visit summary still offers the doctor report, free', /Doctor PDF report/.test(ios.sheets['visit summary']), ios.sheets['visit summary']);
-  ok('Reminders still offers the news it may: New in Cubby', /New in Cubby/.test(ios.sheets.reminders), ios.sheets.reminders);
-  ok('the Pro sheet never opens', ios.sheets.pro === '', ios.sheets.pro);
-  ok('a PDF try is not rationed: it is allowed and spends nothing', ios.tasteOk === true && ios.tasteSpent === false, { ok: ios.tasteOk, spent: ios.tasteSpent });
+  noPro('iPhone app', await sweep('ios'));
+
+  console.log('\nS. the in-app Safari sheet (no Capacitor, opened with ?in=app)');
+  const sheet = await sweep('sheet');
+  ok('sheet: the page carries the in-app mark (the companion: this sweep really is the sheet)', sheet.mark === true, sheet.mark);
+  noPro('sheet', sheet);
+
+  console.log('\nL. the signed-out landing');
+  const landing = async (surface) => {
+    const p = await b.newPage(); p.on('pageerror', (e) => errs.push('landing ' + surface + ': ' + e.message));
+    await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    if (surface === 'ios') await p.evaluateOnNewDocument(() => { window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios', isPluginAvailable: () => false, Plugins: {} }; });
+    const url = BASE + '/app/' + (surface === 'sheet' ? '?in=app' : '');
+    await p.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
+    await p.evaluate(() => { localStorage.clear(); });   // signed out with nothing kept; the sheet's mark is in sessionStorage
+    await p.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
+    try { await p.waitForSelector('.lp', { timeout: 15000 }); } catch (e) {}
+    await sleep(600);
+    const r = await p.evaluate(() => { const lp = document.querySelector('.lp'); return { drawn: !!lp && lp.innerText.length > 40, text: lp ? lp.innerText : '',
+      section: !!document.querySelector('.lp-pro'), pricing: !!document.querySelector('.lp a[href^="/pricing"]') }; });
+    await p.close();
+    return r;
+  };
+  for (const surface of ['ios', 'sheet']) {
+    const r = await landing(surface);
+    ok(`${surface}: the landing draws`, r.drawn, r.text.slice(0, 80));
+    ok(`${surface}: the landing has no Pro section, no Pricing link and no Pro words`, r.drawn && !r.section && !r.pricing && !hit(r.text), { section: r.section, pricing: r.pricing, hit: hit(r.text) });
+  }
+  { const r = await landing('web');
+    ok('web: the landing keeps its Pro section and Pricing link, and the matcher sees them (the companion)', r.drawn && r.section && r.pricing && !!hit(r.text), { section: r.section, pricing: r.pricing, hit: hit(r.text) }); }
 
   console.log('\nM. offers push: a phone that said yes on an older build says no in the iPhone app');
   const offers = async (platform) => {

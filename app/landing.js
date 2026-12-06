@@ -12,6 +12,11 @@
    forbids pointing at a subscription bought outside Apple's IAP (Pro is register-interest until Jan 2027).
    Email sign-in is hidden natively too (store-firebase.js) because its link opens in Safari. */
 (function () {
+  /* The iPhone app's in-app Safari sheet (?in=app, kept by the inline /acq.js copy as html.in-app) is
+     still the iPhone app for App Store 3.1.1: no Pro and no Pricing there, as in the native app. */
+  function inAppSheet() {
+    try { return document.documentElement.classList.contains('in-app'); } catch (e) { return false; }
+  }
   function isNative() {
     try { return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()); } catch (e) { return false; }
   }
@@ -276,7 +281,7 @@
     // Before the native/web split: an invitee gets the same focused screen either way, including
     // when a universal link opens the invite straight into the installed app.
     if (joinIntent()) { setTimeout(fillInviteWho, 0); return inviteSignIn(msg); }
-    var native = isNative();
+    var native = isNative(), noPro = native || inAppSheet();
     if (native || isStandalone()) {
       // showSignIn assigns this straight into innerHTML, so the nodes exist by the next tick.
       setTimeout(startCarousel, 0);
@@ -304,7 +309,7 @@
     }).join('');
     return '<div class="lp' + (native ? ' lp-native' : '') + '">'
       + (native ? '' : '<nav class="lp-nav"><a href="/" class="lp-nav-brand"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby">Cubby</a>'
-      + '<span class="lp-nav-links"><a href="/features/">Features</a><a href="/articles/">Articles</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a></span></nav>')
+      + '<span class="lp-nav-links"><a href="/features/">Features</a><a href="/articles/">Articles</a>' + (noPro ? '' : '<a href="/pricing/">Pricing</a>') + '<a href="/faq/">FAQ</a></span></nav>')
       + '<header class="lp-hero">'
       + '<div class="lp-logo"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby"></div>'
       + '<h1 class="lp-name">Cubby</h1>'
@@ -319,7 +324,7 @@
       + '<section class="lp-steps-wrap"><h2>How it works</h2><div class="lp-steps">' + steps + '</div></section>'
       + '<section class="lp-why lp-working"><h2>Made for working parents</h2>'
       + '<p>Leave your little one with a nanny, grandparent or daycare and still feel close. They log the feeds, naps and meals; you see it the moment it happens, and get a tidy recap of the whole day, from wherever you are.</p></section>'
-      + (native ? '' : '<section class="lp-pro"><h2>Free forever, with Pro for the extras</h2>'
+      + (noPro ? '' : '<section class="lp-pro"><h2>Free forever, with Pro for the extras</h2>'
       + '<div class="lp-cmp">'
       + '<div class="lp-col"><div class="lp-col-h">Free</div><ul>'
       + '<li>Unlimited logging: feeds, sleep, nappies, pumping</li>'
