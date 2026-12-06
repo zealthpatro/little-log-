@@ -465,8 +465,10 @@ the way an engine does: a text-only heuristic once hid 479 lines behind an `acce
 `chipRow` draws the rails in the four Health log sheets (symptom, doctor type, visit reason and doctor,
 today I noticed); a doctor's id, which any member of the circle writes, now reaches `pickVisitDoctor` as a
 value instead of inside a handler string. `tools/chip_check.js` holds it, and ratchets the hand-written
-`.chip` and `.chip-row` left in `app/index.html` (32 and 26), which move a screen at a time; `chip-taps`
-taps them in the real sheets.
+`.chip` and `.chip-row` left in `app/index.html` (32 and 26), which move a screen at a time, and requires
+every rail to wrap. `chip-taps` taps them with a finger in the real sheets at 320px, and after every tap
+holds one rule: each rail shows every choice in its list, lights exactly what the draft holds, and fits
+the screen. A doctor id that is not a string or a number never enters the draft.
 
 ---
 

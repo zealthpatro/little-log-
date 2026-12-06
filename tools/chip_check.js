@@ -348,7 +348,7 @@ const CHECKS = [
     return wrong.length ? wrong : true;
   }],
 
-  [`exactly ${EXPECTED_CALLS} chipRow( call sites, and no other use of chip or chipRow (an alias, a .call) outside the component`, (src) => {
+  [`exactly ${EXPECTED_CALLS} chipRow( call sites, each wrapping its chips onto more lines, and no other use of chip or chipRow (an alias, a .call) outside the component`, (src) => {
     // Staged: text, a string, comments and the definition are not calls; one after an accept="image/*"
     // template, one with a space before its bracket and one through window are.
     const staged = '<p>chipRow(1)</p><script>\nconst a = \'chipRow(\';\n// chipRow([])\n/* chipRow([]) */\nconst t = `<input accept="image/*">`;\n'
@@ -363,6 +363,9 @@ const CHECKS = [
     const list = calls(src, 'chipRow');
     const note = `chipRow( call sites: ${list.length} (lines ${list.map((c) => c.line).join(', ')})`;
     if (list.length !== EXPECTED_CALLS) wrong.push(`found ${list.length}, the spec says ${EXPECTED_CALLS}. A rail added or removed on purpose edits EXPECTED_CALLS in tools/chip_check.js in the same commit.`, note);
+    /* Every Health rail wraps: unwrapped, the symptom rail is 1661px of chips in a 276px sheet at 320px, two
+       of fifteen in view (skeptic, 6 Dec 2026). tools/chip_taps_check.js measures the same on screen. */
+    list.filter((c) => !/,\s*\{\s*wrap\s*:\s*true\s*\}\s*$/.test(c.args)).forEach((c) => wrong.push(`line ${c.line}: a rail that does not wrap (end the call with ,{wrap:true})`));
     return wrong.length ? wrong : { note };
   }]
 ];
@@ -418,6 +421,7 @@ const MUTATIONS = [
   ['chipRow under another name', 12, swap('/* ---------- HOME ---------- */', 'const rail2 = chipRow;\n/* ---------- HOME ---------- */')],
   ['a lone chip drawn outside a rail', 12, swap('/* ---------- HOME ---------- */', "const oneChip = () => chip({label:'x', act:'pickSymptom', args:['x']});\n/* ---------- HOME ---------- */")],
   ['a hand-written chip retired and the ceiling left high', 10, swap('class="chip ${photoEditor.cutout?', 'class="chap ${photoEditor.cutout?')],
+  ['a rail that no longer wraps', 12, swap("act:'pickSymptom', args:[s]})),{wrap:true});", "act:'pickSymptom', args:[s]})));")],
   ['a call site removed', 12, swap("  const chips=chipRow(OBS_CHIPS.map((c,i)=>({label:c, sel:obsDraft.tags.indexOf(c)>=0, act:'toggleObsChip', args:[i]})),{wrap:true});", "  const chips='';")]
 ];
 

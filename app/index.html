@@ -8912,7 +8912,8 @@ function cancelDoctorVisit(id){
 }
 function openVisit(){ initTargets(); visitDraft={reason:'Checkup',date:dval(new Date()),notes:'',doctorId:'',addingDoctor:false,newDocName:'',newDocRole:''}; renderVisitSheet(); }
 function pickVisitReason(r){ visitDraft.reason=r; renderVisitSheet(); }
-function pickVisitDoctor(id){ visitDraft.doctorId=(visitDraft.doctorId===id?'':id); visitDraft.addingDoctor=false; renderVisitSheet(); }
+function pickVisitDoctor(id){ if(typeof id!=='string'&&typeof id!=='number') return;   // a broken record's id never enters a shared visit
+  visitDraft.doctorId=(visitDraft.doctorId===id?'':id); visitDraft.addingDoctor=false; renderVisitSheet(); }
 function toggleVisitNewDoctor(){ visitDraft.addingDoctor=!visitDraft.addingDoctor; if(visitDraft.addingDoctor)visitDraft.doctorId=''; renderVisitSheet(); }
 function renderVisitSheet(){
   const b=activeBaby(); const d=visitDraft;
