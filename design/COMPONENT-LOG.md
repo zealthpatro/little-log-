@@ -102,6 +102,7 @@ Recorded for completeness: these were invisible changes, so there was nothing to
 
 | Change | Date | Note |
 |---|---|---|
+| `craft` gate: the mechanical tells of agent-made copy and CSS fail `tools/craft_check.js`, and the brand is exempt by name | 2026-11-26 | Static, about 2 s, wired as `craft`. 12 hard checks at zero (em dash in attributes, non-range en dash, stacked exclamation marks, buzzwords, chatbot residue, stock openers, vague link labels, gradient text, coloured glow, hover zoom, focus outline lost, 100vw). 16 per-file ratchets in tools/craft-baseline.json, first measured at 702 body em dashes in 69 files, 141 in JSON-LD, 15 in app and site strings, 4 placeholders on the privacy and terms pages and 81 emoji used as control icons. The self-test stages every check red and the uppercase labels, middle-dot meta, eyebrows and border-left stripes green |
 | Manifest `shortcuts` (Feed, Sleep, Nappy) | 2026-09-26 | Long-press an installed Cubby. Android and desktop today; iPhone needs the native half |
 | `sw_cache_guard` derives the bump list from the service worker | 2026-09-26 | The old pattern missed 8 of 30 precached assets, including the manifest |
 | `deploy-excl(live)` asks production instead of localhost | 2026-09-24 | Had never once checked production |

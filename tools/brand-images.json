@@ -34,6 +34,13 @@
    }
   },
   {
+   "name": "The splash face",
+   "provenance": "The master's face, cropped and set on the app's cream by tools/gen_splash.py --web (2026-12-04): the web splash's art, so the native launch screen hands over to it invisibly. Nothing is drawn. Regenerate with that command when the master changes.",
+   "files": {
+    "app/splash-face.webp": "cc33a1de4b390f1cc540196a22d5ccae01a53dd48394d23086824e2c2aa6c2d8"
+   }
+  },
+  {
    "name": "Spot art",
    "provenance": "ChatGPT painted art: gpt-image-2 cubs anchored to the hero (ae620fa9, 2026-08-02; re-baked 5a13dd95 and 61614655), the balloon 21e33bda (gpt-image-2, docs/poster-art-brief.md).",
    "files": {
