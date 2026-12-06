@@ -3790,6 +3790,13 @@ const UI_ACTIONS={
   // The ask cards (askCard): the first-open coach marks and the install card say Got it or Not now.
   dismissCoach:(tab)=>dismissCoach(tab),
   dismissTip:(key)=>dismissTip(key),
+  // The Health log sheets' chips (chipRow): symptom, doctor type, visit reason and doctor, today I noticed.
+  pickSymptom:(s)=>pickSymptom(s),
+  pickDocRole:(r)=>pickDocRole(r),
+  pickVisitReason:(r)=>pickVisitReason(r),
+  pickVisitDoctor:(id)=>pickVisitDoctor(id),
+  toggleVisitNewDoctor:()=>toggleVisitNewDoctor(),
+  toggleObsChip:(i)=>toggleObsChip(i),
   // The home server card (layer 2). Its action and argument come from config/app, so both are checked again.
   serverCardGo:(action,arg)=>serverCardGo(action,arg),
   serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ const c=layoutFor('homeCard'); if(c && c.id===id) serverCardTrack('dismissed',c.action); markSeen('card_'+id); render(); } },
@@ -3885,6 +3892,22 @@ function askCard(p){
     <div class="cm-body"><div class="cm-t">${uiTxt(p.title)}</div><div class="cm-s">${uiTxt(p.body)}</div>${b?`
     <button class="btn-primary" style="margin-top:9px${b.compact?';padding:8px 14px':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`:''}</div>${x?`
     <button class="cm-x"${uiAct(x.act,x.args)}>${uiTxt(x.label)}</button>`:''}</div>`;
+}
+
+/* Chip and ChipRow: a choice in a rail (.chip and .chip-row in design/DESIGN-SYSTEM.md §4), the picker
+   a worried parent taps at 3am. A rail is a list of chips; it scrolls sideways unless wrap:true lets
+   a long list run onto more lines. It reproduces the hand-written chips it replaced.
+     label         plain text, escaped here. Pass raw values: '&', never '&amp;'.
+     icon          optional: a key of I, drawn before the label (the New doctor chip's plus)
+     sel           the chosen one (.sel)
+     act, args     what a tap does, a UI_ACTIONS name. An id a member of the circle wrote (a doctor)
+                   arrives at its handler as a value, never parsed as script. */
+function chip(p){
+  const ico=p.icon&&Object.prototype.hasOwnProperty.call(I,p.icon)?I[p.icon]+' ':'';
+  return `<div class="chip${p.sel?' sel':''}"${uiAct(p.act,p.args)}>${ico}${uiTxt(p.label)}</div>`;
+}
+function chipRow(chips,o){
+  return `<div class="chip-row"${o&&o.wrap?' style="flex-wrap:wrap"':''}>${(chips||[]).map(chip).join('')}</div>`;
 }
 
 /* The server card (layer 2): one card whose icon, words, single action and audience come from
@@ -8713,9 +8736,9 @@ function pickDocRole(r){ docDraft.role=r; renderDoctorEdit(); }
 function renderDoctorEdit(){
   const d=docDraft;
   const custom = d.role && !DOCTOR_ROLES.includes(d.role);
-  const chips=DOCTOR_ROLES.map(r=>`<div class="chip ${d.role===r?'sel':''}" onclick="pickDocRole('${hArg(r)}')">${r}</div>`).join('');
+  const chips=chipRow(DOCTOR_ROLES.map(r=>({label:r, sel:d.role===r, act:'pickDocRole', args:[r]})),{wrap:true});
   openSheet(`<h2>${d.id?'Edit doctor':'Add a doctor'}</h2><div class="sub">A pediatrician, specialist or clinic.</div>
-    <div class="field"><label>Type</label><div class="chip-row" style="flex-wrap:wrap;white-space:normal;gap:8px">${chips}</div></div>
+    <div class="field"><label>Type</label>${chips}</div>
     <div class="field"><label>Or name the type</label><input id="docRole" value="${custom?escapeHtml(d.role):''}" placeholder="e.g. Cardiologist" oninput="docDraft.role=this.value"></div>
     <div class="field"><label>Doctor name</label><input id="docName" value="${escapeHtml(d.name||'')}" placeholder="Dr. name">${wwa('baby.doctors')}</div>
     <div class="field"><label>Clinic or hospital</label><input id="docClinic" value="${escapeHtml(d.clinic||'')}" placeholder="Clinic name"></div>
@@ -8889,23 +8912,24 @@ function cancelDoctorVisit(id){
 }
 function openVisit(){ initTargets(); visitDraft={reason:'Checkup',date:dval(new Date()),notes:'',doctorId:'',addingDoctor:false,newDocName:'',newDocRole:''}; renderVisitSheet(); }
 function pickVisitReason(r){ visitDraft.reason=r; renderVisitSheet(); }
-function pickVisitDoctor(id){ visitDraft.doctorId=(visitDraft.doctorId===id?'':id); visitDraft.addingDoctor=false; renderVisitSheet(); }
+function pickVisitDoctor(id){ if(typeof id!=='string'&&typeof id!=='number') return;   // a broken record's id never enters a shared visit
+  visitDraft.doctorId=(visitDraft.doctorId===id?'':id); visitDraft.addingDoctor=false; renderVisitSheet(); }
 function toggleVisitNewDoctor(){ visitDraft.addingDoctor=!visitDraft.addingDoctor; if(visitDraft.addingDoctor)visitDraft.doctorId=''; renderVisitSheet(); }
 function renderVisitSheet(){
   const b=activeBaby(); const d=visitDraft;
   const custom = d.reason && !VISIT_REASONS.includes(d.reason);
-  const chips=VISIT_REASONS.map(r=>`<div class="chip ${d.reason===r?'sel':''}" onclick="pickVisitReason('${hArg(r)}')">${r}</div>`).join('');
+  const chips=chipRow(VISIT_REASONS.map(r=>({label:r, sel:d.reason===r, act:'pickVisitReason', args:[r]})),{wrap:true});
   const docs=(b&&b.doctors)?b.doctors:[];
-  const docChips=docs.map(dc=>`<div class="chip ${d.doctorId===dc.id?'sel':''}" onclick="pickVisitDoctor('${hArg(dc.id)}')">${escapeHtml(dc.name||dc.role||'Doctor')}</div>`).join('');
-  const addChip=`<div class="chip ${d.addingDoctor?'sel':''}" onclick="toggleVisitNewDoctor()">${I.plus} New doctor</div>`;
+  const docChips=chipRow(docs.map(dc=>({label:dc.name||dc.role||'Doctor', sel:d.doctorId===dc.id, act:'pickVisitDoctor', args:[dc.id]}))
+    .concat([{icon:'plus', label:'New doctor', sel:d.addingDoctor, act:'toggleVisitNewDoctor'}]),{wrap:true});
   const newForm = d.addingDoctor ? `<div class="row2" style="margin-top:8px">
       <div class="field" style="margin:0"><label>Name</label><input id="nvName" value="${escapeHtml(d.newDocName||'')}" placeholder="Dr. name" oninput="visitDraft.newDocName=this.value"></div>
       <div class="field" style="margin:0"><label>Type</label><input id="nvRole" value="${escapeHtml(d.newDocRole||'')}" placeholder="e.g. Dentist" oninput="visitDraft.newDocRole=this.value"></div>
     </div><div class="csub" style="margin-top:6px">Saved to the care team so you can pick it next time.</div>` : '';
   openSheet(`<h2>Log a visit</h2><div class="sub">A doctor or clinic visit.</div>
-    <div class="field"><label>Reason</label><div class="chip-row" style="flex-wrap:wrap;gap:8px">${chips}</div></div>
+    <div class="field"><label>Reason</label>${chips}</div>
     <div class="field"><label>Or name it</label><input id="visReason" value="${custom?escapeHtml(d.reason):''}" placeholder="e.g. Eye check" oninput="visitDraft.reason=this.value"></div>
-    <div class="field"><label>Doctor (optional)</label><div class="chip-row" style="flex-wrap:wrap;gap:8px">${docChips}${addChip}</div>${newForm}</div>
+    <div class="field"><label>Doctor (optional)</label>${docChips}${newForm}</div>
     <div class="field"><label>Date</label>${datePicker('visDate', d.date, {max:now(), oninput:'visitDraft.date=this.value'})}</div>
     <div class="field"><label>Notes (optional)</label><textarea id="visNote" rows="3" placeholder="What was discussed, advice, measurements" oninput="visitDraft.notes=this.value">${escapeHtml(d.notes||'')}</textarea></div>
     <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="saveVisit()">Log visit</button>`,'sleep');
@@ -12171,9 +12195,9 @@ function obsRow(o,canDelete){
 }
 function openObservation(){ obsDraft={tags:[],note:''}; renderObsSheet(); }
 function renderObsSheet(){
-  const chips=OBS_CHIPS.map((c,i)=>`<div class="chip ${obsDraft.tags.indexOf(c)>=0?'sel':''}" onclick="toggleObsChip(${i})">${c}</div>`).join('');
+  const chips=chipRow(OBS_CHIPS.map((c,i)=>({label:c, sel:obsDraft.tags.indexOf(c)>=0, act:'toggleObsChip', args:[i]})),{wrap:true});
   openSheet(`<h2>Today I noticed</h2><div class="sub">A private note for your own record, in your journey's home. It never changes any estimate.</div>
-    <div class="chip-row" style="flex-wrap:wrap;white-space:normal;gap:8px">${chips}</div>
+    ${chips}
     <div class="field"><label>In your own words (optional)</label><input id="obsNote" value="${escapeHtml(obsDraft.note)}" placeholder="e.g. Felt a little off today"></div>
     <button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent))" onclick="saveObservation()">Keep it</button>`,'diaper');
 }
@@ -17383,6 +17407,7 @@ function openSymptom(){
   symptomDraft={symptom:'Cough',severity:'mild'};
   renderSymptomSheet();
 }
+function pickSymptom(s){ symptomDraft.symptom=s; renderSymptomSheet(); }
 function renderSymptomSheet(){
   const d=symptomDraft;
   /* Normalising the scale here rather than in each chip's onclick covers every route into this
@@ -17391,10 +17416,10 @@ function renderSymptomSheet(){
   const scale=symptomScale(d.symptom);
   if(scale.indexOf(d.severity)<0) d.severity=scale[0];
   const yellow=d.symptom===JAUNDICE_SYMPTOM;
-  const chips=SYMPTOMS.map(s=>`<div class="chip ${d.symptom===s?'sel':''}" onclick="symptomDraft.symptom='${hArg(s)}';renderSymptomSheet()">${s}</div>`).join('');
+  const chips=chipRow(SYMPTOMS.map(s=>({label:s, sel:d.symptom===s, act:'pickSymptom', args:[s]})),{wrap:true});
   const scaleBtns=scale.map(v=>`<button class="${d.severity===v?'on':''}" onclick="symptomDraft.severity='${hArg(v)}';renderSymptomSheet()">${capWord(v)}</button>`).join('');
   openSheet(`<h2>Symptom</h2><div class="sub">What are you noticing?</div>
-    <div class="chip-row" style="flex-wrap:wrap;white-space:normal">${chips}</div>
+    ${chips}
     <div class="field" style="margin-top:6px"><label>${yellow?'How far it reaches':'Severity'}</label><div class="unit-toggle">${scaleBtns}</div>
     ${yellow?'<div class="csub" style="margin-top:6px">The yellow usually starts at the face and works its way down. Tap the lowest place you can see it.</div>':''}</div>
     <div class="field"><label>Note (optional)</label><input id="symNote" placeholder="Anything to add"></div>
