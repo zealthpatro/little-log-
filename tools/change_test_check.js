@@ -35,9 +35,10 @@ const os = require('os');
 const path = require('path');
 
 const ZERO = /^0+$/;
-const PRODUCT = [/^app\/.+\.(js|html)$/, /^worker\.js$/, /^workers\//, /^firestore\.rules$/, /^storage\.rules$/];
+const PRODUCT = [/^app\/.+\.(js|html)$/, /^worker\.js$/, /^workers\//, /^firestore\.rules$/, /^storage\.rules$/,
+  /^native-ios\//, /^native-android\//];   // native code ships in the binary (widgets plans 3 Task 1, 6 Task 4)
 const TESTISH = [/^test\//, /^tools\/[^/]*check[^/]*$/, /^tools\/[^/]*gate[^/]*$/, /^tools\/[^/]*_test\.js$/,
-  /^tools\/chaos[^/]*\.js$/, /^tools\/fuzz_[^/]*\.js$/];
+  /^tools\/chaos[^/]*\.js$/, /^tools\/fuzz_[^/]*\.js$/, /^native-ios\/Tests\//, /^native-android\/app\/src\/test\//];
 const EMU_TRIGGERS = [/^firestore\.rules$/, /^storage\.rules$/, /^worker\.js$/, /^workers\//, /^app\/store-firebase\.js$/,
   /^wrangler\.toml$/, /^schema\/usage\.sql$/,   // the Worker's config and its usage D1 schema: usage-d1 judges both
   /^test\/[^/]*emu[^/]*$/, /^test\/[^/]*rules[^/]*$/,
@@ -199,6 +200,22 @@ function selfTest() {
   w('schema/newsletter.sql', 'x\n'); const other = commit('another schema');
   r = judge(t, rangesFromStdin(t, stdin(other, schema)));
   ok('companion: another D1 schema, which no emulator gate reads, stays on the tree tier', r.tier === 'tree', r);
+
+  /* Native code ships in the binary, so it is product code too (widgets plan 3 Task 1, plan 6 Task 4): a push of
+     Swift or Kotlin with no test change is refused from the first native commit, and its own test directory counts. */
+  w('native-ios/CubbyWidget/MediumView.swift', 'v\n'); const nativeOnly = commit('a widget view');
+  r = judge(t, rangesFromStdin(t, stdin(nativeOnly, other)));
+  ok('a native-ios-only push is RED (the widget ships in the binary)', r.ok === false && r.product.includes('native-ios/CubbyWidget/MediumView.swift'), r);
+  ok('and it stays on the tree tier', r.tier === 'tree', r.tier);
+  w('native-ios/Tests/WidgetGoldenTests.swift', 't\n'); const nativeTest = commit('and its XCTest');
+  r = judge(t, rangesFromStdin(t, stdin(nativeTest, other)));
+  ok('native-ios code with a native-ios/Tests change is GREEN', r.ok === true && r.tests.includes('native-ios/Tests/WidgetGoldenTests.swift'), r);
+  w('native-android/app/src/main/java/x/A.kt', 'a\n'); const ktOnly = commit('kotlin product code');
+  r = judge(t, rangesFromStdin(t, stdin(ktOnly, nativeTest)));
+  ok('a native-android-only push is RED (Kotlin ships in the binary)', r.ok === false && r.product.includes('native-android/app/src/main/java/x/A.kt'), r);
+  w('native-android/app/src/test/java/x/ATest.kt', 't\n'); const ktTest = commit('and its unit test');
+  r = judge(t, rangesFromStdin(t, stdin(ktTest, nativeTest)));
+  ok('native-android code with a native-android/app/src/test change is GREEN', r.ok === true && r.tests.includes('native-android/app/src/test/java/x/ATest.kt'), r);
 
   /* A NEW branch: remote sha all zeros, judged from the merge-base with origin/main, so the root
      commit's own app/index.html does not count against it. */
