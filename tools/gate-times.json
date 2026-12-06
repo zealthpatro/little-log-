@@ -13,6 +13,8 @@
     "alert-pill": 3.6,
     "ask-card": 1.0,
     "ask-card-taps": 9.0,
+    "chip": 1.0,
+    "chip-taps": 10.0,
     "appt-ics": 47.1,
     "appt-time": 36.4,
     "ask-box": 64.7,
