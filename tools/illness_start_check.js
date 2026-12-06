@@ -240,7 +240,7 @@ const cold = (over) => Object.assign({ id: 'i1', babyId: 'b1', name: 'Cold', sta
       return { h2: (document.querySelector('#sheet h2') || {}).textContent || '',
         when: !!document.querySelector('#sheet .time-strip'),
         temp: (document.getElementById('eTemp') || {}).value,
-        save: !!document.querySelector('#sheet [onclick*="saveEdit"]') };
+        save: !!document.querySelector('#sheet [data-act="saveEdit"]') };
     });
     ok('tapping a reading really opens it', /temperature/i.test(ed.h2), ed);
     ok('with the when control, which is the correction that was unreachable', ed.when === true, ed);
@@ -274,11 +274,15 @@ const cold = (over) => Object.assign({ id: 'i1', babyId: 'b1', name: 'Cold', sta
     const owner = await page.evaluate(() => {
       document.querySelectorAll('#scroll .tl-item').forEach((x) => { if (/Calpol/.test(x.textContent)) x.click(); });
       return { h2: (document.querySelector('#sheet h2') || {}).textContent || '',
-        save: !!document.querySelector('#sheet [onclick*="saveEdit"]'),
+        save: !!document.querySelector('#sheet [data-act="saveEdit"]'),
+        del: !!document.querySelector('#sheet [data-act="deleteEvent"]'),
         dose: (document.getElementById('eDose') || {}).value };
     });
     ok('an owner can fix a dose the other parent logged', owner.save === true, owner);
     ok('and the dose amount is editable there too', owner.dose === '5', owner);
+    /* The caregiver's scene below asserts these two buttons are ABSENT, which a selector that matches nothing
+       would also report. The same two selectors must find them for the owner, or the absence proves nothing. */
+    ok('and the owner has the delete the caregiver is refused (the same selector finds both buttons)', owner.del === true, owner);
     /* The same row, seen by the caregiver half of the circle. The rule the rest of the app enforces
        has to hold on this newly tappable row too, or making it tappable quietly widens who can edit.
        The sheet has to have OPENED for the refusal to mean anything: "nothing happened" and "the
@@ -287,8 +291,8 @@ const cold = (over) => Object.assign({ id: 'i1', babyId: 'b1', name: 'Cold', sta
       closeSheet(); window.LL = window.LL || {}; window.LL.role = 'caregiver'; go('health'); setHealthTab('illness');
       document.querySelectorAll('#scroll .tl-item').forEach((x) => { if (/Calpol/.test(x.textContent)) x.click(); });
       return { open: /medicine|calpol/i.test((document.querySelector('#sheet h2') || {}).textContent || ''),
-        save: !!document.querySelector('#sheet [onclick*="saveEdit"]'),
-        del: !!document.querySelector('#sheet [onclick*="deleteEvent"]'),
+        save: !!document.querySelector('#sheet [data-act="saveEdit"]'),
+        del: !!document.querySelector('#sheet [data-act="deleteEvent"]'),
         note: (document.querySelector('#sheet .preg-disclaim') || {}).textContent || '' };
     });
     ok('the caregiver\'s tap does open the entry', other.open === true, other);
