@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **287** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **288** times and as a literal **0** times. Across the other
 ten, **341** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
