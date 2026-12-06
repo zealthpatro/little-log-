@@ -160,6 +160,7 @@ const TREE = [
   { name: 'ipad-duo-polish', cmd: ['node', 'test/ipad-duo-polish.test.js', 'url'] },
   { name: 't88-ios-email-first', cmd: ['node', 'test/t88-ios-homescreen-email-first.test.js', 'url'] },
   { name: 't86-loss-notes', cmd: ['node', 'test/t86-loss-notes.test.js', 'url'] },
+  { name: 't87-undo-firstrun-meds', cmd: ['node', 'test/t87-undo-firstrun-meds.test.js', 'url'] },
   { name: 'contrast',        cmd: ['node', 'tools/contrast_check.js', 'url'] },
   { name: 'motion',          cmd: ['node', 'tools/motion_check.js', 'url'] },
   { name: 'surface-token',   cmd: ['node', 'tools/surface_token_check.js', 'url'] },
