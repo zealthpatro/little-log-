@@ -2073,8 +2073,12 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     if(d.querySelector(FRONT)) return true;
     var ov=d.getElementById('llAuthOv');
     if(ov) return !ov.classList.contains('ll-booting') && !!ov.firstElementChild;
+    /* #app's static markup starts with the seo-fallback's style and noscript tags, about 1.7 KB before
+       its main element: a slow download can stop the parser between them, and that half page is not a
+       screen (it once sent the splash away at 2 s on a slow cold boot; tools/splash_check.js). */
     var app=d.getElementById('app');
-    return !!(app && app.firstElementChild && !d.getElementById('seo-fallback'));
+    var first=app&&app.firstElementChild;
+    return !!(first && first.tagName!=='STYLE' && first.tagName!=='NOSCRIPT' && !d.getElementById('seo-fallback'));
   }
   function watch(){ if(mo) return; mo=new MutationObserver(function(){ if(!gone && painted()) done(); }); mo.observe(de,{childList:true,subtree:true,attributes:true,attributeFilter:['class']}); }
   function unwatch(){ if(mo){ mo.disconnect(); mo=null; } }
@@ -2134,11 +2138,6 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   setTimeout(function(){ if(!gone && !painted()) fail(); }, 30000);
 })();
 </script>
-<!-- The fallback's hide rule sits OUTSIDE #app, so #app's first element child is always #seo-fallback itself.
-     Inside, a slow stream that paused between the rule and <main> left #app with a child and no fallback yet:
-     screenUp() read that as a real screen, the splash faded, and the page went blank (splash gate, 6 Dec 2026). -->
-<style>#seo-fallback{display:none}</style>
-<noscript><style>#seo-fallback{display:block!important}</style></noscript>
 <div id="app"><!-- Static, crawlable content. The app replaces this on first render(); no-JS crawlers and link previews read it. -->
 <!-- Hidden whenever JS runs. The noscript override below has always forced display:block!important,
      which only means anything if the default is none, and that default was never written. So this
@@ -2159,6 +2158,8 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
      Kept rather than deleted so no-JS crawlers and link unfurlers still get it, though note this
      page is <meta name="robots" content="noindex,follow">, so it was never earning search traffic
      here in the first place. -->
+<style>#seo-fallback{display:none}</style>
+<noscript><style>#seo-fallback{display:block!important}</style></noscript>
 <main id="seo-fallback" style="max-width:680px;margin:0 auto;padding:40px 22px;font-family:'Nunito Sans',system-ui,sans-serif;color:var(--ink)">
 <img src="/icons/logo-512.png?v=09cba32f" alt="Cubby logo" width="76" height="76" loading="lazy" style="border-radius:18px">
 <h1 style="font-family:'Fraunces',Georgia,serif;font-size:34px;margin:14px 0 6px">Cubby: a warm, private baby tracker</h1>
