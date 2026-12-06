@@ -170,6 +170,12 @@ const TREE = [
   { name: 'caregiver-read',  cmd: ['node', 'tools/caregiver_read_check.js', 'url'] },
   { name: 'loss-keepsake',   cmd: ['node', 'tools/loss_keepsake_check.js', 'url'] },
   { name: 'teach',          cmd: ['node', 'tools/teach_gate.js'] },
+  /* The craft gate reads the marketing site, the article library, the app's strings and every shipped
+     stylesheet for the tells agent-made work leaves (em dashes, buzzwords, placeholders, neon glows, hover
+     zoom, lost focus rings). Hard checks are at zero; the rest is a per-file ratchet in
+     tools/craft-baseline.json. The self-test runs the real tree first, then stages every tell red and every
+     brand ruling (uppercase labels, middle-dot meta, eyebrows, border-left stripes) green. Static, about 2 s. */
+  { name: 'craft',          cmd: ['node', 'tools/craft_check.js', '--self-test'] },
   { name: 'perf',           cmd: ['node', 'tools/perf_check.js', 'url'] },
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
@@ -236,6 +242,25 @@ const TREE = [
   { name: 'vax-calendar',   cmd: ['node', 'tools/vax_calendar_check.js', 'url'] },
   { name: 'homelogs',       cmd: ['node', 'tools/homelogs_gate.js', 'url'] },
   { name: 'offline',        cmd: ['node', 'tools/offline_gate.js', 'url'] },
+  /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
+     blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
+     false, a safety hide at 8 s, and a NATIVE one in native-ios/App/CubbyLaunch.swift that gives touches
+     back). Cold slow, warm and signed-in boots; and nothing put in front of her before the first screen
+     (the invite question, the invite notes) is under it. Seen red on gh/main 747bfdfe, the last two on 91eda505. */
+  { name: 'splash',         cmd: ['node', 'tools/splash_check.js', 'url'] },
+  /* The splash controller on a virtual clock: pre-boot sheets and notes take it down, the face is placed
+     from the app's real safe areas (a Face ID iPad was 20 pt off), the lines restart after the fail card.
+     Seen red on 91eda505. */
+  { name: 'splash-unit',    cmd: ['node', 'test/splash-unit.test.js'] },
+  /* A boot script lost or broken (store-firebase.js, firebase-init.js) gives a calm card and "Try again",
+     never a blank screen with nothing to tap. Seen red on gh/main 747bfdfe (body '' for 12 s). */
+  { name: 'boot-lost-script', cmd: ['node', 'test/boot-lost-script.test.js', 'url'] },
+  /* apis.google.com held open never holds the door shut: declined at launch in the app, 4 s on a phone
+     browser. Seen red on gh/main 747bfdfe (auth never resolved). */
+  { name: 'auth-gapi-bound', cmd: ['node', 'test/auth-gapi-bound.test.js', 'url'] },
+  /* The page coming back from a redirect sign-in gives Google's helper 20 s, not 4: finishing the
+     sign-in needs it. Seen red on 91eda505. */
+  { name: 'auth-gapi-redirect', cmd: ['node', 'test/auth-gapi-redirect.test.js'] },
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
@@ -243,6 +268,10 @@ const TREE = [
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
   { name: 'boot-one-account', cmd: ['node', 'test/boot-one-account.test.js'] }, // a boot answers only the account it started for (red on main 0ad138a3)
   { name: 'quick-close',    cmd: ['node', 'test/quick-close.test.js'] },    // an entry logged just before a reload or close is kept: flush on hide, outbox, guarded replay
+  { name: 'history-failsafe', cmd: ['node', 'test/history-after-failsafe.test.js'] }, // a failsafe boot still reads the whole history (red on gh/main 747bfdfe)
+  { name: 'outbox-boot',    cmd: ['node', 'test/outbox-old-entry.test.js'] },  // a stored outbox never stops the boot; an old entry's edit is kept (red on gh/main 747bfdfe)
+  { name: 'refused-save',   cmd: ['node', 'test/refused-save-toast.test.js'] }, // a refused save is said once, in DESIGN.md §A7 voice (red on gh/main 747bfdfe)
+  { name: 'household-first', cmd: ['node', 'test/household-first.test.js'] }, // her family starts from this phone's copy; offers are looked up behind it (red on gh/main 747bfdfe); a server that names no family reloads too (red on 91eda505)
   { name: 'dose-ticket',    cmd: ['node', 'test/dose-ticket.test.js'] },
   /* dose-ticket proves a ticket cannot be forged; this proves only a current owner or caregiver can
      get or redeem one. Drives the real worker.js; --self-test re-breaks a temp copy of it. */
@@ -433,6 +462,16 @@ TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
   { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
+  { name: 'widget-deeplink', cmd: ['node', 'test/widget-deeplink.test.js', 'url'] },   // widget and shortcut links: the right sheet, the right baby, once per launch, never Pro
+  { name: 'preg-shortcuts', cmd: ['node', 'tools/preg_shortcuts_check.js', 'url'] },   // no pregnancy on the press-and-hold list; a loss empties it; a stale tap opens nothing
+  { name: 'widget-wipe-coverage', cmd: ['node', 'tools/widget_wipe_check.js', '--self-test'] },   // ONE wipe from every exit: each exit calls widgetWipe with its reason, every page load and teardown is classified
+);
+/* The native build scripts refuse an argument they do not know (at 0c078f6f a `--test` or a typo fell through
+   to archive, export and TestFlight upload), --test stops before anything signs or uploads, and the previous
+   archive is moved to ~/cubby-work/archives, never deleted (CEO, 29 Nov 2026). Runs temp copies only, with an
+   empty HOME and stubbed build tools; --self-test plants each defect first. */
+TREE.push(
+  { name: 'native-build-scripts', cmd: ['node', 'tools/native_build_scripts_check.js', '--self-test'] },
 );
 /* Did the sign-in email actually go? (P0, 16 Nov 2026: Resend accepted three sends to a new Gmail address and
    none arrived, while the app said "we just emailed you".) A send's sendRef and its one log line (Resend's id,
@@ -504,6 +543,8 @@ const EMU_GATES = [
   { name: 'signin-claim-auth', self: ['node', 'test/signin-claim-auth-emu.test.js'] }, // claiming an unproven account keeps HER one account (real Auth emulator)
   { name: 'next-account-cache-emu', self: ['node', 'test/next-account-cache-emulator.test.js'] }, // what one person logged before signing in never reaches the next account on that phone (real client, real rules)
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
+  { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
+  { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
   { name: 'removed-records-ui', self: ['node', 'test/removed-records-ui.test.js'] }, // ...from the note, and from account deletion
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands

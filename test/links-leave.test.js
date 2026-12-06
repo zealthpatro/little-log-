@@ -39,6 +39,11 @@
  *   RULES_BEFORE=<file>  section D's rules published before ownerLinks (default: RULES_FILE when it is
  *       set, else `git show 866851ac:firestore.rules`, the November security release).
  *
+ *   SNAP_LAG_MS=<ms>  Olive's relaunched phone (A2) hears every change to her family document that many
+ *       ms late (default 2500; 0 turns it off), as a loaded emulator's listen stream has done in CI: the
+ *       server already holds the moved row while her phone still holds the old one. Lifted once A3's
+ *       Send again is checked.
+ *
  * Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT, WS_PORT. SHOT_DIR saves screenshots.
  */
 'use strict';
@@ -57,6 +62,8 @@ const EXEC_PROJECT = 'demo-cubby-links';
 const PAGE_PROJECT = 'little-log-a9caa'; // the id app/firebase-init.js gives the SDK; emulator only
 const RULES_FILE = process.env.RULES_FILE || path.join(ROOT, 'firestore.rules');
 const OLD_MODE = !!process.env.RULES_FILE;
+// Olive's relaunched phone hears her family document late by default, so every run takes the path CI hit.
+const SNAP_LAG_MS = process.env.SNAP_LAG_MS === undefined ? 2500 : Math.max(0, Number(process.env.SNAP_LAG_MS) || 0);
 // Section D publishes the new rules mid-run, over these: the last rules published before ownerLinks.
 const RULES_BEFORE_LABEL = process.env.RULES_BEFORE || (OLD_MODE ? RULES_FILE : 'git show 866851ac:firestore.rules');
 const readRulesBefore = () => {
@@ -237,10 +244,33 @@ const newTok = () => { const A = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST
     await page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW);
     return page;
   };
-  const relaunch = async (ctx, email) => {
+  /* A phone whose listen stream runs behind the server: every snapshot of a family document reaches the
+     app lagMs late, in the order it came, until the test sets window.__snapLagMs to 0. Installed the
+     moment the Firestore SDK script has run, before the app attaches a listener. A write this phone
+     makes in a transaction is not applied locally, so it too is heard only when its snapshot arrives. */
+  const LAG_SNAPS = (lagMs) => {
+    window.__snapLagMs = lagMs;
+    document.addEventListener('load', (e) => {
+      const s = e.target;
+      if (!s || s.tagName !== 'SCRIPT' || !/firebase-firestore-compat\.js/.test(s.src || '')) return;
+      const P = window.firebase.firestore.DocumentReference.prototype, orig = P.onSnapshot;
+      P.onSnapshot = function (...args) {
+        if (!/^households\/[^/]+$/.test(this.path)) return orig.apply(this, args);
+        const i = args.findIndex((x) => typeof x === 'function');
+        if (i >= 0) {
+          const cb = args[i]; let last = 0;
+          args[i] = function (snap) { const at = Math.max(last, Date.now() + (window.__snapLagMs || 0)); last = at; setTimeout(() => cb(snap), at - Date.now()); };
+        }
+        return orig.apply(this, args);
+      };
+    }, true);
+  };
+  const relaunch = async (ctx, email, opts) => {
+    opts = opts || {};
     const p = await ctx.newPage();
     wire(p, email + ' (relaunch)');
     await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    if (opts.snapLagMs) await p.evaluateOnNewDocument(LAG_SNAPS, opts.snapLagMs);
     await p.evaluateOnNewDocument(TOASTS);
     await p.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
     return p;
@@ -361,7 +391,10 @@ const newTok = () => { const A = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST
   await adminPatch('households/' + a.hid, { pendingLinks: { [TL]: { at: Date.now() - 3600000, expiresAt: Date.now() + 20 * 3600000, sentTo: '' } } }, ['pendingLinks.' + TL]);
   const before = await read(N, 'households/' + a.hid);
   ok('(the matcher finds an old-shape token on the family document while it is there)', hasTok(JSON.stringify(before.data), TL), Object.keys((before.data && before.data.pendingLinks) || {}));
-  const A2 = await relaunch(ctxA, 'olive@links.test');
+  const A2 = await relaunch(ctxA, 'olive@links.test', { snapLagMs: SNAP_LAG_MS });
+  if (SNAP_LAG_MS) ok('(her phone hears its family document ' + SNAP_LAG_MS + ' ms late)', await A2.evaluate(() => {
+    const P = window.firebase.firestore.DocumentReference.prototype; return /__snapLagMs/.test(String(P.onSnapshot));
+  }));
   ok('Olive opens Cubby again', (await booted(A2, 45000)) && (await who(A2)).hid === a.hid);
   let movedRow = null;
   if (!OLD_MODE) {
@@ -384,8 +417,15 @@ const newTok = () => { const A = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST
 
   console.log('\nA3. Send again and Cancel, for a new link and a moved one');
   await catchCopies(A2);
-  ok('Family & sharing opens', await familyOpen(A2));
   const keyL2 = rowKeyOf(l2), keyTL = movedRow || TL;
+  /* The list is drawn from what her phone holds, and her phone hears of the move only when its listener
+     delivers the family document again: a transaction is never applied locally. The checks above read
+     the server, which a loaded emulator's listen stream has trailed in CI, so the list opened onto the
+     old token-keyed row and Send again beside the moved row was not there to tap (SNAP_LAG_MS makes it so). */
+  ok('her phone holds both rows, the older one under its new key',
+    !!(await until(() => A2.evaluate((ks) => ks.every((k) => !!(window.LL.hhPendingLinks || {})[k]), [keyL2, keyTL]), 20000)),
+    await A2.evaluate(() => Object.keys(window.LL.hhPendingLinks || {})));
+  ok('Family & sharing opens', await familyOpen(A2));
   const sa = await realTap(A2, rowSel('ll-reshare-link', keyL2));
   ok('she taps Send again beside the new link', sa.found && sa.onTop, sa);
   await sleep(400);
@@ -396,6 +436,7 @@ const newTok = () => { const A = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST
   await sleep(400);
   const cL = await lastCopy(A2);
   ok('it copies the older link, whole', cL.indexOf('/app/?join=' + TL) >= 0, cL.slice(0, 120));
+  if (SNAP_LAG_MS) await A2.evaluate(() => { window.__snapLagMs = 0; });   // the rest of the run hears on time
   ok('the buttons carry no token of a new link (the page holds the row id)', !(await A2.evaluate((t) => document.getElementById('llModalOv').innerHTML.indexOf(t) >= 0, l2.token)) || OLD_MODE);
   const cc = await realTap(A2, rowSel('ll-cancel-link', keyL2));
   ok('she taps Cancel beside the new link', cc.found && cc.onTop, cc);

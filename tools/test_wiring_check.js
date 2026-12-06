@@ -12,7 +12,9 @@
  * one-line reason. A reason that says another file runs it ("ranBy") is checked, not trusted.
  *
  * What counts as a test (CANDIDATES): test/*.js (every top-level file there is a runnable suite), and
- * tools/*_check.js, tools/*_gate.js, tools/*_test.js.
+ * tools/*_check.js, tools/*_gate.js, tools/*_test.js, and the Mac-only native shapes: tools/*_check.sh,
+ * tools/*_smoke.sh, native-ios/Tests/*Tests.swift and the Kotlin widget tests
+ * native-android/app/src/test/java/com/littlecubby/app/widget/*Test.kt (each excused with ranBy the script that runs it).
  *
  * What counts as wired: the path appears as a string literal in a gates.js command ('tools/x_check.js',
  * 'test/x.test.js') or as an emulator command ('node x.test.js', run from test/). Comments are stripped
@@ -39,15 +41,19 @@ const ALLOW = {
   'tools/android_parity_check.js': { reason: 'red by design until the Android wrapper lands (6 of 13 fail, 31 Aug plan): "wire it in on the day it first passes"',
     ranBy: 'OPERATIONS.md' },
   'tools/push_send_test.js': { reason: 'sends a REAL push to every registered phone with the service account; manual, never automatic' },
+  'tools/ios_launch_smoke.sh': { reason: 'needs Xcode and an iOS simulator, which CI and the tree runner do not have; the build stops on red before archiving',
+    ranBy: 'tools/cap_ios_build.sh' },
   'tools/noteshome_test.js': { reason: 'RED for a real reason (quote of the day 14px = its heading since 552f36fb\'s type scale); a product fix, not this lane\'s. Watched nightly until it passes, then move it into gates.js',
     ranBy: 'tools/nightly.sh' },
 };
 
-const CANDIDATE_RES = [/^test\/[^/]+\.js$/, /^tools\/[^/]+_check\.js$/, /^tools\/[^/]+_gate\.js$/, /^tools\/[^/]+_test\.js$/];
+const CANDIDATE_RES = [/^test\/[^/]+\.js$/, /^tools\/[^/]+_check\.js$/, /^tools\/[^/]+_gate\.js$/, /^tools\/[^/]+_test\.js$/,
+  /^tools\/[^/]+_(check|smoke)\.sh$/, /^native-ios\/Tests\/[^/]+Tests\.swift$/,   // Mac-only native gates and tests (widgets plans 3, 6)
+  /^native-android\/app\/src\/test\/java\/com\/littlecubby\/app\/widget\/[^/]+Test\.kt$/];
 
 function listCandidates(root) {
   const out = [];
-  for (const dir of ['test', 'tools']) {
+  for (const dir of ['test', 'tools', 'native-ios/Tests', 'native-android/app/src/test/java/com/littlecubby/app/widget']) {
     let names = [];
     try { names = fs.readdirSync(path.join(root, dir)); } catch (e) { names = []; }
     for (const n of names) {
@@ -162,6 +168,24 @@ function selfTest() {
   gates("{ name: 'a', cmd: ['node', 'tools/a_check.js', 'url'] },\n{ name: 'b', cmd: ['node', 'test/b.test.js'] },\n{ name: 'c', emu: 'node c.test.js' },\n{ name: 'd', cmd: ['node', 'test/deleted.test.js'] },");
   f = check(t, { 'test/new-incident.test.js': { reason: 'one-off probe kept for the postmortem' }, 'tools/ghost_check.js': { reason: 'run from the runbook by hand' } }, false);
   ok('gates.js naming a file that does not exist is caught', f.length === 1 && /gates\.js runs test\/deleted\.test\.js, which does not exist/.test(f[0]), f);
+
+  /* Mac-only native tests (widgets plan 3 Task 1, plan 6 Task 4): shell gates, XCTest files and Kotlin widget tests are
+     candidates too, so each must be wired or excused with a ranBy that names it. */
+  gates("{ name: 'a', cmd: ['node', 'tools/a_check.js', 'url'] },\n{ name: 'b', cmd: ['node', 'test/b.test.js'] },\n{ name: 'c', emu: 'node c.test.js' },");
+  const base = { 'test/new-incident.test.js': { reason: 'one-off probe kept for the postmortem' }, 'tools/ghost_check.js': { reason: 'run from the runbook by hand' } };
+  const KT = 'native-android/app/src/test/java/com/littlecubby/app/widget';
+  fs.mkdirSync(path.join(t, 'native-ios', 'Tests'), { recursive: true }); fs.mkdirSync(path.join(t, KT), { recursive: true });
+  w('tools/ios_x_check.sh', ''); w('native-ios/Tests/FooTests.swift', ''); w('native-ios/Tests/Helper.swift', ''); w(KT + '/FooTest.kt', '');
+  f = check(t, base, false);
+  ok('an unexcused Mac-only shell gate is caught by name', f.some((x) => /tools\/ios_x_check\.sh is run by nothing/.test(x)), f);
+  ok('an unexcused XCTest file is caught by name', f.some((x) => /native-ios\/Tests\/FooTests\.swift is run by nothing/.test(x)), f);
+  ok('an unexcused Kotlin widget test is caught by name', f.some((x) => /widget\/FooTest\.kt is run by nothing/.test(x)), f);
+  ok('a Swift helper that is not *Tests.swift is not a candidate', !f.some((x) => /Helper\.swift/.test(x)), f);
+  w('tools/runner.sh', 'bash tools/ios_x_check.sh  # runs FooTests.swift and FooTest.kt\n');
+  f = check(t, Object.assign({}, base, { 'tools/ios_x_check.sh': { reason: 'needs Xcode and a simulator', ranBy: 'tools/runner.sh' },
+    'native-ios/Tests/FooTests.swift': { reason: 'XCTest, needs a simulator', ranBy: 'tools/runner.sh' },
+    [KT + '/FooTest.kt']: { reason: 'JVM unit test, needs the Android SDK', ranBy: 'tools/runner.sh' } }), false);
+  ok('all three are green once excused by a ranBy that names them', f.length === 0, f);
 
   /* And the real ALLOW list against the real tree: every ranBy here is a claim about another file. */
   ok('stripComments keeps a URL inside a string', stripComments("const u = 'https://a.b/c'; // gone\n").indexOf('https://a.b/c') >= 0);

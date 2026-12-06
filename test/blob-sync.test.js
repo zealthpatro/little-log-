@@ -41,6 +41,11 @@
  *           treated like a rejected write: one toast, a retry with backoff, the baseline untouched
  *        3b the medicine with no babyId never produces undefined, so her saves land
  *
+ *   Task 8 (widgets plan 1) LL.LIVE FOLLOWS THE SERVER: true with a server copy, false with the network off and
+ *      liveAt unchanged, true again and later once it is back; an OS offline/online blip with no snapshot between
+ *      says false then true at once; an entry from the other phone alone moves liveAt (the events listener's stamp).
+ *      Signed out by the SDK alone, the glass forgets the family (an export armed just before may not land).
+ *
  * Harness: test/circle-manage.test.js's. ?authemu runs the real Auth SDK against the Auth emulator, so
  * every write carries a real token and the Firestore emulator enforces firestore.rules.
  *
@@ -174,7 +179,20 @@ async function until(fn, ms) {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(),
     args: ['--no-sandbox', '--disable-gpu', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
   const errs = [], warns = [];
+  /* Every page's errors in one list, in order: uncaught page errors AND console errors (Firestore reports an internal
+     assertion on the console as well as by throwing). A wipe or sign-out step reads its own slice of it. */
+  const pageErrs = [];
   const offHostAnswered = [];
+  /* A Firestore internal assertion, or any "Firestore (x.y.z)" error, during a wipe or sign-out step. On 28 Nov four
+     "INTERNAL ASSERTION FAILED" lines appeared in a run of a mutated tree; the end-of-run line alone cannot say which
+     step they came from. BLOB_SYNC_STAGE_FS_ASSERT=1 throws one in-page during the SDK sign-out, so the step line
+     below can be watched going red. */
+  const FS_ASSERT = /INTERNAL ASSERTION FAILED|FIRESTORE \(/i;
+  const STAGE_FS_ASSERT = process.env.BLOB_SYNC_STAGE_FS_ASSERT === '1';
+  const noFsAssertSince = (step, from) => {
+    const hit = pageErrs.slice(from).filter((m) => FS_ASSERT.test(m));
+    return ok(step + ': no Firestore assertion', hit.length === 0, hit.slice(0, 4));
+  };
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
   const makeAccount = async (email) => {
     const r = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`,
@@ -214,8 +232,11 @@ async function until(fn, ms) {
   const person = async (email, query) => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => errs.push(email + ': ' + e.message));
-    page.on('console', (m) => { if (m.type() === 'warn' || m.type() === 'warning' || m.type() === 'error') warns.push(email.split('@')[0] + ': ' + m.text().slice(0, 200)); });
+    page.on('pageerror', (e) => { errs.push(email + ': ' + e.message); pageErrs.push(email + ' pageerror: ' + e.message); });
+    page.on('console', (m) => {
+      if (m.type() === 'warn' || m.type() === 'warning' || m.type() === 'error') warns.push(email.split('@')[0] + ': ' + m.text().slice(0, 200));
+      if (m.type() === 'error') pageErrs.push(email + ' console.error: ' + m.text().slice(0, 400));
+    });
     page.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await page.evaluateOnNewDocument(PROBES);
@@ -329,6 +350,43 @@ async function until(fn, ms) {
     return window.LL.db.doc('households/' + window.LL.householdId).update({ ['memberInfo.' + uid + '.name']: 'Nina', ['memberInfo.' + uid + '.setupDone']: true });
   });
   ok('both phones see the baby', !!(await until(async () => (await N.evaluate(() => (state.babies || []).length)) === 1 && (await O.evaluate(() => (state.babies || []).length)) === 1, 10000)));
+  /* Plan 1 Task 8: the widget's freshness flags follow the server, not the cache. */
+  console.log('\nLL.live follows the server');
+  const liveOf = (page) => page.evaluate(() => ({ live: window.LL.live, liveAt: window.LL.liveAt, booted: window.LL.hhBooted, now: Date.now() }));
+  await until(async () => (await liveOf(O)).live === true, 10000);
+  const l1 = await liveOf(O);
+  ok('after sign-in: LL.live is true and LL.liveAt is within 10 s', l1.live === true && typeof l1.liveAt === 'number' && l1.now - l1.liveAt >= 0 && l1.now - l1.liveAt < 10000, l1);
+  ok('after sign-in: LL.hhBooted counts the household boot', typeof l1.booted === 'number' && l1.booted >= 1, l1);
+  /* liveAt is read once the network is off: a server copy that lands between l1 and the switch is a real arrival
+     (it flaked this line under load, 28 Nov), and after the switch nothing from the server can move it. */
+  const offAt = await O.evaluate(async () => { await window.LL.db.disableNetwork(); return window.LL.liveAt; });
+  await until(async () => (await liveOf(O)).live === false, 10000);
+  const l2 = await liveOf(O);
+  ok('network off: LL.live is false and LL.liveAt is unchanged', l2.live === false && offAt >= l1.liveAt && l2.liveAt === offAt, { l1, offAt, l2 });
+  await sleep(200);
+  await O.evaluate(() => window.LL.db.enableNetwork());
+  await until(async () => (await liveOf(O)).live === true, 15000);
+  const l3 = await liveOf(O);
+  ok('network back: LL.live is true again and LL.liveAt is later', l3.live === true && l3.liveAt > l2.liveAt, { l2, l3 });
+  /* An OS blip: 'offline' then 'online' on the window, with no household snapshot in between. Live comes back from
+     the last snapshot the household listener saw (a server one), not from waiting for the next one. */
+  await O.evaluate(() => window.dispatchEvent(new Event('offline')));
+  const l4 = await liveOf(O);
+  ok('an OS offline event: LL.live is false at once', l4.live === false, l4);
+  await O.evaluate(() => window.dispatchEvent(new Event('online')));
+  const l5 = await liveOf(O);
+  ok('online again with no snapshot in between: LL.live is true at once', l5.live === true, { l4, l5 });
+  /* An entry from the other phone changes no household field: the events listener alone moves LL.liveAt. */
+  await until(async () => (await liveOf(O)).live === true, 10000);
+  await sleep(300);
+  const nUid = await N.evaluate(() => window.LL.auth.currentUser.uid);
+  const l6 = await liveOf(O);
+  const evLive = { id: 'evLive1', type: 'diaper', kind: 'wet', time: Date.now(), babyId: 'bpip', authorId: nUid };
+  const evr = await fetch(FS_DOCS + 'households/' + hid + '/events/evLive1', { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: toValue(evLive).mapValue.fields }) });
+  const evSeen = await until(async () => O.evaluate(() => (state.events || []).some((e) => String(e.id) === 'evLive1')), 10000);
+  const l7 = await liveOf(O);
+  ok('an entry from the other phone, no household change: LL.liveAt moves', evr.status === 200 && !!evSeen && l7.liveAt > l6.liveAt, { status: evr.status, evSeen: !!evSeen, l6, l7 });
+
   await N.evaluate(() => { state.activeBabyId = 'bpip'; });
   await sleep(3500); // the bear claims (2 s after a snapshot) settle before any timing-sensitive case
   await watch(O); await watch(N);
@@ -713,6 +771,51 @@ async function until(fn, ms) {
   const xDoc5 = await adminGet('households/' + hid + '/pregnancy/' + xUid);
   ok('her due date and blood pressure still exist somewhere (the shared copy, or a journey doc)', (!!kept5.pregnancy && kept5.pregnancy.dueDate === due5 && JSON.stringify(kept5.pregnancy).includes('"sys":118'))
     || (!!xDoc5 && xDoc5.data && xDoc5.data.dueDate === due5) || (!!oDoc5 && oDoc5.data && oDoc5.data.dueDate === due5), { app: Object.keys(kept5), xDoc5, oDoc5 });
+
+  /* ================================================================================================
+     Plan 1 Task 8 (CEO privacy fix): a session that ends WITHOUT LL.signOut (a refused token, an account disabled or
+     deleted elsewhere, another tab) reaches onAuthStateChanged with no user. The glass must forget the family there
+     too: clear, then a signedOut snapshot, and nothing after that carries her family. Real Auth SDK, real household;
+     the native plugin is the only stand-in (window.cubbyWidget, read at call time by the export and the wipe). */
+  console.log('\nsigned out by auth alone, not LL.signOut: the widget forgets the family');
+  await O.evaluate(() => {
+    const Z = window.__wz = [];
+    window.__cubbyWidgetBinary = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'activity', 'measure', 'milestone'] };
+    window.cubbyWidget = {
+      versions: () => Promise.resolve(window.__cubbyWidgetBinary), hasWidgets: () => Promise.resolve(false),
+      setSnapshot: (j) => { Z.push({ op: 'set', json: String(j) }); return Promise.resolve(null); },
+      clear: () => { Z.push({ op: 'clear' }); return Promise.resolve(false); },
+    };
+    render();
+  });
+  const FAMILY = /Pip|Olive|Nina|Auntie|bpip/;
+  const glassHad = await until(() => O.evaluate(() => (window.__wz || []).some((x) => x.op === 'set' && /Pip/.test(x.json))), 8000);
+  ok('(before: the glass carries Pip, so there is a family to forget)', !!glassHad, await O.evaluate(() => (window.__wz || []).map((x) => x.op)));
+  /* An export is armed just before the sign-out (render), so a late write has its chance: if the wipe let that
+     pending export land, the row below sees an actual write carrying her family, not only an empty log (B3). */
+  const fsAtSignOut = pageErrs.length;
+  await O.evaluate((stage) => {
+    window.__wz.length = 0; render();
+    if (stage) setTimeout(() => { throw new Error('FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state'); }, 50); // staged (test-only flag)
+    return window.LL.auth.signOut();   // the SDK's own, not LL.signOut
+  }, STAGE_FS_ASSERT);
+  if (STAGE_FS_ASSERT) console.log('  ..   staged: a Firestore internal assertion is thrown in-page during the SDK sign-out');
+  await until(() => O.evaluate(() => !window.LL.auth.currentUser && (window.__wz || []).length > 0), 8000);
+  await sleep(1200);
+  noFsAssertSince('the SDK sign-out (B3), on either phone', fsAtSignOut);
+  const fsAtWipe = pageErrs.length;
+  await O.evaluate(() => { try { render(); } catch (e) {} });
+  await sleep(900);
+  noFsAssertSince('the auth-null wipe and the render after it, on either phone', fsAtWipe);
+  ok('the Firestore matcher finds an internal assertion when there is one', FS_ASSERT.test('olive pageerror: FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state')
+    && FS_ASSERT.test('nina console.error: @firebase/firestore: Firestore (10.12.2): INTERNAL ASSERTION FAILED: Unexpected state (ID: ca9)') && !FS_ASSERT.test('olive console.error: Failed to load resource'));
+  const wz = await O.evaluate(() => (window.__wz || []).map((x) => ({ op: x.op, json: x.json || '' })));
+  const wzState = (x) => { try { return JSON.parse(x.json).state; } catch (e) { return null; } };
+  const wzClear = wz.findIndex((x) => x.op === 'clear');
+  const wzOut = wz.findIndex((x, i) => i > wzClear && x.op === 'set' && wzState(x) === 'signedOut');
+  ok('auth null without LL.signOut: clear, then a signedOut snapshot', wzClear === 0 && wzOut > wzClear, wz.map((x) => x.op + (x.json ? ':' + wzState(x) : '')));
+  ok('and no write after the sign-out carries her family', wz.length > 0 && !wz.some((x) => x.op === 'set' && FAMILY.test(x.json)), wz.map((x) => x.op + (x.json ? ':' + wzState(x) : '')));
+  ok('the matcher finds her family when it is there', FAMILY.test('{"babies":[{"id":"bpip","name":"Pip"}]}'));
 
   /* ================================================================================================ */
   ok('no page errors on either phone', errs.length === 0, errs.slice(0, 4));

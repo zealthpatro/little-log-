@@ -33,6 +33,12 @@ the Android splash drawables get the same face at each density and orientation.
 
 Usage: python3 tools/gen_splash.py                 write into ios/ (and android/) of this tree
        python3 tools/gen_splash.py --out DIR       write the same tree under DIR instead
+       python3 tools/gen_splash.py --web           also write app/splash-face.webp, the web splash's art
+
+THE WEB SPLASH (app/index.html #cubbySplash) is the same face, so the native splash can hand over to it
+invisibly: the face's long side is FACE_FRAC of the longer screen side (aspect fill of a square canvas)
+and its centre sits CENTRE_Y down that square, the same numbers compose() uses. Change them here and the
+CSS in app/index.html (--sp-face, --sp-y) together; tools/splash_check.js compares the two.
 """
 import argparse
 import os
@@ -58,6 +64,14 @@ CANVAS = 2732
 CREAM = (0xF7, 0xF2, 0xE8)
 FACE_FRAC = 0.22      # face long side as a fraction of the canvas's short side
 CENTRE_Y = 0.46       # optical centre, slightly above geometric
+WEB_LONG = 640        # the web splash art's long side in px: 0.22 x a 956pt screen at 3x, rounded up
+
+
+def face_box(alpha, pad=8):
+    """The face's bounding box on the master, padded: the native splash and the web art share it."""
+    ys, xs = np.nonzero(alpha > 0)
+    n = alpha.shape[0]
+    return (max(0, xs.min() - pad), max(0, ys.min() - pad), min(n, xs.max() + 1 + pad), min(n, ys.max() + 1 + pad))
 
 
 def cut_face():
@@ -67,11 +81,7 @@ def cut_face():
     master = brand.load_master()
     p = brand.analyse(master)
     print('  bear mask: %.1f%% of the master' % (100 * p['frac']))
-    ys, xs = np.nonzero(p['alpha'] > 0)
-    n = master.size[0]
-    pad = 8
-    box = (max(0, xs.min() - pad), max(0, ys.min() - pad), min(n, xs.max() + 1 + pad), min(n, ys.max() + 1 + pad))
-    out = brand.on_ground(master, CREAM).crop(box)
+    out = brand.on_ground(master, CREAM).crop(face_box(p['alpha']))
     print('  face bbox: %dx%d' % out.size)
     return out
 
@@ -88,9 +98,28 @@ def compose(face, w, h):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', help='write under this folder instead of the tree')
+    ap.add_argument('--web', action='store_true', help='also write app/splash-face.webp')
     a = ap.parse_args()
     base = a.out or ROOT
     face = cut_face()
+
+    if a.web:
+        # The sprite (the bear un-mixed from its wash, with its own soft matte), not the cream crop: lossy
+        # WebP stores colour as YUV, which moved flat cream by 2 levels and drew a faint box on the page's
+        # exact #F7F2E8. With alpha the page's own cream is the ground, and the face also sits cleanly on
+        # the night background. Specks are dropped the same way on_ground() drops them.
+        master = brand.load_master()
+        p = brand.analyse(master)
+        sprite = np.asarray(p['sprite']).copy()
+        flat = np.asarray(brand.on_ground(master, CREAM)).astype(np.int16)
+        cream = np.array(CREAM, np.int16)
+        sprite[(np.abs(flat - cream).max(2) <= 1) & (p['alpha'] < 0.98), 3] = 0
+        sp = Image.fromarray(sprite, 'RGBA').crop(face_box(p['alpha']))  # the native crop, so the sizes agree
+        scale = WEB_LONG / max(sp.size)
+        w = sp.resize((round(sp.width * scale), round(sp.height * scale)), Image.LANCZOS)
+        dest = os.path.join(ROOT, 'app', 'splash-face.webp')
+        w.save(dest, 'WEBP', quality=80, alpha_quality=90, method=6)
+        print('  wrote %s  (%dx%d RGBA, %d bytes; native face crop was %dx%d)' % (dest, w.width, w.height, os.path.getsize(dest), face.width, face.height))
 
     ios = compose(face, CANVAS, CANVAS)
     if a.out or os.path.isdir(os.path.join(ROOT, 'ios')):
