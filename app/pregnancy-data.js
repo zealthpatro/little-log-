@@ -69,6 +69,106 @@ window.PREG = (function () {
   };
   function sizeArt(s) { var k = SIZE_ART[(s || '').toLowerCase()]; return k ? '/app/fruit-art/' + k + '.webp' : ''; }
 
+  /* What's developing and how she might be feeling, weeks 4 to 41 (founder, 28-29 Nov 2026). Only what
+     the source says (docs/HEALTH-COPY-RULES.md): every line is [text, source key], and detailSource()
+     turns the key into the NHS page it came from. The lines name no one, so the carrier and her partner
+     read the same words; only the heading changes. The words are locked: tools/week_detail_check.js
+     holds their sha256 against docs/text-locks.json, so an edit is always deliberate. */
+  var NHS_WEEK = 'https://www.nhs.uk/best-start-in-life/pregnancy/week-by-week-guide-to-pregnancy/';
+  function detailSource(key) {
+    var m = /^nhs-week-(\d+)$/.exec(key || '');
+    if (m) { var n = +m[1]; return NHS_WEEK + (n <= 12 ? '1st' : n <= 27 ? '2nd' : '3rd') + '-trimester/week-' + n + '/'; }
+    if (key === 'nhs-anaemia') return 'https://www.nhs.uk/conditions/iron-deficiency-anaemia/';
+    return '';
+  }
+  var DETAIL = {
+    4: { dev: [['About 2mm long, inside a fluid-filled sac.', 'nhs-week-4'], ['The outer layer of cells will become the placenta, which brings oxygen and nutrients.', 'nhs-week-4']],
+         feel: [['There may be no symptoms yet.', 'nhs-week-4'], ['A missed period, tiredness, sore breasts and needing to pee more are common early signs.', 'nhs-week-4'], ['Sickness can come at any time of day, not just mornings.', 'nhs-week-4']] },
+    5: { dev: [['About 2mm long.', 'nhs-week-5'], ['The brain and spinal cord are starting to take shape.', 'nhs-week-5'], ['The heart is forming and may beat for the first time around now.', 'nhs-week-5']],
+         feel: [['Extreme tiredness is common in the first trimester.', 'nhs-week-5'], ['Light bleeding can happen early on. Any bleeding is worth checking with a doctor.', 'nhs-week-5'], ['Around 1 in 5 feel anxious or stressed in pregnancy.', 'nhs-week-5']] },
+    6: { dev: [['About 6mm long.', 'nhs-week-6'], ['Arms and legs are starting as small buds.', 'nhs-week-6'], ['The liver, brain, muscles and bones are developing.', 'nhs-week-6']],
+         feel: [['Sickness is often worse on waking but can come at any time.', 'nhs-week-6'], ['Tiredness, a metallic taste, sore breasts, headaches and mood swings are common.', 'nhs-week-6'], ['If food won\'t stay down, talk to a midwife or doctor.', 'nhs-week-6']] },
+    7: { dev: [['About 10mm long, head to bottom.', 'nhs-week-7'], ['The brain is growing faster than the rest of the body.', 'nhs-week-7'], ['Eyelids are beginning to grow.', 'nhs-week-7']],
+         feel: [['Blood volume rises by up to 50% over pregnancy, which can bring extra thirst.', 'nhs-week-7'], ['Bloating, headaches and cramping are common.', 'nhs-week-7'], ['Itching all over is worth mentioning to a midwife or doctor.', 'nhs-week-7']] },
+    8: { dev: [['About 16mm long.', 'nhs-week-8'], ['The arms are now longer than the legs.', 'nhs-week-8'], ['Around now the embryo becomes a foetus.', 'nhs-week-8']],
+         feel: [['The growing womb can press on the bladder, so more trips to pee.', 'nhs-week-8'], ['Tiredness, sickness, mood swings and bloating are common.', 'nhs-week-8']] },
+    9: { dev: [['About 22mm long, head to bottom.', 'nhs-week-9'], ['The face is taking shape, with eyelids, a small mouth and a tongue with taste buds.', 'nhs-week-9'], ['Bones are starting to form.', 'nhs-week-9']],
+         feel: [['The pregnancy hormone hCG peaks around now.', 'nhs-week-9'], ['Tiredness and sickness are common, and many start to feel a little better week by week from here.', 'nhs-week-9']] },
+    10: { dev: [['About 30mm long.', 'nhs-week-10'], ['Jerky movements can be seen on a scan.', 'nhs-week-10'], ['The heart beats about three times as fast as an adult\'s.', 'nhs-week-10']],
+         feel: [['Indigestion, heartburn, bloating and burping are common.', 'nhs-week-10'], ['Coffee or rich, spicy or fatty food can make them worse.', 'nhs-week-10']] },
+    11: { dev: [['About 41mm long, head to bottom.', 'nhs-week-11'], ['Fingers and toes are separating, and tiny nails are forming.', 'nhs-week-11'], ['Kicking has begun, though it can\'t be felt for several weeks yet.', 'nhs-week-11']],
+         feel: [['Stretching muscles and ligaments can cause pains around the tummy. Severe pain needs a midwife or doctor as soon as possible.', 'nhs-week-11'], ['Feeling hot, sweaty or dizzy is common as blood volume rises.', 'nhs-week-11']] },
+    12: { dev: [['About 5.4cm long, head to bottom.', 'nhs-week-12'], ['The skeleton is hardening into bone.', 'nhs-week-12'], ['The sex organs have formed, though most scans can\'t tell the sex yet.', 'nhs-week-12']],
+         feel: [['Sickness may be easing and hunger growing.', 'nhs-week-12'], ['Tummy aches, heartburn and dizziness are common.', 'nhs-week-12']] },
+    13: { dev: [['About 7.4cm long.', 'nhs-week-13'], ['Movements are becoming more deliberate.', 'nhs-week-13'], ['Some babies suck their thumb, which builds the sucking reflex.', 'nhs-week-13']],
+         feel: [['A small bump may show, and needing to pee often should ease.', 'nhs-week-13'], ['Swollen or bleeding gums, nosebleeds, headaches and leg cramps are common.', 'nhs-week-13']] },
+    14: { dev: [['About 8.5cm long, head to bottom.', 'nhs-week-14'], ['The head is becoming rounder.', 'nhs-week-14'], ['A midwife may hear the heartbeat with a handheld monitor.', 'nhs-week-14']],
+         feel: [['Appetite may come back as tiredness and sickness ease.', 'nhs-week-14'], ['Pains at the sides of the bump, headaches and nosebleeds are common.', 'nhs-week-14']] },
+    15: { dev: [['About 10.1cm long, head to bottom.', 'nhs-week-15'], ['Soft body hair (lanugo) is growing, and eyebrows and eyelashes are starting.', 'nhs-week-15'], ['Hearing is starting.', 'nhs-week-15']],
+         feel: [['More vaginal discharge is common. If it changes colour, smells, or causes pain or itching, see a midwife or doctor.', 'nhs-week-15'], ['Itching that gets worse, especially at night, is worth telling a midwife or doctor.', 'nhs-week-15']] },
+    16: { dev: [['About 11.6cm long, head to bottom.', 'nhs-week-16'], ['Starting to pull faces, and fists can form.', 'nhs-week-16'], ['Arms and legs are moving.', 'nhs-week-16']],
+         feel: [['Bloating, constipation and pains at the sides of the bump are common.', 'nhs-week-16'], ['A check around now includes blood pressure and a urine test.', 'nhs-week-16']] },
+    17: { dev: [['About 12cm long, head to bottom.', 'nhs-week-17'], ['The eyes can move behind closed lids, and loud noises bring a reaction.', 'nhs-week-17'], ['Fingerprints are forming.', 'nhs-week-17']],
+         feel: [['First movements are often felt between 18 and 24 weeks, like bubbling or fluttering.', 'nhs-week-17'], ['Stretch marks are common, affecting up to 8 in 10.', 'nhs-week-17']] },
+    18: { dev: [['About 14.2cm long, head to bottom.', 'nhs-week-18'], ['Hearing, swallowing and sucking reflexes are developing.', 'nhs-week-18']],
+         feel: [['Lower blood pressure can bring dizziness when standing up quickly.', 'nhs-week-18'], ['A dark line down the tummy is normal and usually fades after birth.', 'nhs-week-18']] },
+    19: { dev: [['About 15.3cm long, head to bottom.', 'nhs-week-19'], ['Adult teeth are forming behind the first set.', 'nhs-week-19'], ['Putting on weight.', 'nhs-week-19']],
+         feel: [['The hormone relaxin loosens ligaments, so some exercise may feel uncomfortable.', 'nhs-week-19'], ['Tiredness, sleep problems and pelvic pain are common.', 'nhs-week-19']] },
+    20: { dev: [['About 25.6cm long, now measured head to heel.', 'nhs-week-20'], ['A white, greasy coating called vernix covers the skin.', 'nhs-week-20'], ['More active, and may suck a thumb.', 'nhs-week-20']],
+         feel: [['Halfway there.', 'nhs-week-20'], ['Leg cramps at night are common.', 'nhs-week-20']] },
+    21: { dev: [['About 26.7cm long, head to heel.', 'nhs-week-21'], ['Now heavier than the placenta.', 'nhs-week-21'], ['Can hear noises and voices from outside.', 'nhs-week-21']],
+         feel: [['Feeling unsteady is common as the bump grows and joints loosen.', 'nhs-week-21'], ['Backache, piles and leg cramps are common.', 'nhs-week-21']] },
+    22: { dev: [['About 27.8cm long, head to heel.', 'nhs-week-22'], ['The lungs are developing, and breathing is being practised.', 'nhs-week-22'], ['Taste buds are developing.', 'nhs-week-22']],
+         feel: [['Stretch marks on the tummy, thighs or breasts are common.', 'nhs-week-22'], ['Severe pain or any bleeding: call a midwife or doctor straight away.', 'nhs-week-22']] },
+    23: { dev: [['About 28.9cm long, head to heel.', 'nhs-week-23'], ['Settling into patterns of sleeping and waking.', 'nhs-week-23'], ['Kicks will become easier to feel over the next few weeks.', 'nhs-week-23']],
+         feel: [['Rib pain and breathlessness are common as the ribcage expands.', 'nhs-week-23'], ['Breasts may start to leak colostrum.', 'nhs-week-23'], ['If kicks slow down, talk to a midwife.', 'nhs-week-23']] },
+    24: { dev: [['About 30cm long, head to heel.', 'nhs-week-24'], ['Body proportions are like a newborn\'s, just smaller.', 'nhs-week-24']],
+         feel: [['Feeling very hungry is common.', 'nhs-week-24'], ['Aches around the ribs, back and tummy come from loosening ligaments and a growing baby.', 'nhs-week-24']] },
+    25: { dev: [['About 34.6cm long, head to heel.', 'nhs-week-25'], ['Very active, and hiccups may be felt.', 'nhs-week-25'], ['Loud noises can bring a jump or a kick.', 'nhs-week-25']],
+         feel: [['A puffy face, hands or feet are common. Mention swelling to a midwife or doctor, who will check blood pressure.', 'nhs-week-25'], ['A severe headache, vision problems or pain below the ribs: call a midwife or doctor straight away.', 'nhs-week-25']] },
+    26: { dev: [['About 35.6cm long, head to heel.', 'nhs-week-26'], ['The eyes open for the first time, and blinking is being learned.', 'nhs-week-26']],
+         feel: [['More tiredness, and feeling clumsy as balance shifts.', 'nhs-week-26'], ['Leg cramps, especially at night.', 'nhs-week-26'], ['If movements slow down or stop, contact the midwife or maternity unit straight away.', 'nhs-week-26']] },
+    27: { dev: [['About 36.6cm long, head to heel.', 'nhs-week-27'], ['Getting plumper as fat fills out the skin.', 'nhs-week-27'], ['Organs are maturing for life outside the womb.', 'nhs-week-27']],
+         feel: [['Bloating, constipation and snoring are common.', 'nhs-week-27'], ['From 28 weeks, going to sleep on the side is safer for the baby than on the back.', 'nhs-week-27']] },
+    28: { dev: [['About 37.6cm long, head to heel.', 'nhs-week-28'], ['The heart beats around 140 times a minute.', 'nhs-week-28'], ['The heartbeat can be heard through a stethoscope.', 'nhs-week-28']],
+         feel: [['Heartburn, back strain and swollen ankles, feet or face are common.', 'nhs-week-28'], ['Swelling is worth checking with a midwife, in case of pre-eclampsia, even when feeling well.', 'nhs-week-28']] },
+    29: { dev: [['About 38.6cm long, head to heel.', 'nhs-week-29'], ['Fully formed now, with organs maturing and fat building up.', 'nhs-week-29'], ['The vernix coating is starting to disappear.', 'nhs-week-29']],
+         feel: [['Breathlessness, leg cramps and more trips to the loo at night are common.', 'nhs-week-29'], ['If movements change or stop, contact the midwife or hospital.', 'nhs-week-29']] },
+    30: { dev: [['About 39.9cm long, head to heel.', 'nhs-week-30'], ['The eyes can now focus.', 'nhs-week-30']],
+         feel: [['Trouble sleeping and vivid dreams are common.', 'nhs-week-30'], ['Breathlessness on the stairs is common.', 'nhs-week-30']] },
+    31: { dev: [['About 41.1cm long, head to heel.', 'nhs-week-31'], ['Very active: moving, sucking fingers and turning.', 'nhs-week-31'], ['Starting to recognise voices from outside.', 'nhs-week-31']],
+         feel: [['Practice contractions (Braxton Hicks) may start: the bump tightens for 20 to 30 seconds, then relaxes.', 'nhs-week-31'], ['Painful or regular contractions can be early labour: contact a midwife or doctor.', 'nhs-week-31']] },
+    32: { dev: [['About 42.4cm long, head to heel.', 'nhs-week-32'], ['Likely lying head down by now.', 'nhs-week-32'], ['Adding about 1kg of fat over the next 4 weeks, to keep warm after birth.', 'nhs-week-32']],
+         feel: [['More tired than usual, and walking may feel harder.', 'nhs-week-32'], ['Report any change in movements to the midwife or hospital.', 'nhs-week-32']] },
+    33: { dev: [['About 43.7cm long, head to heel.', 'nhs-week-33'], ['The brain and nervous system are fully developed.', 'nhs-week-33'], ['The skull bones stay soft and separate until 12 to 18 months after birth.', 'nhs-week-33']],
+         feel: [['Painless practice contractions may start. Painful or regular ones: contact a midwife or hospital.', 'nhs-week-33'], ['A heavy feeling low in the pelvis is common.', 'nhs-week-33']] },
+    34: { dev: [['About 45cm long, head to heel.', 'nhs-week-34'], ['Curled up, with legs bent towards the chest.', 'nhs-week-34']],
+         feel: [['As the baby moves lower, breathlessness and heartburn may ease. Labour may still be weeks away.', 'nhs-week-34'], ['Needing to pee more and leaking colostrum are common.', 'nhs-week-34']] },
+    35: { dev: [['About 46.2cm long, head to heel.', 'nhs-week-35'], ['Getting chubbier, to keep warm after birth.', 'nhs-week-35'], ['Movements should stay as strong and regular as before.', 'nhs-week-35']],
+         feel: [['Sore ribs from kicks are common.', 'nhs-week-35'], ['Very bad pain under the ribs should be checked by a midwife or doctor.', 'nhs-week-35']] },
+    36: { dev: [['About 47.4cm long, head to heel.', 'nhs-week-36'], ['The lungs are probably mature enough to breathe without help.', 'nhs-week-36'], ['Can suck and digest milk.', 'nhs-week-36']],
+         feel: [['Small leaks of wee when laughing or coughing are common.', 'nhs-week-36'], ['This week\'s check looks at blood pressure, urine and the size of the bump.', 'nhs-week-36']] },
+    37: { dev: [['About 48.6cm long, head to heel.', 'nhs-week-37'], ['Full term now.', 'nhs-week-37'], ['About 95% of babies are head down.', 'nhs-week-37']],
+         feel: [['Heartburn may ease as the baby drops.', 'nhs-week-37'], ['More discharge, practice contractions and an urge to nest are common.', 'nhs-week-37']] },
+    38: { dev: [['About 49.8cm long, head to heel.', 'nhs-week-38'], ['Most of the fine body hair has gone.', 'nhs-week-38'], ['The first poo (meconium) is stored in the bowel.', 'nhs-week-38']],
+         feel: [['Feeling frustrated or bored is common.', 'nhs-week-38'], ['A walk outside is fine.', 'nhs-week-38']] },
+    39: { dev: [['About 50.7cm long, head to heel.', 'nhs-week-39'], ['A tougher outer layer of skin is forming.', 'nhs-week-39']],
+         feel: [['More discharge, back pain and pelvic pressure are common.', 'nhs-week-39'], ['Contractions about 60 seconds long, every 5 minutes: call the midwife or hospital.', 'nhs-week-39'], ['Bleeding, a headache that won\'t go, vision problems or a temperature above 37.5C need urgent advice.', 'nhs-week-39']] },
+    40: { dev: [['About 51.2cm long, head to heel.', 'nhs-week-40'], ['Space is tight, but movements should keep their usual pattern.', 'nhs-week-40'], ['Slower or stopped movements are a warning sign: contact the midwife straight away.', 'nhs-week-40']],
+         feel: [['Period-like feelings or a low backache can be early signs of labour.', 'nhs-week-40'], ['Practice contractions are common and shouldn\'t hurt.', 'nhs-week-40']] },
+    41: { dev: [['An average baby now weighs around 3 to 4kg.', 'nhs-week-41'], ['Overdue babies often have dry, peeling skin, which peels on its own.', 'nhs-week-41']],
+         feel: [['Feeling frustrated is very common.', 'nhs-week-41'], ['Up to a week past the due date is usually safe. After 41 weeks, the team will talk about induction.', 'nhs-week-41']] }
+  };
+  function detail(w) {
+    var x = DETAIL[w]; if (!x) return null;
+    var out = function (a) { return a.map(function (l) { return { t: l[0], src: l[1] }; }); };
+    return { dev: out(x.dev), feel: out(x.feel) };
+  }
+  // From week 5, where the NHS week page first raises cravings.
+  var CRAVINGS = { from: 5, t: 'Some people get food cravings and some don\'t. Craving things that aren\'t food, like soil or ice, can be a sign of low iron (pica), so tell a midwife or doctor.', src: ['nhs-week-5', 'nhs-anaemia'] };
+  // docs/HEALTH-COPY-RULES.md rule 5, word for word.
+  var CAUTION = 'In an emergency, call your local emergency number straight away. For anything else, please check with your own doctor before acting on health information, including what you read here. Information online can never replace a doctor who knows you.';
+
   // Antenatal appointment schedules. item: {week, title, note}
   var antenatal = {
     uk: {
@@ -399,5 +499,6 @@ window.PREG = (function () {
     }
   };
 
-  return { weeks: weeks, antenatal: antenatal, dangerSigns: dangerSigns, conditions: conditions, tri: tri, sizeArt: sizeArt };
+  return { weeks: weeks, antenatal: antenatal, dangerSigns: dangerSigns, conditions: conditions, tri: tri, sizeArt: sizeArt,
+    detail: detail, detailSource: detailSource, cravings: CRAVINGS, caution: CAUTION };
 })();
