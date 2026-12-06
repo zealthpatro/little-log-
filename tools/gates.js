@@ -132,6 +132,11 @@ const TREE = [
   /* The second component, the icon-title-subtitle row, held the same way; it also ratchets the
      hand-written .set-item rows that are left, so they can only move onto it. */
   { name: 'set-item',       cmd: ['node', 'tools/set_item_check.js', '--self-test'] },
+  /* The third, the card that asks her one thing (coach marks, the install card, the team's card from
+     config). Seen red on a5d014c8, the tree before it: 11 of 13 checks. Its calls come from tools/js_scan.js,
+     which lexes the scripts, and check 13 runs the real call sites. It ratchets the cards the modules
+     still write themselves and the other ask looks, so none can grow. */
+  { name: 'ask-card',       cmd: ['node', 'tools/ask_card_check.js', '--self-test'] },
   /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
      contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
   { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },
@@ -208,6 +213,10 @@ const TREE = [
   { name: 'wording',        cmd: ['node', 'tools/wording_check.js', 'url'] },
   { name: 'timer-banner',    cmd: ['node', 'tools/timer_banner_tap_check.js', 'url'] },
   { name: 'jaundice',        cmd: ['node', 'tools/jaundice_symptom_check.js', 'url'] },
+  /* The ask card, tapped for real: a coach mark's Got it and the install card's Not now remember what they
+     should, and Add to home screen reaches the guided install. The static ask-card gate holds the markup.
+     Seen red on a copy whose Got it, Not now and Add to home screen each carried the wrong action or value. */
+  { name: 'ask-card-taps',   cmd: ['node', 'tools/ask_card_taps_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },
