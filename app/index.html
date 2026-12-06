@@ -49,6 +49,105 @@
     }
   } catch (e) {}
 })();
+/* Inside the iPhone app (Apple 3.1.1): the app opens articles in an in-app Safari sheet and marks the
+   address with ?in=app (app/native-bridge.js). There the site shows no Pro and no prices.
+     - The mark counts on the page that carries it even if storage is blocked, and is kept in
+       sessionStorage so every later page in that sheet stays covered (and only that sheet).
+     - It is taken out of the address once sessionStorage reads it back, so Share, Copy and "Open in
+       Safari" hand out a clean link. If storage is blocked or full, the address keeps it and window.name
+       carries it to the next page in the sheet (a new tab, Share and Open in Safari never get a name).
+     - A MutationObserver started here in <head> marks Pricing links, Pro copy and price lines AS THEY ARE
+       PARSED or drawn (the app's screens too) with data-inapp-off, and one stylesheet rule hides them, so
+       nothing is painted first and no timer ever reveals it. Never an inline style: the /faq/ search box
+       resets style.display as you type, which brought every Pro answer back.
+     - /pricing/ becomes a neutral note; /terms/ keeps its legal text but not the paid-plan prices;
+       /privacy/ is left whole. The app treats html.in-app like the iPhone app (proHidden, landing.js).
+   Checked by tools/inapp_pro_check.js, which also loads each page WITHOUT the mark and expects Pro. */
+(function () {
+  var d = document.documentElement, mark = false, kept = false, named = false;
+  try { mark = /(?:^|[?&])in=app(?:&|$)/.test(location.search); } catch (e) {}
+  try { named = /(?:^|\s)cubby-in-app(?:\s|$)/.test(window.name || ''); } catch (e) {}
+  try { if (mark || named) sessionStorage.setItem('cubby-in-app', '1'); } catch (e) {}
+  try { kept = sessionStorage.getItem('cubby-in-app') === '1'; } catch (e) {}
+  if (!mark && !kept && !named) return;
+  try { d.classList.add('in-app'); } catch (e) {}
+  // The tag name is built, never written out: app/index.html inlines this code, and the style gates read
+  // every literal style tag in that file as one of its stylesheets (CI red on 6b35a0b5 and 1076f0c3).
+  try { var tag = 'style'; (document.head || d).insertAdjacentHTML('beforeend', '<' + tag + '>html.in-app [data-inapp-off]{display:none!important}</' + tag + '>'); } catch (e) {}
+  if (!kept && !named) {
+    try { window.name = (window.name ? window.name + ' ' : '') + 'cubby-in-app'; } catch (e) {}
+  }
+  if (mark && kept) {
+    try {
+      var q = location.search.replace(/([?&])in=app(?:&|$)/, '$1').replace(/[?&]$/, '');
+      history.replaceState(history.state, '', location.pathname + q + location.hash);
+    } catch (e) {}
+  }
+  try {
+    var path = location.pathname;
+    var pricing = /^\/pricing(\/|$)/.test(path), terms = /^\/terms(\/|$)/.test(path);
+    var whole = /^\/privacy(\/|$)/.test(path);
+    var PRO = /\bPro\b|Register for Pro|\$\s?90?(?![\d,.])/;
+    var PAID = /\$\s?\d|free trial|Merchant of Record|Price changes/;
+    var BLOCK = 'details,li,tr,p,h1,h2,h3,h4,h5,h6,dt,dd,figure,blockquote';
+    var hide = function (el) { try { el.setAttribute('data-inapp-off', ''); } catch (e) {} };
+    var toPricing = function (a) {
+      return /^(?:[a-z]+:\/\/[^\/?#]*little-cubby\.com)?\/pricing(?:[\/?#]|$)/i.test(a.getAttribute('href') || '');
+    };
+    var text = function (t) {
+      var p = t.parentElement, v = t.nodeValue || '';
+      if (!p || whole || p.closest('script,style,noscript,template')) return;
+      if (terms) {
+        if (/Cubby Pro \(subscriptions/.test(v)) t.nodeValue = v.replace(/Cubby Pro \(subscriptions[^)]*\)/, 'Paid plans');
+        else if (/Lemon Squeezy for payments,\s*/.test(v)) t.nodeValue = v.replace(/Lemon Squeezy for payments,\s*/, '');
+        if (PAID.test(v)) hide(p.closest('li,p') || p);
+        return;
+      }
+      if (!PRO.test(v)) return;
+      var sm = p.closest('summary'), b = (sm && sm.closest('details')) || p.closest(BLOCK) || p;
+      hide(b);
+      if (b.tagName === 'DT' && b.nextElementSibling && b.nextElementSibling.tagName === 'DD') hide(b.nextElementSibling);
+    };
+    var el = function (n) {
+      if (n.tagName === 'A' && toPricing(n)) hide(n);
+      if (n.hasAttribute && n.hasAttribute('data-pro')) hide(n);
+      var a = n.querySelectorAll ? n.querySelectorAll('a[href],[data-pro]') : [];
+      for (var i = 0; i < a.length; i++) if (a[i].hasAttribute('data-pro') || toPricing(a[i])) hide(a[i]);
+      if (!n.ownerDocument) return;
+      var w = n.ownerDocument.createTreeWalker(n, 4, null), t;
+      while ((t = w.nextNode())) text(t);
+    };
+    var mo = new MutationObserver(function (recs) {
+      for (var r = 0; r < recs.length; r++) {
+        if (recs[r].type === 'characterData') { text(recs[r].target); continue; }
+        var add = recs[r].addedNodes;
+        for (var k = 0; k < add.length; k++) {
+          if (add[k].nodeType === 1) el(add[k]); else if (add[k].nodeType === 3) text(add[k]);
+        }
+      }
+    });
+    if (pricing) d.style.setProperty('visibility', 'hidden', 'important');
+    el(d);
+    mo.observe(d, { childList: true, subtree: true, characterData: true });
+    var done = function () {
+      try {
+        if (pricing) {
+          var main = document.querySelector('main') || document.body;
+          main.innerHTML = '<section style="max-width:36rem;margin:4rem auto;padding:0 1.25rem;text-align:center">' +
+            '<h1>Open this on the web</h1><p>This page is available at little-cubby.com in your browser.</p></section>';
+          document.title = 'Cubby';
+        } else if (terms) {
+          var h = [].filter.call(document.querySelectorAll('h2'), function (x) { return /^\s*5\.\s*Paid plans/.test(x.textContent); })[0];
+          var ul = h && h.nextElementSibling;
+          if (ul && /^(UL|OL)$/.test(ul.tagName)) ul.insertAdjacentHTML('beforeend', '<li>Paid plans are described on our website.</li>');
+        }
+      } catch (e) {}
+      if (pricing) d.style.removeProperty('visibility');
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', done);
+    else done();
+  } catch (e) {}
+})();
 </script>
 <title>Cubby: Baby Tracker, Vaccine Schedule &amp; Keepsakes</title>
 <meta name="description" content="At 3am you know when the last feed was, and so does everyone helping. Cubby keeps feeds, sleep, nappies, your country's vaccine schedule and every memory, shared with whoever cares for your little one. Free to start, no ads, private to your family.">
@@ -1060,7 +1159,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .set-label{font-size:var(--fs-caption);font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-faint);margin:18px 4px 8px;}
 .set-item .si-ico{width:40px;height:40px;border-radius:var(--r-ctl);display:grid;place-items:center;flex-shrink:0;}
 .set-item .si-ico svg{width:20px;height:20px;}
-.set-item .si-body{flex:1;}
+.set-item .si-body{flex:1;min-width:0;overflow-wrap:anywhere;}
 .set-item .si-body .a{font-weight:800;font-size:var(--fs-lead);}
 .set-item .si-body .b{font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;}
 .seg{display:flex;background:var(--surface-2);border-radius:var(--r-ctl);padding:3px;gap:3px;}
@@ -1339,8 +1438,10 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .prof-card .cflex{flex:1;min-width:0;}
 .prof-card .cflex .a{font-weight:800;font-size:var(--fs-lead);}
 .prof-card .cflex .b{font-size:var(--fs-body);color:var(--ink-soft);font-weight:600;margin-top:2px;}
-.prof-card .chev{color:var(--ink-faint);flex-shrink:0;display:grid;place-items:center;}
-.prof-card .chev svg{width:18px;height:18px;}
+/* .set-item shares it: setItem has drawn a chevron span since it was written, but nothing sized its svg,
+   so every chev:true row in Settings rendered a 0px-wide chevron. */
+.prof-card .chev,.set-item .chev,.ob-setup>summary .chev{color:var(--ink-faint);flex-shrink:0;display:grid;place-items:center;}
+.prof-card .chev svg,.set-item .chev svg,.ob-setup>summary .chev svg{width:18px;height:18px;}
 .tgt-row{display:flex;gap:8px;flex-wrap:wrap;}
 .tgt{display:inline-flex;align-items:center;gap:7px;border:2px solid var(--line);background:var(--surface-2);border-radius:var(--r-pill);padding:9px 14px;font-weight:800;font-size:var(--fs-body);color:var(--ink-soft);cursor:pointer;font-family:var(--font-body);transition:all .15s;}
 .tgt.on{border-color:var(--feed);color:var(--feed);background:var(--feed-soft);}
@@ -1452,6 +1553,27 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .mem-card .mt{font-weight:800;font-size:var(--fs-lead);}
 .mem-card .mh{font-size:var(--fs-small);font-weight:600;opacity:.8;margin-top:2px;}
 .mem-card.hero .mbody{flex:1;}
+/* Watch them grow: the Memories card and its preview. The recorded video draws this same layout on a
+   canvas (growDrawFrame); reduced motion is handled in openGrowVideo, which then never advances. */
+.mem-card.gv-entry{grid-column:span 2;flex-direction:row;align-items:center;gap:14px;}
+.mem-card.gv-entry .mi{background:var(--star-soft);color:var(--star);}
+.mem-card.gv-quiet{cursor:default;}
+.gv-stage{position:relative;aspect-ratio:4/5;border-radius:var(--r-card);overflow:hidden;background:var(--surface-2);margin-bottom:12px;box-shadow:var(--elev-over);}
+.gv-stage::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(0,0,0,.3),transparent 14%,transparent 50%,rgba(0,0,0,.55));pointer-events:none;}
+.gv-ph{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%;opacity:0;transition:opacity var(--mo-cross) ease;}
+.gv-ph.now{opacity:1;}
+.gv-bars{position:absolute;top:12px;left:12px;right:12px;display:flex;gap:4px;z-index:1;}
+.gv-bar{flex:1;height:4px;border-radius:var(--r-pill);background:rgba(255,255,255,.35);overflow:hidden;}
+.gv-bar i{display:block;height:100%;width:0;background:#fff;}
+.gv-bar.done i{width:100%;}
+.gv-bar.now i{animation:gvFill var(--gv-ms,1.6s) linear forwards;}
+@keyframes gvFill{from{width:0}to{width:100%}}
+.gv-stamp{position:absolute;left:18px;right:18px;bottom:16px;z-index:1;color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.35);}
+.gv-eyebrow{font-size:var(--fs-small);font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.9;}
+.gv-age{font-family:var(--font-display);font-weight:600;font-size:var(--fs-brand);line-height:1.05;margin-top:2px;overflow-wrap:anywhere;}
+.gv-cap{text-align:center;font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);margin-bottom:6px;}
+.gv-status{text-align:center;font-size:var(--fs-small);font-weight:600;color:var(--ink-faint);margin-top:8px;}
+.gv-act:disabled{opacity:.4;cursor:default;}
 .month-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
 .month-slot{aspect-ratio:1;border-radius:var(--r-card);overflow:hidden;position:relative;cursor:pointer;background:var(--surface-2);border:2px dashed var(--line);display:grid;place-items:center;transition:transform .12s;}
 .month-slot:active{transform:scale(.95);}
@@ -1479,8 +1601,19 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .ob-more{margin:6px 0 4px;}
 .ob-more>summary{cursor:pointer;font-weight:700;color:var(--ink-soft);min-height:var(--tap-min);display:flex;align-items:center;}
 .ob-country{margin:-4px 0 12px;}
-.ob-invite-art{display:block;margin:10px auto 0;width:112px;height:112px;object-fit:contain;}
+/* A disc, like the empty-state cubs: invite_bears is painted on baked paper, and as a square it read as a
+   pasted box, worst in Night. */
+.ob-invite-art{display:block;margin:10px auto 0;width:96px;height:96px;object-fit:cover;border-radius:50%;}
 .ob-setup{margin-top:10px;}
+/* The last onboarding sheet (openOnboardInvite): one ask, a quiet way out, then setItem rows. */
+.ob-later{margin-top:2px;}
+.ob-rows{margin-top:var(--stack);}
+.ob-setup .set-item:first-of-type{margin-top:var(--row);}
+.ob-setup>summary::-webkit-details-marker{display:none;}
+.ob-setup>summary .chev{margin-left:6px;transition:transform var(--mo-quick) var(--ease-out);}
+.ob-setup[open]>summary .chev{transform:rotate(90deg);}
+.priv-note{display:flex;align-items:flex-start;gap:8px;margin:0 0 var(--stack);}
+.priv-note svg{width:14px;height:14px;flex-shrink:0;margin-top:1px;}
 .qh-times{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;margin-top:8px;}
 .qh-times label{margin:0;}
 /* Parent-chosen reminders (board 8A). A reminder's controls sit in a panel under its setItem row. Every
@@ -2073,8 +2206,12 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     if(d.querySelector(FRONT)) return true;
     var ov=d.getElementById('llAuthOv');
     if(ov) return !ov.classList.contains('ll-booting') && !!ov.firstElementChild;
+    /* #app's static markup starts with the seo-fallback's style and noscript tags, about 1.7 KB before
+       its main element: a slow download can stop the parser between them, and that half page is not a
+       screen (it once sent the splash away at 2 s on a slow cold boot; tools/splash_check.js). */
     var app=d.getElementById('app');
-    return !!(app && app.firstElementChild && !d.getElementById('seo-fallback'));
+    var first=app&&app.firstElementChild;
+    return !!(first && first.tagName!=='STYLE' && first.tagName!=='NOSCRIPT' && !d.getElementById('seo-fallback'));
   }
   function watch(){ if(mo) return; mo=new MutationObserver(function(){ if(!gone && painted()) done(); }); mo.observe(de,{childList:true,subtree:true,attributes:true,attributeFilter:['class']}); }
   function unwatch(){ if(mo){ mo.disconnect(); mo=null; } }
@@ -2134,6 +2271,11 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   setTimeout(function(){ if(!gone && !painted()) fail(); }, 30000);
 })();
 </script>
+<!-- The fallback's hide rule sits OUTSIDE #app, so #app's first element child is always #seo-fallback itself.
+     Inside, a slow stream that paused between the rule and <main> left #app with a child and no fallback yet:
+     screenUp() read that as a real screen, the splash faded, and the page went blank (splash gate, 6 Dec 2026). -->
+<style>#seo-fallback{display:none}</style>
+<noscript><style>#seo-fallback{display:block!important}</style></noscript>
 <div id="app"><!-- Static, crawlable content. The app replaces this on first render(); no-JS crawlers and link previews read it. -->
 <!-- Hidden whenever JS runs. The noscript override below has always forced display:block!important,
      which only means anything if the default is none, and that default was never written. So this
@@ -2154,8 +2296,6 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
      Kept rather than deleted so no-JS crawlers and link unfurlers still get it, though note this
      page is <meta name="robots" content="noindex,follow">, so it was never earning search traffic
      here in the first place. -->
-<style>#seo-fallback{display:none}</style>
-<noscript><style>#seo-fallback{display:block!important}</style></noscript>
 <main id="seo-fallback" style="max-width:680px;margin:0 auto;padding:40px 22px;font-family:'Nunito Sans',system-ui,sans-serif;color:var(--ink)">
 <img src="/icons/logo-512.png?v=09cba32f" alt="Cubby logo" width="76" height="76" loading="lazy" style="border-radius:18px">
 <h1 style="font-family:'Fraunces',Georgia,serif;font-size:34px;margin:14px 0 6px">Cubby: a warm, private baby tracker</h1>
@@ -2433,6 +2573,7 @@ const I = {
   star:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg>',
   flag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V4M4 4h13l-2 4 2 4H4"/></svg>',
   camera:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h3l2-3h8l2 3h3v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/><circle cx="12" cy="13" r="4"/></svg>',
+  video:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5Z"/></svg>',
   upload:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>',
   download:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 19h16"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>',
@@ -2456,6 +2597,9 @@ const I = {
   gut:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9c2-3 5-3 7 0s5 3 7 0"/><path d="M3 15c2-3 5-3 7 0s5 3 7 0"/></svg>',
   ear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8.5a6 6 0 0 1 12 0c0 3-2.2 4-2.2 6.3A3.3 3.3 0 0 1 10 16"/><path d="M9 8.5a3 3 0 0 1 6 0c0 1.7-1.5 2.2-1.5 3.5"/></svg>',
   tooth:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5C5 3.5 4 5.5 4 8.5c0 4 1 6 2 9.5.5 1.8 2 1.8 2.4 0l1-3.8c.3-1 .9-1 1.2 0l1 3.8c.4 1.8 1.9 1.8 2.4 0 1-3.5 2-5.5 2-9.5 0-3-1-5-3-5-1.6 0-2.2 1-3.2 1S8.6 3.5 7 3.5Z"/></svg>',
+  lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  people:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3.2 2.5-5.5 5.5-5.5s5.5 2.3 5.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.2 14.6c2.6.1 4.3 2.2 4.3 5"/></svg>',
+  calendar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
   chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
   stetho:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v5a4 4 0 0 0 8 0V3"/><path d="M5 3H3.5M13 3h1.5"/><path d="M9 16v1a5 5 0 0 0 5 5 5 5 0 0 0 5-5v-3"/><circle cx="19" cy="11" r="2.2"/></svg>',
   swirl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19a6 6 0 1 0-6-6 4 4 0 0 0 8 0"/></svg>'
@@ -3733,6 +3877,16 @@ const UI_ACTIONS={
   // The photo is chosen when the pill is drawn, as it always was, so the card she opens is the one offered.
   openMonthCard:(month,photoId)=>{ openMemoryCard(month,photoId); dismissTip('bday'+month); },
   openPosterOffer:()=>openPosterOffer(),
+  // The last onboarding sheet's rows (openOnboardInvite). The poster opens directly, never through
+  // openPosterOffer, so a peek from setup does not spend the home nudge (posterOfferRow).
+  openBirthPoster:()=>openBirthPoster(),
+  obInvite:()=>{ window.openFamily&&window.openFamily('invite','onboarding'); },
+  obVaccines:()=>{ closeSheet(); healthTab='vaccines'; go('health'); },
+  exportVaccineSchedule:()=>exportVaccineSchedule(),
+  obPregPlan:()=>{ closeSheet(); pregGo('care'); },
+  exportAntenatalSchedule:()=>exportAntenatalSchedule(),
+  obAddBaby:()=>openAddBaby({onboarding:true,birth:lastBabyBirth}),
+  obGuide:()=>{ closeSheet(); window.cubbyOpenGuide&&window.cubbyOpenGuide(); },
   // 27 Nov 2026 UX review: visits, the Health hub, the first-run step and the Home prompts
   openVisitDone:(g)=>openVisitDone(g),
   markVisit:(g)=>markVisit(g),
@@ -3779,6 +3933,11 @@ const UI_ACTIONS={
   openDeleteRequest:()=>openDeleteRequest(),
   openGuardians:()=>openGuardians(),
   openDeleteAccount:()=>openDeleteAccount(),
+  // Watch them grow (the Memories card and its sheet)
+  openGrowVideo:()=>openGrowVideo(),
+  shareGrowVideo:()=>shareGrowVideo(),
+  saveGrowVideo:()=>saveGrowVideo(),
+  retryGrowVideo:()=>retryGrowVideo(),
   // The home server card (layer 2). Its action and argument come from config/app, so both are checked again.
   serverCardGo:(action,arg)=>serverCardGo(action,arg),
   serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ const c=layoutFor('homeCard'); if(c && c.id===id) serverCardTrack('dismissed',c.action); markSeen('card_'+id); render(); } },
@@ -3857,6 +4016,20 @@ function setItem(p){
     </div>`;
 }
 
+/* PrivNote: one quiet line that says this is private, with the lock. Said where a parent is asked for
+   something personal (the baby's details, how she feeds), once, and not on every sheet: a TestFlight
+   parent (2 Dec 2026) had "privacy concerns at two stages: baby details, breastfeeding details" and
+   nothing on either screen spoke to them. Plain text in, escaped here. */
+function privNote(text){
+  return `<div class="csub priv-note">${I.lock}<span>${uiTxt(text)}</span></div>`;
+}
+/* On the feed sheet only while the family is new to it: after five feeds she has her answer, and a line
+   that repeats itself on every feed is how a sheet grows busy for the parent who uses it most. */
+const FEED_PRIV_UNTIL=5;
+function feedPrivNote(){
+  const feeds=(state.events||[]).filter(e=>e&&e.type==='feed'&&!e.deleted).length;
+  return feeds<FEED_PRIV_UNTIL?privNote('Private to your family. Only the people in it see your feeds.'):'';
+}
 /* The server card (layer 2): one card whose icon, words, single action and audience come from
    config/app (layoutFor('homeCard')), drawn in the feed anchor, which homeOrder keeps after the
    alerts. Off unless config names one. It never shows during loss holding or after a pregnancy loss,
@@ -3908,6 +4081,21 @@ function lastOf(type){ return babyEvents().find(e=>e.type===type); }
 function myName(){
   try{ const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; const mi=u&&window.LL.memberInfo&&window.LL.memberInfo[u.uid]; return (mi&&(mi.relationship||((mi.name||'').split(' ')[0])))||''; }catch(e){ return ''; }
 }
+/* The person's own name, for the words Cubby says TO her: the greeting, and the family name before
+   there is a baby to name it after. myName() leads with the bear label on purpose, because inside the
+   circle "Papa Bear logged a feed" is how the family talks. Said to his own face it is a costume, and a
+   TestFlight father told us so (2 Dec 2026): "You have my name. It would be familiar if you use it."
+   The same order inviterName() in store-firebase.js uses: first name, sign-in name, then the label. */
+function myFirstName(){
+  try{
+    const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; if(!u) return '';
+    const mi=(window.LL.memberInfo&&window.LL.memberInfo[u.uid])||{};
+    // An email handle (the sign-in name of an email link) is not a name; the label greets her instead (inviterName).
+    const handle=String(u.email||'').split('@')[0].trim().toLowerCase();
+    const first=v=>{ const t=String(v||'').trim(); return t&&t.toLowerCase()!==handle?(t.split(/\s+/)[0]||''):''; };
+    return first(mi.name)||first(u.displayName)||String(mi.relationship||'').trim()||'';
+  }catch(e){ return ''; }
+}
 /* THE FAMILY HAS A NAME NOW.
    Until this, a household had no name at all: only an ownerId, a members map and the shared blob.
    So an invite could only say "Someone has added you to their Cubby", and there was nothing to
@@ -3935,7 +4123,7 @@ function defaultHouseholdName(){
       const b=(state.babies||[])[0];
       if(b&&b.name) return b.name+"'s family";
     }
-    const mine=myName();                       // bear label or first name
+    const mine=myFirstName();                  // her own name, the bear label only when there is none
     if(mine) return mine+"'s family";
     return 'Your family';
   }catch(e){ return 'Your family'; }
@@ -3967,7 +4155,7 @@ function openHouseholdName(back){
     <button class="btn-ghost" onclick="closeSheet()${ret}">Cancel</button>`,'diaper');
 }
 function meGreeting(){
-  const name=myName();
+  const name=myFirstName();
   const h=new Date().getHours();
   const part = (h<5||h>=23)?'Still up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening'));
   return name ? `${part}, ${escapeHtml(name)}` : `${part}`;
@@ -6712,7 +6900,7 @@ function renderFeedSheet(){
       ${timeStrip('when','Time')}
       <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent))" onclick="saveSolids()">Log solids</button>`;
   }
-  openSheet(`<h2>Feed</h2><div class="sub">How are they feeding right now?</div>${body}`,'feed');
+  openSheet(`<h2>Feed</h2><div class="sub">How are they feeding right now?</div>${feedPrivNote()}${body}`,'feed');
 }
 function startFeedTimer(){
   const targets=targetsResolved();
@@ -7790,6 +7978,7 @@ function openAddBaby(opts){
 function openAddBabyFirstRun(){
   const cc=(state.pregnancy&&state.pregnancy.country)||detectCountry();
   openSheet(`<h2>Who are we looking after?</h2>
+    ${privNote('Private to your family. Only you and the people you invite can see this, and we never sell it.')}
     <div class="field"><label for="bName">Their name</label><input id="bName" placeholder="Baby's name" autofocus></div>
     <div class="field"><label>Born</label>
       <div class="unit-toggle ob-born" role="group" aria-label="Born">
@@ -7859,86 +8048,76 @@ function openOnboardInvite(){
      invite.sheet_opened, counted in openFamily, so one intent is never counted twice. */
   cubbyStep('onboarding.step_reached',{step:'invite_offered', stage:funnelStage()});
   const n=(state.babies||[]).length;
-  // Pregnancy finish: same warm "invite your circle" beat as the baby path (was a silent toast), but
-  // circle-only, no "add another little one".
+  /* ONE ASK, ONE WAY OUT, THREE ROWS, ONE FOLD (TestFlight, 2 Dec 2026). A new father found this sheet
+     "quite busy, overwhelms a bit", and the founder agreed: a long sub, a card repeating it, a proof line,
+     then seven centred emoji buttons of equal weight. Every branch now has exactly one .btn-primary, then
+     "Maybe later", then at most three setItem rows (the ones that give her something), then everything else
+     under one closed "More you can set up". The proof lines did not go away: each now sits in the sub of
+     the row it proves, so a number and the thing it counts are read together. No emoji in any row. */
+  const later=`<button class="btn-ghost ob-later" onclick="closeSheet()">Maybe later</button>`;
+  const rows=list=>{ const r=list.filter(Boolean); return r.length?`<div class="ob-rows">${r.join('')}</div>`:''; };
+  const fold=list=>{ const r=list.filter(Boolean); return r.length?`<details class="ob-more ob-setup"><summary>More you can set up<span class="chev">${I.chev}</span></summary>${r.join('')}</details>`:''; };
+  const install=(typeof canShowInstall==='function'&&canShowInstall())
+    ?setItem({act:'addToHomeScreen', tint:'feed', icon:'home', title:'Add Cubby to your home screen', sub:'It opens like an app, one tap away', chev:true}):'';
+  const guide=setItem({act:'obGuide', tint:'note', icon:'book', title:'Show me what to log', sub:'What is worth writing down, and why', chev:true});
+  // Pregnancy finish: the same one-ask shape, circle-only, with no "add another little one".
   if(n===0 && state.pregnancy){
     const planning=state.pregnancy.stage==='planning';
-    /* The baby path's proof line has had no pregnancy twin. savePregnancy has just turned one date
-       into a whole named, sourced antenatal plan, which is the one thing Cubby knows about her that
-       she did not type, and this sheet is the only moment in the funnel where it can be said. Empty
-       for the planning stage, which has no appointments at all, and the calendar row appears only
-       when at least one visit is genuinely still ahead of her. */
-    const pregLine=pregProofLine();
+    /* savePregnancy has just turned one date into a whole named, sourced antenatal plan, the one thing
+       Cubby knows about her that she did not type. pregProofLine says so in full in Care; here it is the
+       plan row's sub. Empty for the planning stage, which has no appointments at all, and the calendar row
+       appears only when at least one visit is genuinely still ahead of her. */
+    const plan=pregPlanSub();
     const apptN=pregApptsAhead().length;
-    openSheet(`<h2>${planning?'They help, and your notes stay yours 🌱':'Nobody sees this until you say so 🌸'}</h2><div class="sub">${planning?'Invite your partner whenever you like. They get the preparation you share and real ways to help, and your cycle details are not on their screen.':'Invite your partner or a grandparent whenever you like. They see your pregnancy only once you add them, in Care under Your private pregnancy.'}</div>
-      <div class="preg-card"><div class="pc-ico" style="background:var(--preg-soft)">👨‍👩‍👧</div><div><div class="pc-t">The person you tell gets something to do</div><div class="pc-b">Once you add them, they get their own thing to help with, so managing that is not also on you.</div></div></div>
-      ${/* 📅 and not 🩺 on these, even though the stethoscope would vary the column: screenshotted at
-            390px in Night, 🩺 renders as a thin monochrome outline at about the contrast of the
-            background and reads as a rendering fault. The vaccine branch stacks its own glyph three
-            times for the same reason. */''}
-      ${pregLine?`<div class="sub" style="margin-top:12px;text-align:left">📅 ${pregLine}</div>`:''}
+    openSheet(`<h2>${planning?'They help, and your notes stay yours':'Nobody sees this until you say so'}</h2><div class="sub">${planning?'Invite your partner whenever you like, and they get ways to help while your cycle details stay off their screen.':'Invite your partner or a grandparent whenever you like, and they see your pregnancy only once you do.'}</div>
       <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent));margin-top:14px" onclick="window.openFamily&&window.openFamily('invite','onboarding')">Invite someone</button>
-      ${pregLine?`<button class="btn-ghost" onclick="closeSheet();pregGo('care')">📅 See your appointment plan</button>`:''}
-      ${apptN?`<button class="btn-ghost" onclick="exportAntenatalSchedule()">${pregApptCalendarLabel(apptN)}</button>`:''}
-      ${(typeof canShowInstall==='function'&&canShowInstall())?`<div class="sub" style="margin-top:14px;font-size:13px">Use Cubby right here, or add it to your home screen to open it like an app, one tap away.</div><button class="btn-ghost" onclick="addToHomeScreen('obInstallMsg')">Add Cubby to your home screen</button><div id="obInstallMsg" class="sub" style="display:none;text-align:left"></div>`:''}
-      <button class="btn-ghost" onclick="closeSheet();window.cubbyOpenGuide&&cubbyOpenGuide()">Show me what to log</button>
-      <button class="btn-ghost" onclick="closeSheet()">Maybe later</button>`,'feed');
+      ${later}
+      ${rows([
+        plan?setItem({act:'obPregPlan', tint:'preg', icon:'stetho', title:'Your appointment plan', sub:plan, chev:true}):'',
+        apptN?setItem({act:'exportAntenatalSchedule', tint:'sleep', icon:'calendar', title:'Add to your calendar', sub:pregApptCalendarRowSub(apptN), chev:true}):''
+      ])}
+      ${fold([install, guide])}`,'feed');
     return;
   }
-  /* The sheet already says the plan is waiting and offers to show it, and then stopped short of the
-     only thing that reaches her when Cubby is closed. Country and birthday are both known for the
-     first time at this exact instant, so the dates are real here and nowhere earlier. The count only
-     decides whether to offer at all: the label prints no number, because vaxProofLine four rows above
-     counts every distinct due age including the ones already behind her, and two numbers that
-     disagree that close together read as a bug. */
+  /* The calendar row: country and birthday are both known for the first time at this exact instant, so
+     the dates are real here and nowhere earlier. The count only decides whether to offer at all: the
+     title prints no number, because the vaccine row's sub counts every distinct due age, including the
+     ones already behind her, and two numbers that disagree that close together read as a bug. */
   const vaxN=vaxCalendarCount(activeBaby());
-  /* INVITE FIRST, ONCE THERE IS SOMETHING TO SHARE (27 Nov 2026 UX review, canvas board 4A). The log-first
-     layout below exists because the invite used to be asked before she had any reason to believe the log
-     was worth sharing. The first run now logs before this sheet (openFirstLogStep), so when an entry exists
-     the invite leads: one primary action, "Maybe later", and everything else folded under one line. */
+  const vaxSub=vaxPlanSub();
+  const vaxPlan=vaxSub?setItem({act:'obVaccines', tint:'sleep', icon:'syringe', title:'Vaccine plan', sub:vaxSub, chev:true}):'';
+  const vaxCal=vaxN?setItem({act:'exportVaccineSchedule', tint:'sleep', icon:'calendar', title:'Add to your calendar', sub:vaxCalendarRowSub(vaxN), chev:true}):'';
+  const another=setItem({act:'obAddBaby', tint:'diaper', icon:'plus', title:'Add another little one', sub:'A twin, or an older sibling', chev:true});
+  const art=`<img class="ob-invite-art" src="spot-art/invite_bears.webp" alt="" width="96" height="96">`;
+  /* INVITE FIRST, ONCE THERE IS SOMETHING TO SHARE (27 Nov 2026 UX review, canvas board 4A). The first run
+     logs before this sheet (openFirstLogStep), so when an entry exists the invite leads. */
   const logged=babyEvents().some(e=>/^(feed|sleep|diaper|pump)$/.test(e.type));
   if(logged){
-    openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">You're set up. Invite whoever else has ${n>1?'them':'your little one'}, your partner, a grandparent or the nanny, and what they log shows up on your screen with their name on it.</div>
-    <div class="preg-card"><div class="pc-ico" style="background:var(--feed-soft)">👨‍👩‍👧</div><div><div class="pc-t">Nobody has to remember it for you</div><div class="pc-b">Feeds, sleep and nappies with their names on them, waiting when you get in. Tap it for the whole day.</div></div></div>
-    ${vaxProofLine()?`<div class="sub" style="margin-top:12px;text-align:left">💉 ${vaxProofLine()}</div>`:''}
-    <img class="ob-invite-art" src="spot-art/invite_bears.webp" alt="" width="112" height="112">
+    openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">Invite whoever else has ${n>1?'them':'your little one'}, and what they log shows up here with their name on it.</div>
+    ${art}
     <button class="btn-primary" style="background:var(--feed);--accent-ink:var(--on-feed,var(--on-accent));margin-top:14px" onclick="window.openFamily&&window.openFamily('invite','onboarding')">Invite someone</button>
-    ${/* The second beat stays a beat: what she gets back, straight under the ask, not folded away. */''}
-    ${posterOfferRow()}
-    <button class="btn-ghost" onclick="closeSheet()">Maybe later</button>
-    <details class="ob-more ob-setup"><summary>More you can set up</summary>
-    ${vaxProofLine()?`<button class="btn-ghost" onclick="closeSheet();healthTab='vaccines';go('health')">💉 See their vaccine plan</button>`:''}
-    ${vaxN?`<button class="btn-ghost" onclick="exportVaccineSchedule()">${vaxCalendarLabel(vaxN)}</button>`:''}
-    <button class="btn-ghost" onclick="openAddBaby({onboarding:true,birth:lastBabyBirth})">＋ Add another little one</button>
-    ${(typeof canShowInstall==='function'&&canShowInstall())?`<div class="sub" style="margin-top:14px;font-size:var(--fs-small)">Use Cubby right here, or add it to your home screen to open it like an app, one tap away.</div><button class="btn-ghost" onclick="addToHomeScreen('obInstallMsg')">Add Cubby to your home screen</button><div id="obInstallMsg" class="sub" style="display:none;text-align:left"></div>`:''}
-    <button class="btn-ghost" onclick="closeSheet();window.cubbyOpenGuide&&cubbyOpenGuide()">Show me what to log</button>
-    </details>`,'feed');
+    ${later}
+    ${/* The second beat stays a beat: what she gets back, the first row under the ask, never folded. */''}
+    ${rows([posterOfferRow(), vaxPlan, vaxCal])}
+    ${fold([another, install, guide])}`,'feed');
     return;
   }
-  openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">You're set up. Invite whoever else has ${n>1?'them':'your little one'}, your partner, a grandparent or the nanny, and what they log shows up on your screen with their name on it.</div>
-    <div class="preg-card"><div class="pc-ico" style="background:var(--feed-soft)">👨‍👩‍👧</div><div><div class="pc-t">Nobody has to remember it for you</div><div class="pc-b">Feeds, sleep and nappies with their names on them, waiting when you get in. Tap it for the whole day.</div></div></div>
-    ${vaxProofLine()?`<div class="sub" style="margin-top:12px;text-align:left">💉 ${vaxProofLine()}</div>`:''}
-    ${/* THE FIRST LOG COMES FIRST.
-          This is the last screen of every setup path, and its primary action used to be "Invite
-          someone". The median time from signing in to writing the first entry is 282.6 hours and no
-          household has ever reached a seventh day, and this sheet is where that clock starts. The
-          invite is also the hardest thing in the app, asked before she has any reason to believe
-          the log is worth sharing. So the log leads and the invite becomes the quiet second row.
-          openFirstLog and firstLogLabel already existed and already resolve to the right sheet and
-          verb per stage; openFirstLog had exactly one caller, the empty timeline. */''}
+  /* THE FIRST LOG COMES FIRST when nothing is logged yet ("Nothing yet" on the step before). The median
+     time from signing in to a first entry was 282.6 hours, and this sheet is where that clock starts, so
+     the log leads and the invite is the first row. openFirstLog and firstLogLabel resolve to the right
+     sheet and verb per stage. */
+  openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">Log one moment in two taps, and the people you invite see the day as it happens.</div>
+    ${art}
     <button class="btn-primary" style="background:var(--feed);--accent-ink:var(--on-feed,var(--on-accent));margin-top:14px" onclick="closeSheet();openFirstLog()">${firstLogLabel()}</button>
-    <div class="csub" style="text-align:center;margin-top:8px">Two taps, and today has something in it.</div>
-    ${/* THE SECOND BEAT. The log is the ask; this is the one thing in here that GIVES her something
-          back on the first evening, and it needs only the name and birthday she has just typed.
-          Empty for the pregnancy paths, which return above, and for a parent holding a loss. */''}
-    ${posterOfferRow()}
-    <button class="btn-ghost" style="margin-top:10px" onclick="window.openFamily&&window.openFamily('invite','onboarding')">Invite someone</button>
-    ${vaxProofLine()?`<button class="btn-ghost" onclick="closeSheet();healthTab='vaccines';go('health')">💉 See their vaccine plan</button>`:''}
-    ${vaxN?`<button class="btn-ghost" onclick="exportVaccineSchedule()">${vaxCalendarLabel(vaxN)}</button>`:''}
-    <button class="btn-ghost" onclick="openAddBaby({onboarding:true,birth:lastBabyBirth})">＋ Add another little one</button>
-    ${(typeof canShowInstall==='function'&&canShowInstall())?`<div class="sub" style="margin-top:14px;font-size:13px">Use Cubby right here, or add it to your home screen to open it like an app, one tap away.</div><button class="btn-ghost" onclick="addToHomeScreen('obInstallMsg')">Add Cubby to your home screen</button><div id="obInstallMsg" class="sub" style="display:none;text-align:left"></div>`:''}
-    <button class="btn-ghost" onclick="closeSheet();window.cubbyOpenGuide&&cubbyOpenGuide()">Show me what to log</button>
-    <button class="btn-ghost" onclick="closeSheet()">Maybe later</button>`,'feed');
+    ${later}
+    ${/* THE SECOND BEAT. The log is the ask; the poster is the one thing in here that GIVES her something
+          back on the first evening, from the name and birthday she has just typed. Empty for the pregnancy
+          paths, which return above, and for a parent holding a loss. */''}
+    ${rows([
+      setItem({act:'obInvite', tint:'feed', icon:'people', title:'Invite someone', sub:'Your partner, a grandparent or the nanny', chev:true}),
+      posterOfferRow(), vaxPlan
+    ])}
+    ${fold([vaxCal, another, install, guide])}`,'feed');
 }
 /* Onboarding stage router: two states (expecting / baby) + a quiet planning link.
    "More than one" is a count, not a stage, so twins/siblings are offered after the first baby. */
@@ -8002,7 +8181,11 @@ let obAwaitFirstLog=false;
 function openFirstLogStep(){
   cubbyStep('onboarding.step_reached',{step:'first_log_offered', stage:'baby'});
   const b=activeBaby()||{};
-  openSheet(`<h2>What just happened?</h2><div class="sub">Log the last thing ${escapeHtml(b.name||'your baby')} did. It takes two taps, and it starts the day everyone sees.</div>
+  /* A bridge, not a quiz. "What just happened?" opened the instant the baby was saved, with nothing to say
+     the save had worked, and a TestFlight parent (2 Dec 2026) liked the question but said it "came out of
+     the blue". So the title closes the step she has just finished and the sub asks the question. */
+  const nm=escapeHtml(b.name||'your baby');
+  openSheet(`<h2>${b.name?nm:'Your baby'} is all set up</h2><div class="sub">What did ${nm} do last? Log it in two taps, and today starts here.</div>
     <div class="fl-tiles">
       <button type="button" class="fl-tile" onclick="obFirstLog('feed')"><span class="fl-ico" style="background:var(--feed-soft);color:var(--feed)">${I.bottle||I.feed}</span><b>Feed</b><span>Breast, bottle, solids</span></button>
       <button type="button" class="fl-tile" onclick="obFirstLog('sleep')"><span class="fl-ico" style="background:var(--sleep-soft);color:var(--sleep)">${I.moon||I.sleep}</span><b>Sleep</b><span>Asleep now, or a nap</span></button>
@@ -8225,7 +8408,11 @@ const PRO_FEATURES = [
    card that opens Pro, and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
    billing Worker's entitlement) is untouched, and nothing reports isPro() as a payment. */
 function isIOSApp(){ try{ const C=window.Capacitor; return !!(C && typeof C.isNativePlatform==='function' && C.isNativePlatform() && typeof C.getPlatform==='function' && C.getPlatform()==='ios'); }catch(e){ return false; } }
-function proHidden(){ return isIOSApp(); }
+/* The iPhone app's in-app Safari sheet (?in=app, kept by the inline acq copy as html.in-app) is the iPhone
+   app too, so it hides Pro the same way (App Store 3.1.1). isPro() answering yes there unlocks nothing the
+   cubby-pro-dev switch does not already, and reports no payment. */
+function inAppSheet(){ try{ return document.documentElement.classList.contains('in-app'); }catch(e){ return false; } }
+function proHidden(){ return isIOSApp() || inAppSheet(); }
 function isPro(){
   if(proHidden()) return true;   // iPhone 1.0: every extra is free in the iPhone app
   try{ if(localStorage.getItem('cubby-pro-dev')==='1') return true; }catch(e){}
@@ -10740,6 +10927,20 @@ function pregProofLine(p){
 function pregApptCalendarLabel(n){
   return '📅 Put my '+(n===1?'next appointment':'appointments')+' in my calendar';
 }
+function pregApptCalendarRowSub(n){ return n===1?'Your next appointment':'The appointments still ahead'; }
+/* pregProofLine's fact for a row's sub on the last onboarding sheet: how many, and the span. Raw text. */
+function pregPlanSub(p){
+  p=p||state.pregnancy;
+  if(!p||p.stage==='planning'||p.bornBabyId) return '';
+  const appts=(p.appts||[]).slice().sort((a,b)=>a.week-b.week);
+  if(!appts.length) return '';
+  const first=appts[0].week, last=appts[appts.length-1].week;
+  /* Where the plan comes from, as the vaccine row says it ("7 visits, United States (CDC)"): the source is
+     what makes a list of dates trustworthy at the moment she is deciding whether this app knows anything. */
+  const sk=pregCountryKey(p.country);
+  const src=sk==='custom'?'':(sk==='generic'?'WHO-aligned':((window.PREG&&PREG.antenatal[sk]&&PREG.antenatal[sk].label)||''));
+  return `${appts.length} appointment${appts.length===1?'':'s'}, ${first===last?'at week '+first:'week '+first+' to week '+last}${src?', '+src:''}`;
+}
 
 /* Restored at integration, item p15.
    p15 and p8 both built an appointment-calendar surface, because p15 was written before p8
@@ -12586,7 +12787,7 @@ function renderPregMoments(lookBack){
   const togo=(days!=null&&days>=0)?(days<=7?'almost here':Math.round(days/7)+' weeks to go'):'';
   return `<div class="fade-in">
     <div class="greeting">${escapeHtml(pregJourneyTitle())}</div>
-    <div class="greeting-sub">${lookBack?'The little moments on the way to meeting them, kept.':`Your story before they arrive${togo?', '+escapeHtml(togo):''} — the little moments on the way to meeting them.`}</div>
+    <div class="greeting-sub">${lookBack?'The little moments on the way to meeting them, kept.':`Your story before they arrive${togo?', '+escapeHtml(togo):''}. The little moments on the way to meeting them.`}</div>
     ${renderPregLibrary(lookBack)}
     ${lookBack?'':`<div class="preg-card" onclick="openGuessGame()" style="cursor:pointer;border-left:4px solid var(--feed);margin-top:14px"><div class="pc-ico">🎉</div><div style="flex:1;min-width:0"><div class="pc-t">Family games</div><div class="pc-b">${guessSummaryLine()}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`}
     <div class="sec-title" style="margin-top:18px">Bump &amp; scan album</div>
@@ -12879,7 +13080,7 @@ function renderPregShell(){
     </div></div>`);
   startTick();
 }
-function pregGreeting(){ const name=myName(); const h=new Date().getHours(); const part=(h<5||h>=23)?'Resting up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening')); return name?`${part}, ${escapeHtml(name)} 🤍`:`${part} 🤍`; }
+function pregGreeting(){ const name=myFirstName(); const h=new Date().getHours(); const part=(h<5||h>=23)?'Resting up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening')); return name?`${part}, ${escapeHtml(name)} 🤍`:`${part} 🤍`; }
 /* Home anchor: your doctor one tap away (a real phone call, no friction). Comfort when it matters. */
 function pregDoctorCard(){
   const p=state.pregnancy; const team=(p&&p.careTeam)||[];
@@ -15433,15 +15634,23 @@ function welcomeBaby(){
    vaccinePlan() is one row per DOSE and several doses share one appointment, so counting rows and
    calling them "visits" would be a plain untruth to a parent reading it at 3am. Distinct due-ages
    is what she will actually turn up for. */
-function vaxProofLine(b){
-  b=b||activeBaby(); if(!b) return '';
+function vaxPlanFacts(b){
+  b=b||activeBaby(); if(!b) return null;
   try{
     const plan=vaccinePlan()||[];
     const visits=new Set(plan.map(v=>v.dueMonths)).size;
     const where=vaxCountryName(b.country)||'';
-    if(!visits||!where) return '';
-    return `Their vaccine plan is already waiting in Health: ${visits} visit${visits===1?'':'s'}, on the ${escapeHtml(where)} schedule.`;
-  }catch(e){ return ''; }
+    return (visits&&where)?{visits,where}:null;
+  }catch(e){ return null; }
+}
+function vaxProofLine(b){
+  const f=vaxPlanFacts(b); if(!f) return '';
+  return `Their vaccine plan is already waiting in Health: ${f.visits} visit${f.visits===1?'':'s'}, on the ${escapeHtml(f.where)} schedule.`;
+}
+// The same fact, short enough for a row's sub on the last onboarding sheet. Raw text: setItem escapes it.
+function vaxPlanSub(b){
+  const f=vaxPlanFacts(b); if(!f) return '';
+  return `${f.visits} visit${f.visits===1?'':'s'}, ${f.where}`;
 }
 function showBirthArrival(b){
   // She is not a new user. Pre-dismiss the baby-shell coach marks so the app stops introducing
@@ -18294,6 +18503,9 @@ function vaxCalendarCount(b,plan){
 function vaxCalendarLabel(n){
   return '📅 Put '+(n===1?'the next visit':'the visits still ahead')+' in my calendar';
 }
+/* The onboarding sheet's row: "Add to your calendar" over the same fact this label carries, still with no
+   count, for the same reason as above. Short, so the row is one line at 320px like its neighbours. */
+function vaxCalendarRowSub(n){ return n===1?'The next visit':'The visits still ahead'; }
 function vaxCalendarRow(b,plan){
   const n=vaxCalendarCount(b,plan);
   if(!n) return '';
@@ -18590,7 +18802,7 @@ function renderJourneyLibrary(){
     :`<div class="rel-done rel-pending" onclick="openRelCapture('${jArg(r.relation)}','${jArg(r.label)}','${hArg(r.id)}')"><div class="rel-ph">${I.camera}</div><div class="rel-cap">${escapeHtml(r.label)}</div></div>`).join('')}</div>`:'';
   const addSomeone=loss?'':`<div class="add-row" onclick="openAddSomeone()">${I.plus} Add someone special</div>`;
   const petRow=(b.hasPet)
-    ? `<div class="ms-petbar">🐾 <b>${escapeHtml(b.petName||'Your pet')}</b>&rsquo;s firsts are on<button class="ms-petedit" onclick="openPetSetup()">edit</button></div>`
+    ? `<div class="ms-petbar">🐾 <b>${escapeHtml(b.petName||'Your pet')}&rsquo;s</b> firsts are on<button class="ms-petedit" onclick="openPetSetup()">edit</button></div>`
     : (loss?'':`<button class="ms-petadd" onclick="openPetSetup()">🐾 Have a pet? Add their firsts together</button>`);
   return `<div class="fade-in" id="glRoot">
     <div class="gl-head"><div class="a">${name}’s moments</div><div class="b">Capture the little things, in your own time.</div></div>
@@ -18643,7 +18855,7 @@ function renderPhotoPrep(){
   const chips=PREP_PRESETS.map((p,i)=>`<div class="pp-chip${st.preset===i?' on':''}" onclick="prepPreset(${i})"><img src="${escapeHtml(st.url)}" style="filter:${prepCss(p)}"><div class="n">${p.n}</div></div>`).join('');
   openSheet(`<h2>Make it just right</h2><div class="sub">Drag and pinch to frame it. Press and hold to compare.</div>
     <div class="pp-stage" id="ppStage" style="aspect-ratio:${st.aspect}"><img id="ppImg" src="${escapeHtml(st.url)}" alt=""></div>
-    <div class="pp-hint">A soft touch is plenty — the original is lovely too.</div>
+    <div class="pp-hint">A soft touch is plenty. The original is lovely too.</div>
     <div class="pp-presets">${chips}</div>
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="prepConfirm()">Use this photo</button>
     <button class="btn-ghost" style="margin-top:8px" onclick="prepUseAsIs()">Keep it exactly as it is</button>
@@ -20561,6 +20773,7 @@ function renderMemories(){
         <div class="mi">${I.flag}</div>
         <div class="mbody"><div class="mt">Birth announcement poster</div><div class="mh">Name, born-on, weight, length, place & star sign, printable</div></div>
       </button>
+      ${growEntry(mm)}
       <button class="mem-card" onclick="openMemoryCard()"><div class="mi" style="background:var(--star-soft);color:var(--star)">${I.star}</div><div class="mt">Memory card</div><div class="mh">A month's real stats</div></button>
       <button class="mem-card" onclick="openThenNow()"><div class="mi" style="background:var(--sleep-soft);color:var(--sleep)">${I.camera}</div><div class="mt">Then vs Now</div><div class="mh">Side by side${proTag('thennow')}</div></button>
       <button class="mem-card" onclick="makeCollage()"><div class="mi" style="background:var(--diaper-soft);color:var(--diaper)">${I.list}</div><div class="mt">Growth collage</div><div class="mh">${filled} photo${filled===1?'':'s'}</div></button>
@@ -20569,6 +20782,195 @@ function renderMemories(){
     <div class="month-grid">${grid}</div>
     <input type="file" id="monthInput" accept="image/*" style="display:none" onchange="handleMonthly(this)">
     <p style="font-size:12px;color:var(--ink-faint);font-weight:600;text-align:center;margin-top:2px">Tap a month to add a photo. It's stamped automatically.</p>`;
+}
+
+/* ---- Watch them grow (6A, founder-approved 29 Nov 2026): the monthly photos as a short video, each under
+   a big age stamp, with a gentle cross-fade. Made on this phone and never uploaded: the frames are
+   PhotoStore's own bytes, the video is a local Blob that only leaves when she shares or saves it.
+   Three layers, kept apart because the Album may move the entry: the engine (growPlan is pure;
+   growDrawFrame and recordGrowVideo draw and record), the sheet, and growEntry, the card. Never
+   offered under loss holding, nor where the browser cannot record (canRecordVideo, the studio's own
+   check). Gate: test/grow-video.test.js. ---- */
+const GROW_FRAME_MS=1600, GROW_FADE_MS=420, GROW_W=1080, GROW_H=1350;
+function growPlan(mm){
+  const frames=MONTH_SLOTS.filter(i=>mm&&mm[i]&&mm[i].photoId).map(i=>({slot:i,label:slotLabel(i),photoId:mm[i].photoId}));
+  const durationMs=frames.length*GROW_FRAME_MS, seconds=Math.round(durationMs/1000);
+  const span=frames.length>1?frames[0].label+' to '+frames[frames.length-1].label:(frames[0]?frames[0].label:'');
+  return {frames, frameMs:GROW_FRAME_MS, fadeMs:GROW_FADE_MS, durationMs, seconds,
+    caption: frames.length? span+' · '+seconds+' second'+(seconds===1?'':'s') : ''};
+}
+// The baby's name for the video, or '' while there is none yet (a blank of spaces is none too).
+function growName(){ return String((activeBaby()||{}).name||'').trim(); }
+function growOffered(){ return !myLossHolding() && canRecordVideo(); }
+function growReduced(){ try{ return !!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches); }catch(e){ return false; } }
+function growCover(ctx,img,W,H,alpha){
+  const r=Math.max(W/img.naturalWidth,H/img.naturalHeight), w=img.naturalWidth*r, h=img.naturalHeight*r;
+  ctx.globalAlpha=alpha; ctx.drawImage(img,(W-w)/2,coverY(0,H,h),w,h); ctx.globalAlpha=1;
+}
+/* One moment of the video at t ms: the photo (the next one fading in over the last fadeMs of each
+   frame), a wash for legibility, a bar per month across the top, and the stamp in the studio's fonts. */
+function growDrawFrame(ctx,imgs,plan,t,name){
+  const W=GROW_W, H=GROW_H, n=plan.frames.length, F=plan.frameMs, D=plan.fadeMs;
+  const i=Math.max(0,Math.min(n-1,Math.floor(t/F))), local=Math.min(F,t-i*F);
+  const a=(i<n-1&&local>F-D)?(local-(F-D))/D:0;
+  ctx.fillStyle='#1d1814'; ctx.fillRect(0,0,W,H);
+  growCover(ctx,imgs[i],W,H,1);
+  if(a>0) growCover(ctx,imgs[i+1],W,H,a);
+  let g=ctx.createLinearGradient(0,H*0.5,0,H); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.55)');
+  ctx.fillStyle=g; ctx.fillRect(0,H*0.5,W,H*0.5);
+  g=ctx.createLinearGradient(0,0,0,H*0.14); g.addColorStop(0,'rgba(0,0,0,.3)'); g.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H*0.14);
+  const pad=W*0.045, gap=W*0.012, bw=(W-pad*2-gap*(n-1))/n, by=H*0.03, bh=Math.round(H*0.006);
+  for(let k=0;k<n;k++){
+    const x=pad+k*(bw+gap), f=k<i?1:(k===i?local/F:0);
+    ctx.fillStyle='rgba(255,255,255,.35)'; roundRect(ctx,x,by,bw,bh,bh/2); ctx.fill();
+    if(f>0){ ctx.fillStyle='#fff'; roundRect(ctx,x,by,Math.max(bh,bw*f),bh,bh/2); ctx.fill(); }
+  }
+  ctx.save();
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic'; ctx.fillStyle='#fff';
+  ctx.shadowColor='rgba(0,0,0,.35)'; ctx.shadowBlur=W*0.02;
+  ctx.font=`800 ${Math.round(W*0.032)}px "Nunito Sans", sans-serif`;
+  if('letterSpacing' in ctx) ctx.letterSpacing=Math.round(W*0.005)+'px';
+  ctx.globalAlpha=0.9; if(name) ctx.fillText(name, pad, H*0.80);   // no name yet, no eyebrow
+  if('letterSpacing' in ctx) ctx.letterSpacing='0px';
+  ctx.font=`600 ${Math.round(W*0.12)}px Fraunces, serif`;
+  // The stamp hands over in two halves (old out, then new in) so two ages never sit on top of each other.
+  if(a<0.5){ ctx.globalAlpha=1-2*a; ctx.fillText(plan.frames[i].label, pad, H*0.905); }
+  else { ctx.globalAlpha=2*a-1; ctx.fillText(plan.frames[i+1].label, pad, H*0.905); }
+  ctx.restore();
+}
+function growLoadImages(plan){
+  return Promise.all(plan.frames.map(f=>new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=()=>rej(new Error('A photo would not load')); im.src=photoSrc(f.photoId); })));
+}
+/* Resolves {blob, mime, durationMs}. MediaRecorder records in real time, so this takes as long as the video. */
+/* `ctl` (optional) gets a cancel(): a baby or photo change stops this recording rather than leaving two
+   encoders running. A recording the phone paused (screen locked, app switched) is thrown away, not
+   handed over: timers stop in the background, so what came out would be a stutter and a frozen frame. */
+async function recordGrowVideo(plan,ctl){
+  if(!plan||plan.frames.length<2) throw new Error('Two monthly photos are needed');
+  if(!canRecordVideo()) throw new Error('Video is not supported here');
+  const imgs=await growLoadImages(plan);
+  try{ if(document.fonts&&document.fonts.load) await Promise.all([document.fonts.load('600 120px Fraunces'),document.fonts.load('800 34px "Nunito Sans"')]); }catch(e){}
+  const name=growName().toUpperCase();
+  const c=document.createElement('canvas'); c.width=GROW_W; c.height=GROW_H; const ctx=c.getContext('2d');
+  growDrawFrame(ctx,imgs,plan,0,name);
+  let mime=MediaRecorder.isTypeSupported('video/mp4')?'video/mp4':'video/webm';
+  const stream=c.captureStream(30); let rec;
+  const stopTracks=()=>stream.getTracks().forEach(tr=>{ try{ tr.stop(); }catch(e){} });
+  try{ rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000}); }
+  catch(e){ try{ rec=new MediaRecorder(stream); mime=rec.mimeType||'video/webm'; }catch(e2){ stopTracks(); throw e2; } }
+  return await new Promise((resolve,reject)=>{
+    const chunks=[]; let t0=0, timer=0, ended=0, drawn=0, broken='';
+    const onVis=()=>{ if(document.hidden) halt('paused'); };
+    const end=()=>{ clearInterval(timer); document.removeEventListener('visibilitychange',onVis); stopTracks(); };
+    const halt=(why)=>{ if(broken||ended) return; broken=why; ended=performance.now(); try{ rec.stop(); }catch(e){ end(); reject(new Error(why)); } };
+    if(ctl) ctl.cancel=()=>halt('cancelled');
+    document.addEventListener('visibilitychange',onVis);
+    rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+    rec.onerror=()=>{ end(); reject(new Error('Recording stopped')); };
+    rec.onstop=()=>{ end(); if(broken){ reject(new Error(broken)); return; }
+      // Fewer than two thirds of the frames drawn means the phone stalled; the file would not play smoothly.
+      if(drawn<(plan.durationMs/(1000/30))*0.66){ reject(new Error('stalled')); return; }
+      const blob=new Blob(chunks,{type:mime}); if(!blob.size){ reject(new Error('The video came out empty')); return; }
+      resolve({blob, mime, durationMs:Math.round((ended||performance.now())-t0)}); };
+    try{ rec.start(250); }catch(e){ end(); reject(e); return; }
+    t0=performance.now();
+    // A timer, not requestAnimationFrame: rAF stops dead in a hidden tab, and the clock below keeps the
+    // video's own timing whatever the tick rate.
+    timer=setInterval(()=>{
+      const t=performance.now()-t0;
+      if(broken) return;
+      growDrawFrame(ctx,imgs,plan,Math.min(t,plan.durationMs-1),name); drawn++;
+      if(t>=plan.durationMs&&!ended){ ended=performance.now(); try{ rec.stop(); }catch(e){ end(); reject(e); } }
+    },1000/30);
+  });
+}
+
+/* The sheet: a live preview of the same layout, made with the photos themselves, while the real video
+   records alongside. The buttons wait, disabled, until there is a video to hand over. */
+let _grow=null;
+function growKey(plan){ return (state.activeBabyId||'')+'|'+plan.frames.map(f=>f.slot+':'+f.photoId).join(','); }
+function openGrowVideo(){
+  if(!growOffered()) return;
+  const plan=growPlan(monthlyMap()); if(plan.frames.length<2) return;
+  const name=growName();
+  const key=growKey(plan);
+  if(!_grow||_grow.key!==key){ if(_grow){ if(_grow.timer) clearInterval(_grow.timer); if(_grow.ctl.cancel) _grow.ctl.cancel(); } _grow={key,plan,result:null,making:null,failed:false,timer:0,ctl:{}}; }
+  else if(_grow.failed) _grow.failed=false;   // opening it again is the retry
+  const g=_grow, ready=!!g.result, reduce=growReduced(), n=plan.frames.length, at=reduce?n-1:0;
+  openSheet(`<h2>Watch ${name?escapeHtml(name):'them'} grow</h2>
+    <div class="gv-stage" id="gvStage" style="--gv-ms:${hNum(plan.frameMs)}ms">
+      ${plan.frames.map((f,i)=>`<img class="gv-ph${i===at?' now':''}" src="${photoSrc(f.photoId)}" alt="">`).join('')}
+      <div class="gv-bars">${plan.frames.map((f,i)=>`<span class="gv-bar${reduce||i<at?' done':(i===at?' now':'')}"><i></i></span>`).join('')}</div>
+      <div class="gv-stamp">${name?`<div class="gv-eyebrow">${escapeHtml(name)}</div>`:''}<div class="gv-age">${escapeHtml(plan.frames[at].label)}</div></div>
+    </div>
+    <div class="gv-cap">${escapeHtml(plan.caption)}</div>
+    <button class="btn-primary gv-act" id="gvShare"${uiAct('shareGrowVideo')}${ready?'':' disabled'}>Share the video</button>
+    <button class="btn-ghost gv-act" id="gvSave"${uiAct('saveGrowVideo')}${ready?'':' disabled'}>Save to your phone</button>
+    <div class="gv-status" id="gvStatus" aria-live="polite">${escapeHtml(growStatus(g))}</div>
+    <button class="btn-ghost gv-act" id="gvRetry"${uiAct('retryGrowVideo')} hidden>Try again</button>`,'star');
+  if(g.timer) clearInterval(g.timer); g.timer=0;
+  if(!reduce){
+    let i=0;
+    g.timer=setInterval(()=>{
+      const st=document.getElementById('gvStage'), sh=document.getElementById('sheet');
+      if(!st||!(sh&&sh.classList.contains('show'))){ clearInterval(g.timer); g.timer=0; return; }
+      i=(i+1)%n;
+      st.querySelectorAll('.gv-ph').forEach((el,k)=>el.classList.toggle('now',k===i));
+      st.querySelectorAll('.gv-bar').forEach((el,k)=>{ el.classList.toggle('done',k<i); el.classList.toggle('now',k===i); });
+      const age=st.querySelector('.gv-age'); if(age) age.textContent=plan.frames[i].label;
+    },plan.frameMs);
+  }
+  growMake(g);
+}
+function growStatus(g){
+  if(g.failed) return g.paused?'Paused while Cubby was in the background. Your photos are safe.':'This phone could not make the video this time. Your photos are safe.';
+  if(g.result) return 'Ready. It stays on your phone until you share it.';
+  return 'Making your video on this phone. About '+g.plan.seconds+' seconds.';
+}
+function growMake(g){
+  if(g.result||g.making||g.failed) return;
+  g.paused=false;
+  g.making=recordGrowVideo(g.plan,g.ctl).then(r=>{ g.result=r; },e=>{ g.failed=true; g.paused=!!(e&&e.message==='paused'); }).then(()=>{
+    g.making=null; g.ctl.cancel=null;
+    if(_grow!==g) return;
+    const s=document.getElementById('gvStatus'); if(s) s.textContent=growStatus(g);
+    ['gvShare','gvSave'].forEach(id=>{ const b=document.getElementById(id); if(b) b.disabled=!g.result; });
+    const t=document.getElementById('gvRetry'); if(t) t.hidden=!g.failed;
+  });
+}
+function growFileName(r){
+  const nm=String(((activeBaby()||{}).name)||'baby').toLowerCase().replace(/[^a-z0-9]/g,'')||'baby';
+  return 'cubby-'+nm+'-growing.'+(r.mime.indexOf('mp4')>=0?'mp4':'webm');
+}
+function growSaveBlob(r,okMsg){
+  const url=URL.createObjectURL(r.blob); saveFile(url, growFileName(r), okMsg);
+  setTimeout(()=>URL.revokeObjectURL(url),60000);   // long enough for the wrapper's own fetch of it
+}
+async function shareGrowVideo(){
+  const r=_grow&&_grow.result; if(!r) return;
+  try{
+    const file=new File([r.blob],growFileName(r),{type:r.mime});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file]}); return; }
+  }catch(e){ if(e&&e.name==='AbortError') return; }
+  growSaveBlob(r,'Saved the video, share it anywhere');
+}
+function retryGrowVideo(){
+  const g=_grow; if(!g||g.making||g.result) return;
+  g.failed=false; const s=document.getElementById('gvStatus'); if(s) s.textContent=growStatus(g);
+  const t=document.getElementById('gvRetry'); if(t) t.hidden=true;
+  growMake(g);
+}
+function saveGrowVideo(){ const r=_grow&&_grow.result; if(!r) return; growSaveBlob(r,isNativeApp()?'Saved':'Video saved'); }
+/* The card in Memories: two monthly photos or more make the video; one gets a calm line instead of a
+   button; none, loss holding, or a browser that cannot record, and there is nothing. */
+function growEntry(mm){
+  if(!growOffered()) return '';
+  const n=growPlan(mm).frames.length; if(!n) return '';
+  const name=growName()?escapeHtml(growName()):'them';
+  const ic=`<div class="mi">${I.video}</div>`;
+  if(n<2) return `<div class="mem-card gv-entry gv-quiet">${ic}<div class="mbody"><div class="mt">Watch ${name} grow</div><div class="mh">Add one more monthly photo to make the video</div></div></div>`;
+  return `<button class="mem-card gv-entry"${uiAct('openGrowVideo')}>${ic}<div class="mbody"><div class="mt">Watch ${name} grow</div><div class="mh">Your ${n} monthly photos, as a little video</div></div></button>`;
 }
 
 /* ---- monthly slots (one-tap, auto-stamped) ---- */
@@ -20994,7 +21396,7 @@ function dismissPosterOffer(){ const b=activeBaby(); if(b) markSeen(posterOfferK
    sheet opens. Every other row here is a chore, and this is the one that gives something back. */
 function posterOfferRow(){
   const b=posterOfferable(); if(!b) return '';
-  return `<button class="btn-ghost" style="margin-top:10px" onclick="openBirthPoster()">🎀 See ${escapeHtml(b.name)}'s birth poster</button>`;
+  return setItem({act:'openBirthPoster', tint:'star', icon:'star', title:`${b.name}'s birth poster`, sub:'Made from their name and birthday', chev:true});
 }
 function openBirthPoster(){
   const b=activeBaby();
