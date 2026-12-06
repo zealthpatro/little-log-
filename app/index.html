@@ -1271,7 +1271,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .stagger>*:nth-child(5){animation-delay:.18s;}
 .stagger>*:nth-child(6){animation-delay:.22s;}
 
-.toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
+.toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 /* A toast is normally click-through so it can never swallow a tap. An alert the app raised on its
    own is the exception: the parent must be able to end it with one tap, so that one becomes real. */
@@ -1763,7 +1763,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .nudge .nu-t{font-size:var(--fs-body);font-weight:700;color:var(--ink);line-height:1.45;}
 
 /* ---------- Pregnancy mode ---------- */
-.preg-pill{display:flex;align-items:center;gap:11px;cursor:pointer;}
+.preg-pill{display:flex;align-items:center;gap:11px;cursor:pointer;flex:1;min-width:0;}
 .preg-pill .pp-orb{width:42px;height:42px;border-radius:14px;background:var(--preg-soft);color:var(--preg);display:grid;place-items:center;font-size:var(--fs-head);flex-shrink:0;}
 .preg-pill h1{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;letter-spacing:-.01em;line-height:1.1;}
 .preg-pill span{font-size:var(--fs-small);color:var(--ink-soft);font-weight:700;}
@@ -2007,12 +2007,19 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
   content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
   width:100%;height:100%;min-width:var(--tap-min);min-height:var(--tap-min);
 }
+/* The memory card's "Not now" x sits in the card's top-right corner, inside a rail that clips
+   sideways and above, so a centred pseudo would be cut at the top. This one grows down and inward
+   from the corner and stays inside the card. Its own click stops at the x; the card still opens
+   from everywhere below it. */
+.mem-x::after{content:'';position:absolute;top:-5px;right:-7px;width:var(--tap-min);height:var(--tap-min);}
 
 /* Wide screens: present the app as a framed den, not a bare strip (DESIGN.md C-4) */
 @media(min-width:900px){
   body{padding:28px 0;}
   #app{height:calc(100dvh - 56px);border-radius:34px;border:1px solid var(--line);box-shadow:var(--elev-modal);overflow:hidden;}
   .sheet{bottom:28px;border-radius:var(--r-xl);transform:translate(-50%,calc(100% + 28px));}
+  /* The toast is anchored to the window but the dock is lifted by the same 28px as the sheet above: 96 + 28. */
+  .toast{bottom:calc(124px + env(safe-area-inset-bottom));}
 }
 
 /* The doctor reports (#reportOv, built by openTtcDoctorReport and openPregDoctorReport) are
