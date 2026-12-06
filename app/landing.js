@@ -38,6 +38,14 @@
   /* An installed PWA launched from the home screen. Someone here already chose Cubby - the
      marketing landing (nav, pricing, install pitch) is noise, and a sign-in card popping over
      it feels like a dialog box. They get the same focused full-screen sign-in as the native app. */
+  /* The iPhone home-screen app (a PWA added from Safari), not the native wrapper. Google and Apple
+     cannot finish here: their sign-in completes in Safari, in Safari's own storage, and this app never
+     sees it. The email code is the one way in that works, so this screen leads with it (T88, UX flow
+     audit 6 Dec 2026). store-firebase.js arranges the buttons when it sees the class. */
+  function isIOSHomeScreenApp() {
+    try { return isStandalone() && isIOSDeviceUA() && !isNative(); } catch (e) { return false; }
+  }
+  function appClass() { return 'lp lp-app' + (isIOS() ? ' lp-ios' : '') + (isIOSHomeScreenApp() ? ' lp-iospwa' : ''); }
   function isStandalone() {
     try {
       return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
@@ -125,7 +133,7 @@
     // The Apple/consent block is injected right after .ll-cta by store-firebase's showSignIn, so the
     // markup here stops at the Google button on purpose. On iOS, CSS order puts Apple first (platform
     // convention, and the smoothest path: Face ID, no account picker).
-    return '<div class="lp lp-app' + (isIOS() ? ' lp-ios' : '') + '">'
+    return '<div class="' + appClass() + '">'
       + '<div class="lp-app-top">'
       // The logo, as on the web landing and the sign-in card (founder, 2026-11-16: "show the logo on sign-in").
       + '<div class="lp-logo"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby"></div>'
@@ -213,7 +221,7 @@
      guessing warmly would be a lie. The names appear on the next screen, once we can actually read
      them. */
   function inviteSignIn(msg) {
-    return '<div class="lp lp-app' + (isIOS() ? ' lp-ios' : '') + '">'
+    return '<div class="' + appClass() + '">'
       + '<div class="lp-app-top">'
       + '<div class="lp-logo"><img src="/app/spot-art/invite_bears.webp" alt="Cubby"></div>'
       + '<h1 class="lp-name" id="lpInvTitle">You\'re invited</h1>'

@@ -645,6 +645,10 @@
     var MAIL_SLOW_AGAIN = 15000;    // after a cooldown answer: that email went out before it, up to a minute ago
     var MAIL_ASK_GIVE_UP = 7000;    // an ask that hangs must not hold the line back (the Worker answers inside ~5 s)
     var SLOW_LINE = 'It can take a few minutes to arrive. You can also continue with Google or Apple now.';
+    /* On the iPhone home-screen app Google and Apple finish in Safari, not here (T88), so the lines that
+       offered them as a way in now say only what is true there. Read at draw time, not at wiring time. */
+    var onHomeScreen = function () { return !!(row.closest && row.closest('.lp-iospwa')); };
+    var slowLine = function () { return onHomeScreen() ? 'It can take a few minutes to arrive.' : SLOW_LINE; };
     var mailWatch = null;   // { email, ref, hasCode, state, slow, timer, t0, due, dueTimer, asking }: the one send this panel is about
     function stopMailWatch() {
       if (mailWatch) { if (mailWatch.timer) clearTimeout(mailWatch.timer); if (mailWatch.dueTimer) clearTimeout(mailWatch.dueTimer); }
@@ -654,17 +658,35 @@
       var el = note.querySelector('.ll-mail-status'), lead = note.querySelector('.ll-sent-lead'), ask = note.querySelector('.ll-resend-ask');
       var w = mailWatch, st = w ? w.state : '';
       var html = st === 'undeliverable'
-        ? 'We couldn’t get that email to <b>' + escHtml(w.email) + '</b>, so ' + (w.hasCode ? 'no code is on its way' : 'it won’t arrive') + '. Check the address, or continue with Google or Apple.'
+        ? 'We couldn’t get that email to <b>' + escHtml(w.email) + '</b>, so ' + (w.hasCode ? 'no code is on its way' : 'it won’t arrive') + (onHomeScreen() ? '. Check the address, or use another way below.' : '. Check the address, or continue with Google or Apple.')
         : st === 'delivered'
           ? 'It’s been delivered. If it isn’t in your inbox, have a look in Spam or Promotions.'
-          : w && w.slow ? SLOW_LINE : '';
+          : w && w.slow ? slowLine() : '';
       if (lead) lead.style.display = st === 'undeliverable' ? 'none' : '';   // "check your inbox" is no longer true
       /* A resend to an address Resend could not reach is not sent either (a suppressed address stays
          suppressed), and each one spends a code from the address's hourly allowance. "Wrong email?" stays. */
       if (ask) ask.style.display = st === 'undeliverable' ? 'none' : '';
       if (!el) return;
-      var put = function () { el.innerHTML = html; el.style.marginTop = html ? '7px' : '0'; if (html) inSight(st); };
+      var put = function () { el.innerHTML = html; el.style.marginTop = html ? '7px' : '0'; if (html) { inSight(st); if (st === 'undeliverable') showOtherWays(true); } };
       if (fresh && html) setTimeout(put, 150); else put();
+    }
+    /* The note now points at Google and Apple. On the iPhone home-screen app they wait in a closed
+       fold (emailFirstOnHomeScreen), so open it, where its own line says they finish in Safari. When the
+       email could not be delivered the keys have gone down, so the fold is brought onto her screen too,
+       moving the page no further than keeps the note itself in sight. Elsewhere there is no fold and
+       this does nothing. */
+    function showOtherWays(bring) {
+      var fold = row.parentNode && row.parentNode.querySelector('details.ll-other-ways');
+      if (!fold) return;
+      fold.open = true;
+      if (!bring) return;
+      setTimeout(function () {
+        var ov = document.getElementById('llAuthOv'), st = note.querySelector('.ll-mail-status');
+        if (!ov || !st) return;
+        var vh = window.visualViewport ? window.visualViewport.height : document.documentElement.clientHeight;
+        var over = fold.getBoundingClientRect().bottom - (vh - 12), room = st.getBoundingClientRect().top - 12;
+        if (over > 0 && room > 0) ov.scrollTop += Math.min(over, room);
+      }, 350);
     }
     /* Make a line that just got its words visible while she is in the code box (ABOVE THE KEYS). */
     function inSight(st) {
@@ -987,6 +1009,37 @@
     signInNote = String(msg || '');
     if (!auth.currentUser) showSignIn('');
   };
+  /* The iPhone home-screen app leads with the email code (T88, UX flow audit 6 Dec 2026). Google and
+     Apple finish in Safari's storage, which this app cannot see, so leading with them sent every
+     iPhone parent who installed Cubby into a 25-second wait and stuckSignInMsg. The code works here, so
+     it comes first and open; the other two fold under "Other ways to sign in" with a line that says
+     where they finish. Elements are MOVED, not rebuilt, so every handler wired above stays attached. */
+  function emailFirstOnHomeScreen(ov) {
+    var lp = ov.querySelector('.lp-iospwa'); if (!lp) return;
+    var authCol = lp.querySelector('.lp-app-auth'), row = lp.querySelector('.ll-email-row');
+    if (!authCol || !row) return;
+    var lead = document.createElement('div');
+    lead.className = 'll-email-lead';
+    lead.id = 'llEmailLead';
+    lead.textContent = 'Sign in with a code from your email';
+    lead.style.cssText = 'font-size:15px;font-weight:800;text-align:center;margin:4px auto 2px;max-width:340px;color:var(--ink,#2C2521)';
+    authCol.insertBefore(row, authCol.firstChild);
+    authCol.insertBefore(lead, row);
+    row.style.marginTop = '0';
+    var toggle = row.querySelector('.ll-email-toggle'), form = row.querySelector('.ll-email-form');
+    if (toggle) toggle.style.display = 'none';
+    if (form) { form.style.display = 'flex'; var inp = form.querySelector('input'); if (inp) inp.setAttribute('aria-labelledby', 'llEmailLead'); }
+    var others = [].slice.call(authCol.querySelectorAll('.ll-apple-cta')).concat([].slice.call(authCol.querySelectorAll('.ll-cta')));
+    if (!others.length) return;
+    var fold = document.createElement('details');
+    fold.className = 'll-other-ways';
+    fold.style.cssText = 'margin:16px auto 0;width:100%;max-width:340px;text-align:center';
+    fold.innerHTML = '<summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--ink-soft,#6E635B);padding:10px;min-height:44px;list-style-position:inside">Other ways to sign in</summary>'
+      + '<div class="ll-other-note" style="font-size:12px;font-weight:600;color:var(--ink-soft,#6E635B);margin:2px 0 8px">Google and Apple finish in Safari, so they sign you in there, not in this app.</div>';
+    others.forEach(function (b) { fold.appendChild(b); });
+    var consent = authCol.querySelector('.ll-consent');
+    if (consent) authCol.insertBefore(fold, consent); else authCol.appendChild(fold);
+  }
   function showSignIn(msg) {
     msg = msg || signInNote;
     try { if (window.cubbyTrackScreen) window.cubbyTrackScreen('signin'); } catch (e) {}
@@ -1008,6 +1061,7 @@
       });
       Array.prototype.forEach.call(ov.querySelectorAll('.ll-apple-cta'), function (b) { b.onclick = signInApple; });
       wireEmailRow(ov); wireInstall(ov);
+      emailFirstOnHomeScreen(ov);
       return;
     }
     ov.classList.remove('landing');
@@ -1212,8 +1266,7 @@
     try { standalone = (typeof isStandaloneApp === 'function' && isStandaloneApp()); } catch (e) {}
     try { ios = (typeof isIOSDevice === 'function' && isIOSDevice()); } catch (e) {}
     if (standalone && ios) {
-      return 'Sign-in cannot finish inside the home-screen app yet. Open <b>little-cubby.com</b> in Safari '
-        + 'and sign in there, and we are fixing this so you do not have to.';
+      return 'Google and Apple finish in Safari, not in this app. The code box above signs you in here.';
     }
     return 'That did not come back. Mind trying again?';
   }

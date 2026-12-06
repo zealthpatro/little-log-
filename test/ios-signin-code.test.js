@@ -545,7 +545,9 @@ const sentAt = {};                         // when the stood-in sender answered 
     cf.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
   }, code);
   /* Round 7. The copy for "no answer yet", one exact line, so a panel that says anything else fails. */
-  const SLOW = 'It can take a few minutes to arrive. You can also continue with Google or Apple now.';
+  /* This suite runs as the iPhone home-screen app, where Google and Apple finish in Safari (T88), so the
+     slow line no longer offers them and the undeliverable line points to the opened fold below. */
+  const SLOW = 'It can take a few minutes to arrive.';
   /* Where things are on her screen, in CSS pixels: [top, bottom, left, right], or null when not shown. The
      keys cover everything below keysTop (the stood-in keyboard: the visual viewport's height). */
   const geom = (p) => p.evaluate(() => {
@@ -602,7 +604,7 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('undeliverable: and the answer changes only that line\'s words, in the same element', v.probe === 'before' && v.statusRendered, v);
     ok('undeliverable: the first ask comes about 8 seconds after the send, not sooner', took >= 7500 && took <= 11000, took);
     ok('undeliverable: she is told plainly that it did not reach her address, and shown the other doors',
-      /We couldn’t get that email to gone@example\.test, so no code is on its way\. Check the address, or continue with Google or Apple\./.test(v.status), v);
+      /We couldn’t get that email to gone@example\.test, so no code is on its way\. Check the address, or use another way below\./.test(v.status), v);
     ok('undeliverable: "check your inbox" is gone, and the line is announced (role=status)', !v.leadShown && v.statusRole === 'status', v);
     ok('undeliverable: the code box is still open, with her focus and the digits she typed', v.codeBox && v.focused && v.typed === '314', v);
     ok('undeliverable: no em-dash or en-dash in what she reads', !!v.status && !/[—–]/.test(v.status), v.status);
@@ -709,7 +711,7 @@ const sentAt = {};                         // when the stood-in sender answered 
     /* M7-3: no sendRef at all, so nothing can be asked, and still she is not left waiting with no way in. */
     await sleep(Math.max(0, s.sentAt + 50000 / FAST - Date.now()));
     const w = await panelOf(s.p);
-    ok('an older Worker, 45 seconds on: the line says it can take a few minutes, and Google or Apple is there now (M7-3)',
+    ok('an older Worker, 45 seconds on: the line says it can take a few minutes (M7-3; on the home-screen app Google and Apple are not offered as a way in, T88)',
       w.status === SLOW && w.leadOnly === s.first.leadOnly && w.leadShown && w.codeBox && w.focused && w.typed === '314', w);
     const strays = statusAsks.slice(before).filter((a) => !Object.values(REFS).includes(a.ref));
     ok('an older Worker (no sendRef): no status is ever asked', strays.length === 0, strays);
@@ -720,7 +722,7 @@ const sentAt = {};                         // when the stood-in sender answered 
     const s = await scene('linkonly@example.test');
     await waitUntil(async () => !!(await panelOf(s.p)).status, 15000);
     const v = await panelOf(s.p);
-    ok('undeliverable, an email with no code in it: the note does not promise a code', !s.first.codeBox && /We couldn’t get that email to linkonly@example\.test, so it won’t arrive\. Check the address, or continue with Google or Apple\./.test(v.status), v);
+    ok('undeliverable, an email with no code in it: the note does not promise a code', !s.first.codeBox && /We couldn’t get that email to linkonly@example\.test, so it won’t arrive\. Check the address, or use another way below\./.test(v.status), v);
     await s.p.setViewport({ width: 320, height: 640, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await sleep(400);
     await shot(s.p, 'linkonly-320');
@@ -939,7 +941,7 @@ const sentAt = {};                         // when the stood-in sender answered 
     await sleep(Math.max(0, againAt + 18000 / FAST - Date.now()));
     const w = await panelOf(s.p);
     await shot(s.p, 'reload2-slow-390');
-    ok('and 15 seconds on, she is not left with that alone: it can take a few minutes, and Google or Apple is there now (M7-3)', w.status === SLOW && w.leadShown && w.codeBox && w.focused, w);
+    ok('and 15 seconds on, she is not left with that alone: it can take a few minutes (M7-3; on the home-screen app Google and Apple are not offered as a way in, T88)', w.status === SLOW && w.leadShown && w.codeBox && w.focused, w);
     ok('a reload before any ask: nothing was asked, before the reload or after it', asksFor(REFS.reload2).length === 0, asksFor(REFS.reload2));
     ok('reload before any ask: no page errors', s.perrs.length === 0, s.perrs);
     await s.ctx.close();
