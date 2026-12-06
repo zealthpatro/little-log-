@@ -2017,7 +2017,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 @media(min-width:900px){
   body{padding:28px 0;}
   #app{height:calc(100dvh - 56px);border-radius:34px;border:1px solid var(--line);box-shadow:var(--elev-modal);overflow:hidden;}
-  .sheet{bottom:28px;border-radius:var(--r-xl);}
+  .sheet{bottom:28px;border-radius:var(--r-xl);transform:translate(-50%,calc(100% + 28px));}
   /* The toast is anchored to the window but the dock is lifted by the same 28px as the sheet above: 96 + 28. */
   .toast{bottom:calc(124px + env(safe-area-inset-bottom));}
 }
