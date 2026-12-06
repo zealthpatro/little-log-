@@ -2206,8 +2206,12 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     if(d.querySelector(FRONT)) return true;
     var ov=d.getElementById('llAuthOv');
     if(ov) return !ov.classList.contains('ll-booting') && !!ov.firstElementChild;
+    /* #app's static markup starts with the seo-fallback's style and noscript tags, about 1.7 KB before
+       its main element: a slow download can stop the parser between them, and that half page is not a
+       screen (it once sent the splash away at 2 s on a slow cold boot; tools/splash_check.js). */
     var app=d.getElementById('app');
-    return !!(app && app.firstElementChild && !d.getElementById('seo-fallback'));
+    var first=app&&app.firstElementChild;
+    return !!(first && first.tagName!=='STYLE' && first.tagName!=='NOSCRIPT' && !d.getElementById('seo-fallback'));
   }
   function watch(){ if(mo) return; mo=new MutationObserver(function(){ if(!gone && painted()) done(); }); mo.observe(de,{childList:true,subtree:true,attributes:true,attributeFilter:['class']}); }
   function unwatch(){ if(mo){ mo.disconnect(); mo=null; } }
