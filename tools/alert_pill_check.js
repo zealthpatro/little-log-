@@ -39,6 +39,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const J = require('./js_scan.js');
 
 const ROOT = path.join(__dirname, '..');
 const SELF_TEST = process.argv.includes('--self-test');
@@ -258,15 +259,63 @@ function callArgs(s, start) {
   }
   throw new Error('unterminated alertPill( call at line ' + lineOf(s, start));
 }
-// Every component call (alertPill, setItem, askCard, chipRow, segRow or uiButton), or one component's. localStorage.setItem( is not one.
+// Every component call (alertPill, setItem, askCard, chipRow, segRow, uiButton or sheetHead), or one component's. localStorage.setItem( is not one.
 function calls(src, only) {
-  const out = []; const re = /(?<![\w$.])(alertPill|setItem|askCard|chipRow|segRow|uiButton)\(/g; let m;
+  const out = []; const re = /(?<![\w$.])(alertPill|setItem|askCard|chipRow|segRow|uiButton|sheetHead)\(/g; let m;
   while ((m = re.exec(src))) {
     if (src.slice(Math.max(0, m.index - 9), m.index) === 'function ') continue;
     if (only && m[1] !== only) continue;
-    out.push({ fn: m[1], line: lineOf(src, m.index), args: callArgs(src, m.index + m[0].length) });
+    out.push({ fn: m[1], line: lineOf(src, m.index), index: m.index, args: callArgs(src, m.index + m[0].length) });
   }
   return out;
+}
+/* Reading a sheetHead call's names on the lexer's scrubbed code (tools/js_scan.js, the same text positions as the
+   file). A binding's initialiser is its whole statement: up to the depth-0 ';' or ',' (the next declarator is its
+   own name), the close of its block, or a newline before a line that opens a new statement. A name is read
+   wherever it takes a value: const, let or var, a later declarator, a bare reassignment. (check 21) */
+const ESC21 = /(?<![\w$.])(?:(?:window|self|globalThis)\.)?(?:escapeHtml|esc|hArg|jArg|uiTxt)\s*\(/;
+const STMT_STOP = /^\s*(?:const|let|var|function|async\s+function|return|if|for|while|switch|try|throw|break|continue|else)\b/;
+function initOf(code, i, to) {
+  let d = 0;
+  for (let k = i; k < to; k++) {
+    const ch = code[k];
+    if ('([{'.includes(ch)) d++;
+    else if (')]}'.includes(ch)) { if (--d < 0) return code.slice(i, k); }
+    else if (d === 0 && (ch === ';' || ch === ',')) return code.slice(i, k);
+    else if (d === 0 && ch === '\n' && STMT_STOP.test(code.slice(k + 1, k + 40))) return code.slice(i, k);
+  }
+  return code.slice(i, to);
+}
+// Every place a name takes a value, read in order: const/let/var NAME =, a later declarator (const a = 0, NAME = ..), a
+// bare reassignment (NAME = .., NAME += ..). Not NAME == or ===, not NAME =>, not a property (x.NAME = ..).
+// Out of scope: destructuring (const [x] = [escapeHtml(..)]). sheet-head's table of every call's text and the label
+// probes in sheet-head-taps catch a call site that changes that way.
+function bindings(code, from, to, name) {
+  const re = new RegExp('(?<![\\w$.])' + name.replace(/\$/g, '\\$') + '\\s*(?:\\+|\\|\\||&&|\\?\\?)?=(?![=>])', 'g');
+  re.lastIndex = from;
+  const out = [];
+  for (let m; (m = re.exec(code)) && m.index < to;) out.push(initOf(code, m.index + m[0].length, to));
+  return out;
+}
+const namesIn = (c) => [...new Set([...c.matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*(?![\w$])(?!\s*\()/g)].map((m) => m[0]))].filter((n) => n !== '$');
+const flat = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 60);
+function handedIn(src) {
+  const code = J.scrub(src), wrong = []; let read = 0;
+  J.calls(src, 'sheetHead').forEach((c) => {
+    const open = code.indexOf('(', c.index), args = code.slice(open + 1, open + 1 + c.args.length);
+    const from = Math.max(code.lastIndexOf('\nfunction ', c.index), code.lastIndexOf('\nasync function ', c.index), 0);
+    namesIn(args).forEach((nm) => {
+      const own = bindings(code, from, c.index, nm);
+      read += own.length;
+      own.forEach((init) => {
+        if (ESC21.test(init)) { wrong.push(`line ${c.line}: sheetHead is handed ${nm}, which is set from escaped output (${flat(init)})`); return; }
+        namesIn(init).forEach((n2) => {
+          if (n2 !== nm) bindings(code, from, c.index, n2).forEach((i2) => { if (ESC21.test(i2)) wrong.push(`line ${c.line}: sheetHead is handed ${nm}, built from ${n2}, which is set from escaped output (${flat(i2)})`); });
+        });
+      });
+    });
+  });
+  return { wrong, read };
 }
 // The component block: the shared parts, alertPill and setItem, up to the HOME banner.
 function compFn(src) {
@@ -749,6 +798,51 @@ const CHECKS = [
     const list = calls(src, 'alertPill');
     const note = `alertPill( call sites: ${list.length} (lines ${list.map((c) => c.line).join(', ')})`;
     return list.length === EXPECTED_CALLS ? { note } : [`found ${list.length}, the spec says ${EXPECTED_CALLS}. If a pill was added or removed on purpose, edit EXPECTED_CALLS in tools/alert_pill_check.js in the same commit and name the pill in the commit message.`, note];
+  }],
+  /* Check 16 reads the call's own text, so it cannot see the shape the double escape really took: a value escaped on
+     an EARLIER line of the same function and handed in by name (openTimerControl's lead, openFeedRunning's which).
+     sheetHead escapes once itself, so that value would print "&amp;" for a name with an ampersand. Here every bare
+     name inside a sheetHead call's arguments is looked up in the function above the call (J.scrub: the text of
+     strings and templates blanked, the code inside ${...} kept, so ${lead} counts), and a const, let or var that
+     sets it from an escaping helper is a failure. The initialiser is the WHOLE statement, up to its depth-0 ';'
+     (a ternary split over two lines is one), and one hop is followed: a binding that calls an escaper and whose
+     name appears in the initialiser of a name handed in (sideW = escapeHtml(..); which = ..capWord(sideW)..). */
+  ['no sheetHead argument is a name set from escaped output earlier in its function (the lead and which shape)', (src) => {
+    const wrong = []; let named = 0;
+    const list = J.calls(src, 'sheetHead');
+    const r = handedIn(src);
+    r.wrong.forEach((w) => wrong.push(w)); named = r.read;
+    if (!list.length) wrong.push('the matcher found no sheetHead call');
+    if (!named) wrong.push('the matcher found no name handed to a sheetHead call that is set earlier in its function (lead, which, solo); the scan is broken');
+    // The companions: every shape the reviews found, staged, is seen; a clean one is not.
+    const hand = (body) => handedIn('<script>\nfunction q(b,t){ ' + body + ' }\n</script>').wrong.length;
+    [
+      ['an escaped local on one line', "const lead = escapeHtml(b.name)+'x'; return sheetHead('T', lead+'.');"],
+      ['an escaped local split over two lines', "const lead = (b && b.name)\n    ? escapeHtml(b.name)+'x' : 'y';\n return sheetHead('T', lead+'.');"],
+      ['a side escaped one hop earlier', "const sideW = escapeHtml(t.side||'');\n const which = t.side ? capWord(sideW)+' side' : 'Started';\n return sheetHead('T', which+'.');"],
+      ['an escaped local handed in inside a template', "const lead = escapeHtml(b.name);\n return sheetHead('T', `${lead}. Hi`);"],
+      ['an escaped local handed in as the title', "let lead = esc(b.name); return sheetHead(lead);"],
+      ['a window.escapeHtml local', "var lead = window.escapeHtml(b.name); return sheetHead('T', lead);"],
+      ['a reassignment of the local', "let lead = 'Running '; if (b && b.name) lead = escapeHtml(b.name)+'x'; return sheetHead('T', lead);"],
+      ['a reassignment with no semicolon', "let lead = 'Running '\n if (b && b.name)\n lead = esc(b.name)+'x'\n return sheetHead('T', lead);"],
+      ['a reassignment by +=', "let lead = ''; lead += esc(b.name); return sheetHead('T', lead);"],
+      ['a reassignment by ||=', "let lead = ''; lead ||= escapeHtml(b.name); return sheetHead('T', lead);"],
+      ['a reassignment by &&=', "let lead = b.name; lead &&= escapeHtml(lead); return sheetHead('T', lead);"],
+      ['a reassignment by ??=', "let lead; lead ??= escapeHtml(b.name); return sheetHead('T', lead);"],
+      ['a later declarator', "const _w0 = 0, which = t.side ? escapeHtml(t.side)+' side' : 'Started'; return sheetHead('T', which+'.');"],
+      ['a later declarator escaped one hop earlier', "const _w0 = 0, sideW = escapeHtml(t.side||''); const which = capWord(sideW)+' side'; return sheetHead('T', which);"]
+    ].forEach(([n, body]) => { if (!hand(body)) wrong.push(`the matcher cannot see ${n} in a staged function`); });
+    [
+      ['clean locals over two lines', "const lead = (b && b.name)\n    ? b.name+'x' : 'y';\n const sideW = t.side||'';\n return sheetHead('T', lead+capWord(sideW));"],
+      ['an escaped name the call is not handed', "const unrelated = escapeHtml(b.name);\n const lead = b.name+'x';\n return sheetHead('T', lead) + unrelated;"],
+      ['the word escapeHtml in copy', "const lead = 'escapeHtml(x)'+b.name;\n return sheetHead('T', lead);"],
+      ['a comparison of the local', "const lead = b.name; if (lead == escapeHtml(x) || lead === esc(x)) return 1; return sheetHead('T', lead);"],
+      ['an arrow with the local as its parameter', "const lead = b.name; const f = lead => escapeHtml(lead); return sheetHead('T', lead) + f(1);"],
+      ['a property of the same name', "const lead = b.name; o.lead = escapeHtml(b.name); return sheetHead('T', lead);"],
+      ['a sibling declarator that is escaped', "const lead = b.name, other = escapeHtml(x); return sheetHead('T', lead) + other;"],
+      ['another name reassigned from an escaper', "let lead = b.name, other = 0; other = escapeHtml(x); return sheetHead('T', lead) + other;"]
+    ].forEach(([n, body]) => { if (hand(body)) wrong.push(`the matcher flags ${n}`); });
+    return wrong.length ? wrong : true;
   }]
 ];
 
@@ -765,6 +859,9 @@ function run(src) {
 /* Each break names the numbered check it must turn red. A break whose search text is not in the file
    exactly once is itself a failure: the source moved, and a self-test that mutates nothing proves nothing. */
 const swap = (from, to) => (s) => (s.split(from).length === 2 ? s.replace(from, () => to) : s);
+const both = (a, b) => (s) => { const x = a(s); return x === s ? s : b(x) === x ? s : b(x); };
+const LEAD = "  const lead = (state.babies.length>1 && b && b.name) ? b.name+'’s timer, running ' : 'Running ';";
+const WHICH = "  const which = t.side ? (t.side==='both' ? 'Both sides, started' : capWord(t.side)+' side, started') : 'Started';";
 const MUTATIONS = [
   ['text printed without escaping', 1, swap("const uiTxt=v=>escapeHtml(String(v==null?'':v));", "const uiTxt=v=>String(v==null?'':v);")],
   ['a uiAct names an action that is not registered', 15, swap("uiAct('obLogNappy',", "uiAct('obLogNappyGone',")],
@@ -815,6 +912,19 @@ const MUTATIONS = [
   ['a segRow arg passes hArg output', 16, swap("act:'setPushAllow', args:[r[0],true]", "act:'setPushAllow', args:[hArg(r[0]),true]")],
   ['a call passes window.escapeHtml output, the same function', 16, swap("title:`${_cab.name||''} is growing up`", 'title:`${window.escapeHtml(_cab.name)} is growing up`')],
   ['a chipRow label passes esc output, the local name four functions give escapeHtml', 16, swap("chipRow(SYMPTOMS.map(s=>({label:s, sel:d.symptom===s, act:'pickSymptom'", "chipRow(SYMPTOMS.map(s=>({label:esc(s), sel:d.symptom===s, act:'pickSymptom'")],
+  ['a sheetHead title passes escapeHtml output', 16, swap("sheetHead('Delete my account','This is yours", "sheetHead(escapeHtml('Delete my account'),'This is yours")],
+  ['a sheetHead sub passes escapeHtml output (the timer sheet lead shape)', 16, swap("lead+fmtDur(ran)+'. You can move", "escapeHtml(lead)+fmtDur(ran)+'. You can move")],
+  ['a sheetHead sub passes escapeHtml output (the running feed which shape)', 16, swap("which+' '+fmtClock(t.start)+', '+fmtDur(ran)+' so far.'", "escapeHtml(which)+' '+fmtClock(t.start)+', '+fmtDur(ran)+' so far.'")],
+  ['a sheetHead title passes uiTxt output', 16, swap("sheetHead('With '+(r.label==null?'':r.label)", "sheetHead(uiTxt('With '+(r.label==null?'':r.label))")],
+  ['a sheetHead sub is handed a name escaped on an earlier line (the timer sheet lead)', 21, swap("const lead = (state.babies.length>1 && b && b.name) ? b.name+'’s timer, running '", "const lead = (state.babies.length>1 && b && b.name) ? escapeHtml(b.name)+'’s timer, running '")],
+  ['a sheetHead sub is handed a name escaped on an earlier line, the const split over two lines (the timer sheet lead)', 21, swap(LEAD, "  const lead = (state.babies.length>1 && b && b.name)\n    ? escapeHtml(b.name)+'’s timer, running ' : 'Running ';")],
+  ['a sheetHead sub is handed a name escaped one hop earlier (the running feed side)', 21, swap(WHICH, "  const sideW = escapeHtml(t.side||'');\n  const which = t.side ? (t.side==='both' ? 'Both sides, started' : capWord(sideW)+' side, started') : 'Started';")],
+  ['a sheetHead sub is handed an escaped lead inside a template literal', 21, both(swap(LEAD, "  const lead = (state.babies.length>1 && b && b.name) ? escapeHtml(b.name)+'’s timer, running ' : 'Running ';"),
+    swap("lead+fmtDur(ran)+'. You can move the start, stop it at the right time, or forget it.')}", "`${lead}${fmtDur(ran)}. You can move the start, stop it at the right time, or forget it.`)}"))],
+  ['a sheetHead sub is handed a name escaped on an earlier line (the running feed which)', 21, swap("capWord(t.side)+' side, started'", "escapeHtml(capWord(t.side))+' side, started'")],
+  ['a sheetHead sub is handed a name escaped by a reassignment (the timer sheet lead)', 21, swap(LEAD, "  let lead = 'Running '; if(state.babies.length>1 && b && b.name) lead = escapeHtml(b.name)+'’s timer, running ';")],
+  ['a sheetHead sub is handed a name escaped as the second declarator of a const list (the running feed which)', 21, swap(WHICH, "  const _w0 = 0, which = t.side ? (t.side==='both' ? 'Both sides, started' : escapeHtml(capWord(t.side))+' side, started') : 'Started';")],
+  ['a sheetHead sub is handed a name built from a side escaped in a later declarator (the running feed which)', 21, swap(WHICH, "  const _w0 = 0, sideW = escapeHtml(t.side||'');\n  const which = t.side ? (t.side==='both' ? 'Both sides, started' : capWord(sideW)+' side, started') : 'Started';")],
   ['an element carries data-act and an onclick', 17, swap('<button class="pc-hide" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>', '<button class="pc-hide" data-act="ackChild" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>')],
   ['the button builds an onclick string again', 17, swap('data-act="${uiTxt(act)}"', 'onclick="${uiTxt(act)}()"')],
   ['a new onclick string interpolates a value', 18, swap('onclick="event.stopPropagation();hideFertileCard()"', 'onclick="event.stopPropagation();hideFertileCard(\'${b.id}\')"')],

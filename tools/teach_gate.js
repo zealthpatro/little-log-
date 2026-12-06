@@ -491,6 +491,102 @@ function baseCtx(over) {
   check(noEarn.every(id => T.ask(id) === false), 'and none of them can ever fire');
 }
 
+/* ---------------------------------------------------------------- 4. sheet heading, read as words ---- */
+section('sheet heading');
+/* The `norm` above is this gate's own copy, so it can never see a fault in the real one. The real
+   normLabel lives inside app/teach-ui.js and is reached through the real CubbyTeachUI.sheetDot, run
+   here in a vm against a registry. A sheet's title now always arrives escaped (sheetHead writes
+   "Baby&#39;s profile", "Due date &amp; schedule"), so each entity spelling must find the SAME row
+   its plain spelling finds, and the entity text is read ONE pass: "&amp;#39;" is the words "&#39;",
+   not an apostrophe. Seen red on 60daca24 (normLabel turned &#39; into "&39": three rows lost their
+   dot when escaped). The expected rows are written below, not read from the code.
+   The mutants at the end are the same checks run on a bent copy of teach-ui.js; each must turn its own
+   numbered case red, so the table cannot go green by finding nothing. */
+(function () {
+  const UI_SRC = fs.readFileSync(path.join(ROOT, 'app/teach-ui.js'), 'utf8');
+  function loadUI(src, rows) {
+    const w = {}; w.window = w;
+    if (rows) w.CubbyTeachData = { rows: rows };
+    else new Function('window', fs.readFileSync(path.join(ROOT, 'app/teach-data.js'), 'utf8'))(w);
+    const ids = Object.keys(w.CubbyTeachData.rows);
+    w.CubbyTeach = { visible: () => ids };
+    const ctx = require('vm').createContext({ window: w, document: {}, console: console });
+    require('vm').runInContext(src, ctx);
+    return { ui: w.CubbyTeachUI, rows: w.CubbyTeachData.rows };
+  }
+  // the row a heading finds: the id inside the dot's own handler, or null when no dot was added
+  const found = (ui, titleHtml) => {
+    const out = ui.sheetDot('<h2>' + titleHtml + '</h2><div class="sub">x</div>');
+    const m = /CubbyTeachUI\.\w+\('(\w+)'\)/.exec(out);
+    return m ? m[1] : null;
+  };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // [case number, heading as drawn, row it must find (null: none)]
+  const REAL = [
+    [1, "Baby's profile", 'openBabyProfile'],
+    [2, 'Baby&#39;s profile', 'openBabyProfile'],
+    [3, 'Baby&apos;s profile', 'openBabyProfile'],
+    [4, 'Baby&#x27;s profile', 'openBabyProfile'],
+    [5, 'Baby&amp;#39;s profile', null],
+    [6, 'Nap&nbsp;timer', 'openTimerControl'],
+    [7, 'We&#39;re trying', 'openPlanningSetup'],
+    [8, 'Your family&#39;s name', 'openHouseholdName'],
+    [9, 'Wren&#39;s stage', 'openStageSheet'],
+    [10, 'A photo with Nana &amp; Pa', 'openRelCapture'],
+    [11, 'Nap timer', 'openTimerControl'],
+    [12, 'Nothing like a row', null]
+  ];
+  const STAGED = { a: { label: 'Due date & schedule', depth: 'one' }, b: { label: "Wren's day", depth: 'one' }, c: { label: 'Say "hi" <now>', depth: 'one' } };
+  const SROWS = [
+    [13, 'Due date & schedule', 'a'],
+    [14, 'Due date &amp; schedule', 'a'],
+    [15, 'Due date &amp;amp; schedule', null],
+    [16, "Wren's day", 'b'],
+    [17, 'Wren&#39;s day', 'b'],
+    [18, 'Wren&#x27;s day &#127807;', 'b'],
+    // a label with a double quote and angle brackets (a raw < is never written: escapeHtml makes it &lt;)
+    [21, 'Say &quot;hi&quot; &lt;now&gt;', 'c'],
+    [22, 'Say &#34;hi&#34; &#60;now&#62;', 'c'],
+    [23, 'Say &#x22;hi&#x22; &#x3C;now&#x3E;', 'c'],
+    [24, 'Say "hi" &lt;now&gt;', 'c'],
+    [25, 'Say &amp;quot;hi&amp;quot; &lt;now&gt;', null],
+    // normLabel strips a quote and an angle bracket, so only an ampersand shows a numeric read wrongly
+    [26, 'Due date &#38; schedule', 'a'],
+    [27, 'Due date &#x26; schedule', 'a']
+  ];
+  function run(src) {
+    const red = [];
+    let r = loadUI(src);
+    REAL.forEach(([n, t, want]) => { const got = found(r.ui, t); if (got !== want) red.push(n + ': "' + t + '" found ' + got + ', want ' + want); });
+    // every row's own label, plain and as escapeHtml writes it, finds its own row
+    Object.keys(r.rows).forEach(id => {
+      const l = r.rows[id].label;
+      if (found(r.ui, l) !== id) red.push('19: label of ' + id + ' plain');
+      if (found(r.ui, esc(l)) !== id) red.push('20: label of ' + id + ' escaped');
+    });
+    r = loadUI(src, STAGED);
+    SROWS.forEach(([n, t, want]) => { const got = found(r.ui, t); if (got !== want) red.push(n + ': "' + t + '" found ' + got + ', want ' + want); });
+    return red;
+  }
+  const real = run(UI_SRC);
+  check(real.length === 0, 'every heading spelling, plain or as entities, finds the row its words name, read one pass (27 cases)', real.slice(0, 6).join(' | '));
+  // companions: the same table on a bent teach-ui.js must go red, and on the case it is meant to
+  const swap = (a, b) => s => (s.split(a).length === 2 ? s.replace(a, () => b) : s);
+  [
+    ['normLabel stops decoding entities', swap('return entityText(s).toLowerCase()', "return String(s || '').toLowerCase()"), /^(2|3|4|7|8|9|10|14|17|18|20):/],
+    ['normLabel decodes twice', swap('return entityText(s).toLowerCase()', 'return entityText(entityText(s)).toLowerCase()'), /^(5|15|25):/],
+    ["&amp; is not an entity", swap("amp: '&', ", ''), /^(10|14):/],
+    ['&nbsp; is not a space', swap("nbsp: ' '", "nbsp: ''"), /^6:/],
+    ['&quot; &lt; &gt; are not entities', swap("lt: '<', gt: '>', quot: '\"', ", ''), /^(21|24):/],
+    ['hex numerics read as decimal', swap('parseInt(h, 16)', 'parseInt(h, 10)'), /^27:/]
+  ].forEach(([what, mutate, want]) => {
+    const bent = mutate(UI_SRC);
+    const applied = bent !== UI_SRC;
+    const red = applied ? run(bent) : [];
+    check(applied && red.some(x => want.test(x)), 'it goes red when ' + what, applied ? 'red: ' + red.slice(0, 3).join(' | ') : 'the mutation did not apply (teach-ui.js moved)');
+  });
+})();
+
 /* ---------------------------------------------------------------- report --------------------- */
 const total = passes + fails;
 console.log('\n' + (fails ? 'FAIL' : 'PASS') + ' — ' + passes + '/' + total + ' checks'

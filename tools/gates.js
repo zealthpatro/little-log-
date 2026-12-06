@@ -158,6 +158,13 @@ const TREE = [
      27 (label, look, act, args), exact ratchets on the hand-written .btn-primary and .btn-ghost left (139 and
      174), and none left in the ten functions. Seen red on da870bad, the tree before it: 12 of 12. */
   { name: 'btn',            cmd: ['node', 'tools/btn_check.js', '--self-test'] },
+  /* The seventh component, the sheet's head (sheetHead): the <h2> title and the line under it, 24 of the 150
+     hand-written ones now one function that escapes both once. Because a title is now always escaped, openSheet
+     and the teaching layer read it as words (htmlText, entityText): a name with an apostrophe or "Due date &
+     schedule" redrew as a phantom back step and lost its info dot. Escaping, the sub rule, five goldens, purity,
+     exactly 24 call sites, a table of all 24, no escaped text handed in, exact ratchets on the hand-written heads
+     left (126 and 123), and both readers run on the real source by a table. Seen red on 60daca24: 11 of 11. */
+  { name: 'sheet-head',     cmd: ['node', 'tools/sheethead_check.js', '--self-test'] },
   /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
      contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
   { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },
@@ -254,6 +261,12 @@ const TREE = [
      keepsake and Together buttons with a member's words (quotes, tags, U+2028, a script probe) arriving byte
      for byte. Seen red on 67 copies, each breaking one button. */
   { name: 'btn-taps',        cmd: ['node', 'tools/btn_taps_check.js', 'url'] },
+  /* The head of the 24 sheets sheetHead draws, on the real page at 320px: each sheet opened as a parent reaches
+     it (a finger tap at a door where there is one), its heading and line read as words against a table, a
+     member's words (quotes, a tag, U+2028, a script probe) once-escaped and never markup, the info dot where
+     the teaching row is known and not elsewhere, and a same-title redraw with an apostrophe or ampersand
+     replacing in place instead of pushing a phantom back step. Seen red on the tree before the component. */
+  { name: 'sheet-head-taps', cmd: ['node', 'tools/sheethead_taps_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },

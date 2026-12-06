@@ -672,12 +672,17 @@ async function named(browser) {
         const HL = 'Nana\'s "x" <b>&amp;</b>\\\');__pwn(\'relLabel\');//';
         out.relExpected = HL;
         journeyRel('b1').push({ id: 'jr2', relation: 'nana', label: HL, photoId: 'ph1', at: Q('relAt') });
-        const seen = [];
+        const seen = []; const heads = [];
         ['jr1', 'jr2'].forEach((id) => {
           openRelView(id);
+          // The sheet's title is now drawn by sheetHead: its words, as the DOM reads them (the text nodes of the h2, not the
+          // info dot), must be "With " and the label byte for byte, never the label with its entities written out.
+          { const h = document.querySelector('#sheet h2'); let t = ''; if (h) h.childNodes.forEach((n) => { if (n.nodeType === 3) t += n.textContent; });
+            heads.push({ h2: t, inj: document.querySelectorAll('#sheet h2 *:not(.lg-i), #sheet .sub *').length }); }
           const btn = document.querySelector('#sheet [data-act="makeKeepsake"]');
           if (btn) { seen.push({ inline: btn.getAttributeNames().filter((n) => /^on/i.test(n)).length, args: btn.getAttribute('data-args') }); btn.click(); }
         });
+        out.relHeads = heads;
         out.relButton = seen.length === 2 && seen.every((x) => x.inline === 0);
         out.relMade = made.map((a) => ({ n: a.length, photo: typeof a[0], caption: a[1], at: a[2] }));
         out.relArgs = seen.map((x) => x.args);
@@ -713,6 +718,8 @@ async function named(browser) {
     ok(mode + ': tapping them calls makeMomentFromPhoto twice, once per button', Array.isArray(r.relMade) && r.relMade.length === 2, JSON.stringify(r.relMade));
     ok(mode + ': a plain label reaches it as "With Nana", and the hostile date as null', !!r.relMade && !!r.relMade[0] && r.relMade[0].caption === 'With Nana' && r.relMade[0].at === null && r.relMade[0].photo === 'string' && r.relMade[0].n === 3, JSON.stringify(r.relMade));
     ok(mode + ': a hostile label reaches it byte for byte, and its date as null', !!r.relMade && !!r.relMade[1] && typeof r.relExpected === 'string' && r.relExpected.length > 20 && r.relMade[1].caption === 'With ' + r.relExpected && r.relMade[1].at === null, JSON.stringify(r.relMade) + ' expected ' + JSON.stringify(r.relExpected));
+    // The same sheets' titles, read off the DOM: expected words written here, the hostile label as the probe wrote it.
+    ok(mode + ': the rel view\'s title is "With Nana" for a plain label and "With " + the hostile label byte for byte (escaped once, no markup)', Array.isArray(r.relHeads) && r.relHeads.length === 2 && r.relHeads[0].h2.trim() === 'With Nana' && typeof r.relExpected === 'string' && r.relHeads[1].h2.trim() === 'With ' + r.relExpected && r.relHeads.every((x) => x.inj === 0), JSON.stringify(r.relHeads) + ' expected ' + JSON.stringify(r.relExpected));
     ok(mode + ': allergies stay text on Health, on the solids sheet and in Food and allergies', clean(r.allergies), why(r.allergies));
     ok(mode + ': and the hostile allergy IS on screen, as text', r.allergies && r.allergies.text.some((t) => /^PWN-allergy-$/i.test(t)), why(r.allergies));
     ok(mode + ': growthSource spelt in entities (it survives toUpperCase) and hcUnit/wUnit/hUnit stay off the Stats screen\'s markup', clean(r.stats), why(r.stats));
