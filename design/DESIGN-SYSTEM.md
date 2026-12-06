@@ -411,9 +411,10 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
 Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **149**,
-`.chip` **75**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
+`.chip` **66**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
 2026; the component's own template is one of the 41; one primary is the ask card's button, which the server card
-and the install card share since 5 December 2026). The app's most-used button is the one with no visual chrome, and
+and the install card share since 5 December 2026; `.chip` was 75 until the Health log sheets' rails moved onto
+`chipRow` on 6 December 2026, and this count takes `.chip-row` with it). The app's most-used button is the one with no visual chrome, and
 it outnumbers the primary 1.28 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
@@ -444,8 +445,8 @@ moves those selectors to the action name in the same commit, or the gate goes bl
 And a migration that changes nothing a parent sees is recorded in `design/COMPONENT-LOG.md` as shipped
 without a widget stage; anything new a parent would see is rendered and approved first.
 
-**Built so far (5 December 2026): the alert pill, the set-item row and the ask card.** `alertPill(props)`,
-`setItem(props)`, `askCard(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
+**Built so far (6 December 2026): the alert pill, the set-item row, the ask card and the chip row.** `alertPill(props)`,
+`setItem(props)`, `askCard(props)`, `chipRow(chips, {wrap})` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
 `uiTxt` (escaping), `uiTok` (colour tokens), `uiAct` (an action and its arguments) and `uiIco` (the icon
 box). Every alert pill is drawn by `alertPill`; every row the Settings and Data sheets write themselves
 by `setItem` (the two rows the teaching and guide modules add to Settings are still theirs). Copy that
@@ -458,6 +459,10 @@ interpolate a value (onclick, oninput, onchange, onkeydown), so that count can o
 install card and the team's card from config. `tools/ask_card_check.js` holds it, and ratchets the cards the
 teaching and guide modules still write themselves, and the other looks the ask job has (`.vx-setup`,
 `.home-prompt`), so none can grow while the founder decides whether they converge.
+`chipRow` draws the rails in the four Health log sheets (symptom, doctor type, visit reason and doctor,
+today I noticed); a doctor's id, which any member of the circle writes, now reaches `pickVisitDoctor` as a
+value instead of inside a handler string. `tools/chip_check.js` holds it, and ratchets the hand-written
+`.chip` and `.chip-row` left in `app/index.html` (32 and 26), which move a screen at a time.
 
 ---
 
