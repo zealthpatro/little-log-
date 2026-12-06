@@ -16377,7 +16377,7 @@ function renderMedSheet(editing){
       <div class="unit-toggle" style="margin-bottom:10px">
         ${[[24,'Once'],[12,'Twice'],[8,'3×'],[6,'4×'],[1,'Hourly']].map(o=>`<button type="button"${uiAct('medPickHours',[o[0]])}>${o[1]}</button>`).join('')}
       </div>
-      <div class="stepper"><button type="button"${uiAct('medPickHours',[1])}>−</button>
+      <div class="stepper"><button type="button" disabled aria-disabled="true">−</button>
       <input type="number" value="" onchange="medDraft.pattern.hours=Math.max(1,+this.value);renderMedSheet(!!medDraft.id)">
       <button type="button"${uiAct('medPickHours',[1])}>+</button></div>
       <div class="csub" style="margin-top:8px">Pick what the label or your doctor says.</div></div>`;

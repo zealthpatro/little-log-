@@ -181,6 +181,11 @@ const seed = (over) => Object.assign({
     ok('saving with a name and dose but no schedule is refused', (await page.evaluate(() => state.meds.length)) === 0);
     await page.evaluate(() => { const b = [].slice.call(document.querySelectorAll('#sheet.show .unit-toggle button')).find((x) => x.textContent.trim() === 'Every few hours'); if (b) b.click(); });
     await sleep(200);
+    /* From empty, minus must not pick "every hour" for her: it waits until she has picked. */
+    await page.evaluate(() => { const b = [].slice.call(document.querySelectorAll('#sheet.show .stepper button'))[0]; if (b) b.click(); });
+    await sleep(200);
+    const afterMinus = await page.evaluate(() => medDraft && medDraft.pattern ? medDraft.pattern.hours : 'no draft');
+    ok('the stepper minus picks nothing before she has picked', afterMinus == null, afterMinus);
     await add(); await sleep(300);
     ok('"Every few hours" without picking how often is refused', (await page.evaluate(() => state.meds.length)) === 0);
     ok('the sheet is still open, so nothing she typed is lost', /medicine/i.test(await sheetH2()), await sheetH2());
