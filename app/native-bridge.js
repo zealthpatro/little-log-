@@ -216,6 +216,8 @@
           var B = (window.Capacitor.Plugins || {}).Browser;
           if (!B || !B.open) return;
           ev.preventDefault();
+          // Apple 3.1.1: the sheet is still the iPhone app, so mark it and the site hides Pro (/acq.js).
+          if (platform === 'ios') u.searchParams.set('in', 'app');
           B.open({ url: u.href, presentationStyle: 'popover', toolbarColor: '#F7F2E8' });
         } catch (e) {}
       }, true);

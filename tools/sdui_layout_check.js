@@ -440,19 +440,22 @@ const CHECKS = [
     all.forEach((t) => { if (!allowed(t)) wrong.push('the allowlist would drop ' + JSON.stringify(t)); });
     return wrong.length ? wrong : true;
   }],
-  ['the iPhone app shows no Pro and every extra is free in it; Android and the web keep Pro', (src, td) => {
+  ['the iPhone app (and the in-app Safari sheet it opens) shows no Pro and every extra is free in it; Android and the web keep Pro', (src, td) => {
     const wrong = [];
-    // the real isIOSApp, proHidden and isPro, on each platform
-    const fns = ['function isIOSApp(){', 'function proHidden(){'].map((h) => slice(src, h, '\n', h)).join('\n')
+    // the real isIOSApp, inAppSheet, proHidden and isPro, on each platform; the sheet is a page with no
+    // Capacitor whose <html> carries the in-app mark /acq.js keeps
+    const fns = ['function isIOSApp(){', 'function inAppSheet(){', 'function proHidden(){'].map((h) => slice(src, h, '\n', h)).join('\n')
       + '\n' + slice(src, 'function isPro(){', '\n}\n', 'isPro');
-    const plat = (cap) => {
-      const c = { window: { Capacitor: cap, LL: {} }, localStorage: { getItem: () => null }, now: () => NOW };
+    const plat = (cap, mark) => {
+      const c = { window: { Capacitor: cap, LL: {} }, document: { documentElement: { classList: { contains: (k) => k === mark } } },
+        localStorage: { getItem: () => null }, now: () => NOW };
       vm.createContext(c); vm.runInContext(fns + '\nthis.r = { ios: isIOSApp(), hidden: proHidden(), pro: isPro() };', c);
       return c.r;
     };
     const native = (p) => ({ isNativePlatform: () => true, getPlatform: () => p });
-    const ios = plat(native('ios')), android = plat(native('android')), web = plat(undefined);
+    const ios = plat(native('ios')), android = plat(native('android')), web = plat(undefined), sheet = plat(undefined, 'in-app');
     if (!(ios.hidden && ios.pro)) wrong.push('the iPhone app: hidden ' + ios.hidden + ', every extra free ' + ios.pro);
+    if (!(sheet.hidden && sheet.pro) || sheet.ios) wrong.push('the in-app Safari sheet: hidden ' + sheet.hidden + ', every extra free ' + sheet.pro + ', counted as the wrapper ' + sheet.ios);
     if (android.hidden || android.pro) wrong.push('Android lost Pro: hidden ' + android.hidden + ', pro ' + android.pro);
     if (web.hidden || web.pro) wrong.push('the web lost Pro: hidden ' + web.hidden + ', pro ' + web.pro);
     // no Pro sheet, and no funnel step for one, in the iPhone app; Android still opens it
@@ -596,6 +599,9 @@ const MUTATIONS = [
   ['the billing portal opens in the iPhone app', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)\n", '')],
   ['the Pro teach rows show in the iPhone app', 15, swap('has: { pro: !proHidden(),', 'has: { pro: true,')],
   ['the Offers row shows in the iPhone app', 15, swap(".filter(function(r){ return !(r[0]==='marketing' && proHidden()); })", ".filter(function(r){ return true; })")],
+  ['the in-app Safari sheet shows Pro', 15, swap('function proHidden(){ return isIOSApp() || inAppSheet(); }', 'function proHidden(){ return isIOSApp(); }')],
+  ['the sheet is read from a mark nobody sets', 15, swap("classList.contains('in-app')", "classList.contains('cubby-in-app')")],
+  ['every web page hides Pro', 15, swap("function inAppSheet(){ try{ return document.documentElement.classList.contains('in-app'); }", "function inAppSheet(){ try{ return true; }")],
   // teach-data.js breaks (the fourth field says which file the break bends)
   ['the openPro teach row loses its who, so it is for everyone', 15, swap("      who: { stage: null, needs: 'pro' },\n      what: 'What Pro adds", "      what: 'What Pro adds"), 'td'],
   ['the openPro teach row loses its door', 15, swap("      who: { stage: null, needs: 'pro' },\n      what: 'What Pro adds", "      who: { stage: null },\n      what: 'What Pro adds"), 'td'],
