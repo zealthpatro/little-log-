@@ -132,6 +132,10 @@ const TREE = [
   /* The second component, the icon-title-subtitle row, held the same way; it also ratchets the
      hand-written .set-item rows that are left, so they can only move onto it. */
   { name: 'set-item',       cmd: ['node', 'tools/set_item_check.js', '--self-test'] },
+  /* The third, the card that asks her one thing (coach marks, the install card, the team's card from
+     config). Seen red on a5d014c8, the tree before it: 10 of 12 checks. It ratchets the cards the modules
+     still write themselves and the other ask looks, so none can grow. */
+  { name: 'ask-card',       cmd: ['node', 'tools/ask_card_check.js', '--self-test'] },
   /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
      contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
   { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },

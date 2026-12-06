@@ -77,11 +77,11 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
 one, `font-size` is written as a token **287** times and as a literal **0** times. Across the other
-ten, **341** literals survive at **32** distinct values.
+ten, **339** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
 |---|---|---|
-| font-size literals outside the main stylesheet | 341 | `tools/type_scale_check.js` |
+| font-size literals outside the main stylesheet | 339 | `tools/type_scale_check.js` |
 | half-pixel literals anywhere | 29 | `tools/type_scale_check.js` |
 | off-scale sizes reachable on the Home screen at rest | 0 | this gate |
 
