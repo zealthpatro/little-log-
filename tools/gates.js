@@ -192,6 +192,8 @@ const TREE = [
   { name: 'nappy-note',      cmd: ['node', 'tools/nappy_note_check.js', 'url'] },
   { name: 'poster-beat',     cmd: ['node', 'tools/poster_second_beat_check.js', 'url'] },
   { name: 'poster-layout',   cmd: ['node', 'tools/poster_layout_check.js', 'url'] },
+  { name: 'album-copy',      cmd: ['node', 'tools/album_copy_check.js', '--self-test'] },   // Album copy (T51): no em dash, possessive inside the bold name; seen red on 4db9d98e
+  { name: 'grow-video',      cmd: ['node', 'test/grow-video.test.js', 'url'] },   // Watch them grow (6A): seen red on 6731b9de before the feature, 16 of 25 failing
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
   { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url'] },
@@ -336,6 +338,13 @@ const TREE = [
   /* First log in under a minute, then invite first (boards 5A and 4A): name + Today, "What just happened?",
      Nappy, Wet; identity and the invite follow the log. Seen red on main 747bfdfe. */
   { name: 'first-log-path', cmd: ['node', 'test/first-log-path.test.js', 'url'] },
+  /* A calm first run (TestFlight, 2 Dec 2026): the last onboarding sheet has one primary, "Maybe later", at most
+     three setItem rows and one closed fold, no emoji, a short sub; the privacy line on the baby and feed sheets;
+     the greeting by first name; "Bo is all set up". Seen red on main 0ad138a3 (38 failed). */
+  { name: 'onboarding-calm', cmd: ['node', 'test/onboarding-calm.test.js', 'url'] },
+  /* A link invite is signed with the sender's first name, the way the email invite is (inviterName), not the
+     bear label. Static; --self-test stages the old nameForUid expression and requires it red. */
+  { name: 'inviter-name',   cmd: ['node', 'test/inviter-name.test.js', '--self-test'] },
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
@@ -464,6 +473,10 @@ TREE.push(
   { name: 'acq-capture', cmd: ['node', 'tools/acq_check.js', '--self-test'] },
   { name: 'acq-journey', cmd: ['node', 'tools/acq_journey_check.js', 'url'] },
 );
+/* Apple 3.1.1 (4 Dec 2026): the iPhone app opens articles in an in-app Safari sheet marked ?in=app, and
+   /acq.js hides Pricing, Pro and prices there. inapp-pro (Chrome) loads each page with and without the mark;
+   --self-test serves an acq.js blind to the mark and every in-app check must go red. */
+TREE.push({ name: 'inapp-pro', cmd: ['node', 'tools/inapp_pro_check.js', 'url', '--self-test'] });
 /* Home-screen widgets, plan 1 (web foundations). One block; each task adds its gate here. */
 TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal

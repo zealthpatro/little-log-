@@ -49,6 +49,12 @@ ok(!/^\s*try \{ P\.SplashScreen && P\.SplashScreen\.hide && P\.SplashScreen\.hid
 const html = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
 const bodyAt = html.indexOf('\n<body>\n') + 1, splashAt = html.indexOf('<div id="cubbySplash"');
 ok(splashAt > bodyAt && splashAt - bodyAt < 40, 'the splash is the first thing in <body>, so it paints from the first bytes', splashAt - bodyAt);
+/* screenUp() is "#app has an element child and #seo-fallback does not exist yet". While the HTML streams in,
+   any element in #app before #seo-fallback is a window where a half-parsed page reads as a real screen: the
+   splash fades and the page goes blank. The hide rule sat there until 6 Dec 2026, and 6 KB added to <head>
+   (PR #39) moved a parse pause into that gap. So #app's first element must be #seo-fallback itself. */
+const appInner = html.slice(html.indexOf('<div id="app">') + '<div id="app">'.length).replace(/^(\s|<!--[^]*?-->)*/, '');
+ok(/^<main id="seo-fallback"/.test(appInner), '#app\'s first element is #seo-fallback, so a half-streamed page never reads as a screen', appInner.slice(0, 60));
 ok(/P\.hide\(\{fadeOutDuration:200\}\)/.test(html) && /function live\(\)\{[^]*hideNative\(\)/.test(html), 'the splash hides the launch screen once its face is painted');
 // The web face must sit where the native one does, or the hand-over jumps. Both come from these numbers.
 const gen = fs.readFileSync(path.join(ROOT, 'tools', 'gen_splash.py'), 'utf8');
