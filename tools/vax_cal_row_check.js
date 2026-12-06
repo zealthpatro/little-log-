@@ -196,30 +196,40 @@ const seed = (over) => Object.assign({
   console.log('\n3. the onboarding sheet at minute two');
   {
     await load(seed());
+    /* Since 2 Dec 2026 (test/onboarding-calm.test.js) the sheet's offers are setItem rows, found here by the
+       action they run rather than by their wording, so rewording a row cannot delete this coverage. */
     const r = await page.evaluate(() => {
       openOnboardInvite();
       const sh = document.getElementById('sheet');
-      const btns = [...sh.querySelectorAll('button')].map((b) => b.textContent.trim());
+      const btns = [...sh.querySelectorAll('button, .set-item')].map((b) => b.textContent.replace(/\s+/g, ' ').trim());
+      const row = (act) => [...sh.querySelectorAll('.set-item[data-act="' + act + '"]')];
+      const cal = row('exportVaccineSchedule');
       return { btns, n: btns.length,
-        cal: btns.filter((t) => /in my calendar/.test(t)),
-        plan: btns.filter((t) => /See their vaccine plan/.test(t)).length,
+        cal: cal.map((e) => e.textContent.replace(/\s+/g, ' ').trim()),
+        calSub: cal.map((e) => ((e.querySelector('.si-body .b') || {}).textContent || '').trim()),
+        tab: vaxCalendarLabel(vaxUpcomingVisits(vaccinePlan()).length),
+        plan: row('obVaccines').length,
+        planSub: row('obVaccines').map((e) => ((e.querySelector('.si-body .b') || {}).textContent || '').trim())[0] || '',
         first: btns.filter((t) => /^Log a/.test(t)).length,
         proof: vaxProofLine(),
         upcoming: vaxUpcomingVisits(vaccinePlan()).length,
         shown: sh.classList.contains('show') };
     });
     ok('the sheet offers the calendar', r.cal.length === 1, r.btns);
-    ok('"See their vaccine plan" is still there beside it', r.plan === 1, r.btns);
+    ok('the vaccine plan row is still there beside it', r.plan === 1, r.btns);
     ok('and the first log is still the primary action', r.first === 1, r.btns);
     /* THE SECOND NUMBER COLLISION. vaxProofLine four rows above says "8 visits" (every distinct due
        age, the at-birth one included); the offer used to say "the next 7 visits", because that one is
        already behind her, and nothing on the sheet said so. The old assertion here only demanded the
        two numbers DIFFER, which is the disagreement, and it passed for free on `cal[0] || ''` when the
        button was missing altogether. The offer now carries no number, so it cannot disagree. */
-    ok('the line above it really does print a count', /\b\d+\b/.test(r.proof) && r.cal.length === 1, { proof: r.proof, cal: r.cal });
+    ok('the row above it really does print a count', /\b\d+\b/.test(r.planSub) && /\b\d+\b/.test(r.proof) && r.cal.length === 1, { proof: r.proof, planSub: r.planSub, cal: r.cal });
     ok('and the offer prints none of its own to fight it', r.cal.length === 1 && !/\d/.test(r.cal[0]), { proof: r.proof, cal: r.cal[0] });
-    ok('it is word for word the label on the vaccines tab, one string, no drift', r.cal[0] === '📅 Put the visits still ahead in my calendar', r.cal[0]);
-    const c = await clickForIcs({ sel: '#sheet button', re: 'in my calendar' });
+    /* Was: word for word the tab's label. The row is now a title over a sub, with no glyph, so the two
+       surfaces no longer share one string; what they must still share is the fact the count fight was
+       about. Both say the visits STILL AHEAD, and neither prints a number. */
+    ok('it says what the tab says: the visits still ahead, no count', r.cal.length === 1 && r.calSub[0] === 'The visits still ahead' && /still ahead/.test(r.tab) && !/\d/.test(r.tab), { sub: r.calSub[0], tab: r.tab });
+    const c = await clickForIcs({ sel: '#sheet .set-item[data-act="exportVaccineSchedule"]', re: 'calendar' });
     ok('tapping it writes the same file', c.vevents === r.upcoming && c.vevents > 0, { vevents: c.vevents, upcoming: r.upcoming });
     ok('and the same honest toast, at the one moment she has never seen an .ics before', /^Saved\. Open it to add the visits to your calendar/.test(c.msg || ''), c.msg);
     const after = await page.evaluate(() => {
@@ -239,8 +249,8 @@ const seed = (over) => Object.assign({
     ok('the screen itself still renders', r.doseRows > 0, r.doseRows);
     const s = await page.evaluate(() => {
       openOnboardInvite();
-      const btns = [...document.querySelectorAll('#sheet button')].map((b) => b.textContent.trim());
-      return { cal: btns.filter((t) => /in my calendar/.test(t)).length, first: btns.filter((t) => /^Log a/.test(t)).length, n: btns.length };
+      const btns = [...document.querySelectorAll('#sheet button, #sheet .set-item')].map((b) => b.textContent.trim());
+      return { cal: document.querySelectorAll('#sheet [data-act="exportVaccineSchedule"]').length, first: btns.filter((t) => /^Log a/.test(t)).length, n: btns.length };
     });
     ok('and none in the onboarding sheet', s.cal === 0, s);
     ok('the sheet is otherwise unharmed', s.first === 1 && s.n > 3, s);
@@ -254,9 +264,8 @@ const seed = (over) => Object.assign({
     ok('and vaxUpcomingVisits agrees', r.upcoming === 0, r);
     const s = await page.evaluate(() => {
       openOnboardInvite();
-      const btns = [...document.querySelectorAll('#sheet button')].map((b) => b.textContent.trim());
-      return { cal: btns.filter((t) => /in my calendar/.test(t)).length,
-        plan: btns.filter((t) => /See their vaccine plan/.test(t)).length, proof: vaxProofLine() };
+      return { cal: document.querySelectorAll('#sheet [data-act="exportVaccineSchedule"]').length,
+        plan: document.querySelectorAll('#sheet [data-act="obVaccines"]').length, proof: vaxProofLine() };
     });
     ok('the sheet drops the calendar offer', s.cal === 0, s);
     ok('but still shows the plan, so absence is driven by the dates and not by the plan', s.plan === 1 && !!s.proof, s);
