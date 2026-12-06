@@ -1036,6 +1036,9 @@
      that asks "is the overlay still up?" (deep links, first run, the gates) still can; the splash sits
      above it. "Loading…" means nothing to say; anything else ("Setting things up…") leads the lines. */
   var _statusRot = null;
+  /* The splash's progress strip moves only on a real step (app/index.html step()): 1 this code is running,
+     2 the first sign-in answer has come, 3 a real screen (the splash does that one itself). */
+  function bootStep(n) { try { if (window.cubbyBootSplash && window.cubbyBootSplash.step) window.cubbyBootSplash.step(n); } catch (e) {} }
   function showStatus(msg) {
     var ov = overlay();
     ov.classList.remove('landing');
@@ -5749,6 +5752,7 @@
 
   /* ---------- auth state machine ---------- */
   showStatus('Loading…'); // cover the app until we know whether you're signed in
+  bootStep(1);
   /* An empty catch on the auth path is how a person gets a silent nothing. This swallowed EVERY
      redirect error, which is the branch an installed iOS app takes: the popup has no opener, Firebase
      falls through to a redirect, the redirect fails or lands in Safari, and this discarded the reason.
@@ -5810,6 +5814,7 @@
        skipped when the glass cannot hold a family (app/index.html widgetFamilyOnGlass): the second wipe after
        LL.signOut's own. A page's first answer never trusts an absent key (the OS can clear it and keep the glass). */
     window.LL.authNull = !user;
+    bootStep(2);
     if (!user) { try { if (typeof window.widgetWipe === 'function' && (typeof window.widgetFamilyOnGlass !== 'function' || window.widgetFamilyOnGlass())) window.widgetWipe('signout'); } catch (e) {} if (syncUid) releaseDevicePushNoWrite(); teardown(); showSignIn(''); return; }
     /* Another account signed in over this one never passes through no user: the glass forgets the family she was in
        before this account's household boots. On this page that is syncUid; a sign-in link reloads the page
@@ -5821,6 +5826,7 @@
     try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
     try {
       showStatus('Setting things up…');
+      bootStep(2);
       ensureConfigListener(); // runs beside the household read, never in front of it
       var hid = await resolveHousehold(user);
       if (!sameAccount(user)) return;   // another account signed in meanwhile: its own boot runs
