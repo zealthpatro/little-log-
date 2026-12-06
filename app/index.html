@@ -3899,6 +3899,7 @@ const UI_ACTIONS={
   markVisit:(g)=>markVisit(g),
   healthRowGo:(k)=>healthRowGo(k),
   obLogNappy:(k)=>obLogNappy(k),
+  medPickHours:(h)=>medPickHours(h),
   pickColor:(c)=>pickColor(c),
   promptAct:(id,a)=>promptAct(id,a),
   setQuietHours:(on)=>setQuietHours(on),
@@ -16374,11 +16375,11 @@ function renderMedSheet(editing){
   if(p.type==='everyX'&&!(p.hours>0)){
     schedUI=`<div class="field"><label>How often?</label>
       <div class="unit-toggle" style="margin-bottom:10px">
-        ${[[24,'Once'],[12,'Twice'],[8,'3×'],[6,'4×'],[1,'Hourly']].map(o=>`<button onclick="medDraft.pattern.hours=${o[0]};renderMedSheet(${editing})">${o[1]}</button>`).join('')}
+        ${[[24,'Once'],[12,'Twice'],[8,'3×'],[6,'4×'],[1,'Hourly']].map(o=>`<button type="button"${uiAct('medPickHours',[o[0]])}>${o[1]}</button>`).join('')}
       </div>
-      <div class="stepper"><button onclick="medDraft.pattern.hours=1;renderMedSheet(${editing})">−</button>
-      <input type="number" value="" placeholder="" onchange="medDraft.pattern.hours=Math.max(1,+this.value);renderMedSheet(${editing})">
-      <button onclick="medDraft.pattern.hours=1;renderMedSheet(${editing})">+</button></div>
+      <div class="stepper"><button type="button"${uiAct('medPickHours',[1])}>−</button>
+      <input type="number" value="" onchange="medDraft.pattern.hours=Math.max(1,+this.value);renderMedSheet(!!medDraft.id)">
+      <button type="button"${uiAct('medPickHours',[1])}>+</button></div>
       <div class="csub" style="margin-top:8px">Pick what the label or your doctor says.</div></div>`;
   } else if(p.type==='everyX'){
     // The five ways a prescription is actually written, as one tap each. The stepper stays for
@@ -16441,6 +16442,8 @@ function renderMedSheet(editing){
     <button class="btn-primary btn-calm" onclick="saveMed('${hArg(editing?d.id:'')}')">${editing?'Save changes':'Add medicine'}</button>
     ${editing?`<button class="btn-ghost btn-danger" onclick="deleteMed('${hArg(d.id)}')">${I.trash} Remove medicine</button>`:''}`,'med');
 }
+/* A new medicine's "How often?" before she has picked (T87): the first pick sets the hours. */
+function medPickHours(h){ if(!medDraft||!medDraft.pattern) return; medDraft.pattern.hours=h; renderMedSheet(!!medDraft.id); }
 function toggleMedRemind(editing){
   medDraft.remind=!medDraft.remind;
   if(medDraft.remind) requestNotif();
