@@ -822,7 +822,7 @@
       one: 'The invite was sent to a different address than the one you signed in with. Fixable, not a dead end.',
       who: { stage: null } },
 
-    /* ---- Memories and keepsakes (17) ---- */
+    /* ---- Memories and keepsakes (18) ---- */
     openAddMoment: { label: 'Add a moment', fn: 'openAddMoment()', domain: 'memories', depth: 'chapter',
       one: 'A memory worth keeping, with the day attached.',
       who: { stage: null },
@@ -878,6 +878,12 @@
       earn: { on: 'photos-10' },
       what: 'Two photos of the same little person, months apart, side by side.',
       get: 'The one that makes people stop scrolling, including you.'
+    },
+    openGrowVideo: { label: 'Watch them grow', fn: 'openGrowVideo()', domain: 'memories', depth: 'chapter',
+      one: 'Your monthly photos, made into a short video on your phone.',
+      who: { stage: null },
+      what: 'Each monthly photo in turn, with their age on it, from newborn to now.',
+      get: 'A few seconds to share or keep. It is made on your phone and goes nowhere unless you send it.'
     },
     /* The loss-holding door reads "What you kept" when there are no photos, and the sheet heading
        follows it, so the info dot has to resolve from that wording too. */
