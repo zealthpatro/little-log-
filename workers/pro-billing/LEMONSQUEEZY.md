@@ -38,8 +38,9 @@ At go-live, only:
 - Set `PRO_CFG.checkoutUrl` → the worker's `/checkout`, and `PRO_CFG.portalUrl` → `/portal`, in
   `app/index.html`; bump `app/sw.js` CACHE; push. The Pro sheet flips from "Register for Pro" to the
   real trial-checkout automatically (empty `checkoutUrl` is what shows the waitlist today).
-- Manage-subscription: the worker stores `pro.portalUrl` on each webhook, so the app can open it
-  directly, or call `/portal {subId}` for a fresh link (`subId` is on `window.LL.pro`).
+- Manage-subscription: the app calls `/portal {hid, idToken}`. The worker checks the caller owns the
+  household (guard.js), reads `pro.subId` from it and fetches a fresh customer-portal link. No portal
+  link is stored in the household: every member can read that document.
 
 ## Test in TEST MODE before going live (do not skip)
 
