@@ -3797,6 +3797,22 @@ const UI_ACTIONS={
   pickVisitDoctor:(id)=>pickVisitDoctor(id),
   toggleVisitNewDoctor:()=>toggleVisitNewDoctor(),
   toggleObsChip:(i)=>toggleObsChip(i),
+  // The segmented controls (segRow): Log and Album's tabs, On and Off in settings, one of two or three.
+  setLogTab:(t)=>setLogTab(t),
+  setAlbumTab:(t)=>setAlbumTab(t),
+  pickStage:(v)=>{ setStageOverride(v); openStageSheet(); },
+  pickSex:(id,v)=>pickSex(id,v),
+  setMedAlerts:(on)=>setMedAlerts(on),
+  setPushAllow:(cat,on)=>setPushAllow(cat,on),
+  enablePush:()=>enablePush(),
+  disablePush:()=>disablePush(),
+  setGuardian:(uid,on)=>setGuardian(uid,on),
+  setMyGuess:(g)=>setMyGuess(g),
+  revealSex:(s)=>revealSex(s),
+  setGentle:(k,on)=>setGentle(k,on),
+  setCondition:(k,on)=>setCondition(k,on),
+  setGlucoseTiming:(t)=>setGlucoseTiming(t),
+  setNzFluids:(v)=>setNzFluids(v),
   // The home server card (layer 2). Its action and argument come from config/app, so both are checked again.
   serverCardGo:(action,arg)=>serverCardGo(action,arg),
   serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ const c=layoutFor('homeCard'); if(c && c.id===id) serverCardTrack('dismissed',c.action); markSeen('card_'+id); render(); } },
@@ -3871,7 +3887,7 @@ function setItem(p){
       <div class="si-body"><div class="a"${p.danger?' style="color:var(--danger-ink)"':''}>${uiTxt(p.title)}${dot}</div><div class="b">${uiTxt(p.sub)}</div></div>${p.value!=null?`
       <span style="font-weight:800;font-size:var(--fs-body);color:var(--ink-soft)">${uiTxt(p.value)}</span>`:''}${p.chev?`
       <span class="chev">${I.chev}</span>`:''}${p.seg?`
-      <div class="seg">${p.seg.map(b=>`<button class="${b.on?'on':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`).join('')}</div>`:''}
+      ${segRow(p.seg)}`:''}
     </div>`;
 }
 
@@ -3908,6 +3924,25 @@ function chip(p){
 }
 function chipRow(chips,o){
   return `<div class="chip-row"${o&&o.wrap?' style="flex-wrap:wrap"':''}>${(chips||[]).map(chip).join('')}</div>`;
+}
+
+/* SegRow: one of two or three, side by side (.seg in design/DESIGN-SYSTEM.md §4): Log and Album's tabs,
+   On and Off in settings, Baby, Child or Auto. Every option is a button with its own action, and
+   type="button" because nothing here submits. It reproduces the hand-written segments it replaced.
+     opts   [{label, on, act, args, id}]   label is plain text, escaped here; on marks the chosen one;
+            id only where a handler marks the choice itself without a redraw (nausea's Yes and No).
+     o      {full}   the full-width strip at the top of a tab (.seg-full)
+            {cls}    one more class, a plain name (rm-mode)
+            {id}     the strip's own id, for a handler that marks the choice without a redraw (pickSex)
+            {label}  what the group is for, said to a screen reader (role="group")
+   Every arg reaches its handler as a value, never inside a handler string: a guardian's uid, which a
+   member of the circle writes, as much as a push category or a condition key, which are constants. */
+function segRow(opts,o){
+  o=o||{};
+  const cls=/^[a-z][a-z0-9-]*$/.test(o.cls||'')?' '+o.cls:'';
+  const id=v=>v!=null&&v!==''?` id="${uiTxt(v)}"`:'';
+  return `<div class="seg${o.full?' seg-full':''}${cls}"${id(o.id)}${o.label?` role="group" aria-label="${uiTxt(o.label)}"`:''}>${(opts||[]).map(b=>
+    `<button type="button"${id(b.id)} class="${b.on?'on':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`).join('')}</div>`;
 }
 
 /* The server card (layer 2): one card whose icon, words, single action and audience come from
@@ -7875,13 +7910,14 @@ function pickColor(c){
 }
 /* One reusable optional-sex control (for the growth charts), used everywhere a baby is added or
    edited. Writes 'M' / 'F' / '' to a hidden #id; read that value on save. Keeps Prefer-not-to-say. */
+const SEX_OPTS=[['','Prefer not to say'],['F','Girl'],['M','Boy']];
 function sexSegHtml(id, current){ current=current||'';
   return '<input type="hidden" id="'+id+'" value="'+escapeHtml(current)+'">'
-    +'<div class="seg">'+[['','Prefer not to say'],['F','Girl'],['M','Boy']].map(function(o){
-      return '<button type="button" class="'+(current===o[0]?'on':'')+'" onclick="pickSex(\''+id+'\',\''+o[0]+'\',this)">'+o[1]+'</button>';
-    }).join('')+'</div>';
+    +segRow(SEX_OPTS.map(o=>({label:o[1], on:current===o[0], act:'pickSex', args:[id,o[0]]})),{id:id+'Seg'});
 }
-function pickSex(id,val,btn){ var h=document.getElementById(id); if(h)h.value=val; if(btn&&btn.parentElement){ Array.prototype.forEach.call(btn.parentElement.children,function(b){b.classList.remove('on');}); btn.classList.add('on'); } }
+// The strip marks the choice itself (no redraw: the rest of the form keeps what she typed).
+function pickSex(id,val){ if(!SEX_OPTS.some(o=>o[0]===val)) return; var h=document.getElementById(id); if(h)h.value=val;
+  var s=document.getElementById(id+'Seg'); if(s) Array.prototype.forEach.call(s.children,function(b,i){ b.classList.toggle('on',SEX_OPTS[i][0]===val); }); }
 function sexWord(s){ return s==='M'?'Boy':(s==='F'?'Girl':(s==='male'?'Boy':(s==='female'?'Girl':''))); }
 function saveBaby(){
   const name=$('#bName').value.trim(); if(!name){toast('Give them a name first');return;}
@@ -8410,11 +8446,7 @@ function openBabyProfile(){
 function openStageSheet(){
   const b=activeBaby(); if(!b)return; const cur=stageOf(b);
   openSheet(`<h2>${escapeHtml(b.name)}'s stage</h2><div class="sub">Cubby shapes the home screen to where ${escapeHtml(b.name)} is. It switches by age on its own; you can set it here too.</div>
-    <div class="seg" style="margin-bottom:14px">
-      <button class="${b.stageOverride==='baby'?'on':''}" onclick="setStageOverride('baby');openStageSheet()">Baby</button>
-      <button class="${b.stageOverride==='child'?'on':''}" onclick="setStageOverride('child');openStageSheet()">Child</button>
-      <button class="${!b.stageOverride?'on':''}" onclick="setStageOverride('auto');openStageSheet()">Auto</button>
-    </div>
+    <div style="margin-bottom:14px">${segRow([['baby','Baby'],['child','Child'],['auto','Auto']].map(([v,l])=>({label:l, on:v==='auto'?!b.stageOverride:b.stageOverride===v, act:'pickStage', args:[v]})))}</div>
     <div class="csub">Right now: <b>${cur==='child'?'Child':'Baby'}</b>. Baby leads with feeds, sleep and nappies. Child leads with growth, milestones and activities, with the early logs a tap away under More. Switch back anytime.</div>`,'star');
 }
 function openAvatarPicker(){
@@ -9149,7 +9181,7 @@ function remindChoices(cfg, ready){
   const feedSub=!a.feed?'Off':(r.feedMode==='times'?(r.feedTimes.length?('At '+r.feedTimes.length+' set '+(r.feedTimes.length===1?'time':'times')+' each day'):'At times you choose'):('About '+gapWords(r.feedGap)+' after the last feed'));
   const needPush=(a.feed||a.pump||(REMIND_VISITS_LIVE&&a.visit))&&!(ready&&cfg.enabled)?`<div class="csub">These arrive as notifications, so they need Gentle reminders on for this phone, further down.</div>`:'';
   const feedPanel=a.feed?`<div class="rm-panel">
-      <div class="seg rm-mode" role="group" aria-label="When to remind you"><button class="${r.feedMode==='after'?'on':''}"${uiAct('setFeedMode',['after'])}>After the last feed</button><button class="${r.feedMode==='times'?'on':''}"${uiAct('setFeedMode',['times'])}>At set times</button></div>
+      ${segRow([['after','After the last feed'],['times','At set times']].map(([m,l])=>({label:l, on:r.feedMode===m, act:'setFeedMode', args:[m]})),{cls:'rm-mode', label:'When to remind you'})}
       ${r.feedMode==='times'?`${r.feedTimes.length?`<div class="rm-times">${r.feedTimes.map(function(t){ return `<div class="rm-time">${uiTxt(hhmmLabel(t))}<button aria-label="Remove ${uiTxt(hhmmLabel(t))}"${uiAct('removeFeedTime',[t])}>×</button></div>`; }).join('')}</div>`:''}
         <div class="rm-add"><input type="time" id="feedTimeNew" value="09:00" aria-label="New feed time"><button${uiAct('addFeedTime')}>Add a time</button></div>
         <div class="csub">One nudge at each time. If someone logs a feed in the half hour before, that one is skipped.</div>`
@@ -9306,7 +9338,7 @@ function openReminders(){
     ${remindChoices(cfg, ready)}
     <div class="sec-title" style="margin-top:18px">While Cubby is open</div>
     <div class="set-item"><div class="si-ico" style="background:var(--med-soft);color:var(--med);font-size:18px">⏰</div><div class="si-body"><div class="a">Dose alerts in the app</div><div class="b">${muted?'Off on this device':'One nudge per dose, while Cubby is open'}</div></div>
-      <div class="seg"><button class="${!muted?'on':''}" onclick="setMedAlerts(true)">On</button><button class="${muted?'on':''}" onclick="setMedAlerts(false)">Off</button></div></div>
+      ${segRow([{label:'On', on:!muted, act:'setMedAlerts', args:[true]},{label:'Off', on:muted, act:'setMedAlerts', args:[false]}])}</div>
     <div class="csub" style="margin-top:8px">Every alert gives you two ways out. In 15 min hides it and brings it back once, at a time it tells you. Not now ends it for that dose. Neither one logs a dose you did not give.</div>
     <div class="csub" style="margin-top:6px">Off stops every dose alert on this phone, and your medicines and their schedules stay exactly as they are.</div>
     ${/* The calendar route was only ever named inside the !ready branch below, so on any device where
@@ -9321,11 +9353,11 @@ function openReminders(){
        ['marketing','Offers','News about Pro and anything we charge for. At most two a month, and never if you are on Pro.']]
       .filter(function(r){ return !(r[0]==='marketing' && proHidden()); })   // iPhone 1.0: offers are about Pro, and the iPhone app shows no Pro
       .map(function(r){ var on=!!cfg.allow[r[0]]; return `<div class="set-item"><div class="si-body"><div class="a">${r[1]}</div><div class="b">${r[2]}</div></div>
-        <div class="seg"><button class="${on?'on':''}" onclick="setPushAllow('${hArg(r[0])}',true)">On</button><button class="${!on?'on':''}" onclick="setPushAllow('${hArg(r[0])}',false)">Off</button></div></div>`; }).join('')}
+        ${segRow([{label:'On', on:on, act:'setPushAllow', args:[r[0],true]},{label:'Off', on:!on, act:'setPushAllow', args:[r[0],false]}])}</div>`; }).join('')}
     <div class="csub" style="margin-top:6px">Change any of these whenever you like. Turning one off takes effect straight away.</div>
     ${!ready?`<div class="preg-disclaim">${!remindersLive()?(isNativeApp()?nativePushWhyNot():'Reminders with the app closed are not switched on in the app yet. We’re making sure a nudge always arrives before we turn them on, because we don’t want to be the reason a dose is missed. A due dose still speaks up while Cubby is open.'):/* tail trimmed: calLine above now carries the calendar route for every device, so leaving it here said it twice the moment REMINDERS_LIVE flips, and it promised the dose calendar to a parent with no saved medicine */!sup?(isNativeApp()?'Reminders need notification permission for Cubby. You can turn it on in your phone settings.':'Reminders need a browser that supports notifications. On iPhone, add Cubby to your home screen first, then open it from there.'):'Reminders are coming soon.'}</div>`:`
     <div class="set-item"><div class="si-ico" style="background:var(--star-soft);color:var(--star);font-size:18px">🔔</div><div class="si-body"><div class="a">Gentle reminders</div><div class="b">${cfg.enabled?'On for this device':'Off'}</div></div>
-      <div class="seg"><button class="${cfg.enabled?'on':''}" onclick="enablePush()">On</button><button class="${!cfg.enabled?'on':''}" onclick="disablePush()">Off</button></div></div>
+      ${segRow([{label:'On', on:!!cfg.enabled, act:'enablePush'},{label:'Off', on:!cfg.enabled, act:'disablePush'}])}</div>
     `}
     ${quietHoursBlock(cfg)}
     <div class="preg-disclaim" style="margin-top:12px">Delivery uses Firebase, our own sign-in and database provider, not a third-party ad tracker.</div>`,'star');
@@ -10534,7 +10566,7 @@ function openGuardians(){
     return `<div class="set-item">
       <div class="si-ico" style="background:var(--star-soft);color:var(--star);font-size:16px">${on?'🛡️':'👤'}</div>
       <div class="si-body"><div class="a">${escapeHtml(nm)}${u===myUid()?' (you)':''}</div><div class="b">${LL.members[u]==='owner'?'Owner':'Caregiver'}</div></div>
-      ${canEdit?`<div class="seg"><button class="${!on?'on':''}" onclick="setGuardian('${hArg(u)}',false)">Off</button><button class="${on?'on':''}" onclick="setGuardian('${hArg(u)}',true)">On</button></div>`:(on?'<div style="color:var(--star-ink);font-weight:800;font-size:13px">Guardian</div>':'')}
+      ${canEdit?segRow([{label:'Off', on:!on, act:'setGuardian', args:[u,false]},{label:'On', on:!!on, act:'setGuardian', args:[u,true]}]):(on?'<div style="color:var(--star-ink);font-weight:800;font-size:13px">Guardian</div>':'')}
     </div>`;
   }).join('');
   openSheet(`<h2>Guardians 🛡️</h2><div class="sub">Guardians (usually mama and papa, up to two) must all agree before the family's data is deleted or exported.</div>
@@ -13755,7 +13787,7 @@ function openGuessGame(){
   const reveal = cel? `<div class="welcome-burst">${cel.burst}</div><div class="preg-card" style="background:var(--preg-soft)"><div class="pc-ico">🎉</div><div><div class="pc-t">${cel.head}</div><div class="pc-b">${guessersRightLine(known)}</div></div></div>` : '';
   const myBlock = mine
     ? `<div class="csub" style="margin:8px 0">You guessed <b>${mine.guess==='F'?'a girl 🎀':'a boy 💙'}</b>. <span class="link-inline" onclick="setMyGuess('${hArg(mine.guess==='F'?'M':'F')}')">Change</span></div>`
-    : `<div class="field"><label>Your guess</label><div class="seg"><button type="button" onclick="setMyGuess('F')">🎀 Girl</button><button type="button" onclick="setMyGuess('M')">💙 Boy</button></div></div>
+    : `<div class="field"><label>Your guess</label>${segRow([['F','🎀 Girl'],['M','💙 Boy']].map(([g,l])=>({label:l, act:'setMyGuess', args:[g]})))}</div>
        <div class="field"><label>Why? (optional, just for fun)</label><input id="guessNote" placeholder="A hunch, a craving, a dream..."></div>`;
   const list = gs.length ? gs.slice().sort((a,b)=>a.at-b.at).map(g=>{
       const tgt = known==='FF'?'F':(known==='MM'?'M':known);
@@ -13765,9 +13797,9 @@ function openGuessGame(){
   const ownerBlock = owner ? (known
     ? `<button class="btn-ghost" onclick="hideReveal()">Keep it a surprise again</button>`
     : `<div class="csub" style="margin:12px 0 6px">Found out at your scan? Only you can reveal it:</div>
-       <div class="seg"><button type="button" onclick="revealSex('F')">🎀 Girl</button><button type="button" onclick="revealSex('M')">💙 Boy</button></div>
+       ${segRow([['F','🎀 Girl'],['M','💙 Boy']].map(([v,l])=>({label:l, act:'revealSex', args:[v]})))}
        <div class="csub" style="margin:8px 0 4px">Twins?</div>
-       <div class="seg"><button type="button" onclick="revealSex('MF')">One of each</button><button type="button" onclick="revealSex('FF')">Two girls</button><button type="button" onclick="revealSex('MM')">Two boys</button></div>
+       ${segRow([['MF','One of each'],['FF','Two girls'],['MM','Two boys']].map(([v,l])=>({label:l, act:'revealSex', args:[v]})))}
        <div class="csub" style="margin-top:6px">Or keep it a surprise, the guesses stay either way.</div>`) : '';
   const ddRes = p.dueResult||null;
   const ddSection = `
@@ -15556,10 +15588,10 @@ function openGentleMode(){
   openSheet(`<h2>Gentle mode 🤍</h2><div class="sub">However you want your pregnancy to feel. Nothing here is permanent, change it anytime.</div>
     <div class="set-item"><div class="si-ico" style="background:var(--preg-soft);color:var(--preg);font-size:18px">🕊️</div>
       <div class="si-body"><div class="a">Pregnancy after loss</div><div class="b">Softer milestones, no assumptions, and a private place for the hard days</div></div>
-      <div class="seg"><button class="${!g.afterLoss?'on':''}" onclick="setGentle('afterLoss',false)">Off</button><button class="${g.afterLoss?'on':''}" onclick="setGentle('afterLoss',true)">On</button></div></div>
+      ${segRow([{label:'Off', on:!g.afterLoss, act:'setGentle', args:['afterLoss',false]},{label:'On', on:!!g.afterLoss, act:'setGentle', args:['afterLoss',true]}])}</div>
     <div class="set-item"><div class="si-ico" style="background:var(--note-soft);color:var(--note);font-size:18px">🌙</div>
       <div class="si-body"><div class="a">Quiet mode</div><div class="b">Hide week counts and nudges. Just your journal, appointments and reminders</div></div>
-      <div class="seg"><button class="${!g.noNumbers?'on':''}" onclick="setGentle('noNumbers',false)">Off</button><button class="${g.noNumbers?'on':''}" onclick="setGentle('noNumbers',true)">On</button></div></div>
+      ${segRow([{label:'Off', on:!g.noNumbers, act:'setGentle', args:['noNumbers',false]},{label:'On', on:!!g.noNumbers, act:'setGentle', args:['noNumbers',true]}])}</div>
     <div class="preg-disclaim">These change how Cubby feels for you. Your appointments and any urgent warning-sign guidance always stay.</div>`,'preg');
 }
 function condCfg(key){ return (window.PREG&&PREG.conditions&&PREG.conditions[key])||null; }
@@ -15572,7 +15604,7 @@ function openManageConditions(){
     return `<div class="set-item">
       <div class="si-ico" style="background:var(--preg-soft);color:var(--preg);font-size:18px">${c.emoji}</div>
       <div class="si-body"><div class="a">${c.label}</div><div class="b">${c.desc}</div></div>
-      <div class="seg"><button class="${!on?'on':''}" onclick="setCondition('${hArg(c.key)}',false)">Off</button><button class="${on?'on':''}" onclick="setCondition('${hArg(c.key)}',true)">On</button></div>
+      ${segRow([{label:'Off', on:!on, act:'setCondition', args:[c.key,false]},{label:'On', on:!!on, act:'setCondition', args:[c.key,true]}])}
     </div>`; }).join('');
   openSheet(`<h2>Health trackers</h2><div class="sub">Turn on only what's relevant to you, we'll keep the rest tucked away. You can change these anytime.</div>
     ${rows}
@@ -15632,7 +15664,7 @@ function renderGlucoseLog(){
   const ctxs=[['fasting','Fasting'],['post'+tm+'-breakfast','After breakfast'],['post'+tm+'-lunch','After lunch'],['post'+tm+'-dinner','After dinner'],['other','Other']];
   const chips=ctxs.map(([k,l])=>`<button class="tgt ${glucoseDraft.context===k?'on':''}" onclick="setGlucoseCtx('${hArg(k)}')">${l}</button>`).join('');
   const isPost=/^post[12]-/.test(glucoseDraft.context||'');
-  const timingRow=isPost?`<div class="field"><label>How long after eating?</label><div class="seg"><button type="button" class="${tm==='1'?'on':''}" onclick="setGlucoseTiming('1')">1 hour</button><button type="button" class="${tm==='2'?'on':''}" onclick="setGlucoseTiming('2')">2 hours</button></div></div>`:'';
+  const timingRow=isPost?`<div class="field"><label>How long after eating?</label>${segRow([['1','1 hour'],['2','2 hours']].map(([v,l])=>({label:l, on:tm===v, act:'setGlucoseTiming', args:[v]})))}</div>`:'';
   openSheet(`<h2>Blood glucose</h2><div class="sub">Log a finger-prick reading. Tag when you took it so it lines up with your targets.</div>
     <div class="field"><label>When in the day</label><div class="tgt-row">${chips}</div></div>
     ${timingRow}
@@ -15747,7 +15779,7 @@ function openNausea(){
   const rows=list.map(n=>`<div class="log-list-item"><div class="lli-ico">🤢</div><div class="lli-body"><div class="lli-t">Sick ${escapeHtml(String(n.vomits))}×${n.keptFluids?', kept fluids down':', could not keep fluids down'}</div><div class="lli-s">${n.water?escapeHtml(n.water+' glasses · '):''}${dayLabel(n.at)} ${fmtClock(n.at)}</div></div>${mine?`<button class="lli-x" onclick="deleteNausea('${hArg(n.id)}')">${I.trash}</button>`:''}</div>`).join('');
   openSheet(`<h2>Nausea & hydration</h2><div class="sub">${mine?'A quick check-in. Handy for spotting if things are getting worse.':'Her check-ins, so you can see whether things are getting worse.'}</div>
     ${mine?`<div class="field"><label>Times you were sick today</label><input type="number" inputmode="numeric" id="nzV" placeholder="0" value="0"></div>
-    <div class="field"><label>Could you keep fluids down?</label><div class="seg"><button id="nzFy" class="on" onclick="setNzFluids(true)">Yes</button><button id="nzFn" onclick="setNzFluids(false)">No</button></div></div>
+    <div class="field"><label>Could you keep fluids down?</label>${segRow([{id:'nzFy', label:'Yes', on:true, act:'setNzFluids', args:[true]},{id:'nzFn', label:'No', act:'setNzFluids', args:[false]}])}</div>
     <div class="field"><label>Glasses of water (roughly)</label><input type="number" inputmode="numeric" id="nzW" placeholder="e.g. 6"></div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="saveNausea()">Save check-in</button>`
       :`<div class="preg-disclaim">${pregHealthReadOnlyLine()}</div>`}
@@ -19307,10 +19339,7 @@ let photoEditor=null, noiseTile=null, albumTab='photos';
 function setAlbumTab(t){ albumTab=t; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
 function renderAlbum(){
   if(photoEditor) return renderPhotos(); // editor takes over the whole tab
-  const seg=`<div class="seg seg-full">
-    <button class="${albumTab==='photos'?'on':''}" onclick="setAlbumTab('photos')">Photos</button>
-    <button class="${albumTab==='memories'?'on':''}" onclick="setAlbumTab('memories')">Memories</button>
-    <button class="${albumTab==='milestones'?'on':''}" onclick="setAlbumTab('milestones')">Moments</button></div>`;
+  const seg=segRow([['photos','Photos'],['memories','Memories'],['milestones','Moments']].map(([t,l])=>({label:l, on:albumTab===t, act:'setAlbumTab', args:[t]})),{full:true});
   const body = albumTab==='memories'?renderMemories() : albumTab==='milestones'?renderJourneyLibrary() : renderPhotos();
   const info=(window.CubbyGuide&&CubbyGuide.info)?`<div style="text-align:right;margin-bottom:var(--stack)">${(window.CubbyTeachUI)?CubbyTeachUI.dot('openMemoryCard','keepsakes'):CubbyGuide.info('album')}</div>`:'';
   return `<div class="fade-in">${coachMark('album','This is your Album','Photos, keepsake cards (birth poster, monthly cards) and milestones, all here. Tap a milestone to mark it: teeth, first steps, the fun stuff.')}${seg}${info}${body}</div>`;
@@ -19839,10 +19868,7 @@ function yesterdayCard(){
   </div>`;
 }
 function renderLogTab(){
-  const seg=`<div class="seg seg-full">
-    <button class="${logTab==='log'?'on':''}" onclick="setLogTab('log')">Log</button>
-    <button class="${logTab==='rituals'?'on':''}" onclick="setLogTab('rituals')">Rituals</button>
-    <button class="${logTab==='stats'?'on':''}" onclick="setLogTab('stats')">Stats</button></div>`;
+  const seg=segRow([['log','Log'],['rituals','Rituals'],['stats','Stats']].map(([t,l])=>({label:l, on:logTab===t, act:'setLogTab', args:[t]})),{full:true});
   let body;
   if(logTab==='stats') body=renderStats();
   else if(logTab==='rituals') body=renderRitualsView();
