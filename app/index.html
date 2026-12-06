@@ -21903,6 +21903,13 @@ var _INS_CSS='#cbInstallOv{position:fixed;inset:0;z-index:2147483000;background:
 +'[data-theme="night"] #cbInstallOv .cbi-x{background:var(--surface-2);color:var(--ink-soft)}';
 function closeInstall(){ var o=document.getElementById('cbInstallOv'); if(o&&o.parentNode) o.parentNode.removeChild(o); }
 function _insCopy(btn){ var u=location.origin+'/app/'; try{ navigator.clipboard.writeText(u).then(function(){ if(btn) btn.textContent='Link copied ✓'; },function(){}); }catch(e){} }
+/* The sheet runs signed in, so it names the address her code must go to: the home-screen app signs in
+   with an email code, and a code to any other address signs her into a different account. */
+function _insCodeTo(esc){
+  var em=''; try{ var u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; em=(u&&u.email)||''; }catch(e){}
+  if(!em) return 'from your email.';
+  return 'sent to <b style="overflow-wrap:anywhere">'+esc(em)+'</b>.'+(/@privaterelay\.appleid\.com$/i.test(em)?' Apple forwards it to your inbox.':'');
+}
 function openInstall(){
   if(isStandaloneApp()){ if(typeof toast==='function') toast("You're all set, Cubby's on your home screen"); return; }
   try{ var _ub=window._bip; if(_ub && window.cubbyTrack){ window.cubbyTrack('install.prompted',{outcome:'shown',prompt:'android_chrome'}); if(_ub.userChoice && _ub.userChoice.then) _ub.userChoice.then(function(c){ try{ window.cubbyTrack('install.prompted',{outcome:(c&&c.outcome==='accepted')?'accepted':'dismissed',prompt:'android_chrome'}); }catch(_ut){} },function(){}); } }catch(_ut){}
@@ -21918,7 +21925,7 @@ function openInstall(){
       +'<button class="cbi-btn" type="button" data-copy>Copy Cubby’s link</button>';
   } else if(ios){ cls='sheet';
     body='<h3 class="cbi-h">Add Cubby to your home screen</h3>'
-      +'<p class="cbi-p">Two taps and Cubby sits on your home screen like any app, full-screen and offline. The first time you open it there, you sign in once more with a code from your email.</p>'
+      +'<p class="cbi-p">Two taps and Cubby sits on your home screen like any app, full-screen and offline. The first time you open it there, you sign in once more with a code '+_insCodeTo(esc)+'</p>'
       +'<div class="cbi-step"><span class="cbi-n">1</span><span>Tap <b>Share</b>'+_INS_SHARE+'at the bottom of Safari</span></div>'
       +'<div class="cbi-step"><span class="cbi-n">2</span><span>Scroll down and tap <b>Add to Home Screen</b></span></div>'
       +'<div class="cbi-step"><span class="cbi-n">3</span><span>Tap <b>Add</b>, that’s it</span></div>'
