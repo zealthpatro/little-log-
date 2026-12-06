@@ -10,6 +10,7 @@
  *      and Save really lands a video file (in the gate's download dir, never ~/Downloads)
  *   E. at 320px nothing in the Memories view or the sheet runs off the side
  *   F. no page errors
+ *   I. a baby with no name yet: "Watch them grow", and no empty eyebrow on the sheet or the video
  *
  *   node test/grow-video.test.js <base-url>      e.g. http://localhost:7812
  *
@@ -268,6 +269,52 @@ const STAGE = (slots, loss) => `(()=>{
   });
   ok('changing the photos stops the old recording and starts the new one', swap.fresh && swap.oldFailed && !swap.oldMaking && swap.freshMaking, swap);
   await page.evaluate(() => { try { if (_grow && _grow.ctl && _grow.ctl.cancel) _grow.ctl.cancel(); } catch (e) {} closeSheet(); });
+
+  /* CEO review of #51 (6 Dec 2026): a baby with no name yet read "Watch  grow" on the card, the sheet title
+     and the preview eyebrow, and the video drew an empty name line. Unnamed reads "Watch them grow", and
+     the eyebrow is left out, on the sheet and on the video. A blank of spaces counts as no name. */
+  console.log('I. a baby with no name yet');
+  await sleep(300);
+  const unnamed = await page.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const b = activeBaby(); const keep = b.name; const out = {};
+    // the heading's own words; the teaching layer may add its info dot (.lg-i) inside it
+    const titleOf = () => { const t = document.querySelector('#sheet h2'); if (!t) return ''; const c = t.cloneNode(true); c.querySelectorAll('.lg-i').forEach((x) => x.remove()); return c.textContent; };
+    const eyebrowOf = () => { const e = document.querySelector('#sheet .gv-eyebrow'); return e ? e.textContent : null; };
+    // What the video draws: every string handed to fillText while a short recording is made.
+    const drawn = async () => {
+      const proto = CanvasRenderingContext2D.prototype, orig = proto.fillText, seen = [];
+      proto.fillText = function (s, ...rest) { seen.push(String(s)); return orig.call(this, s, ...rest); };
+      try { const all = growPlan(monthlyMap()); const p = growPlan({ [all.frames[0].slot]: { photoId: all.frames[0].photoId }, [all.frames[1].slot]: { photoId: all.frames[1].photoId } }); await recordGrowVideo(p, {}); }
+      finally { proto.fillText = orig; }
+      return seen;
+    };
+    for (const nm of ['', '   ']) {
+      b.name = nm; render();
+      const card = renderMemories();
+      closeSheet(); _grow = null; openGrowVideo(); await wait(300);
+      out[JSON.stringify(nm)] = { card: (card.match(/Watch[^<]*grow/) || [''])[0], title: titleOf(), eyebrow: eyebrowOf() };
+      try { if (_grow && _grow.ctl && _grow.ctl.cancel) _grow.ctl.cancel(); } catch (e) {} closeSheet(); await wait(200);
+    }
+    out.video = await drawn();
+    b.name = 'Bo'; render();
+    closeSheet(); _grow = null; openGrowVideo(); await wait(300);
+    out.named = { card: (renderMemories().match(/Watch[^<]*grow/) || [''])[0], title: titleOf(), eyebrow: eyebrowOf() };
+    try { if (_grow && _grow.ctl && _grow.ctl.cancel) _grow.ctl.cancel(); } catch (e) {} closeSheet(); await wait(200);
+    out.namedVideo = await drawn();
+    b.name = keep; render();
+    return out;
+  });
+  for (const nm of ['""', '"   "']) {
+    const u = unnamed[nm];
+    ok('unnamed (' + nm + '): the card reads "Watch them grow"', u.card === 'Watch them grow', u);
+    ok('unnamed (' + nm + '): so does the sheet title', u.title === 'Watch them grow', u);
+    ok('unnamed (' + nm + '): the preview has no empty eyebrow', u.eyebrow === null, u);
+  }
+  ok('unnamed: the video never draws an empty line', unnamed.video.length > 0 && unnamed.video.every((s) => s.trim() !== ''), unnamed.video.slice(0, 12));
+  ok('unnamed: the video still draws the ages', unnamed.video.includes('Newborn'), unnamed.video.slice(0, 12));
+  ok('companion: named, the card, title and eyebrow carry the name', unnamed.named.card === 'Watch Bo grow' && unnamed.named.title === 'Watch Bo grow' && /^Bo$/i.test(unnamed.named.eyebrow || ''), unnamed.named);
+  ok('companion: named, the video draws the name, so the matcher can see it', unnamed.namedVideo.includes('BO'), unnamed.namedVideo.slice(0, 12));
   await sleep(500);
   await page.evaluate(STAGE([0, 1, 2, 6]));
   await page.click('[data-act="openGrowVideo"]').catch((e) => errs.push('click: ' + e.message));

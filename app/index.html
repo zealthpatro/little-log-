@@ -20604,6 +20604,8 @@ function growPlan(mm){
   return {frames, frameMs:GROW_FRAME_MS, fadeMs:GROW_FADE_MS, durationMs, seconds,
     caption: frames.length? span+' · '+seconds+' second'+(seconds===1?'':'s') : ''};
 }
+// The baby's name for the video, or '' while there is none yet (a blank of spaces is none too).
+function growName(){ return String((activeBaby()||{}).name||'').trim(); }
 function growOffered(){ return !myLossHolding() && canRecordVideo(); }
 function growReduced(){ try{ return !!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches); }catch(e){ return false; } }
 function growCover(ctx,img,W,H,alpha){
@@ -20634,7 +20636,7 @@ function growDrawFrame(ctx,imgs,plan,t,name){
   ctx.shadowColor='rgba(0,0,0,.35)'; ctx.shadowBlur=W*0.02;
   ctx.font=`800 ${Math.round(W*0.032)}px "Nunito Sans", sans-serif`;
   if('letterSpacing' in ctx) ctx.letterSpacing=Math.round(W*0.005)+'px';
-  ctx.globalAlpha=0.9; ctx.fillText(name, pad, H*0.80);
+  ctx.globalAlpha=0.9; if(name) ctx.fillText(name, pad, H*0.80);   // no name yet, no eyebrow
   if('letterSpacing' in ctx) ctx.letterSpacing='0px';
   ctx.font=`600 ${Math.round(W*0.12)}px Fraunces, serif`;
   // The stamp hands over in two halves (old out, then new in) so two ages never sit on top of each other.
@@ -20654,7 +20656,7 @@ async function recordGrowVideo(plan,ctl){
   if(!canRecordVideo()) throw new Error('Video is not supported here');
   const imgs=await growLoadImages(plan);
   try{ if(document.fonts&&document.fonts.load) await Promise.all([document.fonts.load('600 120px Fraunces'),document.fonts.load('800 34px "Nunito Sans"')]); }catch(e){}
-  const name=String((activeBaby()||{}).name||'').toUpperCase();
+  const name=growName().toUpperCase();
   const c=document.createElement('canvas'); c.width=GROW_W; c.height=GROW_H; const ctx=c.getContext('2d');
   growDrawFrame(ctx,imgs,plan,0,name);
   let mime=MediaRecorder.isTypeSupported('video/mp4')?'video/mp4':'video/webm';
@@ -20696,16 +20698,16 @@ function growKey(plan){ return (state.activeBabyId||'')+'|'+plan.frames.map(f=>f
 function openGrowVideo(){
   if(!growOffered()) return;
   const plan=growPlan(monthlyMap()); if(plan.frames.length<2) return;
-  const name=((activeBaby()||{}).name)||'';
+  const name=growName();
   const key=growKey(plan);
   if(!_grow||_grow.key!==key){ if(_grow){ if(_grow.timer) clearInterval(_grow.timer); if(_grow.ctl.cancel) _grow.ctl.cancel(); } _grow={key,plan,result:null,making:null,failed:false,timer:0,ctl:{}}; }
   else if(_grow.failed) _grow.failed=false;   // opening it again is the retry
   const g=_grow, ready=!!g.result, reduce=growReduced(), n=plan.frames.length, at=reduce?n-1:0;
-  openSheet(`<h2>Watch ${escapeHtml(name)} grow</h2>
+  openSheet(`<h2>Watch ${name?escapeHtml(name):'them'} grow</h2>
     <div class="gv-stage" id="gvStage" style="--gv-ms:${hNum(plan.frameMs)}ms">
       ${plan.frames.map((f,i)=>`<img class="gv-ph${i===at?' now':''}" src="${photoSrc(f.photoId)}" alt="">`).join('')}
       <div class="gv-bars">${plan.frames.map((f,i)=>`<span class="gv-bar${reduce||i<at?' done':(i===at?' now':'')}"><i></i></span>`).join('')}</div>
-      <div class="gv-stamp"><div class="gv-eyebrow">${escapeHtml(name)}</div><div class="gv-age">${escapeHtml(plan.frames[at].label)}</div></div>
+      <div class="gv-stamp">${name?`<div class="gv-eyebrow">${escapeHtml(name)}</div>`:''}<div class="gv-age">${escapeHtml(plan.frames[at].label)}</div></div>
     </div>
     <div class="gv-cap">${escapeHtml(plan.caption)}</div>
     <button class="btn-primary gv-act" id="gvShare"${uiAct('shareGrowVideo')}${ready?'':' disabled'}>Share the video</button>
@@ -20770,7 +20772,7 @@ function saveGrowVideo(){ const r=_grow&&_grow.result; if(!r) return; growSaveBl
 function growEntry(mm){
   if(!growOffered()) return '';
   const n=growPlan(mm).frames.length; if(!n) return '';
-  const name=escapeHtml(((activeBaby()||{}).name)||'');
+  const name=growName()?escapeHtml(growName()):'them';
   const ic=`<div class="mi">${I.video}</div>`;
   if(n<2) return `<div class="mem-card gv-entry gv-quiet">${ic}<div class="mbody"><div class="mt">Watch ${name} grow</div><div class="mh">Add one more monthly photo to make the video</div></div></div>`;
   return `<button class="mem-card gv-entry"${uiAct('openGrowVideo')}>${ic}<div class="mbody"><div class="mt">Watch ${name} grow</div><div class="mh">Your ${n} monthly photos, as a little video</div></div></button>`;
