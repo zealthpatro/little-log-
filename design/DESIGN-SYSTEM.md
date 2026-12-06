@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **287** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **291** times and as a literal **0** times. Across the other
 ten, **341** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
@@ -95,7 +95,7 @@ input role, and the quick-log sheet uses a 24px title with a 15px subtitle.
 ## 2. Token groups, and which are authoritative
 
 **98** custom properties are declared in `:root`. **54** of them are given a different value under
-`[data-theme="night"]`. **118** distinct properties are referenced with `var()` across the app.
+`[data-theme="night"]`. **119** distinct properties are referenced with `var()` across the app.
 
 ### Authoritative
 
@@ -170,7 +170,7 @@ rungs now, and the colour steps with the height: near the page a shadow takes `-
 | `--elev-over` | 0 12px 30px | lifted clear of it all: the FAB, the timer banner |
 | `--elev-modal` | 0 24px 60px | a card sitting on a full-screen scrim |
 
-The main stylesheet reaches for `var(--elev-*)` **69** times. Against that, hand-typed
+The main stylesheet reaches for `var(--elev-*)` **70** times. Against that, hand-typed
 `box-shadow` triples still left there: **11**, and that one is a ratchet.
 
 ### The motion scale
@@ -323,7 +323,7 @@ The durations themselves are the `--mo-*` scale in §2. These are the floors and
 | A state change you tap | **150ms** | `--mo-quick`, and it is what most of the app already did |
 | A sheet arriving | **350ms** | `--mo-enter`, measured live on `#sheet` |
 | Ceiling on the logging path | **350ms** | nothing a parent taps to record something may take longer than the sheet that carries it |
-| `prefers-reduced-motion` blocks | **14** across the app, **5** in the main stylesheet | WCAG 2.2 SC 2.3.3 |
+| `prefers-reduced-motion` blocks | **15** across the app, **5** in the main stylesheet | WCAG 2.2 SC 2.3.3 |
 
 The ceiling is enforced against the logging path specifically, measured live: `.action` 140ms,
 `.chip` 150ms, `.qadd` 150ms, `.icon-btn` 150ms, `.btn-primary` 150ms, `.nav-btn` 200ms, `#sheet`
@@ -335,8 +335,8 @@ how a stylesheet loses a rule, so it was deliberately left for a pass of its own
 
 | Ratchet | Today | What |
 |---|---|---|
-| `transition` declarations app-wide | 54 | the denominator, and it is a fixed count, not a ratchet |
-| of those, already tokenised onto `--mo-*` | 19 | may rise, and should |
+| `transition` declarations app-wide | 55 | the denominator, and it is a fixed count, not a ratchet |
+| of those, already tokenised onto `--mo-*` | 20 | may rise, and should |
 | of those, still carrying a literal | 33 | may fall and may not rise |
 
 That is **37** literal durations, because a declaration can carry two, and they land at **8**
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**589** distinct class names carry a rule across the eleven stylesheets, **370** of them in the main
+**599** distinct class names carry a rule across the eleven stylesheets, **380** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -409,7 +409,7 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **150**,
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **192**, `.btn-primary` **151**,
 `.chip` **75**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
 2026; the component's own template is one of the 41; one primary is the server card's button, 16 November 2026). The app's most-used button is the one with no visual chrome, and
 it outnumbers the primary 1.27 to 1. That is not automatically wrong, but only 23 of those ghosts are
@@ -515,11 +515,11 @@ as evidence of anything.
 | 44 x 44 primary target | Apple HIG | Adopted as the floor for anything on the logging path |
 | 24 x 24 absolute minimum | WCAG 2.2 SC 2.5.8 (AA) | Adopted. Every measured hit area now clears it, and `tools/touch_target_check.js` holds that |
 | 4.5:1 text, 3:1 non-text | WCAG 2.2 SC 1.4.3 and 1.4.11 | Adopted, both themes, no exemptions |
-| Respect `prefers-reduced-motion` | WCAG 2.2 SC 2.3.3 | Adopted, 14 blocks |
+| Respect `prefers-reduced-motion` | WCAG 2.2 SC 2.3.3 | Adopted, 15 blocks |
 | 48dp targets | Material Design | **Rejected.** 48 would push `.icon-btn` and the whole topbar into a redesign for 4px. 44 matches the platform we actually ship on. |
 | "Spend your boldness in one place" | `frontend-design` skill | Adopted. `--fs-burst` at 54px is the whole budget, and it is spent on exactly two moments: the kick count and the welcome burst. |
 | "Take one real aesthetic risk" | `frontend-design` skill | **Diverged.** That advice is written for a portfolio page a person visits once. This is a utility a frightened person opens at 3am on the worst night of her month. Our charter test is whether a screen makes that person feel worse, and a surprise is a way to fail it. Our risk budget goes into the keepsake surfaces, which she chooses to open, and nowhere near the logging path. |
-| Serif display faces read as an AI default | `frontend-design` skill | **Diverged, deliberately.** Fraunces is the keepsake brand serif. It is the face on the birth poster and the memory card, and the app uses it so that the thing she prints and the thing she logs in are recognisably the same product. That is a considered choice with a job attached, not a default reached for. The check is discipline: Fraunces appears at **52** references across the app against **10** for `Caveat` and body-face everything else. If it starts showing up on labels and buttons, it has stopped being a signal. |
+| Serif display faces read as an AI default | `frontend-design` skill | **Diverged, deliberately.** Fraunces is the keepsake brand serif. It is the face on the birth poster and the memory card, and the app uses it so that the thing she prints and the thing she logs in are recognisably the same product. That is a considered choice with a job attached, not a default reached for. The check is discipline: Fraunces appears at **54** references across the app against **10** for `Caveat` and body-face everything else. If it starts showing up on labels and buttons, it has stopped being a signal. |
 | Three faces mean three speakers | ours, from `DESIGN.md` §A3.1 | `Caveat` means a **person** wrote this. Cubby's own words never use it. Enforced by `tools/type_check.js`. |
 | Flat page base under tinted bands | `design/MARKETING-SYSTEM.md` §2 | Site only. The app has no bands. |
 
