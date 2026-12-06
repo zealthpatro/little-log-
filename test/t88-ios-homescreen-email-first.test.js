@@ -115,7 +115,10 @@ const read = (page) => page.evaluate(() => {
     const { ctx, page, errs } = await open(browser, 390, true);
     const r = await read(page);
     ok('the screen knows it is the home-screen app', r.pwaClass, r);
+    ok('COMPANION: and says so to the new-account check', await page.evaluate(() => typeof window.cubbyIOSHomeScreenApp === 'function' && window.cubbyIOSHomeScreenApp() === true));
     ok('a lead line says how to sign in here', /code from your email/i.test(r.lead), r.lead);
+    const hint = await page.evaluate(() => { const h = document.querySelector('.ll-email-hint'); return h && h.checkVisibility() ? h.textContent : ''; });
+    ok('under it, a hint: the email her Cubby account uses, maybe a hidden Apple one', /Use the email your Cubby account uses\. If you signed up with Apple, it may be a hidden Apple address\./.test(hint), hint);
     ok('the email box is open without a tap', r.formOpen && !r.toggleShown, r);
     ok('the code box is the first way in, above any Google or Apple button', r.first, r);
     ok('Google and Apple are folded away, not on the screen', r.shownBtns.length === 0, r.shownBtns);
@@ -157,6 +160,7 @@ const read = (page) => page.evaluate(() => {
     const { ctx, page } = await open(browser, 390, true, { native: true });
     const r = await read(page);
     ok('the native app gets no fold and is not marked', !r.pwaClass && !r.fold, r);
+    ok('the native app is not the surface that asks a new account first', (await page.evaluate(() => typeof window.cubbyIOSHomeScreenApp === 'function' && window.cubbyIOSHomeScreenApp())) === false);
     await ctx.close();
   }
 
@@ -166,6 +170,7 @@ const read = (page) => page.evaluate(() => {
     const { ctx, page } = await open(browser, 1200, true, { ua: MAC, desktop: true });
     const r = await read(page);
     ok('a desktop standalone app gets no fold', !r.pwaClass && !r.fold, r);
+    ok('nor is a desktop standalone app', (await page.evaluate(() => typeof window.cubbyIOSHomeScreenApp === 'function' && window.cubbyIOSHomeScreenApp())) === false);
     await ctx.close();
   }
 

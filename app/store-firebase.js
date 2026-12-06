@@ -1005,6 +1005,7 @@
      moment (a sign-in that failed) still comes first; the note is back on the next plain draw.
      tools/usage_tracker_check.js S23 reads it off the screen. */
   var signInNote = '';
+  var bootMethod = '';   // how the sign-in that started this boot began (signinTrack's method), '' on a restore
   window.LL.signInNote = function (msg) {
     signInNote = String(msg || '');
     if (!auth.currentUser) showSignIn('');
@@ -1023,12 +1024,19 @@
     lead.id = 'llEmailLead';
     lead.textContent = 'Sign in with a code from your email';
     lead.style.cssText = 'font-size:15px;font-weight:800;text-align:center;margin:4px auto 2px;max-width:340px;color:var(--ink,#2C2521)';
+    /* Her phone offers her everyday address first; a Cubby made with Apple may use a hidden one. */
+    var hint = document.createElement('div');
+    hint.className = 'll-email-hint';
+    hint.id = 'llEmailHint';
+    hint.textContent = 'Use the email your Cubby account uses. If you signed up with Apple, it may be a hidden Apple address.';
+    hint.style.cssText = 'font-size:13px;font-weight:600;line-height:1.45;text-align:center;margin:0 auto 8px;max-width:320px;color:var(--ink-soft,#6E635B)';
     authCol.insertBefore(row, authCol.firstChild);
-    authCol.insertBefore(lead, row);
+    authCol.insertBefore(hint, row);
+    authCol.insertBefore(lead, hint);
     row.style.marginTop = '0';
     var toggle = row.querySelector('.ll-email-toggle'), form = row.querySelector('.ll-email-form');
     if (toggle) toggle.style.display = 'none';
-    if (form) { form.style.display = 'flex'; var inp = form.querySelector('input'); if (inp) inp.setAttribute('aria-labelledby', 'llEmailLead'); }
+    if (form) { form.style.display = 'flex'; var inp = form.querySelector('input'); if (inp) { inp.setAttribute('aria-labelledby', 'llEmailLead'); inp.setAttribute('aria-describedby', 'llEmailHint'); } }
     var others = [].slice.call(authCol.querySelectorAll('.ll-apple-cta')).concat([].slice.call(authCol.querySelectorAll('.ll-cta')));
     if (!others.length) return;
     var fold = document.createElement('details');
@@ -1919,6 +1927,16 @@
     if (joinIntent() && email && !declinedInvite) {
       showInviteMismatch(email);
       return null;
+    }
+
+    /* T88. On the iPhone home-screen app the code box comes first and the phone offers her everyday address,
+       so a parent whose Cubby lives under another address can land in an account Cubby has never seen.
+       There, ask before making it a Cubby. Nothing is written until she answers. */
+    if (!snap.exists && !declinedInvite && bootMethod === 'email_code'
+      && typeof window.cubbyIOSHomeScreenApp === 'function' && window.cubbyIOSHomeScreenApp()) {
+      var startNew = await askNewAccount(user);
+      if (!sameAccount(user)) return null;
+      if (startNew === false) { tryAnotherEmail(); return null; }
     }
 
     // Otherwise create a fresh household (this user is the owner) and migrate any local data.
@@ -3002,6 +3020,41 @@
   // Older builds of the page draw only title and body. Fold the facts into the body there.
   function factsAsText(rows) {
     return rows.map(function (row) { return String(row.label) + ': ' + String(row.value) + '.'; }).join(' ');
+  }
+  /* T88: a code sign-in on the home-screen app reached an account with no Cubby. true starts one, false is
+     "Try another email", null means this screen cannot ask (an older page), which keeps the old path. */
+  function askNewAccount(user) {
+    if (typeof window.confirmSheet !== 'function' || !document.getElementById('sheet')) return Promise.resolve(null);
+    if (typeof window.__confirmCancel !== 'function') return Promise.resolve(null);
+    try { hideOverlay(); } catch (e) {}
+    var facts = user.email ? [{ label: 'Email', value: user.email }] : [];
+    var body = 'If you already have a Cubby, try the email it uses. A Cubby made with Google or Apple opens in Safari: go to little-cubby.com there and sign in the same way.';
+    if (window.confirmSheet.drawsFacts !== true && facts.length) body = factsAsText(facts) + ' ' + body;
+    return new Promise(function (resolve) {
+      var ask = function () {
+        window.confirmSheet({
+          title: 'This email is new to Cubby',
+          lead: 'No Cubby uses this email yet.',
+          facts: facts,
+          mustAnswer: true,
+          body: body,
+          confirmLabel: 'Start a new Cubby',
+          cancelLabel: 'Try another email',
+          onConfirm: function () { try { showStatus('Setting things up…'); } catch (e) {} resolve(true); },
+          onCancel: function (how) {
+            if (how !== 'cancel') { setTimeout(ask, 250); return; }
+            resolve(false);
+          }
+        });
+      };
+      ask();
+    });
+  }
+  /* "Try another email": nothing was written, so there is nothing to flush or release. Sign out, and the
+     no-user boot draws the sign-in again with the code box first; the address she used is not kept. */
+  function tryAnotherEmail() {
+    try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
+    try { auth.signOut(); } catch (e) {}
   }
   function askNewcomerToJoin(inv, opts) {
     // more: another family's invite is still to come, so saying no here is "Not this one", not yet
@@ -5871,7 +5924,8 @@
     if ((syncUid && syncUid !== user.uid) || (typeof window.widgetFamilyNotOf === 'function' && window.widgetFamilyNotOf(user.uid))) { try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {} }
     signInNote = '';   // said what was left to do; she has signed in to do it
     try { localStorage.setItem('cubby-member', '1'); } catch (e) {}
-    try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
+    bootMethod = '';
+    try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { bootMethod = _sm; sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
     try {
       showStatus('Setting things up…');
       ensureConfigListener(); // runs beside the household read, never in front of it

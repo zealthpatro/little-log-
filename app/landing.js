@@ -45,6 +45,7 @@
   function isIOSHomeScreenApp() {
     try { return isStandalone() && isIOSDeviceUA() && !isNative(); } catch (e) { return false; }
   }
+  window.cubbyIOSHomeScreenApp = isIOSHomeScreenApp;   // store-firebase asks a brand-new account first here (T88)
   function appClass() { return 'lp lp-app' + (isIOS() ? ' lp-ios' : '') + (isIOSHomeScreenApp() ? ' lp-iospwa' : ''); }
   function isStandalone() {
     try {

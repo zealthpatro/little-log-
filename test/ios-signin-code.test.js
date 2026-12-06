@@ -168,6 +168,9 @@ const REFS = { gone: 'GoneGoneGoneGoneGone01', arrived: 'ArrivedArrivedArrive02'
 const FAST = 4;   // the clock factor for the scenes that only need the schedule's shape (see TIME above)
 const SCENES = {
   /* Her second ask lands inside the Worker's one-minute cooldown, so it is answered `cached` and mails nothing. */
+  /* T88: brand-new accounts, each its own uid, signed in one after another (never in parallel). */
+  'newtry@example.test': { uid: 'IOSNEWTRY' },
+  'newweb@example.test': { uid: 'IOSNEWWEB' },
   'gone@example.test': { ref: REFS.gone, state: 'undeliverable', uid: 'IOSGONE', cachedAfterFirst: true },
   'arrived@example.test': { ref: REFS.arrived, state: 'delivered', uid: 'IOSARRIVED' },
   /* Its third ask (45 s) is answered 400 ms late, so "after that ask came back" is a gap a check can see. */
@@ -346,6 +349,15 @@ const sentAt = {};                         // when the stood-in sender answered 
   });
   }
 
+  /* The real Worker makes each code account with its address, verified (worker.js getOrCreateUidByEmail), so
+     the session carries user.email. Made the same way here for the accounts whose address is read back (T88). */
+  const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
+  for (const [uid, email] of [['IOSPARENT', EMAIL], ['IOSNEWTRY', 'newtry@example.test'], ['IOSNEWWEB', 'newweb@example.test']]) {
+    const r = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
+      body: JSON.stringify({ localId: uid, email: email, emailVerified: true }) });
+    if (!r.ok) { ok('the Auth emulator made ' + uid + ' with its address, as the Worker does', false, r.status + ' ' + (await r.text()).slice(0, 200)); }
+  }
   const URL_ = `http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`;
   await page.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
   /* The sign-in card exists only once onAuthStateChanged has said "nobody" (showSignIn draws it and wires
@@ -460,6 +472,96 @@ const sentAt = {};                         // when the stood-in sender answered 
 
   ok('no uncaught page errors', errs.length === 0, errs.join(' | '));
   ok('the main flow, whose sender sends no sendRef, asked /api/signin-status nothing', statusAsks.length === 0, statusAsks);
+
+  /* T88. On the home-screen app the email box comes first and iOS offers her everyday address, so a parent
+     whose Cubby was made under another address (an Apple relay one) signs into a brand-new account. Boot
+     used to make that account an empty household at once, with nothing said. Now, on that surface only, a
+     code sign-in that lands on an account Cubby has never seen stops and asks first; nothing is written
+     until she says "Start a new Cubby". Read back from the emulator itself, past the rules. */
+  console.log('\na brand-new account on the home-screen app is asked before any Cubby is made (T88)');
+  const FS_DOCS = `http://localhost:${FS_PORT}/v1/projects/little-log-a9caa/databases/(default)/documents`;
+  const ADMIN = { 'content-type': 'application/json', authorization: 'Bearer owner' };
+  const ownedBy = async (uid) => {
+    const r = await fetch(FS_DOCS + ':runQuery', { method: 'POST', headers: ADMIN, body: JSON.stringify({ structuredQuery: {
+      from: [{ collectionId: 'households' }], where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: uid } } } } }) });
+    const rows = await r.json();
+    return Array.isArray(rows) ? rows.filter((x) => x.document).length : -1;
+  };
+  const userDocOf = async (uid) => (await fetch(FS_DOCS + '/users/' + uid, { headers: ADMIN })).status === 200;
+  const newSheet = (p) => p.evaluate(() => {
+    const sh = document.getElementById('sheet');
+    /* checkVisibility, not offsetParent: the sheet is position:fixed, whose offsetParent is always null. */
+    const t = sh && sh.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ? sh.textContent.replace(/\s+/g, ' ') : '';
+    return { shown: /This email is new to Cubby/.test(t), text: t.slice(0, 400) };
+  });
+  const tapSheet = (p, label) => p.evaluate((l) => {
+    const b = [].slice.call(document.querySelectorAll('#sheet button')).find((x) => x.textContent.trim() === l);
+    if (b) b.click(); return !!b;
+  }, label);
+  {
+    const asked = await waitFor(() => newSheet(page).then((v) => v.shown), { timeout: NET });
+    const v = await newSheet(page);
+    ok('new account: "This email is new to Cubby" is on her screen', asked.ok && v.shown, v);
+    ok('new account: it names the address she signed in with', v.text.indexOf(EMAIL) !== -1, v.text);
+    ok('new account: it says a Cubby made with Google or Apple opens in Safari', /made with Google or Apple opens in Safari/.test(v.text) && /little-cubby\.com/.test(v.text), v.text);
+    await sleep(2500);   // boot has had every chance to write
+    const n0 = await ownedBy('IOSPARENT'), u0 = await userDocOf('IOSPARENT');
+    ok('new account: no household is written while she is asked', n0 === 0, n0);
+    ok('new account: no users doc is written while she is asked', u0 === false, u0);
+    ok('new account: "Start a new Cubby" is there to tap', await tapSheet(page, 'Start a new Cubby'));
+    const made = await waitFor(() => ownedBy('IOSPARENT').then((n) => n === 1), { timeout: NET });
+    ok('new account: after "Start a new Cubby" her household is written', made.ok, await ownedBy('IOSPARENT'));
+    ok('new account: no uncaught page errors', errs.length === 0, errs.join(' | '));
+  }
+  /* The same, with the other answer, in a container of its own. */
+  const codeSignIn = async (p, email) => {
+    await p.evaluate((em) => {
+      const t = document.querySelector('.ll-email-toggle'); if (t && t.offsetParent !== null) t.click();
+      const f = document.querySelector('.ll-email-form'); f.querySelector('input').value = em;
+      f.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    }, email);
+    await waitFor(() => p.evaluate(() => !!document.querySelector('.ll-code-form input') && document.querySelector('.ll-code-form').offsetParent !== null), { timeout: NET });
+    await p.evaluate(() => { const cf = document.querySelector('.ll-code-form'); cf.querySelector('input').value = '314159'; cf.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true })); });
+  };
+  {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: require(path.join(ROOT, 'tools', 'gate_downloads.js')).downloadBehavior() });
+    const p = await ctx.newPage(); await asInstalledIPhone(p);
+    const perrs = []; p.on('pageerror', (e) => perrs.push(e.message));
+    await p.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
+    await waitFor(() => p.evaluate(() => !!document.querySelector('.ll-email-form')), { timeout: BOOT });
+    await codeSignIn(p, 'newtry@example.test');
+    const asked = await waitFor(() => newSheet(p).then((v) => v.shown), { timeout: NET });
+    ok('try another email: the new-account question comes up', asked.ok, await newSheet(p));
+    ok('try another email: "Try another email" is there to tap', await tapSheet(p, 'Try another email'));
+    const back = await waitFor(() => p.evaluate(() => {
+      try { if (LL.auth.currentUser) return false; } catch (e) { return false; }
+      const f = document.querySelector('.lp-iospwa .ll-email-form'); return !!f && f.offsetParent !== null;
+    }), { timeout: NET });
+    ok('try another email: she is signed out and back at the code box', back.ok, await p.evaluate(() => ({ uid: (LL.auth.currentUser || {}).uid || null, form: !!document.querySelector('.ll-email-form') })));
+    await sleep(1500);
+    ok('try another email: no household was written', (await ownedBy('IOSNEWTRY')) === 0, await ownedBy('IOSNEWTRY'));
+    ok('try another email: no users doc was written', (await userDocOf('IOSNEWTRY')) === false);
+    ok('try another email: no page errors', perrs.length === 0, perrs);
+    await ctx.close();
+  }
+  /* COMPANION: the web (not the home-screen app) keeps its one-step path. The question's matcher is the
+     same one that found it above, so its absence here is not a blind matcher. */
+  {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: require(path.join(ROOT, 'tools', 'gate_downloads.js')).downloadBehavior() });
+    const p = await ctx.newPage();
+    await p.setViewport({ width: 1200, height: 900 });
+    const perrs = []; p.on('pageerror', (e) => perrs.push(e.message));
+    await p.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
+    await waitFor(() => p.evaluate(() => !!document.querySelector('.ll-email-toggle')), { timeout: BOOT });
+    ok('COMPANION web: not the home-screen app', !(await p.evaluate(() => !!document.querySelector('.lp-iospwa'))));
+    await codeSignIn(p, 'newweb@example.test');
+    let sawSheet = false;
+    const made = await waitFor(async () => { if ((await newSheet(p)).shown) sawSheet = true; return (await ownedBy('IOSNEWWEB')) === 1; }, { timeout: NET });
+    ok('COMPANION web: a new account gets its household straight away', made.ok, await ownedBy('IOSNEWWEB'));
+    ok('COMPANION web: and is never asked "This email is new to Cubby"', !sawSheet && !(await newSheet(p)).shown);
+    ok('COMPANION web: no page errors', perrs.length === 0, perrs);
+    await ctx.close();
+  }
 
   console.log('\nwhether the email went: twenty-four parents at once, each in her own container');
   const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
