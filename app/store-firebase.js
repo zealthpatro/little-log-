@@ -1005,7 +1005,6 @@
      moment (a sign-in that failed) still comes first; the note is back on the next plain draw.
      tools/usage_tracker_check.js S23 reads it off the screen. */
   var signInNote = '';
-  var bootMethod = '';   // how the sign-in that started this boot began (signinTrack's method), '' on a restore
   window.LL.signInNote = function (msg) {
     signInNote = String(msg || '');
     if (!auth.currentUser) showSignIn('');
@@ -1257,15 +1256,42 @@
       b.disabled = true; b.style.opacity = '.6'; b.style.pointerEvents = 'none';
       for (var i = 0; i < b.childNodes.length; i++) {
         var n = b.childNodes[i];
-        if (n.nodeType === 3 && n.textContent.trim()) { n.textContent = 'Signing in…'; break; }
+        if (n.nodeType === 3 && n.textContent.trim()) { b.dataset.llLabel = n.textContent; n.textContent = 'Signing in…'; break; }
       }
     });
     signInIdle();
     _signInTimer = setTimeout(function () {
       _signInTimer = null;
       if (auth.currentUser) return;                 // it worked; the app is already moving on
+      if (stuckInPlace()) return;
       showSignIn(stuckSignInMsg());
     }, 25000);
+  }
+  /* The iPhone home-screen app with a code on its way (T88): redrawing the sign-in would wipe the code box
+     she may be typing into. Give the buttons back and put the line in place instead. */
+  function stuckInPlace() {
+    var ov = document.getElementById('llAuthOv');
+    var col = ov && ov.querySelector('.lp-iospwa .lp-app-auth');
+    var cf = col && col.querySelector('.ll-code-form');
+    if (!cf || cf.style.display === 'none' || !cf.getClientRects().length) return false;
+    Array.prototype.forEach.call(ov.querySelectorAll('.ll-cta, .ll-apple-cta, #llGoogleBtn, #llAppleBtn'), function (b) {
+      b.disabled = false; b.style.opacity = ''; b.style.pointerEvents = '';
+      if (!b.dataset.llLabel) return;
+      for (var i = 0; i < b.childNodes.length; i++) {
+        var n = b.childNodes[i];
+        if (n.nodeType === 3 && n.textContent.trim()) { n.textContent = b.dataset.llLabel; break; }
+      }
+      delete b.dataset.llLabel;
+    });
+    var line = col.querySelector('#llStuckLine');
+    if (!line) {
+      line = document.createElement('div');
+      line.id = 'llStuckLine'; line.className = 'lp-msg'; line.setAttribute('role', 'status');
+      var fold = col.querySelector('details.ll-other-ways');
+      col.insertBefore(line, fold || null);
+    }
+    line.innerHTML = stuckSignInMsg();
+    return true;
   }
   /* What to say when sign-in did not come back. On an installed iOS home-screen app we KNOW why, so
      say the true thing and give the route that works today, rather than a generic apology. */
@@ -1931,8 +1957,11 @@
 
     /* T88. On the iPhone home-screen app the code box comes first and the phone offers her everyday address,
        so a parent whose Cubby lives under another address can land in an account Cubby has never seen.
-       There, ask before making it a Cubby. Nothing is written until she answers. */
-    if (!snap.exists && !declinedInvite && bootMethod === 'email_code'
+       There, ask before making it a Cubby. Nothing is written until she answers, so a relaunch (the sheet
+       sends her to Safari or Settings, and iOS may close the app meanwhile) asks again; "Start" writes the
+       users doc, which ends the asking. Google and Apple cannot finish here, so a new account here came
+       from a code: how the sign-in began is not asked. */
+    if (!snap.exists && !declinedInvite
       && typeof window.cubbyIOSHomeScreenApp === 'function' && window.cubbyIOSHomeScreenApp()) {
       var startNew = await askNewAccount(user);
       if (!sameAccount(user)) return null;
@@ -5924,8 +5953,7 @@
     if ((syncUid && syncUid !== user.uid) || (typeof window.widgetFamilyNotOf === 'function' && window.widgetFamilyNotOf(user.uid))) { try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {} }
     signInNote = '';   // said what was left to do; she has signed in to do it
     try { localStorage.setItem('cubby-member', '1'); } catch (e) {}
-    bootMethod = '';
-    try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { bootMethod = _sm; sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
+    try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
     try {
       showStatus('Setting things up…');
       ensureConfigListener(); // runs beside the household read, never in front of it

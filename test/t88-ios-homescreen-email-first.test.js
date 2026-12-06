@@ -57,7 +57,7 @@ async function open(browser, width, standalone, opts) {
     page.on('request', (req) => {
       const u = new URL(req.url());
       const json = (o) => req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
-      if (u.pathname === '/api/signin-code') return json({ ok: true, hasCode: true, hasLink: true, sendRef: 'T88REF' });
+      if (u.pathname === '/api/signin-code') return json(opts.stage === 'sent' ? { ok: true, hasCode: true, hasLink: true } : { ok: true, hasCode: true, hasLink: true, sendRef: 'T88REF' });
       if (u.pathname === '/api/signin-status') return json({ state: 'undeliverable' });
       return req.continue();
     });
@@ -260,6 +260,56 @@ const read = (page) => page.evaluate(() => {
     ok('stuck popup: it does not claim the popup signed her in somewhere', !/sign you in there|signed you in/i.test(k), k);
     ok('the page threw nothing', errs.length === 0, errs);
     await ctx.close();
+  }
+
+  /* Round 3. A code is on its way and she is typing it; she tried Apple in the fold first, and its popup
+     never came back. The 25-second stuck wait used to rebuild the whole sign-in, wiping the code box and
+     her digits. On the home-screen app with a code sent, it now only gives the buttons back and puts the
+     Safari line in place. */
+  const stuckAfterCode = async (sendFirst) => {
+    const { ctx, page, errs } = await open(browser, 390, true, { stage: 'sent' });
+    if (sendFirst) {
+      await page.evaluate(() => {
+        const f = document.querySelector('.ll-email-form'); f.querySelector('input').value = 'bo.parent@example.test';
+        f.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      });
+      for (let i = 0; i < 30; i++) { if (await page.evaluate(() => { const c = document.querySelector('.ll-code-form'); return !!c && c.checkVisibility(); })) break; await sleep(200); }
+      await page.type('.ll-code-form input', '314');
+    }
+    await page.evaluate(() => {
+      document.querySelector('.lp-app-auth').dataset.probe = 'before';   // gone if the sign-in is rebuilt
+      window.LL.auth.signInWithPopup = () => new Promise(() => {});
+      const d = document.querySelector('details.ll-other-ways'); if (d) d.open = true;
+      document.querySelector('#llAuthOv .ll-apple-cta').click();
+    });
+    await sleep(2000);   // the 25 s wait, shortened by the stage
+    const v = await page.evaluate(() => {
+      const ci = document.querySelector('.ll-code-form input'), col = document.querySelector('.lp-app-auth');
+      const m = document.querySelector('#llAuthOv .lp-msg'), a = document.querySelector('#llAuthOv .ll-apple-cta');
+      return {
+        kept: !!col && col.dataset.probe === 'before',
+        codeShown: !!ci && ci.checkVisibility(), typed: ci ? ci.value : null,
+        msg: m && m.checkVisibility() ? m.textContent.replace(/\s+/g, ' ') : '',
+        apple: a ? { disabled: a.disabled, text: a.textContent.trim(), events: a.style.pointerEvents } : null,
+      };
+    });
+    await ctx.close();
+    return { v, errs };
+  };
+  console.log('\nF. a code sent and half typed, an Apple tap, then the 25-second wait runs out');
+  {
+    const { v, errs } = await stuckAfterCode(true);
+    ok('the sign-in is not rebuilt', v.kept, v);
+    ok('the code box and her digits are still there', v.codeShown && v.typed === '314', v);
+    ok('the Safari line is on the screen, in place', ROUTE.test(v.msg), v.msg);
+    ok('Apple is a button again, with its own words', !!v.apple && !v.apple.disabled && v.apple.events !== 'none' && /Continue with Apple/.test(v.apple.text), v.apple);
+    ok('the page threw nothing', errs.length === 0, errs);
+  }
+  console.log('\nF2. COMPANION: no code sent yet, the same wait still redraws the sign-in with the Safari line');
+  {
+    const { v } = await stuckAfterCode(false);
+    ok('COMPANION: the "not rebuilt" probe reads false when it is rebuilt', v.kept === false, v);
+    ok('COMPANION: and the Safari line is there', ROUTE.test(v.msg), v.msg);
   }
 
   await browser.close();

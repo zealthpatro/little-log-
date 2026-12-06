@@ -171,6 +171,8 @@ const SCENES = {
   /* T88: brand-new accounts, each its own uid, signed in one after another (never in parallel). */
   'newtry@example.test': { uid: 'IOSNEWTRY' },
   'newweb@example.test': { uid: 'IOSNEWWEB' },
+  'newreload@example.test': { uid: 'IOSNEWRELOAD' },
+  'newapple@example.test': { uid: 'IOSNEWAPPLE' },
   'gone@example.test': { ref: REFS.gone, state: 'undeliverable', uid: 'IOSGONE', cachedAfterFirst: true },
   'arrived@example.test': { ref: REFS.arrived, state: 'delivered', uid: 'IOSARRIVED' },
   /* Its third ask (45 s) is answered 400 ms late, so "after that ask came back" is a gap a check can see. */
@@ -352,7 +354,8 @@ const sentAt = {};                         // when the stood-in sender answered 
   /* The real Worker makes each code account with its address, verified (worker.js getOrCreateUidByEmail), so
      the session carries user.email. Made the same way here for the accounts whose address is read back (T88). */
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
-  for (const [uid, email] of [['IOSPARENT', EMAIL], ['IOSNEWTRY', 'newtry@example.test'], ['IOSNEWWEB', 'newweb@example.test']]) {
+  for (const [uid, email] of [['IOSPARENT', EMAIL], ['IOSNEWTRY', 'newtry@example.test'], ['IOSNEWWEB', 'newweb@example.test'],
+    ['IOSNEWRELOAD', 'newreload@example.test'], ['IOSNEWAPPLE', 'newapple@example.test']]) {
     const r = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
       body: JSON.stringify({ localId: uid, email: email, emailVerified: true }) });
@@ -511,6 +514,13 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('new account: "Start a new Cubby" is there to tap', await tapSheet(page, 'Start a new Cubby'));
     const made = await waitFor(() => ownedBy('IOSPARENT').then((n) => n === 1), { timeout: NET });
     ok('new account: after "Start a new Cubby" her household is written', made.ok, await ownedBy('IOSPARENT'));
+    /* COMPANION: she is an existing parent now. Opened again, her Cubby boots and nothing asks. */
+    await page.reload({ waitUntil: 'networkidle2' });
+    const booted = await waitFor(() => page.evaluate(() => !!(window.LL && LL.hhBooted)), { timeout: NET });
+    await sleep(1500);
+    ok('COMPANION existing parent: opened again, her Cubby boots', booted.ok);
+    ok('COMPANION existing parent: and is never asked "This email is new to Cubby"', !(await newSheet(page)).shown, await newSheet(page));
+    ok('COMPANION existing parent: still exactly one household', (await ownedBy('IOSPARENT')) === 1, await ownedBy('IOSPARENT'));
     ok('new account: no uncaught page errors', errs.length === 0, errs.join(' | '));
   }
   /* The same, with the other answer, in a container of its own. */
@@ -542,6 +552,53 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('try another email: no household was written', (await ownedBy('IOSNEWTRY')) === 0, await ownedBy('IOSNEWTRY'));
     ok('try another email: no users doc was written', (await userDocOf('IOSNEWTRY')) === false);
     ok('try another email: no page errors', perrs.length === 0, perrs);
+    await ctx.close();
+  }
+  const homeApp = async () => {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: require(path.join(ROOT, 'tools', 'gate_downloads.js')).downloadBehavior() });
+    const p = await ctx.newPage(); await asInstalledIPhone(p);
+    const perrs = []; p.on('pageerror', (e) => perrs.push(e.message));
+    await p.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
+    await waitFor(() => p.evaluate(() => !!document.querySelector('.ll-email-form')), { timeout: BOOT });
+    return { ctx, p, perrs };
+  };
+  /* Round 3: the sheet sends her to Safari or Settings, iOS evicts the app, and the session comes back with
+     no trace of how it began. She is asked again, and nothing is written. */
+  {
+    const { ctx, p, perrs } = await homeApp();
+    await codeSignIn(p, 'newreload@example.test');
+    const asked = await waitFor(() => newSheet(p).then((v) => v.shown), { timeout: NET });
+    ok('relaunch: the new-account question comes up first', asked.ok, await newSheet(p));
+    await p.reload({ waitUntil: 'networkidle2' });
+    const again = await waitFor(() => newSheet(p).then((v) => v.shown), { timeout: NET });
+    ok('relaunch: opened again with the session restored, she is asked again', again.ok, await newSheet(p));
+    await sleep(2500);
+    ok('relaunch: no household was written', (await ownedBy('IOSNEWRELOAD')) === 0, await ownedBy('IOSNEWRELOAD'));
+    ok('relaunch: no users doc was written', (await userDocOf('IOSNEWRELOAD')) === false);
+    ok('relaunch: no page errors', perrs.length === 0, perrs);
+    await ctx.close();
+  }
+  /* Round 3: the code is sent, she taps Apple in the fold (its popup never comes back here), then comes back
+     and types the code. How the last sign-in STARTED says nothing about how this one landed. */
+  {
+    const { ctx, p, perrs } = await homeApp();
+    await p.evaluate(() => {
+      const f = document.querySelector('.ll-email-form'); f.querySelector('input').value = 'newapple@example.test';
+      f.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    });
+    await waitFor(() => p.evaluate(() => !!document.querySelector('.ll-code-form') && document.querySelector('.ll-code-form').checkVisibility()), { timeout: NET });
+    await p.evaluate(() => {
+      window.LL.auth.signInWithPopup = () => new Promise(() => {});
+      const d = document.querySelector('details.ll-other-ways'); if (d) d.open = true;
+      const a = document.querySelector('#llAuthOv .ll-apple-cta'); if (a) a.click();
+    });
+    const tapped = await p.evaluate(() => { try { return sessionStorage.getItem('cubby-signin-method'); } catch (e) { return 'unreadable'; } });
+    await p.evaluate(() => { const cf = document.querySelector('.ll-code-form'); cf.querySelector('input').value = '314159'; cf.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true })); });
+    const asked = await waitFor(() => newSheet(p).then((v) => v.shown), { timeout: NET });
+    ok('code, then an Apple tap, then the code: she is still asked', asked.ok, { lastStarted: tapped, sheet: await newSheet(p) });
+    await sleep(1500);
+    ok('code, then Apple, then the code: no household was written', (await ownedBy('IOSNEWAPPLE')) === 0, await ownedBy('IOSNEWAPPLE'));
+    ok('code, then Apple, then the code: no page errors', perrs.length === 0, perrs);
     await ctx.close();
   }
   /* COMPANION: the web (not the home-screen app) keeps its one-step path. The question's matcher is the
