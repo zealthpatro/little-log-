@@ -266,9 +266,14 @@ const read = (page) => page.evaluate(() => {
      never came back. The 25-second stuck wait used to rebuild the whole sign-in, wiping the code box and
      her digits. On the home-screen app with a code sent, it now only gives the buttons back and puts the
      Safari line in place. */
-  const stuckAfterCode = async (sendFirst) => {
-    const { ctx, page, errs } = await open(browser, 390, true, { stage: 'sent' });
-    if (sendFirst) {
+  const stuckAfterCode = async (sendFirst, standalone) => {
+    const { ctx, page, errs } = await open(browser, 390, standalone !== false, { stage: 'sent' });
+    if (sendFirst === 'address') {
+      /* Half an address typed into the email box, which still has focus; nothing sent. */
+      await page.evaluate(() => { const t = document.querySelector('.ll-email-toggle'); if (t && t.checkVisibility()) t.click(); });
+      await page.focus('.ll-email-form input');
+      await page.keyboard.type('bo.par');
+    } else if (sendFirst) {
       await page.evaluate(() => {
         const f = document.querySelector('.ll-email-form'); f.querySelector('input').value = 'bo.parent@example.test';
         f.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
@@ -277,18 +282,20 @@ const read = (page) => page.evaluate(() => {
       await page.type('.ll-code-form input', '314');
     }
     await page.evaluate(() => {
-      document.querySelector('.lp-app-auth').dataset.probe = 'before';   // gone if the sign-in is rebuilt
+      document.querySelector('#llAuthOv').firstElementChild.dataset.probe = 'before';   // gone if the sign-in is rebuilt
       window.LL.auth.signInWithPopup = () => new Promise(() => {});
       const d = document.querySelector('details.ll-other-ways'); if (d) d.open = true;
       document.querySelector('#llAuthOv .ll-apple-cta').click();
     });
     await sleep(2000);   // the 25 s wait, shortened by the stage
     const v = await page.evaluate(() => {
-      const ci = document.querySelector('.ll-code-form input'), col = document.querySelector('.lp-app-auth');
+      const ci = document.querySelector('.ll-code-form input'), col = document.querySelector('#llAuthOv').firstElementChild;
+      const ei = document.querySelector('.ll-email-form input');
       const m = document.querySelector('#llAuthOv .lp-msg'), a = document.querySelector('#llAuthOv .ll-apple-cta');
       return {
         kept: !!col && col.dataset.probe === 'before',
         codeShown: !!ci && ci.checkVisibility(), typed: ci ? ci.value : null,
+        address: ei ? ei.value : null, addressFocused: !!ei && document.activeElement === ei,
         msg: m && m.checkVisibility() ? m.textContent.replace(/\s+/g, ' ') : '',
         apple: a ? { disabled: a.disabled, text: a.textContent.trim(), events: a.style.pointerEvents } : null,
       };
@@ -305,11 +312,21 @@ const read = (page) => page.evaluate(() => {
     ok('Apple is a button again, with its own words', !!v.apple && !v.apple.disabled && v.apple.events !== 'none' && /Continue with Apple/.test(v.apple.text), v.apple);
     ok('the page threw nothing', errs.length === 0, errs);
   }
-  console.log('\nF2. COMPANION: no code sent yet, the same wait still redraws the sign-in with the Safari line');
+  /* Round 4: no code sent yet, half an address typed. The wait never rebuilds the home-screen sign-in. */
+  console.log('\nF2. half an address typed, an Apple tap, then the 25-second wait runs out');
   {
-    const { v } = await stuckAfterCode(false);
+    const { v, errs } = await stuckAfterCode('address');
+    ok('the sign-in is not rebuilt', v.kept, v);
+    ok('her half-typed address is still there, with focus', v.address === 'bo.par' && v.addressFocused, v);
+    ok('the Safari line is on the screen, in place', ROUTE.test(v.msg), v.msg);
+    ok('Apple is a button again, with its own words', !!v.apple && !v.apple.disabled && v.apple.events !== 'none' && /Continue with Apple/.test(v.apple.text), v.apple);
+    ok('the page threw nothing', errs.length === 0, errs);
+  }
+  console.log('\nF3. COMPANION: plain iPhone Safari, outside this change, still redraws on the same wait');
+  {
+    const { v } = await stuckAfterCode('address', false);
     ok('COMPANION: the "not rebuilt" probe reads false when it is rebuilt', v.kept === false, v);
-    ok('COMPANION: and the Safari line is there', ROUTE.test(v.msg), v.msg);
+    ok('COMPANION: and the address is gone with it', v.address !== 'bo.par', v);
   }
 
   await browser.close();

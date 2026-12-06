@@ -1267,13 +1267,12 @@
       showSignIn(stuckSignInMsg());
     }, 25000);
   }
-  /* The iPhone home-screen app with a code on its way (T88): redrawing the sign-in would wipe the code box
-     she may be typing into. Give the buttons back and put the line in place instead. */
+  /* The iPhone home-screen app (T88): redrawing the sign-in would wipe whatever she is typing, an address
+     or a code, and drop the keys. Never redraw there: give the buttons back and put the line in place. */
   function stuckInPlace() {
     var ov = document.getElementById('llAuthOv');
     var col = ov && ov.querySelector('.lp-iospwa .lp-app-auth');
-    var cf = col && col.querySelector('.ll-code-form');
-    if (!cf || cf.style.display === 'none' || !cf.getClientRects().length) return false;
+    if (!col) return false;
     Array.prototype.forEach.call(ov.querySelectorAll('.ll-cta, .ll-apple-cta, #llGoogleBtn, #llAppleBtn'), function (b) {
       b.disabled = false; b.style.opacity = ''; b.style.pointerEvents = '';
       if (!b.dataset.llLabel) return;
