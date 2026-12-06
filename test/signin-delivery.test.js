@@ -33,7 +33,7 @@
  *      sending-only key (401) answers exactly as before.
  *
  *   node test/signin-delivery.test.js               judge this tree's worker.js
- *   node test/signin-delivery.test.js --self-test   then break worker.js eighteen ways in memory; each break
+ *   node test/signin-delivery.test.js --self-test   then break worker.js nineteen ways in memory; each break
  *                                                   must turn its named check red
  *   SIGNIN_DELIVERY_WORKER=<path to a worker.js>    grade that file instead (92 checks: on 274848d4, 66 red;
  *                                                   on fe9edbda, 7; on 24c349f5, before round 7's look, 3)
@@ -110,7 +110,12 @@ globalThis.fetch = async (input, init) => {
   }
   if (url === 'https://api.resend.com/emails' && method === 'POST') {
     const m = JSON.parse(body);
-    const id = nodeCrypto.randomUUID();
+    /* Resend's id is a random UUID, so now and then it held the email's own six digits (PR #38's CI:
+       "669417") and a substring matcher read the id in a log line as the code. Every id here now holds
+       the code it carries, between two hex letters, so that collision happens on every run and the
+       leak matcher must tell an id from an echo by whole tokens. */
+    const pin = (/>(\d{6})</.exec(m.html || '') || [])[1];
+    const id = pin ? 'a' + pin + 'f' + nodeCrypto.randomUUID().slice(8) : nodeCrypto.randomUUID();
     world.mail.push(Object.assign({ id }, m));
     return world.sendReply ? world.sendReply(m, id) : J({ id });
   }
@@ -165,7 +170,19 @@ function secretsOf(addr, mailItem) {
   }
   return out.filter((s) => s && s.length >= 3);
 }
-const leaks = (text, secrets) => secrets.filter((s) => String(text).includes(s));
+/* A digits-only secret (the six-digit code) counts only as a whole token: no digit or hex letter on
+   either side. Resend's ids are hex, so "669417" inside "a669417f-..." is an id, not the code; the code
+   echoed as "code 669417", "\"code\":\"669417\"", ">669417<" or after a "\\n" is still found. Every
+   other secret (an address, a key, a token) is found anywhere, as a substring. */
+const HEXISH = /[0-9A-Fa-f]/;
+const holdsSecret = (text, s) => {
+  if (!/^\d+$/.test(s)) return text.includes(s);
+  for (let i = text.indexOf(s); i !== -1; i = text.indexOf(s, i + 1)) {
+    if (!HEXISH.test(text[i - 1] || '') && !HEXISH.test(text[i + s.length] || '')) return true;
+  }
+  return false;
+};
+const leaks = (text, secrets) => secrets.filter((s) => holdsSecret(String(text), s));
 
 async function loadWorker(src, tag) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-delivery-'));
@@ -256,6 +273,13 @@ async function suite(src, opts) {
     /* The companion: the matcher above can find what it is looking for. */
     ok('leak-matcher-works', 'companion: the same matcher finds an address, a code and a key planted in a line',
       leaks('signin_send {"to":"' + a + '"}', sec).length > 0 && leaks('code ' + ((/>(\d{6})</.exec(m.html || '') || [])[1] || 'none'), sec).length > 0 && leaks('k=' + RESEND_KEY, sec).length > 0);
+    /* The code is matched as a whole token: every echo shape is still found, and Resend's id, which the
+       stand-in makes hold the same six digits, is not. */
+    const c6 = (/>(\d{6})</.exec(m.html || '') || [])[1] || 'none';
+    const echoes = ['code ' + c6, '{"code":"' + c6 + '"}', '<b>' + c6 + '</b>', JSON.stringify('Your code:\n' + c6 + '\n'), 'code=' + c6 + '&x=1', c6];
+    ok('leak-matcher-token', 'companion: the code is found in every echo shape, and not inside the id that holds its digits',
+      c6 !== 'none' && String(m.id).includes(c6) && echoes.every((e) => leaks(e, [c6]).length === 1) && leaks('signin_send {"id":"' + m.id + '"}', [c6]).length === 0,
+      { id: m.id, missed: echoes.filter((e) => leaks(e, [c6]).length !== 1) });
   }
 
   say('\n3. /api/signin-status: one coarse word per Resend event, and nothing of the email');
@@ -527,10 +551,14 @@ async function suite(src, opts) {
   return { pass, fail, failed };
 }
 
-/* ---- --self-test: break worker.js in memory, eighteen ways; each must turn its own check red ---- */
+/* ---- --self-test: break worker.js in memory, nineteen ways; each must turn its own check red ---- */
 const MUTANTS = [
   { name: 'the send log line carries the address', red: 'send-log-clean',
     edits: [["const sendRef = await signinSent(r, 'code');", "const sendRef = await signinSent(r, 'code ' + email);"]] },
+  /* The code alone, as its own token beside an id that holds the same digits: the whole-token matcher
+     must still see it. */
+  { name: 'the send log line carries the code', red: 'send-log-clean',
+    edits: [["const sendRef = await signinSent(r, 'code');", "const sendRef = await signinSent(r, 'code'); console.log('signin_debug', JSON.stringify({ code }));"]] },
   { name: 'a refusal logs Resend\'s message', red: 'send-log-refusal',
     edits: [["const name = j && typeof j.name === 'string' && /^[a-z_]{1,40}$/.test(j.name) ? j.name : '';", 'const name = j && (j.message || j.name);']] },
   { name: 'a debug line logs Resend\'s email', red: 'status-no-echo',

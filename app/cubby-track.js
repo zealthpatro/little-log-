@@ -286,10 +286,11 @@
   }
 
   /* ---- visits ---- */
-  var NAV_KEYS = ['go', 'join', 'read', 'stage', 'tab'];
+  var NAV_KEYS = ['go', 'join', 'read', 'stage', 'tab', 'from'];
   // How this page was opened. Read from the navigation entry as well as the address bar, because the
   // deep-link stash in index.html tidies ?go= and ?join= away before this file runs, and this file takes
-  // the notification marker away itself.
+  // the notification marker away itself. 'from' is a widget or shortcut link (?from=widget), whose widget
+  // body has no go of its own: a cold tap on it is a link visit, as the same tap on a running app is.
   function openedFrom() {
     try {
       var urls = [location.href];
