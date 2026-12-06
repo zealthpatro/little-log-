@@ -32,7 +32,9 @@ function lift(src, name) {
 }
 const HANDLER_AT = STORE.indexOf('auth.onAuthStateChanged(async function (user)');
 const HANDLER = HANDLER_AT >= 0 ? block(STORE, STORE.indexOf('async function', HANDLER_AT)) : null;
-const SRC = ['sameAccount', 'resolveHousehold'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
+// readUserDoc and lookForOffers exist once the boot reads her users doc from this phone's copy (PR #35);
+// they are lifted when present, so this judges main and that branch alike.
+const SRC = ['sameAccount', 'readUserDoc', 'lookForOffers', 'resolveHousehold'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
 ok('app/store-firebase.js has resolveHousehold and the auth handler', /function resolveHousehold/.test(SRC) && !!HANDLER);
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
@@ -58,6 +60,7 @@ function phone() {
     startSync(hid, user) { calls.sync.push(hid + ':' + user.uid); },
     isConnErr: () => false, showConnTrouble() { calls.conn++; return true; }, errText: (e, d) => d,
     signInNote: '',
+    syncUid: null,   // the store's own closure variable: whose family this memory holds (the widget switch wipe reads it)
   };
   vm.createContext(ctx);
   vm.runInContext(SRC + '\nvar onAuth = ' + HANDLER + ';', ctx);
@@ -89,7 +92,7 @@ function phone() {
     P.reads.users.open(snap({ householdId: 'H1' })); await settle();
     P.signInAs({ uid: 'bea' });
     P.reads.invite.open(snap(null)); P.reads.offers.open([{ householdId: 'H2' }]); P.reads.link.open({ householdId: 'H3' });
-    await within(r, 300);
+    await within(r, 300); await settle();
     ok('no offer of hers is left for the next account to be asked', !P.ctx.window.LL.pendingInvite, P.ctx.window.LL.pendingInvite);
   }
   {
@@ -99,7 +102,7 @@ function phone() {
     P.reads.invite.open(snap(null)); P.reads.offers.open([]); await settle();
     P.signInAs({ uid: 'bea' });
     P.reads.link.open({ householdId: 'H3' });
-    await within(r, 300);
+    await within(r, 300); await settle();
     ok('nor the family her invite link names', !P.ctx.window.LL.pendingInvite, P.ctx.window.LL.pendingInvite);
   }
   console.log('3. the boot of the account before stops');
@@ -123,7 +126,7 @@ function phone() {
     const r = Q.ctx.resolveHousehold(OLIVE);
     Q.reads.users.open(snap({ householdId: 'H1', push: { tag: 'olive' } })); await settle();
     Q.reads.invite.open(snap(null)); Q.reads.offers.open([{ householdId: 'H2' }]);
-    const hid = await within(r, 300);
+    const hid = await within(r, 300); await settle();
     ok('her doc, choices and offer are all used', hid === 'H1' && Q.calls.preg[0] === 'olive' && Q.calls.adopt[0] === 'olive'
       && Q.ctx.window.LL.pendingInvite && Q.ctx.window.LL.pendingInvite.householdId === 'H2', { hid, calls: Q.calls, inv: Q.ctx.window.LL.pendingInvite });
     const R = phone();

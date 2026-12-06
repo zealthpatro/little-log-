@@ -3,6 +3,28 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<!-- Boot, in the first bytes. The splash art and every script the first screen waits on are named here,
+     so the browser starts fetching them while it is still reading this 1.5MB page. Before this the
+     scripts at the very end of the page were found only once the whole document had arrived: on a
+     cold launch over a slow connection that was 5.8 s of nothing on screen and the scripts not yet
+     asked for. Preloading only starts the download early; each script still runs where its tag is. -->
+<link rel="preload" as="image" href="splash-face.webp" fetchpriority="high">
+<link rel="preload" as="script" href="landing.js">
+<link rel="preload" as="script" href="log-guide.js">
+<link rel="preload" as="script" href="teach-data.js">
+<link rel="preload" as="script" href="teach.js">
+<link rel="preload" as="script" href="teach-ui.js">
+<link rel="preload" as="script" href="vax-card.js">
+<link rel="preload" as="script" href="store-firebase.js">
+<link rel="preload" as="script" href="usage-allowlist.js">
+<link rel="preload" as="script" href="cubby-track.js">
+<link rel="preload" as="script" href="voice-log.js">
+<link rel="preload" as="script" href="cubby-extras.js">
+<link rel="preload" as="script" href="growth-data.js">
+<link rel="preload" as="script" href="pregnancy-data.js">
+<link rel="preload" as="script" href="reads-data.js">
+<link rel="preload" as="script" href="since-rules.js">
+<link rel="preload" as="script" href="native-bridge.js">
 <!-- Campaign attribution: this is /acq.js inlined, so opening the app costs no extra request.
      Change both together: tools/acq_check.js fails when they differ. -->
 <script>
@@ -85,7 +107,7 @@
 <script defer src="vendor/firebase/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="vendor/firebase/10.12.2/firebase-firestore-compat.js"></script>
 <script defer src="vendor/firebase/10.12.2/firebase-messaging-compat.js"></script>
-<script defer src="firebase-init.js"></script>
+<script defer src="firebase-init.js" onerror="window.cubbyBootFail&&cubbyBootFail()"></script>
 <script>
 /* Paint the appearance before the first frame. This repeats a few lines of the appearance engine
    at the bottom of the file on purpose: that engine only runs once the app boots, and a cream
@@ -1907,9 +1929,211 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
   .ticker .roll{animation:none!important;}
   .loader-spin{animation:spin .8s linear infinite!important;}
 }
+/* ---- The one splash (#cubbySplash, controller at the top of <body>) ----
+   The iOS launch screen cannot move, so it only stays up until this page has painted the SAME picture:
+   the painted face on Cubby cream, long side 22% of the longer screen side, centred 46% of the way down
+   that side's square (tools/gen_splash.py FACE_FRAC and CENTRE_Y, which also build the native splash).
+   Then the native one is hidden over this one, which cannot be seen, and this one carries the waiting:
+   a slow breath on the face, and after 1.2 s the gentle lines, one at a time. It leaves with one fade
+   into the first real screen. On the web there is no native splash, so it follows the night theme and
+   its size is capped on a wide screen. */
+#cubbySplash{position:fixed;inset:0;z-index:2147483600;background:#F7F2E8;overflow:hidden;
+  --sp-cx:50%;--sp-s:min(max(100vw,100vh),1000px);--sp-cy:calc(50vh - .04 * var(--sp-s));
+  transition:opacity var(--mo-enter) var(--ease-fade);}
+html[data-native] #cubbySplash{background:#F7F2E8;--sp-s:max(100vw,100vh);}
+html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
+#cubbySplash .sp-face{position:absolute;left:var(--sp-cx);top:var(--sp-cy);width:calc(.22 * var(--sp-s));height:auto;
+  transform:translate(-50%,-50%);transform-origin:50% 50%;}
+#cubbySplash.sp-live .sp-face{animation:spBreathe 2.2s ease-in-out infinite;}
+@keyframes spBreathe{0%,100%{scale:1}50%{scale:1.035}}
+#cubbySplash .sp-line{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 30px);margin:0;
+  padding:0 28px;text-align:center;font:700 17px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;color:#6E635B;
+  opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
+#cubbySplash .sp-line.on{opacity:1;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;}
+#cubbySplash.sp-out{opacity:0;pointer-events:none;}
+#cubbySplash.sp-in{animation:spIn var(--mo-settle) var(--ease-fade);}
+@keyframes spIn{from{opacity:0}to{opacity:1}}
+#cubbySplash .sp-fail{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 26px);padding:0 28px;
+  text-align:center;font-family:"Nunito Sans",system-ui,-apple-system,sans-serif;color:#2C2521;}
+#cubbySplash .sp-fail p{margin:0 0 6px;font:800 19px/1.35 "Fraunces",Georgia,serif;}
+#cubbySplash .sp-fail span{display:block;font-size:var(--fs-lead);line-height:1.5;color:#6E635B;max-width:320px;margin:0 auto;}
+#cubbySplash .sp-fail button{margin-top:16px;min-height:48px;padding:12px 26px;border:none;border-radius:var(--r-lg);
+  background:#C97FA0;color:#1A1614;font:800 16px "Nunito Sans",system-ui,sans-serif;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail{color:#F2EAE0;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4B8AB;}
+@media(prefers-reduced-motion:reduce){
+  #cubbySplash,#cubbySplash .sp-line{transition:none!important;}
+  #cubbySplash.sp-live .sp-face,#cubbySplash.sp-in{animation:none!important;}
+}
 </style>
 </head>
 <body>
+<div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><p class="sp-line" aria-live="polite"></p></div>
+<script>
+/* The one splash: the only thing on screen from the first frame until the first real screen (the
+   sign-in door, a card that explains itself, or her Cubby). store-firebase.js drives it through
+   window.cubbyBootSplash (show, from showStatus; not window.cubbySplash, which is the element itself by id; it leaves on its own once a real screen is painted).
+   There is no other loader at boot. tools/splash_check.js watches it frame by frame in a real browser.
+
+   NATIVE: capacitor.config.json has launchAutoHide false, so the iOS launch screen stays until this
+   says so, and this says so once the face has decoded and two frames have painted it: the two
+   pictures are identical, so the hand-over cannot be seen. hide() is a no-op once hidden, so it is also
+   asked again a little later (the plugin ignores a hide that lands before its own fade-in finished),
+   and native-bridge.js asks at 8 s whatever happens here. A page that never runs at all (offline first
+   launch, a captive portal) is covered natively: native-ios/App/CubbyLaunch.swift hides the launch
+   screen at 8 s and gives touches back, whatever the web does. */
+(function(){
+  var d=document, de=d.documentElement, sp=d.getElementById('cubbySplash');
+  if(!sp) return;
+  var img=sp.querySelector('.sp-face'), line=sp.querySelector('.sp-line');
+  var cap=window.Capacitor, native=false;
+  try{ native=!!(cap && typeof cap.isNativePlatform==='function' && cap.isNativePlatform()); }catch(e){}
+  if(native){
+    try{ de.setAttribute('data-native', (cap.getPlatform && cap.getPlatform()) || 'native'); }catch(e){}
+  }
+  /* NATIVE geometry. The web view sits inside the safe areas (ios.contentInset "always") while the launch
+     screen fills the whole window, so the face is placed in WINDOW points less the web view's top and
+     left insets. Those come from the app itself: native-ios/App/CubbyLaunch.swift hands over the window's
+     size and real safeAreaInsets as window.__cubbySafeArea (and again through cubbyBootSplash.inset, for
+     a page that was already parsing). Only without them is the split guessed from the screen: a
+     home-indicator phone loses 34 pt at the bottom, a Face ID iPad 20, a landscape phone all of it. */
+  var geo=null, geoWait=null;
+  function geoOk(g){ return !!(g && g.w>0 && g.h>0 && g.top>=0); }
+  function place(){
+    try{
+      var w, h, top, left;
+      if(geoOk(geo)){ w=+geo.w; h=+geo.h; top=+geo.top||0; left=+geo.left||0; }
+      else {
+        w=screen.width; h=screen.height;
+        if((innerWidth>innerHeight)!==(w>h)){ var t=w; w=h; h=t; }
+        var gap=Math.max(0, h-innerHeight), tablet=Math.min(w,h)>=744, bottom=0;
+        if(w>h && !tablet) bottom=gap; else if(gap>=54) bottom=34; else if(tablet && gap>=40) bottom=20;
+        top=gap-bottom; left=Math.max(0, (w-innerWidth)/2);
+      }
+      var S=Math.max(w,h);
+      sp.style.setProperty('--sp-s', S+'px');
+      sp.style.setProperty('--sp-cy', (h/2 - .04*S - top)+'px');
+      sp.style.setProperty('--sp-cx', (w/2 - left)+'px');
+    }catch(e){}
+  }
+  if(native){ try{ if(geoOk(window.__cubbySafeArea)) geo=window.__cubbySafeArea; }catch(e){} place(); }
+  function inset(g){
+    if(!geoOk(g)) return; geo=g;
+    if(native) place();
+    if(geoWait){ var f=geoWait; geoWait=null; requestAnimationFrame(function(){ requestAnimationFrame(f); }); }
+  }
+  // Loss-safe on purpose: the home, the parent and the small chaos, never the baby's body.
+  var LINES=['Putting the kettle on…','Finding the other sock…','Folding the tiny washing…','Brewing you a fresh coffee…',
+    'Smoothing out the day…','Gathering your little moments…','Plumping the cushions…','Tidying the nook…',
+    'Letting the quiet settle…','Dusting off the memories…','Untangling the muslins…','Keeping it all private and yours…',
+    'Lining up the good bits…','Taking a deep breath…','Almost there…'];
+  var reduce=false; try{ reduce=matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
+  var now=function(){ return Math.round(performance.now()); }, S=window.__cubbySplash={shownAt:0, nativeHid:[], fadeAt:0, goneAt:0, shows:1, fails:0};
+  var gone=false, failed=false, lead=null, idx=Math.floor(Math.random()*LINES.length), rot=null, linesT=null, mo=null;
+  var test=/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&](e2e|fsemu)=/.test(location.search) && !/[?&]splashfade=1/.test(location.search);
+
+  function hideNative(){
+    if(!native) return;
+    try{ var P=cap.Plugins && cap.Plugins.SplashScreen; if(P && P.hide){ P.hide({fadeOutDuration:200}); S.nativeHid.push(now()); } }catch(e){}
+  }
+  function nextLine(){
+    var txt=lead || LINES[idx=(idx+1)%LINES.length]; lead=null;
+    if(reduce){ line.textContent=txt; line.classList.add('on'); return; }
+    line.classList.remove('on');
+    setTimeout(function(){ if(gone||failed) return; line.textContent=txt; line.classList.add('on'); }, line.textContent ? 420 : 0);
+  }
+  function startLines(){ if(rot||gone||failed) return; nextLine(); rot=setInterval(nextLine, 2600); }
+  function stopLines(){ clearTimeout(linesT); linesT=null; clearInterval(rot); rot=null; }
+  function armLines(){ stopLines(); linesT=setTimeout(startLines, 1200); }
+  function handOff(){ hideNative(); setTimeout(hideNative, 1000); setTimeout(hideNative, 3000); }
+  /* The hand-over waits for the real geometry, briefly: a face placed on a guess and then moved would be
+     the one jump this is here to hide. 600 ms at most, then the guess it is. */
+  function live(){ requestAnimationFrame(function(){ requestAnimationFrame(function(){
+    if(!S.shownAt) S.shownAt=now();
+    sp.classList.add('sp-live');
+    if(!native || geoOk(geo)) { handOff(); return; }
+    geoWait=handOff;
+    setTimeout(function(){ if(geoWait){ var f=geoWait; geoWait=null; f(); } }, 600);
+  }); }); }
+  function arrived(){ if(img.decode) img.decode().then(live, live); else live(); }
+  if(img.complete && img.naturalWidth) arrived(); else { img.addEventListener('load', arrived); img.addEventListener('error', live); }
+  armLines();
+
+  /* A real screen is up: the door or a card in #llAuthOv, or the app itself with no overlay. Boot's own
+     cover (#llAuthOv.ll-booting, kept so everything that asks "is the overlay still up?" still can)
+     is not a screen. Watching for it, rather than trusting every path to call us, is what makes a
+     forgotten path a slower fade instead of a splash that never leaves. */
+  /* Anything that asks her something or tells her something before the first screen is a screen too,
+     even with the boot cover gone and #app still the static page under it: the invite question (#sheet,
+     outside #app), the invite notes, the access-lost note, a store sheet, the goodbye. Each used to sit
+     under the splash, which then never left (store-firebase.js hideOverlay() also calls done()). */
+  var FRONT='#sheet.show,#ll-invite-mismatch,#ll-access-lost,#llModalOv,#cb-del-goodbye';
+  function painted(){
+    if(d.querySelector(FRONT)) return true;
+    var ov=d.getElementById('llAuthOv');
+    if(ov) return !ov.classList.contains('ll-booting') && !!ov.firstElementChild;
+    var app=d.getElementById('app');
+    return !!(app && app.firstElementChild && !d.getElementById('seo-fallback'));
+  }
+  function watch(){ if(mo) return; mo=new MutationObserver(function(){ if(!gone && painted()) done(); }); mo.observe(de,{childList:true,subtree:true,attributes:true,attributeFilter:['class']}); }
+  function unwatch(){ if(mo){ mo.disconnect(); mo=null; } }
+  watch();
+
+  function remove(){ if(!gone) return; S.goneAt=now(); if(sp.parentNode) sp.parentNode.removeChild(sp); sp.classList.remove('sp-out','sp-live','sp-in'); }
+  /* One fade, after the first screen has settled: its first renders come in a burst (four or five in
+     300 ms after a signed-in boot), so wait for 150 ms without a change, never more than 800 ms. */
+  function done(){
+    if(gone) return; gone=true; stopLines(); unwatch(); hideNative();
+    // A card from fail() goes with the splash, so a later show() never brings it back without its lines.
+    if(failed){ failed=false; var f0=sp.querySelector('.sp-fail'); if(f0) f0.remove(); line.style.display=''; }
+    if(test){ remove(); return; }
+    sp.style.pointerEvents='none';
+    var quietT=null, capT=null, q=new MutationObserver(function(){ clearTimeout(quietT); quietT=setTimeout(fade,150); });
+    function fade(){ clearTimeout(quietT); clearTimeout(capT); q.disconnect(); if(!gone) return; S.fadeAt=now();
+      if(reduce){ remove(); return; } sp.classList.add('sp-out'); setTimeout(remove, 370); }
+    q.observe(d.body,{childList:true,subtree:true,attributes:true});
+    quietT=setTimeout(fade,150); capT=setTimeout(fade,800);
+  }
+  /* Back up after boot ("Setting things up…" while a join lands). Same splash, same lines. */
+  function show(msg){
+    var meaningful=msg && msg!=='Loading…' && msg!=='Loading...';
+    if(meaningful) lead=msg;
+    var wasFailed=failed;
+    if(failed){ failed=false; var f=sp.querySelector('.sp-fail'); if(f) f.remove(); line.style.display=''; }
+    if(gone){
+      gone=false; S.shows++; sp.style.pointerEvents=''; sp.classList.remove('sp-out');
+      if(!sp.parentNode){ d.body.appendChild(sp); sp.classList.add('sp-in','sp-live'); }
+      line.textContent=''; line.classList.remove('on');
+      armLines();
+    } else if(wasFailed){ line.textContent=''; line.classList.remove('on'); armLines(); }   // fail() stopped them
+    else if(meaningful && rot){ nextLine(); }
+    watch();
+  }
+  /* The boot itself broke: a script never arrived, or never ran. Say so where she is already looking,
+     in the connectivity card's own words (app/firebase-init.js), and give her the one thing that helps. */
+  function fail(){
+    if(gone || failed) return; failed=true; S.fails++; stopLines(); hideNative();
+    line.style.display='none';
+    var f=d.createElement('div'); f.className='sp-fail';
+    f.innerHTML='<p>Cubby needs a moment</p><span>We could not finish loading. Check your connection, then try again.</span><button type="button">Try again</button>';
+    f.querySelector('button').onclick=function(){ location.reload(); };
+    sp.appendChild(f);
+  }
+  window.cubbyBootSplash={show:show, done:done, fail:fail, inset:inset, isUp:function(){ return !gone; }};
+  window.cubbyBootFail=function(){ if(!gone) fail(); };
+  /* Every boot script has run by DOMContentLoaded. If by then nothing has taken the screen, not even the
+     boot's own cover, store-firebase.js never got going (lost, or it threw), and nothing else would ever
+     say so. Any boot that has not put a screen up by 30 s gets the same card, including one stalled under
+     its own cover (#llAuthOv.ll-booting: signed in, then the household never answered), which used to be
+     exempt and turned the lines for good. If the page finishes after all, the first screen or showStatus()
+     takes the card down again. */
+  d.addEventListener('DOMContentLoaded', function(){ setTimeout(function(){
+    if(!gone && !d.getElementById('llAuthOv') && !painted()) fail();
+  }, 2500); });
+  setTimeout(function(){ if(!gone && !painted()) fail(); }, 30000);
+})();
+</script>
 <div id="app"><!-- Static, crawlable content. The app replaces this on first render(); no-JS crawlers and link previews read it. -->
 <!-- Hidden whenever JS runs. The noscript override below has always forced display:block!important,
      which only means anything if the default is none, and that default was never written. So this
@@ -1933,7 +2157,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 <style>#seo-fallback{display:none}</style>
 <noscript><style>#seo-fallback{display:block!important}</style></noscript>
 <main id="seo-fallback" style="max-width:680px;margin:0 auto;padding:40px 22px;font-family:'Nunito Sans',system-ui,sans-serif;color:var(--ink)">
-<img src="/icons/logo-512.png?v=09cba32f" alt="Cubby logo" width="76" height="76" style="border-radius:18px">
+<img src="/icons/logo-512.png?v=09cba32f" alt="Cubby logo" width="76" height="76" loading="lazy" style="border-radius:18px">
 <h1 style="font-family:'Fraunces',Georgia,serif;font-size:34px;margin:14px 0 6px">Cubby: a warm, private baby tracker</h1>
 <p style="font-size:17px;line-height:1.5;color:var(--ink-soft)">Log every feed, nap, nappy and vaccine in one calm place, shared in real time with everyone who cares for your little one: parents, grandparents, the nanny, daycare and more. Free to start, no ads, private to your family.</p>
 <p><a href="/app/" style="font-weight:800;color:var(--pump-ink)">Start free with Google</a></p>
@@ -2503,7 +2727,11 @@ function addEvent(ev){
 }
 /* ---- multi-baby logging: single child unaffected; 2+ babies can log for one or all ---- */
 let logTargets=null;
-function initTargets(){ logTargets=[state.activeBabyId]; }
+/* A widget or shortcut link names its baby (or Both) BEFORE the sheet opens, and every open calls initTargets, so the
+   link leaves a one-shot list that the next initTargets takes once (applyDeepLinkBaby), and runDeepLink disarms what is
+   left when it returns or throws. Anything else: the active baby. */
+let dlOneShot=null;
+function initTargets(){ if(dlOneShot){ logTargets=dlOneShot.slice(); dlOneShot=null; return; } logTargets=[state.activeBabyId]; }
 function targetSetOne(id){ logTargets=[id]; }
 function targetSetAll(){ logTargets=state.babies.map(b=>b.id); }
 function targetsResolved(){ return (state.babies.length>1 && logTargets && logTargets.length) ? logTargets : [state.activeBabyId]; }
@@ -2889,10 +3117,153 @@ function render(){
   try{ window.__cubbyScreen=usageScreen(); if(window.cubbyTrackScreen) window.cubbyTrackScreen(window.__cubbyScreen); }catch(_ut){}   // deduped there: a repaint is not a view
   if(_sy){ var _ns=document.getElementById('scroll'); if(_ns && _ns!==_ss) _ns.scrollTop=_sy; }
   maybeRunDeepLink();
+  widgetCheckLoss(); exportWidgetSnapshot();   // the home-screen widget and shortcuts follow every paint (plan 1 Task 8)
 }
 /* The SCREENS name (workers/usage/core.mjs) for what _renderView just drew, in its own order. The loss
    holding screen has no name at all: it is never instrumented, and the tracker is silent there anyway. */
 function usageScreen(){ if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))) return state.pregnancy.stage==='planning'?'cycle':'pregnancy_week'; if(state.babies.length===0 && myLossHolding()) return null; if(state.babies.length===0) return (window.LL && window.LL.role==='caregiver')?'home':'onboarding'; return ({home:'home',log:'timeline',album:'photos',health:'health',den:'den'})[view]||null; }
+
+/* ---- Home-screen widgets: the snapshot export and the ONE wipe (plan 1 Task 8; roadmap 2.2; spec 6.6, 6.10) ----
+   What is written lives in app/widget-snapshot.js (window.CubbyWidgetSnapshot); this decides when. Inert on the web:
+   with no binary (window.__cubbyWidgetBinary, app/native-bridge.js) nothing is built and nothing is sent. */
+/* The SnapshotCtx (roadmap 2.2) from this page as it is. userLoaded waits for a household boot (LL.hhBooted), so
+   the boot paint, drawn from whatever this phone had before, writes nothing. naps is runningNap per baby (F10b),
+   read only where a timer record exists, so building it never creates one. lockHide is false until Task 9. */
+function widgetSnapshotCtx(){
+  var L=window.LL||{}, u=null; try{ u=L.auth&&L.auth.currentUser; }catch(e){}
+  var stage=quickStage(), naps={};
+  (state.babies||[]).forEach(function(b){ naps[b.id]=(state.timers&&state.timers[b.id])?runningNap(b.id):null; });
+  return { now:Date.now(), state:state, viewerUid:(u&&u.uid)||null, userLoaded:!!(u&&L.hhBooted), live:!!L.live, liveAt:L.liveAt||0,
+    memberInfo:L.memberInfo||{}, formerMemberInfo:L.formerMemberInfo||{}, lossHolding:!!myLossHolding(), lockHide:false,
+    stage:stage, chosen:stage==='child'?QUICK_DEFAULTS.child.slice():quickChosen(stage), quickActions:QUICK_ACTIONS,
+    binary:window.__cubbyWidgetBinary||null, naps:naps };
+}
+/* One write per real change (Review Focus 2): the first call arms a 400 ms timer, calls inside it ride along, and
+   the build reads the page as it is when the timer fires. A write goes only when the snapshot with at: 0 differs
+   from the last one written, or restampMs has passed since that one's at (a live re-stamp). */
+var _wsTimer=null, _wsLastJson=null, _wsLastAt=0, _wsBlocked=false, _wsBlockAt=0;
+function widgetBlocked(){
+  if(!_wsBlocked) return false;
+  var hb=(window.LL&&window.LL.hhBooted)||0;
+  if(hb>_wsBlockAt){ _wsBlocked=false; return false; }
+  return true;
+}
+function exportWidgetSnapshot(){
+  if(!window.__cubbyWidgetBinary || !window.CubbyWidgetSnapshot || !window.cubbyWidget) return;
+  if(widgetBlocked() || _wsTimer) return;
+  _wsTimer=setTimeout(function(){
+    _wsTimer=null;
+    if(widgetBlocked()) return;   /* a block that landed while armed (defence in depth beside the wipe's clearTimeout) */
+    var snap=null; try{ snap=window.CubbyWidgetSnapshot.buildWidgetSnapshot(widgetSnapshotCtx()); }catch(e){ return; }
+    if(!snap) return;
+    var cmp=JSON.stringify(Object.assign({}, snap, {at:0}));
+    var restamp=((window.CubbySince&&window.CubbySince.RULES)||{}).restampMs||600000;
+    if(cmp===_wsLastJson && snap.at-_wsLastAt<restamp) return;
+    _wsLastJson=cmp; _wsLastAt=snap.at;
+    /* Before the write: a family may be on glass from here. A key that cannot be stored (storage full: the record,
+       the photos and the outboxes share it) means no family write, or the later wipes would read 'no family on
+       glass' and skip it. The glass keeps what it last held, which is marked. */
+    if((snap.state==='ok' || snap.state==='quiet') && !widgetFamilyMark(true)){ _wsLastJson=null; _wsLastAt=0; return; }
+    try{ window.cubbyWidget.setSnapshot(JSON.stringify(snap)); }catch(e){}
+  }, 400);
+}
+/* The glass may hold a family (B2, the pre-bridge race): one key in localStorage, holding the uid of the account
+   whose family it is ('1' when none was known), set before any write that carries a family (state ok, or quiet with
+   a household) and removed by widgetWipe once its clear has been sent. A wipe that runs before app/native-bridge.js
+   defines window.cubbyWidget cannot clear, so the key stays and native-bridge replays it when it arrives
+   (widgetBridgeWipe, widgetWipeDue). The auth-null wipe and leaveFamily read it to skip a clear and a write when the
+   glass cannot hold a family (a signed-out cold launch, the second wipe after LL.signOut); the auth answer for an
+   account reads whose it is, so a family left by another account is wiped on a fresh page too (a sign-in link
+   reloads the page, and syncUid starts empty there). Storage that cannot be read counts as a family on glass, and
+   as someone else's: a wipe too many, never one too few.
+   An absent key is trusted only once this page has sent a clear itself (_wsGlassKnown). The glass lives in the App
+   Group or SharedPreferences, which the OS does not clear with the webview's storage: a fresh page whose key was
+   cleared (or a fresh install over an old glass) can still show a family, so its first auth answer wipes anyway
+   ('signout' for nobody, 'switch' for an account). One clear per such launch, of a glass that is already signed out
+   or empty; later answers on the page read the key, so it cannot loop.
+   Storage that throws on every access is safe and leaves her widget blank for good: no mark, so no family write,
+   and every account answer wipes 'switch'. WKWebView and the Android WebView do not throw here, and the web never
+   exports. Never turn that into an unmarked write. */
+var WIDGET_FAMILY_KEY='cubby-widget-family';
+var _wsGlassKnown=false;   /* this page has sent a clear, so an absent key now means no family on glass */
+function widgetFamilyRead(){ try{ return localStorage.getItem(WIDGET_FAMILY_KEY); }catch(e){ return undefined; } }
+function widgetFamilyOnGlass(){ var v=widgetFamilyRead(); return v===undefined || !!v || !_wsGlassKnown; }
+function widgetFamilyNotOf(uid){ var v=widgetFamilyRead(); return v===undefined || (!!v && v!==String(uid)) || (!v && !_wsGlassKnown); }
+/* Returns whether the key now says what was asked (on: this account's family; off: removed or unreadable). The
+   family is the booted household's (LL.hhUid, set by the store as it boots): one that booted for another account
+   (her old household finishing its boot while the new account's resolves) is never written under this one's uid. */
+function widgetFamilyMark(on){
+  try{
+    if(!on){ localStorage.removeItem(WIDGET_FAMILY_KEY); return true; }
+    var u=window.LL&&window.LL.auth&&window.LL.auth.currentUser&&window.LL.auth.currentUser.uid;
+    var h=window.LL&&window.LL.hhUid;
+    if(u && h && String(h)!==String(u)) return false;
+    var v=u?String(u):'1';
+    if(localStorage.getItem(WIDGET_FAMILY_KEY)!==v) localStorage.setItem(WIDGET_FAMILY_KEY,v);
+    return localStorage.getItem(WIDGET_FAMILY_KEY)===v;
+  }catch(e){ return !on; }
+}
+/* While the household is live, its times are re-stamped every restampMs (the check above decides). */
+setInterval(function(){ try{ if(window.LL && window.LL.live) exportWidgetSnapshot(); }catch(e){} }, 60000);
+/* The ONE wipe (CEO, 28 Nov): the only thing that clears the glass and the shortcuts, called from every exit, and
+   synchronous, before the action that called it goes on. The pending export is cancelled and the last write
+   forgotten; cubbyWidget.clear(); for a sign-out, a deletion, a lost family or a refused token the glass then
+   says signed out, and for those and a family switch no export goes until a household boots again (LL.hhBooted
+   passes its value now). A loss or a closed pregnancy exports again at once: the quiet state, or a living child's
+   times (F3). Reasons: signout, switch, delete, loss, endPregnancy, accessLost, unauthorized (P4). */
+var _wsDue=null;   /* the reason of a wipe that ran before window.cubbyWidget existed, for widgetWipeDue */
+function widgetWipeOut(reason){ return reason==='signout'||reason==='delete'||reason==='accessLost'||reason==='unauthorized'; }
+/* The glass half of a wipe: clear, unmark, and the signed-out snapshot for a way out. No bridge yet: the key stays
+   and the reason waits in _wsDue. */
+function widgetGlassClear(reason){
+  var W=window.cubbyWidget;
+  if(!W){ _wsDue=reason; return; }
+  _wsDue=null;
+  try{ W.clear(); }catch(e){}
+  _wsGlassKnown=true;
+  widgetFamilyMark(false);
+  if(widgetWipeOut(reason)){
+    try{
+      var bin=window.__cubbyWidgetBinary, S=window.CubbySince, WS=window.CubbyWidgetSnapshot;
+      var v=(bin&&S&&WS)?WS.widgetVersion(S.SNAPSHOT_VERSIONS, bin.snapshot):null;
+      if(v!==null) W.setSnapshot(JSON.stringify(WS.buildSignedOutSnapshot(v, Date.now())));
+    }catch(e){}
+  }
+}
+function widgetWipe(reason){
+  try{
+    if(_wsTimer){ clearTimeout(_wsTimer); _wsTimer=null; }
+    _wsLastJson=null; _wsLastAt=0;
+    widgetGlassClear(reason);
+    var out=widgetWipeOut(reason);
+    if(out || reason==='switch'){ _wsBlocked=true; _wsBlockAt=(window.LL&&window.LL.hhBooted)||0; }
+    if(reason==='loss' || reason==='endPregnancy') exportWidgetSnapshot();
+  }catch(e){}
+}
+/* native-bridge calls this once window.cubbyWidget exists and the binary has said its versions: a wipe that ran
+   before it (any reason: an account over another on a cold launch, a removed member's showAccessLost) clears the
+   glass now. Only the glass half runs again: the block that wipe set stands as it was, so a household that booted
+   in between still exports. */
+function widgetWipeDue(){
+  try{
+    var r=_wsDue;
+    if(!r || !window.cubbyWidget) return false;
+    if(!widgetFamilyOnGlass()){ _wsDue=null; return false; }
+    if(_wsTimer){ clearTimeout(_wsTimer); _wsTimer=null; }
+    _wsLastJson=null; _wsLastAt=0;
+    widgetGlassClear(r);
+    if(r==='loss' || r==='endPregnancy') exportWidgetSnapshot();
+    return true;
+  }catch(e){ return false; }
+}
+/* A loss recorded on another phone arrives here as lossHolding in the synced blob. The glass and the menu on THIS
+   phone empty on the first paint where her holding turns on, not on her next close of the app. Once per entry. */
+var _widgetLossOn=false;
+function widgetCheckLoss(){
+  var on=false; try{ on=!!myLossHolding(); }catch(e){}
+  if(on && !_widgetLossOn) widgetWipe('loss');
+  _widgetLossOn=on;
+}
 
 /* ---- Deep-link router: a CTA / email / push / article button can open a specific screen in one tap ----
    e.g. /app/?go=kicks · ?stage=expecting · ?read=<slug> · ?tab=care. The intent is stashed at load so it
@@ -2900,6 +3271,13 @@ function usageScreen(){ if(state.pregnancy && (viewingPreg || (!state.pregnancy.
    booted and usable. Stage-guarded (a pregnancy action on a baby account just no-ops). Note: on iOS a link
    opens the web app in Safari — Apple won't route external links into an installed home-screen PWA. */
 var _dlRan=false;
+/* The link rules for home-screen widgets and long-press shortcuts (spec 6.5, F10), the ONE copy: app/native-bridge.js
+   calls these too. A baby is an id of 1-64 safe characters or 'both'; from is widget or shortcut; m is a whole month
+   1..600 and becomes a number (openMemoryCard falls back to the baby's own age for anything that is not one).
+   Anything else is dropped silently. */
+function dlBaby(v){ v=(v==null)?'':String(v); return /^[A-Za-z0-9_-]{1,64}$/.test(v)?v:null; }
+function dlFrom(v){ return (v==='widget'||v==='shortcut')?v:null; }
+function dlM(v){ v=(v==null)?'':String(v); if(!/^[1-9][0-9]{0,2}$/.test(v)) return null; var n=Number(v); return n<=600?n:null; }
 function stashDeepLink(){
   try{
     var q=new URLSearchParams(location.search||'');
@@ -2911,10 +3289,11 @@ function stashDeepLink(){
     // invite"; a tokenised link says ?join=<token> and also carries which invite. Both survive the
     // sign-in redirect, and neither contains anything personal.
     if(q.get('join')){ try{ sessionStorage.setItem('cubby-join', String(q.get('join')).slice(0,120)); }catch(e){} }
-    var dl={go:q.get('go'),stage:q.get('stage'),read:q.get('read'),tab:q.get('tab')};
-    if(dl.go||dl.stage||dl.read||dl.tab||q.get('join')){
-      if(dl.go||dl.stage||dl.read||dl.tab) sessionStorage.setItem('cubby-dl', JSON.stringify(dl));
-      ['go','stage','read','tab','join'].forEach(function(k){ q.delete(k); });   // strip ONLY the deep-link keys; keep utm/e2e/etc
+    var dl={go:q.get('go'),stage:q.get('stage'),read:q.get('read'),tab:q.get('tab'),baby:dlBaby(q.get('baby')),from:dlFrom(q.get('from')),m:dlM(q.get('m'))};
+    if(dl.go||dl.stage||dl.read||dl.tab||dl.from||q.get('join')||q.has('baby')||q.has('from')||q.has('m')){
+      // A widget body link (?baby=<id>&from=widget) has no go of its own and still has to survive sign-in.
+      if(dl.go||dl.stage||dl.read||dl.tab||dl.from) sessionStorage.setItem('cubby-dl', JSON.stringify(dl));
+      ['go','stage','read','tab','join','baby','from','m'].forEach(function(k){ q.delete(k); });   // strip ONLY the deep-link keys; keep utm/e2e/etc
       var qs=q.toString();
       try{ history.replaceState({}, '', location.pathname + (qs?('?'+qs):'') + (location.hash||'')); }catch(e){}
     }
@@ -2931,7 +3310,10 @@ function maybeRunDeepLink(){
   var dl; try{ dl=JSON.parse(raw); }catch(e){ return; }
   setTimeout(function(){ try{ runDeepLink(dl); }catch(e){} }, 350);
 }
-function runDeepLink(dl){
+/* The one-shot baby list a link arms lives for this call only: the sheet takes it as it opens (initTargets), and the
+   finally at the end disarms whatever is left, so an open that throws never leaves it armed for a sheet opened by
+   hand later. (The body is not re-indented inside the try.) */
+function runDeepLink(dl){ try{
   // Loss-safety. After a loss the holding screen is the entire screen, deliberately: no chooser, no
   // prompts, nothing to do until she moves on herself. A stashed intent from an older link or an old
   // notification (`?stage=expecting`) would otherwise land a "when is your due date?" sheet on top
@@ -2939,7 +3321,13 @@ function runDeepLink(dl){
   // Swallowed, not queued: maybeRunDeepLink has already cleared the stash, so the intent dies here
   // rather than waiting to ambush her later. She can navigate herself, when she is ready.
   if(typeof myLossHolding==='function' && myLossHolding() && !(state.babies&&state.babies.length)) return;
+  /* A month-day link opens a celebration card. During her holding it opens nothing, even beside a living child (whose
+     feed links still route), and it returns before widget.opened counts it (F10, contract note 18h). */
+  if(dl.go==='monthcard' && typeof myLossHolding==='function' && myLossHolding()) return;
   var hasPreg=!!state.pregnancy, hasBaby=!!(state.babies&&state.babies.length);
+  var from=dlFrom(dl.from);
+  // Usage (D8, first-party): that a widget or shortcut opened the app, and only a coarse class of where to.
+  if(from){ try{ if(window.cubbyTrack) window.cubbyTrack('widget.opened',{from:from,target:dlTargetClass(dl.go)}); }catch(_ut){} }
   if(dl.read){ var fr=_fn('openReadCarousel'); if(fr) fr(dl.read); return; }
   if(dl.stage){
     /* Guarded the same way the expecting branch beside it always was. openPlanningSetup renders its
@@ -2965,6 +3353,14 @@ function runDeepLink(dl){
     var gv=_fn('go'); if(gv) gv(dl.tab);
     return;
   }
+  /* The widget body (contract note 2): no screen of its own. That baby's Home, or Home as it is. Nothing is armed for a
+     later sheet: the one-shot list is disarmed, so Feed opened by hand afterwards is for the active baby only. */
+  if(from && !dl.go){
+    if(dl.baby) applyDeepLinkBaby(dl.baby);
+    dlOneShot=null;
+    go('home');
+    return;
+  }
   if(dl.go){
     if(dl.go==='reads'){ var rr=_fn('openReadingRoom'); if(rr) rr(hasPreg?'preg':(hasBaby?'baby':'planning')); return; }
     // The guide guards itself on loss and on who is holding the phone, so a link can be shared
@@ -2979,15 +3375,93 @@ function runDeepLink(dl){
     // `visit` is here because the appointment .ics written by exportDoctorVisit carries this link in
     // its description. An alert fires the morning before, she taps through from her calendar, and it
     // has to land on the care team and the visit summary rather than a generic home.
-    var BABY_GO={feed:'openFeed',diaper:'openDiaper',sleep:'openSleep',temp:'openTemp',visit:'openDoctor'};
+    // pump, activity, measure and milestone are the widget's and the long-press menu's (spec 6.5, 6.10): without
+    // them a tap on Measure, a default parent's fourth shortcut, landed on Home.
+    var BABY_GO={feed:'openFeed',diaper:'openDiaper',sleep:'openSleep',temp:'openTemp',visit:'openDoctor',
+      pump:'openPump',activity:'openActivity',measure:'openGrowth',milestone:'openCustomMilestone'};
     // Mood is owner-only forever. The deep link must respect the same gate as the home card and
     // quick tiles, or any member could open the "never shared" sheet. Swallowed silently: even a
     // toast here would leak that the record exists.
     if(dl.go==='mood' && typeof pregIsOwner==='function' && !pregIsOwner()) return;
+    // Kicks, contractions and symptoms are her own records too: the same both-owners check as their Quick tiles.
+    if((dl.go==='kicks'||dl.go==='contractions'||dl.go==='symptom') && !quickOwnerOnlyOk()) return;
     if(hasPreg && PREG_GO[dl.go]){ var f1=_fn(PREG_GO[dl.go]); if(f1){ f1(); return; } }
-    if(hasBaby && BABY_GO[dl.go]){ var f2=_fn(BABY_GO[dl.go]); if(f2){ f2(); return; } }
+    /* The month card, as Home's "See it" opens it: the baby first (memCandPhoto reads the active baby), no Pro gate,
+       the month a number. A month day is one baby's: a baby this family does not have, 'both' or none, or no month, or
+       one outside 1..600: nothing changes and Home stays (never the active baby's card with another baby's month). */
+    if(dl.go==='monthcard'){
+      var mm=dlM(dl.m), mb=(dl.baby && dl.baby!=='both')?(state.babies||[]).find(function(x){ return x.id===dl.baby; }):null;
+      if(mb && mm){ applyDeepLinkBaby(mb.id); UI_ACTIONS.openMonthCard(mm, memCandPhoto(mm)); return; }
+      go('home'); return;
+    }
+    if(hasBaby && dl.go==='health'){ dlHealth(dl.baby); return; }
+    if(hasBaby && dl.go==='sleepfix'){
+      var st=dlTargets(dl.baby), nap=st.find(function(id){ return !!runningNap(id); });
+      if(nap){ openSleepCorrect(nap); return; }
+      applyDeepLinkBaby(dl.baby); openSleep(); return;
+    }
+    // Say it opens only while it is free to use (Pro or a taste left): a widget never leads to the Pro sheet.
+    if(dl.go==='voice'){
+      var vl=_fn('openVoiceLog');
+      if(hasBaby && vl && (isPro() || tasteLeft('voice')>0)){ applyDeepLinkBaby(dl.baby); vl(); return; }
+      go('home'); return;
+    }
+    if(hasBaby && BABY_GO[dl.go]){ var f2=_fn(BABY_GO[dl.go]); if(f2){ applyDeepLinkBaby(dl.baby); f2(); return; } }
   }
+}finally{ dlOneShot=null; } }
+/* widget.opened's coarse target (workers/usage/core.mjs): never a health, pregnancy or medicine destination. */
+function dlTargetClass(g){
+  if(g==='feed') return 'feed';
+  if(g==='sleep'||g==='sleepfix') return 'sleep';
+  if(g==='diaper') return 'nappy';
+  if(g==='pump'||g==='activity'||g==='measure'||g==='milestone'||g==='voice') return 'other';
+  if(g==='monthcard') return 'moment';
+  return 'none';
 }
+/* The baby a link names (contract note 2, Review Focus 4). A known id: that baby becomes the active one (saved only when
+   it changed) and the next sheet is for her alone. 'both' with exactly two babies: the next sheet is for both. Anything
+   else (an id this family does not have, 'both' with one or three babies, junk): nothing, so the active baby, silently. */
+function applyDeepLinkBaby(baby){
+  dlOneShot=null;
+  var bs=state.babies||[];
+  if(baby==='both'){ if(bs.length===2) dlOneShot=bs.map(function(b){ return b.id; }); return; }
+  var b=baby?bs.find(function(x){ return x.id===baby; }):null;
+  if(!b) return;
+  viewingPreg=false;
+  if(state.activeBabyId!==b.id){ state.activeBabyId=b.id; persist(); }
+  dlOneShot=[b.id];
+}
+/* Who a health or sleepfix link is about: both ids, the one id, or the active baby. */
+function dlTargets(baby){
+  var bs=state.babies||[];
+  if(baby==='both' && bs.length===2) return bs.map(function(b){ return b.id; });
+  if(baby && bs.some(function(b){ return b.id===baby; })) return [baby];
+  return [state.activeBabyId];
+}
+/* Health is kept for one baby at a time. One ill baby among the targets: her illness. Two ill, or two well: ask who.
+   One well: that baby's health view. */
+function dlHealth(baby){
+  var t=dlTargets(baby);
+  var ill=t.filter(function(id){ return (state.illnesses||[]).some(function(i){ return i.babyId===id && !i.endedAt; }); });
+  if(ill.length===1 || t.length===1){
+    var id=ill.length===1?ill[0]:t[0];
+    applyDeepLinkBaby(id); dlOneShot=null;
+    healthTab=ill.length===1?'illness':null;
+    go('health');
+    return;
+  }
+  openWidgetWhoFor('health');
+}
+/* "Who is this for?" (app.whoFor), one button per baby; each runs the same link again for that baby alone. The title and
+   the babies only: a widget path never shows dose or medicine wording (addition D; its old subline key is gone from
+   docs/widgets/widget-copy.json, and tools/widget_parity_check.js section 7 keeps that wording off every surface). */
+function openWidgetWhoFor(g){
+  var C=window.CubbyWidgetCopy||{};
+  openSheet(`<h2>${escapeHtml(C['app.whoFor']||'')}</h2>
+    ${(state.babies||[]).map(b=>`<button type="button" class="baby-item" style="width:100%;border:0;font:inherit;font-weight:800;color:inherit;text-align:left;cursor:pointer" data-go="${escapeHtml(String(g))}" data-baby="${escapeHtml(String(b.id))}" onclick="widgetWhoForTap(this)">${escapeHtml(b.name)}</button>`).join('')}`);
+}
+// The go and the id arrive as attribute values, never as script (no id is interpolated into a handler).
+function widgetWhoForTap(el){ var g=el.getAttribute('data-go'), id=el.getAttribute('data-baby'); closeSheet(); runDeepLink({go:g, baby:id}); }
 function scheduleDeepLink(){
   var raw=null; try{ raw=sessionStorage.getItem('cubby-dl'); }catch(e){}
   if(!raw) return;                                  // nothing to route
@@ -8671,13 +9145,22 @@ function quietHoursBlock(cfg){
 function pushPrefsShape(cfg){
   const allow={}, quietAllow={};
   PUSH_CATS.forEach(function(k){ allow[k]=!!cfg.allow[k]; });
+  /* iPhone 1.0 (CEO, 5 Dec 2026): offers are about Pro, and the iPhone app shows no Pro, so a phone there
+     always says no to them, even one that said yes on an older build. Every launch writes this shape
+     (storePushToken), and the Worker sends offers to every token on the account, so writing the stored
+     yes back would reach the phone. Until tokens carry their platform (T76), this has to be false. */
+  if(proHidden()) allow.marketing=false;
   quietAllow.critical=!!cfg.quietAllow.critical;
   /* users/{uid}.push is ONE doc for every device she signs in on, and a merge write replaces each key it
      names. So a device writes a feed, pump or visit choice only once she has made it there; a tablet
      that never chose leaves her phone's choice alone instead of writing its own default over it. */
   const ch=cfg.remindChosen||{};
   REMIND_CATS.forEach(function(k){ if(ch[k]){ allow[k]=!!cfg.allow[k]; quietAllow[k]=!!cfg.quietAllow[k]; } else delete allow[k]; });
-  const out={enabled:!!cfg.enabled, quietStart:cfg.quietStart, quietEnd:cfg.quietEnd, tz:cfg.tz||'', allow:allow, quietAllow:quietAllow};
+  /* enabled is the account's switch too (the Worker skips every token she has when it is false), so a device that
+     is not On never writes it: a tap here after a Log out, or on a new device, turned her phone's reminders off.
+     Only Off (disablePush) writes false. */
+  const out={quietStart:cfg.quietStart, quietEnd:cfg.quietEnd, tz:cfg.tz||'', allow:allow, quietAllow:quietAllow};
+  if(cfg.enabled) out.enabled=true;
   // News the same way, plus the record that she chose: the Worker sends it only when both say yes.
   if(ch.feature){ allow.feature=!!cfg.allow.feature; out.chosen={feature:true}; } else delete allow.feature;
   if(ch.remind&&cfg.remind) out.remind={feedMode:cfg.remind.feedMode, feedGap:cfg.remind.feedGap, pumpGap:cfg.remind.pumpGap, feedTimes:cfg.remind.feedTimes.slice()};
@@ -8685,7 +9168,7 @@ function pushPrefsShape(cfg){
 }
 /* At sign-in (store-firebase.js resolveHousehold, on the user doc it already reads): a device that has
    not chosen takes the account's answer, so feeds turned on on her phone are on here too and this
-   device's queue keeps them. A choice made on this device always wins over the account's. */
+   device's queue keeps them. A feed, pump, visit or news choice made on this device wins over the account's. */
 window.cubbyAdoptRemindPrefs=function(sp){
   try{
     if(!sp||typeof sp!=='object') return false;
@@ -8699,6 +9182,13 @@ window.cubbyAdoptRemindPrefs=function(sp){
     if(!ch.feature&&sp.chosen&&sp.chosen.feature===true&&sp.allow&&typeof sp.allow.feature==='boolean'&&(c.allow.feature!==sp.allow.feature||!c.newsAdopted)){
       c.allow.feature=sp.allow.feature; c.newsAdopted=true; changed=true;
     }
+    /* The rest of what pushPrefsShape writes for every device: the account doc is the source of truth. Without
+       this a device back at the signed-out default (cubbyReleaseDevicePush) wrote 21 to 7, medicine on and
+       offers off over her own choices at her next On. enabled and tz stay this device's own. */
+    const hour=function(v){ return typeof v==='number'&&v>=0&&v<=23&&v%1===0; };
+    ['quietStart','quietEnd'].forEach(function(k){ if(hour(sp[k])&&c[k]!==sp[k]){ c[k]=sp[k]; changed=true; } });
+    ['critical','marketing'].forEach(function(k){ if(sp.allow&&typeof sp.allow[k]==='boolean'&&c.allow[k]!==sp.allow[k]){ c.allow[k]=sp.allow[k]; changed=true; } });
+    if(sp.quietAllow&&typeof sp.quietAllow.critical==='boolean'&&c.quietAllow.critical!==sp.quietAllow.critical){ c.quietAllow.critical=sp.quietAllow.critical; changed=true; }
     if(!ch.remind&&sp.remind&&typeof sp.remind==='object'){
       ['feedMode','feedGap','pumpGap','feedTimes'].forEach(function(k){ if(sp.remind[k]!=null) c.remind[k]=sp.remind[k]; });
       pushCfg(); changed=true;               // pushCfg re-validates every adopted value
@@ -8807,6 +9297,7 @@ function openReminders(){
    next to a sleeping baby. Note enablePush() reaches this through the SAME token hand-over as the
    silent refresh, which is why the flag is threaded all the way from the tap. */
 var _pendingPushTok=null;
+const PUSH_TOKEN_KEY='cubby-push-token';   // the last token THIS device stored, device-scoped (see cubbyReleaseDevicePush)
 async function storePushToken(tok, explicit){
   if(!tok) return false;
   const cfg=pushCfg();
@@ -8821,6 +9312,8 @@ async function storePushToken(tok, explicit){
   try{
     await LL.db.collection('users').doc(uid).set({push:Object.assign(pushPrefsShape(cfg),{enabled:true,tokens:t})},{merge:true});
   }catch(e){ console.warn('[cubby] could not store the push token', e); return false; }
+  // The device remembers which key in her map is its own, so signing out can take exactly that one away.
+  try{ localStorage.setItem(PUSH_TOKEN_KEY, tok); }catch(e){}
   persist(); syncReminderIndex();
   return true;
 }
@@ -8882,8 +9375,70 @@ function disablePush(){
     try{ if(window.firebase&&firebase.messaging&&firebase.messaging.isSupported&&firebase.messaging.isSupported()) firebase.messaging().deleteToken().catch(function(){}); }catch(e){}
   }
   try{ if(window.cubbyDisableNativePush) window.cubbyDisableNativePush(); }catch(e){}
+  try{ localStorage.removeItem(PUSH_TOKEN_KEY); }catch(e){}
   persist(); openReminders(); toast('Reminders off');
 }
+/* SIGNING OUT ENDS THIS DEVICE'S REMINDERS FOR HER (Dec 2026). The cron sends to every token in
+   users/{uid}.push.tokens and checks only that she is still in the family, which a sign-out does not
+   change. Only Off and account deletion took a token away, so after she signed out her baby's medicine
+   reminders kept reaching this phone, onto the lock screen of whoever signs in here next.
+   Called at every sign-out (store-firebase.js):
+   - with her uid, while she is still signed in (Log out, LL.signOut): this device's own key leaves her map,
+     and only that key, so her other phones keep their reminders;
+   - with none, once auth has gone (a deletion that stopped at the login, a sign-out from elsewhere): nothing
+     can be written to her doc any more, so the backstop below is all there is.
+   Either way the device registration itself is dropped (web: FCM deleteToken, then the push subscription;
+   native: cubbyDisableNativePush), so FCM refuses that token whatever her map still says, and every push
+   choice on this device goes back to the signed-out default: state.settings.push outlives the sign-out in this
+   tab (applyAppBlob keeps it as per-device), so her opt-in let the next account's silent token refresh be
+   stored to it, and her feed, news and quiet-hour choices were written into its users doc at its first On.
+   NOT covered here: an offline Log out whose delete never reaches the server, a sign-out from elsewhere, and
+   the next account reusing this phone's same FCM token. The server-side token-ownership thread owns those.
+   Never throws. Resolves once every step has settled; LL.signOut bounds how long it waits. */
+window.cubbyReleaseDevicePush=async function(uid){
+  // Who was signed in when this started: a slow web job below never tears down a subscription the next account now
+  // uses. Nobody signed in is not someone else: a job that outlives her Log out still tears hers down (section X0).
+  const whoNow=function(){ const u=window.LL&&LL.auth&&LL.auth.currentUser; return (u&&u.uid)||null; }, startUid=whoNow();
+  const notSomeoneElse=function(){ const w=whoNow(); return !w||w===startUid; };
+  const toks=[], add=function(t){ if(t&&typeof t==='string'&&toks.indexOf(t)<0) toks.push(t); };
+  try{ add(localStorage.getItem(PUSH_TOKEN_KEY)); }catch(e){}
+  add(window.__cubbyPushToken);                         // native: the token the wrapper handed over at launch
+  // Her push choices are this device's, and they go first, before anything below waits on the network.
+  if(state.settings){ delete state.settings.push; pushCfg(); }
+  _pendingPushTok=null;
+  try{ localStorage.removeItem(PUSH_TOKEN_KEY); }catch(e){}
+  const jobs=[];
+  // One key per token, FieldPath so a token's own characters are never read as a path. Only while she is the
+  // one signed in: a write after that would go to nobody's doc, or to the next account's.
+  const dropKeys=function(list){
+    const u=window.LL&&LL.auth&&LL.auth.currentUser;
+    if(!(uid&&u&&u.uid===uid&&LL.db&&list.length)) return;
+    const args=[]; list.forEach(function(t){ args.push(new firebase.firestore.FieldPath('push','tokens',t), firebase.firestore.FieldValue.delete()); });
+    const ref=LL.db.collection('users').doc(uid);
+    jobs.push(ref.update.apply(ref,args).catch(function(e){ console.warn('[cubby] could not drop this device’s push token', e&&(e.code||e.message)); }));
+  };
+  // A token this device already knows is queued now, before any lookup below can eat the 3 s bound.
+  dropKeys(toks);
+  if(window.cubbyDisableNativePush) jobs.push(Promise.resolve().then(function(){ return window.cubbyDisableNativePush(); }).catch(function(){}));
+  const msgOk=function(){ try{ return !!(window.firebase&&firebase.messaging&&firebase.messaging.isSupported&&firebase.messaging.isSupported()); }catch(e){ return false; } };
+  /* Web: the subscription this browser can be reached at. A token stored before this build was never
+     remembered, so ask FCM which one it is, but only where a subscription exists: with none there is nothing
+     to reach, and getToken would make one. Only that unknown token's delete waits on this lookup. getToken
+     also hands the SDK the registration deleteToken needs (without it deleteToken tries to register a worker
+     that is not there, and drops nothing). */
+  let reg=null, sub=null, webTok=null;
+  if(!isNativeApp()){
+    try{ reg=await navigator.serviceWorker.getRegistration(); sub=(reg&&reg.pushManager)?await reg.pushManager.getSubscription():null; }catch(e){}
+    if(sub&&CUBBY_VAPID&&msgOk()){ try{ webTok=await firebase.messaging().getToken({vapidKey:CUBBY_VAPID, serviceWorkerRegistration:reg}); }catch(e){} }
+    if(webTok&&toks.indexOf(webTok)<0) dropKeys([webTok]);
+  }
+  if(sub) jobs.push((async function(){
+    try{ if(webTok&&msgOk()&&notSomeoneElse()) await firebase.messaging().deleteToken(); }catch(e){}
+    // deleteToken asks FCM first and stops there offline; the subscription goes either way.
+    try{ const left=await reg.pushManager.getSubscription(); if(left&&notSomeoneElse()) await left.unsubscribe(); }catch(e){}
+  })());
+  await Promise.all(jobs);
+};
 /* Reminder index: the client (which has the medicine logic) precomputes the next ~36h of fire-times
    into users/{uid}.push.due; the Worker cron only reads + sends, so it needs no domain logic.
    Refreshed on app use (throttled), on enabling push, and on any medicine change. */
@@ -14461,6 +15016,7 @@ function endPregnancy(keep){
   // Owner-only: this was a cosmetic gap (any member viewing the pregnancy could trigger it and wipe
   // their local state while the cloud delete silently no-op'd, leaving them confused).
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
+  widgetWipe('endPregnancy');   // the press-and-hold menu and the widget empty before anything else happens
   // Capture who was sharing this journey BEFORE pregClear() wipes the sharing state. They are the
   // people whose home was showing the cheerful week hero; each must land on the calm holding screen,
   // not the "Where are you on the journey?" chooser, when the pregnancy disappears from under them.
@@ -20852,7 +21408,7 @@ try{
 <script defer src="teach.js"></script>
 <script defer src="teach-ui.js"></script>
 <script defer src="vax-card.js"></script>
-<script defer src="store-firebase.js"></script>
+<script defer src="store-firebase.js" onerror="window.cubbyBootFail&&cubbyBootFail()"></script>
 <!-- Cubby's own usage events (spec 2026-11-13 §8): the allowlist generated from workers/usage/core.mjs, then the tracker. -->
 <script defer src="usage-allowlist.js"></script>
 <script defer src="cubby-track.js"></script>
@@ -20866,6 +21422,7 @@ try{
 <!-- Curated, week-mapped pregnancy reads (same-origin article links) for the Home good-read card + Reading room. -->
 <script src="reads-data.js"></script>
 <script defer src="since-rules.js"></script>
+<script defer src="widget-snapshot.js"></script>
 <!-- Capacitor native bridge (push + deep links inside the App Store / Play Store wrapper). Inert on the web. -->
 <script defer src="native-bridge.js"></script>
 <script>

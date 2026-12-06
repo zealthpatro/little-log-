@@ -363,7 +363,7 @@ if (!process.env.INVITE_CONSENT_INNER) {
   ok('she is told the invite is no longer open', /This invite is no longer open/.test(xo), xo);
   ok('not dropped on the sign-in landing', !(await onLanding(X)));
   ok('still signed in, and in no family', !!(await who(X)).uid && !(await who(X)).hid, await who(X));
-  ok('no blame on saving', !/wasn’t allowed to save/.test(xo), xo);
+  ok('no blame on saving', !/didn’t save\. If|wasn’t allowed to save/.test(xo), xo);
   await X.evaluate(() => { const b = document.getElementById('ll-im-own'); if (b) b.click(); });
   try { await X.waitForNavigation({ waitUntil: 'networkidle2', timeout: 20000 }); } catch (e) {}
   ok('Start my own Cubby gives her her own', (await booted(X, 45000)) && !!(await who(X)).hid && (await who(X)).hid !== a.hid, await who(X));

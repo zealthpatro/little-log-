@@ -36,7 +36,6 @@ enum WCopy {
     static let appStackHelp = "One widget per baby? Turn off Smart Rotate so the stack stays where you left it."
     static let appUnwellMarker = "Unwell"
     static let appWhoFor = "Who is this for?"
-    static let appWhoForWhy = "Health is kept for one baby at a time, so a dose or a temperature always lands on the right one."
     static let buttonStartBoth = "Start both"
     static let buttonStartSleep = "Start sleep"
     static let buttonStopBoth = "Stop both"
@@ -89,6 +88,9 @@ enum WCopy {
     static let momentYears = "{age} years today"
     static let namesAnd = " and "
     static let sepDot = " · "
+    static let shortcutDiaper = "Log a nappy"
+    static let shortcutFeed = "Log a feed"
+    static let shortcutSleep = "Log sleep"
     static let smallLastFeed = "last feed"
     static let smallMomentMonth1 = "{name} · 1 month today"
     static let smallMomentMonths = "{name} · {age} months today"
@@ -122,6 +124,134 @@ enum WCopy {
     static let weekdayTue = "Tue"
     static let weekdayWed = "Wed"
     static let wordCubby = "Cubby"
+    /// The text for a copy key, or nil for a key this platform does not have (e.g. "shortcut." + an action key).
+    static func text(_ key: String) -> String? {
+        switch key {
+        case "a11y.activityFor": return a11yActivityFor
+        case "a11y.asleepSince": return a11yAsleepSince
+        case "a11y.feedFor": return a11yFeedFor
+        case "a11y.healthFor": return a11yHealthFor
+        case "a11y.lastFeed": return a11yLastFeed
+        case "a11y.lastFeedBoth": return a11yLastFeedBoth
+        case "a11y.lastNappy": return a11yLastNappy
+        case "a11y.lastSleep": return a11yLastSleep
+        case "a11y.moment.month1": return a11yMomentMonth1
+        case "a11y.moment.months": return a11yMomentMonths
+        case "a11y.moment.year1": return a11yMomentYear1
+        case "a11y.moment.years": return a11yMomentYears
+        case "a11y.nappyFor": return a11yNappyFor
+        case "a11y.pumpFor": return a11yPumpFor
+        case "a11y.sleepFor": return a11ySleepFor
+        case "a11y.startSleepFor": return a11yStartSleepFor
+        case "a11y.stopSleepFor": return a11yStopSleepFor
+        case "a11y.stopSleepOpensFor": return a11yStopSleepOpensFor
+        case "a11y.undoFor": return a11yUndoFor
+        case "age.day": return ageDay
+        case "age.days": return ageDays
+        case "age.month": return ageMonth
+        case "age.months": return ageMonths
+        case "age.week": return ageWeek
+        case "age.weeks": return ageWeeks
+        case "age.year": return ageYear
+        case "age.years": return ageYears
+        case "app.healthSwitched": return appHealthSwitched
+        case "app.lockHide": return appLockHide
+        case "app.lockHideHelp": return appLockHideHelp
+        case "app.settingsGroup": return appSettingsGroup
+        case "app.stackHelp": return appStackHelp
+        case "app.unwellMarker": return appUnwellMarker
+        case "app.whoFor": return appWhoFor
+        case "button.startBoth": return buttonStartBoth
+        case "button.startSleep": return buttonStartSleep
+        case "button.stopBoth": return buttonStopBoth
+        case "button.stopSleep": return buttonStopSleep
+        case "button.undo": return buttonUndo
+        case "config.baby": return configBaby
+        case "config.both": return configBoth
+        case "config.description": return configDescription
+        case "config.firstButton": return configFirstButton
+        case "config.secondButton": return configSecondButton
+        case "config.yourButton": return configYourButton
+        case "date.apr": return dateApr
+        case "date.aug": return dateAug
+        case "date.dec": return dateDec
+        case "date.feb": return dateFeb
+        case "date.jan": return dateJan
+        case "date.jul": return dateJul
+        case "date.jun": return dateJun
+        case "date.mar": return dateMar
+        case "date.may": return dateMay
+        case "date.nov": return dateNov
+        case "date.oct": return dateOct
+        case "date.sep": return dateSep
+        case "day.yesterday": return dayYesterday
+        case "fallback.pickBaby": return fallbackPickBaby
+        case "fallback.signedOut": return fallbackSignedOut
+        case "fallback.stale": return fallbackStale
+        case "gallery.lockDesc": return galleryLockDesc
+        case "gallery.lockTitle": return galleryLockTitle
+        case "gallery.mediumDescA": return galleryMediumDescA
+        case "gallery.mediumDescB": return galleryMediumDescB
+        case "gallery.mediumTitle": return galleryMediumTitle
+        case "gallery.smallDesc": return gallerySmallDesc
+        case "gallery.smallTitle": return gallerySmallTitle
+        case "header.ask": return headerAsk
+        case "header.updated": return headerUpdated
+        case "header.updatedDay": return headerUpdatedDay
+        case "header.updatedYesterday": return headerUpdatedYesterday
+        case "line.alreadyStarted": return lineAlreadyStarted
+        case "line.alreadyStopped": return lineAlreadyStopped
+        case "line.noConnection": return lineNoConnection
+        case "line.notSaved": return lineNotSaved
+        case "line.pickBaby": return linePickBaby
+        case "lock.asleepSince": return lockAsleepSince
+        case "lock.lastFeed": return lockLastFeed
+        case "lock.woke": return lockWoke
+        case "moment.month1": return momentMonth1
+        case "moment.months": return momentMonths
+        case "moment.year1": return momentYear1
+        case "moment.years": return momentYears
+        case "names.and": return namesAnd
+        case "sep.dot": return sepDot
+        case "shortcut.diaper": return shortcutDiaper
+        case "shortcut.feed": return shortcutFeed
+        case "shortcut.sleep": return shortcutSleep
+        case "small.lastFeed": return smallLastFeed
+        case "small.moment.month1": return smallMomentMonth1
+        case "small.moment.months": return smallMomentMonths
+        case "small.moment.year1": return smallMomentYear1
+        case "small.moment.years": return smallMomentYears
+        case "small.sleepStart": return smallSleepStart
+        case "small.sleepStop": return smallSleepStop
+        case "small.twinsLabel": return smallTwinsLabel
+        case "state.checking": return stateChecking
+        case "status.ago": return statusAgo
+        case "status.asleep": return statusAsleep
+        case "status.asleepNow": return statusAsleepNow
+        case "status.asleepSince": return statusAsleepSince
+        case "status.lastFeed": return statusLastFeed
+        case "status.lastNappy": return statusLastNappy
+        case "status.lastSleep": return statusLastSleep
+        case "status.notYet": return statusNotYet
+        case "status.since": return statusSince
+        case "status.sleep": return statusSleep
+        case "time.am": return timeAm
+        case "time.pm": return timePm
+        case "twins.moment.month1": return twinsMomentMonth1
+        case "twins.moment.months": return twinsMomentMonths
+        case "twins.moment.year1": return twinsMomentYear1
+        case "twins.moment.years": return twinsMomentYears
+        case "weekday.fri": return weekdayFri
+        case "weekday.mon": return weekdayMon
+        case "weekday.sat": return weekdaySat
+        case "weekday.sun": return weekdaySun
+        case "weekday.thu": return weekdayThu
+        case "weekday.tue": return weekdayTue
+        case "weekday.wed": return weekdayWed
+        case "word.cubby": return wordCubby
+        default: return nil
+        }
+    }
     /// Replaces each {key} in s with its value in ONE left-to-right scan: a value is never rescanned (baby names are
     /// free text, so a baby named "{age}" stays "{age}"), and an unknown {key} stays as written.
     static func fill(_ s: String, _ args: [String: String]) -> String {
@@ -148,6 +278,7 @@ enum WRules {
     static let byMax = 12
     static let dayRuleMs = 72000000
     static let futureStartMs = 300000
+    static let glassWaitMs = 3000
     static let healthReturnMs = 1209600000
     static let lineMs = 900000
     static let nameMax = 20
@@ -157,7 +288,7 @@ enum WRules {
     static let pullEveryMs = 3600000
     static let pullMinMs = 600000
     static let restampMs = 600000
-    static let shortcutsMax = 4
+    static let shortcutsMax = 3
     static let staleMs = 21600000
     static let twinsToleranceMs = 86400000
     static let undoMs = 10000
