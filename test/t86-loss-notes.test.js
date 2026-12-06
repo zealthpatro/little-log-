@@ -1,32 +1,30 @@
 #!/usr/bin/env node
-/* T86 (UX flow audit, 6 Dec 2026): two P1s, one gate.
+/* T86 (UX flow audit, 6 Dec 2026): closing a pregnancy kept nothing she only wrote.
  *
- * 1. Closing a pregnancy whose only saved things were her private notes about how she felt
+ *    Closing a pregnancy whose only saved things were her private notes about how she felt
  *    (moodLog) offered one button, "Close and clear everything", with no keep choice and no
  *    "can't be undone" line, and that button deleted the notes. confirmEndPregnancy counted
  *    photos, journey cards and the trying record as keepable, never moodLog, even though
  *    endPregnancy(true) already archives moodLog for the owner.
- * 2. checkMedReminders raised an OS Notification titled "Medicine due" whose body named the
- *    medicine and the dose ("Vitamin D drops · 1 drop is due"). An OS notification can sit on the
- *    lock screen, and R1/C7 says the lock screen names no medicine, no dose and no person.
  *
  * Sections:
  *   A. moodLog only, her own record: the sheet offers keep, names the notes, says clearing can't
  *      be undone; tapping keep archives the notes.
+ *   A2. notes beside a scan photo: both named, the notes in their own true sentence.
  *   B. nothing keepable: the clear button still says it can't be undone.
  *   C. a record that is not hers (ownerUid names someone else, owner check forced open): the sheet
- *      does not promise to keep notes that endPregnancy will not archive for this viewer.
- *   D. a due medicine with notifications granted: the OS notification carries no medicine name,
- *      dose or unit, title "Cubby", the tag is kept, and the in-app toast still names the medicine.
- *   D-companion: the same matcher, fed the old title and body, flags them. Section D asserts an
- *      ABSENCE, so this proves the matcher can see the thing it reports missing.
+ *      does not promise to keep notes or trying dates that endPregnancy will not archive for this
+ *      viewer. The notes line is green on main for the wrong reason (main never named notes), so it
+ *      was proved red by mutating the owner test to true.
  *
  * SCOPE: local mode (?e2e=1, cubby-quick-uid=local, window.LL injected by hand), the same harness
- * shape as tools/preg_archive_check.js. Firestore, rules and the server push are not exercised.
+ * shape as tools/preg_archive_check.js. Firestore and rules are not exercised.
+ * The medicine notification half of T86 was withdrawn on the founder's 7 Dec 2026 decision that
+ * parent-set medicine reminders may name the medicine and dose, so it is not gated here.
  * Clock pinned to 2 Dec 2026 10:00 local, day and hour (no month boundary).
  *
  *   PORT=9547 node tools/serve.js &
- *   node test/t86-loss-notes-lockscreen.test.js http://localhost:9547
+ *   node test/t86-loss-notes.test.js http://localhost:9547
  */
 const puppeteer = require(__dirname + '/../tools/node_modules/puppeteer-core');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -57,19 +55,6 @@ const SETTINGS = { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', seen: { 
 const pregSeed = (p) => ({ babies: [], activeBabyId: null, events: [], illnesses: [], notes: [], settings: SETTINGS,
   timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, pregnancy: p, pregnancyArchive: [] });
 
-const MED = { id: 'med1', babyId: 'b1', name: 'Vitamin D drops', dose: '1', unit: 'drop',
-  pattern: { type: 'daily', times: ['08:00'] }, remind: true, active: true, createdAt: now - 5 * DAY };
-const babySeed = () => ({
-  babies: [{ id: 'b1', name: 'Bo', birth: now - 60 * DAY, sex: 'M', routines: [], doctors: [], allergies: [] }],
-  activeBabyId: 'b1', events: [], illnesses: [], notes: [], settings: SETTINGS,
-  timers: {}, milestones: [], meds: [MED], photos: [], vaccines: {}, pregnancy: null, pregnancyArchive: [],
-});
-
-/* The lock-screen matcher. Whole tokens, case-insensitive: the medicine's name words, its dose with
-   its unit, and the old "Medicine due" label. Anything here on an OS notification is a leak. */
-const LEAKS = [/\bvitamin\b/i, /\bdrops?\b/i, /\b1\s*drop\b/i, /\bmedicine\b/i, /\bdose\b/i, /\bBo\b/];
-const leaks = (s) => LEAKS.filter((r) => r.test(s || '')).map(String);
-
 (async () => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
   const page = await browser.newPage();
@@ -79,11 +64,6 @@ const leaks = (s) => LEAKS.filter((r) => r.test(s || '')).map(String);
     function D(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
     D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
     window.Date = D;
-    /* Notifications granted, every construction captured. Installed before boot so the app sees it. */
-    window.__notes = [];
-    function N(title, opts) { window.__notes.push({ title: title, body: (opts || {}).body || '', tag: (opts || {}).tag || '' }); }
-    N.permission = 'granted'; N.requestPermission = () => Promise.resolve('granted');
-    window.Notification = N;
   }, OFFSET);
   await page.setViewport({ width: 390, height: 844 });
   const cdp = await page.createCDPSession();
@@ -178,31 +158,9 @@ const leaks = (s) => LEAKS.filter((r) => r.test(s || '')).map(String);
     ok('nor the trying dates, which endPregnancy also keeps only for her', s.open && !/while trying/i.test(s.txt), s.txt);
   }
 
-  console.log('\nD. a due medicine with notifications allowed');
-  {
-    await load(babySeed());
-    await page.evaluate(() => { window.__notes.length = 0; window._medAlertFloorAt = 0; try { _medAlertFloorAt = 0; } catch (e) {} checkMedReminders(); });
-    await sleep(300);
-    const r = await page.evaluate(() => ({ notes: window.__notes.slice(), toasts: (window.__toasts || []).slice() }));
-    const n = r.notes[0];
-    ok('one OS notification is raised', r.notes.length === 1, r.notes);
-    ok('its title is "Cubby"', !!n && n.title === 'Cubby', n);
-    ok('it names no medicine, dose, unit or child', !!n && leaks(n.title + ' ' + n.body).length === 0, n && leaks(n.title + ' ' + n.body));
-    ok('its body is the agreed line', !!n && n.body === 'You have a reminder. Open Cubby to see it.', n);
-    ok('the tag is kept, so repeats replace rather than stack', !!n && n.tag === 'cubby-med-due', n);
-    ok('the in-app toast still names the medicine', r.toasts.some((t) => /Vitamin D drops/.test(t)), r.toasts);
-  }
-
-  console.log('\nD-companion. the matcher sees the old leak');
-  {
-    const old = 'Medicine due Vitamin D drops · 1 drop is due';
-    ok('COMPANION: the old title and body are flagged', leaks(old).length >= 3, leaks(old));
-    ok('COMPANION: a multi-child body naming Bo is flagged', leaks('Bo · Vitamin D drops · 1 drop is due').indexOf(String(/\bBo\b/)) >= 0);
-  }
-
   ok('the page threw nothing while we drove it', errs.length === 0, errs);
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
-  console.log('T86-LOSS-NOTES-LOCKSCREEN: ' + (fail ? 'FAIL' : 'PASS'));
+  console.log('T86-LOSS-NOTES: ' + (fail ? 'FAIL' : 'PASS'));
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -16674,11 +16674,12 @@ function checkMedReminders(){
     : ready.length+' medicines are due';
   // tag: without it every repeat stacks a fresh row in the OS notification centre instead of
   // replacing the last one, which is its own version of "I couldn't make it stop".
-  /* The OS notification can sit on the lock screen, so it names no medicine, no dose and no person
-     (R1/C7, the same rule sw.js keeps for the server push). It said "Medicine due" over the name and
-     dose until the UX flow audit of 6 Dec 2026 (T86). The toast below is in the app and keeps the
-     detail; whether R1/C7 covers in-app surfaces is an open founder call. */
-  try{ if('Notification' in window && Notification.permission==='granted') new Notification('Cubby', {body:'You have a reminder. Open Cubby to see it.',tag:'cubby-med-due'}); }catch(e){}
+  /* Names the medicine and the dose, on purpose. Founder decision, 7 Dec 2026 (relayed by the CEO after
+     the UX flow audit, T86): a medicine reminder the parent set up may name the medicine, the dose and
+     the child, on the lock screen as in the app, because she chose it and needs to know which dose.
+     R1/C7 still hold for every surface she did not set up: widgets, shortcuts and home-screen
+     surfaces stay nameless. */
+  try{ if('Notification' in window && Notification.permission==='granted') new Notification('Medicine due', {body:msg,tag:'cubby-med-due'}); }catch(e){}
   // ONE buzz, because the line above proves this runs at most once per due event. Tappable and
   // slower, because a health alert the parent cannot read in 1.9s or clear on purpose is not an
   // alert, it's an interruption.
