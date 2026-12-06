@@ -84,7 +84,10 @@ final class RouterTests: XCTestCase {
         var retries: [() -> Void] = []
         OpenRouter.hold(type: "go-diaper")
         OpenRouter.openPending(web: { none }, later: { retries.append($0) })
-        while !retries.isEmpty { retries.removeFirst()() }
+        var ran = 0
+        while !retries.isEmpty && ran < 10 { retries.removeFirst()(); ran += 1 }   // bounded: a retry that never stops fails, not hangs
+        XCTAssertEqual(ran, OpenRouter.maxTries - 1)
+        XCTAssertTrue(retries.isEmpty)
         XCTAssertNil(OpenRouter.pending)
         XCTAssertEqual(lines, ["CUBBY-ROUTE wait diaper", "CUBBY-ROUTE wait diaper", "CUBBY-ROUTE wait diaper", "CUBBY-ROUTE drop diaper"])
         XCTAssertTrue(none.loads.isEmpty)
