@@ -120,17 +120,19 @@
     "app.healthSwitched": { "text": "Your widget now shows Health until {name} is better.", "on": ["app"], "platforms": ["ios","android"] },
     "app.lockHide": { "text": "Hide details on the lock screen", "on": ["app"], "platforms": ["ios","android"] },
     "app.lockHideHelp": { "text": "The widget will show Cubby and nothing else.", "on": ["app"], "platforms": ["ios","android"] },
-    "app.whoForWhy": { "text": "Health is kept for one baby at a time, so a dose or a temperature always lands on the right one.", "on": ["app"], "platforms": ["ios","android"] },
     "app.unwellMarker": { "text": "Unwell", "on": ["app"], "platforms": ["ios","android"] },
     "app.settingsGroup": { "text": "Cubby widgets on this phone", "on": ["app"], "platforms": ["ios","android"] },
-    "app.stackHelp": { "text": "One widget per baby? Turn off Smart Rotate so the stack stays where you left it.", "on": ["app"], "platforms": ["ios"] }
+    "app.stackHelp": { "text": "One widget per baby? Turn off Smart Rotate so the stack stays where you left it.", "on": ["app"], "platforms": ["ios"] },
+    "shortcut.feed": { "text": "Log a feed", "on": ["shortcut"], "platforms": ["ios","android"] },
+    "shortcut.sleep": { "text": "Log sleep", "on": ["shortcut"], "platforms": ["ios","android"] },
+    "shortcut.diaper": { "text": "Log a nappy", "on": ["shortcut"], "platforms": ["ios","android"] }
   },
   "rules": {
     "staleMs": 21600000, "napAskMs": 43200000, "napMaxMs": 86400000, "ackFreshMs": 21600000,
     "dayRuleMs": 72000000, "healthReturnMs": 1209600000, "twinsToleranceMs": 86400000, "nameMax": 20,
     "undoMs": 10000, "lineMs": 900000, "restampMs": 600000, "futureStartMs": 300000, "byMax": 12,
-    "shortcutsMax": 4, "asleepNowMinWidth": 84, "pullMinMs": 600000, "pullEveryMs": 3600000,
-    "pendingMs": 10000
+    "shortcutsMax": 3, "asleepNowMinWidth": 84, "pullMinMs": 600000, "pullEveryMs": 3600000,
+    "pendingMs": 10000, "glassWaitMs": 3000
   },
   "defaults": { "medium4": "activity", "small": ["sleep", "feed"] },
   "differences": [
