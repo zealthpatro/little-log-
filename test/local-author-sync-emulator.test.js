@@ -224,7 +224,7 @@ async function until(fn, ms) {
   const sB1 = await settle(hid, bId, (e) => e.notes === 'B edited by Olive');
   ok('B the owner\'s edit reached the server', !!sB1 && sB1.notes === 'B edited by Olive', { sB1, toasts: await toasts(O) });
   ok('B and the author is still Cara', !!sB1 && sB1.authorId === caraUid, sB1 && sB1.authorId);
-  ok('B Olive was shown no denial toast', !(await toasts(O)).some((t) => /wasn.t allowed to save/.test(t)), await toasts(O));
+  ok('B Olive was shown no denial toast', !(await toasts(O)).some((t) => /didn.t save\. If|wasn.t allowed to save/.test(t)), await toasts(O));
 
   /* ================================================================================================ */
   console.log('\nB2. Cara logs an entry, Olive edits it from a copy that has lost its authorId');
