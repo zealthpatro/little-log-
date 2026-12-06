@@ -386,6 +386,7 @@ Build with the canonical name. If it does not fit, extend it here first.
 | Tab bar item | `.nav-btn` | |
 | Segmented control | `.seg` | `.unit-toggle` |
 | Icon, title, subtitle row | `.set-item` | 15 others, listed in the component audit |
+| A card that asks one thing of her | `.coach` | `.vx-setup`, `.home-prompt` |
 | Stat tile | `.stat-tile` in `.stat-tiles`, `.tiles-3` for a three-across row | `.since-card` |
 | Full-screen overlay frame | `.ov-screen` | |
 | Its header bar, and the close disc in it | `.ov-bar`, `.ov-x` | |
@@ -409,10 +410,11 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **150**,
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **149**,
 `.chip` **75**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
-2026; the component's own template is one of the 41; one primary is the server card's button, 16 November 2026). The app's most-used button is the one with no visual chrome, and
-it outnumbers the primary 1.27 to 1. That is not automatically wrong, but only 23 of those ghosts are
+2026; the component's own template is one of the 41; one primary is the ask card's button, which the server card
+and the install card share since 5 December 2026). The app's most-used button is the one with no visual chrome, and
+it outnumbers the primary 1.28 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
 
@@ -442,8 +444,8 @@ moves those selectors to the action name in the same commit, or the gate goes bl
 And a migration that changes nothing a parent sees is recorded in `design/COMPONENT-LOG.md` as shipped
 without a widget stage; anything new a parent would see is rendered and approved first.
 
-**Built so far (27 October 2026): the alert pill and the set-item row.** `alertPill(props)`,
-`setItem(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
+**Built so far (5 December 2026): the alert pill, the set-item row and the ask card.** `alertPill(props)`,
+`setItem(props)`, `askCard(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
 `uiTxt` (escaping), `uiTok` (colour tokens), `uiAct` (an action and its arguments) and `uiIco` (the icon
 box). Every alert pill is drawn by `alertPill`; every row the Settings and Data sheets write themselves
 by `setItem` (the two rows the teaching and guide modules add to Settings are still theirs). Copy that
@@ -452,6 +454,10 @@ with their arguments as a JSON array in `data-args`. `tools/alert_pill_check.js`
 registry and the dispatcher, and ratchets the hand-written inline handlers in `app/index.html` that
 interpolate a value (onclick, oninput, onchange, onkeydown), so that count can only fall.
 `tools/set_item_check.js` holds the row, and ratchets the hand-written `.set-item` rows the same way.
+`askCard` draws every card in `app/index.html` that asks her one thing: the first-open coach marks, the
+install card and the team's card from config. `tools/ask_card_check.js` holds it, and ratchets the cards the
+teaching and guide modules still write themselves, and the other looks the ask job has (`.vx-setup`,
+`.home-prompt`), so none can grow while the founder decides whether they converge.
 
 ---
 
