@@ -1,6 +1,6 @@
 /* Cubby service worker.
    Bump CACHE on every deploy so old assets are cleared. */
-const CACHE = 'little-log-v426';
+const CACHE = 'little-log-v434';
 const ASSETS = [
   '/app/',
   '/app/index.html',

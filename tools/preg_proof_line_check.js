@@ -144,8 +144,10 @@ const seed = (p, over) => Object.assign({
   const sheetButtons = () => page.evaluate(() => {
     const s = document.getElementById('sheet');
     if (!s || !s.classList.contains('show')) return [];
-    return [].map.call(s.querySelectorAll('button,.add-row'), (b) => ({
-      t: b.textContent.replace(/\s+/g, ' ').trim(), on: b.getAttribute('onclick') || '' }));
+    // .set-item too, and its data-act as the handler: the onboarding sheet's offers are setItem rows since
+    // 2 Dec 2026 (test/onboarding-calm.test.js), and they act through UI_ACTIONS, not an onclick string.
+    return [].map.call(s.querySelectorAll('button,.add-row,.set-item'), (b) => ({
+      t: b.textContent.replace(/\s+/g, ' ').trim(), on: b.getAttribute('onclick') || b.getAttribute('data-act') || '' }));
   });
   // Looked up by its handler and not by its wording, so renaming the copy cannot quietly delete the
   // coverage this row is here to provide.
@@ -183,19 +185,22 @@ const seed = (p, over) => Object.assign({
     await sleep(250);
     const t = await sheetText();
     ok('the last screen of setup shows it', /13 appointments/.test(t || ''), t);
-    ok('and offers the plan itself', /See your appointment plan/.test(t || ''), t);
+    ok('and says whose schedule it is, as the old proof line did', /13 appointments, week \d+ to week \d+, United Kingdom \(NHS\)/.test(t || ''), t);
+    ok('and offers the plan itself', /Your appointment plan/.test(t || ''), t);
     const bs = await sheetButtons();
     const exp = bs.filter((b) => /exportAntenatalSchedule/.test(b.on));
     ok('with a real whole-plan export beside it', exp.length === 1, bs.map((b) => b.on));
     /* MEASURED, not counted. "Put the appointments still ahead in my calendar" rendered at 70px in
        this centre-aligned ghost button against 47px for every neighbour, wrapping to a lone centred
-       orphan reading "calendar". A character budget would have been a guess; the height is the bug. */
+       orphan reading "calendar". A character budget would have been a guess; the height is the bug.
+       Since 2 Dec 2026 the offer is a setItem row, so its neighbour is the row beside it, the plan. */
     const btnH = await page.evaluate(() => {
-      const b = [].filter.call(document.querySelectorAll('#sheet button'), (x) => /exportAntenatalSchedule/.test(x.getAttribute('onclick') || ''))[0];
-      const n = [].filter.call(document.querySelectorAll('#sheet button.btn-ghost'), (x) => !/exportAntenatalSchedule/.test(x.getAttribute('onclick') || ''))[0];
+      const on = (x) => x.getAttribute('onclick') || x.getAttribute('data-act') || '';
+      const b = [].filter.call(document.querySelectorAll('#sheet button, #sheet .set-item'), (x) => /exportAntenatalSchedule/.test(on(x)))[0];
+      const n = [].filter.call(document.querySelectorAll('#sheet .set-item'), (x) => !/exportAntenatalSchedule/.test(on(x)))[0];
       return { mine: b ? b.offsetHeight : 0, neighbour: n ? n.offsetHeight : 0, txt: b ? b.textContent.trim() : '' };
     });
-    ok('and it fits on one line, like every other ghost button on the sheet',
+    ok('and it is no taller than the row beside it, so nothing wraps to an orphan',
       btnH.neighbour > 0 && btnH.mine > 0 && btnH.mine <= btnH.neighbour + 4, btnH);
     /* No number on the export button, and it is the vaccine row's lesson rather than a matter of
        taste: the line above counts the whole plan and the button offers only what is still ahead,

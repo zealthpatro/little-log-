@@ -68,12 +68,17 @@ const PASS_THROUGH = {
   openAppearance: 0, addToHomeScreen: 1, openBabySheet: 0, openPregArchive: 0, openBabyProfile: 0, shareCubby: 0,
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
   confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
+  // Watch them grow: new controls, no inline handler before them; each passes nothing on, like the rows above
+  openGrowVideo: 0, shareGrowVideo: 0, saveGrowVideo: 0, retryGrowVideo: 0,
+  // 2 Dec 2026 onboarding-calm: the last onboarding sheet's setItem rows, each the inline handler it replaced
+  openBirthPoster: 0, exportVaccineSchedule: 0, exportAntenatalSchedule: 0,
   // the home server card (layer 2); serverCardGo re-checks its own action and argument
   serverCardGo: 2
 };
 // The entries that did more than one thing inline, or guarded a late-loading global; check 13 spells
 // out each step and its order.
-const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback', 'serverCardDismiss'];
+const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback',
+  'obInvite', 'obVaccines', 'obPregPlan', 'obAddBaby', 'obGuide', 'serverCardDismiss'];
 // Every handler a UI_ACTIONS entry may reach. Each is stubbed as a recorder.
 const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render', 'openTemp', 'openFeverSafetyNet',
   'openVisitSummary', 'openMemoryCard', 'dismissTip', 'openPosterOffer', 'dismissPosterOffer', 'ackChild',
@@ -81,11 +86,12 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openAppearance', 'addToHomeScreen', 'closeSheet', 'goDen', 'openBabySheet', 'openPregArchive', 'openBabyProfile',
   'openPro', 'shareCubby', 'openReminders', 'openQuickSettings', 'openMoodNote', 'openLogBP', 'openTrash',
   'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
+  'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo', 'retryGrowVideo',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
   'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime',
-  'serverCardGo', 'markSeen'];
-// Attached to window by store-firebase.js, which can load after the inline script.
-const WINDOW_HANDLERS = ['openFamily', 'openFeedback'];
+  'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen'];
+// Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.
+const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
 const ICONS = { pill: '<svg data-i="pill"></svg>', syringe: '<svg data-i="syringe"></svg>',
   stetho: '<svg data-i="stetho"></svg>', snow: '<svg data-i="snow"></svg>' };
@@ -118,6 +124,7 @@ function load(src) {
   const ctx = {
     I: Object.assign({}, ICONS),
     healthTab: 'overview',
+    lastBabyBirth: '2026-12-01',
     now: () => NOW,
     fmtDue: (ms) => (ms <= 0 ? 'due now' : 'in ' + Math.round(ms / 60000) + ' min'),
     document: { addEventListener: (type, fn) => (type === 'click' ? clicks : other).push(fn) },
@@ -558,6 +565,25 @@ const CHECKS = [
     steps('openFeedback', [['window.openFeedback', []]]);
     // undefined, not null: openPro reads its first argument as truthy, and JSON could never carry it
     steps('openProSettings', [['openPro', [undefined, undefined, 'settings']]]);
+    // The last onboarding sheet's rows (2 Dec 2026), each the inline handler its button used to carry.
+    steps('obInvite', [['window.openFamily', ['invite', 'onboarding']]]);
+    steps('obPregPlan', [['closeSheet', []], ['pregGo', ['care']]]);
+    steps('obAddBaby', [['openAddBaby', [{ onboarding: true, birth: '2026-12-01' }]]]);
+    steps('obGuide', [['closeSheet', []], ['window.cubbyOpenGuide', []]]);
+    if (own(L.api.UI_ACTIONS, 'obVaccines')) {
+      L.calls.length = 0; L.ctx.healthTab = 'overview';
+      L.api.UI_ACTIONS.obVaccines();
+      // the tab is set BEFORE go() paints Health, so Health opens on the vaccines
+      const want = [['closeSheet', [], 'overview'], ['go', ['health'], 'vaccines']];
+      if (!same(L.calls, want)) wrong.push(`obVaccines made ${JSON.stringify(L.calls)}`);
+    }
+    [['obInvite', 'openFamily'], ['obGuide', 'cubbyOpenGuide']].forEach(([a, h]) => {
+      if (!own(L.api.UI_ACTIONS, a)) return;
+      const keep = L.ctx.window[h]; delete L.ctx.window[h]; L.calls.length = 0;
+      try { L.api.UI_ACTIONS[a](); if (L.calls.some((c) => c[0] === 'window.' + h)) wrong.push(`${a} reached ${h} with none loaded`); }
+      catch (e) { wrong.push(`${a} threw with no ${h} loaded: ${e.message}`); }
+      L.ctx.window[h] = keep;
+    });
     // A card id from config is a slug; anything else (a planted data-act) marks nothing and repaints nothing.
     if (own(L.api.UI_ACTIONS, 'serverCardDismiss')) {
       L.calls.length = 0; L.api.UI_ACTIONS.serverCardDismiss('night-feeds');
@@ -735,6 +761,8 @@ const MUTATIONS = [
   ['a pill hand-written again', 14, swap("return alertPill({edge:'preg', glyph:'📅', ink:false, title:t, sub:s, acts:[{label:'Take off', act:'openWeeksTakeBack'}]});",
     'return `<div class="alert-pill" style="border-color:var(--preg)">\n    <div class="ap-ico" style="background:var(--preg-soft);font-size:18px">📅</div>\n    <div class="ap-body"><div class="ap-t">${t}</div><div class="ap-s">${s}</div></div>\n    <button data-act="openWeeksTakeBack">Take off</button></div>`;')],
   ['a call names an action the registry lacks', 15, swap("act:'ackChild'", "act:'ackKid'")],
+  ['a direct uiAct( names an action the registry lacks', 15, swap("uiAct('saveGrowVideo')", "uiAct('saveGrowVid')")],
+  ['a direct uiAct( action loses its only caller', 15, swap("${uiAct('openGrowVideo')}", '')],
   ['the registry gains an entry no call uses', 15, swap('ackChild:()=>ackChild(),', 'ackChild:()=>ackChild(),\n  ackKid:()=>ackChild(),')],
   ['a call passes escaped text', 16, swap("title:`${_cab.name||''} is growing up`", 'title:`${escapeHtml(_cab.name)} is growing up`')],
   ['an element carries data-act and an onclick', 17, swap('<button class="pc-hide" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>', '<button class="pc-hide" data-act="ackChild" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>')],
