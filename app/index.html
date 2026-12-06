@@ -1159,7 +1159,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .set-label{font-size:var(--fs-caption);font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-faint);margin:18px 4px 8px;}
 .set-item .si-ico{width:40px;height:40px;border-radius:var(--r-ctl);display:grid;place-items:center;flex-shrink:0;}
 .set-item .si-ico svg{width:20px;height:20px;}
-.set-item .si-body{flex:1;}
+.set-item .si-body{flex:1;min-width:0;overflow-wrap:anywhere;}
 .set-item .si-body .a{font-weight:800;font-size:var(--fs-lead);}
 .set-item .si-body .b{font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;}
 .seg{display:flex;background:var(--surface-2);border-radius:var(--r-ctl);padding:3px;gap:3px;}
@@ -1438,8 +1438,10 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .prof-card .cflex{flex:1;min-width:0;}
 .prof-card .cflex .a{font-weight:800;font-size:var(--fs-lead);}
 .prof-card .cflex .b{font-size:var(--fs-body);color:var(--ink-soft);font-weight:600;margin-top:2px;}
-.prof-card .chev{color:var(--ink-faint);flex-shrink:0;display:grid;place-items:center;}
-.prof-card .chev svg{width:18px;height:18px;}
+/* .set-item shares it: setItem has drawn a chevron span since it was written, but nothing sized its svg,
+   so every chev:true row in Settings rendered a 0px-wide chevron. */
+.prof-card .chev,.set-item .chev,.ob-setup>summary .chev{color:var(--ink-faint);flex-shrink:0;display:grid;place-items:center;}
+.prof-card .chev svg,.set-item .chev svg,.ob-setup>summary .chev svg{width:18px;height:18px;}
 .tgt-row{display:flex;gap:8px;flex-wrap:wrap;}
 .tgt{display:inline-flex;align-items:center;gap:7px;border:2px solid var(--line);background:var(--surface-2);border-radius:var(--r-pill);padding:9px 14px;font-weight:800;font-size:var(--fs-body);color:var(--ink-soft);cursor:pointer;font-family:var(--font-body);transition:all .15s;}
 .tgt.on{border-color:var(--feed);color:var(--feed);background:var(--feed-soft);}
@@ -1599,8 +1601,19 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .ob-more{margin:6px 0 4px;}
 .ob-more>summary{cursor:pointer;font-weight:700;color:var(--ink-soft);min-height:var(--tap-min);display:flex;align-items:center;}
 .ob-country{margin:-4px 0 12px;}
-.ob-invite-art{display:block;margin:10px auto 0;width:112px;height:112px;object-fit:contain;}
+/* A disc, like the empty-state cubs: invite_bears is painted on baked paper, and as a square it read as a
+   pasted box, worst in Night. */
+.ob-invite-art{display:block;margin:10px auto 0;width:96px;height:96px;object-fit:cover;border-radius:50%;}
 .ob-setup{margin-top:10px;}
+/* The last onboarding sheet (openOnboardInvite): one ask, a quiet way out, then setItem rows. */
+.ob-later{margin-top:2px;}
+.ob-rows{margin-top:var(--stack);}
+.ob-setup .set-item:first-of-type{margin-top:var(--row);}
+.ob-setup>summary::-webkit-details-marker{display:none;}
+.ob-setup>summary .chev{margin-left:6px;transition:transform var(--mo-quick) var(--ease-out);}
+.ob-setup[open]>summary .chev{transform:rotate(90deg);}
+.priv-note{display:flex;align-items:flex-start;gap:8px;margin:0 0 var(--stack);}
+.priv-note svg{width:14px;height:14px;flex-shrink:0;margin-top:1px;}
 .qh-times{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;margin-top:8px;}
 .qh-times label{margin:0;}
 /* Parent-chosen reminders (board 8A). A reminder's controls sit in a panel under its setItem row. Every
@@ -2580,6 +2593,9 @@ const I = {
   gut:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9c2-3 5-3 7 0s5 3 7 0"/><path d="M3 15c2-3 5-3 7 0s5 3 7 0"/></svg>',
   ear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8.5a6 6 0 0 1 12 0c0 3-2.2 4-2.2 6.3A3.3 3.3 0 0 1 10 16"/><path d="M9 8.5a3 3 0 0 1 6 0c0 1.7-1.5 2.2-1.5 3.5"/></svg>',
   tooth:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5C5 3.5 4 5.5 4 8.5c0 4 1 6 2 9.5.5 1.8 2 1.8 2.4 0l1-3.8c.3-1 .9-1 1.2 0l1 3.8c.4 1.8 1.9 1.8 2.4 0 1-3.5 2-5.5 2-9.5 0-3-1-5-3-5-1.6 0-2.2 1-3.2 1S8.6 3.5 7 3.5Z"/></svg>',
+  lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  people:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3.2 2.5-5.5 5.5-5.5s5.5 2.3 5.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.2 14.6c2.6.1 4.3 2.2 4.3 5"/></svg>',
+  calendar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
   chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
   stetho:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v5a4 4 0 0 0 8 0V3"/><path d="M5 3H3.5M13 3h1.5"/><path d="M9 16v1a5 5 0 0 0 5 5 5 5 0 0 0 5-5v-3"/><circle cx="19" cy="11" r="2.2"/></svg>',
   swirl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19a6 6 0 1 0-6-6 4 4 0 0 0 8 0"/></svg>'
@@ -3857,6 +3873,16 @@ const UI_ACTIONS={
   // The photo is chosen when the pill is drawn, as it always was, so the card she opens is the one offered.
   openMonthCard:(month,photoId)=>{ openMemoryCard(month,photoId); dismissTip('bday'+month); },
   openPosterOffer:()=>openPosterOffer(),
+  // The last onboarding sheet's rows (openOnboardInvite). The poster opens directly, never through
+  // openPosterOffer, so a peek from setup does not spend the home nudge (posterOfferRow).
+  openBirthPoster:()=>openBirthPoster(),
+  obInvite:()=>{ window.openFamily&&window.openFamily('invite','onboarding'); },
+  obVaccines:()=>{ closeSheet(); healthTab='vaccines'; go('health'); },
+  exportVaccineSchedule:()=>exportVaccineSchedule(),
+  obPregPlan:()=>{ closeSheet(); pregGo('care'); },
+  exportAntenatalSchedule:()=>exportAntenatalSchedule(),
+  obAddBaby:()=>openAddBaby({onboarding:true,birth:lastBabyBirth}),
+  obGuide:()=>{ closeSheet(); window.cubbyOpenGuide&&window.cubbyOpenGuide(); },
   // 27 Nov 2026 UX review: visits, the Health hub, the first-run step and the Home prompts
   openVisitDone:(g)=>openVisitDone(g),
   markVisit:(g)=>markVisit(g),
@@ -3986,6 +4012,20 @@ function setItem(p){
     </div>`;
 }
 
+/* PrivNote: one quiet line that says this is private, with the lock. Said where a parent is asked for
+   something personal (the baby's details, how she feeds), once, and not on every sheet: a TestFlight
+   parent (2 Dec 2026) had "privacy concerns at two stages: baby details, breastfeeding details" and
+   nothing on either screen spoke to them. Plain text in, escaped here. */
+function privNote(text){
+  return `<div class="csub priv-note">${I.lock}<span>${uiTxt(text)}</span></div>`;
+}
+/* On the feed sheet only while the family is new to it: after five feeds she has her answer, and a line
+   that repeats itself on every feed is how a sheet grows busy for the parent who uses it most. */
+const FEED_PRIV_UNTIL=5;
+function feedPrivNote(){
+  const feeds=(state.events||[]).filter(e=>e&&e.type==='feed'&&!e.deleted).length;
+  return feeds<FEED_PRIV_UNTIL?privNote('Private to your family. Only the people in it see your feeds.'):'';
+}
 /* The server card (layer 2): one card whose icon, words, single action and audience come from
    config/app (layoutFor('homeCard')), drawn in the feed anchor, which homeOrder keeps after the
    alerts. Off unless config names one. It never shows during loss holding or after a pregnancy loss,
@@ -4037,6 +4077,21 @@ function lastOf(type){ return babyEvents().find(e=>e.type===type); }
 function myName(){
   try{ const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; const mi=u&&window.LL.memberInfo&&window.LL.memberInfo[u.uid]; return (mi&&(mi.relationship||((mi.name||'').split(' ')[0])))||''; }catch(e){ return ''; }
 }
+/* The person's own name, for the words Cubby says TO her: the greeting, and the family name before
+   there is a baby to name it after. myName() leads with the bear label on purpose, because inside the
+   circle "Papa Bear logged a feed" is how the family talks. Said to his own face it is a costume, and a
+   TestFlight father told us so (2 Dec 2026): "You have my name. It would be familiar if you use it."
+   The same order inviterName() in store-firebase.js uses: first name, sign-in name, then the label. */
+function myFirstName(){
+  try{
+    const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; if(!u) return '';
+    const mi=(window.LL.memberInfo&&window.LL.memberInfo[u.uid])||{};
+    // An email handle (the sign-in name of an email link) is not a name; the label greets her instead (inviterName).
+    const handle=String(u.email||'').split('@')[0].trim().toLowerCase();
+    const first=v=>{ const t=String(v||'').trim(); return t&&t.toLowerCase()!==handle?(t.split(/\s+/)[0]||''):''; };
+    return first(mi.name)||first(u.displayName)||String(mi.relationship||'').trim()||'';
+  }catch(e){ return ''; }
+}
 /* THE FAMILY HAS A NAME NOW.
    Until this, a household had no name at all: only an ownerId, a members map and the shared blob.
    So an invite could only say "Someone has added you to their Cubby", and there was nothing to
@@ -4064,7 +4119,7 @@ function defaultHouseholdName(){
       const b=(state.babies||[])[0];
       if(b&&b.name) return b.name+"'s family";
     }
-    const mine=myName();                       // bear label or first name
+    const mine=myFirstName();                  // her own name, the bear label only when there is none
     if(mine) return mine+"'s family";
     return 'Your family';
   }catch(e){ return 'Your family'; }
@@ -4096,7 +4151,7 @@ function openHouseholdName(back){
     <button class="btn-ghost" onclick="closeSheet()${ret}">Cancel</button>`,'diaper');
 }
 function meGreeting(){
-  const name=myName();
+  const name=myFirstName();
   const h=new Date().getHours();
   const part = (h<5||h>=23)?'Still up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening'));
   return name ? `${part}, ${escapeHtml(name)}` : `${part}`;
@@ -6841,7 +6896,7 @@ function renderFeedSheet(){
       ${timeStrip('when','Time')}
       <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent))" onclick="saveSolids()">Log solids</button>`;
   }
-  openSheet(`<h2>Feed</h2><div class="sub">How are they feeding right now?</div>${body}`,'feed');
+  openSheet(`<h2>Feed</h2><div class="sub">How are they feeding right now?</div>${feedPrivNote()}${body}`,'feed');
 }
 function startFeedTimer(){
   const targets=targetsResolved();
@@ -7919,6 +7974,7 @@ function openAddBaby(opts){
 function openAddBabyFirstRun(){
   const cc=(state.pregnancy&&state.pregnancy.country)||detectCountry();
   openSheet(`<h2>Who are we looking after?</h2>
+    ${privNote('Private to your family. Only you and the people you invite can see this, and we never sell it.')}
     <div class="field"><label for="bName">Their name</label><input id="bName" placeholder="Baby's name" autofocus></div>
     <div class="field"><label>Born</label>
       <div class="unit-toggle ob-born" role="group" aria-label="Born">
@@ -7988,86 +8044,76 @@ function openOnboardInvite(){
      invite.sheet_opened, counted in openFamily, so one intent is never counted twice. */
   cubbyStep('onboarding.step_reached',{step:'invite_offered', stage:funnelStage()});
   const n=(state.babies||[]).length;
-  // Pregnancy finish: same warm "invite your circle" beat as the baby path (was a silent toast), but
-  // circle-only, no "add another little one".
+  /* ONE ASK, ONE WAY OUT, THREE ROWS, ONE FOLD (TestFlight, 2 Dec 2026). A new father found this sheet
+     "quite busy, overwhelms a bit", and the founder agreed: a long sub, a card repeating it, a proof line,
+     then seven centred emoji buttons of equal weight. Every branch now has exactly one .btn-primary, then
+     "Maybe later", then at most three setItem rows (the ones that give her something), then everything else
+     under one closed "More you can set up". The proof lines did not go away: each now sits in the sub of
+     the row it proves, so a number and the thing it counts are read together. No emoji in any row. */
+  const later=`<button class="btn-ghost ob-later" onclick="closeSheet()">Maybe later</button>`;
+  const rows=list=>{ const r=list.filter(Boolean); return r.length?`<div class="ob-rows">${r.join('')}</div>`:''; };
+  const fold=list=>{ const r=list.filter(Boolean); return r.length?`<details class="ob-more ob-setup"><summary>More you can set up<span class="chev">${I.chev}</span></summary>${r.join('')}</details>`:''; };
+  const install=(typeof canShowInstall==='function'&&canShowInstall())
+    ?setItem({act:'addToHomeScreen', tint:'feed', icon:'home', title:'Add Cubby to your home screen', sub:'It opens like an app, one tap away', chev:true}):'';
+  const guide=setItem({act:'obGuide', tint:'note', icon:'book', title:'Show me what to log', sub:'What is worth writing down, and why', chev:true});
+  // Pregnancy finish: the same one-ask shape, circle-only, with no "add another little one".
   if(n===0 && state.pregnancy){
     const planning=state.pregnancy.stage==='planning';
-    /* The baby path's proof line has had no pregnancy twin. savePregnancy has just turned one date
-       into a whole named, sourced antenatal plan, which is the one thing Cubby knows about her that
-       she did not type, and this sheet is the only moment in the funnel where it can be said. Empty
-       for the planning stage, which has no appointments at all, and the calendar row appears only
-       when at least one visit is genuinely still ahead of her. */
-    const pregLine=pregProofLine();
+    /* savePregnancy has just turned one date into a whole named, sourced antenatal plan, the one thing
+       Cubby knows about her that she did not type. pregProofLine says so in full in Care; here it is the
+       plan row's sub. Empty for the planning stage, which has no appointments at all, and the calendar row
+       appears only when at least one visit is genuinely still ahead of her. */
+    const plan=pregPlanSub();
     const apptN=pregApptsAhead().length;
-    openSheet(`<h2>${planning?'They help, and your notes stay yours 🌱':'Nobody sees this until you say so 🌸'}</h2><div class="sub">${planning?'Invite your partner whenever you like. They get the preparation you share and real ways to help, and your cycle details are not on their screen.':'Invite your partner or a grandparent whenever you like. They see your pregnancy only once you add them, in Care under Your private pregnancy.'}</div>
-      <div class="preg-card"><div class="pc-ico" style="background:var(--preg-soft)">👨‍👩‍👧</div><div><div class="pc-t">The person you tell gets something to do</div><div class="pc-b">Once you add them, they get their own thing to help with, so managing that is not also on you.</div></div></div>
-      ${/* 📅 and not 🩺 on these, even though the stethoscope would vary the column: screenshotted at
-            390px in Night, 🩺 renders as a thin monochrome outline at about the contrast of the
-            background and reads as a rendering fault. The vaccine branch stacks its own glyph three
-            times for the same reason. */''}
-      ${pregLine?`<div class="sub" style="margin-top:12px;text-align:left">📅 ${pregLine}</div>`:''}
+    openSheet(`<h2>${planning?'They help, and your notes stay yours':'Nobody sees this until you say so'}</h2><div class="sub">${planning?'Invite your partner whenever you like, and they get ways to help while your cycle details stay off their screen.':'Invite your partner or a grandparent whenever you like, and they see your pregnancy only once you do.'}</div>
       <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent));margin-top:14px" onclick="window.openFamily&&window.openFamily('invite','onboarding')">Invite someone</button>
-      ${pregLine?`<button class="btn-ghost" onclick="closeSheet();pregGo('care')">📅 See your appointment plan</button>`:''}
-      ${apptN?`<button class="btn-ghost" onclick="exportAntenatalSchedule()">${pregApptCalendarLabel(apptN)}</button>`:''}
-      ${(typeof canShowInstall==='function'&&canShowInstall())?`<div class="sub" style="margin-top:14px;font-size:13px">Use Cubby right here, or add it to your home screen to open it like an app, one tap away.</div><button class="btn-ghost" onclick="addToHomeScreen('obInstallMsg')">Add Cubby to your home screen</button><div id="obInstallMsg" class="sub" style="display:none;text-align:left"></div>`:''}
-      <button class="btn-ghost" onclick="closeSheet();window.cubbyOpenGuide&&cubbyOpenGuide()">Show me what to log</button>
-      <button class="btn-ghost" onclick="closeSheet()">Maybe later</button>`,'feed');
+      ${later}
+      ${rows([
+        plan?setItem({act:'obPregPlan', tint:'preg', icon:'stetho', title:'Your appointment plan', sub:plan, chev:true}):'',
+        apptN?setItem({act:'exportAntenatalSchedule', tint:'sleep', icon:'calendar', title:'Add to your calendar', sub:pregApptCalendarRowSub(apptN), chev:true}):''
+      ])}
+      ${fold([install, guide])}`,'feed');
     return;
   }
-  /* The sheet already says the plan is waiting and offers to show it, and then stopped short of the
-     only thing that reaches her when Cubby is closed. Country and birthday are both known for the
-     first time at this exact instant, so the dates are real here and nowhere earlier. The count only
-     decides whether to offer at all: the label prints no number, because vaxProofLine four rows above
-     counts every distinct due age including the ones already behind her, and two numbers that
-     disagree that close together read as a bug. */
+  /* The calendar row: country and birthday are both known for the first time at this exact instant, so
+     the dates are real here and nowhere earlier. The count only decides whether to offer at all: the
+     title prints no number, because the vaccine row's sub counts every distinct due age, including the
+     ones already behind her, and two numbers that disagree that close together read as a bug. */
   const vaxN=vaxCalendarCount(activeBaby());
-  /* INVITE FIRST, ONCE THERE IS SOMETHING TO SHARE (27 Nov 2026 UX review, canvas board 4A). The log-first
-     layout below exists because the invite used to be asked before she had any reason to believe the log
-     was worth sharing. The first run now logs before this sheet (openFirstLogStep), so when an entry exists
-     the invite leads: one primary action, "Maybe later", and everything else folded under one line. */
+  const vaxSub=vaxPlanSub();
+  const vaxPlan=vaxSub?setItem({act:'obVaccines', tint:'sleep', icon:'syringe', title:'Vaccine plan', sub:vaxSub, chev:true}):'';
+  const vaxCal=vaxN?setItem({act:'exportVaccineSchedule', tint:'sleep', icon:'calendar', title:'Add to your calendar', sub:vaxCalendarRowSub(vaxN), chev:true}):'';
+  const another=setItem({act:'obAddBaby', tint:'diaper', icon:'plus', title:'Add another little one', sub:'A twin, or an older sibling', chev:true});
+  const art=`<img class="ob-invite-art" src="spot-art/invite_bears.webp" alt="" width="96" height="96">`;
+  /* INVITE FIRST, ONCE THERE IS SOMETHING TO SHARE (27 Nov 2026 UX review, canvas board 4A). The first run
+     logs before this sheet (openFirstLogStep), so when an entry exists the invite leads. */
   const logged=babyEvents().some(e=>/^(feed|sleep|diaper|pump)$/.test(e.type));
   if(logged){
-    openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">You're set up. Invite whoever else has ${n>1?'them':'your little one'}, your partner, a grandparent or the nanny, and what they log shows up on your screen with their name on it.</div>
-    <div class="preg-card"><div class="pc-ico" style="background:var(--feed-soft)">👨‍👩‍👧</div><div><div class="pc-t">Nobody has to remember it for you</div><div class="pc-b">Feeds, sleep and nappies with their names on them, waiting when you get in. Tap it for the whole day.</div></div></div>
-    ${vaxProofLine()?`<div class="sub" style="margin-top:12px;text-align:left">💉 ${vaxProofLine()}</div>`:''}
-    <img class="ob-invite-art" src="spot-art/invite_bears.webp" alt="" width="112" height="112">
+    openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">Invite whoever else has ${n>1?'them':'your little one'}, and what they log shows up here with their name on it.</div>
+    ${art}
     <button class="btn-primary" style="background:var(--feed);--accent-ink:var(--on-feed,var(--on-accent));margin-top:14px" onclick="window.openFamily&&window.openFamily('invite','onboarding')">Invite someone</button>
-    ${/* The second beat stays a beat: what she gets back, straight under the ask, not folded away. */''}
-    ${posterOfferRow()}
-    <button class="btn-ghost" onclick="closeSheet()">Maybe later</button>
-    <details class="ob-more ob-setup"><summary>More you can set up</summary>
-    ${vaxProofLine()?`<button class="btn-ghost" onclick="closeSheet();healthTab='vaccines';go('health')">💉 See their vaccine plan</button>`:''}
-    ${vaxN?`<button class="btn-ghost" onclick="exportVaccineSchedule()">${vaxCalendarLabel(vaxN)}</button>`:''}
-    <button class="btn-ghost" onclick="openAddBaby({onboarding:true,birth:lastBabyBirth})">＋ Add another little one</button>
-    ${(typeof canShowInstall==='function'&&canShowInstall())?`<div class="sub" style="margin-top:14px;font-size:var(--fs-small)">Use Cubby right here, or add it to your home screen to open it like an app, one tap away.</div><button class="btn-ghost" onclick="addToHomeScreen('obInstallMsg')">Add Cubby to your home screen</button><div id="obInstallMsg" class="sub" style="display:none;text-align:left"></div>`:''}
-    <button class="btn-ghost" onclick="closeSheet();window.cubbyOpenGuide&&cubbyOpenGuide()">Show me what to log</button>
-    </details>`,'feed');
+    ${later}
+    ${/* The second beat stays a beat: what she gets back, the first row under the ask, never folded. */''}
+    ${rows([posterOfferRow(), vaxPlan, vaxCal])}
+    ${fold([another, install, guide])}`,'feed');
     return;
   }
-  openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">You're set up. Invite whoever else has ${n>1?'them':'your little one'}, your partner, a grandparent or the nanny, and what they log shows up on your screen with their name on it.</div>
-    <div class="preg-card"><div class="pc-ico" style="background:var(--feed-soft)">👨‍👩‍👧</div><div><div class="pc-t">Nobody has to remember it for you</div><div class="pc-b">Feeds, sleep and nappies with their names on them, waiting when you get in. Tap it for the whole day.</div></div></div>
-    ${vaxProofLine()?`<div class="sub" style="margin-top:12px;text-align:left">💉 ${vaxProofLine()}</div>`:''}
-    ${/* THE FIRST LOG COMES FIRST.
-          This is the last screen of every setup path, and its primary action used to be "Invite
-          someone". The median time from signing in to writing the first entry is 282.6 hours and no
-          household has ever reached a seventh day, and this sheet is where that clock starts. The
-          invite is also the hardest thing in the app, asked before she has any reason to believe
-          the log is worth sharing. So the log leads and the invite becomes the quiet second row.
-          openFirstLog and firstLogLabel already existed and already resolve to the right sheet and
-          verb per stage; openFirstLog had exactly one caller, the empty timeline. */''}
+  /* THE FIRST LOG COMES FIRST when nothing is logged yet ("Nothing yet" on the step before). The median
+     time from signing in to a first entry was 282.6 hours, and this sheet is where that clock starts, so
+     the log leads and the invite is the first row. openFirstLog and firstLogLabel resolve to the right
+     sheet and verb per stage. */
+  openSheet(`<h2>Get home, and the day is already there</h2><div class="sub">Log one moment in two taps, and the people you invite see the day as it happens.</div>
+    ${art}
     <button class="btn-primary" style="background:var(--feed);--accent-ink:var(--on-feed,var(--on-accent));margin-top:14px" onclick="closeSheet();openFirstLog()">${firstLogLabel()}</button>
-    <div class="csub" style="text-align:center;margin-top:8px">Two taps, and today has something in it.</div>
-    ${/* THE SECOND BEAT. The log is the ask; this is the one thing in here that GIVES her something
-          back on the first evening, and it needs only the name and birthday she has just typed.
-          Empty for the pregnancy paths, which return above, and for a parent holding a loss. */''}
-    ${posterOfferRow()}
-    <button class="btn-ghost" style="margin-top:10px" onclick="window.openFamily&&window.openFamily('invite','onboarding')">Invite someone</button>
-    ${vaxProofLine()?`<button class="btn-ghost" onclick="closeSheet();healthTab='vaccines';go('health')">💉 See their vaccine plan</button>`:''}
-    ${vaxN?`<button class="btn-ghost" onclick="exportVaccineSchedule()">${vaxCalendarLabel(vaxN)}</button>`:''}
-    <button class="btn-ghost" onclick="openAddBaby({onboarding:true,birth:lastBabyBirth})">＋ Add another little one</button>
-    ${(typeof canShowInstall==='function'&&canShowInstall())?`<div class="sub" style="margin-top:14px;font-size:13px">Use Cubby right here, or add it to your home screen to open it like an app, one tap away.</div><button class="btn-ghost" onclick="addToHomeScreen('obInstallMsg')">Add Cubby to your home screen</button><div id="obInstallMsg" class="sub" style="display:none;text-align:left"></div>`:''}
-    <button class="btn-ghost" onclick="closeSheet();window.cubbyOpenGuide&&cubbyOpenGuide()">Show me what to log</button>
-    <button class="btn-ghost" onclick="closeSheet()">Maybe later</button>`,'feed');
+    ${later}
+    ${/* THE SECOND BEAT. The log is the ask; the poster is the one thing in here that GIVES her something
+          back on the first evening, from the name and birthday she has just typed. Empty for the pregnancy
+          paths, which return above, and for a parent holding a loss. */''}
+    ${rows([
+      setItem({act:'obInvite', tint:'feed', icon:'people', title:'Invite someone', sub:'Your partner, a grandparent or the nanny', chev:true}),
+      posterOfferRow(), vaxPlan
+    ])}
+    ${fold([vaxCal, another, install, guide])}`,'feed');
 }
 /* Onboarding stage router: two states (expecting / baby) + a quiet planning link.
    "More than one" is a count, not a stage, so twins/siblings are offered after the first baby. */
@@ -8131,7 +8177,11 @@ let obAwaitFirstLog=false;
 function openFirstLogStep(){
   cubbyStep('onboarding.step_reached',{step:'first_log_offered', stage:'baby'});
   const b=activeBaby()||{};
-  openSheet(`<h2>What just happened?</h2><div class="sub">Log the last thing ${escapeHtml(b.name||'your baby')} did. It takes two taps, and it starts the day everyone sees.</div>
+  /* A bridge, not a quiz. "What just happened?" opened the instant the baby was saved, with nothing to say
+     the save had worked, and a TestFlight parent (2 Dec 2026) liked the question but said it "came out of
+     the blue". So the title closes the step she has just finished and the sub asks the question. */
+  const nm=escapeHtml(b.name||'your baby');
+  openSheet(`<h2>${b.name?nm:'Your baby'} is all set up</h2><div class="sub">What did ${nm} do last? Log it in two taps, and today starts here.</div>
     <div class="fl-tiles">
       <button type="button" class="fl-tile" onclick="obFirstLog('feed')"><span class="fl-ico" style="background:var(--feed-soft);color:var(--feed)">${I.bottle||I.feed}</span><b>Feed</b><span>Breast, bottle, solids</span></button>
       <button type="button" class="fl-tile" onclick="obFirstLog('sleep')"><span class="fl-ico" style="background:var(--sleep-soft);color:var(--sleep)">${I.moon||I.sleep}</span><b>Sleep</b><span>Asleep now, or a nap</span></button>
@@ -10863,6 +10913,20 @@ function pregProofLine(p){
 function pregApptCalendarLabel(n){
   return '📅 Put my '+(n===1?'next appointment':'appointments')+' in my calendar';
 }
+function pregApptCalendarRowSub(n){ return n===1?'Your next appointment':'The appointments still ahead'; }
+/* pregProofLine's fact for a row's sub on the last onboarding sheet: how many, and the span. Raw text. */
+function pregPlanSub(p){
+  p=p||state.pregnancy;
+  if(!p||p.stage==='planning'||p.bornBabyId) return '';
+  const appts=(p.appts||[]).slice().sort((a,b)=>a.week-b.week);
+  if(!appts.length) return '';
+  const first=appts[0].week, last=appts[appts.length-1].week;
+  /* Where the plan comes from, as the vaccine row says it ("7 visits, United States (CDC)"): the source is
+     what makes a list of dates trustworthy at the moment she is deciding whether this app knows anything. */
+  const sk=pregCountryKey(p.country);
+  const src=sk==='custom'?'':(sk==='generic'?'WHO-aligned':((window.PREG&&PREG.antenatal[sk]&&PREG.antenatal[sk].label)||''));
+  return `${appts.length} appointment${appts.length===1?'':'s'}, ${first===last?'at week '+first:'week '+first+' to week '+last}${src?', '+src:''}`;
+}
 
 /* Restored at integration, item p15.
    p15 and p8 both built an appointment-calendar surface, because p15 was written before p8
@@ -13002,7 +13066,7 @@ function renderPregShell(){
     </div></div>`);
   startTick();
 }
-function pregGreeting(){ const name=myName(); const h=new Date().getHours(); const part=(h<5||h>=23)?'Resting up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening')); return name?`${part}, ${escapeHtml(name)} 🤍`:`${part} 🤍`; }
+function pregGreeting(){ const name=myFirstName(); const h=new Date().getHours(); const part=(h<5||h>=23)?'Resting up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening')); return name?`${part}, ${escapeHtml(name)} 🤍`:`${part} 🤍`; }
 /* Home anchor: your doctor one tap away (a real phone call, no friction). Comfort when it matters. */
 function pregDoctorCard(){
   const p=state.pregnancy; const team=(p&&p.careTeam)||[];
@@ -15556,15 +15620,23 @@ function welcomeBaby(){
    vaccinePlan() is one row per DOSE and several doses share one appointment, so counting rows and
    calling them "visits" would be a plain untruth to a parent reading it at 3am. Distinct due-ages
    is what she will actually turn up for. */
-function vaxProofLine(b){
-  b=b||activeBaby(); if(!b) return '';
+function vaxPlanFacts(b){
+  b=b||activeBaby(); if(!b) return null;
   try{
     const plan=vaccinePlan()||[];
     const visits=new Set(plan.map(v=>v.dueMonths)).size;
     const where=vaxCountryName(b.country)||'';
-    if(!visits||!where) return '';
-    return `Their vaccine plan is already waiting in Health: ${visits} visit${visits===1?'':'s'}, on the ${escapeHtml(where)} schedule.`;
-  }catch(e){ return ''; }
+    return (visits&&where)?{visits,where}:null;
+  }catch(e){ return null; }
+}
+function vaxProofLine(b){
+  const f=vaxPlanFacts(b); if(!f) return '';
+  return `Their vaccine plan is already waiting in Health: ${f.visits} visit${f.visits===1?'':'s'}, on the ${escapeHtml(f.where)} schedule.`;
+}
+// The same fact, short enough for a row's sub on the last onboarding sheet. Raw text: setItem escapes it.
+function vaxPlanSub(b){
+  const f=vaxPlanFacts(b); if(!f) return '';
+  return `${f.visits} visit${f.visits===1?'':'s'}, ${f.where}`;
 }
 function showBirthArrival(b){
   // She is not a new user. Pre-dismiss the baby-shell coach marks so the app stops introducing
@@ -18417,6 +18489,9 @@ function vaxCalendarCount(b,plan){
 function vaxCalendarLabel(n){
   return '📅 Put '+(n===1?'the next visit':'the visits still ahead')+' in my calendar';
 }
+/* The onboarding sheet's row: "Add to your calendar" over the same fact this label carries, still with no
+   count, for the same reason as above. Short, so the row is one line at 320px like its neighbours. */
+function vaxCalendarRowSub(n){ return n===1?'The next visit':'The visits still ahead'; }
 function vaxCalendarRow(b,plan){
   const n=vaxCalendarCount(b,plan);
   if(!n) return '';
@@ -21307,7 +21382,7 @@ function dismissPosterOffer(){ const b=activeBaby(); if(b) markSeen(posterOfferK
    sheet opens. Every other row here is a chore, and this is the one that gives something back. */
 function posterOfferRow(){
   const b=posterOfferable(); if(!b) return '';
-  return `<button class="btn-ghost" style="margin-top:10px" onclick="openBirthPoster()">🎀 See ${escapeHtml(b.name)}'s birth poster</button>`;
+  return setItem({act:'openBirthPoster', tint:'star', icon:'star', title:`${b.name}'s birth poster`, sub:'Made from their name and birthday', chev:true});
 }
 function openBirthPoster(){
   const b=activeBaby();
