@@ -19,8 +19,9 @@
  *   C. COMPANION, plain iPhone Safari (not installed): unchanged, Google leads and the code is a link.
  *      The "code box is first" matcher reads false here, so A's green is not the matcher being blind.
  *   D. the iPhone install sheet says she signs in once more with a code, and drops "no password".
- *   D2. signed in with an Apple relay address, the sheet names that exact address (as text) and says
- *       Apple forwards it; D3 is its companion, an everyday address with no Apple line.
+ *   D2. signed in with an Apple relay address, the sheet names that exact address and says Apple
+ *       forwards it; D2b, an address with markup in it shows as text; D3 is D2's companion, an
+ *       everyday address with no Apple line.
  *   E. on the home-screen app an undeliverable address, then a Google popup that never comes back: each
  *      time the screen gives the route that works, little-cubby.com in Safari.
  *
@@ -209,11 +210,18 @@ const read = (page) => page.evaluate(() => {
   };
   console.log('\nD2. the install sheet, signed in with an Apple relay address');
   {
-    const RELAY = 'bo.<i>x</i>7q@privaterelay.appleid.com';
+    /* The one relay fixture tools/address_check.js allows, made up for this test. */
+    const RELAY = 'cubby-fixture@privaterelay.appleid.com';
     const g = await sheetAs(RELAY);
-    ok('it names the exact address the code goes to', g.b.indexOf(RELAY) !== -1 && /code sent to bo\.<i>x<\/i>7q@privaterelay\.appleid\.com/.test(g.txt), g);
-    ok('the address is shown as text, never as markup', !g.injected, g);
+    ok('it names the exact address the code goes to', g.b.indexOf(RELAY) !== -1 && g.txt.indexOf('code sent to ' + RELAY) !== -1, g);
     ok('for a relay address it says Apple forwards it to her inbox', /Apple forwards it to your inbox/.test(g.txt), g.txt);
+  }
+  console.log('\nD2b. the address is shown as text, never as markup');
+  {
+    const ODD = 'bo.<i>x</i>7q@example.test';
+    const g = await sheetAs(ODD);
+    ok('it names the address exactly, markup and all', g.b.indexOf(ODD) !== -1, g);
+    ok('and no element was made from it', !g.injected, g);
   }
   console.log('\nD3. COMPANION: signed in with an everyday address');
   {

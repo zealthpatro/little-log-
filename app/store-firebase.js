@@ -229,6 +229,13 @@
        card version made the very next moment feel like a popup. Same content, no card chrome —
        the page itself carries it, in both themes. */
     + '#llAuthOv.ll-booting{background:transparent;}'
+    /* The iPhone home-screen app's sign-in (T88, emailFirstOnHomeScreen): a lead and a hint over the code
+       box, Google and Apple in a fold under it. */
+    + '.ll-email-lead{font-size:var(--fs-lead);font-weight:800;text-align:center;margin:4px auto 2px;max-width:340px;color:var(--ink,#2C2521);}'
+    + '.ll-email-hint{font-size:var(--fs-body);font-weight:600;line-height:1.45;text-align:center;margin:0 auto 8px;max-width:320px;color:var(--ink-soft,#6E635B);}'
+    + '.ll-other-ways{margin:16px auto 0;width:100%;max-width:340px;text-align:center;}'
+    + '.ll-other-ways>summary{cursor:pointer;font-size:var(--fs-body);font-weight:700;color:var(--ink-soft,#6E635B);padding:10px;min-height:44px;list-style-position:inside;}'
+    + '.ll-other-note{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft,#6E635B);margin:2px 0 8px;}'
     + '.ll-auth-logo{font-size:54px;line-height:1;margin-bottom:8px;}'
     + '.ll-auth-logo-img{width:84px;height:84px;border-radius:20px;display:block;margin:0 auto 12px;box-shadow:0 6px 18px rgba(0,0,0,.12);}'
     + '.ll-auth-card h1{font-family:"Fraunces",Georgia,serif;font-size:30px;margin:6px 0 4px;color:#2C2521;}'
@@ -1022,13 +1029,11 @@
     lead.className = 'll-email-lead';
     lead.id = 'llEmailLead';
     lead.textContent = 'Sign in with a code from your email';
-    lead.style.cssText = 'font-size:15px;font-weight:800;text-align:center;margin:4px auto 2px;max-width:340px;color:var(--ink,#2C2521)';
     /* Her phone offers her everyday address first; a Cubby made with Apple may use a hidden one. */
     var hint = document.createElement('div');
     hint.className = 'll-email-hint';
     hint.id = 'llEmailHint';
     hint.textContent = 'Use the email your Cubby account uses. If you signed up with Apple, it may be a hidden Apple address.';
-    hint.style.cssText = 'font-size:13px;font-weight:600;line-height:1.45;text-align:center;margin:0 auto 8px;max-width:320px;color:var(--ink-soft,#6E635B)';
     authCol.insertBefore(row, authCol.firstChild);
     authCol.insertBefore(hint, row);
     authCol.insertBefore(lead, hint);
@@ -1040,9 +1045,8 @@
     if (!others.length) return;
     var fold = document.createElement('details');
     fold.className = 'll-other-ways';
-    fold.style.cssText = 'margin:16px auto 0;width:100%;max-width:340px;text-align:center';
-    fold.innerHTML = '<summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--ink-soft,#6E635B);padding:10px;min-height:44px;list-style-position:inside">Other ways to sign in</summary>'
-      + '<div class="ll-other-note" style="font-size:12px;font-weight:600;color:var(--ink-soft,#6E635B);margin:2px 0 8px">Google and Apple can’t finish in this app. Open little-cubby.com in Safari to sign in with them.</div>';
+    fold.innerHTML = '<summary>Other ways to sign in</summary>'
+      + '<div class="ll-other-note">Google and Apple can’t finish in this app. Open little-cubby.com in Safari to sign in with them.</div>';
     others.forEach(function (b) { fold.appendChild(b); });
     var consent = authCol.querySelector('.ll-consent');
     if (consent) authCol.insertBefore(fold, consent); else authCol.appendChild(fold);
