@@ -32,6 +32,14 @@
  *         ahead / an hour ago / no end date; expired with ends_at ahead), each row read back for active, status and
  *         until, and a body laid out another way (indented) accepted as signed. status never says "no Pro" while
  *         active says Pro: ops and the admin directory read status, the app reads active.
+ *      W7 delivery order and repeats. Lemon Squeezy retries a failed delivery, so an older event can arrive after a newer
+ *         one: a late past_due from before a renewal (still active, the newer until) and a late active from before an
+ *         expiry (still off), each read back from the emulator with the document's updateTime unchanged; the same event
+ *         delivered twice (the same pro map, eventAt included); a webhook for a household that does not exist (200, and
+ *         the document still does not exist on the server); and the race, staged deterministically: the Worker's read
+ *         is answered, THEN a second delivery writes (a newer one, which the Worker must see on its second read and
+ *         leave alone; an older one, which it must write over; and a stream of them, after which it must give up with a
+ *         non-2xx so Lemon Squeezy retries). Both phones stay Pro after the late older event.
  *   G  the grace the app gives a failed renewal: a plan that comes back, then a payment that fails. Two and a half
  *      days late the family keeps Pro; three and a half days late (either side of the 3-day line) the Worker still says
  *      active (past_due is a plan to be fixed) and it is the app that turns Pro off. The "Then vs Now" card is compared word for word, not for the absence of a word.
@@ -144,7 +152,7 @@ const MUTANTS = [
   { id: 'M1b', what: 'an empty secret in the Worker\'s env is no longer refused', worker: [['if (!header || !secret) return false;', 'if (!header) return false;']], red: ['W2d'], browser: false },
   { id: 'M1c', what: 'the signature is computed but its comparison always passes', worker: [['return diff === 0;', 'return true;']], red: ['W2b', 'W2c'], browser: false },
   { id: 'M2', what: 'on_trial is mapped to canceled', worker: [["on_trial: 'trialing'", "on_trial: 'canceled'"]], red: ['W1b', 'W1c', 'A3'], browser: true },
-  { id: 'M3', what: 'the updateMask is dropped (a whole-document write)', worker: [["+ '?updateMask.fieldPaths=pro'", "+ ''"]], red: ['W1g'], browser: false },
+  { id: 'M3', what: 'the updateMask is dropped (a whole-document write)', worker: [["updateMask: { fieldPaths: ['pro'] },", '']], red: ['W1g'], browser: false },
   { id: 'M4', what: 'the webhook takes the household from a constant, not from the echo', worker: [[
     'const hid = event.meta && event.meta.custom_data && event.meta.custom_data.hid;', "const hid = '" + DECOY + "';"]], red: ['J5', 'J6'], browser: false },
   { id: 'M4b', what: 'the checkout sends a constant household, not the owner\'s', worker: [['custom: { hid: who.hid }', "custom: { hid: '" + DECOY + "' }"]], red: ['J3'], browser: false },
@@ -171,6 +179,16 @@ const MUTANTS = [
     worker: [['const runsOn = endsAt > Date.now();', 'const runsOn = false;']],
     app: ['app/store-firebase.js', [['window.LL.pro = d.pro || null;', 'setTimeout(function(){ window.LL.pro = d.pro || null; }, 2500);']]], red: ['A5'], browser: true },
   { id: 'M7', what: 'the 3-day grace check is removed from isPro', app: ['app/index.html', [['return !p.until || (+p.until + 3*86400000) > now();', 'return true;']]], red: ['A9'], browser: true },
+  // W7: an event is applied once and never over a newer one
+  { id: 'RM1', what: 'the age check is removed (an older event overwrites a newer one)', worker: [['if (storedAt > eventAt) return; // a newer event already holds the household', '']], red: ['W7d', 'W7g', 'W7m', 'A11'], browser: true },
+  { id: 'RM2', what: 'the age comparison is inverted (a newer event is refused, an older one written)', worker: [['if (storedAt > eventAt) return;', 'if (storedAt < eventAt) return;']], red: ['W7a', 'W7b'], browser: false },
+  { id: 'RM3', what: 'the precondition is dropped (the write goes through whatever happened since the read)', worker: [["updateMask: { fieldPaths: ['pro'] },\n        currentDocument: { updateTime: d.updateTime }", "updateMask: { fieldPaths: ['pro'] }"]], red: ['W7l', 'W7m', 'W7n', 'W7p'], browser: false },
+  { id: 'RM4', what: 'after a failed precondition the Worker writes the same thing again without reading', worker: [['// somebody wrote between the read and the write: read again and decide again',
+    "const c2 = await fetch(url.slice(0, url.indexOf('/documents/')) + '/documents:commit', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, headers), body: JSON.stringify({ writes: [{ update: { name: d.name, fields: { pro: { mapValue: { fields: plan } } } }, updateMask: { fieldPaths: ['pro'] } }] }) }); if (c2.ok) return;"]], red: ['W7l', 'W7m'], browser: false },
+  { id: 'RM5', what: 'after a failed precondition the Worker gives up and still answers 200', worker: [['// somebody wrote between the read and the write: read again and decide again', 'return;']], red: ['W7l', 'W7n', 'W7o', 'W7p'], browser: false },
+  { id: 'RM6', what: 'a webhook for a household that does not exist creates it again', worker: [['if (r.status === 404) return; // no such household: never create one',
+    "if (r.status === 404) { await fetch(url + '?updateMask.fieldPaths=pro', { method: 'PATCH', headers: Object.assign({ 'content-type': 'application/json' }, headers), body: JSON.stringify({ fields: { pro: { mapValue: { fields: plan } } } }) }); return; }"]], red: ['W7j', 'W7k'], browser: false },
+  { id: 'RM7', what: 'the event\'s own time is not stored (eventAt is left out of pro)', worker: [[',\n    eventAt: { integerValue: String(eventAt) }\n  };', '\n  };']], red: ['W7b', 'W7d', 'W7g'], browser: false },
 ];
 function applyEdits(src, edits, label) {
   let out = src;
@@ -358,6 +376,8 @@ async function inner() {
   const ENV = { FIREBASE_SA_KEY: JSON.stringify(SA), ALLOWED_ORIGINS: ORIGIN, LEMONSQUEEZY_API_KEY: 'ls_' + rnd(8), LS_STORE_ID: '5150',
     LS_VARIANT_MONTHLY: '70001', LS_VARIANT_ANNUAL: '70002', LS_WEBHOOK_SECRET: SECRET };
   let vendor = [];
+  let fsLog = [];     // what the Worker asked Firestore, in order: 'read', 'commit' or 'write'
+  let onRead = null;  // staging: runs after the server has answered the Worker's read of a household, before the Worker is given the answer
   globalThis.fetch = async (input, init) => {
     let url = String(input && input.url ? input.url : input);
     const body = init && init.body != null ? String(init.body) : '';
@@ -365,8 +385,17 @@ async function inner() {
     if (url === JWK_URL) return res({ keys: [JWK] });
     if (url.startsWith('https://oauth2.googleapis.com/token')) return res({ access_token: 't', expires_in: 3600 });
     if (url.startsWith('https://firestore.googleapis.com/v1/')) {
+      const method = String((init && init.method) || 'GET').toUpperCase();
+      const kind = /documents:commit$/.test(url) ? 'commit' : method === 'GET' ? 'read' : 'write';
+      fsLog.push(kind);
       url = url.replace('https://firestore.googleapis.com/v1/', 'http://localhost:' + FS_PORT + '/v1/');
-      return realFetch(url, Object.assign({}, init, { headers: Object.assign({}, (init && init.headers) || {}, ADMIN) }));
+      const fr = await realFetch(url, Object.assign({}, init, { headers: Object.assign({}, (init && init.headers) || {}, ADMIN) }));
+      if (kind === 'read' && onRead && /\/documents\/households\//.test(url)) {
+        const text = await fr.text(); // the answer as it stands now; whatever onRead writes is NOT in it
+        await onRead();
+        return new Response(text, { status: fr.status, headers: { 'content-type': 'application/json' } });
+      }
+      return fr;
     }
     if (url.startsWith('https://api.lemonsqueezy.com/v1/')) {
       const p = url.slice('https://api.lemonsqueezy.com/v1/'.length);
@@ -378,13 +407,13 @@ async function inner() {
   };
   const worker = (await import(pathToFileURL(path.join(WORKERS_DIR, WK)).href)).default;
   async function call(route, body, headers, env) {
-    vendor = [];
+    vendor = []; fsLog = [];
     const req = new Request('https://billing.test' + route, { method: 'POST', headers: Object.assign({ origin: ORIGIN, 'content-type': 'application/json' }, headers || {}),
       body: typeof body === 'string' ? body : JSON.stringify(body) });
     const origErr = console.error; console.error = () => {};
     let r; try { r = await worker.fetch(req, env || ENV); } finally { console.error = origErr; }
     let text = ''; try { text = await r.text(); } catch (e) {}
-    return { status: r.status, text, vendor: vendor.slice() };
+    return { status: r.status, text, vendor: vendor.slice(), fs: fsLog.slice() };
   }
   const sign = (payload, secret) => nodeCrypto.createHmac('sha256', secret).update(payload).digest('hex');
   const iso = (ms) => ms == null ? null : new Date(ms).toISOString().replace('Z', '000Z'); // Lemon Squeezy writes microseconds
@@ -405,7 +434,7 @@ async function inner() {
         status: a.status, status_formatted: a.status, pause: null, cancelled: a.status === 'cancelled' || a.status === 'expired',
         trial_ends_at: iso(a.trial), billing_anchor: 12, urls: { update_payment_method: 'https://cubby.lemonsqueezy.test/subscription/' + SUB.id + '/payment-details?signature=' + rnd(8),
           customer_portal: 'https://cubby.lemonsqueezy.test/billing?signature=' + rnd(8) },
-        renews_at: iso(a.renews), ends_at: iso(a.ends), created_at: iso(t), updated_at: iso(t), test_mode: true } },
+        renews_at: iso(a.renews), ends_at: iso(a.ends), created_at: iso(t), updated_at: iso(a.at != null ? a.at : t), test_mode: true } },
     }).replace(/\//g, '\\/');
   }
   const postWebhook = (payload, sig, env) => call('/webhook', payload, sig === null ? {} : { 'x-signature': sig === undefined ? sign(payload, SECRET) : sig }, env);
@@ -729,6 +758,101 @@ async function inner() {
   // leave Pro off, so G's first step is a real change on the phones
   await postWebhook(lsEvent('subscription_expired', echoed, { status: 'expired', ends: Date.now() - 20 * DAY }));
   if (!NO_BROWSER) { const s = await waitPro(false, 10000); ok('A6', '(and both phones are back to free before G starts)', s.ok, s.s); }
+
+  /* ================================================================================================ */
+  console.log('W7. a retried delivery arrives late: an event is applied once and never over a newer one');
+  // Event times are strictly increasing on one clock that follows the real one, so no event is ever in the future
+  // for long; "older" is always a few ms before what the household already holds.
+  let clock = Date.now();
+  const stamp = () => (clock = Math.max(clock + 50, Date.now()));
+  const evAt = (name, a, at) => lsEvent(name, echoed, Object.assign({}, a, { at }));
+  const hhRaw = () => raw('households/' + hid);
+  const same = (x, y) => proRaw(x) === proRaw(y) && x.updateTime === y.updateTime;
+  const reads = (r) => r.fs.filter((k) => k === 'read').length, commits = (r) => r.fs.filter((k) => k === 'commit').length;
+
+  // the renewal direction: renewed (active), then a past_due from before it, delivered late
+  const tNew = stamp();
+  const r7a = await postWebhook(evAt('subscription_updated', { status: 'active', renews: tNew + 30 * DAY }, tNew));
+  const p7a = proOf(await hhRaw()) || {};
+  ok('W7a', 'a renewal (active, a month out) is accepted and written', r7a.status === 200 && p7a.active === true && p7a.status === 'active' && p7a.until === Date.parse(iso(tNew + 30 * DAY)), { status: r7a.status, p7a });
+  ok('W7b', 'and the household keeps that event\'s own time: pro.eventAt is the payload\'s updated_at, in ms', p7a.eventAt === Date.parse(iso(tNew)), p7a);
+  if (!NO_BROWSER) { const s = await waitPro(true, 10000); ok('A11', '(both phones are Pro after the renewal)', s.ok, s.s); }
+  const b7c = await hhRaw();
+  const r7c = await postWebhook(evAt('subscription_updated', { status: 'past_due', renews: tNew - 5 * DAY }, tNew - 25));
+  const a7c = await hhRaw();
+  ok('W7c', 'a past_due from before the renewal, delivered late, is acknowledged (200: Lemon Squeezy must not retry it)', r7c.status === 200, { status: r7c.status, text: r7c.text.slice(0, 80) });
+  ok('W7d', 'and it changes nothing: still active with the renewal\'s until, the pro map and the document\'s updateTime exactly as they were',
+    same(a7c, b7c) && (proOf(a7c) || {}).status === 'active' && (proOf(a7c) || {}).until === Date.parse(iso(tNew + 30 * DAY)), { before: proRaw(b7c), after: proRaw(a7c), t: [b7c.updateTime, a7c.updateTime] });
+  if (!NO_BROWSER) await holdsThen('A11', 'after the late past_due both phones are still Pro (applying it would have switched them off: its renewal was past the grace)', true);
+
+  // the expiry direction: expired (off), then an active from before it, delivered late
+  const tGone = stamp();
+  const r7e = await postWebhook(evAt('subscription_expired', { status: 'expired', ends: tGone - 10 * DAY }, tGone));
+  const b7f = await hhRaw();
+  ok('W7e', 'an expiry is accepted and Pro is off', r7e.status === 200 && (proOf(b7f) || {}).active === false && (proOf(b7f) || {}).eventAt === Date.parse(iso(tGone)), { status: r7e.status, pro: proOf(b7f) });
+  const r7f = await postWebhook(evAt('subscription_updated', { status: 'active', renews: tGone + 30 * DAY }, tGone - 25));
+  const a7f = await hhRaw();
+  ok('W7f', 'an active from before the expiry, delivered late, is acknowledged (200)', r7f.status === 200, { status: r7f.status, text: r7f.text.slice(0, 80) });
+  ok('W7g', 'and it gives Pro back to nobody: still off, the pro map and the updateTime exactly as they were', same(a7f, b7f) && (proOf(a7f) || {}).active === false && (proOf(a7f) || {}).status === 'canceled', { before: proRaw(b7f), after: proRaw(a7f), t: [b7f.updateTime, a7f.updateTime] });
+
+  // the same event twice (Lemon Squeezy retried one the Worker had already taken): the same pro map
+  const tDup = stamp();
+  const dupPayload = evAt('subscription_updated', { status: 'active', renews: tDup + 30 * DAY }, tDup);
+  const d1 = await postWebhook(dupPayload); const afterD1 = await hhRaw();
+  const d2 = await postWebhook(dupPayload); const afterD2 = await hhRaw();
+  ok('W7h', 'the same event delivered twice: both are acknowledged (200), and the first one did write (active)', d1.status === 200 && d2.status === 200 && (proOf(afterD1) || {}).active === true, { s: [d1.status, d2.status], pro: proOf(afterD1) });
+  ok('W7i', 'and the household holds the same pro map after the second: every field, eventAt included', proRaw(afterD2) === proRaw(afterD1) && (proOf(afterD2) || {}).eventAt === Date.parse(iso(tDup)), { first: proRaw(afterD1), second: proRaw(afterD2) });
+
+  // a household that does not exist: acknowledged, never created
+  const ghost = 'hGhost' + rnd(6);
+  const rGhost = await postWebhook(lsEvent('subscription_created', ghost, { status: 'active', renews: Date.now() + 30 * DAY, at: stamp() }));
+  const ghostDoc = await raw('households/' + ghost);
+  ok('W7j', 'a webhook for a household that does not exist is acknowledged (200, so Lemon Squeezy does not retry it for ever), and the Worker looked and wrote nothing',
+    rGhost.status === 200 && rGhost.fs.join() === 'read', { status: rGhost.status, fs: rGhost.fs });
+  ok('W7k', 'and households/<that id> still does not exist on the server (the household next to it does: the check can see a document)', ghostDoc === null && !!(await hhRaw()), { ghost: ghostDoc && Object.keys(ghostDoc.fields) });
+
+  // the race, staged: the Worker's read is answered, THEN somebody else writes, then the Worker writes
+  const proMap = (over) => Object.assign({ active: true, plan: 'base', status: 'active', until: Date.now() + 40 * DAY, customer: String(SUB.customer), subId: SUB.id, eventAt: 0, updatedAt: Date.now() }, over);
+  const interleave = (make, times) => { // each of the Worker's first `times` reads of a household is followed by one write of make(k)'s map; o.last is what was written last
+    const o = { k: 0, last: null };
+    onRead = async () => { if (o.k >= times) return; o.k++; await adminPatch('households/' + hid, { pro: proMap(make(o.k)) }); o.last = await hhRaw(); };
+    return o;
+  };
+  // 1. a NEWER event gets in between: the Worker must see it on its second read and leave it alone
+  const tA = stamp();
+  const o1 = interleave(() => ({ eventAt: tA + 25, subId: 'interleaved-newer' }), 1);
+  const r7l = await postWebhook(evAt('subscription_updated', { status: 'paused', renews: tA + 10 * DAY }, tA));
+  onRead = null;
+  const f1 = await hhRaw();
+  ok('W7l', 'the race, a newer event written between the Worker\'s read and its write: the write is refused, the Worker reads again (two reads, one write) and acknowledges (200)',
+    r7l.status === 200 && o1.k === 1 && reads(r7l) === 2 && commits(r7l) === 1, { status: r7l.status, interleaved: o1.k, fs: r7l.fs });
+  ok('W7m', 'and the household still holds the newer event: exactly what the other delivery wrote, pro map and updateTime', !!o1.last && same(f1, o1.last) && (proOf(f1) || {}).subId === 'interleaved-newer', { want: o1.last && proRaw(o1.last), got: proRaw(f1) });
+  clock = Math.max(clock, tA + 25);
+  // 2. an OLDER event gets in between: the retry must write the Worker's own event (the companion: the retry path writes when it should)
+  const tB = stamp();
+  const o2 = interleave(() => ({ eventAt: tB - 25, subId: 'interleaved-older', status: 'past_due' }), 1);
+  const r7n = await postWebhook(evAt('subscription_updated', { status: 'paused', renews: tB + 10 * DAY }, tB));
+  onRead = null;
+  const f2 = proOf(await hhRaw()) || {};
+  ok('W7n', 'the same staging with an OLDER event written in between: the first write is refused, the Worker reads again, decides to write, and acknowledges (two reads, two writes)',
+    r7n.status === 200 && o2.k === 1 && reads(r7n) === 2 && commits(r7n) === 2, { status: r7n.status, interleaved: o2.k, fs: r7n.fs });
+  ok('W7o', 'and the household ends with the Worker\'s own event, not the older one', f2.subId === SUB.id && f2.status === 'paused' && f2.active === false && f2.eventAt === Date.parse(iso(tB)), f2);
+  // 3. somebody writes after EVERY read: the Worker gives up with a non-2xx, so Lemon Squeezy delivers it again
+  const tC = stamp();
+  const o3 = interleave((k) => ({ eventAt: tC - 30 + k, subId: 'interleaved-' + k, status: 'past_due' }), Infinity);
+  const r7p = await postWebhook(evAt('subscription_updated', { status: 'active', renews: tC + 30 * DAY }, tC));
+  onRead = null;
+  const f3 = await hhRaw();
+  ok('W7p', 'a household that changes under every attempt: the Worker tries a small bounded number of times (more than once, never for ever) and then answers an error, so the delivery is retried',
+    r7p.status >= 500 && reads(r7p) === commits(r7p) && reads(r7p) >= 2 && reads(r7p) <= 8 && reads(r7p) === o3.k, { status: r7p.status, interleaved: o3.k, fs: r7p.fs });
+  ok('W7q', 'and it wrote nothing of its own: the household is exactly what the last other write left', !!o3.last && same(f3, o3.last) && (proOf(f3) || {}).subId === 'interleaved-' + o3.k, { want: o3.last && proRaw(o3.last), got: proRaw(f3) });
+  // leave Pro off with the clock ahead of every event above, so G starts as it did before W7
+  clock = Math.max(clock, tC);
+  const tEnd = stamp();
+  const rEnd = await postWebhook(evAt('subscription_expired', { status: 'expired', ends: tEnd - 20 * DAY }, tEnd));
+  ok('W7r', '(and the next real event is written again: the household takes an expiry after the race, so G starts from Pro off)', rEnd.status === 200 && (proOf(await hhRaw()) || {}).active === false, rEnd.status);
+  if (!NO_BROWSER) { const s = await waitPro(false, 10000); ok('A6', '(and both phones are back to free before G starts)', s.ok, s.s); }
+  await sleep(Math.max(0, clock - Date.now()) + 20); // G's events are stamped with the real clock: they must come after every time used here
 
   /* ================================================================================================ */
   console.log('G. a family comes back, then a renewal fails: the app\'s 3-day grace');
