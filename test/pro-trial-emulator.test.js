@@ -11,22 +11,30 @@
  *      back: its custom.hid is the owner's household, and it asks for the variant the Worker is configured with.
  *      Every webhook below carries exactly that echoed value as meta.custom_data.hid (never an id typed here), and
  *      the write it causes lands on that household and on no other (a bystander household is seeded beside it).
- *      The app's trial button asks for the plan whose variant was checked.
+ *      The app is run with selling switched on in a temp copy (PRO_SELLING is false in code until go-live), its
+ *      checkout address a stub that records the request: the phone's "Start 7-day free trial" button is pressed and
+ *      what it sends (the household, plan annual) is read back. J7, at the very end, re-checks the bystander.
  *   W  the Worker half, Lemon Squeezy:
  *      W2 refusals (twice: before any plan exists, and again with a plan on): no X-Signature, a signature made
- *         with another secret, a body changed after signing, an empty secret in the Worker's env. Each answers
- *         400 and leaves the household document exactly as it was (the whole pro map and updateTime).
+ *         with another secret, a body changed after signing, an empty secret in the Worker's env, a header that is
+ *         only the first half of the right signature. Each answers 400 and leaves the household document exactly as it was (the whole pro map and updateTime).
  *      W1 a signed subscription_created, on_trial, seven days out: households/{hid}.pro reads back active, trialing,
  *         until = renews_at, the subscription and customer from the payload, and every other field of the
  *         household (members, memberInfo, a seeded ordinary field, all of it) is identical before and after.
  *         W1 is the companion that proves the write path works, so W2's "unchanged" can be trusted.
+ *         Every signed body is written the way Lemon Squeezy writes it ("\/" for each slash), so the signature is
+ *         only right for the bytes as received, and a Worker that re-encodes the body refuses every real webhook.
  *      W3 the trial converts (subscription_updated, active, a year out): still active, until moved. A payment
  *         event (an invoice, not a subscription) is acknowledged and changes nothing.
  *      W4 cancelled, ends_at in the future: Pro stays until ends_at.
  *      W5 expired, ends_at past the app's 3-day grace: Pro is off.
- *   G  the grace the app gives a failed renewal: a plan that comes back, then a payment that fails. Inside the grace
- *      the family keeps Pro; past it the Worker still says active (past_due is a plan to be fixed) and it is the
- *      app that turns Pro off.
+ *      W6 a table: every status Lemon Squeezy has (and one it does not) on each side of its time (paid until an hour
+ *         ahead / an hour ago / no end date; expired with ends_at ahead), each row read back for active, status and
+ *         until, and a body laid out another way (indented) accepted as signed. status never says "no Pro" while
+ *         active says Pro: ops and the admin directory read status, the app reads active.
+ *   G  the grace the app gives a failed renewal: a plan that comes back, then a payment that fails. Two and a half
+ *      days late the family keeps Pro; three and a half days late (either side of the 3-day line) the Worker still says
+ *      active (past_due is a plan to be fixed) and it is the app that turns Pro off. The "Then vs Now" card is compared word for word, not for the absence of a word.
  *   A  the app half, on both phones, with no reload: before W1 isPro() is false on the owner's phone and the
  *      caregiver's; refused webhooks change nothing; after W1 both are Pro within a bounded wait (one plan covers
  *      the family) and a surface a parent can read changes (Album > Memories > "Then vs Now" loses its "1 free"
@@ -40,8 +48,8 @@
  *                                                            assertion red; an unmutated control passes first
  *
  * Env: PRO_TRIAL_WORKERS (same as the argument), PRO_TRIAL_TREE (serve another tree's app), PRO_TRIAL_NO_BROWSER=1
- * (sections J, W and G only), RULES_FILE, CHROME_PATH. Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT,
- * WS_PORT; a port not given is picked free from 20000-32000.
+ * (sections J, W and G only), PRO_TRIAL_JOBS (self-test parallelism, default 3), RULES_FILE, CHROME_PATH. Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT,
+ * WS_PORT, CK_PORT; a port not given is picked free from 20000-32000.
  */
 'use strict';
 const fs = require('fs');
@@ -60,11 +68,12 @@ const PICK = ARGV.find((a) => !a.startsWith('--')) || process.env.PRO_TRIAL_WORK
 const WORKERS_DIR = PICK ? path.resolve(PICK) : path.join(ROOT, 'workers', 'pro-billing');
 const TREE = process.env.PRO_TRIAL_TREE ? path.resolve(process.env.PRO_TRIAL_TREE) : ROOT;
 const NO_BROWSER = process.env.PRO_TRIAL_NO_BROWSER === '1';
+const SELF_JOBS = Math.max(1, Number(process.env.PRO_TRIAL_JOBS) || 3); // mutants run this many at a time
 const RULES_FILE = process.env.RULES_FILE || path.join(ROOT, 'firestore.rules');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const EXEC_PROJECT = 'demo-cubby-protrial';
 const PAGE_PROJECT = 'little-log-a9caa'; // the id app/firebase-init.js gives the SDK; emulator only
-const PORT_NAMES = ['FS_PORT', 'AUTH_PORT', 'WEB_PORT', 'HUB_PORT', 'LOG_PORT', 'WS_PORT'];
+const PORT_NAMES = ['FS_PORT', 'AUTH_PORT', 'WEB_PORT', 'HUB_PORT', 'LOG_PORT', 'WS_PORT', 'CK_PORT'];
 const DECOY = 'hDecoyNeighbour'; // a bystander household: the write must never land on it
 
 let pass = 0, fail = 0;
@@ -140,10 +149,24 @@ const MUTANTS = [
     'const hid = event.meta && event.meta.custom_data && event.meta.custom_data.hid;', "const hid = '" + DECOY + "';"]], red: ['J5', 'J6'], browser: false },
   { id: 'M4b', what: 'the checkout sends a constant household, not the owner\'s', worker: [['custom: { hid: who.hid }', "custom: { hid: '" + DECOY + "' }"]], red: ['J3'], browser: false },
   { id: 'M5', what: 'the cancel fix is reverted (a cancelled plan loses Pro at once)', worker: [
-    ["const active = ['trialing', 'active', 'past_due'].includes(status) || endsAt > Date.now();", "const active = ['trialing', 'active', 'past_due'].includes(status);"],
-    ['const endIso = cancelled ? (attrs.ends_at || attrs.renews_at) : (attrs.renews_at || attrs.ends_at || attrs.trial_ends_at);', 'const endIso = attrs.renews_at || attrs.ends_at || attrs.trial_ends_at || null;']], red: ['W4b', 'A5'], browser: true },
+    ['const runsOn = endsAt > Date.now();', 'const runsOn = false;']], red: ['W4b', 'W6f', 'A5'], browser: true },
   { id: 'M6', what: 'store-firebase.js does not set LL.pro from the household', app: ['app/store-firebase.js', [['window.LL.pro = d.pro || null;', 'window.LL.pro = null;']]], red: ['A3'], browser: true },
   { id: 'M6b', what: 'the app reads a different field than the Worker writes (isPro reads .activeNow)', app: ['app/index.html', [['if(!p || !p.active) return false;', 'if(!p || !p.activeNow) return false;']]], red: ['A3'], browser: true },
+  { id: 'WM1', what: 'the signature is checked against the body re-encoded, not the bytes as received', worker: [[
+    'if (!(await verifyLemonSig(payload, sig, env.LS_WEBHOOK_SECRET))) {', 'if (!(await verifyLemonSig(JSON.stringify(JSON.parse(payload)), sig, env.LS_WEBHOOK_SECRET))) {']], red: ['W1a', 'W6l'], browser: false },
+  { id: 'WM6', what: 'a header that is only the start of the right signature is accepted (only its length is compared)', worker: [
+    ['if (hex.length !== header.length) return false;', ''], ['for (let i = 0; i < hex.length; i++) diff', 'for (let i = 0; i < header.length; i++) diff']], red: ['W2i', 'W2j'], browser: false },
+  { id: 'WM2', what: 'a cancelled plan keeps Pro whatever ends_at says (the end is never looked at)', worker: [['const runsOn = endsAt > Date.now();', 'const runsOn = cancelled;']], red: ['W6g', 'W6h'], browser: false },
+  { id: 'WM3', what: 'an expired plan keeps Pro for three more days', worker: [[
+    'const active = runsOn ||', "const active = runsOn || (attrs.status === 'expired' && (Date.parse(attrs.ends_at || '') || 0) + 3 * 86400000 > Date.now()) ||"]], red: ['W6i'], browser: false },
+  { id: 'WM5', what: 'a paused plan counts as Pro', worker: [["['trialing', 'active', 'past_due'].includes(status)", "['trialing', 'active', 'past_due', 'paused'].includes(status)"]], red: ['W6e'], browser: false },
+  { id: 'WM7', what: 'a cancelled plan is written with a status that says no Pro while active says Pro', worker: [["const status = runsOn ? 'active' : (LS_STATUS[attrs.status] || 'canceled');", "const status = LS_STATUS[attrs.status] || 'canceled';"]], red: ['W4c', 'W6f'], browser: false },
+  { id: 'WMB', what: 'an expired event is written to a different household than the echoed one', worker: [[
+    'await setPro(env, hid, data.attributes || {}, String(data.id || \'\'));', "await setPro(env, (data.attributes || {}).status === 'expired' ? '" + DECOY + "' : hid, data.attributes || {}, String(data.id || ''));"]], red: ['J7'], browser: false },
+  { id: 'AM1', what: 'the app gives no grace to a late renewal', app: ['app/index.html', [['return !p.until || (+p.until + 3*86400000) > now();', 'return !p.until || (+p.until) > now();']]], red: ['A8'], browser: true },
+  { id: 'AM2', what: 'the app\'s grace is seven days, not three', app: ['app/index.html', [['return !p.until || (+p.until + 3*86400000) > now();', 'return !p.until || (+p.until + 7*86400000) > now();']]], red: ['A9'], browser: true },
+  { id: 'AM3', what: 'a family on Pro sees the lock badge on the card (proTag swapped)', app: ['app/index.html', [["function proTag(k){ return isPro()?'':", "function proTag(k){ return isPro()?' \u00b7 Pro \u2728':"]]], red: ['A3'], browser: true },
+  { id: 'AM6', what: 'the trial button asks for the monthly plan whatever it was given', app: ['app/index.html', [["plan: plan==='monthly'?'monthly':'annual'", "plan: 'monthly'"]]], red: ['J4'], browser: true },
   { id: 'M7', what: 'the 3-day grace check is removed from isPro', app: ['app/index.html', [['return !p.until || (+p.until + 3*86400000) > now();', 'return true;']]], red: ['A9'], browser: true },
 ];
 function applyEdits(src, edits, label) {
@@ -155,14 +178,36 @@ function applyEdits(src, edits, label) {
   if (out === src) throw new Error(label + ': the mutation changed nothing');
   return out;
 }
-function runChild(env, label) {
-  const r = spawnSync(process.execPath, [__filename], { env, encoding: 'utf8', timeout: 420000, maxBuffer: 64 * 1024 * 1024 });
-  const out = (r.stdout || '') + (r.stderr || '');
-  const fails = [...out.matchAll(/^ {2}FAIL (\S+)/gm)].map((m) => m[1]);
-  return { code: r.status, out, fails, pass: /PRO-TRIAL-EMU: PASS/.test(out) };
+/* One child run: its own ports (distinct from every other child's), its own process group, and a timeout that
+ * stops the whole group (the node child and the emulators it started), not just the one process. */
+const takenPorts = new Set();
+async function portsFor() {
+  const out = {};
+  for (const n of PORT_NAMES) {
+    for (let i = 0; i < 400 && !out[n]; i++) {
+      const p = 20000 + Math.floor(Math.random() * 12000);
+      if (!takenPorts.has(p) && await isFree(p)) { takenPorts.add(p); out[n] = String(p); }
+    }
+    if (!out[n]) throw new Error('no free port for ' + n + ' in 20000-32000');
+  }
+  return out;
+}
+const TIMEOUT_MS = 420000;
+function runChild(env) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [__filename], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', done = false;
+    const add = (d) => { out += d; if (out.length > 64 * 1024 * 1024) out = out.slice(-32 * 1024 * 1024); };
+    child.stdout.on('data', add); child.stderr.on('data', add);
+    const killGroup = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { try { child.kill('SIGKILL'); } catch (e2) {} } };
+    const timer = setTimeout(() => { out += '\n  FAIL timeout after ' + TIMEOUT_MS / 1000 + ' s\n'; killGroup(); }, TIMEOUT_MS);
+    child.on('close', (code) => {
+      if (done) return; done = true; clearTimeout(timer); killGroup();
+      resolve({ code, out, fails: [...out.matchAll(/^ {2}FAIL (\S+)/gm)].map((m) => m[1]), pass: /PRO-TRIAL-EMU: PASS/.test(out) });
+    });
+  });
 }
 async function selfTest() {
-  await ensurePorts();
   const baseEnv = () => {
     const e = Object.assign({}, process.env);
     delete e.PRO_TRIAL_INNER; delete e.PRO_TRIAL_WORKERS; delete e.PRO_TRIAL_TREE; delete e.PRO_TRIAL_NO_BROWSER;
@@ -170,38 +215,52 @@ async function selfTest() {
   };
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-protrial-self-'));
   const bad = [];
-  console.log('self-test: an unmutated control, then ' + MUTANTS.length + ' mutants, each on a temp copy of the real files\n');
-  const control = runChild(baseEnv(), 'control');
-  const controlOk = control.code === 0 && control.pass && control.fails.length === 0;
-  console.log((controlOk ? '  ok   ' : '  FAIL ') + 'control (nothing mutated) passes' + (controlOk ? '' : ': ' + control.fails.join(',') + '\n' + control.out.slice(-1500)));
-  if (!controlOk) bad.push('control');
-  for (const m of MUTANTS) {
-    const dir = path.join(scratch, m.id);
-    const env = baseEnv();
-    try {
-      if (m.worker) {
-        const w = path.join(dir, 'workers');
-        fs.mkdirSync(w, { recursive: true });
-        for (const f of fs.readdirSync(path.join(ROOT, 'workers', 'pro-billing'))) {
-          const from = path.join(ROOT, 'workers', 'pro-billing', f);
-          if (fs.statSync(from).isFile() && /\.js$/.test(f)) fs.copyFileSync(from, path.join(w, f));
+  const jobs = [{ id: 'control', what: 'nothing mutated', red: [], browser: true }].concat(MUTANTS);
+  console.log('self-test: an unmutated control, then ' + MUTANTS.length + ' mutants, each on a temp copy of the real files (' + SELF_JOBS + ' at a time)\n');
+  const results = new Map();
+  let next = 0;
+  async function lane() {
+    while (next < jobs.length) {
+      const m = jobs[next++];
+      const dir = path.join(scratch, m.id);
+      const env = Object.assign(baseEnv(), await portsFor());
+      try {
+        if (m.id === 'control') { /* the real files */ }
+        else if (m.worker) {
+          const w = path.join(dir, 'workers');
+          fs.mkdirSync(w, { recursive: true });
+          for (const f of fs.readdirSync(path.join(ROOT, 'workers', 'pro-billing'))) {
+            const from = path.join(ROOT, 'workers', 'pro-billing', f);
+            if (fs.statSync(from).isFile() && /\.js$/.test(f)) fs.copyFileSync(from, path.join(w, f));
+          }
+          fs.writeFileSync(path.join(w, WK), applyEdits(fs.readFileSync(path.join(w, WK), 'utf8'), m.worker, m.id));
+          env.PRO_TRIAL_WORKERS = w;
+        } else {
+          // a temp tree: serve.js, and app/ made of links to the real files except the one mutated copy
+          const [rel, edits] = m.app;
+          fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
+          fs.copyFileSync(path.join(ROOT, 'tools', 'serve.js'), path.join(dir, 'tools', 'serve.js'));
+          fs.mkdirSync(path.join(dir, 'app'));
+          for (const f of fs.readdirSync(path.join(ROOT, 'app'))) fs.symlinkSync(path.join(ROOT, 'app', f), path.join(dir, 'app', f));
+          fs.unlinkSync(path.join(dir, rel));
+          fs.writeFileSync(path.join(dir, rel), applyEdits(fs.readFileSync(path.join(ROOT, rel), 'utf8'), edits, m.id));
+          env.PRO_TRIAL_TREE = dir;
         }
-        fs.writeFileSync(path.join(w, WK), applyEdits(fs.readFileSync(path.join(w, WK), 'utf8'), m.worker, m.id));
-        env.PRO_TRIAL_WORKERS = w;
-      } else {
-        // a temp tree: serve.js, and app/ made of links to the real files except the one mutated copy
-        const [rel, edits] = m.app;
-        fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
-        fs.copyFileSync(path.join(ROOT, 'tools', 'serve.js'), path.join(dir, 'tools', 'serve.js'));
-        fs.mkdirSync(path.join(dir, 'app'));
-        for (const f of fs.readdirSync(path.join(ROOT, 'app'))) fs.symlinkSync(path.join(ROOT, 'app', f), path.join(dir, 'app', f));
-        fs.unlinkSync(path.join(dir, rel));
-        fs.writeFileSync(path.join(dir, rel), applyEdits(fs.readFileSync(path.join(ROOT, rel), 'utf8'), edits, m.id));
-        env.PRO_TRIAL_TREE = dir;
-      }
-    } catch (e) { console.log('  FAIL ' + m.id + ' ' + m.what + ': ' + e.message); bad.push(m.id); continue; }
-    if (!m.browser) env.PRO_TRIAL_NO_BROWSER = '1';
-    const r = runChild(env, m.id);
+      } catch (e) { results.set(m.id, { error: e.message }); continue; }
+      if (!m.browser) env.PRO_TRIAL_NO_BROWSER = '1';
+      results.set(m.id, await runChild(env));
+    }
+  }
+  await Promise.all(Array.from({ length: SELF_JOBS }, lane));
+  for (const m of jobs) {
+    const r = results.get(m.id);
+    if (r.error) { console.log('  FAIL ' + m.id + ' ' + m.what + ': ' + r.error); bad.push(m.id); continue; }
+    if (m.id === 'control') {
+      const good = r.code === 0 && r.pass && r.fails.length === 0;
+      console.log((good ? '  ok   ' : '  FAIL ') + 'control (nothing mutated) passes' + (good ? '' : ': ' + r.fails.join(',') + '\n' + r.out.slice(-1500)));
+      if (!good) bad.push('control');
+      continue;
+    }
     const missing = m.red.filter((id) => !r.fails.includes(id));
     const good = r.code !== 0 && missing.length === 0;
     console.log((good ? '  ok   ' : '  FAIL ') + m.id + ' ' + m.what + ': red at ' + (r.fails.join(',') || 'nothing')
@@ -332,6 +391,8 @@ async function inner() {
   let variantAsked = Number(ENV.LS_VARIANT_ANNUAL);
   function lsEvent(name, hid, a) {
     const t = Date.now();
+    // Lemon Squeezy's server writes "\/" for every slash, so what is signed is NOT what JSON.stringify makes of the
+    // parsed body: a Worker that checks anything but the raw bytes refuses every real webhook
     return JSON.stringify({
       meta: { test_mode: true, event_name: name, webhook_id: nodeCrypto.randomUUID(), custom_data: hid === undefined ? {} : { hid } },
       data: { type: a.type || 'subscriptions', id: a.type ? String(900000 + Math.floor(Math.random() * 90000)) : SUB.id, attributes: a.type ? { subscription_id: Number(SUB.id), status: 'paid', test_mode: true } : {
@@ -341,7 +402,7 @@ async function inner() {
         trial_ends_at: iso(a.trial), billing_anchor: 12, urls: { update_payment_method: 'https://cubby.lemonsqueezy.test/subscription/' + SUB.id + '/payment-details?signature=' + rnd(8),
           customer_portal: 'https://cubby.lemonsqueezy.test/billing?signature=' + rnd(8) },
         renews_at: iso(a.renews), ends_at: iso(a.ends), created_at: iso(t), updated_at: iso(t), test_mode: true } },
-    });
+    }).replace(/\//g, '\\/');
   }
   const postWebhook = (payload, sig, env) => call('/webhook', payload, sig === null ? {} : { 'x-signature': sig === undefined ? sign(payload, SECRET) : sig }, env);
 
@@ -389,21 +450,44 @@ async function inner() {
     }
     return { ok: false, s };
   };
+  // the card's words, exactly: a missing card, a lock badge or a stray tag is not either of these
+  const CARD_FREE = 'Then vs Now Side by side \u00b7 1 free', CARD_PRO = 'Then vs Now Side by side';
   const waitSurface = async (page, wantFree, ms) => {
     const stop = Date.now() + (ms || 8000);
     let t = null;
-    while (Date.now() < stop) { t = await surface(page); if (t && /free/.test(t) === wantFree) return { ok: true, t }; await sleep(150); }
+    while (Date.now() < stop) { t = await surface(page); if (t === (wantFree ? CARD_FREE : CARD_PRO)) return { ok: true, t }; await sleep(150); }
     return { ok: false, t };
   };
 
+  /* The app the phones run is THIS tree's with selling switched on: PRO_SELLING is a code switch (false until the
+   * founder's go-live), and while it is false the trial button is never drawn. Two lines are changed in a temp copy,
+   * the checkout address is a stub on CK_PORT that records what the phone sends, and nothing else differs. */
+  const SELLING_EDITS = [['const PRO_SELLING = false;', 'const PRO_SELLING = true;'], ["checkoutUrl: '',   // e.g.", "checkoutUrl: 'http://localhost:" + Number(process.env.CK_PORT) + "/checkout',   // e.g."]];
+  const checkoutAsked = [];
+  let ckSrv = null, SERVE = TREE;
   if (!NO_BROWSER) {
-    svc = spawn('node', [path.join(TREE, 'tools', 'serve.js')], { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(WEB_PORT) }) });
+    SERVE = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-protrial-tree-'));
+    fs.mkdirSync(path.join(SERVE, 'tools'));
+    fs.copyFileSync(path.join(TREE, 'tools', 'serve.js'), path.join(SERVE, 'tools', 'serve.js'));
+    fs.mkdirSync(path.join(SERVE, 'app'));
+    for (const f of fs.readdirSync(path.join(TREE, 'app'))) if (f !== 'index.html') fs.symlinkSync(path.join(TREE, 'app', f), path.join(SERVE, 'app', f));
+    fs.writeFileSync(path.join(SERVE, 'app', 'index.html'), applyEdits(fs.readFileSync(path.join(TREE, 'app', 'index.html'), 'utf8'), SELLING_EDITS, 'the selling copy of index.html'));
+    process.on('exit', () => { try { fs.rmSync(SERVE, { recursive: true, force: true }); } catch (e) {} });
+    ckSrv = http.createServer((req, res) => {
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, OPTIONS' };
+      if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+      let b = ''; req.on('data', (c) => { b += c; });
+      req.on('end', () => { checkoutAsked.push(b); res.writeHead(400, Object.assign({ 'content-type': 'application/json' }, cors)); res.end('{"error":"stub"}'); }); // no url: the app stays where it is
+    }).listen(Number(process.env.CK_PORT));
+    process.on('exit', () => { try { ckSrv.close(); } catch (e) {} });
+    svc = spawn('node', [path.join(SERVE, 'tools', 'serve.js')], { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(WEB_PORT) }) });
     process.on('exit', () => { try { svc.kill(); } catch (e) {} });
     for (let i = 0; i < 40 && (await get(`http://localhost:${WEB_PORT}/app/`)).status !== 200; i++) await sleep(250);
     const servedStore = await realFetch(`http://localhost:${WEB_PORT}/app/store-firebase.js`).then((r) => r.text()).catch(() => '');
     const servedIndex = await realFetch(`http://localhost:${WEB_PORT}/app/index.html`).then((r) => r.text()).catch(() => '');
-    ok('A0', 'the static server serves THIS tree\'s store-firebase.js and index.html, byte for byte',
-      servedStore === fs.readFileSync(path.join(TREE, 'app', 'store-firebase.js'), 'utf8') && servedIndex === fs.readFileSync(path.join(TREE, 'app', 'index.html'), 'utf8'));
+    ok('A0', 'the static server serves THIS tree\'s store-firebase.js, and its index.html with the two selling lines changed, byte for byte',
+      servedStore === fs.readFileSync(path.join(TREE, 'app', 'store-firebase.js'), 'utf8')
+      && servedIndex === applyEdits(fs.readFileSync(path.join(TREE, 'app', 'index.html'), 'utf8'), SELLING_EDITS, 'A0'));
     const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
     dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
     browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(),
@@ -462,7 +546,7 @@ async function inner() {
     ok('A1', 'neither phone is the iPhone app path and cubby-pro-dev is not set (or isPro() would mean nothing)', a.every((x) => x.hidden === false && x.dev === null), a);
     ok('A1', 'before any plan: isPro() is false on the owner\'s phone and on the caregiver\'s', a.every((x) => x.pro === false), a);
     const s0 = [await surface(ownerPage), await surface(carePage)];
-    ok('A1', 'and the surface reads as free-tier on both: "Then vs Now" carries its "1 free" count', s0.every((t) => t && /1 free/.test(t)), s0);
+    ok('A1', 'and the surface reads as free-tier on both: "Then vs Now" carries its "1 free" count', s0.every((t) => t === CARD_FREE), s0);
   }
 
   /* ================================================================================================ */
@@ -478,9 +562,22 @@ async function inner() {
     !!rel.variant && rel.variant.data.id === ENV.LS_VARIANT_ANNUAL && !!rel.store && rel.store.data.id === ENV.LS_STORE_ID, rel);
   ok('J3', 'the custom.hid it hands Lemon Squeezy to echo back is the owner\'s household (the server\'s own record of it)', typeof echoed === 'string' && echoed === hid && echoed === await hidOf(ownerUid), { echoed, hid });
   variantAsked = Number(rel.variant && rel.variant.data.id) || variantAsked;
-  const html = fs.readFileSync(path.join(TREE, 'app', 'index.html'), 'utf8');
-  const trialBtn = html.match(/onclick="startProCheckout\('(\w+)'\)">\$\{uiTxt\(L\.annual\|\|'Start 7-day free trial/);
-  ok('J4', 'the app\'s "Start 7-day free trial" button asks for the plan whose variant J2 checked (annual)', !!trialBtn && trialBtn[1] === 'annual', trialBtn && trialBtn[1]);
+  if (!NO_BROWSER) {
+    // the owner's phone: open the Pro sheet, press "Start 7-day free trial", and read what the app sent
+    await ownerPage.evaluate(() => { openPro(); });
+    const pressed = await ownerPage.evaluate(() => {
+      const b = Array.from(document.querySelectorAll('#sheet button')).find((x) => /Start 7-day free trial/.test(x.innerText));
+      if (b) b.click();
+      return !!b;
+    });
+    await until(() => checkoutAsked.length > 0, 10000);
+    const sent = (() => { try { return JSON.parse(checkoutAsked[0] || '{}'); } catch (e) { return {}; } })();
+    ok('J4', 'the app\'s "Start 7-day free trial" button is on the sheet, and pressing it sends the household and plan "annual" (the variant J2 checked)',
+      pressed && checkoutAsked.length === 1 && sent.plan === 'annual' && sent.hid === hid && typeof sent.idToken === 'string' && sent.idToken.length > 20, { pressed, sent: Object.assign({}, sent, { idToken: sent.idToken ? '(' + sent.idToken.length + ' chars)' : undefined }) });
+    await sleep(600); // the loader and the "could not start" toast settle; no navigation happened
+    await ownerPage.evaluate(() => { try { hideLoader(); } catch (e) {} closeSheet(); });
+    ok('J4', '(and the phone is still on the same page: no reload)', await ownerPage.evaluate(() => window.__protrialDoc === true));
+  }
 
   /* ================================================================================================ */
   console.log('W2. webhooks Lemon Squeezy did not sign change nothing (before any plan exists)');
@@ -493,13 +590,14 @@ async function inner() {
       [ids[1], 'a signature made with another secret', await postWebhook(payload, sign(payload, 'another-secret-' + rnd(6)))],
       [ids[2], 'a body changed after signing', await postWebhook(changed, sign(payload, SECRET))],
       [ids[3], 'an empty secret in the Worker\'s env (even with the signature that secret would make)', await postWebhook(payload, sign(payload, ''), Object.assign({}, ENV, { LS_WEBHOOK_SECRET: '' }))],
+      [ids[4], 'the first half of the right signature (a header that only starts like it)', await postWebhook(payload, sign(payload, SECRET).slice(0, 32))],
     ];
     const after = await raw('households/' + hid);
     for (const [id, what, r] of cases) ok(id, what + ' -> 400' + label, r.status === 400, { status: r.status, text: r.text.slice(0, 80) });
-    ok(ids[4], 'and the household document is exactly as it was: the whole pro map and updateTime' + label,
+    ok(ids[5], 'and the household document is exactly as it was: the whole pro map and updateTime' + label,
       proRaw(after) === proRaw(before) && after.updateTime === before.updateTime && restOf(after) === restOf(before), { before: proRaw(before), after: proRaw(after), t: [before.updateTime, after.updateTime] });
   };
-  await refusals('before', { status: 'active', renews: Date.now() + 365 * DAY, trial: Date.now() - DAY }, ['W2a', 'W2b', 'W2c', 'W2d', 'W2u'], '');
+  await refusals('before', { status: 'active', renews: Date.now() + 365 * DAY, trial: Date.now() - DAY }, ['W2a', 'W2b', 'W2c', 'W2d', 'W2i', 'W2u'], '');
   if (!NO_BROWSER) {
     await sleep(1500);
     const after = await waitPro(false, 1500);
@@ -531,11 +629,11 @@ async function inner() {
     const on = await waitPro(true, 10000);
     ok('A3', 'with no reload, isPro() turns true on the owner\'s phone and on the caregiver\'s within the wait (one plan covers the family)', on.ok && on.s.every((x) => x.sameDocument), on.s);
     const s = [await waitSurface(ownerPage, false), await waitSurface(carePage, false)];
-    ok('A3', 'and a surface a parent can read changed on both: "Then vs Now" lost its "1 free" count', s.every((x) => x.ok), s.map((x) => x.t));
+    ok('A3', 'and a surface a parent can read changed on both: "Then vs Now" reads exactly "' + CARD_PRO + '" (no count, no lock badge)', s.every((x) => x.ok), s.map((x) => x.t));
   }
   // unsigned attempts to change a plan that exists: nothing moves
   console.log('W2. (again, with a plan on) a webhook Lemon Squeezy did not sign cannot end it either');
-  await refusals('after', { status: 'expired', renews: null, ends: Date.now() - 30 * DAY }, ['W2e', 'W2f', 'W2g', 'W2h', 'W2v'], ' (a plan is on)');
+  await refusals('after', { status: 'expired', renews: null, ends: Date.now() - 30 * DAY }, ['W2e', 'W2f', 'W2g', 'W2h', 'W2j', 'W2v'], ' (a plan is on)');
   if (!NO_BROWSER) { await sleep(1200); const still = await waitPro(true, 1500); ok('A3', 'and both phones are still Pro after them', still.ok, still.s); }
 
   /* ================================================================================================ */
@@ -561,7 +659,7 @@ async function inner() {
   const pro4 = proOf(await raw('households/' + hid)) || {};
   ok('W4a', 'accepted (200)', w4.status === 200, w4.status);
   ok('W4b', 'Pro stays on until ends_at: active is still true', pro4.active === true, pro4);
-  ok('W4c', 'the status says what happened: canceled', pro4.status === 'canceled', pro4);
+  ok('W4c', 'and status says so too (active, as Stripe\'s cancel-at-period-end does): ops and the admin directory read status, the app reads active', pro4.status === 'active', pro4);
   ok('W4d', 'and until is ends_at, twenty days out', pro4.until === Date.parse(iso(endsAt)), { until: pro4.until, endsAt });
   if (!NO_BROWSER) { const s = await waitPro(true, 4000); ok('A5', 'both phones are still Pro after she cancels', s.ok, s.s); }
 
@@ -577,8 +675,42 @@ async function inner() {
     const off = await waitPro(false, 10000);
     ok('A6', 'live, with no reload, isPro() is false on both phones', off.ok && off.s.every((x) => x.sameDocument), off.s);
     const s = [await waitSurface(ownerPage, true), await waitSurface(carePage, true)];
-    ok('A6', 'and the surface is back: "Then vs Now" shows its "1 free" count again', s.every((x) => x.ok && /1 free/.test(x.t)), s.map((x) => x.t));
+    ok('A6', 'and the surface is back: "Then vs Now" shows its "1 free" count again', s.every((x) => x.ok), s.map((x) => x.t));
   }
+
+
+  /* ================================================================================================ */
+  console.log('W6. every Lemon Squeezy status, on each side of its time: what the Worker writes for it');
+  // One row per case. `want` is what households/{hid}.pro must read back; status and active must agree
+  // (a status that says "no Pro" beside active true is a family two readers disagree about).
+  const H = 3600000, T = Date.now();
+  const rows = [
+    ['W6a', 'active, renews in 30 days', { status: 'active', renews: T + 30 * DAY }, { active: true, status: 'active', until: T + 30 * DAY }],
+    ['W6b', 'on_trial, seven days out', { status: 'on_trial', renews: T + 7 * DAY, trial: T + 7 * DAY }, { active: true, status: 'trialing', until: T + 7 * DAY }],
+    ['W6c', 'past_due, renewal an hour late', { status: 'past_due', renews: T - H }, { active: true, status: 'past_due', until: T - H }],
+    ['W6d', 'unpaid is a plan to be fixed too', { status: 'unpaid', renews: T - H }, { active: true, status: 'past_due', until: T - H }],
+    ['W6e', 'paused: Pro is off', { status: 'paused', renews: T + 10 * DAY }, { active: false, status: 'paused', until: T + 10 * DAY }],
+    ['W6f', 'cancelled, paid for another hour: Pro stays', { status: 'cancelled', ends: T + H }, { active: true, status: 'active', until: T + H }],
+    ['W6g', 'cancelled, the paid time ended an hour ago: Pro is off', { status: 'cancelled', ends: T - H }, { active: false, status: 'canceled', until: T - H }],
+    ['W6h', 'cancelled with no end date: Pro is off', { status: 'cancelled', ends: null }, { active: false, status: 'canceled', until: 0 }],
+    ['W6i', 'expired an hour ago: off at once, no grace of the Worker\'s own', { status: 'expired', ends: T - H }, { active: false, status: 'canceled', until: T - H }],
+    ['W6j', 'expired is off whatever ends_at says', { status: 'expired', ends: T + 10 * DAY }, { active: false, status: 'canceled', until: T + 10 * DAY }],
+    ['W6k', 'a status the Worker has never heard of: Pro is off', { status: 'something_new', renews: T + 10 * DAY }, { active: false, status: 'canceled', until: T + 10 * DAY }],
+  ];
+  for (const [id, what, a, want] of rows) {
+    const r = await postWebhook(lsEvent('subscription_updated', echoed, a));
+    const got = proOf(await raw('households/' + hid)) || {};
+    ok(id, what + ' -> active ' + want.active + ', status ' + want.status, r.status === 200 && got.active === want.active && got.status === want.status
+      && got.until === (want.until ? Date.parse(iso(want.until)) : 0), { status: r.status, got, want });
+  }
+  // the bytes as a different JSON writer lays them out: indented, keys in another order, no escaped slashes
+  const plain = JSON.stringify(JSON.parse(lsEvent('subscription_updated', echoed, { status: 'active', renews: T + 40 * DAY })), null, 2);
+  const wl = await postWebhook(plain);
+  const proL = proOf(await raw('households/' + hid)) || {};
+  ok('W6l', 'a signed body laid out another way (indented, nothing escaped) is accepted as it was signed', wl.status === 200 && proL.active === true && proL.until === Date.parse(iso(T + 40 * DAY)), { status: wl.status, proL });
+  // leave Pro off, so G's first step is a real change on the phones
+  await postWebhook(lsEvent('subscription_expired', echoed, { status: 'expired', ends: Date.now() - 20 * DAY }));
+  if (!NO_BROWSER) { const s = await waitPro(false, 10000); ok('A6', '(and both phones are back to free before G starts)', s.ok, s.s); }
 
   /* ================================================================================================ */
   console.log('G. a family comes back, then a renewal fails: the app\'s 3-day grace');
@@ -586,17 +718,20 @@ async function inner() {
   const proG1 = proOf(await raw('households/' + hid)) || {};
   ok('G1', 'a plan that starts again is accepted and active', g1.status === 200 && proG1.active === true && proG1.status === 'active', proG1);
   if (!NO_BROWSER) { const s = await waitPro(true, 10000); ok('A7', 'both phones are Pro again', s.ok, s.s); }
-  const g2 = await postWebhook(lsEvent('subscription_updated', echoed, { status: 'past_due', trial: null, renews: Date.now() - DAY, ends: null }));
+  const g2 = await postWebhook(lsEvent('subscription_updated', echoed, { status: 'past_due', trial: null, renews: Date.now() - 2.5 * DAY, ends: null }));
   const proG2 = proOf(await raw('households/' + hid)) || {};
-  ok('G2', 'a payment a day late: the Worker keeps it active (past_due is a plan to be fixed)', g2.status === 200 && proG2.active === true && proG2.status === 'past_due', proG2);
-  if (!NO_BROWSER) { const s = await waitPro(true, 4000); ok('A8', 'inside the grace both phones keep Pro', s.ok, s.s); }
-  const g3 = await postWebhook(lsEvent('subscription_updated', echoed, { status: 'past_due', trial: null, renews: Date.now() - 10 * DAY, ends: null }));
+  ok('G2', 'a payment two and a half days late: the Worker keeps it active (past_due is a plan to be fixed)', g2.status === 200 && proG2.active === true && proG2.status === 'past_due', proG2);
+  if (!NO_BROWSER) { const s = await waitPro(true, 4000); ok('A8', 'inside the 3-day grace (two and a half days late) both phones keep Pro', s.ok, s.s); }
+  const g3 = await postWebhook(lsEvent('subscription_updated', echoed, { status: 'past_due', trial: null, renews: Date.now() - 3.5 * DAY, ends: null }));
   const proG3 = proOf(await raw('households/' + hid)) || {};
-  ok('G3', 'ten days late: the Worker still says active, so it is the app\'s grace that decides next', g3.status === 200 && proG3.active === true && proG3.until < Date.now() - 9 * DAY, proG3);
+  ok('G3', 'three and a half days late: the Worker still says active, so it is the app\'s grace that decides next', g3.status === 200 && proG3.active === true && proG3.until < Date.now() - 3 * DAY, proG3);
   if (!NO_BROWSER) {
     const s = await waitPro(false, 10000);
-    ok('A9', 'past the grace the app turns Pro off on both phones, live', s.ok, s.s);
+    ok('A9', 'past the 3-day grace (three and a half days late) the app turns Pro off on both phones, live', s.ok, s.s);
   }
+
+  const decoyEnd = await raw('households/' + DECOY);
+  ok('J7', 'after every event above (W1 to W6 and G) the bystander household next door is still exactly as it was', proRaw(decoyEnd) === proRaw(decoyBefore) && decoyEnd.updateTime === decoyBefore.updateTime, { before: proRaw(decoyBefore), after: proRaw(decoyEnd) });
 
   /* ================================================================================================ */
   if (!NO_BROWSER) {
