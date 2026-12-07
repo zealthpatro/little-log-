@@ -1,6 +1,6 @@
 {
  "_about": "Approved text lock: any edit to these words fails the check that names them until the hash here is updated. app-week-detail: tools/week_detail_check.js (print the hash with --hash).",
  "locks": [
-  {"slug": "app-week-detail", "sha256": "e4be2918cdde6826d94002525d8e95c1d5c8b2d5ba0e3a6780993ac88a831350"}
+  {"slug": "app-week-detail", "sha256": "ee322fcfa70a105d629ac1e4a8bb164b65f76640af980978d9fbcbab73a90348"}
  ]
 }

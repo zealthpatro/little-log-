@@ -128,10 +128,12 @@ if (typeof PREG.detail === 'function') {
   ok('and it is there in weeks 23, 26, 29, 32 and 40', [23, 26, 29, 32, 40].every((w) => moveWeeks(PREG).includes(w)), moveWeeks(PREG));
   const at30 = Object.assign({}, PREG, { detail: (w) => { const d = JSON.parse(JSON.stringify(PREG.detail(w))); if (w === 30) d.feel[0] = { t: 'If kicks slow down, talk to a midwife.', src: 'nhs-week-30' }; return d; } });
   planted('a softer movement line at week 30', moveProblems(at30).length === 0);
-  /* Week 37: the NHS says full term, US guidance (ACOG, SMFM) says early term until 39 weeks. The line says what both
-     can stand behind, and Home quotes it as the week's headline. */
-  const w37 = PREG.detail(37).dev.concat(PREG.detail(37).feel).map((l) => l.t).join(' ');
-  ok('week 37 names no term label either source would dispute (no "full term")', !/full term/i.test(w37), w37);
+  /* Week 37: the NHS week 37 page says "full term"; US guidance (ACOG, SMFM) says early term until 39 weeks. The
+     founder chose the NHS label on 7 Dec 2026, knowing the US one differs, so the line follows its cited source.
+     Home quotes it as the week's headline (dev[1]). "Early term" is not on any page we cite. */
+  const d37 = PREG.detail(37), w37 = d37.dev.concat(d37.feel).map((l) => l.t).join(' ');
+  ok('week 37 headline is the NHS label, "Now considered full term.", cited to the week 37 page', !!d37.dev[1] && d37.dev[1].t === 'Now considered full term.' && d37.dev[1].src === 'nhs-week-37', JSON.stringify(d37.dev[1]));
+  ok('and week 37 says no "early term", which no cited source says', !/early term/i.test(w37), w37);
 }
 
 /* ---- 2. the approved text lock ----------------------------------------------------------------- */

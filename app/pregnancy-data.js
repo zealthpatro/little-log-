@@ -150,7 +150,7 @@ window.PREG = (function () {
          feel: [['Sore ribs from kicks are common.', 'nhs-week-35'], ['Very bad pain under the ribs should be checked by a midwife or doctor.', 'nhs-week-35']] },
     36: { dev: [['About 47.4cm long, head to heel.', 'nhs-week-36'], ['The lungs are probably mature enough to breathe without help.', 'nhs-week-36'], ['Can suck and digest milk.', 'nhs-week-36']],
          feel: [['Small leaks of wee when laughing or coughing are common.', 'nhs-week-36'], ['This week\'s check looks at blood pressure, urine and the size of the bump.', 'nhs-week-36']] },
-    37: { dev: [['About 48.6cm long, head to heel.', 'nhs-week-37'], ['Probably big enough and mature enough for life outside the womb.', 'nhs-week-37'], ['About 95% of babies are head down.', 'nhs-week-37']],
+    37: { dev: [['About 48.6cm long, head to heel.', 'nhs-week-37'], ['Now considered full term.', 'nhs-week-37'], ['About 95% of babies are head down.', 'nhs-week-37']],
          feel: [['Heartburn may ease as the baby drops.', 'nhs-week-37'], ['More discharge, practice contractions and an urge to nest are common.', 'nhs-week-37']] },
     38: { dev: [['About 49.8cm long, head to heel.', 'nhs-week-38'], ['Most of the fine body hair has gone.', 'nhs-week-38'], ['The first poo (meconium) is stored in the bowel.', 'nhs-week-38']],
          feel: [['Feeling frustrated or bored is common.', 'nhs-week-38'], ['A walk outside is fine.', 'nhs-week-38']] },
