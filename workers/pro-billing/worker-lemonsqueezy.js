@@ -146,11 +146,14 @@ const LS_STATUS = { on_trial: 'trialing', active: 'active', past_due: 'past_due'
    ran out, and a late active from before an expiry would give Pro back. Every payload carries
    attributes.updated_at, so the household keeps it as pro.eventAt (ms) and an event older than the one
    stored is acknowledged and written nowhere.
-   - An equal time is the same event delivered again: it is written (or, when the result would be
-     identical, not written at all), so a repeat leaves the same pro map.
-   - A missing or unreadable updated_at counts as time 0: it can never overwrite an event that has a time,
-     and it still writes over a household that has none (every household before this change, or a payload
-     whose time Lemon Squeezy one day stops sending), which is how the Worker behaved before.
+   - The order is only as fine as Lemon Squeezy's clock, which counts whole seconds. An equal time is the
+     same event delivered again, or a different one in the same second: it is written, so the later
+     delivery wins, as it did before this change. When the result would be identical it is not written at
+     all, so a repeat leaves the same pro map and the same updateTime.
+   - An event with no readable updated_at cannot be placed in the order: it is written, as the Worker
+     always did (the last delivery wins), and the household keeps the time it already held, so the events
+     that do carry a time are still ordered around it. A household written before this change holds no
+     time, so any timed event writes over it.
    - A household that does not exist is acknowledged (200) and nothing is written: a PATCH with an
      updateMask would otherwise create a document holding only pro. A plan for a household that is gone
      is not a retry worth having.
@@ -171,29 +174,33 @@ async function setPro(env, hid, attrs, subId) {
   const active = runsOn || ['trialing', 'active', 'past_due'].includes(status);
   const endIso = cancelled ? (attrs.ends_at || attrs.renews_at) : (attrs.renews_at || attrs.ends_at || attrs.trial_ends_at);
   const until = endIso ? Date.parse(endIso) || 0 : 0; // ms
-  const eventAt = Date.parse(attrs.updated_at || '') || 0; // ms; when Lemon Squeezy last changed this subscription
+  const eventAt = Date.parse(attrs.updated_at || '') || 0; // ms; when Lemon Squeezy last changed this subscription; 0 = not given
+  const timed = eventAt > 0;
   const sa = JSON.parse(env.FIREBASE_SA_KEY);
   const token = await googleToken(sa);
   const headers = { authorization: 'Bearer ' + token };
   const url = householdUrl(sa, hid);
-  const plan = {
+  const base = {
     active: { booleanValue: active },
     plan: { stringValue: 'base' },
     status: { stringValue: status },
     until: { integerValue: String(until) },
     customer: { stringValue: String(attrs.customer_id || '') },
-    subId: { stringValue: String(subId || '') },
-    eventAt: { integerValue: String(eventAt) }
+    subId: { stringValue: String(subId || '') }
   };
   for (let i = 0; i < SET_PRO_TRIES; i++) {
     const r = await fetch(url + '?mask.fieldPaths=pro', { headers });
-    if (r.status === 404) return; // no such household: never create one
+    if (r.status === 404) { // no such household: never create one
+      console.error('lemonsqueezy webhook: no household ' + hid + ' for subscription ' + subId + ' (' + status + '), nothing written');
+      return;
+    }
     if (!r.ok) throw new Error('firestore read ' + r.status + ': ' + await r.text());
     const d = await r.json();
     const stored = (d.fields && d.fields.pro && d.fields.pro.mapValue && d.fields.pro.mapValue.fields) || {};
     const storedAt = Number(stored.eventAt && stored.eventAt.integerValue) || 0;
-    if (storedAt > eventAt) return; // a newer event already holds the household
-    if (storedAt === eventAt && PRO_FIELDS.every((k) => JSON.stringify(stored[k] || null) === JSON.stringify(plan[k]))) return; // the same event again
+    if (timed && storedAt > eventAt) return; // a newer event already holds the household
+    const plan = Object.assign({}, base, { eventAt: { integerValue: String(timed ? eventAt : storedAt) } });
+    if (PRO_FIELDS.every((k) => JSON.stringify(stored[k] || null) === JSON.stringify(plan[k]))) return; // the same event again
     const c = await fetch(url.slice(0, url.indexOf('/documents/')) + '/documents:commit', {
       method: 'POST',
       headers: Object.assign({ 'content-type': 'application/json' }, headers),
