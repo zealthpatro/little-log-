@@ -79,6 +79,8 @@ window.PREG = (function () {
     var m = /^nhs-week-(\d+)$/.exec(key || '');
     if (m) { var n = +m[1]; return NHS_WEEK + (n <= 12 ? '1st' : n <= 27 ? '2nd' : '3rd') + '-trimester/week-' + n + '/'; }
     if (key === 'nhs-anaemia') return 'https://www.nhs.uk/conditions/iron-deficiency-anaemia/';
+    // Reduced movements are urgent at any hour: one line, every week it appears, from the NHS page on movements.
+    if (key === 'nhs-movements') return 'https://www.nhs.uk/pregnancy/keeping-well/your-babys-movements/';
     return '';
   }
   var DETAIL = {
@@ -121,25 +123,25 @@ window.PREG = (function () {
     22: { dev: [['About 27.8cm long, head to heel.', 'nhs-week-22'], ['The lungs are developing, and breathing is being practised.', 'nhs-week-22'], ['Taste buds are developing.', 'nhs-week-22']],
          feel: [['Stretch marks on the tummy, thighs or breasts are common.', 'nhs-week-22'], ['Severe pain or any bleeding: call a midwife or doctor straight away.', 'nhs-week-22']] },
     23: { dev: [['About 28.9cm long, head to heel.', 'nhs-week-23'], ['Settling into patterns of sleeping and waking.', 'nhs-week-23'], ['Kicks will become easier to feel over the next few weeks.', 'nhs-week-23']],
-         feel: [['Rib pain and breathlessness are common as the ribcage expands.', 'nhs-week-23'], ['Breasts may start to leak colostrum.', 'nhs-week-23'], ['If kicks slow down, talk to a midwife.', 'nhs-week-23']] },
+         feel: [['Rib pain and breathlessness are common as the ribcage expands.', 'nhs-week-23'], ['Breasts may start to leak colostrum.', 'nhs-week-23'], ['If movements slow down, stop or change, call the midwife or maternity unit straight away, even in the middle of the night.', 'nhs-movements']] },
     24: { dev: [['About 30cm long, head to heel.', 'nhs-week-24'], ['Body proportions are like a newborn\'s, just smaller.', 'nhs-week-24']],
          feel: [['Feeling very hungry is common.', 'nhs-week-24'], ['Aches around the ribs, back and tummy come from loosening ligaments and a growing baby.', 'nhs-week-24']] },
     25: { dev: [['About 34.6cm long, head to heel.', 'nhs-week-25'], ['Very active, and hiccups may be felt.', 'nhs-week-25'], ['Loud noises can bring a jump or a kick.', 'nhs-week-25']],
          feel: [['A puffy face, hands or feet are common. Mention swelling to a midwife or doctor, who will check blood pressure.', 'nhs-week-25'], ['A severe headache, vision problems or pain below the ribs: call a midwife or doctor straight away.', 'nhs-week-25']] },
     26: { dev: [['About 35.6cm long, head to heel.', 'nhs-week-26'], ['The eyes open for the first time, and blinking is being learned.', 'nhs-week-26']],
-         feel: [['More tiredness, and feeling clumsy as balance shifts.', 'nhs-week-26'], ['Leg cramps, especially at night.', 'nhs-week-26'], ['If movements slow down or stop, contact the midwife or maternity unit straight away.', 'nhs-week-26']] },
+         feel: [['More tiredness, and feeling clumsy as balance shifts.', 'nhs-week-26'], ['Leg cramps, especially at night.', 'nhs-week-26'], ['If movements slow down, stop or change, call the midwife or maternity unit straight away, even in the middle of the night.', 'nhs-movements']] },
     27: { dev: [['About 36.6cm long, head to heel.', 'nhs-week-27'], ['Getting plumper as fat fills out the skin.', 'nhs-week-27'], ['Organs are maturing for life outside the womb.', 'nhs-week-27']],
          feel: [['Bloating, constipation and snoring are common.', 'nhs-week-27'], ['From 28 weeks, going to sleep on the side is safer for the baby than on the back.', 'nhs-week-27']] },
     28: { dev: [['About 37.6cm long, head to heel.', 'nhs-week-28'], ['The heart beats around 140 times a minute.', 'nhs-week-28'], ['The heartbeat can be heard through a stethoscope.', 'nhs-week-28']],
          feel: [['Heartburn, back strain and swollen ankles, feet or face are common.', 'nhs-week-28'], ['Swelling is worth checking with a midwife, in case of pre-eclampsia, even when feeling well.', 'nhs-week-28']] },
     29: { dev: [['About 38.6cm long, head to heel.', 'nhs-week-29'], ['Fully formed now, with organs maturing and fat building up.', 'nhs-week-29'], ['The vernix coating is starting to disappear.', 'nhs-week-29']],
-         feel: [['Breathlessness, leg cramps and more trips to the loo at night are common.', 'nhs-week-29'], ['If movements change or stop, contact the midwife or hospital.', 'nhs-week-29']] },
+         feel: [['Breathlessness, leg cramps and more trips to the loo at night are common.', 'nhs-week-29'], ['If movements slow down, stop or change, call the midwife or maternity unit straight away, even in the middle of the night.', 'nhs-movements']] },
     30: { dev: [['About 39.9cm long, head to heel.', 'nhs-week-30'], ['The eyes can now focus.', 'nhs-week-30']],
          feel: [['Trouble sleeping and vivid dreams are common.', 'nhs-week-30'], ['Breathlessness on the stairs is common.', 'nhs-week-30']] },
     31: { dev: [['About 41.1cm long, head to heel.', 'nhs-week-31'], ['Very active: moving, sucking fingers and turning.', 'nhs-week-31'], ['Starting to recognise voices from outside.', 'nhs-week-31']],
          feel: [['Practice contractions (Braxton Hicks) may start: the bump tightens for 20 to 30 seconds, then relaxes.', 'nhs-week-31'], ['Painful or regular contractions can be early labour: contact a midwife or doctor.', 'nhs-week-31']] },
     32: { dev: [['About 42.4cm long, head to heel.', 'nhs-week-32'], ['Likely lying head down by now.', 'nhs-week-32'], ['Adding about 1kg of fat over the next 4 weeks, to keep warm after birth.', 'nhs-week-32']],
-         feel: [['More tired than usual, and walking may feel harder.', 'nhs-week-32'], ['Report any change in movements to the midwife or hospital.', 'nhs-week-32']] },
+         feel: [['More tired than usual, and walking may feel harder.', 'nhs-week-32'], ['If movements slow down, stop or change, call the midwife or maternity unit straight away, even in the middle of the night.', 'nhs-movements']] },
     33: { dev: [['About 43.7cm long, head to heel.', 'nhs-week-33'], ['The brain and nervous system are fully developed.', 'nhs-week-33'], ['The skull bones stay soft and separate until 12 to 18 months after birth.', 'nhs-week-33']],
          feel: [['Painless practice contractions may start. Painful or regular ones: contact a midwife or hospital.', 'nhs-week-33'], ['A heavy feeling low in the pelvis is common.', 'nhs-week-33']] },
     34: { dev: [['About 45cm long, head to heel.', 'nhs-week-34'], ['Curled up, with legs bent towards the chest.', 'nhs-week-34']],
@@ -148,13 +150,13 @@ window.PREG = (function () {
          feel: [['Sore ribs from kicks are common.', 'nhs-week-35'], ['Very bad pain under the ribs should be checked by a midwife or doctor.', 'nhs-week-35']] },
     36: { dev: [['About 47.4cm long, head to heel.', 'nhs-week-36'], ['The lungs are probably mature enough to breathe without help.', 'nhs-week-36'], ['Can suck and digest milk.', 'nhs-week-36']],
          feel: [['Small leaks of wee when laughing or coughing are common.', 'nhs-week-36'], ['This week\'s check looks at blood pressure, urine and the size of the bump.', 'nhs-week-36']] },
-    37: { dev: [['About 48.6cm long, head to heel.', 'nhs-week-37'], ['Full term now.', 'nhs-week-37'], ['About 95% of babies are head down.', 'nhs-week-37']],
+    37: { dev: [['About 48.6cm long, head to heel.', 'nhs-week-37'], ['Probably big enough and mature enough for life outside the womb.', 'nhs-week-37'], ['About 95% of babies are head down.', 'nhs-week-37']],
          feel: [['Heartburn may ease as the baby drops.', 'nhs-week-37'], ['More discharge, practice contractions and an urge to nest are common.', 'nhs-week-37']] },
     38: { dev: [['About 49.8cm long, head to heel.', 'nhs-week-38'], ['Most of the fine body hair has gone.', 'nhs-week-38'], ['The first poo (meconium) is stored in the bowel.', 'nhs-week-38']],
          feel: [['Feeling frustrated or bored is common.', 'nhs-week-38'], ['A walk outside is fine.', 'nhs-week-38']] },
     39: { dev: [['About 50.7cm long, head to heel.', 'nhs-week-39'], ['A tougher outer layer of skin is forming.', 'nhs-week-39']],
          feel: [['More discharge, back pain and pelvic pressure are common.', 'nhs-week-39'], ['Contractions about 60 seconds long, every 5 minutes: call the midwife or hospital.', 'nhs-week-39'], ['Bleeding, a headache that won\'t go, vision problems or a temperature above 37.5C need urgent advice.', 'nhs-week-39']] },
-    40: { dev: [['About 51.2cm long, head to heel.', 'nhs-week-40'], ['Space is tight, but movements should keep their usual pattern.', 'nhs-week-40'], ['Slower or stopped movements are a warning sign: contact the midwife straight away.', 'nhs-week-40']],
+    40: { dev: [['About 51.2cm long, head to heel.', 'nhs-week-40'], ['Space is tight, but movements should keep their usual pattern.', 'nhs-week-40'], ['If movements slow down, stop or change, call the midwife or maternity unit straight away, even in the middle of the night.', 'nhs-movements']],
          feel: [['Period-like feelings or a low backache can be early signs of labour.', 'nhs-week-40'], ['Practice contractions are common and shouldn\'t hurt.', 'nhs-week-40']] },
     41: { dev: [['An average baby now weighs around 3 to 4kg.', 'nhs-week-41'], ['Overdue babies often have dry, peeling skin, which peels on its own.', 'nhs-week-41']],
          feel: [['Feeling frustrated is very common.', 'nhs-week-41'], ['Up to a week past the due date is usually safe. After 41 weeks, the team will talk about induction.', 'nhs-week-41']] }

@@ -105,6 +105,35 @@ if (typeof PREG.detail === 'function') {
   planted('a line that says "you"', wordProblems(stage((d) => { d.feel[0].t = 'You may feel tired.'; })).length === 0);
 }
 
+/* Reduced movements are an emergency at any hour (NHS, your baby's movements: call the midwife or maternity unit
+   immediately, do not wait until the next day, even in the middle of the night). Every line from week 16 about
+   movements slowing, stopping or changing is this one line, cited to that page, never a softer week-page version
+   ("talk to a midwife", "report any change"). Review, 7 Dec 2026. */
+const MOVE_LINE = 'If movements slow down, stop or change, call the midwife or maternity unit straight away, even in the middle of the night.';
+const MOVE_SRC = 'https://www.nhs.uk/pregnancy/keeping-well/your-babys-movements/';
+const isMoveChange = (t) => /\b(movements?|kicks?|moving)\b/i.test(t) && /\b(slows?|slower|stops?|stopped|change|changes|changed|less)\b/i.test(t);
+const moveProblems = (P) => {
+  const out = [];
+  for (const w of WEEKS) {
+    if (w < 16) continue;
+    const d = P.detail(w);
+    for (const l of d.dev.concat(d.feel)) if (isMoveChange(l.t) && (l.t !== MOVE_LINE || P.detailSource(l.src) !== MOVE_SRC)) out.push(w + ': ' + l.t);
+  }
+  return out;
+};
+const moveWeeks = (P) => WEEKS.filter((w) => P.detail(w).dev.concat(P.detail(w).feel).some((l) => l.t === MOVE_LINE));
+if (typeof PREG.detail === 'function') {
+  const mp = moveProblems(PREG);
+  ok('every movement line from week 16 is the one urgent line, cited to the NHS movements page', mp.length === 0, mp.slice(0, 4).join(' | '));
+  ok('and it is there in weeks 23, 26, 29, 32 and 40', [23, 26, 29, 32, 40].every((w) => moveWeeks(PREG).includes(w)), moveWeeks(PREG));
+  const at30 = Object.assign({}, PREG, { detail: (w) => { const d = JSON.parse(JSON.stringify(PREG.detail(w))); if (w === 30) d.feel[0] = { t: 'If kicks slow down, talk to a midwife.', src: 'nhs-week-30' }; return d; } });
+  planted('a softer movement line at week 30', moveProblems(at30).length === 0);
+  /* Week 37: the NHS says full term, US guidance (ACOG, SMFM) says early term until 39 weeks. The line says what both
+     can stand behind, and Home quotes it as the week's headline. */
+  const w37 = PREG.detail(37).dev.concat(PREG.detail(37).feel).map((l) => l.t).join(' ');
+  ok('week 37 names no term label either source would dispute (no "full term")', !/full term/i.test(w37), w37);
+}
+
 /* ---- 2. the approved text lock ----------------------------------------------------------------- */
 console.log('\n2. the approved text lock');
 const lockFile = path.join(ROOT, 'docs', 'text-locks.json');
@@ -191,6 +220,35 @@ if (typeof PREG.detail === 'function') {
     });
     ok('her partner reads "How Maya might be feeling"', partner === 'How Maya might be feeling', partner);
     await p24.close();
+
+    /* Weeks 1 to 3 and 42 have no NHS page of their own. Before week 4 the early sheet shows week 4's sourced lines;
+       past 41 the sheets and Home quote week 41's. Never the old unsourced lines, never the old disclaimer. */
+    const OLD_DISCLAIM = /Informational only, not medical advice/;
+    const p2 = await arrive(atWeek(2));
+    const e2 = await p2.evaluate(async () => {
+      openWeekDetail('early'); await new Promise((r) => setTimeout(r, 400));
+      const s = document.getElementById('sheet'); const t = s ? s.innerText.replace(/\s+/g, ' ') : '';
+      const out = { open: !!(s && s.classList.contains('show')), text: t, feel: [...(s ? s.querySelectorAll('.pd-feel li') : [])].map((e) => e.textContent.trim()), caution: ((s && s.querySelector('.pd-caution')) || {}).textContent || '' };
+      closeSheet(); return out;
+    });
+    ok('week 2, the early sheet: week 4\'s sourced lines and the caution, nothing unsourced', e2.open && JSON.stringify(e2.feel) === JSON.stringify(PREG.detail(4).feel.map((l) => l.t)) && e2.caution.trim() === CAUTION && !OLD_DISCLAIM.test(e2.text) && !/implanting/.test(e2.text), JSON.stringify(e2).slice(0, 240));
+    await p2.close();
+    const p42 = await arrive(atWeek(42));
+    const s42 = await sheet(p42, 'size');
+    const y42 = await sheet(p42, 'you');
+    const d41 = PREG.detail(41);
+    /* A week with the movement line cites the NHS movements page beside its week page. */
+    const p32 = await arrive(atWeek(32));
+    const y32 = await p32.evaluate(async () => { openWeekDetail('you'); await new Promise((r) => setTimeout(r, 400)); const s = document.getElementById('sheet'); const hrefs = [...(s ? s.querySelectorAll('.pd-src a') : [])].map((a) => a.href); closeSheet(); return hrefs; });
+    ok('week 32: the source line links the NHS movements page as well as the week page', y32.includes(MOVE_SRC) && y32.includes(PREG.detailSource('nhs-week-32')), y32);
+    await p32.close();
+    ok('week 42: the sheets quote week 41\'s sourced lines, its NHS page and the caution', JSON.stringify(s42.dev) === JSON.stringify(d41.dev.map((l) => l.t)) && JSON.stringify(y42.feel) === JSON.stringify(d41.feel.map((l) => l.t)) && s42.src === PREG.detailSource('nhs-week-41') && s42.caution === CAUTION && !OLD_DISCLAIM.test(s42.body + y42.body), JSON.stringify({ s42: s42.dev, y42: y42.feel, src: s42.src }).slice(0, 240));
+    /* The calendar file: each week's event carries that week's sourced developing lines, never the old ones
+       (week 24's said "viability milestones"). Unfolded and unescaped as a calendar app reads it. */
+    const ics = await p42.evaluate(() => (typeof pregWeeksIcsText === 'function' ? pregWeeksIcsText([24, 37], 1) : ''));
+    const icsText = ics.replace(/\r?\n[ \t]/g, '').replace(/\\([,;\\])/g, '$1').replace(/\\n/gi, ' ');
+    ok('the calendar export carries the sourced lines for weeks 24 and 37, never the old ones', !!ics && PREG.detail(24).dev.every((l) => icsText.includes(l.t)) && PREG.detail(37).dev.every((l) => icsText.includes(l.t)) && !/viability/i.test(icsText), icsText.slice(0, 240));
+    await p42.close();
 
     const p4 = await arrive(atWeek(4));
     const s4 = await sheet(p4, 'size');
