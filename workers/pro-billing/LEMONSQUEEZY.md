@@ -34,8 +34,10 @@ In `workers/pro-billing/`:
 
 The entitlement the worker writes (`active|status` with vocabulary `trialing|active|past_due|paused|
 canceled`) is **normalized to match the existing client**, so **`isPro()` and every gate are unchanged**.
-A cancelled plan (`cancelled`) keeps Pro until `ends_at`: it is written `status: canceled` with `active: true`
-and `until = ends_at`, and `subscription_expired` turns it off. The client reads only `active` and `until`.
+A cancelled plan (`cancelled`) keeps Pro until `ends_at`: it is written `status: active` with `active: true`
+and `until = ends_at` (what the Stripe worker gets from `cancel_at_period_end`), and `subscription_expired`
+turns it off. `status` never says "no Pro" while `active` says "Pro", so ops and the admin directory agree
+with the app. The client reads only `active` and `until`.
 At go-live, only:
 - Set `PRO_CFG.checkoutUrl` → the worker's `/checkout`, and `PRO_CFG.portalUrl` → `/portal`, in
   `app/index.html`; bump `app/sw.js` CACHE; push. The Pro sheet flips from "Register for Pro" to the
