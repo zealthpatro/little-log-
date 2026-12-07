@@ -129,13 +129,21 @@ async function webhook(request, env) {
 }
 
 // Normalize Lemon Squeezy status -> the SAME vocabulary the Stripe worker wrote, so the client's
-// isPro() (trialing|active|past_due + 3-day grace) is unchanged.
+// isPro() (trialing|active|past_due + 3-day grace) is unchanged. The client reads only `active` and
+// `until`; `status` says what the subscription is, `active` says whether the family has Pro.
+// Lemon Squeezy 'cancelled' means the parent cancelled and the plan runs on until ends_at, then it
+// becomes 'expired'. So a cancelled plan is written status 'canceled' with active true and until =
+// ends_at (a parent who cancels keeps the rest of what she paid for), and expired turns Pro off.
+// (Stripe keeps status 'active' with cancel_at_period_end until the period ends, so worker.js already
+// behaves this way.)
 const LS_STATUS = { on_trial: 'trialing', active: 'active', past_due: 'past_due', paused: 'paused', unpaid: 'past_due', cancelled: 'canceled', expired: 'canceled' };
 
 async function setPro(env, hid, attrs, subId) {
   const status = LS_STATUS[attrs.status] || 'canceled';
-  const active = ['trialing', 'active', 'past_due'].includes(status);
-  const endIso = attrs.renews_at || attrs.ends_at || attrs.trial_ends_at || null;
+  const cancelled = attrs.status === 'cancelled';
+  const endsAt = cancelled ? Date.parse(attrs.ends_at || '') || 0 : 0; // ms; a cancelled plan runs on until here
+  const active = ['trialing', 'active', 'past_due'].includes(status) || endsAt > Date.now();
+  const endIso = cancelled ? (attrs.ends_at || attrs.renews_at) : (attrs.renews_at || attrs.ends_at || attrs.trial_ends_at);
   const until = endIso ? Date.parse(endIso) || 0 : 0; // ms
   const sa = JSON.parse(env.FIREBASE_SA_KEY);
   const token = await googleToken(sa);

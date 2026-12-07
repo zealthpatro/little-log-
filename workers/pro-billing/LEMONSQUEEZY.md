@@ -34,6 +34,8 @@ In `workers/pro-billing/`:
 
 The entitlement the worker writes (`active|status` with vocabulary `trialing|active|past_due|paused|
 canceled`) is **normalized to match the existing client**, so **`isPro()` and every gate are unchanged**.
+A cancelled plan (`cancelled`) keeps Pro until `ends_at`: it is written `status: canceled` with `active: true`
+and `until = ends_at`, and `subscription_expired` turns it off. The client reads only `active` and `until`.
 At go-live, only:
 - Set `PRO_CFG.checkoutUrl` → the worker's `/checkout`, and `PRO_CFG.portalUrl` → `/portal`, in
   `app/index.html`; bump `app/sw.js` CACHE; push. The Pro sheet flips from "Register for Pro" to the
@@ -46,7 +48,7 @@ At go-live, only:
 
 1. Lemon Squeezy **test mode** (test store / test keys). 2. From the app, start the trial → complete
 the test checkout. 3. Confirm `households/{hid}.pro.active` flips **true** and a second device unlocks
-live. 4. Cancel from the customer portal → confirm it flips back. 5. Let the trial "convert" (LS test
+live. 4. Cancel from the customer portal → confirm Pro stays on until the paid period ends (`ends_at`), then flips off at `subscription_expired`. 5. Let the trial "convert" (LS test
 clock) → confirm `subscription_payment_success` keeps it active. Only then swap in live keys.
 
 ## How a dollar flows (unchanged from the Stripe design)
