@@ -3904,6 +3904,7 @@ const UI_ACTIONS={
   markVisit:(g)=>markVisit(g),
   healthRowGo:(k)=>healthRowGo(k),
   obLogNappy:(k)=>obLogNappy(k),
+  medPickHours:(h)=>medPickHours(h),
   pickColor:(c)=>pickColor(c),
   promptAct:(id,a)=>promptAct(id,a),
   setQuietHours:(on)=>setQuietHours(on),
@@ -6694,6 +6695,11 @@ function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ 
    is, then the invite), rather than leaving it to pop up over whatever she logs next. A save also closes the
    sheet, but render() has already cleared the flag by the time this looks. */
 function obSheetClosed(){
+  if(obStepOpen){
+    obStepOpen=false;
+    setTimeout(()=>{ if(!document.querySelector('#sheet.show')) obAfterFirstLog(); },700);
+    return;
+  }
   if(!obAwaitFirstLog) return;
   setTimeout(()=>{ if(obAwaitFirstLog && !document.querySelector('#sheet.show')){ obAwaitFirstLog=false; obAfterFirstLog(); } },700);
 }
@@ -7066,12 +7072,14 @@ function savePastFeed(){
   const mins=Math.round(+feedDraft.pastMins||0);
   if(!(mins>0)){ toast('How long was the feed?'); return; }
   const t=getWhen('when');
-  commitEvent({type:'feed',method:'breast',side:feedDraft.side,time:t,dur:mins*60000});
-  closeSheet(); render(); toast('Feed logged · '+mins+' min');
+  const _ids=commitEvent({type:'feed',method:'breast',side:feedDraft.side,time:t,dur:mins*60000});
+  closeSheet(); render(); loggedToast('Feed logged · '+mins+' min', _ids, 'feed');
 }
 function saveBottle(){
-  commitEvent({type:'feed',method:'bottle',amount:feedDraft.amount,unit:feedDraft.unit,content:feedDraft.content,time:getWhen('when')});
-  state.settings.unit=feedDraft.unit; persist(); closeSheet(); render(); toast('Bottle logged · '+feedDraft.amount+feedDraft.unit);
+  /* Through loggedToast like every other save, so a mis-tapped bottle is one tap to take back
+     (UX flow audit, 6 Dec 2026, T87: the most frequent save in the app was the one without Undo). */
+  const _ids=commitEvent({type:'feed',method:'bottle',amount:feedDraft.amount,unit:feedDraft.unit,content:feedDraft.content,time:getWhen('when')});
+  state.settings.unit=feedDraft.unit; persist(); closeSheet(); render(); loggedToast('Bottle logged · '+feedDraft.amount+feedDraft.unit, _ids, 'feed');
 }
 function saveWater(){
   commitEvent({type:'feed',method:'water',amount:feedDraft.wAmount||0,unit:feedDraft.unit,time:getWhen('when')});
@@ -7851,7 +7859,15 @@ function confirmDeleteEvent(id){
   if(!canEditEvent(e)){ toast('Only the logger or an owner can delete this'); return; }
   e.deleted=true; e.deletedBy=myUid(); e.deletedAt=now();   // soft-delete: keep the doc + photo, recoverable
   try{ if(window.cubbyTrackEntry) window.cubbyTrackEntry(e.type,'deleted'); }catch(_ut){}
-  persist(); closeSheet(); render(); toast('Moved to recently deleted');
+  /* Undo right here. Getting a wrong delete back was Settings, Recently deleted, Restore, three screens
+     away from the one-handed tap that caused it (UX flow audit, 6 Dec 2026, T87). */
+  persist(); closeSheet(); render(); toast('Moved to recently deleted', {action:{label:'Undo', fn:function(){ undoDeleteEvent(id); }}});
+}
+function undoDeleteEvent(id){
+  const e=state.events.find(x=>x.id===id); if(!e||!e.deleted) return;
+  if(!canEditEvent(e)) return;
+  delete e.deleted; delete e.deletedBy; delete e.deletedAt;
+  persist(); render(); toast('Back in your log', {silent:true});
 }
 function recoverEvent(id){
   const e=state.events.find(x=>x.id===id); if(!e)return;
@@ -8190,6 +8206,11 @@ try{ const iq=new URLSearchParams(location.search).get('internal');
    in place; a feed and a sleep open their usual sheets. Whatever she logs, or "Nothing yet", the wizard
    then continues with who she is to the baby and the invite (obAfterFirstLog). */
 let obAwaitFirstLog=false;
+/* The step itself is open and nothing on it has been chosen. Closing it then (the x, the scrim, a swipe)
+   used to end the wizard: no name, no relationship, no invite, so the second caregiver, the whole wedge,
+   was one stray tap away from never being asked about (UX flow audit, 6 Dec 2026, T87). Now closing it
+   means what "Nothing yet" means and the wizard carries on. */
+let obStepOpen=false;
 function openFirstLogStep(){
   cubbyStep('onboarding.step_reached',{step:'first_log_offered', stage:'baby'});
   const b=activeBaby()||{};
@@ -8205,6 +8226,7 @@ function openFirstLogStep(){
       <button type="button" class="fl-tile fl-none" onclick="obFirstLog('none')"><b>Nothing yet</b><span>Have a look around first</span></button>
     </div>
     <div id="flMore"></div>`,'feed');
+  obStepOpen=true;
 }
 function obFirstLog(k){
   if(k==='diaper'){
@@ -8213,11 +8235,13 @@ function obFirstLog(k){
       <div class="csub" style="text-align:center;margin-top:8px">Just now. You can change the time after.</div>`;
     return;
   }
+  obStepOpen=false;   // a choice was made: the branch below carries the wizard on its own way
   if(k==='none'){ closeSheet(); obAfterFirstLog(); return; }
   obAwaitFirstLog=true; closeSheet();
   if(k==='feed') openFeed(); else openSleep();
 }
 function obLogNappy(kind){
+  obStepOpen=false;
   addEvent({type:'diaper',kind:kind,time:now()});
   closeSheet(); render(); toast('Nappy logged');
   obAfterFirstLog();
@@ -16392,13 +16416,26 @@ function openMedSheet(id){
      copy into the circle's list instead of editing the first. A silent duplicate, not a crash. */
   const existing = id ? medById(id) : null;
   medDraft = existing ? JSON.parse(JSON.stringify(existing))
-    : {name:'',dose:'',unit:'ml',pattern:{type:'everyX',hours:6,times:['08:00','20:00']},remind:true,active:true};
+    : {name:'',dose:'',unit:'ml',pattern:{type:null,hours:null,times:[]},remind:true,active:true};
+  /* No schedule and no dose until she gives them. A new medicine used to start as every 6 hours, four
+     times a day, reminders on, with "2.5" in the dose box, so a once-a-day vitamin saved untouched
+     nagged four times a day (UX flow audit, 6 Dec 2026, T87). The same reasoning as the as-needed
+     limits below: pre-filling a dosing schedule is Cubby inventing one. */
   renderMedSheet(!!existing);
 }
 function renderMedSheet(editing){
   const d=medDraft, p=d.pattern;
   let schedUI='';
-  if(p.type==='everyX'){
+  if(p.type==='everyX'&&!(p.hours>0)){
+    schedUI=`<div class="field"><label>How often?</label>
+      <div class="unit-toggle" style="margin-bottom:10px">
+        ${[[24,'Once'],[12,'Twice'],[8,'3×'],[6,'4×'],[1,'Hourly']].map(o=>`<button type="button"${uiAct('medPickHours',[o[0]])}>${o[1]}</button>`).join('')}
+      </div>
+      <div class="stepper"><button type="button" disabled aria-disabled="true">−</button>
+      <input type="number" value="" onchange="medDraft.pattern.hours=Math.max(1,+this.value);renderMedSheet(!!medDraft.id)">
+      <button type="button"${uiAct('medPickHours',[1])}>+</button></div>
+      <div class="csub" style="margin-top:8px">Pick what the label or your doctor says.</div></div>`;
+  } else if(p.type==='everyX'){
     // The five ways a prescription is actually written, as one tap each. The stepper stays for
     // anything unusual, and the line underneath always spells out the real interval so a preset is
     // never the only thing a parent has to go on.
@@ -16440,7 +16477,7 @@ function renderMedSheet(editing){
   openSheet(`<h2>${editing?'Medicine':'Add medicine'}</h2><div class="sub">Name it, set the dose and a reminder pattern.</div>
     <div class="field"><label>Medicine name</label><input id="mName" value="${escapeHtml(d.name)}" placeholder="e.g. Infant paracetamol" oninput="medDraft.name=this.value"></div>
     <div class="row2">
-      <div class="field"><label>Dose</label><input id="mDose" value="${escapeHtml(String(d.dose))}" placeholder="2.5" oninput="medDraft.dose=this.value"></div>
+      <div class="field"><label>Dose</label><input id="mDose" value="${escapeHtml(String(d.dose))}" inputmode="decimal" oninput="medDraft.dose=this.value"></div>
       <div class="field"><label>Unit</label><select id="mUnit" onchange="medDraft.unit=this.value">
         ${['ml','mg','drops','tsp','tablet','puff'].map(u=>`<option ${d.unit===u?'selected':''}>${u}</option>`).join('')}
       </select></div>
@@ -16459,6 +16496,8 @@ function renderMedSheet(editing){
     <button class="btn-primary btn-calm" onclick="saveMed('${hArg(editing?d.id:'')}')">${editing?'Save changes':'Add medicine'}</button>
     ${editing?`<button class="btn-ghost btn-danger" onclick="deleteMed('${hArg(d.id)}')">${I.trash} Remove medicine</button>`:''}`,'med');
 }
+/* A new medicine's "How often?" before she has picked (T87): the first pick sets the hours. */
+function medPickHours(h){ if(!medDraft||!medDraft.pattern) return; medDraft.pattern.hours=h; renderMedSheet(!!medDraft.id); }
 function toggleMedRemind(editing){
   medDraft.remind=!medDraft.remind;
   if(medDraft.remind) requestNotif();
@@ -16479,6 +16518,12 @@ function saveMed(id){
   if(!medDraft.name){ toast('Name the medicine first'); return; }
   medDraft.dose=$('#mDose').value.trim();
   medDraft.unit=$('#mUnit').value;
+  // A new medicine waits for the dose and the schedule she gives it; Cubby never picks either for her.
+  if(!id && !medDraft.dose){ toast('Add the dose from the label'); return; }
+  const _pt=medDraft.pattern||{};
+  if(!id && !_pt.type){ toast('Pick how often you give it'); return; }
+  if(_pt.type==='everyX' && !(_pt.hours>0)){ toast('Pick how often you give it'); return; }
+  if(_pt.type==='daily' && !(_pt.times&&_pt.times.length)){ toast('Add a time for each dose'); return; }
   let _icsStale=null;
   if(id){
     const i=state.meds.findIndex(m=>m.id===id);
@@ -21941,6 +21986,13 @@ var _INS_CSS='#cbInstallOv{position:fixed;inset:0;z-index:2147483000;background:
 +'[data-theme="night"] #cbInstallOv .cbi-x{background:var(--surface-2);color:var(--ink-soft)}';
 function closeInstall(){ var o=document.getElementById('cbInstallOv'); if(o&&o.parentNode) o.parentNode.removeChild(o); }
 function _insCopy(btn){ var u=location.origin+'/app/'; try{ navigator.clipboard.writeText(u).then(function(){ if(btn) btn.textContent='Link copied ✓'; },function(){}); }catch(e){} }
+/* The sheet runs signed in, so it names the address her code must go to: the home-screen app signs in
+   with an email code, and a code to any other address signs her into a different account. */
+function _insCodeTo(esc){
+  var em=''; try{ var u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; em=(u&&u.email)||''; }catch(e){}
+  if(!em) return 'from your email.';
+  return 'sent to <b style="overflow-wrap:anywhere">'+esc(em)+'</b>.'+(/@privaterelay\.appleid\.com$/i.test(em)?' Apple forwards it to your inbox.':'');
+}
 function openInstall(){
   if(isStandaloneApp()){ if(typeof toast==='function') toast("You're all set, Cubby's on your home screen"); return; }
   try{ var _ub=window._bip; if(_ub && window.cubbyTrack){ window.cubbyTrack('install.prompted',{outcome:'shown',prompt:'android_chrome'}); if(_ub.userChoice && _ub.userChoice.then) _ub.userChoice.then(function(c){ try{ window.cubbyTrack('install.prompted',{outcome:(c&&c.outcome==='accepted')?'accepted':'dismissed',prompt:'android_chrome'}); }catch(_ut){} },function(){}); } }catch(_ut){}
@@ -21956,7 +22008,7 @@ function openInstall(){
       +'<button class="cbi-btn" type="button" data-copy>Copy Cubby’s link</button>';
   } else if(ios){ cls='sheet';
     body='<h3 class="cbi-h">Add Cubby to your home screen</h3>'
-      +'<p class="cbi-p">Two taps and Cubby sits on your home screen like any app, full-screen, offline, no password each time.</p>'
+      +'<p class="cbi-p">Two taps and Cubby sits on your home screen like any app, full-screen and offline. The first time you open it there, you sign in once more with a code '+_insCodeTo(esc)+'</p>'
       +'<div class="cbi-step"><span class="cbi-n">1</span><span>Tap <b>Share</b>'+_INS_SHARE+'at the bottom of Safari</span></div>'
       +'<div class="cbi-step"><span class="cbi-n">2</span><span>Scroll down and tap <b>Add to Home Screen</b></span></div>'
       +'<div class="cbi-step"><span class="cbi-n">3</span><span>Tap <b>Add</b>, that’s it</span></div>'
