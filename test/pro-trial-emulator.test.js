@@ -167,6 +167,9 @@ const MUTANTS = [
   { id: 'AM2', what: 'the app\'s grace is seven days, not three', app: ['app/index.html', [['return !p.until || (+p.until + 3*86400000) > now();', 'return !p.until || (+p.until + 7*86400000) > now();']]], red: ['A9'], browser: true },
   { id: 'AM3', what: 'a family on Pro sees the lock badge on the card (proTag swapped)', app: ['app/index.html', [["function proTag(k){ return isPro()?'':", "function proTag(k){ return isPro()?' \u00b7 Pro \u2728':"]]], red: ['A3'], browser: true },
   { id: 'AM6', what: 'the trial button asks for the monthly plan whatever it was given', app: ['app/index.html', [["plan: plan==='monthly'?'monthly':'annual'", "plan: 'monthly'"]]], red: ['J4'], browser: true },
+  { id: 'AM8', what: 'the phones take the Worker\'s write 2.5 s late and the cancel fix is reverted (a check that reads the old state would pass)',
+    worker: [['const runsOn = endsAt > Date.now();', 'const runsOn = false;']],
+    app: ['app/store-firebase.js', [['window.LL.pro = d.pro || null;', 'setTimeout(function(){ window.LL.pro = d.pro || null; }, 2500);']]], red: ['A5'], browser: true },
   { id: 'M7', what: 'the 3-day grace check is removed from isPro', app: ['app/index.html', [['return !p.until || (+p.until + 3*86400000) > now();', 'return true;']]], red: ['A9'], browser: true },
 ];
 function applyEdits(src, edits, label) {
@@ -226,7 +229,7 @@ async function selfTest() {
       const env = Object.assign(baseEnv(), await portsFor());
       try {
         if (m.id === 'control') { /* the real files */ }
-        else if (m.worker) {
+        if (m.worker) {
           const w = path.join(dir, 'workers');
           fs.mkdirSync(w, { recursive: true });
           for (const f of fs.readdirSync(path.join(ROOT, 'workers', 'pro-billing'))) {
@@ -235,7 +238,8 @@ async function selfTest() {
           }
           fs.writeFileSync(path.join(w, WK), applyEdits(fs.readFileSync(path.join(w, WK), 'utf8'), m.worker, m.id));
           env.PRO_TRIAL_WORKERS = w;
-        } else {
+        }
+        if (m.app) {
           // a temp tree: serve.js, and app/ made of links to the real files except the one mutated copy
           const [rel, edits] = m.app;
           fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
@@ -431,7 +435,8 @@ async function inner() {
     try { pro = isPro(); } catch (e) { pro = 'threw ' + e.message; }
     try { hidden = proHidden(); } catch (e) { hidden = 'threw ' + e.message; }
     try { dev = localStorage.getItem('cubby-pro-dev'); } catch (e) {}
-    return { pro, hidden, dev, until: window.LL.pro ? window.LL.pro.until : null, active: window.LL.pro ? window.LL.pro.active : null, sameDocument: window.__protrialDoc === true };
+    return { pro, hidden, dev, until: window.LL.pro ? window.LL.pro.until : null, active: window.LL.pro ? window.LL.pro.active : null,
+      updatedAt: window.LL.pro ? window.LL.pro.updatedAt : null, sameDocument: window.__protrialDoc === true };
   });
   /* The Then vs Now card in Album > Memories, as a person reads it: its words. "Side by side · 1 free" until Pro. */
   const surface = (page) => page.evaluate(() => {
@@ -449,6 +454,19 @@ async function inner() {
       await sleep(150);
     }
     return { ok: false, s };
+  };
+  /* Both phones hold the Worker's LATEST write (its updatedAt, read from the server), so what isPro() says next is about
+   * that write and never the one before it. Without this, a check that wants no change ("still Pro") passes on the old
+   * state whenever the snapshot is slower than the check. */
+  const synced = async (ms) => {
+    const want = (proOf(await raw('households/' + hid)) || {}).updatedAt;
+    const s = await until(async () => { const x = [await stateOf(ownerPage), await stateOf(carePage)]; return x.every((y) => y.updatedAt === want) ? x : null; }, ms || 10000);
+    return { ok: typeof want === 'number' && want > 0 && !!s, want, s: s || [await stateOf(ownerPage), await stateOf(carePage)] };
+  };
+  const holdsThen = async (id, what, want) => {
+    const y = await synced();
+    ok(id, '(both phones hold the Worker\'s latest write before ' + what + ' is read)', y.ok, { want: y.want, got: y.s.map((x) => x.updatedAt) });
+    ok(id, what, y.ok && y.s.every((x) => x.pro === want && x.sameDocument), y.s);
   };
   // the card's words, exactly: a missing card, a lock badge or a stray tag is not either of these
   const CARD_FREE = 'Then vs Now Side by side \u00b7 1 free', CARD_PRO = 'Then vs Now Side by side';
@@ -650,7 +668,7 @@ async function inner() {
   const w3i = await postWebhook(invoice);
   const inv1 = await raw('households/' + hid);
   ok('W3e', 'a payment event (an invoice, not a subscription) is acknowledged (200) and changes nothing', w3i.status === 200 && proRaw(inv1) === proRaw(inv0) && inv1.updateTime === inv0.updateTime, { status: w3i.status });
-  if (!NO_BROWSER) { const s = await waitPro(true, 4000); ok('A4', 'after the conversion both phones are still Pro', s.ok, s.s); }
+  if (!NO_BROWSER) await holdsThen('A4', 'after the conversion both phones are still Pro', true);
 
   /* ================================================================================================ */
   console.log('W4. she cancels: Lemon Squeezy says cancelled, with the end of what she paid for ahead');
@@ -661,7 +679,7 @@ async function inner() {
   ok('W4b', 'Pro stays on until ends_at: active is still true', pro4.active === true, pro4);
   ok('W4c', 'and status says so too (active, as Stripe\'s cancel-at-period-end does): ops and the admin directory read status, the app reads active', pro4.status === 'active', pro4);
   ok('W4d', 'and until is ends_at, twenty days out', pro4.until === Date.parse(iso(endsAt)), { until: pro4.until, endsAt });
-  if (!NO_BROWSER) { const s = await waitPro(true, 4000); ok('A5', 'both phones are still Pro after she cancels', s.ok, s.s); }
+  if (!NO_BROWSER) await holdsThen('A5', 'both phones are still Pro after she cancels', true);
 
   /* ================================================================================================ */
   console.log('W5. the paid time runs out: subscription_expired, ends_at well past the app\'s 3-day grace');
@@ -721,7 +739,7 @@ async function inner() {
   const g2 = await postWebhook(lsEvent('subscription_updated', echoed, { status: 'past_due', trial: null, renews: Date.now() - 2.5 * DAY, ends: null }));
   const proG2 = proOf(await raw('households/' + hid)) || {};
   ok('G2', 'a payment two and a half days late: the Worker keeps it active (past_due is a plan to be fixed)', g2.status === 200 && proG2.active === true && proG2.status === 'past_due', proG2);
-  if (!NO_BROWSER) { const s = await waitPro(true, 4000); ok('A8', 'inside the 3-day grace (two and a half days late) both phones keep Pro', s.ok, s.s); }
+  if (!NO_BROWSER) await holdsThen('A8', 'inside the 3-day grace (two and a half days late) both phones keep Pro', true);
   const g3 = await postWebhook(lsEvent('subscription_updated', echoed, { status: 'past_due', trial: null, renews: Date.now() - 3.5 * DAY, ends: null }));
   const proG3 = proOf(await raw('households/' + hid)) || {};
   ok('G3', 'three and a half days late: the Worker still says active, so it is the app\'s grace that decides next', g3.status === 200 && proG3.active === true && proG3.until < Date.now() - 3 * DAY, proG3);
