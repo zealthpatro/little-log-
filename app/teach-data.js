@@ -1027,6 +1027,7 @@
     openVisitDone: 'Records a whole vaccine visit from its card. The capability, recording a vaccine, is taught on openVaccine.',
     /* Plumbing, not capability */
     openDateTimePicker: 'The shared date and time picker. One component, reused everywhere, by design.',
+    showOtherWays: 'Opens the "Other ways to sign in" fold on the sign-in screen of the iPhone home-screen app, after an email could not be delivered. A step inside showSignIn, which is taught, never a place a parent navigates to.',
     openTimePicker: 'Time half of the same component.',
     openWhenPicker: 'The \'when did this happen\' control inside log sheets.',
     openFeverSymptomNudge: 'The answer to logging Fever without a number. Like openBPConcern it is a consequence of saving something, never a place a parent navigates to, and it says everything it has to say on screen.',
