@@ -62,6 +62,11 @@ app "Start 7-day free trial" --POST /checkout {hid,email,plan}--> LS hosted chec
 ```
 One subscription covers the whole household. The worker is the ONLY writer of `.pro`
 (`firestore.rules` `proUnchanged()` rejects every client write), so no one can self-grant Pro.
+Lemon Squeezy retries a failed delivery, so an old event can arrive after a newer one. The worker keeps each
+event's own time (`updated_at`) in `pro.eventAt` and never lets an older event overwrite a newer one; a repeat of
+the same event leaves the same result, and a webhook for a household that does not exist is acknowledged and
+writes nothing. The write is conditional on the household not having changed since it was read, and is read and
+decided again if it had; if it still cannot be written the webhook answers an error and Lemon Squeezy retries it.
 
 ## Until all of the above: nothing changes
 

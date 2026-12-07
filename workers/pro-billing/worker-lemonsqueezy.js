@@ -137,7 +137,31 @@ async function webhook(request, env) {
 // true, until = ends_at (a parent who cancels keeps the rest of what she paid for), exactly what
 // worker.js gets from Stripe's cancel_at_period_end. A cancelled plan with no end ahead, and an
 // expired one, are written 'canceled' with Pro off.
+// Every write also records the event's own time (pro.eventAt) and is ordered by it; see setPro below.
 const LS_STATUS = { on_trial: 'trialing', active: 'active', past_due: 'past_due', paused: 'paused', unpaid: 'past_due', cancelled: 'canceled', expired: 'canceled' };
+
+/* Each subscription event is applied at most once and never over a newer one.
+   Lemon Squeezy retries a failed delivery with backoff, so an older event can arrive after a newer one: a
+   late past_due from before a renewal would turn a paying family's Pro off once the app's 3-day grace
+   ran out, and a late active from before an expiry would give Pro back. Every payload carries
+   attributes.updated_at, so the household keeps it as pro.eventAt (ms) and an event older than the one
+   stored is acknowledged and written nowhere.
+   - An equal time is the same event delivered again: it is written (or, when the result would be
+     identical, not written at all), so a repeat leaves the same pro map.
+   - A missing or unreadable updated_at counts as time 0: it can never overwrite an event that has a time,
+     and it still writes over a household that has none (every household before this change, or a payload
+     whose time Lemon Squeezy one day stops sending), which is how the Worker behaved before.
+   - A household that does not exist is acknowledged (200) and nothing is written: a PATCH with an
+     updateMask would otherwise create a document holding only pro. A plan for a household that is gone
+     is not a retry worth having.
+   - The write is one documents:commit with the updateTime of the read as its precondition, so a second
+     delivery that wrote in between is never overwritten blind. The precondition travels in the body (the
+     query-string form is refused by Firestore). When it fails, the household is read again and the
+     decision is made again, up to SET_PRO_TRIES times; if it still cannot write, this throws, the
+     webhook answers non-2xx and Lemon Squeezy delivers it again. */
+const SET_PRO_TRIES = 4;
+const PRO_FIELDS = ['active', 'plan', 'status', 'until', 'customer', 'subId', 'eventAt'];
+const PRO_RACED = /^(FAILED_PRECONDITION|ABORTED|NOT_FOUND|ALREADY_EXISTS)$/;
 
 async function setPro(env, hid, attrs, subId) {
   const cancelled = attrs.status === 'cancelled';
@@ -147,25 +171,44 @@ async function setPro(env, hid, attrs, subId) {
   const active = runsOn || ['trialing', 'active', 'past_due'].includes(status);
   const endIso = cancelled ? (attrs.ends_at || attrs.renews_at) : (attrs.renews_at || attrs.ends_at || attrs.trial_ends_at);
   const until = endIso ? Date.parse(endIso) || 0 : 0; // ms
+  const eventAt = Date.parse(attrs.updated_at || '') || 0; // ms; when Lemon Squeezy last changed this subscription
   const sa = JSON.parse(env.FIREBASE_SA_KEY);
   const token = await googleToken(sa);
-  const doc = householdUrl(sa, hid) + '?updateMask.fieldPaths=pro';
-  const r = await fetch(doc, {
-    method: 'PATCH',
-    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      fields: { pro: { mapValue: { fields: {
-        active: { booleanValue: active },
-        plan: { stringValue: 'base' },
-        status: { stringValue: status },
-        until: { integerValue: String(until) },
-        customer: { stringValue: String(attrs.customer_id || '') },
-        subId: { stringValue: String(subId || '') },
-        updatedAt: { integerValue: String(Date.now()) }
-      } } } }
-    })
-  });
-  if (!r.ok) throw new Error('firestore ' + r.status + ': ' + await r.text());
+  const headers = { authorization: 'Bearer ' + token };
+  const url = householdUrl(sa, hid);
+  const plan = {
+    active: { booleanValue: active },
+    plan: { stringValue: 'base' },
+    status: { stringValue: status },
+    until: { integerValue: String(until) },
+    customer: { stringValue: String(attrs.customer_id || '') },
+    subId: { stringValue: String(subId || '') },
+    eventAt: { integerValue: String(eventAt) }
+  };
+  for (let i = 0; i < SET_PRO_TRIES; i++) {
+    const r = await fetch(url + '?mask.fieldPaths=pro', { headers });
+    if (r.status === 404) return; // no such household: never create one
+    if (!r.ok) throw new Error('firestore read ' + r.status + ': ' + await r.text());
+    const d = await r.json();
+    const stored = (d.fields && d.fields.pro && d.fields.pro.mapValue && d.fields.pro.mapValue.fields) || {};
+    const storedAt = Number(stored.eventAt && stored.eventAt.integerValue) || 0;
+    if (storedAt > eventAt) return; // a newer event already holds the household
+    if (storedAt === eventAt && PRO_FIELDS.every((k) => JSON.stringify(stored[k] || null) === JSON.stringify(plan[k]))) return; // the same event again
+    const c = await fetch(url.slice(0, url.indexOf('/documents/')) + '/documents:commit', {
+      method: 'POST',
+      headers: Object.assign({ 'content-type': 'application/json' }, headers),
+      body: JSON.stringify({ writes: [{
+        update: { name: d.name, fields: { pro: { mapValue: { fields: Object.assign({}, plan, { updatedAt: { integerValue: String(Date.now()) } }) } } } },
+        updateMask: { fieldPaths: ['pro'] },
+        currentDocument: { updateTime: d.updateTime }
+      }] })
+    });
+    if (c.ok) return;
+    let j = null; try { j = await c.json(); } catch (e) {}
+    if (!PRO_RACED.test(String((j && j.error && j.error.status) || ''))) throw new Error('firestore commit ' + c.status + ': ' + JSON.stringify(j).slice(0, 300));
+    // somebody wrote between the read and the write: read again and decide again
+  }
+  throw new Error('firestore: household ' + hid + ' kept changing under the write; Lemon Squeezy will deliver it again');
 }
 
 /* ---------- Lemon Squeezy webhook signature: HMAC-SHA256 hex of the raw body ---------- */
