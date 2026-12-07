@@ -1,40 +1,49 @@
-/* A phone of hers waits for the server's answer before it writes any of her health, and keeps what she did
- * in the meantime.
+/* A phone of hers writes none of her health before the server has answered her own read, and nothing of hers
+ * can change on it until then.
  *
- * Each of her own health docs (households/{hid}/mhealth/{uid}/cat/{category}) is written whole, from what
- * the phone holds. A phone signing in holds nothing for it yet (or only the empty defaults the app fills
- * in), and a phone used before is handed its saved copy first, which can be older than the server. A write
- * from either replaces what the server holds. The REAL app/store-firebase.js client on several phones, the
- * Firestore + Auth emulators and the real firestore.rules:
+ * Each of her own health docs (households/{hid}/mhealth/{uid}/cat/{category}) is written whole, from what the
+ * phone holds. A phone signing in holds nothing for it yet (or only the empty defaults the app fills in), and a
+ * phone used before is handed its saved copy first, which can be older than the server. A write from either
+ * replaces what the server holds. So the server's answer is folded in as the server's word, and until it lands
+ * every health input waits behind a calm line: nothing she does is ever held to be merged later. The REAL
+ * app/store-firebase.js and app/index.html on several phones, the Firestore + Auth emulators and the real
+ * firestore.rules. Her WHOLE record is seeded (weights, BP, glucose and its unit, urine, nausea, symptoms,
+ * supplements and their log, care team, conditions, mood notes) and every check compares all of it: the held
+ * design this replaced emptied glucose, supplements, mood notes and conditions on a relaunch while its test
+ * looked only at weights.
  *
  *   0  She starts her pregnancy on a phone and a "not there" for her journey lands on the echo of her first
  *      write, as the emulator sent in CI: her journey stays on the phone (0.1, 0.2). Once the server has shown
  *      it, the same "not there" takes it away (0.3).
- *   1  Maya saves her weights on her first phone. Her second phone signs in with her own mhealth read HELD
- *      (a staged slow answer) while she ticks the checklist, and that push really goes out. Her health on
- *      the server must be exactly what it was (1.1). Changing who sees it is refused meanwhile (1.2). A
- *      weight she logs meanwhile is not written yet (1.3).
- *   2  Then the server answers. Her saved weights AND the one she logged are on that phone (2.1) and on the
- *      server (2.2): nothing of either is lost. A weight she saves now goes straight out (2.3).
- *   3  A RETURNING phone: her tablet, used before, so it holds a saved copy. Her phone then saves a newer
- *      weight and a care team. The tablet opens with the server's answer held: it folds its older copy,
- *      she ticks the checklist, and the server must still hold the newer weight (3.1) and the care team
- *      only the server had (3.2). Once the server answers, the tablet shows both (3.3).
- *   4  NO CONNECTION: a phone used before opens with the server unreachable, she logs a weight (4.1), the
- *      page reloads still unreachable and the weight is still there (4.2), then the connection returns and
- *      it is written beside her saved weights (4.3, 4.4).
- *   5  A REFUSED LISTEN: her own read is refused for the first few seconds. The phone listens again on its
- *      own, her record arrives (5.1) and what she logs is written (5.2).
+ *   1  A FIRST SIGN-IN on her second phone, its cache let through and the server's answer held. She ticks the
+ *      checklist and that push really goes out: her record on the server is exactly what it was (1.1).
+ *      Changing who sees it is refused (1.2). Every health input waits, "Loading your health records…" in its
+ *      place, and a weight she tries to save is refused (1.3).
+ *   2  Then the server answers: her whole record is on that phone (2.1), every input opens (2.2), and a weight
+ *      she saves through the app goes out beside the rest, which stays exactly as it was (2.3).
+ *   3  CACHE THEN SERVER: her tablet, used before and signed out, so its cache holds an older copy. Her phone
+ *      then saves a newer weight and a care team. The tablet's first sign-in shows its older copy with the
+ *      server's answer held; she ticks the checklist and tries to log a weight, and the server still holds the
+ *      newer weight (3.1) and the care team only it had (3.2). Once it answers, the tablet shows the server's
+ *      record (3.3) and the server holds what it held (3.4).
+ *   4  A RELAUNCH WITH NO CONNECTION: a phone used before opens offline. Every input waits with the "back
+ *      online" line and a weight she tries to log is refused (4.1). It relaunches still offline, her read
+ *      slower than the app, and she opens her trackers while it loads (the app's empty defaults go in first).
+ *      Then the connection returns: every list on the server is as it was, glucose, supplements, mood notes
+ *      and conditions included (4.2), and her phone shows the server's record (4.3).
+ *   5  A REFUSED LISTEN: her own read is refused for its first few seconds. Meanwhile every input waits and her
+ *      tick writes nothing of her health (5.0). The phone listens again on its own and her record arrives
+ *      (5.1); a weight she saves then is written beside the rest, which stays as it was (5.2).
  *
- * MUTANTS, every run: M1 the sync guard taken out (1.1 red), M2 the sharing guard taken out (1.2 red), M3
- * the guard opening on the saved copy instead of the server's answer (section 3 red), M4 and M5 no keeping
- * what she did before the answer (sections 2 and 4 red), M6 no listening again (section 5 red), M7 her outbox
- * not carrying it (4.2 red), M8 her outbox still carrying it once written (4.5 red), M9 any "not there" taking
- * her journey away, even on the echo of her own first write (0.1 red). Each must go red, or this test could not see the bug it is for.
+ * MUTANTS, every run: M1 the sync guard taken out (1.1 red), M2 the sharing guard taken out (1.2 red), M3 the
+ * read counted as answered on the cached copy (3.1 red), M4 the inputs never waiting (1.3 and 4.1 red), M5 no
+ * listening again (5.1 red), M6 any "not there" taking her journey away, even on the echo of her own first
+ * write (0.1 red). Each must go red, or this test could not see the bug it is for.
  *
  *   node test/mhealth-read-first-emulator.test.js           (tools/gates.js: `mhealth-read-first-emu`)
  *   STORE_FROM=/path/to/store-firebase.js node test/mhealth-read-first-emulator.test.js
- *     (grade another version, e.g. main before the guard; the mutants are skipped)
+ *     (grade another version; the mutants are skipped. main before the guard goes red at 1.1; the held design
+ *     of f0f897dd at 1.3, 4.1 and 4.2, where its relaunch emptied her lists on the server)
  *
  * Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT, WS_PORT.
  */
@@ -43,7 +52,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { spawn, execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const FS_PORT = Number(process.env.FS_PORT) || 8717;
@@ -57,11 +66,14 @@ const STORE_FROM = process.env.STORE_FROM || '';
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const PW = 'emulator-only-pw-readfirst';
 const DAY = 86400000;
+// The two lines her inputs wait behind (pregHealthWaitLine, app/index.html).
+const LOADING = 'Loading your health records…';
+const OFFLINE = 'You can add to your health records once you’re back online.';
 
 let pass = 0, fail = 0;
 const ok = (n, c, extra) => {
   if (c) { pass++; console.log('  ok   ' + n); }
-  else { fail++; console.log('  FAIL ' + n + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 600) : '')); }
+  else { fail++; console.log('  FAIL ' + n + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 700) : '')); }
   return !!c;
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -130,17 +142,57 @@ async function until(fn, ms) {
   while (Date.now() < stop) { v = await fn(); if (v) return v; await sleep(150); }
   return v;
 }
+// Key order is not data: Firestore hands maps back sorted, the phone keeps them as written.
+const canon = (v) => JSON.stringify(v, (k, x) => ((x && typeof x === 'object' && !Array.isArray(x))
+  ? Object.keys(x).sort().reduce((o, kk) => { o[kk] = x[kk]; return o; }, {}) : x));
 
 /* A staged fault, installed in each phone before any script runs. It never changes what the app does, only
    WHEN an answer arrives. window.__holdMat = true queues every snapshot of her own mhealth collection until
-   the test releases them (a slow read); 'server' lets the phone's saved copy through and queues the
-   server's answer and everything after it (a phone used before, on a slow connection). Until
-   window.__failListenUntil (a time), each listen to it is refused as permission-denied. */
+   the test releases them (a slow read); 'server' lets the phone's cached copy through and queues the server's
+   answer and everything after it (a phone used before, on a slow connection). Until window.__failListenUntil
+   (a time), each listen to it is refused as permission-denied. window.__netDown makes navigator.onLine say
+   offline, as a phone with no connection does. And the probes the checks use, through the app's own UI. */
 const FAULTS = `(() => {
-  // How many outboxes on this phone carry her health, read before the app does (a reload's hide wrote them).
-  window.__matOutboxes = () => Object.keys(localStorage).filter((k) => k.indexOf('cubby-outbox:') === 0)
-    .filter((k) => { try { return !!JSON.parse(localStorage.getItem(k)).mat; } catch (e) { return false; } }).length;
-  try { window.__bootMat = window.__matOutboxes(); } catch (e) { window.__bootMat = -1; }
+  try {
+    const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+    Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return window.__netDown ? false : d.get.call(this); } });
+  } catch (e) {}
+  /* Every way she could change her health on this phone, through the app's own sheets: does each one open?
+     Each sheet is emptied first, so a sheet that did not open cannot be read as one that did. */
+  const said = () => ((document.getElementById('toast') || {}).textContent || '').trim();
+  const fresh = () => { const s = document.getElementById('sheet'); if (s) s.innerHTML = ''; };
+  const html = () => (document.getElementById('sheet') || {}).innerHTML || '';
+  const lines = () => Array.prototype.map.call(document.querySelectorAll('#sheet .preg-disclaim, #sheet .csub'), (e) => e.textContent.trim());
+  window.__inputs = () => {
+    const r = { lines: [] };
+    const step = (name, fn) => { try { fresh(); r[name] = !!fn(); r.lines = r.lines.concat(lines()); } catch (e) { r[name] = 'threw: ' + e.message; } };
+    step('weight', () => { openLogWeight(); r.said = said(); return document.getElementById('wKg'); });
+    step('glucose', () => { openGlucoseTracker(); return html().indexOf('openGlucoseLog()') >= 0; });
+    step('bp', () => { openBPWatch(); return html().indexOf('openLogBP()') >= 0; });
+    step('supplements', () => { openSupplements(); return document.getElementById('supNew'); });
+    step('nausea', () => { openNausea(); return document.getElementById('nzV'); });
+    step('mood', () => { openMoodNote(); return document.getElementById('moodNote'); });
+    step('conditions', () => { openManageConditions(); return html().indexOf('setCondition(') >= 0; });
+    step('careTeam', () => { openAddCareTeam(); return document.getElementById('ctName'); });
+    try { r.careTab = String(renderPregCare()).indexOf('openAddCareTeam()') >= 0; } catch (e) { r.careTab = 'threw: ' + e.message; }
+    try { closeSheet(); } catch (e) {}
+    return r;
+  };
+  // She saves a weight the way the app has her do it: the sheet, the number, Save.
+  window.__logWeight = (kg) => {
+    fresh(); openLogWeight();
+    const el = document.getElementById('wKg');
+    if (!el) return 'refused: ' + said();
+    el.value = String(kg);
+    try { saveWeightPreg('kg'); return 'saved'; } catch (e) { return 'threw: ' + e.message; }
+  };
+  window.__addCare = (name) => {
+    fresh(); openAddCareTeam();
+    const el = document.getElementById('ctName');
+    if (!el) return 'refused: ' + said();
+    el.value = name;
+    try { addCareTeam(); return 'saved'; } catch (e) { return 'threw: ' + e.message; }
+  };
   let done = false;
   const tick = setInterval(() => {
     const F = window.firebase && window.firebase.firestore;
@@ -195,7 +247,7 @@ const FAULTS = `(() => {
 
 /* ---------- inner phase ---------- */
 (async () => {
-  console.log('\na second phone of hers waits for her saved health before it writes; real client, real rules ('
+  console.log('\nher phone writes none of her health before the server answers, and nothing of hers changes until then; real client, real rules ('
     + (process.env.RULES_FILE ? 'RULES_FILE=' + RULES_FILE : 'firestore.rules') + (STORE_FROM ? ', STORE_FROM=' + STORE_FROM : '') + ')\n');
   const serveProc = spawn('node', [path.join(ROOT, 'tools', 'serve.js')],
     { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(WEB_PORT) }) });
@@ -223,12 +275,12 @@ const FAULTS = `(() => {
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push(e.message));
     /* The app's service worker caches the real store-firebase.js and serves it first, so a reload or a second
-       page in this context would run it instead of `store` (no mutant of sections 3 and 4 ever ran). Every
-       request goes to the network here, where `store` is served. */
+       page in this context would run it instead of `store`. Every request goes to the network here, where
+       `store` is served. */
     await page.setBypassServiceWorker(true);
     page.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
-    /* `net`: while net.offline is true, every request to the Firestore emulator fails as a lost
-       connection (the app itself still loads, as an installed app does). */
+    /* `net`: while net.offline is true, every request to the Firestore emulator fails as a lost connection
+       and navigator.onLine says so (the app itself still loads, as an installed app does). */
     const store = opts.store || STORE, net = opts.net;
     if (store || net) {
       await page.setRequestInterception(true);
@@ -240,6 +292,7 @@ const FAULTS = `(() => {
       });
     }
     await page.evaluateOnNewDocument(FAULTS);
+    if (net) await page.evaluateOnNewDocument(() => { window.__netDown = true; });
     if (opts.hold) await page.evaluateOnNewDocument((h) => { window.__holdMat = h; }, opts.hold);
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
@@ -291,35 +344,62 @@ const FAULTS = `(() => {
   };
   await startsHere('she starts her pregnancy on a phone', 'maya0@readfirst.test');
 
+  /* ================================================================================================
+     Her whole record, every category and every list in it, saved from her first phone. */
   const T0 = Date.now();
   let seq = 0;
   const weightOf = (kg, daysAgo) => ({ id: 'w' + (++seq), at: T0 - daysAgo * DAY, kg });
-  const kgs = (d) => ((d && d.weights) || []).map((w) => w && w.kg).sort((a, b) => a - b);
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const plus = (list, kg) => list.concat([kg]).sort((a, b) => a - b);
-
-  /* ================================================================================================ */
-  console.log('her first phone saves her weights');
+  const SEED = {
+    weights: [weightOf(61.2, 20), weightOf(62.0, 6)],
+    bp: [{ id: 'b1', at: T0 - 5 * DAY, sys: 118, dia: 76 }],
+    glucose: [{ id: 'g1', at: T0 - 4 * DAY, val: 92, unit: 'mgdl', context: 'fasting' }, { id: 'g2', at: T0 - 3 * DAY, val: 128, unit: 'mgdl', context: 'post1' }],
+    glucoseUnit: 'mgdl',
+    urine: [{ id: 'u1', at: T0 - 4 * DAY, result: 'Negative' }],
+    nausea: [{ id: 'n1', at: T0 - 9 * DAY, vomits: 1, keptFluids: true, water: 6 }],
+    symptoms: [{ id: 's1', at: T0 - 2 * DAY, kind: 'Tired', note: '' }],
+    supplements: [{ id: 'sp1', name: 'Folic acid' }, { id: 'sp2', name: 'Vitamin D' }],
+    supplementLog: [{ id: 'sl1', at: T0 - DAY, supplementId: 'sp1' }],
+    careTeam: [{ id: 'c0', name: 'City Midwives', role: 'Midwife', phone: '' }],
+    conditions: { gdm: true, supplements: true },
+    moodLog: [{ id: 'm1', at: T0 - DAY, mood: 'Calm', note: 'a good day' }],
+  };
+  const KEYS = Object.keys(SEED);
+  const CATS = ['health', 'careteam', 'conditions', 'mood'];
   const email = 'maya@readfirst.test';
   const herUid = await makeAccount(email);
+  let hid = '';
+  const catPath = (c) => 'households/' + hid + '/mhealth/' + herUid + '/cat/' + c;
+  const journeyOf = () => adminGet('households/' + hid + '/pregnancy/' + herUid);
+  // Her record as the server holds it: each category's data and who it is shared with.
+  const recordOf = async () => {
+    const r = {};
+    for (const c of CATS) { const d = await adminGet(catPath(c)); r[c] = d ? { data: d.data || {}, sharedWith: d.sharedWith || [] } : null; }
+    return r;
+  };
+  const flat = (rec) => { const o = {}; KEYS.forEach((k) => { o[k] = null; }); CATS.forEach((c) => Object.assign(o, ((rec || {})[c] || {}).data || {})); return o; };
+  const onPhone = (P) => P.evaluate((keys) => { const p = state.pregnancy || {}, o = {}; keys.forEach((k) => { o[k] = p[k] === undefined ? null : p[k]; }); return o; }, KEYS);
+  const kgs = (o) => ((o && o.weights) || []).map((w) => w && w.kg).sort((a, b) => a - b);
+  const plus = (list, kg) => list.concat([kg]).sort((a, b) => a - b);
+  // Every key but her weights exactly as it was (which keys differ, for the failure line).
+  const othersDiffer = (a, b) => KEYS.filter((k) => k !== 'weights' && canon(a[k]) !== canon(b[k]));
+  const shut = (r) => ['weight', 'glucose', 'bp', 'supplements', 'nausea', 'mood', 'conditions', 'careTeam', 'careTab'].filter((k) => r[k] !== false);
+  const open = (r) => ['weight', 'glucose', 'bp', 'supplements', 'nausea', 'mood', 'conditions', 'careTeam', 'careTab'].filter((k) => r[k] !== true);
+
+  console.log('\nher first phone saves her whole record');
   const P1 = await openPhone();
   await signIn(P1, email);
   ok('(she boots into a family of her own)', await booted(P1));
-  const hid = await P1.evaluate(() => window.LL.householdId);
+  hid = await P1.evaluate(() => window.LL.householdId);
   await P1.evaluate(() => { const u = window.LL.auth.currentUser.uid; return window.LL.db.doc('households/' + window.LL.householdId).update({ ['memberInfo.' + u + '.setupDone']: true, ['memberInfo.' + u + '.name']: 'Maya', ['memberInfo.' + u + '.relationship']: 'Mama Bear' }); });
-  await P1.evaluate((w) => {
-    state.pregnancy = { id: 'jR', ownerUid: window.LL.auth.currentUser.uid, stage: 'planning', dueDate: null,
-      precon: [{ id: 'p1', text: 'Folic acid', done: false }], weights: w, createdAt: Date.now() };
+  await P1.evaluate((seed) => {
+    state.pregnancy = Object.assign({ id: 'jR', ownerUid: window.LL.auth.currentUser.uid, stage: 'planning', dueDate: null,
+      precon: [{ id: 'p1', text: 'Folic acid', done: false }], createdAt: Date.now() }, seed);
     persist();
-  }, [weightOf(61.2, 20), weightOf(62.0, 6)]);
-  const journeyOf = () => adminGet('households/' + hid + '/pregnancy/' + herUid);
-  const healthOf = () => adminGet('households/' + hid + '/mhealth/' + herUid + '/cat/health');
-  const careOf = () => adminGet('households/' + hid + '/mhealth/' + herUid + '/cat/careteam');
+  }, SEED);
   ok('(her journey reached the server)', !!(await until(journeyOf, 12000)));
-  ok('(and her weights)', !!(await until(async () => same(kgs(((await healthOf()) || {}).data), [61.2, 62.0]), 12000)));
+  ok('(and her whole record, every category)', !!(await until(async () => canon(flat(await recordOf())) === canon(SEED), 15000)), { want: SEED, got: flat(await recordOf()) });
   await P1.browserContext().close();
 
-  const phoneKgs = (P) => P.evaluate(() => ((state.pregnancy || {}).weights || []).map((w) => w && w.kg).sort((a, b) => a - b));
   // She ticks the checklist on phone P, and that push really reaches the server.
   const tickFrom = async (P) => {
     const tick = !(((((await journeyOf()) || {}).data || {}).precon || [])[0] || {}).done;
@@ -327,150 +407,155 @@ const FAULTS = `(() => {
     return !!(await until(async () => ((((await journeyOf()) || {}).data || {}).precon || [])[0] && (await journeyOf()).data.precon[0].done === tick, 10000));
   };
   const release = (P) => P.evaluate(() => { window.__holdMat = false; (window.__heldMat || []).splice(0).forEach((f) => f()); });
-  // She logs a weight on phone P, as saveWeightPreg does (ensurePregFields does not make the list, so a
-  // phone that holds none of her weights yet starts one).
-  const logWeight = (P, w) => P.evaluate((x) => { const p = state.pregnancy; ensurePregFields(p); p.weights = p.weights || []; p.weights.push(x); persist(); }, w);
+  const serverAnswerHeld = (P) => until(() => P.evaluate(() => (window.__heldMat || []).length > 0), 12000);
 
   /* ================================================================================================
-     Her second phone, while the server's answer to her own read is held. */
-  const secondPhone = async (label, store, opts) => {
+     A first sign-in on her second phone, the server's answer to her own read held. */
+  const firstSignIn = async (label, store, opts) => {
     opts = opts || {};
     console.log('\n' + label);
-    const before = await healthOf(), had = kgs((before || {}).data);
-    const P2 = await openPhone({ hold: true, store });
+    const before = await recordOf();
+    const P2 = await openPhone({ hold: 'server', store });
     await signIn(P2, email);
     ok('(her second phone boots)', await booted(P2));
     ok('(her journey is on it)', !!(await until(() => P2.evaluate(() => !!(state.pregnancy && state.pregnancy.stage === 'planning')), 15000)));
-    await sleep(800);
-    const pre = await P2.evaluate(() => ({ weights: state.pregnancy && state.pregnancy.weights, hold: !!window.__holdMat }));
-    ok('(precondition: the server\'s answer is held, so this phone holds none of her weights yet)', pre.hold && !(pre.weights || []).length, pre);
+    ok('(precondition: the server\'s answer to her own read is held)', !!(await serverAnswerHeld(P2)));
     ok('(precondition: her tick really went out from this phone meanwhile)', await tickFrom(P2));
     await sleep(2500); // the push debounce, the write and its echo, several times over
-    const h1 = await healthOf();
-    ok('1.1 her health record on the server is exactly what it was', same((h1 || {}).data, (before || {}).data), { before: before && before.data, after: h1 && h1.data });
+    const after = await recordOf();
+    ok('1.1 her whole record on the server is exactly what it was', canon(after) === canon(before), { before: flat(before), after: flat(after) });
     const shareSaid = await P2.evaluate(() => window.LL.matSetShared('health', []).then((r) => r, (e) => 'threw ' + (e && e.code)));
     await sleep(1500);
-    const h2 = await healthOf();
-    ok('1.2 changing who sees it meanwhile is refused, and the server still holds what it held', shareSaid === false && same((h2 || {}).data, (before || {}).data), { said: shareSaid, after: h2 && h2.data });
+    const after2 = await recordOf();
+    ok('1.2 changing who sees it meanwhile is refused, and the server still holds what it held', shareSaid === false && canon(after2) === canon(before), { said: shareSaid, after: flat(after2) });
     if (opts.firstHalfOnly) { await P2.browserContext().close(); return; }
-    const logged = weightOf(60 + seq / 10, 2);
-    await logWeight(P2, logged);
-    await sleep(2000);
-    ok('1.3 a weight she logs meanwhile is not written yet', same(((await healthOf()) || {}).data, (before || {}).data), kgs(((await healthOf()) || {}).data));
+    const waiting = await P2.evaluate(() => window.__inputs());
+    const tried = await P2.evaluate((kg) => window.__logWeight(kg), 70.4);
+    ok('1.3 every health input waits, "' + LOADING + '" in its place, and a weight she tries to save is refused',
+      !shut(waiting).length && String(waiting.said).indexOf(LOADING) >= 0 && waiting.lines.indexOf(LOADING) >= 0 && /^refused/.test(tried),
+      { open: shut(waiting), said: waiting.said, lines: waiting.lines.slice(0, 4), tried });
 
     await release(P2);
-    const want = plus(had, logged.kg);
-    const onPhone = await until(async () => { const k = await phoneKgs(P2); return same(k, want) && k; }, 10000);
-    ok('2.1 once the server answers, her saved weights AND the one she logged are on that phone', !!onPhone, { want, got: await phoneKgs(P2) });
-    const onServer = await until(async () => same(kgs(((await healthOf()) || {}).data), want), 10000);
-    ok('2.2 and on the server: nothing of either is lost', !!onServer, { want, got: kgs(((await healthOf()) || {}).data) });
-    const next = weightOf(60 + seq / 10, 1);
-    await logWeight(P2, next);
-    const sent = await until(async () => same(kgs(((await healthOf()) || {}).data), plus(want, next.kg)), 10000);
-    ok('2.3 a weight she saves now goes straight out', !!sent, kgs(((await healthOf()) || {}).data));
+    const want = flat(before);
+    const arrived = await until(async () => canon(await onPhone(P2)) === canon(want), 10000);
+    ok('2.1 once the server answers, her whole record is on that phone', !!arrived, { want, got: await onPhone(P2) });
+    const opened = await P2.evaluate(() => window.__inputs());
+    ok('2.2 and every input opens', !open(opened).length, { shut: open(opened) });
+    const kg = 60 + (++seq) / 10;
+    const saved = await P2.evaluate((x) => window.__logWeight(x), kg);
+    const sent = await until(async () => { const now = flat(await recordOf()); return canon(kgs(now)) === canon(plus(kgs(want), kg)) && !othersDiffer(now, want).length; }, 10000);
+    const now = flat(await recordOf());
+    ok('2.3 a weight she saves through the app goes out beside the rest, which stays exactly as it was', saved === 'saved' && !!sent,
+      { saved, weights: kgs(now), changed: othersDiffer(now, want) });
     await P2.browserContext().close();
   };
-  await secondPhone('1-2. her second phone writes none of her health before the server answers, and keeps what she logged');
+  await firstSignIn('1-2. a first sign-in writes none of her health before the server answers, and opens her inputs only then');
 
   /* ================================================================================================
-     A phone used before: its saved copy is older than the server. */
+     Cache then server: a phone used before, signed out, so its cache holds an older copy of her record. */
   const returningPhone = async (label, store) => {
     console.log('\n' + label);
     const tablet = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const T1 = await openPhone({ ctx: tablet, store });
     await signIn(T1, email);
     ok('(her tablet boots)', await booted(T1));
-    const was = kgs(((await healthOf()) || {}).data);
-    ok('(and holds her weights, so it has a saved copy of them)', !!(await until(async () => same(await phoneKgs(T1), was), 12000)), { was, got: await phoneKgs(T1) });
-    await sleep(1500); // let the saved copy settle on disk
+    const was = flat(await recordOf());
+    ok('(and holds her whole record, so its cache does)', !!(await until(async () => canon(await onPhone(T1)) === canon(was), 12000)), { was, got: await onPhone(T1) });
+    await sleep(1500); // let the cache settle on disk
+    await T1.evaluate(() => window.LL.signOut());
+    ok('(she signs out of it)', !!(await until(() => T1.evaluate(() => !window.LL.auth.currentUser), 10000)));
     await T1.close();
 
     const P3 = await openPhone({ store });
     await signIn(P3, email);
     ok('(her phone boots)', await booted(P3));
-    ok('(with her weights)', !!(await until(async () => same(await phoneKgs(P3), was), 12000)));
-    const newer = weightOf(60 + seq / 10, 0.5), cid = 'c' + seq;
-    await P3.evaluate((w, c) => { ensurePregFields(state.pregnancy); (state.pregnancy.weights = state.pregnancy.weights || []).push(w);
-      state.pregnancy.careTeam = (state.pregnancy.careTeam || []).concat([{ id: c, name: 'Dr Okafor', role: 'Midwife', phone: '' }]); persist(); }, newer, cid);
-    const now = plus(was, newer.kg);
-    ok('(her phone saved a newer weight and a care team)', !!(await until(async () => same(kgs(((await healthOf()) || {}).data), now)
-      && ((((await careOf()) || {}).data || {}).careTeam || []).some((c) => c.id === cid), 12000)));
+    ok('(with her whole record)', !!(await until(async () => canon(await onPhone(P3)) === canon(was), 12000)));
+    await until(() => P3.evaluate(() => !window.LL.matReady || window.LL.matReady()), 10000);
+    const newer = 60 + (++seq) / 10, cname = 'Dr Okafor ' + seq;
+    const s1 = await P3.evaluate((x) => window.__logWeight(x), newer);
+    const s2 = await P3.evaluate((n) => window.__addCare(n), cname);
+    ok('(her phone saved a newer weight and a care team)', s1 === 'saved' && s2 === 'saved' && !!(await until(async () => {
+      const r = flat(await recordOf()); return canon(kgs(r)) === canon(plus(kgs(was), newer)) && (r.careTeam || []).some((c) => c.name === cname);
+    }, 12000)), { s1, s2 });
     await P3.browserContext().close();
-    const before = await healthOf(), careBefore = await careOf();
+    const before = await recordOf();
 
     const T2 = await openPhone({ ctx: tablet, hold: 'server', store });
-    if (!(await T2.evaluate(() => !!(window.LL.auth.currentUser)))) await signIn(T2, email);
-    ok('(her tablet opens again)', await booted(T2));
-    const stale = await until(async () => { const k = await phoneKgs(T2); return same(k, was) && k; }, 12000);
-    ok('(precondition: it folded its older saved copy, and the server\'s answer is held)', !!stale && (await T2.evaluate(() => window.__holdMat === 'server')), { was, got: await phoneKgs(T2) });
+    await signIn(T2, email);
+    ok('(her tablet\'s first sign-in)', await booted(T2));
+    const stale = await until(async () => canon(kgs(await onPhone(T2))) === canon(kgs(was)), 12000);
+    ok('(precondition: it shows its older copy from the cache, and the server\'s answer is held)', !!stale && !!(await serverAnswerHeld(T2)),
+      { was: kgs(was), got: kgs(await onPhone(T2)) });
     ok('(precondition: her tick really went out from the tablet meanwhile)', await tickFrom(T2));
-    /* She logs a weight on the tablet meanwhile. Her health doc is written whole, so this is the write that
-       would carry the older copy over the server: without it nothing of her health changes here, and a
-       tablet that wrote too early would have nothing to write. */
-    const tab = weightOf(60 + seq / 10, 0.3);
-    await logWeight(T2, tab);
+    /* She tries to log a weight on the tablet meanwhile. Her health doc is written whole, so this is the write
+       that would carry the older copy over the server. */
+    const tried = await T2.evaluate((x) => window.__logWeight(x), 60 + (++seq) / 10);
     await sleep(2500);
-    const h = await healthOf(), c = await careOf();
-    ok('3.1 the server still holds her newer weight: the older copy was never written over it', same((h || {}).data, (before || {}).data), { before: kgs((before || {}).data), after: kgs((h || {}).data) });
-    ok('3.2 and the care team only the server had', same((c || {}).data, (careBefore || {}).data), { before: careBefore && careBefore.data, after: c && c.data });
+    const after = await recordOf();
+    ok('3.1 the server still holds her newer weight: the older copy was never written over it', canon(after.health) === canon(before.health),
+      { tried, before: kgs(flat(before)), after: kgs(flat(after)) });
+    ok('3.2 and the care team only the server had', canon(after.careteam) === canon(before.careteam), { before: flat(before).careTeam, after: flat(after).careTeam });
     await release(T2);
-    const all = plus(now, tab.kg);
-    const caught = await until(async () => same(await phoneKgs(T2), all)
-      && (await T2.evaluate((id) => ((state.pregnancy || {}).careTeam || []).some((x) => x.id === id), cid)), 10000);
-    ok('3.3 once the server answers, the tablet shows her newer weight, the care team, and the weight she logged on it', !!caught, { want: all, got: await phoneKgs(T2) });
-    const kept = await until(async () => same(kgs(((await healthOf()) || {}).data), all), 10000);
-    ok('3.4 and the server holds all of them', !!kept, { want: all, got: kgs(((await healthOf()) || {}).data) });
+    const caught = await until(async () => canon(await onPhone(T2)) === canon(flat(before)), 10000);
+    ok('3.3 once the server answers, the tablet shows her record as the server holds it', !!caught, { want: flat(before), got: await onPhone(T2) });
+    await sleep(1500);
+    const kept = await recordOf();
+    ok('3.4 and the server holds what it held', canon(kept) === canon(before), { before: flat(before), after: flat(kept) });
     await tablet.close();
   };
-  await returningPhone('3. her tablet, used before, writes none of its older copy over the server');
+  await returningPhone('3. cache then server: her tablet\'s first sign-in writes none of its older copy over the server');
 
   /* ================================================================================================
-     No connection: a phone used before opens with the server unreachable, and reloads that way. */
+     A relaunch with no connection: a phone used before opens offline, relaunches that way, then reconnects. */
   const offlinePhone = async (label, store) => {
     console.log('\n' + label);
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const O1 = await openPhone({ ctx, store });
     await signIn(O1, email);
     ok('(her phone boots)', await booted(O1));
-    const was = kgs(((await healthOf()) || {}).data);
-    ok('(and holds her weights, so it has a saved copy of them)', !!(await until(async () => same(await phoneKgs(O1), was), 12000)));
-    await sleep(1500); // let the saved copy settle on disk
+    const before = await recordOf(), was = flat(before);
+    ok('(and holds her whole record, so its cache does)', !!(await until(async () => canon(await onPhone(O1)) === canon(was), 12000)));
+    await sleep(1500); // let the cache settle on disk
     await O1.close();
     const net = { offline: true };
     const O2 = await openPhone({ ctx, store, net });
     if (!(await O2.evaluate(() => !!window.LL.auth.currentUser))) await signIn(O2, email);
     ok('(it opens with the server unreachable)', await booted(O2));
-    ok('(precondition: it shows its saved copy, and its requests to the server fail)',
-      !!(await until(async () => same(await phoneKgs(O2), was), 12000)) && net.aborted > 0, { was, got: await phoneKgs(O2), aborted: net.aborted });
-    const off = weightOf(60 + seq / 10, 0.2);
-    await logWeight(O2, off);
-    const want = plus(was, off.kg);
+    ok('(precondition: it shows its cached copy, and its requests to the server fail)',
+      !!(await until(async () => canon(kgs(await onPhone(O2))) === canon(kgs(was)), 12000)) && net.aborted > 0, { aborted: net.aborted });
+    const waiting = await O2.evaluate(() => window.__inputs());
+    const tried = await O2.evaluate((x) => window.__logWeight(x), 60 + (++seq) / 10);
+    ok('4.1 every input waits, "' + OFFLINE + '" in its place, and a weight she tries to log is refused',
+      !shut(waiting).length && String(waiting.said).indexOf(OFFLINE) >= 0 && /^refused/.test(tried), { open: shut(waiting), said: waiting.said, tried });
     await sleep(1500);
-    ok('4.1 the weight she logs is on her phone', same(await phoneKgs(O2), want), await phoneKgs(O2));
+    /* The relaunch. A family keeps none of her health in the copy saved on the phone, so it starts from her
+       journey alone, and here her own read is slower than the app (a slow cache read): she opens her trackers
+       while it loads, and the app's empty defaults are in before anything of her record is. That order is what
+       the held design turned into deletions. */
+    await O2.evaluateOnNewDocument(() => { window.__holdMat = true; });
     await O2.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
     await O2.waitForFunction(() => !!(window.LL && window.LL.auth && window.__faultsReady), { timeout: 20000 });
-    ok('(it opens again, the server still unreachable)', await booted(O2));
-    // The reload hid the page, and the hide put it in her outbox. The same matcher as 4.5, so 4.5 can see one.
-    ok('(precondition: the reload\'s hide kept it in her outbox)', (await O2.evaluate(() => window.__bootMat)) === 1, await O2.evaluate(() => window.__bootMat));
-    await sleep(3000); // its saved copy of her health has been folded in by now
-    ok('4.2 after the reload it is still there: the saved copy did not fold over it', same(await phoneKgs(O2), want), { want, got: await phoneKgs(O2) });
-    ok('(the server has not seen it yet)', same(kgs(((await healthOf()) || {}).data), was));
+    ok('(it relaunches, the server still unreachable)', await booted(O2));
+    await until(() => O2.evaluate(() => !!state.pregnancy), 12000);
+    await O2.evaluate(() => window.__inputs());
+    const defaults = await O2.evaluate(() => { const p = state.pregnancy || {};
+      return ['glucose', 'supplements', 'moodLog'].every((k) => Array.isArray(p[k]) && !p[k].length) && !!p.conditions && !Object.keys(p.conditions).length; });
+    ok('(precondition: she opened her trackers before her record came back, so only empty defaults are in)', defaults, await onPhone(O2));
     net.offline = false;
+    await O2.evaluate(() => { window.__netDown = false; });
     // The connection is back. The SDK finds that on its own backoff (up to a minute); this asks it now.
     await O2.evaluate(() => window.LL.db.disableNetwork().then(() => window.LL.db.enableNetwork())).catch(() => {});
-    const sent = await until(async () => same(kgs(((await healthOf()) || {}).data), want), 20000);
-    ok('4.3 once the server answers, it is written beside her saved weights', !!sent, { want, got: kgs(((await healthOf()) || {}).data) });
-    ok('4.4 and her phone shows all of them', same(await phoneKgs(O2), want), await phoneKgs(O2));
-    // She leaves the app now: the hide saves what is still owed, and her health is not.
-    const hidden = await O2.evaluate(() => {
-      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      return window.__matOutboxes();
-    });
-    ok('4.5 once it is written, a hide keeps none of her health on the phone', hidden === 0, hidden);
+    await release(O2);
+    await until(() => O2.evaluate(() => !!(window.LL && window.LL.live)), 15000);
+    await sleep(4000); // the server's answer, and anything a phone would write on it, several times over
+    const after = flat(await recordOf());
+    ok('4.2 every list on the server is as it was: glucose, supplements, mood notes, conditions and the rest',
+      !othersDiffer(after, was).length && kgs(was).every((k) => kgs(after).indexOf(k) >= 0), { emptiedOrChanged: othersDiffer(after, was), weights: kgs(after) });
+    ok('4.3 and her phone shows the server\'s record', !!(await until(async () => canon(await onPhone(O2)) === canon(flat(await recordOf())), 10000)),
+      { server: after, phone: await onPhone(O2) });
     await ctx.close();
   };
-  await offlinePhone('4. no connection: what she logs survives a reload and is written when the server answers');
+  await offlinePhone('4. a relaunch with no connection: nothing of hers changes offline, and nothing is emptied once it reconnects');
 
   /* ================================================================================================
      A refused listen: her own read is refused for its first few seconds. Nothing but the phone itself
@@ -478,21 +563,29 @@ const FAULTS = `(() => {
      the app has a reason to fire. */
   const refusedListen = async (label, store) => {
     console.log('\n' + label);
+    const before = await recordOf(), was = flat(before);
     const F = await openPhone({ store });
-    await F.evaluate(() => { window.__failListenUntil = Date.now() + 4000; });
+    await F.evaluate(() => { window.__failListenUntil = Date.now() + 6000; });
     await signIn(F, email);
     ok('(her phone boots)', await booted(F));
-    const was = kgs(((await healthOf()) || {}).data);
     ok('(precondition: its listen to her health was refused)', !!(await until(() => F.evaluate(() => (window.__listenFails || 0) > 0), 10000)));
-    const back = await until(async () => same(await phoneKgs(F), was), 25000);
-    ok('5.1 it listens again on its own, and her record arrives', !!back, { was, got: await phoneKgs(F) });
-    const w = weightOf(60 + seq / 10, 0.1);
-    await logWeight(F, w);
-    const sent = await until(async () => same(kgs(((await healthOf()) || {}).data), plus(was, w.kg)), 12000);
-    ok('5.2 and what she logs is written', !!sent, kgs(((await healthOf()) || {}).data));
+    const waiting = await F.evaluate(() => window.__inputs());
+    const tried = await F.evaluate((x) => window.__logWeight(x), 60 + (++seq) / 10);
+    const ticked = await tickFrom(F);
+    const mid = await recordOf();
+    ok('5.0 meanwhile every input waits, and her tick writes nothing of her health', !shut(waiting).length && /^refused/.test(tried) && ticked && canon(mid) === canon(before),
+      { open: shut(waiting), tried, ticked, changed: othersDiffer(flat(mid), was), weights: kgs(flat(mid)) });
+    const back = await until(async () => canon(await onPhone(F)) === canon(was), 30000);
+    ok('5.1 it listens again on its own, and her whole record arrives', !!back, { want: was, got: await onPhone(F) });
+    await until(() => F.evaluate(() => !window.LL.matReady || window.LL.matReady()), 10000);
+    const kg = 60 + (++seq) / 10;
+    const saved = await F.evaluate((x) => window.__logWeight(x), kg);
+    const sent = await until(async () => { const now = flat(await recordOf()); return canon(kgs(now)) === canon(plus(kgs(was), kg)) && !othersDiffer(now, was).length; }, 12000);
+    const now = flat(await recordOf());
+    ok('5.2 a weight she saves then is written beside the rest, which stays as it was', saved === 'saved' && !!sent, { saved, weights: kgs(now), changed: othersDiffer(now, was) });
     await F.browserContext().close();
   };
-  await refusedListen('5. a refused listen: the phone listens again, so her health is never held back for good');
+  await refusedListen('5. a refused listen: the phone listens again, and writes nothing of hers before her record is back');
 
   ok('no page errors', errs.length === 0, errs.slice(0, 4));
   ok('nothing off localhost was ever answered', offHostAnswered.length === 0, [...new Set(offHostAnswered)]);
@@ -504,22 +597,19 @@ const FAULTS = `(() => {
     console.log('\nmutants (each must go red; a pass here is the bug)');
     const mutate = (a, b) => (REAL_STORE.indexOf(a) < 0 ? null : REAL_STORE.split(a).join(b));
     const M = {
-      noSyncGuard: mutate("    if (!matLoaded || matOwner !== uidNow) return; // her own read has not landed: see matLoaded (and heldMat)\n", ''),
-      noHeldSave: mutate("    var mat = heldMat(); //", "    var mat = null; //"),
-      heldForever: mutate("    if (matLoaded || !uid || !p || p.ownerUid !== uid) return null;", "    if (!uid || !p || p.ownerUid !== uid) return null;"),
-      noShareGuard: mutate("    if (owned && !matLoaded) return false;", ''),
-      onSavedCopy: mutate("        var first = held && fromServer;", "        var first = held;"),
-      noKeep: mutate("(held ? applyHeldMatDoc : applyMatDoc)(doc.id", "applyMatDoc(doc.id"),
+      noSyncGuard: mutate("    if (!matLoaded || matOwner !== uidNow) return; // her own read has not been answered by the server: see matLoaded\n", ''),
+      noShareGuard: mutate("    if (!matLoaded || matOwner !== u.uid) { ensureMaternalListeners(u.uid); return false; }\n", ''),
+      onCachedCopy: mutate("        var first = !matLoaded && !(snap.metadata && snap.metadata.fromCache);", "        var first = !matLoaded;"),
+      noWait: mutate("    return matLoaded && matOwner === u.uid;\n  };", "    return true;\n  };"),
       noRetry: mutate("        if (matOwner !== uidNow || hhRef !== ref) return;\n        matOwner = null;", "        if (matOwner !== uidNow || hhRef !== ref) return;\n        return;"),
       goneOnEcho: mutate("if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }", "if (pregOwner === uidNow) { pregOwner = null; clearPregJourneyState(); }"),
     };
     ok('M0 every mutation still applies to this store-firebase.js', Object.keys(M).every((k) => !!M[k]), Object.keys(M).filter((k) => !M[k]));
-    // Runs a section on a mutant with its checks counted apart, and returns what it printed.
     // Her health and journey as the real run left them: every mutant section starts from these.
-    const kept = ['mhealth/' + herUid + '/cat/health', 'mhealth/' + herUid + '/cat/careteam', 'mhealth/' + herUid + '/cat/conditions',
-      'mhealth/' + herUid + '/cat/mood', 'pregnancy/' + herUid].map((p) => 'households/' + hid + '/' + p);
+    const kept = CATS.map(catPath).concat(['households/' + hid + '/pregnancy/' + herUid]);
     const startFrom = {};
     for (const p of kept) startFrom[p] = await adminRaw(p);
+    // Runs a section on a mutant with its checks counted apart, and returns what it printed.
     const quiet = async (fn) => {
       for (const p of kept) await adminPut(p, startFrom[p]);
       const p0 = pass, f0 = fail, log = console.log, lines = [];
@@ -531,17 +621,15 @@ const FAULTS = `(() => {
       }
       return lines;
     };
-    ok('(precondition: the record each mutant starts from holds her weights)', kgs(fromValue({ mapValue: { fields: (startFrom[kept[0]] || {}) } }).data).length > 0);
+    ok('(precondition: the record each mutant starts from is her whole record)', CATS.every((c) => !!startFrom[catPath(c)]));
     const redOn = (lines, ids) => ids.some((id) => lines.some((l) => l.indexOf('FAIL ' + id + ' ') >= 0));
-    if (M.noSyncGuard) ok('M1 with the sync guard taken out, 1.1 goes red', redOn(await quiet(() => secondPhone('M1. no sync guard', M.noSyncGuard, { firstHalfOnly: true })), ['1.1']));
-    if (M.noShareGuard) ok('M2 with the sharing guard taken out, 1.2 goes red', redOn(await quiet(() => secondPhone('M2. no sharing guard', M.noShareGuard, { firstHalfOnly: true })), ['1.2']));
-    if (M.onSavedCopy) ok('M3 with the guard opening on the saved copy, section 3 goes red', redOn(await quiet(() => returningPhone('M3. guard opens on the saved copy', M.onSavedCopy)), ['3.1', '3.2']));
-    if (M.noKeep) ok('M4 without keeping what she logged before the answer, 2.1 or 2.2 goes red', redOn(await quiet(() => secondPhone('M4. nothing kept', M.noKeep)), ['2.1', '2.2']));
-    if (M.noKeep) ok('M5 the same, with no connection: 4.2 or 4.3 goes red', redOn(await quiet(() => offlinePhone('M5. nothing kept, no connection', M.noKeep)), ['4.2', '4.3']));
-    if (M.noRetry) ok('M6 without listening again, 5.1 goes red', redOn(await quiet(() => refusedListen('M6. no listening again', M.noRetry)), ['5.1']));
-    if (M.noHeldSave) ok('M7 without her outbox carrying it, a reload with no connection loses it: 4.2 goes red', redOn(await quiet(() => offlinePhone('M7. not in her outbox', M.noHeldSave)), ['4.2']));
-    if (M.heldForever) ok('M8 with her outbox carrying it after it is written, 4.5 goes red', redOn(await quiet(() => offlinePhone('M8. carried after it is written', M.heldForever)), ['4.5']));
-    if (M.goneOnEcho) ok('M9 with any "not there" taking her journey away, 0.1 goes red', redOn(await quiet(() => startsHere('M9. cleared on the echo', 'maya9@readfirst.test', M.goneOnEcho)), ['0.1']));
+    if (M.noSyncGuard) ok('M1 with the sync guard taken out, 1.1 goes red', redOn(await quiet(() => firstSignIn('M1. no sync guard', M.noSyncGuard, { firstHalfOnly: true })), ['1.1']));
+    if (M.noShareGuard) ok('M2 with the sharing guard taken out, 1.2 goes red', redOn(await quiet(() => firstSignIn('M2. no sharing guard', M.noShareGuard, { firstHalfOnly: true })), ['1.2']));
+    if (M.onCachedCopy) ok('M3 with the read counted as answered on the cached copy, 3.1 goes red', redOn(await quiet(() => returningPhone('M3. answered on the cached copy', M.onCachedCopy)), ['3.1']));
+    if (M.noWait) ok('M4 with the inputs never waiting, 1.3 goes red', redOn(await quiet(() => firstSignIn('M4. inputs never wait', M.noWait)), ['1.3']));
+    if (M.noWait) ok('M4 the same, with no connection: 4.1 goes red', redOn(await quiet(() => offlinePhone('M4. inputs never wait, no connection', M.noWait)), ['4.1']));
+    if (M.noRetry) ok('M5 without listening again, 5.1 goes red', redOn(await quiet(() => refusedListen('M5. no listening again', M.noRetry)), ['5.1']));
+    if (M.goneOnEcho) ok('M6 with any "not there" taking her journey away, 0.1 goes red', redOn(await quiet(() => startsHere('M6. cleared on the echo', 'maya9@readfirst.test', M.goneOnEcho)), ['0.1']));
   }
 
   await browser.close();

@@ -28,7 +28,7 @@ function lift(src, name) {
   }
   return null;
 }
-const NAMES = ['stableStringify', 'evCanon', 'replayOutboxEvents', 'subscribeEvents', 'hydrateFullHistory', 'heldMat', 'buildOutbox'];
+const NAMES = ['stableStringify', 'evCanon', 'replayOutboxEvents', 'subscribeEvents', 'hydrateFullHistory', 'buildOutbox'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);
 ok('app/store-firebase.js has the functions this judges', !missing.length, missing);
@@ -51,7 +51,6 @@ function phone(outbox, opts) {
     state: { events: [] }, knownEvents: {}, serverAuthor: {}, applyingRemote: false,
     gotApp: true, gotEvents: false, booted: false, boots: 0, hydratedHistory: false, hid: 'H1', hhRef: { id: 'H1' },
     replayEv: outbox, replayHold: null, replayLater: null, unsub: [], eventsRef, pushes: 0, dropped: false,
-    replayMat: null, matLoaded: false, matSeen: {}, MAT_CATS: {}, syncUid: 'mom', // heldMat: no pregnancy here, so no health half
     unackedEv: {}, blobBase: null, pushTimer: null, pushWhenHydrated: false, blobOut: 0, Date,
     ing: () => ({ event: (d, id) => Object.assign({}, d, { id }) }), ingestId: (x) => x,
     stripMeta: (x) => x, noteServerAuthor() {}, letGoOfHeldHere() {}, rerender() {},
