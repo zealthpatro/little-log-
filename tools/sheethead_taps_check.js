@@ -133,8 +133,8 @@ const SCENES = [
     h2: 'Delete this entry?', sub: 'It moves to recently deleted, where you can bring it back for 30 days. The original logger and time stay on the record.', dot: false },
   { id: 15, fn: 'openTrash', seed: () => seedOf(), open: 'openTrash()', h2: 'Recently deleted',
     sub: 'Anything here can be brought back with a tap. After 30 days, Cubby clears it for good.', dot: true },
-  { id: 16, fn: 'openFirstLogStep', seed: () => seedOf({ babies: hostileBabies() }), open: 'openFirstLogStep()', h2: 'What just happened?',
-    sub: 'Log the last thing ' + NAME + ' did. It takes two taps, and it starts the day everyone sees.', dot: false, hostile: true },
+  { id: 16, fn: 'openFirstLogStep', seed: () => seedOf({ babies: hostileBabies() }), open: 'openFirstLogStep()', h2: NAME + ' is all set up',
+    sub: 'What did ' + NAME + ' do last? Log it in two taps, and today starts here.', dot: false, hostile: true },
   { id: 17, fn: 'renderRelCapture', seed: () => seedOf(), open: `openRelCapture("nana",${JSON.stringify(HOSTILE)},null)`,
     h2: 'A photo with ' + HOSTILE, sub: 'A moment together, for the journey', dot: true, hostile: true },
   // A member-written label with a replacement pattern in it. Exactly one h2 and one dot, whatever the label reads.

@@ -656,8 +656,8 @@ function pageSetup(tags) {
   { const h = await headOf('a baby\'s day, the baby named by a member', "state.activeBabyId=state.babies[1].id; openRoutinesEdit(); state.activeBabyId='b1';");
     ok('heading, the baby\'s day: the title is the hostile name as text, then its day', h.h2 === V.otherName + '\'s day 🌿', h); }
   { const h = await headOf('the first log step, the baby named by a member', "state.activeBabyId=state.babies[1].id; openFirstLogStep(); state.activeBabyId='b1';");
-    ok('heading, what just happened: the title is its own words', h.h2 === 'What just happened?', h);
-    ok('heading, what just happened: the line names the baby as text, then "did."', typeof h.sub === 'string' && h.sub.startsWith('Log the last thing ' + V.otherName + ' did. It takes two taps'), h); }
+    ok('heading, all set up: the title is the hostile name as text, then " is all set up"', h.h2 === V.otherName + ' is all set up', h);
+    ok('heading, all set up: the line names the baby as text, then "do last?"', typeof h.sub === 'string' && h.sub.startsWith('What did ' + V.otherName + ' do last? Log it in two taps'), h); }
   await page.evaluate(() => { try { closeSheet(); } catch (e) {} });
 
   await stage('newborn');

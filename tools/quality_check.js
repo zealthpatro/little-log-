@@ -70,7 +70,8 @@ const seed = (over) => Object.assign({
       const txt = (s.innerText || '').replace(/\s+/g, ' ');
       return { primary: primary ? primary.textContent.replace(/\s+/g, ' ').trim() : null,
         onclick: primary ? primary.getAttribute('onclick') : null,
-        inviteIsGhost: !!s.querySelector('.btn-ghost[onclick*="openFamily"]'), txt };
+        // The invite is a setItem row under the ask since 2 Dec 2026 (test/onboarding-calm.test.js).
+        inviteIsGhost: !!s.querySelector('.set-item[data-act="obInvite"]') && /openFamily\('invite'/.test(String(UI_ACTIONS.obInvite)), txt };
     });
     ok('the primary action is the first log', /openFirstLog/.test(r.onclick || ''), r);
     ok('and it is labelled with a real verb', /log|start|count|add/i.test(r.primary || ''), r.primary);

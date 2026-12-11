@@ -2,7 +2,7 @@
 /* The sheet's head is the seventh code component: the <h2> title and the one line under it (.sheet h2 and
  * .sheet .sub in design/DESIGN-SYSTEM.md) that open nearly every sheet. There were 150 of them written by
  * hand in openSheet templates, and the titles that carried a member's name or an ampersand were escaped
- * by hand (escapeHtml, or a literal &amp;), so the same sheet could be written two ways. 24 now go through
+ * by hand (escapeHtml, or a literal &amp;), so the same sheet could be written two ways. 25 now go through
  * one function, sheetHead(title, sub), which escapes both exactly once, so the readers of a heading had
  * to learn to read words and not markup: openSheet compares a new sheet's title with the open one by
  * text (htmlText), and the teaching layer finds a heading's info dot by text (entityText in normLabel).
@@ -16,16 +16,16 @@
  *   2  sub null or undefined draws no sub, '' draws an empty one, any string draws it
  *   3  five calls match pinned bytes (title only, title and sub, a hostile name, an empty sub, an ampersand)
  *   4  drawing a head names only its params, uiTxt and literals, and reads no global state
- *   5  exactly 24 sheetHead( calls outside the definition, one in each function the spec names, and no
+ *   5  exactly 25 sheetHead( calls outside the definition, one in each function the spec names, and no
  *      other use of the name (an alias, window['sheetHead'], a quoted name)
- *   6  every call's title and sub text match a table of the 24 written here, as a multiset: a changed title,
+ *   6  every call's title and sub text match a table of the 25 written here, as a multiset: a changed title,
  *      a dropped sub or a swapped pair is red
  *   7  no call hands over escaped text (escapeHtml, esc, hArg, jArg, uiTxt, or a written entity); no name a
  *      call is handed is set from one, read as the whole statement (a ternary over two lines) and one hop
  *      (sideW = escapeHtml(..); which = ..sideW..), inside a template's ${...} too; lead (openTimerControl)
  *      and which (openFeedRunning) are pinned the same way
  *   8  hand-written sheet headers may only fall from today's exact numbers (126 openSheet templates that
- *      open on <h2>, 123 <h2>..</h2><div class="sub"> pairs), none in the 24 functions
+ *      open on <h2>, 123 <h2>..</h2><div class="sub"> pairs), none in the 25 functions
  *   9  htmlText reads a table of spellings as the words they show, run on the real source in a vm
  *  10  app/teach-ui.js finds a heading's teaching row the same under every spelling of its title (a label
  *      with a double quote and angle brackets included), run on the real file in a vm
@@ -52,11 +52,11 @@ const ROOT = rootArg ? path.resolve(rootArg.slice(7)) : path.join(__dirname, '..
 const SELF_TEST = process.argv.includes('--self-test');
 
 /* THE SPEC. Written here, not derived from the code it checks. */
-const EXPECTED_CALLS = 24;
+const EXPECTED_CALLS = 25;
 const HOMES = ['openMoreLogs', 'openTimerControl', 'renderFeedSheet', 'openFeedRunning', 'openFeedCorrect', 'openPastFeed', 'renderSleepSheet',
   'openSleepOngoing', 'openSleepCorrect', 'openPastSleep', 'renderDiaperSheet', 'renderPumpSheet', 'openEdit', 'deleteEvent', 'openTrash',
   'openFirstLogStep', 'renderRelCapture', 'openRelView', 'openDeleteAccount', 'confirmLogout', 'openDeleteRequest', 'openEditPregnancy',
-  'openKeepsakeNudge', 'openRoutinesEdit'];
+  'openKeepsakeNudge', 'openRoutinesEdit', 'openGrowVideo'];
 // Hand-written sheet headers left, on the tree this landed on (SW v438). They may only fall.
 const FIRST_H2_CEILING = 126;   // openSheet( calls whose template opens on <h2>
 const PAIR_CEILING = 123;       // <h2>..</h2><div class="sub"> written by hand, anywhere in app/index.html
@@ -80,7 +80,7 @@ const TABLE = [
   ['openEdit', 'eventTitle(e)', "dayLabel(e.time)+' at '+fmtClock(e.time)+(e.imported?' · brought in from another app':((e.authorId&&loggerName(e.authorId))?' · logged by '+loggerName(e.authorId):''))"],
   ['deleteEvent', "'Delete this entry?'", "'It moves to recently deleted, where you can bring it back for 30 days. The original logger and time stay on the record.'"],
   ['openTrash', "'Recently deleted'", "'Anything here can be brought back with a tap. After 30 days, Cubby clears it for good.'"],
-  ['openFirstLogStep', "'What just happened?'", "'Log the last thing '+(b.name||'your baby')+' did. It takes two taps, and it starts the day everyone sees.'"],
+  ['openFirstLogStep', "(b.name||'Your baby')+' is all set up'", "'What did '+(b.name||'your baby')+' do last? Log it in two taps, and today starts here.'"],
   ['renderRelCapture', "'A photo with '+(d.label==null?'':d.label)", "'A moment together, for the journey'"],
   ['openRelView', "'With '+(r.label==null?'':r.label)", 'glDateLabel(r.at)'],
   ['openDeleteAccount', "'Delete my account'", "'This is yours to do. Nobody else needs to agree.'"],
@@ -88,6 +88,9 @@ const TABLE = [
   ['openDeleteRequest', "'Delete data'", "'Pick exactly what should go. '+(solo?'You are the only guardian, so this happens straight away and can\\'t be undone.':'Both guardians must agree before anything is erased. Nothing happens until then.')"],
   ['openEditPregnancy', "'Due date & schedule'", "'Update your dates or the antenatal schedule we suggest.'"],
   ['openKeepsakeNudge', "'Saved 🤍'", "'Tucked into '+(b.name||'your baby')+'’s scrapbook.'"],
+  // Watch them grow arrived hand-written from main (merged 12 Dec 2026); it took sheetHead rather than a raised
+  // ceiling. test/grow-video.test.js opens it with monthly photos seeded; the taps walk does not (it has no photo store).
+  ['openGrowVideo', "'Watch '+(name||'them')+' grow'", null],
   ['openRoutinesEdit', "(b.name||'')+'\\'s day 🌿'", "'The feeds, naps, medicines and small moments you choose to keep. Nothing here is a must-do, and you can change any of it whenever you like.'"]
 ];
 // The probe for check 1: tags, both quotes, an ampersand, a backslash, U+2028, a digit.
@@ -669,7 +672,7 @@ const MUTATIONS = [
   ['a call is handed a third argument', 6, swap("sheetHead('Log out?','Your data", "sheetHead('Log out?','x','Your data")],
   ['a title wrapped in escapeHtml', 7, swap("sheetHead('Delete my account'", "sheetHead(escapeHtml('Delete my account')")],
   ['a name wrapped in hArg', 7, swap("'Tucked into '+(b.name||'your baby')+'’s scrapbook.'", "'Tucked into '+hArg(b.name||'your baby')+'’s scrapbook.'")],
-  ['a name wrapped in jArg', 7, swap("'Log the last thing '+(b.name||'your baby')+' did.", "'Log the last thing '+jArg(b.name||'your baby')+' did.")],
+  ['a name wrapped in jArg', 7, swap("'What did '+(b.name||'your baby')+' do last?", "'What did '+jArg(b.name||'your baby')+' do last?")],
   ['a sub wrapped in esc', 7, swap("sheetHead('With '+(r.label==null?'':r.label), glDateLabel(r.at))", "sheetHead('With '+(r.label==null?'':r.label), esc(glDateLabel(r.at)))")],
   ['a logger wrapped in uiTxt', 7, swap("' · logged by '+loggerName(e.authorId)", "' · logged by '+uiTxt(loggerName(e.authorId))")],
   ['a title written with &amp;', 7, swap("'Due date & schedule'", "'Due date &amp; schedule'")],

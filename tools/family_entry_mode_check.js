@@ -491,17 +491,24 @@ const SIGN_IN = (role, info, extra) => ({ role: role, info: info, extra: extra |
     const ob = await page.evaluate(() => {
       const out = [];
       const shut = () => { const o = document.getElementById('llModalOv'); if (o) o.remove(); if (window.closeSheet) closeSheet(); };
+      /* An invite control is a button whose onclick opens the family door, or a setItem row whose UI_ACTIONS
+         entry does (the sheet's offers are rows since 2 Dec 2026). Its label is the button text or the row title. */
+      const invites = () => [].slice.call(document.querySelectorAll('#sheet button, #sheet [data-act]')).filter((x) => {
+        const a = x.getAttribute('data-act');
+        return /openFamily/.test(x.getAttribute('onclick') || '') || (!!a && Object.prototype.hasOwnProperty.call(UI_ACTIONS, a) && /openFamily\('invite'/.test(String(UI_ACTIONS[a])));
+      });
+      const label = (x) => x ? ((x.querySelector('.si-body .a') || x).textContent || '').trim() : '';
       shut(); openOnboardInvite();
-      let b = [].slice.call(document.querySelectorAll('button')).filter((x) => /openFamily/.test(x.getAttribute('onclick') || ''));
-      out.push({ n: b.length, label: b[0] ? b[0].textContent.trim() : '' });
+      let b = invites();
+      out.push({ n: b.length, label: label(b[0]) });
       if (b[0]) b[0].click();
       out.push({ title: (document.querySelector('#llModalOv .ll-modal-head h2') || {}).textContent || '' });
       shut();
       state.pregnancy = { stage: 'expecting', due: Date.now() + 120 * 86400000, ownerUid: 'local' };
       state.babies = [];
       openOnboardInvite();
-      b = [].slice.call(document.querySelectorAll('button')).filter((x) => /openFamily/.test(x.getAttribute('onclick') || ''));
-      out.push({ n: b.length, label: b[0] ? b[0].textContent.trim() : '' });
+      b = invites();
+      out.push({ n: b.length, label: label(b[0]) });
       if (b[0]) b[0].click();
       out.push({ title: (document.querySelector('#llModalOv .ll-modal-head h2') || {}).textContent || '' });
       shut();

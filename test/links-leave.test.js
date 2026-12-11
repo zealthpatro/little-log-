@@ -288,8 +288,20 @@ const newTok = () => { const A = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST
   const write = (page, fnSrc) => page.evaluate((src) => Promise.resolve()
     .then(() => new Function('db', 'firebase', 'return (' + src + ')(db, firebase)')(window.LL.db, window.firebase))
     .then(() => 'ok', (e) => (e && e.code) || String(e)), fnSrc);
-  const read = (page, p) => page.evaluate((p) => window.LL.db.doc(p).get({ source: 'server' }).then((d) => ({ exists: d.exists, data: d.exists ? d.data() : null }),
-    (e) => ({ denied: e && e.code })), p);
+  /* What the server holds, read under the rules as the person signed in on this page. Not the SDK's
+     get({ source: 'server' }): while the app listens to the same document, that get is answered at once
+     from the listener's view (the SDK shares the query), and the view can trail a write the test has just
+     made. In CI Nina's read came back without the row the admin patch had written, and two checks failed
+     against a correct product (ledger T79, 6 Dec 2026). A REST GET with her own ID token goes to the
+     server every time and meets the same rules. Timestamps come back as milliseconds (fromValue). */
+  const read = async (page, p) => {
+    const tok = await page.evaluate(() => window.LL.auth.currentUser.getIdToken());
+    const r = await fetch(FS_DOCS + p, { headers: { authorization: 'Bearer ' + tok } });
+    if (r.status === 404) return { exists: false, data: null };
+    const j = await r.json().catch(() => ({}));
+    if (r.status !== 200) return { denied: String((j.error && j.error.status) || r.status).toLowerCase().replace(/_/g, '-') };
+    return { exists: true, data: fromValue({ mapValue: { fields: j.fields || {} } }) };
+  };
   const sheetText = (page) => page.evaluate(() => { const s = document.getElementById('sheet'); return s && s.classList.contains('show') ? s.innerText : ''; });
   const waitSheet = async (page, re, ms) => {
     try { await page.waitForFunction((src) => { const s = document.getElementById('sheet'); return !!(s && s.classList.contains('show') && new RegExp(src, 'i').test(s.innerText)); }, { timeout: ms || 20000 }, re); return true; }
@@ -388,7 +400,8 @@ const newTok = () => { const A = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST
   await A.close();
   const TL = newTok();
   await adminSet('inviteLinks/' + TL, { householdId: a.hid, role: 'caregiver', relationship: 'Granny', usedBy: null, invitedBy: a.uid, expiresAt: new Date(Date.now() + 20 * 3600000) });
-  await adminPatch('households/' + a.hid, { pendingLinks: { [TL]: { at: Date.now() - 3600000, expiresAt: Date.now() + 20 * 3600000, sentTo: '' } } }, ['pendingLinks.' + TL]);
+  const TL_AT = Date.now() - 3600000;
+  await adminPatch('households/' + a.hid, { pendingLinks: { [TL]: { at: TL_AT, expiresAt: Date.now() + 20 * 3600000, sentTo: '' } } }, ['pendingLinks.' + TL]);
   const before = await read(N, 'households/' + a.hid);
   ok('(the matcher finds an old-shape token on the family document while it is there)', hasTok(JSON.stringify(before.data), TL), Object.keys((before.data && before.data.pendingLinks) || {}));
   const A2 = await relaunch(ctxA, 'olive@links.test', { snapLagMs: SNAP_LAG_MS });
@@ -405,9 +418,11 @@ const newTok = () => { const A = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST
     ok('the link has learned its row id', isRowId(movedRow) && !!(moved && (moved.pendingLinks || {})[movedRow]), { movedRow, rows: moved && Object.keys(moved.pendingLinks || {}) });
     const tokDoc = movedRow && await adminGet('households/' + a.hid + '/ownerLinks/' + movedRow);
     ok('and its token sits in her owner-only copy', !!tokDoc && tokDoc.token === TL, tokDoc);
-    ok('the row kept what it said (when it was made)', !!moved && ((moved.pendingLinks || {})[movedRow] || {}).at === ((before.data.pendingLinks || {})[TL] || {}).at);
+    ok('the row kept what it said (when it was made)', !!moved && ((moved.pendingLinks || {})[movedRow] || {}).at === TL_AT,
+      moved && (moved.pendingLinks || {})[movedRow]);
     const after = await read(N, 'households/' + a.hid);
-    ok('Nina reads the family document again: no old token in it either', !hasTok(JSON.stringify(after.data), TL), Object.keys((after.data && after.data.pendingLinks) || {}));
+    ok('Nina reads the family document again: the moved row is there, and no old token in it',
+      !!after.data && !!(after.data.pendingLinks || {})[movedRow] && !hasTok(JSON.stringify(after.data), TL), after.denied || Object.keys((after.data && after.data.pendingLinks) || {}));
   } else {
     await sleep(5000);
     const h = await adminGet('households/' + a.hid);
