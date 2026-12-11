@@ -12,6 +12,11 @@
    forbids pointing at a subscription bought outside Apple's IAP (Pro is register-interest until Jan 2027).
    Email sign-in is hidden natively too (store-firebase.js) because its link opens in Safari. */
 (function () {
+  /* The iPhone app's in-app Safari sheet (?in=app, kept by the inline /acq.js copy as html.in-app) is
+     still the iPhone app for App Store 3.1.1: no Pro and no Pricing there, as in the native app. */
+  function inAppSheet() {
+    try { return document.documentElement.classList.contains('in-app'); } catch (e) { return false; }
+  }
   function isNative() {
     try { return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()); } catch (e) { return false; }
   }
@@ -33,6 +38,15 @@
   /* An installed PWA launched from the home screen. Someone here already chose Cubby - the
      marketing landing (nav, pricing, install pitch) is noise, and a sign-in card popping over
      it feels like a dialog box. They get the same focused full-screen sign-in as the native app. */
+  /* The iPhone home-screen app (a PWA added from Safari), not the native wrapper. Google and Apple
+     cannot finish here: their sign-in completes in Safari, in Safari's own storage, and this app never
+     sees it. The email code is the one way in that works, so this screen leads with it (T88, UX flow
+     audit 6 Dec 2026). store-firebase.js arranges the buttons when it sees the class. */
+  function isIOSHomeScreenApp() {
+    try { return isStandalone() && isIOSDeviceUA() && !isNative(); } catch (e) { return false; }
+  }
+  window.cubbyIOSHomeScreenApp = isIOSHomeScreenApp;   // store-firebase asks a brand-new account first here (T88)
+  function appClass() { return 'lp lp-app' + (isIOS() ? ' lp-ios' : '') + (isIOSHomeScreenApp() ? ' lp-iospwa' : ''); }
   function isStandalone() {
     try {
       return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
@@ -120,7 +134,7 @@
     // The Apple/consent block is injected right after .ll-cta by store-firebase's showSignIn, so the
     // markup here stops at the Google button on purpose. On iOS, CSS order puts Apple first (platform
     // convention, and the smoothest path: Face ID, no account picker).
-    return '<div class="lp lp-app' + (isIOS() ? ' lp-ios' : '') + '">'
+    return '<div class="' + appClass() + '">'
       + '<div class="lp-app-top">'
       // The logo, as on the web landing and the sign-in card (founder, 2026-11-16: "show the logo on sign-in").
       + '<div class="lp-logo"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby"></div>'
@@ -208,7 +222,7 @@
      guessing warmly would be a lie. The names appear on the next screen, once we can actually read
      them. */
   function inviteSignIn(msg) {
-    return '<div class="lp lp-app' + (isIOS() ? ' lp-ios' : '') + '">'
+    return '<div class="' + appClass() + '">'
       + '<div class="lp-app-top">'
       + '<div class="lp-logo"><img src="/app/spot-art/invite_bears.webp" alt="Cubby"></div>'
       + '<h1 class="lp-name" id="lpInvTitle">You\'re invited</h1>'
@@ -276,7 +290,7 @@
     // Before the native/web split: an invitee gets the same focused screen either way, including
     // when a universal link opens the invite straight into the installed app.
     if (joinIntent()) { setTimeout(fillInviteWho, 0); return inviteSignIn(msg); }
-    var native = isNative();
+    var native = isNative(), noPro = native || inAppSheet();
     if (native || isStandalone()) {
       // showSignIn assigns this straight into innerHTML, so the nodes exist by the next tick.
       setTimeout(startCarousel, 0);
@@ -304,7 +318,7 @@
     }).join('');
     return '<div class="lp' + (native ? ' lp-native' : '') + '">'
       + (native ? '' : '<nav class="lp-nav"><a href="/" class="lp-nav-brand"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby">Cubby</a>'
-      + '<span class="lp-nav-links"><a href="/features/">Features</a><a href="/articles/">Articles</a><a href="/pricing/">Pricing</a><a href="/faq/">FAQ</a></span></nav>')
+      + '<span class="lp-nav-links"><a href="/features/">Features</a><a href="/articles/">Articles</a>' + (noPro ? '' : '<a href="/pricing/">Pricing</a>') + '<a href="/faq/">FAQ</a></span></nav>')
       + '<header class="lp-hero">'
       + '<div class="lp-logo"><img src="/icons/logo-512.png?v=09cba32f" alt="Cubby"></div>'
       + '<h1 class="lp-name">Cubby</h1>'
@@ -319,7 +333,7 @@
       + '<section class="lp-steps-wrap"><h2>How it works</h2><div class="lp-steps">' + steps + '</div></section>'
       + '<section class="lp-why lp-working"><h2>Made for working parents</h2>'
       + '<p>Leave your little one with a nanny, grandparent or daycare and still feel close. They log the feeds, naps and meals; you see it the moment it happens, and get a tidy recap of the whole day, from wherever you are.</p></section>'
-      + (native ? '' : '<section class="lp-pro"><h2>Free forever, with Pro for the extras</h2>'
+      + (noPro ? '' : '<section class="lp-pro"><h2>Free forever, with Pro for the extras</h2>'
       + '<div class="lp-cmp">'
       + '<div class="lp-col"><div class="lp-col-h">Free</div><ul>'
       + '<li>Unlimited logging: feeds, sleep, nappies, pumping</li>'

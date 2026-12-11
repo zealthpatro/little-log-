@@ -128,6 +128,11 @@ function judge(tree) {
     if (net) fail('no-network', SCRIPT, 'it must make no request and load nothing, found "' + net[0] + '"');
     if (/utm_term|\bterm\b/.test(code)) fail('no-search-terms', SCRIPT, 'it must not read or keep utm_term');
     if (/document\.cookie/.test(code)) fail('no-cookie', SCRIPT, 'it must not use cookies');
+    /* app/index.html inlines the body, comments included, and the type-scale, surface-token, design-doc,
+       motion and component-dupe gates read every literal style tag in that file as a stylesheet. A '<style'
+       in this code turned all five red in CI twice on PR #39 (6b35a0b5, 1076f0c3). Build the tag name instead. */
+    const tag = body.match(/<\/?style\b/i);
+    if (tag) fail('no-style-literal', SCRIPT, 'the inlined code must not spell out a style tag, found "' + tag[0] + '"');
   }
 
   for (const f of pages) {
@@ -238,6 +243,7 @@ function report(bad, tree) {
     console.log('  ok   the app inlines the same code, and nothing else writes cubby-acq');
     console.log('  ok   no internal link carries utm_*; ' + ctas + ' carry a well-formed cta=');
     console.log('  ok   acq.js makes no request, keeps no search term, and the CSP allows it');
+    console.log('  ok   the inlined code spells out no style tag, so the app\'s style gates read only real stylesheets');
   }
 }
 
@@ -280,6 +286,7 @@ function selfTest(whole) {
   red('an app copy that drifted', 'app-copy', APP, (s) => s.replace("'internal'", "'internol'"));
   red('a second writer', 'one-writer', 'news-widget.js', (s) => s + "\nlocalStorage.setItem('cubby-acq', '{}');\n");
   red('a capture script that phones home', 'no-network', SCRIPT, (s) => s.replace('try {', "try { navigator.sendBeacon('/x');"));
+  red('a capture script that spells out a style tag', 'no-style-literal', SCRIPT, (s) => s.replace('try {', "try { var css = '<style>';"));
   red('a capture script that keeps search terms', 'no-search-terms', SCRIPT, (s) => s.replace('try {', "try { q.get('utm_term');"));
   red('a generator that brings the old links back', 'generator', 'tools/gen_category_hub.py', (s) => s + '\n# href="/app/?utm_source=hub"\n');
   red('a policy that refuses the script', 'csp', '_headers', (s) => s.replace("script-src 'self' ", 'script-src '));

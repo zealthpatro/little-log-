@@ -97,16 +97,20 @@ const PILL = (fn) => `(function(){
   return pills.filter(function(x){ return [].slice.call(x.querySelectorAll('button')).some(function(b){ return ${ACT}.indexOf('${fn}')>=0; }); })[0]||null;
 })()`;
 
+/* Buttons AND setItem rows: since 2 Dec 2026 (test/onboarding-calm.test.js) the setup sheet's offers are
+   .set-item rows, and the poster is one of them. A probe that read buttons only would find no poster at all
+   and report the second beat gone. */
+const CTRL = 'button, .set-item';
 const SHEET = `(function(){
   var s=document.getElementById('sheet');
   var open=!!(s&&s.classList.contains('show'));
-  var btns=open?[].slice.call(s.querySelectorAll('button')):[];
+  var btns=open?[].slice.call(s.querySelectorAll('${CTRL}')):[];
   var rows=btns.filter(function(b){ return /birth poster/i.test(b.textContent||''); });
   return {
     open: open,
     h2: open?((s.querySelector('h2')||{}).textContent||'').trim():'',
     posterRows: rows.length,
-    posterLabel: rows.length?rows[0].textContent.trim():null,
+    posterLabel: rows.length?rows[0].textContent.replace(/\\s+/g,' ').trim():null,
     labels: btns.map(function(b){return b.textContent.trim();})
   };
 })()`;
@@ -155,17 +159,18 @@ const SHEET = `(function(){
     /* Order is the point of the item: the log is the ask, the poster is what she gets back, and the
        invite stays below both. A row that exists but sits under six others is not a second beat. */
     const order = await page.evaluate(`(function(){
-      var b=[].slice.call(document.querySelectorAll('#sheet button')).map(function(x){return x.textContent.trim();});
+      var b=[].slice.call(document.querySelectorAll('#sheet button, #sheet .set-item')).map(function(x){return x.textContent.replace(/\\s+/g,' ').trim();});
       return { poster:b.findIndex(function(t){return /birth poster/i.test(t);}),
                invite:b.findIndex(function(t){return /^invite someone$/i.test(t);}),
                another:b.findIndex(function(t){return /another little one/i.test(t);}) };
     })()`);
     /* Since 27 Nov 2026 the sheet leads with the invite once something is logged (canvas board 4A), and this
-       seed has logs. The poster is still the second beat: straight under the ask, before "Maybe later",
-       and never folded into "More you can set up". */
-    const later = await page.evaluate(`(function(){ var b=[].slice.call(document.querySelectorAll('#sheet button')).map(function(x){return x.textContent.trim();}); return b.findIndex(function(t){return /^maybe later$/i.test(t);}); })()`);
-    const folded = await page.evaluate(`(function(){ var r=[].slice.call(document.querySelectorAll('#sheet button')).find(function(x){return /birth poster/i.test(x.textContent);}); return !!(r && r.closest('details')); })()`);
-    ok('it sits straight under the invite, before "Maybe later", and is not folded', order.poster > -1 && order.poster === order.invite + 1 && later > order.poster && !folded, { order, later, folded });
+       seed has logs. Since 2 Dec 2026 (onboarding-calm) "Maybe later" sits straight under the one ask, as the
+       quiet way out of it, and the rows follow. The poster is still the second beat: the first thing after
+       the ask and its way out, ahead of every other row, and never folded into "More you can set up". */
+    const later = await page.evaluate(`(function(){ var b=[].slice.call(document.querySelectorAll('#sheet button, #sheet .set-item')).map(function(x){return x.textContent.replace(/\\s+/g,' ').trim();}); return b.findIndex(function(t){return /^maybe later$/i.test(t);}); })()`);
+    const folded = await page.evaluate(`(function(){ var r=[].slice.call(document.querySelectorAll('#sheet button, #sheet .set-item')).find(function(x){return /birth poster/i.test(x.textContent);}); return !!(r && r.closest('details')); })()`);
+    ok('it is the first row under the invite and "Maybe later", and is not folded', order.poster > -1 && later === order.invite + 1 && order.poster === later + 1 && !folded, { order, later, folded });
     // Both halves, because a row that is not there at all has index -1 and would sail past a bare
     // "is it above" comparison. An absent thing is not an early thing.
     ok('and above "add another little one"', order.poster > -1 && order.another > order.poster, order);
@@ -174,7 +179,7 @@ const SHEET = `(function(){
   console.log('\n2. tapping that row opens the real poster, and does not spend the home nudge');
   {
     const r = await page.evaluate(`(function(){
-      var rows=[].slice.call(document.querySelectorAll('#sheet button')).filter(function(b){return /birth poster/i.test(b.textContent||'');});
+      var rows=[].slice.call(document.querySelectorAll('#sheet button, #sheet .set-item')).filter(function(b){return /birth poster/i.test(b.textContent||'');});
       if(!rows.length) return { missing:true, h2:'', gen:false, styles:0 };
       rows[0].click();
       var s=document.getElementById('sheet');
@@ -195,7 +200,7 @@ const SHEET = `(function(){
     await load(seed({ events: [] }));
     const carried = await page.evaluate(`(function(){
       openOnboardInvite();
-      var rows=[].slice.call(document.querySelectorAll('#sheet button')).filter(function(b){return /birth poster/i.test(b.textContent||'');});
+      var rows=[].slice.call(document.querySelectorAll('#sheet button, #sheet .set-item')).filter(function(b){return /birth poster/i.test(b.textContent||'');});
       var opened=false;
       if(rows.length){ rows[0].click(); var s=document.getElementById('sheet');
         opened=/birth poster/i.test(((s.querySelector('h2')||{}).textContent||'')); }
