@@ -173,6 +173,7 @@ const SCENES = {
   'newweb@example.test': { uid: 'IOSNEWWEB' },
   'newreload@example.test': { uid: 'IOSNEWRELOAD' },
   'newapple@example.test': { uid: 'IOSNEWAPPLE' },
+  'newmid@example.test': { uid: 'IOSNEWMID' },
   'gone@example.test': { ref: REFS.gone, state: 'undeliverable', uid: 'IOSGONE', cachedAfterFirst: true },
   'arrived@example.test': { ref: REFS.arrived, state: 'delivered', uid: 'IOSARRIVED' },
   /* Its third ask (45 s) is answered 400 ms late, so "after that ask came back" is a gap a check can see. */
@@ -355,7 +356,8 @@ const sentAt = {};                         // when the stood-in sender answered 
      the session carries user.email. Made the same way here for the accounts whose address is read back (T88). */
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
   for (const [uid, email] of [['IOSPARENT', EMAIL], ['IOSNEWTRY', 'newtry@example.test'], ['IOSNEWWEB', 'newweb@example.test'],
-    ['IOSNEWRELOAD', 'newreload@example.test'], ['IOSNEWAPPLE', 'newapple@example.test']]) {
+    ['IOSNEWRELOAD', 'newreload@example.test'], ['IOSNEWAPPLE', 'newapple@example.test'],
+    ['IOSNEWMID', 'newmid@example.test']]) {
     const r = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
       body: JSON.stringify({ localId: uid, email: email, emailVerified: true }) });
@@ -514,6 +516,9 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('new account: "Start a new Cubby" is there to tap', await tapSheet(page, 'Start a new Cubby'));
     const made = await waitFor(() => ownedBy('IOSPARENT').then((n) => n === 1), { timeout: NET });
     ok('new account: after "Start a new Cubby" her household is written', made.ok, await ownedBy('IOSPARENT'));
+    /* T92: and her users doc, the pointer boot reads. A slow runner reloaded between the two and was asked again. */
+    const pointed = await waitFor(() => userDocOf('IOSPARENT'), { timeout: NET });
+    ok('new account: after "Start a new Cubby" her users doc is written too', pointed.ok);
     /* COMPANION: she is an existing parent now. Opened again, her Cubby boots and nothing asks. */
     await page.reload({ waitUntil: 'networkidle2' });
     const booted = await waitFor(() => page.evaluate(() => !!(window.LL && LL.hhBooted)), { timeout: NET });
@@ -599,6 +604,39 @@ const sentAt = {};                         // when the stood-in sender answered 
     await sleep(1500);
     ok('code, then Apple, then the code: no household was written', (await ownedBy('IOSNEWAPPLE')) === 0, await ownedBy('IOSNEWAPPLE'));
     ok('code, then Apple, then the code: no page errors', perrs.length === 0, perrs);
+    await ctx.close();
+  }
+  /* T92. iOS can close the home-screen app the moment after "Start a new Cubby". Her household and the users
+     doc that points to it must land together: with the household and no pointer, the relaunch asked again,
+     and a second "Start" made a second household. Here the pointer write is held for as long as the page
+     lives (as if the app were closed before it went), the page reloads the moment her household is on the
+     server, and she must come back to that one Cubby. */
+  {
+    const { ctx, p, perrs } = await homeApp();
+    await p.evaluate(() => {
+      const proto = window.firebase.firestore.DocumentReference.prototype, orig = proto.set;
+      proto.set = function (data) {
+        if (/^users\//.test(this.path) && data && data.householdId) { window.__usersHeld = true; return new Promise(() => {}); }
+        return orig.apply(this, arguments);
+      };
+    });
+    await codeSignIn(p, 'newmid@example.test');
+    const asked = await waitFor(() => newSheet(p).then((v) => v.shown), { timeout: NET });
+    ok('closed mid-start: the new-account question comes up', asked.ok, await newSheet(p));
+    await tapSheet(p, 'Start a new Cubby');
+    const made = await waitFor(() => ownedBy('IOSNEWMID').then((n) => n >= 1), { timeout: NET });
+    const between = { households: await ownedBy('IOSNEWMID'), usersDoc: await userDocOf('IOSNEWMID'), held: await p.evaluate(() => !!window.__usersHeld) };
+    await p.reload({ waitUntil: 'networkidle2' });
+    let sawSheet = false;
+    const booted = await waitFor(async () => { if ((await newSheet(p)).shown) sawSheet = true; return p.evaluate(() => !!(window.LL && LL.hhBooted)); }, { timeout: NET });
+    await sleep(1500);
+    if ((await newSheet(p)).shown) sawSheet = true;
+    ok('closed mid-start: her household was written', made.ok, between);
+    ok('closed mid-start: opened again, she is never asked again', !sawSheet, between);
+    ok('closed mid-start: her Cubby boots', booted.ok, between);
+    ok('closed mid-start: still exactly one household', (await ownedBy('IOSNEWMID')) === 1, { now: await ownedBy('IOSNEWMID'), between });
+    ok('closed mid-start: her users doc points to it', await userDocOf('IOSNEWMID'), between);
+    ok('closed mid-start: no page errors', perrs.length === 0, perrs);
     await ctx.close();
   }
   /* COMPANION: the web (not the home-screen app) keeps its one-step path. The question's matcher is the

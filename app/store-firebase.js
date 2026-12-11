@@ -1974,27 +1974,14 @@
     // Otherwise create a fresh household (this user is the owner) and migrate any local data.
     var newRef = db.collection('households').doc();
     var m = await buildMigrationPayload();
-    await newRef.set({
-      ownerId: user.uid,
-      members: membersMap(user.uid, 'owner'),
-      memberInfo: memberInfoMap(user, 'owner'),
-      app: m.app,
-      createdAt: window.LL.serverTimestamp()
-    });
-    var writes = [];
-    m.events.forEach(function (ev) { writes.push(newRef.collection('events').doc(String(ev.id)).set(Object.assign({}, ev, { authorId: (ev.authorId && ev.authorId !== 'local') ? ev.authorId : user.uid }))); });
-    Object.keys(m.photos).forEach(function (pid) { writes.push(newRef.collection('photos').doc(pid).set({ data: m.photos[pid], authorId: user.uid })); });
-    await Promise.all(writes);
-    writeOwnMemberEmail(newRef); // PRIV-2: email goes to the gated doc, not memberInfo
     var userDoc = { householdId: newRef.id, name: user.displayName || '', email: user.email || '' };
     // Referral attribution: brand-new family + a remembered ?ref= code -> record who referred them.
     // (Invited caregivers above join an existing household; that's the care-circle loop, not a referral.)
+    var refBy = null;
     try {
-      var refBy = localStorage.getItem('cubby-ref');
-      if (refBy && /^[a-z0-9]{4,12}$/.test(refBy) && !snap.exists) {
-        userDoc.referredBy = refBy;
-        localStorage.removeItem('cubby-ref');
-      }
+      refBy = localStorage.getItem('cubby-ref');
+      if (refBy && /^[a-z0-9]{4,12}$/.test(refBy) && !snap.exists) userDoc.referredBy = refBy;
+      else refBy = null;
     } catch (e) {}
     // Campaign attribution: stamp the first-touch utm_* onto the brand-new family's own user doc.
     // First-party (the user owns this record); kept in localStorage so the Pro waitlist write can reuse it.
@@ -2002,7 +1989,27 @@
       var acqRaw = localStorage.getItem('cubby-acq');
       if (acqRaw && !snap.exists) userDoc.acq = JSON.parse(acqRaw);
     } catch (e) {}
-    await userRef.set(userDoc, { merge: true });
+    /* T92: the household and her users doc, the pointer boot reads, land as ONE write. Written apart, iOS could
+       close the home-screen app between them; the relaunch found no pointer, asked "This email is new to
+       Cubby" again, and a second "Start" made a second household. Neither rule reads the other doc, so a
+       batch needs nothing new from the rules. The entries and photos need the household to exist (their rules
+       read it), so they follow; until they are acknowledged the phone's record keeps them (letGoOfRecord). */
+    var born = db.batch();
+    born.set(newRef, {
+      ownerId: user.uid,
+      members: membersMap(user.uid, 'owner'),
+      memberInfo: memberInfoMap(user, 'owner'),
+      app: m.app,
+      createdAt: window.LL.serverTimestamp()
+    });
+    born.set(userRef, userDoc, { merge: true });
+    await born.commit();
+    if (refBy) { try { localStorage.removeItem('cubby-ref'); } catch (e) {} }
+    var writes = [];
+    m.events.forEach(function (ev) { writes.push(newRef.collection('events').doc(String(ev.id)).set(Object.assign({}, ev, { authorId: (ev.authorId && ev.authorId !== 'local') ? ev.authorId : user.uid }))); });
+    Object.keys(m.photos).forEach(function (pid) { writes.push(newRef.collection('photos').doc(pid).set({ data: m.photos[pid], authorId: user.uid })); });
+    await Promise.all(writes);
+    writeOwnMemberEmail(newRef); // PRIV-2: email goes to the gated doc, not memberInfo
     // The family is hers now and the server holds all of it: the phone's record lets go of what was copied.
     letGoOfRecord(heldFromMigration(m));
     return newRef.id;
