@@ -95,7 +95,7 @@ input role, and the quick-log sheet uses a 24px title with a 15px subtitle.
 ## 2. Token groups, and which are authoritative
 
 **98** custom properties are declared in `:root`. **54** of them are given a different value under
-`[data-theme="night"]`. **119** distinct properties are referenced with `var()` across the app.
+`[data-theme="night"]`. **120** distinct properties are referenced with `var()` across the app.
 
 ### Authoritative
 
@@ -335,8 +335,8 @@ how a stylesheet loses a rule, so it was deliberately left for a pass of its own
 
 | Ratchet | Today | What |
 |---|---|---|
-| `transition` declarations app-wide | 56 | the denominator, and it is a fixed count, not a ratchet |
-| of those, already tokenised onto `--mo-*` | 21 | may rise, and should |
+| `transition` declarations app-wide | 58 | the denominator, and it is a fixed count, not a ratchet |
+| of those, already tokenised onto `--mo-*` | 23 | may rise, and should |
 | of those, still carrying a literal | 33 | may fall and may not rise |
 
 That is **37** literal durations, because a declaration can carry two, and they land at **8**
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**609** distinct class names carry a rule across the eleven stylesheets, **384** of them in the main
+**617** distinct class names carry a rule across the eleven stylesheets, **392** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -577,3 +577,4 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-11-27 | UX review build (claude/journey-health): vaccines as visits, the Health hub, the first-run log step, Home prompts and quiet hours add their own components, so class names rose 536 to 569 (318 to 351 in the main sheet) and elevation uses 64 to 68. Font-size token uses rose 269 to 283 and literals stayed at the 341 ceiling (the copied setup-sheet line takes a token). The red Health buttons moved to `.btn-calm`, so references to the undeclared per-accent inks fell 101 to 95. Three new rules that repeated existing bodies were folded into them as extra selectors, and two new Reminders rows use `setItem` (23 to 25 call sites). Class uses: `.btn-ghost` 180 to 190, `.btn-primary` 144 to 149, `.chip` 72 to 73; new tap areas take `var(--tap-min)`, not a 44px literal. |
 | 2026-11-27 | Parent-chosen reminders (claude/parent-reminders): the Reminders sheet's choice list adds the `.rm-*` panel, chips, stepper and set times. Class names rose 569 to 577 (351 to 359 in the main sheet), font-size token uses 283 to 286 with no new literal, elevation uses 68 to 69, `.sel` 11 to 12 (the chosen gap chip), `.chip` 73 to 75 (`.rm-chip`). Its rows go through `setItem` (25 to 27 call sites), and `.rm-chips` joined `.vx-chips` rather than repeat its body. |
 | 2026-12-05 | Calm first run (claude/onboarding-calm): the last onboarding sheet's seven centred emoji ghost buttons became one primary, "Maybe later" and `setItem` rows, so `.btn-ghost` fell 190 to 172 and the ghost-to-primary ratio 1.28 to 1.15. `.ob-later`, `.ob-rows` and `.priv-note` (the lock line on the baby and feed sheets) add class names 582 to 586 (364 to 368 in the main sheet); the fold's chevron turns on a `--mo-quick` token, so transitions rose 51 to 52, all of it tokenised (17 to 18), literals unchanged at 33. `.set-item .chev` now shares the `.prof-card .chev` rule: setItem had always drawn the chevron span, but nothing sized its svg, so every `chev:true` row rendered it 0px wide. |
+| 2026-12-12 | The splash says who it is (claude/splash-tagline-progress): the name, the tagline and a three-step progress strip under the bear add `.sp-words`, `.sp-name`, `.sp-tag`, `.sp-prog` and its segment states, and the broken-boot fit adds `.sp-failed` and `.sp-tight`. Class names rose 609 to 617 (384 to 392 in the main sheet). Two new transitions, both on `--mo-*` tokens (56 to 58, tokenised 21 to 23, literals unchanged at 33). `--f`, the strip's part-fill, is declared on the segment and set at runtime, so `var()` properties rose 119 to 120. |

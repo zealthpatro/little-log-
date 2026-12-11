@@ -2091,20 +2091,17 @@ html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
 @keyframes spBreathe{0%,100%{scale:1}50%{scale:1.035}}
 #cubbySplash .sp-words{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 20px);padding:0 20px;
   display:flex;flex-direction:column;align-items:center;text-align:center;}
-#cubbySplash .sp-name{margin:0;font:600 34px/1.1 "Fraunces",Georgia,serif;letter-spacing:-.01em;color:#2C2521;}
+#cubbySplash .sp-name{margin:0;font:600 34px/1.1 var(--font-display);letter-spacing:-.01em;color:#2C2521;}
 #cubbySplash .sp-tag{margin:8px 0 0;max-width:340px;font:600 16px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;
   color:#6E635B;text-wrap:balance;}
-#cubbySplash .sp-prog{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;width:120px;margin-top:36px;
+#cubbySplash .sp-prog{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;width:120px;margin-top:34px;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
-#cubbySplash .sp-prog.on{opacity:1;}
-#cubbySplash .sp-prog i{display:block;height:4px;border-radius:2px;background:#E0D7C7;position:relative;overflow:hidden;}
+#cubbySplash .sp-prog.show{opacity:1;}
+#cubbySplash .sp-prog i{--f:0;display:block;height:4px;border-radius:var(--r-pill);background:#E0D7C7;position:relative;overflow:hidden;}
 #cubbySplash .sp-prog i::before{content:"";position:absolute;inset:0;background:#A8577D;transform:scaleX(0);transform-origin:left;
-  transition:transform .3s var(--ease-fade);}
+  transition:transform var(--mo-enter) var(--ease-fade);}
 #cubbySplash .sp-prog i.now::before{transform:scaleX(var(--f,0));}
 #cubbySplash .sp-prog i.done::before{transform:scaleX(1);}
-#cubbySplash .sp-prog i.now::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;border-radius:2px;background:#A8577D;
-  opacity:.45;animation:spGlow 1.4s ease-in-out infinite;}
-@keyframes spGlow{from{transform:translateX(-100%)}to{transform:translateX(230%)}}
 #cubbySplash .sp-line{margin:12px 0 0;text-align:center;font:700 17px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;color:#6E635B;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
 #cubbySplash .sp-line.on{opacity:1;}
@@ -2117,7 +2114,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-name{color:#F2EAE0;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-tag,html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i{background:#3A322D;}
-html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i::before,html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i.now::after{background:#E3A6C0;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i::before{background:#E3A6C0;}
 #cubbySplash.sp-out{opacity:0;pointer-events:none;}
 #cubbySplash.sp-in{animation:spIn var(--mo-settle) var(--ease-fade);}
 @keyframes spIn{from{opacity:0}to{opacity:1}}
@@ -2131,7 +2128,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail{color:#F2EAE0;
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4B8AB;}
 @media(prefers-reduced-motion:reduce){
   #cubbySplash,#cubbySplash .sp-line,#cubbySplash .sp-prog,#cubbySplash .sp-prog i::before{transition:none!important;}
-  #cubbySplash.sp-live .sp-face,#cubbySplash.sp-in,#cubbySplash .sp-prog i.now::after{animation:none!important;}
+  #cubbySplash.sp-live .sp-face,#cubbySplash.sp-in{animation:none!important;}
 }
 </style>
 </head>
@@ -2228,7 +2225,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     po.observe({type:'resource', buffered:true});
   }catch(e){ po=null; } }
   function step(n){ n=Math.min(3, +n||0); if(n<=stepN) return; stepN=n; S.steps.push([now(), n]); if(po){ po.disconnect(); po=null; } paintStep(); }
-  function startLines(){ if(rot||gone||failed) return; if(prog) prog.classList.add('on'); nextLine(); rot=setInterval(nextLine, 2600); }
+  function startLines(){ if(rot||gone||failed) return; if(prog) prog.classList.add('show'); nextLine(); rot=setInterval(nextLine, 2600); }
   function stopLines(){ clearTimeout(linesT); linesT=null; clearInterval(rot); rot=null; }
   function armLines(){ stopLines(); linesT=setTimeout(startLines, 1200); }
   function handOff(){ hideNative(); setTimeout(hideNative, 1000); setTimeout(hideNative, 3000); }
@@ -2293,7 +2290,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     if(gone){
       // Back for "Setting things up…": the app is plainly running, so it starts again from step 1.
       gone=false; S.shows++; sp.style.pointerEvents=''; sp.classList.remove('sp-out');
-      stepN=1; paintStep(); if(prog) prog.classList.remove('on');
+      stepN=1; paintStep(); if(prog) prog.classList.remove('show');
       if(!sp.parentNode){ d.body.appendChild(sp); sp.classList.add('sp-in','sp-live'); }
       line.textContent=''; line.classList.remove('on');
       armLines();
