@@ -229,6 +229,13 @@
        card version made the very next moment feel like a popup. Same content, no card chrome —
        the page itself carries it, in both themes. */
     + '#llAuthOv.ll-booting{background:transparent;}'
+    /* The iPhone home-screen app's sign-in (T88, emailFirstOnHomeScreen): a lead and a hint over the code
+       box, Google and Apple in a fold under it. */
+    + '.ll-email-lead{font-size:var(--fs-lead);font-weight:800;text-align:center;margin:4px auto 2px;max-width:340px;color:var(--ink,#2C2521);}'
+    + '.ll-email-hint{font-size:var(--fs-body);font-weight:600;line-height:1.45;text-align:center;margin:0 auto 8px;max-width:320px;color:var(--ink-soft,#6E635B);}'
+    + '.ll-other-ways{margin:16px auto 0;width:100%;max-width:340px;text-align:center;}'
+    + '.ll-other-ways>summary{cursor:pointer;font-size:var(--fs-body);font-weight:700;color:var(--ink-soft,#6E635B);padding:10px;min-height:44px;list-style-position:inside;}'
+    + '.ll-other-note{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft,#6E635B);margin:2px 0 8px;}'
     + '.ll-auth-logo{font-size:54px;line-height:1;margin-bottom:8px;}'
     + '.ll-auth-logo-img{width:84px;height:84px;border-radius:20px;display:block;margin:0 auto 12px;box-shadow:0 6px 18px rgba(0,0,0,.12);}'
     + '.ll-auth-card h1{font-family:"Fraunces",Georgia,serif;font-size:30px;margin:6px 0 4px;color:#2C2521;}'
@@ -645,6 +652,10 @@
     var MAIL_SLOW_AGAIN = 15000;    // after a cooldown answer: that email went out before it, up to a minute ago
     var MAIL_ASK_GIVE_UP = 7000;    // an ask that hangs must not hold the line back (the Worker answers inside ~5 s)
     var SLOW_LINE = 'It can take a few minutes to arrive. You can also continue with Google or Apple now.';
+    /* On the iPhone home-screen app Google and Apple finish in Safari, not here (T88), so the lines that
+       offered them as a way in now say only what is true there. Read at draw time, not at wiring time. */
+    var onHomeScreen = function () { return !!(row.closest && row.closest('.lp-iospwa')); };
+    var slowLine = function () { return onHomeScreen() ? 'It can take a few minutes to arrive.' : SLOW_LINE; };
     var mailWatch = null;   // { email, ref, hasCode, state, slow, timer, t0, due, dueTimer, asking }: the one send this panel is about
     function stopMailWatch() {
       if (mailWatch) { if (mailWatch.timer) clearTimeout(mailWatch.timer); if (mailWatch.dueTimer) clearTimeout(mailWatch.dueTimer); }
@@ -654,17 +665,35 @@
       var el = note.querySelector('.ll-mail-status'), lead = note.querySelector('.ll-sent-lead'), ask = note.querySelector('.ll-resend-ask');
       var w = mailWatch, st = w ? w.state : '';
       var html = st === 'undeliverable'
-        ? 'We couldn’t get that email to <b>' + escHtml(w.email) + '</b>, so ' + (w.hasCode ? 'no code is on its way' : 'it won’t arrive') + '. Check the address, or continue with Google or Apple.'
+        ? 'We couldn’t get that email to <b>' + escHtml(w.email) + '</b>, so ' + (w.hasCode ? 'no code is on its way' : 'it won’t arrive') + (onHomeScreen() ? '. Check the address, or open <b>little-cubby.com</b> in Safari to sign in with Google or Apple.' : '. Check the address, or continue with Google or Apple.')
         : st === 'delivered'
           ? 'It’s been delivered. If it isn’t in your inbox, have a look in Spam or Promotions.'
-          : w && w.slow ? SLOW_LINE : '';
+          : w && w.slow ? slowLine() : '';
       if (lead) lead.style.display = st === 'undeliverable' ? 'none' : '';   // "check your inbox" is no longer true
       /* A resend to an address Resend could not reach is not sent either (a suppressed address stays
          suppressed), and each one spends a code from the address's hourly allowance. "Wrong email?" stays. */
       if (ask) ask.style.display = st === 'undeliverable' ? 'none' : '';
       if (!el) return;
-      var put = function () { el.innerHTML = html; el.style.marginTop = html ? '7px' : '0'; if (html) inSight(st); };
+      var put = function () { el.innerHTML = html; el.style.marginTop = html ? '7px' : '0'; if (html) { inSight(st); if (st === 'undeliverable') showOtherWays(true); } };
       if (fresh && html) setTimeout(put, 150); else put();
+    }
+    /* The note now names Google and Apple. On the iPhone home-screen app they wait in a closed fold
+       (emailFirstOnHomeScreen), so open it, where its own line gives little-cubby.com in Safari. When the
+       email could not be delivered the keys have gone down, so the fold is brought onto her screen too,
+       moving the page no further than keeps the note itself in sight. Elsewhere there is no fold and
+       this does nothing. */
+    function showOtherWays(bring) {
+      var fold = row.parentNode && row.parentNode.querySelector('details.ll-other-ways');
+      if (!fold) return;
+      fold.open = true;
+      if (!bring) return;
+      setTimeout(function () {
+        var ov = document.getElementById('llAuthOv'), st = note.querySelector('.ll-mail-status');
+        if (!ov || !st) return;
+        var vh = window.visualViewport ? window.visualViewport.height : document.documentElement.clientHeight;
+        var over = fold.getBoundingClientRect().bottom - (vh - 12), room = st.getBoundingClientRect().top - 12;
+        if (over > 0 && room > 0) ov.scrollTop += Math.min(over, room);
+      }, 350);
     }
     /* Make a line that just got its words visible while she is in the code box (ABOVE THE KEYS). */
     function inSight(st) {
@@ -987,6 +1016,41 @@
     signInNote = String(msg || '');
     if (!auth.currentUser) showSignIn('');
   };
+  /* The iPhone home-screen app leads with the email code (T88, UX flow audit 6 Dec 2026). Google and
+     Apple finish in Safari's storage, which this app cannot see, so leading with them sent every
+     iPhone parent who installed Cubby into a 25-second wait and stuckSignInMsg. The code works here, so
+     it comes first and open; the other two fold under "Other ways to sign in" with a line that gives
+     the route that works: little-cubby.com in Safari. Elements are MOVED, not rebuilt, so every handler wired above stays attached. */
+  function emailFirstOnHomeScreen(ov) {
+    var lp = ov.querySelector('.lp-iospwa'); if (!lp) return;
+    var authCol = lp.querySelector('.lp-app-auth'), row = lp.querySelector('.ll-email-row');
+    if (!authCol || !row) return;
+    var lead = document.createElement('div');
+    lead.className = 'll-email-lead';
+    lead.id = 'llEmailLead';
+    lead.textContent = 'Sign in with a code from your email';
+    /* Her phone offers her everyday address first; a Cubby made with Apple may use a hidden one. */
+    var hint = document.createElement('div');
+    hint.className = 'll-email-hint';
+    hint.id = 'llEmailHint';
+    hint.textContent = 'Use the email your Cubby account uses. If you signed up with Apple, it may be a hidden Apple address.';
+    authCol.insertBefore(row, authCol.firstChild);
+    authCol.insertBefore(hint, row);
+    authCol.insertBefore(lead, hint);
+    row.style.marginTop = '0';
+    var toggle = row.querySelector('.ll-email-toggle'), form = row.querySelector('.ll-email-form');
+    if (toggle) toggle.style.display = 'none';
+    if (form) { form.style.display = 'flex'; var inp = form.querySelector('input'); if (inp) { inp.setAttribute('aria-labelledby', 'llEmailLead'); inp.setAttribute('aria-describedby', 'llEmailHint'); } }
+    var others = [].slice.call(authCol.querySelectorAll('.ll-apple-cta')).concat([].slice.call(authCol.querySelectorAll('.ll-cta')));
+    if (!others.length) return;
+    var fold = document.createElement('details');
+    fold.className = 'll-other-ways';
+    fold.innerHTML = '<summary>Other ways to sign in</summary>'
+      + '<div class="ll-other-note">Google and Apple can’t finish in this app. Open little-cubby.com in Safari to sign in with them.</div>';
+    others.forEach(function (b) { fold.appendChild(b); });
+    var consent = authCol.querySelector('.ll-consent');
+    if (consent) authCol.insertBefore(fold, consent); else authCol.appendChild(fold);
+  }
   function showSignIn(msg) {
     msg = msg || signInNote;
     try { if (window.cubbyTrackScreen) window.cubbyTrackScreen('signin'); } catch (e) {}
@@ -1008,6 +1072,7 @@
       });
       Array.prototype.forEach.call(ov.querySelectorAll('.ll-apple-cta'), function (b) { b.onclick = signInApple; });
       wireEmailRow(ov); wireInstall(ov);
+      emailFirstOnHomeScreen(ov);
       return;
     }
     ov.classList.remove('landing');
@@ -1196,15 +1261,41 @@
       b.disabled = true; b.style.opacity = '.6'; b.style.pointerEvents = 'none';
       for (var i = 0; i < b.childNodes.length; i++) {
         var n = b.childNodes[i];
-        if (n.nodeType === 3 && n.textContent.trim()) { n.textContent = 'Signing in…'; break; }
+        if (n.nodeType === 3 && n.textContent.trim()) { b.dataset.llLabel = n.textContent; n.textContent = 'Signing in…'; break; }
       }
     });
     signInIdle();
     _signInTimer = setTimeout(function () {
       _signInTimer = null;
       if (auth.currentUser) return;                 // it worked; the app is already moving on
+      if (stuckInPlace()) return;
       showSignIn(stuckSignInMsg());
     }, 25000);
+  }
+  /* The iPhone home-screen app (T88): redrawing the sign-in would wipe whatever she is typing, an address
+     or a code, and drop the keys. Never redraw there: give the buttons back and put the line in place. */
+  function stuckInPlace() {
+    var ov = document.getElementById('llAuthOv');
+    var col = ov && ov.querySelector('.lp-iospwa .lp-app-auth');
+    if (!col) return false;
+    Array.prototype.forEach.call(ov.querySelectorAll('.ll-cta, .ll-apple-cta, #llGoogleBtn, #llAppleBtn'), function (b) {
+      b.disabled = false; b.style.opacity = ''; b.style.pointerEvents = '';
+      if (!b.dataset.llLabel) return;
+      for (var i = 0; i < b.childNodes.length; i++) {
+        var n = b.childNodes[i];
+        if (n.nodeType === 3 && n.textContent.trim()) { n.textContent = b.dataset.llLabel; break; }
+      }
+      delete b.dataset.llLabel;
+    });
+    var line = col.querySelector('#llStuckLine');
+    if (!line) {
+      line = document.createElement('div');
+      line.id = 'llStuckLine'; line.className = 'lp-msg'; line.setAttribute('role', 'status');
+      var fold = col.querySelector('details.ll-other-ways');
+      col.insertBefore(line, fold || null);
+    }
+    line.innerHTML = stuckSignInMsg();
+    return true;
   }
   /* What to say when sign-in did not come back. On an installed iOS home-screen app we KNOW why, so
      say the true thing and give the route that works today, rather than a generic apology. */
@@ -1213,8 +1304,7 @@
     try { standalone = (typeof isStandaloneApp === 'function' && isStandaloneApp()); } catch (e) {}
     try { ios = (typeof isIOSDevice === 'function' && isIOSDevice()); } catch (e) {}
     if (standalone && ios) {
-      return 'Sign-in cannot finish inside the home-screen app yet. Open <b>little-cubby.com</b> in Safari '
-        + 'and sign in there, and we are fixing this so you do not have to.';
+      return 'Google and Apple can’t finish in this app. Open <b>little-cubby.com</b> in Safari to sign in with them, or use the code box above.';
     }
     return 'That did not come back. Mind trying again?';
   }
@@ -1867,6 +1957,19 @@
     if (joinIntent() && email && !declinedInvite) {
       showInviteMismatch(email);
       return null;
+    }
+
+    /* T88. On the iPhone home-screen app the code box comes first and the phone offers her everyday address,
+       so a parent whose Cubby lives under another address can land in an account Cubby has never seen.
+       There, ask before making it a Cubby. Nothing is written until she answers, so a relaunch (the sheet
+       sends her to Safari or Settings, and iOS may close the app meanwhile) asks again; "Start" writes the
+       users doc, which ends the asking. Google and Apple cannot finish here, so a new account here came
+       from a code: how the sign-in began is not asked. */
+    if (!snap.exists && !declinedInvite
+      && typeof window.cubbyIOSHomeScreenApp === 'function' && window.cubbyIOSHomeScreenApp()) {
+      var startNew = await askNewAccount(user);
+      if (!sameAccount(user)) return null;
+      if (startNew === false) { tryAnotherEmail(); return null; }
     }
 
     // Otherwise create a fresh household (this user is the owner) and migrate any local data.
@@ -2950,6 +3053,41 @@
   // Older builds of the page draw only title and body. Fold the facts into the body there.
   function factsAsText(rows) {
     return rows.map(function (row) { return String(row.label) + ': ' + String(row.value) + '.'; }).join(' ');
+  }
+  /* T88: a code sign-in on the home-screen app reached an account with no Cubby. true starts one, false is
+     "Try another email", null means this screen cannot ask (an older page), which keeps the old path. */
+  function askNewAccount(user) {
+    if (typeof window.confirmSheet !== 'function' || !document.getElementById('sheet')) return Promise.resolve(null);
+    if (typeof window.__confirmCancel !== 'function') return Promise.resolve(null);
+    try { hideOverlay(); } catch (e) {}
+    var facts = user.email ? [{ label: 'Email', value: user.email }] : [];
+    var body = 'If you already have a Cubby, try the email it uses. A Cubby made with Google or Apple opens in Safari: go to little-cubby.com there and sign in the same way.';
+    if (window.confirmSheet.drawsFacts !== true && facts.length) body = factsAsText(facts) + ' ' + body;
+    return new Promise(function (resolve) {
+      var ask = function () {
+        window.confirmSheet({
+          title: 'This email is new to Cubby',
+          lead: 'No Cubby uses this email yet.',
+          facts: facts,
+          mustAnswer: true,
+          body: body,
+          confirmLabel: 'Start a new Cubby',
+          cancelLabel: 'Try another email',
+          onConfirm: function () { try { showStatus('Setting things up…'); } catch (e) {} resolve(true); },
+          onCancel: function (how) {
+            if (how !== 'cancel') { setTimeout(ask, 250); return; }
+            resolve(false);
+          }
+        });
+      };
+      ask();
+    });
+  }
+  /* "Try another email": nothing was written, so there is nothing to flush or release. Sign out, and the
+     no-user boot draws the sign-in again with the code box first; the address she used is not kept. */
+  function tryAnotherEmail() {
+    try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
+    try { auth.signOut(); } catch (e) {}
   }
   function askNewcomerToJoin(inv, opts) {
     // more: another family's invite is still to come, so saying no here is "Not this one", not yet
