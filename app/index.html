@@ -1778,6 +1778,11 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .wh-fruit{width:64px;height:64px;flex:none;margin:-6px -2px -6px 0;}
 .fruit-big{width:148px;height:148px;display:block;margin:0 auto 12px;}
 .pc-fruit{width:34px;height:34px;display:block;}
+/* Week detail lists (PREG.detail) and their source line. */
+.pd-list{margin:6px 0 0;padding-left:18px;}
+.pd-list li{margin:0 0 5px;}
+.pd-src{font-size:var(--fs-small);color:var(--ink-faint);line-height:1.5;margin:12px 2px 0;}
+.pd-src a{color:inherit;}
 .moment-cap .mc-size img.mc-fruit{width:26px;height:26px;max-height:none;display:inline-block;object-fit:contain;background:none;vertical-align:-7px;margin-left:4px;}   /* beats .moment-card img, the photo rule */
 [data-theme="night"] .moment-card img.mc-fruit{outline:none;}
 .week-hero .wh-new{font-size:var(--fs-body);color:var(--preg-ink);font-weight:800;margin-top:9px;}
@@ -11699,7 +11704,8 @@ function pregWeeksIcsText(wks,seq){
       'DTEND;VALUE=DATE:'+(e.getFullYear()+pad(e.getMonth()+1)+pad(e.getDate())),
       'TRANSP:TRANSPARENT',                 // a week is not an appointment; it must not make her look busy
       'SUMMARY:'+_icsText(title),
-      'DESCRIPTION:'+_icsText((w.baby||'')+' https://little-cubby.com/app/?tab=week'),
+      // The week's sourced developing lines (PREG.detail), never the old unsourced w.baby (week 24's said "viability").
+      'DESCRIPTION:'+_icsText(((PREG.detail&&PREG.detail(n))?PREG.detail(n).dev.map(l=>l.t).join(' '):'')+' https://little-cubby.com/app/?tab=week'),
       // Nine in the morning, once, on the day itself. Never the night before, never at midnight.
       'BEGIN:VALARM','TRIGGER:PT9H','ACTION:DISPLAY','DESCRIPTION:'+_icsText(title),'END:VALARM',
       'END:VEVENT');
@@ -11984,15 +11990,39 @@ function openAntenatalFacts(){
 function saveAntenatalFacts(){ const p=state.pregnancy; if(!p) return; if(!pregJourneyCanWrite())return;
   const g=(($('#afGroup')||{}).value||''); const rh=(($('#afRh')||{}).value||''); const gbs=(($('#afGbs')||{}).value||'unknown');
   p.bloodGroup=g||null; p.rh=(rh==='positive'||rh==='negative')?rh:null; p.gbs=gbs; persist(); closeSheet(); render(); toast('Saved 🤍'); }
+/* The sourced week detail (PREG.detail, weeks 4 to 41, founder 28-29 Nov 2026): what's developing,
+   how she might be feeling, the cravings card from week 5, the NHS page each week comes from and the
+   health caution word for word. The lines name no one, so her partner reads the same words; only the
+   feeling heading carries her name. tools/week_detail_check.js holds all of it. */
+function pregDetailList(lines, cls){ return `<ul class="pc-b pd-list ${cls}">${lines.map(l=>`<li>${escapeHtml(l.t)}</li>`).join('')}</ul>`; }
+function pregFeelHead(){ return viewerIsCarrier()?'How you might be feeling':`How ${escapeHtml(carrierFirstName()||'she')} might be feeling`; }
+function pregCravingsCard(wk){
+  const c=window.PREG&&PREG.cravings;
+  return (c&&wk>=c.from)?`<div class="preg-card"><div class="pc-ico">🍽️</div><div style="flex:1;min-width:0"><div class="pc-t">Cravings</div><div class="pc-b pd-crave">${escapeHtml(c.t)}</div></div></div>`:'';
+}
+function pregDetailFoot(wk){
+  const url=PREG.detailSource('nhs-week-'+wk);
+  /* The reduced-movement line comes from the NHS page on movements, so a week that carries it names that page too. */
+  const d=PREG.detail(wk), mv=d&&d.dev.concat(d.feel).some(l=>l.src==='nhs-movements')?PREG.detailSource('nhs-movements'):'';
+  return (url?`<div class="pd-src">From the NHS week-by-week guide: <a href="${escapeHtml(url)}" target="_blank" rel="noopener">week ${wk}</a>${mv?`, and the NHS page on <a href="${escapeHtml(mv)}" target="_blank" rel="noopener">your baby's movements</a>`:''}. Every pregnancy is different.</div>`:'')
+    +`<div class="preg-disclaim pd-caution">${escapeHtml(PREG.caution)}</div>`;
+}
 /* Tap a week pill (size / baby / you) to open a fuller, focused detail sheet with a relevant action. */
 function openWeekDetail(kind){
+  /* Never after a loss: no week, no size, no symptoms. _renderView already routes a bereaved phone to the
+     quiet screen; this guard covers any path that still reaches here (a stale tap, a deep link). */
+  if(typeof myLossHolding==='function' && myLossHolding()) return;
   const wk=pregWeek(), tri=pregTri(), data=pregWeekData();
+  /* The NHS week-by-week guide starts at week 4 and ends at week 41: earlier weeks show week 4's sourced lines, later
+     ones week 41's (dw), each with the page it came from and the caution. Nothing here is unsourced. */
+  const dw=Math.max(4,Math.min(41,wk));
+  const det=(window.PREG&&PREG.detail)?PREG.detail(dw):null;
   if(!data || kind==='early'){
     openSheet(`<h2>Early days</h2><div class="sub">A little more for these early weeks.</div>`
-      +`<div class="preg-card"><div class="pc-ico">🌱</div><div><div class="pc-t">Week ${wk} · the very beginning</div><div class="pc-b">Right now the embryo is implanting and the placenta is starting to form. You might notice a missed period, tender breasts or tiredness, or nothing yet. Either way is normal.</div></div></div>`
-      +`<div class="preg-card"><div class="pc-ico">💛</div><div><div class="pc-t">Be gentle with yourself</div><div class="pc-b">Week-by-week size guides begin at week 4. For now, rest when you can and trust what your body is telling you.</div></div></div>`
+      +(det?`<div class="preg-card"><div class="pc-ico">🌱</div><div style="flex:1;min-width:0"><div class="pc-t">Week ${wk} · the very beginning</div>${pregDetailList(det.feel,'pd-feel')}</div></div>`:'')
+      +`<div class="preg-card"><div class="pc-ico">💛</div><div><div class="pc-t">Be gentle with yourself</div><div class="pc-b">The week-by-week guide begins at week 4.</div></div></div>`
       +`<button class="btn-ghost" onclick="openDangerSigns()" style="color:var(--danger-ink);margin-top:8px">⚠️ Urgent warning signs, when to seek care</button>`
-      +`<div class="preg-disclaim">${PREG_DISCLAIM}</div>`,'preg');
+      +(det?pregDetailFoot(dw):`<div class="preg-disclaim">${PREG_DISCLAIM}</div>`),'preg');
     return;
   }
   const fruitSm=pregFruitImg(data.size,'pc-fruit',{sprout:true}), fruitBig=pregFruitImg(data.size,'fruit-big');
@@ -12000,20 +12030,25 @@ function openWeekDetail(kind){
   let title, body;
   if(kind==='baby'){
     title='Baby this week';
-    body=`<div class="preg-card"><div class="pc-ico">${fruitSm||'🌱'}</div><div><div class="pc-t">Week ${wk} · ${escapeHtml(pregSizeLine(data.size))}</div><div class="pc-b">${escapeHtml(data.baby)}</div></div></div>`
+    body=`<div class="preg-card"><div class="pc-ico">${fruitSm||'🌱'}</div><div style="flex:1;min-width:0"><div class="pc-t">Week ${wk} · ${escapeHtml(pregSizeLine(data.size))}</div>${det?pregDetailList(det.dev,'pd-dev'):`<div class="pc-b">${escapeHtml(data.baby)}</div>`}</div></div>`
       +(na?`<div class="next-appt" onclick="closeSheet();pregGo('care')"><div class="pc-ico" style="background:var(--preg-soft)">📅</div><div class="na-body"><div class="na-t">Next: ${escapeHtml(na.title)}</div><div class="na-s">${na.when?escapeHtml(apptWhenLine(na,wk)):('Around week '+na.week+(na.place?' · '+escapeHtml(na.place):''))}</div></div><span class="chev">${I.chev}</span></div>`:'');
   } else if(kind==='you'){
     title='You this week';
-    body=`<div class="preg-card"><div class="pc-ico">🤍</div><div><div class="pc-t">Week ${wk} · ${triName(tri)}</div><div class="pc-b">${escapeHtml(data.mum)}</div></div></div>`
+    body=`<div class="preg-card"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">Week ${wk} · ${triName(tri)}</div>${det?pregDetailList(det.feel,'pd-feel'):`<div class="pc-b">${escapeHtml(data.mum)}</div>`}</div></div>`
+      +pregCravingsCard(wk)
       +`<div class="preg-card"><div class="pc-ico">💛</div><div><div class="pc-t">Be gentle with yourself</div><div class="pc-b">Every pregnancy feels different. Rest when you can, and trust what your body is telling you.</div></div></div>`
       +`<button class="btn-ghost" onclick="openDangerSigns()" style="color:var(--danger-ink);margin-top:8px">⚠️ Urgent warning signs, when to seek care</button>`;
   } else {
     title=pregSizeLine(data.size,true);
     body=fruitBig
-      +`<div class="preg-card"><div class="pc-ico">📏</div><div><div class="pc-t">Week ${wk} of about 40 · ${triName(tri)}</div><div class="pc-b">These "size of a..." comparisons are a friendly way to picture how your baby is growing. They are gentle guides, not measurements, and every baby grows at their own pace.</div></div></div>`
-      +`<div class="preg-card"><div class="pc-ico">👶</div><div><div class="pc-t">What's developing</div><div class="pc-b">${escapeHtml(data.baby)}</div></div></div>`;
+      +`<div class="preg-card"><div class="pc-ico">📏</div><div><div class="pc-t">Week ${wk} of about 40 · ${triName(tri)}</div><div class="pc-b">These "size of a..." comparisons are a friendly way to picture how the baby is growing. They are gentle guides, not measurements, and every baby grows at their own pace.</div></div></div>`
+      +(det
+        ?`<div class="preg-card"><div class="pc-ico">👶</div><div style="flex:1;min-width:0"><div class="pc-t">What's developing</div>${pregDetailList(det.dev,'pd-dev')}</div></div>`
+          +`<div class="preg-card"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t pd-feel-head">${pregFeelHead()}</div>${pregDetailList(det.feel,'pd-feel')}</div></div>`
+          +pregCravingsCard(wk)
+        :`<div class="preg-card"><div class="pc-ico">👶</div><div><div class="pc-t">What's developing</div><div class="pc-b">${escapeHtml(data.baby)}</div></div></div>`);
   }
-  openSheet(`<h2>${escapeHtml(title)}</h2><div class="sub">A little more for week ${wk}.</div>${body}<div class="preg-disclaim">${PREG_DISCLAIM}</div>`,'preg');
+  openSheet(`<h2>${escapeHtml(title)}</h2><div class="sub">A little more for week ${wk}.</div>${body}${det?pregDetailFoot(dw):`<div class="preg-disclaim">${PREG_DISCLAIM}</div>`}`,'preg');
 }
 
 /* ---- Pregnancy: the journey starts wherever you are ---- */
@@ -13810,6 +13845,9 @@ function renderPregHome(){
   const naWhen=na?(na.when?apptWhenLine(na,wk):(apptWhenLine(na,wk)+' · around week '+na.week)):'';
   const act=pregNextAction();
   const roll=pregWeekRolled();   // the one recurring event in this stage, marked once and then let go
+  /* The two week cards quote the sourced week detail they open (PREG.detail), never the old unsourced lines. */
+  const det=(window.PREG&&PREG.detail)?PREG.detail(Math.max(4,Math.min(41,wk))):null;
+  const homeDev=det?(det.dev[1]||det.dev[0]).t:(data&&data.baby), homeFeel=det?det.feel[0].t:(data&&data.mum);
   return `<div class="fade-in">
     <div class="greeting">${pregGreeting()}</div>
     ${consentBanners()}
@@ -13820,8 +13858,8 @@ function renderPregHome(){
       ${roll?`<div class="wh-new">${pregWeekRollLine(roll)}</div>`:''}
     </div>
     ${data?`<div class="preg-cards">
-      <div class="preg-card" onclick="openWeekDetail('baby')" style="cursor:pointer"><div class="pc-ico">👶</div><div style="flex:1;min-width:0"><div class="pc-t">Baby this week</div><div class="pc-b">${escapeHtml(data.baby)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>
-      ${carrier?`<div class="preg-card" onclick="openWeekDetail('you')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">You this week</div><div class="pc-b">${escapeHtml(data.mum)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`:''}
+      <div class="preg-card" onclick="openWeekDetail('baby')" style="cursor:pointer"><div class="pc-ico">👶</div><div style="flex:1;min-width:0"><div class="pc-t">Baby this week</div><div class="pc-b">${escapeHtml(homeDev)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>
+      ${carrier?`<div class="preg-card" onclick="openWeekDetail('you')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">You this week</div><div class="pc-b">${escapeHtml(homeFeel)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`:''}
     </div>`:`<div class="preg-card" onclick="openWeekDetail('early')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">Early days</div><div class="pc-b">Week-by-week guidance appears from week 4. Tap for more.</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`}
     ${pregWeeksCalendarRow()}
     ${na?`<div class="next-appt" onclick="openVisitPrep('${hArg(na.id)}')">
@@ -21958,6 +21996,13 @@ var _INS_CSS='#cbInstallOv{position:fixed;inset:0;z-index:2147483000;background:
 +'[data-theme="night"] #cbInstallOv .cbi-x{background:var(--surface-2);color:var(--ink-soft)}';
 function closeInstall(){ var o=document.getElementById('cbInstallOv'); if(o&&o.parentNode) o.parentNode.removeChild(o); }
 function _insCopy(btn){ var u=location.origin+'/app/'; try{ navigator.clipboard.writeText(u).then(function(){ if(btn) btn.textContent='Link copied ✓'; },function(){}); }catch(e){} }
+/* The sheet runs signed in, so it names the address her code must go to: the home-screen app signs in
+   with an email code, and a code to any other address signs her into a different account. */
+function _insCodeTo(esc){
+  var em=''; try{ var u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; em=(u&&u.email)||''; }catch(e){}
+  if(!em) return 'from your email.';
+  return 'sent to <b style="overflow-wrap:anywhere">'+esc(em)+'</b>.'+(/@privaterelay\.appleid\.com$/i.test(em)?' Apple forwards it to your inbox.':'');
+}
 function openInstall(){
   if(isStandaloneApp()){ if(typeof toast==='function') toast("You're all set, Cubby's on your home screen"); return; }
   try{ var _ub=window._bip; if(_ub && window.cubbyTrack){ window.cubbyTrack('install.prompted',{outcome:'shown',prompt:'android_chrome'}); if(_ub.userChoice && _ub.userChoice.then) _ub.userChoice.then(function(c){ try{ window.cubbyTrack('install.prompted',{outcome:(c&&c.outcome==='accepted')?'accepted':'dismissed',prompt:'android_chrome'}); }catch(_ut){} },function(){}); } }catch(_ut){}
@@ -21973,7 +22018,7 @@ function openInstall(){
       +'<button class="cbi-btn" type="button" data-copy>Copy Cubby’s link</button>';
   } else if(ios){ cls='sheet';
     body='<h3 class="cbi-h">Add Cubby to your home screen</h3>'
-      +'<p class="cbi-p">Two taps and Cubby sits on your home screen like any app, full-screen, offline, no password each time.</p>'
+      +'<p class="cbi-p">Two taps and Cubby sits on your home screen like any app, full-screen and offline. The first time you open it there, you sign in once more with a code '+_insCodeTo(esc)+'</p>'
       +'<div class="cbi-step"><span class="cbi-n">1</span><span>Tap <b>Share</b>'+_INS_SHARE+'at the bottom of Safari</span></div>'
       +'<div class="cbi-step"><span class="cbi-n">2</span><span>Scroll down and tap <b>Add to Home Screen</b></span></div>'
       +'<div class="cbi-step"><span class="cbi-n">3</span><span>Tap <b>Add</b>, that’s it</span></div>'
