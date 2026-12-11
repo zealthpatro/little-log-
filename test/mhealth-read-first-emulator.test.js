@@ -301,8 +301,11 @@ const FAULTS = `(() => {
 
   const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
   const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
+  /* LocalNetworkAccessChecks off: a page whose document is served from interception (`index` below) has no
+     address of its own, so Chrome counts it as public and refuses its every call to the emulators on other
+     localhost ports ("A network AuthError" at sign-in, 12 Dec 2026). The app's real pages are untouched by it. */
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(),
-    args: ['--no-sandbox', '--disable-gpu', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
+    args: ['--no-sandbox', '--disable-gpu', '--disable-features=LocalNetworkAccessChecks', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
   const errs = [], offHostAnswered = [];
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
   const appUrl = () => `http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`;
@@ -653,34 +656,50 @@ const FAULTS = `(() => {
     return { uid, ctx, A, rec };
   };
   const startedAfter = (P) => until(() => P.evaluate(() => !window.LL.matReady || window.LL.matReady()), 10000);
+  /* Which pregnancy a phone holds. Not its id: that is routing, kept off her journey doc (PREG_META_KEYS), so a
+     phone that took her journey from the server holds it with none. When it began, and the birth it ended in,
+     are on the doc. */
+  const which = (P) => P.evaluate(() => state.pregnancy ? { createdAt: state.pregnancy.createdAt || null, bornBabyId: state.pregnancy.bornBabyId || null } : null);
+  // Everything a precondition below depends on, printed when it fails.
+  const phoneState = (P) => P.evaluate(() => {
+    const u = window.LL.auth.currentUser, p = state.pregnancy;
+    return { signedIn: !!u, pregnancy: !!p, hers: !!(p && u && p.ownerUid === u.uid), createdAt: (p && p.createdAt) || null,
+      weights: ((p && p.weights) || []).length, matReady: window.LL.matReady ? window.LL.matReady() : null, held: (window.__heldMat || []).length };
+  });
 
   const newPregnancy = async (label, who, index) => {
     console.log('\n' + label);
     const { ctx, A, rec } = await familyOf(who, index);
-    await A.evaluate((seed, born, day) => {
+    const born = T0 - 40 * DAY, began = born - 250 * DAY;
+    await A.evaluate((seed, born, began, day) => {
       state.pregnancy = Object.assign({ id: 'jB', ownerUid: window.LL.auth.currentUser.uid, stage: 'expecting', dueDate: born + 2 * day,
-        lmp: born - 278 * day, bornBabyId: 'bB', birthAt: born, createdAt: born - 250 * day }, seed);
+        lmp: born - 278 * day, bornBabyId: 'bB', birthAt: born, createdAt: began }, seed);
       persist();
-    }, SEED, T0 - 40 * DAY, DAY);
+    }, SEED, born, began, DAY);
     ok('(her whole record reached the server, and her last pregnancy ended in a birth)', !!(await until(async () => canon(flat(await rec())) === canon(SEED), 15000)));
     await sleep(1500); // let the cache settle on disk
     await A.close();
     const B = await openPhone({ ctx, hold: 'server', index });
-    if (!(await B.evaluate(() => !!window.LL.auth.currentUser))) await signIn(B, who);
+    // A relaunch: she is still signed in, once the phone has read that back. Signing in again is another boot.
+    if (!(await until(() => B.evaluate(() => !!window.LL.auth.currentUser), 8000))) await signIn(B, who);
     ok('(her phone relaunches)', await booted(B));
-    ok('(precondition: it shows its cached copy, and the server\'s answer is held)',
-      !!(await until(async () => canon(kgs(await onPhone(B))) === canon(kgs(SEED)), 12000)) && !!(await serverAnswerHeld(B)), { got: kgs(await onPhone(B)) });
+    const shown = await until(async () => canon(kgs(await onPhone(B))) === canon(kgs(SEED)), 12000);
+    const held = shown && await serverAnswerHeld(B);
+    // Every check below reads this phone in this state: without it they would grade something else, so stop.
+    if (!ok('(precondition: it shows its cached copy, and the server\'s answer is held)', !!shown && !!held,
+      { got: kgs(await onPhone(B)), phone: await phoneState(B) })) { await ctx.close(); return; }
     const due = new Date(T0 + 200 * DAY).toISOString().slice(0, 10);
     const first = await B.evaluate((d) => window.__startExpecting(d), due);
-    const still = await B.evaluate(() => (state.pregnancy || {}).id);
+    const still = await which(B);
     ok('6.1 starting a new pregnancy waits, "' + LOADING + '", and her pregnancy is the one she had',
-      /^refused/.test(first) && first.indexOf(LOADING) >= 0 && still === 'jB', { first, still });
+      /^refused/.test(first) && first.indexOf(LOADING) >= 0 && !!still && still.createdAt === began && still.bornBabyId === 'bB', { first, still });
     await release(B);
     await startedAfter(B);
     const then = /^refused/.test(first) ? await B.evaluate((d) => window.__startExpecting(d), due) : first;
     const made = await B.evaluate(() => window.__made || null);
     ok('(precondition: once it answers, she starts her new pregnancy, and it begins with none of the last one\'s health)',
-      then === 'saved' && !!made && made.id !== 'jB' && !carried(made).length, { then, carried: made && carried(made) });
+      then === 'saved' && !!made && made.createdAt !== began && !made.bornBabyId && !carried(made).length,
+      { then, createdAt: made && made.createdAt, bornBabyId: made && made.bornBabyId, carried: made && carried(made) });
     await sleep(2500); // the server's answer, its fold, and anything the phone writes on it
     const phone = await B.evaluate(() => JSON.parse(JSON.stringify(state.pregnancy || {})));
     ok('6.2 her new pregnancy on her phone holds none of the last one\'s weights, readings, conditions or care team, and her mood notes come with her',
@@ -699,24 +718,27 @@ const FAULTS = `(() => {
   const closeBeforeLoad = async (label, who, index) => {
     console.log('\n' + label);
     const { uid, ctx, A, rec } = await familyOf(who, index);
-    await A.evaluate((seed, t0, day) => {
+    const began = T0 - 150 * DAY;
+    await A.evaluate((seed, t0, began, day) => {
       state.pregnancy = Object.assign({ id: 'jC', ownerUid: window.LL.auth.currentUser.uid, stage: 'expecting', dueDate: t0 + 120 * day,
-        lmp: t0 - 160 * day, journey: { saved: { 'first-kick': { at: t0 - 2 * day } } }, createdAt: t0 - 150 * day }, seed);
+        lmp: t0 - 160 * day, journey: { saved: { 'first-kick': { at: t0 - 2 * day } } }, createdAt: began }, seed);
       persist();
-    }, SEED, T0, DAY);
+    }, SEED, T0, began, DAY);
     ok('(her whole record reached the server)', !!(await until(async () => canon(flat(await rec())) === canon(SEED), 15000)));
     await ctx.close();
     const C = await openPhone({ hold: true, index });
     await signIn(C, who);
     ok('(her second phone boots, her own read slow)', await booted(C));
-    ok('(precondition: her pregnancy is on it, and none of her health yet)',
-      !!(await until(() => C.evaluate(() => !!(state.pregnancy && state.pregnancy.id === 'jC')), 15000)) && !(await C.evaluate(() => ((state.pregnancy || {}).moodLog || []).length)));
+    const arrived = await until(async () => { const w = await which(C); return !!w && w.createdAt === began; }, 15000);
+    const moodBefore = await C.evaluate(() => ((state.pregnancy || {}).moodLog || []).length);
+    if (!ok('(precondition: her pregnancy is on it, and none of her health yet)', !!arrived && !moodBefore,
+      { which: await which(C), moodBefore, phone: await phoneState(C) })) { await C.browserContext().close(); return; }
     const first = await C.evaluate(() => window.__closeKeep());
     await sleep(2500); // the close, its deletes and their echo
     const mood = (((await rec()).mood || {}).data || {}).moodLog || null;
-    const still = await C.evaluate(() => (state.pregnancy || {}).id);
+    const still = await which(C);
     ok('7.1 closing it waits, "' + LOADING + '", and her pregnancy and her mood notes on the server are as they were',
-      /^refused/.test(first) && first.indexOf(LOADING) >= 0 && still === 'jC' && canon(mood) === canon(SEED.moodLog), { first, still, mood });
+      /^refused/.test(first) && first.indexOf(LOADING) >= 0 && !!still && still.createdAt === began && canon(mood) === canon(SEED.moodLog), { first, still, mood });
     await release(C);
     await startedAfter(C);
     const then = /^refused/.test(first) ? await C.evaluate(() => window.__closeKeep()) : first;
