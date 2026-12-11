@@ -34,6 +34,10 @@ In `workers/pro-billing/`:
 
 The entitlement the worker writes (`active|status` with vocabulary `trialing|active|past_due|paused|
 canceled`) is **normalized to match the existing client**, so **`isPro()` and every gate are unchanged**.
+A cancelled plan (`cancelled`) keeps Pro until `ends_at`: it is written `status: active` with `active: true`
+and `until = ends_at` (what the Stripe worker gets from `cancel_at_period_end`), and `subscription_expired`
+turns it off. `status` never says "no Pro" while `active` says "Pro", so ops and the admin directory agree
+with the app. The client reads only `active` and `until`.
 At go-live, only:
 - Set `PRO_CFG.checkoutUrl` → the worker's `/checkout`, and `PRO_CFG.portalUrl` → `/portal`, in
   `app/index.html`; bump `app/sw.js` CACHE; push. The Pro sheet flips from "Register for Pro" to the
@@ -46,7 +50,7 @@ At go-live, only:
 
 1. Lemon Squeezy **test mode** (test store / test keys). 2. From the app, start the trial → complete
 the test checkout. 3. Confirm `households/{hid}.pro.active` flips **true** and a second device unlocks
-live. 4. Cancel from the customer portal → confirm it flips back. 5. Let the trial "convert" (LS test
+live. 4. Cancel from the customer portal → confirm Pro stays on until the paid period ends (`ends_at`), then flips off at `subscription_expired`. 5. Let the trial "convert" (LS test
 clock) → confirm `subscription_payment_success` keeps it active. Only then swap in live keys.
 
 ## How a dollar flows (unchanged from the Stripe design)
@@ -58,6 +62,13 @@ app "Start 7-day free trial" --POST /checkout {hid,email,plan}--> LS hosted chec
 ```
 One subscription covers the whole household. The worker is the ONLY writer of `.pro`
 (`firestore.rules` `proUnchanged()` rejects every client write), so no one can self-grant Pro.
+Lemon Squeezy retries a failed delivery, so an old event can arrive after a newer one. The worker keeps each
+event's own time (`updated_at`) in `pro.eventAt` and never lets an older event overwrite a newer one; a repeat of
+the same event leaves the same result, and a webhook for a household that does not exist is acknowledged, logged
+and writes nothing. Lemon Squeezy's time counts whole seconds, so two different events in the same second are
+applied in the order they arrive; an event with no readable time is applied as it arrives and the household keeps
+the time it had. The write is conditional on the household not having changed since it was read, and is read and
+decided again if it had; if it still cannot be written the webhook answers an error and Lemon Squeezy retries it.
 
 ## Until all of the above: nothing changes
 
