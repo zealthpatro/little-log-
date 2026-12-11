@@ -58,7 +58,11 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { 
   await sleep(500);
   s = await last();
   ok('the invite offer counts invite_offered', s && s.props && s.props.step === 'invite_offered' && s.props.stage === 'baby', s);
-  const offerLinks = await page.evaluate(() => Array.from(document.querySelectorAll('button')).map((b) => b.getAttribute('onclick') || '').filter((x) => /openFamily\('invite'/.test(x)));
+  /* A control's handler is its onclick, or for a setItem row (the sheet's offers since 2 Dec 2026) the
+     UI_ACTIONS entry its data-act names, read as source so the entry point it passes is what is graded. */
+  const offerLinks = await page.evaluate(() => Array.from(document.querySelectorAll('#sheet button, #sheet [data-act]'))
+    .map((b) => b.getAttribute('onclick') || ((b.getAttribute('data-act') && Object.prototype.hasOwnProperty.call(UI_ACTIONS, b.getAttribute('data-act'))) ? String(UI_ACTIONS[b.getAttribute('data-act')]) : ''))
+    .filter((x) => /openFamily\('invite'/.test(x)));
   ok('the offer sheet opens the invite FORM with entry point onboarding', offerLinks.length > 0 && offerLinks.every((x) => /'onboarding'/.test(x)), offerLinks);
   const n1 = (await steps()).length;
   ok('opening the offer counted the offer only, not an invite form as well',
