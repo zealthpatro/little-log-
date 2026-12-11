@@ -384,7 +384,7 @@ Build with the canonical name. If it does not fit, extend it here first.
 | Quick-log tap tile | `.action` | |
 | Round 44px topbar button | `.icon-btn` | |
 | Tab bar item | `.nav-btn` | |
-| Segmented control | `.seg` | `.unit-toggle` |
+| Segmented control | `.seg`, drawn by `segRow` | `.unit-toggle`, `.hm-seg` (the Log tab's Week and Month), `.gx-seg` (the growth chart's Boy and Girl) |
 | Icon, title, subtitle row | `.set-item` | 15 others, listed in the component audit |
 | A card that asks one thing of her | `.coach` | `.vx-setup`, `.home-prompt` |
 | Stat tile | `.stat-tile` in `.stat-tiles`, `.tiles-3` for a three-across row | `.since-card` |
@@ -445,8 +445,8 @@ moves those selectors to the action name in the same commit, or the gate goes bl
 And a migration that changes nothing a parent sees is recorded in `design/COMPONENT-LOG.md` as shipped
 without a widget stage; anything new a parent would see is rendered and approved first.
 
-**Built so far (6 December 2026): the alert pill, the set-item row, the ask card and the chip row.** `alertPill(props)`,
-`setItem(props)`, `askCard(props)`, `chipRow(chips, {wrap})` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
+**Built so far (6 December 2026): the alert pill, the set-item row, the ask card, the chip row and the segmented control.** `alertPill(props)`,
+`setItem(props)`, `askCard(props)`, `chipRow(chips, {wrap})`, `segRow(options, {full, cls, id, label})` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
 `uiTxt` (escaping), `uiTok` (colour tokens), `uiAct` (an action and its arguments) and `uiIco` (the icon
 box). Every alert pill is drawn by `alertPill`; every row the Settings and Data sheets write themselves
 by `setItem` (the two rows the teaching and guide modules add to Settings are still theirs). Copy that
@@ -469,6 +469,19 @@ value instead of inside a handler string. `tools/chip_check.js` holds it, and ra
 every rail to wrap. `chip-taps` taps them with a finger in the real sheets at 320px, and after every tap
 holds one rule: each rail shows every choice in its list, lights exactly what the draft holds, and fits
 the screen. A doctor id that is not a string or a number never enters the draft.
+`segRow` draws every `.seg` strip in the app: the 17 that were hand-written (Log and Album's tabs, the
+stage sheet, the sex control, the feed reminder's mode, dose alerts, news, Gentle reminders, guardians, the
+guess game and its two reveals, gentle mode's two, conditions, glucose timing and nausea) and `setItem`'s
+own On and Off, 18 call sites. A guardian's uid, which a member of the circle writes, now reaches
+`setGuardian` as a value; the push categories and condition keys, constants in code, moved with it so
+every strip is drawn one way. Three other looks of the job stay as they are: `.unit-toggle`, the Log tab's
+`.hm-seg` and the growth chart's `.gx-seg`. `tools/seg_check.js` holds it, with an exact ratchet at zero
+on hand-written `.seg` and `.seg-full` (however the class is built), and a rule written in the gate that
+every option's label matches the value it sends (On sends true, Boy sends M). `seg-taps` taps every
+button of every strip with a finger at 320px, and after each tap the strip shows its options in order and
+marks exactly what the state says. Gentle reminders' On asks the phone for permission, so that one call is
+recorded rather than made. A form whose strip only sets a field (the sex control, nausea's Yes and No) is
+never redrawn under her, and the sex control refuses a value outside its three.
 
 ---
 
