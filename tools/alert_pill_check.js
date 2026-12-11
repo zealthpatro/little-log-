@@ -55,10 +55,12 @@ const DEFAULT_TOKEN = 'line';
 // after it (onclick 276 -> 268; the dose, month and consent buttons carried ids that members write), 275
 // after askCard (the coach mark's Got it carried its tab), 270 after the Health sheets' chips moved onto
 // chipRow (a symptom, a doctor type, a visit reason, a doctor's id and a noticed tag's index), 264 after
-// the segmented controls moved onto segRow (a push category, a guardian's uid and a condition key, twice each).
+// the segmented controls moved onto segRow (a push category, a guardian's uid and a condition key, twice each),
+// 241 after the 27 hand-written buttons moved onto uiButton (the timer sheets, the entry editor and its delete
+// confirm, Recently deleted, the Together tile and the keepsake nudge; each carried an id or a caption).
 // A ratchet, not a target: it may fall and may not rise. Lower it when a migration takes more, never
 // raise it to make a run go green. Counted the same way every time, so it is comparable.
-const HANDLER_CEILING = 264;
+const HANDLER_CEILING = 241;
 // What each old inline handler passed, by position. A pass-through entry must hand on exactly these.
 const PASS_THROUGH = {
   logDose: 1, snoozeMedAlert: 2, dismissMedAlert: 2, openTemp: 0, openFeverSafetyNet: 0, openVisitSummary: 0,
@@ -85,12 +87,16 @@ const PASS_THROUGH = {
   // 2 Dec 2026 onboarding-calm: the last onboarding sheet's setItem rows, each the inline handler it replaced
   openBirthPoster: 0, exportVaccineSchedule: 0, exportAntenatalSchedule: 0,
   // the home server card (layer 2); serverCardGo re-checks its own action and argument
-  serverCardGo: 2
+  serverCardGo: 2,
+  // the buttons (uiButton): the timer sheets, the entry editor and delete confirm, Recently deleted, the Together tile
+  closeSheet: 0, openFeed: 0, openSleepCorrect: 2, openFeedCorrect: 2, openTimerControl: 2, saveFeedCorrect: 1,
+  saveSleepCorrect: 1, keepSleepRunning: 1, discardRunningFeed: 1, discardRunningNap: 1, saveEdit: 1, deleteEvent: 1,
+  confirmDeleteEvent: 1, recoverEvent: 1, restorePhoto: 1, restoreNote: 1, removeRelMoment: 1
 };
 // The entries that did more than one thing inline, or guarded a late-loading global; check 13 spells
 // out each step and its order.
 const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback',
-  'obInvite', 'obVaccines', 'obPregPlan', 'obAddBaby', 'obGuide', 'serverCardDismiss', 'pickStage'];
+  'obInvite', 'obVaccines', 'obPregPlan', 'obAddBaby', 'obGuide', 'serverCardDismiss', 'pickStage', 'openFeedCorrectFresh', 'stopSleepNow', 'stopFeedNow', 'makeKeepsake', 'openRelCapture'];
 // Every handler a UI_ACTIONS entry may reach. Each is stubbed as a recorder.
 const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render', 'openTemp', 'openFeverSafetyNet',
   'openVisitSummary', 'openMemoryCard', 'dismissTip', 'openPosterOffer', 'dismissPosterOffer', 'ackChild',
@@ -101,7 +107,7 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo', 'retryGrowVideo',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
   'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime', 'medPickHours',
-  'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen', 'dismissCoach', 'pickSymptom', 'pickDocRole', 'pickVisitReason', 'pickVisitDoctor', 'toggleVisitNewDoctor', 'toggleObsChip', 'setLogTab', 'setAlbumTab', 'pickSex', 'setMedAlerts', 'setPushAllow', 'enablePush', 'disablePush', 'setGuardian', 'setMyGuess', 'revealSex', 'setGentle', 'setCondition', 'setGlucoseTiming', 'setNzFluids', 'setStageOverride', 'openStageSheet'];
+  'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen', 'dismissCoach', 'pickSymptom', 'pickDocRole', 'pickVisitReason', 'pickVisitDoctor', 'toggleVisitNewDoctor', 'toggleObsChip', 'setLogTab', 'setAlbumTab', 'pickSex', 'setMedAlerts', 'setPushAllow', 'enablePush', 'disablePush', 'setGuardian', 'setMyGuess', 'revealSex', 'setGentle', 'setCondition', 'setGlucoseTiming', 'setNzFluids', 'setStageOverride', 'openStageSheet', 'openSleepCorrect', 'openFeedCorrect', 'stopSleep', 'stopFeed', 'openFeed', 'openTimerControl', 'saveFeedCorrect', 'saveSleepCorrect', 'keepSleepRunning', 'discardRunningFeed', 'discardRunningNap', 'saveEdit', 'deleteEvent', 'confirmDeleteEvent', 'recoverEvent', 'restorePhoto', 'restoreNote', 'openRelCapture', 'removeRelMoment', 'makeMomentFromPhoto'];
 // Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.
 const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
@@ -146,14 +152,19 @@ function load(src) {
   };
   HANDLERS.forEach((h) => { ctx[h] = function () { calls.push([h, Array.from(arguments), ctx.healthTab]); }; });
   ctx.window = {};
+  ctx.photoSrc = function (id) { return 'src:' + id; };
   WINDOW_HANDLERS.forEach((h) => { ctx.window[h] = function () { calls.push(['window.' + h, Array.from(arguments), ctx.healthTab]); }; });
   vm.createContext(ctx);
   // The server card's id check reads LAYOUT_SLUG, which lives with the config core; take the real line.
   const slug = slice(src, 'const LAYOUT_SLUG =', ';', 'LAYOUT_SLUG');
-  vm.runInContext(esc + '\n' + slug + '\n' + core + '\nthis.api = { UI_ACTIONS, alertPill, escapeHtml };', ctx);
+  // makeKeepsake reads a date through hNum (the real line, so a bent hNum is the app's problem) and a photo
+  // through photoSrc, which here answers 'src:' + the id it was given, so the id's trip is visible.
+  const hnum = slice(src, 'function hNum(v){', '\n', 'hNum');
+  vm.runInContext(esc + '\n' + slug + '\n' + hnum + '\n' + core + '\nthis.api = { UI_ACTIONS, alertPill, escapeHtml };', ctx);
   // The block defines serverCardGo itself, which would shadow its recorder; the registry is what is
   // tested here (tools/sdui_layout_check.js tests serverCardGo), so the recorders go back on top.
   HANDLERS.forEach((h) => { ctx[h] = function () { calls.push([h, Array.from(arguments), ctx.healthTab]); }; });
+  ctx.photoSrc = function (id) { return 'src:' + id; };
   return { api: ctx.api, calls, clicks, other, ctx };
 }
 
@@ -246,9 +257,9 @@ function callArgs(s, start) {
   }
   throw new Error('unterminated alertPill( call at line ' + lineOf(s, start));
 }
-// Every component call (alertPill, setItem, askCard, chipRow or segRow), or one component's. localStorage.setItem( is not one.
+// Every component call (alertPill, setItem, askCard, chipRow, segRow or uiButton), or one component's. localStorage.setItem( is not one.
 function calls(src, only) {
-  const out = []; const re = /(?<![\w$.])(alertPill|setItem|askCard|chipRow|segRow)\(/g; let m;
+  const out = []; const re = /(?<![\w$.])(alertPill|setItem|askCard|chipRow|segRow|uiButton)\(/g; let m;
   while ((m = re.exec(src))) {
     if (src.slice(Math.max(0, m.index - 9), m.index) === 'function ') continue;
     if (only && m[1] !== only) continue;
@@ -563,14 +574,14 @@ const CHECKS = [
       const got = L.calls.map((c) => [c[0], c[1]]);
       if (!same(got, [['openMemoryCard', [3, 'p1']], ['dismissTip', ['bday3']]])) wrong.push(`openMonthCard(3,'p1') made ${JSON.stringify(got)}`);
     }
-    const steps = (name, want) => {
+    const steps = (name, want, ...args) => {
       if (!own(L.api.UI_ACTIONS, name)) return;
       L.calls.length = 0;
-      L.api.UI_ACTIONS[name]();
+      L.api.UI_ACTIONS[name](...args);
       const got = L.calls.map((c) => [c[0], c[1]]);
-      // same() goes through JSON, which writes undefined as null; here the difference is the point.
-      const exact = (v) => JSON.stringify(v, (k, x) => (x === undefined ? '<undefined>' : x));
-      if (exact(got) !== exact(want)) wrong.push(`${name}() made ${exact(got)}, want ${exact(want)}`);
+      // same() goes through JSON, which writes undefined and NaN as null; here the difference is the point.
+      const exact = (v) => JSON.stringify(v, (k, x) => (x === undefined ? '<undefined>' : (typeof x === 'number' && x !== x ? '<NaN>' : x)));
+      if (exact(got) !== exact(want)) wrong.push(`${name}(${JSON.stringify(args).slice(1, -1)}) made ${exact(got)}, want ${exact(want)}`);
     };
     steps('openDen', [['closeSheet', []], ['goDen', []]]);
     // The stage sheet's buttons set the stage, then redraw the sheet, in that order, with the stage she tapped.
@@ -582,6 +593,25 @@ const CHECKS = [
       const got = L.calls.map((c) => [c[0], c[1]]);
       if (!same(got, [['setStageOverride', [v]], ['openStageSheet', []]])) wrong.push(`pickStage(${JSON.stringify(v)}) made ${JSON.stringify(got)}, want setStageOverride(${JSON.stringify(v)}) then openStageSheet()`);
     }
+    // The buttons' composites, each with a probe no handler could match by luck. The sheet closes first, then
+    // the stop or the correction opens: the old handlers were closeSheet();stopSleep(id) and so on.
+    const PID = 'id"btn';
+    steps('openFeedCorrectFresh', [['closeSheet', []], ['openFeedCorrect', [PID]]], PID);
+    steps('stopSleepNow', [['closeSheet', []], ['stopSleep', [PID]]], PID);
+    steps('stopFeedNow', [['closeSheet', []], ['stopFeed', [PID]]], PID);
+    // The old handlers took no argument: a stray one (a click's own, a bad data-args) never reaches them.
+    steps('closeSheet', [['closeSheet', []]], 'x', 1);
+    steps('openFeed', [['openFeed', []]], 'x', 1);
+    // The keepsake: close, then makeMomentFromPhoto(photoSrc(String(id)), String(caption), a number or null),
+    // as jArg and hNum made them. A number id and a null caption and a text date are the shapes a stored moment has.
+    const HOSTILE = '<img src=x onerror="a(1)">\'"&amp;\\ \u2028${x}';
+    steps('makeKeepsake', [['closeSheet', []], ['makeMomentFromPhoto', ['src:p1', HOSTILE, NOW]]], 'p1', HOSTILE, NOW);
+    steps('makeKeepsake', [['closeSheet', []], ['makeMomentFromPhoto', ['src:7', '', NOW]]], 7, null, String(NOW));
+    steps('makeKeepsake', [['closeSheet', []], ['makeMomentFromPhoto', ['src:p2', '', null]]], 'p2', undefined, null);
+    steps('makeKeepsake', [['closeSheet', []], ['makeMomentFromPhoto', ['src:p3', 'With Mum', null]]], 'p3', 'With Mum', 'soon');
+    // The Together tile's camera: relation and label are text, as jArg made them; the moment's id goes on as given.
+    steps('openRelCapture', [['openRelCapture', ['mum', 'O\'Neil "x"', PID]]], 'mum', 'O\'Neil "x"', PID);
+    steps('openRelCapture', [['openRelCapture', ['3', '', PID]]], 3, null, PID);
     steps('openFamily', [['window.openFamily', []]]);
     steps('openFeedback', [['window.openFeedback', []]]);
     // undefined, not null: openPro reads its first argument as truthy, and JSON could never carry it
@@ -641,10 +671,16 @@ const CHECKS = [
     calls(src).forEach(({ line, args }) => {
       const re = /\bact\s*:\s*/g; let m;
       while ((m = re.exec(args))) {
-        const lit = /^(['"])([A-Za-z_$][\w$]*)\1/.exec(args.slice(m.index + m[0].length));
-        if (!lit) { wrong.push(`line ${line}: an act that is not a quoted name`); continue; }
-        used[lit[2]] = 1;
-        if (!own(api.UI_ACTIONS, lit[2])) wrong.push(`line ${line}: act '${lit[2]}' is not in UI_ACTIONS`);
+        const rest = args.slice(m.index + m[0].length);
+        const lit = /^(['"])([A-Za-z_$][\w$]*)\1/.exec(rest);
+        // uiButton picks one of two actions by the kind of timer: act:isSleep?'a':'b'. Both names must be real.
+        const tern = lit ? null : /^[A-Za-z_$][\w$.]*\s*\?\s*(['"])([A-Za-z_$][\w$]*)\1\s*:\s*(['"])([A-Za-z_$][\w$]*)\3/.exec(rest);
+        const names = lit ? [lit[2]] : tern ? [tern[2], tern[4]] : [];
+        if (!names.length) { wrong.push(`line ${line}: an act that is not a quoted name`); continue; }
+        names.forEach((nm) => {
+          used[nm] = 1;
+          if (!own(api.UI_ACTIONS, nm)) wrong.push(`line ${line}: act '${nm}' is not in UI_ACTIONS`);
+        });
       }
     });
     /* A control can also name its action straight through uiAct('name', [args]), the helper alertPill and
@@ -805,6 +841,32 @@ const MUTATIONS = [
   ['a new oninput string interpolates a value', 18, swap('oninput="askType(this.value)"', 'oninput="askType(this.value,\'${b.id}\')"')],
   ['the dose pill passes its due raw again', 19, swap("act:'snoozeMedAlert', args:[m.id,dueArg]", "act:'snoozeMedAlert', args:[m.id,due]")],
   ['the finite guard is dropped', 19, swap('const dueArg = Number.isFinite(due) ? due : String(due);', 'const dueArg = due;')],
+  ['openFeedCorrectFresh opens the correction before it closes the sheet', 13, swap('openFeedCorrectFresh:(id)=>{ closeSheet(); openFeedCorrect(id); },', 'openFeedCorrectFresh:(id)=>{ openFeedCorrect(id); closeSheet(); },')],
+  ['stopSleepNow forgets to close the sheet', 13, swap('stopSleepNow:(id)=>{ closeSheet(); stopSleep(id); },', 'stopSleepNow:(id)=>{ stopSleep(id); },')],
+  ['stopFeedNow stops the sleep timer', 13, swap('stopFeedNow:(id)=>{ closeSheet(); stopFeed(id); },', 'stopFeedNow:(id)=>{ closeSheet(); stopSleep(id); },')],
+  ['closeSheet passes a stray argument on', 13, swap('closeSheet:()=>closeSheet(),', 'closeSheet:(a)=>closeSheet(a),')],
+  ['openFeed passes a stray argument on', 13, swap('openFeed:()=>openFeed(),', 'openFeed:(a)=>openFeed(a),')],
+  ['openTimerControl swaps its two arguments', 13, swap('openTimerControl:(type,id)=>openTimerControl(type,id),', 'openTimerControl:(type,id)=>openTimerControl(id,type),')],
+  ['openSleepCorrect drops the voluntary flag', 13, swap('openSleepCorrect:(id,vol)=>openSleepCorrect(id,vol),', 'openSleepCorrect:(id,vol)=>openSleepCorrect(id),')],
+  ['discardRunningNap discards the feed timer', 13, swap('discardRunningNap:(id)=>discardRunningNap(id),', 'discardRunningNap:(id)=>discardRunningFeed(id),')],
+  ['saveEdit wired to deleteEvent', 13, swap('saveEdit:(id)=>saveEdit(id),', 'saveEdit:(id)=>deleteEvent(id),')],
+  ['recoverEvent wired to restoreNote', 13, swap('recoverEvent:(id)=>recoverEvent(id),', 'recoverEvent:(id)=>restoreNote(id),')],
+  ['openRelCapture keeps a number as a number', 13, swap('openRelCapture(String(relation==null?\'\':relation),String(label==null?\'\':label),id)', 'openRelCapture(relation,String(label==null?\'\':label),id)')],
+  ['openRelCapture prints a missing label as null', 13, swap('openRelCapture(String(relation==null?\'\':relation),String(label==null?\'\':label),id)', 'openRelCapture(String(relation==null?\'\':relation),String(label),id)')],
+  ['makeKeepsake does not close the sheet', 13, swap('makeKeepsake:(photoId,caption,at)=>{ closeSheet(); const n', 'makeKeepsake:(photoId,caption,at)=>{ const n')],
+  ['makeKeepsake closes the sheet after the keepsake starts', 13, swap('{ closeSheet(); const n=hNum(at); makeMomentFromPhoto(photoSrc(String(photoId)), String(caption==null?\'\':caption), n===\'null\'?null:Number(n)); }', '{ const n=hNum(at); makeMomentFromPhoto(photoSrc(String(photoId)), String(caption==null?\'\':caption), n===\'null\'?null:Number(n)); closeSheet(); }')],
+  ['makeKeepsake changes the caption', 13, swap("String(caption==null?'':caption), n==='null'", "String(caption==null?'':caption).trim().slice(0,5), n==='null'")],
+  ['makeKeepsake prints a missing caption as null', 13, swap("String(caption==null?'':caption), n==='null'", "String(caption), n==='null'")],
+  ['makeKeepsake reads the date as text', 13, swap("n==='null'?null:Number(n)); }", "at); }")],
+  ['makeKeepsake turns no date into 0', 13, swap("n==='null'?null:Number(n)); }", 'Number(n)); }')],
+  ['makeKeepsake looks the photo up by a number', 13, swap('photoSrc(String(photoId))', 'photoSrc(Number(photoId))')],
+  ['a uiButton names an action the registry lacks', 15, swap("act:'saveEdit', args:[id]", "act:'saveEdits', args:[id]")],
+  ['a uiButton ternary names an action the registry lacks', 15, swap("act:isSleep?'stopSleepNow':'stopFeedNow'", "act:isSleep?'stopSleepNow':'stopFeedSoon'")],
+  ['a uiButton act is not a quoted name', 15, swap("act:'saveFeedCorrect', args:[babyId]", "act:ACT_X, args:[babyId]")],
+  ['a registry entry no uiButton uses', 15, swap('restoreNote:(id)=>restoreNote(id),', 'restoreNote:(id)=>restoreNote(id),\n  restoreNotes:(id)=>restoreNote(id),')],
+  ['a uiButton label passes esc output', 16, swap("uiButton({label:'Save changes'", "uiButton({label:esc('Save changes')")],
+  ['a uiButton arg passes jArg output', 16, swap("act:'removeRelMoment', args:[r.id]", "act:'removeRelMoment', args:[jArg(r.id)]")],
+  ['a uiButton builds an inline handler', 17, swap("return `<button type=\"button\" class=\"${p.kind==='ghost'?'btn-ghost':'btn-primary'}${p.danger?' btn-danger':''}\"", "return `<button type=\"button\" onclick=\"x()\" class=\"${p.kind==='ghost'?'btn-ghost':'btn-primary'}${p.danger?' btn-danger':''}\"")],
   ['a fourteenth call site', 20, swap("  al['preg-weeks'] += pregWeeksLeftAlert();", "  al['preg-weeks'] += pregWeeksLeftAlert();\n  al.child += alertPill({edge:'star', glyph:'🌱', title:'x', sub:'', acts:[{label:'Lovely', act:'ackChild'}]});")]
 ];
 

@@ -438,7 +438,8 @@ async function sectionB() {
     const saveWiring = () => page.evaluate(() => {
       const s = document.getElementById('sheet'); if (!s || !s.classList.contains('show')) return null;
       const b = Array.from(s.querySelectorAll('button')).find((x) => /Save this nap/.test(x.textContent || ''));
-      return b ? b.getAttribute('onclick') : null;
+      // the button is a data-act button: its action and its baby, as one string
+      return b ? (b.getAttribute('data-act') || '') + ' ' + (b.getAttribute('data-args') || '') + (b.getAttribute('onclick') ? ' ONCLICK:' + b.getAttribute('onclick') : '') : null;
     });
     const sfx = [];
     for (const q of ['?go=sleepfix&baby=b2&from=widget', '?go=sleepfix&baby=both&from=widget']) {
@@ -448,7 +449,7 @@ async function sectionB() {
       await closeHome();
     }
     ok('B12 sleepfix, Wren\'s nap running: "When did this nap end?" with Save wired to Wren, for baby=b2 and baby=both',
-      sfx.every((x) => x.sheet === 'When did this nap end?' && /saveSleepCorrect\(\s*'b2'\s*\)/.test(x.save || '')), sfx);
+      sfx.every((x) => x.sheet === 'When did this nap end?' && x.save === 'saveSleepCorrect ["b2"]'), sfx);
     await seed(TWINS);
     const sfn = await open('?go=sleepfix&baby=b2&from=widget');
     ok('B12 sleepfix with no nap running: the Sleep sheet for the link\'s baby', sfn.sheet === 'Sleep' && sfn.active === 'b2' && same(sfn.targets, ['b2']), sfn);
