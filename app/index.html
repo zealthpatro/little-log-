@@ -3707,6 +3707,11 @@ function _renderView(){
 // Total: a truthy non-string (a dose typed as a number, a unit saved by an older build) is escaped
 // rather than throwing on .replace. Every falsy value still comes back as '', exactly as before.
 function escapeHtml(s){ return (s?String(s):'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+/* The words an HTML string shows: tags dropped, then the entities escapeHtml and uiTxt write (and any numeric
+   one) turned back into characters. openSheet compares a new sheet's title with the open sheet's text this
+   way, so "Due date &amp; schedule" and a name with an apostrophe are the same title on every redraw. */
+const HTML_NAMED={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:'\u00a0'};
+function htmlText(s){ return String(s==null?'':s).replace(/<[^>]*>/g,'').replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi,(m,d,h,n)=>{ if(n) return Object.prototype.hasOwnProperty.call(HTML_NAMED,n.toLowerCase())?HTML_NAMED[n.toLowerCase()]:m; const c=d?+d:parseInt(h,16); return c>0&&c<=0x10FFFF?String.fromCodePoint(c):m; }); }
 
 /* WHAT ANOTHER PERSON WRITES STAYS DATA.
    Everyone in a circle can write ids, colours and photo bytes that are drawn on everyone else's
@@ -4167,6 +4172,19 @@ function uiButton(p){
   if(p.quiet) st.push('color:var(--ink-soft)');
   const ico=p.icon&&Object.prototype.hasOwnProperty.call(I,p.icon)?I[p.icon]+' ':'';
   return `<button type="button" class="${p.kind==='ghost'?'btn-ghost':'btn-primary'}${p.danger?' btn-danger':''}"${st.length?` style="${st.join(';')}"`:''}${uiAct(p.act,p.args)}>${ico}${uiTxt(p.label)}</button>`;
+}
+
+/* Sheet header: the title and the one line under it that open nearly every sheet (.sheet h2 and .sheet .sub
+   in design/DESIGN-SYSTEM.md). It reproduces the hand-written pair it replaced. Both are plain text, escaped
+   here: pass raw values ('&', a name as written), never escapeHtml output. The title is also what keeps a
+   redraw in place, what the back step returns to and what the info dot is found by; openSheet and the
+   teaching layer read it back as words (htmlText, normLabel), so escaping it changes none of that. A sheet
+   whose caller passes openSheet a key (a log's photo and its edit sheet) is known by that key instead,
+   and a keyed sheet never matches an unkeyed one.
+     title  the sheet's name
+     sub    optional: the line under it; null or undefined draws none, '' an empty line as before */
+function sheetHead(title,sub){
+  return `<h2>${uiTxt(title)}</h2>${sub==null?'':`<div class="sub">${uiTxt(sub)}</div>`}`;
 }
 
 /* PrivNote: one quiet line that says this is private, with the lock. Said where a parent is asked for
@@ -6150,7 +6168,7 @@ function quickFab(){
   return `<button class="qadd" onclick="openQuickLog()" aria-label="Quick log">${I.plus}</button>`;
 }
 function openMoreLogs(){
-  openSheet(`<h2>More logs</h2><div class="sub">The early-days logs, whenever you need them.</div><div class="actions">${actBtn('openFeed()','var(--feed-soft)','var(--feed)',I.feed,'Feed','Breast, bottle, solids')}${actBtn('openDiaper()','var(--diaper-soft)','var(--diaper)',I.diaper,'Nappy','Wet, dirty, both')}${actBtn('openPump()','var(--pump-soft)','var(--pump)',I.pump,'Pump','Expressed milk')}</div>`,'feed');
+  openSheet(`${sheetHead('More logs','The early-days logs, whenever you need them.')}<div class="actions">${actBtn('openFeed()','var(--feed-soft)','var(--feed)',I.feed,'Feed','Breast, bottle, solids')}${actBtn('openDiaper()','var(--diaper-soft)','var(--diaper)',I.diaper,'Nappy','Wet, dirty, both')}${actBtn('openPump()','var(--pump-soft)','var(--pump)',I.pump,'Pump','Expressed milk')}</div>`,'feed');
 }
 function nudge(ico,text){ return `<div class="nudge"><div class="nu-ico">${ico}</div><div class="nu-t">${text}</div></div>`; }
 function renderNudge(){
@@ -6259,7 +6277,7 @@ function openTimerControl(type, babyId){
      repeated here. It sits in the Started row forty pixels below, with its own day word, and a
      sheet whose job is to offer her a way out should open with the offer rather than read the
      timer back to her twice. */
-  const lead = (state.babies.length>1 && b && b.name) ? escapeHtml(b.name)+'’s timer, running ' : 'Running ';
+  const lead = (state.babies.length>1 && b && b.name) ? b.name+'’s timer, running ' : 'Running ';
   const ran = isSleep ? napRunFor(t) : feedRunFor(t);
   const acc = isSleep ? 'sleep' : 'feed';
   /* The picker opens at the LIVE timer, never at the logTimes draft. This sheet is a parent: "Stop
@@ -6268,8 +6286,7 @@ function openTimerControl(type, babyId){
      different from the one it is showing. See timeStrip. */
   const liveStart = isSleep ? `(runningNap('${hArg(babyId)}')||{}).start` : `(runningFeed('${hArg(babyId)}')||{}).start`;
   logTimes = { tstart: t.start };
-  openSheet(`<h2>${isSleep?'Nap timer':'Nursing timer'}</h2>
-    <div class="sub">${lead}${fmtDur(ran)}. You can move the start, stop it at the right time, or forget it.</div>
+  openSheet(`${sheetHead(isSleep?'Nap timer':'Nursing timer', lead+fmtDur(ran)+'. You can move the start, stop it at the right time, or forget it.')}
     ${timeStrip('tstart','Started', `setTimerStart('${hArg(type)}','${hArg(babyId)}',m);`, liveStart)}
     ${uiButton({label:'Stop now', tint:acc, act:isSleep?'stopSleepNow':'stopFeedNow', args:[babyId]})}
     ${uiButton({kind:'ghost', label:'Stop at a different time', act:isSleep?'openSleepCorrect':'openFeedCorrect', args:[babyId,1]})}
@@ -6764,6 +6781,7 @@ function themeModeLabel(){ var m=themeMode(); return m==='system'?'System':(m===
    SHEETS
    ============================================================ */
 var _sheetStack=[];
+var _sheetKey='';   // the open sheet's key, when its caller gave one (see openSheet)
 function _sheetAccent(s,accent){ s.style.setProperty('--accent', accent?`var(--${accent})`:'var(--feed)'); s.style.setProperty('--accent-soft', accent?`var(--${accent}-soft)`:'var(--feed-soft)');
   /* Ink follows the fill. Only sleep declares an --on-sleep (it is the one light accent dark enough
      that white wins); everything else falls through to --on-accent. */
@@ -6794,10 +6812,13 @@ var WWA={
   "mat.glucose":"Logging glucose keeps your readings in one place for you and your care team. They're part of your private health logs, and only the people you choose can see them.",
   "mat.bp":"Logging blood pressure keeps your home and clinic readings together for your care team. It's part of your private health logs, and you choose who can see that category."
 };
-function openSheet(html,accent){
-  const s=$('#sheet');
+function openSheet(html,accent,key){
+  const s=$('#sheet'); key=key?String(key):'';
   // Step navigation: if a DIFFERENT sheet is open, remember it so this one can go back to it.
-  // Same-title re-renders (toggling a unit, adding a row) replace in place, no phantom back step.
+  // Same-sheet re-renders (toggling a unit, adding a row) replace in place, no phantom back step.
+  // A sheet is known by its key when its caller passes one, else by its title. Two different sheets
+  // can share a title (a log's photo and that log's edit sheet both read "Grandma's visit"), and only
+  // a key tells them apart: keyed and unkeyed never match, so the photo keeps its back step.
   if(s.classList.contains('show')){
     // TEXT NODES ONLY. The teaching layer injects an info dot inside the h2, and counting its
     // label here would make every title compare unequal to the incoming one, which turns every
@@ -6805,14 +6826,16 @@ function openSheet(html,accent){
     var _h2=s.querySelector('h2'), curH='';
     if(_h2){ for(var _i=0;_i<_h2.childNodes.length;_i++){ var _n=_h2.childNodes[_i];
       if(_n.nodeType===3) curH+=_n.textContent; } curH=curH.trim(); }
-    var nm=html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/); var newH=nm?nm[1].replace(/<[^>]*>/g,'').trim():'';
-    if(curH && newH && curH===newH){ /* same sheet re-render (toggle/add/delete a row): replace in place */ }
+    var nm=html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/); var newH=nm?htmlText(nm[1]).trim():'';   // words, as the DOM reads them
+    var curId=_sheetKey?'k:'+_sheetKey:(curH?'t:'+curH:''), newId=key?'k:'+key:(newH?'t:'+newH:'');
+    if(curId && curId===newId){ /* same sheet re-render (toggle/add/delete a row): replace in place */ }
     else {
-      var anc=newH?_sheetStack.map(function(e){return e.title;}).lastIndexOf(newH):-1;
+      var anc=newId?_sheetStack.map(function(e){return e.id;}).lastIndexOf(newId):-1;
       if(anc>=0) _sheetStack.length=anc;   // re-opening an ancestor (save -> return to parent): pop to it, render fresh
-      else _sheetStack.push({html:s.innerHTML, accent:s.dataset.accent||'', title:curH});  // forward step
+      else _sheetStack.push({html:s.innerHTML, accent:s.dataset.accent||'', title:curH, key:_sheetKey, id:curId});  // forward step
     }
   }
+  _sheetKey=key;
   s.dataset.accent=accent||'';
   _sheetAccent(s,accent);
   var back=_sheetStack.length?'<button class="sheet-back" type="button" onclick="sheetBack()" aria-label="Back">‹</button>':'';
@@ -6824,7 +6847,7 @@ function openSheet(html,accent){
   $('#scrim').classList.add('show'); s.classList.add('show');
   refreshTickTargets();   // a sheet can hold a running timer, and the tick works off this list now
 }
-function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; refreshTickTargets(); }
+function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } _sheetKey=prev.key||''; s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; refreshTickTargets(); }
 /* The first-run step opened Feed or Sleep and she closed it without logging: carry the wizard on now (who she
    is, then the invite), rather than leaving it to pop up over whatever she logs next. A save also closes the
    sheet, but render() has already cleared the flag by the time this looks. */
@@ -6837,7 +6860,7 @@ function obSheetClosed(){
   if(!obAwaitFirstLog) return;
   setTimeout(()=>{ if(obAwaitFirstLog && !document.querySelector('#sheet.show')){ obAwaitFirstLog=false; obAfterFirstLog(); } },700);
 }
-function closeSheet(){ try{ obSheetClosed(); }catch(e){} var _no=__confirmNo; __confirmNo=null; if(_no) setTimeout(function(){ _no('dismiss'); },50); _sheetStack=[]; var s=document.getElementById('sheet'); if(s){ s.style.transition=''; s.style.transform=''; s.style.zIndex=''; } var sc=document.getElementById('scrim'); if(sc){ sc.classList.remove('show'); sc.style.zIndex=''; } if(s)s.classList.remove('show'); refreshTickTargets(); }
+function closeSheet(){ try{ obSheetClosed(); }catch(e){} var _no=__confirmNo; __confirmNo=null; if(_no) setTimeout(function(){ _no('dismiss'); },50); _sheetStack=[]; _sheetKey=''; var s=document.getElementById('sheet'); if(s){ s.style.transition=''; s.style.transform=''; s.style.zIndex=''; } var sc=document.getElementById('scrim'); if(sc){ sc.classList.remove('show'); sc.style.zIndex=''; } if(s)s.classList.remove('show'); refreshTickTargets(); }
 /* One calm confirm sheet, reused everywhere instead of the native window.confirm (which is jarring
    and off-brand). Stands alone (closes any trigger sheet first, so no stray back button). */
 var __confirmCb=null, __confirmNo=null;
@@ -7052,7 +7075,7 @@ function renderFeedSheet(){
       ${timeStrip('when','Time')}
       <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent))" onclick="saveSolids()">Log solids</button>`;
   }
-  openSheet(`<h2>Feed</h2><div class="sub">How are they feeding right now?</div>${feedPrivNote()}${body}`,'feed');
+  openSheet(`${sheetHead('Feed','How are they feeding right now?')}${feedPrivNote()}${body}`,'feed');
 }
 function startFeedTimer(){
   const targets=targetsResolved();
@@ -7100,14 +7123,13 @@ function openFeedRunning(babyId){
   const ran=feedRunFor(t);
   /* "Both side" was ungrammatical on a third of the sides the feed sheet offers, and openFeed
      carries the last side forward, so a mother who nurses on both got it on every single feed. */
-  const which = t.side ? (t.side==='both' ? 'Both sides, started' : escapeHtml(capWord(t.side))+' side, started') : 'Started';
+  const which = t.side ? (t.side==='both' ? 'Both sides, started' : capWord(t.side)+' side, started') : 'Started';
   /* A timer this old is not a feed any more, so the primary says what it will actually do: ask.
      Promising "log it" and then opening a question would be the same small lie the tile used to
      tell. .csub is only styled inside a stat card, so in a sheet it lands at 16px full ink and
      shouts over the line saying what is running; sized here for this sheet only. */
   const stale = ran > FEED_MAX_MS;
-  openSheet(`<h2>A feed is running</h2>
-    <div class="sub">${which} ${fmtClock(t.start)}, ${fmtDur(ran)} so far.</div>
+  openSheet(`${sheetHead('A feed is running', which+' '+fmtClock(t.start)+', '+fmtDur(ran)+' so far.')}
     ${stale
       ? uiButton({label:'Stop the timer and say when it ended', act:'openFeedCorrectFresh', args:[babyId]})
       : uiButton({label:'Stop the timer and log it', act:'stopFeedNow', args:[babyId]})}
@@ -7136,7 +7158,7 @@ function openFeedCorrect(babyId, voluntary){
      by its title, so a name in there would take the "what is this?" dot away from twins. One baby
      keeps the exact wording she had: naming an only child tells her nothing she does not know. */
   const nm = (state.babies.length>1 && b && b.name) ? escapeHtml(b.name) : '';
-  openSheet(`<h2>When did this feed end?</h2>
+  openSheet(`${sheetHead('When did this feed end?')}
     ${/* "started at 2:54 AM", with the preposition. The banner's terse "started 2:54 AM" is a label
           and reads fine as one, but lifted into a full sentence it loses its footing. And nothing
           has been logged yet on this route, so "we will log that instead" pointed at a record that
@@ -7185,7 +7207,7 @@ function openPastFeed(){
   // Chips pick a length, the stepper fine-tunes it, and nothing is logged until the one clear
   // button is tapped (a brushed chip used to commit instantly).
   if(!(feedDraft.pastMins>0)) feedDraft.pastMins=15;
-  openSheet(`<h2>Past feed</h2><div class="sub">When did it happen, and how long?</div>
+  openSheet(`${sheetHead('Past feed','When did it happen, and how long?')}
     ${targetChips('openPastFeed')}
     <div class="field"><label>Side</label><div class="unit-toggle">
       <button class="${feedDraft.side==='left'?'on':''}" onclick="feedDraft.side='left';openPastFeed()">Left</button>
@@ -7398,14 +7420,20 @@ async function maybeDelPhoto(pid){
 }
 async function removeEventPhoto(id){
   const e=state.events.find(x=>x.id===id); if(!e)return;
-  const pid=e.photoId; delete e.photoId; persist(); await maybeDelPhoto(pid); openEdit(id);
+  const pid=e.photoId; delete e.photoId; persist();
+  // The photo's own sheet, if this edit was opened from it, still shows the photo just removed: drop it,
+  // so back never lands on a picture that is gone with buttons that no longer do anything. Both happen
+  // before the photo store is touched, so no tap can reach a stale back step while it works.
+  _sheetStack=_sheetStack.filter(function(x){ return x.id!=='k:photo:'+id; });
+  openEdit(id);
+  await maybeDelPhoto(pid);
 }
 
 /* ---------- SLEEP ---------- */
 function openSleep(){ initTargets(); renderSleepSheet(); }
 function renderSleepSheet(){
   initLogWhen();
-  openSheet(`<h2>Sleep</h2><div class="sub">Is the nap happening now, or did it already finish?</div>
+  openSheet(`${sheetHead('Sleep','Is the nap happening now, or did it already finish?')}
     ${targetChips('renderSleepSheet')}
     <div class="opt-grid">
       <div class="opt" onclick="startSleep()"><span style="color:var(--sleep)">${I.sleep}</span><span>Start a nap now</span><span class="osub">Live timer from now</span></div>
@@ -7416,7 +7444,7 @@ function renderSleepSheet(){
 function startSleep(){ const targets=targetsResolved(); targets.forEach(bid=>{ timersFor(bid).sleep={start:now()}; }); persist(); closeSheet(); go('home'); toast(targets.length>1?'Sleep timers started · sweet dreams':'Sleep timer started · sweet dreams');  obFirstLogDone(); }
 function openSleepOngoing(){
   logTimes={ when: now()-1800000, end: now() }; // default: fell asleep 30 min ago
-  openSheet(`<h2>Already napping</h2><div class="sub">When did they fall asleep? We'll keep a live timer running until they wake.</div>
+  openSheet(`${sheetHead('Already napping','When did they fall asleep? We\'ll keep a live timer running until they wake.')}
     ${targetChips('openSleepOngoing')}
     ${timeStrip('when','Fell asleep')}
     <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="startSleepFrom()">Start ongoing nap</button>`,'sleep');
@@ -7458,7 +7486,7 @@ function openSleepCorrect(babyId, voluntary){
   const ran=napRunFor(t);
   logTimes={ end: voluntary ? now() : Math.min(now(), t.start + Math.min(ran, 3600000)) };
   const nm=b?escapeHtml(b.name):'They';
-  openSheet(`<h2>When did this nap end?</h2>
+  openSheet(`${sheetHead('When did this nap end?')}
     ${/* No "on" before dayLabel: it returns "Today" and "Yesterday" as well as a date, and "on
           Today" reads badly while lowercasing gives "tuesday, aug 18". A comma carries both. */''}
     ${/* See openFeedCorrect: the preposition, and "we will log the nap up to then" because on this
@@ -7501,7 +7529,7 @@ function discardRunningNap(babyId){
 }
 function openPastSleep(fresh){
   if(fresh){ logTimes={ when: now()-3600000, end: now() }; }
-  openSheet(`<h2>Finished nap</h2><div class="sub">When did they fall asleep and wake up?</div>
+  openSheet(`${sheetHead('Finished nap','When did they fall asleep and wake up?')}
     ${targetChips('openPastSleep')}
     ${timeStrip('when','Fell asleep')}
     ${timeStrip('end','Woke up')}
@@ -7558,7 +7586,7 @@ function inNappyColourWindow(id){ const b=(state.babies||[]).find(x=>x.id===id);
 function nappyColourWindow(ids){ return ((ids&&ids.length)?ids:targetsResolved()).some(inNappyColourWindow); }
 function renderDiaperSheet(){
   const t=(kind,icon,color,label,sub)=>`<div class="opt" onclick="saveDiaper('${hArg(kind)}')"><span style="color:var(--${color})">${icon}</span><span>${label}</span>${sub?`<span class="osub">${sub}</span>`:''}</div>`;
-  openSheet(`<h2>Nappy</h2><div class="sub">Tap to log. Change the time below if it wasn't just now.</div>
+  openSheet(`${sheetHead('Nappy','Tap to log. Change the time below if it wasn\'t just now.')}
     ${targetChips('renderDiaperSheet')}
     <div class="opt-grid">
       ${t('wet',I.drop,'sleep','Wet')}
@@ -7737,7 +7765,7 @@ function openPump(){
 }
 function renderPumpSheet(){
   const d=pumpDraft;
-  openSheet(`<h2>Pump</h2><div class="sub">Log expressed milk.</div>
+  openSheet(`${sheetHead('Pump','Log expressed milk.')}
     ${targetChips('renderPumpSheet')}
     <div class="field"><label>Amount</label>
       <div class="stepper">
@@ -7905,11 +7933,11 @@ function openEdit(id){
     ? (e.type==='sleep' ? timeStrip('edit','Fell asleep')+timeStrip('editEnd','Woke up') : timeStrip('edit','When'))
     : '';
   const edNote=e.editedBy?`<div class="csub" style="margin:-4px 0 8px">edited by ${escapeHtml(loggerName(e.editedBy)||'someone')} · ${dayLabel(e.editedAt||e.time)}</div>`:'';
-  openSheet(`<h2>${escapeHtml(eventTitle(e))}</h2><div class="sub">${dayLabel(e.time)} at ${fmtClock(e.time)}${e.imported?' · brought in from another app':((e.authorId&&loggerName(e.authorId))?' · logged by '+escapeHtml(loggerName(e.authorId)):'')}</div>${edNote}
+  openSheet(`${sheetHead(eventTitle(e), dayLabel(e.time)+' at '+fmtClock(e.time)+(e.imported?' · brought in from another app':((e.authorId&&loggerName(e.authorId))?' · logged by '+loggerName(e.authorId):'')))}${edNote}
     ${whenRows}
     ${extra}
     ${canEd?`${uiButton({label:'Save changes', tint:m.c, act:'saveEdit', args:[id]})}
-    ${uiButton({kind:'ghost', danger:true, icon:'trash', label:'Delete entry', act:'deleteEvent', args:[id]})}`:`<div class="preg-disclaim">Only ${escapeHtml(loggerName(e.authorId)||'the person who logged this')} or an owner can change this entry. It stays on the record either way.</div>`}`,m.c);
+    ${uiButton({kind:'ghost', danger:true, icon:'trash', label:'Delete entry', act:'deleteEvent', args:[id]})}`:`<div class="preg-disclaim">Only ${escapeHtml(loggerName(e.authorId)||'the person who logged this')} or an owner can change this entry. It stays on the record either way.</div>`}`,m.c,'edit:'+id);
 }
 function saveEdit(id){
   const e=state.events.find(x=>x.id===id); if(!e)return;
@@ -7986,7 +8014,7 @@ function saveEdit(id){
 function deleteEvent(id){
   const e=state.events.find(x=>x.id===id); if(!e)return;
   if(!canEditEvent(e)){ toast('Only the logger or an owner can delete this'); return; }
-  openSheet(`<h2>Delete this entry?</h2><div class="sub">It moves to recently deleted, where you can bring it back for 30 days. The original logger and time stay on the record.</div>
+  openSheet(`${sheetHead('Delete this entry?','It moves to recently deleted, where you can bring it back for 30 days. The original logger and time stay on the record.')}
     ${uiButton({danger:true, label:'Delete entry', act:'confirmDeleteEvent', args:[id]})}
     ${uiButton({kind:'ghost', label:'Keep it', act:'closeSheet'})}`,'note');
 }
@@ -8045,7 +8073,7 @@ function openTrash(){
        ${ph.length?`<div class="sec-title">Photos</div>${phRows}`:''}
        ${nt.length?`<div class="sec-title">Your notes</div>${ntRows}`:''}`
     : '<div class="csub">Nothing here. Deleted entries, photos and notes land here, ready to bring back.</div>';
-  openSheet(`<h2>Recently deleted</h2><div class="sub">Anything here can be brought back with a tap. After 30 days, Cubby clears it for good.</div>${body}`,'note');
+  openSheet(`${sheetHead('Recently deleted','Anything here can be brought back with a tap. After 30 days, Cubby clears it for good.')}${body}`,'note');
 }
 /* The honest 30-day purge: there is no server cron, so on each load (after sync settles) anything
    soft-deleted more than 30 days ago is cleared for good — entries, photo references AND photo
@@ -8354,8 +8382,7 @@ function openFirstLogStep(){
   /* A bridge, not a quiz. "What just happened?" opened the instant the baby was saved, with nothing to say
      the save had worked, and a TestFlight parent (2 Dec 2026) liked the question but said it "came out of
      the blue". So the title closes the step she has just finished and the sub asks the question. */
-  const nm=escapeHtml(b.name||'your baby');
-  openSheet(`<h2>${b.name?nm:'Your baby'} is all set up</h2><div class="sub">What did ${nm} do last? Log it in two taps, and today starts here.</div>
+  openSheet(`${sheetHead((b.name||'Your baby')+' is all set up','What did '+(b.name||'your baby')+' do last? Log it in two taps, and today starts here.')}
     <div class="fl-tiles">
       <button type="button" class="fl-tile" onclick="obFirstLog('feed')"><span class="fl-ico" style="background:var(--feed-soft);color:var(--feed)">${I.bottle||I.feed}</span><b>Feed</b><span>Breast, bottle, solids</span></button>
       <button type="button" class="fl-tile" onclick="obFirstLog('sleep')"><span class="fl-ico" style="background:var(--sleep-soft);color:var(--sleep)">${I.moon||I.sleep}</span><b>Sleep</b><span>Asleep now, or a nap</span></button>
@@ -8491,7 +8518,7 @@ function openRelCapture(relation, label, pendingId){
 }
 function renderRelCapture(){
   const d=relDraft; if(!d) return;
-  openSheet(`<h2>A photo with ${escapeHtml(d.label)}</h2><div class="sub">A moment together, for the journey</div>
+  openSheet(`${sheetHead('A photo with '+(d.label==null?'':d.label),'A moment together, for the journey')}
     <input type="file" id="relPhoto" accept="image/*" style="display:none" onchange="loadRelPhoto(this)">
     ${d.photoData?`<div class="food-preview"><img src="${escapeHtml(d.photoData)}"><button class="rm" onclick="relDraft.photoData=null;renderRelCapture()">×</button></div>`:`<button class="btn-ghost" style="margin:0" onclick="document.getElementById('relPhoto').click()">${I.camera} Choose a photo</button>`}
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="saveRelMoment()">Save</button>`,'star');
@@ -8512,7 +8539,7 @@ async function saveRelMoment(){
 function openRelView(id){
   const b=activeBaby(); if(!b) return;
   const r=journeyRel(b.id).find(x=>x.id===id); if(!r||!r.photoId) return;
-  openSheet(`<h2>With ${escapeHtml(r.label)}</h2><div class="sub">${glDateLabel(r.at)}</div>
+  openSheet(`${sheetHead('With '+(r.label==null?'':r.label), glDateLabel(r.at))}
     <img class="card-prev" src="${photoSrc(r.photoId)}" alt="${escapeHtml(r.label)}">
     ${uiButton({label:'✨ Make a keepsake', tint:'star', act:'makeKeepsake', args:[r.photoId,'With '+(r.label==null?'':r.label),r.at]})}
     ${uiButton({kind:'ghost', mt:8, icon:'camera', label:'New photo together', act:'openRelCapture', args:[r.relation,r.label,r.id]})}
@@ -10523,7 +10550,7 @@ function openDeleteAccount(){
   const body=solo
     ? `You are the only one in this cubby, so everything here goes with you: the logs, the photos, the moments and your private records.<br><br>We keep it for 30 days in case you change your mind, then it is deleted for good.`
     : `Your account, your access, and your private health and pregnancy records are deleted.<br><br>What you logged stays with your family, still signed with your bear name.`;
-  openSheet(`<h2>Delete my account</h2><div class="sub">This is yours to do. Nobody else needs to agree.</div>
+  openSheet(`${sheetHead('Delete my account','This is yours to do. Nobody else needs to agree.')}
     <div style="font-size:14px;color:var(--ink-soft);font-weight:600;line-height:1.6;margin:4px 2px 14px">${body}</div>
     <button class="btn-primary" style="background:var(--danger);--accent-ink:var(--on-danger,var(--on-accent))" onclick="confirmDeleteAccount()">Delete my account</button>
     <button class="btn-ghost" onclick="openDataSheet()">Keep my account</button>
@@ -10618,7 +10645,7 @@ function shareCubby(){
   } else { window.prompt('Copy this note:',text); }
 }
 function confirmLogout(){
-  openSheet(`<h2>Log out?</h2><div class="sub">Your data stays safely synced. Sign back in anytime, with the same method you used, to pick up right where you left off.</div>
+  openSheet(`${sheetHead('Log out?','Your data stays safely synced. Sign back in anytime, with the same method you used, to pick up right where you left off.')}
     <button class="btn-primary" onclick="doLogout()">Log out</button>
     <button class="btn-ghost" onclick="closeSheet()">Cancel</button>`,'sleep');
 }
@@ -10687,7 +10714,7 @@ function openDeleteRequest(){
     </div>`).join('');
   const gs=householdGuardians();
   const solo=gs.length<2;
-  openSheet(`<h2>Delete data</h2><div class="sub">Pick exactly what should go. ${solo?'You are the only guardian, so this happens straight away and can\'t be undone.':'Both guardians must agree before anything is erased. Nothing happens until then.'}</div>
+  openSheet(`${sheetHead('Delete data','Pick exactly what should go. '+(solo?'You are the only guardian, so this happens straight away and can\'t be undone.':'Both guardians must agree before anything is erased. Nothing happens until then.'))}
     ${rows}
     <button class="btn-primary" style="background:var(--danger);--accent-ink:var(--on-danger,var(--on-accent));margin-top:12px" onclick="submitDeleteRequest()">${solo?'Delete selected now':'Ask to delete selected'}</button>
     <button class="btn-ghost" onclick="openDataSheet()">Back</button>
@@ -15329,7 +15356,7 @@ function openEditPregnancy(){
   if(!pregJourneyCanWrite())return;
   const p=state.pregnancy;
   const dv=p.dueDate?new Date(p.dueDate).toISOString().slice(0,10):'';
-  openSheet(`<h2>Due date &amp; schedule</h2><div class="sub">Update your dates or the antenatal schedule we suggest.</div>
+  openSheet(`${sheetHead('Due date & schedule','Update your dates or the antenatal schedule we suggest.')}
     <div class="field"><label>Due date (EDD)</label>${datePicker('epDue', dv, {empty:true})}${wwa('preg.edd')}</div>
     <div class="field"><label>Care schedule</label>${countryPickerHtml('epC', p.country)}${wwa('preg.country')}</div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="saveEditPregnancy()">Save</button>
@@ -19278,7 +19305,7 @@ async function saveJourneyMoment(){
 function openKeepsakeNudge(cap, photoId, date){
   const b=activeBaby()||{};
   const when=date?new Date(String(date)+'T08:00').getTime():null;
-  openSheet(`<h2>Saved 🤍</h2><div class="sub">Tucked into ${escapeHtml(b.name||'your baby')}’s scrapbook.</div>
+  openSheet(`${sheetHead('Saved 🤍','Tucked into '+(b.name||'your baby')+'’s scrapbook.')}
     <img class="card-prev" src="${photoSrc(photoId)}" alt="">
     ${uiButton({label:'✨ Make a keepsake of it', tint:'star', act:'makeKeepsake', args:[photoId,cap,when]})}
     ${uiButton({kind:'ghost', mt:8, label:'Done for now', act:'closeSheet'})}`,'star');
@@ -20020,7 +20047,7 @@ function openRoutinesEdit(){
     <div class="chip-row" style="flex-wrap:wrap;gap:8px">${sugg.slice(0,7).map((sg,i)=>
       `<div class="chip" onclick="addRitualSuggestion(${i})">${ritualType(sg.evType).ico} ${escapeHtml(sg.title)}</div>`).join('')}</div>
     <div class="csub" style="margin-top:6px">Tap to add one. You can change the time after.</div>`:'';
-  openSheet(`<h2>${escapeHtml(b.name)}'s day 🌿</h2><div class="sub">The feeds, naps, medicines and small moments you choose to keep. Nothing here is a must-do, and you can change any of it whenever you like.</div>
+  openSheet(`${sheetHead((b.name||'')+'\'s day 🌿','The feeds, naps, medicines and small moments you choose to keep. Nothing here is a must-do, and you can change any of it whenever you like.')}
     ${rows}
     <button class="rt-add" style="border-top:1px solid var(--line);margin-top:4px" onclick="openRoutineItem()">${I.plus} Add something</button>
     ${suggRow}
@@ -20883,7 +20910,7 @@ function openActivityPhoto(id){
     <img src="${photoSrc(e.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="makeMomentFromEvent('${hArg(id)}')">✨ Make a shareable moment</button>
     <button class="btn-ghost" onclick="shareEventPhoto('${hArg(id)}')">${shareVerb()} photo</button>
-    <button class="btn-ghost" onclick="openEdit('${hArg(id)}')">Edit this log</button>`,'star');
+    <button class="btn-ghost" onclick="openEdit('${hArg(id)}')">Edit this log</button>`,'star','photo:'+id);
 }
 function makeMomentFromEvent(id){
   const e=babyEvents().find(x=>x.id===id); if(!e||!e.photoId)return;
@@ -21129,7 +21156,7 @@ function openGrowVideo(){
   if(!_grow||_grow.key!==key){ if(_grow){ if(_grow.timer) clearInterval(_grow.timer); if(_grow.ctl.cancel) _grow.ctl.cancel(); } _grow={key,plan,result:null,making:null,failed:false,timer:0,ctl:{}}; }
   else if(_grow.failed) _grow.failed=false;   // opening it again is the retry
   const g=_grow, ready=!!g.result, reduce=growReduced(), n=plan.frames.length, at=reduce?n-1:0;
-  openSheet(`<h2>Watch ${name?escapeHtml(name):'them'} grow</h2>
+  openSheet(`${sheetHead('Watch '+(name||'them')+' grow')}
     <div class="gv-stage" id="gvStage" style="--gv-ms:${hNum(plan.frameMs)}ms">
       ${plan.frames.map((f,i)=>`<img class="gv-ph${i===at?' now':''}" src="${photoSrc(f.photoId)}" alt="">`).join('')}
       <div class="gv-bars">${plan.frames.map((f,i)=>`<span class="gv-bar${reduce||i<at?' done':(i===at?' now':'')}"><i></i></span>`).join('')}</div>

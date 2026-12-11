@@ -437,7 +437,7 @@ function pageSetup(tags) {
     kidMed: P('kidmed'), kidMedName: P('kidmedname'), kidDose: P('kiddose'), kidUnit: P('kidunit'),
     otherMed: P('othermed'), otherBaby: P('babyid'), otherName: P('babyname'),
     cAsk: P('cask'), cAskBy: P('caskby'), cAskLabel: P('casklabel'), cWait: P('cwait'), cWaitLabel: P('cwaitlabel'),
-    cReady: P('cready'), cDecl: P('cdecl'), cDeclLabel: P('cdecllabel'), rel: P('rel'),
+    cReady: P('cready'), cDecl: P('cdecl'), cDeclLabel: P('cdecllabel'), rel: P('rel'), side: P('side'),
     newId: P('newid'), newName: P('newname'), vxName: P('vxname'),
   };
   // go and render too: the vaccine pill's Open is go('health') then render(), and a real render would
@@ -622,6 +622,43 @@ function pageSetup(tags) {
   await illCase('a reading whose unit a member wrote', 39.4, V.illUnit, 'last temp 39.4°' + V.illUnit);
   await illCase('a reading whose temperature a member wrote', V.illTemp, 'F', 'last temp ' + V.illTemp + '°F');
   await page.evaluate(() => { healthTab = null; view = 'home'; go('home'); render(); });
+
+  /* 2g. A sheet's heading is drawn by sheetHead, which escapes the title and the line under it ONCE, and
+     openSheet and the teaching layer read that heading back as words. So a member's words that reach a
+     title or a sub line (a baby's name, a nursing side, a logger's bear label) must come out as text,
+     byte for byte as they were written (case aside where the sheet capitalises them), with no element
+     made inside the h2 or the .sub. The expected words are written here: the wording around the hostile
+     value is a table, and the hostile value is the probe's own. A heading that escaped twice would show
+     "&#39;" and one that did not escape would plant an element: both are red. */
+  console.log('\n2g. sheet headings, with words a member wrote in them');
+  const headOf = async (label, open) => {
+    const r = await visit(label, open, '#sheet');
+    const h = await page.evaluate(() => {
+      const sh = document.getElementById('sheet'), h2 = sh && sh.querySelector('h2'), sub = sh && sh.querySelector('.sub');
+      let t = ''; if (h2) h2.childNodes.forEach((n) => { if (n.nodeType === 3) t += n.textContent; });
+      return { h2: t.trim(), sub: sub ? sub.textContent : null,
+        made: sh ? sh.querySelectorAll('h2 *:not(.lg-i), .sub *').length : -1 };
+    });
+    ok('heading, ' + label + ': opens, nothing injected, nothing ran', !r.err && r.found.length === 0, r.err || r.found.slice(0, 6).join('\n         '));
+    ok('heading, ' + label + ': no element was made inside the title or the line under it', h.made === 0, h);
+    return h;
+  };
+  { const want = V.otherName + '’s timer, running ';
+    const h = await headOf('a nursing timer for a baby a member named', "var b=state.babies[1]; state.timers=state.timers||{}; state.timers[b.id]={feed:{start:Date.now()-600000,side:'L'}}; openTimerControl('feed', b.id);");
+    ok('heading, the nursing timer: the title is its own words', h.h2 === 'Nursing timer', h);
+    ok('heading, the nursing timer: the line opens with the hostile name as text, once escaped', typeof h.sub === 'string' && h.sub.startsWith(want), h); }
+  { const h = await headOf('a feed running, its side a member wrote', "openFeedRunning('b1');");
+    ok('heading, a feed is running: the title is its own words', h.h2 === 'A feed is running', h);
+    // capWord upper-cases the first letter of each word of a side, so the match is case-blind; the bytes are the probe's.
+    ok('heading, a feed is running: the line shows the hostile side as text, then " side, started"', typeof h.sub === 'string' && h.sub.toLowerCase().startsWith(V.side.toLowerCase() + ' side, started'), h); }
+  { const h = await headOf('an entry a member logged', "openEdit(state.events.find(function(e){return e.type==='feed';}).id);");
+    ok('heading, an entry: the line ends with who logged it, their bear label as text', typeof h.sub === 'string' && h.sub.endsWith(' · logged by ' + V.rel), h); }
+  { const h = await headOf('a baby\'s day, the baby named by a member', "state.activeBabyId=state.babies[1].id; openRoutinesEdit(); state.activeBabyId='b1';");
+    ok('heading, the baby\'s day: the title is the hostile name as text, then its day', h.h2 === V.otherName + '\'s day 🌿', h); }
+  { const h = await headOf('the first log step, the baby named by a member', "state.activeBabyId=state.babies[1].id; openFirstLogStep(); state.activeBabyId='b1';");
+    ok('heading, all set up: the title is the hostile name as text, then " is all set up"', h.h2 === V.otherName + ' is all set up', h);
+    ok('heading, all set up: the line names the baby as text, then "do last?"', typeof h.sub === 'string' && h.sub.startsWith('What did ' + V.otherName + ' do last? Log it in two taps'), h); }
+  await page.evaluate(() => { try { closeSheet(); } catch (e) {} });
 
   await stage('newborn');
   await checkPills('a newborn\'s first weeks', {

@@ -450,8 +450,8 @@ moves those selectors to the action name in the same commit, or the gate goes bl
 And a migration that changes nothing a parent sees is recorded in `design/COMPONENT-LOG.md` as shipped
 without a widget stage; anything new a parent would see is rendered and approved first.
 
-**Built so far (6 December 2026): the alert pill, the set-item row, the ask card, the chip row, the segmented control and the primary and ghost buttons.** `alertPill(props)`,
-`setItem(props)`, `askCard(props)`, `chipRow(chips, {wrap})`, `segRow(options, {full, cls, id, label})`, `uiButton(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
+**Built so far (6 December 2026): the alert pill, the set-item row, the ask card, the chip row, the segmented control, the primary and ghost buttons and the sheet header.** `alertPill(props)`,
+`setItem(props)`, `askCard(props)`, `chipRow(chips, {wrap})`, `segRow(options, {full, cls, id, label})`, `uiButton(props)`, `sheetHead(title, sub)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
 `uiTxt` (escaping), `uiTok` (colour tokens), `uiAct` (an action and its arguments) and `uiIco` (the icon
 box). Every alert pill is drawn by `alertPill`; every row the Settings and Data sheets write themselves
 by `setItem` (the two rows the teaching and guide modules add to Settings are still theirs). Copy that
@@ -497,6 +497,21 @@ Home line) and `inline` (the small ghost at a row's edge). The other hand-writte
 a time. `tools/btn_check.js` holds it, with exact ratchets on the hand-written `.btn-primary` and
 `.btn-ghost` left, and a table written in the gate of every call's label and the action it sends.
 `btn-taps` taps every one of the 27 with a finger at 320px, each as a round trip through the saved state.
+`sheetHead` draws a sheet's title and the line under it (`.sheet h2` and `.sheet .sub`), both escaped
+once, here. It starts with the sheets a parent opens most and the ones that cannot be undone: the log's
+own sheets, the keepsake sheets, Log out, Delete my account, Delete data, Due date & schedule and the
+routines sheet, 24 call sites. A sheet's title is more than words: it keeps a redraw in place, it is
+where the back step returns, and it is how the teaching layer finds the sheet's info dot. Both readers
+now read the title as words (`htmlText` in `openSheet`, `normLabel` in `app/teach-ui.js`), so an
+escaped apostrophe or ampersand is the same title as its plain spelling. Before, a name like O'Neil or
+the literal "Due date &amp; schedule" read differently to the two sides of that comparison. Two different sheets
+can share a title (a log's photo and that log's edit sheet), so `openSheet(html, accent, key)` takes an
+optional key: a keyed sheet is known by its key, an unkeyed one by its title, and the two never match.
+The photo passes `photo:<id>` and the edit sheet `edit:<id>`, so "Edit this log" keeps its way back. The other
+hand-written headers move a screen at a time. `tools/sheethead_check.js` holds it, with a table of every
+call's title and line, exact ratchets on the hand-written headers left, and the decoding by a table
+written in the gate; `sheet-head-taps` opens every one of the 24 at 320px and checks the words, the
+redraw and the dot, and walks the way back between a photo and its edit sheet, a photo removed included.
 
 ---
 
