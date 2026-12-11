@@ -57,7 +57,14 @@ const PER_FN = { timerBanners: 1, openTimerControl: 3, openFeedRunning: 3, openF
 // Hand-written class="btn-primary" and class="btn-ghost" outside uiButton, on the tree this landed on
 // (SW v435). They may only fall.
 const PRIMARY_CEILING = 139;
-const GHOST_CEILING = 174;
+const GHOST_CEILING = 156;   // 174 -> 156 on 2026-12-12, merging main: onboarding-calm drew 18 fewer ghosts; grow video's 2 are counted out by name below
+/* Named exceptions to check 11, each pinned to its function and its exact count, so one more button there is
+   still red. Watch them grow arrived from main (merged 12 Dec 2026) with three stateful buttons uiButton cannot
+   draw as it stands: an id the video maker toggles (gvShare, gvSave, gvRetry), disabled until the video is
+   made, hidden until it fails, and a second class (gv-act). Checks 1 and 3 hold uiButton to one tag, its own
+   attributes and exactly btn-primary/btn-ghost/btn-danger, so drawing these means a new uiButton API, not a
+   merge. Until then they are counted here by name rather than by a raised ceiling. */
+const HAND_KEPT = { openGrowVideo: { primary: 1, ghost: 2 } };
 // The onclicks the ten functions still hold, none of them on a .btn-primary or .btn-ghost: the edit sheet's
 // two pickers of what kind and the photo's remove x. They may only fall; every other function holds none.
 const ONCLICK_LEFT = { openEdit: 3 };
@@ -586,8 +593,15 @@ const CHECKS = [
 
   [`hand-written .btn-primary and .btn-ghost outside uiButton may only fall from today's exact numbers (primary ${PRIMARY_CEILING}, ghost ${GHOST_CEILING})`, (src) => {
     const f = DEF(src); const rest = withoutDef(src);
-    const p = countTok(rest, 'btn-primary'), g = countTok(rest, 'btn-ghost');
+    let p = countTok(rest, 'btn-primary'), g = countTok(rest, 'btn-ghost');
     const wrong = [];
+    Object.keys(HAND_KEPT).forEach((n) => {
+      const r = fnRange(src, n), k = HAND_KEPT[n];
+      if (!r) { wrong.push(`cannot find function ${n}( exactly once, so its kept buttons cannot be counted out`); return; }
+      const kp = countTok(r.text, 'btn-primary'), kg = countTok(r.text, 'btn-ghost');
+      if (kp !== k.primary || kg !== k.ghost) wrong.push(`${n} holds ${kp} hand-written .btn-primary and ${kg} .btn-ghost; it is kept at exactly ${k.primary} and ${k.ghost}`);
+      p -= kp; g -= kg;
+    });
     // The companions: the matcher finds the component's own one of each, and a button written in each shape.
     if (!f) wrong.push('cannot find function uiButton(, so nothing is excluded as the component\'s own');
     else if (countTok(f.text, 'btn-primary') !== 1 || countTok(f.text, 'btn-ghost') !== 1) wrong.push(`the matcher found ${countTok(f.text, 'btn-primary')} .btn-primary and ${countTok(f.text, 'btn-ghost')} .btn-ghost inside the component, want its own 1 and 1`);
@@ -712,6 +726,7 @@ const MUTATIONS = [
   ['a keepsake caption lost', 10, swap("act:'makeKeepsake', args:[photoId,cap,when]", "act:'makeKeepsake', args:[photoId,when]")],
   ['an extra prop on a call', 10, swap("label:'Done for now', act:'closeSheet'", "label:'Done for now', style:'color:red', act:'closeSheet'")],
   ['the nap\'s keep-running arm sends the feed', 10, swap("act:'openTimerControl', args:['sleep',babyId]", "act:'openTimerControl', args:['feed',babyId]")],
+  ['one more hand-written ghost inside the kept grow-video sheet', 11, swap('id="gvRetry"', 'id="gvRetry"></button><button class="btn-ghost"')],
   ['a hand-written primary added elsewhere', 11, afterHome("function extraBtn(){ return '<button class=\"btn-primary\">x</button>'; }")],
   ['a hand-written ghost added elsewhere', 11, afterHome("function extraBtn(){ return `<button class=\"btn-ghost\">x</button>`; }")],
   ['a hand-written button whose class is a ternary', 11, afterHome("function extraBtn(g){ return `<button class=\"${g?'btn-ghost':'btn-primary'}\">x</button>`; }")],
