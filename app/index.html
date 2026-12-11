@@ -12031,6 +12031,7 @@ function pregStep(f,delta){
    last-period alternatives (no top-level segmented control asking the same thing three ways). "We're
    trying" is a gentle escape for anyone who tapped expecting by mistake. */
 function openExpectingSetup(mode){
+  if(!pregSwapReady()) return;
   pregDraft.mode=mode||pregDraft.mode;
   const m=pregDraft.mode; // 'due' | 'weeks' | 'lmp'
   // Pronoun-neutral on purpose. This setup sheet runs during first-run BEFORE identity is collected
@@ -12200,6 +12201,7 @@ function openPlanningSetup(){
   // Reopened from the planning home (or the ?stage=planning deep link) once trying is already
   // set up: prefill her choices so Save updates in place instead of starting over.
   const ex=(state.pregnancy&&state.pregnancy.stage==='planning')?state.pregnancy:null;
+  if(!ex&&!pregSwapReady()) return;
   const exLmp=(ex&&ex.lmp)?new Date(ex.lmp).toISOString().slice(0,10):'';
   openSheet(`<h2>We're trying 🌱</h2><div class="sub">${ex?'Your details, whenever they change. Everything here is optional.':`Lovely. We'll keep it gentle: a little preparation${viewerIsCarrier()?', an estimated fertile window if you want it,':''} and zero pressure.`}</div>
     ${viewerIsCarrier()?`<div class="field"><label>First day of your last period (optional)</label>${datePicker('plLmp',exLmp,{max:now(),empty:true})}${wwa('preg.lmp')}</div>
@@ -12231,6 +12233,7 @@ function savePlanning(){
     persist(); closeSheet(); render();
     return;
   }
+  if(!pregSwapReady()) return;
   const _priorMood=(state.pregnancy&&state.pregnancy.moodLog&&state.pregnancy.moodLog.length)?state.pregnancy.moodLog.slice():keptMoodLog();
   state.pregnancy={ id:uid(), ownerUid:myUid(), stage:'planning', dueDate:null, lmp:lmpMs, cycleLen:cyc,
     periods:lmpMs?[lmpMs]:[], tryingSince:since,
@@ -12921,6 +12924,18 @@ function pregHealthWaitLine(){
   return navigator.onLine===false?'You can add to your health records once you’re back online.':'Loading your health records…';
 }
 function pregHealthLoaded(){ if(pregHealthReady()) return true; toast(pregHealthWaitLine()); return false; }
+/* STARTING, REPLACING OR CLOSING HER PREGNANCY WAITS FOR THE SAME ANSWER. Her health is kept by her, not by
+   the pregnancy, and the server's answer is folded in whole. A pregnancy started before it lands was handed
+   the last one's weights, readings, conditions and care team by that answer, with nothing ever written to
+   clear them; one closed before it was archived without her mood notes, which the close then deleted. So
+   every door that replaces or ends state.pregnancy waits here: the expecting and trying setups and the close
+   sheet, and the acts behind them for a sheet already open. Reopening the trying setup, a positive test and
+   the birth keep the same pregnancy and its health, so none of them waits. */
+function pregSwapReady(){
+  if(pregHealthReady()) return true;
+  toast(navigator.onLine===false?'You can do this once you’re back online.':'Loading your health records…');
+  return false;
+}
 function pregHealthCanWrite(){
   if(pregHealthIsOwner()) return pregHealthLoaded();
   const n=carrierFirstName();
@@ -12945,6 +12960,7 @@ function removeVisitQ(id){ if(!pregJourneyCanWrite())return; const p=state.pregn
 function addVisitQ(){ const el=$('#vqNew'); const v=(el&&el.value.trim())||''; if(!v)return; if(!pregJourneyCanWrite())return; state.pregnancy.visitQs=state.pregnancy.visitQs||[]; state.pregnancy.visitQs.push({id:uid(),text:v,done:false}); persist(); render(); }
 function resetVisitQsDone(){ if(!pregJourneyCanWrite())return; const p=state.pregnancy; (p.visitQs||[]).forEach(q=>q.done=false); persist(); render(); }
 function savePregnancy(){
+  if(!pregSwapReady()) return;
   const sel=(($('#pgCountry')||{}).value)||detectCountry();
   const cc=pregCountryKey(sel);
   let dueDate, lmp=null;
@@ -15199,6 +15215,7 @@ function confirmEndPregnancy(){
   // opening it and refusing afterwards showed bereavement framing to a caregiver about a pregnancy
   // that is fine. The buttons are hidden for non-owners now; this stops a stale render reaching it.
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
+  if(!pregSwapReady()) return;
   if(p.stage==='planning'){
     /* "your planning checklist and notes" undersold this button by a mile: it also deletes every
        period start date and every observation she has kept, sometimes a year of them, and the
@@ -15268,6 +15285,7 @@ function endPregnancy(keep){
   // Owner-only: this was a cosmetic gap (any member viewing the pregnancy could trigger it and wipe
   // their local state while the cloud delete silently no-op'd, leaving them confused).
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
+  if(!pregSwapReady()){ closeSheet(); return; }
   widgetWipe('endPregnancy');   // the press-and-hold menu and the widget empty before anything else happens
   // Capture who was sharing this journey BEFORE pregClear() wipes the sharing state. They are the
   // people whose home was showing the cheerful week hero; each must land on the calm holding screen,
