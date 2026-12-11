@@ -1,6 +1,6 @@
 /* Cubby service worker.
    Bump CACHE on every deploy so old assets are cleared. */
-const CACHE = 'little-log-v433';
+const CACHE = 'little-log-v467';
 const ASSETS = [
   '/app/',
   '/app/index.html',
@@ -121,7 +121,8 @@ self.addEventListener('push', (e) => {
 });
 
 /* What a "Log it" tap says back, every word in one place (widgets will generate this block from
-   docs/widgets/widget-copy.json). The lock screen names no medicine and no person (founder decision C6),
+   docs/widgets/widget-copy.json). This reply names no medicine and no person (founder decision C6;
+   the reminder itself may, by the founder's 7 Dec 2026 decision on parent-set medicine reminders),
    and the words claim only what the server said: "Dose logged" when it wrote one, never for an
    `already` or a reply it cannot read. That is the bug this block replaced: any 200 read as a save, so
    from 2026-10-26 every on-schedule tap said "Dose logged" over nothing written
