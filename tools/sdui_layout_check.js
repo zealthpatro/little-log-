@@ -570,7 +570,7 @@ const MUTATIONS = [
   ['the card never takes the place, so a second card shows beside it', 8, swap("    waits('server', w.server);\n", '')],
   ['the card shows during loss holding', 9, swap("if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';", '')],
   ['Not now stops holding', 9, swap("if(hasSeen('card_'+c.id)) return '';", '')],
-  ['the card title is printed raw', 9, swap('<div class="cm-t">${uiTxt(c.title)}</div>', '<div class="cm-t">${c.title}</div>')],
+  ['the card title is printed raw (askCard, which serverCard draws through)', 9, swap('<div class="cm-t">${uiTxt(p.title)}</div>', '<div class="cm-t">${p.title}</div>')],
   ['the card ignores its dates', 9, swap("if((c.from && today<c.from) || (c.until && today>c.until)) return '';", '')],
   ['the card skips the ask budget', 9, swap("  if(window.CubbyTeach && !window.CubbyTeach.askMark('server:'+c.id)) return '';\n", '')],
   ['the card spends the mark before it knows it can show', 9, (s) => {

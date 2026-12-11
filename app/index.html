@@ -2594,6 +2594,8 @@ const I = {
   video:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5Z"/></svg>',
   upload:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>',
   download:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 19h16"/></svg>',
+  // the install card's own arrow into a tray (askCard); download is a different drawing
+  addHome:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M8 11l4 4 4-4"/><path d="M5 20h14"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>',
   bell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
   scale:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a2 2 0 0 1 1.9 1.4H19a2 2 0 0 1 2 2.2l-1 11A2 2 0 0 1 18 20H6a2 2 0 0 1-2-1.8l-1-11A2 2 0 0 1 5 4.4h5.1A2 2 0 0 1 12 3Z"/><path d="M12 7v3l2 2"/></svg>',
@@ -3952,6 +3954,9 @@ const UI_ACTIONS={
   openDeleteRequest:()=>openDeleteRequest(),
   openGuardians:()=>openGuardians(),
   openDeleteAccount:()=>openDeleteAccount(),
+  // The ask cards (askCard): the first-open coach marks and the install card say Got it or Not now.
+  dismissCoach:(tab)=>dismissCoach(tab),
+  dismissTip:(key)=>dismissTip(key),
   // Watch them grow (the Memories card and its sheet)
   openGrowVideo:()=>openGrowVideo(),
   shareGrowVideo:()=>shareGrowVideo(),
@@ -4035,6 +4040,25 @@ function setItem(p){
     </div>`;
 }
 
+/* AskCard: Cubby asks her one thing (.coach in design/DESIGN-SYSTEM.md §4). An icon box, a title, one
+   sentence, at most one action under it, and a chip at the right to say not now. The first-open coach
+   marks, the install card and the team's card from config (serverCard) all draw it, so a card looks the
+   same whoever asks. It decides nothing: whether it may show, the ask budget, seen marks and tracking all
+   stay with the caller. It reproduces the three hand-written cards it replaced.
+     tint          the icon box's colour token. icon, glyph, ink and small work as in alertPill
+     title, body   plain text, escaped here. Pass raw values: '&', never '&amp;'.
+     btn           optional {label, act, args, compact}: one .btn-primary under the sentence, act a
+                   UI_ACTIONS name. compact:true is the 44px button the install card has
+     close         {label, act, args}: the chip, Not now or Got it. Every call site passes one; a card
+                   without it draws no chip rather than one that does nothing. */
+function askCard(p){
+  const b=p.btn, x=p.close;
+  return `<div class="coach">${uiIco('cm-ico',p,uiTok(p.tint))}
+    <div class="cm-body"><div class="cm-t">${uiTxt(p.title)}</div><div class="cm-s">${uiTxt(p.body)}</div>${b?`
+    <button class="btn-primary" style="margin-top:9px${b.compact?';padding:8px 14px':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`:''}</div>${x?`
+    <button class="cm-x"${uiAct(x.act,x.args)}>${uiTxt(x.label)}</button>`:''}</div>`;
+}
+
 /* PrivNote: one quiet line that says this is private, with the lock. Said where a parent is asked for
    something personal (the baby's details, how she feeds), once, and not on every sheet: a TestFlight
    parent (2 Dec 2026) had "privacy concerns at two stages: baby details, breastfeeding details" and
@@ -4053,8 +4077,8 @@ function feedPrivNote(){
    config/app (layoutFor('homeCard')), drawn in the feed anchor, which homeOrder keeps after the
    alerts. Off unless config names one. It never shows during loss holding or after a pregnancy loss,
    because an offer is the wrong thing to meet there, and "Not now" is remembered per person (the seen
-   map is per uid), so one parent waving it away does not take it from the other. It is the existing
-   .coach card, so it looks like every other card that asks something of her. */
+   map is per uid), so one parent waving it away does not take it from the other. It is an askCard, so
+   it looks like every other card that asks something of her. */
 function serverCard(){
   const c=layoutFor('homeCard'); if(!c) return '';
   // iPhone 1.0: no config card in the iPhone app while IPHONE_CONFIG_CARD is false. Showing one there needs a release and a review.
@@ -4067,10 +4091,9 @@ function serverCard(){
   // Last, so a card that could not show anyway never spends the session's one mark.
   if(window.CubbyTeach && !window.CubbyTeach.askMark('server:'+c.id)) return '';
   if(!SERVER_CARD_SHOWN[c.id]){ SERVER_CARD_SHOWN[c.id]=1; serverCardTrack('shown',c.action); }   // once a visit, not once a render
-  return `<div class="coach"><div class="cm-ico" style="background:var(--${c.tint}-soft);color:var(--${c.tint})">${I[c.icon]}</div>
-    <div class="cm-body"><div class="cm-t">${uiTxt(c.title)}</div><div class="cm-s">${uiTxt(c.body)}</div>
-    <button class="btn-primary" style="margin-top:9px"${uiAct('serverCardGo',c.arg===undefined?[c.action]:[c.action,c.arg])}>${uiTxt(c.button)}</button></div>
-    <button class="cm-x"${uiAct('serverCardDismiss',[c.id])}>Not now</button></div>`;
+  return askCard({tint:c.tint, icon:c.icon, title:c.title, body:c.body,
+    btn:{label:c.button, act:'serverCardGo', args:c.arg===undefined?[c.action]:[c.action,c.arg]},
+    close:{label:'Not now', act:'serverCardDismiss', args:[c.id]}});
 }
 /* home_card.prompted (.telemetry/tracking-plan.yaml, first-party, through cubbyTrack and its allowlist):
    shown, tapped, dismissed, and which action the card offered. No card id: there is one card at a time,
@@ -5122,11 +5145,10 @@ function renderHome(){
      for the doctor on the morning of a second fever. */
   if(!homeHidden('install') && typeof canShowInstall==='function' && canShowInstall() && !hasSeen('tip_install')
      && !(window.CubbyTeach && !window.CubbyTeach.askMark('firstopen:install'))){
-    al.install += `<div class="coach"><div class="cm-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M8 11l4 4 4-4"/><path d="M5 20h14"/></svg></div>
-      <div class="cm-body"><div class="cm-t">Use Cubby like an app</div><div class="cm-s">Add it to your home screen for one-tap, full-screen, offline access. No app store.</div>
-      <button class="btn-primary" style="margin-top:9px;padding:8px 14px;font-size:13px" onclick="addToHomeScreen('homeInstallMsg')">Add to home screen</button>
-      <div id="homeInstallMsg" class="cm-s" style="display:none;margin-top:6px"></div></div>
-      <button class="cm-x" onclick="dismissTip('install')">Not now</button></div>`;
+    al.install += askCard({tint:'feed', icon:'addHome', title:'Use Cubby like an app',
+      body:'Add it to your home screen for one-tap, full-screen, offline access. No app store.',
+      btn:{label:'Add to home screen', act:'addToHomeScreen', compact:true},
+      close:{label:'Not now', act:'dismissTip', args:['install']}});
   }
 
   // today summary
@@ -5528,9 +5550,7 @@ function shareVerb(){ return (navigator.share||window.cubbyNativeSaveFile)?'Shar
 function coachMark(tab,title,text){
   if(hasSeen(tab)) return '';
   if(window.CubbyTeach && !window.CubbyTeach.askMark('firstopen:'+tab)) return '';
-  return `<div class="coach"><div class="cm-ico">${I.star}</div>
-    <div class="cm-body"><div class="cm-t">${title}</div><div class="cm-s">${text}</div></div>
-    <button class="cm-x" onclick="dismissCoach('${hArg(tab)}')">Got it</button></div>`;
+  return askCard({tint:'feed', icon:'star', title, body:text, close:{label:'Got it', act:'dismissCoach', args:[tab]}});
 }
 function dismissCoach(tab){ markSeen(tab); render(); }
 function tipLine(key,text){

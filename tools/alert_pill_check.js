@@ -17,8 +17,9 @@
  *   - the dispatcher runs own UI_ACTIONS entries only, synchronously, with an array of plain values,
  *     and each entry does exactly what the inline handler it replaced did (written out below, not read
  *     from the code it checks)
- *   - the registry is shared: setItem rows (tools/set_item_check.js holds the row itself) act through the
- *     same UI_ACTIONS, so the registry checks below read every component's calls, not only alertPill's
+ *   - the registry is shared: setItem rows (tools/set_item_check.js) and askCard cards (tools/ask_card_check.js)
+ *     act through the same UI_ACTIONS, so the registry checks below read every component's calls, not only
+ *     alertPill's
  *   - in the whole of app/index.html: no hand-written pill, no act a call names that the registry lacks,
  *     no dead entry, no escapeHtml passed in, no element with both data-act and an inline handler, and
  *     exactly the thirteen call sites this migration made
@@ -50,10 +51,11 @@ const EXPECTED_CALLS = 13;
 const DEFAULT_TOKEN = 'line';
 // Hand-written inline handlers in app/index.html (on[a-z]+="...", so onclick, oninput, onchange and
 // onkeydown alike) whose text interpolates a value with ${...}. 284 before the AlertPill migration, 276
-// after it (onclick 276 -> 268; the dose, month and consent buttons carried ids that members write).
+// after it (onclick 276 -> 268; the dose, month and consent buttons carried ids that members write), 275
+// after askCard (the coach mark's Got it carried its tab).
 // A ratchet, not a target: it may fall and may not rise. Lower it when a migration takes more, never
 // raise it to make a run go green. Counted the same way every time, so it is comparable.
-const HANDLER_CEILING = 276;
+const HANDLER_CEILING = 275;
 // What each old inline handler passed, by position. A pass-through entry must hand on exactly these.
 const PASS_THROUGH = {
   logDose: 1, snoozeMedAlert: 2, dismissMedAlert: 2, openTemp: 0, openFeverSafetyNet: 0, openVisitSummary: 0,
@@ -68,6 +70,8 @@ const PASS_THROUGH = {
   openAppearance: 0, addToHomeScreen: 1, openBabySheet: 0, openPregArchive: 0, openBabyProfile: 0, shareCubby: 0,
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
   confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
+  // the ask cards (askCard): the coach mark's Got it and the install card's Not now
+  dismissCoach: 1, dismissTip: 1,
   // Watch them grow: new controls, no inline handler before them; each passes nothing on, like the rows above
   openGrowVideo: 0, shareGrowVideo: 0, saveGrowVideo: 0, retryGrowVideo: 0,
   // 2 Dec 2026 onboarding-calm: the last onboarding sheet's setItem rows, each the inline handler it replaced
@@ -89,7 +93,7 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo', 'retryGrowVideo',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
   'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime', 'medPickHours',
-  'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen'];
+  'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen', 'dismissCoach'];
 // Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.
 const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
@@ -234,9 +238,9 @@ function callArgs(s, start) {
   }
   throw new Error('unterminated alertPill( call at line ' + lineOf(s, start));
 }
-// Every component call (alertPill or setItem), or one component's. localStorage.setItem( is not one.
+// Every component call (alertPill, setItem or askCard), or one component's. localStorage.setItem( is not one.
 function calls(src, only) {
-  const out = []; const re = /(?<![\w$.])(alertPill|setItem)\(/g; let m;
+  const out = []; const re = /(?<![\w$.])(alertPill|setItem|askCard)\(/g; let m;
   while ((m = re.exec(src))) {
     if (src.slice(Math.max(0, m.index - 9), m.index) === 'function ') continue;
     if (only && m[1] !== only) continue;
@@ -752,7 +756,7 @@ const MUTATIONS = [
   ['openMonthCard dismisses before it opens', 13, swap("{ openMemoryCard(month,photoId); dismissTip('bday'+month); }", "{ dismissTip('bday'+month); openMemoryCard(month,photoId); }")],
   ['snooze drops its due', 13, swap('snoozeMedAlert:(id,due)=>snoozeMedAlert(id,due),', 'snoozeMedAlert:(id,due)=>snoozeMedAlert(id),')],
   ['the card dismissal loses its slug check', 13, swap("serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ const c=layoutFor('homeCard');", "serverCardDismiss:(id)=>{ if(true){ const c=layoutFor('homeCard');")],
-  ['the server card names an action the registry lacks', 15, swap("uiAct('serverCardDismiss',[c.id])", "uiAct('serverCardHide',[c.id])")],
+  ['the server card names an action the registry lacks', 15, swap("act:'serverCardDismiss'", "act:'serverCardHide'")],
   ['openFeedback loses its guard for a late-loading global', 13, swap('openFeedback:()=>{ window.openFeedback&&window.openFeedback(); },', 'openFeedback:()=>{ window.openFeedback(); },')],
   ['openFamily loses its guard for a late-loading global', 13, swap('openFamily:()=>{ window.openFamily&&window.openFamily(); },', 'openFamily:()=>{ window.openFamily(); },')],
   ['openPro gets null where the inline handler passed undefined', 13, swap("openProSettings:()=>openPro(undefined,undefined,'settings'),", "openProSettings:()=>openPro(null,null,'settings'),")],
