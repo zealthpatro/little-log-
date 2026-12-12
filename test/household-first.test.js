@@ -147,7 +147,7 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
       const c = { now: 0, reload: 0, serverGets: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
       const cx = { console: { warn() {} }, Promise, accessLostShown: false, lostPremise: null, hhRef: ref,
         auth: { currentUser: { uid: 'olive' } }, sameAccount: () => true, pointerSettled: () => ptr,
-        showAccessLostNow() { c.now++; }, location: { reload() { c.reload++; } },
+        putUpAccessLost() { c.now++; }, location: { reload() { c.reload++; } },
         db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve({ metadata: { hasPendingWrites: o.pending } }) }) }) } };
       vm.createContext(cx); vm.runInContext(SAL || '', cx);
       if (SAL) cx.showAccessLost();

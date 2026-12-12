@@ -3441,21 +3441,21 @@
   function showAccessLost() {
     if (accessLostShown || lostPremise) return;
     var u = auth.currentUser, ref = hhRef;
-    if (!u || !ref) return showAccessLostNow();
+    if (!u || !ref) return putUpAccessLost();
     lostPremise = db.collection('users').doc(u.uid).get({ source: 'cache' })
       .then(function (s) { return s.metadata.hasPendingWrites; }, function () { return false; })
       .then(function (pending) {
-        if (!pending) return showAccessLostNow();
+        if (!pending) return putUpAccessLost();
         return pointerSettled(u).then(function () {
           if (!sameAccount(u) || ref !== hhRef || accessLostShown) return;
           return ref.get({ source: 'server' }).then(function () { location.reload(); },
-            function (e) { if (e && e.code === 'permission-denied' && ref === hhRef) showAccessLostNow(); });
+            function (e) { if (e && e.code === 'permission-denied' && ref === hhRef) putUpAccessLost(); });
         });
       })
       .catch(function (e) { console.warn('access check', e && e.code); })
       .then(function () { lostPremise = null; });
   }
-  function showAccessLostNow() {
+  function putUpAccessLost() {
     if (accessLostShown) return;
     // Deleting your own account also drops you from members, which fires this same snapshot. Telling
     // someone "you're no longer in this family" mid-deletion would be both alarming and wrong, so the
