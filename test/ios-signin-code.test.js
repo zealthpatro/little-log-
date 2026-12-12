@@ -183,6 +183,7 @@ const SCENES = {
   'newtwo@example.test': { uid: 'IOSNEWTWO' },
   'newmoved@example.test': { uid: 'IOSNEWMOVED' },
   'newslow@example.test': { uid: 'IOSNEWSLOW' },
+  'newslowin@example.test': { uid: 'IOSNEWSLOWIN' },
   'gone@example.test': { ref: REFS.gone, state: 'undeliverable', uid: 'IOSGONE', cachedAfterFirst: true },
   'arrived@example.test': { ref: REFS.arrived, state: 'delivered', uid: 'IOSARRIVED' },
   /* Its third ask (45 s) is answered 400 ms late, so "after that ask came back" is a gap a check can see. */
@@ -369,7 +370,7 @@ const sentAt = {};                         // when the stood-in sender answered 
     ['IOSNEWMID', 'newmid@example.test'], ['IOSNEWREC', 'newrec@example.test'],
     ['IOSNEWRECON', 'newrecon@example.test'], ['IOSNEWNEXT', 'newnext@example.test'],
     ['IOSNEWHELD', 'newheld@example.test'], ['IOSNEWEDIT', 'newedit@example.test'],
-    ['IOSNEWSTUCK', 'newstuck@example.test'], ['IOSNEWTWO', 'newtwo@example.test'], ['IOSNEWMOVED', 'newmoved@example.test'], ['IOSNEWSLOW', 'newslow@example.test']]) {
+    ['IOSNEWSTUCK', 'newstuck@example.test'], ['IOSNEWTWO', 'newtwo@example.test'], ['IOSNEWMOVED', 'newmoved@example.test'], ['IOSNEWSLOW', 'newslow@example.test'], ['IOSNEWSLOWIN', 'newslowin@example.test']]) {
     const r = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
       body: JSON.stringify({ localId: uid, email: email, emailVerified: true }) });
@@ -678,7 +679,7 @@ const sentAt = {};                         // when the stood-in sender answered 
   const recordEvents = (p) => p.evaluate(() => { try { return (JSON.parse(localStorage.getItem('little-log-v1') || '{}').events || []).map((e) => e.id); } catch (e) { return ['unreadable']; } });
   /* hold: indexes of entries whose write is held for the page's life (never handed to the SDK), the way an
      app closed before the SDK took them leaves them. */
-  const startWithEntries = async (email, offline, n, hold) => {
+  const startWithEntries = async (email, offline, n, hold, before) => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: require(path.join(ROOT, 'tools', 'gate_downloads.js')).downloadBehavior() });
     const seed = await ctx.newPage(); await asInstalledIPhone(seed);
     await seed.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
@@ -698,6 +699,7 @@ const sentAt = {};                         // when the stood-in sender answered 
       const proto = window.firebase.firestore.DocumentReference.prototype, orig = proto.set;
       proto.set = function () { if (held.some((id) => this.path.endsWith('/events/' + id))) return new Promise(() => {}); return orig.apply(this, arguments); };
     }, hold.map((i) => ids[i]));
+    if (before) await before(p);
     await tapSheet(p, 'Start a new Cubby');
     return { ctx, p, perrs, ids };
   };
@@ -807,6 +809,22 @@ const sentAt = {};                         // when the stood-in sender answered 
       F.prototype.runTransaction = function () { return Promise.reject(Object.assign(new Error('unavailable'), { code: 'unavailable' })); };
     }, 1);
   });
+  /* Her writes held, not refused: the write stream waits (backoff, or a join queued behind a large photo) while
+     the watch stream stays live, so the server's answers to her reads still reach her. */
+  const holdWrites = async (p) => {
+    const h = { on: true, held: [] };
+    await p.setRequestInterception(true);
+    p.on('request', (r) => { if (h.on && /\/Write\/channel/.test(r.url())) h.held.push(r); else r.continue().catch(() => {}); });
+    h.release = () => { h.on = false; h.held.splice(0).forEach((r) => r.continue().catch(() => {})); };
+    return h;
+  };
+  // Whether "You're no longer in this family" was ever put up on this page or any it reloads into, however briefly.
+  const watchLost = async (p) => {
+    const w = { seen: false };
+    await p.exposeFunction('__sawLost', () => { w.seen = true; });
+    await p.evaluateOnNewDocument(() => { new MutationObserver(() => { if (document.getElementById('ll-access-lost')) window.__sawLost(); }).observe(document, { childList: true, subtree: true }); });
+    return w;
+  };
   /* (i) Her new family landed, its one entry did not, and every finish since has failed 'unavailable', so the
      marker stays. Then, offline, she logs a feed and the app closes. Opened again with no way to the server,
      her family must open from the phone: the unsent feed is not her pointer. */
@@ -853,8 +871,8 @@ const sentAt = {};                         // when the stood-in sender answered 
     await ctx.close();
   }
   /* (ii) Two tabs of one phone. The first starts her new family with no connection, so its writes wait on that
-     tab's queue. A second tab opened meanwhile must open her family within PENDING_WAIT_MS, and must not tell
-     her she is no longer in it; and once the first tab's writes land, still must not. */
+     tab's queue. A second tab opened meanwhile waits for her pointer, not for the first tab's other writes, and
+     never tells her she is no longer in the family; once the first tab's writes land, it opens her family. */
   {
     const uid = 'IOSNEWTWO';
     const { ctx, p, perrs } = await startWithEntries('newtwo@example.test', true, 1);
@@ -863,47 +881,59 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('two tabs: (staged) the first tab\'s family is on its way, nothing on the server', !!(marker && marker.kind === 'born' && !marker.acked) && (await hidOf(uid)) === null, { marker, hid: await hidOf(uid) });
     const b = await ctx.newPage(); await asInstalledIPhone(b);
     const perrsB = []; b.on('pageerror', (e) => perrsB.push(e.message));
-    const t0 = Date.now();
+    const lostB = await watchLost(b);
     await b.goto(URL_, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    const opened = await waitFor(() => b.evaluate(() => !!(window.LL && LL.hhBooted)), { timeout: 22000 });
-    const took = Date.now() - t0;
-    ok('two tabs: the second tab opens her family', opened.ok && (await b.evaluate(() => LL.householdId)) === marker.hid, { took, hid: await b.evaluate(() => window.LL && LL.householdId) });
-    await sleep(3000);
-    ok('two tabs: and does not tell her she is no longer in it', !(await lostUp(b)));
+    await sleep(17000);
+    ok('two tabs: while her pointer is on its way, the second tab opens nothing from it', !(await b.evaluate(() => !!(window.LL && LL.hhBooted))) && !lostB.seen, { booted: await b.evaluate(() => window.LL && LL.hhBooted), lost: lostB.seen });
     await p.setOfflineMode(false);
     const landed = await waitFor(() => hidOf(uid), { timeout: NET });
-    await sleep(4000);
-    ok('two tabs: then the first tab\'s family lands', landed.ok && (await hidOf(uid)) === marker.hid, await hidOf(uid));
-    ok('two tabs: and neither tab tells her she is no longer in it', !(await lostUp(b)) && !(await lostUp(p)));
+    const opened = await waitFor(() => b.evaluate((h) => !!(window.LL && LL.hhBooted) && LL.householdId === h, marker.hid), { timeout: NET });
+    await sleep(3000);
+    ok('two tabs: once the first tab\'s family lands, the second opens it', landed.ok && opened.ok, { hid: await hidOf(uid), b: await b.evaluate(() => window.LL && LL.householdId) });
+    ok('two tabs: and neither tab tells her she is no longer in it', !lostB.seen && !(await lostUp(p)));
+    ok('two tabs: one household, her pointer names it', (await ownedBy(uid)) === 1 && (await hidOf(uid)) === marker.hid, { owned: await ownedBy(uid) });
     ok('two tabs: no page errors', perrs.length === 0 && perrsB.length === 0, { perrs, perrsB });
     await ctx.close();
   }
   /* (iv) Her new family never left the phone (closed before any acknowledgement). She opens the app where her
-     writes cannot reach the server for longer than boot waits for her pointer: it opens her family from the
-     phone, and once her writes land, the family is live and the marker settled with no second launch. */
-  {
-    const uid = 'IOSNEWSLOW';
+     writes are held for longer than round 4 waited (15 s) while her reads are answered. Opening the family from
+     the phone then let the server's refusal of a family it did not have yet read as her removal, and that
+     cleared her pointer behind the batch. Boot waits for her pointer instead, however long. */
+  const slowCase = async (uid, tag, start) => {
+    const { ctx, marker, p2, perrs2, lost, hold } = await start();
+    await sleep(17000);
+    ok(tag + ': (staged) her family is on its way and nothing of it is on the server', !!(marker && !marker.acked) && (await hidOf(uid)) === null && hold.held.length > 0, { marker, hid: await hidOf(uid), held: hold.held.length });
+    ok(tag + ': while her writes wait, she is never told she is no longer in it', !lost.seen);
+    hold.release();
+    const landed = await waitFor(async () => (await hidOf(uid)) === marker.hid, { timeout: NET });
+    const live = await waitFor(() => p2.evaluate((h) => !!(window.LL && LL.hhBooted && LL.live) && LL.householdId === h, marker.hid), { timeout: NET });
+    await sleep(3000);
+    ok(tag + ': once they land, her family is open and live', live.ok, await p2.evaluate(() => window.LL && { hid: LL.householdId, live: LL.live }));
+    ok(tag + ': her pointer on the server names it', landed.ok && (await hidOf(uid)) === marker.hid, await hidOf(uid));
+    ok(tag + ': one household', (await ownedBy(uid)) === 1, await ownedBy(uid));
+    ok(tag + ': and she was never told she is no longer in it', !lost.seen);
+    ok(tag + ': the marker is settled', (await waitFor(async () => { const m = await pendingOf(p2, uid); return m === null || !!(m && m.acked); }, { timeout: NET })).ok, await pendingOf(p2, uid));
+    ok(tag + ': no page errors', perrs2.length === 0, perrs2);
+    await ctx.close();
+  };
+  await slowCase('IOSNEWSLOW', 'slow writes, opened again', async () => {
     const { ctx, p } = await startWithEntries('newslow@example.test', true, 1);
     await sleep(2500);
-    const marker = await pendingOf(p, uid);
+    const marker = await pendingOf(p, 'IOSNEWSLOW');
     await p.close();
     const p2 = await ctx.newPage(); await asInstalledIPhone(p2);
     const perrs2 = []; p2.on('pageerror', (e) => perrs2.push(e.message));
-    let holdWrites = true;
-    await p2.setRequestInterception(true);
-    p2.on('request', (r) => (holdWrites && /\/Write\/channel/.test(r.url()) ? r.abort('internetdisconnected') : r.continue()));
+    const lost = await watchLost(p2), hold = await holdWrites(p2);
     await p2.goto(URL_, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    const opened = await waitFor(() => p2.evaluate((h) => !!(window.LL && LL.hhBooted) && LL.householdId === h, marker && marker.hid), { timeout: 25000 });
-    ok('slow writes: (staged) her family is on its way and nothing of it is on the server', !!(marker && !marker.acked) && (await hidOf(uid)) === null, { marker, hid: await hidOf(uid) });
-    ok('slow writes: boot stops waiting for her pointer and opens her family from the phone', opened.ok, await p2.evaluate(() => window.LL && LL.householdId));
-    holdWrites = false;
-    const landed = await waitFor(() => hidOf(uid), { timeout: NET });
-    const live = await waitFor(() => p2.evaluate(() => !!(window.LL && LL.live)), { timeout: NET });
-    ok('slow writes: once her writes land, her family is live', landed.ok && live.ok, { hid: await hidOf(uid), live: live.ok });
-    ok('slow writes: and the marker is settled without another launch', (await waitFor(async () => { const m = await pendingOf(p2, uid); return m === null || !!(m && m.acked); }, { timeout: NET })).ok, await pendingOf(p2, uid));
-    ok('slow writes: no page errors', perrs2.length === 0, perrs2);
-    await ctx.close();
-  }
+    return { ctx, marker, p2, perrs2, lost, hold };
+  });
+  /* (c) The same, without closing: "Start a new Cubby" with her writes held for longer than 15 s. */
+  await slowCase('IOSNEWSLOWIN', 'slow writes, never closed', async () => {
+    let lost, hold;
+    const { ctx, p, perrs } = await startWithEntries('newslowin@example.test', false, 1, null, async (pg) => { lost = await watchLost(pg); hold = await holdWrites(pg); });
+    await sleep(2500);
+    return { ctx, marker: await pendingOf(p, 'IOSNEWSLOWIN'), p2: p, perrs2: perrs, lost, hold };
+  });
   /* (iii) Her new family's marker is still on the phone, but her pointer now names another family (a later
      join or start, on any phone). Whatever of this phone's record reached the first family leaves the record;
      what never reached it stays; the marker goes. The record kept a landed entry otherwise, and the next account
@@ -931,6 +961,17 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('moved on: the entry that reached her first family leaves the phone', (await waitFor(async () => !(await recordEvents(p2)).includes(ids[1]), { timeout: NET })).ok, await recordEvents(p2));
     ok('moved on: the one that never reached it stays on the phone', (await recordEvents(p2)).includes(ids[2]), await recordEvents(p2));
     ok('moved on: and the marker is cleared', (await waitFor(async () => (await pendingOf(p2, uid)) === null, { timeout: NET })).ok, await pendingOf(p2, uid));
+    /* A marker whose write no queue holds (the phone's storage was cleared, or never kept it): it settles at once,
+       from the phone's own copy, even with no way to the server: nothing is coming to answer it. */
+    await p2.evaluate((u) => localStorage.setItem('cubby-pending:' + u, JSON.stringify({ kind: 'join', hid: 'nowhere' + Date.now() })), uid);
+    await p2.setRequestInterception(true);
+    p2.on('request', (r) => (r.url().includes(':' + FS_PORT + '/') ? r.abort('internetdisconnected') : r.continue()));
+    const t0 = Date.now();
+    await p2.reload({ waitUntil: 'domcontentloaded' });
+    let cardSeen = false;
+    const back = await waitFor(async () => { if (await connUp(p2)) cardSeen = true; return p2.evaluate((o) => !!(window.LL && LL.hhBooted) && LL.householdId === o, other); }, { timeout: 6000 });
+    ok('moved on: offline, a marker no queue holds settles at once, and she opens her family', back.ok && !cardSeen, { took: Date.now() - t0, cardSeen, hid: await p2.evaluate(() => window.LL && LL.householdId) });
+    ok('moved on: and that marker is cleared', (await waitFor(async () => (await pendingOf(p2, uid)) === null, { timeout: NET })).ok, await pendingOf(p2, uid));
     ok('moved on: no page errors', perrs2.length === 0, perrs2);
     await ctx.close();
   }

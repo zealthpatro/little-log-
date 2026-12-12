@@ -118,14 +118,14 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     c = await run({ kind: 'born', hid: 'H1', acked: true }, 'H2', Promise.reject({ code: 'unavailable' }));
     ok('offline, that read fails and the marker stays for next time', JSON.stringify(c.landed) === '["H1"]' && !c.cleared.length, c);
   }
-  console.log('1d. boot waits for her pointer, never for the whole queue (T92 round 4)');
+  console.log('1d. boot waits for her pointer, never for the whole queue, and never gives up on it (T92 rounds 4, 5)');
   {
     const DP = lift(STORE, 'drainPending');
     const run = (marker) => {
-      const c = { card: 0, global: 0, late: 0 }, ptr = held();
-      const cx = { console: { warn() {} }, Object, Promise, setTimeout, clearTimeout, PENDING_WAIT_MS: 60,
-        readPending: () => marker, watchJoinWait() { c.card++; return () => {}; }, pointerSettled: () => ptr,
-        landedLate() { c.late++; }, db: { waitForPendingWrites() { c.global++; return new Promise(() => {}); } } };
+      const c = { card: 0, global: 0, done: 0 }, ptr = held();
+      const cx = { console: { warn() {} }, Object, Promise, setTimeout, clearTimeout,
+        readPending: () => marker, watchJoinWait() { c.card++; return () => { c.done++; }; }, pointerSettled: () => ptr,
+        db: { waitForPendingWrites() { c.global++; return new Promise(() => {}); } } };
       vm.createContext(cx); vm.runInContext(DP || '', cx);
       return { c, ptr, go: () => (DP ? cx.drainPending(USER) : Promise.resolve('missing')) };
     };
@@ -133,16 +133,37 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     let v = await within(R.go(), 30);
     ok('an acknowledged new family does not wait at all', !!v && v.v && v.v.hid === 'H1' && R.c.card === 0, { v, c: R.c });
     R = run({ kind: 'join', hid: 'H1' });
-    v = await within(R.go(), 40);
-    ok('a pointer on its way is waited for', v === null, v);
-    v = await within(R.go(), 200);
-    ok('for so long at most, then boot opens from the phone', !!v && v.v && v.v.drained === false, v);
+    const r = R.go();
+    v = await within(r, 400);
+    ok('a pointer on its way is waited for, with no time limit', v === null && R.c.card === 1, { v, c: R.c });
     ok('the whole queue is never waited on', R.c.global === 0, R.c);
+    R.ptr.open(); v = await within(r, 50);
+    ok('once it is answered, boot goes on and the marker counts as settled', !!v && v.v && v.v.drained === true && R.c.done === 1, { v, c: R.c });
+  }
+  console.log('1e. the note that clears her pointer proves its premise first (T92 round 5)');
+  {
+    const SAL = lift(STORE, 'showAccessLost');
+    const run = (o) => {
+      const c = { now: 0, reload: 0, serverGets: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
+      const cx = { console: { warn() {} }, Promise, accessLostShown: false, lostPremise: null, hhRef: ref,
+        auth: { currentUser: { uid: 'olive' } }, sameAccount: () => true, pointerSettled: () => ptr,
+        showAccessLostNow() { c.now++; }, location: { reload() { c.reload++; } },
+        db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve({ metadata: { hasPendingWrites: o.pending } }) }) }) } };
+      vm.createContext(cx); vm.runInContext(SAL || '', cx);
+      if (SAL) cx.showAccessLost();
+      return { c, ptr };
+    };
+    let R = run({ pending: false });
+    await settle();
+    ok('with nothing of hers on its way, a refusal is a removal', R.c.now === 1, R.c);
+    R = run({ pending: true, server: () => Promise.reject({ code: 'permission-denied' }) });
+    await settle();
+    ok('with her own write on its way, nothing is said or written yet', R.c.now === 0 && R.c.serverGets === 0, R.c);
     R.ptr.open(); await settle();
-    ok('and when the pointer lands after all, it is settled then', R.c.late >= 1, R.c);
-    R = run({ kind: 'join', hid: 'H1' });
-    const r2 = R.go(); R.ptr.open(); v = await within(r2, 40);
-    ok('a pointer that lands in time is settled by the boot itself', !!v && v.v && v.v.drained === true && R.c.late === 0, { v, c: R.c });
+    ok('once it is answered and the server still refuses her, she is told', R.c.now === 1 && R.c.serverGets === 1, R.c);
+    R = run({ pending: true, server: () => Promise.resolve({}) });
+    R.ptr.open(); await settle();
+    ok('and if the server lets her in after all, the page opens again instead', R.c.now === 0 && R.c.reload === 1, R.c);
   }
   console.log('2. offers from another family land after the boot');
   {

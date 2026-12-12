@@ -1722,24 +1722,25 @@
        { kind: 'join', hid }
        { kind: 'born', hid, held, acked?, tries? }  held: what of this phone's record the family is being given.
      Boot waits only for her POINTER, never for the rest of the record: while a marker is not yet acknowledged it
-     waits for her own users doc to have no unsent write (pointerSettled), for PENDING_WAIT_MS at most, and then
-     opens from what the phone has. Waiting on the whole queue held her offline launch on "We can't reach your
-     Cubby" for as long as any feed was unsent, and a second tab could never see the first tab's writes resolve.
-     A pointer answered after boot stopped waiting is settled then (landedLate). Her writes and reads share one
-     connection, so while her pointer cannot reach the server no refusal of the family can reach her either.
+     waits for her own users doc to have no unsent write (pointerSettled), however long that takes, under the
+     loader and then the connectivity card. Waiting on the whole queue held her offline launch on "We can't reach
+     your Cubby" for as long as any feed was unsent, and a second tab could never see the first tab's writes
+     resolve. Opening a family from a pointer still on its way (round 4 tried it after 15 s) let the server's
+     refusal of a family she had not yet joined read as her removal, and that cleared the pointer behind the join.
      Each acknowledged write lets its part of the record go at once, so nothing the server already has stays on
      the phone to be sent again: an edit or a deletion made elsewhere later is never undone. A relaunch sends
      only what is still in the record, and only if the server still lacks it (settleBorn, create-only). A refusal
      is final: it stays in the record. After SETTLE_TRIES boots that could not finish, the record lets go of what
      a server read shows has landed, keeps the rest, and the marker goes. */
-  var PENDING_WAIT_MS = 15000, SETTLE_TRIES = 5;
+  var SETTLE_TRIES = 5;
   function pendingKey(uid) { return 'cubby-pending:' + uid; }
   function readPending(uid) { try { return JSON.parse(localStorage.getItem(pendingKey(uid)) || 'null'); } catch (e) { return null; } }
   function setPending(uid, p) { try { localStorage.setItem(pendingKey(uid), JSON.stringify(p)); } catch (e) {} }
   function clearPending(uid, hid) { var p = readPending(uid); if (p && p.hid === hid) { try { localStorage.removeItem(pendingKey(uid)); } catch (e) {} } }
   function heldOf(o) { return { events: o.events || {}, babies: o.babies || {}, photos: o.photos || {}, blob: o.blob || {} }; }
   function heldOne(k, id) { var o = {}; o[k] = {}; o[k][id] = true; return heldOf(o); }
-  // Resolves once her users doc carries no unsent write: the pointer the marker is about has been answered.
+  /* Resolves once her users doc carries no unsent write: the pointer the marker is about has been answered,
+     acknowledged or refused (a refused write leaves the queue and the copy reverts), or was never queued here. */
   function pointerSettled(user) {
     return new Promise(function (resolve) {
       var stop = null, done = false;
@@ -1749,29 +1750,18 @@
       if (done) stop();
     });
   }
-  // Before boot reads a family whose pointer is still on its way, that pointer gets its chance to land. Offline,
-  // the loader gives way to the connectivity card (watchJoinWait); after PENDING_WAIT_MS boot opens from the phone.
+  // Before boot reads a family whose pointer is still on its way, that pointer is answered. Offline, the loader
+  // gives way to the connectivity card (watchJoinWait), and the queue sends underneath when the connection returns.
   async function drainPending(user) {
     var p = readPending(user.uid);
     if (!p || p.acked) return p;
-    var done = watchJoinWait(), timer = null, settled = pointerSettled(user);
-    var inTime = await Promise.race([settled.then(function () { return true; }),
-      new Promise(function (r) { timer = setTimeout(function () { r(false); }, PENDING_WAIT_MS); })]);
-    clearTimeout(timer); done();
-    if (!inTime) settled.then(function () { landedLate(user, p); });
-    return Object.assign({ drained: inTime }, p);
-  }
-  // Boot stopped waiting, and the pointer has been answered since: settle it now.
-  function landedLate(user, p) {
-    if (!sameAccount(user)) return;
-    db.collection('users').doc(user.uid).get({ source: 'cache' }).then(function (s) {
-      if (!sameAccount(user)) return;
-      settlePending(user, Object.assign({}, p, { drained: true }), (s.exists && s.data().householdId) || null);
-    }).catch(function (e) { console.warn('pending pointer', e && e.code); });
+    var done = watchJoinWait();
+    try { await pointerSettled(user); } finally { done(); }
+    return Object.assign({ drained: true }, p);
   }
   // The marker after boot has read her pointer (curHid, or null for none).
   function settlePending(user, p, curHid) {
-    if (!p || !(p.acked || p.drained)) return;   // still on its way: landedLate finishes it
+    if (!p || !(p.acked || p.drained)) return;
     if (p.kind !== 'born') { clearPending(user.uid, p.hid); return; }
     if (p.hid === curHid) { settleBorn(user, p, curHid); return; }
     // A new family that is not the one she has now: let go of what reached it, keep the rest, and the marker goes.
@@ -3443,7 +3433,29 @@
   }
 
   var accessLostShown = false;
+  /* The note clears her pointer, so it proves its premise first. The family refused her; but while her own users
+     doc still has a write on its way (a join, a new family, any change to her pointer), a refusal can mean "not
+     yet". Then nothing is said or written until that write is answered, and the server is asked once more: only a
+     refusal after that is a removal. Still a member: the page opens again, since its listener has died. */
+  var lostPremise = null;
   function showAccessLost() {
+    if (accessLostShown || lostPremise) return;
+    var u = auth.currentUser, ref = hhRef;
+    if (!u || !ref) return showAccessLostNow();
+    lostPremise = db.collection('users').doc(u.uid).get({ source: 'cache' })
+      .then(function (s) { return s.metadata.hasPendingWrites; }, function () { return false; })
+      .then(function (pending) {
+        if (!pending) return showAccessLostNow();
+        return pointerSettled(u).then(function () {
+          if (!sameAccount(u) || ref !== hhRef || accessLostShown) return;
+          return ref.get({ source: 'server' }).then(function () { location.reload(); },
+            function (e) { if (e && e.code === 'permission-denied' && ref === hhRef) showAccessLostNow(); });
+        });
+      })
+      .catch(function (e) { console.warn('access check', e && e.code); })
+      .then(function () { lostPremise = null; });
+  }
+  function showAccessLostNow() {
     if (accessLostShown) return;
     // Deleting your own account also drops you from members, which fires this same snapshot. Telling
     // someone "you're no longer in this family" mid-deletion would be both alarming and wrong, so the

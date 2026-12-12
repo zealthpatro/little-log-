@@ -495,6 +495,74 @@ if (!process.env.INVITE_CONSENT_INNER) {
     ok('joined offline: and the marker is cleared', (await O2.evaluate((u) => localStorage.getItem('cubby-pending:' + u), oUid)) === null);
     await O2.browserContext().close();
   }
+  /* Opened again where her writes are held (backoff, or a join queued behind a large photo) while her reads are
+     answered: the watch stream live, the write stream waiting. Round 4 opened the family from the phone after
+     15 s; the server refused a family she had not joined yet, that read as her removal, and the note queued a
+     pointer of null behind the join. */
+  const relaunchHeld = async (page) => {
+    const ctx = page.browserContext();
+    await page.close();
+    const p2 = await ctx.newPage();
+    p2.on('pageerror', (e) => errs.push('relaunch: ' + e.message));
+    await p2.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await p2.evaluateOnNewDocument(() => { setInterval(() => { if (document.getElementById('ll-access-lost')) window.__sawLost = true; }, 30); });
+    const h = { on: true, held: [] };
+    await p2.setRequestInterception(true);
+    p2.on('request', (r) => { if (h.on && /\/Write\/channel/.test(r.url())) h.held.push(r); else r.continue().catch(() => {}); });
+    h.release = () => { h.on = false; h.held.splice(0).forEach((r) => r.continue().catch(() => {})); };
+    await p2.goto(`http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    return { p2, h };
+  };
+  const sawLost = (pg) => pg.evaluate(() => !!window.__sawLost);
+  const pointerOf2 = async (uid) => { const r = await fetch(FS_DOCS + '/users/' + uid, { headers: ADMIN }); if (r.status !== 200) return null;
+    const j = await r.json(); return (j.fields && j.fields.householdId && j.fields.householdId.stringValue) || null; };
+  /* (a) Pia joins with no connection, the app closes, and she opens it again with her writes held for 17 s. */
+  {
+    ok('Olive invites Pia by email', (await inviteFor('pia@cubby.test', 'Auntie')) === 'ok');
+    const P = await person('pia@cubby.test');
+    ok('Pia is asked', await waitSheet(P));
+    const pUid = (await who(P)).uid;
+    await P.setOfflineMode(true);
+    await tap(P, 'Join the family');
+    await sleep(2500);
+    const { p2: P2, h } = await relaunchHeld(P);
+    await sleep(17000);
+    ok('join, writes held: (staged) her join has not reached the server, her reads have', !(await memberOfOlive(pUid)) && h.held.length > 0, { member: await memberOfOlive(pUid), held: h.held.length });
+    ok('join, writes held: she is never told she is no longer in this family', !(await sawLost(P2)));
+    h.release();
+    ok('join, writes held: once they land, she boots', await booted(P2, 60000));
+    await sleep(3000);
+    ok('join, writes held: into Olive\'s family', (await who(P2)).hid === a.hid && await memberOfOlive(pUid), await who(P2));
+    ok('join, writes held: her pointer on the server names it', (await pointerOf2(pUid)) === a.hid, await pointerOf2(pUid));
+    ok('join, writes held: no Cubby of her own was made', (await ownsCount(pUid)) === 0, await ownsCount(pUid));
+    ok('join, writes held: and she was never told she is no longer in it', !(await sawLost(P2)));
+    ok('join, writes held: the marker is cleared', (await P2.evaluate((u) => localStorage.getItem('cubby-pending:' + u), pUid)) === null);
+    await P2.browserContext().close();
+  }
+  /* A join the server refuses: Quinn joins with no connection, the app closes, and before she opens it again Olive
+     takes the invitation back. Her queued join is refused, it leaves the queue and her phone's copy reverts: the
+     loader must not wait on it for ever, and she lands where the server's pointer says (none: a Cubby of her own). */
+  {
+    ok('Olive invites Quinn by email', (await inviteFor('quinn@cubby.test', 'Auntie')) === 'ok');
+    const Q = await person('quinn@cubby.test');
+    ok('Quinn is asked', await waitSheet(Q));
+    const qUid = (await who(Q)).uid;
+    await Q.setOfflineMode(true);
+    await tap(Q, 'Join the family');
+    await sleep(2500);
+    const pend = await Q.evaluate((u) => { try { return JSON.parse(localStorage.getItem('cubby-pending:' + u) || 'null'); } catch (e) { return 'unreadable'; } }, qUid);
+    const gone = await fetch(FS_DOCS + '/invites/quinn@cubby.test', { method: 'DELETE', headers: ADMIN });
+    ok('refused join: (staged) her join is queued, and Olive takes the invitation back', !!(pend && pend.kind === 'join') && gone.status === 200, { pend, gone: gone.status });
+    const Q2 = await relaunch(Q);
+    ok('refused join: she boots, not held on the loader', await booted(Q2, 45000));
+    await sleep(2000);
+    const q2 = await who(Q2);
+    ok('refused join: (staged) the server refused it: she is not in Olive\'s family', !(await memberOfOlive(qUid)), q2);
+    ok('refused join: she lands where the server\'s pointer says, a Cubby of her own', !!q2.hid && q2.hid !== a.hid && (await pointerOf2(qUid)) === q2.hid, { q2, ptr: await pointerOf2(qUid) });
+    ok('refused join: never told she is no longer in a family', !(await sawLost(Q2)));
+    ok('refused join: the marker is cleared', (await Q2.evaluate((u) => localStorage.getItem('cubby-pending:' + u), qUid)) === null);
+    await Q2.browserContext().close();
+  }
 
   /* ---- 7. the last one out takes her invites with her ---- */
   console.log('\n7. Sam, the only one in his Cubby, invites Wren and makes a link, then deletes his account');
