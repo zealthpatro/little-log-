@@ -95,7 +95,7 @@ input role, and the quick-log sheet uses a 24px title with a 15px subtitle.
 ## 2. Token groups, and which are authoritative
 
 **98** custom properties are declared in `:root`. **54** of them are given a different value under
-`[data-theme="night"]`. **119** distinct properties are referenced with `var()` across the app.
+`[data-theme="night"]`. **120** distinct properties are referenced with `var()` across the app.
 
 ### Authoritative
 
@@ -335,8 +335,8 @@ how a stylesheet loses a rule, so it was deliberately left for a pass of its own
 
 | Ratchet | Today | What |
 |---|---|---|
-| `transition` declarations app-wide | 56 | the denominator, and it is a fixed count, not a ratchet |
-| of those, already tokenised onto `--mo-*` | 21 | may rise, and should |
+| `transition` declarations app-wide | 58 | the denominator, and it is a fixed count, not a ratchet |
+| of those, already tokenised onto `--mo-*` | 23 | may rise, and should |
 | of those, still carrying a literal | 33 | may fall and may not rise |
 
 That is **37** literal durations, because a declaration can carry two, and they land at **8**
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**611** distinct class names carry a rule across the eleven stylesheets, **386** of them in the main
+**619** distinct class names carry a rule across the eleven stylesheets, **394** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -579,3 +579,4 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-11-28 | The week's fruit is painted (app/fruit-art/, PR 18). The 60px emoji block in the size sheet went with the emoji, so 33 to 32 distinct font-size values; five classes for the painting (`.wh-row`, `.wh-fruit`, `.fruit-big`, `.pc-fruit`, `.mc-fruit`), 536 to 541 class names, 318 to 323 in the main sheet. |
 | 2026-11-29 | Week detail (sourced lines in the week sheets): `.pd-list` and `.pd-src`, 541 to 543 class names, 323 to 325 in the main sheet; `.pd-src` sets its size with the `--fs-small` token, 269 to 270 token uses. |
 | 2026-12-05 | Calm first run (claude/onboarding-calm): the last onboarding sheet's seven centred emoji ghost buttons became one primary, "Maybe later" and `setItem` rows, so `.btn-ghost` fell 190 to 172 and the ghost-to-primary ratio 1.28 to 1.15. `.ob-later`, `.ob-rows` and `.priv-note` (the lock line on the baby and feed sheets) add class names 582 to 586 (364 to 368 in the main sheet); the fold's chevron turns on a `--mo-quick` token, so transitions rose 51 to 52, all of it tokenised (17 to 18), literals unchanged at 33. `.set-item .chev` now shares the `.prof-card .chev` rule: setItem had always drawn the chevron span, but nothing sized its svg, so every `chev:true` row rendered it 0px wide. |
+| 2026-12-12 | The splash says who it is (claude/splash-tagline-progress): the name, the tagline and a three-step progress strip under the bear add `.sp-words`, `.sp-name`, `.sp-tag`, `.sp-prog` and its segment states, and the broken-boot fit adds `.sp-failed` and `.sp-tight`. Class names rose 609 to 617 (384 to 392 in the main sheet). Two new transitions, both on `--mo-*` tokens (56 to 58, tokenised 21 to 23, literals unchanged at 33). `--f`, the strip's part-fill, is declared on the segment and set at runtime, so `var()` properties rose 119 to 120. |

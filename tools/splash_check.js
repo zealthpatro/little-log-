@@ -17,6 +17,10 @@
  *        - the splash is gone soon after the first real screen is painted
  *        - a boot that is over before 1.2 s shows only the art, no line; a slower one shows its lines
  *          one at a time
+ *        - the name and the tagline are up from the first frame with the splash in it
+ *        - the progress strip comes in with the lines, only ever moves forward, and moves only on a real
+ *          step: it never passes step 1 before the first sign-in answer (window.LL.authNull) has come,
+ *          and on a slow download its first segment fills part-way as the boot's own files arrive
  *      for a cold signed-out boot on a slow connection, a warm one, and a signed-in boot (?e2e=1).
  *   3  anything put in front of her before the first screen (the invite question, the invite notes, the
  *      access-lost note, a store sheet) is what a tap at its button reaches, within 1.5 s: the splash
@@ -49,6 +53,11 @@ ok(!/^\s*try \{ P\.SplashScreen && P\.SplashScreen\.hide && P\.SplashScreen\.hid
 const html = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
 const bodyAt = html.indexOf('\n<body>\n') + 1, splashAt = html.indexOf('<div id="cubbySplash"');
 ok(splashAt > bodyAt && splashAt - bodyAt < 40, 'the splash is the first thing in <body>, so it paints from the first bytes', splashAt - bodyAt);
+/* First in <body> is not enough: the parser can pause between <body> and the splash and paint an empty
+   frame (5 in 36 throttled cold boots, and once in CI on 12 Dec 2026). rel=expect holds the first paint
+   until the splash is parsed. It must sit in <head>, before any <style>, to count. */
+const expectAt = html.search(/<link rel="expect" href="#cubbySplash" blocking="render"\s*\/?>/);
+ok(expectAt > 0 && expectAt < html.indexOf('<style') && expectAt < bodyAt, 'no first paint until the splash is parsed (rel=expect, early in <head>)', expectAt);
 /* screenUp() is "#app has an element child and #seo-fallback does not exist yet". While the HTML streams in,
    any element in #app before #seo-fallback is a window where a half-parsed page reads as a real screen: the
    splash fades and the page goes blank. The hide rule sat there until 6 Dec 2026, and 6 KB added to <head>
@@ -82,6 +91,21 @@ ok(/LAUNCH_SRC = File\.join\(ROOT, 'native-ios', 'App', 'CubbyLaunch\.swift'\)/.
 const sw = fs.readFileSync(path.join(ROOT, 'app', 'sw.js'), 'utf8');
 ok(/'\/app\/splash-face\.webp'/.test(sw), 'the face is in the service worker precache, so an offline launch has it');
 
+/* The splash says who it is and that it is working (founder, 7 Dec 2026: "no loading progress or any engaging
+   element"). Its tagline is loss-safe like the lines: no baby, since a parent who is trying, or who has lost a
+   baby, sees it too. No gentle line repeats the tagline's "private" right under it. */
+const TAGLINE = 'The calm, private place for your family.';
+const spMarkup = (/<div id="cubbySplash"[^]*?<\/div><\/div>/.exec(html) || [''])[0];
+ok(/<p class="sp-name"[^>]*>Cubby<\/p>/.test(spMarkup) && spMarkup.includes('<p class="sp-tag">' + TAGLINE + '</p>'), 'the splash carries the name and the tagline in its own markup', spMarkup.slice(0, 400));
+ok(!/baby/i.test(TAGLINE), 'the tagline is loss-safe: no baby in it');
+const linesSrc = (/var LINES=\[([^\]]*)\]/.exec(html) || [])[1] || '';
+ok(!!linesSrc && !/private/i.test(linesSrc), 'no gentle line repeats "private" under the tagline', linesSrc.slice(0, 80));
+ok(/<div class="sp-prog" role="progressbar" aria-label="Opening Cubby" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0"><i><\/i><i><\/i><i><\/i><\/div>/.test(spMarkup), 'a three-step progress strip, announced as a progress bar', spMarkup.slice(0, 600));
+const store = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
+ok(/showStatus\('Loading…'\);[^\n]*\n\s*bootStep\(1\);/.test(store), 'step 1 is the app\'s own code running (store-firebase.js, right after its first showStatus)');
+ok(/window\.LL\.authNull = !user;\s*\n\s*bootStep\(2\);/.test(store) && /showStatus\('Setting things up…'\);\s*\n\s*bootStep\(2\);/.test(store), 'step 2 is the first sign-in answer, signed out or in, and again after the splash comes back for "Setting things up…"');
+ok(/function done\(\)\{[^]*?step\(3\)/.test(html), 'step 3 is the first real screen, as the splash leaves');
+
 /* A slow download stops the parser anywhere. #app's static markup starts with the seo-fallback's <style> (and its
    <noscript>), about 1.7 KB before <main id="seo-fallback">, so a page cut between them has #app with a first child
    and no #seo-fallback yet. painted() must not call that a screen: it once did, the splash left at about 2 s on a
@@ -103,7 +127,7 @@ ok(!!oldPainted && oldPainted !== paintedSrc && halfStates(oldPainted).some((v) 
 // Installed before the page's own scripts. One row per change of what is on screen, with the time.
 const WATCH = () => {
   const LOADER = '.loader-ov,#loaderOv,.ll-boot,.ll-spin,#llAuthMsg,.loader-spin';
-  const F = window.__F = { rows: [], lines: [], maxSplash: 0, firstBody: null };
+  const F = window.__F = { rows: [], lines: [], maxSplash: 0, firstBody: null, words: null, steps: [] };
   const opacity = (el) => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity); return o; };
   const vis = (el) => {
     if (!el || !el.isConnected) return false;
@@ -128,6 +152,18 @@ const WATCH = () => {
       const on = [...document.querySelectorAll('#cubbySplash .sp-line.on')].filter(vis);
       const txt = on.map((e) => e.textContent).join(' | ');
       if (txt && F.lines[F.lines.length - 1] !== txt) F.lines.push(txt);
+      // The first frame with the splash visible: are the name and the tagline on it?
+      if (F.words === null && spVis) {
+        const nm = document.querySelector('#cubbySplash .sp-name'), tg = document.querySelector('#cubbySplash .sp-tag');
+        F.words = { name: vis(nm) ? nm.textContent : null, tag: vis(tg) ? tg.textContent : null, t: Math.round(performance.now()) };
+      }
+      const pg = document.querySelector('#cubbySplash .sp-prog');
+      if (pg && spVis) {
+        const f0 = pg.children[0] ? +(pg.children[0].style.getPropertyValue('--f') || 0) : 0;
+        const st = [+pg.getAttribute('aria-valuenow') || 0, vis(pg) ? 1 : 0, (window.LL && window.LL.authNull !== undefined) ? 1 : 0, pg.querySelectorAll('i.done').length, Math.round(f0 * 100) / 100];
+        const p0 = F.steps[F.steps.length - 1];
+        if (!p0 || p0.slice(1).join() !== st.join()) F.steps.push([Math.round(performance.now())].concat(st));
+      }
       const row = [spVis, loaders.join(','), screenUp() ? 1 : 0, on.length];
       const sig = JSON.stringify(row);
       if (sig !== last) { last = sig; F.rows.push([Math.round(performance.now())].concat(row)); }
@@ -157,6 +193,15 @@ function judge(name, F, S, opts) {
   const gone = rows.find((r) => up && r[0] >= up[0] && !r[1]);
   ok(!!gone && S && S.goneAt > 0 && gone[0] - up[0] <= 1500, name + ': the splash is gone within 1.5 s of the first screen', { up: up && up[0], gone: gone && gone[0], S });
   ok(!rows.some((r) => r[4] > 1), name + ': at most one line at a time');
+  ok(!!F.words && F.words.name === 'Cubby' && F.words.tag === TAGLINE, name + ': the name and the tagline are on the first frame with the splash', F.words);
+  const st = F.steps;
+  ok(st.every((r, i) => !i || r[1] >= st[i - 1][1]), name + ': the strip only ever moves forward', st);
+  ok(st.every((r) => r[4] === r[1]), name + ': its filled segments are its announced step', st);
+  ok(st.every((r, i) => !i || r[1] > 0 || r[5] >= st[i - 1][5]) && st.every((r) => r[5] <= 0.9), name + ': the part-filled first segment only grows, and never looks complete before step 1', st);
+  ok(!st.some((r) => r[1] >= 2 && !r[3]) || opts.noAuth, name + ': it never passes step 1 before the first sign-in answer', st.filter((r) => r[1] >= 2 && !r[3]).slice(0, 3));
+  if (opts.fast) ok(up && up[0] < 1100 ? !st.some((r) => r[2]) : true, name + ': a boot over before 1.2 s shows no strip either', { up: up && up[0], st });
+  if (opts.slow) ok(st.some((r) => r[2]) && st.some((r) => r[1] >= 2 && r[2]), name + ': a slow boot shows the strip, and it moves with the boot', st);
+  if (opts.slow) ok(new Set(st.filter((r) => r[1] === 0 && r[2] && r[5] > 0 && r[5] < 0.9).map((r) => r[5])).size >= 2, name + ': while the app\'s files download, the shown strip fills part-way, in more than one move', st);
   if (opts.fast) ok(up && up[0] < 1100 ? !F.lines.length : true, name + ': a boot over before 1.2 s shows only the art', { up: up && up[0], lines: F.lines });
   if (opts.slow) ok(F.lines.length >= 1 && up && up[0] > 1500, name + ': a slow boot shows its gentle lines', { up: up && up[0], lines: F.lines });
 }
@@ -223,7 +268,7 @@ const CONFIG_ONLY = process.argv.includes('--config');
   try {
     await run('signed out, cold, slow connection', BASE + '/app/', { slow: true });
     await run('signed out, warm', BASE + '/app/', { warmFirst: true, fast: true });
-    await run('signed in (?e2e=1)', BASE + '/app/?e2e=1&splashfade=1', { seed: SEED });
+    await run('signed in (?e2e=1)', BASE + '/app/?e2e=1&splashfade=1', { seed: SEED, noAuth: true });
   } catch (e) { ok(false, 'the browser runs finished', String(e && e.stack || e)); }
   console.log('3. nothing put in front of her before the first screen is under the splash');
   for (const [name, put] of FRONTS) {
@@ -253,6 +298,30 @@ const CONFIG_ONLY = process.argv.includes('--config');
       await new Promise((r) => setTimeout(r, 1000));
       ok(await page.evaluate(() => !window.cubbyBootSplash.isUp() && !document.getElementById('cubbySplash')), name + ': and the splash has left');
     } catch (e) { ok(false, name + ': the run finished', String(e && e.stack || e)); }
+    await ctx.close();
+  }
+  /* ---- 4. the broken-boot card is always reachable ----
+     "Try again" is the only way out of a boot that broke, and the splash cannot scroll. With the name and the
+     tagline above it, the card once ran off the bottom of a 320x568 phone and a landscape one (review, 7 Dec 2026). */
+  console.log('4. the broken-boot card fits every screen');
+  for (const [w, h] of [[320, 568], [667, 375], [390, 844], [1280, 600]]) {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const page = await ctx.newPage();
+    try {
+      await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: w < 900, hasTouch: w < 900 });
+      await page.setRequestInterception(true);
+      page.on('request', (r) => { const hh = new URL(r.url()).hostname; if (/apis\.google\.com|gstatic|googleapis/.test(hh)) r.abort(); else r.continue(); });
+      await page.goto(BASE + '/app/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await page.waitForFunction(() => window.cubbyBootSplash && !window.cubbyBootSplash.isUp() && document.getElementById('llAuthOv'), { timeout: 60000 });
+      const r = await page.evaluate(() => {
+        const ov = document.getElementById('llAuthOv'); ov.classList.add('ll-booting'); ov.innerHTML = '';
+        window.cubbyBootSplash.show('Loading…'); window.cubbyBootSplash.fail();
+        const b = document.querySelector('#cubbySplash .sp-fail button'); if (!b) return null;
+        const q = b.getBoundingClientRect(); const el = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+        return { top: Math.round(q.top), bottom: Math.round(q.bottom), h: innerHeight, hit: !!el && (el === b || b.contains(el)) };
+      });
+      ok(!!r && r.top >= 0 && r.bottom <= r.h && r.hit, w + 'x' + h + ': "Try again" is wholly on screen and takes the tap', r);
+    } catch (e) { ok(false, w + 'x' + h + ': the run finished', String(e && e.stack || e)); }
     await ctx.close();
   }
   await browser.close();

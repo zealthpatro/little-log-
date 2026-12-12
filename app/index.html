@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<!-- No first paint until the splash is parsed. The head is long, so the parser can pause right after
+     <body> and a frame would paint an empty page (5 in 36 throttled cold boots). Browsers without
+     rel=expect ignore it. tools/splash_check.js keeps it here. -->
+<link rel="expect" href="#cubbySplash" blocking="render" />
 <!-- Boot, in the first bytes. The splash art and every script the first screen waits on are named here,
      so the browser starts fetching them while it is still reading this 1.5MB page. Before this the
      scripts at the very end of the page were found only once the whole document had arrived: on a
@@ -2081,7 +2085,10 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
    Then the native one is hidden over this one, which cannot be seen, and this one carries the waiting:
    a slow breath on the face, and after 1.2 s the gentle lines, one at a time. It leaves with one fade
    into the first real screen. On the web there is no native splash, so it follows the night theme and
-   its size is capped on a wide screen. */
+   its size is capped on a wide screen.
+   Under the face: the name and the tagline from the first frame (on iOS the launch screen's own 200 ms fade
+   brings them in), then, with the lines, a three-step strip that moves only on a real step (step(): the app's
+   code is running, the first sign-in answer, the first screen). Never on a timer, so it never sits at 90%. */
 #cubbySplash{position:fixed;inset:0;z-index:2147483600;background:#F7F2E8;overflow:hidden;
   --sp-cx:50%;--sp-s:min(max(100vw,100vh),1000px);--sp-cy:calc(50vh - .04 * var(--sp-s));
   transition:opacity var(--mo-enter) var(--ease-fade);}
@@ -2091,15 +2098,36 @@ html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
   transform:translate(-50%,-50%);transform-origin:50% 50%;}
 #cubbySplash.sp-live .sp-face{animation:spBreathe 2.2s ease-in-out infinite;}
 @keyframes spBreathe{0%,100%{scale:1}50%{scale:1.035}}
-#cubbySplash .sp-line{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 30px);margin:0;
-  padding:0 28px;text-align:center;font:700 17px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;color:#6E635B;
+#cubbySplash .sp-words{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 20px);padding:0 20px;
+  display:flex;flex-direction:column;align-items:center;text-align:center;}
+#cubbySplash .sp-name{margin:0;font:600 34px/1.1 var(--font-display);letter-spacing:-.01em;color:#2C2521;}
+#cubbySplash .sp-tag{margin:8px 0 0;max-width:340px;font:600 16px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;
+  color:#6E635B;text-wrap:balance;}
+#cubbySplash .sp-prog{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;width:120px;margin-top:34px;
+  opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
+#cubbySplash .sp-prog.show{opacity:1;}
+#cubbySplash .sp-prog i{--f:0;display:block;height:4px;border-radius:var(--r-pill);background:#E0D7C7;position:relative;overflow:hidden;}
+#cubbySplash .sp-prog i::before{content:"";position:absolute;inset:0;background:#A8577D;transform:scaleX(0);transform-origin:left;
+  transition:transform var(--mo-enter) var(--ease-fade);}
+#cubbySplash .sp-prog i.now::before{transform:scaleX(var(--f,0));}
+#cubbySplash .sp-prog i.done::before{transform:scaleX(1);}
+#cubbySplash .sp-line{margin:12px 0 0;text-align:center;font:700 17px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;color:#6E635B;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
 #cubbySplash .sp-line.on{opacity:1;}
-html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;}
+@media(max-height:500px){#cubbySplash .sp-tag{display:none;}#cubbySplash .sp-prog{margin-top:18px;}}
+/* A broken boot: the card's own title says who it is, so the name and tagline step aside, and on a screen too short
+   for it the card moves up (and the face goes) so "Try again" is always on screen: the splash cannot scroll. */
+#cubbySplash.sp-failed .sp-name,#cubbySplash.sp-failed .sp-tag{display:none;}
+#cubbySplash.sp-failed .sp-fail{margin-top:0;}
+#cubbySplash.sp-tight .sp-face{visibility:hidden;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-name{color:#F2EAE0;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-tag,html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i{background:#3A322D;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i::before{background:#E3A6C0;}
 #cubbySplash.sp-out{opacity:0;pointer-events:none;}
 #cubbySplash.sp-in{animation:spIn var(--mo-settle) var(--ease-fade);}
 @keyframes spIn{from{opacity:0}to{opacity:1}}
-#cubbySplash .sp-fail{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 26px);padding:0 28px;
+#cubbySplash .sp-fail{margin-top:24px;padding:0 8px;
   text-align:center;font-family:"Nunito Sans",system-ui,-apple-system,sans-serif;color:#2C2521;}
 #cubbySplash .sp-fail p{margin:0 0 6px;font:800 19px/1.35 "Fraunces",Georgia,serif;}
 #cubbySplash .sp-fail span{display:block;font-size:var(--fs-lead);line-height:1.5;color:#6E635B;max-width:320px;margin:0 auto;}
@@ -2108,13 +2136,13 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail{color:#F2EAE0;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4B8AB;}
 @media(prefers-reduced-motion:reduce){
-  #cubbySplash,#cubbySplash .sp-line{transition:none!important;}
+  #cubbySplash,#cubbySplash .sp-line,#cubbySplash .sp-prog,#cubbySplash .sp-prog i::before{transition:none!important;}
   #cubbySplash.sp-live .sp-face,#cubbySplash.sp-in{animation:none!important;}
 }
 </style>
 </head>
 <body>
-<div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><p class="sp-line" aria-live="polite"></p></div>
+<div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><div class="sp-words"><p class="sp-name" aria-hidden="true">Cubby</p><p class="sp-tag">The calm, private place for your family.</p><div class="sp-prog" role="progressbar" aria-label="Opening Cubby" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0"><i></i><i></i><i></i></div><p class="sp-line" aria-live="polite"></p></div></div>
 <script>
 /* The one splash: the only thing on screen from the first frame until the first real screen (the
    sign-in door, a card that explains itself, or her Cubby). store-firebase.js drives it through
@@ -2131,7 +2159,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 (function(){
   var d=document, de=d.documentElement, sp=d.getElementById('cubbySplash');
   if(!sp) return;
-  var img=sp.querySelector('.sp-face'), line=sp.querySelector('.sp-line');
+  var img=sp.querySelector('.sp-face'), line=sp.querySelector('.sp-line'), words=sp.querySelector('.sp-words'), prog=sp.querySelector('.sp-prog');
   var cap=window.Capacitor, native=false;
   try{ native=!!(cap && typeof cap.isNativePlatform==='function' && cap.isNativePlatform()); }catch(e){}
   if(native){
@@ -2171,11 +2199,11 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   // Loss-safe on purpose: the home, the parent and the small chaos, never the baby's body.
   var LINES=['Putting the kettle on…','Finding the other sock…','Folding the tiny washing…','Brewing you a fresh coffee…',
     'Smoothing out the day…','Gathering your little moments…','Plumping the cushions…','Tidying the nook…',
-    'Letting the quiet settle…','Dusting off the memories…','Untangling the muslins…','Keeping it all private and yours…',
+    'Letting the quiet settle…','Dusting off the memories…','Untangling the muslins…',
     'Lining up the good bits…','Taking a deep breath…','Almost there…'];
   var reduce=false; try{ reduce=matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
-  var now=function(){ return Math.round(performance.now()); }, S=window.__cubbySplash={shownAt:0, nativeHid:[], fadeAt:0, goneAt:0, shows:1, fails:0};
-  var gone=false, failed=false, lead=null, idx=Math.floor(Math.random()*LINES.length), rot=null, linesT=null, mo=null;
+  var now=function(){ return Math.round(performance.now()); }, S=window.__cubbySplash={shownAt:0, nativeHid:[], fadeAt:0, goneAt:0, shows:1, fails:0, steps:[]};
+  var stepN=0, gone=false, failed=false, lead=null, idx=Math.floor(Math.random()*LINES.length), rot=null, linesT=null, mo=null;
   var test=/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&](e2e|fsemu)=/.test(location.search) && !/[?&]splashfade=1/.test(location.search);
 
   function hideNative(){
@@ -2188,7 +2216,25 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     line.classList.remove('on');
     setTimeout(function(){ if(gone||failed) return; line.textContent=txt; line.classList.add('on'); }, line.textContent ? 420 : 0);
   }
-  function startLines(){ if(rot||gone||failed) return; nextLine(); rot=setInterval(nextLine, 2600); }
+  /* The strip: a segment fills only when its step has really happened, and never goes back. Before step 1
+     the first segment fills part-way, never past 90%, as the boot's own scripts (every one <head> names,
+     known before this runs) finish downloading: on a slow cold open that is most of the wait. */
+  var want={}, wantN=0, gotN=0, po=null;
+  try{ [].forEach.call(d.querySelectorAll('head link[rel="preload"][as="script"],head script[src]'), function(el){ var u=el.href||el.src; if(u && !want[u]){ want[u]=1; wantN++; } }); }catch(e){}
+  function paintStep(){
+    if(!prog) return;
+    for(var k=0;k<prog.children.length;k++){
+      var c=prog.children[k]; c.className = k<stepN ? 'done' : (k===stepN && !gone ? 'now' : '');
+      c.style.setProperty('--f', k===0 && stepN===0 && wantN ? String(Math.round(90*gotN/wantN)/100) : '');
+    }
+    prog.setAttribute('aria-valuenow', String(stepN));
+  }
+  if(wantN && prog && window.PerformanceObserver){ try{
+    po=new PerformanceObserver(function(l){ l.getEntries().forEach(function(e){ if(want[e.name]===1){ want[e.name]=2; gotN++; } }); if(stepN===0) paintStep(); });
+    po.observe({type:'resource', buffered:true});
+  }catch(e){ po=null; } }
+  function step(n){ n=Math.min(3, +n||0); if(n<=stepN) return; stepN=n; S.steps.push([now(), n]); if(po){ po.disconnect(); po=null; } paintStep(); }
+  function startLines(){ if(rot||gone||failed) return; if(prog) prog.classList.add('show'); nextLine(); rot=setInterval(nextLine, 2600); }
   function stopLines(){ clearTimeout(linesT); linesT=null; clearInterval(rot); rot=null; }
   function armLines(){ stopLines(); linesT=setTimeout(startLines, 1200); }
   function handOff(){ hideNative(); setTimeout(hideNative, 1000); setTimeout(hideNative, 3000); }
@@ -2203,7 +2249,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   }); }); }
   function arrived(){ if(img.decode) img.decode().then(live, live); else live(); }
   if(img.complete && img.naturalWidth) arrived(); else { img.addEventListener('load', arrived); img.addEventListener('error', live); }
-  armLines();
+  paintStep(); armLines();
 
   /* A real screen is up: the door or a card in #llAuthOv, or the app itself with no overlay. Boot's own
      cover (#llAuthOv.ll-booting, kept so everything that asks "is the overlay still up?" still can)
@@ -2233,9 +2279,9 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   /* One fade, after the first screen has settled: its first renders come in a burst (four or five in
      300 ms after a signed-in boot), so wait for 150 ms without a change, never more than 800 ms. */
   function done(){
-    if(gone) return; gone=true; stopLines(); unwatch(); hideNative();
+    if(gone) return; step(3); gone=true; stopLines(); unwatch(); hideNative();
     // A card from fail() goes with the splash, so a later show() never brings it back without its lines.
-    if(failed){ failed=false; var f0=sp.querySelector('.sp-fail'); if(f0) f0.remove(); line.style.display=''; }
+    if(failed){ failed=false; unfail(); }
     if(test){ remove(); return; }
     sp.style.pointerEvents='none';
     var quietT=null, capT=null, q=new MutationObserver(function(){ clearTimeout(quietT); quietT=setTimeout(fade,150); });
@@ -2249,9 +2295,11 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     var meaningful=msg && msg!=='Loading…' && msg!=='Loading...';
     if(meaningful) lead=msg;
     var wasFailed=failed;
-    if(failed){ failed=false; var f=sp.querySelector('.sp-fail'); if(f) f.remove(); line.style.display=''; }
+    if(failed){ failed=false; unfail(); }
     if(gone){
+      // Back for "Setting things up…": the app is plainly running, so it starts again from step 1.
       gone=false; S.shows++; sp.style.pointerEvents=''; sp.classList.remove('sp-out');
+      stepN=1; paintStep(); if(prog) prog.classList.remove('show');
       if(!sp.parentNode){ d.body.appendChild(sp); sp.classList.add('sp-in','sp-live'); }
       line.textContent=''; line.classList.remove('on');
       armLines();
@@ -2263,13 +2311,22 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
      in the connectivity card's own words (app/firebase-init.js), and give her the one thing that helps. */
   function fail(){
     if(gone || failed) return; failed=true; S.fails++; stopLines(); hideNative();
-    line.style.display='none';
+    line.style.display='none'; if(prog) prog.style.display='none';
     var f=d.createElement('div'); f.className='sp-fail';
     f.innerHTML='<p>Cubby needs a moment</p><span>We could not finish loading. Check your connection, then try again.</span><button type="button">Try again</button>';
     f.querySelector('button').onclick=function(){ location.reload(); };
-    sp.appendChild(f);
+    (words||sp).appendChild(f);
+    sp.classList.add('sp-failed');
+    try{
+      var box=(words||f).getBoundingClientRect(), room=innerHeight-16;
+      if(words && box.bottom>room){
+        words.style.top=Math.max(16, room-box.height)+'px';
+        if(img.getBoundingClientRect().bottom>Math.max(16, room-box.height)) sp.classList.add('sp-tight');
+      }
+    }catch(e){}
   }
-  window.cubbyBootSplash={show:show, done:done, fail:fail, inset:inset, isUp:function(){ return !gone; }};
+  function unfail(){ var f=sp.querySelector('.sp-fail'); if(f) f.remove(); line.style.display=''; if(prog) prog.style.display=''; sp.classList.remove('sp-failed','sp-tight'); if(words) words.style.top=''; }
+  window.cubbyBootSplash={show:show, done:done, fail:fail, step:step, inset:inset, isUp:function(){ return !gone; }};
   window.cubbyBootFail=function(){ if(!gone) fail(); };
   /* Every boot script has run by DOMContentLoaded. If by then nothing has taken the screen, not even the
      boot's own cover, store-firebase.js never got going (lost, or it threw), and nothing else would ever
