@@ -2448,6 +2448,12 @@ const CONFIG_URL = /^https:\/\/([a-z0-9-]+\.)*(little-cubby\.com|workers\.dev|le
    or a billing portal. While this is false, config/app's checkoutUrl and portalUrl are dropped by the
    validator, and proCfg() reads both as empty, the compiled PRO_CFG values included. */
 const PRO_SELLING = false;
+/* Config home cards in the iPhone app are switched in CODE as well (CEO, 5 Dec 2026; Apple 3.1.1). While this
+   is false, serverCard draws no config card where proHidden() (the iPhone app), whatever its words or action,
+   so config/app alone can never put anything on the iPhone home: a list of Pro words could never be finished.
+   Turning it on needs a release and a review. tools/config_app.js reads it from the live build before it
+   writes a card, and tools/sdui_layout_check.js and test/home-one-card.test.js prove serverCard obeys it. */
+const IPHONE_CONFIG_CARD = false;
 /* Layer 2 (config.layout): words and one card, inside frames fixed in code. The Pro sheet keeps its
    header, rows, price and buttons in that order; config may only replace the words in its slots. The
    home card is one card in a slot the frame places after the alerts; config chooses its icon, words,
@@ -2474,7 +2480,7 @@ function cubbyLayoutClean(raw){
       .forEach(([k,max])=>{ if(txt(s[k],max)) p[k]=s[k]; });
     // All or nothing: half a feature list never renders. 1 to 6 rows, each a known glyph and two strings.
     if(Array.isArray(s.features) && s.features.length>=1 && s.features.length<=6
-       && s.features.every(f=>obj(f) && Object.prototype.hasOwnProperty.call(LAYOUT_GLYPHS,f.icon) && txt(f.title,60) && txt(f.sub,200)))
+       && s.features.every(f=>obj(f) && typeof f.icon==='string' && Object.prototype.hasOwnProperty.call(LAYOUT_GLYPHS,f.icon) && txt(f.title,60) && txt(f.sub,200)))
       p.features=s.features.map(f=>({icon:f.icon, title:f.title, sub:f.sub}));
     if(Object.keys(p).length) out.proSheet=p;
   }
@@ -2527,7 +2533,7 @@ function cubbyConfigClean(raw){
     if(typeof id==='string' && anchorOf[id] && !locked[id] && out.home.hide.indexOf(id)<0) out.home.hide.push(id); });
   if(obj(home.order)) Object.keys(HOME_WIDGETS).forEach(a=>{
     const list=home.order[a]; if(!Array.isArray(list)) return;
-    const seen=[]; list.forEach(id=>{ if(anchorOf[id]===a && seen.indexOf(id)<0) seen.push(id); });
+    const seen=[]; list.forEach(id=>{ if(typeof id==='string' && anchorOf[id]===a && seen.indexOf(id)<0) seen.push(id); });   // a string only: String(['hero']) is 'hero', which would draw the widget twice
     if(seen.length) out.home.order[a]=seen; });
   const layout=cubbyLayoutClean(raw.layout);
   if(layout) out.layout=layout;
@@ -4051,7 +4057,8 @@ function feedPrivNote(){
    .coach card, so it looks like every other card that asks something of her. */
 function serverCard(){
   const c=layoutFor('homeCard'); if(!c) return '';
-  if(c.action==='pro.open' && proHidden()) return '';   // iPhone 1.0: no Pro in the iPhone app
+  // iPhone 1.0: no config card in the iPhone app while IPHONE_CONFIG_CARD is false. Showing one there needs a release and a review.
+  if(proHidden() && !IPHONE_CONFIG_CARD) return '';
   if((typeof myLossHolding==='function' && myLossHolding()) || (typeof pregAfterLoss==='function' && pregAfterLoss())) return '';
   if(hasSeen('card_'+c.id)) return '';
   if(c.stages && c.stages.indexOf(stageOf(activeBaby()))<0) return '';
@@ -5200,9 +5207,20 @@ function renderHome(){
     if(quiet){ if(kept){ ['teach','get-started','guide','server','nudge','coach','tips','good-read'].forEach(id=>{ homeWait[id]=1; }); gentle.forEach(id=>{ al[id]=''; }); } kept=null; }
     window.__homeOneCard={offered:offered, kept:kept, quiet:quiet};   // read by test/home-one-card.test.js
   }
-  w.alerts = homeOrder('alerts').filter(id=>!homeHidden(id)).map(id=>al[id]).join('');
+  /* Markers. Every widget a slot prints, and every alert pill, is wrapped in two HTML comments, and each
+     anchor in a second pair, so a test or a later layer can read WHICH widget is where straight off the
+     DOM: <!--a:feed--> ... <!--w:hero-->...<!--/w:hero--> ... <!--/a:feed-->. Comments are not elements, so
+     nothing a parent sees can change: no selector, sibling rule, :empty, innerText or box reads them, and
+     paintShell moves them along with the nodes around them. Three rules:
+     1. Ids come only from HOME_WIDGETS, through homeOrder. Never from config text, never from a producer.
+     2. A widget that drew '' gets NO pair, so the ids a reader finds are exactly the widgets on the screen.
+        The anchors always print theirs, so a reader can tell an empty anchor from a missing one.
+     3. The alerts entry of the feed holds its own pills, so its pair holds the pills' pairs: nesting.
+     tools/config_check.js holds all three to the source. */
+  const mark = (id,h) => h ? '<!--w:'+id+'-->'+h+'<!--/w:'+id+'-->' : h;
+  w.alerts = homeOrder('alerts').filter(id=>!homeHidden(id)).map(id=>mark(id,al[id])).join('');
   w.ask = homeHidden('ask') ? '' : askBoxRow();
-  const slot = a => homeOrder(a).filter(id=>!homeHidden(id) && !homeWait[id]).map(id=>w[id]).join('\n    ');
+  const slot = a => '<!--a:'+a+'-->'+homeOrder(a).filter(id=>!homeHidden(id) && !homeWait[id]).map(id=>mark(id,w[id])).join('\n    ')+'<!--/a:'+a+'-->';
 
   return `<div class="fade-in home-today">
     <div class="greeting">${greet}</div>
@@ -8440,8 +8458,8 @@ const PRO_FEATURES = [
 /* iPhone 1.0 (founder, 4 Dec 2026): Pro goes on sale after the user beta, so inside the iPhone app every
    extra is free and nothing mentions Pro: no Pro sheet, no price, no lock, no taster count, no Cubby mark
    on shares (App Store 3.1.1 can't bite what isn't offered). isPro() is the one place features ask, so it
-   answers yes there, and proHidden() hides what sells or manages Pro: the sheet, the Settings row, a home
-   card that opens Pro, and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
+   answers yes there, and proHidden() hides what sells or manages Pro: the sheet, the Settings row, every
+   config home card (5 Dec, serverCard), and the teach rows about it. The web and the Android app are unchanged. LL.pro (the
    billing Worker's entitlement) is untouched, and nothing reports isPro() as a payment. */
 function isIOSApp(){ try{ const C=window.Capacitor; return !!(C && typeof C.isNativePlatform==='function' && C.isNativePlatform() && typeof C.getPlatform==='function' && C.getPlatform()==='ios'); }catch(e){ return false; } }
 /* The iPhone app's in-app Safari sheet (?in=app, kept by the inline acq copy as html.in-app) is the iPhone
@@ -8550,7 +8568,8 @@ async function openProPortal(){
 /* Returning from Stripe checkout: a warm hello (the webhook flips the household to Pro). */
 (function(){ try{
   const q=new URLSearchParams(location.search);
-  if(q.get('pro')==='success'){ setTimeout(()=>toast('Welcome to Cubby Pro 🎉 Your trial has started'),1200); history.replaceState(null,'',location.pathname); }
+  // Asked when the toast is due, not at parse: a link can carry ?pro=success into the iPhone app, which shows no Pro.
+  if(q.get('pro')==='success'){ setTimeout(()=>{ if(!proHidden()) toast('Welcome to Cubby Pro 🎉 Your trial has started'); },1200); history.replaceState(null,'',location.pathname); }
   else if(q.get('pro')==='cancel'){ history.replaceState(null,'',location.pathname); }
 }catch(e){} })();
 async function joinProWaitlist(){
@@ -21918,9 +21937,11 @@ function normalizeLoadedState(saved){
    flash up and then vanish when the live document arrives. Here, at the very end of the script,
    because validating it reads PRO_TASTE and HOME_WIDGETS, which must already exist. Never in the
    localhost test boots (?e2e, ?fsemu): a gate must render what the code says, not what this browser
-   once cached. */
+   once cached. The one exception is a test that plants a cached copy itself and wants THIS read to be
+   what applies it: ?e2e=1&cfgcache=1 (test/home-same.test.js). Nothing changes for a parent: a real boot
+   has no e2e and reads the cache as before, and cfgcache only turns this same read back on. */
 try{
-  if(!/[?&](e2e|fsemu)=/.test(location.search)){
+  if(!/[?&](e2e|fsemu)=/.test(location.search) || /[?&]cfgcache=1(&|$)/.test(location.search)){
     const c=localStorage.getItem(CONFIG_KEY);
     if(c) cubbyApplyConfig(JSON.parse(c), true);
   }

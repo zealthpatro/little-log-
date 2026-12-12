@@ -1111,7 +1111,8 @@
       + consentHtml()
       + installRowHtml()
       + (msg ? '<div class="ll-auth-msg">' + msg + '</div>' : '')
-      + '<div style="margin-top:16px;font-size:12px;font-weight:700"><a href="/" style="color:var(--ink-soft,#6E635B)">About Cubby · little-cubby.com</a></div>'
+      // Not in the native app: "/" is the marketing home (Pro, prices), and the app would open it in its own webview.
+      + (isNativeApp() ? '' : '<div style="margin-top:16px;font-size:12px;font-weight:700"><a href="/" style="color:var(--ink-soft,#6E635B)">About Cubby · little-cubby.com</a></div>')
       + '</div>';
     document.getElementById('llGoogleBtn').onclick = signInGoogle;
     var llAppleBtn = document.getElementById('llAppleBtn');

@@ -57,14 +57,25 @@ GATES=$?
 } >> "$OUT"
 node tools/analytics.js >> "$OUT" 2>&1
 FUNNEL=$?
+{
+  echo '```'
+  echo
+  echo "## App opens — tools/app_opens.js"
+  echo
+  echo "Beside \"Active last 7 days\" above, which counts families who logged. It says first whether the server"
+  echo "measures app opens at all (ADR-001 item 8)."
+  echo '```'
+} >> "$OUT"
+node tools/app_opens.js >> "$OUT" 2>&1
+OPENS=$?
 echo '```' >> "$OUT"
 
-if [ "$GATES" -eq 0 ] && [ "$FUNNEL" -eq 0 ]; then
+if [ "$GATES" -eq 0 ] && [ "$FUNNEL" -eq 0 ] && [ "$OPENS" -eq 0 ]; then
   VERDICT="green"
 else
-  VERDICT="RED (gates exit $GATES, funnel exit $FUNNEL)"
+  VERDICT="RED (gates exit $GATES, funnel exit $FUNNEL, app opens exit $OPENS)"
 fi
 printf '\nVerdict: %s\n' "$VERDICT" >> "$OUT"
 /usr/bin/osascript -e "display notification \"$VERDICT — report in ~/cubby-reports/weekly-$DAY.md\" with title \"Cubby weekly health\"" 2>/dev/null
 
-[ "$GATES" -eq 0 ] && [ "$FUNNEL" -eq 0 ]
+[ "$GATES" -eq 0 ] && [ "$FUNNEL" -eq 0 ] && [ "$OPENS" -eq 0 ]

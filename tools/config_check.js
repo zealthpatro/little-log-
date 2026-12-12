@@ -26,6 +26,11 @@
  *   - the one-card queue holds exactly the QUEUE cards and can never make a locked widget wait; every use
  *     of al, homeWait, gentle and waits is a form this check reads, and the locked pills read no queue state
  *   renderHome is read with its comments blanked, so a comment never counts as code.
+ *   - the markers (ADR-001 item 5, the reader the browser half needs): every widget a slot prints and every
+ *     alert pill is wrapped in <!--w:id-->...<!--/w:id--> and each anchor in <!--a:anchor-->...<!--/a:anchor-->,
+ *     by one mark() that reads nothing but its two arguments; ids come only from homeOrder, never from config;
+ *     a widget that drew nothing gets no pair, and the anchor always does. Comments are not elements, so
+ *     they change nothing a parent can see; tools/config_check.js runs the real lines to prove it.
  *
  * Static: it lifts the config core out of app/index.html and runs it in a vm, no browser.
  *
@@ -65,13 +70,19 @@ const FRAME_TAIL = " ${surfaceUp ? '' : surfaceCard} </div>";
    added to any of them changes what she sees after the queue has decided, so it edits the spec too. */
 const PINNED = [
   ["const waits=(id,has)=>{ if(!has) return false; offered.push(id); if(kept) return true; kept=id; return false; };", 'the first card that has something takes the place, and only the first'],
-  ["w.alerts = homeOrder('alerts').filter(id=>!homeHidden(id)).map(id=>al[id]).join('');", 'every alert pill the queue leaves is printed'],
-  ["const slot = a => homeOrder(a).filter(id=>!homeHidden(id) && !homeWait[id]).map(id=>w[id]).join('\\n    ');", 'every widget the queue leaves is printed, in config order'],
+  ["w.alerts = homeOrder('alerts').filter(id=>!homeHidden(id)).map(id=>mark(id,al[id])).join('');", 'every alert pill the queue leaves is printed'],
+  ["const slot = a => '<!--a:'+a+'-->'+homeOrder(a).filter(id=>!homeHidden(id) && !homeWait[id]).map(id=>mark(id,w[id])).join('\\n    ')+'<!--/a:'+a+'-->';", 'every widget the queue leaves is printed, in config order'],
   ['w.consent = consentBanners();', 'the consent banners wait on nothing'],
   ["\n  al['preg-weeks'] += pregWeeksLeftAlert();\n", 'the pregnancy weeks pill waits on nothing'],
   ['const quickBlock = `<div class="sec-title with-act">', 'Quick log is always built']
 ];
 const WRITTEN_ONCE = ['w.alerts', 'w.consent', 'slot', 'quickBlock', 'waits'];
+/* The marker function, whole. It reads its two arguments and nothing else: no config, no clock, no state. An
+   empty widget comes back unchanged, so it gets no pair (the reader finds exactly the widgets on screen). */
+const MARK_LINE = "const mark = (id,h) => h ? '<!--w:'+id+'-->'+h+'<!--/w:'+id+'-->' : h;";
+/* Every name the two statements that print widgets may read. config, CFG, raw, Object, keys and the producers
+   are not here, so config text can never become a marker id. */
+const ALLOWED_PRINT_NAMES = ['w', 'al', 'a', 'id', 'mark', 'homeOrder', 'homeHidden', 'homeWait', 'const', 'slot', 'filter', 'map', 'join'];
 /* The two loops that empty a gentle pill, whole: one when it waits its turn, one in quiet hours. */
 const GENTLE_LOOPS = ["gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });", "gentle.forEach(id=>{ al[id]=''; });"];
 /* Every form the queue's names may take in renderHome. Any other use (an alias, Object.assign, delete, a
@@ -130,7 +141,7 @@ function load(src, opts) {
   };
   vm.createContext(ctx);
   vm.runInContext(defaults + '\n' + core + '\nthis.api = { cubbyConfigClean, cubbyApplyConfig, proLaunch, proCfg, proTasteMax, homeHidden, homeOrder, HOME_WIDGETS, CONFIG_KEY, PRO_CFG, PRO_LAUNCH, PRO_TASTE };', ctx);
-  return { api: ctx.api, store };
+  return { api: ctx.api, store, ctx };
 }
 
 /* renderHome with its comments blanked (code) and, in a second copy, its string and template text blanked
@@ -331,7 +342,7 @@ const CHECKS = [
     const wrong = [];
     const hid = api.cubbyConfigClean({ home: { hide: LOCKED } }).home.hide;
     if (hid.length) wrong.push('hid ' + hid.join(','));
-    const ok = api.cubbyConfigClean({ home: { hide: ['tips', 'hero', 'tips', 'banner', 7] } }).home.hide;
+    const ok = api.cubbyConfigClean({ home: { hide: ['tips', ['hero'], 'hero', 'tips', 'banner', 7, ['dose'], [['tips']]] } }).home.hide;
     if (!same(ok, ['tips', 'hero'])) wrong.push('hide tips,hero gave ' + JSON.stringify(ok));
     api.cubbyApplyConfig({ home: { hide: ['tips', 'dose'] } }, true);
     if (!api.homeHidden('tips') || api.homeHidden('dose')) wrong.push('homeHidden disagrees with the clean list');
@@ -346,7 +357,8 @@ const CHECKS = [
       const other = Object.keys(base.HOME_WIDGETS).filter((b) => b !== a).map((b) => base.HOME_WIDGETS[b][0][0]);
       const want = ids.slice(-2).reverse();
       const { api } = load(src);
-      api.cubbyApplyConfig({ home: { order: { [a]: want.concat([want[0], 'banner'], other) } } }, true);
+      // a one-id list is not an id: String(['hero']) is 'hero', so it would draw its widget twice
+      api.cubbyApplyConfig({ home: { order: { [a]: want.concat([want[0], 'banner', [want[0]], [want[1]]], other) } } }, true);
       const got = api.homeOrder(a);
       if (!same(sorted(got), sorted(ids)) || got.length !== ids.length) wrong.push(a + ' became ' + got.join(','));
       else if (!same(got.slice(0, 2), want)) wrong.push(a + ' ignored the configured order');
@@ -379,6 +391,27 @@ const CHECKS = [
     if (!String(store[api.CONFIG_KEY] || '').includes('March 2027')) wrong.push('a live document was not cached');
     api.cubbyApplyConfig(null, false);
     if (api.CONFIG_KEY in store) wrong.push('a deleted document stayed cached');
+    return wrong.length ? wrong : true;
+  }],
+
+  ['the boot read of the cached copy: a real boot reads it, a gate boot (?e2e, ?fsemu) does not, and only ?cfgcache=1 turns it back on', (src) => {
+    // The end-of-script block, run for real. A gate must render what the code says, not what this browser once cached, so
+    // e2e and fsemu boots skip the read; test/home-same.test.js plants a copy and boots ?e2e=1&cfgcache=1 to prove the
+    // app's own read applies it before the first paint. Anything else a parent can have in the URL reads the cache as ever.
+    const wrong = [];
+    const block = slice(src, 'try{\n  if(!/[?&](e2e|fsemu)=/', '\n}catch(e){}', 'the boot read of the cached config');
+    const reads = (search) => {
+      const { api, store, ctx } = load(src);
+      store[api.CONFIG_KEY] = JSON.stringify({ home: { hide: ['tips'] } });
+      const before = store[api.CONFIG_KEY];
+      ctx.location = { search };
+      vm.runInContext(block, ctx);
+      if (store[api.CONFIG_KEY] !== before) wrong.push(`the boot read wrote itself back under ${JSON.stringify(search)}`);
+      return api.homeHidden('tips');
+    };
+    [['', true], ['?go=feed', true], ['?utm_source=x', true], ['?cfgcache=1', true], ['?e2e=1&cfgcache=1', true], ['?fsemu=1&cfgcache=1', true], ['?cfgcache=1&e2e=1', true],
+      ['?e2e=1', false], ['?fsemu=1', false], ['?utm=a&e2e=1', false], ['?e2e=1&cfgcache=0', false], ['?e2e=1&cfgcache=10', false], ['?e2e=1&xcfgcache=1', false], ['?e2e=1&cfgcache=', false]]
+      .forEach(([search, want]) => { if (reads(search) !== want) wrong.push(`${JSON.stringify(search)} ${want ? 'must read' : 'must not read'} the cached copy`); });
     return wrong.length ? wrong : true;
   }],
 
@@ -520,6 +553,90 @@ const CHECKS = [
     const loops = count(code, 'gentle.forEach(');
     if (loops !== GENTLE_LOOPS.length) wrong.push(`gentle.forEach( appears ${loops} times, the spec writes ${GENTLE_LOOPS.length}`);
     return wrong.length ? wrong : true;
+  }],
+
+  ['the markers: every slot entry and every alert goes through mark(), its ids come only from homeOrder, and an empty widget gets no pair (the companion: the real lines run and are read back)', (src) => {
+    const h = home(src);
+    const wrong = [];
+    // 1. mark is written once, as the spec writes it, and called in exactly the two places that print a widget
+    const n = count(h.code, MARK_LINE);
+    if (n !== 1) wrong.push(`mark() is written ${n} times as the spec writes it, not once`);
+    const calls = (h.bare.match(/(?<![\w$.])mark\s*\(/g) || []).length;
+    if (calls !== 2) wrong.push(`mark( is called ${calls} times, not twice (once for the slot entries, once for the alert pills)`);
+    // 2. the two statements that print widgets, read as statements: root, one map, only names the spec allows
+    const stmt = (start, end) => {
+      const i = h.code.indexOf(start); if (i < 0) return null;
+      const j = h.code.indexOf(end, i); return j < 0 ? null : { code: h.code.slice(i, j + end.length), bare: h.bare.slice(i, j + end.length) };
+    };
+    const al = stmt('w.alerts =', ';\n'), sl = stmt('const slot =', ';\n');
+    const read = (st, what, root, mapBody, wrap) => {
+      if (!st) return wrong.push(`cannot find ${what} in renderHome`);
+      const body = st.code.replace(/^\s*(?:const slot|w\.alerts)\s*=\s*(?:a\s*=>\s*)?/, '').replace(/;\s*$/, '');
+      const inner = wrap ? (body.startsWith(wrap[0]) && body.endsWith(wrap[1]) ? body.slice(wrap[0].length, body.length - wrap[1].length) : null) : body;
+      if (inner === null) return wrong.push(`${what} is not wrapped in its anchor pair ${wrap[0]} ... ${wrap[1]}`);
+      if (!inner.startsWith(root)) wrong.push(`${what} does not start from ${root}: its ids would not come from the registry`);
+      const maps = inner.split('.map(').length - 1;
+      if (maps !== 1 || !inner.includes('.map(' + mapBody + ')')) wrong.push(`${what} does not print through exactly one .map(${mapBody})`);
+      const names = (st.bare.match(/(?<![\w$.])[A-Za-z_$][\w$]*/g) || []).filter((x) => ALLOWED_PRINT_NAMES.indexOf(x) < 0);
+      if (names.length) wrong.push(`${what} reads ${[...new Set(names)].join(', ')}, a name the spec does not allow where ids are chosen (config text must never reach a marker)`);
+    };
+    read(al, 'the alert pills', "homeOrder('alerts')", 'id=>mark(id,al[id])', null);
+    read(sl, 'the slot', 'homeOrder(a)', 'id=>mark(id,w[id])', ["'<!--a:'+a+'-->'+", "+'<!--/a:'+a+'-->'"]);
+    // 3. every slot( call names an anchor the registry has, by literal
+    const { api } = load(src);
+    const slots = [...h.code.matchAll(/(?<![\w$.])slot\(([^)]*)\)/g)].map((m) => m[1]);
+    slots.forEach((a) => { if (!/^'[a-z]+'$/.test(a) || !api.HOME_WIDGETS[a.slice(1, -1)]) wrong.push(`slot(${a}) names an anchor by something other than a registry literal`); });
+    // 4. run the real lines, even when the reading above found something: the two halves are graded on their own. The companion: marked widgets are found by the same reader that must find nothing for an empty one.
+    try {
+    const i = h.code.indexOf('const mark ='), j = h.code.indexOf(';\n', h.code.indexOf('const slot ='));
+    if (i < 0 || j < 0) throw new Error('cannot find the lines from const mark to const slot to run');
+    const lines = h.code.slice(i, j + 1).replace(/\bw\.ask = [^\n]*\n/, '');
+    const build = (cfg, fill) => {
+      const L = load(src); L.api.cubbyApplyConfig(cfg, true);
+      const w = {}, alr = {}, homeWait = {};
+      ['top', 'feed'].forEach((a) => L.api.HOME_WIDGETS[a].forEach(([id]) => { w[id] = fill(id); }));
+      L.api.HOME_WIDGETS.alerts.forEach(([id]) => { alr[id] = fill(id); });
+      const ctx = { w, al: alr, homeWait, homeOrder: L.api.homeOrder, homeHidden: L.api.homeHidden, out: null };
+      vm.createContext(ctx);
+      vm.runInContext(lines + '\nout = { top: slot("top"), feed: slot("feed"), alerts: w.alerts };', ctx);
+      return { out: ctx.out, L };
+    };
+    const tags = (html) => [...html.matchAll(/<!--(\/?)([wa]):([^>]*?)-->/g)].map((m) => ({ close: !!m[1], kind: m[2], id: m[3] }));
+    const reg = {}; Object.keys(api.HOME_WIDGETS).forEach((a) => api.HOME_WIDGETS[a].forEach(([id]) => { reg[id] = a; }));
+    const balanced = (html) => { const st = []; for (const t of tags(html)) { if (!t.close) st.push(t.kind + t.id); else if (st.pop() !== t.kind + t.id) return false; } return st.length === 0; };
+    const pair = (id, body) => `<!--w:${id}-->${body}<!--/w:${id}-->`;
+    // every widget filled: each is wrapped, in homeOrder's order, and the feed's alerts entry holds the pills' pairs
+    const full = build(null, (id) => `<i data-id="${id}"></i>`);
+    ['top', 'feed'].forEach((a) => {
+      const want = full.L.api.homeOrder(a).map((id) => pair(id, id === 'alerts' ? full.out.alerts : `<i data-id="${id}"></i>`)).join('\n    ');
+      const got = full.out[a];
+      if (got !== `<!--a:${a}-->${want}<!--/a:${a}-->`) wrong.push(`the ${a} slot prints ${JSON.stringify(got.slice(0, 160))}, not every entry marked in order`);
+      if (!balanced(got)) wrong.push(`the ${a} slot's markers are not balanced`);
+    });
+    const wantAl = full.L.api.homeOrder('alerts').map((id) => pair(id, `<i data-id="${id}"></i>`)).join('');
+    if (full.out.alerts !== wantAl) wrong.push(`the alert pills print ${JSON.stringify(full.out.alerts.slice(0, 160))}, not every pill marked in order`);
+    // taking the markers out leaves exactly the unmarked page: nothing but comments was added
+    const bare = (html) => html.replace(/<!--\/?[wa]:[^>]*?-->/g, '');
+    const plain = full.L.api.homeOrder('feed').map((id) => (id === 'alerts' ? full.L.api.homeOrder('alerts').map((x) => `<i data-id="${x}"></i>`).join('') : `<i data-id="${id}"></i>`)).join('\n    ');
+    if (bare(full.out.feed) !== plain) wrong.push('with the markers taken out the feed is not what it printed before them');
+    // the empty rule: a widget that drew '' has no pair, and an anchor with nothing in it still has its own
+    const none = build(null, () => '');
+    ['top', 'feed'].forEach((a) => { if (tags(none.out[a]).some((t) => t.kind === 'w')) wrong.push(`an empty widget got a pair in ${a}: ${JSON.stringify(none.out[a].slice(0, 120))}`); if (!none.out[a].startsWith(`<!--a:${a}-->`) || !none.out[a].endsWith(`<!--/a:${a}-->`)) wrong.push(`the empty ${a} anchor lost its own pair`); });
+    const one = build(null, (id) => (id === 'dose' ? '<i></i>' : ''));
+    if (one.out.alerts !== pair('dose', '<i></i>')) wrong.push(`one pill drew, so only it is marked: got ${JSON.stringify(one.out.alerts)}`);
+    if (!one.out.feed.includes(pair('alerts', pair('dose', '<i></i>')))) wrong.push('the feed entry for the alerts does not hold the dose pill pair');
+    // hostile config: whatever a document says, every id in a marker is a registry id, in its own anchor
+    const hostile = [{ home: { order: { feed: ['<script>', 'x"y', 'hero', 'dose'], top: ['consent', 'a--b'], alerts: ['--><b>', 'visit'] }, hide: ['tips', '<i>'] } }, { home: { order: { feed: ['server', 'hero'] }, hide: ['hero'] } },
+      { home: { order: { feed: [['hero'], 'tips'], top: [['consent']], alerts: [['dose'], ['month']] }, hide: [['tips']] } }];
+    hostile.forEach((cfg, k) => {
+      const r = build(cfg, (id) => `<i data-id="${id}"></i>`);
+      ['top', 'feed'].forEach((a) => tags(r.out[a]).forEach((t) => { if (t.kind === 'w' && reg[t.id] !== a && !(a === 'feed' && reg[t.id] === 'alerts')) wrong.push(`document ${k}: ${JSON.stringify(t.id)} marked in ${a}`); if (t.kind === 'a' && t.id !== a) wrong.push(`document ${k}: anchor ${JSON.stringify(t.id)} in ${a}`); }));
+      tags(r.out.alerts).forEach((t) => { if (reg[t.id] !== 'alerts') wrong.push(`document ${k}: ${JSON.stringify(t.id)} marked among the alert pills`); });
+      // and each id is marked once: a one-id list that String() turned back into an id would draw its widget twice
+      ['top', 'feed', 'alerts'].forEach((x) => { const seen = {}; tags(r.out[x]).filter((t) => t.kind === 'w' && !t.close).forEach((t) => { seen[t.id] = (seen[t.id] || 0) + 1; }); Object.keys(seen).filter((id) => seen[id] > 1).forEach((id) => wrong.push(`document ${k}: ${id} is marked ${seen[id]} times in ${x}`)); });
+    });
+    } catch (e) { wrong.push('running the real lines threw: ' + e.message); }
+    return wrong.length ? wrong : true;
   }]
 ];
 
@@ -553,8 +670,8 @@ const MUTATIONS = [
   ['a due visit joins the gentle cards', 'never makes a locked', (s) => once(s, "const gentle=['month','poster','child','install'];", "const gentle=['month','poster','child','install','visit'];")],
   ['the dose pill waits its turn', 'never makes a locked', (s) => once(s, "    if(waits('guide', w.guide)) homeWait.guide=1;", "    if(waits('dose', al.dose)) al.dose='';\n    if(waits('guide', w.guide)) homeWait.guide=1;")],
   ['the gentle loop walks every alert pill', 'never makes a locked', (s) => once(s, "gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });", "homeOrder('alerts').forEach(id=>{ if(waits(id, al[id])) al[id]=''; });")],
-  ['alert pills drawn one at a time', 'fixed lines', (s) => once(s, ".map(id=>al[id]).join('');", ".map(id=>al[id]).filter(Boolean).slice(0,1).join('');")],
-  ['the feed capped at three cards', 'fixed lines', (s) => once(s, ".map(id=>w[id]).join('\\n    ');", ".map(id=>w[id]).filter(Boolean).slice(0,3).join('\\n    ');")],
+  ['alert pills drawn one at a time', 'fixed lines', (s) => once(s, ".map(id=>mark(id,al[id])).join('');", ".map(id=>mark(id,al[id])).filter(Boolean).slice(0,1).join('');")],
+  ['the feed capped at three cards', 'fixed lines', (s) => once(s, ".map(id=>mark(id,w[id])).join('\\n    ')", ".map(id=>mark(id,w[id])).filter(Boolean).slice(0,3).join('\\n    ')")],
   ['the consent banners wait for Get started', 'fixed lines', (s) => once(s, 'w.consent = consentBanners();', "w.consent = gsCard ? '' : consentBanners();")],
   ['nothing ever waits its turn', 'fixed lines', (s) => once(s, 'if(kept) return true;', 'if(kept) return false;')],
   ['an early return at night skips the pills', 'fixed lines', (s) => once(s, "  const al={dose:''", "  if(isNightHome()) return '';\n  const al={dose:''")],
@@ -570,6 +687,20 @@ const MUTATIONS = [
   ['a promo card above the top slot', 'home frame', (s) => once(s, '    ${wwLine}\n', '    ${wwLine}\n    ${promoBanner()}\n')],
   ['rollout off hides a locked widget', 'keeps its order', (s) => once(s, 'function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0; }', "function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0 || CFG.rollout[id]==='off'; }")],
   ['the nudge hidden with no document', 'keeps its order', (s) => once(s, 'function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0; }', "function homeHidden(id){ return CFG.home.hide.indexOf(id)>=0 || id==='nudge'; }")],
+  ['a slot entry is printed without its marker', 'the markers', (s) => once(s, '.map(id=>mark(id,w[id]))', '.map(id=>w[id])')],
+  ['an alert pill is printed without its marker', 'the markers', (s) => once(s, '.map(id=>mark(id,al[id]))', '.map(id=>al[id])')],
+  ['the slot takes its ids from the config order', 'the markers', (s) => once(s, "'-->'+homeOrder(a).filter(", "'-->'+(CFG.home.order[a]||homeOrder(a)).filter(")],
+  ['an alert pill is marked with a fixed id', 'the markers', (s) => once(s, '.map(id=>mark(id,al[id]))', ".map(id=>mark('dose',al[id]))")],
+  ['a third widget is marked outside the two statements', 'the markers', (s) => once(s, "w.ask = homeHidden('ask') ? '' : askBoxRow();", "w.ask = homeHidden('ask') ? '' : mark('ask',askBoxRow());")],
+  ['an empty widget gets a pair too', 'the markers', (s) => once(s, "const mark = (id,h) => h ? '<!--w:'+id+'-->'+h+'<!--/w:'+id+'-->' : h;", "const mark = (id,h) => '<!--w:'+id+'-->'+h+'<!--/w:'+id+'-->';")],
+  ['a gate boot reads the cached config too', 'the boot read of the cached copy', (s) => once(s, "if(!/[?&](e2e|fsemu)=/.test(location.search) || /[?&]cfgcache=1(&|$)/.test(location.search)){", "if(true){")],
+  ['cfgcache never turns the read back on', 'the boot read of the cached copy', (s) => once(s, " || /[?&]cfgcache=1(&|$)/.test(location.search)){", "){")],
+  ['cfgcache=0 turns the read on too', 'the boot read of the cached copy', (s) => once(s, "/[?&]cfgcache=1(&|$)/.test(location.search)", "/[?&]cfgcache=/.test(location.search)")],
+  ['the order loop takes an id that is not a string (a one-id list draws its widget twice)', 'reordering an anchor', (s) => once(s, "if(typeof id==='string' && anchorOf[id]===a && seen.indexOf(id)<0)", "if(anchorOf[id]===a && seen.indexOf(id)<0)")],
+  ['the order loop takes an id that is not a string (the markers see it twice)', 'the markers', (s) => once(s, "if(typeof id==='string' && anchorOf[id]===a && seen.indexOf(id)<0)", "if(anchorOf[id]===a && seen.indexOf(id)<0)")],
+  ['the hide loop takes an id that is not a string', 'a locked widget can never be hidden', (s) => once(s, "if(typeof id==='string' && anchorOf[id] && !locked[id]", "if(anchorOf[id] && !locked[id]")],
+  ['the anchor loses its closing marker', 'the markers', (s) => once(s, "+'<!--/a:'+a+'-->';", ";")],
+  ['the markers become elements', 'the markers', (s) => once(s, "const mark = (id,h) => h ? '<!--w:'+id+'-->'+h+'<!--/w:'+id+'-->' : h;", "const mark = (id,h) => h ? '<div data-w=\"'+id+'\">'+h+'</div>' : h;")],
   ['quiet hours make the alerts slot wait', 'never makes a locked', (s) => once(s, "['teach','get-started','guide','server','nudge','coach','tips','good-read'].forEach(id=>{ homeWait[id]=1; })", "['teach','get-started','guide','server','nudge','coach','tips','good-read','alerts'].forEach(id=>{ homeWait[id]=1; })")]
 ];
 
