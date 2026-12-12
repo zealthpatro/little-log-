@@ -600,6 +600,22 @@ async function until(fn, ms) {
     ok('R10 never told she is no longer in it', !(await B10.sawLost()));
     ok('R10 nothing thrown', B10.errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, B10.errs.slice(0, 4));
 
+    console.log('R10b. The same, while she is half-way through an entry: the reopening waits for her');
+    const B = await bornHeld('fay@accesslost.test', 'fay-r10b', false);
+    ok('(R10b: her new family opens from the phone, its writes held)', !!B.opened && B.h.held.length > 0, { took: B.took, held: B.h.held.length });
+    await B.page.evaluate(() => { window.__r10b = 1; openSheet('<div class="sheet-title">A note</div><textarea id="r10bText"></textarea>'); });
+    await B.page.focus('#r10bText'); await B.page.keyboard.type('Slept on her side');
+    B.h.on = false; B.h.held.splice(0).forEach((r) => r.continue().catch(() => {}));
+    const landedB = await until(async () => (await hidOf(B.uid)) === B.made.hid, 30000);
+    await sleep(10000);
+    const kept = await B.page.evaluate(() => ({ same: !!window.__r10b, text: (document.getElementById('r10bText') || {}).value || null }));
+    ok('(R10b: her pointer lands while she types)', !!landedB);
+    ok('R10b what she is typing survives: no reopening under her open sheet', kept.same && kept.text === 'Slept on her side', kept);
+    await B.page.evaluate(() => closeSheet());
+    const liveB = await until(() => B.page.evaluate((hh) => !window.__r10b && !!(window.LL && LL.live) && LL.householdId === hh, B.made.hid), 20000);
+    ok('R10b once she closes it, her family opens again, live', !!liveB, await B.page.evaluate(() => window.LL && { live: LL.live, same: !!window.__r10b }));
+    ok('R10b never told she is no longer in it', !(await B.sawLost()));
+
     console.log('R11. She is removed and put back inside the 1.5 s re-check: her listeners come back');
     ok('(R11: Cara is put back into the family)', await addCaregiver(hid, caraUid));
     const G = await openPhone('cara-r11');
@@ -612,9 +628,53 @@ async function until(fn, ms) {
     const back = await until(() => G.page.evaluate(() => !window.__r11 && !!(window.LL && LL.live) && !document.getElementById('llAuthOv')), 20000);
     ok('R11 her family opens again, live (not left on a dead listener)', !!back, await G.page.evaluate(() => ({ live: window.LL && LL.live, sameDoc: !!window.__r11 })));
     ok('R11 never told she is no longer in it', !(await noteUp(G.page)));
+    const t11 = Date.now();
     await G.page.evaluate(() => { window.__r11b = 1; });
-    await sleep(6000);
-    ok('R11 and it opens again once, not in a loop', await G.page.evaluate(() => !!window.__r11b && !!LL.live));
+    await sleep(3000);
+    ok('(R11: a second blip inside the minute: removed)', (await adminRemove()) === 'removed');
+    await sleep(150);
+    ok('(R11: and put back)', await addCaregiver(hid, caraUid));
+    await sleep(8000);
+    ok('R11 inside the minute it does not open again (never a loop)', await G.page.evaluate(() => !!window.__r11b));
+    const again = await until(() => G.page.evaluate(() => !window.__r11b && !!(window.LL && LL.live) && !document.getElementById('llAuthOv')), 75000);
+    ok('R11 but once the minute is up it does, and her family is live (a second blip is not left dead)', !!again, { after: Date.now() - t11, live: await G.page.evaluate(() => window.LL && LL.live) });
+    ok('R11 never told she is no longer in it, either time', !(await noteUp(G.page)));
+
+    console.log('R12. The refusal comes with Family & sharing open, and she signs out from the wait');
+    /* Her own users doc has a write on its way, a save is waiting to be flushed, and her writes are held: the premise
+       wait covers the family (closing the modal), and its card offers Sign out. Tapped twice, it signs her out once,
+       says so, and does not hang on the flush. */
+    ok('(R12: Cara is put back into the family)', await addCaregiver(hid, caraUid));
+    const K = await openPhone('cara-r12');
+    const hk = { on: false, held: [] };
+    await holdOn(hk)(K.page);
+    await signIn(K.page, 'cara@accesslost.test');
+    ok('R12: Cara boots into Olga\'s family', await booted(K.page, caraUid, hid));
+    await sleep(1500);
+    const fam = await K.page.evaluate(() => { window.openFamily(); return !!document.getElementById('llModalOv'); });
+    hk.on = true;
+    await K.page.evaluate((u) => { window.LL.db.collection('users').doc(u).set({ r12: Date.now() }, { merge: true }); }, caraUid);
+    await sleep(800);
+    ok('(R12: Family & sharing is open, her own users write is held)', fam && hk.held.length > 0, { fam, held: hk.held.length });
+    ok('(R12: the removal is taken by the server)', (await adminRemove()) === 'removed');
+    const cov = await until(() => coveredUp(K.page), 15000);
+    ok('R12 the family is covered, Family & sharing closed', !!cov, await K.page.evaluate(() => ({ modal: !!document.getElementById('llModalOv'), ov: !!document.getElementById('llAuthOv') })));
+    const outBtn = await until(() => K.page.evaluate(() => !!document.querySelector('#llAuthOv .ll-conn-signout')), 15000);
+    ok('(R12: the wait card offers Sign out)', !!outBtn);
+    await K.page.evaluate(() => {
+      const so = window.LL.signOut; window.__so = 0;
+      window.LL.signOut = function () { window.__so++; return so.apply(this, arguments); };
+      // A save is always waiting to be flushed until she is signed out, however long the sign-out's first step takes.
+      window.__r12tick = setInterval(() => { try { if (!window.LL.auth.currentUser) return clearInterval(window.__r12tick); state.events.push({ id: 'r12' + Date.now(), type: 'feed', time: Date.now() }); persist(); } catch (e) {} }, 100);
+    });
+    await sleep(300);
+    const t12 = Date.now();
+    const tapped = await K.page.evaluate(() => { const b = document.querySelector('#llAuthOv .ll-conn-signout'); b.click(); b.click(); return { disabled: b.disabled, text: b.textContent }; });
+    ok('R12 Sign out says so and cannot be tapped again', tapped.disabled === true && tapped.text === 'Signing you out…', tapped);
+    const gone = await until(() => K.page.evaluate(() => !(window.LL.auth && window.LL.auth.currentUser)), 16000);   // push release 3 s, then at most three bounded flushes
+    ok('R12 she is signed out promptly, a held flush does not hold her', !!gone, { took: Date.now() - t12 });
+    ok('R12 and signed out once, not twice', (await K.page.evaluate(() => window.__so)) === 1, await K.page.evaluate(() => window.__so));
+    hk.on = false; hk.held.splice(0).forEach((r) => r.continue().catch(() => {}));
   }
 
   /* ================================================================================================ */

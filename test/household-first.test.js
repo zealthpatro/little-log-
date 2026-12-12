@@ -173,7 +173,17 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     ok('with her own write on its way, nothing is said and her pointer is not written yet', R.c.now === 0 && R.c.serverGets === 0, R.c);
     ok('but the family is covered at once, with the premise wait\'s own card if it takes long', R.c.covers === 1 && JSON.stringify(R.c.card) === '["premise"]', R.c);
     ok('and the widget forgets it at once', JSON.stringify(R.c.wipes) === '["accessLost"]', R.c.wipes);
-    ok('and the cover holds against a boot finishing underneath (hideOverlay waits)', R.cx.premiseCover === true, R.cx.premiseCover);
+    {
+      // The real showPremiseCover, then the real hideOverlay (a boot finishing underneath), in one sandbox.
+      const SPC = lift(STORE, 'showPremiseCover'), HO = lift(STORE, 'hideOverlay');
+      const c = { sheet: 0, modal: 0, removed: 0 }, cls = new Set();
+      const ov = { classList: { add: (k) => cls.add(k), remove: (k) => cls.delete(k) }, innerHTML: '', remove() { c.removed++; } };
+      const cx = { premiseCover: false, _statusRot: null, clearInterval() {}, window: { closeSheet() { c.sheet++; } }, closeModal() { c.modal++; },
+        overlay: () => ov, document: { getElementById: () => ov } };
+      vm.createContext(cx); vm.runInContext((SPC || '') + '\n' + (HO || ''), cx);
+      if (SPC && HO) { cx.showPremiseCover(); cx.hideOverlay(); }
+      ok('the real cover closes her sheet and the modal, is opaque (ll-premise), and holds against hideOverlay', !!SPC && !!HO && c.sheet === 1 && c.modal === 1 && cls.has('ll-premise') && cls.has('ll-booting') && c.removed === 0 && /Checking your Cubby/.test(ov.innerHTML), { c, cls: [...cls] });
+    }
     R.ptr.open(); await settle();
     ok('once it is answered and the server still refuses her, she is told', R.c.now === 1 && R.c.serverGets === 1 && R.c.done === 1, R.c);
     ok('and the cover is released first, so the note can show', R.cx.premiseCover === false, R.cx.premiseCover);
@@ -212,22 +222,63 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     ok('relistenWhenSettled waits for her pointer', W.c.reload === 0, W.c);
     W.ptr.open(); await settle();
     ok('then opens the page again, once however often it is asked', W.c.reload === 1, W.c);
-    const RO = lift(STORE, 'reloadOnce');
-    const ro = () => { const store = {}, c = { reload: 0 }; const cx = { Date, RELISTEN_KEY: 'cubby-relisten', sessionStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, location: { reload() { c.reload++; } } };
-      vm.createContext(cx); vm.runInContext(RO || '', cx); return { cx, c }; };
-    const O = ro();
-    const first = RO ? O.cx.reloadOnce() : 'missing', second = RO ? O.cx.reloadOnce() : 'missing';
-    ok('reloadOnce opens the page again, and never twice in a minute (no loop)', first === true && second === false && O.c.reload === 1, { first, second, c: O.c });
+    const RL = (lift(STORE, 'busyHere') || '') + '\n' + (lift(STORE, 'reloadOnce') || '') + '\n' + (lift(STORE, 'tryRelisten') || '');
+    const rl = () => {
+      const store = {}, c = { reload: 0 }, timers = [];
+      const env = { now: 1e9, busy: false, hidden: false };
+      const cx = { RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null,
+        Date: { now: () => env.now }, setTimeout: (f, ms) => { const t = { f, at: env.now + ms }; timers.push(t); return t; }, clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+        sessionStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, location: { reload() { c.reload++; } },
+        document: { get visibilityState() { return env.hidden ? 'hidden' : 'visible'; }, querySelector: () => (env.busy ? {} : null), getElementById: () => null, get activeElement() { return env.active || null; } } };
+      vm.createContext(cx); vm.runInContext(RL, cx);
+      const tick = (ms) => { env.now += ms; timers.filter((t) => t.at <= env.now).forEach((t) => { cx.clearTimeout(t); t.f(); }); };
+      return { cx, c, env, tick, store };
+    };
+    let Z = rl();
+    Z.cx.reloadOnce();
+    ok('reloadOnce opens the page again when she is not in the middle of anything', Z.c.reload === 1, Z.c);
+    Z = rl(); Z.env.busy = true; Z.cx.reloadOnce(); Z.tick(5000);
+    ok('while a sheet of hers is open it waits (nothing she is typing is lost)', Z.c.reload === 0, Z.c);
+    Z.env.busy = false; Z.tick(2000);
+    ok('and goes once it closes', Z.c.reload === 1, Z.c);
+    Z = rl(); Z.env.busy = true; Z.cx.reloadOnce(); Z.env.hidden = true; Z.tick(1600);
+    ok('or once the page is put away', Z.c.reload === 1, Z.c);
+    Z = rl(); Z.env.active = { tagName: 'TEXTAREA', closest: () => null }; Z.cx.reloadOnce(); Z.tick(3000);
+    ok('while she is typing in a field it waits', Z.c.reload === 0, Z.c);
+    Z.env.active = { tagName: 'TEXTAREA', closest: (q) => (q === '#sheet' ? {} : null) }; Z.tick(2000);
+    ok('a field left focused in a sheet she has closed does not hold it', Z.c.reload === 1, Z.c);
+    Z = rl(); Z.cx.reloadOnce(); Z.cx.reloadOnce(); Z.tick(1000);
+    ok('never twice inside a minute (no loop)', Z.c.reload === 1, Z.c);
+    Z.tick(60000);
+    ok('but a second blip is not left dead: it goes once the minute is up', Z.c.reload === 2, Z.c);
+    {
+      // LL.signOut with a flush that never answers (her writes held, or offline): each flush is bounded, so she is
+      // signed out in seconds, not never (T94 round 2).
+      const i = STORE.indexOf('window.LL.signOut = async function'); let j = STORE.indexOf('{', i), d = 0, body = null;
+      for (; i >= 0 && j < STORE.length; j++) { if (STORE[j] === '{') d++; else if (STORE[j] === '}' && --d === 0) { body = STORE.slice(i, j + 1); break; } }
+      const c = { out: 0, flush: 0 };
+      const cx = { window: { LL: {} }, setTimeout, clearTimeout, Promise, localStorage: { removeItem() {} },
+        auth: { currentUser: { uid: 'u' }, signOut() { c.out++; } }, teardown() {}, pushTimer: 1,
+        pushNow() { c.flush++; cx.pushTimer = null; return new Promise(() => {}); } };
+      vm.createContext(cx); vm.runInContext(body || '', cx);
+      const t0 = Date.now();
+      const v = body ? await within(cx.window.LL.signOut(), 5000) : null;
+      ok('LL.signOut does not hang on a flush the server never answers (each bounded to 3 s)', !!v && c.out === 1 && c.flush === 1 && Date.now() - t0 < 4500, { v: !!v, c, took: Date.now() - t0 });
+    }
     const BW = (STORE.match(/BORN_WAIT_MS = (\d+)/) || [])[1], JW = (STORE.match(/var JOIN_WAIT_MS = (\d+)/) || [])[1];
     ok('a new family opens before the connectivity card would show (BORN_WAIT_MS < JOIN_WAIT_MS)', !!BW && !!JW && +BW < +JW, { BW, JW });
     const SL = lift(STORE, 'settleLate');
-    const sl = (same) => { const c = []; const cx = { console: { warn() {} }, Object, sameAccount: () => same,
+    const sl = (same, ptrNow) => { const c = []; const cx = { console: { warn() {} }, Object, sameAccount: () => same,
       settlePending(u, p, hid) { c.push({ drained: p.drained, hid }); },
-      db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve({ exists: true, data: () => ({ householdId: 'H1' }) }) }) }) } };
+      db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve({ exists: true, data: () => ({ householdId: ptrNow }) }) }) }) } };
       vm.createContext(cx); vm.runInContext(SL || '', cx); if (SL) cx.settleLate({ uid: 'u' }, { kind: 'born', hid: 'H1' }); return c; };
-    let L = sl(true); await settle();
-    ok('settleLate settles the marker with the pointer the phone holds', L.length === 1 && L[0].drained === true && L[0].hid === 'H1', L);
-    L = sl(false); await settle();
+    let L = sl(true, 'H1'); await settle();
+    ok('settleLate settles the marker with the pointer the phone holds (still hers)', L.length === 1 && L[0].drained === true && L[0].hid === 'H1', L);
+    L = sl(true, 'H2'); await settle();
+    ok('settleLate passes the phone\'s pointer, not the marker\'s family (moved on)', L.length === 1 && L[0].hid === 'H2', L);
+    L = sl(true, null); await settle();
+    ok('settleLate passes none when the phone holds none (her batch refused)', L.length === 1 && L[0].hid === null, L);
+    L = sl(false, 'H1'); await settle();
     ok('and does nothing once another account is signed in', L.length === 0, L);
   }
   {

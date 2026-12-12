@@ -1404,6 +1404,7 @@
 
   function teardown() {
     premiseCover = false; relistenArmed = false;   // a sign-out from a wait's card: the next screen is hers to show
+    relistenDue = false; if (relistenTimer) { clearTimeout(relistenTimer); relistenTimer = null; }   // nor is a re-listen of the family she left
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
     // The widget's flags (plan 1 Task 8): no household is booted or live until the next one boots.
     window.LL.hhBooted = 0; window.LL.hhUid = null; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
@@ -3655,18 +3656,32 @@
     relistenArmed = true;
     pointerSettled(u).then(function () { if (sameAccount(u) && !deletingAccount) reloadOnce(); });
   }
-  /* Open the page again to bring dead listeners back, at most once a minute in this tab: a second refusal right
-     after a reload is left to the listener's own path, never a loop. */
-  var RELISTEN_KEY = 'cubby-relisten';
-  function reloadOnce() {
-    try {
-      var t = +sessionStorage.getItem(RELISTEN_KEY) || 0;
-      if (Date.now() - t < 60000) return false;
-      sessionStorage.setItem(RELISTEN_KEY, String(Date.now()));
-    } catch (e) { return false; }
-    location.reload();
-    return true;
+  /* Bring dead listeners back by opening the page again (T94). startSync is not run twice for one family instead: it
+     replays the quick-close outbox, resets the boot, and its closures tell families apart by hhRef's identity.
+     The reload never takes what she is in the middle of: while a sheet, the family modal or a field she is typing in
+     is up, it waits, and goes when that closes or the page is put away. At most once a minute in this tab (no
+     loop); asked again inside the minute, it goes once the minute is up, so a second blip is never left dead. */
+  var RELISTEN_KEY = 'cubby-relisten', relistenDue = false, relistenTimer = null;
+  function busyHere() {
+    if (document.querySelector('#sheet.show') || document.getElementById('llModalOv')) return true;
+    var a = document.activeElement;
+    if (!a || !(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return false;
+    return !(a.closest && a.closest('#sheet'));   // a field left focused in a sheet she has closed is not in use
   }
+  function reloadOnce() { relistenDue = true; tryRelisten(); }
+  function tryRelisten() {
+    if (relistenTimer) { clearTimeout(relistenTimer); relistenTimer = null; }
+    if (!relistenDue) return;
+    if (document.visibilityState !== 'hidden' && busyHere()) { relistenTimer = setTimeout(tryRelisten, 1500); return; }
+    var t = 0;
+    try { t = +sessionStorage.getItem(RELISTEN_KEY) || 0; } catch (e) { relistenDue = false; return; }   // no guard, no reload
+    var wait = 60000 - (Date.now() - t);
+    if (wait > 0) { relistenTimer = setTimeout(tryRelisten, wait); return; }
+    try { sessionStorage.setItem(RELISTEN_KEY, String(Date.now())); } catch (e) { relistenDue = false; return; }
+    relistenDue = false;
+    location.reload();
+  }
+  document.addEventListener('visibilitychange', function () { if (relistenDue && document.visibilityState === 'hidden') tryRelisten(); });
   function showAccessLost() {
     if (accessLostShown) return;
     // Deleting your own account also drops you from members, which fires this same snapshot. Telling
