@@ -142,7 +142,13 @@ async function adminPatch(p, obj) {
 async function until(fn, ms) {
   const stop = Date.now() + (ms || 10000);
   let v;
-  while (Date.now() < stop) { v = await fn(); if (v) return v; await sleep(100); }
+  /* A page that opens again while it is being read (a reload a section stages and waits for, R10b, R11) destroys the
+     read's context: that is "not yet", read again. Any other error is still thrown. */
+  const NAVIGATED = /Execution context was destroyed|Cannot find context with specified id|Inspected target navigated or closed/;
+  while (Date.now() < stop) {
+    try { v = await fn(); } catch (e) { if (!NAVIGATED.test(String(e && e.message))) throw e; v = null; }
+    if (v) return v; await sleep(100);
+  }
   return v;
 }
 
@@ -223,6 +229,13 @@ async function until(fn, ms) {
   // The accessLost wipe's mark on the glass: a clear and then the signed-out snapshot ('switch' sends no snapshot).
   const lostWipe = (log) => log.some((x, i) => x.op === 'clear' && log.slice(i + 1).some((y) => y.op === 'set' && y.state === 'signedOut'));
   const familyShown = (page) => page.evaluate(() => !document.getElementById('llAuthOv') && !!(window.LL && LL.hhBooted));
+  /* Every load of a page's main frame after this call, with the reason Chrome gives (reload, script). A section
+     asserts the loads it stages and fails on any other. */
+  const navWatch = (page) => {
+    const w = { loads: [] };
+    page.on('framenavigated', (f) => { if (f === page.mainFrame()) w.loads.push(f.url().replace(/^https?:\/\/[^/]+/, '')); });
+    return w;
+  };
   const signIn = (page, email) => page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW);
   const hidOf = async (uid) => ((await adminGet('users/' + uid)) || {}).householdId || null;
   const booted = async (page, uid, hid, ms) => {
@@ -547,6 +560,7 @@ async function until(fn, ms) {
     const D = await openPhone(tag);
     const h = { on: true, held: [] };
     await holdOn(h)(D.page);
+    const navD = navWatch(D.page);
     await signIn(D.page, email);
     const made = await until(() => D.page.evaluate((u) => { try { const m = JSON.parse(localStorage.getItem('cubby-pending:' + u) || 'null'); return m && m.kind === 'born' && m.hid ? m : null; } catch (e) { return null; } }, uid).catch(() => null), 20000);
     /* The marker is set before the batch is queued. Close the page only once her pointer is in this phone's own copy
@@ -555,6 +569,7 @@ async function until(fn, ms) {
     const cachedPtr = () => D.page.evaluate((u) => window.LL && LL.db ? LL.db.collection('users').doc(u).get({ source: 'cache' }).then((d) => (d.exists && d.data().householdId) || null, () => null) : null, uid).catch(() => null);   // a navigation mid-read is not an answer
     const queued = await until(async () => h.held.length > 0 && (await cachedPtr()) === (made && made.hid), 20000);
     ok('(' + tag + ': her pointer is in this phone\'s copy and her write has gone out, before the app is closed)', !!queued, { made: made && made.hid, cached: await cachedPtr(), held: h.held.length });
+    ok('(' + tag + ': the phone that made the family never opened again while it did)', navD.loads.length === 0, navD.loads);
     const ctx = D.page.browserContext();
     await D.page.close();
     const foreign = stranger ? await adminPatch('households/' + made.hid, { ownerId: 'someoneElse', members: { someoneElse: 'owner' } }) : true;
@@ -565,9 +580,11 @@ async function until(fn, ms) {
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     const t0 = Date.now();
     await page.goto(appUrl(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    const nav = navWatch(page);   // from here, every load is one this section stages, or a failure
+    if (process.env.ACCESS_LOST_STAGE_STRAY_RELOAD) setTimeout(() => { page.evaluate(() => location.reload()).catch(() => {}); }, 9000);   // test-only: proves the row below can go red
     const opened = await until(() => page.evaluate((hh) => !!(window.LL && LL.hhBooted) && LL.householdId === hh && !document.getElementById('llAuthOv'), made.hid), 12000);
     const w0 = (await widgetLog(page)).length;
-    return { uid, made, h, page, errs, opened, took: Date.now() - t0, w0, foreign, sawLost: () => page.evaluate(() => !!window.__sawLost) };
+    return { uid, made, h, page, errs, opened, took: Date.now() - t0, w0, foreign, nav, sawLost: () => page.evaluate(() => !!window.__sawLost) };
   };
   const heldTenSeconds = async (tag, B) => {
     let shown = true;
@@ -575,6 +592,7 @@ async function until(fn, ms) {
     const cache = await B.page.evaluate((u) => LL.db.collection('users').doc(u).get({ source: 'cache' }).then((d) => d.data() || {}), B.uid);
     ok(tag + ' her new family opens from the phone while its writes wait', !!B.opened, { took: B.took, made: B.made.hid, open: await B.page.evaluate(() => window.LL && LL.householdId) });
     ok(tag + ' and stays shown, never covered, while they wait (10 s)', shown);
+    ok(tag + ' and never opens again while they wait: no reload anyone did not stage', B.nav.loads.length === 0, B.nav.loads);
     ok(tag + ' the widget never forgets it', !lostWipe((await widgetLog(B.page)).slice(B.w0)), (await widgetLog(B.page)).slice(B.w0));
     ok(tag + ' no note', !(await B.sawLost()));
     ok(tag + ' her pointer on this phone still names it, nothing moved to former', cache.householdId === B.made.hid && !cache.formerHouseholdIds, { made: B.made.hid, cache });

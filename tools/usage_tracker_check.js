@@ -2000,7 +2000,7 @@ const ALL_MUTANTS = [
     edits: [['offServerSeen = hhRef.onSnapshot({ includeMetadataChanges: true }, function (snap) {', 'offServerSeen = hhRef.onSnapshot(function (snap) {']] },
   /* AR-1: when the deletion flag goes up, and when it comes down. */
   { id: 'deleting-at-door', file: 'app/store-firebase.js', want: ['S8.door'], sections: ['S8'],
-    edits: [['    cancelRelisten(); relistenHold = true;\n    var u = auth.currentUser;', '    cancelRelisten(); relistenHold = true;\n    window.__cubbyDeleting = true;\n    var u = auth.currentUser;']] },
+    edits: [['    relistenHold = true;\n    var u = auth.currentUser;', '    relistenHold = true;\n    window.__cubbyDeleting = true;\n    var u = auth.currentUser;']] },
   { id: 'deleting-kept-early', file: 'app/store-firebase.js', want: ['S21.early-flows'], sections: ['S21'],
     edits: [['if (!loginLeft || !auth.currentUser) window.__cubbyDeleting = false;', '']] },
   { id: 'deleting-cleared-late', file: 'app/store-firebase.js', want: ['S21.late-silent'], sections: ['S21'],

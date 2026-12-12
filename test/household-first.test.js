@@ -269,30 +269,52 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     ok('another family open by then: dropped', Z.c.reload === 0 && !Z.cx.relistenDue, Z.c);
     Z = rl(); Z.env.sheet = true; Z.cx.reloadOnce(); Z.cx.accessLostShown = true; Z.env.sheet = false; Z.tick(3000);
     ok('the note up by then: dropped', Z.c.reload === 0, Z.c);
+    Z = rl(); Z.cx.relistenHold = true; Z.cx.reloadOnce(); Z.tick(5000);
+    ok('a sign-out or deletion in progress holds it: it waits', Z.c.reload === 0 && Z.cx.relistenDue, Z.c);
+    Z.cx.relistenHold = false; Z.tick(2000);
+    ok('and goes if she did not leave after all', Z.c.reload === 1, Z.c);
+    Z = rl(); Z.cx.deletingAccount = true; Z.cx.reloadOnce(); Z.tick(5000);
+    ok('a deletion running holds it too', Z.c.reload === 0 && Z.cx.relistenDue, Z.c);
+    Z.cx.deletingAccount = false; Z.tick(2000);
+    ok('and a deletion that stops partway (deletingAccount cleared) lets it go', Z.c.reload === 1, Z.c);
     // Sign-out and deletion race the poll for real: real timers, a 2.5 s first step, the sheet closed by the tap.
-    const race = async (head, setup) => {
-      const c = { order: [] }, env = { sheet: true };
+    // armAt: 'before' arms under her open sheet and her tap closes it; a number arms that long after the call starts.
+    const race = async (head, setup, armAt) => {
+      const c = { order: [] }, env = { sheet: armAt === 'before' }, t0 = Date.now(), at = (k) => c.order.push(k + '@' + Math.round((Date.now() - t0) / 100) / 10);
       const cx = { RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null, relistenFor: null, relistenHold: false,
         deletingAccount: false, accessLostShown: false, hhRef: { id: 'H1' }, Date, setTimeout, clearTimeout, Promise, Error,
-        sessionStorage: { getItem: () => null, setItem() {} }, localStorage: { removeItem() {} }, location: { reload() { c.order.push('reload'); } },
+        sessionStorage: { getItem: () => null, setItem() {} }, localStorage: { removeItem() {} }, location: { reload() { at('reload'); } },
         document: page(env), console: { warn() {} }, pushTimer: null, pushNow: () => Promise.resolve(),
         window: { LL: {}, widgetWipe() {}, cubbyReleaseDevicePush: () => new Promise((r) => setTimeout(r, 2500)) },
-        teardown() { c.order.push('teardown'); cx.hhRef = null; },
-        auth: { currentUser: { uid: 'u' }, signOut() { c.order.push('signOut'); } },
-        deletionStage: (e) => e, freshSignIn: () => new Promise((r, j) => setTimeout(() => j(new Error('cancelled')), 2500)) };
+        teardown() { at('teardown'); cx.cancelRelisten(); cx.hhRef = null; },
+        auth: { currentUser: { uid: 'u' }, signOut() { at('signOut'); cx.auth.currentUser = null; } },
+        deletionStage: (e) => e, freshSignIn: () => new Promise((r, j) => setTimeout(() => { at('door'); j(new Error('cancelled')); }, 2500)) };
       const body = liftAssign(head);
       vm.createContext(cx); vm.runInContext(RL + '\n' + (body || ''), cx);
-      cx.reloadOnce(); env.sheet = false;           // armed under an open sheet; her tap closes it
+      if (armAt === 'before') { cx.reloadOnce(); env.sheet = false; }   // armed under an open sheet; her tap closes it
+      else setTimeout(() => cx.reloadOnce(), armAt);
       const run = body ? setup(cx) : Promise.resolve();
-      await within(run.catch(() => {}), 6000); await new Promise((r) => setTimeout(r, 2000));
-      return { c, found: !!body, hold: cx.relistenHold };
+      await within(run.catch(() => {}), 6000); await new Promise((r) => setTimeout(r, 2500));
+      const t = (k) => { const e = c.order.find((x) => x.startsWith(k + '@')); return e ? +e.split('@')[1] : null; };
+      return { c, found: !!body, hold: cx.relistenHold, reload: t('reload'), signOut: t('signOut'), door: t('door') };
     };
-    let Q = await race('window.LL.signOut = async function', (cx) => cx.window.LL.signOut());
-    ok('a re-listen waiting under her sheet never reloads her back in when she signs out (it signs her out)', Q.found && !Q.c.order.includes('reload') && Q.c.order.includes('signOut'), Q);
+    const SO = 'window.LL.signOut = async function', DA = 'window.LL.deleteAccount = async function';
+    let Q = await race(SO, (cx) => cx.window.LL.signOut(), 'before');
+    ok('a re-listen waiting under her sheet never reloads her back in when she signs out (it signs her out)', Q.found && Q.reload === null && Q.signOut !== null, Q);
     ok('and a later re-listen is not held for good', Q.hold === false, Q);
-    Q = await race('window.LL.deleteAccount = async function', (cx) => cx.window.LL.deleteAccount());
-    ok('nor cuts a deletion short (no reload while it waits on her fresh sign-in)', Q.found && !Q.c.order.includes('reload'), Q);
-    ok('and a deletion refused at the door lets a later re-listen run', Q.hold === false, Q);
+    Q = await race(SO, (cx) => cx.window.LL.signOut(), 500);
+    ok('a re-listen asked for while she is signing out waits, and her sign-out drops it', Q.found && Q.reload === null && Q.signOut !== null, Q);
+    Q = await race(DA, (cx) => cx.window.LL.deleteAccount(), 'before');
+    ok('a deletion is never cut short: no reload while it waits on her fresh sign-in', Q.found && (Q.reload === null || (Q.door !== null && Q.reload >= Q.door)), Q);
+    ok('and refused at the door (nothing deleted), the re-listen still goes: her family is not left dead', Q.reload !== null && Q.door !== null && Q.reload >= Q.door, Q);
+    Q = await race(DA, (cx) => cx.window.LL.deleteAccount(), 500);
+    ok('a re-listen asked for mid-deletion waits for it, and goes once it is refused at the door', Q.found && Q.door !== null && Q.reload !== null && Q.reload >= Q.door, Q);
+    {
+      const cx = { relistenHold: false, auth: { currentUser: null }, deletionStage: (e) => e, Error, Promise, window: { LL: {} } };
+      const body = liftAssign(DA); vm.createContext(cx); vm.runInContext(body || '', cx);
+      let threw = false; if (body) { try { await cx.window.LL.deleteAccount(); } catch (e) { threw = true; } }
+      ok('a deletion refused with nobody signed in does not hold the re-listen for good', !!body && threw && cx.relistenHold === false, { threw, hold: cx.relistenHold });
+    }
     {
       // LL.signOut with a flush that never answers (her writes held, or offline): each flush is bounded, so she is
       // signed out in seconds, not never (T94 round 2).
