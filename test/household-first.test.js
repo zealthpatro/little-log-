@@ -18,7 +18,7 @@ const path = require('path');
 const vm = require('vm');
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
-const STORE = fs.readFileSync(path.join(__dirname, '..', 'app', 'store-firebase.js'), 'utf8');
+const STORE = fs.readFileSync(process.env.STORE_FILE || path.join(__dirname, '..', 'app', 'store-firebase.js'), 'utf8');
 function lift(src, name) {
   const m = new RegExp('\\n\\s*(?:async\\s+)?function ' + name + '\\s*\\(').exec(src);
   if (!m) return null;
@@ -142,15 +142,15 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
   }
   console.log('1e. the note that clears her pointer proves its premise first (T92 round 5)');
   {
-    const SAL = lift(STORE, 'showAccessLost');
+    const SAL = lift(STORE, 'confirmAccessLost');
     const run = (o) => {
       const c = { now: 0, reload: 0, serverGets: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
       const cx = { console: { warn() {} }, Promise, accessLostShown: false, lostPremise: null, hhRef: ref,
         auth: { currentUser: { uid: 'olive' } }, sameAccount: () => true, pointerSettled: () => ptr,
-        putUpAccessLost() { c.now++; }, location: { reload() { c.reload++; } },
+        showAccessLost() { c.now++; }, location: { reload() { c.reload++; } },
         db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve({ metadata: { hasPendingWrites: o.pending } }) }) }) } };
       vm.createContext(cx); vm.runInContext(SAL || '', cx);
-      if (SAL) cx.showAccessLost();
+      if (SAL) cx.confirmAccessLost();
       return { c, ptr };
     };
     let R = run({ pending: false });
@@ -164,6 +164,13 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     R = run({ pending: true, server: () => Promise.resolve({}) });
     R.ptr.open(); await settle();
     ok('and if the server lets her in after all, the page opens again instead', R.c.now === 0 && R.c.reload === 1, R.c);
+  }
+  {
+    // Every refusal goes through the premise check: the note itself is put up only from inside confirmAccessLost.
+    const body = lift(STORE, 'confirmAccessLost') || '';
+    const callsOf = (src, name) => (src.match(new RegExp('(?<!function )(?<![\\w.])' + name + '\\(\\)', 'g')) || []).length;
+    const calls = callsOf(STORE, 'showAccessLost'), inside = callsOf(body, 'showAccessLost'), checks = callsOf(STORE, 'confirmAccessLost');
+    ok('no refusal puts up the note without the premise check (every other call goes through confirmAccessLost)', !!body && calls === inside && checks >= 2, { calls, inside, checks });
   }
   console.log('2. offers from another family land after the boot');
   {

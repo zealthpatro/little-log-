@@ -3436,26 +3436,26 @@
   /* The note clears her pointer, so it proves its premise first. The family refused her; but while her own users
      doc still has a write on its way (a join, a new family, any change to her pointer), a refusal can mean "not
      yet". Then nothing is said or written until that write is answered, and the server is asked once more: only a
-     refusal after that is a removal. Still a member: the page opens again, since its listener has died. */
+     refusal after that is a removal (showAccessLost). Still a member: the page opens again, since its listener has died. */
   var lostPremise = null;
-  function showAccessLost() {
+  function confirmAccessLost() {
     if (accessLostShown || lostPremise) return;
     var u = auth.currentUser, ref = hhRef;
-    if (!u || !ref) return putUpAccessLost();
+    if (!u || !ref) return showAccessLost();
     lostPremise = db.collection('users').doc(u.uid).get({ source: 'cache' })
       .then(function (s) { return s.metadata.hasPendingWrites; }, function () { return false; })
       .then(function (pending) {
-        if (!pending) return putUpAccessLost();
+        if (!pending) return showAccessLost();
         return pointerSettled(u).then(function () {
           if (!sameAccount(u) || ref !== hhRef || accessLostShown) return;
           return ref.get({ source: 'server' }).then(function () { location.reload(); },
-            function (e) { if (e && e.code === 'permission-denied' && ref === hhRef) putUpAccessLost(); });
+            function (e) { if (e && e.code === 'permission-denied' && ref === hhRef) showAccessLost(); });
         });
       })
       .catch(function (e) { console.warn('access check', e && e.code); })
       .then(function () { lostPremise = null; });
   }
-  function putUpAccessLost() {
+  function showAccessLost() {
     if (accessLostShown) return;
     // Deleting your own account also drops you from members, which fires this same snapshot. Telling
     // someone "you're no longer in this family" mid-deletion would be both alarming and wrong, so the
@@ -3834,7 +3834,7 @@
            app showing with nobody signed in (tools/usage_tracker_check.js S23b). */
         setTimeout(function () {
           if (accessLostShown || !refAtLoss || deletingAccount || refAtLoss !== hhRef) return;
-          refAtLoss.get().then(function () {}).catch(function (err) { if (err && err.code === 'permission-denied' && refAtLoss === hhRef) showAccessLost(); });
+          refAtLoss.get().then(function () {}).catch(function (err) { if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost(); });
         }, 1500);
       }
     }));
@@ -4388,7 +4388,7 @@
     if (!ref || !auth.currentUser || accessLostShown || deletingAccount || Date.now() - memberCheckAt < 30000) return;
     memberCheckAt = Date.now();
     ref.get({ source: 'server' }).catch(function (err) {
-      if (err && err.code === 'permission-denied' && ref === hhRef && !deletingAccount) showAccessLost();
+      if (err && err.code === 'permission-denied' && ref === hhRef && !deletingAccount) confirmAccessLost();
     });
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') recheckMembership(); });
