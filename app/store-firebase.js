@@ -1736,6 +1736,103 @@
       }
     } catch (e) {}
   }
+  // An entry from this phone's record as a brand-new family is given it: authored by her unless it says otherwise.
+  function migratedEvent(ev, uid) { return Object.assign({}, ev, { authorId: (ev.authorId && ev.authorId !== 'local') ? ev.authorId : uid }); }
+  /* T92: a write that names her family before the server has it. One marker, cubby-pending:<uid>, is set before
+     the commit of a new family and of both joins. A join's is cleared once the server has answered; a new
+     family's says acked: true once its batch (the household and her pointer) has landed, and is cleared once
+     every entry and photo has too.
+       { kind: 'join', hid }
+       { kind: 'born', hid, held, acked?, tries? }  held: what of this phone's record the family is being given.
+     Boot waits only for her POINTER, never for the rest of the record: while a marker is not yet acknowledged it
+     waits for her own users doc to have no unsent write (pointerSettled), however long that takes, under the
+     loader and then the connectivity card. Waiting on the whole queue held her offline launch on "We can't reach
+     your Cubby" for as long as any feed was unsent, and a second tab could never see the first tab's writes
+     resolve. Opening a family from a pointer still on its way (round 4 tried it after 15 s) let the server's
+     refusal of a family she had not yet joined read as her removal, and that cleared the pointer behind the join.
+     Each acknowledged write lets its part of the record go at once, so nothing the server already has stays on
+     the phone to be sent again: an edit or a deletion made elsewhere later is never undone. A relaunch sends
+     only what is still in the record, and only if the server still lacks it (settleBorn, create-only). A refusal
+     is final: it stays in the record. After SETTLE_TRIES boots that could not finish, the record lets go of what
+     a server read shows has landed, keeps the rest, and the marker goes. */
+  var SETTLE_TRIES = 5;
+  function pendingKey(uid) { return 'cubby-pending:' + uid; }
+  function readPending(uid) { try { return JSON.parse(localStorage.getItem(pendingKey(uid)) || 'null'); } catch (e) { return null; } }
+  function setPending(uid, p) { try { localStorage.setItem(pendingKey(uid), JSON.stringify(p)); } catch (e) {} }
+  function clearPending(uid, hid) { var p = readPending(uid); if (p && p.hid === hid) { try { localStorage.removeItem(pendingKey(uid)); } catch (e) {} } }
+  function heldOf(o) { return { events: o.events || {}, babies: o.babies || {}, photos: o.photos || {}, blob: o.blob || {} }; }
+  function heldOne(k, id) { var o = {}; o[k] = {}; o[k][id] = true; return heldOf(o); }
+  /* Resolves once her users doc carries no unsent write: the pointer the marker is about has been answered,
+     acknowledged or refused (a refused write leaves the queue and the copy reverts), or was never queued here. */
+  function pointerSettled(user) {
+    return new Promise(function (resolve) {
+      var stop = null, done = false;
+      var finish = function () { if (done) return; done = true; if (stop) stop(); resolve(); };
+      stop = db.collection('users').doc(user.uid).onSnapshot({ includeMetadataChanges: true },
+        function (s) { if (!s.metadata.hasPendingWrites) finish(); }, finish);
+      if (done) stop();
+    });
+  }
+  // Before boot reads a family whose pointer is still on its way, that pointer is answered. Offline, the loader
+  // gives way to the connectivity card (watchJoinWait), and the queue sends underneath when the connection returns.
+  async function drainPending(user) {
+    var p = readPending(user.uid);
+    if (!p || p.acked) return p;
+    var done = watchJoinWait();
+    try { await pointerSettled(user); } finally { done(); }
+    return Object.assign({ drained: true }, p);
+  }
+  // The marker after boot has read her pointer (curHid, or null for none).
+  function settlePending(user, p, curHid) {
+    if (!p || !(p.acked || p.drained)) return;
+    if (p.kind !== 'born') { clearPending(user.uid, p.hid); return; }
+    if (p.hid === curHid) { settleBorn(user, p, curHid); return; }
+    // A new family that is not the one she has now: let go of what reached it, keep the rest, and the marker goes.
+    letGoOfLanded(p.hid, heldOf(p.held || {})).then(function () { clearPending(user.uid, p.hid); },
+      function (e) { console.warn('settling a new family', e && e.code); });
+  }
+  // Lets go of each held part of the record that a read from the server finds in that family. Offline it throws.
+  function letGoOfLanded(hid, held) {
+    var ref = db.collection('households').doc(hid);
+    var there = function (r) {
+      return r.get({ source: 'server' }).then(function (d) { return d.exists; },
+        function (e) { if (e && e.code === 'permission-denied') return false; throw e; });
+    };
+    return buildMigrationPayload().then(function (m) {
+      var jobs = [there(ref).then(function (y) { if (y) letGoOfRecord(heldOf({ babies: held.babies, blob: held.blob })); })];
+      m.events.forEach(function (ev) { var id = ev && String(ev.id); if (id && held.events[id]) jobs.push(there(ref.collection('events').doc(id)).then(function (y) { if (y) letGoOfRecord(heldOne('events', id)); })); });
+      Object.keys(m.photos).forEach(function (pid) { if (held.photos[pid]) jobs.push(there(ref.collection('photos').doc(pid)).then(function (y) { if (y) letGoOfRecord(heldOne('photos', pid)); })); });
+      return Promise.all(jobs);
+    });
+  }
+  // A new family whose writes were cut short (the app closed before every one was acknowledged).
+  function settleBorn(user, p, hid) {
+    var held = heldOf(p.held || {}), ref = db.collection('households').doc(hid), tries = (p.tries || 0) + 1;
+    setPending(user.uid, { kind: 'born', hid: hid, held: p.held, acked: true, tries: tries });
+    // Her pointer is here, and it landed in one batch with the household: so did the record's blob and babies.
+    letGoOfRecord(heldOf({ babies: held.babies, blob: held.blob }));
+    if (tries > SETTLE_TRIES) {
+      letGoOfLanded(hid, held).then(function () { clearPending(user.uid, hid); },
+        function (e) { console.warn('finishing a new family', e && e.code); });
+      return;
+    }
+    var createOnly = function (r, data, k, id) {
+      return db.runTransaction(function (tx) {
+        return tx.get(r).then(function (d) { if (!d.exists) tx.set(r, data); });
+      }).then(function () { letGoOfRecord(heldOne(k, id)); return true; },
+        function (e) {
+          if (e && (e.code === 'permission-denied' || e.code === 'invalid-argument')) return true;   // final: it stays in the record
+          console.warn('finishing a new family', e && e.code); return false;   // try again next time
+        });
+    };
+    buildMigrationPayload().then(function (m) {
+      var jobs = [];
+      m.events.forEach(function (ev) { var id = ev && String(ev.id); if (id && held.events[id]) jobs.push(createOnly(ref.collection('events').doc(id), migratedEvent(ev, user.uid), 'events', id)); });
+      Object.keys(m.photos).forEach(function (pid) { if (held.photos[pid]) jobs.push(createOnly(ref.collection('photos').doc(pid), { data: m.photos[pid], authorId: user.uid }, 'photos', pid)); });
+      return Promise.all(jobs);
+    }).then(function (rs) { if (rs.every(Boolean)) clearPending(user.uid, hid); })
+      .catch(function (e) { console.warn('finishing a new family', e && e.code); });
+  }
   // What a brand-new family was just given (resolveHousehold): every write of it acknowledged by the server.
   function heldFromMigration(m) {
     var held = { events: {}, babies: {}, photos: {}, blob: {} };
@@ -1829,6 +1926,8 @@
   }
 
   async function resolveHousehold(user) {
+    var pending = await drainPending(user);
+    if (!sameAccount(user)) return null;
     var userRef = db.collection('users').doc(user.uid);
     var snap = await readUserDoc(user, userRef);
     if (!sameAccount(user)) return null;
@@ -1840,12 +1939,15 @@
     try { if (snap.exists && window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(snap.data().push || null); } catch (e) {}
     if (snap.exists && snap.data().householdId) {
       var curHid = snap.data().householdId;
+      settlePending(user, pending, curHid);
       // If a DIFFERENT pending invite also exists for this email, stash it so we can surface it
       // after boot. (The old code returned here and the invite sat pending forever — an existing
       // Cubby user could never accept an invite, a silent dead-end for beta testers.)
       lookForOffers(user, curHid);
       return curHid;
     }
+    // No family after all: whatever the marker named was refused on its way in; what reached it leaves the record.
+    settlePending(user, pending, null);
 
     /* A token link, for someone with no household of their own. They have nothing to lose by
        joining, so this matches the email path exactly and joins directly. Claim first: the claim is
@@ -1913,7 +2015,7 @@
              is not offered again; another family's invite is not touched. */
           var joinLanded = watchJoinWait(); // offline, the loader gives way to the connectivity card
           try {
-            await joinByEmailInvite(user, data);
+            await joinByEmailInvite(user, data, { name: user.displayName || '', email: user.email || '' });
           } catch (je) {
             joinLanded();
             if (!je || je.code !== 'permission-denied') throw je;
@@ -1929,9 +2031,7 @@
             return null;
           }
           writeOwnMemberEmail(data.householdId); // PRIV-2: email goes to the gated doc, not memberInfo
-          try {
-            await userRef.set({ householdId: data.householdId, name: user.displayName || '', email: user.email || '' }, { merge: true });
-          } finally { joinLanded(); }
+          joinLanded();   // her pointer landed in the join's own write
           // Remember that this session is a JOIN, not a return, so the first-run screen can say whose
           // circle they have walked into. Read once by openFirstRun and never persisted.
           window.LL.justJoined = { invitedBy: data.invitedBy || null, role: data.role || 'caregiver' };
@@ -1998,27 +2098,14 @@
     // Otherwise create a fresh household (this user is the owner) and migrate any local data.
     var newRef = db.collection('households').doc();
     var m = await buildMigrationPayload();
-    await newRef.set({
-      ownerId: user.uid,
-      members: membersMap(user.uid, 'owner'),
-      memberInfo: memberInfoMap(user, 'owner'),
-      app: m.app,
-      createdAt: window.LL.serverTimestamp()
-    });
-    var writes = [];
-    m.events.forEach(function (ev) { writes.push(newRef.collection('events').doc(String(ev.id)).set(Object.assign({}, ev, { authorId: (ev.authorId && ev.authorId !== 'local') ? ev.authorId : user.uid }))); });
-    Object.keys(m.photos).forEach(function (pid) { writes.push(newRef.collection('photos').doc(pid).set({ data: m.photos[pid], authorId: user.uid })); });
-    await Promise.all(writes);
-    writeOwnMemberEmail(newRef); // PRIV-2: email goes to the gated doc, not memberInfo
     var userDoc = { householdId: newRef.id, name: user.displayName || '', email: user.email || '' };
     // Referral attribution: brand-new family + a remembered ?ref= code -> record who referred them.
     // (Invited caregivers above join an existing household; that's the care-circle loop, not a referral.)
+    var refBy = null;
     try {
-      var refBy = localStorage.getItem('cubby-ref');
-      if (refBy && /^[a-z0-9]{4,12}$/.test(refBy) && !snap.exists) {
-        userDoc.referredBy = refBy;
-        localStorage.removeItem('cubby-ref');
-      }
+      refBy = localStorage.getItem('cubby-ref');
+      if (refBy && /^[a-z0-9]{4,12}$/.test(refBy) && !snap.exists) userDoc.referredBy = refBy;
+      else refBy = null;
     } catch (e) {}
     // Campaign attribution: stamp the first-touch utm_* onto the brand-new family's own user doc.
     // First-party (the user owns this record); kept in localStorage so the Pro waitlist write can reuse it.
@@ -2026,9 +2113,43 @@
       var acqRaw = localStorage.getItem('cubby-acq');
       if (acqRaw && !snap.exists) userDoc.acq = JSON.parse(acqRaw);
     } catch (e) {}
-    await userRef.set(userDoc, { merge: true });
-    // The family is hers now and the server holds all of it: the phone's record lets go of what was copied.
-    letGoOfRecord(heldFromMigration(m));
+    /* T92: the household and her users doc, the pointer boot reads, land as ONE write. Written apart, iOS could
+       close the home-screen app between them; the relaunch found no pointer, asked "This email is new to
+       Cubby" again, and a second "Start" made a second household. Neither rule reads the other doc, so a
+       batch needs nothing new from the rules. The entries and photos need the household to exist (their rules
+       read it), so they follow; until they are acknowledged the phone's record keeps them (letGoOfRecord). */
+    /* Until every write below is answered, the pending marker (cubby-pending) says which family this phone's
+       record is going to and what of it is not there yet, so a relaunch can finish the job (settleBorn). */
+    var held = heldFromMigration(m), hid0 = newRef.id, uid0 = user.uid;
+    setPending(uid0, { kind: 'born', hid: hid0, held: held });
+    var born = db.batch();
+    born.set(newRef, {
+      ownerId: user.uid,
+      members: membersMap(user.uid, 'owner'),
+      memberInfo: memberInfoMap(user, 'owner'),
+      app: m.app,
+      createdAt: window.LL.serverTimestamp()
+    });
+    born.set(userRef, userDoc, { merge: true });
+    /* The entries go on the queue right behind the batch, NOT after its acknowledgement. The queue is ordered and
+       kept on the phone (enablePersistence), so the server takes the household first and the entries' rules
+       find it, and an app closed before any acknowledgement replays all of it on the next launch. Awaiting the
+       batch first left the entries unsent by an app closed in between, and the relaunch never came back for
+       them (test/ios-signin-code.test.js, "closed before the ack"). */
+    // Each part of the record goes the moment the server has it; a refused one stays (refusals are final).
+    var landed = function (k, id) { return function () { letGoOfRecord(heldOne(k, id)); }; };
+    var refused = function (e) { if (!e || e.code !== 'permission-denied') throw e; };
+    var writes = [born.commit().then(function () {
+      var now = readPending(uid0); if (now && now.hid === hid0) setPending(uid0, Object.assign(now, { acked: true }));
+      letGoOfRecord(heldOf({ babies: held.babies, blob: held.blob }));
+    })];
+    m.events.forEach(function (ev) { var id = String(ev.id); writes.push(newRef.collection('events').doc(id).set(migratedEvent(ev, uid0)).then(landed('events', id), refused)); });
+    Object.keys(m.photos).forEach(function (pid) { writes.push(newRef.collection('photos').doc(pid).set({ data: m.photos[pid], authorId: uid0 }).then(landed('photos', pid), refused)); });
+    await Promise.all(writes);
+    clearPending(uid0, hid0);
+    if (refBy) { try { localStorage.removeItem('cubby-ref'); } catch (e) {} }
+    writeOwnMemberEmail(newRef); // PRIV-2: email goes to the gated doc, not memberInfo
+    // The family is hers now: the record let go of each part as the server took it.
     return newRef.id;
   }
 
@@ -3004,11 +3125,22 @@
     // Her own row: by the row id the owner wrote on the link, or by the token for a link minted
     // before row ids. The rules allow exactly that one key and nothing else (lane B, D1).
     upd['pendingLinks.' + (isLinkRowId(link.rowId) ? link.rowId : link.token)] = firebase.firestore.FieldValue.delete();
+    /* Her pointer to the family (users/{uid}) goes in the same write as the join (T92). Written after it, an app
+       closed in between left her in the family with no pointer, the link spent and the join intent gone with
+       the session, and the relaunch gave her a Cubby of her own. */
+    var userRef = db.collection('users').doc(user.uid);
+    var pointer = { householdId: link.householdId, name: user.displayName || '', email: user.email || '' };
+    setPending(user.uid, { kind: 'join', hid: link.householdId });
+    try { return await claimInviteJoin(link, user, linkRef, hh, upd, userRef, pointer); }
+    finally { clearPending(user.uid, link.householdId); }   // only once the server has answered: offline it waits, and so does the marker
+  }
+  async function claimInviteJoin(link, user, linkRef, hh, upd, userRef, pointer) {
     var joined = false;
     try {
       var b = db.batch();
       b.update(linkRef, { usedBy: user.uid, consumed: true });
       b.update(hh, upd);
+      b.set(userRef, pointer, { merge: true });
       await b.commit();
       joined = true;
     } catch (e) {
@@ -3022,7 +3154,10 @@
          outside: the claim succeeded, the join was denied by the rules, and the exception escaped to
          onAuthStateChanged, which showed a generic sign-in error. */
       try {
-        await hh.update(upd);
+        var b2 = db.batch();
+        b2.update(hh, upd);
+        b2.set(userRef, pointer, { merge: true });
+        await b2.commit();
       } catch (e) {
         console.warn('claimInviteLink join', e);
         try { await linkRef.update({ usedBy: null }); } catch (e2) {}
@@ -3030,8 +3165,6 @@
       }
     }
     writeOwnMemberEmail(link.householdId);
-    await db.collection('users').doc(user.uid)
-      .set({ householdId: link.householdId, name: user.displayName || '', email: user.email || '' }, { merge: true });
     window.LL.justJoined = { invitedBy: link.invitedBy || null, role: link.role || 'caregiver' };
     try { sessionStorage.removeItem('cubby-join'); } catch (e) {}
     return true;
@@ -3042,8 +3175,16 @@
      same write, so her address stops sitting on a document the whole circle can read.
      The rules before this change accept the batch as well. The single write is kept only for a
      refusal the batch meets and the old shape might not. */
-  async function joinByEmailInvite(user, inv) {
+  async function joinByEmailInvite(user, inv, pointerExtra) {
     var email = (user.email || '').toLowerCase();
+    // Her pointer to the family rides in the join's own write (T92), as in claimInviteLink.
+    var userRef = db.collection('users').doc(user.uid);
+    var pointer = Object.assign({ householdId: inv.householdId }, pointerExtra || {});
+    setPending(user.uid, { kind: 'join', hid: inv.householdId });
+    try { await joinByEmailBatch(user, inv, email, userRef, pointer); }
+    finally { clearPending(user.uid, inv.householdId); }
+  }
+  async function joinByEmailBatch(user, inv, email, userRef, pointer) {
     var hh = db.collection('households').doc(inv.householdId);
     var upd = memberUpdate(user, inv.role || 'caregiver', { relationship: inv.relationship, name: inv.name });
     // update() with field/value pairs, because the email key has dots a string path would split on.
@@ -3060,10 +3201,14 @@
          invite, deleting a path they have no rule for would refuse the whole batch. */
       if (inv.hasFamily) b.delete(familyInviteRef(email, inv.householdId));
       if (inv.hasLegacy || !inv.hasFamily) b.delete(db.collection('invites').doc(email));
+      b.set(userRef, pointer, { merge: true });
       await b.commit();
     } catch (e) {
       if (!e || e.code !== 'permission-denied') throw e;
-      await hh.update(upd);
+      var b2 = db.batch();
+      b2.update(hh, upd);
+      b2.set(userRef, pointer, { merge: true });
+      await b2.commit();
     }
   }
   /* ONE INVITE PER FAMILY PER ADDRESS (firestore.rules, invites/{email}/from/{hid}). The address-keyed
@@ -3390,6 +3535,28 @@
   }
 
   var accessLostShown = false;
+  /* The note clears her pointer, so it proves its premise first. The family refused her; but while her own users
+     doc still has a write on its way (a join, a new family, any change to her pointer), a refusal can mean "not
+     yet". Then nothing is said or written until that write is answered, and the server is asked once more: only a
+     refusal after that is a removal (showAccessLost). Still a member: the page opens again, since its listener has died. */
+  var lostPremise = null;
+  function confirmAccessLost() {
+    if (accessLostShown || lostPremise) return;
+    var u = auth.currentUser, ref = hhRef;
+    if (!u || !ref) return showAccessLost();
+    lostPremise = db.collection('users').doc(u.uid).get({ source: 'cache' })
+      .then(function (s) { return s.metadata.hasPendingWrites; }, function () { return false; })
+      .then(function (pending) {
+        if (!pending) return showAccessLost();
+        return pointerSettled(u).then(function () {
+          if (!sameAccount(u) || ref !== hhRef || accessLostShown) return;
+          return ref.get({ source: 'server' }).then(function () { location.reload(); },
+            function (e) { if (e && e.code === 'permission-denied' && ref === hhRef) showAccessLost(); });
+        });
+      })
+      .catch(function (e) { console.warn('access check', e && e.code); })
+      .then(function () { lostPremise = null; });
+  }
   function showAccessLost() {
     if (accessLostShown) return;
     // Deleting your own account also drops you from members, which fires this same snapshot. Telling
@@ -3592,9 +3759,8 @@
         setTimeout(function () { try { location.reload(); } catch (e2) {} }, 500);
         return;
       }
-      await joinByEmailInvite(user, inv);
+      await joinByEmailInvite(user, inv);   // her pointer moves in the join's own write
       writeOwnMemberEmail(inv.householdId); // PRIV-2: email goes to the gated doc, not memberInfo
-      await db.collection('users').doc(user.uid).set({ householdId: inv.householdId }, { merge: true });
       try { if (window.toast) window.toast('Joined the family'); } catch (e) {}
       try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {}   // the widget forgets the family she is leaving before the page does
       setTimeout(function () { try { location.reload(); } catch (e) {} }, 500);
@@ -3770,7 +3936,7 @@
            app showing with nobody signed in (tools/usage_tracker_check.js S23b). */
         setTimeout(function () {
           if (accessLostShown || !refAtLoss || deletingAccount || refAtLoss !== hhRef) return;
-          refAtLoss.get().then(function () {}).catch(function (err) { if (err && err.code === 'permission-denied' && refAtLoss === hhRef) showAccessLost(); });
+          refAtLoss.get().then(function () {}).catch(function (err) { if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost(); });
         }, 1500);
       }
     }));
@@ -4324,7 +4490,7 @@
     if (!ref || !auth.currentUser || accessLostShown || deletingAccount || Date.now() - memberCheckAt < 30000) return;
     memberCheckAt = Date.now();
     ref.get({ source: 'server' }).catch(function (err) {
-      if (err && err.code === 'permission-denied' && ref === hhRef && !deletingAccount) showAccessLost();
+      if (err && err.code === 'permission-denied' && ref === hhRef && !deletingAccount) confirmAccessLost();
     });
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') recheckMembership(); });

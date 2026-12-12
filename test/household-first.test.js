@@ -18,7 +18,7 @@ const path = require('path');
 const vm = require('vm');
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
-const STORE = fs.readFileSync(path.join(__dirname, '..', 'app', 'store-firebase.js'), 'utf8');
+const STORE = fs.readFileSync(process.env.STORE_FILE || path.join(__dirname, '..', 'app', 'store-firebase.js'), 'utf8');
 function lift(src, name) {
   const m = new RegExp('\\n\\s*(?:async\\s+)?function ' + name + '\\s*\\(').exec(src);
   if (!m) return null;
@@ -56,6 +56,9 @@ function phone(o) {
     readInviteOffers: () => offers, readInviteLink: () => link, joinToken: () => null,
     applyPregArchive(uid, d) { calls.preg.push(d && d.pregnancyArchiveAt); },
     maybePromptPendingInvite() { calls.prompt++; },
+    // T92: the writes that name her family reach the server first (o.pending: what the marker said).
+    drainPending() { calls.drained = (calls.drained || 0) + 1; return o.drain || Promise.resolve(o.pending || null); },
+    settlePending(user, p, hid) { if (p) calls.settled = (calls.settled || []).concat([[p.kind, hid]]); },
   };
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
@@ -70,6 +73,104 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     const r = await within(P.ctx.resolveHousehold(USER), 300);
     ok('her family is known at once, without a single network answer', !!r && r.v === 'H1', r);
     ok('the archive is applied from that same read, before the household starts', P.calls.preg[0] === 5, P.calls.preg);
+    ok('with nothing pending, nothing is settled', !P.calls.settled, P.calls);
+  }
+  console.log('1b. a write that names her family is still on its way (T92)');
+  {
+    // The family is not read or watched until the queued writes have reached the server.
+    const gate = held();
+    const P = phone({ cached: { householdId: 'H1' }, drain: gate });
+    let cacheReads = 0; const g0 = P.ctx.db.collection;
+    P.ctx.db.collection = (c) => { const d = g0(c); return { doc: (id) => { const r = d.doc(id); return { get: (o) => { if (c === 'users') cacheReads++; return r.get(o); } }; } }; };
+    const r = P.ctx.resolveHousehold(USER);
+    await settle();
+    ok('while they are on their way, her family is not even looked up', cacheReads === 0, cacheReads);
+    gate.open({ kind: 'born', hid: 'H1', held: {} }); const v = await within(r, 300);
+    ok('once they land, she boots into it', !!v && v.v === 'H1', v);
+    ok('and a "Start a new Cubby" cut short is settled against the family she has', JSON.stringify(P.calls.settled) === '[["born","H1"]]', P.calls.settled);
+    const J = phone({ cached: { householdId: 'H1' }, pending: { kind: 'join', hid: 'H1' } });
+    await within(J.ctx.resolveHousehold(USER), 300);
+    ok('a join that has landed is settled too', JSON.stringify(J.calls.settled) === '[["join","H1"]]', J.calls);
+  }
+  console.log('1c. what settling a marker does (T92 round 4)');
+  {
+    const SP = lift(STORE, 'settlePending');
+    ok('app/store-firebase.js has settlePending', !!SP);
+    const run = async (p, cur, landed) => {
+      const c = { born: [], cleared: [], landed: [] };
+      const cx = { console: { warn() {} }, heldOf: (o) => o,
+        settleBorn(u, q, h) { c.born.push(h); }, clearPending(u, h) { c.cleared.push(h); },
+        letGoOfLanded(h) { c.landed.push(h); return landed || Promise.resolve(); } };
+      vm.createContext(cx); vm.runInContext(SP || '', cx);
+      if (SP) cx.settlePending(USER, p, cur);
+      await settle(); return c;
+    };
+    let c = await run({ kind: 'join', hid: 'H1' }, 'H1');
+    ok('a marker boot stopped waiting for is left for when it lands', !c.cleared.length && !c.born.length && !c.landed.length, c);
+    c = await run({ kind: 'join', hid: 'H1', drained: true }, 'H1');
+    ok('a join that has been answered is cleared', JSON.stringify(c.cleared) === '["H1"]', c);
+    c = await run({ kind: 'born', hid: 'H1', acked: true }, 'H1');
+    ok('a new family that is hers is finished', JSON.stringify(c.born) === '["H1"]' && !c.cleared.length, c);
+    c = await run({ kind: 'born', hid: 'H1', acked: true }, 'H2');
+    ok('a new family that is not hers now: what reached it leaves the record, then the marker goes', JSON.stringify(c.landed) === '["H1"]' && JSON.stringify(c.cleared) === '["H1"]' && !c.born.length, c);
+    c = await run({ kind: 'born', hid: 'H1', drained: true }, null);
+    ok('and with no family at all, the same', JSON.stringify(c.landed) === '["H1"]' && JSON.stringify(c.cleared) === '["H1"]', c);
+    c = await run({ kind: 'born', hid: 'H1', acked: true }, 'H2', Promise.reject({ code: 'unavailable' }));
+    ok('offline, that read fails and the marker stays for next time', JSON.stringify(c.landed) === '["H1"]' && !c.cleared.length, c);
+  }
+  console.log('1d. boot waits for her pointer, never for the whole queue, and never gives up on it (T92 rounds 4, 5)');
+  {
+    const DP = lift(STORE, 'drainPending');
+    const run = (marker) => {
+      const c = { card: 0, global: 0, done: 0 }, ptr = held();
+      const cx = { console: { warn() {} }, Object, Promise, setTimeout, clearTimeout,
+        readPending: () => marker, watchJoinWait() { c.card++; return () => { c.done++; }; }, pointerSettled: () => ptr,
+        db: { waitForPendingWrites() { c.global++; return new Promise(() => {}); } } };
+      vm.createContext(cx); vm.runInContext(DP || '', cx);
+      return { c, ptr, go: () => (DP ? cx.drainPending(USER) : Promise.resolve('missing')) };
+    };
+    let R = run({ kind: 'born', hid: 'H1', acked: true });
+    let v = await within(R.go(), 30);
+    ok('an acknowledged new family does not wait at all', !!v && v.v && v.v.hid === 'H1' && R.c.card === 0, { v, c: R.c });
+    R = run({ kind: 'join', hid: 'H1' });
+    const r = R.go();
+    v = await within(r, 400);
+    ok('a pointer on its way is waited for, with no time limit', v === null && R.c.card === 1, { v, c: R.c });
+    ok('the whole queue is never waited on', R.c.global === 0, R.c);
+    R.ptr.open(); v = await within(r, 50);
+    ok('once it is answered, boot goes on and the marker counts as settled', !!v && v.v && v.v.drained === true && R.c.done === 1, { v, c: R.c });
+  }
+  console.log('1e. the note that clears her pointer proves its premise first (T92 round 5)');
+  {
+    const SAL = lift(STORE, 'confirmAccessLost');
+    const run = (o) => {
+      const c = { now: 0, reload: 0, serverGets: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
+      const cx = { console: { warn() {} }, Promise, accessLostShown: false, lostPremise: null, hhRef: ref,
+        auth: { currentUser: { uid: 'olive' } }, sameAccount: () => true, pointerSettled: () => ptr,
+        showAccessLost() { c.now++; }, location: { reload() { c.reload++; } },
+        db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve({ metadata: { hasPendingWrites: o.pending } }) }) }) } };
+      vm.createContext(cx); vm.runInContext(SAL || '', cx);
+      if (SAL) cx.confirmAccessLost();
+      return { c, ptr };
+    };
+    let R = run({ pending: false });
+    await settle();
+    ok('with nothing of hers on its way, a refusal is a removal', R.c.now === 1, R.c);
+    R = run({ pending: true, server: () => Promise.reject({ code: 'permission-denied' }) });
+    await settle();
+    ok('with her own write on its way, nothing is said or written yet', R.c.now === 0 && R.c.serverGets === 0, R.c);
+    R.ptr.open(); await settle();
+    ok('once it is answered and the server still refuses her, she is told', R.c.now === 1 && R.c.serverGets === 1, R.c);
+    R = run({ pending: true, server: () => Promise.resolve({}) });
+    R.ptr.open(); await settle();
+    ok('and if the server lets her in after all, the page opens again instead', R.c.now === 0 && R.c.reload === 1, R.c);
+  }
+  {
+    // Every refusal goes through the premise check: the note itself is put up only from inside confirmAccessLost.
+    const body = lift(STORE, 'confirmAccessLost') || '';
+    const callsOf = (src, name) => (src.match(new RegExp('(?<!function )(?<![\\w.])' + name + '\\(\\)', 'g')) || []).length;
+    const calls = callsOf(STORE, 'showAccessLost'), inside = callsOf(body, 'showAccessLost'), checks = callsOf(STORE, 'confirmAccessLost');
+    ok('no refusal puts up the note without the premise check (every other call goes through confirmAccessLost)', !!body && calls === inside && checks >= 2, { calls, inside, checks });
   }
   console.log('2. offers from another family land after the boot');
   {

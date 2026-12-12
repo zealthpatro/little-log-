@@ -465,6 +465,41 @@ async function until(fn, ms) {
     ok('R7 and her page throws nothing but the SDK\'s own assertions (recorded above)', E.errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, E.errs.slice(0, 4));
   }
 
+  console.log('R8. She is really removed while a write to her own users doc is still on its way (T92)');
+  /* The note clears her pointer, so it first proves she is out: a refusal while her own users doc has a write on
+     its way can mean "not yet" (a join, a new family). It waits for that write to be answered and asks the server
+     again. That wait must never hide a true removal: once her write lands, the note comes up. Her writes are held
+     (the write stream waiting) while her reads are answered, as on a slow upload. */
+  if (SDK_DIR) console.log('    (R8 skipped: it holds requests itself, and SDK_DIR already intercepts them)');
+  else {
+    ok('(R8: Cara is put back into the family)', await addCaregiver(hid, caraUid));
+    const F = await openPhone('cara-r8');
+    const h = { on: false, held: [] };
+    await F.page.setRequestInterception(true);
+    F.page.on('request', (r) => { if (h.on && /\/Write\/channel/.test(r.url())) h.held.push(r); else r.continue().catch(() => {}); });
+    await signIn(F.page, 'cara@accesslost.test');
+    ok('R8: Cara boots into Olga\'s family', await booted(F.page, caraUid, hid));
+    await sleep(1500);
+    h.on = true;
+    const pending = await F.page.evaluate((u) => {
+      const ref = window.LL.db.collection('users').doc(u);
+      ref.set({ r8: Date.now() }, { merge: true });
+      return ref.get({ source: 'cache' }).then((d) => d.metadata.hasPendingWrites);
+    }, caraUid);
+    await sleep(800);
+    ok('(R8: a write to her own users doc waits, unsent)', pending === true && h.held.length > 0, { pending, held: h.held.length });
+    ok('(R8: the removal is taken by the server)', (await adminRemove()) === 'removed');
+    await sleep(6000);
+    ok('R8 while her own write is unanswered, the refusal says nothing yet', !(await noteUp(F.page)), await noteUp(F.page));
+    ok('R8 and her pointer is untouched', (await hidOf(caraUid)) === hid, await hidOf(caraUid));
+    h.on = false; h.held.splice(0).forEach((r) => r.continue().catch(() => {}));
+    const n = await until(() => noteUp(F.page), 30000);
+    ok('R8 once it is answered, the true removal still brings the note up', !!n && /no longer in this family/.test(n), { n });
+    const ptr = await until(async () => { const u = await adminGet('users/' + caraUid); return u && !u.householdId ? u : null; }, 15000);
+    ok('R8 and her users doc lets go of the family', !!ptr, await adminGet('users/' + caraUid));
+    ok('R8 nothing thrown', F.errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, F.errs.slice(0, 4));
+  }
+
   /* ================================================================================================ */
   ok('Olga\'s page threw nothing', O.errs.length === 0, O.errs.slice(0, 4));
   for (const p of phones) { try { await p.page.browserContext().close(); } catch (e) {} }

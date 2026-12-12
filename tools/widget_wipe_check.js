@@ -66,6 +66,8 @@ const LISTED = [
     why: 'the reload is the fallback for a page whose store never loaded (LL.signOut, which wipes, runs whenever it exists); without the store no household booted, so nothing was ever exported' },
   { file: NB, head: 'function routeUrl(', loads: 1, teardowns: 0,
     why: 'a sign-in link\'s page load: the fresh page has no syncUid, so its first auth answer wipes \'switch\' when the family key names another account (widgetFamilyNotOf), and \'signout\' when nobody is signed in' },
+  { file: SF, head: 'function confirmAccessLost(', loads: 1, teardowns: 0,
+    why: 'the server let her into this family after all (a refusal came while her own pointer write was on its way): the page opens again on the same family, whose glass is already hers' },
   { file: SF, head: 'function showReady(', loads: 1, teardowns: 0,
     why: 'the invite\'s Email button opens a mailto: link, which hands the address to the mail app and leaves this page, its account and its family where they are' },
   { file: IDX, head: 'async function startProCheckout(', loads: 1, teardowns: 0,

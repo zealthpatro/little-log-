@@ -523,22 +523,29 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
   }
 
   /* ================================================================================================ */
-  console.log('\nN. a migration the server refuses lets go of nothing');
+  console.log('\nN. one entry the server refuses: it stays on the phone, and only it');
   {
+    /* T92 round 3: a refusal is final for that write alone. Until then one refused entry failed her whole first
+       boot and kept the entire record on the phone, though her household had landed (the next launch booted it
+       and the record never let go). Now she boots into her family, each part the server took leaves the phone
+       as it lands, and the refused entry stays: nothing refused is lost, nothing landed lingers. */
     const P = await openPhone();
     const fay = await logSignedOut(P, 'Fay');
-    /* An entry whose authorId is somebody else's uid: the rules refuse its create (authorId must be the
-       writer), so the migration's writes cannot all land and resolveHousehold throws. */
+    /* An entry whose authorId is somebody else's uid: the rules refuse its create (authorId must be the writer). */
     const foreignId = String(await P.evaluate(() => addEvent({ type: 'diaper', kind: 'dirty', time: Date.now() - 1800000, notes: 'Fay-foreign', authorId: 'someone-else-entirely' })));
     await sleep(700);
-    await makeAccount('fay@nextaccount.test');
+    const fayUid = await makeAccount('fay@nextaccount.test');
     await signIn(P, 'fay@nextaccount.test');
-    const failed = await until(() => P.evaluate(() => !!document.getElementById('llAuthOv') && !window.LL.householdId), 20000);
-    ok('(the refused migration does not boot her into a family)', !!failed, await P.evaluate(() => ({ hid: window.LL.householdId, ov: !!document.getElementById('llAuthOv') })));
-    await sleep(1500);
-    const cN = await cacheOf(P);
-    ok('N both of her entries are still on the phone', cN.events.some((e) => e.id === fay.eventId) && cN.events.some((e) => e.id === foreignId), cN);
-    ok('N and her baby', cN.babies.some((b) => b.id === fay.babyId), cN);
+    ok('N she boots into a family of her own', await booted(P, fayUid));
+    const hidF = await hidOf(fayUid);
+    const inF = await until(async () => { const m = await marksIn(hidF, marksFrom(fay)); return (m.babies.length === 1 && m.events.length === 1) ? m : null; }, 10000);
+    ok('N her baby and her own entry are in it', !!inF, await marksIn(hidF, marksFrom(fay)));
+    ok('(the refused entry is not: the rules held)', !(await adminList('households/' + hidF + '/events')).some((d) => d.id === foreignId));
+    const cN = await until(async () => { const c = await cacheOf(P); return !c.events.some((e) => e.id === fay.eventId) ? c : null; }, 10000) || await cacheOf(P);
+    ok('N the entry that landed leaves the phone', !cN.events.some((e) => e.id === fay.eventId), cN);
+    ok('N and so does her baby', !cN.babies.some((b) => b.id === fay.babyId), cN);
+    ok('N the refused entry stays on the phone', cN.events.some((e) => e.id === foreignId), cN);
+    ok('N no pending marker is left', (await P.evaluate((u) => localStorage.getItem('cubby-pending:' + u), fayUid)) === null);
     await P.browserContext().close();
   }
 
