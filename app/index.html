@@ -12289,6 +12289,7 @@ function savePlanning(){
   }
   if(!pregSwapReady()) return;
   const _priorMood=(state.pregnancy&&state.pregnancy.moodLog&&state.pregnancy.moodLog.length)?state.pregnancy.moodLog.slice():keptMoodLog();
+  archiveBornPregnancy(state.pregnancy); // the same archive the expecting door writes
   state.pregnancy={ id:uid(), ownerUid:myUid(), stage:'planning', dueDate:null, lmp:lmpMs, cycleLen:cyc,
     periods:lmpMs?[lmpMs]:[], tryingSince:since,
     country:detectCountry(), precon:defaultPrecon(),
@@ -13015,6 +13016,49 @@ function toggleVisitQ(id){ if(!pregJourneyCanWrite())return; const p=state.pregn
 function removeVisitQ(id){ if(!pregJourneyCanWrite())return; const p=state.pregnancy; p.visitQs=(p.visitQs||[]).filter(x=>x.id!==id); persist(); render(); }
 function addVisitQ(){ const el=$('#vqNew'); const v=(el&&el.value.trim())||''; if(!v)return; if(!pregJourneyCanWrite())return; state.pregnancy.visitQs=state.pregnancy.visitQs||[]; state.pregnancy.visitQs.push({id:uid(),text:v,done:false}); persist(); render(); }
 function resetVisitQsDone(){ if(!pregJourneyCanWrite())return; const p=state.pregnancy; (p.visitQs||[]).forEach(q=>q.done=false); persist(); render(); }
+/* A pregnancy that ended in a birth is a keepsake, not a slot to reuse. Both doors to the next journey
+   replace state.pregnancy wholesale: Save on the expecting setup, and Start on the trying setup reached
+   from it ("We're trying, not pregnant yet"). Each archives the born one first, through this one
+   function. The trying door archived nothing, under the line "Your earlier pregnancy stays saved.", so
+   her moments, cards, care team, birth plan and blood group went with it (T93). */
+function archiveBornPregnancy(prev){
+  if(!(prev && prev.bornBabyId)) return;
+  state.pregnancyArchive=state.pregnancyArchive||[];
+  /* Those five keys were the whole entry, and openPregRecord — the reader that exists — opens
+     none of them. So "kept exactly as it was" was untrue in the only case that matters: her care
+     team's phone numbers, every appointment outcome the midwife dictated, her blood group, her
+     Rh, her GBS result and her birth plan all went with this assignment. Carry the record, not
+     just the keepsakes.
+     Only when the record is HERS. A partner she shared the careteam or health categories with
+     holds those fields in memory by her consent, and this archive lands in HIS users/{uid} doc,
+     where her consent can never reach them again. He keeps the old keepsake-only shape, and
+     ownerUid is written on every entry so pregArchiveList can keep the new doors off his phone
+     rather than offering him a sheet that calls her record his. */
+  const mine=!prev.ownerUid||prev.ownerUid==='local'||prev.ownerUid===myUid();
+  /* weeks was hardcoded 40, and now that something reads it, printing 40 for a baby born at 36
+     would be Cubby inventing a fact about her birth. Count back from the due date she was
+     actually carrying, and only when there is a real birth time to count to.
+     COMPLETED weeks, the way a gestation is spoken. Math.round turned a baby born 23 days early
+     (36+5, preterm) into "37 weeks", which is the term threshold, so the rounding itself changed
+     her birth story. Floor the days instead. */
+  const bornAt=prev.birthAt||null;
+  const gestDays=(bornAt&&prev.dueDate)?(280-((prev.dueDate-bornAt)/86400000)):0;
+  const wksAtBirth=gestDays?Math.max(20,Math.min(43,Math.floor(gestDays/7))):40;
+  state.pregnancyArchive.unshift(Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
+    endedAt:bornAt||now(), weeks:wksAtBirth, loss:false,
+    bornBabyId:prev.bornBabyId, moments:(prev.moments||[]).slice(),
+    journey:Object.assign({}, (prev.journey&&prev.journey.saved)||{}) },
+    mine?{ birthAt:bornAt, dueDate:prev.dueDate||null, country:prev.country||null,
+      careTeam:(prev.careTeam||[]).slice(), appts:(prev.appts||[]).slice(),
+      bloodGroup:prev.bloodGroup||null, rh:prev.rh||null, gbs:prev.gbs||null,
+      birthPlan:prev.birthPlan||'',
+      weights:(prev.weights||[]).slice(), bp:(prev.bp||[]).slice(),
+      glucose:(prev.glucose||[]).slice(), urine:(prev.urine||[]).slice() }:{},
+    /* The same hole as the loss path, through the other door. A second-time mother's first
+       pregnancy took her whole trying record with it here, because this assignment replaces
+       state.pregnancy wholesale and periods/observations/tryingSince lived nowhere else. */
+    mine?tryingRecord(prev):{}));
+}
 function savePregnancy(){
   if(!pregSwapReady()) return;
   const sel=(($('#pgCountry')||{}).value)||detectCountry();
@@ -13049,43 +13093,7 @@ function savePregnancy(){
   // ...and after a loss there is no `prev` at all, so the copy endPregnancy(true) kept on the
   // archive entry is the only place it still exists. Same rule, one gap further back.
   const keepMood=(prev&&prev.moodLog&&prev.moodLog.length)?prev.moodLog.slice():keptMoodLog();
-  if(prev && prev.bornBabyId){
-    state.pregnancyArchive=state.pregnancyArchive||[];
-    /* Those five keys were the whole entry, and openPregRecord — the reader that exists — opens
-       none of them. So "kept exactly as it was" was untrue in the only case that matters: her care
-       team's phone numbers, every appointment outcome the midwife dictated, her blood group, her
-       Rh, her GBS result and her birth plan all went with this assignment. Carry the record, not
-       just the keepsakes.
-       Only when the record is HERS. A partner she shared the careteam or health categories with
-       holds those fields in memory by her consent, and this archive lands in HIS users/{uid} doc,
-       where her consent can never reach them again. He keeps the old keepsake-only shape, and
-       ownerUid is written on every entry so pregArchiveList can keep the new doors off his phone
-       rather than offering him a sheet that calls her record his. */
-    const mine=!prev.ownerUid||prev.ownerUid==='local'||prev.ownerUid===myUid();
-    /* weeks was hardcoded 40, and now that something reads it, printing 40 for a baby born at 36
-       would be Cubby inventing a fact about her birth. Count back from the due date she was
-       actually carrying, and only when there is a real birth time to count to.
-       COMPLETED weeks, the way a gestation is spoken. Math.round turned a baby born 23 days early
-       (36+5, preterm) into "37 weeks", which is the term threshold, so the rounding itself changed
-       her birth story. Floor the days instead. */
-    const bornAt=prev.birthAt||null;
-    const gestDays=(bornAt&&prev.dueDate)?(280-((prev.dueDate-bornAt)/86400000)):0;
-    const wksAtBirth=gestDays?Math.max(20,Math.min(43,Math.floor(gestDays/7))):40;
-    state.pregnancyArchive.unshift(Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
-      endedAt:bornAt||now(), weeks:wksAtBirth, loss:false,
-      bornBabyId:prev.bornBabyId, moments:(prev.moments||[]).slice(),
-      journey:Object.assign({}, (prev.journey&&prev.journey.saved)||{}) },
-      mine?{ birthAt:bornAt, dueDate:prev.dueDate||null, country:prev.country||null,
-        careTeam:(prev.careTeam||[]).slice(), appts:(prev.appts||[]).slice(),
-        bloodGroup:prev.bloodGroup||null, rh:prev.rh||null, gbs:prev.gbs||null,
-        birthPlan:prev.birthPlan||'',
-        weights:(prev.weights||[]).slice(), bp:(prev.bp||[]).slice(),
-        glucose:(prev.glucose||[]).slice(), urine:(prev.urine||[]).slice() }:{},
-      /* The same hole as the loss path, through the other door. A second-time mother's first
-         pregnancy took her whole trying record with it here, because this assignment replaces
-         state.pregnancy wholesale and periods/observations/tryingSince lived nowhere else. */
-      mine?tryingRecord(prev):{}));
-  }
+  archiveBornPregnancy(prev);
   /* Blood group and Rh do not change between pregnancies, and asking for them again is the app
      telling her the last one did not happen. Seed from the record just archived. GBS is a swab
      taken in the last weeks of each pregnancy, so it stays blank and is never carried. A pregnancy
