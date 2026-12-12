@@ -2521,30 +2521,61 @@
     pregUnsub = []; pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null;
     if (!hhRef || !uidNow) return;
     var base = hhRef.collection('pregnancy');
-    /* The server's answer to her own journey listen, even one saying she has none (pregAnsweredFor). Its own
-       listener, asking for metadata, so the journey's listener below keeps the snapshots it always had. */
-    var answeredRef = hhRef;
-    pregUnsub.push(base.doc(uidNow).onSnapshot({ includeMetadataChanges: true }, function (doc) {
-      if (!(doc.metadata && doc.metadata.fromCache)) pregAnsweredFor = answeredRef;
-    }, function () { /* not readable yet: no answer */ }));
-    // The owner (or whoever holds her own doc) reads her own journey.
-    pregUnsub.push(base.doc(uidNow).onSnapshot(function (doc) {
-      applyingRemote = true;
-      if (doc.exists) {
-        if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregBack = true; // the server's copy, not the echo of her own write
-        pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);
-      } else {
-        /* Gone. Taken from this phone only if the server had shown it her journey. One she has just written
-           here, that has not come back yet, stays: the Firestore emulator can report it gone when another
-           write's answer overtakes hers (preg-tick-race and loss-archive, red in CI; main too under 400 ms of
-           latency), and on the real server that can only be her write being refused. */
-        if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }
-        pregBack = false;
+    /* Her own journey doc, read by two listeners: the journey's, and one asking for metadata so the server's
+       answer is seen even when it brings nothing new (pregAnsweredFor: her doors wait for it). Either one's
+       server snapshot is that answer. If either is refused (a dropped connection, or the rules while her
+       membership settles), this phone no longer has the server's word on her journey: her doors wait again and
+       both listen again, on the mhealth backoff (5 s, doubling, 5 min at most). Both, because an answer from
+       the one while the other is dead would open a door onto a pregnancy this phone never received. One refused
+       listen used to leave every "We're expecting" and "We're trying" on "Loading your health records…" until
+       a reload. */
+    var gen = ensurePregListeners._gen = (ensurePregListeners._gen || 0) + 1, ownRef = hhRef, own = [];
+    ensurePregListeners._retryMs = 0;
+    pregUnsub.push(function () { own.forEach(function (u) { try { u(); } catch (e) {} }); own = []; });
+    function answered(doc) {
+      if (doc.metadata && doc.metadata.fromCache) return false;
+      var was = pregAnsweredFor === ownRef;
+      pregAnsweredFor = ownRef; ensurePregListeners._retryMs = 0;
+      return !was;
+    }
+    function listenOwn() {
+      var dead = false;
+      function refused(e) {
+        console.warn('own journey listen', e && e.code);
+        if (dead || ensurePregListeners._gen !== gen || hhRef !== ownRef) return;
+        dead = true;
+        own.forEach(function (u) { try { u(); } catch (x) {} }); own = [];
+        if (pregAnsweredFor === ownRef) pregAnsweredFor = null;
+        pregBack = false; // the server shows her journey again before a "not there" may take it away
+        var wait = ensurePregListeners._retryMs = Math.min((ensurePregListeners._retryMs || 2500) * 2, 300000);
+        setTimeout(function () {
+          if (ensurePregListeners._gen === gen && hhRef === ownRef && auth.currentUser && auth.currentUser.uid === uidNow) listenOwn();
+        }, wait);
       }
-      applyingRemote = false;
-      maybeMigratePregPhotoBytes(); // my journey metadata just (re)arrived: relocate any circle-visible bytes
-      if (booted) rerender();
-    }, function (e) { /* own doc not readable yet; ignore */ }));
+      own.push(base.doc(uidNow).onSnapshot({ includeMetadataChanges: true }, function (doc) {
+        if (answered(doc) && booted) rerender();
+      }, refused));
+      // The owner (or whoever holds her own doc) reads her own journey.
+      own.push(base.doc(uidNow).onSnapshot(function (doc) {
+        applyingRemote = true;
+        if (doc.exists) {
+          if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregBack = true; // the server's copy, not the echo of her own write
+          pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);
+        } else {
+          /* Gone. Taken from this phone only if the server had shown it her journey. One she has just written
+             here, that has not come back yet, stays: the Firestore emulator can report it gone when another
+             write's answer overtakes hers (preg-tick-race and loss-archive, red in CI; main too under 400 ms of
+             latency), and on the real server that can only be her write being refused. */
+          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }
+          pregBack = false;
+        }
+        applyingRemote = false;
+        answered(doc);
+        maybeMigratePregPhotoBytes(); // my journey metadata just (re)arrived: relocate any circle-visible bytes
+        if (booted) rerender();
+      }, refused));
+    }
+    listenOwn();
     // A non-owner: try every other member's journey doc. Not shared with us -> permission-denied, ignored.
     var members = (window.LL.members && Object.keys(window.LL.members)) || [];
     members.forEach(function (m) {
@@ -4337,6 +4368,13 @@
     if (p && p.ownerUid && p.ownerUid !== u.uid) return true; // kept on this phone ('local'), or her partner's
     if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor
     return matLoaded && matOwner === u.uid;
+  };
+  /* Her mood notes as the server holds them while this phone holds no pregnancy (matBare): an offline phone's
+     mood write can land after a close. Mood is hers across pregnancies, so keptMoodLog (index.html) carries it
+     into the next one, as its last choice. Mood only: the other categories were the last pregnancy's. */
+  window.LL.leftMood = function () {
+    var m = matBare && matBare.moodLog;
+    return (m && m.length) ? JSON.parse(JSON.stringify(m)) : null;
   };
   window.LL.matCanRead = function (cat) {
     var u = auth.currentUser, p = state.pregnancy;
