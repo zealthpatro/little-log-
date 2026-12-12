@@ -425,13 +425,17 @@ if (!process.env.INVITE_CONSENT_INNER) {
       from: [{ collectionId: 'households' }], where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: uid } } } } }) });
     const rows = await r.json(); return Array.isArray(rows) ? rows.filter((x) => x.document).length : -1;
   };
+  ok('(ownsCount finds a family someone does own: Olive\'s)', (await ownsCount(a.uid)) === 1, await ownsCount(a.uid));
   const memberOfOlive = async (uid) => !!(((await read(A, 'households/' + a.hid)).data || {}).members || {})[uid];
-  const relaunch = async (page) => {
+  const relaunch = async (page, slow) => {
     const ctx = page.browserContext();
     await page.close();
     const p2 = await ctx.newPage();
     p2.on('pageerror', (e) => errs.push('relaunch: ' + e.message));
     await p2.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    // Whether "You're no longer in this family" was ever put up, however briefly.
+    await p2.evaluateOnNewDocument(() => { setInterval(() => { if (document.getElementById('ll-access-lost')) window.__sawLost = true; }, 30); });
+    if (slow) await p2.emulateNetworkConditions({ offline: false, download: 40 * 1024, upload: 20 * 1024, latency: 900 });
     await p2.goto(`http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`, { waitUntil: 'networkidle2', timeout: 45000 });
     return p2;
   };
@@ -463,6 +467,33 @@ if (!process.env.INVITE_CONSENT_INNER) {
     ok('link join, closed at once: into Olive\'s family, the one she joined', l2.hid === a.hid, { l2, between });
     ok('link join, closed at once: no Cubby of her own was made', (await ownsCount(lUid)) === 0, await ownsCount(lUid));
     await L2.browserContext().close();
+  }
+  /* (c) She taps Join with no connection: the join and her pointer wait on the phone's queue. The app is closed,
+     and opened again on a slow connection. The boot must not look at the family before the queued join has
+     reached the server: a look first is refused (she is not a member yet), and that read as her being removed. */
+  {
+    const pointerOf = async (uid) => { const r = await fetch(FS_DOCS + '/users/' + uid, { headers: ADMIN }); if (r.status !== 200) return null;
+      const j = await r.json(); return (j.fields && j.fields.householdId && j.fields.householdId.stringValue) || null; };
+    ok('Olive invites Opal by email', (await inviteFor('opal@cubby.test', 'Auntie')) === 'ok');
+    const O = await person('opal@cubby.test');
+    ok('Opal is asked', await waitSheet(O));
+    const oUid = (await who(O)).uid;
+    await O.setOfflineMode(true);
+    await tap(O, 'Join the family');
+    await sleep(2500);
+    const queued = await O.evaluate((u) => window.LL.db.doc('users/' + u).get({ source: 'cache' }).then((d) => d.exists ? d.data().householdId : null, () => null), oUid);
+    const pend = await O.evaluate((u) => { try { return JSON.parse(localStorage.getItem('cubby-pending:' + u) || 'null'); } catch (e) { return 'unreadable'; } }, oUid);
+    ok('joined offline: (staged) the join waits on her phone, unsent', queued === a.hid && !(await memberOfOlive(oUid)), { queued, member: await memberOfOlive(oUid) });
+    ok('joined offline: the phone marks the join as pending', !!(pend && pend.kind === 'join' && pend.hid === a.hid), pend);
+    const O2 = await relaunch(O, true);
+    ok('joined offline, opened on a slow connection: she boots', await booted(O2, 90000));
+    await sleep(3000);
+    const o2 = await who(O2);
+    ok('joined offline: never told she is no longer in this family', !(await O2.evaluate(() => !!window.__sawLost)));
+    ok('joined offline: in Olive\'s family, the one she joined', o2.hid === a.hid && await memberOfOlive(oUid), o2);
+    ok('joined offline: her pointer on the server names it', (await pointerOf(oUid)) === a.hid, await pointerOf(oUid));
+    ok('joined offline: and the marker is cleared', (await O2.evaluate((u) => localStorage.getItem('cubby-pending:' + u), oUid)) === null);
+    await O2.browserContext().close();
   }
 
   /* ---- 7. the last one out takes her invites with her ---- */

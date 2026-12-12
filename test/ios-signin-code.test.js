@@ -177,6 +177,8 @@ const SCENES = {
   'newrec@example.test': { uid: 'IOSNEWREC' },
   'newrecon@example.test': { uid: 'IOSNEWRECON' },
   'newnext@example.test': { uid: 'IOSNEWNEXT' },
+  'newheld@example.test': { uid: 'IOSNEWHELD' },
+  'newedit@example.test': { uid: 'IOSNEWEDIT' },
   'gone@example.test': { ref: REFS.gone, state: 'undeliverable', uid: 'IOSGONE', cachedAfterFirst: true },
   'arrived@example.test': { ref: REFS.arrived, state: 'delivered', uid: 'IOSARRIVED' },
   /* Its third ask (45 s) is answered 400 ms late, so "after that ask came back" is a gap a check can see. */
@@ -361,7 +363,8 @@ const sentAt = {};                         // when the stood-in sender answered 
   for (const [uid, email] of [['IOSPARENT', EMAIL], ['IOSNEWTRY', 'newtry@example.test'], ['IOSNEWWEB', 'newweb@example.test'],
     ['IOSNEWRELOAD', 'newreload@example.test'], ['IOSNEWAPPLE', 'newapple@example.test'],
     ['IOSNEWMID', 'newmid@example.test'], ['IOSNEWREC', 'newrec@example.test'],
-    ['IOSNEWRECON', 'newrecon@example.test'], ['IOSNEWNEXT', 'newnext@example.test']]) {
+    ['IOSNEWRECON', 'newrecon@example.test'], ['IOSNEWNEXT', 'newnext@example.test'],
+    ['IOSNEWHELD', 'newheld@example.test'], ['IOSNEWEDIT', 'newedit@example.test']]) {
     const r = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
       body: JSON.stringify({ localId: uid, email: email, emailVerified: true }) });
@@ -658,17 +661,27 @@ const sentAt = {};                         // when the stood-in sender answered 
     const r = await fetch(FS_DOCS + '/households/' + hid + '/events?pageSize=50', { headers: ADMIN });
     const j = await r.json(); return (j.documents || []).map((d) => d.name.split('/').pop());
   };
+  const pendingOf = (p, uid) => p.evaluate((u) => { try { return JSON.parse(localStorage.getItem('cubby-pending:' + u) || 'null'); } catch (e) { return 'unreadable'; } }, uid);
+  const reopen = async (ctx) => {
+    const p2 = await ctx.newPage(); await asInstalledIPhone(p2);
+    const perrs2 = []; p2.on('pageerror', (e) => perrs2.push(e.message));
+    await p2.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
+    await waitFor(() => p2.evaluate(() => !!(window.LL && LL.hhBooted)), { timeout: NET });
+    return { p2, perrs2 };
+  };
+  const evDoc = async (hid, id) => { const r = await fetch(FS_DOCS + '/households/' + hid + '/events/' + id, { headers: ADMIN }); return r.status === 200 ? r.json() : null; };
   const recordEvents = (p) => p.evaluate(() => { try { return (JSON.parse(localStorage.getItem('little-log-v1') || '{}').events || []).map((e) => e.id); } catch (e) { return ['unreadable']; } });
-  const startWithEntries = async (email, offline) => {
+  /* hold: indexes of entries whose write is held for the page's life (never handed to the SDK), the way an
+     app closed before the SDK took them leaves them. */
+  const startWithEntries = async (email, offline, n, hold) => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: require(path.join(ROOT, 'tools', 'gate_downloads.js')).downloadBehavior() });
     const seed = await ctx.newPage(); await asInstalledIPhone(seed);
     await seed.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
     const t = Date.now();
-    await seed.evaluate((t) => localStorage.setItem('little-log-v1', JSON.stringify({ events: [
-      { id: 'pre1' + t, type: 'feed', time: t - 3600000, notes: 'Before sign-in' },
-      { id: 'pre2' + t, type: 'sleep', time: t - 1800000, notes: 'Before sign-in' }] })), t);
+    const ids = []; for (let i = 1; i <= (n || 2); i++) ids.push('pre' + i + t);
+    await seed.evaluate((ids, t) => localStorage.setItem('little-log-v1', JSON.stringify({ events:
+      ids.map((id, i) => ({ id, type: i % 2 ? 'sleep' : 'feed', time: t - 3600000 + i * 60000, notes: 'Before sign-in' })) })), ids, t);
     await seed.close();
-    const ids = ['pre1' + t, 'pre2' + t];
     const p = await ctx.newPage(); await asInstalledIPhone(p);
     const perrs = []; p.on('pageerror', (e) => perrs.push(e.message));
     await p.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
@@ -676,6 +689,10 @@ const sentAt = {};                         // when the stood-in sender answered 
     await codeSignIn(p, email);
     await waitFor(() => newSheet(p).then((v) => v.shown), { timeout: NET });
     if (offline) await p.setOfflineMode(true);
+    if (hold && hold.length) await p.evaluate((held) => {
+      const proto = window.firebase.firestore.DocumentReference.prototype, orig = proto.set;
+      proto.set = function () { if (held.some((id) => this.path.endsWith('/events/' + id))) return new Promise(() => {}); return orig.apply(this, arguments); };
+    }, hold.map((i) => ids[i]));
     await tapSheet(p, 'Start a new Cubby');
     return { ctx, p, perrs, ids };
   };
@@ -683,7 +700,8 @@ const sentAt = {};                         // when the stood-in sender answered 
     const uid = 'IOSNEWREC';
     const { ctx, p, ids } = await startWithEntries('newrec@example.test', true);
     await sleep(2500);   // every write is on the phone's queue; none can reach the server
-    const before = { hid: await hidOf(uid), record: await recordEvents(p) };
+    const before = { hid: await hidOf(uid), record: await recordEvents(p), pending: await pendingOf(p, uid) };
+    ok('closed before the ack: (staged) the phone marks the family as pending, naming both entries', !!(before.pending && before.pending.kind === 'born' && before.pending.held && ids.every((i) => before.pending.held.events[i])), before.pending);
     await p.close();     // iOS closes the app
     const p2 = await ctx.newPage(); await asInstalledIPhone(p2);
     const perrs2 = []; p2.on('pageerror', (e) => perrs2.push(e.message));
@@ -697,7 +715,7 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('closed before the ack: both entries she logged before signing in are in it', landed.ok, { hid, events: hid ? await eventsIn(hid) : null });
     ok('closed before the ack: and the phone\'s record no longer holds them', let_.ok, await recordEvents(p2));
     ok('closed before the ack: one household', (await ownedBy(uid)) === 1, await ownedBy(uid));
-    ok('closed before the ack: the born marker is cleared', await p2.evaluate((u) => localStorage.getItem('cubby-born:' + u) === null, uid));
+    ok('closed before the ack: the pending marker is cleared', (await pendingOf(p2, uid)) === null, await pendingOf(p2, uid));
     /* Then she signs out and someone new signs in on the same phone: nothing of hers comes along. */
     await p2.evaluate(() => window.LL.signOut());
     await waitFor(() => p2.evaluate(() => !!document.querySelector('.ll-email-form') && document.querySelector('.ll-email-form').checkVisibility()), { timeout: NET });
@@ -721,8 +739,56 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('online: both entries are in her new household', landed.ok, { hid, events: hid ? await eventsIn(hid) : null });
     const let_ = await waitFor(async () => { const r = await recordEvents(p); return !ids.some((i) => r.includes(i)); }, { timeout: NET });
     ok('online: the phone\'s record lets go of them', let_.ok, await recordEvents(p));
-    ok('online: the born marker is cleared', (await waitFor(() => p.evaluate((u) => localStorage.getItem('cubby-born:' + u) === null, uid), { timeout: NET })).ok);
+    ok('online: the pending marker is cleared', (await waitFor(async () => (await pendingOf(p, uid)) === null, { timeout: NET })).ok, await pendingOf(p, uid));
     ok('online: no page errors', perrs.length === 0, perrs);
+    await ctx.close();
+  }
+  /* T92 round 3 (a). Online, but the app is closed before the SDK took the entries at all (their writes are held
+     for the page's life, never queued). Nothing on the phone's queue will ever send them: the relaunch must, and
+     the record must keep them until the server has them. */
+  {
+    const uid = 'IOSNEWHELD';
+    const { ctx, p, ids } = await startWithEntries('newheld@example.test', false, 2, [0, 1]);
+    const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
+    await sleep(1500);
+    const before = { events: hid ? await eventsIn(hid) : null, record: await recordEvents(p), pending: await pendingOf(p, uid) };
+    ok('held entries: (staged) her household landed, the entries did not', !!hid && before.events.length === 0, before);
+    ok('held entries: the record keeps them until the server has them', ids.every((i) => before.record.includes(i)), before.record);
+    ok('held entries: the pending marker names her family and both entries', !!(before.pending && before.pending.hid === hid && ids.every((i) => before.pending.held.events[i])), before.pending);
+    await p.close();
+    const { p2, perrs2 } = await reopen(ctx);
+    const landed = await waitFor(async () => { const ev = await eventsIn(hid); return ids.every((i) => ev.includes(i)); }, { timeout: NET });
+    ok('held entries: opened again, both are in her family', landed.ok, await eventsIn(hid));
+    ok('held entries: then the record lets them go', (await waitFor(async () => !(await recordEvents(p2)).some((i) => ids.includes(i)), { timeout: NET })).ok, await recordEvents(p2));
+    ok('held entries: and the marker is cleared', (await waitFor(async () => (await pendingOf(p2, uid)) === null, { timeout: NET })).ok, await pendingOf(p2, uid));
+    ok('held entries: no page errors', perrs2.length === 0, perrs2);
+    await ctx.close();
+  }
+  /* (b) Two entries land, the third is held, and the app closes. Before she opens it again, her other phone
+     edits the first and deletes the second. Opening this one again must send the third and touch neither. */
+  {
+    const uid = 'IOSNEWEDIT';
+    const { ctx, p, ids } = await startWithEntries('newedit@example.test', false, 3, [2]);
+    const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
+    const two = await waitFor(async () => { if (!hid) return false; const ev = await eventsIn(hid); return ev.includes(ids[0]) && ev.includes(ids[1]); }, { timeout: NET });
+    await sleep(1000);
+    ok('edited elsewhere: (staged) two entries landed, the third is held', two.ok && !(await eventsIn(hid)).includes(ids[2]), hid && await eventsIn(hid));
+    await p.close();
+    // Her other phone: the first entry edited, the second deleted.
+    const pr = await fetch(FS_DOCS + '/households/' + hid + '/events/' + ids[0] + '?updateMask.fieldPaths=notes', { method: 'PATCH', headers: ADMIN,
+      body: JSON.stringify({ fields: { notes: { stringValue: 'Edited on her other phone' } } }) });
+    const dl = await fetch(FS_DOCS + '/households/' + hid + '/events/' + ids[1], { method: 'DELETE', headers: ADMIN });
+    ok('edited elsewhere: (staged) the edit and the deletion are on the server', pr.status === 200 && dl.status === 200 && !(await evDoc(hid, ids[1])), { pr: pr.status, dl: dl.status });
+    const { p2, perrs2 } = await reopen(ctx);
+    const third = await waitFor(async () => (await eventsIn(hid)).includes(ids[2]), { timeout: NET });
+    await sleep(2000);
+    const x1 = await evDoc(hid, ids[0]);
+    ok('edited elsewhere: opened again, the held entry lands', third.ok, await eventsIn(hid));
+    ok('edited elsewhere: the entry edited on her other phone keeps the edit', !!(x1 && x1.fields.notes && x1.fields.notes.stringValue === 'Edited on her other phone'), x1 && x1.fields.notes);
+    ok('edited elsewhere: the entry deleted on her other phone stays deleted', !(await evDoc(hid, ids[1])), await eventsIn(hid));
+    ok('edited elsewhere: the record lets all three go', (await waitFor(async () => !(await recordEvents(p2)).some((i) => ids.includes(i)), { timeout: NET })).ok, await recordEvents(p2));
+    ok('edited elsewhere: and the marker is cleared', (await waitFor(async () => (await pendingOf(p2, uid)) === null, { timeout: NET })).ok, await pendingOf(p2, uid));
+    ok('edited elsewhere: no page errors', perrs2.length === 0, perrs2);
     await ctx.close();
   }
   /* COMPANION: the web (not the home-screen app) keeps its one-step path. The question's matcher is the

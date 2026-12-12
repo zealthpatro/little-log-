@@ -56,7 +56,10 @@ function phone(o) {
     readInviteOffers: () => offers, readInviteLink: () => link, joinToken: () => null,
     applyPregArchive(uid, d) { calls.preg.push(d && d.pregnancyArchiveAt); },
     maybePromptPendingInvite() { calls.prompt++; },
-    finishBorn(user, hid) { calls.born = (calls.born || []).concat([hid]); },   // T92: a "Start" closed half way is finished
+    // T92: the writes that name her family reach the server first (o.pending: what the marker said).
+    drainPending() { calls.drained = (calls.drained || 0) + 1; return o.drain || Promise.resolve(o.pending || null); },
+    settleBorn(user, p, hid) { calls.born = (calls.born || []).concat([hid]); },
+    clearPending(uid, hid) { calls.cleared = (calls.cleared || []).concat([hid]); },
   };
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
@@ -71,7 +74,24 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     const r = await within(P.ctx.resolveHousehold(USER), 300);
     ok('her family is known at once, without a single network answer', !!r && r.v === 'H1', r);
     ok('the archive is applied from that same read, before the household starts', P.calls.preg[0] === 5, P.calls.preg);
-    ok('and a "Start a new Cubby" closed half way is finished for that same family (T92)', (P.calls.born || [])[0] === 'H1', P.calls.born);
+    ok('with nothing pending, nothing is settled', !P.calls.born && !P.calls.cleared, P.calls);
+  }
+  console.log('1b. a write that names her family is still on its way (T92)');
+  {
+    // The family is not read or watched until the queued writes have reached the server.
+    const gate = held();
+    const P = phone({ cached: { householdId: 'H1' }, drain: gate });
+    let cacheReads = 0; const g0 = P.ctx.db.collection;
+    P.ctx.db.collection = (c) => { const d = g0(c); return { doc: (id) => { const r = d.doc(id); return { get: (o) => { if (c === 'users') cacheReads++; return r.get(o); } }; } }; };
+    const r = P.ctx.resolveHousehold(USER);
+    await settle();
+    ok('while they are on their way, her family is not even looked up', cacheReads === 0, cacheReads);
+    gate.open({ kind: 'born', hid: 'H1', held: {} }); const v = await within(r, 300);
+    ok('once they land, she boots into it', !!v && v.v === 'H1', v);
+    ok('and a "Start a new Cubby" cut short is settled for that family', (P.calls.born || [])[0] === 'H1', P.calls.born);
+    const J = phone({ cached: { householdId: 'H1' }, pending: { kind: 'join', hid: 'H1' } });
+    await within(J.ctx.resolveHousehold(USER), 300);
+    ok('a join that has landed clears its marker', (J.calls.cleared || [])[0] === 'H1' && !J.calls.born, J.calls);
   }
   console.log('2. offers from another family land after the boot');
   {

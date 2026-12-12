@@ -1714,26 +1714,54 @@
   }
   // An entry from this phone's record as a brand-new family is given it: authored by her unless it says otherwise.
   function migratedEvent(ev, uid) { return Object.assign({}, ev, { authorId: (ev.authorId && ev.authorId !== 'local') ? ev.authorId : uid }); }
-  /* T92: a "Start a new Cubby" the app was closed in the middle of (the cubby-born marker is still here). Her
-     household and its pointer came back with the queue, so boot found them; the entries and photos she logged
-     before signing in are sent again (the same documents, so a copy that already landed is unchanged), and only
-     once the server has them does the record let go. A marker for another family is stale: it goes, and the
-     record is left as it is. */
-  function finishBorn(user, hid) {
-    var key = 'cubby-born:' + user.uid, b = null;
-    try { b = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
-    if (!b || !b.held || !b.held.events) return;
-    if (b.hid !== hid) { try { localStorage.removeItem(key); } catch (e) {} return; }
+  /* T92: a write that names her family before the server has it. One marker, cubby-pending:<uid>, is set before
+     the commit of a new family and of both joins, and cleared once the server has answered. While it is on the
+     phone, boot waits for her queued writes to reach the server (drainPending) before it reads or watches the
+     family: a look before a queued join lands is refused, and that read as "You're no longer in this family".
+       { kind: 'join', hid }
+       { kind: 'born', hid, held }  held: what of this phone's record the family is being given.
+     Each acknowledged write lets its part of the record go at once, so nothing the server already has stays on
+     the phone to be sent again: an edit or a deletion made elsewhere later is never undone. The SDK replays the
+     writes it queued; boot then sends only what is still in the record, and only if the server still lacks it
+     (settleBorn, create-only). A refusal is final: it stays in the record, and the marker goes. */
+  function pendingKey(uid) { return 'cubby-pending:' + uid; }
+  function readPending(uid) { try { return JSON.parse(localStorage.getItem(pendingKey(uid)) || 'null'); } catch (e) { return null; } }
+  function setPending(uid, p) { try { localStorage.setItem(pendingKey(uid), JSON.stringify(p)); } catch (e) {} }
+  function clearPending(uid, hid) { var p = readPending(uid); if (p && p.hid === hid) { try { localStorage.removeItem(pendingKey(uid)); } catch (e) {} } }
+  function heldOf(o) { return { events: o.events || {}, babies: o.babies || {}, photos: o.photos || {}, blob: o.blob || {} }; }
+  function heldOne(k, id) { var o = {}; o[k] = {}; o[k][id] = true; return heldOf(o); }
+  // Before boot reads or watches a family, the writes that name it reach the server. Offline, the loader gives
+  // way to the connectivity card (watchJoinWait) and the queue sends underneath when the connection returns.
+  async function drainPending(user) {
+    var p = readPending(user.uid);
+    if (!p) return null;
+    var done = watchJoinWait();
+    try { await db.waitForPendingWrites(); } catch (e) { console.warn('pending writes', e && e.code); }
+    finally { done(); }
+    return p;
+  }
+  // A new family whose writes were cut short (the app closed before every one was acknowledged).
+  function settleBorn(user, p, hid) {
+    if (p.hid !== hid) { clearPending(user.uid, p.hid); return; }   // another family's: stale, the record is left as it is
+    var held = heldOf(p.held || {}), ref = db.collection('households').doc(hid);
+    // Her pointer is here, and it landed in one batch with the household: so did the record's blob and babies.
+    letGoOfRecord(heldOf({ babies: held.babies, blob: held.blob }));
+    var createOnly = function (r, data, k, id) {
+      return db.runTransaction(function (tx) {
+        return tx.get(r).then(function (d) { if (!d.exists) tx.set(r, data); });
+      }).then(function () { letGoOfRecord(heldOne(k, id)); return true; },
+        function (e) {
+          if (e && e.code === 'permission-denied') return true;   // final: it stays in the record
+          console.warn('finishing a new family', e && e.code); return false;   // try again next time
+        });
+    };
     buildMigrationPayload().then(function (m) {
-      var ref = db.collection('households').doc(hid), writes = [];
-      m.events.forEach(function (ev) { if (ev && b.held.events[String(ev.id)]) writes.push(ref.collection('events').doc(String(ev.id)).set(migratedEvent(ev, user.uid))); });
-      Object.keys(m.photos).forEach(function (pid) { if (b.held.photos && b.held.photos[pid]) writes.push(ref.collection('photos').doc(pid).set({ data: m.photos[pid], authorId: user.uid })); });
-      return Promise.all(writes);
-    }).then(function () {
-      if (!sameAccount(user)) return;
-      letGoOfRecord(b.held);
-      try { localStorage.removeItem(key); } catch (e) {}
-    }).catch(function (e) { console.warn('finishing a new family', e && e.code); });
+      var jobs = [];
+      m.events.forEach(function (ev) { var id = ev && String(ev.id); if (id && held.events[id]) jobs.push(createOnly(ref.collection('events').doc(id), migratedEvent(ev, user.uid), 'events', id)); });
+      Object.keys(m.photos).forEach(function (pid) { if (held.photos[pid]) jobs.push(createOnly(ref.collection('photos').doc(pid), { data: m.photos[pid], authorId: user.uid }, 'photos', pid)); });
+      return Promise.all(jobs);
+    }).then(function (rs) { if (rs.every(Boolean)) clearPending(user.uid, hid); })
+      .catch(function (e) { console.warn('finishing a new family', e && e.code); });
   }
   // What a brand-new family was just given (resolveHousehold): every write of it acknowledged by the server.
   function heldFromMigration(m) {
@@ -1828,6 +1856,8 @@
   }
 
   async function resolveHousehold(user) {
+    var pending = await drainPending(user);
+    if (!sameAccount(user)) return null;
     var userRef = db.collection('users').doc(user.uid);
     var snap = await readUserDoc(user, userRef);
     if (!sameAccount(user)) return null;
@@ -1839,13 +1869,16 @@
     try { if (snap.exists && window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(snap.data().push || null); } catch (e) {}
     if (snap.exists && snap.data().householdId) {
       var curHid = snap.data().householdId;
-      finishBorn(user, curHid);
+      if (pending && pending.kind === 'born') settleBorn(user, pending, curHid);
+      else if (pending) clearPending(user.uid, pending.hid);
       // If a DIFFERENT pending invite also exists for this email, stash it so we can surface it
       // after boot. (The old code returned here and the invite sat pending forever — an existing
       // Cubby user could never accept an invite, a silent dead-end for beta testers.)
       lookForOffers(user, curHid);
       return curHid;
     }
+    // No family after all: whatever the marker named was refused on its way in. The record is left as it is.
+    if (pending) clearPending(user.uid, pending.hid);
 
     /* A token link, for someone with no household of their own. They have nothing to lose by
        joining, so this matches the email path exactly and joins directly. Claim first: the claim is
@@ -2016,10 +2049,10 @@
        Cubby" again, and a second "Start" made a second household. Neither rule reads the other doc, so a
        batch needs nothing new from the rules. The entries and photos need the household to exist (their rules
        read it), so they follow; until they are acknowledged the phone's record keeps them (letGoOfRecord). */
-    /* Until every write below is acknowledged, a marker says which family this phone's record was given and what
-       of it, so a relaunch can finish the job (finishBorn) before the record lets go. */
-    var held = heldFromMigration(m), bornKey = 'cubby-born:' + user.uid;
-    try { localStorage.setItem(bornKey, JSON.stringify({ hid: newRef.id, held: held })); } catch (e) {}
+    /* Until every write below is answered, the pending marker (cubby-pending) says which family this phone's
+       record is going to and what of it is not there yet, so a relaunch can finish the job (settleBorn). */
+    var held = heldFromMigration(m), hid0 = newRef.id, uid0 = user.uid;
+    setPending(uid0, { kind: 'born', hid: hid0, held: held });
     var born = db.batch();
     born.set(newRef, {
       ownerId: user.uid,
@@ -2034,15 +2067,17 @@
        find it, and an app closed before any acknowledgement replays all of it on the next launch. Awaiting the
        batch first left the entries unsent by an app closed in between, and the relaunch never came back for
        them (test/ios-signin-code.test.js, "closed before the ack"). */
-    var writes = [born.commit()];
-    m.events.forEach(function (ev) { writes.push(newRef.collection('events').doc(String(ev.id)).set(migratedEvent(ev, user.uid))); });
-    Object.keys(m.photos).forEach(function (pid) { writes.push(newRef.collection('photos').doc(pid).set({ data: m.photos[pid], authorId: user.uid })); });
+    // Each part of the record goes the moment the server has it; a refused one stays (refusals are final).
+    var landed = function (k, id) { return function () { letGoOfRecord(heldOne(k, id)); }; };
+    var refused = function (e) { if (!e || e.code !== 'permission-denied') throw e; };
+    var writes = [born.commit().then(function () { letGoOfRecord(heldOf({ babies: held.babies, blob: held.blob })); })];
+    m.events.forEach(function (ev) { var id = String(ev.id); writes.push(newRef.collection('events').doc(id).set(migratedEvent(ev, uid0)).then(landed('events', id), refused)); });
+    Object.keys(m.photos).forEach(function (pid) { writes.push(newRef.collection('photos').doc(pid).set({ data: m.photos[pid], authorId: uid0 }).then(landed('photos', pid), refused)); });
     await Promise.all(writes);
+    clearPending(uid0, hid0);
     if (refBy) { try { localStorage.removeItem('cubby-ref'); } catch (e) {} }
     writeOwnMemberEmail(newRef); // PRIV-2: email goes to the gated doc, not memberInfo
-    // The family is hers now and the server holds all of it: the phone's record lets go of what was copied.
-    letGoOfRecord(held);
-    try { localStorage.removeItem(bornKey); } catch (e) {}
+    // The family is hers now: the record let go of each part as the server took it.
     return newRef.id;
   }
 
@@ -2944,6 +2979,11 @@
        the session, and the relaunch gave her a Cubby of her own. */
     var userRef = db.collection('users').doc(user.uid);
     var pointer = { householdId: link.householdId, name: user.displayName || '', email: user.email || '' };
+    setPending(user.uid, { kind: 'join', hid: link.householdId });
+    try { return await claimInviteJoin(link, user, linkRef, hh, upd, userRef, pointer); }
+    finally { clearPending(user.uid, link.householdId); }   // only once the server has answered: offline it waits, and so does the marker
+  }
+  async function claimInviteJoin(link, user, linkRef, hh, upd, userRef, pointer) {
     var joined = false;
     try {
       var b = db.batch();
@@ -2989,6 +3029,11 @@
     // Her pointer to the family rides in the join's own write (T92), as in claimInviteLink.
     var userRef = db.collection('users').doc(user.uid);
     var pointer = Object.assign({ householdId: inv.householdId }, pointerExtra || {});
+    setPending(user.uid, { kind: 'join', hid: inv.householdId });
+    try { await joinByEmailBatch(user, inv, email, userRef, pointer); }
+    finally { clearPending(user.uid, inv.householdId); }
+  }
+  async function joinByEmailBatch(user, inv, email, userRef, pointer) {
     var hh = db.collection('households').doc(inv.householdId);
     var upd = memberUpdate(user, inv.role || 'caregiver', { relationship: inv.relationship, name: inv.name });
     // update() with field/value pairs, because the email key has dots a string path would split on.
