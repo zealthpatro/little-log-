@@ -22,7 +22,8 @@
  *   - each card action re-checks its own argument when tapped
  *   - the iPhone app never offers the web checkout (Apple 3.1.1)
  *   - iPhone 1.0 (4 Dec 2026): inside the iPhone app every extra is free and nothing mentions Pro (no
- *     sheet, Settings row, Pro card, billing portal or Pro teach row); Android and the web keep Pro
+ *     sheet, Settings row, billing portal or Pro teach row), and it draws no config card at all (5 Dec);
+ *     Android and the web keep Pro and the card
  *   - it reports itself first-party (home_card.prompted): shown once a visit, tapped only when its action
  *     runs, dismissed on Not now, and every event it sends passes the phone's own usage allowlist
  *
@@ -463,11 +464,16 @@ const CHECKS = [
       if (r.sheets.length || r.calls.some((c) => c[0] === 'cubbyStep')) wrong.push('the iPhone app opened the Pro sheet'); }
     { const r = load(src, { native: true }); r.api.openPro(undefined, undefined, 'settings');
       if (!r.sheets.length) wrong.push('Android no longer opens the Pro sheet'); }
-    // a card that opens Pro never draws there and spends no ask; a card that opens a tab still does
-    { const r = load(src, { ios: true, native: true, layout: withCard({ action: 'pro.open', arg: undefined }) });
-      if (r.api.serverCard() || r.marks.length) wrong.push('a Pro card drew (or spent the ask) in the iPhone app'); }
-    { const r = load(src, { ios: true, native: true, layout: withCard({ action: 'open.view', arg: 'log' }) });
-      if (!r.api.serverCard()) wrong.push('the iPhone app hid a card that does not open Pro'); }
+    // The iPhone app draws no config card at all, whatever its action or words (CEO, 5 Dec 2026): a list of Pro
+    // words could never be finished, so it is a switch in code. Each staged card draws nothing there and spends no
+    // ask; the web draws the same card (the companion), so the absence is the guard and not a card that never draws.
+    [{ action: 'pro.open', arg: undefined }, { action: 'open.view', arg: 'log', title: 'Sharing night feeds' },
+      { action: 'open.read', arg: 'sharing-night-feeds', title: 'Take turns at night', body: 'Both of you can sleep.' }].forEach((patch) => {
+      const card = withCard(patch), reads = { 'sharing-night-feeds': {} };
+      const r = load(src, { ios: true, native: true, reads, layout: card });
+      if (r.api.serverCard() || r.marks.length) wrong.push('the iPhone app drew (or spent the ask on) a config card: ' + patch.action);
+      if (!load(src, { reads, layout: card }).api.serverCard()) wrong.push('the web did not draw the same config card (the companion): ' + patch.action);
+    });
     // the Settings row, the billing portal and the teach rows
     if (src.indexOf("${proHidden()?'':setItem({act:'openProSettings'") < 0) wrong.push('the Settings row for Pro shows in the iPhone app');
     const portal = slice(src, 'async function openProPortal(){', '\n}\n', 'openProPortal');
@@ -593,8 +599,9 @@ const MUTATIONS = [
   ['the iPhone app has to pay for its extras', 15, swap("  if(proHidden()) return true;   // iPhone 1.0: every extra is free in the iPhone app\n", '')],
   ['Android loses Pro too', 15, swap("C.getPlatform()==='ios'", "C.getPlatform()!=='web'")],
   ['the iPhone app opens the Pro sheet', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro sheet in the iPhone app (see isIOSApp)\n", '')],
-  ['a Pro card draws in the iPhone app', 15, swap("  if(c.action==='pro.open' && proHidden()) return '';   // iPhone 1.0: no Pro in the iPhone app\n", '')],
-  ['every card is hidden in the iPhone app', 15, swap("if(c.action==='pro.open' && proHidden()) return '';", "if(proHidden()) return '';")],
+  ['the iPhone app draws a config card that does not open Pro (the live v409 shape)', 15, swap("  if(proHidden() && !IPHONE_CONFIG_CARD) return '';\n  if((typeof myLossHolding", "  if(c.action==='pro.open' && proHidden()) return '';\n  if((typeof myLossHolding")],
+  ['the switch in code is turned on, so the iPhone app draws config cards', 15, swap('const IPHONE_CONFIG_CARD = false;', 'const IPHONE_CONFIG_CARD = true;')],
+  ['the web loses its config card too', 15, swap("  if(proHidden() && !IPHONE_CONFIG_CARD) return '';\n  if((typeof myLossHolding", "  if(true) return '';\n  if((typeof myLossHolding")],
   ['the Settings row shows in the iPhone app', 15, swap("${proHidden()?'':setItem({act:'openProSettings'", "${setItem({act:'openProSettings'")],
   ['the billing portal opens in the iPhone app', 15, swap("  if(proHidden()) return;   // iPhone 1.0: no Pro in the iPhone app (see isIOSApp)\n", '')],
   ['the Pro teach rows show in the iPhone app', 15, swap('has: { pro: !proHidden(),', 'has: { pro: true,')],
