@@ -222,14 +222,20 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     ok('relistenWhenSettled waits for her pointer', W.c.reload === 0, W.c);
     W.ptr.open(); await settle();
     ok('then opens the page again, once however often it is asked', W.c.reload === 1, W.c);
-    const RL = (lift(STORE, 'busyHere') || '') + '\n' + (lift(STORE, 'reloadOnce') || '') + '\n' + (lift(STORE, 'tryRelisten') || '');
+    const liftAssign = (head) => { const i = STORE.indexOf(head); if (i < 0) return null; let d = 0;
+      for (let j = STORE.indexOf('{', i); j < STORE.length; j++) { if (STORE[j] === '{') d++; else if (STORE[j] === '}' && --d === 0) return STORE.slice(i, j + 1) + ';'; } return null; };
+    const RL = ['busyHere', 'cancelRelisten', 'relistenPremise', 'reloadOnce', 'tryRelisten'].map((n) => lift(STORE, n) || '').join('\n');
+    // The page: a sheet (#sheet.show), the family modal (#llModalOv), a focused field; shown or put away.
+    const page = (env) => ({ get visibilityState() { return env.hidden ? 'hidden' : 'visible'; },
+      querySelector: (q) => (q === '#sheet.show' && env.sheet ? {} : null), getElementById: (id) => (id === 'llModalOv' && env.modal ? {} : null),
+      get activeElement() { return env.active || null; } });
     const rl = () => {
       const store = {}, c = { reload: 0 }, timers = [];
-      const env = { now: 1e9, busy: false, hidden: false };
-      const cx = { RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null,
+      const env = { now: 1e9 }, ref = { id: 'H1' };
+      const cx = { RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null, relistenFor: null, relistenHold: false,
+        deletingAccount: false, accessLostShown: false, hhRef: ref, auth: { currentUser: { uid: 'u' } },
         Date: { now: () => env.now }, setTimeout: (f, ms) => { const t = { f, at: env.now + ms }; timers.push(t); return t; }, clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
-        sessionStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, location: { reload() { c.reload++; } },
-        document: { get visibilityState() { return env.hidden ? 'hidden' : 'visible'; }, querySelector: () => (env.busy ? {} : null), getElementById: () => null, get activeElement() { return env.active || null; } } };
+        sessionStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, location: { reload() { c.reload++; } }, document: page(env) };
       vm.createContext(cx); vm.runInContext(RL, cx);
       const tick = (ms) => { env.now += ms; timers.filter((t) => t.at <= env.now).forEach((t) => { cx.clearTimeout(t); t.f(); }); };
       return { cx, c, env, tick, store };
@@ -237,12 +243,18 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     let Z = rl();
     Z.cx.reloadOnce();
     ok('reloadOnce opens the page again when she is not in the middle of anything', Z.c.reload === 1, Z.c);
-    Z = rl(); Z.env.busy = true; Z.cx.reloadOnce(); Z.tick(5000);
+    Z = rl(); Z.env.sheet = true; Z.cx.reloadOnce(); Z.tick(5000);
     ok('while a sheet of hers is open it waits (nothing she is typing is lost)', Z.c.reload === 0, Z.c);
-    Z.env.busy = false; Z.tick(2000);
+    Z.env.sheet = false; Z.tick(2000);
     ok('and goes once it closes', Z.c.reload === 1, Z.c);
-    Z = rl(); Z.env.busy = true; Z.cx.reloadOnce(); Z.env.hidden = true; Z.tick(1600);
-    ok('or once the page is put away', Z.c.reload === 1, Z.c);
+    Z = rl(); Z.env.modal = true; Z.cx.reloadOnce(); Z.tick(5000);
+    ok('while Family & sharing alone is open it waits', Z.c.reload === 0, Z.c);
+    Z.env.modal = false; Z.tick(2000);
+    ok('and goes once that closes', Z.c.reload === 1, Z.c);
+    Z = rl(); Z.env.sheet = true; Z.cx.reloadOnce(); Z.env.hidden = true; Z.tick(5000);
+    ok('put away with a sheet open (auto-lock, the camera picker), it still waits: her draft is never taken', Z.c.reload === 0, Z.c);
+    Z = rl(); Z.env.hidden = true; Z.cx.reloadOnce();
+    ok('put away with nothing open, it goes', Z.c.reload === 1, Z.c);
     Z = rl(); Z.env.active = { tagName: 'TEXTAREA', closest: () => null }; Z.cx.reloadOnce(); Z.tick(3000);
     ok('while she is typing in a field it waits', Z.c.reload === 0, Z.c);
     Z.env.active = { tagName: 'TEXTAREA', closest: (q) => (q === '#sheet' ? {} : null) }; Z.tick(2000);
@@ -251,6 +263,36 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     ok('never twice inside a minute (no loop)', Z.c.reload === 1, Z.c);
     Z.tick(60000);
     ok('but a second blip is not left dead: it goes once the minute is up', Z.c.reload === 2, Z.c);
+    Z = rl(); Z.env.sheet = true; Z.cx.reloadOnce(); Z.cx.auth.currentUser = { uid: 'someoneElse' }; Z.env.sheet = false; Z.tick(3000);
+    ok('another account signed in on this page by then: dropped, never reloads its page', Z.c.reload === 0 && !Z.cx.relistenDue, Z.c);
+    Z = rl(); Z.env.sheet = true; Z.cx.reloadOnce(); Z.cx.hhRef = { id: 'H2' }; Z.env.sheet = false; Z.tick(3000);
+    ok('another family open by then: dropped', Z.c.reload === 0 && !Z.cx.relistenDue, Z.c);
+    Z = rl(); Z.env.sheet = true; Z.cx.reloadOnce(); Z.cx.accessLostShown = true; Z.env.sheet = false; Z.tick(3000);
+    ok('the note up by then: dropped', Z.c.reload === 0, Z.c);
+    // Sign-out and deletion race the poll for real: real timers, a 2.5 s first step, the sheet closed by the tap.
+    const race = async (head, setup) => {
+      const c = { order: [] }, env = { sheet: true };
+      const cx = { RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null, relistenFor: null, relistenHold: false,
+        deletingAccount: false, accessLostShown: false, hhRef: { id: 'H1' }, Date, setTimeout, clearTimeout, Promise, Error,
+        sessionStorage: { getItem: () => null, setItem() {} }, localStorage: { removeItem() {} }, location: { reload() { c.order.push('reload'); } },
+        document: page(env), console: { warn() {} }, pushTimer: null, pushNow: () => Promise.resolve(),
+        window: { LL: {}, widgetWipe() {}, cubbyReleaseDevicePush: () => new Promise((r) => setTimeout(r, 2500)) },
+        teardown() { c.order.push('teardown'); cx.hhRef = null; },
+        auth: { currentUser: { uid: 'u' }, signOut() { c.order.push('signOut'); } },
+        deletionStage: (e) => e, freshSignIn: () => new Promise((r, j) => setTimeout(() => j(new Error('cancelled')), 2500)) };
+      const body = liftAssign(head);
+      vm.createContext(cx); vm.runInContext(RL + '\n' + (body || ''), cx);
+      cx.reloadOnce(); env.sheet = false;           // armed under an open sheet; her tap closes it
+      const run = body ? setup(cx) : Promise.resolve();
+      await within(run.catch(() => {}), 6000); await new Promise((r) => setTimeout(r, 2000));
+      return { c, found: !!body, hold: cx.relistenHold };
+    };
+    let Q = await race('window.LL.signOut = async function', (cx) => cx.window.LL.signOut());
+    ok('a re-listen waiting under her sheet never reloads her back in when she signs out (it signs her out)', Q.found && !Q.c.order.includes('reload') && Q.c.order.includes('signOut'), Q);
+    ok('and a later re-listen is not held for good', Q.hold === false, Q);
+    Q = await race('window.LL.deleteAccount = async function', (cx) => cx.window.LL.deleteAccount());
+    ok('nor cuts a deletion short (no reload while it waits on her fresh sign-in)', Q.found && !Q.c.order.includes('reload'), Q);
+    ok('and a deletion refused at the door lets a later re-listen run', Q.hold === false, Q);
     {
       // LL.signOut with a flush that never answers (her writes held, or offline): each flush is bounded, so she is
       // signed out in seconds, not never (T94 round 2).
@@ -258,7 +300,7 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
       for (; i >= 0 && j < STORE.length; j++) { if (STORE[j] === '{') d++; else if (STORE[j] === '}' && --d === 0) { body = STORE.slice(i, j + 1); break; } }
       const c = { out: 0, flush: 0 };
       const cx = { window: { LL: {} }, setTimeout, clearTimeout, Promise, localStorage: { removeItem() {} },
-        auth: { currentUser: { uid: 'u' }, signOut() { c.out++; } }, teardown() {}, pushTimer: 1,
+        auth: { currentUser: { uid: 'u' }, signOut() { c.out++; } }, teardown() {}, pushTimer: 1, cancelRelisten() {}, relistenHold: false,
         pushNow() { c.flush++; cx.pushTimer = null; return new Promise(() => {}); } };
       vm.createContext(cx); vm.runInContext(body || '', cx);
       const t0 = Date.now();

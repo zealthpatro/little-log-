@@ -548,7 +548,13 @@ async function until(fn, ms) {
     const h = { on: true, held: [] };
     await holdOn(h)(D.page);
     await signIn(D.page, email);
-    const made = await until(() => D.page.evaluate((u) => { try { const m = JSON.parse(localStorage.getItem('cubby-pending:' + u) || 'null'); return m && m.kind === 'born' && m.hid ? m : null; } catch (e) { return null; } }, uid), 20000);
+    const made = await until(() => D.page.evaluate((u) => { try { const m = JSON.parse(localStorage.getItem('cubby-pending:' + u) || 'null'); return m && m.kind === 'born' && m.hid ? m : null; } catch (e) { return null; } }, uid).catch(() => null), 20000);
+    /* The marker is set before the batch is queued. Close the page only once her pointer is in this phone's own copy
+       and the write has gone out (held): closed sooner on a slow runner, the queue never reached IndexedDB and the
+       relaunch, finding no pointer, started a second family (CI, 538a82c2). */
+    const cachedPtr = () => D.page.evaluate((u) => window.LL && LL.db ? LL.db.collection('users').doc(u).get({ source: 'cache' }).then((d) => (d.exists && d.data().householdId) || null, () => null) : null, uid).catch(() => null);   // a navigation mid-read is not an answer
+    const queued = await until(async () => h.held.length > 0 && (await cachedPtr()) === (made && made.hid), 20000);
+    ok('(' + tag + ': her pointer is in this phone\'s copy and her write has gone out, before the app is closed)', !!queued, { made: made && made.hid, cached: await cachedPtr(), held: h.held.length });
     const ctx = D.page.browserContext();
     await D.page.close();
     const foreign = stranger ? await adminPatch('households/' + made.hid, { ownerId: 'someoneElse', members: { someoneElse: 'owner' } }) : true;
@@ -567,11 +573,11 @@ async function until(fn, ms) {
     let shown = true;
     for (let i = 0; i < 20; i++) { if (!(await familyShown(B.page))) shown = false; await sleep(500); }
     const cache = await B.page.evaluate((u) => LL.db.collection('users').doc(u).get({ source: 'cache' }).then((d) => d.data() || {}), B.uid);
-    ok(tag + ' her new family opens from the phone while its writes wait', !!B.opened, { took: B.took });
+    ok(tag + ' her new family opens from the phone while its writes wait', !!B.opened, { took: B.took, made: B.made.hid, open: await B.page.evaluate(() => window.LL && LL.householdId) });
     ok(tag + ' and stays shown, never covered, while they wait (10 s)', shown);
     ok(tag + ' the widget never forgets it', !lostWipe((await widgetLog(B.page)).slice(B.w0)), (await widgetLog(B.page)).slice(B.w0));
     ok(tag + ' no note', !(await B.sawLost()));
-    ok(tag + ' her pointer on this phone still names it, nothing moved to former', cache.householdId === B.made.hid && !cache.formerHouseholdIds, cache);
+    ok(tag + ' her pointer on this phone still names it, nothing moved to former', cache.householdId === B.made.hid && !cache.formerHouseholdIds, { made: B.made.hid, cache });
   };
   if (SDK_DIR) console.log('    (R9-R11 skipped: they hold requests themselves, and SDK_DIR already intercepts them)');
   else {

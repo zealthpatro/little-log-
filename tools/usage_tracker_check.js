@@ -2000,7 +2000,7 @@ const ALL_MUTANTS = [
     edits: [['offServerSeen = hhRef.onSnapshot({ includeMetadataChanges: true }, function (snap) {', 'offServerSeen = hhRef.onSnapshot(function (snap) {']] },
   /* AR-1: when the deletion flag goes up, and when it comes down. */
   { id: 'deleting-at-door', file: 'app/store-firebase.js', want: ['S8.door'], sections: ['S8'],
-    edits: [['window.LL.deleteAccount = async function () {\n    var u = auth.currentUser;', 'window.LL.deleteAccount = async function () {\n    window.__cubbyDeleting = true;\n    var u = auth.currentUser;']] },
+    edits: [['    cancelRelisten(); relistenHold = true;\n    var u = auth.currentUser;', '    cancelRelisten(); relistenHold = true;\n    window.__cubbyDeleting = true;\n    var u = auth.currentUser;']] },
   { id: 'deleting-kept-early', file: 'app/store-firebase.js', want: ['S21.early-flows'], sections: ['S21'],
     edits: [['if (!loginLeft || !auth.currentUser) window.__cubbyDeleting = false;', '']] },
   { id: 'deleting-cleared-late', file: 'app/store-firebase.js', want: ['S21.late-silent'], sections: ['S21'],
@@ -2020,7 +2020,7 @@ const ALL_MUTANTS = [
   /* DELETE-TRUTH: the recent sign-in asked for only at the end (as before), how far it got not said, a stop
      part-way said as "nothing" (F2), and the old message that read every cancel as "Nothing was deleted". */
   { id: 'reauth-at-the-end', file: 'app/store-firebase.js', want: ['S22.door-kept', 'S22.code-kept'], sections: ['S22'],
-    edits: [["    try { await freshSignIn(u); } catch (e) { throw deletionStage(e, 'nothing', uid); }\n", '']] },
+    edits: [["    try { await freshSignIn(u); } catch (e) { relistenHold = false; throw deletionStage(e, 'nothing', uid); }\n", '']] },
   { id: 'stage-not-said', file: 'app/store-firebase.js', want: ['S22.late-says'], sections: ['S22'],
     edits: [["throw deletionStage(e, loginLeft ? 'login' : 'partly', uid);", 'throw e;']] },
   /* Step 4 (local traces) skipped: a finished deletion leaves this phone's own keys behind. Only the S22 companions

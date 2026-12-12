@@ -1373,6 +1373,9 @@
   }
 
   window.LL.signOut = async function () {
+    // First, before anything waits: no re-listen may open the page again under her sign-out (T94 round 3).
+    cancelRelisten(); relistenHold = true;
+    try {
     // The home-screen widget and shortcuts empty first, before anything else (plan 1 Task 8).
     try { if (typeof window.widgetWipe === 'function') window.widgetWipe('signout'); } catch (e) {}
     /* While she is still signed in, this device's push token leaves her users doc, and this device stops
@@ -1400,11 +1403,12 @@
     teardown(); auth.signOut();
     // The address kept for her sign-in link (sendCode, sendLink) goes with her: a shared phone keeps nothing of hers.
     try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
+    } finally { relistenHold = false; }
   };
 
   function teardown() {
     premiseCover = false; relistenArmed = false;   // a sign-out from a wait's card: the next screen is hers to show
-    relistenDue = false; if (relistenTimer) { clearTimeout(relistenTimer); relistenTimer = null; }   // nor is a re-listen of the family she left
+    cancelRelisten();   // nor is a re-listen of the family she left
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
     // The widget's flags (plan 1 Task 8): no household is booted or live until the next one boots.
     window.LL.hhBooted = 0; window.LL.hhUid = null; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
@@ -3661,24 +3665,42 @@
      The reload never takes what she is in the middle of: while a sheet, the family modal or a field she is typing in
      is up, it waits, and goes when that closes or the page is put away. At most once a minute in this tab (no
      loop); asked again inside the minute, it goes once the minute is up, so a second blip is never left dead. */
-  var RELISTEN_KEY = 'cubby-relisten', relistenDue = false, relistenTimer = null;
+  var RELISTEN_KEY = 'cubby-relisten', relistenDue = false, relistenTimer = null, relistenFor = null, relistenHold = false;
   function busyHere() {
     if (document.querySelector('#sheet.show') || document.getElementById('llModalOv')) return true;
     var a = document.activeElement;
     if (!a || !(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return false;
     return !(a.closest && a.closest('#sheet'));   // a field left focused in a sheet she has closed is not in use
   }
-  function reloadOnce() { relistenDue = true; tryRelisten(); }
+  /* A reload is a destructive act, so it re-checks its own premise every time it would fire (T94 round 3): the same
+     account, the same family, nothing leaving (a sign-out or a deletion in progress: relistenHold), no note up.
+     Any of those changed, and it is dropped. Busy holds it whether the page is shown or put away: auto-lock or the
+     camera picker over an open sheet must never take her draft. */
+  function cancelRelisten() {
+    relistenDue = false; relistenFor = null;
+    if (relistenTimer) { clearTimeout(relistenTimer); relistenTimer = null; }
+  }
+  function relistenPremise() {
+    var u = auth.currentUser;
+    return !!(relistenFor && u && u.uid === relistenFor.uid && hhRef && hhRef === relistenFor.ref
+      && !deletingAccount && !accessLostShown && !relistenHold);
+  }
+  function reloadOnce() {
+    if (relistenHold || deletingAccount || !auth.currentUser || !hhRef) return;
+    relistenDue = true; relistenFor = { uid: auth.currentUser.uid, ref: hhRef };
+    tryRelisten();
+  }
   function tryRelisten() {
     if (relistenTimer) { clearTimeout(relistenTimer); relistenTimer = null; }
     if (!relistenDue) return;
-    if (document.visibilityState !== 'hidden' && busyHere()) { relistenTimer = setTimeout(tryRelisten, 1500); return; }
+    if (!relistenPremise()) { cancelRelisten(); return; }
+    if (busyHere()) { relistenTimer = setTimeout(tryRelisten, 1500); return; }
     var t = 0;
     try { t = +sessionStorage.getItem(RELISTEN_KEY) || 0; } catch (e) { relistenDue = false; return; }   // no guard, no reload
     var wait = 60000 - (Date.now() - t);
     if (wait > 0) { relistenTimer = setTimeout(tryRelisten, wait); return; }
     try { sessionStorage.setItem(RELISTEN_KEY, String(Date.now())); } catch (e) { relistenDue = false; return; }
-    relistenDue = false;
+    cancelRelisten();
     location.reload();
   }
   document.addEventListener('visibilitychange', function () { if (relistenDue && document.visibilityState === 'hidden') tryRelisten(); });
@@ -4848,15 +4870,18 @@
   }
   window.LL.isDeletingAccount = function () { return deletingAccount; };
   window.LL.deleteAccount = async function () {
+    // First, before anything waits: no re-listen may open the page again under a deletion (T94 round 3). Held
+    // until deletingAccount takes over below, or released if the deletion is refused at the door.
+    cancelRelisten(); relistenHold = true;
     var u = auth.currentUser;
-    if (!u) throw deletionStage(new Error('not_signed_in'), 'nothing');
+    if (!u) { relistenHold = false; throw deletionStage(new Error('not_signed_in'), 'nothing'); }
     var uid = u.uid;
     var email = (u.email || '').toLowerCase();
     // A recent sign-in first, or none of what follows starts (see freshSignIn).
-    try { await freshSignIn(u); } catch (e) { throw deletionStage(e, 'nothing', uid); }
+    try { await freshSignIn(u); } catch (e) { relistenHold = false; throw deletionStage(e, 'nothing', uid); }
     // Removing ourselves from members makes the household snapshot fire "you were removed". Suppress
     // that mid-deletion so the calm access-lost screen can't race the flow we are already running.
-    deletingAccount = true;
+    deletingAccount = true; relistenHold = false;   // deletingAccount holds it from here
     /* app/cubby-track.js sends nothing more, and keeps nothing it had queued, from here on. Set only now
        that a deletion has really started (AR-1): a call refused at the door above used to set it first and
        leave it set, so the tracker stayed silent for the rest of the page. What happens to it when the
