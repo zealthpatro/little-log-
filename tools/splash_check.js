@@ -53,6 +53,11 @@ ok(!/^\s*try \{ P\.SplashScreen && P\.SplashScreen\.hide && P\.SplashScreen\.hid
 const html = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
 const bodyAt = html.indexOf('\n<body>\n') + 1, splashAt = html.indexOf('<div id="cubbySplash"');
 ok(splashAt > bodyAt && splashAt - bodyAt < 40, 'the splash is the first thing in <body>, so it paints from the first bytes', splashAt - bodyAt);
+/* First in <body> is not enough: the parser can pause between <body> and the splash and paint an empty
+   frame (5 in 36 throttled cold boots, and once in CI on 12 Dec 2026). rel=expect holds the first paint
+   until the splash is parsed. It must sit in <head>, before any <style>, to count. */
+const expectAt = html.search(/<link rel="expect" href="#cubbySplash" blocking="render"\s*\/?>/);
+ok(expectAt > 0 && expectAt < html.indexOf('<style') && expectAt < bodyAt, 'no first paint until the splash is parsed (rel=expect, early in <head>)', expectAt);
 /* screenUp() is "#app has an element child and #seo-fallback does not exist yet". While the HTML streams in,
    any element in #app before #seo-fallback is a window where a half-parsed page reads as a real screen: the
    splash fades and the page goes blank. The hide rule sat there until 6 Dec 2026, and 6 KB added to <head>

@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<!-- No first paint until the splash is parsed. The head is long, so the parser can pause right after
+     <body> and a frame would paint an empty page (5 in 36 throttled cold boots). Browsers without
+     rel=expect ignore it. tools/splash_check.js keeps it here. -->
+<link rel="expect" href="#cubbySplash" blocking="render" />
 <!-- Boot, in the first bytes. The splash art and every script the first screen waits on are named here,
      so the browser starts fetching them while it is still reading this 1.5MB page. Before this the
      scripts at the very end of the page were found only once the whole document had arrived: on a
