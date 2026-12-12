@@ -222,12 +222,28 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     ok('relistenWhenSettled waits for her pointer', W.c.reload === 0, W.c);
     W.ptr.open(); await settle();
     ok('then opens the page again, once however often it is asked', W.c.reload === 1, W.c);
+    {
+      const RLs = ['busyHere', 'cancelRelisten', 'relistenPremise', 'reloadOnce', 'tryRelisten'].map((n) => lift(STORE, n) || '').join('\n');
+      const c = { reload: 0 }, ptr = held(), timers = [], env = { now: 1e9 };
+      const cx = { relistenArmed: false, deletingAccount: true, sameAccount: () => true, pointerSettled: () => ptr,
+        RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null, relistenFor: null, relistenHold: false, accessLostShown: false,
+        hhRef: { id: 'H1' }, auth: { currentUser: { uid: 'u' } }, Date: { now: () => env.now },
+        setTimeout: (f, ms) => { const t = { f, at: env.now + ms }; timers.push(t); return t; }, clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+        sessionStorage: { getItem: () => null, setItem() {} }, location: { reload() { c.reload++; } },
+        document: { visibilityState: 'visible', querySelector: () => null, getElementById: () => null, activeElement: null } };
+      const tick = (ms) => { const end = env.now + ms; for (;;) { timers.sort((a, b) => a.at - b.at); const t = timers[0]; if (!t || t.at > end) break; timers.shift(); env.now = t.at; t.f(); } env.now = end; };
+      vm.createContext(cx); vm.runInContext(RW + '\n' + RLs, cx); cx.relistenWhenSettled({});
+      ptr.open(); await settle(); tick(5000);
+      ok('her pointer settling mid-deletion: nothing reloads while it runs', c.reload === 0, c);
+      cx.deletingAccount = false; tick(5000);
+      ok('and when the deletion stops partway, her family opens again, exactly once', c.reload === 1, c);
+    }
     const liftAssign = (head) => { const i = STORE.indexOf(head); if (i < 0) return null; let d = 0;
       for (let j = STORE.indexOf('{', i); j < STORE.length; j++) { if (STORE[j] === '{') d++; else if (STORE[j] === '}' && --d === 0) return STORE.slice(i, j + 1) + ';'; } return null; };
     const RL = ['busyHere', 'cancelRelisten', 'relistenPremise', 'reloadOnce', 'tryRelisten'].map((n) => lift(STORE, n) || '').join('\n');
     // The page: a sheet (#sheet.show), the family modal (#llModalOv), a focused field; shown or put away.
     const page = (env) => ({ get visibilityState() { return env.hidden ? 'hidden' : 'visible'; },
-      querySelector: (q) => (q === '#sheet.show' && env.sheet ? {} : null), getElementById: (id) => (id === 'llModalOv' && env.modal ? {} : null),
+      querySelector: (q) => ((q === '#sheet.show' && env.sheet) || (q === '#toast.show' && env.toast) ? {} : null), getElementById: (id) => (id === 'llModalOv' && env.modal ? {} : null),
       get activeElement() { return env.active || null; } });
     const rl = () => {
       const store = {}, c = { reload: 0 }, timers = [];
@@ -277,9 +293,13 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     ok('a deletion running holds it too', Z.c.reload === 0 && Z.cx.relistenDue, Z.c);
     Z.cx.deletingAccount = false; Z.tick(2000);
     ok('and a deletion that stops partway (deletingAccount cleared) lets it go', Z.c.reload === 1, Z.c);
+    Z = rl(); Z.env.toast = true; Z.cx.reloadOnce(); Z.tick(5000);
+    ok('a toast she is being told (why a deletion stopped) holds it while it is up', Z.c.reload === 0 && Z.cx.relistenDue, Z.c);
+    Z.env.toast = false; Z.tick(2000);
+    ok('and it goes once the toast has gone', Z.c.reload === 1, Z.c);
     // Sign-out and deletion race the poll for real: real timers, a 2.5 s first step, the sheet closed by the tap.
     // armAt: 'before' arms under her open sheet and her tap closes it; a number arms that long after the call starts.
-    const race = async (head, setup, armAt) => {
+    const race = async (head, setup, armAt, o = {}) => {
       const c = { order: [] }, env = { sheet: armAt === 'before' }, t0 = Date.now(), at = (k) => c.order.push(k + '@' + Math.round((Date.now() - t0) / 100) / 10);
       const cx = { RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null, relistenFor: null, relistenHold: false,
         deletingAccount: false, accessLostShown: false, hhRef: { id: 'H1' }, Date, setTimeout, clearTimeout, Promise, Error,
@@ -288,15 +308,22 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
         window: { LL: {}, widgetWipe() {}, cubbyReleaseDevicePush: () => new Promise((r) => setTimeout(r, 2500)) },
         teardown() { at('teardown'); cx.cancelRelisten(); cx.hhRef = null; },
         auth: { currentUser: { uid: 'u' }, signOut() { at('signOut'); cx.auth.currentUser = null; } },
-        deletionStage: (e) => e, freshSignIn: () => new Promise((r, j) => setTimeout(() => { at('door'); j(new Error('cancelled')); }, 2500)) };
+        deletionStage: (e) => e, freshSignIn: () => new Promise((r, j) => setTimeout(() => { at('door'); if (o.pass) r(); else j(new Error('cancelled')); }, 2500)) };
+      if (o.pass) {   // past the door: the server is unreachable, so the deletion stops at its first write (step 2's leave)
+        const down = () => new Promise((r, j) => setTimeout(() => { at('stop'); j(Object.assign(new Error('unavailable'), { code: 'unavailable' })); }, 300));
+        const any = new Proxy(function () {}, { get: (t, k) => (k === 'then' ? undefined : /^(get|runTransaction|delete|set|update|commit)$/.test(k) ? down : () => any), apply: () => any });
+        Object.assign(cx, { db: any, firebase: any, refusedHere: async () => false, signOutAfterStop: async () => {}, uploadedPaths: () => [], rows: [] });
+      }
       const body = liftAssign(head);
       vm.createContext(cx); vm.runInContext(RL + '\n' + (body || ''), cx);
       if (armAt === 'before') { cx.reloadOnce(); env.sheet = false; }   // armed under an open sheet; her tap closes it
       else setTimeout(() => cx.reloadOnce(), armAt);
       const run = body ? setup(cx) : Promise.resolve();
-      await within(run.catch(() => {}), 6000); await new Promise((r) => setTimeout(r, 2500));
+      let stopErr = null;
+      await within(run.catch((e) => { stopErr = e; }), 6000); await new Promise((r) => setTimeout(r, 2500));
       const t = (k) => { const e = c.order.find((x) => x.startsWith(k + '@')); return e ? +e.split('@')[1] : null; };
-      return { c, found: !!body, hold: cx.relistenHold, reload: t('reload'), signOut: t('signOut'), door: t('door') };
+      return { c, found: !!body, hold: cx.relistenHold, deleting: cx.deletingAccount, err: stopErr && (stopErr.code || String(stopErr.message || stopErr).slice(0, 80)),
+        reload: t('reload'), signOut: t('signOut'), door: t('door'), stop: t('stop') };
     };
     const SO = 'window.LL.signOut = async function', DA = 'window.LL.deleteAccount = async function';
     let Q = await race(SO, (cx) => cx.window.LL.signOut(), 'before');
@@ -309,6 +336,11 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     ok('and refused at the door (nothing deleted), the re-listen still goes: her family is not left dead', Q.reload !== null && Q.door !== null && Q.reload >= Q.door, Q);
     Q = await race(DA, (cx) => cx.window.LL.deleteAccount(), 500);
     ok('a re-listen asked for mid-deletion waits for it, and goes once it is refused at the door', Q.found && Q.door !== null && Q.reload !== null && Q.reload >= Q.door, Q);
+    for (const armAt of ['before', 500, 3000]) {
+      Q = await race(DA, (cx) => cx.window.LL.deleteAccount(), armAt, { pass: true });
+      ok('a deletion past the door that stops (server unreachable): the re-listen armed ' + (armAt === 'before' ? 'before it' : 'at ' + armAt + ' ms') + ' goes only once it has stopped',
+        Q.found && Q.err === 'unavailable' && Q.door !== null && Q.stop !== null && Q.reload !== null && Q.reload >= Q.stop && Q.hold === false && Q.deleting === false, Q);
+    }
     {
       const cx = { relistenHold: false, auth: { currentUser: null }, deletionStage: (e) => e, Error, Promise, window: { LL: {} } };
       const body = liftAssign(DA); vm.createContext(cx); vm.runInContext(body || '', cx);

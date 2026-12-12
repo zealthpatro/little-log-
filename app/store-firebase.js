@@ -3659,7 +3659,8 @@
   function relistenWhenSettled(u) {
     if (relistenArmed) return;
     relistenArmed = true;
-    pointerSettled(u).then(function () { if (sameAccount(u) && !deletingAccount) reloadOnce(); });
+    // A deletion running holds the reload in tryRelisten (a wait, never a drop: one that stops partway lets it go).
+    pointerSettled(u).then(function () { if (sameAccount(u)) reloadOnce(); });
   }
   /* Bring dead listeners back by opening the page again (T94). startSync is not run twice for one family instead: it
      replays the quick-close outbox, resets the boot, and its closures tell families apart by hhRef's identity.
@@ -3668,7 +3669,8 @@
      loop); asked again inside the minute, it goes once the minute is up, so a second blip is never left dead. */
   var RELISTEN_KEY = 'cubby-relisten', relistenDue = false, relistenTimer = null, relistenFor = null, relistenHold = false;
   function busyHere() {
-    if (document.querySelector('#sheet.show') || document.getElementById('llModalOv')) return true;
+    // A toast up is something she is being told (why a deletion stopped, an Undo): it is read before the page goes.
+    if (document.querySelector('#sheet.show') || document.getElementById('llModalOv') || document.querySelector('#toast.show')) return true;
     var a = document.activeElement;
     if (!a || !(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return false;
     return !(a.closest && a.closest('#sheet'));   // a field left focused in a sheet she has closed is not in use
@@ -4082,10 +4084,10 @@
            and put the note up over the sign-in screen, taking that screen away (hideOverlay) and leaving the
            app showing with nobody signed in (tools/usage_tracker_check.js S23b). */
         setTimeout(function () {
-          if (accessLostShown || !refAtLoss || deletingAccount || refAtLoss !== hhRef) return;
+          if (accessLostShown || !refAtLoss || refAtLoss !== hhRef) return;   // a deletion: confirmAccessLost stands down, tryRelisten waits
           /* Let in after all (the refusal was a moment's: a removal undone, or a family that reached the server
              inside this 1.5 s): the listener above is still dead, so open the page again, once (reloadOnce). */
-          refAtLoss.get().then(function () { if (refAtLoss === hhRef && !accessLostShown && !deletingAccount) reloadOnce(); })
+          refAtLoss.get().then(function () { if (refAtLoss === hhRef && !accessLostShown) reloadOnce(); })
             .catch(function (err) { if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost(); });
         }, 1500);
       }
