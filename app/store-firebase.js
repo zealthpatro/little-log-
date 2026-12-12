@@ -373,6 +373,8 @@
        it; a white button on a dark sheet is what every dark-mode app on the phone already looks
        like. So the surface follows the theme and the two provider buttons do not. */
     + '[data-theme="night"] #llAuthOv{background:linear-gradient(160deg,var(--bg-grad-1),var(--bg-grad-2));}'
+    + '#llAuthOv.ll-booting.ll-premise{background:linear-gradient(160deg,#F7F2E8,#EFE6D6);}'
+    + '[data-theme="night"] #llAuthOv.ll-booting.ll-premise{background:linear-gradient(160deg,var(--bg-grad-1),var(--bg-grad-2));}'
     + '[data-theme="night"] .ll-auth-card{background:var(--card);outline:1px solid var(--hairline);outline-offset:-1px;}'
     + '[data-theme="night"] .ll-auth-card h1{color:var(--ink);}'
     + '[data-theme="night"] .ll-auth-card p,[data-theme="night"] .ll-values div{color:var(--ink-soft);}'
@@ -438,7 +440,7 @@
   function overlay() {
     var ov = document.getElementById('llAuthOv');
     if (!ov) { ov = document.createElement('div'); ov.id = 'llAuthOv'; document.body.appendChild(ov); }
-    ov.classList.remove('ll-booting');
+    ov.classList.remove('ll-booting'); ov.classList.remove('ll-premise');
     return ov;
   }
   // Boot's cover is up: the splash is what she sees, and nothing else has taken the screen yet.
@@ -1389,14 +1391,19 @@
     // above was waiting still lands (confirmLogout promises "your data stays safely synced"); teardown clears
     // the timer and forgets the family, so a flush before that wait lost it (test section L). An entry logged while
     // a flush waits for the server re-arms the timer, so flush again, at most three times (section L2).
-    for (var flushes = 0; pushTimer && flushes < 3; flushes++) { clearTimeout(pushTimer); pushTimer = null; try { await pushNow(); } catch (e) {} }
+    // Each flush is bounded (T94): offline its write is already on her queue on this phone, and waiting for the
+    // server's answer held the sign-out for as long as she stayed offline.
+    for (var flushes = 0; pushTimer && flushes < 3; flushes++) {
+      clearTimeout(pushTimer); pushTimer = null;
+      try { await Promise.race([pushNow(), new Promise(function (r) { setTimeout(r, 3000); })]); } catch (e) {}
+    }
     teardown(); auth.signOut();
     // The address kept for her sign-in link (sendCode, sendLink) goes with her: a shared phone keeps nothing of hers.
     try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
   };
 
   function teardown() {
-    premiseCover = false;   // a sign-out from the premise wait's card: the next screen is hers to show
+    premiseCover = false; relistenArmed = false;   // a sign-out from a wait's card: the next screen is hers to show
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
     // The widget's flags (plan 1 Task 8): no household is booted or live until the next one boots.
     window.LL.hhBooted = 0; window.LL.hhUid = null; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
@@ -3415,17 +3422,22 @@
   /* Her words for the wait. Offline, the boot's own card. Online, nothing is wrong with her connection: what she
      saved on this phone is still going up, and the family opens once it has (DESIGN.md A7: never tell someone who
      is online that she looks offline). */
-  function joinWaitCard() {
+  function joinWaitCard(kind) {
+    /* The premise wait (confirmAccessLost): nothing to retry, it carries on by itself once her write is answered. */
+    if (kind === 'premise') {
+      if (navigator.onLine === false) return { title: 'We can’t reach your Cubby', body: 'You look offline. Anything already saved on this phone is still here, safe. Cubby carries on by itself once you’re back online.', action: false };
+      return { title: 'Still checking your Cubby', body: 'Cubby is making sure what you saved on this phone has reached your family. It carries on by itself as soon as that’s done.', action: false };
+    }
     if (navigator.onLine === false) return { title: 'We can’t reach your Cubby', body: 'You look offline. Anything already saved on this phone is still here, safe. Try again once you have a connection.', action: 'void 0' };
     return { title: 'Still sending what you saved', body: 'Cubby is still sending what you saved on this phone. It’ll open as soon as that’s done.', action: 'void 0' };
   }
-  function watchJoinWait() {
+  function watchJoinWait(kind) {
     var settled = false, timer = null;
     function arm() {
       timer = setTimeout(function () {
         timer = null;
         if (settled || !statusUp()) return; // something else owns the screen
-        if (!showConnTrouble(joinWaitCard())) return;
+        if (!showConnTrouble(joinWaitCard(kind))) return;
         var again = document.querySelector('#llAuthOv .es-cta');
         if (again) again.onclick = function () { if (!settled) { showStatus('Setting things up…'); arm(); } };
         /* A way out that is not waiting (T94): a write the SDK keeps retrying could hold this card for good. Her
@@ -3434,7 +3446,11 @@
         if (card && !card.querySelector('.ll-conn-signout')) {
           var out = document.createElement('button');
           out.type = 'button'; out.className = 'btn-ghost ll-conn-signout'; out.textContent = 'Sign out';
-          out.onclick = function () { if (window.LL && window.LL.signOut) window.LL.signOut(); };
+          out.onclick = function () {
+            if (out.disabled) return;
+            out.disabled = true; out.textContent = 'Signing you out…';
+            if (window.LL && window.LL.signOut) window.LL.signOut();
+          };
           card.appendChild(out);
         }
       }, JOIN_WAIT_MS);
@@ -3581,6 +3597,11 @@
     if (accessLostShown || lostPremise || deletingAccount) return;   // a deletion owns the screen until it ends
     var u = auth.currentUser, ref = hhRef;
     if (!u || !ref) return showAccessLost();
+    /* A family she made that has not reached the server yet (its born marker names it, unacknowledged): nobody else
+       can be in it, so a refusal is never a removal. The family stays shown from the phone, her writes keep
+       queuing, nothing is covered, wiped, said or written. Once her pointer is answered the page opens again,
+       once: landed, the boot finds it on the server with live listeners; refused, it finds no family. */
+    if (bornHere(u, ref)) { relistenWhenSettled(u); return; }
     lostPremise = db.collection('users').doc(u.uid).get({ source: 'cache' })
       .then(function (s) { return s.metadata.hasPendingWrites; }, function () { return false; })
       .then(function (pending) {
@@ -3589,21 +3610,62 @@
            logged into it would be refused, and the glass would keep a baby she may have lost. Her pointer and the
            note wait. If she is in the family after all, the reload boots it again and the widget exports it. */
         try { if (typeof window.widgetWipe === 'function') window.widgetWipe('accessLost'); } catch (e) {}
-        premiseCover = true;
-        showStatus('Checking your Cubby…');
-        var done = watchJoinWait();
+        showPremiseCover();
+        var done = watchJoinWait('premise');
         return pointerSettled(u).then(function () {
           premiseCover = false;
           done();
           if (!sameAccount(u) || ref !== hhRef || accessLostShown || deletingAccount) return;
+          // Her own write to this family was refused or reverted (her pointer no longer names it): not a removal.
+          // Open the page again, and the boot goes where her pointer says.
+          return db.collection('users').doc(u.uid).get({ source: 'cache' }).then(function (s) {
+            return !!(s.exists && s.data().householdId === ref.id);
+          }, function () { return true; }).then(function (stillHers) {
+            if (!stillHers) { location.reload(); return; }
           // Refused again: she is out. Let in: she is in. No answer at all (offline, a blip): open the page again,
           // whose boot asks the whole question afresh now that nothing of hers is on its way.
-          return ref.get({ source: 'server' }).then(function () { location.reload(); },
-            function (e) { if (e && e.code === 'permission-denied') { if (ref === hhRef) showAccessLost(); } else location.reload(); });
+            return ref.get({ source: 'server' }).then(function () { location.reload(); },
+              function (e) { if (e && e.code === 'permission-denied') { if (ref === hhRef) showAccessLost(); } else location.reload(); });
+          });
         });
       })
       .catch(function (e) { console.warn('access check', e && e.code); })
       .then(function () { lostPremise = null; });
+  }
+  /* The premise wait's cover: opaque (the family that refused her must not show through it), and in front of
+     nothing of hers, so an open sheet or the family modal closes first; a boot finishing underneath must not take
+     it down (premiseCover, hideOverlay). */
+  function showPremiseCover() {
+    try { if (typeof window.closeSheet === 'function') window.closeSheet(); } catch (e) {}
+    try { closeModal(); } catch (e) {}
+    premiseCover = true;
+    if (_statusRot) { clearInterval(_statusRot); _statusRot = null; }
+    var ov = overlay();
+    ov.classList.remove('landing'); ov.classList.add('ll-booting'); ov.classList.add('ll-premise');
+    ov.innerHTML = '<div class="ll-auth-card"><div class="ll-auth-msg">Checking your Cubby…</div></div>';
+  }
+  // Her own new family, not yet on the server: its born marker names this family and is not acknowledged.
+  function bornHere(u, ref) {
+    var p = u && readPending(u.uid);
+    return !!(p && p.kind === 'born' && !p.acked && ref && p.hid === ref.id);
+  }
+  var relistenArmed = false;
+  function relistenWhenSettled(u) {
+    if (relistenArmed) return;
+    relistenArmed = true;
+    pointerSettled(u).then(function () { if (sameAccount(u) && !deletingAccount) reloadOnce(); });
+  }
+  /* Open the page again to bring dead listeners back, at most once a minute in this tab: a second refusal right
+     after a reload is left to the listener's own path, never a loop. */
+  var RELISTEN_KEY = 'cubby-relisten';
+  function reloadOnce() {
+    try {
+      var t = +sessionStorage.getItem(RELISTEN_KEY) || 0;
+      if (Date.now() - t < 60000) return false;
+      sessionStorage.setItem(RELISTEN_KEY, String(Date.now()));
+    } catch (e) { return false; }
+    location.reload();
+    return true;
   }
   function showAccessLost() {
     if (accessLostShown) return;
@@ -3984,7 +4046,10 @@
            app showing with nobody signed in (tools/usage_tracker_check.js S23b). */
         setTimeout(function () {
           if (accessLostShown || !refAtLoss || deletingAccount || refAtLoss !== hhRef) return;
-          refAtLoss.get().then(function () {}).catch(function (err) { if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost(); });
+          /* Let in after all (the refusal was a moment's: a removal undone, or a family that reached the server
+             inside this 1.5 s): the listener above is still dead, so open the page again, once (reloadOnce). */
+          refAtLoss.get().then(function () { if (refAtLoss === hhRef && !accessLostShown && !deletingAccount) reloadOnce(); })
+            .catch(function (err) { if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost(); });
         }, 1500);
       }
     }));

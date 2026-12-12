@@ -152,13 +152,15 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
   {
     const SAL = lift(STORE, 'confirmAccessLost');
     const run = (o) => {
-      const c = { now: 0, reload: 0, serverGets: 0, wipes: [], status: [], card: 0, done: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
+      const c = { now: 0, reload: 0, serverGets: 0, wipes: [], covers: 0, card: [], done: 0, relisten: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
+      const userDoc = () => ({ exists: true, metadata: { hasPendingWrites: o.pending }, data: () => ({ householdId: o.cachePtr === undefined ? 'H1' : o.cachePtr }) });
       const cx = { console: { warn() {} }, Promise, accessLostShown: false, lostPremise: null, hhRef: ref, deletingAccount: !!o.deleting, premiseCover: false,
         auth: { currentUser: { uid: 'olive' } }, sameAccount: () => true, pointerSettled: () => ptr,
+        bornHere: () => !!o.born, relistenWhenSettled() { c.relisten++; },
         showAccessLost() { c.now++; }, location: { reload() { c.reload++; } },
-        window: { widgetWipe(r) { c.wipes.push(r); } }, showStatus(m) { c.status.push(m); },
-        watchJoinWait() { c.card++; return () => { c.done++; }; },
-        db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve({ metadata: { hasPendingWrites: o.pending } }) }) }) } };
+        window: { widgetWipe(r) { c.wipes.push(r); } }, showPremiseCover() { c.covers++; cx.premiseCover = true; },
+        watchJoinWait(k) { c.card.push(k); return () => { c.done++; }; },
+        db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve(userDoc()) }) }) } };
       vm.createContext(cx); vm.runInContext(SAL || '', cx);
       if (SAL) cx.confirmAccessLost();
       return { c, ptr, cx };
@@ -169,7 +171,7 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     R = run({ pending: true, server: () => Promise.reject({ code: 'permission-denied' }) });
     await settle();
     ok('with her own write on its way, nothing is said and her pointer is not written yet', R.c.now === 0 && R.c.serverGets === 0, R.c);
-    ok('but the family is covered at once ("Checking your Cubby…"), with the card if it takes long', R.c.status[0] === 'Checking your Cubby…' && R.c.card === 1, R.c);
+    ok('but the family is covered at once, with the premise wait\'s own card if it takes long', R.c.covers === 1 && JSON.stringify(R.c.card) === '["premise"]', R.c);
     ok('and the widget forgets it at once', JSON.stringify(R.c.wipes) === '["accessLost"]', R.c.wipes);
     ok('and the cover holds against a boot finishing underneath (hideOverlay waits)', R.cx.premiseCover === true, R.cx.premiseCover);
     R.ptr.open(); await settle();
@@ -187,9 +189,46 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     R = run({ pending: true, server: () => Promise.reject({ code: 'unavailable' }) });
     R.ptr.open(); await settle();
     ok('and if the server gives no answer, the page opens again too, never left on a dead family', R.c.now === 0 && R.c.reload === 1, R.c);
+    R = run({ pending: true, cachePtr: null, server: () => Promise.reject({ code: 'permission-denied' }) });
+    R.ptr.open(); await settle();
+    ok('her own write to it refused (her pointer no longer names it): no note, the page opens again', R.c.now === 0 && R.c.reload === 1 && R.c.serverGets === 0, R.c);
     R = run({ pending: true, deleting: true, server: () => Promise.resolve({}) });
     R.ptr.open(); await settle();
-    ok('an account deletion owns the screen: no cover, no wipe here, no reload', R.c.reload === 0 && !R.c.status.length && !R.c.wipes.length, R.c);
+    ok('an account deletion owns the screen: no cover, no wipe here, no reload', R.c.reload === 0 && !R.c.covers && !R.c.wipes.length, R.c);
+    R = run({ pending: true, born: true, server: () => Promise.reject({ code: 'permission-denied' }) });
+    R.ptr.open(); await settle();
+    ok('a family she made that is not on the server yet: never a removal: no cover, wipe, note or read, it waits to open again', R.c.now === 0 && !R.c.covers && !R.c.wipes.length && R.c.serverGets === 0 && R.c.relisten === 1, R.c);
+  }
+  console.log('1f. a family she made, refused before it lands, and listeners refused for a moment (T94 round 1)');
+  {
+    const BH = lift(STORE, 'bornHere');
+    const bh = (marker, hid) => { const cx = { readPending: () => marker }; vm.createContext(cx); vm.runInContext(BH || '', cx); return BH ? cx.bornHere({ uid: 'u' }, { id: hid }) : 'missing'; };
+    ok('bornHere: her own unacknowledged new family, by its id', bh({ kind: 'born', hid: 'H1' }, 'H1') === true);
+    ok('bornHere: not once acknowledged, not a join, not another family', bh({ kind: 'born', hid: 'H1', acked: true }, 'H1') === false && bh({ kind: 'join', hid: 'H1' }, 'H1') === false && bh({ kind: 'born', hid: 'H2' }, 'H1') === false && bh(null, 'H1') === false);
+    const RW = lift(STORE, 'relistenWhenSettled');
+    const rw = () => { const c = { reload: 0 }, ptr = held(); const cx = { relistenArmed: false, deletingAccount: false, sameAccount: () => true, pointerSettled: () => ptr, reloadOnce() { c.reload++; } };
+      vm.createContext(cx); vm.runInContext(RW || '', cx); if (RW) { cx.relistenWhenSettled({}); cx.relistenWhenSettled({}); } return { c, ptr }; };
+    const W = rw(); await settle();
+    ok('relistenWhenSettled waits for her pointer', W.c.reload === 0, W.c);
+    W.ptr.open(); await settle();
+    ok('then opens the page again, once however often it is asked', W.c.reload === 1, W.c);
+    const RO = lift(STORE, 'reloadOnce');
+    const ro = () => { const store = {}, c = { reload: 0 }; const cx = { Date, RELISTEN_KEY: 'cubby-relisten', sessionStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, location: { reload() { c.reload++; } } };
+      vm.createContext(cx); vm.runInContext(RO || '', cx); return { cx, c }; };
+    const O = ro();
+    const first = RO ? O.cx.reloadOnce() : 'missing', second = RO ? O.cx.reloadOnce() : 'missing';
+    ok('reloadOnce opens the page again, and never twice in a minute (no loop)', first === true && second === false && O.c.reload === 1, { first, second, c: O.c });
+    const BW = (STORE.match(/BORN_WAIT_MS = (\d+)/) || [])[1], JW = (STORE.match(/var JOIN_WAIT_MS = (\d+)/) || [])[1];
+    ok('a new family opens before the connectivity card would show (BORN_WAIT_MS < JOIN_WAIT_MS)', !!BW && !!JW && +BW < +JW, { BW, JW });
+    const SL = lift(STORE, 'settleLate');
+    const sl = (same) => { const c = []; const cx = { console: { warn() {} }, Object, sameAccount: () => same,
+      settlePending(u, p, hid) { c.push({ drained: p.drained, hid }); },
+      db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve({ exists: true, data: () => ({ householdId: 'H1' }) }) }) }) } };
+      vm.createContext(cx); vm.runInContext(SL || '', cx); if (SL) cx.settleLate({ uid: 'u' }, { kind: 'born', hid: 'H1' }); return c; };
+    let L = sl(true); await settle();
+    ok('settleLate settles the marker with the pointer the phone holds', L.length === 1 && L[0].drained === true && L[0].hid === 'H1', L);
+    L = sl(false); await settle();
+    ok('and does nothing once another account is signed in', L.length === 0, L);
   }
   {
     // Every refusal goes through the premise check: the note itself is put up only from inside confirmAccessLost.
