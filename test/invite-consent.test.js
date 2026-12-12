@@ -57,6 +57,7 @@ const ok = (n, c, extra) => {
   else { fail++; console.log('  FAIL ' + n + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 400) : '')); }
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const waitFor = async (fn, o) => { const end = Date.now() + ((o && o.timeout) || 10000); for (;;) { let v; try { v = await fn(); } catch (e) {} if (v) return { ok: true, v }; if (Date.now() > end) return { ok: false }; await sleep(300); } };
 const get = (url) => new Promise((res) => {
   http.get(url, (r) => { r.resume(); res({ status: r.statusCode }); }).on('error', () => res({ status: 0 }));
 });
@@ -562,6 +563,53 @@ if (!process.env.INVITE_CONSENT_INNER) {
     ok('refused join: never told she is no longer in a family', !(await sawLost(Q2)));
     ok('refused join: the marker is cleared', (await Q2.evaluate((u) => localStorage.getItem('cubby-pending:' + u), qUid)) === null);
     await Q2.browserContext().close();
+  }
+  /* T94 (D, E). Rae joins with no connection and opens the app again, first still offline, then online with her
+     writes held. The card tells the truth each time: offline, that she looks offline; online, that what she saved
+     is still being sent (never "you look offline" to someone who is online). Either way it has a way out that is
+     not waiting: Sign out. Signing out keeps her queued join on this phone (Firestore keeps one queue per account):
+     nothing is sent or lost, the invite stays unspent, and the next time she signs in here the join goes and she
+     lands in the family she joined, never held for good. */
+  {
+    ok('Olive invites Rae by email', (await inviteFor('rae@cubby.test', 'Auntie')) === 'ok');
+    const R = await person('rae@cubby.test');
+    ok('Rae is asked', await waitSheet(R));
+    const rUid = (await who(R)).uid;
+    await R.setOfflineMode(true);
+    await tap(R, 'Join the family');
+    await sleep(2500);
+    const { p2: R2, h } = await relaunchHeld(R);
+    await R2.setOfflineMode(true);
+    await R2.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+    const cardText = (pg) => pg.evaluate(() => { const c = document.querySelector('#llAuthOv .conn-card'); return c ? c.innerText : ''; });
+    const offCard = await waitFor(async () => /You look offline/.test(await cardText(R2)), { timeout: 20000 });
+    ok('sign out on the card: offline, the card says she looks offline', offCard.ok, await cardText(R2));
+    ok('sign out on the card: and offers Sign out', /Sign out/.test(await cardText(R2)), await cardText(R2));
+    await R2.setOfflineMode(false);
+    await R2.evaluate(() => { const b = document.querySelector('#llAuthOv .es-cta'); if (b) b.click(); });
+    const onCard = await waitFor(async () => /Still sending what you saved/.test(await cardText(R2)), { timeout: 20000 });
+    const onText = await cardText(R2);
+    ok('sign out on the card: online with her writes held, the card says what is really happening', onCard.ok && /still sending what you saved on this phone/.test(onText), onText);
+    ok('sign out on the card: and never that she looks offline', !/offline/i.test(onText), onText);
+    ok('sign out on the card: Sign out is still there', /Sign out/.test(onText), onText);
+    ok('sign out on the card: (staged) her join has not reached the server', !(await memberOfOlive(rUid)) && h.held.length > 0, { held: h.held.length });
+    await R2.evaluate(() => { const b = document.querySelector('#llAuthOv .ll-conn-signout'); if (b) b.click(); });
+    const out = await waitFor(() => R2.evaluate(() => !(window.LL && LL.auth && LL.auth.currentUser)), { timeout: 15000 });
+    await sleep(1500);
+    const inv = await fetch(FS_DOCS + '/invites/rae@cubby.test', { headers: ADMIN });
+    ok('sign out on the card: Sign out signs her out', out.ok);
+    ok('sign out on the card: her join was neither sent nor lost: not in the family, the invite still unspent', !(await memberOfOlive(rUid)) && inv.status === 200, { member: await memberOfOlive(rUid), invite: inv.status });
+    ok('sign out on the card: her marker stays for her next sign-in here', !!(await R2.evaluate((u) => localStorage.getItem('cubby-pending:' + u), rUid)));
+    h.release();
+    await R2.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), 'rae@cubby.test', PW);
+    ok('sign out on the card: signed in again online, she boots (never held for good)', await booted(R2, 60000));
+    await sleep(3000);
+    ok('sign out on the card: into the family she joined, her queued join sent', (await who(R2)).hid === a.hid && await memberOfOlive(rUid), await who(R2));
+    ok('sign out on the card: her pointer on the server names it', (await pointerOf2(rUid)) === a.hid, await pointerOf2(rUid));
+    ok('sign out on the card: no Cubby of her own was made', (await ownsCount(rUid)) === 0, await ownsCount(rUid));
+    ok('sign out on the card: never told she is no longer in a family', !(await sawLost(R2)));
+    ok('sign out on the card: the marker is cleared', (await R2.evaluate((u) => localStorage.getItem('cubby-pending:' + u), rUid)) === null);
+    await R2.browserContext().close();
   }
 
   /* ---- 7. the last one out takes her invites with her ---- */

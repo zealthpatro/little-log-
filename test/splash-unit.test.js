@@ -128,7 +128,7 @@ function boot(o) {
   {
     const hide = lift(STORE, 'hideOverlay');
     let done = 0, removed = 0;
-    const ctx = { _statusRot: null, clearInterval() {}, window: { cubbyBootSplash: { done() { done++; } } },
+    const ctx = { premiseCover: false, _statusRot: null, clearInterval() {}, window: { cubbyBootSplash: { done() { done++; } } },
       document: { getElementById: (id) => (id === 'llAuthOv' ? { remove() { removed++; } } : null) } };
     vm.createContext(ctx);
     if (hide) { vm.runInContext(hide, ctx); ctx.hideOverlay(); }

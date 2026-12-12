@@ -142,7 +142,13 @@ async function adminPatch(p, obj) {
 async function until(fn, ms) {
   const stop = Date.now() + (ms || 10000);
   let v;
-  while (Date.now() < stop) { v = await fn(); if (v) return v; await sleep(100); }
+  /* A page that opens again while it is being read (a reload a section stages and waits for, R10b, R11) destroys the
+     read's context: that is "not yet", read again. Any other error is still thrown. */
+  const NAVIGATED = /Execution context was destroyed|Cannot find context with specified id|Inspected target navigated or closed/;
+  while (Date.now() < stop) {
+    try { v = await fn(); } catch (e) { if (!NAVIGATED.test(String(e && e.message))) throw e; v = null; }
+    if (v) return v; await sleep(100);
+  }
   return v;
 }
 
@@ -197,6 +203,38 @@ async function until(fn, ms) {
       { method: 'POST', headers: ADMIN, body: JSON.stringify({ email, password: PW, emailVerified: true }) }).then((r) => r.json()).catch(() => ({}));
     if (!made.localId) throw new Error('could not make the emulator account: ' + JSON.stringify(made).slice(0, 200));
     return made.localId;
+  };
+  /* The native widget, stood in for on the web: each clear and write is kept in sessionStorage, so a reload keeps the
+     record. Installed for every later document and into the one already open. */
+  const WIDGET_STUB = () => {
+    const BIN = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'activity', 'measure', 'milestone'] };
+    const log = (x) => { try { const a = JSON.parse(sessionStorage.getItem('__wz') || '[]'); a.push(x); sessionStorage.setItem('__wz', JSON.stringify(a)); } catch (e) {} };
+    const W = { versions: () => Promise.resolve(BIN), hasWidgets: () => Promise.resolve(false),
+      setSnapshot: (j) => { let st = ''; try { st = JSON.parse(j).state; } catch (e) {} log({ op: 'set', state: st }); return Promise.resolve(null); },
+      clear: () => { log({ op: 'clear' }); return Promise.resolve(false); } };
+    Object.defineProperty(window, '__cubbyWidgetBinary', { configurable: true, get: () => BIN, set: () => {} });
+    Object.defineProperty(window, 'cubbyWidget', { configurable: true, get: () => W, set: () => {} });
+  };
+  const stubWidget = async (page) => { await page.evaluateOnNewDocument(WIDGET_STUB); await page.evaluate(WIDGET_STUB); };
+  const widgetLog = (page) => page.evaluate(() => { try { return JSON.parse(sessionStorage.getItem('__wz') || '[]'); } catch (e) { return []; } });
+  /* Covered means the family cannot be seen or touched: an overlay over the whole screen that is not see-through, and
+     no sheet or modal of hers left open (under it, or over it). */
+  const coveredUp = (page) => page.evaluate(() => {
+    const o = document.getElementById('llAuthOv'); if (!o) return false;
+    const cs = getComputedStyle(o), r = o.getBoundingClientRect();
+    const opaque = cs.backgroundImage !== 'none' || !/^(transparent|rgba\(\d+, \d+, \d+, 0\))$/.test(cs.backgroundColor);
+    const open = !!document.querySelector('#sheet.show') || !!document.getElementById('llModalOv');
+    return opaque && !open && r.width >= innerWidth && r.height >= innerHeight;
+  });
+  // The accessLost wipe's mark on the glass: a clear and then the signed-out snapshot ('switch' sends no snapshot).
+  const lostWipe = (log) => log.some((x, i) => x.op === 'clear' && log.slice(i + 1).some((y) => y.op === 'set' && y.state === 'signedOut'));
+  const familyShown = (page) => page.evaluate(() => !document.getElementById('llAuthOv') && !!(window.LL && LL.hhBooted));
+  /* Every load of a page's main frame after this call, with the reason Chrome gives (reload, script). A section
+     asserts the loads it stages and fails on any other. */
+  const navWatch = (page) => {
+    const w = { loads: [] };
+    page.on('framenavigated', (f) => { if (f === page.mainFrame()) w.loads.push(f.url().replace(/^https?:\/\/[^/]+/, '')); });
+    return w;
   };
   const signIn = (page, email) => page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW);
   const hidOf = async (uid) => ((await adminGet('users/' + uid)) || {}).householdId || null;
@@ -477,9 +515,12 @@ async function until(fn, ms) {
     const h = { on: false, held: [] };
     await F.page.setRequestInterception(true);
     F.page.on('request', (r) => { if (h.on && /\/Write\/channel/.test(r.url())) h.held.push(r); else r.continue().catch(() => {}); });
+    await stubWidget(F.page);
     await signIn(F.page, 'cara@accesslost.test');
     ok('R8: Cara boots into Olga\'s family', await booted(F.page, caraUid, hid));
     await sleep(1500);
+    const w8 = (await widgetLog(F.page)).length;
+    const sheet8 = await F.page.evaluate(() => { openSheet('<div class="sheet-title">Log a feed</div>'); return !!document.querySelector('#sheet.show'); });
     h.on = true;
     const pending = await F.page.evaluate((u) => {
       const ref = window.LL.db.collection('users').doc(u);
@@ -492,12 +533,172 @@ async function until(fn, ms) {
     await sleep(6000);
     ok('R8 while her own write is unanswered, the refusal says nothing yet', !(await noteUp(F.page)), await noteUp(F.page));
     ok('R8 and her pointer is untouched', (await hidOf(caraUid)) === hid, await hidOf(caraUid));
+    ok('(R8: a sheet of hers was open when the refusal came)', sheet8);
+    ok('R8 but the family that refused her is covered while it waits, her sheet closed (T94)', await coveredUp(F.page), await F.page.evaluate(() => { const o = document.getElementById('llAuthOv'); return { ov: o ? o.className + ' ' + getComputedStyle(o).backgroundImage.slice(0, 30) : null, sheet: !!document.querySelector('#sheet.show') }; }));
+    ok('R8 and the widget has forgotten it (T94)', lostWipe((await widgetLog(F.page)).slice(w8)), (await widgetLog(F.page)).slice(w8));
+    const card8 = await until(() => F.page.evaluate(() => { const c = document.querySelector('#llAuthOv .conn-card'); return c ? { text: c.innerText, retry: !!c.querySelector('.es-cta'), out: !!c.querySelector('.ll-conn-signout') } : null; }), 8000);
+    ok('R8 a longer wait gets its own words: still checking, nothing to retry, a way out (T94)', !!card8 && /Still checking your Cubby/.test(card8.text) && !/offline|Try again/i.test(card8.text) && !card8.retry && card8.out, card8);
+    ok('R8 and the cover still holds under that card', await coveredUp(F.page));
     h.on = false; h.held.splice(0).forEach((r) => r.continue().catch(() => {}));
     const n = await until(() => noteUp(F.page), 30000);
     ok('R8 once it is answered, the true removal still brings the note up', !!n && /no longer in this family/.test(n), { n });
     const ptr = await until(async () => { const u = await adminGet('users/' + caraUid); return u && !u.householdId ? u : null; }, 15000);
     ok('R8 and her users doc lets go of the family', !!ptr, await adminGet('users/' + caraUid));
     ok('R8 nothing thrown', F.errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, F.errs.slice(0, 4));
+  }
+
+  /* R9-R10 (T94). Dana starts a family and her writes never leave the phone; she opens the app again with them held.
+     After BORN_WAIT_MS her family opens from the phone, and its listeners are refused (the server has no household
+     yet, or one that is not hers). A family she made that has not landed is never a removal question: it stays
+     shown, nothing is covered, wiped, said or written. Once her pointer is answered the page opens again, once. */
+  const holdOn = (h) => async (page) => {
+    await page.setRequestInterception(true);
+    page.on('request', (r) => { if (h.on && /\/Write\/channel/.test(r.url())) h.held.push(r); else r.continue().catch(() => {}); });
+  };
+  const bornHeld = async (email, tag, stranger) => {
+    const uid = await makeAccount(email);
+    const D = await openPhone(tag);
+    const h = { on: true, held: [] };
+    await holdOn(h)(D.page);
+    const navD = navWatch(D.page);
+    await signIn(D.page, email);
+    const made = await until(() => D.page.evaluate((u) => { try { const m = JSON.parse(localStorage.getItem('cubby-pending:' + u) || 'null'); return m && m.kind === 'born' && m.hid ? m : null; } catch (e) { return null; } }, uid).catch(() => null), 20000);
+    /* The marker is set before the batch is queued. Close the page only once her pointer is in this phone's own copy
+       and the write has gone out (held): closed sooner on a slow runner, the queue never reached IndexedDB and the
+       relaunch, finding no pointer, started a second family (CI, 538a82c2). */
+    const cachedPtr = () => D.page.evaluate((u) => window.LL && LL.db ? LL.db.collection('users').doc(u).get({ source: 'cache' }).then((d) => (d.exists && d.data().householdId) || null, () => null) : null, uid).catch(() => null);   // a navigation mid-read is not an answer
+    const queued = await until(async () => h.held.length > 0 && (await cachedPtr()) === (made && made.hid), 20000);
+    ok('(' + tag + ': her pointer is in this phone\'s copy and her write has gone out, before the app is closed)', !!queued, { made: made && made.hid, cached: await cachedPtr(), held: h.held.length });
+    ok('(' + tag + ': the phone that made the family never opened again while it did)', navD.loads.length === 0, navD.loads);
+    const ctx = D.page.browserContext();
+    await D.page.close();
+    const foreign = stranger ? await adminPatch('households/' + made.hid, { ownerId: 'someoneElse', members: { someoneElse: 'owner' } }) : true;
+    const page = await ctx.newPage();
+    const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+    await page.evaluateOnNewDocument(() => { setInterval(() => { if (document.getElementById('ll-access-lost')) window.__sawLost = true; }, 30); });
+    await stubWidget(page); await holdOn(h)(page);
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    const t0 = Date.now();
+    await page.goto(appUrl(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    const nav = navWatch(page);   // from here, every load is one this section stages, or a failure
+    if (process.env.ACCESS_LOST_STAGE_STRAY_RELOAD) setTimeout(() => { page.evaluate(() => location.reload()).catch(() => {}); }, 9000);   // test-only: proves the row below can go red
+    const opened = await until(() => page.evaluate((hh) => !!(window.LL && LL.hhBooted) && LL.householdId === hh && !document.getElementById('llAuthOv'), made.hid), 12000);
+    const w0 = (await widgetLog(page)).length;
+    return { uid, made, h, page, errs, opened, took: Date.now() - t0, w0, foreign, nav, sawLost: () => page.evaluate(() => !!window.__sawLost) };
+  };
+  const heldTenSeconds = async (tag, B) => {
+    let shown = true;
+    for (let i = 0; i < 20; i++) { if (!(await familyShown(B.page))) shown = false; await sleep(500); }
+    const cache = await B.page.evaluate((u) => LL.db.collection('users').doc(u).get({ source: 'cache' }).then((d) => d.data() || {}), B.uid);
+    ok(tag + ' her new family opens from the phone while its writes wait', !!B.opened, { took: B.took, made: B.made.hid, open: await B.page.evaluate(() => window.LL && LL.householdId) });
+    ok(tag + ' and stays shown, never covered, while they wait (10 s)', shown);
+    ok(tag + ' and never opens again while they wait: no reload anyone did not stage', B.nav.loads.length === 0, B.nav.loads);
+    ok(tag + ' the widget never forgets it', !lostWipe((await widgetLog(B.page)).slice(B.w0)), (await widgetLog(B.page)).slice(B.w0));
+    ok(tag + ' no note', !(await B.sawLost()));
+    ok(tag + ' her pointer on this phone still names it, nothing moved to former', cache.householdId === B.made.hid && !cache.formerHouseholdIds, { made: B.made.hid, cache });
+  };
+  if (SDK_DIR) console.log('    (R9-R11 skipped: they hold requests themselves, and SDK_DIR already intercepts them)');
+  else {
+    console.log('R9. Her new family, refused before it lands: the server holds a household under that id that is not hers');
+    const B9 = await bornHeld('dana@accesslost.test', 'dana-r9', true);
+    ok('(R9: a household not hers is under that id on the server, her writes held)', !!B9.foreign && B9.h.held.length > 0, { held: B9.h.held.length });
+    await heldTenSeconds('R9', B9);
+    B9.h.on = false; B9.h.held.splice(0).forEach((r) => r.continue().catch(() => {}));
+    const home = await until(async () => { const p = await hidOf(B9.uid); return p && p !== B9.made.hid ? p : null; }, 45000);
+    await sleep(2500);
+    ok('R9 her batch is refused: she opens again with no family, and starts her own', !!home && (await B9.page.evaluate(() => window.LL && LL.householdId)) === home, { home, hid: await B9.page.evaluate(() => window.LL && LL.householdId) });
+    ok('R9 never told she is no longer in a family', !(await B9.sawLost()));
+    const u9 = (await adminGet('users/' + B9.uid)) || {};
+    ok('R9 and nothing names the family that never was hers as one she left', !JSON.stringify(u9.formerHouseholdIds || []).includes(B9.made.hid), u9);
+    ok('R9 nothing thrown', B9.errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, B9.errs.slice(0, 4));
+
+    console.log('R10. Her new family lands after it opened from the phone: its listeners come back');
+    const B10 = await bornHeld('erin@accesslost.test', 'erin-r10', false);
+    ok('(R10: her writes held, nothing on the server)', B10.h.held.length > 0 && !(await adminGet('households/' + B10.made.hid)), { held: B10.h.held.length });
+    await heldTenSeconds('R10', B10);
+    B10.h.on = false; B10.h.held.splice(0).forEach((r) => r.continue().catch(() => {}));
+    const landed = await until(async () => (await hidOf(B10.uid)) === B10.made.hid, 30000);
+    const live = await until(() => B10.page.evaluate((hh) => !!(window.LL && LL.live) && LL.householdId === hh, B10.made.hid), 30000);
+    ok('R10 her pointer lands', !!landed);
+    ok('R10 and her family is live again, not left on dead listeners', !!live, await B10.page.evaluate(() => window.LL && { hid: LL.householdId, live: LL.live }));
+    ok('R10 never told she is no longer in it', !(await B10.sawLost()));
+    ok('R10 nothing thrown', B10.errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, B10.errs.slice(0, 4));
+
+    console.log('R10b. The same, while she is half-way through an entry: the reopening waits for her');
+    const B = await bornHeld('fay@accesslost.test', 'fay-r10b', false);
+    ok('(R10b: her new family opens from the phone, its writes held)', !!B.opened && B.h.held.length > 0, { took: B.took, held: B.h.held.length });
+    await B.page.evaluate(() => { window.__r10b = 1; openSheet('<div class="sheet-title">A note</div><textarea id="r10bText"></textarea>'); });
+    await B.page.focus('#r10bText'); await B.page.keyboard.type('Slept on her side');
+    B.h.on = false; B.h.held.splice(0).forEach((r) => r.continue().catch(() => {}));
+    const landedB = await until(async () => (await hidOf(B.uid)) === B.made.hid, 30000);
+    await sleep(10000);
+    const kept = await B.page.evaluate(() => ({ same: !!window.__r10b, text: (document.getElementById('r10bText') || {}).value || null }));
+    ok('(R10b: her pointer lands while she types)', !!landedB);
+    ok('R10b what she is typing survives: no reopening under her open sheet', kept.same && kept.text === 'Slept on her side', kept);
+    await B.page.evaluate(() => closeSheet());
+    const liveB = await until(() => B.page.evaluate((hh) => !window.__r10b && !!(window.LL && LL.live) && LL.householdId === hh, B.made.hid), 20000);
+    ok('R10b once she closes it, her family opens again, live', !!liveB, await B.page.evaluate(() => window.LL && { live: LL.live, same: !!window.__r10b }));
+    ok('R10b never told she is no longer in it', !(await B.sawLost()));
+
+    console.log('R11. She is removed and put back inside the 1.5 s re-check: her listeners come back');
+    ok('(R11: Cara is put back into the family)', await addCaregiver(hid, caraUid));
+    const G = await openPhone('cara-r11');
+    await signIn(G.page, 'cara@accesslost.test');
+    ok('R11: Cara boots into Olga\'s family, live', await booted(G.page, caraUid, hid) && !!(await until(() => G.page.evaluate(() => !!LL.live), 15000)));
+    await G.page.evaluate(() => { window.__r11 = 1; });
+    ok('(R11: removed)', (await adminRemove()) === 'removed');
+    await sleep(150);
+    ok('(R11: and put back at once)', await addCaregiver(hid, caraUid));
+    const back = await until(() => G.page.evaluate(() => !window.__r11 && !!(window.LL && LL.live) && !document.getElementById('llAuthOv')), 20000);
+    ok('R11 her family opens again, live (not left on a dead listener)', !!back, await G.page.evaluate(() => ({ live: window.LL && LL.live, sameDoc: !!window.__r11 })));
+    ok('R11 never told she is no longer in it', !(await noteUp(G.page)));
+    const t11 = Date.now();
+    await G.page.evaluate(() => { window.__r11b = 1; });
+    await sleep(3000);
+    ok('(R11: a second blip inside the minute: removed)', (await adminRemove()) === 'removed');
+    await sleep(150);
+    ok('(R11: and put back)', await addCaregiver(hid, caraUid));
+    await sleep(8000);
+    ok('R11 inside the minute it does not open again (never a loop)', await G.page.evaluate(() => !!window.__r11b));
+    const again = await until(() => G.page.evaluate(() => !window.__r11b && !!(window.LL && LL.live) && !document.getElementById('llAuthOv')), 75000);
+    ok('R11 but once the minute is up it does, and her family is live (a second blip is not left dead)', !!again, { after: Date.now() - t11, live: await G.page.evaluate(() => window.LL && LL.live) });
+    ok('R11 never told she is no longer in it, either time', !(await noteUp(G.page)));
+
+    console.log('R12. The refusal comes with Family & sharing open, and she signs out from the wait');
+    /* Her own users doc has a write on its way, a save is waiting to be flushed, and her writes are held: the premise
+       wait covers the family (closing the modal), and its card offers Sign out. Tapped twice, it signs her out once,
+       says so, and does not hang on the flush. */
+    ok('(R12: Cara is put back into the family)', await addCaregiver(hid, caraUid));
+    const K = await openPhone('cara-r12');
+    const hk = { on: false, held: [] };
+    await holdOn(hk)(K.page);
+    await signIn(K.page, 'cara@accesslost.test');
+    ok('R12: Cara boots into Olga\'s family', await booted(K.page, caraUid, hid));
+    await sleep(1500);
+    const fam = await K.page.evaluate(() => { window.openFamily(); return !!document.getElementById('llModalOv'); });
+    hk.on = true;
+    await K.page.evaluate((u) => { window.LL.db.collection('users').doc(u).set({ r12: Date.now() }, { merge: true }); }, caraUid);
+    await sleep(800);
+    ok('(R12: Family & sharing is open, her own users write is held)', fam && hk.held.length > 0, { fam, held: hk.held.length });
+    ok('(R12: the removal is taken by the server)', (await adminRemove()) === 'removed');
+    const cov = await until(() => coveredUp(K.page), 15000);
+    ok('R12 the family is covered, Family & sharing closed', !!cov, await K.page.evaluate(() => ({ modal: !!document.getElementById('llModalOv'), ov: !!document.getElementById('llAuthOv') })));
+    const outBtn = await until(() => K.page.evaluate(() => !!document.querySelector('#llAuthOv .ll-conn-signout')), 15000);
+    ok('(R12: the wait card offers Sign out)', !!outBtn);
+    await K.page.evaluate(() => {
+      const so = window.LL.signOut; window.__so = 0;
+      window.LL.signOut = function () { window.__so++; return so.apply(this, arguments); };
+      // A save is always waiting to be flushed until she is signed out, however long the sign-out's first step takes.
+      window.__r12tick = setInterval(() => { try { if (!window.LL.auth.currentUser) return clearInterval(window.__r12tick); state.events.push({ id: 'r12' + Date.now(), type: 'feed', time: Date.now() }); persist(); } catch (e) {} }, 100);
+    });
+    await sleep(300);
+    const t12 = Date.now();
+    const tapped = await K.page.evaluate(() => { const b = document.querySelector('#llAuthOv .ll-conn-signout'); b.click(); b.click(); return { disabled: b.disabled, text: b.textContent }; });
+    ok('R12 Sign out says so and cannot be tapped again', tapped.disabled === true && tapped.text === 'Signing you out…', tapped);
+    const gone = await until(() => K.page.evaluate(() => !(window.LL.auth && window.LL.auth.currentUser)), 16000);   // push release 3 s, then at most three bounded flushes
+    ok('R12 she is signed out promptly, a held flush does not hold her', !!gone, { took: Date.now() - t12 });
+    ok('R12 and signed out once, not twice', (await K.page.evaluate(() => window.__so)) === 1, await K.page.evaluate(() => window.__so));
+    hk.on = false; hk.held.splice(0).forEach((r) => r.continue().catch(() => {}));
   }
 
   /* ================================================================================================ */
