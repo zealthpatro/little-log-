@@ -1712,6 +1712,29 @@
       }
     } catch (e) {}
   }
+  // An entry from this phone's record as a brand-new family is given it: authored by her unless it says otherwise.
+  function migratedEvent(ev, uid) { return Object.assign({}, ev, { authorId: (ev.authorId && ev.authorId !== 'local') ? ev.authorId : uid }); }
+  /* T92: a "Start a new Cubby" the app was closed in the middle of (the cubby-born marker is still here). Her
+     household and its pointer came back with the queue, so boot found them; the entries and photos she logged
+     before signing in are sent again (the same documents, so a copy that already landed is unchanged), and only
+     once the server has them does the record let go. A marker for another family is stale: it goes, and the
+     record is left as it is. */
+  function finishBorn(user, hid) {
+    var key = 'cubby-born:' + user.uid, b = null;
+    try { b = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+    if (!b || !b.held || !b.held.events) return;
+    if (b.hid !== hid) { try { localStorage.removeItem(key); } catch (e) {} return; }
+    buildMigrationPayload().then(function (m) {
+      var ref = db.collection('households').doc(hid), writes = [];
+      m.events.forEach(function (ev) { if (ev && b.held.events[String(ev.id)]) writes.push(ref.collection('events').doc(String(ev.id)).set(migratedEvent(ev, user.uid))); });
+      Object.keys(m.photos).forEach(function (pid) { if (b.held.photos && b.held.photos[pid]) writes.push(ref.collection('photos').doc(pid).set({ data: m.photos[pid], authorId: user.uid })); });
+      return Promise.all(writes);
+    }).then(function () {
+      if (!sameAccount(user)) return;
+      letGoOfRecord(b.held);
+      try { localStorage.removeItem(key); } catch (e) {}
+    }).catch(function (e) { console.warn('finishing a new family', e && e.code); });
+  }
   // What a brand-new family was just given (resolveHousehold): every write of it acknowledged by the server.
   function heldFromMigration(m) {
     var held = { events: {}, babies: {}, photos: {}, blob: {} };
@@ -1816,6 +1839,7 @@
     try { if (snap.exists && window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(snap.data().push || null); } catch (e) {}
     if (snap.exists && snap.data().householdId) {
       var curHid = snap.data().householdId;
+      finishBorn(user, curHid);
       // If a DIFFERENT pending invite also exists for this email, stash it so we can surface it
       // after boot. (The old code returned here and the invite sat pending forever — an existing
       // Cubby user could never accept an invite, a silent dead-end for beta testers.)
@@ -1889,7 +1913,7 @@
              is not offered again; another family's invite is not touched. */
           var joinLanded = watchJoinWait(); // offline, the loader gives way to the connectivity card
           try {
-            await joinByEmailInvite(user, data);
+            await joinByEmailInvite(user, data, { name: user.displayName || '', email: user.email || '' });
           } catch (je) {
             joinLanded();
             if (!je || je.code !== 'permission-denied') throw je;
@@ -1905,9 +1929,7 @@
             return null;
           }
           writeOwnMemberEmail(data.householdId); // PRIV-2: email goes to the gated doc, not memberInfo
-          try {
-            await userRef.set({ householdId: data.householdId, name: user.displayName || '', email: user.email || '' }, { merge: true });
-          } finally { joinLanded(); }
+          joinLanded();   // her pointer landed in the join's own write
           // Remember that this session is a JOIN, not a return, so the first-run screen can say whose
           // circle they have walked into. Read once by openFirstRun and never persisted.
           window.LL.justJoined = { invitedBy: data.invitedBy || null, role: data.role || 'caregiver' };
@@ -1994,6 +2016,10 @@
        Cubby" again, and a second "Start" made a second household. Neither rule reads the other doc, so a
        batch needs nothing new from the rules. The entries and photos need the household to exist (their rules
        read it), so they follow; until they are acknowledged the phone's record keeps them (letGoOfRecord). */
+    /* Until every write below is acknowledged, a marker says which family this phone's record was given and what
+       of it, so a relaunch can finish the job (finishBorn) before the record lets go. */
+    var held = heldFromMigration(m), bornKey = 'cubby-born:' + user.uid;
+    try { localStorage.setItem(bornKey, JSON.stringify({ hid: newRef.id, held: held })); } catch (e) {}
     var born = db.batch();
     born.set(newRef, {
       ownerId: user.uid,
@@ -2003,15 +2029,20 @@
       createdAt: window.LL.serverTimestamp()
     });
     born.set(userRef, userDoc, { merge: true });
-    await born.commit();
-    if (refBy) { try { localStorage.removeItem('cubby-ref'); } catch (e) {} }
-    var writes = [];
-    m.events.forEach(function (ev) { writes.push(newRef.collection('events').doc(String(ev.id)).set(Object.assign({}, ev, { authorId: (ev.authorId && ev.authorId !== 'local') ? ev.authorId : user.uid }))); });
+    /* The entries go on the queue right behind the batch, NOT after its acknowledgement. The queue is ordered and
+       kept on the phone (enablePersistence), so the server takes the household first and the entries' rules
+       find it, and an app closed before any acknowledgement replays all of it on the next launch. Awaiting the
+       batch first left the entries unsent by an app closed in between, and the relaunch never came back for
+       them (test/ios-signin-code.test.js, "closed before the ack"). */
+    var writes = [born.commit()];
+    m.events.forEach(function (ev) { writes.push(newRef.collection('events').doc(String(ev.id)).set(migratedEvent(ev, user.uid))); });
     Object.keys(m.photos).forEach(function (pid) { writes.push(newRef.collection('photos').doc(pid).set({ data: m.photos[pid], authorId: user.uid })); });
     await Promise.all(writes);
+    if (refBy) { try { localStorage.removeItem('cubby-ref'); } catch (e) {} }
     writeOwnMemberEmail(newRef); // PRIV-2: email goes to the gated doc, not memberInfo
     // The family is hers now and the server holds all of it: the phone's record lets go of what was copied.
-    letGoOfRecord(heldFromMigration(m));
+    letGoOfRecord(held);
+    try { localStorage.removeItem(bornKey); } catch (e) {}
     return newRef.id;
   }
 
@@ -2908,11 +2939,17 @@
     // Her own row: by the row id the owner wrote on the link, or by the token for a link minted
     // before row ids. The rules allow exactly that one key and nothing else (lane B, D1).
     upd['pendingLinks.' + (isLinkRowId(link.rowId) ? link.rowId : link.token)] = firebase.firestore.FieldValue.delete();
+    /* Her pointer to the family (users/{uid}) goes in the same write as the join (T92). Written after it, an app
+       closed in between left her in the family with no pointer, the link spent and the join intent gone with
+       the session, and the relaunch gave her a Cubby of her own. */
+    var userRef = db.collection('users').doc(user.uid);
+    var pointer = { householdId: link.householdId, name: user.displayName || '', email: user.email || '' };
     var joined = false;
     try {
       var b = db.batch();
       b.update(linkRef, { usedBy: user.uid, consumed: true });
       b.update(hh, upd);
+      b.set(userRef, pointer, { merge: true });
       await b.commit();
       joined = true;
     } catch (e) {
@@ -2926,7 +2963,10 @@
          outside: the claim succeeded, the join was denied by the rules, and the exception escaped to
          onAuthStateChanged, which showed a generic sign-in error. */
       try {
-        await hh.update(upd);
+        var b2 = db.batch();
+        b2.update(hh, upd);
+        b2.set(userRef, pointer, { merge: true });
+        await b2.commit();
       } catch (e) {
         console.warn('claimInviteLink join', e);
         try { await linkRef.update({ usedBy: null }); } catch (e2) {}
@@ -2934,8 +2974,6 @@
       }
     }
     writeOwnMemberEmail(link.householdId);
-    await db.collection('users').doc(user.uid)
-      .set({ householdId: link.householdId, name: user.displayName || '', email: user.email || '' }, { merge: true });
     window.LL.justJoined = { invitedBy: link.invitedBy || null, role: link.role || 'caregiver' };
     try { sessionStorage.removeItem('cubby-join'); } catch (e) {}
     return true;
@@ -2946,8 +2984,11 @@
      same write, so her address stops sitting on a document the whole circle can read.
      The rules before this change accept the batch as well. The single write is kept only for a
      refusal the batch meets and the old shape might not. */
-  async function joinByEmailInvite(user, inv) {
+  async function joinByEmailInvite(user, inv, pointerExtra) {
     var email = (user.email || '').toLowerCase();
+    // Her pointer to the family rides in the join's own write (T92), as in claimInviteLink.
+    var userRef = db.collection('users').doc(user.uid);
+    var pointer = Object.assign({ householdId: inv.householdId }, pointerExtra || {});
     var hh = db.collection('households').doc(inv.householdId);
     var upd = memberUpdate(user, inv.role || 'caregiver', { relationship: inv.relationship, name: inv.name });
     // update() with field/value pairs, because the email key has dots a string path would split on.
@@ -2964,10 +3005,14 @@
          invite, deleting a path they have no rule for would refuse the whole batch. */
       if (inv.hasFamily) b.delete(familyInviteRef(email, inv.householdId));
       if (inv.hasLegacy || !inv.hasFamily) b.delete(db.collection('invites').doc(email));
+      b.set(userRef, pointer, { merge: true });
       await b.commit();
     } catch (e) {
       if (!e || e.code !== 'permission-denied') throw e;
-      await hh.update(upd);
+      var b2 = db.batch();
+      b2.update(hh, upd);
+      b2.set(userRef, pointer, { merge: true });
+      await b2.commit();
     }
   }
   /* ONE INVITE PER FAMILY PER ADDRESS (firestore.rules, invites/{email}/from/{hid}). The address-keyed
@@ -3496,9 +3541,8 @@
         setTimeout(function () { try { location.reload(); } catch (e2) {} }, 500);
         return;
       }
-      await joinByEmailInvite(user, inv);
+      await joinByEmailInvite(user, inv);   // her pointer moves in the join's own write
       writeOwnMemberEmail(inv.householdId); // PRIV-2: email goes to the gated doc, not memberInfo
-      await db.collection('users').doc(user.uid).set({ householdId: inv.householdId }, { merge: true });
       try { if (window.toast) window.toast('Joined the family'); } catch (e) {}
       try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {}   // the widget forgets the family she is leaving before the page does
       setTimeout(function () { try { location.reload(); } catch (e) {} }, 500);

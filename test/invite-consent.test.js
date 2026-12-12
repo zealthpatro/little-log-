@@ -405,6 +405,66 @@ if (!process.env.INVITE_CONSENT_INNER) {
   ok('Sam, never invited, boots into a family of his own', (await booted(S, 45000)) && (await who(S)).hid !== a.hid);
   ok('the rules are live in this run: Sam cannot read Olive\'s family', (await read(S, 'households/' + a.hid)).denied === 'permission-denied');
 
+  /* ---- 6b. T92: the join and her pointer to the family land together ---- */
+  /* She joins, and iOS closes the app before her users doc (the pointer boot reads) is written. Her invite or
+     link is already spent, and the join intent lived in sessionStorage, so the relaunch found nothing to say
+     where she belongs and gave her a Cubby of her own. The pointer write is held for the page's life here,
+     the page closes the moment Olive's family lists her, and she opens the app again in the same profile. */
+  console.log('\n6b. closed the moment the join lands: she comes back to the family she joined (T92)');
+  const holdPointer = () => {
+    const proto = window.firebase.firestore.DocumentReference.prototype, orig = proto.set;
+    proto.set = function (data) {
+      if (/^users\//.test(this.path) && data && data.householdId) { window.__usersHeld = true; return new Promise(() => {}); }
+      return orig.apply(this, arguments);
+    };
+  };
+  const FS_DOCS = `http://localhost:${FS_PORT}/v1/projects/little-log-a9caa/databases/(default)/documents`;
+  const ADMIN = { 'content-type': 'application/json', authorization: 'Bearer owner' };
+  const ownsCount = async (uid) => {
+    const r = await fetch(FS_DOCS + ':runQuery', { method: 'POST', headers: ADMIN, body: JSON.stringify({ structuredQuery: {
+      from: [{ collectionId: 'households' }], where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: uid } } } } }) });
+    const rows = await r.json(); return Array.isArray(rows) ? rows.filter((x) => x.document).length : -1;
+  };
+  const memberOfOlive = async (uid) => !!(((await read(A, 'households/' + a.hid)).data || {}).members || {})[uid];
+  const relaunch = async (page) => {
+    const ctx = page.browserContext();
+    await page.close();
+    const p2 = await ctx.newPage();
+    p2.on('pageerror', (e) => errs.push('relaunch: ' + e.message));
+    await p2.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await p2.goto(`http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`, { waitUntil: 'networkidle2', timeout: 45000 });
+    return p2;
+  };
+  {
+    ok('Olive invites Mona by email', (await inviteFor('mona@cubby.test', 'Auntie')) === 'ok');
+    const M = await person('mona@cubby.test', '', holdPointer);
+    ok('Mona is asked', await waitSheet(M));
+    await tap(M, 'Join the family');
+    const mUid = (await who(M)).uid;
+    let joined = false; for (let i = 0; i < 80 && !joined; i++) { joined = await memberOfOlive(mUid); if (!joined) await sleep(250); }
+    const between = { member: joined, held: await M.evaluate(() => !!window.__usersHeld) };
+    const M2 = await relaunch(M);
+    ok('email join, closed at once: she boots', await booted(M2, 45000), between);
+    const m2 = await who(M2);
+    ok('email join, closed at once: into Olive\'s family, the one she joined', m2.hid === a.hid, { m2, between });
+    ok('email join, closed at once: no Cubby of her own was made', (await ownsCount(mUid)) === 0, await ownsCount(mUid));
+    await M2.browserContext().close();
+  }
+  {
+    const link2 = await A.evaluate(() => window.LL.createInviteLink({ role: 'caregiver', relationship: 'Nanny' }));
+    ok('Olive mints a link for Lina', !!(link2 && link2.token), link2);
+    const L = await person('lina@cubby.test', '&join=' + encodeURIComponent(link2.token), holdPointer);
+    const lUid = await L.evaluate(() => new Promise((r) => { const t = setInterval(() => { const u = window.LL.auth.currentUser; if (u) { clearInterval(t); r(u.uid); } }, 100); }));
+    let joined = false; for (let i = 0; i < 120 && !joined; i++) { joined = await memberOfOlive(lUid); if (!joined) await sleep(250); }
+    const between = { member: joined, held: await L.evaluate(() => !!window.__usersHeld) };
+    const L2 = await relaunch(L);
+    ok('link join, closed at once: she boots', await booted(L2, 45000), between);
+    const l2 = await who(L2);
+    ok('link join, closed at once: into Olive\'s family, the one she joined', l2.hid === a.hid, { l2, between });
+    ok('link join, closed at once: no Cubby of her own was made', (await ownsCount(lUid)) === 0, await ownsCount(lUid));
+    await L2.browserContext().close();
+  }
+
   /* ---- 7. the last one out takes her invites with her ---- */
   console.log('\n7. Sam, the only one in his Cubby, invites Wren and makes a link, then deletes his account');
   const samInv = await S.evaluate(() => {

@@ -174,6 +174,9 @@ const SCENES = {
   'newreload@example.test': { uid: 'IOSNEWRELOAD' },
   'newapple@example.test': { uid: 'IOSNEWAPPLE' },
   'newmid@example.test': { uid: 'IOSNEWMID' },
+  'newrec@example.test': { uid: 'IOSNEWREC' },
+  'newrecon@example.test': { uid: 'IOSNEWRECON' },
+  'newnext@example.test': { uid: 'IOSNEWNEXT' },
   'gone@example.test': { ref: REFS.gone, state: 'undeliverable', uid: 'IOSGONE', cachedAfterFirst: true },
   'arrived@example.test': { ref: REFS.arrived, state: 'delivered', uid: 'IOSARRIVED' },
   /* Its third ask (45 s) is answered 400 ms late, so "after that ask came back" is a gap a check can see. */
@@ -357,7 +360,8 @@ const sentAt = {};                         // when the stood-in sender answered 
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
   for (const [uid, email] of [['IOSPARENT', EMAIL], ['IOSNEWTRY', 'newtry@example.test'], ['IOSNEWWEB', 'newweb@example.test'],
     ['IOSNEWRELOAD', 'newreload@example.test'], ['IOSNEWAPPLE', 'newapple@example.test'],
-    ['IOSNEWMID', 'newmid@example.test']]) {
+    ['IOSNEWMID', 'newmid@example.test'], ['IOSNEWREC', 'newrec@example.test'],
+    ['IOSNEWRECON', 'newrecon@example.test'], ['IOSNEWNEXT', 'newnext@example.test']]) {
     const r = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
       body: JSON.stringify({ localId: uid, email: email, emailVerified: true }) });
@@ -637,6 +641,88 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('closed mid-start: still exactly one household', (await ownedBy('IOSNEWMID')) === 1, { now: await ownedBy('IOSNEWMID'), between });
     ok('closed mid-start: her users doc points to it', await userDocOf('IOSNEWMID'), between);
     ok('closed mid-start: no page errors', perrs.length === 0, perrs);
+    await ctx.close();
+  }
+  /* T92 round 2. Two entries logged before she signed in. "Start a new Cubby" sends her household, its pointer
+     and those entries; the entries were issued only after the server acknowledged the household, so an app
+     closed before that never sent them, and the relaunch (the pointer replayed from the phone's queue) never
+     came back for them. They stayed on the phone, where the next account to sign in here would be given
+     them. Here the page goes offline before "Start" and is closed before any acknowledgement, then she
+     opens the app again online, in the same browser profile. */
+  const docExists = async (p2) => (await fetch(FS_DOCS + '/' + p2, { headers: ADMIN })).status === 200;
+  const hidOf = async (uid) => {
+    const r = await fetch(FS_DOCS + '/users/' + uid, { headers: ADMIN }); if (r.status !== 200) return null;
+    const j = await r.json(); return (j.fields && j.fields.householdId && j.fields.householdId.stringValue) || null;
+  };
+  const eventsIn = async (hid) => {
+    const r = await fetch(FS_DOCS + '/households/' + hid + '/events?pageSize=50', { headers: ADMIN });
+    const j = await r.json(); return (j.documents || []).map((d) => d.name.split('/').pop());
+  };
+  const recordEvents = (p) => p.evaluate(() => { try { return (JSON.parse(localStorage.getItem('little-log-v1') || '{}').events || []).map((e) => e.id); } catch (e) { return ['unreadable']; } });
+  const startWithEntries = async (email, offline) => {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: require(path.join(ROOT, 'tools', 'gate_downloads.js')).downloadBehavior() });
+    const seed = await ctx.newPage(); await asInstalledIPhone(seed);
+    await seed.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
+    const t = Date.now();
+    await seed.evaluate((t) => localStorage.setItem('little-log-v1', JSON.stringify({ events: [
+      { id: 'pre1' + t, type: 'feed', time: t - 3600000, notes: 'Before sign-in' },
+      { id: 'pre2' + t, type: 'sleep', time: t - 1800000, notes: 'Before sign-in' }] })), t);
+    await seed.close();
+    const ids = ['pre1' + t, 'pre2' + t];
+    const p = await ctx.newPage(); await asInstalledIPhone(p);
+    const perrs = []; p.on('pageerror', (e) => perrs.push(e.message));
+    await p.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
+    await waitFor(() => p.evaluate(() => !!document.querySelector('.ll-email-form')), { timeout: BOOT });
+    await codeSignIn(p, email);
+    await waitFor(() => newSheet(p).then((v) => v.shown), { timeout: NET });
+    if (offline) await p.setOfflineMode(true);
+    await tapSheet(p, 'Start a new Cubby');
+    return { ctx, p, perrs, ids };
+  };
+  {
+    const uid = 'IOSNEWREC';
+    const { ctx, p, ids } = await startWithEntries('newrec@example.test', true);
+    await sleep(2500);   // every write is on the phone's queue; none can reach the server
+    const before = { hid: await hidOf(uid), record: await recordEvents(p) };
+    await p.close();     // iOS closes the app
+    const p2 = await ctx.newPage(); await asInstalledIPhone(p2);
+    const perrs2 = []; p2.on('pageerror', (e) => perrs2.push(e.message));
+    await p2.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
+    await waitFor(() => p2.evaluate(() => !!(window.LL && LL.hhBooted)), { timeout: NET });
+    const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
+    const landed = await waitFor(async () => { if (!hid) return false; const ev = await eventsIn(hid); return ids.every((i) => ev.includes(i)); }, { timeout: NET });
+    const let_ = await waitFor(async () => { const r = await recordEvents(p2); return !ids.some((i) => r.includes(i)); }, { timeout: NET });
+    ok('closed before the ack: (staged) nothing had reached the server, both entries were on the phone', before.hid === null && ids.every((i) => before.record.includes(i)), before);
+    ok('closed before the ack: opened again, her household is there', !!hid, hid);
+    ok('closed before the ack: both entries she logged before signing in are in it', landed.ok, { hid, events: hid ? await eventsIn(hid) : null });
+    ok('closed before the ack: and the phone\'s record no longer holds them', let_.ok, await recordEvents(p2));
+    ok('closed before the ack: one household', (await ownedBy(uid)) === 1, await ownedBy(uid));
+    ok('closed before the ack: the born marker is cleared', await p2.evaluate((u) => localStorage.getItem('cubby-born:' + u) === null, uid));
+    /* Then she signs out and someone new signs in on the same phone: nothing of hers comes along. */
+    await p2.evaluate(() => window.LL.signOut());
+    await waitFor(() => p2.evaluate(() => !!document.querySelector('.ll-email-form') && document.querySelector('.ll-email-form').checkVisibility()), { timeout: NET });
+    await codeSignIn(p2, 'newnext@example.test');
+    await waitFor(() => newSheet(p2).then((v) => v.shown), { timeout: NET });
+    await tapSheet(p2, 'Start a new Cubby');
+    const nextHid = (await waitFor(() => hidOf('IOSNEWNEXT'), { timeout: NET })).ok ? await hidOf('IOSNEWNEXT') : null;
+    await sleep(2000);
+    const nextEv = nextHid ? await eventsIn(nextHid) : ['no household'];
+    ok('closed before the ack: the next account on this phone is given none of her entries', !!nextHid && !ids.some((i) => nextEv.includes(i)), { nextHid, nextEv });
+    ok('closed before the ack: no page errors', perrs2.length === 0, perrs2);
+    await ctx.close();
+  }
+  /* COMPANION: the same two entries, online throughout. Issued right behind the batch, the entries' rules
+     (which read the household) accept them: the queue is ordered. And the record lets go. */
+  {
+    const uid = 'IOSNEWRECON';
+    const { ctx, p, perrs, ids } = await startWithEntries('newrecon@example.test', false);
+    const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
+    const landed = await waitFor(async () => { if (!hid) return false; const ev = await eventsIn(hid); return ids.every((i) => ev.includes(i)); }, { timeout: NET });
+    ok('online: both entries are in her new household', landed.ok, { hid, events: hid ? await eventsIn(hid) : null });
+    const let_ = await waitFor(async () => { const r = await recordEvents(p); return !ids.some((i) => r.includes(i)); }, { timeout: NET });
+    ok('online: the phone\'s record lets go of them', let_.ok, await recordEvents(p));
+    ok('online: the born marker is cleared', (await waitFor(() => p.evaluate((u) => localStorage.getItem('cubby-born:' + u) === null, uid), { timeout: NET })).ok);
+    ok('online: no page errors', perrs.length === 0, perrs);
     await ctx.close();
   }
   /* COMPANION: the web (not the home-screen app) keeps its one-step path. The question's matcher is the

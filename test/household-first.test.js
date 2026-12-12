@@ -56,6 +56,7 @@ function phone(o) {
     readInviteOffers: () => offers, readInviteLink: () => link, joinToken: () => null,
     applyPregArchive(uid, d) { calls.preg.push(d && d.pregnancyArchiveAt); },
     maybePromptPendingInvite() { calls.prompt++; },
+    finishBorn(user, hid) { calls.born = (calls.born || []).concat([hid]); },   // T92: a "Start" closed half way is finished
   };
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
@@ -70,6 +71,7 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     const r = await within(P.ctx.resolveHousehold(USER), 300);
     ok('her family is known at once, without a single network answer', !!r && r.v === 'H1', r);
     ok('the archive is applied from that same read, before the household starts', P.calls.preg[0] === 5, P.calls.preg);
+    ok('and a "Start a new Cubby" closed half way is finished for that same family (T92)', (P.calls.born || [])[0] === 'H1', P.calls.born);
   }
   console.log('2. offers from another family land after the boot');
   {
