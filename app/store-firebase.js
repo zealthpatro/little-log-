@@ -445,7 +445,11 @@
   function statusUp() { return !!document.querySelector('#llAuthOv.ll-booting'); }
   /* Whoever takes boot's cover down is putting something else in front of her (her Cubby, the invite
      question, a note), so the splash goes too. It used to stay over all of them, for good. */
+  /* While a refusal waits for her own pointer to be answered (confirmAccessLost), the family under it stays covered:
+     a boot finishing underneath must not take that cover down. Released when the wait ends, and at teardown. */
+  var premiseCover = false;
   function hideOverlay() {
+    if (premiseCover) return;
     if (_statusRot) { clearInterval(_statusRot); _statusRot = null; }
     var ov = document.getElementById('llAuthOv'); if (ov) ov.remove();
     try { if (window.cubbyBootSplash && window.cubbyBootSplash.done) window.cubbyBootSplash.done(); } catch (e) {}
@@ -1392,6 +1396,7 @@
   };
 
   function teardown() {
+    premiseCover = false;   // a sign-out from the premise wait's card: the next screen is hers to show
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
     // The widget's flags (plan 1 Task 8): no household is booted or live until the next one boots.
     window.LL.hhBooted = 0; window.LL.hhUid = null; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
@@ -1744,18 +1749,22 @@
      every entry and photo has too.
        { kind: 'join', hid }
        { kind: 'born', hid, held, acked?, tries? }  held: what of this phone's record the family is being given.
-     Boot waits only for her POINTER, never for the rest of the record: while a marker is not yet acknowledged it
-     waits for her own users doc to have no unsent write (pointerSettled), however long that takes, under the
-     loader and then the connectivity card. Waiting on the whole queue held her offline launch on "We can't reach
-     your Cubby" for as long as any feed was unsent, and a second tab could never see the first tab's writes
-     resolve. Opening a family from a pointer still on its way (round 4 tried it after 15 s) let the server's
-     refusal of a family she had not yet joined read as her removal, and that cleared the pointer behind the join.
+     While a marker is not yet acknowledged, boot waits for her own users doc to have no unsent write
+     (pointerSettled), under the loader and then the connectivity card. That is not the whole record: an acked
+     marker never waits, and a feed logged after the pointer never holds it. But Firestore acknowledges writes in
+     order, so her pointer does wait for whatever was queued AHEAD of it (an entry or photo logged offline before
+     the join); the card says so while she is online (joinWaitCard, T94). A join waits for as long as that takes:
+     nothing of the family she joined is on this phone to open, and the card offers Sign out (her queue stays on
+     this phone and is sent at her next sign-in here). A new family is on this phone, so after BORN_WAIT_MS boot
+     opens it from the phone, and a refusal of it while her pointer is on its way goes through confirmAccessLost,
+     which waits for that pointer before it says or writes anything. Round 4 opened a JOINED family after 15 s
+     without that check: the refusal of a family she had not joined yet read as her removal and cleared her pointer.
      Each acknowledged write lets its part of the record go at once, so nothing the server already has stays on
      the phone to be sent again: an edit or a deletion made elsewhere later is never undone. A relaunch sends
      only what is still in the record, and only if the server still lacks it (settleBorn, create-only). A refusal
      is final: it stays in the record. After SETTLE_TRIES boots that could not finish, the record lets go of what
      a server read shows has landed, keeps the rest, and the marker goes. */
-  var SETTLE_TRIES = 5;
+  var SETTLE_TRIES = 5, BORN_WAIT_MS = 6000;   // under JOIN_WAIT_MS: a new family opens before the card would show
   function pendingKey(uid) { return 'cubby-pending:' + uid; }
   function readPending(uid) { try { return JSON.parse(localStorage.getItem(pendingKey(uid)) || 'null'); } catch (e) { return null; } }
   function setPending(uid, p) { try { localStorage.setItem(pendingKey(uid), JSON.stringify(p)); } catch (e) {} }
@@ -1773,14 +1782,29 @@
       if (done) stop();
     });
   }
-  // Before boot reads a family whose pointer is still on its way, that pointer is answered. Offline, the loader
-  // gives way to the connectivity card (watchJoinWait), and the queue sends underneath when the connection returns.
+  // Before boot reads a family whose pointer is still on its way, that pointer is answered (a join), or has had
+  // BORN_WAIT_MS to be (a new family, which then opens from the phone and is settled once its pointer is answered).
+  // Offline or slow, the loader gives way to the connectivity card (watchJoinWait).
   async function drainPending(user) {
     var p = readPending(user.uid);
     if (!p || p.acked) return p;
-    var done = watchJoinWait();
-    try { await pointerSettled(user); } finally { done(); }
-    return Object.assign({ drained: true }, p);
+    var done = watchJoinWait(), settled = pointerSettled(user), timer = null, inTime = true;
+    try {
+      if (p.kind === 'born') {
+        inTime = await Promise.race([settled.then(function () { return true; }),
+          new Promise(function (r) { timer = setTimeout(function () { r(false); }, BORN_WAIT_MS); })]);
+        clearTimeout(timer);
+      } else await settled;
+    } finally { done(); }
+    if (!inTime) settled.then(function () { settleLate(user, p); });
+    return Object.assign({ drained: inTime }, p);
+  }
+  // A new family opened before its pointer was answered: settle the marker once it is.
+  function settleLate(user, p) {
+    if (!sameAccount(user)) return;
+    db.collection('users').doc(user.uid).get({ source: 'cache' }).then(function (s) {
+      if (sameAccount(user)) settlePending(user, Object.assign({}, p, { drained: true }), (s.exists && s.data().householdId) || null);
+    }).catch(function (e) { console.warn('pending pointer', e && e.code); });
   }
   // The marker after boot has read her pointer (curHid, or null for none).
   function settlePending(user, p, curHid) {
@@ -3388,19 +3412,31 @@
      leave her in the family with nothing on this phone pointing at it. "Try again" just looks again.
      Call the returned function once the join and her pointer have landed, or the join has failed. */
   var JOIN_WAIT_MS = 8000;
+  /* Her words for the wait. Offline, the boot's own card. Online, nothing is wrong with her connection: what she
+     saved on this phone is still going up, and the family opens once it has (DESIGN.md A7: never tell someone who
+     is online that she looks offline). */
+  function joinWaitCard() {
+    if (navigator.onLine === false) return { title: 'We can’t reach your Cubby', body: 'You look offline. Anything already saved on this phone is still here, safe. Try again once you have a connection.', action: 'void 0' };
+    return { title: 'Still sending what you saved', body: 'Cubby is still sending what you saved on this phone. It’ll open as soon as that’s done.', action: 'void 0' };
+  }
   function watchJoinWait() {
     var settled = false, timer = null;
     function arm() {
       timer = setTimeout(function () {
         timer = null;
         if (settled || !statusUp()) return; // something else owns the screen
-        if (!showConnTrouble({
-          title: 'We can’t reach your Cubby',
-          body: 'You look offline. Anything already saved on this phone is still here, safe. Try again once you have a connection.',
-          action: 'void 0'
-        })) return;
+        if (!showConnTrouble(joinWaitCard())) return;
         var again = document.querySelector('#llAuthOv .es-cta');
         if (again) again.onclick = function () { if (!settled) { showStatus('Setting things up…'); arm(); } };
+        /* A way out that is not waiting (T94): a write the SDK keeps retrying could hold this card for good. Her
+           queue stays on this phone (Firestore keeps one per account) and is sent the next time she signs in here. */
+        var card = document.querySelector('#llAuthOv .conn-card');
+        if (card && !card.querySelector('.ll-conn-signout')) {
+          var out = document.createElement('button');
+          out.type = 'button'; out.className = 'btn-ghost ll-conn-signout'; out.textContent = 'Sign out';
+          out.onclick = function () { if (window.LL && window.LL.signOut) window.LL.signOut(); };
+          card.appendChild(out);
+        }
       }, JOIN_WAIT_MS);
     }
     arm();
@@ -3538,20 +3574,32 @@
   /* The note clears her pointer, so it proves its premise first. The family refused her; but while her own users
      doc still has a write on its way (a join, a new family, any change to her pointer), a refusal can mean "not
      yet". Then nothing is said or written until that write is answered, and the server is asked once more: only a
-     refusal after that is a removal (showAccessLost). Still a member: the page opens again, since its listener has died. */
+     refusal after that is a removal (showAccessLost). Still a member, or no answer: the page opens again, since its
+     listener has died. */
   var lostPremise = null;
   function confirmAccessLost() {
-    if (accessLostShown || lostPremise) return;
+    if (accessLostShown || lostPremise || deletingAccount) return;   // a deletion owns the screen until it ends
     var u = auth.currentUser, ref = hhRef;
     if (!u || !ref) return showAccessLost();
     lostPremise = db.collection('users').doc(u.uid).get({ source: 'cache' })
       .then(function (s) { return s.metadata.hasPendingWrites; }, function () { return false; })
       .then(function (pending) {
         if (!pending) return showAccessLost();
+        /* Until it is answered, the family that refused her is not shown and the widget forgets it: anything
+           logged into it would be refused, and the glass would keep a baby she may have lost. Her pointer and the
+           note wait. If she is in the family after all, the reload boots it again and the widget exports it. */
+        try { if (typeof window.widgetWipe === 'function') window.widgetWipe('accessLost'); } catch (e) {}
+        premiseCover = true;
+        showStatus('Checking your Cubby…');
+        var done = watchJoinWait();
         return pointerSettled(u).then(function () {
-          if (!sameAccount(u) || ref !== hhRef || accessLostShown) return;
+          premiseCover = false;
+          done();
+          if (!sameAccount(u) || ref !== hhRef || accessLostShown || deletingAccount) return;
+          // Refused again: she is out. Let in: she is in. No answer at all (offline, a blip): open the page again,
+          // whose boot asks the whole question afresh now that nothing of hers is on its way.
           return ref.get({ source: 'server' }).then(function () { location.reload(); },
-            function (e) { if (e && e.code === 'permission-denied' && ref === hhRef) showAccessLost(); });
+            function (e) { if (e && e.code === 'permission-denied') { if (ref === hhRef) showAccessLost(); } else location.reload(); });
         });
       })
       .catch(function (e) { console.warn('access check', e && e.code); })

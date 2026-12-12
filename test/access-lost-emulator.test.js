@@ -198,6 +198,20 @@ async function until(fn, ms) {
     if (!made.localId) throw new Error('could not make the emulator account: ' + JSON.stringify(made).slice(0, 200));
     return made.localId;
   };
+  /* The native widget, stood in for on the web: each clear and write is kept in sessionStorage, so a reload keeps the
+     record. Installed for every later document and into the one already open. */
+  const WIDGET_STUB = () => {
+    const BIN = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'activity', 'measure', 'milestone'] };
+    const log = (x) => { try { const a = JSON.parse(sessionStorage.getItem('__wz') || '[]'); a.push(x); sessionStorage.setItem('__wz', JSON.stringify(a)); } catch (e) {} };
+    const W = { versions: () => Promise.resolve(BIN), hasWidgets: () => Promise.resolve(false),
+      setSnapshot: (j) => { let st = ''; try { st = JSON.parse(j).state; } catch (e) {} log({ op: 'set', state: st }); return Promise.resolve(null); },
+      clear: () => { log({ op: 'clear' }); return Promise.resolve(false); } };
+    Object.defineProperty(window, '__cubbyWidgetBinary', { configurable: true, get: () => BIN, set: () => {} });
+    Object.defineProperty(window, 'cubbyWidget', { configurable: true, get: () => W, set: () => {} });
+  };
+  const stubWidget = async (page) => { await page.evaluateOnNewDocument(WIDGET_STUB); await page.evaluate(WIDGET_STUB); };
+  const widgetLog = (page) => page.evaluate(() => { try { return JSON.parse(sessionStorage.getItem('__wz') || '[]'); } catch (e) { return []; } });
+  const coveredUp = (page) => page.evaluate(() => !!document.querySelector('#llAuthOv.ll-booting'));
   const signIn = (page, email) => page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW);
   const hidOf = async (uid) => ((await adminGet('users/' + uid)) || {}).householdId || null;
   const booted = async (page, uid, hid, ms) => {
@@ -477,6 +491,7 @@ async function until(fn, ms) {
     const h = { on: false, held: [] };
     await F.page.setRequestInterception(true);
     F.page.on('request', (r) => { if (h.on && /\/Write\/channel/.test(r.url())) h.held.push(r); else r.continue().catch(() => {}); });
+    await stubWidget(F.page);
     await signIn(F.page, 'cara@accesslost.test');
     ok('R8: Cara boots into Olga\'s family', await booted(F.page, caraUid, hid));
     await sleep(1500);
@@ -492,12 +507,67 @@ async function until(fn, ms) {
     await sleep(6000);
     ok('R8 while her own write is unanswered, the refusal says nothing yet', !(await noteUp(F.page)), await noteUp(F.page));
     ok('R8 and her pointer is untouched', (await hidOf(caraUid)) === hid, await hidOf(caraUid));
+    ok('R8 but the family that refused her is covered while it waits (T94)', await coveredUp(F.page), await F.page.evaluate(() => { const o = document.getElementById('llAuthOv'); return o ? o.className : null; }));
+    ok('R8 and the widget has forgotten it (T94)', (await widgetLog(F.page)).some((x) => x.op === 'clear'), await widgetLog(F.page));
     h.on = false; h.held.splice(0).forEach((r) => r.continue().catch(() => {}));
     const n = await until(() => noteUp(F.page), 30000);
     ok('R8 once it is answered, the true removal still brings the note up', !!n && /no longer in this family/.test(n), { n });
     const ptr = await until(async () => { const u = await adminGet('users/' + caraUid); return u && !u.householdId ? u : null; }, 15000);
     ok('R8 and her users doc lets go of the family', !!ptr, await adminGet('users/' + caraUid));
     ok('R8 nothing thrown', F.errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, F.errs.slice(0, 4));
+  }
+
+  console.log('R9. Her new family opens from the phone while it is on its way, and is refused (T94)');
+  /* Dana starts a family and her writes never leave the phone; she opens the app again with them held. After
+     BORN_WAIT_MS her family opens from the phone. The server refuses it (a household under that id is not hers,
+     staged): while her pointer is on its way that proves nothing, so the family is covered and the widget forgets
+     it, but no note comes up and her pointer is not written. The stranger's household goes, her writes land: the
+     family was hers after all, so the page opens again on it, live, and the widget carries it again. */
+  if (SDK_DIR) console.log('    (R9 skipped: it holds requests itself, and SDK_DIR already intercepts them)');
+  else {
+    const danaUid = await makeAccount('dana@accesslost.test');
+    const D = await openPhone('dana-r9');
+    const h = { on: true, held: [] };
+    const holdOn = async (page) => {
+      await page.setRequestInterception(true);
+      page.on('request', (r) => { if (h.on && /\/Write\/channel/.test(r.url())) h.held.push(r); else r.continue().catch(() => {}); });
+    };
+    await holdOn(D.page);
+    await signIn(D.page, 'dana@accesslost.test');
+    const made = await until(() => D.page.evaluate((u) => { try { const m = JSON.parse(localStorage.getItem('cubby-pending:' + u) || 'null'); return m && m.kind === 'born' && m.hid ? m : null; } catch (e) { return null; } }, danaUid), 20000);
+    ok('(R9: Dana\'s new family is on her phone, its writes held)', !!made && h.held.length > 0 && !(await hidOf(danaUid)), { made, held: h.held.length });
+    const ctx = D.page.browserContext();
+    await D.page.close();
+    const foreign = await adminPatch('households/' + made.hid, { ownerId: 'someoneElse', members: { someoneElse: 'owner' } });
+    const page = await ctx.newPage();
+    const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+    await page.evaluateOnNewDocument(() => { setInterval(() => { if (document.getElementById('ll-access-lost')) window.__sawLost = true; }, 30); });
+    await stubWidget(page); await holdOn(page);
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    const t0 = Date.now();
+    await page.goto(appUrl(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    const opened = await until(() => page.evaluate((hh) => !!(window.LL && LL.hhBooted) && LL.householdId === hh, made.hid), 12000);
+    ok('(R9: a household not hers is under that id on the server)', !!foreign, foreign);
+    ok('R9 her new family opens from the phone while its writes wait', !!opened, { took: Date.now() - t0 });
+    const covered = await until(() => coveredUp(page), 15000);
+    await sleep(2500);
+    const sawLost = () => page.evaluate(() => !!window.__sawLost);
+    ok('R9 refused while her pointer is on its way: the family is covered', !!covered);
+    ok('R9 and the widget forgets it', (await widgetLog(page)).some((x) => x.op === 'clear'), await widgetLog(page));
+    ok('R9 but no note while her pointer is on its way', !(await sawLost()));
+    ok('R9 and her pointer is not written', (await hidOf(danaUid)) === null, await adminGet('users/' + danaUid));
+    const gone = await fetch(FS_DOCS + 'households/' + made.hid, { method: 'DELETE', headers: ADMIN });
+    ok('(R9: the stranger\'s household goes, and her writes are let through)', gone.status === 200, gone.status);
+    h.on = false; h.held.splice(0).forEach((r) => r.continue().catch(() => {}));
+    const landed = await until(async () => (await hidOf(danaUid)) === made.hid, 30000);
+    const live = await until(() => page.evaluate((hh) => !!(window.LL && LL.hhBooted && LL.live) && LL.householdId === hh && !document.getElementById('llAuthOv'), made.hid), 30000);
+    await sleep(2500);
+    const wz = await widgetLog(page), lastClear = wz.map((x) => x.op).lastIndexOf('clear');
+    ok('R9 it was hers after all: her pointer lands', !!landed, await adminGet('users/' + danaUid));
+    ok('R9 and her family is open again, live', !!live, await page.evaluate(() => window.LL && { hid: LL.householdId, live: LL.live }));
+    ok('R9 and the widget carries it again', lastClear >= 0 && wz.slice(lastClear + 1).some((x) => x.op === 'set' && x.state && x.state !== 'signedOut'), wz);
+    ok('R9 she was never told she is no longer in it', !(await sawLost()));
+    ok('R9 nothing thrown', errs.filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, errs.slice(0, 4));
   }
 
   /* ================================================================================================ */

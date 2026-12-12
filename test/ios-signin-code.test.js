@@ -882,9 +882,14 @@ const sentAt = {};                         // when the stood-in sender answered 
     const b = await ctx.newPage(); await asInstalledIPhone(b);
     const perrsB = []; b.on('pageerror', (e) => perrsB.push(e.message));
     const lostB = await watchLost(b);
+    const t0 = Date.now();
     await b.goto(URL_, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await sleep(17000);
-    ok('two tabs: while her pointer is on its way, the second tab opens nothing from it', !(await b.evaluate(() => !!(window.LL && LL.hhBooted))) && !lostB.seen, { booted: await b.evaluate(() => window.LL && LL.hhBooted), lost: lostB.seen });
+    /* T94: a new family is all on this phone, so after BORN_WAIT_MS the second tab opens it from the phone rather
+       than wait for the first tab's writes; any refusal of it would go through the premise check. */
+    const early = await waitFor(() => b.evaluate((h) => !!(window.LL && LL.hhBooted) && LL.householdId === h, marker.hid), { timeout: 10000 });
+    ok('two tabs: while its pointer is on its way, the second tab opens her new family from the phone', early.ok, { took: Date.now() - t0, hid: await b.evaluate(() => window.LL && LL.householdId) });
+    await sleep(8000);
+    ok('two tabs: and does not tell her she is no longer in it', !lostB.seen);
     await p.setOfflineMode(false);
     const landed = await waitFor(() => hidOf(uid), { timeout: NET });
     const opened = await waitFor(() => b.evaluate((h) => !!(window.LL && LL.hhBooted) && LL.householdId === h, marker.hid), { timeout: NET });
@@ -899,8 +904,14 @@ const sentAt = {};                         // when the stood-in sender answered 
      writes are held for longer than round 4 waited (15 s) while her reads are answered. Opening the family from
      the phone then let the server's refusal of a family it did not have yet read as her removal, and that
      cleared her pointer behind the batch. Boot waits for her pointer instead, however long. */
-  const slowCase = async (uid, tag, start) => {
+  const slowCase = async (uid, tag, start, early) => {
+    const t0 = Date.now();
     const { ctx, marker, p2, perrs2, lost, hold } = await start();
+    if (early) {
+      // T94: a new family is all on this phone: after BORN_WAIT_MS it opens from the phone, writes still held.
+      const e = await waitFor(() => p2.evaluate((h) => !!(window.LL && LL.hhBooted) && LL.householdId === h, marker && marker.hid), { timeout: 10000 });
+      ok(tag + ': her family opens from the phone while her writes wait', e.ok, { took: Date.now() - t0, hid: await p2.evaluate(() => window.LL && LL.householdId) });
+    }
     await sleep(17000);
     ok(tag + ': (staged) her family is on its way and nothing of it is on the server', !!(marker && !marker.acked) && (await hidOf(uid)) === null && hold.held.length > 0, { marker, hid: await hidOf(uid), held: hold.held.length });
     ok(tag + ': while her writes wait, she is never told she is no longer in it', !lost.seen);
@@ -926,7 +937,7 @@ const sentAt = {};                         // when the stood-in sender answered 
     const lost = await watchLost(p2), hold = await holdWrites(p2);
     await p2.goto(URL_, { waitUntil: 'domcontentloaded', timeout: 45000 });
     return { ctx, marker, p2, perrs2, lost, hold };
-  });
+  }, true);
   /* (c) The same, without closing: "Start a new Cubby" with her writes held for longer than 15 s. */
   await slowCase('IOSNEWSLOWIN', 'slow writes, never closed', async () => {
     let lost, hold;

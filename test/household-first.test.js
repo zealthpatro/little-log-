@@ -118,14 +118,14 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     c = await run({ kind: 'born', hid: 'H1', acked: true }, 'H2', Promise.reject({ code: 'unavailable' }));
     ok('offline, that read fails and the marker stays for next time', JSON.stringify(c.landed) === '["H1"]' && !c.cleared.length, c);
   }
-  console.log('1d. boot waits for her pointer, never for the whole queue, and never gives up on it (T92 rounds 4, 5)');
+  console.log('1d. boot waits for her pointer, never for the whole queue (T92 rounds 4, 5; T94)');
   {
     const DP = lift(STORE, 'drainPending');
     const run = (marker) => {
-      const c = { card: 0, global: 0, done: 0 }, ptr = held();
-      const cx = { console: { warn() {} }, Object, Promise, setTimeout, clearTimeout,
+      const c = { card: 0, global: 0, done: 0, late: 0 }, ptr = held();
+      const cx = { console: { warn() {} }, Object, Promise, setTimeout, clearTimeout, BORN_WAIT_MS: 60,
         readPending: () => marker, watchJoinWait() { c.card++; return () => { c.done++; }; }, pointerSettled: () => ptr,
-        db: { waitForPendingWrites() { c.global++; return new Promise(() => {}); } } };
+        settleLate() { c.late++; }, db: { waitForPendingWrites() { c.global++; return new Promise(() => {}); } } };
       vm.createContext(cx); vm.runInContext(DP || '', cx);
       return { c, ptr, go: () => (DP ? cx.drainPending(USER) : Promise.resolve('missing')) };
     };
@@ -135,35 +135,61 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     R = run({ kind: 'join', hid: 'H1' });
     const r = R.go();
     v = await within(r, 400);
-    ok('a pointer on its way is waited for, with no time limit', v === null && R.c.card === 1, { v, c: R.c });
+    ok('a join on its way is waited for, with no time limit (nothing of that family is on the phone)', v === null && R.c.card === 1, { v, c: R.c });
     ok('the whole queue is never waited on', R.c.global === 0, R.c);
     R.ptr.open(); v = await within(r, 50);
     ok('once it is answered, boot goes on and the marker counts as settled', !!v && v.v && v.v.drained === true && R.c.done === 1, { v, c: R.c });
+    R = run({ kind: 'born', hid: 'H1' });
+    v = await within(R.go(), 300);
+    ok('a new family on its way opens from the phone after BORN_WAIT_MS (it is all on this phone)', !!v && v.v && v.v.drained === false && R.c.done === 1, { v, c: R.c });
+    R.ptr.open(); await settle();
+    ok('and is settled once its pointer is answered', R.c.late === 1, R.c);
+    R = run({ kind: 'born', hid: 'H1' });
+    const r2 = R.go(); R.ptr.open(); v = await within(r2, 40);
+    ok('a new family whose pointer is answered in time is settled by the boot itself', !!v && v.v && v.v.drained === true && R.c.late === 0, { v, c: R.c });
   }
-  console.log('1e. the note that clears her pointer proves its premise first (T92 round 5)');
+  console.log('1e. the note that clears her pointer proves its premise first (T92 round 5; T94)');
   {
     const SAL = lift(STORE, 'confirmAccessLost');
     const run = (o) => {
-      const c = { now: 0, reload: 0, serverGets: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
-      const cx = { console: { warn() {} }, Promise, accessLostShown: false, lostPremise: null, hhRef: ref,
+      const c = { now: 0, reload: 0, serverGets: 0, wipes: [], status: [], card: 0, done: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
+      const cx = { console: { warn() {} }, Promise, accessLostShown: false, lostPremise: null, hhRef: ref, deletingAccount: !!o.deleting, premiseCover: false,
         auth: { currentUser: { uid: 'olive' } }, sameAccount: () => true, pointerSettled: () => ptr,
         showAccessLost() { c.now++; }, location: { reload() { c.reload++; } },
+        window: { widgetWipe(r) { c.wipes.push(r); } }, showStatus(m) { c.status.push(m); },
+        watchJoinWait() { c.card++; return () => { c.done++; }; },
         db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve({ metadata: { hasPendingWrites: o.pending } }) }) }) } };
       vm.createContext(cx); vm.runInContext(SAL || '', cx);
       if (SAL) cx.confirmAccessLost();
-      return { c, ptr };
+      return { c, ptr, cx };
     };
     let R = run({ pending: false });
     await settle();
-    ok('with nothing of hers on its way, a refusal is a removal', R.c.now === 1, R.c);
+    ok('with nothing of hers on its way, a refusal is a removal', R.c.now === 1 && !R.c.wipes.length, R.c);
     R = run({ pending: true, server: () => Promise.reject({ code: 'permission-denied' }) });
     await settle();
-    ok('with her own write on its way, nothing is said or written yet', R.c.now === 0 && R.c.serverGets === 0, R.c);
+    ok('with her own write on its way, nothing is said and her pointer is not written yet', R.c.now === 0 && R.c.serverGets === 0, R.c);
+    ok('but the family is covered at once ("Checking your Cubby…"), with the card if it takes long', R.c.status[0] === 'Checking your Cubby…' && R.c.card === 1, R.c);
+    ok('and the widget forgets it at once', JSON.stringify(R.c.wipes) === '["accessLost"]', R.c.wipes);
+    ok('and the cover holds against a boot finishing underneath (hideOverlay waits)', R.cx.premiseCover === true, R.cx.premiseCover);
     R.ptr.open(); await settle();
-    ok('once it is answered and the server still refuses her, she is told', R.c.now === 1 && R.c.serverGets === 1, R.c);
+    ok('once it is answered and the server still refuses her, she is told', R.c.now === 1 && R.c.serverGets === 1 && R.c.done === 1, R.c);
+    ok('and the cover is released first, so the note can show', R.cx.premiseCover === false, R.cx.premiseCover);
+    {
+      const HO = lift(STORE, 'hideOverlay');
+      const hid = (cover) => { let removed = 0; const cx = { premiseCover: cover, _statusRot: null, clearInterval() {}, window: {},
+        document: { getElementById: () => ({ remove() { removed++; } }) } }; vm.createContext(cx); vm.runInContext(HO || '', cx); if (HO) cx.hideOverlay(); return removed; };
+      ok('hideOverlay leaves the cover while the premise waits, and takes it down otherwise', hid(true) === 0 && hid(false) === 1, { held: hid(true), free: hid(false) });
+    }
     R = run({ pending: true, server: () => Promise.resolve({}) });
     R.ptr.open(); await settle();
-    ok('and if the server lets her in after all, the page opens again instead', R.c.now === 0 && R.c.reload === 1, R.c);
+    ok('if the server lets her in after all, the page opens again instead (and exports her family again)', R.c.now === 0 && R.c.reload === 1, R.c);
+    R = run({ pending: true, server: () => Promise.reject({ code: 'unavailable' }) });
+    R.ptr.open(); await settle();
+    ok('and if the server gives no answer, the page opens again too, never left on a dead family', R.c.now === 0 && R.c.reload === 1, R.c);
+    R = run({ pending: true, deleting: true, server: () => Promise.resolve({}) });
+    R.ptr.open(); await settle();
+    ok('an account deletion owns the screen: no cover, no wipe here, no reload', R.c.reload === 0 && !R.c.status.length && !R.c.wipes.length, R.c);
   }
   {
     // Every refusal goes through the premise check: the note itself is put up only from inside confirmAccessLost.
