@@ -550,6 +550,8 @@ const LIVE_GATES = [
    why they live in test/ and still belong here. loss-archive starts what it needs itself, on the
    free ports the loop below hands it (it used to bind 8181 and 8080, and 8080 is usually taken). */
 const EMU_GATES = [
+  // The env every gate below runs in: a quiet Firebase CLI, and its debug-log tail on a catch-all death. Here because it needs firebase-tools.
+  { name: 'emu-cli-env',  self: ['node', 'test/emu-cli-env.test.js'] },
   { name: 'rules',        emu: 'node rules-test.js' },
   { name: 'invite-link',  emu: 'node invite-link.test.js' },
   { name: 'push-query',   emu: 'node push-query.test.js' },
@@ -663,11 +665,12 @@ async function portIsFree(port) {
   for (const h of PORT_HOSTS) if (!(await portFreeOn(port, h))) return false;
   return true;
 }
+/* One env for every emulator gate: its ports, Java on PATH, a quiet Firebase CLI (no update check, no usage pings) and,
+   when the CLI dies with its catch-all, the tail of its debug log in the gate's output (tools/emu_env.js, 28 Nov). */
 function emuEnv(ports) {
-  const env = Object.assign({}, process.env);
-  Object.keys(ports).forEach((k) => { env[k] = String(ports[k]); });
-  if (process.env.JAVA_HOME) env.PATH = path.join(process.env.JAVA_HOME, 'bin') + path.delimiter + (process.env.PATH || '');
-  return env;
+  // Required here, not at the top: self-tests copy gates.js into trees without this module and never reach an emulator gate.
+  const { emuEnv: emuEnvFor } = require('./emu_env');
+  return emuEnvFor(ports, process.env);
 }
 function emuConfig(ports) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-emu-'));
