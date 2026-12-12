@@ -168,6 +168,18 @@
      "loading" (or "once you're back online") in place of every health input, so nothing is ever held.
      test/mhealth-read-first-emulator.test.js holds that answer back and checks all of it. */
   var matLoaded = false;
+  /* WITH NO PREGNANCY ON THIS PHONE, NOTHING CAN START ONE BEFORE THE SERVER HAS SAID WHAT SHE HAS. A family
+     keeps nothing of hers on the phone, so a new phone, a reinstall or a slow first read holds no pregnancy
+     until her journey's answer comes: "none" and "not yet" look the same. A pregnancy started meanwhile was
+     written over her last one, and her health's answer then folded the last one's weights, readings,
+     conditions and care team into it. So her own health is listened to whether or not a pregnancy is here
+     (ensureMaternalListeners), and LL.matReady waits for both answers: pregAnsweredFor is the family whose
+     server answered her own journey listen, even to say she has none. */
+  var pregAnsweredFor = null;
+  /* Her health as the server showed it while this phone held no pregnancy, kept aside whole. It goes into her
+     pregnancy only when that pregnancy then arrives from the server; one she starts here takes none of it
+     (it is the last one's, or what a phone offline through a close wrote later). */
+  var matBare = null;
 
   /* ---------- pregnancy JOURNEY (owner-owned, Privacy Max, Item 7) ----------
      The journey (stage, dueDate, lmp, week, appts, kicks, contractions, birthPlan, bag,
@@ -1399,7 +1411,7 @@
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
-    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false;
+    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null;
     pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
@@ -2271,14 +2283,17 @@
     var own = {};
     MAT_CATS[cat].forEach(function (k) { if (data[k] !== undefined) own[k] = data[k]; });
     knownMat[cat] = stableStringify([own, matShared[cat]]); // don't immediately re-write what we just received
-    if (!state.pregnancy) state.pregnancy = {};
-    Object.keys(own).forEach(function (k) { state.pregnancy[k] = own[k]; });
+    // No pregnancy here: aside, never a pregnancy made of her health alone (see matBare).
+    var into = state.pregnancy || (matBare = matBare || {});
+    Object.keys(own).forEach(function (k) { into[k] = own[k]; });
   }
   // Listen to the owner's category docs we're permitted to read (own collection, or specific shared docs).
   function ensureMaternalListeners(uidNow) {
     var p = state.pregnancy;
     var owner = p && p.ownerUid;
-    if (!owner || owner === 'local') return;     // no real owner yet
+    if (owner === 'local') return;               // a record kept on this phone, not yet anyone's in the family
+    if (!owner) owner = uidNow;                  // none here, or none owned yet: her own (see pregAnsweredFor)
+    if (!owner || !hhRef) return;
     if (owner === matOwner) return;              // already listening for this owner
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub = []; matShared = {}; knownMat = {}; matLoaded = false;
@@ -2293,6 +2308,7 @@
         var first = !matLoaded && !(snap.metadata && snap.metadata.fromCache);
         if (!first && !snap.docChanges().length) return; // only metadata changed (a write of ours settling): nothing new to fold
         applyingRemote = true;
+        matBare = state.pregnancy ? null : {}; // rebuilt whole from each answer while no pregnancy is here
         snap.forEach(function (doc) { applyMatDoc(doc.id, doc.data()); });
         applyingRemote = false;
         if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; }
@@ -2366,6 +2382,7 @@
     if (!d) return;
     pregShared = d.sharedWith || [];
     var data = ing().blob(d.data || {}); // a partner writes data.precon here, so it is ingested like the blob
+    var had = !!state.pregnancy;
     var p = state.pregnancy || {};
     if (p.id && data.id && p.id !== data.id) { p = {}; knownPrecon = null; } // a different pregnancy -> drop stale fields
 
@@ -2393,6 +2410,9 @@
     else { try { knownPrecon = stableStringify(data.precon || []); } catch (e) {} }
     p.ownerUid = owner; // routing meta lives on the doc, not in data
     state.pregnancy = p;
+    // Her pregnancy has come onto a phone that held none, after her health's answer: that answer is its health.
+    if (matBare && !had && owner === matOwner) Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });
+    matBare = null;
 
     // Adopt the server signature ONLY when nothing local is waiting to go out. Doing it
     // unconditionally is what cancelled the write.
@@ -2403,9 +2423,11 @@
   function clearPregJourneyState() {
     state.pregnancy = null;
     preconDenied = false; knownPrecon = null; // a refusal belongs to one journey; the next one starts unjudged
-    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false;
+    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null;
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} }); matUnsub = [];
     ensureOtherPregPhotoListener(null); // and stop rendering byte we may no longer see
+    // No pregnancy here now: her own record again, so the next one she starts knows what it holds.
+    if (hhRef && auth.currentUser) ensureMaternalListeners(auth.currentUser.uid);
   }
 
   /* ---------- pregnancy photo BYTES (owner-gated subcollection) ---------- */
@@ -2498,6 +2520,12 @@
     pregUnsub = []; pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null;
     if (!hhRef || !uidNow) return;
     var base = hhRef.collection('pregnancy');
+    /* The server's answer to her own journey listen, even one saying she has none (pregAnsweredFor). Its own
+       listener, asking for metadata, so the journey's listener below keeps the snapshots it always had. */
+    var answeredRef = hhRef;
+    pregUnsub.push(base.doc(uidNow).onSnapshot({ includeMetadataChanges: true }, function (doc) {
+      if (!(doc.metadata && doc.metadata.fromCache)) pregAnsweredFor = answeredRef;
+    }, function () { /* not readable yet: no answer */ }));
     // The owner (or whoever holds her own doc) reads her own journey.
     pregUnsub.push(base.doc(uidNow).onSnapshot(function (doc) {
       applyingRemote = true;
@@ -4304,8 +4332,9 @@
      decide those). */
   window.LL.matReady = function () {
     var u = auth.currentUser, p = state.pregnancy;
-    if (!u || !p || !hhRef) return true;
-    if (!p.ownerUid || p.ownerUid === 'local' || p.ownerUid !== u.uid) return true;
+    if (!u || !hhRef) return true;
+    if (p && p.ownerUid && p.ownerUid !== u.uid) return true; // kept on this phone ('local'), or her partner's
+    if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor
     return matLoaded && matOwner === u.uid;
   };
   window.LL.matCanRead = function (cat) {

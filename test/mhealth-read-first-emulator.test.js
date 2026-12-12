@@ -44,17 +44,32 @@
  *      memories. It waits, and the server still holds her mood notes (7.1). Once her record is in, closing it
  *      keeps them, on her phone and on the server (7.2). Before the answer the close archived none of them,
  *      then deleted them.
+ *   8  A NEW PHONE THAT HAS NOT HEARD YET: a family keeps nothing of hers on the phone, so a reinstall or a slow
+ *      first read holds no pregnancy until her journey's answer comes. With it held, starting one waits (8.1).
+ *      Once the server has answered, the one she starts is only that one on her phone (8.2) and on the server
+ *      (8.3), and the one that ended in a birth is kept with its record (8.4). With no pregnancy on the server
+ *      and her health left behind by a phone offline through a close, she can start one once the server has
+ *      answered (8.5), and it takes none of what was left (8.6).
+ *   9  EACH DOOR AND EACH ACT ALONE, her read slow: the expecting, trying and close sheets wait (9.1 to 9.3), and
+ *      so do Save, Start and Keep on a sheet already open (9.4 to 9.6).
+ *   6.0 is the companion to 6.2 and 6.3, which can only report an absence: the same check finds the last
+ *   pregnancy's whole health on her phone and on the server.
  *
  * MUTANTS, every run: M1 the sync guard taken out (1.1 red), M2 the sharing guard taken out (1.2 red), M3 the
  * read counted as answered on the cached copy (3.1 red), M4 the inputs never waiting (1.3 and 4.1 red), M5 no
  * listening again (5.1 red), M6 any "not there" taking her journey away, even on the echo of her own first
  * write (0.1 red), M7 starting or closing a pregnancy never waiting for her record (6.1 and 7.1 red; index.html).
+ * M8 to M13 take out one door's or one act's wait at a time: the expecting, trying and close sheets, then Save,
+ * Start and Keep (9.1 to 9.6 red; index.html). M14 a phone holding no pregnancy not waiting for her journey's
+ * answer (8.1 red), M15 her health not listened to while no pregnancy is here (8.5 red), M16 that answer not
+ * folded into the pregnancy that arrives after it (8.4 red).
  * Each must go red, or this test could not see the bug it is for.
  *
  *   node test/mhealth-read-first-emulator.test.js           (tools/gates.js: `mhealth-read-first-emu`)
  *   STORE_FROM=/path/to/store-firebase.js node test/mhealth-read-first-emulator.test.js
  *     (grade another version; the mutants are skipped. main before the guard goes red at 1.1; the held design
- *     of f0f897dd at 1.3, 4.1 and 4.2, where its relaunch emptied her lists on the server)
+ *     of f0f897dd at 1.3, 4.1 and 4.2, where its relaunch emptied her lists on the server; d3fd06dc, before a
+ *     phone with no pregnancy waited, at 8.1, 8.2, 8.3, 8.4 and 8.6)
  *   INDEX_FROM=/path/to/index.html node test/mhealth-read-first-emulator.test.js
  *     (the same for the page; ece134e2, before the start and the close waited, goes red at 6.1, 6.2, 6.3, 7.1
  *     and 7.2)
@@ -230,6 +245,31 @@ const FAULTS = `(() => {
     b.click();
     return state.pregnancy ? 'refused: ' + said() : 'closed';
   };
+  /* Each door that replaces or ends her pregnancy, and each act behind one, alone, so a guard taken out of any
+     one of them shows. A door "waits" when its sheet did not open; an act, when her pregnancy is as it was. */
+  const quiet = () => { const t = document.getElementById('toast'); if (t) t.textContent = ''; };
+  const held = () => JSON.stringify(state.pregnancy ? [state.pregnancy.id, state.pregnancy.createdAt, state.pregnancy.stage] : null);
+  window.__door = (which) => {
+    fresh(); quiet();
+    if (which === 'expecting') { openStartPregnancy(); return document.getElementById('pgDate') ? 'opened' : 'waits: ' + said(); }
+    if (which === 'trying') { openPlanningSetup(); return html().indexOf('savePlanning()') >= 0 ? 'opened' : 'waits: ' + said(); }
+    if (which === 'close') { confirmEndPregnancy(); return document.querySelector('#sheet button[onclick^="endPregnancy("]') ? 'opened' : 'waits: ' + said(); }
+    return 'no such door';
+  };
+  window.__act = (which, due) => {
+    const was = held();
+    fresh(); quiet();
+    try {
+      if (which === 'expecting') { // as if the expecting sheet were already open, a date picked
+        pregDraft = { mode: 'due', date: '', weeks: '', days: 0, country: detectCountry() };
+        document.getElementById('sheet').innerHTML = '<input id="pgDate" value="' + due + '">';
+        savePregnancy();
+      } else if (which === 'trying') savePlanning();
+      else if (which === 'close') endPregnancy(true);
+      else return 'no such act';
+    } catch (e) { return 'threw: ' + e.message; }
+    return held() === was ? 'waits: ' + said() : 'went ahead';
+  };
   let done = false;
   const tick = setInterval(() => {
     const F = window.firebase && window.firebase.firestore;
@@ -246,16 +286,31 @@ const FAULTS = `(() => {
     const dSnap = F.DocumentReference.prototype.onSnapshot;
     F.DocumentReference.prototype.onSnapshot = function () {
       const args = Array.prototype.slice.call(arguments), i = args.findIndex((a) => typeof a === 'function');
-      if (isJourney(this) && i >= 0) { const cb = args[i]; cbs[this.path] = cb; args[i] = function (doc) {
-        const m = (doc && doc.metadata) || {};
-        if (!m.fromCache) window.__journeyAnswered = true; // the server has answered her journey listen at least once
-        if (doc && doc.exists && !m.hasPendingWrites) window.__journeyBack = true;
-        const r = cb.apply(this, arguments);
-        if (window.__goneOnEcho && doc && doc.exists && m.hasPendingWrites && !window.__journeyBack) {
-          window.__goneOnEcho = false; cb(GONE); window.__goneAfter = !!state.pregnancy;
-        }
-        return r;
-      }; }
+      if (isJourney(this) && i >= 0) { const cb = args[i];
+        /* The store also listens to her journey doc for metadata alone, to know when the server has answered
+           (pregAnsweredFor). Only the journey's own listener is staged and graded here: a "not there" handed
+           to that one instead went nowhere, and section 0 passed without being run (caught by M6). That
+           listener only waits, like the rest, while answers are held. */
+        const metaOnly = args.some((a) => a && typeof a === 'object' && a.includeMetadataChanges);
+        if (!metaOnly) cbs[this.path] = cb;
+        const deliver = metaOnly ? function () { return cb.apply(this, arguments); } : function (doc) {
+          const m = (doc && doc.metadata) || {};
+          if (!m.fromCache) window.__journeyAnswered = true; // the server has answered her journey listen at least once
+          if (doc && doc.exists && !m.hasPendingWrites) window.__journeyBack = true;
+          const r = cb.apply(this, arguments);
+          if (window.__goneOnEcho && doc && doc.exists && m.hasPendingWrites && !window.__journeyBack) {
+            window.__goneOnEcho = false; cb(GONE); window.__goneAfter = !!state.pregnancy;
+          }
+          return r;
+        };
+        /* window.__holdJourney: the server's answer to a journey listen, and everything after it, waits until the
+           test releases it (a slow first read on a new phone). What the phone's cache says first still comes. */
+        args[i] = function (doc) {
+          const q = (window.__heldJourney = window.__heldJourney || []), self = this, a = arguments;
+          if (window.__holdJourney && (!(doc && doc.metadata && doc.metadata.fromCache) || q.length)) { q.push(() => deliver.apply(self, a)); return; }
+          return deliver.apply(self, a);
+        };
+      }
       return dSnap.apply(this, args);
     };
     const qSnap = F.Query.prototype.onSnapshot;
@@ -272,7 +327,8 @@ const FAULTS = `(() => {
         if (i >= 0) { const cb = args[i]; args[i] = function (snap) {
           const q = (window.__heldMat = window.__heldMat || []);
           const fromServer = !(snap && snap.metadata && snap.metadata.fromCache);
-          if (window.__holdMat === true || (window.__holdMat === 'server' && (fromServer || q.length))) { q.push(() => cb(snap)); return; }
+          if (window.__holdMat === true || (window.__holdMat === 'server' && (fromServer || q.length))) { q.push(() => { if (fromServer) window.__matAnswered = true; cb(snap); }); return; }
+          if (fromServer) window.__matAnswered = true; // the server's answer to her health read has reached the app
           cb(snap);
         }; }
       }
@@ -337,6 +393,7 @@ const FAULTS = `(() => {
     await page.evaluateOnNewDocument(FAULTS);
     if (net) await page.evaluateOnNewDocument(() => { window.__netDown = true; });
     if (opts.hold) await page.evaluateOnNewDocument((h) => { window.__holdMat = h; }, opts.hold);
+    if (opts.holdJourney) await page.evaluateOnNewDocument(() => { window.__holdJourney = true; });
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
     await page.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword && window.__faultsReady), { timeout: 20000 });
@@ -451,6 +508,12 @@ const FAULTS = `(() => {
   };
   const release = (P) => P.evaluate(() => { window.__holdMat = false; (window.__heldMat || []).splice(0).forEach((f) => f()); });
   const serverAnswerHeld = (P) => until(() => P.evaluate(() => (window.__heldMat || []).length > 0), 12000);
+  // Everything a precondition depends on, printed when it fails.
+  const phoneState = (P) => P.evaluate(() => {
+    const u = window.LL.auth.currentUser, p = state.pregnancy;
+    return { signedIn: !!u, pregnancy: !!p, hers: !!(p && u && p.ownerUid === u.uid), createdAt: (p && p.createdAt) || null,
+      weights: ((p && p.weights) || []).length, matReady: window.LL.matReady ? window.LL.matReady() : null, held: (window.__heldMat || []).length };
+  });
 
   /* ================================================================================================
      A first sign-in on her second phone, the server's answer to her own read held. */
@@ -611,7 +674,9 @@ const FAULTS = `(() => {
     await F.evaluate(() => { window.__failListenUntil = Date.now() + 6000; });
     await signIn(F, email);
     ok('(her phone boots)', await booted(F));
-    ok('(precondition: its listen to her health was refused)', !!(await until(() => F.evaluate(() => (window.__listenFails || 0) > 0), 10000)));
+    // Her health is listened to from boot, before her pregnancy arrives: wait for both.
+    ok('(precondition: its listen to her health was refused, and her pregnancy is on it)',
+      !!(await until(() => F.evaluate(() => (window.__listenFails || 0) > 0 && !!state.pregnancy), 10000)), await phoneState(F));
     const waiting = await F.evaluate(() => window.__inputs());
     const tried = await F.evaluate((x) => window.__logWeight(x), 60 + (++seq) / 10);
     const ticked = await tickFrom(F);
@@ -660,12 +725,6 @@ const FAULTS = `(() => {
      phone that took her journey from the server holds it with none. When it began, and the birth it ended in,
      are on the doc. */
   const which = (P) => P.evaluate(() => state.pregnancy ? { createdAt: state.pregnancy.createdAt || null, bornBabyId: state.pregnancy.bornBabyId || null } : null);
-  // Everything a precondition below depends on, printed when it fails.
-  const phoneState = (P) => P.evaluate(() => {
-    const u = window.LL.auth.currentUser, p = state.pregnancy;
-    return { signedIn: !!u, pregnancy: !!p, hers: !!(p && u && p.ownerUid === u.uid), createdAt: (p && p.createdAt) || null,
-      weights: ((p && p.weights) || []).length, matReady: window.LL.matReady ? window.LL.matReady() : null, held: (window.__heldMat || []).length };
-  });
 
   const newPregnancy = async (label, who, index) => {
     console.log('\n' + label);
@@ -678,6 +737,10 @@ const FAULTS = `(() => {
     }, SEED, born, began, DAY);
     ok('(her whole record reached the server, and her last pregnancy ended in a birth)', !!(await until(async () => canon(flat(await rec())) === canon(SEED), 15000)));
     await sleep(1500); // let the cache settle on disk
+    /* Closed the way an app goes: its page is left first, so Firestore's pagehide hands back the tab lease. A page
+       killed without it left the relaunch waiting on a dead tab, with nothing to show (3 of 5 runs under
+       interception, 12 Dec 2026). */
+    await A.goto('about:blank');
     await A.close();
     const B = await openPhone({ ctx, hold: 'server', index });
     // A relaunch: she is still signed in, once the phone has read that back. Signing in again is another boot.
@@ -688,6 +751,10 @@ const FAULTS = `(() => {
     // Every check below reads this phone in this state: without it they would grade something else, so stop.
     if (!ok('(precondition: it shows its cached copy, and the server\'s answer is held)', !!shown && !!held,
       { got: kgs(await onPhone(B)), phone: await phoneState(B) })) { await ctx.close(); return; }
+    // 6.2 and 6.3 can only report an absence: the same check, here, finds every list and her conditions.
+    const phoneHad = carried(await B.evaluate(() => JSON.parse(JSON.stringify(state.pregnancy || {})))), serverHad = carried(flat(await rec()));
+    ok('6.0 the check 6.2 and 6.3 use finds the last pregnancy\'s whole health, on her phone and on the server',
+      phoneHad.length === LISTS.length + 1 && serverHad.length === LISTS.length + 1, { phoneHad, serverHad });
     const due = new Date(T0 + 200 * DAY).toISOString().slice(0, 10);
     const first = await B.evaluate((d) => window.__startExpecting(d), due);
     const still = await which(B);
@@ -750,6 +817,124 @@ const FAULTS = `(() => {
   };
   await closeBeforeLoad('7. a pregnancy closed before the server answers keeps her mood notes', 'maya7@readfirst.test');
 
+  /* ================================================================================================
+     No pregnancy on the phone yet. A family keeps nothing of hers on the phone, so a new phone (a reinstall,
+     the iOS home-screen app's own storage, a slow first read) holds none until her journey's answer comes, and
+     the app boots before it does. On d3fd06dc a pregnancy started then was written over the one she had, and
+     her health's answer folded that one's weights, readings, conditions and care team into it. */
+  const due8 = new Date(T0 + 200 * DAY).toISOString().slice(0, 10);
+  const seedOn = async (A, preg) => {
+    await A.evaluate((seed, p) => { state.pregnancy = Object.assign(p, { ownerUid: window.LL.auth.currentUser.uid }, seed); persist(); }, SEED, preg);
+    const h = await A.evaluate(() => window.LL.householdId), u = await A.evaluate(() => window.LL.auth.currentUser.uid);
+    const journey = () => adminGet(journey.path);
+    journey.path = 'households/' + h + '/pregnancy/' + u;
+    return journey;
+  };
+  const nullDoor = async (label, who, store) => {
+    console.log('\n' + label);
+    const { ctx, A, rec } = await familyOf(who);
+    const born = T0 - 40 * DAY, began = born - 250 * DAY;
+    const journey = await seedOn(A, { id: 'jN', stage: 'expecting', dueDate: born + 2 * DAY, lmp: born - 278 * DAY, bornBabyId: 'bN', birthAt: born, createdAt: began });
+    ok('(her whole record, and her pregnancy that ended in a birth, reached the server)',
+      !!(await until(async () => canon(flat(await rec())) === canon(SEED) && !!(await journey()), 15000)));
+    await ctx.close();
+    const D = await openPhone({ store, holdJourney: true });
+    await signIn(D, who);
+    ok('(her new phone boots, the answer to her journey slow)', await booted(D));
+    const ready = await until(() => D.evaluate(() => (window.__heldJourney || []).length > 0), 15000);
+    /* Her health's answer too, where this store reads it with no pregnancy here (d3fd06dc did not: there it never
+       comes). Waited for, not required, so a store that would let her start on it alone is put to the test. */
+    await until(() => D.evaluate(() => !!window.__matAnswered), 8000);
+    if (!ok('(precondition: no pregnancy on it, her journey\'s answer held)', !!ready && !(await which(D)),
+      { phone: await phoneState(D), matAnswered: await D.evaluate(() => !!window.__matAnswered), journeyHeld: await D.evaluate(() => (window.__heldJourney || []).length) })) {
+      await D.browserContext().close(); return;
+    }
+    const first = await D.evaluate((d) => window.__startExpecting(d), due8);
+    ok('8.1 starting a pregnancy waits, "' + LOADING + '", until the server has said whether she has one',
+      /^refused/.test(first) && first.indexOf(LOADING) >= 0 && !(await which(D)), { first, phone: await phoneState(D) });
+    await D.evaluate(() => { window.__holdJourney = false; (window.__heldJourney || []).splice(0).forEach((f) => f()); });
+    await startedAfter(D);
+    const then = /^refused/.test(first) ? await D.evaluate((d) => window.__startExpecting(d), due8) : first;
+    const made = await D.evaluate(() => window.__made || null);
+    ok('(precondition: once it has, she starts her new pregnancy, and it begins with none of the last one\'s health)',
+      then === 'saved' && !!made && made.createdAt !== began && !made.bornBabyId && !carried(made).length, { then, carried: made && carried(made) });
+    await sleep(2500); // the server's answer, its fold, and anything the phone writes on it
+    const phone = await D.evaluate(() => JSON.parse(JSON.stringify(state.pregnancy || {})));
+    ok('8.2 on her phone it is the pregnancy she started, with none of the last one\'s health or its birth, and her mood notes',
+      !!made && phone.createdAt === made.createdAt && !phone.bornBabyId && !carried(phone).length && canon(phone.moodLog) === canon(SEED.moodLog),
+      { createdAt: phone.createdAt, bornBabyId: phone.bornBabyId || null, carried: carried(phone), moodLog: phone.moodLog || null });
+    const onServer = async () => { const f = flat(await rec()), j = ((await journey()) || {}).data || {}; return { carried: carried(f), moodLog: f.moodLog, createdAt: j.createdAt, bornBabyId: j.bornBabyId || null }; };
+    const clean = await until(async () => { const s = await onServer(); return !s.carried.length && canon(s.moodLog) === canon(SEED.moodLog) && !!made && s.createdAt === made.createdAt && !s.bornBabyId; }, 12000);
+    ok('8.3 and on the server too', !!clean, await onServer());
+    const arch = await D.evaluate(() => JSON.parse(JSON.stringify((state.pregnancyArchive || [])[0] || null)));
+    ok('8.4 the last one is kept, with its birth and its record: every weight, her glucose and her care team',
+      !!arch && arch.bornBabyId === 'bN' && canon(kgs(arch)) === canon(kgs(SEED)) && canon(arch.glucose) === canon(SEED.glucose) && canon(arch.careTeam) === canon(SEED.careTeam),
+      { arch: arch && { bornBabyId: arch.bornBabyId, weights: kgs(arch), glucose: (arch.glucose || []).length, careTeam: arch.careTeam } });
+    await D.browserContext().close();
+  };
+  await nullDoor('8. a new phone that has not heard yet: starting a pregnancy waits, and takes none of the last one\'s health', 'maya8@readfirst.test');
+
+  /* No pregnancy on the server, and her health left behind by a phone that was offline through a close and wrote
+     it later. Once the server has said so she can start one, and it takes none of what was left: on d3fd06dc it
+     took all of it. */
+  const leftOver = async (label, who, store) => {
+    console.log('\n' + label);
+    const { ctx, A, rec } = await familyOf(who);
+    const journey = await seedOn(A, { id: 'jL', stage: 'expecting', dueDate: T0 + 120 * DAY, lmp: T0 - 160 * DAY, createdAt: T0 - 150 * DAY });
+    ok('(her record and her pregnancy reached the server)', !!(await until(async () => canon(flat(await rec())) === canon(SEED) && !!(await journey()), 15000)));
+    await ctx.close();
+    await adminPut(journey.path, null); // closed on another phone; this one's health stayed behind
+    ok('(her pregnancy is gone from the server, and her health is still there)', !(await journey()) && canon(flat(await rec())) === canon(SEED));
+    const E = await openPhone({ store });
+    await signIn(E, who);
+    ok('(her new phone boots)', await booted(E));
+    const can = await until(() => E.evaluate(() => !state.pregnancy && window.LL.matReady()), 15000);
+    ok('8.5 once the server has answered, she can start a pregnancy here', !!can, { phone: await phoneState(E) });
+    const then = await E.evaluate((d) => window.__startExpecting(d), due8);
+    const made = await E.evaluate(() => window.__made || null);
+    await sleep(2500);
+    const phone = await E.evaluate(() => JSON.parse(JSON.stringify(state.pregnancy || {})));
+    const clean = await until(async () => !carried(flat(await rec())).length, 12000);
+    ok('8.6 and it holds none of what was left, on her phone or on the server',
+      then === 'saved' && !!made && !carried(phone).length && !!clean, { then, phone: carried(phone), server: carried(flat(await rec())) });
+    await E.browserContext().close();
+  };
+  await leftOver('8b. health left behind with no pregnancy: a new one takes none of it', 'maya8b@readfirst.test');
+
+  /* ================================================================================================
+     Each door that replaces or ends her pregnancy, and each act behind one, waits on its own: a sheet left open
+     when her record went slow must not go ahead because its door was guarded. One guard at a time is taken out
+     by the mutants M8 to M13. */
+  const eachDoor = async (label, who, index) => {
+    console.log('\n' + label);
+    const { ctx, A, rec } = await familyOf(who, index);
+    const began = T0 - 150 * DAY;
+    await seedOn(A, { id: 'jD', stage: 'expecting', dueDate: T0 + 120 * DAY, lmp: T0 - 160 * DAY, journey: { saved: { 'first-kick': { at: T0 - 2 * DAY } } }, createdAt: began });
+    ok('(her whole record reached the server)', !!(await until(async () => canon(flat(await rec())) === canon(SEED), 15000)));
+    await ctx.close();
+    const C = await openPhone({ hold: true, index });
+    await signIn(C, who);
+    ok('(her second phone boots, her own read slow)', await booted(C));
+    const arrived = await until(async () => { const w = await which(C); return !!w && w.createdAt === began; }, 15000);
+    if (!ok('(precondition: her pregnancy is on it, its health not yet)', !!arrived && !(await C.evaluate(() => window.LL.matReady())), { phone: await phoneState(C) })) {
+      await C.browserContext().close(); return;
+    }
+    const steps = [
+      ['9.1 the expecting sheet waits', () => C.evaluate(() => window.__door('expecting'))],
+      ['9.2 the trying sheet waits', () => C.evaluate(() => window.__door('trying'))],
+      ['9.3 the close sheet waits', () => C.evaluate(() => window.__door('close'))],
+      ['9.4 with the expecting sheet already open, Save waits', () => C.evaluate((d) => window.__act('expecting', d), due8)],
+      ['9.5 with the trying sheet already open, Start waits', () => C.evaluate(() => window.__act('trying'))],
+      ['9.6 with the close sheet already open, Keep waits', () => C.evaluate(() => window.__act('close'))],
+    ];
+    for (const [name, run] of steps) {
+      const r = await run();
+      ok(name + ', "' + LOADING + '"', /^waits/.test(r) && r.indexOf(LOADING) >= 0, { r, phone: await phoneState(C) });
+    }
+    await C.browserContext().close();
+  };
+  await eachDoor('9. each door and each act that replaces or ends her pregnancy waits on its own', 'maya10@readfirst.test');
+
   ok('no page errors', errs.length === 0, errs.slice(0, 4));
   ok('nothing off localhost was ever answered', offHostAnswered.length === 0, [...new Set(offHostAnswered)]);
 
@@ -766,11 +951,21 @@ const FAULTS = `(() => {
       noWait: mutate("    return matLoaded && matOwner === u.uid;\n  };", "    return true;\n  };"),
       noRetry: mutate("        if (matOwner !== uidNow || hhRef !== ref) return;\n        matOwner = null;", "        if (matOwner !== uidNow || hhRef !== ref) return;\n        return;"),
       goneOnEcho: mutate("if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }", "if (pregOwner === uidNow) { pregOwner = null; clearPregJourneyState(); }"),
+      noNullWait: mutate("    if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor\n", ''),
+      noBareListen: mutate("    if (!owner) owner = uidNow;                  // none here, or none owned yet: her own (see pregAnsweredFor)\n", ''),
+      noBareFold: mutate("    if (matBare && !had && owner === matOwner) Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });\n", ''),
     };
     // And one out of the page this run serves.
     const mutateIndex = (a, b) => (REAL_INDEX.indexOf(a) < 0 ? null : REAL_INDEX.split(a).join(b));
     const MI = {
       noSwapWait: mutateIndex("function pregSwapReady(){\n  if(pregHealthReady()) return true;", "function pregSwapReady(){\n  return true;"),
+      // One guard at a time: each door, then each act behind it.
+      noExpectingDoor: mutateIndex("function openExpectingSetup(mode){\n  if(!pregSwapReady()) return;\n", "function openExpectingSetup(mode){\n"),
+      noTryingDoor: mutateIndex("  if(!ex&&!pregSwapReady()) return;\n", ''),
+      noCloseDoor: mutateIndex("  if(!pregSwapReady()) return;\n  if(p.stage==='planning'){", "  if(p.stage==='planning'){"),
+      noExpectingSave: mutateIndex("function savePregnancy(){\n  if(!pregSwapReady()) return;\n", "function savePregnancy(){\n"),
+      noTryingStart: mutateIndex("  if(!pregSwapReady()) return;\n  const _priorMood=", "  const _priorMood="),
+      noCloseKeep: mutateIndex("  if(!pregSwapReady()){ closeSheet(); return; }\n", ''),
     };
     ok('M0 every mutation still applies to this store-firebase.js and index.html', Object.keys(M).every((k) => !!M[k]) && Object.keys(MI).every((k) => !!MI[k]),
       Object.keys(M).filter((k) => !M[k]).concat(Object.keys(MI).filter((k) => !MI[k])));
@@ -801,6 +996,17 @@ const FAULTS = `(() => {
     if (M.goneOnEcho) ok('M6 with any "not there" taking her journey away, 0.1 goes red', redOn(await quiet(() => startsHere('M6. cleared on the echo', 'maya9@readfirst.test', M.goneOnEcho)), ['0.1']));
     if (MI.noSwapWait) ok('M7 with starting a pregnancy never waiting for her record, 6.1 goes red', redOn(await quiet(() => newPregnancy('M7. starting never waits', 'maya6m@readfirst.test', MI.noSwapWait)), ['6.1']));
     if (MI.noSwapWait) ok('M7 the same for closing it: 7.1 goes red', redOn(await quiet(() => closeBeforeLoad('M7. closing never waits', 'maya7m@readfirst.test', MI.noSwapWait)), ['7.1']));
+    const doorMutants = [
+      ['M8', 'noExpectingDoor', 'the expecting sheet', '9.1'], ['M9', 'noTryingDoor', 'the trying sheet', '9.2'], ['M10', 'noCloseDoor', 'the close sheet', '9.3'],
+      ['M11', 'noExpectingSave', 'Save on an open expecting sheet', '9.4'], ['M12', 'noTryingStart', 'Start on an open trying sheet', '9.5'], ['M13', 'noCloseKeep', 'Keep on an open close sheet', '9.6'],
+    ];
+    for (const [m, key, what, id] of doorMutants) {
+      if (MI[key]) ok(m + ' with only ' + what + ' never waiting, ' + id + ' goes red',
+        redOn(await quiet(() => eachDoor(m + '. ' + what + ' never waits', key.toLowerCase() + '@readfirst.test', MI[key])), [id]));
+    }
+    if (M.noNullWait) ok('M14 with a phone holding no pregnancy not waiting for her journey\'s answer, 8.1 goes red', redOn(await quiet(() => nullDoor('M14. no wait with no pregnancy', 'maya8m@readfirst.test', M.noNullWait)), ['8.1']));
+    if (M.noBareFold) ok('M16 with her health\'s answer not folded into the pregnancy that arrives after it, 8.4 goes red', redOn(await quiet(() => nullDoor('M16. the answer kept aside is dropped', 'maya8f@readfirst.test', M.noBareFold)), ['8.4']));
+    if (M.noBareListen) ok('M15 with her health not listened to while no pregnancy is here, 8.5 goes red', redOn(await quiet(() => leftOver('M15. no listening without a pregnancy', 'maya8l@readfirst.test', M.noBareListen)), ['8.5']));
   }
 
   await browser.close();
