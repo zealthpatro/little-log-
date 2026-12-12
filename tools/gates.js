@@ -317,6 +317,7 @@ const TREE = [
   { name: 'usage-erasure',  cmd: ['node', 'test/usage-erasure.test.js'] },
   { name: 'usage-erasure-mut', cmd: ['node', 'test/usage-erasure.test.js', '--self-test'], mut: mutOf('test/usage-erasure.test.js', MUT_WORKER), mutOnly: true },
   { name: 'funnel-report',  cmd: ['node', 'tools/funnel_report.js', '--self-test'] },
+  { name: 'app-opens-tool', cmd: ['node', 'tools/app_opens.js', '--self-test'] },  // the weekly's app-open line: says "not measured" and why before any number, never prints a count while nothing is stored
   { name: 'prod-counts',    cmd: ['node', 'tools/prod_counts.js', '--self-test'] },  // read-only aggregate counts; the self-test fails on any write call
   { name: 'signin-email',   cmd: ['node', 'test/signin-email.test.js', '--self-test'] },
   { name: 'signin-flow',    cmd: ['node', 'test/signin-flow.test.js', '--self-test'] },
@@ -346,6 +347,18 @@ const TREE = [
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
+  /* "The default config renders the same home as before, and a locked widget survives any config" (ADR-001 item 5,
+     step C; steps A and B are tools/config_check.js and the markers in renderHome). 16 fictional households boot in a
+     real browser under every document (none, the compiled defaults, broken, refused noise including own "__proto__"
+     keys, docs/config-app.json, feed and alerts reversed) and are read through the markers at three levels: which
+     widget is where (L1), what asked for the one card and what kept it (L2), each widget's markup (L3, with each
+     widget's top-level and subtree element counts and its list of too-short texts recorded, and each widget's text
+     required exactly once). Locked widgets are put under
+     hide-all, reversed, junk-first (one-id lists included), server-first and 20 seeded random documents, at boot and
+     live, and under two cached copies that the app's own boot read applies (?e2e=1&cfgcache=1). --self-test: sixteen
+     mutants of the app (each served from its own temp copy), nine of the reader and three of the harness, each red
+     on the assertion it names, after an unmutated control. Seen red on d366bcde with the markers taken out (3,213 of 7,268). */
+  { name: 'home-same',      cmd: ['node', 'test/home-same.test.js', 'url', '--self-test'], mut: mutOf('test/home-same.test.js', MUT_APP, 'docs/config-app.json') },
   /* iPhone 1.0 shows no Pro (founder via the CEO, 4 Dec 2026): every tab and the Settings, Reminders and visit
      summary sheets carry no Pro word in the iPhone app, the sheet never opens, and the same sweep finds Pro on
      the web and Android. Seen red on df7bf4d6 and on 2294bc83 (the Offers row). */
