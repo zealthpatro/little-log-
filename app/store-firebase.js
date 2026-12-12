@@ -4369,13 +4369,6 @@
     if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor
     return matLoaded && matOwner === u.uid;
   };
-  /* Her mood notes as the server holds them while this phone holds no pregnancy (matBare): an offline phone's
-     mood write can land after a close. Mood is hers across pregnancies, so keptMoodLog (index.html) carries it
-     into the next one, as its last choice. Mood only: the other categories were the last pregnancy's. */
-  window.LL.leftMood = function () {
-    var m = matBare && matBare.moodLog;
-    return (m && m.length) ? JSON.parse(JSON.stringify(m)) : null;
-  };
   window.LL.matCanRead = function (cat) {
     var u = auth.currentUser, p = state.pregnancy;
     if (!u || !p) return true;

@@ -12423,9 +12423,7 @@ function tryingRecordPhrase(rec){
 function keptMoodLog(){
   var arr=(typeof pregArchiveList==='function')?pregArchiveList():(state.pregnancyArchive||[]);
   var a=arr.find(function(x){ return x&&x.moodLog&&x.moodLog.length; });
-  if(a) return a.moodLog.slice();
-  // Last: what the server holds of her mood with no pregnancy here (an offline phone's notes, landed after a close).
-  return (window.LL&&typeof window.LL.leftMood==='function')?window.LL.leftMood():null;
+  return a?a.moodLog.slice():null;
 }
 function obsLine(o){ const bits=(o.tags||[]).slice(); const t=(o.note||'').trim(); if(t) bits.push(t); return bits.join(' · '); }
 function obsRow(o,canDelete){

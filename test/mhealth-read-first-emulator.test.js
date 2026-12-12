@@ -49,8 +49,7 @@
  *      Once the server has answered, the one she starts is only that one on her phone (8.2) and on the server
  *      (8.3), and the one that ended in a birth is kept with its record (8.4). With no pregnancy on the server
  *      and her health left behind by a phone offline through a close, she can start one once the server has
- *      answered (8.5), and it takes none of what was left (8.6). Starting to try over it keeps the mood notes
- *      left there, on her phone and on the server (8.7), and only those (8.8): mood is hers across pregnancies.
+ *      answered (8.5), and it takes none of what was left (8.6).
  *   9  EACH DOOR AND EACH ACT ALONE, her read slow: the expecting, trying and close sheets wait (9.1 to 9.3), and
  *      so do Save, Start and Keep on a sheet already open (9.4 to 9.6).
  *  10  HER JOURNEY LISTEN REFUSED ONCE (a dropped connection, the rules while her membership settles), a new
@@ -68,8 +67,7 @@
  * Start and Keep (9.1 to 9.6 red; index.html). M14 a phone holding no pregnancy not waiting for her journey's
  * answer (8.1 red), M15 her health not listened to while no pregnancy is here (8.5 red), M16 that answer not
  * folded into the pregnancy that arrives after it (8.4 red). M17 her journey listen never listening again after
- * a refusal (10.2 red), M18 the journey listener's server snapshot not counted as the answer (10.3 red), M19 the
- * mood left behind not kept (8.7 red; index.html).
+ * a refusal (10.2 red), M18 the journey listener's server snapshot not counted as the answer (10.3 red).
  * Each must go red, or this test could not see the bug it is for.
  *
  *   node test/mhealth-read-first-emulator.test.js           (tools/gates.js: `mhealth-read-first-emu`)
@@ -77,7 +75,7 @@
  *     (grade another version; the mutants are skipped. main before the guard goes red at 1.1; the held design
  *     of f0f897dd at 1.3, 4.1 and 4.2, where its relaunch emptied her lists on the server; d3fd06dc, before a
  *     phone with no pregnancy waited, at 8.1, 8.2, 8.3, 8.4 and 8.6; 584538a1, before a refused journey listen
- *     listened again, at 8.7, 10.2 and 10.3)
+ *     listened again, at 10.2 and 10.3)
  *   INDEX_FROM=/path/to/index.html node test/mhealth-read-first-emulator.test.js
  *     (the same for the page; ece134e2, before the start and the close waited, goes red at 6.1, 6.2, 6.3, 7.1
  *     and 7.2)
@@ -240,17 +238,6 @@ const FAULTS = `(() => {
     if (!el) return 'refused: ' + said();
     el.value = due;
     try { savePregnancy(); } catch (e) { return 'threw: ' + e.message; }
-    if (!state.pregnancy || state.pregnancy.id === was) return 'refused: ' + said();
-    window.__made = JSON.parse(JSON.stringify(state.pregnancy));
-    return 'saved';
-  };
-  // The same, trying: the trying sheet, Start.
-  window.__startTrying = () => {
-    const was = state.pregnancy && state.pregnancy.id;
-    fresh(); openPlanningSetup();
-    const b = document.querySelector('#sheet button[onclick="savePlanning()"]');
-    if (!b) return 'refused: ' + said();
-    try { b.click(); } catch (e) { return 'threw: ' + e.message; }
     if (!state.pregnancy || state.pregnancy.id === was) return 'refused: ' + said();
     window.__made = JSON.parse(JSON.stringify(state.pregnancy));
     return 'saved';
@@ -906,7 +893,7 @@ const FAULTS = `(() => {
   /* No pregnancy on the server, and her health left behind by a phone that was offline through a close and wrote
      it later. Once the server has said so she can start one, and it takes none of what was left: on d3fd06dc it
      took all of it. */
-  const leftOver = async (label, who, store, how, index) => {
+  const leftOver = async (label, who, store) => {
     console.log('\n' + label);
     const { ctx, A, rec } = await familyOf(who);
     const journey = await seedOn(A, { id: 'jL', stage: 'expecting', dueDate: T0 + 120 * DAY, lmp: T0 - 160 * DAY, createdAt: T0 - 150 * DAY });
@@ -914,28 +901,10 @@ const FAULTS = `(() => {
     await ctx.close();
     await adminPut(journey.path, null); // closed on another phone; this one's health stayed behind
     ok('(her pregnancy is gone from the server, and her health is still there)', !(await journey()) && canon(flat(await rec())) === canon(SEED));
-    const E = await openPhone({ store, index });
+    const E = await openPhone({ store });
     await signIn(E, who);
     ok('(her new phone boots)', await booted(E));
     const can = await until(() => E.evaluate(() => !state.pregnancy && window.LL.matReady()), 15000);
-    if (how === 'trying') {
-      /* Her mood notes are hers across pregnancies, and the ones left behind are kept when she starts again; only
-         her mood: the rest was the last pregnancy's. */
-      if (!ok('(precondition: once the server has answered, she can start trying here)', !!can, { phone: await phoneState(E) })) { await E.browserContext().close(); return; }
-      const then = await E.evaluate(() => window.__startTrying());
-      const made = await E.evaluate(() => window.__made || null);
-      const want = canon(SEED.moodLog);
-      const kept = await until(async () => canon(flat(await rec()).moodLog) === want, 12000);
-      const phone = await E.evaluate(() => JSON.parse(JSON.stringify(state.pregnancy || {})));
-      ok('8.7 she starts trying, and the mood notes left behind are kept, on her phone and on the server',
-        then === 'saved' && !!made && made.stage === 'planning' && canon(made.moodLog) === want && canon(phone.moodLog) === want && !!kept,
-        { then, made: made && made.moodLog, phone: phone.moodLog, server: flat(await rec()).moodLog });
-      const clean = await until(async () => !carried(flat(await rec())).length, 12000);
-      ok('8.8 and only her mood: nothing else that was left comes with her, on her phone or on the server',
-        !carried(phone).length && !!clean, { phone: carried(phone), server: carried(flat(await rec())) });
-      await E.browserContext().close();
-      return;
-    }
     ok('8.5 once the server has answered, she can start a pregnancy here', !!can, { phone: await phoneState(E) });
     const then = await E.evaluate((d) => window.__startExpecting(d), due8);
     const made = await E.evaluate(() => window.__made || null);
@@ -947,7 +916,6 @@ const FAULTS = `(() => {
     await E.browserContext().close();
   };
   await leftOver('8b. health left behind with no pregnancy: a new one takes none of it', 'maya8b@readfirst.test');
-  await leftOver('8c. and starting to try over it keeps her mood notes, and only those', 'maya8c@readfirst.test', undefined, 'trying');
 
   /* ================================================================================================
      Each door that replaces or ends her pregnancy, and each act behind one, waits on its own: a sheet left open
@@ -1052,7 +1020,6 @@ const FAULTS = `(() => {
       noExpectingSave: mutateIndex("function savePregnancy(){\n  if(!pregSwapReady()) return;\n", "function savePregnancy(){\n"),
       noTryingStart: mutateIndex("  if(!pregSwapReady()) return;\n  const _priorMood=", "  const _priorMood="),
       noCloseKeep: mutateIndex("  if(!pregSwapReady()){ closeSheet(); return; }\n", ''),
-      noLeftMood: mutateIndex("  return (window.LL&&typeof window.LL.leftMood==='function')?window.LL.leftMood():null;\n", "  return null;\n"),
     };
     ok('M0 every mutation still applies to this store-firebase.js and index.html', Object.keys(M).every((k) => !!M[k]) && Object.keys(MI).every((k) => !!MI[k]),
       Object.keys(M).filter((k) => !M[k]).concat(Object.keys(MI).filter((k) => !MI[k])));
@@ -1096,7 +1063,6 @@ const FAULTS = `(() => {
     if (M.noBareListen) ok('M15 with her health not listened to while no pregnancy is here, 8.5 goes red', redOn(await quiet(() => leftOver('M15. no listening without a pregnancy', 'maya8l@readfirst.test', M.noBareListen)), ['8.5']));
     if (M.noJourneyRetry) ok('M17 with her journey listen never listening again, 10.2 goes red', redOn(await quiet(() => journeyRefused('M17. no listening again for her journey', 'maya11r@readfirst.test', M.noJourneyRetry)), ['10.2']));
     if (M.noJourneyAnswer) ok('M18 with the journey listener\'s server snapshot not counted as the answer, 10.3 goes red', redOn(await quiet(() => answerMuted('M18. only the metadata listener answers', 'maya11a@readfirst.test', M.noJourneyAnswer)), ['10.3']));
-    if (MI.noLeftMood) ok('M19 with the mood left behind not kept, 8.7 goes red', redOn(await quiet(() => leftOver('M19. the mood left behind is dropped', 'maya8n@readfirst.test', undefined, 'trying', MI.noLeftMood)), ['8.7']));
   }
 
   await browser.close();
