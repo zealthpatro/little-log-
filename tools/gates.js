@@ -317,6 +317,7 @@ const TREE = [
   { name: 'usage-erasure',  cmd: ['node', 'test/usage-erasure.test.js'] },
   { name: 'usage-erasure-mut', cmd: ['node', 'test/usage-erasure.test.js', '--self-test'], mut: mutOf('test/usage-erasure.test.js', MUT_WORKER), mutOnly: true },
   { name: 'funnel-report',  cmd: ['node', 'tools/funnel_report.js', '--self-test'] },
+  { name: 'app-opens-tool', cmd: ['node', 'tools/app_opens.js', '--self-test'] },  // the weekly's app-open line: says "not measured" and why before any number, never prints a count while nothing is stored
   { name: 'prod-counts',    cmd: ['node', 'tools/prod_counts.js', '--self-test'] },  // read-only aggregate counts; the self-test fails on any write call
   { name: 'signin-email',   cmd: ['node', 'test/signin-email.test.js', '--self-test'] },
   { name: 'signin-flow',    cmd: ['node', 'test/signin-flow.test.js', '--self-test'] },
