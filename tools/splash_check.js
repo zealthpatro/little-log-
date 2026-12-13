@@ -100,11 +100,34 @@ ok(/<p class="sp-name"[^>]*>Cubby<\/p>/.test(spMarkup) && spMarkup.includes('<p 
 ok(!/baby/i.test(TAGLINE), 'the tagline is loss-safe: no baby in it');
 const linesSrc = (/var LINES=\[([^\]]*)\]/.exec(html) || [])[1] || '';
 ok(!!linesSrc && !/private/i.test(linesSrc), 'no gentle line repeats "private" under the tagline', linesSrc.slice(0, 80));
-ok(/<div class="sp-prog" role="progressbar" aria-label="Opening Cubby" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0"><i><\/i><i><\/i><i><\/i><\/div>/.test(spMarkup), 'a three-step progress strip, announced as a progress bar', spMarkup.slice(0, 600));
+ok(/<div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i><\/i><i><\/i><i><\/i><\/div>/.test(spMarkup), 'a three-step progress strip, announced as a progress bar, out of the tree until it shows', spMarkup.slice(0, 600));
+/* The tagline must draw from a font file <head> preloads, or it reflows when a late font arrives on a cold open
+   (review, 13 Dec 2026: its 600 weight was a second, unpreloaded download of the same variable font). */
+{
+  const fam = ((/#cubbySplash \.sp-tag\{[^}]*font:\s*\d+\s+[\d.]+px\/[\d.]+\s+["']([^"']+)["']/.exec(html)) || [])[1];
+  const face = fam && new RegExp("@font-face\\{font-family:'" + fam + "';[^}]*src:url\\(([^)]+)\\)").exec(html);
+  const pre = [...html.matchAll(/<link rel="preload" as="font"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+  ok(!!face && pre.includes(face[1]), 'the tagline\'s font is one <head> already preloads', { fam, src: face && face[1], pre });
+}
+/* The words a screen reader hears per step. Step 2 rarely lasts a frame in a browser run, so its word is held here. */
+ok(/var STEPS=\['Starting','Loading','Almost ready','Ready'\];/.test(html) && /prog\.setAttribute\('aria-valuetext', STEPS\[stepN\]\)/.test(html), 'every step has its words for a screen reader (aria-valuetext)');
 const store = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
 ok(/showStatus\('Loading…'\);[^\n]*\n\s*bootStep\(1\);/.test(store), 'step 1 is the app\'s own code running (store-firebase.js, right after its first showStatus)');
 ok(/window\.LL\.authNull = !user;\s*\n\s*bootStep\(2\);/.test(store) && /showStatus\('Setting things up…'\);\s*\n\s*bootStep\(2\);/.test(store), 'step 2 is the first sign-in answer, signed out or in, and again after the splash comes back for "Setting things up…"');
-ok(/function done\(\)\{[^]*?step\(3\)/.test(html), 'step 3 is the first real screen, as the splash leaves');
+// Scoped to done()'s own body (lift(), as test/splash-unit.test.js does it): a lazy match from "function done(){"
+// could run on into later functions and find a step(3) that done() never calls (review, 13 Dec 2026).
+function lift(src, name) {
+  const m = new RegExp('\\n\\s*function ' + name + '\\s*\\(').exec(src);
+  if (!m) return null;
+  let i = src.indexOf('{', m.index), depth = 0;
+  for (let j = i; j < src.length; j++) {
+    if (src[j] === '{') depth++;
+    else if (src[j] === '}' && --depth === 0) return src.slice(m.index, j + 1);
+  }
+  return null;
+}
+const doneBody = lift(html, 'done') || '';
+ok(/\bstep\(3\)/.test(doneBody), 'step 3 is the first real screen, as the splash leaves (done() itself calls step(3))', doneBody.slice(0, 160));
 
 /* A slow download stops the parser anywhere. #app's static markup starts with the seo-fallback's <style> (and its
    <noscript>), about 1.7 KB before <main id="seo-fallback">, so a page cut between them has #app with a first child
@@ -160,7 +183,7 @@ const WATCH = () => {
       const pg = document.querySelector('#cubbySplash .sp-prog');
       if (pg && spVis) {
         const f0 = pg.children[0] ? +(pg.children[0].style.getPropertyValue('--f') || 0) : 0;
-        const st = [+pg.getAttribute('aria-valuenow') || 0, vis(pg) ? 1 : 0, (window.LL && window.LL.authNull !== undefined) ? 1 : 0, pg.querySelectorAll('i.done').length, Math.round(f0 * 100) / 100];
+        const st = [+pg.getAttribute('aria-valuenow') || 0, vis(pg) ? 1 : 0, (window.LL && window.LL.authNull !== undefined) ? 1 : 0, pg.querySelectorAll('i.done').length, Math.round(f0 * 100) / 100, (pg.classList.contains('show') ? 1 : 0) === (pg.getAttribute('aria-hidden') === 'true' ? 0 : 1) ? 1 : 0, pg.getAttribute('aria-valuetext') || ''];
         const p0 = F.steps[F.steps.length - 1];
         if (!p0 || p0.slice(1).join() !== st.join()) F.steps.push([Math.round(performance.now())].concat(st));
       }
@@ -197,6 +220,9 @@ function judge(name, F, S, opts) {
   const st = F.steps;
   ok(st.every((r, i) => !i || r[1] >= st[i - 1][1]), name + ': the strip only ever moves forward', st);
   ok(st.every((r) => r[4] === r[1]), name + ': its filled segments are its announced step', st);
+  /* A screen reader hears the strip only while it is shown, and hears words, not a bare number (review, 13 Dec 2026). */
+  ok(st.length > 0 && st.every((r) => r[6] === 1), name + ': the strip is in the accessibility tree exactly while it shows', st.filter((r) => r[6] !== 1).slice(0, 3));
+  ok(st.every((r) => r[7] === ['Starting', 'Loading', 'Almost ready', 'Ready'][r[1]]), name + ': each step is announced in words', st.map((r) => r[1] + ':' + r[7]).slice(0, 6));
   ok(st.every((r, i) => !i || r[1] > 0 || r[5] >= st[i - 1][5]) && st.every((r) => r[5] <= 0.9), name + ': the part-filled first segment only grows, and never looks complete before step 1', st);
   ok(!st.some((r) => r[1] >= 2 && !r[3]) || opts.noAuth, name + ': it never passes step 1 before the first sign-in answer', st.filter((r) => r[1] >= 2 && !r[3]).slice(0, 3));
   if (opts.fast) ok(up && up[0] < 1100 ? !st.some((r) => r[2]) : true, name + ': a boot over before 1.2 s shows no strip either', { up: up && up[0], st });
@@ -304,24 +330,44 @@ const CONFIG_ONLY = process.argv.includes('--config');
      "Try again" is the only way out of a boot that broke, and the splash cannot scroll. With the name and the
      tagline above it, the card once ran off the bottom of a 320x568 phone and a landscape one (review, 7 Dec 2026). */
   console.log('4. the broken-boot card fits every screen');
+  const failCard = async (page, w, h, mobile) => {
+    await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
+    await page.setRequestInterception(true);
+    page.on('request', (r) => { const hh = new URL(r.url()).hostname; if (/apis\.google\.com|gstatic|googleapis/.test(hh)) r.abort(); else r.continue(); });
+    await page.goto(BASE + '/app/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await page.waitForFunction(() => window.cubbyBootSplash && !window.cubbyBootSplash.isUp() && document.getElementById('llAuthOv'), { timeout: 60000 });
+    await page.evaluate(() => {
+      const ov = document.getElementById('llAuthOv'); ov.classList.add('ll-booting'); ov.innerHTML = '';
+      window.cubbyBootSplash.show('Loading…'); window.cubbyBootSplash.fail();
+    });
+  };
+  const tryAgain = (page) => page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const b = document.querySelector('#cubbySplash .sp-fail button'); if (!b) return res(null);
+    const q = b.getBoundingClientRect(); const el = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+    res({ top: Math.round(q.top), bottom: Math.round(q.bottom), h: innerHeight, hit: !!el && (el === b || b.contains(el)) });
+  }))));
+  const onScreen = (r) => !!r && r.top >= 0 && r.bottom <= r.h && r.hit;
   for (const [w, h] of [[320, 568], [667, 375], [390, 844], [1280, 600]]) {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
     try {
-      await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: w < 900, hasTouch: w < 900 });
-      await page.setRequestInterception(true);
-      page.on('request', (r) => { const hh = new URL(r.url()).hostname; if (/apis\.google\.com|gstatic|googleapis/.test(hh)) r.abort(); else r.continue(); });
-      await page.goto(BASE + '/app/', { waitUntil: 'domcontentloaded', timeout: 90000 });
-      await page.waitForFunction(() => window.cubbyBootSplash && !window.cubbyBootSplash.isUp() && document.getElementById('llAuthOv'), { timeout: 60000 });
-      const r = await page.evaluate(() => {
-        const ov = document.getElementById('llAuthOv'); ov.classList.add('ll-booting'); ov.innerHTML = '';
-        window.cubbyBootSplash.show('Loading…'); window.cubbyBootSplash.fail();
-        const b = document.querySelector('#cubbySplash .sp-fail button'); if (!b) return null;
-        const q = b.getBoundingClientRect(); const el = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
-        return { top: Math.round(q.top), bottom: Math.round(q.bottom), h: innerHeight, hit: !!el && (el === b || b.contains(el)) };
-      });
-      ok(!!r && r.top >= 0 && r.bottom <= r.h && r.hit, w + 'x' + h + ': "Try again" is wholly on screen and takes the tap', r);
+      await failCard(page, w, h, w < 900);
+      const r = await tryAgain(page);
+      ok(onScreen(r), w + 'x' + h + ': "Try again" is wholly on screen and takes the tap', r);
     } catch (e) { ok(false, w + 'x' + h + ': the run finished', String(e && e.stack || e)); }
+    await ctx.close();
+  }
+  /* The fit used to run once, when the card appeared: a phone turned to landscape after that had the button
+     below the bottom edge (568x320: bottom 352, review 13 Dec 2026). Turn it both ways with the card up. */
+  for (const [w, h] of [[320, 568], [390, 844], [667, 375]]) {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const page = await ctx.newPage();
+    try {
+      await failCard(page, w, h, true);
+      await page.setViewport({ width: h, height: w, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      const r = await tryAgain(page);
+      ok(onScreen(r), w + 'x' + h + ' turned to ' + h + 'x' + w + ' with the card up: "Try again" is still wholly on screen', r);
+    } catch (e) { ok(false, w + 'x' + h + ' turned: the run finished', String(e && e.stack || e)); }
     await ctx.close();
   }
   await browser.close();

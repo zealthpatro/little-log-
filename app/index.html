@@ -2101,7 +2101,11 @@ html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
 #cubbySplash .sp-words{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 20px);padding:0 20px;
   display:flex;flex-direction:column;align-items:center;text-align:center;}
 #cubbySplash .sp-name{margin:0;font:600 34px/1.1 var(--font-display);letter-spacing:-.01em;color:#2C2521;}
-#cubbySplash .sp-tag{margin:8px 0 0;max-width:340px;font:600 16px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;
+/* The tagline's 600 weight from the file <head> already preloads: Nunito Sans is one variable font saved
+   under every weight's name, so the 600 name would be a second download of the same bytes, arriving late
+   and reflowing the line on a cold open. Same URL, same request; the variable axis draws the 600. */
+@font-face{font-family:'Cubby Boot Sans';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/nunitosans-400-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+FEFF,U+FFFD;}
+#cubbySplash .sp-tag{margin:8px 0 0;max-width:340px;font:600 16px/1.4 "Cubby Boot Sans","Nunito Sans",system-ui,-apple-system,sans-serif;
   color:#6E635B;text-wrap:balance;}
 #cubbySplash .sp-prog{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;width:120px;margin-top:34px;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
@@ -2142,7 +2146,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 </style>
 </head>
 <body>
-<div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><div class="sp-words"><p class="sp-name" aria-hidden="true">Cubby</p><p class="sp-tag">The calm, private place for your family.</p><div class="sp-prog" role="progressbar" aria-label="Opening Cubby" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0"><i></i><i></i><i></i></div><p class="sp-line" aria-live="polite"></p></div></div>
+<div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><div class="sp-words"><p class="sp-name" aria-hidden="true">Cubby</p><p class="sp-tag">The calm, private place for your family.</p><div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i></i><i></i><i></i></div><p class="sp-line" aria-live="polite"></p></div></div>
 <script>
 /* The one splash: the only thing on screen from the first frame until the first real screen (the
    sign-in door, a card that explains itself, or her Cubby). store-firebase.js drives it through
@@ -2220,6 +2224,8 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
      the first segment fills part-way, never past 90%, as the boot's own scripts (every one <head> names,
      known before this runs) finish downloading: on a slow cold open that is most of the wait. */
   var want={}, wantN=0, gotN=0, po=null;
+  // What a screen reader hears for each step. The strip stays out of the tree (aria-hidden) until it shows.
+  var STEPS=['Starting','Loading','Almost ready','Ready'];
   try{ [].forEach.call(d.querySelectorAll('head link[rel="preload"][as="script"],head script[src]'), function(el){ var u=el.href||el.src; if(u && !want[u]){ want[u]=1; wantN++; } }); }catch(e){}
   function paintStep(){
     if(!prog) return;
@@ -2227,14 +2233,14 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
       var c=prog.children[k]; c.className = k<stepN ? 'done' : (k===stepN && !gone ? 'now' : '');
       c.style.setProperty('--f', k===0 && stepN===0 && wantN ? String(Math.round(90*gotN/wantN)/100) : '');
     }
-    prog.setAttribute('aria-valuenow', String(stepN));
+    prog.setAttribute('aria-valuenow', String(stepN)); prog.setAttribute('aria-valuetext', STEPS[stepN]);
   }
   if(wantN && prog && window.PerformanceObserver){ try{
     po=new PerformanceObserver(function(l){ l.getEntries().forEach(function(e){ if(want[e.name]===1){ want[e.name]=2; gotN++; } }); if(stepN===0) paintStep(); });
     po.observe({type:'resource', buffered:true});
   }catch(e){ po=null; } }
   function step(n){ n=Math.min(3, +n||0); if(n<=stepN) return; stepN=n; S.steps.push([now(), n]); if(po){ po.disconnect(); po=null; } paintStep(); }
-  function startLines(){ if(rot||gone||failed) return; if(prog) prog.classList.add('show'); nextLine(); rot=setInterval(nextLine, 2600); }
+  function startLines(){ if(rot||gone||failed) return; if(prog){ prog.classList.add('show'); prog.removeAttribute('aria-hidden'); } nextLine(); rot=setInterval(nextLine, 2600); }
   function stopLines(){ clearTimeout(linesT); linesT=null; clearInterval(rot); rot=null; }
   function armLines(){ stopLines(); linesT=setTimeout(startLines, 1200); }
   function handOff(){ hideNative(); setTimeout(hideNative, 1000); setTimeout(hideNative, 3000); }
@@ -2299,7 +2305,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     if(gone){
       // Back for "Setting things up…": the app is plainly running, so it starts again from step 1.
       gone=false; S.shows++; sp.style.pointerEvents=''; sp.classList.remove('sp-out');
-      stepN=1; paintStep(); if(prog) prog.classList.remove('show');
+      stepN=1; paintStep(); if(prog){ prog.classList.remove('show'); prog.setAttribute('aria-hidden','true'); }
       if(!sp.parentNode){ d.body.appendChild(sp); sp.classList.add('sp-in','sp-live'); }
       line.textContent=''; line.classList.remove('on');
       armLines();
@@ -2317,14 +2323,22 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     f.querySelector('button').onclick=function(){ location.reload(); };
     (words||sp).appendChild(f);
     sp.classList.add('sp-failed');
+    fit();
+  }
+  /* The card must stay on screen: lift the words above the bottom edge, and hide the face if it would sit
+     under them. Measured from scratch each time, so turning the phone after the card is up refits it. */
+  function fit(){
+    if(!failed || !words) return;
     try{
-      var box=(words||f).getBoundingClientRect(), room=innerHeight-16;
-      if(words && box.bottom>room){
-        words.style.top=Math.max(16, room-box.height)+'px';
-        if(img.getBoundingClientRect().bottom>Math.max(16, room-box.height)) sp.classList.add('sp-tight');
+      words.style.top=''; sp.classList.remove('sp-tight');
+      var box=words.getBoundingClientRect(), room=innerHeight-16;
+      if(box.bottom>room){
+        var top=Math.max(16, room-box.height); words.style.top=top+'px';
+        if(img.getBoundingClientRect().bottom>top) sp.classList.add('sp-tight');
       }
     }catch(e){}
   }
+  if(window.addEventListener){ window.addEventListener('resize', fit); window.addEventListener('orientationchange', function(){ requestAnimationFrame(fit); }); }
   function unfail(){ var f=sp.querySelector('.sp-fail'); if(f) f.remove(); line.style.display=''; if(prog) prog.style.display=''; sp.classList.remove('sp-failed','sp-tight'); if(words) words.style.top=''; }
   window.cubbyBootSplash={show:show, done:done, fail:fail, step:step, inset:inset, isUp:function(){ return !gone; }};
   window.cubbyBootFail=function(){ if(!gone) fail(); };
