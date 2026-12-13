@@ -15,6 +15,10 @@
  *                                  no static shortcuts anywhere.
  *   6. design pairs                DESIGN.md's widget colour pairs equal app/index.html's tokens, and each ratio is
  *                                  the WCAG ratio, rounded to two places.
+ *   8. small widget brand        the small widget reads no system colour or font (only the generated palette and the
+ *                                  bundled faces), its provider answers the gallery and the placeholder with the sample
+ *                                  and never the stored snapshot, the palette equals app/index.html's tokens, the fonts and
+ *                                  the cub are bundled, and the gallery words equal the spec's.
  *   7. dose wording                no dose or medicine word, nor a medicine name the app knows, in the copy file, the
  *                                  generated native files or a widget-placed QUICK_ACTIONS label (C6, C7, R1).
  * Later tasks add the native halves. */
@@ -35,7 +39,12 @@ const REAL = path.join(__dirname, '..');
 const INPUTS = ['app/ask-data.json', 'docs/widgets/widget-copy.json', 'workers/shared/since-rules.mjs', 'workers/shared/widget-rules.mjs',
   'app/since-rules.js', 'app/index.html', 'docs/widgets/widget-fixtures.json',
   'native-ios/CubbyWidget/Generated.swift', 'native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt',
-  'native-android/app/src/main/res/values/widget_strings.xml', 'DESIGN.md', 'tools/cap_ios_configure.rb'];
+  'native-android/app/src/main/res/values/widget_strings.xml', 'DESIGN.md', 'tools/cap_ios_configure.rb',
+  'native-ios/CubbyWidget/SmallView.swift', 'native-ios/CubbyWidget/CubbyWidgetBundle.swift', 'native-ios/CubbyWidget/BrandFont.swift',
+  'native-ios/CubbyWidget/Info.plist', 'native-ios/CubbyWidget/Fonts/Fraunces.ttf', 'native-ios/CubbyWidget/Fonts/NunitoSans.ttf',
+  'native-ios/CubbyWidget/Fonts/OFL.txt', 'native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/cub.png',
+  'native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/Contents.json', 'native-ios/Shared/SmallWidget.swift',
+  'docs/superpowers/specs/2026-11-16-home-screen-widgets-design.md'];
 
 let fails = 0;
 const ok = (name, cond, detail) => {
@@ -266,6 +275,7 @@ function judge() {
 
   nativeSource();
   designPairs();
+  smallBrand();
   doseWording();
 }
 /* ---- 7. no dose or medicine wording on glass or in a shortcut (spec C6, C7; glass rule R1; CEO addition D) ----
@@ -468,6 +478,93 @@ function designPairs() {
   });
 }
 
+
+/* ---- 8. small widget brand ---------------------------------------------------------------------- */
+const COLOUR_BANS = [   // [what, regex]: a system colour, in any spelling, in a file that draws the small widget
+  ['a semantic system style (.primary, .secondary, .tertiary, .quaternary)', /\.(primary|secondary|tertiary|quaternary|quinary)\b/],
+  ['a named system colour (.white, .black, .gray, .red ... or Color.white)', /\.(white|black|gray|grey|red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|clear|accentColor)\b/],
+  ['UIColor', /\bUIColor\b/],
+  ['Color(uiColor:) or Color(.system / .label)', /\bColor\(\s*(uiColor:|\.(system|label|secondaryLabel|tertiaryLabel|separator|link|placeholderText))/],
+  ['a system background or label colour name', /\b(systemBackground|secondarySystemBackground|systemGroupedBackground|systemFill|secondaryLabel|tertiaryLabel|labelColor)\b/],
+];
+const FONT_BANS = [   // only SmallView.swift: BrandFont.swift's own last-resort fallback is the one place a system face may be named
+  ['a system text style (.font(.footnote), .font(.title3) ...)', /\.font\(\s*\./],
+  ['Font.system or .system(size:)', /\b(Font\.system|\.system\(\s*(size|\.))/],
+];
+const stripSwift = (t) => t.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, '');
+function paletteOf(t, which) {
+  const m = new RegExp('static let ' + which + ' = WTone\\(([^)]*)\\)').exec(t);
+  if (!m) return null;
+  const o = {};
+  m[1].split(',').forEach((kv) => { const [k, v] = kv.split(':').map((x) => x.trim()); o[k] = v; });
+  return o;
+}
+function smallBrand() {
+  section('8. small widget brand');
+  const drawing = walkFiles('native-ios/CubbyWidget').filter((f) => /\.swift$/.test(f) && !isGenerated(f));
+  ok('small widget: the drawing sources are found (SmallView, BrandFont, the bundle)', ['SmallView.swift', 'BrandFont.swift', 'CubbyWidgetBundle.swift'].every((n) => drawing.some((f) => f.endsWith('/' + n))), drawing.join(', '));
+  const text = {};
+  drawing.forEach((f) => { text[f] = stripSwift(rd(f)); });
+  COLOUR_BANS.forEach(([what, re]) => {
+    const hits = [];
+    drawing.forEach((f) => { const g = new RegExp(re.source, 'g'); let m; while ((m = g.exec(text[f]))) hits.push(f.split('/').pop() + ':' + lineOf(text[f], m.index) + ' ' + m[0].trim()); });
+    ok('small widget reads no system colour: ' + what, !hits.length, hits.join(', '));
+  });
+  const small = drawing.find((f) => f.endsWith('/SmallView.swift'));
+  if (small) {
+    FONT_BANS.forEach(([what, re]) => {
+      const g = new RegExp(re.source, 'g'); const hits = []; let m;
+      while ((m = g.exec(text[small]))) hits.push('SmallView.swift:' + lineOf(text[small], m.index));
+      ok('small widget reads no system font: ' + what, !hits.length, hits.join(', '));
+    });
+    // every colour handed to a modifier comes from the palette
+    const hits = []; const g = /\.(foregroundStyle|foregroundColor|fill|stroke|tint)\(\s*(?!palette\.|SmallPalette\()([^)\n]*)/g; let m;
+    while ((m = g.exec(text[small]))) hits.push('SmallView.swift:' + lineOf(text[small], m.index) + ' .' + m[1] + '(' + m[2] + ')');
+    ok('small widget colours: every foregroundStyle, fill, stroke and tint argument is the generated palette', !hits.length, hits.join(', '));
+  }
+  // the provider
+  let bundle = ''; try { bundle = stripSwift(rd('native-ios/CubbyWidget/CubbyWidgetBundle.swift')); } catch (e) { /* red below */ }
+  const fn = (name) => { const i = bundle.indexOf('func ' + name); if (i < 0) return ''; const j = bundle.indexOf('\n    }', i); return bundle.slice(i, j < 0 ? undefined : j); };
+  const ph = fn('placeholder'), snap = fn('getSnapshot');
+  ok('small widget provider: placeholder() draws SmallWidget.placeholderModel() (the sample), never the cub alone', /SmallWidget\.placeholderModel\(\)/.test(ph) && !/\.mark\(\)|wordmark|stored\(\)/.test(ph), ph || 'no placeholder() found');
+  ok('small widget provider: getSnapshot answers context.isPreview with the sample (snapshotModel), not the stored snapshot', /SmallWidget\.snapshotModel\(\s*isPreview:\s*context\.isPreview/.test(snap) && !/\.mark\(\)|wordmark/.test(snap), snap || 'no getSnapshot found');
+  // the palette equals the app's tokens, read here a second way
+  const html = rd('app/index.html'), gen = rd(SWIFT_FILL);
+  const day = themeBlock(html, ':root{'), night = themeBlock(html, '[data-theme="night"]{');
+  const res = (theme, tok) => {
+    let v = theme === 'night' && night[tok] !== undefined ? night[tok] : day[tok];
+    for (let n = 0; v && /^var\(/.test(v) && n < 5; n++) { const inner = /^var\((--[a-z0-9-]+)/.exec(v)[1]; v = theme === 'night' && night[inner] !== undefined ? night[inner] : day[inner]; }
+    return v ? v.toUpperCase().replace('#', '0x') : v;
+  };
+  [['ground', '--surface-2'], ['ink', '--ink'], ['inkSoft', '--ink-soft'], ['feed', '--feed'], ['feedInk', '--feed-ink'], ['feedSoft', '--feed-soft']].forEach(([role, tok]) => {
+    ['day', 'night'].forEach((th) => {
+      const p = paletteOf(gen, th);
+      const want = res(th, tok), have = p && p[role] ? p[role].replace('0x', '0x').toUpperCase().replace('0X', '0x') : null;
+      ok('widget palette: ' + th + ' ' + role + ' equals app/index.html ' + tok, !!want && have === want, { app: want, widget: have });
+    });
+  });
+  const fam = (tok) => { const m = new RegExp(tok + ":'([^']+)'").exec(html); return m ? m[1] : null; };
+  ok('widget palette: WFace is the app\'s --font-display and --font-body', gen.includes('static let display = "' + fam('--font-display') + '"') && gen.includes('static let body = "' + fam('--font-body') + '"'));
+  // the faces and the cub are bundled, with their licence
+  let plist = ''; try { plist = rd('native-ios/CubbyWidget/Info.plist'); } catch (e) { /* red below */ }
+  const fonts = ['Fraunces.ttf', 'NunitoSans.ttf'];
+  ok('widget fonts: Info.plist lists UIAppFonts with both faces', /<key>UIAppFonts<\/key>/.test(plist) && fonts.every((f) => plist.includes('<string>' + f + '</string>')), plist ? 'UIAppFonts or a font file name missing' : 'Info.plist unreadable');
+  fonts.forEach((f) => {
+    let b = null; try { b = fs.readFileSync(path.join(ROOT, 'native-ios/CubbyWidget/Fonts', f)); } catch (e) { /* red below */ }
+    ok('widget fonts: ' + f + ' is a TrueType file the extension bundles', !!b && b.length > 50000 && b.readUInt32BE(0) === 0x00010000, b ? 'not a TrueType sfnt' : 'missing');
+  });
+  let ofl = ''; try { ofl = rd('native-ios/CubbyWidget/Fonts/OFL.txt'); } catch (e) { /* red below */ }
+  ok('widget fonts: OFL.txt carries the licence and both copyright lines', /SIL OPEN FONT LICENSE Version 1\.1/.test(ofl) && /Fraunces Project Authors/.test(ofl) && /Nunito Sans Project Authors/.test(ofl));
+  let cub = null; try { cub = fs.readFileSync(path.join(ROOT, 'native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/cub.png')); } catch (e) { /* red below */ }
+  ok('widget cub: the one brand cub is in the extension\'s asset catalog (a PNG)', !!cub && cub.length > 20000 && cub.toString('latin1', 1, 4) === 'PNG', cub ? 'not a PNG' : 'missing');
+  // the gallery words are the spec's, character for character
+  const spec = rd('docs/superpowers/specs/2026-11-16-home-screen-widgets-design.md');
+  const copy = JSON.parse(rd('docs/widgets/widget-copy.json'));
+  const m = /small "Last feed" \/ "([^"]+)"/.exec(spec);
+  ok('gallery: the small widget\'s description is the spec\'s (section 8, Gallery row)', !!m && copy.strings['gallery.smallDesc'].text === m[1], { spec: m && m[1], copy: copy.strings['gallery.smallDesc'].text });
+  ok('gallery: small.sampleName and small.sampleClock exist, so the sample is copy, not a literal', !!copy.strings['small.sampleName'] && !!copy.strings['small.sampleClock']);
+}
+
 /* ---- self-test ---------------------------------------------------------------------------------- */
 const edit = (rel, fn) => [rel, fn];
 const jsonEdit = (fn) => edit('docs/widgets/widget-copy.json', (s) => { const o = JSON.parse(s); fn(o); return JSON.stringify(o, null, 2); });
@@ -575,6 +672,29 @@ PLANTS.push(
     addFile(SW, 'struct V { var body: some View { Text(WCopy.statusLastFeed); Button(action: go) { Label(WCopy.statusLastFeed, systemImage: "x") } } }\nstruct NapIntent: AppIntent { }\n'),
     addFile(KT, 'fun f() { Text(WCopy.statusLastFeed) }\nclass NapActionCallback : ActionCallback { }\n'),
     addFile(XM, '<appwidget-provider android:label="@string/w_gallery_small_title" android:description="@string/w_gallery_small_desc" />\n')]],
+);
+
+
+// ---- the small widget's brand: each guard gets a tree that breaks only it (CEO, 13 Dec: the 49.1 gallery showed a white
+// tile with the bare word Cubby in the system font)
+const SMALLV = 'native-ios/CubbyWidget/SmallView.swift', BUNDLE = 'native-ios/CubbyWidget/CubbyWidgetBundle.swift';
+const sub = (rel, from, to) => edit(rel, (t) => { if (!t.includes(from)) throw new Error('plant anchor not found in ' + rel + ': ' + from); return t.replace(from, to); });
+PLANTS.push(
+  ['B1) .foregroundStyle(.secondary) in SmallView', 'small widget reads no system colour: a semantic system style', [sub(SMALLV, '.foregroundStyle(palette.inkSoft)', '.foregroundStyle(.secondary)')]],
+  ['B2) Color.white in SmallView', 'small widget reads no system colour: a named system colour', [sub(SMALLV, 'struct SmallWidgetGround: View {', 'let planted = Color.white\nstruct SmallWidgetGround: View {')]],
+  ['B3) Color(uiColor: .systemBackground) in the widget bundle', 'small widget reads no system colour: Color(uiColor:)', [sub(BUNDLE, '{ SmallWidgetGround() }', '{ Color(uiColor: .systemBackground) }')]],
+  ['B3b) UIColor.label in SmallView', 'small widget reads no system colour: UIColor', [sub(SMALLV, 'struct SmallWidgetGround: View {', 'let planted = UIColor.label\nstruct SmallWidgetGround: View {')]],
+  ['B4) a system text style, .font(.footnote), in SmallView', 'small widget reads no system font: a system text style', [sub(SMALLV, '.brandFont(.body, 12, weight: 800, scales: .footnote)', '.font(.footnote)')]],
+  ['B5) .system(size: 34, design: .rounded) in SmallView', 'small widget reads no system font: Font.system', [sub(SMALLV, 'struct SmallWidgetGround: View {', 'let planted = Font.system(size: 34, design: .rounded)\nstruct SmallWidgetGround: View {')]],
+  ['B6) a colour that is not the palette handed to foregroundStyle', 'small widget colours: every foregroundStyle', [sub(SMALLV, '.foregroundStyle(palette.ink)', '.foregroundStyle(Color(hex: 0x123456))')]],
+  ['B7) placeholder() back to the cub alone', 'small widget provider: placeholder()', [sub(BUNDLE, 'SmallWidget.placeholderModel()', 'SmallWidget.mark()')]],
+  ['B8) getSnapshot ignoring context.isPreview', 'small widget provider: getSnapshot', [sub(BUNDLE, 'SmallWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), now: now)', 'SmallWidget.model(stored(), now: now)')]],
+  ['B9) the app changes --surface-2 and nobody regenerates the widget (palette drift)', 'widget palette: day ground equals app/index.html --surface-2', [sub('app/index.html', '--surface-2:#FBF7EF;', '--surface-2:#FBF7EE;')]],
+  ['B10) the night ink hand-edited in Generated.swift', 'widget palette: night ink equals app/index.html --ink', [sub('native-ios/CubbyWidget/Generated.swift', 'ink: 0xF2EADF', 'ink: 0xFFFFFF')]],
+  ['B11) UIAppFonts removed from the extension Info.plist', 'widget fonts: Info.plist lists UIAppFonts', [sub('native-ios/CubbyWidget/Info.plist', '<key>UIAppFonts</key>', '<key>UIAppFontsX</key>')]],
+  ['B12) the OFL file loses a copyright line', 'widget fonts: OFL.txt carries the licence', [sub('native-ios/CubbyWidget/Fonts/OFL.txt', 'Nunito Sans Project Authors', 'Someone Else')]],
+  ['B13) the gallery description back to "a tap to open Cubby"', 'gallery: the small widget\'s description is the spec\'s', [jsonEdit((o) => { o.strings['gallery.smallDesc'].text = 'When your baby last fed, and a tap to open Cubby.'; })], true],
+  ['B14) the spec\'s own line edited (a copy change must start there)', 'gallery: the small widget\'s description is the spec\'s', [sub('docs/superpowers/specs/2026-11-16-home-screen-widgets-design.md', 'and a tap to log the next one."; lock', 'and a tap to log it."; lock')]],
 );
 
 function stage(edits, regen) {
