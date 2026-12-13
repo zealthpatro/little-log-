@@ -70,6 +70,44 @@ final class RenderTests: XCTestCase {
         return Double(n) / Double((cg.width / 2) * (cg.height / 2))
     }
 
+    /// The long-press menu per state, drawn from the very items the app would hand the system (title and SF Symbol). A
+    /// picture of the list, not of iOS's menu: the system's own items (Edit Home Screen, Remove App) sit under these.
+    func testTheLongPressMenuListPerState() throws {
+        let states: [(String, [ShortcutItem])] = [
+            ("signedout", WidgetShortcuts.items(for: [], state: "signedOut")),
+            ("pregnant", WidgetShortcuts.items(for: [], state: "quiet")),
+            ("baby", WidgetShortcuts.items(for: ["feed", "sleep", "diaper"], state: "ok")),
+            ("loss", WidgetShortcuts.items(for: [], state: "quiet")),
+        ]
+        for (name, items) in states {
+            XCTAssertEqual(items.map(\.type), name == "baby" ? babyMenu : baseMenu, name)
+            for dark in [false, true] {
+                let ink: Color = dark ? .white : .black
+                let view = VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                        if i > 0 { Rectangle().fill(ink.opacity(0.14)).frame(height: 0.5) }
+                        HStack {
+                            Text(item.title).font(.system(size: 17))
+                            Spacer()
+                            Image(systemName: item.symbol).font(.system(size: 17))
+                        }
+                        .foregroundStyle(ink)
+                        .padding(.horizontal, 16)
+                        .frame(height: 44)
+                    }
+                }
+                .frame(width: 250)
+                .background(dark ? Color(white: 0.17) : Color(white: 0.96))
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .environment(\.colorScheme, dark ? .dark : .light)
+                let r = ImageRenderer(content: view)
+                r.scale = 3
+                let file = "menu-" + name + (dark ? "-night" : "-day")
+                try write(try XCTUnwrap(r.uiImage, file), file)
+            }
+        }
+    }
+
     /// Every state, day and night. The names are what widget-mockups/ and the contact sheet are built from.
     func testEveryStateRendersDayAndNight() throws {
         let faces: [(String, SmallWidgetModel, Bool)] = [
