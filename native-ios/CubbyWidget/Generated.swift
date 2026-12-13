@@ -339,6 +339,24 @@ enum WSnapshot {
     static let versions = [1]
 }
 
+enum WMenu {
+    /// The items set at every launch, signed in or not, in menu order, each with the go= value it opens.
+    static let base: [(key: String, go: String)] = [("note", "note"), ("health", "health")]
+    /// The base item that follows the baby items.
+    static let babyTail = "note"
+    /// The SF Symbol drawn beside a key's item, or nil for a key with none.
+    static func symbol(_ key: String) -> String? {
+        switch key {
+        case "diaper": return "arrow.triangle.2.circlepath"
+        case "feed": return "drop.fill"
+        case "health": return "heart.text.square"
+        case "note": return "square.and.pencil"
+        case "sleep": return "moon.zzz"
+        default: return nil
+        }
+    }
+}
+
 /// One theme of the widget palette, read from app/index.html: ground is --surface-2, ink --ink, inkSoft --ink-soft,
 /// feed --feed, feedInk --feed-ink, feedSoft --feed-soft.
 struct WTone: Equatable {

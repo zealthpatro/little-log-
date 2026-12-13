@@ -637,20 +637,33 @@ Server (worker.js, one route family)
 ### 6.10 Long-press app shortcuts
 
 Builder call (16 Nov, ss3, sy3): no static shortcuts on either platform. Static items cannot be removed at runtime and
-would show Feed, Sleep, Nappy to a pregnant or a bereaved parent. All are dynamic, set by the app from the snapshot's
-`shortcuts`, at most four, labelled from QUICK_ACTIONS.
+would show Feed, Sleep, Nappy to a pregnant or a bereaved parent. All are dynamic, set by native code.
+
+iPhone (13 Dec, founder: the 49.1 icon showed only the system's own items). Two layers, at most four items:
+- Base, set at every launch, signed in or not, with or without the App Group, and put back by every wipe: "Add a note"
+  (go=note), "Add a health log" (go=health). Safe at every stage. Signed out, the tap opens Cubby on sign-in.
+- Baby, when the snapshot is "ok" and its `shortcuts` lists a baby's buttons: "Log a feed", "Log sleep", "Log a nappy",
+  then "Add a note". This lifts the 4 Dec cap of three to four.
+- Signed out, quiet, pregnancy, and a loss with no living child: the base items. A loss beside a living child keeps that
+  child's items.
+- Every item carries an SF Symbol (widget-copy.json `menu.symbols`): drop.fill (feed), moon.zzz (sleep),
+  arrow.triangle.2.circlepath (nappy, a change), square.and.pencil (note), heart.text.square (health). All exist from
+  iOS 14; the app's floor is 15.
+- Titles are `shortcut.<key>` strings in widget-copy.json. The web app never asks for the base items.
+
+Android keeps the 16 Nov call for now (snapshot `shortcuts` only), labelled from QUICK_ACTIONS:
 - Baby stage: Feed, Sleep, Nappy, plus the first chosen quick action. Child stage: QUICK_DEFAULTS child order.
 - UX pass (16 Nov): "first chosen quick action" means the first that has a router target and is not gated. Say it
-  follows br5 here too: never on iOS, and on Android only once the deep-link gate shows a shortcut-opened voice log never
-  reaches the Pro sheet. Measure and Milestone get routes (6.5).
+  follows br5 here too: on Android only once the deep-link gate shows a shortcut-opened voice log never reaches the Pro
+  sheet. Measure and Milestone get routes (6.5).
 - Pregnancy owner: Kicks (28w+), Contractions (36w+), Symptom, only with the pregnancy widget's opt-in. Caregiver in
   pregnancy: none. Loss holding with no living child: none (with one, the living child's baby shortcuts stay, F3).
 - UX pass (16 Nov): a long-press is a glance anyone holding her phone can take, so the one switch, "Show my week on the
   home screen", covers both, and its helper says so (section 8). F4 holds the pregnancy widget, so the switch and these
-  shortcuts wait with it; until then pregnancy shows no shortcuts.
+  shortcuts wait with it; until then pregnancy shows no pregnancy shortcuts.
 - iOS: UIApplication.shortcutItems set by the plugin; SceneDelegate (configure.rb :88-115) turns an item into the same
-  ?go= URL. Android: ShortcutManagerCompat with ACTION_VIEW intents as in 6.5. Every wipe clears both. Nothing shows
-  until the app has run once.
+  ?go= URL. Android: ShortcutManagerCompat with ACTION_VIEW intents as in 6.5. A wipe puts iOS back to the base items
+  and empties Android's. Nothing shows until the app has run once.
 - UX pass (16 Nov): the gate holds the no-static rule. widget_parity_check fails if native-ios/ or the configure scripts
   declare UIApplicationShortcutItems, or native-android/ holds a shortcuts.xml or android.app.shortcuts meta-data; the
   Mac build checks the built Info.plist and merged manifest the same way (6.12).

@@ -1,12 +1,13 @@
 import Foundation
 
-/// A menu that records every set; onSet sees the moment of the call (used to prove the menu empties before the store).
+/// A menu that records every set; onSet sees the moment of the call (used to prove the menu drops its baby items
+/// before the store is wiped).
 final class CountingSink: ShortcutSink {
-    var items: [(type: String, title: String)] = []
+    var items: [ShortcutItem] = []
     var sets = 0
-    var onSet: (([(type: String, title: String)]) -> Void)?
-    init(_ start: [(type: String, title: String)] = []) { items = start }
-    func set(_ items: [(type: String, title: String)]) {
+    var onSet: (([ShortcutItem]) -> Void)?
+    init(_ start: [String] = []) { items = start.map { ShortcutItem(type: $0, title: "x", symbol: "x") } }
+    func set(_ items: [ShortcutItem]) {
         sets += 1
         onSet?(items)
         self.items = items
@@ -14,12 +15,17 @@ final class CountingSink: ShortcutSink {
     func current() -> [String] { items.map(\.type) }
 }
 
-/// A store whose clearAll does nothing: the menu must still be emptied by clear().
+/// A store whose clearAll does nothing: the menu must still drop its baby items on clear().
 final class StuckStore: GlassStore {
     func writeApp(v: Int, json: String, owner: String?) -> Bool { true }
     func glass() -> (held: Bool, owner: String?) { (true, "o1.0123456789abcdef") }
+    func appJSON() -> String? { snap("ok", ["feed"]) }
     func clearAll() {}
 }
+
+/// The menu's two shapes, by type.
+let baseMenu = ["go-note", "go-health"]
+let babyMenu = ["go-feed", "go-sleep", "go-diaper", "go-note"]
 
 final class FakeWeb: WebRunner {
     var ready = true

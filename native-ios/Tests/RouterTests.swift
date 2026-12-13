@@ -97,6 +97,15 @@ final class RouterTests: XCTestCase {
         XCTAssertTrue(real.loads.isEmpty && real.runs.isEmpty)
     }
 
+    // The two base items open the app the same way as the baby ones, signed in or not (the web app shows sign-in).
+    func testTheBaseItemsOpenTheirOwnScreens() {
+        for k in ["note", "health"] {
+            let web = FakeWeb(answer: 0)
+            XCTAssertTrue(OpenRouter.tap(type: "go-" + k, web: { web }, later: { _ in XCTFail("nothing to retry") }), k)
+            XCTAssertEqual(web.loads.map(\.absoluteString), ["https://little-cubby.com/app/?go=" + k + "&from=shortcut"])
+        }
+    }
+
     func testTakeReturnsTheKeyOnce() {
         OpenRouter.hold(type: "go-feed")
         XCTAssertEqual(OpenRouter.take(), "feed")
@@ -107,7 +116,7 @@ final class RouterTests: XCTestCase {
 
     func testBadKeysReachNeitherRunNorLoad() {
         for bad in ["nope", "", "feed&from=widget", "feed&mode=signIn", "feed?oobCode=x", "https://little-cubby.com/app/?go=feed",
-                    "measure", "health"] {
+                    "measure", "pump"] {
             lines = []
             let web = FakeWeb(answer: 0)
             XCTAssertFalse(OpenRouter.open(key: bad, web: web), bad)

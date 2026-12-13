@@ -5,6 +5,8 @@ import Foundation
 protocol GlassStore {
     func writeApp(v: Int, json: String, owner: String?) -> Bool
     func glass() -> (held: Bool, owner: String?)
+    /// The stored app snapshot, as written (nil when nothing is stored): what the menu is rebuilt from at launch.
+    func appJSON() -> String?
     func clearAll()
 }
 

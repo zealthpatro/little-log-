@@ -134,6 +134,12 @@
     "shortcut.note": { "text": "Add a note", "on": ["shortcut"], "platforms": ["ios"] },
     "shortcut.health": { "text": "Add a health log", "on": ["shortcut"], "platforms": ["ios"] }
   },
+  "menu": {
+    "about": "The app icon's long-press menu, set by native code only (never a static list). base: the items every launch sets, signed in or not, at every stage, each opening the app on go=. When the snapshot is ok and lists a baby's buttons, those come first and babyTail follows, four in all (rules.shortcutsMax baby buttons at most, plus babyTail). symbols: one SF Symbol per key, all present from iOS 14.",
+    "base": [ { "key": "note", "go": "note" }, { "key": "health", "go": "health" } ],
+    "babyTail": "note",
+    "symbols": { "feed": "drop.fill", "sleep": "moon.zzz", "diaper": "arrow.triangle.2.circlepath", "note": "square.and.pencil", "health": "heart.text.square" }
+  },
   "rules": {
     "staleMs": 21600000, "napAskMs": 43200000, "napMaxMs": 86400000, "ackFreshMs": 21600000,
     "dayRuleMs": 72000000, "healthReturnMs": 1209600000, "twinsToleranceMs": 86400000, "nameMax": 20,

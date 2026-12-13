@@ -15,12 +15,14 @@
  *                                  no static shortcuts anywhere.
  *   6. design pairs                DESIGN.md's widget colour pairs equal app/index.html's tokens, and each ratio is
  *                                  the WCAG ratio, rounded to two places.
+ *   7. dose wording                no dose or medicine word, nor a medicine name the app knows, in the copy file, the
+ *                                  generated native files or a widget-placed QUICK_ACTIONS label (C6, C7, R1).
  *   8. small widget brand        the small widget reads no system colour or font (only the generated palette and the
  *                                  bundled faces), its provider answers the gallery and the placeholder with the sample
  *                                  and never the stored snapshot, the palette equals app/index.html's tokens, the fonts and
  *                                  the cub are bundled, and the gallery words equal the spec's.
- *   7. dose wording                no dose or medicine word, nor a medicine name the app knows, in the copy file, the
- *                                  generated native files or a widget-placed QUICK_ACTIONS label (C6, C7, R1).
+ *   9. long-press menu         base items set at every launch and after every wipe, each with its SF Symbol, four
+ *                                  at most.
  * Later tasks add the native halves. */
 'use strict';
 const fs = require('fs');
@@ -44,7 +46,8 @@ const INPUTS = ['app/ask-data.json', 'docs/widgets/widget-copy.json', 'workers/s
   'native-ios/CubbyWidget/Info.plist', 'native-ios/CubbyWidget/Fonts/Fraunces.ttf', 'native-ios/CubbyWidget/Fonts/NunitoSans.ttf',
   'native-ios/CubbyWidget/Fonts/OFL.txt', 'native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/cub.png',
   'native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/Contents.json', 'native-ios/Shared/SmallWidget.swift',
-  'docs/superpowers/specs/2026-11-16-home-screen-widgets-design.md'];
+  'docs/superpowers/specs/2026-11-16-home-screen-widgets-design.md',
+  'native-ios/App/CubbyWidgetPlugin.swift', 'native-ios/Shared/WidgetBridge.swift', 'native-ios/Shared/Shortcuts.swift'];
 
 let fails = 0;
 const ok = (name, cond, detail) => {
@@ -276,6 +279,7 @@ function judge() {
   nativeSource();
   designPairs();
   smallBrand();
+  longPressMenu();
   doseWording();
 }
 /* ---- 7. no dose or medicine wording on glass or in a shortcut (spec C6, C7; glass rule R1; CEO addition D) ----
@@ -565,6 +569,31 @@ function smallBrand() {
   ok('gallery: small.sampleName and small.sampleClock exist, so the sample is copy, not a literal', !!copy.strings['small.sampleName'] && !!copy.strings['small.sampleClock']);
 }
 
+/* ---- 9. the long-press menu --------------------------------------------------------------------- */
+/* Dynamic items only (section 6 bans a static list), so the base items exist only if native code sets them: at every
+ * launch, and again after every wipe. */
+function longPressMenu() {
+  section('9. long-press menu');
+  const read = (rel) => { try { return stripSwift(rd(rel)); } catch (e) { return ''; } };
+  const plugin = read('native-ios/App/CubbyWidgetPlugin.swift'), bridge = read('native-ios/Shared/WidgetBridge.swift'), menu = read('native-ios/Shared/Shortcuts.swift');
+  const fn = (t, name) => { const i = t.indexOf('func ' + name); if (i < 0) return ''; const j = t.indexOf('\n    }', i); return t.slice(i, j < 0 ? undefined : j); };
+  const load = fn(plugin, 'load()');
+  ok('menu: the plugin\'s load() reconciles, so every launch sets the menu', /widgets\.reconcile\(\)/.test(load), load || 'no load() found');
+  const rec = fn(bridge, 'reconcile()');
+  ok('menu: reconcile() starts from the base items and always sets the menu (no store, no App Group, nothing held)',
+    /var items = WidgetShortcuts\.baseItems/.test(rec) && /sink\.set\(items\)/.test(rec) && !/return\b/.test(rec), rec || 'no reconcile() found');
+  const clr = fn(bridge, 'clear()');
+  ok('menu: clear() sets the base items before it wipes the store', clr.indexOf('sink.set(WidgetShortcuts.baseItems)') >= 0 && clr.indexOf('sink.set(WidgetShortcuts.baseItems)') < clr.indexOf('clearAll()'), clr || 'no clear() found');
+  ok('menu: nothing empties the menu', !/sink\.set\(\[\]\)/.test(bridge + plugin) && !/shortcutItems\s*=\s*(\[\]|nil)/.test(bridge + plugin));
+  ok('menu: every item is handed to the system with its SF Symbol', /icon: UIApplicationShortcutIcon\(systemImageName: symbol\)/.test(menu) && /items\.map\(\\\.system\)/.test(plugin));
+  const copy = JSON.parse(rd('docs/widgets/widget-copy.json'));
+  const base = ((copy.menu || {}).base || []).map((r) => r.key);
+  ok('menu: the base items are Add a note and Add a health log', sameObj(base, ['note', 'health']) && copy.strings['shortcut.note'].text === 'Add a note' && copy.strings['shortcut.health'].text === 'Add a health log', base);
+  const max = /static let menuMax = (\d+)/.exec(menu);
+  ok('menu: four items at most, the snapshot\'s shortcutsMax baby buttons and then Add a note', !!max && +max[1] === 4 && copy.rules.shortcutsMax + 1 === 4
+    && /min\(WRules\.shortcutsMax \+ 1, menuMax\)/.test(menu), { swift: max && max[1], rules: copy.rules.shortcutsMax });
+}
+
 /* ---- self-test ---------------------------------------------------------------------------------- */
 const edit = (rel, fn) => [rel, fn];
 const jsonEdit = (fn) => edit('docs/widgets/widget-copy.json', (s) => { const o = JSON.parse(s); fn(o); return JSON.stringify(o, null, 2); });
@@ -695,6 +724,12 @@ PLANTS.push(
   ['B12) the OFL file loses a copyright line', 'widget fonts: OFL.txt carries the licence', [sub('native-ios/CubbyWidget/Fonts/OFL.txt', 'Nunito Sans Project Authors', 'Someone Else')]],
   ['B13) the gallery description back to "a tap to open Cubby"', 'gallery: the small widget\'s description is the spec\'s', [jsonEdit((o) => { o.strings['gallery.smallDesc'].text = 'When your baby last fed, and a tap to open Cubby.'; })], true],
   ['B14) the spec\'s own line edited (a copy change must start there)', 'gallery: the small widget\'s description is the spec\'s', [sub('docs/superpowers/specs/2026-11-16-home-screen-widgets-design.md', 'and a tap to log the next one."; lock', 'and a tap to log it."; lock')]],
+  ['M1) load() no longer reconciles', 'menu: the plugin\'s load() reconciles', [sub('native-ios/App/CubbyWidgetPlugin.swift', 'widgets.reconcile()', '_ = widgets')]],
+  ['M2) reconcile() starts from an empty menu', 'menu: reconcile() starts from the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'var items = WidgetShortcuts.baseItems', 'var items: [ShortcutItem] = []')]],
+  ['M3) clear() empties the menu', 'menu: clear() sets the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'sink.set(WidgetShortcuts.baseItems)', 'sink.set([])')]],
+  ['M4) the icon dropped from the system item', 'menu: every item is handed to the system with its SF Symbol', [sub('native-ios/Shared/Shortcuts.swift', 'icon: UIApplicationShortcutIcon(systemImageName: symbol)', 'icon: nil')]],
+  ['M5) the cap back at three', 'menu: four items at most', [sub('native-ios/Shared/Shortcuts.swift', 'static let menuMax = 4', 'static let menuMax = 3')]],
+  ['M6) a base item dropped from the copy file (regenerated)', 'menu: the base items are Add a note', [jsonEdit((o) => { o.menu.base = o.menu.base.slice(0, 1); })], true],
 );
 
 function stage(edits, regen) {

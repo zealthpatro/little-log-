@@ -152,6 +152,37 @@ function escXml(str) {
   o = o.replace(/^ +/, (m) => '\\u0020'.repeat(m.length)).replace(/ +$/, (m) => '\\u0020'.repeat(m.length));
   return o;
 }
+/* The long-press menu's table (copy.menu). Every key it names must have an approved long title (shortcut.<key>, iOS)
+ * and an SF Symbol, a base key's go must agree with the action table where that knows the key, and the baby tail must be
+ * a base key: a half-described item is a build error, never a blank row on glass. */
+function swiftMenu(copy, actions) {
+  const menu = copy.menu;
+  if (!menu || !Array.isArray(menu.base) || !menu.base.length) throw new Error('widget-copy.json has no menu.base list');
+  const strings = copy.strings || {}, symbols = menu.symbols || {};
+  const titled = (k) => { const s = strings['shortcut.' + k]; return !!s && (s.platforms || []).indexOf('ios') >= 0 && !!String(s.text || '').trim(); };
+  const baby = actions.filter((a) => a.places.indexOf('shortcut') >= 0 && titled(a.key)).map((a) => a.key);
+  menu.base.forEach((r) => {
+    if (!/^[a-z]+$/.test(r.key || '') || !/^[a-z]+$/.test(r.go || '')) throw new Error('menu.base needs a lowercase key and go: ' + JSON.stringify(r));
+    const a = actions.filter((x) => x.key === r.key)[0];
+    if (a && a.go !== r.go) throw new Error('menu.base ' + r.key + ' opens go=' + r.go + ' but the action table says go=' + a.go);
+  });
+  const baseKeys = menu.base.map((r) => r.key);
+  if (baseKeys.indexOf(menu.babyTail) < 0) throw new Error('menu.babyTail must be one of the base keys');
+  baseKeys.concat(baby).forEach((k) => {
+    if (!titled(k)) throw new Error('the menu key ' + k + ' has no iOS shortcut.' + k + ' title');
+    if (!/^[a-z0-9]+(\.[a-z0-9]+)*$/.test(symbols[k] || '')) throw new Error('the menu key ' + k + ' has no SF Symbol in menu.symbols');
+  });
+  return 'enum WMenu {\n'
+    + '    /// The items set at every launch, signed in or not, in menu order, each with the go= value it opens.\n'
+    + '    static let base: [(key: String, go: String)] = [' + menu.base.map((r) => '(' + escSource(r.key) + ', ' + escSource(r.go) + ')').join(', ') + ']\n'
+    + '    /// The base item that follows the baby items.\n'
+    + '    static let babyTail = ' + escSource(menu.babyTail) + '\n'
+    + '    /// The SF Symbol drawn beside a key\'s item, or nil for a key with none.\n'
+    + '    static func symbol(_ key: String) -> String? {\n        switch key {\n'
+    + Object.keys(symbols).sort().map((k) => '        case ' + escSource(k) + ': return ' + escSource(symbols[k]) + '\n').join('')
+    + '        default: return nil\n        }\n    }\n}\n\n';
+}
+
 /* The palette (day and night, as 0xRRGGBB) and the two family names. Foundation only: the SwiftUI side that turns a WTone
  * into Colors is SmallView.swift, the only place a colour is read. */
 function swiftBrand(theme) {
@@ -201,6 +232,7 @@ function generateNative(copy, actions, rootDir) {
     + actsFor('ios').map((a) => '        WAction(key: ' + escSource(a.key) + ', go: ' + escSource(a.go) + ', label: ' + escSource(a.label) + ', inPlace: ' + a.inPlace + ', perBaby: ' + a.perBaby + ', places: ' + str(a.places) + '),\n').join('')
     + '    ]\n}\n\n'
     + 'enum WSnapshot {\n    static let versions = ' + swiftValue(copy.snapshot.versions) + '\n}\n\n'
+    + swiftMenu(copy, actsFor('ios'))
     + swiftBrand(readTheme(rootDir));
 
   const ak = forPlatform('android');

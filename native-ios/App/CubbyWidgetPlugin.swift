@@ -70,8 +70,8 @@ public class CubbyWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
 /// The system's dynamic long-press menu. Assigned every time (it is not rate-limited), always on the main thread.
 final class AppShortcutSink: ShortcutSink {
-    func set(_ items: [(type: String, title: String)]) {
-        let built = items.map { UIApplicationShortcutItem(type: $0.type, localizedTitle: $0.title) }
+    func set(_ items: [ShortcutItem]) {
+        let built = items.map(\.system)   // title and SF Symbol
         onMain { UIApplication.shared.shortcutItems = built }
     }
 
