@@ -4477,6 +4477,13 @@
         if (outboxSaved) saveOutbox(); // landed while hidden: the outbox no longer owes it
       }, function (e) { blobOut = Math.max(0, blobOut - 1); throw e; }).catch(function (e) { lastHhSig = null; throw e; }));
     }
+    /* Her own documents are queued now, beside the family's writes, not after the server has answered them (T95).
+       Offline that answer never comes: a Log out stops waiting after 3 s and teardown forgets the family, so a
+       journey tick or a reading saved with a family edit was never queued at all. Queued here, each sits in her
+       mutation queue on this phone and lands when she is next online and signed in. Each skips what it already sent. */
+    syncPregJourney(uidNow); // owner-only; writes the journey to the owner-owned pregnancy doc (Item 7)
+    syncMaternal(uidNow); // owner-only; writes her private categories to the protected mhealth docs
+    syncPregArchive(uidNow); // kept-after-loss memories -> her self-only users/{uid} doc
     try {
       await Promise.all(writes);
       pushNow._retryDelay = 0; pushNow._fails = 0;
@@ -4507,9 +4514,6 @@
       pushNow._retryDelay = denied ? 300000 : Math.min((pushNow._retryDelay || 4000) * 2, 300000); // backoff 8s → 5 min
       if (!pushTimer) pushTimer = setTimeout(pushNow, pushNow._retryDelay); // state stays dirty, so later edits also retry
     }
-    syncPregJourney(uidNow); // owner-only; writes the journey to the owner-owned pregnancy doc (Item 7)
-    syncMaternal(uidNow); // owner-only; writes her private categories to the protected mhealth docs
-    syncPregArchive(uidNow); // kept-after-loss memories -> her self-only users/{uid} doc
   }
 
   /* ---------- a quick close keeps what she just logged (chaos CH-bd7f70) ----------
