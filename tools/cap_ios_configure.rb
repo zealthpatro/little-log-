@@ -428,6 +428,17 @@ PLIST
 File.write(WX_ENTITLEMENTS, wx_ent) unless File.exist?(WX_ENTITLEMENTS) && File.read(WX_ENTITLEMENTS) == wx_ent
 abort("✖ #{WX_NAME}.entitlements lacks #{APP_GROUP}") unless File.read(WX_ENTITLEMENTS).include?("<string>#{APP_GROUP}</string>")
 puts "✓ #{WX_NAME}: Info.plist, PrivacyInfo.xcprivacy, entitlements (App Group #{APP_GROUP})"
+# The brand the widget draws in: Cubby's two fonts (OFL, with their licence) and the one cub (an asset catalog). Copied in
+# overwriting, never deleting; bundled into the extension AND the hostless tests, which look them up the same way.
+WX_BRAND = %w[Fonts/Fraunces.ttf Fonts/NunitoSans.ttf Fonts/OFL.txt Assets.xcassets].freeze
+WX_BRAND.each do |rel|
+  src = File.join(ROOT, 'native-ios', WX_NAME, rel)
+  abort("✖ Missing #{src}") unless File.exist?(src)
+  dst = File.join(WX_DIR, rel)
+  FileUtils.mkdir_p(File.dirname(dst))
+  File.directory?(src) ? FileUtils.cp_r(File.join(src, '.'), dst) : (FileUtils.cp(src, dst) unless File.exist?(dst) && FileUtils.compare_file(src, dst))
+end
+puts "✓ #{WX_NAME}: Cubby's fonts and cub copied in (#{WX_BRAND.join(', ')})"
 # <<< widget-extension: files
 
 project = Xcodeproj::Project.open(PROJ)
@@ -599,6 +610,11 @@ end
   ref = wn_ref.call(wx_group, File.join(WX_DIR, name))
   wx.add_resources([ref]) unless wx.resources_build_phase.files_references.include?(ref)
 end
+wx_brand_refs = %w[Fonts/Fraunces.ttf Fonts/NunitoSans.ttf Assets.xcassets].map { |rel| wn_ref.call(wx_group, File.join(WX_DIR, rel)) }
+wx_brand_refs.each do |ref|
+  [wx, tests].each { |t| t.add_resources([ref]) unless t.resources_build_phase.files_references.include?(ref) }
+end
+wn_ref.call(wx_group, File.join(WX_DIR, 'Fonts/OFL.txt'))   # the licence travels with the repo's copy, not the bundle
 %w[Info.plist].each { |name| wn_ref.call(wx_group, File.join(WX_DIR, name)) }   # referenced, never a resource
 wn_ref.call(wx_group, WX_ENTITLEMENTS)
 embed = target.copy_files_build_phases.find { |p| p.name == 'Embed Foundation Extensions' } ||

@@ -1,32 +1,40 @@
 import XCTest
 import SwiftUI
+import CoreText
 
-/// The small widget drawn for real (ImageRenderer, 158x158 pt at 3x, the size of a small widget on a 6.1" iPhone):
-/// day, night, stale and the wordmark, written as PNGs for a person to look at, plus the fits a picture cannot be
-/// trusted to show. CUBBY_RENDER_OUT (TEST_RUNNER_CUBBY_RENDER_OUT through xcodebuild) is where the PNGs go.
+/// The small widget drawn for real (ImageRenderer, 158x158 pt at 3x, the size of a small widget on a 6.1" iPhone, clipped to
+/// the widget's rounded corner): every state, day and night, written as PNGs for a person to look at, plus the fits and the
+/// font checks a picture cannot be trusted to show. CUBBY_RENDER_OUT (TEST_RUNNER_CUBBY_RENDER_OUT through xcodebuild) is
+/// where the PNGs go.
 @MainActor
 final class RenderTests: XCTestCase {
     static let side: CGFloat = 158
+    static let corner: CGFloat = 24
     let utc = WidgetClock.calendar(TimeZone(identifier: "UTC")!)
     let feedMs: Double = 1_794_881_400_000   // 2:10 AM UTC
 
-    func snapshot(name: String = "Robin", feed: Double?, at: Double) -> String {
+    func snapshot(name: String = "Robin", feed: Double?, at: Double, state: String = "ok", babies: Bool = true) -> String {
         let b: [String: Any] = ["id": "b1", "name": name, "last": ["feed": feed.map { $0 as Any } ?? NSNull()]]
-        let o: [String: Any] = ["v": 1, "state": "ok", "at": at, "activeBabyId": "b1", "babies": [b]]
+        let o: [String: Any] = ["v": 1, "state": state, "at": at, "activeBabyId": "b1", "babies": babies ? [b] : []]
         return String(data: try! JSONSerialization.data(withJSONObject: o), encoding: .utf8)!
     }
 
-    func model(name: String = "Robin", feed: Double? = 1_794_881_400_000, staleBy: Double = 0) -> SmallWidgetModel {
-        let nowMs = feedMs + 65 * 60_000
-        return SmallWidget.model(json: snapshot(name: name, feed: feed, at: nowMs - staleBy), now: Date(timeIntervalSince1970: nowMs / 1000), calendar: utc)
+    var nowMs: Double { feedMs + 65 * 60_000 }
+
+    func model(name: String = "Robin", feed: Double? = 1_794_881_400_000, staleBy: Double = 0, state: String = "ok", babies: Bool = true) -> SmallWidgetModel {
+        SmallWidget.model(json: snapshot(name: name, feed: feed, at: nowMs - staleBy, state: state, babies: babies),
+                          now: Date(timeIntervalSince1970: nowMs / 1000), calendar: utc)
     }
 
-    func render(_ m: SmallWidgetModel, dark: Bool, size: DynamicTypeSize = .large) -> UIImage? {
-        let view = SmallWidgetView(model: m)
-            .frame(width: Self.side, height: Self.side)
-            .background(SmallWidgetStyle.background)
-            .environment(\.colorScheme, dark ? .dark : .light)
-            .environment(\.dynamicTypeSize, size)
+    func render(_ m: SmallWidgetModel, dark: Bool, size: DynamicTypeSize = .large, side: CGFloat = RenderTests.side, redacted: Bool = false) -> UIImage? {
+        let view = Group {
+            if redacted { SmallWidgetView(model: m).redacted(reason: .placeholder) } else { SmallWidgetView(model: m) }
+        }
+        .frame(width: side, height: side)
+        .background(SmallWidgetGround())
+        .clipShape(RoundedRectangle(cornerRadius: Self.corner * side / Self.side, style: .continuous))
+        .environment(\.colorScheme, dark ? .dark : .light)
+        .environment(\.dynamicTypeSize, size)
         let r = ImageRenderer(content: view)
         r.scale = 3
         return r.uiImage
@@ -40,42 +48,75 @@ final class RenderTests: XCTestCase {
         try data.write(to: dir.appendingPathComponent(name + ".png"))
     }
 
-    /// The fraction of pixels that are not the ground colour (something was drawn).
+    func pixel(_ img: UIImage, _ x: Int, _ y: Int) -> (Int, Int, Int) {
+        guard let cg = img.cgImage, let data = cg.dataProvider?.data, let p = CFDataGetBytePtr(data) else { return (0, 0, 0) }
+        let o = y * cg.bytesPerRow + x * (cg.bitsPerPixel / 8)
+        return (Int(p[o]), Int(p[o + 1]), Int(p[o + 2]))
+    }
+
+    /// The fraction of pixels that are not the ground colour (something was drawn); the ground is read off the top edge,
+    /// inside the rounded corner.
     func inked(_ img: UIImage) -> Double {
         guard let cg = img.cgImage, let data = cg.dataProvider?.data, let p = CFDataGetBytePtr(data) else { return 0 }
         let bpr = cg.bytesPerRow, bpp = cg.bitsPerPixel / 8
-        let g = (p[0], p[1], p[2])
+        let g = pixel(img, cg.width / 2, 6)
         var n = 0
         for y in Swift.stride(from: 0, to: cg.height, by: 2) {
             for x in Swift.stride(from: 0, to: cg.width, by: 2) {
                 let o = y * bpr + x * bpp
-                if abs(Int(p[o]) - Int(g.0)) > 24 || abs(Int(p[o + 1]) - Int(g.1)) > 24 || abs(Int(p[o + 2]) - Int(g.2)) > 24 { n += 1 }
+                if abs(Int(p[o]) - g.0) > 24 || abs(Int(p[o + 1]) - g.1) > 24 || abs(Int(p[o + 2]) - g.2) > 24 { n += 1 }
             }
         }
         return Double(n) / Double((cg.width / 2) * (cg.height / 2))
     }
 
-    func testTheFourFacesRender() throws {
+    /// Every state, day and night. The names are what widget-mockups/ and the contact sheet are built from.
+    func testEveryStateRendersDayAndNight() throws {
         let faces: [(String, SmallWidgetModel, Bool)] = [
-            ("small-ok-day", model(), false),
-            ("small-ok-night", model(), true),
-            ("small-stale-day", model(staleBy: Double(WRules.staleMs) + 7 * 60_000), false),
-            ("small-wordmark-day", SmallWidget.model(json: nil, now: Date(), calendar: utc), false),
+            ("gallery", SmallWidget.snapshotModel(isPreview: true, stored: nil, now: Date()), false),
+            ("placeholder", SmallWidget.placeholderModel(), true),
+            ("feed-fresh", model(), false),
+            ("feed-notyet", model(feed: nil), false),
+            ("stale", model(staleBy: Double(WRules.staleMs) + 7 * 60_000), false),
+            ("signedout", model(state: "signedOut", babies: false), false),
+            ("nobaby", model(babies: false), false),
+            ("quiet", model(state: "quiet", babies: false), false),
         ]
-        for (name, m, dark) in faces {
-            let img = try XCTUnwrap(render(m, dark: dark), name)
-            XCTAssertEqual(img.size, CGSize(width: Self.side, height: Self.side), name)
-            XCTAssertEqual(img.cgImage?.width, Int(Self.side * 3), name)
-            let ink = inked(img)
-            XCTAssertGreaterThan(ink, 0.005, name)   // something is drawn
-            XCTAssertLessThan(ink, 0.5, name)        // and it is not a block of colour
-            try write(img, name)
+        for (name, m, redacted) in faces {
+            for dark in [false, true] {
+                let file = "small-" + name + (dark ? "-night" : "-day")
+                let img = try XCTUnwrap(render(m, dark: dark, redacted: redacted), file)
+                XCTAssertEqual(img.size, CGSize(width: Self.side, height: Self.side), file)
+                XCTAssertEqual(img.cgImage?.width, Int(Self.side * 3), file)
+                let ink = inked(img)
+                XCTAssertGreaterThan(ink, 0.005, file)   // something is drawn
+                XCTAssertLessThan(ink, 0.7, file)        // and it is not a block of colour
+                try write(img, file)
+            }
         }
-        // Night is dark ground, day is light ground.
-        let day = try XCTUnwrap(render(model(), dark: false)?.cgImage), night = try XCTUnwrap(render(model(), dark: true)?.cgImage)
-        func ground(_ cg: CGImage) -> Int { Int(CFDataGetBytePtr(cg.dataProvider!.data!)![0]) }
-        XCTAssertGreaterThan(ground(day), 200)
-        XCTAssertLessThan(ground(night), 60)
+        // The ground is Cubby's --surface-2 in each theme, not the system's white or black.
+        for (dark, tone) in [(false, WPalette.day), (true, WPalette.night)] {
+            let img = try XCTUnwrap(render(model(), dark: dark))
+            let g = pixel(img, Int(Self.side * 3) / 2, 6)
+            let want = (Int(tone.ground >> 16 & 0xFF), Int(tone.ground >> 8 & 0xFF), Int(tone.ground & 0xFF))
+            XCTAssertLessThanOrEqual(abs(g.0 - want.0) + abs(g.1 - want.1) + abs(g.2 - want.2), 6, "ground \(g) is not the palette's \(want)")
+        }
+    }
+
+    func testTheFloorSizeAndXXLargeRender() throws {
+        let long = ["feed-fresh": model(), "stale": model(staleBy: Double(WRules.staleMs) + 7 * 60_000), "signedout": model(state: "signedOut", babies: false),
+                    "nobaby": model(babies: false), "feed-notyet": model(feed: nil)]
+        for (name, m) in long {
+            for dark in [false, true] {
+                let img = try XCTUnwrap(render(m, dark: dark, size: .xxLarge), name)
+                XCTAssertGreaterThan(inked(img), 0.005, name)
+                try write(img, "small-" + name + (dark ? "-night" : "-day") + "-xxl")
+            }
+        }
+        // The 148pt floor (the smallest iPhone widget), where the clock and the label must still fit.
+        let floor = try XCTUnwrap(render(model(name: "Alexandria Catherine"), dark: false, size: .xxLarge, side: 148))
+        try write(floor, "small-feed-fresh-day-floor148-xxl")
+        try write(try XCTUnwrap(render(SmallWidget.sample(), dark: true, size: .large, side: 148)), "small-gallery-night-floor148")
     }
 
     // Each line's natural width at the largest Dynamic Type the widget allows must fit inside the margins, so a
@@ -91,10 +132,20 @@ final class RenderTests: XCTestCase {
                 XCTAssertLessThanOrEqual(w, inner, clock + " " + mer + " is \(w) pt wide, the widget has \(inner)")
             }
         }
-        let tail = width(Text(WCopy.sepDot + WCopy.smallLastFeed).font(.footnote.weight(.semibold)).lineLimit(1))
+        let tail = width(Text(WCopy.sepDot + WCopy.smallLastFeed).brandFont(.body, 12, weight: 800, scales: .footnote).lineLimit(1))
         XCTAssertLessThanOrEqual(tail + 24, inner, "the label tail leaves no room for a name")
-        let ago = width(Text(WidgetClock.ago(fromMs: 0, nowMs: (5 * 3600 + 55 * 60) * 1000)).font(.footnote).lineLimit(1))
-        XCTAssertLessThanOrEqual(ago, inner)
+        let ago = width(Text(WidgetClock.ago(fromMs: 0, nowMs: (5 * 3600 + 55 * 60) * 1000)).brandFont(.body, 12, weight: 700, scales: .footnote).lineLimit(1))
+        XCTAssertLessThanOrEqual(ago + 13, inner)
+    }
+
+    /// The gallery's sample label, "Your baby · last feed", is drawn whole at the default text size (it is the first thing a
+    /// person sees of the widget), at the 148pt floor's inner width.
+    func testTheSampleLabelIsNotTruncatedAtTheDefaultSize() {
+        let s = SmallWidget.sample()
+        let r = ImageRenderer(content: Text(s.name + s.labelTail).brandFont(.body, 12, weight: 800, scales: .footnote).lineLimit(1).fixedSize()
+            .environment(\.dynamicTypeSize, .large))
+        let w = r.uiImage?.size.width ?? .infinity
+        XCTAssertLessThanOrEqual(w, 148 - 2 * SmallWidgetView.margin, "the sample label is \(w) pt wide and would truncate")
     }
 
     func width<V: View>(_ v: V) -> CGFloat {
@@ -107,8 +158,33 @@ final class RenderTests: XCTestCase {
             let img = try XCTUnwrap(render(model(name: name), dark: false, size: .xxLarge), name)
             XCTAssertGreaterThan(inked(img), 0.005, name)
             try write(img, file)
+            try write(try XCTUnwrap(render(model(name: name), dark: true, size: .xxLarge), name), file.replacingOccurrences(of: "-xxl", with: "-night-xxl"))
         }
-        let notYet = try XCTUnwrap(render(model(feed: nil), dark: true, size: .xxLarge))
-        try write(notYet, "small-notyet-night-xxl")
+    }
+
+    // ---- Cubby's own faces and the cub: the picture proves they look right, these prove they are the ones in use ---------
+
+    func testTheWidgetDrawsInCubbysFacesNotTheSystems() throws {
+        let display = try XCTUnwrap(BrandFont.faceName(.display), "Fraunces is not in the bundle: the widget would draw in the system face")
+        let body = try XCTUnwrap(BrandFont.faceName(.body), "Nunito Sans is not in the bundle: the widget would draw in the system face")
+        XCTAssertTrue(display.hasPrefix("Fraunces"), display)
+        XCTAssertTrue(body.hasPrefix("NunitoSans"), body)
+        // The family names the generated palette file says the app uses.
+        XCTAssertEqual(WFace.display, "Fraunces")
+        XCTAssertEqual(WFace.body, "Nunito Sans")
+        // The weight axis is really applied: the same word is wider at 800 than at 400 (a system fallback would not vary like this).
+        func w(_ face: BrandFont.Face, _ weight: CGFloat) -> Double {
+            let f = BrandFont.ctFont(face, size: 40, weight: weight)!
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: "Cubby 2:10", attributes: [.font: f]))
+            return CTLineGetTypographicBounds(line, nil, nil, nil)
+        }
+        XCTAssertGreaterThan(w(.display, 800), w(.display, 400) + 4)
+        XCTAssertGreaterThan(w(.body, 800), w(.body, 400) + 4)
+    }
+
+    func testTheCubIsInTheBundle() throws {
+        let cub = try XCTUnwrap(UIImage(named: "CubbyCub", in: BrandFont.bundle, compatibleWith: nil), "CubbyCub is not in the asset catalog")
+        XCTAssertGreaterThan(cub.size.width, 100)
+        XCTAssertGreaterThan(cub.size.height, 100)
     }
 }

@@ -93,6 +93,8 @@ object WCopy {
     val smallMomentMonths: Int get() = R.string.w_small_moment_months
     val smallMomentYear1: Int get() = R.string.w_small_moment_year1
     val smallMomentYears: Int get() = R.string.w_small_moment_years
+    val smallSampleClock: Int get() = R.string.w_small_sample_clock
+    val smallSampleName: Int get() = R.string.w_small_sample_name
     val smallSleepStart: Int get() = R.string.w_small_sleep_start
     val smallSleepStop: Int get() = R.string.w_small_sleep_stop
     val smallTwinsLabel: Int get() = R.string.w_small_twins_label
@@ -210,6 +212,8 @@ object WCopy {
         "small.moment.months" to R.string.w_small_moment_months,
         "small.moment.year1" to R.string.w_small_moment_year1,
         "small.moment.years" to R.string.w_small_moment_years,
+        "small.sampleClock" to R.string.w_small_sample_clock,
+        "small.sampleName" to R.string.w_small_sample_name,
         "small.sleepStart" to R.string.w_small_sleep_start,
         "small.sleepStop" to R.string.w_small_sleep_stop,
         "small.twinsLabel" to R.string.w_small_twins_label,

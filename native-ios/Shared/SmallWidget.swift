@@ -4,7 +4,7 @@
 import Foundation
 
 /// The parts of the app snapshot (app/widget-snapshot.js buildWidgetSnapshot, roadmap 2.5) the small widget reads.
-/// Unknown fields are ignored; a missing or mistyped field fails the decode, and the widget draws the wordmark.
+/// Unknown fields are ignored; a missing or mistyped field fails the decode, and the widget draws the cub alone.
 struct SmallSnapshot: Decodable, Equatable {
     let v: Int
     let state: String
@@ -31,14 +31,20 @@ struct SmallSnapshot: Decodable, Equatable {
     }
 }
 
-/// What the small widget draws. `wordmark` is everything that is not one baby's last feed.
+/// What the small widget draws. Four faces, and none of them is ever just a word:
+///   feed     a baby's last feed (also the gallery's sample, `isSample`)
+///   message  the cub and one sentence that says what to do (WCopy fallback.*): signed out, stale, no baby
+///   mark     the cub alone: quiet or loss, no data, a version this binary does not read, an unreadable container
 struct SmallWidgetModel: Equatable {
-    enum Mode: Equatable { case wordmark, feed }
+    enum Mode: Equatable { case feed, message, mark }
 
     var mode: Mode
     /// The body link: always one WidgetLink built, never a URL read from the snapshot.
     var url: URL
-    var wordmark: String = WCopy.wordCubby
+    /// The sentence under the cub, for `message` only.
+    var message: String?
+    /// True for the gallery's preview and the placeholder: made-up times and a made-up name, never a stored snapshot.
+    var isSample: Bool = false
     /// The baby's name: the one part of the label line that may truncate (tail).
     var name: String = ""
     /// sep.dot + small.lastFeed: drawn whole after the name.
@@ -50,8 +56,6 @@ struct SmallWidgetModel: Equatable {
     var notYet: String?
     /// "1 hr, 5 min ago", "Just now", or a day label ("Yesterday", "Sat", "14 Oct") for an older feed.
     var ago: String?
-    /// header.updated (or its yesterday/day forms) with the snapshot's time, only once the snapshot is stale.
-    var updated: String?
     /// What VoiceOver reads for the whole widget.
     var a11y: String = WCopy.wordCubby
 }
@@ -66,19 +70,57 @@ enum SmallWidget {
         return (0...n).map { now.addingTimeInterval(Double($0) * entryStepSeconds) }
     }
 
-    static func wordmark() -> SmallWidgetModel {
-        SmallWidgetModel(mode: .wordmark, url: WidgetLink.home)
+    /// The cub alone: quiet or loss, no data, an unknown version, an unreadable container.
+    static func mark() -> SmallWidgetModel {
+        SmallWidgetModel(mode: .mark, url: WidgetLink.home)
+    }
+
+    static func message(_ text: String) -> SmallWidgetModel {
+        var m = SmallWidgetModel(mode: .message, url: WidgetLink.home)
+        m.message = text
+        m.a11y = text
+        return m
+    }
+
+    /// What the gallery shows (and the placeholder): "Your baby · last feed", 2:40 PM, "1 hr, 20 min ago". Made up in full,
+    /// so it never holds a real name or a stored time, whatever the App Group holds.
+    static let sampleAgoMs: Double = 80 * 60_000
+    static func sample() -> SmallWidgetModel {
+        var m = SmallWidgetModel(mode: .feed, url: WidgetLink.home)
+        m.isSample = true
+        m.name = WCopy.smallSampleName
+        m.labelTail = WCopy.sepDot + WCopy.smallLastFeed
+        m.clock = WCopy.smallSampleClock
+        m.meridiem = WCopy.timePm
+        m.ago = WidgetClock.ago(fromMs: 0, nowMs: sampleAgoMs)
+        m.a11y = WCopy.fill(WCopy.a11yLastFeed, ["name": WCopy.smallSampleName, "time": WCopy.smallSampleClock + " " + WCopy.timePm])
+        return m
+    }
+
+    /// What WidgetKit's placeholder draws: the sample, which the system then redacts. Never the cub alone, never stored data.
+    static func placeholderModel() -> SmallWidgetModel { sample() }
+
+    /// What a snapshot request draws. The gallery asks with isPreview true and always gets the sample: it must never show a
+    /// real baby's name, nor a blank when nothing is stored yet. A real snapshot request draws the stored one.
+    static func snapshotModel(isPreview: Bool, stored: SmallSnapshot?, now: Date, calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
+        isPreview ? sample() : model(stored, now: now, calendar: calendar)
     }
 
     static func model(json: String?, now: Date, calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
         model(SmallSnapshot.decode(json), now: now, calendar: calendar)
     }
 
-    /// "ok" with at least one baby: the active baby (else the first). Anything else: the wordmark.
+    /// signedOut: "Open Cubby to sign in." ok with no baby: "Open Cubby to pick a baby." ok but stale (over WRules.staleMs
+    /// since the app last saw it): "Open Cubby to catch up." (statuses are hidden, spec 6.9). ok with a baby: that feed.
+    /// Anything else (no snapshot, unreadable, unknown version, quiet or loss): the cub alone.
     static func model(_ snap: SmallSnapshot?, now: Date, calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
-        guard let s = snap, s.state == "ok", let first = s.babies.first else { return wordmark() }
-        let baby = s.babies.first { $0.id == s.activeBabyId } ?? first
+        guard let s = snap else { return mark() }
+        if s.state == "signedOut" { return message(WCopy.fallbackSignedOut) }
+        guard s.state == "ok" else { return mark() }
+        guard let first = s.babies.first else { return message(WCopy.fallbackPickBaby) }
         let nowMs = now.timeIntervalSince1970 * 1000
+        if nowMs - s.at > Double(WRules.staleMs) { return message(WCopy.fallbackStale) }
+        let baby = s.babies.first { $0.id == s.activeBabyId } ?? first
         var m = SmallWidgetModel(mode: .feed, url: WidgetLink.url(baby: baby.id) ?? WidgetLink.home)
         m.name = baby.name
         m.labelTail = WCopy.sepDot + WCopy.smallLastFeed
@@ -93,16 +135,6 @@ enum SmallWidget {
         } else {
             m.notYet = WCopy.statusNotYet
             m.a11y = WCopy.fill(WCopy.a11yLastFeed, ["name": baby.name, "time": WCopy.statusNotYet])
-        }
-        if nowMs - s.at > Double(WRules.staleMs) {
-            let p = WidgetClock.parts(s.at, calendar)
-            let time = p.clock + " " + p.meridiem
-            switch WidgetClock.dayLabel(s.at, nowMs: nowMs, calendar) {
-            case nil: m.updated = WCopy.fill(WCopy.headerUpdated, ["time": time])
-            case let d? where d.yesterday: m.updated = WCopy.fill(WCopy.headerUpdatedYesterday, ["time": time])
-            case let d?: m.updated = WCopy.fill(WCopy.headerUpdatedDay, ["day": d.text, "time": time])
-            }
-            m.a11y += WCopy.sepDot + (m.updated ?? "")
         }
         return m
     }

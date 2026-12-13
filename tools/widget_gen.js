@@ -73,12 +73,48 @@ function generate(root) {
     napCases: copy.napCases || [],
   };
 
-  const native = generateNative(copy, readQuickActions(root));
+  const native = generateNative(copy, readQuickActions(root), root);
   return Object.assign({
     'workers/shared/widget-rules.mjs': rulesMjs,
     'app/since-rules.js': sinceJs,
     'docs/widgets/widget-fixtures.json': lit(fixtures) + '\n',
   }, native);
+}
+
+/* ---- the palette and the faces (the widget's day and night, from the app's own tokens) --------------------------
+ * The small widget draws in Cubby's colours, never the system's. The values are READ from app/index.html's :root (day)
+ * and [data-theme="night"] blocks here, so the app's tokens are the one source: change one and `--check` fails until the
+ * widget is regenerated. DESIGN.md "Home-screen widgets" says the widget ground is --surface-2.
+ * Roles: ground --surface-2, ink --ink, inkSoft --ink-soft, feed --feed, feedInk --feed-ink, feedSoft --feed-soft. */
+const PALETTE_ROLES = [['ground', '--surface-2'], ['ink', '--ink'], ['inkSoft', '--ink-soft'], ['feed', '--feed'], ['feedInk', '--feed-ink'], ['feedSoft', '--feed-soft']];
+function cssBlock(html, start) {
+  const a = html.indexOf(start);
+  if (a < 0) throw new Error('app/index.html has no ' + start + ' block');
+  const b = html.indexOf('\n}', a);
+  const tokens = {};
+  html.slice(a, b < 0 ? undefined : b).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g, (m, k, v) => { tokens[k] = v.trim(); return m; });
+  return tokens;
+}
+function readTheme(root) {
+  const html = fs.readFileSync(path.join(root, 'app/index.html'), 'utf8');
+  const day = cssBlock(html, '\n:root{'), night = cssBlock(html, '\n[data-theme="night"]{');
+  const resolve = (theme, tok) => {
+    let v = theme === 'night' && night[tok] !== undefined ? night[tok] : day[tok];
+    for (let n = 0; v && /^var\(/.test(v) && n < 5; n++) {
+      const inner = /^var\((--[a-z0-9-]+)/.exec(v)[1];
+      v = theme === 'night' && night[inner] !== undefined ? night[inner] : day[inner];
+    }
+    if (!/^#[0-9a-fA-F]{6}$/.test(v || '')) throw new Error('widget palette: ' + theme + ' ' + tok + ' is ' + JSON.stringify(v) + ', not a #RRGGBB the widget can draw');
+    return v.toUpperCase();
+  };
+  const tones = {};
+  ['day', 'night'].forEach((t) => { tones[t] = {}; PALETTE_ROLES.forEach(([role, tok]) => { tones[t][role] = resolve(t, tok); }); });
+  const face = (tok) => {
+    const m = /^'([^']+)'/.exec(day[tok] || '');
+    if (!m) throw new Error('app/index.html ' + tok + ' does not start with a quoted family');
+    return m[1];
+  };
+  return { tones, display: face('--font-display'), body: face('--font-body') };
 }
 
 /* ---- the native constants (plan 1 Task 6, roadmap 2.3) ------------------------------------------------------
@@ -116,7 +152,18 @@ function escXml(str) {
   o = o.replace(/^ +/, (m) => '\\u0020'.repeat(m.length)).replace(/ +$/, (m) => '\\u0020'.repeat(m.length));
   return o;
 }
-function generateNative(copy, actions) {
+/* The palette (day and night, as 0xRRGGBB) and the two family names. Foundation only: the SwiftUI side that turns a WTone
+ * into Colors is SmallView.swift, the only place a colour is read. */
+function swiftBrand(theme) {
+  const hex = (h) => '0x' + h.slice(1);
+  const tone = (t) => 'WTone(' + PALETTE_ROLES.map(([role]) => role + ': ' + hex(theme.tones[t][role])).join(', ') + ')';
+  return '/// One theme of the widget palette, read from app/index.html: ground is --surface-2, ink --ink, inkSoft --ink-soft,\n'
+    + '/// feed --feed, feedInk --feed-ink, feedSoft --feed-soft.\n'
+    + 'struct WTone: Equatable {\n' + PALETTE_ROLES.map(([role]) => '    let ' + role + ': UInt32\n').join('') + '}\n\n'
+    + 'enum WPalette {\n    static let day = ' + tone('day') + '\n    static let night = ' + tone('night') + '\n}\n\n'
+    + 'enum WFace {\n    static let display = ' + escSource(theme.display) + '\n    static let body = ' + escSource(theme.body) + '\n}\n';
+}
+function generateNative(copy, actions, rootDir) {
   const strings = copy.strings || {};
   const forPlatform = (pl) => Object.keys(strings).sort().filter((k) => (strings[k].platforms || []).indexOf(pl) >= 0);
   const actsFor = (pl) => actions.filter((a) => !a.platforms || a.platforms.indexOf(pl) >= 0);
@@ -153,7 +200,8 @@ function generateNative(copy, actions) {
     + 'enum WActions {\n    static let all: [WAction] = [\n'
     + actsFor('ios').map((a) => '        WAction(key: ' + escSource(a.key) + ', go: ' + escSource(a.go) + ', label: ' + escSource(a.label) + ', inPlace: ' + a.inPlace + ', perBaby: ' + a.perBaby + ', places: ' + str(a.places) + '),\n').join('')
     + '    ]\n}\n\n'
-    + 'enum WSnapshot {\n    static let versions = ' + swiftValue(copy.snapshot.versions) + '\n}\n';
+    + 'enum WSnapshot {\n    static let versions = ' + swiftValue(copy.snapshot.versions) + '\n}\n\n'
+    + swiftBrand(readTheme(rootDir));
 
   const ak = forPlatform('android');
   const kotlin = '// ' + GEN_NOTE + '\npackage com.littlecubby.app.widget\n\nimport com.littlecubby.app.R\n\n'
@@ -206,7 +254,7 @@ function readQuickActions(root) {
   }));
 }
 
-module.exports = { generate, readQuickActions, readAllActions, camelName, snakeName };
+module.exports = { generate, readQuickActions, readAllActions, readTheme, camelName, snakeName };
 
 if (require.main === module) {
   const root = path.join(__dirname, '..');

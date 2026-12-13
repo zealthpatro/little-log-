@@ -39,7 +39,6 @@ final class SmallWidgetTests: XCTestCase {
         XCTAssertEqual(m.meridiem, WCopy.timeAm)
         XCTAssertEqual(m.ago, "1 " + WCopy.agoHr + ", 5 " + WCopy.agoMin + " " + WCopy.statusAgo)
         XCTAssertNil(m.notYet)
-        XCTAssertNil(m.updated)
         XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?baby=b1&from=widget")
         XCTAssertEqual(m.a11y, "Robin's last feed, 2:10 AM")
     }
@@ -53,14 +52,18 @@ final class SmallWidgetTests: XCTestCase {
         XCTAssertEqual(m.name, "Robin")
     }
 
-    func testStaleAddsTheUpdatedLine() {
+    func testStaleIsTheCatchUpMessageNotOldTimes() {
         let at = now.timeIntervalSince1970 * 1000 - Double(WRules.staleMs) - 60_000   // 6 h 1 min ago: 20:09 UTC
         let m = model(app(at: at))
-        XCTAssertEqual(m.mode, .feed)
-        XCTAssertEqual(m.updated, WCopy.fill(WCopy.headerUpdated, ["time": "9:14 PM"]))
-        XCTAssertEqual(m.clock, "2:10")   // the times stay
+        XCTAssertEqual(m.mode, .message)
+        XCTAssertEqual(m.message, "Open Cubby to catch up.")
+        XCTAssertEqual(m.message, WCopy.fallbackStale)
+        XCTAssertNil(m.clock)   // statuses are hidden (spec 6.9), never old times with a small apology
+        XCTAssertEqual(m.name, "")
+        XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?from=widget")
+        XCTAssertEqual(m.a11y, WCopy.fallbackStale)
         // Exactly at staleMs it is not stale yet.
-        XCTAssertNil(model(app(at: now.timeIntervalSince1970 * 1000 - Double(WRules.staleMs))).updated)
+        XCTAssertEqual(model(app(at: now.timeIntervalSince1970 * 1000 - Double(WRules.staleMs))).mode, .feed)
     }
 
     func testActiveBabyIsShownAndAMissingOneFallsBackToTheFirst() {
@@ -91,9 +94,26 @@ final class SmallWidgetTests: XCTestCase {
         XCTAssertEqual("Alexandria Catherine".count, 20)
     }
 
-    // ---- everything else is the wordmark ------------------------------------------------------------------------
+    // ---- the words that say what to do, and the cub alone -------------------------------------------------------
 
-    func testEverythingElseIsTheWordmark() {
+    func testSignedOutAndNoBabyAreSentencesWithTheCub() {
+        let out = model(app(state: "signedOut", active: nil, babies: []))
+        XCTAssertEqual(out.mode, .message)
+        XCTAssertEqual(out.message, "Open Cubby to sign in.")
+        XCTAssertEqual(out.message, WCopy.fallbackSignedOut)
+        let none = model(app(babies: []))
+        XCTAssertEqual(none.mode, .message)
+        XCTAssertEqual(none.message, "Open Cubby to pick a baby.")
+        XCTAssertEqual(none.message, WCopy.fallbackPickBaby)
+        for m in [out, none] {
+            XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?from=widget")
+            XCTAssertNil(m.clock)
+            XCTAssertEqual(m.name, "")
+            XCTAssertEqual(m.a11y, m.message)
+        }
+    }
+
+    func testEverythingElseIsTheCubAlone() {
         var o = try! JSONSerialization.jsonObject(with: app().data(using: .utf8)!) as! [String: Any]
         o.removeValue(forKey: "babies")
         let cases: [(String, String?)] = [
@@ -105,19 +125,55 @@ final class SmallWidgetTests: XCTestCase {
             ("v as a string", app(v: "1")),
             ("quiet", app(state: "quiet", babies: [])),
             ("quiet with a baby left over", app(state: "quiet")),
-            ("signedOut", app(state: "signedOut", active: nil, babies: [])),
-            ("ok with no babies", app(babies: [])),
             ("ok with no babies key", json(o)),
             ("a feed that is a string", app(babies: [["id": "b1", "name": "Robin", "last": ["feed": "2:10"]]])),
         ]
         for (name, s) in cases {
             let m = model(s)
-            XCTAssertEqual(m.mode, .wordmark, name)
-            XCTAssertEqual(m.wordmark, WCopy.wordCubby, name)
+            XCTAssertEqual(m.mode, .mark, name)
+            XCTAssertNil(m.message, name)
             XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?from=widget", name)
             XCTAssertNil(m.clock, name)
             XCTAssertEqual(m.name, "", name)
+            XCTAssertEqual(m.a11y, WCopy.wordCubby, name)
         }
+    }
+
+    // ---- the gallery and the placeholder: a made-up sample, never the cub alone, never a real name ----------------
+
+    func testThePreviewAndThePlaceholderAreTheSampleWhateverIsStored() {
+        // A real baby, a real feed, fresh: the gallery still shows the sample.
+        let stored = SmallSnapshot.decode(app(babies: [baby("b1", "Robin", feed: feedMs)]))
+        XCTAssertNotNil(stored)
+        let preview = SmallWidget.snapshotModel(isPreview: true, stored: stored, now: now, calendar: utc)
+        let placeholder = SmallWidget.placeholderModel()
+        for (what, m) in [("preview with a stored snapshot", preview),
+                          ("preview with nothing stored", SmallWidget.snapshotModel(isPreview: true, stored: nil, now: now, calendar: utc)),
+                          ("preview with a signed-out snapshot", SmallWidget.snapshotModel(isPreview: true, stored: SmallSnapshot.decode(app(state: "signedOut", babies: [])), now: now, calendar: utc)),
+                          ("placeholder", placeholder)] {
+            XCTAssertEqual(m.mode, .feed, what)          // never the cub alone, never a lone word
+            XCTAssertTrue(m.isSample, what)
+            XCTAssertEqual(m, SmallWidget.sample(), what)
+            XCTAssertEqual(m.name, WCopy.smallSampleName, what)
+            XCTAssertNotEqual(m.name, "Robin", what)      // never the stored baby's name
+            XCTAssertEqual(m.clock, WCopy.smallSampleClock, what)
+            XCTAssertEqual(m.meridiem, WCopy.timePm, what)
+            XCTAssertEqual(m.ago, "1 " + WCopy.agoHr + ", 20 " + WCopy.agoMin + " " + WCopy.statusAgo, what)
+            XCTAssertEqual(m.labelTail, WCopy.sepDot + WCopy.smallLastFeed, what)
+            XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?from=widget", what)   // no baby id in the link
+            XCTAssertFalse(m.a11y.contains("Robin"), what)
+        }
+        XCTAssertEqual(WCopy.smallSampleName, "Your baby")
+        // A real snapshot request is not the sample.
+        let real = SmallWidget.snapshotModel(isPreview: false, stored: stored, now: now, calendar: utc)
+        XCTAssertFalse(real.isSample)
+        XCTAssertEqual(real.name, "Robin")
+        XCTAssertEqual(SmallWidget.snapshotModel(isPreview: false, stored: nil, now: now, calendar: utc).mode, .mark)
+    }
+
+    func testTheGalleryWordsAreTheSpecs() {
+        XCTAssertEqual(WCopy.gallerySmallTitle, "Last feed")
+        XCTAssertEqual(WCopy.gallerySmallDesc, "When your baby last fed, and a tap to log the next one.")
     }
 
     func testABadBabyIdStillDrawsButLinksHome() {
@@ -196,8 +252,8 @@ final class SmallWidgetTests: XCTestCase {
         // Each entry is drawn for its own moment: the ago line moves on, and staleness arrives with no app open.
         let s = app()
         XCTAssertEqual(SmallWidget.model(json: s, now: d[1], calendar: utc).ago, "1 " + WCopy.agoHr + ", 10 " + WCopy.agoMin + " " + WCopy.statusAgo)
-        XCTAssertNil(SmallWidget.model(json: s, now: d[72], calendar: utc).updated)
-        XCTAssertNotNil(SmallWidget.model(json: s, now: d[72].addingTimeInterval(1), calendar: utc).updated)
+        XCTAssertEqual(SmallWidget.model(json: s, now: d[72], calendar: utc).mode, .feed)
+        XCTAssertEqual(SmallWidget.model(json: s, now: d[72].addingTimeInterval(1), calendar: utc).message, WCopy.fallbackStale)
     }
 
     // ---- the link -----------------------------------------------------------------------------------------------

@@ -71,7 +71,7 @@ enum WCopy {
     static let galleryMediumDescA = "When your baby last fed, slept and had a nappy, and a tap to log the next."
     static let galleryMediumDescB = "When your baby last fed, slept and had a nappy. Start and stop sleep right here."
     static let galleryMediumTitle = "Feed, sleep, nappy"
-    static let gallerySmallDesc = "When your baby last fed, and a tap to open Cubby."
+    static let gallerySmallDesc = "When your baby last fed, and a tap to log the next one."
     static let gallerySmallTitle = "Last feed"
     static let headerAsk = "Still asleep?"
     static let headerUpdated = "Updated {time}"
@@ -93,12 +93,16 @@ enum WCopy {
     static let sepDot = " · "
     static let shortcutDiaper = "Log a nappy"
     static let shortcutFeed = "Log a feed"
+    static let shortcutHealth = "Add a health log"
+    static let shortcutNote = "Add a note"
     static let shortcutSleep = "Log sleep"
     static let smallLastFeed = "last feed"
     static let smallMomentMonth1 = "{name} · 1 month today"
     static let smallMomentMonths = "{name} · {age} months today"
     static let smallMomentYear1 = "{name} · 1 year today"
     static let smallMomentYears = "{name} · {age} years today"
+    static let smallSampleClock = "2:40"
+    static let smallSampleName = "Your baby"
     static let smallSleepStart = "Start"
     static let smallSleepStop = "Stop"
     static let smallTwinsLabel = "{names}"
@@ -221,12 +225,16 @@ enum WCopy {
         case "sep.dot": return sepDot
         case "shortcut.diaper": return shortcutDiaper
         case "shortcut.feed": return shortcutFeed
+        case "shortcut.health": return shortcutHealth
+        case "shortcut.note": return shortcutNote
         case "shortcut.sleep": return shortcutSleep
         case "small.lastFeed": return smallLastFeed
         case "small.moment.month1": return smallMomentMonth1
         case "small.moment.months": return smallMomentMonths
         case "small.moment.year1": return smallMomentYear1
         case "small.moment.years": return smallMomentYears
+        case "small.sampleClock": return smallSampleClock
+        case "small.sampleName": return smallSampleName
         case "small.sleepStart": return smallSleepStart
         case "small.sleepStop": return smallSleepStop
         case "small.twinsLabel": return smallTwinsLabel
@@ -329,4 +337,25 @@ enum WActions {
 
 enum WSnapshot {
     static let versions = [1]
+}
+
+/// One theme of the widget palette, read from app/index.html: ground is --surface-2, ink --ink, inkSoft --ink-soft,
+/// feed --feed, feedInk --feed-ink, feedSoft --feed-soft.
+struct WTone: Equatable {
+    let ground: UInt32
+    let ink: UInt32
+    let inkSoft: UInt32
+    let feed: UInt32
+    let feedInk: UInt32
+    let feedSoft: UInt32
+}
+
+enum WPalette {
+    static let day = WTone(ground: 0xFBF7EF, ink: 0x2C2521, inkSoft: 0x6E635B, feed: 0xE29A3B, feedInk: 0x895D24, feedSoft: 0xFBEAD0)
+    static let night = WTone(ground: 0x2E2722, ink: 0xF2EADF, inkSoft: 0xC4B8AB, feed: 0xE0A655, feedInk: 0xE0A655, feedSoft: 0x3A2E1C)
+}
+
+enum WFace {
+    static let display = "Fraunces"
+    static let body = "Nunito Sans"
 }

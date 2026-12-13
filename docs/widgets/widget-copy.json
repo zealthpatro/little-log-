@@ -7,7 +7,7 @@
     "gallery.mediumDescA": { "text": "When your baby last fed, slept and had a nappy, and a tap to log the next.", "on": ["gallery"], "platforms": ["ios","android"] },
     "gallery.mediumDescB": { "text": "When your baby last fed, slept and had a nappy. Start and stop sleep right here.", "on": ["gallery"], "platforms": ["ios","android"] },
     "gallery.smallTitle": { "text": "Last feed", "on": ["gallery"], "platforms": ["ios","android"] },
-    "gallery.smallDesc": { "text": "When your baby last fed, and a tap to open Cubby.", "on": ["gallery"], "platforms": ["ios","android"] },
+    "gallery.smallDesc": { "text": "When your baby last fed, and a tap to log the next one.", "on": ["gallery"], "platforms": ["ios","android"] },
     "gallery.lockTitle": { "text": "Last feed and sleep", "on": ["gallery"], "platforms": ["ios"] },
     "gallery.lockDesc": { "text": "When your baby last fed and slept.", "on": ["gallery"], "platforms": ["ios"] },
     "header.updated": { "text": "Updated {time}", "on": ["home","small"], "platforms": ["ios","android"] },
@@ -36,6 +36,8 @@
     "ago.min": { "text": "min", "on": ["small"], "platforms": ["ios"] },
     "ago.now": { "text": "Just now", "on": ["small"], "platforms": ["ios"] },
     "small.lastFeed": { "text": "last feed", "on": ["small"], "platforms": ["ios","android"] },
+    "small.sampleName": { "text": "Your baby", "on": ["small","gallery"], "platforms": ["ios","android"] },
+    "small.sampleClock": { "text": "2:40", "on": ["small","gallery"], "platforms": ["ios","android"] },
     "small.twinsLabel": { "text": "{names}", "on": ["small"], "platforms": ["ios","android"] },
     "sep.dot": { "text": " · ", "on": ["home","small","lock"], "platforms": ["ios","android"] },
     "names.and": { "text": " and ", "on": ["a11y","home","small"], "platforms": ["ios","android"] },
@@ -128,7 +130,9 @@
     "app.stackHelp": { "text": "One widget per baby? Turn off Smart Rotate so the stack stays where you left it.", "on": ["app"], "platforms": ["ios"] },
     "shortcut.feed": { "text": "Log a feed", "on": ["shortcut"], "platforms": ["ios","android"] },
     "shortcut.sleep": { "text": "Log sleep", "on": ["shortcut"], "platforms": ["ios","android"] },
-    "shortcut.diaper": { "text": "Log a nappy", "on": ["shortcut"], "platforms": ["ios","android"] }
+    "shortcut.diaper": { "text": "Log a nappy", "on": ["shortcut"], "platforms": ["ios","android"] },
+    "shortcut.note": { "text": "Add a note", "on": ["shortcut"], "platforms": ["ios"] },
+    "shortcut.health": { "text": "Add a health log", "on": ["shortcut"], "platforms": ["ios"] }
   },
   "rules": {
     "staleMs": 21600000, "napAskMs": 43200000, "napMaxMs": 86400000, "ackFreshMs": 21600000,
@@ -150,6 +154,8 @@
     { "key": "gallery.lockDesc", "why": "The lock screen gallery entry is iOS only because Android has no lock screen widget." },
     { "key": "a11y.sayItFor", "why": "Say it is an Android button only, decision br5: the iOS widget has no voice button." },
     { "key": "actions.voice", "why": "The voice button is Android only, decision br5: iOS widgets cannot open the microphone." },
+    { "key": "shortcut.note", "why": "The always-on long-press items are set by iOS native code at every launch; Android's dynamic shortcuts follow in its own build." },
+    { "key": "shortcut.health", "why": "The always-on long-press items are set by iOS native code at every launch; Android's dynamic shortcuts follow in its own build." },
     { "key": "app.stackHelp", "why": "Smart Rotate exists only on iOS widget stacks, contract note 9, so Android has no stack tip." }
   ],
   "banned": ["don't forget", "last chance", "time for", "streak", "goal", "total", "Pro"],

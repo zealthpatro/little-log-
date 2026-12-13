@@ -15,12 +15,13 @@ struct SmallProvider: TimelineProvider {
     }
 
     func placeholder(in context: Context) -> SmallEntry {
-        SmallEntry(date: Date(), model: SmallWidget.wordmark())
+        SmallEntry(date: Date(), model: SmallWidget.placeholderModel())
     }
 
+    /// The gallery asks with isPreview and gets the made-up sample, never the stored snapshot and never a blank.
     func getSnapshot(in context: Context, completion: @escaping (SmallEntry) -> Void) {
         let now = Date()
-        completion(SmallEntry(date: now, model: SmallWidget.model(stored(), now: now)))
+        completion(SmallEntry(date: now, model: SmallWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), now: now)))
     }
 
     /// Entries every 5 minutes for 6 hours, each drawn for its own moment (the ago line and staleness move on with no
@@ -36,7 +37,7 @@ struct CubbySmallWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: CubbyWidgetKinds.small, provider: SmallProvider()) { entry in
             SmallWidgetView(model: entry.model)
-                .containerBackground(for: .widget) { SmallWidgetStyle.background }
+                .containerBackground(for: .widget) { SmallWidgetGround() }
                 .widgetURL(entry.model.url)
         }
         .configurationDisplayName(WCopy.gallerySmallTitle)
