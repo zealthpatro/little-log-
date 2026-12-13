@@ -285,7 +285,11 @@ worktree through the real hook (which runs no gates now) and, through a two-line
    sender, `tools/noteshome_test.js` (red for a product reason since 552f36fb; `tools/nightly.sh`
    runs it every night and the report says when it passes, so it can be wired), and
    `tools/ios_launch_smoke.sh` (needs Xcode and a simulator; `tools/cap_ios_build.sh` runs it).
-   A Mac-only file (a `*_check.sh` or `*_smoke.sh` gate, an XCTest file, a Kotlin widget test) is
+   `tools/ios_real_path_proof.sh` is excused the same way and is run by hand, before a build that touches
+   the widget, the long-press menu or what the web sends them: it builds a throwaway Release app for the
+   iOS 27 simulator with no DEBUG fixtures, signs into the Auth and Firestore emulators and reads the App
+   Group and SpringBoard's menu (`--web-root <checkout>` grades another web tree, `--self-test` first).
+   A Mac-only file (a `*_check.sh`, `*_smoke.sh` or `*_proof.sh` gate, an XCTest file, a Kotlin widget test) is
    always excused this way, with `ranBy:` the script that runs it, and that script must name the file.
 
 ## When a push is refused
