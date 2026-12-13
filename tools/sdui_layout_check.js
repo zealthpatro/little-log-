@@ -202,6 +202,8 @@ const CHECKS = [
       [], new Array(7).fill(row('mic', 'Voice', 'Say it.')),
       [row('mic', 'Voice', 'Say it.'), row('bomb', 'X', 'Y')],
       [row('constructor', 'X', 'Y')], [row('__proto__', 'X', 'Y')], [row('toString', 'X', 'Y')],
+      // a JSON array or object is not a name: hasOwnProperty.call turns ['mic'] into 'mic' and would say yes
+      [row(['mic'], 'X', 'Y')], [row([['mic']], 'X', 'Y')], [row({ toString: 'mic' }, 'X', 'Y')], [row(['mic', 'star'], 'X', 'Y')], [row(7, 'X', 'Y')], [row(null, 'X', 'Y')],
       [row('mic', '<b>x</b>', 'Y')], [row('mic', 'X', 'x'.repeat(201))], [row('mic', 'x'.repeat(61), 'Y')],
       [row('mic', 'Voice', 'Say it.'), 'mic'], 'mic'
     ];
@@ -229,7 +231,8 @@ const CHECKS = [
       { action: 'pro.open', arg: 'x' }, { action: 'open.view', arg: 'home' }, { action: 'open.view', arg: 'settings' },
       { action: 'open.view', arg: '__proto__' }, { action: 'open.read', arg: '../secret' }, { action: 'open.read', arg: 'A-b' },
       { action: 'open.read', arg: undefined }, { stages: [] }, { stages: ['pregnancy'] }, { stages: ['baby', 'baby'] }, { stages: 'baby' },
-      { from: '16/11/2026' }, { until: 20261231 }
+      { from: '16/11/2026' }, { until: 20261231 },
+      { icon: ['moon'] }, { tint: ['sleep'] }, { id: ['night-feeds'] }, { action: ['pro.open'] }, { action: 'open.view', arg: ['log'] }, { action: 'open.read', arg: ['sharing-night-feeds'] }
     ];
     bad.forEach((patch) => {
       const raw = withCard(patch); Object.keys(patch).forEach((k) => { if (patch[k] === undefined) delete raw.homeCard[k]; });
@@ -553,6 +556,7 @@ const MUTATIONS = [
   ['one good row is enough for the list', 5, swap('&& s.features.every(f=>obj(f)', '&& s.features.some(f=>obj(f)')],
   ['the list may run to sixty rows', 5, swap('s.features.length<=6', 's.features.length<=60')],
   ['a glyph may be inherited', 5, swap('Object.prototype.hasOwnProperty.call(LAYOUT_GLYPHS,f.icon)', '(f.icon in LAYOUT_GLYPHS)')],
+  ['a glyph may be a list that reads as a name (the typeof is gone)', 5, swap("typeof f.icon==='string' && ", '')],
   ['any card icon is taken', 6, swap('LAYOUT_CARD_ICONS.indexOf(c.icon)>=0', 'true')],
   ['pro.open may carry an argument', 6, swap("c.action==='pro.open' ? c.arg===undefined", "c.action==='pro.open' ? true")],
   ['Settings becomes a view a card may open', 6, swap("const LAYOUT_VIEWS = ['log','album','health'];", "const LAYOUT_VIEWS = ['log','album','health','settings'];")],
