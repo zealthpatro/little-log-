@@ -647,8 +647,8 @@ iPhone (13 Dec, founder: the 49.1 icon showed only the system's own items). Two 
 - Signed out, quiet, pregnancy, and a loss with no living child: the base items. A loss beside a living child keeps that
   child's items.
 - Every item carries an SF Symbol (widget-copy.json `menu.symbols`): drop.fill (feed), moon.zzz (sleep),
-  arrow.triangle.2.circlepath (nappy, a change), square.and.pencil (note), heart.text.square (health). All exist from
-  iOS 14; the app's floor is 15.
+  rectangle.roundedbottom (nappy: the outline of the app's own nappy icon; a bundled template of that icon is the
+  alternative), square.and.pencil (note), heart.text.square (health). All exist from iOS 14; the app's floor is 15.
 - Titles are `shortcut.<key>` strings in widget-copy.json. The web app never asks for the base items.
 
 Android keeps the 16 Nov call for now (snapshot `shortcuts` only), labelled from QUICK_ACTIONS:

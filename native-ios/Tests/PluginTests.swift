@@ -27,7 +27,7 @@ final class PluginTests: XCTestCase {
 
     // Founder: every item carries an SF Symbol, one per key, each a real symbol.
     func testEveryItemHasItsSymbol() {
-        let want = ["feed": "drop.fill", "sleep": "moon.zzz", "diaper": "arrow.triangle.2.circlepath", "note": "square.and.pencil", "health": "heart.text.square"]
+        let want = ["feed": "drop.fill", "sleep": "moon.zzz", "diaper": "rectangle.roundedbottom", "note": "square.and.pencil", "health": "heart.text.square"]
         XCTAssertEqual(Set(WidgetShortcuts.eligibleKeys), Set(want.keys))
         for k in WidgetShortcuts.eligibleKeys {
             XCTAssertEqual(WMenu.symbol(k), want[k], k)

@@ -347,7 +347,7 @@ enum WMenu {
     /// The SF Symbol drawn beside a key's item, or nil for a key with none.
     static func symbol(_ key: String) -> String? {
         switch key {
-        case "diaper": return "arrow.triangle.2.circlepath"
+        case "diaper": return "rectangle.roundedbottom"
         case "feed": return "drop.fill"
         case "health": return "heart.text.square"
         case "note": return "square.and.pencil"
