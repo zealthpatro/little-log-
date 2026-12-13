@@ -8,8 +8,8 @@
  * offline, logs, logs out (still offline), comes back online, signs in, and both are on the server and her phone.
  *
  *   A  A tick and a reading, Log out inside the save's debounce.
- *   B  The same, with a family write in the same save (an edit to the shared hand-off note), so pushNow is
- *      waiting on the network when her own syncs are due. The case T95 was found on.
+ *   B  The same, with a family write in the same save (a nappy logged for her older child, the app's own addEvent),
+ *      so pushNow is waiting on the network when her own syncs are due. The case T95 was found on.
  *   C  The same as B, Log out a few seconds after the save, once that push has gone out and is waiting.
  *
  *   node test/signout-offline-owner-emulator.test.js
@@ -166,6 +166,8 @@ async function hasReading(hid, uid, recId) {
     ok('(' + tag + ': she boots into her own family)', !!hid);
     // Her pregnancy, started on this phone, with an appointment to tick; both her documents reach the server online.
     await P.evaluate((u) => {
+      // Her older child, so a family entry (B, C) is a real one: an event for a baby of this family.
+      state.babies = [{ id: 'kid-' + u.slice(0, 6), name: 'Juno', dob: '2024-03-01' }]; state.activeBabyId = state.babies[0].id;
       state.pregnancy = { id: 'preg-' + u.slice(0, 6), ownerUid: u, stage: 'pregnant', dueDate: null, createdAt: Date.now(),
         appts: [{ id: 'appt1', title: 'Booking appointment', done: false, at: null }], bp: [{ id: 'bp0', at: Date.now() - 86400000, sys: 112, dia: 72 }] };
       persist();
@@ -182,7 +184,7 @@ async function hasReading(hid, uid, recId) {
       const s = document.querySelector('#bpS'), d = document.querySelector('#bpD');
       if (!s || !d) return { err: 'no BP sheet' };
       s.value = '121'; d.value = '79';
-      if (fam) { state.handoff = { text: 'Bottles are in the fridge', by: 'her', at: Date.now() }; }
+      if (fam) addEvent({ type: 'diaper', kind: 'wet', time: now() });
       saveBP();
       const bp = (state.pregnancy.bp || []);
       return { id: bp.length ? bp[bp.length - 1].id : null, n: bp.length, tick: !!(state.pregnancy.appts[0] || {}).done };
@@ -197,6 +199,11 @@ async function hasReading(hid, uid, recId) {
     await sleep(1000);
     await signIn(P, email);
     ok('(' + tag + ': she signs back in online)', !!(await booted(P, uid)));
+    if (familyToo) {
+      const evs = await fetch(FS_DOCS + 'households/' + hid + '/events', { headers: ADMIN }).then((r) => r.json()).catch(() => ({}));
+      const diaper = (evs.documents || []).map((d) => fromValue({ mapValue: { fields: d.fields || {} } })).some((e) => e.type === 'diaper');
+      ok('(' + tag + ': the family entry staged with them lands too, so the save really carried a family write)', diaper, (evs.documents || []).length);
+    }
     const tickBack = await until(() => ticked(hid, uid, 'appt1'), 15000);
     const bpBack = await until(() => hasReading(hid, uid, rec.id), 15000);
     ok(tag + ' her appointment tick reached her journey on the server', !!tickBack);

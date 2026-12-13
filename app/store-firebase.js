@@ -4523,8 +4523,8 @@
      1. The moment the page is hidden or torn down, the waiting push goes NOW (flushPendingPush).
         Switching away (visibilitychange to hidden) leaves the page alive long enough for Firestore to
         keep the writes in its offline queue, and that queue sends them now or the next time Cubby opens.
-        Her journey, private health and kept memories are issued here too: pushNow writes them only
-        after the server has answered, which a phone that suspends the page may never let it hear.
+        Her journey, private health and kept memories go in the same tick: pushNow issues them before it
+        waits for the server (T95), so a phone that suspends the page still has them queued.
      2. A reload or a close does NOT leave that time. Firestore's queue lives in IndexedDB, and a write
         issued while the page is being torn down never commits there (staged on the emulator: the
         entry was gone after a reload 40 ms later, with the flush in place). So the same moment also
@@ -4617,10 +4617,10 @@
   function flushPendingPush() {
     if (pushTimer) {
       clearTimeout(pushTimer); pushTimer = null;
-      var pushed = pushNow(); // issues every entry and blob write before its first await, so all of them in this tick
+      // Issues every entry and blob write, and her journey, health and kept memories, before its first await (T95),
+      // so all of them in this tick.
+      var pushed = pushNow();
       if (pushed && pushed.catch) pushed.catch(function (e) { console.warn('push on hide', e); });
-      var u = auth.currentUser && auth.currentUser.uid;
-      if (u && hhRef && hhHydrated) { syncPregJourney(u); syncMaternal(u); syncPregArchive(u); } // each skips what it already sent
     }
     saveOutbox();
   }
