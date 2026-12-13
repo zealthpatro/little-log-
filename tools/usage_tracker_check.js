@@ -2000,7 +2000,7 @@ const ALL_MUTANTS = [
     edits: [['offServerSeen = hhRef.onSnapshot({ includeMetadataChanges: true }, function (snap) {', 'offServerSeen = hhRef.onSnapshot(function (snap) {']] },
   /* AR-1: when the deletion flag goes up, and when it comes down. */
   { id: 'deleting-at-door', file: 'app/store-firebase.js', want: ['S8.door'], sections: ['S8'],
-    edits: [['window.LL.deleteAccount = async function () {\n    var u = auth.currentUser;', 'window.LL.deleteAccount = async function () {\n    window.__cubbyDeleting = true;\n    var u = auth.currentUser;']] },
+    edits: [['    relistenHold = true;\n    var u = auth.currentUser;', '    relistenHold = true;\n    window.__cubbyDeleting = true;\n    var u = auth.currentUser;']] },
   { id: 'deleting-kept-early', file: 'app/store-firebase.js', want: ['S21.early-flows'], sections: ['S21'],
     edits: [['if (!loginLeft || !auth.currentUser) window.__cubbyDeleting = false;', '']] },
   { id: 'deleting-cleared-late', file: 'app/store-firebase.js', want: ['S21.late-silent'], sections: ['S21'],
@@ -2020,7 +2020,7 @@ const ALL_MUTANTS = [
   /* DELETE-TRUTH: the recent sign-in asked for only at the end (as before), how far it got not said, a stop
      part-way said as "nothing" (F2), and the old message that read every cancel as "Nothing was deleted". */
   { id: 'reauth-at-the-end', file: 'app/store-firebase.js', want: ['S22.door-kept', 'S22.code-kept'], sections: ['S22'],
-    edits: [["    try { await freshSignIn(u); } catch (e) { throw deletionStage(e, 'nothing', uid); }\n", '']] },
+    edits: [["    try { await freshSignIn(u); } catch (e) { relistenHold = false; throw deletionStage(e, 'nothing', uid); }\n", '']] },
   { id: 'stage-not-said', file: 'app/store-firebase.js', want: ['S22.late-says'], sections: ['S22'],
     edits: [["throw deletionStage(e, loginLeft ? 'login' : 'partly', uid);", 'throw e;']] },
   /* Step 4 (local traces) skipped: a finished deletion leaves this phone's own keys behind. Only the S22 companions
@@ -2060,8 +2060,8 @@ const ALL_MUTANTS = [
   { id: 'goodbye-under-signin', file: 'app/index.html', want: ['S8b.goodbye', 'S24.finishes'], sections: ['S8b', 'S24'],
     edits: [["ov.setAttribute('style','position:fixed;inset:0;z-index:100003;", "ov.setAttribute('style','position:fixed;inset:0;z-index:4000;"]] },
   { id: 'recheck-after-signout', file: 'app/store-firebase.js', want: ['S23b.fast-signin-stays'], sections: ['S23b'],
-    edits: [['if (accessLostShown || !refAtLoss || deletingAccount || refAtLoss !== hhRef) return;', 'if (accessLostShown || !refAtLoss || deletingAccount) return;'],
-      ["if (err && err.code === 'permission-denied' && refAtLoss === hhRef) showAccessLost();", "if (err && err.code === 'permission-denied') showAccessLost();"]] },
+    edits: [['if (accessLostShown || !refAtLoss || refAtLoss !== hhRef) return;', 'if (accessLostShown || !refAtLoss) return;'],
+      ["if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost();", "if (err && err.code === 'permission-denied') confirmAccessLost();"]] },
   { id: 'note-not-on-signin', file: 'app/index.html', want: ['S8b.login-signed-out', 'S22.late-says', 'S23.stopped-says'], sections: ['S8b', 'S22', 'S23'],
     edits: [["if(signedOut&&typeof window.LL.signInNote==='function') window.LL.signInNote(", 'if(false) window.LL.signInNote(']] },
   { id: 'stage-forgotten', file: 'app/store-firebase.js', want: ['S23.door-again-says'], sections: ['S23'],

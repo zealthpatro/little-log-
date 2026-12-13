@@ -468,6 +468,7 @@ const seed = (over) => Object.assign({
           var state = { pregnancy: null };
           var pregShared = [], pregOwner = null;
           var knownPregJourney = null, knownPrecon = null, preconDenied = false, booted = false;
+          var matBare = null, matOwner = null; // applyPregJourney folds a health answer kept aside (store-firebase.js)
           var toasts = [];
           function rerender() {}
           var window = { toast: function (t) { toasts.push(t); }, LL: { serverTimestamp: function () { return 'TS'; } } };

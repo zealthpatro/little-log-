@@ -124,7 +124,10 @@ const seedWith = (hoursRunning, extra) => ({
     await load(seedWith(30));
     const r = await page.evaluate(() => {
       openSleepCorrect('b1');
-      setWhen('end', now() - 28 * 3600000);        // woke two hours after falling asleep
+      // Two hours after the start the timer actually holds. The page's clock runs on from 13:00 while the seed
+      // is fixed, so "now minus 28 hours" drifted to 121 minutes whenever this section began 30 s into the run
+      // (CI, 7 Dec 2026, on a slow shard).
+      setWhen('end', state.timers.b1.sleep.start + 2 * 3600000);   // woke two hours after falling asleep
       saveSleepCorrect('b1');
       const s = state.events.filter((e) => e.type === 'sleep');
       return { n: s.length, dur: s.length ? Math.round((s[0].end - s[0].time) / 60000) : null,

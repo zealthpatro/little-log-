@@ -59,6 +59,7 @@
     "flow-walk": 57.2,
     "funnel-core": 0,
     "funnel-report": 0.1,
+    "app-opens-tool": 0.1,
     "funnel-steps": 8.1,
     "funnel-worker": 0.1,
     "fuzz-worker": 40.2,
