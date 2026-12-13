@@ -208,7 +208,7 @@ const FAULTS = `(() => {
     step('supplements', () => { openSupplements(); return document.getElementById('supNew'); });
     step('nausea', () => { openNausea(); return document.getElementById('nzV'); });
     step('mood', () => { openMoodNote(); return document.getElementById('moodNote'); });
-    step('conditions', () => { openManageConditions(); return html().indexOf('setCondition(') >= 0; });
+    step('conditions', () => { openManageConditions(); return /setCondition[("]/.test(html()); });   // an inline call or the segRow's data-act="setCondition"
     step('careTeam', () => { openAddCareTeam(); return document.getElementById('ctName'); });
     try { r.careTab = String(renderPregCare()).indexOf('openAddCareTeam()') >= 0; } catch (e) { r.careTab = 'threw: ' + e.message; }
     try { closeSheet(); } catch (e) {}
