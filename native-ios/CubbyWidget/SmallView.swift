@@ -4,7 +4,13 @@
 // hostless tests, which render it to PNGs; the widget's container, link and gallery words live in CubbyWidgetBundle.swift.
 // No system colour and no system font is read here (tools/widget_parity_check.js scans this file for them): the palette
 // is the only source of colour, so day and night are Cubby's, whatever the phone's own tints are.
+// Tinted and vibrant (WidgetRenderingMode .accented / .vibrant: a tinted Home Screen, StandBy at night, a Lock Screen
+// that takes this size) the system throws our colours away: tinted keeps only each pixel's opacity, vibrant reads its
+// lightness. So both draw the night words (light reads in either), the clock and the dot join the accent group, and the
+// cub asks to stay desaturated (iOS 18), so its opacity alone does not turn it into one solid shape. Hostless renders
+// cannot show the system's tint: proof of these two modes is a look on a simulator or a phone.
 import SwiftUI
+import WidgetKit
 
 extension Color {
     /// 0xRRGGBB, sRGB.
@@ -13,10 +19,13 @@ extension Color {
     }
 }
 
-/// WPalette's colours as SwiftUI Colors, for the scheme the phone is in. The only reader of WPalette.
+/// WPalette's colours as SwiftUI Colors, for the scheme the phone is in (night's when the system is going to recolour
+/// the widget: see the note at the top). The only reader of WPalette.
 struct SmallPalette {
     let tone: WTone
-    init(_ scheme: ColorScheme) { tone = scheme == .dark ? WPalette.night : WPalette.day }
+    init(_ scheme: ColorScheme, _ mode: WidgetRenderingMode = .fullColor) {
+        tone = scheme == .dark || mode != .fullColor ? WPalette.night : WPalette.day
+    }
     var ground: Color { Color(hex: tone.ground) }
     var ink: Color { Color(hex: tone.ink) }
     var inkSoft: Color { Color(hex: tone.inkSoft) }
@@ -33,17 +42,27 @@ struct SmallWidgetGround: View {
 struct SmallCub: View {
     let width: CGFloat
     var body: some View {
-        Image("CubbyCub", bundle: BrandFont.bundle)
-            .resizable()
+        art
             .scaledToFit()
             .frame(width: width)
             .accessibilityHidden(true)
+    }
+
+    /// Desaturated on a tinted Home Screen, so the face stays a face.
+    @ViewBuilder private var art: some View {
+        let image = Image("CubbyCub", bundle: BrandFont.bundle).resizable()
+        if #available(iOS 18.0, *) {
+            image.widgetAccentedRenderingMode(.desaturated)
+        } else {
+            image
+        }
     }
 }
 
 struct SmallWidgetView: View {
     let model: SmallWidgetModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     /// Content margin inside the widget (the configuration disables the system's, so this is the one margin; spec 6.1: 12 to 14).
     static let margin: CGFloat = 14
@@ -53,7 +72,7 @@ struct SmallWidgetView: View {
     static let markWidth: CGFloat = 92
     static let messageCubWidth: CGFloat = 50
 
-    private var palette: SmallPalette { SmallPalette(scheme) }
+    private var palette: SmallPalette { SmallPalette(scheme, renderingMode) }
 
     var body: some View {
         Group {
@@ -132,7 +151,7 @@ struct SmallWidgetView: View {
     /// The ago line, led by the feed-coloured dot: decoration beside a text label (spec 6.1).
     private func agoLine(_ ago: String) -> some View {
         HStack(spacing: 6) {
-            Circle().fill(palette.feed).frame(width: 7, height: 7)
+            Circle().fill(palette.feed).frame(width: 7, height: 7).widgetAccentable()
             Text(ago)
                 .brandFont(.body, 12, weight: 700, scales: .footnote)
                 .foregroundStyle(palette.inkSoft)
@@ -147,16 +166,18 @@ struct SmallWidgetView: View {
 struct SmallClock: View {
     let model: SmallWidgetModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(model.clock ?? "")
                 .brandFont(.display, SmallWidgetView.clockSize, weight: 600)
                 .monospacedDigit()
-                .foregroundStyle(SmallPalette(scheme).ink)
+                .foregroundStyle(SmallPalette(scheme, renderingMode).ink)
+                .widgetAccentable()
             Text(model.meridiem ?? "")
                 .brandFont(.body, SmallWidgetView.meridiemSize, weight: 800)
-                .foregroundStyle(SmallPalette(scheme).inkSoft)
+                .foregroundStyle(SmallPalette(scheme, renderingMode).inkSoft)
         }
         .lineLimit(1)
         .minimumScaleFactor(SmallWidgetView.minScale)

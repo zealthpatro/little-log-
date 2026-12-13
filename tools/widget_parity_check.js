@@ -532,6 +532,11 @@ function smallBrand() {
   const ph = fn('placeholder'), snap = fn('getSnapshot');
   ok('small widget provider: placeholder() draws SmallWidget.placeholderModel() (the sample), never the cub alone', /SmallWidget\.placeholderModel\(\)/.test(ph) && !/\.mark\(\)|wordmark|stored\(\)/.test(ph), ph || 'no placeholder() found');
   ok('small widget provider: getSnapshot answers context.isPreview with the sample (snapshotModel), not the stored snapshot', /SmallWidget\.snapshotModel\(\s*isPreview:\s*context\.isPreview/.test(snap) && !/\.mark\(\)|wordmark/.test(snap), snap || 'no getSnapshot found');
+  // tinted and vibrant: the system recolours the widget
+  ok('small widget tinted: the cub stays a face (desaturated on iOS 18), not a solid blob',
+    !!small && /if #available\(iOS 18\.0, \*\) \{\s*image\.widgetAccentedRenderingMode\(\.desaturated\)/.test(text[small]));
+  ok('small widget tinted and vibrant: the night words are drawn whenever the system recolours the widget',
+    !!small && /scheme == \.dark \|\| mode != \.fullColor \? WPalette\.night : WPalette\.day/.test(text[small]) && !/SmallPalette\(scheme\)\.(ink|inkSoft|feed)\b/.test(text[small]));
   // the palette equals the app's tokens, read here a second way
   const html = rd('app/index.html'), gen = rd(SWIFT_FILL);
   const day = themeBlock(html, ':root{'), night = themeBlock(html, '[data-theme="night"]{');
@@ -724,6 +729,8 @@ PLANTS.push(
   ['B12) the OFL file loses a copyright line', 'widget fonts: OFL.txt carries the licence', [sub('native-ios/CubbyWidget/Fonts/OFL.txt', 'Nunito Sans Project Authors', 'Someone Else')]],
   ['B13) the gallery description back to "a tap to open Cubby"', 'gallery: the small widget\'s description is the spec\'s', [jsonEdit((o) => { o.strings['gallery.smallDesc'].text = 'When your baby last fed, and a tap to open Cubby.'; })], true],
   ['B14) the spec\'s own line edited (a copy change must start there)', 'gallery: the small widget\'s description is the spec\'s', [sub('docs/superpowers/specs/2026-11-16-home-screen-widgets-design.md', 'and a tap to log the next one."; lock', 'and a tap to log it."; lock')]],
+  ['B15) the cub left to the system on a tinted screen', 'small widget tinted: the cub stays a face', [sub(SMALLV, 'image.widgetAccentedRenderingMode(.desaturated)', 'image')]],
+  ['B16) day words kept when the system recolours', 'small widget tinted and vibrant: the night words', [sub(SMALLV, ' || mode != .fullColor ? WPalette.night', ' ? WPalette.night')]],
   ['M1) load() no longer reconciles', 'menu: the plugin\'s load() reconciles', [sub('native-ios/App/CubbyWidgetPlugin.swift', 'widgets.reconcile()', '_ = widgets')]],
   ['M2) reconcile() starts from an empty menu', 'menu: reconcile() starts from the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'var items = WidgetShortcuts.baseItems', 'var items: [ShortcutItem] = []')]],
   ['M3) clear() empties the menu', 'menu: clear() sets the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'sink.set(WidgetShortcuts.baseItems)', 'sink.set([])')]],

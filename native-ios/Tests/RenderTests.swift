@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import CoreText
+import WidgetKit
 
 /// The small widget drawn for real (ImageRenderer, 158x158 pt at 3x, the size of a small widget on a 6.1" iPhone, clipped to
 /// the widget's rounded corner): every state, day and night, written as PNGs for a person to look at, plus the fits and the
@@ -68,6 +69,80 @@ final class RenderTests: XCTestCase {
             }
         }
         return Double(n) / Double((cg.width / 2) * (cg.height / 2))
+    }
+
+    /// Tinted and vibrant: the system recolours the widget, so what is drawn must be light. Rendered in the day scheme
+    /// (the hard case: day ink is dark brown, which a tinted screen keeps as shape only and vibrant all but erases), with no
+    /// ground, as the system takes it away. The raw-*.png layers are what the mockup composites; the system's own tint is
+    /// NOT applied by ImageRenderer (only the cub's desaturation is).
+    func testTintedAndVibrantDrawLightWordsWithNoGround() throws {
+        let faces: [(String, SmallWidgetModel)] = [
+            ("feed-fresh", model()), ("feed-notyet", model(feed: nil)),
+            ("stale", model(staleBy: Double(WRules.staleMs) + 7 * 60_000)),
+            ("signedout", model(state: "signedOut", babies: false)), ("nobaby", model(babies: false)),
+            ("quiet", model(state: "quiet", babies: false)),
+        ]
+        for (name, m) in faces {
+            for (mode, tag) in [(WidgetRenderingMode.accented, "accented"), (WidgetRenderingMode.vibrant, "vibrant")] {
+                let view = SmallWidgetView(model: m)
+                    .frame(width: Self.side, height: Self.side)
+                    .environment(\.colorScheme, .light)
+                    .environment(\.widgetRenderingMode, mode)
+                let r = ImageRenderer(content: view)
+                r.scale = 3
+                let file = "raw-" + name + "-" + tag
+                let img = try XCTUnwrap(r.uiImage, file)
+                try write(img, file)
+                if m.mode == .mark {
+                    // ImageRenderer applies the cub's own tinted-mode rule: desaturated, its opacity follows its lightness,
+                    // so the face survives a system that keeps only opacity. Without the rule every pixel is solid (a blob).
+                    if mode == .accented { XCTAssertGreaterThan(softShare(img), 0.3, file + ": the cub would be one solid shape") }
+                    continue
+                }
+                // The words: everything below the cub's place (the whole face when there is no cub).
+                let top = m.mode == .message ? Int((SmallWidgetView.margin + SmallWidgetView.messageCubWidth) * 3) : 0
+                let (dark, opaque) = darkShare(img, fromRow: top)
+                XCTAssertGreaterThan(opaque, 200, file + ": words are drawn")
+                XCTAssertLessThan(dark, 0.02, file + ": dark words would vanish")
+            }
+        }
+    }
+
+    /// The share of the drawn pixels that are part-transparent (neither empty nor solid).
+    func softShare(_ img: UIImage) -> Double {
+        guard let cg = img.cgImage else { return 0 }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var drawn = 0, soft = 0
+        for o in Swift.stride(from: 3, to: px.count, by: 4) where px[o] > 8 {
+            drawn += 1
+            if px[o] < 230 { soft += 1 }
+        }
+        return drawn == 0 ? 0 : Double(soft) / Double(drawn)
+    }
+
+    /// (the share of solid pixels below `fromRow` that are dark, how many solid pixels there are).
+    func darkShare(_ img: UIImage, fromRow: Int) -> (Double, Int) {
+        guard let cg = img.cgImage else { return (1, 0) }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var solid = 0, dark = 0
+        for y in Swift.stride(from: fromRow, to: h, by: 1) {
+            for x in 0..<w {
+                let o = (y * w + x) * 4
+                guard px[o + 3] > 230 else { continue }
+                solid += 1
+                let lum = 0.2126 * Double(px[o]) + 0.7152 * Double(px[o + 1]) + 0.0722 * Double(px[o + 2])
+                if lum < 102 { dark += 1 }
+            }
+        }
+        return (solid == 0 ? 1 : Double(dark) / Double(solid), solid)
     }
 
     /// The long-press menu per state, drawn from the very items the app would hand the system (title and SF Symbol). A
