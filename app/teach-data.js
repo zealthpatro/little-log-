@@ -1036,6 +1036,7 @@
     openBPConcern: 'The answer to a raised or severe blood-pressure reading. It is a consequence of saving one, never something a mother navigates to, and it explains itself in full on screen. Teaching it as a capability would file "your reading was high" under things to go and look at.',
     showConnTrouble: 'A connection-trouble card shown during sign-in. It is an error state, not a capability, and it explains itself on screen.',
     showStatus: 'Inline status text during sign-in.',
+    showPremiseCover: 'A cover shown while Cubby checks a refusal against her own unsent change. A waiting state, not a capability, and it explains itself on screen.',
     showCodeBox: 'Reveals the six-digit box and wires it. One control, one implementation, so the sign-in routes cannot drift apart. Plumbing inside a flow, and the panel that calls it does the explaining.',
     showEmailSent: 'The second panel of email sign-in: confirms the email went out and offers the six-digit box, drawn from what the sender said that email contains. A step inside one flow, and it explains itself on screen.',
     openSheet: 'The sheet primitive itself. 131 call sites because it is the frame, not a feature.',
