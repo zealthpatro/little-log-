@@ -4,21 +4,28 @@
 1. Three claims the app does not keep must not come back: sharing "item by item" (it is grouped),
    "170 countries" of schedules (11 national vaccine schedules plus a WHO-based fallback), and export
    "any time" for everyone (guardians only).
-2. Prices. On the pages that quote Cubby Pro's price, every amount is one in CATALOG, the prices set
-   up in Paddle, or one derived from them ($7.50 a month is $90 a year). Any other currency is red:
-   Paddle does not sell in AED at all. Change the Paddle catalog and CATALOG together.
+2. Prices. On PRICE_PAGES, the pages that quote Cubby Pro's price, every amount is one in CATALOG,
+   the prices set up in Paddle, or one derived from them ($7.50 a month is $90 a year). Any other
+   currency is red: Paddle does not sell in AED at all. Change the Paddle catalog and CATALOG together.
+   Amounts are read as written, so one split across tags or built up in script is not seen.
 3. The no-third-party promise. Every served page, meta tag, structured-data string, manifest and
    text file that says no outside party tracks you or runs code here is listed in PROMISES, phrase by
    phrase, and each phrase is marked KEEPS or FALSE_ONCE_PADDLE (the founder's call). A page or phrase
    that PROMISE finds and PROMISES does not list is red, and so is a listed phrase that is gone.
-4. Once workers/pro-billing/wrangler.toml commits PAY_PAGE = "on" (Paddle's script then loads on the
-   checkout page), any FALSE_ONCE_PADDLE phrase still on a page is red.
+4. Once a committed Worker config sets PAY_PAGE = "on" (Paddle's script then loads on the checkout
+   page), any FALSE_ONCE_PADDLE phrase still on a page is red. The switch lives in PAY_CONFIG; if that
+   file is gone the check is red rather than reading the switch as off, and a PAY_PAGE set in any other
+   wrangler config counts too.
+5. Billing words on BILLING_PAGES. The free trial is for new subscribers, so every sentence offering it
+   says so. Paddle shows a local currency only where it supports one, so every sentence promising a
+   local currency at checkout says what happens otherwise.
 
   python3 tools/claims_truth_check.py              judge this checkout
   python3 tools/claims_truth_check.py --self-test  stage each kind of false claim and require red,
                                                    and the true wording next to it green
 """
 import html
+import os
 import re
 import subprocess
 import sys
@@ -141,6 +148,8 @@ PROMISES = {
         'does not use google analytics or any other third-party analytics platform': KEEPS,
         'no analytics pixels': KEEPS, 'no behavioural tracking scripts': KEEPS,
         'no advertising network trackers': KEEPS, 'no third-party analytics scripts': KEEPS,
+        # The two font phrases (here and on what-is-cubby) are about the app, which serves its own fonts.
+        # These article pages load Google Fonts today; the founder confirms the marks.
         'no font cdn call leaving your session': KEEPS, 'no trackers': KEEPS,
         'no third-party data sharing': FALSE_ONCE_PADDLE},
     'articles/cubby/index.html': {'no google analytics': KEEPS, 'no meta pixel': KEEPS,
@@ -165,18 +174,41 @@ PROMISES = {
 }
 
 
+# A /* */ comment in a script or a style. "/*" right after a word, a quote or a slash starts none: that is
+# 'image/*' in a string, or a path.
+CODE_COMMENT = re.compile(r'''(?<![\w'"/*\\])/\*.*?\*/''', re.S)
+LABELS = re.compile(r'\b(?:content|alt|title|aria-label)\s*=\s*"([^"]*)"', re.I)
+
+
+def uncommented(raw):
+    """raw without its HTML comments, or the /* */ comments in its <script> and <style> bodies. A "/*" in
+    markup (accept="image/*") is text, so the copy after it is still read."""
+    t = re.sub(r'<!--.*?-->', ' ', raw, flags=re.S)
+    return re.sub(r'(<(script|style)\b[^>]*>)(.*?)(</\2\s*>)',
+                  lambda m: m.group(1) + CODE_COMMENT.sub(' ', m.group(3)) + m.group(4), t, flags=re.S | re.I)
+
+
 def said(raw):
     """What a file says: its text, its meta, alt and title attributes, and its structured data. Comments
     and markup are dropped, entities are decoded and whitespace is one space."""
-    t = re.sub(r'<!--.*?-->', ' ', raw, flags=re.S)
-    t = re.sub(r'/\*.*?\*/', ' ', t, flags=re.S)
-    t = re.sub(r'<[^>]*>', lambda m: ' ' + ' '.join(re.findall(r'\b(?:content|alt|title|aria-label)\s*=\s*"([^"]*)"',
-                                                              m.group(0), re.I)) + ' ', t)
+    t = re.sub(r'<[^>]*>', lambda m: ' ' + ' '.join(LABELS.findall(m.group(0))) + ' ', uncommented(raw))
     return re.sub(r'\s+', ' ', html.unescape(t))
 
 
-def pay_page_on(toml):
-    return bool(re.search(r'''^\s*PAY_PAGE\s*=\s*["']on["']''', toml, re.M))
+WRANGLER = re.compile(r'(?:^|/)wrangler\.(?:toml|json|jsonc)$')
+
+
+def pay_page_on(config):
+    """True when a Worker config (toml, json or jsonc) sets PAY_PAGE to "on". A commented-out line is off."""
+    live = '\n'.join(line for line in config.split('\n') if not re.match(r'\s*(?:#|//)', line))
+    return bool(re.search(r'''(?<![\w"'])["']?PAY_PAGE["']?\s*[=:]\s*["']on["']''', live))
+
+
+def pay_switch(configs):
+    """configs: each committed wrangler config there is, by path. Returns (PAY_PAGE is on, problems)."""
+    out = [] if PAY_CONFIG in configs else [
+        f'{PAY_CONFIG} is gone, so PAY_PAGE cannot be read where it lives: point PAY_CONFIG at the billing config']
+    return any(pay_page_on(text) for text in configs.values()), out
 
 
 def promise_problems(path, raw, inventory, pay_on):
@@ -196,6 +228,38 @@ def promise_problems(path, raw, inventory, pay_on):
     for m in found:
         if not any(a < m.end() and m.start() < b for a, b in spans):
             out.append(f'{path} makes the promise in words PROMISES does not list: "{text[max(0, m.start() - 30):m.end() + 20]}"')
+    return out
+
+
+# ---- 5. Billing words -------------------------------------------------------------------------------
+
+# The site pages that describe buying Pro. The app's own Pro sheet is worded on its own.
+BILLING_PAGES = tuple(p for p in PRICE_PAGES if p != 'app/index.html')
+TRIAL = re.compile(r'\b\d+-day (?:free )?trial\b|\bfree trial\b', re.I)
+NEW = re.compile(r'\bnew\b', re.I)
+LOCAL = re.compile(r'\blocal currenc', re.I)
+HEDGE = re.compile(r'\bif not\b|\botherwise\b|\b(?:if|where)\b[^.;]{0,30}\b(?:supported|offered|available)\b', re.I)
+BLOCKS = re.compile(r'</?(?:p|li|ul|ol|dl|dt|dd|div|table|tr|td|th|section|header|footer|main|nav|aside|br|title|'
+                    r'details|summary|figure|figcaption|blockquote|button|option|select)\b[^>]*>', re.I)
+
+
+def sentences(raw):
+    """What a file says, one sentence at a time. A block, an attribute value and a JSON string each end
+    one, and so do . ! ? ; and the "·" between a price and its terms. Headings name a topic and are left out."""
+    t = re.sub(r'\s+', ' ', uncommented(raw))  # a line wrap in the source ends nothing
+    t = re.sub(r'<h[1-6]\b[^>]*>.*?</h[1-6]\s*>', '\n', t, flags=re.I)
+    t = BLOCKS.sub('\n', t)
+    t = re.sub(r'<[^>]*>', lambda m: ''.join('\n' + v + '\n' for v in LABELS.findall(m.group(0))) or ' ', t)
+    return [x.strip() for x in re.split(r'(?<=[.!?;])\s+|[\n"\u00b7]', html.unescape(t)) if x.strip()]
+
+
+def billing_problems(path, raw):
+    out = []
+    for x in sentences(raw):
+        if TRIAL.search(x) and not NEW.search(x):
+            out.append(f'{path} offers the free trial to everyone, not new subscribers: "{x[:120]}"')
+        if LOCAL.search(x) and not HEDGE.search(x):
+            out.append(f'{path} promises a local currency at checkout with no "or US dollars if not": "{x[:120]}"')
     return out
 
 
@@ -249,6 +313,17 @@ def self_test():
     red('a listed page with a new phrasing', promise_problems('x/index.html', 'No third-party trackers. No Meta pixel.', listed, False))
     red('a listed phrase the page no longer says', promise_problems('x/index.html', 'Private to your family.', listed, False))
 
+    # ...and copy after a "/*" in markup or in a script string is still read; a real code comment is not
+    for name, text in [('after an accept="image/*" attribute',
+                        '<input type="file" accept="image/*" onchange="go(this)">\n<p>No Meta pixel, ever.</p>\n'
+                        '<script>var a = 1; /* a note */</script>'),
+                       ("after 'image/*' in a script string",
+                        "<script>input.accept = 'image/*'; var t = 'No Meta pixel, ever.'; /* a note */</script>")]:
+        red('a promise ' + name, promise_problems('x/index.html', text, {}, False))
+    green('a promise only inside a code comment', promise_problems('x/index.html',
+          '<script>var a = 1; /* no Meta pixel here */ var b = 2;</script><style>/* no trackers */ p{margin:0}</style>',
+          {}, False))
+
     # 4. PAY_PAGE on: a phrase marked false-once-paddle is red, a kept one is not
     marked = {'x/index.html': {'not even a font cdn call going to a third party': FALSE_ONCE_PADDLE,
                                'no third-party trackers': KEEPS}}
@@ -260,6 +335,32 @@ def self_test():
           pay_page_on('[vars]\n# PAY_PAGE = "on"\nPAY_PAGE = "off"\n')))
     green('a kept phrase with PAY_PAGE on', promise_problems('x/index.html', 'No third-party trackers.',
           {'x/index.html': {'no third-party trackers': KEEPS}}, True))
+    # ...the switch is read wherever it is committed, and a missing billing config is red, not off
+    red('the billing config gone', pay_switch({'wrangler.toml': '[vars]\n'})[1])
+    on, moved = pay_switch({PAY_CONFIG: '[vars]\nSELLING = "off"\n', 'workers/x/wrangler.jsonc': '{"vars": {"PAY_PAGE": "on"}}'})
+    red('PAY_PAGE on in another wrangler config', promise_problems('x/index.html', page, marked, on) + moved)
+    on, out = pay_switch({PAY_CONFIG: '[vars]\n', 'workers/x/wrangler.jsonc': '{\n  // "PAY_PAGE": "on",\n  "vars": {}\n}'})
+    green('PAY_PAGE on only in a jsonc comment', promise_problems('x/index.html', page, marked, on) + out)
+
+    # 5. billing words: a trial offered to everyone, or a local currency with no fallback, is red
+    for name, text in [('a trial for everyone', '<p>Pro has a 7-day free trial.</p>'),
+                       ('a trial for everyone in a meta description',
+                        '<meta name="description" content="Pro is $9/month with a 7-day free trial.">'),
+                       ('a trial for everyone in structured data', '{"description":"$9/month. 7-day free trial."}'),
+                       ('a trial for everyone after a price', '<div class="pr">$9/mo \u00b7 or $90/yr \u00b7 7-day trial</div>'),
+                       ('a trial to claim at launch', '<p>Register in the app to claim your free trial at launch.</p>'),
+                       ('"new" in the sentence before', '<p>Cubby Pro is new. It comes with a 7-day free trial.</p>'),
+                       ('a local currency for everyone', '<p>At checkout you see your local currency, with any sales tax.</p>'),
+                       ('a local currency next to US dollars', '<p>Priced in US dollars, and checkout shows your local currency.</p>')]:
+        red(name, billing_problems('pricing/index.html', text))
+    # a sentence wrapped across source lines is still one sentence
+    green("today's trial and currency wording", billing_problems('pricing/index.html',
+          '<li>In US dollars. At checkout you see your local currency if it\'s supported,\n      or US dollars if not. '
+          'New subscribers start with a\n      <strong>7-day free trial</strong>; if you don\'t cancel before the trial '
+          'ends, it renews.</li><h2>Cubby Pro and the free trial</h2><p>If you\'re new to Pro, it starts with a 7-day '
+          'free trial: cancel before day 7.</p><div>$9/mo \u00b7 7-day free trial for new subscribers</div>'
+          '<p>Email <a href="mailto:x@y.z">us</a>. A trial you cancel costs nothing.</p><p>At checkout you\'ll see your '
+          'local currency if it\'s supported, or US dollars if not, plus any sales tax or VAT.</p>'))
 
     print('self-test: ' + ('FAIL\n  ' + '\n  '.join(fails) if fails else
                            'every staged false claim went red, and the true wording next to it passed'))
@@ -272,21 +373,20 @@ def main():
     files = subprocess.run(['git', 'ls-files'], capture_output=True, text=True, check=True).stdout.split('\n')
     served = [f for f in files if f.endswith(('.html', '.txt', '.webmanifest')) and not f.startswith(SKIP)]
     read = lambda f: open(f, encoding='utf-8', errors='ignore').read()
-    try:
-        pay_on = pay_page_on(read(PAY_CONFIG))
-    except OSError:
-        pay_on = False
-    found = []
+    pay_on, found = pay_switch({f: read(f) for f in files if WRANGLER.search(f) and os.path.exists(f)})
     for f in served + list(DOCS):
         found += problems(f, read(f))
     for f in PRICE_PAGES:
         found += price_problems(f, read(f))
     for f in served:
         found += promise_problems(f, read(f), PROMISES, pay_on)
+    for f in BILLING_PAGES:
+        found += billing_problems(f, read(f))
     found += [f'{f} is in PROMISES but is not a served file' for f in PROMISES if f not in served]
     print('\n'.join(found) if found else
           f'claims: clean across {len(served) + len(DOCS)} files; prices on {len(PRICE_PAGES)} pages are in the catalog; '
-          f'{len(PROMISES)} files make the promise, all listed (PAY_PAGE {"on" if pay_on else "off"})')
+          f'{len(PROMISES)} files make the promise, all listed (PAY_PAGE {"on" if pay_on else "off"}); '
+          f'trial and currency words hold on {len(BILLING_PAGES)} pages')
     return 1 if found else 0
 
 
