@@ -1421,9 +1421,11 @@
     signedInAs = '';
     // The widget's flags (plan 1 Task 8): no household is booted or live until the next one boots.
     window.LL.hhBooted = 0; window.LL.hhUid = null; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
+    var leftUid = syncUid;
     syncUid = null;
-    // Sign-out flushed and waited for the push; nothing of this person's is left in the outbox.
-    if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);
+    /* Sign-out flushed and waited for the push; nothing of this person's is left in the outbox. Only the LEAVING
+       account's: on a switch currentUser is already the arriving one, whose unsent entries are its own (T101). */
+    if (auth.currentUser && hhRef && auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id);
     /* The usage tracker (app/cubby-track.js). A deletion that stopped after her usage rows were asked to go
        left it silent until she is signed out (deleteAccount's catch signs her out itself); signing out ends
        that, so whoever signs in next on this page, her included, is tracked as anyone is. A deletion still

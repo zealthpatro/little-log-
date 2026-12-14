@@ -985,6 +985,10 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     const onScr = await until(async () => { const m = await marksOnScreen(P, mkW); return (m.babies.length === 1 && m.events.length === 1) ? m : null; }, 10000);
     ok('(her baby and entry are in memory)', !!onScr, await marksOnScreen(P, mkW));
     const yaraUid = await makeAccount('yara@nextaccount.test');
+    /* Unsent entries Yara owes that same family, from an earlier visit here: the switch drops only the leaving
+       account's outbox, never the arriving one's (CEO round-2 review of #86, finding 1). */
+    const yaraOutbox = 'cubby-outbox:' + yaraUid + ':' + hidW;
+    await P.evaluate((k) => localStorage.setItem(k, JSON.stringify({ v: 1, at: Date.now(), events: { 'yara-unsent': { baseSer: null, evData: null } }, blob: {} })), yaraOutbox);
     await signIn(P, 'yara@nextaccount.test');
     ok('Yara signs in over her and boots into a family of her own', await booted(P, yaraUid));
     const hidY = await hidOf(yaraUid);
@@ -999,6 +1003,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     ok('W no family Yara owns holds Wren\'s baby or entry', inY.babies.length + inY.events.length === 0, inY);
     const back = await marksIn(hidW, mkW);
     ok('W everything of Wren\'s is still in her family', back.babies.length === 1 && back.events.length === 1, back);
+    ok('W Yara\'s own unsent entries for that family are still on the phone', !!(await P.evaluate((k) => localStorage.getItem(k), yaraOutbox)));
     await P.browserContext().close();
   }
   }
