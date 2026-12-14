@@ -17,6 +17,10 @@
  * hides them); with storage blocked only the first page was covered (now the mark leaves the address
  * only once storage reads it back, and window.name carries it through the sheet); and nothing tested the
  * other half, app/native-bridge.js writing the mark on iPhone (the "bridge" check, with a stub Capacitor).
+ * Round 3 (Dec 2026): the site names Paddle, the merchant of record, on privacy, terms, refund, faq and
+ * pricing. The hider knew only "Lemon Squeezy for payments" and a title-case "Merchant of Record", so the
+ * new copy would have shown in the sheet. The "paddle" check loads those pages, plus staged lines that
+ * name Paddle or a merchant of record in other cases, and none may show.
  *
  * Real Chrome, real pages from the tree server, shown AS https://little-cubby.com with the real CSP.
  * Every request is answered from the tree server or refused. Each visitor is a fresh browser context.
@@ -39,10 +43,22 @@ const CSP = (fs.readFileSync(path.join(ROOT, '_headers'), 'utf8').match(/^\s+Con
 /* Pages that show Pro or prices to a web visitor today. Each is checked both ways. */
 const PAGES = ['/articles/aap-safe-sleep-guidelines/', '/', '/how-it-works/', '/faq/', '/pricing/',
   '/articles/cubby-vs-huckleberry/', '/articles/best-baby-tracker-app/'];
+/* Who takes the payment, in any case. Pages that name it, and lines staged in other cases on top of them
+   (the privacy branch, the terms branch and the generic branch of the hider each get one). */
+const PAYS = /\bpaddle\b|merchant of record/i;
 /* What a page inside the app must not show. "$" is safe to ban on these pages: none quotes other money.
    "Pricing" is banned as a label (a nav or footer link, a heading); a compare page may still say where it
    read a rival's prices ("Huckleberry's pricing page"), which sells nothing. */
-const BANNED = [['a Pricing label', /^\s*Pricing\b/im], ['a price', /\$\s?\d/], ['Register for Pro', /register for pro/i], ['Pro', /\bPro\b/]];
+const BANNED = [['a Pricing label', /^\s*Pricing\b/im], ['a price', /\$\s?\d/], ['Register for Pro', /register for pro/i], ['Pro', /\bPro\b/],
+  ['the payment provider', PAYS]];
+
+const PAY_PAGES = ['/privacy/', '/terms/', '/refund/', '/faq/', '/pricing/'];
+const STAGED = {
+  '/privacy/': '<p>Your payment goes to our MERCHANT OF RECORD.</p><ul><li>PADDLE runs the checkout.</li></ul>',
+  '/terms/': '<ul><li>Billed by our Merchant Of Record.</li></ul>',
+  '/faq/': '<p>Payments are handled by our merchant of Record.</p><p>The checkout belongs to paddle.</p>',
+};
+const stage = (s, pathname) => (STAGED[pathname] && s.includes('</main>') ? s.replace('</main>', STAGED[pathname] + '</main>') : s);
 
 let passes = 0, fails = 0, quiet = false;
 const ck = (ok, what, detail) => {
@@ -89,6 +105,14 @@ const MUTANTS = {
     also: { '/app/': swap('return isIOSApp() || inAppSheet();', 'return isIOSApp();'), '/app/index.html': swap('return isIOSApp() || inAppSheet();', 'return isIOSApp();') },
   },
   'terms-left-whole': { checks: ['terms'], files: Object.fromEntries(HIDER.map((f) => [f, (s) => swap('whole = /^\\/privacy(\\/|$)/', 'whole = /^\\/(privacy|terms)(\\/|$)/')(swap('terms = /^\\/terms(\\/|$)/', 'terms = /^\\/never(\\/|$)/')(s))])) },
+  // round 3: the hider no longer knows who takes the payment
+  'paddle-unknown': { checks: ['paddle'], files: each(swap('var PAYS = /\\bPaddle\\b|merchant of record/i;', 'var PAYS = /(?!)/;')) },
+  // round 3: back to the old title-case "Merchant of Record" only
+  'merchant-case': { checks: ['paddle'], files: each(swap('merchant of record/i;', 'Merchant of Record/;')) },
+  // round 3: /privacy/ left whole again, payment lines and all
+  'privacy-whole-again': { checks: ['paddle'], files: each(swap("if (!p || p.closest('script,style,noscript,template')) return;", "if (!p || whole || p.closest('script,style,noscript,template')) return;")) },
+  // round 3: /terms/ hides prices and the trial but keeps the payment provider's lines
+  'terms-keep-paddle': { checks: ['paddle', 'terms'], files: each(swap('if (PAID.test(v) || PAYS.test(v)) hide', 'if (PAID.test(v)) hide')) },
 };
 function rewrite(mutant, pathname, body) {
   if (!mutant) return body;
@@ -99,6 +123,7 @@ function rewrite(mutant, pathname, body) {
   }
   return s === null ? body : Buffer.from(s);
 }
+const staged = (pathname, body, type) => (type.startsWith('text/html') && STAGED[pathname] ? Buffer.from(stage(body.toString(), pathname)) : body);
 
 /* A visitor whose requests are answered from the tree server, through `mutant` if given. */
 async function visitor(browser, mutant, opts) {
@@ -124,7 +149,8 @@ async function visitor(browser, mutant, opts) {
       const r = await get(BASE + u.pathname + u.search);
       const headers = {};
       if (r.type.startsWith('text/html') && CSP) headers['content-security-policy'] = CSP;
-      await req.respond({ status: r.status, contentType: r.type, headers, body: rewrite(mutant, u.pathname, r.body) });
+      const body = rewrite(mutant, u.pathname, r.body);
+      await req.respond({ status: r.status, contentType: r.type, headers, body: o.staged ? staged(u.pathname, body, r.type) : body });
     } catch (e) { try { await req.abort(); } catch (_) {} }
   });
   return { ctx, page };
@@ -266,10 +292,31 @@ const CHECKS = {
     const { ctx, page } = await visitor(browser, m);
     try {
       const s = await seen(page, '/terms/?in=app');
-      ck(!/\$\s?\d|free trial|Lemon Squeezy/i.test(s.text) && /Paid plans are described on our website/.test(s.text) && /Limitation|liabilit/i.test(s.text),
+      ck(!/\$\s?\d|free trial|Lemon Squeezy|\bpaddle\b|merchant of record/i.test(s.text) && /Paid plans are described on our website/.test(s.text) && /Limitation|liabilit/i.test(s.text),
         '/terms/ in the sheet: no prices, trial or payment provider, says "Paid plans are described on our website", legal text kept',
-        (s.text.match(/.{0,60}(\$\s?\d|free trial|Lemon Squeezy).{0,40}/i) || ['no "Paid plans are described" line'])[0]);
+        (s.text.match(/.{0,60}(\$\s?\d|free trial|Lemon Squeezy|\bpaddle\b|merchant of record).{0,40}/i) || ['no "Paid plans are described" line'])[0]);
     } catch (e) { ck(false, '/terms/ loaded', e.message); } finally { await ctx.close(); }
+  },
+  /* Round 3: who takes the payment shows nowhere in the sheet, on the pages that name it and on staged
+     lines in other cases. /privacy/ keeps everything else (its other sub-processors). */
+  async paddle(browser, m) {
+    for (const p of PAY_PAGES) {
+      const { ctx, page } = await visitor(browser, m);
+      try {
+        const s = await seen(page, p + '?in=app'), x = s.text.match(PAYS);
+        ck(!x && (p !== '/privacy/' || /Google Firebase/.test(s.text) && /Resend/.test(s.text)),
+          p + ' in the sheet names no payment provider' + (p === '/privacy/' ? ', and keeps its other sub-processors' : ''),
+          x ? s.text.slice(Math.max(0, x.index - 60), x.index + 40) : 'privacy lost its other lines');
+      } catch (e) { ck(false, p + ' loaded', e.message); } finally { await ctx.close(); }
+    }
+    for (const p of Object.keys(STAGED)) {
+      const { ctx, page } = await visitor(browser, m, { staged: true });
+      try {
+        const s = await seen(page, p + '?in=app'), x = s.text.match(PAYS);
+        ck(!x, p + ' in the sheet hides staged lines naming Paddle or a merchant of record in other cases',
+          x ? s.text.slice(Math.max(0, x.index - 60), x.index + 40) : '');
+      } catch (e) { ck(false, p + ' staged loaded', e.message); } finally { await ctx.close(); }
+    }
   },
   async app(browser, m) {
     const { ctx, page } = await visitor(browser, m);
@@ -350,6 +397,15 @@ async function control(browser) {
     try { const s = await seen(page, p); ck(shown(s).length > 0 && (p !== '/terms/' || /\$\s?\d/.test(s.text)), p + ' without the mark shows Pricing or Pro', s.text.slice(0, 120)); }
     catch (e) { ck(false, p + ' without the mark loaded', e.message); } finally { await ctx.close(); }
   }
+  // the paddle step's matcher, on the web: each page and each staged line DOES name who takes the payment
+  for (const [p, opts] of PAY_PAGES.map((x) => [x, null]).concat(Object.keys(STAGED).map((x) => [x, { staged: true }]))) {
+    const { ctx, page } = await visitor(browser, null, opts || undefined);
+    try {
+      const s = await seen(page, p);
+      const want = opts ? STAGED[p].replace(/<[^>]+>/g, ' ').match(/[^.]+\./g).map((l) => l.trim()) : [];
+      ck(PAYS.test(s.text) && want.every((l) => s.text.includes(l)), p + (opts ? ' with staged lines' : '') + ' on the web names who takes the payment', s.text.slice(0, 120));
+    } catch (e) { ck(false, p + ' on the web loaded', e.message); } finally { await ctx.close(); }
+  }
   // the search step's matcher, on the web: typing "9" in /faq/ search DOES find a price there
   const { ctx, page } = await visitor(browser, null);
   try {
@@ -369,7 +425,8 @@ async function control(browser) {
     const titles = { pages: '1. inside the app (?in=app): no Pricing link, no Pro, no price', next: '2. the mark lasts for the sheet',
       note: '3. /pricing/ is a neutral note', address: '4. the mark never reaches the web', storage: '5. blocked storage still hides, page after page',
       search: '6. the /faq/ search box brings no Pro back', bridge: '7. the app marks the sheet it opens, on iPhone only',
-      terms: '8. /terms/ keeps its law, not its prices', app: '9. "Start free" into the app, and its Pro sheet', slow: '10. a slow link shows nothing first' };
+      terms: '8. /terms/ keeps its law, not its prices', paddle: '8b. no page in the sheet names who takes the payment',
+      app: '9. "Start free" into the app, and its Pro sheet', slow: '10. a slow link shows nothing first' };
     for (const k of Object.keys(CHECKS)) { console.log('\n' + titles[k] + '\n'); await CHECKS[k](browser, null); }
     if (SELF_TEST) {
       console.log('\nSELF-TEST: broken copies of the hider. Each promise\'s check must go red on its own break.\n');
