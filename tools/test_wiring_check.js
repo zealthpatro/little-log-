@@ -43,6 +43,8 @@ const ALLOW = {
   'tools/push_send_test.js': { reason: 'sends a REAL push to every registered phone with the service account; manual, never automatic' },
   'tools/ios_launch_smoke.sh': { reason: 'needs Xcode and an iOS simulator, which CI and the tree runner do not have; the build stops on red before archiving',
     ranBy: 'tools/cap_ios_build.sh' },
+  'tools/ios_live_web_check.sh': { reason: 'needs Xcode, a simulator, the emulators and the live site; the build stops on red before it archives',
+    ranBy: 'tools/cap_ios_build.sh' },
   'tools/ios_real_path_proof.sh': { reason: 'needs Xcode, an iOS 27 simulator, java and the emulators, which CI and the tree runner do not have; run by hand (docs/TESTING.md) before a build that touches the widget, the long-press menu or what the web sends them',
     ranBy: 'docs/TESTING.md' },
   'tools/noteshome_test.js': { reason: 'RED for a real reason (quote of the day 14px = its heading since 552f36fb\'s type scale); a product fix, not this lane\'s. Watched nightly until it passes, then move it into gates.js',
