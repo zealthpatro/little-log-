@@ -65,7 +65,7 @@ export const PRODUCT_HTML = shell('Cubby Pro', [
   '<li>Shares without the "made with Cubby" mark.</li>',
   '</ul>',
   '<h2>What it costs</h2>',
-  '<p>$' + PRICES.monthly + ' a month, or $' + PRICES.annual + ' a year, in US dollars. At checkout you\'ll see any sales tax or VAT for where you live.</p>',
+  '<p>$' + PRICES.monthly + ' a month, or $' + PRICES.annual + ' a year, in US dollars. At checkout you\'ll see your local currency if it\'s supported, or US dollars if not, plus any sales tax or VAT for where you live.</p>',
   '<p>If you\'re new to Pro, you start with a 7-day free trial. Cancel before day 7 and you won\'t be charged.</p>',
   '<h2>Questions</h2>',
   '<p>Email <a href="' + LINK.mail + '">' + CONTACT + '</a> and we\'ll help.</p>',
