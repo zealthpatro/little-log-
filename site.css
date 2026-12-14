@@ -156,7 +156,6 @@ svg.mi{width:1em;height:1em;vertical-align:-0.13em}
 .bseg button.on{background:var(--pink);color:#fff}
 .bseg .save{font-size:10px;background:var(--green);color:#fff;padding:1px 6px;border-radius:999px;margin-left:5px;vertical-align:middle}
 .bseg button.on .save{background:rgba(0,0,0,.22)}
-#curSel{font-family:inherit;font-weight:700;font-size:14px;padding:9px 12px;border:1.5px solid var(--line);border-radius:11px;background:var(--surface2);color:var(--ink)}
 .pb-price{font-family:var(--serif);font-weight:600;color:var(--ink);font-size:50px;line-height:1;margin:8px 0 4px}
 .pb-price .per{font-family:var(--sans);font-size:17px;font-weight:700;color:var(--soft)}
 .pb-sub{font-size:13px;color:var(--soft);font-weight:700;min-height:18px;margin-bottom:18px}
