@@ -85,7 +85,7 @@ async function sectionA12(win, idx) {
   globalThis.CubbySince = win.CubbySince;   // the browser copy, as the page has it
   let W;
   try { W = require(path.join(ROOT, 'app', 'widget-snapshot.js')); } catch (e) { ok('A12 app/widget-snapshot.js loads in Node', false, e.message); return; }
-  ok('A12 app/widget-snapshot.js exports the five functions', ['buildWidgetSnapshot', 'widgetShortcuts', 'widgetByLabel', 'widgetVersion', 'buildSignedOutSnapshot'].every((k) => typeof W[k] === 'function'));
+  ok('A12 app/widget-snapshot.js exports the six functions', ['buildWidgetSnapshot', 'widgetShortcuts', 'widgetButtons', 'widgetByLabel', 'widgetVersion', 'buildSignedOutSnapshot'].every((k) => typeof W[k] === 'function'));
   const MI = { uMum: { relationship: 'Mum' }, uDad: { relationship: 'Dad' }, uGran: { name: 'Grandma Priya' }, uMail: { name: 'priya@example.com' }, uLong: { name: 'Abcdefghijklmnop' } };
   const FMI = { uEx: { name: 'Sam Lee' } };
   const L = (a) => W.widgetByLabel(a, 'uMum', MI, FMI);
@@ -134,6 +134,12 @@ async function sectionA12(win, idx) {
   ok('A12 pregnancy (expecting or trying): []', same(S({ stage: 'pregnancy', chosen: QD.pregnancy }), []));
   ok('A12 no babies: []', same(S({ state: { babies: [] } }), []) && same(S({ state: {} }), []));
   ok('A12 no binary: []', same(S({ binary: null }), []));
+  /* The small widget's buttons: the snapshot names every one this household has, so the widget offers no other. */
+  const BTN = (o) => (typeof W.widgetButtons === 'function' ? W.widgetButtons(ctx(o)) : 'no widgetButtons');
+  const SMALL = QA.filter((q) => q.widget && q.widget.places.indexOf('small') >= 0).map((q) => q.k);
+  ok('A13 a baby: every small-widget key, pump, activity and health among them', same(BTN({}), SMALL) && ['feed', 'sleep', 'diaper', 'pump', 'activity', 'health'].every((k) => SMALL.indexOf(k) >= 0), BTN({}));
+  ok('A13 the same while she views her pregnancy: the widget keys on the baby, not the view', same(BTN({ stage: 'pregnancy' }), SMALL), BTN({ stage: 'pregnancy' }));
+  ok('A13 no babies: no button', same(BTN({ state: { babies: [] } }), []) && same(BTN({ state: {} }), []), BTN({ state: {} }));
 }
 
 /* ---------------------------------------------------------------- B, C, D (browser) */
@@ -248,7 +254,8 @@ async function sectionBCD(idx) {
     const s1 = await sets();
     const snap = parse(s1[0] && s1[0].json);
     ok('B2 one write after boot, v 1', s1.length === 1 && snap.v === 1 && s1[0].v === 1, s1);
-    ok('B2 the contract\'s keys, in order', same(Object.keys(snap), ['v', 'state', 'at', 'twins', 'lockScreen', 'activeBabyId', 'shortcuts', 'pregnancy', 'babies']), Object.keys(snap));
+    ok('B2 the contract\'s keys, in order', same(Object.keys(snap), ['v', 'state', 'at', 'twins', 'lockScreen', 'activeBabyId', 'shortcuts', 'buttons', 'pregnancy', 'babies']), Object.keys(snap));
+    ok('B8 the written buttons include pump, activity and health for a baby', ['pump', 'activity', 'health'].every((k) => (snap.buttons || []).indexOf(k) >= 0), snap.buttons);
     ok('B2 lockScreen is { hide: false } until Task 9', same(snap.lockScreen, { hide: false }), snap.lockScreen);
     ok('B8 the written shortcuts are the default baby\'s three approved ones (CEO, 29 Nov), within the binary\'s list', same(snap.shortcuts, ['feed', 'sleep', 'diaper']), snap.shortcuts);
 
@@ -291,7 +298,7 @@ async function sectionBCD(idx) {
 
     /* B5, B6: a loss, and the month days */
     const q = (await written({ babies: [], loss: true })).s;
-    ok('B5 loss with no living child: state quiet, babies [], shortcuts []', q.state === 'quiet' && same(q.babies, []) && same(q.shortcuts, []), q);
+    ok('B5 loss with no living child: state quiet, babies [], shortcuts []', q.state === 'quiet' && same(q.babies, []) && same(q.shortcuts, []) && same(q.buttons, []), q);
     const k = (await written({ babies: [ROBIN], loss: true })).s;
     ok('B5 loss with a living child: ok, and only that child', k.state === 'ok' && same((k.babies || []).map((b) => b.id), ['b1']) && k.pregnancy === null, k);
     ok('B5 loss with a living child keeps that child\'s shortcuts (F3)', same(k.shortcuts, ['feed', 'sleep', 'diaper']), k.shortcuts);

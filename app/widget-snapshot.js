@@ -58,6 +58,17 @@
     return out.slice(0, rule('shortcutsMax', 3));
   }
 
+  /* The small widget's buttons (spec 6.1, 6.3): every QUICK_ACTIONS key placed 'small'. The widget draws only the
+     parent's picks among these, so it never offers what the app did not name. No babies, none. The buttons are the
+     active baby's: unlike the press-and-hold list they do not follow the screen she is viewing. */
+  function widgetButtons(ctx) {
+    var babies = ctx && ctx.state && ctx.state.babies;
+    if (!Array.isArray(babies) || !babies.length) return [];
+    return (ctx.quickActions || []).filter(function (q) {
+      return q && q.widget && Array.isArray(q.widget.places) && q.widget.places.indexOf('small') >= 0;
+    }).map(function (q) { return q.k; });
+  }
+
   /* The AppSnapshot (roadmap 2.5), keys in the contract's order, or null: write nothing (no user, no household
      booted, a binary that shares no version, or never live this session, so the glass keeps the last session's). */
   function buildWidgetSnapshot(ctx) {
@@ -83,6 +94,7 @@
       lockScreen: { hide: !!ctx.lockHide },
       activeBabyId: babies.length ? (st.activeBabyId || null) : null,
       shortcuts: widgetShortcuts(ctx),
+      buttons: widgetButtons(ctx),
       pregnancy: null,
       babies: babies,
     };
@@ -90,7 +102,7 @@
 
   /* What the glass shows after a sign-out, a deletion or a lost family: nothing of anyone's. */
   function buildSignedOutSnapshot(v, now) {
-    return { v: v, state: 'signedOut', at: now, twins: false, lockScreen: { hide: false }, activeBabyId: null, shortcuts: [], pregnancy: null, babies: [] };
+    return { v: v, state: 'signedOut', at: now, twins: false, lockScreen: { hide: false }, activeBabyId: null, shortcuts: [], buttons: [], pregnancy: null, babies: [] };
   }
 
   /* The owner tag the binary requires with every family write (state ok or quiet): "o1." then 16 lowercase hex
@@ -117,7 +129,7 @@
     return 'o1.' + fnv(0x811c9dc5) + fnv(0x01000193 ^ 0x9e3779b9);
   }
 
-  var api = { widgetOwnerTag: widgetOwnerTag, buildWidgetSnapshot: buildWidgetSnapshot, widgetShortcuts: widgetShortcuts, widgetByLabel: widgetByLabel, widgetVersion: widgetVersion, buildSignedOutSnapshot: buildSignedOutSnapshot };
+  var api = { widgetOwnerTag: widgetOwnerTag, buildWidgetSnapshot: buildWidgetSnapshot, widgetShortcuts: widgetShortcuts, widgetButtons: widgetButtons, widgetByLabel: widgetByLabel, widgetVersion: widgetVersion, buildSignedOutSnapshot: buildSignedOutSnapshot };
   root.CubbyWidgetSnapshot = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
