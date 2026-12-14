@@ -166,9 +166,11 @@ service cloud.firestore {
     /* Paddle billing (workers/pro-billing/). The billing Worker keeps its checkout records,
        subscriptions, deletion intents, alarms and sweep state here and reaches them with its own
        service account, which bypasses rules. No client reads, lists or writes any of them: what a
-       family sees is the pro map on its household. Written out, not left to the default, so a later
-       wildcard cannot open them; test/rules-test.js proves each one for owner, caregiver, stranger
-       and a signed-out visitor. */
+       family sees is the pro map on its household. These lines say so where a reader looks; they deny
+       nothing the default does not. Rules join every matching allow with OR, so an `if false` here
+       cannot close a path that another match opens (a wildcard added later would open these too).
+       What holds them shut is the tests: test/rules-test.js refuses owner, caregiver, stranger and a
+       signed-out visitor on each, and tools/fuzz_rules.js models them as server-only for every role. */
     match /billingCheckouts/{id} { allow read, write: if false; }
     match /billingSubs/{id}      { allow read, write: if false; }
     match /billingIntents/{uid}  { allow read, write: if false; }
