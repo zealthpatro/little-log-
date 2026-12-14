@@ -57,7 +57,7 @@ function phone() {
     readInviteOffers: () => reads.offers, readInviteLink: () => reads.link, joinToken: () => null,
     applyPregArchive(uid, d) { calls.preg.push(uid); },
     drainPending: () => Promise.resolve(null), settlePending() {},   // T92: nothing on its way here
-    teardown() {}, showSignIn(m) { calls.signIn.push(m); }, showStatus() {}, ensureConfigListener() {}, signinTrack() {},
+    teardown() {}, showSignIn(m) { calls.signIn.push(m); }, showStatus() {}, bootStep() {}, ensureConfigListener() {}, signinTrack() {},
     startSync(hid, user) { calls.sync.push(hid + ':' + user.uid); },
     isConnErr: () => false, showConnTrouble() { calls.conn++; return true; }, errText: (e, d) => d,
     signInNote: '',
