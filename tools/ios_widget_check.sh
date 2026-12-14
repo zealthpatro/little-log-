@@ -29,6 +29,7 @@ TESTS=(
   native-ios/Tests/SmallWidgetTests.swift
   native-ios/Tests/WidgetRouteTests.swift
   native-ios/Tests/RenderTests.swift
+  native-ios/Tests/MockupTests.swift
 )
 PLUGIN_METHODS=(versions hasWidgets glass setSnapshot clear)
 

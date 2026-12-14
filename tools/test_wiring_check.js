@@ -54,6 +54,7 @@ const ALLOW = {
   'native-ios/Tests/SmallWidgetTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
   'native-ios/Tests/WidgetRouteTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
   'native-ios/Tests/RenderTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests) rendering the small widget to PNGs, needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/MockupTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests) drawing the founder\'s widget mockup sheets, needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
   // <<< widgets-native
 };
 
