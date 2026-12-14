@@ -47,7 +47,8 @@ const INPUTS = ['app/ask-data.json', 'docs/widgets/widget-copy.json', 'workers/s
   'native-ios/CubbyWidget/Fonts/OFL.txt', 'native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/cub.png',
   'native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/Contents.json', 'native-ios/Shared/SmallWidget.swift',
   'docs/superpowers/specs/2026-11-16-home-screen-widgets-design.md',
-  'native-ios/App/CubbyWidgetPlugin.swift', 'native-ios/Shared/WidgetBridge.swift', 'native-ios/Shared/Shortcuts.swift'];
+  'native-ios/App/CubbyWidgetPlugin.swift', 'native-ios/Shared/WidgetBridge.swift', 'native-ios/Shared/Shortcuts.swift',
+  'native-ios/Shared/GeneratedOpenIntent.swift', 'native-ios/CubbyWidget/GeneratedConfig.swift', 'native-ios/Shared/OpenRouter.swift', 'native-ios/Shared/Kinds.swift'];
 
 let fails = 0;
 const ok = (name, cond, detail) => {
@@ -323,8 +324,8 @@ function doseWording() {
   let cp = null; try { cp = JSON.parse(rd('docs/widgets/widget-copy.json')); } catch (e) { /* section 3 says so */ }
   const cj = cp ? hits(walk(cp, '', [])) : ['unreadable'];
   ok('no dose or medicine wording in docs/widgets/widget-copy.json', !cj.length, cj);
-  ['native-ios/CubbyWidget/Generated.swift', 'native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt',
-    'native-android/app/src/main/res/values/widget_strings.xml'].forEach((rel) => {
+  ['native-ios/CubbyWidget/Generated.swift', OPEN_INTENT_FILE, CONFIG_INTENT_FILE,
+    'native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt', 'native-android/app/src/main/res/values/widget_strings.xml'].forEach((rel) => {
     let t = null; try { t = rd(rel); } catch (e) { /* section 1 says so */ }
     const h = t === null ? ['missing'] : hits(t.split('\n').map((l, i) => ['line ' + (i + 1), l]));
     ok('no dose or medicine wording in ' + rel, !h.length, h);
@@ -366,7 +367,7 @@ const LITERAL_MATCHERS = [   // [name, file kind, regex]: a string literal where
 /* The SceneDelegate is Swift written by tools/cap_ios_configure.rb from a heredoc, so it is not under native-ios/ and the
    file walk never sees it. The Swift matchers read the heredoc too; a heredoc that cannot be found is a FAIL, not a pass. */
 const HEREDOC_RE = /^SCENEDELEGATE_SRC = <<~'SWIFT'\n([\s\S]*?)\nSWIFT$/m;
-const INTENT_DECL = /^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]+)*(?:(?:public|private|internal|fileprivate|final|open)[ \t]+)*(?:struct|class|enum|extension)[ \t]+(\w+)[^{\n]*?:[^{\n]*\b(AppIntent|OpenIntent|LiveActivityIntent|AudioPlaybackIntent)\b/gm;
+const INTENT_DECL = /^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]+)*(?:(?:public|private|internal|fileprivate|final|open)[ \t]+)*(?:struct|class|enum|extension)[ \t]+(\w+)[^{\n]*?:[^{\n]*\b(AppIntent|OpenIntent|LiveActivityIntent|AudioPlaybackIntent|WidgetConfigurationIntent)\b/gm;
 const CALLBACK_DECL = /^[ \t]*(?:(?:public|private|internal|open|data|abstract)[ \t]+)*(?:class|object)[ \t]+(\w+)[^{\n]*?:[^{\n]*\bActionCallback\b/gm;
 function walkFiles(rel) {
   const out = [], stack = [rel];
@@ -382,7 +383,15 @@ function walkFiles(rel) {
   return out.sort();
 }
 const SWIFT_FILL = 'native-ios/CubbyWidget/Generated.swift', KOTLIN_FILL = 'native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt';
-const isGenerated = (f) => /\/Generated\.(swift|kt)$/.test(f) || /\/res\/values\/widget_strings\.xml$/.test(f);
+/* The two App Intent files are generated whole (AppIntents reads literals at build time); section 1 holds them to the
+ * generator's bytes. Exact paths: a hand-written file is never exempt by its name. */
+const OPEN_INTENT_FILE = 'native-ios/Shared/GeneratedOpenIntent.swift', CONFIG_INTENT_FILE = 'native-ios/CubbyWidget/GeneratedConfig.swift';
+const isGenerated = (f) => /\/Generated\.(swift|kt)$/.test(f) || /\/res\/values\/widget_strings\.xml$/.test(f) || f === OPEN_INTENT_FILE || f === CONFIG_INTENT_FILE;
+/* Spec 6.11's allowlist: each intent, and the one file it may be declared in. NapIntent is the in-place sleep action
+ * (not built yet); CubbyOpenIntent only opens the app (14 Dec 2026); SmallConfigIntent is the Edit Widget sheet. */
+const INTENT_ALLOW = { NapIntent: null, CubbyOpenIntent: OPEN_INTENT_FILE, SmallConfigIntent: CONFIG_INTENT_FILE };
+/* What would make an "open only" path write. */
+const WRITES = /\b(WidgetStore|WidgetBridge|writeApp|setSnapshot|clearAll|UserDefaults|URLSession|URLRequest|FileManager|Keychain|Outbox|setItem|write)\b/;
 const lineOf = (txt, idx) => txt.slice(0, idx).split('\n').length;
 function nativeSource() {
   section('5. native source');
@@ -405,8 +414,24 @@ function nativeSource() {
     ok('native source: no string literal in ' + name, !hits.length, hits.join(', '));
   });
   const badIntent = [];
-  src.filter((f) => kindOf(f) === 'swift').forEach((f) => { let m; INTENT_DECL.lastIndex = 0; while ((m = INTENT_DECL.exec(text[f]))) if (m[1] !== 'NapIntent') badIntent.push(f + ': ' + m[1] + ' : ' + m[2]); });
-  ok('native source: no AppIntent, OpenIntent, LiveActivityIntent or AudioPlaybackIntent but NapIntent (sleep is the only in-place action)', !badIntent.length, badIntent.join('; '));
+  files.filter((f) => kindOf(f) === 'swift').forEach((f) => {
+    let m; const t = text[f] === undefined ? rd(f) : text[f];
+    INTENT_DECL.lastIndex = 0;
+    while ((m = INTENT_DECL.exec(t))) {
+      if (!Object.prototype.hasOwnProperty.call(INTENT_ALLOW, m[1]) || (INTENT_ALLOW[m[1]] && INTENT_ALLOW[m[1]] !== f)) badIntent.push(f + ': ' + m[1] + ' : ' + m[2]);
+    }
+  });
+  ok('native source: no App Intent outside the allowlist of spec 6.11 (NapIntent, the open-only button, the Edit Widget sheet)', !badIntent.length, badIntent.join('; '));
+  // the button's intent opens the app and writes nothing: its perform() is one call, and the call writes nothing
+  const body = (t, sig) => { const i = t.indexOf(sig); if (i < 0) return ''; const j = t.indexOf('\n    }', i); return j < 0 ? '' : t.slice(t.indexOf('{', i) + 1, j); };
+  let open = '', router = '';
+  try { open = stripSwift(rd(OPEN_INTENT_FILE)); router = stripSwift(rd('native-ios/Shared/OpenRouter.swift')); } catch (e) { /* red below */ }
+  const perform = body(open, 'func perform()').split('\n').map((l) => l.trim()).filter(Boolean);
+  ok('open-only intent: it opens the app, stays out of Shortcuts, and perform() only hands the tap to OpenRouter',
+    /static var openAppWhenRun: Bool = true\b/.test(open) && /static var isDiscoverable: Bool = false\b/.test(open)
+    && sameObj(perform, ['OpenRouter.button(key: action, baby: baby)', 'return .result()']), perform);
+  const routed = body(router, 'static func button(');
+  ok('open-only intent: OpenRouter.button writes nothing', !!routed && !WRITES.test(routed), routed ? (WRITES.exec(routed) || [''])[0] : 'no button() found');
   const badCb = [];
   src.filter((f) => kindOf(f) === 'kt').forEach((f) => { let m; CALLBACK_DECL.lastIndex = 0; while ((m = CALLBACK_DECL.exec(text[f]))) if (m[1] !== 'NapActionCallback') badCb.push(f + ': ' + m[1]); });
   ok('native source: no ActionCallback but NapActionCallback', !badCb.length, badCb.join('; '));
@@ -522,16 +547,23 @@ function smallBrand() {
       ok('small widget reads no system font: ' + what, !hits.length, hits.join(', '));
     });
     // every colour handed to a modifier comes from the palette
-    const hits = []; const g = /\.(foregroundStyle|foregroundColor|fill|stroke|tint)\(\s*(?!palette\.|SmallPalette\()([^)\n]*)/g; let m;
+    const hits = []; const g = /\.(foregroundStyle|foregroundColor|fill|stroke|strokeBorder|tint)\(\s*(?!palette\.|SmallPalette\()([^)\n]*)/g; let m;
     while ((m = g.exec(text[small]))) hits.push('SmallView.swift:' + lineOf(text[small], m.index) + ' .' + m[1] + '(' + m[2] + ')');
     ok('small widget colours: every foregroundStyle, fill, stroke and tint argument is the generated palette', !hits.length, hits.join(', '));
   }
   // the provider
   let bundle = ''; try { bundle = stripSwift(rd('native-ios/CubbyWidget/CubbyWidgetBundle.swift')); } catch (e) { /* red below */ }
   const fn = (name) => { const i = bundle.indexOf('func ' + name); if (i < 0) return ''; const j = bundle.indexOf('\n    }', i); return bundle.slice(i, j < 0 ? undefined : j); };
-  const ph = fn('placeholder'), snap = fn('getSnapshot');
+  const ph = fn('placeholder'), snap = fn('snapshot(for'), line = fn('timeline(for');
   ok('small widget provider: placeholder() draws SmallWidget.placeholderModel() (the sample), never the cub alone', /SmallWidget\.placeholderModel\(\)/.test(ph) && !/\.mark\(\)|wordmark|stored\(\)/.test(ph), ph || 'no placeholder() found');
-  ok('small widget provider: getSnapshot answers context.isPreview with the sample (snapshotModel), not the stored snapshot', /SmallWidget\.snapshotModel\(\s*isPreview:\s*context\.isPreview/.test(snap) && !/\.mark\(\)|wordmark/.test(snap), snap || 'no getSnapshot found');
+  ok('small widget provider: snapshot() answers context.isPreview with the sample (snapshotModel), not the stored snapshot', /SmallWidget\.snapshotModel\(\s*isPreview:\s*context\.isPreview/.test(snap) && !/\.mark\(\)|wordmark/.test(snap), snap || 'no snapshot(for:) found');
+  ok('small widget provider: the snapshot and the timeline draw the buttons the parent picked', /picked:\s*configuration\.picked/.test(snap) && /SmallWidget\.model\([^\n]*picked:\s*configuration\.picked/.test(line), { snap, line });
+  ok('small widget: the kind placed widgets already have, now configurable', /AppIntentConfiguration\(\s*kind:\s*CubbyWidgetKinds\.small,\s*intent:\s*SmallConfigIntent\.self/.test(bundle) && /static let [^\n]*\bsmall = "cubby\.small"/.test(rd('native-ios/Shared/Kinds.swift')));
+  // tinted and vibrant: the system recolours the widget
+  ok('small widget tinted: the cub stays a face (desaturated on iOS 18), not a solid blob',
+    !!small && /if #available\(iOS 18\.0, \*\) \{\s*image\.widgetAccentedRenderingMode\(\.desaturated\)/.test(text[small]));
+  ok('small widget tinted and vibrant: the night words are drawn whenever the system recolours the widget',
+    !!small && /scheme == \.dark \|\| mode != \.fullColor \? WPalette\.night : WPalette\.day/.test(text[small]) && !/SmallPalette\(scheme\)\.(ink|inkSoft|feed)\b/.test(text[small]));
   // the palette equals the app's tokens, read here a second way
   const html = rd('app/index.html'), gen = rd(SWIFT_FILL);
   const day = themeBlock(html, ':root{'), night = themeBlock(html, '[data-theme="night"]{');
@@ -540,7 +572,8 @@ function smallBrand() {
     for (let n = 0; v && /^var\(/.test(v) && n < 5; n++) { const inner = /^var\((--[a-z0-9-]+)/.exec(v)[1]; v = theme === 'night' && night[inner] !== undefined ? night[inner] : day[inner]; }
     return v ? v.toUpperCase().replace('#', '0x') : v;
   };
-  [['ground', '--surface-2'], ['ink', '--ink'], ['inkSoft', '--ink-soft'], ['feed', '--feed'], ['feedInk', '--feed-ink'], ['feedSoft', '--feed-soft']].forEach(([role, tok]) => {
+  [['ground', '--surface-2'], ['ink', '--ink'], ['inkSoft', '--ink-soft']].concat(
+    ...['feed', 'sleep', 'diaper', 'pump', 'note'].map((c) => [[c, '--' + c], [c + 'Ink', '--' + c + '-ink'], [c + 'Soft', '--' + c + '-soft']])).forEach(([role, tok]) => {
     ['day', 'night'].forEach((th) => {
       const p = paletteOf(gen, th);
       const want = res(th, tok), have = p && p[role] ? p[role].replace('0x', '0x').toUpperCase().replace('0X', '0x') : null;
@@ -585,8 +618,13 @@ function longPressMenu() {
   const clr = fn(bridge, 'clear()');
   ok('menu: clear() sets the base items before it wipes the store', clr.indexOf('sink.set(WidgetShortcuts.baseItems)') >= 0 && clr.indexOf('sink.set(WidgetShortcuts.baseItems)') < clr.indexOf('clearAll()'), clr || 'no clear() found');
   ok('menu: nothing empties the menu', !/sink\.set\(\[\]\)/.test(bridge + plugin) && !/shortcutItems\s*=\s*(\[\]|nil)/.test(bridge + plugin));
-  ok('menu: every item is handed to the system with its SF Symbol', /icon: UIApplicationShortcutIcon\(systemImageName: symbol\)/.test(menu) && /items\.map\(\\\.system\)/.test(plugin));
+  ok('menu: every item is handed to the system with its icon', /icon: systemIcon\b/.test(menu) && /case \.symbol\(let name\): return UIApplicationShortcutIcon\(systemImageName: name\)/.test(menu)
+    && /case \.image\(let name\): return UIApplicationShortcutIcon\(templateImageName: name\)/.test(menu) && /items\.map\(\\\.system\)/.test(plugin));
   const copy = JSON.parse(rd('docs/widgets/widget-copy.json'));
+  const images = (copy.menu || {}).images || {};
+  let configure = ''; try { configure = rd('tools/cap_ios_configure.rb'); } catch (e) { /* red below */ }
+  ok('menu: the nappy is the app\'s own glyph, written into the App\'s asset catalog by configure', images.diaper === 'CubbyNappy' && !((copy.menu || {}).symbols || {}).diaper
+    && /\[File\.join\(WN_IOS, 'App', 'Assets\.xcassets'\),[^\n]*\]\.each do \|catalog\|/.test(configure) && /system\('python3', File\.join\(ROOT, 'tools', 'gen_widget_nappy\.py'\), catalog/.test(configure));
   const base = ((copy.menu || {}).base || []).map((r) => r.key);
   ok('menu: the base items are Add a note and Add a health log', sameObj(base, ['note', 'health']) && copy.strings['shortcut.note'].text === 'Add a note' && copy.strings['shortcut.health'].text === 'Add a health log', base);
   const max = /static let menuMax = (\d+)/.exec(menu);
@@ -654,7 +692,7 @@ LIT_PLANTS.forEach(([name, rel, body], n) => {
   PLANTS.push(['s' + (n + 1) + ') a literal in ' + name, 'native source: no string literal in ' + name, [addFile(rel, body + '\n')]]);
 });
 PLANTS.push(
-  ['t) a struct LogFeedIntent: AppIntent', 'native source: no AppIntent', [addFile(SW, 'struct LogFeedIntent: AppIntent { func perform() async throws -> some IntentResult { .result() } }\n')]],
+  ['t) a struct LogFeedIntent: AppIntent', 'native source: no App Intent outside the allowlist', [addFile(SW, 'struct LogFeedIntent: AppIntent { func perform() async throws -> some IntentResult { .result() } }\n')]],
   ['u) a class LogFeedCallback : ActionCallback', 'native source: no ActionCallback', [addFile(KT, 'class LogFeedCallback : ActionCallback { }\n')]],
   ['v) UIApplicationShortcutItems in a native-ios plist', 'native source: no UIApplicationShortcutItems', [addFile('native-ios/CubbyWidget/Info.plist', '<plist><dict><key>UIApplicationShortcutItems</key><array/></dict></plist>\n')]],
   ['v2) UIApplicationShortcutItems in tools/cap_ios_configure.rb', 'native source: no UIApplicationShortcutItems', [edit('tools/cap_ios_configure.rb', (t) => t + '\n# UIApplicationShortcutItems\n')]],
@@ -717,17 +755,30 @@ PLANTS.push(
   ['B5) .system(size: 34, design: .rounded) in SmallView', 'small widget reads no system font: Font.system', [sub(SMALLV, 'struct SmallWidgetGround: View {', 'let planted = Font.system(size: 34, design: .rounded)\nstruct SmallWidgetGround: View {')]],
   ['B6) a colour that is not the palette handed to foregroundStyle', 'small widget colours: every foregroundStyle', [sub(SMALLV, '.foregroundStyle(palette.ink)', '.foregroundStyle(Color(hex: 0x123456))')]],
   ['B7) placeholder() back to the cub alone', 'small widget provider: placeholder()', [sub(BUNDLE, 'SmallWidget.placeholderModel()', 'SmallWidget.mark()')]],
-  ['B8) getSnapshot ignoring context.isPreview', 'small widget provider: getSnapshot', [sub(BUNDLE, 'SmallWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), now: now)', 'SmallWidget.model(stored(), now: now)')]],
+  ['B8) snapshot() ignoring context.isPreview', 'small widget provider: snapshot()', [sub(BUNDLE, 'SmallWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), picked: configuration.picked, now: now)', 'SmallWidget.model(stored(), picked: configuration.picked, now: now)')]],
   ['B9) the app changes --surface-2 and nobody regenerates the widget (palette drift)', 'widget palette: day ground equals app/index.html --surface-2', [sub('app/index.html', '--surface-2:#FBF7EF;', '--surface-2:#FBF7EE;')]],
   ['B10) the night ink hand-edited in Generated.swift', 'widget palette: night ink equals app/index.html --ink', [sub('native-ios/CubbyWidget/Generated.swift', 'ink: 0xF2EADF', 'ink: 0xFFFFFF')]],
   ['B11) UIAppFonts removed from the extension Info.plist', 'widget fonts: Info.plist lists UIAppFonts', [sub('native-ios/CubbyWidget/Info.plist', '<key>UIAppFonts</key>', '<key>UIAppFontsX</key>')]],
   ['B12) the OFL file loses a copyright line', 'widget fonts: OFL.txt carries the licence', [sub('native-ios/CubbyWidget/Fonts/OFL.txt', 'Nunito Sans Project Authors', 'Someone Else')]],
   ['B13) the gallery description back to "a tap to open Cubby"', 'gallery: the small widget\'s description is the spec\'s', [jsonEdit((o) => { o.strings['gallery.smallDesc'].text = 'When your baby last fed, and a tap to open Cubby.'; })], true],
   ['B14) the spec\'s own line edited (a copy change must start there)', 'gallery: the small widget\'s description is the spec\'s', [sub('docs/superpowers/specs/2026-11-16-home-screen-widgets-design.md', 'and a tap to log the next one."; lock', 'and a tap to log it."; lock')]],
+  ['B15) the cub left to the system on a tinted screen', 'small widget tinted: the cub stays a face', [sub(SMALLV, 'image.widgetAccentedRenderingMode(.desaturated)', 'image')]],
+  ['B16) day words kept when the system recolours', 'small widget tinted and vibrant: the night words', [sub(SMALLV, ' || mode != .fullColor ? WPalette.night', ' ? WPalette.night')]],
+  ['I1) CubbyOpenIntent declared by hand in another file', 'native source: no App Intent outside the allowlist', [addFile(SW, 'struct CubbyOpenIntent: AppIntent { }\n')]],
+  ['I2) a second intent in the Edit Widget file', 'native source: no App Intent outside the allowlist', [sub('native-ios/CubbyWidget/GeneratedConfig.swift', 'struct SmallConfigIntent:', 'struct LogFeedIntent: AppIntent { }\nstruct SmallConfigIntent:')]],
+  ['I3) the open intent\'s perform() writes', 'open-only intent: it opens the app', [sub('native-ios/Shared/GeneratedOpenIntent.swift', 'OpenRouter.button(key: action, baby: baby)\n', 'OpenRouter.button(key: action, baby: baby)\n        WidgetStore.shared()?.clearAll()\n')]],
+  ['I4) the open intent stops opening the app', 'open-only intent: it opens the app', [sub('native-ios/Shared/GeneratedOpenIntent.swift', 'openAppWhenRun: Bool = true', 'openAppWhenRun: Bool = false')]],
+  ['I5) OpenRouter.button writes', 'open-only intent: OpenRouter.button writes nothing', [sub('native-ios/Shared/OpenRouter.swift', 'pendingWidget = WidgetTap(baby: baby, go: action.go)', 'UserDefaults.standard.set(key, forKey: "last")\n        pendingWidget = WidgetTap(baby: baby, go: action.go)')]],
+  ['B17) the timeline ignoring the picked buttons', 'small widget provider: the snapshot and the timeline draw', [sub(BUNDLE, 'SmallWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal)', 'SmallWidget.model(snap, now: $0, calendar: cal)')]],
+  ['B18) the widget given a new kind, orphaning the ones on home screens', 'small widget: the kind placed widgets already have', [sub(BUNDLE, 'kind: CubbyWidgetKinds.small', 'kind: "cubby.small2"')]],
+  ['B19) a button stroked in a system colour', 'small widget colours: every foregroundStyle', [sub(SMALLV, '.strokeBorder(palette.buttonStroke(button.key)', '.strokeBorder(Color(hex: 0x123456)')]],
   ['M1) load() no longer reconciles', 'menu: the plugin\'s load() reconciles', [sub('native-ios/App/CubbyWidgetPlugin.swift', 'widgets.reconcile()', '_ = widgets')]],
   ['M2) reconcile() starts from an empty menu', 'menu: reconcile() starts from the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'var items = WidgetShortcuts.baseItems', 'var items: [ShortcutItem] = []')]],
   ['M3) clear() empties the menu', 'menu: clear() sets the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'sink.set(WidgetShortcuts.baseItems)', 'sink.set([])')]],
-  ['M4) the icon dropped from the system item', 'menu: every item is handed to the system with its SF Symbol', [sub('native-ios/Shared/Shortcuts.swift', 'icon: UIApplicationShortcutIcon(systemImageName: symbol)', 'icon: nil')]],
+  ['M4) the icon dropped from the system item', 'menu: every item is handed to the system with its icon', [sub('native-ios/Shared/Shortcuts.swift', 'icon: systemIcon', 'icon: nil')]],
+  ['M7) the nappy back to an SF Symbol (regenerated)', 'menu: the nappy is the app\'s own glyph', [jsonEdit((o) => { delete o.menu.images.diaper; o.menu.symbols.diaper = 'rectangle.roundedbottom'; })], true],
+  ['M8) configure no longer writes the nappy into the App catalog', 'menu: the nappy is the app\'s own glyph', [sub('tools/cap_ios_configure.rb', "'gen_widget_nappy.py'), catalog", "'gen_widget_nappy.py'), nil")]],
+  ['M9) the template image handed to the system as a symbol name', 'menu: every item is handed to the system with its icon', [sub('native-ios/Shared/Shortcuts.swift', 'UIApplicationShortcutIcon(templateImageName: name)', 'UIApplicationShortcutIcon(systemImageName: name)')]],
   ['M5) the cap back at three', 'menu: four items at most', [sub('native-ios/Shared/Shortcuts.swift', 'static let menuMax = 4', 'static let menuMax = 3')]],
   ['M6) a base item dropped from the copy file (regenerated)', 'menu: the base items are Add a note', [jsonEdit((o) => { o.menu.base = o.menu.base.slice(0, 1); })], true],
 );

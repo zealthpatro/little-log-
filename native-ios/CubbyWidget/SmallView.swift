@@ -4,7 +4,14 @@
 // hostless tests, which render it to PNGs; the widget's container, link and gallery words live in CubbyWidgetBundle.swift.
 // No system colour and no system font is read here (tools/widget_parity_check.js scans this file for them): the palette
 // is the only source of colour, so day and night are Cubby's, whatever the phone's own tints are.
+// Tinted and vibrant (WidgetRenderingMode .accented / .vibrant: a tinted Home Screen, StandBy at night, a Lock Screen
+// that takes this size) the system throws our colours away: tinted keeps only each pixel's opacity, vibrant reads its
+// lightness. So both draw the night words (light reads in either), the clock and the dot join the accent group, and the
+// cub asks to stay desaturated (iOS 18), so its opacity alone does not turn it into one solid shape. Hostless renders
+// cannot show the system's tint: proof of these two modes is a look on a simulator or a phone.
+import AppIntents
 import SwiftUI
+import WidgetKit
 
 extension Color {
     /// 0xRRGGBB, sRGB.
@@ -13,14 +20,41 @@ extension Color {
     }
 }
 
-/// WPalette's colours as SwiftUI Colors, for the scheme the phone is in. The only reader of WPalette.
+/// WPalette's colours as SwiftUI Colors, for the scheme the phone is in (night's when the system is going to recolour
+/// the widget: see the note at the top). The only reader of WPalette.
 struct SmallPalette {
     let tone: WTone
-    init(_ scheme: ColorScheme) { tone = scheme == .dark ? WPalette.night : WPalette.day }
+    let dark: Bool
+    /// Tinted or vibrant: the system throws our colours away.
+    let recoloured: Bool
+    init(_ scheme: ColorScheme, _ mode: WidgetRenderingMode = .fullColor) {
+        tone = scheme == .dark || mode != .fullColor ? WPalette.night : WPalette.day
+        dark = scheme == .dark
+        recoloured = mode != .fullColor
+    }
     var ground: Color { Color(hex: tone.ground) }
     var ink: Color { Color(hex: tone.ink) }
     var inkSoft: Color { Color(hex: tone.inkSoft) }
     var feed: Color { Color(hex: tone.feed) }
+
+    /// A button's category: its hue, its label's ink and its soft fill. Health wears the quiet (note) kind, never a
+    /// colour that reads as an alarm (spec 6.1).
+    static func category(_ key: String, _ t: WTone) -> (hue: UInt32, ink: UInt32, soft: UInt32) {
+        switch key {
+        case "feed": return (t.feed, t.feedInk, t.feedSoft)
+        case "sleep": return (t.sleep, t.sleepInk, t.sleepSoft)
+        case "diaper": return (t.diaper, t.diaperInk, t.diaperSoft)
+        case "pump": return (t.pump, t.pumpInk, t.pumpSoft)
+        default: return (t.note, t.noteInk, t.noteSoft)
+        }
+    }
+    func buttonInk(_ key: String) -> Color { recoloured ? ink : Color(hex: Self.category(key, tone).ink) }
+    /// Recoloured, only opacity survives: a faint wash under a solid label, or the button would be one block.
+    func buttonFill(_ key: String) -> Color { recoloured ? ink.opacity(0.16) : Color(hex: Self.category(key, tone).soft) }
+    /// Day needs no edge. At night the soft fills are about 1:1 against the ground, so each button is outlined in its hue.
+    func buttonStroke(_ key: String) -> Color {
+        recoloured ? ink.opacity(0.5) : Color(hex: Self.category(key, tone).hue).opacity(dark ? 1 : 0)
+    }
 }
 
 /// The widget's ground (--surface-2): the container background, and the render tests' background.
@@ -33,27 +67,56 @@ struct SmallWidgetGround: View {
 struct SmallCub: View {
     let width: CGFloat
     var body: some View {
-        Image("CubbyCub", bundle: BrandFont.bundle)
-            .resizable()
+        art
             .scaledToFit()
             .frame(width: width)
             .accessibilityHidden(true)
+    }
+
+    /// Desaturated on a tinted Home Screen, so the face stays a face.
+    @ViewBuilder private var art: some View {
+        let image = Image("CubbyCub", bundle: BrandFont.bundle).resizable()
+        if #available(iOS 18.0, *) {
+            image.widgetAccentedRenderingMode(.desaturated)
+        } else {
+            image
+        }
     }
 }
 
 struct SmallWidgetView: View {
     let model: SmallWidgetModel
+    /// nil reads the system's own answer. The render tests set it, to draw StandBy and the Lock Screen.
+    var background: Bool? = nil
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
 
-    /// Content margin inside the widget (the configuration disables the system's, so this is the one margin; spec 6.1: 12 to 14).
-    static let margin: CGFloat = 14
+    /// Content margin inside the widget (the configuration disables the system's, so this is the one margin; spec 6.1: 12).
+    static let margin: CGFloat = 12
+    /// A button's height, which is its hit frame: 44pt at every size (spec 6.1).
+    static let buttonHeight: CGFloat = 44
+    static let buttonGap: CGFloat = 6
+    static let buttonCorner: CGFloat = 12
     static let clockSize: CGFloat = 34
+    /// The clock where five rows and the buttons would not fit (the 148pt widget, or large text).
+    static let clockFloorSize: CGFloat = 28
     static let meridiemSize: CGFloat = 14
     static let minScale: CGFloat = 0.85
-    static let markWidth: CGFloat = 92
+    static let markWidth: CGFloat = 56
     static let messageCubWidth: CGFloat = 50
 
-    private var palette: SmallPalette { SmallPalette(scheme) }
+    /// No buttons where the system takes our background away (StandBy, the iPad Lock Screen; spec F11), except a tinted
+    /// Home Screen, which takes it away too and is still a Home Screen.
+    static func showsButtons(background: Bool, mode: WidgetRenderingMode) -> Bool {
+        background || mode == .accented
+    }
+
+    private var buttons: [SmallButton] {
+        Self.showsButtons(background: background ?? showsBackground, mode: renderingMode) ? model.buttons : []
+    }
+
+    private var palette: SmallPalette { SmallPalette(scheme, renderingMode) }
 
     var body: some View {
         Group {
@@ -68,12 +131,18 @@ struct SmallWidgetView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
-    /// Quiet, loss, nothing stored, an unknown version: the cub and nothing else.
+    /// Quiet, loss, nothing stored, an unknown version: a small calm cub and the name, nothing to press (founder, 14 Dec 2026).
     private var mark: some View {
-        SmallCub(width: Self.markWidth)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(model.a11y)
+        VStack(spacing: 8) {
+            SmallCub(width: Self.markWidth)
+            Text(WCopy.wordCubby)
+                .brandFont(.display, 20, weight: 600, scales: .title3)
+                .foregroundStyle(palette.ink)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(model.a11y)
     }
 
     /// Signed out, stale, no baby: the cub, then one sentence that says what to do.
@@ -92,24 +161,50 @@ struct SmallWidgetView: View {
         .accessibilityLabel(model.a11y)
     }
 
+    /// The words, then the buttons. The full clock where it fits; the floor size where the rows and the 44pt buttons
+    /// would not.
     private var feed: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            label
-            Spacer(minLength: 6)
-            if model.clock != nil {
-                SmallClock(model: model)
-            } else if let notYet = model.notYet {
-                Text(notYet)
-                    .brandFont(.display, 20, weight: 600, scales: .title3)
-                    .foregroundStyle(palette.inkSoft)
-                    .lineLimit(1)
-                    .minimumScaleFactor(Self.minScale)
-            }
-            if let ago = model.ago { agoLine(ago) }
-            Spacer(minLength: 0)
+        ViewThatFits(in: .vertical) {
+            feedColumn(clockSize: Self.clockSize)
+            feedColumn(clockSize: Self.clockFloorSize)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.a11y)
+    }
+
+    private func feedColumn(clockSize: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: buttons.isEmpty ? 2 : 0) {
+                label
+                Spacer(minLength: buttons.isEmpty ? 6 : 0)
+                if model.clock != nil {
+                    SmallClock(model: model, size: clockSize)
+                } else if let notYet = model.notYet {
+                    Text(notYet)
+                        .brandFont(.display, 20, weight: 600, scales: .title3)
+                        .foregroundStyle(palette.inkSoft)
+                        .lineLimit(1)
+                        .minimumScaleFactor(Self.minScale)
+                }
+                if let ago = model.ago { agoLine(ago) }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.a11y)
+            if !buttons.isEmpty { buttonRow }
+        }
+    }
+
+    /// Each button opens Cubby on its sheet for this baby and writes nothing (Phase A).
+    private var buttonRow: some View {
+        HStack(spacing: Self.buttonGap) {
+            ForEach(buttons, id: \.key) { button in
+                Button(intent: CubbyOpenIntent(action: button.key, baby: model.baby)) {
+                    SmallButtonFace(button: button)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(button.a11y)
+            }
+        }
+        .padding(.top, 2)
     }
 
     /// "<name> · last feed": the name tail-truncates, the tail is always drawn whole (12pt: "Your baby · last feed" must fit).
@@ -132,7 +227,7 @@ struct SmallWidgetView: View {
     /// The ago line, led by the feed-coloured dot: decoration beside a text label (spec 6.1).
     private func agoLine(_ ago: String) -> some View {
         HStack(spacing: 6) {
-            Circle().fill(palette.feed).frame(width: 7, height: 7)
+            Circle().fill(palette.feed).frame(width: 7, height: 7).widgetAccentable()
             Text(ago)
                 .brandFont(.body, 12, weight: 700, scales: .footnote)
                 .foregroundStyle(palette.inkSoft)
@@ -142,21 +237,69 @@ struct SmallWidgetView: View {
     }
 }
 
+/// One small-widget button: its word on its category's soft fill, with the "opens Cubby" arrow at the top right.
+struct SmallButtonFace: View {
+    let button: SmallButton
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    var body: some View {
+        let palette = SmallPalette(scheme, renderingMode)
+        let shape = RoundedRectangle(cornerRadius: SmallWidgetView.buttonCorner, style: .continuous)
+        Text(button.label)
+            .brandFont(.body, 12, weight: 800, scales: .footnote)
+            .foregroundStyle(palette.buttonInk(button.key))
+            .lineLimit(1)
+            .minimumScaleFactor(SmallWidgetView.minScale)
+            .padding(.horizontal, 3)
+            .padding(.top, 4)
+            .frame(maxWidth: .infinity)
+            .frame(height: SmallWidgetView.buttonHeight)
+            .background(shape.fill(palette.buttonFill(button.key)))
+            .overlay(shape.strokeBorder(palette.buttonStroke(button.key), lineWidth: 1))
+            .overlay(alignment: .topTrailing) {
+                OpensArrow()
+                    .stroke(palette.buttonInk(button.key), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+                    .frame(width: 11, height: 11)
+                    .padding(3)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+    }
+}
+
+/// The drawn arrow that marks a button which opens Cubby (spec 6.1): the app's line-icon arrow, never a text glyph.
+struct OpensArrow: Shape {
+    func path(in r: CGRect) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + r.width * x / 24, y: r.minY + r.height * y / 24) }
+        var path = Path()
+        path.move(to: p(7, 7))
+        path.addLine(to: p(17, 7))
+        path.addLine(to: p(17, 17))
+        path.move(to: p(7, 17))
+        path.addLine(to: p(17, 7))
+        return path
+    }
+}
+
 /// The clock line, "2:10 AM": digits at a fixed display size (the clock never grows with Dynamic Type, so it always
 /// fits), the AM or PM smaller beside it on the same baseline.
 struct SmallClock: View {
     let model: SmallWidgetModel
+    var size: CGFloat = SmallWidgetView.clockSize
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(model.clock ?? "")
-                .brandFont(.display, SmallWidgetView.clockSize, weight: 600)
+                .brandFont(.display, size, weight: 600)
                 .monospacedDigit()
-                .foregroundStyle(SmallPalette(scheme).ink)
+                .foregroundStyle(SmallPalette(scheme, renderingMode).ink)
+                .widgetAccentable()
             Text(model.meridiem ?? "")
                 .brandFont(.body, SmallWidgetView.meridiemSize, weight: 800)
-                .foregroundStyle(SmallPalette(scheme).inkSoft)
+                .foregroundStyle(SmallPalette(scheme, renderingMode).inkSoft)
         }
         .lineLimit(1)
         .minimumScaleFactor(SmallWidgetView.minScale)

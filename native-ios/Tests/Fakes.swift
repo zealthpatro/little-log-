@@ -6,7 +6,7 @@ final class CountingSink: ShortcutSink {
     var items: [ShortcutItem] = []
     var sets = 0
     var onSet: (([ShortcutItem]) -> Void)?
-    init(_ start: [String] = []) { items = start.map { ShortcutItem(type: $0, title: "x", symbol: "x") } }
+    init(_ start: [String] = []) { items = start.map { ShortcutItem(type: $0, title: "x", icon: .symbol("x")) } }
     func set(_ items: [ShortcutItem]) {
         sets += 1
         onSet?(items)

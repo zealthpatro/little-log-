@@ -111,7 +111,11 @@ enum OpenRouter {
     // from=widget) is never forwarded to Capacitor: it is rebuilt by WidgetLink from a validated baby id and opened
     // warm (window.cubbyOpenLink) or by ONE load. Anything else answers false and goes on exactly as before.
 
-    struct WidgetTap: Equatable { let baby: String? }
+    /// go is nil for the widget's body; a button's tap carries the sheet to open.
+    struct WidgetTap: Equatable {
+        let baby: String?
+        var go: String? = nil
+    }
 
     /// A cold launch's widget tap, held until the scene is active. Main thread only.
     static var pendingWidget: WidgetTap?
@@ -163,7 +167,7 @@ enum OpenRouter {
     /// Rebuilds the link from the tap's baby id, tries the running page, else loads it once.
     @discardableResult
     static func openWidget(_ t: WidgetTap, web: WebRunner) -> Bool {
-        guard let url = WidgetLink.url(baby: t.baby) else {
+        guard let url = WidgetLink.url(baby: t.baby, go: t.go) else {
             log("CUBBY-ROUTE drop widget")
             return false
         }
@@ -180,6 +184,27 @@ enum OpenRouter {
                 web.load(url)
             }
         }
+        return true
+    }
+
+    // ---- a small widget's button: CubbyOpenIntent (GeneratedOpenIntent.swift), which iOS runs in the APP's process
+    // because it opens the app. It opens a sheet and writes nothing.
+
+    /// The app's web view, set once the bridge view controller has one (CubbyPlugins). nil before that: a cold tap is
+    /// then held in the widget slot, and sceneDidBecomeActive opens it.
+    static var buttonHost: (() -> WebRunner)?
+    static var buttonLater: (@escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: $0) }
+
+    /// Main thread only. False, and nothing held, for a key no button has or a bad baby id.
+    @discardableResult
+    static func button(key: String, baby: String?) -> Bool {
+        guard let action = WActions.all.first(where: { $0.key == key && $0.places.contains("small") }),
+              baby.map(WidgetLink.isBabyId) ?? true else {
+            log("CUBBY-ROUTE drop button")
+            return false
+        }
+        pendingWidget = WidgetTap(baby: baby, go: action.go)
+        if let host = buttonHost { openPendingWidget(web: host, later: buttonLater) }
         return true
     }
 

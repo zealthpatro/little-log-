@@ -5,5 +5,7 @@ import Capacitor
 extension CubbyBridgeViewController {
     func registerCubbyPlugins() {
         bridge?.registerPluginInstance(CubbyWidgetPlugin())
+        // A small widget's button (CubbyOpenIntent) opens its sheet in this web view. Read at tap time, never kept.
+        OpenRouter.buttonHost = { [weak self] in CubbyWebRunner(webView: self?.webView) }
     }
 }

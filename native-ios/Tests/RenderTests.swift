@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import CoreText
+import WidgetKit
 
 /// The small widget drawn for real (ImageRenderer, 158x158 pt at 3x, the size of a small widget on a 6.1" iPhone, clipped to
 /// the widget's rounded corner): every state, day and night, written as PNGs for a person to look at, plus the fits and the
@@ -15,7 +16,8 @@ final class RenderTests: XCTestCase {
 
     func snapshot(name: String = "Robin", feed: Double?, at: Double, state: String = "ok", babies: Bool = true) -> String {
         let b: [String: Any] = ["id": "b1", "name": name, "last": ["feed": feed.map { $0 as Any } ?? NSNull()]]
-        let o: [String: Any] = ["v": 1, "state": state, "at": at, "activeBabyId": "b1", "babies": babies ? [b] : []]
+        let o: [String: Any] = ["v": 1, "state": state, "at": at, "activeBabyId": "b1", "babies": babies ? [b] : [],
+                                "shortcuts": ["feed", "sleep", "diaper"]]
         return String(data: try! JSONSerialization.data(withJSONObject: o), encoding: .utf8)!
     }
 
@@ -70,8 +72,173 @@ final class RenderTests: XCTestCase {
         return Double(n) / Double((cg.width / 2) * (cg.height / 2))
     }
 
-    /// The long-press menu per state, drawn from the very items the app would hand the system (title and SF Symbol). A
-    /// picture of the list, not of iOS's menu: the system's own items (Edit Home Screen, Remove App) sit under these.
+    /// Tinted and vibrant: the system recolours the widget, so what is drawn must be light. Rendered in the day scheme
+    /// (the hard case: day ink is dark brown, which a tinted screen keeps as shape only and vibrant all but erases), with no
+    /// ground, as the system takes it away. The raw-*.png layers are what the mockup composites; the system's own tint is
+    /// NOT applied by ImageRenderer (only the cub's desaturation is).
+    func testTintedAndVibrantDrawLightWordsWithNoGround() throws {
+        let faces: [(String, SmallWidgetModel)] = [
+            ("feed-fresh", model()), ("feed-notyet", model(feed: nil)),
+            ("stale", model(staleBy: Double(WRules.staleMs) + 7 * 60_000)),
+            ("signedout", model(state: "signedOut", babies: false)), ("nobaby", model(babies: false)),
+            ("quiet", model(state: "quiet", babies: false)),
+        ]
+        for (name, m) in faces {
+            for (mode, tag) in [(WidgetRenderingMode.accented, "accented"), (WidgetRenderingMode.vibrant, "vibrant")] {
+                let view = SmallWidgetView(model: m)
+                    .frame(width: Self.side, height: Self.side)
+                    .environment(\.colorScheme, .light)
+                    .environment(\.widgetRenderingMode, mode)
+                let r = ImageRenderer(content: view)
+                r.scale = 3
+                let file = "raw-" + name + "-" + tag
+                let img = try XCTUnwrap(r.uiImage, file)
+                try write(img, file)
+                if m.mode == .mark {
+                    // ImageRenderer applies the cub's own tinted-mode rule: desaturated, its opacity follows its lightness,
+                    // so the face survives a system that keeps only opacity. Without the rule every pixel is solid (a blob).
+                    if mode == .accented { XCTAssertGreaterThan(softShare(img), 0.3, file + ": the cub would be one solid shape") }
+                    continue
+                }
+                // The words: everything below the cub's place (the whole face when there is no cub).
+                let top = m.mode == .message ? Int((SmallWidgetView.margin + SmallWidgetView.messageCubWidth) * 3) : 0
+                let (dark, opaque) = darkShare(img, fromRow: top)
+                XCTAssertGreaterThan(opaque, 200, file + ": words are drawn")
+                XCTAssertLessThan(dark, 0.02, file + ": dark words would vanish")
+            }
+        }
+    }
+
+    /// The share of the drawn pixels that are part-transparent (neither empty nor solid).
+    func softShare(_ img: UIImage) -> Double {
+        guard let cg = img.cgImage else { return 0 }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var drawn = 0, soft = 0
+        for o in Swift.stride(from: 3, to: px.count, by: 4) where px[o] > 8 {
+            drawn += 1
+            if px[o] < 230 { soft += 1 }
+        }
+        return drawn == 0 ? 0 : Double(soft) / Double(drawn)
+    }
+
+    /// (the share of solid pixels below `fromRow` that are dark, how many solid pixels there are).
+    func darkShare(_ img: UIImage, fromRow: Int) -> (Double, Int) {
+        guard let cg = img.cgImage else { return (1, 0) }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var solid = 0, dark = 0
+        for y in Swift.stride(from: fromRow, to: h, by: 1) {
+            for x in 0..<w {
+                let o = (y * w + x) * 4
+                guard px[o + 3] > 230 else { continue }
+                solid += 1
+                let lum = 0.2126 * Double(px[o]) + 0.7152 * Double(px[o + 1]) + 0.0722 * Double(px[o + 2])
+                if lum < 102 { dark += 1 }
+            }
+        }
+        return (solid == 0 ? 1 : Double(dark) / Double(solid), solid)
+    }
+
+    /// Every button has a 44pt tall hit frame at the 148pt floor (spec 6.1), read off the drawn soft fills: the column of
+    /// pixels 8pt inside each button's left edge, clear of its label and of the arrow at the top right. A column that
+    /// does not fit would squash or clip them.
+    func testBothButtonsKeepA44PointFrameAtTheFloor() throws {
+        XCTAssertEqual(SmallWidgetView.buttonHeight, 44)
+        let side: CGFloat = 148
+        for (size, name) in [(DynamicTypeSize.large, "large"), (.xxLarge, "xxlarge"), (.accessibility3, "a11y3")] {
+            for who in ["Robin", "Maximiliana-Rose"] {
+                let m = model(name: who)
+                XCTAssertEqual(m.buttons.map(\.key), ["sleep", "feed"])
+                let img = try XCTUnwrap(render(m, dark: false, size: size, side: side))
+                let width = (side - 2 * SmallWidgetView.margin - SmallWidgetView.buttonGap) / 2
+                XCTAssertGreaterThanOrEqual(width, 44)
+                let second = SmallWidgetView.margin + width + SmallWidgetView.buttonGap
+                for (x, soft) in [(SmallWidgetView.margin + 8, WPalette.day.sleepSoft), (second + 8, WPalette.day.feedSoft)] {
+                    let rows = rowsOfColour(img, x: Int(x * 3), hex: soft)
+                    let tall = Double(rows.count) / 3
+                    // 44pt less the rounded corner's cut at this column (about 0.7pt at each end); a 42pt button reads 40.6.
+                    XCTAssertGreaterThanOrEqual(tall, 41.5, "\(name) \(who): the button is \(tall)pt tall")
+                    XCTAssertLessThanOrEqual(Double(rows.last ?? 0) / 3, Double(side - SmallWidgetView.margin) + 0.5, "\(name) \(who): inside the margin")
+                }
+            }
+        }
+    }
+
+    /// The quiet (and loss) tile: a small cub with the name under it, not one big face (founder, 14 Dec 2026).
+    func testTheQuietTileIsASmallCubAndTheName() throws {
+        for dark in [false, true] {
+            let img = try XCTUnwrap(render(model(state: "quiet", babies: false), dark: dark, side: 148))
+            let blocks = drawnBlocks(img)
+            XCTAssertEqual(blocks.count, 2, "a cub, then the name: \(blocks)")
+            guard blocks.count == 2 else { continue }
+            XCTAssertLessThanOrEqual(blocks[0].rows, 60, "the cub is small")
+            XCTAssertLessThanOrEqual(blocks[0].columns, 60, "the cub is small")
+            XCTAssertTrue((10...30).contains(blocks[1].rows), "one line of words, \(blocks[1].rows)pt")
+        }
+    }
+
+    /// The runs of rows that hold something other than the ground, top to bottom, in points: height and widest width.
+    func drawnBlocks(_ img: UIImage) -> [(rows: Int, columns: Int)] {
+        guard let cg = img.cgImage else { return [] }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let g = (w / 2 + 6 * w) * 4   // the ground, read off the top edge
+        var out: [(rows: Int, columns: Int)] = []
+        var run = 0, left = w, right = 0
+        for y in 30..<(h - 30) {   // clear of the rounded corners
+            let xs = (30..<(w - 30)).filter { x in
+                let o = (y * w + x) * 4
+                return (0..<3).contains { abs(Int(px[o + $0]) - Int(px[g + $0])) > 24 }
+            }
+            if let a = xs.first, let b = xs.last {
+                run += 1
+                left = min(left, a)
+                right = max(right, b)
+            } else if run > 0 {
+                out.append((run / 3, (right - left + 1) / 3))
+                run = 0; left = w; right = 0
+            }
+        }
+        if run > 0 { out.append((run / 3, (right - left + 1) / 3)) }
+        return out
+    }
+
+    /// The pixel rows of column x that are this colour.
+    func rowsOfColour(_ img: UIImage, x: Int, hex: UInt32) -> [Int] {
+        guard let cg = img.cgImage else { return [] }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let want = [Int(hex >> 16 & 255), Int(hex >> 8 & 255), Int(hex & 255)]
+        return (0..<h).filter { y in
+            let o = (y * w + x) * 4
+            return (0..<3).allSatisfy { abs(Int(px[o + $0]) - want[$0]) <= 3 }
+        }
+    }
+
+    /// No buttons where the system takes the background away (StandBy, the Lock Screen), except a tinted Home Screen.
+    func testNoButtonsWhereTheBackgroundIsRemoved() {
+        XCTAssertTrue(SmallWidgetView.showsButtons(background: true, mode: .fullColor))
+        XCTAssertTrue(SmallWidgetView.showsButtons(background: false, mode: .accented))
+        XCTAssertFalse(SmallWidgetView.showsButtons(background: false, mode: .vibrant))
+        XCTAssertFalse(SmallWidgetView.showsButtons(background: false, mode: .fullColor))
+    }
+
+    /// The long-press menu per state, drawn from the very items the app would hand the system (icon and title), with the
+    /// icon on the left as iOS 27 draws it. A picture of the list, not of iOS's menu: the system's own items (Edit Home
+    /// Screen, Remove App) sit under these.
     func testTheLongPressMenuListPerState() throws {
         let states: [(String, [ShortcutItem])] = [
             ("signedout", WidgetShortcuts.items(for: [], state: "signedOut")),
@@ -86,10 +253,10 @@ final class RenderTests: XCTestCase {
                 let view = VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                         if i > 0 { Rectangle().fill(ink.opacity(0.14)).frame(height: 0.5) }
-                        HStack {
+                        HStack(spacing: 12) {
+                            self.menuIcon(item.icon).frame(width: 26)
                             Text(item.title).font(.system(size: 17))
                             Spacer()
-                            Image(systemName: item.symbol).font(.system(size: 17))
                         }
                         .foregroundStyle(ink)
                         .padding(.horizontal, 16)
@@ -104,6 +271,17 @@ final class RenderTests: XCTestCase {
                 r.scale = 3
                 let file = "menu-" + name + (dark ? "-night" : "-day")
                 try write(try XCTUnwrap(r.uiImage, file), file)
+            }
+        }
+    }
+
+    @ViewBuilder
+    func menuIcon(_ icon: ShortcutIcon) -> some View {
+        switch icon {
+        case .symbol(let name): Image(systemName: name).font(.system(size: 17))
+        case .image(let name):
+            if let image = UIImage(named: name, in: Bundle(for: RenderTests.self), compatibleWith: nil) {
+                Image(uiImage: image).renderingMode(.template)
             }
         }
     }

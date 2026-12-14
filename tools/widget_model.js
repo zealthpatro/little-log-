@@ -234,11 +234,16 @@ function createModel(copy, actions) {
       const d = dayOf(ts), c = clock(ts);
       return { value: c, day: d ? d.text : null, agoAt: ios && !d ? ts : null, said: d ? d.text + ' ' + c : c, clock: c };
     }
+    /* An empty FEED says "No feed yet" (founder, 14 Dec 2026); an empty sleep or nappy still says status.notYet. */
+    const hasFeed = (m) => m.last.feed !== null && m.last.feed !== undefined;
+    function feedSaid(m, time) {
+      return hasFeed(m) ? txt('a11y.lastFeed', { name: m.name, time }) : txt('a11y.noFeed', { names: m.name });
+    }
     function feedRow(m, label, withBy, who) {
       const p = timeParts(m.last.feed);
       return {
         baby: who, label, by: withBy && m.last.feed !== null ? m.by.feed : null,
-        value: p.value, agoAt: p.agoAt, day: p.day, a11y: txt('a11y.lastFeed', { name: m.name, time: p.said }),
+        value: hasFeed(m) ? p.value : txt('status.noFeed'), agoAt: p.agoAt, day: p.day, a11y: feedSaid(m, p.said),
       };
     }
     function runningRow(m, label, who, value, dayText) {
@@ -250,8 +255,8 @@ function createModel(copy, actions) {
       if (lock) {
         const m = shown[0], p = timeParts(m.last.feed);
         rows.push({
-          baby: null, label: txt('lock.lastFeed', { time: p.said }), by: null, value: null, agoAt: p.agoAt, day: null,
-          a11y: txt('a11y.lastFeed', { name: m.name, time: p.said }),
+          baby: null, label: hasFeed(m) ? txt('lock.lastFeed', { time: p.said }) : txt('status.noFeed'), by: null, value: null, agoAt: p.agoAt, day: null,
+          a11y: feedSaid(m, p.said),
         });
         if (family === 'lockRect') {
           if (m.nap) {
@@ -272,7 +277,10 @@ function createModel(copy, actions) {
         if (twinsSmall) {
           const r = feedRow(shown[0], null, false, txt('small.twinsLabel', { names: names(merged) }));
           r.whose = twinsFeedTie ? null : shown[0].name;
-          if (twinsFeedTie) r.a11y = txt('a11y.lastFeedBoth', { names: names(merged), time: timeParts(shown[0].last.feed).said });
+          if (twinsFeedTie) {
+            r.a11y = hasFeed(shown[0]) ? txt('a11y.lastFeedBoth', { names: names(merged), time: timeParts(shown[0].last.feed).said })
+              : txt('a11y.noFeed', { names: names(merged) });
+          }
           rows.push(r);
         } else rows.push(feedRow(shown[0], txt('small.lastFeed'), true, shown[0].name));
       } else if (twinsLayout) {

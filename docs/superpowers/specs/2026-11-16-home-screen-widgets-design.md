@@ -85,7 +85,7 @@ Added 17 November, after the founder reviewed the board:
   with a living child's times on the widget (F3). Free. Counted as widget.opened with target "moment". Same on Android.
   The 6 October version that replaced the times with "Robin is 3 months old today" and "Make a card" is not built.
 - F11. Wording and discovery (approved 19 Nov from the Governor's UX review, .superpowers/sdd/governor/widgets-ux-review.md):
-  an empty status reads "not logged" (was "not yet"); the long-nap prompt reads "Still asleep?" (was "Did it end
+  an empty status reads "not logged" (was "not yet"; 14 Dec: an empty feed reads "No feed yet", F15); the long-nap prompt reads "Still asleep?" (was "Did it end
   earlier?"); the small widget's in-place Sleep button is the moon icon with "Start" or "Stop" (a play glyph read as
   "play sleep sounds"), with full accessibility labels ("Start sleep for Robin"); the lock-screen gallery title is
   "Last feed and sleep" (was "At a glance"); the Edit Widget description ends "then goes back to your pick". Also
@@ -100,6 +100,23 @@ Added 17 November, after the founder reviewed the board:
   feed, and the line under it says whose: "1 hr, 5 min ago · Robin" (no logger name on the twins small widget, as on
   twins rows). Every other small Both rule from plan 1 Task 5's fix round stands (links carry baby=both; Health to the
   ill twin, else the chooser). Siblings are unaffected.
+
+## Founder decisions, 14 December 2026
+
+- F13. The first build of the small widget (Phase A) carries the two buttons of F9, and each one only OPENS Cubby on
+  that sheet for that baby. No in-place write, Sleep included: sleep in place comes later. The parent picks the two in
+  Edit Widget (any two of Feed, Sleep, Nappy, Activity, Health, Pump; default Sleep, then Feed; while an illness is open
+  the second becomes Health unless it is already one of the two). A widget already on a home screen keeps its kind
+  (cubby.small) and takes the defaults. The body tap is unchanged. No medicine or dose anywhere (R1, C7).
+- F13a (builder call, flagged). What each viewer is offered: the snapshot's `shortcuts` list says feed, sleep and
+  nappy, one by one. It says nothing about Pump, Activity or Health, and the app has no per-type permission (every circle
+  member may log them), so those three follow the list: offered when it holds any baby button, not offered when it holds
+  none. A picked button the viewer may not use is left out, never swapped for another. No buttons on the signed-out,
+  catch-up, no-baby or quiet faces.
+- F14. The quiet (and loss) tile is a small calm cub with "Cubby" in the brand font, not the large face. No buttons.
+- F15. A feed that was never logged reads "No feed yet" on every surface. An empty sleep or nappy still reads
+  "not logged" (F11): the founder's words were about the feed.
+- F16. The long-press menu's nappy icon is the app's own nappy glyph, not an SF Symbol (6.10).
 
 ## 1. Intent
 
@@ -646,9 +663,11 @@ iPhone (13 Dec, founder: the 49.1 icon showed only the system's own items). Two 
   then "Add a note". This lifts the 4 Dec cap of three to four.
 - Signed out, quiet, pregnancy, and a loss with no living child: the base items. A loss beside a living child keeps that
   child's items.
-- Every item carries an SF Symbol (widget-copy.json `menu.symbols`): drop.fill (feed), moon.zzz (sleep),
-  arrow.triangle.2.circlepath (nappy, a change), square.and.pencil (note), heart.text.square (health). All exist from
-  iOS 14; the app's floor is 15.
+- Every item carries an icon. Four are SF Symbols (widget-copy.json `menu.symbols`): drop.fill (feed), moon.zzz
+  (sleep), square.and.pencil (note), heart.text.square (health); all exist from iOS 14, and the app's floor is 15. The
+  nappy (14 Dec, F16) is the app's own glyph (`menu.images`): CubbyNappy, a template image tools/gen_widget_nappy.py
+  writes from app/index.html into the App target's asset catalog when the project is configured. iOS 27 draws these
+  icons to the left of the title.
 - Titles are `shortcut.<key>` strings in widget-copy.json. The web app never asks for the base items.
 
 Android keeps the 16 Nov call for now (snapshot `shortcuts` only), labelled from QUICK_ACTIONS:
@@ -690,6 +709,16 @@ Android keeps the 16 Nov call for now (snapshot `shortcuts` only), labelled from
 - tools/widget_gen.js writes `native-ios/CubbyWidget/Generated.swift`, `native-android/.../Generated.kt` and, Builder
   call (16 Nov, sy23), `res/values/widget_strings.xml`, never Capacitor's strings.xml (the manifest needs its app_name and
   title_activity_main). Hand-written Swift and Kotlin hold no user-facing literals.
+- App Intent allowlist (14 Dec 2026, F13). The gate fails any App Intent but these three, each only in its own file:
+  - `NapIntent` (reserved; the in-place sleep of D6, not built).
+  - `CubbyOpenIntent`, the small widget's button, in `native-ios/Shared/GeneratedOpenIntent.swift`. Open only:
+    `openAppWhenRun` is true, it is not offered in Shortcuts (`isDiscoverable` false), its `perform()` is the one call
+    `OpenRouter.button(key:baby:)` and `return .result()`, and that function writes nothing (no store, no network, no
+    defaults). It is compiled into the App and the extension, so iOS runs it in the app's process; it rebuilds the link
+    from a known button key and a checked baby id and opens it the way a widget's body tap does. It is the one intent
+    that is not an `inPlace:true` entry, because it changes nothing.
+  - `SmallConfigIntent`, the Edit Widget sheet, in `native-ios/CubbyWidget/GeneratedConfig.swift`.
+  Both files are written by tools/widget_gen.js, because AppIntents reads titles as literals at build time.
 - tools/widget_parity_check.js (gate): regenerates in memory and fails on any diff with the committed files, or any
   undeclared platform difference. Builder call (16 Nov, sy11): the literal ban matches SwiftUI Text, Button and Label,
   .configurationDisplayName, .description, AppIntent title, @Parameter(title:), AppEntity display representations,
@@ -702,7 +731,8 @@ Android keeps the 16 Nov call for now (snapshot `shortcuts` only), labelled from
   string. The proper-noun list also takes the button labels read from QUICK_ACTIONS (Feed, Sleep, Nappy, Health and the
   rest), so the Edit Widget sentence can name them. The self-test plants one banned phrase and one lock-screen question.
 - UX pass (16 Nov): any AppIntent or Glance ActionCallback in native source that is not generated from an `inPlace:true`
-  entry fails the gate, so nothing but Sleep can ever write from glass (D6). The self-test plants one.
+  entry fails the gate, so nothing but Sleep can ever write from glass (D6). The self-test plants one. (14 Dec: the two
+  intents of the allowlist above that write nothing are the exception.)
 - UX pass (16 Nov): the no-static-shortcuts check of 6.10 lives here too.
 - Native source lives in tracked `native-ios/` and `native-android/`, copied in by configure scripts; add both to
   .assetsignore, INTERNAL[] (tools/deploy_exclusion_check.js:33-48) and, one file each, MUST_404[] (:51-56).

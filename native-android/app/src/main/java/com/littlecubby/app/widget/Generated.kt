@@ -17,6 +17,7 @@ object WCopy {
     val a11yMomentYear1: Int get() = R.string.w_a11y_moment_year1
     val a11yMomentYears: Int get() = R.string.w_a11y_moment_years
     val a11yNappyFor: Int get() = R.string.w_a11y_nappy_for
+    val a11yNoFeed: Int get() = R.string.w_a11y_no_feed
     val a11yPumpFor: Int get() = R.string.w_a11y_pump_for
     val a11ySayItFor: Int get() = R.string.w_a11y_say_it_for
     val a11ySleepFor: Int get() = R.string.w_a11y_sleep_for
@@ -38,6 +39,7 @@ object WCopy {
     val appSettingsGroup: Int get() = R.string.w_app_settings_group
     val appUnwellMarker: Int get() = R.string.w_app_unwell_marker
     val appWhoFor: Int get() = R.string.w_app_who_for
+    val buttonOpenCubby: Int get() = R.string.w_button_open_cubby
     val buttonStartBoth: Int get() = R.string.w_button_start_both
     val buttonStartSleep: Int get() = R.string.w_button_start_sleep
     val buttonStopBoth: Int get() = R.string.w_button_stop_both
@@ -45,9 +47,11 @@ object WCopy {
     val buttonUndo: Int get() = R.string.w_button_undo
     val configBaby: Int get() = R.string.w_config_baby
     val configBoth: Int get() = R.string.w_config_both
+    val configButton: Int get() = R.string.w_config_button
     val configDescription: Int get() = R.string.w_config_description
     val configFirstButton: Int get() = R.string.w_config_first_button
     val configSecondButton: Int get() = R.string.w_config_second_button
+    val configSmallDescription: Int get() = R.string.w_config_small_description
     val configYourButton: Int get() = R.string.w_config_your_button
     val dateApr: Int get() = R.string.w_date_apr
     val dateAug: Int get() = R.string.w_date_aug
@@ -105,6 +109,7 @@ object WCopy {
     val statusLastFeed: Int get() = R.string.w_status_last_feed
     val statusLastNappy: Int get() = R.string.w_status_last_nappy
     val statusLastSleep: Int get() = R.string.w_status_last_sleep
+    val statusNoFeed: Int get() = R.string.w_status_no_feed
     val statusNotYet: Int get() = R.string.w_status_not_yet
     val statusSince: Int get() = R.string.w_status_since
     val statusSleep: Int get() = R.string.w_status_sleep
@@ -136,6 +141,7 @@ object WCopy {
         "a11y.moment.year1" to R.string.w_a11y_moment_year1,
         "a11y.moment.years" to R.string.w_a11y_moment_years,
         "a11y.nappyFor" to R.string.w_a11y_nappy_for,
+        "a11y.noFeed" to R.string.w_a11y_no_feed,
         "a11y.pumpFor" to R.string.w_a11y_pump_for,
         "a11y.sayItFor" to R.string.w_a11y_say_it_for,
         "a11y.sleepFor" to R.string.w_a11y_sleep_for,
@@ -157,6 +163,7 @@ object WCopy {
         "app.settingsGroup" to R.string.w_app_settings_group,
         "app.unwellMarker" to R.string.w_app_unwell_marker,
         "app.whoFor" to R.string.w_app_who_for,
+        "button.openCubby" to R.string.w_button_open_cubby,
         "button.startBoth" to R.string.w_button_start_both,
         "button.startSleep" to R.string.w_button_start_sleep,
         "button.stopBoth" to R.string.w_button_stop_both,
@@ -164,9 +171,11 @@ object WCopy {
         "button.undo" to R.string.w_button_undo,
         "config.baby" to R.string.w_config_baby,
         "config.both" to R.string.w_config_both,
+        "config.button" to R.string.w_config_button,
         "config.description" to R.string.w_config_description,
         "config.firstButton" to R.string.w_config_first_button,
         "config.secondButton" to R.string.w_config_second_button,
+        "config.smallDescription" to R.string.w_config_small_description,
         "config.yourButton" to R.string.w_config_your_button,
         "date.apr" to R.string.w_date_apr,
         "date.aug" to R.string.w_date_aug,
@@ -224,6 +233,7 @@ object WCopy {
         "status.lastFeed" to R.string.w_status_last_feed,
         "status.lastNappy" to R.string.w_status_last_nappy,
         "status.lastSleep" to R.string.w_status_last_sleep,
+        "status.noFeed" to R.string.w_status_no_feed,
         "status.notYet" to R.string.w_status_not_yet,
         "status.since" to R.string.w_status_since,
         "status.sleep" to R.string.w_status_sleep,
