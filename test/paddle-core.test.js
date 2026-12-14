@@ -55,13 +55,29 @@ function braceBlock(src, i) {
   for (let j = i; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && --d === 0) return src.slice(i, j + 1); }
   return src.slice(i);
 }
+/* A precondition sent as a URL parameter: after ? or &, set with `currentDocument.x =`, or a string literal that
+   starts with `currentDocument.` (a searchParams.set name, a URLSearchParams key). A commit body's
+   `currentDocument: { ... }` is none. */
+const PRECONDITION_IN_URL = /[?&]currentDocument\b|currentDocument\.(?:updateTime|exists)\s*=|['"`]currentDocument\./;
+const PROCESS_ENV = /\bprocess\s*(?:\.\s*env\b|\[\s*['"`]env['"`])/;
+/* What paddle-core itself must not hold: [why]. */
+function coreFindings(src) {
+  const out = [];
+  if (/^\s*import[\s{*'"]/m.test(src)) out.push('an import');
+  if (/\bimport\s*\(/.test(src)) out.push('a dynamic import');
+  if (/^\s*export\s*(?:\*\s*(?:as\s+[\w$]+\s*)?|\{[^}]*\}\s*)from\s*['"`]/m.test(src)) out.push('a re-export');
+  if (/\brequire\s*\(/.test(src)) out.push('a require');
+  if (/\bfetch\s*\(/.test(src)) out.push('a fetch');
+  if (PROCESS_ENV.test(src)) out.push('process.env');
+  return out;
+}
 /* Static findings for a set of { file, src }: [{ file, why }]. */
 function scan(files) {
   const bad = [];
   for (const { file, src } of files) {
-    if (/[?&]currentDocument\b|currentDocument\.(?:updateTime|exists)\s*=/.test(src)) bad.push({ file, why: 'a precondition in a query string' });
+    if (PRECONDITION_IN_URL.test(src)) bad.push({ file, why: 'a precondition in a query string' });
     if (/\bcompositeFilter\b/.test(src)) bad.push({ file, why: 'a compositeFilter' });
-    for (const m of src.matchAll(/\bstructuredQuery\s*:\s*/g)) {
+    for (const m of src.matchAll(/\bstructuredQuery\s*(?::|=(?!=))\s*/g)) {
       const at = m.index + m[0].length;
       if (src[at] !== '{') { bad.push({ file, why: 'a structuredQuery that is not a literal the scan can read' }); continue; }
       const block = braceBlock(src, at);
@@ -141,7 +157,9 @@ async function rows(src, quiet) {
   const allowedNames = ['PADDLE_ENV', 'PADDLE_API_KEY', 'PADDLE_CLIENT_TOKEN', 'BILLING_BIND_SECRET'];
   ok('1. envCheck reads only its own names from env, never a policy key', [...read].every((k) => allowedNames.includes(k)) && viaEnv.ok === true, [...read]);
   const envRead = new RegExp('\\benv\\s*(?:\\.\\s*|\\[\\s*[\'"`])(?:' + POLICY_NAMES.join('|') + ')\\b');
-  ok('1. paddle-core reads no policy key from any env object, and no process.env', !envRead.test(src) && !/process\.env/.test(src));
+  ok('1. paddle-core reads no policy key from any env object, and no process.env', !envRead.test(src) && !PROCESS_ENV.test(src));
+  ok('1. companion: the same process.env matcher finds a staged read', PROCESS_ENV.test('const k = process.env.PADDLE_ENV;') && PROCESS_ENV.test("const e = process['env'];") &&
+    PROCESS_ENV.test('globalThis.process .env') && !PROCESS_ENV.test('const environment = processEnvelope(e);') && !PROCESS_ENV.test('const v = process.envelope;'));
   ok('1. companion: the same matcher finds a staged env read', envRead.test('const p = env.SANDBOX_PROJECTS || [];') && envRead.test("x = env['returning'];"));
 
   /* 2. The webhook signature: known answers from openssl, the rotation case, and every way to be wrong. */
@@ -275,6 +293,9 @@ async function rows(src, quiet) {
   ok('7. and the keys still come from the record, never the subscription', JSON.stringify(b.keys) === '["h:H1","u:U1","c:ctm_a"]', b.keys);
   b = C.bindChecks(rec0, trialSub({ items: [{ price: { id: 'pri_mt' } }] }), [], cfg0, P);
   ok('7. another configured price than the record\'s: no trial, an alarm, still a known price', b.trialOk === false && b.alarms.includes('price_mismatch') && b.priceOk === true, b);
+  b = C.bindChecks(rec0, trialSub({ items: [{ price: { id: 'pri_at' } }, { price: { id: 'pri_mt' } }] }), [], cfg0, P);
+  ok('7. two items, the record\'s price first and a second configured one: no trial, a price alarm, a cancel at once',
+    b.trialOk === false && b.alarms.includes('price_mismatch') && b.priceOk === true && b.cancel && b.cancel.reason === 'ineligible_trial' && b.cancel.when === 'immediately', b);
   b = C.bindChecks(rec0, sub({ items: [{ price: { id: 'pri_elsewhere' } }] }), [], cfg0, P);
   ok('7. a price outside the configured ids: never entitled (priceOk false), with an alarm', b.priceOk === false && b.alarms.includes('price_mismatch'), b);
   b = C.bindChecks(rec0, trialSub({ discount: { id: 'dsc_free' } }), [], cfg0, P);
@@ -293,11 +314,37 @@ async function rows(src, quiet) {
   /* 8. The household. */
   say('\n8. household');
   const CT = '2026-11-01T08:00:00.123456Z';
-  ok('8. missing, or recreated under the same id (another createTime): gone', C.householdState(null, CT) === 'gone' && C.householdState({ createTime: '2026-12-01T00:00:00Z', members: ['U1'] }, CT) === 'gone');
-  ok('8. flagged for deletion with nobody left: flagged_empty', C.householdState({ createTime: CT, members: [], deleteAfter: NOW + DAY }, CT) === 'flagged_empty');
-  ok('8. companion: flagged but someone is still in it, or not flagged: live', C.householdState({ createTime: CT, members: ['U2'], deleteAfter: NOW + DAY }, CT) === 'live' &&
-    C.householdState({ createTime: CT, members: ['U1'] }, CT) === 'live');
-  ok('8. no pinned createTime: gone (never matched by default)', C.householdState({ createTime: CT, members: ['U1'] }, '') === 'gone');
+  /* members as the app writes it: a map of uid to role (app/store-firebase.js memberUpdate). A list is read too. */
+  const hh = (over) => Object.assign({ createTime: CT, members: { U1: 'owner' } }, over || {});
+  const flagged = (members) => hh({ members, deleteAfter: NOW + DAY });
+  ok('8. no document (the read found none), or recreated under the same id (another createTime): gone',
+    C.householdState(null, CT) === 'gone' && C.householdState(hh({ createTime: '2026-12-01T00:00:00Z' }), CT) === 'gone');
+  ok('8. flagged for deletion with nobody left: flagged_empty, as an empty map and as an empty list',
+    C.householdState(flagged({}), CT) === 'flagged_empty' && C.householdState(flagged([]), CT) === 'flagged_empty');
+  ok('8. companion: flagged with someone still in the map: live', C.householdState(flagged({ U2: 'owner' }), CT) === 'live' &&
+    C.householdState(flagged({ U1: 'owner', U2: 'caregiver' }), CT) === 'live', C.householdState(flagged({ U2: 'owner' }), CT));
+  ok('8. companion: flagged with someone still in a list, or not flagged at all: live', C.householdState(flagged(['U2']), CT) === 'live' &&
+    C.householdState(hh(), CT) === 'live' && C.householdState(hh({ members: {} }), CT) === 'live');
+  ok('8. no pinned createTime, or a document with none: unknown, never gone', C.householdState(hh(), '') === 'unknown' && C.householdState(hh(), undefined) === 'unknown' &&
+    C.householdState(hh(), null) === 'unknown' && C.householdState(hh({ createTime: undefined }), CT) === 'unknown' && C.householdState(hh({ createTime: '' }), CT) === 'unknown',
+    [C.householdState(hh(), ''), C.householdState(hh({ createTime: undefined }), CT)]);
+  ok('8. a household that was not read (undefined, or not an object): unknown, never gone',
+    C.householdState(undefined, CT) === 'unknown' && C.householdState('H1', CT) === 'unknown', C.householdState(undefined, CT));
+  /* The root purge's shell keeps deleteAfter, deletionRequestedBy and ownerId, and no members field. */
+  const shell = { createTime: CT, deleteAfter: NOW + DAY, deletionRequestedBy: 'U1', ownerId: 'U1' };
+  ok('8. flagged with no members field at all (the purge shell): flagged_empty, as the root purge reads it',
+    C.householdState(shell, CT) === 'flagged_empty' && C.householdState(flagged(undefined), CT) === 'flagged_empty', C.householdState(shell, CT));
+  ok('8. companion: not flagged with no members field: live, never a deletion',
+    C.householdState({ createTime: CT }, CT) === 'live', C.householdState({ createTime: CT }, CT));
+  const odd = [null, 'U1', 3, true];
+  ok('8. flagged, with members in a shape the app never writes (null, a string, a number, a boolean): unknown',
+    odd.every((m) => C.householdState(flagged(m), CT) === 'unknown'), odd.map((m) => C.householdState(flagged(m), CT)));
+  ok('8. isMember reads the map and a list', C.isMember({ U1: 'owner', U2: 'caregiver' }, 'U2') === true && C.isMember({ U1: 'owner' }, 'U2') === false &&
+    C.isMember(['U1', 'U2'], 'U2') === true && C.isMember(['U1'], 'U2') === false && C.isMember({}, 'U1') === false);
+  ok('8. isMember: a name the map only inherits is not a member', ['__proto__', 'constructor', 'toString', 'hasOwnProperty'].every((u) => C.isMember({ U1: 'owner' }, u) === false));
+  ok('8. isMember: no members field, members it cannot read, or no uid, is null (unknown), never false',
+    [undefined, ...odd].every((m) => C.isMember(m, 'U1') === null) && C.isMember({ U1: 'owner' }, '') === null && C.isMember({ U1: 'owner' }) === null,
+    [undefined, ...odd].map((m) => C.isMember(m, 'U1')));
 
   /* 9. The projection onto households/{hid}.pro. */
   say('\n9. projection');
@@ -381,8 +428,21 @@ async function rows(src, quiet) {
     ['a cancel already scheduled: nothing', { cancelScheduled: true, household: 'gone' }, 'none'],
     ['the fresh GET unread (cancelScheduled unknown): nothing', { cancelScheduled: undefined, household: 'gone' }, 'none'],
     ['an unknown status: nothing', { status: 'mystery', household: 'gone' }, 'none'],
+    ['a household the read cannot tell (unknown): nothing', { household: 'unknown' }, 'none'],
+    ['unknown, the payer not a member and no intent: nothing, not even the orphan alarm', { household: 'unknown', payerIsMember: false }, 'none'],
+    ['membership unknown (null) with an intent: nothing', { intent: true, payerIsMember: null }, 'none'],
   ];
   for (const [label, over, want] of DUE) ok('11. cancelDue: ' + label, said(due(over)) === want, said(due(over)));
+  /* The two together, from the household as read: a map with a member keeps a flagged family's subscription. */
+  const fromDoc = (doc, pin, intent) => said(due({ household: C.householdState(doc, pin), payerIsMember: C.isMember(doc && doc.members, 'U1'), intent: intent !== false }));
+  ok('11. from the read: flagged, the payer still in the map: no cancel', fromDoc(flagged({ U1: 'owner' }), CT) === 'none', fromDoc(flagged({ U1: 'owner' }), CT));
+  ok('11. from the read: flagged, a co-owner still in the map, the payer gone with an intent: a deletion (the intent and the map prove it)',
+    fromDoc(flagged({ U2: 'owner' }), CT) === 'deletion@next_billing_period', fromDoc(flagged({ U2: 'owner' }), CT));
+  ok('11. companion, from the read: flagged with an empty map, no intent: a deletion (the household alone proves it)',
+    fromDoc(flagged({}), CT, false) === 'deletion@next_billing_period', fromDoc(flagged({}), CT, false));
+  ok('11. from the read: the purge shell (flagged, no members field), no intent: a deletion', fromDoc(shell, CT, false) === 'deletion@next_billing_period', fromDoc(shell, CT, false));
+  ok('11. from the read: no pin, or members in a shape the app never writes: no cancel', fromDoc(hh(), '') === 'none' && fromDoc(flagged(null), CT) === 'none' && fromDoc(flagged('U1'), CT) === 'none',
+    [fromDoc(hh(), ''), fromDoc(flagged(null), CT)]);
 
   /* 12. The environment check, both ways. */
   say('\n12. envCheck');
@@ -514,6 +574,11 @@ async function rows(src, quiet) {
   grow.push(...fresh(5, 40));
   const after2 = tick(grow, cur, NOW);
   ok('16. records added mid-cycle are reached in order after the cursor', after2.ids.slice(0, 15).join() === fresh(15, 30).map((x) => x.txn).join(), after2.ids);
+  /* Fewer than a page left and the cursor mid-set: the page after the cursor and the page from the start overlap. */
+  const ten = fresh(10, 0);
+  const mid = tick(ten, { at: ten[4].pendingAt, txn: ten[4].txn }, NOW);
+  ok('16. 10 pending, the cursor at the 5th: both pages are read and overlap, and each id is taken once (all 10, the 6th first)',
+    mid.pages === 2 && mid.read === 15 && mid.ids.length === 10 && new Set(mid.ids).size === 10 && mid.ids[0] === ten[5].txn && mid.ids[9] === ten[4].txn, mid);
   ok('16. nothing pending: no ids, the cursor kept', (() => { const o = C.pickPending([], { at: 5, txn: 't' }, NOW); return o.ids.length === 0 && !!o.cursor && o.cursor.txn === 't'; })());
 
   /* 17. The pay page's CSP. */
@@ -592,19 +657,35 @@ async function rows(src, quiet) {
   const found = scan(files);
   ok('19. no Paddle module puts a precondition in a query string, or a second filter, or leaves a query unbounded, or names a route outside the router', found.length === 0, found);
   const plant = (body) => scan([{ file: 'planted.js', src: body }]).map((x) => x.why);
-  ok('19. staged: a query-string precondition is flagged', plant("fetch(base + '?currentDocument.updateTime=' + t, { method: 'PATCH' })").includes('a precondition in a query string') &&
-    plant("u.searchParams.set('x', 1); url += '&currentDocument.exists=false';").length >= 1);
-  ok('19. companion: a precondition in a commit body is not', plant("writes: [{ update: doc, currentDocument: { updateTime: u } }]").length === 0);
+  const PRE = 'a precondition in a query string';
+  ok('19. staged: a query-string precondition is flagged, however the URL is built', plant("fetch(base + '?currentDocument.updateTime=' + t, { method: 'PATCH' })").includes(PRE) &&
+    plant("u.searchParams.set('x', 1); url += '&currentDocument.exists=false';").includes(PRE) &&
+    plant("u.searchParams.set('currentDocument.updateTime', t);").includes(PRE) &&
+    plant("const q = new URLSearchParams({ 'currentDocument.exists': 'false' });").includes(PRE) &&
+    plant('const u = `${base}/households/${hid}?mask.fieldPaths=pro&currentDocument.updateTime=${t}`;').includes(PRE));
+  ok('19. companion: a precondition in a commit body, or a property read after a string, is not', plant("writes: [{ update: doc, currentDocument: { updateTime: u } }]").length === 0 &&
+    plant("const s = 'seen ' + w.currentDocument.exists;").length === 0);
   ok('19. staged: two field filters, a composite filter, no limit, a structuredQuery held in a variable: each flagged',
     plant("{ structuredQuery: { from: [], where: { fieldFilter: {} , x: { fieldFilter: {} } }, limit: 5 } }").some((w) => /2 field filters/.test(w)) &&
     plant("{ structuredQuery: { from: [], where: { compositeFilter: { filters: [] } }, limit: 5 } }").includes('a compositeFilter') &&
     plant("{ structuredQuery: { from: [], where: { fieldFilter: {} } } }").includes('a structuredQuery with no limit') &&
-    plant("const body = { structuredQuery: sq };").includes('a structuredQuery that is not a literal the scan can read'));
+    plant("const body = { structuredQuery: sq };").includes('a structuredQuery that is not a literal the scan can read') &&
+    plant("body.structuredQuery = { from: [], where: { fieldFilter: {} } };").includes('a structuredQuery with no limit') &&
+    plant("body.structuredQuery = sq;").includes('a structuredQuery that is not a literal the scan can read'));
+  ok('19. companion: reading or comparing a structuredQuery is not a query', plant("const q = body && body.structuredQuery; if (q.structuredQuery === x) {}").length === 0);
   ok('19. companion: one field filter with a limit passes', plant("{ structuredQuery: { from: [{ collectionId: 'x' }], where: { fieldFilter: { field: { fieldPath: 'a' } } }, limit: 3 } }").length === 0);
   ok('19. staged: a route string in a non-route module is flagged, and allowed in the router',
     plant("const u = base + '/checkout';").includes('a route string outside the router') && scan([{ file: ROUTER, src: "if (p === '/checkout') {}" }]).length === 0 &&
     plant("const p = '/customers/x/portal-sessions';").length === 0);
-  ok('19. paddle-core imports nothing and fetches nothing', !/^\s*import\s/m.test(src) && !/\bfetch\s*\(/.test(src) && !/require\s*\(/.test(src));
+  ok('19. paddle-core imports nothing, re-exports nothing, requires nothing, fetches nothing and reads no process.env', coreFindings(src).length === 0, coreFindings(src));
+  const STAGED_CORE = [['an import', "import { x } from './y.js';"], ['an import', "import * as y from './y.js';"], ['an import', "import './side-effect.js';"],
+    ['a dynamic import', "const y = await import('./y.js');"], ['a re-export', "export { x } from './y.js';"], ['a re-export', "export * from './y.js';"],
+    ['a re-export', "export {\n  x,\n  y as z,\n} from './y.js';"], ['a require', "const y = require('y');"], ['a fetch', "await fetch(url);"],
+    ['process.env', 'const k = process.env.PADDLE_API_KEY;']];
+  ok('19. staged: each of those is flagged by the same scan', STAGED_CORE.every(([why, body]) => coreFindings('/* x */\n' + body + '\n').includes(why)),
+    STAGED_CORE.filter(([why, body]) => !coreFindings('/* x */\n' + body + '\n').includes(why)));
+  const PLAIN = "/* Imports nothing; import here means nothing. */\nexport const prefetch = (x) => x;\nexport function refetchLater() {}\nexport { prefetch as pf };\nconst from = 'x';\n";
+  ok('19. companion: an export, a local export list, the word "imports" in a comment, and a name ending in fetch are not', coreFindings(PLAIN).length === 0, coreFindings(PLAIN));
 
   return { pass, fail };
 }
@@ -717,9 +798,24 @@ const BREAKS = [
   ['the configured price list is not asked', 'const pOk = priceOk(f.priceIds, config && config.priceIds);', 'const pOk = true;'],
   ['a listed discount is refused', 'const dOk = discountOk(f.discountId, config && config.discountIds);', 'const dOk = f.discountId === null;'],
   ['an active subscription with no trial is cancelled', "if (f.status === 'trialing' && !trialOk) {", 'if (!trialOk) {'],
-  ['a recreated household counts as the same', "if (!doc || !pinnedCreateTime || doc.createTime !== pinnedCreateTime) return 'gone';", "if (!doc) return 'gone';"],
-  ['a flagged empty household is live', "  if (doc.deleteAfter && (!Array.isArray(doc.members) || doc.members.length === 0)) return 'flagged_empty';\n", ''],
-  ['flagged is enough, members or not', "if (doc.deleteAfter && (!Array.isArray(doc.members) || doc.members.length === 0)) return 'flagged_empty';", "if (doc.deleteAfter) return 'flagged_empty';"],
+  ['a recreated household counts as the same', "  if (doc.createTime !== pinnedCreateTime) return 'gone';\n", ''],
+  ['a flagged empty household is live', "    if (people === 0) return 'flagged_empty';\n", ''],
+  ['flagged is enough, members or not', "  if (doc.deleteAfter) {\n    const people", "  if (doc.deleteAfter) return 'flagged_empty';\n  if (doc.deleteAfter) {\n    const people"],
+  ['members are read as a list only (a map counts as nobody)', "  if (members && typeof members === 'object') return Object.keys(members).length;\n", "  if (members && typeof members === 'object') return 0;\n"],
+  ['flagged members that cannot be read count as nobody', "    if (people === null) return 'unknown';\n", "    if (people === null) return 'flagged_empty';\n"],
+  ['the purge shell (no members field) keeps its subscription', '  if (members === undefined) return 0;\n', ''],
+  ['no members field is someone', '  if (members === undefined) return 0;\n', '  if (members === undefined) return 1;\n'],  ['no pin means gone', "  if (typeof pinnedCreateTime !== 'string' || !pinnedCreateTime) return 'unknown';", "  if (typeof pinnedCreateTime !== 'string' || !pinnedCreateTime) return 'gone';"],
+  ['a document with no createTime is gone', "  if (typeof doc.createTime !== 'string' || !doc.createTime) return 'unknown';", "  if (typeof doc.createTime !== 'string' || !doc.createTime) return 'gone';"],
+  ['a household not read is gone', "  if (!doc || typeof doc !== 'object') return 'unknown';", "  if (!doc || typeof doc !== 'object') return 'gone';"],
+  ['a missing household is not gone', "  if (doc === null) return 'gone';\n", ''],
+  ['membership reads the prototype', 'return Object.prototype.hasOwnProperty.call(members, uid);', 'return uid in members;'],
+  ['a map member is not found', "  if (members && typeof members === 'object') return Object.prototype.hasOwnProperty.call(members, uid);\n", ''],
+  ['members that cannot be read mean not a member', "return Object.prototype.hasOwnProperty.call(members, uid);\n  return null;", "return Object.prototype.hasOwnProperty.call(members, uid);\n  return false;"],
+  ['no uid means not a member', "  if (typeof uid !== 'string' || !uid) return null;", "  if (typeof uid !== 'string' || !uid) return false;"],
+  ['an unknown household is a deletion', "const gone = f.household === 'gone' || f.household === 'flagged_empty';", "const gone = f.household !== 'live';"],
+  ['an unknown household raises the orphan alarm', "if (f.household === 'live' && f.payerIsMember === false && f.intent === false)", "if (f.household !== 'gone' && f.payerIsMember === false && f.intent === false)"],
+  ['a second item keeps the trial', 'const priceMatch = f.priceIds.length === 1 && f.priceIds[0] === record.priceId;', 'const priceMatch = f.priceIds[0] === record.priceId;'],
+  ['the picker takes one record twice', "!(r.pendingAt > floor) || seen.has(r.txn)) continue;", "!(r.pendingAt > floor)) continue;"],
   ['no records still projects', '  if (!live.length) return { pro: null, same: true, alarms };', '  if (!live.length) return { pro: {}, same: true, alarms };'],
   ['none entitled: the oldest version', '((b.version || 0) - (a.version || 0))', '((a.version || 0) - (b.version || 0))'],
   ['same ignores the fields', 'const same = !!current && KEYS.every((k) => current[k] === pro[k]);', 'const same = !!current;'],
@@ -765,6 +861,9 @@ const BREAKS = [
   ['the where clause is not checked', "if (keys.length !== 1 || keys[0] !== 'fieldFilter') return false;\n    const ff = w.fieldFilter;\n    if (!ff || !ff.field || !QUERY_OPS.includes(ff.op)) return false;\n    field = ff.field.fieldPath;", 'const ff = w.fieldFilter;\n    field = ff && ff.field ? ff.field.fieldPath : null;'],
   ['golive-a blocks Paddle frames', "[\"default-src 'none'\", script, 'frame-src ' + PADDLE_HOSTS,", "[\"default-src 'none'\", script, \"frame-src 'self'\","],
   ['paddle-core fetches', 'export const PENDING_PAGE = 30;', "export const PENDING_PAGE = 30;\nexport const ping = () => fetch('https://example.com/');"],
+  ['a precondition set as a URL parameter is planted', 'export const PENDING_PAGE = 30;', "export const PENDING_PAGE = 30;\nexport const pre = (u, t) => u.searchParams.set('currentDocument.updateTime', t);"],
+  ['paddle-core imports at run time', 'export const PENDING_PAGE = 30;', "export const PENDING_PAGE = 30;\nexport const later = () => import('./elsewhere.js');"],
+  ['paddle-core reads process.env', 'export const PENDING_PAGE = 30;', 'export const PENDING_PAGE = 30;\nexport const k = () => globalThis.process.env.PADDLE_ENV;'],
 ];
 
 (async () => {

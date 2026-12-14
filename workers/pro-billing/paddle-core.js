@@ -8,9 +8,10 @@
  * throws until that branch is built with its own tests. Nothing in env can change a choice.
  *
  * What is here: the webhook signature check, the version order, entitlement, trial eligibility over the
- * Worker's own keys, the checks made once at bind, the household projection, the environment check, the
- * network key, the Paddle permission table, the adjustment rule, when a cancel is due and its timing, the
- * pending-checkout picker and its bounded query, the CSP header builder and the CSP report parser.
+ * Worker's own keys, the checks made once at bind, the household's state and membership, the household
+ * projection, the environment check, the network key, the Paddle permission table, the adjustment rule, when
+ * a cancel is due and its timing, the pending-checkout picker and its bounded query, the CSP header builder
+ * and the CSP report parser.
  * test/paddle-core.test.js holds the tables and known-answer rows; its --self-test breaks this file.
  */
 
@@ -219,10 +220,41 @@ export function bindChecks(record, sub, priorSubs, config, policy) {
 }
 
 /* ---------- the household ---------- */
-/* doc: { createTime, members: [uid...], deleteAfter } or null when the household is not there. */
+/* How many people members holds, as Firestore holds it read into plain values: a map of uid to role (what the app
+   writes), or a list. No field at all (undefined) is nobody: the shell the root purge keeps has only deleteAfter,
+   deletionRequestedBy and ownerId, and the root's purgeMembersCount reads it the same way. Any other value (null,
+   a string, a number) is not a shape the app writes: null, unknown. */
+function memberCount(members) {
+  if (members === undefined) return 0;
+  if (Array.isArray(members)) return members.length;
+  if (members && typeof members === 'object') return Object.keys(members).length;
+  return null;
+}
+/* true or false, or null (unknown) when members or the uid cannot be read. Own keys only on a map. No field is
+   null here too: only a household flagged for deletion reads a missing field as nobody (householdState). */
+export function isMember(members, uid) {
+  if (typeof uid !== 'string' || !uid) return null;
+  if (Array.isArray(members)) return members.includes(uid);
+  if (members && typeof members === 'object') return Object.prototype.hasOwnProperty.call(members, uid);
+  return null;
+}
+/* doc: the household as read ({ createTime, members, deleteAfter }), or null when the read found no document.
+   pinnedCreateTime: the createTime stored with the checkout record.
+   'gone': no document, or another createTime (recreated under the same id). 'flagged_empty': flagged for
+   deletion with nobody in members (an empty map or list, or no members field). 'live': otherwise. 'unknown':
+   the facts to tell are missing (no pin, no createTime, a household not read, or a flagged one whose members
+   hold a shape the app never writes); never a cancel. */
 export function householdState(doc, pinnedCreateTime) {
-  if (!doc || !pinnedCreateTime || doc.createTime !== pinnedCreateTime) return 'gone';
-  if (doc.deleteAfter && (!Array.isArray(doc.members) || doc.members.length === 0)) return 'flagged_empty';
+  if (doc === null) return 'gone';
+  if (!doc || typeof doc !== 'object') return 'unknown';
+  if (typeof pinnedCreateTime !== 'string' || !pinnedCreateTime) return 'unknown';
+  if (typeof doc.createTime !== 'string' || !doc.createTime) return 'unknown';
+  if (doc.createTime !== pinnedCreateTime) return 'gone';
+  if (doc.deleteAfter) {
+    const people = memberCount(doc.members);
+    if (people === null) return 'unknown';
+    if (people === 0) return 'flagged_empty';
+  }
   return 'live';
 }
 
@@ -296,7 +328,7 @@ export function orphanAction(policy) {
 /* Whether one bound subscription is due a cancel, decided from reads taken right before the Paddle call. Only
    positive evidence cancels: a missing or unreadable fact never does.
    f: { bound, status and cancelScheduled (from a fresh GET), trialOk (stored at bind), household (householdState),
-        intent (billingIntents/{payer} exists), payerIsMember, ineligibleTrialIntent, refundIntent, refundStillFull }
+        intent (billingIntents/{payer} exists), payerIsMember (isMember), ineligibleTrialIntent, refundIntent, refundStillFull }
    Returns { cancel: { reason, when } | null, alarm: string | null }. An immediate reason wins over a deletion's
    period-end timing. */
 export function cancelDue(f, policy) {
