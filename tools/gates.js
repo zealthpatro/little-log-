@@ -143,6 +143,14 @@ const TREE = [
      chips and rails left (32 and 26), registry acts and raw text at every call, and exactly five call sites.
      Seen red on ff530a4c, the tree before it: 12 of 12 checks. */
   { name: 'chip',           cmd: ['node', 'tools/chip_check.js', '--self-test'] },
+  /* The fifth component, the segmented control (segRow): 17 strips were hand-written, 16 of them with onclick
+     strings (a guardian's uid, which a member of the circle writes, among their values), plus setItem's own.
+     Escaping, actions as values, the classes, ids and group label, the strip, three goldens, purity, an
+     exact ratchet at 0 on hand-written .seg and .seg-full however the class is built (a ternary, a
+     concatenation, className, classList), registry acts and raw text at every call (setItem's strips too),
+     exactly 18 call sites with no other use, and every option's label matching the value it sends (On sends
+     true, Boy sends M, by a table in the gate). Seen red on 3e11a036, the tree before it: 12 of 12. */
+  { name: 'seg',            cmd: ['node', 'tools/seg_check.js', '--self-test'] },
   /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
      contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
   { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },
@@ -234,6 +242,12 @@ const TREE = [
      doctor is chosen and let go by the id the household wrote, and an id with quotes, brackets and an
      ampersand arrives exactly. Seen red on a copy whose doctor chip dropped its id. */
   { name: 'chip-taps',       cmd: ['node', 'tools/chip_taps_check.js', 'url'] },
+  /* The segmented controls, tapped for real at 320px: every button of every strip, each as a round trip with
+     the state read before and after (Log and Album's tabs, the stage sheet, the sex control in four sheets,
+     reminders, news and Offers, quiet hours, guardians with a uid carrying quotes and brackets, the guess
+     game and every reveal, gentle mode, every condition, glucose timing, nausea). After each tap the strip
+     shows its options and marks what the state says. Seen red on 42 copies, each breaking one button. */
+  { name: 'seg-taps',        cmd: ['node', 'tools/seg_taps_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },

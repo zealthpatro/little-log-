@@ -15,6 +15,8 @@
     "ask-card-taps": 9.0,
     "chip": 1.0,
     "chip-taps": 10.0,
+    "seg": 20.4,
+    "seg-taps": 34.3,
     "appt-ics": 47.1,
     "appt-time": 36.4,
     "ask-box": 64.7,
