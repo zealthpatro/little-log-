@@ -183,6 +183,7 @@ git(['checkout', '-q', '-b', 'token', root]);
 const token = commit({ 'workers/pro-billing/vars.toml': 'PADDLE_CLIENT_TOKEN = "live_' + 'f6'.repeat(13) + 'g"\n', 'test/vars.test.js': 'y\n' }, 'the public client token, with its test');
 r = hook(BRANCH(token, 'token'));
 ok('7. companion: the public client-side token passes the same way in', r.code === 0 && !/secret/i.test(r.out.replace(/no gates run here/, '')), r.out);
+ok('7. companion: and that push reaches change_test_check, so the matcher above can see it when it runs', /change needs test/.test(r.out), r.out);
 git(['checkout', '-q', 'leak']);
 const push4 = spawnSync('git', ['push', 'origin', 'leak'], { cwd: W, encoding: 'utf8' });
 ok('7. a real `git push` of that range is refused by it, and the bare origin never gets the branch',
