@@ -32,7 +32,7 @@ function lift(src, name) {
   return null;
 }
 const NAMES = ['claimInviteLink', 'claimInviteJoin', 'joinByEmailInvite', 'joinByEmailBatch',
-  'pendingKey', 'readPending', 'setPending', 'clearPending', 'familyInviteRef', 'isLinkRowId'];
+  'pendingKey', 'readPending', 'setPending', 'clearPending', 'familyInviteRef', 'isLinkRowId', 'takeRecordFor'];
 const SRC = NAMES.map((n) => lift(STORE, n)).filter(Boolean).join('\n');
 ok('app/store-firebase.js has both joins', /function claimInviteLink/.test(SRC) && /function joinByEmailInvite/.test(SRC));
 
@@ -49,6 +49,7 @@ function phone(refuseFirst) {
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     firebase: { firestore: { FieldPath: function (a, b) { this.parts = [a, b]; }, FieldValue: { delete: () => '<delete>' } } },
+    RECORD_OWNER: 'cubby-record-owner',   // T101: a join takes this phone's record before its write
     memberUpdate: (u, role) => ({ ['members.' + u.uid]: role }),
     writeOwnMemberEmail() {},
     db: {

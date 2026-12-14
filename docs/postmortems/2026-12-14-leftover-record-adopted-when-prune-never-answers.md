@@ -67,26 +67,35 @@ reproduced; why it fired is unknown (inferred: CI load).
 
 ## What fixed it
 `cubby-record-owner` says whose the record is, written at the moment it is known:
-- every save with nobody signed in marks it `''` (nobody's yet: the first new family may take it);
-- a new family takes it (`takeRecordFor`) and reads the mark back before anything is written, or takes nothing;
-- being placed in a family here (a join, or her own family) makes it hers too (closes J and X);
-- a record an older build left gets `'!'` on a phone someone has signed in on: no new family takes it (one new
-  family still being finished there, `cubby-pending` of kind born, names its owner instead);
-- a sign-out with no family attached yet empties memory too, so what she logged is never saved again as nobody's.
+- every save writes whose memory it is: `''` with nobody signed in (the first new family may take it), her uid while
+  she is signed in with no family attached;
+- a new family takes it (`takeRecordFor`) and reads the mark back before anything is written. A phone too full to
+  write the mark makes no family: she is told and tries again;
+- being placed in a family here (a join by email or by link, or her own family) makes it hers too (closes J and X).
+  A join takes it before its write, so a join never answered still leaves it hers;
+- a record an older build left gets `'!'` only on evidence a family was attached here (`cubby-family-here`, set by
+  `startSync`; a pending marker, an outbox or the widget's family key that an older build leaves while a family is
+  open). A sign-in alone is not that evidence. One new family still being finished there (a born marker) names its
+  owner instead;
+- `'!'` resolves: once her family's whole history is read and holds the record's babies, the record and any `'!'`
+  copy set aside become hers (`letGoOfHeldHere`);
+- a sign-out with no family attached yet empties memory, and so does another account signing in over this one with
+  no sign-out between: that account's new family takes units only from memory, never a family name or taste.
 
 `buildMigrationPayload(uid)` gives a family only a record marked for that uid. Nothing is wiped. A save that would
-overwrite a copy held for someone first sets it aside (`little-log-held:<owner>`, one key per owner). Deleting an account takes
-only a record that is hers or nobody's, plus her own set-aside copies.
+overwrite a copy held for someone else first sets it aside (`little-log-held:<owner>`). Deleting an account takes the
+record if it is hers or nobody's, her set-aside copies, and any `'!'` copy of the family she owns; a copy held for
+anyone else stays.
 
 ## Corrective actions
 | # | Action | Type (Fix/Prevent/Process/Doc) | Status |
 |---|--------|--------------------------------|--------|
 | 1 | Write the record's owner when it is written or given; a new family takes only its own (T101) | Fix | DONE, this PR |
-| 2 | Sections O2 (the history read never answers), O4 (an older build's copy whose owner signed out there), O3 (this build's own copy, entry acks never arrive), O5 (as O3, signed out from elsewhere with no reload), J (a join with no connection) and X (return to her own family): red on main every time, green with the fix, each mutant red | Prevent | DONE, this PR |
+| 2 | next-account-cache-emu sections O, O2, O4, O6, O3, O5, J, J2, X, S, W, F and DL; `--self-test` commits the mutants (M1-M15), each turning its own rows red, wired as next-account-cache-mut | Prevent | DONE, this PR |
 | 3 | Close 2026-11-19 actions 6 (J) and 9 (X) with the same mark, taken before a join is written | Fix | DONE, this PR |
-| 4 | A copy set aside for someone stays on the phone until her account is deleted. Decide whether her next sign-in here should offer it back to her family | Fix | TODO, founder call |
-| 5 | Data an older build left on a phone someone signed in on is no longer given to any new family. A parent who upgraded with her own signed-out entries from an old build keeps them on the phone but they do not reach her new family | Doc | Accepted trade-off (fail closed) |
-| 6 | Two paths have no gate: a save on a full phone (the mark stays as it was unless the record reads back as written) and an upgrade with a new family still being finished (the pending marker names the owner). Both were found by the second skeptic and fixed in code | Prevent | TODO |
+| 4 | A copy set aside for someone stays on the phone, unseen, until her family's read shows it holds it or her account is deleted. Decide whether her next sign-in here should offer it back to her family | Fix | TODO, founder call |
+| 5 | An older build's copy, on a phone where its family was attached only on an older build and its owner signed out there before ever opening this build, has no evidence left: it is treated as nobody's and the first new family may take it. Older builds since 20 Nov 2026 let go of it on each boot, so it remains only where every boot's read failed or on a build from before then | Doc | Open trade-off, founder call |
+| 6 | Account switch with no sign-out between (pre-existing on main): teardown now runs, and a new family not given the record takes units only | Fix | DONE, this PR (section W) |
 
 ## Lessons
 - A safety property that waits on a server answer has to say what happens when the answer never comes. Here it
