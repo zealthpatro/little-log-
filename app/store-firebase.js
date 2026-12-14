@@ -4553,6 +4553,13 @@
         if (outboxSaved) saveOutbox(); // landed while hidden: the outbox no longer owes it
       }, function (e) { blobOut = Math.max(0, blobOut - 1); throw e; }).catch(function (e) { lastHhSig = null; throw e; }));
     }
+    /* Her own documents are queued now, beside the family's writes, not after the server has answered them (T95).
+       Offline that answer never comes: a Log out stops waiting after 3 s and teardown forgets the family, so a
+       journey tick or a reading saved with a family edit was never queued at all. Queued here, each sits in her
+       mutation queue on this phone and lands when she is next online and signed in. Each skips what it already sent. */
+    syncPregJourney(uidNow); // owner-only; writes the journey to the owner-owned pregnancy doc (Item 7)
+    syncMaternal(uidNow); // owner-only; writes her private categories to the protected mhealth docs
+    syncPregArchive(uidNow); // kept-after-loss memories -> her self-only users/{uid} doc
     try {
       await Promise.all(writes);
       pushNow._retryDelay = 0; pushNow._fails = 0;
@@ -4583,9 +4590,6 @@
       pushNow._retryDelay = denied ? 300000 : Math.min((pushNow._retryDelay || 4000) * 2, 300000); // backoff 8s → 5 min
       if (!pushTimer) pushTimer = setTimeout(pushNow, pushNow._retryDelay); // state stays dirty, so later edits also retry
     }
-    syncPregJourney(uidNow); // owner-only; writes the journey to the owner-owned pregnancy doc (Item 7)
-    syncMaternal(uidNow); // owner-only; writes her private categories to the protected mhealth docs
-    syncPregArchive(uidNow); // kept-after-loss memories -> her self-only users/{uid} doc
   }
 
   /* ---------- a quick close keeps what she just logged (chaos CH-bd7f70) ----------
@@ -4595,8 +4599,8 @@
      1. The moment the page is hidden or torn down, the waiting push goes NOW (flushPendingPush).
         Switching away (visibilitychange to hidden) leaves the page alive long enough for Firestore to
         keep the writes in its offline queue, and that queue sends them now or the next time Cubby opens.
-        Her journey, private health and kept memories are issued here too: pushNow writes them only
-        after the server has answered, which a phone that suspends the page may never let it hear.
+        Her journey, private health and kept memories go in the same tick: pushNow issues them before it
+        waits for the server (T95), so a phone that suspends the page still has them queued.
      2. A reload or a close does NOT leave that time. Firestore's queue lives in IndexedDB, and a write
         issued while the page is being torn down never commits there (staged on the emulator: the
         entry was gone after a reload 40 ms later, with the flush in place). So the same moment also
@@ -4689,10 +4693,10 @@
   function flushPendingPush() {
     if (pushTimer) {
       clearTimeout(pushTimer); pushTimer = null;
-      var pushed = pushNow(); // issues every entry and blob write before its first await, so all of them in this tick
+      // Issues every entry and blob write, and her journey, health and kept memories, before its first await (T95),
+      // so all of them in this tick.
+      var pushed = pushNow();
       if (pushed && pushed.catch) pushed.catch(function (e) { console.warn('push on hide', e); });
-      var u = auth.currentUser && auth.currentUser.uid;
-      if (u && hhRef && hhHydrated) { syncPregJourney(u); syncMaternal(u); syncPregArchive(u); } // each skips what it already sent
     }
     saveOutbox();
   }
