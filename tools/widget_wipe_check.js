@@ -78,6 +78,8 @@ const LISTED = [
     why: 'the billing portal is the same round trip as checkout: the same account and family when she comes back' },
   { file: IDX, head: 'function fail(', loads: 1, teardowns: 0,
     why: 'the splash\'s Try again: the boot never finished, so no household booted and nothing was ever exported' },
+  { file: IDX, head: 'function swReloadIfIdle(', loads: 1, teardowns: 0,
+    why: 'a new build is waiting and the page is idle, signed in and booted with nothing unsent: it opens again on the same account and family, whose first export replaces the glass' },
   { file: SF, head: 'function teardown(', loads: 0, teardowns: 0, calls: ['leaveFamily()'],
     why: 'teardown empties memory through leaveFamily, an exit; every caller of teardown is an exit or listed here' },
 ];
