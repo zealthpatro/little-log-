@@ -163,6 +163,17 @@ service cloud.firestore {
     match /signinCodes/{id}  { allow read, write: if false; }
     match /pushLedger/{uid} { allow read, write: if false; }
     match /campaigns/{id}   { allow read, write: if false; }
+    /* Paddle billing (workers/pro-billing/). The billing Worker keeps its checkout records,
+       subscriptions, deletion intents, alarms and sweep state here and reaches them with its own
+       service account, which bypasses rules. No client reads, lists or writes any of them: what a
+       family sees is the pro map on its household. Written out, not left to the default, so a later
+       wildcard cannot open them; test/rules-test.js proves each one for owner, caregiver, stranger
+       and a signed-out visitor. */
+    match /billingCheckouts/{id} { allow read, write: if false; }
+    match /billingSubs/{id}      { allow read, write: if false; }
+    match /billingIntents/{uid}  { allow read, write: if false; }
+    match /billingAlarms/{code}  { allow read, write: if false; }
+    match /billingSweep/{doc}    { allow read, write: if false; }
 
     /* Remote config: the words, switches and home ordering the app reads instead of a deploy
        (app/index.html, "Remote config"). Every signed-in client may GET it; nobody may list it, and

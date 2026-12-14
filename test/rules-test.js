@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, updateDoc, getDoc, deleteDoc, writeBatch } = require('firebase/firestore');
+const { doc, setDoc, updateDoc, getDoc, deleteDoc, writeBatch, collection, getDocs } = require('firebase/firestore');
 
 const RULES = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
 
@@ -458,6 +458,36 @@ async function check(name, p) {
     assertFails(setDoc(doc(O, 'campaigns/c1'), { cat: 'marketing', title: 'x', body: 'y', state: 'sending' })));
   await check('stranger authors a campaign (fails)',
     assertFails(setDoc(doc(S, 'campaigns/c2'), { cat: 'marketing', title: 'x', body: 'y', state: 'sending' })));
+
+  /* Paddle billing: the billing Worker's own records, server-only (the Worker uses a service account,
+     which bypasses rules). Each is seeded with rules off, naming household H and payer O, so a rule that
+     let the payer or a member in would pass here and be caught. Every role is refused every way in:
+     get, list, create, overwrite, update and delete. The companion proves the seeded docs are there,
+     so a refused get is the rules, not an empty collection. */
+  console.log('\nPaddle billing records are unreachable from any client');
+  const BILLING = [['billingCheckouts', 'txn_01'], ['billingSubs', 'sub_01'], ['billingIntents', 'O'], ['billingAlarms', 'customer_mismatch'], ['billingSweep', 'state']];
+  const billingDoc = { hid: 'H', uid: 'O', payerUid: 'O', members: ['O', 'C'], at: 1 };
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    for (const [c, id] of BILLING) await setDoc(doc(db, c + '/' + id), billingDoc);
+  });
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    for (const [c, id] of BILLING) {
+      await check('companion: ' + c + '/' + id + ' is there (read with rules off)', getDoc(doc(db, c + '/' + id)).then((d) => { if (!d.exists()) throw new Error('not seeded'); }));
+    }
+  });
+  const ANON = env.unauthenticatedContext().firestore();
+  for (const [c, id] of BILLING) {
+    for (const [who, db] of [['owner', O], ['caregiver', C], ['stranger', S], ['signed-out visitor', ANON]]) {
+      await check(who + ' reads ' + c + '/' + id + ' (fails)', assertFails(getDoc(doc(db, c + '/' + id))));
+      await check(who + ' lists ' + c + ' (fails)', assertFails(getDocs(collection(db, c))));
+      await check(who + ' creates in ' + c + ' (fails)', assertFails(setDoc(doc(db, c + '/new_' + who.replace(/\W/g, '')), billingDoc)));
+      await check(who + ' overwrites ' + c + '/' + id + ' (fails)', assertFails(setDoc(doc(db, c + '/' + id), billingDoc)));
+      await check(who + ' updates ' + c + '/' + id + ' (fails)', assertFails(updateDoc(doc(db, c + '/' + id), { at: 2 })));
+      await check(who + ' deletes ' + c + '/' + id + ' (fails)', assertFails(deleteDoc(doc(db, c + '/' + id))));
+    }
+  }
 
   await env.cleanup();
   console.log('\n' + results.pass + ' passed, ' + results.fail + ' failed');
