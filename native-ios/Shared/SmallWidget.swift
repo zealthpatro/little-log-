@@ -14,6 +14,8 @@ struct SmallSnapshot: Decodable, Equatable {
     /// The buttons the app says this viewer has for a baby (app/widget-snapshot.js widgetShortcuts). Empty or absent:
     /// the widget draws no button at all.
     let shortcuts: [String]?
+    /// The small widget's buttons this household has (app/widget-snapshot.js widgetButtons). Absent from an older app.
+    let buttons: [String]?
 
     struct Baby: Decodable, Equatable {
         let id: String
@@ -42,16 +44,15 @@ enum SmallButtons {
     /// What the parent may pick: the generated table's small-widget actions, in its order.
     static var choices: [String] { WActions.all.filter { $0.places.contains("small") }.map(\.key) }
 
-    /// The keys the snapshot's `shortcuts` list speaks for, one by one.
+    /// What an app that writes no `buttons` list speaks for: the three in `shortcuts`.
     static let listed = ["feed", "sleep", "diaper"]
 
-    /// What this viewer is offered. The snapshot names feed, sleep and nappy. It says nothing about pump, activity or
-    /// health, and the app lets every circle member log them, so they follow the list: offered when it holds any baby
-    /// button, never when it holds none (signed out, pregnancy, no baby).
-    static func allowed(_ shortcuts: [String]) -> Set<String> {
-        let base = listed.filter(shortcuts.contains)
-        if base.isEmpty { return [] }
-        return Set(base + choices.filter { !listed.contains($0) })
+    /// What this household is offered: exactly what the snapshot names. `buttons` is the small widget's own list; a
+    /// snapshot without it (an older web build) speaks only for feed, sleep and nappy, so pump, activity and health
+    /// are not offered on a guess.
+    static func allowed(buttons: [String]?, shortcuts: [String]) -> Set<String> {
+        if let named = buttons { return Set(choices.filter(named.contains)) }
+        return Set(listed.filter(shortcuts.contains))
     }
 
     /// The two picks as drawn: an unknown or repeated pick falls back to the default; while an illness is open the
@@ -186,7 +187,7 @@ enum SmallWidget {
         m.name = baby.name
         m.labelTail = WCopy.sepDot + WCopy.smallLastFeed
         m.baby = WidgetLink.isBabyId(baby.id) ? baby.id : nil
-        let keys = SmallButtons.resolve(picked: picked, allowed: SmallButtons.allowed(s.shortcuts ?? []), healthOpen: baby.healthOpen ?? false)
+        let keys = SmallButtons.resolve(picked: picked, allowed: SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? []), healthOpen: baby.healthOpen ?? false)
         m.buttons = SmallButtons.faces(keys, name: baby.name)
         if let feed = baby.last.feed, feed.isFinite {
             let p = WidgetClock.parts(feed, calendar)
