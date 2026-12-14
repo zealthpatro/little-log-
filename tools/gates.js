@@ -492,6 +492,7 @@ TREE.push({ name: 'inapp-pro', cmd: ['node', 'tools/inapp_pro_check.js', 'url', 
 /* Home-screen widgets, plan 1 (web foundations). One block; each task adds its gate here. */
 TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal
+  { name: 'widget-native-contract', cmd: ['node', 'test/widget-native-contract.test.js'] },   // the exact payload the web sends passes the binary's acceptance rules (owner tag, version, keys, plugin args), read from the Swift when present (T98)
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
   { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
   { name: 'widget-deeplink', cmd: ['node', 'test/widget-deeplink.test.js', 'url'] },   // widget and shortcut links: the right sheet, the right baby, once per launch, never Pro
