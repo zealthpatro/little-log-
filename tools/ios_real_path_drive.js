@@ -24,6 +24,7 @@ const AUTH_PORT = Number(need('RP_AUTH_PORT')), FS_PORT = Number(need('RP_FS_POR
 const WEB_PORT = Number(need('RP_WEB_PORT')), PROXY_PORT = Number(need('RP_PROXY_PORT'));
 const SELF_TEST = process.env.RP_SELF_TEST === '1';
 const ONLY = process.env.RP_ONLY || '';
+const HOLD_MIN = Number(process.env.RP_HOLD || 0), RELEASE = process.env.RP_RELEASE || '';
 const BUNDLE = 'com.littlecubby.app', GROUP = 'group.com.littlecubby.app';
 const PAGE_PROJECT = 'little-log-a9caa';   // the id app/firebase-init.js gives the SDK; it only ever reaches the emulator here
 const PASSWORD = 'emulator-only-pw-realpath';
@@ -57,7 +58,11 @@ function pageScript() {
   }
   watchPlugin();
   function report() {
-    var L = window.LL || {}, u = null, o = { href: location.pathname, calls: calls, errors: errors, csp: csp };
+    var L = window.LL || {}, u = null, o = { href: location.pathname, calls: calls, errors: errors, csp: csp, born: born };
+    try {
+      var h = document.querySelector('#sheet.show h2');
+      o.sheet = h ? h.textContent.replace(/\s+/g, ' ').trim().slice(0, 80) : null;
+    } catch (e) {}
     try { u = L.auth && L.auth.currentUser; } catch (e) {}
     o.uid = u ? u.uid : null; o.hhBooted = L.hhBooted || 0; o.live = !!L.live;
     try { o.babies = state.babies.length; o.preg = state.pregnancy ? state.pregnancy.stage : null; o.due = state.pregnancy ? state.pregnancy.dueDate : null; } catch (e) {}
@@ -336,6 +341,21 @@ async function scenario(name, steps, mutate) {
   return all;
 }
 
+/* The servers stay up for hands on the simulator. Each change of what the page holds is one line in held.jsonl. */
+async function hold() {
+  command = { action: null };
+  const stop = Date.now() + HOLD_MIN * 60000, log = path.join(OUT, 'held.jsonl');
+  if (RELEASE) fs.rmSync(RELEASE, { force: true });
+  console.log('\n▸ holding up to ' + HOLD_MIN + ' min; touch ' + RELEASE + ' to end. Page changes go to ' + log);
+  let was = '';
+  while (Date.now() < stop && !(RELEASE && fs.existsSync(RELEASE))) {
+    const p = lastReport && Date.now() - lastReport.at < 3000 ? lastReport : null;
+    const now = JSON.stringify(p ? { born: p.born, uid: p.uid, live: p.live, sheet: p.sheet, errors: p.errors } : { page: 'closed' });
+    if (now !== was) { fs.appendFileSync(log, JSON.stringify(Object.assign({ t: new Date().toISOString().slice(11, 19) }, JSON.parse(now))) + '\n'); was = now; }
+    await sleep(500);
+  }
+}
+
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const web = await startWeb();
@@ -383,6 +403,7 @@ async function scenario(name, steps, mutate) {
     if (bad) failed++;
   }
   console.log('\n▸ states\n  ' + summary.join('\n  '));
+  if (HOLD_MIN > 0 && list.some(([n]) => n === 'baby')) await hold();
   proxy.close(); web.kill();
   console.log('  evidence: ' + OUT);
   process.exit(failed ? 1 : 0);
