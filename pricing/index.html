@@ -6,13 +6,13 @@
 <script src="/acq.js"></script>
 <script>/* lifecycle stage (Expecting/Baby): set root class pre-paint, no flash */(function(){try{var K='cubby-stage',p=document.documentElement.getAttribute('data-page-stage'),u=new URLSearchParams(location.search).get('stage'),s=(u==='expecting'||u==='baby')?u:((p==='expecting'||p==='baby')?p:(localStorage.getItem(K)||'baby'));if(u||p)localStorage.setItem(K,s);document.documentElement.classList.add('stage-'+s);}catch(e){document.documentElement.classList.add('stage-baby');}})();</script>
 <title>Cubby Pricing: Free Forever + Pro $9/mo</title>
-<meta name="description" content="Cubby is free for the essentials, always: logging, caregiver sharing, vaccine schedules and growth charts. Cubby Pro launches January 2027 with the full keepsake studio, watermark-free shares and doctor PDF reports, at $9/month or $90/year with a 7-day free trial.">
+<meta name="description" content="Cubby is free for the essentials, always: logging, caregiver sharing, vaccine schedules and growth charts. Cubby Pro launches January 2027 with the full keepsake studio, watermark-free shares and doctor PDF reports, at $9/month or $90/year with a 7-day free trial for new subscribers.">
 <link rel="canonical" href="https://little-cubby.com/pricing/">
 <meta name="robots" content="index,follow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Cubby">
 <meta property="og:title" content="Cubby Pricing: Free Forever + Pro $9/mo">
-<meta property="og:description" content="Free for the essentials, always. Cubby Pro is $9/month or $90/year (save 17%) with a 7-day free trial, launching January 2027.">
+<meta property="og:description" content="Free for the essentials, always. Cubby Pro is $9/month or $90/year (save 17%) with a 7-day free trial for new subscribers, launching January 2027.">
 <meta property="og:url" content="https://little-cubby.com/pricing/">
 <meta property="og:image" content="https://little-cubby.com/og/pricing.png?v=09cba32f">
 <meta name="twitter:card" content="summary_large_image">
@@ -55,7 +55,7 @@
       <li>Photos, moment cards, milestones &amp; birth poster</li>
       <li>Private, no ads, no third-party trackers</li>
     </ul></div>
-    <div class="col pro"><div class="ch">Pro <span class="soon">Jan 2027</span></div><div class="price">$9/mo · or $90/yr (save 17%) · 7-day free trial for new subscribers</div><ul>
+    <div class="col pro"><div class="ch">Pro <span class="soon">Jan 2027</span></div><div class="price">$9/mo · or $90/yr (save 17%) · <span style="white-space:nowrap">7-day</span> free trial for new subscribers</div><ul>
       <li>Hands-free voice logging: just say "fed her 120ml" or a quick note, and Cubby writes the entry for you</li>
       <li>Doctor visit reports (PDF): a clean summary to bring to every appointment, recent days, growth, vaccines &amp; medicines</li>
       <li>Watermark-free shares, no "made with Cubby" mark</li>
@@ -82,7 +82,7 @@
     <div class="pb-price"><span id="pbAmt">$90</span><span class="per" id="pbPer">/year</span></div>
     <div class="pb-sub" id="pbSub">save 17% vs $9/month · 7-day free trial for new subscribers</div>
     <a class="hero-cta" href="/app/?cta=pricing.register-pro&go=pro">Register for Pro</a>
-    <div class="pb-note">Prices are in US dollars. At checkout you'll see your local currency, with any sales tax or VAT for where you live. The free plan stays free forever.</div>
+    <div class="pb-note">Prices are in US dollars. At checkout you'll see your local currency if it's supported, or US dollars if not, plus any sales tax or VAT for where you live. The free plan stays free forever.</div>
     <div class="pb-note">Paddle takes the payment as our merchant of record, so its name is on your receipt. The checkout page loads Paddle's script to take your payment. Cubby itself runs no third-party trackers.</div>
     <div class="pb-note pb-legal">See our <a href="/terms/">terms</a> and <a href="/refund/">refund policy</a>.</div>
   </div>
@@ -90,8 +90,8 @@
 
 <script>
 /* Cubby Pro pricing, as in the Paddle catalog: $9/month or $90/year in US dollars (about $7.50/mo
-   effective, save 17%). Checkout shows the local currency and any tax. tools/claims_truth_check.py
-   holds every price on the site to the catalog. */
+   effective, save 17%). Checkout shows a local currency where Paddle supports one, and any tax.
+   tools/claims_truth_check.py holds the Pro prices on the price pages to the catalog. */
 var PRICE = { mo: '$9', yr: '$90' };  // written out, so the price check reads them
 var bill = 'annual';
 function renderPrice() {
