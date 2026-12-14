@@ -10,11 +10,12 @@
  *   --quiet                                       print nothing when nothing is found (the hooks use it)
  *
  * WHAT COUNTS. A Paddle API key (pdl_live_apikey_ / pdl_sdbx_apikey_, the documented shape), a Paddle
- * notification-destination secret (pdl_ntfset_), a PEM private-key block with a real body, and a
- * service-account JSON whose private_key holds one even with its markers gone. A body is counted line by
- * line, splitting on real newlines and on JSON's \n escapes, after quotes, commas and concatenation pluses
- * are trimmed from each line: only lines made wholly of base64 count, and 40 such characters is a key
- * (an Ed25519 key is 64, an App Store .p8 about 200, RSA 2048 about 1,600). So the short fake PEMs the
+ * notification-destination secret (pdl_ntfset_), a PEM private-key block with a real body, and a JSON
+ * "private_key" that holds one even with its markers gone, the JSON written out, escaped inside a string, or
+ * base64-encoded on one line. A body is counted line by line, splitting on real newlines and on JSON's \n
+ * escapes, after quotes, commas, concatenation pluses, a leading "> " or "# " and a trailing shell
+ * continuation are trimmed from each line: only lines made wholly of base64 count, and 40 such characters
+ * is a key (an Ed25519 key is 64, an App Store .p8 about 200, RSA 2048 about 1,600). So the short fake PEMs the
  * tests use (bodies like "not-a-real-key-just-bytes") stay green. Paddle client-side tokens are public by
  * design and are not matched.
  *
@@ -41,14 +42,15 @@ const PADDLE_KEY = /pdl_(?:live|sdbx)_apikey_[a-zA-Z\d]{26}_[a-zA-Z\d]{22}_[a-zA
 const PADDLE_NTF = /pdl_ntfset_[a-zA-Z0-9]{26}_[a-zA-Z0-9]{32}/g;
 const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g;
 const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;
-const SA_TYPE = /"type"\s*:\s*"service_account"/;
 const SA_KEY = /"private_key"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+/* A base64 run of 200 or more characters that starts like encoded JSON ('{"', '{ ', '{' and a newline). */
+const B64_JSON = /(?<![A-Za-z0-9+/])e[wy][A-Za-z0-9+/]{198,}={0,2}(?![A-Za-z0-9+/=])/g;
 
 /* Base64 characters in a key body, counted only on lines that are wholly base64. */
 function keyChars(body) {
   let n = 0;
   for (const seg of String(body).split(/\\+[nr]|[\r\n]/)) {
-    const s = seg.replace(/\\\//g, '/').replace(/^[\s"'`+,]+/, '').replace(/[\s"'`+,;)]+$/, '');
+    const s = seg.replace(/\\\//g, '/').replace(/^[\s"'`+,>#]+/, '').replace(/[\s"'`+,;)\\]+$/, '');
     if (s.length >= 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(s)) n += s.length;
   }
   return n;
@@ -56,8 +58,9 @@ function keyChars(body) {
 
 const lineAt = (text, i) => text.slice(0, i).split('\n').length;
 
-/* Every secret in one text: [{ kind, line }]. Never the value. */
-function findSecrets(text) {
+/* Every secret in one text: [{ kind, line }]. Never the value. `nested` is set when the text was decoded from a
+   base64 run, so a decoded text is not decoded again. */
+function findSecrets(text, nested) {
   const out = [];
   const add = (kind, i) => out.push({ kind, line: lineAt(text, i) });
   for (const m of text.matchAll(PADDLE_KEY)) add('a Paddle API key', m.index);
@@ -68,10 +71,23 @@ function findSecrets(text) {
     const end = PEM_END.exec(rest);
     if (keyChars(end ? rest.slice(0, end.index) : rest) >= MIN_KEY_CHARS) add('a private key', m.index);
   }
-  if (SA_TYPE.test(text)) {
-    for (const m of text.matchAll(SA_KEY)) {
+  /* A "private_key" value, with or without its markers, whatever else the JSON holds. Read as written and, when
+     the JSON sits escaped inside a string (\"private_key\"), once more with one level of escapes taken off;
+     that removes backslashes only, so every line number stays where it was. */
+  const views = [text];
+  if (text.includes('\\"private_key\\"')) views.push(text.replace(/\\(["\\])/g, '$1'));
+  for (const view of views) {
+    for (const m of view.matchAll(SA_KEY)) {
       const body = m[1].replace(/-----(?:BEGIN|END) [A-Z0-9 ]*PRIVATE KEY-----/g, '\\n');
-      if (keyChars(body) >= MIN_KEY_CHARS && !out.some((h) => h.kind === 'a private key' && h.line === lineAt(text, m.index))) add('a service-account key', m.index);
+      const line = lineAt(view, m.index);
+      if (keyChars(body) >= MIN_KEY_CHARS && !out.some((h) => h.line === line && /private key|service-account key/.test(h.kind))) out.push({ kind: 'a service-account key', line });
+    }
+  }
+  /* A whole JSON file base64-encoded on one line (how a service-account key is often put in an env var). */
+  if (!nested) {
+    for (const m of text.matchAll(B64_JSON)) {
+      const inner = findSecrets(Buffer.from(m[0], 'base64').toString('utf8'), true);
+      if (inner.length) add([...new Set(inner.map((h) => h.kind))].join(' and ') + ', base64-encoded', m.index);
     }
   }
   return out;
@@ -131,7 +147,7 @@ function scanTracked(root) {
 /* What the commit will record: the index git is committing from (GIT_INDEX_FILE when git sets one, as
    `git commit -o <paths>` does), never the working tree. */
 function scanStaged(cwd) {
-  const raw = git(cwd, ['diff', '--cached', '--raw', '-z', '--no-abbrev', '--diff-filter=ACMR', '--no-renames']).toString('utf8');
+  const raw = git(cwd, ['diff', '--cached', '--raw', '-z', '--no-abbrev', '--diff-filter=ACMRT', '--no-renames']).toString('utf8');
   const parts = raw.split('\0');
   const blobs = new Map();
   for (let i = 0; i + 1 < parts.length; i += 2) {
@@ -215,6 +231,25 @@ function selfTest() {
   ok('an Ed25519 key (64 base64 characters) is found', kinds(ED).includes('a private key'));
   ok('a service-account JSON, its key JSON-escaped (\\n inside one string), is found', kinds(SA).length >= 1 && /\\n/.test(SA));
   ok('a service-account JSON with the PEM markers stripped is still found', kinds(SA_BARE).includes('a service-account key'));
+  const NO_TYPE = JSON.stringify({ project_id: 'sample-project', private_key: bodyOf(RSA) });
+  ok('a markerless private_key in JSON with no "type" line is still found', kinds(NO_TYPE).includes('a service-account key'), JSON.stringify(findSecrets(NO_TYPE)));
+  const DOUBLE = 'const sa = ' + JSON.stringify(NO_TYPE) + ';';
+  ok('the same, escaped twice inside a JS string, is found', /\\"private_key\\"/.test(DOUBLE) && kinds(DOUBLE).includes('a service-account key'), JSON.stringify(findSecrets(DOUBLE)));
+  const AFTER = Array.from({ length: 30 }, () => 's = "\\"q\\"";').join('\n') + '\n' + DOUBLE;
+  ok('and is reported at its own line (31), after 30 lines of other escapes', (findSecrets(AFTER)[0] || {}).line === 31, JSON.stringify(findSecrets(AFTER)));
+  const B64_PRETTY = 'GOOGLE_SA=' + Buffer.from(SA).toString('base64');
+  const B64_MIN = "const sa = '" + Buffer.from(JSON.stringify({ type: 'service_account', private_key: RSA })).toString('base64') + "';";
+  ok('a whole service-account JSON, base64-encoded on one line (the env-var form), is found, pretty or minified',
+    findSecrets(B64_PRETTY).length >= 1 && findSecrets(B64_MIN).length >= 1, JSON.stringify([findSecrets(B64_PRETTY), findSecrets(B64_MIN)]));
+  const QUOTED = markers(B64(64)).split('\n').map((l) => '> ' + l).join('\n');
+  const CONT = markers(B64(64)).split('\n').map((l) => l + ' \\').join('\n');
+  const HASHED = markers(B64(64)).split('\n').map((l) => '# ' + l).join('\n');
+  ok('a key quoted with "> ", commented with "# ", or with each line ending in a shell continuation is found',
+    kinds(QUOTED).length === 1 && kinds(HASHED).length === 1 && kinds(CONT).length === 1, JSON.stringify([findSecrets(QUOTED), findSecrets(HASHED), findSecrets(CONT)]));
+  ok('companion: a long base64 run that decodes to JSON with no key in it is not matched',
+    kinds('x = "' + Buffer.from(JSON.stringify({ name: 'a'.repeat(400), n: 1 })).toString('base64') + '"').length === 0);
+  ok('companion: a "private_key" holding a short fake value is not matched',
+    kinds(JSON.stringify({ private_key: markers('not-a-real-key-just-bytes') })).length === 0 && kinds(JSON.stringify({ private_key: 'abc' })).length === 0);
   ok('a Paddle live API key is found', kinds('KEY=' + PADDLE_LIVE).includes('a Paddle API key'));
   ok('a Paddle sandbox API key is found', kinds('"' + PADDLE_SDBX + '"').includes('a Paddle API key'));
   ok('a Paddle notification secret is found, inside a longer word too', kinds('x' + NTFSET + 'y').includes('a Paddle notification secret'));
@@ -270,6 +305,12 @@ function selfTest() {
       ok('staged: and the output never repeats the value', !leaks(r.out), r.out);
       g(['rm', '-q', '--cached', file]); fs.rmSync(path.join(W, file));
     }
+    /* A typechange: a symlink committed, then replaced by a file that holds a key. */
+    fs.symlinkSync('README.md', path.join(W, 'notes-link')); g(['add', 'notes-link']); g(['commit', '-q', '-m', 'a link']);
+    fs.unlinkSync(path.join(W, 'notes-link')); w('notes-link', RSA); g(['add', 'notes-link']);
+    r = run(['--staged', '--quiet']);
+    ok('staged: a symlink replaced by a file holding a key (a typechange) goes RED', r.code === 1 && r.out.includes('notes-link') && !leaks(r.out), r.out);
+    g(['reset', '-q', '--hard', 'HEAD~1']);
     r = run(['--staged']);
     ok('staged: companion, nothing staged passes', r.code === 0, r.out);
     r = run(['--staged', '--quiet']);
