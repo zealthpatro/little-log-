@@ -34,7 +34,7 @@ const HANDLER_AT = STORE.indexOf('auth.onAuthStateChanged(async function (user)'
 const HANDLER = HANDLER_AT >= 0 ? block(STORE, STORE.indexOf('async function', HANDLER_AT)) : null;
 // readUserDoc and lookForOffers exist once the boot reads her users doc from this phone's copy (PR #35);
 // they are lifted when present, so this judges main and that branch alike.
-const SRC = ['sameAccount', 'readUserDoc', 'lookForOffers', 'resolveHousehold', 'phoneFullCard'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
+const SRC = ['sameAccount', 'readUserDoc', 'lookForOffers', 'resolveHousehold'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
 ok('app/store-firebase.js has resolveHousehold and the auth handler', /function resolveHousehold/.test(SRC) && !!HANDLER);
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
@@ -62,7 +62,7 @@ function phone() {
     isConnErr: () => false, showConnTrouble() { calls.conn++; return true; }, errText: (e, d) => d,
     signInNote: '',
     syncUid: null,   // the store's own closure variable: whose family this memory holds (the widget switch wipe reads it)
-    signedInAs: '', takeRecordFor() { return true; }, releaseDevicePushNoWrite() {},   // T101: who signed in on this page; the record's owner
+    signedInAs: '', releaseDevicePushNoWrite() {},   // T101: who signed in on this page
   };
   vm.createContext(ctx);
   vm.runInContext(SRC + '\nvar onAuth = ' + HANDLER + ';', ctx);

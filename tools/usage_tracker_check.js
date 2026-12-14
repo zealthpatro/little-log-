@@ -1711,8 +1711,8 @@ const familyNameShown = (page) => page.evaluate(() => {
   try { const m = document.getElementById('llModalOv'); if (m) m.remove(); } catch (e) {}
   return t;
 });
-/* What this phone keeps of a family locally (little-log-v1): what her next Cubby is made from when she signs in with
-   no family of her own (store-firebase.js buildMigrationPayload). The seed's baby is Robin. */
+/* What this phone keeps of a family locally (little-log-v1). This build never writes it and gives a new family none
+   of it (store-firebase.js newFamilyPayload, T101); an older build made her next Cubby from it. The seed's baby is Robin. */
 const localFamily = (page) => page.evaluate(() => {
   try { const s = JSON.parse(localStorage.getItem('little-log-v1') || 'null'); return s ? { babies: (s.babies || []).map((x) => x && x.name), events: (s.events || []).length } : null; }
   catch (e) { return { unreadable: String(e) }; }

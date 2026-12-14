@@ -61,44 +61,63 @@ reproduced; why it fired is unknown (inferred: CI load).
 ## Contributing factors (blameless)
 - The first diagnosis called it a flake and asked for a re-run. The re-run passed. The CEO held the PR and asked
   for root cause first; the mechanism was then proven by mutant before any fix.
-- An earlier round of this fix (an owner claimed at sign-in) passed its own gate and four mutants. The skeptic found
-  it still failed open for older builds' copies and for full storage, and could wipe a held copy on a signed-out
-  save. Ownership is now written when the record is written or given, not guessed at sign-in.
+- Two rounds of fixes patched the symptom. The first claimed an owner at sign-in. The second wrote an owner mark
+  (`cubby-record-owner`) beside the record and kept it in step from many writers. Each round's review found new
+  bugs, and every one of them was the mark and the record disagreeing, or a writer overwriting someone's data
+  (round 2: a co-parent's outbox dropped on a switch, her own unsent copy overwritten by empty memory, a failed mark
+  write stranding the record, a phone-full card with no way out, a caregiver claiming the owner's copy, a partner
+  claiming her copy). The CEO stopped the patching and asked for a design pass: who writes and reads the record in
+  production, and a model where these bugs cannot happen.
+- The design pass found the premise was wrong. In production nobody can log while signed out (the sign-in screen
+  and the must-answer sheets stand in front until a family is attached). The writes to the record that were left
+  wrote memory over it: defaults, a loss archive read from the server on every returning boot, a whole family after
+  a sign-out in the same tab. The only real data in it is what a pre-Firebase build left, and older builds' copies.
+  Three skeptics then refuted four points of the first one-pager (a loss archive is written on every returning
+  boot; narrowing deletion breaks the deletion promise; "first account ever on this phone" fails across Safari, the
+  home-screen app and the native app, and when the marker cannot be written; the prune trusted cached reads and
+  unsent writes). Each refutation changed the design before any code was written.
 
 ## What fixed it
-`cubby-record-owner` says whose the record is, written at the moment it is known:
-- every save writes whose memory it is: `''` with nobody signed in (the first new family may take it), her uid while
-  she is signed in with no family attached;
-- a new family takes it (`takeRecordFor`) and reads the mark back before anything is written. A phone too full to
-  write the mark makes no family: she is told and tries again;
-- being placed in a family here (a join by email or by link, or her own family) makes it hers too (closes J and X).
-  A join takes it before its write, so a join never answered still leaves it hers;
-- a record an older build left gets `'!'` only on evidence a family was attached here (`cubby-family-here`, set by
-  `startSync`; a pending marker, an outbox or the widget's family key that an older build leaves while a family is
-  open). A sign-in alone is not that evidence. One new family still being finished there (a born marker) names its
-  owner instead;
-- `'!'` resolves: once her family's whole history is read and holds the record's babies, the record and any `'!'`
-  copy set aside become hers (`letGoOfHeldHere`);
-- a sign-out with no family attached yet empties memory, and so does another account signing in over this one with
-  no sign-out between: that account's new family takes units only from memory, never a family name or taste.
+No owner to keep in step, because nothing writes the record and nothing is given it:
+- **No writer.** `Store.save` is a no-op outside the local e2e page (as `PhotoStore.save` already was), so neither
+  index.html's `persist` nor the override writes `little-log-v1`. Nothing in it can be overwritten.
+- **Given to nobody.** A new family gets this phone's units, from memory, and nothing of the record
+  (`newFamilyPayload`). Nothing on the phone can prove whose a record is: Safari, the home-screen app and the native
+  app keep separate storage, and any marker can fail to write. So the record is quarantined: kept, unseen, never
+  given. Whether to add an explicit, opt-in "add what was saved on this phone" is a founder call.
+- **Tidied once.** At boot, before anyone signs in, the record keeps only what a pre-Firebase build could have held
+  (entries, babies, the shared blob parts, settings without the per-device ones). A loss archive, timers or a whole
+  family a later build wrote from the server goes (`scrubRecord`).
+- **Let go of only by the server.** Entries leave when the family's full history read came from the server (not the
+  cache) and the document has no unsent write; babies and blob parts when a household snapshot from the server holds
+  them, a part only when it is word for word the family's; photos when a photos snapshot from the server holds them.
+  So an older build's copy leaves the phone once it is safe on the server, and nothing else ever does.
+- **Deleted whole.** Account deletion removes the record, its photo bytes and her pending marker, as the deletion
+  sheet and the privacy page promise. A stranger's quarantined copy goes with it (accepted).
+- **Kept from round 2.** Another account signing in over this one with no sign-out between empties memory first
+  (teardown), and a switch drops only the leaving account's outbox, never the arriving one's.
+- **One path left that sends any of the record:** an older build's new family cut short, whose own marker
+  (`cubby-pending:<uid>`) lists exactly the ids it gave. `settleBorn` finishes it, create-only.
 
-`buildMigrationPayload(uid)` gives a family only a record marked for that uid. Nothing is wiped. A save that would
-overwrite a copy held for someone else first sets it aside (`little-log-held:<owner>`). Deleting an account takes the
-record if it is hers or nobody's, her set-aside copies, and any `'!'` copy of the family she owns; a copy held for
-anyone else stays.
+How each finding became impossible by construction: the O leak and finding 6 (no new family is given the record);
+2 and 3 (no writer, no mark); 4 (no phone-full card); 5 (no claim); 1 (fixed directly: the switch drops only the
+leaving account's outbox).
 
 ## Corrective actions
 | # | Action | Type (Fix/Prevent/Process/Doc) | Status |
 |---|--------|--------------------------------|--------|
-| 1 | Write the record's owner when it is written or given; a new family takes only its own (T101) | Fix | DONE, this PR |
-| 2 | next-account-cache-emu sections O, O2, O4, O6, O3, O5, J, J2, X, S, W, F and DL; `--self-test` commits the mutants (M1-M15), each turning its own rows red, wired as next-account-cache-mut | Prevent | DONE, this PR |
-| 3 | Close 2026-11-19 actions 6 (J) and 9 (X) with the same mark, taken before a join is written | Fix | DONE, this PR |
-| 4 | A copy set aside for someone stays on the phone, unseen, until her family's read shows it holds it or her account is deleted. Decide whether her next sign-in here should offer it back to her family | Fix | TODO, founder call |
-| 5 | An older build's copy, on a phone where its family was attached only on an older build and its owner signed out there before ever opening this build, has no evidence left: it is treated as nobody's and the first new family may take it. Older builds since 20 Nov 2026 let go of it on each boot, so it remains only where every boot's read failed or on a build from before then | Doc | Open trade-off, founder call |
-| 6 | Account switch with no sign-out between (pre-existing on main): teardown now runs, and a new family not given the record takes units only | Fix | DONE, this PR (section W) |
+| 1 | No writer of the record in production; a new family is given nothing of it; a one-time tidy; let go of only by server-sourced reads; deleted whole with the account (T101) | Fix | DONE, this PR |
+| 2 | next-account-cache-emu rewritten for this model: every record staged as an older build left it, before boot. Sections R (two jars, Bea first), A (no writer), B (a returning boot and the tidy), P (offline then online prune), Q (quota), F (deletion), plus T, V, W, D, H, H2, H3. `--self-test` commits mutants M1-M8, wired as next-account-cache-mut | Prevent | DONE, this PR |
+| 3 | 2026-11-19 actions 6 (J) and 9 (X): a join or a return never takes the record because nothing does | Fix | DONE, this PR |
+| 4 | Opt-in "add what was saved on this phone before you signed in?" (counts only), for a parent whose pre-Firebase record is now quarantined | Fix | TODO, founder call |
+| 5 | The Firestore IndexedDB cache survives account deletion (enablePersistence, app/firebase-init.js): consider clearPersistence after the login is deleted | Fix | TODO, T104 |
+| 6 | Account switch with no sign-out between (pre-existing on main): teardown runs, and only the leaving account's outbox is dropped | Fix | DONE, this PR (section W) |
 
 ## Lessons
 - A safety property that waits on a server answer has to say what happens when the answer never comes. Here it
   silently became "anyone's".
-- Write ownership when it is known, not when it is needed.
+- Before patching a cluster of bugs, list every writer and reader of the state they share in production. Here the
+  shared state had no legitimate writer left, so the fix was to remove it, not to guard it.
+- A mark kept beside data by many writers is a second copy of the truth; every bug in round 2 was the two
+  disagreeing.
 - A gate that releases every held answer cannot see the case where one is never released. Hold one forever.
