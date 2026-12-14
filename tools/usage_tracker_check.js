@@ -1797,8 +1797,10 @@ SECTIONS.S23 = async (b, base, R) => {
         !toasts.some((t) => /allowed to save/.test(t)) && !!afterId && !evOld.includes(afterId) && evOld.length === familyIds.length,
         { toasts, afterId, evOld, err: await o.page.evaluate(() => window.__utLogErr || '') });
       const local = await localFamily(o.page);
-      R.ok('S23.forgotten', 'and what this phone then saves locally, which her next Cubby is made from, holds nothing of the family she left (no baby Robin)',
-        !!local && Array.isArray(local.babies) && !local.babies.includes('Robin'), local);
+      /* T101: this build never writes the record, so it is absent here; a build that wrote memory into it would put
+         Robin there (next-account-cache-emu section A and its mutant M1 go red on that). */
+      R.ok('S23.forgotten', 'and the phone\'s local record holds nothing of the family she left (no baby Robin)',
+        local === null || (!!local && Array.isArray(local.babies) && !local.babies.includes('Robin')), local);
       // She signs in again, as the sign-in screen says (a fresh sign-in).
       const hid2 = await signInAgain(o.page, uid, hid);
       const fam2 = await familyOf(hid2), user2 = plain({ mapValue: { fields: ((await emuRead('users/' + uid)) || {}).fields || {} } });
@@ -2043,7 +2045,9 @@ const ALL_MUTANTS = [
      sheet at the door replaced by a web popup. */
   { id: 'kept-signed-in', file: 'app/store-firebase.js', want: ['S22.late-says', 'S23.signed-out', 'S23.log-after-stop', 'S23b.fast-signin-stays'], sections: ['S22', 'S23', 'S23b'],
     edits: [['      if (loginLeft) await signOutAfterStop();\n', '']] },
-  { id: 'family-kept-in-memory', file: 'app/store-firebase.js', want: ['S23.forgotten', 'S23.new-family'], sections: ['S23'],
+  /* T101: a new family now takes units only (newFamilyPayload), so a family kept in memory no longer reaches her next
+     Cubby; it shows as memory that was never forgotten. */
+  { id: 'family-kept-in-memory', file: 'app/store-firebase.js', want: ['S23.settings-forgotten', 'S23.events-forgotten'], sections: ['S23'],
     edits: [['    applyAppBlob({ settings: units }); state.events = []; state.activeBabyId = null;\n', '']] }, // dropFamilyFromMemory: every sign-out's forgetting
   /* SAR-3 and SAR-4, each line of that forgetting on its own: the family's settings kept whole (its name and Pro taste
      counts became her new Cubby's own: the line as it was), and its entries kept in memory. */
