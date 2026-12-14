@@ -165,6 +165,14 @@ check_intents() {   # <built App.app>: what iOS reads to run a widget button. Cu
   [ $r = 0 ] && ok "built AppIntents metadata: CubbyOpenIntent in the App (opens it) and the extension, SmallConfigIntent in the extension"
   return $r
 }
+check_nappy() {   # <built App.app>: the menu's nappy is a template image the system reads from the APP's catalog; a missing one
+  # draws an item with no icon and says nothing
+  local d=$1
+  xcrun --sdk iphonesimulator assetutil --info "$d/Assets.car" 2>/dev/null \
+    | ruby -rjson -e 'a = JSON.parse(STDIN.read) rescue exit(1); exit(a.any? { |x| x["Name"] == "CubbyNappy" && x["Template Mode"] == "template" } ? 0 : 1)' \
+    || { fail "the built App has no CubbyNappy template image (the long-press nappy item would have no icon)"; return 1; }
+  ok "built App: the CubbyNappy template image is in its asset catalog"
+}
 check_built_plist() {   # <built App.app/Info.plist>: a check that graded nothing is a FAIL
   local f=$1
   [ -f "$f" ] || { fail "no simulator-built App Info.plist at $f (run tools/ios_launch_smoke.sh first)"; return 1; }
@@ -300,6 +308,7 @@ judge() {
   check_built_plist "$BUILT_PLIST"
   check_appex "$BUILT_APPEX"
   check_intents "$(dirname "$BUILT_PLIST")"
+  check_nappy "$(dirname "$BUILT_PLIST")"
   check_idempotent "$IOS/App.xcodeproj/project.pbxproj" ruby "$ROOT/tools/cap_ios_configure.rb"
   local udid="${CUBBY_SIM_UDID:-$(newest_iphone)}" log="$OUT_DIR/widget-tests.log" rc
   [ -n "$udid" ] || { fail "no iPhone simulator for the XCTest run"; return; }
@@ -361,6 +370,9 @@ EOF
   printf '{"actions":{"CubbyOpenIntent":{"identifier":"CubbyOpenIntent","openAppWhenRun":true}}}\n' > "$Mx/Metadata.appintents/extract.actionsdata"
   printf '{"actions":{}}\n' > "$Me/Metadata.appintents/extract.actionsdata"
   plant_red "a built extension without the button and Edit Widget intents" "appex has no SmallConfigIntent" check_intents "$Mx"
+  # the extension's own catalog is a real one without the nappy
+  mkdir -p "$T/nonappy/App.app"; cp "$BUILT_APPEX/Assets.car" "$T/nonappy/App.app/Assets.car" 2>/dev/null
+  plant_red "a built App whose catalog lacks the nappy" "no CubbyNappy template image" check_nappy "$T/nonappy/App.app"
 
   mkdir -p "$T/reg/App"; cp "$ROOT/native-ios/App/CubbyPlugins.swift" "$ROOT/native-ios/App/CubbyWidgetPlugin.swift" "$T/reg/App/"
   plant_red "a root view controller that never calls registerCubbyPlugins()" "nothing calls registerCubbyPlugins" check_registered "$T/reg"

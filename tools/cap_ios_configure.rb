@@ -397,6 +397,15 @@ WN_COPIES.each do |src, glob, dst|
   abort("✖ Nothing copied from #{src}") if wn_copied[dst].empty?
 end
 puts "✓ Copied native-ios (#{wn_copied.values.flatten.size} Swift files)"
+# The long-press menu's nappy is the app's own glyph, written from app/index.html into the APP's asset catalog (the
+# system reads a shortcut's template image from the app), and into the hostless tests' own, so they can draw it.
+[File.join(WN_IOS, 'App', 'Assets.xcassets'), File.join(WN_IOS, 'CubbyWidgetTests', 'Assets.xcassets')].each do |catalog|
+  FileUtils.mkdir_p(catalog)
+  info = File.join(catalog, 'Contents.json')
+  File.write(info, %({\n  "info" : { "author" : "xcode", "version" : 1 }\n}\n)) unless File.exist?(info)
+  system('python3', File.join(ROOT, 'tools', 'gen_widget_nappy.py'), catalog, out: File::NULL) or
+    abort("✖ tools/gen_widget_nappy.py could not write CubbyNappy into #{catalog}")
+end
 # <<< widgets-native: copy
 
 # >>> widget-extension: the extension's Info.plist and privacy manifest (tracked), and its entitlements (written here,
@@ -617,6 +626,8 @@ end
 wn_ref.call(wx_group, File.join(WX_DIR, 'Fonts/OFL.txt'))   # the licence travels with the repo's copy, not the bundle
 %w[Info.plist].each { |name| wn_ref.call(wx_group, File.join(WX_DIR, name)) }   # referenced, never a resource
 wn_ref.call(wx_group, WX_ENTITLEMENTS)
+nappy_ref = wn_ref.call(wn_groups.fetch(File.join(WN_IOS, 'CubbyWidgetTests')), File.join(WN_IOS, 'CubbyWidgetTests', 'Assets.xcassets'))
+tests.add_resources([nappy_ref]) unless tests.resources_build_phase.files_references.include?(nappy_ref)
 embed = target.copy_files_build_phases.find { |p| p.name == 'Embed Foundation Extensions' } ||
         target.new_copy_files_build_phase('Embed Foundation Extensions')
 embed.dst_subfolder_spec = '13'   # PlugIns

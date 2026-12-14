@@ -25,14 +25,22 @@ final class PluginTests: XCTestCase {
         }
     }
 
-    // Founder: every item carries an SF Symbol, one per key, each a real symbol.
-    func testEveryItemHasItsSymbol() {
-        let want = ["feed": "drop.fill", "sleep": "moon.zzz", "diaper": "rectangle.roundedbottom", "note": "square.and.pencil", "health": "heart.text.square"]
+    // Founder: every item carries an icon, one per key, each one that exists: SF Symbols, and the app's own nappy (14 Dec).
+    func testEveryItemHasItsIcon() {
+        let want: [String: ShortcutIcon] = ["feed": .symbol("drop.fill"), "sleep": .symbol("moon.zzz"), "diaper": .image("CubbyNappy"),
+                                            "note": .symbol("square.and.pencil"), "health": .symbol("heart.text.square")]
         XCTAssertEqual(Set(WidgetShortcuts.eligibleKeys), Set(want.keys))
         for k in WidgetShortcuts.eligibleKeys {
-            XCTAssertEqual(WMenu.symbol(k), want[k], k)
-            XCTAssertEqual(WidgetShortcuts.item(k)?.symbol, want[k], k)
-            XCTAssertNotNil(UIImage(systemName: WMenu.symbol(k) ?? ""), "no SF Symbol named \(WMenu.symbol(k) ?? "nil")")
+            XCTAssertEqual(WMenu.icon(k), want[k], k)
+            XCTAssertEqual(WidgetShortcuts.item(k)?.icon, want[k], k)
+            switch WMenu.icon(k) {
+            case .symbol(let name): XCTAssertNotNil(UIImage(systemName: name), "no SF Symbol named \(name)")
+            case .image(let name):
+                let image = UIImage(named: name, in: Bundle(for: PluginTests.self), compatibleWith: nil)
+                XCTAssertEqual(image?.size, CGSize(width: 35, height: 35), "\(name) is in the catalog, at the quick action size")
+                XCTAssertEqual(image?.renderingMode, .alwaysTemplate, "\(name) takes the menu's colour")
+            case nil: XCTFail("no icon for \(k)")
+            }
         }
         XCTAssertNil(WidgetShortcuts.item("pump"), "a key with no long title or symbol is never an item")
         // What the system is handed carries the icon.
@@ -65,7 +73,7 @@ final class PluginTests: XCTestCase {
         XCTAssertEqual(WidgetShortcuts.items(for: ["nope", "feed", "feed", "sleep", "diaper"], state: "ok").map(\.type), babyMenu)
         // With more eligible keys than the cap (a later copy file), the menu still stops at four, the note among them.
         let five = ["a", "b", "c", "d", "e"]
-        let item: (String) -> ShortcutItem? = { ShortcutItem(type: "go-" + $0, title: $0.uppercased(), symbol: "x") }
+        let item: (String) -> ShortcutItem? = { ShortcutItem(type: "go-" + $0, title: $0.uppercased(), icon: .symbol("x")) }
         let capped = WidgetShortcuts.items(for: five, state: "ok", eligible: five, cap: WidgetShortcuts.cap, item: item)
         XCTAssertEqual(capped.map(\.type), ["go-a", "go-b", "go-c", "go-note"])
         let skipFirst = WidgetShortcuts.items(for: ["x", "a", "a", "b", "c", "d"], state: "ok", eligible: five, cap: WidgetShortcuts.cap, item: item)
@@ -209,7 +217,7 @@ final class PluginTests: XCTestCase {
             WidgetBridge(store: store, sink: sink, container: { nil }, reload: {}).reconcile()
             XCTAssertEqual(sink.current(), baseMenu, what)
             XCTAssertEqual(sink.items.map(\.title), ["Add a note", "Add a health log"], what)
-            XCTAssertFalse(sink.items.contains { $0.symbol.isEmpty }, what)
+            XCTAssertFalse(sink.items.contains { $0.icon == .symbol("") || $0.icon == .image("") }, what)
         }
     }
 

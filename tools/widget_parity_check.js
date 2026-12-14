@@ -618,8 +618,13 @@ function longPressMenu() {
   const clr = fn(bridge, 'clear()');
   ok('menu: clear() sets the base items before it wipes the store', clr.indexOf('sink.set(WidgetShortcuts.baseItems)') >= 0 && clr.indexOf('sink.set(WidgetShortcuts.baseItems)') < clr.indexOf('clearAll()'), clr || 'no clear() found');
   ok('menu: nothing empties the menu', !/sink\.set\(\[\]\)/.test(bridge + plugin) && !/shortcutItems\s*=\s*(\[\]|nil)/.test(bridge + plugin));
-  ok('menu: every item is handed to the system with its SF Symbol', /icon: UIApplicationShortcutIcon\(systemImageName: symbol\)/.test(menu) && /items\.map\(\\\.system\)/.test(plugin));
+  ok('menu: every item is handed to the system with its icon', /icon: systemIcon\b/.test(menu) && /case \.symbol\(let name\): return UIApplicationShortcutIcon\(systemImageName: name\)/.test(menu)
+    && /case \.image\(let name\): return UIApplicationShortcutIcon\(templateImageName: name\)/.test(menu) && /items\.map\(\\\.system\)/.test(plugin));
   const copy = JSON.parse(rd('docs/widgets/widget-copy.json'));
+  const images = (copy.menu || {}).images || {};
+  let configure = ''; try { configure = rd('tools/cap_ios_configure.rb'); } catch (e) { /* red below */ }
+  ok('menu: the nappy is the app\'s own glyph, written into the App\'s asset catalog by configure', images.diaper === 'CubbyNappy' && !((copy.menu || {}).symbols || {}).diaper
+    && /\[File\.join\(WN_IOS, 'App', 'Assets\.xcassets'\),[^\n]*\]\.each do \|catalog\|/.test(configure) && /system\('python3', File\.join\(ROOT, 'tools', 'gen_widget_nappy\.py'\), catalog/.test(configure));
   const base = ((copy.menu || {}).base || []).map((r) => r.key);
   ok('menu: the base items are Add a note and Add a health log', sameObj(base, ['note', 'health']) && copy.strings['shortcut.note'].text === 'Add a note' && copy.strings['shortcut.health'].text === 'Add a health log', base);
   const max = /static let menuMax = (\d+)/.exec(menu);
@@ -770,7 +775,10 @@ PLANTS.push(
   ['M1) load() no longer reconciles', 'menu: the plugin\'s load() reconciles', [sub('native-ios/App/CubbyWidgetPlugin.swift', 'widgets.reconcile()', '_ = widgets')]],
   ['M2) reconcile() starts from an empty menu', 'menu: reconcile() starts from the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'var items = WidgetShortcuts.baseItems', 'var items: [ShortcutItem] = []')]],
   ['M3) clear() empties the menu', 'menu: clear() sets the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'sink.set(WidgetShortcuts.baseItems)', 'sink.set([])')]],
-  ['M4) the icon dropped from the system item', 'menu: every item is handed to the system with its SF Symbol', [sub('native-ios/Shared/Shortcuts.swift', 'icon: UIApplicationShortcutIcon(systemImageName: symbol)', 'icon: nil')]],
+  ['M4) the icon dropped from the system item', 'menu: every item is handed to the system with its icon', [sub('native-ios/Shared/Shortcuts.swift', 'icon: systemIcon', 'icon: nil')]],
+  ['M7) the nappy back to an SF Symbol (regenerated)', 'menu: the nappy is the app\'s own glyph', [jsonEdit((o) => { delete o.menu.images.diaper; o.menu.symbols.diaper = 'rectangle.roundedbottom'; })], true],
+  ['M8) configure no longer writes the nappy into the App catalog', 'menu: the nappy is the app\'s own glyph', [sub('tools/cap_ios_configure.rb', "'gen_widget_nappy.py'), catalog", "'gen_widget_nappy.py'), nil")]],
+  ['M9) the template image handed to the system as a symbol name', 'menu: every item is handed to the system with its icon', [sub('native-ios/Shared/Shortcuts.swift', 'UIApplicationShortcutIcon(templateImageName: name)', 'UIApplicationShortcutIcon(systemImageName: name)')]],
   ['M5) the cap back at three', 'menu: four items at most', [sub('native-ios/Shared/Shortcuts.swift', 'static let menuMax = 4', 'static let menuMax = 3')]],
   ['M6) a base item dropped from the copy file (regenerated)', 'menu: the base items are Add a note', [jsonEdit((o) => { o.menu.base = o.menu.base.slice(0, 1); })], true],
 );

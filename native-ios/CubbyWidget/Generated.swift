@@ -354,14 +354,14 @@ enum WMenu {
     static let base: [(key: String, go: String)] = [("note", "note"), ("health", "health")]
     /// The base item that follows the baby items.
     static let babyTail = "note"
-    /// The SF Symbol drawn beside a key's item, or nil for a key with none.
-    static func symbol(_ key: String) -> String? {
+    /// The icon drawn beside a key's item (an SF Symbol, or a template image in the app's asset catalog), or nil.
+    static func icon(_ key: String) -> ShortcutIcon? {
         switch key {
-        case "diaper": return "rectangle.roundedbottom"
-        case "feed": return "drop.fill"
-        case "health": return "heart.text.square"
-        case "note": return "square.and.pencil"
-        case "sleep": return "moon.zzz"
+        case "diaper": return .image("CubbyNappy")
+        case "feed": return .symbol("drop.fill")
+        case "health": return .symbol("heart.text.square")
+        case "note": return .symbol("square.and.pencil")
+        case "sleep": return .symbol("moon.zzz")
         default: return nil
         }
     }

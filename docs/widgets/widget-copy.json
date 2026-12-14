@@ -140,10 +140,11 @@
     "shortcut.health": { "text": "Add a health log", "on": ["shortcut"], "platforms": ["ios"] }
   },
   "menu": {
-    "about": "The app icon's long-press menu, set by native code only (never a static list). base: the items every launch sets, signed in or not, at every stage, each opening the app on go=. When the snapshot is ok and lists a baby's buttons, those come first and babyTail follows, four in all (rules.shortcutsMax baby buttons at most, plus babyTail). symbols: one SF Symbol per key, all present from iOS 14.",
+    "about": "The app icon's long-press menu, set by native code only (never a static list). base: the items every launch sets, signed in or not, at every stage, each opening the app on go=. When the snapshot is ok and lists a baby's buttons, those come first and babyTail follows, four in all (rules.shortcutsMax baby buttons at most, plus babyTail). Each key has one icon: symbols is an SF Symbol (all present from iOS 14), images a template image in the app's asset catalog (the nappy is the app's own glyph, tools/gen_widget_nappy.py).",
     "base": [ { "key": "note", "go": "note" }, { "key": "health", "go": "health" } ],
     "babyTail": "note",
-    "symbols": { "feed": "drop.fill", "sleep": "moon.zzz", "diaper": "rectangle.roundedbottom", "note": "square.and.pencil", "health": "heart.text.square" }
+    "symbols": { "feed": "drop.fill", "sleep": "moon.zzz", "note": "square.and.pencil", "health": "heart.text.square" },
+    "images": { "diaper": "CubbyNappy" }
   },
   "rules": {
     "staleMs": 21600000, "napAskMs": 43200000, "napMaxMs": 86400000, "ackFreshMs": 21600000,

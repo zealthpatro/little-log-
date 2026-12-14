@@ -236,8 +236,9 @@ final class RenderTests: XCTestCase {
         XCTAssertFalse(SmallWidgetView.showsButtons(background: false, mode: .fullColor))
     }
 
-    /// The long-press menu per state, drawn from the very items the app would hand the system (title and SF Symbol). A
-    /// picture of the list, not of iOS's menu: the system's own items (Edit Home Screen, Remove App) sit under these.
+    /// The long-press menu per state, drawn from the very items the app would hand the system (icon and title), with the
+    /// icon on the left as iOS 27 draws it. A picture of the list, not of iOS's menu: the system's own items (Edit Home
+    /// Screen, Remove App) sit under these.
     func testTheLongPressMenuListPerState() throws {
         let states: [(String, [ShortcutItem])] = [
             ("signedout", WidgetShortcuts.items(for: [], state: "signedOut")),
@@ -252,10 +253,10 @@ final class RenderTests: XCTestCase {
                 let view = VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                         if i > 0 { Rectangle().fill(ink.opacity(0.14)).frame(height: 0.5) }
-                        HStack {
+                        HStack(spacing: 12) {
+                            self.menuIcon(item.icon).frame(width: 26)
                             Text(item.title).font(.system(size: 17))
                             Spacer()
-                            Image(systemName: item.symbol).font(.system(size: 17))
                         }
                         .foregroundStyle(ink)
                         .padding(.horizontal, 16)
@@ -270,6 +271,17 @@ final class RenderTests: XCTestCase {
                 r.scale = 3
                 let file = "menu-" + name + (dark ? "-night" : "-day")
                 try write(try XCTUnwrap(r.uiImage, file), file)
+            }
+        }
+    }
+
+    @ViewBuilder
+    func menuIcon(_ icon: ShortcutIcon) -> some View {
+        switch icon {
+        case .symbol(let name): Image(systemName: name).font(.system(size: 17))
+        case .image(let name):
+            if let image = UIImage(named: name, in: Bundle(for: RenderTests.self), compatibleWith: nil) {
+                Image(uiImage: image).renderingMode(.template)
             }
         }
     }

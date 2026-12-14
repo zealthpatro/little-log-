@@ -4,17 +4,23 @@
 //         Group, and put back by every wipe. Safe at every stage; signed out, the app opens on sign-in.
 //   BABY  when the stored snapshot is "ok" and its list holds a baby's buttons: Log a feed, Log sleep, Log a nappy, then
 //         Add a note: four in all, the most iOS shows.
-// Titles come from the generated copy (WCopy.text("shortcut.<key>")) and symbols from WMenu, never from a literal here.
+// Titles come from the generated copy (WCopy.text("shortcut.<key>")) and icons from WMenu, never from a literal here.
 import Foundation
 #if canImport(UIKit) && !CUBBY_WIDGET_EXT
 import UIKit
 #endif
 
-/// One long-press item: the type a tap comes back with, its words and its SF Symbol.
+/// What is drawn beside an item: an SF Symbol, or a template image in the app's asset catalog (the app's own glyph).
+enum ShortcutIcon: Equatable {
+    case symbol(String)
+    case image(String)
+}
+
+/// One long-press item: the type a tap comes back with, its words and its icon.
 struct ShortcutItem: Equatable {
     let type: String
     let title: String
-    let symbol: String
+    let icon: ShortcutIcon
 }
 
 #if canImport(UIKit) && !CUBBY_WIDGET_EXT
@@ -22,7 +28,14 @@ extension ShortcutItem {
     /// What the system's menu takes (the app only: an extension has no menu to set).
     var system: UIApplicationShortcutItem {
         UIApplicationShortcutItem(type: type, localizedTitle: title, localizedSubtitle: nil,
-                                  icon: UIApplicationShortcutIcon(systemImageName: symbol), userInfo: nil)
+                                  icon: systemIcon, userInfo: nil)
+    }
+
+    private var systemIcon: UIApplicationShortcutIcon {
+        switch icon {
+        case .symbol(let name): return UIApplicationShortcutIcon(systemImageName: name)
+        case .image(let name): return UIApplicationShortcutIcon(templateImageName: name)
+        }
     }
 }
 #endif
@@ -60,10 +73,10 @@ enum WidgetShortcuts {
         WCopy.text("shortcut." + key)
     }
 
-    /// nil for a key with no title or no symbol: no item is ever drawn half.
+    /// nil for a key with no title or no icon: no item is ever drawn half.
     static func item(_ key: String) -> ShortcutItem? {
-        guard let t = title(forKey: key), let s = WMenu.symbol(key) else { return nil }
-        return ShortcutItem(type: typePrefix + key, title: t, symbol: s)
+        guard let t = title(forKey: key), let i = WMenu.icon(key) else { return nil }
+        return ShortcutItem(type: typePrefix + key, title: t, icon: i)
     }
 
     /// Add a note, Add a health log: what the menu holds whenever no baby's buttons belong in it.

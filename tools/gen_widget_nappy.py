@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Option B for the long-press menu's nappy icon: the app's OWN nappy glyph as a template image.
+"""The long-press menu's nappy icon (founder, 14 Dec 2026): the app's OWN nappy glyph as a template image.
 
     python3 tools/gen_widget_nappy.py <catalog.xcassets>
 
 Writes <catalog>/CubbyNappy.imageset (a vector template, 35x35 pt as iOS asks of a quick action icon) from I.diaper in
-app/index.html, so the menu and the app cannot draw two different nappies. NOT wired: the menu uses an SF Symbol until
-the founder's side picks. To wire it, the App target's asset catalog gets this imageset and the menu item is built with
-UIApplicationShortcutIcon(templateImageName: "CubbyNappy").
+app/index.html, so the menu and the app cannot draw two different nappies. tools/cap_ios_configure.rb runs it on the
+App target's asset catalog (and the hostless tests'); the menu item is UIApplicationShortcutIcon(templateImageName:
+"CubbyNappy"), and tools/ios_widget_check.sh reads the built App.app for it.
 """
 import json
 import os

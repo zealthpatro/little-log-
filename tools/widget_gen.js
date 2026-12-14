@@ -161,7 +161,7 @@ function escXml(str) {
 function swiftMenu(copy, actions) {
   const menu = copy.menu;
   if (!menu || !Array.isArray(menu.base) || !menu.base.length) throw new Error('widget-copy.json has no menu.base list');
-  const strings = copy.strings || {}, symbols = menu.symbols || {};
+  const strings = copy.strings || {}, symbols = menu.symbols || {}, images = menu.images || {};
   const titled = (k) => { const s = strings['shortcut.' + k]; return !!s && (s.platforms || []).indexOf('ios') >= 0 && !!String(s.text || '').trim(); };
   const baby = actions.filter((a) => a.places.indexOf('shortcut') >= 0 && titled(a.key)).map((a) => a.key);
   menu.base.forEach((r) => {
@@ -173,16 +173,19 @@ function swiftMenu(copy, actions) {
   if (baseKeys.indexOf(menu.babyTail) < 0) throw new Error('menu.babyTail must be one of the base keys');
   baseKeys.concat(baby).forEach((k) => {
     if (!titled(k)) throw new Error('the menu key ' + k + ' has no iOS shortcut.' + k + ' title');
-    if (!/^[a-z0-9]+(\.[a-z0-9]+)*$/.test(symbols[k] || '')) throw new Error('the menu key ' + k + ' has no SF Symbol in menu.symbols');
+    if ((symbols[k] === undefined) === (images[k] === undefined)) throw new Error('the menu key ' + k + ' needs exactly one icon, in menu.symbols or menu.images');
+    if (symbols[k] !== undefined && !/^[a-z0-9]+(\.[a-z0-9]+)*$/.test(symbols[k])) throw new Error('the menu key ' + k + ' has no SF Symbol in menu.symbols');
+    if (images[k] !== undefined && !/^Cubby[A-Z][A-Za-z]*$/.test(images[k])) throw new Error('the menu key ' + k + ' has no catalog image name in menu.images');
   });
   return 'enum WMenu {\n'
     + '    /// The items set at every launch, signed in or not, in menu order, each with the go= value it opens.\n'
     + '    static let base: [(key: String, go: String)] = [' + menu.base.map((r) => '(' + escSource(r.key) + ', ' + escSource(r.go) + ')').join(', ') + ']\n'
     + '    /// The base item that follows the baby items.\n'
     + '    static let babyTail = ' + escSource(menu.babyTail) + '\n'
-    + '    /// The SF Symbol drawn beside a key\'s item, or nil for a key with none.\n'
-    + '    static func symbol(_ key: String) -> String? {\n        switch key {\n'
-    + Object.keys(symbols).sort().map((k) => '        case ' + escSource(k) + ': return ' + escSource(symbols[k]) + '\n').join('')
+    + '    /// The icon drawn beside a key\'s item (an SF Symbol, or a template image in the app\'s asset catalog), or nil.\n'
+    + '    static func icon(_ key: String) -> ShortcutIcon? {\n        switch key {\n'
+    + Object.keys(symbols).concat(Object.keys(images)).sort().map((k) => '        case ' + escSource(k) + ': return '
+      + (symbols[k] !== undefined ? '.symbol(' + escSource(symbols[k]) + ')' : '.image(' + escSource(images[k]) + ')') + '\n').join('')
     + '        default: return nil\n        }\n    }\n}\n\n';
 }
 
