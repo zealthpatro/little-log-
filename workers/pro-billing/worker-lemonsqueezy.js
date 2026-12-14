@@ -6,13 +6,18 @@
    canceled) is normalized to MATCH the existing client, so app-side isPro() needs ZERO changes —
    only PRO_CFG.checkoutUrl/portalUrl point here.
 
-     POST /checkout  {hid, email?, plan?}  -> Lemon Squeezy hosted-checkout URL (variant carries the 7-day trial)
+     POST /checkout  {hid, idToken, plan}  -> Lemon Squeezy hosted-checkout URL (variant carries the 7-day trial)
      POST /webhook   (X-Signature)         -> updates households/{hid}.pro in Firestore
-     POST /portal    {subId}               -> fresh Lemon Squeezy customer-portal URL
+     POST /portal    {hid, idToken}        -> fresh Lemon Squeezy customer-portal URL for that household
+   /checkout and /portal answer only an owner of the household, signed in (guard.js). The subscription
+   is read from households/{hid}.pro, never taken from the request, and the portal URL is fetched fresh
+   each time rather than stored where every member can read it.
 
    Secrets (wrangler secret put ...): LEMONSQUEEZY_API_KEY, LS_WEBHOOK_SECRET, FIREBASE_SA_KEY (one-line JSON).
    Vars (wrangler.toml): ALLOWED_ORIGINS, LS_STORE_ID, LS_VARIANT_MONTHLY, LS_VARIANT_ANNUAL.
    ⚠ Verify in Lemon Squeezy TEST MODE (test store) before flipping to live keys. */
+
+import { ownerOf, googleToken, householdUrl } from './guard.js';
 
 const LS_API = 'https://api.lemonsqueezy.com/v1';
 const LS_HEADERS = (env) => ({
@@ -62,8 +67,10 @@ function okOrigin(origin, env) {
 async function checkout(request, env, cors) {
   const origin = request.headers.get('Origin') || '';
   if (!okOrigin(origin, env)) return json({ error: 'origin' }, cors, 403);
-  const { hid, email, plan } = await request.json();
-  if (!hid || !/^[A-Za-z0-9_-]{4,80}$/.test(hid)) return json({ error: 'bad hid' }, cors, 400);
+  const body = await request.json().catch(() => ({}));
+  const who = await ownerOf(body, env);
+  if (!who.ok) return json({ error: who.error }, cors, who.status);
+  const plan = body.plan;
   const variantId = plan === 'monthly' ? env.LS_VARIANT_MONTHLY : env.LS_VARIANT_ANNUAL;
 
   const r = await fetch(LS_API + '/checkouts', {
@@ -74,7 +81,7 @@ async function checkout(request, env, cors) {
         type: 'checkouts',
         attributes: {
           // `custom` is echoed back in the webhook (meta.custom_data) so we can map to the household.
-          checkout_data: { email: email || undefined, custom: { hid } },
+          checkout_data: { email: who.email || undefined, custom: { hid: who.hid } },
           product_options: { redirect_url: origin + '/app/?pro=success' },
           checkout_options: { embed: false }
         },
@@ -93,8 +100,10 @@ async function checkout(request, env, cors) {
 async function portal(request, env, cors) {
   const origin = request.headers.get('Origin') || '';
   if (!okOrigin(origin, env)) return json({ error: 'origin' }, cors, 403);
-  const { subId } = await request.json();
-  if (!subId || !/^\d{1,20}$/.test(String(subId))) return json({ error: 'bad subId' }, cors, 400);
+  const who = await ownerOf(await request.json().catch(() => ({})), env);
+  if (!who.ok) return json({ error: who.error }, cors, who.status);
+  const subId = who.pro.subId;
+  if (!subId || !/^\d{1,20}$/.test(subId)) return json({ error: 'no plan' }, cors, 404);
   const r = await fetch(LS_API + '/subscriptions/' + subId, { headers: LS_HEADERS(env) });
   const d = await r.json();
   if (!r.ok) throw new Error('ls portal: ' + JSON.stringify(d).slice(0, 300));
@@ -128,10 +137,9 @@ async function setPro(env, hid, attrs, subId) {
   const active = ['trialing', 'active', 'past_due'].includes(status);
   const endIso = attrs.renews_at || attrs.ends_at || attrs.trial_ends_at || null;
   const until = endIso ? Date.parse(endIso) || 0 : 0; // ms
-  const portalUrl = (attrs.urls && attrs.urls.customer_portal) || '';
   const sa = JSON.parse(env.FIREBASE_SA_KEY);
   const token = await googleToken(sa);
-  const doc = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/households/${encodeURIComponent(hid)}?updateMask.fieldPaths=pro`;
+  const doc = householdUrl(sa, hid) + '?updateMask.fieldPaths=pro';
   const r = await fetch(doc, {
     method: 'PATCH',
     headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -143,7 +151,6 @@ async function setPro(env, hid, attrs, subId) {
         until: { integerValue: String(until) },
         customer: { stringValue: String(attrs.customer_id || '') },
         subId: { stringValue: String(subId || '') },
-        portalUrl: { stringValue: portalUrl },
         updatedAt: { integerValue: String(Date.now()) }
       } } } }
     })
@@ -161,30 +168,4 @@ async function verifyLemonSig(payload, header, secret) {
   let diff = 0;
   for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ header.charCodeAt(i);
   return diff === 0;
-}
-
-/* ---------- Google service-account token (RS256 JWT -> access token) — identical to worker.js ---------- */
-async function googleToken(sa) {
-  const iat = Math.floor(Date.now() / 1000);
-  const enc = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  const header = enc(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claims = enc(JSON.stringify({
-    iss: sa.client_email,
-    scope: 'https://www.googleapis.com/auth/datastore',
-    aud: 'https://oauth2.googleapis.com/token',
-    iat, exp: iat + 3600
-  }));
-  const pem = sa.private_key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
-  const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
-  const key = await crypto.subtle.importKey('pkcs8', der.buffer, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(header + '.' + claims));
-  const jwt = header + '.' + claims + '.' + btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  const r = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + jwt
-  });
-  const d = await r.json();
-  if (!d.access_token) throw new Error('google token: ' + JSON.stringify(d));
-  return d.access_token;
 }

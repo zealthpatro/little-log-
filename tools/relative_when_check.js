@@ -66,12 +66,21 @@ const seed = (over) => Object.assign({
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
 
+  /* Boot is over when the splash and boot's cover have both left (?e2e=1 takes the splash out the moment the
+     first screen paints). A fixed sleep after networkidle2 was a guess: on a loaded CI runner (6 Dec 2026)
+     the splash was still up when section 13 asked what sits at the top of the card, and the answer was the
+     splash, not the band, against a picker that was fine. A boot that never ends now fails here, by name. */
+  const up = async (pg) => {
+    try { await pg.waitForFunction(() => !document.getElementById('cubbySplash') && !document.getElementById('llAuthOv'), { timeout: 30000 }); }
+    catch (e) { throw new Error('the app did not finish booting in 30 s (the splash or boot\'s cover is still up)'); }
+  };
   const load = async (s) => {
     await page.evaluate((x) => {
       localStorage.setItem('little-log-v1', JSON.stringify(x));
       Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-theme') === 0) localStorage.removeItem(k); });
     }, s);
     await page.reload({ waitUntil: 'networkidle2' });
+    await up(page);
     await sleep(1400);
   };
 
@@ -625,7 +634,7 @@ const seed = (over) => Object.assign({
     await p2.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
     await p2.evaluate((x) => localStorage.setItem('little-log-v1', JSON.stringify(x)),
       seed({ babies: [{ id: 'b1', name: 'Robin', birth: TARGET - 90 * DAY, sex: 'F', routines: [], doctors: [], allergies: [] }] }));
-    await p2.reload({ waitUntil: 'networkidle2' }); await sleep(1400);
+    await p2.reload({ waitUntil: 'networkidle2' }); await up(p2); await sleep(1400);
 
     const where = await p2.evaluate(() => {
       const d = new Date();
