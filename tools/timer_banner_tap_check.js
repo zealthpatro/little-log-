@@ -144,7 +144,7 @@ const feedSeed = (mins, over) => seed(Object.assign({ timers: { b1: { feed: { st
       // Reading it through the bare identifier is the difference between measuring the real
       // pre-fill and quietly measuring nothing.
       endVal: (typeof logTimes !== 'undefined' && logTimes) ? logTimes.end : null, pageNow: now(),
-      btns: [...s.querySelectorAll('button')].map((b) => ({ t: b.textContent.trim(), on: b.getAttribute('onclick') || '' })).filter((b) => b.t !== '×' && b.t !== '‹' && b.t !== 'i'),
+      btns: [...s.querySelectorAll('button')].map((b) => ({ t: b.textContent.trim(), on: b.getAttribute('onclick') || '', act: b.getAttribute('data-act') || '', args: b.getAttribute('data-args') || '' })).filter((b) => b.t !== '×' && b.t !== '‹' && b.t !== 'i'),
     };
   });
   const tapBanner = (i) => page.evaluate((n) => { document.querySelectorAll('#scroll .active-banner .info')[n].click(); }, i || 0);
@@ -258,6 +258,7 @@ const feedSeed = (mins, over) => seed(Object.assign({ timers: { b1: { feed: { st
     ok('Stop at a different time', labels.indexOf('Stop at a different time') !== -1, labels);
     ok('Forget this timer', labels.indexOf('Forget this timer') !== -1, labels);
     ok('exactly three actions under the start row, no fourth invented door', s.btns.length === 3, labels);
+    ok('wired to the sleep functions, each with this baby', s.btns.map((x) => x.act).join('|') === 'stopSleepNow|openSleepCorrect|discardRunningNap' && s.btns.every((x) => x.on === '') && s.btns[0].args === '["b1"]' && s.btns[1].args === '["b1",1]' && s.btns[2].args === '["b1"]', s.btns);
     ok('and the sheet says what forgetting costs', /removes the timer and logs nothing/i.test(s.sub) || await page.evaluate(() => /removes the timer and logs nothing/i.test(document.getElementById('sheet').innerText)), s);
     /* A minute of slack on every elapsed string in this file. The clock is shifted, not frozen, so
        real seconds keep passing while the gate runs and fmtDur rounds to whole minutes: pinning
@@ -506,7 +507,8 @@ const feedSeed = (mins, over) => seed(Object.assign({ timers: { b1: { feed: { st
     let s = await sheet();
     ok('it opens the nursing timer', s.show === true && s.h2 === 'Nursing timer', s);
     ok('with the same three doors', s.btns.length === 3 && s.btns.map((x) => x.t).join('|') === 'Stop now|Stop at a different time|Forget this timer', s.btns);
-    ok('wired to the feed functions, not the sleep ones', /stopFeed/.test(s.btns[0].on) && /openFeedCorrect/.test(s.btns[1].on) && /discardRunningFeed/.test(s.btns[2].on), s.btns);
+    ok('wired to the feed functions, not the sleep ones', s.btns.map((x) => x.act).join('|') === 'stopFeedNow|openFeedCorrect|discardRunningFeed' && s.btns.every((x) => x.on === ''), s.btns);
+    ok('each door names this baby (and the middle one says it was asked for)', s.btns[0].args === '["b1"]' && s.btns[1].args === '["b1",1]' && s.btns[2].args === '["b1"]', s.btns);
     await tapSheet('Stop at a different time'); await sleep(400);
     s = await sheet();
     ok('the feed question opens', s.show === true && s.h2 === 'When did this feed end?', s);

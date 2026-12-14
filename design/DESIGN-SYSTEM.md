@@ -130,9 +130,12 @@ sheet as a bug, because the fallback is what will ship.
 | properties referenced but declared in no stylesheet | 12 | 3 of them (`--accent`, `--accent-soft`, `--accent-tint-ink`) are legitimate: `_sheetAccent` sets them at runtime. |
 | properties referenced and declared nowhere at all | 9 | `--on-feed`, `--on-note`, `--on-diaper`, `--on-pump`, `--on-star`, `--on-preg`, `--on-danger`, `--on-med`, plus `--on-`, which is what `var(--on-${accent},…)` leaves behind when the template runs dry. |
 
-Only `--on-sleep` was ever declared. The other eight are referenced **95** times as
+Only `--on-sleep` was ever declared. The other eight are referenced **93** times as
 `var(--on-X, …)`. Every one falls through to `--on-accent`. The call sites read as tuned. They are
-inert. Either declare them or delete the escape hatch, but do not keep writing new ones.
+inert. Either declare them or delete the escape hatch, but do not keep writing new ones. (95 until
+the two keepsake buttons moved onto `uiButton` on 6 December 2026: its `tint` writes the same
+fallback from one template, so for every button it draws, declaring the inks or deleting the hatch
+is now one edit.)
 
 ### The radius scale
 
@@ -376,9 +379,9 @@ Build with the canonical name. If it does not fit, extend it here first.
 
 | Job | Canonical | Also exists, do not add to |
 |---|---|---|
-| The committing action in a sheet | `.btn-primary` | `.ll-modal-btn`, `.cu-btn` |
-| The way out, or a secondary forward action | `.btn-ghost` | `.ll-ghost` |
-| Destructive, as ink | `.btn-ghost.btn-danger` | `.btn-primary.btn-danger` (one site, terracotta ink on amber fill) |
+| The committing action in a sheet | `.btn-primary`, drawn by `uiButton` where it has moved | `.ll-modal-btn`, `.cu-btn` |
+| The way out, or a secondary forward action | `.btn-ghost`, drawn by `uiButton` where it has moved | `.ll-ghost` |
+| Destructive, as ink | `.btn-ghost.btn-danger` | `.btn-primary.btn-danger` (one site, the log's Delete entry confirm, drawn by `uiButton`) |
 | Selectable pill in a rail | `.chip` | `.tgt`, `.aud`, `.rel-chip`, `.cu-chip` |
 | Two-up choice card in a sheet | `.opt` | |
 | Quick-log tap tile | `.action` | |
@@ -410,12 +413,14 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **174**, `.btn-primary` **150**,
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **159**, `.btn-primary` **141**,
 `.chip` **66**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
 2026; the component's own template is one of the 41; one primary is the ask card's button, which the server card
 and the install card share since 6 December 2026; `.chip` was 75 until the Health log sheets' rails moved onto
-`chipRow` on 6 December 2026, and this count takes `.chip-row` with it). The app's most-used button is the one with no visual chrome, and
-it outnumbers the primary 1.16 to 1. That is not automatically wrong, but only 23 of those ghosts are
+`chipRow` on 6 December 2026, and this count takes `.chip-row` with it; the buttons were 190 and 149 until the
+log's timer, edit, delete and restore buttons moved onto `uiButton` on 6 December 2026, whose own template is one
+of each). The app's most-used button is the one with no visual chrome, and
+it outnumbers the primary 1.13 to 1. That is not automatically wrong, but only 21 of the hand-written ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
 
@@ -445,8 +450,8 @@ moves those selectors to the action name in the same commit, or the gate goes bl
 And a migration that changes nothing a parent sees is recorded in `design/COMPONENT-LOG.md` as shipped
 without a widget stage; anything new a parent would see is rendered and approved first.
 
-**Built so far (6 December 2026): the alert pill, the set-item row, the ask card, the chip row and the segmented control.** `alertPill(props)`,
-`setItem(props)`, `askCard(props)`, `chipRow(chips, {wrap})`, `segRow(options, {full, cls, id, label})` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
+**Built so far (6 December 2026): the alert pill, the set-item row, the ask card, the chip row, the segmented control and the primary and ghost buttons.** `alertPill(props)`,
+`setItem(props)`, `askCard(props)`, `chipRow(chips, {wrap})`, `segRow(options, {full, cls, id, label})`, `uiButton(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
 `uiTxt` (escaping), `uiTok` (colour tokens), `uiAct` (an action and its arguments) and `uiIco` (the icon
 box). Every alert pill is drawn by `alertPill`; every row the Settings and Data sheets write themselves
 by `setItem` (the two rows the teaching and guide modules add to Settings are still theirs). Copy that
@@ -482,6 +487,16 @@ button of every strip with a finger at 320px, and after each tap the strip shows
 marks exactly what the state says. Gentle reminders' On asks the phone for permission, so that one call is
 recorded rather than made. A form whose strip only sets a field (the sex control, nausea's Yes and No) is
 never redrawn under her, and the sex control refuses a value outside its three.
+`uiButton` draws the primary and ghost buttons, starting where a tap matters most: the log's own
+buttons. The sleep-overrun line on Home, the timer sheet, the feed-running sheet, both "when did it end"
+sheets, the edit sheet, the delete confirm, the three Restore buttons in recently deleted, and the two
+keepsake sheets, 27 call sites. A caption or a relation's name, which a member of the circle writes, now
+reaches its handler as a value instead of inside a handler string. Its looks are named, never raw CSS:
+`tint` (one button in a colour token), `danger`, `quiet`, `mt` (8 or 10), `line` (the smaller primary in a
+Home line) and `inline` (the small ghost at a row's edge). The other hand-written buttons move a screen at
+a time. `tools/btn_check.js` holds it, with exact ratchets on the hand-written `.btn-primary` and
+`.btn-ghost` left, and a table written in the gate of every call's label and the action it sends.
+`btn-taps` taps every one of the 27 with a finger at 320px, each as a round trip through the saved state.
 
 ---
 

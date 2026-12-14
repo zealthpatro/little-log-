@@ -666,10 +666,21 @@ async function named(browser) {
         if (els[0]) els[0].click();
       });
       await check('relAt', async () => {
-        const realMake = window.makeMomentFromPhoto; window.makeMomentFromPhoto = function () {};
-        openRelView('jr1');
-        const btn = document.querySelector('#sheet [onclick*="makeMomentFromPhoto"]'); out.relButton = !!btn;
-        if (btn) { const x = window.__sandboxRun(btn.getAttribute('onclick')); x.hits.forEach((k) => window.__pwnHits.push(k)); if (x.syntax) window.__pwnHits.push('syntax:' + x.syntax); btn.click(); }
+        // The keepsake button is a data-act button now: its caption and date travel in data-args and reach
+        // makeMomentFromPhoto through the registry. So the proof is the call itself, recorded, not a handler string.
+        const realMake = window.makeMomentFromPhoto; const made = []; window.makeMomentFromPhoto = function () { made.push(Array.from(arguments)); };
+        const HL = 'Nana\'s "x" <b>&amp;</b>\\\');__pwn(\'relLabel\');//';
+        out.relExpected = HL;
+        journeyRel('b1').push({ id: 'jr2', relation: 'nana', label: HL, photoId: 'ph1', at: Q('relAt') });
+        const seen = [];
+        ['jr1', 'jr2'].forEach((id) => {
+          openRelView(id);
+          const btn = document.querySelector('#sheet [data-act="makeKeepsake"]');
+          if (btn) { seen.push({ inline: btn.getAttributeNames().filter((n) => /^on/i.test(n)).length, args: btn.getAttribute('data-args') }); btn.click(); }
+        });
+        out.relButton = seen.length === 2 && seen.every((x) => x.inline === 0);
+        out.relMade = made.map((a) => ({ n: a.length, photo: typeof a[0], caption: a[1], at: a[2] }));
+        out.relArgs = seen.map((x) => x.args);
         window.makeMomentFromPhoto = realMake;
       });
       await check('allergies', async () => {
@@ -696,6 +707,12 @@ async function named(browser) {
     const why = (x) => JSON.stringify(x).slice(0, 600);
     ok(mode + ': a birth place of 1);__pwn(\'place\');// stays data in all ' + r.placeHandlers + ' birth-poster handlers', clean(r.place) && r.placeHandlers >= 8, why(r.place));
     ok(mode + ': a relationship capture\'s `at` of 1);__pwn(...);// stays data in the Together "Make a keepsake" button', clean(r.relAt) && r.relButton, why(r.relAt));
+    ok(mode + ': the Together keepsake button carries no inline handler, and both buttons were found and tapped', r.relButton === true, JSON.stringify(r.relArgs));
+    // The tap reaches makeMomentFromPhoto with the caption byte for byte (a label full of quotes, a backslash, markup
+    // and a code tail) and the hostile date as null, never as code or as the text itself.
+    ok(mode + ': tapping them calls makeMomentFromPhoto twice, once per button', Array.isArray(r.relMade) && r.relMade.length === 2, JSON.stringify(r.relMade));
+    ok(mode + ': a plain label reaches it as "With Nana", and the hostile date as null', !!r.relMade && !!r.relMade[0] && r.relMade[0].caption === 'With Nana' && r.relMade[0].at === null && r.relMade[0].photo === 'string' && r.relMade[0].n === 3, JSON.stringify(r.relMade));
+    ok(mode + ': a hostile label reaches it byte for byte, and its date as null', !!r.relMade && !!r.relMade[1] && typeof r.relExpected === 'string' && r.relExpected.length > 20 && r.relMade[1].caption === 'With ' + r.relExpected && r.relMade[1].at === null, JSON.stringify(r.relMade) + ' expected ' + JSON.stringify(r.relExpected));
     ok(mode + ': allergies stay text on Health, on the solids sheet and in Food and allergies', clean(r.allergies), why(r.allergies));
     ok(mode + ': and the hostile allergy IS on screen, as text', r.allergies && r.allergies.text.some((t) => /^PWN-allergy-$/i.test(t)), why(r.allergies));
     ok(mode + ': growthSource spelt in entities (it survives toUpperCase) and hcUnit/wUnit/hUnit stay off the Stats screen\'s markup', clean(r.stats), why(r.stats));

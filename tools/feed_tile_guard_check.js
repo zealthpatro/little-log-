@@ -174,10 +174,10 @@ const seed = (over) => Object.assign({
       const s = document.getElementById('sheet');
       const txt = (s.innerText || '').replace(/\s+/g, ' ');
       const primary = s.querySelector('.btn-primary');
-      const ghost = [...s.querySelectorAll('.btn-ghost')].map((b) => ({ t: b.textContent.trim(), on: b.getAttribute('onclick') }));
+      const ghost = [...s.querySelectorAll('.btn-ghost')].map((b) => ({ t: b.textContent.trim(), on: b.getAttribute('onclick') || b.getAttribute('data-act') }));
       // Read the two clock strings out of the app's own formatter so the assertion below compares
       // like with like instead of hard-coding a format this file does not own.
-      return { txt, primaryText: primary ? primary.textContent.trim() : null, primaryOn: primary ? primary.getAttribute('onclick') : null, ghost,
+      return { txt, primaryText: primary ? primary.textContent.trim() : null, primaryOn: primary ? (primary.getAttribute('onclick') || primary.getAttribute('data-act')) : null, primaryArgs: primary ? primary.getAttribute('data-args') : null, ghost,
         startClock: fmtClock(state.timers.b1.feed.start), nowClock: fmtClock(now()) };
     });
     ok('it names which side is running', /left side/i.test(r.txt), r.txt.slice(0, 160));
@@ -187,11 +187,13 @@ const seed = (over) => Object.assign({
     ok('and the clock time nursing began, not the time she tapped',
       r.startClock !== r.nowClock && r.txt.indexOf(r.startClock) >= 0 && r.txt.indexOf(r.nowClock) < 0, r);
     ok('and how long it has run', /18m/.test(r.txt), r.txt.slice(0, 160));
-    ok('the primary door is the stop', /stop/i.test(r.primaryText || '') && /stopFeed/.test(r.primaryOn || ''), r);
-    ok('the second door is the rest of the feed sheet', r.ghost.some((g) => /openFeed\(\)/.test(g.on || '')), r.ghost);
+    ok('the primary door is the stop', /stop/i.test(r.primaryText || '') && /^stopFeedNow$/.test(r.primaryOn || '') && r.primaryArgs === '["b1"]', r);
+    ok('the second door is the rest of the feed sheet', r.ghost.some((g) => g.on === 'openFeed'), r.ghost);
     // The whole design rests on this one: the second door must not stop the timer on the way past.
     // /openFeed\(\)/ alone still matched stopFeed('b1');openFeed(), which is the exact harm.
-    ok('and the second door stops nothing on its way', r.ghost.every((g) => !/stopFeed|delete .*feed/.test(g.on || '')), r.ghost);
+    // An absence needs a companion: the very pattern that clears the second door must find the first one's stop.
+    const STOPS = /stopFeed|delete .*feed/;
+    ok('and the second door stops nothing on its way', r.ghost.length > 0 && r.ghost.every((g) => !STOPS.test(g.on || '')) && STOPS.test(r.primaryOn || ''), r.ghost);
     ok('and it says plainly that the second door leaves the timer alone', /leaves the timer running/i.test(r.txt), r.txt.slice(0, 240));
   });
 
@@ -521,13 +523,13 @@ const seed = (over) => Object.assign({
       return { sub: ((s.querySelector('.sub') || {}).textContent || '').replace(/\s+/g, ' '),
         txt: ((s && s.innerText) || '').replace(/\s+/g, ' '),
         dot: !!s.querySelector('h2 .lg-i'),
-        primary: (s.querySelector('.btn-primary') || {}).getAttribute ? s.querySelector('.btn-primary').getAttribute('onclick') : '' };
+        primary: (s.querySelector('.btn-primary') || {}).getAttribute ? (s.querySelector('.btn-primary').getAttribute('data-act') || '') + ' ' + (s.querySelector('.btn-primary').getAttribute('data-args') || '') : '' };
     });
     ok('the question says whose timer it is, right at the front', /^wren's timer has been running/i.test(r.sub), r.sub.slice(0, 120));
     ok('and never Robin, who is the baby on screen', !/robin/i.test(r.txt), r.txt.slice(0, 300));
     ok('so it is not the unnamed "the timer" any more', !/^the timer/i.test(r.sub), r.sub.slice(0, 80));
     ok('the ask at the end names her too, the way sleep asks when Wren woke', /when wren finished/i.test(r.sub), r.sub.slice(0, 400));
-    ok('and Wren is who the answer is saved against', /saveFeedCorrect\('b2'\)/.test(r.primary || ''), r.primary);
+    ok('and Wren is who the answer is saved against', r.primary === 'saveFeedCorrect ["b2"]', r.primary);
     // teach-data matches this sheet by its title, so naming her in the h2 instead would have
     // stripped this from every twin household without a single test noticing.
     ok('and twins keep the "what is this?" dot on the heading', r.dot === true, r);
