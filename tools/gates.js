@@ -532,6 +532,12 @@ TREE.push(
 TREE.push(
   { name: 'secret-shape', cmd: ['node', 'tools/secret_shape_check.js', '--self-test'] },
 );
+/* Paddle billing, PR1 (core): the pure rules of workers/pro-billing/paddle-core.js, a 0.1-second suite with no
+   ports and no emulator, so it runs in the tree tier and a plain `node tools/gates.js` judges it. Its mutation
+   pass, paddle-core-mut, stays with the emulator tier's mutation passes (below). */
+TREE.push(
+  { name: 'paddle-core', cmd: ['node', 'test/paddle-core.test.js'] },
+);
 // These judge PRODUCTION, not this checkout, so a failure is a deploy problem rather than a code
 // problem. Opt-in, because they need the network and they are the founder's to act on.
 /* The real host, for the gates that must grade what is DEPLOYED rather than what is in the tree. */
@@ -735,13 +741,12 @@ EMU_GATES.push(
   { name: 'signin-delivery-workerd', self: ['node', 'test/signin-delivery-workerd.test.js'] },
 );
 /* Paddle billing, PR1 (core): the pure rules of workers/pro-billing/paddle-core.js. Known-answer signature rows,
-   the entitlement table, the policy table built for its defaults only, the projection, the environment check,
-   the permission table, the pending picker, the CSP builder and report parser, and static scans of the Paddle
-   modules. paddle-core-mut breaks temp copies of paddle-core.js and each break must turn the suite red; it reads
-   worker.js too (the network key is held equal to clientIpKey). Wired as `self:` entries in this tier, with the
-   other Paddle suites. */
+   the entitlement table, the policy table built for its defaults only, the household's state and membership, the
+   projection, the environment check, the permission table, the pending picker, the CSP builder and report parser,
+   and static scans of the Paddle modules. The suite itself is the tree gate paddle-core (above). paddle-core-mut
+   breaks temp copies of paddle-core.js and each break must turn the suite red; it reads worker.js too (the
+   network key is held equal to clientIpKey). Wired as a `self:` mutation pass in this tier. */
 EMU_GATES.push(
-  { name: 'paddle-core', self: ['node', 'test/paddle-core.test.js'] },
   { name: 'paddle-core-mut', self: ['node', 'test/paddle-core.test.js', '--self-test'], mut: mutOf('test/paddle-core.test.js', 'workers/pro-billing/', 'worker.js'), mutOnly: true },
 );
 
