@@ -37,14 +37,15 @@
   }
 
   /* The press-and-hold list (spec 6.10): QUICK_ACTIONS keys the widget places as a shortcut and the binary can draw.
-     Stage rules (the pregnancy lane, folded in): an expecting or trying household (stage 'pregnancy') gets none, never
-     "Log a feed" for a baby who is not here and nothing that names her pregnancy; no babies, none. A loss beside a
+     The list keys on the baby, never on the screen she is viewing (CEO, 14 Dec 2026). No babies, none: an expecting or
+     trying household never reads "Log a feed" for a baby who is not here, and no key names a pregnancy. A living child
+     keeps the list while she looks at her pregnancy. A loss beside a
      living child keeps that child's list (F3): nothing here reads the holding. Baby and child alike: Feed, Sleep,
      Nappy, and only keys with an approved long label (CubbySince.SHORTCUT_KEYS, generated from the shortcut.<key>
      strings: Log a feed, Log sleep, Log a nappy) that the binary can draw. Her own pick waits for the UXR study (CEO,
      29 Nov, TestFlight 49.1). At most shortcutsMax. */
   function widgetShortcuts(ctx) {
-    if (!ctx || ctx.stage === 'pregnancy') return [];
+    if (!ctx) return [];
     var babies = ctx.state && ctx.state.babies;
     if (!Array.isArray(babies) || !babies.length) return [];
     var bin = ctx.binary && Array.isArray(ctx.binary.shortcuts) ? ctx.binary.shortcuts : [];
@@ -59,8 +60,8 @@
   }
 
   /* The small widget's buttons (spec 6.1, 6.3): every QUICK_ACTIONS key placed 'small'. The widget draws only the
-     parent's picks among these, so it never offers what the app did not name. No babies, none. The buttons are the
-     active baby's: unlike the press-and-hold list they do not follow the screen she is viewing. */
+     parent's picks among these, so it never offers what the app did not name. No babies, none. Like the list above,
+     the buttons key on the baby, not the screen. */
   function widgetButtons(ctx) {
     var babies = ctx && ctx.state && ctx.state.babies;
     if (!Array.isArray(babies) || !babies.length) return [];

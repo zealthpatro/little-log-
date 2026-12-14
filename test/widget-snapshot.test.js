@@ -131,7 +131,8 @@ async function sectionA12(win, idx) {
   ok('A12 no row returns a key without an approved shortcut.<key> label (voice, measure, milestone never)', got.every((g) => !unlabelled(g).length), JSON.stringify(got));
   ok('A12 the label matcher finds an unlabelled key when one is there', same(unlabelled(['feed', 'measure', 'voice']), ['measure', 'voice']));
   ok('A12 at most shortcutsMax, and shortcutsMax is 3', win.CubbySince.RULES.shortcutsMax === 3 && got.every((g) => g.length <= 3), win.CubbySince.RULES.shortcutsMax);
-  ok('A12 pregnancy (expecting or trying): []', same(S({ stage: 'pregnancy', chosen: QD.pregnancy }), []));
+  ok('A12 pregnancy with no child (expecting or trying): []', same(S({ stage: 'pregnancy', chosen: QD.pregnancy, state: { babies: [] } }), []));
+  ok('A12 viewing her pregnancy beside a living child keeps that child\'s three (the list keys on the baby, not the view)', same(S({ stage: 'pregnancy', chosen: QD.pregnancy }), THREE), S({ stage: 'pregnancy', chosen: QD.pregnancy }));
   ok('A12 no babies: []', same(S({ state: { babies: [] } }), []) && same(S({ state: {} }), []));
   ok('A12 no binary: []', same(S({ binary: null }), []));
   /* The small widget's buttons: the snapshot names every one this household has, so the widget offers no other. */
