@@ -22011,6 +22011,7 @@ if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){
     /* A scrim, an overlay or the splash sits over the middle of the screen; the page itself is #scroll. */
     var mid=document.elementFromPoint(window.innerWidth/2, window.innerHeight/2);
     if(!mid || !mid.closest('#scroll')) return false;
+    if(document.querySelector('#scroll input[type=file]')) return false;   // a picker may be open: its picture arrives after the return
     var typed=document.querySelectorAll('#scroll textarea, #scroll input[type=text], #scroll input[type=number], #scroll input[type=email], #scroll input[type=tel], #scroll input:not([type])');
     for(var i=0;i<typed.length;i++) if(typed[i].value!==typed[i].defaultValue) return false;
     return true;

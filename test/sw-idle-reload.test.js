@@ -104,7 +104,10 @@ function unsavedRule() {
       ['another layer covers the screen', () => { const d = document.createElement('div'); d.id = 'zzOv'; d.style.cssText = 'position:fixed;inset:0;z-index:100002'; document.body.appendChild(d); }, () => document.getElementById('zzOv').remove()],
       ['a field is in use', () => { const i = document.createElement('input'); i.id = 'zzIn'; document.getElementById('scroll').appendChild(i); i.focus(); }, () => document.getElementById('zzIn').remove()],
       ['something is half typed', () => { const i = document.createElement('textarea'); i.id = 'zzTa'; i.value = 'slept at'; document.getElementById('scroll').appendChild(i); }, () => document.getElementById('zzTa').remove()],
-      ['a write is still unsent', () => { window.__unsaved = window.LL.unsaved; window.LL.unsaved = () => true; }, () => { window.LL.unsaved = window.__unsaved; }],
+      /* Photos and Memories open the camera from the page itself: coming back from it is a return to the front,
+         and it lands before the picture does. */
+      ['the page can open a photo picker', () => { const i = document.createElement('input'); i.type = 'file'; i.id = 'zzPick'; i.style.display = 'none'; document.getElementById('scroll').appendChild(i); }, () => document.getElementById('zzPick').remove()],
+      ['a write is still unsent',() => { window.__unsaved = window.LL.unsaved; window.LL.unsaved = () => true; }, () => { window.LL.unsaved = window.__unsaved; }],
       ['nobody is signed in (a sign-in may be half done)', () => { window.LL.auth = { currentUser: null }; }, () => { window.LL.auth = { currentUser: { uid: 'u1' } }; }],
       ['the family has not loaded yet', () => { window.LL.hhBooted = 0; }, () => { window.LL.hhBooted = 1; }],
     ];
