@@ -1407,10 +1407,15 @@
     } finally { relistenHold = false; }
   };
 
+  var signedInHere = false;
   function teardown() {
     premiseCover = false; relistenArmed = false;   // a sign-out from a wait's card: the next screen is hers to show
     cancelRelisten();   // nor is a re-listen of the family she left
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
+    /* T101: signed in here with no family attached yet (her new family's writes never answered): memory still holds
+       what she logged, which is kept in the record for her, never written again as nobody's. */
+    else if (signedInHere) { try { dropFamilyFromMemory(); } catch (e) {} }
+    signedInHere = false;
     // The widget's flags (plan 1 Task 8): no household is booted or live until the next one boots.
     window.LL.hhBooted = 0; window.LL.hhUid = null; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
     syncUid = null;
@@ -1693,9 +1698,10 @@
       photos: s.photos || []
     };
   }
-  async function buildMigrationPayload() {
+  async function buildMigrationPayload(uid) {
     var app = { babies: [], settings: sharedSettings(), milestones: [], meds: [], vaccines: {}, illnesses: [], photos: [] };
     var events = [], photos = {};
+    if (!recordIsFor(uid)) return { app: app, events: events, photos: photos }; // another account's copy: nothing of it (T101)
     try {
       var raw = localStorage.getItem(LOCAL_RECORD);
       if (raw) {
@@ -1727,6 +1733,73 @@
   var LOCAL_RECORD = 'little-log-v1', LOCAL_PHOTOS = 'little-log-photos-v1';
   var RECORD_PARTS = ['settings', 'milestones', 'meds', 'vaccines', 'illnesses', 'photos'];
   function emptyish(v) { return v == null || v === '' || (typeof v === 'object' && !Object.keys(v).length); }
+  /* T101. Whose the record is, written down when it is written or given, never guessed later. Letting a copy go
+     needs the server to answer (the acknowledged writes of a new family, or a read of hers), and an answer can
+     never come: the Firestore client asserted and died once in CI, the copy stayed, and the next account's new
+     family was given the first person's baby and entries. So cubby-record-owner says whose it is:
+       ''     logged while nobody was signed in (every signed-out save says so): the first new family may take it
+       <uid>  hers: given to her new family, or she was placed in a family here: only her new family may take it
+       '!'    no say (an older build wrote it) on a phone someone has signed in on: no new family takes it
+     Nothing is wiped. A signed-out save writes the whole record from memory, so a copy held for someone is set
+     aside under little-log-held:<owner> first, and stays on the phone; deleting her account takes hers.
+     A part no family takes stays on the phone too. */
+  var RECORD_OWNER = 'cubby-record-owner', RECORD_ASIDE = 'little-log-held:';
+  var UI_SETTINGS = ['unit', 'wUnit', 'hUnit', 'hcUnit', 'tempUnit', 'theme', 'seen', 'push'];
+  function readRecordPart(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return undefined; } }
+  // Anyone's data in the record: entries, babies, their parts, photo bytes, or a setting a family would take.
+  function recordData(s, p) {
+    if (s === undefined || p === undefined) return true;   // cannot be read: may hold anyone's
+    if (p && typeof p === 'object' && Object.keys(p).length) return true;
+    if (!s || typeof s !== 'object') return false;
+    if (['events', 'babies'].concat(RECORD_PARTS).some(function (k) { return k !== 'settings' && !emptyish(s[k]); })) return true;
+    var st = (s.settings && typeof s.settings === 'object') ? s.settings : {};
+    return Object.keys(st).some(function (k) { return UI_SETTINGS.indexOf(k) < 0 && !emptyish(st[k]); });
+  }
+  function recordHasData() { return recordData(readRecordPart(LOCAL_RECORD), readRecordPart(LOCAL_PHOTOS)); }
+  function recordOwner() { try { return localStorage.getItem(RECORD_OWNER); } catch (e) { return '!'; } }
+  /* Once per page, before anyone signs in on it: a record an older build left gets its say. One new family still
+     being finished here (cubby-pending, kind born) says whose it is: the record was given to her. */
+  function settleRecordOwner() {
+    try {
+      if (!recordHasData()) { localStorage.removeItem(RECORD_OWNER); return; }
+      if (localStorage.getItem(RECORD_OWNER) !== null) return;
+      var born = Object.keys(localStorage).filter(function (k) {
+        if (k.indexOf('cubby-pending:') !== 0) return false;
+        try { return (JSON.parse(localStorage.getItem(k)) || {}).kind === 'born'; } catch (e) { return false; }
+      });
+      localStorage.setItem(RECORD_OWNER, born.length === 1 ? born[0].slice('cubby-pending:'.length) : (localStorage.getItem('cubby-member') === '1' ? '!' : ''));
+    } catch (e) {}
+  }
+  // Her new family is about to be given the record: it becomes hers, read back, before anything is written.
+  function takeRecordFor(uid) {
+    try {
+      var o = localStorage.getItem(RECORD_OWNER);
+      if (o === uid) return true;
+      if (o !== '') return false;
+      localStorage.setItem(RECORD_OWNER, uid);
+      return localStorage.getItem(RECORD_OWNER) === uid;
+    } catch (e) { return false; }
+  }
+  function recordIsFor(uid) { return !!uid && recordOwner() === uid; }
+  /* A save with no family attached is about to overwrite the record with memory: a copy held for someone moves
+     aside first, under one key per owner (a copy already kept there word for word is not kept twice). 'moved',
+     true when there was none, false when it could not be kept: then nothing is saved and nothing half-kept stays. */
+  function setAsideHeldRecord() {
+    var o = recordOwner();
+    if (o === null || o === '' || !recordHasData()) return true;
+    var made = [];
+    try {
+      var raw = localStorage.getItem(LOCAL_RECORD), praw = localStorage.getItem(LOCAL_PHOTOS), tag = RECORD_ASIDE + o;
+      var have = localStorage.getItem(tag);
+      if (have !== null && have !== (raw || '')) tag = tag + ':' + Date.now();
+      if (raw && localStorage.getItem(tag) !== raw) { localStorage.setItem(tag, raw); made.push(tag); }
+      if (praw) { localStorage.setItem(tag + ':photos', praw); made.push(tag + ':photos'); localStorage.removeItem(LOCAL_PHOTOS); }
+      return 'moved';
+    } catch (e) {
+      made.forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
+      console.warn('keeping a held copy', e && e.name); return false;
+    }
+  }
   function letGoOfRecord(held) {
     try {
       var raw = localStorage.getItem(LOCAL_RECORD), s = raw ? JSON.parse(raw) : null;
@@ -1825,17 +1898,17 @@
     if (p.kind !== 'born') { clearPending(user.uid, p.hid); return; }
     if (p.hid === curHid) { settleBorn(user, p, curHid); return; }
     // A new family that is not the one she has now: let go of what reached it, keep the rest, and the marker goes.
-    letGoOfLanded(p.hid, heldOf(p.held || {})).then(function () { clearPending(user.uid, p.hid); },
+    letGoOfLanded(p.hid, heldOf(p.held || {}), user.uid).then(function () { clearPending(user.uid, p.hid); },
       function (e) { console.warn('settling a new family', e && e.code); });
   }
   // Lets go of each held part of the record that a read from the server finds in that family. Offline it throws.
-  function letGoOfLanded(hid, held) {
+  function letGoOfLanded(hid, held, uid) {
     var ref = db.collection('households').doc(hid);
     var there = function (r) {
       return r.get({ source: 'server' }).then(function (d) { return d.exists; },
         function (e) { if (e && e.code === 'permission-denied') return false; throw e; });
     };
-    return buildMigrationPayload().then(function (m) {
+    return buildMigrationPayload(uid).then(function (m) {
       var jobs = [there(ref).then(function (y) { if (y) letGoOfRecord(heldOf({ babies: held.babies, blob: held.blob })); })];
       m.events.forEach(function (ev) { var id = ev && String(ev.id); if (id && held.events[id]) jobs.push(there(ref.collection('events').doc(id)).then(function (y) { if (y) letGoOfRecord(heldOne('events', id)); })); });
       Object.keys(m.photos).forEach(function (pid) { if (held.photos[pid]) jobs.push(there(ref.collection('photos').doc(pid)).then(function (y) { if (y) letGoOfRecord(heldOne('photos', pid)); })); });
@@ -1849,7 +1922,7 @@
     // Her pointer is here, and it landed in one batch with the household: so did the record's blob and babies.
     letGoOfRecord(heldOf({ babies: held.babies, blob: held.blob }));
     if (tries > SETTLE_TRIES) {
-      letGoOfLanded(hid, held).then(function () { clearPending(user.uid, hid); },
+      letGoOfLanded(hid, held, user.uid).then(function () { clearPending(user.uid, hid); },
         function (e) { console.warn('finishing a new family', e && e.code); });
       return;
     }
@@ -1862,12 +1935,12 @@
           console.warn('finishing a new family', e && e.code); return false;   // try again next time
         });
     };
-    buildMigrationPayload().then(function (m) {
+    buildMigrationPayload(user.uid).then(function (m) {
       var jobs = [];
       m.events.forEach(function (ev) { var id = ev && String(ev.id); if (id && held.events[id]) jobs.push(createOnly(ref.collection('events').doc(id), migratedEvent(ev, user.uid), 'events', id)); });
       Object.keys(m.photos).forEach(function (pid) { if (held.photos[pid]) jobs.push(createOnly(ref.collection('photos').doc(pid), { data: m.photos[pid], authorId: user.uid }, 'photos', pid)); });
       return Promise.all(jobs);
-    }).then(function (rs) { if (rs.every(Boolean)) clearPending(user.uid, hid); })
+    }).then(function (rs) { if (rs.every(Boolean) && recordIsFor(user.uid)) clearPending(user.uid, hid); })   // not hers: nothing was sent, so nothing is finished (T101)
       .catch(function (e) { console.warn('finishing a new family', e && e.code); });
   }
   // What a brand-new family was just given (resolveHousehold): every write of it acknowledged by the server.
@@ -2134,7 +2207,8 @@
 
     // Otherwise create a fresh household (this user is the owner) and migrate any local data.
     var newRef = db.collection('households').doc();
-    var m = await buildMigrationPayload();
+    takeRecordFor(user.uid);   // T101: hers before anything is written, or it is not given at all
+    var m = await buildMigrationPayload(user.uid);
     var userDoc = { householdId: newRef.id, name: user.displayName || '', email: user.email || '' };
     // Referral attribution: brand-new family + a remembered ?ref= code -> record who referred them.
     // (Invited caregivers above join an existing household; that's the care-circle loop, not a referral.)
@@ -3167,6 +3241,7 @@
        the session, and the relaunch gave her a Cubby of her own. */
     var userRef = db.collection('users').doc(user.uid);
     var pointer = { householdId: link.householdId, name: user.displayName || '', email: user.email || '' };
+    takeRecordFor(user.uid);   // T101: a join copies none of the record, so what this phone logged signed out is hers
     setPending(user.uid, { kind: 'join', hid: link.householdId });
     try { return await claimInviteJoin(link, user, linkRef, hh, upd, userRef, pointer); }
     finally { clearPending(user.uid, link.householdId); }   // only once the server has answered: offline it waits, and so does the marker
@@ -3217,6 +3292,7 @@
     // Her pointer to the family rides in the join's own write (T92), as in claimInviteLink.
     var userRef = db.collection('users').doc(user.uid);
     var pointer = Object.assign({ householdId: inv.householdId }, pointerExtra || {});
+    takeRecordFor(user.uid);   // T101: as claimInviteLink
     setPending(user.uid, { kind: 'join', hid: inv.householdId });
     try { await joinByEmailBatch(user, inv, email, userRef, pointer); }
     finally { clearPending(user.uid, inv.householdId); }
@@ -4655,7 +4731,20 @@
   // it is the same blob buildMigrationPayload reads at first sign-in. Once hhRef is set the cloud
   // is the record and nothing is written locally, exactly as before.
   persist = async function () {
-    if (!hhRef) { try { await Store.save(state); } catch (e) {} }
+    if (!hhRef) {
+      try {
+        /* T101: a held copy is never overwritten, and what memory writes is nobody's yet. Memory holds nothing of
+           a family here (it is emptied at every sign-out), so a save signed in before her family attaches is
+           what this page logged signed out, or nothing. */
+        var signedOut = !(auth && auth.currentUser), kept = setAsideHeldRecord();
+        if (kept) {
+          await Store.save(state);
+          // Only once the record holds what memory wrote: a save that failed (a full phone) leaves it as it was.
+          var wrote = localStorage.getItem(LOCAL_RECORD) === JSON.stringify(state);
+          if (wrote && (kept === 'moved' || (signedOut && !(auth && auth.currentUser)))) localStorage.setItem(RECORD_OWNER, '');
+        }
+      } catch (e) {}
+    }
     scheduledPush();
     try { if (window.exportWidgetSnapshot) window.exportWidgetSnapshot(); } catch (e) {}   // the widget follows every save
   };
@@ -5084,7 +5173,11 @@
 
       // 4. Local traces.
       try {
-        ['little-log-v1', 'little-log-photos-v1', 'cubby-member', 'cubby-acq', 'cubby-ref',
+        // T101: this phone's record goes only if it is hers or nobody's; a copy held for someone else stays.
+        var ro = recordOwner();
+        if (ro === null || ro === '' || ro === u.uid) ['little-log-v1', 'little-log-photos-v1', 'cubby-record-owner'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
+        Object.keys(localStorage).forEach(function (k) { if (k === RECORD_ASIDE + u.uid || k.indexOf(RECORD_ASIDE + u.uid + ':') === 0) { try { localStorage.removeItem(k); } catch (e2) {} } });
+        ['cubby-member', 'cubby-acq', 'cubby-ref',
          'cubby-country', 'cubby-email-signin', 'cubby-pro-waitlist', 'cubby-pro-dev']
           .forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
       } catch (e) {}
@@ -6378,6 +6471,7 @@
     } catch (e) { console.error('e2e boot failed', e); }
     return;
   }
+  settleRecordOwner();   // T101: before anyone signs in on this page (and before cubby-member is set below)
   auth.onAuthStateChanged(async function (user) {
     // syncUid: someone was signed in on this page (a cold start with nobody signed in has nothing to release).
     /* Signed out by anything but LL.signOut (a refused token, an account disabled or deleted elsewhere, another
@@ -6395,6 +6489,7 @@
        (app/index.html widgetFamilyNotOf). */
     if ((syncUid && syncUid !== user.uid) || (typeof window.widgetFamilyNotOf === 'function' && window.widgetFamilyNotOf(user.uid))) { try { if (typeof window.widgetWipe === 'function') window.widgetWipe('switch'); } catch (e) {} }
     signInNote = '';   // said what was left to do; she has signed in to do it
+    signedInHere = true;   // T101: teardown empties memory after this, family attached or not
     try { localStorage.setItem('cubby-member', '1'); } catch (e) {}
     try { var _sm = sessionStorage.getItem('cubby-signin-method'); if (_sm) { sessionStorage.removeItem('cubby-signin-method'); signinTrack(_sm, 'signed_in', 'succeeded'); } } catch (e) {}
     try {
@@ -6407,6 +6502,7 @@
       // already owns the screen. Starting a sync against a null household would throw over the top
       // of a message they need to read.
       if (!hid) return;
+      takeRecordFor(user.uid);   // T101: placed in a family, so what this phone logged signed out is hers (a join or her own family copies none of it)
       startSync(hid, user);
       // A push token can arrive before auth restores (APNs/FCM can beat the IndexedDB restore), and
       // storePushToken parks it rather than writing to the 'local' sentinel uid. Flush it now that

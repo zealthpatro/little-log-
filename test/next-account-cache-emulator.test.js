@@ -20,7 +20,21 @@
  *   O  the copy an OLDER build left (it migrated and kept the record): the next time its owner opens this
  *      build signed in, what her family holds leaves the record, an entry no family holds stays, and the
  *      next account gets nothing of hers
- *   D  Mia deletes her account with an entry still unsent: no outbox of hers is left on the phone (the V outbox
+ *   O2 the same copy, and the read that would let it go never answers (the Firestore client died, T101): the
+ *      next account's family and screen get nothing of it, the copy stays on the phone, and it is let go only
+ *      once its owner's own family has confirmed it holds it
+ *   O4 the older build's copy after its owner signed out on that build: Liv, first to sign in on this build, gets none of
+ *      it, because a record with no say on a phone someone has signed in on is nobody's to take
+ *   O3 this build's own copy: Mo's new family is written but the answer for her entry never reaches the app, so it stays
+ *      on the phone; the copy was hers before anything was written, Ned's new family gets nothing of it, and a
+ *      signed-out save after it sets her copy aside instead of overwriting it
+ *   O5 as O3, but Max is signed out from elsewhere with no reload: nothing of hers stays in memory, the next signed-out
+ *      save writes none of it, and Nia, signing in in that tab, gets none of it
+ *   J  Pia joins a family by email invite with no connection and signs out before it is answered: what she logged is
+ *      hers before the join is written, and Nat, the next new account there, gets none of it
+ *   X  Ros logs signed out on a new phone and returns to the family she already has (no migration runs): what she
+ *      logged there becomes hers, and Tom, the next new account there, gets none of it
+ *   D Mia deletes her account with an entry still unsent: no outbox of hers is left on the phone (the V outbox
  *      is for a sign-out from elsewhere, never for a deletion)
  *   K  a parent's own pre-sign-in entries still reach her own new family (the migration still works)
  *   N  a migration the server refuses keeps every entry on the phone: nothing is let go before it lands
@@ -291,6 +305,29 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       };
     }, 2);
   });
+  /* From the next document on, while zz-hold-entry-acks is set: every write of a family entry goes to the server as
+     usual, and its acknowledgement never reaches the app. */
+  const holdEntryAcks = (page) => page.evaluateOnNewDocument(() => {
+    const t = setInterval(() => {
+      const f = window.firebase && window.firebase.firestore;
+      if (!f || !f.DocumentReference) return;
+      clearInterval(t);
+      const orig = f.DocumentReference.prototype.set;
+      f.DocumentReference.prototype.set = function () {
+        const p = orig.apply(this, arguments);
+        if (localStorage.getItem('zz-hold-entry-acks') && /^households\/[^/]+\/events\//.test(this.path || '')) { p.catch(() => {}); return new Promise(() => {}); }
+        return p;
+      };
+    }, 2);
+  });
+  const waitSheet = async (page, ms) => {
+    try { await page.waitForFunction(() => { const s = document.getElementById('sheet'); return !!(s && s.classList.contains('show') && /invited/i.test(s.innerText)); }, { timeout: ms || 20000 }); return true; }
+    catch (e) { return false; }
+  };
+  const tapSheet = (page, label) => page.evaluate((l) => {
+    const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent.trim() === l);
+    if (!b) return false; b.click(); return true;
+  }, label);
   const heldReads = (page) => page.evaluate(() => ({ reads: (window.__heldReads || []).map((r) => ({ path: r.path, state: r.state })), pending: window.cubbyHistoryPending }));
   const heldRead = async (page, n, how) => {
     const went = await page.evaluate((i, h) => window.__releaseRead(i, h), n, how);
@@ -484,6 +521,263 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     ok('O no family Lia owns holds any of Kim\'s babies or entries', inL.babies.length + inL.events.length === 0, inL);
     const scrL = await marksOnScreen(P, mkK);
     ok('O and Lia\'s screen shows none of Kim\'s', countOf(scrL) === 0, scrL);
+    await P.browserContext().close();
+  }
+
+  /* ================================================================================================ */
+  console.log('\nO2. the same older build\'s copy, and Kit\'s family\'s full history read never answers; Lex signs in on her phone');
+  {
+    /* What O caught once in CI (14 Dec 2026, T101): the Firestore client asserted and died, so the read that lets
+       Kim's copy go never answered, and Lia's new family was given Kim's baby and entry. Staged here every time:
+       the read is held and never released while Kim is signed in. Kim's copy may only ever reach Kim's family. */
+    const P = await openPhone();
+    const kim = await logSignedOut(P, 'Kit');
+    await sleep(700);
+    const kimRecord = await P.evaluate(() => localStorage.getItem('little-log-v1'));
+    const kimUid = await makeAccount('kit@nextaccount.test');
+    await signIn(P, 'kit@nextaccount.test');
+    ok('Kit signs in and boots into a family of her own', await booted(P, kimUid));
+    const hidK = await hidOf(kimUid);
+    const mkK = marksFrom(kim);
+    ok('(the matcher finds Kit\'s baby and entry in Kit\'s own family)', !!(await until(async () => { const m = await marksIn(hidK, mkK); return (m.babies.length === 1 && m.events.length === 1) ? m : null; }, 10000)), await marksIn(hidK, mkK));
+    const strangerId = 'strangero' + Date.now().toString(36);
+    // An older build never writes cubby-record-owner, so a phone that only ran one has none.
+    await P.evaluate((r, sid) => { const s = JSON.parse(r); s.events.push({ id: sid, type: 'diaper', kind: 'dirty', time: Date.now() - 900000, notes: 'Nobody-yet-2' }); localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.removeItem('cubby-record-owner'); }, kimRecord, strangerId);
+    ok('(the older build\'s copy is on the phone again)', (await cacheOf(P)).events.some((e) => e.id === kim.eventId));
+    await holdHistoryReads(P);
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    ok('Kit opens this build, still signed in', await booted(P, kimUid));
+    const out = await until(async () => { const h = await heldReads(P); return h.reads.length ? h : null; }, 10000);
+    ok('(her family\'s full history read is out and never answers)', !!out && out.reads[0].state === 'held' && /\/events$/.test(out.reads[0].path), out);
+    await sleep(1500);
+    const still = await cacheOf(P);
+    ok('(so her copy is still on the phone: nothing has confirmed her family holds it)', still.events.some((e) => e.id === kim.eventId) && still.babies.some((b) => b.id === kim.babyId), still);
+    const say = await P.evaluate(() => localStorage.getItem('cubby-record-owner'));
+    ok('O2 an older build\'s copy on a phone someone has signed in on is nobody\'s to take, before any answer comes', say === '!', say);
+    ok('Kit signs out', await signOut(P));
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    const liaUid = await makeAccount('lex@nextaccount.test');
+    await signIn(P, 'lex@nextaccount.test');
+    ok('Lex signs in on Kit\'s phone and boots into a family of her own', await booted(P, liaUid));
+    const hidL = await hidOf(liaUid);
+    ok('(Lex\'s family is not Kit\'s)', !!hidL && hidL !== hidK, { hidL, hidK });
+    await sleep(1500); // anything the sign-in would write has landed
+    const inL = await marksInOwned(liaUid, mkK);
+    ok('O2 no family Lex owns holds any of Kit\'s babies or entries', inL.babies.length + inL.events.length === 0, inL);
+    const strangerInL = hidL ? await adminGet('households/' + hidL + '/events/' + strangerId) : null;
+    ok('O2 nor the entry that sat in Kit\'s copy', !strangerInL, strangerInL);
+    const scrL = await marksOnScreen(P, mkK);
+    ok('O2 and Lex\'s screen shows none of Kit\'s', countOf(scrL) === 0, scrL);
+    const kept = await cacheOf(P);
+    ok('O2 Kit\'s copy is kept on the phone, not wiped: her baby, her entry, and the entry no family holds',
+      kept.events.some((e) => e.id === kim.eventId) && kept.babies.some((b) => b.id === kim.babyId) && kept.events.some((e) => e.id === strangerId), kept);
+    ok('Lex signs out', await signOut(P));
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    await signIn(P, 'kit@nextaccount.test');
+    ok('Kit signs back in on her phone, into her own family', await booted(P, kimUid) && (await hidOf(kimUid)) === hidK);
+    // This time her family's read answers: what it holds leaves the phone, and only that.
+    const mine = await until(async () => { const h = await heldReads(P); const i = h.reads.findIndex((r) => r.state === 'held'); return i >= 0 ? i : null; }, 10000);
+    ok('(her family\'s full history read lands this time)', mine !== null && await heldRead(P, mine, 'land'), await heldReads(P));
+    const gone = await until(async () => { const c = await cacheOf(P); return (!c.events.some((e) => e.id === kim.eventId) && !c.babies.some((b) => b.id === kim.babyId)) ? c : null; }, 12000);
+    ok('O2 then what her family holds leaves the phone\'s record', !!gone, await cacheOf(P));
+    ok('O2 and the entry no family holds still stays on the phone', (await cacheOf(P)).events.some((e) => e.id === strangerId), await cacheOf(P));
+    const back = await marksIn(hidK, mkK);
+    ok('O2 everything of Kit\'s is still in her family', back.babies.length === 1 && back.events.length === 1, back);
+    await P.browserContext().close();
+  }
+
+  /* ================================================================================================ */
+  console.log('\nO4. the older build\'s copy, and its owner signed out on that build; Liv is the first to sign in on this one');
+  {
+    /* Nothing tells Jen's copy from what someone logged signed out, except that this phone has had someone signed
+       in on it: then a record with no say is nobody's to take (the skeptic's finding 1 on the first T101 round). */
+    const P = await openPhone();
+    const jen = await logSignedOut(P, 'Jen');
+    await sleep(700);
+    const jenRecord = await P.evaluate(() => localStorage.getItem('little-log-v1'));
+    const jenUid = await makeAccount('jen@nextaccount.test');
+    await signIn(P, 'jen@nextaccount.test');
+    ok('Jen signs in and boots into a family of her own', await booted(P, jenUid));
+    const hidJ = await hidOf(jenUid);
+    const mkJ = marksFrom(jen);
+    ok('(the matcher finds Jen\'s baby and entry in Jen\'s own family)', !!(await until(async () => { const m = await marksIn(hidJ, mkJ); return (m.babies.length === 1 && m.events.length === 1) ? m : null; }, 10000)), await marksIn(hidJ, mkJ));
+    ok('Jen signs out', await signOut(P));
+    // What an older build leaves after she signs out there: the record it copied and kept, and no say about it.
+    await P.evaluate((r) => { localStorage.setItem('little-log-v1', r); localStorage.removeItem('cubby-record-owner'); }, jenRecord);
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    const say = await P.evaluate(() => localStorage.getItem('cubby-record-owner'));
+    ok('O4 this build gives that copy no owner: it is nobody\'s to take', say === '!', say);
+    const livUid = await makeAccount('liv@nextaccount.test');
+    await signIn(P, 'liv@nextaccount.test');
+    ok('Liv signs in on Jen\'s phone and boots into a family of her own', await booted(P, livUid));
+    await sleep(1500);
+    const inV = await marksInOwned(livUid, mkJ);
+    ok('O4 no family Liv owns holds Jen\'s baby or entry', inV.babies.length + inV.events.length === 0, inV);
+    ok('O4 Jen\'s copy is kept on the phone, not wiped', (await cacheOf(P)).events.some((e) => e.id === jen.eventId), await cacheOf(P));
+    await P.browserContext().close();
+  }
+
+  /* ================================================================================================ */
+  console.log('\nO3. Mo logs signed out and makes a new family, but the server never acknowledges her entry; Ned signs in on her phone');
+  {
+    /* This build's own copy, the shape of the CI failure: her entry is written to her new family, and the answer
+       that would let it go from the phone never reaches the app (held in the SDK). */
+    const P = await openPhone();
+    await holdEntryAcks(P);
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    const mo = await logSignedOut(P, 'Mo');
+    await sleep(700);
+    const say0 = await P.evaluate(() => localStorage.getItem('cubby-record-owner'));
+    ok('O3 what she logs signed out is nobody\'s yet', say0 === '', say0);
+    await P.evaluate(() => localStorage.setItem('zz-hold-entry-acks', '1'));
+    const moUid = await makeAccount('mo@nextaccount.test');
+    await signIn(P, 'mo@nextaccount.test');
+    // Her sign-in waits on that answer too, so it never finishes here: the server's word says her family exists.
+    const hidM = await until(() => hidOf(moUid), 20000);
+    ok('Mo signs in and the server names a family of her own', !!hidM && (((await adminGet('households/' + hidM)) || {}).ownerId === moUid), hidM);
+    const mkM = marksFrom(mo);
+    ok('(her entry reaches her family on the server)', !!(await until(async () => adminGet('households/' + hidM + '/events/' + mo.eventId), 10000)));
+    await sleep(1500);
+    const held = await cacheOf(P);
+    ok('(its answer never reached the app, so her entry is still on the phone)', held.events.some((e) => e.id === mo.eventId), held);
+    const say1 = await P.evaluate(() => localStorage.getItem('cubby-record-owner'));
+    ok('O3 the copy was made hers before her family was written', say1 === moUid, say1);
+    ok('Mo signs out', await signOut(P));
+    await P.evaluate(() => localStorage.removeItem('zz-hold-entry-acks'));
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    const nedUid = await makeAccount('ned@nextaccount.test');
+    await signIn(P, 'ned@nextaccount.test');
+    ok('Ned signs in on Mo\'s phone and boots into a family of his own', await booted(P, nedUid));
+    await sleep(1500);
+    const inN = await marksInOwned(nedUid, mkM);
+    ok('O3 no family Ned owns holds Mo\'s entry or baby', inN.babies.length + inN.events.length === 0, inN);
+    const scrN = await marksOnScreen(P, mkM);
+    ok('O3 and Ned\'s screen shows none of Mo\'s', countOf(scrN) === 0, scrN);
+    ok('O3 her entry is kept on the phone, not wiped', (await cacheOf(P)).events.some((e) => e.id === mo.eventId), await cacheOf(P));
+    // Ned deletes his account here: what this phone keeps for Mo is not his to take with him.
+    const del = await P.evaluate(() => window.LL.deleteAccount().then(() => 'resolved', (e) => String((e && (e.code || e.message)) || e)));
+    const nedOut = del === 'resolved' && !!(await until(() => P.evaluate(() => !window.LL.auth.currentUser), 15000));
+    await sleep(800);
+    const afterDel = await cacheOf(P);
+    ok('O3 Ned deleting his account leaves Mo\'s kept entry on the phone', nedOut && afterDel.events.some((e) => e.id === mo.eventId), { del, afterDel });
+    // Then someone logs on the phone signed out: that save must not overwrite what is kept for Mo.
+    const nedId = String(await P.evaluate(() => addEvent({ type: 'diaper', kind: 'wet', time: Date.now() - 60000, notes: 'Someone-signed-out' })));
+    const kept = await until(async () => P.evaluate((mid) => Object.keys(localStorage).filter((k) => k.indexOf('little-log-held:') === 0).some((k) => (localStorage.getItem(k) || '').includes(mid)), mo.eventId), 8000);
+    const rec = await cacheOf(P);
+    ok('O3 a signed-out save after it sets Mo\'s copy aside, kept on the phone, and writes only its own', nedOut && !!kept && rec.events.some((e) => e.id === nedId) && !rec.events.some((e) => e.id === mo.eventId), { kept, rec });
+    const say2 = await P.evaluate(() => localStorage.getItem('cubby-record-owner'));
+    ok('O3 and that save is nobody\'s yet', say2 === '', say2);
+    await P.browserContext().close();
+  }
+
+  /* ================================================================================================ */
+  console.log('\nO5. as O3, and Max is signed out from elsewhere with no reload; someone logs signed out; Nia signs in in that tab');
+  {
+    /* Her new family's sign-in never finished, so no family was attached when she was signed out: memory still
+       held what she logged, and the next signed-out save wrote it into the record as nobody's (second skeptic, 3). */
+    const P = await openPhone();
+    await holdEntryAcks(P);
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    const max = await logSignedOut(P, 'Max');
+    await sleep(700);
+    await P.evaluate(() => localStorage.setItem('zz-hold-entry-acks', '1'));
+    const maxUid = await makeAccount('max@nextaccount.test');
+    await signIn(P, 'max@nextaccount.test');
+    const hidX = await until(() => hidOf(maxUid), 20000);
+    ok('Max signs in and the server names a family of her own', !!hidX);
+    await sleep(1500);
+    await P.evaluate(() => window.LL.auth.signOut());
+    ok('Max is signed out from elsewhere', !!(await until(() => P.evaluate(() => !window.LL.auth.currentUser), 15000)));
+    await P.evaluate(() => localStorage.removeItem('zz-hold-entry-acks'));
+    const mkX = marksFrom(max);
+    const scr0 = await marksOnScreen(P, mkX);
+    ok('O5 nothing of hers stays in memory', countOf(scr0) === 0, scr0);
+    const sid = String(await P.evaluate(() => addEvent({ type: 'diaper', kind: 'wet', time: Date.now() - 60000, notes: 'After-Max' })));
+    const rec = await until(async () => { const c = await cacheOf(P); return c.events.some((e) => e.id === sid) ? c : null; }, 8000);
+    ok('O5 the signed-out save after it writes none of hers into the record', !!rec && !rec.events.some((e) => e.id === max.eventId) && !rec.babies.some((b) => b.id === max.babyId), rec);
+    const niaUid = await makeAccount('nia@nextaccount.test');
+    await signIn(P, 'nia@nextaccount.test');
+    ok('Nia signs in in that tab and boots into a family of her own', await booted(P, niaUid));
+    await sleep(1500);
+    const inN = await marksInOwned(niaUid, mkX);
+    ok('O5 no family Nia owns holds Max\'s entry or baby', inN.babies.length + inN.events.length === 0, inN);
+    const kept = await P.evaluate((mid) => Object.keys(localStorage).filter((k) => k.indexOf('little-log-held:') === 0).some((k) => (localStorage.getItem(k) || '').includes(mid)), max.eventId);
+    ok('O5 Max\'s copy is kept on the phone, set aside', kept);
+    await P.browserContext().close();
+  }
+
+  /* ================================================================================================ */
+  console.log('\nJ. Pia logs signed out, signs in and joins Olga\'s family with no connection, then signs out; Nat signs in there');
+  {
+    /* A join copies nothing of the record. Taken here before the join is written, or a join whose answer never
+       comes leaves the record nobody's, and the next new account was given it (post-mortem 2026-11-19, action 6). */
+    const A = await openPhone();
+    const olgaUid = await makeAccount('olga@nextaccount.test');
+    await signIn(A, 'olga@nextaccount.test');
+    ok('Olga has a family of her own', await booted(A, olgaUid));
+    const invited = await A.evaluate(() => {
+      const u = window.LL.auth.currentUser, email = 'pia@nextaccount.test';
+      return Promise.all([
+        window.LL.db.collection('invites').doc(email).set({ householdId: window.LL.householdId, role: 'caregiver', relationship: 'Auntie', name: '',
+          invitedBy: u.uid, fromEmail: u.email.toLowerCase(), invitedByName: 'Olga', status: 'pending', createdAt: firebase.firestore.FieldValue.serverTimestamp() }),
+        window.LL.db.doc('households/' + window.LL.householdId).update(new firebase.firestore.FieldPath('pendingInvites', email), { name: '', relationship: 'Auntie', role: 'caregiver', at: Date.now() }),
+      ]).then(() => 'ok', (e) => e && e.code);
+    });
+    ok('Olga invites Pia by email', invited === 'ok', invited);
+    const P = await openPhone();
+    const pia = await logSignedOut(P, 'Pia');
+    await sleep(700);
+    const piaUid = await makeAccount('pia@nextaccount.test');
+    await signIn(P, 'pia@nextaccount.test');
+    ok('Pia is asked to join Olga\'s family', await waitSheet(P));
+    await P.setOfflineMode(true);
+    ok('she taps Join the family with no connection', await tapSheet(P, 'Join the family'));
+    await sleep(2500);
+    const say = await P.evaluate(() => localStorage.getItem('cubby-record-owner'));
+    ok('J what she logged here is hers before her join is written', say === piaUid, say);
+    await P.evaluate(() => window.LL.auth.signOut());
+    ok('Pia is signed out', !!(await until(() => P.evaluate(() => !window.LL.auth.currentUser), 15000)));
+    await P.setOfflineMode(false);
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    const natUid = await makeAccount('nat@nextaccount.test');
+    await signIn(P, 'nat@nextaccount.test');
+    ok('Nat signs in on Pia\'s phone and boots into a family of his own', await booted(P, natUid));
+    await sleep(1500);
+    const mkP = marksFrom(pia);
+    const inT = await marksInOwned(natUid, mkP);
+    ok('J no family Nat owns holds Pia\'s baby or entry', inT.babies.length + inT.events.length === 0, inT);
+    ok('J her entry is kept on the phone, not wiped', (await cacheOf(P)).events.some((e) => e.id === pia.eventId), await cacheOf(P));
+    await A.browserContext().close(); await P.browserContext().close();
+  }
+
+  /* ================================================================================================ */
+  console.log('\nX. Ros logs signed out on a new phone and returns to the family she already has; Tom signs in there');
+  {
+    /* No migration runs for a family she already has, so nothing gave the record an owner and the next new
+       account was given it (post-mortem 2026-11-19, action 9; a join, action 6, takes the same line). */
+    const A = await openPhone();
+    const rosUid = await makeAccount('ros@nextaccount.test');
+    await signIn(A, 'ros@nextaccount.test');
+    ok('Ros has a family of her own, made on another phone', await booted(A, rosUid));
+    const hidR = await hidOf(rosUid);
+    await A.browserContext().close();
+    const P = await openPhone();
+    const ros = await logSignedOut(P, 'Ros');
+    await sleep(700);
+    await signIn(P, 'ros@nextaccount.test');
+    ok('Ros signs in on this phone, into the family she already has', await booted(P, rosUid) && (await hidOf(rosUid)) === hidR);
+    const say = await P.evaluate(() => localStorage.getItem('cubby-record-owner'));
+    ok('X what she logged here before signing in is hers once she is in her family', say === rosUid, say);
+    ok('Ros signs out', await signOut(P));
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    const tomUid = await makeAccount('tom@nextaccount.test');
+    await signIn(P, 'tom@nextaccount.test');
+    ok('Tom signs in on Ros\'s phone and boots into a family of his own', await booted(P, tomUid));
+    await sleep(1500);
+    const mkR = marksFrom(ros);
+    const inT = await marksInOwned(tomUid, mkR);
+    ok('X no family Tom owns holds Ros\'s baby or entry', inT.babies.length + inT.events.length === 0, inT);
+    ok('X her entry is kept on the phone, not wiped', (await cacheOf(P)).events.some((e) => e.id === ros.eventId), await cacheOf(P));
     await P.browserContext().close();
   }
 
