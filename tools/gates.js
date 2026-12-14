@@ -734,6 +734,16 @@ EMU_GATES.push(
 EMU_GATES.push(
   { name: 'signin-delivery-workerd', self: ['node', 'test/signin-delivery-workerd.test.js'] },
 );
+/* Paddle billing, PR1 (core): the pure rules of workers/pro-billing/paddle-core.js. Known-answer signature rows,
+   the entitlement table, the policy table built for its defaults only, the projection, the environment check,
+   the permission table, the pending picker, the CSP builder and report parser, and static scans of the Paddle
+   modules. paddle-core-mut breaks temp copies of paddle-core.js and each break must turn the suite red; it reads
+   worker.js too (the network key is held equal to clientIpKey). Wired as `self:` entries in this tier, with the
+   other Paddle suites. */
+EMU_GATES.push(
+  { name: 'paddle-core', self: ['node', 'test/paddle-core.test.js'] },
+  { name: 'paddle-core-mut', self: ['node', 'test/paddle-core.test.js', '--self-test'], mut: mutOf('test/paddle-core.test.js', 'workers/pro-billing/', 'worker.js'), mutOnly: true },
+);
 
 /* The tree server's port. Inside EMU_PORT_RANGE when one is set, so a session that agreed a band stays in
    it for every port this runner binds, taken from the TOP of the band so the emulator picks (which start
