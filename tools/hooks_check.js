@@ -78,12 +78,22 @@ const pp = resolved['pre-push'];
 const body = fs.existsSync(pp) ? fs.readFileSync(pp, 'utf8') : '';
 const codeOf = (b) => b.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');   // comments may name the old way
 const LOCK_FN = /^with_push_lock\(\) \{\n[\s\S]*?\n\}\n/m;   // the definition, up to its closing brace at column 0
+/* A hook runs tools/secret_shape_check.js <mode> inside `if ! ...; then ... exit 1`, before any `exit 0`. */
+const scanStops = (code, mode) => {
+  const m = new RegExp('if ! [^\\n]*node "\\$(?:ROOT|\\(git rev-parse --show-toplevel\\))/tools/secret_shape_check\\.js" ' + mode + '\\b[^\\n]*; then\\n(?:[^\\n]*\\n){0,4}?\\s*exit 1\\n').exec(code);
+  const firstExit0 = code.search(/\bexit 0\b/);
+  return !!m && (firstExit0 < 0 || m.index < firstExit0);
+};
 const hookAsks = (b) => {
   const code = codeOf(b);
   const mainAt = code.search(/\$3 == "refs\/heads\/main"/), checkAt = code.indexOf('change_test_check.js'), lockAt = code.search(/flock\(\$fh, LOCK_EX/);
+  const scanAt = code.indexOf('secret_shape_check.js');
   return {
     mainFirst: mainAt >= 0 && /refs\/heads\/main"[^\n]*\n(?:[^\n]*\n){0,6}?\s*exit 1/.test(code.slice(mainAt)) &&
-      (checkAt < 0 || mainAt < checkAt) && (lockAt < 0 || mainAt < lockAt),
+      (checkAt < 0 || mainAt < checkAt) && (lockAt < 0 || mainAt < lockAt) && (scanAt < 0 || mainAt < scanAt),
+    /* The pushed range is scanned for secrets (the repo is public), the push stops when it finds one, and the scan
+       sits before the hook's last word, so no path through the hook skips it. */
+    secretScan: scanStops(code, '--stdin'),
     changeTest: /tools\/change_test_check\.js"? --stdin/.test(code) && /change_test_check[\s\S]*?exit 1/.test(code),
     /* The check runs with no lock: outside the with_push_lock definition nothing names the lock or a flock. */
     checkUnlocked: /node "\$ROOT\/tools\/change_test_check\.js" --stdin/.test(code) && !/with_push_lock|flock|PUSH_LOCK/.test(code.replace(LOCK_FN, '')),
@@ -101,6 +111,8 @@ ok('pre-push stops a product change that came with no test (change_test_check.js
 ok('and runs that check WITHOUT the machine push lock (a branch push never queues behind a suite)', asks.checkUnlocked,
   'change_test_check.js runs inside with_push_lock, or the lock or a flock is named outside the with_push_lock definition');
 ok('and any push lock it keeps for later is a kernel flock, never a mkdir', asks.lockKind, 'a mkdir "$PUSH_LOCK" lock, or a with_push_lock with no flock($fh, LOCK_EX)');
+ok('pre-push scans the whole pushed range for secrets and stops the push on one (secret_shape_check.js --stdin)', asks.secretScan,
+  'the hook never runs tools/secret_shape_check.js --stdin, runs it where an earlier exit 0 skips it, or does not stop on a find');
 ok('and runs no gates on a branch push (CI runs them on the PR)', asks.noGates,
   'the hook still calls tools/gates.js: the 23-minute run CI repeats on the PR minutes later');
 
@@ -133,6 +145,12 @@ ok('pre-commit derives the cacheable set from the service worker, not from a pat
   /sw_cache_guard\.js/.test(pcBody), 'the hook still hardcodes which files count as cacheable');
 ok('and tools/sw_cache_guard.js is there to be called',
   fs.existsSync(root + '/tools/sw_cache_guard.js'), root + '/tools/sw_cache_guard.js');
+/* The secret scan of the staged files (the repo is public): called, stopping the commit on a find, and before the
+   hook's first `exit 0` (the cache guard's early exit), so a commit with no app asset is still scanned. */
+const commitScans = (b) => scanStops(codeOf(b), '--staged');
+ok('pre-commit scans the staged files for secrets and stops the commit on one (secret_shape_check.js --staged)',
+  commitScans(pcBody), 'the hook never runs tools/secret_shape_check.js --staged, runs it after an exit 0, or does not stop on a find');
+ok('and tools/secret_shape_check.js is there to be called', fs.existsSync(root + '/tools/secret_shape_check.js'), root + '/tools/secret_shape_check.js');
 
 /* This gate can only ever report an ABSENCE of breakage, so on its own a green line is
    indistinguishable from a check that stopped checking. Stage the real failure and make the same
@@ -172,7 +190,20 @@ if (SELF_TEST) {
   ok('and so is the same lock taken inline, outside any with_push_lock', !hookAsks(inlineLock).checkUnlocked);
   ok('a with_push_lock kept but never called, around nothing, passes (the shape this hook has)',
     hookAsks(mainFirstHead + flockFn + 'printf \'%s\\n\' "$RANGES" | node "$ROOT/tools/change_test_check.js" --stdin || exit 1\n').checkUnlocked);
-  ok('and its companion, the real hook, passes all five (the matchers can say yes)', (() => { const r = hookAsks(body); return r.mainFirst && r.changeTest && r.checkUnlocked && r.lockKind && r.noGates; })());
+  ok('and its companion, the real hook, passes all six (the matchers can say yes)', (() => { const r = hookAsks(body); return r.mainFirst && r.changeTest && r.checkUnlocked && r.lockKind && r.noGates && r.secretScan; })());
+  /* The secret scans, against the real hooks with the scan taken out, moved past an exit 0, or not stopping. */
+  const scanLine = /^if ! printf '%s\\n' "\$RANGES" \| node "\$ROOT\/tools\/secret_shape_check\.js" --stdin[^\n]*\n(?:[^\n]*\n)*?fi\n/m;
+  ok('the real pre-push has its scan block to cut (the plants below apply)', scanLine.test(body), 'no secret_shape_check --stdin block in ' + pp);
+  ok('a pre-push without the secret scan is caught', !hookAsks(body.replace(scanLine, '')).secretScan && hookAsks(body.replace(scanLine, '')).changeTest);
+  ok('a pre-push whose scan does not stop the push (no exit 1) is caught', !hookAsks(body.replace(scanLine, (m) => m.replace(/\n\s*exit 1\n/, '\n'))).secretScan);
+  ok('a pre-push that runs the scan after its final exit 0 is caught', !hookAsks(body.replace(scanLine, '').replace(/\nexit 0\n?$/, '\nexit 0\n' + (body.match(scanLine) || [''])[0])).secretScan);
+  ok('a pre-push that scans before refusing main is caught (main is refused first)', !hookAsks(body.replace(scanLine, '').replace(/^RANGES=\$\(cat\)\n/m, (m) => m + (body.match(scanLine) || [''])[0])).mainFirst);
+  const pcLine = /^if ! node "\$\(git rev-parse --show-toplevel\)\/tools\/secret_shape_check\.js" --staged[^\n]*\n(?:[^\n]*\n)*?fi\n/m;
+  ok('the real pre-commit has its scan block to cut, and passes', pcLine.test(pcBody) && commitScans(pcBody), 'no secret_shape_check --staged block in ' + pc);
+  ok('a pre-commit without the secret scan is caught', !commitScans(pcBody.replace(pcLine, '')));
+  ok('a pre-commit whose scan only warns (no exit 1) is caught', !commitScans(pcBody.replace(pcLine, (m) => m.replace(/\n\s*exit 1\n/, '\n'))));
+  ok('a pre-commit that scans only after the cache guard\'s early exit 0 is caught', !commitScans(pcBody.replace(pcLine, '').replace(/^\[ -z "\$cacheable" \] && exit 0\n/m, (m) => m + (pcBody.match(pcLine) || [''])[0])));
+  ok('a scan named only in a comment does not count', !commitScans('#!/bin/sh\n# if ! node "$(git rev-parse --show-toplevel)/tools/secret_shape_check.js" --staged; then\n#   exit 1\n# fi\nexit 0\n'));
   const commented = '#!/bin/sh\n# it used to run node "$ROOT/tools/gates.js"\n';
   ok('a gates.js named only in a comment does not count as running gates', hookAsks(commented).noGates);
   const deadPath = root + '/.git/hooks/pre-push';

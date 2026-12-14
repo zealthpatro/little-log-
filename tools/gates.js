@@ -525,6 +525,13 @@ TREE.push(
 TREE.push(
   { name: 'web-shots', cmd: ['node', 'tools/web_shots_check.js', '--self-test'] },
 );
+/* Paddle billing, PR1 (leak guard). The repo is public: no tracked file may hold a Paddle API key, a Paddle
+   notification secret, a private key with a real body or a service-account key. pre-commit runs the same scan
+   on the staged files and pre-push on the pushed range (tools/hooks_check.js asserts both). --self-test plants
+   each shape in a throwaway repo through the real command first; the tests' short fake PEMs must stay green. */
+TREE.push(
+  { name: 'secret-shape', cmd: ['node', 'tools/secret_shape_check.js', '--self-test'] },
+);
 // These judge PRODUCTION, not this checkout, so a failure is a deploy problem rather than a code
 // problem. Opt-in, because they need the network and they are the founder's to act on.
 /* The real host, for the gates that must grade what is DEPLOYED rather than what is in the tree. */

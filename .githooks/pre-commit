@@ -8,6 +8,19 @@
 
 staged=$(git diff --cached --name-only)
 
+# Secret gate, first: the repo is public, so a staged Paddle API key, Paddle notification secret, private
+# key or service-account key stops the commit (tools/secret_shape_check.js reads the index git is
+# committing from, never the working tree). The short fake PEMs the tests use pass. Not skipped without
+# node: a scan that cannot run refuses. tools/hooks_check.js asserts this call stays here.
+if ! command -v node >/dev/null 2>&1; then
+  echo "✋ node is needed for the secret scan (tools/secret_shape_check.js), and it is not on PATH."
+  exit 1
+fi
+if ! node "$(git rev-parse --show-toplevel)/tools/secret_shape_check.js" --staged --quiet; then
+  echo "✋ Commit stopped: a secret is staged. Unstage it; Worker secrets go in with  npx wrangler secret put."
+  exit 1
+fi
+
 # Syntax gate: every staged standalone app/*.js must parse. Catches a broken push
 # (syntax error) before it ships. index.html's inline JS isn't checkable this way —
 # run  node tools/smoke.js  (loads /app/ headless) before an app push to cover that.
