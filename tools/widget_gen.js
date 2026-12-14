@@ -85,8 +85,11 @@ function generate(root) {
  * The small widget draws in Cubby's colours, never the system's. The values are READ from app/index.html's :root (day)
  * and [data-theme="night"] blocks here, so the app's tokens are the one source: change one and `--check` fails until the
  * widget is regenerated. DESIGN.md "Home-screen widgets" says the widget ground is --surface-2.
- * Roles: ground --surface-2, ink --ink, inkSoft --ink-soft, feed --feed, feedInk --feed-ink, feedSoft --feed-soft. */
-const PALETTE_ROLES = [['ground', '--surface-2'], ['ink', '--ink'], ['inkSoft', '--ink-soft'], ['feed', '--feed'], ['feedInk', '--feed-ink'], ['feedSoft', '--feed-soft']];
+ * Roles: ground --surface-2, ink --ink, inkSoft --ink-soft, then for each button category (feed, sleep, diaper, pump,
+ * note): <c> --<c>, <c>Ink --<c>-ink, <c>Soft --<c>-soft. */
+const PALETTE_ROLES = [['ground', '--surface-2'], ['ink', '--ink'], ['inkSoft', '--ink-soft']].concat(
+  // each button's category: the hue (night's stroke), the ink (its label) and the soft fill
+  [].concat(...['feed', 'sleep', 'diaper', 'pump', 'note'].map((c) => [[c, '--' + c], [c + 'Ink', '--' + c + '-ink'], [c + 'Soft', '--' + c + '-soft']])));
 function cssBlock(html, start) {
   const a = html.indexOf(start);
   if (a < 0) throw new Error('app/index.html has no ' + start + ' block');
@@ -189,11 +192,75 @@ function swiftBrand(theme) {
   const hex = (h) => '0x' + h.slice(1);
   const tone = (t) => 'WTone(' + PALETTE_ROLES.map(([role]) => role + ': ' + hex(theme.tones[t][role])).join(', ') + ')';
   return '/// One theme of the widget palette, read from app/index.html: ground is --surface-2, ink --ink, inkSoft --ink-soft,\n'
-    + '/// feed --feed, feedInk --feed-ink, feedSoft --feed-soft.\n'
+    + '/// then each button category as <name> --<name>, <name>Ink --<name>-ink, <name>Soft --<name>-soft.\n'
     + 'struct WTone: Equatable {\n' + PALETTE_ROLES.map(([role]) => '    let ' + role + ': UInt32\n').join('') + '}\n\n'
     + 'enum WPalette {\n    static let day = ' + tone('day') + '\n    static let night = ' + tone('night') + '\n}\n\n'
     + 'enum WFace {\n    static let display = ' + escSource(theme.display) + '\n    static let body = ' + escSource(theme.body) + '\n}\n';
 }
+/* ---- the small widget's App Intents (founder, 14 Dec 2026) --------------------------------------------------------
+ * AppIntents reads titles and case names at BUILD time, from literals in the source, so these two files are generated
+ * whole: the hand-written Swift still holds no words. Spec 6.11's allowlist: CubbyOpenIntent (opens the app, writes
+ * nothing; App and extension, so it runs in the app's process) and SmallConfigIntent (the Edit Widget sheet; extension).
+ * tools/widget_parity_check.js fails any other intent. */
+const OPEN_INTENT_PATH = 'native-ios/Shared/GeneratedOpenIntent.swift';
+const CONFIG_INTENT_PATH = 'native-ios/CubbyWidget/GeneratedConfig.swift';
+function swiftIntents(copy, actions) {
+  const T = (k) => {
+    const s = (copy.strings || {})[k];
+    if (!s || (s.platforms || []).indexOf('ios') < 0) throw new Error('widget-copy.json has no iOS string ' + k);
+    return escSource(s.text);
+  };
+  const open = '// ' + GEN_NOTE + '\n'
+    + 'import AppIntents\n\n'
+    + '/// A small widget button (spec 6.11 allowlist, 14 Dec 2026): brings Cubby forward on one sheet for one baby. It writes\n'
+    + '/// nothing. openAppWhenRun makes iOS run perform() in the app\'s process, so this file is compiled into App as well\n'
+    + '/// as into the extension.\n'
+    + '@available(iOS 17.0, *)\n'
+    + 'struct CubbyOpenIntent: AppIntent {\n'
+    + '    static var title: LocalizedStringResource = ' + T('button.openCubby') + '\n'
+    + '    static var openAppWhenRun: Bool = true\n'
+    + '    static var isDiscoverable: Bool = false\n\n'
+    + '    @Parameter(title: ' + T('config.button') + ')\n    var action: String\n\n'
+    + '    @Parameter(title: ' + T('config.baby') + ')\n    var baby: String?\n\n'
+    + '    init() {}\n'
+    + '    init(action: String, baby: String?) {\n        self.action = action\n        self.baby = baby\n    }\n\n'
+    + '    @MainActor\n'
+    + '    func perform() async throws -> some IntentResult {\n'
+    + '        OpenRouter.button(key: action, baby: baby)\n'
+    + '        return .result()\n'
+    + '    }\n'
+    + '}\n';
+  const picks = actions.filter((a) => a.places.indexOf('small') >= 0 && (!a.platforms || a.platforms.indexOf('ios') >= 0));
+  picks.forEach((a) => { if (!/^[a-z]+$/.test(a.key)) throw new Error('a small-widget key must be a plain word: ' + a.key); });
+  const def = copy.defaults.small;
+  if (!def || def.length !== 2 || def[0] === def[1] || !def.every((k) => picks.some((a) => a.key === k))) throw new Error('defaults.small must be two different small-widget keys: ' + JSON.stringify(def));
+  const config = '// ' + GEN_NOTE + '\n'
+    + 'import AppIntents\nimport WidgetKit\n\n'
+    + '/// What a small widget button can be (spec F9).\n'
+    + 'enum SmallButtonChoice: String, AppEnum, CaseIterable {\n'
+    + '    case ' + picks.map((a) => a.key).join(', ') + '\n\n'
+    + '    static var typeDisplayRepresentation: TypeDisplayRepresentation = ' + T('config.button') + '\n'
+    + '    static var caseDisplayRepresentations: [SmallButtonChoice: DisplayRepresentation] = [\n'
+    + picks.map((a) => '        .' + a.key + ': ' + escSource(a.label) + ',\n').join('')
+    + '    ]\n}\n\n'
+    + '/// The second button\'s choices leave out the first\'s: the same action is never offered twice (spec 6.2).\n'
+    + 'struct SecondButtonOptions: DynamicOptionsProvider {\n'
+    + '    @IntentParameterDependency<SmallConfigIntent>(\\.$first) var intent\n\n'
+    + '    func results() async throws -> [SmallButtonChoice] {\n'
+    + '        SmallButtonChoice.allCases.filter { $0 != intent?.first }\n'
+    + '    }\n}\n\n'
+    + '/// Edit Widget on the small widget: the two buttons. A widget already on a home screen (cubby.small) takes the\n'
+    + '/// defaults.\n'
+    + 'struct SmallConfigIntent: WidgetConfigurationIntent {\n'
+    + '    static var title: LocalizedStringResource = ' + T('gallery.smallTitle') + '\n'
+    + '    static var description = IntentDescription(' + T('config.smallDescription') + ')\n\n'
+    + '    @Parameter(title: ' + T('config.firstButton') + ', default: .' + def[0] + ')\n    var first: SmallButtonChoice\n\n'
+    + '    @Parameter(title: ' + T('config.secondButton') + ', default: .' + def[1] + ', optionsProvider: SecondButtonOptions())\n    var second: SmallButtonChoice\n\n'
+    + '    var picked: [String] { [first.rawValue, second.rawValue] }\n'
+    + '}\n';
+  return { [OPEN_INTENT_PATH]: open, [CONFIG_INTENT_PATH]: config };
+}
+
 function generateNative(copy, actions, rootDir) {
   const strings = copy.strings || {};
   const forPlatform = (pl) => Object.keys(strings).sort().filter((k) => (strings[k].platforms || []).indexOf(pl) >= 0);
@@ -262,7 +329,7 @@ function generateNative(copy, actions, rootDir) {
 
   const xml = '<?xml version="1.0" encoding="utf-8"?>\n<!-- ' + GEN_NOTE + ' -->\n<resources>\n'
     + ak.map((k) => '    <string name="' + snakeName(k) + '">' + escXml(strings[k].text) + '</string>\n').join('') + '</resources>\n';
-  return { [SWIFT_PATH]: swift, [KOTLIN_PATH]: kotlin, [XML_PATH]: xml };
+  return Object.assign({ [SWIFT_PATH]: swift, [KOTLIN_PATH]: kotlin, [XML_PATH]: xml }, swiftIntents(copy, actions));
 }
 
 /* The array between the WIDGET-QUICK-ACTIONS markers in app/index.html, evaluated in a vm so the arrow

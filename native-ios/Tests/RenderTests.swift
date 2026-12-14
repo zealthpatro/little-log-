@@ -16,7 +16,8 @@ final class RenderTests: XCTestCase {
 
     func snapshot(name: String = "Robin", feed: Double?, at: Double, state: String = "ok", babies: Bool = true) -> String {
         let b: [String: Any] = ["id": "b1", "name": name, "last": ["feed": feed.map { $0 as Any } ?? NSNull()]]
-        let o: [String: Any] = ["v": 1, "state": state, "at": at, "activeBabyId": "b1", "babies": babies ? [b] : []]
+        let o: [String: Any] = ["v": 1, "state": state, "at": at, "activeBabyId": "b1", "babies": babies ? [b] : [],
+                                "shortcuts": ["feed", "sleep", "diaper"]]
         return String(data: try! JSONSerialization.data(withJSONObject: o), encoding: .utf8)!
     }
 
@@ -143,6 +144,96 @@ final class RenderTests: XCTestCase {
             }
         }
         return (solid == 0 ? 1 : Double(dark) / Double(solid), solid)
+    }
+
+    /// Every button has a 44pt tall hit frame at the 148pt floor (spec 6.1), read off the drawn soft fills: the column of
+    /// pixels 8pt inside each button's left edge, clear of its label and of the arrow at the top right. A column that
+    /// does not fit would squash or clip them.
+    func testBothButtonsKeepA44PointFrameAtTheFloor() throws {
+        XCTAssertEqual(SmallWidgetView.buttonHeight, 44)
+        let side: CGFloat = 148
+        for (size, name) in [(DynamicTypeSize.large, "large"), (.xxLarge, "xxlarge"), (.accessibility3, "a11y3")] {
+            for who in ["Robin", "Maximiliana-Rose"] {
+                let m = model(name: who)
+                XCTAssertEqual(m.buttons.map(\.key), ["sleep", "feed"])
+                let img = try XCTUnwrap(render(m, dark: false, size: size, side: side))
+                let width = (side - 2 * SmallWidgetView.margin - SmallWidgetView.buttonGap) / 2
+                XCTAssertGreaterThanOrEqual(width, 44)
+                let second = SmallWidgetView.margin + width + SmallWidgetView.buttonGap
+                for (x, soft) in [(SmallWidgetView.margin + 8, WPalette.day.sleepSoft), (second + 8, WPalette.day.feedSoft)] {
+                    let rows = rowsOfColour(img, x: Int(x * 3), hex: soft)
+                    let tall = Double(rows.count) / 3
+                    // 44pt less the rounded corner's cut at this column (about 0.7pt at each end); a 42pt button reads 40.6.
+                    XCTAssertGreaterThanOrEqual(tall, 41.5, "\(name) \(who): the button is \(tall)pt tall")
+                    XCTAssertLessThanOrEqual(Double(rows.last ?? 0) / 3, Double(side - SmallWidgetView.margin) + 0.5, "\(name) \(who): inside the margin")
+                }
+            }
+        }
+    }
+
+    /// The quiet (and loss) tile: a small cub with the name under it, not one big face (founder, 14 Dec 2026).
+    func testTheQuietTileIsASmallCubAndTheName() throws {
+        for dark in [false, true] {
+            let img = try XCTUnwrap(render(model(state: "quiet", babies: false), dark: dark, side: 148))
+            let blocks = drawnBlocks(img)
+            XCTAssertEqual(blocks.count, 2, "a cub, then the name: \(blocks)")
+            guard blocks.count == 2 else { continue }
+            XCTAssertLessThanOrEqual(blocks[0].rows, 60, "the cub is small")
+            XCTAssertLessThanOrEqual(blocks[0].columns, 60, "the cub is small")
+            XCTAssertTrue((10...30).contains(blocks[1].rows), "one line of words, \(blocks[1].rows)pt")
+        }
+    }
+
+    /// The runs of rows that hold something other than the ground, top to bottom, in points: height and widest width.
+    func drawnBlocks(_ img: UIImage) -> [(rows: Int, columns: Int)] {
+        guard let cg = img.cgImage else { return [] }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let g = (w / 2 + 6 * w) * 4   // the ground, read off the top edge
+        var out: [(rows: Int, columns: Int)] = []
+        var run = 0, left = w, right = 0
+        for y in 30..<(h - 30) {   // clear of the rounded corners
+            let xs = (30..<(w - 30)).filter { x in
+                let o = (y * w + x) * 4
+                return (0..<3).contains { abs(Int(px[o + $0]) - Int(px[g + $0])) > 24 }
+            }
+            if let a = xs.first, let b = xs.last {
+                run += 1
+                left = min(left, a)
+                right = max(right, b)
+            } else if run > 0 {
+                out.append((run / 3, (right - left + 1) / 3))
+                run = 0; left = w; right = 0
+            }
+        }
+        if run > 0 { out.append((run / 3, (right - left + 1) / 3)) }
+        return out
+    }
+
+    /// The pixel rows of column x that are this colour.
+    func rowsOfColour(_ img: UIImage, x: Int, hex: UInt32) -> [Int] {
+        guard let cg = img.cgImage else { return [] }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let want = [Int(hex >> 16 & 255), Int(hex >> 8 & 255), Int(hex & 255)]
+        return (0..<h).filter { y in
+            let o = (y * w + x) * 4
+            return (0..<3).allSatisfy { abs(Int(px[o + $0]) - want[$0]) <= 3 }
+        }
+    }
+
+    /// No buttons where the system takes the background away (StandBy, the Lock Screen), except a tinted Home Screen.
+    func testNoButtonsWhereTheBackgroundIsRemoved() {
+        XCTAssertTrue(SmallWidgetView.showsButtons(background: true, mode: .fullColor))
+        XCTAssertTrue(SmallWidgetView.showsButtons(background: false, mode: .accented))
+        XCTAssertFalse(SmallWidgetView.showsButtons(background: false, mode: .vibrant))
+        XCTAssertFalse(SmallWidgetView.showsButtons(background: false, mode: .fullColor))
     }
 
     /// The long-press menu per state, drawn from the very items the app would hand the system (title and SF Symbol). A

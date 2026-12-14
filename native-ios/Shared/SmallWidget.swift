@@ -11,11 +11,16 @@ struct SmallSnapshot: Decodable, Equatable {
     let at: Double
     let activeBabyId: String?
     let babies: [Baby]
+    /// The buttons the app says this viewer has for a baby (app/widget-snapshot.js widgetShortcuts). Empty or absent:
+    /// the widget draws no button at all.
+    let shortcuts: [String]?
 
     struct Baby: Decodable, Equatable {
         let id: String
         let name: String
         let last: Last
+        /// An illness is open for this baby (a boolean and nothing else about it reaches the widget).
+        let healthOpen: Bool?
 
         struct Last: Decodable, Equatable {
             let feed: Double?
@@ -29,6 +34,54 @@ struct SmallSnapshot: Decodable, Equatable {
               WSnapshot.versions.contains(s.v) else { return nil }
         return s
     }
+}
+
+/// Which of the parent's two picks are drawn (spec 6.1 and F9; founder, 14 Dec 2026). Phase A: every button only OPENS
+/// Cubby on that sheet for that baby.
+enum SmallButtons {
+    /// What the parent may pick: the generated table's small-widget actions, in its order.
+    static var choices: [String] { WActions.all.filter { $0.places.contains("small") }.map(\.key) }
+
+    /// The keys the snapshot's `shortcuts` list speaks for, one by one.
+    static let listed = ["feed", "sleep", "diaper"]
+
+    /// What this viewer is offered. The snapshot names feed, sleep and nappy. It says nothing about pump, activity or
+    /// health, and the app lets every circle member log them, so they follow the list: offered when it holds any baby
+    /// button, never when it holds none (signed out, pregnancy, no baby).
+    static func allowed(_ shortcuts: [String]) -> Set<String> {
+        let base = listed.filter(shortcuts.contains)
+        if base.isEmpty { return [] }
+        return Set(base + choices.filter { !listed.contains($0) })
+    }
+
+    /// The two picks as drawn: an unknown or repeated pick falls back to the default; while an illness is open the
+    /// second becomes Health unless Health is already one of the two (F9); then what she may not do is left out,
+    /// never swapped for something she did not pick.
+    static func resolve(picked: [String], allowed: Set<String>, healthOpen: Bool) -> [String] {
+        let defaults = WDefaults.small
+        let all = choices
+        var first = defaults[0], second = defaults[1]
+        if picked.count > 0, all.contains(picked[0]) { first = picked[0] }
+        if picked.count > 1, all.contains(picked[1]) { second = picked[1] }
+        if second == first { second = defaults.first { $0 != first } ?? second }
+        if healthOpen, first != "health", second != "health" { second = "health" }
+        return [first, second].filter(allowed.contains)
+    }
+
+    /// The drawn buttons with their words: the action's own label, and the "opens Cubby" sentence a screen reader says.
+    static func faces(_ keys: [String], name: String) -> [SmallButton] {
+        keys.compactMap { key in
+            guard let action = WActions.all.first(where: { $0.key == key }),
+                  let said = WCopy.text("a11y." + (key == "diaper" ? "nappy" : key) + "For") else { return nil }
+            return SmallButton(key: key, label: action.label, a11y: WCopy.fill(said, ["names": name]))
+        }
+    }
+}
+
+struct SmallButton: Equatable {
+    let key: String
+    let label: String
+    let a11y: String
 }
 
 /// What the small widget draws. Four faces, and none of them is ever just a word:
@@ -52,12 +105,16 @@ struct SmallWidgetModel: Equatable {
     /// "2:10" and "AM", or nil when no feed is logged yet.
     var clock: String?
     var meridiem: String?
-    /// status.notYet, when no feed is logged yet.
+    /// status.noFeed ("No feed yet"), when no feed is logged yet.
     var notYet: String?
     /// "1 hr, 5 min ago", "Just now", or a day label ("Yesterday", "Sat", "14 Oct") for an older feed.
     var ago: String?
-    /// What VoiceOver reads for the whole widget.
+    /// What VoiceOver reads for the words on the widget (each button says its own sentence).
     var a11y: String = WCopy.wordCubby
+    /// The baby a button opens Cubby for: the one shown, or nil (the sample, or an id a link cannot carry).
+    var baby: String? = nil
+    /// Two at most, only on a baby's face: never on a sentence face or the quiet tile.
+    var buttons: [SmallButton] = []
 }
 
 enum SmallWidget {
@@ -85,7 +142,7 @@ enum SmallWidget {
     /// What the gallery shows (and the placeholder): "Your baby · last feed", 2:40 PM, "1 hr, 20 min ago". Made up in full,
     /// so it never holds a real name or a stored time, whatever the App Group holds.
     static let sampleAgoMs: Double = 80 * 60_000
-    static func sample() -> SmallWidgetModel {
+    static func sample(picked: [String] = WDefaults.small) -> SmallWidgetModel {
         var m = SmallWidgetModel(mode: .feed, url: WidgetLink.home)
         m.isSample = true
         m.name = WCopy.smallSampleName
@@ -94,6 +151,8 @@ enum SmallWidget {
         m.meridiem = WCopy.timePm
         m.ago = WidgetClock.ago(fromMs: 0, nowMs: sampleAgoMs)
         m.a11y = WCopy.fill(WCopy.a11yLastFeed, ["name": WCopy.smallSampleName, "time": WCopy.smallSampleClock + " " + WCopy.timePm])
+        let keys = SmallButtons.resolve(picked: picked, allowed: Set(SmallButtons.choices), healthOpen: false)
+        m.buttons = SmallButtons.faces(keys, name: WCopy.smallSampleName)
         return m
     }
 
@@ -102,18 +161,20 @@ enum SmallWidget {
 
     /// What a snapshot request draws. The gallery asks with isPreview true and always gets the sample: it must never show a
     /// real baby's name, nor a blank when nothing is stored yet. A real snapshot request draws the stored one.
-    static func snapshotModel(isPreview: Bool, stored: SmallSnapshot?, now: Date, calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
-        isPreview ? sample() : model(stored, now: now, calendar: calendar)
+    static func snapshotModel(isPreview: Bool, stored: SmallSnapshot?, picked: [String] = WDefaults.small, now: Date,
+                              calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
+        isPreview ? sample(picked: picked) : model(stored, picked: picked, now: now, calendar: calendar)
     }
 
-    static func model(json: String?, now: Date, calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
-        model(SmallSnapshot.decode(json), now: now, calendar: calendar)
+    static func model(json: String?, picked: [String] = WDefaults.small, now: Date, calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
+        model(SmallSnapshot.decode(json), picked: picked, now: now, calendar: calendar)
     }
 
     /// signedOut: "Open Cubby to sign in." ok with no baby: "Open Cubby to pick a baby." ok but stale (over WRules.staleMs
     /// since the app last saw it): "Open Cubby to catch up." (statuses are hidden, spec 6.9). ok with a baby: that feed.
     /// Anything else (no snapshot, unreadable, unknown version, quiet or loss): the cub alone.
-    static func model(_ snap: SmallSnapshot?, now: Date, calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
+    static func model(_ snap: SmallSnapshot?, picked: [String] = WDefaults.small, now: Date,
+                      calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
         guard let s = snap else { return mark() }
         if s.state == "signedOut" { return message(WCopy.fallbackSignedOut) }
         guard s.state == "ok" else { return mark() }
@@ -124,6 +185,9 @@ enum SmallWidget {
         var m = SmallWidgetModel(mode: .feed, url: WidgetLink.url(baby: baby.id) ?? WidgetLink.home)
         m.name = baby.name
         m.labelTail = WCopy.sepDot + WCopy.smallLastFeed
+        m.baby = WidgetLink.isBabyId(baby.id) ? baby.id : nil
+        let keys = SmallButtons.resolve(picked: picked, allowed: SmallButtons.allowed(s.shortcuts ?? []), healthOpen: baby.healthOpen ?? false)
+        m.buttons = SmallButtons.faces(keys, name: baby.name)
         if let feed = baby.last.feed, feed.isFinite {
             let p = WidgetClock.parts(feed, calendar)
             m.clock = p.clock
@@ -133,8 +197,8 @@ enum SmallWidget {
             let said = (day.map { $0.text + " " } ?? "") + p.clock + " " + p.meridiem
             m.a11y = WCopy.fill(WCopy.a11yLastFeed, ["name": baby.name, "time": said])
         } else {
-            m.notYet = WCopy.statusNotYet
-            m.a11y = WCopy.fill(WCopy.a11yLastFeed, ["name": baby.name, "time": WCopy.statusNotYet])
+            m.notYet = WCopy.statusNoFeed
+            m.a11y = WCopy.fill(WCopy.a11yNoFeed, ["names": baby.name])
         }
         return m
     }
@@ -205,6 +269,16 @@ enum WidgetLink {
         guard let b = baby else { return home }
         guard isBabyId(b) else { return nil }
         return URL(string: base + "?baby=" + b + "&from=widget")
+    }
+
+    /// A small widget button's link: ?go=<go>&baby=<id>&from=widget. go must be one a button may open and the baby id
+    /// a real one, else nil. A nil go is the body link above.
+    static func url(baby: String?, go: String?) -> URL? {
+        guard let go = go else { return url(baby: baby) }
+        guard WActions.all.contains(where: { $0.places.contains("small") && $0.go == go }) else { return nil }
+        guard let b = baby else { return URL(string: base + "?go=" + go + "&from=widget") }
+        guard isBabyId(b) else { return nil }
+        return URL(string: base + "?go=" + go + "&baby=" + b + "&from=widget")
     }
 
     enum Incoming: Equatable {

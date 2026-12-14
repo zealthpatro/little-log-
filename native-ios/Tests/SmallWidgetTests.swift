@@ -48,8 +48,83 @@ final class SmallWidgetTests: XCTestCase {
         XCTAssertEqual(m.mode, .feed)
         XCTAssertNil(m.clock)
         XCTAssertNil(m.ago)
-        XCTAssertEqual(m.notYet, WCopy.statusNotYet)
+        XCTAssertEqual(m.notYet, "No feed yet")
+        XCTAssertEqual(m.notYet, WCopy.statusNoFeed)
+        XCTAssertEqual(m.a11y, "No feed yet for Robin")
         XCTAssertEqual(m.name, "Robin")
+    }
+
+    // ---- the two buttons (founder, 14 Dec 2026; spec F9) -----------------------------------------------------------
+
+    func buttons(_ picked: [String] = WDefaults.small, shortcuts: Any? = ["feed", "sleep", "diaper"], healthOpen: Any? = false,
+                 state: String = "ok") -> SmallWidgetModel {
+        var b = baby("b1", "Robin", feed: feedMs)
+        b["healthOpen"] = healthOpen
+        var o: [String: Any] = ["v": 1, "state": state, "at": now.timeIntervalSince1970 * 1000, "activeBabyId": "b1", "babies": [b]]
+        o["shortcuts"] = shortcuts
+        return SmallWidget.model(json: json(o), picked: picked, now: now, calendar: utc)
+    }
+
+    func keys(_ m: SmallWidgetModel) -> [String] { m.buttons.map(\.key) }
+
+    func testTheDefaultButtonsAreSleepThenFeedForTheBabyShown() {
+        let m = buttons()
+        XCTAssertEqual(keys(m), ["sleep", "feed"])
+        XCTAssertEqual(m.buttons.map(\.label), ["Sleep", "Feed"])
+        XCTAssertEqual(m.buttons.map(\.a11y), ["Sleep for Robin, opens Cubby", "Feed for Robin, opens Cubby"])
+        XCTAssertEqual(m.baby, "b1")
+        XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?baby=b1&from=widget", "the body tap is as before")
+    }
+
+    func testAnyTwoOfTheSixCanBePicked() {
+        XCTAssertEqual(SmallButtons.choices, ["feed", "sleep", "diaper", "pump", "activity", "health"])
+        XCTAssertEqual(keys(buttons(["diaper", "pump"])), ["diaper", "pump"])
+        XCTAssertEqual(keys(buttons(["activity", "health"])), ["activity", "health"])
+        XCTAssertEqual(buttons(["diaper", "pump"]).buttons.map(\.label), ["Nappy", "Pump"])
+        // The same pick twice, or a key no button has: the defaults stand in, never two of one.
+        XCTAssertEqual(keys(buttons(["sleep", "sleep"])), ["sleep", "feed"])
+        XCTAssertEqual(keys(buttons(["feed", "feed"])), ["feed", "sleep"])
+        XCTAssertEqual(keys(buttons(["voice", "measure"])), ["sleep", "feed"])
+        XCTAssertEqual(keys(buttons([])), ["sleep", "feed"])
+    }
+
+    func testWhileAnIllnessIsOpenTheSecondButtonIsHealthUnlessAlreadyPicked() {
+        XCTAssertEqual(keys(buttons(healthOpen: true)), ["sleep", "health"])
+        XCTAssertEqual(keys(buttons(["diaper", "pump"], healthOpen: true)), ["diaper", "health"])
+        XCTAssertEqual(keys(buttons(["health", "feed"], healthOpen: true)), ["health", "feed"])
+        XCTAssertEqual(keys(buttons(["feed", "health"], healthOpen: true)), ["feed", "health"])
+        // It goes back to the pick when the illness closes.
+        XCTAssertEqual(keys(buttons(["diaper", "pump"], healthOpen: false)), ["diaper", "pump"])
+        XCTAssertEqual(keys(buttons(healthOpen: nil)), ["sleep", "feed"], "an older snapshot with no flag")
+    }
+
+    func testAButtonSheMayNotUseIsNotDrawn() {
+        XCTAssertEqual(keys(buttons(shortcuts: ["feed"])), ["feed"])
+        XCTAssertEqual(keys(buttons(["diaper", "sleep"], shortcuts: ["feed"])), [], "never swapped for one she did not pick")
+        XCTAssertEqual(keys(buttons(["pump", "activity"], shortcuts: ["feed"])), ["pump", "activity"])
+        for none in [[] as [String], nil, ["note"]] as [[String]?] {
+            XCTAssertEqual(keys(buttons(["pump", "activity"], shortcuts: none)), [], "\(String(describing: none))")
+        }
+    }
+
+    func testThereAreNoButtonsWhereThereIsNoBabyToLogFor() {
+        for m in [buttons(state: "signedOut"), buttons(state: "quiet"), buttons(state: "something-new"),
+                  model(app(babies: [])), model(app(at: now.timeIntervalSince1970 * 1000 - Double(WRules.staleMs) - 60_000)),
+                  model(nil), SmallWidget.placeholderModel()] {
+            if m.isSample { continue }   // the placeholder is the sample, redacted
+            XCTAssertEqual(m.buttons, [], "\(m.mode)")
+        }
+    }
+
+    func testTheGallerySampleShowsThePickedButtons() {
+        let m = SmallWidget.snapshotModel(isPreview: true, stored: nil, picked: ["diaper", "pump"], now: now)
+        XCTAssertEqual(keys(m), ["diaper", "pump"])
+        XCTAssertNil(m.baby, "the made-up baby is nobody's link")
+    }
+
+    func testTheEditWidgetDefaultsAndChoicesAreTheSameRules() {
+        XCTAssertEqual(SmallConfigIntent().picked, ["sleep", "feed"])
+        XCTAssertEqual(SmallButtonChoice.allCases.map(\.rawValue), SmallButtons.choices)
     }
 
     func testStaleIsTheCatchUpMessageNotOldTimes() {

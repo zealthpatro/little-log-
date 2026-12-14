@@ -152,6 +152,19 @@ check_plugin() {   # <CubbyWidgetPlugin.swift>
   return $r
 }
 
+check_intents() {   # <built App.app>: what iOS reads to run a widget button. CubbyOpenIntent must be in the APP's own metadata
+  # (that is what makes iOS run it in the app's process and bring Cubby forward) and in the extension's, which also carries
+  # the Edit Widget sheet. Read from the built bundles: a target that lost the file compiles without a word.
+  local d=$1 r=0 out
+  out=$(plutil -extract actions.CubbyOpenIntent.openAppWhenRun raw -o - "$d/Metadata.appintents/extract.actionsdata" 2>/dev/null)
+  [ "$out" = true ] || { fail "the built App has no CubbyOpenIntent that opens it: a widget button would open nothing"; r=1; }
+  for name in CubbyOpenIntent SmallConfigIntent; do
+    plutil -extract "actions.$name.identifier" raw -o - "$d/PlugIns/CubbyWidget.appex/Metadata.appintents/extract.actionsdata" >/dev/null 2>&1 \
+      || { fail "the built CubbyWidget.appex has no $name"; r=1; }
+  done
+  [ $r = 0 ] && ok "built AppIntents metadata: CubbyOpenIntent in the App (opens it) and the extension, SmallConfigIntent in the extension"
+  return $r
+}
 check_built_plist() {   # <built App.app/Info.plist>: a check that graded nothing is a FAIL
   local f=$1
   [ -f "$f" ] || { fail "no simulator-built App Info.plist at $f (run tools/ios_launch_smoke.sh first)"; return 1; }
@@ -286,6 +299,7 @@ judge() {
   check_stray "$IOS" "$ROOT/native-ios"
   check_built_plist "$BUILT_PLIST"
   check_appex "$BUILT_APPEX"
+  check_intents "$(dirname "$BUILT_PLIST")"
   check_idempotent "$IOS/App.xcodeproj/project.pbxproj" ruby "$ROOT/tools/cap_ios_configure.rb"
   local udid="${CUBBY_SIM_UDID:-$(newest_iphone)}" log="$OUT_DIR/widget-tests.log" rc
   [ -n "$udid" ] || { fail "no iPhone simulator for the XCTest run"; return; }
@@ -337,6 +351,16 @@ EOF
   mkdir -p "$T/fake.appex"; printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.littlecubby.app.widget</string><key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string></dict></dict></plist>\n' > "$T/fake.appex/Info.plist"
   cp "$ROOT/native-ios/CubbyWidget/PrivacyInfo.xcprivacy" "$T/fake.appex/"
   plant_red "an appex that is not a WidgetKit extension" "not a com.apple.widgetkit-extension" check_appex "$T/fake.appex"
+
+  # the built AppIntents metadata: an App that lost the intent, then an extension that lost its two
+  local Mx="$T/intents/App.app" Me="$T/intents/App.app/PlugIns/CubbyWidget.appex"
+  mkdir -p "$Mx/Metadata.appintents" "$Me/Metadata.appintents"
+  printf '{"actions":{}}\n' > "$Mx/Metadata.appintents/extract.actionsdata"
+  printf '{"actions":{"CubbyOpenIntent":{"identifier":"CubbyOpenIntent"},"SmallConfigIntent":{"identifier":"SmallConfigIntent"}}}\n' > "$Me/Metadata.appintents/extract.actionsdata"
+  plant_red "a built App without the widget button's intent" "the built App has no CubbyOpenIntent" check_intents "$Mx"
+  printf '{"actions":{"CubbyOpenIntent":{"identifier":"CubbyOpenIntent","openAppWhenRun":true}}}\n' > "$Mx/Metadata.appintents/extract.actionsdata"
+  printf '{"actions":{}}\n' > "$Me/Metadata.appintents/extract.actionsdata"
+  plant_red "a built extension without the button and Edit Widget intents" "appex has no SmallConfigIntent" check_intents "$Mx"
 
   mkdir -p "$T/reg/App"; cp "$ROOT/native-ios/App/CubbyPlugins.swift" "$ROOT/native-ios/App/CubbyWidgetPlugin.swift" "$T/reg/App/"
   plant_red "a root view controller that never calls registerCubbyPlugins()" "nothing calls registerCubbyPlugins" check_registered "$T/reg"

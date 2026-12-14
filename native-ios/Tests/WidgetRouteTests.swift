@@ -10,7 +10,52 @@ final class WidgetRouteTests: XCTestCase {
         lines = []
         OpenRouter.pending = nil
         OpenRouter.pendingWidget = nil
+        OpenRouter.buttonHost = nil
         OpenRouter.log = { [unowned self] in self.lines.append($0) }
+    }
+
+    override func tearDown() {
+        OpenRouter.buttonHost = nil
+        OpenRouter.pendingWidget = nil
+        super.tearDown()
+    }
+
+    // ---- a button: CubbyOpenIntent, run in the app's process -------------------------------------------------------
+
+    func testAButtonInARunningAppOpensItsSheetForThatBaby() async throws {
+        for (key, baby) in [("sleep", "b1"), ("feed", "b2"), ("diaper", "b1"), ("pump", "b1"), ("activity", "b1"), ("health", "b1")] {
+            let web = FakeWeb(answer: 1)
+            OpenRouter.buttonHost = { web }
+            _ = try await CubbyOpenIntent(action: key, baby: baby).perform()
+            let link = "https://little-cubby.com/app/?go=" + key + "&baby=" + baby + "&from=widget"
+            await MainActor.run {
+                XCTAssertEqual(web.runs, [OpenRouter.jsCall(link)], key)
+                XCTAssertEqual(web.loads, [], key)
+                XCTAssertNil(OpenRouter.pendingWidget, key)
+            }
+        }
+    }
+
+    func testAColdButtonTapIsHeldUntilTheAppIsReady() {
+        XCTAssertTrue(OpenRouter.button(key: "sleep", baby: "b1"), "no web view yet: the app is still starting")
+        XCTAssertEqual(OpenRouter.pendingWidget, OpenRouter.WidgetTap(baby: "b1", go: "sleep"))
+        let web = FakeWeb(answer: 1)
+        OpenRouter.openPendingWidget(web: { web }, later: { _ in XCTFail("no retry") })   // sceneDidBecomeActive
+        XCTAssertEqual(web.runs, [OpenRouter.jsCall("https://little-cubby.com/app/?go=sleep&baby=b1&from=widget")])
+        XCTAssertNil(OpenRouter.pendingWidget)
+    }
+
+    func testAButtonThatIsNoButtonOpensNothing() {
+        let web = FakeWeb(answer: 1)
+        OpenRouter.buttonHost = { web }
+        for (key, baby) in [("voice", "b1"), ("measure", "b1"), ("sleep&go=x", "b1"), ("sleep", "b 1"), ("sleep", "b1&go=x"), ("", nil)] as [(String, String?)] {
+            XCTAssertFalse(OpenRouter.button(key: key, baby: baby), key)
+        }
+        XCTAssertTrue(web.runs.isEmpty && web.loads.isEmpty)
+        XCTAssertNil(OpenRouter.pendingWidget)
+        XCTAssertNil(WidgetLink.url(baby: "b1", go: "voice"))
+        XCTAssertNil(WidgetLink.url(baby: "b 1", go: "feed"))
+        XCTAssertEqual(WidgetLink.url(baby: nil, go: "feed")?.absoluteString, "https://little-cubby.com/app/?go=feed&from=widget")
     }
 
     private func u(_ s: String) -> URL { URL(string: s)! }

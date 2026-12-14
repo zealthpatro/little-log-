@@ -199,13 +199,13 @@
         "mode": "full",
         "rows": [
           {
-            "a11y": "Robin's last feed, not logged",
+            "a11y": "No feed yet for Robin",
             "agoAt": null,
             "baby": null,
             "by": null,
             "day": null,
             "label": "Last feed",
-            "value": "not logged",
+            "value": "No feed yet",
             "whose": null
           },
           {
@@ -285,6 +285,88 @@
         "token": false
       },
       "name": "medium-a-notyet"
+    },
+    {
+      "expect": {
+        "buttons": [],
+        "header": {
+          "age": null,
+          "ask": null,
+          "fresh": null,
+          "moment": null,
+          "name": null
+        },
+        "line": null,
+        "message": null,
+        "mode": "full",
+        "rows": [
+          {
+            "a11y": "No feed yet for Robin",
+            "agoAt": null,
+            "baby": null,
+            "by": null,
+            "day": null,
+            "label": "No feed yet",
+            "value": null,
+            "whose": null
+          }
+        ],
+        "url": "https://little-cubby.com/app/?baby=b1&from=widget"
+      },
+      "input": {
+        "app": {
+          "activeBabyId": "b1",
+          "at": 1794885240000,
+          "babies": [
+            {
+              "age": {
+                "n": 2,
+                "unit": "month"
+              },
+              "by": {
+                "feed": null,
+                "nappy": null,
+                "sleep": null
+              },
+              "healthOpen": false,
+              "id": "b1",
+              "last": {
+                "feed": null,
+                "nappy": null,
+                "sleep": null
+              },
+              "moments": [],
+              "name": "Robin",
+              "nap": null
+            }
+          ],
+          "lockScreen": {
+            "hide": false
+          },
+          "pregnancy": null,
+          "shortcuts": [
+            "feed",
+            "sleep",
+            "diaper",
+            "activity"
+          ],
+          "state": "ok",
+          "twins": false,
+          "v": 1
+        },
+        "cellWidth": 87.5,
+        "config": {
+          "baby": "b1"
+        },
+        "family": "lockRect",
+        "nap": null,
+        "now": 1794885240000,
+        "phase": "A",
+        "platform": "ios",
+        "pull": null,
+        "token": false
+      },
+      "name": "lockrect-no-feed"
     },
     {
       "expect": {
@@ -13398,13 +13480,13 @@
         "mode": "full",
         "rows": [
           {
-            "a11y": "Robin and Wren's last feed, not logged",
+            "a11y": "No feed yet for Robin and Wren",
             "agoAt": null,
             "baby": "Robin and Wren",
             "by": null,
             "day": null,
             "label": null,
-            "value": "not logged",
+            "value": "No feed yet",
             "whose": null
           }
         ],
@@ -13618,6 +13700,6 @@
     }
   ],
   "napCases": [],
-  "source": "1944fc4dc6c7d00d946d2f5ac153f50fae909983c0bf70b266987fa0f88125ba",
+  "source": "fef2b8033ed1512ee68d1cd41443e33e093a48c7f223692ef87adc7f717fcfe4",
   "tz": "UTC"
 }
