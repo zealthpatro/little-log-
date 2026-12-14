@@ -1,0 +1,750 @@
+#!/usr/bin/env node
+/* pay-page: the pay host's pages (pay.little-cubby.com), judged three ways (Paddle plan PR1b).
+ *
+ *   node tools/pay_page_check.js                     static: this tree's words, links, prices, config and policy
+ *   node tools/pay_page_check.js --self-test         static, then each static rule staged red (gate pay-page)
+ *   node tools/pay_page_check.js --browser <url>     Chrome on the Worker's own answers, served from this tree:
+ *                                                    contrast in light and dark at 320px and 1280px, the focus ring,
+ *                                                    no sideways scroll, no policy violation, nothing from another
+ *                                                    host; <url> is the tree server, asked for the pages the footer
+ *                                                    links to
+ *   node tools/pay_page_check.js --browser --self-test <url>
+ *                                                    then each browser rule and the live judge staged red against
+ *                                                    local servers (gate pay-page-browser)
+ *   node tools/pay_page_check.js --live [base] [--expect-config]
+ *                                                    pay(live): the DEPLOYED host, https://pay.little-cubby.com by
+ *                                                    default. No card, no checkout, nothing written.
+ *
+ * WHY. The pay page is the page Paddle's reviewer opens before it approves the domain, and from go-live the page
+ * card entry sits on. It is a string module under workers/, so the site's SEO, craft and contrast gates never see
+ * it; this holds it to the same rules (DESIGN.md A1 and A7, WCAG AA through marketing_contrast_check's own
+ * predicate), and holds its policy to paddle-core's strict mode, so nothing can run on it, injected or not.
+ *
+ * pay(live), and why it is expect-config-aware. Billing deploys are manual and lag merges (plan decision 10), so
+ * the committed config and the deployed one differ between a billing merge and its deploy. Without
+ * --expect-config, pay(live) judges what is deployed by the mode /health reports (the enforced policy, the
+ * headers, and that nothing loads from a host that mode does not allow) and only reports a difference from the
+ * committed config as DEPLOY PENDING. With --expect-config (run by the CEO session right after each billing
+ * deploy, and before the founder submits the domain) any difference is red: the policy byte for byte, the
+ * switches, the CSP mode and the page words. A host with no DNS record at all is NOT DEPLOYED: green while the
+ * committed PAY_PAGE is off (nothing is served, and no family can need the page yet), red with --expect-config,
+ * and red whenever the committed PAY_PAGE is on, because from then payments depend on it. It sits in gates.js's
+ * live list (non-blocking, like every live gate) and in no CI job: the CI live job gains it in PR5, after the
+ * first deploy.
+ */
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const net = require('net');
+const dns = require('dns');
+const http = require('http');
+const path = require('path');
+const { pathToFileURL } = require('url');
+
+const ROOT = path.join(__dirname, '..');
+const ARGS = process.argv.slice(2);
+const SELF = ARGS.includes('--self-test');
+const BROWSER = ARGS.includes('--browser');
+const LIVE = ARGS.includes('--live');
+const EXPECT = ARGS.includes('--expect-config');
+const URL_ARG = (ARGS.find((a) => /^https?:\/\//.test(a)) || '').replace(/\/$/, '');
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const PAY_BASE = 'https://pay.little-cubby.com';
+const SITE = 'https://little-cubby.com';
+const OFFLINE_RULES = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1';
+
+let pass = 0, fail = 0;
+const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         ' + String(typeof x === 'string' ? x : JSON.stringify(x)).slice(0, 400) : '')); } };
+
+/* ---------- the Worker's modules, loaded in this process ---------- */
+const BILLING = path.join(ROOT, 'workers', 'pro-billing');
+const MODS = ['worker-paddle.js', 'paddle-core.js', 'pay-page.js'];
+const treeSources = () => Object.fromEntries(MODS.map((m) => [m, fs.readFileSync(path.join(BILLING, m), 'utf8')]));
+/* Each module copied to a temp dir as .mjs (import specifiers rewritten), so Node loads it as an ES module on any
+   version, whatever the repo's package type. A source the router imports that is not in MODS is refused. */
+async function loadPay(sources) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-pay-page-'));
+  try {
+    for (const [name, src] of Object.entries(sources)) {
+      for (const m of src.matchAll(/\bfrom\s*['"]\.\/([^'"]+)['"]/g)) if (!MODS.includes(m[1])) throw new Error(name + ' imports ./' + m[1] + ', which this checker does not load');
+      fs.writeFileSync(path.join(dir, name.replace(/\.js$/, '.mjs')), src.replace(/(\bfrom\s*['"]\.\/[^'"]+)\.js(['"])/g, '$1.mjs$2'));
+    }
+    const at = (n) => pathToFileURL(path.join(dir, n.replace(/\.js$/, '.mjs'))).href;
+    const routerMod = await import(at('worker-paddle.js'));
+    return { router: routerMod.default, routerMod, page: await import(at('pay-page.js')), core: await import(at('paddle-core.js')) };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const committedVars = (toml) => {
+  const out = {};
+  const m = /^\s*\[vars\]\s*$([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(String(toml).split('\n').map((l) => l.replace(/#.*$/, '')).join('\n'));
+  if (m) for (const l of m[1].split('\n')) { const v = /^\s*([A-Za-z_]\w*)\s*=\s*"([^"]*)"\s*$/.exec(l); if (v) out[v[1]] = v[2]; }
+  return out;
+};
+const readToml = () => fs.readFileSync(path.join(BILLING, 'wrangler.toml'), 'utf8');
+
+/* ---------- reading a page ---------- */
+const visible = (html) => String(html).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
+  .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+const tagTexts = (html, re) => [...String(html).matchAll(re)].map((m) => visible(m[1]));
+const hrefs = (html) => [...String(html).matchAll(/<a\b[^>]*\bhref\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)].map((m) => ({ href: m[1], text: visible(m[2]) }));
+const words = (s) => (String(s).match(/[A-Za-z0-9$][\w'.$-]*/g) || []).length;
+const parsePolicy = (v) => {
+  const out = {};
+  for (const part of String(v || '').split(';')) { const t = part.trim().split(/\s+/).filter(Boolean); if (t.length) out[t[0].toLowerCase()] = t.slice(1); }
+  return out;
+};
+const sha256b64 = (s) => require('crypto').createHash('sha256').update(String(s), 'utf8').digest('base64');
+
+/* ---------- the static rules ---------- */
+const ALLOWED_LINKS = { terms: SITE + '/terms/', privacy: SITE + '/privacy/', refund: SITE + '/refund/', app: SITE + '/app/' };
+const SYSTEM_FONTS = new Set(['-apple-system', 'blinkmacsystemfont', 'segoe ui', 'roboto', 'helvetica neue', 'helvetica', 'arial', 'sans-serif',
+  'georgia', 'times new roman', 'serif', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-rounded', 'ui-monospace', 'monospace']);
+const PROPER = new Set(['Cubby', 'Pro', 'PDF', 'US', 'VAT', 'Paddle']);
+const CAPS_OK = new Set(['PDF', 'VAT', 'USD', 'FAQ']);
+const OTHER_CURRENCY = /£|€|₹|د\.إ|\b(AED|EUR|GBP|INR|CAD|AUD)\b/;
+const BRIEF = { product: 160, done: 60 };
+/* What every answer must carry besides the policy. The exact table is test/paddle-workerd.test.js's; this is the floor. */
+const REQUIRED_HEADERS = [['x-content-type-options', (v) => v === 'nosniff'], ['cache-control', (v) => v === 'no-store'],
+  ['strict-transport-security', (v) => /max-age=\d{7,}/.test(v || '')], ['referrer-policy', (v) => !!v && v !== 'unsafe-url'],
+  ['permissions-policy', (v) => !!v && !/\bpayment=\(\)/.test(v)]];
+
+function familiesOf(css) {
+  const out = [];
+  for (const m of String(css).matchAll(/font-family\s*:\s*([^;}]+)/gi)) out.push(...m[1].split(','));
+  for (const m of String(css).matchAll(/(?:^|[;{\s])font\s*:\s*([^;}]+)/gi)) {
+    const f = /\d(?:px|rem|em|%|pt)(?:\s*\/\s*[\d.]+\w*)?\s+(.+)$/.exec(m[1].trim());
+    out.push(...(f ? f[1] : m[1]).split(','));
+  }
+  return out.map((f) => f.trim().replace(/^["']|["']$/g, '').toLowerCase()).filter(Boolean);
+}
+
+/* t: everything one judgement reads (gatherStatic). Returns [[rule, message]]. */
+function staticFindings(t) {
+  const out = [];
+  const bad = (rule, msg) => out.push([rule, msg]);
+  const pages = { product: t.product, done: t.done };
+  for (const [name, html] of Object.entries(pages)) {
+    if (/<script\b/i.test(html) || /\son[a-z]+\s*=/i.test(html) || /javascript:/i.test(html) || /cdn\.paddle\.com/i.test(html)) bad('no-script', name + ' carries a script, a handler or a script URL');
+    const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]);
+    if (styles.length !== 1 || styles[0] !== t.css) bad('one-style', name + ' has ' + styles.length + ' <style> blocks, or one that is not PAGE_CSS (the policy hashes PAGE_CSS)');
+    if (/\sstyle\s*=/i.test(html)) bad('one-style', name + ' has a style= attribute, which the hash cannot allow');
+    const el = /<(link|img|iframe|object|embed|form|base|svg|video|audio|source)\b|<meta\s+http-equiv/i.exec(html);
+    if (el) bad('one-style', name + ' has a <' + el[1] + '> (no image, frame, form or outside resource on this page)');
+  }
+  if (/url\s*\(|@import|@font-face|image-set\s*\(/i.test(t.css)) bad('css-local', 'the styles fetch something (url(), @import, @font-face)');
+  const fams = familiesOf(t.css).filter((f) => !SYSTEM_FONTS.has(f));
+  if (fams.length) bad('css-local', 'a font that is not a system font: ' + fams.join(', '));
+
+  /* Links: only the four site pages and the support address, each page of the site present in this tree. */
+  const need = { product: ['terms', 'privacy', 'refund', 'app', 'mail'], done: ['terms', 'privacy', 'refund', 'app', 'mail'] };
+  const appText = { product: 'Open Cubby', done: 'Back to Cubby' };
+  for (const [name, html] of Object.entries(pages)) {
+    const links = hrefs(html);
+    const has = new Set();
+    for (const l of links) {
+      const k = Object.keys(ALLOWED_LINKS).find((x) => ALLOWED_LINKS[x] === l.href) || (l.href === 'mailto:' + t.contact ? 'mail' : null);
+      if (!k) { bad('links', name + ' links to ' + l.href + ', not one of the site pages or the support address'); continue; }
+      has.add(k);
+      if (k === 'app' && l.text !== appText[name]) bad('links', name + '\'s link to Cubby reads "' + l.text + '", not "' + appText[name] + '"');
+    }
+    for (const k of need[name]) if (!has.has(k)) bad('links', name + ' has no link to ' + (ALLOWED_LINKS[k] || 'mailto:' + t.contact));
+    if (!visible(html).includes(t.contact)) bad('links', name + ' does not show the support address');
+  }
+  for (const [k, u] of Object.entries(ALLOWED_LINKS)) if (!t.exists(u.slice(SITE.length + 1))) bad('links', u + ' is linked but ' + u.slice(SITE.length + 1) + 'index.html is not in this tree');
+
+  /* Prices: what the page quotes is the catalog, and the catalog is what the app and the pricing page sell. */
+  const P = t.prices;
+  const product = visible(t.product), done = visible(t.done);
+  const allowed = new Set([P.monthly, P.annual, +(P.annual / 12).toFixed(2)].map((n) => Number(n)));
+  for (const [name, s] of [['product', product], ['done', done]]) {
+    for (const m of s.matchAll(/\$\s?(\d+(?:\.\d{1,2})?)/g)) if (!allowed.has(Number(m[1]))) bad('prices', name + ' quotes $' + m[1] + ', not a catalog price');
+    if (OTHER_CURRENCY.test(s)) bad('prices', name + ' names another currency: ' + OTHER_CURRENCY.exec(s)[0]);
+  }
+  if (P.currency !== 'USD') bad('prices', 'PRICES.currency is ' + P.currency + ', and the catalog sells in USD');
+  if (!product.includes('$' + P.monthly + ' a month') || !product.includes('$' + P.annual + ' a year') || !/\bUS dollars\b/.test(product)) bad('prices', 'the product page does not say $' + P.monthly + ' a month, $' + P.annual + ' a year, in US dollars');
+  if (!t.appHtml.includes('$' + P.annual + ' a year') || !t.appHtml.includes('$' + P.monthly + ' a month')) bad('prices', 'the app\'s paywall does not quote $' + P.monthly + ' a month and $' + P.annual + ' a year (app/index.html)');
+  if (!new RegExp('\\$' + P.monthly + '\\b').test(t.pricingHtml) || !new RegExp('\\$' + P.annual + '\\b').test(t.pricingHtml)) bad('prices', 'the pricing page does not quote $' + P.monthly + ' and $' + P.annual);
+  const cat = /^CATALOG\s*=\s*\{\s*'USD'\s*:\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*\}/m.exec(t.claimsPy || '');
+  if (cat && (Number(cat[1]) !== P.monthly || Number(cat[2]) !== P.annual)) bad('prices', 'claims_truth_check.py CATALOG is USD ' + cat[1] + ' and ' + cat[2] + ', the page quotes ' + P.monthly + ' and ' + P.annual);
+
+  /* The trial: for new subscribers only, in one sentence. */
+  const trial = product.split(/(?<=[.!?])\s+/).find((s) => /7-day free trial/.test(s));
+  if (!trial || !/\bnew to Pro\b|\bnew subscribers\b/.test(trial)) bad('trial', 'the product page does not offer the 7-day free trial to new subscribers only, in one sentence');
+
+  /* Voice: DESIGN.md A1 and A7. */
+  for (const [name, html] of Object.entries(pages)) {
+    const text = visible(html);
+    if (/—/.test(html)) bad('voice', name + ' has an em-dash');
+    if (/(?<!\d)–|–(?!\d)/.test(text)) bad('voice', name + ' uses an en-dash as a dash (only between numbers)');
+    if (/\s-{1,2}\s|\w--\w/.test(text)) bad('voice', name + ' uses a hyphen as a dash');
+    const heads = tagTexts(html, /<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/gi).concat(tagTexts(html, /<title>([\s\S]*?)<\/title>/gi), hrefs(html).map((l) => l.text));
+    for (const h of heads) {
+      const ws = h.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w));
+      const up = ws.slice(1).map((w) => w.replace(/[^A-Za-z']/g, '')).filter((w) => /^[A-Z]/.test(w) && !PROPER.has(w));
+      if (up.length) bad('voice', name + ': "' + h + '" is not sentence case (' + up.join(', ') + ')');
+    }
+    if (!/\byour?\b/i.test(text)) bad('voice', name + ' never speaks to the reader as you');
+    if (/\busers?\b|\bcustomers?\b/i.test(text)) bad('voice', name + ' talks about the reader in the third person');
+    const caps = (text.match(/\b[A-Z]{3,}\b/g) || []).filter((w) => !CAPS_OK.has(w));
+    if (caps.length) bad('voice', name + ' shouts: ' + caps.join(', '));
+    if (words(text) > BRIEF[name]) bad('voice', name + ' is ' + words(text) + ' words, past the ' + BRIEF[name] + ' a brief page keeps to');
+  }
+
+  /* Config: every value wrangler.toml commits is one this build serves. */
+  const vars = committedVars(t.toml);
+  for (const k of Object.keys(t.built)) if (!t.built[k].includes(vars[k])) bad('config', 'wrangler.toml commits ' + k + ' = ' + JSON.stringify(vars[k] === undefined ? null : vars[k]) + '; this build serves ' + t.built[k].join(', '));
+  if (!/^\s*main\s*=\s*"worker-paddle\.js"\s*$/m.test(t.toml)) bad('config', 'wrangler.toml does not run worker-paddle.js');
+
+  /* The policy: strict, the page's own style hash, on every answer (errors included), never report-only. */
+  const want = t.expected;
+  const wp = parsePolicy(want['Content-Security-Policy']);
+  if (wp['script-src'] || wp['script-src-elem'] || wp['script-src-attr'] || (wp['default-src'] || []).join(' ') !== "'none'") bad('policy', 'the strict policy allows a script source or has no default-src \'none\'');
+  if ((wp['style-src'] || []).join(' ') !== "'sha256-" + sha256b64(t.css) + "'") bad('policy', 'the strict policy\'s style hash is not PAGE_CSS\'s');
+  for (const a of t.answers) {
+    const h = a.headers;
+    if (h['content-security-policy'] !== want['Content-Security-Policy']) bad('policy', a.label + ' (' + a.status + ') does not enforce the strict policy: ' + JSON.stringify(h['content-security-policy'] || null).slice(0, 120));
+    if (h['reporting-endpoints'] !== want['Reporting-Endpoints']) bad('policy', a.label + ' has no Reporting-Endpoints for /csp-report');
+    if (h['content-security-policy-report-only']) bad('policy', a.label + ' sends a report-only policy');
+    for (const [k, test] of REQUIRED_HEADERS) if (!test(h[k])) bad('policy', a.label + ' (' + a.status + ') lacks ' + k + ' as required: ' + JSON.stringify(h[k] || null));
+  }
+  if (!t.answers.some((a) => a.status === 500)) bad('policy', 'no answer was a thrown error, so the error path was never judged');
+  if (JSON.stringify(t.logs) !== '["pay_error Error"]') bad('error-log', 'the router logged ' + JSON.stringify(t.logs).slice(0, 160) + ', not one line naming the thrown error\'s type and nothing of its message');
+  const hb = t.health;
+  if (!hb || hb.ok !== true || hb.csp !== 'strict' || hb.payPage !== 'off' || hb.selling !== 'off' || hb.page !== t.pageId) bad('policy', '/health, run on the committed vars, does not say ok, strict, off, off and this tree\'s page id: ' + JSON.stringify(hb));
+  return out;
+}
+
+/* Everything staticFindings reads, from this tree, with any module source replaced by `over`. */
+async function gatherStatic(over) {
+  const sources = Object.assign(treeSources(), over || {});
+  const { router, routerMod, page, core } = await loadPay(sources);
+  const toml = readToml();
+  const env = committedVars(toml);
+  const css = await core.cspHash(page.PAGE_CSS);
+  const expected = core.cspHeaders('strict', { css });
+  const logs = [];
+  const call = async (label, p, init, e) => {
+    const real = console.log;
+    console.log = (...a) => logs.push(a.join(' '));
+    let r;
+    try { r = await router.fetch(new Request(PAY_BASE + p, init || {}), e === undefined ? env : e); } finally { console.log = real; }
+    const headers = {};
+    r.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+    return { label, status: r.status, headers, text: await r.text() };
+  };
+  const answers = [
+    await call('GET /', '/'), await call('GET /done', '/done'), await call('HEAD /', '/', { method: 'HEAD' }),
+    await call('GET /health', '/health'), await call('GET /no-such-page', '/no-such-page'), await call('POST /', '/', { method: 'POST' }),
+    await call('POST /csp-report as text/plain', '/csp-report', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'x' }),
+    await call('a thrown error (an env that throws)', '/health', {}, new Proxy({}, { get() { throw new Error('staged'); } })),
+  ];
+  let health = null;
+  try { health = JSON.parse(answers[3].text); } catch (e) { /* judged below */ }
+  const file = (rel) => { try { return fs.readFileSync(path.join(ROOT, rel), 'utf8'); } catch (e) { return ''; } };
+  return {
+    product: page.PRODUCT_HTML, done: page.DONE_HTML, css: page.PAGE_CSS, prices: page.PRICES, contact: page.CONTACT, pageId: await page.pageId(),
+    toml, built: routerMod.BUILT || {}, expected, answers, health, logs,
+    appHtml: file('app/index.html'), pricingHtml: file('pricing/index.html'), claimsPy: file('tools/claims_truth_check.py'),
+    exists: (rel) => fs.existsSync(path.join(ROOT, rel, 'index.html')),
+  };
+}
+
+async function runStatic() {
+  console.log('\npay-page, static: ' + path.relative(process.cwd(), BILLING) + '/pay-page.js and the router, on this tree');
+  const t = await gatherStatic();
+  const found = staticFindings(t);
+  for (const rule of ['no-script', 'one-style', 'css-local', 'links', 'prices', 'trial', 'voice', 'config', 'policy', 'error-log']) {
+    const mine = found.filter((f) => f[0] === rule);
+    ok(rule + (mine.length ? '' : ': ' + RULE_SAYS[rule]), mine.length === 0, mine.map((f) => f[1]).join('; '));
+  }
+  const cat = /^CATALOG\s*=/m.test(t.claimsPy);
+  console.log('  (prices held to app/index.html\'s paywall, pricing/index.html' + (cat ? ' and claims_truth_check.py\'s CATALOG' : '; claims_truth_check.py has no CATALOG on this tree, so it is not compared') + ')');
+  console.log('  (' + words(visible(t.product)) + ' words on the product page, ' + words(visible(t.done)) + ' on the done page; page id ' + t.pageId + ')');
+  return t;
+}
+const RULE_SAYS = {
+  'no-script': 'neither page carries a script, a handler, a script URL or Paddle',
+  'one-style': 'one <style>, exactly PAGE_CSS, and no image, frame, form, link or style= attribute',
+  'css-local': 'the styles fetch nothing and use system fonts only',
+  links: 'only the terms, privacy, refund and app pages and the support address, each in this tree; "Open Cubby" and "Back to Cubby"',
+  prices: '$9 a month and $90 a year in US dollars, as the app and the pricing page sell it, and no other amount or currency',
+  trial: 'the 7-day free trial is for new subscribers, in one sentence',
+  voice: 'no em-dash or dash stand-in, sentence case, second person, no shouting, brief',
+  config: 'wrangler.toml runs the Paddle router with values this build serves',
+  policy: 'every answer, a thrown error included, enforces paddle-core\'s strict policy with the page\'s style hash, and the floor headers; /health says so',
+  'error-log': 'of eight answers, only the thrown error logged, one line naming its type and nothing of its message',
+};
+
+/* Each static rule staged red on its own, from the tree's own inputs. */
+async function selfTestStatic(t) {
+  console.log('\nself-test (static): each rule staged red, each companion green');
+  const rep = (s, a, b) => { if (!s.includes(a)) throw new Error('stage does not apply: ' + a.slice(0, 60)); return s.replace(a, b); };
+  const P = (f) => (x) => Object.assign({}, x, { product: f(x.product) });
+  const D = (f) => (x) => Object.assign({}, x, { done: f(x.done) });
+  const STAGES = [
+    ['a script tag injected into the page', 'no-script', P((s) => rep(s, '</body>', '<script src="https://static.cloudflareinsights.com/beacon.min.js"></script></body>'))],
+    ['an onclick handler', 'no-script', D((s) => rep(s, '<a class="cta"', '<a onclick="x()" class="cta"'))],
+    ['Paddle.js named on the strict page', 'no-script', P((s) => rep(s, '</main>', '<p>https://cdn.paddle.com/paddle/v2/paddle.js</p></main>'))],
+    ['a style= attribute', 'one-style', P((s) => rep(s, '<h1>', '<h1 style="color:red">'))],
+    ['a second <style> block', 'one-style', D((s) => rep(s, '</head>', '<style>p{}</style></head>'))],
+    ['an image from another host', 'one-style', P((s) => rep(s, '</main>', '<img src="https://example.com/x.png" alt=""></main>'))],
+    ['a stylesheet link', 'one-style', P((s) => rep(s, '</head>', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces"></head>'))],
+    ['a web font in the styles', 'css-local', (x) => Object.assign({}, x, { css: x.css + '\nh1{font-family:"Fraunces",serif}' })],
+    ['a url() in the styles', 'css-local', (x) => Object.assign({}, x, { css: x.css + '\nbody{background:url(https://example.com/bg.png)}' })],
+    ['a link to another host', 'links', P((s) => rep(s, 'href="https://little-cubby.com/terms/"', 'href="https://evil.example/terms/"'))],
+    ['a relative link (it would resolve on the pay host)', 'links', D((s) => rep(s, 'href="https://little-cubby.com/privacy/"', 'href="/privacy/"'))],
+    ['the refund link gone', 'links', P((s) => rep(s, /<a href="https:\/\/little-cubby\.com\/refund\/">Refunds<\/a>/.exec(s)[0], 'Refunds'))],
+    ['the support address gone from the done page', 'links', D((s) => s.split('support@little-cubby.com').join('help'))],
+    ['"Back to Cubby" reworded', 'links', D((s) => rep(s, '>Back to Cubby<', '>Continue<'))],
+    ['a linked page missing from the tree', 'links', (x) => Object.assign({}, x, { exists: (rel) => rel !== 'refund/' && x.exists(rel) })],
+    ['a price that is not in the catalog', 'prices', P((s) => rep(s, '$9 a month', '$10 a month'))],
+    ['another currency', 'prices', P((s) => rep(s, 'in US dollars', 'in US dollars (or £8)'))],
+    ['the app\'s paywall selling another price', 'prices', (x) => Object.assign({}, x, { appHtml: x.appHtml.split('$9 a month').join('$12 a month') })],
+    ['the pricing page quoting another price', 'prices', (x) => Object.assign({}, x, { pricingHtml: x.pricingHtml.replace(/\$90\b/g, '$99') })],
+    ['claims_truth_check.py\'s CATALOG on another annual price', 'prices', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {'USD': (9, 99)}\n" })],
+    ['the trial offered to everyone', 'trial', P((s) => rep(s, 'If you\'re new to Pro, you start with', 'You start with'))],
+    ['an em-dash', 'voice', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few extras — nice ones.'))],
+    ['an en-dash as a dash', 'voice', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you – truly.'))],
+    ['a hyphen as a dash', 'voice', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you - truly.'))],
+    ['a Title Case heading', 'voice', P((s) => rep(s, '<h2>What Pro includes</h2>', '<h2>What Pro Includes</h2>'))],
+    ['a page that never says you', 'voice', D((s) => rep(rep(rep(s, 'Thank you for choosing Cubby Pro. It turns on for your family in Cubby shortly.', 'Pro turns on shortly.'), '<h1>You\'re all set</h1>', '<h1>All set</h1>'), '<title>You\'re all set', '<title>All set'))],
+    ['the reader in the third person', 'voice', P((s) => rep(s, 'Pro adds a few extras.', 'Pro gives users a few extras.'))],
+    ['shouting', 'voice', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few EXTRAS.'))],
+    ['a page past brief', 'voice', D((s) => rep(s, '</main>', '<p>' + 'a little more to read '.repeat(20) + '</p></main>'))],
+    ['CSP_MODE committed as golive-a', 'config', (x) => Object.assign({}, x, { toml: x.toml.replace(/^CSP_MODE = .*$/m, 'CSP_MODE = "golive-a"') })],
+    ['PAY_PAGE committed on', 'config', (x) => Object.assign({}, x, { toml: x.toml.replace(/^PAY_PAGE = .*$/m, 'PAY_PAGE = "on"') })],
+    ['SELLING not committed at all', 'config', (x) => Object.assign({}, x, { toml: x.toml.replace(/^SELLING = .*$/m, '') })],
+    ['main back on the Stripe worker.js', 'config', (x) => Object.assign({}, x, { toml: x.toml.replace(/^main = .*$/m, 'main = "worker.js"') })],
+  ];
+  for (const [label, rule, f] of STAGES) {
+    let got = [];
+    try { got = staticFindings(f(t)); } catch (e) { got = [['threw', e.message]]; }
+    ok('staged ' + label + ': ' + rule + ' goes RED', got.some((g) => g[0] === rule), got);
+  }
+  /* The policy rule reads the Worker's own answers, so these stage a changed module and judge its answers. */
+  const src = treeSources();
+  const MOD_STAGES = [
+    ['the policy sent report-only', 'worker-paddle.js', 'if (p) for (const [k, v] of Object.entries(p)) h.set(k, v);',
+      "if (p) for (const [k, v] of Object.entries(p)) h.set(k === 'Content-Security-Policy' ? 'content-security-policy-report-only' : k, v);"],
+    ['a report-only policy beside the enforced one', 'worker-paddle.js', "  else h.set('content-security-policy', DENY_ALL);",
+      "  else h.set('content-security-policy', DENY_ALL);\n  h.set('content-security-policy-report-only', \"default-src 'none'\");"],
+    ['a thrown error answered without the headers', 'worker-paddle.js', '    return secure(res);', '    return res.status >= 500 ? res : secure(res);'],
+    ['nosniff dropped from every answer', 'worker-paddle.js', "  'x-content-type-options': 'nosniff',\n", ''],
+    ['the page\'s style not the hashed PAGE_CSS', 'pay-page.js', "'<style>' + PAGE_CSS + '</style>", "'<style>' + PAGE_CSS + 'p{}</style>"],
+    ['/health reporting no page id', 'worker-paddle.js', 'page: await wordsId() };', 'page: null };'],
+    ['a thrown error logged with its message', 'worker-paddle.js', "console.log('pay_error ' + String((e && e.name) || 'Error')", "console.log('pay_error ' + String((e && e.message) || 'Error')"],
+  ];
+  for (const [label, file, from, to] of MOD_STAGES) {
+    if (!src[file].includes(from)) { ok('staged ' + label + ': the stage applies to ' + file, false, from); continue; }
+    let got = [];
+    try { got = staticFindings(await gatherStatic({ [file]: src[file].split(from).join(to) })); } catch (e) { got = [['threw', e.message]]; }
+    const want = file === 'pay-page.js' ? ['one-style', 'policy'] : /logged/.test(label) ? ['error-log'] : ['policy'];
+    ok('staged ' + label + ': ' + want.join(' or ') + ' goes RED', got.some((g) => want.includes(g[0])), got);
+  }
+  /* Companions: each green. */
+  const greens = [
+    ['an en-dash between two numbers', D((s) => s.replace('</main>', '<p>For ages 0–3.</p></main>'))],
+    ['the derived $7.50 a month', P((s) => s.replace('in US dollars.', 'in US dollars, about $7.50 a month paid yearly.'))],
+    ['a heading with a proper noun', P((s) => s.replace('<h2>What Pro includes</h2>', '<h2>What Cubby Pro includes</h2>'))],
+    ['claims_truth_check.py\'s CATALOG at the same prices', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {'USD': (9, 90)}\n" })],
+  ];
+  for (const [label, f] of greens) { const got = staticFindings(f(t)); ok('companion: ' + label + ' is not flagged', got.length === 0, got); }
+}
+
+/* ---------- serving the Worker's answers locally (browser mode and the live judge's self-test) ---------- */
+const PORT_HOSTS = [undefined, '0.0.0.0', '127.0.0.1', '::1'];
+const freeOn = (port, host) => new Promise((res) => {
+  const s = net.createServer();
+  s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL'));
+  s.listen(host === undefined ? { port } : { port, host }, () => s.close(() => res(true)));
+});
+/* A port nothing listens on at any address, from 20000-32000 (outside the ephemeral ranges), as tools/gates.js picks. */
+async function freePort() {
+  for (let i = 0; i < 200; i++) {
+    const p = 20000 + Math.floor(Math.random() * 12001);
+    let free = true;
+    for (const h of PORT_HOSTS) if (!(await freeOn(p, h))) { free = false; break; }
+    if (free) return p;
+  }
+  throw new Error('no free port in 20000-32000');
+}
+/* handler(Request) -> Response, on 127.0.0.1. Returns { base, close }. */
+async function serve(handler) {
+  const port = await freePort();
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', async () => {
+      try {
+        const body = chunks.length && req.method !== 'GET' && req.method !== 'HEAD' ? Buffer.concat(chunks) : undefined;
+        const r = await handler(new Request('http://127.0.0.1:' + port + req.url, { method: req.method, headers: req.headers, body }));
+        const h = {};
+        r.headers.forEach((v, k) => { h[k] = v; });
+        res.writeHead(r.status, h);
+        res.end(Buffer.from(await r.arrayBuffer()));
+      } catch (e) { res.writeHead(502); res.end('serve: ' + e.message); }
+    });
+  });
+  await new Promise((r) => server.listen(port, '127.0.0.1', r));
+  return { base: 'http://127.0.0.1:' + port, close: () => new Promise((r) => server.close(() => r())) };
+}
+/* The other host the staged pages reach for: a script and a pixel. */
+const OUTSIDE = (req) => {
+  const p = new URL(req.url).pathname;
+  if (p === '/beacon.js') return new Response('window.__beacon = 1;', { headers: { 'content-type': 'text/javascript' } });
+  if (p === '/pixel.png') return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64'), { headers: { 'content-type': 'image/png' } });
+  return new Response('no', { status: 404 });
+};
+/* A router whose answers are rewritten after it, as a zone or a broken deploy would. */
+const wrapAnswers = (router, env, f) => async (req) => f(req, await router.fetch(req, env));
+async function rewriteHtml(res, f) {
+  const type = res.headers.get('content-type') || '';
+  if (!/text\/html/.test(type)) return res;
+  return new Response(f(await res.text()), { status: res.status, headers: res.headers });
+}
+function withHeaders(res, f) { const h = new Headers(res.headers); f(h); return new Response(res.body, { status: res.status, headers: h }); }
+
+/* ---------- Chrome ---------- */
+let browser = null;
+async function chrome(offline) {
+  if (browser) return browser;
+  const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
+  const dl = require('./gate_downloads');
+  browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(),
+    args: ['--no-sandbox', '--disable-gpu'].concat(offline ? [OFFLINE_RULES] : []) });
+  return browser;
+}
+const originOf = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.origin : null; } catch (e) { return null; } };
+/* Loads base+p and reports: completed requests to an origin `allowed` refuses, refused ones, policy violations. */
+async function visit(base, p, allowed, opts = {}) {
+  const page = await browser.newPage();
+  const seen = { status: 0, completed: [], refused: [], violations: [], errors: [] };
+  try {
+    if (opts.view) await page.setViewport(opts.view);
+    if (opts.scheme) await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: opts.scheme }]);
+    page.on('response', (r) => { const o = originOf(r.url()); if (o && !allowed(o)) seen.completed.push(o + ' (' + r.request().resourceType() + ')'); });
+    page.on('requestfailed', (r) => { const o = originOf(r.url()); if (o && !allowed(o)) seen.refused.push({ origin: o, type: r.resourceType() }); });
+    page.on('console', (m) => { const s = m.text(); if (s.startsWith('CSPV ') || /Content Security Policy/i.test(s)) seen.violations.push(s.slice(0, 220)); });
+    page.on('pageerror', (e) => seen.errors.push(String((e && e.message) || e).slice(0, 200)));
+    await page.evaluateOnNewDocument(() => document.addEventListener('securitypolicyviolation', (e) => console.log('CSPV ' + e.effectiveDirective + ' ' + e.blockedURI)));
+    const res = await page.goto(base + p, { waitUntil: 'networkidle0', timeout: 30000 });
+    seen.status = res ? res.status() : 0;
+    await new Promise((r) => setTimeout(r, opts.linger || 300));
+    if (opts.measure) seen.measure = await opts.measure(page);
+  } finally { await page.close(); }
+  /* A refused request is one the policy stopped (a violation names its origin); any other failure to a foreign
+     host may still have left the browser, so it counts as completed. */
+  for (const r of seen.refused) if (!seen.violations.some((v) => v.includes(r.origin))) seen.completed.push(r.origin + ' (' + r.type + ', failed without a policy refusal)');
+  return seen;
+}
+
+/* Contrast, the focus ring and sideways scroll, measured in the page and judged with marketing_contrast_check's predicate. */
+const { ratio, needed } = require('./marketing_contrast_check');
+async function measurePage(page) {
+  const out = await page.evaluate(() => {
+    const parse = (c) => { const m = String(c).match(/[\d.]+/g); return m ? m.slice(0, 4).map(Number) : null; };
+    const bodyBg = parse(getComputedStyle(document.body).backgroundColor) || [255, 255, 255, 1];
+    const effBg = (el) => {
+      const stack = [];
+      for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+        const cs = getComputedStyle(n);
+        if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+        const c = parse(cs.backgroundColor);
+        if (c && (c[3] === undefined || c[3] > 0)) { stack.push(c); if (c[3] === undefined || c[3] >= 1) break; }
+      }
+      let bg = bodyBg.slice(0, 3);
+      for (const c of stack.reverse()) { const a = c[3] === undefined ? 1 : c[3]; bg = bg.map((v, i) => Math.round(c[i] * a + v * (1 - a))); }
+      return bg;
+    };
+    const rows = [];
+    const seen = new Set();
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let t;
+    while ((t = w.nextNode())) {
+      if (!t.nodeValue.trim()) continue;
+      const el = t.parentElement; if (!el || seen.has(el)) continue; seen.add(el);
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) continue;
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
+      rows.push({ fg: parse(cs.color).slice(0, 3), bg: effBg(el), px: parseFloat(cs.fontSize), w: parseInt(cs.fontWeight, 10) || 400, txt: t.nodeValue.trim().slice(0, 30) });
+    }
+    return { rows, bodyBg: bodyBg.slice(0, 3), overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+  });
+  await page.keyboard.press('Tab');
+  out.ring = await page.evaluate(() => {
+    const parse = (c) => { const m = String(c).match(/[\d.]+/g); return m ? m.slice(0, 4).map(Number) : null; };
+    const el = document.activeElement; if (!el || el === document.body) return null;
+    const cs = getComputedStyle(el);
+    if (cs.outlineStyle === 'none' || !parseFloat(cs.outlineWidth)) return { none: true, txt: (el.textContent || '').trim().slice(0, 30) };
+    let bg = parse(getComputedStyle(document.body).backgroundColor);
+    for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) { const c = parse(getComputedStyle(n).backgroundColor); if (c && (c[3] === undefined || c[3] >= 1)) { bg = c; break; } }
+    return { fg: parse(cs.outlineColor).slice(0, 3), bg: bg.slice(0, 3), txt: (el.textContent || '').trim().slice(0, 30) };
+  });
+  return out;
+}
+const VIEWS = [{ name: '320px', view: { width: 320, height: 740, deviceScaleFactor: 1, isMobile: true, hasTouch: true } },
+  { name: '1280px', view: { width: 1280, height: 900, deviceScaleFactor: 1 } }];
+const MIN_TEXT = { '/': 12, '/done': 4 };
+/* Every browser rule over one served base: [[rule, message]], plus what was seen. */
+async function browserFindings(base) {
+  const out = [];
+  out.lowest = {};
+  const own = originOf(base);
+  const bodies = {};
+  for (const p of ['/', '/done']) for (const v of VIEWS) for (const scheme of ['light', 'dark']) {
+    const where = p + ' at ' + v.name + ', ' + scheme;
+    const s = await visit(base, p, (o) => o === own, { view: v.view, scheme, measure: measurePage });
+    if (s.status !== 200) { out.push(['load', where + ' answered ' + s.status]); continue; }
+    if (s.violations.length) out.push(['violation', where + ': ' + s.violations.join(' | ')]);
+    if (s.completed.length) out.push(['foreign', where + ' loaded from ' + s.completed.join(', ')]);
+    if (s.errors.length) out.push(['violation', where + ' threw: ' + s.errors.join(' | ')]);
+    const m = s.measure;
+    const lows = m.rows.filter((r) => r.bg && ratio(r.fg, r.bg) < needed(r.px, r.w)).map((r) => ratio(r.fg, r.bg) + ' < ' + needed(r.px, r.w) + ' "' + r.txt + '"');
+    for (const r of m.rows.filter((x) => x.bg)) { const v = ratio(r.fg, r.bg); if (!(out.lowest[scheme] && out.lowest[scheme].v <= v)) out.lowest[scheme] = { v, txt: r.txt }; }
+    if (lows.length) out.push(['contrast', where + ': ' + lows.slice(0, 3).join(' · ')]);
+    const measured = m.rows.filter((r) => r.bg).length;
+    if (measured < MIN_TEXT[p]) out.push(['measured', where + ': only ' + measured + ' text elements measured']);
+    if (!m.ring || m.ring.none) out.push(['focus', where + ': Tab shows no focus ring' + (m.ring ? ' on "' + m.ring.txt + '"' : '')]);
+    else if (ratio(m.ring.fg, m.ring.bg) < 3) out.push(['focus', where + ': the focus ring is ' + ratio(m.ring.fg, m.ring.bg) + ':1 on "' + m.ring.txt + '"']);
+    if (m.overflow > 1) out.push(['overflow', where + ' scrolls sideways by ' + m.overflow + 'px']);
+    bodies[p + ' ' + v.name + ' ' + scheme] = m.bodyBg.join(',');
+  }
+  for (const p of ['/', '/done']) for (const v of VIEWS) {
+    const l = bodies[p + ' ' + v.name + ' light'], d = bodies[p + ' ' + v.name + ' dark'];
+    if (l && d && l === d) out.push(['dark', p + ' at ' + v.name + ': dark and light have the same background, so dark was never measured']);
+  }
+  return out;
+}
+
+async function runBrowser() {
+  console.log('\npay-page, browser: the Worker\'s own answers from this tree, in Chrome (offline: only 127.0.0.1 resolves)');
+  await chrome(true);
+  const { router } = await loadPay(treeSources());
+  const env = committedVars(readToml());
+  const srv = await serve((req) => router.fetch(req, env));
+  try {
+    const found = await browserFindings(srv.base);
+    for (const rule of ['load', 'violation', 'foreign', 'contrast', 'measured', 'focus', 'overflow', 'dark']) {
+      const mine = found.filter((f) => f[0] === rule);
+      ok(rule + (mine.length ? '' : ': ' + BROWSER_SAYS[rule]), mine.length === 0, mine.map((f) => f[1]).join('; '));
+    }
+    console.log('  (lowest text contrast measured: ' + Object.entries(found.lowest).map(([k, x]) => x.v + ':1 ' + k + ' on "' + x.txt + '"').join(', ') + ')');
+  } finally { await srv.close(); }
+  if (URL_ARG) {
+    const found = await footerFindings(URL_ARG);
+    ok('the pages the footer and the button link to answer 200 on this tree (' + URL_ARG + ')', found.length === 0, found.map((f) => f[1]).join('; '));
+  } else ok('the tree server was given, so the footer\'s pages can be asked', false, 'pass the tree server URL (tools/gates.js passes it as url)');
+}
+/* The site pages both pages link to, asked of a server holding the site: [[rule, message]]. */
+async function footerFindings(base) {
+  const out = [];
+  for (const u of Object.values(ALLOWED_LINKS)) {
+    const p = u.slice(SITE.length);
+    const s = await new Promise((r) => http.get(base + p, (res) => { res.resume(); r(res.statusCode); }).on('error', () => r(0)));
+    if (s !== 200) out.push(['footer', base + p + ' answered ' + s]);
+  }
+  return out;
+}
+const BROWSER_SAYS = {
+  load: '/ and /done answer 200 at 320px and 1280px, light and dark',
+  violation: 'no policy violation and no page error on either page',
+  foreign: 'nothing loads from any host but the page\'s own',
+  contrast: 'every text clears WCAG AA (marketing_contrast_check\'s predicate) in light and dark',
+  measured: 'each page had its text measured (12 on /, 4 on /done, at least)',
+  focus: 'Tab shows a focus ring of 3:1 or more',
+  overflow: 'no sideways scroll at 320px or 1280px',
+  dark: 'dark mode was applied, so it was measured',
+};
+
+/* Each browser rule staged red against a local server. */
+async function selfTestBrowser() {
+  console.log('\nself-test (browser): each rule staged red on a local server');
+  const src = treeSources();
+  const env = committedVars(readToml());
+  const outside = await serve(OUTSIDE);
+  const tree = await loadPay(src);
+  const variant = async (file, from, to) => { if (!src[file].includes(from)) throw new Error('stage does not apply: ' + from); return (await loadPay(Object.assign({}, src, { [file]: src[file].split(from).join(to) }))).router; };
+  const STAGES = [
+    ['a script injected after the Worker (the strict policy refuses it)', 'violation',
+      wrapAnswers(tree.router, env, (req, res) => rewriteHtml(res, (h) => h.replace('</body>', '<script src="' + outside.base + '/beacon.js"></script></body>')))],
+    ['no policy at all, and an image from another host', 'foreign',
+      wrapAnswers(tree.router, env, (req, res) => rewriteHtml(withHeaders(res, (h) => h.delete('content-security-policy')), (h) => h.replace('</main>', '<img src="' + outside.base + '/pixel.png" alt=""></main>')))],
+    ['soft text too light to read', 'contrast', await variant('pay-page.js', '--soft:#6E635B', '--soft:#C9BFB4')],
+    ['the focus ring thrown away', 'focus', await variant('pay-page.js', "'a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:6px}',", "'a:focus-visible{outline:none}',")],
+    ['a page wider than a phone', 'overflow', await variant('pay-page.js', "'main{max-width:560px;", "'main{min-width:600px;max-width:560px;")],
+    ['no dark styles', 'dark', await variant('pay-page.js', "'@media (prefers-color-scheme:dark){", "'@media (min-width:99999px){")],
+    ['/done answering 500', 'load', wrapAnswers(tree.router, env, (req, res) => (new URL(req.url).pathname === '/done' ? new Response('no', { status: 500 }) : res))],
+    ['the words hidden, so nothing is measured', 'measured', await variant('pay-page.js', "'main{max-width:560px;", "'main{visibility:hidden;max-width:560px;")],
+  ];
+  for (const [label, rule, h] of STAGES) {
+    const srv = await serve(typeof h === 'function' && h.length === 1 ? h : (req) => h.fetch(req, env));
+    let got = [];
+    try { got = await browserFindings(srv.base); } catch (e) { got = [['threw', e.message]]; } finally { await srv.close(); }
+    ok('staged ' + label + ': ' + rule + ' goes RED', got.some((g) => g[0] === rule), got.slice(0, 4));
+  }
+  /* The footer's pages, asked of a stand-in site with no refund page. */
+  const site = await serve((req) => new Response('page', { status: new URL(req.url).pathname === '/refund/' ? 404 : 200 }));
+  try {
+    const got = await footerFindings(site.base);
+    ok('staged a site with no /refund/: footer goes RED', got.length === 1 && /\/refund\/ answered 404/.test(got[0][1]), got);
+  } finally { await site.close(); }
+  await outside.close();
+}
+
+/* ---------- pay(live) ---------- */
+const MODES = ['strict', 'golive-a'];
+/* What a mode lets the page load from, besides its own origin. */
+const allowedFor = (mode, own) => (o) => o === own || (mode === 'golive-a' && /^https:\/\/([a-z0-9-]+\.)*paddle\.com$/.test(o));
+/* The enforced policy, judged on its shape for a mode: nothing runs in strict, only Paddle's CDN and hashes in golive-a,
+   no host outside paddle.com anywhere, and the frame, base and form locks. */
+function policyShape(value, mode) {
+  const out = [];
+  const p = parsePolicy(value);
+  if ((p['default-src'] || []).join(' ') !== "'none'") out.push("default-src is not 'none'");
+  for (const d of ['frame-ancestors', 'base-uri', 'form-action']) if ((p[d] || []).join(' ') !== "'none'") out.push(d + " is not 'none'");
+  const scripts = ['script-src', 'script-src-elem', 'script-src-attr'].filter((d) => p[d]);
+  if (mode === 'strict' && scripts.length) out.push('strict, yet ' + scripts.join(', ') + ' is set');
+  for (const d of scripts) for (const s of p[d]) if (!(mode === 'golive-a' && (s === 'https://cdn.paddle.com' || /^'sha256-[A-Za-z0-9+/]{43}='$/.test(s)))) out.push(d + ' allows ' + s);
+  for (const [d, list] of Object.entries(p)) {
+    if (d === 'report-uri' || d === 'report-to') continue;
+    for (const s of list) {
+      if (/^'(none|self)'$|^'sha256-/.test(s)) continue;
+      if (mode === 'golive-a' && /^https:\/\/(\*\.)?([a-z0-9-]+\.)*paddle\.com$/.test(s)) continue;
+      out.push(d + ' allows ' + s);
+    }
+  }
+  return [...new Set(out)];
+}
+async function getJson(u) {
+  const r = await fetch(u, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
+  let body = null;
+  try { body = JSON.parse(await r.text()); } catch (e) { /* judged by the caller */ }
+  return { status: r.status, body };
+}
+/* The judge. committed: wrangler.toml's [vars]; tree: { pageId, policy } of this tree. Returns { findings, notes }. */
+async function judgeLive({ base, expect, committed, tree, offline }) {
+  const findings = [], notes = [];
+  const red = (rule, msg) => findings.push([rule, msg]);
+  const host = new URL(base).hostname;
+  if (!net.isIP(host) && host !== 'localhost') {
+    try { await dns.promises.lookup(host); } catch (e) {
+      if (e.code === 'ENOTFOUND' || e.code === 'EAI_NONAME') {
+        if (expect) red('not-deployed', host + ' has no DNS record, and --expect-config says the committed config is deployed');
+        else if (committed.PAY_PAGE !== 'off') red('not-deployed', host + ' has no DNS record while the committed PAY_PAGE is ' + JSON.stringify(committed.PAY_PAGE || null) + ': payments depend on it');
+        else notes.push('NOT DEPLOYED: ' + host + ' has no DNS record. Nothing is served, so nothing unsafe is, and the committed PAY_PAGE is off. After the deploy run this with --expect-config.');
+        return { findings, notes };
+      }
+      red('dns', host + ' could not be looked up (' + e.code + '), so nothing was judged');
+      return { findings, notes };
+    }
+  }
+  let health;
+  try { health = await getJson(base + '/health'); } catch (e) { red('health', '/health did not answer: ' + e.message); return { findings, notes }; }
+  const hb = health.body || {};
+  if (health.status !== 200 || hb.ok !== true) red('health', '/health answered ' + health.status + ' ' + JSON.stringify(health.body).slice(0, 160));
+  const mode = MODES.includes(hb.csp) ? hb.csp : null;
+  if (!mode) { red('health', '/health names no known CSP mode: ' + JSON.stringify(hb.csp)); return { findings, notes }; }
+  for (const [label, p, init] of [['GET /', '/'], ['GET /done', '/done'], ['GET /health', '/health'], ['GET /csp-report', '/csp-report'], ['GET /no-such-page', '/no-such-page'],
+    ['POST /csp-report as text/plain', '/csp-report', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'x' }]]) {
+    let r;
+    try { r = await fetch(base + p, Object.assign({ redirect: 'manual', signal: AbortSignal.timeout(15000) }, init || {})); await r.arrayBuffer(); } catch (e) { red('answer', label + ' did not answer: ' + e.message); continue; }
+    const csp = r.headers.get('content-security-policy');
+    if (!csp) red('policy-missing', label + ' (' + r.status + ') enforces no policy' + (r.headers.get('content-security-policy-report-only') ? ' (only a report-only one)' : ''));
+    else {
+      for (const s of policyShape(csp, mode)) red('policy-loose', label + ': ' + s);
+      if (expect && csp !== tree.policy['Content-Security-Policy']) red('config', label + ': the enforced policy is not this tree\'s strict policy byte for byte');
+    }
+    for (const [k, test] of REQUIRED_HEADERS) if (!test(r.headers.get(k))) red('headers', label + ' (' + r.status + ') lacks ' + k + ': ' + JSON.stringify(r.headers.get(k)));
+    if (p === '/' && r.status !== 200) red('answer', 'GET / answered ' + r.status);
+  }
+  await chrome(offline);
+  for (const p of ['/', '/done']) {
+    const s = await visit(base, p, allowedFor(mode, originOf(base)), { linger: 1200 });
+    if (s.status !== 200) red('answer', p + ' in Chrome answered ' + s.status);
+    if (s.completed.length) red('foreign', p + ' loaded from a host the ' + mode + ' policy does not allow: ' + s.completed.join(', '));
+    const refused = [...new Set(s.refused.map((r) => r.origin + ' (' + r.type + ')'))];
+    if (refused.length) notes.push('refused on ' + p + ', never run: ' + refused.join(', '));
+  }
+  const deployed = { CSP_MODE: hb.csp, PAY_PAGE: hb.payPage, SELLING: hb.selling, page: hb.page };
+  const want = { CSP_MODE: committed.CSP_MODE, PAY_PAGE: committed.PAY_PAGE, SELLING: committed.SELLING, page: tree.pageId };
+  const diff = Object.keys(want).filter((k) => deployed[k] !== want[k]).map((k) => k + ': deployed ' + JSON.stringify(deployed[k]) + ', committed ' + JSON.stringify(want[k]));
+  if (diff.length && expect) diff.forEach((d) => red('config', d));
+  else if (diff.length) notes.push('DEPLOY PENDING (not a failure without --expect-config): ' + diff.join('; '));
+  return { findings, notes };
+}
+async function treeFacts() {
+  const { page, core } = await loadPay(treeSources());
+  return { pageId: await page.pageId(), policy: core.cspHeaders('strict', { css: await core.cspHash(page.PAGE_CSS) }) };
+}
+async function runLive() {
+  const base = URL_ARG || PAY_BASE;
+  console.log('\npay(live): ' + base + (EXPECT ? ', expecting the committed config' : ', judged by the mode it reports (add --expect-config right after a deploy)'));
+  const committed = committedVars(readToml());
+  const { findings, notes } = await judgeLive({ base, expect: EXPECT, committed, tree: await treeFacts(), offline: false });
+  for (const n of notes) console.log('  --   ' + n);
+  const rules = ['not-deployed', 'dns', 'health', 'answer', 'policy-missing', 'policy-loose', 'headers', 'foreign', 'config'];
+  for (const rule of rules) { const mine = findings.filter((f) => f[0] === rule); if (mine.length) ok(rule, false, mine.map((f) => f[1]).join('; ')); }
+  if (!findings.length) ok(notes.some((n) => /^NOT DEPLOYED/.test(n)) ? 'nothing deployed and nothing needed yet' : 'the deployed pay host enforces its policy, carries its headers, loads nothing it should not' + (EXPECT ? ', and is the committed config and words' : ''), true);
+}
+
+/* The live judge, staged against local servers standing in for deploys (and a name with no DNS record). */
+async function selfTestLive() {
+  console.log('\nself-test (pay(live)\'s judge): local servers stand in for deploys');
+  const src = treeSources();
+  const toml = readToml();
+  const committed = committedVars(toml);
+  const tree = await treeFacts();
+  const { router } = await loadPay(src);
+  const env = committedVars(toml);
+  const outside = await serve(OUTSIDE);
+  const inject = (res) => rewriteHtml(res, (h) => h.replace('</body>', '<script src="' + outside.base + '/beacon.js"></script></body>'));
+  const plain = (req) => router.fetch(req, env);
+  const CASES = [
+    ['the tree\'s own Worker, with --expect-config', plain, true, committed, []],
+    ['a beacon injected after the Worker, refused by the strict policy', wrapAnswers(router, env, (req, res) => inject(res)), true, committed, [], /refused on \/, never run: http:\/\/127\.0\.0\.1:\d+ \(script\)/],
+    ['the same beacon with no policy', wrapAnswers(router, env, (req, res) => inject(withHeaders(res, (h) => h.delete('content-security-policy')))), false, committed, ['foreign', 'policy-missing']],
+    ['the policy sent report-only', wrapAnswers(router, env, (req, res) => withHeaders(res, (h) => { h.set('content-security-policy-report-only', h.get('content-security-policy')); h.delete('content-security-policy'); })), false, committed, ['policy-missing']],
+    ['a policy that lets another host run a script', wrapAnswers(router, env, (req, res) => withHeaders(res, (h) => h.set('content-security-policy', h.get('content-security-policy').replace("default-src 'none'", "default-src 'none'; script-src https://evil.example")))), false, committed, ['policy-loose']],
+    ['a 404 with none of the headers', wrapAnswers(router, env, (req, res) => (res.status === 404 ? new Response('gone', { status: 404 }) : res)), false, committed, ['policy-missing', 'headers']],
+    ['nosniff dropped', wrapAnswers(router, env, (req, res) => withHeaders(res, (h) => h.delete('x-content-type-options'))), false, committed, ['headers']],
+    ['/ answering 404 (a deploy without the page)', wrapAnswers(router, env, (req, res) => (new URL(req.url).pathname === '/' ? withHeaders(new Response('Not found', { status: 404 }), (h) => res.headers.forEach((v, k) => h.set(k, v))) : res)), false, committed, ['answer']],
+    ['/health not ok (a switch this build does not serve)', (req) => router.fetch(req, Object.assign({}, env, { PAY_PAGE: 'on' })), false, committed, ['health']],
+    ['older words deployed, without --expect-config: DEPLOY PENDING only', wrapAnswers(router, env, async (req, res) => (new URL(req.url).pathname === '/health'
+      ? new Response(JSON.stringify(Object.assign(JSON.parse(await res.text()), { page: '0000000000000000' })), { status: 200, headers: res.headers }) : res)), false, committed, [], /^DEPLOY PENDING .*page: deployed "0000000000000000"/],
+    ['older words deployed, with --expect-config', wrapAnswers(router, env, async (req, res) => (new URL(req.url).pathname === '/health'
+      ? new Response(JSON.stringify(Object.assign(JSON.parse(await res.text()), { page: '0000000000000000' })), { status: 200, headers: res.headers }) : res)), true, committed, ['config']],
+    ['go-live A merged, the strict deploy not yet replaced: pending without --expect-config', plain, false, Object.assign({}, committed, { CSP_MODE: 'golive-a', PAY_PAGE: 'on', SELLING: 'on' }), [], /^DEPLOY PENDING .*CSP_MODE: deployed "strict", committed "golive-a"/],
+    ['the same with --expect-config', plain, true, Object.assign({}, committed, { CSP_MODE: 'golive-a', PAY_PAGE: 'on', SELLING: 'on' }), ['config']],
+  ];
+  for (const [label, handler, expect, comm, want, note] of CASES) {
+    const srv = await serve(handler);
+    let r;
+    try { r = await judgeLive({ base: srv.base, expect, committed: comm, tree, offline: true }); } catch (e) { r = { findings: [['threw', e.message]], notes: [] }; } finally { await srv.close(); }
+    const rules = [...new Set(r.findings.map((f) => f[0]))];
+    const good = want.length ? want.every((w) => rules.includes(w)) : r.findings.length === 0;
+    ok((want.length ? 'staged ' + label + ': ' + want.join(' and ') + ' RED' : label + ': green') + (note ? ', and says so' : ''), good && (!note || r.notes.some((n) => note.test(n))), { findings: r.findings.slice(0, 4), notes: r.notes });
+  }
+  await outside.close();
+  /* A host with no DNS record (.invalid never resolves, RFC 6761). */
+  const NX = 'https://pay.cubby-selftest.invalid';
+  const nx = async (expect, comm) => judgeLive({ base: NX, expect, committed: comm, tree, offline: true });
+  let r = await nx(false, committed);
+  ok('no DNS record, PAY_PAGE off committed: NOT DEPLOYED, green', r.findings.length === 0 && r.notes.some((n) => /^NOT DEPLOYED/.test(n)), r);
+  r = await nx(true, committed);
+  ok('no DNS record with --expect-config: not-deployed RED', r.findings.some((f) => f[0] === 'not-deployed'), r);
+  r = await nx(false, Object.assign({}, committed, { PAY_PAGE: 'on' }));
+  ok('no DNS record while PAY_PAGE on is committed: not-deployed RED', r.findings.some((f) => f[0] === 'not-deployed'), r);
+}
+
+(async () => {
+  try {
+    if (LIVE) await runLive();
+    else if (BROWSER) { await runBrowser(); if (SELF) { await selfTestBrowser(); await selfTestLive(); } }
+    else { const t = await runStatic(); if (SELF) await selfTestStatic(t); }
+  } catch (e) { ok('the run finished', false, (e && e.stack) || e); }
+  finally { if (browser) await browser.close().catch(() => {}); }
+  const tag = LIVE ? 'PAY(LIVE)' : BROWSER ? 'PAY-PAGE-BROWSER' : 'PAY-PAGE';
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  console.log(tag + ': ' + (fail ? 'FAIL' : 'PASS') + '\n');
+  process.exit(fail ? 1 : 0);
+})();
