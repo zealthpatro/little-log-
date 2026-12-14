@@ -2,6 +2,11 @@ name = "cubby-pro-billing"
 main = "worker.js"
 compatibility_date = "2026-01-01"
 
+# No second front door: no workers.dev hostname and no preview URLs. Its only door comes with the pay page's
+# route; until then the Worker answers nowhere. tools/deploy_exclusion_check.js requires both lines.
+workers_dev = false
+preview_urls = false
+
 [vars]
 # Origins allowed to call /checkout and /portal (the webhook ignores CORS).
 ALLOWED_ORIGINS = "https://little-cubby.com,http://localhost:8080"
