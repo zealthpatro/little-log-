@@ -523,8 +523,8 @@ function brandEmojiContext(t, at, openTag) {
 }
 
 /* The components whose labels are data, read by the emoji check through their calls (a whole name: mysegRow( is not one). */
-const LABEL_COMPONENTS = ['segRow', 'chipRow', 'uiButton'];
-const LABEL_CALL = /(?<![\w$])(?:segRow|chipRow|uiButton)\s*\(/;
+const LABEL_COMPONENTS = ['segRow', 'chipRow', 'uiButton', 'sheetHead'];
+const LABEL_CALL = /(?<![\w$])(?:segRow|chipRow|uiButton|sheetHead)\s*\(/;
 function emojiLeads(text) {
   const clean = text.replace(/[©®™←-⇿ -⁯]/g, '');
   const t = clean.trim();
@@ -605,7 +605,7 @@ function scan(root) {
       const inner = decode(m[2].replace(/<[^>]*>/g, ' '));
       if (emojiLeads(inner) && !brandEmojiContext(t, m.index, m[0].slice(0, m[0].indexOf('>') + 1))) hits.push({ id: 'emoji-as-ui-icon', file: f, line: at(m.index), text: inner.replace(/\s+/g, ' ').trim().slice(0, 100) });
     }
-    /* segRow, chipRow and uiButton draw their buttons as ${uiTxt(b.label)}, so the reader above sees no label in them:
+    /* segRow, chipRow and uiButton draw their buttons as ${uiTxt(b.label)}, and sheetHead draws the sheet's <h2> and .sub as ${uiTxt(title)}, so the reader above sees no label in them:
        the guess game's '🎀 Girl' and '💙 Boy' dropped out of the count when they moved onto segRow. Their
        labels are strings handed to the call. So in the app's HTML, every string literal written inside a
        segRow(, chipRow( or uiButton( call that leads with an emoji is a hit at the call's line. A label kept in a
@@ -813,6 +813,7 @@ function selfTest(ok, controlGreen) {
   const RED_MORE = [
     ['coloured-glow', 'a filter:drop-shadow() neon glow', { 'site.css': '.x{filter:drop-shadow(0 0 16px rgba(6,182,212,.8))}\n' }],
     ['multi-exclamation', 'a tell in the body text of app/index.html', { 'app/index.html': page('<p>Saved?! Already</p>') }],
+    ['emdash-js', 'an em dash in a sheetHead title or its line, which are short strings handed to a call, not markup', { 'app/index.html': page("<script>openSheet(`${sheetHead('Saved — tucked in','Nothing else here')}`,'a');</script>") }],
     ['emdash-js', 'an em dash in a string of an inline <script> on a web page', { 'index.html': page('<p>Hi there.</p><script>toast("That photo did not open — try again");</script>') }],
     ['buzz-hard', 'a tell in the meta description', { 'index.html': page('<p>Hi there.</p>', '<title>Cubby</title><meta name="description" content="A game-changing baby log">') }],
     ['buzz-hard', 'a tell in og:description', { 'index.html': page('<p>Hi there.</p>', '<title>Cubby</title><meta property="og:description" content="A game-changing baby log">') }],
@@ -830,6 +831,8 @@ function selfTest(ok, controlGreen) {
     ['emoji-as-ui-icon', 'a leading emoji in a segRow label', { 'app/index.html': page("<script>const s=segRow([['F','🎀 Girl'],['M','Boy']].map(([g,l])=>({label:l, act:'setMyGuess', args:[g]})));</script>") }],
     ['emoji-as-ui-icon', 'a leading emoji in a uiButton label', { 'app/index.html': page("<script>const b=uiButton({label:'🍼 Feed', act:'openFeed'});</script>") }],
     ['emoji-as-ui-icon', 'a leading emoji in a uiButton label whose act is a ternary of two plain actions', { 'app/index.html': page("<script>const b=uiButton({kind:'ghost', label:'🌙 Stop', act:s?'stopSleepNow':'stopFeedNow', args:[id]});</script>") }],
+    ['emoji-as-ui-icon', 'a leading emoji in a sheetHead title', { 'app/index.html': page("<script>openSheet(`${sheetHead('🍼 Feed','How are they feeding right now?')}`,'feed');</script>") }],
+    ['emoji-as-ui-icon', 'a leading emoji in a sheetHead title written as a template', { 'app/index.html': page("<script>openSheet(`${sheetHead(`📄 Doctor report`)}`,'note');</script>") }],
     ['emoji-as-ui-icon', 'a leading emoji in a chipRow label', { 'app/index.html': page("<script>const c=chipRow([{label:'🩺 Visit', act:'pickVisitReason', args:['v']}],{wrap:true});</script>") }],
     ['emoji-as-ui-icon', 'a segRow template label that leads with an emoji', { 'app/index.html': page("<script>const s=segRow([{label:`💙 ${name}`, act:'revealSex', args:['M']}]);</script>") }],
     ['emoji-as-ui-icon', 'a leading emoji in a segRow strip where only another option\'s act is a poster\'s', { 'app/index.html': page("<script>const s=segRow([{label:'🎀 Girl', act:'setMyGuess', args:['F']},{label:'See the poster', act:'openPosterOffer'}]);</script>") }],
@@ -869,6 +872,7 @@ function selfTest(ok, controlGreen) {
     ['an animated page whose linked stylesheet has a reduce rule that stops animation is covered', { 'site.css': RM + '\n', 'index.html': page('<style>.x{animation:fade .3s}@keyframes fade{from{opacity:0}}</style><p>Hello there.</p>', '<title>Cubby</title><link rel="stylesheet" href="/site.css">') }],
     ['an arrow after a real label is not an emoji, and a specific link label is fine', { 'index.html': page('<a href="/x/">Read the sleep guide ↗</a><button>Save ✓</button>') }],
     ['a segRow or chipRow label with a trailing emoji or none, an emoji after a ${} in a template, and a call whose name only ends in segRow, are not icons', { 'app/index.html': page("<script>const s=segRow([{label:'Saved 🤍', act:'a'},{label:'Two girls', act:'b'},{label:`${name} 💙`, act:'c'}]);const c=chipRow([{label:'Night feed 🌙', act:'d'}]);const z=mysegRow([{label:'🎀 Girl'}]);</script>") }],
+    ['a sheetHead title with a trailing emoji or none, one joined on after a +, and a call whose name only ends in sheetHead, are not icons', { 'app/index.html': page("<script>openSheet(`${sheetHead('Saved 🤍','Tucked in.')}${sheetHead((b.name||'')+'\\'s day 🌿')}${mysheetHead('🍼 Feed')}`,'a');</script>") }],
     ['a uiButton label with a trailing emoji or none, one that is a keepsake or a moment, and a call whose name only ends in uiButton, are not icons', { 'app/index.html': page("<script>const a=uiButton({label:'Saved 🤍', act:'a'});const b=uiButton({label:'✨ Make a keepsake', tint:'star', act:'makeKeepsake', args:[p]});const c=uiButton({label:'🎉 Add a moment', act:'makeMomentFromPhoto'});const z=myuiButton({label:'🍼 Feed', act:'x'});</script>") }],
     ['a segRow label that joins a trailing emoji on with a +, as a string or a template, is not an icon', { 'app/index.html': page("<script>const s=segRow([{label:name+' 💙', act:'a'},{label:name + `🎀 ${x}`, act:'b'}]);</script>") }],
   ];

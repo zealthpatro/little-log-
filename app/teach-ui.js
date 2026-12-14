@@ -460,10 +460,21 @@
      It also honours `who`, so a caregiver opening a sheet never gets an affordance pointing at a
      record that is supposed to be private to the owner. */
   var _labelMap = null, _akaList = null;
+  /* A heading is read as words. Drawn through escapeHtml or uiTxt, "Wren's day" is written
+     "Wren&#39;s day" and "Due date & schedule" "Due date &amp; schedule"; both must find the row
+     their plain spelling finds. One pass, so "&amp;#39;" stays the text "&#39;". */
+  var NAMED_ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  function entityText(s) {
+    return String(s || '').replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, function (m, d, h, n) {
+      if (n) return Object.prototype.hasOwnProperty.call(NAMED_ENTITY, n.toLowerCase()) ? NAMED_ENTITY[n.toLowerCase()] : m;
+      var c = d ? +d : parseInt(h, 16);
+      return c > 0 && c <= 0x10FFFF ? String.fromCodePoint(c) : m;
+    });
+  }
   function normLabel(s) {
-    return String(s || '').toLowerCase()
+    return entityText(s).toLowerCase()
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
-      .replace(/&amp;/g, '&').replace(/[^a-z0-9 &]/g, '').replace(/\s+/g, ' ').trim();
+      .replace(/[^a-z0-9 &]/g, '').replace(/\s+/g, ' ').trim();
   }
   function labelMap() {
     if (_labelMap) return _labelMap;
@@ -511,7 +522,10 @@
       if (window.CubbyTeach && window.CubbyTeach.visible().indexOf(id) === -1) return html;
       var d = dot(id);
       if (!d) return html;
-      return html.replace(m[0], '<h2' + m[1] + '>' + m[2] + d + '</h2>');
+      // A function, not a string: a replacement string reads $& and $' as patterns, and escapeHtml
+      // writes "$'" as "$&#39;", so a member-written "Nana $' x" drew the whole heading twice.
+      var h = '<h2' + m[1] + '>' + m[2] + d + '</h2>';
+      return html.replace(m[0], function () { return h; });
     } catch (e) { return html; }
   }
 
