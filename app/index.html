@@ -3391,7 +3391,7 @@ function exportWidgetSnapshot(){
        the photos and the outboxes share it) means no family write, or the later wipes would read 'no family on
        glass' and skip it. The glass keeps what it last held, which is marked. */
     if((snap.state==='ok' || snap.state==='quiet') && !widgetFamilyMark(true)){ _wsLastJson=null; _wsLastAt=0; return; }
-    try{ window.cubbyWidget.setSnapshot(JSON.stringify(snap)); }catch(e){}
+    try{ window.cubbyWidget.setSnapshot(JSON.stringify(snap), widgetSnapshotCtx().viewerUid); }catch(e){}
   }, 400);
 }
 /* The glass may hold a family (B2, the pre-bridge race): one key in localStorage, holding the uid of the account
