@@ -137,6 +137,12 @@ const TREE = [
      which lexes the scripts, and check 13 runs the real call sites. It ratchets the cards the modules
      still write themselves and the other ask looks, so none can grow. */
   { name: 'ask-card',       cmd: ['node', 'tools/ask_card_check.js', '--self-test'] },
+  /* The fourth component, the chip rail (chip, chipRow): the Health log sheets' rails, one of which carried a
+     doctor's id, written by any member of the circle, inside an onclick string. Escaping, actions as values,
+     the class, the icon, the rail, two goldens, purity, the four sheets, exact ratchets on the hand-written
+     chips and rails left (32 and 26), registry acts and raw text at every call, and exactly five call sites.
+     Seen red on ff530a4c, the tree before it: 12 of 12 checks. */
+  { name: 'chip',           cmd: ['node', 'tools/chip_check.js', '--self-test'] },
   /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
      contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
   { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },
@@ -224,6 +230,10 @@ const TREE = [
      should, and Add to home screen reaches the guided install. The static ask-card gate holds the markup.
      Seen red on a copy whose Got it, Not now and Add to home screen each carried the wrong action or value. */
   { name: 'ask-card-taps',   cmd: ['node', 'tools/ask_card_taps_check.js', 'url'] },
+  /* The chip rail, tapped for real in the four Health sheets: each tap lands in the draft the sheet saves, a
+     doctor is chosen and let go by the id the household wrote, and an id with quotes, brackets and an
+     ampersand arrives exactly. Seen red on a copy whose doctor chip dropped its id. */
+  { name: 'chip-taps',       cmd: ['node', 'tools/chip_taps_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },
