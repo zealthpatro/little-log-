@@ -69,6 +69,28 @@ carries native changes and keeps the store build fresh.
 
 App Store submission stays the founder's call, every time.
 
+## Parked: reloading an old page from the service worker (14 Dec 2026)
+
+Idea: on `activate`, when the new worker replaces an older one, call `client.navigate()` on the open window, so a
+build shows in the same open instead of the next cold start.
+
+Parked, not shipped. It can throw away what a parent typed in the first seconds, and there is no real guard: the old
+page has no code to say it is busy. The only limit possible from the worker is time (reload only if install took 4 s or
+less). It also does nothing for an app left in memory. The case that hurt (a build that needed web that was not live)
+is closed by the live-web gate above.
+
+Proof, iOS 27 simulator, app's WKWebView, signed out, localhost (code seen on each open):
+
+| run | first open after deploy | next open |
+| --- | --- | --- |
+| no change | old only | new |
+| with the reload | old, then new | new |
+| with the reload, 9 s install | old only | new |
+
+A first ever install did not reload. If this is ever revived: do not await `navigate()` inside `activate`'s
+`waitUntil` (this worker serves that navigation only once activated), and skip pages that already reload themselves
+when idle.
+
 ## Later: take the Mac out of the loop
 
 The browser gates run only on the Mac (the train's step 3). GitHub runners have Chrome. Moving those gates
