@@ -99,6 +99,16 @@ const MUTANTS = [
     edits: [['[LOCAL_RECORD, LOCAL_PHOTOS, pendingKey(u.uid)]', '[LOCAL_RECORD, LOCAL_PHOTOS]']] },
   { id: 'M7', what: 'another account over this one keeps the account before in memory', sections: ['W'], red: ['W and nothing of Wren\'s is in Yara\'s memory'],
     edits: [[' if (switched) { if (syncUid) releaseDevicePushNoWrite(); teardown(); }', '']] },
+  { id: 'M9', what: 'the record is added without asking', sections: ['G'], red: ['G Bea is asked before anything is added'],
+    edits: [['      askAboutRecord(user, hid, o);\n', '      adoptRecord(user, hid, o);\n']] },
+  { id: 'M10', what: '"Not mine" is not remembered', sections: ['G'], red: ['G Bea, having said Not mine, is not asked again'],
+    edits: [['      try { localStorage.setItem(DECLINED + user.uid, JSON.stringify(d)); } catch (e) {}\n', '']] },
+  { id: 'M11', what: 'the sheet names the baby', sections: ['G'], red: ['G the sheet shows counts only'],
+    edits: [["esc(offerLine(o.counts))", "esc(offerLine(o.counts) + (o.babies[0] ? ' ' + o.babies[0].name : ''))"]] },
+  { id: 'M12', what: 'what her family already holds is offered too', sections: ['G'], red: ['G Ann, whose family holds all of it, is never asked'],
+    edits: [["if (skip[id] || have[id]) return false;", "if (skip[id]) return false;"]] },
+  { id: 'M13', what: 'Add replaces her family\'s babies instead of adding to them', sections: ['G'], red: ['G Cy\'s own baby is still in his family'],
+    edits: [["if (o.babies.length) state.babies = (state.babies || []).concat(o.babies);", "if (o.babies.length) state.babies = o.babies.slice();"]] },
   { id: 'M8', what: 'a switch drops the arriving account\'s outbox', sections: ['W'], red: ['W Yara\'s own unsent entries for that family are still on the phone'],
     edits: [['if (auth.currentUser && hhRef && auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id);', 'if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);']] },
 ];
@@ -436,6 +446,113 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     ok('R and Bea\'s screen shows none of Ann\'s', countOf(scrB) === 0, scrB);
     const r1 = await rawOf(P);
     ok('R and the record stays on the phone as it was: kept apart, not wiped', r1.record === r0.record && r1.photos === r0.photos, { r0, r1 });
+    await P.browserContext().close();
+  }
+
+
+  /* ================================================================================================ */
+  if (want('G')) {
+  console.log('\nG. "Saved on this phone": Ann\'s record, offered once to each account that signs in here, counts only');
+    const ann = legacyRecord('Ann'), mk = marksOf(ann);
+    const LINE = 'We found 2 entries, 1 baby and 1 photo saved on this phone before you signed in. Add them to your Cubby?';
+    const sheet = (page) => page.evaluate(() => { const m = document.querySelector('#llModalOv .ll-modal'); return m && document.getElementById('llAdoptYes') ? m.innerText : null; });
+    /* A new family first says "Welcome to Cubby" and asks her name; the sheet waits its turn behind it, so she answers
+       it, as she would. */
+    const answerWelcome = (page) => page.evaluate(() => {
+      const save = document.getElementById('llFrSave'); if (!save) return false;
+      document.getElementById('llFrName').value = 'Tester';
+      const rel = document.getElementById('llFrRel'); if (rel) { rel.value = 'Caregiver'; rel.dispatchEvent(new Event('change')); }
+      save.click(); return true;
+    });
+    const askedWithin = (page, ms) => until(async () => { await answerWelcome(page); return sheet(page); }, ms);
+    const tap = (page, id) => page.evaluate((i) => { const b = document.getElementById(i); if (b) b.click(); return !!b; }, id);
+    // Ann's family holds all of it (an older build gave it to her family, on her other phone).
+    const Q = await openPhone();
+    const annUid = await makeAccount('ann.g@nextaccount.test');
+    await signIn(Q, 'ann.g@nextaccount.test');
+    ok('Ann signs in on her other phone and boots into a family of her own', await booted(Q, annUid));
+    const hidA = await hidOf(annUid);
+    await familyHolding(Q, ann);
+    ok('(the matcher finds Ann\'s baby, entry and photo in Ann\'s own family)', !!(await until(async () => countOf(await marksIn(hidA, mk)) === 3, 12000)), await marksIn(hidA, mk));
+    await Q.browserContext().close();
+    /* G4: Ann on the shared phone. Her family holds everything the record does, so there is nothing to offer. The
+       phone's copy of her milestone was edited after her family got it: not word for word her family's, so it stays in
+       the record, but her family holds that milestone, so it is not hers to be asked about either. */
+    const annHere = JSON.parse(JSON.stringify(ann));
+    annHere.rec.milestones[0].title = 'First laugh';
+    const P = await openPhone({ seed: annHere });
+    const r0 = await rawOf(P);
+    await signIn(P, 'ann.g@nextaccount.test');
+    ok('Ann signs in on the shared phone', await booted(P, annUid));
+    ok('G Ann, whose family holds all of it, is never asked', !(await askedWithin(P, 9000)), await sheet(P));
+    let recA = null; try { recA = JSON.parse((await rawOf(P)).record || 'null'); } catch (e) {}
+    ok('(the edited milestone is still in the record: the matcher above had something to find)', !!recA && (recA.milestones || []).some((m) => m.title === 'First laugh'), recA);
+    await signOut(P);
+    // Bea: asked, counts only.
+    await P.evaluate((r) => { localStorage.setItem('little-log-v1', r.record); if (r.photos) localStorage.setItem('little-log-photos-v1', r.photos); }, r0);   // staged again as the older build left it
+    const beaUid = await makeAccount('bea.g@nextaccount.test');
+    await signIn(P, 'bea.g@nextaccount.test');
+    ok('Bea signs in and boots into a family of her own', await booted(P, beaUid));
+    const hidB = await hidOf(beaUid);
+    const t1 = await askedWithin(P, 15000);
+    const inB0 = await marksInOwned(beaUid, mk);
+    ok('G Bea is asked before anything is added', !!t1 && countOf(inB0) === 0, { t1, inB0 });
+    ok('G the sheet says what was found, in counts: "' + LINE + '"', !!t1 && t1.includes(LINE), t1);
+    ok('G the sheet shows counts only', !!t1 && !['Baby-of-Ann', 'Ann-older-build', 'Ann-den', 'First laugh'].some((w) => t1.includes(w)), t1);
+    // G6: "Not mine" cannot be remembered (a full phone): nothing is added, and she is asked again.
+    await P.evaluate(() => { const set = Storage.prototype.setItem; window.__fullFor = /^cubby-record-declined:/; Storage.prototype.setItem = function (k, v) { if (window.__fullFor && window.__fullFor.test(k)) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v); }; });
+    await tap(P, 'llAdoptNo');
+    await sleep(1500);
+    ok('G "Not mine" closes the sheet and adds nothing', !(await sheet(P)) && countOf(await marksInOwned(beaUid, mk)) === 0, await marksInOwned(beaUid, mk));
+    const r1 = await rawOf(P);
+    ok('G and leaves the record as it was', r1.record === r0.record && r1.photos === r0.photos, { r0, r1 });
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    ok('(Bea opens Cubby again)', await booted(P, beaUid));
+    ok('G when "Not mine" could not be remembered, she is asked again', !!(await askedWithin(P, 15000)));
+    await tap(P, 'llAdoptNo');
+    await sleep(800);
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    ok('(Bea opens Cubby once more)', await booted(P, beaUid));
+    ok('G Bea, having said Not mine, is not asked again', !(await askedWithin(P, 9000)), await sheet(P));
+    ok('(her answer is kept for her account only)', !!(await P.evaluate((u) => localStorage.getItem('cubby-record-declined:' + u), beaUid)));
+    await signOut(P);
+    // Cy: asked too. Offline, Add writes nothing; online, Add gives it all to his family.
+    const cyUid = await makeAccount('cy.g@nextaccount.test');
+    await signIn(P, 'cy.g@nextaccount.test');
+    ok('Cy signs in and boots into a family of his own', await booted(P, cyUid));
+    const hidC = await hidOf(cyUid);
+    ok('G Cy, another account, is asked', !!(await askedWithin(P, 15000)));
+    await P.evaluate(() => { state.babies = (state.babies || []).concat([{ id: 'bcyg', name: 'Baby-of-Cy', birth: Date.now() - 40 * 86400000, sex: 'M', routines: [] }]); return persist(); });
+    ok('(Cy\'s own baby is on the server)', !!(await until(async () => (((((await adminGet('households/' + hidC)) || {}).app) || {}).babies || []).some((b) => b.id === 'bcyg'), 10000)));
+    await P.setOfflineMode(true);
+    await tap(P, 'llAdoptYes');
+    await sleep(2000);
+    await P.setOfflineMode(false);
+    await sleep(2000);
+    ok('G offline, "Add to my Cubby" adds nothing', countOf(await marksInOwned(cyUid, mk)) === 0, await marksInOwned(cyUid, mk));
+    const r2 = await rawOf(P);
+    ok('G and the record is untouched', r2.record === r0.record && r2.photos === r0.photos, { r0, r2 });
+    await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
+    ok('(Cy opens Cubby again, online)', await booted(P, cyUid));
+    ok('G back online, he is asked again', !!(await askedWithin(P, 15000)));
+    await tap(P, 'llAdoptYes');
+    const inC = await until(async () => { const m = await marksIn(hidC, mk); return countOf(m) === 3 ? m : null; }, 20000);
+    ok('G "Add to my Cubby": Ann\'s baby, entry and photo are in Cy\'s family', !!inC, await marksIn(hidC, mk));
+    const evC = await adminGet('households/' + hidC + '/events/' + mk.eventIds[0]);
+    ok('G the entry is his (authored by him)', !!evC && evC.authorId === cyUid, evC);
+    const appC = (((await adminGet('households/' + hidC)) || {}).app) || {};
+    ok('G and so is the milestone', (appC.milestones || []).some((m) => m.id === ann.rec.milestones[0].id), appC.milestones);
+    ok('G Cy\'s own baby is still in his family', (appC.babies || []).some((b) => b.id === 'bcyg'), (appC.babies || []).map((b) => b.name));
+    ok('G his family\'s settings are his own, not the record\'s', (appC.settings || {}).householdName !== 'Ann-den', appC.settings);
+    const emptied = await until(async () => { const c = await cacheOf(P); let rec = null; try { rec = JSON.parse((await rawOf(P)).record || 'null'); } catch (e) {}
+      return (!c.events.length && !c.babies.length && !c.photos.length && !(rec && (rec.milestones || []).length)) ? c : null; }, 20000);
+    ok('G once the server has it, it leaves the phone\'s record', !!emptied, { cache: await cacheOf(P), raw: await rawOf(P) });
+    await signOut(P);
+    const deeUid = await makeAccount('dee.g@nextaccount.test');
+    await signIn(P, 'dee.g@nextaccount.test');
+    ok('Dee signs in and boots into a family of her own', await booted(P, deeUid));
+    ok('G once added, the next account is not asked', !(await askedWithin(P, 9000)), await sheet(P));
+    ok('G and her family holds none of it', countOf(await marksInOwned(deeUid, mk)) === 0, await marksInOwned(deeUid, mk));
     await P.browserContext().close();
   }
 
