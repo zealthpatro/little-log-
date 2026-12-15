@@ -72,7 +72,7 @@ const RECORD = (ARGS.find((a) => a.startsWith('--record-times=')) || '').slice(1
    suite alone, without --self-test. */
 const MUT_WORKER = ['worker.js', 'workers/', 'schema/', 'wrangler.toml', '.assetsignore', 'test/helpers/'];
 const MUT_ADMIN = MUT_WORKER.concat(['tools/admin_assets_build.js', 'app/fonts/']);
-const MUT_APP = ['app/', 'firestore.rules', 'storage.rules', 'firebase.json', 'tools/serve.js', 'tools/gate_downloads.js', 'test/helpers/'];
+const MUT_APP = ['app/', 'firestore.rules', 'storage.rules', 'firebase.json', 'tools/serve.js', 'tools/gate_downloads.js', 'tools/close_server.js', 'test/helpers/'];
 const mutOf = (...xs) => [...new Set([].concat(...xs))];
 
 // Gates that need a browser get `url`; the runner substitutes the real base URL it started.
@@ -120,6 +120,12 @@ const TREE = [
      runner alone, after which its serve.js must be gone, each staged against a real runner in a temp tree
      (--self-test-tree-server). */
   { name: 'tree-server',     cmd: ['node', 'tools/gates.js', '--self-test-tree-server'] },
+  /* tools/close_server.js is for any local server Chrome talks to: close() + closeAllConnections(), bounded,
+     one line when the bound is hit. On Node 24 and older (CI runs 22) a plain close() waits for Chrome's spare
+     socket, 105-190 s a server, and held CI's tree 8/8 shard silent to its 45-minute limit on PR #90. Today it
+     closes the servers of chaos, inapp-pro, usage-tracker, admin-ui, home-same, ios-signin, native-signin-link
+     and tools/web_shots.js; other servers still close their own, and nothing checks adoption. Real sockets. */
+  { name: 'close-server',    cmd: ['node', 'tools/close_server.js', '--self-test'] },
   { name: 'preg-tick-race', cmd: ['node', 'test/preg-tick-race.test.js', 'url'] },
   { name: 'two-caregivers', cmd: ['node', 'test/two-caregiver-journey.test.js', 'url'] },
   { name: 'mkt-contrast',   cmd: ['node', 'tools/marketing_contrast_check.js', 'url'] },
@@ -404,7 +410,7 @@ const TREE = [
   { name: 'push-daily',       cmd: ['node', 'test/push-daily.test.js', '--self-test'] },                       // the day's reminders tally the admin reads; not on the public /api/health
   /* The admin's pages in Chrome: a hostile name stays text, nothing loads from another origin, 44px targets,
      no sideways scroll at 390 or 320. --self-test also breaks escaping, wrapping and the fonts in a temp copy. */
-  { name: 'admin-ui',         cmd: ['node', 'test/admin-ui.test.js', 'url', '--self-test'], mut: mutOf('test/admin-ui.test.js', MUT_ADMIN, 'tools/gate_downloads.js') },
+  { name: 'admin-ui',         cmd: ['node', 'test/admin-ui.test.js', 'url', '--self-test'], mut: mutOf('test/admin-ui.test.js', MUT_ADMIN, 'tools/gate_downloads.js', 'tools/close_server.js') },
   { name: 'xss-sink',       cmd: ['node', 'tools/xss_sink_check.js', 'url'] },
   { name: 'xss-leaf-static', cmd: ['node', 'tools/xss_leaf_check.js', '--static-only'] },
   /* No tab scrolls sideways at 320px, Light or Night: the Night wash behind the header slid the app 80px. */
