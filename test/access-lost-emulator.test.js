@@ -804,7 +804,81 @@ async function until(fn, ms) {
     ok('(R5c: and was held once she was out of the family: her second tab had time to ask)', held.length > 0 && T.log.some((l) => /household listen/.test(l)), { held: held.length });
     ok('R5c her second tab never tells her she was taken out of the family', !seen, { seen, tail: T.log.filter((l) => !/deprecated in the future/.test(l)).slice(-12) });
     ok('R5c and her second tab ends signed out', !!(await until(() => T.page.evaluate(() => !(window.LL && window.LL.auth && window.LL.auth.currentUser)).catch(() => false), 15000)));
+    /* Her deletion's heartbeat stops with it: the marker is not written again, and is past its 15 s within 16 s. */
+    const mark = () => T.page.evaluate((k) => localStorage.getItem(k), 'cubby-deleting:' + cassUid).catch(() => null);
+    const m0 = await mark(); await sleep(6000); const m1 = await mark();
+    ok('R5c after it, her deletion\'s marker is no longer written', m1 === m0, { m0, m1 });
+    await sleep(Math.max(0, (Number(m1) || 0) + 15500 - Date.now()));
+    const m2 = await mark();
+    ok('R5c and is gone or past its 15 s soon after', !m2 || Date.now() - Number(m2) >= 15000, { m2, age: m2 && Date.now() - Number(m2) });
     try { await Q.page.browserContext().close(); } catch (e) {}
+  }
+
+
+  /* T106, the marker is a heartbeat (CEO review, 15 Dec): believed only while 0 to 15 s old, cleared by a deletion
+     that stops, and anything that stood down for it asks again once it stops beating. */
+  const removeByAdmin = async (uid) => {
+    const hh = (await adminGet('households/' + hid)) || {};
+    const members = Object.assign({}, hh.members || {}), info = Object.assign({}, hh.memberInfo || {});
+    delete members[uid]; delete info[uid];
+    return !!(await adminPatch('households/' + hid, { members, memberInfo: info }));
+  };
+  const joined = async (label, email) => {
+    const P = await openPhone(label);
+    const uid = await makeAccount(email);
+    const inIt = await addCaregiver(hid, uid);
+    await signIn(P.page, email);
+    return { P, uid, ok: inIt && (await booted(P.page, uid, hid)) };
+  };
+
+  console.log('R5d. Her deletion stops before she leaves the family: its marker goes');
+  {
+    const { P, uid, ok: in5d } = await joined('dot', 'dot@accesslost.test');
+    ok('(R5d: Dot boots into Olga\'s family)', in5d);
+    await P.page.evaluate((k) => {
+      window.__marks = [];
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, v) { if (key === k) window.__marks.push(v); return set.apply(this, arguments); };
+      // The leave is refused, as a rules refusal would be.
+      window.firebase.firestore.Firestore.prototype.runTransaction = function () { return Promise.reject(Object.assign(new Error('refused'), { code: 'permission-denied' })); };
+    }, 'cubby-deleting:' + uid);
+    const res = await P.page.evaluate(() => window.LL.deleteAccount().then(() => 'resolved', (e) => 'stopped ' + ((e && (e.code || e.message)) || e)));
+    const after = await P.page.evaluate((k) => ({ marks: window.__marks.length, now: localStorage.getItem(k), member: !!window.LL.auth.currentUser }), 'cubby-deleting:' + uid);
+    ok('(R5d: her deletion stopped, she is still signed in, and it had marked itself)', /^stopped/.test(res) && after.member && after.marks > 0, { res, after });
+    ok('R5d its marker is gone', after.now === null, after);
+    try { await P.page.browserContext().close(); } catch (e) {}
+  }
+
+  for (const [tag, label, email, off, what] of [
+    ['R5e', 'eve', 'eve@accesslost.test', -20000, 'a marker 20 s old (a deletion that stopped beating)'],
+    ['R5f', 'flo', 'flo@accesslost.test', 60000, 'a marker a minute in the future (the clock set back)'],
+  ]) {
+    console.log(tag + '. ' + what + ' on her phone, and Olga removes her: she is told');
+    const { P, uid, ok: inIt } = await joined(label, email);
+    ok('(' + tag + ': she boots into Olga\'s family)', inIt);
+    await P.page.evaluate((k, at) => localStorage.setItem(k, String(at)), 'cubby-deleting:' + uid, Date.now() + off);
+    ok('(' + tag + ': removed)', await removeByAdmin(uid));
+    const n = await until(() => noteUp(P.page), 20000);
+    ok(tag + ' the note comes up: ' + what + ' holds nothing back', !!n, n);
+    try { await P.page.browserContext().close(); } catch (e) {}
+  }
+
+  console.log('R5g. She reloads mid-deletion, once she is out of the family: the deletion stops beating, and she is told');
+  if (SDK_DIR) console.log('  (R5g holds requests itself, so it runs on the SDK the app ships only)');
+  else {
+    const { P, uid, ok: in5g } = await joined('gil', 'gil@accesslost.test');
+    ok('(R5g: Gil boots into Olga\'s family)', in5g);
+    const held = [];
+    await holdWrites([P.page], (b) => b.includes('documents/waitlist/' + uid), 120000, held);   // her deletion stalls after the leave
+    P.page.evaluate(() => { window.LL.deleteAccount().catch(() => {}); }).catch(() => {});
+    const out = await until(async () => { const hh = (await adminGet('households/' + hid)) || {}; return held.length > 0 && !(hh.members || {})[uid]; }, 30000);
+    ok('(R5g: her deletion took her out of the family and is held there)', !!out, { held: held.length });
+    await P.page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});   // not networkidle: the held request never lets the network go quiet
+    const age = await P.page.evaluate((k) => Date.now() - Number(localStorage.getItem(k) || 0), 'cubby-deleting:' + uid);
+    ok('(R5g: the page she reloaded into finds her marker still fresh: it must wait it out, not drop it)', age >= 0 && age < 15000, age);
+    const n = await until(() => noteUp(P.page), 35000);
+    ok('R5g once the marker stops beating, the note comes up', !!n, { n, age });
+    try { await P.page.browserContext().close(); } catch (e) {}
   }
 
   /* ================================================================================================ */
