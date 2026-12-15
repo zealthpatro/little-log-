@@ -75,6 +75,8 @@
   var unackedEv = {};        // id -> { baseSer, n }: entry writes the server has not acknowledged yet (the outbox, below)
   var syncUid = null;        // whose family this phone's memory holds (startSync), for a sign-out that lands after auth has gone
   var blobOut = 0;           // blob writes issued and not yet settled
+  /* Something this phone holds that the family's record does not have yet: the page must not reload under it. */
+  window.LL.unsaved = function () { return !!(pushTimer || pushWhenHydrated || blobOut || Object.keys(unackedEv).length); };
   var outboxSaved = false;   // an outbox for this page is in localStorage now (it is hidden or going away)
   var replayEv = null, replayHold = null; // a stored outbox read at boot, not yet put back by its first snapshot
   var replayLater = null; // its edits to entries older than the boot window, put back once the full history is in
