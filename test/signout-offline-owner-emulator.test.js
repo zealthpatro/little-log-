@@ -184,10 +184,10 @@ async function hasReading(hid, uid, recId) {
       const s = document.querySelector('#bpS'), d = document.querySelector('#bpD');
       if (!s || !d) return { err: 'no BP sheet' };
       s.value = '121'; d.value = '79';
-      if (fam) addEvent({ type: 'diaper', kind: 'wet', time: now() });
+      const evId = fam ? addEvent({ type: 'diaper', kind: 'wet', time: now() }) : null;
       saveBP();
       const bp = (state.pregnancy.bp || []);
-      return { id: bp.length ? bp[bp.length - 1].id : null, n: bp.length, tick: !!(state.pregnancy.appts[0] || {}).done };
+      return { id: bp.length ? bp[bp.length - 1].id : null, n: bp.length, tick: !!(state.pregnancy.appts[0] || {}).done, evId };
     }, !!familyToo);
     ok('(' + tag + ': on her phone, the tick and the reading are saved)', !!(rec && rec.id && rec.id !== 'bp0' && rec.tick), rec);
     if (waitMs) await sleep(waitMs);
@@ -198,16 +198,26 @@ async function hasReading(hid, uid, recId) {
     await P.setOfflineMode(false);
     await sleep(1000);
     await signIn(P, email);
+    const t0 = Date.now();
     ok('(' + tag + ': she signs back in online)', !!(await booted(P, uid)));
-    if (familyToo) {
-      const evs = await fetch(FS_DOCS + 'households/' + hid + '/events', { headers: ADMIN }).then((r) => r.json()).catch(() => ({}));
-      const diaper = (evs.documents || []).map((d) => fromValue({ mapValue: { fields: d.fields || {} } })).some((e) => e.type === 'diaper');
-      ok('(' + tag + ': the family entry staged with them lands too, so the save really carried a family write)', diaper, (evs.documents || []).length);
-    }
     const tickBack = await until(() => ticked(hid, uid, 'appt1'), 15000);
     const bpBack = await until(() => hasReading(hid, uid, rec.id), 15000);
     ok(tag + ' her appointment tick reached her journey on the server', !!tickBack);
     ok(tag + ' her blood pressure reading reached her health record on the server', !!bpBack);
+    if (familyToo) {
+      // Everything she saved offline waits in her own Firestore queue on this phone and goes up only once she is
+      // signed back in, while boot can finish from the cache. So the entry is waited for like the tick and the
+      // reading, never read once straight after boot (that lost the race in CI, 14 Dec 2026). Matched by its own id.
+      let seen = { n: 0, types: [] };
+      const landed = await until(async () => {
+        const evs = await fetch(FS_DOCS + 'households/' + hid + '/events', { headers: ADMIN }).then((r) => r.json()).catch(() => ({}));
+        const all = (evs.documents || []).map((d) => fromValue({ mapValue: { fields: d.fields || {} } }));
+        seen = { n: all.length, types: all.map((e) => e.type) };
+        return all.some((e) => e.type === 'diaper' && e.id === rec.evId);
+      }, 15000);
+      if (landed) console.log('    (' + tag + ': the family entry landed ' + (Date.now() - t0) + ' ms after sign-in)');
+      ok('(' + tag + ': the family entry staged with them lands too, so the save really carried a family write)', landed && !!rec.evId, { evId: rec.evId, events: seen });
+    }
     const onPhone = await until(() => P.evaluate((id) => { const p = state.pregnancy || {};
       const t = !!((p.appts || []).find((a) => a.id === 'appt1') || {}).done, b = (p.bp || []).some((r) => r.id === id);
       return t && b ? { t, b } : null; }, rec.id), 15000);
