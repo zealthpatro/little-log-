@@ -82,13 +82,18 @@ const within = (ms, what, p) => {
   let t;
   return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(what + ' did not settle in ' + ms / 1000 + ' s')), ms); })]).finally(() => clearTimeout(t));
 };
+/* Exit from the write's callback: on a pipe, process.exit right after a write can drop what is still queued (it cut
+   tree-complete's gate list short once in CI), and gates.js reads its gist from this output. A write the reader never
+   takes still exits after 3 s. */
+const end = (code, text) => { process.stdout.write(text, () => process.exit(code)); setTimeout(() => process.exit(code), 3000); };
+/* An error keeps the place it was thrown: the cleanup it passes through (page.close, the server's close) moves AT on. */
+const tagged = (e) => { if (e && typeof e === 'object' && !e.at) e.at = where(); return e; };
 let finished = false;
 const stuck = (why) => {
   if (finished) return;
   finished = true;
   ok(why + ': ' + where(), false);
-  console.log('\n' + pass + ' passed, ' + fail + ' failed\n' + TAG + ': FAIL\n');
-  process.exit(1);
+  end(1, '\n' + pass + ' passed, ' + fail + ' failed\n' + TAG + ': FAIL\n\n');
 };
 setTimeout(() => stuck('the run did not finish in ' + LIMIT_S + ' s'), LIMIT_S * 1000).unref();
 process.on('beforeExit', () => stuck('the run ended before its summary (a wait never settled)'));
@@ -448,9 +453,11 @@ async function serve(handler) {
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
   /* close() alone waits for every open request; closeAllConnections() drops them, so no held socket can keep it. */
   const close = async () => {
+    const before = Object.assign({}, AT);
     AT.visit = 'the server on port ' + port;
     await at('step', 'close');
     await within(10000, 'closing the server on port ' + port, new Promise((r) => { server.close(() => r()); server.closeAllConnections(); }));
+    Object.assign(AT, before);
   };
   return { base: 'http://127.0.0.1:' + port, close };
 }
@@ -486,7 +493,7 @@ const originOf = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.
 async function visit(base, p, allowed, opts = {}) {
   at('visit', opts.where || p);
   await at('step', 'newPage');
-  const page = await within(30000, 'newPage', browser.newPage());
+  const page = await within(30000, 'newPage', browser.newPage()).catch((e) => { throw tagged(e); });
   const seen = { status: 0, completed: [], refused: [], violations: [], errors: [] };
   try {
     await at('step', 'setup');
@@ -503,7 +510,7 @@ async function visit(base, p, allowed, opts = {}) {
     await new Promise((r) => setTimeout(r, opts.linger || 300));
     await at('step', 'measure');
     if (opts.measure) seen.measure = await opts.measure(page);
-  } finally { await at('step', 'page.close'); await within(15000, 'page.close', page.close()); }
+  } catch (e) { throw tagged(e); } finally { await at('step', 'page.close'); await within(15000, 'page.close', page.close()); }
   /* A refused request is one the policy stopped (a violation names its origin); any other failure to a foreign
      host may still have left the browser, so it counts as completed. */
   for (const r of seen.refused) if (!seen.violations.some((v) => v.includes(r.origin))) seen.completed.push(r.origin + ' (' + r.type + ', failed without a policy refusal)');
@@ -846,7 +853,7 @@ async function selfTestLive() {
       ok('the ' + PORTS_USED.length + ' local servers took their ports from tools/gates.js\'s picker' + (band ? ', all inside EMU_PORT_RANGE ' + band[0] : ' (no EMU_PORT_RANGE set)'), PORTS_USED.length > 0 && out.length === 0, 'outside the band: ' + out.join(', '));
     }
     else { const t = await runStatic(); if (SELF) await selfTestStatic(t); }
-  } catch (e) { ok('the run finished (it threw at ' + where() + ')', false, (e && e.stack) || e); }
+  } catch (e) { ok('the run finished (it threw at ' + ((e && e.at) || where()) + ')', false, (e && e.stack) || e); }
   /* Every judgement is in by now, so Chrome that will not close is killed and named, not failed. */
   let unclosed = '';
   if (browser) {
@@ -857,8 +864,7 @@ async function selfTestLive() {
       try { browser.process().kill('SIGKILL'); } catch (k) { /* puppeteer kills it on exit too */ }
     });
   }
+  if (finished) return;
   finished = true;
-  console.log('\n' + pass + ' passed, ' + fail + ' failed');
-  console.log(TAG + ': ' + (fail ? 'FAIL' : 'PASS') + unclosed + '\n');
-  process.exit(fail ? 1 : 0);
+  end(fail ? 1 : 0, '\n' + pass + ' passed, ' + fail + ' failed\n' + TAG + ': ' + (fail ? 'FAIL' : 'PASS') + unclosed + '\n\n');
 })();
