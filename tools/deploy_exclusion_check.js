@@ -232,6 +232,14 @@ function billingConfig(code, root) {
     && /\bcustom_domain\s*=\s*true\b/.test(entries[0]);
   if (!own) bad.push('the routes are not exactly one Custom Domain, ' + BILLING_STEP.host);
   if (/^\s*route\s*=/m.test(code) || /^\s*\[\[\s*routes\s*\]\]/m.test(code)) bad.push('a second way to declare a route (route = or [[routes]])');
+  /* One file, one Worker: an [env.*] table is a second set of doors, routes and switches for `wrangler deploy --env`. */
+  const envs = [...code.matchAll(/^\s*\[\[?\s*(env\.[^\]\s]*)/gm)].map((m) => m[1]);
+  if (envs.length) bad.push('an [env] table (' + [...new Set(envs)].join(', ') + '), a second Worker in this file');
+  /* Each door line once, so the one checkDoors finds is the only one (a second could say true). */
+  for (const k of ['routes', 'workers_dev', 'preview_urls']) {
+    const n = (code.match(new RegExp('^\\s*' + k + '\\s*=', 'gm')) || []).length;
+    if (n > 1) bad.push(k + ' is set ' + n + ' times');
+  }
   const vars = /^\s*\[vars\]\s*$([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(code);
   for (const [k, want] of Object.entries(BILLING_STEP.vars)) {
     const got = vars ? (new RegExp('^\\s*' + k + '\\s*=\\s*"([^"]*)"\\s*$', 'm').exec(vars[1]) || [])[1] : undefined;
@@ -478,6 +486,9 @@ function checkBilling(ignoreText, root, label, files) { return checkWorkerDir(ig
       ['SELLING on before go-live', setVar(billToml, 'SELLING', 'SELLING = "on"')],
       ['SELLING missing', setVar(billToml, 'SELLING', '')],
       ['PAY_PAGE set only in a comment', setVar(billToml, 'PAY_PAGE', '# PAY_PAGE = "off"')],
+      ['an [env.staging] table with a zone route, workers.dev and both switches on', billToml + '\n[env.staging]\nroutes = [ { pattern = "little-cubby.com/pay/*", zone_name = "little-cubby.com" } ]\nworkers_dev = true\n[env.staging.vars]\nPAY_PAGE = "on"\nSELLING = "on"\n'],
+      ['an [env.dev] table with only its own vars', billToml + '\n[env.dev.vars]\nCSP_MODE = "strict"\n'],
+      ['a second workers_dev line, true, under [vars]', billToml.replace('[vars]\n', '[vars]\nworkers_dev = true\n')],
     ]) {
       b = billingTree({}, toml);
       ok('billing: a wrangler file with ' + label + ' goes RED', reds(() => checkBilling(real, b.d, 'scratch', b.files)) >= 1);
