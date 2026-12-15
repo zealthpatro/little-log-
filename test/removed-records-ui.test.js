@@ -143,16 +143,17 @@ async function until(fn, ms) {
 /* ---------- diagnostics: what a FAIL prints, so a red on CI can be read from CI's own log ----------
    Once in 300 CI runs Kim's page never showed the note and then LL.deleteAccount never settled, and all the
    log said was a 180 s protocol timeout. Now each person's console is kept, each awaited app call has a 30 s
-   limit that names itself, and every FAIL prints, on its next three lines: that person's page state (read
-   with a short-bounded evaluate), her console since the last diagnostics, and the emulator's own log. */
+   limit that names itself, any other call to a page gives up in 60 s and names whose page it was, and every
+   FAIL prints, on its next three lines: that person's page state (read with a short-bounded evaluate), her
+   console since the last diagnostics, and the emulator's own log. */
 const T0 = Date.now();
 const since = () => '+' + ((Date.now() - T0) / 1000).toFixed(1) + 's';
 const EMU_LOG = path.join(process.env.REMOVED_RECORDS_SCRATCH || process.cwd(), 'firestore-debug.log');
-const CALL_MS = 30000, STATE_MS = 3000, TAIL = 25, CLIP = 300;
+const CALL_MS = 30000, PROTOCOL_MS = 60000, STATE_MS = 3000, TAIL = 25, CLIP = 300;
 const errs = [];
 const people = new Map();   // who -> { who, page, log: [], shown: 0, stalled: null }
 const whoOf = new WeakMap();
-let current = null;          // whose page the checks are about now (the page opened last)
+let current = null;          // whose page the checks are about now: the page opened last, null once it is closed
 const clip = (s) => String(s).replace(/\s+/g, ' ').trim().slice(0, CLIP);
 // A promise's outcome, or { late: true } after ms. A late rejection is still handled, so it never crashes the run.
 const bounded = (p, ms) => new Promise((res) => {
@@ -261,7 +262,10 @@ async function llCall(page, call, fn, ...args) {
 
   const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
   const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(),
+  /* Every other call to a page (reads, taps, waits) gives up after PROTOCOL_MS, not puppeteer's 180 s default:
+     a page that stops answering ends the run 60 s into the next such call, naming whose page it was, with her
+     diagnostics. It sits above the longest wait this test sets itself (45 s), so it never cuts one short. */
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(), protocolTimeout: PROTOCOL_MS,
     args: ['--no-sandbox', '--disable-gpu', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
   const offHostAnswered = [];
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
@@ -309,8 +313,9 @@ async function llCall(page, call, fn, ...args) {
     await signIn(page, email);
     return page;
   };
-  // A context that will not close (a page stuck in a call) must not hold up the sections after it.
-  const shut = (ctx) => bounded(ctx.close(), 10000);
+  /* A context that will not close (a page stuck in a call) must not hold up the sections after it. Once it is
+     closed no one's page is under test, so a hang before the next page is wired never blames this one. */
+  const shut = async (ctx) => { const r = await bounded(ctx.close(), 10000); current = null; return r; };
   const booted = async (page, ms) => {
     try {
       await page.waitForFunction(() => !!(window.LL && window.LL.householdId && typeof state !== 'undefined' && !document.getElementById('llAuthOv')), { timeout: ms || 40000 });
@@ -547,6 +552,7 @@ async function llCall(page, call, fn, ...args) {
   await ok('Mona boots into Olive\'s family', (await booted(C)) && (await hid(C)) === H);
   await ok('her app saves her records there', (await writeRecords(C)) === 'ok');
   await C.close();
+  current = null;
   await remove(crew.mona);
   C = await open(ctxC, 'mona@removed.test (next launch)');
   await ok('next launch, she is told she is no longer in this family', !!(await noteUp(C, 25000)));
@@ -620,7 +626,7 @@ async function llCall(page, call, fn, ...args) {
   await ok('Pat\'s records are untouched', await patIntact());
   await shut(L.browserContext());
 
-  current = null;   // the checks below are about the whole run, not one person's page
+  // shut() left current null: the checks below are about the whole run, not one person's page.
   await ok('no page errors', errs.length === 0, errs.slice(0, 4));
   await ok('nothing off localhost was ever answered', offHostAnswered.length === 0, [...new Set(offHostAnswered)]);
   await bounded(browser.close(), 10000);
@@ -629,8 +635,9 @@ async function llCall(page, call, fn, ...args) {
   console.log('REMOVED-RECORDS-UI: ' + (fail ? 'FAIL' : 'PASS') + '\n');
   process.exit(fail ? 1 : 0);
 })().catch(async (e) => {
-  /* Whatever threw, say what the page under test was doing and which page errors the run had collected. */
-  console.error('threw:', e);
+  /* Whatever threw, say when, whose page was under test and what it was doing, and which page errors the run had
+     collected. When no FAIL came before it, the first line is the one tools/gates.js puts on the gate's summary row. */
+  console.error('threw at ' + since() + (current ? ', ' + current + '\'s page under test' : ', no page open') + ':', e);
   console.log('  page errors so far: ' + JSON.stringify(errs.slice(-8).map(clip)));
   await bounded(diagnose(), 10000);
   process.exit(1);
