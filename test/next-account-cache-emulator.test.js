@@ -102,7 +102,7 @@ const MUTANTS = [
   { id: 'M5', what: 'the record is never tidied', sections: ['B'], red: ['B an older record keeps only an older build\'s parts'],
     edits: [['  scrubRecord();   // T101: before anyone signs in on this page\n', '']] },
   { id: 'M6', what: 'deleting her account leaves her pending marker', sections: ['F'], red: ['F her pending marker'],
-    edits: [['[LOCAL_RECORD, LOCAL_PHOTOS, pendingKey(u.uid)]', '[LOCAL_RECORD, LOCAL_PHOTOS]']] },
+    edits: [['[LOCAL_RECORD, LOCAL_PHOTOS, pendingKey(u.uid), DECLINED', '[LOCAL_RECORD, LOCAL_PHOTOS, DECLINED']] },
   { id: 'M7', what: 'another account over this one keeps the account before in memory', sections: ['W'], red: ['W and nothing of Wren\'s is in Yara\'s memory'],
     edits: [[' if (switched) { if (syncUid) releaseDevicePushNoWrite(); teardown(); }', '']] },
   { id: 'M9', what: 'the tidy parses the record on every cold start', sections: ['C'], red: ['C a cold start, the record as it was tidied: not parsed'],
