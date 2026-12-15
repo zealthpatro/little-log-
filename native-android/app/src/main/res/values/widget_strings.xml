@@ -15,6 +15,8 @@
     <string name="w_a11y_moment_years">{name} is {age} years old today</string>
     <string name="w_a11y_nappy_for">Nappy for {names}, opens Cubby</string>
     <string name="w_a11y_no_feed">No feed yet for {names}</string>
+    <string name="w_a11y_no_nappy">No nappy yet for {names}</string>
+    <string name="w_a11y_no_sleep">No sleep yet for {names}</string>
     <string name="w_a11y_pump_for">Pump for {names}, opens Cubby</string>
     <string name="w_a11y_say_it_for">Say it for {names}, opens Cubby</string>
     <string name="w_a11y_sleep_for">Sleep for {names}, opens Cubby</string>
@@ -107,6 +109,8 @@
     <string name="w_status_last_nappy">Last nappy</string>
     <string name="w_status_last_sleep">Last sleep</string>
     <string name="w_status_no_feed">No feed yet</string>
+    <string name="w_status_no_nappy">No nappy yet</string>
+    <string name="w_status_no_sleep">No sleep yet</string>
     <string name="w_status_not_yet">not logged</string>
     <string name="w_status_since">since {time}</string>
     <string name="w_status_sleep">Sleep</string>

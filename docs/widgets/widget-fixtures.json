@@ -209,23 +209,23 @@
             "whose": null
           },
           {
-            "a11y": "Robin's last sleep, not logged",
+            "a11y": "No sleep yet for Robin",
             "agoAt": null,
             "baby": null,
             "by": null,
             "day": null,
             "label": "Last sleep",
-            "value": "not logged",
+            "value": "No sleep yet",
             "whose": null
           },
           {
-            "a11y": "Robin's last nappy, not logged",
+            "a11y": "No nappy yet for Robin",
             "agoAt": null,
             "baby": null,
             "by": null,
             "day": null,
             "label": "Last nappy",
-            "value": "not logged",
+            "value": "No nappy yet",
             "whose": null
           }
         ],
@@ -13700,6 +13700,6 @@
     }
   ],
   "napCases": [],
-  "source": "358cefa01807d98ae8727e4c7b4a856bee55425f883198a297bad490d0087c46",
+  "source": "c6200ed237a7f7bc1ba29c45e2dd31c6bf2d92f80fd47d95809b3b2b6f40283b",
   "tz": "UTC"
 }

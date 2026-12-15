@@ -43,6 +43,7 @@ const INPUTS = ['app/ask-data.json', 'docs/widgets/widget-copy.json', 'workers/s
   'native-ios/CubbyWidget/Generated.swift', 'native-android/app/src/main/java/com/littlecubby/app/widget/Generated.kt',
   'native-android/app/src/main/res/values/widget_strings.xml', 'DESIGN.md', 'tools/cap_ios_configure.rb',
   'native-ios/CubbyWidget/SmallView.swift', 'native-ios/CubbyWidget/CubbyWidgetBundle.swift', 'native-ios/CubbyWidget/BrandFont.swift',
+  'native-ios/CubbyWidget/BoardView.swift', 'native-ios/CubbyWidget/LockView.swift', 'native-ios/Shared/BoardWidget.swift',
   'native-ios/CubbyWidget/Info.plist', 'native-ios/CubbyWidget/Fonts/Fraunces.ttf', 'native-ios/CubbyWidget/Fonts/NunitoSans.ttf',
   'native-ios/CubbyWidget/Fonts/OFL.txt', 'native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/cub.png',
   'native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/Contents.json', 'native-ios/Shared/SmallWidget.swift',
@@ -388,8 +389,9 @@ const SWIFT_FILL = 'native-ios/CubbyWidget/Generated.swift', KOTLIN_FILL = 'nati
 const OPEN_INTENT_FILE = 'native-ios/Shared/GeneratedOpenIntent.swift', CONFIG_INTENT_FILE = 'native-ios/CubbyWidget/GeneratedConfig.swift';
 const isGenerated = (f) => /\/Generated\.(swift|kt)$/.test(f) || /\/res\/values\/widget_strings\.xml$/.test(f) || f === OPEN_INTENT_FILE || f === CONFIG_INTENT_FILE;
 /* Spec 6.11's allowlist: each intent, and the one file it may be declared in. NapIntent is the in-place sleep action
- * (not built yet); CubbyOpenIntent only opens the app (14 Dec 2026); SmallConfigIntent is the Edit Widget sheet. */
-const INTENT_ALLOW = { NapIntent: null, CubbyOpenIntent: OPEN_INTENT_FILE, SmallConfigIntent: CONFIG_INTENT_FILE };
+ * (not built yet); CubbyOpenIntent only opens the app (14 Dec 2026); SmallConfigIntent and BoardConfigIntent are the two
+ * Edit Widget sheets (small; medium and large). */
+const INTENT_ALLOW = { NapIntent: null, CubbyOpenIntent: OPEN_INTENT_FILE, SmallConfigIntent: CONFIG_INTENT_FILE, BoardConfigIntent: CONFIG_INTENT_FILE };
 /* What would make an "open only" path write. */
 const WRITES = /\b(WidgetStore|WidgetBridge|writeApp|setSnapshot|clearAll|UserDefaults|URLSession|URLRequest|FileManager|Keychain|Outbox|setItem|write)\b/;
 const lineOf = (txt, idx) => txt.slice(0, idx).split('\n').length;
@@ -421,7 +423,7 @@ function nativeSource() {
       if (!Object.prototype.hasOwnProperty.call(INTENT_ALLOW, m[1]) || (INTENT_ALLOW[m[1]] && INTENT_ALLOW[m[1]] !== f)) badIntent.push(f + ': ' + m[1] + ' : ' + m[2]);
     }
   });
-  ok('native source: no App Intent outside the allowlist of spec 6.11 (NapIntent, the open-only button, the Edit Widget sheet)', !badIntent.length, badIntent.join('; '));
+  ok('native source: no App Intent outside the allowlist of spec 6.11 (NapIntent, the open-only button, the Edit Widget sheets)', !badIntent.length, badIntent.join('; '));
   // the button's intent opens the app and writes nothing: its perform() is one call, and the call writes nothing
   const body = (t, sig) => { const i = t.indexOf(sig); if (i < 0) return ''; const j = t.indexOf('\n    }', i); return j < 0 ? '' : t.slice(t.indexOf('{', i) + 1, j); };
   let open = '', router = '';
@@ -516,7 +518,7 @@ const COLOUR_BANS = [   // [what, regex]: a system colour, in any spelling, in a
   ['Color(uiColor:) or Color(.system / .label)', /\bColor\(\s*(uiColor:|\.(system|label|secondaryLabel|tertiaryLabel|separator|link|placeholderText))/],
   ['a system background or label colour name', /\b(systemBackground|secondarySystemBackground|systemGroupedBackground|systemFill|secondaryLabel|tertiaryLabel|labelColor)\b/],
 ];
-const FONT_BANS = [   // only SmallView.swift: BrandFont.swift's own last-resort fallback is the one place a system face may be named
+const FONT_BANS = [   // every drawing file but BrandFont.swift, whose own last-resort fallback is the one place a system face may be named
   ['a system text style (.font(.footnote), .font(.title3) ...)', /\.font\(\s*\./],
   ['Font.system or .system(size:)', /\b(Font\.system|\.system\(\s*(size|\.))/],
 ];
@@ -531,7 +533,7 @@ function paletteOf(t, which) {
 function smallBrand() {
   section('8. small widget brand');
   const drawing = walkFiles('native-ios/CubbyWidget').filter((f) => /\.swift$/.test(f) && !isGenerated(f));
-  ok('small widget: the drawing sources are found (SmallView, BrandFont, the bundle)', ['SmallView.swift', 'BrandFont.swift', 'CubbyWidgetBundle.swift'].every((n) => drawing.some((f) => f.endsWith('/' + n))), drawing.join(', '));
+  ok('small widget: the drawing sources are found (SmallView, BrandFont, the bundle, BoardView, LockView)', ['SmallView.swift', 'BrandFont.swift', 'CubbyWidgetBundle.swift', 'BoardView.swift', 'LockView.swift'].every((n) => drawing.some((f) => f.endsWith('/' + n))), drawing.join(', '));
   const text = {};
   drawing.forEach((f) => { text[f] = stripSwift(rd(f)); });
   COLOUR_BANS.forEach(([what, re]) => {
@@ -540,17 +542,19 @@ function smallBrand() {
     ok('small widget reads no system colour: ' + what, !hits.length, hits.join(', '));
   });
   const small = drawing.find((f) => f.endsWith('/SmallView.swift'));
-  if (small) {
-    FONT_BANS.forEach(([what, re]) => {
-      const g = new RegExp(re.source, 'g'); const hits = []; let m;
-      while ((m = g.exec(text[small]))) hits.push('SmallView.swift:' + lineOf(text[small], m.index));
-      ok('small widget reads no system font: ' + what, !hits.length, hits.join(', '));
-    });
-    // every colour handed to a modifier comes from the palette
-    const hits = []; const g = /\.(foregroundStyle|foregroundColor|fill|stroke|strokeBorder|tint)\(\s*(?!palette\.|SmallPalette\()([^)\n]*)/g; let m;
-    while ((m = g.exec(text[small]))) hits.push('SmallView.swift:' + lineOf(text[small], m.index) + ' .' + m[1] + '(' + m[2] + ')');
-    ok('small widget colours: every foregroundStyle, fill, stroke and tint argument is the generated palette', !hits.length, hits.join(', '));
-  }
+  const drawn = drawing.filter((f) => !f.endsWith('/BrandFont.swift'));
+  const everyHit = (re, say) => drawn.reduce((all, f) => {
+    const g = new RegExp(re.source, 'g'); let m;
+    while ((m = g.exec(text[f]))) all.push(f.split('/').pop() + ':' + lineOf(text[f], m.index) + (say ? say(m) : ''));
+    return all;
+  }, []);
+  FONT_BANS.forEach(([what, re]) => {
+    const hits = everyHit(re);
+    ok('small widget reads no system font: ' + what, !hits.length, hits.join(', '));
+  });
+  // every colour handed to a modifier comes from the palette
+  const stray = everyHit(/\.(foregroundStyle|foregroundColor|fill|stroke|strokeBorder|tint)\(\s*(?!palette\.|SmallPalette\()([^)\n]*)/, (m) => ' .' + m[1] + '(' + m[2] + ')');
+  ok('small widget colours: every foregroundStyle, fill, stroke and tint argument is the generated palette', !stray.length, stray.join(', '));
   // the provider
   let bundle = ''; try { bundle = stripSwift(rd('native-ios/CubbyWidget/CubbyWidgetBundle.swift')); } catch (e) { /* red below */ }
   const fn = (name) => { const i = bundle.indexOf('func ' + name); if (i < 0) return ''; const j = bundle.indexOf('\n    }', i); return bundle.slice(i, j < 0 ? undefined : j); };
@@ -559,6 +563,28 @@ function smallBrand() {
   ok('small widget provider: snapshot() answers context.isPreview with the sample (snapshotModel), not the stored snapshot', /SmallWidget\.snapshotModel\(\s*isPreview:\s*context\.isPreview/.test(snap) && !/\.mark\(\)|wordmark/.test(snap), snap || 'no snapshot(for:) found');
   ok('small widget provider: the snapshot and the timeline draw the buttons the parent picked', /picked:\s*configuration\.picked/.test(snap) && /SmallWidget\.model\([^\n]*picked:\s*configuration\.picked/.test(line), { snap, line });
   ok('small widget: the kind placed widgets already have, now configurable', /AppIntentConfiguration\(\s*kind:\s*CubbyWidgetKinds\.small,\s*intent:\s*SmallConfigIntent\.self/.test(bundle) && /static let [^\n]*\bsmall = "cubby\.small"/.test(rd('native-ios/Shared/Kinds.swift')));
+  // every widget: a button only opens Cubby, and nothing else on a face can act
+  const acting = everyHit(/\b(Toggle|Link)\s*\(|\bButton\b(?!\(\s*intent:\s*CubbyOpenIntent\()\s*[({]/);
+  ok('widgets: every button is CubbyOpenIntent (it only opens Cubby), with no other Button, Link or Toggle', !acting.length, acting.join(', '));
+  // medium, large and the Lock Screen
+  const part = (from, to) => { const i = bundle.indexOf(from); if (i < 0) return ''; const j = bundle.indexOf(to, i + from.length); return bundle.slice(i, j < 0 ? undefined : j); };
+  const bp = part('struct BoardProvider', 'struct BoardEntryView'), lp = part('struct LockProvider', 'struct LockEntryView');
+  ok('board widget provider: placeholder() draws the sample and snapshot() answers context.isPreview with it',
+    /func placeholder[^\n]*\n\s*BoardEntry\([^\n]*BoardWidget\.sample\(\)/.test(bp) && /BoardWidget\.snapshotModel\(\s*isPreview:\s*context\.isPreview/.test(bp), bp || 'no BoardProvider');
+  ok('board widget provider: the snapshot and the timeline draw the button the parent picked',
+    /BoardWidget\.snapshotModel\([^\n]*picked:\s*configuration\.picked/.test(bp) && /BoardWidget\.model\([^\n]*picked:\s*configuration\.picked/.test(bp), bp);
+  ok('lock widget provider: placeholder() draws the sample and getSnapshot() answers context.isPreview with it',
+    /func placeholder[^\n]*\n\s*LockEntry\([^\n]*LockWidget\.sample\(\)/.test(lp) && /LockWidget\.snapshotModel\(\s*isPreview:\s*context\.isPreview/.test(lp), lp || 'no LockProvider');
+  ok('widgets: cubby.medium takes medium and large, cubby.lock the three accessories, and the bundle lists all three widgets',
+    /AppIntentConfiguration\(\s*kind:\s*CubbyWidgetKinds\.medium,\s*intent:\s*BoardConfigIntent\.self/.test(bundle)
+    && /StaticConfiguration\(\s*kind:\s*CubbyWidgetKinds\.lock\b/.test(bundle)
+    && /supportedFamilies\(\[\.systemMedium, \.systemLarge\]\)/.test(bundle)
+    && /supportedFamilies\(\[\.accessoryRectangular, \.accessoryInline, \.accessoryCircular\]\)/.test(bundle)
+    && /CubbySmallWidget\(\)\s*CubbyBoardWidget\(\)\s*CubbyLockWidget\(\)/.test(bundle));
+  let words = ''; try { words = stripSwift(rd('native-ios/Shared/BoardWidget.swift')); } catch (e) { /* red below */ }
+  const lockWords = words.slice(Math.max(0, words.indexOf('struct LockLine')));
+  ok('lock widget: nothing about illness or pregnancy is read for it',
+    words.includes('struct LockLine') && !/healthOpen|pregnan/i.test(lockWords), (/healthOpen|pregnan\w*/i.exec(lockWords) || ['no LockLine found'])[0]);
   // tinted and vibrant: the system recolours the widget
   ok('small widget tinted: the cub stays a face (desaturated on iOS 18), not a solid blob',
     !!small && /if #available\(iOS 18\.0, \*\) \{\s*image\.widgetAccentedRenderingMode\(\.desaturated\)/.test(text[small]));
@@ -736,7 +762,7 @@ PLANTS.push(
     addFile(SW.replace(/\.swift$/, 'Mutable.swift'), 'let i = UIMutableApplicationShortcutItem(type: "go-" + a.key, localizedTitle: a.label); i.localizedTitle = WCopy.text("shortcut." + a.key) ?? a.label; i.localizedSubtitle = nil\n'),
     edit('tools/cap_ios_configure.rb', (t) => t.replace(/\nSWIFT\n/, '\n  // OpenRouter only; titles come from WCopy\nSWIFT\n'))]],
   ['z2) allowed shapes pass: WCopy references, @string/ labels, NapIntent, NapActionCallback', null, [
-    addFile(SW, 'struct V { var body: some View { Text(WCopy.statusLastFeed); Button(action: go) { Label(WCopy.statusLastFeed, systemImage: "x") } } }\nstruct NapIntent: AppIntent { }\n'),
+    addFile(SW, 'struct V { var body: some View { Text(WCopy.statusLastFeed); Button(intent: CubbyOpenIntent(action: go, baby: nil)) { Label(WCopy.statusLastFeed, systemImage: "x") } } }\nstruct NapIntent: AppIntent { }\n'),
     addFile(KT, 'fun f() { Text(WCopy.statusLastFeed) }\nclass NapActionCallback : ActionCallback { }\n'),
     addFile(XM, '<appwidget-provider android:label="@string/w_gallery_small_title" android:description="@string/w_gallery_small_desc" />\n')]],
 );
@@ -745,6 +771,7 @@ PLANTS.push(
 // ---- the small widget's brand: each guard gets a tree that breaks only it (CEO, 13 Dec: the 49.1 gallery showed a white
 // tile with the bare word Cubby in the system font)
 const SMALLV = 'native-ios/CubbyWidget/SmallView.swift', BUNDLE = 'native-ios/CubbyWidget/CubbyWidgetBundle.swift';
+const BOARDV = 'native-ios/CubbyWidget/BoardView.swift', LOCKV = 'native-ios/CubbyWidget/LockView.swift';
 const sub = (rel, from, to) => edit(rel, (t) => { if (!t.includes(from)) throw new Error('plant anchor not found in ' + rel + ': ' + from); return t.replace(from, to); });
 PLANTS.push(
   ['B1) .foregroundStyle(.secondary) in SmallView', 'small widget reads no system colour: a semantic system style', [sub(SMALLV, '.foregroundStyle(palette.inkSoft)', '.foregroundStyle(.secondary)')]],
@@ -772,6 +799,16 @@ PLANTS.push(
   ['B17) the timeline ignoring the picked buttons', 'small widget provider: the snapshot and the timeline draw', [sub(BUNDLE, 'SmallWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal)', 'SmallWidget.model(snap, now: $0, calendar: cal)')]],
   ['B18) the widget given a new kind, orphaning the ones on home screens', 'small widget: the kind placed widgets already have', [sub(BUNDLE, 'kind: CubbyWidgetKinds.small', 'kind: "cubby.small2"')]],
   ['B19) a button stroked in a system colour', 'small widget colours: every foregroundStyle', [sub(SMALLV, '.strokeBorder(palette.buttonStroke(button.key)', '.strokeBorder(Color(hex: 0x123456)')]],
+  ['B20) a system colour in BoardView', 'small widget reads no system colour: a semantic system style', [sub(BOARDV, '.foregroundStyle(palette.ink)', '.foregroundStyle(.primary)')]],
+  ['B21) a system font in LockView', 'small widget reads no system font: a system text style', [sub(LOCKV, 'var body: some View { Text(model.inline) }', 'var body: some View { Text(model.inline).font(.footnote) }')]],
+  ['B22) a button on the board that is not the open intent', 'widgets: every button is CubbyOpenIntent', [sub(BOARDV, 'Button(intent: CubbyOpenIntent(action: button.key, baby: model.baby))', 'Button(intent: LogFeedIntent())')]],
+  ['B23) a link on a Lock Screen face', 'widgets: every button is CubbyOpenIntent', [sub(LOCKV, 'var body: some View { Text(model.inline) }', 'var body: some View { Link("", destination: model.url) }')]],
+  ['B24) the board placeholder reading stored data', 'board widget provider: placeholder()', [sub(BUNDLE, 'model: BoardWidget.sample())', 'model: BoardWidget.model(stored(), now: Date()))')]],
+  ['B25) the board timeline ignoring the picked button', 'board widget provider: the snapshot and the timeline', [sub(BUNDLE, 'BoardWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal)', 'BoardWidget.model(snap, now: $0, calendar: cal)')]],
+  ['B26) the lock gallery ignoring context.isPreview', 'lock widget provider: placeholder()', [sub(BUNDLE, 'LockWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), now: now)', 'LockWidget.model(stored(), now: now)')]],
+  ['B27) the round Lock Screen widget dropped', 'widgets: cubby.medium takes medium and large', [sub(BUNDLE, ', .accessoryCircular])', '])')]],
+  ['B28) the Lock Screen reading the illness flag', 'lock widget: nothing about illness', [sub('native-ios/Shared/BoardWidget.swift', 'var m = LockModel()\n', 'var m = LockModel()\n        _ = baby.healthOpen\n')]],
+  ['I6) BoardConfigIntent declared outside the Edit Widget file', 'native source: no App Intent outside the allowlist', [addFile(SW, 'struct BoardConfigIntent: WidgetConfigurationIntent { }\n')]],
   ['M1) load() no longer reconciles', 'menu: the plugin\'s load() reconciles', [sub('native-ios/App/CubbyWidgetPlugin.swift', 'widgets.reconcile()', '_ = widgets')]],
   ['M2) reconcile() starts from an empty menu', 'menu: reconcile() starts from the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'var items = WidgetShortcuts.baseItems', 'var items: [ShortcutItem] = []')]],
   ['M3) clear() empties the menu', 'menu: clear() sets the base items', [sub('native-ios/Shared/WidgetBridge.swift', 'sink.set(WidgetShortcuts.baseItems)', 'sink.set([])')]],

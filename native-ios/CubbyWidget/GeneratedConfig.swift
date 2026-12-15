@@ -40,3 +40,26 @@ struct SmallConfigIntent: WidgetConfigurationIntent {
 
     var picked: [String] { [first.rawValue, second.rawValue] }
 }
+
+/// What the fourth button of the medium and large widgets can be (spec 6.2). Feed, Sleep and Nappy are fixed.
+enum BoardButtonChoice: String, AppEnum, CaseIterable {
+    case pump, activity, health
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Button"
+    static var caseDisplayRepresentations: [BoardButtonChoice: DisplayRepresentation] = [
+        .pump: "Pump",
+        .activity: "Activity",
+        .health: "Health",
+    ]
+}
+
+/// Edit Widget on the medium and large widgets: the one button the parent picks.
+struct BoardConfigIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "Feed, sleep, nappy"
+    static var description = IntentDescription("Feed, Sleep and Nappy are always on your widget. While your baby is unwell, your button shows Health, then goes back to your pick.")
+
+    @Parameter(title: "Your button", default: .activity)
+    var button: BoardButtonChoice
+
+    var picked: String { button.rawValue }
+}

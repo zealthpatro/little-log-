@@ -1,9 +1,10 @@
 // The small home-screen widget (cubby.small) as words: what one stored snapshot says at one moment. Pure Foundation,
 // so the hostless tests hold every case; the extension's SwiftUI view only draws what this returns. Every word comes
-// from WCopy (Generated.swift); nothing here is a user-facing literal.
+// from WCopy (Generated.swift); nothing here is a user-facing literal. The snapshot, the face it gets, the clock, the
+// buttons and the links are every widget's: BoardWidget.swift (medium, large, Lock Screen) reuses them.
 import Foundation
 
-/// The parts of the app snapshot (app/widget-snapshot.js buildWidgetSnapshot, roadmap 2.5) the small widget reads.
+/// The parts of the app snapshot (app/widget-snapshot.js buildWidgetSnapshot, roadmap 2.5) the widgets read.
 /// Unknown fields are ignored; a missing or mistyped field fails the decode, and the widget draws the cub alone.
 struct SmallSnapshot: Decodable, Equatable {
     let v: Int
@@ -14,8 +15,14 @@ struct SmallSnapshot: Decodable, Equatable {
     /// The buttons the app says this viewer has for a baby (app/widget-snapshot.js widgetShortcuts). Empty or absent:
     /// the widget draws no button at all.
     let shortcuts: [String]?
-    /// The small widget's buttons this household has (app/widget-snapshot.js widgetButtons). Absent from an older app.
+    /// The buttons this household has (app/widget-snapshot.js widgetButtons). Absent from an older app.
     let buttons: [String]?
+    /// "Hide details on the lock screen", this person's own choice.
+    let lockScreen: LockScreen?
+
+    struct LockScreen: Decodable, Equatable {
+        let hide: Bool?
+    }
 
     struct Baby: Decodable, Equatable {
         let id: String
@@ -23,10 +30,41 @@ struct SmallSnapshot: Decodable, Equatable {
         let last: Last
         /// An illness is open for this baby (a boolean and nothing else about it reaches the widget).
         let healthOpen: Bool?
+        let age: Age?
+        /// Who logged each entry, as a circle label; nil for this phone's own user.
+        let by: By?
+        /// The running sleep timer, if any.
+        let nap: Nap?
 
         struct Last: Decodable, Equatable {
             let feed: Double?
+            let sleep: Double?
+            let nappy: Double?
         }
+        struct Age: Decodable, Equatable {
+            let unit: String
+            let n: Int
+        }
+        struct By: Decodable, Equatable {
+            let feed: String?
+            let sleep: String?
+            let nappy: String?
+        }
+        struct Nap: Decodable, Equatable {
+            let start: Double
+        }
+    }
+
+    /// The made-up household of every gallery preview and placeholder, at fixed made-up times on a UTC clock: fed
+    /// 2:40 PM, woke 1:50 PM, nappy 2:10 PM, seen at 4:00 PM. Nothing stored reaches it.
+    static let sampleCalendar = WidgetClock.calendar(TimeZone(identifier: "UTC") ?? .current)
+    static var sample: SmallSnapshot {
+        let midnight = 1_794_873_600_000.0, minute = 60_000.0
+        let baby = Baby(id: "", name: WCopy.smallSampleName,
+                        last: Baby.Last(feed: midnight + 880 * minute, sleep: midnight + 830 * minute, nappy: midnight + 850 * minute),
+                        healthOpen: false, age: Baby.Age(unit: "month", n: 2), by: nil, nap: nil)
+        return SmallSnapshot(v: 1, state: "ok", at: midnight + 960 * minute, activeBabyId: nil, babies: [baby],
+                             shortcuts: [], buttons: SmallButtons.choices, lockScreen: nil)
     }
 
     /// nil for no JSON, malformed JSON, a wrong type, or a v this binary does not read.
@@ -36,6 +74,39 @@ struct SmallSnapshot: Decodable, Equatable {
               WSnapshot.versions.contains(s.v) else { return nil }
         return s
     }
+}
+
+/// Which face a widget draws for one stored snapshot at one moment, before any words of its own.
+enum WidgetFace {
+    /// Quiet or loss, no data, a version this binary does not read, an unreadable container.
+    case mark
+    case signedOut
+    case noBaby
+    /// Over WRules.staleMs since the app last saw it: statuses are hidden (spec 6.9).
+    case stale
+    /// The active baby (or the first), of a snapshot that is ok and fresh.
+    case baby(SmallSnapshot, SmallSnapshot.Baby)
+}
+
+/// One logged time as the widgets say it: the clock time, and under it the live ago line or, for an old one, its day.
+struct WidgetAnchor: Equatable {
+    let clock: String
+    let meridiem: String
+    /// "Yesterday", "Sat", "14 Oct": over WRules.dayRuleMs old and not today.
+    let day: String?
+    let ago: String
+
+    init?(_ ms: Double?, nowMs: Double, calendar: Calendar) {
+        guard let t = ms, t.isFinite else { return nil }
+        let p = WidgetClock.parts(t, calendar)
+        clock = p.clock
+        meridiem = p.meridiem
+        day = WidgetClock.dayLabel(t, nowMs: nowMs, calendar)?.text
+        ago = WidgetClock.ago(fromMs: t, nowMs: nowMs)
+    }
+
+    var time: String { clock + " " + meridiem }
+    var said: String { (day.map { $0 + " " } ?? "") + time }
 }
 
 /// Which of the parent's two picks are drawn (spec 6.1 and F9; founder, 14 Dec 2026). Phase A: every button only OPENS
@@ -172,31 +243,45 @@ enum SmallWidget {
     }
 
     /// signedOut: "Open Cubby to sign in." ok with no baby: "Open Cubby to pick a baby." ok but stale (over WRules.staleMs
-    /// since the app last saw it): "Open Cubby to catch up." (statuses are hidden, spec 6.9). ok with a baby: that feed.
+    /// since the app last saw it): "Open Cubby to catch up." (statuses are hidden, spec 6.9). ok with a baby: that baby.
     /// Anything else (no snapshot, unreadable, unknown version, quiet or loss): the cub alone.
+    static func face(_ snap: SmallSnapshot?, now: Date) -> WidgetFace {
+        guard let s = snap else { return .mark }
+        if s.state == "signedOut" { return .signedOut }
+        guard s.state == "ok" else { return .mark }
+        guard let first = s.babies.first else { return .noBaby }
+        if now.timeIntervalSince1970 * 1000 - s.at > Double(WRules.staleMs) { return .stale }
+        return .baby(s, s.babies.first { $0.id == s.activeBabyId } ?? first)
+    }
+
+    /// The cub alone or a sentence, for every face that shows no baby; nil for a baby's face.
+    static func plain(_ face: WidgetFace) -> SmallWidgetModel? {
+        switch face {
+        case .mark: return mark()
+        case .signedOut: return message(WCopy.fallbackSignedOut)
+        case .noBaby: return message(WCopy.fallbackPickBaby)
+        case .stale: return message(WCopy.fallbackStale)
+        case .baby: return nil
+        }
+    }
+
     static func model(_ snap: SmallSnapshot?, picked: [String] = WDefaults.small, now: Date,
                       calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
-        guard let s = snap else { return mark() }
-        if s.state == "signedOut" { return message(WCopy.fallbackSignedOut) }
-        guard s.state == "ok" else { return mark() }
-        guard let first = s.babies.first else { return message(WCopy.fallbackPickBaby) }
+        let shown = face(snap, now: now)
+        if let words = plain(shown) { return words }
+        guard case let .baby(s, baby) = shown else { return mark() }
         let nowMs = now.timeIntervalSince1970 * 1000
-        if nowMs - s.at > Double(WRules.staleMs) { return message(WCopy.fallbackStale) }
-        let baby = s.babies.first { $0.id == s.activeBabyId } ?? first
         var m = SmallWidgetModel(mode: .feed, url: WidgetLink.url(baby: baby.id) ?? WidgetLink.home)
         m.name = baby.name
         m.labelTail = WCopy.sepDot + WCopy.smallLastFeed
         m.baby = WidgetLink.isBabyId(baby.id) ? baby.id : nil
         let keys = SmallButtons.resolve(picked: picked, allowed: SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? []), healthOpen: baby.healthOpen ?? false)
         m.buttons = SmallButtons.faces(keys, name: baby.name)
-        if let feed = baby.last.feed, feed.isFinite {
-            let p = WidgetClock.parts(feed, calendar)
-            m.clock = p.clock
-            m.meridiem = p.meridiem
-            let day = WidgetClock.dayLabel(feed, nowMs: nowMs, calendar)
-            m.ago = day?.text ?? WidgetClock.ago(fromMs: feed, nowMs: nowMs)
-            let said = (day.map { $0.text + " " } ?? "") + p.clock + " " + p.meridiem
-            m.a11y = WCopy.fill(WCopy.a11yLastFeed, ["name": baby.name, "time": said])
+        if let feed = WidgetAnchor(baby.last.feed, nowMs: nowMs, calendar: calendar) {
+            m.clock = feed.clock
+            m.meridiem = feed.meridiem
+            m.ago = feed.day ?? feed.ago
+            m.a11y = WCopy.fill(WCopy.a11yLastFeed, ["name": baby.name, "time": feed.said])
         } else {
             m.notYet = WCopy.statusNoFeed
             m.a11y = WCopy.fill(WCopy.a11yNoFeed, ["names": baby.name])

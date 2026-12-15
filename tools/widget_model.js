@@ -234,7 +234,7 @@ function createModel(copy, actions) {
       const d = dayOf(ts), c = clock(ts);
       return { value: c, day: d ? d.text : null, agoAt: ios && !d ? ts : null, said: d ? d.text + ' ' + c : c, clock: c };
     }
-    /* An empty FEED says "No feed yet" (founder, 14 Dec 2026); an empty sleep or nappy still says status.notYet. */
+    /* Nothing logged yet says which thing: No feed yet, No sleep yet, No nappy yet (founder, 14 Dec 2026). */
     const hasFeed = (m) => m.last.feed !== null && m.last.feed !== undefined;
     function feedSaid(m, time) {
       return hasFeed(m) ? txt('a11y.lastFeed', { name: m.name, time }) : txt('a11y.noFeed', { names: m.name });
@@ -297,15 +297,17 @@ function createModel(copy, actions) {
             txt('status.since', { time: clock(m.nap.start) })));
         } else {
           const p = timeParts(m.last.sleep);
+          const none = m.last.sleep === null || m.last.sleep === undefined;
           rows.push({
-            baby: null, label: txt('status.lastSleep'), by: m.last.sleep !== null ? m.by.sleep : null, value: p.value, agoAt: p.agoAt, day: p.day,
-            a11y: txt('a11y.lastSleep', { name: m.name, time: p.said }),
+            baby: null, label: txt('status.lastSleep'), by: none ? null : m.by.sleep, value: none ? txt('status.noSleep') : p.value, agoAt: p.agoAt, day: p.day,
+            a11y: none ? txt('a11y.noSleep', { names: m.name }) : txt('a11y.lastSleep', { name: m.name, time: p.said }),
           });
         }
         const p = timeParts(m.last.nappy);
+        const none = m.last.nappy === null || m.last.nappy === undefined;
         rows.push({
-          baby: null, label: txt('status.lastNappy'), by: m.last.nappy !== null ? m.by.nappy : null, value: p.value, agoAt: p.agoAt, day: p.day,
-          a11y: txt('a11y.lastNappy', { name: m.name, time: p.said }),
+          baby: null, label: txt('status.lastNappy'), by: none ? null : m.by.nappy, value: none ? txt('status.noNappy') : p.value, agoAt: p.agoAt, day: p.day,
+          a11y: none ? txt('a11y.noNappy', { names: m.name }) : txt('a11y.lastNappy', { name: m.name, time: p.said }),
         });
       }
     }
