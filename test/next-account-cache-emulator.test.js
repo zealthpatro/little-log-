@@ -155,6 +155,17 @@ const MUTANTS = [
         '      var o = recordOffer(user.uid);\n      if (!offerPremise(user, hid) || offerBusy()) { if (tries < 200) offerRecordLater(user, hid, tries + 1); return; }\n']] },
   { id: 'M28', what: 'an Add\'s claim is never let go of as it lands', sections: ['G'], red: ['G and nothing of it is left claimed on the phone'],
     edits: [['    delete a.ids[id];\n', '']] },
+  { id: 'M29', what: 'photos are counted before the server has said which the family has', sections: ['K'], red: ['K while the server has not said which photos her family has'],
+    edits: [['&& photosServerFor === hid ', '']] },
+  { id: 'M30', what: 'a vaccine plan is added without its baby', sections: ['G'], red: ['G a plan whose baby is not on the phone is not added'],
+    edits: [["o.babies.forEach(function (b) { if (s.vaccines[b.id] !== undefined && take('vaccines:' + b.id)) o.vaccines[b.id] = s.vaccines[b.id]; });",
+      "Object.keys(s.vaccines).forEach(function (b) { if (take('vaccines:' + b)) o.vaccines[b] = s.vaccines[b]; });"]] },
+  { id: 'M31', what: 'the sheet comes up over a baby\'s arrival', sections: ['O'], red: ['O a baby\'s arrival holds the sheet back'],
+    edits: [[" || !!document.getElementById('cb-birth-arrival')", '']] },
+  { id: 'M32', what: 'the sheet comes up over the loader', sections: ['O'], red: ['O the loader holds the sheet back'],
+    edits: [[" || !!document.getElementById('loaderOv')", '']] },
+  { id: 'M33', what: 'the sheet comes up over a picker', sections: ['O'], red: ['O a picker holds the sheet back'],
+    edits: [[" || !!document.querySelector('.picker-ov')", '']] },
   { id: 'M8', what: 'a switch drops the arriving account\'s outbox', sections: ['W'], red: ['W Yara\'s own unsent entries for that family are still on the phone'],
     edits: [['if (auth.currentUser && hhRef && auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id);', 'if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);']] },
 ];
@@ -551,6 +562,9 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
 
     /* G2 onwards: Gus's record, saved on a new phone before anyone signed in. No family holds any of it. */
     const gus = legacyRecord('Gus'), mg = marksOf(gus);
+    // A vaccine plan goes only with its baby: Gus's baby's plan, and one whose baby is not in the record.
+    const dose = (id) => ({ id, name: 'HepB', group: 'Birth', dueMonths: 0, given: true, givenAt: Date.now() - 10 * 86400000, note: '' });
+    gus.rec.vaccines = { [mg.babyIds[0]]: [dose('vgus1')], bnobodyg: [dose('vnobody1')] };
     const LINE = 'We found 2 entries, 1 baby profile and 1 photo saved on this phone before you signed in. Add them to your Cubby?';
     const S = await openPhone({ seed: gus, blockable: true });
     const r0 = await rawOf(S);
@@ -614,6 +628,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     const appC = (((await adminGet('households/' + hidC)) || {}).app) || {};
     ok('G Cy\'s own baby is still in his family', (appC.babies || []).some((b) => b.id === 'bcyg'), (appC.babies || []).map((b) => b.name));
     ok('G his family\'s settings are his own, not the record\'s', (appC.settings || {}).householdName !== 'Gus-den', appC.settings);
+    ok('G the vaccine plan of the baby he added comes with it', !!((appC.vaccines || {})[mg.babyIds[0]] || []).some((d) => d.id === 'vgus1'), appC.vaccines);
+    ok('G a plan whose baby is not on the phone is not added', !(appC.vaccines || {}).bnobodyg, Object.keys(appC.vaccines || {}));
     await sleep(2500);
     const claim = await S.evaluate((u) => JSON.parse(localStorage.getItem('cubby-adopt:' + u) || 'null'), cyUid);
     const recHeld = await recOf(S);
@@ -671,11 +687,12 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     /* Each turn: the condition is set while her history read is held (the offer is looked at only once it lands), the
        read lands, the sheet must stay away; the condition clears, and the sheet comes (so it waited, never dropped).
        Then a day passes and the page opens again for the next condition. */
-    const turn = async (tag, what, set, clear) => {
+    const turn = async (tag, what, set, clear, still) => {
       await set();
       ok('(' + tag + ': her history read lands)', await heldRead(P, 0, 'land'));
       const p0 = await P.evaluate(() => window.__recParses || 0);
       ok(tag + ' ' + what, !(await askedWithin(P, 9000)), await sheet(P));
+      if (still) ok('(' + tag + ': and it was up the whole time)', !!(await still()));
       const p1 = await P.evaluate(() => window.__recParses || 0);
       await clear();
       ok(tag + ' and once it is over, she is asked', !!(await askedWithin(P, 15000)));
@@ -688,6 +705,21 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       () => P.evaluate(() => { const o = document.createElement('div'); o.id = 'readCarousel'; document.body.appendChild(o); }),
       () => P.evaluate(() => { const o = document.getElementById('readCarousel'); if (o) o.remove(); }));
     ok('O while it waits its turn (9 s), the record is not parsed again and again', parsedWaiting <= 1, parsedWaiting);
+    // A baby's arrival (the screen a parent sees hours after a birth), the loader and a picker: the real screens.
+    await turn('O', 'a baby\'s arrival holds the sheet back',
+      () => P.evaluate(() => showBirthArrival({ id: 'barrival', name: 'Rae', birth: Date.now() - 3600000, sex: 'F' })),
+      () => P.evaluate(() => { const b = document.getElementById('cb-birth-go'); if (b) b.click(); }),
+      () => P.evaluate(() => !!document.getElementById('cb-birth-arrival')));
+    await turn('O', 'the loader holds the sheet back',
+      () => P.evaluate(() => showLoader(['One moment'])),
+      () => P.evaluate(() => hideLoader()),
+      () => P.evaluate(() => !!document.getElementById('loaderOv')));
+    // Its search field is let go of: the picker alone, not a focused field, must hold it.
+    await turn('O', 'a picker holds the sheet back',
+      () => P.evaluate(() => new Promise((r) => { const w = document.createElement('div'); w.id = 'zzPickWrap'; w.innerHTML = searchPickerHtml('zzPick', [['a', 'Apple'], ['b', 'Pear']], 'a', 'Search'); document.body.appendChild(w);
+        openPickerOverlay('zzPick'); setTimeout(() => { if (document.activeElement) document.activeElement.blur(); r(); }, 200); })),
+      () => P.evaluate(() => { closePickerOverlay('zzPick'); const w = document.getElementById('zzPickWrap'); if (w) w.remove(); }),
+      () => P.evaluate(() => !!document.querySelector('.picker-ov') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')));
     await turn('O', 'in a loss, she is not asked',
       () => P.evaluate((u) => { state.lossHolding = { [u]: { at: Date.now() } }; }, halUid),
       () => P.evaluate(() => { state.lossHolding = null; }));
@@ -699,6 +731,55 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     ok('(O full: her history read lands)', await heldRead(P, 0, 'land'));
     ok('O a phone too full to keep the day\'s ask shows no sheet', !(await askedWithin(P, 9000)), await sheet(P));
     ok('(it was about to ask: the day\'s ask was tried)', (await P.evaluate(() => window.__askTries)) >= 1, await P.evaluate(() => window.__askTries));
+    await P.browserContext().close();
+  }
+
+
+  /* ================================================================================================ */
+  if (want('K')) {
+  console.log('\nK. a photo her family already has: never offered, however late the server says which photos the family has');
+    const kit = { tag: 'Kit', rec: {}, photos: { pkit: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' } };
+    // Kit's family holds the photo (an older build gave it to her family, on her other phone).
+    const Q = await openPhone();
+    const kitUid = await makeAccount('kit@nextaccount.test');
+    await signIn(Q, 'kit@nextaccount.test');
+    ok('Kit signs in on her other phone and boots into a family of her own', await booted(Q, kitUid));
+    const hidK = await hidOf(kitUid);
+    await Q.evaluate((ph) => PhotoStore.set('pkit', ph), kit.photos.pkit);
+    ok('(her family holds the photo)', !!(await until(() => adminGet('households/' + hidK + '/photos/pkit'), 12000)));
+    await Q.browserContext().close();
+    // On the shared phone the server's photos snapshots are held back; what the cache says goes through.
+    const holdPhotos = (page) => page.evaluateOnNewDocument(() => {
+      window.__photoHeld = 0; window.__photoQueue = [];
+      window.__releasePhotos = () => { const q = window.__photoQueue; window.__photoQueue = null; (q || []).forEach((f) => f()); };
+      const t = setInterval(() => {
+        const f = window.firebase && window.firebase.firestore;
+        if (!f || !f.Query) return;
+        clearInterval(t);
+        const orig = f.Query.prototype.onSnapshot;
+        f.Query.prototype.onSnapshot = function () {
+          const args = [].slice.call(arguments);
+          if (!/^households\/[^/]+\/photos$/.test(this.path || '')) return orig.apply(this, args);
+          const i = args.findIndex((a) => typeof a === 'function');
+          if (i >= 0) { const cb = args[i]; args[i] = function (snap) {
+            if (window.__photoQueue && snap && snap.metadata && !snap.metadata.fromCache) { window.__photoHeld++; window.__photoQueue.push(() => cb(snap)); return; }
+            return cb(snap);
+          }; }
+          return orig.apply(this, args);
+        };
+      }, 2);
+    });
+    const P = await openPhone({ seed: kit, before: holdPhotos });
+    await signIn(P, 'kit@nextaccount.test');
+    ok('Kit signs in on the shared phone', await booted(P, kitUid));
+    await P.evaluate(() => new Promise((r) => { const t = setInterval(() => { if (window.LL.live && window.cubbyHistoryPending === false) { clearInterval(t); r(); } }, 100); }));
+    const asked = await until(() => P.evaluate(() => !!document.getElementById('llAdoptYes') || null), 9000);
+    ok('K while the server has not said which photos her family has, the photo is not offered', !asked);
+    ok('(the server\'s word on her photos was held back meanwhile, and her history is in)', (await P.evaluate(() => window.__photoHeld)) >= 1, await P.evaluate(() => window.__photoHeld));
+    await P.evaluate(() => window.__releasePhotos());
+    const askedAfter = await until(() => P.evaluate(() => !!document.getElementById('llAdoptYes') || null), 9000);
+    ok('K nor once it has: the photo is her family\'s', !askedAfter);
+    ok('(and the record is marked a family\'s copy)', (await P.evaluate(() => localStorage.getItem('cubby-record-family'))) === '1');
     await P.browserContext().close();
   }
 
