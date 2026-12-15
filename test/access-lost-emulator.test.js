@@ -702,6 +702,112 @@ async function until(fn, ms) {
   }
 
   /* ================================================================================================ */
+  /* T106 (15 Dec 2026): her second tab, when her first tab's own note has written her pointer and that write is still
+     on its way. The tabs share one Firestore cache, so the second tab sees a pending write to her users doc, took it
+     for one of its own, waited, found her pointer cleared, and reloaded: no note, ever, in that tab. R5 met it by
+     chance on CI; R5b stages it (the second tab's read of her users doc held 600 ms, 3 s on every request), and R5c
+     is the other way her pointer can go with a second tab open: she deletes her account in the first. */
+  const secondTab = async (P, label) => {
+    const T = { label, errs: [], asserts: [], warns: [], log: [], loads: 0 };
+    T.page = await P.page.browserContext().newPage();
+    T.page.on('pageerror', (e) => { T.errs.push(e.message); T.log.push('pageerror ' + e.message.slice(0, 200)); });
+    T.page.on('console', (m) => T.log.push(m.type() + ' ' + m.text().slice(0, 200)));
+    T.page.on('framenavigated', (f) => { if (f === T.page.mainFrame() && /^http/.test(f.url())) T.loads++; });
+    if (SDK_DIR) {
+      await T.page.setRequestInterception(true);
+      T.page.on('request', (rq) => { const u = new URL(rq.url()), f = u.pathname.split('/').pop();
+        if (/\/app\/vendor\/firebase\//.test(u.pathname) && SDK_FILES.includes(f)) return rq.respond({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(path.join(SDK_DIR, f)) });
+        rq.continue(); });
+    }
+    await T.page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await T.page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
+    return T;
+  };
+  /* Holds, for `ms`, every request to the emulator that carries a write whose body `is` matches: whichever tab leads
+     the shared cache sends it, so both are watched. Until it goes, that write is pending in the cache both tabs read.
+     Default SDK only (SDK_DIR has its own request handler). */
+  const holdWrites = async (pages, is, ms, held) => {
+    for (const pg of pages) {
+      await pg.setRequestInterception(true);
+      pg.on('request', (rq) => {
+        let body = ''; try { body = decodeURIComponent(rq.postData() || ''); } catch (e) { body = rq.postData() || ''; }
+        if (rq.method() === 'POST' && /\/Write\//.test(rq.url()) && is(body)) {
+          held.push(Date.now()); return void setTimeout(() => rq.continue().catch(() => {}), ms);
+        }
+        rq.continue().catch(() => {});
+      });
+    }
+  };
+
+  console.log('R5b. Her first tab\'s note has written her pointer, and that write is still on its way when her second tab asks');
+  if (SDK_DIR) console.log('  (R5b holds requests itself, so it runs on the SDK the app ships only)');
+  else {
+    const B = await openPhone('bree');
+    const breeUid = await makeAccount('bree@accesslost.test');
+    ok('(R5b: Bree is put into Olga\'s family)', await addCaregiver(hid, breeUid));
+    await signIn(B.page, 'bree@accesslost.test');
+    ok('R5b: Bree boots into Olga\'s family in her first tab', await booted(B.page, breeUid, hid));
+    const T = await secondTab(B, 'bree-tab2');
+    ok('R5b: and in her second tab', await booted(T.page, breeUid, hid));
+    await sleep(1500);
+    /* The second tab reads her users doc from the cache 1.5 s late (after her first tab's note has queued its pointer
+       write, which is held 6 s), and says what it found. */
+    await T.page.evaluate(() => {
+      const P = window.firebase.firestore.DocumentReference.prototype, get = P.get;
+      P.get = function (o) { const r = this;
+        if (!(o && o.source === 'cache' && /^users\//.test(r.path))) return get.apply(this, arguments);
+        return new Promise((res) => setTimeout(res, 1500)).then(() => get.call(r, o)).then((snap) => {
+          console.log('R5b probe: pending ' + snap.metadata.hasPendingWrites + ', pointer ' + (snap.exists ? snap.data().householdId : 'none')); return snap; }); };
+    });
+    const held = [];
+    await holdWrites([B.page, T.page], (b) => b.includes('documents/users/' + breeUid) && b.includes('householdId'), 6000, held);   // her pointer
+    // An admin write, as R3 and R11 do: Olga's page signed out at R7.
+    const hh = (await adminGet('households/' + hid)) || {};
+    const members = Object.assign({}, hh.members || {}), info = Object.assign({}, hh.memberInfo || {});
+    delete members[breeUid]; delete info[breeUid];
+    ok('(R5b: the removal is taken by the server)', !!(await adminPatch('households/' + hid, { members, memberInfo: info })));
+    const n1 = await until(() => noteUp(B.page), 25000), n2 = await until(() => noteUp(T.page), 25000);
+    const probes = T.log.filter((l) => /R5b probe/.test(l));
+    ok('(R5b: her first tab\'s pointer write was held, and her second tab asked while it was: the race is staged)', held.length > 0 && probes.some((l) => /pending true/.test(l)), { held: held.length, probes });
+    ok('R5b the note comes up in her second tab too', !!n1 && !!n2, { n1, n2, probes, tail: T.log.filter((l) => !/deprecated in the future/.test(l)).slice(-12) });
+    ok('R5b and her second tab never loads again', T.loads === 1, T.loads);
+    ok('R5b with nothing thrown in either', B.errs.concat(T.errs).length === 0, B.errs.concat(T.errs).slice(0, 4));
+    try { await B.page.browserContext().close(); } catch (e) {}
+  }
+
+  console.log('R5c. She deletes her own account in her first tab, her second tab open');
+  if (SDK_DIR) console.log('  (R5c holds requests itself, so it runs on the SDK the app ships only)');
+  else {
+    const Q = await openPhone('cass');
+    const cassUid = await makeAccount('cass@accesslost.test');
+    ok('(R5c: Cass is put into Olga\'s family)', await addCaregiver(hid, cassUid));
+    await signIn(Q.page, 'cass@accesslost.test');
+    ok('R5c: Cass boots into Olga\'s family in her first tab', await booted(Q.page, cassUid, hid));
+    const T = await secondTab(Q, 'cass-tab2');
+    ok('R5c: and in her second tab', await booted(T.page, cassUid, hid));
+    await sleep(1500);
+    /* Her deletion is held 8 s once she is out of the family (its waitlist delete, step 3, after step 2 left the
+       household): long enough for her second tab, refused, to ask its question. A quick deletion signs that tab out
+       inside its 1.5 s re-check, and the row would pass without asking anything. */
+    const held = [];
+    await holdWrites([Q.page, T.page], (b) => b.includes('documents/waitlist/' + cassUid), 8000, held);
+    let seen = null, done = null;
+    Q.page.evaluate(() => window.LL.deleteAccount().then(() => 'resolved', (e) => String((e && (e.code || e.message)) || e))).then((r) => { done = r; }, (e) => { done = 'threw ' + e.message; });
+    const t0 = Date.now();
+    while (Date.now() - t0 < 40000) {
+      const n = await T.page.evaluate(() => { const e = document.getElementById('ll-access-lost'); return e ? (e.innerText || '').slice(0, 80) : null; }).catch(() => null);
+      if (n && !seen) seen = n;
+      if (done && await T.page.evaluate(() => !(window.LL && window.LL.auth && window.LL.auth.currentUser)).catch(() => false)) break;
+      await sleep(150);
+    }
+    ok('(R5c: her deletion finished)', done === 'resolved', done);
+    ok('(R5c: and was held once she was out of the family: her second tab had time to ask)', held.length > 0 && T.log.some((l) => /household listen/.test(l)), { held: held.length });
+    ok('R5c her second tab never tells her she was taken out of the family', !seen, { seen, tail: T.log.filter((l) => !/deprecated in the future/.test(l)).slice(-12) });
+    ok('R5c and her second tab ends signed out', !!(await until(() => T.page.evaluate(() => !(window.LL && window.LL.auth && window.LL.auth.currentUser)).catch(() => false), 15000)));
+    try { await Q.page.browserContext().close(); } catch (e) {}
+  }
+
+  /* ================================================================================================ */
   ok('Olga\'s page threw nothing', O.errs.length === 0, O.errs.slice(0, 4));
   for (const p of phones) { try { await p.page.browserContext().close(); } catch (e) {} }
   await browser.close();

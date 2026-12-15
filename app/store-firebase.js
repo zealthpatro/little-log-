@@ -3653,7 +3653,7 @@
      listener has died. */
   var lostPremise = null;
   function confirmAccessLost() {
-    if (accessLostShown || lostPremise || deletingAccount) return;   // a deletion owns the screen until it ends
+    if (accessLostShown || lostPremise || deletingHere(auth.currentUser)) return;   // a deletion owns the screen until it ends
     var u = auth.currentUser, ref = hhRef;
     if (!u || !ref) return showAccessLost();
     /* A family she made that has not reached the server yet (its born marker names it, unacknowledged): nobody else
@@ -3674,11 +3674,18 @@
         return pointerSettled(u).then(function () {
           premiseCover = false;
           done();
-          if (!sameAccount(u) || ref !== hhRef || accessLostShown || deletingAccount) return;
+          if (!sameAccount(u) || ref !== hhRef || accessLostShown || deletingHere(u)) return;
           // Her own write to this family was refused or reverted (her pointer no longer names it): not a removal.
           // Open the page again, and the boot goes where her pointer says.
+          /* T106: unless the write she waited on was this note's own, from another tab of hers (the tabs share one
+             cache, so its pending write looks like hers): her pointer cleared, with this family among those she has
+             lost, is what showAccessLost writes and nothing else does. Reloaded, this tab came up with no family and
+             never said why. So the server is asked, as below: refused, she is told here too. A deletion removes the
+             doc instead, and still reloads. */
           return db.collection('users').doc(u.uid).get({ source: 'cache' }).then(function (s) {
-            return !!(s.exists && s.data().householdId === ref.id);
+            var d = s.exists ? (s.data() || {}) : null;
+            if (d && d.householdId === ref.id) return true;
+            return !!(d && !d.householdId && (d.formerHouseholdIds || []).indexOf(ref.id) >= 0);
           }, function () { return true; }).then(function (stillHers) {
             if (!stillHers) { location.reload(); return; }
           // Refused again: she is out. Let in: she is in. No answer at all (offline, a blip): open the page again,
@@ -3764,7 +3771,7 @@
     // Deleting your own account also drops you from members, which fires this same snapshot. Telling
     // someone "you're no longer in this family" mid-deletion would be both alarming and wrong, so the
     // deletion flow owns the screen until it finishes.
-    if (typeof deletingAccount !== 'undefined' && deletingAccount) return;
+    if (deletingHere(auth.currentUser)) return;
     accessLostShown = true;
     try { if (typeof window.widgetWipe === 'function') window.widgetWipe('accessLost'); } catch (e) {}   // the widget and shortcuts no longer show this family
     // Family & sharing, or the first-run sheet, is a store sheet at z-index 99998, and this note is 3000:
@@ -4708,7 +4715,7 @@
     if (!ref || !auth.currentUser || accessLostShown || deletingAccount || Date.now() - memberCheckAt < 30000) return;
     memberCheckAt = Date.now();
     ref.get({ source: 'server' }).catch(function (err) {
-      if (err && err.code === 'permission-denied' && ref === hhRef && !deletingAccount) confirmAccessLost();
+      if (err && err.code === 'permission-denied' && ref === hhRef && !deletingHere(auth.currentUser)) confirmAccessLost();
     });
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') recheckMembership(); });
@@ -4866,6 +4873,17 @@
   // If they are the LAST member there is nobody for the story to stay for, so the household is
   // flagged with deleteAfter and the Worker cron hard-deletes it 30 days later.
   var deletingAccount = false;
+  /* T106: her deletion in another tab of hers on this phone takes her out of the family there too, and that tab used
+     to tell her "You're no longer in this family" while she was deleting her account. deletingAccount is this page's
+     alone, so the deletion also says so where every tab of this browser can read it (cubby-deleting:<uid>, when it
+     started), and clears it when it ends or stops. A page that crashed mid-deletion leaves it behind: it holds for
+     ten minutes, no longer. Her other phones cannot see it and are told as before. */
+  var DELETING = 'cubby-deleting:';
+  function deletingHere(u) {
+    if (deletingAccount) return true;
+    try { var at = Number(localStorage.getItem(DELETING + ((u && u.uid) || ''))) || 0; return !!at && Date.now() - at < 6e5; } catch (e) { return false; }
+  }
+  function deletingDone(uid) { try { localStorage.removeItem(DELETING + uid); } catch (e) {} }
   /* A deletion that stops once she has left her family, with only the login itself left (Firebase asked at the
      very end for a sign-in she closed, or the connection went at that step), signs her out (Nov 2026). Kept
      signed in, she was left on this phone's copy of a family she had already left: anything she logged there
@@ -4954,6 +4972,7 @@
     // Removing ourselves from members makes the household snapshot fire "you were removed". Suppress
     // that mid-deletion so the calm access-lost screen can't race the flow we are already running.
     deletingAccount = true; relistenHold = false;   // deletingAccount holds it from here
+    try { localStorage.setItem(DELETING + uid, String(Date.now())); } catch (e) {}   // and her other tabs (T106)
     /* app/cubby-track.js sends nothing more, and keeps nothing it had queued, from here on. Set only now
        that a deletion has really started (AR-1): a call refused at the door above used to set it first and
        leave it set, so the tracker stayed silent for the rest of the page. What happens to it when the
@@ -5181,11 +5200,12 @@
           await auth.currentUser.delete();
         } else throw e;
       }
+      deletingDone(uid);
       return true;
     } catch (e) {
       // Only the login left: she is signed out (see signOutAfterStop). Before the leave: still in her family.
       if (loginLeft) await signOutAfterStop();
-      deletingAccount = false;
+      deletingAccount = false; deletingDone(uid);
       /* AR-1: the tracker after a deletion that did not finish, decided here once.
          - It stopped before her usage rows were asked to go (the leave in step 2 refused: she is still in her
            family, still signed in, and is asked to try again). Nothing the tracker sent has been erased, so it
