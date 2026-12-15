@@ -8,12 +8,12 @@
  *   node tools/close_server.js --self-test        real servers, real sockets; its own mutants must go red
  *
  * WHY. server.close() stops taking connections, then waits for every open one to end. Chrome opens a spare
- * socket to each local server and never sends a byte on it. Node 24 and older (CI runs 22) count such a
- * socket as busy, so close() waited for Chrome to drop it: 105 to 190 s per server, on 23 of one gate's 26
- * servers. gates.js gives a gate no time limit, so on PR #90 (15 Dec 2026) one gate held CI's tree 8/8 shard
- * silent until its 45-minute timeout, twice. Node 26 counts that socket idle and closes it, so the same run
- * passed on a Mac. A socket in the middle of a request (headers begun, never finished) holds a plain close()
- * on every Node.
+ * socket to each local server and never sends a byte on it. Node 24 and older (CI ran 22 until Dec 2026) count
+ * such a socket as busy, so close() waited for Chrome to drop it: 105 to 190 s per server, on 23 of one gate's
+ * 26 servers. gates.js gave a gate no time limit then, so on PR #90 (15 Dec 2026) one gate held CI's tree 8/8
+ * shard silent until its 45-minute timeout, twice; every gate has a limit now (LIMIT_FLOOR_S in gates.js), and a
+ * held one fails naming it instead. Node 26 counts that socket idle and closes it, so the same run passed on a
+ * Mac. A socket in the middle of a request (headers begun, never finished) holds a plain close() on every Node.
  *
  * So: close(), then closeAllConnections() where the server has it (http and https; a bare net.Server has
  * none, and the port probes that use one hold no sockets), and a bound (10 s unless boundMs says otherwise)

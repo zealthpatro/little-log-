@@ -113,9 +113,10 @@ const TREE = [
   { name: 'gate-downloads',  cmd: ['node', 'tools/gate_downloads.js', '--self-test', 'url'] },
   /* What the summary prints of a failing gate: every FAIL line and the 3 after it survive the elision. */
   { name: 'failure-excerpt', cmd: ['node', 'tools/gates.js', '--self-test-excerpt'] },
-  /* Every gate has a time limit (run() above): a gate that never ends, and a child of it, are killed as a group,
-     its FAIL line names the limit and its last line, the next gate runs; and each signal the runner passes on
-     reaches the running gate's group. Staged against a real runner in a temp tree, with four mutants. */
+  /* Every gate has a time limit (run() below): a gate that never ends, and what it started, are killed, its FAIL line
+     names the limit and its last line, the next gate runs; each signal the runner ends on takes the running gate
+     with it; the header names the gates with no recorded time. Against a real runner in a temp tree, with ten
+     mutants of it, each turning its own check red. */
   { name: 'gate-limit',      cmd: ['node', 'tools/gates.js', '--self-test-gate-limit'] },
   /* The runner grades THIS tree or refuses: another checkout's server on the port it would pick (at any
      address), its own serve.js dying, a server serving other bytes, the server lost mid-run, a stranger that
@@ -124,8 +125,8 @@ const TREE = [
      (--self-test-tree-server). */
   { name: 'tree-server',     cmd: ['node', 'tools/gates.js', '--self-test-tree-server'] },
   /* tools/close_server.js is for any local server Chrome talks to: close() + closeAllConnections(), bounded,
-     one line when the bound is hit. On Node 24 and older (CI runs 22) a plain close() waits for Chrome's spare
-     socket, 105-190 s a server, and held CI's tree 8/8 shard silent to its 45-minute limit on PR #90. Today it
+     one line when the bound is hit. On Node 24 and older (CI ran 22 until Dec 2026) a plain close() waits for Chrome's
+     spare socket, 105-190 s a server, and held CI's tree 8/8 shard silent to its 45-minute limit on PR #90. Today it
      closes the servers of chaos, inapp-pro, usage-tracker, admin-ui, home-same, ios-signin, native-signin-link
      and tools/web_shots.js; other servers still close their own, and nothing checks adoption. Real sockets. */
   { name: 'close-server',    cmd: ['node', 'tools/close_server.js', '--self-test'] },
@@ -874,35 +875,63 @@ function childEnv(env) {
    SIGTERM, and LIMIT_GRACE_MS later SIGKILL. It FAILS, even if it caught the SIGTERM and exited 0, with a line
    naming its limit and its last line, and the run goes on to the next gate. That FAIL line is printed the moment
    the gate ends, so even a run GitHub kills later has said which gate it was.
-   The numbers, against CI's own times (three PR runs of 15 Dec 2026: a shard's gates take 13.4-17.7 min, its
-   job 13.8-18.3 min, setup under a minute; timeout-minutes: 45):
-     4x and 180 s: the slowest gate on CI against its limit was ios-signin, 206 s of the 238 s that 4x its
-       recorded 59 s gives (stale: the Mac took 203 s on 15 Dec too), so gate-times.json now holds CI's time for
-       it and for invite-consent (139 s on CI, 37 s recorded); with those, no gate on CI used more than 0.62 of
-       its limit (usage-tracker-emu). 180 s is three minutes for a gate the file says takes seconds: a cold
-       Chrome or emulator start on a loaded machine.
-     600 s for a gate with no time: 90 of the 286 gates have none (85 tree and emulator gates, 5 live). The
-       slowest of them on CI take 258 s (access-lost-emu) and 125 s (fuzz-rules); a hung one ends the worst
-       shard's job at 18 + 10 = 28 min, 17 before the kill.
-     1200 s cap: usage-tracker-emu, the longest gate, takes 749 s on CI (0.62 of the cap) and took 872.8 s on the
-       Mac on 29 Nov (0.73). A hung capped gate ends the worst shard at 18 + 20 = 38 min, 7 before GitHub's kill,
-       room for the summary and the artifact upload. Without the cap usage-tracker-emu's limit would be 43 min,
-       past the job.
+   The numbers, against CI's own times (ten PR runs of 15 Dec 2026, PRs #81, #87, #88, #92, #93 and #94: a tree
+   shard's job took 12.9-19.0 min, an emulator shard's 7.4-34.7, setup at most 43 s; timeout-minutes: 45):
+     4x and 180 s: gate-times.json holds, for each of the 283 gates those runs ran, the longest time CI took for it
+       in them (62 of the times it held before were more than 1.25x under CI's, home-same 206 s for 349). With those
+       the gate closest to its limit on CI is next-account-cache-mut, 878 s of its 1200 s (0.73; on PR #92, which
+       gives it 20 mutants for 14, and 351-433 s on the others), then usage-tracker-emu, 750 s (0.63); every other
+       gate is under 0.4 (admin-access-log, 471 s of 1200), and one under the cap at 0.25 at most, by the 4x. 180 s is
+       three minutes for a gate the file says takes seconds: a cold Chrome or emulator start on a loaded machine.
+     600 s for a gate with no time: 5 of the 291 gates have none, all live (they run only with --live, never on
+       CI), so it is for a gate added since, until the file holds its CI time; the header of every run names such
+       gates (untimedNote, below). Until 15 Dec 93 had none, and three of them ran past 300 s on CI:
+       next-account-cache-mut (878 s, which 600 s would have killed), mhealth-read-first-emu (396 s) and
+       access-lost-emu (313 s). A review read CI's logs wanting a space between a gate's name and its verdict, and
+       a name of 18 or more has none (nameCell, below), so it missed the first two; tools/shard.js reads them now.
+     1200 s cap: by gate-times.json (CI's times, plus the Mac's for gate-limit, close-server and node-parity) a tree
+       shard plans 17.3 min and an emulator shard 19.8. One gate run out to its limit in place of its time, with 60 s
+       of setup, ends the worst job at 35.7 min (emulator 4/4, chaos at 1200 s for its 313; the worst tree shard 33.0,
+       brand-py), 9 before GitHub's kill, room for the summary and the artifact upload. usage-tracker-emu took 872.8 s on the Mac on 29 Nov (0.73 of the cap);
+       without the cap its limit would be 50 min, past the job. The `gates` job (the Chrome-free gates, one after
+       another) plans 36.4 min (its slowest of the ten runs took 34.5) and 52.2 with brand-py run out to its limit,
+       so its timeout-minutes is 60, not 45 (.github/workflows/gates.yml).
      5 s grace: puppeteer's own SIGTERM handler closes Chrome, and firebase-tools' stops its Java. Both run in
        process groups of their own, which the group kill misses, so they are reached as processes under the gate:
        if their parent's handler is stuck, the SIGTERM and then the SIGKILL reach them anyway. 5 s more for its
        output to close (LIMIT_DRAIN_MS): a process outside its group and under nothing (started detached by a gate
        that has since exited) can hold it, and the run must not wait on that. That process is left running.
+     Two costs, accepted. A pid collected under the gate at its limit is SIGKILLed 5 s later (up to 10 s, if the
+       runner exits during the drain): if that process ended in between and the system gave its pid to a new one,
+       the new one is killed. macOS and Linux hand pids out in turn, so a pid comes back only once the counter has
+       wrapped (at 99,999 on macOS), and no gate starts that many processes in 10 s. And a SIGKILL to the runner
+       cannot be caught: the running gate, a session of its own, runs on untethered (PPID 1, no limit). Stop a run
+       with a SIGTERM, or SIGKILL the gate's group too (`kill -9 -<gate pid>`, docs/TESTING.md).
    `node tools/gates.js --self-test-gate-limit` stages a stuck gate against a real runner in a temp tree. */
 const LIMIT_FLOOR_S = 180, LIMIT_TIMES = 4, LIMIT_UNKNOWN_S = 600, LIMIT_CAP_S = 1200;
 const LIMIT_GRACE_MS = 5000, LIMIT_DRAIN_MS = 5000;
 const GATE_TIMES = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'gate-times.json'), 'utf8')).seconds || {}; } catch (e) { return {}; } })();
-/* times: { name: seconds }, tools/gate-times.json's unless given (the self-test gives its own). */
+/* times: { name: seconds }, tools/gate-times.json's unless given (the self-test gives its own). A gate's recorded
+   seconds, or NaN when it has none: the one test of "has a time" that gateLimit and untimedNote share, so the header
+   can never name a gate the limit treats as timed, or miss one it gives 600 s. */
+function recordedTime(g, times) {
+  return Object.prototype.hasOwnProperty.call(times, g.name) ? Number(times[g.name]) : NaN;
+}
 function gateLimit(g, times) {
   times = times || GATE_TIMES;
   if (Number(g.limitS) > 0) return Math.min(Number(g.limitS), LIMIT_CAP_S);
-  const t = Object.prototype.hasOwnProperty.call(times, g.name) ? Number(times[g.name]) : NaN;
+  const t = recordedTime(g, times);
   return Number.isFinite(t) ? Math.min(LIMIT_CAP_S, Math.max(LIMIT_FLOOR_S, Math.ceil(LIMIT_TIMES * t))) : LIMIT_UNKNOWN_S;
+}
+/* The header line naming the gates of a run that tools/gate-times.json has no time for and no limitS covers: each
+   gets LIMIT_UNKNOWN_S (and counts 60 s in a shard split). Named in every job's log rather than refused: a new gate's
+   honest time is CI's, known only once CI has run it, and one over the 600 s fails anyway, naming its limit. */
+function untimedNote(gates, times) {
+  times = times || GATE_TIMES;
+  const none = gates.filter((g) => !(Number(g.limitS) > 0) && !Number.isFinite(recordedTime(g, times))).map((g) => g.name);
+  return none.length
+    ? 'time limits: ' + none.length + (none.length === 1 ? ' gate has' : ' gates have') + ' no time in tools/gate-times.json, so ' + LIMIT_UNKNOWN_S + ' s each: ' + none.join(', ')
+    : 'time limits: every gate here has a time in tools/gate-times.json (its limit is ' + LIMIT_TIMES + 'x that, ' + LIMIT_FLOOR_S + '-' + LIMIT_CAP_S + ' s) or a limit of its own';
 }
 /* A gate leads its own process group (spawned detached), so its pid is the group's id: this reaches the gate and
    everything it started that did not leave the group. */
@@ -1027,6 +1056,11 @@ function gist(out, okRun) {
 function summaryOf(r, okRun) {
   return r.over ? outOfTimeLine(r.over) : r.downloads ? r.downloads.split('\n')[0] : gist(r.out, okRun);
 }
+/* A gate's result line, written in two parts: its name as it starts, its verdict and time as it ends, then its
+   summary. The name is padded to 18, so a name of 18 or more meets its verdict ("next-account-cache-mutok"):
+   tools/shard.js and tools/nightly_report.js read these lines back (shard.js's self-test builds them with these two). */
+const nameCell = (name) => '  ' + name.padEnd(18);
+const verdictCell = (pass, ms) => (pass ? 'ok  ' : 'FAIL') + '  ' + String((ms / 1000).toFixed(1) + 's').padStart(7);
 
 /* What the summary prints of a failing gate's output. Keep the HEAD as well as the tail. A gate names the host,
    port or tree it graded in its opening lines; the assertions come last. Tail-only truncation threw away the one
@@ -1186,6 +1220,10 @@ async function selfTestTreeServer() {
   const OLDER = Object.assign({}, APP, { 'app/index.html': APP['app/index.html'] + '<!-- an older checkout -->\n' });
   const made = [], plants = [], pids = [];
   const HOLD_GATE = 'self-test-hold';
+  /* The gate after it STARTED: its result line, which the runner begins with the name as the gate starts (nameCell;
+     20 characters, so the verdict meets it). Never its name anywhere: the header names the gates with no time
+     (untimedNote), these two among them, and a bare-name match read that as the gate having run. */
+  const AFTER_STARTED = /^ {2}self-test-hold-after(?:\s|ok|FAIL)/m;
   const HOLD = 'const fs = require("fs"), p = require("path"), t0 = Date.now();\n'
     + 'fs.writeFileSync(p.join(__dirname, "hold.pid"), String(process.pid));\n'
     + '(function w() { if (fs.existsSync(p.join(__dirname, "release")) || Date.now() - t0 > 60000) process.exit(0); setTimeout(w, 50); })();\n';
@@ -1338,7 +1376,7 @@ async function selfTestTreeServer() {
       fs.writeFileSync(path.join(t, 'release'), '');
       const r = await c.done;
       ok('5. its serve.js killed while a gate runs: that gate ends, the next one is not started, and the run FAILS (served-tree)',
-        held && serve.length === 1 && dead && /self-test-hold\s+ok/.test(r.out) && !/self-test-hold-after/.test(r.out)
+        held && serve.length === 1 && dead && /self-test-hold\s+ok/.test(r.out) && !AFTER_STARTED.test(r.out)
           && /served-tree\s+FAIL/.test(r.out) && /exited during the run/.test(r.out) && r.code === 1,
         'serve.js ' + JSON.stringify(serve) + ' dead ' + dead + '\n' + r.out);
     }
@@ -1364,6 +1402,7 @@ async function selfTestTreeServer() {
         ok('5b. a server that takes 127.0.0.1:' + p + ' beside the run\'s serve.js while a gate runs, serving an older checkout: the check after the last gate FAILS the run (served-tree), naming app/index.html',
           held && serve.length === 1 && /self-test-hold\s+ok/.test(r.out) && /served-tree\s+FAIL/.test(r.out) && /app\/index\.html differs/.test(r.out) && r.code === 1 && pl.s.hits > 0,
           r.out + '\n(the planted server was asked ' + pl.s.hits + ' times)');
+        ok('5b. companion: here the gate after it did start, and the matcher stage 5 wants absent finds its line', AFTER_STARTED.test(r.out), r.out);
         await unplant(pl.s);
       }
     }
@@ -1504,9 +1543,14 @@ async function selfTestTreeServer() {
    holding its output FAILS inside limit + grace + drain, saying it had exited; gateLimit()'s numbers, read from the
    runner's module (a pure check); a gate inside its limit passes (companion); and each of the four signals the
    runner ends on (SIGINT, SIGTERM, SIGHUP, SIGALRM), sent to the runner alone while a gate runs: the gate and its
-   child must be gone, the runner exiting 128 + the signal (142 for nightly.sh's SIGALRM).
+   child must be gone, the runner exiting 128 + the signal (142 for nightly.sh's SIGALRM). And the header line names
+   the gate with no recorded time (the temp tree has no gate-times.json) and its 600 s, and no gate with a limitS;
+   and since a tree with no gate-times.json cannot tell a header that reads the times from one that ignores them,
+   untimedNote() is also called with times of its own (a pure check): of a gate timed 5 s, one timed 0 s, one with a
+   limitS and one with neither, it names only the last. And an --emulator run's header names an emulator suite with
+   no time beside the tree gate (the temp tree's `self` suite runs with no firebase).
    GATES_SELF_TEST_SOURCE=<a gates.js> runs these against that runner alone. Without it they run against this
-   runner, then against eight mutants of it, each of which must turn its own check red. */
+   runner, then against eleven mutants of it, each of which must turn its own check red. */
 async function selfTestGateLimit() {
   let pass = 0, fail = 0;
   const ok = (n, c, x) => {
@@ -1584,7 +1628,14 @@ async function selfTestGateLimit() {
       { name: 'zz-limit-term0', cmd: [process.execPath, path.join(t, 'term0.js')], limitS: LIMIT },
       { name: 'zz-limit-held', cmd: [process.execPath, path.join(t, 'held.js')], limitS: LIMIT },
     ];
-    fs.writeFileSync(path.join(t, 'tools', 'gates.js'), src.slice(0, at + 11) + gates.map((g) => '  ' + JSON.stringify(g) + ',\n').join('') + src.slice(at + 11));
+    let out = src.slice(0, at + 11) + gates.map((g) => '  ' + JSON.stringify(g) + ',\n').join('') + src.slice(at + 11);
+    /* And an emulator suite with no recorded time: a `self` one, so it runs with no firebase (only an `emu` suite
+       starts the emulator), on the ports the runner hands it. */
+    const ea = out.indexOf('const EMU_GATES = [\n');
+    if (ea < 0) throw new Error('the runner under test has no "const EMU_GATES = [" line to add the staged suite to');
+    const emu = { name: 'zz-limit-emu', self: [process.execPath, '-e', 'console.log("an emulator suite with no recorded time: PASS")'] };
+    out = out.slice(0, ea + 20) + '  ' + JSON.stringify(emu) + ',\n' + out.slice(ea + 20);
+    fs.writeFileSync(path.join(t, 'tools', 'gates.js'), out);
     fs.copyFileSync(path.join(__dirname, 'gate_downloads.js'), path.join(t, 'tools', 'gate_downloads.js'));
     fs.copyFileSync(path.join(__dirname, 'serve.js'), path.join(t, 'tools', 'serve.js'));
     const scripts = { 'hang.js': HANG, 'kid.js': KID, 'stuck.js': STUCK, 'sig.js': SIG, 'term0.js': TERM0, 'held.js': HELD };
@@ -1593,13 +1644,14 @@ async function selfTestGateLimit() {
   }
   /* A runner in tree t on a port of its own, resolved once it serves; .done resolves when it ends, or after
      BOUND_S, when it is killed and marked so. The runs go side by side, but they start one at a time (queued),
-     so each port is picked after the last run has taken its own. */
+     so each port is picked after the last run has taken its own. n ports in a row: one for the tree server, and
+     seven more for a run with an emulator suite (emuPorts). */
   let queue = Promise.resolve();
-  const start = (t, args) => { const next = queue.then(() => startNow(t, args)); queue = next.catch(() => {}); return next; };
-  async function startNow(t, args) {
-    const p = await freeRun(1);
+  const start = (t, args, n) => { const next = queue.then(() => startNow(t, args, n || 1)); queue = next.catch(() => {}); return next; };
+  async function startNow(t, args, n) {
+    const p = await freeRun(n);
     const proc = spawn(process.execPath, [path.join(t, 'tools', 'gates.js')].concat(args),
-      { cwd: t, env: Object.assign(childEnv(), { EMU_PORT_RANGE: p + '-' + p }) });
+      { cwd: t, env: Object.assign(childEnv(), { EMU_PORT_RANGE: p + '-' + (p + n - 1) }) });
     const c = { t, proc, out: '', t0: Date.now(), cut: false };
     proc.stdout.on('data', (d) => { c.out += d; });
     proc.stderr.on('data', (d) => { c.out += d; });
@@ -1640,6 +1692,21 @@ async function selfTestGateLimit() {
       put('detached-gone', 'a grandchild started with detached:true (a group of its own, as puppeteer starts Chrome), ignoring SIGTERM, is gone: the walk down from the gate',
         !!grand && await until(() => !alive(grand), 3000), { grand, alive: alive(grand) });
       put('after-ran', 'the gate after it ran, and passed', /^\s+zz-limit-after\s+ok\s/m.test(r.out) && fs.existsSync(path.join(t, 'after.ran')), r.out);
+      const head = r.out.split('\n').find((l) => /^time limits: /.test(l)) || '';
+      put('untimed-header', 'the header names the gate with no recorded time and no limit of its own (zz-limit-after) and its ' + LIMIT_UNKNOWN_S + ' s, and only that one',
+        head === 'time limits: 1 gate has no time in tools/gate-times.json, so ' + LIMIT_UNKNOWN_S + ' s each: zz-limit-after', head || r.out);
+    })());
+    /* The header counts the emulator suites too: the untimed suites that ran past 300 s on CI were all emulator ones,
+       and an --emulator-only run has no tree gate at all, so a header of the tree's alone says "every gate here has
+       a time" exactly there (16 Dec 2026 skeptic). */
+    if (want.emu) jobs.push((async () => {
+      const t = tempTree(src);
+      const r = await (await start(t, ['--emulator', '--only=zz-limit-after,zz-limit-emu'], 8)).done;
+      const head = r.out.split('\n').find((l) => /^time limits: /.test(l)) || '';
+      put('untimed-header-emu', 'an --emulator run\'s header names the emulator suite with no recorded time (zz-limit-emu) beside the tree gate (zz-limit-after), at ' + LIMIT_UNKNOWN_S + ' s',
+        head === 'time limits: 2 gates have no time in tools/gate-times.json, so ' + LIMIT_UNKNOWN_S + ' s each: zz-limit-after, zz-limit-emu', head || r.out);
+      put('emu-ran', 'companion: that suite ran in the emulator rows (no firebase needed) and the run passed',
+        !r.cut && r.code === 0 && /^\s+zz-limit-emu\s*ok\s.*\[firestore :\d+\]$/m.test(r.out) && /\nGATES: PASS\s*$/.test(r.out), r.out);
     })());
     if (want.term0) jobs.push((async () => {
       const t = tempTree(src);
@@ -1675,12 +1742,26 @@ async function selfTestGateLimit() {
       } catch (e) { got = String(e.stack || e); }
       put('limit-formula', 'gateLimit(): 1000 s recorded -> 1200 (the cap), 100 -> 400 (4x), 5 -> 180 (the floor), none -> 600, its own limitS 5000 -> 1200 and 3 -> 3',
         Array.isArray(got) && got.every(([, w, g]) => w === g), got);
+      /* The header against times of its own: the temp tree has no gate-times.json, so the run's header alone cannot
+         tell an untimedNote that reads the times from one that ignores them (16 Dec 2026 skeptic). */
+      let note;
+      try {
+        const m = require(path.join(t, 'tools', 'gates.js'));
+        note = typeof m.untimedNote === 'function'
+          ? [m.untimedNote([{ name: 'a' }, { name: 'b' }, { name: 'c', limitS: 5 }, { name: 'z' }], { a: 5, z: 0 }), m.untimedNote([{ name: 'a' }, { name: 'c', limitS: 5 }], { a: 5 })]
+          : 'the runner exports no untimedNote';
+      } catch (e) { note = String(e.stack || e); }
+      put('untimed-pure', 'untimedNote() with times of its own: of a (5 s), z (0 s), c (a limitS of 5) and b (neither) it names b alone, and of a and c none',
+        Array.isArray(note) && note[0] === 'time limits: 1 gate has no time in tools/gate-times.json, so ' + LIMIT_UNKNOWN_S + ' s each: b'
+        && /^time limits: every gate here has a time /.test(note[1]), note);
     })());
     if (want.quick) jobs.push((async () => {
       const t = tempTree(src);
       const r = await (await start(t, ['--only=zz-limit-quick'])).done;
       put('quick', 'companion: a gate that ends inside its ' + LIMIT + ' s limit (1 s) passes, and so does the run',
         !r.cut && r.code === 0 && /^\s+zz-limit-quick\s+ok\s.*inside its limit: PASS/m.test(r.out) && /\nGATES: PASS\s*$/.test(r.out), r.out);
+      const head = r.out.split('\n').find((l) => /^time limits: /.test(l)) || '';
+      put('timed-header', 'companion: a run whose one gate has a limit of its own gets the header line too, naming no gate', /^time limits: every gate here has a time /.test(head), head || r.out);
     })());
     for (const [sig, code] of SIGS.filter(([s]) => want.sigs && want.sigs.includes(s))) jobs.push((async () => {
       const t = tempTree(src);
@@ -1708,11 +1789,14 @@ async function selfTestGateLimit() {
     ['no bound on output held after the kill', /^        setTimeout\(\(\) => \{ p\.stdout\.destroy\(\); p\.stderr\.destroy\(\); finish\(code\); \}, LIMIT_DRAIN_MS\);$/m, '        /* no drain */', { held: true }, 'held'],
     ['no cap on a recorded time', /^  return Number\.isFinite\(t\) \? Math\.min\(LIMIT_CAP_S, (Math\.max\(LIMIT_FLOOR_S, Math\.ceil\(LIMIT_TIMES \* t\)\))\) : LIMIT_UNKNOWN_S;$/m, '  return Number.isFinite(t) ? $1 : LIMIT_UNKNOWN_S;', { pure: true }, 'limit-formula'],
     ['the running gate left behind as the runner exits', /^  process\.on\('exit', killRunningGate\);$/m, '  /* no kill as the runner exits */', { sigs: ['SIGTERM'] }, 'sig-SIGTERM'],
+    ['no header line naming the gates with no recorded time', /^  console\.log\(untimedNote\(list\.concat\(emuList\)\) \+ '\\n'\);$/m, "  console.log('');", { main: true }, 'untimed-header'],
+    ['a header that ignores the recorded times (names every gate without a limitS)', /^  const none = gates\.filter\(\(g\) => !\(Number\(g\.limitS\) > 0\) && !Number\.isFinite\(recordedTime\(g, times\)\)\)\.map\(\(g\) => g\.name\);$/m, '  const none = gates.filter((g) => !(Number(g.limitS) > 0)).map((g) => g.name);', { pure: true }, 'untimed-pure'],
+    ['a header of the tree gates alone (the emulator suites left out)', /^  console\.log\(untimedNote\(list\.concat\(emuList\)\) \+ '\\n'\);$/m, "  console.log(untimedNote(list) + '\\n');", { emu: true }, 'untimed-header-emu'],
   ];
   let left = [];
   try {
-    const real = await stage(RUNNER, { main: true, term0: true, held: true, pure: true, quick: true, sigs: SIGS.map(([s]) => s) });
-    const order = ['bounded', 'fail-line', 'fail-line-last', 'record', 'child-gone', 'orphan-gone', 'detached-gone', 'after-ran', 'term0', 'held', 'held-staged', 'limit-formula', 'quick']
+    const real = await stage(RUNNER, { main: true, emu: true, term0: true, held: true, pure: true, quick: true, sigs: SIGS.map(([s]) => s) });
+    const order = ['bounded', 'fail-line', 'fail-line-last', 'record', 'child-gone', 'orphan-gone', 'detached-gone', 'after-ran', 'untimed-header', 'untimed-header-emu', 'emu-ran', 'term0', 'held', 'held-staged', 'limit-formula', 'untimed-pure', 'quick', 'timed-header']
       .concat(SIGS.map(([s]) => 'sig-' + s));
     for (const id of order.filter((x) => real[x]).concat(Object.keys(real).filter((x) => !order.includes(x)))) ok(real[id][1], real[id][0], real[id][2]);
     ok('(every stage reported: ' + order.length + ' checks)', order.every((x) => real[x]), order.filter((x) => !real[x]));
@@ -1740,9 +1824,10 @@ async function selfTestGateLimit() {
   return fail ? 1 : 0;
 }
 
-/* require('./gates.js') gives the lists (tools/mut_select.js checks the mut inputs against them) and gateLimit (the
-   gate-limit self-test checks it), and runs nothing. */
-if (require.main !== module) module.exports = { TREE, EMU_GATES, LIVE_GATES, gateLimit };
+/* require('./gates.js') gives the lists (tools/mut_select.js checks the mut inputs against them), gateLimit and
+   untimedNote (the gate-limit self-test checks them), and the result line's two cells (tools/shard.js's self-test
+   builds a CI log with them), and runs nothing. */
+if (require.main !== module) module.exports = { TREE, EMU_GATES, LIVE_GATES, gateLimit, untimedNote, nameCell, verdictCell };
 else (async () => {
   if (ARGS.includes('--self-test-downloads')) process.exit(await selfTestDownloads());
   if (ARGS.includes('--self-test-excerpt')) process.exit(selfTestExcerpt());
@@ -1820,7 +1905,8 @@ else (async () => {
   }
 
   console.log('\nCubby gates');
-  if (shardNote) console.log(shardNote + '\n');
+  if (shardNote) console.log(shardNote);
+  console.log(untimedNote(list.concat(emuList)) + '\n');
 
   /* However this run ends, its tree server goes with it (stopped here, and tethered by TETHER above for the
      ends nothing can catch), and so does the running gate: as the runner exits, killRunningGate (above) SIGKILLs
@@ -1873,18 +1959,18 @@ else (async () => {
   for (const g of list) {
     if (tree.gone) break;   // no gate after the tree server has gone: it would grade another server, or none
     const cmd = g.cmd.map((a) => (a === 'url' ? base : a === 'liveurl' ? LIVE_URL : a));
-    process.stdout.write('  ' + g.name.padEnd(18));
+    process.stdout.write(nameCell(g.name));
     const r = await runGate(g.name, cmd, ROOT, WATCH, undefined, gateLimit(g));
     const okRun = r.code === 0;
     results.push({ name: g.name, ok: okRun, live: g.name.includes('(live)'), ms: r.ms, out: r.out, over: r.over });
-    console.log((okRun ? 'ok  ' : 'FAIL') + '  ' + String((r.ms / 1000).toFixed(1) + 's').padStart(7) + '  ' + summaryOf(r, okRun));
+    console.log(verdictCell(okRun, r.ms) + '  ' + summaryOf(r, okRun));
   }
 
   if (EMU) {
     console.log('\n  firestore emulator (each suite on its own free ports, never the 8080 default)');
     for (const g of emuList) {
       if (tree.gone) break;
-      process.stdout.write('  ' + g.name.padEnd(18));
+      process.stdout.write(nameCell(g.name));
       /* Free ports for THIS run (see emuPorts below). A self-hosting suite starts its own emulator and
          web server and reads them from the environment; the rest run inside one we start from a temp
          firebase.json that names them. */
@@ -1901,7 +1987,7 @@ else (async () => {
       }
       r.out = 'ports ' + JSON.stringify(ports) + '\n' + r.out;
       results.push({ name: g.name, ok: r.code === 0, ms: r.ms, out: r.out, over: r.over });
-      console.log((r.code === 0 ? 'ok  ' : 'FAIL') + '  ' + String((r.ms / 1000).toFixed(1) + 's').padStart(7) + '  ' + summaryOf(r, r.code === 0) + '  [firestore :' + ports.FS_PORT + ']');
+      console.log(verdictCell(r.code === 0, r.ms) + '  ' + summaryOf(r, r.code === 0) + '  [firestore :' + ports.FS_PORT + ']');
     }
   }
 

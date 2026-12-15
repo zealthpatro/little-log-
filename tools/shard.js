@@ -9,7 +9,9 @@
  *                       --legs is needs.<matrix>.result.
  *   node tools/shard.js --times-from=<file>[,<file>...]
  *                       rebuild tools/gate-times.json from timing lines ("452.6 admin-ui", a full run's
- *                       ~/cubby-work/suite-times.txt) or --record-times files; a later file wins per gate
+ *                       ~/cubby-work/suite-times.txt), --record-times files, or the runner's own output (a CI
+ *                       run's log as `gh run view --log` prints it); a later file wins per gate, except that
+ *                       between runner logs a gate keeps its longest time (buildTimes)
  *   node tools/shard.js --self-test
  *
  * WHY (test-speed plan items 5-7, 28 Nov 2026). The tree tier is 104 min run one gate at a time; split 8
@@ -73,28 +75,63 @@ function loadTimes(file) {
 }
 /* One timing source: lines of "<seconds> <name>", or a --record-times JSON file. A result marked outOfTime gives no
    time: its ms is its time limit (tools/gates.js) and the grace, not what the gate takes, and read as its time it
-   would make that gate's next limit about four times as long. */
-function readTimingFile(file) {
+   would make that gate's next limit about four times as long. { log, times }: log is true when the file was the
+   runner's own output (a CI run's log), which buildTimes merges by the longest. */
+function readTiming(file) {
   const text = fs.readFileSync(file, 'utf8');
   const out = {};
   if (/^\s*\{/.test(text)) {
     for (const r of JSON.parse(text).results || []) if (r && r.name && !r.outOfTime && Number.isFinite(r.ms)) out[r.name] = Math.round(r.ms / 100) / 10;
-    return out;
+    return { log: false, times: out };
   }
+  const ran = readRunnerLines(text);
+  if (Object.keys(ran).length) return { log: true, times: ran };
   for (const l of text.split('\n')) { const m = /^\s*(\d+(?:\.\d+)?)\s+(\S+)\s*$/.exec(l); if (m) out[m[2]] = Number(m[1]); }
+  return { log: false, times: out };
+}
+function readTimingFile(file) { return readTiming(file).times; }
+/* What `gh run view --log` puts before each line ("<job>\t<step>\t<time stamp> "), or a raw log's time stamp alone. */
+const CI_LOG_PREFIX = /^(?:[^\t\n]*\t[^\t\n]*\t)?\uFEFF?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /;
+/* The runner's result lines in a log, { name: seconds }. gates.js pads a name to 18 columns, so a name of 18 or more
+   meets its verdict ("  next-account-cache-mutok     878.0s"), and a reader that wants a space there drops exactly
+   the long names: nightly_report.js did until 16 Nov 2026, and on 15 Dec a review read CI's logs that way and missed
+   the two slowest gates with no time here (next-account-cache-mut took 878 s on CI, past the 600 s it was given, and
+   mhealth-read-first-emu 396 s).
+   So the lines are read by nightly_report.js's parseGates, which splits them (its self-test stages such names), and
+   only names that are gates today count. A gate out of time gives no time (its time is its limit, as in a results
+   file), and a gate the log holds twice (a run's no-browser job and its tree shard both run a Chrome-free gate)
+   counts its longer time. */
+function readRunnerLines(text) {
+  const { parseGates } = require('./nightly_report');
+  const known = new Set(allGateNames()), out = {};
+  const bare = String(text).split('\n').map((l) => l.replace(CI_LOG_PREFIX, '')).join('\n');
+  for (const r of parseGates(bare)) {
+    if (known.has(r.name) && !/^ran out of its \d+ s limit/.test(r.gist)) out[r.name] = Math.max(out[r.name] || 0, r.secs);
+  }
   return out;
 }
 function allGateNames() {
   const g = require('./gates.js');
   return [...g.TREE, ...g.EMU_GATES, ...g.LIVE_GATES].map((x) => x.name);
 }
-/* gate-times.json from timing files, kept to names that are gates today, sorted by name so a rebuild diffs. */
+/* gate-times.json from timing files, kept to names that are gates today, sorted by name so a rebuild diffs. Files are
+   read in order and a later one wins per gate (the current times first, then what replaces them), except between
+   runner logs: a gate that several CI runs' logs hold keeps the longest of their times, because its time limit is 4x
+   this and one run's time is not the next one's (next-account-cache-mut took 351-878 s in the PR runs of 15 Dec
+   2026, so with the later log winning it got whichever run was named last). A later timing-lines or results file
+   still wins over a log before it. */
 function buildTimes(files) {
-  const known = new Set(allGateNames()), merged = {};
-  for (const f of files) Object.assign(merged, readTimingFile(f));
+  const known = new Set(allGateNames()), merged = {}, fromLog = new Set();
+  for (const f of files) {
+    const { log, times } = readTiming(f);
+    for (const [k, s] of Object.entries(times)) {
+      merged[k] = log && fromLog.has(k) ? Math.max(merged[k], s) : s;
+      if (log) fromLog.add(k); else fromLog.delete(k);
+    }
+  }
   const seconds = {};
   for (const k of Object.keys(merged).sort()) if (known.has(k)) seconds[k] = merged[k];
-  return { _about: 'Seconds per gate, for tools/gates.js --shard (longest first). Rebuild: node tools/shard.js --times-from=<files>. A gate missing here counts ' + UNKNOWN_S + ' s.',
+  return { _about: 'Seconds per gate, for tools/gates.js --shard (longest first) and each gate\'s time limit (gateLimit in tools/gates.js). Rebuild: node tools/shard.js --times-from=<files>. A gate missing here counts ' + UNKNOWN_S + ' s in the split.',
     _source: files.map((f) => path.basename(f)).join(', '), seconds };
 }
 
@@ -391,6 +428,67 @@ function selfTest() {
       { name: 'grid', ok: false, ms: 605012, outOfTime: true, limitS: 600 }] }));
     const rt = readTimingFile(rf);
     ok('a results file\'s out-of-time gate gives no time (its ms is its limit), the others do', JSON.stringify(rt) === JSON.stringify({ 'admin-ui': 452.6 }), rt);
+    /* A CI run's log: the runner's own result lines, made by its own nameCell and verdictCell, behind the prefix
+       `gh run view --log` gives each line. A gate name of 18 or more meets its verdict; reading CI's logs, a review
+       dropped exactly those on 15 Dec 2026 and named a 258 s gate the slowest with no time, while
+       next-account-cache-mut took 878 s. */
+    const g = require('./gates.js');
+    /* One long name of each tier. The emulator one is the gate that broke (next-account-cache-mut), its line as the
+       emulator rows print it, with the suite's "[firestore :port]" after its gist: a reader that knows only the tree's
+       names passed a log of tree names alone, and on PR #92's real log dropped this gate and mhealth-read-first-emu. */
+    const treeNames = g.TREE.map((x) => x.name), emuNames = g.EMU_GATES.map((x) => x.name);
+    const long = treeNames.filter((n) => n.length >= 18).sort()[0];
+    const emuLong = ['next-account-cache-mut'].concat(emuNames.filter((n) => n.length >= 18).sort()).find((n) => emuNames.includes(n));
+    const said = (n, pass, ms, gist) => g.nameCell(n) + g.verdictCell(pass, ms) + '  ' + gist;
+    const gh = (job, line) => job + '\tRun the gates\t2026-12-15T12:51:36.8644148Z ' + line;
+    const glued = said(long, true, 41200, 'APPLE-BUTTON: PASS');
+    const gluedEmu = said(emuLong, true, 878000, 'NEXT-ACCOUNT-CACHE MUTANTS: PASS (20 red)  [firestore :27398]');
+    ok('companion: a tree gate\'s name of 18 or more (' + long + '), printed as gates.js prints it, meets its verdict with no space', !!long && glued.includes(long + 'ok '), glued);
+    ok('companion: so does an emulator gate\'s (' + emuLong + ', no tree gate), its line ending in "[firestore :port]" as the emulator rows print it',
+      !!emuLong && !treeNames.includes(emuLong) && gluedEmu.includes(emuLong + 'ok ') && / {2}\[firestore :\d+\]$/.test(gluedEmu), gluedEmu);
+    const lf = path.join(T, 'ci-run.log');
+    fs.writeFileSync(lf, [
+      'emulator (4/4)\tSet up job\t\uFEFF2026-12-15T12:30:00.0000000Z Current runner version: \'2.338.2\'',
+      gh('emulator (4/4)', gluedEmu),
+      gh('tree (6/8)', glued),
+      gh('tree (1/8)', said('grid', true, 3400, 'PASS — 70/70 checks')),
+      gh('gates', said('grid', true, 1200, 'PASS — 70/70 checks')),
+      gh('tree (2/8)', said('rules', false, 605012, 'ran out of its 600 s limit, so its process group and every process under it were killed; its last line: x')),
+      gh('tree (2/8)', said('zz-not-a-gate', true, 5000, 'PASS')),
+      '2026-12-15T12:00:00.0000000Z ' + said('type-scale', true, 2500, 'TYPE-SCALE: PASS'),
+      gh('tree (3/8)', 'Run node tools/gates.js --shard=3/8 --mutants'),
+    ].join('\n') + '\n');
+    const lt = readTimingFile(lf), sorted = (o) => JSON.stringify(Object.entries(o).sort());
+    ok('a CI log is read: both long names (a tree gate and an emulator gate) split off their verdicts, a gate seen twice at its longer time, a raw time-stamped line; nothing from a gate out of time or a name that is no gate',
+      sorted(lt) === sorted({ [long]: 41.2, [emuLong]: 878, grid: 3.4, 'type-scale': 2.5 }), lt);
+    /* The reader the review used: a space wanted between name and verdict. It must miss the long names here, or this
+       log does not stage what broke. */
+    const naive = {};
+    for (const l of fs.readFileSync(lf, 'utf8').split('\n')) { const m = /^\s+(\S+)\s+(ok|FAIL)\s+([\d.]+)s/.exec(l.replace(CI_LOG_PREFIX, '')); if (m) naive[m[1]] = Number(m[3]); }
+    ok('red companion: a reader that wants a space between name and verdict misses ' + long + ' and ' + emuLong + ' in the same log', !(long in naive) && !(emuLong in naive) && naive['type-scale'] === 2.5, naive);
+    /* Several CI runs' logs: a gate keeps the longest time any of them gave, and that replaces an older time given
+       before them (the Mac's), while a gate no log holds keeps the older one. With the later file winning, as for
+       other files, a refresh from ten runs took whichever run was named last. */
+    const lf2 = path.join(T, 'ci-run-2.log'), base = path.join(T, 'mac-times.txt');
+    fs.writeFileSync(lf2, [
+      gh('emulator (2/4)', said(emuLong, true, 351000, 'NEXT-ACCOUNT-CACHE MUTANTS: PASS (14 red)  [firestore :31063]')),
+      gh('gates', said('grid', true, 1200, 'PASS — 70/70 checks')),
+      gh('tree (5/8)', said('type-scale', true, 7500, 'TYPE-SCALE: PASS')),
+    ].join('\n') + '\n');
+    fs.writeFileSync(base, '9.9 grid\n452.6 admin-ui\n');
+    const lr = buildTimes([base, lf, lf2]).seconds;
+    ok('several CI logs: each gate at the longest time any gave (' + emuLong + ' 878 over a later 351, grid 3.4 over a later 1.2, type-scale a later 7.5 over 2.5), over the Mac\'s 9.9 for grid; admin-ui, in no log, keeps its 452.6',
+      sorted(lr) === sorted({ [long]: 41.2, [emuLong]: 878, grid: 3.4, 'type-scale': 7.5, 'admin-ui': 452.6 }), lr);
+    /* A lines file after a log still wins, under the log's time too; and it ends that gate's run of logs, so a log
+       after the file wins in turn, under the file's time. Each time here is under the one before it, so a merge that
+       takes the longest over the file, or still counts the gate as the logs' after the file, keeps a longer one. */
+    const later = path.join(T, 'later-times.txt');
+    fs.writeFileSync(later, '400 ' + emuLong + '\n2 grid\n');
+    const lw = buildTimes([base, lf, later]).seconds, la = buildTimes([base, lf, later, lf2]).seconds;
+    ok('a lines file after a log wins: ' + emuLong + ' 400 under the log\'s 878, grid 2 under its 3.4',
+      lw[emuLong] === 400 && lw.grid === 2 && lw[long] === 41.2 && lw['type-scale'] === 2.5, lw);
+    ok('and a log after that file wins in turn: ' + emuLong + ' 351 under the file\'s 400, grid 1.2 under its 2',
+      la[emuLong] === 351 && la.grid === 1.2 && la['type-scale'] === 7.5 && la['admin-ui'] === 452.6, la);
   } catch (e) { ok('the self-test ran to its end', false, e && e.stack || e); }
   finally { fs.rmSync(T, { recursive: true, force: true }); }
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
