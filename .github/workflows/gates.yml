@@ -55,9 +55,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # Every setup-node step in these workflows reads .nvmrc, the major the Mac runs (Homebrew node 26). CI ran
+      # '22' until Dec 2026, and on 22 server.close() waits for the idle socket Chrome leaves open: a tree shard hung
+      # its whole 45 minutes on PR #90 while every gate passed on the Mac. node-parity (tools/node_parity_check.js)
+      # fails any step that names another major, or none.
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       # 3.12, not '3.x': the pinned Pillow and numpy (tools/requirements-brand.txt) ship wheels for it, so CI
       # gets the same compiled image code as the Mac instead of the newest release.
       - uses: actions/setup-python@v5
@@ -105,7 +109,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -123,7 +127,9 @@ jobs:
       # Without these steps all four failed at the door on PR #16's first run (ENOENT, Cannot find module), never
       # on what they test. Installed with npm ci from test/package-lock.json, the Mac's own tree committed (721
       # packages, each the version installed there), and cached by that lockfile: a cache miss installs exactly
-      # those versions, never a newer one in range. The emulator is Java, and its jar is cached beside it.
+      # those versions, never a newer one in range. The key also hashes .nvmrc: re2 builds a native addon for the
+      # Node that installed it, so a tree from another major must not be restored. The emulator is Java, and its jar
+      # is cached beside it.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -133,7 +139,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: test/node_modules
-          key: test-deps-${{ runner.os }}-node22-${{ hashFiles('test/package-lock.json') }}
+          key: test-deps-${{ runner.os }}-node-${{ hashFiles('.nvmrc') }}-${{ hashFiles('test/package-lock.json') }}
       - name: Install firebase-tools, the rules-testing SDK and puppeteer-core (test/package-lock.json)
         if: steps.test-deps.outputs.cache-hit != 'true'
         run: npm ci --prefix test --no-audit --no-fund
@@ -167,7 +173,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       - uses: actions/download-artifact@v4
         with:
           pattern: tree-shard-*
@@ -206,7 +212,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -249,7 +255,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       - uses: actions/download-artifact@v4
         with:
           pattern: emulator-shard-*
@@ -276,7 +282,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       # tools/node_modules is gitignored, so a fresh runner has no puppeteer-core and this job
       # failed on MODULE_NOT_FOUND every run, never once reaching the assertion it exists to make.
       # A blocking job that cannot pass is worse than no job: it trains everyone to ignore red.

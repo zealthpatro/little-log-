@@ -30,9 +30,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # .nvmrc's major, as every workflow here (tools/node_parity_check.js). This pinned '20' until Dec 2026 for no
+      # reason of its own: both checks use only the standard library and already run under 26 in gates.js.
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: '.nvmrc'
       - name: Registry, voice and ledger gate
         run: node tools/teach_gate.js
       # The card grid. Six paddings and four radii had drifted in before anything named them;

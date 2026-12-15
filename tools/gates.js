@@ -87,6 +87,8 @@ const TREE = [
   { name: 'reminder-claims', cmd: ['python3', 'tools/reminder_claims_check.py', '--self-test'] },
   { name: 'claude-md',      cmd: ['node', 'tools/claudemd_check.js', '--self-test'] },
   { name: 'hooks',          cmd: ['node', 'tools/hooks_check.js', '--self-test'] },
+  /* One Node major everywhere, .nvmrc's: every setup-node step reads it and this node runs it (CI on 22 hid a hang the Mac's 26 never had, PR #90). */
+  { name: 'node-parity',    cmd: ['node', 'tools/node_parity_check.js', '--self-test'] },
   /* Every route worker.js serves is in run_worker_first; an unlisted one is answered by the asset layer
      (/api/* and AASA failed in production 24-27 Nov 2026). */
   { name: 'worker-first',   cmd: ['node', 'tools/worker_first_check.js', '--self-test'] },
