@@ -56,6 +56,43 @@ const OFFLINE_RULES = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         ' + String(typeof x === 'string' ? x : JSON.stringify(x)).slice(0, 400) : '')); } };
 
+/* ---------- no silent hang ----------
+   gates.js prints a gate's line only when the gate ends, and gives it no time limit. On 15 Dec 2026 this gate held
+   CI's tree 8/8 shard (run 49428228419) silent for 31 minutes, until the 45-minute job limit killed it with this
+   process and its Chrome alive. Chrome leaves each local server one socket it never sends a byte on, and Node 22
+   (CI) counts that socket as active, so server.close() waits until Chrome drops it: 105 s, then 192 s, and 23 of a
+   run's 26 servers have one. Node 26 counts it idle and closes it, so the run took 150 s on a Mac. So a server
+   closes every connection, every other wait has a bound (protocolTimeout on each CDP call; within() on newPage,
+   page.close and browser.close, which wait on Chrome's events with none; a timeout on http.get), and the whole run
+   has LIMIT_S, about twice its usual time: past it, it FAILs naming the step, the page, view and scheme, and the
+   stage it was in, and exits 1 (puppeteer kills Chrome on exit). PAY_PAGE_STALL, read with --self-test only: the
+   first step whose place contains it never settles, so the watchdog can be seen to fire (docs/TESTING.md). */
+const LIMIT_S = 360;
+const TAG = LIVE ? 'PAY(LIVE)' : BROWSER ? 'PAY-PAGE-BROWSER' : 'PAY-PAGE';
+const AT = { stage: 'starting', visit: '', step: '' };
+const where = () => [[AT.step, AT.visit].filter(Boolean).join(' '), AT.stage && 'in ' + AT.stage].filter(Boolean).join(', ');
+const STALL = SELF ? process.env.PAY_PAGE_STALL || '' : '';
+function at(level, label) {
+  if (level === 'stage') AT.visit = '';
+  if (level !== 'step') AT.step = '';
+  AT[level] = label;
+  return STALL && where().includes(STALL) ? new Promise(() => {}) : undefined;
+}
+const within = (ms, what, p) => {
+  let t;
+  return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(what + ' did not settle in ' + ms / 1000 + ' s')), ms); })]).finally(() => clearTimeout(t));
+};
+let finished = false;
+const stuck = (why) => {
+  if (finished) return;
+  finished = true;
+  ok(why + ': ' + where(), false);
+  console.log('\n' + pass + ' passed, ' + fail + ' failed\n' + TAG + ': FAIL\n');
+  process.exit(1);
+};
+setTimeout(() => stuck('the run did not finish in ' + LIMIT_S + ' s'), LIMIT_S * 1000).unref();
+process.on('beforeExit', () => stuck('the run ended before its summary (a wait never settled)'));
+
 /* ---------- the Worker's modules, loaded in this process ---------- */
 const BILLING = path.join(ROOT, 'workers', 'pro-billing');
 const MODS = ['worker-paddle.js', 'paddle-core.js', 'pay-page.js'];
@@ -409,7 +446,13 @@ async function serve(handler) {
     });
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  return { base: 'http://127.0.0.1:' + port, close: () => new Promise((r) => server.close(() => r())) };
+  /* close() alone waits for every open request; closeAllConnections() drops them, so no held socket can keep it. */
+  const close = async () => {
+    AT.visit = 'the server on port ' + port;
+    await at('step', 'close');
+    await within(10000, 'closing the server on port ' + port, new Promise((r) => { server.close(() => r()); server.closeAllConnections(); }));
+  };
+  return { base: 'http://127.0.0.1:' + port, close };
 }
 /* The other host the staged pages reach for: a script and a pixel. */
 const OUTSIDE = (req) => {
@@ -433,16 +476,20 @@ async function chrome(offline) {
   if (browser) return browser;
   const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
   const dl = require('./gate_downloads');
-  browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(),
+  await at('step', 'launching Chrome');
+  browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(), protocolTimeout: 60000,
     args: ['--no-sandbox', '--disable-gpu'].concat(offline ? [OFFLINE_RULES] : []) });
   return browser;
 }
 const originOf = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.origin : null; } catch (e) { return null; } };
 /* Loads base+p and reports: completed requests to an origin `allowed` refuses, refused ones, policy violations. */
 async function visit(base, p, allowed, opts = {}) {
-  const page = await browser.newPage();
+  at('visit', opts.where || p);
+  await at('step', 'newPage');
+  const page = await within(30000, 'newPage', browser.newPage());
   const seen = { status: 0, completed: [], refused: [], violations: [], errors: [] };
   try {
+    await at('step', 'setup');
     if (opts.view) await page.setViewport(opts.view);
     if (opts.scheme) await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: opts.scheme }]);
     page.on('response', (r) => { const o = originOf(r.url()); if (o && !allowed(o)) seen.completed.push(o + ' (' + r.request().resourceType() + ')'); });
@@ -450,11 +497,13 @@ async function visit(base, p, allowed, opts = {}) {
     page.on('console', (m) => { const s = m.text(); if (s.startsWith('CSPV ') || /Content Security Policy/i.test(s)) seen.violations.push(s.slice(0, 220)); });
     page.on('pageerror', (e) => seen.errors.push(String((e && e.message) || e).slice(0, 200)));
     await page.evaluateOnNewDocument(() => document.addEventListener('securitypolicyviolation', (e) => console.log('CSPV ' + e.effectiveDirective + ' ' + e.blockedURI)));
+    await at('step', 'goto');
     const res = await page.goto(base + p, { waitUntil: 'networkidle0', timeout: 30000 });
     seen.status = res ? res.status() : 0;
     await new Promise((r) => setTimeout(r, opts.linger || 300));
+    await at('step', 'measure');
     if (opts.measure) seen.measure = await opts.measure(page);
-  } finally { await page.close(); }
+  } finally { await at('step', 'page.close'); await within(15000, 'page.close', page.close()); }
   /* A refused request is one the policy stopped (a violation names its origin); any other failure to a foreign
      host may still have left the browser, so it counts as completed. */
   for (const r of seen.refused) if (!seen.violations.some((v) => v.includes(r.origin))) seen.completed.push(r.origin + ' (' + r.type + ', failed without a policy refusal)');
@@ -516,7 +565,7 @@ async function browserFindings(base) {
   const bodies = {};
   for (const p of ['/', '/done']) for (const v of VIEWS) for (const scheme of ['light', 'dark']) {
     const where = p + ' at ' + v.name + ', ' + scheme;
-    const s = await visit(base, p, (o) => o === own, { view: v.view, scheme, measure: measurePage });
+    const s = await visit(base, p, (o) => o === own, { view: v.view, scheme, measure: measurePage, where: p + ' ' + v.name + ' ' + scheme });
     if (s.status !== 200) { out.push(['load', where + ' answered ' + s.status]); continue; }
     if (s.violations.length) out.push(['violation', where + ': ' + s.violations.join(' | ')]);
     if (s.completed.length) out.push(['foreign', where + ' loaded from ' + s.completed.join(', ')]);
@@ -541,6 +590,7 @@ async function browserFindings(base) {
 
 async function runBrowser() {
   console.log('\npay-page, browser: the Worker\'s own answers from this tree, in Chrome (offline: only 127.0.0.1 resolves)');
+  at('stage', 'the tree\'s pages');
   await chrome(true);
   const { router } = await loadPay(treeSources());
   const env = committedVars(readToml());
@@ -554,6 +604,7 @@ async function runBrowser() {
     console.log('  (lowest text contrast measured: ' + Object.entries(found.lowest).map(([k, x]) => x.v + ':1 ' + k + ' on "' + x.txt + '"').join(', ') + ')');
   } finally { await srv.close(); }
   if (URL_ARG) {
+    at('stage', 'the footer\'s pages on ' + URL_ARG);
     const found = await footerFindings(URL_ARG);
     ok('the pages the footer and the button link to answer 200 on this tree (' + URL_ARG + ')', found.length === 0, found.map((f) => f[1]).join('; '));
   } else ok('the tree server was given, so the footer\'s pages can be asked', false, 'pass the tree server URL (tools/gates.js passes it as url)');
@@ -563,7 +614,11 @@ async function footerFindings(base) {
   const out = [];
   for (const u of Object.values(ALLOWED_LINKS)) {
     const p = u.slice(SITE.length);
-    const s = await new Promise((r) => http.get(base + p, (res) => { res.resume(); r(res.statusCode); }).on('error', () => r(0)));
+    await at('step', 'GET ' + p);
+    const s = await new Promise((r) => {
+      const q = http.get(base + p, { timeout: 15000 }, (res) => { res.resume(); r(res.statusCode); });
+      q.on('timeout', () => q.destroy(new Error('no answer in 15 s'))).on('error', () => r(0));
+    });
     if (s !== 200) out.push(['footer', base + p + ' answered ' + s]);
   }
   return out;
@@ -600,12 +655,14 @@ async function selfTestBrowser() {
     ['the words hidden, so nothing is measured', 'measured', await variant('pay-page.js', "'main{max-width:560px;", "'main{visibility:hidden;max-width:560px;")],
   ];
   for (const [label, rule, h] of STAGES) {
+    at('stage', 'self-test "' + label + '"');
     const srv = await serve(typeof h === 'function' && h.length === 1 ? h : (req) => h.fetch(req, env));
     let got = [];
     try { got = await browserFindings(srv.base); } catch (e) { got = [['threw', e.message]]; } finally { await srv.close(); }
     ok('staged ' + label + ': ' + rule + ' goes RED', got.some((g) => g[0] === rule), got.slice(0, 4));
   }
   /* The footer's pages, asked of a stand-in site with no refund page. */
+  at('stage', 'self-test: a site with no /refund/');
   const site = await serve((req) => new Response('page', { status: new URL(req.url).pathname === '/refund/' ? 404 : 200 }));
   try {
     const got = await footerFindings(site.base);
@@ -664,6 +721,7 @@ async function judgeLive({ base, expect, committed, tree, offline, lookup = (h) 
     }
   }
   let health;
+  await at('step', 'GET /health');
   try { health = await getJson(base + '/health'); } catch (e) { red('health', '/health did not answer: ' + e.message); return { findings, notes }; }
   const hb = health.body || {};
   if (health.status !== 200 || hb.ok !== true) red('health', '/health answered ' + health.status + ' ' + JSON.stringify(health.body).slice(0, 160));
@@ -672,6 +730,7 @@ async function judgeLive({ base, expect, committed, tree, offline, lookup = (h) 
   for (const [label, p, init] of [['GET /', '/'], ['GET /done', '/done'], ['GET /health', '/health'], ['GET /csp-report', '/csp-report'], ['GET /no-such-page', '/no-such-page'],
     ['POST /csp-report as text/plain', '/csp-report', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'x' }]]) {
     let r;
+    await at('step', label);
     try { r = await fetch(base + p, Object.assign({ redirect: 'manual', signal: AbortSignal.timeout(15000) }, init || {})); await r.arrayBuffer(); } catch (e) { red('answer', label + ' did not answer: ' + e.message); continue; }
     const csp = r.headers.get('content-security-policy');
     if (!csp) red('policy-missing', label + ' (' + r.status + ') enforces no policy' + (r.headers.get('content-security-policy-report-only') ? ' (only a report-only one)' : ''));
@@ -709,6 +768,7 @@ async function runLive() {
   const base = URL_ARG || PAY_BASE;
   console.log('\npay(live): ' + base + (EXPECT ? ', expecting the committed config' : ', judged by the mode it reports (add --expect-config right after a deploy)'));
   const committed = committedVars(readToml());
+  at('stage', 'pay(live) on ' + base);
   const { findings, notes } = await judgeLive({ base, expect: EXPECT, committed, tree: await treeFacts(), offline: false });
   for (const n of notes) console.log('  --   ' + n);
   const rules = ['not-deployed', 'dns', 'health', 'answer', 'policy-missing', 'policy-loose', 'headers', 'foreign', 'config'];
@@ -749,6 +809,7 @@ async function selfTestLive() {
     ['the same with --expect-config', plain, true, Object.assign({}, committed, { CSP_MODE: 'golive-a', PAY_PAGE: 'on', SELLING: 'on' }), ['config']],
   ];
   for (const [label, handler, expect, comm, want, note] of CASES) {
+    at('stage', 'live judge "' + label + '"');
     const srv = await serve(handler);
     let r;
     try { r = await judgeLive({ base: srv.base, expect, committed: comm, tree, offline: true }); } catch (e) { r = { findings: [['threw', e.message]], notes: [] }; } finally { await srv.close(); }
@@ -759,6 +820,7 @@ async function selfTestLive() {
   await outside.close();
   /* A host with no DNS record, answered by a stand-in resolver, so no answer here depends on this machine's
      network (a resolver that says EAI_AGAIN for a name it cannot reach is its own case below). */
+  at('stage', 'live judge: no DNS record');
   const NX = 'https://pay.cubby-selftest.invalid';
   const asked = [];
   const resolver = (code) => async (h) => { asked.push(h); throw Object.assign(new Error('getaddrinfo ' + code + ' ' + h), { code }); };
@@ -784,10 +846,19 @@ async function selfTestLive() {
       ok('the ' + PORTS_USED.length + ' local servers took their ports from tools/gates.js\'s picker' + (band ? ', all inside EMU_PORT_RANGE ' + band[0] : ' (no EMU_PORT_RANGE set)'), PORTS_USED.length > 0 && out.length === 0, 'outside the band: ' + out.join(', '));
     }
     else { const t = await runStatic(); if (SELF) await selfTestStatic(t); }
-  } catch (e) { ok('the run finished', false, (e && e.stack) || e); }
-  finally { if (browser) await browser.close().catch(() => {}); }
-  const tag = LIVE ? 'PAY(LIVE)' : BROWSER ? 'PAY-PAGE-BROWSER' : 'PAY-PAGE';
+  } catch (e) { ok('the run finished (it threw at ' + where() + ')', false, (e && e.stack) || e); }
+  /* Every judgement is in by now, so Chrome that will not close is killed and named, not failed. */
+  let unclosed = '';
+  if (browser) {
+    at('stage', 'shutdown');
+    await at('step', 'browser.close');
+    await within(15000, 'browser.close', browser.close()).catch((e) => {
+      unclosed = ' (' + e.message + ', so it was killed)';
+      try { browser.process().kill('SIGKILL'); } catch (k) { /* puppeteer kills it on exit too */ }
+    });
+  }
+  finished = true;
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
-  console.log(tag + ': ' + (fail ? 'FAIL' : 'PASS') + '\n');
+  console.log(TAG + ': ' + (fail ? 'FAIL' : 'PASS') + unclosed + '\n');
   process.exit(fail ? 1 : 0);
 })();
