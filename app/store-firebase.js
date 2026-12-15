@@ -1746,8 +1746,23 @@
      else is there was written from memory by a later build, from the server (a loss archive, timers, a whole family
      after a sign-out in the same tab), and must not sit on the phone for the next account. Written only if that
      changes it. */
+  /* Cost (T101 review): the record can hold photo data URLs, megabytes, and quarantine keeps it for good. So it is
+     parsed only when it may have changed. The tidy marks what it left (cubby-record-tidy: its length), and a cold
+     start with the record still that length skips the parse. Every write here, or in another tab (the storage
+     event), moves recordGen. A let-go pass from a household or photos snapshot that found nothing to let go for
+     this family and this recordGen is not run again until one of them changes (recordQuiet). */
+  var TIDY = 'cubby-record-tidy', recordGen = 0, quietAt = {};
+  function recordChanged() {
+    recordGen++;
+    try { var raw = localStorage.getItem(LOCAL_RECORD); if (raw === null) localStorage.removeItem(TIDY); else localStorage.setItem(TIDY, String(raw.length)); } catch (e) {}
+  }
+  try { window.addEventListener('storage', function (e) { if (!e.key || e.key === LOCAL_RECORD || e.key === LOCAL_PHOTOS) recordGen++; }); } catch (e) {}
+  function recordQuiet(kind) { return quietAt[kind] === (hhRef ? hhRef.id : '') + ':' + recordGen; }
+  function quietIfUnchanged(kind, gen) { if (gen === recordGen) quietAt[kind] = (hhRef ? hhRef.id : '') + ':' + recordGen; }
   function scrubRecord() {
     try {
+      var raw = localStorage.getItem(LOCAL_RECORD);
+      if (raw === null || String(raw.length) === localStorage.getItem(TIDY)) return;   // nothing here, or tidied as it is
       var s = readRecordPart(LOCAL_RECORD);
       if (!s || typeof s !== 'object' || Array.isArray(s)) return;
       var out = {}, keep = ['events', 'babies'].concat(RECORD_PARTS);
@@ -1756,7 +1771,8 @@
       Object.keys(out).forEach(function (k) { if (emptyish(out[k])) delete out[k]; });
       var now = JSON.stringify(out);
       if (!Object.keys(out).length) localStorage.removeItem(LOCAL_RECORD);
-      else if (now !== localStorage.getItem(LOCAL_RECORD)) localStorage.setItem(LOCAL_RECORD, now);
+      else if (now !== raw) localStorage.setItem(LOCAL_RECORD, now);
+      recordChanged();
     } catch (e) { console.warn('tidying the record', e && e.name); }
   }
   function letGoOfRecord(held) {
@@ -1777,13 +1793,14 @@
         if (Array.isArray(s.babies)) s.babies = bbs.filter(function (b) { return !isHeldBaby(b); });
         if (s.activeBabyId && held.babies[s.activeBabyId]) delete s.activeBabyId;
         if (s.timers && typeof s.timers === 'object') Object.keys(held.babies).forEach(function (id) { if (emptyish(s.timers[id])) delete s.timers[id]; });
-        if (Object.keys(s).every(function (k) { return emptyish(s[k]); })) localStorage.removeItem(LOCAL_RECORD);
-        else if (JSON.stringify(s) !== raw) localStorage.setItem(LOCAL_RECORD, JSON.stringify(s));
+        if (Object.keys(s).every(function (k) { return emptyish(s[k]); })) { localStorage.removeItem(LOCAL_RECORD); recordChanged(); }
+        else if (JSON.stringify(s) !== raw) { localStorage.setItem(LOCAL_RECORD, JSON.stringify(s)); recordChanged(); }
       }
       var praw = localStorage.getItem(LOCAL_PHOTOS), p = praw ? JSON.parse(praw) : null;
       if (p && typeof p === 'object' && Object.keys(p).some(function (k) { return held.photos[k]; })) {
         Object.keys(p).forEach(function (k) { if (held.photos[k]) delete p[k]; });
         if (!Object.keys(p).length) localStorage.removeItem(LOCAL_PHOTOS); else localStorage.setItem(LOCAL_PHOTOS, JSON.stringify(p));
+        recordChanged();
       }
     } catch (e) {}
   }
@@ -1919,16 +1936,22 @@
   }
   function letGoOfServerApp(snap) {
     if (!snap || !snap.metadata || snap.metadata.fromCache || snap.metadata.hasPendingWrites || !snap.exists) return;
+    if (recordQuiet('app')) return;
+    var gen = recordGen;
     var app = (snap.data() || {}).app || {}, babies = {}, blob = {};
     (Array.isArray(app.babies) ? app.babies : []).forEach(function (b) { if (b && b.id) babies[b.id] = true; });
     RECORD_PARTS.forEach(function (k) { if (app[k] !== undefined) blob[k] = stableStringify(k === 'settings' ? sharedSettings(app[k]) : app[k]); });
     letGoOfRecord(heldOf({ babies: babies, blob: blob }));
+    quietIfUnchanged('app', gen);
   }
   function letGoOfServerPhotos(snap) {
     if (!snap || !snap.metadata || snap.metadata.fromCache) return;
+    if (recordQuiet('photos')) return;
+    var gen = recordGen;
     var photos = {};
     snap.forEach(function (doc) { if (!(doc.metadata && doc.metadata.hasPendingWrites)) photos[ingestId(doc.id)] = true; });
     letGoOfRecord(heldOf({ photos: photos }));
+    if (!snap.metadata.hasPendingWrites) quietIfUnchanged('photos', gen);
   }
 
   /* The account this boot started for is still the one signed in. Every read below can take a while, and
@@ -5135,6 +5158,14 @@
            older build kept for someone else on this phone goes too (T101: accepted). So does her own pending
            marker, which names her family. */
         [LOCAL_RECORD, LOCAL_PHOTOS, pendingKey(u.uid)].forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
+        /* Every key that names her uid (2026-11-19 action 8): her outbox for ANY family (a switch saves what she still
+           owed a former one, saveOwedFor), her seen marks and her teaching marks. Another account's stay. */
+        var hers = [];
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i) || '';
+          if (k.indexOf('cubby-outbox:' + u.uid + ':') === 0 || k === 'cubby-seen-' + u.uid || k === 'cubby-teach:' + u.uid || k === 'cubby-teach-since-' + u.uid) hers.push(k);
+        }
+        hers.forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
         ['cubby-member', 'cubby-acq', 'cubby-ref',
          'cubby-country', 'cubby-email-signin', 'cubby-pro-waitlist', 'cubby-pro-dev']
           .forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });

@@ -109,9 +109,12 @@ leaving account's outbox).
 | 1 | No writer of the record in production; a new family is given nothing of it; a one-time tidy; let go of only by server-sourced reads; deleted whole with the account (T101) | Fix | DONE, this PR |
 | 2 | next-account-cache-emu rewritten for this model: every record staged as an older build left it, before boot. Sections R (two jars, Bea first), A (no writer), B (a returning boot and the tidy), P (offline then online prune), Q (quota), F (deletion), plus T, V, W, D, H, H2, H3. `--self-test` commits mutants M1-M8, wired as next-account-cache-mut | Prevent | DONE, this PR |
 | 3 | 2026-11-19 actions 6 (J) and 9 (X): a join or a return never takes the record because nothing does | Fix | DONE, this PR |
-| 4 | Opt-in "add what was saved on this phone before you signed in?" (counts only), for a parent whose pre-Firebase record is now quarantined | Fix | TODO, founder call |
+| 4 | Opt-in "add what was saved on this phone before you signed in?" (counts only), for a parent whose pre-Firebase record is now quarantined | Fix | Approved by the founder 15 Dec; see action 9 |
 | 5 | The Firestore IndexedDB cache survives account deletion (enablePersistence, app/firebase-init.js): consider clearPersistence after the login is deleted | Fix | TODO, T104 |
-| 6 | Account switch with no sign-out between (pre-existing on main): teardown runs, and only the leaving account's outbox is dropped | Fix | DONE, this PR (section W) |
+| 6 | Account switch with no sign-out between (pre-existing on main): teardown runs, and only the leaving account's outbox is dropped | Fix | DONE, this PR (sections W and Z) |
+| 7 | Deletion removes every key naming her uid: her outbox for any family, her seen and teaching marks (closes 2026-11-19 action 8) | Fix | DONE, this PR (section F, mutant M11) |
+| 8 | The record is parsed only when it may have changed: a one-time tidy keyed on its length, and let-go passes that stop until the record or the family changes | Fix | DONE, this PR (section C, mutants M9, M10) |
+| 9 | Opt-in "Saved on this phone" (founder, 15 Dec): ask whoever signs in, counts only | Fix | Follow-up PR stacked on this one |
 
 ## Lessons
 - A safety property that waits on a server answer has to say what happens when the answer never comes. Here it
