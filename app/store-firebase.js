@@ -1749,8 +1749,23 @@
      else is there was written from memory by a later build, from the server (a loss archive, timers, a whole family
      after a sign-out in the same tab), and must not sit on the phone for the next account. Written only if that
      changes it. */
+  /* Cost (T101 review): the record can hold photo data URLs, megabytes, and quarantine keeps it for good. So it is
+     parsed only when it may have changed. The tidy marks what it left (cubby-record-tidy: its length), and a cold
+     start with the record still that length skips the parse. Every write here, or in another tab (the storage
+     event), moves recordGen. A let-go pass from a household or photos snapshot that found nothing to let go for
+     this family and this recordGen is not run again until one of them changes (recordQuiet). */
+  var TIDY = 'cubby-record-tidy', recordGen = 0, quietAt = {};
+  function recordChanged() {
+    recordGen++;
+    try { var raw = localStorage.getItem(LOCAL_RECORD); if (raw === null) localStorage.removeItem(TIDY); else localStorage.setItem(TIDY, String(raw.length)); } catch (e) {}
+  }
+  try { window.addEventListener('storage', function (e) { if (!e.key || e.key === LOCAL_RECORD || e.key === LOCAL_PHOTOS) recordGen++; }); } catch (e) {}
+  function recordQuiet(kind) { return quietAt[kind] === (hhRef ? hhRef.id : '') + ':' + recordGen; }
+  function quietIfUnchanged(kind, gen) { if (gen === recordGen) quietAt[kind] = (hhRef ? hhRef.id : '') + ':' + recordGen; }
   function scrubRecord() {
     try {
+      var raw = localStorage.getItem(LOCAL_RECORD);
+      if (raw === null || String(raw.length) === localStorage.getItem(TIDY)) return;   // nothing here, or tidied as it is
       var s = readRecordPart(LOCAL_RECORD);
       if (!s || typeof s !== 'object' || Array.isArray(s)) return;
       var out = {}, keep = ['events', 'babies'].concat(RECORD_PARTS);
@@ -1759,7 +1774,8 @@
       Object.keys(out).forEach(function (k) { if (emptyish(out[k])) delete out[k]; });
       var now = JSON.stringify(out);
       if (!Object.keys(out).length) localStorage.removeItem(LOCAL_RECORD);
-      else if (now !== localStorage.getItem(LOCAL_RECORD)) localStorage.setItem(LOCAL_RECORD, now);
+      else if (now !== raw) localStorage.setItem(LOCAL_RECORD, now);
+      recordChanged();
     } catch (e) { console.warn('tidying the record', e && e.name); }
   }
   function letGoOfRecord(held) {
@@ -1790,13 +1806,14 @@
         if (Array.isArray(s.babies)) s.babies = bbs.filter(function (b) { return !isHeldBaby(b); });
         if (s.activeBabyId && held.babies[s.activeBabyId]) delete s.activeBabyId;
         if (s.timers && typeof s.timers === 'object') Object.keys(held.babies).forEach(function (id) { if (emptyish(s.timers[id])) delete s.timers[id]; });
-        if (Object.keys(s).every(function (k) { return emptyish(s[k]); })) localStorage.removeItem(LOCAL_RECORD);
-        else if (JSON.stringify(s) !== raw) localStorage.setItem(LOCAL_RECORD, JSON.stringify(s));
+        if (Object.keys(s).every(function (k) { return emptyish(s[k]); })) { localStorage.removeItem(LOCAL_RECORD); recordChanged(); }
+        else if (JSON.stringify(s) !== raw) { localStorage.setItem(LOCAL_RECORD, JSON.stringify(s)); recordChanged(); }
       }
       var praw = localStorage.getItem(LOCAL_PHOTOS), p = praw ? JSON.parse(praw) : null;
       if (p && typeof p === 'object' && Object.keys(p).some(function (k) { return held.photos[k]; })) {
         Object.keys(p).forEach(function (k) { if (held.photos[k]) delete p[k]; });
         if (!Object.keys(p).length) localStorage.removeItem(LOCAL_PHOTOS); else localStorage.setItem(LOCAL_PHOTOS, JSON.stringify(p));
+        recordChanged();
       }
     } catch (e) {}
   }
@@ -1934,6 +1951,8 @@
   }
   function letGoOfServerApp(snap) {
     if (!snap || !snap.metadata || snap.metadata.fromCache || snap.metadata.hasPendingWrites || !snap.exists) return;
+    if (recordQuiet('app')) return;
+    var gen = recordGen;
     var app = (snap.data() || {}).app || {}, babies = {}, blob = {};
     (Array.isArray(app.babies) ? app.babies : []).forEach(function (b) { if (b && b.id) babies[b.id] = true; });
     RECORD_PARTS.forEach(function (k) { if (app[k] !== undefined) blob[k] = stableStringify(k === 'settings' ? sharedSettings(app[k]) : app[k]); });
@@ -1945,12 +1964,16 @@
     });
     if (app.vaccines && typeof app.vaccines === 'object') { items.vaccines = {}; Object.keys(app.vaccines).forEach(function (b) { items.vaccines[b] = mine['vaccines:' + b] ? true : stableStringify(app.vaccines[b]); }); }
     letGoOfRecord(heldOf({ babies: babies, blob: blob, items: items }));
+    quietIfUnchanged('app', gen);
   }
   function letGoOfServerPhotos(snap) {
     if (!snap || !snap.metadata || snap.metadata.fromCache) return;
+    if (recordQuiet('photos')) return;
+    var gen = recordGen;
     var photos = {};
     snap.forEach(function (doc) { if (!(doc.metadata && doc.metadata.hasPendingWrites)) photos[ingestId(doc.id)] = true; });
     letGoOfRecord(heldOf({ photos: photos }));
+    if (!snap.metadata.hasPendingWrites) quietIfUnchanged('photos', gen);
   }
   /* ---------- "Saved on this phone": the record, offered once to whoever signs in (T101, the founder's call) ----------
      Quarantine stays the default: nothing of the record is given without a tap. Once her family is open and live, and
@@ -1960,7 +1983,7 @@
      she is asked again only about something new. Every account on the phone is asked until one says yes. Nothing an
      account is already adding (its marker, or cubby-record-given:<uid>) is offered to another. Settings are never
      offered: the family keeps its own. */
-  var DECLINED = 'cubby-record-declined:', GIVEN = 'cubby-record-given:';
+  var DECLINED = 'cubby-record-declined:', GIVEN = 'cubby-record-given:', ASKED = 'cubby-record-asked:';
   var ITEM_PARTS = ['milestones', 'meds', 'illnesses', 'photos'];
   function readKeyed(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function readGiven(uid) { var g = readKeyed(GIVEN + uid); return g && g.ids ? g : null; }
@@ -2010,7 +2033,7 @@
   function offerLine(c) {
     var parts = [];
     if (c.entries) parts.push(c.entries + (c.entries === 1 ? ' entry' : ' entries'));
-    if (c.babies) parts.push(c.babies + (c.babies === 1 ? ' baby' : ' babies'));
+    if (c.babies) parts.push(c.babies + (c.babies === 1 ? ' baby profile' : ' baby profiles'));
     if (c.photos) parts.push(c.photos + (c.photos === 1 ? ' photo' : ' photos'));
     var list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
     return 'We found ' + list + ' saved on this phone before you signed in. Add ' + (oneThing(c) ? 'it' : 'them') + ' to your Cubby?';
@@ -2030,12 +2053,17 @@
       if (!sameAccount(user) || !hhRef || hhRef.id !== hid) return;
       var o = recordOffer(user.uid);
       if (!o || !o.fresh) return;
+      /* At most one ask a day (CEO, 15 Dec): an answer that could not be finished (offline, a full phone) asks again,
+         but never on every start. */
+      var at = 0; try { at = Number(localStorage.getItem(ASKED + user.uid)) || 0; } catch (e) {}
+      if (at && Date.now() - at < 864e5) return;
       var waiting = !offerPremise(user, hid) || busyHere() || document.getElementById('llAuthOv');
       if (waiting) { if (tries < 200) offerRecordLater(user, hid, tries + 1); return; }
       askAboutRecord(user, hid, o);
     }, tries ? 1500 : 800);
   }
   function askAboutRecord(user, hid, o) {
+    try { localStorage.setItem(ASKED + user.uid, String(Date.now())); } catch (e) {}
     modal('Saved on this phone', '<p class="ll-adopt-b">' + esc(offerLine(o.counts)) + '</p>'
       + '<p class="ll-adopt-s">' + (oneThing(o.counts) ? 'Only add it if it is yours. If not, we leave it where it is.' : 'Only add them if they are yours. If not, we leave them where they are.') + '</p>'
       + '<button id="llAdoptYes" class="ll-modal-btn ll-adopt-btn">Add to my Cubby</button>'
@@ -2050,7 +2078,7 @@
     document.getElementById('llAdoptYes').onclick = function () {
       closeModal();
       var now = recordOffer(user.uid);   // read again: what is offered is what the record holds this moment
-      if (!now || !offerPremise(user, hid)) { try { window.toast && window.toast('We couldn’t add them just now. We’ll ask again next time.'); } catch (e) {} return; }
+      if (!now || !offerPremise(user, hid)) { try { window.toast && window.toast('We couldn’t add ' + (oneThing(o.counts) ? 'it' : 'them') + ' just now. We’ll ask you again tomorrow.'); } catch (e) {} return; }
       adoptRecord(user, hid, now);
       try { window.toast && window.toast('Added to your Cubby.'); } catch (e) {}
     };
@@ -2062,6 +2090,7 @@
   function adoptRecord(user, hid, o) {
     var uid = user.uid;
     try { localStorage.setItem(GIVEN + uid, JSON.stringify({ hid: hid, ids: o.ids })); } catch (e) {}
+    recordGen++;   // what her family holds of the record has changed: the let-go passes run again
     if (o.babies.length) state.babies = (state.babies || []).concat(o.babies);
     if (!state.activeBabyId && o.babies[0]) state.activeBabyId = o.babies[0].id;
     ITEM_PARTS.forEach(function (k) { if (o.items[k].length) state[k] = (Array.isArray(state[k]) ? state[k] : []).concat(o.items[k]); });
@@ -5287,7 +5316,15 @@
            privacy page promise it, and nothing on the phone can tell her data in it from anyone else's. A copy an
            older build kept for someone else on this phone goes too (T101: accepted). So does her own pending
            marker, which names her family. */
-        [LOCAL_RECORD, LOCAL_PHOTOS, pendingKey(u.uid), DECLINED + u.uid, GIVEN + u.uid].forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
+        [LOCAL_RECORD, LOCAL_PHOTOS, pendingKey(u.uid), DECLINED + u.uid, GIVEN + u.uid, ASKED + u.uid].forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
+        /* Every key that names her uid (2026-11-19 action 8): her outbox for ANY family (a switch saves what she still
+           owed a former one, saveOwedFor), her seen marks and her teaching marks. Another account's stay. */
+        var hers = [];
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i) || '';
+          if (k.indexOf('cubby-outbox:' + u.uid + ':') === 0 || k === 'cubby-seen-' + u.uid || k === 'cubby-teach:' + u.uid || k === 'cubby-teach-since-' + u.uid) hers.push(k);
+        }
+        hers.forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
         ['cubby-member', 'cubby-acq', 'cubby-ref',
          'cubby-country', 'cubby-email-signin', 'cubby-pro-waitlist', 'cubby-pro-dev']
           .forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
