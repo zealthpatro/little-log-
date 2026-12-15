@@ -62,6 +62,7 @@ function phone() {
     isConnErr: () => false, showConnTrouble() { calls.conn++; return true; }, errText: (e, d) => d,
     signInNote: '',
     syncUid: null,   // the store's own closure variable: whose family this memory holds (the widget switch wipe reads it)
+    signedInAs: '', releaseDevicePushNoWrite() {},   // T101: who signed in on this page
   };
   vm.createContext(ctx);
   vm.runInContext(SRC + '\nvar onAuth = ' + HANDLER + ';', ctx);
