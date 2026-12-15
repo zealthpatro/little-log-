@@ -379,25 +379,21 @@ async function selfTestStatic(t) {
 }
 
 /* ---------- serving the Worker's answers locally (browser mode and the live judge's self-test) ---------- */
-const PORT_HOSTS = [undefined, '0.0.0.0', '127.0.0.1', '::1'];
-const freeOn = (port, host) => new Promise((res) => {
-  const s = net.createServer();
-  s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL'));
-  s.listen(host === undefined ? { port } : { port, host }, () => s.close(() => res(true)));
-});
-/* A port nothing listens on at any address, from 20000-32000 (outside the ephemeral ranges), as tools/gates.js picks. */
-async function freePort() {
-  for (let i = 0; i < 200; i++) {
-    const p = 20000 + Math.floor(Math.random() * 12001);
-    let free = true;
-    for (const h of PORT_HOSTS) if (!(await freeOn(p, h))) { free = false; break; }
-    if (free) return p;
-  }
-  throw new Error('no free port in 20000-32000');
+/* A port from the runner's own picker (`node tools/gates.js --free-ports=1`): inside EMU_PORT_RANGE when a session
+   set one, else from 20000-32000, outside the ephemeral ranges; free at every address either way. */
+const PORTS_USED = [];
+function freePort() {
+  const env = Object.assign({}, process.env);
+  for (const k of Object.keys(env)) if (/^GIT_/.test(k)) delete env[k];
+  const r = require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'tools', 'gates.js'), '--free-ports=1'], { cwd: ROOT, env, encoding: 'utf8', timeout: 30000 });
+  const p = Number(String(r.stdout || '').trim());
+  if (r.status !== 0 || !(p > 0)) throw new Error('no free port from tools/gates.js --free-ports=1: ' + String((r.stdout || '') + (r.stderr || '')).trim().slice(0, 200));
+  PORTS_USED.push(p);
+  return p;
 }
 /* handler(Request) -> Response, on 127.0.0.1. Returns { base, close }. */
 async function serve(handler) {
-  const port = await freePort();
+  const port = freePort();
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
@@ -648,13 +644,15 @@ async function getJson(u) {
   try { body = JSON.parse(await r.text()); } catch (e) { /* judged by the caller */ }
   return { status: r.status, body };
 }
-/* The judge. committed: wrangler.toml's [vars]; tree: { pageId, policy } of this tree. Returns { findings, notes }. */
-async function judgeLive({ base, expect, committed, tree, offline }) {
+/* The judge. committed: wrangler.toml's [vars]; tree: { pageId, policy } of this tree; lookup: the DNS lookup (the
+   system resolver for --live, a stand-in in the self-test, so no self-test answer depends on this machine's
+   network). Returns { findings, notes }. */
+async function judgeLive({ base, expect, committed, tree, offline, lookup = (h) => dns.promises.lookup(h) }) {
   const findings = [], notes = [];
   const red = (rule, msg) => findings.push([rule, msg]);
   const host = new URL(base).hostname;
   if (!net.isIP(host) && host !== 'localhost') {
-    try { await dns.promises.lookup(host); } catch (e) {
+    try { await lookup(host); } catch (e) {
       if (e.code === 'ENOTFOUND' || e.code === 'EAI_NONAME') {
         if (expect) red('not-deployed', host + ' has no DNS record, and --expect-config says the committed config is deployed');
         else if (committed.PAY_PAGE !== 'off') red('not-deployed', host + ' has no DNS record while the committed PAY_PAGE is ' + JSON.stringify(committed.PAY_PAGE || null) + ': payments depend on it');
@@ -691,6 +689,10 @@ async function judgeLive({ base, expect, committed, tree, offline }) {
     if (s.completed.length) red('foreign', p + ' loaded from a host the ' + mode + ' policy does not allow: ' + s.completed.join(', '));
     const refused = [...new Set(s.refused.map((r) => r.origin + ' (' + r.type + ')'))];
     if (refused.length) notes.push('refused on ' + p + ', never run: ' + refused.join(', '));
+    /* Everything the policy blocked, the page's own host included (a script a zone adds is served from it): the
+       directive and the origin, or the keyword for inline code. */
+    const blocked = [...new Set(s.violations.filter((v) => v.startsWith('CSPV ')).map((v) => { const [d, u] = v.slice(5).split(' '); return d + ' ' + (originOf(u) || u); }))];
+    if (blocked.length) notes.push('blocked by the policy on ' + p + ': ' + blocked.join(', '));
   }
   const deployed = { CSP_MODE: hb.csp, PAY_PAGE: hb.payPage, SELLING: hb.selling, page: hb.page };
   const want = { CSP_MODE: committed.CSP_MODE, PAY_PAGE: committed.PAY_PAGE, SELLING: committed.SELLING, page: tree.pageId };
@@ -729,6 +731,9 @@ async function selfTestLive() {
   const CASES = [
     ['the tree\'s own Worker, with --expect-config', plain, true, committed, []],
     ['a beacon injected after the Worker, refused by the strict policy', wrapAnswers(router, env, (req, res) => inject(res)), true, committed, [], /refused on \/, never run: http:\/\/127\.0\.0\.1:\d+ \(script\)/],
+    ['a script from the page\'s own host injected after the Worker (as a zone could), blocked by the strict policy',
+      wrapAnswers(router, env, (req, res) => rewriteHtml(res, (h) => h.replace('</body>', '<script src="/cdn-cgi/zone.js"></script></body>'))), false, committed, [],
+      /^blocked by the policy on \/: script-src(-elem)? http:\/\/127\.0\.0\.1:\d+/],
     ['the same beacon with no policy', wrapAnswers(router, env, (req, res) => inject(withHeaders(res, (h) => h.delete('content-security-policy')))), false, committed, ['foreign', 'policy-missing']],
     ['the policy sent report-only', wrapAnswers(router, env, (req, res) => withHeaders(res, (h) => { h.set('content-security-policy-report-only', h.get('content-security-policy')); h.delete('content-security-policy'); })), false, committed, ['policy-missing']],
     ['a policy that lets another host run a script', wrapAnswers(router, env, (req, res) => withHeaders(res, (h) => h.set('content-security-policy', h.get('content-security-policy').replace("default-src 'none'", "default-src 'none'; script-src https://evil.example")))), false, committed, ['policy-loose']],
@@ -752,21 +757,32 @@ async function selfTestLive() {
     ok((want.length ? 'staged ' + label + ': ' + want.join(' and ') + ' RED' : label + ': green') + (note ? ', and says so' : ''), good && (!note || r.notes.some((n) => note.test(n))), { findings: r.findings.slice(0, 4), notes: r.notes });
   }
   await outside.close();
-  /* A host with no DNS record (.invalid never resolves, RFC 6761). */
+  /* A host with no DNS record, answered by a stand-in resolver, so no answer here depends on this machine's
+     network (a resolver that says EAI_AGAIN for a name it cannot reach is its own case below). */
   const NX = 'https://pay.cubby-selftest.invalid';
-  const nx = async (expect, comm) => judgeLive({ base: NX, expect, committed: comm, tree, offline: true });
+  const asked = [];
+  const resolver = (code) => async (h) => { asked.push(h); throw Object.assign(new Error('getaddrinfo ' + code + ' ' + h), { code }); };
+  const nx = async (expect, comm, code) => judgeLive({ base: NX, expect, committed: comm, tree, offline: true, lookup: resolver(code || 'ENOTFOUND') });
   let r = await nx(false, committed);
   ok('no DNS record, PAY_PAGE off committed: NOT DEPLOYED, green', r.findings.length === 0 && r.notes.some((n) => /^NOT DEPLOYED/.test(n)), r);
   r = await nx(true, committed);
   ok('no DNS record with --expect-config: not-deployed RED', r.findings.some((f) => f[0] === 'not-deployed'), r);
   r = await nx(false, Object.assign({}, committed, { PAY_PAGE: 'on' }));
   ok('no DNS record while PAY_PAGE on is committed: not-deployed RED', r.findings.some((f) => f[0] === 'not-deployed'), r);
+  r = await nx(false, committed, 'EAI_AGAIN');
+  ok('a resolver that cannot answer (EAI_AGAIN): dns RED, never read as not deployed', r.findings.some((f) => f[0] === 'dns') && !r.notes.some((n) => /^NOT DEPLOYED/.test(n)), r);
+  ok('each of the four asked the stand-in resolver, not this machine\'s', asked.length === 4 && asked.every((h) => h === new URL(NX).hostname), asked);
 }
 
 (async () => {
   try {
     if (LIVE) await runLive();
-    else if (BROWSER) { await runBrowser(); if (SELF) { await selfTestBrowser(); await selfTestLive(); } }
+    else if (BROWSER) {
+      await runBrowser(); if (SELF) { await selfTestBrowser(); await selfTestLive(); }
+      const band = /^(\d+)-(\d+)$/.exec(process.env.EMU_PORT_RANGE || '');
+      const out = band ? PORTS_USED.filter((p) => p < Number(band[1]) || p > Number(band[2])) : [];
+      ok('the ' + PORTS_USED.length + ' local servers took their ports from tools/gates.js\'s picker' + (band ? ', all inside EMU_PORT_RANGE ' + band[0] : ' (no EMU_PORT_RANGE set)'), PORTS_USED.length > 0 && out.length === 0, 'outside the band: ' + out.join(', '));
+    }
     else { const t = await runStatic(); if (SELF) await selfTestStatic(t); }
   } catch (e) { ok('the run finished', false, (e && e.stack) || e); }
   finally { if (browser) await browser.close().catch(() => {}); }
