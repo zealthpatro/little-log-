@@ -2,7 +2,7 @@ Fraunces.ttf and NunitoSans.ttf are the same two variable fonts the Cubby app se
 converted to TrueType by tools/woff2_to_ttf.js so the widget extension can load them. Nothing in the glyphs or
 the variation tables was changed. Both are licensed under the SIL Open Font License, Version 1.1:
 
-  Fraunces        Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces)
+  Fraunces        Copyright 2018 The Fraunces Project Authors (github.com/undercasetype/Fraunces)
   Nunito Sans     Copyright 2016 The Nunito Sans Project Authors (https://github.com/Fonthausen/NunitoSans)
 
 -----------------------------------------------------------
