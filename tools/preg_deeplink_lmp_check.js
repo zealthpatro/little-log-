@@ -32,9 +32,10 @@
  *    The rule sections 2 and 4 assert: this page may only ever name dates she entered herself.
  *
  * WHAT THIS DOES NOT COVER, so a PASS is not read as more than it is.
- *   - The harness runs the app in local mode (cubby-quick-uid=local): store-firebase.js never
- *     loads, so persist() reaches nothing and firestore.rules is never evaluated. A PASS attests
- *     to the ROUTER and the RECORD, not to the server.
+ *   - The harness runs the app in local mode (?e2e=1, cubby-quick-uid=local). store-firebase.js
+ *     does load, and its local e2e boot is what applies each seed, but it never signs in, so
+ *     persist() reaches no server and firestore.rules is never evaluated. A PASS attests to the
+ *     ROUTER and the RECORD, not to the server.
  *   - Section 1.6 sweeps the deep-link table for other destructive destinations by fingerprinting
  *     the record around each route. It proves no listed destination REWRITES the record on
  *     arrival. It does not tap through the sheets those destinations open.
@@ -51,6 +52,8 @@
  * banner below says which tree answered.
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { bootWatch } = require(__dirname + '/../test/helpers/boot-wait.js');
+const { waitFor } = require(__dirname + '/../test/helpers/wait-for.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv[2] || 'http://localhost:19741';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -114,10 +117,12 @@ const seed = (p, over) => Object.assign({
   timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, notes: [], pregnancy: p,
 }, over || {});
 
+let browser = null;
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
+  browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
   const page = await browser.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const boot = bootWatch(page);   // before the first navigation, so it hears every script load that fails
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await page.evaluateOnNewDocument((shift) => {
     const R = Date;
@@ -127,6 +132,7 @@ const seed = (p, over) => Object.assign({
   }, OFFSET);
   await page.setViewport({ width: 390, height: 844 });
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+  await boot.ready('the first load');
 
   /* Which checkout actually answered? Read the two fixed functions' own source: the guard is the
      only reason runDeepLink mentions pregGo, and the fold is the only reason periodHistory tests
@@ -146,9 +152,16 @@ const seed = (p, over) => Object.assign({
       + '             The assertions below are expected to fail. Check the port first.');
 
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
+  let section = '0';
+  const head = (title) => { section = title.split('.')[0]; console.log('\n' + title); };
 
-  const settle = async () => {
-    await sleep(1300);
+  /* Read nothing until boot has applied the seed. This used to sleep 1.3 s after networkidle2 and trust it: on
+     one CI run (13 Dec 2026) section 8's reload booted without her record, and all this printed was "got: null"
+     and {"n":null}, the same lines her record being erased would print. A boot that never takes the seed now
+     fails by name, saying which script did not load and whether the seed was still in storage (stored=yes is a
+     script load or the runner; stored=no is her record gone, a P0). test/helpers/boot-wait.js. */
+  const settle = async (label, s) => {
+    await boot.ready(label, { seed: s });
     await page.evaluate(() => { try { window.__toasts = []; window.toast = function (m) { window.__toasts.push(m); }; } catch (e) {} });
     await sleep(150);
   };
@@ -160,14 +173,17 @@ const seed = (p, over) => Object.assign({
     try { sessionStorage.removeItem('cubby-dl'); } catch (e) {}
   }, s);
   // Plain load, no link.
-  const load = async (s) => { await put(s); await page.reload({ waitUntil: 'networkidle2' }); await settle(); };
+  const load = async (s) => { await put(s); await page.reload({ waitUntil: 'networkidle2' }); await settle('the reload in section ' + section, s); };
   /* Arrive the way she would: a real URL with the deep-link query on it. stashDeepLink puts it in
      sessionStorage at load, scheduleDeepLink polls, maybeRunDeepLink fires runDeepLink 350ms
-     later. Nothing here calls runDeepLink by hand. */
+     later. Nothing here calls runDeepLink by hand. So after boot, wait for the stash to be taken
+     (maybeRunDeepLink clears it as it arms runDeepLink), then give runDeepLink its 350 ms and the
+     sheet it opens time to draw. A link nothing takes is the assertions' to catch, after 10 s. */
   const arrive = async (s, qs) => {
     await put(s);
     await page.goto(BASE + '/app/?e2e=1&' + qs, { waitUntil: 'networkidle2', timeout: 40000 });
-    await settle();
+    await settle('arriving at ?' + qs + ' in section ' + section, s);
+    await waitFor(() => page.evaluate(() => !sessionStorage.getItem('cubby-dl')), { timeout: 10000 });
     await sleep(900);
   };
 
@@ -249,7 +265,7 @@ const seed = (p, over) => Object.assign({
     await sleep(250);
   };
 
-  console.log('\n1. ?stage=planning can no longer offer to replace a pregnancy');
+  head('1. ?stage=planning can no longer offer to replace a pregnancy');
   {
     const before = EXPECTING();
     await arrive(seed(before), 'stage=planning');
@@ -279,7 +295,7 @@ const seed = (p, over) => Object.assign({
     ok('and nothing was quietly archived instead', after && after.archive === 0, after && after.archive);
   }
 
-  console.log('\n2. the same link still works for the woman it was written for');
+  head('2. the same link still works for the woman it was written for');
   {
     // Already trying: this is the safe edit-in-place variant, and it must still open.
     await arrive(seed(trying([29, 30, 31], 31)), 'stage=planning');
@@ -306,7 +322,7 @@ const seed = (p, over) => Object.assign({
     ok('and is not asked to start trying', !(sh3.open && /We're trying/.test(sh3.h2 || '')), sh3);
   }
 
-  console.log('\n3. the sibling branches are unchanged');
+  head('3. the sibling branches are unchanged');
   {
     const before = EXPECTING();
     await arrive(seed(before), 'stage=expecting');
@@ -320,7 +336,7 @@ const seed = (p, over) => Object.assign({
     ok('with no record it still asks for a due date', sh.open && /due date/i.test(sh.txt), sh.h2);
   }
 
-  console.log('\n4. no other destination in the deep-link table rewrites the record');
+  head('4. no other destination in the deep-link table rewrites the record');
   {
     /* The sweep defect 1 asks for. Fingerprint the whole record around each arrival: a destination
        that drops one field is caught here rather than by whichever key someone thought to name. */
@@ -362,7 +378,7 @@ const seed = (p, over) => Object.assign({
     ok('and the links really were routing (go=bag opened the bag)', sh.open && /bag/i.test(sh.h2 || ''), sh.h2);
   }
 
-  console.log('\n5. correcting the first day on the positive-test sheet corrects the start she logged');
+  head('5. correcting the first day on the positive-test sheet corrects the start she logged');
   {
     // Her four starts, cycles 29/30/31, the newest a month ago. Correct it back 13 days.
     const t = trying([29, 30, 31], 31);
@@ -394,7 +410,7 @@ const seed = (p, over) => Object.assign({
       r.cycles.length === 3 && r.cycles.every((c, i) => c === Math.round((r.periods[i + 1] - r.periods[i]) / DAY)), r && r.cycles);
   }
 
-  console.log('\n6. the everyday two-day correction, and the typo that would rewrite history');
+  head('6. the everyday two-day correction, and the typo that would rewrite history');
   {
     const t = trying([29, 30, 31], 31);
     const oldLast = t.periods[3], newLast = oldLast - 2 * DAY;
@@ -426,7 +442,7 @@ const seed = (p, over) => Object.assign({
       rs2.n === 4 && rs2.dates.length === 4 && rs2.dates.every((d) => r2.periods.map(printed).indexOf(d) >= 0), rs2);
   }
 
-  console.log('\n7. a dating scan moves the due date without inventing a period');
+  head('7. a dating scan moves the due date without inventing a period');
   {
     const p = EXPECTING();
     await load(seed(p));
@@ -456,7 +472,7 @@ const seed = (p, over) => Object.assign({
       && r.cycles.every((c, i) => c === Math.round((r.periods[i + 1] - r.periods[i]) / DAY)), r && r.cycles);
   }
 
-  console.log('\n8. households from before the period history still lose nothing');
+  head('8. households from before the period history still lose nothing');
   {
     /* The fold is a migration and only a migration. A record written before p.periods existed has
        one genuine start in p.lmp and no history at all, and it must still appear. */
@@ -469,7 +485,7 @@ const seed = (p, over) => Object.assign({
     ok('and the report prints it', rs.n === 1 && rs.dates.length === 1 && rs.dates[0] === printed(legacy.lmp), rs);
   }
 
-  console.log('\n9. the dating maths is untouched, and the two writers still agree');
+  head('9. the dating maths is untouched, and the two writers still agree');
   {
     /* Not a defect, a guard on the line section 7 edits. dueFromLmp and lmpFromDue are inverses
        through the SAME cycle length, so a positive test followed by opening the due-date sheet and
@@ -503,4 +519,15 @@ const seed = (p, over) => Object.assign({
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   console.log(fail ? 'PREG-DEEPLINK-LMP: FAIL' : 'PREG-DEEPLINK-LMP: PASS');
   process.exit(fail ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(2); });
+})().catch(async (e) => {
+  /* A boot that never took its seed stops the run here: every check after it would only be reading an empty
+     state. It prints as a failed check, by name, with the verdict line the runner reads. */
+  if (e && e.name === 'BootFailure') {
+    ok(e.message, false);
+    try { if (browser) await browser.close(); } catch (x) { /* gone */ }
+    console.log('\n' + pass + ' passed, ' + fail + ' failed');
+    console.log('PREG-DEEPLINK-LMP: FAIL');
+    process.exit(1);
+  }
+  console.error(e); process.exit(2);
+});

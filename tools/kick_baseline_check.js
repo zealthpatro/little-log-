@@ -47,6 +47,7 @@
  *   node tools/kick_baseline_check.js http://localhost:9633
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { bootWatch } = require(__dirname + '/../test/helpers/boot-wait.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv[2] || 'http://localhost:9633';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -95,6 +96,8 @@ const PAST = /has been going longer than any of those/;
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
   const page = await browser.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const boot = bootWatch(page);   // before the first navigation, so it hears every script load that fails
+  let current = 'the first load';
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   // The shift is read live off window.__shift rather than captured, so a fixture can age a session
   // that is already live IN MEMORY. Without that, the only way to reach a long-running count is to
@@ -109,15 +112,20 @@ const PAST = /has been going longer than any of those/;
   }, OFFSET);
   await page.setViewport({ width: 390, height: 844 });
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+  await boot.ready('the first load');
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
 
+  /* Read nothing until boot has applied the seed. This used to sleep 1.4 s after networkidle2 and trust it: on
+     one CI run (13 Dec 2026) section 11's reload booted without the seed, and all this printed was a TypeError
+     on state.pregnancy that read like a kick-counter bug. A boot that never takes the seed now fails by name,
+     saying which script did not load and whether the seed was still in storage (test/helpers/boot-wait.js). */
   const load = async (s) => {
     await page.evaluate((x) => {
       localStorage.setItem('little-log-v1', JSON.stringify(x));
       Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-theme') === 0) localStorage.removeItem(k); });
     }, s);
     await page.reload({ waitUntil: 'networkidle2' });   // resets window.__shift with the document
-    await sleep(1400);
+    await boot.ready('the reload in ' + current, { seed: s });
     await page.evaluate(() => { try { window.__toasts = []; window.toast = function (m) { window.__toasts.push(m); }; } catch (e) {} });
     await sleep(200);
   };
@@ -173,7 +181,11 @@ const PAST = /has been going longer than any of those/;
   };
   const section = async (name, fn) => {
     console.log('\n' + name);
-    try { await fn(); } catch (e) { ok(name + ' ran to the end', false, String((e && e.message) || e)); }
+    current = 'section ' + name.split(' ')[0].replace(/\.$/, '');
+    try { await fn(); } catch (e) {
+      if (e && e.name === 'BootFailure') ok(e.message, false);   // the boot, by name, not the read after it
+      else ok(name + ' ran to the end', false, String((e && e.message) || e));
+    }
   };
 
   // Captured once from a sheet that is definitely not in the past-her-longest state, then compared
