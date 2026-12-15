@@ -71,12 +71,14 @@ const { parseShard, bins, shardOf } = impl(UNKNOWN_S);
 function loadTimes(file) {
   try { return JSON.parse(fs.readFileSync(file || TIMES, 'utf8')).seconds || {}; } catch (e) { return {}; }
 }
-/* One timing source: lines of "<seconds> <name>", or a --record-times JSON file. */
+/* One timing source: lines of "<seconds> <name>", or a --record-times JSON file. A result marked outOfTime gives no
+   time: its ms is its time limit (tools/gates.js) and the grace, not what the gate takes, and read as its time it
+   would make that gate's next limit about four times as long. */
 function readTimingFile(file) {
   const text = fs.readFileSync(file, 'utf8');
   const out = {};
   if (/^\s*\{/.test(text)) {
-    for (const r of JSON.parse(text).results || []) if (r && r.name && Number.isFinite(r.ms)) out[r.name] = Math.round(r.ms / 100) / 10;
+    for (const r of JSON.parse(text).results || []) if (r && r.name && !r.outOfTime && Number.isFinite(r.ms)) out[r.name] = Math.round(r.ms / 100) / 10;
     return out;
   }
   for (const l of text.split('\n')) { const m = /^\s*(\d+(?:\.\d+)?)\s+(\S+)\s*$/.exec(l); if (m) out[m[2]] = Number(m[1]); }
@@ -302,6 +304,12 @@ function selfTest() {
     fs.writeFileSync(tf, '452.6 admin-ui\n  0.0 grid\nnot a line\n12 not-a-gate\n');
     const b = buildTimes([tf]);
     ok('a rebuild takes "<seconds> <name>" lines, keeps only gates, sorted', JSON.stringify(b.seconds) === JSON.stringify({ 'admin-ui': 452.6, grid: 0 }), b.seconds);
+    /* A gate that ran out of its time limit is recorded with the limit's ms (gates.js --record-times). */
+    const rf = path.join(T, 'out-of-time.json');
+    fs.writeFileSync(rf, JSON.stringify({ shard: '1/1', args: [], results: [{ name: 'admin-ui', ok: true, ms: 452600 },
+      { name: 'grid', ok: false, ms: 605012, outOfTime: true, limitS: 600 }] }));
+    const rt = readTimingFile(rf);
+    ok('a results file\'s out-of-time gate gives no time (its ms is its limit), the others do', JSON.stringify(rt) === JSON.stringify({ 'admin-ui': 452.6 }), rt);
   } catch (e) { ok('the self-test ran to its end', false, e && e.stack || e); }
   finally { fs.rmSync(T, { recursive: true, force: true }); }
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

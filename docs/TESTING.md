@@ -150,8 +150,9 @@ is), and ask `--served-is-this-tree` before they grade anything.
 **The tree server never outlives its run.** The orphans on 7729 and 7739 were `node tools/serve.js`, by the
 relative path the runner of 72d7c68f used, with PPID 1: a runner ended by a signal left its server listening
 for good. Now `serve.js` runs inside a small wrapper that exits when its stdin closes, and that stdin is a pipe
-only the runner holds, which the OS closes however the runner ends, a SIGKILL included. A SIGTERM or SIGHUP to
-the runner is also passed to the gate running then, and so is a SIGALRM, as a SIGTERM: SIGALRM is what
+only the runner holds, which the OS closes however the runner ends, a SIGKILL included. A SIGTERM, SIGHUP or
+SIGALRM also ends the gate running then: the runner SIGKILLs its process group and every process under it as it
+exits (since Dec 2026; before that it passed the signal on, SIGALRM as a SIGTERM). SIGALRM is what
 `tools/nightly.sh`'s watchdog (`perl -e 'alarm ...; exec'`) sends a step that runs out of time, and before
 this it left the night's `serve.js` and the running gate behind (seen 16 Nov 2026: `*:7879` held with PPID 1
 after the alarm). The runner still exits 142 then, which `tools/nightly_report.js` reads as the watchdog.
@@ -162,17 +163,29 @@ notes check only if `node tools/gates.js --served-is-this-tree=<url>` says yes. 
 **Every gate has a time limit (Dec 2026).** PR #90's tree shard 8/8 hit CI's 45-minute job timeout twice,
 inside one gate, and printed nothing: on Node 24 and older `server.close()` waits for an idle socket Chrome
 opened and never used. Now each gate, tree, emulator and live alike, gets `max(180 s, 4 x its seconds in
-tools/gate-times.json)`, at most 1200 s, or 600 s when the file has no time for it; a gate's own `limitS`
-overrides (still capped). A gate that runs out is killed with everything it started (it leads a process
-group of its own: SIGTERM, then SIGKILL 5 s later), FAILS on a line that names its limit and shows its last
-non-empty output line, is written by `--record-times` as failed (`outOfTime: true`) with its time, and the
-run goes on to the next gate. That line prints as the gate ends, so even a job GitHub kills later has named
-the gate. The numbers are CI's own (the comment above `LIMIT_FLOOR_S` in `tools/gates.js`): a hung gate at
-the cap ends the slowest shard's job at about 38 of its 45 minutes. `ios-signin` and `invite-consent` take
-3-4x their 28 Nov times on CI (`ios-signin` as long on the Mac now), so `gate-times.json` holds CI's time
-for them; refresh it from CI's results, never from an old Mac run, or their limits shrink below what CI needs. With its own group a gate
-no longer hears Ctrl-C, so the runner passes SIGINT on as it does SIGTERM, SIGHUP and SIGALRM (as a
-SIGTERM), to the gate's whole group. `gate-limit` (`--self-test-gate-limit`) stages each of these.
+tools/gate-times.json)`, at most 1200 s, or 600 s when the file has no time for it (90 of the 286 gates: 85
+tree and emulator gates, 5 live); a gate's own `limitS` overrides (still capped). A gate that runs out is
+killed: every process under it is found by walking parent pids before any signal, then its process group (it
+leads one of its own) and those processes get SIGTERM, and SIGKILL 5 s later. So Chrome and Java, which
+puppeteer and firebase-tools start in process groups of their own, are reached even when their parent's
+SIGTERM handler is stuck. It FAILS, even if it caught the SIGTERM and exited 0, on a line that names its limit
+and shows its last non-empty output line. If it had already exited and something it started outside its group
+still holds its output, the line says so, and the runner waits for that output 5 s after the SIGKILL, no longer
+(that process is left running). `--record-times` writes it as failed (`outOfTime: true`) with its time, and
+the run goes on to the next gate. `tools/shard.js --times-from` skips an out-of-time result: its time is the
+limit and the grace, and read as the gate's time it would make the next limit about four times as long. The FAIL line prints
+as the gate ends, so even a job GitHub kills later has named the gate. The numbers are CI's own (the comment
+above `LIMIT_FLOOR_S` in `tools/gates.js`): a hung gate at the cap ends the slowest shard's job at about 38 of
+its 45 minutes, and the longest gate, `usage-tracker-emu`, took 749 s on CI and 872.8 s on the Mac on 29 Nov
+(0.73 of the cap). `ios-signin` and `invite-consent` take 3-4x their 28 Nov times on CI (`ios-signin` as long
+on the Mac now), so `gate-times.json` holds CI's time for them; refresh it from CI's results, never from an old
+Mac run, or their limits shrink below what CI needs. With a session of its own a gate no longer hears Ctrl-C,
+so as the runner exits on a SIGINT, SIGTERM, SIGHUP or SIGALRM (or an error, any end it can catch) it SIGKILLs
+the running gate's process group and every process under it. A SIGKILL cannot be caught: one sent to the
+runner's process group (`kill -9 -<pgid>`) ends the runner and its tree server (tethered, above) but no longer
+reaches the running gate, which can run on with PPID 1 and no limit. Stop a run with a SIGTERM instead, or
+SIGKILL the gate's group too (`kill -9 -<gate pid>`: a gate's pid is its group's id). `gate-limit`
+(`--self-test-gate-limit`) stages each of these but the uncatchable SIGKILL.
 
 **The emulator tier picks its own ports.** Each suite gets seven ports nothing is listening on
 (Firestore, Auth, web, static, hub, logging, websocket). A plain `emu` suite runs inside
@@ -468,7 +481,7 @@ restores the holding screen, and update `FLAKE` in the test.
 | gate | how it was made to fail |
 |---|---|
 | tree-server | `GATES_SELF_TEST_SOURCE=<72d7c68f's gates.js> node tools/gates.js --self-test-tree-server`: 15 of 24 red. That runner took a planted older checkout's answers when it listened on the wildcard address or on `0.0.0.0`, saying "serving THIS tree" each time, started beside one on `::1` (where a `localhost` URL reaches it), took the planted top port of a two-port band, accepted a `serve.js` serving other bytes, did not notice its server dying mid-run or a stranger answering on `127.0.0.1` mid-run, and a SIGTERM, a SIGALRM or a SIGKILL left its `serve.js` behind (the first two the running gate too). Against the runner of de27b1c7 (the first round of this fix): 2 of 25 red, nightly.sh's SIGALRM and a SIGKILL each left `serve.js` listening with PPID 1. Mutants of the new runner (16 Nov 2026), each turning its own line red: every `PORT_HOSTS` entry removed in turn (stage 1 only: stage 3 now swaps the runner's own `PORT_HOSTS` declaration; it used to swap the first match of that line's text, which in such a mutant is a string inside the self-test, so stage 3 graded the mutant's picker and went red too), the wait for its own `serve.js` to listen (stage 3), the byte comparison (4, 5b and 7), each half of the after-the-last-gate check on its own: the server gone (5) and the bytes compared (5b; before 5b, a mutant that dropped the byte half passed every stage), the stop after the server has gone (5), the watch on its exit (3 and 5), the SIGTERM handler and passing the SIGTERM on (6), the SIGALRM handler and passing the SIGALRM on (6b), the wrapper left out and the wrapper not exiting when its stdin closes (6c) |
-| gate-limit | `GATES_SELF_TEST_SOURCE=<main 3989e21a's gates.js> node tools/gates.js --self-test-gate-limit`: 10 of 12 red. That runner has no limit: its run with a gate that never ends was still going when the self-test killed it at 25 s, so no FAIL line, no record, the gate after it never ran, and the gate and its child were left running; a SIGINT reached neither, and a SIGTERM, SIGHUP or SIGALRM ended the gate but not its child. Mutants of the new runner (15 Dec 2026), each red on its own line: no limit at all (6 of 12, the run unbounded), the limit killing only the gate's pid (5: its child, which ignores SIGTERM, outlived it and every signal; the run still ended in 13 s, on the 5 s bound for its output), the last line left out of the FAIL line (1), SIGINT not passed on (1). The gate runs these four itself each time and fails if one stays green: with its child-gone check made always green, the pid-only mutant stayed green and the gate failed (1 of 16). Green on Node 26 and on Node 24 |
+| gate-limit | `GATES_SELF_TEST_SOURCE=<main 3989e21a's gates.js> node tools/gates.js --self-test-gate-limit`: 15 of 18 red. That runner has no limit: its run with a gate that never ends was still going when the self-test killed it at 25 s, so no FAIL line, no record, the gate after it never ran, and the gate, its child, the child's detached grandchild and the orphan of its group were all left running; the gate that exits 0 leaving a detached child on its output held its run to the 25 s kill too; it exports no `gateLimit`; a SIGINT reached neither the gate nor its child, and a SIGTERM, SIGHUP or SIGALRM ended the gate but not its child. Against this lane's first runner (c816a2a6): 2 of 18 red, the detached grandchild left running (no walk down from the gate) and no `gateLimit` to check. Mutants of the new runner (15 Dec 2026), each red on its own line: no limit at all (10 of 18, the run unbounded), the limit killing only the gate's pid (1: the orphan of its group, which no walk can see, outlived it), no walk down from the gate (1: the detached grandchild outlived it), the last line left out of the FAIL line (1), a gate that caught the SIGTERM and exited 0 passing (1: `zz-limit-term0 ok 8.4s ran out of its 3 s limit`, as the skeptic saw `household-guard` pass), no bound on output held after the kill (1: the run held to the 25 s kill), no cap on a recorded time (1), no cap on a gate's own `limitS` (1), the running gate left behind as the runner exits (4: each signal left the gate and its child running). The gate runs eight of these itself each time (all but the `limitS` cap) and fails if one stays green: with its term0 check made always green, the exit-0 mutant stayed green and the gate failed (1 of 26). Green on Node 26 and on Node 22 |
 | craft | `--self-test` runs the real tree first, then stages each of the 28 checks red in a scratch tree (the failure must name the check id), ten brand rulings green, a ratchet rise red with old -> new and a fall green with the tighten line, and the command line end to end. By hand on 2026-11-26: a copied tree with one buzzword and one more em dash on a baselined page exited 1 naming `buzz-hard` and `emdash-body`; the clean copy exited 0 |
 | test-wiring | `--self-test` plants an unwired test, a comment-only mention, a stale excuse, a missing file; on the base tree it named 12 orphans |
 | change-test | `--self-test` builds a throwaway repo: code-only push red, code + test green, `Test-exempt` green |
