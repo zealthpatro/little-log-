@@ -495,6 +495,7 @@ TREE.push(
   { name: 'widget-native-contract', cmd: ['node', 'test/widget-native-contract.test.js'] },   // the exact payload the web sends passes the binary's acceptance rules (owner tag, version, keys, plugin args), read from the Swift when present (T98)
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
   { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
+  { name: 'sw-idle-reload', cmd: ['node', 'test/sw-idle-reload.test.js', 'url'] },   // a new build reaches an open app, never over a sheet, a field, an unsent write or a sign-in ('url' marks it as needing Chrome; it serves itself)
   { name: 'widget-deeplink', cmd: ['node', 'test/widget-deeplink.test.js', 'url'] },   // widget and shortcut links: the right sheet, the right baby, once per launch, never Pro
   { name: 'spotlight-routes', cmd: ['node', 'test/spotlight-routes.test.js', 'url'] },   // Spotlight's ?go=note and ?go=health in every stage and role: a note where a baby is, her own Care record only for her, Home and silence for everyone else, nothing opens signed out
   { name: 'preg-shortcuts', cmd: ['node', 'tools/preg_shortcuts_check.js', 'url'] },   // no pregnancy on the press-and-hold list; a loss empties it; a stale tap opens nothing

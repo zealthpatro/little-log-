@@ -22090,6 +22090,38 @@ window.addEventListener('load',function(){ setTimeout(function(){ try{ purgeRece
 if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){
   window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); window._bip=e; }); // Android/Chrome: stash for an in-app install button
   window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
+  /* A new build reaches an app that stays open. The worker serves the app from its cache, so without this a phone
+     runs the old code until a second cold start (14 Dec 2026: empty widgets for a fix already live). Each return to
+     the front asks for an update; once a new worker has taken over, the page reloads, only when nothing is lost:
+     signed in and booted (never mid-sign-in), nothing unsent, no field in use or half typed, nothing over the page. */
+  var _swHad=!!navigator.serviceWorker.controller, _swStale=false, _swReloading=false;
+  function swPageIdle(){
+    var L=window.LL||{};
+    if(!(L.auth && L.auth.currentUser && L.hhBooted) || (L.unsaved && L.unsaved())) return false;
+    var a=document.activeElement;
+    if(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
+    if(document.querySelector('.sheet.show')) return false;
+    /* A scrim, an overlay or the splash sits over the middle of the screen; the page itself is #scroll. */
+    var mid=document.elementFromPoint(window.innerWidth/2, window.innerHeight/2);
+    if(!mid || !mid.closest('#scroll')) return false;
+    if(document.querySelector('#scroll input[type=file]')) return false;   // a picker may be open: its picture arrives after the return
+    var typed=document.querySelectorAll('#scroll textarea, #scroll input[type=text], #scroll input[type=number], #scroll input[type=email], #scroll input[type=tel], #scroll input:not([type])');
+    for(var i=0;i<typed.length;i++) if(typed[i].value!==typed[i].defaultValue) return false;
+    return true;
+  }
+  function swReloadIfIdle(){
+    if(!_swStale || _swReloading || document.visibilityState!=='visible' || !swPageIdle()) return;
+    _swReloading=true; location.reload();
+  }
+  navigator.serviceWorker.addEventListener('controllerchange',function(){
+    if(!_swHad){ _swHad=true; return; }   // the first worker on this phone: this page is already current
+    _swStale=true; swReloadIfIdle();
+  });
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState!=='visible') return;
+    swReloadIfIdle();
+    navigator.serviceWorker.getRegistration().then(function(r){ if(r) return r.update(); }).catch(function(){});
+  });
 }
 /* ONE way to get a file out of Cubby (build once, reuse — every keepsake save, photo, video,
    data export and .ics goes through here).
