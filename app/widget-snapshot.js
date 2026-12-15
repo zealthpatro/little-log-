@@ -37,14 +37,15 @@
   }
 
   /* The press-and-hold list (spec 6.10): QUICK_ACTIONS keys the widget places as a shortcut and the binary can draw.
-     Stage rules (the pregnancy lane, folded in): an expecting or trying household (stage 'pregnancy') gets none, never
-     "Log a feed" for a baby who is not here and nothing that names her pregnancy; no babies, none. A loss beside a
+     The list keys on the baby, never on the screen she is viewing (CEO, 14 Dec 2026). No babies, none: an expecting or
+     trying household never reads "Log a feed" for a baby who is not here, and no key names a pregnancy. A living child
+     keeps the list while she looks at her pregnancy. A loss beside a
      living child keeps that child's list (F3): nothing here reads the holding. Baby and child alike: Feed, Sleep,
      Nappy, and only keys with an approved long label (CubbySince.SHORTCUT_KEYS, generated from the shortcut.<key>
      strings: Log a feed, Log sleep, Log a nappy) that the binary can draw. Her own pick waits for the UXR study (CEO,
      29 Nov, TestFlight 49.1). At most shortcutsMax. */
   function widgetShortcuts(ctx) {
-    if (!ctx || ctx.stage === 'pregnancy') return [];
+    if (!ctx) return [];
     var babies = ctx.state && ctx.state.babies;
     if (!Array.isArray(babies) || !babies.length) return [];
     var bin = ctx.binary && Array.isArray(ctx.binary.shortcuts) ? ctx.binary.shortcuts : [];
@@ -56,6 +57,17 @@
     var out = [];
     ['feed', 'sleep', 'diaper'].forEach(function (k) { if (ok(k)) out.push(k); });
     return out.slice(0, rule('shortcutsMax', 3));
+  }
+
+  /* The small widget's buttons (spec 6.1, 6.3): every QUICK_ACTIONS key placed 'small'. The widget draws only the
+     parent's picks among these, so it never offers what the app did not name. No babies, none. Like the list above,
+     the buttons key on the baby, not the screen. */
+  function widgetButtons(ctx) {
+    var babies = ctx && ctx.state && ctx.state.babies;
+    if (!Array.isArray(babies) || !babies.length) return [];
+    return (ctx.quickActions || []).filter(function (q) {
+      return q && q.widget && Array.isArray(q.widget.places) && q.widget.places.indexOf('small') >= 0;
+    }).map(function (q) { return q.k; });
   }
 
   /* The AppSnapshot (roadmap 2.5), keys in the contract's order, or null: write nothing (no user, no household
@@ -83,6 +95,7 @@
       lockScreen: { hide: !!ctx.lockHide },
       activeBabyId: babies.length ? (st.activeBabyId || null) : null,
       shortcuts: widgetShortcuts(ctx),
+      buttons: widgetButtons(ctx),
       pregnancy: null,
       babies: babies,
     };
@@ -90,7 +103,7 @@
 
   /* What the glass shows after a sign-out, a deletion or a lost family: nothing of anyone's. */
   function buildSignedOutSnapshot(v, now) {
-    return { v: v, state: 'signedOut', at: now, twins: false, lockScreen: { hide: false }, activeBabyId: null, shortcuts: [], pregnancy: null, babies: [] };
+    return { v: v, state: 'signedOut', at: now, twins: false, lockScreen: { hide: false }, activeBabyId: null, shortcuts: [], buttons: [], pregnancy: null, babies: [] };
   }
 
   /* The owner tag the binary requires with every family write (state ok or quiet): "o1." then 16 lowercase hex
@@ -117,7 +130,7 @@
     return 'o1.' + fnv(0x811c9dc5) + fnv(0x01000193 ^ 0x9e3779b9);
   }
 
-  var api = { widgetOwnerTag: widgetOwnerTag, buildWidgetSnapshot: buildWidgetSnapshot, widgetShortcuts: widgetShortcuts, widgetByLabel: widgetByLabel, widgetVersion: widgetVersion, buildSignedOutSnapshot: buildSignedOutSnapshot };
+  var api = { widgetOwnerTag: widgetOwnerTag, buildWidgetSnapshot: buildWidgetSnapshot, widgetShortcuts: widgetShortcuts, widgetButtons: widgetButtons, widgetByLabel: widgetByLabel, widgetVersion: widgetVersion, buildSignedOutSnapshot: buildSignedOutSnapshot };
   root.CubbyWidgetSnapshot = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
