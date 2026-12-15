@@ -21,12 +21,13 @@
  * - cf: false, so workerd asks nothing about this machine. Every outbound fetch goes to `outbound`, a map of
  *   host to handler; a host with no handler is refused (599) and recorded.
  * - workerd's console lines are captured per call.
- * - The port is WEB_PORT (tools/gates.js gives every emulator gate one), else a free one from 20000-32000, outside
- *   every ephemeral range, as tools/gates.js picks them.
+ * - The port is WEB_PORT (tools/gates.js gives every emulator gate one), else one from tools/gates.js's own picker
+ *   (`--free-ports=1`), so EMU_PORT_RANGE holds here too.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -108,19 +109,15 @@ export function modulesOf(base, entry) {
 }
 
 /* ---------- a port ---------- */
-const freeOn = (port, host) => new Promise((res) => {
-  const s = net.createServer();
-  s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL'));
-  s.listen(host === undefined ? { port } : { port, host }, () => s.close(() => res(true)));
-});
-export async function freePort() {
-  for (let i = 0; i < 200; i++) {
-    const p = 20000 + Math.floor(Math.random() * 12001);
-    let free = true;
-    for (const h of [undefined, '0.0.0.0', '127.0.0.1', '::1']) if (!(await freeOn(p, h))) { free = false; break; }
-    if (free) return p;
-  }
-  throw new Error('paddle-miniflare: no free port in 20000-32000');
+/* From the runner's own picker (`node tools/gates.js --free-ports=1`): inside EMU_PORT_RANGE when a session set
+   one, else from 20000-32000, outside every ephemeral range; free at every address either way. */
+export function freePort() {
+  const env = Object.assign({}, process.env);
+  for (const k of Object.keys(env)) if (/^GIT_/.test(k)) delete env[k];
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'gates.js'), '--free-ports=1'], { cwd: ROOT, env, encoding: 'utf8', timeout: 30000 });
+  const p = Number(String(r.stdout || '').trim());
+  if (r.status !== 0 || !(p > 0)) throw new Error('paddle-miniflare: no free port from tools/gates.js --free-ports=1: ' + String((r.stdout || '') + (r.stderr || '')).trim().slice(0, 200));
+  return p;
 }
 
 /* ---------- the Worker ---------- */
@@ -155,7 +152,7 @@ export async function startPayWorker(opts = {}) {
     return handler(req);
   };
   const logs = [];
-  const port = Number(opts.port || process.env.WEB_PORT) || await freePort();
+  const port = Number(opts.port || process.env.WEB_PORT) || freePort();
   const options = (over) => ({
     host: '127.0.0.1', port, cf: false,
     handleStructuredLogs: (l) => logs.push(String((l && l.message) || '')),

@@ -15,8 +15,12 @@
  *      503 naming it, and / is still the strict page;
  *   d. /csp-report: a legacy report and a Reporting API batch each log `csp_report <directive> <origin>` and
  *      nothing of the blocked path or query or the page's own address; more than ten reports log ten lines;
- *      past 8 KB is a 413 whether the length is declared or streamed, and is never parsed;
- *   e. across the whole run: no subrequest, nothing refused, no socket beyond loopback, and every line workerd
+ *      past 8 KB is a 413 that logs nothing, whether the length is declared or streamed. The Worker stops
+ *      reading there: a declared length past 8 KB is answered while its body is still being sent, and so is a
+ *      body streamed past 8 KB with no length (each body holds its end back, so an answer that waited for the
+ *      whole body comes only after it);
+ *   e. across the whole run: no subrequest, nothing refused, no socket beyond loopback (and a staged socket to
+ *      another address is seen), workerd's port inside EMU_PORT_RANGE when one is set, and every line workerd
  *      logged is a csp_report line.
  *
  *   node test/paddle-workerd.test.js              (WEB_PORT is workerd's port)
@@ -28,6 +32,7 @@
 'use strict';
 const fs = require('fs');
 const os = require('os');
+const net = require('net');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -66,6 +71,8 @@ const MUTANTS = [
   ['every request logged', 'worker-paddle.js', '    let res;', "    let res; console.log('pay_req ' + request.url);", 'is a csp_report line'],
   ['/health asking another host', 'worker-paddle.js', '  const bad = unbuilt(env);', "  const bad = unbuilt(env); await fetch('https://example.com/ping').catch(() => null);", 'none of them made a subrequest'],
   ['more than ten lines a body', 'paddle-core.js', 'found.slice(0, 10)', 'found.slice(0, 12)', 'twelve reports log ten lines'],
+  ['the declared length not looked at', 'worker-paddle.js', "  if (Number.isFinite(declared) && declared > CSP_REPORT_MAX) return text('Too large', 413);\n", '', 'declaring 100 KB is 413 while its body is still being sent'],
+  ['a streamed body read to its end', 'worker-paddle.js', '    if (n > max) { try { await reader.cancel(); } catch (e) { /* already closed */ } return null; }\n', '', 'streamed past 8 KB with no length is 413 while its body is still being sent'],
   ['the page words changed', 'pay-page.js', 'Pro adds a few extras.', 'Pro adds a few extras!', 'GET / is 200 html, this tree\'s PRODUCT_HTML byte for byte'],
   ['wrangler.toml back on the Stripe worker.js', 'wrangler.toml', 'main = "worker-paddle.js"', 'main = "worker.js"', 'the run finished'],
 ];
@@ -188,6 +195,30 @@ function headerFaults(h, policy) {
     const exact = JSON.stringify({ 'csp-report': { 'effective-directive': 'font-src', 'blocked-uri': 'https://fonts.example/a.woff2' } });
     r = await post(w, 'a report padded to 8192 bytes', 'application/csp-report', exact.slice(0, -1) + ',"pad":"' + 'y'.repeat(8192 - exact.length - 9) + '"}');
     ok('a report of exactly 8192 bytes is still read (204, one line)', r.status === 204 && JSON.stringify(r.logs) === '["csp_report font-src https://fonts.example"]', { status: r.status, logs: r.logs });
+    /* Where reading stops. Each body sends its first part and holds the rest back for HOLD ms; `open` says the
+       answer came while it was still held. A Worker that read the whole body before refusing it (the 413 above
+       would still come, from the parser's own cap) answers only once the rest is let go. */
+    const HOLD = 5000;
+    const held = (first, rest) => {
+      const b = { ended: false };
+      let ctl = null, timer = null;
+      b.release = () => { if (b.ended) return; b.ended = true; clearTimeout(timer); try { if (rest) ctl.enqueue(rest); ctl.close(); } catch (e) { /* the runtime let go of it */ } };
+      b.stream = new ReadableStream({ start(c) { ctl = c; c.enqueue(first); timer = setTimeout(b.release, HOLD); } });
+      return b;
+    };
+    const te = new TextEncoder();
+    const lead = '{"csp-report":{"effective-directive":"img-src","blocked-uri":"https://big.example/","pad":"';
+    const heldPost = async (label, b, headers) => {
+      const t0 = Date.now();
+      const res = await post(w, label, 'application/csp-report', b.stream, { duplex: 'half', headers: Object.assign({ 'content-type': 'application/csp-report' }, headers || {}) });
+      res.open = !b.ended; res.ms = Date.now() - t0;
+      b.release();
+      return res;
+    };
+    r = await heldPost('100 KB declared, 1 KB sent, the rest held', held(te.encode(lead + 'z'.repeat(1024 - lead.length)), te.encode('z'.repeat(102400 - 1024 - 3) + '"}}')), { 'content-length': '102400' });
+    ok('a report declaring 100 KB is 413 while its body is still being sent (1 KB of it), and logs nothing', r.status === 413 && r.open && r.logs.length === 0, { status: r.status, open: r.open, ms: r.ms, logs: r.logs });
+    r = await heldPost('16 KB streamed with no length, the end held', held(te.encode(lead + 'z'.repeat(16384 - lead.length)), te.encode('"}}')));
+    ok('a report streamed past 8 KB with no length is 413 while its body is still being sent, and logs nothing', r.status === 413 && r.open && r.logs.length === 0, { status: r.status, open: r.open, ms: r.ms, logs: r.logs });
 
     console.log('\nb (continued). the header table on all ' + all.length + ' answers');
     const faults = all.map((a) => [a.label + ' (' + a.status + ')', headerFaults(a.headers, policy)]).filter((x) => x[1].length);
@@ -198,6 +229,20 @@ function headerFaults(h, policy) {
     ok('no answer made a subrequest', all.every((a) => a.subrequests.length === 0), all.filter((a) => a.subrequests.length).map((a) => a.label));
     ok('nothing was refused by the outbound guard', instances.every((i) => i.refused.length === 0), instances.map((i) => i.refused));
     ok('no socket beyond loopback was tried', sockets.length === 0, sockets);
+    /* Its companion: a socket to another address (TEST-NET-1, never routed) is stopped and seen. The guard covers
+       this process's sockets; workerd's own go through the outbound map, judged above. */
+    const staged = await new Promise((res) => {
+      const s = net.connect(9, '192.0.2.1');
+      const done = (how) => { clearTimeout(t); s.destroy(); res(how); };
+      const t = setTimeout(() => done('no answer'), 3000);
+      s.once('error', (e) => done(e.code || e.message));
+      s.once('connect', () => done('connected'));
+    });
+    const seen = sockets.indexOf('192.0.2.1');
+    ok('companion: a socket staged to 192.0.2.1 is refused and seen by the guard', seen !== -1 && staged === 'ECONNREFUSED', { staged, sockets });
+    if (seen !== -1) sockets.splice(seen, 1);
+    const band = /^(\d+)-(\d+)$/.exec(process.env.EMU_PORT_RANGE || '');
+    ok('workerd\'s port (' + port + ') is ' + (band ? 'inside EMU_PORT_RANGE ' + band[0] : 'WEB_PORT or one tools/gates.js picked (no EMU_PORT_RANGE set)'), !band || (port >= Number(band[1]) && port <= Number(band[2])), port);
     const lines = instances.flatMap((i) => i.logs);
     ok('every line workerd logged (' + lines.length + ') is a csp_report line', lines.length > 0 && lines.every((l) => /^csp_report [a-z-]+ [a-z0-9.:/-]+$/.test(l)), lines.filter((l) => !/^csp_report /.test(l)).slice(0, 4));
   } catch (e) { ok('the run finished', false, (e && e.stack) || String(e)); } finally { await stop(); }
