@@ -53,7 +53,11 @@
  * --self-test then runs each of MUTANTS (below): one guard out of the store the browser is served, only its
  * sections, and the rows written for it must go red.
  *
- *   node test/next-account-cache-emulator.test.js [--self-test]
+ *   node test/next-account-cache-emulator.test.js [--self-test [--part=k/n]]
+ *
+ * --part=k/n runs every n-th mutant from the k-th, so a CI shard need not carry all of them (one pass took 36
+ * minutes and its 45-minute shard was cancelled). Part 1 also runs the plain suite first; the others leave it to
+ * next-account-cache-emu, which is that run.
  *
  * Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT, WS_PORT.
  */
@@ -197,13 +201,19 @@ if (!process.env.NEXT_ACCOUNT_INNER) {
   try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
   return { code: r.error ? 1 : (r.status || 0), out: (r.stdout || '') + (r.stderr || '') };
   };
-  let code = runOnce({}, false).code;
+  const part = /^--part=(\d+)\/(\d+)$/.exec(process.argv.find((a) => a.startsWith('--part=')) || '');
+  const [k, n] = part ? [+part[1], +part[2]] : [1, 1];
+  if (part && !(n >= 1 && k >= 1 && k <= n)) { console.log('--part=k/n needs 1 <= k <= n'); process.exitCode = 1; return; }
+  let code = k === 1 ? runOnce({}, false).code : 0;
   if (process.argv.includes('--self-test')) {
     console.log('\nmutants: one guard out of the served store each; the rows written for it must go red\n');
     let bad = 0;
     const pick = (process.env.NEXT_ACCOUNT_MUTANTS || '').split(',').filter(Boolean);   // a few by id, while working on them
-    for (const m of MUTANTS) {
+    let ran = 0;
+    for (const [i, m] of MUTANTS.entries()) {
       if (pick.length && !pick.includes(m.id)) continue;
+      if (i % n !== k - 1) continue;
+      ran++;
       if (!mutantStore(m.id)) { bad++; console.log('  FAIL ' + m.id + ' no longer applies to this store-firebase.js: it would prove nothing'); continue; }
       const r = runOnce({ NEXT_ACCOUNT_MUTANT: m.id, NEXT_ACCOUNT_SECTIONS: m.sections.join(',') }, true);
       const served = r.out.indexOf('ok   (' + m.id + ' is what the browser is served)') >= 0;
@@ -215,7 +225,8 @@ if (!process.env.NEXT_ACCOUNT_INNER) {
         console.log(r.out.split('\n').filter((l) => /^\s+(ok|FAIL) /.test(l)).map((l) => '     |' + l).join('\n'));
       }
     }
-    console.log('\nNEXT-ACCOUNT-CACHE MUTANTS: ' + (bad ? bad + ' FAIL' : 'PASS (' + MUTANTS.length + ' red)'));
+    if (!ran) { bad++; console.log('  FAIL no mutant ran: a pass that tries none proves nothing'); }
+    console.log('\nNEXT-ACCOUNT-CACHE MUTANTS' + (part ? ' part ' + k + '/' + n : '') + ': ' + (bad ? bad + ' FAIL' : 'PASS (' + ran + ' red)'));
     if (bad) code = 1;
   }
   process.exitCode = code;
