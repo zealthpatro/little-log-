@@ -314,9 +314,6 @@
     + '.ll-invite input,.ll-invite select{border:1px solid #E0D7C7;border-radius:10px;padding:11px 12px;font-size:15px;font-family:inherit;background:#fff;}'
     + '.ll-modal-btn{border:none;border-radius:12px;padding:13px;font-size:15px;font-weight:700;background:#C97FA0;color:#fff;cursor:pointer;font-family:inherit;}'
     + '.ll-modal-btn:disabled{opacity:.6;}.ll-ghost{background:#FBF7EF;color:#6E635B;margin-top:18px;width:100%;}'
-    + '.ll-adopt-b{margin:0 0 14px;color:var(--ink,#2C2521);font-size:15px;line-height:1.45;}'
-    + '.ll-adopt-s{margin:0 0 16px;color:var(--ink-soft,#6E635B);font-size:13px;line-height:1.4;}'
-    + '.ll-adopt-btn{width:100%;display:block;}.ll-adopt-btn.ll-ghost{margin-top:10px;}'
     + '.ll-check{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#6E635B;line-height:1.35;cursor:pointer;}'
     + '.ll-check input{margin-top:2px;flex:0 0 auto;width:16px;height:16px;}'
     + '.ll-linkrow{display:flex;gap:8px;}'
@@ -2064,10 +2061,10 @@
   }
   function askAboutRecord(user, hid, o) {
     try { localStorage.setItem(ASKED + user.uid, String(Date.now())); } catch (e) {}
-    modal('Saved on this phone', '<p class="ll-adopt-b">' + esc(offerLine(o.counts)) + '</p>'
-      + '<p class="ll-adopt-s">' + (oneThing(o.counts) ? 'Only add it if it is yours. If not, we leave it where it is.' : 'Only add them if they are yours. If not, we leave them where they are.') + '</p>'
-      + '<button id="llAdoptYes" class="ll-modal-btn ll-adopt-btn">Add to my Cubby</button>'
-      + '<button id="llAdoptNo" class="ll-modal-btn ll-ghost ll-adopt-btn">Not mine</button>', { locked: true });
+    modal('Saved on this phone', '<p class="ll-auth-msg" style="margin:0 0 14px;color:var(--ink,#2C2521);font-size:15px;line-height:1.45">' + esc(offerLine(o.counts)) + '</p>'
+      + '<p class="ll-auth-msg" style="margin:0 0 16px">' + (oneThing(o.counts) ? 'Only add it if it is yours. If not, we leave it where it is.' : 'Only add them if they are yours. If not, we leave them where they are.') + '</p>'
+      + '<button id="llAdoptYes" class="ll-modal-btn" style="width:100%;display:block">Add to my Cubby</button>'
+      + '<button id="llAdoptNo" class="ll-modal-btn ll-ghost" style="margin-top:10px;display:block">Not mine</button>', { locked: true });
     document.getElementById('llAdoptNo').onclick = function () {
       // Remembered for her account only; if this cannot be written she is asked again, never given anything.
       var d = readDeclined(user.uid);
