@@ -16,8 +16,11 @@
  * - Every commit that writes billingSubs while the household exists also writes households/{hid}.pro under the
  *   updateTime the Worker read, with pro.updatedAt moved on, so the document always changes and two writes that
  *   read the same household always conflict. A household is never created: no household write without that read.
- * - A conflict (FAILED_PRECONDITION, ABORTED, NOT_FOUND) is read again and decided again, 4 tries; a Firestore
- *   error or a fifth conflict throws StoreError, and the webhook answers 503 so Paddle delivers it again.
+ * - A conflict (FAILED_PRECONDITION, ABORTED, NOT_FOUND, ALREADY_EXISTS) is read again and decided again, 4 tries;
+ *   a Firestore error throws StoreError, and it or a fifth conflict answers 503 so Paddle delivers it again.
+ * - A checkout whose payer is no longer an owner binds nothing. While its subscription is still in its trial
+ *   (nothing charged) it is cancelled at once, through a billingSubs record that is never projected
+ *   (householdGone) and spends no trial (no keys); no act ever reads or writes the household for it.
  * - Alarms ride the commit there is; with no other write, one alarm-only commit (an atomic count, no
  *   precondition by design). An alarm names a Paddle id (sub_, txn_, adj_), never a person.
  *
@@ -157,6 +160,14 @@ async function readHousehold(ctx, hid) {
     pro: f.pro && typeof f.pro === 'object' ? plain(f.pro) : null };
 }
 const stateOf = (h, pin) => householdState(h ? h.doc : null, pin);
+/* The household a stored record's writes go under: { h, state, read }. h is null (nothing written there) when the
+   household is gone; a refused checkout's record never reads one at all (state 'refused'). */
+async function householdFor(ctx, doc) {
+  if (doc.refused) return { h: null, state: 'refused', read: null };
+  const read = await readHousehold(ctx, doc.hid);
+  const state = stateOf(read, doc.hidCreateTime);
+  return { h: state === 'gone' ? null : read, state, read };
+}
 /* The checkout record as the Worker wrote it, every field of the right type, or null. */
 export function checkRecord(r) {
   if (!r || typeof r !== 'object') return null;
@@ -232,9 +243,11 @@ async function save(ctx, subId, doc, pre, h, extra, alarms) {
 function withFacts(ctx, stored, facts, alarms, subId) {
   const dOk = discountOk(facts.discountId, ctx.config.discountIds);
   if (stored.discountOk === true && !dOk) alarms.push(['discount', subId]);
+  const pOk = priceOk(facts.priceIds, ctx.config.priceIds);
+  if (stored.priceOk === true && !pOk) alarms.push(['price_mismatch', subId]);
   return Object.assign(plain(stored), {
     status: facts.status, live: facts.status !== 'canceled', version: facts.version, fingerprint: facts.fingerprint,
-    until: facts.until, ending: facts.ending, priceOk: priceOk(facts.priceIds, ctx.config.priceIds), discountOk: dOk,
+    until: facts.until, ending: facts.ending, priceOk: pOk, discountOk: dOk,
     paidOnce: nextPaidOnce(stored.paidOnce, facts.status),
   });
 }
@@ -302,11 +315,13 @@ export async function bind(ctx, txn, subId, payload) {
     if (rec.boundSub && rec.boundSub !== subId) return alarmOnly(ctx, 'rebind', txn, 'rebind');
     const h = await readHousehold(ctx, rec.hid);
     const state = stateOf(h, rec.hidCreateTime);
+    /* Every write to the record is made under the updateTime it was read with. */
+    const atRead = { updateTime: c.updateTime };
+    /* The owner check runs on a household that is still there: an unknown one (flagged, members in a shape the app
+       never writes) has no owner to find and is refused too. A gone or emptied one binds, so it is cancelled. */
     if ((state === 'live' || state === 'unknown') && !ownerOk(h.doc.members, rec.uid)) {
-      const refused = { update: { name: nameOf(ctx, 'billingCheckouts/' + txn), fields: encFields({ refused: 'owner', refusedAt: ctx.now() }) },
-        updateMask: { fieldPaths: ['refused', 'refusedAt', 'pendingAt'] }, currentDocument: { updateTime: c.updateTime } };
-      const r = await commit(ctx, [refused].concat(alarmWrites(ctx, [['owner_lost', txn]].concat(ctx.alarms))));
-      if (r.ok) { ctx.alarms.length = 0; return { outcome: 'refused_owner' }; }
+      const r = await refuse(ctx, txn, subId, rec, payload, atRead);
+      if (r) return r;
       continue;
     }
     if (!fetched) fetched = await fetchNewest(ctx, subId, payload);
@@ -324,20 +339,40 @@ export async function bind(ctx, txn, subId, payload) {
     if (checks.cancel) doc.cancelIntent = intentOf(checks.cancel.reason, now);
     else if (state === 'gone' || state === 'flagged_empty') doc.cancelIntent = intentOf('deletion', now);
     const alarms = checks.alarms.map((a) => [a, subId]);
-    if (state === 'unknown') alarms.push(['household_unknown', subId]);
     const bound = { update: { name: nameOf(ctx, 'billingCheckouts/' + txn), fields: encFields({ boundSub: subId, boundAt: now }) },
-      updateMask: { fieldPaths: ['boundSub', 'boundAt', 'pendingAt'] }, currentDocument: { updateTime: c.updateTime } };
+      updateMask: { fieldPaths: ['boundSub', 'boundAt', 'pendingAt'] }, currentDocument: atRead };
     const r = await save(ctx, subId, doc, { exists: false }, state === 'gone' ? null : h, [bound], alarms);
     if (r.ok) {
       if (doc.cancelIntent) return finishCancel(ctx, subId, 'bound');
       return { outcome: 'bound' };
     }
-    if (r.status === 'ALREADY_EXISTS') {
-      const s = await readSub(ctx, subId);
-      if (s) return s.fields.txn === txn ? apply(ctx, subId, payload, s) : alarmOnly(ctx, 'rebind', subId, 'rebind');
-    }
+    /* A lost race, ALREADY_EXISTS included: the next try reads billingSubs first and goes to apply or rebind. */
   }
   return { outcome: 'busy' };
+}
+
+/* The refusal, in one commit under the record's updateTime: the record marked refused (pendingAt deleted, so the
+   sweep never picks it), an alarm, and while the signed subscription is trialing a billingSubs record holding an
+   immediate cancel. Then the cancel. null when the commit lost a race (the caller reads again). */
+async function refuse(ctx, txn, subId, rec, payload, atRead) {
+  const now = ctx.now();
+  const writes = [{ update: { name: nameOf(ctx, 'billingCheckouts/' + txn), fields: encFields({ refused: 'owner', refusedAt: now }) },
+    updateMask: { fieldPaths: ['refused', 'refusedAt', 'pendingAt'] }, currentDocument: atRead }];
+  const f = await factsOf(payload);
+  const trialing = f.status === 'trialing';
+  if (trialing) {
+    const doc = {
+      hid: rec.hid, hidCreateTime: rec.hidCreateTime, txn, payerUid: rec.uid, plan: rec.plan, portalCustomer: null,
+      keys: [], trialOk: false, priceOk: priceOk(f.priceIds, ctx.config.priceIds), discountOk: discountOk(f.discountId, ctx.config.discountIds),
+      paidOnce: false, householdGone: true, refundEnded: false, refused: 'owner', status: f.status, live: true, version: f.version,
+      fingerprint: f.fingerprint, until: f.until, ending: f.ending, cancelIntent: intentOf('ineligible_trial', now), boundAt: now, updatedAt: now,
+    };
+    writes.unshift({ update: { name: nameOf(ctx, 'billingSubs/' + subId), fields: encFields(doc) }, currentDocument: { exists: false } });
+  }
+  const r = await commit(ctx, writes.concat(alarmWrites(ctx, [['owner_lost', txn]].concat(ctx.alarms))));
+  if (!r.ok) return null;
+  ctx.alarms.length = 0;
+  return trialing ? finishCancel(ctx, subId, 'refused_owner') : { outcome: 'refused_owner' };
 }
 
 /* A later change to a bound subscription. */
@@ -352,13 +387,16 @@ export async function apply(ctx, subId, payload, stored) {
     if (applyVerdict(cur.fields, facts) === 'skip') return pending ? finishCancel(ctx, subId, 'same') : { outcome: 'same' };
     const alarms = [];
     const doc = withFacts(ctx, cur.fields, facts, alarms, subId);
-    const h = await readHousehold(ctx, doc.hid);
-    const state = stateOf(h, doc.hidCreateTime);
+    const { h, state } = await householdFor(ctx, doc);
     if (state === 'gone') { doc.householdGone = true; if (!doc.cancelIntent) doc.cancelIntent = intentOf('deletion', ctx.now()); }
     else if (state === 'flagged_empty') { if (!doc.cancelIntent) doc.cancelIntent = intentOf('deletion', ctx.now()); }
     else if (state === 'unknown') alarms.push(['household_unknown', subId]);
+    /* A full refund ended Pro, and its cancel was left alone because one was already scheduled: once nothing is
+       scheduled any more (the schedule undone at Paddle), the refund's cancel is due again. */
+    const sc = fetched.scheduled_change;
+    if (doc.refundEnded === true && doc.status !== 'canceled' && !(sc && sc.action === 'cancel') && !doc.cancelIntent) doc.cancelIntent = intentOf('refund', ctx.now());
     doc.updatedAt = ctx.now();
-    const r = await save(ctx, subId, doc, { updateTime: cur.updateTime }, state === 'gone' ? null : h, null, alarms);
+    const r = await save(ctx, subId, doc, { updateTime: cur.updateTime }, h, null, alarms);
     if (r.ok) return doc.cancelIntent ? finishCancel(ctx, subId, 'applied') : { outcome: 'applied' };
   }
   return { outcome: 'busy' };
@@ -370,12 +408,12 @@ export async function adjusted(ctx, adj) {
   const subId = adj.subscription_id;
   if (!subId) return { outcome: 'ignored' };
   const v = versionOf(adj.updated_at || adj.created_at) || 0;
+  const act = adjustmentAction(adj, POLICY);
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const s = await readSub(ctx, subId);
-    if (!s) return { outcome: 'ignored' };
+    if (!s) return unboundAdjustment(ctx, adj, act);
     const seenAt = s.fields.adjSeen ? s.fields.adjSeen[adj.id] : undefined;
     if (Number.isFinite(seenAt) && seenAt >= v) return s.fields.cancelIntent ? finishCancel(ctx, subId, 'same') : { outcome: 'same' };
-    const act = adjustmentAction(adj, POLICY);
     if (!act.kind) return { outcome: 'ignored' };   // a refund awaiting approval, a credit: its update acts later
     const doc = plain(s.fields);
     const seen = Object.entries(Object.assign(plain(s.fields.adjSeen || {}), { [adj.id]: v }))
@@ -387,15 +425,23 @@ export async function adjusted(ctx, adj) {
       doc.cancelIntent = intentOf('refund', ctx.now());
     }
     const alarms = [[act.alarm, adj.id]];
-    const h = await readHousehold(ctx, doc.hid);
-    const state = stateOf(h, doc.hidCreateTime);
+    const { h, state } = await householdFor(ctx, doc);
     if (state === 'gone') doc.householdGone = true;
     else if (state === 'unknown') alarms.push(['household_unknown', subId]);
     doc.updatedAt = ctx.now();
-    const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, state === 'gone' ? null : h, null, alarms);
+    const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, h, null, alarms);
     if (r.ok) return doc.cancelIntent ? finishCancel(ctx, subId, 'adjustment') : { outcome: 'adjustment' };
   }
   return { outcome: 'busy' };
+}
+/* An adjustment for a subscription not bound yet. An approved full refund of a checkout this Worker recorded and
+   has not settled is answered 503 (unbound_refund), so Paddle delivers it again once the bind has landed; any
+   other is not this Worker's to act on. */
+async function unboundAdjustment(ctx, adj, act) {
+  if (!act.endsPro || !IDS.txn.test(String(adj.transaction_id || ''))) return { outcome: 'ignored' };
+  const c = await read(ctx, 'billingCheckouts/' + adj.transaction_id);
+  const rec = c ? checkRecord(c.fields) : null;
+  return rec && !rec.refused && !rec.boundSub ? { outcome: 'unbound_refund' } : { outcome: 'ignored' };
 }
 
 async function finishCancel(ctx, subId, outcome) {
@@ -406,39 +452,31 @@ async function finishCancel(ctx, subId, outcome) {
 }
 
 /* The one cancel. 'none' (no intent), 'cleared' (nothing to cancel any more), 'cancelled', 'pending' (not landed:
-   the webhook answers 503 and Paddle delivers again), 'busy'. Never twice inside a minute. */
+   the webhook answers 503 and Paddle delivers again), 'busy'. A delivery that follows one which tried within the
+   minute does not try again (deliveries that overlap can each try once; the preconditions keep the record right). */
 export async function cancelIfDue(ctx, subId) {
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const s = await readSub(ctx, subId);
     if (!s || !s.fields.cancelIntent) return 'none';
     const stored = s.fields, intent = stored.cancelIntent;
     if (Number.isFinite(intent.lastTryAt) && ctx.now() - intent.lastTryAt < RETRY_GUARD_MS) return 'pending';
-    let h;
-    try { h = await readHousehold(ctx, stored.hid); } catch (e) { if (e instanceof StoreError) return 'pending'; throw e; }
-    const state = stateOf(h, stored.hidCreateTime);
-    const hh = state === 'gone' ? null : h;
-    const failed = async () => {
-      const doc = plain(stored);
-      const tries = (Number(intent.tries) || 0) + 1;
-      doc.cancelIntent = Object.assign(plain(intent), { tries, lastTryAt: ctx.now() });
-      if (state === 'gone') doc.householdGone = true;
-      doc.updatedAt = ctx.now();
-      await save(ctx, subId, doc, { updateTime: s.updateTime }, hh, null, tries >= CANCEL_FAIL_AT ? [['cancel_fail', subId]] : []);
-      return 'pending';
-    };
+    let hold;
+    try { hold = await householdFor(ctx, stored); } catch (e) { if (e instanceof StoreError) return 'pending'; throw e; }
+    const { h: hh, state, read: h } = hold;
     const got = await ctx.paddle.getSub(subId);
-    if (!got.ok || !got.data || got.data.id !== subId) return failed();
+    if (got.paused) return 'pending';   // nothing was sent: not a try
+    if (!got.ok || !got.data || got.data.id !== subId) return recordTry(ctx, subId, s, hold);
     const fresh = got.data;
     const sc = fresh.scheduled_change;
     const d = cancelDue({
       bound: true, status: subFacts(fresh).status, cancelScheduled: !!(sc && sc.action === 'cancel'), trialOk: stored.trialOk,
-      household: state, intent: null, payerIsMember: isMember(h ? h.doc.members : undefined, stored.payerUid),
+      household: state === 'refused' ? 'unknown' : state, intent: null, payerIsMember: isMember(h ? h.doc.members : undefined, stored.payerUid),
       ineligibleTrialIntent: intent.reason === 'ineligible_trial', refundIntent: intent.reason === 'refund', refundStillFull: stored.refundEnded === true,
     }, POLICY);
     let latest = fresh, how = 'cleared';
     if (d.cancel) {
       const c = await ctx.paddle.cancelSub(subId, d.cancel.when);
-      if (!c.ok || !c.data || c.data.id !== subId) return failed();
+      if (!c.ok || !c.data || c.data.id !== subId) return recordTry(ctx, subId, s, hold);
       latest = c.data; how = 'cancelled';
     }
     const alarms = [];
@@ -450,6 +488,26 @@ export async function cancelIfDue(ctx, subId) {
     doc.updatedAt = ctx.now();
     const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, hh, null, alarms);
     if (r.ok) return how;
+  }
+  return 'busy';
+}
+/* A cancel that did not land: tries + 1 and lastTryAt on the record as it is now, read again when the write loses
+   a race, and cancel_fail at the third. Paddle is never asked again here. 'pending'; 'none' when the intent is
+   gone by then (another delivery finished it); 'busy' after the fourth lost race. */
+async function recordTry(ctx, subId, s, hold) {
+  for (let attempt = 0; attempt < TRIES; attempt++) {
+    if (attempt > 0) {
+      s = await readSub(ctx, subId);
+      if (!s || !s.fields.cancelIntent) return 'none';
+      hold = await householdFor(ctx, s.fields);
+    }
+    const doc = plain(s.fields);
+    const tries = (Number(doc.cancelIntent.tries) || 0) + 1;
+    doc.cancelIntent = Object.assign(plain(doc.cancelIntent), { tries, lastTryAt: ctx.now() });
+    if (hold.state === 'gone') doc.householdGone = true;
+    doc.updatedAt = ctx.now();
+    const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, hold.h, null, tries >= CANCEL_FAIL_AT ? [['cancel_fail', subId]] : []);
+    if (r.ok) return 'pending';
   }
   return 'busy';
 }

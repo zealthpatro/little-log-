@@ -114,7 +114,9 @@ const WEBHOOK_MAX = 65536;
 const FRESH_BACK_MS = 72 * 3600000, FRESH_AHEAD_MS = 5 * 60000;
 export const HANDLED = Object.freeze(['subscription.created', 'subscription.updated', 'subscription.activated', 'subscription.trialing',
   'subscription.past_due', 'subscription.paused', 'subscription.resumed', 'subscription.canceled', 'adjustment.created', 'adjustment.updated']);
-const BUSY = new Set(['busy', 'cancel_pending']);
+/* Answered 503, so Paddle delivers again: a lost store race or a Firestore error, a cancel that has not landed, a
+   full refund that came before its subscription's bind. */
+const BUSY = new Set(['busy', 'cancel_pending', 'unbound_refund']);
 const hookSays = (type, outcome, id) => console.log('paddle_webhook ' + type + ' ' + outcome + (id ? ' ' + id : ''));
 const hookAnswer = (status, body, type, outcome, id) => { hookSays(type, outcome, id); return text(body, status); };
 

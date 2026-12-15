@@ -7,14 +7,15 @@
  *   const s = fake.put(fake.sub({ status: 'trialing', customer, price, txn }));   // Paddle's copy
  *   fake.change(s.id, { status: 'active' });          // Paddle moves on (updated_at moves forward)
  *   fake.failNext('POST', /\/cancel$/, { status: 500 });
+ *   fake.failNext('GET', /^\/subscriptions\//, { data: other });   // answered 200 with another entity
  *   const { body } = fake.event('subscription.created', fake.created(s.id));
  *   const header = fake.sign(secret, ts, body);       // Paddle-Signature: ts=..;h1=..
  *   fake.calls        // every request: { method, path, status }
  *   fake.unexpected   // anything but the two calls below: each one fails the run
  *
  * It serves exactly two calls: GET /subscriptions/{id} and POST /subscriptions/{id}/cancel. Another bearer is a
- * 401. A cancel must say effective_from immediately (canceled now) or next_billing_period (a scheduled change at
- * the period's end). Every change moves updated_at on by at least a microsecond (RFC 3339, six digits). Answers
+ * 401. A cancel must be sent as JSON (else 415) and say effective_from immediately (canceled now, no billing period
+ * left) or next_billing_period (a scheduled change at the period's end). Every change moves updated_at on by at least a microsecond (RFC 3339, six digits). Answers
  * are { data, meta: { request_id } }; errors { error: { type, code, detail }, meta }; a 429 carries Retry-After.
  *
  * Every entity carries management links and custom_data holding run-time sentinels, and an event can carry an
@@ -98,7 +99,7 @@ function createPaddleFake(opts = {}) {
     const h1 = crypto.createHmac('sha256', secret).update(String(ts) + ':').update(Buffer.isBuffer(body) ? body : Buffer.from(String(body))).digest('hex');
     return 'ts=' + ts + (extraH1 ? ';h1=' + extraH1 : '') + ';h1=' + h1;
   }
-  function failNext(method, pathRe, o = {}) { fails.push({ method, re: pathRe, status: o.status || 500, code: o.code || 'internal_error', retryAfter: o.retryAfter, times: o.times || 1 }); }
+  function failNext(method, pathRe, o = {}) { fails.push({ method, re: pathRe, status: o.status || (o.data ? 200 : 500), code: o.code || 'internal_error', retryAfter: o.retryAfter, times: o.times || 1, data: o.data }); }
   const meta = () => ({ request_id: 'req-' + (++req) });
   const error = (status, type, code, headers) => json(status, { error: { type, code, detail: code }, meta: meta() }, headers);
 
@@ -112,6 +113,7 @@ function createPaddleFake(opts = {}) {
     if (fi >= 0) {
       const f = fails[fi];
       if (--f.times <= 0) fails.splice(fi, 1);
+      if (f.data) return answer(json(f.status, { data: clone(f.data), meta: meta() }));
       return answer(error(f.status, f.status === 429 ? 'request_error' : 'api_error', f.code, f.retryAfter !== undefined ? { 'retry-after': String(f.retryAfter) } : null));
     }
     let m = /^\/subscriptions\/(sub_[a-z\d]{26})$/.exec(u.pathname);
@@ -123,12 +125,13 @@ function createPaddleFake(opts = {}) {
     if (r.method === 'POST' && m) {
       const s = subs.get(m[1]);
       if (!s) return answer(error(404, 'request_error', 'entity_not_found'));
+      if (!/^application\/json\b/i.test(String(r.headers.get('content-type') || ''))) return answer(error(415, 'request_error', 'unsupported_media_type'));
       let b = null;
       try { b = JSON.parse(await r.text()); } catch (e) { b = null; }
       const when = b && b.effective_from;
       if (when !== 'immediately' && when !== 'next_billing_period') return answer(error(400, 'request_error', 'invalid_field'));
       if (s.status === 'canceled') return answer(error(400, 'request_error', 'subscription_update_when_canceled'));
-      if (when === 'immediately') Object.assign(s, { status: 'canceled', canceled_at: stamp(), scheduled_change: null, next_billed_at: null });
+      if (when === 'immediately') Object.assign(s, { status: 'canceled', canceled_at: stamp(), scheduled_change: null, next_billed_at: null, current_billing_period: null });
       else s.scheduled_change = { action: 'cancel', effective_at: s.current_billing_period ? s.current_billing_period.ends_at : stamp(), resume_at: null };
       s.updated_at = stamp();
       return answer(json(200, { data: clone(s), meta: meta() }));
