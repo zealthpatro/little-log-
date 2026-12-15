@@ -113,9 +113,11 @@ const TREE = [
      runner alone, after which its serve.js must be gone, each staged against a real runner in a temp tree
      (--self-test-tree-server). */
   { name: 'tree-server',     cmd: ['node', 'tools/gates.js', '--self-test-tree-server'] },
-  /* Every local server a gate starts closes through tools/close_server.js: close() + closeAllConnections(),
-     bounded. On Node 24 and older (CI runs 22) a plain close() waits for Chrome's spare socket, 105-190 s a
-     server, and held CI's tree 8/8 shard silent to its 45-minute limit on PR #90. Real sockets, both rules. */
+  /* tools/close_server.js is for any local server Chrome talks to: close() + closeAllConnections(), bounded,
+     one line when the bound is hit. On Node 24 and older (CI runs 22) a plain close() waits for Chrome's spare
+     socket, 105-190 s a server, and held CI's tree 8/8 shard silent to its 45-minute limit on PR #90. Today it
+     closes the servers of chaos, inapp-pro, usage-tracker, admin-ui, home-same, ios-signin, native-signin-link
+     and tools/web_shots.js; other servers still close their own, and nothing checks adoption. Real sockets. */
   { name: 'close-server',    cmd: ['node', 'tools/close_server.js', '--self-test'] },
   { name: 'preg-tick-race', cmd: ['node', 'test/preg-tick-race.test.js', 'url'] },
   { name: 'two-caregivers', cmd: ['node', 'test/two-caregiver-journey.test.js', 'url'] },

@@ -17,8 +17,10 @@
  *
  * So: close(), then closeAllConnections() where the server has it (http and https; a bare net.Server has
  * none, and the port probes that use one hold no sockets), and a bound (10 s unless boundMs says otherwise)
- * past which it resolves anyway and says so. It never rejects: a server already closed, or one that never
- * listened, resolves at once with error 'ERR_SERVER_NOT_RUNNING'.
+ * past which it resolves anyway and says so, in its result and in one line on stderr naming the address and
+ * the connections still open (no caller reads the result, and a held server costs every run the bound). It
+ * never rejects: a server already closed, or one that never listened, resolves at once with error
+ * 'ERR_SERVER_NOT_RUNNING'.
  */
 'use strict';
 const BOUND_MS = 10000;
@@ -26,6 +28,8 @@ const BOUND_MS = 10000;
 function closeServer(server, opts) {
   const boundMs = (opts && opts.boundMs) || BOUND_MS;
   const wasListening = Boolean(server.listening);
+  const a = server.address();
+  const where = a && typeof a === 'object' ? a.address + ':' + a.port : String(a);
   const t0 = Date.now();
   return new Promise((resolve) => {
     let settled = false;
@@ -35,7 +39,11 @@ function closeServer(server, opts) {
       clearTimeout(timer);
       resolve({ ms: Date.now() - t0, boundHit, wasListening, error: err ? err.code || String(err.message || err) : null });
     };
-    const timer = setTimeout(() => end(true), boundMs);
+    const atBound = () => server.getConnections((e, n) => {
+      if (!settled) console.warn('closeServer: ' + where + ' was still closing after ' + boundMs + ' ms with ' + n + ' connection(s) open; went on without it');
+      end(true);
+    });
+    const timer = setTimeout(atBound, boundMs);
     try { server.close((err) => end(false, err)); } catch (e) { end(false, e); }
     if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
   });
@@ -47,8 +55,12 @@ module.exports = { closeServer, BOUND_MS };
    Every case is a real server on 127.0.0.1 and a real client socket:
    (a) silent       a socket that connects and never sends a byte (Chrome's spare socket)
    (b) mid-request  a socket that sent half a request's headers and stopped
-   bound            a net.Server (no closeAllConnections) holding a socket: closeServer gives up at its bound
-   closed twice, never listened, port probe: resolve at once, never reject; the probe's port is free after.
+   bound            a net.Server (no closeAllConnections) holding a socket: closeServer gives up at its bound,
+                    and prints one line naming the address and the 1 connection still open
+   closed twice, never listened: resolve at once with ERR_SERVER_NOT_RUNNING, never reject.
+   port probe: resolves at once; its port is free after.
+   default bound    BOUND_MS is 1-15 s, and a call with no opts takes it (this file's closeServer rebuilt with
+                    BOUND_MS 300, so the check costs 300 ms, not 10 s).
    Controls: a plain close() must still be waiting in (b) on every engine, and in (a) wherever the old rule
    holds (read from closeIdleConnections() on a silent socket, and printed). Then closeServer is rebuilt from
    this file without closeAllConnections, and without its bound, and each must turn its cases red. */
@@ -66,7 +78,6 @@ async function selfTest() {
   const net = require('net');
   let pass = 0, fail = 0;
   const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         ' + String(x).slice(0, 400) : '')); } };
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const CONTROL_MS = 1000;   // a plain close() still waiting after this is held
   const FAST_MS = 500;       // closeServer takes a few ms; this is slack for a loaded CI runner
   const BOUND = 2000;        // the bound the cases give closeServer, so a held close shows as boundHit
@@ -91,8 +102,14 @@ async function selfTest() {
     const sock = net.connect(port, '127.0.0.1');
     sock.on('error', () => {});
     await new Promise((r) => sock.once('connect', r));
-    await accepted;
-    if (send) { sock.write(send); await sleep(100); }   // let the server's parser take the bytes
+    const conn = await accepted;
+    if (send) {
+      /* Wait until the server has the bytes. http's own parser listens on 'data' first, so when this fires the
+         half request has been parsed, however loaded the machine. A fixed sleep could let a late parse look silent. */
+      const got = new Promise((r) => conn.once('data', r));
+      sock.write(send);
+      if (!(await within(5000, got))) throw new Error('the server never received the ' + send.length + ' bytes the client wrote');
+    }
     /* Afterwards, whatever the case did: the client goes, then the server (a held control closes now). */
     const done = async () => {
       sock.destroy();
@@ -119,20 +136,27 @@ async function selfTest() {
     },
     async bound(close) {
       const h = await held('net', null);
-      const r = await within(300 + 1500, close(h.srv, { boundMs: 300 }));
+      const where = '127.0.0.1:' + h.srv.address().port + ' ';   // the space: port 5432 is inside 54321
+      const lines = [];
+      const warn = console.warn;
+      console.warn = (...a) => { lines.push(a.join(' ')); };
+      let r;
+      try { r = await within(300 + 1500, close(h.srv, { boundMs: 300 })); } finally { console.warn = warn; }
       await h.done();
-      return { pass: !!r && !r.rejected && r.v.boundHit === true && r.v.ms >= 290 && r.v.ms < 1500, said: r ? JSON.stringify(r.v || r) : 'never settled (no bound)' };
+      const told = lines.length === 1 && lines[0].includes(where) && lines[0].includes(' with 1 connection');
+      return { pass: !!r && !r.rejected && r.v.boundHit === true && r.v.ms >= 290 && r.v.ms < 1500 && told,
+        said: (r ? JSON.stringify(r.v || r) : 'never settled (no bound)') + ', printed: ' + JSON.stringify(lines) };
     },
     async 'closed twice'(close) {
       const srv = http.createServer();
       await listen(srv);
       const first = await within(BOUND, close(srv));
       const r = await within(1000, close(srv));
-      return { pass: !!first && !first.rejected && !!r && !r.rejected && !r.v.boundHit && r.v.wasListening === false && r.ms < FAST_MS, said: r ? JSON.stringify(r.v || r) : 'never settled' };
+      return { pass: !!first && !first.rejected && !!r && !r.rejected && !r.v.boundHit && r.v.wasListening === false && r.v.error === 'ERR_SERVER_NOT_RUNNING' && r.ms < FAST_MS, said: r ? JSON.stringify(r.v || r) : 'never settled' };
     },
     async 'never listened'(close) {
       const r = await within(1000, close(http.createServer()));
-      return { pass: !!r && !r.rejected && !r.v.boundHit && r.v.wasListening === false && r.ms < FAST_MS, said: r ? JSON.stringify(r.v || r) : 'never settled' };
+      return { pass: !!r && !r.rejected && !r.v.boundHit && r.v.wasListening === false && r.v.error === 'ERR_SERVER_NOT_RUNNING' && r.ms < FAST_MS, said: r ? JSON.stringify(r.v || r) : 'never settled' };
     },
     async 'port probe'(close) {
       const s = net.createServer();
@@ -148,9 +172,9 @@ async function selfTest() {
   const SAY = {
     silent: '(a) a socket that never sends a byte: closeServer ends well inside its bound',
     'mid-request': '(b) a socket mid-request, headers never finished: closeServer ends well inside its bound',
-    bound: 'a net.Server holding a socket: closeServer gives up at its bound (300 ms) and says boundHit',
-    'closed twice': 'a server already closed: resolves at once, never rejects, wasListening false',
-    'never listened': 'a server that never listened: resolves at once, never rejects, wasListening false',
+    bound: 'a net.Server holding a socket: closeServer gives up at its bound (300 ms), says boundHit, and prints one line naming the address and 1 connection open',
+    'closed twice': 'a server already closed: resolves at once with ERR_SERVER_NOT_RUNNING, never rejects, wasListening false',
+    'never listened': 'a server that never listened: resolves at once with ERR_SERVER_NOT_RUNNING, never rejects, wasListening false',
     'port probe': 'a net.Server port probe: closes at once and its port is free again',
   };
 
@@ -182,14 +206,22 @@ async function selfTest() {
   /* The real thing. */
   for (const [k, run] of Object.entries(CASES)) { const r = await run(closeServer); ok(SAY[k], r.pass, r.said); }
 
-  /* Mutants: this file's own closeServer, rebuilt with one part taken out. */
-  console.log('\nmutants: each must turn its case red\n');
+  /* The default bound, which every caller takes (none passes boundMs): at most 15 s, and a call with no opts
+     uses it. That half runs this file's closeServer rebuilt with BOUND_MS 300, so it costs 300 ms, not 10 s. */
   const src = fs.readFileSync(__filename, 'utf8');
   const lib = src.slice(0, src.indexOf('/* ---------- self-test')).replace(/^#!.*\n/, '');
+  ok('the default bound is 1-15 s (BOUND_MS ' + BOUND_MS + ')', BOUND_MS >= 1000 && BOUND_MS <= 15000);
+  const short = { exports: {} };
+  new Function('module', 'exports', 'require', lib.replace(/const BOUND_MS = \d+;/, 'const BOUND_MS = 300;'))(short, short.exports, require);
+  const d = await CASES.bound((srv) => short.exports.closeServer(srv));   // the case's opts are dropped here
+  ok('a call with no opts takes the default bound (rebuilt with BOUND_MS 300: gives up at 300 ms and says so)', d.pass, d.said);
+
+  /* Mutants: this file's own closeServer, rebuilt with one part taken out. */
+  console.log('\nmutants: each must turn its case red\n');
   const MUTANTS = [
     { name: 'no closeAllConnections', edits: [["if (typeof server.closeAllConnections === 'function') server.closeAllConnections();", '']],
       red: oldRule ? ['silent', 'mid-request'] : ['mid-request'] },
-    { name: 'no bound', edits: [['const timer = setTimeout(() => end(true), boundMs);', 'const timer = null;']], red: ['bound'] },
+    { name: 'no bound', edits: [['const timer = setTimeout(atBound, boundMs);', 'const timer = null;']], red: ['bound'] },
     { name: 'rejects a server that is not running', edits: [['return new Promise((resolve) => {', 'return new Promise((resolve, reject) => {'],
       ['server.close((err) => end(false, err));', 'server.close((err) => (err ? reject(err) : end(false)));']], red: ['closed twice', 'never listened'] },
   ];
