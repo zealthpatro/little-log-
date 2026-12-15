@@ -768,11 +768,23 @@ EMU_GATES.push(
 );
 /* Paddle billing, PR1b: the pay host's router on workerd (the pinned Miniflare, offline), section 1: both pages
    byte for byte, /health, the header table and the strict policy on every answer (404, 405, 413, 415, 400 and
-   503 included), a switch the build does not serve, and /csp-report's log lines. Emulator tier because it starts
-   a runtime; WEB_PORT is workerd's port. --self-test then breaks a temp copy of workers/pro-billing 13 ways and
-   each break must turn its named row red. */
+   503 included), a switch the build does not serve, and /csp-report's log lines. Section 2 (PR2): the webhook's
+   door with no store: 405, 413 while the body is still held, 500 config, 401 for every bad signature, a
+   rotation's second h1 and a body signed as sent, 400 stale and malformed, each with no subrequest. Emulator tier
+   because it starts a runtime; WEB_PORT is workerd's port. --self-test then breaks a temp copy of the Worker's
+   module graph 23 ways and each break must turn its named row red. */
 EMU_GATES.push(
   { name: 'paddle-workerd', self: ['node', 'test/paddle-workerd.test.js', '--self-test'] },
+);
+/* Paddle billing, PR2: the webhook end to end, worker-paddle.js on workerd writing to the REAL Firestore emulator,
+   Paddle's API a stub in the test (test/helpers/paddle-fake.js; the live host has no handler). Bind from the
+   Worker's own checkout record, trial eligibility, later changes in order, the household lock, refunds that end
+   Pro before the cancel, a 429's pause, nothing of Paddle's links or custom data kept or logged, and the
+   subrequest ceilings. Self-hosting (FS_PORT, HUB_PORT, LOG_PORT, WS_PORT; WEB_PORT is workerd's). The -mut pass
+   breaks a temp copy of the module graph 37 ways and each break must turn its named rows red. */
+EMU_GATES.push(
+  { name: 'paddle-webhook-emu', self: ['node', 'test/paddle-webhook-emulator.test.js'] },
+  { name: 'paddle-webhook-emu-mut', self: ['node', 'test/paddle-webhook-emulator.test.js', '--self-test'], mut: mutOf('test/paddle-webhook-emulator.test.js', 'test/helpers/paddle-fake.js', 'workers/pro-billing/', 'workers/shared/', 'workers/admin/dev/d1-miniflare.mjs', 'tools/gates.js', 'firebase.json'), mutOnly: true },
 );
 
 /* The tree server's port. Inside EMU_PORT_RANGE when one is set, so a session that agreed a band stays in

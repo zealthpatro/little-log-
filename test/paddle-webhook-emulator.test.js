@@ -1,0 +1,974 @@
+/* The Paddle webhook end to end on the real engines: workers/pro-billing/worker-paddle.js inside workerd (the repo's
+ * pinned Miniflare, offline) writing to a REAL Firestore (the emulator), Paddle Billing plan PR2.
+ *
+ * The Worker's outbound is a map: firestore.googleapis.com goes to the emulator (the owner bearer), Google's token
+ * endpoint is a fake that counts, and sandbox-api.paddle.com is test/helpers/paddle-fake.js, in memory. Paddle is
+ * never called: the live API host has no handler, so a request there is refused and fails the run. Every key and
+ * secret is made at run time (an HMAC secret, a sandbox-prefixed fake API key, a service account for demo-cubby).
+ * Every time is relative to now.
+ *
+ *   S  the emulator facts the store rests on: a masked GET, a precondition in a commit body, ALREADY_EXISTS, an
+ *      identical rewrite keeping its updateTime, an atomic count. Each with its own red half.
+ *   B  bind: the Worker's own checkout record decides the household, payer and customer; an unrecorded or
+ *      malformed record binds nothing; a checkout whose owner is no longer an owner binds nothing; the newer of
+ *      Paddle's copy and the signed payload is stored; a repeat writes nothing.
+ *   C  trial eligibility over the record's keys, two trials for one household bound at once (forced inside the
+ *      first's commit), and the fresh read before every cancel.
+ *   D  later changes: order, a discount, two subscriptions of one household changing together, a household
+ *      deleted (before and during), recreated, flagged in each shape, unreadable before a cancel; pro's eight fields.
+ *   E  refunds and chargebacks: Pro ends in the commit before Paddle is asked to cancel; a failed cancel is kept,
+ *      answered 503, never retried inside a minute, alarmed at the third try.
+ *   F  a 429 on Paddle's read: the signed payload applied under the version rule, the isolate paused.
+ *   G  no management link, custom_data or email in any document, log line or answer; every log line in the
+ *      webhook's vocabulary.
+ *   Z  the whole run: nothing refused, no socket beyond loopback, one token per isolate, the header table on every
+ *      answer, the subrequest ceilings per delivery, no checkout or portal route string in the files PR2 adds.
+ *   Every row that reports an absence also asserts something present, or has a staged companion.
+ *
+ *   node test/paddle-webhook-emulator.test.js              starts its own Firestore emulator (FS_PORT, HUB_PORT,
+ *                                                          LOG_PORT, WS_PORT; WEB_PORT is workerd's), then runs
+ *   node test/paddle-webhook-emulator.test.js --self-test  then each break below, in a temp copy of the Worker's
+ *                                                          modules, must turn its named rows red
+ *   PADDLE_WEBHOOK_FROM=<dir>   grade <dir>/workers/pro-billing instead (the PR1b tree, a5603dfc, has no webhook:
+ *                               every B to F row is red there)
+ *   PADDLE_WEBHOOK_ONLY=B,E     only these sections (the self-test's children)
+ */
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const net = require('net');
+const path = require('path');
+const nodeCrypto = require('crypto');
+const { execFileSync, spawnSync } = require('child_process');
+const { pathToFileURL } = require('url');
+const { createPaddleFake } = require('./helpers/paddle-fake.js');
+
+const ROOT = path.join(__dirname, '..');
+const SELF = process.argv.includes('--self-test');
+const FROM = process.env.PADDLE_WEBHOOK_FROM ? path.resolve(process.env.PADDLE_WEBHOOK_FROM) : ROOT;
+const ONLY = (process.env.PADDLE_WEBHOOK_ONLY || '').split(',').map((x) => x.trim()).filter(Boolean);
+const runs = (s) => !ONLY.length || ONLY.includes(s);
+const PROJECT = 'demo-cubby';
+const BASE = 'https://pay.little-cubby.com';
+const cleanEnv = () => { const e = Object.assign({}, process.env); for (const k of Object.keys(e)) if (/^GIT_/.test(k)) delete e[k]; return e; };
+
+/* ---------- with no emulator running, start one and run inside it ---------- */
+if (!process.env.FIRESTORE_EMULATOR_HOST) {
+  const names = ['FS_PORT', 'HUB_PORT', 'LOG_PORT', 'WS_PORT'];
+  const need = names.filter((n) => !Number(process.env[n]));
+  const ports = {};
+  if (need.length) {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'gates.js'), '--free-ports=' + need.length], { cwd: ROOT, env: cleanEnv(), encoding: 'utf8', timeout: 30000 });
+    const got = String(r.stdout || '').trim().split(/\s+/).map(Number);
+    if (r.status !== 0 || got.length !== need.length || !got.every((p) => p > 0)) { console.log('  FAIL no free ports from tools/gates.js: ' + (r.stdout || '') + (r.stderr || '')); console.log('PADDLE-WEBHOOK-EMU: FAIL'); process.exit(1); }
+    need.forEach((n, i) => { ports[n] = got[i]; });
+  }
+  for (const n of names) if (!ports[n]) ports[n] = Number(process.env[n]);
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-paddle-emu-'));
+  fs.writeFileSync(path.join(scratch, 'closed.rules'), "rules_version = '2';\nservice cloud.firestore { match /databases/{db}/documents { match /{document=**} { allow read, write: if false; } } }\n");
+  fs.writeFileSync(path.join(scratch, 'firebase.json'), JSON.stringify({
+    firestore: { rules: 'closed.rules' },
+    emulators: { firestore: { port: ports.FS_PORT, websocketPort: ports.WS_PORT }, hub: { port: ports.HUB_PORT }, logging: { port: ports.LOG_PORT }, ui: { enabled: false }, singleProjectMode: true },
+  }));
+  const firebaseBin = process.env.FIREBASE_BIN || path.join(__dirname, 'node_modules', '.bin', 'firebase');
+  const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '/opt/homebrew/opt/openjdk/bin';
+  const env = Object.assign(cleanEnv(), { PATH: javaBin + ':' + process.env.PATH });
+  try {
+    execFileSync(firebaseBin, ['emulators:exec', '--only', 'firestore', '--project', PROJECT, '--config', path.join(scratch, 'firebase.json'),
+      'node ' + JSON.stringify(__filename) + (SELF ? ' --self-test' : '')], { cwd: scratch, env, stdio: 'inherit' });
+  } catch (e) { process.exitCode = e.status || 1; }
+  fs.rmSync(scratch, { recursive: true, force: true });
+  return;
+}
+
+let pass = 0, fail = 0;
+const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '  ' + JSON.stringify(x).slice(0, 500) : '')); } return !!c; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const FSE = process.env.FIRESTORE_EMULATOR_HOST;
+const DOCS = 'http://' + FSE + '/v1/projects/' + PROJECT + '/databases/(default)/documents';
+const NAME = 'projects/' + PROJECT + '/databases/(default)/documents/';
+const OWNER = { authorization: 'Bearer owner' };
+const EIGHT = ['active', 'ending', 'payer', 'plan', 'status', 'subId', 'until', 'updatedAt'];
+const SUB_FIELDS = ['boundAt', 'discountOk', 'ending', 'fingerprint', 'hid', 'hidCreateTime', 'householdGone', 'keys', 'live', 'paidOnce', 'payerUid',
+  'plan', 'portalCustomer', 'priceOk', 'refundEnded', 'status', 'trialOk', 'txn', 'until', 'updatedAt', 'version'];
+/* The header table every answer carries besides the policy (test/paddle-workerd.test.js holds the same). */
+const TABLE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'strict-transport-security': 'max-age=31536000',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), usb=()', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+/* The four files PR2 adds, and the route matcher Z6 runs on their raw text. */
+const ADDED = ['workers/pro-billing/paddle-api.js', 'workers/pro-billing/billing-store.js', 'test/helpers/paddle-fake.js', 'test/paddle-webhook-emulator.test.js'];
+const ROUTE = /\/(?:checkout|portal)(?![-\w])/;
+/* What workerd may log: the webhook's and the API's vocabularies, and the pay host's own two. */
+const VOCAB = [/^paddle_webhook (?:-|[a-z_]+\.[a-z_]+) [a-z_]+(?: (?:sub|txn|adj)_[a-z\d]{26})?$/, /^paddle_api (?:GET|POST) \/subscriptions\/\{id\}(?:\/cancel)? (?:\d{3}|paused|network)$/,
+  /^csp_report [a-z-]+ [a-z0-9.:/-]+$/, /^pay_error \w+$/];
+const offVocab = (lines) => lines.filter((l) => !VOCAB.some((re) => re.test(l)));
+
+/* ---------- Firestore, straight to the emulator (the test's own reads and seeds) ---------- */
+function dec(v) {
+  if (!v || typeof v !== 'object') return undefined;
+  if ('nullValue' in v) return null;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('stringValue' in v) return v.stringValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return ((v.arrayValue && v.arrayValue.values) || []).map(dec);
+  if ('mapValue' in v) return decF(v.mapValue.fields);
+  return undefined;
+}
+const decF = (f) => { const o = {}; for (const [k, v] of Object.entries(f || {})) o[k] = dec(v); return o; };
+const S = (s) => ({ stringValue: String(s) }), I = (n) => ({ integerValue: String(n) }), B = (b) => ({ booleanValue: !!b });
+const M = (o) => ({ mapValue: { fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, S(v)])) } });
+async function fsReq(method, rel, body) {
+  const r = await fetch(DOCS + rel, { method, headers: Object.assign({ 'content-type': 'application/json' }, OWNER), body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let j = null; try { j = JSON.parse(text); } catch (e) { j = null; }
+  return { status: r.status, j, text };
+}
+async function getDoc(rel) {
+  const r = await fsReq('GET', '/' + rel);
+  if (r.status === 404) return null;
+  if (r.status !== 200) throw new Error('read ' + rel + ': ' + r.status + ' ' + r.text.slice(0, 200));
+  return { f: decF(r.j.fields), updateTime: r.j.updateTime, createTime: r.j.createTime, raw: r.j };
+}
+const putRaw = (rel, fields) => fsReq('PATCH', '/' + rel, { fields });
+const delDoc = (rel) => fsReq('DELETE', '/' + rel);
+const fsCommit = (writes) => fsReq('POST', ':commit', { writes });
+async function listAll(coll) {
+  const out = [];
+  let token = '';
+  for (let i = 0; i < 20; i++) {
+    const r = await fsReq('GET', '/' + coll + '?pageSize=300' + (token ? '&pageToken=' + encodeURIComponent(token) : ''));
+    if (r.status !== 200) throw new Error('list ' + coll + ': ' + r.status);
+    out.push(...((r.j && r.j.documents) || []));
+    token = r.j && r.j.nextPageToken;
+    if (!token) break;
+  }
+  return out;
+}
+async function alarm(code) {
+  const d = await getDoc('billingAlarms/' + code);
+  return d ? { count: d.f.count, lastId: d.f.lastId } : { count: 0, lastId: null };
+}
+
+/* This tree's paddle-core and pay-page in Node (copied as .mjs, so any Node version and no package type). */
+async function treeModules() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-paddle-emu-mods-'));
+  try {
+    for (const m of ['pay-page', 'paddle-core']) {
+      const src = fs.readFileSync(path.join(ROOT, 'workers', 'pro-billing', m + '.js'), 'utf8');
+      fs.writeFileSync(path.join(dir, m + '.mjs'), src.replace(/(\bfrom\s*['"]\.\/[^'"]+)\.js(['"])/g, '$1.mjs$2'));
+    }
+    return { page: await import(pathToFileURL(path.join(dir, 'pay-page.mjs')).href), core: await import(pathToFileURL(path.join(dir, 'paddle-core.mjs')).href) };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+/* Each break, in a temp copy of the Worker's modules: [id, what, file under workers/, [[from, to], ...], sections, rows]. */
+const MUTANTS = [
+  ['M1', 'the owner re-check dropped', 'pro-billing/billing-store.js', [["if ((state === 'live' || state === 'unknown') && !ownerOk(h.doc.members, rec.uid)) {", 'if (false) {']], 'B', ['B5a', 'B5b']],
+  ['M2', 'any member passes the owner check', 'pro-billing/billing-store.js', [["Object.prototype.hasOwnProperty.call(members, uid) && members[uid] === 'owner';", 'Object.prototype.hasOwnProperty.call(members, uid);']], 'B', ['B5b']],
+  ['M3', 'keys built from the subscription\'s customer', 'pro-billing/billing-store.js', [['const checks = bindChecks(rec, sub, prior, ctx.config, POLICY);', 'const checks = bindChecks(Object.assign({}, rec, { customerId: sub.customer_id }), sub, prior, ctx.config, POLICY);']], 'B', ['B4']],
+  ['M4', 'the portal customer taken from the subscription', 'pro-billing/billing-store.js', [['portalCustomer: checks.portalCustomer,', 'portalCustomer: sub.customer_id,']], 'B', ['B3']],
+  ['M5', 'an unrecorded transaction bound to the household its custom_data names', 'pro-billing/billing-store.js', [["if (!c) return alarmOnly(ctx, 'unbound_txn', txn, 'unbound_txn');",
+    "if (!c) { const named = await readHousehold(ctx, String((payload.custom_data || {}).hid || '')); if (named) await commit(ctx, [proWrite(ctx, named.hid, { active: true, plan: 'monthly', status: payload.status, until: 0, subId, ending: false, payer: '', updatedAt: ctx.now() }, named.updateTime)]); return alarmOnly(ctx, 'unbound_txn', txn, 'unbound_txn'); }"]], 'B', ['B2']],
+  ['M6', 'a 429 on the read answered 503, the payload not applied', 'pro-billing/billing-store.js', [['  if (!r.ok || !r.data || r.data.id !== subId) return payload;', "  if (r.status === 429) throw new StoreError('paddle_429');\n  if (!r.ok || !r.data || r.data.id !== subId) return payload;"]], 'F', ['F1']],
+  ['M7', 'the payload applied without the version rule under a failed read', 'pro-billing/billing-store.js', [
+    ["if (shortCircuit(payload.updated_at, cur.fields.version)) return", 'if (shortCircuit(payload.updated_at, cur.fields.version) && (await ctx.paddle.getSub(subId)).ok) return'],
+    ["if (applyVerdict(cur.fields, facts) === 'skip') return", "if (applyVerdict(cur.fields, facts) === 'skip' && fetched !== payload) return"]], 'F', ['F3']],
+  ['M8', 'the isolate pause ignored', 'pro-billing/paddle-api.js', [["if (clock() < pausedUntil) { say('paused');", "if (false) { say('paused');"]], 'F', ['F2']],
+  ['M9', 'the version short-circuit dropped', 'pro-billing/billing-store.js', [['if (shortCircuit(payload.updated_at, cur.fields.version)) return', 'if (false) return']], 'B,D', ['B8', 'D2']],
+  ['M10', 'the created payload always applied, the fetch ignored', 'pro-billing/billing-store.js', [['  return vp !== null && (vf === null || vp > vf) ? payload : r.data;', '  return payload;']], 'B', ['B6']],
+  ['M11', 'the fetch always wins over a newer payload', 'pro-billing/billing-store.js', [['  return vp !== null && (vf === null || vp > vf) ? payload : r.data;', '  return r.data;']], 'B', ['B7']],
+  ['M12', 'the rebind check dropped', 'pro-billing/billing-store.js', [['if (rec.boundSub && rec.boundSub !== subId) return', 'if (false) return']], 'B', ['B9']],
+  ['M13', 'bind neither looks for an existing billingSubs nor writes it with exists:false', 'pro-billing/billing-store.js', [
+    ['  const stored = await readSub(ctx, subId);\n  if (stored) return stored.fields.txn', '  const stored = null;\n  if (stored) return stored.fields.txn'],
+    ['const r = await save(ctx, subId, doc, { exists: false },', 'const r = await save(ctx, subId, doc, undefined,']], 'C', ['C3']],
+  ['M14', 'the keys query skipped', 'pro-billing/billing-store.js', [['const prior = (await query(ctx, keysQuery(subKeys(rec.hid, rec.uid, rec.customerId)))).map((d) => ({ id: d.id, keys: d.fields.keys }));', 'const prior = [];']], 'C', ['C1h', 'C1u', 'C1c']],
+  ['M15', 'the household precondition left out of the bind commit', 'pro-billing/billing-store.js', [["{ exists: false }, state === 'gone' ? null : h, [bound], alarms);", "{ exists: false }, state === 'gone' ? null : Object.assign({}, h, { updateTime: null }), [bound], alarms);"]], 'C', ['C2']],
+  ['M16', 'the household write skipped when project() says same', 'pro-billing/billing-store.js', [['    writes.push(proWrite(ctx, h.hid, pro, h.updateTime));', '    if (!p.same) writes.push(proWrite(ctx, h.hid, pro, h.updateTime));']], 'D', ['D4']],
+  ['M17', 'pro.updatedAt kept at the stored value', 'pro-billing/billing-store.js', [['    const pro = p.pro;', '    const pro = p.pro && h.pro ? Object.assign({}, p.pro, { updatedAt: h.pro.updatedAt }) : p.pro;']], 'D', ['D4']],
+  ['M18', 'the household written with no precondition', 'pro-billing/billing-store.js', [['  currentDocument: updateTime ? { updateTime } : { exists: true },\n', '']], 'D', ['D5']],
+  ['M19', 'the createTime pin ignored', 'pro-billing/billing-store.js', [['const stateOf = (h, pin) => householdState(h ? h.doc : null, pin);', 'const stateOf = (h, pin) => householdState(h ? h.doc : null, h ? h.doc.createTime : pin);']], 'D', ['D6']],
+  ['M20', 'an absent members field read as null', 'pro-billing/billing-store.js', [['doc: { createTime: d.createTime, members: f.members,', 'doc: { createTime: d.createTime, members: f.members === undefined ? null : f.members,']], 'D', ['D7a']],
+  ['M21', 'a failed household read taken as gone', 'pro-billing/billing-store.js', [['try { h = await readHousehold(ctx, stored.hid); } catch (e) { if (e instanceof StoreError) return \'pending\'; throw e; }', 'try { h = await readHousehold(ctx, stored.hid); } catch (e) { h = null; }']], 'D', ['D8']],
+  ['M22', '"unknown" treated as gone', 'pro-billing/billing-store.js', [['const stateOf = (h, pin) => householdState(h ? h.doc : null, pin);', "const stateOf = (h, pin) => { const s = householdState(h ? h.doc : null, pin); return s === 'unknown' ? 'gone' : s; };"]], 'D', ['D7c']],
+  ['M23', 'pendingAt left on bind', 'pro-billing/billing-store.js', [["updateMask: { fieldPaths: ['boundSub', 'boundAt', 'pendingAt'] }", "updateMask: { fieldPaths: ['boundSub', 'boundAt'] }"]], 'B', ['B1']],
+  ['M24', 'record fields read without type checks', 'pro-billing/billing-store.js', [['  return okRecord ? { hid: r.hid,', '  return true ? { hid: r.hid,']], 'B', ['B11']],
+  ['M25', 'cancelIfDue not called after a bind', 'pro-billing/billing-store.js', [["      if (doc.cancelIntent) return finishCancel(ctx, subId, 'bound');\n", '']], 'C', ['C4']],
+  ['M26', 'the cancel sent without the fresh GET', 'pro-billing/billing-store.js', [['    const got = await ctx.paddle.getSub(subId);', "    const got = { ok: true, data: { id: subId, status: stored.status, scheduled_change: null } };"]], 'C,E', ['C5', 'E6']],
+  ['M27', 'adjustment events not routed', 'pro-billing/worker-paddle.js', [["'subscription.past_due', 'subscription.paused', 'subscription.resumed', 'subscription.canceled', 'adjustment.created', 'adjustment.updated']);", "'subscription.past_due', 'subscription.paused', 'subscription.resumed', 'subscription.canceled']);"]], 'E', ['E1']],
+  ['M28', 'refundEnded not stored (Pro waits for the cancel)', 'pro-billing/billing-store.js', [['      doc.refundEnded = true;\n', '']], 'E', ['E3']],
+  ['M29', 'a pending cancel not retried on redelivery', 'pro-billing/billing-store.js', [["if (Number.isFinite(seenAt) && seenAt >= v) return s.fields.cancelIntent ? finishCancel(ctx, subId, 'same') : { outcome: 'same' };", "if (Number.isFinite(seenAt) && seenAt >= v) return { outcome: 'same' };"]], 'E', ['E3']],
+  ['M30', 'the 60-second guard dropped', 'pro-billing/billing-store.js', [["    if (Number.isFinite(intent.lastTryAt) && ctx.now() - intent.lastTryAt < RETRY_GUARD_MS) return 'pending';\n", '']], 'E', ['E4']],
+  ['M31', 'adjSeen ignored', 'pro-billing/billing-store.js', [['if (Number.isFinite(seenAt) && seenAt >= v) return', 'if (false) return']], 'E', ['E7']],
+  ['M32', 'a failed cancel answered 200', 'pro-billing/worker-paddle.js', [["const BUSY = new Set(['busy', 'cancel_pending']);", "const BUSY = new Set(['busy']);"]], 'E', ['E3']],
+  ['M33', 'the raw subscription stored on billingSubs', 'pro-billing/billing-store.js', [['fingerprint: f.fingerprint, until: f.until, ending: f.ending, boundAt: now, updatedAt: now,', 'fingerprint: f.fingerprint, until: f.until, ending: f.ending, boundAt: now, updatedAt: now, raw: sub,']], 'B,G', ['G1']],
+  ['M34', 'the event body logged', 'pro-billing/worker-paddle.js', [["return hookAnswer(busy ? 503 : 200, busy ? 'Busy' : 'ok', ev.type, out.outcome, out.id);", "console.log('paddle_webhook body ' + new TextDecoder().decode(body).slice(0, 300));\n  return hookAnswer(busy ? 503 : 200, busy ? 'Busy' : 'ok', ev.type, out.outcome, out.id);"]], 'B,G', ['G2']],
+  ['M35', 'the token source made per call', 'pro-billing/billing-store.js', [['try { token = await ctx.token(); }', 'try { token = await createTokenSource(ctx.sa)(); }']], 'B,Z', ['Z3', 'Z5']],
+  ['M36', 'discountOk kept from bind on a later apply', 'pro-billing/billing-store.js', [['priceOk: priceOk(facts.priceIds, ctx.config.priceIds), discountOk: dOk,', 'priceOk: priceOk(facts.priceIds, ctx.config.priceIds), discountOk: stored.discountOk,']], 'D', ['D3']],
+  ['M37', 'the fingerprint stored as paddle-core gives it (naming the customer)', 'pro-billing/billing-store.js', [["  f.fingerprint = Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');\n", '']], 'B', ['B4b']],
+];
+
+const STARTED = Date.now();
+(async () => {
+  const helper = await import(pathToFileURL(path.join(ROOT, 'workers', 'pro-billing', 'dev', 'paddle-miniflare.mjs')).href);
+  const sockets = helper.guardSockets();
+  const { page, core } = await treeModules();
+  const policy = core.cspHeaders('strict', { css: await core.cspHash(page.PAGE_CSS) });
+  await fetch('http://' + FSE + '/emulator/v1/projects/' + PROJECT + '/databases/(default)/documents', { method: 'DELETE' });
+
+  /* ---------- fakes, made now ---------- */
+  const SECRET = nodeCrypto.randomBytes(24).toString('hex');
+  const API_KEY = 'pdl_sdbx_apikey_' + 'fake' + nodeCrypto.randomBytes(6).toString('hex');
+  const { privateKey } = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const SA = { type: 'service_account', project_id: PROJECT, private_key_id: 'fake', client_email: 'billing@demo-cubby.iam.gserviceaccount.com', private_key: privateKey };
+  const fake = createPaddleFake({ key: API_KEY });
+  const PRICE = { monthly: { trial: fake.id('pri'), noTrial: fake.id('pri') }, annual: { trial: fake.id('pri'), noTrial: fake.id('pri') } };
+  const OK_DISCOUNT = fake.id('dsc'), BAD_DISCOUNT = fake.id('dsc');
+  const VARS = { PADDLE_ENV: 'sandbox', PADDLE_PRICES: JSON.stringify(PRICE), DISCOUNT_IDS: OK_DISCOUNT };
+  const RUN = nodeCrypto.randomBytes(3).toString('hex');
+  let un = 0, hn = 0;
+  const uid = () => 'uid' + RUN + (++un);
+
+  /* ---------- the Worker's outbound ---------- */
+  const hooks = { beforeCommit: null, failFs: null };
+  const epochs = [{ tokens: 0, fs: 0, badAuth: 0 }];
+  const writeBodies = [];
+  const issued = new Set();
+  const outbound = {
+    'sandbox-api.paddle.com': fake.handler,
+    'oauth2.googleapis.com': async (req) => {
+      const body = await req.text();
+      const e = epochs[epochs.length - 1];
+      e.tokens++;
+      const good = req.method === 'POST' && new URL(req.url).pathname === '/token' && /grant_type=urn%3Aietf|grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer/.test(body) && /assertion=[\w-]+\.[\w-]+\.[\w-]+/.test(body);
+      if (!good) return new Response('{"error":"invalid_grant"}', { status: 400 });
+      const t = 'fake-access-' + nodeCrypto.randomBytes(6).toString('hex');
+      issued.add(t);
+      return new Response(JSON.stringify({ access_token: t, expires_in: 3600, token_type: 'Bearer' }), { headers: { 'content-type': 'application/json' } });
+    },
+    'firestore.googleapis.com': async (req) => {
+      const u = new URL(req.url);
+      const e = epochs[epochs.length - 1];
+      e.fs++;
+      if (!issued.has(String(req.headers.get('authorization') || '').replace(/^Bearer /, ''))) e.badAuth++;
+      const body = req.method === 'GET' ? undefined : await req.text();
+      if (body !== undefined && /:commit$/.test(u.pathname)) writeBodies.push(body);
+      if (/:commit$/.test(u.pathname) && hooks.beforeCommit) { const f = hooks.beforeCommit; hooks.beforeCommit = null; await f(); }
+      if (hooks.failFs && hooks.failFs.method === req.method && hooks.failFs.re.test(u.pathname)) {
+        const f = hooks.failFs; hooks.failFs = null;
+        return new Response(JSON.stringify({ error: { code: f.status, status: 'INTERNAL', message: 'injected' } }), { status: f.status, headers: { 'content-type': 'application/json' } });
+      }
+      const r = await fetch('http://' + FSE + u.pathname + u.search, { method: req.method, headers: Object.assign({ 'content-type': 'application/json' }, OWNER), body });
+      return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'application/json' } });
+    },
+  };
+  const SECRETS = { PADDLE_WEBHOOK_SECRET: SECRET, PADDLE_API_KEY: API_KEY, FIREBASE_SA_KEY: JSON.stringify(SA) };
+
+  let w = null;
+  const all = [];
+  try {
+    w = await helper.startPayWorker({ from: FROM, vars: VARS, secrets: SECRETS, outbound });
+    console.log('\npaddle-webhook-emu: ' + path.relative(ROOT, path.join(FROM, 'workers', 'pro-billing', 'worker-paddle.js')) + ' on Miniflare ' + w.miniflare + ', Firestore emulator ' + FSE + (ONLY.length ? ', sections ' + ONLY.join(',') : ''));
+    const restart = async () => { await w.setVars(VARS); epochs.push({ tokens: 0, fs: 0, badAuth: 0 }); };
+    /* A section that throws is one FAIL and the next section still runs (the PR1b tree has no webhook at all). */
+    const section = async (name, f) => { hooks.beforeCommit = null; hooks.failFs = null; try { await f(); } catch (e) { ok(name + ' ran to its end', false, String((e && e.stack) || e).split('\n').slice(0, 3).join(' | ')); } };
+
+    const signed = (type, data, o = {}) => {
+      const { body } = fake.event(type, data, o);
+      const ts = o.ts !== undefined ? o.ts : Math.floor(Date.now() / 1000);
+      return { method: 'POST', headers: { 'content-type': 'application/json', 'paddle-signature': fake.sign(SECRET, ts, body) }, body };
+    };
+    const tpl = (c) => c.method + ' ' + c.path.replace(/sub_[a-z\d]{26}/, '{id}') + ' ' + c.status;
+    async function deliver(row, type, data, o = {}) {
+      const c0 = fake.calls.length;
+      const r = await w.call(BASE + '/webhook', signed(type, data, o));
+      Object.assign(r, { row, kind: o.kind || null, paddle: fake.calls.slice(c0).map(tpl) });
+      all.push(r);
+      return r;
+    }
+    const inner = async (type, data) => { const r = await w.dispatch(BASE + '/webhook', signed(type, data)); r.row = 'inner'; all.push(Object.assign({ subrequests: [], logs: [] }, r)); return r; };
+
+    /* ---------- seeds, as raw REST JSON (never through the Worker's encoder) ---------- */
+    async function household(members, o = {}) {
+      const hid = 'hh' + RUN + (++hn);
+      const fields = { name: S('The family ' + hn), app: { mapValue: { fields: { babies: S('kept'), notes: S('kept note') } } },
+        memberInfo: { mapValue: { fields: { x: S('kept') } } } };
+      const owners = members && typeof members === 'object' ? Object.keys(members).filter((k) => members[k] === 'owner') : [];
+      if (owners.length) fields.ownerId = S(owners[0]);
+      if (members === null) fields.members = { nullValue: null };
+      else if (members !== undefined) fields.members = Object.keys(members).length ? M(members) : { mapValue: {} };
+      if (o.deleteAfter) fields.deleteAfter = I(Date.now() - 1000);
+      await putRaw('households/' + hid, fields);
+      const d = await getDoc('households/' + hid);
+      return { hid, createTime: d.createTime, fields };
+    }
+    async function checkout(hh, payer, o = {}) {
+      const txn = o.txn || fake.id('txn');
+      const at = o.at !== undefined ? o.at : Date.now();
+      const f = { hid: S(hh.hid), hidCreateTime: S(hh.createTime), uid: S(payer), plan: S('monthly'), priceId: S(o.price),
+        trial: B(o.trial), customerId: S(o.customer), at: I(at), pendingAt: I(at) };
+      for (const k of o.omit || []) delete f[k];
+      Object.assign(f, o.raw || {});
+      await putRaw('billingCheckouts/' + txn, f);
+      return txn;
+    }
+    /* A checkout for `payer` in `hh`, Paddle's copy of its subscription, and its subscription.created delivered. */
+    async function bindNew(row, hh, payer, o = {}) {
+      const status = o.status || 'trialing';
+      const trial = o.trial !== undefined ? o.trial : status === 'trialing';
+      const customer = o.customer || fake.id('ctm');
+      const price = o.price || (trial ? PRICE.monthly.trial : PRICE.monthly.noTrial);
+      const txn = await checkout(hh, payer, Object.assign({ trial, customer, price }, o.record || {}));
+      const s = fake.put(fake.sub({ status, customer: o.subCustomer || customer, price, txn, hid: hh.hid, discount: o.discount }));
+      const data = fake.created(s.id);
+      if (o.before) await o.before(s.id);
+      const r = await deliver(row, 'subscription.created', o.payload ? o.payload(data) : data, { kind: o.kind });
+      return { txn, id: s.id, r, customer, data };
+    }
+    const sub = (id) => getDoc('billingSubs/' + id);
+    /* Null-safe views, so every row still reports when a document is missing (the PR1b tree writes none). */
+    const F = (d) => (d ? d.f : {}), UT = (d) => (d ? d.updateTime : null), P = (p) => p || {};
+    const hhDoc = (hh) => getDoc('households/' + hh.hid);
+    const proOf = async (hh) => { const d = await hhDoc(hh); return d && d.f.pro ? d.f.pro : null; };
+    const withoutPro = (fields) => JSON.stringify(Object.fromEntries(Object.entries(fields || {}).filter(([k]) => k !== 'pro').sort(([a], [b]) => (a < b ? -1 : 1))));
+    const posts = (r) => r.paddle.filter((x) => x.startsWith('POST'));
+    const moveBack = (id, ms) => fsReq('PATCH', '/billingSubs/' + id + '?updateMask.fieldPaths=cancelIntent.lastTryAt',
+      { fields: { cancelIntent: { mapValue: { fields: { lastTryAt: I(Date.now() - ms) } } } } });
+
+    /* ==================== S. emulator facts ==================== */
+    if (runs('S')) await section('S', async () => {
+      console.log('\nS. the emulator facts the store rests on');
+      const o = uid();
+      const h = await household({ [o]: 'owner' });
+      const masked = await fsReq('GET', '/households/' + h.hid + '?mask.fieldPaths=members&mask.fieldPaths=deleteAfter&mask.fieldPaths=pro');
+      const full = await fsReq('GET', '/households/' + h.hid);
+      ok('S1 a masked household GET carries createTime, updateTime and only the masked fields that exist (members)', masked.status === 200
+        && typeof masked.j.createTime === 'string' && typeof masked.j.updateTime === 'string' && JSON.stringify(Object.keys(masked.j.fields || {})) === '["members"]', masked.j && Object.keys(masked.j.fields || {}));
+      ok('S1 red half: the same GET unmasked carries the family\'s other fields', full.status === 200 && ['app', 'name', 'memberInfo', 'ownerId'].every((k) => k in full.j.fields), full.j && Object.keys(full.j.fields || {}));
+      const name = NAME + 'households/' + h.hid;
+      const proW = (pro, ut) => ({ update: { name, fields: { pro: { mapValue: { fields: pro } } } }, updateMask: { fieldPaths: ['pro'] }, currentDocument: { updateTime: ut } });
+      const u0 = (await getDoc('households/' + h.hid)).updateTime;
+      const c1 = await fsCommit([proW({ active: B(true), updatedAt: I(1) }, u0)]);
+      const u1 = (await getDoc('households/' + h.hid)).updateTime;
+      await putRaw('households/' + h.hid + '?updateMask.fieldPaths=name', { name: S('changed') });
+      const c2 = await fsCommit([proW({ active: B(false), updatedAt: I(2) }, u1)]);
+      ok('S2 a commit with the updateTime it read, in the body, lands', c1.status === 200 && u1 !== u0, c1.text.slice(0, 200));
+      ok('S2 red half: after a direct write the same precondition is refused, FAILED_PRECONDITION', c2.status !== 200 && c2.j && c2.j.error && c2.j.error.status === 'FAILED_PRECONDITION', c2.text.slice(0, 200));
+      const subName = NAME + 'billingSubs/s2probe' + RUN;
+      const e1 = await fsCommit([{ update: { name: subName, fields: { x: I(1) } }, currentDocument: { exists: false } }]);
+      const e2 = await fsCommit([{ update: { name: subName, fields: { x: I(2) } }, currentDocument: { exists: false } }]);
+      ok('S2 exists:false lands on a new document', e1.status === 200, e1.text.slice(0, 200));
+      ok('S2 red half: exists:false on one that exists is ALREADY_EXISTS', e2.status !== 200 && e2.j && e2.j.error && e2.j.error.status === 'ALREADY_EXISTS', e2.text.slice(0, 200));
+      const ug = (await getDoc('households/' + h.hid)).updateTime;
+      await delDoc('households/' + h.hid);
+      const g = await fsCommit([proW({ active: B(true) }, ug)]);
+      ok('S2 an updateTime precondition on a deleted household is refused (' + (g.j && g.j.error && g.j.error.status) + '), and creates nothing', g.status !== 200
+        && ['FAILED_PRECONDITION', 'NOT_FOUND', 'ABORTED'].includes(g.j && g.j.error && g.j.error.status) && !(await getDoc('households/' + h.hid)), g.text.slice(0, 200));
+      const h2 = await household({ [o]: 'owner' });
+      const name2 = NAME + 'households/' + h2.hid;
+      const same = { active: B(true), plan: S('monthly'), updatedAt: I(5) };
+      await fsCommit([{ update: { name: name2, fields: { pro: { mapValue: { fields: same } } } }, updateMask: { fieldPaths: ['pro'] } }]);
+      const ua = (await getDoc('households/' + h2.hid)).updateTime;
+      await fsCommit([{ update: { name: name2, fields: { pro: { mapValue: { fields: same } } } }, updateMask: { fieldPaths: ['pro'] } }]);
+      const ub = (await getDoc('households/' + h2.hid)).updateTime;
+      await fsCommit([{ update: { name: name2, fields: { pro: { mapValue: { fields: Object.assign({}, same, { updatedAt: I(6) }) } } } }, updateMask: { fieldPaths: ['pro'] } }]);
+      const uc = (await getDoc('households/' + h2.hid)).updateTime;
+      ok('S3 rewriting an identical pro keeps the updateTime', ua === ub, { ua, ub });
+      ok('S3 red half: the same pro with updatedAt moved on moves it', uc !== ub, { ub, uc });
+      const an = NAME + 'billingAlarms/s4probe' + RUN;
+      const inc = { update: { name: an, fields: { lastId: S('x') } }, updateMask: { fieldPaths: ['lastId'] }, updateTransforms: [{ fieldPath: 'count', increment: { integerValue: '1' } }] };
+      await fsCommit([inc]); await fsCommit([inc]);
+      const ad = await getDoc('billingAlarms/s4probe' + RUN);
+      ok('S4 an increment with no precondition creates the count and adds to it (2 after two)', ad && ad.f.count === 2, ad && ad.f);
+      await delDoc('billingAlarms/s4probe' + RUN); await delDoc('billingSubs/s2probe' + RUN); await delDoc('households/' + h2.hid);
+    });
+
+    /* ==================== B. bind ==================== */
+    let b1 = null;
+    if (runs('B')) await section('B', async () => {
+      console.log('\nB. bind');
+      const o1 = uid(), c1 = uid();
+      const H = await household({ [o1]: 'owner', [c1]: 'caregiver' });
+      const h0 = await hhDoc(H);
+      b1 = await bindNew('B1', H, o1, { status: 'trialing', kind: 'bind' });
+      const s1 = await sub(b1.id), hh1 = await hhDoc(H), co1 = await getDoc('billingCheckouts/' + b1.txn);
+      const paddle1 = fake.get(b1.id);
+      ok('B1 a recorded checkout binds: 200 ok', b1.r.status === 200 && b1.r.text === 'ok', { status: b1.r.status, text: b1.r.text });
+      ok('B1 billingSubs holds exactly its fields: the record\'s three keys, payer and portal customer from the record, trialOk, live, the fetched version', !!s1
+        && JSON.stringify(Object.keys(F(s1)).sort()) === JSON.stringify(SUB_FIELDS) && JSON.stringify(F(s1).keys) === JSON.stringify(['h:' + H.hid, 'u:' + o1, 'c:' + b1.customer])
+        && F(s1).payerUid === o1 && F(s1).portalCustomer === b1.customer && F(s1).trialOk === true && F(s1).live === true && F(s1).status === 'trialing'
+        && F(s1).version === core.versionOf(paddle1.updated_at) && F(s1).txn === b1.txn && F(s1).hid === H.hid && F(s1).hidCreateTime === H.createTime
+        && F(s1).priceOk === true && F(s1).discountOk === true && F(s1).householdGone === false && F(s1).refundEnded === false && F(s1).paidOnce === false, s1 && F(s1));
+      const p1 = hh1 && F(hh1).pro;
+      ok('B1 households/{hid}.pro is exactly the eight fields: active, trialing, until, the subscription, plan, not ending, the payer, updatedAt', !!p1
+        && JSON.stringify(Object.keys(p1).sort()) === JSON.stringify(EIGHT) && p1.active === true && p1.status === 'trialing' && p1.subId === b1.id && p1.plan === 'monthly'
+        && p1.ending === false && p1.payer === o1 && p1.until === Date.parse(paddle1.current_billing_period.ends_at) && Number.isFinite(p1.updatedAt), p1);
+      ok('B1 every other household field and member is unchanged', !!hh1 && withoutPro(hh1.raw.fields) === withoutPro(h0.raw.fields));
+      ok('B1 the checkout record has boundSub and boundAt, and no pendingAt', !!co1 && F(co1).boundSub === b1.id && Number.isFinite(F(co1).boundAt) && !('pendingAt' in F(co1)), co1 && F(co1));
+      ok('B1 Paddle was asked once: GET /subscriptions/{id}', JSON.stringify(b1.r.paddle) === '["GET /subscriptions/{id} 200"]', b1.r.paddle);
+
+      const o2 = uid();
+      const decoy = await household({ [o2]: 'owner' });
+      const d0 = await hhDoc(decoy), a0 = await alarm('unbound_txn');
+      const txn2 = fake.id('txn');
+      const s2 = fake.put(fake.sub({ status: 'active', txn: txn2, hid: decoy.hid }));
+      const r2 = await deliver('B2', 'subscription.created', fake.created(s2.id), { kind: 'unbound' });
+      const a2 = await alarm('unbound_txn'), d2 = await hhDoc(decoy);
+      ok('B2 an unrecorded transaction: 200, alarm unbound_txn once, its lastId the transaction', r2.status === 200 && a2.count === a0.count + 1 && a2.lastId === txn2, { status: r2.status, a0, a2 });
+      ok('B2 no billingSubs for it, and Paddle was not asked', !(await sub(s2.id)) && r2.paddle.length === 0, r2.paddle);
+      ok('B2 the household its custom_data names keeps its document and updateTime', UT(d2) === UT(d0) && JSON.stringify(d2.raw.fields) === JSON.stringify(d0.raw.fields));
+
+      const o3 = uid();
+      const H3 = await household({ [o3]: 'owner' });
+      const am0 = await alarm('customer_mismatch');
+      const b3 = await bindNew('B3', H3, o3, { status: 'trialing', subCustomer: fake.id('ctm'), kind: 'bindCancel' });
+      const s3 = await sub(b3.id), p3 = await proOf(H3), am1 = await alarm('customer_mismatch');
+      ok('B3 a trialing subscription whose customer is not the record\'s: bound, portalCustomer null, trialOk false, alarm customer_mismatch', b3.r.status === 200 && !!s3
+        && F(s3).portalCustomer === null && F(s3).trialOk === false && am1.count === am0.count + 1, { status: b3.r.status, s: s3 && F(s3), am0, am1 });
+      ok('B3 cancelled at once: a fresh GET then POST cancel, canceled at Paddle and stored, intent cleared, not active', JSON.stringify(b3.r.paddle) === JSON.stringify(['GET /subscriptions/{id} 200', 'GET /subscriptions/{id} 200', 'POST /subscriptions/{id}/cancel 200'])
+        && fake.get(b3.id).status === 'canceled' && F(s3).status === 'canceled' && !('cancelIntent' in F(s3)) && F(s3).canceled && F(s3).canceled.reason === 'ineligible_trial' && p3 && p3.active === false, { paddle: b3.r.paddle, s: s3 && F(s3), p3 });
+
+      const o4 = uid();
+      const H4 = await household({ [o4]: 'owner' });
+      const other = fake.id('ctm');
+      const b4 = await bindNew('B4', H4, o4, { status: 'active', trial: false, subCustomer: other, kind: 'bind' });
+      const s4 = await sub(b4.id);
+      ok('B4 keys come from the record: payload and Paddle name another customer and custom_data, the keys are h, u and the record\'s c', b4.r.status === 200 && !!s4
+        && JSON.stringify(F(s4).keys) === JSON.stringify(['h:' + H4.hid, 'u:' + o4, 'c:' + b4.customer]), s4 && F(s4).keys);
+      /* Red on the first build: paddle-core's fingerprint names the subscription's customer and was stored as is. */
+      const names = (d) => JSON.stringify(d).includes(other);
+      ok('B4b the customer Paddle named is stored nowhere on billingSubs (the fingerprint is a digest), and the record\'s is', !!s4 && !names(F(s4))
+        && /^[0-9a-f]{64}$/.test(F(s4).fingerprint) && JSON.stringify(F(s4)).includes(b4.customer), s4 && F(s4).fingerprint);
+      ok('B4b companion: the same matcher finds it planted in a copy', !!s4 && names(Object.assign({}, F(s4), { fingerprint: '["active","' + other + '"]' })));
+
+      const o5 = uid(), care5 = uid(), co5 = uid(), gone5 = uid();
+      const H5 = await household({ [o5]: 'owner', [care5]: 'caregiver', [co5]: 'owner' });
+      for (const [row, who, what] of [['B5a', gone5, 'no longer in members'], ['B5b', care5, 'now a caregiver']]) {
+        const before = await hhDoc(H5), al0 = await alarm('owner_lost');
+        const b = await bindNew(row, H5, who, { status: 'trialing' });
+        const after = await hhDoc(H5), al1 = await alarm('owner_lost'), co = await getDoc('billingCheckouts/' + b.txn);
+        ok(row + ' the record\'s uid is ' + what + ': 200, no billingSubs, household document and updateTime unchanged', b.r.status === 200 && !(await sub(b.id))
+          && UT(after) === UT(before) && JSON.stringify(after.raw.fields) === JSON.stringify(before.raw.fields), { status: b.r.status });
+        ok(row + ' the checkout is refused (owner), its pendingAt gone, alarm owner_lost, Paddle not asked', F(co).refused === 'owner' && !('pendingAt' in F(co)) && !('boundSub' in F(co))
+          && al1.count === al0.count + 1 && al1.lastId === b.txn && b.r.paddle.length === 0, { co: F(co), al0, al1, paddle: b.r.paddle });
+      }
+      const b5c = await bindNew('B5c', H5, co5, { status: 'active', trial: false, kind: 'bind' });
+      const s5c = await sub(b5c.id);
+      ok('B5c companion: a co-owner who is not ownerId binds', b5c.r.status === 200 && !!s5c && F(s5c).payerUid === co5, { status: b5c.r.status });
+
+      const o6 = uid();
+      const H6 = await household({ [o6]: 'owner' });
+      const b6 = await bindNew('B6', H6, o6, { status: 'trialing', kind: 'bind', before: (id) => { fake.change(id, { status: 'active', first_billed_at: fake.stamp() }); } });
+      const s6 = await sub(b6.id);
+      ok('B6 a create that arrives after Paddle moved on: the fetch is stored (active, paidOnce, its version)', !!s6 && F(s6).status === 'active' && F(s6).paidOnce === true
+        && F(s6).version === core.versionOf(fake.get(b6.id).updated_at) && F(s6).version > core.versionOf(b6.data.updated_at), s6 && F(s6));
+
+      const o7 = uid();
+      const H7 = await household({ [o7]: 'owner' });
+      let signedAt = null;
+      const b7 = await bindNew('B7', H7, o7, { status: 'trialing', kind: 'bind', payload: (d) => { signedAt = fake.stamp(); return Object.assign(d, { status: 'active', updated_at: signedAt }); } });
+      const s7 = await sub(b7.id);
+      ok('B7 a fetch older than the signed event: the payload\'s version is stored (active)', !!s7 && F(s7).version === core.versionOf(signedAt) && F(s7).status === 'active'
+        && F(s7).version > core.versionOf(fake.get(b7.id).updated_at), s7 && F(s7));
+
+      const su0 = await sub(b1.id), hu0 = await hhDoc(H);
+      const r8 = await deliver('B8', 'subscription.created', fake.created(b1.id), { kind: 'replay' });
+      const su1 = await sub(b1.id), hu1 = await hhDoc(H);
+      const ofH = (await listAll('billingSubs')).filter((d) => d.fields.hid && d.fields.hid.stringValue === H.hid);
+      ok('B8 the same create again: 200, Paddle not asked, billingSubs and household updateTimes unchanged, one billingSubs for the household', r8.status === 200
+        && r8.paddle.length === 0 && UT(su1) === UT(su0) && UT(hu1) === UT(hu0) && ofH.length === 1, { status: r8.status, paddle: r8.paddle, n: ofH.length });
+
+      const ar0 = await alarm('rebind'), co9 = await getDoc('billingCheckouts/' + b1.txn);
+      const x9 = fake.put(fake.sub({ status: 'trialing', customer: b1.customer, price: PRICE.monthly.trial, txn: b1.txn, hid: H.hid }));
+      const r9 = await deliver('B9', 'subscription.created', fake.created(x9.id));
+      const ar1 = await alarm('rebind'), co9b = await getDoc('billingCheckouts/' + b1.txn), hu9 = await hhDoc(H);
+      ok('B9 a create naming a record bound to another subscription: 200, alarm rebind, nothing else written, Paddle not asked', r9.status === 200 && ar1.count === ar0.count + 1
+        && !(await sub(x9.id)) && UT(co9b) === UT(co9) && UT(hu9) === UT(hu1) && r9.paddle.length === 0, { status: r9.status, ar0, ar1, paddle: r9.paddle });
+      const r9b = await deliver('B9b', 'subscription.created', Object.assign(fake.created(b1.id), { transaction_id: fake.id('txn') }));
+      const ar2 = await alarm('rebind');
+      ok('B9b a bound subscription created again under another transaction: 200, alarm rebind, its record unchanged', r9b.status === 200 && ar2.count === ar1.count + 1
+        && UT(await sub(b1.id)) === UT(su1), { status: r9b.status });
+
+      const o10 = uid();
+      const H10 = await household({ [o10]: 'owner' });
+      const b10 = await bindNew('B10', H10, o10, { status: 'active', trial: false, kind: 'bind', record: { at: Date.now() - 8 * 86400000 } });
+      ok('B10 a record past the sweep\'s 7-day window still binds', b10.r.status === 200 && !!(await sub(b10.id)), { status: b10.r.status });
+
+      const o11 = uid();
+      const H11 = await household({ [o11]: 'owner' });
+      for (const [row, rec, what] of [['B11', { omit: ['hidCreateTime'] }, 'no hidCreateTime'], ['B11b', { raw: { trial: S('true') } }, 'trial written as a string']]) {
+        const ab0 = await alarm('bad_record'), before = await hhDoc(H11);
+        const b = await bindNew(row, H11, o11, { status: 'active', trial: false, record: rec });
+        const ab1 = await alarm('bad_record');
+        ok(row + ' a record with ' + what + ': 200, alarm bad_record, no bind, household unchanged, Paddle not asked', b.r.status === 200 && ab1.count === ab0.count + 1
+          && ab1.lastId === b.txn && !(await sub(b.id)) && UT(await hhDoc(H11)) === UT(before) && b.r.paddle.length === 0, { status: b.r.status, ab0, ab1, paddle: b.r.paddle });
+      }
+    });
+
+    /* ==================== C. eligibility ==================== */
+    if (runs('C')) await section('C', async () => {
+      console.log('\nC. trial eligibility');
+      const oc1 = uid(), oc2 = uid(), oc3 = uid();
+      const HC = await household({ [oc1]: 'owner', [oc2]: 'owner' });
+      const first = await bindNew('C1', HC, oc1, { status: 'trialing', kind: 'bind' });
+      ok('C1 the first trial binds with trialOk', first.r.status === 200 && F(await sub(first.id)).trialOk === true);
+      const HC2 = await household({ [oc1]: 'owner' });
+      const HC3 = await household({ [oc3]: 'owner' });
+      for (const [row, hh, payer, customer, why] of [['C1h', HC, oc2, null, 'a household'], ['C1u', HC2, oc1, null, 'a payer'], ['C1c', HC3, oc3, first.customer, 'a customer']]) {
+        const later = await bindNew(row, hh, payer, Object.assign({ status: 'trialing', kind: 'bindCancel' }, customer ? { customer } : {}));
+        const s = await sub(later.id), p = await proOf(hh);
+        ok(row + ' a later trial for ' + why + ' that had a bound subscription: trialOk false, a fresh GET then POST cancel, canceled at Paddle and stored', later.r.status === 200 && !!s
+          && F(s).trialOk === false && JSON.stringify(posts(later.r)) === '["POST /subscriptions/{id}/cancel 200"]' && later.r.paddle.length === 3
+          && fake.get(later.id).status === 'canceled' && F(s).status === 'canceled' && !('cancelIntent' in F(s)), { status: later.r.status, paddle: later.r.paddle, s: s && F(s) });
+        if (row === 'C1h') ok('C1h the household\'s pro is still the first subscription\'s, active', !!p && p.subId === first.id && p.active === true, p);
+      }
+
+      const or = uid();
+      const HR = await household({ [or]: 'owner' });
+      const cA = fake.id('ctm'), cB = fake.id('ctm');
+      const tA = await checkout(HR, or, { trial: true, customer: cA, price: PRICE.monthly.trial });
+      const tB = await checkout(HR, or, { trial: true, customer: cB, price: PRICE.monthly.trial });
+      const sA = fake.put(fake.sub({ status: 'trialing', customer: cA, price: PRICE.monthly.trial, txn: tA, hid: HR.hid }));
+      const sB = fake.put(fake.sub({ status: 'trialing', customer: cB, price: PRICE.monthly.trial, txn: tB, hid: HR.hid }));
+      let rin = null;
+      hooks.beforeCommit = async () => { rin = await inner('subscription.created', fake.created(sB.id)); };
+      const r2 = await deliver('C2', 'subscription.created', fake.created(sA.id));
+      const dA = await sub(sA.id), dB = await sub(sB.id);
+      ok('C2 the second create was bound inside the first one\'s commit (200), and the first answered 200', !!rin && rin.status === 200 && r2.status === 200, { inner: rin && rin.status, outer: r2.status });
+      const keep = [dA, dB].filter((d) => d && d.f.trialOk === true);
+      ok('C2 two trial checkouts for one household bound together: exactly one keeps trialOk', keep.length === 1, [dA && F(dA).trialOk, dB && F(dB).trialOk]);
+      const loser = dA && F(dA).trialOk === false ? sA.id : sB.id;
+      ok('C2 the other is cancelled at once', fake.get(loser).status === 'canceled' && F(await sub(loser)).status === 'canceled', fake.get(loser).status);
+      const winner = loser === sA.id ? sB.id : sA.id;
+      const w0 = await sub(winner);
+      const r3 = await deliver('C3', 'subscription.created', fake.created(winner), { kind: 'replay' });
+      const w1 = await sub(winner);
+      ok('C3 the winner\'s create delivered again: 200, it keeps trialOk, no cancel, Paddle not asked', r3.status === 200 && F(w1).trialOk === true && F(w1).status === 'trialing'
+        && fake.get(winner).status === 'trialing' && r3.paddle.length === 0 && UT(w1) === UT(w0), { status: r3.status, paddle: r3.paddle, w: F(w1).trialOk });
+
+      const o4 = uid();
+      const H4 = await household({ [o4]: 'owner' });
+      const c4 = await bindNew('C4', H4, o4, { status: 'trialing', trial: false, price: PRICE.monthly.noTrial, kind: 'bindCancel' });
+      const s4 = await sub(c4.id);
+      ok('C4 a no-trial record whose subscription is trialing: trialOk false, cancelled at once', c4.r.status === 200 && F(s4).trialOk === false && fake.get(c4.id).status === 'canceled'
+        && F(s4).status === 'canceled' && posts(c4.r).length === 1, { status: c4.r.status, paddle: c4.r.paddle });
+
+      const o5 = uid();
+      const H5 = await household({ [o5]: 'owner' });
+      const c5 = await bindNew('C5', H5, o5, { status: 'trialing', trial: false, price: PRICE.monthly.noTrial, before: (id) => {
+        hooks.beforeCommit = async () => { fake.change(id, { status: 'active', first_billed_at: fake.stamp() }); };
+      } });
+      const s5 = await sub(c5.id);
+      ok('C5 the fresh GET before a cancel finds the trial already active: no POST, intent cleared, stored active', c5.r.status === 200 && posts(c5.r).length === 0
+        && c5.r.paddle.length === 2 && !('cancelIntent' in F(s5)) && F(s5).status === 'active' && fake.get(c5.id).status === 'active', { status: c5.r.status, paddle: c5.r.paddle, s: F(s5) });
+
+      const offPlan = (calls) => calls.filter((c) => !(((c.method === 'GET' && /^\/subscriptions\/sub_[a-z\d]{26}$/.test(c.path)) || (c.method === 'POST' && /^\/subscriptions\/sub_[a-z\d]{26}\/cancel$/.test(c.path)))
+        && core.permissionFor(c.method, c.path)));
+      ok('C6 across the run Paddle was asked only GET /subscriptions/{id} and POST .../cancel, each with a permission row, and nothing unexpected (' + fake.calls.length + ' calls)',
+        fake.calls.length > 0 && offPlan(fake.calls).length === 0 && fake.unexpected.length === 0, { off: offPlan(fake.calls).slice(0, 3), unexpected: fake.unexpected });
+      ok('C6 companion: a planted list call is flagged by the same matcher', offPlan([{ method: 'GET', path: '/subscriptions' }]).length === 1 && offPlan([{ method: 'GET', path: '/subscriptions/' + c5.id }]).length === 0);
+    });
+
+    /* ==================== D. apply, order, household ==================== */
+    if (runs('D')) await section('D', async () => {
+      console.log('\nD. later changes, order and the household');
+      const o1 = uid();
+      const H1 = await household({ [o1]: 'owner' });
+      const d1 = await bindNew('D1', H1, o1, { status: 'trialing', kind: 'bind' });
+      const end1 = Date.now() + 40 * 86400000;
+      fake.change(d1.id, { status: 'active', first_billed_at: fake.stamp(), current_billing_period: { starts_at: fake.at(Date.now()), ends_at: fake.at(end1) }, next_billed_at: fake.at(end1) });
+      const older = fake.get(d1.id);
+      const r1 = await deliver('D1', 'subscription.updated', older, { kind: 'apply' });
+      let s1 = await sub(d1.id), p1 = await proOf(H1);
+      ok('D1 a newer update applies: active, paidOnce, the new until; pro follows', r1.status === 200 && F(s1).status === 'active' && F(s1).paidOnce === true && F(s1).until === end1
+        && p1.status === 'active' && p1.active === true && p1.until === end1, { s: F(s1), p1 });
+      fake.change(d1.id, { scheduled_change: { action: 'cancel', effective_at: fake.at(end1), resume_at: null } });
+      const r1b = await deliver('D1', 'subscription.updated', fake.get(d1.id), { kind: 'apply' });
+      s1 = await sub(d1.id); p1 = await proOf(H1);
+      ok('D1 a cancel scheduled for the period end: ending, still active until then', r1b.status === 200 && F(s1).ending === true && p1.ending === true && p1.active === true, p1);
+      const su = UT(s1), hu = UT(await hhDoc(H1));
+      const r2 = await deliver('D2', 'subscription.updated', older, { kind: 'replay' });
+      ok('D2 an older update after a newer one: 200, Paddle not asked, billingSubs and household updateTimes unchanged', r2.status === 200 && r2.paddle.length === 0
+        && UT(await sub(d1.id)) === su && UT(await hhDoc(H1)) === hu, { status: r2.status, paddle: r2.paddle });
+
+      const o3 = uid();
+      const H3 = await household({ [o3]: 'owner' }), H3b = await household({ [o3]: 'owner' });
+      const d3 = await bindNew('D3', H3, o3, { status: 'active', trial: false, kind: 'bind' });
+      const ad0 = await alarm('discount');
+      fake.change(d3.id, { discount: { id: BAD_DISCOUNT, starts_at: fake.stamp(), ends_at: null, type: 'percentage' } });
+      const r3 = await deliver('D3', 'subscription.updated', fake.get(d3.id), { kind: 'apply' });
+      const s3 = await sub(d3.id), p3 = await proOf(H3), ad1 = await alarm('discount');
+      ok('D3 a discount not in DISCOUNT_IDS added by a later update: not entitled (discountOk false, pro off), alarm discount', r3.status === 200 && F(s3).discountOk === false
+        && p3.active === false && ad1.count === ad0.count + 1, { s: F(s3).discountOk, p3, ad0, ad1 });
+      const d3b = await bindNew('D3', H3b, o3, { status: 'active', trial: false, kind: 'bind' });
+      fake.change(d3b.id, { discount: { id: OK_DISCOUNT, starts_at: fake.stamp(), ends_at: null, type: 'percentage' } });
+      await deliver('D3', 'subscription.updated', fake.get(d3b.id), { kind: 'apply' });
+      ok('D3 companion: with no discount, and with a discount DISCOUNT_IDS names, entitled', P(await proOf(H3b)).active === true && F(await sub(d3b.id)).discountOk === true);
+
+      const o4 = uid();
+      const H4 = await household({ [o4]: 'owner' });
+      const A = await bindNew('D4', H4, o4, { status: 'active', trial: false, kind: 'bind' });
+      const cB = fake.id('ctm');
+      const tB = await checkout(H4, o4, { trial: false, customer: cB, price: PRICE.monthly.noTrial });
+      const sB = fake.put(fake.sub({ status: 'active', customer: cB, price: PRICE.monthly.noTrial, txn: tB, hid: H4.hid }));
+      fake.change(A.id, { status: 'canceled', canceled_at: fake.stamp(), scheduled_change: null, next_billed_at: null });
+      let rin = null;
+      hooks.beforeCommit = async () => { rin = await inner('subscription.created', fake.created(sB.id)); };
+      const r4 = await deliver('D4', 'subscription.updated', fake.get(A.id));
+      const p4 = await proOf(H4), sa = await sub(A.id), sbb = await sub(sB.id);
+      ok('D4 a paid subscription B bound inside A\'s commit to canceled (200 both)', !!rin && rin.status === 200 && r4.status === 200 && !!sbb, { inner: rin && rin.status, outer: r4.status });
+      const proj = (id, d) => ({ id, status: d.status, discountOk: d.discountOk, priceOk: d.priceOk, householdGone: d.householdGone, refundEnded: d.refundEnded, trialOk: d.trialOk,
+        paidOnce: d.paidOnce, until: d.until, version: d.version, plan: d.plan, payerUid: d.payerUid, ending: d.ending });
+      const want = sa && sbb ? core.project([proj(A.id, F(sa)), proj(sB.id, F(sbb))], p4, Date.now(), core.POLICY).pro : null;
+      ok('D4 after the race pro is B\'s and active, equal to project() over both records read back', !!p4 && !!want && p4.subId === sB.id && p4.active === true
+        && EIGHT.filter((k) => k !== 'updatedAt').every((k) => p4[k] === want[k]), { p4, want });
+
+      for (const row of ['D5', 'D5b']) {
+        const o = uid();
+        const H = await household({ [o]: 'owner' });
+        const d = await bindNew(row, H, o, { status: 'active', trial: false, kind: 'bind' });
+        fake.change(d.id, { next_billed_at: fake.at(Date.now() + 31 * 86400000) });
+        if (row === 'D5') await delDoc('households/' + H.hid);
+        else hooks.beforeCommit = async () => { await delDoc('households/' + H.hid); };
+        const r = await deliver(row, 'subscription.updated', fake.get(d.id));
+        const s = await sub(d.id), sc = fake.get(d.id).scheduled_change;
+        ok('D5 household deleted ' + (row === 'D5' ? 'before the delivery' : 'inside the commit, after the read') + ': 200, still 404 after (never created), householdGone, cancel at period end',
+          r.status === 200 && !(await hhDoc(H)) && F(s).householdGone === true && !!sc && sc.action === 'cancel' && !('cancelIntent' in F(s))
+          && JSON.stringify(posts(r)) === '["POST /subscriptions/{id}/cancel 200"]', { status: r.status, gone: F(s).householdGone, sc, paddle: r.paddle, exists: !!(await hhDoc(H)) });
+      }
+
+      const o6 = uid();
+      const H6 = await household({ [o6]: 'owner' });
+      const d6 = await bindNew('D6', H6, o6, { status: 'active', trial: false, kind: 'bind' });
+      await delDoc('households/' + H6.hid);
+      await putRaw('households/' + H6.hid, { name: S('a new family'), ownerId: S(o6), members: M({ [o6]: 'owner' }) });
+      const n6 = await hhDoc(H6);
+      fake.change(d6.id, { next_billed_at: fake.at(Date.now() + 31 * 86400000) });
+      const r6 = await deliver('D6', 'subscription.updated', fake.get(d6.id));
+      const s6 = await sub(d6.id), n6b = await hhDoc(H6);
+      ok('D6 household recreated under the same id: 200, the new one gets no pro (updateTime unchanged), householdGone, the cancel runs', n6.createTime !== H6.createTime && r6.status === 200
+        && !('pro' in F(n6b)) && UT(n6b) === UT(n6) && F(s6).householdGone === true && posts(r6).length === 1 && fake.get(d6.id).scheduled_change && fake.get(d6.id).scheduled_change.action === 'cancel',
+      { status: r6.status, pro: F(n6b).pro, gone: F(s6).householdGone, paddle: r6.paddle });
+
+      const D7 = [['D7a', 'no members field', undefined, true], ['D7b', 'members {}', {}, true], ['D7c', 'members null', null, false], ['D7d', 'a member', 'one', false]];
+      for (const [row, what, members, cancels] of D7) {
+        const o = uid();
+        const H = await household({ [o]: 'owner' });
+        const d = await bindNew(row, H, o, { status: 'active', trial: false, kind: 'bind' });
+        const fields = Object.assign({}, H.fields, { deleteAfter: I(Date.now() - 1000), pro: (await hhDoc(H)).raw.fields.pro });
+        delete fields.members;
+        if (members === null) fields.members = { nullValue: null };
+        else if (members === 'one') fields.members = M({ [o]: 'owner' });
+        else if (members) fields.members = { mapValue: {} };
+        await putRaw('households/' + H.hid, fields);
+        const hu0 = await alarm('household_unknown');
+        fake.change(d.id, { next_billed_at: fake.at(Date.now() + 32 * 86400000) });
+        const r = await deliver(row, 'subscription.updated', fake.get(d.id));
+        const s = await sub(d.id), p = await proOf(H), hu1 = await alarm('household_unknown');
+        const sc = fake.get(d.id).scheduled_change;
+        if (cancels) ok(row + ' flagged for deletion with ' + what + ': cancel at the period end', r.status === 200 && posts(r).length === 1 && !!sc && sc.action === 'cancel', { status: r.status, paddle: r.paddle });
+        else ok(row + ' flagged for deletion with ' + what + ': no cancel, Pro unchanged (active)' + (members === null ? ', alarm household_unknown' : ''), r.status === 200 && posts(r).length === 0
+          && !sc && !!p && p.active === true && !('cancelIntent' in F(s)) && (members === null ? hu1.count === hu0.count + 1 : hu1.count === hu0.count), { status: r.status, paddle: r.paddle, p, hu0, hu1 });
+      }
+
+      const o8 = uid();
+      const H8 = await household({ [o8]: 'owner' });
+      const d8 = await bindNew('D8', H8, o8, { status: 'trialing', trial: false, price: PRICE.monthly.noTrial, before: () => {
+        hooks.beforeCommit = async () => { hooks.failFs = { method: 'GET', re: /\/households\//, status: 500 }; };
+      } });
+      const s8 = await sub(d8.id);
+      ok('D8 the household read before a cancel answers 500: 503, no POST, the intent kept', d8.r.status === 503 && posts(d8.r).length === 0 && !!s8 && !!F(s8).cancelIntent
+        && fake.get(d8.id).status === 'trialing', { status: d8.r.status, paddle: d8.r.paddle, intent: s8 && F(s8).cancelIntent });
+      const r8 = await deliver('D8', 'subscription.created', fake.created(d8.id));
+      const s8b = await sub(d8.id);
+      ok('D8 the next delivery cancels: 200, a GET then POST cancel, stored canceled', r8.status === 200 && JSON.stringify(r8.paddle) === JSON.stringify(['GET /subscriptions/{id} 200', 'POST /subscriptions/{id}/cancel 200'])
+        && F(s8b).status === 'canceled' && !('cancelIntent' in F(s8b)), { status: r8.status, paddle: r8.paddle });
+
+      const proFault = (docs) => docs.filter((d) => d.fields && d.fields.pro).map((d) => [d.name.split('/').pop(), Object.keys((d.fields.pro.mapValue && d.fields.pro.mapValue.fields) || {}).sort()])
+        .filter(([, k]) => JSON.stringify(k) !== JSON.stringify(EIGHT));
+      const hhs = await listAll('households');
+      const withPro = hhs.filter((d) => d.fields && d.fields.pro).length;
+      ok('D9 every household pro (' + withPro + ') holds exactly the eight fields', withPro > 5 && proFault(hhs).length === 0, proFault(hhs).slice(0, 3));
+      const staged = 'hhstaged' + RUN;
+      await putRaw('households/' + staged, { pro: { mapValue: { fields: { active: B(true), customer: S('ctm_x') } } } });
+      const flagged = proFault(await listAll('households')).some(([id]) => id === staged);
+      await delDoc('households/' + staged);
+      ok('D9 companion: a staged pro with a customer field is flagged by the same matcher', flagged);
+    });
+
+    /* ==================== E. refunds and chargebacks ==================== */
+    if (runs('E')) await section('E', async () => {
+      console.log('\nE. refunds and chargebacks');
+      const fresh = async (row) => { const o = uid(); const H = await household({ [o]: 'owner' }); const b = await bindNew(row, H, o, { status: 'active', trial: false, kind: 'bind' }); return { H, id: b.id }; };
+
+      const e1 = await fresh('E1');
+      const ar0 = await alarm('refund');
+      const adj1 = fake.adjustment({ sub: e1.id });
+      const r1 = await deliver('E1', 'adjustment.created', adj1, { kind: 'refund' });
+      const s1 = await sub(e1.id), p1 = await proOf(e1.H), ar1 = await alarm('refund');
+      ok('E1 an approved full refund on an active subscription: 200, alarm refund, lastAdjustment, refundEnded, pro.active false', r1.status === 200 && ar1.count === ar0.count + 1 && ar1.lastId === adj1.id
+        && F(s1).lastAdjustment && F(s1).lastAdjustment.action === 'refund' && F(s1).refundEnded === true && p1.active === false, { status: r1.status, s: F(s1), p1 });
+      ok('E1 then a fresh GET and POST cancel immediately: canceled at Paddle and stored, intent cleared, canceled for the refund', JSON.stringify(r1.paddle) === JSON.stringify(['GET /subscriptions/{id} 200', 'POST /subscriptions/{id}/cancel 200'])
+        && fake.get(e1.id).status === 'canceled' && F(s1).status === 'canceled' && !('cancelIntent' in F(s1)) && F(s1).canceled && F(s1).canceled.reason === 'refund', { paddle: r1.paddle, s: F(s1) });
+
+      const e2 = await fresh('E2');
+      const adjP = fake.adjustment({ sub: e2.id, status: 'pending_approval' });
+      const u2 = UT(await sub(e2.id)), h2 = UT(await hhDoc(e2.H));
+      const r2 = await deliver('E2', 'adjustment.created', adjP);
+      ok('E2 a refund awaiting approval: 200, nothing written, Paddle not asked', r2.status === 200 && r2.paddle.length === 0 && UT(await sub(e2.id)) === u2 && UT(await hhDoc(e2.H)) === h2, { status: r2.status, paddle: r2.paddle });
+      const r2b = await deliver('E2', 'adjustment.updated', Object.assign({}, adjP, { status: 'approved', updated_at: fake.stamp() }), { kind: 'refund' });
+      const s2 = await sub(e2.id);
+      ok('E2 its adjustment.updated, approved, acts as E1: Pro off, cancelled', r2b.status === 200 && F(s2).refundEnded === true && P(await proOf(e2.H)).active === false && fake.get(e2.id).status === 'canceled' && F(s2).status === 'canceled', { status: r2b.status, paddle: r2b.paddle });
+
+      const e3 = await fresh('E3');
+      const adj3 = fake.adjustment({ sub: e3.id });
+      fake.failNext('POST', /\/cancel$/, { status: 500 });
+      const r3 = await deliver('E3', 'adjustment.created', adj3);
+      let s3 = await sub(e3.id);
+      ok('E3 the cancel answers 500: 503, Pro already off, the intent kept with tries 1', r3.status === 503 && P(await proOf(e3.H)).active === false && F(s3).refundEnded === true
+        && F(s3).cancelIntent && F(s3).cancelIntent.tries === 1 && fake.get(e3.id).status === 'active', { status: r3.status, s: F(s3) });
+      const r3b = await deliver('E3', 'adjustment.created', adj3);
+      ok('E3 redelivered at once: Paddle not asked, 503', r3b.status === 503 && r3b.paddle.length === 0, { status: r3b.status, paddle: r3b.paddle });
+      await moveBack(e3.id, 120000);
+      const r3c = await deliver('E3', 'adjustment.created', adj3);
+      s3 = await sub(e3.id);
+      ok('E3 with lastTryAt two minutes back, redelivered: one GET, one POST, cancelled, 200', r3c.status === 200 && JSON.stringify(r3c.paddle) === JSON.stringify(['GET /subscriptions/{id} 200', 'POST /subscriptions/{id}/cancel 200'])
+        && F(s3).status === 'canceled' && !('cancelIntent' in F(s3)), { status: r3c.status, paddle: r3c.paddle });
+
+      const e4 = await fresh('E4');
+      const adj4 = fake.adjustment({ sub: e4.id });
+      const a429 = await alarm('paddle_429');
+      fake.failNext('POST', /\/cancel$/, { status: 429, retryAfter: 1 });
+      const r4 = await deliver('E4', 'adjustment.created', adj4);
+      const s4 = await sub(e4.id), a429b = await alarm('paddle_429');
+      ok('E4 the cancel answers 429 (Retry-After 1): 503, alarm paddle_429, the intent kept', r4.status === 503 && a429b.count === a429.count + 1 && !!F(s4).cancelIntent && F(s4).cancelIntent.tries === 1, { status: r4.status, a429, a429b });
+      await sleep(1300);
+      const r4b = await deliver('E4', 'adjustment.created', adj4);
+      ok('E4 redelivered after the pause but inside the minute: Paddle not asked, 503', r4b.status === 503 && r4b.paddle.length === 0, { status: r4b.status, paddle: r4b.paddle });
+      await restart();
+
+      const e5 = await fresh('E5');
+      const adj5 = fake.adjustment({ sub: e5.id });
+      const cf0 = await alarm('cancel_fail');
+      fake.failNext('POST', /\/cancel$/, { status: 500, times: 3 });
+      const seen5 = [];
+      for (let i = 0; i < 3; i++) {
+        const r = await deliver('E5', 'adjustment.created', adj5);
+        seen5.push([r.status, (F(await sub(e5.id)).cancelIntent || {}).tries, (await alarm('cancel_fail')).count - cf0.count]);
+        await moveBack(e5.id, 120000);
+      }
+      ok('E5 three failed tries: 503 each, tries 1, 2, 3, and cancel_fail raised once, at the third', JSON.stringify(seen5) === JSON.stringify([[503, 1, 0], [503, 2, 0], [503, 3, 1]]), seen5);
+
+      const e6 = await fresh('E6');
+      fake.change(e6.id, { status: 'canceled', canceled_at: fake.stamp(), scheduled_change: null, next_billed_at: null });
+      const r6 = await deliver('E6', 'adjustment.created', fake.adjustment({ sub: e6.id }), { kind: 'refund' });
+      const s6 = await sub(e6.id);
+      ok('E6 already canceled at Paddle: one GET, no POST, intent cleared, stored canceled, 200', r6.status === 200 && JSON.stringify(r6.paddle) === '["GET /subscriptions/{id} 200"]'
+        && !('cancelIntent' in F(s6)) && F(s6).status === 'canceled' && F(s6).refundEnded === true, { status: r6.status, paddle: r6.paddle });
+
+      const u7 = UT(await sub(e1.id)), h7 = UT(await hhDoc(e1.H)), ar7 = await alarm('refund');
+      const r7 = await deliver('E7', 'adjustment.created', adj1, { kind: 'replay' });
+      ok('E7 a processed adjustment again: 200, Paddle not asked, nothing written', r7.status === 200 && r7.paddle.length === 0 && UT(await sub(e1.id)) === u7
+        && UT(await hhDoc(e1.H)) === h7 && (await alarm('refund')).count === ar7.count, { status: r7.status, paddle: r7.paddle });
+
+      const e8 = await fresh('E8');
+      const ar8 = await alarm('refund');
+      const r8a = await deliver('E8', 'adjustment.created', fake.adjustment({ sub: e8.id, type: 'partial' }));
+      const s8 = await sub(e8.id);
+      ok('E8 a partial refund: 200, alarm refund, Pro unchanged, no cancel, Paddle not asked', r8a.status === 200 && (await alarm('refund')).count === ar8.count + 1 && P(await proOf(e8.H)).active === true
+        && F(s8).refundEnded === false && !('cancelIntent' in F(s8)) && r8a.paddle.length === 0 && F(s8).lastAdjustment.type === 'partial', { status: r8a.status, paddle: r8a.paddle });
+      for (const action of ['chargeback', 'chargeback_warning']) {
+        const before = await alarm('chargeback');
+        const r = await deliver('E8', 'adjustment.created', fake.adjustment({ sub: e8.id, action, type: 'full' }));
+        ok('E8 a ' + action + ': 200, alarm chargeback, Pro unchanged, Paddle not asked', r.status === 200 && (await alarm('chargeback')).count === before.count + 1
+          && P(await proOf(e8.H)).active === true && r.paddle.length === 0 && F(await sub(e8.id)).lastAdjustment.action === action, { status: r.status, paddle: r.paddle });
+      }
+      const unbound = fake.id('sub');
+      const subsBefore = (await listAll('billingSubs')).length, alarmsBefore = JSON.stringify((await listAll('billingAlarms')).map((d) => [d.name, d.updateTime]));
+      const r8n = await deliver('E8', 'adjustment.created', fake.adjustment({ sub: null }));
+      const r8u = await deliver('E8', 'adjustment.created', fake.adjustment({ sub: unbound }));
+      ok('E8 an adjustment with no subscription, and one for an unbound subscription: 200 each, nothing written', r8n.status === 200 && r8u.status === 200 && !(await sub(unbound))
+        && (await listAll('billingSubs')).length === subsBefore && JSON.stringify((await listAll('billingAlarms')).map((d) => [d.name, d.updateTime])) === alarmsBefore, { n: r8n.status, u: r8u.status });
+    });
+
+    /* ==================== F. the 429 read ==================== */
+    if (runs('F')) await section('F', async () => {
+      console.log('\nF. a 429 on Paddle\'s read');
+      const o = uid(), care = uid();
+      const H = await household({ [o]: 'owner', [care]: 'caregiver' });
+      const f1 = await bindNew('F', H, o, { status: 'active', trial: false, kind: 'bind' });
+      const cF = fake.id('ctm'), cG = fake.id('ctm');
+      const H4 = await household({ [o]: 'owner', [care]: 'caregiver' });
+      const t4 = await checkout(H4, o, { trial: false, customer: cF, price: PRICE.monthly.noTrial });
+      const t4b = await checkout(H4, care, { trial: false, customer: cG, price: PRICE.monthly.noTrial });
+      const s4 = fake.put(fake.sub({ status: 'active', customer: cF, price: PRICE.monthly.noTrial, txn: t4, hid: H4.hid }));
+      const s4b = fake.put(fake.sub({ status: 'active', customer: cG, price: PRICE.monthly.noTrial, txn: t4b, hid: H4.hid }));
+      fake.change(f1.id, { next_billed_at: fake.at(Date.now() + 33 * 86400000) });
+      const p1 = fake.get(f1.id);
+      const a0 = await alarm('paddle_429');
+      fake.failNext('GET', /^\/subscriptions\/sub_/, { status: 429, retryAfter: 4 });
+      const t0 = Date.now();
+      const r1 = await deliver('F1', 'subscription.updated', p1);
+      let s = await sub(f1.id);
+      ok('F1 the GET answers 429 (Retry-After 4): the signed update is applied, alarm paddle_429, 200', r1.status === 200 && F(s).version === core.versionOf(p1.updated_at)
+        && (await alarm('paddle_429')).count === a0.count + 1 && JSON.stringify(r1.paddle) === '["GET /subscriptions/{id} 429"]', { status: r1.status, paddle: r1.paddle });
+      fake.change(f1.id, { next_billed_at: fake.at(Date.now() + 34 * 86400000) });
+      const p2 = fake.get(f1.id);
+      const r2 = await deliver('F2', 'subscription.updated', p2);
+      s = await sub(f1.id);
+      ok('F2 a second delivery inside the pause: Paddle not asked, its payload applied', r2.status === 200 && r2.paddle.length === 0 && F(s).version === core.versionOf(p2.updated_at), { status: r2.status, paddle: r2.paddle });
+      const u3 = UT(s);
+      const r3 = await deliver('F3', 'subscription.updated', p1);
+      ok('F3 an older signed payload during the pause: refused by the version rule, updateTime unchanged, 200', r3.status === 200 && UT(await sub(f1.id)) === u3 && r3.paddle.length === 0, { status: r3.status, paddle: r3.paddle });
+      const r4 = await deliver('F4', 'subscription.created', fake.created(s4.id));
+      const d4 = await sub(s4.id);
+      ok('F4 a create during the pause binds from the payload, through the record (Paddle not asked)', r4.status === 200 && !!d4 && F(d4).version === core.versionOf(s4.updated_at)
+        && JSON.stringify(F(d4).keys) === JSON.stringify(['h:' + H4.hid, 'u:' + o, 'c:' + cF]) && r4.paddle.length === 0, { status: r4.status, paddle: r4.paddle });
+      const r4b = await deliver('F4', 'subscription.created', fake.created(s4b.id));
+      ok('F4 and through the owner check: a caregiver\'s checkout during the pause binds nothing', r4b.status === 200 && !(await sub(s4b.id)) && F(await getDoc('billingCheckouts/' + t4b)).refused === 'owner', { status: r4b.status });
+      const inPause = Date.now() - t0;
+      ok('F the pause rows ran inside the pause (' + inPause + ' ms of 4000)', inPause < 4000, inPause);
+      await sleep(Math.max(0, 4300 - (Date.now() - t0)));
+      fake.change(f1.id, { next_billed_at: fake.at(Date.now() + 35 * 86400000) });
+      const r5 = await deliver('F5', 'subscription.updated', fake.get(f1.id), { kind: 'apply' });
+      ok('F5 after the pause the next delivery asks Paddle again', r5.status === 200 && JSON.stringify(r5.paddle) === '["GET /subscriptions/{id} 200"]', { status: r5.status, paddle: r5.paddle });
+      await restart();
+    });
+
+    /* ==================== G. leaks ==================== */
+    if (runs('G')) await section('G', async () => {
+      console.log('\nG. nothing of Paddle\'s links, custom data or an email is kept or logged');
+      const finds = (texts) => { const out = []; for (const [where, t] of texts) for (const z of fake.sentinels) if (String(t).includes(z)) out.push(where); return out; };
+      const corpus = async () => {
+        const docs = [];
+        for (const c of ['billingSubs', 'billingCheckouts', 'billingAlarms', 'households']) for (const d of await listAll(c)) docs.push([c + '/' + d.name.split('/').pop(), JSON.stringify(d.fields || {})]);
+        return docs.concat(w.logs.map((l, i) => ['log ' + i, l]), all.map((a) => ['answer ' + a.row, a.text]), writeBodies.map((b, i) => ['commit ' + i, b]));
+      };
+      const c0 = await corpus();
+      const subsN = c0.filter(([k]) => k.startsWith('billingSubs/')).length;
+      ok('G1 no sentinel (management links, custom_data, an email) in any of ' + c0.length + ' documents, log lines, answers or commit bodies (' + subsN + ' billingSubs)', subsN > 0 && finds(c0).length === 0, finds(c0).slice(0, 5));
+      await putRaw('billingSubs/stagedleak' + RUN, { note: S('x ' + fake.sentinels[0]) });
+      const staged = finds(await corpus());
+      await delDoc('billingSubs/stagedleak' + RUN);
+      ok('G1 companion: a staged document holding the sentinel is found by the same matcher, then removed', staged.includes('billingSubs/stagedleak' + RUN) && !(await getDoc('billingSubs/stagedleak' + RUN)), staged);
+      const off = offVocab(w.logs);
+      ok('G2 every line workerd logged (' + w.logs.length + ') is in the webhook\'s fixed vocabulary', w.logs.length > 0 && w.logs.some((l) => /^paddle_webhook /.test(l)) && off.length === 0, off.slice(0, 4));
+      ok('G2 companion: a staged line with a URL, and one with a body, are flagged', offVocab(['paddle_webhook subscription.updated applied https://x.example/p']).length === 1
+        && offVocab(['paddle_webhook body {"a":1}']).length === 1 && offVocab(['paddle_webhook - bad_sig']).length === 0);
+    });
+
+    /* ==================== Z. the whole run ==================== */
+    if (runs('Z')) await section('Z', async () => {
+      console.log('\nZ. the whole run');
+      ok('Z1 nothing was refused by the outbound (the live Paddle host was never asked), and the fake saw nothing unexpected', w.refused.length === 0 && fake.unexpected.length === 0, { refused: w.refused, unexpected: fake.unexpected });
+      ok('Z2 no socket beyond loopback was tried', sockets.length === 0, sockets);
+      const staged = await new Promise((res) => {
+        const s = net.connect(9, '192.0.2.1');
+        const done = (how) => { clearTimeout(t); s.destroy(); res(how); };
+        const t = setTimeout(() => done('no answer'), 3000);
+        s.once('error', (e) => done(e.code || e.message));
+        s.once('connect', () => done('connected'));
+      });
+      const seen = sockets.indexOf('192.0.2.1');
+      ok('Z2 companion: a socket staged to 192.0.2.1 is refused and seen by the guard', seen !== -1 && staged === 'ECONNREFUSED', { staged, sockets });
+      if (seen !== -1) sockets.splice(seen, 1);
+      ok('Z3 one token request per isolate start (' + epochs.map((e) => e.tokens + '/' + e.fs).join(', ') + ' tokens/Firestore requests), every Firestore request under an issued token',
+        epochs.some((e) => e.fs > 0) && epochs.every((e) => e.tokens === (e.fs > 0 ? 1 : 0) && e.badAuth === 0), epochs);
+      const faults = all.map((a) => [a.row + ' (' + a.status + ')', (() => {
+        const out = [];
+        for (const [k, v] of Object.entries(TABLE)) if (a.headers[k] !== v) out.push(k);
+        if (a.headers['content-security-policy'] !== policy['Content-Security-Policy']) out.push('content-security-policy');
+        if (a.headers['reporting-endpoints'] !== policy['Reporting-Endpoints']) out.push('reporting-endpoints');
+        for (const k of Object.keys(a.headers)) if (k === 'content-security-policy-report-only' || k.startsWith('access-control-')) out.push(k);
+        return out;
+      })()]).filter((x) => x[1].length);
+      ok('Z4 every answer (' + all.length + ', ' + [...new Set(all.map((a) => a.status))].sort().join(', ') + ') carries the header table and this tree\'s strict policy', all.length > 0 && faults.length === 0, faults.slice(0, 4));
+      const label = (s) => {
+        const m = /^(\w+) (https:\/\/[^/]+)(\/\S*)$/.exec(s);
+        if (!m) return s;
+        if (m[2] === 'https://oauth2.googleapis.com') return 'token';
+        if (m[2] === 'https://sandbox-api.paddle.com') return 'paddle ' + m[1] + (m[3].endsWith('/cancel') ? ' cancel' : '');
+        if (m[3].endsWith(':runQuery')) return 'runQuery';
+        if (m[3].endsWith(':commit')) return 'commit';
+        const c = /\/documents\/([A-Za-z]+)\//.exec(m[3]);
+        return c ? c[1] : s;
+      };
+      const CEIL = { replay: 2, unbound: 4, bind: 8, bindCancel: 14, apply: 6, refund: 13 };
+      const over = all.filter((a) => a.kind && CEIL[a.kind] !== undefined && (a.subrequests.length > CEIL[a.kind] || (a.kind === 'replay' && a.paddle.length > 0)))
+        .map((a) => a.row + ' ' + a.kind + ' ' + a.subrequests.length + ' > ' + CEIL[a.kind] + ': ' + a.subrequests.map(label).join(', '));
+      const kinds = Object.keys(CEIL).map((k) => k + ' ' + all.filter((a) => a.kind === k).length + ' (max ' + Math.max(0, ...all.filter((a) => a.kind === k).map((a) => a.subrequests.length)) + ')');
+      ok('Z5 subrequests per delivery inside their ceilings: replay 2 and no Paddle call, unbound 4, bind 8, bind with a cancel 14, apply 6, refund with its cancel 13 [' + kinds.join('; ') + ']',
+        all.some((a) => a.kind) && over.length === 0, over.slice(0, 4));
+      if (b1) {
+        const seq = b1.r.subrequests.map(label);
+        const want = ['billingSubs', 'billingCheckouts', 'households', 'paddle GET', 'runQuery', 'runQuery', 'commit'];
+        ok('Z5 a plain bind is exactly billingSubs, billingCheckouts, household, Paddle GET, runQuery, runQuery, commit (a token first in an isolate)',
+          JSON.stringify(seq) === JSON.stringify(want) || JSON.stringify(seq) === JSON.stringify(['token'].concat(want)), seq);
+      }
+      const routeHits = ADDED.filter((f) => fs.existsSync(path.join(ROOT, f)) && ROUTE.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+      ok('Z6 no checkout or portal route string in the four files PR2 adds', ADDED.every((f) => fs.existsSync(path.join(ROOT, f))) && routeHits.length === 0, routeHits);
+      const planted = 'const u = base + "' + '/' + 'checkout' + '";';
+      ok('Z6 companion: a planted one, built by concatenation, is flagged by the same matcher', ROUTE.test(planted) && !ROUTE.test('POST /customers/x/portal-sessions'));
+    });
+  } catch (e) { ok('the run finished', false, (e && e.stack) || String(e)); } finally { if (w) await w.stop(); }
+
+  /* ==================== --self-test: each break must turn its rows red ==================== */
+  if (SELF && !fail && !process.env.PADDLE_WEBHOOK_FROM) {
+    const port = w ? w.port : 0;
+    console.log('\nself-test: ' + MUTANTS.length + ' breaks, each in a temp copy of the Worker\'s modules (same port, ' + port + ')');
+    const graph = helper.modulesOf(path.join(ROOT, 'workers'), helper.ENTRY);
+    const copy = (edits, file) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-paddle-emu-mut-'));
+      for (const [name, m] of Object.entries(graph)) { fs.mkdirSync(path.dirname(path.join(dir, 'workers', name)), { recursive: true }); fs.writeFileSync(path.join(dir, 'workers', name), m.contents); }
+      fs.copyFileSync(path.join(ROOT, 'workers', 'pro-billing/wrangler.toml'), path.join(dir, 'workers', 'pro-billing/wrangler.toml'));
+      if (file) {
+        const at = path.join(dir, 'workers', file);
+        let text = fs.readFileSync(at, 'utf8');
+        for (const [from, to] of edits) {
+          const n = text.split(from).length - 1;
+          if (n !== 1) { fs.rmSync(dir, { recursive: true, force: true }); return { missing: from, n }; }
+          text = text.replace(from, () => to);
+        }
+        fs.writeFileSync(at, text);
+      }
+      return { dir };
+    };
+    const child = (dir, only) => {
+      const env = Object.assign(cleanEnv(), { PADDLE_WEBHOOK_FROM: dir, PADDLE_WEBHOOK_ONLY: only, WEB_PORT: String(port) });
+      const r = spawnSync(process.execPath, [__filename], { env, encoding: 'utf8', timeout: 240000 });
+      const out = (r.stdout || '') + (r.stderr || '');
+      return { status: r.status, out, fails: out.split('\n').filter((l) => /^\s+FAIL /.test(l)) };
+    };
+    const t0 = Date.now();
+    const base = copy([], null);
+    await fetch('http://' + FSE + '/emulator/v1/projects/' + PROJECT + '/databases/(default)/documents', { method: 'DELETE' });
+    const control = child(base.dir, 'B,Z');
+    fs.rmSync(base.dir, { recursive: true, force: true });
+    ok('self-test: an unaltered copy of the module graph (' + Object.keys(graph).length + ' modules) passes sections B and Z', control.status === 0, { exit: control.status, fails: control.fails.slice(0, 3), tail: control.out.slice(-300) });
+    /* Its companion: an inert edit (a comment) in the same kind of copy leaves the same section green, so a red
+       below is the break's and not the copying's. */
+    const inert = copy([["/* The webhook's entry: { outcome, id }. A StoreError is 'busy'. */", '/* an inert comment */']], 'pro-billing/billing-store.js');
+    let quiet = { status: null, fails: ['the inert edit did not apply'] };
+    if (inert.dir) {
+      await fetch('http://' + FSE + '/emulator/v1/projects/' + PROJECT + '/databases/(default)/documents', { method: 'DELETE' });
+      quiet = child(inert.dir, 'B');
+      fs.rmSync(inert.dir, { recursive: true, force: true });
+    }
+    ok('self-test companion: an inert edit (a comment) in the same copy leaves section B green', quiet.status === 0 && quiet.fails.length === 0, { exit: quiet.status, fails: quiet.fails.slice(0, 3) });
+    if (control.status === 0) {
+      for (const [id, what, file, edits, only, rows] of MUTANTS) {
+        const c = copy(edits, file);
+        if (c.missing) { ok(id + ' the break "' + what + '" applies once to ' + file, false, { from: c.missing.slice(0, 120), found: c.n }); continue; }
+        await fetch('http://' + FSE + '/emulator/v1/projects/' + PROJECT + '/databases/(default)/documents', { method: 'DELETE' });
+        const r = child(c.dir, only);
+        fs.rmSync(c.dir, { recursive: true, force: true });
+        const red = rows.filter((row) => r.fails.some((l) => new RegExp('^\\s+FAIL ' + row + ' ').test(l)));
+        ok(id + ' ' + what + ': red on ' + rows.join(', '), r.status === 1 && red.length === rows.length, { exit: r.status, red, fails: r.fails.map((l) => l.trim().slice(0, 100)).slice(0, 4) });
+      }
+    }
+    console.log('  (self-test took ' + Math.round((Date.now() - t0) / 1000) + ' s)');
+  }
+  console.log('\n' + pass + ' passed, ' + fail + ' failed (' + Math.round((Date.now() - STARTED) / 1000) + ' s)');
+  console.log(fail ? 'PADDLE-WEBHOOK-EMU: FAIL' : 'PADDLE-WEBHOOK-EMU: PASS');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.log('  FAIL threw ' + (e && e.stack)); console.log('PADDLE-WEBHOOK-EMU: FAIL'); process.exit(1); });
