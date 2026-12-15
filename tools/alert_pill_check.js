@@ -63,7 +63,7 @@ const PASS_THROUGH = {
   openVisitDone: 1, markVisit: 1, healthRowGo: 1, obLogNappy: 1, pickColor: 1, promptAct: 2,
   setQuietHours: 1, setQuietAllow: 2,
   // 27 Nov 2026 parent-chosen reminders (canvas board 8A): the choice list in the Reminders sheet
-  setRemind: 2, setFeedMode: 1, setRemindGap: 2, openRemindCustom: 1, stepRemindGap: 2, addFeedTime: 0, removeFeedTime: 1,
+  setRemind: 2, setFeedMode: 1, setRemindGap: 2, openRemindCustom: 1, stepRemindGap: 2, addFeedTime: 0, removeFeedTime: 1, medPickHours: 1,
   // setItem rows in the Settings and Data sheets
   openAppearance: 0, addToHomeScreen: 1, openBabySheet: 0, openPregArchive: 0, openBabyProfile: 0, shareCubby: 0,
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
@@ -88,7 +88,7 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
   'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo', 'retryGrowVideo',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
-  'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime',
+  'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime', 'medPickHours',
   'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen'];
 // Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.
 const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide'];

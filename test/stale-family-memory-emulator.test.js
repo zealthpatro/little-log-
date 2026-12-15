@@ -253,9 +253,16 @@ async function until(fn, ms) {
     window.__lateHeld = []; window.__holdCommit = false; window.__holdInviteGet = false;
     const f = window.firebase && window.firebase.firestore;
     if (!f || !f.WriteBatch || !f.DocumentReference) return false;
+    /* Held, never dropped: p is observed at once (outcome), because a refusal that lands while held would
+       otherwise be Chrome's unhandled rejection from this harness, not from the app, and "no page errors"
+       would fail on it. The invite-get is refused at the rules' invites/from get (L114) whenever the SDK
+       sends it after Ann has signed out (it re-asks without her); CI saw exactly that on 4 Dec. The app
+       still gets the refusal on release, and if it leaves it unhandled, the promise returned here rejects
+       unhandled and "no page errors" sees it. */
     const hold = (p, kind) => {
-      const rec = { kind, held: true };
+      const rec = { kind, held: true, outcome: 'pending' };
       window.__lateHeld.push(rec);
+      p.then(() => { rec.outcome = 'answered'; }, (e) => { rec.outcome = 'refused: ' + ((e && e.code) || e); });
       return new Promise((res, rej) => { rec.go = () => { rec.held = false; p.then(res, rej); }; });
     };
     const commit = f.WriteBatch.prototype.commit;
@@ -481,6 +488,7 @@ async function until(fn, ms) {
     ok('(the form\'s six-second exit has fired with Bea signed in, before either answer is let through)', (await P.evaluate(() => Date.now() - window.__clickedAt)) > 6500);
     await P.evaluate(() => window.__releaseLate());
     await sleep(2500); // both answers and anything they start have landed
+    console.log('    (how the held answers came back: ' + JSON.stringify(await P.evaluate(() => (window.__lateHeld || []).map((r) => r.kind + '=' + r.outcome))) + ')');
     const beaTokens = await ownerLinkTokens(P);
     ok('L1 Ann\'s late link token does not land in Bea\'s memory', !lateTokens.some((x) => beaTokens.includes(x)), { lateTokens, beaTokens });
     const handed = await P.evaluate(() => window.__lateLink);

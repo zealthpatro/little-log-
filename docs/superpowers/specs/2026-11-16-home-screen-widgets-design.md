@@ -692,6 +692,8 @@ Android keeps the 16 Nov call for now (snapshot `shortcuts` only), labelled from
   sheet. Measure and Milestone get routes (6.5).
 - Pregnancy owner: Kicks (28w+), Contractions (36w+), Symptom, only with the pregnancy widget's opt-in. Caregiver in
   pregnancy: none. Loss holding with no living child: none (with one, the living child's baby shortcuts stay, F3).
+- Amendment, 14 Dec 2026: the list keys on the baby, not the screen. A family with a living child keeps that child's
+  shortcuts while the parent is viewing a pregnancy. Expecting or trying with no child, and loss with no child: none.
 - UX pass (16 Nov): a long-press is a glance anyone holding her phone can take, so the one switch, "Show my week on the
   home screen", covers both, and its helper says so (section 8). F4 holds the pregnancy widget, so the switch and these
   shortcuts wait with it; until then pregnancy shows no pregnancy shortcuts.
