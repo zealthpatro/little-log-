@@ -116,6 +116,10 @@ Added 17 November, after the founder reviewed the board:
 - F14. The quiet (and loss) tile is a small calm cub with "Cubby" in the brand font, not the large face. No buttons.
 - F15. A feed that was never logged reads "No feed yet" on every surface. An empty sleep or nappy still reads
   "not logged" (F11): the founder's words were about the feed.
+  Amended 14 Dec 2026 (medium, large and lock build): an empty sleep reads "No sleep yet" and an empty nappy reads
+  "No nappy yet", the same way "No feed yet" does, on every surface that has them (copy keys `status.noSleep` and
+  `status.noNappy`, `a11y.noSleep` and `a11y.noNappy`). "not logged" (`status.notYet`) stays in the copy file but no
+  face reads it any more.
 - F16. The long-press menu's nappy icon is the app's own nappy glyph, not an SF Symbol (6.10).
 
 ## 1. Intent
@@ -299,12 +303,17 @@ Updated 3:14 AM
   the five rows and 44pt buttons fit the height; 30sp on an Android 2x2 is 101dp against 106dp. A long name truncates
   the name, never "· last feed". Labels stay on every button: at 3am they carry the meaning (no icon-only grid).
 
-Lock screen (iOS only, accessoryRectangular and accessoryInline; post-birth only)
+Lock screen (iOS only, accessoryRectangular, accessoryInline and, from 14 Dec 2026, accessoryCircular; post-birth only)
 ```
 Last feed 2:10 AM
 1 hr, 5 min ago
 Robin · asleep since 2:40 AM          (or "Robin · woke 1:20 AM")
 ```
+- Amended 14 Dec 2026 (founder): a third lock screen family, accessoryCircular, shows the time of the last feed: "Fed"
+  over "2:10" over "AM" (the word is copy key `lock.fed`, iOS only). An old feed puts its day over the time in place
+  of "Fed" ("Sun"). With "Hide details on the lock screen" on, or no feed yet, or no baby, signed out, quiet or loss,
+  it reads "Cubby". Stale data shows "Cubby" too. Times only, like the other two: no button, no ring, nothing about
+  illness, medicine, dose or pregnancy. VoiceOver reads the same sentence as the small widget's feed line.
 - Times only, no buttons, no ring or gauge (IOSV:235; SPEC:351's ring is dropped). Inline: "Last feed 2:10 AM". With
   "Hide details on the lock screen" on (`lockScreen.hide`, 6.6): "Cubby" alone. Never pregnancy (SPEC:362, :435).
 - UX pass (16 Nov): colours are the system's vibrant primary and secondary, never hex, since iOS draws the lock screen.
@@ -709,7 +718,8 @@ Android keeps the 16 Nov call for now (snapshot `shortcuts` only), labelled from
 - tools/widget_gen.js writes `native-ios/CubbyWidget/Generated.swift`, `native-android/.../Generated.kt` and, Builder
   call (16 Nov, sy23), `res/values/widget_strings.xml`, never Capacitor's strings.xml (the manifest needs its app_name and
   title_activity_main). Hand-written Swift and Kotlin hold no user-facing literals.
-- App Intent allowlist (14 Dec 2026, F13). The gate fails any App Intent but these three, each only in its own file:
+- App Intent allowlist (14 Dec 2026, F13; amended the same day for the medium and large build). The gate fails any App
+  Intent but these four, each only in its own file:
   - `NapIntent` (reserved; the in-place sleep of D6, not built).
   - `CubbyOpenIntent`, the small widget's button, in `native-ios/Shared/GeneratedOpenIntent.swift`. Open only:
     `openAppWhenRun` is true, it is not offered in Shortcuts (`isDiscoverable` false), its `perform()` is the one call
@@ -717,7 +727,11 @@ Android keeps the 16 Nov call for now (snapshot `shortcuts` only), labelled from
     defaults). It is compiled into the App and the extension, so iOS runs it in the app's process; it rebuilds the link
     from a known button key and a checked baby id and opens it the way a widget's body tap does. It is the one intent
     that is not an `inPlace:true` entry, because it changes nothing.
-  - `SmallConfigIntent`, the Edit Widget sheet, in `native-ios/CubbyWidget/GeneratedConfig.swift`.
+  - `SmallConfigIntent`, the Edit Widget sheet of the small widget, in `native-ios/CubbyWidget/GeneratedConfig.swift`.
+  - `BoardConfigIntent`, the Edit Widget sheet of the medium and large widget (kind `cubby.medium`): the one "Your
+    button" parameter, Pump, Activity or Health, default Activity (6.2). Same file, same rule: it reads nothing and
+    writes nothing but its own choice. While an illness is open the fourth button shows Health whatever was picked
+    (6.3), and goes back to the pick after. The three lock screen widgets (`cubby.lock`) have no configuration.
   Both files are written by tools/widget_gen.js, because AppIntents reads titles as literals at build time.
 - tools/widget_parity_check.js (gate): regenerates in memory and fails on any diff with the committed files, or any
   undeclared platform difference. Builder call (16 Nov, sy11): the literal ban matches SwiftUI Text, Button and Label,

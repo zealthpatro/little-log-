@@ -2,298 +2,11 @@ import XCTest
 import SwiftUI
 import WidgetKit
 
-// MOCKUPS ONLY (founder review, 14 Dec 2026). Nothing here ships: no medium, large or lock widget exists. Every view in
-// this file lives in the test target. The small tiles are the REAL SmallWidgetView; the other sizes are drawn from the
-// same palette, fonts and button face. Set TEST_RUNNER_CUBBY_MOCKUP_OUT=<dir> to keep the sheets; without it they are
-// drawn into the temporary directory, so a change to the widget's pieces cannot leave this file unbuildable or blank.
-// Tinted, vibrant and StandBy tiles are simulations: ImageRenderer does not apply the system's recolouring.
-
-/// The words no shipped string covers yet (mock copy, for the founder to read; nothing here is in widget-copy.json).
-private enum MockWords {
-    static let robin = "Robin", wren = "Wren", longName = "Alexandria Catherine", dad = "Dad", mum = "Mum", nanny = "Nanny"
-    static let age = "2 months old", twinsNames = "Robin and Wren", updated = "Updated 3:14 AM"
-    static let lastFeed = "Last feed", lastSleep = "Last sleep", lastNappy = "Last nappy", sleep = "Sleep"
-    static let asleepNow = "Asleep now", sinceSleep = "since 2:40 AM", asleepRow = "Asleep since 2:40 AM"
-    static let t240 = "2:40 AM", t210 = "2:10 AM", t150 = "1:50 AM", t140 = "1:40 AM", t120 = "1:20 AM", t1240 = "12:40 AM", t1150 = "11:50 PM"
-    static let ago65 = "1 hr, 5 min ago", ago95 = "1 hr, 35 min ago", ago115 = "1 hr, 55 min ago", ago85 = "1 hr, 25 min ago"
-    static let tonight = "Tonight", woke = "Woke", asleep = "Fell asleep", feed = "Feed", nappy = "Nappy"
-    static let fed = "Fed", am = "AM", t = "2:10", dot = " · "
-}
-
-@MainActor
-private struct Mock {
-    let palette: SmallPalette
-    init(_ dark: Bool, _ mode: WidgetRenderingMode = .fullColor) { palette = SmallPalette(dark ? .dark : .light, mode) }
-
-    func text(_ s: String, _ size: CGFloat, _ weight: CGFloat = 600, display: Bool = false, soft: Bool = false) -> some View {
-        Text(verbatim: s)
-            .brandFont(display ? .display : .body, size, weight: weight, scales: .footnote)
-            .foregroundStyle(soft ? palette.inkSoft : palette.ink)
-            .lineLimit(1)
-            .minimumScaleFactor(0.85)
-    }
-}
-
-/// One column of the medium board: label, time, ago.
-private struct StatusCell: View {
-    let m: Mock
-    let label: String, value: String
-    var sub: String? = nil
-    var quiet = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            m.text(label, 11, 700, soft: true)
-            m.text(value, 15, 800, soft: quiet)
-            if let sub = sub { m.text(sub, 11, soft: true) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// The medium board's buttons: Sleep 1.3fr, the other three 0.9fr (spec 6.1), each the small widget's real face.
-private struct BoardButtons: View {
-    let width: CGFloat
-    var fourth = "activity"
-    var body: some View {
-        let unit = (width - 3 * SmallWidgetView.buttonGap) / 4.0
-        HStack(spacing: SmallWidgetView.buttonGap) {
-            ForEach(SmallButtons.faces(["feed", "sleep", "diaper", fourth], name: MockWords.robin), id: \.key) { b in
-                SmallButtonFace(button: b).frame(width: unit * (b.key == "sleep" ? 1.3 : 0.9))
-            }
-        }
-    }
-}
-
-private struct Header: View {
-    let m: Mock
-    var name = MockWords.robin
-    var age: String? = MockWords.age
-    var body: some View {
-        HStack(spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                m.text(age == nil ? name : name + MockWords.dot + age!, 15, 600, display: true).fixedSize()
-                m.text(name, 15, 600, display: true)   // the age goes first, then the name truncates (spec 6.1)
-            }
-            Spacer(minLength: 4)
-            m.text(MockWords.updated, 11, soft: true).fixedSize()
-        }
-    }
-}
-
-/// The twins header carries only the icon and the freshness line (spec 6.1); the one brand cub stands in for the icon.
-private struct TwinsHeader: View {
-    let m: Mock
-    var body: some View {
-        HStack {
-            SmallCub(width: 20)
-            Spacer()
-            m.text(MockWords.updated, 11, soft: true).fixedSize()
-        }
-    }
-}
-
-private struct TwinRow: View {
-    let m: Mock
-    let name: String, what: String
-    var ago: String? = nil
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                m.text(name, 13, 800).frame(width: 56, alignment: .leading)
-                m.text(what, 13).fixedSize()
-                Spacer(minLength: 4)
-                if let ago = ago { m.text(ago, 11, soft: true).fixedSize() }
-            }
-            HStack(spacing: 8) {
-                m.text(name, 13, 800).frame(width: 56, alignment: .leading)
-                m.text(what, 13)
-                Spacer(minLength: 0)
-            }
-        }
-    }
-}
-
-private struct MediumBoard: View {
-    enum Kind { case normal, noFeed, asleep, longName, ill, twins }
-    let kind: Kind
-    let width: CGFloat
-    let dark: Bool
-    var mode: WidgetRenderingMode = .fullColor
-    var body: some View {
-        let m = Mock(dark, mode)
-        let inner = width - 2 * SmallWidgetView.margin
-        VStack(alignment: .leading, spacing: 0) {
-            if kind == .twins {
-                TwinsHeader(m: m)
-                Spacer(minLength: 2)
-                TwinRow(m: m, name: MockWords.wren, what: MockWords.asleepRow)
-                Spacer(minLength: 2)
-                TwinRow(m: m, name: MockWords.robin, what: MockWords.lastFeed + " " + MockWords.t210, ago: MockWords.ago65)
-            } else {
-                Header(m: m, name: kind == .longName ? MockWords.longName : MockWords.robin)
-                Spacer(minLength: 2)
-                ViewThatFits(in: .vertical) {
-                    cells(m, ago: true)
-                    cells(m, ago: false)
-                }
-            }
-            Spacer(minLength: 4)
-            BoardButtons(width: inner, fourth: kind == .ill ? "health" : "activity")
-        }
-        .padding(SmallWidgetView.margin)
-    }
-
-    private func cells(_ m: Mock, ago: Bool) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            if kind == .noFeed {
-                StatusCell(m: m, label: MockWords.lastFeed, value: WCopy.statusNoFeed, quiet: true)
-            } else {
-                StatusCell(m: m, label: MockWords.lastFeed + MockWords.dot + MockWords.dad, value: MockWords.t210, sub: ago ? MockWords.ago65 : nil)
-            }
-            if kind == .asleep {
-                StatusCell(m: m, label: MockWords.sleep, value: MockWords.asleepNow, sub: MockWords.sinceSleep)
-            } else {
-                StatusCell(m: m, label: MockWords.lastSleep, value: MockWords.t120, sub: ago ? MockWords.ago115 : nil)
-            }
-            StatusCell(m: m, label: MockWords.lastNappy, value: MockWords.t140, sub: ago ? MockWords.ago95 : nil)
-        }
-    }
-}
-
-/// Large, two readings of F8 ("the night's story is later"). A keeps the medium board and adds tonight's last entries,
-/// which the snapshot does not carry today. B shows the same three facts larger and needs no new data.
-private struct LargeBoard: View {
-    let story: Bool
-    let width: CGFloat
-    let dark: Bool
-    var mode: WidgetRenderingMode = .fullColor
-    var noFeed = false
-    var name = MockWords.robin
-    var twins = false
-    var body: some View {
-        let m = Mock(dark, mode)
-        let inner = width - 2 * SmallWidgetView.margin
-        VStack(alignment: .leading, spacing: 0) {
-            if twins { TwinsHeader(m: m) } else { Header(m: m, name: name) }
-            Spacer(minLength: 6)
-            if twins {
-                if story {
-                    TwinRow(m: m, name: MockWords.wren, what: MockWords.asleepRow)
-                    Spacer(minLength: 4)
-                    TwinRow(m: m, name: MockWords.robin, what: MockWords.lastFeed + " " + MockWords.t210, ago: MockWords.ago65)
-                    Spacer(minLength: 6)
-                    Rectangle().fill(m.palette.inkSoft.opacity(0.3)).frame(height: 1)
-                    Spacer(minLength: 4)
-                    m.text(MockWords.tonight, 13, 600, display: true)
-                    line(m, MockWords.t240, MockWords.asleep, MockWords.wren, Color(hex: m.palette.tone.sleep))
-                    line(m, MockWords.t210, MockWords.feed, MockWords.robin, m.palette.feed)
-                    line(m, MockWords.t150, MockWords.feed, MockWords.wren, m.palette.feed)
-                    line(m, MockWords.t140, MockWords.nappy, MockWords.robin, Color(hex: m.palette.tone.diaper))
-                } else {
-                    baby(m, MockWords.wren, MockWords.t150, MockWords.sleep, MockWords.asleepNow, MockWords.t1240)
-                    Spacer(minLength: 8)
-                    baby(m, MockWords.robin, MockWords.t210, MockWords.lastSleep, MockWords.t120, MockWords.t140)
-                }
-            } else if story {
-                HStack(alignment: .top, spacing: 8) {
-                    StatusCell(m: m, label: MockWords.lastFeed + MockWords.dot + MockWords.dad, value: MockWords.t210, sub: MockWords.ago65)
-                    StatusCell(m: m, label: MockWords.lastSleep, value: MockWords.t120, sub: MockWords.ago115)
-                    StatusCell(m: m, label: MockWords.lastNappy, value: MockWords.t140, sub: MockWords.ago95)
-                }
-                Spacer(minLength: 6)
-                Rectangle().fill(m.palette.inkSoft.opacity(0.3)).frame(height: 1)
-                Spacer(minLength: 4)
-                m.text(MockWords.tonight, 13, 600, display: true)
-                line(m, MockWords.t210, MockWords.feed, MockWords.dad, m.palette.feed)
-                line(m, MockWords.t140, MockWords.nappy, MockWords.mum, Color(hex: m.palette.tone.diaper))
-                line(m, MockWords.t120, MockWords.woke, nil, Color(hex: m.palette.tone.sleep))
-                line(m, MockWords.t1240, MockWords.feed, MockWords.nanny, m.palette.feed)
-                line(m, MockWords.t1150, MockWords.asleep, nil, Color(hex: m.palette.tone.sleep))
-            } else {
-                big(m, MockWords.lastFeed, noFeed ? nil : MockWords.t210, noFeed ? nil : MockWords.ago65 + MockWords.dot + MockWords.dad, m.palette.feed)
-                Spacer(minLength: 4)
-                big(m, MockWords.lastSleep, MockWords.t120, MockWords.ago115, Color(hex: m.palette.tone.sleep))
-                Spacer(minLength: 4)
-                big(m, MockWords.lastNappy, MockWords.t140, MockWords.ago95 + MockWords.dot + MockWords.mum, Color(hex: m.palette.tone.diaper))
-            }
-            Spacer(minLength: 8)
-            BoardButtons(width: inner)
-        }
-        .padding(SmallWidgetView.margin)
-    }
-
-    private func baby(_ m: Mock, _ name: String, _ feed: String, _ sleepLabel: String, _ sleep: String, _ nappy: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            m.text(name, 17, 600, display: true)
-            HStack(alignment: .top, spacing: 8) {
-                StatusCell(m: m, label: MockWords.lastFeed, value: feed)
-                StatusCell(m: m, label: sleepLabel, value: sleep)
-                StatusCell(m: m, label: MockWords.lastNappy, value: nappy)
-            }
-        }
-    }
-
-    private func line(_ m: Mock, _ time: String, _ what: String, _ who: String?, _ dot: Color) -> some View {
-        HStack(spacing: 8) {
-            Circle().fill(dot).frame(width: 7, height: 7)
-            m.text(time, 13, 800).frame(width: 66, alignment: .leading)
-            m.text(what, 13)
-            Spacer(minLength: 4)
-            if let who = who { m.text(who, 11, soft: true) }
-        }
-        .frame(maxHeight: 26)
-    }
-
-    private func big(_ m: Mock, _ label: String, _ value: String?, _ sub: String?, _ dot: Color) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Circle().fill(dot).frame(width: 7, height: 7)
-                m.text(label, 13, 800, soft: true)
-            }
-            if let value = value {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    m.text(value, 30, 600, display: true).fixedSize()
-                    if let sub = sub { m.text(sub, 13, soft: true) }
-                }
-            } else {
-                m.text(WCopy.statusNoFeed, 22, 600, display: true, soft: true)
-            }
-        }
-    }
-}
-
-/// Lock screen accessories: the system draws them in its own single colour, so these are white on a photo-like ground.
-private struct LockRect: View {
-    let lines: [String]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { i, s in
-                Text(verbatim: s)
-                    .brandFont(.body, i == 0 ? 15 : 13, weight: i == 0 ? 800 : 600, scales: .footnote)
-                    .foregroundStyle(Color.white.opacity(i == 0 ? 1 : 0.7))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-        }
-        .frame(width: 160, height: 72, alignment: .leading)
-    }
-}
-
-private struct LockCircle: View {
-    let top: String, mid: String, bottom: String?
-    var body: some View {
-        ZStack {
-            Circle().fill(Color.white.opacity(0.16))
-            VStack(spacing: -2) {
-                Text(verbatim: top).brandFont(.body, 11, weight: 800).foregroundStyle(Color.white.opacity(0.7))
-                Text(verbatim: mid).brandFont(.display, 22, weight: 600).foregroundStyle(Color.white).minimumScaleFactor(0.7).lineLimit(1)
-                if let b = bottom { Text(verbatim: b).brandFont(.body, 11, weight: 700).foregroundStyle(Color.white.opacity(0.7)) }
-            }
-            .padding(.horizontal, 6)
-        }
-        .frame(width: 72, height: 72)
-    }
-}
+// Contact sheets of every widget size, drawn from the REAL views (SmallWidgetView, BoardWidgetView, the Lock views) with
+// the real models, so what a person looks at is what the extension draws. Set TEST_RUNNER_CUBBY_MOCKUP_OUT=<dir> to keep
+// the sheets; without it they are drawn into the temporary directory, so a change to the widget's pieces cannot leave this
+// file unbuildable or blank. Tinted, vibrant and StandBy tiles are simulations: ImageRenderer does not apply the system's
+// recolouring. The founder's option A for the large widget is parked and not drawn.
 
 /// One tile of a contact sheet: the widget, what it is, which board or spec section it follows, and any deviation.
 private struct Tile {
@@ -482,69 +195,118 @@ final class MockupTests: XCTestCase {
         try sheet("2-small-other", "SMALL: no-button variant, quiet, signed out, tinted (SIMULATION).", columns: 4, b)
     }
 
+    // ---- the real medium, large and lock widgets -------------------------------------------------------------------
+
+    private func snapJSON(name: String = "Robin", feed: Double? = 1_794_881_400_000, sleep: Double? = 1_794_878_400_000,
+                          nappy: Double? = 1_794_879_600_000, nap: Double? = nil, ill: Bool = false, state: String = "ok",
+                          hide: Bool = false, babies: Bool = true, staleBy: Double = 0) -> String {
+        func v(_ x: Double?) -> Any { x.map { $0 as Any } ?? NSNull() }
+        let b: [String: Any] = ["id": "b1", "name": name, "age": ["unit": "month", "n": 2], "healthOpen": ill,
+                                "last": ["feed": v(feed), "sleep": v(sleep), "nappy": v(nappy)],
+                                "by": ["feed": (feed == nil ? NSNull() as Any : "Dad" as Any), "sleep": NSNull(), "nappy": NSNull()],
+                                "nap": nap.map { ["start": $0, "ack": false] as [String: Any] as Any } ?? NSNull()]
+        let o: [String: Any] = ["v": 1, "state": state, "at": now.timeIntervalSince1970 * 1000 - staleBy, "activeBabyId": "b1",
+                                "lockScreen": ["hide": hide], "babies": babies ? [b] : [], "shortcuts": ["feed", "sleep", "diaper"],
+                                "buttons": ["feed", "sleep", "diaper", "pump", "activity", "health"]]
+        return String(data: try! JSONSerialization.data(withJSONObject: o), encoding: .utf8)!
+    }
+
+    private func board(_ json: String, picked: String = WDefaults.medium4) -> BoardModel {
+        BoardWidget.model(json: json, picked: picked, now: now, calendar: utc)
+    }
+
     private func mediumSheet() throws {
         var t: [Tile] = []
         let floor = CGSize(width: 320, height: 148), big = CGSize(width: 338, height: 158)
-        func add(_ title: String, _ ref: String, _ kind: MediumBoard.Kind, _ size: CGSize = CGSize(width: 320, height: 148), dark: Bool = false, type: DynamicTypeSize = .large) {
-            t.append(Tile(title: title, ref: ref, view: card(MediumBoard(kind: kind, width: size.width, dark: dark), size, dark: dark, type: type), size: size))
+        let stale = Double(WRules.staleMs) + 60_000
+        func add(_ title: String, _ ref: String, _ m: BoardModel, _ size: CGSize = CGSize(width: 320, height: 148), dark: Bool = false,
+                 type: DynamicTypeSize = .large, background: Bool = true) {
+            t.append(Tile(title: title, ref: ref, view: card(BoardWidgetView(model: m, background: background), size, dark: dark, type: type), size: size))
         }
-        add("320x148 floor, day", "Board Suite-16, spec 6.1 medium. Buttons 62x44 and 90x44. Margins 12.", .normal, floor)
-        add("320x148 floor, night", "Spec 6.1 night outlines.", .normal, floor, dark: true)
-        add("338x158, day", "6.1 medium.", .normal, big)
-        add("Asleep, night", "6.1: label reads Sleep. Phase A: the button only opens.", .asleep, floor, dark: true)
-        add("Illness: fourth is Health", "D4, 6.3.", .ill, floor)
-        add("No feed yet", "F15.", .noFeed, floor)
-        add("Long name", "6.1: the age goes first, then the name.", .longName, floor)
-        add("xxLarge, 320x148", "6.1: ago lines drop first where they do not fit.", .normal, floor, type: .xxLarge)
-        add("xxLarge, long name, night", "6.1.", .longName, floor, dark: true, type: .xxLarge)
-        add("Twins rows, day", "Board Suite-05, spec 6.1 twins. Wren asleep.", .twins, floor)
-        add("Twins rows, night", "Spec 6.1 twins. Phase A: Sleep opens Cubby (6.1 'Start both' is Phase B).", .twins, floor, dark: true)
-        t.append(Tile(title: "SIMULATION. Tinted", ref: "Accented mode, imitated tint.", view: tinted(MediumBoard(kind: .normal, width: 320, dark: false, mode: .accented), floor), size: floor))
-        try sheet("3-medium", "MEDIUM (Phase A board; MOCKUP, not built). Feed, Sleep, Nappy fixed + one pick (D4).", columns: 3, t)
+        add("320x148 floor, day", "Spec 6.1 medium. Buttons 44pt tall, margins 12.", board(snapJSON()), floor)
+        add("320x148 floor, night", "Spec 6.1 night outlines.", board(snapJSON()), floor, dark: true)
+        add("338x158, day", "6.1 medium.", board(snapJSON()), big)
+        add("Asleep, night", "6.1: label reads Sleep, 'Asleep now', since 2:40 AM.", board(snapJSON(nap: 1_794_883_200_000)), floor, dark: true)
+        add("Illness: fourth is Health", "6.3. The word Health only; nothing about the illness.", board(snapJSON(ill: true)), floor)
+        add("Pump picked", "6.2, Edit Widget: Your button.", board(snapJSON(), picked: "pump"), floor)
+        add("Nothing logged yet", "F15 amended: No feed, sleep, nappy yet.", board(snapJSON(feed: nil, sleep: nil, nappy: nil)), floor)
+        add("An old feed wears its day", "6.1: a day instead of the ago line.", board(snapJSON(feed: 1_794_881_400_000 - 30 * 3_600_000)), floor)
+        add("Long name", "6.1: the age goes first, then the name.", board(snapJSON(name: "Alexandria Catherine")), floor)
+        add("xxLarge, 320x148", "6.1: ago lines drop first, then the text steps down.", board(snapJSON()), floor, type: .xxLarge)
+        add("xxLarge, asleep, night", "Fullest face: the since line cannot drop.", board(snapJSON(name: "Alexandria Catherine", nap: 1_794_883_200_000)), floor, dark: true, type: .xxLarge)
+        add("xxLarge, 338x158", "Room for one step more.", board(snapJSON()), big, type: .xxLarge)
+        add("Catch up (stale)", "6.9: no statuses, no buttons.", board(snapJSON(staleBy: stale)), floor)
+        add("Signed out", "No buttons.", board(snapJSON(state: "signedOut", babies: false)), floor, dark: true)
+        add("Quiet or loss", "F14: the small cub and Cubby. No buttons.", board(snapJSON(state: "quiet", babies: false)), floor)
+        add("StandBy (background removed)", "F11: no buttons. SIMULATION.", board(snapJSON()), floor, dark: true, background: false)
+        t.append(Tile(title: "SIMULATION. Tinted", ref: "Accented mode, imitated tint.",
+                      view: tinted(BoardWidgetView(model: board(snapJSON()), background: true), floor), size: floor))
+        try sheet("3-medium", "MEDIUM, the real BoardWidgetView. Feed, Sleep, Nappy fixed + one pick (6.2).", columns: 3, t)
     }
 
     private func largeSheet() throws {
         let floor = CGSize(width: 320, height: 324), big = CGSize(width: 338, height: 354)
+        let stale = Double(WRules.staleMs) + 60_000
         var t: [Tile] = []
-        func add(_ title: String, _ ref: String, story: Bool, _ size: CGSize, dark: Bool = false, type: DynamicTypeSize = .large,
-                 noFeed: Bool = false, name: String = MockWords.robin, twins: Bool = false) {
-            let board = LargeBoard(story: story, width: size.width, dark: dark, noFeed: noFeed, name: name, twins: twins)
-            t.append(Tile(title: title, ref: ref, view: card(board, size, dark: dark, type: type), size: size))
+        func add(_ title: String, _ ref: String, _ m: BoardModel, _ size: CGSize, dark: Bool = false, type: DynamicTypeSize = .large,
+                 background: Bool = true) {
+            t.append(Tile(title: title, ref: ref, view: card(BoardWidgetView(model: m, large: true, background: background), size, dark: dark, type: type), size: size))
         }
-        add("A, tonight's list, day", "F8 ('later'), board Suite-11 recent list. Needs history the snapshot does not carry.", story: true, floor)
-        add("A, night", "Same.", story: true, floor, dark: true)
-        add("A, xxLarge", "6.1 type cap.", story: true, floor, type: .xxLarge)
-        add("B, three facts large, day", "Spec 6.1 type, scaled up. No new data. No log-in-one-tap row (board Suite-02 has one; D6 allows only Sleep in place).", story: false, floor)
-        add("B, night", "Same.", story: false, floor, dark: true)
-        add("B, 338x354, no feed yet", "F15.", story: false, big, noFeed: true)
-        add("A, long name, xxLarge", "6.1: the age goes first, then the name.", story: true, floor, type: .xxLarge, name: MockWords.longName)
-        add("A, twins, night", "Board Suite-05 / Suite-11. Spec gives no large twins layout: proposal.", story: true, floor, dark: true, twins: true)
-        add("B, twins, day", "Proposal, as above.", story: false, floor, twins: true)
-        for (title, story) in [("SIMULATION. A tinted", true), ("SIMULATION. B tinted", false)] {
-            t.append(Tile(title: title, ref: "Accented mode, imitated tint.", view: tinted(LargeBoard(story: story, width: 320, dark: false, mode: .accented), floor), size: floor))
-        }
-        try sheet("4-large", "LARGE (MOCKUP, not built). Two options for the founder: A tonight's story, B bigger facts.", columns: 3, t)
+        add("B, three big facts, day", "Founder's pick (14 Dec). No new data.", board(snapJSON()), floor)
+        add("B, night", "Dots wear each category's hue.", board(snapJSON()), floor, dark: true)
+        add("B, 338x354", "", board(snapJSON()), big)
+        add("Asleep", "'Asleep now', since 2:40 AM beside it.", board(snapJSON(nap: 1_794_883_200_000)), floor)
+        add("Illness: fourth is Health", "6.3.", board(snapJSON(ill: true)), floor, dark: true)
+        add("Nothing logged yet", "F15 amended.", board(snapJSON(feed: nil, sleep: nil, nappy: nil)), big)
+        add("An old feed wears its day", "A day, never an old time passed off as today's.", board(snapJSON(feed: 1_794_881_400_000 - 30 * 3_600_000)), floor)
+        add("xxLarge", "The times stay at 30pt.", board(snapJSON()), floor, type: .xxLarge)
+        add("xxLarge, long name, night", "6.1: the age goes first, then the name.", board(snapJSON(name: "Alexandria Catherine")), floor, dark: true, type: .xxLarge)
+        add("Catch up (stale)", "6.9.", board(snapJSON(staleBy: stale)), floor)
+        add("StandBy (background removed)", "No buttons. SIMULATION.", board(snapJSON()), floor, dark: true, background: false)
+        t.append(Tile(title: "SIMULATION. Tinted", ref: "Accented mode, imitated tint.",
+                      view: tinted(BoardWidgetView(model: board(snapJSON()), large: true, background: true), floor), size: floor))
+        try sheet("4-large", "LARGE, the real BoardWidgetView, option B (three big facts). Option A is parked.", columns: 3, t)
     }
 
     private func lockSheet() throws {
         let lockGround = LinearGradient(colors: [Color(red: 0.16, green: 0.20, blue: 0.30), Color(red: 0.34, green: 0.24, blue: 0.30)], startPoint: .top, endPoint: .bottom)
+        // SIMULATION of the system's vibrant white: the views set no colour of their own.
         func on<V: View>(_ v: V, _ size: CGSize) -> AnyView {
-            AnyView(v.frame(width: size.width, height: size.height).background(lockGround).environment(\.colorScheme, .dark))
+            AnyView(v.foregroundStyle(Color.white).frame(width: size.width, height: size.height).background(lockGround).environment(\.colorScheme, .dark))
         }
-        let rect = CGSize(width: 184, height: 92), circ = CGSize(width: 184, height: 92), line = CGSize(width: 260, height: 34)
-        func lock(_ key: String, _ v: [String: String] = [:]) -> String { WCopy.fill(WCopy.text(key) ?? key, v) }
-        let lf = lock("lock.lastFeed", ["time": "2:10 AM"])
+        let rect = CGSize(width: 160, height: 72), circ = CGSize(width: 76, height: 76), line = CGSize(width: 260, height: 34)
+        func lock(_ json: String) -> LockModel { LockWidget.model(json: json, now: now, calendar: utc) }
+        let old = snapJSON(feed: 1_794_881_400_000 - 30 * 3_600_000)
+        let napping = snapJSON(nap: 1_794_883_200_000)
+        let stale = snapJSON(staleBy: Double(WRules.staleMs) + 60_000)
         var t: [Tile] = []
-        t.append(Tile(title: "Rectangular, awake", ref: "6.1 lock, board Suite-04. SIMULATION of vibrant.", view: on(LockRect(lines: [lf, "1 hr, 5 min ago", "Robin · " + lock("lock.woke", ["time": "1:20 AM"])]), rect), size: rect))
-        t.append(Tile(title: "Rectangular, asleep", ref: "6.1 lock.", view: on(LockRect(lines: [lf, "1 hr, 5 min ago", "Robin · " + lock("lock.asleepSince", ["time": "2:40 AM"])]), rect), size: rect))
-        t.append(Tile(title: "Rectangular, long name", ref: "6.1: tail truncates.", view: on(LockRect(lines: [lf, "1 hr, 5 min ago", "Alexandria Catherine · " + lock("lock.woke", ["time": "1:20 AM"])]), rect), size: rect))
-        t.append(Tile(title: "Rectangular, twins", ref: "Board Suite-05. Spec 6.1 gives no twins lock layout: proposal.", view: on(LockRect(lines: [lock("lock.lastFeed", ["time": ""]).trimmingCharacters(in: .whitespaces), "Robin 2:10 AM", "Wren 1:50 AM"]), rect), size: rect))
-        t.append(Tile(title: "Rectangular, no feed yet", ref: "F15.", view: on(LockRect(lines: [WCopy.statusNoFeed, "Robin · " + lock("lock.woke", ["time": "1:20 AM"])]), rect), size: rect))
-        t.append(Tile(title: "Rectangular, details hidden", ref: "6.1: lockScreen.hide shows Cubby alone.", view: on(LockRect(lines: [WCopy.wordCubby]), rect), size: rect))
-        t.append(Tile(title: "Circular, time", ref: "NOT in spec (6.1 lists rectangular and inline; no ring). Proposal, mock word 'Fed'.", view: on(LockCircle(top: "Fed", mid: "2:10", bottom: "AM"), circ), size: circ))
-        t.append(Tile(title: "Circular, hidden or none", ref: "Proposal.", view: on(LockCircle(top: "", mid: WCopy.wordCubby, bottom: nil), circ), size: circ))
-        t.append(Tile(title: "Inline", ref: "6.1 inline: above the lock clock, the system's own font.", view: on(Text(verbatim: lf).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white), line), size: line))
-        t.append(Tile(title: "Inline, no feed yet", ref: "F15.", view: on(Text(verbatim: WCopy.statusNoFeed).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white), line), size: line))
+        func r(_ title: String, _ ref: String, _ json: String, type: DynamicTypeSize = .large) {
+            t.append(Tile(title: title, ref: ref, view: AnyView(on(LockRectView(model: lock(json)), rect).environment(\.dynamicTypeSize, type)), size: rect))
+        }
+        func c(_ title: String, _ ref: String, _ json: String) {
+            t.append(Tile(title: title, ref: ref, view: on(LockCircleView(model: lock(json)), circ), size: circ))
+        }
+        func i(_ title: String, _ ref: String, _ json: String) {
+            t.append(Tile(title: title, ref: ref, view: on(LockInlineView(model: lock(json)).font(.system(size: 16, weight: .semibold)), line), size: line))
+        }
+        r("Rectangular, awake", "6.1 lock. The system's own colour (simulated white).", snapJSON())
+        r("Rectangular, asleep", "6.1 lock.", napping)
+        r("Rectangular, long name", "6.1: the name truncates, never the tail.", snapJSON(name: "Alexandria Catherine"))
+        r("Rectangular, xLarge text", "The three lines still fit.", snapJSON(), type: .xLarge)
+        r("Rectangular, xxLarge text", "Capped at xLarge: same as above.", snapJSON(), type: .xxLarge)
+        r("Rectangular, old feed", "A day, no ago line.", old)
+        r("Rectangular, no feed yet", "F15.", snapJSON(feed: nil, sleep: nil))
+        r("Rectangular, details hidden", "6.1: Cubby alone, even when stale.", snapJSON(hide: true))
+        r("Rectangular, catch up", "6.9.", stale)
+        r("Rectangular, illness open", "Same as no illness: nothing about it here.", snapJSON(ill: true))
+        c("Circular, time", "Founder, 14 Dec: the time of the last feed.", snapJSON())
+        c("Circular, old feed", "The day over the time.", old)
+        c("Circular, no feed yet", "Cubby.", snapJSON(feed: nil))
+        c("Circular, hidden", "Cubby.", snapJSON(hide: true))
+        c("Circular, catch up", "Cubby.", stale)
+        i("Inline", "6.1 inline: above the lock clock, the system's own font.", snapJSON())
+        i("Inline, no feed yet", "F15.", snapJSON(feed: nil))
+        i("Inline, hidden", "Cubby alone.", snapJSON(hide: true))
 
         let s = CGSize(width: 158, height: 158)
         func standby(_ m: SmallWidgetModel, night: Bool) -> AnyView {
@@ -560,6 +322,6 @@ final class MockupTests: XCTestCase {
         t.append(Tile(title: "StandBy, lit room", ref: "F11: no buttons in StandBy. Real view, background removed. SIMULATION.", view: standby(model(), night: false), size: s))
         t.append(Tile(title: "StandBy, dark room (red)", ref: "Board Suite-21. SIMULATION of the system's red.", view: standby(model(), night: true), size: s))
         t.append(Tile(title: "StandBy, quiet", ref: "F14.", view: standby(model(state: "quiet", babies: false), night: false), size: s))
-        try sheet("5-lock-standby", "LOCK SCREEN accessories (not built) and STANDBY (the small widget, which differs: no buttons). No medicine, illness or pregnancy.", columns: 4, t)
+        try sheet("5-lock-standby", "LOCK SCREEN, the real views (rectangular, circular, inline), and STANDBY (the small widget, no buttons). No medicine, illness or pregnancy.", columns: 4, t)
     }
 }
