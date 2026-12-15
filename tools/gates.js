@@ -263,9 +263,10 @@ const TREE = [
      never a blank screen with nothing to tap. Seen red on gh/main 747bfdfe (body '' for 12 s). */
   { name: 'boot-lost-script', cmd: ['node', 'test/boot-lost-script.test.js', 'url'] },
   /* test/helpers/boot-wait.js, what a gate waits on after a seeded reload instead of a fixed sleep: a booted reload
-     goes through with its seed in state; a lost store-firebase.js (service worker bypassed, under it, and under a
-     screen that looks booted), a lost SDK file, a seed gone from storage and no navigation at all each throw a
-     BootFailure that names what broke. Five mutants of the helper, each red (docs/TESTING.md). */
+     goes through with its seed in state, and so does ?e2e=onboard, which empties state on purpose; a lost
+     store-firebase.js (service worker bypassed, under it, and under a screen that looks booted), a lost SDK file, a
+     seed gone from storage and no navigation at all each throw a BootFailure that names what broke. Booted is three
+     conditions (a new document, the e2e boot, the seed in state), each red without it (docs/TESTING.md). */
   { name: 'boot-wait',      cmd: ['node', 'test/boot-wait.test.js', 'url'] },
   /* apis.google.com held open never holds the door shut: declined at launch in the app, 4 s on a phone
      browser. Seen red on gh/main 747bfdfe (auth never resolved). */

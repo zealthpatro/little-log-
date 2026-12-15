@@ -2,7 +2,8 @@
  *
  * Gates that reload the app with a seed wait on bootWatch(page).ready() instead of a fixed sleep, so this holds
  * the helper to both halves. Green: a seeded reload resolves, with the seed in state. Red, each staged on one
- * reload and each followed by a plain reload that must boot again:
+ * reload and each followed by a plain reload that must boot again (H first holds the harness itself to that):
+ *   H  a stage whose arm throws: it is that case's FAIL, the next plain reload still runs, and the run carries on
  *   R1 store-firebase.js fails to load, service worker bypassed (request interception at the page)
  *   R2 store-firebase.js fails to load under the service worker, which serves it cache-first: it is dropped from
  *      the worker's caches and the worker's own fetch is failed, so the worker answers the page with nothing
@@ -11,7 +12,9 @@
  *   R5 store-firebase.js lost, yet the splash gone and the seed in state, as a boot that painted from storage
  *      before its own script ran would leave it: only "the e2e boot was reached" tells this from a boot
  *   R6 ready() with no navigation at all (the last document is booted too, and must not count)
- * Each must throw a BootFailure whose message names what broke and what was there.
+ * Each must throw a BootFailure whose message names what broke and what was there. Then green again:
+ *   O  ?e2e=onboard with her record in storage: that boot empties babies and pregnancy on purpose, so ready()
+ *      resolves there without checking a seed, with none passed and with one passed
  *
  *   node test/boot-wait.test.js <base url of this tree's server>
  * Fictional record (pregnancy p1, baby Robin).
@@ -58,22 +61,33 @@ const SEED = {
     const reload = () => page.reload({ waitUntil: 'networkidle2', timeout: 60000 });
 
     /* ready() must throw a BootFailure whose message matches every pattern in `want`. Printed whole, so a red run
-       shows the reading a gate would have printed. */
-    const red = async (label, stage, want) => {
-      await put();
-      let msg = null, other = null;
+       shows the reading a gate would have printed. A stage that cannot be set up (its arm or disarm throws, say R2
+       finding no service worker target, or the reload times out) is that case's FAIL, nothing is graded on a reload
+       that never happened, and the plain reload still runs, so the cases after it still run. `rec` is where the
+       verdicts go (H collects them to grade the harness itself). */
+    const red = async (label, stage, want, rec) => {
+      const check = rec || ok;
+      let setup = null;
       try {
+        await put();
         if (stage.arm) await stage.arm();
         await reload();
-      } finally { if (stage.disarm) await stage.disarm(); }
-      try { await boot.ready(label, { seed: SEED, timeout: 4000 }); } catch (e) { if (e && e.name === 'BootFailure') msg = e.message; else other = String((e && e.message) || e); }
-      ok(label + ': ready() throws a BootFailure', !!msg, other || 'it resolved: the helper called this a boot');
-      if (msg) console.log('         ' + msg);
-      for (const [what, re] of want) ok(label + ': it says ' + what, !!msg && re.test(msg), msg);
+      } catch (e) { setup = e; } finally {
+        if (stage.disarm) { try { await stage.disarm(); } catch (e) { setup = setup || e; } }
+      }
+      if (setup) {
+        check(label + ': its stage was set up', false, String((setup && setup.message) || setup).split('\n')[0].slice(0, 200));
+      } else {
+        let msg = null, other = null;
+        try { await boot.ready(label, { seed: SEED, timeout: 4000 }); } catch (e) { if (e && e.name === 'BootFailure') msg = e.message; else other = String((e && e.message) || e); }
+        check(label + ': ready() throws a BootFailure', !!msg, other || 'it resolved: the helper called this a boot');
+        if (msg) console.log('         ' + msg);
+        for (const [what, re] of want) check(label + ': it says ' + what, !!msg && re.test(msg), msg);
+      }
       // and a plain reload afterwards boots again: a failure does not stick to the helper or the page
-      await put(); await reload();
-      let again = null; try { await boot.ready(label + ', then a plain reload', { seed: SEED }); } catch (e) { again = String((e && e.message) || e); }
-      ok(label + ': the next plain reload boots again', again === null, again);
+      let again = null;
+      try { await put(); await reload(); await boot.ready(label + ', then a plain reload', { seed: SEED }); } catch (e) { again = String((e && e.message) || e); }
+      check(label + ': the next plain reload boots again', again === null, again);
     };
 
     console.log('G. a seeded reload boots, and ready() lets it through');
@@ -83,6 +97,20 @@ const SEED = {
     ok('ready() resolves', !!g && !gErr, gErr);
     const st = await page.evaluate(() => ({ preg: state.pregnancy && state.pregnancy.id, babies: state.babies.map((b) => b.id), cover: !!document.getElementById('llAuthOv') }));
     ok('and when it does, the seed is in state and boot\'s cover is down', st.preg === 'p1' && st.babies.join() === 'b1' && !st.cover, st);
+
+    console.log('\nH. a stage that cannot be set up is its own case\'s FAIL, and the run carries on');
+    const hGot = [];
+    let hEscaped = null;
+    try {
+      await red('H', { arm: async () => { throw new Error('staged: this arm cannot be set up'); } }, [['anything at all', /./]],
+        (n, c, x) => hGot.push({ n: n, c: !!c, x: x }));
+    } catch (e) { hEscaped = String((e && e.message) || e); }
+    ok('H: red() returns instead of throwing', hEscaped === null, hEscaped);
+    ok('H: the case is a FAIL that carries the arm\'s own error',
+      hGot.some((r) => !r.c && r.n === 'H: its stage was set up' && /staged: this arm cannot be set up/.test(String(r.x))), hGot);
+    ok('H: and nothing is graded on the reload that never happened', hGot.filter((r) => !r.c).length === 1
+      && !hGot.some((r) => /ready\(\) throws|it says/.test(r.n)), hGot);
+    ok('H: the next plain reload still runs and boots', hGot.some((r) => r.c && r.n === 'H: the next plain reload boots again'), hGot);
 
     // R1: the page asks the network itself (service worker bypassed), and that request fails.
     let handler = null, hits = 0;
@@ -136,7 +164,7 @@ const SEED = {
     hits = 0;
     await red('R3', pageFail(/firebase-firestore-compat\.js(\?|$)/), [
       ['which file did not load', /failed script loads: [^;]*firebase-firestore-compat\.js \(net::ERR_FAILED\)/],
-      ['firebase-init.js stopped, at the connection card', /missing: window\.LL \(firebase-init\.js did not finish: a Firebase SDK file did not load, so it put up the connection card\)/],
+      ['firebase-init.js stopped, at the connection card', /missing: the e2e boot \(window\.LL\.role unset: firebase-init\.js did not finish, there is no window\.LL: a Firebase SDK file did not load, so it put up the connection card\)/],
       ['and that card is what is on screen', /LL no, LL\.auth no, e2e boot not reached, connection card up/],
       ['the seed was still in storage', /stored=yes/],
     ]);
@@ -169,7 +197,29 @@ const SEED = {
     let r6 = null;
     try { await boot.ready('R6', { seed: SEED, timeout: 1500 }); } catch (e) { r6 = e; }
     ok('R6: the document the last ready() saw does not count as a new boot', !!r6 && r6.name === 'BootFailure' && /missing: a new document/.test(r6.message), r6 && r6.message);
+    ok('R6: and it names the wait it was given, 1.5 s', !!r6 && /within 1\.5 s\n/.test(r6.message), r6 && r6.message.split('\n')[0]);
     if (r6) console.log('         ' + r6.message);
+
+    /* O: the onboard boot (app/store-firebase.js, e2e=onboard) sets babies and pregnancy empty whatever storage
+       holds, for the first-run wizard. ready() must not wait there for a record that boot never puts in state. */
+    console.log('\nO. ?e2e=onboard with her record in storage');
+    const onboard = async (label, o) => {
+      await put();
+      await page.goto(BASE + '/app/?e2e=onboard', { waitUntil: 'networkidle2', timeout: 60000 });
+      let err = null; try { await boot.ready(label, Object.assign({ timeout: 6000 }, o)); } catch (e) { err = String((e && e.message) || e); }
+      const seen = await page.evaluate(() => {
+        let kept = null; try { kept = JSON.parse(localStorage.getItem('little-log-v1')); } catch (e) {}
+        return { kept: kept ? [kept.pregnancy && kept.pregnancy.id, (kept.babies || []).map((b) => b.id).join()] : null,
+          state: [state.pregnancy && state.pregnancy.id, state.babies.length], role: !!(window.LL && window.LL.role) };
+      });
+      return { err: err, seen: seen };
+    };
+    const o1 = await onboard('O, no seed');
+    ok('O: the stage is real: her record is in storage, the onboard boot ran, and state holds none of it',
+      !!o1.seen.kept && o1.seen.kept.join() === 'p1,b1' && o1.seen.role && o1.seen.state[0] === null && o1.seen.state[1] === 0, o1.seen);
+    ok('O: ready() with no seed resolves there', o1.err === null, o1.err);
+    const o2 = await onboard('O, the seed passed', { seed: SEED });
+    ok('O: and with the seed passed it resolves too (the seed is not checked under ?e2e=onboard)', o2.err === null, o2.err);
   } catch (e) {
     ok('the run reached its end', false, String((e && e.stack) || e).slice(0, 400));
     code = 2;

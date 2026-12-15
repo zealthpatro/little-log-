@@ -11,21 +11,28 @@
  *   await page.reload({ waitUntil: 'networkidle2' });
  *   await boot.ready('section 8', { seed }); // resolves once booted with `seed`, or throws a BootFailure that says why
  *
- * Booted means the ?e2e=1 (or ?e2e=onboard) boot has reached its own end (app/store-firebase.js, "Local E2E boot"),
- * in a NEW document (not the one the last ready() saw, which is booted too and would answer yes at once):
- *   - firebase-init.js set window.LL.auth (it puts up the connection card instead when an SDK file is missing);
- *   - store-firebase.js reached the e2e boot (it sets window.LL.role there);
- *   - its Store.load() resolved: that applies the seed, renders, and takes boot's cover (#llAuthOv) down;
- *   - the splash (#cubbySplash) has gone (?e2e takes it out as soon as the first screen paints);
- *   - state holds the seed: its pregnancy's id (or no pregnancy) and every one of its babies' ids. The seed is the
+ * Booted is three things, and only these three decide it; test/boot-wait.test.js holds each with a case that is
+ * red without it:
+ *   - a NEW document, not the one the last ready() saw (that one is booted too and would answer yes at once; R6);
+ *   - the ?e2e=1 (or ?e2e=onboard) boot reached in it: app/store-firebase.js sets window.LL.role there ("Local E2E
+ *     boot"), so a store-firebase.js or firebase-init.js that never loaded or ran never gets this far (R5, where the
+ *     screen and state look booted anyway, and R1 to R3);
+ *   - the seed in state: its pregnancy's id (or no pregnancy) and every one of its babies' ids (R4). The seed is the
  *     object the gate stored ({ seed }); without one, whatever little-log-v1 holds now; { seed: false } skips this.
+ *     Under ?e2e=onboard it is never checked, whatever was passed: that boot empties babies and pregnancy on purpose
+ *     (the first-run wizard), so a record in storage is never in state there (O).
+ * The e2e boot sets LL.role and calls Store.load() in one turn, and Store.load() reads localStorage without waiting
+ * on anything, so by the next look its callback has run too: the seed in state, a render, boot's cover down.
+ * Everything else ready() reads (LL and LL.auth, the cover #llAuthOv, the splash and its last step, the service
+ * worker, storage) decides nothing: it is there to say what happened when the wait fails.
  * When that has not happened within the timeout (20 s; boot lands within milliseconds of networkidle2), ready()
  * throws a BootFailure. Its message names every part that never came true and what was there instead: script
  * loads that failed since the last ready(), page and console errors, LL and LL.auth, the splash's last step and
  * whether it shows its failure card, the cover, whether a service worker controls the page, what storage holds and
  * what state.pregnancy holds. stored=yes: the seed was there and boot never took it (a script load, the runner).
  * stored=no or stored=other: the record the gate stored has left the device, which is a P0 until shown otherwise.
- * test/boot-wait.test.js stages each of these and holds the helper to naming it.
+ * A gate that arrives by a link that may rewrite the record (preg-deeplink) waits with { seed: false } and leaves the
+ * record to its own checks, so a link that replaced it fails by name instead of reading as a boot that never took it.
  */
 'use strict';
 const { waitFor } = require('./wait-for.js');
@@ -40,7 +47,7 @@ class BootFailure extends Error {
 const pid = (p) => (p ? String(p.id || '(no id)') : null);
 const ids = (bs) => (Array.isArray(bs) ? bs.map((b) => b && b.id) : []);
 
-/* Runs in the page, so it is self-contained. Every part of "booted", and what was there.
+/* Runs in the page, so it is self-contained. The three parts of "booted", and what else was there.
    want: { preg, babies } the seed's ids, null for "whatever storage holds", false for "do not check". */
 function look(key, steps, want) {
   var d = document, LL = window.LL, S = window.__cubbySplash;
@@ -52,12 +59,14 @@ function look(key, steps, want) {
   var raw = null; try { raw = localStorage.getItem(key); } catch (e) {}
   var kept = null; try { kept = raw ? JSON.parse(raw) : null; } catch (e) { kept = null; }
   var keptPreg = pid(kept && kept.pregnancy), keptBabies = ids(kept && kept.babies);
-  var target = want || { preg: keptPreg, babies: keptBabies };
+  var onboard = new URLSearchParams(location.search).get('e2e') === 'onboard';
+  var check = onboard ? false : want;   // the onboard boot empties babies and pregnancy on purpose
+  var target = check === false ? null : (check || { preg: keptPreg, babies: keptBabies });
   var st; try { st = state; } catch (e) { st = undefined; }   // the app's own top-level binding
   var stepN = (S && S.steps && S.steps.length) ? S.steps[S.steps.length - 1][1] : 0;
   return {
     doc: doc,
-    ll: !!LL, llAuth: !!(LL && LL.auth), e2e: !!(LL && LL.role),
+    ll: !!LL, llAuth: !!(LL && LL.auth), e2e: !!(LL && LL.role), onboard: onboard,
     cover: ov ? (ov.classList.contains('ll-booting') ? 'boot cover' : ov.querySelector('.conn-card') ? 'connection card' : 'a screen') : null,
     connCard: !!d.querySelector('.conn-card'),
     splash: sp ? (sp.classList.contains('sp-failed') ? 'failure card' : 'up') : null,
@@ -67,24 +76,24 @@ function look(key, steps, want) {
     keptPreg: keptPreg, keptBabies: keptBabies, target: target,
     hasState: st !== undefined,
     statePreg: st ? pid(st.pregnancy) : undefined, stateBabies: ids(st && st.babies),
-    landed: want === false || (!!st && pid(st.pregnancy) === target.preg && has(ids(st.babies), target.babies)),
+    landed: check === false || (!!st && pid(st.pregnancy) === target.preg && has(ids(st.babies), target.babies)),
   };
 }
 
-const booted = (p, prev) => p.doc !== prev && p.llAuth && p.e2e && !p.cover && !p.splash && p.hasState && p.landed;
+/* The three conditions, each held by a case in test/boot-wait.test.js (R6, R5, R4). Nothing else decides it. */
+const booted = (p, prev) => p.doc !== prev && p.e2e && p.landed;
 
-/* What never came true, in the order boot does it, so the first item is the one that broke. */
+/* Which of the three never came true, in boot's order, each with the earliest reason look() can see. */
 function missing(p, prev) {
   const m = [];
   if (p.doc === prev) m.push('a new document (this is the one the last ready() saw: did the navigation happen?)');
   // firebase-init.js sets LL only after its SDK guard, so a missing SDK file leaves no LL at all.
-  if (!p.llAuth) m.push('window.LL' + (p.ll ? '.auth' : '') + ' (firebase-init.js did not finish: '
-    + (p.connCard ? 'a Firebase SDK file did not load, so it put up the connection card' : 'it, or a Firebase SDK file, did not load or run') + ')');
-  if (p.llAuth && !p.e2e) m.push('the e2e boot (window.LL.role unset: store-firebase.js did not load, or stopped before it)');
-  if (p.cover) m.push('boot\'s cover (#llAuthOv) coming down: it is still up, as ' + p.cover + ' (Store.load() never finished)');
-  if (p.splash) m.push('the splash (#cubbySplash) leaving: it is ' + (p.splash === 'up' ? 'still up' : 'showing its failure card'));
-  if (!p.hasState) m.push('the app\'s state (the inline app script never ran)');
-  else if (!p.landed) m.push('the seed in state (pregnancy ' + p.target.preg + ' wanted, state.pregnancy ' + p.statePreg
+  if (!p.e2e) m.push('the e2e boot (window.LL.role unset: ' + (!p.ll
+    ? 'firebase-init.js did not finish, there is no window.LL: ' + (p.connCard ? 'a Firebase SDK file did not load, so it put up the connection card' : 'it, or a Firebase SDK file, did not load or run')
+    : !p.llAuth ? 'firebase-init.js did not finish, window.LL has no auth'
+    : 'store-firebase.js did not load, or stopped before it') + ')');
+  if (!p.landed) m.push(!p.hasState ? 'the seed in state (there is no state: the inline app script never ran)'
+    : 'the seed in state (pregnancy ' + p.target.preg + ' wanted, state.pregnancy ' + p.statePreg
     + (p.target.babies.length ? '; babies ' + p.target.babies.join(',') + ' wanted, state has ' + (p.stateBabies.join(',') || 'none') : '') + ')');
   return m;
 }
@@ -119,7 +128,8 @@ function bootWatch(page, opts) {
     loads = []; errors = [];
     if (w.ok) { prev = w.value.doc; return w.value; }
     const p = last;
-    const head = 'BOOT FAILURE after ' + label + ': the app did not boot with its seed within ' + Math.round(limit / 1000) + ' s';
+    const head = 'BOOT FAILURE after ' + label + ': the app did not boot' + (want === false ? '' : ' with its seed')
+      + ' within ' + Math.round(limit / 100) / 10 + ' s';   // 1500 ms is "1.5 s", never "2 s"
     if (!p) throw new BootFailure(head + '\n         the page never answered: ' + (w.error || 'no reply'));
     const there = [
       'failed script loads: ' + (seenLoads.length ? seenLoads.join(', ') : 'none heard'),
@@ -130,7 +140,7 @@ function bootWatch(page, opts) {
       'service worker ' + (p.sw ? 'on' : 'off'),
       'stored=' + p.stored + (p.stored === 'no' ? ' (nothing under ' + KEY + ')'
         : ' (pregnancy ' + p.keptPreg + ', babies ' + (p.keptBabies.join(',') || 'none') + ')'),
-      'state.pregnancy ' + (p.hasState ? p.statePreg : '(no state)'),
+      'state.pregnancy ' + (p.hasState ? p.statePreg : '(no state)') + (p.onboard ? ' (?e2e=onboard: the seed is not checked there)' : ''),
     ];
     throw new BootFailure(head
       + '\n         missing: ' + (missing(p, prev).join('; ') || '(nothing: it booted as the time ran out)')

@@ -161,7 +161,7 @@ let browser = null;
      fails by name, saying which script did not load and whether the seed was still in storage (stored=yes is a
      script load or the runner; stored=no is her record gone, a P0). test/helpers/boot-wait.js. */
   const settle = async (label, s) => {
-    await boot.ready(label, { seed: s });
+    await boot.ready(label, { seed: s });   // s false: boot only, the record is the caller's to check
     await page.evaluate(() => { try { window.__toasts = []; window.toast = function (m) { window.__toasts.push(m); }; } catch (e) {} });
     await sleep(150);
   };
@@ -177,12 +177,16 @@ let browser = null;
   /* Arrive the way she would: a real URL with the deep-link query on it. stashDeepLink puts it in
      sessionStorage at load, scheduleDeepLink polls, maybeRunDeepLink fires runDeepLink 350ms
      later. Nothing here calls runDeepLink by hand. So after boot, wait for the stash to be taken
-     (maybeRunDeepLink clears it as it arms runDeepLink), then give runDeepLink its 350 ms and the
-     sheet it opens time to draw. A link nothing takes is the assertions' to catch, after 10 s. */
+     (maybeRunDeepLink clears it as it arms runDeepLink, and only once boot's cover is down, which
+     is when the seed is in state), then give runDeepLink its 350 ms and the sheet it opens time to
+     draw. A link nothing takes is the assertions' to catch, after 10 s.
+     The wait is for the boot only, never for the seed: by networkidle2 the link has usually run,
+     and a link that replaced her record must fail sections 1 to 4 by name, not stop the run as a
+     boot that "never took its seed" (stored=other). The record is those sections' to check. */
   const arrive = async (s, qs) => {
     await put(s);
     await page.goto(BASE + '/app/?e2e=1&' + qs, { waitUntil: 'networkidle2', timeout: 40000 });
-    await settle('arriving at ?' + qs + ' in section ' + section, s);
+    await settle('arriving at ?' + qs + ' in section ' + section, false);
     await waitFor(() => page.evaluate(() => !sessionStorage.getItem('cubby-dl')), { timeout: 10000 });
     await sleep(900);
   };
