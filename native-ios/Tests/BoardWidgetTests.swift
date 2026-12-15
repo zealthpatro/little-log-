@@ -198,8 +198,18 @@ final class BoardWidgetTests: XCTestCase {
         XCTAssertEqual(m.a11y, "Robin's last feed, 2:10 AM")
         XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?baby=b1&from=widget")
         XCTAssertEqual(lock(snap([baby(nap: feedMs + 30 * 60_000)])).lines.last,
-                       LockLine(name: "Robin", text: WCopy.sepDot + "asleep since 2:40 AM"))
+                       LockLine(text: "Asleep since 2:40 AM"))
         XCTAssertEqual(lock(snap([baby(sleep: nil)])).lines.count, 2)
+    }
+
+    /// Founder, 15 Dec: asleep, the lock rectangle drops the name ("Asleep since 2:40 AM"), so a long name can never push
+    /// the time off a 160pt tile. Awake keeps "Robin · woke 1:20 AM". This goes red if the name returns while asleep.
+    func testTheAsleepLockLineCarriesNoName() {
+        for name in ["Robin", "Alexandria Catherine"] {
+            let line = lock(snap([baby("b1", name, nap: feedMs + 30 * 60_000)])).lines.last
+            XCTAssertNil(line?.name, "asleep: no name on the lock line for \(name)")
+            XCTAssertEqual(line?.text, "Asleep since 2:40 AM")
+        }
     }
 
     func testTheLockScreenWithNoFeedOrAnOldOne() {

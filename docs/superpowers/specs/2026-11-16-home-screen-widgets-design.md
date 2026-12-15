@@ -307,7 +307,7 @@ Lock screen (iOS only, accessoryRectangular, accessoryInline and, from 14 Dec 20
 ```
 Last feed 2:10 AM
 1 hr, 5 min ago
-Robin · asleep since 2:40 AM          (or "Robin · woke 1:20 AM")
+Asleep since 2:40 AM                 (or "Robin · woke 1:20 AM")
 ```
 - Amended 14 Dec 2026 (founder): a third lock screen family, accessoryCircular, shows the time of the last feed: "Fed"
   over "2:10" over "AM" (the word is copy key `lock.fed`, iOS only). An old feed puts its day over the time in place
@@ -317,8 +317,14 @@ Robin · asleep since 2:40 AM          (or "Robin · woke 1:20 AM")
 - Times only, no buttons, no ring or gauge (IOSV:235; SPEC:351's ring is dropped). Inline: "Last feed 2:10 AM". With
   "Hide details on the lock screen" on (`lockScreen.hide`, 6.6): "Cubby" alone. Never pregnancy (SPEC:362, :435).
 - UX pass (16 Nov): colours are the system's vibrant primary and secondary, never hex, since iOS draws the lock screen.
-  No question mark ever appears here, so a long nap shows only "Robin · asleep since 7:10 PM". "woke" is kept over "last
+  No question mark ever appears here, so a long nap shows only "Asleep since 7:10 PM". "woke" is kept over "last
   sleep": the line has room for one fact, and "woke" cannot be read as how long she slept.
+- Amended 15 Dec 2026 (founder): asleep, the rectangle's third line DROPS the name and reads "Asleep since 2:40 AM"
+  (copy key `lock.asleepSince`, now capitalised). At the narrowest tile (160pt) a name shared the line with the time and
+  shrank to "Ro…"; the time is the fact, so the name goes. Awake keeps "Robin · woke 1:20 AM". VoiceOver still names
+  the baby ("Robin, asleep since 2:40 AM"). Guarded by the hand-written expectations of fixture cases `lock-rect` and
+  `lock-long-nap` (a name that returns makes them disagree), the parity plant "s)" and BoardWidgetTests
+  `testTheAsleepLockLineCarriesNoName`. The circular lock widget with no feed yet stays "Cubby" (founder, 15 Dec).
 
 Pregnancy (home screen, both platforms; the opted-in owner's phone only; held until CA3 and F2's path exist, F4)
 ```

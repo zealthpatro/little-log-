@@ -193,7 +193,7 @@ enum LockWidget {
         if let f = feed, f.day == nil { m.lines.append(LockLine(text: f.ago)) }
         if let nap = baby.nap, nap.start.isFinite {
             let p = WidgetClock.parts(nap.start, calendar)
-            m.lines.append(LockLine(name: baby.name, text: WCopy.sepDot + WCopy.fill(WCopy.lockAsleepSince, ["time": p.clock + " " + p.meridiem])))
+            m.lines.append(LockLine(text: WCopy.fill(WCopy.lockAsleepSince, ["time": p.clock + " " + p.meridiem])))  // no name: founder, 15 Dec
         } else if let slept = WidgetAnchor(baby.last.sleep, nowMs: nowMs, calendar: calendar) {
             m.lines.append(LockLine(name: baby.name, text: WCopy.sepDot + WCopy.fill(WCopy.lockWoke, ["time": slept.said])))
         }

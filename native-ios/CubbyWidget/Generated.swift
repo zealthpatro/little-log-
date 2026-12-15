@@ -88,7 +88,7 @@ enum WCopy {
     static let lineNoConnection = "No connection, so that didn't save."
     static let lineNotSaved = "That didn't save. Open Cubby to log it."
     static let linePickBaby = "Open Cubby to pick a baby."
-    static let lockAsleepSince = "asleep since {time}"
+    static let lockAsleepSince = "Asleep since {time}"
     static let lockFed = "Fed"
     static let lockLastFeed = "Last feed {time}"
     static let lockWoke = "woke {time}"

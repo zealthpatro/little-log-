@@ -679,6 +679,7 @@ const PLANTS = [
   ['n2) "Say Feed": every word is a label word but the run is no label', 'sentence case', [jsonEdit((o) => { o.strings['app.healthSwitched'].text = 'Your widget now says Say Feed until {name} is better.'; })], true],
   ['q) `export async function z(){}` planted in since-rules.mjs (the strip cannot read it)', 'generate() runs', [edit('workers/shared/since-rules.mjs', (s) => s + 'export async function z() {}\n')]],
   ['r) a new exported function missing from FN_NAMES', 'generate() runs', [edit('workers/shared/since-rules.mjs', (s) => s + 'export function extra() {}\n')]],
+  ['s) the hand-written asleep lock line gets its name back (what the model must not do again)', 'case lock-rect agrees', [jsonEdit((o) => { o.cases.find((c) => c.name === 'lock-rect').expect.rows[1].label = 'Robin \u00b7 asleep since 2:40 AM'; })]],
   ['o) a case with its hand-written expect removed', 'case medium-a-asleep-now agrees', [jsonEdit((o) => { delete o.cases.find((c) => c.name === 'medium-a-asleep-now').expect; })], true],
   // A companion that must PASS: the whole label "Say it" mid-sentence in config prose is still exempt. Without it,
   // the plant above could be red because the matcher got stricter than intended.

@@ -262,7 +262,7 @@ function createModel(copy, actions) {
           if (m.nap) {
             const c = clock(m.nap.start);
             rows.push({
-              baby: null, label: m.name + txt('sep.dot') + txt('lock.asleepSince', { time: c }), by: null, value: null, agoAt: null, day: null,
+              baby: null, label: txt('lock.asleepSince', { time: c }), by: null, value: null, agoAt: null, day: null,
               a11y: txt('a11y.asleepSince', { name: m.name, time: c }),
             });
           } else if (m.last.sleep !== null) {

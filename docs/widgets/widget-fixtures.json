@@ -6303,7 +6303,7 @@
             "baby": null,
             "by": null,
             "day": null,
-            "label": "Robin · asleep since 2:40 AM",
+            "label": "Asleep since 2:40 AM",
             "value": null,
             "whose": null
           }
@@ -6643,7 +6643,7 @@
             "baby": null,
             "by": null,
             "day": null,
-            "label": "Robin · asleep since 7:10 PM",
+            "label": "Asleep since 7:10 PM",
             "value": null,
             "whose": null
           }
@@ -13700,6 +13700,6 @@
     }
   ],
   "napCases": [],
-  "source": "c6200ed237a7f7bc1ba29c45e2dd31c6bf2d92f80fd47d95809b3b2b6f40283b",
+  "source": "8b93e1fd32a721512e0bd36afd33facb5ed4999d7d0ad4260ddb21eb7c42180c",
   "tz": "UTC"
 }
