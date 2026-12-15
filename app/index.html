@@ -3613,6 +3613,13 @@ function runDeepLink(dl){ try{
     // Kicks, contractions and symptoms are her own records too: the same both-owners check as their Quick tiles.
     if((dl.go==='kicks'||dl.go==='contractions'||dl.go==='symptom') && !quickOwnerOnlyOk()) return;
     if(hasPreg && PREG_GO[dl.go]){ var f1=_fn(PREG_GO[dl.go]); if(f1){ f1(); return; } }
+    /* Spotlight's two base-layer shortcuts, shown to every parent whatever her stage (T96). A note is a baby-day
+       feature (it lives on the baby's Home day surface and nowhere in pregnancy), so it composes where a baby
+       exists, during a loss holding beside a living child included, and anywhere else lands on Home, silently.
+       Health is the baby's below; with no baby it is HER OWN record, only for the person it belongs to. Nobody
+       else gets a toast either: even a toast would say that a record exists. */
+    if(dl.go==='note'){ var nc=_fn('openNoteCompose'); if(hasBaby && nc){ nc(); return; } dlHome(); return; }
+    if(dl.go==='health' && !hasBaby){ dlHealthOwn(); return; }
     /* The month card, as Home's "See it" opens it: the baby first (memCandPhoto reads the active baby), no Pro gate,
        the month a number. A month day is one baby's: a baby this family does not have, 'both' or none, or no month, or
        one outside 1..600: nothing changes and Home stays (never the active baby's card with another baby's month). */
@@ -3641,7 +3648,7 @@ function dlTargetClass(g){
   if(g==='feed') return 'feed';
   if(g==='sleep'||g==='sleepfix') return 'sleep';
   if(g==='diaper') return 'nappy';
-  if(g==='pump'||g==='activity'||g==='measure'||g==='milestone'||g==='voice') return 'other';
+  if(g==='pump'||g==='activity'||g==='measure'||g==='milestone'||g==='voice'||g==='note') return 'other';
   if(g==='monthcard') return 'moment';
   return 'none';
 }
@@ -3678,6 +3685,21 @@ function dlHealth(baby){
     return;
   }
   openWidgetWhoFor('health');
+}
+/* Home for a link that has nowhere to take her. A pregnancy-only household has no `view`: its shell follows pregView,
+   which may still be on Care (her records), so it is put back on Week. Everyone else's Home is go('home'). */
+function dlHome(){
+  if(state.pregnancy && !(state.babies&&state.babies.length)){ var gw=_fn('pregGo'); if(gw){ gw('week'); return; } }
+  go('home');
+}
+/* ?go=health with no baby in the house: the person carrying the pregnancy goes to Care, her own record (renderPregLog,
+   then the care team). Only her: quickOwnerOnlyOk asks BOTH owners (her health doc, which is what pregIsOwner reads,
+   and her journey doc, pregJourneyIsOwner) as the kicks, contractions and symptom tiles do, and a no from either, or any state with no live pregnancy to show (nothing yet,
+   trying, a baby already born with none at home), is Home. Nothing is toasted and nothing of hers is drawn. */
+function dlHealthOwn(){
+  var p=state.pregnancy;
+  if(p && p.stage!=='planning' && !p.bornBabyId && quickOwnerOnlyOk()){ var gc=_fn('pregGo'); if(gc){ gc('care'); return; } }
+  dlHome();
 }
 /* "Who is this for?" (app.whoFor), one button per baby; each runs the same link again for that baby alone. The title and
    the babies only: a widget path never shows dose or medicine wording (addition D; its old subline key is gone from
