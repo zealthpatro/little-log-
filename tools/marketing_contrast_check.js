@@ -19,6 +19,10 @@
  * WHAT IT DOES NOT MEASURE, said plainly. Text over images or gradients, where "the background" is
  * not a colour; those are skipped and counted, never passed. And it cannot see anti-aliasing or a
  * font's weight rendering, so it is a floor, not a design review.
+ *
+ * AND, ON /pricing/ AND /faq/, THE FOUNDER'S TAX AND PRICE LINES (16 Dec 2026). claims_truth_check.py
+ * says which lines each page must show (NEEDS); this reads them as Chrome renders the page, where CSS
+ * can hide them, and stages each way of hiding red on every run (see linesMissing below).
  */
 const path = require('path');
 
@@ -37,6 +41,69 @@ const NAMED = ['.hx-eyebrow', '.hx-more a', '.nav-cta', '.hero-cta', '.hx-bigcta
 let pass = 0, fail = 0;
 const ok = (m) => { pass++; console.log('  ok   ' + m); };
 const bad = (m) => { fail++; console.log('  FAIL ' + m); };
+
+/* THE LINES A PRICE PAGE MUST SHOW, AS CHROME SHOWS THEM. claims_truth_check.py's NEEDS (the founder's tax and price
+   lines on /pricing/, the tax line in the FAQ's answer to the Pro question) is read from the markup in the claims
+   gate, which cannot see CSS. A class or a style that hides a line is only seen here, so this gate, which already
+   loads both pages, reads them again where a family reads them. --needs prints NEEDS; this never keeps its own copy. */
+function readNeeds() {
+  const r = require('child_process').spawnSync('python3', [path.join(__dirname, 'claims_truth_check.py'), '--needs'], { encoding: 'utf8' });
+  try { const n = JSON.parse(r.stdout); return n && n.question && Object.keys(n.pages || {}).length ? n : null; } catch (e) { return null; }
+}
+/* Run in the page. Every <details> is opened first (a closed one counts as shown: one tap opens it). A line is shown
+   where the innerText of the page, or of each answer to the question, holds it (innerText leaves out what
+   display:none and visibility:hidden hide), and the smallest element holding it has a box and is not transparent
+   (checkVisibility). Returns what is missing: an empty list is a pass. */
+function linesMissing(need, question) {
+  const norm = (s) => String(s || '').replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+  for (const d of document.querySelectorAll('details')) d.open = true;
+  const seen = (el, line) => {
+    if (getComputedStyle(el).display !== 'contents' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    if (!norm(el.innerText).includes(line)) return false;
+    const kids = [...el.children].filter((k) => norm(k.innerText).includes(line));
+    return !kids.length || kids.some((k) => seen(k, line));
+  };
+  const miss = [];
+  for (const [where, line] of need) {
+    if (where === 'page') {
+      if (!seen(document.body, line)) miss.push('the page does not show "' + line.slice(0, 48) + '..."');
+      continue;
+    }
+    const asked = [...document.querySelectorAll('dt')].filter((dt) => norm(dt.textContent) === question);
+    if (!asked.length) miss.push('no <dt> reads "' + question + '"');
+    for (const dt of asked) {
+      const dd = dt.nextElementSibling;
+      if (!dd || dd.tagName !== 'DD' || !seen(dd, line)) miss.push('an answer to "' + question + '" does not show "' + line.slice(0, 48) + '..."');
+    }
+  }
+  return miss;
+}
+/* Run in the page: one way of hiding a line, staged on the real page. Returns false when the stage does not apply. */
+function stageHiding(kind, line, question) {
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  let el = document.body;  // the smallest element whose text holds the line, outside script, style and template
+  for (let k; (k = [...el.children].find((c) => !/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName) && norm(c.textContent).includes(line)));) el = k;
+  const dd = [...document.querySelectorAll('dt')].filter((dt) => norm(dt.textContent) === question).map((dt) => dt.nextElementSibling)[0];
+  if (kind === 'class') { const s = document.createElement('style'); s.textContent = '.fine{display:none}'; document.head.appendChild(s); el.classList.add('fine'); }
+  else if (kind === 'style') el.setAttribute('style', 'display:none');
+  else if (kind === 'opacity') el.setAttribute('style', 'opacity:0');
+  else if (kind === 'word') {  // two words of the line in a span that shows nothing: the rest of it still shows
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let t;
+    while ((t = w.nextNode()) && !t.data.includes('the EU,'));
+    if (!t) return false;
+    const r = document.createRange(), sp = document.createElement('span');
+    r.setStart(t, t.data.indexOf('the EU,'));
+    r.setEnd(t, t.data.indexOf('the EU,') + 7);
+    sp.style.display = 'none';
+    r.surroundContents(sp);
+  }
+  else if (kind === 'details') { const d = document.createElement('details'); d.innerHTML = '<summary>More</summary>'; el.replaceWith(d); d.appendChild(el); }
+  else if (kind === 'answer' && dd) dd.setAttribute('style', 'display:none');
+  else if (kind === 'second') { const dl = document.createElement('dl'); dl.innerHTML = '<dt></dt><dd>Pro is $9/month.</dd>'; dl.firstChild.textContent = question; el.parentElement.appendChild(dl); }
+  else return false;
+  return el !== document.body;
+}
 
 /* The predicate, kept pure so --self-test can hit it with known numbers. */
 function luminance(rgb) {
@@ -78,6 +145,9 @@ if (SELFTEST) {
   /* Two widths. The phone is where most parents read this; the desktop pass exists because some
      elements (.hx-bigcta among them) only render wide, and a gate that never sees them cannot fail them. */
   const VIEWS = [{ w: 375, h: 812, mobile: true }, { w: 1280, h: 900, mobile: false }];
+  const NEEDS = readNeeds();
+  if (!NEEDS) bad('claims_truth_check.py --needs gave no lines, so no price page was read for them');
+  let linesRead = 0;
   for (const v of VIEWS) for (const p0 of PAGES) {
     const p = p0 + (v.mobile ? '' : ' @1280');
     await page.setViewport({ width: v.w, height: v.h, deviceScaleFactor: 1, isMobile: v.mobile, hasTouch: v.mobile });
@@ -155,6 +225,43 @@ if (SELFTEST) {
     else { const rr = ratio(ring.fg, ring.bg); if (rr >= 3) ok(`${p} focus ring ${rr}:1 on "${ring.txt}"`); else bad(`${p} focus ring ${rr} < 3 on "${ring.txt}"`); }
     if (pageFails.length) bad(`${p} ${pageFails.length} below AA: ${pageFails.slice(0, 3).join(' · ')}`);
     else ok(`${p} every measured text clears AA (worst ${pageWorst.r} "${pageWorst.txt}")`);
+    const need = NEEDS && NEEDS.pages[p0];
+    if (need) {
+      linesRead++;
+      const miss = await page.evaluate(linesMissing, need, NEEDS.question);
+      if (miss.length) bad(`${p} ${miss.join('; ')}`);
+      else ok(`${p} shows the ${need.length} line${need.length > 1 ? 's' : ''} claims_truth_check.py's NEEDS asks for`);
+    }
+  }
+
+  /* Paired, so a green run cannot be one that read no page for its lines: every NEEDS page, at both widths. */
+  if (NEEDS) {
+    const want = Object.keys(NEEDS.pages).length * VIEWS.length;
+    if (linesRead === want) ok(`the lines NEEDS asks for were read on ${linesRead} page views (${Object.keys(NEEDS.pages).join(', ')} at two widths)`);
+    else bad(`the lines NEEDS asks for were read on ${linesRead} page views, not ${want}: a NEEDS page is missing from PAGES`);
+  }
+
+  /* Each way of hiding a line staged on the real page, in Chrome: each red. A check that read the markup (textContent)
+     would pass them all. A closed <details> stays green: one tap opens it. */
+  const TAX = NEEDS && ((NEEDS.pages['/faq/'] || []).find(([w]) => w === 'answer') || [])[1];
+  if (NEEDS && !TAX) bad('NEEDS has no answer line for /faq/, so the hiding stages have no line to hide');
+  if (TAX) {
+    console.log('\nthe lines NEEDS asks for, each way of hiding them staged in Chrome');
+    await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+    for (const [p0, kind, red, label] of [
+      ['/pricing/', 'class', true, 'the tax line given a class a stylesheet hides (.fine{display:none})'],
+      ['/pricing/', 'style', true, 'the tax line with style="display:none"'],
+      ['/pricing/', 'opacity', true, 'the tax line at opacity:0'],
+      ['/pricing/', 'word', true, 'two words of the tax line in a span with display:none'],
+      ['/pricing/', 'details', false, 'the tax line inside a closed <details>'],
+      ['/faq/', 'answer', true, 'the answer to the Pro question with style="display:none"'],
+      ['/faq/', 'second', true, 'a second Pro question whose answer has no tax line']]) {
+      await page.goto(BASE + p0, { waitUntil: 'networkidle2', timeout: 45000 });
+      if (!(await page.evaluate(stageHiding, kind, TAX, NEEDS.question))) { bad(`staged ${p0} ${label}: the stage does not apply`); continue; }
+      const miss = await page.evaluate(linesMissing, NEEDS.pages[p0], NEEDS.question);
+      if (red ? miss.length : !miss.length) ok(`staged ${p0} ${label}: ${red ? 'RED' : 'green'}`);
+      else bad(`staged ${p0} ${label}: ${red ? 'stayed green' : 'went red: ' + miss.join('; ')}`);
+    }
   }
 
   console.log('\nthe four that were red on 2026-09-08, by name');

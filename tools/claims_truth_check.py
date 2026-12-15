@@ -19,32 +19,37 @@
 5. Billing words on BILLING_PAGES. The free trial is for new subscribers, so every sentence offering it
    says so. Paddle shows a local currency only where it supports one, so every sentence promising a
    local currency at checkout says what happens otherwise.
-6. Tax words (the founder's two lines, 15 Dec 2026). On TAX_PAGES, and on any other served file that
-   quotes a catalog price (an article, llms.txt, the app), every sentence that names a tax (tax, VAT,
-   GST, sales tax), headings, meta and structured data included, is one of the sentences of
-   PRICING_LINE or TAX_LINE, word for word, or is listed in NOT_TAX_LINES with its reason. On every
-   other served file the same holds for each sentence that names a tax beside Pro, checkout, Paddle, a
-   subscription, a plan or a price (a page about Child Benefit's tax is not about Pro). TAX_LINE's
+6. Tax words (the founder's two lines, 15 Dec 2026). On every served file outside articles/, every
+   sentence that names a tax (tax, VAT, GST, HST, sales tax) is one of the sentences of PRICING_LINE or
+   TAX_LINE, word for word, or a whole sentence listed in NOT_TAX_LINES with its reason. No list guesses
+   which sentences are about Pro: outside articles/ the site talks tax only about Pro. Inside articles/
+   the same holds on an article that quotes a catalog price; the rest write about a family's own tax
+   (Child Benefit, tax credits). Served is what .assetsignore leaves the deploy (mockups/ is served,
+   design/ is not). A sentence is read from the text, from the attribute values a reader, a screen
+   reader or a search engine is given (content, alt, title, aria-label, value, placeholder; meta
+   included) and from the JSON-LD strings, with zero-width characters taken out first. TAX_LINE's
    sentences come only inside the whole line, never half of it, in any served file. What a page must
-   carry counts only where a reader sees it (shown(): no <head> or <title>, script, style, template or
-   noscript, no hidden or aria-hidden element, no attribute value): /pricing/ shows both lines, /faq/
-   shows TAX_LINE in its answer to PRO_QUESTION and says it in that question's structured-data answer,
-   and every other page in BILLING_PAGES shows one of the two.
+   carry (NEEDS) counts only where a reader sees it: here from the markup (shown()), and in Chrome in
+   tools/marketing_contrast_check.js (gate mkt-contrast), which is what catches CSS hiding. /pricing/
+   shows both lines, /faq/ shows TAX_LINE in every answer to PRO_QUESTION and says it in each of that
+   question's structured-data answers, and every other page in BILLING_PAGES shows one of the two.
 
   python3 tools/claims_truth_check.py              judge this checkout
   python3 tools/claims_truth_check.py --self-test  stage each kind of false claim and require red,
                                                    and the true wording next to it green
+  python3 tools/claims_truth_check.py --needs      NEEDS as JSON, for mkt-contrast's check in Chrome
 """
+import functools
 import html
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from html.parser import HTMLParser
 
 DOCS = ('LAUNCH-PRIVACY-WEDGE.md', 'INSTAGRAM-PLAYBOOK.md', 'docs/plans/2026-08-04-app-store-listing.md')
-SKIP = ('test/', 'tools/', 'design/', 'mockups/')
 ALWAYS = {'item-by-item sharing': r'item[ -]by[ -]item|part by part',
           '170-country schedules': r'\b170[ -]countr'}
 EXPORT = r'export[^.!?<>"]{0,60}?(?:any ?time|whenever)'
@@ -195,7 +200,23 @@ PROMISES = {
 # A /* */ comment in a script or a style. "/*" right after a word, a quote or a slash starts none: that is
 # 'image/*' in a string, or a path.
 CODE_COMMENT = re.compile(r'''(?<![\w'"/*\\])/\*.*?\*/''', re.S)
-LABELS = re.compile(r'\b(?:content|alt|title|aria-label)\s*=\s*"([^"]*)"', re.I)
+# The attribute values a reader, a screen reader or a search engine is given, in either quote: meta content, alt,
+# title, aria-label, a button's or a field's value, a placeholder.
+LABELS = re.compile(r'''\b(?:content|alt|title|aria-label|value|placeholder)\s*=\s*(?:"([^"]*)"|'([^']*)')''', re.I)
+# Characters that show nothing: the soft hyphen, the zero-width space and joiners, the word joiner and the BOM. "VA&#8203;T"
+# and "ta&shy;x" read as VAT and tax, so they are taken out before any word is matched.
+ZW = re.compile(r'[\u00ad\u200b-\u200d\u2060\ufeff]')
+LD = re.compile(r'<script\b[^>]*application/ld\+json[^>]*>(.*?)</script\s*>', re.S | re.I)
+
+
+def labels(tag):
+    """The LABELS values in one tag, in order."""
+    return [a or b for a, b in LABELS.findall(tag)]
+
+
+def unescape(s):
+    """Entities decoded, and the characters that show nothing taken out."""
+    return ZW.sub('', html.unescape(s))
 
 
 def uncommented(raw):
@@ -206,11 +227,35 @@ def uncommented(raw):
                   lambda m: m.group(1) + CODE_COMMENT.sub(' ', m.group(3)) + m.group(4), t, flags=re.S | re.I)
 
 
+def _ld_strings(m):
+    """A JSON-LD block as the strings it holds, each in quotes, JSON escapes decoded ("VA\\u200bT" is VAT). A block that
+    does not parse is left as it is, and read as text."""
+    try:
+        data = json.loads(m.group(1))
+    except ValueError:
+        return m.group(0)
+    out = []
+
+    def walk(x):
+        if isinstance(x, str):
+            out.append(x.replace('<', '&lt;').replace('>', '&gt;'))
+        for y in x if isinstance(x, list) else x.values() if isinstance(x, dict) else ():
+            walk(y)
+    walk(data)
+    start, end = m.start(1) - m.start(0), m.end(1) - m.start(0)
+    return m.group(0)[:start] + ' '.join('"' + s + '"' for s in out) + m.group(0)[end:]
+
+
+def readable(raw):
+    """raw uncommented, with its JSON-LD as plain strings: what said() and sentences() read."""
+    return LD.sub(_ld_strings, uncommented(raw))
+
+
 def said(raw):
-    """What a file says: its text, its meta, alt and title attributes, and its structured data. Comments
-    and markup are dropped, entities are decoded and whitespace is one space."""
-    t = re.sub(r'<[^>]*>', lambda m: ' ' + ' '.join(LABELS.findall(m.group(0))) + ' ', uncommented(raw))
-    return re.sub(r'\s+', ' ', html.unescape(t))
+    """What a file says: its text, its LABELS attributes, and its structured data. Comments and markup
+    are dropped, entities are decoded, what shows nothing is taken out and whitespace is one space."""
+    t = re.sub(r'<[^>]*>', lambda m: ' ' + ' '.join(labels(m.group(0))) + ' ', readable(raw))
+    return re.sub(r'\s+', ' ', unescape(t))
 
 
 WRANGLER = re.compile(r'(?:^|/)wrangler\.(?:toml|json|jsonc)$')
@@ -261,18 +306,21 @@ BLOCKS = re.compile(r'</?(?:p|li|ul|ol|dl|dt|dd|div|table|tr|td|th|section|heade
                     r'details|summary|figure|figcaption|blockquote|button|option|select)\b[^>]*>', re.I)
 
 
+@functools.lru_cache(maxsize=4096)
 def sentences(raw, headings=False):
     """What a file says, one sentence at a time. A block, an attribute value and a JSON string each end
     one, and so do . ! ? ; and the "·" between a price and its terms. Headings name a topic, so they are
-    left out, unless headings=True: then each heading is a sentence of its own."""
-    t = re.sub(r'\s+', ' ', uncommented(raw))  # a line wrap in the source ends nothing
+    left out, unless headings=True: then each heading is a sentence of its own. A tag's LABELS values are
+    read whatever the tag, a block's and a heading's too. Cached: rule 6 reads a file more than once."""
+    t = re.sub(r'\s+', ' ', readable(raw))  # a line wrap in the source ends nothing
+    cut = lambda m: '\n' + ''.join(v + '\n' for v in labels(m.group(0)))
     if headings:
-        t = re.sub(r'</?h[1-6]\b[^>]*>', '\n', t, flags=re.I)
+        t = re.sub(r'</?h[1-6]\b[^>]*>', cut, t, flags=re.I)
     else:
         t = re.sub(r'<h[1-6]\b[^>]*>.*?</h[1-6]\s*>', '\n', t, flags=re.I)
-    t = BLOCKS.sub('\n', t)
-    t = re.sub(r'<[^>]*>', lambda m: ''.join('\n' + v + '\n' for v in LABELS.findall(m.group(0))) or ' ', t)
-    return [x.strip() for x in re.split(r'(?<=[.!?;])\s+|[\n"\u00b7]', html.unescape(t)) if x.strip()]
+    t = BLOCKS.sub(cut, t)
+    t = re.sub(r'<[^>]*>', lambda m: ''.join('\n' + v + '\n' for v in labels(m.group(0))) or ' ', t)
+    return tuple(x.strip() for x in re.split(r'(?<=[.!?;])\s+|[\n"\u00b7]', unescape(t)) if x.strip())
 
 
 def billing_problems(path, raw):
@@ -299,21 +347,14 @@ APPROVED = set(re.split(r'(?<=[.!?])\s+', PRICING_LINE + ' ' + TAX_LINE))
 # TAX_LINE's sentences that name a tax. Alone, each is half the fact ("tax is included in your price" is not so in
 # the US), so a file says them only inside the whole line.
 TAX_HALVES = [s for s in re.split(r'(?<=[.!?])\s+', TAX_LINE) if TAX.search(s)]
-# A sentence about buying Pro. On a served file that quotes no price, a sentence that names a tax is held to the two
-# lines only when it also says one of these: "Child Benefit is not taxable" is about the family's money, not Pro's.
-# "Pro" is matched as the name it is ("pro rata" is not it); the rest in any case.
-ABOUT_PRO = re.compile(r'\b(?:Pro|PRO)\b|(?i:\b(?:checkout|paddle|subscri(?:be|bed|bers?|ptions?)|plans?|'
-                       r'pric(?:e|es|ed|ing))\b)')
 # The FAQ question whose answer states the Pro price, in the page and in the structured data alike.
 PRO_QUESTION = 'Is Cubby free, and what does Pro add?'
-# What a page must show, and where: 'page' is all a reader sees (shown), 'answer' the shown answer to PRO_QUESTION,
-# 'structured data answer' that question's answer in the JSON-LD. Every other page in BILLING_PAGES shows one line or
-# the other.
+# What a page must show, and where: 'page' is all a reader sees (shown), 'answer' every shown answer to PRO_QUESTION,
+# 'structured data answer' each of that question's answers in the JSON-LD. Every other page in BILLING_PAGES shows one
+# line or the other. mkt-contrast reads 'page' and 'answer' again in Chrome (--needs).
 NEEDS = {'pricing/index.html': [('page', PRICING_LINE), ('page', TAX_LINE)],
          'faq/index.html': [('answer', TAX_LINE), ('structured data answer', TAX_LINE)]}
-# Read whatever they say: the price pages, and privacy, which says what Paddle takes the payment for.
-TAX_PAGES = BILLING_PAGES + ('privacy/index.html',)
-# A sentence that names a tax but states no price, whole and word for word, with its reason. An entry that no
+# A sentence that names a tax but is neither line, whole and word for word, with its reason. An entry that no
 # sentence matches is red, so this list cannot quietly outlive its text.
 NOT_TAX_LINES = {
     'privacy/index.html': [('how long billing records are kept',
@@ -323,19 +364,22 @@ NOT_TAX_LINES = {
                           "Paddle takes the payment, works out the tax and sends your receipt, so your purchase is "
                           "also subject to Paddle's own terms.")],
 }
-LD = re.compile(r'<script\b[^>]*application/ld\+json[^>]*>(.*?)</script\s*>', re.S | re.I)
 
 
 # ---- what a reader sees -------------------------------------------------------------------------------------------
 # Required words count only here. Words that must NOT be said are read everywhere (said() and sentences(): meta, title,
 # JSON-LD, headings and hidden text too), because a hidden sentence that contradicts the lines is still said.
+# shown() is the fast check from the markup alone. It cannot see CSS (a class or a style that sets display:none or
+# opacity:0); that is Chrome's job, in mkt-contrast (tools/marketing_contrast_check.js), which reads NEEDS through
+# --needs and stages each kind of hiding red. A closed <details> counts as shown in both: one tap opens it.
 UNSEEN = {'head', 'title', 'script', 'style', 'template', 'noscript'}
 VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}
 
 
 class _Shown(HTMLParser):
-    """Text a reader sees: no <head> or <title>, no script, style, template or noscript, no element with the hidden
-    attribute or aria-hidden="true" (with all inside it), and no attribute value. Records each shown <dt> and <dd>."""
+    """Text a reader sees, as far as the markup tells: no <head> or <title>, no script, style, template or noscript, no
+    element with the hidden attribute or aria-hidden="true" (with all inside it), no attribute value, and nothing that
+    shows nothing (ZW). Records each shown <dt> and <dd>. CSS is not read here (see above)."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -379,7 +423,7 @@ class _Shown(HTMLParser):
 
     def handle_data(self, data):
         if not self.skip:
-            self.parts.append(data)
+            self.parts.append(ZW.sub('', data))
 
 
 def _reader(raw):
@@ -414,7 +458,7 @@ def ld_answers(raw):
                 answers = x.get('acceptedAnswer')
                 for a in answers if isinstance(answers, list) else [answers]:
                     if isinstance(a, dict) and isinstance(a.get('text'), str):
-                        out.append((x.get('name'), re.sub(r'\s+', ' ', html.unescape(a['text'])).strip()))
+                        out.append((x.get('name'), re.sub(r'\s+', ' ', unescape(a['text'])).strip()))
             for y in x.values():
                 walk(y)
     for block in LD.findall(raw):
@@ -441,23 +485,23 @@ def states_price(x):
 
 
 def tax_in_scope(path, raw):
-    """Rule 6 reads TAX_PAGES, and any other served file that quotes a catalog price anywhere in it."""
-    return path in TAX_PAGES or any(states_price(x) for x in sentences(raw, headings=True))
+    """Rule 6 reads every sentence of a served file outside articles/, and of an article that quotes a catalog price
+    anywhere in it. The other articles talk about a family's own tax (Child Benefit, tax credits), never Pro's."""
+    return not path.startswith('articles/') or any(states_price(x) for x in sentences(raw, headings=True))
 
 
 def tax_problems(path, raw):
-    """Rule 6 on any served file. In scope (tax_in_scope) every sentence naming a tax is read; elsewhere each one that
-    also says ABOUT_PRO. The half check reads every file; what a page must show is read from what a reader sees."""
+    """Rule 6 on one served file. In scope (tax_in_scope), every sentence naming a tax is one of the two lines' own or
+    a NOT_TAX_LINES entry. The half check reads every file; what a page must show is read from what a reader sees."""
     whole = tax_in_scope(path, raw)
     out, said_ = [], sentences(raw, headings=True)
     exempt = {line: why for why, line in NOT_TAX_LINES.get(path, [])}
     for line, why in exempt.items():
         if line not in said_:
             out.append(f'{path} NOT_TAX_LINES entry ({why}) matches no sentence: "{line[:70]}..."')
-    for x in said_:
-        if TAX.search(x) and (whole or ABOUT_PRO.search(x)) and x not in APPROVED and x not in exempt:
-            out.append(f'{path} names a tax in words other than the founder\'s two lines'
-                       f'{"" if whole else " (about Pro, on a page that quotes no price)"}: "{x[:140]}"')
+    for x in said_ if whole else ():
+        if TAX.search(x) and x not in APPROVED and x not in exempt:
+            out.append(f'{path} names a tax in words other than the founder\'s two lines: "{x[:140]}"')
     everything = said(raw)
     for half in TAX_HALVES:
         if everything.count(half) > everything.count(TAX_LINE):
@@ -468,13 +512,79 @@ def tax_problems(path, raw):
     for where, line in NEEDS.get(path, []):
         if not has[where] or any(line not in x for x in has[where]):
             name = 'PRICING_LINE' if line == PRICING_LINE else 'TAX_LINE'
-            at = {'page': 'shown page', 'answer': f'shown answer to "{PRO_QUESTION}"',
-                  'structured data answer': f'structured-data answer to "{PRO_QUESTION}"'}[where]
-            out.append(f'{path} does not carry {name} in its {at}: "{line[:60]}..."')
+            at = {'page': 'its shown page', 'answer': f'every shown answer to "{PRO_QUESTION}"',
+                  'structured data answer': f'every structured-data answer to "{PRO_QUESTION}"'}[where]
+            out.append(f'{path} does not carry {name} in {at}: "{line[:60]}..."')
     page = has['page'][0]
     if path in BILLING_PAGES and path not in NEEDS and PRICING_LINE not in page and TAX_LINE not in page:
         out.append(f'{path} quotes the Pro price but shows neither PRICING_LINE nor TAX_LINE')
     return out
+
+
+# ---- what the deploy serves, and every rule over one tree -------------------------------------------
+
+# The file types a claim is read in.
+READ = ('.html', '.txt', '.webmanifest')
+
+
+@functools.lru_cache(maxsize=None)
+def _left_out(ignore_text, paths):
+    """Which of paths .assetsignore keeps off the site. wrangler.toml deploys the whole repository and reads
+    .assetsignore with gitignore rules, so git answers, as in tools/deploy_exclusion_check.js: check-ignore in a
+    throwaway repo whose only ignore file is a copy of it, with nothing of this machine's (no GIT_* a hook exports, no
+    global or system config)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+    with tempfile.TemporaryDirectory(prefix='cubby-claims-') as d:
+        subprocess.run(['git', 'init', '-q', d], env=env, check=True, capture_output=True)
+        os.makedirs(os.path.join(d, '.git', 'info'), exist_ok=True)
+        for name, text in (('.gitignore', ignore_text), (os.path.join('.git', 'info', 'exclude'), '')):
+            with open(os.path.join(d, name), 'w', encoding='utf-8') as f:
+                f.write(text)
+        r = subprocess.run(['git', '-c', 'core.excludesFile=' + os.devnull, 'check-ignore', '--no-index', '--stdin',
+                            '-z', '-v'], cwd=d, env=env, input='\0'.join(paths) + '\0', capture_output=True, text=True)
+    if r.returncode not in (0, 1):  # 1 is "none matched"; anything else is git failing, never "nothing left out"
+        raise RuntimeError(f'git check-ignore failed ({r.returncode}): {r.stderr}')
+    f = r.stdout.split('\0')  # source, line, pattern, path; a "!" pattern is one that lets a path back in
+    return frozenset(f[i + 3] for i in range(0, len(f) - 3, 4) if not f[i + 2].startswith('!'))
+
+
+def served_files(files, ignore_text):
+    """The pages, text files and manifests among files that the deploy uploads (mockups/ is served; design/ is not)."""
+    paths = tuple(sorted(f for f in files if f.endswith(READ)))
+    out = _left_out(ignore_text, paths) if paths else frozenset()
+    return [f for f in paths if f not in out]
+
+
+def judge(files, read):
+    """Every rule over one tree. files: its tracked paths. read(path): a file's text, or None when it is not there.
+    Returns ([(rule, problem)], counts). main() judges this checkout with it and the self-test judges staged trees
+    with it, so a file main() stops reading is a self-test stage that stays green."""
+    cache = {}
+
+    def get(f):
+        if f not in cache:
+            cache[f] = read(f)
+        return cache[f]
+    found = []
+    served = served_files(files, get('.assetsignore') or '')
+    pay_on, moved = pay_switch({f: get(f) for f in files if WRANGLER.search(f) and get(f) is not None})
+    found += [(4, m) for m in moved]
+    for f in served + list(DOCS):
+        found += [(1, m) for m in problems(f, get(f))] if get(f) is not None else [(1, f'{f} is gone: DOCS names it')]
+    for f in PRICE_PAGES:
+        found += [(2, m) for m in price_problems(f, get(f))] if get(f) is not None else [(2, f'{f} is gone: PRICE_PAGES names it')]
+    for f in served:
+        found += [(3, m) for m in promise_problems(f, get(f), PROMISES, pay_on)]
+    found += [(3, f'{f} is in PROMISES but is not a served file') for f in PROMISES if f not in served]
+    for f in BILLING_PAGES:
+        found += [(5, m) for m in billing_problems(f, get(f) or '')]
+    for f in served:
+        found += [(6, m) for m in tax_problems(f, get(f))]
+    found += [(6, f'{f} must show {", ".join(sorted({"PRICING_LINE" if l == PRICING_LINE else "TAX_LINE" for _, l in NEEDS[f]}))}'
+                  f' but is not a served file') for f in NEEDS if f not in served]
+    taxed = sum(tax_in_scope(f, get(f)) for f in served)
+    return found, {'served': len(served), 'taxed': taxed, 'pay_on': pay_on}
 
 
 # ---- self-test and main ----------------------------------------------------------------------------
@@ -576,7 +686,16 @@ def self_test():
           '<p>Email <a href="mailto:x@y.z">us</a>. A trial you cancel costs nothing.</p><p>At checkout you\'ll see your '
           'local currency if it\'s supported, or US dollars if not, plus any sales tax where you live.</p>'))
 
-    # 6. tax words. Today's pages, each line wrapped across source lines as a page may wrap it.
+    # 6. tax words, judged as main() judges them: by judge(), over a tree that holds the staged file and an
+    # .assetsignore of the real one's shape (it leaves mockups/ served and design/ out). A file main() stopped reading
+    # would leave its stages green here.
+    ignore = 'design\ntools\n*.md\n'
+
+    def six(path, text, ignore=ignore):
+        tree = {'.assetsignore': ignore, path: text}
+        return [m for r, m in judge(list(tree), tree.get)[0] if r == 6 and m.startswith(path + ' ')]
+
+    # Today's pages, each line wrapped across source lines as a page may wrap it.
     wrapped_p, wrapped_t = PRICING_LINE.replace(' At ', '\n      At '), TAX_LINE.replace(' In the US', '\n  In the US')
     pricing = ('<div class="pb-price">$90/year</div><div class="pb-note">' + wrapped_p + '</div><div class="pb-note">'
                'Prices are in US dollars. ' + wrapped_t + ' The free plan stays free forever.</div>')
@@ -656,7 +775,7 @@ def self_test():
              pricing.replace(wrapped_p, '') + '<img alt="' + PRICING_LINE + '">'),
             ('a price page showing neither line, TAX_LINE hidden', 'refund/index.html',
              '<p>Pro is $9 a month, or $90 a year, in US dollars.</p><p hidden>' + TAX_LINE + '</p>'),
-            # A page that quotes no price, saying a tax about Pro: read sentence by sentence.
+            # Outside articles/, every sentence that names a tax, whatever else it says: no list guesses which are Pro's.
             ('a page with no price saying Pro prices include VAT', 'features/index.html',
              '<p>Cubby Pro prices include VAT, and sales tax is added on top in every country.</p>'),
             ('a page with no price, a heading naming Pro and VAT and nothing else', 'features/index.html',
@@ -670,24 +789,62 @@ def self_test():
              '<meta name="description" content="Paddle works out the VAT for you.">'),
             ('a page with no price, a subscription and sales tax in its structured data', 'features/index.html',
              '<script type="application/ld+json">{"text":"Sales tax is added to your subscription."}</script>'),
-            ('a page with no price saying half of TAX_LINE', 'features/index.html', '<p>' + TAX_HALVES[0] + '</p>')]:
-        red(name, tax_problems(path, text))
-    green("today's /pricing/", tax_problems('pricing/index.html', pricing))
-    green("today's /faq/", tax_problems('faq/index.html', faq))
-    green("terms' tax line and Paddle's merchant-of-record sentence", tax_problems('terms/index.html', terms))
-    green("privacy's records sentence", tax_problems('privacy/index.html',
+            ('a page with no price saying half of TAX_LINE', 'features/index.html', '<p>' + TAX_HALVES[0] + '</p>'),
+            ('an article that quotes no price saying half of TAX_LINE', 'articles/x/index.html', '<p>' + TAX_HALVES[0] + '</p>'),
+            ('Pro in one sentence, a false tax claim in the next', 'features/index.html',
+             '<p>Cubby Pro costs less than you think. No VAT or sales tax is ever added.</p>'),
+            ('buying Pro in words no list would hold (upgrading, charged)', 'why/index.html',
+             '<p>Upgrading is simple, and you will never be charged sales tax.</p>'),
+            ('a tax claim that names nothing of Pro', 'why/index.html', '<p>The extras never carry hidden tax.</p>'),
+            ('a page under mockups/, which .assetsignore leaves served', 'mockups/video-loader.html',
+             '<p>Cubby Pro prices include VAT.</p>'),
+            # Read from what a reader is given but a plain-text match would miss.
+            ('a zero-width space inside VAT', 'features/index.html', '<p>Cubby Pro prices include VA&#8203;T in every country.</p>'),
+            ('a soft hyphen inside tax', 'features/index.html', '<p>Cubby Pro: no sales ta&shy;x is ever added at checkout.</p>'),
+            ('a raw word joiner inside GST', 'why/index.html', '<p>No G\u2060ST, ever.</p>'),
+            ('a zero-width space inside VAT in JSON-LD, as a JSON escape', 'why/index.html',
+             '<script type="application/ld+json">{"text":"Prices include VA\\u200bT."}</script>'),
+            ('VAT spelled with a JSON escape in JSON-LD', 'why/index.html',
+             '<script type="application/ld+json">{"text":"Prices include \\u0056AT."}</script>'),
+            ('a button\'s value naming a tax', 'why/index.html', '<input type="button" value="Cubby Pro, no VAT ever">'),
+            ('a field\'s placeholder naming a tax', 'features/index.html', '<input placeholder="Your VAT number">'),
+            ('a single-quoted title on a button naming a tax', 'why/index.html', "<button title='Prices include VAT'>Go</button>"),
+            ('a paragraph\'s own title naming a tax', 'features/index.html', '<p title="No VAT or sales tax is ever added.">Hi.</p>'),
+            ('a nav\'s aria-label naming a tax', 'why/index.html', '<nav aria-label="Prices include VAT"><a href="/">Home</a></nav>'),
+            ('a heading\'s own title naming a tax', 'why/index.html', '<h2 title="VAT included">Cubby Pro</h2>'),
+            # Every answer to the Pro question carries TAX_LINE, not just one of them.
+            ('/faq/ with a second Pro question whose answer has no TAX_LINE', 'faq/index.html',
+             faq + '<dl><dt>' + PRO_QUESTION + '</dt><dd>Pro is $9/month.</dd></dl>'),
+            ('/faq/ with a second Pro question in its structured data, no TAX_LINE in it', 'faq/index.html',
+             faq + '<script type="application/ld+json">{"@type":"Question","name":"' + PRO_QUESTION +
+             '","acceptedAnswer":{"@type":"Answer","text":"Pro is 9 USD per month."}}</script>')]:
+        red(name, six(path, text))
+    red('/pricing/ left out of the deploy by .assetsignore', [m for r, m in judge(
+        ['.assetsignore', 'pricing/index.html'], {'.assetsignore': ignore + 'pricing\n', 'pricing/index.html': pricing}.get)[0]
+        if r == 6 and m.startswith('pricing/index.html ')])
+    green("today's /pricing/", six('pricing/index.html', pricing))
+    green("today's /faq/", six('faq/index.html', faq))
+    green("terms' tax line and Paddle's merchant-of-record sentence", six('terms/index.html', terms))
+    green("privacy's records sentence", six('privacy/index.html',
           '<p>Paddle takes the payment.</p><p>We keep Paddle\'s ids and the subscription\'s status for 12 months, for refund '
           'and tax\n  questions, then delete them.</p>'))
-    green('an article on tax credits that quotes no Cubby price', tax_problems('articles/x/index.html',
+    green('an article on tax credits that quotes no Cubby price', six('articles/x/index.html',
           '<h2>Is Child Benefit taxed?</h2><p>Child Benefit is not taxable. Huckleberry is $9.99 a month.</p>'))
-    green('a tax article that also names a plan, a price and Pro, each in a sentence of its own', tax_problems(
+    green('a tax article that also names a plan, a price and Pro, each in a sentence of its own', six(
           'articles/x/index.html', '<meta name="description" content="Child Benefit and tax: what to claim.">'
           '<p>Child Benefit is not taxable. Statutory pay is taxed pro rata. Plan your claim early. Childcare prices vary. '
           'Cubby Pro can remind you.</p>'))
-    green('a page with no price saying the whole TAX_LINE', tax_problems('features/index.html', '<p>' + TAX_LINE + '</p>'))
-    green("today's /pricing/ beside hidden and self-closed elements", tax_problems('pricing/index.html',
+    green('a page with no price saying the whole TAX_LINE', six('features/index.html', '<p>' + TAX_LINE + '</p>'))
+    green("today's /pricing/ beside hidden and self-closed elements", six('pricing/index.html',
           '<head><title>Pricing</title></head><svg aria-hidden="true"/><span aria-hidden="true">*</span>'
           '<div hidden><div>Nothing here.</div></div>' + pricing))
+    green('/pricing/ with TAX_LINE inside a closed <details> (one tap opens it)', six('pricing/index.html',
+          unseen_t + '<details><summary>More</summary><p>' + TAX_LINE + '</p></details>'))
+    green('/pricing/ with a soft hyphen inside a word of each line (it shows nothing)', six('pricing/index.html',
+          pricing.replace('price in', 'pri&shy;ce in').replace('tax is included', 'ta&shy;x is included')))
+    green('a false tax claim under design/, which .assetsignore leaves out', six('design/x.html', '<p>Prices include VAT.</p>'))
+    green('ids, classes and other attributes that say tax (only LABELS are read)', six('features/index.html',
+          '<div id="tax" class="vat-note" data-tax="VAT">Hello.</div>'))
 
     print('self-test: ' + ('FAIL\n  ' + '\n  '.join(fails) if fails else
                            'every staged false claim went red, and the true wording next to it passed'))
@@ -697,29 +854,20 @@ def self_test():
 def main():
     if '--self-test' in sys.argv:
         return self_test()
-    files = subprocess.run(['git', 'ls-files'], capture_output=True, text=True, check=True).stdout.split('\n')
-    served = [f for f in files if f.endswith(('.html', '.txt', '.webmanifest')) and not f.startswith(SKIP)]
-    read = lambda f: open(f, encoding='utf-8', errors='ignore').read()
-    pay_on, found = pay_switch({f: read(f) for f in files if WRANGLER.search(f) and os.path.exists(f)})
-    for f in served + list(DOCS):
-        found += problems(f, read(f))
-    for f in PRICE_PAGES:
-        found += price_problems(f, read(f))
-    for f in served:
-        found += promise_problems(f, read(f), PROMISES, pay_on)
-    for f in BILLING_PAGES:
-        found += billing_problems(f, read(f))
-    taxed = [f for f in served if tax_in_scope(f, read(f))]
-    for f in served:
-        found += tax_problems(f, read(f))
-    found += [f'{f} is in PROMISES but is not a served file' for f in PROMISES if f not in served]
-    print('\n'.join(found) if found else
-          f'claims: clean across {len(served) + len(DOCS)} files; prices on {len(PRICE_PAGES)} pages are in the catalog; '
-          f'{len(PROMISES)} files make the promise, all listed (PAY_PAGE {"on" if pay_on else "off"}); '
+    if '--needs' in sys.argv:  # what mkt-contrast reads again in Chrome, by URL path
+        print(json.dumps({'question': PRO_QUESTION, 'pages': {'/' + f[:-len('index.html')]: [
+            [where, line] for where, line in NEEDS[f] if where in ('page', 'answer')] for f in NEEDS}}))
+        return 0
+    files = [f for f in subprocess.run(['git', 'ls-files'], capture_output=True, text=True, check=True).stdout.split('\n') if f]
+    read = lambda f: open(f, encoding='utf-8', errors='ignore').read() if os.path.isfile(f) else None
+    found, n = judge(files, read)
+    print('\n'.join(m for _, m in found) if found else
+          f'claims: clean across {n["served"] + len(DOCS)} files; prices on {len(PRICE_PAGES)} pages are in the catalog; '
+          f'{len(PROMISES)} files make the promise, all listed (PAY_PAGE {"on" if n["pay_on"] else "off"}); '
           f'trial and currency words hold on {len(BILLING_PAGES)} pages; '
-          f'tax is said only in the founder\'s two lines on {len(taxed)} files ({len(TAX_PAGES)} price and privacy pages, '
-          f'{len(taxed) - len(TAX_PAGES)} more that quote the price), and beside Pro, checkout or a price on the other '
-          f'{len(served) - len(taxed)}; the lines a page must show are shown')
+          f'tax is said only in the founder\'s two lines in every sentence of {n["taxed"]} served files (each one outside '
+          f'articles/, and each article that quotes the price), and TAX_LINE only whole in all {n["served"]}; the lines '
+          f'a page must show are in its markup (mkt-contrast reads them in Chrome)')
     return 1 if found else 0
 
 
