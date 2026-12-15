@@ -13,6 +13,11 @@
  * gate is verified on the founder's Mac, which runs Homebrew node 26, and CI ran setup-node '22', so the hang
  * existed only where nobody had watched the gate go red or green. Both sides now pin the Mac's major.
  *
+ * .nvmrc ALSO SETS THE PRODUCTION BUILD. Cloudflare Workers Builds (merge to main = deploy) reads a root .nvmrc
+ * in place of its preinstalled Node 24.22.1. Bumping .nvmrc changes CI, the Mac's gate and the deploy build at
+ * once; the PR's "Workers Builds: cubby" check is the proof the build still works on the new major.
+ * (.assetsignore keeps the file itself off the public site; tools/deploy_exclusion_check.js holds it there.)
+ *
  * THE RULE (every line has a staged red in --self-test).
  *   .nvmrc exists and holds a bare major ("26"), the one source of truth.
  *   Every actions/setup-node step in .github/workflows names a version, and it is .nvmrc's major: read with
@@ -20,9 +25,9 @@
  *     takes node-version and ignores the file. Not a moving target (lts/*, latest, >=22).
  *   A job that runs node, npm, npx or a node_modules/.bin tool sets Node up first; otherwise it runs whatever
  *     node the runner image carries this month.
- *   A cache of node_modules keys on hashFiles('.nvmrc'): a tree installed under one major, restored under
- *     another, loads native addons built for the old one (test/'s re2.node).
- *   A package.json engines.node, if one ever appears, admits .nvmrc's major.
+ *   A cache of node_modules (actions/cache, cache/restore or cache/save) keys on hashFiles('.nvmrc'): a tree
+ *     installed under one major, restored under another, loads native addons built for the old one (re2.node).
+ *   A tracked package.json with engines.node says exactly .nvmrc's major ("26") or "26.x", nothing wider.
  *   The node running this check has .nvmrc's major, and so does the first node on PATH: gates.js spawns
  *     `node` by name for every gate, so that is the node every gate on this machine runs.
  */
@@ -50,48 +55,12 @@ function readNvmrc(root) {
   return { major: Number(raw.trim()) };
 }
 
-/* Does a semver range admit some version with major M? Enough of the grammar for engines.node: ||, spaces
-   (and), a - b, ^ ~ = >= <= > <, x and *. A comparator it cannot read admits nothing, so it fails closed. */
-function admits(range, M) {
-  const r = String(range).trim();
-  if (r === '' || r === '*' || /^x$/i.test(r)) return true;
-  const cmp = (p) => {
-    const m = /^(\^|~|>=|<=|>|<|=)?v?(\d+|x|\*)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?$/i.exec(p);
-    if (!m) return false;
-    if (/^[x*]$/i.test(m[2])) return true;
-    const a = Number(m[2]), op = m[1] || '=';
-    const bare = m[3] === undefined || /^[x*]$/i.test(m[3]);                       // "22" or "22.x": all of 22
-    const zero = !bare && Number(m[3]) === 0 && (m[4] === undefined || /^[x*]$/i.test(m[4]) || Number(m[4]) === 0);
-    if (op === '>=') return M >= a;
-    if (op === '<=') return M <= a;
-    if (op === '>') return bare ? M > a : M >= a;
-    if (op === '<') return (bare || zero) ? M < a : M <= a;
-    return M === a;                                                                  // = ^ ~ and a bare version
-  };
-  return r.split('||').some((alt) => {
-    const parts = alt.trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 3 && parts[1] === '-') return cmp('>=' + parts[0]) && cmp('<=' + parts[2]);
-    return parts.length > 0 && parts.every(cmp);
-  });
-}
-
-/* Every package.json under root to depth 3, never inside node_modules, .git or another dot directory. */
-function packageJsons(root) {
-  const out = [];
-  const walk = (dir, depth) => {
-    let ents = [];
-    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
-    for (const e of ents) {
-      if (e.isFile() && e.name === 'package.json') out.push(path.join(dir, e.name));
-      else if (e.isDirectory() && depth < 3 && e.name !== 'node_modules' && !e.name.startsWith('.')) walk(path.join(dir, e.name), depth + 1);
-    }
-  };
-  walk(root, 0);
-  return out.sort();
-}
+/* git with no GIT_* inherited: inside a hook git exports GIT_DIR, which would answer for another repo. */
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+const git = (root, args) => spawnSync('git', args, { cwd: root, env: cleanEnv(), encoding: 'utf8' });
 
 const SETUP = /^actions\/setup-node@/;
-const CACHE = /^actions\/cache@/;
+const CACHE = /^actions\/cache(\/(restore|save))?@/;
 /* A run line that starts node: node, npm or npx as a command word, or a tool from node_modules/.bin. */
 const RUNS_NODE = /(^|[\s;&|(`])(node|npm|npx)(\s|$)|node_modules\/\.bin\//m;
 const given = (x) => x !== undefined && x !== null && String(x).trim() !== '';
@@ -142,15 +111,18 @@ function judgeWorkflows(root, major) {
   return { problems, steps };
 }
 
+/* Every tracked package.json: an engines.node there says .nvmrc's major ("26") or "26.x", nothing else. */
 function judgeEngines(root, major) {
   const out = [];
   if (major === null) return out;
-  for (const p of packageJsons(root)) {
-    const rel = path.relative(root, p);
+  const ls = git(root, ['ls-files', '-z', '*package.json']);
+  if (ls.status !== 0) return ['git ls-files could not list the package.json files: ' + String(ls.stderr || ls.error || '').trim()];
+  for (const rel of ls.stdout.split('\0').filter((f) => path.posix.basename(f) === 'package.json')) {
     let pkg;
-    try { pkg = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { out.push(rel + ' could not be read: ' + e.message); continue; }
-    const range = pkg && pkg.engines && pkg.engines.node;
-    if (range !== undefined && !admits(range, major)) out.push(rel + ' engines.node ' + JSON.stringify(range) + ' does not admit Node ' + major + ', the major .nvmrc names: npm and the Mac would disagree about the engine');
+    try { pkg = JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8')); } catch (e) { out.push(rel + ' could not be read: ' + e.message); continue; }
+    const v = pkg && pkg.engines && pkg.engines.node;
+    if (v !== undefined && v !== String(major) && v !== major + '.x')
+      out.push(rel + ' engines.node ' + JSON.stringify(v) + ' is not "' + major + '" or "' + major + '.x", the major .nvmrc names: npm and the Mac would disagree about the engine');
   }
   return out;
 }
@@ -178,9 +150,9 @@ function firstOnPath(name, PATH) {
   }
   return null;
 }
-function realRunning() {
+function realRunning(PATH = process.env.PATH) {
   const execPath = process.execPath;
-  const p = firstOnPath('node', process.env.PATH);
+  const p = firstOnPath('node', PATH);
   let pathNode = null;
   if (p) {
     let same = false;
@@ -223,13 +195,17 @@ function selfTest() {
     const M = majorOf(String(realNvmrc || '').trim()) || 26;
     const ON = { version: 'v' + M + '.5.1', execPath: '/staged/node' + M + '/bin/node', pathNode: { path: '/staged/node' + M + '/bin/node', version: 'v' + M + '.5.1', same: true } };
     const must = (s, a, b) => { if (!s.includes(a)) throw new Error('plant does not apply: ' + a); return s.replace(a, b); };
-    /* A temp root: .nvmrc (null = none), the real workflows through edit(file, text), extra files { rel: text }. */
+    /* A temp root, a git repo of its own: .nvmrc (null = none), the real workflows through edit(file, text),
+       extra files { rel: text }, tracked (git add) so the package.json rule's git ls-files sees them. */
     const stage = ({ nvmrc = realNvmrc, edit = (f, s) => s, files = {} } = {}) => {
       const d = path.join(T, 'r' + (k++));
       fs.mkdirSync(path.join(d, '.github', 'workflows'), { recursive: true });
       if (nvmrc !== null) fs.writeFileSync(path.join(d, '.nvmrc'), nvmrc);
       for (const [f, s] of Object.entries(src)) fs.writeFileSync(path.join(d, '.github', 'workflows', f), edit(f, s));
       for (const [rel, s] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true }); fs.writeFileSync(path.join(d, rel), s); }
+      const g = (a) => { const r = git(d, a); if (r.status !== 0) throw new Error('git ' + a.join(' ') + ' in a staged root: ' + r.stderr); };
+      g(['init', '-q']);
+      if (Object.keys(files).length) g(['add', '--'].concat(Object.keys(files)));
       return d;
     };
     const P = (opts, run) => judge(stage(opts), run || ON).problems;
@@ -250,6 +226,8 @@ function selfTest() {
     red('both node-version and node-version-file (setup-node takes the first)', G('gates.yml', FILE, FILE + "\n          node-version: '" + M + "'"), /sets both node-version/);
     red('a job that runs node with no setup-node step (teach.yml\'s removed)', G('teach.yml', "      - uses: actions/setup-node@v4\n        with:\n          " + FILE + '\n', ''), /^teach\.yml:teach-guard runs node at step \d+ \(node tools\/teach_gate\.js\) before any actions\/setup-node step/);
     red('the test/ cache keyed node22 again (a tree built under 22, restored under ' + M + ')', G('gates.yml', "-node-${{ hashFiles('.nvmrc') }}-", '-node22-'), /^gates\.yml:tree step \d+ caches test\/node_modules under ".*node22.*", not keyed on hashFiles\('\.nvmrc'\)/);
+    for (const half of ['restore', 'save'])
+      red('the test/ cache on actions/cache/' + half + ' keyed node22', { edit: (f, s) => (f === 'gates.yml' ? must(must(s, "-node-${{ hashFiles('.nvmrc') }}-", '-node22-'), 'id: test-deps\n        uses: actions/cache@', 'id: test-deps\n        uses: actions/cache/' + half + '@') : s) }, /^gates\.yml:tree step \d+ caches test\/node_modules under ".*node22.*", not keyed on hashFiles\('\.nvmrc'\)/);
     red('no .nvmrc', { nvmrc: null }, /^\.nvmrc is missing/);
     for (const bad of ['v' + M + '\n', M + '.5.1\n', 'lts/*\n', M + '\n# the Mac\n'])
       red('.nvmrc holding ' + JSON.stringify(bad) + ', not a bare major', { nvmrc: bad }, /^\.nvmrc holds .*, not a bare major/);
@@ -258,15 +236,20 @@ function selfTest() {
     const N24path = { version: ON.version, execPath: ON.execPath, pathNode: { path: '/staged/node24bin/node', version: 'v24.24.0', same: false } };
     red('the check on ' + M + ' but the first node on PATH 24 (what every gate runs)', {}, /^the first node on PATH is v24\.24\.0 \(\/staged\/node24bin\/node\)/, N24path);
     red('no node on PATH at all', {}, /^there is no node on PATH/, { version: ON.version, execPath: ON.execPath, pathNode: null });
-    const pkg = (range) => JSON.stringify({ name: 'x', private: true, engines: { node: range } }, null, 2);
-    red('package.json engines.node "22.x"', { files: { 'package.json': pkg('22.x') } }, /^package\.json engines\.node "22\.x" does not admit Node \d+/);
-    red('test/package.json engines.node ">=18 <' + M + '"', { files: { 'test/package.json': pkg('>=18 <' + M) } }, /^test\/package\.json engines\.node ">=18 <\d+" does not admit/);
-    red('engines.node "^' + (M - 2) + '.0.0 || ^' + (M + 2) + '.0.0" (neither alternative)', { files: { 'package.json': pkg('^' + (M - 2) + '.0.0 || ^' + (M + 2) + '.0.0') } }, /engines\.node .* does not admit/);
+    const pkg = (v) => JSON.stringify({ name: 'x', private: true, engines: { node: v } }, null, 2);
+    red('a tracked test/package.json with engines.node "22.x"', { files: { 'test/package.json': pkg('22.x') } }, new RegExp('^test/package\\.json engines\\.node "22\\.x" is not "' + M + '" or "' + M + '\\.x"'));
 
     /* Companions: each matcher can also say yes, so a green above is never a matcher that cannot see. */
-    const okRanges = ['^' + M + '.0.0', '>=22', M + '.x', '>=18 <' + (M + 1), '^20 || ^' + M, '*'];
-    const engP = P({ files: Object.fromEntries(okRanges.map((r, i) => ['p' + i + '/package.json', pkg(r)])) });
-    ok('companion: engines.node ' + okRanges.map((r) => JSON.stringify(r)).join(', ') + ' each admit ' + M + ': green', engP.length === 0, engP);
+    const engP = P({ files: { 'package.json': pkg(String(M)), 'test/package.json': pkg(M + '.x') } });
+    ok('companion: tracked engines.node "' + M + '" (package.json) and "' + M + '.x" (test/package.json): green', engP.length === 0, engP);
+    /* A shim first on PATH (another file, as volta's or asdf's is) that runs a node of the same major. Real:
+       written to disk, found by the PATH walk, asked -v. Judged against the major it answers, so any node can run this. */
+    const shimDir = path.join(T, 'shim');
+    fs.mkdirSync(shimDir);
+    fs.writeFileSync(path.join(shimDir, 'node'), '#!/bin/sh\nexec "' + process.execPath + '" "$@"\n', { mode: 0o755 });
+    const shimRun = realRunning(shimDir + path.delimiter + process.env.PATH);
+    const shimP = judge(stage({ nvmrc: majorOf(process.version) + '\n' }), shimRun).problems;
+    ok('companion: a shim first on PATH, another file running the same major: green', shimRun.pathNode && !shimRun.pathNode.same && shimRun.pathNode.path === path.join(shimDir, 'node') && shimP.length === 0, { pathNode: shimRun.pathNode, problems: shimP });
     const litP = P(G('gates.yml', FILE, "node-version: '" + M + "'"));
     ok('companion: a node-version: \'' + M + '\' that agrees with .nvmrc: green (the "pins Node" matcher can say yes)', litP.length === 0, litP);
     const realP = P({});
@@ -286,4 +269,4 @@ if (require.main === module) {
   console.log('\nNODE-PARITY: ' + (p.length ? 'FAIL' : 'PASS'));
   process.exit(p.length ? 1 : 0);
 }
-module.exports = { majorOf, readNvmrc, admits, judgeWorkflows, judgeEngines, judgeRunning, judge };
+module.exports = { majorOf, readNvmrc, judgeWorkflows, judgeEngines, judgeRunning, judge };
