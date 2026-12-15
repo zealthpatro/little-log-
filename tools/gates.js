@@ -27,7 +27,8 @@
  *                      tools/gate-times.json (tools/shard.js); CI runs N of these side by side and its
  *                      tree-complete job proves their union is the whole list. An invalid i/N exits 2.
  *   --list             print the names the other flags choose (mutation plan and shard applied), one per line,
- *                      and exit: no tree server, no gate. tree-complete compares the shards against it.
+ *                      then "# end of list: N gates", and exit: no tree server, no gate. tree-complete
+ *                      compares the shards against it, and refuses a list that lacks that last line.
  *   --record-times=<f> write each gate's verdict and time to <f> as JSON (the shard, the flags, the results);
  *                      tree-complete reads these, and tools/shard.js --times-from=<f>,... refreshes the times.
  *
@@ -466,7 +467,8 @@ TREE.push(
      with --mutants (nightly), and red there on a weakened assertion. */
   { name: 'mutants-tier',   cmd: ['node', 'test/mutants-tier.test.js'] },
   /* CI's split (items 5-7): --shard's partition disjoint, complete and order-free for N=1..12 (its mutants red),
-     --list and --shard through this runner, and tree-complete red on a missing shard, a dropped or doubled gate. */
+     --list and --shard through this runner (a slow reader gets the list whole), and tree-complete red on a missing
+     shard, a dropped or doubled gate, or a list cut on its way. */
   { name: 'shard',          cmd: ['node', 'tools/shard.js', '--self-test'] },
   /* Every browser gate finds Chrome through CHROME_PATH, so it runs on CI's Linux as on the Mac (item 4). */
   { name: 'chrome-path',    cmd: ['node', 'tools/chrome_path_check.js', '--self-test'] },
@@ -1794,7 +1796,16 @@ else (async () => {
   const viaPlan = (g) => (ms ? ms.apply(g, mplan.get(g.name)) : g);
   list = list.map(viaPlan).filter(Boolean);
   emuList = emuList.map(viaPlan).filter(Boolean);
-  if (LIST) { for (const g of list.concat(emuList)) console.log(g.name); process.exit(0); }
+  /* One write, then exit only once it has left this process. stdout into a pipe or socket is asynchronous on
+     POSIX: once a write is deferred or fails, Node queues the rest, and process.exit() drops the queue.
+     15 Dec 2026, PR #82: tree-complete read 171 of 236 names, exit 0, and blamed the shards for the other 65.
+     The end line lets tools/shard.js tell a whole list from a cut one; its self-test reads this list slowly on
+     purpose (slowList), so a return to console.log and process.exit() goes red. */
+  if (LIST) {
+    const names = list.concat(emuList).map((g) => g.name);
+    process.stdout.write(names.map((n) => n + '\n').join('') + '# end of list: ' + names.length + ' gates\n', (e) => process.exit(e ? 1 : 0));
+    return;
+  }
   /* On CI the downloads guard must be on: a runner with no ~/Downloads there is a workflow that dropped its
      `mkdir -p ~/Downloads` step, and the guard would be off without a word (docs/TESTING.md, every run, CI included).
      --list (tree-complete) runs no gate, so it is above this. --self-test-downloads stages it. */

@@ -139,10 +139,69 @@ function complete({ dir, of, legs, flags, expected, min }) {
   return problems;
 }
 function cleanEnv() { const e = { ...process.env }; for (const k of Object.keys(e)) if (k.startsWith('GIT_')) delete e[k]; return e; }
-/* `node tools/gates.js --list <flags>`: { code, names, err }. */
+/* `node tools/gates.js --list <flags>`: { code, names, err }. The list must end with its own count
+   ("# end of list: N gates"). A list cut in the pipe exits 0 (15 Dec 2026, PR #82: 171 of 236 names), and
+   without the line that reads as "65 gates ran that the list does not name". code 'cut' says so instead. */
+const LIST_END = /^# end of list: (\d+) gates$/;
 function runnerList(flags, root) {
   const r = spawnSync(process.execPath, [path.join(root || ROOT, 'tools', 'gates.js'), '--list', ...flags], { cwd: root || ROOT, env: cleanEnv(), encoding: 'utf8', timeout: 120000 });
-  return { code: r.status, names: String(r.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean), err: String(r.stderr || '') };
+  return readList(r.status, r.stdout, r.stderr);
+}
+/* What a --list run printed, judged: the end line taken off, and code 'cut' when it is missing or miscounts. */
+function readList(status, stdout, stderr) {
+  const lines = String(stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const end = lines.length ? LIST_END.exec(lines[lines.length - 1]) : null;
+  const names = end ? lines.slice(0, -1) : lines;
+  let code = status, err = String(stderr || '');
+  if (code === 0 && !(end && Number(end[1]) === names.length)) {
+    code = 'cut';
+    err += 'gates.js --list exited 0 but its output stopped after ' + names.length + ' names, ' + (end ? 'its end line saying ' + end[1] : 'with no end line') + ': the list was cut on its way here, so this run cannot judge the shards. Re-run the job.\n';
+  }
+  return { code, names, err };
+}
+/* The same judgement, with a reader that is slow on purpose (the self-test's write half). python3 makes an AF_UNIX
+   socketpair (what libuv gives a child's stdout), sets SO_SNDBUF small on the child's end and fills that buffer
+   itself, starts the command with that end as stdout, then reads to EOF once the command has exited or
+   SLOW_READER_GRACE_S has passed. So the command's first write is held back on every OS: a writer that exits
+   without waiting for its write (console.log, then process.exit) loses what was held, and one that waits is
+   still running when the reader wakes. Never read only after exit: the fixed runner waits for the read. */
+const SLOW_READER_SNDBUF = 2048, SLOW_READER_GRACE_S = 1;
+const SLOW_READER_PY = [
+  'import json, socket, subprocess, sys, time',
+  'sndbuf, grace, cmd = int(sys.argv[1]), float(sys.argv[2]), sys.argv[3:]',
+  'r, w = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)',
+  'w.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, sndbuf)',
+  'got = w.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)',
+  'w.setblocking(False)',
+  'fill = 0',
+  'for size in (256, 1):',
+  '    while fill < (1 << 20):',
+  '        try:',
+  '            fill += w.send(b"." * size)',
+  '        except BlockingIOError:',
+  '            break',
+  'w.setblocking(True)',
+  'p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=w.fileno())',
+  'w.close()',
+  't0 = time.time()',
+  'while p.poll() is None and time.time() - t0 < grace:',
+  '    time.sleep(0.01)',
+  'alive = p.poll() is None',
+  'r.settimeout(60)',
+  'data = b""',
+  'while True:',
+  '    b = r.recv(65536)',
+  '    if not b:',
+  '        break',
+  '    data += b',
+  'code = p.wait(60)',
+  'print(json.dumps({"code": code, "sndbuf": got, "fill": fill, "fillOk": data[:fill] == b"." * fill, "aliveAtRead": alive, "out": data[fill:].decode("utf8", "replace")}))',
+].join('\n');
+function slowList(argv) {
+  const r = spawnSync('python3', ['-I', '-c', SLOW_READER_PY, String(SLOW_READER_SNDBUF), String(SLOW_READER_GRACE_S), ...argv], { cwd: ROOT, env: cleanEnv(), encoding: 'utf8', timeout: 150000 });
+  let j = null; try { j = JSON.parse(r.stdout); } catch (e) {}
+  if (!j) return { code: 'no reader', names: [], err: 'the python3 slow reader did not run: ' + (r.error ? r.error.message : 'exit ' + r.status + ', ' + String(r.stderr || '').slice(-400)) };
+  return Object.assign(readList(j.code, j.out, r.stderr), { sndbuf: j.sndbuf, fill: j.fill, fillOk: j.fillOk, aliveAtRead: j.aliveAtRead });
 }
 
 /* ---------- self-test ---------- */
@@ -214,8 +273,9 @@ function selfTest() {
     try {
     const probe = L(['--only=__no_such_gate__']);
     if (probe.code !== 0 || probe.names.length) {
-      ok('--list is understood (the runner printed a list, not a run: ' + JSON.stringify(probe.names.slice(0, 2)) + ')', false, probe.code);
-      throw new Error('tools/gates.js has no --list; nothing else in section 3 is asked of it');
+      const noEndLine = probe.code === 'cut' && !probe.names.length;
+      ok('--list is understood (the runner printed a list, not a run: ' + JSON.stringify(probe.names.slice(0, 2)) + ')', false, noEndLine ? 'cut: its --list prints no "# end of list: N gates" line (a gates.js from before 15 Dec 2026)' : probe.code);
+      throw new Error('tools/gates.js has no --list' + (noEndLine ? ' that ends with its count' : '') + '; nothing else in section 3 is asked of it');
     }
     const full = L([]);
     ok('--list exits 0 and names gates, without starting the tree server', full.code === 0 && full.names.length > 50 && !/serving THIS tree/.test(full.err + full.names.join('\n')), full.code + ' ' + full.names.length + ' ' + full.err.slice(0, 300));
@@ -235,6 +295,27 @@ function selfTest() {
     ok('--browser-only and --no-browser split the list in two, with nothing in both and nothing in neither', nb.length && bo.length && !nb.some((x) => bo.includes(x)) && nb.length + bo.length === full.names.length && full.names.every((x) => nb.includes(x) || bo.includes(x)), { nb: nb.length, bo: bo.length, full: full.names.length });
     const badRuns = ['0/8', '9/8', '1/0', 'x', '1/8/2', ''].map((s) => L(['--shard=' + s]));
     ok('an invalid --shard exits 2 and names no gate (0/8, 9/8, 1/0, x, 1/8/2, empty)', badRuns.every((r) => r.code === 2 && r.names.length === 0), badRuns.map((r) => r.code + ':' + r.names.length));
+    /* A list cut on its way here exits 0 (15 Dec 2026, PR #82: 171 of 236 names, and 65 FAIL lines blaming the
+       shards). Fake runners, each printing three names: only the one whose end line counts them is a list. */
+    const fakeList = (body) => { const d = fs.mkdtempSync(path.join(T, 'list-')); fs.mkdirSync(path.join(d, 'tools')); fs.writeFileSync(path.join(d, 'tools', 'gates.js'), body); return runnerList([], d); };
+    const three = 'process.stdout.write("a\\nb\\nc\\n"';
+    const whole = fakeList(three + ' + "# end of list: 3 gates\\n", () => process.exit(0));');
+    ok('companion: a list ending with its own count is read whole, the end line not a name', whole.code === 0 && whole.names.join() === 'a,b,c', whole);
+    const noEnd = fakeList(three + ', () => process.exit(0));');
+    ok('a list with no end line, exit 0: code cut, never a short list', noEnd.code === 'cut' && /no end line/.test(noEnd.err), noEnd);
+    const over = fakeList(three + ' + "# end of list: 5 gates\\n", () => process.exit(0));');
+    ok('an end line counting more names than came: code cut', over.code === 'cut', over);
+    /* The write half. The end line only helps if gates.js still writes the whole list before it exits: a reader that
+       drains fast hides a return to console.log + process.exit. slowList holds the first write back on purpose. */
+    const slow = slowList([process.execPath, path.join(ROOT, 'tools', 'gates.js'), '--list']);
+    const brief = (s) => Object.assign({}, s, { names: s.names.length + ' names, last ' + JSON.stringify(s.names[s.names.length - 1]), err: String(s.err).slice(0, 300) });
+    ok('a slow reader gets the real --list whole: all ' + full.names.length + ' names in order, then its end line with that count', slow.code === 0 && JSON.stringify(slow.names) === JSON.stringify(full.names), brief(slow));
+    ok('and gates.js was still running when the reader woke after ' + SLOW_READER_GRACE_S + ' s: it waited for its held-back write instead of exiting', slow.fillOk === true && slow.aliveAtRead === true, brief(slow));
+    const oldWriter = path.join(T, 'console-log-then-exit.js');
+    fs.writeFileSync(oldWriter, 'const n = ' + JSON.stringify(full.names) + ';\nfor (const x of n) console.log(x);\nconsole.log("# end of list: " + n.length + " gates");\nprocess.exit(0);\n');
+    const lost = slowList([process.execPath, oldWriter]);
+    ok('red companion: the same reader, same wait, cuts a writer that prints the same names with console.log, then process.exit(0)', lost.code === 'cut' && lost.names.length < full.names.length,
+      lost.code === 0 ? 'THIS READER CANNOT SEE A CUT LIST on ' + os.platform() + ' ' + os.release() + ' (SO_SNDBUF asked ' + SLOW_READER_SNDBUF + ', got ' + lost.sndbuf + ', ' + lost.fill + ' bytes filled first): console.log + process.exit came through whole, so the slow-reader case above proves nothing on this machine. Fix the reader before trusting it.' : brief(lost));
     const both = L(['--no-browser', '--browser-only']);
     ok('--no-browser with --browser-only exits 2 (that list is empty by definition)', both.code === 2 && both.names.length === 0, both.code);
     /* A real run, not a listing: one fast gate, shard 1/1, its results recorded, then judged complete. */
@@ -332,7 +413,7 @@ if (require.main === module) {
   if (val('--complete') !== undefined) {
     const of = Number(val('--of'));
     const list = runnerList(rest);
-    if (list.code !== 0) { console.log('gates.js --list ' + rest.join(' ') + ' exited ' + list.code + ':\n' + list.err + '\nSHARDS: INCOMPLETE'); process.exit(1); }
+    if (list.code !== 0) { console.log('gates.js --list ' + rest.join(' ') + (list.code === 'cut' ? ' was cut short' : ' exited ' + list.code) + ':\n' + list.err + '\nSHARDS: INCOMPLETE'); process.exit(1); }
     const p = complete({ dir: val('--complete'), of, legs: val('--legs'), flags: rest, expected: list.names });
     console.log('\n' + of + ' shards against gates.js --list ' + rest.join(' ') + ' (' + list.names.length + ' gates)\n');
     for (const x of p) console.log('  FAIL ' + x);
