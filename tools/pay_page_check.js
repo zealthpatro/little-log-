@@ -86,7 +86,9 @@ const readToml = () => fs.readFileSync(path.join(BILLING, 'wrangler.toml'), 'utf
 const visible = (html) => String(html).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
   .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
 const tagTexts = (html, re) => [...String(html).matchAll(re)].map((m) => visible(m[1]));
-const hrefs = (html) => [...String(html).matchAll(/<a\b[^>]*\bhref\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)].map((m) => ({ href: m[1], text: visible(m[2]) }));
+/* Every <a> with an href, double-quoted, single-quoted or bare. */
+const hrefs = (html) => [...String(html).matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))[^>]*>([\s\S]*?)<\/a>/gi)]
+  .map((m) => ({ href: m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3], text: visible(m[4]) }));
 const words = (s) => (String(s).match(/[A-Za-z0-9$][\w'.$-]*/g) || []).length;
 const parsePolicy = (v) => {
   const out = {};
@@ -94,6 +96,16 @@ const parsePolicy = (v) => {
   return out;
 };
 const sha256b64 = (s) => require('crypto').createHash('sha256').update(String(s), 'utf8').digest('base64');
+
+/* claims_truth_check.py's CATALOG (Paddle plan PR6a), when this tree has one: its USD entry, wherever it sits in the
+   dict and in either quote. A CATALOG with no USD entry this can read is reported, so the comparison is never
+   skipped quietly. */
+function catalogUsd(py) {
+  if (!/^CATALOG\s*=/m.test(py || '')) return { has: false };
+  const dict = /^CATALOG\s*=\s*\{([^}]*)\}/m.exec(py);
+  const usd = dict && /(['"])USD\1\s*:\s*\(\s*(\d+)\s*,\s*(\d+)\s*,?\s*\)/.exec(dict[1]);
+  return usd ? { has: true, monthly: Number(usd[2]), annual: Number(usd[3]) } : { has: true, unread: true };
+}
 
 /* ---------- the static rules ---------- */
 const ALLOWED_LINKS = { terms: SITE + '/terms/', privacy: SITE + '/privacy/', refund: SITE + '/refund/', app: SITE + '/app/' };
@@ -161,11 +173,17 @@ function staticFindings(t) {
     if (OTHER_CURRENCY.test(s)) bad('prices', name + ' names another currency: ' + OTHER_CURRENCY.exec(s)[0]);
   }
   if (P.currency !== 'USD') bad('prices', 'PRICES.currency is ' + P.currency + ', and the catalog sells in USD');
+  /* Tax: Paddle's tax mode "location" includes tax in some countries' prices and adds it in others, so the page
+     says checkout shows it, never that it comes on top. */
+  if (/\bplus\b[^.]*\b(sales tax|VAT)\b/i.test(product)) bad('prices', 'the product page says tax comes on top of the price, which is not so where a price includes it');
   if (!product.includes('$' + P.monthly + ' a month') || !product.includes('$' + P.annual + ' a year') || !/\bUS dollars\b/.test(product)) bad('prices', 'the product page does not say $' + P.monthly + ' a month, $' + P.annual + ' a year, in US dollars');
   if (!t.appHtml.includes('$' + P.annual + ' a year') || !t.appHtml.includes('$' + P.monthly + ' a month')) bad('prices', 'the app\'s paywall does not quote $' + P.monthly + ' a month and $' + P.annual + ' a year (app/index.html)');
-  if (!new RegExp('\\$' + P.monthly + '\\b').test(t.pricingHtml) || !new RegExp('\\$' + P.annual + '\\b').test(t.pricingHtml)) bad('prices', 'the pricing page does not quote $' + P.monthly + ' and $' + P.annual);
-  const cat = /^CATALOG\s*=\s*\{\s*'USD'\s*:\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*\}/m.exec(t.claimsPy || '');
-  if (cat && (Number(cat[1]) !== P.monthly || Number(cat[2]) !== P.annual)) bad('prices', 'claims_truth_check.py CATALOG is USD ' + cat[1] + ' and ' + cat[2] + ', the page quotes ' + P.monthly + ' and ' + P.annual);
+  /* Whole amounts: "$9" is not inside "$9.99" or "$90". */
+  const quotes = (n) => new RegExp('\\$' + n + '(?!\\d|[.,]\\d)').test(t.pricingHtml);
+  if (!quotes(P.monthly) || !quotes(P.annual)) bad('prices', 'the pricing page does not quote $' + P.monthly + ' and $' + P.annual);
+  const cat = catalogUsd(t.claimsPy);
+  if (cat.unread) bad('prices', 'claims_truth_check.py has a CATALOG with no USD entry this check can read, so its prices were not compared');
+  else if (cat.has && (cat.monthly !== P.monthly || cat.annual !== P.annual)) bad('prices', 'claims_truth_check.py CATALOG is USD ' + cat.monthly + ' and ' + cat.annual + ', the page quotes ' + P.monthly + ' and ' + P.annual);
 
   /* The trial: for new subscribers only, in one sentence. */
   const trial = product.split(/(?<=[.!?])\s+/).find((s) => /7-day free trial/.test(s));
@@ -257,8 +275,9 @@ async function runStatic() {
     const mine = found.filter((f) => f[0] === rule);
     ok(rule + (mine.length ? '' : ': ' + RULE_SAYS[rule]), mine.length === 0, mine.map((f) => f[1]).join('; '));
   }
-  const cat = /^CATALOG\s*=/m.test(t.claimsPy);
-  console.log('  (prices held to app/index.html\'s paywall, pricing/index.html' + (cat ? ' and claims_truth_check.py\'s CATALOG' : '; claims_truth_check.py has no CATALOG on this tree, so it is not compared') + ')');
+  const cat = catalogUsd(t.claimsPy);
+  console.log('  (prices held to app/index.html\'s paywall, pricing/index.html' + (cat.has && !cat.unread ? ' and claims_truth_check.py\'s CATALOG (USD ' + cat.monthly + ' and ' + cat.annual + ')'
+    : cat.has ? '; claims_truth_check.py\'s CATALOG could not be read, which the prices rule reports' : '; claims_truth_check.py has no CATALOG on this tree, so it is not compared') + ')');
   console.log('  (' + words(visible(t.product)) + ' words on the product page, ' + words(visible(t.done)) + ' on the done page; page id ' + t.pageId + ')');
   return t;
 }
@@ -267,7 +286,7 @@ const RULE_SAYS = {
   'one-style': 'one <style>, exactly PAGE_CSS, and no image, frame, form, link or style= attribute',
   'css-local': 'the styles fetch nothing and use system fonts only',
   links: 'only the terms, privacy, refund and app pages and the support address, each in this tree; "Open Cubby" and "Back to Cubby"',
-  prices: '$9 a month and $90 a year in US dollars, as the app and the pricing page sell it, and no other amount or currency',
+  prices: '$9 a month and $90 a year in US dollars, as the app and the pricing page sell it, no other amount or currency, and tax never said to come on top',
   trial: 'the 7-day free trial is for new subscribers, in one sentence',
   voice: 'no em-dash or dash stand-in, sentence case, second person, no shouting, brief',
   config: 'wrangler.toml runs the Paddle router with values this build serves',
@@ -293,15 +312,22 @@ async function selfTestStatic(t) {
     ['a url() in the styles', 'css-local', (x) => Object.assign({}, x, { css: x.css + '\nbody{background:url(https://example.com/bg.png)}' })],
     ['a link to another host', 'links', P((s) => rep(s, 'href="https://little-cubby.com/terms/"', 'href="https://evil.example/terms/"'))],
     ['a relative link (it would resolve on the pay host)', 'links', D((s) => rep(s, 'href="https://little-cubby.com/privacy/"', 'href="/privacy/"'))],
+    ['a single-quoted link to another host', 'links', P((s) => rep(s, '</main>', "<p><a href='https://evil.example/'>More</a></p></main>"))],
+    ['a bare link to another host', 'links', D((s) => rep(s, '</main>', '<p><a href=https://evil.example/>More</a></p></main>'))],
     ['the refund link gone', 'links', P((s) => rep(s, /<a href="https:\/\/little-cubby\.com\/refund\/">Refunds<\/a>/.exec(s)[0], 'Refunds'))],
     ['the support address gone from the done page', 'links', D((s) => s.split('support@little-cubby.com').join('help'))],
     ['"Back to Cubby" reworded', 'links', D((s) => rep(s, '>Back to Cubby<', '>Continue<'))],
     ['a linked page missing from the tree', 'links', (x) => Object.assign({}, x, { exists: (rel) => rel !== 'refund/' && x.exists(rel) })],
     ['a price that is not in the catalog', 'prices', P((s) => rep(s, '$9 a month', '$10 a month'))],
     ['another currency', 'prices', P((s) => rep(s, 'in US dollars', 'in US dollars (or £8)'))],
+    ['tax said to come on top', 'prices', P((s) => rep(s, 'with any sales tax or VAT', 'plus any sales tax or VAT'))],
     ['the app\'s paywall selling another price', 'prices', (x) => Object.assign({}, x, { appHtml: x.appHtml.split('$9 a month').join('$12 a month') })],
     ['the pricing page quoting another price', 'prices', (x) => Object.assign({}, x, { pricingHtml: x.pricingHtml.replace(/\$90\b/g, '$99') })],
     ['claims_truth_check.py\'s CATALOG on another annual price', 'prices', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {'USD': (9, 99)}\n" })],
+    ['the same with a country price before it', 'prices', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {'GBP': (7, 70), 'USD': (9, 99)}\n" })],
+    ['the same in double quotes', 'prices', (x) => Object.assign({}, x, { claimsPy: 'CATALOG = {"USD": (9, 99)}\n' })],
+    ['a CATALOG with no USD entry this can read', 'prices', (x) => Object.assign({}, x, { claimsPy: 'CATALOG = load_catalog()\n' })],
+    ['the pricing page selling $9.99 and $90.99', 'prices', (x) => Object.assign({}, x, { pricingHtml: x.pricingHtml.replace(/\$9(?!\d)/g, () => '$9.99').replace(/\$90(?!\d)/g, () => '$90.99') })],
     ['the trial offered to everyone', 'trial', P((s) => rep(s, 'If you\'re new to Pro, you start with', 'You start with'))],
     ['an em-dash', 'voice', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few extras — nice ones.'))],
     ['an en-dash as a dash', 'voice', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you – truly.'))],
@@ -347,6 +373,7 @@ async function selfTestStatic(t) {
     ['the derived $7.50 a month', P((s) => s.replace('in US dollars.', 'in US dollars, about $7.50 a month paid yearly.'))],
     ['a heading with a proper noun', P((s) => s.replace('<h2>What Pro includes</h2>', '<h2>What Cubby Pro includes</h2>'))],
     ['claims_truth_check.py\'s CATALOG at the same prices', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {'USD': (9, 90)}\n" })],
+    ['the same over several lines, with a country price after it', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {\n    'USD': (9, 90),\n    'GBP': (7, 70),\n}\n" })],
   ];
   for (const [label, f] of greens) { const got = staticFindings(f(t)); ok('companion: ' + label + ' is not flagged', got.length === 0, got); }
 }
