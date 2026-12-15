@@ -19,16 +19,29 @@
 5. Billing words on BILLING_PAGES. The free trial is for new subscribers, so every sentence offering it
    says so. Paddle shows a local currency only where it supports one, so every sentence promising a
    local currency at checkout says what happens otherwise.
+6. Tax words (the founder's two lines, 15 Dec 2026). On TAX_PAGES, and on any other served file that
+   quotes a catalog price (an article, llms.txt, the app), every sentence that names a tax (tax, VAT,
+   GST, sales tax), headings, meta and structured data included, is one of the sentences of
+   PRICING_LINE or TAX_LINE, word for word, or is listed in NOT_TAX_LINES with its reason. On every
+   other served file the same holds for each sentence that names a tax beside Pro, checkout, Paddle, a
+   subscription, a plan or a price (a page about Child Benefit's tax is not about Pro). TAX_LINE's
+   sentences come only inside the whole line, never half of it, in any served file. What a page must
+   carry counts only where a reader sees it (shown(): no <head> or <title>, script, style, template or
+   noscript, no hidden or aria-hidden element, no attribute value): /pricing/ shows both lines, /faq/
+   shows TAX_LINE in its answer to PRO_QUESTION and says it in that question's structured-data answer,
+   and every other page in BILLING_PAGES shows one of the two.
 
   python3 tools/claims_truth_check.py              judge this checkout
   python3 tools/claims_truth_check.py --self-test  stage each kind of false claim and require red,
                                                    and the true wording next to it green
 """
 import html
+import json
 import os
 import re
 import subprocess
 import sys
+from html.parser import HTMLParser
 
 DOCS = ('LAUNCH-PRIVACY-WEDGE.md', 'INSTAGRAM-PLAYBOOK.md', 'docs/plans/2026-08-04-app-store-listing.md')
 SKIP = ('test/', 'tools/', 'design/', 'mockups/')
@@ -85,6 +98,17 @@ def _allowed(cur, amount):
     return amount in CATALOG.get(cur, ()) or amount in DERIVED.get(cur, ())
 
 
+def _money(m):
+    """A MONEY match as (currency, amount)."""
+    if m.group(1):
+        cur, num = SYMBOLS[m.group(1)], m.group(2)
+    elif m.group(3):
+        cur, num = m.group(3), m.group(4)
+    else:
+        cur, num = m.group(6), m.group(5)
+    return cur, float(num.replace(',', ''))
+
+
 def price_problems(path, text):
     out = []
     text = html.unescape(text)
@@ -94,13 +118,7 @@ def price_problems(path, text):
         text = text.replace(phrase, ' ' * len(phrase))
     for n, line in enumerate(text.split('\n'), 1):
         for m in MONEY.finditer(line):
-            if m.group(1):
-                cur, num = SYMBOLS[m.group(1)], m.group(2)
-            elif m.group(3):
-                cur, num = m.group(3), m.group(4)
-            else:
-                cur, num = m.group(6), m.group(5)
-            amount = float(num.replace(',', ''))
+            cur, amount = _money(m)
             if not _allowed(cur, amount):
                 out.append(f'{path}:{n} a price that is not in the catalog: "{m.group(0).strip()}"')
         for m in NAMED.finditer(line):
@@ -243,11 +261,15 @@ BLOCKS = re.compile(r'</?(?:p|li|ul|ol|dl|dt|dd|div|table|tr|td|th|section|heade
                     r'details|summary|figure|figcaption|blockquote|button|option|select)\b[^>]*>', re.I)
 
 
-def sentences(raw):
+def sentences(raw, headings=False):
     """What a file says, one sentence at a time. A block, an attribute value and a JSON string each end
-    one, and so do . ! ? ; and the "·" between a price and its terms. Headings name a topic and are left out."""
+    one, and so do . ! ? ; and the "·" between a price and its terms. Headings name a topic, so they are
+    left out, unless headings=True: then each heading is a sentence of its own."""
     t = re.sub(r'\s+', ' ', uncommented(raw))  # a line wrap in the source ends nothing
-    t = re.sub(r'<h[1-6]\b[^>]*>.*?</h[1-6]\s*>', '\n', t, flags=re.I)
+    if headings:
+        t = re.sub(r'</?h[1-6]\b[^>]*>', '\n', t, flags=re.I)
+    else:
+        t = re.sub(r'<h[1-6]\b[^>]*>.*?</h[1-6]\s*>', '\n', t, flags=re.I)
     t = BLOCKS.sub('\n', t)
     t = re.sub(r'<[^>]*>', lambda m: ''.join('\n' + v + '\n' for v in LABELS.findall(m.group(0))) or ' ', t)
     return [x.strip() for x in re.split(r'(?<=[.!?;])\s+|[\n"\u00b7]', html.unescape(t)) if x.strip()]
@@ -260,6 +282,198 @@ def billing_problems(path, raw):
             out.append(f'{path} offers the free trial to everyone, not new subscribers: "{x[:120]}"')
         if LOCAL.search(x) and not HEDGE.search(x):
             out.append(f'{path} promises a local currency at checkout with no "or US dollars if not": "{x[:120]}"')
+    return out
+
+
+# ---- 6. Tax words -----------------------------------------------------------------------------------
+
+# The founder's two lines (15 Dec 2026; the CEO approved them word for word). Paddle's prices use tax_mode
+# "location": in the UK, the EU, Australia and India the price includes tax, in the US and Canada sales tax is added,
+# and other countries follow Paddle's own table. tools/pay_page_check.js holds the pay page to the same words.
+PRICING_LINE = "$9 a month, or $90 a year. At checkout you'll see your price in your currency, with any tax shown before you pay."
+TAX_LINE = ('In the UK, the EU, Australia and India, tax is included in your price. In the US and Canada, any sales tax '
+            'where you live is added. Checkout shows it all before you pay.')
+TAX = re.compile(r'\btax(?:es|ed|able|ation)?\b|\bVAT\b|\bGST\b|\bHST\b', re.I)
+# The only sentences that may name a tax: the two lines' own, each whole.
+APPROVED = set(re.split(r'(?<=[.!?])\s+', PRICING_LINE + ' ' + TAX_LINE))
+# TAX_LINE's sentences that name a tax. Alone, each is half the fact ("tax is included in your price" is not so in
+# the US), so a file says them only inside the whole line.
+TAX_HALVES = [s for s in re.split(r'(?<=[.!?])\s+', TAX_LINE) if TAX.search(s)]
+# A sentence about buying Pro. On a served file that quotes no price, a sentence that names a tax is held to the two
+# lines only when it also says one of these: "Child Benefit is not taxable" is about the family's money, not Pro's.
+# "Pro" is matched as the name it is ("pro rata" is not it); the rest in any case.
+ABOUT_PRO = re.compile(r'\b(?:Pro|PRO)\b|(?i:\b(?:checkout|paddle|subscri(?:be|bed|bers?|ptions?)|plans?|'
+                       r'pric(?:e|es|ed|ing))\b)')
+# The FAQ question whose answer states the Pro price, in the page and in the structured data alike.
+PRO_QUESTION = 'Is Cubby free, and what does Pro add?'
+# What a page must show, and where: 'page' is all a reader sees (shown), 'answer' the shown answer to PRO_QUESTION,
+# 'structured data answer' that question's answer in the JSON-LD. Every other page in BILLING_PAGES shows one line or
+# the other.
+NEEDS = {'pricing/index.html': [('page', PRICING_LINE), ('page', TAX_LINE)],
+         'faq/index.html': [('answer', TAX_LINE), ('structured data answer', TAX_LINE)]}
+# Read whatever they say: the price pages, and privacy, which says what Paddle takes the payment for.
+TAX_PAGES = BILLING_PAGES + ('privacy/index.html',)
+# A sentence that names a tax but states no price, whole and word for word, with its reason. An entry that no
+# sentence matches is red, so this list cannot quietly outlive its text.
+NOT_TAX_LINES = {
+    'privacy/index.html': [('how long billing records are kept',
+                            "We keep Paddle's ids and the subscription's status for 12 months, for refund and tax "
+                            "questions, then delete them.")],
+    'terms/index.html': [('who works out the tax: Paddle, the merchant of record',
+                          "Paddle takes the payment, works out the tax and sends your receipt, so your purchase is "
+                          "also subject to Paddle's own terms.")],
+}
+LD = re.compile(r'<script\b[^>]*application/ld\+json[^>]*>(.*?)</script\s*>', re.S | re.I)
+
+
+# ---- what a reader sees -------------------------------------------------------------------------------------------
+# Required words count only here. Words that must NOT be said are read everywhere (said() and sentences(): meta, title,
+# JSON-LD, headings and hidden text too), because a hidden sentence that contradicts the lines is still said.
+UNSEEN = {'head', 'title', 'script', 'style', 'template', 'noscript'}
+VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}
+
+
+class _Shown(HTMLParser):
+    """Text a reader sees: no <head> or <title>, no script, style, template or noscript, no element with the hidden
+    attribute or aria-hidden="true" (with all inside it), and no attribute value. Records each shown <dt> and <dd>."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts, self.skip, self.foreign, self.open, self.pairs = [], None, 0, [], []
+
+    def handle_starttag(self, tag, attrs):
+        self.parts.append(' ')
+        if tag in ('svg', 'math'):
+            self.foreign += 1
+        if tag in VOID:
+            return
+        if self.skip:  # inside an unseen element: count its own tag, so a nested one does not end it early
+            self.skip[1] += tag == self.skip[0]
+            return
+        a = dict(attrs)
+        if tag in UNSEEN or 'hidden' in a or (a.get('aria-hidden') or '').strip().lower() == 'true':
+            self.skip = [tag, 1]
+        elif tag in ('dt', 'dd'):
+            self.open.append((tag, len(self.parts)))
+
+    def handle_startendtag(self, tag, attrs):
+        # "/>" closes only a void element or one inside SVG or MathML; on any other HTML element it is ignored.
+        if tag in VOID or self.foreign or tag in ('svg', 'math'):
+            self.parts.append(' ')
+        else:
+            self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        self.parts.append(' ')
+        if tag in ('svg', 'math') and self.foreign:
+            self.foreign -= 1
+        if self.skip:
+            if tag == self.skip[0]:
+                self.skip[1] -= 1
+                if not self.skip[1]:
+                    self.skip = None
+            return
+        if self.open and self.open[-1][0] == tag:
+            name, at = self.open.pop()
+            self.pairs.append((name, re.sub(r'\s+', ' ', ''.join(self.parts[at:])).strip()))
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.parts.append(data)
+
+
+def _reader(raw):
+    p = _Shown()
+    p.feed(raw)
+    p.close()
+    return p
+
+
+def shown(raw):
+    """What a reader sees of a page, one space between words."""
+    return re.sub(r'\s+', ' ', ''.join(_reader(raw).parts)).strip()
+
+
+def shown_answers(raw, question):
+    """The shown answer (<dd>) right after each shown <dt> that reads question."""
+    pairs = _reader(raw).pairs
+    return [a for (t, q), (u, a) in zip(pairs, pairs[1:]) if t == 'dt' and u == 'dd' and q == question]
+
+
+def ld_answers(raw):
+    """Each Question in the page's JSON-LD, as (name, answer text). A block that does not parse gives nothing."""
+    out = []
+
+    def walk(x):
+        if isinstance(x, list):
+            for y in x:
+                walk(y)
+        elif isinstance(x, dict):
+            kind = x.get('@type')
+            if kind == 'Question' or (isinstance(kind, list) and 'Question' in kind):
+                answers = x.get('acceptedAnswer')
+                for a in answers if isinstance(answers, list) else [answers]:
+                    if isinstance(a, dict) and isinstance(a.get('text'), str):
+                        out.append((x.get('name'), re.sub(r'\s+', ' ', html.unescape(a['text'])).strip()))
+            for y in x.values():
+                walk(y)
+    for block in LD.findall(raw):
+        try:
+            walk(json.loads(block))
+        except ValueError:
+            pass
+    return out
+
+
+def carried(raw):
+    """Where a page carries what NEEDS asks for, by NEEDS' names."""
+    return {'page': [shown(raw)], 'answer': shown_answers(raw, PRO_QUESTION),
+            'structured data answer': [a for q, a in ld_answers(raw) if q == PRO_QUESTION]}
+
+
+def states_price(x):
+    """True when x quotes a Pro price: an amount in CATALOG, or a non-zero one derived from it."""
+    for m in MONEY.finditer(x):
+        cur, amount = _money(m)
+        if amount and _allowed(cur, amount):
+            return True
+    return False
+
+
+def tax_in_scope(path, raw):
+    """Rule 6 reads TAX_PAGES, and any other served file that quotes a catalog price anywhere in it."""
+    return path in TAX_PAGES or any(states_price(x) for x in sentences(raw, headings=True))
+
+
+def tax_problems(path, raw):
+    """Rule 6 on any served file. In scope (tax_in_scope) every sentence naming a tax is read; elsewhere each one that
+    also says ABOUT_PRO. The half check reads every file; what a page must show is read from what a reader sees."""
+    whole = tax_in_scope(path, raw)
+    out, said_ = [], sentences(raw, headings=True)
+    exempt = {line: why for why, line in NOT_TAX_LINES.get(path, [])}
+    for line, why in exempt.items():
+        if line not in said_:
+            out.append(f'{path} NOT_TAX_LINES entry ({why}) matches no sentence: "{line[:70]}..."')
+    for x in said_:
+        if TAX.search(x) and (whole or ABOUT_PRO.search(x)) and x not in APPROVED and x not in exempt:
+            out.append(f'{path} names a tax in words other than the founder\'s two lines'
+                       f'{"" if whole else " (about Pro, on a page that quotes no price)"}: "{x[:140]}"')
+    everything = said(raw)
+    for half in TAX_HALVES:
+        if everything.count(half) > everything.count(TAX_LINE):
+            out.append(f'{path} says part of TAX_LINE without the rest: "{half[:60]}..."')
+    if not whole:
+        return out
+    has = carried(raw)
+    for where, line in NEEDS.get(path, []):
+        if not has[where] or any(line not in x for x in has[where]):
+            name = 'PRICING_LINE' if line == PRICING_LINE else 'TAX_LINE'
+            at = {'page': 'shown page', 'answer': f'shown answer to "{PRO_QUESTION}"',
+                  'structured data answer': f'structured-data answer to "{PRO_QUESTION}"'}[where]
+            out.append(f'{path} does not carry {name} in its {at}: "{line[:60]}..."')
+    page = has['page'][0]
+    if path in BILLING_PAGES and path not in NEEDS and PRICING_LINE not in page and TAX_LINE not in page:
+        out.append(f'{path} quotes the Pro price but shows neither PRICING_LINE nor TAX_LINE')
     return out
 
 
@@ -360,7 +574,120 @@ def self_test():
           'ends, it renews.</li><h2>Cubby Pro and the free trial</h2><p>If you\'re new to Pro, it starts with a 7-day '
           'free trial: cancel before day 7.</p><div>$9/mo \u00b7 7-day free trial for new subscribers</div>'
           '<p>Email <a href="mailto:x@y.z">us</a>. A trial you cancel costs nothing.</p><p>At checkout you\'ll see your '
-          'local currency if it\'s supported, or US dollars if not, plus any sales tax or VAT.</p>'))
+          'local currency if it\'s supported, or US dollars if not, plus any sales tax where you live.</p>'))
+
+    # 6. tax words. Today's pages, each line wrapped across source lines as a page may wrap it.
+    wrapped_p, wrapped_t = PRICING_LINE.replace(' At ', '\n      At '), TAX_LINE.replace(' In the US', '\n  In the US')
+    pricing = ('<div class="pb-price">$90/year</div><div class="pb-note">' + wrapped_p + '</div><div class="pb-note">'
+               'Prices are in US dollars. ' + wrapped_t + ' The free plan stays free forever.</div>')
+    faq = ('<script type="application/ld+json">{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"' + PRO_QUESTION +
+           '","acceptedAnswer":{"@type":"Answer","text":"Pro is 9 USD per month. ' + TAX_LINE + '"}},{"@type":"Question",'
+           '"name":"Who takes the payment for Pro?","acceptedAnswer":{"@type":"Answer","text":"Paddle."}}]}</script>'
+           '<p class="faq-none" hidden>No questions match.</p><dl><dt>' + PRO_QUESTION + '</dt>\n<dd>Pro is $9/month. ' +
+           wrapped_t + ' See the <a href="/pricing/">pricing page</a>.</dd>\n<dt>Who takes the payment for Pro?</dt>'
+           '<dd>Paddle.</dd></dl>')
+    # A line moved where no reader sees it, and what is left behind.
+    unseen_t = pricing.replace(wrapped_t, '')
+    faq_no_answer = faq.replace(' ' + wrapped_t, '')
+    mor = NOT_TAX_LINES['terms/index.html'][0][1]
+    terms = ('<li><strong>Cubby Pro:</strong> <strong>$9 a month or $90 a year</strong> in US dollars. ' + wrapped_t +
+             '</li><li><strong>Payments:</strong> Paddle sells Pro. ' + mor.replace(' so your', '\n      so your') + '</li>')
+    old = "At checkout you'll see your local currency if it's supported, or US dollars if not, plus any sales tax where you live."
+    for name, path, text in [
+            ('the superseded "plus any sales tax where you live" line', 'pricing/index.html', pricing + '<p>' + old + '</p>'),
+            ('the old "sales tax or VAT" line', 'refund/index.html',
+             '<p>$9 a month. ' + TAX_LINE + ' ' + old.replace('sales tax where', 'sales tax or VAT for where') + '</p>'),
+            ('a VAT-included line beside the founder\'s', 'pricing/index.html', pricing + '<p>Prices include VAT.</p>'),
+            ('the tax line with a word changed', 'pricing/index.html', pricing.replace('in your price', 'in the price')),
+            ('VAT added to the tax line', 'pricing/index.html', pricing.replace('is added.', 'is added, or VAT.')),
+            ('a heading that names a tax', 'pricing/index.html', pricing + '<h3>Prices include VAT</h3>'),
+            ('a meta description that names a tax', 'pricing/index.html',
+             pricing + '<meta name="description" content="Pro is $9/month, plus VAT.">'),
+            ('a second tax line in structured data', 'faq/index.html',
+             faq + '<script type="application/ld+json">{"text":"Paddle works out any VAT."}</script>'),
+            ('/pricing/ without PRICING_LINE', 'pricing/index.html', pricing.replace(wrapped_p, '$9 a month, or $90 a year.')),
+            ('/pricing/ without TAX_LINE', 'pricing/index.html', pricing.replace(wrapped_t, '')),
+            ('/faq/ with TAX_LINE in its page only', 'faq/index.html', faq.replace(' ' + TAX_LINE + '"', '"')),
+            ('/faq/ with TAX_LINE in its structured data only', 'faq/index.html', faq.replace(' ' + wrapped_t, '')),
+            ('a price page with neither line', 'refund/index.html', '<p>Pro is $9 a month, or $90 a year, in US dollars.</p>'),
+            ('an article quoting the price, plus VAT', 'articles/x/index.html', '<p>Cubby Pro is $9 a month plus VAT.</p>'),
+            ('an article quoting the price, then tax in the next sentence', 'articles/x/index.html',
+             '<p>Cubby Pro is $90 a year. Sales tax comes on top.</p>'),
+            ('llms.txt quoting the price, plus sales tax', 'llms.txt', '- Pricing: Pro is $9/month or $90/year, plus sales tax\n'),
+            ('the app quoting the price, plus VAT', 'app/index.html', "<script>var L = {priceLine: 'Pro $9/month plus VAT'};</script>"),
+            ('a NOT_TAX_LINES entry whose sentence is gone', 'privacy/index.html', '<p>We keep them 12 months.</p>'),
+            ('a NOT_TAX_LINES sentence with a tax clause put in front', 'terms/index.html',
+             terms.replace('Paddle takes the payment,', 'Where VAT applies, Paddle takes the payment,')),
+            ('a NOT_TAX_LINES sentence kept, and said again with a tax clause in front', 'terms/index.html',
+             terms + '<p>Where VAT applies, ' + mor + '</p>'),
+            ('half of TAX_LINE, its US sentence gone, beside PRICING_LINE', 'index.html',
+             '<p>Pro is out. ' + PRICING_LINE + ' ' + TAX_HALVES[0] + '</p>'),
+            ('an article quoting the price with only the US half of TAX_LINE', 'articles/x/index.html',
+             '<p>Cubby Pro is $9 a month. ' + TAX_HALVES[1] + '</p>'),
+            ('/faq/ saying TAX_LINE in both places and one half again', 'faq/index.html',
+             faq + '<p>' + TAX_HALVES[0] + '</p>'),
+            ('an article with all of TAX_LINE in its page and half of it in its structured data', 'articles/x/index.html',
+             '<script type="application/ld+json">{"text":"Cubby Pro is $9 a month. ' + TAX_HALVES[0] + '"}</script>'
+             '<p>Cubby Pro is $9 a month. ' + TAX_LINE + '</p>'),
+            # What a page must carry, carried only where no reader sees it.
+            ('/faq/ with TAX_LINE moved from its answer into the meta description', 'faq/index.html',
+             faq_no_answer + '<meta name="description" content="' + TAX_LINE + '">'),
+            ('/faq/ with TAX_LINE in another question\'s answer', 'faq/index.html',
+             faq_no_answer.replace('<dd>Paddle.</dd>', '<dd>Paddle. ' + TAX_LINE + '</dd>')),
+            ('/faq/ with TAX_LINE in another question\'s structured-data answer', 'faq/index.html',
+             faq.replace(' ' + TAX_LINE + '"', '"').replace('"text":"Paddle."', '"text":"Paddle. ' + TAX_LINE + '"')),
+            ('/faq/ with its answer to the Pro question hidden', 'faq/index.html',
+             faq.replace('<dd>Pro is', '<dd hidden>Pro is')),
+            ('/pricing/ with TAX_LINE only in a hidden paragraph', 'pricing/index.html',
+             unseen_t + '<p hidden>' + TAX_LINE + '</p>'),
+            ('/pricing/ with TAX_LINE only inside aria-hidden="true"', 'pricing/index.html',
+             unseen_t + '<div aria-hidden="true"><p>' + TAX_LINE + '</p></div>'),
+            ('/pricing/ with TAX_LINE after a nested element inside a hidden one', 'pricing/index.html',
+             unseen_t + '<div hidden><div>Note</div>' + TAX_LINE + '</div>'),
+            ('/pricing/ with TAX_LINE in a hidden <div/> ("/>" does not close a div)', 'pricing/index.html',
+             unseen_t + '<div hidden/>' + TAX_LINE + '</div>'),
+            ('/pricing/ with TAX_LINE only in a <noscript>', 'pricing/index.html',
+             unseen_t + '<noscript>' + TAX_LINE + '</noscript>'),
+            ('/pricing/ with TAX_LINE only in a <template>', 'pricing/index.html',
+             unseen_t + '<template><p>' + TAX_LINE + '</p></template>'),
+            ('/pricing/ with TAX_LINE only in its <head>', 'pricing/index.html',
+             '<head><title>' + TAX_LINE + '</title></head>' + unseen_t),
+            ('/pricing/ with PRICING_LINE only in an image\'s alt', 'pricing/index.html',
+             pricing.replace(wrapped_p, '') + '<img alt="' + PRICING_LINE + '">'),
+            ('a price page showing neither line, TAX_LINE hidden', 'refund/index.html',
+             '<p>Pro is $9 a month, or $90 a year, in US dollars.</p><p hidden>' + TAX_LINE + '</p>'),
+            # A page that quotes no price, saying a tax about Pro: read sentence by sentence.
+            ('a page with no price saying Pro prices include VAT', 'features/index.html',
+             '<p>Cubby Pro prices include VAT, and sales tax is added on top in every country.</p>'),
+            ('a page with no price, a heading naming Pro and VAT and nothing else', 'features/index.html',
+             '<h2>Cubby Pro, VAT included</h2>'),
+            ('a page with no price: "VAT is added at checkout."', 'why/index.html', '<p>VAT is added at checkout.</p>'),
+            ('a page with no price: "Every plan includes sales tax."', 'why/index.html', '<p>Every plan includes sales tax.</p>'),
+            ('a page with no price: "Prices include VAT."', 'features/index.html', '<li>Prices include VAT.</li>'),
+            ('a page with no price saying no tax is added at checkout', 'why/index.html',
+             '<p>Cubby Pro: no tax is ever added at checkout.</p>'),
+            ('a page with no price, Paddle and VAT in its meta description', 'why/index.html',
+             '<meta name="description" content="Paddle works out the VAT for you.">'),
+            ('a page with no price, a subscription and sales tax in its structured data', 'features/index.html',
+             '<script type="application/ld+json">{"text":"Sales tax is added to your subscription."}</script>'),
+            ('a page with no price saying half of TAX_LINE', 'features/index.html', '<p>' + TAX_HALVES[0] + '</p>')]:
+        red(name, tax_problems(path, text))
+    green("today's /pricing/", tax_problems('pricing/index.html', pricing))
+    green("today's /faq/", tax_problems('faq/index.html', faq))
+    green("terms' tax line and Paddle's merchant-of-record sentence", tax_problems('terms/index.html', terms))
+    green("privacy's records sentence", tax_problems('privacy/index.html',
+          '<p>Paddle takes the payment.</p><p>We keep Paddle\'s ids and the subscription\'s status for 12 months, for refund '
+          'and tax\n  questions, then delete them.</p>'))
+    green('an article on tax credits that quotes no Cubby price', tax_problems('articles/x/index.html',
+          '<h2>Is Child Benefit taxed?</h2><p>Child Benefit is not taxable. Huckleberry is $9.99 a month.</p>'))
+    green('a tax article that also names a plan, a price and Pro, each in a sentence of its own', tax_problems(
+          'articles/x/index.html', '<meta name="description" content="Child Benefit and tax: what to claim.">'
+          '<p>Child Benefit is not taxable. Statutory pay is taxed pro rata. Plan your claim early. Childcare prices vary. '
+          'Cubby Pro can remind you.</p>'))
+    green('a page with no price saying the whole TAX_LINE', tax_problems('features/index.html', '<p>' + TAX_LINE + '</p>'))
+    green("today's /pricing/ beside hidden and self-closed elements", tax_problems('pricing/index.html',
+          '<head><title>Pricing</title></head><svg aria-hidden="true"/><span aria-hidden="true">*</span>'
+          '<div hidden><div>Nothing here.</div></div>' + pricing))
 
     print('self-test: ' + ('FAIL\n  ' + '\n  '.join(fails) if fails else
                            'every staged false claim went red, and the true wording next to it passed'))
@@ -382,11 +709,17 @@ def main():
         found += promise_problems(f, read(f), PROMISES, pay_on)
     for f in BILLING_PAGES:
         found += billing_problems(f, read(f))
+    taxed = [f for f in served if tax_in_scope(f, read(f))]
+    for f in served:
+        found += tax_problems(f, read(f))
     found += [f'{f} is in PROMISES but is not a served file' for f in PROMISES if f not in served]
     print('\n'.join(found) if found else
           f'claims: clean across {len(served) + len(DOCS)} files; prices on {len(PRICE_PAGES)} pages are in the catalog; '
           f'{len(PROMISES)} files make the promise, all listed (PAY_PAGE {"on" if pay_on else "off"}); '
-          f'trial and currency words hold on {len(BILLING_PAGES)} pages')
+          f'trial and currency words hold on {len(BILLING_PAGES)} pages; '
+          f'tax is said only in the founder\'s two lines on {len(taxed)} files ({len(TAX_PAGES)} price and privacy pages, '
+          f'{len(taxed) - len(TAX_PAGES)} more that quote the price), and beside Pro, checkout or a price on the other '
+          f'{len(served) - len(taxed)}; the lines a page must show are shown')
     return 1 if found else 0
 
 
