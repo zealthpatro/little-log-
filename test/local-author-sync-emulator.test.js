@@ -6,10 +6,12 @@
  * rituals) stamped the literal 'local' while nobody was signed in, and the sync layer let that 'local' win,
  * so the write was refused for ever (the denial toast, then one retry every 5 minutes). Since widgets Task 1-lite
  * those doors stamp through stampAuthor and can no longer make a 'local'; the hotfix's rule is proven by the
- * entries that still carry one (an older build left them on phones): A1's addEvent entry, A2 and RL.
+ * entries that still carry one (an older build left them on phones): A1, A2 and RL.
  *
- *   A1 signed out: a birth weight (setBirthWeight) and an entry carrying authorId 'local'; she then signs
- *      in to a brand-new family (the sign-in migration): the server holds both, authored by her uid
+ *   A1 an older build's new family was cut short, and its marker (cubby-pending, kind born) lists an entry stamped
+ *      'local' and one with no author, both in the phone's record: this build finishes it (settleBorn), and the
+ *      server holds both, authored by her uid. (This build gives a new family nothing of the record, T101, so an
+ *      older build's marker is the one path left that sends any of it; the record is staged as that build left it.)
  *   A2 signed in, household exists: an entry carrying authorId 'local' is pushed: the server holds it,
  *      authored by her uid
  *   B  a caregiver logs an entry; the owner edits it: the edit lands and the author stays the caregiver
@@ -20,7 +22,6 @@
  *   X  the owner deletes a caregiver's entry and the same id comes back stamped local: a create, authored by
  *      the owner (the phone let go of the caregiver as its author when the entry was removed)
  *   RL a ritual entry an older build left stamped 'local', signed in: it still reaches the server, authored by her
- *   E  a solo parent's first entry, made before any household exists: reaches the server once it does
  *
  *   node test/local-author-sync-emulator.test.js
  *
@@ -190,29 +191,30 @@ async function until(fn, ms) {
   await sleep(3500); // the bear claims (2 s after a snapshot) settle before the cases
 
   /* ================================================================================================ */
-  console.log('\nA1. signed out she logs a birth weight and an entry stamped local, then signs in to a new family');
+  console.log('\nA1. an older build\'s new family, cut short: its marker lists an entry stamped local and one with no author');
   const P = await openPhone(); await hookToasts(P);
-  const a1 = await P.evaluate((b) => {
-    state.babies = [b]; state.activeBabyId = b.id;
-    setBirthWeight(b, { weight: 3.3, wUnit: 'kg' });
-    const id = addEvent({ type: 'diaper', kind: 'wet', time: Date.now() - 3600000, notes: 'A1 stamped local', authorId: 'local' });
-    const bw = state.events.find((e) => e.birthWeight);
-    return { id, bwId: bw && bw.id, bwAuthor: bw && bw.authorId };
-  }, babyBlob);
-  // The birth-weight lines guard the sign-in MIGRATION create (an entry with no authorId gets her uid); they are not hotfix
-  // proofs, since setBirthWeight can no longer make a 'local'. The addEvent entry carrying authorId 'local' is the proof.
-  ok('(setBirthWeight, signed out, carries no authorId: stampAuthor never writes local)', a1.bwAuthor === undefined, a1);
-  await sleep(600);
-  ok('(both are on her phone: little-log-v1 holds them; the entry authored local, the birth weight with no author)', await P.evaluate((a, b) => { const s = JSON.parse(localStorage.getItem('little-log-v1') || '{}'); const ev = s.events || []; return ev.some((e) => e.id === a && e.authorId === 'local') && ev.some((e) => e.id === b && !e.authorId); }, a1.id, a1.bwId));
   const annUid = await makeAccount('ann@localauthor.test');
   await signIn(P, 'ann@localauthor.test');
   ok('she signs in and boots into a new family', await booted(P, 45000), await P.evaluate(() => ({ overlay: (document.getElementById('llAuthOv') || {}).innerText, toasts: window.__toasts, hid: window.LL.householdId })));
   const hidP = await P.evaluate(() => window.LL.householdId);
+  // As the older build left the phone: its record, and its marker naming her family and what it was given of it.
+  const a1 = { id: 'a1local' + Date.now().toString(36), bwId: 'a1bw' + Date.now().toString(36) };
+  await P.evaluate((a, u, hid, b) => {
+    localStorage.setItem('little-log-v1', JSON.stringify({ babies: [b], events: [
+      { id: a.id, type: 'diaper', kind: 'wet', time: Date.now() - 3600000, notes: 'A1 stamped local', authorId: 'local' },
+      { id: a.bwId, type: 'growth', babyId: b.id, weight: 3.3, wUnit: 'kg', birthWeight: true, time: b.birth } ] }));
+    const held = { events: {}, babies: {}, photos: {}, blob: {} }; held.events[a.id] = true; held.events[a.bwId] = true;
+    localStorage.setItem('cubby-pending:' + u, JSON.stringify({ kind: 'born', hid, held, acked: true, tries: 0 }));
+  }, a1, annUid, hidP, babyBlob);
+  await P.reload({ waitUntil: 'networkidle2', timeout: 45000 });
+  ok('she opens Cubby again, still signed in', await booted(P, 45000));
   const sA = await settle(hidP, a1.id, () => true), sB = await settle(hidP, a1.bwId, () => true);
   ok('A1 the entry stamped local reached the server', !!sA, { hidP, id: a1.id, toasts: await toasts(P) });
   ok('A1 and it is authored by her uid', !!sA && sA.authorId === annUid, sA && sA.authorId);
-  ok('A1 the birth weight reached the server', !!sB, { id: a1.bwId });
+  ok('A1 the entry with no author reached the server', !!sB, { id: a1.bwId });
   ok('A1 and it is authored by her uid', !!sB && sB.authorId === annUid, sB && sB.authorId);
+  const rec = await P.evaluate(() => localStorage.getItem('little-log-v1'));
+  ok('A1 and both leave the phone\'s record once the server has them', !(rec || '').includes(a1.id) && !(rec || '').includes(a1.bwId), (rec || '').slice(0, 200));
 
   /* ================================================================================================ */
   console.log('\nB. Cara logs an entry, Olive edits it');
@@ -325,20 +327,6 @@ async function until(fn, ms) {
   const sRL = await settle(hid, rl.id, () => true);
   ok('RL the entry reached the server', !!sRL, { rl, toasts: await toasts(O) });
   ok('RL and it is authored by Olive\'s uid', !!sRL && sRL.authorId === oliveUid, sRL && sRL.authorId);
-
-  /* ================================================================================================ */
-  console.log('\nE. a solo parent\'s first entry, made before any household exists');
-  const Q = await openPhone(); await hookToasts(Q);
-  const eId = await Q.evaluate((b) => { state.babies = [b]; state.activeBabyId = b.id; return addEvent({ type: 'sleep', time: Date.now() - 7200000, endTime: Date.now() - 3600000, notes: 'E first entry' }); }, babyBlob);
-  await sleep(600);
-  ok('(it is on her phone before she has a household)', await Q.evaluate((id) => (JSON.parse(localStorage.getItem('little-log-v1') || '{}').events || []).some((e) => e.id === id), eId));
-  const bobUid = await makeAccount('bob@localauthor.test');
-  await signIn(Q, 'bob@localauthor.test');
-  ok('she signs in and boots into a new family', await booted(Q, 45000));
-  const hidQ = await Q.evaluate(() => window.LL.householdId);
-  const sE = await settle(hidQ, eId, () => true);
-  ok('E the first entry reached the server', !!sE, { eId, toasts: await toasts(Q) });
-  ok('E and it is authored by her uid', !!sE && sE.authorId === bobUid, sE && sE.authorId);
 
   /* ================================================================================================ */
   ok('no page errors', errs.length === 0, errs.slice(0, 4));
