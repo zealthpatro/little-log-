@@ -185,10 +185,14 @@ async function until(fn, ms) {
   const offHostAnswered = [];
   /* A Firestore internal assertion, or any "Firestore (x.y.z)" error, during a wipe or sign-out step. On 28 Nov four
      "INTERNAL ASSERTION FAILED" lines appeared in a run of a mutated tree; the end-of-run line alone cannot say which
-     step they came from. BLOB_SYNC_STAGE_FS_ASSERT=1 throws one in-page during the SDK sign-out, so the step line
-     below can be watched going red. */
+     step they came from. BLOB_SYNC_STAGE_FS_ASSERT stages one, test-only, so each step line can be watched going red.
+     It takes a comma list: signout (thrown in-page during the SDK sign-out; '1' means this, as before), console (the
+     same text through console.error, the form Firestore also logs, which never reaches errs), wipe (thrown during the
+     auth-null wipe) and reload (thrown once while a phone reopens Cubby after away). */
   const FS_ASSERT = /INTERNAL ASSERTION FAILED|FIRESTORE \(/i;
-  const STAGE_FS_ASSERT = process.env.BLOB_SYNC_STAGE_FS_ASSERT === '1';
+  const FS_ASSERT_TEXT = 'FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state';
+  const STAGES = new Set(String(process.env.BLOB_SYNC_STAGE_FS_ASSERT || '').split(',').map((x) => x.trim() === '1' ? 'signout' : x.trim()).filter(Boolean));
+  const STAGE_FS_ASSERT = STAGES.has('signout');
   const noFsAssertSince = (step, from) => {
     const hit = pageErrs.slice(from).filter((m) => FS_ASSERT.test(m));
     return ok(step + ': no Firestore assertion', hit.length === 0, hit.slice(0, 4));
@@ -232,6 +236,7 @@ async function until(fn, ms) {
   const person = async (email, query) => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
+    page.__who = email.split('@')[0];
     page.on('pageerror', (e) => { errs.push(email + ': ' + e.message); pageErrs.push(email + ' pageerror: ' + e.message); });
     page.on('console', (m) => {
       if (m.type() === 'warn' || m.type() === 'warning' || m.type() === 'error') warns.push(email.split('@')[0] + ': ' + m.text().slice(0, 200));
@@ -319,8 +324,24 @@ async function until(fn, ms) {
   };
   /* The legacy key has to be there when she OPENS Cubby, as it is in a real household: her phone is
      away while the admin writes it, then she comes back (signed in, the same browser). */
-  const away = (page) => page.goto('about:blank');
-  const back = async (page) => { await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 }); return booted(page, 45000); };
+  /* Leaving and reopening Cubby tears down and restarts every Firestore listener: the slice from away to the end of
+     back is that phone's, and it must carry no Firestore assertion (the stage 'reload' throws one, once). */
+  let stagedReload = false;
+  const away = (page) => { page.__fsAt = pageErrs.length; return page.goto('about:blank'); };
+  const back = async (page) => {
+    const at = page.__fsAt === undefined ? pageErrs.length : page.__fsAt;
+    await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
+    const b = await booted(page, 45000);
+    if (STAGES.has('reload') && !stagedReload) {
+      stagedReload = true;
+      await page.evaluate((t) => { setTimeout(() => { throw new Error(t); }, 50); }, FS_ASSERT_TEXT);   // staged (test-only flag)
+      console.log('  ..   staged: a Firestore internal assertion is thrown in-page while ' + page.__who + ' reopens Cubby');
+    }
+    await sleep(400);
+    noFsAssertSince(page.__who + ' leaving and reopening Cubby, on either phone', at);
+    page.__fsAt = undefined;
+    return b;
+  };
 
   /* ================================================================================================
      Setup: Olive (owner) and Nina (caregiver, joined by link) */
@@ -794,17 +815,23 @@ async function until(fn, ms) {
   /* An export is armed just before the sign-out (render), so a late write has its chance: if the wipe let that
      pending export land, the row below sees an actual write carrying her family, not only an empty log (B3). */
   const fsAtSignOut = pageErrs.length;
-  await O.evaluate((stage) => {
+  await O.evaluate((stage, viaConsole, t) => {
     window.__wz.length = 0; render();
-    if (stage) setTimeout(() => { throw new Error('FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state'); }, 50); // staged (test-only flag)
+    if (stage) setTimeout(() => { throw new Error(t); }, 50); // staged (test-only flag)
+    if (viaConsole) setTimeout(() => { console.error('@firebase/firestore: Firestore (10.12.2): INTERNAL ASSERTION FAILED: Unexpected state (ID: ca9)'); }, 50); // staged
     return window.LL.auth.signOut();   // the SDK's own, not LL.signOut
-  }, STAGE_FS_ASSERT);
+  }, STAGE_FS_ASSERT, STAGES.has('console'), FS_ASSERT_TEXT);
   if (STAGE_FS_ASSERT) console.log('  ..   staged: a Firestore internal assertion is thrown in-page during the SDK sign-out');
+  if (STAGES.has('console')) console.log('  ..   staged: a Firestore internal assertion is logged with console.error during the SDK sign-out');
   await until(() => O.evaluate(() => !window.LL.auth.currentUser && (window.__wz || []).length > 0), 8000);
   await sleep(1200);
   noFsAssertSince('the SDK sign-out (B3), on either phone', fsAtSignOut);
   const fsAtWipe = pageErrs.length;
-  await O.evaluate(() => { try { render(); } catch (e) {} });
+  await O.evaluate((stage, t) => {
+    try { render(); } catch (e) {}
+    if (stage) setTimeout(() => { throw new Error(t); }, 50); // staged (test-only flag)
+  }, STAGES.has('wipe'), FS_ASSERT_TEXT);
+  if (STAGES.has('wipe')) console.log('  ..   staged: a Firestore internal assertion is thrown in-page during the auth-null wipe');
   await sleep(900);
   noFsAssertSince('the auth-null wipe and the render after it, on either phone', fsAtWipe);
   ok('the Firestore matcher finds an internal assertion when there is one', FS_ASSERT.test('olive pageerror: FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state')

@@ -675,6 +675,20 @@ const sentAt = {};                         // when the stood-in sender answered 
     await waitFor(() => p2.evaluate(() => !!(window.LL && LL.hhBooted)), { timeout: NET });
     return { p2, perrs2 };
   };
+  /* T101: this build gives a new family nothing of the phone's record, so its own marker lists nothing. An older
+     build gave its new family the record and listed what it gave; a phone may still hold such a marker, cut short.
+     Staged as that build left it: the marker naming her family and every entry it gave, and the record still holding
+     the ones the server had not acknowledged (recordIds). */
+  const stageOlderMarker = (p, uid, hid, heldIds, recordIds) => p.evaluate((u, h, all, keep) => {
+    const held = { events: {}, babies: {}, photos: {}, blob: {} }; all.forEach((i) => { held.events[i] = true; });
+    localStorage.setItem('cubby-pending:' + u, JSON.stringify({ kind: 'born', hid: h, held, acked: true, tries: 0 }));
+    const r = JSON.parse(localStorage.getItem('little-log-v1') || '{}');
+    r.events = (r.events || []).filter((e) => keep.includes(e.id));
+    localStorage.setItem('little-log-v1', JSON.stringify(r));
+    return true;
+  }, uid, hid, heldIds, recordIds);
+  const putEvent = (hid, id, uid) => fetch(FS_DOCS + '/households/' + hid + '/events/' + id, { method: 'PATCH', headers: ADMIN,
+    body: JSON.stringify({ fields: { id: { stringValue: id }, type: { stringValue: 'feed' }, time: { integerValue: String(Date.now() - 3000000) }, notes: { stringValue: 'Before sign-in' }, authorId: { stringValue: uid } } }) }).then((r) => r.status);
   const evDoc = async (hid, id) => { const r = await fetch(FS_DOCS + '/households/' + hid + '/events/' + id, { headers: ADMIN }); return r.status === 200 ? r.json() : null; };
   const recordEvents = (p) => p.evaluate(() => { try { return (JSON.parse(localStorage.getItem('little-log-v1') || '{}').events || []).map((e) => e.id); } catch (e) { return ['unreadable']; } });
   /* hold: indexes of entries whose write is held for the page's life (never handed to the SDK), the way an
@@ -708,19 +722,20 @@ const sentAt = {};                         // when the stood-in sender answered 
     const { ctx, p, ids } = await startWithEntries('newrec@example.test', true);
     await sleep(2500);   // every write is on the phone's queue; none can reach the server
     const before = { hid: await hidOf(uid), record: await recordEvents(p), pending: await pendingOf(p, uid) };
-    ok('closed before the ack: (staged) the phone marks the family as pending, naming both entries', !!(before.pending && before.pending.kind === 'born' && before.pending.held && ids.every((i) => before.pending.held.events[i])), before.pending);
+    ok('closed before the ack: (staged) the phone marks the family as pending, giving it none of the record (T101)', !!(before.pending && before.pending.kind === 'born' && before.pending.held && !Object.keys(before.pending.held.events || {}).length), before.pending);
     await p.close();     // iOS closes the app
     const p2 = await ctx.newPage(); await asInstalledIPhone(p2);
     const perrs2 = []; p2.on('pageerror', (e) => perrs2.push(e.message));
     await p2.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
     await waitFor(() => p2.evaluate(() => !!(window.LL && LL.hhBooted)), { timeout: NET });
     const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
-    const landed = await waitFor(async () => { if (!hid) return false; const ev = await eventsIn(hid); return ids.every((i) => ev.includes(i)); }, { timeout: NET });
-    const let_ = await waitFor(async () => { const r = await recordEvents(p2); return !ids.some((i) => r.includes(i)); }, { timeout: NET });
+    await sleep(2000);
     ok('closed before the ack: (staged) nothing had reached the server, both entries were on the phone', before.hid === null && ids.every((i) => before.record.includes(i)), before);
     ok('closed before the ack: opened again, her household is there', !!hid, hid);
-    ok('closed before the ack: both entries she logged before signing in are in it', landed.ok, { hid, events: hid ? await eventsIn(hid) : null });
-    ok('closed before the ack: and the phone\'s record no longer holds them', let_.ok, await recordEvents(p2));
+    const evNow = hid ? await eventsIn(hid) : [];
+    ok('closed before the ack: none of the entries on the phone is given to it (T101: nothing proves whose they are)', !!hid && !ids.some((i) => evNow.includes(i)), { hid, events: evNow });
+    const recNow = await recordEvents(p2);
+    ok('closed before the ack: and the phone\'s record keeps them', ids.every((i) => recNow.includes(i)), recNow);
     ok('closed before the ack: one household', (await ownedBy(uid)) === 1, await ownedBy(uid));
     ok('closed before the ack: the pending marker is cleared', (await pendingOf(p2, uid)) === null, await pendingOf(p2, uid));
     /* Then she signs out and someone new signs in on the same phone: nothing of hers comes along. */
@@ -736,16 +751,17 @@ const sentAt = {};                         // when the stood-in sender answered 
     ok('closed before the ack: no page errors', perrs2.length === 0, perrs2);
     await ctx.close();
   }
-  /* COMPANION: the same two entries, online throughout. Issued right behind the batch, the entries' rules
-     (which read the household) accept them: the queue is ordered. And the record lets go. */
+  /* COMPANION: the same two entries, online throughout. Her family lands, and (T101) is given none of them: the
+     record keeps them, and the marker is cleared as soon as the family has landed. */
   {
     const uid = 'IOSNEWRECON';
     const { ctx, p, perrs, ids } = await startWithEntries('newrecon@example.test', false);
     const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
-    const landed = await waitFor(async () => { if (!hid) return false; const ev = await eventsIn(hid); return ids.every((i) => ev.includes(i)); }, { timeout: NET });
-    ok('online: both entries are in her new household', landed.ok, { hid, events: hid ? await eventsIn(hid) : null });
-    const let_ = await waitFor(async () => { const r = await recordEvents(p); return !ids.some((i) => r.includes(i)); }, { timeout: NET });
-    ok('online: the phone\'s record lets go of them', let_.ok, await recordEvents(p));
+    await sleep(2000);
+    const evOn = hid ? await eventsIn(hid) : [];
+    ok('online: her new household is there and holds none of them', !!hid && !ids.some((i) => evOn.includes(i)), { hid, events: evOn });
+    const recOn = await recordEvents(p);
+    ok('online: the phone\'s record keeps them', ids.every((i) => recOn.includes(i)), recOn);
     ok('online: the pending marker is cleared', (await waitFor(async () => (await pendingOf(p, uid)) === null, { timeout: NET })).ok, await pendingOf(p, uid));
     ok('online: no page errors', perrs.length === 0, perrs);
     await ctx.close();
@@ -753,11 +769,13 @@ const sentAt = {};                         // when the stood-in sender answered 
   /* T92 round 3 (a). Online, but the app is closed before the SDK took the entries at all (their writes are held
      for the page's life, never queued). Nothing on the phone's queue will ever send them: the relaunch must, and
      the record must keep them until the server has them. */
+  /* An older build's new family, cut short: its household landed, the two entries it gave it did not. */
   {
     const uid = 'IOSNEWHELD';
-    const { ctx, p, ids } = await startWithEntries('newheld@example.test', false, 2, [0, 1]);
+    const { ctx, p, ids } = await startWithEntries('newheld@example.test', false, 2);
     const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
-    await sleep(1500);
+    await waitFor(async () => (await pendingOf(p, uid)) === null, { timeout: NET });
+    if (hid) await stageOlderMarker(p, uid, hid, ids, ids);
     const before = { events: hid ? await eventsIn(hid) : null, record: await recordEvents(p), pending: await pendingOf(p, uid) };
     ok('held entries: (staged) her household landed, the entries did not', !!hid && before.events.length === 0, before);
     ok('held entries: the record keeps them until the server has them', ids.every((i) => before.record.includes(i)), before.record);
@@ -775,10 +793,13 @@ const sentAt = {};                         // when the stood-in sender answered 
      edits the first and deletes the second. Opening this one again must send the third and touch neither. */
   {
     const uid = 'IOSNEWEDIT';
-    const { ctx, p, ids } = await startWithEntries('newedit@example.test', false, 3, [2]);
+    const { ctx, p, ids } = await startWithEntries('newedit@example.test', false, 3);
     const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
+    await waitFor(async () => (await pendingOf(p, uid)) === null, { timeout: NET });
+    // As an older build left it: the first two sent and let go of, the third still in the record.
+    for (const i of [0, 1]) await putEvent(hid, ids[i], uid);
+    if (hid) await stageOlderMarker(p, uid, hid, ids, [ids[2]]);
     const two = await waitFor(async () => { if (!hid) return false; const ev = await eventsIn(hid); return ev.includes(ids[0]) && ev.includes(ids[1]); }, { timeout: NET });
-    await sleep(1000);
     ok('edited elsewhere: (staged) two entries landed, the third is held', two.ok && !(await eventsIn(hid)).includes(ids[2]), hid && await eventsIn(hid));
     await p.close();
     // Her other phone: the first entry edited, the second deleted.
@@ -830,9 +851,10 @@ const sentAt = {};                         // when the stood-in sender answered 
      her family must open from the phone: the unsent feed is not her pointer. */
   {
     const uid = 'IOSNEWSTUCK';
-    const { ctx, p, ids } = await startWithEntries('newstuck@example.test', false, 1, [0]);
+    const { ctx, p, ids } = await startWithEntries('newstuck@example.test', false, 1);
     const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
-    await sleep(1500);
+    await waitFor(async () => (await pendingOf(p, uid)) === null, { timeout: NET });
+    if (hid) await stageOlderMarker(p, uid, hid, ids, ids);   // an older build's family: its one entry never acknowledged
     await p.close();
     const p2 = await ctx.newPage(); await asInstalledIPhone(p2); await failFinishes(p2);
     await p2.goto(URL_, { waitUntil: 'networkidle2', timeout: 45000 });
@@ -951,10 +973,13 @@ const sentAt = {};                         // when the stood-in sender answered 
      with no family to sign in here was given it (docs/postmortems/2026-11-19-pre-sign-in-data-reaches-next-account.md). */
   {
     const uid = 'IOSNEWMOVED';
-    const { ctx, p, ids } = await startWithEntries('newmoved@example.test', false, 3, [1, 2]);
+    const { ctx, p, ids } = await startWithEntries('newmoved@example.test', false, 3);
     const hid = (await waitFor(() => hidOf(uid), { timeout: NET })).ok ? await hidOf(uid) : null;
+    await waitFor(async () => (await pendingOf(p, uid)) === null, { timeout: NET });
+    // An older build's family: the first entry sent and let go of, the other two still in the record.
+    await putEvent(hid, ids[0], uid);
+    if (hid) await stageOlderMarker(p, uid, hid, ids, [ids[1], ids[2]]);
     await waitFor(async () => hid && (await eventsIn(hid)).includes(ids[0]), { timeout: NET });
-    await sleep(1000);
     await p.close();
     // The second entry reached her first family, and the phone never heard back.
     const put = await fetch(FS_DOCS + '/households/' + hid + '/events/' + ids[1], { method: 'PATCH', headers: ADMIN,
