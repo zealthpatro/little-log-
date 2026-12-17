@@ -103,7 +103,9 @@ the full suite, the train's push ran `--no-browser` again, and the push to `main
   Until then the train's manual full run (docs/RELEASE-TRAIN.md) stays the browser tier's only enforced net.
 - **Shard times** live in `tools/gate-times.json`: CI's longest time in ten PR runs of 15 Dec 2026 for each
   of the 283 gates those runs ran, the Mac's for the three new gates in none of them (`gate-limit`,
-  `close-server`, `node-parity`), and none for the five live gates (`_source` in the file says which). Refresh from CI's results
+  `close-server`, `node-parity`; `gate-limit` runs on a `limitS` of 600 s until CI has timed it, since CI ran
+  10 of 13 Chrome-free self-tests over 1.25x slower than the Mac, one 4.31x), and none for the five live gates
+  (`_source` in the file says which). Refresh from CI's results
   with `node tools/shard.js --times-from=<shard-*.json,...>` (the `tree-shard-*` artifacts), or from CI runs'
   logs as text (`gh run view <run> --log > run-<run>.log` for each, then `--times-from=run-1.log,run-2.log,...`):
   it reads the runner's own result lines, a name of 18 or more glued to its verdict included, and keeps a gate's
@@ -186,11 +188,11 @@ still holds its output, the line says so, and the runner waits for that output 5
 (that process is left running). `--record-times` writes it as failed (`outOfTime: true`) with its time, and
 the run goes on to the next gate. `tools/shard.js --times-from` skips an out-of-time result: its time is the
 limit and the grace, and read as the gate's time it would make the next limit about four times as long. The FAIL line prints
-as the gate ends, so even a job GitHub kills later has named the gate. The numbers are CI's own (the comment
-above `LIMIT_FLOOR_S` in `tools/gates.js`): by `gate-times.json` a tree shard plans 17.3 min and an emulator
-shard 19.8; one gate run out to its limit, with 60 s of setup, ends the worst job at 35.7 of its 45 minutes
-(emulator 4/4, `chaos` at the 1200 s cap for its 313 s; the worst tree shard 33.0). The longest gates,
-`next-account-cache-mut` and `usage-tracker-emu`, took 878 s and 750 s on CI (0.73 and 0.63 of the cap;
+as the gate ends, so even a job GitHub kills later has named the gate. The numbers are CI's own, but for the
+Mac's three above (the comment above `LIMIT_FLOOR_S` in `tools/gates.js`): by `gate-times.json` a tree shard
+plans 17.3 min and an emulator shard 19.8; one gate run out to its limit, with 60 s of setup, ends the worst job
+at 35.7 of its 45 minutes (emulator 4/4, `chaos` at the 1200 s cap for its 313 s; the worst tree shard 33.0).
+The longest gates, `next-account-cache-mut` and `usage-tracker-emu`, took 878 s and 750 s on CI (0.73 and 0.63 of the cap;
 `usage-tracker-emu` took 872.8 s on the Mac on 29 Nov). The `gates` job plans 36.4 min (its slowest of the ten
 runs took 34.5) and 52.2 with `brand-py` run out to its limit, so its `timeout-minutes` is 60: one hang fits
 with 7.8 min to spare, and a job stuck outside any gate stops at an hour instead of GitHub's six. Before the

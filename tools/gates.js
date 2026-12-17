@@ -115,9 +115,13 @@ const TREE = [
   { name: 'failure-excerpt', cmd: ['node', 'tools/gates.js', '--self-test-excerpt'] },
   /* Every gate has a time limit (run() below): a gate that never ends, and what it started, are killed, its FAIL line
      names the limit and its last line, the next gate runs; each signal the runner ends on takes the running gate
-     with it; the header names the gates with no recorded time. Against a real runner in a temp tree, with ten
-     mutants of it, each turning its own check red. */
-  { name: 'gate-limit',      cmd: ['node', 'tools/gates.js', '--self-test-gate-limit'] },
+     with it; the header names the gates with no recorded time. Against a real runner in a temp tree, with thirteen
+     mutants of it, each turning its own check red.
+     limitS 600 until CI has timed it: its 47.7 s in gate-times.json is the Mac's (no CI run has run it yet), and of
+     the 13 Chrome-free self-tests that take 5 s or more on the Mac, CI ran 10 over 1.25x slower, widget-parity 4.31x.
+     At 4.31x this gate takes about 206 s, past the 191 s its Mac time gives it. Once a CI run's --record-times holds
+     its time, put that in gate-times.json and drop this limitS. */
+  { name: 'gate-limit',      cmd: ['node', 'tools/gates.js', '--self-test-gate-limit'], limitS: 600 },
   /* The runner grades THIS tree or refuses: another checkout's server on the port it would pick (at any
      address), its own serve.js dying, a server serving other bytes, the server lost mid-run, a stranger that
      takes 127.0.0.1 at its port mid-run, and a SIGTERM, a SIGALRM (nightly.sh's watchdog) or a SIGKILL to the
@@ -655,18 +659,25 @@ async function freePorts(n) {
    from OWN_BAND, 20000-32000, below the ephemeral ranges of macOS (49152-65535) and Linux (32768-60999), from
    an offset this process picks at random and moves past each pick. It used to take the port the OS handed out
    for listen(0) and use the ones after it; macOS hands those out in order, so p+1 was the very next port any
-   other process was given, and two suites at once took each other's ports (27 Nov 2026, tree-server case 7). */
+   other process was given, and two suites at once took each other's ports (27 Nov 2026, tree-server case 7).
+   `handed`, when given, is the caller's list of the runs it has handed out and not yet taken back, [first, last]
+   each: a pick skips every port in them, free or not, and adds its own. A port a run was handed is free until
+   the run binds it, and a runner binds its band's top at once (its tree server) but an emulator suite's seven
+   below it only when that suite starts. So the gate-limit self-test, under EMU_PORT_RANGE, gave its next run the
+   bottom of its 8-port run's band, and that run then had no 7 free ports (17 Dec 2026 skeptic). */
 const OWN_BAND = [20000, 32000];
 let ownCursor = OWN_BAND[0] + Math.floor(Math.random() * (OWN_BAND[1] - OWN_BAND[0] + 1));
-async function freeRun(n) {
+async function freeRun(n, handed) {
   const band = /^(\d+)-(\d+)$/.exec(process.env.EMU_PORT_RANGE || '');
-  const all = async (p) => { for (let k = 0; k < n; k++) if (!(await portIsFree(p + k))) return false; return true; };
-  if (band) { for (let p = Number(band[1]); p + n - 1 <= Number(band[2]); p++) if (await all(p)) return p; throw new Error('EMU_PORT_RANGE ' + band[0] + ' has no ' + n + ' free ports in a row'); }
+  const out = (p) => (handed || []).some(([a, b]) => p >= a && p <= b);
+  const all = async (p) => { for (let k = 0; k < n; k++) if (out(p + k) || !(await portIsFree(p + k))) return false; return true; };
+  const take = (p) => { if (handed) handed.push([p, p + n - 1]); return p; };
+  if (band) { for (let p = Number(band[1]); p + n - 1 <= Number(band[2]); p++) if (await all(p)) return take(p); throw new Error('EMU_PORT_RANGE ' + band[0] + ' has no ' + n + ' free ports in a row'); }
   const [lo, hi] = OWN_BAND, size = hi - lo + 1;
   for (let i = 0; i < size; i++) {
     const p = lo + ((ownCursor - lo + i) % size);
     if (p + n - 1 > hi) continue;
-    if (await all(p)) { ownCursor = p + n > hi ? lo : p + n; return p; }
+    if (await all(p)) { ownCursor = p + n > hi ? lo : p + n; return take(p); }
   }
   throw new Error('no ' + n + ' free ports in a row in ' + lo + '-' + hi);
 }
@@ -876,7 +887,7 @@ function childEnv(env) {
    naming its limit and its last line, and the run goes on to the next gate. That FAIL line is printed the moment
    the gate ends, so even a run GitHub kills later has said which gate it was.
    The numbers, against CI's own times (ten PR runs of 15 Dec 2026, PRs #81, #87, #88, #92, #93 and #94: a tree
-   shard's job took 12.9-19.0 min, an emulator shard's 7.4-34.7, setup at most 43 s; timeout-minutes: 45):
+   shard's job took 12.9-19.0 min, an emulator shard's 7.4-34.7, setup at most 44 s; timeout-minutes: 45):
      4x and 180 s: gate-times.json holds, for each of the 283 gates those runs ran, the longest time CI took for it
        in them (62 of the times it held before were more than 1.25x under CI's, home-same 206 s for 349). With those
        the gate closest to its limit on CI is next-account-cache-mut, 878 s of its 1200 s (0.73; on PR #92, which
@@ -892,10 +903,11 @@ function childEnv(env) {
      1200 s cap: by gate-times.json (CI's times, plus the Mac's for gate-limit, close-server and node-parity) a tree
        shard plans 17.3 min and an emulator shard 19.8. One gate run out to its limit in place of its time, with 60 s
        of setup, ends the worst job at 35.7 min (emulator 4/4, chaos at 1200 s for its 313; the worst tree shard 33.0,
-       brand-py), 9 before GitHub's kill, room for the summary and the artifact upload. usage-tracker-emu took 872.8 s on the Mac on 29 Nov (0.73 of the cap);
-       without the cap its limit would be 50 min, past the job. The `gates` job (the Chrome-free gates, one after
-       another) plans 36.4 min (its slowest of the ten runs took 34.5) and 52.2 with brand-py run out to its limit,
-       so its timeout-minutes is 60, not 45 (.github/workflows/gates.yml).
+       brand-py), 9 before GitHub's kill, room for the summary and the artifact upload. usage-tracker-emu took
+       872.8 s on the Mac on 29 Nov (0.73 of the cap); without the cap its limit would be 50 min, past the job. The
+       `gates` job (the Chrome-free gates, one after another) plans 36.4 min (its slowest of the ten runs took 34.5)
+       and 52.2 with brand-py run out to its limit, so its timeout-minutes is 60, not 45 (.github/workflows/gates.yml).
+       gate-limit's own 600 s (its limitS, until CI has timed it) run out adds 9.2 min to a job; brand-py's adds 14.6.
      5 s grace: puppeteer's own SIGTERM handler closes Chrome, and firebase-tools' stops its Java. Both run in
        process groups of their own, which the group kill misses, so they are reached as processes under the gate:
        if their parent's handler is stuck, the SIGTERM and then the SIGKILL reach them anyway. 5 s more for its
@@ -1548,9 +1560,10 @@ async function selfTestTreeServer() {
    and since a tree with no gate-times.json cannot tell a header that reads the times from one that ignores them,
    untimedNote() is also called with times of its own (a pure check): of a gate timed 5 s, one timed 0 s, one with a
    limitS and one with neither, it names only the last. And an --emulator run's header names an emulator suite with
-   no time beside the tree gate (the temp tree's `self` suite runs with no firebase).
+   no time beside the tree gate (the temp tree's `self` suite runs with no firebase). And the port picker these runs
+   share (freeRun), in a band: the pick after an 8-port run whose top port alone is bound skips the whole run.
    GATES_SELF_TEST_SOURCE=<a gates.js> runs these against that runner alone. Without it they run against this
-   runner, then against eleven mutants of it, each of which must turn its own check red. */
+   runner, then against thirteen mutants of it, each of which must turn its own check red. */
 async function selfTestGateLimit() {
   let pass = 0, fail = 0;
   const ok = (n, c, x) => {
@@ -1614,6 +1627,18 @@ async function selfTestGateLimit() {
     + 'fs.writeFileSync(p.join(__dirname, "held.pid"), String(k.pid));\n'
     + 'k.unref();\n'
     + 'console.log("it left a child outside its group holding its output, and exits 0");\n';
+  /* The band stage's process: the runner's freeRun as the runs use it (an 8-port run handed out, its top port bound
+     as its tree server binds it, then the next pick), and the same pick with nothing handed out. */
+  const BAND_JS = (gates) => 'const m = require(' + JSON.stringify(gates) + '), net = require("net");\n'
+    + '(async () => {\n'
+    + '  if (typeof m.freeRun !== "function") return console.log(JSON.stringify({ err: "the runner exports no freeRun" }));\n'
+    + '  const h = [], run = await m.freeRun(8, h);\n'
+    + '  const s = net.createServer();\n'
+    + '  await new Promise((r, j) => { s.once("error", j); s.listen(run + 7, r); });\n'
+    + '  const next = await m.freeRun(1, h), bare = await m.freeRun(1);\n'
+    + '  s.close();\n'
+    + '  console.log(JSON.stringify({ run, next, bare, handed: h }));\n'
+    + '})().catch((e) => console.log(JSON.stringify({ err: String(e && e.stack || e) })));\n';
   function tempTree(src) {
     const t = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-gate-limit-'));
     made.push(t);
@@ -1644,19 +1669,24 @@ async function selfTestGateLimit() {
   }
   /* A runner in tree t on a port of its own, resolved once it serves; .done resolves when it ends, or after
      BOUND_S, when it is killed and marked so. The runs go side by side, but they start one at a time (queued),
-     so each port is picked after the last run has taken its own. n ports in a row: one for the tree server, and
-     seven more for a run with an emulator suite (emuPorts). */
+     and each pick skips the ports of every run handed out and not yet ended (`handed`, freeRun's), not only those
+     bound so far: a run binds its emulator ports only when its emulator suite starts. n ports in a row: one for
+     the tree server, and seven more for a run with an emulator suite (emuPorts). */
   let queue = Promise.resolve();
+  const handed = [];
+  const giveBack = (p) => { const i = handed.findIndex(([a]) => a === p); if (i >= 0) handed.splice(i, 1); };
   const start = (t, args, n) => { const next = queue.then(() => startNow(t, args, n || 1)); queue = next.catch(() => {}); return next; };
+  /* n ports in a row for a stage's own use, picked in turn with the runs and held from them until giveBack. */
+  const hold = (n) => { const next = queue.then(() => freeRun(n, handed)); queue = next.catch(() => {}); return next; };
   async function startNow(t, args, n) {
-    const p = await freeRun(n);
+    const p = await freeRun(n, handed);
     const proc = spawn(process.execPath, [path.join(t, 'tools', 'gates.js')].concat(args),
       { cwd: t, env: Object.assign(childEnv(), { EMU_PORT_RANGE: p + '-' + (p + n - 1) }) });
     const c = { t, proc, out: '', t0: Date.now(), cut: false };
     proc.stdout.on('data', (d) => { c.out += d; });
     proc.stderr.on('data', (d) => { c.out += d; });
     const timer = setTimeout(() => { c.cut = true; try { proc.kill('SIGKILL'); } catch (e) { /* gone */ } }, BOUND_S * 1000);
-    c.done = new Promise((res) => proc.on('close', (code, signal) => { clearTimeout(timer); res({ code, signal, out: c.out, s: (Date.now() - c.t0) / 1000, cut: c.cut }); }));
+    c.done = new Promise((res) => proc.on('close', (code, signal) => { clearTimeout(timer); giveBack(p); res({ code, signal, out: c.out, s: (Date.now() - c.t0) / 1000, cut: c.cut }); }));
     let ended = false;
     c.done.then(() => { ended = true; });
     await until(() => ended || /serving THIS tree/.test(c.out), 10000);
@@ -1755,6 +1785,31 @@ async function selfTestGateLimit() {
         Array.isArray(note) && note[0] === 'time limits: 1 gate has no time in tools/gate-times.json, so ' + LIMIT_UNKNOWN_S + ' s each: b'
         && /^time limits: every gate here has a time /.test(note[1]), note);
     })());
+    /* The picker the runs share (freeRun and its `handed`), in a process of its own on a band of 9 ports this
+       self-test holds from its runs: the runner under test hands out an 8-port run, the run's top port is bound as its
+       tree server binds it, and the next pick must skip the whole run, the seven its emulator suite binds later too. */
+    if (want.band) jobs.push((async () => {
+      const t = tempTree(src);
+      const lo = await hold(9);
+      try {
+        const out = await new Promise((res) => {
+          const p = spawn(process.execPath, ['-e', BAND_JS(path.join(t, 'tools', 'gates.js'))],
+            { cwd: t, env: Object.assign(childEnv(), { EMU_PORT_RANGE: lo + '-' + (lo + 8) }) });
+          let o = '';
+          p.stdout.on('data', (d) => { o += d; });
+          p.stderr.on('data', (d) => { o += d; });
+          const timer = setTimeout(() => { o += '\n[still running after 20 s, killed]'; try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 20000);
+          p.on('error', (e) => { o += String(e); });
+          p.on('close', () => { clearTimeout(timer); res(o); });
+        });
+        let got;
+        try { got = JSON.parse(out.trim().split('\n').pop()); } catch (e) { got = { err: out }; }
+        put('band-skip', 'in a band (EMU_PORT_RANGE ' + lo + '-' + (lo + 8) + '), the pick after an 8-port run whose top port alone is bound skips the whole run: '
+          + (lo + 8) + ', not one of the seven its emulator suite binds later', got.run === lo && got.next === lo + 8, got);
+        put('band-staged', 'companion: the same pick with nothing handed out gets the bottom of that run (' + lo + '), so those seven were still free',
+          got.run === lo && got.bare === lo, got);
+      } finally { giveBack(lo); }
+    })());
     if (want.quick) jobs.push((async () => {
       const t = tempTree(src);
       const r = await (await start(t, ['--only=zz-limit-quick'])).done;
@@ -1792,11 +1847,13 @@ async function selfTestGateLimit() {
     ['no header line naming the gates with no recorded time', /^  console\.log\(untimedNote\(list\.concat\(emuList\)\) \+ '\\n'\);$/m, "  console.log('');", { main: true }, 'untimed-header'],
     ['a header that ignores the recorded times (names every gate without a limitS)', /^  const none = gates\.filter\(\(g\) => !\(Number\(g\.limitS\) > 0\) && !Number\.isFinite\(recordedTime\(g, times\)\)\)\.map\(\(g\) => g\.name\);$/m, '  const none = gates.filter((g) => !(Number(g.limitS) > 0)).map((g) => g.name);', { pure: true }, 'untimed-pure'],
     ['a header of the tree gates alone (the emulator suites left out)', /^  console\.log\(untimedNote\(list\.concat\(emuList\)\) \+ '\\n'\);$/m, "  console.log(untimedNote(list) + '\\n');", { emu: true }, 'untimed-header-emu'],
+    ['a band pick that hands out a port of a run already handed out (the picker before 17 Dec)', /^  const all = async \(p\) => \{ for \(let k = 0; k < n; k\+\+\) if \(out\(p \+ k\) \|\| !\(await portIsFree\(p \+ k\)\)\) return false; return true; \};$/m, '  const all = async (p) => { for (let k = 0; k < n; k++) if (!(await portIsFree(p + k))) return false; return true; };', { band: true }, 'band-skip'],
+    ['a pick that does not write down the run it hands out', /^  const take = \(p\) => \{ if \(handed\) handed\.push\(\[p, p \+ n - 1\]\); return p; \};$/m, '  const take = (p) => p;', { band: true }, 'band-skip'],
   ];
   let left = [];
   try {
-    const real = await stage(RUNNER, { main: true, emu: true, term0: true, held: true, pure: true, quick: true, sigs: SIGS.map(([s]) => s) });
-    const order = ['bounded', 'fail-line', 'fail-line-last', 'record', 'child-gone', 'orphan-gone', 'detached-gone', 'after-ran', 'untimed-header', 'untimed-header-emu', 'emu-ran', 'term0', 'held', 'held-staged', 'limit-formula', 'untimed-pure', 'quick', 'timed-header']
+    const real = await stage(RUNNER, { main: true, emu: true, term0: true, held: true, pure: true, band: true, quick: true, sigs: SIGS.map(([s]) => s) });
+    const order = ['bounded', 'fail-line', 'fail-line-last', 'record', 'child-gone', 'orphan-gone', 'detached-gone', 'after-ran', 'untimed-header', 'untimed-header-emu', 'emu-ran', 'term0', 'held', 'held-staged', 'limit-formula', 'untimed-pure', 'band-skip', 'band-staged', 'quick', 'timed-header']
       .concat(SIGS.map(([s]) => 'sig-' + s));
     for (const id of order.filter((x) => real[x]).concat(Object.keys(real).filter((x) => !order.includes(x)))) ok(real[id][1], real[id][0], real[id][2]);
     ok('(every stage reported: ' + order.length + ' checks)', order.every((x) => real[x]), order.filter((x) => !real[x]));
@@ -1824,10 +1881,10 @@ async function selfTestGateLimit() {
   return fail ? 1 : 0;
 }
 
-/* require('./gates.js') gives the lists (tools/mut_select.js checks the mut inputs against them), gateLimit and
-   untimedNote (the gate-limit self-test checks them), and the result line's two cells (tools/shard.js's self-test
-   builds a CI log with them), and runs nothing. */
-if (require.main !== module) module.exports = { TREE, EMU_GATES, LIVE_GATES, gateLimit, untimedNote, nameCell, verdictCell };
+/* require('./gates.js') gives the lists (tools/mut_select.js checks the mut inputs against them), gateLimit,
+   untimedNote and freeRun (the gate-limit self-test checks them), and the result line's two cells (tools/shard.js's
+   self-test builds a CI log with them), and runs nothing. */
+if (require.main !== module) module.exports = { TREE, EMU_GATES, LIVE_GATES, gateLimit, untimedNote, freeRun, nameCell, verdictCell };
 else (async () => {
   if (ARGS.includes('--self-test-downloads')) process.exit(await selfTestDownloads());
   if (ARGS.includes('--self-test-excerpt')) process.exit(selfTestExcerpt());

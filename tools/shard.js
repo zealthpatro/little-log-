@@ -119,7 +119,7 @@ function allGateNames() {
    runner logs: a gate that several CI runs' logs hold keeps the longest of their times, because its time limit is 4x
    this and one run's time is not the next one's (next-account-cache-mut took 351-878 s in the PR runs of 15 Dec
    2026, so with the later log winning it got whichever run was named last). A later timing-lines or results file
-   still wins over a log before it. */
+   still wins over a log before it, and ends the run of logs of the gates it names, no other. */
 function buildTimes(files) {
   const known = new Set(allGateNames()), merged = {}, fromLog = new Set();
   for (const f of files) {
@@ -481,14 +481,16 @@ function selfTest() {
       sorted(lr) === sorted({ [long]: 41.2, [emuLong]: 878, grid: 3.4, 'type-scale': 7.5, 'admin-ui': 452.6 }), lr);
     /* A lines file after a log still wins, under the log's time too; and it ends that gate's run of logs, so a log
        after the file wins in turn, under the file's time. Each time here is under the one before it, so a merge that
-       takes the longest over the file, or still counts the gate as the logs' after the file, keeps a longer one. */
+       takes the longest over the file, or still counts the gate as the logs' after the file, keeps a longer one. The
+       file does not name grid, so grid's run of logs goes on through it: the log after it keeps the longest, 3.4 over
+       its 1.2, and a merge whose plain file ends every gate's run, not only its own, takes the 1.2 (17 Dec 2026). */
     const later = path.join(T, 'later-times.txt');
-    fs.writeFileSync(later, '400 ' + emuLong + '\n2 grid\n');
+    fs.writeFileSync(later, '400 ' + emuLong + '\n');
     const lw = buildTimes([base, lf, later]).seconds, la = buildTimes([base, lf, later, lf2]).seconds;
-    ok('a lines file after a log wins: ' + emuLong + ' 400 under the log\'s 878, grid 2 under its 3.4',
-      lw[emuLong] === 400 && lw.grid === 2 && lw[long] === 41.2 && lw['type-scale'] === 2.5, lw);
-    ok('and a log after that file wins in turn: ' + emuLong + ' 351 under the file\'s 400, grid 1.2 under its 2',
-      la[emuLong] === 351 && la.grid === 1.2 && la['type-scale'] === 7.5 && la['admin-ui'] === 452.6, la);
+    ok('a lines file after a log wins: ' + emuLong + ' 400 under the log\'s 878; grid, which the file does not name, keeps the log\'s 3.4',
+      lw[emuLong] === 400 && lw.grid === 3.4 && lw[long] === 41.2 && lw['type-scale'] === 2.5, lw);
+    ok('and a log after that file wins in turn: ' + emuLong + ' 351 under the file\'s 400; grid, its run of logs not ended by the file, keeps 3.4 over the later 1.2',
+      la[emuLong] === 351 && la.grid === 3.4 && la['type-scale'] === 7.5 && la['admin-ui'] === 452.6, la);
   } catch (e) { ok('the self-test ran to its end', false, e && e.stack || e); }
   finally { fs.rmSync(T, { recursive: true, force: true }); }
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
