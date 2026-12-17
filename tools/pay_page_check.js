@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* pay-page: the pay host's pages (pay.little-cubby.com), judged three ways (Paddle plan PR1b).
  *
- *   node tools/pay_page_check.js                     static: this tree's words, links, prices, config and policy
+ *   node tools/pay_page_check.js                     static: this tree's words, links, prices, labels, config and policy
  *   node tools/pay_page_check.js --self-test         static, then each static rule staged red (gate pay-page)
  *   node tools/pay_page_check.js --browser <url>     Chrome on the Worker's own answers, served from this tree:
  *                                                    contrast in light and dark at 320px and 1280px, the focus ring,
@@ -229,6 +229,16 @@ function pyLine(py, name) {
   const m = new RegExp('^' + name + '\\s*=\\s*(\\((?:\\s*' + lit + ')+\\s*\\)|' + lit + ')\\s*$', 'm').exec(py);
   return m ? [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map((x) => (x[1] !== undefined ? x[1] : x[2])).join('') : null;
 }
+/* claims_truth_check.py's UNBUILT (PR6a), when this tree has one: a tuple or list of string literals, over one line or
+   several. undefined: not on this tree. null: there, but not in a shape this can read, which is reported. Its rule 7 is
+   there when it says "coming soon" at all, and then UNBUILT must be found: a list renamed there is red here. */
+const hasSoonRule = (py) => /^(?:UNBUILT|NOT_YET|SOON|OWN_LABEL)\s*=/m.test(py || '') || /coming soon/i.test(py || '');
+function pyList(py, name) {
+  if (!new RegExp('^' + name + '\\s*=', 'm').test(py || '')) return undefined;
+  const lit = '(?:\'[^\'\\n]*\'|"[^"\\n]*")';
+  const m = new RegExp('^' + name + '\\s*=\\s*[([]((?:\\s*' + lit + '\\s*,)*\\s*(?:' + lit + ')?\\s*,?\\s*)[)\\]]', 'm').exec(py);
+  return m ? [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map((x) => (x[1] !== undefined ? x[1] : x[2])) : null;
+}
 
 /* ---------- the static rules ---------- */
 const ALLOWED_LINKS = { terms: SITE + '/terms/', privacy: SITE + '/privacy/', refund: SITE + '/refund/', app: SITE + '/app/' };
@@ -248,9 +258,19 @@ const APPROVED_TAX = new Set((PRICING_LINE + ' ' + TAX_LINE).split(/(?<=[.!?])\s
 /* TAX_LINE's sentences that name a tax. Alone, each is half the fact ("tax is included in your price" is not so in the
    US), so a page says them only inside the whole line. */
 const TAX_HALVES = TAX_LINE.split(/(?<=[.!?])\s+/).filter((s) => TAX_WORD.test(s));
+/* The Pro extras the page lists that are not built yet (founder, 17 Dec 2026), claims_truth_check.py's UNBUILT (PR6a),
+   compared with it once this tree has it. Nobody pays for something absent: each is listed in an item of its own with
+   its own "Coming soon" shown right after its name, in sentence case. Shipping one is taking it out of both lists, and
+   then the label left after its name follows no name here, which is red, so each label comes off alone. */
+const UNBUILT = Object.freeze(['Adaptive routines', 'Always-on reminders', 'Insights']);
+/* Names as one pattern: any case, a space or a hyphen between words, singular or plural. */
+const namedRe = (names) => new RegExp(names.map((n) => '\\b' + (n.endsWith('s') ? n.slice(0, -1) : n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  .replace(/[ -]+/g, '[\\s-]+') + 's?\\b').join('|'), 'gi');
+const OWN_LABEL = /^\W{0,4}[Cc]oming soon\b/;  // read right where the name ends
 /* Words, the title and footer included. The product page was 160 until the founder kept the full Pro list and approved
-   the 34-word TAX_LINE (15 Dec 2026); it is 181 words with both. */
-const BRIEF = { product: 190, done: 60 };
+   the 34-word TAX_LINE (15 Dec 2026); it is 181 words with both, and 186 with the three "Coming soon" labels the
+   founder asked for (17 Dec 2026). */
+const BRIEF = { product: 195, done: 60 };
 /* What every answer must carry besides the policy. The exact table is test/paddle-workerd.test.js's; this is the floor. */
 const REQUIRED_HEADERS = [['x-content-type-options', (v) => v === 'nosniff'], ['cache-control', (v) => v === 'no-store'],
   ['strict-transport-security', (v) => /max-age=\d{7,}/.test(v || '')], ['referrer-policy', (v) => !!v && v !== 'unsafe-url'],
@@ -336,6 +356,25 @@ function staticFindings(t) {
   if (cat.unread) bad('prices', 'claims_truth_check.py has a CATALOG with no USD entry this check can read, so its prices were not compared');
   else if (cat.has && (cat.monthly !== P.monthly || cat.annual !== P.annual)) bad('prices', 'claims_truth_check.py CATALOG is USD ' + cat.monthly + ' and ' + cat.annual + ', the page quotes ' + P.monthly + ' and ' + P.annual);
 
+  /* Labels. Every naming of an extra in t.unbuilt, in either page's text or attributes, has "Coming soon" right after it,
+     and every "Coming soon" follows one; and the product page shows each in a list item of its own carrying its label. */
+  const named = namedRe(t.unbuilt), after = new RegExp('(?:' + named.source + ')\\W{0,4}$', 'i');
+  for (const [name, html] of Object.entries(pages)) {
+    for (const s of sentencesOf(html)) {
+      for (const m of s.matchAll(named)) if (!OWN_LABEL.test(s.slice(m.index + m[0].length))) bad('soon', name + ' names "' + m[0] + '", not built yet, without its own "Coming soon": "' + s.slice(0, 100) + '"');
+      for (const m of s.matchAll(/coming soon/gi)) if (!after.test(s.slice(0, m.index))) bad('soon', name + ' says "' + m[0] + '" after no extra in UNBUILT (shipped? take its label off): "' + s.slice(0, 100) + '"');
+    }
+  }
+  const items = [...t.product.matchAll(/<li\b[^>]*>[\s\S]*?<\/li>/gi)].map((m) => shown(m[0]));
+  for (const n of t.unbuilt) {
+    const own = items.filter((i) => { const m = namedRe([n]).exec(i); return m && (i.match(named) || []).length === 1 && OWN_LABEL.test(i.slice(m.index + m[0].length)); });
+    if (own.length !== 1) bad('soon', 'the product page shows ' + own.length + ' items that are "' + n + '" alone with its own "Coming soon", not 1');
+  }
+  const theirList = pyList(t.claimsPy, 'UNBUILT');
+  if (theirList === null) bad('soon', 'claims_truth_check.py has an UNBUILT this check cannot read, so the two lists were not compared');
+  else if (theirList === undefined && hasSoonRule(t.claimsPy)) bad('soon', 'claims_truth_check.py has its label rule (rule 7) but no UNBUILT this check can find, so the two lists were not compared');
+  else if (theirList !== undefined && JSON.stringify(theirList) !== JSON.stringify([...t.unbuilt])) bad('soon', 'claims_truth_check.py\'s UNBUILT is not this check\'s: ' + JSON.stringify(theirList));
+
   /* The trial: for new subscribers only, in one sentence. */
   const trial = productShown.split(/(?<=[.!?])\s+/).find((s) => /7-day free trial/.test(s));
   if (!trial || !/\bnew to Pro\b|\bnew subscribers\b/.test(trial)) bad('trial', 'the product page does not offer the 7-day free trial to new subscribers only, in one sentence');
@@ -413,7 +452,7 @@ async function gatherStatic(over) {
   return {
     product: page.PRODUCT_HTML, done: page.DONE_HTML, css: page.PAGE_CSS, prices: page.PRICES, contact: page.CONTACT, pageId: await page.pageId(),
     toml, built: routerMod.BUILT || {}, expected, answers, health, logs,
-    appHtml: file('app/index.html'), pricingHtml: file('pricing/index.html'), claimsPy: file('tools/claims_truth_check.py'),
+    appHtml: file('app/index.html'), pricingHtml: file('pricing/index.html'), claimsPy: file('tools/claims_truth_check.py'), unbuilt: UNBUILT,
     exists: (rel) => fs.existsSync(path.join(ROOT, rel, 'index.html')),
   };
 }
@@ -422,7 +461,7 @@ async function runStatic() {
   console.log('\npay-page, static: ' + path.relative(process.cwd(), BILLING) + '/pay-page.js and the router, on this tree');
   const t = await gatherStatic();
   const found = staticFindings(t);
-  for (const rule of ['no-script', 'one-style', 'css-local', 'links', 'prices', 'trial', 'voice', 'config', 'policy', 'error-log']) {
+  for (const rule of ['no-script', 'one-style', 'css-local', 'links', 'prices', 'soon', 'trial', 'voice', 'config', 'policy', 'error-log']) {
     const mine = found.filter((f) => f[0] === rule);
     ok(rule + (mine.length ? '' : ': ' + RULE_SAYS[rule]), mine.length === 0, mine.map((f) => f[1]).join('; '));
   }
@@ -433,6 +472,9 @@ async function runStatic() {
   console.log('  (tax words held to the founder\'s two lines' + (lines.length ? ', and to claims_truth_check.py\'s ' + lines.join(' and ')
     : hasTaxRule(t.claimsPy) ? '; claims_truth_check.py has its tax rule but neither line, which the prices rule reports'
     : '; claims_truth_check.py has no tax rule and neither line on this tree, so they are not compared') + ')');
+  const theirList = pyList(t.claimsPy, 'UNBUILT');
+  console.log('  (labels held to UNBUILT, ' + t.unbuilt.join(', ') + (theirList ? ', the same as claims_truth_check.py\'s'
+    : '; claims_truth_check.py has no UNBUILT on this tree, so the lists are not compared') + ')');
   console.log('  (' + words(visible(t.product)) + ' words on the product page, ' + words(visible(t.done)) + ' on the done page; page id ' + t.pageId + ')');
   return t;
 }
@@ -442,6 +484,7 @@ const RULE_SAYS = {
   'css-local': 'the styles fetch nothing and use system fonts only',
   links: 'only the terms, privacy, refund and app pages and the support address, each in this tree; "Open Cubby" and "Back to Cubby"',
   prices: '$9 a month and $90 a year in US dollars, as the app and the pricing page sell it, no other amount or currency, and tax named only in the founder\'s two lines, TAX_LINE whole, and shown once on the product page',
+  soon: 'each extra not built yet in an item of its own, its own "Coming soon" shown right after it, and none after anything else',
   trial: 'the 7-day free trial is for new subscribers, in one sentence',
   voice: 'no em-dash or dash stand-in, sentence case, second person, no shouting, brief',
   config: 'wrangler.toml runs the Paddle router with values this build serves',
@@ -457,6 +500,8 @@ async function selfTestStatic(t) {
   const RULE6_PY = "TAX = re.compile(r'\\btax\\b', re.I)\nNOT_TAX_LINES = {}\nPRICING_LINE = \"" + PRICING_LINE + '"\nTAX_LINE = (\'' + TAX_LINE + "')\n";
   const P = (f) => (x) => Object.assign({}, x, { product: f(x.product) });
   const D = (f) => (x) => Object.assign({}, x, { done: f(x.done) });
+  /* The three labelled items as pay-page.js joins them. */
+  const LABEL = ' <span class="soon">Coming soon</span>', ITEMS = UNBUILT.map((n) => '<li>' + n + LABEL + '</li>').join('\n');
   const STAGES = [
     ['a script tag injected into the page', 'no-script', P((s) => rep(s, '</body>', '<script src="https://static.cloudflareinsights.com/beacon.min.js"></script></body>'))],
     ['an onclick handler', 'no-script', D((s) => rep(s, '<a class="cta"', '<a onclick="x()" class="cta"'))],
@@ -527,6 +572,24 @@ async function selfTestStatic(t) {
     ['the same in double quotes', 'prices', (x) => Object.assign({}, x, { claimsPy: 'CATALOG = {"USD": (9, 99)}\n' })],
     ['a CATALOG with no USD entry this can read', 'prices', (x) => Object.assign({}, x, { claimsPy: 'CATALOG = load_catalog()\n' })],
     ['the pricing page selling $9.99 and $90.99', 'prices', (x) => Object.assign({}, x, { pricingHtml: x.pricingHtml.replace(/\$9(?!\d)/g, () => '$9.99').replace(/\$90(?!\d)/g, () => '$90.99') })],
+    /* Labels: each extra not built yet, its own "Coming soon", shown, in an item of its own. */
+    ['the three extras in one item, no label', 'soon', P((s) => rep(s, ITEMS, '<li>Adaptive routines, always-on reminders and insights.</li>'))],
+    ['one label after the three in one item', 'soon', P((s) => rep(s, ITEMS, '<li>Adaptive routines, always-on reminders and insights' + LABEL + '</li>'))],
+    ['one item\'s label gone', 'soon', P((s) => rep(s, '<li>Insights' + LABEL, '<li>Insights'))],
+    ['a label with the hidden attribute', 'soon', P((s) => rep(s, '<li>Always-on reminders <span class="soon">', '<li>Always-on reminders <span class="soon" hidden>'))],
+    ['a label inside aria-hidden="true"', 'soon', P((s) => rep(s, '<li>Adaptive routines <span class="soon">', '<li>Adaptive routines <span class="soon" aria-hidden="true">'))],
+    ['a label before its name', 'soon', P((s) => rep(s, '<li>Insights' + LABEL + '</li>', '<li><span class="soon">Coming soon</span> Insights</li>'))],
+    ['a label only in a title attribute', 'soon', P((s) => rep(s, '<li>Insights' + LABEL + '</li>', '<li title="Coming soon">Insights</li>'))],
+    ['a label shouted in capitals', 'soon', P((s) => rep(s, '<li>Insights <span class="soon">Coming soon', '<li>Insights <span class="soon">COMING SOON'))],
+    ['an extra named in the lede with no label', 'soon', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few extras, insights among them.'))],
+    ['an extra named in a meta description with no label', 'soon', P((s) => rep(s, '<meta name="viewport"', '<meta name="description" content="Pro adds insights.">\n<meta name="viewport"'))],
+    ['the done page naming an extra with no label', 'soon', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you for choosing Cubby Pro. Insights are on the way.'))],
+    ['an extra dropped from the list', 'soon', P((s) => rep(s, '\n<li>Insights' + LABEL + '</li>', ''))],
+    ['a label after a built extra', 'soon', P((s) => rep(s, '<li>Then &amp; Now keepsakes.</li>', '<li>Then &amp; Now keepsakes' + LABEL + '</li>'))],
+    ['Insights shipped (out of UNBUILT), its label still on', 'soon', (x) => Object.assign({}, x, { unbuilt: x.unbuilt.filter((n) => n !== 'Insights') })],
+    ['claims_truth_check.py with another UNBUILT', 'soon', (x) => Object.assign({}, x, { claimsPy: "UNBUILT = ('Adaptive routines', 'Insights')\n" })],
+    ['claims_truth_check.py with an UNBUILT this check cannot read', 'soon', (x) => Object.assign({}, x, { claimsPy: 'UNBUILT = tuple(load_unbuilt())\n' })],
+    ['claims_truth_check.py with its label rule and UNBUILT renamed', 'soon', (x) => Object.assign({}, x, { claimsPy: "SOON = re.compile(r'coming soon')\nNOT_BUILT = ('Adaptive routines', 'Always-on reminders', 'Insights')\n" })],
     ['the trial offered to everyone', 'trial', P((s) => rep(s, 'If you\'re new to Pro, you start with', 'You start with'))],
     ['an em-dash', 'voice', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few extras — nice ones.'))],
     ['an en-dash as a dash', 'voice', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you – truly.'))],
@@ -582,6 +645,10 @@ async function selfTestStatic(t) {
     ['a hidden note and an aria-hidden mark beside the shown lines', P((s) => rep(s, '<h2>Questions</h2>', '<p hidden>Nothing here.</p><span aria-hidden="true">*</span>\n<h2>Questions</h2>'))],
     ['a soft hyphen inside a word of the tax line (it shows nothing)', P((s) => rep(s, 'tax is included in your price.', 'ta&shy;x is included in your price.'))],
     ['the same over several lines, with a country price after it', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {\n    'USD': (9, 90),\n    'GBP': (7, 70),\n}\n" })],
+    ['claims_truth_check.py with the same UNBUILT', (x) => Object.assign({}, x, { claimsPy: "UNBUILT = ('Adaptive routines', 'Always-on reminders', 'Insights')\nSOON = 1\n" })],
+    ['the same as a list over several lines, in double quotes', (x) => Object.assign({}, x, { claimsPy: 'UNBUILT = [\n    "Adaptive routines",\n    "Always-on reminders",\n    "Insights",\n]\n' })],
+    ['a running-text "(coming soon)" right after its name', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few extras, insights (coming soon) among them.'))],
+    ['Insights shipped and its label taken off', (x) => Object.assign({}, x, { unbuilt: x.unbuilt.filter((n) => n !== 'Insights'), product: rep(x.product, '<li>Insights' + LABEL, '<li>Insights') })],
   ];
   for (const [label, f] of greens) { const got = staticFindings(f(t)); ok('companion: ' + label + ' is not flagged', got.length === 0, got); }
 }
