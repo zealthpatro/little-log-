@@ -2178,7 +2178,7 @@
       if (!now || !offerPremise(user, hid)) { later(); return; }
       adoptRecord(user, hid, now).then(function (r) {
         if (r === 'no') { later(); return; }
-        try { window.toast && window.toast(r === 'added' ? 'Added to your Cubby.' : 'We’ll finish adding ' + (oneThing(o.counts) ? 'it' : 'them') + ' next time you open Cubby.'); } catch (e) {}
+        try { window.toast && window.toast(r === 'added' ? 'Added to your Cubby.' : 'We’ll finish adding ' + (oneThing(o.counts) ? 'it' : 'these') + ' next time you open Cubby.'); } catch (e) {}
       });
     };
   }

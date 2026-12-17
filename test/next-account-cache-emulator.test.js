@@ -195,6 +195,8 @@ const MUTANTS = [
   { id: 'M45', what: 'a sign-out reads as the answer to her Add', sections: ['J'], red: ['J4 the next account is not offered what she chose to add'],
     edits: [["    if (!sameAccount(user) || !hhRef) return Promise.resolve('later');\n    if (!fromAdd && adoptBusy)", "    if (!fromAdd && adoptBusy)"],
       ["if (e && e.code === 'permission-denied' && sameAccount(user)) { clearAdopt(uid, hid); return 'no'; }", "if (e && e.code === 'permission-denied') { clearAdopt(uid, hid); return 'no'; }"]] },
+  { id: 'M46', what: 'what landed is not put into memory (only a snapshot would)', sections: ['J'], red: ['J5 with the family\'s snapshots held back'],
+    edits: [['      if (hhRef && hhRef.id === hid) landedIntoMemory(landed);\n', '']] },
   { id: 'M8', what: 'a switch drops the arriving account\'s outbox', sections: ['W'], red: ['W Yara\'s own unsent entries for that family are still on the phone'],
     edits: [['if (auth.currentUser && hhRef && auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id);', 'if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);']] },
 ];
@@ -855,8 +857,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     const familyMark = (page) => page.evaluate(() => localStorage.getItem('cubby-record-family'));
     const reopen = async (page, uid) => { await page.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(page); return booted(page, uid); };
     // A new phone with this person's record, signed in to a family of their own, asked.
-    const asked = async (tag, email) => {
-      const seed = legacyRecord(tag), P = await openPhone({ seed, blockable: true }), uid = await makeAccount(email);
+    const asked = async (tag, email, before) => {
+      const seed = legacyRecord(tag), P = await openPhone({ seed, blockable: true, before }), uid = await makeAccount(email);
       await signIn(P, email);
       ok(tag + ' signs in and boots into a family of their own', await booted(P, uid));
       const hid = await hidOf(uid);
@@ -865,7 +867,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     };
     const householdCommit = (hid) => new RegExp('households/' + hid + '"[\\s\\S]*app\\.babies');
 
-    /* A1 (finding a): the transaction's commit LANDS, and every answer the page gets is a 503, so the promise rejects.
+    /* J1 (finding a): the transaction's commit LANDS, and every answer the page gets is a 503, so the promise rejects.
        Read as "nothing was given", the claim went, the prune then read the record as a family's copy, and her entry
        and photo were stranded for good. */
     {
@@ -885,8 +887,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       await P.browserContext().close();
     }
 
-    /* A2 (finding b): the page is closed while the transaction is out. A2a: its commit never reached the server. Read
-       as landed, her entries went in without their baby. A2b: it did. Read as nothing, her baby stayed in the record. */
+    /* J2 (finding b): the page is closed while the transaction is out. J2a: its commit never reached the server. Read
+       as landed, her entries went in without their baby. J2b: it did. Read as nothing, her baby stayed in the record. */
     {
       const { P, uid, hid, mk } = await asked('Jo', 'jo.a@nextaccount.test');
       P.__tx = { re: householdCommit(hid), mode: 'never', left: 1, forward: false };
@@ -916,8 +918,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       await P.browserContext().close();
     }
 
-    /* A3 (finding c): her own write of the same list crosses the Add. A3a: a milestone she just logged is still on its
-       way when she taps Add. A3b: she logs one while the Add is out, and that push lands after the Add's commit. Each time her family must keep BOTH
+    /* J3 (finding c): her own write of the same list crosses the Add. J3a: a milestone she just logged is still on its
+       way when she taps Add. J3b: she logs one while the Add is out, and that push lands after the Add's commit. Each time her family must keep BOTH
        milestones: the one she logged, and the one she added. */
     const delayUpdates = (page, ms) => page.evaluate((d) => {
       const R = window.firebase.firestore.DocumentReference.prototype;
@@ -958,7 +960,43 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       await P.browserContext().close();
     }
 
-    /* A4 (finding d): she signs out while the Add's answer is on its way. Her yes is kept: the next account is not
+
+    /* J5: the family's snapshots after the Add are held back (they lose the race), so memory has only the server READ the
+       settle made (landedIntoMemory). She logs a milestone while the Add is out; the push that waited for it must carry
+       the one she added too. */
+    const holdHousehold = (page) => page.evaluateOnNewDocument(() => {
+      window.__hhHold = false; window.__hhQ = [];
+      window.__hhRelease = () => { window.__hhHold = false; const q = window.__hhQ; window.__hhQ = []; q.forEach((f) => f()); };
+      const t = setInterval(() => {
+        const f = window.firebase && window.firebase.firestore;
+        if (!f || !f.DocumentReference) return;
+        clearInterval(t);
+        const orig = f.DocumentReference.prototype.onSnapshot;
+        f.DocumentReference.prototype.onSnapshot = function () {
+          const args = [].slice.call(arguments);
+          if (!/^households\/[^/]+$/.test(this.path || '')) return orig.apply(this, args);
+          const i = args.findIndex((a) => typeof a === 'function');
+          if (i >= 0) { const cb = args[i]; args[i] = function (snap) { if (window.__hhHold) { window.__hhQ.push(() => cb(snap)); return; } return cb(snap); }; }
+          return orig.apply(this, args);
+        };
+      }, 2);
+    });
+    {
+      const { P, hid, msId } = await asked('Pia', 'pia.a@nextaccount.test', holdHousehold);
+      await P.evaluate(() => { window.__hhHold = true; });
+      await tap(P, 'llAdoptYes');
+      await sleep(300);
+      await logMilestone(P, 'mpia-new');
+      const both = await until(async () => { const a = await famApp(hid); return has(a, 'milestones', 'mpia-new') && has(a, 'milestones', msId) ? a : null; }, 20000);
+      ok('(the family\'s snapshots were held back all the while)', (await P.evaluate(() => window.__hhQ.length)) >= 1, await P.evaluate(() => window.__hhQ.length));
+      await sleep(2000);
+      const appP = await famApp(hid);
+      ok('J5 with the family\'s snapshots held back, the push after the Add carries what it added: her family keeps both', !!both && has(appP, 'milestones', 'mpia-new') && has(appP, 'milestones', msId), (appP.milestones || []).map((m) => m.id));
+      await P.evaluate(() => window.__hhRelease());
+      await P.browserContext().close();
+    }
+
+    /* J4 (finding d): she signs out while the Add's answer is on its way. Her yes is kept: the next account is not
        offered what she chose to add, and her next boot here finishes it. */
     {
       const { P, uid, hid, mk } = await asked('Nia', 'nia.a@nextaccount.test');
