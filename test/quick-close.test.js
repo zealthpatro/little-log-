@@ -105,7 +105,8 @@ console.log('\n1. the wiring');
   ok('the first household snapshot holds the blob edits BEFORE the server\'s copy is applied, like any pending edit', hold > 0 && merged > hold && merged < apply, { hold, merged, apply });
   const pn = lift(STORE, 'pushNow');
   ok('pushNow notes each entry write before issuing it and settles it when the server answers', /noteEvWrite\(id, knownEvents\[id\]\)[\s\S]*?settleEvWrite\(id, n, ser\)/.test(pn) && /noteEvWrite\(id, oldSer\)[\s\S]*?settleEvWrite\(id, n, undefined\)/.test(pn));
-  ok('sign-out clears it (teardown)', /dropOutbox\(auth\.currentUser\.uid, hhRef\.id\)/.test(lift(STORE, 'teardown') || ''));
+  /* T101: only the LEAVING account's outbox; on a switch currentUser is already the arriving one. */
+  ok('sign-out clears it (teardown), the leaving account\'s only', /auth\.currentUser\.uid === leftUid\) dropOutbox\(leftUid, hhRef\.id\)/.test(lift(STORE, 'teardown') || ''));
 }
 
 console.log('\n2. she logs an entry and adds a medicine, and the page is torn down before the push');
