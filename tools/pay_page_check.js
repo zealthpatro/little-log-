@@ -133,8 +133,55 @@ const committedVars = (toml) => {
 const readToml = () => fs.readFileSync(path.join(BILLING, 'wrangler.toml'), 'utf8');
 
 /* ---------- reading a page ---------- */
-const visible = (html) => String(html).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
-  .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+const decode = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+/* Everything a page says outside its styles: the title, hidden text and all. Words that must NOT be said are read here. */
+const visible = (html) => decode(String(html).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+/* What a reader sees: not the <head> or <title>, a <script>, <style>, <template> or <noscript>, nor an element with the
+   hidden attribute or aria-hidden="true" and all inside it, and no attribute value. Words a page MUST carry count only
+   here. "/>" closes a void element, or one in SVG or MathML; on any other element it is ignored, as a browser does. */
+const UNSEEN = new Set(['head', 'title', 'script', 'style', 'template', 'noscript']);
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+const attrsOf = (s) => {
+  const out = {};
+  for (const m of String(s).matchAll(/([^\s"'=<>\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) out[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? '';
+  return out;
+};
+function shown(html) {
+  html = String(html);
+  const tagRe = /<!--[\s\S]*?-->|<(\/?)([A-Za-z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  let out = '', last = 0, skip = null, depth = 0, foreign = 0;
+  for (let m; (m = tagRe.exec(html));) {
+    if (!skip) out += html.slice(last, m.index);
+    out += ' ';
+    last = tagRe.lastIndex;
+    if (!m[2]) continue;
+    const tag = m[2].toLowerCase(), end = m[1] === '/', attrs = m[3] || '';
+    if (end) {
+      if ((tag === 'svg' || tag === 'math') && foreign) foreign--;
+      if (skip === tag && --depth === 0) skip = null;
+      continue;
+    }
+    if (tag === 'script' || tag === 'style') {  // raw text: its body is never markup, and never seen
+      const close = new RegExp('</' + tag + '\\s*>', 'gi');
+      close.lastIndex = last;
+      last = tagRe.lastIndex = close.exec(html) ? close.lastIndex : html.length;
+      continue;
+    }
+    const selfClosed = /\/\s*$/.test(attrs) && (VOID.has(tag) || foreign > 0 || tag === 'svg' || tag === 'math');
+    if ((tag === 'svg' || tag === 'math') && !selfClosed) foreign++;
+    if (VOID.has(tag) || selfClosed) continue;
+    if (skip) { if (tag === skip) depth++; continue; }
+    const a = attrsOf(attrs.replace(/\/\s*$/, ''));
+    if (UNSEEN.has(tag) || 'hidden' in a || String(a['aria-hidden'] || '').trim().toLowerCase() === 'true') { skip = tag; depth = 1; }
+  }
+  if (!skip) out += html.slice(last);
+  return decode(out).replace(/\s+/g, ' ').trim();
+}
+/* A page's sentences: a heading, the title, a paragraph and a list item each end one, and so do . ! and ?. A line wrap
+   in the source ends nothing. */
+const BLOCK_TAGS = /<\/?(?:html|head|body|title|main|header|footer|nav|section|div|h[1-6]|p|ul|ol|li|br)\b[^>]*>/gi;
+const sentencesOf = (html) => String(html).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/\s+/g, ' ').replace(BLOCK_TAGS, '\n')
+  .replace(/<[^>]+>/g, ' ').split('\n').flatMap((b) => decode(b).replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/)).filter(Boolean);
 const tagTexts = (html, re) => [...String(html).matchAll(re)].map((m) => visible(m[1]));
 /* Every <a> with an href, double-quoted, single-quoted or bare. */
 const hrefs = (html) => [...String(html).matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))[^>]*>([\s\S]*?)<\/a>/gi)]
@@ -156,6 +203,17 @@ function catalogUsd(py) {
   const usd = dict && /(['"])USD\1\s*:\s*\(\s*(\d+)\s*,\s*(\d+)\s*,?\s*\)/.exec(dict[1]);
   return usd ? { has: true, monthly: Number(usd[2]), annual: Number(usd[3]) } : { has: true, unread: true };
 }
+/* claims_truth_check.py's PRICING_LINE or TAX_LINE (PR6a), when this tree has one: a string literal, or adjacent literals
+   in parentheses. undefined: not on this tree. null: there, but not in a shape this can read, which is reported. */
+/* claims_truth_check.py has its tax rule (rule 6, PR6a) when it defines NOT_TAX_LINES or the TAX regex. Then both lines
+   must be found: a line renamed there is red here, never a quiet skip. Before PR6a (no rule 6) the skip is printed. */
+const hasTaxRule = (py) => /^(?:NOT_TAX_LINES|TAX)\s*=/m.test(py || '');
+function pyLine(py, name) {
+  if (!new RegExp('^' + name + '\\s*=', 'm').test(py || '')) return undefined;
+  const lit = '(?:\'[^\'\\n]*\'|"[^"\\n]*")';
+  const m = new RegExp('^' + name + '\\s*=\\s*(\\((?:\\s*' + lit + ')+\\s*\\)|' + lit + ')\\s*$', 'm').exec(py);
+  return m ? [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map((x) => (x[1] !== undefined ? x[1] : x[2])).join('') : null;
+}
 
 /* ---------- the static rules ---------- */
 const ALLOWED_LINKS = { terms: SITE + '/terms/', privacy: SITE + '/privacy/', refund: SITE + '/refund/', app: SITE + '/app/' };
@@ -164,7 +222,20 @@ const SYSTEM_FONTS = new Set(['-apple-system', 'blinkmacsystemfont', 'segoe ui',
 const PROPER = new Set(['Cubby', 'Pro', 'PDF', 'US', 'VAT', 'Paddle']);
 const CAPS_OK = new Set(['PDF', 'VAT', 'USD', 'FAQ']);
 const OTHER_CURRENCY = /£|€|₹|د\.إ|\b(AED|EUR|GBP|INR|CAD|AUD)\b/;
-const BRIEF = { product: 160, done: 60 };
+/* The founder's two lines (15 Dec 2026; the CEO approved them word for word), the words claims_truth_check.py's
+   PRICING_LINE and TAX_LINE hold the site to. Paddle's prices use tax_mode "location": in the UK, the EU, Australia and
+   India the price includes tax, in the US and Canada sales tax is added, and other countries follow Paddle's table. */
+const PRICING_LINE = "$9 a month, or $90 a year. At checkout you'll see your price in your currency, with any tax shown before you pay.";
+const TAX_LINE = 'In the UK, the EU, Australia and India, tax is included in your price. In the US and Canada, any sales tax where you live is added. Checkout shows it all before you pay.';
+const TAX_WORD = /\btax(?:es|ed|able|ation)?\b|\bVAT\b|\bGST\b|\bHST\b/i;
+/* The only sentences either page may name a tax in: the two lines' own, each whole. */
+const APPROVED_TAX = new Set((PRICING_LINE + ' ' + TAX_LINE).split(/(?<=[.!?])\s+/));
+/* TAX_LINE's sentences that name a tax. Alone, each is half the fact ("tax is included in your price" is not so in the
+   US), so a page says them only inside the whole line. */
+const TAX_HALVES = TAX_LINE.split(/(?<=[.!?])\s+/).filter((s) => TAX_WORD.test(s));
+/* Words, the title and footer included. The product page was 160 until the founder kept the full Pro list and approved
+   the 34-word TAX_LINE (15 Dec 2026); it is 181 words with both. */
+const BRIEF = { product: 190, done: 60 };
 /* What every answer must carry besides the policy. The exact table is test/paddle-workerd.test.js's; this is the floor. */
 const REQUIRED_HEADERS = [['x-content-type-options', (v) => v === 'nosniff'], ['cache-control', (v) => v === 'no-store'],
   ['strict-transport-security', (v) => /max-age=\d{7,}/.test(v || '')], ['referrer-policy', (v) => !!v && v !== 'unsafe-url'],
@@ -210,23 +281,38 @@ function staticFindings(t) {
       if (k === 'app' && l.text !== appText[name]) bad('links', name + '\'s link to Cubby reads "' + l.text + '", not "' + appText[name] + '"');
     }
     for (const k of need[name]) if (!has.has(k)) bad('links', name + ' has no link to ' + (ALLOWED_LINKS[k] || 'mailto:' + t.contact));
-    if (!visible(html).includes(t.contact)) bad('links', name + ' does not show the support address');
+    if (!shown(html).includes(t.contact)) bad('links', name + ' does not show the support address');
   }
   for (const [k, u] of Object.entries(ALLOWED_LINKS)) if (!t.exists(u.slice(SITE.length + 1))) bad('links', u + ' is linked but ' + u.slice(SITE.length + 1) + 'index.html is not in this tree');
 
   /* Prices: what the page quotes is the catalog, and the catalog is what the app and the pricing page sell. */
   const P = t.prices;
-  const product = visible(t.product), done = visible(t.done);
+  const product = visible(t.product), done = visible(t.done), productShown = shown(t.product);
   const allowed = new Set([P.monthly, P.annual, +(P.annual / 12).toFixed(2)].map((n) => Number(n)));
   for (const [name, s] of [['product', product], ['done', done]]) {
     for (const m of s.matchAll(/\$\s?(\d+(?:\.\d{1,2})?)/g)) if (!allowed.has(Number(m[1]))) bad('prices', name + ' quotes $' + m[1] + ', not a catalog price');
     if (OTHER_CURRENCY.test(s)) bad('prices', name + ' names another currency: ' + OTHER_CURRENCY.exec(s)[0]);
   }
   if (P.currency !== 'USD') bad('prices', 'PRICES.currency is ' + P.currency + ', and the catalog sells in USD');
-  /* Tax: Paddle's tax mode "location" includes tax in some countries' prices and adds it in others, so the page
-     says checkout shows it, never that it comes on top. */
-  if (/\bplus\b[^.]*\b(sales tax|VAT)\b/i.test(product)) bad('prices', 'the product page says tax comes on top of the price, which is not so where a price includes it');
-  if (!product.includes('$' + P.monthly + ' a month') || !product.includes('$' + P.annual + ' a year') || !/\bUS dollars\b/.test(product)) bad('prices', 'the product page does not say $' + P.monthly + ' a month, $' + P.annual + ' a year, in US dollars');
+  /* Tax, in the founder's two lines: on either page, every sentence that names a tax (a heading, the title and the
+     footer included) is one of PRICING_LINE's or TAX_LINE's own, whole, and TAX_LINE's come only inside the whole line;
+     the product page shows TAX_LINE once, where a reader sees it (shown); and claims_truth_check.py, once it has its tax
+     rule, holds the site to the same words. The price and trial sentences and the support address count only where
+     shown too. */
+  for (const [name, html] of Object.entries(pages)) {
+    for (const s of sentencesOf(html)) if (TAX_WORD.test(s) && !APPROVED_TAX.has(s)) bad('prices', name + ' names a tax in words other than the founder\'s two lines: "' + s.slice(0, 120) + '"');
+    const v = visible(html), whole = v.split(TAX_LINE).length - 1;
+    for (const h of TAX_HALVES) if (v.split(h).length - 1 > whole) bad('prices', name + ' says part of TAX_LINE without the rest: "' + h.slice(0, 60) + '..."');
+  }
+  const taxSaid = productShown.split(TAX_LINE).length - 1;
+  if (taxSaid !== 1) bad('prices', 'the product page shows TAX_LINE ' + taxSaid + ' times, not once');
+  for (const [k, mine] of [['PRICING_LINE', PRICING_LINE], ['TAX_LINE', TAX_LINE]]) {
+    const theirs = pyLine(t.claimsPy, k);
+    if (theirs === null) bad('prices', 'claims_truth_check.py has a ' + k + ' this check cannot read, so the two checks\' words were not compared');
+    else if (theirs === undefined && hasTaxRule(t.claimsPy)) bad('prices', 'claims_truth_check.py has its tax rule (rule 6) but no ' + k + ' this check can find, so the two checks\' words were not compared');
+    else if (theirs !== undefined && theirs !== mine) bad('prices', 'claims_truth_check.py\'s ' + k + ' is not this check\'s: "' + theirs.slice(0, 80) + '"');
+  }
+  if (!productShown.includes('$' + P.monthly + ' a month') || !productShown.includes('$' + P.annual + ' a year') || !/\bUS dollars\b/.test(productShown)) bad('prices', 'the product page does not say $' + P.monthly + ' a month, $' + P.annual + ' a year, in US dollars');
   if (!t.appHtml.includes('$' + P.annual + ' a year') || !t.appHtml.includes('$' + P.monthly + ' a month')) bad('prices', 'the app\'s paywall does not quote $' + P.monthly + ' a month and $' + P.annual + ' a year (app/index.html)');
   /* Whole amounts: "$9" is not inside "$9.99" or "$90". */
   const quotes = (n) => new RegExp('\\$' + n + '(?!\\d|[.,]\\d)').test(t.pricingHtml);
@@ -236,7 +322,7 @@ function staticFindings(t) {
   else if (cat.has && (cat.monthly !== P.monthly || cat.annual !== P.annual)) bad('prices', 'claims_truth_check.py CATALOG is USD ' + cat.monthly + ' and ' + cat.annual + ', the page quotes ' + P.monthly + ' and ' + P.annual);
 
   /* The trial: for new subscribers only, in one sentence. */
-  const trial = product.split(/(?<=[.!?])\s+/).find((s) => /7-day free trial/.test(s));
+  const trial = productShown.split(/(?<=[.!?])\s+/).find((s) => /7-day free trial/.test(s));
   if (!trial || !/\bnew to Pro\b|\bnew subscribers\b/.test(trial)) bad('trial', 'the product page does not offer the 7-day free trial to new subscribers only, in one sentence');
 
   /* Voice: DESIGN.md A1 and A7. */
@@ -328,6 +414,10 @@ async function runStatic() {
   const cat = catalogUsd(t.claimsPy);
   console.log('  (prices held to app/index.html\'s paywall, pricing/index.html' + (cat.has && !cat.unread ? ' and claims_truth_check.py\'s CATALOG (USD ' + cat.monthly + ' and ' + cat.annual + ')'
     : cat.has ? '; claims_truth_check.py\'s CATALOG could not be read, which the prices rule reports' : '; claims_truth_check.py has no CATALOG on this tree, so it is not compared') + ')');
+  const lines = ['PRICING_LINE', 'TAX_LINE'].filter((k) => pyLine(t.claimsPy, k) !== undefined);
+  console.log('  (tax words held to the founder\'s two lines' + (lines.length ? ', and to claims_truth_check.py\'s ' + lines.join(' and ')
+    : hasTaxRule(t.claimsPy) ? '; claims_truth_check.py has its tax rule but neither line, which the prices rule reports'
+    : '; claims_truth_check.py has no tax rule and neither line on this tree, so they are not compared') + ')');
   console.log('  (' + words(visible(t.product)) + ' words on the product page, ' + words(visible(t.done)) + ' on the done page; page id ' + t.pageId + ')');
   return t;
 }
@@ -336,7 +426,7 @@ const RULE_SAYS = {
   'one-style': 'one <style>, exactly PAGE_CSS, and no image, frame, form, link or style= attribute',
   'css-local': 'the styles fetch nothing and use system fonts only',
   links: 'only the terms, privacy, refund and app pages and the support address, each in this tree; "Open Cubby" and "Back to Cubby"',
-  prices: '$9 a month and $90 a year in US dollars, as the app and the pricing page sell it, no other amount or currency, and tax never said to come on top',
+  prices: '$9 a month and $90 a year in US dollars, as the app and the pricing page sell it, no other amount or currency, and tax named only in the founder\'s two lines, TAX_LINE whole, and shown once on the product page',
   trial: 'the 7-day free trial is for new subscribers, in one sentence',
   voice: 'no em-dash or dash stand-in, sentence case, second person, no shouting, brief',
   config: 'wrangler.toml runs the Paddle router with values this build serves',
@@ -348,6 +438,8 @@ const RULE_SAYS = {
 async function selfTestStatic(t) {
   console.log('\nself-test (static): each rule staged red, each companion green');
   const rep = (s, a, b) => { if (!s.includes(a)) throw new Error('stage does not apply: ' + a.slice(0, 60)); return s.replace(a, b); };
+  /* claims_truth_check.py's shape once it has its tax rule (PR6a): the TAX regex, NOT_TAX_LINES and the two lines. */
+  const RULE6_PY = "TAX = re.compile(r'\\btax\\b', re.I)\nNOT_TAX_LINES = {}\nPRICING_LINE = \"" + PRICING_LINE + '"\nTAX_LINE = (\'' + TAX_LINE + "')\n";
   const P = (f) => (x) => Object.assign({}, x, { product: f(x.product) });
   const D = (f) => (x) => Object.assign({}, x, { done: f(x.done) });
   const STAGES = [
@@ -370,7 +462,36 @@ async function selfTestStatic(t) {
     ['a linked page missing from the tree', 'links', (x) => Object.assign({}, x, { exists: (rel) => rel !== 'refund/' && x.exists(rel) })],
     ['a price that is not in the catalog', 'prices', P((s) => rep(s, '$9 a month', '$10 a month'))],
     ['another currency', 'prices', P((s) => rep(s, 'in US dollars', 'in US dollars (or £8)'))],
-    ['tax said to come on top', 'prices', P((s) => rep(s, 'with any sales tax or VAT', 'plus any sales tax or VAT'))],
+    ['the superseded "plus any sales tax where you live"', 'prices', P((s) => rep(s, 'or US dollars if not.', 'or US dollars if not, plus any sales tax where you live.'))],
+    ['the old "with any sales tax or VAT for where you live"', 'prices', P((s) => rep(s, 'or US dollars if not.', 'or US dollars if not, with any sales tax or VAT for where you live.'))],
+    ['VAT added to the tax line', 'prices', P((s) => rep(s, 'Checkout shows it all before you pay.', 'Checkout shows it all, VAT too, before you pay.'))],
+    ['the tax line with a word changed', 'prices', P((s) => rep(s, 'tax is included in your price.', 'tax is included in the price.'))],
+    ['a second tax line, prices including VAT', 'prices', P((s) => rep(s, '<h2>Questions</h2>', '<p>Prices include VAT.</p>\n<h2>Questions</h2>'))],
+    ['a heading that names a tax', 'prices', P((s) => rep(s, '<h2>What it costs</h2>', '<h2>What it costs, with tax</h2>'))],
+    ['the done page naming a tax', 'prices', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you for choosing Cubby Pro. Your receipt shows the VAT you paid.'))],
+    ['the done page\'s title naming a tax', 'prices', D((s) => rep(s, '<title>You\'re all set', '<title>Your tax receipt'))],
+    ['the tax line said twice', 'prices', P((s) => rep(s, '<h2>Questions</h2>', '<p>' + TAX_LINE + '</p>\n<h2>Questions</h2>'))],
+    ['the done page with half the tax line, its US sentence gone', 'prices', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you for choosing Cubby Pro. ' + TAX_HALVES[0]))],
+    ['the product page saying the US half of the tax line again', 'prices', P((s) => rep(s, '<h2>Questions</h2>', '<p>' + TAX_HALVES[1] + '</p>\n<h2>Questions</h2>'))],
+    ['no tax line at all', 'prices', P((s) => rep(s, '<p>' + TAX_LINE + '</p>\n', ''))],
+    /* The words a page must carry, carried only where no reader sees them. */
+    ['the tax line only in a hidden paragraph', 'prices', P((s) => rep(s, '<p>' + TAX_LINE, '<p hidden>' + TAX_LINE))],
+    ['the tax line only inside aria-hidden="true"', 'prices', P((s) => rep(s, '<p>' + TAX_LINE, '<p aria-hidden="true">' + TAX_LINE))],
+    ['the tax line after a nested element inside a hidden one', 'prices', P((s) => rep(s, '<p>' + TAX_LINE + '</p>', '<div hidden><div>Note</div><p>' + TAX_LINE + '</p></div>'))],
+    ['the tax line in a hidden <div/> ("/>" does not close a div)', 'prices', P((s) => rep(s, '<p>' + TAX_LINE + '</p>', '<div hidden/><p>' + TAX_LINE + '</p></div>'))],
+    ['the tax line only in a <noscript>', 'prices', P((s) => rep(s, '<p>' + TAX_LINE + '</p>', '<noscript>' + TAX_LINE + '</noscript>'))],
+    ['the tax line only in a <template>', 'prices', P((s) => rep(s, '<p>' + TAX_LINE + '</p>', '<template><p>' + TAX_LINE + '</p></template>'))],
+    ['the tax line only in the title', 'prices', P((s) => rep(rep(s, '<p>' + TAX_LINE + '</p>\n', ''), '<title>Cubby Pro</title>', '<title>' + TAX_LINE + '</title>'))],
+    ['the tax line only in an attribute value', 'prices', P((s) => rep(s, '<p>' + TAX_LINE + '</p>', '<p title="' + TAX_LINE + '"></p>'))],
+    ['the price sentence hidden', 'prices', P((s) => rep(s, '<p>$9 a month', '<p hidden>$9 a month'))],
+    ['the trial sentence hidden', 'trial', P((s) => rep(s, '<p>If you\'re new to Pro', '<p hidden>If you\'re new to Pro'))],
+    ['the support address hidden on the done page', 'links', D((s) => rep(s, '<p>Questions? Email', '<p hidden>Questions? Email'))],
+    ['claims_truth_check.py with another TAX_LINE', 'prices', (x) => Object.assign({}, x, { claimsPy: "TAX_LINE = 'Tax is included in your price.'\n" })],
+    ['claims_truth_check.py with another PRICING_LINE', 'prices', (x) => Object.assign({}, x, { claimsPy: 'PRICING_LINE = "$9 a month, plus tax."\n' })],
+    ['claims_truth_check.py with a TAX_LINE this check cannot read', 'prices', (x) => Object.assign({}, x, { claimsPy: 'TAX_LINE = make_line()\n' })],
+    ['claims_truth_check.py with its tax rule and TAX_LINE renamed', 'prices', (x) => Object.assign({}, x, { claimsPy: RULE6_PY.replace('\nTAX_LINE =', '\nFOUNDER_TAX_LINE =') })],
+    ['claims_truth_check.py with its tax rule and PRICING_LINE renamed', 'prices', (x) => Object.assign({}, x, { claimsPy: RULE6_PY.replace('\nPRICING_LINE =', '\nPRICE_LINE =') })],
+    ['claims_truth_check.py with NOT_TAX_LINES and neither line', 'prices', (x) => Object.assign({}, x, { claimsPy: 'NOT_TAX_LINES = {}\n' })],
     ['the app\'s paywall selling another price', 'prices', (x) => Object.assign({}, x, { appHtml: x.appHtml.split('$9 a month').join('$12 a month') })],
     ['the pricing page quoting another price', 'prices', (x) => Object.assign({}, x, { pricingHtml: x.pricingHtml.replace(/\$90\b/g, '$99') })],
     ['claims_truth_check.py\'s CATALOG on another annual price', 'prices', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {'USD': (9, 99)}\n" })],
@@ -387,6 +508,7 @@ async function selfTestStatic(t) {
     ['the reader in the third person', 'voice', P((s) => rep(s, 'Pro adds a few extras.', 'Pro gives users a few extras.'))],
     ['shouting', 'voice', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few EXTRAS.'))],
     ['a page past brief', 'voice', D((s) => rep(s, '</main>', '<p>' + 'a little more to read '.repeat(20) + '</p></main>'))],
+    ['the product page past brief', 'voice', P((s) => rep(s, '</main>', '<p>' + 'a little more to read '.repeat(10) + '</p></main>'))],
     ['CSP_MODE committed as golive-a', 'config', (x) => Object.assign({}, x, { toml: x.toml.replace(/^CSP_MODE = .*$/m, 'CSP_MODE = "golive-a"') })],
     ['PAY_PAGE committed on', 'config', (x) => Object.assign({}, x, { toml: x.toml.replace(/^PAY_PAGE = .*$/m, 'PAY_PAGE = "on"') })],
     ['SELLING not committed at all', 'config', (x) => Object.assign({}, x, { toml: x.toml.replace(/^SELLING = .*$/m, '') })],
@@ -427,8 +549,15 @@ async function selfTestStatic(t) {
   const greens = [
     ['an en-dash between two numbers', D((s) => s.replace('</main>', '<p>For ages 0–3.</p></main>'))],
     ['the derived $7.50 a month', P((s) => s.replace('in US dollars.', 'in US dollars, about $7.50 a month paid yearly.'))],
+    ['the tax line wrapped across source lines', P((s) => rep(s, 'any sales tax where you live', 'any sales\n  tax where you live'))],
+    ['the pricing line\'s checkout sentence for the local currency one', P((s) => rep(s, 'At checkout you\'ll see your local currency if it\'s supported, or US dollars if not.', PRICING_LINE.split('. ')[1]))],
+    ['claims_truth_check.py with the same two lines, one over two source lines', (x) => Object.assign({}, x, { claimsPy:
+      'PRICING_LINE = "' + PRICING_LINE + '"\nTAX_LINE = (\'' + TAX_LINE.replace('sales tax ', "sales tax '\n            '") + '\')\n' })],
     ['a heading with a proper noun', P((s) => s.replace('<h2>What Pro includes</h2>', '<h2>What Cubby Pro includes</h2>'))],
     ['claims_truth_check.py\'s CATALOG at the same prices', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {'USD': (9, 90)}\n" })],
+    ['claims_truth_check.py with its tax rule and the same two lines', (x) => Object.assign({}, x, { claimsPy: RULE6_PY })],
+    ['claims_truth_check.py with no tax rule and neither line (a tree before PR6a)', (x) => Object.assign({}, x, { claimsPy: "TAXI = 1\nALWAYS = {'item-by-item sharing': 'x'}\n" })],
+    ['a hidden note and an aria-hidden mark beside the shown lines', P((s) => rep(s, '<h2>Questions</h2>', '<p hidden>Nothing here.</p><span aria-hidden="true">*</span>\n<h2>Questions</h2>'))],
     ['the same over several lines, with a country price after it', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {\n    'USD': (9, 90),\n    'GBP': (7, 70),\n}\n" })],
   ];
   for (const [label, f] of greens) { const got = staticFindings(f(t)); ok('companion: ' + label + ' is not flagged', got.length === 0, got); }
