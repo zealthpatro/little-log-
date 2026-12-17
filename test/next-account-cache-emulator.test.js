@@ -131,8 +131,8 @@ const MUTANTS = [
     edits: [["esc(offerLine(o.counts))", "esc(offerLine(o.counts) + (o.babies[0] ? ' ' + o.babies[0].name : ''))"]] },
   /* #92 review, cause 1: both ways a record is found to be a family's copy (the server's word in the prune, and what her
      family holds in memory) go together; either alone keeps G1 green. */
-  { id: 'M18', what: 'an old copy of a family is offered (what is left of it: what the family deleted)', sections: ['G'],
-    red: ['G an old copy of Ann\'s family, less two things her family deleted, is never offered', 'G nor to anyone else on the phone'],
+  { id: 'M18', what: 'a record sharing an id with her family is offered (the id net alone: K\'s copy has no content marker)', sections: ['K'],
+    red: ['K nor once it has: the photo is her family\'s'],
     edits: [["function markFamilyCopy() { familyCopyHere = true; try { localStorage.setItem(FAMILY_COPY, '1'); } catch (e) {} }", 'function markFamilyCopy() {}'],
       ['if (have[id]) { copy = true; return false; }', 'if (have[id]) return false;']] },
   { id: 'M19', what: 'Add replaces her family\'s babies instead of adding to them', sections: ['G'], red: ['G Cy\'s own baby is still in his family'],
@@ -142,7 +142,8 @@ const MUTANTS = [
   { id: 'M21', what: 'a deletion leaves her answers to the offer, her Add and the family-copy mark', sections: ['F'], red: ['F her answers to the offer'],
     edits: [['[LOCAL_RECORD, LOCAL_PHOTOS, FAMILY_COPY, pendingKey(u.uid), DECLINED + u.uid, ASKED + u.uid, ADOPT + u.uid]', '[LOCAL_RECORD, LOCAL_PHOTOS, pendingKey(u.uid)]']] },
   { id: 'M22', what: 'what another account is still adding is offered', sections: ['G'], red: ['G while Cy\'s Add is still sending, the next account is not asked about it'],
-    edits: [['s = r.s, skip = claimedOnPhone(), have = {}', 's = r.s, skip = {}, have = {}']] },
+    // The offer's own skip only: the content check still leaves what is being sent alone (else it is caught as an orphan).
+    edits: [['var take = function (id) { if (skip[id]) return false; if (have[id])', 'var take = function (id) { if (have[id])']] },
   { id: 'M23', what: 'the sheet comes up over a read opened from a link', sections: ['O'], red: ['O a read opened from a link holds the sheet back'],
     edits: [[" || !!document.getElementById('readCarousel')", '']] },
   { id: 'M24', what: 'the sheet comes up in a loss', sections: ['O'], red: ['O in a loss, she is not asked'],
@@ -183,7 +184,7 @@ const MUTANTS = [
   { id: 'M39', what: '\'local\' is read as a signed-in author', sections: ['N'], red: ['N7 a record saved before anyone signed in'],
     edits: [["typeof x === 'string' && x !== '' && x !== 'local') return true;", "typeof x === 'string' && x !== '') return true;"]] },
   { id: 'M40', what: 'the record\'s content is not looked at (ids only)', sections: ['N'], red: ['N2 another family\'s copy is never offered'],
-    edits: [["    if (signedInWrote(s, skip)) { markFamilyCopy(); return null; }   // written by a signed-in build: a family's copy\n", '']] },
+    edits: [["    if (signedInWrote(s, skip, r.byteIds)) { markFamilyCopy(); return null; }   // written by a signed-in build: a family's copy\n", '']] },
   { id: 'M41', what: 'a rejected Add is read as nothing given', sections: ['J'], red: ['J1 an Add whose commit landed though its answer was lost still finishes'],
     edits: [[".catch(function (e) { console.warn('adding from this phone', e && e.code); })   // its answer proves nothing either way", ".catch(function (e) { clearAdopt(uid, hid); throw e; })"]] },
   { id: 'M42', what: 'a claim is settled without asking the server about its household part', sections: ['J'], red: ['J2a an Add closed before its commit landed sends no entry without its baby', 'J2b and his baby leaves the record'],
@@ -192,11 +193,30 @@ const MUTANTS = [
     edits: [['if (!blobOut) resolve(true); else if', 'if (true) resolve(true); else if']] },
   { id: 'M44', what: 'a push does not wait for an Add that is out', sections: ['J'], red: ['J3b a milestone logged while the Add is out'],
     edits: [['function pushSoon() { if (adoptBusy) {', 'function pushSoon() { if (false) {']] },
-  { id: 'M45', what: 'a sign-out reads as the answer to her Add', sections: ['J'], red: ['J4 the next account is not offered what she chose to add'],
-    edits: [["    if (!sameAccount(user) || !hhRef) return Promise.resolve('later');\n    if (!fromAdd && adoptBusy)", "    if (!fromAdd && adoptBusy)"],
-      ["if (e && e.code === 'permission-denied' && sameAccount(user)) { clearAdopt(uid, hid); return 'no'; }", "if (e && e.code === 'permission-denied') { clearAdopt(uid, hid); return 'no'; }"]] },
+  { id: 'M45', what: 'a sign-out reads as the answer to her Add', sections: ['J'], red: ['J4 and her next boot here finishes her Add'],
+    edits: [["    if (!sameAccount(user) || !hhRef) return Promise.resolve('later');\n    if (!fromAdd) {", "    if (!fromAdd) {"],
+      ["if (e && e.code === 'permission-denied' && sameAccount(user)) { keepAsFamilyCopy(uid, hid); return 'kept'; }", "if (e && e.code === 'permission-denied') { keepAsFamilyCopy(uid, hid); return 'kept'; }"]] },
   { id: 'M46', what: 'what landed is not put into memory (only a snapshot would)', sections: ['J'], red: ['J5 with the family\'s snapshots held back'],
-    edits: [['      if (hhRef && hhRef.id === hid) landedIntoMemory(landed);\n', '']] },
+    edits: [['      if (landed.length && hhRef && hhRef.id === hid) landedIntoMemory(landed);\n', '']] },
+  /* #92 second delta review (B). */
+  { id: 'M52', what: 'a send whose read was never answered is taken as sent', sections: ['J'], red: ['J1 an Add whose commit landed though its answer was lost still finishes'],
+    edits: [['          else if (!r && !seen.went) {', '          else if (false) {']] },
+  { id: 'M51', what: 'an old copy of a family is offered (what is left of it: what the family deleted; neither net)', sections: ['G'],
+    red: ['G an old copy of Ann\'s family, less two things her family deleted, is never offered', 'G nor to anyone else on the phone'],
+    edits: [["function markFamilyCopy() { familyCopyHere = true; try { localStorage.setItem(FAMILY_COPY, '1'); } catch (e) {} }", 'function markFamilyCopy() {}'],
+      ['if (have[id]) { copy = true; return false; }', 'if (have[id]) return false;'],
+      ["    if (signedInWrote(s, skip, r.byteIds)) { markFamilyCopy(); return null; }   // written by a signed-in build: a family's copy\n", '']] },
+  { id: 'M47', what: 'another tab settles a claim whose beat is fresh', sections: ['J'], red: ['J8 a second tab opened while her Add is out'],
+    edits: [['      if (claimFresh(a)) {', '      if (false) {']] },
+  { id: 'M53', what: 'the settling read is the listener\'s last snapshot, not the server', sections: ['J'], red: ['(with no read possible she is told it will be checked next time)'],
+    edits: [["    return serverRead(db.collection('households').doc(hid)).then(function (d) {", "    return db.collection('households').doc(hid).get({ source: 'server' }).then(function (d) {"]] },
+  { id: 'M48', what: 'an entry already sent is sent again', sections: ['J'], red: ['J6 an entry her family deleted after an unanswered send is never sent again'],
+    edits: [["var back = mine.filter(function (id) { return inRecord(id) && sent[id]; });\n      var go = mine.filter(function (id) { return inRecord(id) && !sent[id]; });",
+      "var back = [];\n      var go = mine.filter(function (id) { return inRecord(id); });"]] },
+  { id: 'M49', what: 'what the server read lacks is offered again', sections: ['J'], red: ['J7 a baby profile his family deleted after an unanswered Add is never offered again'],
+    edits: [["if (landed.length < hh.length) { keepAsFamilyCopy(uid, hid); return landed.length ? 'added' : 'kept'; }", "if (!landed.length) { clearAdopt(uid, hid); return 'no'; }"]] },
+  { id: 'M50', what: 'photo bytes nothing points at are offered', sections: ['N'], red: ['N8 photo bytes nothing in the record points at'],
+    edits: [["if ((byteIds || []).some(function (p) { return !shown[p] && !skip['f:' + p]; })) return 'bytes';", '']] },
   { id: 'M8', what: 'a switch drops the arriving account\'s outbox', sections: ['W'], red: ['W Yara\'s own unsent entries for that family are still on the phone'],
     edits: [['if (auth.currentUser && hhRef && auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id);', 'if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);']] },
 ];
@@ -373,13 +393,13 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
         const u = rq.url();
         if (MUT_STORE && /\/app\/store-firebase\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: MUT_STORE });
         else if (page.__fsBlocked && u.indexOf(':' + FS_PORT + '/') >= 0) rq.abort('internetdisconnected');   // the server out of reach
-        // One document's create-only commit refused as unreachable (G: an "Add" whose entry is still on its way).
-        else if (page.__hold && rq.method() === 'POST' && /:commit/.test(u) && page.__hold.test(rq.postData() || '')) rq.respond({ status: 503, contentType: 'application/json', body: '{"error":{"code":503,"status":"UNAVAILABLE","message":"held by the test"}}' });
+        // One document's create-only read (and so its commit) refused as unreachable (G: an "Add" whose entry is still on its way).
+        else if (page.__hold && rq.method() === 'POST' && /:(commit|batchGet)/.test(u) && page.__hold.test(rq.postData() || '')) rq.respond({ status: 503, contentType: 'application/json', body: '{"error":{"code":503,"status":"UNAVAILABLE","message":"held by the test"}}' });
         /* A: an Add's transaction, staged. Its first commit (`left`) is taken here; if its body matches `re` it reaches
            the server from here. What the PAGE is told: 'lost' a 503, and for 15 s after it every commit and every
            transactional read (batchGet) is a 503 too, so each retry fails; 'late' the server's own answer `ms` later;
            'slow' the commit is held `ms` before it is sent on, then answered; 'never' nothing (the page closes first). */
-        else if (page.__tx && rq.method() === 'POST' && ((page.__tx.left > 0 && /:commit/.test(u)) || (page.__tx.until > Date.now() && /:(commit|batchGet)/.test(u)))) {
+        else if (page.__tx && rq.method() === 'POST' && ((page.__tx.left > 0 && /:commit/.test(u) && (!page.__tx.only || page.__tx.re.test(rq.postData() || ''))) || (page.__tx.until > Date.now() && /:(commit|batchGet)/.test(u)))) {
           const t = page.__tx, body = rq.postData() || '', first = t.left > 0 && /:commit/.test(u), hit = first && t.re.test(body);
           if (first) t.left--;
           const hdr = Object.assign({}, rq.headers()); ['host', 'connection', 'content-length'].forEach((h) => delete hdr[h]);
@@ -398,7 +418,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     if (opts.seed) await seedOnNextLoad(page, opts.seed);
     if (opts.before) await opts.before(page);
     page.on('pageerror', (e) => { errs.push(e.message); if (process.env.NAC_DEBUG) console.log('    [pageerror] ' + (e.stack || e.message).slice(0, 600)); });
-    page.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(m.text().slice(0, 300)); });
+    page.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(m.text().slice(0, 300)); else if (process.env.NAC_DEBUG && /^warn/.test(m.type())) console.log('    [warn] ' + m.text().slice(0, 300)); });
     page.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
@@ -472,7 +492,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     const b = Object.assign({ id: 'b' + k, name: 'Baby-of-' + t, color: '#C97FA0', birth: at - 20 * 86400000, doctors: [], allergies: [] }, fam ? { sex: 'F', routines: [] } : {});
     const e = Object.assign({ id: 'e' + k + at.toString(36), type: 'diaper', kind: 'wet', time: at - 3600000, babyId: b.id, notes: t + '-older-build' }, fam ? { authorId: (opt && opt.uid) || 'u' + k + 'signedin' } : {});
     const rec = { babies: [b], activeBabyId: b.id, events: [e], settings: Object.assign({ unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C' }, fam ? { householdName: t + '-den' } : {}),
-      milestones: [{ id: 'm' + k, babyId: b.id, key: 'smile', title: 'First smile', cat: 'Social', achievedAt: at - 86400000, note: '' }] };
+      milestones: [{ id: 'm' + k, babyId: b.id, key: 'smile', title: 'First smile', cat: 'Social', achievedAt: at - 86400000, note: '' }],
+      photos: [{ id: 'ph' + k, babyId: b.id, photoId: 'p' + k, caption: '', createdAt: at - 7200000 }] };
     return { tag: t, rec, photos: { ['p' + k]: PNG }, mk: { babyIds: [b.id], babyNames: [b.name], eventIds: [e.id], notes: [e.notes], photoIds: ['p' + k] } };
   };
   /* Her family holds what the record holds (an older build gave it to her family): the same baby, entry, milestones
@@ -535,10 +556,10 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
   /* ================================================================================================ */
   if (want('R')) {
   console.log('R. Ann\'s record from an older build; her family is on another phone; Bea signs in first on this one');
-    const ann = legacyRecord('Ann', { family: true }), mk = marksOf(ann);
     // Ann's family, on her other phone (or the other jar on this one: Safari, the home-screen app, the native app).
     const Q = await openPhone();
     const annUid = await makeAccount('ann@nextaccount.test');
+    const ann = legacyRecord('Ann', { family: true, uid: annUid }), mk = marksOf(ann);   // her entry, by her: the rules take it
     await signIn(Q, 'ann@nextaccount.test');
     ok('Ann signs in on her other phone and boots into a family of her own', await booted(Q, annUid));
     const hidA = await hidOf(annUid);
@@ -682,8 +703,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     await S.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(S);
     ok('(Cy opens Cubby again, a day later)', await booted(S, cyUid));
     ok('G a day later, he is asked again', !!(await askedWithin(S, 15000)));
-    /* His entry and photo are held on their way (their create-only commits are refused as unreachable), so Dee signs in
-       below with them still in the record and still being sent: "items left". */
+    /* His entry and photo are held on their way (their create-only reads are refused as unreachable, so their writes
+       never leave: B sends them once later), so Dee signs in below with them still in the record: "items left". */
     S.__hold = new RegExp('/(events/' + mg.eventIds[0] + '|photos/' + mg.photoIds[0] + ')"');
     const settingsC0 = ((((await adminGet('households/' + hidC)) || {}).app) || {}).settings || null;
     await tap(S, 'llAdoptYes');
@@ -802,7 +823,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
   /* ================================================================================================ */
   if (want('K')) {
   console.log('\nK. a photo her family already has: never offered, however late the server says which photos the family has');
-    const kit = { tag: 'Kit', rec: {}, photos: { pkit: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' } };
+    const kit = { tag: 'Kit', rec: { photos: [{ id: 'phkit', photoId: 'pkit', caption: '', createdAt: Date.now() }] }, photos: { pkit: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' } };
     // Kit's family holds the photo (an older build gave it to her family, on her other phone).
     const Q = await openPhone();
     const kitUid = await makeAccount('kit@nextaccount.test');
@@ -896,11 +917,14 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       ok('(the commit is out, and has not reached the server)', !!(await until(() => P.__tx.left === 0, 10000)) && !has(await famApp(hid), 'babies', mk.babyIds[0]));
       P.__tx = null;
       ok('(the page is closed and Jo opens Cubby again)', await reopen(P, uid));
-      await sleep(40000);   // past ADD_WAIT, and the settle that follows
+      await sleep(40000);   // past the claim's beat going stale, and the settle that follows
       const inJ = await marksIn(hid, mk);
       ok('J2a an Add closed before its commit landed sends no entry without its baby', !inJ.events.length && !inJ.photos.length, inJ);
       ok('J2a nor anything else of it', !inJ.babies.length, inJ);
       const rJ = await recOf(P);
+      ok('J2a and what it cannot prove stays on the phone, a family\'s copy, never offered again', (await familyMark(P)) === '1', await familyMark(P));
+      const bJ = await P.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('little-log-photos-v1') || '{}')));
+      ok('J2a and its photo bytes are still on the phone', bJ.includes(mk.photoIds[0]), bJ);
       ok('J2a the record still holds all of it, and nothing is left claimed', !!rJ && (rJ.babies || []).length === 1 && (rJ.events || []).length === 1 && !(await claimOf(P, uid)), { rec: rJ, claim: await claimOf(P, uid) });
       await P.browserContext().close();
     }
@@ -996,6 +1020,102 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       await P.browserContext().close();
     }
 
+    /* Second review (B: one server read decides, nothing is sent twice). */
+    const adminDelete = async (p) => (await fetch(FS_DOCS + p, { method: 'DELETE', headers: ADMIN })).ok;
+    // Quarantine never deletes: what it keeps is still on the phone (only account deletion clears it).
+    const bytesOf = (page) => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('little-log-photos-v1') || '{}')));
+    const nextDay = (page, uid) => page.evaluate((u) => localStorage.removeItem('cubby-record-asked:' + u), uid);
+    const secondTab = async (P) => {
+      const page = await P.browserContext().newPage();
+      if (MUT_STORE) {
+        await page.setBypassServiceWorker(true); await page.setRequestInterception(true);
+        page.on('request', (rq) => { if (/\/app\/store-firebase\.js(\?|$)/.test(rq.url())) rq.respond({ status: 200, contentType: 'application/javascript', body: MUT_STORE }); else rq.continue(); });
+      }
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
+      await ready(page);
+      return page;
+    };
+    /* J6 (cause 1): her entry's create-only write reaches the server and the page never hears; the page is closed, and
+       her co-parent deletes the entry. Her next boot must not send it again. */
+    {
+      const { P, uid, hid, mk } = await asked('Rae', 'rae.a@nextaccount.test');
+      const eid = mk.eventIds[0];
+      P.__tx = { re: new RegExp('households/' + hid + '/events/' + eid + '"'), mode: 'never', left: 1, forward: true, only: true };
+      await tap(P, 'llAdoptYes');
+      ok('(her entry reached her family, and the page never heard)', !!(await until(() => adminGet('households/' + hid + '/events/' + eid), 20000)));
+      ok('(her co-parent deletes it)', await adminDelete('households/' + hid + '/events/' + eid));
+      P.__tx = null;
+      ok('(the page is closed and Rae opens Cubby again)', await reopen(P, uid));
+      await sleep(30000);   // past the claim's beat going stale, and the settle that follows
+      ok('J6 an entry her family deleted after an unanswered send is never sent again', !(await adminGet('households/' + hid + '/events/' + eid)));
+      const rR = await recOf(P);
+      ok('J6 and it stays on the phone, a family\'s copy, nothing left claimed', !!rR && (rR.events || []).some((e) => e.id === eid) && (await familyMark(P)) === '1' && !(await claimOf(P, uid)),
+        { rec: rR && rR.events, mark: await familyMark(P), claim: await claimOf(P, uid) });
+      await P.browserContext().close();
+    }
+    /* J7 (cause 2): the Add's commit lands and the page never hears; it is closed, and his co-parent deletes the baby
+       profile it brought. The next day he must not be offered it again. (A baby, not a milestone: a milestone left
+       without its baby is already caught as an orphan.) */
+    {
+      const { P, uid, hid, mk, msId } = await asked('Sol', 'sol.a@nextaccount.test');
+      const bId = mk.babyIds[0];
+      P.__tx = { re: householdCommit(hid), mode: 'never', left: 1, forward: true };
+      await tap(P, 'llAdoptYes');
+      ok('(the commit reached the server, and the page never heard)', !!(await until(async () => has(await famApp(hid), 'milestones', msId), 10000)));
+      P.__tx = null;
+      const app0 = await famApp(hid);
+      ok('(his co-parent deletes the baby profile)', await adminPatch('households/' + hid, { app: Object.assign({}, app0, { babies: (app0.babies || []).filter((b) => b.id !== bId) }) }));
+      await nextDay(P, uid);
+      ok('(the page is closed and Sol opens Cubby again, the next day)', await reopen(P, uid));
+      ok('J7 a baby profile his family deleted after an unanswered Add is never offered again', !(await askedWithin(P, 60000)), await sheet(P));
+      ok('J7 nor put back in his family', !has(await famApp(hid), 'babies', bId));
+      const rS = await recOf(P);
+      ok('J7 and it stays on the phone, a family\'s copy', !!rS && (rS.babies || []).some((b) => b.id === bId) && (await familyMark(P)) === '1', { rec: rS && rS.babies, mark: await familyMark(P) });
+      ok('J7 and what was never sent (his entry, his photo bytes) is still on the phone', (rS.events || []).length === 1 && (await bytesOf(P)).length === 1, { events: rS.events, bytes: await bytesOf(P) });
+      await P.browserContext().close();
+    }
+    /* J8 (cause 3): a second tab opens while her Add is out longer than the old 30 s window. It must leave the claim to
+       the tab whose Add it is, which finishes it: her entry and photo reach her family, and it says so. */
+    {
+      const { P, uid, hid, mk } = await asked('Tam', 'tam.a@nextaccount.test');
+      await P.evaluate(() => { window.__toasts = []; const t = window.toast; window.toast = (m) => { window.__toasts.push(m); return t && t(m); }; });
+      P.__tx = { re: householdCommit(hid), mode: 'slow', ms: 36000, left: 1 };
+      await tap(P, 'llAdoptYes');
+      await sleep(1000);
+      const T = await secondTab(P);
+      ok('(a second tab of Cubby opens on the same phone, signed in as her)', await booted(T, uid));
+      const inT = await until(async () => { const m = await marksIn(hid, mk); return countOf(m) === 3 ? m : null; }, 75000);
+      ok('J8 a second tab opened while her Add is out leaves it to the tab whose Add it is: her entry and photo reach her family', !!inT, await marksIn(hid, mk));
+      const said = await P.evaluate(() => window.__toasts);
+      ok('J8 and that tab tells her it was added', said.includes('Added to your Cubby.'), said);
+      ok('J8 and the record is never taken for a family\'s copy', (await familyMark(P)) !== '1', await familyMark(P));
+      P.__tx = null;
+      await P.browserContext().close();
+    }
+
+    /* J9: her line to the server drops as she taps Add, so no read can be made: she is told it will finish next time.
+       Her next boot, back online, makes the one read, and it is final: nothing reached her family, so nothing is sent,
+       and it is never offered again. All of it is still on the phone. */
+    {
+      const { P, uid, hid, mk } = await asked('Uma', 'uma.a@nextaccount.test');
+      await P.evaluate(() => { window.__toasts = []; const t = window.toast; window.toast = (m) => { window.__toasts.push(m); return t && t(m); }; });
+      P.__fsBlocked = true;
+      await tap(P, 'llAdoptYes');
+      const said = await until(() => P.evaluate(() => window.__toasts.length ? window.__toasts : null), 120000);
+      ok('(with no read possible she is told it will be checked next time)', !!said && /check on/.test(said[0]), said);
+      ok('(her claim is kept for her next boot)', !!(await claimOf(P, uid)));
+      P.__fsBlocked = false;
+      await nextDay(P, uid);
+      ok('(Uma opens Cubby again, back online, the next day)', await reopen(P, uid));
+      ok('J9 the one read her next boot makes is final: nothing of it is offered again', !(await askedWithin(P, 60000)), await sheet(P));
+      ok('J9 and nothing of it is sent to her family', countOf(await marksIn(hid, mk)) === 0, await marksIn(hid, mk));
+      const rU = await recOf(P), bU = await bytesOf(P);
+      ok('J9 and all of it is still on the phone, a family\'s copy, nothing left claimed', !!rU && (rU.babies || []).length === 1 && (rU.events || []).length === 1 && bU.length === 1
+        && (await familyMark(P)) === '1' && !(await claimOf(P, uid)), { babies: rU && rU.babies, bytes: bU, mark: await familyMark(P), claim: await claimOf(P, uid) });
+      await P.browserContext().close();
+    }
+
     /* J4 (finding d): she signs out while the Add's answer is on its way. Her yes is kept: the next account is not
        offered what she chose to add, and her next boot here finishes it. */
     {
@@ -1027,11 +1147,17 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
   if (want('N')) {
   console.log('\nN. a record any of which a signed-in build wrote is a family\'s copy: offered to nobody (#92, the founder\'s strict rule)');
     // A new phone with this record, a new account signed in: is it asked, and is the record marked a family's copy?
-    const probe = async (tag, rec, email) => {
-      const P = await openPhone({ seed: { tag, rec } }), uid = await makeAccount(email);
+    const probe = async (tag, rec, email, photos) => {
+      const P = await openPhone({ seed: { tag, rec, photos } }), uid = await makeAccount(email);
       await signIn(P, email);
       ok('(' + tag + ' signs in and boots into a family of their own)', await booted(P, uid));
       const t = await askedWithin(P, 12000), mark = await P.evaluate(() => localStorage.getItem('cubby-record-family'));
+      if (mark === '1') {
+        const raw = await rawOf(P), r = raw.record ? JSON.parse(raw.record) : null, n = (v) => (Array.isArray(v) ? v.length : 0);
+        const parts = ['babies', 'events', 'milestones', 'photos'];
+        ok('(' + tag + ': a family\'s copy, kept: the record and its bytes are still on the phone)', !!r && parts.every((k) => n(r[k]) === n(rec[k]))
+          && JSON.stringify(Object.keys(JSON.parse(raw.photos || '{}')).sort()) === JSON.stringify(Object.keys(photos || {}).sort()), { rec: r, bytes: raw.photos && Object.keys(JSON.parse(raw.photos)) });
+      }
       await P.browserContext().close();
       return { asked: t, mark };
     };
@@ -1048,6 +1174,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       ok('(Ann signs in on the shared phone)', await booted(P, annUid));
       ok('N1 a family\'s copy pruned to what her family deleted (her own entry, by her uid) is never offered to her', !(await askedWithin(P, 12000)), await sheet(P));
       ok('N1 and the phone knows it is a family\'s copy', (await P.evaluate(() => localStorage.getItem('cubby-record-family'))) === '1');
+      const rawN1 = await rawOf(P);
+      ok('(N1: a family\'s copy, kept: her entry is still on the phone)', /"en7"/.test(rawN1.record || ''), rawN1.record);
       await P.browserContext().close();
     }
     // N2: Fay's family's copy (an older signed-in build's), and Bo, of another family, signs in.
@@ -1075,6 +1203,11 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     const r7 = base(); r7.events[0].authorId = 'local';
     const n7 = await probe('n7', r7, 'n7.n@nextaccount.test');
     ok('N7 a record saved before anyone signed in (\'local\' author) is still offered', !!n7.asked && n7.mark !== '1', n7);
+    // N8: photo bytes nothing in the record points at (what a prune left of a family's photos). N8b: the record's own.
+    const n8 = await probe('n8', base(), 'n8.n@nextaccount.test', { pgone: PNG });
+    ok('N8 photo bytes nothing in the record points at make it a family\'s copy', !n8.asked && n8.mark === '1', n8);
+    const n8b = await probe('n8b', base(), 'n8b.n@nextaccount.test', { pnel: PNG });
+    ok('N8b the bytes of a photo the record holds are still offered with it', !!n8b.asked && n8b.mark !== '1', n8b);
   }
 
   /* ================================================================================================ */
