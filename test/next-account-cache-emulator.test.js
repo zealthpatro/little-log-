@@ -158,18 +158,43 @@ const MUTANTS = [
       ['      if (!offerPremise(user, hid) || offerBusy()) { if (tries < 200) offerRecordLater(user, hid, tries + 1); return; }\n      var o = recordOffer(user.uid);\n',
         '      var o = recordOffer(user.uid);\n      if (!offerPremise(user, hid) || offerBusy()) { if (tries < 200) offerRecordLater(user, hid, tries + 1); return; }\n']] },
   { id: 'M28', what: 'an Add\'s claim is never let go of as it lands', sections: ['G'], red: ['G and nothing of it is left claimed on the phone'],
-    edits: [['    delete a.ids[id];\n', '']] },
+    edits: [['[].concat(gone).forEach(function (id) { delete a.ids[id]; });', '[].concat(gone).forEach(function (id) { });']] },
   { id: 'M29', what: 'photos are counted before the server has said which the family has', sections: ['K'], red: ['K while the server has not said which photos her family has'],
     edits: [['&& photosServerFor === hid ', '']] },
-  { id: 'M30', what: 'a vaccine plan is added without its baby', sections: ['G'], red: ['G a plan whose baby is not on the phone is not added'],
-    edits: [["o.babies.forEach(function (b) { if (s.vaccines[b.id] !== undefined && take('vaccines:' + b.id)) o.vaccines[b.id] = s.vaccines[b.id]; });",
-      "Object.keys(s.vaccines).forEach(function (b) { if (take('vaccines:' + b)) o.vaccines[b] = s.vaccines[b]; });"]] },
+  { id: 'M30', what: 'a vaccine plan whose baby the record does not hold is not a family\'s copy', sections: ['N'], red: ['N4b a vaccine plan whose baby the record does not hold'],
+    edits: [["Object.keys(s.vaccines).some(function (b) { return !babies[b] && !skip['vaccines:' + b]; })", 'false']] },
   { id: 'M31', what: 'the sheet comes up over a baby\'s arrival', sections: ['O'], red: ['O a baby\'s arrival holds the sheet back'],
     edits: [[" || !!document.getElementById('cb-birth-arrival')", '']] },
   { id: 'M32', what: 'the sheet comes up over the loader', sections: ['O'], red: ['O the loader holds the sheet back'],
     edits: [[" || !!document.getElementById('loaderOv')", '']] },
   { id: 'M33', what: 'the sheet comes up over a picker', sections: ['O'], red: ['O a picker holds the sheet back'],
     edits: [[" || !!document.querySelector('.picker-ov')", '']] },
+  /* #92 delta review: the strict rule (N), one marker at a time, and the Add settled by the server (J). */
+  { id: 'M34', what: 'a uid in the record is not a family\'s mark', sections: ['N'], red: ['N1 a family\'s copy pruned to what her family deleted'],
+    edits: [["if (UID_KEYS[k] && typeof x === 'string' && x !== '' && x !== 'local') return true;", '']] },
+  { id: 'M35', what: 'a baby\'s sex, country or routines are not a family\'s mark', sections: ['N'], red: ['N3 a baby with a sex'],
+    edits: [["if ('sex' in b || 'country' in b || 'routines' in b) bad = 'baby';\n      else if", 'if']] },
+  { id: 'M36', what: 'an item whose baby the record does not hold is not a family\'s mark', sections: ['N'], red: ['N4 a milestone whose baby the record does not hold'],
+    edits: [["        else if (it.babyId != null && !babies[it.babyId]) bad = 'orphan';\n", '']] },
+  { id: 'M37', what: 'an edit trail is not a family\'s mark', sections: ['N'], red: ['N5 an entry with an edit trail'],
+    edits: [["else if (Object.keys(it).some(function (k) { return SIGNED_IN_KEYS[k]; })) bad = 'trail';", '']] },
+  { id: 'M38', what: 'a family\'s settings are not a family\'s mark', sections: ['N'], red: ['N6 a family\'s name in its settings'],
+    edits: [["if (st.householdName != null || st.proTaste != null || st.hcUnit != null) return 'settings';", '']] },
+  { id: 'M39', what: '\'local\' is read as a signed-in author', sections: ['N'], red: ['N7 a record saved before anyone signed in'],
+    edits: [["typeof x === 'string' && x !== '' && x !== 'local') return true;", "typeof x === 'string' && x !== '') return true;"]] },
+  { id: 'M40', what: 'the record\'s content is not looked at (ids only)', sections: ['N'], red: ['N2 another family\'s copy is never offered'],
+    edits: [["    if (signedInWrote(s, skip)) { markFamilyCopy(); return null; }   // written by a signed-in build: a family's copy\n", '']] },
+  { id: 'M41', what: 'a rejected Add is read as nothing given', sections: ['J'], red: ['J1 an Add whose commit landed though its answer was lost still finishes'],
+    edits: [[".catch(function (e) { console.warn('adding from this phone', e && e.code); })   // its answer proves nothing either way", ".catch(function (e) { clearAdopt(uid, hid); throw e; })"]] },
+  { id: 'M42', what: 'a claim is settled without asking the server about its household part', sections: ['J'], red: ['J2a an Add closed before its commit landed sends no entry without its baby', 'J2b and his baby leaves the record'],
+    edits: [['    if (!hh.length) return sendAdopted(user, a);', '    return sendAdopted(user, a);']] },
+  { id: 'M43', what: 'an Add does not wait for her own writes', sections: ['J'], red: ['J3a an Add while her own write is on its way'],
+    edits: [['if (!blobOut) resolve(true); else if', 'if (true) resolve(true); else if']] },
+  { id: 'M44', what: 'a push does not wait for an Add that is out', sections: ['J'], red: ['J3b a milestone logged while the Add is out'],
+    edits: [['function pushSoon() { if (adoptBusy) {', 'function pushSoon() { if (false) {']] },
+  { id: 'M45', what: 'a sign-out reads as the answer to her Add', sections: ['J'], red: ['J4 the next account is not offered what she chose to add'],
+    edits: [["    if (!sameAccount(user) || !hhRef) return Promise.resolve('later');\n    if (!fromAdd && adoptBusy)", "    if (!fromAdd && adoptBusy)"],
+      ["if (e && e.code === 'permission-denied' && sameAccount(user)) { clearAdopt(uid, hid); return 'no'; }", "if (e && e.code === 'permission-denied') { clearAdopt(uid, hid); return 'no'; }"]] },
   { id: 'M8', what: 'a switch drops the arriving account\'s outbox', sections: ['W'], red: ['W Yara\'s own unsent entries for that family are still on the phone'],
     edits: [['if (auth.currentUser && hhRef && auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id);', 'if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);']] },
 ];
@@ -348,6 +373,23 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
         else if (page.__fsBlocked && u.indexOf(':' + FS_PORT + '/') >= 0) rq.abort('internetdisconnected');   // the server out of reach
         // One document's create-only commit refused as unreachable (G: an "Add" whose entry is still on its way).
         else if (page.__hold && rq.method() === 'POST' && /:commit/.test(u) && page.__hold.test(rq.postData() || '')) rq.respond({ status: 503, contentType: 'application/json', body: '{"error":{"code":503,"status":"UNAVAILABLE","message":"held by the test"}}' });
+        /* A: an Add's transaction, staged. Its first commit (`left`) is taken here; if its body matches `re` it reaches
+           the server from here. What the PAGE is told: 'lost' a 503, and for 15 s after it every commit and every
+           transactional read (batchGet) is a 503 too, so each retry fails; 'late' the server's own answer `ms` later;
+           'slow' the commit is held `ms` before it is sent on, then answered; 'never' nothing (the page closes first). */
+        else if (page.__tx && rq.method() === 'POST' && ((page.__tx.left > 0 && /:commit/.test(u)) || (page.__tx.until > Date.now() && /:(commit|batchGet)/.test(u)))) {
+          const t = page.__tx, body = rq.postData() || '', first = t.left > 0 && /:commit/.test(u), hit = first && t.re.test(body);
+          if (first) t.left--;
+          const hdr = Object.assign({}, rq.headers()); ['host', 'connection', 'content-length'].forEach((h) => delete hdr[h]);
+          const fwd = () => fetch(u, { method: 'POST', headers: hdr, body }).then((r) => r.text().then((b) => { if (r.ok) t.landed = (t.landed || 0) + 1; return { status: r.status, b }; }));
+          const lost = () => rq.respond({ status: 503, contentType: 'application/json', body: '{"error":{"code":503,"status":"UNAVAILABLE","message":"answer lost (staged by the test)"}}' }).catch(() => {});
+          const answer = (r) => rq.respond({ status: r.status, contentType: 'application/json', body: r.b }).catch(() => {});
+          if (!first) lost();
+          else if (t.mode === 'lost') { t.until = Date.now() + 15000; (hit ? fwd() : Promise.resolve()).then(lost, lost); }
+          else if (t.mode === 'late') fwd().then((r) => sleep(t.ms).then(() => answer(r)), lost);
+          else if (t.mode === 'slow') sleep(t.ms).then(fwd).then(answer, lost);
+          else if (hit && t.forward) fwd().catch(() => {});   // 'never': forwarded or not, never answered
+        }
         else rq.continue();
       });
     }
@@ -418,14 +460,17 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
   }, seed.tag + ':' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), JSON.stringify(seed.rec), seed.photos ? JSON.stringify(seed.photos) : null);
   const rawOf = (page) => page.evaluate(() => ({ record: localStorage.getItem('little-log-v1'), photos: localStorage.getItem('little-log-photos-v1') }));
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-  /* A record as a pre-Firebase build wrote it (the state shape before 320f617a): a baby, an entry, settings, a
-     milestone, and the photo bytes beside it. */
-  const legacyRecord = (t) => {
-    const k = t.toLowerCase(), at = Date.now();
-    const b = { id: 'b' + k, name: 'Baby-of-' + t, birth: at - 20 * 86400000, sex: 'F', routines: [], doctors: [], allergies: [] };
-    const e = { id: 'e' + k + at.toString(36), type: 'diaper', kind: 'wet', time: at - 3600000, notes: t + '-older-build' };
-    const rec = { babies: [b], activeBabyId: b.id, events: [e], settings: { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', householdName: t + '-den' },
-      milestones: [{ id: 'm' + k, babyId: b.id, key: 'smile', title: 'First smile', date: at - 86400000 }] };
+  /* A record as the pre-Firebase build wrote it (b55127ed, the state shape before 320f617a): a baby
+     ({id, name, color, birth} and its care fields), an entry with no author, unit settings, a milestone, and the photo
+     bytes beside it. Nothing a signed-in build alone wrote (#92: such a record is a family's copy, never offered).
+     family: true stages what an older SIGNED-IN build left instead: the family's name, a baby's sex and routines, and
+     an entry its author wrote (uid). */
+  const legacyRecord = (t, opt) => {
+    const k = t.toLowerCase(), at = Date.now(), fam = !!(opt && opt.family);
+    const b = Object.assign({ id: 'b' + k, name: 'Baby-of-' + t, color: '#C97FA0', birth: at - 20 * 86400000, doctors: [], allergies: [] }, fam ? { sex: 'F', routines: [] } : {});
+    const e = Object.assign({ id: 'e' + k + at.toString(36), type: 'diaper', kind: 'wet', time: at - 3600000, babyId: b.id, notes: t + '-older-build' }, fam ? { authorId: (opt && opt.uid) || 'u' + k + 'signedin' } : {});
+    const rec = { babies: [b], activeBabyId: b.id, events: [e], settings: Object.assign({ unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C' }, fam ? { householdName: t + '-den' } : {}),
+      milestones: [{ id: 'm' + k, babyId: b.id, key: 'smile', title: 'First smile', cat: 'Social', achievedAt: at - 86400000, note: '' }] };
     return { tag: t, rec, photos: { ['p' + k]: PNG }, mk: { babyIds: [b.id], babyNames: [b.name], eventIds: [e.id], notes: [e.notes], photoIds: ['p' + k] } };
   };
   /* Her family holds what the record holds (an older build gave it to her family): the same baby, entry, milestones
@@ -488,7 +533,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
   /* ================================================================================================ */
   if (want('R')) {
   console.log('R. Ann\'s record from an older build; her family is on another phone; Bea signs in first on this one');
-    const ann = legacyRecord('Ann'), mk = marksOf(ann);
+    const ann = legacyRecord('Ann', { family: true }), mk = marksOf(ann);
     // Ann's family, on her other phone (or the other jar on this one: Safari, the home-screen app, the native app).
     const Q = await openPhone();
     const annUid = await makeAccount('ann@nextaccount.test');
@@ -523,22 +568,28 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
   }
 
 
+  /* The sheet, as G and J read and answer it. */
+  const sheet = (page) => page.evaluate(() => { const m = document.querySelector('#llModalOv .ll-modal'); return m && document.getElementById('llAdoptYes') ? m.innerText : null; });
+  /* A new family first says "Welcome to Cubby" and asks her name; the sheet waits its turn behind it, so she answers
+     it, as she would. */
+  const answerWelcome = (page) => page.evaluate(() => {
+    const save = document.getElementById('llFrSave'); if (!save) return false;
+    document.getElementById('llFrName').value = 'Tester';
+    const rel = document.getElementById('llFrRel'); if (rel) { rel.value = 'Caregiver'; rel.dispatchEvent(new Event('change')); }
+    save.click(); return true;
+  });
+  const dayLater = (page, uid) => page.evaluate((u) => { const k = 'cubby-record-asked:' + u, at = Number(localStorage.getItem(k)); if (at) localStorage.setItem(k, String(at - 864e5 - 60000)); }, uid);
+  const askedWithin = (page, ms) => until(async () => { await answerWelcome(page); return sheet(page); }, ms);
+  const tap = (page, id) => page.evaluate((i) => { const b = document.getElementById(i); if (b) b.click(); return !!b; }, id);
+  /* The record as it was, but for its settings: settings word for word the family's leave the record (T101's prune; they
+     are never offered), and a record saved before anyone signed in holds only units, which a new family has too. */
+  const sameButSettings = (a, b) => { const p = (r) => { try { const o = JSON.parse(r.record || 'null'); if (o) delete o.settings; return JSON.stringify(o); } catch (e) { return r.record; } };
+    return p(a) === p(b) && a.photos === b.photos; };
+  const recOf = async (page) => { try { return JSON.parse((await rawOf(page)).record || 'null'); } catch (e) { return null; } };
+
   /* ================================================================================================ */
   if (want('G')) {
   console.log('\nG. "Saved on this phone": an old copy of a family is offered to nobody; what was saved here before anyone signed in is offered to each account, counts only');
-    const sheet = (page) => page.evaluate(() => { const m = document.querySelector('#llModalOv .ll-modal'); return m && document.getElementById('llAdoptYes') ? m.innerText : null; });
-    /* A new family first says "Welcome to Cubby" and asks her name; the sheet waits its turn behind it, so she answers
-       it, as she would. */
-    const answerWelcome = (page) => page.evaluate(() => {
-      const save = document.getElementById('llFrSave'); if (!save) return false;
-      document.getElementById('llFrName').value = 'Tester';
-      const rel = document.getElementById('llFrRel'); if (rel) { rel.value = 'Caregiver'; rel.dispatchEvent(new Event('change')); }
-      save.click(); return true;
-    });
-    const dayLater = (page, uid) => page.evaluate((u) => { const k = 'cubby-record-asked:' + u, at = Number(localStorage.getItem(k)); if (at) localStorage.setItem(k, String(at - 864e5 - 60000)); }, uid);
-    const askedWithin = (page, ms) => until(async () => { await answerWelcome(page); return sheet(page); }, ms);
-    const tap = (page, id) => page.evaluate((i) => { const b = document.getElementById(i); if (b) b.click(); return !!b; }, id);
-    const recOf = async (page) => { try { return JSON.parse((await rawOf(page)).record || 'null'); } catch (e) { return null; } };
 
     /* G1 (#92 review, cause 1): an old copy of Ann's family. An older build wrote her whole family into this phone's record
        on a sign-out; since then her family DELETED her entry and her milestone. The prune lets go of what her family
@@ -573,9 +624,9 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
 
     /* G2 onwards: Gus's record, saved on a new phone before anyone signed in. No family holds any of it. */
     const gus = legacyRecord('Gus'), mg = marksOf(gus);
-    // A vaccine plan goes only with its baby: Gus's baby's plan, and one whose baby is not in the record.
+    // His baby's vaccine plan goes with the baby. (A plan whose baby is not in the record makes it a family's copy: N4b.)
     const dose = (id) => ({ id, name: 'HepB', group: 'Birth', dueMonths: 0, given: true, givenAt: Date.now() - 10 * 86400000, note: '' });
-    gus.rec.vaccines = { [mg.babyIds[0]]: [dose('vgus1')], bnobodyg: [dose('vnobody1')] };
+    gus.rec.vaccines = { [mg.babyIds[0]]: [dose('vgus1')] };
     const LINE = 'We found 2 entries, 1 baby profile and 1 photo saved on this phone before you signed in. Add them to your Cubby?';
     const S = await openPhone({ seed: gus, blockable: true });
     const r0 = await rawOf(S);
@@ -593,7 +644,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     await sleep(1500);
     ok('G "Not mine" closes the sheet and adds nothing', !(await sheet(S)) && countOf(await marksInOwned(beaUid, mg)) === 0, await marksInOwned(beaUid, mg));
     const r1 = await rawOf(S);
-    ok('G and leaves the record as it was', r1.record === r0.record && r1.photos === r0.photos, { r0, r1 });
+    ok('G and leaves the record as it was', sameButSettings(r1, r0), { r0, r1 });
     await dayLater(S, beaUid);
     await S.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(S);
     ok('(Bea opens Cubby again, a day later)', await booted(S, beaUid));
@@ -621,7 +672,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     await sleep(2000);
     ok('G offline, "Add to my Cubby" adds nothing', countOf(await marksInOwned(cyUid, mg)) === 0, await marksInOwned(cyUid, mg));
     const r2 = await rawOf(S);
-    ok('G and the record is untouched', r2.record === r0.record && r2.photos === r0.photos, { r0, r2 });
+    ok('G and the record is untouched', sameButSettings(r2, r0), { r0, r2 });
     await S.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(S);
     ok('(Cy opens Cubby again, online, the same day)', await booted(S, cyUid));
     ok('G the same day, he is not asked again (at most one ask a day)', !(await askedWithin(S, 9000)), await sheet(S));
@@ -632,15 +683,15 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     /* His entry and photo are held on their way (their create-only commits are refused as unreachable), so Dee signs in
        below with them still in the record and still being sent: "items left". */
     S.__hold = new RegExp('/(events/' + mg.eventIds[0] + '|photos/' + mg.photoIds[0] + ')"');
+    const settingsC0 = ((((await adminGet('households/' + hidC)) || {}).app) || {}).settings || null;
     await tap(S, 'llAdoptYes');
     const half = await until(async () => { const app = (((await adminGet('households/' + hidC)) || {}).app) || {};
       return (app.babies || []).some((b) => b.id === mg.babyIds[0]) && (app.milestones || []).some((m) => m.id === gus.rec.milestones[0].id) ? app : null; }, 15000);
     ok('G "Add to my Cubby": Gus\'s baby and milestone are in Cy\'s family, in one write', !!half, (((await adminGet('households/' + hidC)) || {}).app) || {});
     const appC = (((await adminGet('households/' + hidC)) || {}).app) || {};
     ok('G Cy\'s own baby is still in his family', (appC.babies || []).some((b) => b.id === 'bcyg'), (appC.babies || []).map((b) => b.name));
-    ok('G his family\'s settings are his own, not the record\'s', (appC.settings || {}).householdName !== 'Gus-den', appC.settings);
+    ok('G his family\'s settings are untouched by the Add', JSON.stringify(appC.settings || null) === JSON.stringify(settingsC0), { before: settingsC0, after: appC.settings });
     ok('G the vaccine plan of the baby he added comes with it', !!((appC.vaccines || {})[mg.babyIds[0]] || []).some((d) => d.id === 'vgus1'), appC.vaccines);
-    ok('G a plan whose baby is not on the phone is not added', !(appC.vaccines || {}).bnobodyg, Object.keys(appC.vaccines || {}));
     await sleep(2500);
     const claim = await S.evaluate((u) => JSON.parse(localStorage.getItem('cubby-adopt:' + u) || 'null'), cyUid);
     const recHeld = await recOf(S);
@@ -792,6 +843,200 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     ok('K nor once it has: the photo is her family\'s', !askedAfter);
     ok('(and the record is marked a family\'s copy)', (await P.evaluate(() => localStorage.getItem('cubby-record-family'))) === '1');
     await P.browserContext().close();
+  }
+
+
+  /* ================================================================================================ */
+  if (want('J')) {
+  console.log('\nJ. an "Add" is settled by what the server holds, whatever its own answer said (#92 delta review)');
+    const famApp = async (hid) => (((await adminGet('households/' + hid)) || {}).app) || {};
+    const has = (app, k, id) => (app[k] || []).some((x) => x && x.id === id);
+    const claimOf = (page, uid) => page.evaluate((u) => JSON.parse(localStorage.getItem('cubby-adopt:' + u) || 'null'), uid);
+    const familyMark = (page) => page.evaluate(() => localStorage.getItem('cubby-record-family'));
+    const reopen = async (page, uid) => { await page.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(page); return booted(page, uid); };
+    // A new phone with this person's record, signed in to a family of their own, asked.
+    const asked = async (tag, email) => {
+      const seed = legacyRecord(tag), P = await openPhone({ seed, blockable: true }), uid = await makeAccount(email);
+      await signIn(P, email);
+      ok(tag + ' signs in and boots into a family of their own', await booted(P, uid));
+      const hid = await hidOf(uid);
+      ok('(' + tag + ' is asked about what is on the phone)', !!(await askedWithin(P, 15000)));
+      return { P, uid, hid, seed, mk: marksOf(seed), msId: seed.rec.milestones[0].id };
+    };
+    const householdCommit = (hid) => new RegExp('households/' + hid + '"[\\s\\S]*app\\.babies');
+
+    /* A1 (finding a): the transaction's commit LANDS, and every answer the page gets is a 503, so the promise rejects.
+       Read as "nothing was given", the claim went, the prune then read the record as a family's copy, and her entry
+       and photo were stranded for good. */
+    {
+      const { P, uid, hid, mk, msId } = await asked('Ivy', 'ivy.a@nextaccount.test');
+      P.__tx = { re: householdCommit(hid), mode: 'lost', left: 1 };
+      await tap(P, 'llAdoptYes');
+      ok('(the commit reached the server, and the page was told it failed)', !!(await until(async () => P.__tx.landed && has(await famApp(hid), 'babies', mk.babyIds[0]), 15000)), P.__tx);
+      await sleep(16000);   // every retry failed too, and the Add has given its answer
+      P.__tx = null;
+      ok('(Ivy opens Cubby again)', await reopen(P, uid));
+      const inI = await until(async () => { const m = await marksIn(hid, mk); return countOf(m) === 3 ? m : null; }, 25000);
+      ok('J1 an Add whose commit landed though its answer was lost still finishes: her entry and photo reach her family', !!inI, await marksIn(hid, mk));
+      ok('J1 and her milestone is there too', has(await famApp(hid), 'milestones', msId));
+      ok('J1 and the record is never taken for a family\'s copy', (await familyMark(P)) !== '1', await familyMark(P));
+      ok('J1 and nothing of it is left on the phone or claimed', !!(await until(async () => { const c = await cacheOf(P), r = await recOf(P);
+        return !c.events.length && !c.babies.length && !c.photos.length && !(r && (r.milestones || []).length) && !(await claimOf(P, uid)); }, 20000)), { cache: await cacheOf(P), claim: await claimOf(P, uid) });
+      await P.browserContext().close();
+    }
+
+    /* A2 (finding b): the page is closed while the transaction is out. A2a: its commit never reached the server. Read
+       as landed, her entries went in without their baby. A2b: it did. Read as nothing, her baby stayed in the record. */
+    {
+      const { P, uid, hid, mk } = await asked('Jo', 'jo.a@nextaccount.test');
+      P.__tx = { re: householdCommit(hid), mode: 'never', left: 1, forward: false };
+      await tap(P, 'llAdoptYes');
+      ok('(the commit is out, and has not reached the server)', !!(await until(() => P.__tx.left === 0, 10000)) && !has(await famApp(hid), 'babies', mk.babyIds[0]));
+      P.__tx = null;
+      ok('(the page is closed and Jo opens Cubby again)', await reopen(P, uid));
+      await sleep(40000);   // past ADD_WAIT, and the settle that follows
+      const inJ = await marksIn(hid, mk);
+      ok('J2a an Add closed before its commit landed sends no entry without its baby', !inJ.events.length && !inJ.photos.length, inJ);
+      ok('J2a nor anything else of it', !inJ.babies.length, inJ);
+      const rJ = await recOf(P);
+      ok('J2a the record still holds all of it, and nothing is left claimed', !!rJ && (rJ.babies || []).length === 1 && (rJ.events || []).length === 1 && !(await claimOf(P, uid)), { rec: rJ, claim: await claimOf(P, uid) });
+      await P.browserContext().close();
+    }
+    {
+      const { P, uid, hid, mk } = await asked('Kai', 'kai.a@nextaccount.test');
+      P.__tx = { re: householdCommit(hid), mode: 'never', left: 1, forward: true };
+      await tap(P, 'llAdoptYes');
+      ok('(the commit reached the server, and the page never heard)', !!(await until(async () => has(await famApp(hid), 'babies', mk.babyIds[0]), 10000)));
+      P.__tx = null;
+      ok('(the page is closed and Kai opens Cubby again)', await reopen(P, uid));
+      const inK = await until(async () => { const m = await marksIn(hid, mk); return countOf(m) === 3 ? m : null; }, 60000);
+      ok('J2b an Add closed after its commit landed finishes: his entry and photo reach his family', !!inK, await marksIn(hid, mk));
+      ok('J2b and his baby leaves the record, nothing left claimed', !!(await until(async () => { const r = await recOf(P);
+        return !(r && (r.babies || []).length) && !(await claimOf(P, uid)); }, 20000)), { rec: await recOf(P), claim: await claimOf(P, uid) });
+      await P.browserContext().close();
+    }
+
+    /* A3 (finding c): her own write of the same list crosses the Add. A3a: a milestone she just logged is still on its
+       way when she taps Add. A3b: she logs one while the Add is out, and that push lands after the Add's commit. Each time her family must keep BOTH
+       milestones: the one she logged, and the one she added. */
+    const delayUpdates = (page, ms) => page.evaluate((d) => {
+      const R = window.firebase.firestore.DocumentReference.prototype;
+      if (!R.__orig) R.__orig = R.update;
+      window.__delayUpd = d;
+      R.update = function () {
+        const a = arguments, me = this;
+        if (!window.__delayUpd || !/^households\/[^/]+$/.test(me.path)) return R.__orig.apply(me, a);
+        const wait = window.__delayUpd; window.__delayUpd = 0;   // the next household write only
+        return new Promise((r) => setTimeout(r, wait)).then(() => R.__orig.apply(me, a));
+      };
+    }, ms);
+    const logMilestone = (page, id) => page.evaluate((i) => { state.milestones = (state.milestones || []).concat([{ id: i, babyId: (state.babies[0] || {}).id || 'none', key: 'roll', title: 'Rolled over', date: Date.now() }]); return persist(); }, id);
+    {
+      const { P, hid, msId } = await asked('Lu', 'lu.a@nextaccount.test');
+      await delayUpdates(P, 5000);
+      await logMilestone(P, 'mlu-new');
+      await sleep(500);   // her push is out (the debounce is 350 ms) and not yet answered
+      await tap(P, 'llAdoptYes');
+      const both = await until(async () => { const a = await famApp(hid); return has(a, 'milestones', 'mlu-new') && has(a, 'milestones', msId) ? a : null; }, 20000);
+      await sleep(3000);
+      const appL = await famApp(hid);
+      ok('J3a an Add while her own write is on its way: her family keeps the milestone she logged and the one she added', !!both && has(appL, 'milestones', 'mlu-new') && has(appL, 'milestones', msId), (appL.milestones || []).map((m) => m.id));
+      await P.browserContext().close();
+    }
+    {
+      const { P, uid, hid, msId } = await asked('Mo', 'mo.a@nextaccount.test');
+      P.__tx = { re: householdCommit(hid), mode: 'slow', ms: 3000, left: 1 };
+      await tap(P, 'llAdoptYes');
+      await sleep(400);
+      await delayUpdates(P, 5000);   // what her push would write is taken now, while the Add is out, and sent after it lands
+      await logMilestone(P, 'mmo-new');
+      ok('(she logged it while the Add was out)', !(has(await famApp(hid), 'milestones', msId)));
+      await sleep(14000);
+      P.__tx = null;
+      const appM = await famApp(hid);
+      ok('J3b a milestone logged while the Add is out, its push landing after the Add: her family keeps both', has(appM, 'milestones', 'mmo-new') && has(appM, 'milestones', msId), (appM.milestones || []).map((m) => m.id));
+      await P.browserContext().close();
+    }
+
+    /* A4 (finding d): she signs out while the Add's answer is on its way. Her yes is kept: the next account is not
+       offered what she chose to add, and her next boot here finishes it. */
+    {
+      const { P, uid, hid, mk } = await asked('Nia', 'nia.a@nextaccount.test');
+      P.__tx = { re: householdCommit(hid), mode: 'late', ms: 5000, left: 1 };
+      await tap(P, 'llAdoptYes');
+      await sleep(300);
+      ok('(Nia signs out with her Add still out)', await signOut(P));
+      await sleep(8000);   // its answer has come, to a page with nobody signed in
+      P.__tx = null;
+      ok('(her baby reached her family)', has(await famApp(hid), 'babies', mk.babyIds[0]));
+      ok('(her claim is still on the phone)', !!(await claimOf(P, uid)), await claimOf(P, uid));
+      const omUid = await makeAccount('om.a@nextaccount.test');
+      await signIn(P, 'om.a@nextaccount.test');
+      ok('Om signs in and boots into a family of his own', await booted(P, omUid));
+      ok('J4 the next account is not offered what she chose to add', !(await askedWithin(P, 12000)), await sheet(P));
+      await signOut(P);
+      await signIn(P, 'nia.a@nextaccount.test');
+      ok('(Nia opens Cubby again)', await booted(P, uid));
+      const inN = await until(async () => { const m = await marksIn(hid, mk); return countOf(m) === 3 ? m : null; }, 60000);
+      ok('J4 and her next boot here finishes her Add: her entry and photo reach her family', !!inN, await marksIn(hid, mk));
+      ok('J4 and Om\'s family holds none of it', countOf(await marksInOwned(omUid, mk)) === 0, await marksInOwned(omUid, mk));
+      await P.browserContext().close();
+    }
+  }
+
+
+  /* ================================================================================================ */
+  if (want('N')) {
+  console.log('\nN. a record any of which a signed-in build wrote is a family\'s copy: offered to nobody (#92, the founder\'s strict rule)');
+    // A new phone with this record, a new account signed in: is it asked, and is the record marked a family's copy?
+    const probe = async (tag, rec, email) => {
+      const P = await openPhone({ seed: { tag, rec } }), uid = await makeAccount(email);
+      await signIn(P, email);
+      ok('(' + tag + ' signs in and boots into a family of their own)', await booted(P, uid));
+      const t = await askedWithin(P, 12000), mark = await P.evaluate(() => localStorage.getItem('cubby-record-family'));
+      await P.browserContext().close();
+      return { asked: t, mark };
+    };
+    const at = Date.now(), ev = (id, extra) => Object.assign({ id, type: 'feed', kind: 'bottle', amount: 90, time: at - 7200000, notes: id + '-note' }, extra || {});
+    // N1: Ann's family copy, already pruned by an older build down to the one entry her family deleted. Ann signs in.
+    const annUid = await makeAccount('ann.n@nextaccount.test');
+    {
+      const Q = await openPhone();
+      await signIn(Q, 'ann.n@nextaccount.test');
+      ok('(Ann has a family, on her other phone, that no longer holds that entry)', await booted(Q, annUid));
+      await Q.browserContext().close();
+      const P = await openPhone({ seed: { tag: 'ann-n', rec: { events: [ev('en7', { authorId: annUid })], settings: { unit: 'ml' } } } });
+      await signIn(P, 'ann.n@nextaccount.test');
+      ok('(Ann signs in on the shared phone)', await booted(P, annUid));
+      ok('N1 a family\'s copy pruned to what her family deleted (her own entry, by her uid) is never offered to her', !(await askedWithin(P, 12000)), await sheet(P));
+      ok('N1 and the phone knows it is a family\'s copy', (await P.evaluate(() => localStorage.getItem('cubby-record-family'))) === '1');
+      await P.browserContext().close();
+    }
+    // N2: Fay's family's copy (an older signed-in build's), and Bo, of another family, signs in.
+    const fay = legacyRecord('Fayn', { family: true, uid: 'ufaynfamily' });
+    const n2 = await probe('n2', fay.rec, 'bo.n@nextaccount.test');
+    ok('N2 another family\'s copy is never offered to the next account', !n2.asked && n2.mark === '1', n2);
+    // One marker at a time, each on its own (each mutant below takes one out).
+    const base = () => legacyRecord('Nel').rec;
+    const r3 = base(); r3.babies[0].sex = 'M';
+    const n3 = await probe('n3', r3, 'n3.n@nextaccount.test');
+    ok('N3 a baby with a sex (a signed-in build\'s field) makes it a family\'s copy', !n3.asked && n3.mark === '1', n3);
+    const r4 = base(); r4.milestones.push({ id: 'mgone', babyId: 'bgone', key: 'roll', title: 'Rolled over', cat: 'Motor', achievedAt: at - 86400000, note: '' });
+    const n4 = await probe('n4', r4, 'n4.n@nextaccount.test');
+    ok('N4 a milestone whose baby the record does not hold (a pruned copy) makes it a family\'s copy', !n4.asked && n4.mark === '1', n4);
+    const r4b = base(); r4b.vaccines = { [r4b.babies[0].id]: [], bgoneb: [{ id: 'vg1', name: 'HepB', group: 'Birth', dueMonths: 0, given: true, givenAt: at, note: '' }] };
+    const n4b = await probe('n4b', r4b, 'n4b.n@nextaccount.test');
+    ok('N4b a vaccine plan whose baby the record does not hold makes it a family\'s copy', !n4b.asked && n4b.mark === '1', n4b);
+    const r5 = base(); r5.events.push(ev('en5', { editedAt: at - 3600000 }));
+    const n5 = await probe('n5', r5, 'n5.n@nextaccount.test');
+    ok('N5 an entry with an edit trail makes it a family\'s copy', !n5.asked && n5.mark === '1', n5);
+    const r6 = base(); r6.settings.householdName = 'Nel-den';
+    const n6 = await probe('n6', r6, 'n6.n@nextaccount.test');
+    ok('N6 a family\'s name in its settings makes it a family\'s copy', !n6.asked && n6.mark === '1', n6);
+    // N7: what a parent saved here before anyone signed in, its entry stamped 'local' (nobody signed in): asked.
+    const r7 = base(); r7.events[0].authorId = 'local';
+    const n7 = await probe('n7', r7, 'n7.n@nextaccount.test');
+    ok('N7 a record saved before anyone signed in (\'local\' author) is still offered', !!n7.asked && n7.mark !== '1', n7);
   }
 
   /* ================================================================================================ */
