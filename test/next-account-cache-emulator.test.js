@@ -199,21 +199,21 @@ const MUTANTS = [
   { id: 'M46', what: 'what landed is not put into memory (only a snapshot would)', sections: ['J'], red: ['J5 with the family\'s snapshots held back'],
     edits: [['      if (landed.length && hhRef && hhRef.id === hid) landedIntoMemory(landed);\n', '']] },
   /* #92 second delta review (B). */
-  { id: 'M52', what: 'a send whose read was never answered is taken as sent', sections: ['J'], red: ['J1 an Add whose commit landed though its answer was lost still finishes'],
+  { id: 'M52', what: 'a send whose read was never answered is taken as sent', sections: ['G'], red: ['G his Add finishes'],
     edits: [['          else if (!r && !seen.went) {', '          else if (false) {']] },
   { id: 'M51', what: 'an old copy of a family is offered (what is left of it: what the family deleted; neither net)', sections: ['G'],
     red: ['G an old copy of Ann\'s family, less two things her family deleted, is never offered', 'G nor to anyone else on the phone'],
     edits: [["function markFamilyCopy() { familyCopyHere = true; try { localStorage.setItem(FAMILY_COPY, '1'); } catch (e) {} }", 'function markFamilyCopy() {}'],
       ['if (have[id]) { copy = true; return false; }', 'if (have[id]) return false;'],
       ["    if (signedInWrote(s, skip, r.byteIds)) { markFamilyCopy(); return null; }   // written by a signed-in build: a family's copy\n", '']] },
-  { id: 'M47', what: 'another tab settles a claim whose beat is fresh', sections: ['J'], red: ['J8 a second tab opened while her Add is out'],
+  { id: 'M47', what: 'another tab settles a claim whose beat is fresh', sections: ['L'], red: ['J8 a second tab opened while her Add is out'],
     edits: [['      if (claimFresh(a)) {', '      if (false) {']] },
-  { id: 'M53', what: 'the settling read is the listener\'s last snapshot, not the server', sections: ['J'], red: ['(with no read possible she is told it will be checked next time)'],
+  { id: 'M53', what: 'the settling read is the listener\'s last snapshot, not the server', sections: ['L'], red: ['(with no read possible she is told it will be checked next time)'],
     edits: [["    return serverRead(db.collection('households').doc(hid)).then(function (d) {", "    return db.collection('households').doc(hid).get({ source: 'server' }).then(function (d) {"]] },
-  { id: 'M48', what: 'an entry already sent is sent again', sections: ['J'], red: ['J6 an entry her family deleted after an unanswered send is never sent again'],
+  { id: 'M48', what: 'an entry already sent is sent again', sections: ['L'], red: ['J6 an entry her family deleted after an unanswered send is never sent again'],
     edits: [["var back = mine.filter(function (id) { return inRecord(id) && sent[id]; });\n      var go = mine.filter(function (id) { return inRecord(id) && !sent[id]; });",
       "var back = [];\n      var go = mine.filter(function (id) { return inRecord(id); });"]] },
-  { id: 'M49', what: 'what the server read lacks is offered again', sections: ['J'], red: ['J7 a baby profile his family deleted after an unanswered Add is never offered again'],
+  { id: 'M49', what: 'what the server read lacks is offered again', sections: ['L'], red: ['J7 a baby profile his family deleted after an unanswered Add is never offered again'],
     edits: [["if (landed.length < hh.length) { keepAsFamilyCopy(uid, hid); return landed.length ? 'added' : 'kept'; }", "if (!landed.length) { clearAdopt(uid, hid); return 'no'; }"]] },
   { id: 'M50', what: 'photo bytes nothing points at are offered', sections: ['N'], red: ['N8 photo bytes nothing in the record points at'],
     edits: [["if ((byteIds || []).some(function (p) { return !shown[p] && !skip['f:' + p]; })) return 'bytes';", '']] },
@@ -870,8 +870,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
 
 
   /* ================================================================================================ */
-  if (want('J')) {
-  console.log('\nJ. an "Add" is settled by what the server holds, whatever its own answer said (#92 delta review)');
+  if (want('J') || want('L')) {
+  console.log('\nJ. an "Add" is settled by what the server holds, whatever its own answer said (#92 delta review; L: the second review\'s rows, J6 to J9)');
     const famApp = async (hid) => (((await adminGet('households/' + hid)) || {}).app) || {};
     const has = (app, k, id) => (app[k] || []).some((x) => x && x.id === id);
     const claimOf = (page, uid) => page.evaluate((u) => JSON.parse(localStorage.getItem('cubby-adopt:' + u) || 'null'), uid);
@@ -891,7 +891,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     /* J1 (finding a): the transaction's commit LANDS, and every answer the page gets is a 503, so the promise rejects.
        Read as "nothing was given", the claim went, the prune then read the record as a family's copy, and her entry
        and photo were stranded for good. */
-    {
+    if (want('J')) {
       const { P, uid, hid, mk, msId } = await asked('Ivy', 'ivy.a@nextaccount.test');
       P.__tx = { re: householdCommit(hid), mode: 'lost', left: 1 };
       await tap(P, 'llAdoptYes');
@@ -910,7 +910,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
 
     /* J2 (finding b): the page is closed while the transaction is out. J2a: its commit never reached the server. Read
        as landed, her entries went in without their baby. J2b: it did. Read as nothing, her baby stayed in the record. */
-    {
+    if (want('J')) {
       const { P, uid, hid, mk } = await asked('Jo', 'jo.a@nextaccount.test');
       P.__tx = { re: householdCommit(hid), mode: 'never', left: 1, forward: false };
       await tap(P, 'llAdoptYes');
@@ -928,7 +928,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       ok('J2a the record still holds all of it, and nothing is left claimed', !!rJ && (rJ.babies || []).length === 1 && (rJ.events || []).length === 1 && !(await claimOf(P, uid)), { rec: rJ, claim: await claimOf(P, uid) });
       await P.browserContext().close();
     }
-    {
+    if (want('J')) {
       const { P, uid, hid, mk } = await asked('Kai', 'kai.a@nextaccount.test');
       P.__tx = { re: householdCommit(hid), mode: 'never', left: 1, forward: true };
       await tap(P, 'llAdoptYes');
@@ -957,7 +957,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       };
     }, ms);
     const logMilestone = (page, id) => page.evaluate((i) => { state.milestones = (state.milestones || []).concat([{ id: i, babyId: (state.babies[0] || {}).id || 'none', key: 'roll', title: 'Rolled over', date: Date.now() }]); return persist(); }, id);
-    {
+    if (want('J')) {
       const { P, hid, msId } = await asked('Lu', 'lu.a@nextaccount.test');
       await delayUpdates(P, 5000);
       await logMilestone(P, 'mlu-new');
@@ -969,7 +969,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       ok('J3a an Add while her own write is on its way: her family keeps the milestone she logged and the one she added', !!both && has(appL, 'milestones', 'mlu-new') && has(appL, 'milestones', msId), (appL.milestones || []).map((m) => m.id));
       await P.browserContext().close();
     }
-    {
+    if (want('J')) {
       const { P, uid, hid, msId } = await asked('Mo', 'mo.a@nextaccount.test');
       P.__tx = { re: householdCommit(hid), mode: 'slow', ms: 3000, left: 1 };
       await tap(P, 'llAdoptYes');
@@ -1005,7 +1005,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
         };
       }, 2);
     });
-    {
+    if (want('J')) {
       const { P, hid, msId } = await asked('Pia', 'pia.a@nextaccount.test', holdHousehold);
       await P.evaluate(() => { window.__hhHold = true; });
       await tap(P, 'llAdoptYes');
@@ -1020,7 +1020,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       await P.browserContext().close();
     }
 
-    /* Second review (B: one server read decides, nothing is sent twice). */
+    /* Second review (B: one server read decides, nothing is sent twice): section L, so a mutant runs only the half it breaks. */
     const adminDelete = async (p) => (await fetch(FS_DOCS + p, { method: 'DELETE', headers: ADMIN })).ok;
     // Quarantine never deletes: what it keeps is still on the phone (only account deletion clears it).
     const bytesOf = (page) => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('little-log-photos-v1') || '{}')));
@@ -1038,7 +1038,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     };
     /* J6 (cause 1): her entry's create-only write reaches the server and the page never hears; the page is closed, and
        her co-parent deletes the entry. Her next boot must not send it again. */
-    {
+    if (want('L')) {
       const { P, uid, hid, mk } = await asked('Rae', 'rae.a@nextaccount.test');
       const eid = mk.eventIds[0];
       P.__tx = { re: new RegExp('households/' + hid + '/events/' + eid + '"'), mode: 'never', left: 1, forward: true, only: true };
@@ -1057,7 +1057,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     /* J7 (cause 2): the Add's commit lands and the page never hears; it is closed, and his co-parent deletes the baby
        profile it brought. The next day he must not be offered it again. (A baby, not a milestone: a milestone left
        without its baby is already caught as an orphan.) */
-    {
+    if (want('L')) {
       const { P, uid, hid, mk, msId } = await asked('Sol', 'sol.a@nextaccount.test');
       const bId = mk.babyIds[0];
       P.__tx = { re: householdCommit(hid), mode: 'never', left: 1, forward: true };
@@ -1077,7 +1077,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     }
     /* J8 (cause 3): a second tab opens while her Add is out longer than the old 30 s window. It must leave the claim to
        the tab whose Add it is, which finishes it: her entry and photo reach her family, and it says so. */
-    {
+    if (want('L')) {
       const { P, uid, hid, mk } = await asked('Tam', 'tam.a@nextaccount.test');
       await P.evaluate(() => { window.__toasts = []; const t = window.toast; window.toast = (m) => { window.__toasts.push(m); return t && t(m); }; });
       P.__tx = { re: householdCommit(hid), mode: 'slow', ms: 36000, left: 1 };
@@ -1097,7 +1097,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     /* J9: her line to the server drops as she taps Add, so no read can be made: she is told it will finish next time.
        Her next boot, back online, makes the one read, and it is final: nothing reached her family, so nothing is sent,
        and it is never offered again. All of it is still on the phone. */
-    {
+    if (want('L')) {
       const { P, uid, hid, mk } = await asked('Uma', 'uma.a@nextaccount.test');
       await P.evaluate(() => { window.__toasts = []; const t = window.toast; window.toast = (m) => { window.__toasts.push(m); return t && t(m); }; });
       P.__fsBlocked = true;
@@ -1118,7 +1118,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
 
     /* J4 (finding d): she signs out while the Add's answer is on its way. Her yes is kept: the next account is not
        offered what she chose to add, and her next boot here finishes it. */
-    {
+    if (want('J')) {
       const { P, uid, hid, mk } = await asked('Nia', 'nia.a@nextaccount.test');
       P.__tx = { re: householdCommit(hid), mode: 'late', ms: 5000, left: 1 };
       await tap(P, 'llAdoptYes');
