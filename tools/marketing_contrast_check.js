@@ -22,7 +22,9 @@
  *
  * AND, ON /pricing/ AND /faq/, THE FOUNDER'S TAX AND PRICE LINES (16 Dec 2026). claims_truth_check.py
  * says which lines each page must show (NEEDS); this reads them as Chrome renders the page, where CSS
- * can hide them, and stages each way of hiding red on every run (see linesMissing below).
+ * can hide them, and stages each way of hiding red on every run (see linesMissing below). The medicine
+ * line (MED_NEEDS, 17 Dec 2026) comes with them, and so does UNBUILT: on every page, each Pro extra not
+ * built yet shows its own "Coming soon", in sentence case (see labelsMissing below).
  */
 const path = require('path');
 
@@ -78,8 +80,34 @@ function linesMissing(need, question) {
   }
   return miss;
 }
-/* Run in the page: one way of hiding a line, staged on the real page. Returns false when the stage does not apply. */
-function stageHiding(kind, line, question) {
+/* Run in the page. Each extra in claims_truth_check.py's UNBUILT, wherever the page shows it, shows "Coming soon" (or
+   "coming soon") right after it: innerText leaves out what display:none and visibility:hidden hide and applies
+   text-transform, so a tag a stylesheet hides or shouts in capitals is missing here. A "coming soon" that has no box or
+   is transparent (checkVisibility) is missing too. Returns { seen, miss }: how many names were read, and what is wrong. */
+function labelsMissing(unbuilt) {
+  const norm = (s) => String(s || '').replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+  for (const d of document.querySelectorAll('details')) d.open = true;
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const name = new RegExp(unbuilt.map((n) => '\\b' + esc(n.endsWith('s') ? n.slice(0, -1) : n).replace(/[ -]+/g, '[\\s-]+') + 's?\\b').join('|'), 'gi');
+  const text = norm(document.body.innerText), miss = [];
+  let seen = 0;
+  for (let m; (m = name.exec(text));) {
+    seen++;
+    if (!/^\W{0,4}[Cc]oming soon\b/.test(text.slice(m.index + m[0].length))) {
+      miss.push('"' + m[0] + '" shows without its own "Coming soon": "' + text.slice(Math.max(0, m.index - 24), m.index + m[0].length + 24) + '"');
+    }
+  }
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let t; (t = w.nextNode());) {
+    const el = t.parentElement;
+    if (!/coming soon/i.test(t.data) || !el || el.closest('script,style,template,noscript')) continue;
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) miss.push('a "coming soon" is in the page but not shown: "' + norm(t.data).slice(0, 40) + '"');
+  }
+  return { seen, miss };
+}
+/* Run in the page: one way of hiding a line, staged on the real page. Returns false when the stage does not apply.
+   'word' hides frag, two words of the line (the tax line's "the EU," when none is given). */
+function stageHiding(kind, line, question, frag) {
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   let el = document.body;  // the smallest element whose text holds the line, outside script, style and template
   for (let k; (k = [...el.children].find((c) => !/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName) && norm(c.textContent).includes(line)));) el = k;
@@ -88,13 +116,14 @@ function stageHiding(kind, line, question) {
   else if (kind === 'style') el.setAttribute('style', 'display:none');
   else if (kind === 'opacity') el.setAttribute('style', 'opacity:0');
   else if (kind === 'word') {  // two words of the line in a span that shows nothing: the rest of it still shows
+    const f = frag || 'the EU,';
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let t;
-    while ((t = w.nextNode()) && !t.data.includes('the EU,'));
+    while ((t = w.nextNode()) && !t.data.includes(f));
     if (!t) return false;
     const r = document.createRange(), sp = document.createElement('span');
-    r.setStart(t, t.data.indexOf('the EU,'));
-    r.setEnd(t, t.data.indexOf('the EU,') + 7);
+    r.setStart(t, t.data.indexOf(f));
+    r.setEnd(t, t.data.indexOf(f) + f.length);
     sp.style.display = 'none';
     r.surroundContents(sp);
   }
@@ -147,7 +176,9 @@ if (SELFTEST) {
   const VIEWS = [{ w: 375, h: 812, mobile: true }, { w: 1280, h: 900, mobile: false }];
   const NEEDS = readNeeds();
   if (!NEEDS) bad('claims_truth_check.py --needs gave no lines, so no price page was read for them');
+  if (NEEDS && !(NEEDS.unbuilt || []).length) bad('claims_truth_check.py --needs gave no UNBUILT, so no "Coming soon" was read');
   let linesRead = 0;
+  const labelsSeen = {};
   for (const v of VIEWS) for (const p0 of PAGES) {
     const p = p0 + (v.mobile ? '' : ' @1280');
     await page.setViewport({ width: v.w, height: v.h, deviceScaleFactor: 1, isMobile: v.mobile, hasTouch: v.mobile });
@@ -232,6 +263,18 @@ if (SELFTEST) {
       if (miss.length) bad(`${p} ${miss.join('; ')}`);
       else ok(`${p} shows the ${need.length} line${need.length > 1 ? 's' : ''} claims_truth_check.py's NEEDS asks for`);
     }
+    if (NEEDS && (NEEDS.unbuilt || []).length) {
+      const l = await page.evaluate(labelsMissing, NEEDS.unbuilt);
+      labelsSeen[p0] = (labelsSeen[p0] || 0) + l.seen;
+      if (l.miss.length) bad(`${p} ${l.miss.slice(0, 3).join('; ')}`);
+      else if (l.seen) ok(`${p} shows each of the ${l.seen} extras not built yet with its own "Coming soon"`);
+    }
+  }
+  /* Paired, so a green run cannot be one that read no name: /pricing/ lists every extra in UNBUILT, at both widths. */
+  if (NEEDS && (NEEDS.unbuilt || []).length) {
+    const want = NEEDS.unbuilt.length * VIEWS.length;
+    if ((labelsSeen['/pricing/'] || 0) >= want) ok(`the extras not built yet were read with their labels on /pricing/ ${labelsSeen['/pricing/']} times (at least ${want})`);
+    else bad(`the extras not built yet were read on /pricing/ ${labelsSeen['/pricing/'] || 0} times, not at least ${want}`);
   }
 
   /* Paired, so a green run cannot be one that read no page for its lines: every NEEDS page, at both widths. */
@@ -261,6 +304,36 @@ if (SELFTEST) {
       const miss = await page.evaluate(linesMissing, NEEDS.pages[p0], NEEDS.question);
       if (red ? miss.length : !miss.length) ok(`staged ${p0} ${label}: ${red ? 'RED' : 'green'}`);
       else bad(`staged ${p0} ${label}: ${red ? 'stayed green' : 'went red: ' + miss.join('; ')}`);
+    }
+  }
+
+  /* The medicine line, hidden each way, red for the medicine line itself (not for another line hidden with it). */
+  const MED = NEEDS && NEEDS.lines && NEEDS.lines.medicine;
+  if (NEEDS && !MED) bad('--needs gave no medicine line, so its hiding stages have no line to hide');
+  if (MED) {
+    console.log('\nthe medicine line, each way of hiding it staged in Chrome');
+    for (const [p0, kind, frag, label] of [
+      ['/pricing/', 'class', null, 'the medicine line given a class a stylesheet hides (.fine{display:none})'],
+      ['/pricing/', 'opacity', null, 'the medicine line at opacity:0'],
+      ['/faq/', 'word', 'always stay', 'two words of the medicine line, in the answer to the Pro question, in a span with display:none']]) {
+      await page.goto(BASE + p0, { waitUntil: 'networkidle2', timeout: 45000 });
+      if (!(await page.evaluate(stageHiding, kind, MED, NEEDS.question, frag))) { bad(`staged ${p0} ${label}: the stage does not apply`); continue; }
+      const miss = (await page.evaluate(linesMissing, NEEDS.pages[p0], NEEDS.question)).filter((m) => m.includes(MED.slice(0, 48)));
+      if (miss.length) ok(`staged ${p0} ${label}: RED`);
+      else bad(`staged ${p0} ${label}: stayed green`);
+    }
+  }
+
+  /* The "Coming soon" tags, hidden or shouted by a stylesheet: each red. */
+  if (NEEDS && (NEEDS.unbuilt || []).length) {
+    console.log('\nthe "Coming soon" labels, each way of losing them staged in Chrome');
+    for (const [css, label] of [['.tag-soon{display:none}', 'every tag hidden (display:none)'],
+      ['.tag-soon{opacity:0}', 'every tag transparent (opacity:0)'], ['.tag-soon{text-transform:uppercase}', 'every tag shouted in capitals']]) {
+      await page.goto(BASE + '/pricing/', { waitUntil: 'networkidle2', timeout: 45000 });
+      await page.addStyleTag({ content: css });
+      const l = await page.evaluate(labelsMissing, NEEDS.unbuilt);
+      if (l.seen && l.miss.length) ok(`staged /pricing/ ${label}: RED`);
+      else bad(`staged /pricing/ ${label}: stayed green (${l.seen} names read)`);
     }
   }
 

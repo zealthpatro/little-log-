@@ -147,6 +147,11 @@ svg.mi{width:1em;height:1em;vertical-align:-0.13em}
 .col li::before{content:"✓";position:absolute;left:0;color:var(--green);font-weight:900}
 .col.pro li::before{content:"✦";color:var(--pink)}
 .soon{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;background:var(--pink);color:#fff;padding:2px 8px;border-radius:999px;vertical-align:middle;margin-left:6px}
+/* A Pro extra that is listed but not built yet carries its own "Coming soon", so each comes off alone the day it ships
+   (founder, 17 Dec 2026; tools/claims_truth_check.py rule 7 holds every page to it). Sentence case, never uppercased.
+   A solid fill of its own, so the contrast gate measures it even where the column behind it is a gradient. */
+.tag-soon{display:inline-block;margin-left:6px;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--surface2);color:var(--pink);font-size:12px;font-weight:800;line-height:1.6;white-space:nowrap;vertical-align:1px}
+.col .pro-free{font-size:13px;font-weight:700;color:var(--ink);line-height:1.5;margin:14px 0 0}
 @media(max-width:640px){.cmp{grid-template-columns:1fr}}
 
 .pricebox{max-width:430px;margin:0 auto;background:var(--surface);border:1.5px solid var(--pink);border-radius:20px;padding:26px 24px;text-align:center;box-shadow:0 12px 30px rgba(201,127,160,.16)}

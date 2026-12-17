@@ -33,11 +33,19 @@
    tools/marketing_contrast_check.js (gate mkt-contrast), which is what catches CSS hiding. /pricing/
    shows both lines, /faq/ shows TAX_LINE in every answer to PRO_QUESTION and says it in each of that
    question's structured-data answers, and every other page in BILLING_PAGES shows one of the two.
+7. What Pro offers (the founder's copy decisions, 16-17 Dec 2026), read in every served file outside articles/ and in
+   the pay page's source (PAY_PAGE_SRC) as rule 6 reads them. Each extra in UNBUILT, wherever it is named, has "coming
+   soon" right after it, its own label, shown wherever the name is shown; a "coming soon" after no name in UNBUILT is
+   red, so shipping one is taking it out of UNBUILT and then its labels off. NOT_YET lists what may wait, with why.
+8. MEDICINE_LINE, word for word, shown under /pricing/'s Pro list and in the FAQ's answer to PRO_QUESTION, and said in
+   that question's structured data (MED_NEEDS); no sentence names always-on reminders and medicine together.
+9. No promise of free tastes covers all of Pro, Pro with no treat named, or an extra in UNBUILT.
 
   python3 tools/claims_truth_check.py              judge this checkout
   python3 tools/claims_truth_check.py --self-test  stage each kind of false claim and require red,
                                                    and the true wording next to it green
-  python3 tools/claims_truth_check.py --needs      NEEDS as JSON, for mkt-contrast's check in Chrome
+  python3 tools/claims_truth_check.py --needs      NEEDS and MED_NEEDS as JSON, with UNBUILT, for mkt-contrast's
+                                                   check in Chrome
 """
 import functools
 import html
@@ -521,6 +529,111 @@ def tax_problems(path, raw):
     return out
 
 
+# ---- 7, 8 and 9. What Pro offers (the founder's copy decisions, 16-17 Dec 2026) -------------------------------------
+# Read in every served file outside articles/ and in the pay page's source (PAY_PAGE_SRC, once the tree has it): the
+# text, the LABELS attributes and the JSON-LD, sentence by sentence (sentences(), headings included).
+
+# The pay host's pages are strings in a Worker module, never a served file; PR1b adds it. Its /* */ comments are not read.
+PAY_PAGE_SRC = 'workers/pro-billing/pay-page.js'
+
+
+def _named(names):
+    """Names as one pattern: any case, a space or a hyphen between words, singular or plural."""
+    return re.compile('|'.join(r'\b' + re.sub(r'(?:\\[ -])+', r'[\\s-]+', re.escape(n[:-1] if n.endswith('s') else n)) + r's?\b'
+                               for n in names), re.I)
+
+
+# 7. The Pro extras that are listed but not built yet. Wherever one is named, "coming soon" follows that name, its own
+# label: a list item carries a small "Coming soon" tag, running text says "(coming soon)" after each name. Nobody pays
+# for something absent. Shipping one = taking it out of this list: then a "coming soon" left after its name follows no
+# name here, which is red, so each label comes off alone the day its feature ships.
+UNBUILT = ('Adaptive routines', 'Always-on reminders', 'Insights')
+SOON = re.compile(r'\bcoming soon\b', re.I)
+OWN_LABEL = re.compile(r'\W{0,4}coming soon\b', re.I)  # matched right where the name ends
+# A sentence that names an UNBUILT extra without its label, allowed for now, with its reason. An entry that no sentence
+# matches is red, so this list cannot quietly outlive its text.
+NOT_YET = {
+    'app/index.html': [("the app's own words about Pro are PR6's (the in-app Pro copy), not this PR's",
+                        'Pro adds extras like insights and exports.')],
+}
+# The app's toasts count its tastes and say "coming soon" of other things (push on this device, online sharing), so the
+# stale-label half of rule 7 and rule 9 leave app/ to PR6. Rule 7's first half and rule 8 read it.
+APP = 'app/'
+
+
+def soon_problems(path, raw):
+    """Rule 7 on one file: each UNBUILT name has "coming soon" right after it, and each "coming soon" right after one."""
+    named, out = _named(UNBUILT), []
+    raw = CODE_COMMENT.sub(' ', raw) if path.endswith('.js') else raw
+    said_ = sentences(raw, headings=True)
+    exempt = {line: why for why, line in NOT_YET.get(path, [])}
+    for line, why in exempt.items():
+        if line not in said_:
+            out.append(f'{path} NOT_YET entry ({why}) matches no sentence: "{line[:70]}"')
+    for x in said_:
+        for m in named.finditer(x) if x not in exempt else ():
+            if not OWN_LABEL.match(x, m.end()):
+                out.append(f'{path} names "{m.group(0)}", not built yet, without its own "coming soon": "{x[:140]}"')
+        for m in SOON.finditer(x) if not path.startswith(APP) else ():
+            if not re.search('(?:' + named.pattern + r')\W{0,4}$', x[:m.start()], re.I):
+                out.append(f'{path} says "coming soon" after no name in UNBUILT (shipped? take its label off): "{x[:140]}"')
+    # The label is a word a page must carry, so it counts only where a reader sees it: a name shown with its label hidden
+    # is red. CSS hiding is mkt-contrast's to see (--needs gives it UNBUILT).
+    page = shown(raw) if path.endswith('.html') else ''
+    for line in exempt:  # an exempt sentence, if a reader sees it, is exempt here too
+        page = page.replace(line, ' ')
+    for m in named.finditer(page):
+        if not OWN_LABEL.match(page, m.end()):
+            out.append(f'{path} shows "{m.group(0)}", not built yet, with its "coming soon" hidden: "{page[max(0, m.start() - 40):m.end() + 30]}"')
+    return out
+
+
+# 8. Medicine reminders are never Pro (founder, 16 Dec 2026, word for word). /pricing/ shows MEDICINE_LINE under its Pro
+# list, and the FAQ says it in its answer to PRO_QUESTION, shown and in the structured data; mkt-contrast reads the shown
+# ones again in Chrome (--needs). Always-on reminders, a Pro extra, never cover medicine, so no sentence names both.
+MEDICINE_LINE = 'Medicine reminders always stay free.'
+MED_NEEDS = {'pricing/index.html': [('page', MEDICINE_LINE)],
+             'faq/index.html': [('answer', MEDICINE_LINE), ('structured data answer', MEDICINE_LINE)]}
+ALWAYS_ON = _named(['Always-on reminders'])  # not UNBUILT: shipped or not, they never cover medicine
+MEDICINE = re.compile(r'\bmedic(?:ines?|ations?)\b|\bdos(?:e|es|ing)\b|\bmeds\b|\bprescri', re.I)
+
+
+def medicine_problems(path, raw):
+    out = []
+    for x in sentences(CODE_COMMENT.sub(' ', raw) if path.endswith('.js') else raw, headings=True):
+        if ALWAYS_ON.search(x) and MEDICINE.search(x):
+            out.append(f'{path} names always-on reminders and medicine in one sentence, and they never cover it: "{x[:140]}"')
+    has = carried(raw) if path in MED_NEEDS else {}
+    for where, line in MED_NEEDS.get(path, []):
+        if not has[where] or any(line not in x for x in has[where]):
+            at = {'page': 'its shown page', 'answer': f'every shown answer to "{PRO_QUESTION}"',
+                  'structured data answer': f'every structured-data answer to "{PRO_QUESTION}"'}[where]
+            out.append(f'{path} does not carry MEDICINE_LINE, whole, in {at}: "{line}"')
+    return out
+
+
+# 9. Free tastes. The app lets a family try the keepsake treats free a few times (PRO_TASTE in app/index.html: the
+# keepsake styles, auto-enhance, cutout, Then & Now, and the doctor PDF; voice too, which the site leaves out rather than
+# overclaim). So a promise of tastes never covers all of Pro, Pro with no treat named, or an extra in UNBUILT.
+TASTE = re.compile(r'\btast(?:e|es|er|ers)\b', re.I)
+TRY_FREE = re.compile(r'\btr(?:y|ies|ied)\b[^.;]{0,60}\bfree\b|\bfree\b[^.;]{0,20}\btr(?:y|ies)\b|\btry\b[^.;]{0,30}\bbefore you\b', re.I)
+TRIAL_LIKE = re.compile(r'\btrial\b|\b\d+[- ]days?\b', re.I)  # "try it free for 7 days" is the trial, rule 5's
+ALL_PRO = re.compile(r'\b(?:every|each|all|any)(?:\s+(?:of|the|our|your|Cubby))*\s+Pro\b'
+                     r'|\b(?:everything|all)\s+(?:in|of|that)\s+(?:Cubby\s+)?Pro\b', re.I)
+PRO = re.compile(r'\bPro\b')
+TASTED = re.compile(r'keepsake|\bstudio\b|\bstyles?\b|enhance|cutout|then (?:&|and) now|\bPDF\b|doctor report', re.I)
+
+
+def tastes_problems(path, raw):
+    out, named = [], _named(UNBUILT)
+    for x in sentences(CODE_COMMENT.sub(' ', raw) if path.endswith('.js') else raw, headings=True):
+        if not (TASTE.search(x) or (TRY_FREE.search(x) and not TRIAL_LIKE.search(x))):
+            continue
+        if ALL_PRO.search(x) or named.search(x) or (PRO.search(x) and not TASTED.search(x)):
+            out.append(f'{path} promises tastes of all of Pro, or of an extra not built yet: "{x[:140]}"')
+    return out
+
+
 # ---- what the deploy serves, and every rule over one tree -------------------------------------------
 
 # The file types a claim is read in.
@@ -584,12 +697,20 @@ def judge(files, read):
     found += [(6, f'{f} must show {", ".join(sorted({"PRICING_LINE" if l == PRICING_LINE else "TAX_LINE" for _, l in NEEDS[f]}))}'
                   f' but is not a served file') for f in NEEDS if f not in served]
     taxed = sum(tax_in_scope(f, get(f)) for f in served)
-    return found, {'served': len(served), 'taxed': taxed, 'pay_on': pay_on}
+    pro = [f for f in served if not f.startswith('articles/')] + ([PAY_PAGE_SRC] if PAY_PAGE_SRC in files and get(PAY_PAGE_SRC) is not None else [])
+    for f in pro:
+        found += [(7, m) for m in soon_problems(f, get(f))]
+        found += [(8, m) for m in medicine_problems(f, get(f))]
+        found += [(9, m) for m in tastes_problems(f, get(f))] if not f.startswith(APP) else []
+    found += [(7, f'{f} is in NOT_YET but is not read') for f in NOT_YET if f not in pro]
+    found += [(8, f'{f} must show MEDICINE_LINE but is not a served file') for f in MED_NEEDS if f not in served]
+    return found, {'served': len(served), 'taxed': taxed, 'pay_on': pay_on, 'pro': len(pro)}
 
 
 # ---- self-test and main ----------------------------------------------------------------------------
 
 def self_test():
+    global UNBUILT  # rule 7's stages ship an extra by taking it out, and put it back
     fails = []
 
     def red(name, got):
@@ -846,6 +967,135 @@ def self_test():
     green('ids, classes and other attributes that say tax (only LABELS are read)', six('features/index.html',
           '<div id="tax" class="vat-note" data-tax="VAT">Hello.</div>'))
 
+    # 7, 8 and 9: what Pro offers, judged as main() judges it, by judge(), one rule's findings at a time.
+    def rule(n, path, text, ignore=ignore):
+        tree = {'.assetsignore': ignore, path: text}
+        return [m for r, m in judge(list(tree), tree.get)[0] if r == n and m.startswith(path + ' ')]
+
+    # Today's surfaces: a list item carries its own tag; running text, page and JSON-LD alike, its own "(coming soon)".
+    tag = ' <span class="tag-soon">Coming soon</span>'
+    items = ''.join(f'<li>{n}{tag}</li>' for n in UNBUILT)
+    one_item = '<li>Adaptive routines, always-on reminders &amp; insights</li>'
+    tastes = 'You can try the keepsake treats and a doctor PDF report free in the app first.'
+    home = f'<ul><li>Then &amp; Now keepsakes</li>{items}</ul><p class="hx-more">Register in the app now. {tastes}</p>'
+    pricing7 = (pricing + f'<ul><li>Then &amp; Now keepsakes</li>{items}</ul><p class="pro-free">{MEDICINE_LINE}</p>'
+                '<p class="lead2">Pro is for the extras. You can try the keepsake treats and a doctor PDF report free in the app '
+                'before you decide; free shares simply carry a small "made with Cubby" mark.</p>')
+    said7 = ('Pro adds auto-enhance and background cutout, adaptive routines (coming soon), always-on reminders (coming soon) '
+             'and insights (coming soon). ' + MEDICINE_LINE + ' ' + TAX_LINE)
+    lumped = said7.replace(' (coming soon),', ',', 1).replace(' (coming soon) and', ' and', 1)
+
+    def faq7(ld=said7, dd=said7):
+        return ('<script type="application/ld+json">{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"' + PRO_QUESTION +
+                '","acceptedAnswer":{"@type":"Answer","text":"' + ld + '"}},{"@type":"Question","name":"Who takes the payment?",'
+                '"acceptedAnswer":{"@type":"Answer","text":"Paddle."}}]}</script><dl><dt>' + PRO_QUESTION + '</dt>\n<dd>' + dd +
+                '</dd>\n<dt>Who takes the payment?</dt><dd>Paddle.</dd></dl>')
+    pay = ("/* The pay host's pages. Insights and adaptive routines are not built yet. */\n"
+           "export const PRODUCT_HTML = shell('Cubby Pro', [\n  '<ul>',\n  '<li>Then &amp; Now keepsakes.</li>',\n" +
+           ''.join(f"  '<li>{n} <span class=\"soon\">Coming soon</span></li>',\n" for n in UNBUILT) +
+           "  '</ul>',\n  '<p>$' + PRICES.monthly + ' a month.</p>',\n].join('\\n'));\n")
+    pay_one = pay.replace(''.join(f"  '<li>{n} <span class=\"soon\">Coming soon</span></li>',\n" for n in UNBUILT),
+                          "  '<li>Adaptive routines, always-on reminders and insights.</li>',\n")
+    app_ld = ('<script type="application/ld+json">{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is Cubby free?",'
+              '"acceptedAnswer":{"@type":"Answer","text":"Yes. Pro adds extras like insights and exports."}}]}</script>')
+    for n, name, path, text in [
+            (7, 'the three extras in one list item, no label', 'index.html', home.replace(items, one_item)),
+            (7, 'one label after the three in one list item', 'index.html', home.replace(items, one_item.replace('</li>', tag + '</li>'))),
+            (7, "/pricing/ with one item's tag gone", 'pricing/index.html', pricing7.replace('<li>Insights' + tag, '<li>Insights')),
+            (7, 'how-it-works with the three in one item', 'how-it-works/index.html', '<ul>' + one_item + '</ul>'),
+            (7, 'the label before the name', 'how-it-works/index.html', '<ul><li><span class="tag-soon">Coming soon</span> Insights</li></ul>'),
+            (7, 'the label hidden in a title attribute only', 'index.html', home.replace('<li>Insights' + tag, '<li title="Coming soon">Insights')),
+            (7, 'the label with the hidden attribute', 'pricing/index.html',
+             pricing7.replace('<li>Insights <span class="tag-soon">', '<li>Insights <span class="tag-soon" hidden>')),
+            (7, 'the label inside aria-hidden="true"', 'how-it-works/index.html',
+             '<ul>' + items.replace('<li>Adaptive routines <span', '<li>Adaptive routines <span aria-hidden="true"') + '</ul>'),
+            (7, "/faq/'s shown answer with one label for the three", 'faq/index.html', faq7(dd=lumped)),
+            (7, "/faq/'s structured data with one label for the three", 'faq/index.html', faq7(ld=lumped)),
+            (7, "/faq/'s structured data naming insights with no label", 'faq/index.html',
+             faq7(ld=said7.replace('insights (coming soon)', 'insights'))),
+            (7, 'a meta description naming insights', 'index.html', home + '<meta name="description" content="Pro adds insights.">'),
+            (7, "an item's own title naming an extra", 'index.html', home.replace('<li>Insights', '<li title="Insights">Insights')),
+            (7, 'a heading naming an extra', 'features/index.html', '<h3>Adaptive routines</h3>'),
+            (7, 'always on reminders, unhyphenated, no label', 'features/index.html', '<p>Pro adds always on reminders.</p>'),
+            (7, 'one insight, singular, no label', 'features/index.html', '<p>Pro gives you an insight each week.</p>'),
+            (7, 'the pay page source with the three in one item', PAY_PAGE_SRC, pay_one),
+            (7, "the pay page source with one item's label gone", PAY_PAGE_SRC,
+             pay.replace('Insights <span class="soon">Coming soon</span>', 'Insights')),
+            (7, 'the app naming another extra with no label', 'app/index.html', app_ld + '<p>Pro adds adaptive routines.</p>'),
+            (7, 'a NOT_YET entry whose sentence is gone', 'app/index.html', '<p>Pro adds extras.</p>'),
+            (7, 'a "coming soon" after a built extra', 'pricing/index.html',
+             pricing7.replace('<li>Then &amp; Now keepsakes</li>', '<li>Then &amp; Now keepsakes' + tag + '</li>')),
+            (8, '/pricing/ without MEDICINE_LINE', 'pricing/index.html', pricing7.replace(MEDICINE_LINE, '')),
+            (8, '/pricing/ with MEDICINE_LINE reworded', 'pricing/index.html',
+             pricing7.replace(MEDICINE_LINE, 'Medicine reminders stay free.')),
+            (8, '/pricing/ with MEDICINE_LINE hidden', 'pricing/index.html', pricing7.replace('<p class="pro-free">', '<p class="pro-free" hidden>')),
+            (8, '/pricing/ with MEDICINE_LINE only in its meta description', 'pricing/index.html',
+             pricing7.replace(MEDICINE_LINE, '') + '<meta name="description" content="' + MEDICINE_LINE + '">'),
+            (8, "/faq/'s shown answer without MEDICINE_LINE", 'faq/index.html', faq7(dd=said7.replace(MEDICINE_LINE + ' ', ''))),
+            (8, "/faq/'s structured data without MEDICINE_LINE", 'faq/index.html', faq7(ld=said7.replace(MEDICINE_LINE + ' ', ''))),
+            (8, "MEDICINE_LINE in another question's answer only", 'faq/index.html',
+             faq7(dd=said7.replace(MEDICINE_LINE + ' ', '')).replace('<dd>Paddle.</dd>', '<dd>Paddle. ' + MEDICINE_LINE + '</dd>')),
+            (8, 'always-on reminders said to cover medicine, in a list item', 'index.html',
+             home.replace('<li>Always-on reminders' + tag, '<li>Always-on reminders' + tag + ', for every medicine dose')),
+            (8, 'always-on reminders and medicine in the structured data', 'faq/index.html',
+             faq7(ld=said7.replace('always-on reminders (coming soon)', 'always-on reminders (coming soon) for feeds and meds'))),
+            (8, 'always-on reminders and medicine in a meta description', 'pricing/index.html',
+             pricing7 + '<meta name="description" content="Pro adds always-on reminders for medication.">'),
+            (8, 'always-on reminders and medicine in the pay page source', PAY_PAGE_SRC,
+             pay.replace('Always-on reminders <span class="soon">Coming soon</span>',
+                         'Always-on reminders <span class="soon">Coming soon</span>, doses included')),
+            (9, 'every Pro treat with a few free tastes', 'index.html', home.replace(tastes, 'Every Pro treat comes with a few free tastes.')),
+            (9, 'the old /pricing/ line: every Pro treat, try before you decide', 'pricing/index.html', pricing7 +
+             '<p>And every Pro treat comes with a few free tastes in the app, so you can try before you decide; free shares carry a mark.</p>'),
+            (9, 'Pro with free tastes and no treat named', 'index.html', home.replace(tastes, 'Pro comes with a few free tastes.')),
+            (9, 'every Pro treat, keepsakes named among them, with free tastes', 'index.html',
+             home.replace(tastes, 'Every Pro treat, from the keepsake studio to the doctor PDF, comes with a few free tastes.')),
+            (9, 'tastes of an extra not built yet', 'index.html', home.replace(tastes, 'You can taste insights (coming soon) free.')),
+            (9, 'all of Pro free to try before you decide', 'features/index.html', '<p>Try all of Pro free before you decide.</p>'),
+            (9, 'free tries of each Pro extra', 'features/index.html', '<p>Each Pro extra has a few free tries.</p>'),
+            (9, 'free tastes of every Pro extra in structured data', 'faq/index.html',
+             faq7() + '<script type="application/ld+json">{"text":"Every Pro extra comes with free tastes."}</script>'),
+            (9, 'free tastes of everything in Pro in a meta description', 'index.html',
+             home + '<meta name="description" content="Free tastes of everything in Pro.">'),
+            (9, 'every Pro treat with free tastes in the pay page source', PAY_PAGE_SRC,
+             pay.replace("  '</ul>',", "  '</ul>',\n  '<p>Every Pro treat comes with a few free tastes.</p>',"))]:
+        red(f'rule {n}: {name}', rule(n, path, text))
+    red('rule 8: /pricing/ left out of the deploy by .assetsignore', [m for r, m in judge(
+        ['.assetsignore', 'pricing/index.html'], {'.assetsignore': ignore + 'pricing\n', 'pricing/index.html': pricing7}.get)[0]
+        if r == 8 and m.startswith('pricing/index.html ')])
+    # Shipping one: it leaves UNBUILT, and the label still on it is red until it comes off; then green.
+    kept = UNBUILT
+    try:
+        UNBUILT = tuple(n for n in kept if n != 'Insights')
+        red('rule 7: Insights shipped, its "Coming soon" still on /pricing/', rule(7, 'pricing/index.html', pricing7))
+        red('rule 7: Insights shipped, its "(coming soon)" still in /faq/', rule(7, 'faq/index.html', faq7()))
+        green('rule 7: Insights shipped and its label taken off', rule(7, 'pricing/index.html', pricing7.replace('<li>Insights' + tag, '<li>Insights')))
+    finally:
+        UNBUILT = kept
+    for n, name, path, text in [
+            (7, "today's home list", 'index.html', home), (7, "today's /pricing/", 'pricing/index.html', pricing7),
+            (7, "today's /faq/, shown and structured", 'faq/index.html', faq7()),
+            (7, "today's how-it-works list", 'how-it-works/index.html', '<ul>' + items + '</ul>'),
+            (7, 'a whole item hidden, its label with it', 'how-it-works/index.html',
+             '<ul>' + items.replace('<li>Insights', '<li hidden>Insights') + '</ul>'),
+            (7, "today's pay page source, a comment naming two extras", PAY_PAGE_SRC, pay),
+            (7, "the app's one NOT_YET sentence, in its structured data", 'app/index.html', app_ld),
+            (7, "the app's own toasts saying \"coming soon\" of other things (PR6's)", 'app/index.html',
+             app_ld + "<script>toast('Reminders coming soon');</script>"),
+            (7, 'an article, which these rules do not read', 'articles/x/index.html', '<p>Insights help.</p>'),
+            (8, "today's /pricing/", 'pricing/index.html', pricing7), (8, "today's /faq/", 'faq/index.html', faq7()),
+            (8, "the FAQ's reminder answers, which name medicine and not always-on reminders", 'faq/index.html', faq7() +
+             '<dl><dt>Are reminders on by default?</dt><dd>No. A medicine dose is the only one on by default. Feed reminders '
+             'are off until you turn them on.</dd></dl>'),
+            (8, "today's pay page source", PAY_PAGE_SRC, pay),
+            (9, "today's home line", 'index.html', home), (9, "today's /pricing/ line", 'pricing/index.html', pricing7),
+            (9, '"Try Cubby, free"', 'g/index.html', '<a href="/">Try Cubby, free</a>'),
+            (9, 'the trial, which is rule 5\'s', 'features/index.html',
+             '<p>New subscribers can try every Pro extra free for 7 days.</p><p>Every Pro plan starts with a 7-day free trial.</p>'),
+            (9, "the app's taster toasts (PR6's)", 'app/index.html', app_ld + "<script>toast('Pro taster, 2 free tries left');</script>"),
+            (9, "today's pay page source", PAY_PAGE_SRC, pay)]:
+        green(f'rule {n}: {name}', rule(n, path, text))
+
     print('self-test: ' + ('FAIL\n  ' + '\n  '.join(fails) if fails else
                            'every staged false claim went red, and the true wording next to it passed'))
     return 1 if fails else 0
@@ -854,9 +1104,11 @@ def self_test():
 def main():
     if '--self-test' in sys.argv:
         return self_test()
-    if '--needs' in sys.argv:  # what mkt-contrast reads again in Chrome, by URL path
-        print(json.dumps({'question': PRO_QUESTION, 'pages': {'/' + f[:-len('index.html')]: [
-            [where, line] for where, line in NEEDS[f] if where in ('page', 'answer')] for f in NEEDS}}))
+    if '--needs' in sys.argv:  # what mkt-contrast reads again in Chrome, by URL path: rule 6's lines, then rule 8's
+        print(json.dumps({'question': PRO_QUESTION, 'lines': {'tax': TAX_LINE, 'medicine': MEDICINE_LINE}, 'unbuilt': list(UNBUILT),
+                          'pages': {'/' + f[:-len('index.html')]: [
+                              [where, line] for where, line in NEEDS.get(f, []) + MED_NEEDS.get(f, []) if where in ('page', 'answer')]
+                              for f in list(NEEDS) + [f for f in MED_NEEDS if f not in NEEDS]}}))
         return 0
     files = [f for f in subprocess.run(['git', 'ls-files'], capture_output=True, text=True, check=True).stdout.split('\n') if f]
     read = lambda f: open(f, encoding='utf-8', errors='ignore').read() if os.path.isfile(f) else None
@@ -867,7 +1119,9 @@ def main():
           f'trial and currency words hold on {len(BILLING_PAGES)} pages; '
           f'tax is said only in the founder\'s two lines in every sentence of {n["taxed"]} served files (each one outside '
           f'articles/, and each article that quotes the price), and TAX_LINE only whole in all {n["served"]}; the lines '
-          f'a page must show are in its markup (mkt-contrast reads them in Chrome)')
+          f'a page must show are in its markup (mkt-contrast reads them in Chrome); in {n["pro"]} files outside articles/ '
+          f'each of the {len(UNBUILT)} extras not built yet has its own "coming soon", MEDICINE_LINE is on /pricing/ and '
+          f'/faq/, and no promise of tastes covers all of Pro')
     return 1 if found else 0
 
 
