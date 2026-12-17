@@ -156,6 +156,8 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
       const userDoc = () => ({ exists: true, metadata: { hasPendingWrites: o.pending }, data: () => ({ householdId: o.cachePtr === undefined ? 'H1' : o.cachePtr }) });
       const cx = { console: { warn() {} }, Promise, accessLostShown: false, lostPremise: null, hhRef: ref, deletingAccount: !!o.deleting, premiseCover: false,
         auth: { currentUser: { uid: 'olive' } }, sameAccount: () => true, pointerSettled: () => ptr,
+        // T106's cross-tab deletion marker: no other tab of hers is deleting here (access-lost-emu R5c-R5g drive it).
+        deletingElsewhere: () => false, deletingHere: () => !!o.deleting, deferAccessCheck() { c.deferred = (c.deferred || 0) + 1; },
         bornHere: () => !!o.born, relistenWhenSettled() { c.relisten++; },
         showAccessLost() { c.now++; }, location: { reload() { c.reload++; } },
         window: { widgetWipe(r) { c.wipes.push(r); } }, showPremiseCover() { c.covers++; cx.premiseCover = true; },
@@ -303,6 +305,7 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
       const c = { order: [] }, env = { sheet: armAt === 'before' }, t0 = Date.now(), at = (k) => c.order.push(k + '@' + Math.round((Date.now() - t0) / 100) / 10);
       const cx = { RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null, relistenFor: null, relistenHold: false,
         deletingAccount: false, accessLostShown: false, hhRef: { id: 'H1' }, Date, setTimeout, clearTimeout, Promise, Error,
+        beatStart() {}, beatStop() {},   // T106's cross-tab deletion marker (access-lost-emu R5c-R5g drive it)
         sessionStorage: { getItem: () => null, setItem() {} }, localStorage: { removeItem() {} }, location: { reload() { at('reload'); } },
         document: page(env), console: { warn() {} }, pushTimer: null, pushNow: () => Promise.resolve(),
         window: { LL: {}, widgetWipe() {}, cubbyReleaseDevicePush: () => new Promise((r) => setTimeout(r, 2500)) },

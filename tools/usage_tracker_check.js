@@ -2009,17 +2009,17 @@ const ALL_MUTANTS = [
   { id: 'deleting-cleared-late', file: 'app/store-firebase.js', want: ['S21.late-silent'], sections: ['S21'],
     edits: [['if (!loginLeft || !auth.currentUser) window.__cubbyDeleting = false;', 'window.__cubbyDeleting = false;']] },
   { id: 'deleting-kept-signed-out', file: 'app/store-firebase.js', want: ['S21.again-flows'], sections: ['S21'],
-    edits: [["    if (!deletingAccount) window.__cubbyDeleting = false;\n    householdSeen('');\n", "    householdSeen('');\n"]] },
+    edits: [["    if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too\n    householdSeen('');\n", "    householdSeen('');\n"]] },
   /* S21 part c: the boot failsafe of a family she has signed out of does nothing. */
   { id: 'stale-failsafe-boots', file: 'app/store-firebase.js', want: ['S21.quick-out-door', 'S21.quick-out-back'], sections: ['S21'],
     edits: [['      if (booted || !gotApp || (!gotEvents && !force) || hhRef !== attached) return;', '      if (booted || !gotApp || (!gotEvents && !force)) return;']] },
   /* NEW-2: teardown forgets whose family record was seen (startSync's own reset alone would leave a window). */
   { id: 'seen-kept-signed-out', file: 'app/store-firebase.js', want: ['S21.signed-out-unseen'], sections: ['S21'],
-    edits: [["    if (!deletingAccount) window.__cubbyDeleting = false;\n    householdSeen('');\n", '    if (!deletingAccount) window.__cubbyDeleting = false;\n']] },
+    edits: [["    if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too\n    householdSeen('');\n", "    if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too\n"]] },
   /* P5V-2: the guard on that line. A deletion that finishes signs her out, so teardown runs then too, and the flag
      must stay up until the page reloads; cleared on every sign-out, her account would be tracked again. */
   { id: 'deleting-cleared-on-finish', file: 'app/store-firebase.js', want: ['S23.silent-after'], sections: ['S23'],
-    edits: [['    if (!deletingAccount) window.__cubbyDeleting = false;\n', '    window.__cubbyDeleting = false;\n']] },
+    edits: [["    if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too\n", '    window.__cubbyDeleting = false;\n']] },
   /* DELETE-TRUTH: the recent sign-in asked for only at the end (as before), how far it got not said, a stop
      part-way said as "nothing" (F2), and the old message that read every cancel as "Nothing was deleted". */
   { id: 'reauth-at-the-end', file: 'app/store-firebase.js', want: ['S22.door-kept', 'S22.code-kept'], sections: ['S22'],
