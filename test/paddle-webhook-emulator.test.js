@@ -10,9 +10,10 @@
  *   S  the emulator facts the store rests on: a masked GET, a precondition in a commit body, ALREADY_EXISTS, an
  *      identical rewrite keeping its updateTime, an atomic count. Each with its own red half.
  *   B  bind: the Worker's own checkout record decides the household, payer and customer; an unrecorded or
- *      malformed record binds nothing; a checkout whose owner is no longer an owner binds nothing (and one still in
- *      its trial is cancelled at once); a household deleted, recreated or emptied binds and is cancelled; the
- *      newer of Paddle's copy and the signed payload is stored; a repeat writes nothing.
+ *      malformed record binds nothing; a checkout whose owner is no longer an owner binds nothing (one still in its
+ *      trial is cancelled at once; a charged one stops renewing at the end of the period paid for, never refunded,
+ *      with one billingLog row and the payer's line on her users doc); a household deleted, recreated or emptied
+ *      binds and is cancelled; the newer of Paddle's copy and the signed payload is stored; a repeat writes nothing.
  *   C  trial eligibility over the record's keys, two trials for one household bound at once (forced inside the
  *      first's commit), and the fresh read before every cancel.
  *   D  later changes: order, a discount, two subscriptions of one household changing together, a household
@@ -220,14 +221,14 @@ const MUTANTS = [
   ['M42', 'a bind that lost a race tries again without reading billingSubs', 'pro-billing/billing-store.js', [["      if (s) return s.fields.txn === txn ? apply(ctx, subId, payload, s) : alarmOnly(ctx, 'rebind', subId, 'rebind');\n", '']], 'R', ['R3', 'R4']],
   ['M43', 'an apply written without the record\'s updateTime', 'pro-billing/billing-store.js', [['    const r = await save(ctx, subId, doc, { updateTime: cur.updateTime }, h, null, alarms);', '    const r = await save(ctx, subId, doc, undefined, h, null, alarms);']], 'R', ['R5']],
   ['M44', 'an adjustment written without the record\'s updateTime', 'pro-billing/billing-store.js', [['    const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, h, null, alarms);', '    const r = await save(ctx, subId, doc, undefined, h, null, alarms);']], 'R', ['R6']],
-  ['M45', 'a landed cancel written without the record\'s updateTime', 'pro-billing/billing-store.js', [['    const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, hh, null, alarms);', '    const r = await save(ctx, subId, doc, undefined, hh, null, alarms);']], 'R', ['R7']],
+  ['M45', 'a landed cancel written without the record\'s updateTime', 'pro-billing/billing-store.js', [['    const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, hh, await chargedRefusal(', '    const r = await save(ctx, subId, doc, undefined, hh, await chargedRefusal(']], 'R', ['R7']],
   ['M46', 'a failed try written without the record\'s updateTime', 'pro-billing/billing-store.js', [['const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, hold.h, null,', 'const r = await save(ctx, subId, doc, undefined, hold.h, null,']], 'R', ['R8']],
   ['M47', 'a failed try whose write lost a race not read again (the try not counted)', 'pro-billing/billing-store.js', [["    if (r.ok) return 'pending';\n", "    return 'pending';\n"]], 'R', ['R8']],
   ['M48', 'a Firestore error answered 200', 'pro-billing/billing-store.js', [["    out = { outcome: 'busy' };", "    out = { outcome: 'ignored' };"]], 'R', ['R9a', 'R9b']],
   ['M49', 'the owner check skipped when the household reads as unknown', 'pro-billing/billing-store.js', [["if ((state === 'live' || state === 'unknown') && !ownerOk(h.doc.members, rec.uid)) {", "if (state === 'live' && !ownerOk(h.doc.members, rec.uid)) {"]], 'B', ['B5d']],
   ['M50', 'a refused checkout still in its trial left running', 'pro-billing/billing-store.js', [["  const trialing = f.status === 'trialing';", '  const trialing = false;']], 'B', ['B5e']],
   ['M51', 'a refused checkout\'s record carrying the record\'s keys (a trial spent)', 'pro-billing/billing-store.js', [['      keys: [], trialOk: false,', '      keys: subKeys(rec.hid, rec.uid, rec.customerId), trialOk: false,']], 'B', ['B5e']],
-  ['M52', 'a refused checkout\'s record projected', 'pro-billing/billing-store.js', [["paidOnce: false, householdGone: true, refundEnded: false, refused: 'owner',", "paidOnce: false, householdGone: false, refundEnded: false, refused: 'owner',"]], 'B', ['B5e']],
+  ['M52', 'a refused checkout\'s record projected', 'pro-billing/billing-store.js', [["paidOnce: nextPaidOnce(false, f.status), householdGone: true, refundEnded: false, refused: 'owner',", "paidOnce: nextPaidOnce(false, f.status), householdGone: false, refundEnded: false, refused: 'owner',"]], 'B', ['B5e']],
   ['M53', 'a refused record bound once its payer is an owner again', 'pro-billing/billing-store.js', [["    if (rec.refused) return { outcome: 'refused_owner' };\n", '']], 'B', ['B5f']],
   ['M54', 'a read answering another subscription taken as this one', 'pro-billing/billing-store.js', [['  if (!r.ok || !r.data || r.data.id !== subId) return payload;', '  if (!r.ok || !r.data) return payload;']], 'B', ['B13']],
   ['M55', 'a full refund before its bind answered 200', 'pro-billing/billing-store.js', [['    if (!s) return unboundAdjustment(ctx, adj, act);', "    if (!s) return { outcome: 'ignored' };"]], 'E', ['E9']],
@@ -240,6 +241,22 @@ const MUTANTS = [
   ['M62', 'a pending cancel inside the pause counted as a try', 'pro-billing/billing-store.js', [["    if (got.paused) return 'pending';   // nothing was sent: not a try\n", '']], 'F', ['F6']],
   ['M63', 'any full refund before a bind answered 503, a stranger\'s too', 'pro-billing/billing-store.js', [["  return rec && !rec.refused && !rec.boundSub ? { outcome: 'unbound_refund' } : { outcome: 'ignored' };", "  return { outcome: 'unbound_refund' };"]], 'E', ['E8']],
   ['M64', 'the cancel sent without its JSON content-type', 'pro-billing/paddle-api.js', [["body ? { 'content-type': 'application/json' } : {}", '{}']], 'C,E', ['C4', 'E1']],
+  /* Review round 2 (17 Dec): the guards it found with no red row. */
+  ['M65', 'a refused trial whose cancel did not land answered 200', 'pro-billing/billing-store.js', [["  return open ? finishCancel(ctx, subId, 'refused_owner') : { outcome: 'refused_owner' };", "  if (open) await finishCancel(ctx, subId, 'refused_owner');\n  return { outcome: 'refused_owner' };"]], 'B', ['B5g']],
+  ['M66', 'the read before a cancel answering another subscription taken as this one', 'pro-billing/billing-store.js', [['    if (!got.ok || !got.data || got.data.id !== subId) return recordTry(', '    if (!got.ok || !got.data) return recordTry(']], 'C', ['C5b']],
+  ['M67', 'a cancel answered with another subscription taken as landed', 'pro-billing/billing-store.js', [['      if (!c.ok || !c.data || c.data.id !== subId) return recordTry(', '      if (!c.ok || !c.data) return recordTry(']], 'C', ['C5c']],
+  ['M68', 'a full refund before any record of a refused checkout answered 503', 'pro-billing/billing-store.js', [['  return rec && !rec.refused && !rec.boundSub ?', '  return rec && !rec.boundSub ?']], 'E', ['E9b']],
+  ['M69', 'a refund\'s cancel due again while a cancel is still scheduled', 'pro-billing/billing-store.js', [["    if (doc.refundEnded === true && doc.status !== 'canceled' && !(sc && sc.action === 'cancel') && !doc.cancelIntent)", "    if (doc.refundEnded === true && doc.status !== 'canceled' && !doc.cancelIntent)"]], 'E', ['E10b']],
+  /* F-1 (founder, 17 Dec): a refused checkout that was charged stops renewing at the end of the period paid for. */
+  ['M70', 'a refused charged checkout cancelled at once, not at the period end', 'pro-billing/billing-store.js', [['      const c = await ctx.paddle.cancelSub(subId, d.cancel.when);', "      const c = await ctx.paddle.cancelSub(subId, stored.refused ? 'immediately' : d.cancel.when);"]], 'B', ['B5a', 'B5b', 'B5h']],
+  ['M71', 'a refused charged checkout refunded too', 'pro-billing/billing-store.js', [["      latest = c.data; how = 'cancelled';", "      latest = c.data; how = 'cancelled';\n      if (stored.refused) await fetch('https://sandbox-api.paddle.com/adjustments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'refund', subscription_id: subId }) });"]], 'B', ['B5a', 'B5b', 'B5h']],
+  ['M72', 'a refused charged checkout left renewing (cancelled only while trialing, as before F-1)', 'pro-billing/billing-store.js', [["      household: state === 'refused' ? 'gone' : state,", "      household: state === 'refused' ? 'unknown' : state,"]], 'B', ['B5a', 'B5b', 'B5h']],
+  ['M73', 'the owner_lost alarm instead of the log row', 'pro-billing/billing-store.js', [["(charged ? [] : [['owner_lost', txn]])", "[['owner_lost', txn]]"],
+    ["  const writes = [{ update: { name: nameOf(ctx, 'billingLog/owner_lost_charged_' + subId),\n    fields: encFields({ kind: 'owner_lost_charged', id: subId, effectiveAt: endsAt, at: now }) } }];", '  const writes = [];']], 'B', ['B5a', 'B5b']],
+  ['M74', 'the payer\'s line left off her users doc', 'pro-billing/billing-store.js', [['  if (user) writes.push({', '  if (false) writes.push({']], 'B', ['B5a', 'B5b', 'B5h']],
+  ['M75', 'a refused checkout\'s cancel not due again once undone', 'pro-billing/billing-store.js', [["    if (doc.refused && doc.status !== 'canceled' && !(sc && sc.action === 'cancel') && !doc.cancelIntent)", '    if (false)']], 'B', ['B5i']],
+  ['M76', 'a refused checkout\'s cancel due again while one is still scheduled', 'pro-billing/billing-store.js', [["    if (doc.refused && doc.status !== 'canceled' && !(sc && sc.action === 'cancel') && !doc.cancelIntent)", "    if (doc.refused && doc.status !== 'canceled' && !doc.cancelIntent)"]], 'B', ['B5i']],
+  ['M77', 'a users doc made for a payer who has none', 'pro-billing/billing-store.js', [['  if (user) writes.push({', '  if (true) writes.push({'], ["updateMask: { fieldPaths: ['billingNotice'] }, currentDocument: { exists: true } });", "updateMask: { fieldPaths: ['billingNotice'] } });"]], 'B', ['B5d']],
 ];
 
 const STARTED = Date.now();
@@ -487,37 +504,63 @@ const STARTED = Date.now();
         && /^[0-9a-f]{64}$/.test(F(s4).fingerprint) && JSON.stringify(F(s4)).includes(b4.customer), s4 && F(s4).fingerprint);
       ok('B4b companion: the same matcher finds it planted in a copy', !!s4 && names(Object.assign({}, F(s4), { fingerprint: '["active","' + other + '"]' })));
 
+      /* A checkout finished after its payer stopped being an owner binds nothing. Charged (paid, no trial): the plan
+         stops renewing at the end of the period paid for, a cancel scheduled at Paddle for next_billed_at and no
+         refund of any kind; its billingSubs record is never projected and spends no trial; one billingLog row for the
+         founder and no owner_lost alarm; the payer's line on her own users doc; the household untouched. */
+      const projOf = (id, d) => ({ id, status: d.status, discountOk: d.discountOk, priceOk: d.priceOk, householdGone: d.householdGone, refundEnded: d.refundEnded, trialOk: d.trialOk,
+        paidOnce: d.paidOnce, until: d.until, version: d.version, plan: d.plan, payerUid: d.payerUid, ending: d.ending });
+      const CANCEL_AT_END = ['GET /subscriptions/{id} 200', 'POST /subscriptions/{id}/cancel 200'];
+      const lineOk = (n) => !!n && n.kind === 'owner_lost_charged' && typeof n.line === 'string' && n.line.includes('{date}') && /\byou\b/i.test(n.line) && /^[A-Z]/.test(n.line)
+        && !/[–—]/.test(n.line) && Number.isFinite(n.at);
+      async function chargedRows(row, b, payer, o) {
+        const s = await sub(b.id), co = await getDoc('billingCheckouts/' + b.txn), lg = await getDoc('billingLog/owner_lost_charged_' + b.id);
+        const at = fake.get(b.id), sc = at && at.scheduled_change, endsAt = Date.parse(o.nextBilled), al1 = await alarm('owner_lost'), hh = await hhDoc(o.hh);
+        ok(row + ' 200, the checkout refused (owner) with no pendingAt and no boundSub, no owner_lost alarm, the household document and updateTime unchanged', o.r.status === 200
+          && F(co).refused === 'owner' && !('pendingAt' in F(co)) && !('boundSub' in F(co)) && al1.count === o.al0.count && UT(hh) === UT(o.h0)
+          && JSON.stringify(hh && hh.raw.fields) === JSON.stringify(o.h0 && o.h0.raw.fields), { status: o.r.status, co: F(co), al0: o.al0, al1 });
+        ok(row + ' its plan stops renewing at the end of the period paid for: Paddle asked ' + o.paddle.length + ' calls, the last a POST cancel, nothing else (no refund, no adjustment); scheduled_change cancel at next_billed_at, still active',
+          JSON.stringify(o.r.paddle) === JSON.stringify(o.paddle) && !o.r.paddle.some((x) => /adjust|refund|credit/.test(x)) && !!at && at.status === 'active'
+          && !!sc && sc.action === 'cancel' && sc.effective_at === o.nextBilled, { paddle: o.r.paddle, status: at && at.status, sc, nextBilled: o.nextBilled });
+        ok(row + ' its record: refused, never projected, no trial spent, no portal customer, canceled for owner_lost, ending at the period end, no intent left', !!s && F(s).refused === 'owner'
+          && Array.isArray(F(s).keys) && F(s).keys.length === 0 && F(s).trialOk === false && F(s).portalCustomer === null && F(s).householdGone === true && F(s).status === 'active'
+          && F(s).ending === true && F(s).until === endsAt && !('cancelIntent' in F(s)) && !!F(s).canceled && F(s).canceled.reason === 'owner_lost'
+          && core.project([projOf(b.id, F(s))], null, Date.now(), core.POLICY).pro === null, s && F(s));
+        ok(row + ' one billingLog row for the founder: kind owner_lost_charged, the subscription id, effectiveAt the period end, when, and nothing else', !!lg && F(lg).kind === 'owner_lost_charged'
+          && F(lg).id === b.id && F(lg).effectiveAt === endsAt && Number.isFinite(F(lg).at) && Object.keys(F(lg)).sort().join() === 'at,effectiveAt,id,kind', lg && F(lg));
+        const u = await getDoc('users/' + payer);
+        if (o.users) ok(row + ' the payer\'s own users doc carries the line (billingNotice: the line, endsAt the period end), her other fields kept', !!u && lineOk(F(u).billingNotice)
+          && F(u).billingNotice.endsAt === endsAt && F(u).householdId === o.users, u && F(u));
+        else ok(row + ' the payer has no users doc: none is created, and the log row is written all the same (the same matcher finds B5a\'s line)', !u && !!lg, { u: u && F(u), lg: !!lg });
+      }
       const o5 = uid(), care5 = uid(), co5 = uid(), gone5 = uid();
       const H5 = await household({ [o5]: 'owner', [care5]: 'caregiver', [co5]: 'owner' });
       const refused5 = {};
-      for (const [row, who, what] of [['B5a', gone5, 'no longer in members'], ['B5b', care5, 'now a caregiver']]) {
-        const before = await hhDoc(H5), al0 = await alarm('owner_lost');
-        const b = refused5[row] = await bindNew(row, H5, who, { status: 'active' });
-        const after = await hhDoc(H5), al1 = await alarm('owner_lost'), co = await getDoc('billingCheckouts/' + b.txn);
-        ok(row + ' the record\'s uid is ' + what + ' (paid, no trial): 200, no billingSubs, household document and updateTime unchanged', b.r.status === 200 && !(await sub(b.id))
-          && UT(after) === UT(before) && JSON.stringify(after.raw.fields) === JSON.stringify(before.raw.fields), { status: b.r.status });
-        ok(row + ' the checkout is refused (owner), its pendingAt gone, alarm owner_lost, Paddle not asked', F(co).refused === 'owner' && !('pendingAt' in F(co)) && !('boundSub' in F(co))
-          && al1.count === al0.count + 1 && al1.lastId === b.txn && b.r.paddle.length === 0, { co: F(co), al0, al1, paddle: b.r.paddle });
+      for (const [row, who, what, home] of [['B5a', gone5, 'no longer in members', 'elsewhere' + RUN], ['B5b', care5, 'now a caregiver', H5.hid]]) {
+        await putRaw('users/' + who, { householdId: S(home) });
+        const h0 = await hhDoc(H5), al0 = await alarm('owner_lost');
+        const b = refused5[row] = await bindNew(row, H5, who, { status: 'active', trial: false, kind: 'bindCancel' });
+        console.log('  (' + row + ': the record\'s uid is ' + what + ', paid, no trial)');
+        await chargedRows(row, b, who, { r: b.r, hh: H5, h0, al0, paddle: CANCEL_AT_END, nextBilled: b.data.next_billed_at, users: home });
       }
       const b5c = await bindNew('B5c', H5, co5, { status: 'active', trial: false, kind: 'bind' });
       const s5c = await sub(b5c.id);
       ok('B5c companion: a co-owner who is not ownerId binds', b5c.r.status === 200 && !!s5c && F(s5c).payerUid === co5, { status: b5c.r.status });
 
       /* A household flagged for deletion whose members field holds a shape the app never writes (null): nobody can
-         be found an owner there, so its former owner's checkout is refused like any other. */
+         be found an owner there, so its former owner's checkout is refused like any other. Her account is gone: no
+         users doc, and none is made. */
       const o5d = uid();
       const H5d = await household(null, { deleteAfter: true });
       const hd0 = await hhDoc(H5d), ald0 = await alarm('owner_lost');
-      const b5d = await bindNew('B5d', H5d, o5d, { status: 'active' });
-      const cod = await getDoc('billingCheckouts/' + b5d.txn), ald1 = await alarm('owner_lost');
-      ok('B5d flagged for deletion with members null, its former owner\'s checkout: 200 refused_owner, alarm owner_lost, the record refused, no billingSubs, household unchanged, Paddle not asked',
-        b5d.r.status === 200 && b5d.r.logs.some((l) => / refused_owner sub_/.test(l)) && ald1.count === ald0.count + 1 && F(cod).refused === 'owner' && !(await sub(b5d.id))
-        && UT(await hhDoc(H5d)) === UT(hd0) && b5d.r.paddle.length === 0, { status: b5d.r.status, logs: b5d.r.logs, ald0, ald1, co: F(cod), paddle: b5d.r.paddle });
+      const b5d = await bindNew('B5d', H5d, o5d, { status: 'active', trial: false });
+      await chargedRows('B5d', b5d, o5d, { r: b5d.r, hh: H5d, h0: hd0, al0: ald0, paddle: CANCEL_AT_END, nextBilled: b5d.data.next_billed_at, users: null });
 
       /* Still in its trial, nothing charged: cancelled at once through a record that is never projected and spends
-         no trial, so the household's own owner can still start one. */
+         no trial, so the household's own owner can still start one. No log row and no line: nothing was charged. */
       const o5e = uid(), care5e = uid();
       const H5e = await household({ [o5e]: 'owner', [care5e]: 'caregiver' });
+      await putRaw('users/' + care5e, { householdId: S(H5e.hid) });
       const he0 = await hhDoc(H5e), ale0 = await alarm('owner_lost');
       const b5e = await bindNew('B5e', H5e, care5e, { status: 'trialing', kind: 'bindCancel' });
       const se = await sub(b5e.id), coe = await getDoc('billingCheckouts/' + b5e.txn), ale1 = await alarm('owner_lost'), he1 = await hhDoc(H5e);
@@ -525,22 +568,73 @@ const STARTED = Date.now();
         b5e.r.status === 200 && F(coe).refused === 'owner' && !('pendingAt' in F(coe)) && !('boundSub' in F(coe)) && ale1.count === ale0.count + 1 && ale1.lastId === b5e.txn
         && UT(he1) === UT(he0) && JSON.stringify(he1.raw.fields) === JSON.stringify(he0.raw.fields), { status: b5e.r.status, co: F(coe), ale0, ale1 });
       ok('B5e and cancelled at once: a fresh GET then POST cancel, canceled at Paddle, its record canceled (ineligible trial) with no intent left',
-        JSON.stringify(b5e.r.paddle) === JSON.stringify(['GET /subscriptions/{id} 200', 'POST /subscriptions/{id}/cancel 200']) && fake.get(b5e.id).status === 'canceled'
+        JSON.stringify(b5e.r.paddle) === JSON.stringify(CANCEL_AT_END) && fake.get(b5e.id).status === 'canceled'
         && !!se && F(se).status === 'canceled' && !('cancelIntent' in F(se)) && !!F(se).canceled && F(se).canceled.reason === 'ineligible_trial', { paddle: b5e.r.paddle, s: se && F(se) });
-      const projOf = (id, d) => ({ id, status: d.status, discountOk: d.discountOk, priceOk: d.priceOk, householdGone: d.householdGone, refundEnded: d.refundEnded, trialOk: d.trialOk,
-        paidOnce: d.paidOnce, until: d.until, version: d.version, plan: d.plan, payerUid: d.payerUid, ending: d.ending });
       ok('B5e its record spends no trial and is never projected: refused owner, no keys, trialOk false, no portal customer, and project() over it alone gives no pro',
         !!se && F(se).refused === 'owner' && Array.isArray(F(se).keys) && F(se).keys.length === 0 && F(se).trialOk === false && F(se).portalCustomer === null
         && core.project([projOf(b5e.id, F(se))], null, Date.now(), core.POLICY).pro === null, se && F(se));
+      const ue = await getDoc('users/' + care5e);
+      ok('B5e nothing was charged (its record canceled at once), so no billingLog row and no line on her users doc (the matchers that find B5a\'s)', !!se && F(se).status === 'canceled'
+        && !(await getDoc('billingLog/owner_lost_charged_' + b5e.id)) && !!ue && !('billingNotice' in F(ue)) && F(ue).householdId === H5e.hid, ue && F(ue));
       const b5e2 = await bindNew('B5e', H5e, o5e, { status: 'trialing', kind: 'bind' });
       const se2 = await sub(b5e2.id), pe2 = await proOf(H5e);
       ok('B5e the household\'s owner then starts her own trial: trialOk, and the household\'s pro is hers, active', b5e2.r.status === 200 && !!se2 && F(se2).trialOk === true
         && !!pe2 && pe2.subId === b5e2.id && pe2.active === true && pe2.payer === o5e, { status: b5e2.r.status, s: se2 && F(se2), pe2 });
 
+      /* Her payer an owner again, a refused checkout stays refused: its subscription delivered again is a repeat of
+         a record that is never projected, and another subscription under the same checkout binds nothing. */
       const careNow = await fsReq('PATCH', '/households/' + H5.hid + '?updateMask.fieldPaths=members.' + care5, { fields: { members: M({ [care5]: 'owner' }) } });
+      const hf0 = await hhDoc(H5), sf0 = await sub(refused5.B5b.id);
       const r5f = await deliver('B5f', 'subscription.created', refused5.B5b.data);
-      ok('B5f a refused checkout delivered again after its payer is an owner once more stays refused: 200, no billingSubs, Paddle not asked', careNow.status === 200 && r5f.status === 200
-        && !(await sub(refused5.B5b.id)) && F(await getDoc('billingCheckouts/' + refused5.B5b.txn)).refused === 'owner' && r5f.paddle.length === 0, { status: r5f.status, paddle: r5f.paddle });
+      const sf1 = await sub(refused5.B5b.id);
+      ok('B5f a refused checkout\'s subscription delivered again after its payer is an owner once more: 200, Paddle not asked, its record unchanged and still refused, the household untouched',
+        careNow.status === 200 && r5f.status === 200 && r5f.paddle.length === 0 && !!sf1 && F(sf1).refused === 'owner' && UT(sf1) === UT(sf0) && UT(await hhDoc(H5)) === UT(hf0)
+        && F(await getDoc('billingCheckouts/' + refused5.B5b.txn)).refused === 'owner', { status: r5f.status, paddle: r5f.paddle });
+      const x5f = fake.put(fake.sub({ status: 'active', customer: refused5.B5b.customer, price: PRICE.monthly.noTrial, txn: refused5.B5b.txn, hid: H5.hid }));
+      const r5f2 = await deliver('B5f', 'subscription.created', fake.created(x5f.id));
+      ok('B5f another subscription created under that refused checkout: 200, no billingSubs for it, Paddle not asked, the household untouched', r5f2.status === 200
+        && !(await sub(x5f.id)) && r5f2.paddle.length === 0 && UT(await hhDoc(H5)) === UT(hf0), { status: r5f2.status, paddle: r5f2.paddle });
+
+      /* Its period-end cancel undone at Paddle: another update while it is still scheduled sends nothing; once it is
+         undone the record's own cancel is due again, and scheduled again. */
+      const i5 = refused5.B5b.id;
+      fake.change(i5, {});
+      const r5i = await deliver('B5i', 'subscription.updated', fake.get(i5), { kind: 'apply' });
+      ok('B5i another update while its period-end cancel is scheduled: 200, one GET, nothing sent, no intent', r5i.status === 200 && JSON.stringify(r5i.paddle) === '["GET /subscriptions/{id} 200"]'
+        && !('cancelIntent' in F(await sub(i5))), { status: r5i.status, paddle: r5i.paddle });
+      fake.change(i5, { scheduled_change: null });
+      const r5i2 = await deliver('B5i', 'subscription.updated', fake.get(i5));
+      const si = await sub(i5), sci = fake.get(i5).scheduled_change;
+      ok('B5i the schedule undone at Paddle, its update arrives: the cancel is scheduled again for the period end, no intent left, still refused, 200', r5i2.status === 200
+        && JSON.stringify(r5i2.paddle) === JSON.stringify(['GET /subscriptions/{id} 200'].concat(CANCEL_AT_END)) && !!sci && sci.action === 'cancel'
+        && sci.effective_at === fake.get(i5).next_billed_at && fake.get(i5).status === 'active' && !!si && F(si).refused === 'owner' && !('cancelIntent' in F(si)), { status: r5i2.status, paddle: r5i2.paddle, sci });
+
+      /* A refused trial whose immediate cancel does not land: kept and answered 503, so Paddle delivers it again. */
+      const o5g = uid(), care5g = uid();
+      const H5g = await household({ [o5g]: 'owner', [care5g]: 'caregiver' });
+      const b5g = await bindNew('B5g', H5g, care5g, { status: 'trialing', before: () => { fake.failNext('POST', /\/cancel$/, { status: 500 }); } });
+      const sg = await sub(b5g.id), cog = await getDoc('billingCheckouts/' + b5g.txn);
+      ok('B5g a caregiver\'s trialing checkout whose cancel answers 500: 503, the record refused, its intent kept with tries 1, still trialing at Paddle', b5g.r.status === 503
+        && F(cog).refused === 'owner' && !!sg && !!F(sg).cancelIntent && F(sg).cancelIntent.tries === 1 && F(sg).cancelIntent.reason === 'ineligible_trial'
+        && fake.get(b5g.id).status === 'trialing', { status: b5g.r.status, s: sg && F(sg), paddle: b5g.r.paddle });
+      await moveBack(b5g.id, 120000);
+      const r5g = await deliver('B5g', 'subscription.created', b5g.data);
+      const sg2 = await sub(b5g.id);
+      ok('B5g redelivered after the minute: cancelled at once, canceled stored, no intent left, 200', r5g.status === 200 && fake.get(b5g.id).status === 'canceled'
+        && !!sg2 && F(sg2).status === 'canceled' && !('cancelIntent' in F(sg2)), { status: r5g.status, paddle: r5g.paddle });
+
+      /* A refused trial that converts (charged) before its immediate cancel lands: never cleared, its plan stops
+         renewing at the end of the period paid for, as any charged refusal. */
+      const o5h = uid(), care5h = uid();
+      const H5h = await household({ [o5h]: 'owner', [care5h]: 'caregiver' });
+      await putRaw('users/' + care5h, { householdId: S(H5h.hid) });
+      const b5h = await bindNew('B5h', H5h, care5h, { status: 'trialing', before: () => { fake.failNext('POST', /\/cancel$/, { status: 500 }); } });
+      const hh0 = await hhDoc(H5h), alh0 = await alarm('owner_lost');
+      fake.change(b5h.id, { status: 'active', first_billed_at: fake.stamp() });
+      await moveBack(b5h.id, 120000);
+      const r5h = await deliver('B5h', 'subscription.updated', fake.get(b5h.id));
+      ok('B5h a refused trial whose cancel answered 500, then converted at Paddle: 503 first, then its update arrives after the minute', b5h.r.status === 503 && r5h.status === 200, { first: b5h.r.status, then: r5h.status });
+      await chargedRows('B5h', b5h, care5h, { r: r5h, hh: H5h, h0: hh0, al0: alh0, paddle: ['GET /subscriptions/{id} 200'].concat(CANCEL_AT_END), nextBilled: fake.get(b5h.id).next_billed_at, users: H5h.hid });
 
       const o6 = uid();
       const H6 = await household({ [o6]: 'owner' });
@@ -603,8 +697,10 @@ const STARTED = Date.now();
         let after0 = null;
         const b = await bindNew(row, H12, o, { status: 'active', trial: false, kind: 'bindCancel', before: async () => { await setup(H12, o); after0 = await hhDoc(H12); } });
         const s = await sub(b.id), co = await getDoc('billingCheckouts/' + b.txn), now12 = await hhDoc(H12), sc = fake.get(b.id).scheduled_change;
-        const household12 = row === 'B12a' ? !now12 : row === 'B12b' ? !!now12 && !('pro' in F(now12)) && UT(now12) === UT(after0) : !!now12;
-        ok(row + ' a bind into a household ' + what + ': 200, bound, no household created or written, the deletion cancel sent for the period end', b.r.status === 200 && !!s
+        const household12 = row === 'B12a' ? !now12 : row === 'B12b' ? !!now12 && !('pro' in F(now12)) && UT(now12) === UT(after0)
+          : !!now12 && 'pro' in F(now12) && UT(now12) !== UT(after0) && withoutPro(now12.raw.fields) === withoutPro(after0.raw.fields);
+        const said12 = row === 'B12a' ? 'no household created' : row === 'B12b' ? 'the new household not written' : 'its pro written under the household\'s updateTime, no other field touched';
+        ok(row + ' a bind into a household ' + what + ': 200, bound, ' + said12 + ', the deletion cancel sent for the period end', b.r.status === 200 && !!s
           && F(co).boundSub === b.id && F(s).householdGone === (row !== 'B12c') && household12 && !!F(s).canceled && F(s).canceled.reason === 'deletion' && !('cancelIntent' in F(s))
           && !!sc && sc.action === 'cancel' && JSON.stringify(posts(b.r)) === '["POST /subscriptions/{id}/cancel 200"]', { status: b.r.status, s: s && F(s), sc, paddle: b.r.paddle, household: now12 && F(now12) });
       }
@@ -675,6 +771,21 @@ const STARTED = Date.now();
       const s5 = await sub(c5.id);
       ok('C5 the fresh GET before a cancel finds the trial already active: no POST, intent cleared, stored active', c5.r.status === 200 && posts(c5.r).length === 0
         && c5.r.paddle.length === 2 && !('cancelIntent' in F(s5)) && F(s5).status === 'active' && fake.get(c5.id).status === 'active', { status: c5.r.status, paddle: c5.r.paddle, s: F(s5) });
+
+      /* The read before a cancel, or the cancel's own answer, naming another subscription (a canceled one) is no
+         answer at all: the try is counted, the intent kept, 503, and nothing of the other copy is stored. */
+      const decoy5 = fake.put(fake.sub({ status: 'canceled' }));
+      for (const [row, what, arm, want] of [
+        ['C5b', 'the read before the cancel', () => { hooks.beforeCommit = async () => { fake.failNext('GET', /^\/subscriptions\/sub_/, { data: fake.change(decoy5.id, {}) }); }; }, ['GET /subscriptions/{id} 200', 'GET /subscriptions/{id} 200']],
+        ['C5c', 'the cancel\'s answer', () => { fake.failNext('POST', /\/cancel$/, { data: fake.change(decoy5.id, {}) }); }, ['GET /subscriptions/{id} 200', 'GET /subscriptions/{id} 200', 'POST /subscriptions/{id}/cancel 200']]]) {
+        const o = uid();
+        const Hx = await household({ [o]: 'owner' });
+        const cx = await bindNew(row, Hx, o, { status: 'trialing', trial: false, price: PRICE.monthly.noTrial, before: arm });
+        const sx = await sub(cx.id);
+        ok(row + ' ' + what + ' answering another (canceled) subscription: 503, the try counted (tries 1), the intent kept, stored trialing, still trialing at Paddle', cx.r.status === 503
+          && JSON.stringify(cx.r.paddle) === JSON.stringify(want) && !!sx && !!F(sx).cancelIntent && F(sx).cancelIntent.tries === 1 && F(sx).status === 'trialing'
+          && !F(sx).canceled && fake.get(cx.id).status === 'trialing', { status: cx.r.status, paddle: cx.r.paddle, s: sx && F(sx) });
+      }
 
       /* A call is off the plan when it is not one of the two, or the permission table has no row for it. */
       const onPlan = (c) => (c.method === 'GET' && /^\/subscriptions\/sub_[a-z\d]{26}$/.test(c.path)) || (c.method === 'POST' && /^\/subscriptions\/sub_[a-z\d]{26}\/cancel$/.test(c.path));
@@ -936,6 +1047,18 @@ const STARTED = Date.now();
       const s9d = await sub(s9.id);
       ok('E9 once bound, the same refund delivered again ends Pro and cancels: 200', r9b.status === 200 && r9c.status === 200 && !!s9d && F(s9d).refundEnded === true
         && P(await proOf(H9)).active === false && fake.get(s9.id).status === 'canceled', { b: r9b.status, c: r9c.status, s: s9d && F(s9d) });
+      /* The same, of a checkout this Worker refused (its payer no longer an owner) and holding no subscription
+         record: not this Worker's to wait for, so it is answered 200 and never delivered again. */
+      const o9b = uid(), care9b = uid();
+      const H9b = await household({ [o9b]: 'owner', [care9b]: 'caregiver' });
+      const c9b = fake.id('ctm');
+      const t9b = await checkout(H9b, care9b, { trial: false, customer: c9b, price: PRICE.monthly.noTrial, raw: { refused: S('owner') } });
+      const s9b = fake.put(fake.sub({ status: 'canceled', customer: c9b, price: PRICE.monthly.noTrial, txn: t9b }));
+      const co9b = await getDoc('billingCheckouts/' + t9b), hh9b = await hhDoc(H9b);
+      const r9e = await deliver('E9b', 'adjustment.created', fake.adjustment({ sub: s9b.id, txn: t9b }));
+      ok('E9b an approved full refund before any subscription record, of a checkout refused for its owner: 200, nothing written, Paddle not asked', r9e.status === 200
+        && !(await sub(s9b.id)) && UT(await getDoc('billingCheckouts/' + t9b)) === UT(co9b) && F(co9b).refused === 'owner' && UT(await hhDoc(H9b)) === UT(hh9b) && r9e.paddle.length === 0,
+        { status: r9e.status, paddle: r9e.paddle });
 
       /* A refund while a cancel is scheduled for the period's end leaves that schedule alone; undone, the refund's
          own cancel is due again. */
@@ -946,6 +1069,10 @@ const STARTED = Date.now();
       const s10a = await sub(e10.id);
       ok('E10 a full refund while a cancel is scheduled for the period end: 200, Pro off, no POST, the intent cleared', r10a.status === 200 && F(s10a).refundEnded === true
         && P(await proOf(e10.H)).active === false && posts(r10a).length === 0 && !('cancelIntent' in F(s10a)), { status: r10a.status, paddle: r10a.paddle, s: F(s10a) });
+      fake.change(e10.id, {});
+      const r10m = await deliver('E10b', 'subscription.updated', fake.get(e10.id), { kind: 'apply' });
+      ok('E10b another update while that cancel is still scheduled: 200, one GET (its own read), nothing sent, no intent', r10m.status === 200
+        && JSON.stringify(r10m.paddle) === '["GET /subscriptions/{id} 200"]' && !('cancelIntent' in F(await sub(e10.id))), { status: r10m.status, paddle: r10m.paddle });
       fake.change(e10.id, { scheduled_change: null });
       const r10b = await deliver('E10', 'subscription.updated', fake.get(e10.id));
       const s10b = await sub(e10.id);
@@ -1006,8 +1133,12 @@ const STARTED = Date.now();
       const d4 = await sub(s4.id);
       ok('F4 a create during the pause binds from the payload, through the record (Paddle not asked)', r4.status === 200 && !!d4 && F(d4).version === core.versionOf(s4.updated_at)
         && JSON.stringify(F(d4).keys) === JSON.stringify(['h:' + H4.hid, 'u:' + o, 'c:' + cF]) && r4.paddle.length === 0, { status: r4.status, paddle: r4.paddle });
+      const p4b = await proOf(H4);
       const r4b = await deliver('F4', 'subscription.created', fake.created(s4b.id));
-      ok('F4 and through the owner check: a caregiver\'s checkout during the pause binds nothing', r4b.status === 200 && !(await sub(s4b.id)) && F(await getDoc('billingCheckouts/' + t4b)).refused === 'owner', { status: r4b.status });
+      const d4b = await sub(s4b.id);
+      ok('F4 and through the owner check: a caregiver\'s paid checkout during the pause binds nothing, its record refused and its cancel kept for after the pause (503, not a try), Paddle not asked',
+        r4b.status === 503 && !!d4b && F(d4b).refused === 'owner' && !!F(d4b).cancelIntent && F(d4b).cancelIntent.tries === 0 && F(await getDoc('billingCheckouts/' + t4b)).refused === 'owner'
+        && r4b.paddle.length === 0 && JSON.stringify(await proOf(H4)) === JSON.stringify(p4b) && !!p4b && p4b.subId === s4.id, { status: r4b.status, paddle: r4b.paddle, s: d4b && F(d4b) });
       const r6 = await deliver('F6', 'adjustment.created', adj6);
       const s6 = await sub(f6.id);
       ok('F6 a pending cancel inside the pause: 503, Paddle not asked, and not counted as a try (tries 1, the record unchanged)', r6a.status === 503 && r6.status === 503
@@ -1176,7 +1307,7 @@ const STARTED = Date.now();
       const finds = (texts) => { const out = []; for (const [where, t] of texts) for (const z of fake.sentinels) if (String(t).includes(z)) out.push(where); return out; };
       const corpus = async () => {
         const docs = [];
-        for (const c of ['billingSubs', 'billingCheckouts', 'billingAlarms', 'households']) for (const d of await listAll(c)) docs.push([c + '/' + d.name.split('/').pop(), JSON.stringify(d.fields || {})]);
+        for (const c of ['billingSubs', 'billingCheckouts', 'billingAlarms', 'billingLog', 'users', 'households']) for (const d of await listAll(c)) docs.push([c + '/' + d.name.split('/').pop(), JSON.stringify(d.fields || {})]);
         return docs.concat(w.logs.map((l, i) => ['log ' + i, l]), all.map((a) => ['answer ' + a.row, a.text]), writeBodies.map((b, i) => ['commit ' + i, b]));
       };
       const c0 = await corpus();

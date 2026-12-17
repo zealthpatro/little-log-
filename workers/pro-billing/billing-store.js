@@ -18,9 +18,12 @@
  *   read the same household always conflict. A household is never created: no household write without that read.
  * - A conflict (FAILED_PRECONDITION, ABORTED, NOT_FOUND, ALREADY_EXISTS) is read again and decided again, 4 tries;
  *   a Firestore error throws StoreError, and it or a fifth conflict answers 503 so Paddle delivers it again.
- * - A checkout whose payer is no longer an owner binds nothing. While its subscription is still in its trial
- *   (nothing charged) it is cancelled at once, through a billingSubs record that is never projected
- *   (householdGone) and spends no trial (no keys); no act ever reads or writes the household for it.
+ * - A checkout whose payer is no longer an owner binds nothing. Its subscription is cancelled through a billingSubs
+ *   record that is never projected (householdGone) and spends no trial (no keys); no act ever reads or writes the
+ *   household for it. Still in its trial (nothing charged): cancelled at once. Charged (paid, or a trial that
+ *   converted before its cancel landed): it stops renewing at the end of the period paid for, never refunded by
+ *   the Worker. Once that cancel is scheduled, the payer's own users doc gets a line saying so (billingNotice, for
+ *   the app to show) and billingLog gets one row for the founder; the refusal raises no alarm for it.
  * - Alarms ride the commit there is; with no other write, one alarm-only commit (an atomic count, no
  *   precondition by design). An alarm names a Paddle id (sub_, txn_, adj_), never a person.
  *
@@ -44,6 +47,12 @@ const RETRY_GUARD_MS = 60000;
 const CANCEL_FAIL_AT = 3;
 const ADJ_SEEN_KEEP = 20;
 const RACED = new Set(['FAILED_PRECONDITION', 'ABORTED', 'NOT_FOUND']);
+
+/* What the payer of a refused, charged checkout is told, once its cancel is scheduled: stored on users/{uid} as
+   billingNotice.line, {date} for the app to fill in with endsAt in her own locale. DRAFT, awaiting the CEO's OK
+   (DESIGN.md A1 and A7: warm, brief, second person, sentence case, no em-dashes). The one place the words live. */
+export const OWNER_LOST_CHARGED_LINE = 'This payment came through after you stopped being your family\'s owner, so Pro wasn\'t added. '
+  + 'Your plan won\'t renew, and it ends on {date}. You won\'t be charged again.';
 
 export class StoreError extends Error {
   constructor(why) { super('store: ' + why); this.name = 'StoreError'; }
@@ -352,27 +361,30 @@ export async function bind(ctx, txn, subId, payload) {
 }
 
 /* The refusal, in one commit under the record's updateTime: the record marked refused (pendingAt deleted, so the
-   sweep never picks it), an alarm, and while the signed subscription is trialing a billingSubs record holding an
-   immediate cancel. Then the cancel. null when the commit lost a race (the caller reads again). */
+   sweep never picks it) and, unless the signed subscription is already canceled, a billingSubs record holding its
+   cancel: at once while it is trialing, at the end of the period paid for once it is charged (cancelIfDue decides
+   the timing from a fresh read). Alarm owner_lost unless it is charged: that case is logged, not alarmed, once
+   its cancel is scheduled. Then the cancel. null when the commit lost a race (the caller reads again). */
 async function refuse(ctx, txn, subId, rec, payload, atRead) {
   const now = ctx.now();
   const writes = [{ update: { name: nameOf(ctx, 'billingCheckouts/' + txn), fields: encFields({ refused: 'owner', refusedAt: now }) },
     updateMask: { fieldPaths: ['refused', 'refusedAt', 'pendingAt'] }, currentDocument: atRead }];
   const f = await factsOf(payload);
   const trialing = f.status === 'trialing';
-  if (trialing) {
+  const charged = f.status === 'active', open = f.status !== 'canceled';
+  if (open) {
     const doc = {
       hid: rec.hid, hidCreateTime: rec.hidCreateTime, txn, payerUid: rec.uid, plan: rec.plan, portalCustomer: null,
       keys: [], trialOk: false, priceOk: priceOk(f.priceIds, ctx.config.priceIds), discountOk: discountOk(f.discountId, ctx.config.discountIds),
-      paidOnce: false, householdGone: true, refundEnded: false, refused: 'owner', status: f.status, live: true, version: f.version,
-      fingerprint: f.fingerprint, until: f.until, ending: f.ending, cancelIntent: intentOf('ineligible_trial', now), boundAt: now, updatedAt: now,
+      paidOnce: nextPaidOnce(false, f.status), householdGone: true, refundEnded: false, refused: 'owner', status: f.status, live: true, version: f.version,
+      fingerprint: f.fingerprint, until: f.until, ending: f.ending, cancelIntent: intentOf(trialing ? 'ineligible_trial' : 'owner_lost', now), boundAt: now, updatedAt: now,
     };
     writes.unshift({ update: { name: nameOf(ctx, 'billingSubs/' + subId), fields: encFields(doc) }, currentDocument: { exists: false } });
   }
-  const r = await commit(ctx, writes.concat(alarmWrites(ctx, [['owner_lost', txn]].concat(ctx.alarms))));
+  const r = await commit(ctx, writes.concat(alarmWrites(ctx, (charged ? [] : [['owner_lost', txn]]).concat(ctx.alarms))));
   if (!r.ok) return null;
   ctx.alarms.length = 0;
-  return trialing ? finishCancel(ctx, subId, 'refused_owner') : { outcome: 'refused_owner' };
+  return open ? finishCancel(ctx, subId, 'refused_owner') : { outcome: 'refused_owner' };
 }
 
 /* A later change to a bound subscription. */
@@ -395,6 +407,8 @@ export async function apply(ctx, subId, payload, stored) {
        scheduled any more (the schedule undone at Paddle), the refund's cancel is due again. */
     const sc = fetched.scheduled_change;
     if (doc.refundEnded === true && doc.status !== 'canceled' && !(sc && sc.action === 'cancel') && !doc.cancelIntent) doc.cancelIntent = intentOf('refund', ctx.now());
+    /* So is a refused checkout's, once its cancel is undone: it never renews. */
+    if (doc.refused && doc.status !== 'canceled' && !(sc && sc.action === 'cancel') && !doc.cancelIntent) doc.cancelIntent = intentOf(doc.status === 'trialing' ? 'ineligible_trial' : 'owner_lost', ctx.now());
     doc.updatedAt = ctx.now();
     const r = await save(ctx, subId, doc, { updateTime: cur.updateTime }, h, null, alarms);
     if (r.ok) return doc.cancelIntent ? finishCancel(ctx, subId, 'applied') : { outcome: 'applied' };
@@ -468,9 +482,11 @@ export async function cancelIfDue(ctx, subId) {
     if (!got.ok || !got.data || got.data.id !== subId) return recordTry(ctx, subId, s, hold);
     const fresh = got.data;
     const sc = fresh.scheduled_change;
+    /* A refused checkout's record is never anyone's entitlement: it is cancelled as a deleted household's would be
+       (at once while in its trial, else at the end of the period paid for; past_due and paused at once). */
     const d = cancelDue({
       bound: true, status: subFacts(fresh).status, cancelScheduled: !!(sc && sc.action === 'cancel'), trialOk: stored.trialOk,
-      household: state === 'refused' ? 'unknown' : state, intent: null, payerIsMember: isMember(h ? h.doc.members : undefined, stored.payerUid),
+      household: state === 'refused' ? 'gone' : state, intent: null, payerIsMember: isMember(h ? h.doc.members : undefined, stored.payerUid),
       ineligibleTrialIntent: intent.reason === 'ineligible_trial', refundIntent: intent.reason === 'refund', refundStillFull: stored.refundEnded === true,
     }, POLICY);
     let latest = fresh, how = 'cleared';
@@ -483,14 +499,33 @@ export async function cancelIfDue(ctx, subId) {
     const facts = await factsOf(latest);
     const doc = applyVerdict(stored, facts) === 'apply' ? withFacts(ctx, stored, facts, alarms, subId) : plain(stored);
     delete doc.cancelIntent;
-    if (how === 'cancelled') doc.canceled = { reason: d.cancel.reason, at: ctx.now() };
+    if (how === 'cancelled') doc.canceled = { reason: stored.refused && d.cancel.reason === 'deletion' ? 'owner_lost' : d.cancel.reason, at: ctx.now() };
     if (state === 'gone') doc.householdGone = true;
     doc.updatedAt = ctx.now();
-    const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, hh, null, alarms);
+    const r = await save(ctx, subId, doc, { updateTime: s.updateTime }, hh, await chargedRefusal(ctx, subId, stored, intent, latest), alarms);
     if (r.ok) return how;
   }
   return 'busy';
 }
+/* A refused checkout that was charged, its cancel now scheduled for the end of the period paid for (by this Worker,
+   or already by the payer): the writes that ride the commit clearing its intent. One billingLog row for the founder
+   (a log, not an alarm: kind, the subscription, when it ends), and the line on the payer's own users doc for the app
+   to show. None for a trial (nothing charged) or a refund's cancel. The users doc is read masked to that one field
+   and only ever updated, never created: an account that is gone gets no line. */
+async function chargedRefusal(ctx, subId, stored, intent, latest) {
+  const sc = latest.scheduled_change;
+  if (!stored.refused || intent.reason === 'refund' || !sc || sc.action !== 'cancel' || subFacts(latest).status === 'trialing') return null;
+  const endsAt = Date.parse(String(sc.effective_at || ''));
+  if (!Number.isFinite(endsAt)) return null;
+  const now = ctx.now();
+  const writes = [{ update: { name: nameOf(ctx, 'billingLog/owner_lost_charged_' + subId),
+    fields: encFields({ kind: 'owner_lost_charged', id: subId, effectiveAt: endsAt, at: now }) } }];
+  const user = await read(ctx, 'users/' + stored.payerUid, ['billingNotice']);
+  if (user) writes.push({ update: { name: nameOf(ctx, 'users/' + stored.payerUid), fields: encFields({ billingNotice: { kind: 'owner_lost_charged', line: OWNER_LOST_CHARGED_LINE, endsAt, at: now } }) },
+    updateMask: { fieldPaths: ['billingNotice'] }, currentDocument: { exists: true } });
+  return writes;
+}
+
 /* A cancel that did not land: tries + 1 and lastTryAt on the record as it is now, read again when the write loses
    a race, and cancel_fail at the third. Paddle is never asked again here. 'pending'; 'none' when the intent is
    gone by then (another delivery finished it); 'busy' after the fourth lost race. */

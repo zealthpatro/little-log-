@@ -465,7 +465,7 @@ async function check(name, p) {
      get, list, create, overwrite, update and delete. The companion proves the seeded docs are there,
      so a refused get is the rules, not an empty collection. */
   console.log('\nPaddle billing records are unreachable from any client');
-  const BILLING = [['billingCheckouts', 'txn_01'], ['billingSubs', 'sub_01'], ['billingIntents', 'O'], ['billingAlarms', 'customer_mismatch'], ['billingSweep', 'state']];
+  const BILLING = [['billingCheckouts', 'txn_01'], ['billingSubs', 'sub_01'], ['billingIntents', 'O'], ['billingAlarms', 'customer_mismatch'], ['billingLog', 'owner_lost_charged_sub_01'], ['billingSweep', 'state']];
   const billingDoc = { hid: 'H', uid: 'O', payerUid: 'O', members: ['O', 'C'], at: 1 };
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
