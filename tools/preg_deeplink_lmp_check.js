@@ -352,16 +352,19 @@ let browser = null;
        comparing arrivals against the seed reported all thirteen destinations as destructive and
        therefore said nothing about any of them. The real question is narrower and answerable: does
        arriving VIA the link leave the record in a different state than arriving without one.
-       Generated `id` keys are dropped at every depth before comparing, and only those: uid() is
-       random per boot, so visitQs differs between any two loads while its text is identical. Every
-       date, name, note and flag is still compared, and the paired assertion below checks the
-       fingerprint really does still carry her content rather than having been normalised to mush. */
+       Generated `id` keys are dropped below the top before comparing, and only those: uid() is
+       random per boot, so visitQs differs between any two loads while its text is identical. Her
+       pregnancy's own id is kept: the seed sets it, so it is the same on every boot, and a link that
+       swapped her record for an identical copy under a new id would otherwise pass this sweep (staged
+       18 Dec 2026, ?go=bag doing exactly that: 57 of 57 green before this). Every date, name, note
+       and flag is still compared, and the paired assertion below checks the fingerprint really does
+       still carry her content rather than having been normalised to mush. */
     const fingerprint = () => page.evaluate(() => {
       const strip = (v) => Array.isArray(v) ? v.map(strip)
         : (v && typeof v === 'object')
           ? Object.keys(v).sort().reduce((o, k) => { if (k !== 'id') o[k] = strip(v[k]); return o; }, {})
           : v;
-      return JSON.stringify(strip(state.pregnancy || null));
+      return JSON.stringify([state.pregnancy ? state.pregnancy.id : null, strip(state.pregnancy || null)]);
     });
     await load(seed(base));
     const fp0 = await fingerprint();
