@@ -83,6 +83,7 @@ const USUAL = /(Your|The) last (one|two|three|four|five|six|\d+) counts that rea
 const ANY_RANGE = /(counts|sessions) (that )?(reached|reaching) (10|ten)/i;
 const PAST = /has been going longer than any of those/;
 
+let browser = null;
 (async () => {
   // A gate on the default port once graded a different agent's checkout and reported failures that
   // were not in the code under test. That happened again while this one was being written: another
@@ -93,7 +94,7 @@ const PAST = /has been going longer than any of those/;
   ok('the tree being served at ' + BASE + ' is the one carrying this change',
     /function kickBaseline\(/.test(src) && /kick-usual/.test(src), src ? src.length + ' bytes, no marker' : 'could not fetch');
 
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
+  browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
   const page = await browser.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const boot = bootWatch(page);   // before the first navigation, so it hears every script load that fails
@@ -457,4 +458,16 @@ const PAST = /has been going longer than any of those/;
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   console.log(fail ? 'KICK-BASELINE: FAIL' : 'KICK-BASELINE: PASS');
   process.exit(fail ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(2); });
+})().catch(async (e) => {
+  /* A first load that never booted stops the run here (a section's own BootFailure stays in that section): every
+     check after it would only be reading an empty state. It prints as a failed check, by name, with the verdict
+     line the runner reads, as preg-deeplink's does. */
+  if (e && e.name === 'BootFailure') {
+    ok(e.message, false);
+    try { if (browser) await browser.close(); } catch (x) { /* gone */ }
+    console.log('\n' + pass + ' passed, ' + fail + ' failed');
+    console.log('KICK-BASELINE: FAIL');
+    process.exit(1);
+  }
+  console.error(e); process.exit(2);
+});
