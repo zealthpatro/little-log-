@@ -9,9 +9,13 @@
  *      the worker's caches and the worker's own fetch is failed, so the worker answers the page with nothing
  *   R3 a Firebase SDK file fails to load, so firebase-init.js stops at the connection card
  *   R4 the seed is gone from storage before boot reads it (stored=no, which is the P0 reading)
+ *   R4p her pregnancy alone is gone, her baby kept; R4b her baby alone is gone, her pregnancy kept (stored=other
+ *      both): each half of "the seed in state" is held on its own, since both gates that wait on it seed no
+ *      babies, so for them the pregnancy half is the whole condition
  *   R5 store-firebase.js lost, yet the splash gone and the seed in state, as a boot that painted from storage
  *      before its own script ran would leave it: only "the e2e boot was reached" tells this from a boot
- *   R6 ready() with no navigation at all (the last document is booted too, and must not count)
+ *   R6 ready() with no navigation at all (the last document is booted too, and must not count); and with
+ *      { seed: false } its message judges no record (stored=unchecked)
  * Each must throw a BootFailure whose message names what broke and what was there. Then green again:
  *   O  ?e2e=onboard with her record in storage: that boot empties babies and pregnancy on purpose, so ready()
  *      resolves there without checking a seed, with none passed and with one passed
@@ -50,8 +54,10 @@ const SEED = {
     const page = await browser.newPage();
     const boot = bootWatch(page);
     // R4's stage: on the document after the flag is set, and only that one, the record is gone before boot reads it.
+    // R4p and R4b: the same, for one half of it (bw-drop-once names the field: pregnancy goes null, babies empty).
     await page.evaluateOnNewDocument(() => {
       try { if (sessionStorage.getItem('bw-wipe-once')) { sessionStorage.removeItem('bw-wipe-once'); localStorage.removeItem('little-log-v1'); } } catch (e) {}
+      try { const d = sessionStorage.getItem('bw-drop-once'); if (d) { sessionStorage.removeItem('bw-drop-once'); const r = JSON.parse(localStorage.getItem('little-log-v1')); r[d] = d === 'babies' ? [] : null; localStorage.setItem('little-log-v1', JSON.stringify(r)); } } catch (e) {}
     });
     await page.setViewport({ width: 390, height: 844 });
     await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
@@ -177,6 +183,18 @@ const SEED = {
       ['and no script load is blamed', /failed script loads: none heard/],
     ]);
 
+    console.log('\nR4p. her pregnancy is gone from storage before boot reads it, her baby is not');
+    await red('R4p', { arm: () => page.evaluate(() => sessionStorage.setItem('bw-drop-once', 'pregnancy')) }, [
+      ['the pregnancy is what never reached state', /missing: the seed in state \(pregnancy p1 wanted, state\.pregnancy null;/],
+      ['what was stored is another record', /stored=other/],
+    ]);
+
+    console.log('\nR4b. her baby is gone from storage before boot reads it, her pregnancy is not');
+    await red('R4b', { arm: () => page.evaluate(() => sessionStorage.setItem('bw-drop-once', 'babies')) }, [
+      ['the baby is what never reached state', /missing: the seed in state \(pregnancy p1 wanted, state\.pregnancy p1; babies b1 wanted, state has none\)/],
+      ['what was stored is another record', /stored=other/],
+    ]);
+
     console.log('\nR5. store-firebase.js lost, and the screen and state look booted anyway');
     const lost = pageFail(/\/app\/store-firebase\.js(\?|$)/);
     await red('R5', {
@@ -199,6 +217,10 @@ const SEED = {
     ok('R6: the document the last ready() saw does not count as a new boot', !!r6 && r6.name === 'BootFailure' && /missing: a new document/.test(r6.message), r6 && r6.message);
     ok('R6: and it names the wait it was given, 1.5 s', !!r6 && /within 1\.5 s\n/.test(r6.message), r6 && r6.message.split('\n')[0]);
     if (r6) console.log('         ' + r6.message);
+    // A gate that names no seed (preg-deeplink's arrivals) gets no verdict on the record: "yes" would vouch for one nobody compared.
+    let r6f = null;
+    try { await boot.ready('R6, no seed named', { seed: false, timeout: 1500 }); } catch (e) { r6f = e; }
+    ok('R6: with { seed: false } it vouches for no record, stored=unchecked', !!r6f && /stored=unchecked \(pregnancy p1, babies b1\)/.test(r6f.message), r6f && r6f.message);
 
     /* O: the onboard boot (app/store-firebase.js, e2e=onboard) sets babies and pregnancy empty whatever storage
        holds, for the first-run wizard. ready() must not wait there for a record that boot never puts in state. */

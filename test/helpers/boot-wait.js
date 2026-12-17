@@ -17,7 +17,8 @@
  *   - the ?e2e=1 (or ?e2e=onboard) boot reached in it: app/store-firebase.js sets window.LL.role there ("Local E2E
  *     boot"), so a store-firebase.js or firebase-init.js that never loaded or ran never gets this far (R5, where the
  *     screen and state look booted anyway, and R1 to R3);
- *   - the seed in state: its pregnancy's id (or no pregnancy) and every one of its babies' ids (R4). The seed is the
+ *   - the seed in state: its pregnancy's id (or no pregnancy) and every one of its babies' ids (R4; each half alone,
+ *     R4p and R4b, since both gates seed no babies and lean on the pregnancy half). The seed is the
  *     object the gate stored ({ seed }); without one, whatever little-log-v1 holds now; { seed: false } skips this.
  *     Under ?e2e=onboard it is never checked, whatever was passed: that boot empties babies and pregnancy on purpose
  *     (the first-run wizard), so a record in storage is never in state there (O).
@@ -33,6 +34,8 @@
  * stored=no or stored=other: the record the gate stored has left the device, which is a P0 until shown otherwise.
  * A gate that arrives by a link that may rewrite the record (preg-deeplink) waits with { seed: false } and leaves the
  * record to its own checks, so a link that replaced it fails by name instead of reading as a boot that never took it.
+ * Its BootFailure says stored=unchecked whenever anything is stored: with no seed named, "yes" would vouch for a
+ * record nobody compared (R6 holds this).
  */
 'use strict';
 const { waitFor } = require('./wait-for.js');
@@ -72,7 +75,8 @@ function look(key, steps, want) {
     splash: sp ? (sp.classList.contains('sp-failed') ? 'failure card' : 'up') : null,
     step: stepN + ' "' + steps[stepN] + '"',
     sw: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
-    stored: !raw ? 'no' : (!want || (keptPreg === want.preg && has(keptBabies, want.babies))) ? 'yes' : 'other',
+    // { seed: false } names no record, so whatever is stored is neither hers nor another's: unchecked, never yes
+    stored: !raw ? 'no' : want === false ? 'unchecked' : (!want || (keptPreg === want.preg && has(keptBabies, want.babies))) ? 'yes' : 'other',
     keptPreg: keptPreg, keptBabies: keptBabies, target: target,
     hasState: st !== undefined,
     statePreg: st ? pid(st.pregnancy) : undefined, stateBabies: ids(st && st.babies),
