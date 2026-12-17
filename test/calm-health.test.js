@@ -24,6 +24,8 @@ const DAY = 86400000;
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '  ' + JSON.stringify(x) : '')); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const CLOCK = new Date(2026, 11, 2, +(process.env.T89_HOUR || 12), +(process.env.T89_MIN || 0), 0, 0).getTime();
+const OFFSET = CLOCK - Date.now();
 
 function seed(now) {
   const hhmm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -49,6 +51,15 @@ function seed(now) {
 (async () => {
   const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'], downloadBehavior: downloadBehavior() });
   const p = await b.newPage();
+  // Pin the page clock (T89). The dose is seeded 41 minutes ago by clock time, so on the real clock it
+  // is not due yet between 00:00 and 00:41. A fixed mid-month day at noon pins the day and the hour.
+  // T89_HOUR / T89_MIN move the pin so the midnight window can be reproduced.
+  await p.evaluateOnNewDocument((shift) => {
+    const R = Date;
+    function D(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
+    D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
+    window.Date = D;
+  }, OFFSET);
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
@@ -136,7 +147,10 @@ function seed(now) {
   await p.setViewport({ width: 320, height: 640, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await sleep(300);
   const clip = await p.evaluate(async () => {
-    closeSheet(); openAddMed(); await new Promise((r) => setTimeout(r, 500));
+    /* A new medicine has no schedule until she picks one (T87), so pick "Every few hours" first. */
+    closeSheet(); openAddMed(); await new Promise((r) => setTimeout(r, 300));
+    [...document.querySelectorAll('#sheet .unit-toggle button')].find((x) => x.textContent.trim() === 'Every few hours').click();
+    await new Promise((r) => setTimeout(r, 300));
     const sheet = document.getElementById('sheet').getBoundingClientRect();
     const btns = [...document.querySelectorAll('#sheet .unit-toggle button')];
     return { n: btns.length, labels: btns.map((x) => x.textContent.trim()), sheetRight: sheet.right,

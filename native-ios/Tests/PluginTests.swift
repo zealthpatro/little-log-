@@ -1,54 +1,91 @@
 import XCTest
+import UIKit
 
 final class PluginTests: XCTestCase {
     private var keysOf: [String] { WidgetStore.Key.allCases.map(\.rawValue) }
 
     // ---- WidgetShortcuts ----------------------------------------------------------------------------------------
 
-    func testShortcutsAreTheLongTitlesInOrderWithGoTypes() {
+    func testBabyItemsAreTheLongTitlesInOrderThenAddANote() {
         let s = WidgetShortcuts.items(for: ["feed", "sleep", "diaper"], state: "ok")
-        XCTAssertEqual(s.map(\.type), ["go-feed", "go-sleep", "go-diaper"])
-        XCTAssertEqual(s.map(\.title), ["shortcut.feed", "shortcut.sleep", "shortcut.diaper"].map { WCopy.text($0)! })
-        XCTAssertEqual(WidgetShortcuts.items(for: ["diaper", "feed"], state: "ok").map(\.type), ["go-diaper", "go-feed"])
+        XCTAssertEqual(s.map(\.type), babyMenu)
+        XCTAssertEqual(s.map(\.title), ["Log a feed", "Log sleep", "Log a nappy", "Add a note"])
+        XCTAssertEqual(s.map(\.title), ["shortcut.feed", "shortcut.sleep", "shortcut.diaper", "shortcut.note"].map { WCopy.text($0)! })
+        XCTAssertEqual(WidgetShortcuts.items(for: ["diaper", "feed"], state: "ok").map(\.type), ["go-diaper", "go-feed", "go-note"])
+    }
+
+    func testTheBaseItemsAreAddANoteAndAddAHealthLog() {
+        let base = WidgetShortcuts.baseItems
+        XCTAssertEqual(base.map(\.type), baseMenu)
+        XCTAssertEqual(base.map(\.title), ["Add a note", "Add a health log"])
+        // Nothing to ask for, or nothing the app may show: the base items, never an empty menu and never a baby item.
+        for (state, keys) in [("signedOut", []), ("signedOut", ["feed"]), ("quiet", []), ("quiet", ["feed", "sleep"]), ("loss", ["feed"]),
+                              ("ok", []), ("ok", ["kicks", "symptom", "measure"])] as [(String, [String])] {
+            XCTAssertEqual(WidgetShortcuts.items(for: keys, state: state), base, state + " " + keys.joined(separator: ","))
+        }
+    }
+
+    // Founder: every item carries an icon, one per key, each one that exists: SF Symbols, and the app's own nappy (14 Dec).
+    func testEveryItemHasItsIcon() {
+        let want: [String: ShortcutIcon] = ["feed": .symbol("drop.fill"), "sleep": .symbol("moon.zzz"), "diaper": .image("CubbyNappy"),
+                                            "note": .symbol("square.and.pencil"), "health": .symbol("heart.text.square")]
+        XCTAssertEqual(Set(WidgetShortcuts.eligibleKeys), Set(want.keys))
+        for k in WidgetShortcuts.eligibleKeys {
+            XCTAssertEqual(WMenu.icon(k), want[k], k)
+            XCTAssertEqual(WidgetShortcuts.item(k)?.icon, want[k], k)
+            switch WMenu.icon(k) {
+            case .symbol(let name): XCTAssertNotNil(UIImage(systemName: name), "no SF Symbol named \(name)")
+            case .image(let name):
+                let image = UIImage(named: name, in: Bundle(for: PluginTests.self), compatibleWith: nil)
+                XCTAssertEqual(image?.size, CGSize(width: 35, height: 35), "\(name) is in the catalog, at the quick action size")
+                XCTAssertEqual(image?.renderingMode, .alwaysTemplate, "\(name) takes the menu's colour")
+            case nil: XCTFail("no icon for \(k)")
+            }
+        }
+        XCTAssertNil(WidgetShortcuts.item("pump"), "a key with no long title or symbol is never an item")
+        // What the system is handed carries the icon.
+        for item in WidgetShortcuts.items(for: ["feed", "sleep", "diaper"], state: "ok") + WidgetShortcuts.baseItems {
+            let system = item.system
+            XCTAssertEqual(system.type, item.type)
+            XCTAssertEqual(system.localizedTitle, item.title)
+            XCTAssertNotNil(system.icon, item.type)
+        }
     }
 
     // Founder: never a bare "Measure". A key with no long title in the copy file never reaches the menu.
     func testAKeyWithNoLongTitleIsSkipped() {
         let s = WidgetShortcuts.items(for: ["feed", "sleep", "diaper", "measure", "activity"], state: "ok")
-        XCTAssertEqual(s.map(\.type), ["go-feed", "go-sleep", "go-diaper"])
+        XCTAssertEqual(s.map(\.type), babyMenu)
         for k in ["pump", "measure", "activity", "milestone"] {
-            XCTAssertTrue(WidgetShortcuts.items(for: [k], state: "ok").isEmpty, k)
+            XCTAssertEqual(WidgetShortcuts.items(for: [k], state: "ok"), WidgetShortcuts.baseItems, k)
         }
         for item in s { XCTAssertFalse(WActions.all.map(\.label).contains(item.title), item.title) }
     }
 
     func testUnknownPregnancyHealthVoiceAndDuplicatesAreSkipped() {
-        XCTAssertEqual(WidgetShortcuts.items(for: ["kicks", "voice", "health", "nope", "feed", "feed"], state: "ok").map(\.type), ["go-feed"])
+        XCTAssertEqual(WidgetShortcuts.items(for: ["kicks", "voice", "health", "note", "nope", "feed", "feed"], state: "ok").map(\.type),
+                       ["go-feed", "go-note"])
     }
 
-    func testTheCapIsThreeAndCountsAfterTheSkip() {
-        XCTAssertEqual(WidgetShortcuts.cap, 3)
-        XCTAssertEqual(WidgetShortcuts.items(for: ["nope", "feed", "feed", "sleep", "diaper"], state: "ok").map(\.type),
-                       ["go-feed", "go-sleep", "go-diaper"])
-        // With more eligible keys than the cap (a later copy file), the menu still stops at three.
+    func testTheCapIsFourWithAddANoteLast() {
+        XCTAssertEqual(WidgetShortcuts.menuMax, 4)
+        XCTAssertEqual(WidgetShortcuts.cap, 4)
+        XCTAssertEqual(WidgetShortcuts.items(for: ["nope", "feed", "feed", "sleep", "diaper"], state: "ok").map(\.type), babyMenu)
+        // With more eligible keys than the cap (a later copy file), the menu still stops at four, the note among them.
         let five = ["a", "b", "c", "d", "e"]
-        let capped = WidgetShortcuts.items(for: five, state: "ok", eligible: five, cap: WidgetShortcuts.cap, title: { $0.uppercased() })
-        XCTAssertEqual(capped.map(\.type), ["go-a", "go-b", "go-c"])
-        let skipFirst = WidgetShortcuts.items(for: ["x", "a", "a", "b", "c", "d"], state: "ok", eligible: five, cap: WidgetShortcuts.cap, title: { $0 })
-        XCTAssertEqual(skipFirst.map(\.type), ["go-a", "go-b", "go-c"])
-    }
-
-    func testOnlyAnOkStateGetsAMenu() {
-        XCTAssertTrue(WidgetShortcuts.items(for: ["feed"], state: "quiet").isEmpty)
-        XCTAssertTrue(WidgetShortcuts.items(for: ["feed"], state: "signedOut").isEmpty)
-        XCTAssertTrue(WidgetShortcuts.items(for: ["feed"], state: "loss").isEmpty)
-        XCTAssertEqual(WidgetShortcuts.items(for: ["feed"], state: "ok").count, 1)
+        let item: (String) -> ShortcutItem? = { ShortcutItem(type: "go-" + $0, title: $0.uppercased(), icon: .symbol("x")) }
+        let capped = WidgetShortcuts.items(for: five, state: "ok", eligible: five, cap: WidgetShortcuts.cap, item: item)
+        XCTAssertEqual(capped.map(\.type), ["go-a", "go-b", "go-c", "go-note"])
+        let skipFirst = WidgetShortcuts.items(for: ["x", "a", "a", "b", "c", "d"], state: "ok", eligible: five, cap: WidgetShortcuts.cap, item: item)
+        XCTAssertEqual(skipFirst.map(\.type), ["go-a", "go-b", "go-c", "go-note"])
     }
 
     func testTheOnlyURLBuilder() {
         XCTAssertEqual(WidgetShortcuts.url(forKey: "feed")?.absoluteString, "https://little-cubby.com/app/?go=feed&from=shortcut")
         XCTAssertEqual(WidgetShortcuts.url(forKey: "diaper")?.absoluteString, "https://little-cubby.com/app/?go=diaper&from=shortcut")
-        for bad in ["nope", "", "feed&mode=signIn", "measure", "health", "kicks"] {
+        XCTAssertEqual(WidgetShortcuts.url(forKey: "note")?.absoluteString, "https://little-cubby.com/app/?go=note&from=shortcut")
+        XCTAssertEqual(WidgetShortcuts.url(forKey: "health")?.absoluteString, "https://little-cubby.com/app/?go=health&from=shortcut")
+        for bad in ["nope", "", "feed&mode=signIn", "measure", "pump", "kicks"] {
             XCTAssertNil(WidgetShortcuts.url(forKey: bad), bad)
         }
     }
@@ -137,24 +174,24 @@ final class PluginTests: XCTestCase {
         XCTAssertEqual(r["ok"] as? Bool, true)
         XCTAssertEqual((r["glass"] as? [String: Any])?["held"] as? Bool, true)
         XCTAssertEqual((r["glass"] as? [String: Any])?["owner"] as? String, ownerA)
-        XCTAssertEqual(sink.current(), ["go-feed", "go-sleep", "go-diaper"])
+        XCTAssertEqual(sink.current(), babyMenu)
         XCTAssertEqual(reloads, 1)
-        // A pregnancy (or loss) snapshot sends [] and empties the menu.
+        // A pregnancy (or loss) snapshot sends [] and the menu goes back to the base items.
         XCTAssertEqual(b.setSnapshot(v: 1, json: snap("ok", []), owner: ownerA)["ok"] as? Bool, true)
-        XCTAssertEqual(sink.current(), [])
+        XCTAssertEqual(sink.current(), baseMenu)
     }
 
-    func testAQuietOrSignedOutSnapshotEmptiesTheMenuWhateverItsList() {
+    func testAQuietOrSignedOutSnapshotHasOnlyTheBaseItemsWhateverItsList() {
         for state in ["quiet", "signedOut"] {
-            let sink = CountingSink([("go-feed", "x")])
+            let sink = CountingSink(babyMenu)
             let b = WidgetBridge(store: WidgetStore(defaults: freshDefaults()), sink: sink, container: { nil }, reload: {})
             XCTAssertEqual(b.setSnapshot(v: 1, json: snap(state, ["feed"]), owner: ownerA)["ok"] as? Bool, true, state)
-            XCTAssertEqual(sink.current(), [], state)
+            XCTAssertEqual(sink.current(), baseMenu, state)
         }
     }
 
     func testARefusedWriteLeavesTheMenuAlone() {
-        let sink = CountingSink([("go-feed", "x")])
+        let sink = CountingSink(["go-feed"])
         let b = WidgetBridge(store: WidgetStore(defaults: freshDefaults()), sink: sink, container: { nil }, reload: {})
         let r = b.setSnapshot(v: 1, json: snap("ok", []), owner: nil)
         XCTAssertEqual(r["ok"] as? Bool, false)
@@ -173,52 +210,71 @@ final class PluginTests: XCTestCase {
         XCTAssertEqual(none.setSnapshot(v: 1, json: snap("ok", ["feed"]), owner: ownerA)["ok"] as? Bool, true)
     }
 
-    // Row 1: keys gone (a kill between a clear's halves, or wiped) but a menu left: load() empties it.
-    func testReconcileEmptiesAMenuWithNoFamilyBehindIt() {
+    // Every launch: the plugin's load() reconciles, so the base items are there before the app has ever signed in.
+    func testEveryLaunchSetsTheBaseItems() {
+        for (what, store) in [("a fresh install", WidgetStore(defaults: freshDefaults()) as GlassStore?), ("no store, no App Group", nil)] {
+            let sink = CountingSink()
+            WidgetBridge(store: store, sink: sink, container: { nil }, reload: {}).reconcile()
+            XCTAssertEqual(sink.current(), baseMenu, what)
+            XCTAssertEqual(sink.items.map(\.title), ["Add a note", "Add a health log"], what)
+            XCTAssertFalse(sink.items.contains { $0.icon == .symbol("") || $0.icon == .image("") }, what)
+        }
+    }
+
+    // Row 1: keys gone (a kill between a clear's halves, or wiped) but baby items left: load() puts the base items back.
+    func testReconcilePutsBackTheBaseItemsWithNoFamilyBehindTheMenu() {
         let d = freshDefaults(), sink = CountingSink()
         let b = WidgetBridge(store: WidgetStore(defaults: d), sink: sink, container: { nil }, reload: {})
         _ = b.setSnapshot(v: 1, json: snap("ok", ["feed", "sleep"]), owner: ownerA)
         b.reconcile()
-        XCTAssertEqual(sink.current(), ["go-feed", "go-sleep"], "a held family keeps its menu")
+        XCTAssertEqual(sink.current(), ["go-feed", "go-sleep", "go-note"], "a held family keeps its menu")
+        // An older build's three items (no note) are brought up to date from what is held.
+        sink.items = CountingSink(["go-feed", "go-sleep", "go-diaper"]).items
+        b.reconcile()
+        XCTAssertEqual(sink.current(), ["go-feed", "go-sleep", "go-note"])
         WidgetStore(defaults: d).clearAll()
         b.reconcile()
-        XCTAssertEqual(sink.current(), [])
-        let signedOut = CountingSink([("go-feed", "x")])
+        XCTAssertEqual(sink.current(), baseMenu)
+        let signedOut = CountingSink(babyMenu)
         let d2 = freshDefaults(); d2.set(snap("signedOut"), forKey: "appSnapshot")
         WidgetBridge(store: WidgetStore(defaults: d2), sink: signedOut, container: { nil }, reload: {}).reconcile()
-        XCTAssertEqual(signedOut.current(), [])
+        XCTAssertEqual(signedOut.current(), baseMenu)
+        let unreadable = CountingSink(babyMenu)
+        let d3 = freshDefaults(); d3.set("{", forKey: "appSnapshot")
+        WidgetBridge(store: WidgetStore(defaults: d3), sink: unreadable, container: { nil }, reload: {}).reconcile()
+        XCTAssertEqual(unreadable.current(), baseMenu)
     }
 
-    // Row 2: clear() empties the menu BEFORE the store, and empties it even when the store does nothing.
-    func testClearEmptiesTheMenuFirst() {
+    // Row 2: clear() drops the baby items BEFORE the store, and drops them even when the store does nothing.
+    func testClearDropsTheBabyItemsFirst() {
         let d = freshDefaults(), store = WidgetStore(defaults: d), sink = CountingSink()
         var reloads = 0
         let b = WidgetBridge(store: store, sink: sink, container: { nil }, reload: { reloads += 1 })
         _ = b.setSnapshot(v: 1, json: snap("ok", ["feed"]), owner: ownerA)
-        var heldWhenEmptied: Bool?
-        sink.onSet = { items in if items.isEmpty { heldWhenEmptied = store.glass().held } }
+        var heldWhenDropped: Bool?
+        sink.onSet = { items in if items == WidgetShortcuts.baseItems { heldWhenDropped = store.glass().held } }
         let r = b.clear()
-        XCTAssertEqual(heldWhenEmptied, true, "the menu was emptied while the snapshot was still stored")
-        XCTAssertEqual(sink.current(), [])
+        XCTAssertEqual(heldWhenDropped, true, "the baby items were dropped while the snapshot was still stored")
+        XCTAssertEqual(sink.current(), baseMenu)
         XCTAssertEqual(r["ok"] as? Bool, true)
         XCTAssertEqual((r["glass"] as? [String: Any])?["held"] as? Bool, false)
         XCTAssertTrue((r["glass"] as? [String: Any])?["owner"] is NSNull)
         for k in keysOf { XCTAssertNil(d.object(forKey: k), k) }
         XCTAssertEqual(reloads, 2)
-        let stuckSink = CountingSink([("go-feed", "x")])
+        let stuckSink = CountingSink(babyMenu)
         _ = WidgetBridge(store: StuckStore(), sink: stuckSink, container: { nil }, reload: {}).clear()
-        XCTAssertEqual(stuckSink.current(), [])
+        XCTAssertEqual(stuckSink.current(), baseMenu)
     }
 
     // Row 3: no store (no App Group in this process).
     func testNoStore() {
-        let sink = CountingSink([("go-feed", "x")])
+        let sink = CountingSink(babyMenu)
         let b = WidgetBridge(store: nil, sink: sink, container: { nil }, reload: {})
         XCTAssertEqual(b.glass()["held"] as? Bool, false)
         XCTAssertTrue(b.glass()["owner"] is NSNull)
         XCTAssertEqual(b.setSnapshot(v: 1, json: snap("ok", ["feed"]), owner: ownerA)["ok"] as? Bool, false)
         XCTAssertEqual(sink.sets, 0)
         XCTAssertEqual(b.clear()["ok"] as? Bool, true)
-        XCTAssertEqual(sink.current(), [])
+        XCTAssertEqual(sink.current(), baseMenu)
     }
 }

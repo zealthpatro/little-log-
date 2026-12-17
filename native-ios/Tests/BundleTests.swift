@@ -5,16 +5,16 @@ final class BundleTests: XCTestCase {
         XCTAssertEqual(CubbyWidgetKinds.all, ["cubby.medium", "cubby.small", "cubby.lock"])
     }
 
-    // Founder, 4 Dec 2026: exactly three shortcuts. A key is one only if WActions places it AND the copy gives it a
-    // long title, so versions() never offers a key whose menu item would read as a bare short label.
+    // A key is a shortcut only if the generated tables place it (WActions, or the base list) AND the copy gives it a long
+    // title, so versions() never offers a key whose menu item would read as a bare short label.
     func testVersionsAnswer() {
         let a = WidgetVersions.answer()
         XCTAssertEqual(a.snapshot, WSnapshot.versions)
-        XCTAssertEqual(a.shortcuts, ["feed", "sleep", "diaper"])
+        XCTAssertEqual(a.shortcuts, ["feed", "sleep", "diaper", "note", "health"])
         XCTAssertFalse(a.inPlace)
         for k in a.shortcuts {
             XCTAssertNotNil(WCopy.text("shortcut." + k), k)
-            XCTAssertTrue(WActions.all.first { $0.key == k }?.places.contains("shortcut") ?? false, k)
+            XCTAssertTrue(WMenu.base.contains { $0.key == k } || (WActions.all.first { $0.key == k }?.places.contains("shortcut") ?? false), k)
         }
     }
 
@@ -22,7 +22,7 @@ final class BundleTests: XCTestCase {
         let b = WidgetBridge(store: nil, sink: CountingSink(), container: { nil }, reload: {})
         let v = b.versions()
         XCTAssertEqual(v["snapshot"] as? [Int], WSnapshot.versions)
-        XCTAssertEqual(v["shortcuts"] as? [String], ["feed", "sleep", "diaper"])
+        XCTAssertEqual(v["shortcuts"] as? [String], ["feed", "sleep", "diaper", "note", "health"])
         XCTAssertEqual(v["inPlace"] as? Bool, false)
         let h = b.hasWidgets()
         XCTAssertEqual(h["value"] as? Bool, false)

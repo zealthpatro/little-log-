@@ -159,6 +159,9 @@ const TREE = [
   { name: 'csub',           cmd: ['node', 'tools/csub_check.js', 'url'] },
   { name: 'touch-target',    cmd: ['node', 'tools/touch_target_check.js', 'url'] },
   { name: 'ipad-duo-polish', cmd: ['node', 'test/ipad-duo-polish.test.js', 'url'] },
+  { name: 't88-ios-email-first', cmd: ['node', 'test/t88-ios-homescreen-email-first.test.js', 'url'] },
+  { name: 't86-loss-notes', cmd: ['node', 'test/t86-loss-notes.test.js', 'url'] },
+  { name: 't87-undo-firstrun-meds', cmd: ['node', 'test/t87-undo-firstrun-meds.test.js', 'url'] },
   { name: 'contrast',        cmd: ['node', 'tools/contrast_check.js', 'url'] },
   { name: 'motion',          cmd: ['node', 'tools/motion_check.js', 'url'] },
   { name: 'surface-token',   cmd: ['node', 'tools/surface_token_check.js', 'url'] },
@@ -210,6 +213,7 @@ const TREE = [
      card and Stats say nappy, not diaper; the family games page says "1 guess", and the strips and the
      stats poster say "1 nappy". Seen on real screens. */
   { name: 'wording',        cmd: ['node', 'tools/wording_check.js', 'url'] },
+  { name: 'week-detail',     cmd: ['node', 'tools/week_detail_check.js', 'url'] },   // every week-detail line sourced and text-locked; partner heading; nothing after a loss
   { name: 'timer-banner',    cmd: ['node', 'tools/timer_banner_tap_check.js', 'url'] },
   { name: 'jaundice',        cmd: ['node', 'tools/jaundice_symptom_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
@@ -276,6 +280,7 @@ const TREE = [
   { name: 'outbox-boot',    cmd: ['node', 'test/outbox-old-entry.test.js'] },  // a stored outbox never stops the boot; an old entry's edit is kept (red on gh/main 747bfdfe)
   { name: 'refused-save',   cmd: ['node', 'test/refused-save-toast.test.js'] }, // a refused save is said once, in DESIGN.md §A7 voice (red on gh/main 747bfdfe)
   { name: 'household-first', cmd: ['node', 'test/household-first.test.js'] }, // her family starts from this phone's copy; offers are looked up behind it (red on gh/main 747bfdfe); a server that names no family reloads too (red on 91eda505)
+  { name: 'join-pointer-batch', cmd: ['node', 'test/join-pointer-batch.test.js'] },   // T92: each join and its fallback carry her pointer in the one batch
   { name: 'dose-ticket',    cmd: ['node', 'test/dose-ticket.test.js'] },
   /* dose-ticket proves a ticket cannot be forged; this proves only a current owner or caregiver can
      get or redeem one. Drives the real worker.js; --self-test re-breaks a temp copy of it. */
@@ -320,6 +325,7 @@ const TREE = [
   { name: 'usage-erasure',  cmd: ['node', 'test/usage-erasure.test.js'] },
   { name: 'usage-erasure-mut', cmd: ['node', 'test/usage-erasure.test.js', '--self-test'], mut: mutOf('test/usage-erasure.test.js', MUT_WORKER), mutOnly: true },
   { name: 'funnel-report',  cmd: ['node', 'tools/funnel_report.js', '--self-test'] },
+  { name: 'app-opens-tool', cmd: ['node', 'tools/app_opens.js', '--self-test'] },  // the weekly's app-open line: says "not measured" and why before any number, never prints a count while nothing is stored
   { name: 'prod-counts',    cmd: ['node', 'tools/prod_counts.js', '--self-test'] },  // read-only aggregate counts; the self-test fails on any write call
   { name: 'signin-email',   cmd: ['node', 'test/signin-email.test.js', '--self-test'] },
   { name: 'signin-flow',    cmd: ['node', 'test/signin-flow.test.js', '--self-test'] },
@@ -349,6 +355,18 @@ const TREE = [
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
+  /* "The default config renders the same home as before, and a locked widget survives any config" (ADR-001 item 5,
+     step C; steps A and B are tools/config_check.js and the markers in renderHome). 16 fictional households boot in a
+     real browser under every document (none, the compiled defaults, broken, refused noise including own "__proto__"
+     keys, docs/config-app.json, feed and alerts reversed) and are read through the markers at three levels: which
+     widget is where (L1), what asked for the one card and what kept it (L2), each widget's markup (L3, with each
+     widget's top-level and subtree element counts and its list of too-short texts recorded, and each widget's text
+     required exactly once). Locked widgets are put under
+     hide-all, reversed, junk-first (one-id lists included), server-first and 20 seeded random documents, at boot and
+     live, and under two cached copies that the app's own boot read applies (?e2e=1&cfgcache=1). --self-test: sixteen
+     mutants of the app (each served from its own temp copy), nine of the reader and three of the harness, each red
+     on the assertion it names, after an unmutated control. Seen red on d366bcde with the markers taken out (3,213 of 7,268). */
+  { name: 'home-same',      cmd: ['node', 'test/home-same.test.js', 'url', '--self-test'], mut: mutOf('test/home-same.test.js', MUT_APP, 'docs/config-app.json') },
   /* iPhone 1.0 shows no Pro (founder via the CEO, 4 Dec 2026): every tab and the Settings, Reminders and visit
      summary sheets carry no Pro word in the iPhone app, the sheet never opens, and the same sweep finds Pro on
      the web and Android. Seen red on df7bf4d6 and on 2294bc83 (the Offers row). */
@@ -481,9 +499,13 @@ TREE.push({ name: 'inapp-pro', cmd: ['node', 'tools/inapp_pro_check.js', 'url', 
 /* Home-screen widgets, plan 1 (web foundations). One block; each task adds its gate here. */
 TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal
+  { name: 'widget-native-contract', cmd: ['node', 'test/widget-native-contract.test.js'] },   // the exact payload the web sends passes the binary's acceptance rules (owner tag, version, keys, plugin args), read from the Swift when present (T98)
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
+  { name: 'widget-fonts',  cmd: ['node', 'tools/woff2_to_ttf.js', '--self-test'] },   // the widget's TTFs come from app/fonts through this converter
   { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
+  { name: 'sw-idle-reload', cmd: ['node', 'test/sw-idle-reload.test.js', 'url'] },   // a new build reaches an open app, never over a sheet, a field, an unsent write or a sign-in ('url' marks it as needing Chrome; it serves itself)
   { name: 'widget-deeplink', cmd: ['node', 'test/widget-deeplink.test.js', 'url'] },   // widget and shortcut links: the right sheet, the right baby, once per launch, never Pro
+  { name: 'spotlight-routes', cmd: ['node', 'test/spotlight-routes.test.js', 'url'] },   // Spotlight's ?go=note and ?go=health in every stage and role: a note where a baby is, her own Care record only for her, Home and silence for everyone else, nothing opens signed out
   { name: 'preg-shortcuts', cmd: ['node', 'tools/preg_shortcuts_check.js', 'url'] },   // no pregnancy on the press-and-hold list; a loss empties it; a stale tap opens nothing
   { name: 'widget-wipe-coverage', cmd: ['node', 'tools/widget_wipe_check.js', '--self-test'] },   // ONE wipe from every exit: each exit calls widgetWipe with its reason, every page load and teardown is classified
 );
@@ -562,15 +584,18 @@ const EMU_GATES = [
   { name: 'circle-manage', self: ['node', 'test/circle-manage.test.js'] },    // remove/cancel tap through, a removal closes every live link
   { name: 'signin-claim-auth', self: ['node', 'test/signin-claim-auth-emu.test.js'] }, // claiming an unproven account keeps HER one account (real Auth emulator)
   { name: 'next-account-cache-emu', self: ['node', 'test/next-account-cache-emulator.test.js'] }, // what one person logged before signing in never reaches the next account on that phone (real client, real rules)
+  { name: 'next-account-cache-mut', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true }, // T101: each guard taken out of the served store turns its own rows red
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
   { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
+  { name: 'signout-offline-owner-emu', self: ['node', 'test/signout-offline-owner-emulator.test.js'] }, // an offline Log out keeps her journey tick and BP reading saved just before (T95; real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
   { name: 'removed-records-ui', self: ['node', 'test/removed-records-ui.test.js'] }, // ...from the note, and from account deletion
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
   { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry (real rules, real IndexedDB)
   { name: 'local-author-sync-emu', self: ['node', 'test/local-author-sync-emulator.test.js'] }, // an entry authored local still syncs; an owner's edit keeps the caregiver as author (real rules)
+  { name: 'mhealth-read-first-emu', self: ['node', 'test/mhealth-read-first-emulator.test.js'] }, // no phone of hers writes her health before the server answers her read (a first sign-in, an older cached copy, a relaunch with no connection, a refused listen), every health input waits until it does, her whole record (every list, not only weights) is what the server held after each, and a "not there" on the echo of her own first journey write does not take her journey away, and starting or closing a pregnancy waits for the same answer, so a new one never takes on the last one's health and a close keeps her mood notes; a phone holding no pregnancy waits for her journey's answer too, and each door and act waits on its own; a refused journey listen listens again (real client, real rules; eighteen mutants)
   /* Lane B (Nov 2026 review D1, D4, P4): no caregiver can read a live link token; two deletions at
      once never leave a ghost owner or an empty family nobody purges; a removal closes her other invites. */
   { name: 'links-leave-rules', emu: 'node links-leave-rules.test.js' },

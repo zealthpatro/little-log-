@@ -42,19 +42,24 @@ final class WidgetBridge {
         return ["ok": true, "glass": glass()]
     }
 
-    /// The menu is emptied FIRST, then every key, then reload. Never refused; with no store it still empties the menu.
+    /// The menu goes back to the base items FIRST, then every key, then reload. Never refused; with no store it still
+    /// takes the baby items off.
     func clear() -> [String: Any] {
-        sink.set([])
+        sink.set(WidgetShortcuts.baseItems)
         store?.clearAll()
         reload()
         return ["ok": true, "glass": WidgetBridge.glassJSON((false, nil))]
     }
 
-    /// At plugin load: a menu with no family held behind it (keys gone, signed out, or no store) is emptied, as a
-    /// clear would, without touching any key. So a kill between a clear's two halves cannot leave a menu.
+    /// At plugin load, every launch: the menu is set from what is held now, without touching any key. A family held: the
+    /// items its stored snapshot gives. Nothing held (keys gone, signed out, no store, no App Group) or unreadable: the
+    /// base items. So a fresh install has them, and a kill between a clear's two halves cannot leave a baby's items.
     func reconcile() {
-        let held = store?.glass().held ?? false
-        if !held && !sink.current().isEmpty { sink.set([]) }
+        var items = WidgetShortcuts.baseItems
+        if let store = store, store.glass().held, let json = store.appJSON(), let head = SnapshotHead.parse(json) {
+            items = WidgetShortcuts.items(for: head.shortcuts, state: head.state)
+        }
+        sink.set(items)
     }
 
     static func glassJSON(_ g: (held: Bool, owner: String?)) -> [String: Any] {

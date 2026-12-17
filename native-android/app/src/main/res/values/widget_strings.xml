@@ -14,6 +14,9 @@
     <string name="w_a11y_moment_year1">{name} is 1 year old today</string>
     <string name="w_a11y_moment_years">{name} is {age} years old today</string>
     <string name="w_a11y_nappy_for">Nappy for {names}, opens Cubby</string>
+    <string name="w_a11y_no_feed">No feed yet for {names}</string>
+    <string name="w_a11y_no_nappy">No nappy yet for {names}</string>
+    <string name="w_a11y_no_sleep">No sleep yet for {names}</string>
     <string name="w_a11y_pump_for">Pump for {names}, opens Cubby</string>
     <string name="w_a11y_say_it_for">Say it for {names}, opens Cubby</string>
     <string name="w_a11y_sleep_for">Sleep for {names}, opens Cubby</string>
@@ -35,6 +38,7 @@
     <string name="w_app_settings_group">Cubby widgets on this phone</string>
     <string name="w_app_unwell_marker">Unwell</string>
     <string name="w_app_who_for">Who is this for?</string>
+    <string name="w_button_open_cubby">Open Cubby</string>
     <string name="w_button_start_both">Start both</string>
     <string name="w_button_start_sleep">Start sleep</string>
     <string name="w_button_stop_both">Stop both</string>
@@ -42,9 +46,11 @@
     <string name="w_button_undo">Undo</string>
     <string name="w_config_baby">Baby</string>
     <string name="w_config_both">Both</string>
+    <string name="w_config_button">Button</string>
     <string name="w_config_description">Feed, Sleep and Nappy are always on your widget. While your baby is unwell, your button shows Health, then goes back to your pick.</string>
     <string name="w_config_first_button">First button</string>
     <string name="w_config_second_button">Second button</string>
+    <string name="w_config_small_description">Pick your two buttons. While your baby is unwell, the second shows Health, then goes back to your pick.</string>
     <string name="w_config_your_button">Your button</string>
     <string name="w_date_apr">{day} Apr</string>
     <string name="w_date_aug">{day} Aug</string>
@@ -65,7 +71,7 @@
     <string name="w_gallery_medium_desc_a">When your baby last fed, slept and had a nappy, and a tap to log the next.</string>
     <string name="w_gallery_medium_desc_b">When your baby last fed, slept and had a nappy. Start and stop sleep right here.</string>
     <string name="w_gallery_medium_title">Feed, sleep, nappy</string>
-    <string name="w_gallery_small_desc">When your baby last fed, and a tap to open Cubby.</string>
+    <string name="w_gallery_small_desc">When your baby last fed, and a tap to log the next one.</string>
     <string name="w_gallery_small_title">Last feed</string>
     <string name="w_header_ask">Still asleep?</string>
     <string name="w_header_updated">Updated {time}</string>
@@ -90,6 +96,8 @@
     <string name="w_small_moment_months">{name} · {age} months today</string>
     <string name="w_small_moment_year1">{name} · 1 year today</string>
     <string name="w_small_moment_years">{name} · {age} years today</string>
+    <string name="w_small_sample_clock">2:40</string>
+    <string name="w_small_sample_name">Your baby</string>
     <string name="w_small_sleep_start">Start</string>
     <string name="w_small_sleep_stop">Stop</string>
     <string name="w_small_twins_label">{names}</string>
@@ -100,6 +108,9 @@
     <string name="w_status_last_feed">Last feed</string>
     <string name="w_status_last_nappy">Last nappy</string>
     <string name="w_status_last_sleep">Last sleep</string>
+    <string name="w_status_no_feed">No feed yet</string>
+    <string name="w_status_no_nappy">No nappy yet</string>
+    <string name="w_status_no_sleep">No sleep yet</string>
     <string name="w_status_not_yet">not logged</string>
     <string name="w_status_since">since {time}</string>
     <string name="w_status_sleep">Sleep</string>

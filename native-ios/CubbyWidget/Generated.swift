@@ -15,6 +15,9 @@ enum WCopy {
     static let a11yMomentYear1 = "{name} is 1 year old today"
     static let a11yMomentYears = "{name} is {age} years old today"
     static let a11yNappyFor = "Nappy for {names}, opens Cubby"
+    static let a11yNoFeed = "No feed yet for {names}"
+    static let a11yNoNappy = "No nappy yet for {names}"
+    static let a11yNoSleep = "No sleep yet for {names}"
     static let a11yPumpFor = "Pump for {names}, opens Cubby"
     static let a11ySleepFor = "Sleep for {names}, opens Cubby"
     static let a11yStartSleepFor = "Start sleep for {names}"
@@ -39,6 +42,7 @@ enum WCopy {
     static let appStackHelp = "One widget per baby? Turn off Smart Rotate so the stack stays where you left it."
     static let appUnwellMarker = "Unwell"
     static let appWhoFor = "Who is this for?"
+    static let buttonOpenCubby = "Open Cubby"
     static let buttonStartBoth = "Start both"
     static let buttonStartSleep = "Start sleep"
     static let buttonStopBoth = "Stop both"
@@ -46,9 +50,11 @@ enum WCopy {
     static let buttonUndo = "Undo"
     static let configBaby = "Baby"
     static let configBoth = "Both"
+    static let configButton = "Button"
     static let configDescription = "Feed, Sleep and Nappy are always on your widget. While your baby is unwell, your button shows Health, then goes back to your pick."
     static let configFirstButton = "First button"
     static let configSecondButton = "Second button"
+    static let configSmallDescription = "Pick your two buttons. While your baby is unwell, the second shows Health, then goes back to your pick."
     static let configYourButton = "Your button"
     static let dateApr = "{day} Apr"
     static let dateAug = "{day} Aug"
@@ -71,7 +77,7 @@ enum WCopy {
     static let galleryMediumDescA = "When your baby last fed, slept and had a nappy, and a tap to log the next."
     static let galleryMediumDescB = "When your baby last fed, slept and had a nappy. Start and stop sleep right here."
     static let galleryMediumTitle = "Feed, sleep, nappy"
-    static let gallerySmallDesc = "When your baby last fed, and a tap to open Cubby."
+    static let gallerySmallDesc = "When your baby last fed, and a tap to log the next one."
     static let gallerySmallTitle = "Last feed"
     static let headerAsk = "Still asleep?"
     static let headerUpdated = "Updated {time}"
@@ -82,7 +88,8 @@ enum WCopy {
     static let lineNoConnection = "No connection, so that didn't save."
     static let lineNotSaved = "That didn't save. Open Cubby to log it."
     static let linePickBaby = "Open Cubby to pick a baby."
-    static let lockAsleepSince = "asleep since {time}"
+    static let lockAsleepSince = "Asleep since {time}"
+    static let lockFed = "Fed"
     static let lockLastFeed = "Last feed {time}"
     static let lockWoke = "woke {time}"
     static let momentMonth1 = "1 month today"
@@ -93,12 +100,16 @@ enum WCopy {
     static let sepDot = " · "
     static let shortcutDiaper = "Log a nappy"
     static let shortcutFeed = "Log a feed"
+    static let shortcutHealth = "Add a health log"
+    static let shortcutNote = "Add a note"
     static let shortcutSleep = "Log sleep"
     static let smallLastFeed = "last feed"
     static let smallMomentMonth1 = "{name} · 1 month today"
     static let smallMomentMonths = "{name} · {age} months today"
     static let smallMomentYear1 = "{name} · 1 year today"
     static let smallMomentYears = "{name} · {age} years today"
+    static let smallSampleClock = "2:40"
+    static let smallSampleName = "Your baby"
     static let smallSleepStart = "Start"
     static let smallSleepStop = "Stop"
     static let smallTwinsLabel = "{names}"
@@ -110,6 +121,9 @@ enum WCopy {
     static let statusLastFeed = "Last feed"
     static let statusLastNappy = "Last nappy"
     static let statusLastSleep = "Last sleep"
+    static let statusNoFeed = "No feed yet"
+    static let statusNoNappy = "No nappy yet"
+    static let statusNoSleep = "No sleep yet"
     static let statusNotYet = "not logged"
     static let statusSince = "since {time}"
     static let statusSleep = "Sleep"
@@ -143,6 +157,9 @@ enum WCopy {
         case "a11y.moment.year1": return a11yMomentYear1
         case "a11y.moment.years": return a11yMomentYears
         case "a11y.nappyFor": return a11yNappyFor
+        case "a11y.noFeed": return a11yNoFeed
+        case "a11y.noNappy": return a11yNoNappy
+        case "a11y.noSleep": return a11yNoSleep
         case "a11y.pumpFor": return a11yPumpFor
         case "a11y.sleepFor": return a11ySleepFor
         case "a11y.startSleepFor": return a11yStartSleepFor
@@ -167,6 +184,7 @@ enum WCopy {
         case "app.stackHelp": return appStackHelp
         case "app.unwellMarker": return appUnwellMarker
         case "app.whoFor": return appWhoFor
+        case "button.openCubby": return buttonOpenCubby
         case "button.startBoth": return buttonStartBoth
         case "button.startSleep": return buttonStartSleep
         case "button.stopBoth": return buttonStopBoth
@@ -174,9 +192,11 @@ enum WCopy {
         case "button.undo": return buttonUndo
         case "config.baby": return configBaby
         case "config.both": return configBoth
+        case "config.button": return configButton
         case "config.description": return configDescription
         case "config.firstButton": return configFirstButton
         case "config.secondButton": return configSecondButton
+        case "config.smallDescription": return configSmallDescription
         case "config.yourButton": return configYourButton
         case "date.apr": return dateApr
         case "date.aug": return dateAug
@@ -211,6 +231,7 @@ enum WCopy {
         case "line.notSaved": return lineNotSaved
         case "line.pickBaby": return linePickBaby
         case "lock.asleepSince": return lockAsleepSince
+        case "lock.fed": return lockFed
         case "lock.lastFeed": return lockLastFeed
         case "lock.woke": return lockWoke
         case "moment.month1": return momentMonth1
@@ -221,12 +242,16 @@ enum WCopy {
         case "sep.dot": return sepDot
         case "shortcut.diaper": return shortcutDiaper
         case "shortcut.feed": return shortcutFeed
+        case "shortcut.health": return shortcutHealth
+        case "shortcut.note": return shortcutNote
         case "shortcut.sleep": return shortcutSleep
         case "small.lastFeed": return smallLastFeed
         case "small.moment.month1": return smallMomentMonth1
         case "small.moment.months": return smallMomentMonths
         case "small.moment.year1": return smallMomentYear1
         case "small.moment.years": return smallMomentYears
+        case "small.sampleClock": return smallSampleClock
+        case "small.sampleName": return smallSampleName
         case "small.sleepStart": return smallSleepStart
         case "small.sleepStop": return smallSleepStop
         case "small.twinsLabel": return smallTwinsLabel
@@ -238,6 +263,9 @@ enum WCopy {
         case "status.lastFeed": return statusLastFeed
         case "status.lastNappy": return statusLastNappy
         case "status.lastSleep": return statusLastSleep
+        case "status.noFeed": return statusNoFeed
+        case "status.noNappy": return statusNoNappy
+        case "status.noSleep": return statusNoSleep
         case "status.notYet": return statusNotYet
         case "status.since": return statusSince
         case "status.sleep": return statusSleep
@@ -329,4 +357,55 @@ enum WActions {
 
 enum WSnapshot {
     static let versions = [1]
+}
+
+enum WMenu {
+    /// The items set at every launch, signed in or not, in menu order, each with the go= value it opens.
+    static let base: [(key: String, go: String)] = [("note", "note"), ("health", "health")]
+    /// The base item that follows the baby items.
+    static let babyTail = "note"
+    /// The icon drawn beside a key's item (an SF Symbol, or a template image in the app's asset catalog), or nil.
+    static func icon(_ key: String) -> ShortcutIcon? {
+        switch key {
+        case "diaper": return .image("CubbyNappy")
+        case "feed": return .symbol("drop.fill")
+        case "health": return .symbol("heart.text.square")
+        case "note": return .symbol("square.and.pencil")
+        case "sleep": return .symbol("moon.zzz")
+        default: return nil
+        }
+    }
+}
+
+/// One theme of the widget palette, read from app/index.html: ground is --surface-2, ink --ink, inkSoft --ink-soft,
+/// then each button category as <name> --<name>, <name>Ink --<name>-ink, <name>Soft --<name>-soft.
+struct WTone: Equatable {
+    let ground: UInt32
+    let ink: UInt32
+    let inkSoft: UInt32
+    let feed: UInt32
+    let feedInk: UInt32
+    let feedSoft: UInt32
+    let sleep: UInt32
+    let sleepInk: UInt32
+    let sleepSoft: UInt32
+    let diaper: UInt32
+    let diaperInk: UInt32
+    let diaperSoft: UInt32
+    let pump: UInt32
+    let pumpInk: UInt32
+    let pumpSoft: UInt32
+    let note: UInt32
+    let noteInk: UInt32
+    let noteSoft: UInt32
+}
+
+enum WPalette {
+    static let day = WTone(ground: 0xFBF7EF, ink: 0x2C2521, inkSoft: 0x6E635B, feed: 0xE29A3B, feedInk: 0x895D24, feedSoft: 0xFBEAD0, sleep: 0x5E6AA8, sleepInk: 0x56629B, sleepSoft: 0xE3E4F4, diaper: 0x56A08E, diaperInk: 0x3C6F63, diaperSoft: 0xDDF0EA, pump: 0xC97FA0, pumpInk: 0x8A576E, pumpSoft: 0xF7E3EC, note: 0x9A8C6E, noteInk: 0x706550, noteSoft: 0xEFE9DA)
+    static let night = WTone(ground: 0x2E2722, ink: 0xF2EADF, inkSoft: 0xC4B8AB, feed: 0xE0A655, feedInk: 0xE0A655, feedSoft: 0x3A2E1C, sleep: 0x8E97D4, sleepInk: 0x8E97D4, sleepSoft: 0x262842, diaper: 0x6FBBA8, diaperInk: 0x6FBBA8, diaperSoft: 0x1E2F2A, pump: 0xD793B0, pumpInk: 0xD793B0, pumpSoft: 0x342029, note: 0xB6A985, noteInk: 0xB6A985, noteSoft: 0x2C281D)
+}
+
+enum WFace {
+    static let display = "Fraunces"
+    static let body = "Nunito Sans"
 }

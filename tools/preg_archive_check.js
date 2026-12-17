@@ -19,6 +19,9 @@
  *   2. blood group and Rh seed the new pregnancy, so she is not asked for facts about her own body
  *      that Cubby already had;
  *   3. the archive gets a door, in the switcher and in Settings, opening a read-only record.
+ * And T93 (12 Dec 2026): the trying door ("We're trying, not pregnant yet" > Start, right under "Your
+ * earlier pregnancy stays saved") replaced the born pregnancy and archived nothing. Both doors now archive
+ * through one archiveBornPregnancy. Section 17 walks that door: main goes red at 17.1, 17.2 and 17.3.
  *
  * WHAT IS DELIBERATELY NOT WIDENED, so a PASS is not read as more than it is.
  *   - the LOSS archive (endPregnancy(true)). The closing sheet promises "Your health logs are
@@ -731,6 +734,44 @@ const seed = (over) => Object.assign({
         txt: (sh.innerText || '').replace(/\s+/g, ' ').trim() };
     });
     ok('so the door still opens onto her record', still.rows === 1, still);
+  }
+
+  /* T93. The other door to the next journey replaced the born pregnancy wholesale and archived nothing:
+     + > We're expecting > "We're trying, not pregnant yet" > Start. The expecting setup says "Your earlier
+     pregnancy stays saved" right above that button. Walked the way a thumb does it, from the same record. */
+  console.log('\n17. the trying door keeps it too');
+  {
+    await load(seed());
+    const walk = await page.evaluate(() => {
+      closeSheet(); openExpectingSetup('due');
+      const s1 = document.querySelector('#sheet.show');
+      const said = s1 ? (s1.innerText || '').replace(/\s+/g, ' ').trim() : '';
+      const toTrying = s1 && [].slice.call(s1.querySelectorAll('button')).filter((b) => /trying, not pregnant yet/i.test(b.innerText || ''))[0];
+      if (!toTrying) return { said, door: false };
+      toTrying.click();
+      const s2 = document.querySelector('#sheet.show');
+      const start = s2 && [].slice.call(s2.querySelectorAll('button')).filter((b) => (b.getAttribute('onclick') || '') === 'savePlanning()')[0];
+      if (!start) return { said, door: true, start: false };
+      start.click();
+      return { said, door: true, start: true };
+    });
+    await sleep(700);
+    ok('the expecting setup promises her earlier pregnancy stays saved, above the trying button',
+      /Your earlier pregnancy stays saved/.test(walk.said) && walk.door && walk.start, walk);
+    const r = await page.evaluate(() => {
+      const a = (state.pregnancyArchive || [])[0] || {}, ct0 = (a.careTeam || [])[0] || {};
+      return { n: (state.pregnancyArchive || []).length, loss: a.loss, born: a.bornBabyId, owner: a.ownerUid, weeks: a.weeks,
+        phone: ct0.phone, appts: (a.appts || []).length, bg: a.bloodGroup, plan: a.birthPlan, weights: (a.weights || []).length,
+        bp: (a.bp || []).length, moments: (a.moments || []).length, cards: Object.keys(a.journey || {}).length,
+        stage: state.pregnancy && state.pregnancy.stage, liveBorn: state.pregnancy && state.pregnancy.bornBabyId,
+        liveTeam: ((state.pregnancy && state.pregnancy.careTeam) || []).length };
+    });
+    ok('17.1 starting to try archives the born pregnancy: one entry, not a loss, knowing its baby',
+      r.n === 1 && r.loss === false && r.born === 'b1' && r.weeks === 38, r);
+    ok('17.2 with her record: care team with the number, every appointment, blood group, birth plan, readings',
+      r.phone === '020 7946 0111' && r.appts === 2 && r.bg === 'O' && /Sam to stay with me/.test(r.plan || '') && r.weights === 1 && r.bp === 1 && r.owner === MAYA, r);
+    ok('17.3 and its keepsakes: moments and the cards she wrote', r.moments === 1 && r.cards === 1, r);
+    ok('17.4 and she is trying now, on a fresh record', r.stage === 'planning' && !r.liveBorn && r.liveTeam === 0, r);
   }
 
   ok('no page errors throughout', errs.length === 0, errs.slice(0, 3));

@@ -44,7 +44,7 @@ const AUTH = 'auth.onAuthStateChanged(async function (user) {';
 const EXITS = [
   { name: 'LL.signOut', file: SF, head: 'window.LL.signOut = async function', reason: 'signout' },
   { name: 'the auth-null answer', file: SF, head: AUTH, line: /^\s*if \(!user\) \{/, reason: 'signout' },
-  { name: 'an account signed in over another', file: SF, head: AUTH, line: /^\s*if \(\(syncUid && syncUid !== user\.uid\) \|\| \(typeof window\.widgetFamilyNotOf === 'function' && window\.widgetFamilyNotOf\(user\.uid\)\)\)/, reason: 'switch' },
+  { name: 'an account signed in over another', file: SF, head: AUTH, line: /^\s*if \(switched \|\| \(typeof window\.widgetFamilyNotOf === 'function' && window\.widgetFamilyNotOf\(user\.uid\)\)\)/, reason: 'switch' },   // switched: another account over this one, family attached or not (T101)
   { name: 'leaveFamily', file: SF, head: 'function leaveFamily(', reason: 'signout' },
   { name: 'showAccessLost', file: SF, head: 'function showAccessLost(', reason: 'accessLost' },
   { name: 'readUserDoc', file: SF, head: 'async function readUserDoc(', reason: 'switch' },   // one reload, so the plain wipe-before rule covers it
@@ -66,6 +66,10 @@ const LISTED = [
     why: 'the reload is the fallback for a page whose store never loaded (LL.signOut, which wipes, runs whenever it exists); without the store no household booted, so nothing was ever exported' },
   { file: NB, head: 'function routeUrl(', loads: 1, teardowns: 0,
     why: 'a sign-in link\'s page load: the fresh page has no syncUid, so its first auth answer wipes \'switch\' when the family key names another account (widgetFamilyNotOf), and \'signout\' when nobody is signed in' },
+  { file: SF, head: 'function confirmAccessLost(', loads: 3, teardowns: 0, calls: ["widgetWipe('accessLost')"],
+    why: 'a refusal that came while her own pointer write was on its way: it wiped \'accessLost\' on entering the wait (T94), and the page opens again when the server lets her in after all, gives no answer, or her own write was refused, so the boot asks afresh and exports the family again if it is still hers' },
+  { file: SF, head: 'function tryRelisten(', loads: 1, teardowns: 0,
+    why: 'brings dead listeners back on the same account and the same family (a refusal undone, or her own new family that reached the server after its listeners were refused): the glass already holds that family, and the boot exports it again; once a minute at most, never while she is mid-entry' },
   { file: SF, head: 'function showReady(', loads: 1, teardowns: 0,
     why: 'the invite\'s Email button opens a mailto: link, which hands the address to the mail app and leaves this page, its account and its family where they are' },
   { file: IDX, head: 'async function startProCheckout(', loads: 1, teardowns: 0,
@@ -74,8 +78,10 @@ const LISTED = [
     why: 'the billing portal is the same round trip as checkout: the same account and family when she comes back' },
   { file: IDX, head: 'function fail(', loads: 1, teardowns: 0,
     why: 'the splash\'s Try again: the boot never finished, so no household booted and nothing was ever exported' },
-  { file: SF, head: 'function teardown(', loads: 0, teardowns: 0, calls: ['leaveFamily()'],
-    why: 'teardown empties memory through leaveFamily, an exit; every caller of teardown is an exit or listed here' },
+  { file: IDX, head: 'function swReloadIfIdle(', loads: 1, teardowns: 0,
+    why: 'a new build is waiting and the page is idle, signed in and booted with nothing unsent: it opens again on the same account and family, whose first export replaces the glass' },
+  { file: SF, head: 'function teardown(', loads: 0, teardowns: 1, calls: ['leaveFamily()'],
+    why: 'teardown empties memory through leaveFamily, an exit; every caller of teardown is an exit or listed here. Its one dropFamilyFromMemory is for an account signed in with no family attached (T101): no family of hers was ever booted onto the glass' },
 ];
 
 /* ---- a small JS scanner: blank comments (strings, templates and regex literals are kept), and find the end of a
@@ -245,6 +251,8 @@ PLANTS.push(
   ['a fourth page load in the listed showInviteMismatch', 'listed counts are exact: function showInviteMismatch(', [inBody(SF, 'function showInviteMismatch(', (b) => b.replace('{', '{ if (!email) location.reload();'))]],
   ['a page load before the wipe in showAccessLost', 'in every other exit the wipe comes before', [inBody(SF, 'function showAccessLost(', (b) => b.replace('accessLostShown = true;', 'accessLostShown = true; if (!hhRef) location.reload();'))]],
   ['a new teardown() in householdSeen', 'every teardown() and dropFamilyFromMemory() call', [inBody(SF, 'function householdSeen(', (b) => b.replace('{', '{ if (!who) teardown();'))]],
+  ['confirmAccessLost enters its wait without the wipe', "listed: function confirmAccessLost( calls widgetWipe('accessLost')", [inBody(SF, 'function confirmAccessLost(', (b) => b.replace("window.widgetWipe('accessLost')", 'void 0'))]],
+  ['a second page load in the listed tryRelisten', 'listed counts are exact: function tryRelisten(', [inBody(SF, 'function tryRelisten(', (b) => b.replace('{', '{ if (!RELISTEN_KEY) location.reload();'))]],
   ['leaveFamily renamed (the lift must find it, not pass for want of it)', 'leaveFamily is found', [[SF, (s) => s.replace('function leaveFamily(', 'function leaveFamilyNow(')]]],
 );
 

@@ -10,6 +10,10 @@ struct CubbyWebRunner: WebRunner {
         webView = (window?.rootViewController as? CAPBridgeViewController)?.webView
     }
 
+    init(webView: WKWebView?) {
+        self.webView = webView
+    }
+
     var ready: Bool { webView != nil }
 
     func run(_ js: String, _ done: @escaping (Any?) -> Void) {

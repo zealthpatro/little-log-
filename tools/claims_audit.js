@@ -114,7 +114,11 @@ async function shoot(page, file, height) {
   record('Settings sheet', setShot, [{ ok: true, label: 'captured for reference' }]);
 
   // ---- CLAIM 2: the medicine schedule reads like a prescription ---------------------------------
+  /* A new medicine has no schedule until she picks one (T87, 6 Dec 2026), so choose "Every few hours"
+     and "4×" the way a parent would, and the helper line this claim reads is then drawn. */
   await page.evaluate(() => { try { closeSheet(); } catch (e) {} render(); openAddMed(); });
+  await sleep(400);
+  await page.evaluate(() => { const t = (l) => [].slice.call(document.querySelectorAll('#sheet .unit-toggle button')).find((b) => b.textContent.trim() === l); const a = t('Every few hours'); if (a) a.click(); const f = t('4×'); if (f) f.click(); });
   await sleep(600);
   const everyX = await page.evaluate(() => {
     const s = document.getElementById('sheet');
@@ -135,6 +139,9 @@ async function shoot(page, file, height) {
   // Set times -> a real time picker
   await page.evaluate(() => { const b = [].slice.call(document.querySelectorAll('#sheet .unit-toggle button')).find((x) => x.textContent.trim() === 'Set times'); if (b) b.click(); });
   await sleep(450);
+  /* No times are chosen for her (T87): she adds the first one herself, and then it is a real picker. */
+  await page.evaluate(() => { const b = [].slice.call(document.querySelectorAll('#sheet button')).find((x) => /Add a time/i.test(x.textContent)); if (b) b.click(); });
+  await sleep(300);
   const times = await page.evaluate(() => {
     const s = document.getElementById('sheet');
     return { inputs: [].slice.call(s.querySelectorAll('input[type=time]')).map((i) => i.value),
@@ -142,7 +149,7 @@ async function shoot(page, file, height) {
   });
   const setShot2 = await shoot(page, '05-medicine-settimes.png', 1500);
   record('Medicine: "Set times" offers a real time picker', setShot2, [
-    { ok: times.inputs.length >= 2, label: 'time inputs are present', detail: times.inputs.join(', ') },
+    { ok: times.inputs.length >= 1, label: 'a time input is present once she adds a time', detail: times.inputs.join(', ') },
     { ok: times.addBtn, label: '"+ Add a time" is offered' },
   ]);
 
