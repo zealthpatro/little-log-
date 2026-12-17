@@ -399,7 +399,9 @@ async function suite(src, opts) {
   {
     world.cacheUrls.clear();
     /* Addresses no earlier section mailed, so each is a real send (the stand-in cache keeps a cooldown for ever). */
-    const addrs = ['zz.tester+k6@' + GMAIL, 'mum@example.com'];
+    /* Every piece the matcher looks for is five letters or more: the cooldown key ends in an HMAC that is new each run
+       (a fresh test key), and a three-letter piece ("mum") turned up in one by chance, about one run in 160 (13 Dec). */
+    const addrs = ['zz.tester+k6@' + GMAIL, 'mumsie@example.com'];
     const refs = [];
     for (const a of addrs) {
       const c = await sendCode(a); refs.push(c.body && c.body.sendRef);
@@ -408,15 +410,15 @@ async function suite(src, opts) {
     gap();
     for (const r of refs) await status(r);
     const urls = [...world.cacheUrls];
-    const words = ['@', '%40', 'tester', 'zztester', 'mum', 'gmail', 'example'];
+    const words = ['@', '%40', 'tester', 'zztester', 'mumsie', 'gmail', 'example'];
     const holds = (u) => words.filter((x) => u.toLowerCase().includes(x));
     ok('cache-keys-seen', 'cache traffic was seen: cooldown keys for both senders and status keys',
       urls.some((u) => /^https:\/\/cooldown\.cubby\.internal\/code\//.test(u)) && urls.some((u) => /^https:\/\/cooldown\.cubby\.internal\/link\//.test(u)) && urls.some((u) => /^https:\/\/signin-status\.cubby\.internal\//.test(u)), urls);
     ok('cache-no-address', 'no cache key holds an address or any piece of one', urls.every((u) => holds(u).length === 0), urls.filter((u) => holds(u).length));
     ok('cache-no-ref', 'and none holds a sendRef', refs.filter(Boolean).length === 4 && urls.every((u) => refs.every((r) => !r || !u.includes(r))), urls);
     ok('cache-matcher-works', 'companion: the same matcher finds the address in the key the old Worker used',
-      holds('https://cooldown.cubby.internal/code/' + encodeURIComponent('zztester@' + GMAIL)).length > 0);
-    const exp = mod.__signin && mod.__signin.cooldownRequest ? (await mod.__signin.cooldownRequest(SA, 'code', 'mum@example.com')).url : '';
+      holds('https://cooldown.cubby.internal/code/' + encodeURIComponent('zztester@' + GMAIL)).length > 0 && holds('https://cooldown.cubby.internal/link/' + encodeURIComponent('mumsie@example.com')).length > 0);
+    const exp = mod.__signin && mod.__signin.cooldownRequest ? (await mod.__signin.cooldownRequest(SA, 'code', 'mumsie@example.com')).url : '';
     ok('cooldown-key-exported', 'the exported cooldownRequest names the key the code sender used', !!exp && urls.includes(exp), exp);
 
     const a = fresh('cool');
