@@ -1833,6 +1833,15 @@ def _promo_cell(ph, track):
 def _phone(splash):
     if not splash:
         return Image.new('RGB', (BOXW, BOXH), (246, 244, 240))
+    if os.path.basename(splash) == 'splash-bear.png':   # the bear alone (from 2026-12-17): on cream, as the launch screen draws it
+        bear = Image.open(splash).convert('RGBA')
+        W, H = 390 * 3, 844 * 3
+        can = Image.new('RGB', (W, H), (247, 242, 232))
+        w = round(.22 * H)
+        h = round(w * bear.height / bear.width)
+        bear = bear.resize((w, h), Image.LANCZOS)
+        can.paste(bear, ((W - w) // 2, round(H * .46) - h // 2), bear)
+        return _fit(can)
     im = Image.open(splash).convert('RGB')
     n = im.width
     w = int(n * 390 / 844)
@@ -1874,7 +1883,7 @@ def proof_sheet(before, native_before, after_root, native_after, out_dir, old_na
             _card_cell(_open(j('icons/logo-512.png'))),
             _fit(Image.open(_open(j('og/articles/baby-blues-explained.png'), j('og/articles.png')) or j('icons/logo-512.png'))),
             _promo_cell(_open(j('og/producthunt/ph-hero.png')), _open(j('icons/screenshots/track.png'))),
-            _phone(_open(os.path.join(ios, 'Splash.imageset', 'splash-2732x2732.png'))),
+            _phone(_open(os.path.join(ios, 'Splash.imageset', 'splash-bear.png'), os.path.join(ios, 'Splash.imageset', 'splash-2732x2732.png'))),
             _minis(native, _open(j('icons/favicon.png'))),
         ]
     titles = ['Home-screen icon (iOS app, 60pt@3x)', 'Masked shapes (maskable, Android round, adaptive)', 'Website top bar and browser tab',
