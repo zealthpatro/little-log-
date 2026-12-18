@@ -273,11 +273,16 @@ const OWN_LABEL = /^\W{0,4}[Cc]oming soon\b/;  // read right where the name ends
 /* Who runs Cubby (the founder's legal entity, 18 Dec 2026; the CEO approved the line), claims_truth_check.py's OPERATOR
    and RUN_BY (PR6a), compared with its RUN_BY once this tree has it. Both pages show RUN_BY, word for word, where a
    reader sees it (the footer they share), and every naming of the operator, in the text or an attribute, is exactly
-   OPERATOR: no "RAS Inc" without its full stop, "RAS, Inc.", "Ras Inc." or "RAS Incorporated". No "[Legal entity"
-   placeholder is left. */
+   OPERATOR: no "RAS Inc" without its full stop, "RAS, Inc.", "Ras Inc." or "RAS Incorporated", no "RASInc." with no
+   space, and no other company ending ("RAS LLC", "RAS Ltd.", "RAS FZ-LLC"). No "[Legal entity" placeholder is left. */
 const OPERATOR = 'RAS Inc.';
 const RUN_BY = 'Cubby is run by ' + OPERATOR;
-const NAMES_OPERATOR = /\bR\.?\s?A\.?\s?S\b\.?,?\s*Inc(?:orporated|\b)\.?/gi;
+/* RAS, its letters dotted or spaced or not, then any space, hyphen or none, then a company ending: Inc and the endings of
+   the US, the UK, Europe, India, Australia and the UAE's free zones. claims_truth_check.py's NAMES_OPERATOR (PR6a) is the
+   same pattern. */
+const NAMES_OPERATOR = new RegExp('\\bR\\.?\\s?A\\.?\\s?S\\.?,?[\\s-]*(?:Inc(?:orporated)?|L\\.?L\\.?[CP]|L\\.?P|Ltd|Limited|Corp(?:oration)?'
+  + '|Co(?:mpany)?|P\\.?L\\.?C|GmbH|AG|S\\.?A(?:\\.?S|\\.?R\\.?L)?|S\\.?R\\.?L|S\\.?L|B\\.?V|N\\.?V|Pty|Pvt'
+  + '|FZ-?(?:E|CO|LLC)|DMCC)\\b\\.?', 'gi');
 const PLACEHOLDER = /\[\s*legal\s+entity/i;
 /* claims_truth_check.py has its operator rule (rule 10, PR6a) when it defines OPERATOR, RUN_BY or COPYRIGHT, or names
    the operator at all; then RUN_BY must be found there. */
@@ -398,7 +403,9 @@ function staticFindings(t) {
      placeholder, and the same RUN_BY as claims_truth_check.py's. */
   for (const [name, html] of Object.entries(pages)) {
     if (!shown(html).includes(RUN_BY)) bad('seller', name + ' does not show "' + RUN_BY + '" where a reader sees it');
-    for (const s of sentencesOf(html)) for (const m of s.matchAll(NAMES_OPERATOR)) if (m[0] !== OPERATOR) bad('seller', name + ' names the operator "' + m[0] + '", not exactly "' + OPERATOR + '": "' + s.slice(0, 100) + '"');
+    /* Read across the sentence ends: "R.A.S. LLC" splits after "R.A.S.", so one sentence holds neither name. */
+    const says = sentencesOf(html).join(' ');
+    for (const m of says.matchAll(NAMES_OPERATOR)) if (m[0] !== OPERATOR) bad('seller', name + ' names the operator "' + m[0] + '", not exactly "' + OPERATOR + '": "' + says.slice(Math.max(0, m.index - 40), m.index + 60) + '"');
     if (PLACEHOLDER.test(decode(html))) bad('seller', name + ' still has a "[Legal entity" placeholder');
   }
   const theirRunBy = pyLine(t.claimsPy, 'RUN_BY');
@@ -533,6 +540,11 @@ async function selfTestStatic(t) {
   const D = (f) => (x) => Object.assign({}, x, { done: f(x.done) });
   /* The three labelled items as pay-page.js joins them. */
   const LABEL = ' <span class="soon">Coming soon</span>', ITEMS = UNBUILT.map((n) => '<li>' + n + LABEL + '</li>').join('\n');
+  /* Each of NAMES_OPERATOR's company endings, and RAS with no space or a hyphen; claims_truth_check.py (PR6a) stages the
+     same list. */
+  const OPERATOR_VARIANTS = ['RASInc.', 'RAS-Inc.', 'R.A.S. LLC', 'RAS LLC', 'RAS L.L.C.', 'RAS LLP', 'RAS LP', 'RAS Ltd.', 'RAS Limited',
+    'RAS Corp.', 'RAS Corporation', 'RAS Co.', 'RAS Company', 'RAS PLC', 'RAS GmbH', 'RAS AG', 'RAS S.A.', 'RAS SAS', 'RAS SARL',
+    'RAS S.R.L.', 'RAS S.L.', 'RAS B.V.', 'RAS N.V.', 'RAS Pty Ltd', 'RAS Pvt. Ltd.', 'RAS FZE', 'RAS FZCO', 'RAS FZ-LLC', 'RAS DMCC'];
   const STAGES = [
     ['a script tag injected into the page', 'no-script', P((s) => rep(s, '</body>', '<script src="https://static.cloudflareinsights.com/beacon.min.js"></script></body>'))],
     ['an onclick handler', 'no-script', D((s) => rep(s, '<a class="cta"', '<a onclick="x()" class="cta"'))],
@@ -633,6 +645,9 @@ async function selfTestStatic(t) {
     ['"Ras Inc." on the done page', 'seller', D((s) => rep(s, '</main>', '<p>Ras Inc. reads every email.</p></main>'))],
     ['"RAS Incorporated"', 'seller', P((s) => rep(s, '</main>', '<p>Made by RAS Incorporated.</p></main>'))],
     ['"RAS INC."', 'seller', P((s) => rep(s, '</main>', '<p>Made by RAS INC. for families.</p></main>'))],
+    /* No space, and every other company ending NAMES_OPERATOR knows, one stage each (copy skeptic, 18 Dec 2026). */
+    ...OPERATOR_VARIANTS.map((v) => ['"' + v + '"', 'seller', P((s) => rep(s, '</main>', '<p>Made by ' + v + ' for families.</p></main>'))]),
+    ['"RASInc." on the done page', 'seller', D((s) => rep(s, '</main>', '<p>RASInc. reads every email.</p></main>'))],
     ['RUN_BY reworded', 'seller', P((s) => rep(s, RUN_BY + '<', 'Cubby is a RAS Inc. app.<'))],
     ['RUN_BY with the hidden attribute', 'seller', P((s) => rep(s, '<p>' + RUN_BY, '<p hidden>' + RUN_BY))],
     ['RUN_BY inside aria-hidden="true" on the done page', 'seller', D((s) => rep(s, '<p>' + RUN_BY, '<p aria-hidden="true">' + RUN_BY))],
@@ -705,6 +720,8 @@ async function selfTestStatic(t) {
       claimsPy: "UNBUILT = ('Adaptive routines', 'Always-on reminders')\n" })],
     ['claims_truth_check.py with the same OPERATOR and RUN_BY', (x) => Object.assign({}, x, { claimsPy: "OPERATOR = 'RAS Inc.'\nRUN_BY = 'Cubby is run by RAS Inc.'\n" })],
     ['the operator\'s possessive, RAS Inc.\'s', D((s) => rep(s, '</main>', '<p>RAS Inc.\'s team reads every email.</p></main>'))],
+    ['words that only look like a name with an ending (extras co-sleeping, bras company, Ras Al Khaimah, rascal)', D((s) => rep(s, '</main>',
+      '<p>Extras, co-sleeping tips. Nursing bras, company included. Ras Al Khaimah families. A rascal.</p></main>'))],
   ];
   for (const [label, f] of greens) { const got = staticFindings(f(t)); ok('companion: ' + label + ' is not flagged', got.length === 0, got); }
 }
