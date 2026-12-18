@@ -700,7 +700,9 @@ async function selfTestStatic(t) {
     ['claims_truth_check.py with the same UNBUILT', (x) => Object.assign({}, x, { claimsPy: "UNBUILT = ('Adaptive routines', 'Always-on reminders', 'Insights')\nSOON = 1\n" })],
     ['the same as a list over several lines, in double quotes', (x) => Object.assign({}, x, { claimsPy: 'UNBUILT = [\n    "Adaptive routines",\n    "Always-on reminders",\n    "Insights",\n]\n' })],
     ['a running-text "(coming soon)" right after its name', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few extras, insights (coming soon) among them.'))],
-    ['Insights shipped and its label taken off', (x) => Object.assign({}, x, { unbuilt: x.unbuilt.filter((n) => n !== 'Insights'), product: rep(x.product, '<li>Insights' + LABEL, '<li>Insights') })],
+    /* claims_truth_check.py ships it too: on a tree with PR6a's UNBUILT, the lists must still agree. */
+    ['Insights shipped and its label taken off', (x) => Object.assign({}, x, { unbuilt: x.unbuilt.filter((n) => n !== 'Insights'), product: rep(x.product, '<li>Insights' + LABEL, '<li>Insights'),
+      claimsPy: "UNBUILT = ('Adaptive routines', 'Always-on reminders')\n" })],
     ['claims_truth_check.py with the same OPERATOR and RUN_BY', (x) => Object.assign({}, x, { claimsPy: "OPERATOR = 'RAS Inc.'\nRUN_BY = 'Cubby is run by RAS Inc.'\n" })],
     ['the operator\'s possessive, RAS Inc.\'s', D((s) => rep(s, '</main>', '<p>RAS Inc.\'s team reads every email.</p></main>'))],
   ];
