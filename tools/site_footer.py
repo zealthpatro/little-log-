@@ -11,7 +11,8 @@ changes nothing. Per page, the first that fits:
   2. a page with the site footer (<footer class="foot">: the hand-written top pages) gains <div class="copy"> at its end;
   3. any other page (the article library, the vaccine schedules, the editorial page) gains <footer class="copy"> right
      after its </main>, outside the words tools/clinical_lock_check.js hashes, or before </body> when it has no <main>.
-.copy is styled once, in vax.css, which every one of these pages loads. tools/gen_category_hub.py and
+The line is styled in two places: footer.copy (3) in vax.css, and the site footer's .foot .copy (2) in site.css. A page
+that loads neither shows it unstyled, as 404.html showed its whole footer before this. tools/gen_category_hub.py and
 tools/gen_vax_country.py write the same footer, so a page they rebuild keeps it.
 """
 import os
