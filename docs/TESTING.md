@@ -121,7 +121,8 @@ see. In `tools/gates.js` such a gate carries `mut: [inputs]` (a trailing `/` is 
 - off: a suite + mutants gate runs as its suite alone (`--self-test` dropped); a `mutOnly` gate does not run.
   The run prints which passes are off.
 Today: usage-ingest-mut, usage-route-mut, usage-erasure-mut, the seven admin gates, usage-tracker,
-fuzz-rules, chaos, usage-tracker-emu and usage-d1. The inputs are declared by hand, wide on purpose, until the
+fuzz-rules, chaos, usage-tracker-emu, usage-d1 and rules-ceiling-mut. The inputs are declared by hand,
+wide on purpose, until the
 traced input sets of plan item 15 exist; `mut-select`'s self-test reads each gate's script, follows its
 relative requires, and fails any repo path they name that the inputs leave out (it found
 `docs/ADMIN-DEPLOY.md` and `firebase.json` missing on its first run). A missed input means a loosened
@@ -395,6 +396,42 @@ node tools/fuzz_rules.js --self-test           # gate: four planted rule bugs ca
 A disagreement is either a rules bug or a model that no longer states the intent. Either way the
 report names the op and the role; decide which, and fix that one.
 
+## The rules ceiling: test/rules-ceiling-emulator.test.js
+
+Firestore refuses any rules decision that evaluates more than 1000 expressions, whatever the data. Gates
+`rules-ceiling` (the suite) and `rules-ceiling-mut` (its mutants), emulator tier, one emulator each.
+
+- **What it measures.** For each of the 36 legitimate household write paths (the joins by link and by email
+  invite, with what else the joiner holds; caregiver and owner saves; leaving; the per-family invite; the
+  household create), headroom K: how many always-true filler terms (about 6 expressions each) still fit in
+  front of the deciding rule, on a scratch copy of this tree's `firestore.rules` with line numbers unchanged.
+  used ≈ 1001 − 6K, margin = 1000 / used. Each write is the one the app sends, batch and all, on the
+  largest plausible family (30 members, a 450 KB blob). K is measured exactly every run, starting at the pin.
+- **Prints every run:** a table of path, accepting branch, pin, K, used, margin and verdict; the worst path;
+  how many paths are under the 2x bar (K ≥ 84, printed, not gated).
+- **Red:** calibration moved (a filler-only rule must pass at 167 terms and hit the ceiling at 168); a
+  legitimate write refused; an unsound edge (refused one term past K for a reason other than the ceiling,
+  or passing more filler than the filler-only rule holds); **ratchet**, any path more than 3 terms below its
+  pin; **hard floor**, any path under `HARD_FLOOR` (1.4x, K ≥ 48), whatever the pins say; a removed
+  member's write passing; K on a 2-member or a 2000-member family differing from the plausible maximum.
+- **`HARD_FLOOR`** is one named constant. It may go to 1.5x once the founder-approved reorder of the join
+  branches lands; not before, because today's worst path (a link join by someone who also holds both email
+  invites, K 55) is at 1.49-1.50x and 1.5x would be red on main.
+- **Per write, not per commit.** The emulator gives each write of a commit its own 1000. Firebase documents
+  the limit per request; if production counts a whole commit as one, a link join also pays for its batch's
+  link claim and user pointer: about 1.42x with nothing held, about 1.18x at worst. That cannot be proven
+  locally, so the gate prints it (measured the same way, from the claim and pointer rules) and does not gate it.
+- **A pin moved.** A rise prints a tighten line: raise the pin in the change that made the room. A fall past
+  the slack is red: make the rules cheaper or, if the cost is wanted, lower the pin in that same change and say
+  why in its commit. The floor holds whatever the pins say. A red calibration means the emulator counts
+  differently: re-measure every pin before trusting the gate again.
+
+```
+node test/rules-ceiling-emulator.test.js                      # the gate, about a minute
+node test/rules-ceiling-emulator.test.js --self-test          # nine mutants, each its own assertion
+RULES_FILE=<staged copy> node test/rules-ceiling-emulator.test.js   # grade another rules file
+```
+
 ## The nightly run: tools/nightly.sh
 
 ```
@@ -480,6 +517,8 @@ restores the holding screen, and update `FLAKE` in the test.
 | train (--go) | the old `--go` put back in a temp copy (push `train/<stamp>:main`, no `gh pr create`): 5 of 20 red, origin main moved |
 | fuzz-worker | three planted bugs in a temp copy of `worker.js`; the 14 Nov value generator, run on the `worker.js` before the sign-in code field was hardened, finds the throw in 60 s (the 13 Nov generator does not) |
 | fuzz-rules | four planted rule bugs, each in its own demo project; the 13 Nov model let the planted photo-read hole through as AGREE |
+| rules-ceiling | 18 Dec 2026, through job.sh, against main 81a46c0b's rules. `RULES_FILE=<a copy with 5 filler terms at the head of the link-join branch>`: the ratchet alone, on all five link joins (K 50, 58, 66, 72, 74 against pins 55, 63, 71, 77, 79), the floor green (worst 1.43x), every other path green. With 10 terms: the ratchet on all five and the hard floor on the worst (K 45, 1.37x). The rules as they are: 36 of 36 green, worst 1.49x |
+| rules-ceiling-mut | `--self-test`, nine mutants, each red on its own assertion and nothing else, the control green: a heavier calibration term (A1), a caregiver branch that lets nobody in (A2), a false filler and the admin bypass, neither read as headroom (A3), 5 terms in the link-join branch (ratchet alone), 10 with the link pins lowered by 10 (floor alone), 10 with the real pins (both), a caregiver branch that lets anyone in, so the removed member saves (A6), and a branch that costs more on a 2-member family (A7) |
 | chaos | a planted lost write (nappies never leave the phone), a generator with its lock removed, the old name-bearing signature, a baby wiped from one phone's blob and saved, a planted 420 px row in the scroller (and the night wash that must NOT count), and a replay that breaks another invariant (exit 2). A member whose sign-in is ten minutes old (the Auth emulator's `lastLoginAt` moved back, read from her phone) deletes her account; with the action's sign-in again taken out, the same deletion must be refused (`reauth_unsupported`), and planted to skip the leave it must break the new invariant (a resolved deletion with her still in the family). And a deletion that stops at the login on the real SDK (its account delete failing on the wire), then a reload, then signing in again and deleting: against `app/store-firebase.js` of 93730af1 she was left signed in on the family she had left, and after a reload she was still signed in ("not left signed out on the sign-in screen", "not still signed out ... after a reload"). And a family's exit (Olive on two phones removes Nina, then deletes her account): against the app files of 72d7c68f, "the goodbye is not what she sees: the centre of her screen is signin" and "her user record is on the server again (her other phone wrote it back)"; both are planted in the self-test (the goodbye at z-index 4000, the pointer as a merge). With the pointer write taken out, "nina was removed and her own record does not say so" (a replay of the same script, not a standing plant) |
 | loss-archive | pointed at another session's `:8080` it refuses by name instead of grading that tree |
 | mhealth-read-first-emu | `STORE_FROM=<main 68b8243e's app/store-firebase.js>` (7 Dec 2026): a first sign-in on her second phone, the server's answer to her own health read held, ticked the checklist and her whole record on the server became `{ glucose: [], glucoseUnit: 'mmol', urine: [], supplements: [], conditions: {}, moodLog: [], ... }` (1.1 red), the sharing write did the same (1.2), her tablet's cached older copy went over a newer weight (3.1), a refused listen never came back (5.1), and a "not there" on the echo of her first journey write cleared her journey (0.1, 0.2). `STORE_FROM=<f0f897dd's>`, the held-edit design this replaced: every input stayed open before the answer (1.3, 4.1, 5.0), and a relaunch with no connection, her read slower than the app, emptied glucose, glucoseUnit, urine, nausea, supplements, supplementLog, conditions and moodLog on the server and kept only her weights (4.2: its old test looked at weights alone). `INDEX_FROM=<ece134e2's app/index.html>` (12 Dec 2026): a pregnancy started on her relaunched phone before the server answered took on the last one's weights, readings, conditions and care team, on her phone and on the server (6.1, 6.2, 6.3), and one closed on a second phone before it answered was archived without her mood notes, which the close then deleted from the server (7.1, 7.2). `STORE_FROM=<d3fd06dc's>` (12 Dec 2026): a new phone in a family holds no pregnancy until her journey's answer comes, and starting one then went ahead (8.1), took on the born one's whole health on her phone and on the server (8.2, 8.3) and archived nothing (8.4); with her health left behind on the server by a phone offline through a close, a new pregnancy took all of it (8.6). `STORE_FROM=<584538a1's>` (12 Dec 2026): her journey listen refused once left "We're expecting" on "Loading your health records…" for good (10.2), and the journey listener's own server answer did not count (10.3). Every check compares her whole record. 6.0 is the companion to the absence-only 6.2 and 6.3: the same matcher finds the last pregnancy's health on her phone and the server. Eighteen mutants run in every run, each against the checks written for it: eleven of this store, the sync guard out (1.1), the sharing guard out (1.2), the read counted as answered on the cached copy (3.1), the inputs never waiting (1.3 and 4.1), no listening again (5.1), any "not there" taking her journey away (0.1; 0.3 is its companion: once the server has shown her journey, the same "not there" still takes it away), a phone with no pregnancy not waiting for her journey's answer (8.1), her health not listened to while no pregnancy is here (8.5), that answer not folded into the pregnancy that arrives after it (8.4), her journey listen never listening again (10.2), and the journey listener's answer not counted (10.3); and seven of the page, starting or closing a pregnancy never waiting for her record (6.1 and 7.1), then each of the expecting, trying and close sheets and Save, Start and Keep alone (9.1 to 9.6). A page served from interception needs Chrome's LocalNetworkAccessChecks off to reach the emulators; the suite's Chrome has it off |
