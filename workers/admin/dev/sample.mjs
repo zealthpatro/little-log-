@@ -102,7 +102,7 @@ export function sampleWorld(opts) {
   const H4 = 'HHID_sample_dana';
   put('households/' + H4, { ownerId: 'UID_sample_dana', createdAt: new Date(ago(150)), members: { UID_sample_dana: 'owner', UID_sample_sam: 'caregiver' },
     memberInfo: { UID_sample_dana: mi('Dana', 'Mum', 'owner'), UID_sample_sam: mi('Sam', 'Dad', 'caregiver', ago(140)) },
-    app: { babies: [{ name: C ? 'ZZ-BABYNAME-7731' : 'Leo', birth: ago(152) }] }, pro: { plan: 'base', status: 'active' } });
+    app: { babies: [{ name: C ? 'ZZ-BABYNAME-7731' : 'Leo', birth: ago(152) }] }, pro: { active: true, plan: 'base', status: 'active' } });
   for (let d = 10; d < 30; d++) ev(H4, 'd' + d, dayAt(d, 6, 0), d % 2 ? 'UID_sample_sam' : 'UID_sample_dana', 'feed');
   put('users/UID_sample_dana', { householdId: H4, acq: { source: 'newsletter' }, push: { enabled: true, tz: 'America/New_York' }, teamNotes: 'off' });
   put('users/UID_sample_sam', { householdId: H4, push: { enabled: true, tz: 'America/New_York' } });
