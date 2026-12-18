@@ -788,6 +788,18 @@ EMU_GATES.push(
   { name: 'paddle-webhook-emu', self: ['node', 'test/paddle-webhook-emulator.test.js'] },
   { name: 'paddle-webhook-emu-mut', self: ['node', 'test/paddle-webhook-emulator.test.js', '--self-test'], mut: mutOf('test/paddle-webhook-emulator.test.js', 'test/helpers/paddle-fake.js', 'workers/pro-billing/', 'workers/shared/', 'workers/admin/dev/d1-miniflare.mjs', 'tools/gates.js', 'firebase.json'), mutOnly: true },
 );
+/* Paddle billing, PR2, the app half: the same Worker on workerd writing to the Firestore emulator, read by this
+   tree's app on two phones in Chrome (the owner and a caregiver, signed in on the Auth emulator, under the real
+   rules). Pro on at bind on both phones with no reload, kept through a trial's conversion and a cancel scheduled
+   for the period end, off at the normal end and on a full refund, the Then vs Now card's exact words, and the
+   app's 3-day grace on a pinned clock, day and hour (on at 2.5 days late, off at 3.5). Selling is switched on in
+   the test's own pages only. Self-hosting (FS_PORT, AUTH_PORT, HUB_PORT, LOG_PORT, WS_PORT; WEB_PORT is
+   workerd's, STATIC_PORT the app's server). The -mut pass breaks temp copies of the app and of the Worker's
+   modules 10 ways and each break must turn its named rows red. */
+EMU_GATES.push(
+  { name: 'paddle-app-emu', self: ['node', 'test/paddle-app-emulator.test.js'] },
+  { name: 'paddle-app-emu-mut', self: ['node', 'test/paddle-app-emulator.test.js', '--self-test'], mut: mutOf('test/paddle-app-emulator.test.js', 'test/helpers/paddle-fake.js', 'workers/pro-billing/', 'workers/shared/', 'workers/admin/dev/d1-miniflare.mjs', 'tools/gates.js', MUT_APP), mutOnly: true },
+);
 
 /* The tree server's port. Inside EMU_PORT_RANGE when one is set, so a session that agreed a band stays in
    it for every port this runner binds, taken from the TOP of the band so the emulator picks (which start
