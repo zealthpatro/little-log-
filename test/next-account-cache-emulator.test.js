@@ -548,6 +548,10 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       };
     }, 2);
   });
+  /* Her own writes answered before she reopens. The server holding an entry does not mean this page has heard its
+     answer: a reload before it does keeps the entry in the quick-close outbox, and boot puts it back in memory
+     (rightly: to this page it is still owed). H and H3 need memory to start without the older entries. */
+  const writesConfirmed = (page) => page.evaluate(() => window.firebase.firestore().waitForPendingWrites().then(() => new Promise((r) => setTimeout(r, 500))));
   const heldReads = (page) => page.evaluate(() => ({ reads: (window.__heldReads || []).map((r) => ({ path: r.path, state: r.state })), pending: window.cubbyHistoryPending }));
   const heldRead = async (page, n, how) => {
     const went = await page.evaluate((i, h) => window.__releaseRead(i, h), n, how);
@@ -1627,6 +1631,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     const mk = { babyIds: ['bnora'], babyNames: ['Baby-of-Nora'], eventIds: oldIds, notes: ['Nora-old-1', 'Nora-old-2'], photoIds: [] };
     ok('(the matcher finds her baby and both older entries in Nora\'s own family)',
       !!(await until(async () => { const m = await marksIn(hidN, mk); return (m.babies.length === 1 && m.events.length === 2) ? m : null; }, 10000)), await marksIn(hidN, mk));
+    await writesConfirmed(P);
     await holdHistoryReads(P);
     await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
     ok('Nora opens Cubby again, still signed in', await booted(P, noraUid));
@@ -1728,6 +1733,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     const mkO = { babyIds: ['bolive'], babyNames: ['Baby-of-Olive'], eventIds: oOldIds, notes: ['Olive-old-1', 'Olive-old-2'], photoIds: [] };
     ok('(the matcher finds her baby and both older entries in Olive\'s own family)',
       !!(await until(async () => { const m = await marksIn(hidO, mkO); return (m.babies.length === 1 && m.events.length === 2) ? m : null; }, 10000)), await marksIn(hidO, mkO));
+    await writesConfirmed(P);
     await holdHistoryReads(P);
     await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
     ok('Olive opens Cubby again, still signed in', await booted(P, oliveUid));
