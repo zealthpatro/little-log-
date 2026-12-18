@@ -24,7 +24,9 @@
  * says which lines each page must show (NEEDS); this reads them as Chrome renders the page, where CSS
  * can hide them, and stages each way of hiding red on every run (see linesMissing below). The medicine
  * line (MED_NEEDS, 17 Dec 2026) comes with them, and so does UNBUILT: on every page, each Pro extra not
- * built yet shows its own "Coming soon", in sentence case (see labelsMissing below).
+ * built yet shows its own "Coming soon", in sentence case (see labelsMissing below). And COPYRIGHT ("© RAS Inc.",
+ * rule 10, 18 Dec 2026) is painted in the last footer of every page here, with display:none, opacity:0 and a later
+ * footer each staged red, and a footer nested in the last one staged green.
  */
 const path = require('path');
 
@@ -98,6 +100,11 @@ function linesMissing(need, question) {
   for (const [where, line] of need) {
     if (where === 'page') {
       if (!seen(document.body, line)) miss.push('the page does not show "' + line.slice(0, 48) + '..."');
+      continue;
+    }
+    if (where === 'footer') {  // rule 10's COPYRIGHT, in the last footer that sits in no other footer (claims' last to close)
+      const feet = [...document.querySelectorAll('footer')].filter((f) => !f.parentElement || !f.parentElement.closest('footer'));
+      if (!feet.length || !seen(feet[feet.length - 1], line)) miss.push('the last footer does not show "' + line + '"');
       continue;
     }
     const asked = [...document.querySelectorAll('dt')].filter((dt) => norm(dt.textContent) === question);
@@ -207,7 +214,11 @@ if (SELFTEST) {
   const NEEDS = readNeeds();
   if (!NEEDS) bad('claims_truth_check.py --needs gave no lines, so no price page was read for them');
   if (NEEDS && !(NEEDS.unbuilt || []).length) bad('claims_truth_check.py --needs gave no UNBUILT, so no "Coming soon" was read');
-  let linesRead = 0;
+  /* Rule 10's COPYRIGHT ("© RAS Inc."), which claims_truth_check.py finds in each page's last footer from the markup: here
+     it must be painted there, on every page at both widths, where a stylesheet could hide it. */
+  const COPY = NEEDS && NEEDS.lines && NEEDS.lines.copyright;
+  if (NEEDS && !COPY) bad('claims_truth_check.py --needs gave no copyright line, so no footer was read for it');
+  let linesRead = 0, footersRead = 0;
   const labelsSeen = {};
   for (const v of VIEWS) for (const p0 of PAGES) {
     const p = p0 + (v.mobile ? '' : ' @1280');
@@ -293,6 +304,12 @@ if (SELFTEST) {
       if (miss.length) bad(`${p} ${miss.join('; ')}`);
       else ok(`${p} shows the ${need.length} line${need.length > 1 ? 's' : ''} claims_truth_check.py's NEEDS asks for`);
     }
+    if (COPY) {
+      footersRead++;
+      const miss = await page.evaluate(linesMissing, [['footer', COPY]], NEEDS.question);
+      if (miss.length) bad(`${p} ${miss.join('; ')}`);
+      else ok(`${p} shows "${COPY}" in its last footer`);
+    }
     if (NEEDS && (NEEDS.unbuilt || []).length) {
       const l = await page.evaluate(labelsMissing, NEEDS.unbuilt);
       labelsSeen[p0] = (labelsSeen[p0] || 0) + l.seen;
@@ -312,6 +329,12 @@ if (SELFTEST) {
     const want = Object.keys(NEEDS.pages).length * VIEWS.length;
     if (linesRead === want) ok(`the lines NEEDS asks for were read on ${linesRead} page views (${Object.keys(NEEDS.pages).join(', ')} at two widths)`);
     else bad(`the lines NEEDS asks for were read on ${linesRead} page views, not ${want}: a NEEDS page is missing from PAGES`);
+  }
+  /* Paired, so a green run cannot be one that read no footer: every page, at both widths. */
+  if (COPY) {
+    const want = PAGES.length * VIEWS.length;
+    if (footersRead === want) ok(`"${COPY}" was read in the last footer on ${footersRead} page views`);
+    else bad(`"${COPY}" was read in the last footer on ${footersRead} page views, not ${want}`);
   }
 
   /* Each way of hiding a line staged on the real page, in Chrome: each red. A check that read the markup (textContent)
@@ -365,6 +388,32 @@ if (SELFTEST) {
       const miss = (await page.evaluate(linesMissing, NEEDS.pages[p0], NEEDS.question)).filter((m) => m.includes(MED.slice(0, 48)));
       if (miss.length) ok(`staged ${p0} ${label}: RED`);
       else bad(`staged ${p0} ${label}: stayed green`);
+    }
+  }
+
+  /* The operator's line hidden in its footer, or left in a footer that is no longer the last: each red. A footer nested
+     in the last one (a source note) is not the last footer, as in claims_truth_check.py: green. */
+  if (COPY) {
+    console.log('\nthe operator\'s line in the last footer, each way of losing it staged in Chrome');
+    for (const [p0, kind, red, label] of [
+      ['/about/', 'style', true, 'the line with style="display:none"'],
+      ['/pricing/', 'class', true, 'the line given a class a stylesheet hides (.fine{display:none})'],
+      ['/vaccination-schedule/in/', 'opacity', true, 'the line at opacity:0'],
+      ['/faq/', 'later', true, 'a later footer after it, without the line'],
+      ['/terms/', 'nested', false, 'a footer nested in the last one, without the line']]) {
+      await page.goto(BASE + p0, { waitUntil: 'networkidle2', timeout: 45000 });
+      const applied = kind === 'later' || kind === 'nested'
+        ? await page.evaluate((nested) => {
+          const f = document.createElement('footer'), feet = document.querySelectorAll('footer');
+          f.textContent = 'More links';
+          (nested ? feet[feet.length - 1] : document.body).appendChild(f);
+          return true;
+        }, kind === 'nested')
+        : await page.evaluate(stageHiding, kind, COPY, NEEDS.question, null, null);
+      if (!applied) { bad(`staged ${p0} ${label}: the stage does not apply`); continue; }
+      const miss = await page.evaluate(linesMissing, [['footer', COPY]], NEEDS.question);
+      if (red ? miss.length : !miss.length) ok(`staged ${p0} ${label}: ${red ? 'RED' : 'green'}`);
+      else bad(`staged ${p0} ${label}: ${red ? 'stayed green' : 'went red: ' + miss.join('; ')}`);
     }
   }
 
