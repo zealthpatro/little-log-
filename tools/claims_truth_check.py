@@ -680,7 +680,8 @@ def tastes_problems(path, raw):
 # COPYRIGHT, the CEO's footer with no year, in its last <footer>, but the pages in NO_FOOTER, each with why:
 # python3 tools/site_footer.py stamps it. The address and jurisdiction placeholders stay until the founder answers.
 OPERATOR = 'RAS Inc.'
-RUN_BY = 'Cubby is run by RAS Inc.'  # a plain literal: tools/pay_page_check.js reads it and holds the pay page to it
+# RUN_BY stays one plain literal with nothing after it: tools/pay_page_check.js (PR1b) reads it and holds the pay page to it.
+RUN_BY = 'Cubby is run by RAS Inc.'
 COPYRIGHT = '© RAS Inc.'
 NAMES_OPERATOR = re.compile(r'\bR\.?\s?A\.?\s?S\b\.?,?\s*Inc(?:orporated|\b)\.?', re.I)
 PLACEHOLDER = re.compile(r'\[\s*legal\s+entity', re.I)
