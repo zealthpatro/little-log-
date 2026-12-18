@@ -576,7 +576,12 @@ const EMU_GATES = [
   { name: 'circle-manage', self: ['node', 'test/circle-manage.test.js'] },    // remove/cancel tap through, a removal closes every live link
   { name: 'signin-claim-auth', self: ['node', 'test/signin-claim-auth-emu.test.js'] }, // claiming an unproven account keeps HER one account (real Auth emulator)
   { name: 'next-account-cache-emu', self: ['node', 'test/next-account-cache-emulator.test.js'] }, // what one person logged before signing in never reaches the next account on that phone (real client, real rules)
-  { name: 'next-account-cache-mut', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true }, // T101: each guard taken out of the served store turns its own rows red
+  // In four parts (--part=k/n, every fourth mutant): the one pass took 36 min, then three parts of 37 min each
+  // (#92's B rows) left no room in a 45-min CI shard for anything else.
+  { name: 'next-account-cache-mut', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test', '--part=1/4'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'next-account-cache-mut2', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test', '--part=2/4'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'next-account-cache-mut3', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test', '--part=3/4'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'next-account-cache-mut4', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test', '--part=4/4'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true }, // T101: each guard taken out of the served store turns its own rows red
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
   { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
