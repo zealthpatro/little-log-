@@ -105,7 +105,7 @@ def sprite_face():
     flat = np.asarray(brand.on_ground(master, CREAM)).astype(np.int16)
     cream = np.array(CREAM, np.int16)
     sprite[(np.abs(flat - cream).max(2) <= 1) & (p['alpha'] < 0.98), 3] = 0
-    sp = Image.fromarray(sprite, 'RGBA').crop(face_box(p['alpha']))  # the native crop, so the sizes agree
+    sp = Image.fromarray(sprite).crop(face_box(p['alpha']))  # the native crop, so the sizes agree
     scale = WEB_LONG / max(sp.size)
     return sp, sp.resize((round(sp.width * scale), round(sp.height * scale)), Image.LANCZOS)
 

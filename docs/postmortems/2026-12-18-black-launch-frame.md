@@ -12,6 +12,15 @@
 Cold-opening the Release build on the iOS 27.0 simulator showed a black screen for about 1.0 to 2.5 s, then the
 bear splash, then the welcome screen. The cream the app is painted in was never the first thing seen.
 
+A second thing hid the first: a Release **simulator** build is only linker-signed (`codesign -dv`: "Info.plist=not
+bound"), and for such a bundle the system draws its launch frame black WHATEVER the storyboard is. The new bear
+build was black as built and cream from the first frame once the whole bundle (widget extension included) was
+ad-hoc signed with `codesign -s - --force --deep`, on fresh simulators, with or without the extension, under any
+bundle id. So the earlier simulator sheets of the real app (the 49.1 smoke, relB/relD) were partly that artifact.
+Signed OLD vs NEW, same way, own bundle ids: OLD black 0.7 to 2.6 s on iPhone and 1.3 to 3.0 s on iPad 13, then the
+bear; NEW the bear from the first frame on iPhone, iPad 13 and iPad 11, light and dark, at 0.214 of the long side and
+0.460 of the height (iPad 13: 0.215 / 0.459), unchanged through the hand-off to the web splash.
+
 ## Impact
 Every cold start of the native app on that OS, for as long as the app took to open (longer when slow: the black
 lasted exactly as long as the launch). Nothing was lost and nothing crashed. The 49.1 simulator smoke passed:
@@ -44,6 +53,8 @@ SplashScreen plugin drawing the same storyboard itself, in the app's own process
 - Nothing sets a background anywhere in native code, so the layer colours (all cream, logged at every lifecycle
   point) pointed away from the cause.
 - The first controls used a cream window, which hid the launch frame behind the app's own paint.
+- Our own proof was unsigned until 2026-12-18, and the blank controls were signed: the two differed in more than the
+  launch screen, and the real build staying black after the fix was what exposed it.
 - Screenshot timing on a loaded Mac jittered by about a second; the claim rests on the 2 s sleep controls.
 
 ## What fixed it
@@ -57,8 +68,9 @@ storyboard (`native-ios/LaunchScreen.storyboard`), and removes the old 2732 px f
 |---|--------|------|--------|
 | 1 | Bear-alone launch art, 640 px, on SplashCream (cream in dark too) | Fix | DONE |
 | 2 | `tools/launch_screen_check.js` (gate `launch-screen`): no launch image over 1024 px, names exist, also in the built Assets.car, cream in dark, bear size and place = web splash; five or six plants that must go red | Prevent | DONE |
-| 3 | Look at a build on a phone (iPhone and iPad) before the next upload | Process | TODO (founder's yes for a device build) |
-| 4 | `tools/ios_launch_smoke.sh`: take a frame in the first second and refuse a black one | Prevent | TODO |
+| 3 | Any simulator proof of the launch frame signs the bundle (`codesign -s - --force --deep`) first; an unsigned sim build shows black for a reason that is not in the app | Process | DONE here, TODO in `tools/ios_launch_smoke.sh` |
+| 4 | Look at a build on a phone (iPhone and iPad) before the next upload | Process | TODO (founder's yes for a device build) |
+| 5 | `tools/ios_launch_smoke.sh`: take a frame in the first second and refuse a black one | Prevent | TODO |
 
 ## Lessons
 - A launch screen is drawn by the system, not by the app: nothing the app logs can see it, only a screenshot of it.

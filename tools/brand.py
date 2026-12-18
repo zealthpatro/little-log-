@@ -2323,6 +2323,7 @@ def self_test():
     reg = load_registry()
     keep = [MASTER_REL, REG_REL, '.assetsignore'] + ['tools/' + f for f in ('brand.py', 'brand_style.py', 'gen_brand_icons.py', 'gen_splash.py', 'card_logo.py',
                                                                           'brand_image_check.js', 'gen_app_icon.py', 'requirements-brand.txt')]
+    keep += ['native-ios/LaunchScreen.storyboard']   # gen_splash.py copies it into ios/ (the launch screen is a tracked file now)
     # Files that point at the logo (a page, the 404, the app's service worker and manifest, the sign-in email,
     # the native offline page): set puts the new ?v= on them and bumps the service worker.
     REF_SAMPLE = [SW_REL, 'app/manifest.webmanifest', 'index.html', '404.html', 'cap-web/index.html', 'worker.js', 'articles/baby-blues-explained/index.html']
