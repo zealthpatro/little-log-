@@ -1,6 +1,6 @@
 {
   "_about": "Seconds per gate, for tools/gates.js --shard (longest first). Rebuild: node tools/shard.js --times-from=<files>. A gate missing here counts 60 s.",
-  "_source": "~/cubby-work/suite-times.txt (the serial full run of 28 Nov 2026 on the founder's Mac), and usage-tracker-emu, chaos, usage-d1 and invite-family as timed on 16 Nov 2026 (the emulator-shard comment in .github/workflows/gates.yml); rules-ceiling and rules-ceiling-mut as timed on 18 Dec 2026 (gates.js --record-times on the Mac)",
+  "_source": "~/cubby-work/suite-times.txt (the serial full run of 28 Nov 2026 on the founder's Mac), and usage-tracker-emu, chaos, usage-d1 and invite-family as timed on 16 Nov 2026 (the emulator-shard comment in .github/workflows/gates.yml); rules-ceiling and rules-ceiling-mut as timed on 18 Dec 2026 (gates.js --record-times on the Mac; rules-ceiling-mut again after its mutants went from 9 to 13)",
   "seconds": {
     "admin-access": 62.8,
     "admin-access-log": 336.7,
@@ -146,7 +146,7 @@
     "ritual-flow": 16.9,
     "rules": 6.7,
     "rules-ceiling": 55.1,
-    "rules-ceiling-mut": 65.3,
+    "rules-ceiling-mut": 85.2,
     "sender-name": 0,
     "seo": 19.6,
     "set-item": 2.4,
