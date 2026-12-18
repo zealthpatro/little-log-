@@ -27,22 +27,29 @@
  *   A6 the removed member's writes stay refused.
  *   A7 family size moves nothing: join-link and cg-persist-all have the same K on a 2-member family, on
  *      the largest plausible one and on a 2000-member one.
+ *   A8 RAISE THE PIN: no path's K is more than RATCHET_SLACK terms ABOVE its pin. A change that gains room
+ *      locks it in, or the room drains back to the old pin - 3 later with nothing red.
+ *   A9 the per-commit note is measured every run: a claim or pointer anchor that no longer matches, or an
+ *      edge there that is not the ceiling, is red, never a silent fall back to old numbers.
+ *   A10 the PINS keys are exactly the scenario ids: no pin outlives its path, no path runs unpinned.
  *
  * PER WRITE, NOT PER COMMIT. The emulator gives each write of a commit its own 1000. Firebase documents the
  * limit per request; if production counts a whole commit as one, a link join's batch also pays for the link
  * claim and the user pointer beside it: about 1.42x with nothing held and about 1.18x at worst. That cannot
- * be proven locally. Every run prints it, from the claim and pointer rules measured the same way.
+ * be proven locally. Every run prints it, from the claim and pointer rules measured the same way (A9).
  *
- * A pin is today's K. A rise prints a tighten line: raise the pin in the change that made the room. A fall
- * past the slack is red: make the rules cheaper, or, if the cost is wanted, lower the pin in that same change
- * and say why in its commit. The floor holds whatever the pins say.
+ * A pin is today's K. A rise of 1-3 terms prints a tighten line; past the slack it is red (A8): raise the
+ * pin in the change that made the room. A fall of 1-3 terms prints an eroded line; past the slack it is red
+ * (A4): make the rules cheaper, or, if the cost is wanted, lower the pin in that same change and say why in
+ * its commit. The floor holds whatever the pins say.
  *
  *   node test/rules-ceiling-emulator.test.js               the gate (RULES-CEILING: PASS / FAIL)
  *   node test/rules-ceiling-emulator.test.js --self-test   each mutant must turn its own assertion red
  *   RULES_FILE=<a staged copy> node test/...               grade another rules file (red by hand)
  *
  * Ports: FS_PORT and WS_PORT when tools/gates.js hands them over, else two free ones in 20000-32000.
- * Needs java and the Firestore emulator jar firebase-tools caches in ~/.cache/firebase/emulators.
+ * Needs java and the Firestore emulator jar firebase-tools caches (FIREBASE_EMULATORS_PATH, else
+ * ~/.cache/firebase/emulators): the version test/node_modules' firebase-tools pins, as CI runs it.
  */
 'use strict';
 const fs = require('fs');
@@ -62,7 +69,7 @@ const LIMIT = 1000;
 const CAL_K0 = 167;         // a rule of filler alone passes at 167 terms and is refused at 168 (A1)
 const TERM_COST = 6;        // so one filler term is about 6 expressions (1000/168 < cost <= 1000/167)
 const CAP = CAL_K0 + 1;     // no real write can pass with this many filler terms in front of it (A3)
-const RATCHET_SLACK = 3;    // A4: red when K < pin - 3 (one term is ~6 expressions; 3 terms is ~18)
+const RATCHET_SLACK = 3;    // A4: red when K < pin - 3, A8 when K > pin + 3 (one term is ~6 expressions; 3 is ~18)
 /* A5. 1.4x is K >= 48. The CEO may raise it to 1.5x once the founder-approved reorder of the join
    branches lands. Not before: today the worst path (a link join by someone who also holds both email
    invites, K 55) is at 1.49-1.50x, so 1.5x would be red on main. */
@@ -108,19 +115,34 @@ async function pickPorts() {
   if (out.length < 2) throw new Error('no two free ports in 20000-32000');
   return out;
 }
+/* The Firestore emulator version test/node_modules' firebase-tools pins (what CI's setup:emulators fetches). */
+function pinnedEmulatorVersion() {
+  try {
+    const src = fs.readFileSync(path.join(ROOT, 'test', 'node_modules', 'firebase-tools', 'lib', 'emulator', 'downloadableEmulators.js'), 'utf8');
+    const m = src.match(/firestore:\s*\{\s*version:\s*"([\d.]+)"/);
+    return m ? m[1] : null;
+  } catch (e) { return null; }
+}
+/* FIRESTORE_EMULATOR_JAR if set. Else, in firebase-tools' cache (FIREBASE_EMULATORS_PATH, read as firebase-tools
+   reads it, else ~/.cache/firebase/emulators), the pinned version, so the Mac counts with CI's engine. Only
+   when that one is not cached: the highest there, said out loud (A1 still checks it counts the same). */
 function emulatorJar() {
-  if (process.env.FIRESTORE_EMULATOR_JAR) return process.env.FIRESTORE_EMULATOR_JAR;
-  const dir = path.join(os.homedir(), '.cache', 'firebase', 'emulators');
+  if (process.env.FIRESTORE_EMULATOR_JAR) return { jar: process.env.FIRESTORE_EMULATOR_JAR, why: 'FIRESTORE_EMULATOR_JAR' };
+  const dir = process.env.FIREBASE_EMULATORS_PATH || path.join(os.homedir(), '.cache', 'firebase', 'emulators');
+  const pinned = pinnedEmulatorVersion();
+  const want = pinned && path.join(dir, 'cloud-firestore-emulator-v' + pinned + '.jar');
+  if (want && fs.existsSync(want)) return { jar: want, why: 'the version firebase-tools pins' };
   let jars = [];
   try { jars = fs.readdirSync(dir).filter((n) => /^cloud-firestore-emulator-v[\d.]+\.jar$/.test(n)); } catch (e) {}
   const ver = (n) => n.match(/v([\d.]+)\.jar$/)[1].split('.').map(Number);
   jars.sort((a, c) => { const x = ver(a), y = ver(c); for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; });
-  return jars.length ? path.join(dir, jars[jars.length - 1]) : null;
+  return { dir, jar: jars.length ? path.join(dir, jars[jars.length - 1]) : null,
+    why: pinned ? 'NOT ' + pinned + ', the version firebase-tools pins, which is not in ' + dir + ': the highest there' : 'the highest in ' + dir + ' (no firebase-tools in test/node_modules says which it pins)' };
 }
 const EMU = { proc: null, dir: null, base: '', gone: false, jar: '' };
 async function startEmulator() {
-  const jar = emulatorJar();
-  if (!jar || !fs.existsSync(jar)) throw new Error('no Firestore emulator jar in ~/.cache/firebase/emulators (test/node_modules/.bin/firebase setup:emulators:firestore fetches it), or set FIRESTORE_EMULATOR_JAR');
+  const found = emulatorJar(), jar = found.jar;
+  if (!jar || !fs.existsSync(jar)) throw new Error('no Firestore emulator jar' + (found.dir ? ' in ' + found.dir : ' at ' + jar) + ' (test/node_modules/.bin/firebase setup:emulators:firestore fetches it), or set FIRESTORE_EMULATOR_JAR');
   const [port, ws] = await pickPorts();
   EMU.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-ceiling-emu-'));
   const rules = path.join(EMU.dir, 'firestore.rules');
@@ -143,7 +165,7 @@ async function startEmulator() {
     await new Promise((r) => setTimeout(r, 250));
   }
   EMU.jar = path.basename(jar);
-  console.log('firestore emulator: ' + EMU.jar + ' on 127.0.0.1:' + port + ', project ' + PROJECT);
+  console.log('firestore emulator: ' + EMU.jar + ' (' + found.why + ') on 127.0.0.1:' + port + ', project ' + PROJECT);
 }
 async function stopEmulator() {
   if (EMU.proc) {
@@ -558,10 +580,15 @@ async function gate(o) {
     if (!good) fail('A1', 'calibration', 'the filler-only rule should pass at ' + CAL_K0 + ' terms and be refused by the ceiling at ' + (CAL_K0 + 1) + ': ' + (at.ok ? '' : 'refused at ' + CAL_K0 + ' (' + brief(at.text) + ') ') + (over.ok ? 'passed at ' + (CAL_K0 + 1) : brief(over.text)) + '. The engine counts differently now: re-measure every pin before trusting this gate');
   }
 
+  // A10: the pins and the paths are one list. Checked against every scenario, whatever this run measures.
+  const ids = new Set(SCEN.map((s) => s.id));
+  Object.keys(pins).filter((p) => !ids.has(p)).forEach((p) => fail('A10', p, 'pinned, but no scenario measures it: a path deleted or renamed takes its pin with it'));
+  SCEN.filter((s) => pins[s.id] === undefined).forEach((s) => fail('A10', s.id, 'no pin for this path: measure it and add it to PINS'));
+
   const list = o.paths ? SCEN.filter((s) => o.paths.includes(s.id)) : SCEN;
   for (const sc of list) {
     const pin = pins[sc.id];
-    if (pin === undefined) { fail('A4', sc.id, 'no pin for this path: measure it and add it to PINS'); continue; }
+    if (pin === undefined) continue;   // red above (A10)
     const key = sc.rule || 'update';
     const e = await measure(sc, key, pin);
     const row = { id: sc.id, branch: sc.branch, pin, k: e.k, verdict: [] };
@@ -570,22 +597,32 @@ async function gate(o) {
     else if (!ceilingDecides(e.failText, e.line)) { row.verdict.push('UNSOUND'); fail('A3', sc.id, 'one term past K=' + e.k + ' it was refused for another reason, so K is not headroom: ' + brief(e.failText)); }
     else {
       if (e.k < pin - RATCHET_SLACK) { row.verdict.push('RATCHET'); fail('A4', sc.id, 'K ' + e.k + ' is ' + (pin - e.k) + ' terms (~' + (pin - e.k) * TERM_COST + ' expressions) below its pin ' + pin + ' (slack ' + RATCHET_SLACK + ')'); }
+      else if (e.k < pin) notes.push('eroded within slack: ' + sc.id + ' has K ' + e.k + ', ' + (pin - e.k) + ' term' + (pin - e.k > 1 ? 's' : '') + ' (~' + (pin - e.k) * TERM_COST + ' expressions) below its pin ' + pin + '; ' + (RATCHET_SLACK + 1 - (pin - e.k)) + ' more turns it red. Make it cheaper, or lower the pin in this change and say why');
       if (marginOf(e.k) < HARD_FLOOR) { row.verdict.push('FLOOR'); fail('A5', sc.id, 'margin ' + marginOf(e.k).toFixed(2) + 'x is under the hard floor ' + HARD_FLOOR + 'x (K ' + e.k + ' < ' + FLOOR_K + ')'); }
-      if (e.k > pin) notes.push('tighten: ' + sc.id + ' has K ' + e.k + ', above its pin ' + pin + ': raise the pin to ' + e.k + ' in this change');
+      if (e.k > pin + RATCHET_SLACK) { row.verdict.push('RAISE'); fail('A8', sc.id, 'K ' + e.k + ' is ' + (e.k - pin) + ' terms (~' + (e.k - pin) * TERM_COST + ' expressions) above its pin ' + pin + ' (slack ' + RATCHET_SLACK + '): this change made room; raise the pin to ' + e.k + ' in it, or the room drains back unseen'); }
+      else if (e.k > pin) notes.push('tighten: ' + sc.id + ' has K ' + e.k + ', above its pin ' + pin + ': raise the pin to ' + e.k + ' in this change');
     }
     rows.push(row);
   }
   const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
 
-  if (o.perCommit && byId['join-link'] && byId['join-link'].k >= 0) {
-    // Informational: what the link join's batch would cost if production counted the whole commit as one.
-    try {
-      const sc = SCEN.find((s) => s.id === 'join-link');
-      const claim = await measure(sc, 'claim', 140), pointer = await measure(sc, 'pointer', 164);
-      const sound = (e) => e.k >= 0 && !e.over && ceilingDecides(e.failText, e.line);
-      if (sound(claim) && sound(pointer)) info.perCommit = { claimUsed: usedOf(claim.k), pointerUsed: usedOf(pointer.k) };
-      else info.perCommitError = 'the claim or pointer edge was not the ceiling (claim K ' + claim.k + ', pointer K ' + pointer.k + ')';
-    } catch (e) { info.perCommitError = String(e.message || e); }
+  if (o.perCommit) {
+    /* What the link join's batch would cost if production counted the whole commit as one. The numbers are
+       printed, not gated, but they are MEASURED every run: an anchor that misses or an edge that is not the
+       ceiling is red (A9), never a quiet fall back to the 18 Dec figures. */
+    const jl = byId['join-link'];
+    if (!jl) info.perCommitError = 'join-link was not measured this run';
+    else if (jl.k < 0) info.perCommitError = 'join-link is refused (A2), so its batch has no cost to add to';
+    else {
+      try {
+        const sc = SCEN.find((s) => s.id === 'join-link');
+        const claim = await measure(sc, 'claim', 140), pointer = await measure(sc, 'pointer', 164);
+        const sound = (e) => e.k >= 0 && !e.over && ceilingDecides(e.failText, e.line);
+        if (sound(claim) && sound(pointer)) info.perCommit = { claimUsed: usedOf(claim.k), pointerUsed: usedOf(pointer.k) };
+        else info.perCommitError = 'the claim or pointer edge was not the ceiling (claim K ' + claim.k + ', pointer K ' + pointer.k + ')';
+      } catch (e) { info.perCommitError = String(e.message || e); }
+    }
+    if (info.perCommitError && !(jl && jl.k < 0)) fail('A9', 'per-commit', 'the per-commit note was not measured: ' + info.perCommitError);
   }
 
   if (o.size) {
@@ -636,8 +673,8 @@ function printSummary(res) {
     const extra = pc.claimUsed + pc.pointerUsed;
     console.log('Measured here: claim ~' + pc.claimUsed + ', pointer ~' + pc.pointerUsed + '. Per commit that would be:');
     res.rows.filter((r) => /^join-link/.test(r.id) && r.k >= 0).forEach((r) => console.log('  ' + r.id.padEnd(30) + '~' + (usedOf(r.k) + extra) + ' of ' + LIMIT + ', ' + (LIMIT / (usedOf(r.k) + extra)).toFixed(2) + 'x'));
-  } else console.log('(claim and pointer not measured this run' + (res.info.perCommitError ? ': ' + res.info.perCommitError : '') + '; on 18 Dec 2026 that was ~1.42x with nothing held, ~1.18x at worst)');
-  console.log('That cannot be proven locally, so it is printed, not gated.');
+  } else console.log('Claim and pointer NOT measured this run' + (res.info.perCommitError ? ': ' + res.info.perCommitError : '') + (res.fails.some((f) => f.a === 'A9') ? ' (red, A9)' : '') + '.');
+  console.log('That cannot be proven locally, so the numbers are printed, not gated (that they were measured is: A9).');
   res.notes.forEach((n) => console.log(n));
 }
 
@@ -656,6 +693,12 @@ const CG_HEAD = '|| ( isMember()';               // the first line of the caregi
 const LINKS = ['join-link-both-invites', 'join-link-family-invite', 'join-link-legacy-here', 'join-link-legacy-elsewhere', 'join-link'];
 const linkPad = (n) => editLine(RULES, LINK_HEAD, '|| ( ' + padExpr(n, FILLER) + ' && request.auth != null');
 const lowered = (n) => Object.assign({}, PINS, Object.fromEntries(LINKS.map((id) => [id, PINS[id] - n])));
+// The link branch's single-use check: the link was not yet consumed before this batch.
+const SPENT_CHECK = "&& get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('consumed', false) != true";
+// The link branch's last line: she clears only her own pending row. Taking it out gains ~10 terms on every link join.
+const LINK_ROW = "&& onlyClearsOwnPending('pendingLinks', get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('rowId', request.resource.data.joinToken)) ) );";
+const USERS_MATCH = 'match /users/{uid} {';   // the first line of the pointer anchor
+const pinsMoved = () => { const p = Object.assign({}, PINS, { 'join-link-retired': 60 }); delete p['cg-bear']; return p; };
 const MUTANTS = [
   { id: 'M1', what: 'the engine counts a filler term differently (a heavier term calibrated)', red: { A1: ['calibration'] },
     o: () => ({ calibrate: true, calTerm: '(request.time != null) == true', paths: [] }) },
@@ -675,6 +718,14 @@ const MUTANTS = [
     o: () => ({ rules: editLine(RULES, CG_HEAD, '|| ( true'), refused: true, paths: [] }) },
   { id: 'M9', what: 'a branch that costs 10 terms more on a 2-member family', red: { A7: SIZE_PATHS },
     o: () => ({ rules: editLine(RULES, CG_HEAD, '|| ( (resource.data.members.size() > 2 || ' + padExpr(10, FILLER) + ') && isMember()'), size: true, paths: SIZE_PATHS }) },
+  { id: 'M10', what: 'the link branch\'s single-use check gone: the removed member comes back on her spent link', red: { A6: ['removed-member-spent-link'] },
+    o: () => ({ rules: editLine(RULES, SPENT_CHECK, '&& true'), refused: true, paths: [] }) },
+  { id: 'M11', what: 'the link branch made ~10 terms cheaper with the pins left where they were: raise the pin', red: { A8: LINKS },
+    o: () => ({ rules: editLine(RULES, LINK_ROW, '&& true ) );'), paths: LINKS.concat(['join-family-invite']) }) },
+  { id: 'M12', what: 'a comment on the user pointer\'s match line: its anchor misses, and the per-commit note is red, not old numbers', red: { A9: ['per-commit'] },
+    o: () => ({ rules: editLine(RULES, USERS_MATCH, USERS_MATCH + ' // her pointer to her family'), perCommit: true, paths: ['join-link'] }) },
+  { id: 'M13', what: 'a pin left behind by a retired path, and a path with no pin', red: { A10: ['join-link-retired', 'cg-bear'] },
+    o: () => ({ pins: pinsMoved(), paths: [] }) },
 ];
 function judgeMutant(m, fails) {
   const problems = [], got = {};
@@ -689,8 +740,8 @@ function judgeMutant(m, fails) {
 }
 async function selfTest() {
   const all = new Set(); MUTANTS.forEach((m) => (m.o().paths || []).forEach((p) => all.add(p)));
-  console.log('control: the mutants\' ' + all.size + ' paths, calibration, family size and the refused writes, on the rules unmutated');
-  const control = await gate({ paths: [...all], calibrate: true, size: true, refused: true, quiet: true });
+  console.log('control: the mutants\' ' + all.size + ' paths, calibration, family size, the refused writes and the per-commit note, on the rules and pins unmutated');
+  const control = await gate({ paths: [...all], calibrate: true, size: true, refused: true, perCommit: true, quiet: true });
   control.fails.forEach((f) => console.log('  FAIL control ' + f.a + ' ' + f.path + ': ' + f.msg));
   let caught = 0;
   if (!control.fails.length) console.log('  ok   control green: ' + control.rows.map((r) => r.id + ' K' + r.k).join(', '));
@@ -721,7 +772,7 @@ async function selfTest() {
       console.log(pass ? 'RULES-CEILING SELF-TEST: PASS' : 'RULES-CEILING SELF-TEST: FAIL');
     } else {
       console.log('headroom K = filler terms (~' + TERM_COST + ' expressions each) that still fit in front of the deciding rule; used ~= ' + (LIMIT + 1) + ' - ' + TERM_COST + 'K; margin = ' + LIMIT + ' / used.');
-      console.log('RATCHET (A4): red when K < pin - ' + RATCHET_SLACK + '. HARD FLOOR (A5): red when margin < ' + HARD_FLOOR + 'x (K < ' + FLOOR_K + '). Shape: the largest plausible family (' + JSON.stringify(SHAPES.plausibleMax) + ').');
+      console.log('RATCHET (A4): red when K < pin - ' + RATCHET_SLACK + '. RAISE THE PIN (A8): red when K > pin + ' + RATCHET_SLACK + '. HARD FLOOR (A5): red when margin < ' + HARD_FLOOR + 'x (K < ' + FLOOR_K + '). Shape: the largest plausible family (' + JSON.stringify(SHAPES.plausibleMax) + ').');
       const res = await gate({ calibrate: true, refused: true, size: true, perCommit: true });
       printTable(res);
       console.log('\nrefused, and must stay refused (A6): ' + REFUSED.map((s) => s.id + ' ' + res.info['refused:' + s.id]).join(', '));
