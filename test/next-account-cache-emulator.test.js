@@ -56,8 +56,8 @@
  *   node test/next-account-cache-emulator.test.js [--self-test [--part=k/n]]
  *
  * --part=k/n runs every n-th mutant from the k-th, so a CI shard need not carry all of them (one pass took 36
- * minutes and its 45-minute shard was cancelled). Part 1 also runs the plain suite first; the others leave it to
- * next-account-cache-emu, which is that run.
+ * minutes and its 45-minute shard was cancelled). No part runs the plain suite: next-account-cache-emu, in the
+ * same gates run, is that suite. --self-test alone runs it first.
  *
  * Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT, WS_PORT.
  */
@@ -251,7 +251,10 @@ if (!process.env.NEXT_ACCOUNT_INNER) {
   const part = /^--part=(\d+)\/(\d+)$/.exec(process.argv.find((a) => a.startsWith('--part=')) || '');
   const [k, n] = part ? [+part[1], +part[2]] : [1, 1];
   if (part && !(n >= 1 && k >= 1 && k <= n)) { console.log('--part=k/n needs 1 <= k <= n'); process.exitCode = 1; return; }
-  let code = k === 1 ? runOnce({}, false).code : 0;
+  /* The plain suite first, so no mutant is graded against a store already red. A part (--part=k/n) is a CI
+     slice: there next-account-cache-emu, a required gate of the same run, is that plain suite, and running it
+     again here cost part 1 about 13 of its 45 CI minutes. */
+  let code = !part ? runOnce({}, false).code : 0;
   if (process.argv.includes('--self-test')) {
     console.log('\nmutants: one guard out of the served store each; the rows written for it must go red\n');
     let bad = 0;
