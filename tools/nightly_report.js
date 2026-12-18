@@ -185,7 +185,14 @@ function build(dir, outDir, day, dry) {
     : T.notes.code === 0 ? 'PASSES now: move tools/noteshome_test.js into tools/gates.js and drop its ALLOW entry'
     : T.notes.code === 3 ? 'not run: the server was not this tree\'s (see notes.log)'
     : 'still red (exit ' + T.notes.code + ')';
-  const red = gatesExit !== 0 || failedGates.length > 0 || harnessDied.length > 0 || fresh.length > 0;
+  /* tools/fs_assert_stages_check.js: blob-sync's Firestore-assertion step lines must still go red when one is staged.
+     It exits 0 (every stage caught) or 1 (a line went deaf); anything else, or no line on a real night, is a run
+     that did not happen, which says nothing about the lines, so it is red too. The dry run skips it. */
+  const ST = T['fs-assert-stages'];
+  const stagesRed = ST ? ST.code !== 0 : !dry;
+  const stages = !ST ? (dry ? 'skipped (dry run)' : 'DID NOT RUN') : ST.code === 0 ? 'every staged Firestore assertion caught on its own step line'
+    : ST.code === 1 ? 'NOT CAUGHT: a step line stayed green (see fs-assert-stages.log)' : 'did not finish (exit ' + ST.code + ')';
+  const red = gatesExit !== 0 || failedGates.length > 0 || harnessDied.length > 0 || fresh.length > 0 || stagesRed;
 
   /* known-findings.json: every finding ever seen, by id. */
   for (const f of real) {
@@ -196,11 +203,12 @@ function build(dir, outDir, day, dry) {
 
   const md = ['# Cubby nightly bug-bash, ' + day + (dry ? ' (DRY RUN)' : ''), '',
     '**' + (red ? 'RED' : 'green') + '**: ' + (failedGates.length ? failedGates.length + ' gate(s) failed; ' : (gatesExit === 0 ? 'every gate passed; ' : 'gates exit ' + gatesExit + '; ')) +
-      fresh.length + ' new finding(s), ' + stillOpen.length + ' still open, ' + nowFixed.length + ' no longer reproducing' + (harnessDied.length ? '; DID NOT FINISH: ' + harnessDied.join(', ') : '') + '.', '',
+      fresh.length + ' new finding(s), ' + stillOpen.length + ' still open, ' + nowFixed.length + ' no longer reproducing' + (harnessDied.length ? '; DID NOT FINISH: ' + harnessDied.join(', ') : '') + (stagesRed ? '; Firestore-assertion stages: ' + stages : '') + '.', '',
     '## What ran', '',
     '| step | seconds | exit | what |', '|---|---|---|---|',
-    ...['gates', 'notes', 'chaos', 'fuzz-worker', 'fuzz-rules', 'replays'].map((k) => '| ' + k + ' | ' + (T[k] ? T[k].secs : '-') + ' | ' + (T[k] ? T[k].code : 'not run') + ' | ' + cell(
+    ...['gates', 'fs-assert-stages', 'notes', 'chaos', 'fuzz-worker', 'fuzz-rules', 'replays'].map((k) => '| ' + k + ' | ' + (T[k] ? T[k].secs : '-') + ' | ' + (T[k] ? T[k].code : 'not run') + ' | ' + cell(
       k === 'gates' ? gates.length + ' gates (tools/gates.js ' + (dry ? 'a dry-run subset' : '--emulator') + ')' : k === 'notes' ? 'tools/noteshome_test.js, the one test excused from gates.js: ' + notes
+        : k === 'fs-assert-stages' ? 'tools/fs_assert_stages_check.js, blob-sync staged red per step: ' + stages
         : k === 'replays' ? Object.keys(replays).length + ' open chaos finding(s) replayed from their saved lists (fixed only after three clean)'
         : k === 'chaos' ? ran.chaos || 'no report' : k === 'fuzz-worker' ? ran.fuzzWorker || 'no report' : ran.fuzzRules || 'no report') + ' |'), '',
     '## Findings', '',
@@ -221,10 +229,10 @@ function build(dir, outDir, day, dry) {
   const boardFile = path.join(outDir, 'BOARD.md');
   if (!fs.existsSync(boardFile)) fs.writeFileSync(boardFile, '# Cubby bug board\n\nOne line per nightly run (tools/nightly.sh). Details and repro commands are in each nightly-<date>.md next to this file, never in the repo.\n\n| date | verdict | gates | new | still open | report |\n|---|---|---|---|---|---|\n');
   const board = '| ' + day + (dry ? ' (dry run)' : '') + ' | ' + (red ? 'RED' : 'green') + ' | ' + (gates.length - failedGates.length) + '/' + gates.length + (failedGates.length ? ' (failed: ' + failedGates.map((g) => g.name).join(', ') + ')' : '') +
-    (harnessDied.length ? ', did not finish: ' + harnessDied.join(', ') : '') + ' | ' + (fresh.map((f) => f.id).join(', ') || '-') + ' | ' + (openIds.join(', ') || '-') + ' | nightly-' + day + '.md |\n';
+    (harnessDied.length ? ', did not finish: ' + harnessDied.join(', ') : '') + (stagesRed ? ', Firestore-assertion stages: ' + (ST ? (ST.code === 1 ? 'NOT CAUGHT' : 'exit ' + ST.code) : 'did not run') : '') + ' | ' + (fresh.map((f) => f.id).join(', ') || '-') + ' | ' + (openIds.join(', ') || '-') + ' | nightly-' + day + '.md |\n';
   fs.appendFileSync(boardFile, board);
   fs.writeFileSync(knownFile, JSON.stringify(known, null, 1));
-  return { red, fresh, stillOpen, nowFixed, failedGates, harnessDied, reportFile, boardFile, knownFile, board, artifactsNow };
+  return { red, stagesRed, fresh, stillOpen, nowFixed, failedGates, harnessDied, reportFile, boardFile, knownFile, board, artifactsNow };
 }
 
 function selfTest() {
@@ -243,7 +251,7 @@ function selfTest() {
     fs.writeFileSync(path.join(d, 'fuzz-rules', 'fuzz-rules-7.json'), JSON.stringify([{ label: 'firestore.rules', seed: 7, ops: 10, sweep: 800, disagreements: o.fr }]));
     return d;
   };
-  const okT = 'gates 60 0\nnotes 5 1\nchaos 1800 0\nfuzz-worker 300 1\nfuzz-rules 300 0\n';
+  const okT = 'gates 60 0\nfs-assert-stages 600 0\nnotes 5 1\nchaos 1800 0\nfuzz-worker 300 1\nfuzz-rules 300 0\n';
   const fwA = { id: 'FW-I1-aaaaaa', inv: 'I1', route: 'POST /api/x', sig: 'throws', count: 3, repro: 'node tools/fuzz_worker.js --replay=a' };
   const chFlake = { id: 'CH-ffffff', inv: 'loader', detail: 'slow', verdict: 'flaky', reproduced: '1/3', shrunkTo: '9 of 9', repro: 'node tools/chaos.js --replay=f' };
   /* Night 1: one gate red, one Worker finding (new), one chaos flake. */
@@ -265,6 +273,18 @@ function selfTest() {
   /* Night 4: the chaos run died (exit 2): RED, and nothing is marked fixed on its say-so. */
   r = build(night('n4', { gates: '  rules             ok      4.0s  PASS\n', timings: okT.replace('fuzz-rules 300 0', 'fuzz-rules 3 2'), chaos: [], fw: [], fr: [] }), out, '2026-11-17', false);
   ok('a bug-bash tool that died makes the night RED', r.red && r.harnessDied.includes('fuzz-rules'), r.harnessDied);
+  /* blob-sync's Firestore-assertion step lines (tools/fs_assert_stages_check.js): deaf, or not run on a real night, is RED. */
+  const sQ = { gates: '  rules             ok      4.0s  PASS\n', chaos: [], fw: [], fr: [] };
+  const sOut = path.join(t, 'reports-stages');
+  let rs = build(night('s1', Object.assign({ timings: okT }, sQ)), sOut, '2026-11-25', false);
+  ok('(companion: every stage caught, nothing else wrong: green)', rs.red === false && rs.stagesRed === false, rs.board);
+  rs = build(night('s2', Object.assign({ timings: okT.replace('fs-assert-stages 600 0', 'fs-assert-stages 600 1') }, sQ)), sOut, '2026-11-26', false);
+  ok('a Firestore-assertion stage NOT CAUGHT makes the night RED, on the board and in the report', rs.red && rs.stagesRed && /stages: NOT CAUGHT/.test(rs.board)
+    && /fs-assert-stages \| 600 \| 1 \| .*NOT CAUGHT/.test(fs.readFileSync(rs.reportFile, 'utf8')), rs.board);
+  rs = build(night('s3', Object.assign({ timings: okT.replace('fs-assert-stages 600 0\n', '') }, sQ)), sOut, '2026-11-27', false);
+  ok('the stages check missing on a real night makes it RED (did not run)', rs.red && /stages: did not run/.test(rs.board), rs.board);
+  rs = build(night('s4', Object.assign({ timings: okT.replace('fs-assert-stages 600 0\n', '') }, sQ)), sOut, '2026-11-28', true);
+  ok('and on a dry run it is skipped, not red', rs.red === false && /skipped \(dry run\)/.test(fs.readFileSync(rs.reportFile, 'utf8')), rs.board);
   ok('and a finding it did not reach is NOT marked fixed', !r.nowFixed.includes('FR-bbbbbb'), r.nowFixed);
   /* Night 5: chaos exits 1 but wrote no report (the emulators never started): died, not clean. */
   const n5 = night('n5', { gates: '  rules             ok      4.0s  PASS\n', timings: okT.replace('chaos 1800 0', 'chaos 40 1'), chaos: [], fw: [], fr: [] });
