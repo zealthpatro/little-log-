@@ -15,8 +15,14 @@
  *
  * It serves exactly two calls: GET /subscriptions/{id} and POST /subscriptions/{id}/cancel. Another bearer is a
  * 401. A cancel must be sent as JSON (else 415) and say effective_from immediately (canceled now, no billing period
- * left) or next_billing_period (a scheduled change at the period's end). Every change moves updated_at on by at least a microsecond (RFC 3339, six digits). Answers
- * are { data, meta: { request_id } }; errors { error: { type, code, detail }, meta }; a 429 carries Retry-After.
+ * left) or next_billing_period (a scheduled change at the period's end, next_billed_at null). Every change moves
+ * updated_at on by at least a microsecond (RFC 3339, six digits). Answers are { data, meta: { request_id } }; errors
+ * { error: { type, code, detail }, meta }; a 429 carries Retry-After.
+ *
+ * What Paddle moves by itself, the fake moves too (change() and the cancel): a cancel scheduled for the period's end
+ * sets next_billed_at null, and undoing it gives it back as the period's end; a trial that converts starts its first
+ * paid period where the trial's ended (one 30-day cycle here), next_billed_at that period's end; a paused or canceled
+ * subscription has no current_billing_period. A patch that names one of those fields itself wins.
  *
  * Every entity carries management links and custom_data holding run-time sentinels, and an event can carry an
  * email sentinel, so a test can prove none of them is stored or logged. No fixture holds a real link. Ids are
@@ -27,6 +33,7 @@ const crypto = require('crypto');
 
 const iso = (us) => new Date(Math.floor(us / 1000)).toISOString().slice(0, 19) + '.' + String(us % 1000000).padStart(6, '0') + 'Z';
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const DAY = 86400000;
 const json = (status, body, headers) => new Response(JSON.stringify(body), { status, headers: Object.assign({ 'content-type': 'application/json' }, headers || {}) });
 
 function createPaddleFake(opts = {}) {
@@ -45,17 +52,19 @@ function createPaddleFake(opts = {}) {
   const txnOf = new Map();
   const calls = [], unexpected = [], fails = [];
 
-  /* A subscription as Paddle's API returns it. trialing: billed at the period's end; past_due and paused as given. */
+  /* A subscription as Paddle's API returns it. trialing: billed at the period's end; past_due as given; paused and
+     canceled with no billing period and nothing next billed. */
   function sub(o = {}) {
     const now = Date.now(), days = o.days === undefined ? 30 : o.days;
     const status = o.status || 'active';
+    const running = status !== 'canceled' && status !== 'paused';
     const t = stamp();
     const s = {
       id: o.id || id('sub'), status, customer_id: o.customer || id('ctm'), address_id: id('add'), business_id: null, currency_code: 'USD',
       created_at: t, updated_at: t, started_at: t, first_billed_at: status === 'trialing' ? null : t,
-      next_billed_at: status === 'canceled' ? null : at(now + days * 86400000), paused_at: null, canceled_at: status === 'canceled' ? t : null,
+      next_billed_at: running ? at(now + days * DAY) : null, paused_at: status === 'paused' ? t : null, canceled_at: status === 'canceled' ? t : null,
       collection_mode: 'automatic', billing_details: null,
-      current_billing_period: status === 'canceled' ? null : { starts_at: at(now), ends_at: at(now + days * 86400000) },
+      current_billing_period: running ? { starts_at: at(now), ends_at: at(now + days * DAY) } : null,
       billing_cycle: { interval: 'month', frequency: 1 }, scheduled_change: null,
       items: [{ status: 'active', quantity: 1, recurring: true, created_at: t, updated_at: t,
         price: { id: o.price || id('pri'), product_id: id('pro'), description: 'Cubby Pro', status: 'active' } }],
@@ -69,11 +78,22 @@ function createPaddleFake(opts = {}) {
   }
   const put = (s) => { subs.set(s.id, clone(s)); return clone(s); };
   const get = (sid) => (subs.has(sid) ? clone(subs.get(sid)) : null);
-  /* Paddle moves on: the patch, then updated_at forward. */
+  /* Paddle moves on: the patch, what Paddle moves with it (the header's list; a field the patch names wins), then
+     updated_at forward. */
   function change(sid, patch) {
     const s = subs.get(sid);
     if (!s) throw new Error('paddle-fake: no ' + sid);
-    Object.assign(s, clone(patch || {}));
+    const p = clone(patch || {}), was = s.status;
+    Object.assign(s, p);
+    if (was === 'trialing' && s.status === 'active' && !('current_billing_period' in p) && s.current_billing_period) {
+      const from = Date.parse(s.current_billing_period.ends_at);
+      s.current_billing_period = { starts_at: at(from), ends_at: at(from + 30 * DAY) };
+      if (!('next_billed_at' in p)) s.next_billed_at = s.current_billing_period.ends_at;
+    }
+    if ('scheduled_change' in p && !('next_billed_at' in p)) {
+      if (p.scheduled_change && p.scheduled_change.action === 'cancel') s.next_billed_at = null;
+      else if (p.scheduled_change === null && s.current_billing_period) s.next_billed_at = s.current_billing_period.ends_at;
+    }
     s.updated_at = stamp();
     return clone(s);
   }
@@ -132,7 +152,7 @@ function createPaddleFake(opts = {}) {
       if (when !== 'immediately' && when !== 'next_billing_period') return answer(error(400, 'request_error', 'invalid_field'));
       if (s.status === 'canceled') return answer(error(400, 'request_error', 'subscription_update_when_canceled'));
       if (when === 'immediately') Object.assign(s, { status: 'canceled', canceled_at: stamp(), scheduled_change: null, next_billed_at: null, current_billing_period: null });
-      else s.scheduled_change = { action: 'cancel', effective_at: s.current_billing_period ? s.current_billing_period.ends_at : stamp(), resume_at: null };
+      else Object.assign(s, { scheduled_change: { action: 'cancel', effective_at: s.current_billing_period ? s.current_billing_period.ends_at : stamp(), resume_at: null }, next_billed_at: null });
       s.updated_at = stamp();
       return answer(json(200, { data: clone(s), meta: meta() }));
     }

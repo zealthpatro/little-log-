@@ -51,7 +51,7 @@ const RACED = new Set(['FAILED_PRECONDITION', 'ABORTED', 'NOT_FOUND']);
 /* What the payer of a refused, charged checkout is told, once its cancel is scheduled: stored on users/{uid} as
    billingNotice.line, {date} for the app to fill in with endsAt in her own locale. DRAFT, awaiting the CEO's OK
    (DESIGN.md A1 and A7: warm, brief, second person, sentence case, no em-dashes). The one place the words live. */
-export const OWNER_LOST_CHARGED_LINE = 'This payment came through after you stopped being your family\'s owner, so Pro wasn\'t added. '
+export const OWNER_LOST_CHARGED_LINE = 'This payment came through after you stopped being an owner of your family, so Pro wasn\'t added. '
   + 'Your plan won\'t renew, and it ends on {date}. You won\'t be charged again.';
 
 export class StoreError extends Error {
