@@ -41,17 +41,20 @@
 8. MEDICINE_LINE, word for word, shown under /pricing/'s Pro list and in the FAQ's answer to PRO_QUESTION, and said in
    that question's structured data (MED_NEEDS); no sentence names always-on reminders and medicine together.
 9. Free tastes, as an allowlist: a sentence that promises a taste or a free try names a treat in TASTED, says no every,
-   each, all or any, and names no extra in UNBUILT. A "free" that is the trial's or the free plan's promises no taste.
+   each, all or any (QUANTIFIER), no other, more, whole, else, full or entire (BEYOND), and names no extra in UNBUILT. A
+   "free" that is the trial's or the free plan's promises no taste. app/index.html names its treat only at run time, so
+   there the last three are read, and its // comments are not.
 10. Who runs Cubby (18 Dec 2026): the entity is named exactly OPERATOR, "RAS Inc.", on every served page outside
-   articles/, in the pay page's source and the /app/ landing; no "[Legal entity" placeholder is left in any served file;
-   the terms, privacy and refund pages (and the pay page) show their OPERATOR_NEEDS line; and every served page but
-   NO_FOOTER shows COPYRIGHT, "© RAS Inc.", in its last footer (python3 tools/site_footer.py stamps it).
+   articles/, in the pay page's source and the /app/ landing, never with another company ending or with no space; no
+   "[Legal entity" placeholder is left in any served file; the terms, privacy and refund pages (and the pay page) show
+   their OPERATOR_NEEDS line; every served page but NO_FOOTER shows COPYRIGHT, "© RAS Inc.", in its last footer (python3
+   tools/site_footer.py stamps it), and so does each footer the /app/ landing draws, but what NOT_YET names for PR6.
 
   python3 tools/claims_truth_check.py              judge this checkout
   python3 tools/claims_truth_check.py --self-test  stage each kind of false claim and require red,
                                                    and the true wording next to it green
-  python3 tools/claims_truth_check.py --needs      NEEDS and MED_NEEDS as JSON, with UNBUILT, for mkt-contrast's
-                                                   check in Chrome
+  python3 tools/claims_truth_check.py --needs      NEEDS and MED_NEEDS as JSON, with UNBUILT and COPYRIGHT, for
+                                                   mkt-contrast's check in Chrome
 """
 import functools
 import html
@@ -564,19 +567,30 @@ def _named(names):
 UNBUILT = ('Adaptive routines', 'Always-on reminders', 'Insights')
 SOON = re.compile(r'\bcoming soon\b', re.I)
 OWN_LABEL = re.compile(r'\W{0,4}coming soon\b', re.I)  # matched right where the name ends
-# A sentence that names an UNBUILT extra without its label, allowed for now, with its reason. An entry that no sentence
-# matches is red, so this list cannot quietly outlive its text.
+# What app/ copy (PR6's, and this PR edits no app/ file) may keep for now, with its reason: a sentence rules 7 and 9 skip,
+# or a footer of the /app/ landing that rule 10 lets go without COPYRIGHT, written as that footer shows (its words, one
+# space between). An entry that no sentence and no footer matches is red, so this list cannot quietly outlive its text:
+# the day PR6 rewords one, or stamps a footer, its entry has to come out here too.
 NOT_YET = {
     'app/index.html': [("the app's own words about Pro are PR6's (the in-app Pro copy), not this PR's",
-                        'Pro adds extras like insights and exports.')],
+                        'Pro adds extras like insights and exports.'),
+                       # The Pro sheet's default note (app/index.html:8605), a sentence as sentences() reads the script.
+                       ("PR6: the Pro sheet's note promises tastes of every treat; the keepsake treats alone have them",
+                        "${uiTxt(L.note||'Every treat comes with a free taste or two, so try before you decide')}")],
     # The /app/ landing (APP_LANDING) is app/ copy, so PR6 rewords it. Rules 7 and 9 both skip these sentences.
     'app/landing.js': [("PR6: the /app/ landing's Pro list promises tastes of every treat; the keepsake treats alone have them",
                         'A few free tastes of every treat'),
                        ("PR6: the /app/ landing's Pro note puts insights on a roadmap with no label, beside reminders that "
-                        "medicine never needs Pro for", 'Rituals, push reminders & insights are on the Pro roadmap for later.')],
+                        "medicine never needs Pro for", 'Rituals, push reminders & insights are on the Pro roadmap for later.'),
+                       # Its two footers (app/landing.js:365-366), the native app's and the web's: rule 10 wants
+                       # COPYRIGHT in each, and app/ files ship with a CACHE bump in app/sw.js, which is PR6's.
+                       ("PR6: the /app/ landing's footer in the native app does not show © RAS Inc. yet",
+                        'Cubby · a warm, private baby tracker'),
+                       ("PR6: the /app/ landing's footer on the web does not show © RAS Inc. yet",
+                        'Cubby · a warm, private baby tracker little-cubby.com · Articles · FAQ')],
 }
-# The app's toasts count its tastes and say "coming soon" of other things (push on this device, online sharing), so the
-# stale-label half of rule 7 and rule 9 leave app/index.html to PR6. Rule 7's first half and rule 8 read it.
+# The app's toasts say "coming soon" of other things (push on this device, online sharing), so the stale-label half of
+# rule 7 leaves app/index.html to PR6. Rule 7's first half and rule 8 read it, and so does rule 9, in part: see there.
 APP = 'app/index.html'
 # The /app/ landing: a served script, not a page, that writes the Pro list at little-cubby.com/app/. Rules 7 to 10 read
 # its words, comments taken out, as they read PAY_PAGE_SRC.
@@ -589,9 +603,10 @@ def soon_problems(path, raw):
     raw = CODE_COMMENT.sub(' ', raw) if path.endswith('.js') else raw
     said_ = sentences(raw, headings=True)
     exempt = {line: why for why, line in NOT_YET.get(path, [])}
+    feet = _reader(raw).footers if exempt else []
     for line, why in exempt.items():
-        if line not in said_:
-            out.append(f'{path} NOT_YET entry ({why}) matches no sentence: "{line[:70]}"')
+        if line not in said_ and line not in feet:
+            out.append(f'{path} NOT_YET entry ({why}) matches no sentence and no footer: "{line[:70]}"')
     for x in said_:
         for m in named.finditer(x) if x not in exempt else ():
             if not OWN_LABEL.match(x, m.end()):
@@ -637,17 +652,26 @@ def medicine_problems(path, raw):
 # 9. Free tastes. The app lets a family try the keepsake treats free a few times (PRO_TASTE in app/index.html: the
 # keepsake styles, auto-enhance, cutout, Then & Now, and the doctor PDF; voice too, which the site leaves out rather than
 # overclaim). An allowlist, not a hunt for bad words: a sentence that promises a taste or a free try passes only if it
-# names a treat in TASTED, has no QUANTIFIER (every, each, all, any, everything, the rest) and names no extra in UNBUILT.
+# names a treat in TASTED, has no QUANTIFIER (every, each, all, any, everything, the rest), no BEYOND (other, more,
+# whole, else, full, entire: "the keepsake styles and the other Pro extras", "keepsakes and more"), and names no extra in
+# UNBUILT. Naming a treat does not make the rest of the sentence true.
 # A "free" that is the trial's ("7-day free trial", "free for 7 days": rule 5's) or the free plan's ("Try Cubby free",
 # "start free") makes no promise of tastes, unless the rest of that sentence still names something of Pro.
+# app/index.html offers a taste beside the treat it is for, named at run time (the sheet's ${lockedFeature}, a toast's
+# feature), so its source cannot show the treat: there the TASTED half is not read, the other three are, and its //
+# comments are not read (the developer notes say "every extra is free in the iPhone app", which is a build fact).
 TASTE = re.compile(r'\btast(?:e|es|er|ers)\b', re.I)
 TRY_FREE = re.compile(r'\btr(?:y|ies|ied)\b[^.;]{0,60}\bfree\b|\bfree\b[^.;]{0,20}\btr(?:y|ies)\b|\btry\b[^.;]{0,30}\bbefore you\b', re.I)
 FREE_TRIAL = re.compile(r'\b\d+[- ]days?\s+free\s+trial\b|\bfree\s+trial\b|\bfree\s+for\s+(?:the\s+first\s+)?\d+[- ]days?\b'
                         r'|\b\d+[- ]days?\s+free\b', re.I)
 FREE_PLAN = re.compile(r'\b(?:try|use)\s+(?:Cubby|it|the app)\s*,?\s+(?:for\s+)?free\b|\bstart\s+free\b', re.I)
 QUANTIFIER = re.compile(r'\b(?:every|each|all|any|everything|anything)\b|\bthe rest\b', re.I)
+BEYOND = re.compile(r'\b(?:others?|more|whole|else|full|entire)\b', re.I)
 PAID = re.compile(r'\bPro\b|\btreats?\b|\bextras?\b|\bpremium\b', re.I)
 TASTED = re.compile(r'keepsake|\bstudio\b|\bstyles?\b|enhance|cutout|then (?:&|and) now|\bPDF\b|doctor report', re.I)
+# A // comment in a script, to the end of its line. "//" after a colon, a word, a quote, a slash or a backslash starts
+# none: that is a URL ("https://"), a path or a string.
+LINE_COMMENT = re.compile(r'''(?<![:\w'"/\\])//[^\n]*''')
 
 
 def promises_tastes(x):
@@ -660,20 +684,22 @@ def promises_tastes(x):
 
 
 def tastes_problems(path, raw):
-    out, named = [], _named(UNBUILT)
+    out, named, app = [], _named(UNBUILT), path == APP
     exempt = {line for _, line in NOT_YET.get(path, [])}
-    for x in sentences(CODE_COMMENT.sub(' ', raw) if path.endswith('.js') else raw, headings=True):
+    text = CODE_COMMENT.sub(' ', raw) if path.endswith('.js') else LINE_COMMENT.sub(' ', raw) if app else raw
+    for x in sentences(text, headings=True):
         if x in exempt or not promises_tastes(x):
             continue
-        if not TASTED.search(x) or QUANTIFIER.search(x) or named.search(x):
+        if (not app and not TASTED.search(x)) or QUANTIFIER.search(x) or BEYOND.search(x) or named.search(x):
             out.append(f'{path} promises tastes beyond the keepsake treats (a treat in TASTED, no every/each/all/any, no '
-                       f'extra not built yet): "{x[:140]}"')
+                       f'other/more/whole/else/full/entire, no extra not built yet): "{x[:140]}"')
     return out
 
 
 # 10. Who runs Cubby (the founder's legal entity, 18 Dec 2026; the CEO approved each line). The entity is exactly OPERATOR:
 # capital RAS, a full stop after Inc. Every served page outside articles/, the pay page's source and the app's landing
-# name it only so: no "RAS Inc" without the stop, "RAS, Inc.", "Ras Inc." or "RAS Incorporated". No "[Legal entity"
+# name it only so: no "RAS Inc" without the stop, "RAS, Inc.", "Ras Inc." or "RAS Incorporated", no "RASInc." with no
+# space, and no other company ending ("RAS LLC", "RAS Ltd.", "RAS FZ-LLC"; NAMES_OPERATOR lists them). No "[Legal entity"
 # placeholder is left in any served file. The terms and the privacy policy show OPERATOR as the party, in their own
 # sentence (the footer's COPYRIGHT holds the name too, so the name alone proves nothing), and the refund policy and the pay
 # page (once the tree has it) show RUN_BY, word for word (OPERATOR_NEEDS). And every served page shows
@@ -683,12 +709,17 @@ OPERATOR = 'RAS Inc.'
 # RUN_BY stays one plain literal with nothing after it: tools/pay_page_check.js (PR1b) reads it and holds the pay page to it.
 RUN_BY = 'Cubby is run by RAS Inc.'
 COPYRIGHT = '© RAS Inc.'
-NAMES_OPERATOR = re.compile(r'\bR\.?\s?A\.?\s?S\b\.?,?\s*Inc(?:orporated|\b)\.?', re.I)
+# RAS, its letters dotted or spaced or not, then any space, hyphen or none, then a company ending: Inc and the endings of
+# the US, the UK, Europe, India, Australia and the UAE's free zones. tools/pay_page_check.js (PR1b) holds the same one.
+NAMES_OPERATOR = re.compile(r'\bR\.?\s?A\.?\s?S\.?,?[\s-]*(?:Inc(?:orporated)?|L\.?L\.?[CP]|L\.?P|Ltd|Limited|Corp(?:oration)?'
+                            r'|Co(?:mpany)?|P\.?L\.?C|GmbH|AG|S\.?A(?:\.?S|\.?R\.?L)?|S\.?R\.?L|S\.?L|B\.?V|N\.?V|Pty|Pvt'
+                            r'|FZ-?(?:E|CO|LLC)|DMCC)\b\.?', re.I)
 PLACEHOLDER = re.compile(r'\[\s*legal\s+entity', re.I)
 OPERATOR_NEEDS = {'terms/index.html': 'an agreement between you and ' + OPERATOR,
                   'privacy/index.html': 'The service is operated by ' + OPERATOR, 'refund/index.html': RUN_BY}
 NO_FOOTER = {
-    'app/index.html': "the app itself; the /app/ landing draws its own footer in app/landing.js, which is app/ copy and PR6's",
+    'app/index.html': "the app itself; the /app/ landing draws its own footers in app/landing.js, which landing_footer_problems "
+                      "reads (NOT_YET holds them for PR6)",
     'cap-web/index.html': "the native wrapper's start page, which hands straight on to the app",
     'g/index.html': 'the family games page a guest opens from a shared link: noindex, its own styles, no site chrome',
     'mockups/video-loader.html': 'a design mock the articles do not link, served only because mockups/ holds article art',
@@ -716,6 +747,16 @@ def footer_problems(path, raw):
         return [f'{path} does not show "{COPYRIGHT}" in its last footer ({"none shown" if not feet else feet[-1][:60]}): '
                 f'run python3 tools/site_footer.py']
     return []
+
+
+def landing_footer_problems(path, raw):
+    """Rule 10's footer on the /app/ landing's script (APP_LANDING): it draws one footer for the native app and one for the
+    web, never both, so each shows COPYRIGHT, but one NOT_YET names, by the words it shows (its entry is red the day those
+    words change, COPYRIGHT added or not: soon_problems)."""
+    feet = _reader(CODE_COMMENT.sub(' ', raw)).footers
+    waits = {line for _, line in NOT_YET.get(path, [])}
+    out = [f'{path} draws a footer without "{COPYRIGHT}": "{f[:80]}"' for f in feet if COPYRIGHT not in f and f not in waits]
+    return out or ([] if feet else [f'{path} draws no footer, so /app/ shows no "{COPYRIGHT}"'])
 
 
 # ---- what the deploy serves, and every rule over one tree -------------------------------------------
@@ -789,8 +830,9 @@ def judge(files, read):
     for f in pro:
         found += [(7, m) for m in soon_problems(f, get(f))]
         found += [(8, m) for m in medicine_problems(f, get(f))]
-        found += [(9, m) for m in tastes_problems(f, get(f))] if f != APP else []
+        found += [(9, m) for m in tastes_problems(f, get(f))]
         found += [(10, m) for m in operator_problems(f, get(f), OPERATOR_NEEDS.get(f, RUN_BY if f == PAY_PAGE_SRC else None))]
+        found += [(10, m) for m in landing_footer_problems(f, get(f))] if f == APP_LANDING else []
     found += [(7, f'{f} is in NOT_YET but is not read') for f in NOT_YET if f not in pro]
     found += [(8, f'{f} must show MEDICINE_LINE but is not a served file') for f in MED_NEEDS if f not in served]
     found += [(10, f'{f} must show "{OPERATOR_NEEDS[f]}" but is not a served file') for f in OPERATOR_NEEDS if f not in served]
@@ -805,7 +847,7 @@ def judge(files, read):
 # ---- self-test and main ----------------------------------------------------------------------------
 
 def self_test():
-    global UNBUILT  # rule 7's stages ship an extra by taking it out, and put it back
+    global UNBUILT, NOT_YET  # rule 7's stages ship an extra by taking it out, rule 10's let PR6 stamp the landing; both put it back
     fails = []
 
     def red(name, got):
@@ -1094,12 +1136,21 @@ def self_test():
            "  '</ul>',\n  '<p>$' + PRICES.monthly + ' a month.</p>',\n].join('\\n'));\n")
     pay_one = pay.replace(''.join(f"  '<li>{n} <span class=\"soon\">Coming soon</span></li>',\n" for n in UNBUILT),
                           "  '<li>Adaptive routines, always-on reminders and insights.</li>',\n")
+    # The app's words as app/index.html holds them: its structured data, and the Pro sheet's template in a script, whose
+    # note is a NOT_YET sentence.
+    app_note = ("<script>function showPro(){ openSheet(`<h2>Cubby Pro</h2>\n    <div class=\"csub\" style=\"text-align:center\">"
+                "${uiTxt(L.note||'Every treat comes with a free taste or two, so try before you decide')}</div>`,'star'); }</script>")
     app_ld = ('<script type="application/ld+json">{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is Cubby free?",'
-              '"acceptedAnswer":{"@type":"Answer","text":"Yes. Pro adds extras like insights and exports."}}]}</script>')
-    # The /app/ landing as app/landing.js writes it: strings of markup joined with +, its two NOT_YET sentences in them.
+              '"acceptedAnswer":{"@type":"Answer","text":"Yes. Pro adds extras like insights and exports."}}]}</script>' + app_note)
+    # The /app/ landing as app/landing.js writes it: strings of markup joined with +, its two NOT_YET sentences in them,
+    # and its two footers, the native app's and the web's, each a NOT_YET footer.
+    foot_native = '<footer class="lp-foot">Cubby · a warm, private baby tracker</footer>'
+    foot_web = ('<footer class="lp-foot">Cubby · a warm, private baby tracker<br><a href="/">little-cubby.com</a> · '
+                '<a href="/articles/">Articles</a> · <a href="/faq/">FAQ</a></footer>')
     landing = ("/* The /app/ landing. Insights are not built yet. */\nvar pro = '<ul>'\n  + '<li>Then &amp; Now keepsakes</li>'\n"
                "  + '<li>A few free tastes of every treat</li>'\n  + '</ul>'\n  + '<p class=\"lp-pro-note\">Cubby Pro launches "
-               "January 2027. Rituals, push reminders &amp; insights are on the Pro roadmap for later.</p>';\n")
+               "January 2027. Rituals, push reminders &amp; insights are on the Pro roadmap for later.</p>'\n"
+               f"  + (native\n    ? '{foot_native}'\n    : '{foot_web}');\n")
     for n, name, path, text in [
             (7, 'the three extras in one list item, no label', 'index.html', home.replace(items, one_item)),
             (7, 'one label after the three in one list item', 'index.html', home.replace(items, one_item.replace('</li>', tag + '</li>'))),
@@ -1190,8 +1241,65 @@ def self_test():
             (9, 'a keepsake treat and an extra not built yet, to try free', 'features/index.html',
              '<p>Try the keepsake studio and insights (coming soon) free first.</p>'),
             (9, 'the /app/ landing promising tastes of every extra, not its NOT_YET sentence', APP_LANDING,
-             landing.replace('A few free tastes of every treat', 'A few free tastes of every extra'))]:
+             landing.replace('A few free tastes of every treat', 'A few free tastes of every extra')),
+            # Each QUANTIFIER beside a treat in TASTED, so the word alone turns the sentence red (copy skeptic, 18 Dec 2026).
+            (9, 'all the keepsake styles and the extras, to try free', 'features/index.html', '<p>Try all the keepsake styles and extras free.</p>'),
+            (9, 'each keepsake style and each extra with free tastes', 'features/index.html',
+             '<p>Each keepsake style and each extra has a few free tastes.</p>'),
+            (9, 'the keepsake studio and any extra, free first', 'features/index.html', '<p>Try the keepsake studio and any extra free first.</p>'),
+            (9, 'the keepsake studio and everything in Pro, free first', 'features/index.html',
+             '<p>Try the keepsake studio and everything in Pro free first.</p>'),
+            (9, 'the keepsake studio or anything in Pro, free first', 'features/index.html',
+             '<p>Try the keepsake studio or anything in Pro free first.</p>'),
+            # Each BEYOND word beside a treat in TASTED: naming a treat does not make the rest of the promise true.
+            (9, 'the keepsake styles and the other Pro extras, free', 'features/index.html',
+             '<p>Try the keepsake styles and the other Pro extras free.</p>'),
+            (9, 'the keepsake studio and the whole of Pro, free first', 'features/index.html',
+             '<p>Try the keepsake studio and the whole of Pro free first.</p>'),
+            (9, 'a few free tastes of keepsakes and more', 'features/index.html', '<p>A few free tastes of keepsakes and more.</p>'),
+            (9, 'the keepsake studio and whatever else is in Pro, free first', 'features/index.html',
+             '<p>Try the keepsake studio and whatever else is in Pro free first.</p>'),
+            (9, 'the keepsake styles and the full Pro set, free first', 'features/index.html',
+             '<p>Try the keepsake styles and the full Pro set free first.</p>'),
+            (9, 'the keepsake styles and a few others, free', 'features/index.html', '<p>Try the keepsake styles and a few others free.</p>'),
+            (9, 'the keepsake studio and the entire Pro set, free first', 'features/index.html',
+             '<p>Try the keepsake studio and the entire Pro set free first.</p>'),
+            # The app: its treat is named at run time, but a quantifier, a BEYOND word or an extra not built yet is red.
+            (9, "the app's Pro sheet note reworded, every Pro treat still promised (not its NOT_YET sentence)", 'app/index.html',
+             app_ld.replace("L.note||'Every treat comes", "L.note||'Every Pro treat comes")),
+            (9, 'the app promising tastes of the other extras in a toast', 'app/index.html',
+             app_ld + "<script>toast('Pro taster: try the other extras free too');</script>"),
+            (9, 'the app offering tastes of an extra not built yet', 'app/index.html',
+             app_ld + "<script>toast('Insights taster, 2 free tries left');</script>"),
+            (9, "the app's promise after a URL on the same line (https:// starts no comment)", 'app/index.html',
+             app_ld + "<script>go('https://little-cubby.com/app/'); toast('Every treat comes with a free taste or two');</script>"),
+            # A NOT_YET entry of the app's that its text no longer has.
+            (7, "the Pro sheet's note reworded, its NOT_YET entry left in", 'app/index.html',
+             app_ld.replace("'Every treat comes with a free taste or two", "'A few keepsake styles come with a free taste")),
+            # The /app/ landing's footers: each shows COPYRIGHT, but the two NOT_YET holds for PR6, word for word.
+            (10, 'the /app/ landing with its native footer reworded, still without the line', APP_LANDING,
+             landing.replace('a warm, private baby tracker</footer>', 'a warm baby tracker</footer>')),
+            (10, 'the /app/ landing with its web footer given one more link, still without the line', APP_LANDING,
+             landing.replace('FAQ</a></footer>', 'FAQ</a> · <a href="/about/">About</a></footer>')),
+            (10, 'the /app/ landing drawing no footer', APP_LANDING, landing.replace(foot_native, '').replace(foot_web, '')),
+            (10, 'a third footer in the /app/ landing, without the line', APP_LANDING,
+             landing + "var more = '<footer class=\"lp-more\">Links</footer>';\n"),
+            (7, "a NOT_YET footer of the /app/ landing given the line, its entry left in", APP_LANDING,
+             landing.replace('baby tracker</footer>', 'baby tracker<br>&copy; RAS Inc.</footer>'))]:
         red(f'rule {n}: {name}', rule(n, path, text))
+    # PR6 stamps both of the landing's footers and takes their NOT_YET entries out: green; one footer left bare: red.
+    stamped = (landing.replace('baby tracker</footer>', 'baby tracker<br>&copy; RAS Inc.</footer>')
+               .replace('FAQ</a></footer>', 'FAQ</a><br>&copy; RAS Inc.</footer>'))
+    kept_not_yet = NOT_YET
+    try:
+        NOT_YET = {k: [e for e in v if '© RAS Inc.' not in e[0]] for k, v in kept_not_yet.items()}
+        assert sum(map(len, NOT_YET.values())) == sum(map(len, kept_not_yet.values())) - 2
+        green('rule 10: the /app/ landing with both footers stamped, their NOT_YET entries out', rule(10, APP_LANDING, stamped))
+        green('rule 7: the same landing, no NOT_YET entry left unmatched', rule(7, APP_LANDING, stamped))
+        red('rule 10: both NOT_YET entries out, the web footer left without the line', rule(
+            10, APP_LANDING, stamped.replace('FAQ</a><br>&copy; RAS Inc.</footer>', 'FAQ</a></footer>')))
+    finally:
+        NOT_YET = kept_not_yet
     tree = {'.assetsignore': ignore, 'pricing/index.html': pricing7}
     red('rule 7: a NOT_YET file the tree does not have', [m for r, m in judge(list(tree), tree.get)[0]
                                                           if r == 7 and m == 'app/index.html is in NOT_YET but is not read'])
@@ -1236,6 +1344,9 @@ def self_test():
              faq7() + '<p class="faq-none">Try another word, or just start free.</p>'),
             (9, 'a few keepsake styles to try free', 'features/index.html', '<p>Try a few keepsake styles free before you decide.</p>'),
             (9, "the /app/ landing's two NOT_YET sentences", APP_LANDING, landing),
+            (9, "the app's Pro sheet note, its NOT_YET sentence", 'app/index.html', app_ld),
+            (9, "a // developer note in the app's script, every extra free to try on iPhone", 'app/index.html',
+             app_ld + "<script>function isPro(){\n  // iPhone 1.0: every extra is free to try in the iPhone app\n  return true;\n}</script>"),
             (8, "the /app/ landing", APP_LANDING, landing)]:
         green(f'rule {n}: {name}', rule(n, path, text))
 
@@ -1253,6 +1364,11 @@ def self_test():
                  '</footer>\n</main>\n<footer class="copy">&copy; RAS Inc.</footer>\n<script defer src="/install.js"></script>')
     pay10 = pay.replace("].join('\\n'));", "  '<footer><p>Cubby is run by RAS Inc.</p></footer>',\n].join('\\n'));")
     assert pay10 != pay
+    # Each of NAMES_OPERATOR's company endings, and RAS with no space or a hyphen: tools/pay_page_check.js stages the same.
+    OPERATOR_VARIANTS = ['RASInc.', 'RAS-Inc.', 'R.A.S. LLC', 'RAS LLC', 'RAS L.L.C.', 'RAS LLP', 'RAS LP', 'RAS Ltd.', 'RAS Limited',
+                         'RAS Corp.', 'RAS Corporation', 'RAS Co.', 'RAS Company', 'RAS PLC', 'RAS GmbH', 'RAS AG', 'RAS S.A.',
+                         'RAS SAS', 'RAS SARL', 'RAS S.R.L.', 'RAS S.L.', 'RAS B.V.', 'RAS N.V.', 'RAS Pty Ltd', 'RAS Pvt. Ltd.',
+                         'RAS FZE', 'RAS FZCO', 'RAS FZ-LLC', 'RAS DMCC']
     reds10 = [
         # Every naming of the operator is exactly OPERATOR, wherever a page says it.
         ('"RAS Inc" without its full stop', 'why/index.html', '<p>Cubby is made by RAS Inc for families.</p>' + foot),
@@ -1309,7 +1425,11 @@ def self_test():
          article10.replace('\n<footer class="copy">&copy; RAS Inc.</footer>', '').replace('NHS.</footer>', 'NHS. &copy; RAS Inc.</footer>')
          + '<footer class="art-related">More.</footer>'),
         ('a page in NO_FOOTER that has a footer now', 'offline.html', '<p>You look offline.</p><footer>Links.</footer>'),
-    ]
+        # No space, and every other company ending NAMES_OPERATOR knows, one stage each (copy skeptic, 18 Dec 2026).
+        ('"RAS LLC" in the pay page source, RUN_BY still shown', PAY_PAGE_SRC,
+         pay10.replace("'<footer>", "'<p>Sold by RAS LLC.</p><footer>")),
+        ('"RASInc." in the /app/ landing', APP_LANDING, landing + "var by = '<p>Cubby is run by RASInc.</p>';\n"),
+    ] + [(f'"{v}"', 'about/index.html', f'<p>Cubby is made by {v} for families.</p>' + foot) for v in OPERATOR_VARIANTS]
     for name, path, text in reds10:
         red('rule 10: ' + name, rule(10, path, text))
     for f in ('terms/index.html', 'refund/index.html'):
@@ -1330,6 +1450,8 @@ def self_test():
             ("RAS Inc.'s, a possessive, and RAS Inc. ending a sentence", 'about/index.html',
              "<p>RAS Inc.'s team builds Cubby. Cubby is run by RAS Inc.</p>" + foot),
             ("words that only look like the name (bras, RAS income)", 'why/index.html', '<p>Nursing bras. RAS income rules.</p>' + foot),
+            ("words that only look like a name with an ending (extras co-sleeping, bras company, Ras Al Khaimah, rascal)",
+             'why/index.html', '<p>Extras, co-sleeping tips. Nursing bras, company included. Ras Al Khaimah families. A rascal.</p>' + foot),
             ("today's pay page source", PAY_PAGE_SRC, pay10),
             ("the /app/ landing, which names no operator", APP_LANDING, landing),
             ("a NO_FOOTER page with no footer", 'offline.html', '<p>You look offline.</p>'),
@@ -1345,7 +1467,8 @@ def main():
     if '--self-test' in sys.argv:
         return self_test()
     if '--needs' in sys.argv:  # what mkt-contrast reads again in Chrome, by URL path: rule 6's lines, then rule 8's
-        print(json.dumps({'question': PRO_QUESTION, 'lines': {'tax': TAX_LINE, 'medicine': MEDICINE_LINE}, 'unbuilt': list(UNBUILT),
+        print(json.dumps({'question': PRO_QUESTION, 'lines': {'tax': TAX_LINE, 'medicine': MEDICINE_LINE, 'copyright': COPYRIGHT},
+                          'unbuilt': list(UNBUILT),
                           'pages': {'/' + f[:-len('index.html')]: [
                               [where, line] for where, line in NEEDS.get(f, []) + MED_NEEDS.get(f, []) if where in ('page', 'answer')]
                               for f in list(NEEDS) + [f for f in MED_NEEDS if f not in NEEDS]}}))
