@@ -59,8 +59,8 @@ const MUST_404 = ['.githooks/pre-push', '.githooks/pre-commit', '.github/workflo
   'design/audit', 'design/firestore.published.rules', 'storage.rules',
   // The admin Worker's entry file and config (admin spec S35): production must 404 both.
   'workers/admin/src/index.mjs', 'workers/admin/wrangler.toml',
-  // The Paddle billing Worker's rules module (Paddle plan PR1).
-  'workers/pro-billing/paddle-core.js',
+  // The Paddle billing Worker's rules module (Paddle plan PR1), its router and its pages (PR1b).
+  'workers/pro-billing/paddle-core.js', 'workers/pro-billing/worker-paddle.js', 'workers/pro-billing/pay-page.js',
   // The widgets' generated native files (plan 1 Task 6): committed, so a deploy of the folder would serve them.
   'native-ios/CubbyWidget/Generated.swift', 'native-android/app/src/main/res/values/widget_strings.xml'];
 const MUST_200 = ['/', '/app/'];
@@ -205,21 +205,63 @@ function checkWork(assetsText, gitText, root, label) {
    2. no key-shaped file exists under its directory AT ALL, fenced or not: its secrets live only in
       Worker secrets (wrangler secret put);
    3. its wrangler file has no second front door: workers_dev = false, preview_urls = false, and no
-      [assets] directory unless run_worker_first = true; no secret name is assigned anywhere in it; and,
-      where it has one yet, the route is its own host. The billing Worker gets its route with the pay
-      page (PR1b), so until then it has no door at all. */
+      [assets] directory unless run_worker_first = true; no secret name is assigned anywhere in it; and
+      the route is its own host. The billing Worker's file is held to more (billingConfig, below). */
 const ADMIN_SECRETS = ['ACCESS_AUD', 'ACCESS_TEAM_DOMAIN', 'ADMIN_PEOPLE', 'FIREBASE_READER_SA', 'INTERNAL_UIDS'];
 const BILLING_SECRETS = ['PADDLE_API_KEY', 'PADDLE_WEBHOOK_SECRET', 'FIREBASE_SA_KEY', 'BILLING_BIND_SECRET',
   'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'LEMONSQUEEZY_API_KEY', 'LS_WEBHOOK_SECRET'];
 const ADMIN_W = { name: 'the admin Worker', dir: 'workers/admin', secrets: ADMIN_SECRETS,
   route: { re: /^\s*routes\s*=.*admin\.little-cubby\.com/m, says: 'the route is not admin.little-cubby.com' } };
-const BILLING_W = { name: 'the Paddle billing Worker', dir: 'workers/pro-billing', secrets: BILLING_SECRETS, route: null };
+/* The billing Worker's file as this step ships it (Paddle plan PR1b). Its one door is the pay.little-cubby.com
+   Custom Domain, nothing else (no zone route, no second pattern); it runs the Paddle router, not the Stripe
+   worker.js still kept beside it; the pay page's policy is strict and both switches are off. Go-live A changes
+   BILLING_STEP in the same PR that changes the values. Each rate-limit namespace id it declares is its own,
+   never one the main or admin Worker uses (plan decision 13: the billing limiters get their own ids). */
+const BILLING_STEP = { main: 'worker-paddle.js', host: 'pay.little-cubby.com', vars: { CSP_MODE: 'strict', PAY_PAGE: 'off', SELLING: 'off' } };
+/* A commented-out limiter starts with # and is not matched. */
+function namespaceIds(text) {
+  return [...String(text).matchAll(/^\s*namespace_id\s*=\s*"?(\d+)"?/gm)].map((m) => m[1]);
+}
+function billingConfig(code, root) {
+  const bad = [];
+  const main = (/^\s*main\s*=\s*"([^"]*)"\s*$/m.exec(code) || [])[1];
+  if (main !== BILLING_STEP.main) bad.push('main is ' + JSON.stringify(main || null) + ', not "' + BILLING_STEP.main + '"');
+  const routes = /^\s*routes\s*=\s*\[([^\]]*)\]/m.exec(code);
+  const entries = routes ? [...routes[1].matchAll(/\{([^}]*)\}/g)].map((m) => m[1]) : [];
+  const own = entries.length === 1 && /\bpattern\s*=\s*"([^"]*)"/.exec(entries[0]) && /\bpattern\s*=\s*"([^"]*)"/.exec(entries[0])[1] === BILLING_STEP.host
+    && /\bcustom_domain\s*=\s*true\b/.test(entries[0]);
+  if (!own) bad.push('the routes are not exactly one Custom Domain, ' + BILLING_STEP.host);
+  if (/^\s*route\s*=/m.test(code) || /^\s*\[\[\s*routes\s*\]\]/m.test(code)) bad.push('a second way to declare a route (route = or [[routes]])');
+  /* One file, one Worker: an [env.*] table is a second set of doors, routes and switches for `wrangler deploy --env`. */
+  const envs = [...code.matchAll(/^\s*\[\[?\s*(env\.[^\]\s]*)/gm)].map((m) => m[1]);
+  if (envs.length) bad.push('an [env] table (' + [...new Set(envs)].join(', ') + '), a second Worker in this file');
+  /* Each door line once, so the one checkDoors finds is the only one (a second could say true). */
+  for (const k of ['routes', 'workers_dev', 'preview_urls']) {
+    const n = (code.match(new RegExp('^\\s*' + k + '\\s*=', 'gm')) || []).length;
+    if (n > 1) bad.push(k + ' is set ' + n + ' times');
+  }
+  const vars = /^\s*\[vars\]\s*$([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(code);
+  for (const [k, want] of Object.entries(BILLING_STEP.vars)) {
+    const got = vars ? (new RegExp('^\\s*' + k + '\\s*=\\s*"([^"]*)"\\s*$', 'm').exec(vars[1]) || [])[1] : undefined;
+    if (got !== want) bad.push(k + ' is ' + JSON.stringify(got === undefined ? null : got) + ', not "' + want + '" for this step');
+  }
+  const theirs = new Set();
+  for (const f of ['wrangler.toml', 'workers/admin/wrangler.toml']) {
+    try { namespaceIds(fs.readFileSync(path.join(root, ...f.split('/')), 'utf8')).forEach((id) => theirs.add(id)); } catch (e) { /* not in this tree */ }
+  }
+  const mine = namespaceIds(code);
+  const clash = mine.filter((id) => theirs.has(id));
+  if (clash.length) bad.push('rate-limit namespace id ' + clash.join(', ') + ' is also the main or admin Worker\'s');
+  if (new Set(mine).size !== mine.length) bad.push('a rate-limit namespace id is declared twice');
+  return bad;
+}
+const BILLING_W = { name: 'the Paddle billing Worker', dir: 'workers/pro-billing', secrets: BILLING_SECRETS, route: null, config: billingConfig };
 function trackedUnder(root, dir) {
   const r = spawnSync('git', ['-C', root, 'ls-files', '-z', dir], { env: cleanGitEnv() });
   return r.status === 0 ? r.stdout.toString().split('\0').filter(Boolean) : [];
 }
 function adminFiles(root) { return trackedUnder(root, ADMIN_W.dir); }
-function checkDoors(text, label, w) {
+function checkDoors(text, label, w, root) {
   const code = text.split('\n').map((l) => l.replace(/#.*$/, '')).join('\n');
   const bad = [];
   if (!/^\s*workers_dev\s*=\s*false\s*$/m.test(code)) bad.push('workers_dev = false is missing');
@@ -228,7 +270,8 @@ function checkDoors(text, label, w) {
   if (assets && !/^\s*run_worker_first\s*=\s*true\s*$/m.test(assets[1])) bad.push('[assets] without run_worker_first = true');
   for (const n of w.secrets) if (new RegExp('^\\s*' + n + '\\s*=', 'm').test(code)) bad.push(n + ' is written into the file');
   if (w.route && !w.route.re.test(code)) bad.push(w.route.says);
-  ok(label + ': no second front door, no [assets] before the check, no secret in the file', bad.length === 0, bad.join('; '));
+  if (w.config) bad.push(...w.config(code, root || ROOT));
+  ok(label + ': no second front door, no [assets] before the check, no secret in the file' + (w.config ? ', and this step\'s door, router, policy and switches' : ''), bad.length === 0, bad.join('; '));
   return bad;
 }
 function checkAdminWrangler(text, label) { return checkDoors(text, label, ADMIN_W); }
@@ -248,7 +291,7 @@ function checkWorkerDir(ignoreText, root, label, files, w) {
   let toml = '';
   try { toml = fs.readFileSync(path.join(root, ...w.dir.split('/'), 'wrangler.toml'), 'utf8'); } catch (e) {}
   ok(w.dir + '/wrangler.toml exists', !!toml);
-  checkDoors(toml, w.dir + '/wrangler.toml', w);
+  checkDoors(toml, w.dir + '/wrangler.toml', w, root);
   return open.length + open2.length + hits.length;
 }
 function checkAdmin(ignoreText, root, label, files) { return checkWorkerDir(ignoreText, root, label, files, ADMIN_W); }
@@ -424,6 +467,44 @@ function checkBilling(ignoreText, root, label, files) { return checkWorkerDir(ig
     ok('billing: [assets] WITH run_worker_first = true is allowed', reds(() => checkBilling(real, b.d, 'scratch', b.files)) === 0);
     b = billingTree({}, billToml.replace(/^(#.*)$/m, '$1\n# PADDLE_' + 'API_KEY = "a comment names it, which is fine"'));
     ok('billing: a secret name inside a comment is not an assignment', reds(() => checkBilling(real, b.d, 'scratch', b.files)) === 0);
+
+    /* This step's door, router, policy and switches (Paddle plan PR1b), each staged wrong on its own. */
+    const ROUTE = 'routes = [ { pattern = "pay.little-cubby.com", custom_domain = true } ]';
+    const setVar = (toml, k, line) => toml.replace(new RegExp('^' + k + ' = .*$', 'm'), line);
+    ok('billing: the real file has the one route and the three values this step expects', billToml.includes(ROUTE) && /^main = "worker-paddle\.js"$/m.test(billToml) &&
+      /^CSP_MODE = "strict"$/m.test(billToml) && /^PAY_PAGE = "off"$/m.test(billToml) && /^SELLING = "off"$/m.test(billToml));
+    for (const [label, toml] of [
+      ['no route at all', billToml.replace(ROUTE, '')],
+      ['the route on another host', billToml.replace(ROUTE, ROUTE.replace('pay.little-cubby.com', 'pay.little-cubby.com.evil.example'))],
+      ['a zone route instead of the Custom Domain', billToml.replace(ROUTE, 'routes = [ { pattern = "pay.little-cubby.com/*", zone_name = "little-cubby.com" } ]')],
+      ['custom_domain = false', billToml.replace(ROUTE, ROUTE.replace('true', 'false'))],
+      ['a second route beside it', billToml.replace(ROUTE, ROUTE.replace(' ]', ', { pattern = "little-cubby.com/pay/*", zone_name = "little-cubby.com" } ]'))],
+      ['a [[routes]] table as well', billToml + '\n[[routes]]\npattern = "pay2.little-cubby.com"\ncustom_domain = true\n'],
+      ['main back on the Stripe worker.js', billToml.replace(/^main = .*$/m, 'main = "worker.js"')],
+      ['CSP_MODE golive-a before go-live', setVar(billToml, 'CSP_MODE', 'CSP_MODE = "golive-a"')],
+      ['PAY_PAGE on before go-live', setVar(billToml, 'PAY_PAGE', 'PAY_PAGE = "on"')],
+      ['SELLING on before go-live', setVar(billToml, 'SELLING', 'SELLING = "on"')],
+      ['SELLING missing', setVar(billToml, 'SELLING', '')],
+      ['PAY_PAGE set only in a comment', setVar(billToml, 'PAY_PAGE', '# PAY_PAGE = "off"')],
+      ['an [env.staging] table with a zone route, workers.dev and both switches on', billToml + '\n[env.staging]\nroutes = [ { pattern = "little-cubby.com/pay/*", zone_name = "little-cubby.com" } ]\nworkers_dev = true\n[env.staging.vars]\nPAY_PAGE = "on"\nSELLING = "on"\n'],
+      ['an [env.dev] table with only its own vars', billToml + '\n[env.dev.vars]\nCSP_MODE = "strict"\n'],
+      ['a second workers_dev line, true, under [vars]', billToml.replace('[vars]\n', '[vars]\nworkers_dev = true\n')],
+    ]) {
+      b = billingTree({}, toml);
+      ok('billing: a wrangler file with ' + label + ' goes RED', reds(() => checkBilling(real, b.d, 'scratch', b.files)) >= 1);
+    }
+    const ROOT_TOML = '[[unsafe.bindings]]\nname = "SIGNIN_RATE_LIMITER"\ntype = "ratelimit"\nnamespace_id = "1001"\nsimple = { limit = 5, period = 60 }\n';
+    const LIMITER = (id) => '\n[[unsafe.bindings]]\nname = "PAY_NET_LIMITER"\ntype = "ratelimit"\nnamespace_id = "' + id + '"\nsimple = { limit = 5, period = 60 }\n';
+    b = billingTree({ 'wrangler.toml': ROOT_TOML }, billToml + LIMITER('1001'));
+    ok('billing: a rate limiter on the main Worker\'s namespace id goes RED', reds(() => checkBilling(real, b.d, 'scratch', b.files)) >= 1);
+    b = billingTree({ 'wrangler.toml': ROOT_TOML }, billToml + LIMITER('2101') + LIMITER('2101').replace('PAY_NET', 'PAY_ACCT'));
+    ok('billing: one namespace id declared twice in the billing file goes RED', reds(() => checkBilling(real, b.d, 'scratch', b.files)) >= 1);
+    b = billingTree({ 'wrangler.toml': ROOT_TOML }, billToml + LIMITER('2101'));
+    ok('billing: companion, a limiter with its own namespace id is clean', reds(() => checkBilling(real, b.d, 'scratch', b.files)) === 0);
+    ok('billing: the real main and admin files share no namespace id with the real billing file', (() => {
+      const theirs = new Set(namespaceIds(fs.readFileSync(path.join(ROOT, 'wrangler.toml'), 'utf8')).concat(namespaceIds(goodToml)));
+      return namespaceIds(billToml).every((id) => !theirs.has(id)) && theirs.size >= 5;
+    })());
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

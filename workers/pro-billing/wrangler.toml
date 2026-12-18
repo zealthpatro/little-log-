@@ -1,18 +1,27 @@
 name = "cubby-pro-billing"
-main = "worker.js"
+main = "worker-paddle.js"
 compatibility_date = "2026-01-01"
 
-# No second front door: no workers.dev hostname and no preview URLs. Its only door comes with the pay page's
-# route; until then the Worker answers nowhere. tools/deploy_exclusion_check.js requires both lines.
+# Deployed by hand only, from main, with this file as committed and no --var flags (Paddle plan decision 10), so
+# a merge changes nothing live and a deploy cannot quietly undo a switch.
+
+# No second front door: no workers.dev hostname and no preview URLs. tools/deploy_exclusion_check.js requires both lines.
 workers_dev = false
 preview_urls = false
 
+# Its one door: the pay page's Custom Domain, created with its DNS record at the first deploy (Paddle plan PR1b).
+# tools/deploy_exclusion_check.js requires exactly this route.
+routes = [ { pattern = "pay.little-cubby.com", custom_domain = true } ]
+
 [vars]
-# Origins allowed to call /checkout and /portal (the webhook ignores CORS).
+# The pay page's policy and the two switches. This build serves only these values: any other leaves every page
+# as it is and makes /health answer 503, so pay(live) goes red. Go-live A changes them together with
+# tools/deploy_exclusion_check.js's expectations, in one PR.
+CSP_MODE = "strict"
+PAY_PAGE = "off"
+SELLING = "off"
+# Origins allowed to call the checkout and portal routes (the webhook ignores CORS).
 ALLOWED_ORIGINS = "https://little-cubby.com,http://localhost:8080"
 
-# Secrets (set with `wrangler secret put <NAME>` from this directory, never commit them):
-#   STRIPE_SECRET_KEY      sk_live_... (or sk_test_... while testing)
-#   STRIPE_WEBHOOK_SECRET  whsec_...   (from the Stripe webhook endpoint)
-#   STRIPE_PRICE_ID        price_...   (the $90/year Cubby Pro price; monthly $9 optional)
-#   FIREBASE_SA_KEY        the service-account JSON as ONE line
+# Secrets: none in this build. The Paddle ones come with the webhook and checkout steps. The founder sets each
+# with `npx wrangler secret put <NAME> -c workers/pro-billing/wrangler.toml` in their own terminal; never here.

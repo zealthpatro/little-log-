@@ -495,7 +495,9 @@ TREE.push(
   { name: 'widget-native-contract', cmd: ['node', 'test/widget-native-contract.test.js'] },   // the exact payload the web sends passes the binary's acceptance rules (owner tag, version, keys, plugin args), read from the Swift when present (T98)
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
   { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
+  { name: 'sw-idle-reload', cmd: ['node', 'test/sw-idle-reload.test.js', 'url'] },   // a new build reaches an open app, never over a sheet, a field, an unsent write or a sign-in ('url' marks it as needing Chrome; it serves itself)
   { name: 'widget-deeplink', cmd: ['node', 'test/widget-deeplink.test.js', 'url'] },   // widget and shortcut links: the right sheet, the right baby, once per launch, never Pro
+  { name: 'spotlight-routes', cmd: ['node', 'test/spotlight-routes.test.js', 'url'] },   // Spotlight's ?go=note and ?go=health in every stage and role: a note where a baby is, her own Care record only for her, Home and silence for everyone else, nothing opens signed out
   { name: 'preg-shortcuts', cmd: ['node', 'tools/preg_shortcuts_check.js', 'url'] },   // no pregnancy on the press-and-hold list; a loss empties it; a stale tap opens nothing
   { name: 'widget-wipe-coverage', cmd: ['node', 'tools/widget_wipe_check.js', '--self-test'] },   // ONE wipe from every exit: each exit calls widgetWipe with its reason, every page load and teardown is classified
 );
@@ -538,6 +540,17 @@ TREE.push(
 TREE.push(
   { name: 'paddle-core', cmd: ['node', 'test/paddle-core.test.js'] },
 );
+/* Paddle billing, PR1b (the pay page): pay.little-cubby.com's two pages are strings in workers/pro-billing/, so
+   the site's SEO, craft and contrast gates never see them. pay-page holds them to the voice, the links, the
+   catalog prices, the committed switches and the strict policy on every answer (a thrown error included), and
+   stages each rule red. pay-page-browser loads the Worker's own answers in Chrome: contrast by
+   marketing_contrast_check's predicate in light and dark at 320 and 1280, the focus ring, no sideways scroll,
+   no violation, nothing from another host, and the footer's pages answer on this tree; --self-test stages each
+   of those red and runs pay(live)'s judge against local stand-ins for a deploy. */
+TREE.push(
+  { name: 'pay-page',         cmd: ['node', 'tools/pay_page_check.js', '--self-test'] },
+  { name: 'pay-page-browser', cmd: ['node', 'tools/pay_page_check.js', '--browser', '--self-test', 'url'] },
+);
 // These judge PRODUCTION, not this checkout, so a failure is a deploy problem rather than a code
 // problem. Opt-in, because they need the network and they are the founder's to act on.
 /* The real host, for the gates that must grade what is DEPLOYED rather than what is in the tree. */
@@ -559,6 +572,12 @@ const LIVE_GATES = [
   /* The sign-in link and a shared game link, asked the way a BROWSER asks (a navigation): from 8 Jul to
      17 Nov 2026 both got the 404 page in every browser while every script still reached the Worker. */
   { name: 'nav-links(live)',  cmd: ['node', 'tools/live_nav_check.js'] },
+  /* The deployed pay host (pay.little-cubby.com): the enforced policy for the mode /health reports, the headers
+     on every answer, nothing loaded from a host that mode does not allow. Billing deploys lag merges, so here a
+     difference from the committed config is DEPLOY PENDING, not red, and a host with no DNS record is green
+     while the committed PAY_PAGE is off. Right after a billing deploy the CEO session runs it with
+     --expect-config, which makes any difference red. No CI job runs it until PR5. */
+  { name: 'pay(live)',        cmd: ['node', 'tools/pay_page_check.js', '--live'] },
 ];
 /* These need a real Firestore emulator, so they cannot run in the tree tier. loss-archive and
    push-query drive the app or the Worker's query against it rather than testing rules, which is
@@ -587,6 +606,7 @@ const EMU_GATES = [
   { name: 'circle-manage', self: ['node', 'test/circle-manage.test.js'] },    // remove/cancel tap through, a removal closes every live link
   { name: 'signin-claim-auth', self: ['node', 'test/signin-claim-auth-emu.test.js'] }, // claiming an unproven account keeps HER one account (real Auth emulator)
   { name: 'next-account-cache-emu', self: ['node', 'test/next-account-cache-emulator.test.js'] }, // what one person logged before signing in never reaches the next account on that phone (real client, real rules)
+  { name: 'next-account-cache-mut', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true }, // T101: each guard taken out of the served store turns its own rows red
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
   { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
@@ -748,6 +768,14 @@ EMU_GATES.push(
    network key is held equal to clientIpKey). Wired as a `self:` mutation pass in this tier. */
 EMU_GATES.push(
   { name: 'paddle-core-mut', self: ['node', 'test/paddle-core.test.js', '--self-test'], mut: mutOf('test/paddle-core.test.js', 'workers/pro-billing/', 'worker.js'), mutOnly: true },
+);
+/* Paddle billing, PR1b: the pay host's router on workerd (the pinned Miniflare, offline), section 1: both pages
+   byte for byte, /health, the header table and the strict policy on every answer (404, 405, 413, 415, 400 and
+   503 included), a switch the build does not serve, and /csp-report's log lines. Emulator tier because it starts
+   a runtime; WEB_PORT is workerd's port. --self-test then breaks a temp copy of workers/pro-billing 13 ways and
+   each break must turn its named row red. */
+EMU_GATES.push(
+  { name: 'paddle-workerd', self: ['node', 'test/paddle-workerd.test.js', '--self-test'] },
 );
 
 /* The tree server's port. Inside EMU_PORT_RANGE when one is set, so a session that agreed a band stays in

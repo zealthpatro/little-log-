@@ -48,8 +48,11 @@ function ratio(fg, bg) {
   return +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(2);
 }
 function needed(px, weight) { return (px >= 24 || (px >= 18.66 && weight >= 700)) ? 3.0 : 4.5; }
+/* The pay page (tools/pay_page_check.js) is held to this same predicate, so it is exported; required, this file
+   runs nothing. */
+module.exports = { luminance, ratio, needed };
 
-if (SELFTEST) {
+if (require.main === module && SELFTEST) {
   console.log('\nself-test: the predicate against numbers we already know\n');
   const oldPink = [201, 127, 160], newPlum = [150, 73, 108], cream = [253, 251, 246], white = [255, 255, 255];
   const r1 = ratio(oldPink, cream);
@@ -68,7 +71,7 @@ if (SELFTEST) {
   process.exit(fail ? 1 : 0);
 }
 
-(async () => {
+if (require.main === module) (async () => {
   console.log('\nmarketing contrast: the pixels, not the tokens · ' + BASE + '\n');
   const puppeteer = require(path.join(__dirname, 'node_modules', 'puppeteer-core'));
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
