@@ -19,13 +19,14 @@
 5. Billing words on BILLING_PAGES. The free trial is for new subscribers, so every sentence offering it
    says so. Paddle shows a local currency only where it supports one, so every sentence promising a
    local currency at checkout says what happens otherwise.
-6. Tax words (the founder's two lines, 15 Dec 2026). On every served file outside articles/, every
+6. Tax words (the founder's two lines, 15 Dec 2026). On every served page outside articles/, every
    sentence that names a tax (tax, VAT, GST, HST, sales tax) is one of the sentences of PRICING_LINE or
    TAX_LINE, word for word, or a whole sentence listed in NOT_TAX_LINES with its reason. No list guesses
    which sentences are about Pro: outside articles/ the site talks tax only about Pro. Inside articles/
    the same holds on an article that quotes a catalog price; the rest write about a family's own tax
    (Child Benefit, tax credits). Served is what .assetsignore leaves the deploy (mockups/ is served,
-   design/ is not). A sentence is read from the text, from the attribute values a reader, a screen
+   design/ is not), and a served page is each .html, .txt and .webmanifest in it (READ): served app JS and JSON
+   are not read here, but for the /app/ landing's words in rules 7 to 10. A sentence is read from the text, from the attribute values a reader, a screen
    reader or a search engine is given (content, alt, title, aria-label, value, placeholder; meta
    included) and from the JSON-LD strings, with zero-width characters taken out first. TAX_LINE's
    sentences come only inside the whole line, never half of it, in any served file. What a page must
@@ -33,13 +34,18 @@
    tools/marketing_contrast_check.js (gate mkt-contrast), which is what catches CSS hiding. /pricing/
    shows both lines, /faq/ shows TAX_LINE in every answer to PRO_QUESTION and says it in each of that
    question's structured-data answers, and every other page in BILLING_PAGES shows one of the two.
-7. What Pro offers (the founder's copy decisions, 16-17 Dec 2026), read in every served file outside articles/ and in
-   the pay page's source (PAY_PAGE_SRC) as rule 6 reads them. Each extra in UNBUILT, wherever it is named, has "coming
+7. What Pro offers (the founder's copy decisions, 16-17 Dec 2026), read in every served page outside articles/, in
+   the pay page's source (PAY_PAGE_SRC) and in the /app/ landing's script (APP_LANDING), as rule 6 reads them. Each extra in UNBUILT, wherever it is named, has "coming
    soon" right after it, its own label, shown wherever the name is shown; a "coming soon" after no name in UNBUILT is
    red, so shipping one is taking it out of UNBUILT and then its labels off. NOT_YET lists what may wait, with why.
 8. MEDICINE_LINE, word for word, shown under /pricing/'s Pro list and in the FAQ's answer to PRO_QUESTION, and said in
    that question's structured data (MED_NEEDS); no sentence names always-on reminders and medicine together.
-9. No promise of free tastes covers all of Pro, Pro with no treat named, or an extra in UNBUILT.
+9. Free tastes, as an allowlist: a sentence that promises a taste or a free try names a treat in TASTED, says no every,
+   each, all or any, and names no extra in UNBUILT. A "free" that is the trial's or the free plan's promises no taste.
+10. Who runs Cubby (18 Dec 2026): the entity is named exactly OPERATOR, "RAS Inc.", on every served page outside
+   articles/, in the pay page's source and the /app/ landing; no "[Legal entity" placeholder is left in any served file;
+   the terms, privacy and refund pages (and the pay page) show their OPERATOR_NEEDS line; and every served page but
+   NO_FOOTER shows COPYRIGHT, "© RAS Inc.", in its last footer (python3 tools/site_footer.py stamps it).
 
   python3 tools/claims_truth_check.py              judge this checkout
   python3 tools/claims_truth_check.py --self-test  stage each kind of false claim and require red,
@@ -387,11 +393,13 @@ VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'met
 class _Shown(HTMLParser):
     """Text a reader sees, as far as the markup tells: no <head> or <title>, no script, style, template or noscript, no
     element with the hidden attribute or aria-hidden="true" (with all inside it), no attribute value, and nothing that
-    shows nothing (ZW). Records each shown <dt> and <dd>. CSS is not read here (see above)."""
+    shows nothing (ZW). Records each shown <dt> and <dd>, and each shown <footer> in the order they close. CSS is not read
+    here (see above)."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts, self.skip, self.foreign, self.open, self.pairs = [], None, 0, [], []
+        self.feet_open, self.footers = [], []
 
     def handle_starttag(self, tag, attrs):
         self.parts.append(' ')
@@ -407,6 +415,8 @@ class _Shown(HTMLParser):
             self.skip = [tag, 1]
         elif tag in ('dt', 'dd'):
             self.open.append((tag, len(self.parts)))
+        elif tag == 'footer':
+            self.feet_open.append(len(self.parts))
 
     def handle_startendtag(self, tag, attrs):
         # "/>" closes only a void element or one inside SVG or MathML; on any other HTML element it is ignored.
@@ -428,12 +438,15 @@ class _Shown(HTMLParser):
         if self.open and self.open[-1][0] == tag:
             name, at = self.open.pop()
             self.pairs.append((name, re.sub(r'\s+', ' ', ''.join(self.parts[at:])).strip()))
+        if tag == 'footer' and self.feet_open:
+            self.footers.append(re.sub(r'\s+', ' ', ''.join(self.parts[self.feet_open.pop():])).strip())
 
     def handle_data(self, data):
         if not self.skip:
             self.parts.append(ZW.sub('', data))
 
 
+@functools.lru_cache(maxsize=64)
 def _reader(raw):
     p = _Shown()
     p.feed(raw)
@@ -530,8 +543,9 @@ def tax_problems(path, raw):
 
 
 # ---- 7, 8 and 9. What Pro offers (the founder's copy decisions, 16-17 Dec 2026) -------------------------------------
-# Read in every served file outside articles/ and in the pay page's source (PAY_PAGE_SRC, once the tree has it): the
-# text, the LABELS attributes and the JSON-LD, sentence by sentence (sentences(), headings included).
+# Read in every served page outside articles/, in the pay page's source (PAY_PAGE_SRC, once the tree has it) and in the
+# /app/ landing's script (APP_LANDING): the text, the LABELS attributes and the JSON-LD, sentence by sentence (sentences(),
+# headings included).
 
 # The pay host's pages are strings in a Worker module, never a served file; PR1b adds it. Its /* */ comments are not read.
 PAY_PAGE_SRC = 'workers/pro-billing/pay-page.js'
@@ -555,10 +569,18 @@ OWN_LABEL = re.compile(r'\W{0,4}coming soon\b', re.I)  # matched right where the
 NOT_YET = {
     'app/index.html': [("the app's own words about Pro are PR6's (the in-app Pro copy), not this PR's",
                         'Pro adds extras like insights and exports.')],
+    # The /app/ landing (APP_LANDING) is app/ copy, so PR6 rewords it. Rules 7 and 9 both skip these sentences.
+    'app/landing.js': [("PR6: the /app/ landing's Pro list promises tastes of every treat; the keepsake treats alone have them",
+                        'A few free tastes of every treat'),
+                       ("PR6: the /app/ landing's Pro note puts insights on a roadmap with no label, beside reminders that "
+                        "medicine never needs Pro for", 'Rituals, push reminders & insights are on the Pro roadmap for later.')],
 }
 # The app's toasts count its tastes and say "coming soon" of other things (push on this device, online sharing), so the
-# stale-label half of rule 7 and rule 9 leave app/ to PR6. Rule 7's first half and rule 8 read it.
-APP = 'app/'
+# stale-label half of rule 7 and rule 9 leave app/index.html to PR6. Rule 7's first half and rule 8 read it.
+APP = 'app/index.html'
+# The /app/ landing: a served script, not a page, that writes the Pro list at little-cubby.com/app/. Rules 7 to 10 read
+# its words, comments taken out, as they read PAY_PAGE_SRC.
+APP_LANDING = 'app/landing.js'
 
 
 def soon_problems(path, raw):
@@ -574,7 +596,7 @@ def soon_problems(path, raw):
         for m in named.finditer(x) if x not in exempt else ():
             if not OWN_LABEL.match(x, m.end()):
                 out.append(f'{path} names "{m.group(0)}", not built yet, without its own "coming soon": "{x[:140]}"')
-        for m in SOON.finditer(x) if not path.startswith(APP) else ():
+        for m in SOON.finditer(x) if path != APP else ():
             if not re.search('(?:' + named.pattern + r')\W{0,4}$', x[:m.start()], re.I):
                 out.append(f'{path} says "coming soon" after no name in UNBUILT (shipped? take its label off): "{x[:140]}"')
     # The label is a word a page must carry, so it counts only where a reader sees it: a name shown with its label hidden
@@ -614,24 +636,85 @@ def medicine_problems(path, raw):
 
 # 9. Free tastes. The app lets a family try the keepsake treats free a few times (PRO_TASTE in app/index.html: the
 # keepsake styles, auto-enhance, cutout, Then & Now, and the doctor PDF; voice too, which the site leaves out rather than
-# overclaim). So a promise of tastes never covers all of Pro, Pro with no treat named, or an extra in UNBUILT.
+# overclaim). An allowlist, not a hunt for bad words: a sentence that promises a taste or a free try passes only if it
+# names a treat in TASTED, has no QUANTIFIER (every, each, all, any, everything, the rest) and names no extra in UNBUILT.
+# A "free" that is the trial's ("7-day free trial", "free for 7 days": rule 5's) or the free plan's ("Try Cubby free",
+# "start free") makes no promise of tastes, unless the rest of that sentence still names something of Pro.
 TASTE = re.compile(r'\btast(?:e|es|er|ers)\b', re.I)
 TRY_FREE = re.compile(r'\btr(?:y|ies|ied)\b[^.;]{0,60}\bfree\b|\bfree\b[^.;]{0,20}\btr(?:y|ies)\b|\btry\b[^.;]{0,30}\bbefore you\b', re.I)
-TRIAL_LIKE = re.compile(r'\btrial\b|\b\d+[- ]days?\b', re.I)  # "try it free for 7 days" is the trial, rule 5's
-ALL_PRO = re.compile(r'\b(?:every|each|all|any)(?:\s+(?:of|the|our|your|Cubby))*\s+Pro\b'
-                     r'|\b(?:everything|all)\s+(?:in|of|that)\s+(?:Cubby\s+)?Pro\b', re.I)
-PRO = re.compile(r'\bPro\b')
+FREE_TRIAL = re.compile(r'\b\d+[- ]days?\s+free\s+trial\b|\bfree\s+trial\b|\bfree\s+for\s+(?:the\s+first\s+)?\d+[- ]days?\b'
+                        r'|\b\d+[- ]days?\s+free\b', re.I)
+FREE_PLAN = re.compile(r'\b(?:try|use)\s+(?:Cubby|it|the app)\s*,?\s+(?:for\s+)?free\b|\bstart\s+free\b', re.I)
+QUANTIFIER = re.compile(r'\b(?:every|each|all|any|everything|anything)\b|\bthe rest\b', re.I)
+PAID = re.compile(r'\bPro\b|\btreats?\b|\bextras?\b|\bpremium\b', re.I)
 TASTED = re.compile(r'keepsake|\bstudio\b|\bstyles?\b|enhance|cutout|then (?:&|and) now|\bPDF\b|doctor report', re.I)
+
+
+def promises_tastes(x):
+    """True when sentence x promises a taste or a free try of something."""
+    if TASTE.search(x):
+        return True
+    rest = FREE_TRIAL.sub(' ', x)  # the trial's "free" is rule 5's
+    plan = FREE_PLAN.sub(' ', rest)  # the free plan's "free" is the free plan
+    return bool(TRY_FREE.search(plan)) or (plan != rest and bool(PAID.search(plan)))
 
 
 def tastes_problems(path, raw):
     out, named = [], _named(UNBUILT)
+    exempt = {line for _, line in NOT_YET.get(path, [])}
     for x in sentences(CODE_COMMENT.sub(' ', raw) if path.endswith('.js') else raw, headings=True):
-        if not (TASTE.search(x) or (TRY_FREE.search(x) and not TRIAL_LIKE.search(x))):
+        if x in exempt or not promises_tastes(x):
             continue
-        if ALL_PRO.search(x) or named.search(x) or (PRO.search(x) and not TASTED.search(x)):
-            out.append(f'{path} promises tastes of all of Pro, or of an extra not built yet: "{x[:140]}"')
+        if not TASTED.search(x) or QUANTIFIER.search(x) or named.search(x):
+            out.append(f'{path} promises tastes beyond the keepsake treats (a treat in TASTED, no every/each/all/any, no '
+                       f'extra not built yet): "{x[:140]}"')
     return out
+
+
+# 10. Who runs Cubby (the founder's legal entity, 18 Dec 2026; the CEO approved each line). The entity is exactly OPERATOR:
+# capital RAS, a full stop after Inc. Every served page outside articles/, the pay page's source and the app's landing
+# name it only so: no "RAS Inc" without the stop, "RAS, Inc.", "Ras Inc." or "RAS Incorporated". No "[Legal entity"
+# placeholder is left in any served file. The terms and the privacy policy show OPERATOR as the party, in their own
+# sentence (the footer's COPYRIGHT holds the name too, so the name alone proves nothing), and the refund policy and the pay
+# page (once the tree has it) show RUN_BY, word for word (OPERATOR_NEEDS). And every served page shows
+# COPYRIGHT, the CEO's footer with no year, in its last <footer>, but the pages in NO_FOOTER, each with why:
+# python3 tools/site_footer.py stamps it. The address and jurisdiction placeholders stay until the founder answers.
+OPERATOR = 'RAS Inc.'
+RUN_BY = 'Cubby is run by RAS Inc.'  # a plain literal: tools/pay_page_check.js reads it and holds the pay page to it
+COPYRIGHT = '© RAS Inc.'
+NAMES_OPERATOR = re.compile(r'\bR\.?\s?A\.?\s?S\b\.?,?\s*Inc(?:orporated|\b)\.?', re.I)
+PLACEHOLDER = re.compile(r'\[\s*legal\s+entity', re.I)
+OPERATOR_NEEDS = {'terms/index.html': 'an agreement between you and ' + OPERATOR,
+                  'privacy/index.html': 'The service is operated by ' + OPERATOR, 'refund/index.html': RUN_BY}
+NO_FOOTER = {
+    'app/index.html': "the app itself; the /app/ landing draws its own footer in app/landing.js, which is app/ copy and PR6's",
+    'cap-web/index.html': "the native wrapper's start page, which hands straight on to the app",
+    'g/index.html': 'the family games page a guest opens from a shared link: noindex, its own styles, no site chrome',
+    'mockups/video-loader.html': 'a design mock the articles do not link, served only because mockups/ holds article art',
+    'offline.html': "the service worker's offline fallback, shown inside the app",
+}
+
+
+def operator_problems(path, raw, need=None):
+    """Rule 10 on one file outside articles/ (or the pay page's source): every naming of the operator is OPERATOR, and
+    what OPERATOR_NEEDS asks of it is shown."""
+    text = CODE_COMMENT.sub(' ', raw) if path.endswith('.js') else raw
+    out = [f'{path} names the operator "{m.group(0)}", not exactly "{OPERATOR}"'
+           for m in NAMES_OPERATOR.finditer(said(text)) if m.group(0) != OPERATOR]
+    if need and need not in shown(text):
+        out.append(f'{path} does not show "{need}" where a reader sees it')
+    return out
+
+
+def footer_problems(path, raw):
+    """Rule 10's footer on one served page: COPYRIGHT shown in its last <footer>."""
+    feet = _reader(raw).footers
+    if path in NO_FOOTER:
+        return [f'{path} has a <footer> now, so NO_FOOTER no longer fits it: take it out and stamp the footer'] if '<footer' in raw.lower() else []
+    if not feet or COPYRIGHT not in feet[-1]:
+        return [f'{path} does not show "{COPYRIGHT}" in its last footer ({"none shown" if not feet else feet[-1][:60]}): '
+                f'run python3 tools/site_footer.py']
+    return []
 
 
 # ---- what the deploy serves, and every rule over one tree -------------------------------------------
@@ -697,14 +780,25 @@ def judge(files, read):
     found += [(6, f'{f} must show {", ".join(sorted({"PRICING_LINE" if l == PRICING_LINE else "TAX_LINE" for _, l in NEEDS[f]}))}'
                   f' but is not a served file') for f in NEEDS if f not in served]
     taxed = sum(tax_in_scope(f, get(f)) for f in served)
-    pro = [f for f in served if not f.startswith('articles/')] + ([PAY_PAGE_SRC] if PAY_PAGE_SRC in files and get(PAY_PAGE_SRC) is not None else [])
+    # Rules 7 to 10 read every served page outside articles/, and two scripts' words once the tree has them: the pay
+    # page's source (not served here) and the /app/ landing (served, as the app is).
+    scripts = [f for f in (PAY_PAGE_SRC, APP_LANDING) if f in files and get(f) is not None
+               and (f == PAY_PAGE_SRC or not _left_out(get('.assetsignore') or '', (f,)))]
+    pro = [f for f in served if not f.startswith('articles/')] + scripts
     for f in pro:
         found += [(7, m) for m in soon_problems(f, get(f))]
         found += [(8, m) for m in medicine_problems(f, get(f))]
-        found += [(9, m) for m in tastes_problems(f, get(f))] if not f.startswith(APP) else []
+        found += [(9, m) for m in tastes_problems(f, get(f))] if f != APP else []
+        found += [(10, m) for m in operator_problems(f, get(f), OPERATOR_NEEDS.get(f, RUN_BY if f == PAY_PAGE_SRC else None))]
     found += [(7, f'{f} is in NOT_YET but is not read') for f in NOT_YET if f not in pro]
     found += [(8, f'{f} must show MEDICINE_LINE but is not a served file') for f in MED_NEEDS if f not in served]
-    return found, {'served': len(served), 'taxed': taxed, 'pay_on': pay_on, 'pro': len(pro)}
+    found += [(10, f'{f} must show "{OPERATOR_NEEDS[f]}" but is not a served file') for f in OPERATOR_NEEDS if f not in served]
+    found += [(10, f'{f} still has a "[Legal entity" placeholder') for f in served + scripts if PLACEHOLDER.search(unescape(get(f)))]
+    pages = [f for f in served if f.endswith('.html')]
+    for f in pages:
+        found += [(10, m) for m in footer_problems(f, get(f))]
+    found += [(10, f'{f} is in NO_FOOTER but is not a served page') for f in NO_FOOTER if f not in pages]
+    return found, {'served': len(served), 'taxed': taxed, 'pay_on': pay_on, 'pro': len(pro), 'pages': len(pages)}
 
 
 # ---- self-test and main ----------------------------------------------------------------------------
@@ -933,6 +1027,7 @@ def self_test():
             ('a paragraph\'s own title naming a tax', 'features/index.html', '<p title="No VAT or sales tax is ever added.">Hi.</p>'),
             ('a nav\'s aria-label naming a tax', 'why/index.html', '<nav aria-label="Prices include VAT"><a href="/">Home</a></nav>'),
             ('a heading\'s own title naming a tax', 'why/index.html', '<h2 title="VAT included">Cubby Pro</h2>'),
+            ('a page with no price naming HST', 'why/index.html', '<p>HST is added in Ontario.</p>'),
             # Every answer to the Pro question carries TAX_LINE, not just one of them.
             ('/faq/ with a second Pro question whose answer has no TAX_LINE', 'faq/index.html',
              faq + '<dl><dt>' + PRO_QUESTION + '</dt><dd>Pro is $9/month.</dd></dl>'),
@@ -964,6 +1059,8 @@ def self_test():
     green('/pricing/ with a soft hyphen inside a word of each line (it shows nothing)', six('pricing/index.html',
           pricing.replace('price in', 'pri&shy;ce in').replace('tax is included', 'ta&shy;x is included')))
     green('a false tax claim under design/, which .assetsignore leaves out', six('design/x.html', '<p>Prices include VAT.</p>'))
+    green("/faq/'s structured-data answer with a soft hyphen inside a word of TAX_LINE (it shows nothing)", six(
+          'faq/index.html', faq.replace('per month. ' + TAX_LINE + '"', 'per month. ' + TAX_LINE.replace('tax is', 'ta\\u00adx is') + '"')))
     green('ids, classes and other attributes that say tax (only LABELS are read)', six('features/index.html',
           '<div id="tax" class="vat-note" data-tax="VAT">Hello.</div>'))
 
@@ -998,6 +1095,10 @@ def self_test():
                           "  '<li>Adaptive routines, always-on reminders and insights.</li>',\n")
     app_ld = ('<script type="application/ld+json">{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is Cubby free?",'
               '"acceptedAnswer":{"@type":"Answer","text":"Yes. Pro adds extras like insights and exports."}}]}</script>')
+    # The /app/ landing as app/landing.js writes it: strings of markup joined with +, its two NOT_YET sentences in them.
+    landing = ("/* The /app/ landing. Insights are not built yet. */\nvar pro = '<ul>'\n  + '<li>Then &amp; Now keepsakes</li>'\n"
+               "  + '<li>A few free tastes of every treat</li>'\n  + '</ul>'\n  + '<p class=\"lp-pro-note\">Cubby Pro launches "
+               "January 2027. Rituals, push reminders &amp; insights are on the Pro roadmap for later.</p>';\n")
     for n, name, path, text in [
             (7, 'the three extras in one list item, no label', 'index.html', home.replace(items, one_item)),
             (7, 'one label after the three in one list item', 'index.html', home.replace(items, one_item.replace('</li>', tag + '</li>'))),
@@ -1023,6 +1124,13 @@ def self_test():
              pay.replace('Insights <span class="soon">Coming soon</span>', 'Insights')),
             (7, 'the app naming another extra with no label', 'app/index.html', app_ld + '<p>Pro adds adaptive routines.</p>'),
             (7, 'a NOT_YET entry whose sentence is gone', 'app/index.html', '<p>Pro adds extras.</p>'),
+            (7, 'the app naming an extra with no label in its structured data only', 'app/index.html',
+             app_ld.replace('}}]}', '}},{"@type":"Question","name":"What is new?","acceptedAnswer":{"@type":"Answer","text":'
+                                    '"Pro adds adaptive routines."}}]}')),
+            (7, 'the /app/ landing naming insights with no label, outside its NOT_YET sentence', APP_LANDING,
+             landing.replace("</ul>'", "<li>Insights</li></ul>'")),
+            (7, 'a NOT_YET entry for the /app/ landing whose sentence is gone', APP_LANDING,
+             landing.replace('Rituals, push reminders &amp; insights are on the Pro roadmap for later.', 'More soon.')),
             (7, 'a "coming soon" after a built extra', 'pricing/index.html',
              pricing7.replace('<li>Then &amp; Now keepsakes</li>', '<li>Then &amp; Now keepsakes' + tag + '</li>')),
             (8, '/pricing/ without MEDICINE_LINE', 'pricing/index.html', pricing7.replace(MEDICINE_LINE, '')),
@@ -1033,6 +1141,11 @@ def self_test():
              pricing7.replace(MEDICINE_LINE, '') + '<meta name="description" content="' + MEDICINE_LINE + '">'),
             (8, "/faq/'s shown answer without MEDICINE_LINE", 'faq/index.html', faq7(dd=said7.replace(MEDICINE_LINE + ' ', ''))),
             (8, "/faq/'s structured data without MEDICINE_LINE", 'faq/index.html', faq7(ld=said7.replace(MEDICINE_LINE + ' ', ''))),
+            (8, "/faq/ with a second shown answer to the Pro question, without MEDICINE_LINE", 'faq/index.html',
+             faq7() + '<dl><dt>' + PRO_QUESTION + '</dt><dd>Pro is $9 a month. ' + TAX_LINE + '</dd></dl>'),
+            (8, "/faq/ with a second structured-data answer to the Pro question, without MEDICINE_LINE", 'faq/index.html',
+             faq7() + '<script type="application/ld+json">{"@type":"Question","name":"' + PRO_QUESTION +
+             '","acceptedAnswer":{"@type":"Answer","text":"Pro is 9 USD a month. ' + TAX_LINE + '"}}</script>'),
             (8, "MEDICINE_LINE in another question's answer only", 'faq/index.html',
              faq7(dd=said7.replace(MEDICINE_LINE + ' ', '')).replace('<dd>Paddle.</dd>', '<dd>Paddle. ' + MEDICINE_LINE + '</dd>')),
             (8, 'always-on reminders said to cover medicine, in a list item', 'index.html',
@@ -1058,8 +1171,29 @@ def self_test():
             (9, 'free tastes of everything in Pro in a meta description', 'index.html',
              home + '<meta name="description" content="Free tastes of everything in Pro.">'),
             (9, 'every Pro treat with free tastes in the pay page source', PAY_PAGE_SRC,
-             pay.replace("  '</ul>',", "  '</ul>',\n  '<p>Every Pro treat comes with a few free tastes.</p>',"))]:
+             pay.replace("  '</ul>',", "  '</ul>',\n  '<p>Every Pro treat comes with a few free tastes.</p>',")),
+            # The copy skeptic's seven escapes from the old rule (18 Dec 2026), each red under the allowlist.
+            (9, 'every treat with a few free tastes, Pro not named', 'index.html', home.replace(tastes, 'Every treat comes with a few free tastes.')),
+            (9, "a few free tastes of every treat (the /app/ landing's words) on a site page", 'index.html',
+             home.replace('<ul><li>Then &amp; Now keepsakes</li>', '<ul><li>Then &amp; Now keepsakes</li><li>A few free tastes of every treat</li>')),
+            (9, 'try every extra free before you decide', 'features/index.html', '<p>Try every extra free before you decide.</p>'),
+            (9, 'each one of the extras with free tastes, Pro named only in the sentence before', 'pricing/index.html',
+             pricing7 + '<p>Pro is for the extras. Each one has a few free tastes in the app.</p>'),
+            (9, 'taste all the extras free', 'features/index.html', '<p>You can taste all the extras free.</p>'),
+            (9, 'the keepsake studio and everything else in Pro, free first', 'features/index.html',
+             '<p>Try the keepsake studio and everything else in Pro free first.</p>'),
+            (9, 'every Pro treat tried free beside the trial, which covers the rest', 'features/index.html',
+             '<p>Every Pro treat can be tried free, and the 7-day trial covers the rest.</p>'),
+            (9, 'the free plan, and every Pro treat too', 'features/index.html', '<p>Try Cubby free, and every Pro treat too.</p>'),
+            (9, 'a keepsake treat and the rest free', 'features/index.html', '<p>Try the keepsake studio and the rest free first.</p>'),
+            (9, 'a keepsake treat and an extra not built yet, to try free', 'features/index.html',
+             '<p>Try the keepsake studio and insights (coming soon) free first.</p>'),
+            (9, 'the /app/ landing promising tastes of every extra, not its NOT_YET sentence', APP_LANDING,
+             landing.replace('A few free tastes of every treat', 'A few free tastes of every extra'))]:
         red(f'rule {n}: {name}', rule(n, path, text))
+    tree = {'.assetsignore': ignore, 'pricing/index.html': pricing7}
+    red('rule 7: a NOT_YET file the tree does not have', [m for r, m in judge(list(tree), tree.get)[0]
+                                                          if r == 7 and m == 'app/index.html is in NOT_YET but is not read'])
     red('rule 8: /pricing/ left out of the deploy by .assetsignore', [m for r, m in judge(
         ['.assetsignore', 'pricing/index.html'], {'.assetsignore': ignore + 'pricing\n', 'pricing/index.html': pricing7}.get)[0]
         if r == 8 and m.startswith('pricing/index.html ')])
@@ -1080,6 +1214,9 @@ def self_test():
              '<ul>' + items.replace('<li>Insights', '<li hidden>Insights') + '</ul>'),
             (7, "today's pay page source, a comment naming two extras", PAY_PAGE_SRC, pay),
             (7, "the app's one NOT_YET sentence, in its structured data", 'app/index.html', app_ld),
+            (7, "the app's NOT_YET sentence shown on its page too", 'app/index.html',
+             app_ld + '<p>Pro adds extras like insights and exports.</p>'),
+            (7, "the /app/ landing's two NOT_YET sentences", APP_LANDING, landing),
             (7, "the app's own toasts saying \"coming soon\" of other things (PR6's)", 'app/index.html',
              app_ld + "<script>toast('Reminders coming soon');</script>"),
             (7, 'an article, which these rules do not read', 'articles/x/index.html', '<p>Insights help.</p>'),
@@ -1093,8 +1230,110 @@ def self_test():
             (9, 'the trial, which is rule 5\'s', 'features/index.html',
              '<p>New subscribers can try every Pro extra free for 7 days.</p><p>Every Pro plan starts with a 7-day free trial.</p>'),
             (9, "the app's taster toasts (PR6's)", 'app/index.html', app_ld + "<script>toast('Pro taster, 2 free tries left');</script>"),
-            (9, "today's pay page source", PAY_PAGE_SRC, pay)]:
+            (9, "today's pay page source", PAY_PAGE_SRC, pay),
+            (9, '"Try another word, or just start free." (the FAQ search)', 'faq/index.html',
+             faq7() + '<p class="faq-none">Try another word, or just start free.</p>'),
+            (9, 'a few keepsake styles to try free', 'features/index.html', '<p>Try a few keepsake styles free before you decide.</p>'),
+            (9, "the /app/ landing's two NOT_YET sentences", APP_LANDING, landing),
+            (8, "the /app/ landing", APP_LANDING, landing)]:
         green(f'rule {n}: {name}', rule(n, path, text))
+
+    # 10. Who runs Cubby: the entity named only as OPERATOR, the lines OPERATOR_NEEDS asks for shown, no "[Legal entity"
+    # placeholder left, and COPYRIGHT in every served page's last footer. Today's pages, as they are written.
+    foot = ('<footer class="foot"><div class="fl"><a href="/">Home</a><a href="/terms/">Terms</a></div>Cubby, a warm private baby '
+            'tracker<div class="tiny">Not medical advice.</div>\n  <div class="copy">&copy; RAS Inc.</div>\n</footer>')
+    terms10 = ('<p>These Terms are an agreement between you and\n  <strong>RAS Inc.</strong> ("Cubby", "we", "us") and govern your '
+               'use of the Service.</p><p>These Terms are governed by <strong>[governing law, to be set]</strong>.</p>' + foot)
+    privacy10 = ('<h2>Who we are</h2><p>The service is operated by <strong>RAS Inc.</strong>, [address/jurisdiction\n  to be '
+                 'confirmed]. For any privacy question, contact us.</p>' + foot)
+    refund10 = ('<p class="lead2">Cubby is run by RAS Inc. Paddle takes the payment as our merchant of record. That means Paddle is '
+                'the seller on your receipt.</p>' + foot)
+    article10 = ('<main class="wrap article"><p>Hello.</p><footer class="src">Reviewed by the Cubby editorial team. Sources: NHS.'
+                 '</footer>\n</main>\n<footer class="copy">&copy; RAS Inc.</footer>\n<script defer src="/install.js"></script>')
+    pay10 = pay.replace("].join('\\n'));", "  '<footer><p>Cubby is run by RAS Inc.</p></footer>',\n].join('\\n'));")
+    assert pay10 != pay
+    reds10 = [
+        # Every naming of the operator is exactly OPERATOR, wherever a page says it.
+        ('"RAS Inc" without its full stop', 'why/index.html', '<p>Cubby is made by RAS Inc for families.</p>' + foot),
+        ('"RAS, Inc."', 'why/index.html', '<p>Cubby is made by RAS, Inc. for families.</p>' + foot),
+        ('"Ras Inc."', 'why/index.html', '<p>Cubby is made by Ras Inc. for families.</p>' + foot),
+        ('"RAS Incorporated"', 'why/index.html', '<p>Cubby is made by RAS Incorporated.</p>' + foot),
+        ('"R.A.S. Inc."', 'why/index.html', '<p>Cubby is made by R.A.S. Inc. for families.</p>' + foot),
+        ('"RAS INC."', 'why/index.html', '<p>Cubby is made by RAS INC. for families.</p>' + foot),
+        ('the terms naming the party "RAS, Inc."', 'terms/index.html', terms10.replace('<strong>RAS Inc.</strong>', '<strong>RAS, Inc.</strong>')),
+        ('a variant in a meta description', 'about/index.html', '<meta name="description" content="Cubby, by RAS Inc">' + foot),
+        ('a variant in structured data', 'index.html',
+         '<script type="application/ld+json">{"@type":"Organization","legalName":"RAS Incorporated"}</script>' + foot),
+        ('a variant in llms.txt', 'llms.txt', '- Operator: Ras Inc.\n'),
+        ('a variant in the pay page source', PAY_PAGE_SRC, pay10.replace('run by RAS Inc.', 'run by RAS, Inc.')),
+        ('a variant in the /app/ landing', APP_LANDING, landing + "var by = '<p>Cubby is run by RAS Inc</p>';\n"),
+        ('a variant in the footer line', 'pricing/index.html', '<p>Pro.</p>' + foot.replace('&copy; RAS Inc.', '&copy; RAS Inc')),
+        # The placeholder, gone from every served file, a comment or an article included.
+        ('the terms still holding the "[Legal entity" placeholder', 'terms/index.html',
+         terms10 + '<p>Also <strong>[Legal entity \u2014 to be confirmed]</strong>.</p>'),
+        ('the privacy policy holding the placeholder beside the name', 'privacy/index.html',
+         privacy10.replace('<strong>RAS Inc.</strong>', '<strong>RAS Inc. [Legal entity, to be confirmed]</strong>')),
+        ('the placeholder in an HTML comment', 'contact/index.html', '<!-- [Legal entity to be confirmed] --><p>Hi.</p>' + foot),
+        ('the placeholder in an article', 'articles/x/index.html', article10.replace('Hello.', 'Run by [legal entity].')),
+        ('the placeholder in llms.txt', 'llms.txt', '- Operator: [Legal entity to be confirmed]\n'),
+        ('the placeholder in the pay page source, beside RUN_BY', PAY_PAGE_SRC,
+         pay10.replace("  '</ul>',", "  '</ul>',\n  '<p>Sold by [Legal entity to be confirmed].</p>',")),
+        # What OPERATOR_NEEDS asks for, shown where a reader sees it, on each page.
+        ('the terms naming no operator', 'terms/index.html', terms10.replace('<strong>RAS Inc.</strong>', '<strong>Cubby</strong>')),
+        ('the privacy policy naming no operator', 'privacy/index.html', privacy10.replace('<strong>RAS Inc.</strong>', '<strong>us</strong>')),
+        ('the refund policy without RUN_BY', 'refund/index.html', refund10.replace('Cubby is run by RAS Inc. ', '')),
+        ('the refund policy with RUN_BY reworded', 'refund/index.html', refund10.replace('Cubby is run by RAS Inc.', 'Cubby is a RAS Inc. app.')),
+        ('the refund policy with RUN_BY only in its meta description', 'refund/index.html',
+         refund10.replace('Cubby is run by RAS Inc. ', '') + '<meta name="description" content="Cubby is run by RAS Inc.">'),
+        ('the refund policy with RUN_BY hidden', 'refund/index.html',
+         refund10.replace('Cubby is run by RAS Inc. ', '') + '<p hidden>Cubby is run by RAS Inc.</p>'),
+        ('the terms with the name only in its <head>', 'terms/index.html',
+         '<head><title>Terms, RAS Inc.</title></head>' + terms10.replace('<strong>RAS Inc.</strong>', '<strong>Cubby</strong>')),
+        ('the pay page source without RUN_BY', PAY_PAGE_SRC, pay),
+        ('the pay page source with RUN_BY only in a comment', PAY_PAGE_SRC, '/* Cubby is run by RAS Inc. */\n' + pay),
+        ('the pay page source with RUN_BY inside aria-hidden="true"', PAY_PAGE_SRC,
+         pay10.replace("'<footer><p>Cubby", "'<footer><p aria-hidden=\"true\">Cubby")),
+        # COPYRIGHT in the last footer of every served page.
+        ('an article with no copyright footer', 'articles/x/index.html', article10.replace('\n<footer class="copy">&copy; RAS Inc.</footer>', '')),
+        ("an article with the old \u00a9 2026 Cubby footer", 'articles/x/index.html',
+         article10.replace('&copy; RAS Inc.', '&copy; 2026 Cubby. All rights reserved.')),
+        ('a top page whose site footer lost the line', 'index.html', '<p>Hi.</p>' + foot.replace('\n  <div class="copy">&copy; RAS Inc.</div>', '')),
+        ('the copyright with the year put back', 'index.html', '<p>Hi.</p>' + foot.replace('&copy; RAS Inc.', '&copy; 2026 RAS Inc.')),
+        ('the copyright footer hidden', 'articles/x/index.html', article10.replace('<footer class="copy">', '<footer class="copy" hidden>')),
+        ('the copyright footer inside aria-hidden="true"', 'articles/x/index.html',
+         article10.replace('<footer class="copy">&copy; RAS Inc.</footer>', '<div aria-hidden="true"><footer class="copy">&copy; RAS Inc.</footer></div>')),
+        ('the line only in a footer that is not the last', 'articles/x/index.html', article10 + '<footer class="more">Links.</footer>'),
+        ('the line in the page but in no footer', 'editorial/index.html', '<main><p>Hello. &copy; RAS Inc.</p></main>'),
+        ('the line only in the source footer inside <main>, a related-articles footer after it', 'articles/x/index.html',
+         article10.replace('\n<footer class="copy">&copy; RAS Inc.</footer>', '').replace('NHS.</footer>', 'NHS. &copy; RAS Inc.</footer>')
+         + '<footer class="art-related">More.</footer>'),
+        ('a page in NO_FOOTER that has a footer now', 'offline.html', '<p>You look offline.</p><footer>Links.</footer>'),
+    ]
+    for name, path, text in reds10:
+        red('rule 10: ' + name, rule(10, path, text))
+    for f in ('terms/index.html', 'refund/index.html'):
+        tree = {'.assetsignore': ignore + f.split('/')[0] + '\n', f: {'terms/index.html': terms10, 'refund/index.html': refund10}[f]}
+        red(f'rule 10: {f} left out of the deploy', [m for r, m in judge(list(tree), tree.get)[0]
+                                                    if r == 10 and m.startswith(f + ' must show')])
+    tree = {'.assetsignore': ignore, 'terms/index.html': terms10}
+    red('rule 10: a NO_FOOTER page that is not served', [m for r, m in judge(list(tree), tree.get)[0]
+                                                         if r == 10 and m == 'offline.html is in NO_FOOTER but is not a served page'])
+    for name, path, text in [
+            ("today's terms (the governing-law placeholder stays)", 'terms/index.html', terms10),
+            ("today's privacy policy (the address placeholder stays)", 'privacy/index.html', privacy10),
+            ("today's refund policy", 'refund/index.html', refund10),
+            ("today's article, the line in its own footer after <main>", 'articles/x/index.html', article10),
+            ("a top page with the site footer", 'index.html', '<p>Hi.</p>' + foot),
+            ("the line with a no-break space, as an entity", 'index.html', '<p>Hi.</p>' + foot.replace('&copy; RAS Inc.', '&copy;&nbsp;RAS Inc.')),
+            ("the line written as the character itself", 'articles/x/index.html', article10.replace('&copy;', '\u00a9')),
+            ("RAS Inc.'s, a possessive, and RAS Inc. ending a sentence", 'about/index.html',
+             "<p>RAS Inc.'s team builds Cubby. Cubby is run by RAS Inc.</p>" + foot),
+            ("words that only look like the name (bras, RAS income)", 'why/index.html', '<p>Nursing bras. RAS income rules.</p>' + foot),
+            ("today's pay page source", PAY_PAGE_SRC, pay10),
+            ("the /app/ landing, which names no operator", APP_LANDING, landing),
+            ("a NO_FOOTER page with no footer", 'offline.html', '<p>You look offline.</p>'),
+            ("llms.txt naming the operator", 'llms.txt', '- Operator: RAS Inc.\n')]:
+        green('rule 10: ' + name, rule(10, path, text))
 
     print('self-test: ' + ('FAIL\n  ' + '\n  '.join(fails) if fails else
                            'every staged false claim went red, and the true wording next to it passed'))
@@ -1117,11 +1356,13 @@ def main():
           f'claims: clean across {n["served"] + len(DOCS)} files; prices on {len(PRICE_PAGES)} pages are in the catalog; '
           f'{len(PROMISES)} files make the promise, all listed (PAY_PAGE {"on" if n["pay_on"] else "off"}); '
           f'trial and currency words hold on {len(BILLING_PAGES)} pages; '
-          f'tax is said only in the founder\'s two lines in every sentence of {n["taxed"]} served files (each one outside '
+          f'tax is said only in the founder\'s two lines in every sentence of {n["taxed"]} served pages (each one outside '
           f'articles/, and each article that quotes the price), and TAX_LINE only whole in all {n["served"]}; the lines '
           f'a page must show are in its markup (mkt-contrast reads them in Chrome); in {n["pro"]} files outside articles/ '
           f'each of the {len(UNBUILT)} extras not built yet has its own "coming soon", MEDICINE_LINE is on /pricing/ and '
-          f'/faq/, and no promise of tastes covers all of Pro')
+          f'/faq/, every promise of tastes names a keepsake treat and no more, and the operator is named only "{OPERATOR}"; '
+          f'no "[Legal entity" placeholder is left, and {n["pages"] - len(NO_FOOTER)} of {n["pages"]} pages show '
+          f'"{COPYRIGHT}" in their last footer (the other {len(NO_FOOTER)} are NO_FOOTER\'s)')
     return 1 if found else 0
 
 

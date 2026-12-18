@@ -232,6 +232,7 @@ def page(code):
     Last reviewed {REVIEWED}. This page is informational only and is not medical advice. Always follow your doctor and the current {esc(m['authFull'].split('(')[0].strip())} schedule.
   </footer>
 </main>
+<footer class="copy">&copy; RAS Inc.</footer>
 <script src="/vax.js"></script>
 </body>
 </html>

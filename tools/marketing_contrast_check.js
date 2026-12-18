@@ -54,16 +54,45 @@ function readNeeds() {
 }
 /* Run in the page. Every <details> is opened first (a closed one counts as shown: one tap opens it). A line is shown
    where the innerText of the page, or of each answer to the question, holds it (innerText leaves out what
-   display:none and visibility:hidden hide), and the smallest element holding it has a box and is not transparent
-   (checkVisibility). Returns what is missing: an empty list is a pass. */
+   display:none and visibility:hidden hide), the smallest element holding it has a box and is not transparent
+   (checkVisibility), and its words are painted where a reader can see them (painted, below). Returns what is missing:
+   an empty list is a pass. */
 function linesMissing(need, question) {
   const norm = (s) => String(s || '').replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '').replace(/\s+/g, ' ').trim();
   for (const d of document.querySelectorAll('details')) d.open = true;
+  /* The words under el a reader can see: each text node whose element Chrome shows (checkVisibility) at 10px or more,
+     with no clip or clip-path from it up to the root, whose boxes have real size, sit inside the document, and are not
+     cut away by a box that hides its overflow. The visually-hidden (sr-only) pattern, an off-screen position, a negative
+     text-indent, transform:scale(0) and a font-size:0 or opacity:0 span inside the line each fail one of these. */
+  const root = document.documentElement, W = Math.max(root.scrollWidth, root.clientWidth), H = Math.max(root.scrollHeight, root.clientHeight);
+  const painted = (el) => {
+    let out = '';
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t; (t = w.nextNode());) {
+      const p = t.parentElement;
+      if (!p || p.closest('script,style,template,noscript')) continue;
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      const rects = [...r.getClientRects()];
+      let ok = rects.length > 0 && p.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && parseFloat(getComputedStyle(p).fontSize) >= 10;
+      for (const b of ok ? rects : []) if (b.width < 1 || b.height < 1 || b.right + scrollX <= 0 || b.bottom + scrollY <= 0 || b.left + scrollX >= W || b.top + scrollY >= H) ok = false;
+      for (let n = p; ok && n && n !== root; n = n.parentElement) {
+        const cs = getComputedStyle(n);
+        if (cs.clipPath !== 'none' || (cs.clip && cs.clip !== 'auto')) ok = false;
+        else if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+          const box = n.getBoundingClientRect();
+          for (const b of rects) if (Math.min(b.right, box.right) - Math.max(b.left, box.left) < b.width / 2 || Math.min(b.bottom, box.bottom) - Math.max(b.top, box.top) < b.height / 2) ok = false;
+        }
+      }
+      out += ok ? t.data : ' ';
+    }
+    return norm(out);
+  };
   const seen = (el, line) => {
     if (getComputedStyle(el).display !== 'contents' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     if (!norm(el.innerText).includes(line)) return false;
     const kids = [...el.children].filter((k) => norm(k.innerText).includes(line));
-    return !kids.length || kids.some((k) => seen(k, line));
+    return kids.length ? kids.some((k) => seen(k, line)) : painted(el).includes(line);
   };
   const miss = [];
   for (const [where, line] of need) {
@@ -106,13 +135,14 @@ function labelsMissing(unbuilt) {
   return { seen, miss };
 }
 /* Run in the page: one way of hiding a line, staged on the real page. Returns false when the stage does not apply.
-   'word' hides frag, two words of the line (the tax line's "the EU," when none is given). */
-function stageHiding(kind, line, question, frag) {
+   'class' gives the line's element a class whose rule is css (display:none when none is given); 'word' puts frag, words
+   of the line (the tax line's "the EU," when none is given), in a span styled css (display:none when none is given). */
+function stageHiding(kind, line, question, frag, css) {
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   let el = document.body;  // the smallest element whose text holds the line, outside script, style and template
   for (let k; (k = [...el.children].find((c) => !/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName) && norm(c.textContent).includes(line)));) el = k;
   const dd = [...document.querySelectorAll('dt')].filter((dt) => norm(dt.textContent) === question).map((dt) => dt.nextElementSibling)[0];
-  if (kind === 'class') { const s = document.createElement('style'); s.textContent = '.fine{display:none}'; document.head.appendChild(s); el.classList.add('fine'); }
+  if (kind === 'class') { const s = document.createElement('style'); s.textContent = '.fine{' + (css || 'display:none') + '}'; document.head.appendChild(s); el.classList.add('fine'); }
   else if (kind === 'style') el.setAttribute('style', 'display:none');
   else if (kind === 'opacity') el.setAttribute('style', 'opacity:0');
   else if (kind === 'word') {  // two words of the line in a span that shows nothing: the rest of it still shows
@@ -124,7 +154,7 @@ function stageHiding(kind, line, question, frag) {
     const r = document.createRange(), sp = document.createElement('span');
     r.setStart(t, t.data.indexOf(f));
     r.setEnd(t, t.data.indexOf(f) + f.length);
-    sp.style.display = 'none';
+    sp.setAttribute('style', css || 'display:none');
     r.surroundContents(sp);
   }
   else if (kind === 'details') { const d = document.createElement('details'); d.innerHTML = '<summary>More</summary>'; el.replaceWith(d); d.appendChild(el); }
@@ -291,16 +321,30 @@ if (SELFTEST) {
   if (TAX) {
     console.log('\nthe lines NEEDS asks for, each way of hiding them staged in Chrome');
     await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
-    for (const [p0, kind, red, label] of [
+    /* The visually-hidden pattern a site keeps for screen readers: in the page, out of sight. */
+    const SR_ONLY = 'position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0';
+    const US = 'any sales tax where you live is added.';
+    for (const [p0, kind, red, label, frag, css] of [
       ['/pricing/', 'class', true, 'the tax line given a class a stylesheet hides (.fine{display:none})'],
       ['/pricing/', 'style', true, 'the tax line with style="display:none"'],
       ['/pricing/', 'opacity', true, 'the tax line at opacity:0'],
       ['/pricing/', 'word', true, 'two words of the tax line in a span with display:none'],
       ['/pricing/', 'details', false, 'the tax line inside a closed <details>'],
+      ['/pricing/', 'class', true, 'the tax line given the visually-hidden (sr-only) class', null, SR_ONLY],
+      ['/pricing/', 'class', true, 'the tax line moved off-screen (position:absolute;left:-9999px)', null, 'position:absolute;left:-9999px'],
+      ['/pricing/', 'class', true, 'the tax line cut away by clip-path:inset(50%)', null, 'clip-path:inset(50%)'],
+      /* nowrap keeps the line in the document's height, so only the box that hides its overflow cuts it away */
+      ['/pricing/', 'class', true, 'the tax line on one line in a 1px box that hides its overflow, no clip', null, 'display:block;width:1px;height:1px;overflow:hidden;white-space:nowrap'],
+      ['/pricing/', 'class', true, 'the tax line pushed out by text-indent:-9999px, alone in its box', null, 'text-indent:-9999px;white-space:nowrap;overflow:visible'],
+      ['/pricing/', 'class', true, 'the tax line at transform:scale(0)', null, 'display:inline-block;transform:scale(0)'],
+      ['/pricing/', 'word', true, 'the US sentence of the tax line in a span at font-size:0', US, 'font-size:0'],
+      ['/pricing/', 'word', true, 'the US sentence of the tax line in a span at opacity:0', US, 'opacity:0'],
+      ['/pricing/', 'word', true, 'the US sentence of the tax line in a span at font-size:6px', US, 'font-size:6px'],
       ['/faq/', 'answer', true, 'the answer to the Pro question with style="display:none"'],
+      ['/faq/', 'class', true, 'the tax line in the answer to the Pro question given the sr-only class', null, SR_ONLY],
       ['/faq/', 'second', true, 'a second Pro question whose answer has no tax line']]) {
       await page.goto(BASE + p0, { waitUntil: 'networkidle2', timeout: 45000 });
-      if (!(await page.evaluate(stageHiding, kind, TAX, NEEDS.question))) { bad(`staged ${p0} ${label}: the stage does not apply`); continue; }
+      if (!(await page.evaluate(stageHiding, kind, TAX, NEEDS.question, frag || null, css || null))) { bad(`staged ${p0} ${label}: the stage does not apply`); continue; }
       const miss = await page.evaluate(linesMissing, NEEDS.pages[p0], NEEDS.question);
       if (red ? miss.length : !miss.length) ok(`staged ${p0} ${label}: ${red ? 'RED' : 'green'}`);
       else bad(`staged ${p0} ${label}: ${red ? 'stayed green' : 'went red: ' + miss.join('; ')}`);
