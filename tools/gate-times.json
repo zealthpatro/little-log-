@@ -109,6 +109,8 @@
     "notes-unseen": 46.1,
     "offline": 13,
     "pad": 5.1,
+    "paddle-app-emu": 23.1,
+    "paddle-app-emu-mut": 133.1,
     "paddle-core": 0.1,
     "paddle-core-mut": 0.6,
     "paddle-webhook-emu": 58.7,
