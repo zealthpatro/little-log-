@@ -175,7 +175,7 @@ notes check only if `node tools/gates.js --served-is-this-tree=<url>` says yes. 
 **Every gate has a time limit (Dec 2026).** PR #90's tree shard 8/8 hit CI's 45-minute job timeout twice,
 inside one gate, and printed nothing: on Node 24 and older `server.close()` waits for an idle socket Chrome
 opened and never used. Now each gate, tree, emulator and live alike, gets `max(180 s, 4 x its seconds in
-tools/gate-times.json)`, at most 1200 s, or 600 s when the file has no time for it (5 of the 291 gates, all
+tools/gate-times.json)`, at most 1200 s but never under 1.5 x its own time (a gate CI already times near the cap is slow, not stuck: PR #92 records `next-account-cache-mut2` at 1320.6 s), or 600 s when the file has no time for it (5 of the 291 gates, all
 live: the file holds CI's longest time in ten PR runs of 15 Dec 2026 for each of the 283 gates those runs ran,
 and the Mac's for three new gates in none of them; the header of every run names any gate with no time, so a new one is
 seen running on the 600 s); a gate's own `limitS` overrides (still capped). A gate that runs out is

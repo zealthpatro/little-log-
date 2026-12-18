@@ -879,7 +879,9 @@ function childEnv(env) {
    opens a spare socket to each local server and never sends on it, and on Node <= 24 server.close() waits for
    that socket (105-190 s per server, 23 of its 26 servers). Nothing here bounded a gate, so one stuck gate ate
    the whole job and GitHub killed it before the runner could say which. Now each gate gets
-     max(LIMIT_FLOOR_S, LIMIT_TIMES x its seconds in tools/gate-times.json), at most LIMIT_CAP_S;
+     max(LIMIT_FLOOR_S, LIMIT_TIMES x its seconds in tools/gate-times.json), at most LIMIT_CAP_S, but never under
+     LIMIT_OVER x those seconds (a gate CI already times near the cap is slow, not stuck: PR #92 records
+     next-account-cache-mut2 at 1320.6 s, which the cap alone would kill every run);
    LIMIT_UNKNOWN_S for a gate the file does not hold; or its own `limitS` (still capped). A gate that runs out is
    killed: every process under it is found by walking parent pids, BEFORE any signal (a process whose parent dies
    is re-parented and leaves the tree), then its process group (it leads one of its own) and those processes get
@@ -920,7 +922,7 @@ function childEnv(env) {
        cannot be caught: the running gate, a session of its own, runs on untethered (PPID 1, no limit). Stop a run
        with a SIGTERM, or SIGKILL the gate's group too (`kill -9 -<gate pid>`, docs/TESTING.md).
    `node tools/gates.js --self-test-gate-limit` stages a stuck gate against a real runner in a temp tree. */
-const LIMIT_FLOOR_S = 180, LIMIT_TIMES = 4, LIMIT_UNKNOWN_S = 600, LIMIT_CAP_S = 1200;
+const LIMIT_FLOOR_S = 180, LIMIT_TIMES = 4, LIMIT_UNKNOWN_S = 600, LIMIT_CAP_S = 1200, LIMIT_OVER = 1.5;
 const LIMIT_GRACE_MS = 5000, LIMIT_DRAIN_MS = 5000;
 const GATE_TIMES = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'gate-times.json'), 'utf8')).seconds || {}; } catch (e) { return {}; } })();
 /* times: { name: seconds }, tools/gate-times.json's unless given (the self-test gives its own). A gate's recorded
@@ -933,7 +935,7 @@ function gateLimit(g, times) {
   times = times || GATE_TIMES;
   if (Number(g.limitS) > 0) return Math.min(Number(g.limitS), LIMIT_CAP_S);
   const t = recordedTime(g, times);
-  return Number.isFinite(t) ? Math.min(LIMIT_CAP_S, Math.max(LIMIT_FLOOR_S, Math.ceil(LIMIT_TIMES * t))) : LIMIT_UNKNOWN_S;
+  return Number.isFinite(t) ? Math.max(Math.ceil(LIMIT_OVER * t), Math.min(LIMIT_CAP_S, Math.max(LIMIT_FLOOR_S, Math.ceil(LIMIT_TIMES * t)))) : LIMIT_UNKNOWN_S;
 }
 /* The header line naming the gates of a run that tools/gate-times.json has no time for and no limitS covers: each
    gets LIMIT_UNKNOWN_S (and counts 60 s in a shard split). Named in every job's log rather than refused: a new gate's
@@ -1763,14 +1765,14 @@ async function selfTestGateLimit() {
     })());
     if (want.pure) jobs.push((async () => {
       const t = tempTree(src);
-      const times = { big: 1000, mid: 100, small: 5 };
-      const cases = [[{ name: 'big' }, 1200], [{ name: 'mid' }, 400], [{ name: 'small' }, 180], [{ name: 'missing' }, 600], [{ name: 'big', limitS: 5000 }, 1200], [{ name: 'big', limitS: 3 }, 3]];
+      const times = { big: 500, mid: 100, small: 5, slow: 1320.6 };
+      const cases = [[{ name: 'big' }, 1200], [{ name: 'mid' }, 400], [{ name: 'small' }, 180], [{ name: 'missing' }, 600], [{ name: 'big', limitS: 5000 }, 1200], [{ name: 'big', limitS: 3 }, 3], [{ name: 'slow' }, 1981]];
       let got;
       try {
         const m = require(path.join(t, 'tools', 'gates.js'));
         got = typeof m.gateLimit === 'function' ? cases.map(([g, w]) => [g, w, m.gateLimit(g, times)]) : 'the runner exports no gateLimit';
       } catch (e) { got = String(e.stack || e); }
-      put('limit-formula', 'gateLimit(): 1000 s recorded -> 1200 (the cap), 100 -> 400 (4x), 5 -> 180 (the floor), none -> 600, its own limitS 5000 -> 1200 and 3 -> 3',
+      put('limit-formula', 'gateLimit(): 500 s recorded -> 1200 (the cap), 100 -> 400 (4x), 5 -> 180 (the floor), none -> 600, its own limitS 5000 -> 1200 and 3 -> 3, and 1320.6 -> 1981 (never under 1.5x its time, past the cap)',
         Array.isArray(got) && got.every(([, w, g]) => w === g), got);
       /* The header against times of its own: the temp tree has no gate-times.json, so the run's header alone cannot
          tell an untimedNote that reads the times from one that ignores them (16 Dec 2026 skeptic). */
@@ -1842,7 +1844,8 @@ async function selfTestGateLimit() {
     ['the last line left out', /^  return said \+ '; its last line: ' \+ over\.last;$/m, '  return said;', { main: true }, 'fail-line-last'],
     ['a gate that exited 0 after the SIGTERM passes', /^      res\(\{ code: over \? 124 : c, /m, '      res({ code: c, ', { term0: true }, 'term0'],
     ['no bound on output held after the kill', /^        setTimeout\(\(\) => \{ p\.stdout\.destroy\(\); p\.stderr\.destroy\(\); finish\(code\); \}, LIMIT_DRAIN_MS\);$/m, '        /* no drain */', { held: true }, 'held'],
-    ['no cap on a recorded time', /^  return Number\.isFinite\(t\) \? Math\.min\(LIMIT_CAP_S, (Math\.max\(LIMIT_FLOOR_S, Math\.ceil\(LIMIT_TIMES \* t\)\))\) : LIMIT_UNKNOWN_S;$/m, '  return Number.isFinite(t) ? $1 : LIMIT_UNKNOWN_S;', { pure: true }, 'limit-formula'],
+    ['no cap on a recorded time', /^  return Number\.isFinite\(t\) \? Math\.max\(Math\.ceil\(LIMIT_OVER \* t\), Math\.min\(LIMIT_CAP_S, (Math\.max\(LIMIT_FLOOR_S, Math\.ceil\(LIMIT_TIMES \* t\)\))\)\) : LIMIT_UNKNOWN_S;$/m, '  return Number.isFinite(t) ? $1 : LIMIT_UNKNOWN_S;', { pure: true }, 'limit-formula'],
+    ['the cap below a gate\'s own recorded time (a slow gate killed every run)', /^  return Number\.isFinite\(t\) \? Math\.max\(Math\.ceil\(LIMIT_OVER \* t\), (Math\.min\(LIMIT_CAP_S, Math\.max\(LIMIT_FLOOR_S, Math\.ceil\(LIMIT_TIMES \* t\)\)\))\) : LIMIT_UNKNOWN_S;$/m, '  return Number.isFinite(t) ? $1 : LIMIT_UNKNOWN_S;', { pure: true }, 'limit-formula'],
     ['the running gate left behind as the runner exits', /^  process\.on\('exit', killRunningGate\);$/m, '  /* no kill as the runner exits */', { sigs: ['SIGTERM'] }, 'sig-SIGTERM'],
     ['no header line naming the gates with no recorded time', /^  console\.log\(untimedNote\(list\.concat\(emuList\)\) \+ '\\n'\);$/m, "  console.log('');", { main: true }, 'untimed-header'],
     ['a header that ignores the recorded times (names every gate without a limitS)', /^  const none = gates\.filter\(\(g\) => !\(Number\(g\.limitS\) > 0\) && !Number\.isFinite\(recordedTime\(g, times\)\)\)\.map\(\(g\) => g\.name\);$/m, '  const none = gates.filter((g) => !(Number(g.limitS) > 0)).map((g) => g.name);', { pure: true }, 'untimed-pure'],
