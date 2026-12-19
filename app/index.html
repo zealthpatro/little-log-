@@ -7367,6 +7367,30 @@ async function saveSolids(){
 // site, current and future, so a delete can never orphan a live pointer. Conservative: keeps the
 // photo on any doubt.
 function photoInUse(pid){ if(!pid) return true; try{ return JSON.stringify(state).indexOf(JSON.stringify(String(pid)))>=0; }catch(e){ return true; } }
+/* 09: one inventory of the family's photos. Every place a record names a photo (the gallery and keepsakes, avatars,
+   feed and activity entries, milestones, scrapbook moments, relationship pictures, archived and recently removed
+   records) is found by the same walk, so the export and the photos deletion can never disagree about what exists.
+   Her pregnancy media is hers, not the family's, and is left out of both (it has its own home and its own rules).
+   Returns a Map of photo id to the top-level parts of the record that name it. */
+const PHOTO_REF_KEYS={photoId:1, avatarPhotoId:1};
+const PHOTO_REF_SKIP={pregnancy:1, pregnancyArchive:1};
+function photoRefWalk(fn){
+  const walk=(v,top,depth)=>{
+    if(!v||typeof v!=='object'||depth>16) return;
+    if(Array.isArray(v)){ for(const x of v) walk(x,top,depth+1); return; }
+    for(const k of Object.keys(v)){
+      const x=v[k];
+      if(PHOTO_REF_KEYS[k]){ if(typeof x==='string'&&x) fn(x,top,v,k); }
+      else walk(x,top,depth+1);
+    }
+  };
+  for(const top of Object.keys(state)){ if(!PHOTO_REF_SKIP[top]) walk(state[top],top,0); }
+}
+function photoInventory(){
+  const refs=new Map();
+  photoRefWalk((id,top)=>{ if(!refs.has(id)) refs.set(id,[]); if(refs.get(id).indexOf(top)<0) refs.get(id).push(top); });
+  return refs;
+}
 async function maybeDelPhoto(pid){
   if(!pid)return;
   if(!photoInUse(pid)) await PhotoStore.del(pid);
@@ -10092,16 +10116,17 @@ function exportData(){
      one screen is not a control. A caregiver taking the whole household blob plus every embedded
      photo byte is the act this stops; a guardian taking their own family's copy is untouched. */
   if(!isGuardian()){ toast('A copy of the family record stays with '+householdGuardians().map(guardianName).join(' and ')); return; }
-  // "Export everything" must include the photo bytes, not just metadata — PhotoStore.map is already
-  // fully in memory, so embed every referenced image (feeds/activities, the gallery, baby avatars).
+  /* 09: a file made while older entries are still being read would be missing them and say nothing. It waits. */
+  if(historyPending()){ toast('Still loading older entries. Try again in a moment.'); return; }
+  // "Export everything" must include the photo bytes, not just metadata: every photo the family's record names,
+  // from the one inventory the photos deletion uses too, each once. One whose bytes are not on this phone is named
+  // in photoMissing, never left out without a word.
   const out=Object.assign({}, state);
   try{
-    const ids=new Set();
-    (state.photos||[]).forEach(p=>{ if(p&&p.photoId) ids.add(p.photoId); });
-    (state.events||[]).forEach(e=>{ if(e&&e.photoId) ids.add(e.photoId); });
-    (state.babies||[]).forEach(b=>{ if(b&&b.avatarPhotoId) ids.add(b.avatarPhotoId); });
-    const photoData={}; ids.forEach(id=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; });
+    const photoData={}, missing=[];
+    photoInventory().forEach((where,id)=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; else missing.push(id); });
     out.photoData=photoData;
+    if(missing.length) out.photoMissing=missing;
   }catch(e){}
   const nPhotos=Object.keys(out.photoData||{}).length;
   const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});
@@ -10742,9 +10767,15 @@ function executeScopedDelete(scope){
     state.milestones=[]; state.vaccines={}; state.meds=[]; state.illnesses=[];
   }
   if(scope.photos){
-    try{ (state.photos||[]).forEach(p=>{ if(window.PhotoStore&&PhotoStore.del) PhotoStore.del(p.photoId); }); }catch(e){}
+    /* 09: every photo the family's record names goes, from the one inventory the export uses: the gallery and
+       avatars, and the pictures on milestones, food and activity entries, scrapbook moments and the rest. The
+       records themselves (a milestone, a feed) stay, without their picture. Her pregnancy media is not in scope. */
+    const gone=new Set();
+    photoRefWalk((id,top,holder,key)=>{ gone.add(id); if(key==='avatarPhotoId') delete holder[key]; else holder[key]=null; });
     state.photos=[];
-    state.babies.forEach(b=>{ delete b.avatarPhotoId; });
+    // PhotoStore is a top-level const, never window.PhotoStore: the old `window.PhotoStore&&` guard was always false,
+    // so this deletion had never deleted a byte.
+    gone.forEach(id=>{ try{ if(!photoInUse(id)) PhotoStore.del(id); }catch(e){} });
   }
   if(scope.pregnancy){
     closeHubIfAny(state.pregnancy); // retire the shared games link too
