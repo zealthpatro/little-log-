@@ -586,7 +586,8 @@ const EMU_GATES = [
   { name: 'invite-link',  emu: 'node invite-link.test.js' },
   { name: 'push-query',   emu: 'node push-query.test.js' },
   { name: 'claim-rules',  emu: 'node signin-claim-rules.test.js' },
-  { name: 'consent-blast',emu: 'node consent-blast.test.js' },
+  { name: 'consent-blast',emu: 'node consent-blast.test.js' },   // 03 step 1: each row states the rules' expected answer; any other answer exits 1
+  { name: 'consent-blast-mut', emu: 'node consent-blast.test.js --self-test', mut: mutOf('test/consent-blast.test.js', 'firestore.rules'), mutOnly: true },   // a planted wrong expectation must fail the suite
   { name: 'invite-join',  emu: 'node invite-join.test.js' },
   { name: 'loss-leak',    emu: 'node loss-leak.test.js' },
   { name: 'loss-archive', self: ['node', 'test/loss-archive-reload.test.js'] },
