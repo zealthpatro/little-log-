@@ -36,6 +36,9 @@ struct SmallPalette {
     var ink: Color { Color(hex: tone.ink) }
     var inkSoft: Color { Color(hex: tone.inkSoft) }
     var feed: Color { Color(hex: tone.feed) }
+    func text(soft: Bool) -> Color { soft ? inkSoft : ink }
+    /// A category's own colour, for a status's dot (the large widget).
+    func hue(_ key: String) -> Color { recoloured ? ink : Color(hex: Self.category(key, tone).hue) }
 
     /// A button's category: its hue, its label's ink and its soft fill. Health wears the quiet (note) kind, never a
     /// colour that reads as an alarm (spec 6.1).

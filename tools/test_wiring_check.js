@@ -59,7 +59,10 @@ const ALLOW = {
   'native-ios/Tests/WidgetRouteTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
   'native-ios/Tests/RenderTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests) rendering the small widget to PNGs, needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
   'native-ios/Tests/MockupTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests) drawing the founder\'s widget mockup sheets, needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/BoardWidgetTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
   // <<< widgets-native
+  'tools/fs_assert_stages_check.js': { reason: 'four blob-sync emulator runs with a staged Firestore assertion each (about ten minutes): too slow for every suite, so it runs every night and turns the night red if a step line goes deaf',
+    ranBy: 'tools/nightly.sh' },
 };
 
 const CANDIDATE_RES = [/^test\/[^/]+\.js$/, /^tools\/[^/]+_check\.js$/, /^tools\/[^/]+_gate\.js$/, /^tools\/[^/]+_test\.js$/,

@@ -125,9 +125,18 @@
   window.cubbyWidget = {
     versions: function () { return widgetCall('versions', undefined, null).then(function (r) { var v = isObj(r) ? r : null; window.__cubbyWidgetBinary = v; return v; }); },
     hasWidgets: function () { return widgetCall('hasWidgets', undefined, false).then(function (r) { var v = isObj(r) ? r : false; window.__cubbyHasWidgets = v; return v; }); },
-    setSnapshot: function (json) {
-      var v; try { v = JSON.parse(json).v; } catch (e) { return Promise.resolve(null); }
-      return widgetCall('setSnapshot', { v: v, json: json }, null);
+    /* uid is the signed-in account's uid. The binary refuses every ok or quiet snapshot that comes without an owner
+       tag (WidgetStore.writeApp), so one is made here from the uid and sent with it; a signed-out snapshot carries none.
+       With no uid for a family write nothing is sent: the binary would refuse it anyway. */
+    setSnapshot: function (json, uid) {
+      var snap; try { snap = JSON.parse(json); } catch (e) { return Promise.resolve(null); }
+      var arg = { v: snap.v, json: json };
+      if (snap.state === 'ok' || snap.state === 'quiet') {
+        var WS = window.CubbyWidgetSnapshot, owner = WS && typeof WS.widgetOwnerTag === 'function' ? WS.widgetOwnerTag(uid) : null;
+        if (!owner) return Promise.resolve(null);
+        arg.owner = owner;
+      }
+      return widgetCall('setSnapshot', arg, null);
     },
     clear: function () { return widgetCall('clear', undefined, false); },
   };

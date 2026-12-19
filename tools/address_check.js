@@ -41,7 +41,9 @@ const ROLES = new Set(['hello', 'support', 'help', 'contact', 'team', 'privacy',
 const DOMAINS = ['example.com', 'example.org', 'example.net', 'x.com', 'y.com', 'else.com'];
 const RESERVED = /\.(test|invalid|example|localhost)$/i;
 const SERVICE = /(^|\.)gserviceaccount\.com$/i;
-const EXACT = new Set(['git@github.com', 'noreply@anthropic.com', 'you@email.com']);
+/* cubby-fixture@privaterelay.appleid.com: one made-up Apple relay address, the T88 install-sheet test's
+   fixture. The relay domain is what the code reads, so no reserved name can stand in for it. */
+const EXACT = new Set(['git@github.com', 'noreply@anthropic.com', 'you@email.com', 'cubby-fixture@privaterelay.appleid.com']);
 /* The one event id the app writes at the brand domain, exactly as apptIcsUidFor() in app/index.html builds it:
    cubby-appt-<base36 id>@little-cubby.com, after "UID:". Any other local part there is read as an address. */
 const APPT_UID = /^cubby-appt-[a-z0-9]+@little-cubby\.com$/;

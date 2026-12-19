@@ -203,8 +203,8 @@ function swiftBrand(theme) {
 /* ---- the small widget's App Intents (founder, 14 Dec 2026) --------------------------------------------------------
  * AppIntents reads titles and case names at BUILD time, from literals in the source, so these two files are generated
  * whole: the hand-written Swift still holds no words. Spec 6.11's allowlist: CubbyOpenIntent (opens the app, writes
- * nothing; App and extension, so it runs in the app's process) and SmallConfigIntent (the Edit Widget sheet; extension).
- * tools/widget_parity_check.js fails any other intent. */
+ * nothing; App and extension, so it runs in the app's process), and the two Edit Widget sheets, SmallConfigIntent and
+ * BoardConfigIntent (medium and large; extension). tools/widget_parity_check.js fails any other intent. */
 const OPEN_INTENT_PATH = 'native-ios/Shared/GeneratedOpenIntent.swift';
 const CONFIG_INTENT_PATH = 'native-ios/CubbyWidget/GeneratedConfig.swift';
 function swiftIntents(copy, actions) {
@@ -237,6 +237,10 @@ function swiftIntents(copy, actions) {
   picks.forEach((a) => { if (!/^[a-z]+$/.test(a.key)) throw new Error('a small-widget key must be a plain word: ' + a.key); });
   const def = copy.defaults.small;
   if (!def || def.length !== 2 || def[0] === def[1] || !def.every((k) => picks.some((a) => a.key === k))) throw new Error('defaults.small must be two different small-widget keys: ' + JSON.stringify(def));
+  const fourth = actions.filter((a) => a.places.indexOf('medium4') >= 0 && (!a.platforms || a.platforms.indexOf('ios') >= 0));
+  fourth.forEach((a) => { if (!/^[a-z]+$/.test(a.key) || !picks.some((p) => p.key === a.key)) throw new Error('a fourth-button key must be a plain word that a button may open: ' + a.key); });
+  const def4 = copy.defaults.medium4;
+  if (!fourth.some((a) => a.key === def4)) throw new Error('defaults.medium4 must be a fourth-button key: ' + JSON.stringify(def4));
   const config = '// ' + GEN_NOTE + '\n'
     + 'import AppIntents\nimport WidgetKit\n\n'
     + '/// What a small widget button can be (spec F9).\n'
@@ -260,6 +264,20 @@ function swiftIntents(copy, actions) {
     + '    @Parameter(title: ' + T('config.firstButton') + ', default: .' + def[0] + ')\n    var first: SmallButtonChoice\n\n'
     + '    @Parameter(title: ' + T('config.secondButton') + ', default: .' + def[1] + ', optionsProvider: SecondButtonOptions())\n    var second: SmallButtonChoice\n\n'
     + '    var picked: [String] { [first.rawValue, second.rawValue] }\n'
+    + '}\n\n'
+    + '/// What the fourth button of the medium and large widgets can be (spec 6.2). Feed, Sleep and Nappy are fixed.\n'
+    + 'enum BoardButtonChoice: String, AppEnum, CaseIterable {\n'
+    + '    case ' + fourth.map((a) => a.key).join(', ') + '\n\n'
+    + '    static var typeDisplayRepresentation: TypeDisplayRepresentation = ' + T('config.button') + '\n'
+    + '    static var caseDisplayRepresentations: [BoardButtonChoice: DisplayRepresentation] = [\n'
+    + fourth.map((a) => '        .' + a.key + ': ' + escSource(a.label) + ',\n').join('')
+    + '    ]\n}\n\n'
+    + '/// Edit Widget on the medium and large widgets: the one button the parent picks.\n'
+    + 'struct BoardConfigIntent: WidgetConfigurationIntent {\n'
+    + '    static var title: LocalizedStringResource = ' + T('gallery.mediumTitle') + '\n'
+    + '    static var description = IntentDescription(' + T('config.description') + ')\n\n'
+    + '    @Parameter(title: ' + T('config.yourButton') + ', default: .' + def4 + ')\n    var button: BoardButtonChoice\n\n'
+    + '    var picked: String { button.rawValue }\n'
     + '}\n';
   return { [OPEN_INTENT_PATH]: open, [CONFIG_INTENT_PATH]: config };
 }

@@ -16,6 +16,8 @@ enum WCopy {
     static let a11yMomentYears = "{name} is {age} years old today"
     static let a11yNappyFor = "Nappy for {names}, opens Cubby"
     static let a11yNoFeed = "No feed yet for {names}"
+    static let a11yNoNappy = "No nappy yet for {names}"
+    static let a11yNoSleep = "No sleep yet for {names}"
     static let a11yPumpFor = "Pump for {names}, opens Cubby"
     static let a11ySleepFor = "Sleep for {names}, opens Cubby"
     static let a11yStartSleepFor = "Start sleep for {names}"
@@ -86,7 +88,8 @@ enum WCopy {
     static let lineNoConnection = "No connection, so that didn't save."
     static let lineNotSaved = "That didn't save. Open Cubby to log it."
     static let linePickBaby = "Open Cubby to pick a baby."
-    static let lockAsleepSince = "asleep since {time}"
+    static let lockAsleepSince = "Asleep since {time}"
+    static let lockFed = "Fed"
     static let lockLastFeed = "Last feed {time}"
     static let lockWoke = "woke {time}"
     static let momentMonth1 = "1 month today"
@@ -119,6 +122,8 @@ enum WCopy {
     static let statusLastNappy = "Last nappy"
     static let statusLastSleep = "Last sleep"
     static let statusNoFeed = "No feed yet"
+    static let statusNoNappy = "No nappy yet"
+    static let statusNoSleep = "No sleep yet"
     static let statusNotYet = "not logged"
     static let statusSince = "since {time}"
     static let statusSleep = "Sleep"
@@ -153,6 +158,8 @@ enum WCopy {
         case "a11y.moment.years": return a11yMomentYears
         case "a11y.nappyFor": return a11yNappyFor
         case "a11y.noFeed": return a11yNoFeed
+        case "a11y.noNappy": return a11yNoNappy
+        case "a11y.noSleep": return a11yNoSleep
         case "a11y.pumpFor": return a11yPumpFor
         case "a11y.sleepFor": return a11ySleepFor
         case "a11y.startSleepFor": return a11yStartSleepFor
@@ -224,6 +231,7 @@ enum WCopy {
         case "line.notSaved": return lineNotSaved
         case "line.pickBaby": return linePickBaby
         case "lock.asleepSince": return lockAsleepSince
+        case "lock.fed": return lockFed
         case "lock.lastFeed": return lockLastFeed
         case "lock.woke": return lockWoke
         case "moment.month1": return momentMonth1
@@ -256,6 +264,8 @@ enum WCopy {
         case "status.lastNappy": return statusLastNappy
         case "status.lastSleep": return statusLastSleep
         case "status.noFeed": return statusNoFeed
+        case "status.noNappy": return statusNoNappy
+        case "status.noSleep": return statusNoSleep
         case "status.notYet": return statusNotYet
         case "status.since": return statusSince
         case "status.sleep": return statusSleep

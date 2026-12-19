@@ -19,6 +19,8 @@
  *      page; each beside a companion that keeps its minutes; and a visit still open, batch by batch (8b).
  *      (§6 holds the saving check's F5 lines and the plans of its reads under skewed statistics, 6b the
  *      visit end that rides in the next visit's first batch, 6c what its words may claim.)
+ *  10. the plan is pro.active, the flag the app's isPro() reads: a trialing, active or past_due status with
+ *      active false is Free, active true is Pro; the household page adds the status in a fixed vocabulary.
  */
 'use strict';
 const path = require('path');
@@ -881,6 +883,40 @@ const quiet = async (fn) => { const o = [console.log, console.error]; console.lo
     ok('and the phone\'s Devices row says the day alone once its only visit is not shown: last seen "11 Nov"', (after.devices.find((x) => x[1] === 'iPhone app') || [])[8] === '11 Nov', after.devices);
   }
 
+  console.log('\n10. the plan is pro.active, the flag the app\'s isPro() reads, never the subscription\'s status');
+  {
+    const px = await F.buildFixture({});
+    /* hid -> [the billing Worker's pro map (null: none), the Households CSV's Plan cell, the household page's plan chip] */
+    const PLANS = [
+      ['HHID_sample_priya', { active: false, plan: 'base', status: 'trialing' }, 'Free', 'Free · billing: trial'],
+      ['HHID_sample_leena', { active: false, plan: 'base', status: 'active' }, 'Free', 'Free · billing: active'],
+      ['HHID_sample_maya', { active: false, plan: 'base', status: 'past_due' }, 'Free · waitlist', 'Free · billing: past due · on the Pro waitlist'],
+      ['HHID_sample_aisha', { active: true, plan: 'base', status: 'past_due' }, 'Pro', 'Pro · billing: past due'],
+      ['HHID_sample_dana', { active: true, plan: 'base', status: 'active' }, 'Pro', 'Pro · billing: active'],
+      ['HHID_sample_zara', { active: true, plan: 'base', status: 'ZZ-STATUS-7731' }, 'Pro', 'Pro'],
+      ['HHID_sample_nora', null, 'Free', 'Free'],
+    ];
+    for (const [hid, pro] of PLANS) { const d = px.world.docs.get('households/' + hid); if (pro) d.pro = pro; else delete d.pro; }
+    await quiet(() => px.tickUntilDone());
+    const noOf = (hid) => (px.admin.raw.prepare('SELECT display_no FROM dir_households WHERE hid = ?').get(hid) || {}).display_no;
+    const csv = parseCsv(await (await px.request('/records.csv?tab=households&own=show')).text());
+    const col = csv[0].indexOf('Plan');
+    const cell = (hid) => { const r = csv.find((x) => x[0] === 'Household ' + noOf(hid) || x[0].startsWith('Household ' + noOf(hid) + ' · ')); return r ? r[col] : null; };
+    const chip = async (hid) => { const m = /<span class="chip">((?:Pro|Free)[^<]*)<\/span>/.exec(await (await px.request('/household/' + noOf(hid))).text()); return m ? m[1] : null; };
+    const got = [];
+    for (const [hid, pro, wantCell, wantChip] of PLANS) got.push({ hid, pro, wantCell, wantChip, cell: cell(hid), chip: await chip(hid) });
+    const row = (hid) => got.find((g) => g.hid === hid);
+    const both = (g) => g.cell === g.wantCell && g.chip === g.wantChip;
+    ok('active false with status trialing: Free in the Households list and on the household page, which says "Free · billing: trial"', both(row('HHID_sample_priya')), row('HHID_sample_priya'));
+    ok('active false with status active: Free, "Free · billing: active"', both(row('HHID_sample_leena')), row('HHID_sample_leena'));
+    ok('active false with status past_due: Free, "Free · billing: past due" before the waitlist', both(row('HHID_sample_maya')), row('HHID_sample_maya'));
+    ok('active true with status past_due (the app\'s grace): Pro, "Pro · billing: past due"', both(row('HHID_sample_aisha')), row('HHID_sample_aisha'));
+    ok('(companion) active true with status active: Pro, "Pro · billing: active", so the matchers above find a Pro', both(row('HHID_sample_dana')), row('HHID_sample_dana'));
+    ok('a status outside the billing vocabulary is never shown: "Pro", and no page or CSV holds it', both(row('HHID_sample_zara'))
+      && !JSON.stringify(csv).includes('ZZ-STATUS') && !JSON.stringify(got.map((g) => g.chip)).includes('ZZ-STATUS'), row('HHID_sample_zara'));
+    ok('no pro map at all: "Free", with no billing detail', both(row('HHID_sample_nora')), row('HHID_sample_nora'));
+  }
+
   if (process.argv.includes('--self-test') && !process.env.ADMIN_MUTANT) {
     const { selfTest } = require('./helpers/admin-selftest.js');
     selfTest(__filename, [
@@ -980,6 +1016,10 @@ const quiet = async (fn) => { const o = [console.log, console.error]; console.lo
         replace: ["const HOUR_ONLY = (v) => '(' + v + 'health = 1 OR ' + v + 'headed = 1 AND ' + v + 'ended = 0)';", 'const hourOnlyOf = (r) => r.health === 1 || (r.headed === 1 && r.ended !== 1);'] },
       { name: 'a visit that kept its end but lost its start is listed', file: 'workers/admin/src/usage.mjs', find: "const SHOWN = (v) => 'NOT (' + v + 'headed = 0 AND ' + v + 'ended = 1)';", replace: "const SHOWN = (v) => '(1 OR ' + v + 'headed = 0)';" },
       { name: 'a usage CSV whose read failed is served as a file of no rows', file: 'workers/admin/src/index.mjs', find: "    if (csv && usage && usage.state === 'error') return notExported();\n", replace: '' },
+      /* The plan (section 10): pro.active, never the status; the detail from a fixed vocabulary only. */
+      { name: 'the plan is read from the subscription status, not pro.active', file: 'workers/admin/src/reduce.mjs', find: "plan: proMap.active === true ? 'pro' : 'free',", replace: "plan: (proMap.status === 'active' || proMap.status === 'trialing') ? 'pro' : 'free'," },
+      { name: 'the household page shows a status outside the billing vocabulary', file: 'workers/admin/src/reduce.mjs', find: '? BILLING_STATUS[proMap.status] : null,', replace: '? BILLING_STATUS[proMap.status] : (proMap.status || null),' },
+      { name: 'the household page drops the billing detail', file: 'workers/admin/src/views.mjs', find: "(h.billing_status ? ' · billing: ' + h.billing_status : '')", replace: "''" },
       { name: 'a usage read failure reads as waiting', file: 'workers/admin/src/usage.mjs', find: "  } catch (e) {\n    return { state: 'error' };\n  }\n}\n\n/* Pregnancy", replace: "  } catch (e) {\n    return { state: 'empty' };\n  }\n}\n\n/* Pregnancy" },
     ], ok);
   }

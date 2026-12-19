@@ -57,11 +57,12 @@ final class SmallWidgetTests: XCTestCase {
     // ---- the two buttons (founder, 14 Dec 2026; spec F9) -----------------------------------------------------------
 
     func buttons(_ picked: [String] = WDefaults.small, shortcuts: Any? = ["feed", "sleep", "diaper"], healthOpen: Any? = false,
-                 state: String = "ok") -> SmallWidgetModel {
+                 state: String = "ok", named: Any? = ["feed", "sleep", "diaper", "pump", "activity", "health"]) -> SmallWidgetModel {
         var b = baby("b1", "Robin", feed: feedMs)
         b["healthOpen"] = healthOpen
         var o: [String: Any] = ["v": 1, "state": state, "at": now.timeIntervalSince1970 * 1000, "activeBabyId": "b1", "babies": [b]]
         o["shortcuts"] = shortcuts
+        o["buttons"] = named
         return SmallWidget.model(json: json(o), picked: picked, now: now, calendar: utc)
     }
 
@@ -98,12 +99,22 @@ final class SmallWidgetTests: XCTestCase {
         XCTAssertEqual(keys(buttons(healthOpen: nil)), ["sleep", "feed"], "an older snapshot with no flag")
     }
 
-    func testAButtonSheMayNotUseIsNotDrawn() {
-        XCTAssertEqual(keys(buttons(shortcuts: ["feed"])), ["feed"])
-        XCTAssertEqual(keys(buttons(["diaper", "sleep"], shortcuts: ["feed"])), [], "never swapped for one she did not pick")
-        XCTAssertEqual(keys(buttons(["pump", "activity"], shortcuts: ["feed"])), ["pump", "activity"])
+    func testAButtonTheSnapshotDoesNotNameIsNotDrawn() {
+        XCTAssertEqual(keys(buttons(named: ["feed"])), ["feed"])
+        XCTAssertEqual(keys(buttons(["diaper", "sleep"], named: ["feed"])), [], "never swapped for one she did not pick")
+        // Three listed for the long-press menu says nothing about pump or activity.
+        XCTAssertEqual(keys(buttons(["pump", "activity"], named: ["feed", "sleep", "diaper"])), [])
+        XCTAssertEqual(keys(buttons(["pump", "activity"], named: ["pump"])), ["pump"])
+        XCTAssertEqual(keys(buttons(healthOpen: true, named: ["feed", "sleep", "diaper"])), ["sleep"], "Health only when named")
+        XCTAssertEqual(keys(buttons(named: [] as [String])), [], "an empty list is none, whatever shortcuts says")
+    }
+
+    func testASnapshotFromAnOlderAppOffersOnlyWhatItListed() {
+        XCTAssertEqual(keys(buttons(named: nil)), ["sleep", "feed"])
+        XCTAssertEqual(keys(buttons(shortcuts: ["feed"], named: nil)), ["feed"])
+        XCTAssertEqual(keys(buttons(["pump", "activity"], named: nil)), [])
         for none in [[] as [String], nil, ["note"]] as [[String]?] {
-            XCTAssertEqual(keys(buttons(["pump", "activity"], shortcuts: none)), [], "\(String(describing: none))")
+            XCTAssertEqual(keys(buttons(shortcuts: none, named: nil)), [], "\(String(describing: none))")
         }
     }
 

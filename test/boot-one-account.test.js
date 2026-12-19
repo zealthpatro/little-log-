@@ -56,11 +56,13 @@ function phone() {
     db: { collection: (c) => ({ doc: () => ({ get: () => (c === 'users' ? reads.users : reads.invite), set: () => Promise.resolve() }) }) },
     readInviteOffers: () => reads.offers, readInviteLink: () => reads.link, joinToken: () => null,
     applyPregArchive(uid, d) { calls.preg.push(uid); },
-    teardown() {}, showSignIn(m) { calls.signIn.push(m); }, showStatus() {}, ensureConfigListener() {}, signinTrack() {},
+    drainPending: () => Promise.resolve(null), settlePending() {},   // T92: nothing on its way here
+    teardown() {}, showSignIn(m) { calls.signIn.push(m); }, showStatus() {}, bootStep() {}, ensureConfigListener() {}, signinTrack() {},
     startSync(hid, user) { calls.sync.push(hid + ':' + user.uid); },
     isConnErr: () => false, showConnTrouble() { calls.conn++; return true; }, errText: (e, d) => d,
     signInNote: '',
     syncUid: null,   // the store's own closure variable: whose family this memory holds (the widget switch wipe reads it)
+    signedInAs: '', releaseDevicePushNoWrite() {},   // T101: who signed in on this page
   };
   vm.createContext(ctx);
   vm.runInContext(SRC + '\nvar onAuth = ' + HANDLER + ';', ctx);

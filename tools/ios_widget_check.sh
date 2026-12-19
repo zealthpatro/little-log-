@@ -30,6 +30,7 @@ TESTS=(
   native-ios/Tests/WidgetRouteTests.swift
   native-ios/Tests/RenderTests.swift
   native-ios/Tests/MockupTests.swift
+  native-ios/Tests/BoardWidgetTests.swift
 )
 PLUGIN_METHODS=(versions hasWidgets glass setSnapshot clear)
 
@@ -155,15 +156,15 @@ check_plugin() {   # <CubbyWidgetPlugin.swift>
 
 check_intents() {   # <built App.app>: what iOS reads to run a widget button. CubbyOpenIntent must be in the APP's own metadata
   # (that is what makes iOS run it in the app's process and bring Cubby forward) and in the extension's, which also carries
-  # the Edit Widget sheet. Read from the built bundles: a target that lost the file compiles without a word.
+  # the Edit Widget sheets. Read from the built bundles: a target that lost the file compiles without a word.
   local d=$1 r=0 out
   out=$(plutil -extract actions.CubbyOpenIntent.openAppWhenRun raw -o - "$d/Metadata.appintents/extract.actionsdata" 2>/dev/null)
   [ "$out" = true ] || { fail "the built App has no CubbyOpenIntent that opens it: a widget button would open nothing"; r=1; }
-  for name in CubbyOpenIntent SmallConfigIntent; do
+  for name in CubbyOpenIntent SmallConfigIntent BoardConfigIntent; do
     plutil -extract "actions.$name.identifier" raw -o - "$d/PlugIns/CubbyWidget.appex/Metadata.appintents/extract.actionsdata" >/dev/null 2>&1 \
       || { fail "the built CubbyWidget.appex has no $name"; r=1; }
   done
-  [ $r = 0 ] && ok "built AppIntents metadata: CubbyOpenIntent in the App (opens it) and the extension, SmallConfigIntent in the extension"
+  [ $r = 0 ] && ok "built AppIntents metadata: CubbyOpenIntent in the App (opens it) and the extension, SmallConfigIntent and BoardConfigIntent in the extension"
   return $r
 }
 check_nappy() {   # <built App.app>: the menu's nappy is a template image the system reads from the APP's catalog; a missing one
@@ -366,11 +367,13 @@ EOF
   local Mx="$T/intents/App.app" Me="$T/intents/App.app/PlugIns/CubbyWidget.appex"
   mkdir -p "$Mx/Metadata.appintents" "$Me/Metadata.appintents"
   printf '{"actions":{}}\n' > "$Mx/Metadata.appintents/extract.actionsdata"
-  printf '{"actions":{"CubbyOpenIntent":{"identifier":"CubbyOpenIntent"},"SmallConfigIntent":{"identifier":"SmallConfigIntent"}}}\n' > "$Me/Metadata.appintents/extract.actionsdata"
+  printf '{"actions":{"CubbyOpenIntent":{"identifier":"CubbyOpenIntent"},"SmallConfigIntent":{"identifier":"SmallConfigIntent"},"BoardConfigIntent":{"identifier":"BoardConfigIntent"}}}\n' > "$Me/Metadata.appintents/extract.actionsdata"
   plant_red "a built App without the widget button's intent" "the built App has no CubbyOpenIntent" check_intents "$Mx"
   printf '{"actions":{"CubbyOpenIntent":{"identifier":"CubbyOpenIntent","openAppWhenRun":true}}}\n' > "$Mx/Metadata.appintents/extract.actionsdata"
   printf '{"actions":{}}\n' > "$Me/Metadata.appintents/extract.actionsdata"
   plant_red "a built extension without the button and Edit Widget intents" "appex has no SmallConfigIntent" check_intents "$Mx"
+  printf '{"actions":{"CubbyOpenIntent":{"identifier":"CubbyOpenIntent"},"SmallConfigIntent":{"identifier":"SmallConfigIntent"}}}\n' > "$Me/Metadata.appintents/extract.actionsdata"
+  plant_red "a built extension without the medium widget's Edit Widget intent" "appex has no BoardConfigIntent" check_intents "$Mx"
   # the extension's own catalog is a real one without the nappy
   mkdir -p "$T/nonappy/App.app"; cp "$BUILT_APPEX/Assets.car" "$T/nonappy/App.app/Assets.car" 2>/dev/null
   plant_red "a built App whose catalog lacks the nappy" "no CubbyNappy template image" check_nappy "$T/nonappy/App.app"

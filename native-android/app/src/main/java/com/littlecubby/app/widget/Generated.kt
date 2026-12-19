@@ -18,6 +18,8 @@ object WCopy {
     val a11yMomentYears: Int get() = R.string.w_a11y_moment_years
     val a11yNappyFor: Int get() = R.string.w_a11y_nappy_for
     val a11yNoFeed: Int get() = R.string.w_a11y_no_feed
+    val a11yNoNappy: Int get() = R.string.w_a11y_no_nappy
+    val a11yNoSleep: Int get() = R.string.w_a11y_no_sleep
     val a11yPumpFor: Int get() = R.string.w_a11y_pump_for
     val a11ySayItFor: Int get() = R.string.w_a11y_say_it_for
     val a11ySleepFor: Int get() = R.string.w_a11y_sleep_for
@@ -110,6 +112,8 @@ object WCopy {
     val statusLastNappy: Int get() = R.string.w_status_last_nappy
     val statusLastSleep: Int get() = R.string.w_status_last_sleep
     val statusNoFeed: Int get() = R.string.w_status_no_feed
+    val statusNoNappy: Int get() = R.string.w_status_no_nappy
+    val statusNoSleep: Int get() = R.string.w_status_no_sleep
     val statusNotYet: Int get() = R.string.w_status_not_yet
     val statusSince: Int get() = R.string.w_status_since
     val statusSleep: Int get() = R.string.w_status_sleep
@@ -142,6 +146,8 @@ object WCopy {
         "a11y.moment.years" to R.string.w_a11y_moment_years,
         "a11y.nappyFor" to R.string.w_a11y_nappy_for,
         "a11y.noFeed" to R.string.w_a11y_no_feed,
+        "a11y.noNappy" to R.string.w_a11y_no_nappy,
+        "a11y.noSleep" to R.string.w_a11y_no_sleep,
         "a11y.pumpFor" to R.string.w_a11y_pump_for,
         "a11y.sayItFor" to R.string.w_a11y_say_it_for,
         "a11y.sleepFor" to R.string.w_a11y_sleep_for,
@@ -234,6 +240,8 @@ object WCopy {
         "status.lastNappy" to R.string.w_status_last_nappy,
         "status.lastSleep" to R.string.w_status_last_sleep,
         "status.noFeed" to R.string.w_status_no_feed,
+        "status.noNappy" to R.string.w_status_no_nappy,
+        "status.noSleep" to R.string.w_status_no_sleep,
         "status.notYet" to R.string.w_status_not_yet,
         "status.since" to R.string.w_status_since,
         "status.sleep" to R.string.w_status_sleep,
