@@ -17,6 +17,8 @@
  *      of the window's longer side, centre 0.04 of it above the window's centre. A change on one side only
  *      moves the bear at the hand-off.
  *
+ * (6) tools/ios_launch_smoke.sh signs the bundle before installing it (text check, two plants: line gone, signed late).
+ *
  * It then goes red on purpose, five ways (an oversized image, a missing file, a missing image name, a colour with
  * no dark entry, a moved bear), and fails if any of them passes. A green you have not seen fail is not a green.
  *
@@ -137,7 +139,30 @@ function cloneTree(from) {
 }
 const has = (list, frag) => list.some(p => [].concat(frag).some(f => p.includes(f)));
 
+/* The simulator smoke must sign what it installs: an unsigned simulator bundle is drawn black at launch whatever
+   the storyboard is, so a smoke that does not sign would blame (or clear) the wrong thing. Text check on the script. */
+const SMOKE_REL = 'tools/ios_launch_smoke.sh';
+function smokeProblems(text) {
+  const code = text.split('\n').filter(l => !/^\s*#/.test(l));
+  const at = re => code.findIndex(l => re.test(l));
+  const sign = at(/codesign\s+-s\s+-\s+--force\s+--deep\s+"\$APP"/), install = at(/simctl\s+install\b/), launch = at(/simctl\s+launch\b/);
+  const out = [];
+  if (sign < 0) out.push('the smoke does not ad-hoc sign the built app (codesign -s - --force --deep "$APP")');
+  else if (install < 0 || sign > install) out.push('the smoke signs the app only after (or without) installing it');
+  if (install < 0 || launch < 0 || launch < install) out.push('the smoke does not install then launch');
+  return out;
+}
+
 function main() {
+  console.log('launch screen: the simulator smoke signs what it installs');
+  const smokeText = fs.readFileSync(path.join(ROOT, SMOKE_REL), 'utf8');
+  const realSmoke = smokeProblems(smokeText);
+  ok(realSmoke.length === 0, SMOKE_REL + ' signs the bundle before it installs it', realSmoke.join(' | '));
+  const noSign = smokeProblems(smokeText.replace(/^codesign -s - --force --deep "\$APP".*$/m, 'true'));
+  ok(has(noSign, 'does not ad-hoc sign'), 'plant: a smoke with the signing line gone is refused', noSign.join(' | ') || 'nothing flagged');
+  const lateSign = smokeProblems(smokeText.replace(/^(codesign -s - --force --deep "\$APP".*)$/m, 'true').replace(/^(xcrun simctl launch .*)$/m, '$1\ncodesign -s - --force --deep "$APP"'));
+  ok(has(lateSign, 'does not ad-hoc sign') || has(lateSign, 'only after'), 'plant: a smoke that signs after launching is refused', lateSign.join(' | ') || 'nothing flagged');
+
   console.log('launch screen: the tree gen_splash.py builds');
   const sbTemplate = path.join(ROOT, 'native-ios', 'LaunchScreen.storyboard');
   ok(fs.existsSync(sbTemplate), 'native-ios/LaunchScreen.storyboard is tracked (gen_splash.py copies it in)');

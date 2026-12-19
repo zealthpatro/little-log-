@@ -68,9 +68,9 @@ storyboard (`native-ios/LaunchScreen.storyboard`), and removes the old 2732 px f
 |---|--------|------|--------|
 | 1 | Bear-alone launch art, 640 px, on SplashCream (cream in dark too) | Fix | DONE |
 | 2 | `tools/launch_screen_check.js` (gate `launch-screen`): no launch image over 1024 px, names exist, also in the built Assets.car, cream in dark, bear size and place = web splash; five or six plants that must go red | Prevent | DONE |
-| 3 | Any simulator proof of the launch frame signs the bundle (`codesign -s - --force --deep`) first; an unsigned sim build shows black for a reason that is not in the app | Process | DONE here, TODO in `tools/ios_launch_smoke.sh` |
+| 3 | Any simulator proof of the launch frame signs the bundle (`codesign -s - --force --deep`) first; an unsigned sim build shows black for a reason that is not in the app | Process | DONE: `tools/ios_launch_smoke.sh` signs before install; the `launch-screen` gate fails a smoke that does not (two plants) |
 | 4 | Look at a build on a phone (iPhone and iPad) before the next upload | Process | TODO (founder's yes for a device build) |
-| 5 | `tools/ios_launch_smoke.sh`: take a frame in the first second and refuse a black one | Prevent | TODO |
+| 5 | `tools/ios_launch_smoke.sh`: the first frame is saved (`first-frame.png`, 1 s after launch); refusing a black one automatically needs an image reader, so it is read by eye for now | Prevent | PARTIAL: frame saved, not graded |
 
 ## Lessons
 - A launch screen is drawn by the system, not by the app: nothing the app logs can see it, only a screenshot of it.
