@@ -294,6 +294,18 @@ function checkKeep(text) {
   return { ok: true };
 }
 
+/* (L) the live-web gate runs on every path that can end in an upload: after the --test exit, before any xcodebuild. */
+function checkLiveWeb(text) {
+  const code = codeLines(text);
+  const gate = firstIdx(code, /^\s*bash\s+tools\/ios_live_web_check\.sh\s*$/);
+  const exit = firstIdx(code, /\[\s*"\$\{?MODE\}?"\s*=\s*"?--test"?\s*\].*\bexit\s+0\b/);
+  const xb = firstIdx(code, /\bxcodebuild\b/);
+  if (gate < 0) return { ok: false, detail: 'no unconditional `bash tools/ios_live_web_check.sh` line' };
+  if (exit < 0 || gate < exit) return { ok: false, detail: 'the live-web gate (line ' + (gate + 1) + ') also runs for --test, or there is no --test exit above it' };
+  if (xb < 0 || gate > xb) return { ok: false, detail: 'the live-web gate (line ' + (gate + 1) + ') comes after the first xcodebuild' };
+  return { ok: true };
+}
+
 const CHECKS = [
   ['(1) the first argument is checked before the key check: only "", --local, --test', checkGuard],
   ['(2) the App Store key check is skipped for --test', checkKeySkip],
@@ -303,6 +315,7 @@ const CHECKS = [
   ['(6) the previous archive, export and export log are moved to ~/cubby-work/archives, nothing deleted', checkKeep],
   ['(7) a temp copy given two arguments or an empty one exits 2 and reaches no build tool', checkExtraArgs],
   ['(8) a temp copy run as --test exits 0 after the smoke, with no key, reaching no xcodebuild or signing', checkTestRun],
+  ['(L) the live web is checked against this binary before anything is archived', checkLiveWeb],
 ];
 
 function judge(text) {
@@ -316,6 +329,8 @@ function judge(text) {
 /* ---- self-test: each plant must turn its own check red ---- */
 function lineIndex(lines, re) { return lines.findIndex((l) => re.test(l) && !/^\s*#/.test(l)); }
 const PLANTS = [
+  { name: 'the live-web gate removed', expect: ['(L)'], apply: (s) => s.split('\n').filter((l) => !/^\s*bash\s+tools\/ios_live_web_check\.sh/.test(l)).join('\n') },
+  { name: 'the live-web gate made optional', expect: ['(L)'], apply: (s) => s.replace(/^bash tools\/ios_live_web_check\.sh$/m, 'bash tools/ios_live_web_check.sh || true') },
   { name: 'guard removed', expect: ['(1)', '(4)'], apply: (s) => s.split('\n').filter((l) => !CASE_RE.test(l)).join('\n') },
   { name: 'guard moved below the key check', expect: ['(1)'], apply: (s) => {
     const L = s.split('\n'); const c = lineIndex(L, CASE_RE); if (c < 0) return s;

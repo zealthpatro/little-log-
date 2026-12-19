@@ -88,6 +88,10 @@ bash tools/ios_widget_check.sh --self-test
 # --test ends here: everything below versions, archives, signs and uploads.
 if [ "$MODE" = "--test" ]; then echo "▸ --test: stopping before version, archive, sign and upload"; exit 0; fi
 
+# Does the LIVE web work with THIS binary? 2026.49.1 shipped needing what no live page sent for eight days, so every
+# widget and long-press stayed empty. Stops here, before a version is stamped or anything is archived.
+bash tools/ios_live_web_check.sh
+
 # CalVer: year.ISOweek.release (founder-approved 2026-08-02). A second build in the same week:
 # CUBBY_REL=2 bash tools/cap_ios_build.sh. Apple compares segments numerically, so 2027.4 > 2026.53.
 VER="$(date +%G).$(date +%V | sed 's/^0//').${CUBBY_REL:-1}"
