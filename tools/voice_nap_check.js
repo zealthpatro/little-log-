@@ -8,6 +8,7 @@
  *   1  a nap timer is running; "she is awake" ends it: the timer is gone, one sleep is logged, nothing says no timer
  *   2  no nap timer; "she is awake" says so and logs nothing
  *   3  a spoken bottle in oz is logged in oz and leaves the household's unit as it was
+ *   5  a nap past a day keeps its own question open; 6  the preview names the child, and asks whose with two
  *   4  a bottle said with no unit is in the household's unit: oz in an oz home, ml in an ml home
  *
  *   PORT=8123 node tools/serve.js &
@@ -101,6 +102,60 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { 
     await page.evaluate(() => { state.settings.unit = 'oz'; persist(); });
     const said = await say('bottle 90 ml');
     ok('a unit said aloud wins over the household\'s', said.bottles.length === 1 && said.bottles[0].unit === 'ml', said.bottles);
+  }
+
+  /* Two children, naps as given: { b1: minutesAgo, b2: minutesAgo } (absent = none running); Wren is on screen. */
+  const twins = (naps) => page.evaluate((naps) => {
+    try { closeSheet(); } catch (e) {}
+    const now = Date.now(); const timers = {};
+    Object.keys(naps).forEach((id) => { timers[id] = { sleep: { start: now - naps[id] * 60000 } }; });
+    Object.assign(state, { babies: [{ id: 'b1', name: 'Wren', birth: now - 120 * 86400000, sex: 'F', routines: [], allergies: [] }, { id: 'b2', name: 'Ash', birth: now - 120 * 86400000, sex: 'M', routines: [], allergies: [] }], activeBabyId: 'b1', events: [], timers });
+    window.isPro = () => true; persist();
+  }, naps);
+  const preview = (words) => page.evaluate(async (words) => {
+    window.openVoiceLog(); await new Promise((r) => setTimeout(r, 50));
+    const el = document.getElementById('vcTyped'); el.value = words; window.voiceParseTyped();
+    await new Promise((r) => setTimeout(r, 50));
+    const sh = document.getElementById('sheet');
+    return { text: (sh.innerText || ''), babies: [...sh.querySelectorAll('[data-baby]')].map((b) => b.textContent.trim()) };
+  }, words);
+  const naps = () => page.evaluate(() => ({ b1: !!(state.timers.b1 && state.timers.b1.sleep), b2: !!(state.timers.b2 && state.timers.b2.sleep), sleeps: state.events.filter((e) => e.type === 'sleep').map((e) => e.babyId) }));
+
+  console.log('\n5. a nap that has run past a day; "she is awake"');
+  {
+    await twins({ b1: 26 * 60 });
+    const r = await page.evaluate(async () => {
+      window.openVoiceLog(); await new Promise((res) => setTimeout(res, 50));
+      document.getElementById('vcTyped').value = 'she is awake'; window.voiceParseTyped();
+      await new Promise((res) => setTimeout(res, 50));
+      window.voiceSaveStructured(); await new Promise((res) => setTimeout(res, 300));
+      const sh = document.getElementById('sheet');
+      return { show: sh.classList.contains('show'), voice: !!document.getElementById('vcSheet'), text: (sh.innerText || '').slice(0, 120), sleeps: state.events.filter((e) => e.type === 'sleep').length };
+    });
+    ok('5 the question of when it really ended stays open', r.show && !r.voice && r.sleeps === 0, r);
+  }
+
+  console.log('\n6. which child\'s nap');
+  {
+    await twins({ b2: 30 });
+    const one = await preview('he is awake');
+    ok('6a the preview names the child whose nap is running', /End Ash’s nap/.test(one.text), one.text.slice(0, 160));
+    await page.evaluate(() => { window.voiceSaveStructured(); });
+    await sleep(300);
+    const n1 = await naps();
+    ok('6a and ends that nap, even with the other child on screen', !n1.b2 && n1.sleeps.length === 1 && n1.sleeps[0] === 'b2', n1);
+
+    await twins({ b1: 50, b2: 30 });
+    const two = await preview('she is awake');
+    ok('6b with two naps running it asks whose', /Whose nap is ending\?/.test(two.text) && two.babies.join(',') === 'Wren,Ash', two);
+    await page.evaluate(() => { window.voiceSaveStructured(); });
+    await sleep(200);
+    const n2 = await naps();
+    ok('6b and ends neither until one is chosen', n2.b1 && n2.b2 && n2.sleeps.length === 0, n2);
+    await page.evaluate(() => { document.querySelector('#sheet [data-baby="b2"]').click(); });
+    await sleep(300);
+    const n3 = await naps();
+    ok('6b choosing Ash ends only Ash\'s nap', n3.b1 && !n3.b2 && n3.sleeps.join() === 'b2', n3);
   }
 
   ok('no page errors throughout', errs.length === 0, errs);

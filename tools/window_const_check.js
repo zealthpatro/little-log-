@@ -32,9 +32,61 @@ function sources(root) {
   return out;
 }
 
-/* Comments are blanked (newlines kept, so line numbers hold): a note that names window.X is not a read of it. */
+/* A small tokenizer, so a comment marker inside a string, template or regex (accept="image/*" in a template) is
+   not read as a comment that swallows the code after it. Comments and the text of strings, templates and regexes
+   are blanked (newlines kept, so line numbers hold): a note or a message that names window.X is not a read of it.
+   Code inside a template's ${...} is kept. A string that is a bare name is kept too, for window['NAME']=. */
+const KW_BEFORE_REGEX = /(?:^|[^\w$])(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
 function code(text) {
-  return text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).split('\n').map((l) => l.replace(/(^|[\s;{}()])\/\/.*$/, '$1')).join('\n');
+  const out = text.split('');
+  const blank = (a, b) => { for (let k = a; k < b; k++) if (out[k] !== '\n') out[k] = ' '; };
+  const n = text.length;
+  const tpl = []; // brace depth at each open ${ of a template
+  let depth = 0, i = 0, prev = ''; // prev: last significant code character (or word) before i
+  const regexCanStart = () => !prev || /[(,=:[!&|?{};+\-*%<>~^]$/.test(prev) || KW_BEFORE_REGEX.test(prev);
+  const readTemplate = (from) => { // from is just after ` or }; returns index after the closing ` or after ${
+    let j = from;
+    while (j < n) {
+      const ch = text[j];
+      if (ch === '\\') { j += 2; continue; }
+      if (ch === '`') { blank(from, j); return { end: j + 1, open: false }; }
+      if (ch === '$' && text[j + 1] === '{') { blank(from, j); return { end: j + 2, open: true }; }
+      j++;
+    }
+    blank(from, n); return { end: n, open: false };
+  };
+  while (i < n) {
+    const c = text[i], d = text[i + 1];
+    if (c === '/' && d === '/') { let j = text.indexOf('\n', i); if (j < 0) j = n; blank(i, j); i = j; continue; }
+    if (c === '/' && d === '*') { let j = text.indexOf('*/', i + 2); j = j < 0 ? n : j + 2; blank(i, j); i = j; continue; }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      if (!/^[A-Za-z_$][\w$]*$/.test(text.slice(i + 1, j))) blank(i + 1, j);
+      i = j + 1; prev = 'x'; continue;
+    }
+    if (c === '`') { const r = readTemplate(i + 1); if (r.open) { tpl.push(depth); depth++; prev = '{'; } else prev = 'x'; i = r.end; continue; }
+    if (c === '/' && regexCanStart()) {
+      let j = i + 1, cls = false;
+      while (j < n && text[j] !== '\n') {
+        const ch = text[j];
+        if (ch === '\\') { j += 2; continue; }
+        if (ch === '[') cls = true; else if (ch === ']') cls = false; else if (ch === '/' && !cls) break;
+        j++;
+      }
+      blank(i + 1, j); i = j + 1; prev = 'x'; continue;
+    }
+    if (c === '{') { depth++; prev = '{'; i++; continue; }
+    if (c === '}') {
+      depth--;
+      if (tpl.length && depth === tpl[tpl.length - 1]) { tpl.pop(); const r = readTemplate(i + 1); if (r.open) { tpl.push(depth); depth++; prev = '{'; } else prev = 'x'; i = r.end; continue; }
+      prev = '}'; i++; continue;
+    }
+    if (/\s/.test(c)) { i++; continue; }
+    if (/[\w$]/.test(c)) { let j = i; while (j < n && /[\w$]/.test(text[j])) j++; prev = (prev + ' ' + text.slice(i, j)).slice(-24); i = j; continue; }
+    prev = c; i++;
+  }
+  return out.join('');
 }
 
 function findings(srcs) {
@@ -85,6 +137,12 @@ if (process.argv.indexOf('--self-test') >= 0) {
   grade('a local const named like a window property is not flagged', "window.LL=window.LL||{};\nfunction f(){\n  const LL=window.LL;\n  return LL&&LL.role;\n}", false);
   grade('a comment that names window.X is not a read of it', "const PhotoStore={};\n// never window.PhotoStore here\n/* nor window.PhotoStore */\nPhotoStore.del(1);", false);
   grade('a URL in a string does not hide a read after it', "const PhotoStore={};\nconst u='https://x.test/'; if(window.PhotoStore) go();", true);
+  grade('a comment marker inside a string does not hide a read after it', "const PhotoStore={};\nconst h='<input accept=\"image/*\">';\nif(window.PhotoStore) go();\nconst t='*/';", true);
+  grade('nor inside a template', "const PhotoStore={};\nconst h=`<input accept=\"image/*\" data-x=\"${1+2}\">`;\nif(window.PhotoStore) go();\nconst t=`*/`;", true);
+  grade('nor inside a regex', "const PhotoStore={};\nconst r=/\\/*x/;\nif(window.PhotoStore) go();\nconst t=2*/a/.source.length;", true);
+  grade('a read inside a template\'s ${...} is still a read', "const PhotoStore={};\nconst h=`<b>${window.PhotoStore?1:0}</b>`;", true);
+  grade('a message that names window.X is not a read of it', "const PhotoStore={};\ntoast('see window.PhotoStore');\nconst t=`window.PhotoStore`;", false);
+  grade('window[\'NAME\']= still makes the property real', "const PhotoStore={};\nwindow['PhotoStore']=PhotoStore;\nif(window.PhotoStore) go();", false);
   grade('a top-level function read through window is not flagged', "function cubbyBootFail(){}\nwindow.cubbyBootFail&&cubbyBootFail();", false);
   console.log(failed ? 'WINDOW-CONST SELF-TEST: FAIL' : 'WINDOW-CONST SELF-TEST: PASS');
   if (failed) process.exit(1);
