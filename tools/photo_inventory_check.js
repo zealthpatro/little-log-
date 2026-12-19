@@ -17,6 +17,8 @@
  *      card, in a loss keepsake, in her pregnancy media, in another member's pregnancy record, in an archived
  *      pregnancy record. After deleting photos no record names a picture whose bytes went, and a picture that a
  *      record outside the photos scope still names keeps its bytes.
+ *   5  deleting babies and photos together still deletes every picture; an agreed deletion while older entries are
+ *      loading waits and runs once they are in; an agreed export then is kept to download, not marked done
  *
  *   PORT=8123 node tools/serve.js &
  *   node tools/photo_inventory_check.js http://localhost:8123
@@ -33,7 +35,9 @@ const MUTANTS = {
   'avatar-left-pointing': { from: "if(key==='avatarPhotoId') delete holder[key]; else holder[key]=null;", to: "if(key!=='avatarPhotoId') holder[key]=null;", red: ['4a'] },
   'journey-skipped': { from: 'const PHOTO_REF_SKIP={pregnancy:1, pregnancyArchive:1};', to: 'const PHOTO_REF_SKIP={pregnancy:1, pregnancyArchive:1, journey:1};', red: ['4b'] },
   'no-in-use-guard': { from: 'gone.forEach(id=>{ try{ if(!photoInUse(id)) PhotoStore.del(id); }catch(e){} });', to: 'gone.forEach(id=>{ try{ PhotoStore.del(id); }catch(e){} });', red: ['4c', '4d', '4e', '4f'] },
-  'pregnancy-walked': { from: 'const PHOTO_REF_SKIP={pregnancy:1, pregnancyArchive:1};', to: 'const PHOTO_REF_SKIP={};', red: ['4c', '4d', '4e', '4f'] }
+  'pregnancy-walked': { from: 'const PHOTO_REF_SKIP={pregnancy:1, pregnancyArchive:1};', to: 'const PHOTO_REF_SKIP={};', red: ['4c', '4d', '4e', '4f'] },
+  'babies-cleared-first': { from: 'function executeScopedDelete(scope){\n', to: 'function executeScopedDelete(scope){\n  if(scope.babies&&scope.photos){ state.babies=[]; state.events=[]; state.milestones=[]; }\n', red: ['5a'] },
+  'no-history-wait': { from: '  if((scope.photos||scope.babies) && historyPending()) return false;\n', to: '', red: ['5b'] }
 };
 const MUT = process.env.PHOTO_INV_MUT || '';
 if (process.argv.indexOf('--self-test') >= 0) {
@@ -241,6 +245,53 @@ const PREG = 'ph-preg-scan', MISSING = 'ph-no-bytes';
     const r = await caseRun({ milestones: [{ id: 'm1', babyId: 'b1', key: 'custom-1', title: 'Beach', cat: 'Custom', achievedAt: 1, note: '', photoId: X }],
       photos: [], pregnancyArchive: [{ id: 'a3', ownerUid: 'local', endedAt: 5, dueDate: 4, bornBabyId: 'b1', moments: [{ id: 'pm3', week: 30, photoId: X, note: 'bump', at: 1 }] }] }, X);
     ok('4f one picture on a milestone and in an archived pregnancy record: the milestone lets go, the record still names it and its bytes stay', r.bytes && r.dels.indexOf(X) < 0 && r.s.milestones[0].photoId === null && r.s.pregnancyArchive[0].moments[0].photoId === X, { bytes: r.bytes, dels: r.dels, ms: r.s.milestones[0], m: r.s.pregnancyArchive[0].moments[0] });
+  }
+
+  console.log('\n5. deleting more than photos, and deleting while older entries load');
+  {
+    await load(); await bytesIn();
+    const r = await page.evaluate(() => {
+      const dels = []; const del0 = PhotoStore.del;
+      PhotoStore.del = function (id) { dels.push(id); return del0.apply(PhotoStore, arguments); };
+      try { executeScopedDelete({ babies: true, photos: true }); } finally { PhotoStore.del = del0; }
+      return { dels, pregBytes: !!PhotoStore.map['ph-preg-scan'] };
+    });
+    const want = ['ph-gallery', 'ph-milestone', 'ph-food', 'ph-activity-old', 'ph-moment', 'ph-rel', 'ph-no-bytes'];
+    ok('5a babies and photos together: every picture\'s bytes are deleted, none left with nothing pointing at it', want.every((id) => r.dels.indexOf(id) >= 0) && r.pregBytes, { missing: want.filter((id) => r.dels.indexOf(id) < 0), pregBytes: r.pregBytes });
+  }
+  {
+    await load(); await bytesIn();
+    const r = await page.evaluate(async () => {
+      window.cubbyHistoryPending = true;
+      state.consents = [];
+      const dels = []; const del0 = PhotoStore.del;
+      PhotoStore.del = function (id) { dels.push(id); return del0.apply(PhotoStore, arguments); };
+      const out = {};
+      try {
+        requestConsent('delete', { photos: true }, 'Photos & keepsakes');
+        const c = state.consents[state.consents.length - 1];
+        out.waiting = { status: c.status, gallery: state.photos.length, dels: dels.length, toast: ((document.getElementById('toast') || {}).textContent || '').trim() };
+        window.cubbyHistoryPending = false;
+        window.dispatchEvent(new CustomEvent('cubby-history', { detail: { state: 'complete' } }));
+        await new Promise((res) => setTimeout(res, 100));
+        out.after = { status: c.status, gallery: state.photos.length, dels: dels.length, toast: ((document.getElementById('toast') || {}).textContent || '').trim() };
+      } finally { PhotoStore.del = del0; }
+      return out;
+    });
+    ok('5b an agreed deletion while older entries load deletes nothing yet, is not marked done, and says so', r.waiting && r.waiting.status === 'pending' && r.waiting.gallery === 1 && r.waiting.dels === 0 && /finishes once older entries have loaded/.test(r.waiting.toast), r.waiting);
+    ok('5b and runs once they are all in', r.after && r.after.status === 'done' && r.after.gallery === 0 && r.after.dels > 0 && /Deleted, as agreed/.test(r.after.toast), r.after);
+  }
+  {
+    await load(); await bytesIn();
+    const r = await page.evaluate(() => {
+      window.cubbyHistoryPending = true; state.consents = [];
+      window.__file = null; const save0 = saveFile; saveFile = function (href, name) { window.__file = { href, name }; };
+      try { requestConsent('export', null, 'Export everything'); } finally { saveFile = save0; }
+      const c = state.consents[state.consents.length - 1];
+      window.cubbyHistoryPending = false;
+      return { status: c.status, made: !!window.__file };
+    });
+    ok('5c an agreed export while older entries load makes no file and stays ready to download, not done', r.status === 'ready' && !r.made, r);
   }
 
   ok('no page errors throughout', errs.length === 0, errs);

@@ -10115,9 +10115,9 @@ function exportData(){
      approved-consent path and any deep link all arrive at this function, and a control hidden on
      one screen is not a control. A caregiver taking the whole household blob plus every embedded
      photo byte is the act this stops; a guardian taking their own family's copy is untouched. */
-  if(!isGuardian()){ toast('A copy of the family record stays with '+householdGuardians().map(guardianName).join(' and ')); return; }
+  if(!isGuardian()){ toast('A copy of the family record stays with '+householdGuardians().map(guardianName).join(' and ')); return false; }
   /* 09: a file made while older entries are still being read would be missing them and say nothing. It waits. */
-  if(historyPending()){ toast('Still loading older entries. Try again in a moment.'); return; }
+  if(historyPending()){ toast('Still loading older entries. Try again in a moment.'); return false; }
   // "Export everything" must include the photo bytes, not just metadata: every photo the family's record names,
   // from the one inventory the photos deletion uses too, each once. One whose bytes are not on this phone is named
   // in photoMissing, never left out without a word.
@@ -10729,14 +10729,17 @@ function requestConsent(type,scope,label){
   state.consents.push(c);
   maybeCompleteConsent(c);
   persist(); closeSheet(); render();
-  if(c.status==='pending'){ const others=householdGuardians().filter(u=>c.approvals.indexOf(u)<0); toast('Asked '+others.map(guardianName).join(' and ')+' to agree'); }
+  if(c.status==='pending'&&!c.waitHistory){ const others=householdGuardians().filter(u=>c.approvals.indexOf(u)<0); toast('Asked '+others.map(guardianName).join(' and ')+' to agree'); }
 }
 function maybeCompleteConsent(c){
   const gs=householdGuardians();
   if(gs.every(g=>c.approvals.indexOf(g)>=0)){
-    if(c.type==='delete'){ executeScopedDelete(c.scope||{}); c.status='done'; c.doneAt=now(); toast('Deleted, as agreed'); }
+    if(c.type==='delete'){
+      if(executeScopedDelete(c.scope||{})===false){ c.waitHistory=true; toast('Agreed. It finishes once older entries have loaded.'); return; }
+      delete c.waitHistory; c.status='done'; c.doneAt=now(); toast('Deleted, as agreed');
+    }
     else if(c.type==='export'){
-      if(c.requestedBy===myUid()){ exportData(); c.status='done'; c.doneAt=now(); }
+      if(c.requestedBy===myUid()){ if(exportData()!==false){ c.status='done'; c.doneAt=now(); } else c.status='ready'; } // refused for now (older entries loading): Download export stays
       else c.status='ready';
     }
   }
@@ -10762,10 +10765,11 @@ function downloadExport(id){
   exportData(); c.status='done'; c.doneAt=now(); persist(); render();
 }
 function executeScopedDelete(scope){
-  if(scope.babies){
-    state.babies=[]; state.activeBabyId=null; state.events=[]; state.timers={};
-    state.milestones=[]; state.vaccines={}; state.meds=[]; state.illnesses=[];
-  }
+  /* 09: a deletion run while older entries are still being read would miss their photos and still say done. It
+     waits; finishAgreedConsents runs it once the full history is in. Returns false when it did not run. */
+  if((scope.photos||scope.babies) && historyPending()) return false;
+  /* Photos first: the babies branch below clears the records (avatars, entries, milestones) that name them, and a
+     walk after that would leave their pictures stored with nothing pointing at them. */
   if(scope.photos){
     /* 09: every photo the family's record names goes, from the one inventory the export uses: the gallery and
        avatars, and the pictures on milestones, food and activity entries, scrapbook moments and the rest. The
@@ -10777,6 +10781,10 @@ function executeScopedDelete(scope){
     // so this deletion had never deleted a byte.
     gone.forEach(id=>{ try{ if(!photoInUse(id)) PhotoStore.del(id); }catch(e){} });
   }
+  if(scope.babies){
+    state.babies=[]; state.activeBabyId=null; state.events=[]; state.timers={};
+    state.milestones=[]; state.vaccines={}; state.meds=[]; state.illnesses=[];
+  }
   if(scope.pregnancy){
     closeHubIfAny(state.pregnancy); // retire the shared games link too
     // Also remove the owner-owned journey + maternal health docs (Item 7); they live outside the blob.
@@ -10784,7 +10792,15 @@ function executeScopedDelete(scope){
     state.pregnancy=null;
   }
   if(scope.den) state.den=null;
+  return true;
 }
+/* 09: an agreed deletion that waited for older entries runs once they are all in (07 says so with cubby-history). */
+function finishAgreedConsents(){
+  let ran=false;
+  (state.consents||[]).forEach(c=>{ if(c.status==='pending'&&c.type==='delete'&&c.waitHistory){ maybeCompleteConsent(c); if(c.status==='done') ran=true; } });
+  if(ran){ persist(); render(); }
+}
+window.addEventListener('cubby-history',e=>{ if(e&&e.detail&&e.detail.state==='complete') finishAgreedConsents(); });
 function openConsentReview(id){
   const c=(state.consents||[]).find(x=>x.id===id); if(!c) return;
   const gs=householdGuardians();
