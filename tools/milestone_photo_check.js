@@ -171,6 +171,34 @@ const seed = () => ({ babies: [{ id: 'b1', name: 'Wren', birth: Date.now() - 200
     ok('a moment with no photo saves, with none', m.length === 1 && m[0].photoId === null, m);
   }
 
+  console.log('\n8. another sheet opened while the save is out');
+  {
+    await load();
+    await stage('slow');
+    await custom('First giggle');
+    await pick();
+    await tapSave('saveCustomMilestone');
+    // While it is out: a second moment editor opens, with words of its own.
+    await page.evaluate(() => { openCustomMilestone(); document.getElementById('cmTitle').value = 'Second one'; });
+    await sleep(1200);
+    let m = await ms();
+    const other = await page.evaluate(() => ({ editor: !!document.getElementById('cmTitle'), title: (document.getElementById('cmTitle') || {}).value || null, draft: !!msDraft }));
+    ok('8 the first moment is kept, with its photo', m.length === 1 && m[0].title === 'First giggle' && m[0].bytes, m);
+    ok('8 the editor opened meanwhile stays open, with its words', other.editor && other.title === 'Second one' && other.draft, other);
+    await page.evaluate(() => closeSheet());
+    await load();
+    await custom('First clap');
+    await pick();
+    await tapSave('saveCustomMilestone');
+    await page.evaluate(() => { closeSheet(); openSheet('<h2 id="otherSheet">Something else</h2>', 'feed'); });
+    await sleep(1200);
+    m = await ms();
+    ok('8 a sheet of another kind opened meanwhile is not closed by the late answer', await page.evaluate(() => !!document.getElementById('otherSheet') && document.getElementById('sheet').classList.contains('show')));
+    ok('8 and the moment is kept', m.length === 1 && m[0].title === 'First clap' && m[0].bytes, m);
+    await page.evaluate(() => closeSheet());
+    await unstage();
+  }
+
   ok('no page errors throughout', errs.length === 0, errs);
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
