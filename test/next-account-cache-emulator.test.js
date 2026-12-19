@@ -1208,7 +1208,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       ok('(her co-parent deletes the milestone)', await adminPatch('households/' + hid, { app: Object.assign({}, app0, { milestones: (app0.milestones || []).filter((m) => m.id !== msId) }) }));
       const said = await until(() => P.evaluate(() => window.__toasts.length ? window.__toasts : null), 60000);
       P.__tx = null;
-      ok('J11 an Add of which only some landed says so, never "Added"', !!said && /We added some of these/.test(said[0]), said);
+      ok('J11 an Add of which only some landed says so, never "Added"', !!said && said[0] === 'We added some of these. The rest are still safe on this phone.', said);
       ok('J11 and her baby is in her family', has(await famApp(hid), 'babies', mk.babyIds[0]));
       ok('J11 and the rest stays on the phone, a family\'s copy', (await familyMark(P)) === '1' && (((await recOf(P)) || {}).events || []).length === 1, { mark: await familyMark(P), rec: await recOf(P) });
       await P.evaluate(() => window.__hhRelease());
