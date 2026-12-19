@@ -39,6 +39,10 @@ ARCHIVE="/tmp/Cubby.xcarchive"
 DD="/tmp/cubby-dd"
 OUT="/tmp/Cubby-export"
 ENTITLEMENTS="ios/App/App/App.entitlements"
+# The widget extension is signed with ITS OWN entitlements (the App Group only), before the app: signing the app
+# seals the appex's signature inside it, so the appex must already carry its final one.
+WIDGET_ENTITLEMENTS="ios/App/CubbyWidget/CubbyWidget.entitlements"
+APP_GROUP="group.com.littlecubby.app"
 # The first argument is checked before anything else runs: an argument this script does not know must
 # never fall through to archive, export and upload (tools/native_build_scripts_check.js holds this).
 MODE=${1:-}
@@ -63,7 +67,7 @@ fi
 echo "▸ Copying the offline fallback (cap-web/) into the native projects…"
 npx --no-install cap copy ios
 if [ -d android ]; then npx --no-install cap copy android; fi
-for F in index.html logo.png; do
+for F in index.html error.html logo.png; do
   cmp -s "cap-web/$F" "ios/App/App/public/$F" \
     || { echo "✖ ios/App/App/public/$F is not cap-web/$F after cap copy: the build would ship a stale offline page. Stopping."; exit 1; }
 done
@@ -78,6 +82,8 @@ python3 tools/gen_splash.py
 # crashed at launch on every iPhone (iOS 27 + no UIScene adoption). Build for the newest simulator,
 # launch, and stop here unless it is still running with no crash report. set -e makes red fatal.
 bash tools/ios_launch_smoke.sh
+# The widget plumbing (plugin, long-press routing, App Group, XCTest), its plants first: reads the smoke's build.
+bash tools/ios_widget_check.sh --self-test
 
 # --test ends here: everything below versions, archives, signs and uploads.
 if [ "$MODE" = "--test" ]; then echo "▸ --test: stopping before version, archive, sign and upload"; exit 0; fi
@@ -132,7 +138,11 @@ echo "  ✓ 0 fbsdk strings"
 # The whole point of this script. Without it the entitlements are silently absent (builds 1-5).
 IDENTITY=$(security find-identity -v -p codesigning | grep -m1 "Apple Development" | awk '{print $2}')
 [ -n "$IDENTITY" ] || { echo "✖ No local signing certificate. Open Xcode once and sign in, or create one."; exit 1; }
-echo "▸ Embedding entitlements (hand-signing with $IDENTITY)…"
+APPEX="$APP/PlugIns/CubbyWidget.appex"
+[ -d "$APPEX" ] || { echo "✖ No PlugIns/CubbyWidget.appex in the archived app: the widget would not ship. Stopping."; exit 1; }
+[ -f "$WIDGET_ENTITLEMENTS" ] || { echo "✖ No $WIDGET_ENTITLEMENTS (run ruby tools/cap_ios_configure.rb)"; exit 1; }
+echo "▸ Embedding entitlements (hand-signing with $IDENTITY): the widget extension first, then the app…"
+codesign --force --sign "$IDENTITY" --entitlements "$WIDGET_ENTITLEMENTS" --generate-entitlement-der "$APPEX"
 codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS" --generate-entitlement-der "$APP"
 
 # Fail loudly rather than ship another entitlement-less build.
@@ -150,6 +160,26 @@ APS="$(codesign -d --entitlements :- "$APP" 2>/dev/null | tr -d ' \n' | sed -n '
 [ "$APS" = "production" ] \
   || { echo "✖ aps-environment is '${APS:-unreadable}', not 'production' — push would be dead on TestFlight and the App Store. Stopping."; exit 1; }
 echo "  ✓ applesignin + aps-environment=production embedded"
+# The widget reads only what the app writes into the App Group: both signatures must carry it, or the widget
+# shows the wordmark forever. Nothing may still read $(AppIdentifierPrefix): the files are signed as written.
+for B in "$APP" "$APPEX"; do
+  ENT="$(codesign -d --entitlements :- "$B" 2>/dev/null)"
+  echo "$ENT" | grep -q "$APP_GROUP" || { echo "✖ $(basename "$B") is not signed with $APP_GROUP. Stopping."; exit 1; }
+  if echo "$ENT" | grep -q 'AppIdentifierPrefix'; then echo "✖ $(basename "$B") carries an unexpanded AppIdentifierPrefix. Stopping."; exit 1; fi
+done
+codesign --verify --strict "$APPEX" || { echo "✖ CubbyWidget.appex signature does not verify. Stopping."; exit 1; }
+# App Store refuses an extension whose versions are not the app's, and this one must be a WidgetKit extension.
+for K in CFBundleShortVersionString CFBundleVersion; do
+  A=$(/usr/libexec/PlistBuddy -c "Print :$K" "$APP/Info.plist" 2>/dev/null || true)
+  X=$(/usr/libexec/PlistBuddy -c "Print :$K" "$APPEX/Info.plist" 2>/dev/null || true)
+  [ -n "$A" ] && [ "$A" = "$X" ] || { echo "✖ CubbyWidget.appex $K '$X' is not the app's '$A'. Stopping."; exit 1; }
+done
+XP=$(/usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$APPEX/Info.plist" 2>/dev/null || true)
+[ "$XP" = "com.apple.widgetkit-extension" ] || { echo "✖ CubbyWidget.appex extension point is '$XP'. Stopping."; exit 1; }
+XB=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APPEX/Info.plist" 2>/dev/null || true)
+[ "$XB" = "com.littlecubby.app.widget" ] || { echo "✖ CubbyWidget.appex bundle id is '$XB'. Stopping."; exit 1; }
+plutil -lint "$APPEX/PrivacyInfo.xcprivacy" >/dev/null 2>&1 || { echo "✖ CubbyWidget.appex has no PrivacyInfo.xcprivacy. Stopping."; exit 1; }
+echo "  ✓ CubbyWidget.appex signed first: App Group on both, versions equal the app's, widgetkit-extension"
 
 if [ "$LOCAL" = "--local" ]; then
   cat > /tmp/ExportLocal.plist <<'EOF'
@@ -163,6 +193,8 @@ if [ "$LOCAL" = "--local" ]; then
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>
 EOF
+  # Automatic signing resolves one App Store profile per bundle id (com.littlecubby.app and com.littlecubby.app.widget)
+  # with -allowProvisioningUpdates; both App IDs need the App Group on the portal first (founder step).
   PLIST=/tmp/ExportLocal.plist
 else
   PLIST=native-build/ExportOptions.plist   # destination: upload -> no local IPA is written (normal)
@@ -181,4 +213,14 @@ grep -E "error|Upload succeeded|EXPORT SUCCEEDED|EXPORT FAILED" "$EXPORT_LOG" ||
 # manageAppVersionAndBuildNumber auto-bumps. Check with node tools/asc.js builds before rebuilding.
 grep -qE "EXPORT SUCCEEDED|Upload succeeded" "$EXPORT_LOG" \
   || { echo "✖ Export/upload did not succeed (full log: $EXPORT_LOG). Nothing new reached TestFlight."; exit 1; }
+if [ "$LOCAL" = "--local" ]; then
+  # The exported IPA must still hold the widget, re-signed for distribution with its App Group.
+  IPA=$(ls "$OUT"/*.ipa 2>/dev/null | head -1)
+  [ -n "$IPA" ] || { echo "✖ No IPA in $OUT"; exit 1; }
+  UNZ="$OUT/ipa-check"; mkdir -p "$UNZ"; unzip -q -o "$IPA" -d "$UNZ"
+  [ -d "$UNZ/Payload/App.app/PlugIns/CubbyWidget.appex" ] || { echo "✖ The IPA has no Payload/App.app/PlugIns/CubbyWidget.appex"; exit 1; }
+  codesign -d --entitlements :- "$UNZ/Payload/App.app/PlugIns/CubbyWidget.appex" 2>/dev/null | grep -q "$APP_GROUP" \
+    || { echo "✖ The exported CubbyWidget.appex lost $APP_GROUP"; exit 1; }
+  echo "  ✓ IPA holds CubbyWidget.appex, still signed with $APP_GROUP"
+fi
 echo "▸ Done. Verify the build state with: node tools/asc.js builds"

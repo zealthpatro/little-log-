@@ -20,6 +20,10 @@
  * wrapper lands) runs from it, and a tree that has ANY of the binary's widget sources must read all of them and
  * find them equal to it, or this goes red. So the day the wrapper merges, this reads the real tree (NATIVE_ROOT
  * defaults to this repo) and cannot quietly fall back.
+ * TWO binaries are in families' hands for weeks after every release, so there are TWO contracts and the web
+ * snapshot must pass each: PINNED (this tree's binary, checked against its Swift) and SHIPPED_491 (frozen from
+ * 75551407, the 49.1 on phones today). Never edit or regenerate SHIPPED_491 to make this pass: dropping it means
+ * 49.1 is retired, and that is the founder's call.
  * Each half is mutated red in tools/mut_select.js's style by hand before this was trusted (see the PR).
  */
 const fs = require('fs');
@@ -38,7 +42,13 @@ const exists = (p) => fs.existsSync(p);
 
 /* ---- the binary's rules: from Swift when present, else pinned ---- */
 const PINNED = { ownerLen: 19, ownerPrefix: 'o1.', hexLo: [48, 57], hexUp: [97, 102], versions: [1], required: ['v', 'state', 'shortcuts'], args: ['v', 'json', 'owner'], ownerStates: ['ok', 'quiet'],
-  small: ['v:Int', 'state:String', 'at:Double', 'activeBabyId:String?', 'babies:[Baby]', 'id:String', 'name:String', 'last:Last', 'feed:Double?'] };
+  small: ['v:Int', 'state:String', 'at:Double', 'activeBabyId:String?', 'babies:[Baby]', 'shortcuts:[String]?', 'buttons:[String]?', 'lockScreen:LockScreen?', 'hide:Bool?',
+    'id:String', 'name:String', 'last:Last', 'healthOpen:Bool?', 'age:Age?', 'by:By?', 'nap:Nap?', 'feed:Double?', 'sleep:Double?', 'nappy:Double?', 'unit:String', 'n:Int',
+    'feed:String?', 'sleep:String?', 'nappy:String?', 'start:Double'] };
+/* FROZEN: the 49.1 binary's rules as its Swift states them at 75551407 (WidgetStore.isOwnerTag and writeApp,
+   SnapshotHead.parse, WSnapshot.versions, CubbyWidgetPlugin.setSnapshot, SmallSnapshot). Nothing reads Swift for this. */
+const SHIPPED_491 = Object.freeze({ ownerLen: 19, ownerPrefix: 'o1.', hexLo: [48, 57], hexUp: [97, 102], versions: [1], required: ['v', 'state', 'shortcuts'],
+  args: ['v', 'json', 'owner'], ownerStates: ['ok', 'quiet'] });
 const swiftPaths = {
   store: path.join(NATIVE, 'native-ios/Shared/WidgetStore.swift'),
   head: path.join(NATIVE, 'native-ios/Shared/SnapshotHead.swift'),
@@ -82,20 +92,20 @@ if (haveSwift) {
   console.log('note: native-ios/Shared is not in this tree; running the pinned rules (compared with the Swift the moment it is here)');
 }
 
-const isOwnerTag = (s) => typeof s === 'string' && s.length === RULES.ownerLen && s.startsWith(RULES.ownerPrefix) &&
-  [...s.slice(RULES.ownerPrefix.length)].every((ch) => { const c = ch.charCodeAt(0); return (c >= RULES.hexLo[0] && c <= RULES.hexLo[1]) || (c >= RULES.hexUp[0] && c <= RULES.hexUp[1]); });
+const isOwnerTag = (s, r = RULES) => typeof s === 'string' && s.length === r.ownerLen && s.startsWith(r.ownerPrefix) &&
+  [...s.slice(r.ownerPrefix.length)].every((ch) => { const c = ch.charCodeAt(0); return (c >= r.hexLo[0] && c <= r.hexLo[1]) || (c >= r.hexUp[0] && c <= r.hexUp[1]); });
 
 /* The binary's writeApp, as Swift states it: version known, an object with integer v == v, string state, a
    string-array shortcuts, and an owner tag for ok and quiet. Returns true when the write would be accepted. */
-function nativeAccepts(arg) {
+function nativeAccepts(arg, r = RULES) {
   if (!arg || typeof arg.v !== 'number' || typeof arg.json !== 'string') return false;
-  if (RULES.versions.indexOf(arg.v) < 0) return false;
+  if (r.versions.indexOf(arg.v) < 0) return false;
   let o; try { o = JSON.parse(arg.json); } catch (e) { return false; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
-  for (const k of RULES.required) if (!(k in o)) return false;
+  for (const k of r.required) if (!(k in o)) return false;
   if (!Number.isInteger(o.v) || o.v !== arg.v || typeof o.state !== 'string') return false;
   if (!Array.isArray(o.shortcuts) || o.shortcuts.some((x) => typeof x !== 'string')) return false;
-  if (RULES.ownerStates.indexOf(o.state) >= 0 && !isOwnerTag(arg.owner)) return false;
+  if (r.ownerStates.indexOf(o.state) >= 0 && !isOwnerTag(arg.owner, r)) return false;
   return true;
 }
 
@@ -107,6 +117,37 @@ function smallFaults(json) {
   const str = (x) => typeof x === 'string', num = (x) => typeof x === 'number' && Number.isFinite(x);
   want(Number.isInteger(o.v), 'v is not an integer');
   want(str(o.state), 'state is not a string');
+  want(num(o.at), 'at is not a number');
+  want(o.activeBabyId === null || str(o.activeBabyId), 'activeBabyId is not a string or null');
+  want(Array.isArray(o.babies), 'babies is not an array');
+  const obj = (x) => !!x && typeof x === 'object', opt = (x, f) => x === undefined || x === null || f(x);
+  const strs = (x) => Array.isArray(x) && x.every(str);
+  want(strs(o.shortcuts), 'shortcuts is not written as a list of strings');
+  want(strs(o.buttons), 'buttons is not written as a list of strings');
+  want(obj(o.lockScreen) && typeof o.lockScreen.hide === 'boolean', 'lockScreen.hide is not written as a boolean');
+  (o.babies || []).forEach((b, i) => {
+    want(str(b.id) && !!b.id, 'babies[' + i + '].id is not a string');
+    want(str(b.name) && !!b.name, 'babies[' + i + '].name is not a string');
+    want(!!b.last && typeof b.last === 'object', 'babies[' + i + '].last is not an object');
+    want(!!b.last && 'feed' in b.last && (b.last.feed === null || num(b.last.feed)), 'babies[' + i + '].last.feed is not written as a number or null');
+    ['sleep', 'nappy'].forEach((k) => want(!!b.last && opt(b.last[k], num), 'babies[' + i + '].last.' + k + ' is not a number or null'));
+    want(opt(b.healthOpen, (x) => typeof x === 'boolean'), 'babies[' + i + '].healthOpen is not a boolean');
+    want(opt(b.age, (x) => obj(x) && str(x.unit) && Number.isInteger(x.n)), 'babies[' + i + '].age is not { unit, n }');
+    want(opt(b.by, (x) => obj(x) && ['feed', 'sleep', 'nappy'].every((k) => opt(x[k], str))), 'babies[' + i + '].by is not labels by kind');
+    want(opt(b.nap, (x) => obj(x) && num(x.start)), 'babies[' + i + '].nap is not { start }');
+  });
+  return bad;
+}
+
+/* What the 49.1 SmallSnapshot.decode needs, frozen with SHIPPED_491 and written apart from smallFaults on purpose:
+   loosening smallFaults for a newer binary must not loosen this one. Extra keys are ignored by 49.1 (Decodable). */
+function shippedFaults(json) {
+  const o = JSON.parse(json), bad = [];
+  const want = (cond, what) => { if (!cond) bad.push(what); };
+  const str = (x) => typeof x === 'string', num = (x) => typeof x === 'number' && Number.isFinite(x);
+  want(Number.isInteger(o.v), 'v is not an integer');
+  want(str(o.state), 'state is not a string');
+  want(Array.isArray(o.shortcuts) && o.shortcuts.every(str), 'shortcuts is not a list of strings');
   want(num(o.at), 'at is not a number');
   want(o.activeBabyId === null || str(o.activeBabyId), 'activeBabyId is not a string or null');
   want(Array.isArray(o.babies), 'babies is not an array');
@@ -179,6 +220,20 @@ function ctxFor(over) {
     ok(name + ': the payload carries an owner tag that is not the raw uid', isOwnerTag(arg.owner) && String(arg.owner).indexOf(c.viewerUid) < 0, String(arg.owner));
     const faults = arg.json ? smallFaults(arg.json) : ['no json'];
     ok(name + ': the JSON has every field SmallSnapshot reads, with the right types', !faults.length, faults.join('; '));
+    const old = arg.json ? shippedFaults(arg.json) : ['no json'];
+    ok(name + ': the shipped 49.1 binary accepts the same payload and can read it', nativeAccepts(arg, SHIPPED_491) && !old.length, old.join('; ') || JSON.stringify(arg).slice(0, 300));
+    if (want === 'ok' && arg.json) {
+      /* One red per contract, on the real payload. 49.1: drop last.feed, and judge it by a newer binary that has
+         stopped asking for it (its faults about that field removed): only the frozen pin catches it. New: drop
+         buttons, which 49.1 never read. */
+      const cut = (f) => { const o = JSON.parse(arg.json); f(o); return JSON.stringify(o); };
+      const noFeed = cut((o) => { delete o.babies[0].last.feed; });
+      ok(name + ': plant: last.feed gone is refused by the 49.1 pin even where a newer contract no longer asks for it',
+        shippedFaults(noFeed).some((x) => x.includes('last.feed')) && !smallFaults(noFeed).some((x) => !x.includes('last.feed')), shippedFaults(noFeed).concat(smallFaults(noFeed)).join('; '));
+      const noButtons = cut((o) => { delete o.buttons; });
+      ok(name + ': plant: buttons gone is refused by the new contract and not by 49.1',
+        smallFaults(noButtons).some((x) => x.includes('buttons')) && !shippedFaults(noButtons).length, smallFaults(noButtons).join('; '));
+    }
     if (want === 'ok') {
       const o = JSON.parse(arg.json || '{}'), b = (o.babies || [])[0] || {};
       ok(name + ': the menu keys are feed, sleep, diaper', JSON.stringify(o.shortcuts) === '["feed","sleep","diaper"]', JSON.stringify(o.shortcuts));
@@ -201,11 +256,14 @@ function ctxFor(over) {
   const so = WS.buildSignedOutSnapshot(RULES.versions[0], NOW);
   await win.cubbyWidget.setSnapshot(JSON.stringify(so));
   ok('the signed-out snapshot is sent with no owner and the binary accepts it',
-    sent.length === 1 && !('owner' in sent[0]) && nativeAccepts(sent[0]), JSON.stringify(sent));
+    sent.length === 1 && !('owner' in sent[0]) && nativeAccepts(sent[0]) && nativeAccepts(sent[0], SHIPPED_491), JSON.stringify(sent));
 
   // The web and the binary share a snapshot version.
   ok('CubbySince.SNAPSHOT_VERSIONS shares a version with the binary (WSnapshot.versions)',
     S.SNAPSHOT_VERSIONS.some((v) => RULES.versions.indexOf(v) >= 0), JSON.stringify(S.SNAPSHOT_VERSIONS) + ' vs ' + JSON.stringify(RULES.versions));
+
+  ok('CubbySince.SNAPSHOT_VERSIONS shares a version with the shipped 49.1 binary',
+    S.SNAPSHOT_VERSIONS.some((v) => SHIPPED_491.versions.indexOf(v) >= 0), JSON.stringify(S.SNAPSHOT_VERSIONS));
 
   // The tag itself: stable per account, different per account, never the uid, well-formed for odd uids.
   const t1 = WS.widgetOwnerTag('uid-A1b2C3');

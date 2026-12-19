@@ -11,7 +11,7 @@
 #   bash tools/ios_launch_smoke.sh
 #   CUBBY_SIM_UDID=<udid>   use this simulator instead of the newest iPhone
 #   CUBBY_SMOKE_SECS=12     how long the app must stay up (default 12)
-#   CUBBY_SMOKE_OUT=<dir>   where the build log and launch.png go (default $TMPDIR/cubby-launch-smoke)
+#   CUBBY_SMOKE_OUT=<dir>   where the build log, first-frame.png and launch.png go (default $TMPDIR/cubby-launch-smoke)
 # The project graded is the ios/ folder of the repo that CONTAINS this script (like tools/serve.js).
 set -euo pipefail
 
@@ -66,12 +66,30 @@ for KEY in CFBundleName CFBundleDisplayName; do
   [ "$GOT" = "Cubby" ] || { echo "✖ $KEY is \"$GOT\", not \"Cubby\": iOS would call the app that on its own sheets (run ruby tools/cap_ios_configure.rb)"; exit 1; }
 done
 
+# Apple's privacy manifest must be IN the built app, not only in the project (tools/cap_ios_configure.rb step 7).
+plutil -lint "$APP/PrivacyInfo.xcprivacy" >/dev/null 2>&1 \
+  || { echo "✖ No valid PrivacyInfo.xcprivacy in the built app (run ruby tools/cap_ios_configure.rb)"; exit 1; }
+# The root view controller must be Cubby's subclass, or a phone offline at first launch gets no error page
+# at all (tools/cap_ios_configure.rb step 8; tools/native_error_page_check.js grades the source).
+grep -rqa CubbyBridgeViewController "$APP/Base.lproj/Main.storyboardc" \
+  || { echo "✖ The built Main.storyboard does not use CubbyBridgeViewController (run ruby tools/cap_ios_configure.rb)"; exit 1; }
+
+# Sign the whole bundle (extensions included) before installing. CODE_SIGNING_ALLOWED=NO leaves it only
+# linker-signed ("Info.plist=not bound"), and for such a bundle the system draws the launch frame BLACK whatever
+# the launch storyboard is: our own first-frame proofs blamed the storyboard for a black that was the unsigned
+# build (18 Dec 2026, docs/postmortems/2026-12-18-black-launch-frame.md). Ad-hoc is enough on a simulator.
+codesign -s - --force --deep "$APP" >/dev/null 2>&1 \
+  || { echo "✖ Could not ad-hoc sign the simulator build (a launch-frame proof of an unsigned bundle shows black)"; exit 1; }
+
 xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
 xcrun simctl uninstall "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
 xcrun simctl install "$UDID" "$APP"
 MARK="$OUT_DIR/.launched"; touch "$MARK"
 xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null
-sleep "$SECS"
+# The first frame a person sees, kept next to launch.png (read it: the bear on cream, never black or white).
+sleep 1
+xcrun simctl io "$UDID" screenshot "$OUT_DIR/first-frame.png" >/dev/null 2>&1 || true
+sleep "$((SECS > 1 ? SECS - 1 : 0))"
 
 # Alive = a launchd job for the app with a numeric PID. A dead app shows "-" or no row at all.
 PID=$(xcrun simctl spawn "$UDID" launchctl list 2>/dev/null \
