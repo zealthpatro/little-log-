@@ -183,6 +183,7 @@ const TREE = [
   { name: 'perf',           cmd: ['node', 'tools/perf_check.js', 'url'] },
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
+  { name: 'milestone-photo', cmd: ['node', 'tools/milestone_photo_check.js', 'url'] }, // 08: the photo picked in either milestone editor is the photo the milestone keeps; a failed, doubled or overtaken save stores nothing wrong
   { name: 'journey-late-save', cmd: ['node', 'tools/journey_late_save_check.js', 'url'] }, // 05: a scrapbook moment whose photo answers late is kept on its own card and child
   { name: 'info-dot',       cmd: ['node', 'tools/info_dot_check.js', 'url'] },
   { name: 'flow-walk',      cmd: ['node', 'tools/flow_walk.js', 'url'] },
@@ -596,6 +597,8 @@ const EMU_GATES = [
   { name: 'local-author-sync-emu', self: ['node', 'test/local-author-sync-emulator.test.js'] }, // an entry authored local still syncs; an owner's edit keeps the caregiver as author (real rules)
   { name: 'preg-photo-private-emu', self: ['node', 'test/preg-photo-private-emulator.test.js'] }, // 05: a pregnancy photo is saved privately or not at all: a refused write, a photo too big, no connection then a reload, an account switch mid-save, and an older build's circle copy each leave nothing in the circle's photos at any moment, link nothing that did not save, and keep the draft (real client, real rules)
   { name: 'preg-photo-private-mut', self: ['node', 'test/preg-photo-private-emulator.test.js', '--self-test'], mut: mutOf('test/preg-photo-private-emulator.test.js', MUT_APP), mutOnly: true }, // 05: each guard taken out of the served app turns its own rows red (six mutants)
+  { name: 'milestone-photo-emu', self: ['node', 'test/milestone-photo-emulator.test.js'] }, // 08: a moment's photo through the real photo store: a refused write, a photo too big, no connection then a reload
+  { name: 'milestone-photo-mut', self: ['node', 'test/milestone-photo-emulator.test.js', '--self-test'], mut: mutOf('test/milestone-photo-emulator.test.js', MUT_APP), mutOnly: true }, // 08: saving whatever the store said, an unbounded wait, a too-big photo linked: each turns its row red
   { name: 'mhealth-read-first-emu', self: ['node', 'test/mhealth-read-first-emulator.test.js'] }, // no phone of hers writes her health before the server answers her read (a first sign-in, an older cached copy, a relaunch with no connection, a refused listen), every health input waits until it does, her whole record (every list, not only weights) is what the server held after each, and a "not there" on the echo of her own first journey write does not take her journey away, and starting or closing a pregnancy waits for the same answer, so a new one never takes on the last one's health and a close keeps her mood notes; a phone holding no pregnancy waits for her journey's answer too, and each door and act waits on its own; a refused journey listen listens again (real client, real rules; eighteen mutants)
   /* Lane B (Nov 2026 review D1, D4, P4): no caregiver can read a live link token; two deletions at
      once never leave a ghost owner or an empty family nobody purges; a removal closes her other invites. */
