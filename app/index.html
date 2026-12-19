@@ -19304,16 +19304,22 @@ async function saveJourneyMoment(){
     const pregId=isPreg?state.pregnancy.id:null;
     if(isPreg){ photoSave=await savePregPhotoDraft(d); photoId=d.photoId; } // pregnancy-card bytes stay owner-gated (05)
     else { photoId=uid(); photoSave=(await PhotoStore.set(photoId,d.photoData,null))||{status:'saved'}; }
-    if(photoSave.status==='stale' || glDraft!==d) return; // another account, or another sheet, is up now
+    if(photoSave.status==='stale') return; // another account is up now: nothing of this one is written into it
     if(isPreg && (!state.pregnancy || state.pregnancy.id!==pregId)) return;
     if(isPreg && !pregPhotoSaved(photoSave)){ const t=pregPhotoSaveToast(photoSave); if(t) toast(t); return; }
   }
   if(!photoId && !note && !(d.card.custom&&title)){ toast('Add a photo or a note'); return; }
   const rec={ photoId:photoId, note:note, date:date, who:d.who||'', at:saved.at||now(), updated:now() };
   if(d.card.custom){ rec.custom=true; rec.title=title||'A moment'; rec.section=isPreg?'Before you arrived':'Custom moments'; }
-  if(isPreg) pregJSaved()[d.cardId]=rec; else journeySaved()[d.cardId]=rec;
+  /* The card it was written for, even if another sheet or child is up now: a save that answered late is not
+     dropped (its note and photo would be lost, and the photo left with nothing naming it). */
+  if(isPreg) pregJSaved()[d.cardId]=rec;
+  else { const j=journeyState(); if(!j.saved) j.saved={}; if(!j.saved[b.id]) j.saved[b.id]={}; j.saved[b.id][d.cardId]=rec; }
   const cap=d.card.custom?(rec.title||'A moment'):(d.card.cap||'A moment');
-  glDraft=null; persist(); closeSheet(); render();
+  const ours=glDraft===d; // is its sheet still the one on screen?
+  if(ours) glDraft=null;
+  persist(); if(!ours){ render(); toast(isPreg?'Saved to your pregnancy journey 🤍':'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍'); if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid); return; }
+  closeSheet(); render();
   // The capture->keepsake bridge lives at the moment of peak emotion, not buried behind a re-open.
   if(!isPreg && photoId) openKeepsakeNudge(cap, photoId, rec.date);
   else toast(isPreg?(photoSave&&photoSave.status==='pending'?pregPhotoSaveToast(photoSave):'Saved to your pregnancy journey 🤍'):'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍');

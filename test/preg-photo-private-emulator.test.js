@@ -20,6 +20,8 @@
  *   M  a photo an older build left in the circle's photos: moved only once the server shows the private copy, byte
  *      for byte; one the family's shared record also uses stays where it is and is named for review
  *   B  an ordinary baby photo still goes to the circle's photos, as it should
+ *   X  his phone holds her moments in its archive (a born pregnancy copies them there, with her as owner) and a
+ *      loss's kept memories (no owner): his phone moves neither, so she never loses them; his own still moves
  *
  * --self-test then serves MUTANTS (below), each one guard out of the served app; the rows named must go red.
  *
@@ -73,6 +75,8 @@ const MUTANTS = [
     edits: [["          if (usedOutsidePregnancy(id)) { review[id] = 'used-outside-pregnancy'; continue; }\n", '']] },
   { id: 'M5', what: 'the moment is linked before the save has answered', sections: ['S'], file: 'index', red: ['S the late answer links nothing into her journey'],
     edits: [["  const r=await savePregPhotoDraft(d);\n  if(r.status==='stale'", "  state.pregnancy.moments.push({id:uid(), photoId:(d.photoId=d.photoId||uid()), week, note:'', at:now()}); persist();\n  const r=await savePregPhotoDraft(d);\n  if(r.status==='stale'"]] },
+  { id: 'M7', what: 'the migration moves photos of entries that are not this person\'s', sections: ['X'], file: 'store', red: ['X her moments in his archive stay in the circle\'s photos', 'X a loss\'s kept memories stay in the circle\'s photos'],
+    edits: [["    if (uidNow && p.ownerUid === uidNow) {\n", "    if (true) {\n"], ["      if (!uidNow || !a || a.ownerUid !== uidNow) return;\n", ''], ["return a && a.ownerUid === uidNow && (a.moments || []).length;", "return (a.moments || []).length;"]] },
   { id: 'M6', what: 'a photo too big to store is linked anyway', sections: ['O'], file: 'index', red: ['O nothing was linked'],
     edits: [["  if(!pregPhotoSaved(r)){ const t=pregPhotoSaveToast(r); if(t) toast(t); return; }\n  state.pregnancy.moments.push(", "  state.pregnancy.moments.push("]] }
 ];
@@ -454,9 +458,29 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       }));
       await gia.P.browserContext().close();
     }
+    if (want('X')) {
+      console.log('\nX  photos in his records that are not his');
+      const hal = await mother('hal');
+      const circle = 'households/' + hal.hid + '/photos/';
+      ok('(her picture, his own, and a loss keepsake, in the circle)', (await adminPut(circle + 'xo-hers', { data: PNG, authorId: 'u-her' })) && (await adminPut(circle + 'xo-loss', { data: PNG2, authorId: 'u-her' })) && (await adminPut(circle + 'xo-his', { data: PNG, authorId: hal.uid })));
+      ok('(this phone sees them)', !!(await until(() => hal.P.evaluate(() => !!(PhotoStore.map['xo-hers'] && PhotoStore.map['xo-loss'] && PhotoStore.map['xo-his'])), 10000)));
+      await hal.P.evaluate((me) => {
+        state.pregnancyArchive = [
+          { id: 'a-hers', ownerUid: 'u-her', bornBabyId: 'b1', endedAt: Date.now() - 86400000, dueDate: Date.now() - 2 * 86400000, moments: [{ id: 'hm1', photoId: 'xo-hers', week: 20, note: '', at: Date.now() - 9e7 }] },
+          { id: 'a-loss', loss: true, endedAt: Date.now() - 86400000, moments: [{ id: 'lm1', photoId: 'xo-loss', week: 9, note: '', at: Date.now() - 9e7 }] }
+        ];
+        state.pregnancy.moments.push({ id: 'mx', photoId: 'xo-his', week: 14, note: '', at: Date.now() });
+        persist();
+      }, hal.uid);
+      ok('X his own moment\'s photo moves (the pass ran)', !!(await until(async () => !(await adminGet(circle + 'xo-his')) && ((await adminGet(hal.privPath + '/xo-his')) || {}).data === PNG, 15000)));
+      await sleep(1500);
+      ok('X her moments in his archive stay in the circle\'s photos', !!(await adminGet(circle + 'xo-hers')) && !(await adminGet(hal.privPath + '/xo-hers')));
+      ok('X a loss\'s kept memories stay in the circle\'s photos', !!(await adminGet(circle + 'xo-loss')) && !(await adminGet(hal.privPath + '/xo-loss')));
+      await hal.P.browserContext().close();
+    }
   };
 
-  const ALL = ['N', 'B', 'R', 'O', 'T', 'S', 'M'];
+  const ALL = ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X'];
   let code = 0;
   await run(ALL, { tag: 'base' });
   console.log(`\n${pass} passed, ${fail} failed`);

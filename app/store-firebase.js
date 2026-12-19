@@ -2695,13 +2695,20 @@
   // referenced byte doc into the owner-gated subcollection, then delete the circle copy.
   // Copy-first and awaited, so a failure can never lose bytes; a failed delete just leaves
   // the old copy for the next pass.
-  function pregReferencedPhotoIds() {
+  /* 05: only the photos of journeys and archive entries that are THIS person's. A partner's phone can hold her
+     moments in its own archive (archiveBornPregnancy copies them there, with her ownerUid); moving those into his
+     private photos and deleting the circle copy would take them from her. An entry with no owner (a loss keeps
+     memories only, without one) is not moved by anyone's phone. */
+  function pregReferencedPhotoIds(uidNow) {
     var ids = {};
     var p = state.pregnancy || {};
-    (p.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
-    var saved = (p.journey && p.journey.saved) || {};
-    Object.keys(saved).forEach(function (k) { var r = saved[k]; if (r && r.photoId) ids[r.photoId] = 1; });
+    if (uidNow && p.ownerUid === uidNow) {
+      (p.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
+      var saved = (p.journey && p.journey.saved) || {};
+      Object.keys(saved).forEach(function (k) { var r = saved[k]; if (r && r.photoId) ids[r.photoId] = 1; });
+    }
     (state.pregnancyArchive || []).forEach(function (a) {
+      if (!uidNow || !a || a.ownerUid !== uidNow) return;
       (a.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
     });
     return Object.keys(ids);
@@ -2711,10 +2718,10 @@
     var uidNow = auth.currentUser && auth.currentUser.uid; if (!uidNow) return;
     var p = state.pregnancy;
     var ownsJourney = !!(p && p.ownerUid && p.ownerUid !== 'local' && p.ownerUid === uidNow);
-    var hasKept = (state.pregnancyArchive || []).some(function (a) { return (a.moments || []).length; });
+    var hasKept = (state.pregnancyArchive || []).some(function (a) { return a && a.ownerUid === uidNow && (a.moments || []).length; });
     if (!ownsJourney && !hasKept) return; // nothing here is ours to relocate
     var review = window.LL.pregPhotoReview = window.LL.pregPhotoReview || {};
-    var pending = pregReferencedPhotoIds().filter(function (id) { return circlePhotoIds[id] && PhotoStore.map[id] && !review[id]; });
+    var pending = pregReferencedPhotoIds(uidNow).filter(function (id) { return circlePhotoIds[id] && PhotoStore.map[id] && !review[id]; });
     if (!pending.length) return;
     pregBytesMigrating = true;
     var priv = hhRef.collection('pregnancy').doc(uidNow).collection('photos'), circle = photosRef;
