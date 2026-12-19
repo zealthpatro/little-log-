@@ -19438,12 +19438,32 @@ function attachMsPhoto(input){
     toast('Photo added');
   });
 }
+/* 08: both milestone editors save a chosen photo the same way, and the milestone keeps its id. The custom editor
+   used to show the preview, say "Moment saved" and store no photo at all. The save is awaited, bound to the family
+   and child the sheet was opened for, and refused a second tap while it is out. A failed save keeps the sheet and
+   its photo for another try; the draft keeps one photo id, so a retry writes the same image. Returns the photo id
+   to store (the one already there when nothing new was chosen), or false when the milestone must not be saved. */
+async function saveMsDraftPhoto(d){
+  if(!d.photoData) return d.photoId||null;
+  if(!d.newPhotoId) d.newPhotoId=uid();
+  const fam=(window.LL&&window.LL.householdId)||null, baby=state.activeBabyId;
+  let r; d.saving=true;
+  try{ r=await PhotoStore.set(d.newPhotoId,d.photoData); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
+  d.saving=false; r=r||{status:'saved'};
+  if(r.status==='stale' || msDraft!==d || state.activeBabyId!==baby || ((window.LL&&window.LL.householdId)||null)!==fam) return false; // another family, child or sheet is up now
+  if(r.status!=='saved' && r.status!=='pending'){
+    if(r.reason!=='too-large') toast(window.cubbyErrText ? window.cubbyErrText({code:r.code||''}, 'That photo didn’t save. Mind trying again?') : 'That photo didn’t save. Mind trying again?');
+    return false;
+  }
+  return d.newPhotoId;
+}
 async function saveMilestone(){
-  const key=msDraft.key, def=MILESTONES.find(m=>m.key===key);
+  const d=msDraft; if(!d||d.saving) return;
+  const key=d.key, def=MILESTONES.find(m=>m.key===key);
   const date=$('#msDate').value, note=$('#msNote').value;
   const at=date?new Date(date+'T12:00').getTime():now();
-  let photoId=msDraft.photoId||null;
-  if(msDraft.photoData){ photoId=uid(); await PhotoStore.set(photoId,msDraft.photoData); }
+  const photoId=await saveMsDraftPhoto(d);
+  if(photoId===false) return;
   let a=achievedOf(key);
   const oldPid=a?a.photoId:null;
   if(a){ a.achievedAt=at; a.note=note; a.photoId=photoId; }
@@ -19453,6 +19473,7 @@ async function saveMilestone(){
   }
   // mirror into timeline
   addEvent({type:'milestone',title:a.title,time:at,notes:note});
+  msDraft=null;
   persist(); closeSheet(); render(); toast('🎉 '+(def?def.title:'Moment')+'! What a star ⭐');
   if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid);
 }
@@ -19474,11 +19495,15 @@ function openCustomMilestone(){
     <input type="file" id="msPhotoInput" accept="image/*" style="display:none" onchange="attachMsPhoto(this)">
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="saveCustomMilestone()">Save moment</button>`,'star');
 }
-function saveCustomMilestone(){
+async function saveCustomMilestone(){
+  const d=msDraft; if(!d||d.saving) return;
   const title=$('#cmTitle').value.trim(); if(!title){toast('Give it a title');return;}
   const date=$('#msDate').value, note=$('#msNote').value;
   const at=date?new Date(date+'T12:00').getTime():now();
-  state.milestones.push({id:uid(),babyId:state.activeBabyId,key:msDraft.key,title,cat:'Custom',achievedAt:at,note,photoId:msDraft.photoId});
+  const photoId=await saveMsDraftPhoto(d);
+  if(photoId===false) return;
+  msDraft=null;
+  state.milestones.push({id:uid(),babyId:state.activeBabyId,key:d.key,title,cat:'Custom',achievedAt:at,note,photoId:photoId});
   addEvent({type:'milestone',title,time:at,notes:note});
   persist(); closeSheet(); render(); toast('🌟 Moment saved');
 }
