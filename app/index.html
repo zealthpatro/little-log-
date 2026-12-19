@@ -10729,14 +10729,30 @@ function requestConsent(type,scope,label){
   state.consents.push(c);
   maybeCompleteConsent(c);
   persist(); closeSheet(); render();
-  if(c.status==='pending'&&!c.waitHistory){ const others=householdGuardians().filter(u=>c.approvals.indexOf(u)<0); toast('Asked '+others.map(guardianName).join(' and ')+' to agree'); }
+  if(c.status==='pending'&&!c.waitHistory&&!c.waitOwner){ const others=householdGuardians().filter(u=>c.approvals.indexOf(u)<0); toast('Asked '+others.map(guardianName).join(' and ')+' to agree'); }
+}
+/* 09: an agreed deletion runs only on a family owner's phone. The rules let an owner remove what anyone added;
+   on anyone else's phone part of it would be refused without a word while the screen said it was done. With no
+   owner in the family, it stays agreed and visible, and never runs on anyone else's phone. */
+function householdOwners(){
+  const LL=window.LL;
+  if(!(LL&&LL.members&&Object.keys(LL.members).length)) return [myUid()];
+  const roleOf=v=>(v&&typeof v==='object')?v.role:v; // a role string from the server; {role} on the local page
+  return Object.keys(LL.members).filter(u=>roleOf(LL.members[u])==='owner');
+}
+function amOwner(){ return householdOwners().indexOf(myUid())>=0; }
+function ownerRunsLine(){
+  const os=householdOwners();
+  const who=os.length===1?(loggerName(os[0])||''):'';
+  return who?('Agreed. This finishes the next time '+who+' opens Cubby.'):'Agreed. This finishes the next time an owner opens Cubby.';
 }
 function maybeCompleteConsent(c){
   const gs=householdGuardians();
   if(gs.every(g=>c.approvals.indexOf(g)>=0)){
     if(c.type==='delete'){
+      if(!amOwner()){ if(!c.waitOwner){ c.waitOwner=true; c.agreedAt=now(); } toast(ownerRunsLine()); return; }
       if(executeScopedDelete(c.scope||{})===false){ c.waitHistory=true; toast('Agreed. It finishes once older entries have loaded.'); return; }
-      delete c.waitHistory; c.status='done'; c.doneAt=now(); toast('Deleted, as agreed');
+      delete c.waitHistory; delete c.waitOwner; c.status='done'; c.doneAt=now(); toast('Deleted, as agreed');
     }
     else if(c.type==='export'){
       if(c.requestedBy===myUid()){ if(exportData()!==false){ c.status='done'; c.doneAt=now(); } else c.status='ready'; } // refused for now (older entries loading): Download export stays
@@ -10782,8 +10798,15 @@ function executeScopedDelete(scope){
     gone.forEach(id=>{ try{ if(!photoInUse(id)) PhotoStore.del(id); }catch(e){} });
   }
   if(scope.babies){
+    /* The babies records go, and with them the pictures only they named (an avatar, a food photo, a milestone's
+       picture): the screen promises those photos go. One that another record still names (the gallery, a journey
+       card, her pregnancy) keeps its bytes. */
+    const BABY_PARTS={babies:1, events:1, timers:1, milestones:1, vaccines:1, meds:1, illnesses:1};
+    const theirs=new Set();
+    photoRefWalk((id,top)=>{ if(BABY_PARTS[top]) theirs.add(id); });
     state.babies=[]; state.activeBabyId=null; state.events=[]; state.timers={};
     state.milestones=[]; state.vaccines={}; state.meds=[]; state.illnesses=[];
+    theirs.forEach(id=>{ try{ if(!photoInUse(id)) PhotoStore.del(id); }catch(e){} });
   }
   if(scope.pregnancy){
     closeHubIfAny(state.pregnancy); // retire the shared games link too
@@ -10796,11 +10819,14 @@ function executeScopedDelete(scope){
 }
 /* 09: an agreed deletion that waited for older entries runs once they are all in (07 says so with cubby-history). */
 function finishAgreedConsents(){
+  if(!amOwner()||historyPending()) return; // only an owner's phone runs one, with the whole history in
   let ran=false;
-  (state.consents||[]).forEach(c=>{ if(c.status==='pending'&&c.type==='delete'&&c.waitHistory){ maybeCompleteConsent(c); if(c.status==='done') ran=true; } });
+  (state.consents||[]).forEach(c=>{ if(c.status==='pending'&&c.type==='delete'&&(c.waitHistory||c.waitOwner)){ maybeCompleteConsent(c); if(c.status==='done') ran=true; } });
   if(ran){ persist(); render(); }
 }
+// An owner's phone runs what was agreed when its history is complete (each boot, via 07) and when Cubby comes back to the front.
 window.addEventListener('cubby-history',e=>{ if(e&&e.detail&&e.detail.state==='complete') finishAgreedConsents(); });
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') finishAgreedConsents(); });
 function openConsentReview(id){
   const c=(state.consents||[]).find(x=>x.id===id); if(!c) return;
   const gs=householdGuardians();
@@ -10808,7 +10834,7 @@ function openConsentReview(id){
   const scopeList=c.scope?DEL_SCOPES.filter(s=>c.scope[s[0]]).map(s=>`<div class="danger-row"><span class="dr-dot">●</span><div class="dr-t">${s[1]}<div style="font-weight:600;color:var(--ink-soft);font-size:12px">${s[2]}</div></div></div>`).join(''):'';
   const mine=c.requestedBy===myUid();
   const canDecide=c.status==='pending'&&isGuardian()&&c.approvals.indexOf(myUid())<0;
-  const statusLine=c.status==='pending'?(waiting.length?('Waiting for '+waiting.map(guardianName).join(' and ')):'Waiting'):(c.status==='ready'?'Agreed, ready to download':(c.status==='declined'?'Declined, nothing was changed':'Completed'));
+  const statusLine=c.status==='pending'?(waiting.length?('Waiting for '+waiting.map(guardianName).join(' and ')):(c.waitOwner&&!amOwner()?ownerRunsLine():(c.waitHistory?'Agreed. It finishes once older entries have loaded.':'Waiting'))):(c.status==='ready'?'Agreed, ready to download':(c.status==='declined'?'Declined, nothing was changed':'Completed'));
   openSheet(`<h2>${escapeHtml(c.label)}</h2><div class="sub">Asked by ${escapeHtml(mine?'you':(c.requestedByName||'a family member'))} · ${dayLabel(c.at)} · ${escapeHtml(statusLine)}</div>
     ${scopeList}
     ${c.type==='delete'&&c.status==='pending'?`<div class="preg-disclaim">If both guardians agree, this is erased for the whole family on every device and cannot be undone.</div>`:''}

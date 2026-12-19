@@ -17,7 +17,10 @@
  *      card, in a loss keepsake, in her pregnancy media, in another member's pregnancy record, in an archived
  *      pregnancy record. After deleting photos no record names a picture whose bytes went, and a picture that a
  *      record outside the photos scope still names keeps its bytes.
- *   5  deleting babies and photos together still deletes every picture; an agreed deletion while older entries are
+ *   6  an agreed deletion runs only on an owner's phone: on the non-owner's it waits, says who finishes it, shows as
+ *      pending; with no owner left it stays pending, never runs and is never dropped; an owner's phone runs it
+ *   5  deleting babies and photos together still deletes every picture; babies alone deletes the pictures only their
+ *      records named; an agreed deletion while older entries are
  *      loading waits and runs once they are in; an agreed export then is kept to download, not marked done
  *
  *   PORT=8123 node tools/serve.js &
@@ -37,7 +40,9 @@ const MUTANTS = {
   'no-in-use-guard': { from: 'gone.forEach(id=>{ try{ if(!photoInUse(id)) PhotoStore.del(id); }catch(e){} });', to: 'gone.forEach(id=>{ try{ PhotoStore.del(id); }catch(e){} });', red: ['4c', '4d', '4e', '4f'] },
   'pregnancy-walked': { from: 'const PHOTO_REF_SKIP={pregnancy:1, pregnancyArchive:1};', to: 'const PHOTO_REF_SKIP={};', red: ['4c', '4d', '4e', '4f'] },
   'babies-cleared-first': { from: 'function executeScopedDelete(scope){\n', to: 'function executeScopedDelete(scope){\n  if(scope.babies&&scope.photos){ state.babies=[]; state.events=[]; state.milestones=[]; }\n', red: ['5a'] },
-  'no-history-wait': { from: '  if((scope.photos||scope.babies) && historyPending()) return false;\n', to: '', red: ['5b'] }
+  'no-history-wait': { from: '  if((scope.photos||scope.babies) && historyPending()) return false;\n', to: '', red: ['5b'] },
+  'babies-orphan-bytes': { from: "    theirs.forEach(id=>{ try{ if(!photoInUse(id)) PhotoStore.del(id); }catch(e){} });\n", to: '', red: ['5d'] },
+  'runs-on-any-guardian': { from: "      if(!amOwner()){ if(!c.waitOwner){ c.waitOwner=true; c.agreedAt=now(); } toast(ownerRunsLine()); return; }\n", to: '', red: ['6a', '6c'] }
 };
 const MUT = process.env.PHOTO_INV_MUT || '';
 if (process.argv.indexOf('--self-test') >= 0) {
@@ -261,6 +266,18 @@ const PREG = 'ph-preg-scan', MISSING = 'ph-no-bytes';
   }
   {
     await load(); await bytesIn();
+    const r = await page.evaluate(() => {
+      const dels = []; const del0 = PhotoStore.del;
+      PhotoStore.del = function (id) { dels.push(id); return del0.apply(PhotoStore, arguments); };
+      try { executeScopedDelete({ babies: true }); } finally { PhotoStore.del = del0; }
+      return { dels, gallery: state.photos.length, galleryBytes: !!PhotoStore.map['ph-gallery'], moment: !!PhotoStore.map['ph-moment'], rel: !!PhotoStore.map['ph-rel'], preg: !!PhotoStore.map['ph-preg-scan'] };
+    });
+    const theirs = ['ph-milestone', 'ph-food', 'ph-activity-old', 'ph-no-bytes'];
+    ok('5d babies alone: the pictures only their records named are deleted', theirs.every((id) => r.dels.indexOf(id) >= 0), { missing: theirs.filter((id) => r.dels.indexOf(id) < 0), dels: r.dels });
+    ok('5d and a picture another record still names keeps its bytes (gallery, journey card, relationship, pregnancy)', r.galleryBytes && r.moment && r.rel && r.preg && r.dels.every((id) => theirs.indexOf(id) >= 0), r);
+  }
+  {
+    await load(); await bytesIn();
     const r = await page.evaluate(async () => {
       window.cubbyHistoryPending = true;
       state.consents = [];
@@ -292,6 +309,48 @@ const PREG = 'ph-preg-scan', MISSING = 'ph-no-bytes';
       return { status: c.status, made: !!window.__file };
     });
     ok('5c an agreed export while older entries load makes no file and stays ready to download, not done', r.status === 'ready' && !r.made, r);
+  }
+
+  console.log('\n6. an agreed deletion runs only on an owner\'s phone');
+  {
+    await load(); await bytesIn();
+    /* A two-guardian family seen from the non-owner's phone: the owner asked, she agrees last. */
+    const r = await page.evaluate(() => {
+      const me = myUid();
+      const LL0 = window.LL;
+      window.LL = Object.assign({}, LL0 || {}, { members: { [me]: 'partner', 'u-owner': 'owner' }, memberInfo: Object.assign({}, (LL0 && LL0.memberInfo) || {}, { 'u-owner': { name: 'Sam' } }) });
+      state.guardians = [me, 'u-owner'];
+      state.consents = [{ id: 'c1', type: 'delete', scope: { photos: true }, label: 'Photos & keepsakes', requestedBy: 'u-owner', requestedByName: 'Sam', at: Date.now(), approvals: ['u-owner'], status: 'pending' }];
+      const dels = []; const del0 = PhotoStore.del;
+      PhotoStore.del = function (id) { dels.push(id); return del0.apply(PhotoStore, arguments); };
+      const out = {};
+      try {
+        approveConsent('c1');
+        const c = state.consents[0];
+        out.mine = { status: c.status, gallery: state.photos.length, dels: dels.length, toast: ((document.getElementById('toast') || {}).textContent || '').trim() };
+        openConsentReview('c1');
+        out.sheet = (document.getElementById('sheet') || {}).innerText || '';
+        closeSheet();
+        // Cubby comes back to the front on her phone: still not hers to run.
+        document.dispatchEvent(new Event('visibilitychange'));
+        out.again = { status: c.status, dels: dels.length };
+        // The owner leaves the family before it runs: it stays agreed and visible.
+        window.LL.members = { [me]: 'partner' };
+        document.dispatchEvent(new Event('visibilitychange'));
+        out.ownerGone = { status: c.status, dels: dels.length, kept: state.consents.length };
+        // Now this phone is an owner's (the owner opens Cubby): it runs.
+        window.LL.members = { [me]: 'owner', 'u-owner': 'owner' };
+        document.dispatchEvent(new Event('visibilitychange'));
+        out.owner = { status: c.status, gallery: state.photos.length, dels: dels.length };
+      } finally { PhotoStore.del = del0; window.LL = LL0; state.guardians = []; }
+      return out;
+    });
+    ok('6a on a non-owner\'s phone the last agreement deletes nothing and is not marked done', r.mine && r.mine.status === 'pending' && r.mine.gallery === 1 && r.mine.dels === 0, r.mine);
+    ok('6a and says who finishes it', r.mine && r.mine.toast === 'Agreed. This finishes the next time Sam opens Cubby.', r.mine && r.mine.toast);
+    ok('6b the agreement shows as pending, with the same words', /Agreed\. This finishes the next time Sam opens Cubby\./.test(r.sheet), r.sheet.slice(0, 200));
+    ok('6c coming back to the front does not run it on her phone', r.again && r.again.status === 'pending' && r.again.dels === 0, r.again);
+    ok('6d with no owner left it stays pending and visible, never run, never dropped', r.ownerGone && r.ownerGone.status === 'pending' && r.ownerGone.dels === 0 && r.ownerGone.kept === 1, r.ownerGone);
+    ok('6e an owner\'s phone runs it', r.owner && r.owner.status === 'done' && r.owner.gallery === 0 && r.owner.dels > 0, r.owner);
   }
 
   ok('no page errors throughout', errs.length === 0, errs);
