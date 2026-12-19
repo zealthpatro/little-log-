@@ -87,6 +87,7 @@ const TREE = [
   { name: 'reminder-claims', cmd: ['python3', 'tools/reminder_claims_check.py', '--self-test'] },
   { name: 'claude-md',      cmd: ['node', 'tools/claudemd_check.js', '--self-test'] },
   { name: 'hooks',          cmd: ['node', 'tools/hooks_check.js', '--self-test'] },
+  { name: 'window-const',   cmd: ['node', 'tools/window_const_check.js', '--self-test'] }, // a window.X read of a top-level const/let/class is always undefined (postmortem 2026-12-19 photo deletion)
   /* Every route worker.js serves is in run_worker_first; an unlisted one is answered by the asset layer
      (/api/* and AASA failed in production 24-27 Nov 2026). */
   { name: 'worker-first',   cmd: ['node', 'tools/worker_first_check.js', '--self-test'] },
@@ -184,6 +185,7 @@ const TREE = [
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
   { name: 'photo-inventory', cmd: ['node', 'tools/photo_inventory_check.js', 'url', '--self-test'], mut: mutOf('tools/photo_inventory_check.js', MUT_APP) }, // 09: export and the photos deletion share one inventory of the family's photos: every picture once in the file, a missing one named, pregnancy media outside both
+  { name: 'voice-nap',      cmd: ['node', 'tools/voice_nap_check.js', 'url'] }, // "she is awake" ends a running nap; a spoken unit leaves the household's unit
   { name: 'info-dot',       cmd: ['node', 'tools/info_dot_check.js', 'url'] },
   { name: 'flow-walk',      cmd: ['node', 'tools/flow_walk.js', 'url'] },
   { name: 'sleep-timer',    cmd: ['node', 'tools/sleep_timer_check.js', 'url'] },

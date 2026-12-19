@@ -12,7 +12,6 @@
   'use strict';
 
   function vCap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
-  function unitPref() { return ((window.state && state.settings && state.settings.unit) || 'ml'); }
 
   /* ---------- pure parser (unit-testable, no DOM) ---------- */
   // Returns an intent {kind,label,fields} or null (→ offer as a free note).
@@ -118,14 +117,20 @@
         // stopSleep early-returns when no timer exists; without this check the sheet closed
         // with nothing logged and nothing said — the worst failure class in a shared log.
         if (!napTimerRunning()) { done('No nap timer is running. Try saying "napped 2 hours".'); break; }
-        if (typeof stopSleep === 'function' && window.state) { stopSleep(state.activeBabyId); }
+        if (typeof stopSleep === 'function' && hasState()) { stopSleep(state.activeBabyId); }
         closeSheet(); if (typeof render === 'function') render(); break;
     }
   }
   function napTimerRunning() {
-    try { return !!(typeof timersFor === 'function' && window.state && timersFor(state.activeBabyId).sleep); } catch (e) { return false; }
+    try { return !!(typeof timersFor === 'function' && hasState() && timersFor(state.activeBabyId).sleep); } catch (e) { return false; }
   }
-  function saveUnit(u) { try { if (window.state && state.settings) { state.settings.unit = u; if (typeof persist === 'function') persist(); } } catch (e) {} }
+  /* `state` is a top-level let of app/index.html: a global binding, never a property of window, so the old
+     `window.state` test was always false and "she's awake" never ended a running nap. tools/window_const_check.js
+     now fails any such read. */
+  function hasState() { return typeof state !== 'undefined' && !!state; }
+  /* Kept a no-op on purpose: it never ran (the same window.state test), so a spoken unit has never changed the
+     household's unit, and the bottle sheet is where that is chosen. */
+  function saveUnit(u) {}
   function done(msg) { closeSheet(); if (typeof render === 'function') render(); if (typeof toast === 'function') toast(msg); }
 
   /* ---------- Web Speech ASR ---------- */
