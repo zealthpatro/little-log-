@@ -20,6 +20,7 @@ const { pathToFileURL } = require('url');
 const ROOT = process.env.ADMIN_ROOT || path.join(__dirname, '..');
 const puppeteer = require(path.join(__dirname, '..', 'tools', 'node_modules', 'puppeteer-core'));
 const dl = require(path.join(__dirname, '..', 'tools', 'gate_downloads.js'));
+const { closeServer } = require(path.join(__dirname, '..', 'tools', 'close_server.js'));   // close() + closeAllConnections(), bounded
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const ARGS = process.argv.slice(2);
 const SHOTS = ARGS.includes('--shots') ? path.resolve(ARGS[ARGS.indexOf('--shots') + 1]) : null;
@@ -172,7 +173,7 @@ async function inspect(browser, url, width) {
       ok('a 24px button and a checkbox in a 20px label are both caught as too small', sm.facts.small.length === 2, sm.facts.small);
       await sm.ctx.close();
     }
-  } finally { await browser.close(); srv.close(); }
+  } finally { await browser.close(); await closeServer(srv); }
   /* And the real pages, broken one rule at a time in a temp copy: each must turn this suite RED. */
   if (ARGS.includes('--self-test') && !process.env.ADMIN_MUTANT) {
     const { selfTest } = require('./helpers/admin-selftest.js');
