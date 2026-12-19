@@ -9,7 +9,7 @@
 #
 # Usage (repo root, after ruby tools/cap_ios_configure.rb):
 #   bash tools/ios_launch_smoke.sh
-#   CUBBY_SIM_UDID=<udid>   use this simulator instead of the newest iPhone
+#   CUBBY_SIM_UDID=<udid>   use this simulator instead of an iPhone on the newest runtime (warns if older)
 #   CUBBY_SMOKE_SECS=12     how long the app must stay up (default 12)
 #   CUBBY_SMOKE_OUT=<dir>   where the build log and launch.png go (default $TMPDIR/cubby-launch-smoke)
 # The project graded is the ios/ folder of the repo that CONTAINS this script (like tools/serve.js).
@@ -24,29 +24,20 @@ REPORTS="$HOME/Library/Logs/DiagnosticReports"
 mkdir -p "$OUT_DIR"
 [ -d "$ROOT/ios/App/App.xcodeproj" ] || { echo "✖ No ios/App/App.xcodeproj under $ROOT"; exit 1; }
 
-# The newest runtime's first iPhone: Apple's newest launch rules are the ones that bite.
-UDID="${CUBBY_SIM_UDID:-}"
-if [ -z "$UDID" ]; then
-  UDID=$(xcrun simctl list devices available -j | python3 -c '
-import json, re, sys
-devs = json.load(sys.stdin)["devices"]
-def ver(k):
-    m = re.search(r"iOS-(\d+)-(\d+)", k)
-    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
-for k in sorted((k for k in devs if ".iOS-" in k), key=ver, reverse=True):
-    for d in devs[k]:
-        if d["name"].startswith("iPhone"):
-            print(d["udid"]); sys.exit(0)
-')
+# The NEWEST installed iOS runtime, always (tools/ios_sim_pick.js): Apple's newest launch rules are the ones
+# that bite. It used to take the first iPhone on the newest runtime that HAD one, so a Mac with iOS 27 but no
+# iPhone created on it launched on iOS 26 and passed. Now, if the newest runtime has no stock iPhone, one is
+# created on it. CUBBY_SIM_UDID still wins, with a warning when it is not on the newest runtime.
+PICK=$(xcrun simctl list -j | node "$ROOT/tools/ios_sim_pick.js") || { echo "✖ Could not choose a simulator (above)."; exit 1; }
+read -r ACTION A B C <<< "$PICK"
+if [ "$ACTION" = "create" ]; then
+  RUNTIME="$C"
+  echo "▸ $RUNTIME has no iPhone simulator yet: creating one ($A)"
+  UDID=$(xcrun simctl create "iPhone (Cubby smoke)" "$A" "$B") || { echo "✖ xcrun simctl create failed"; exit 1; }
+else
+  UDID="$A"; RUNTIME="$B${C:+ $C}"
 fi
-[ -n "$UDID" ] || { echo "✖ No iPhone simulator installed (Xcode > Settings > Components)."; exit 1; }
-RUNTIME=$(xcrun simctl list devices -j | python3 -c '
-import json, sys
-u = sys.argv[1]
-for k, v in json.load(sys.stdin)["devices"].items():
-    if any(d["udid"] == u for d in v):
-        print(k.rsplit(".", 1)[-1])
-' "$UDID")
+[ -n "$UDID" ] || { echo "✖ No iPhone simulator to launch on (Xcode > Settings > Components)."; exit 1; }
 echo "▸ Launch smoke: $RUNTIME simulator $UDID, must stay up ${SECS}s"
 xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
@@ -82,6 +73,10 @@ xcrun simctl io "$UDID" screenshot "$OUT_DIR/launch.png" >/dev/null 2>&1 || true
 
 if [ -n "$PID" ] && [ -z "$CRASH" ]; then
   echo "  ✓ alive after ${SECS}s (pid $PID), no crash report; screenshot $OUT_DIR/launch.png"
+  # Recorded WHILE the app is still up: the record asks the simulator itself that the app is running on
+  # $UDID and that the bundle installed there is this tree's. The pre-push hook refuses a push to main or
+  # train/* that changes what the native app is built from unless THIS tree passed here on this toolchain.
+  node "$ROOT/tools/launch_smoke_record.js" record --udid="$UDID" || true
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
   exit 0
 fi

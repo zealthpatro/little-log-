@@ -13,7 +13,8 @@
  *   gh api repos/zealthpatro/little-log-/branches/main/protection/required_status_checks --jq .strict
  *
  * THE RULE.
- *   push to main:  only the `live` job (production checks, after the deploy) and the seo IndexNow ping run.
+ *   push to main:  only the `live` job (production checks, after the deploy), live-boot.yml's boot (the shipped
+ *                  app opened in Chromium and WebKit, also after the deploy) and the seo IndexNow ping run.
  *   pull request:  gates, emulator, seo-guard (with its guard step) and teach-guard all run, because they are
  *                  the required checks; a required check whose job is skipped never reports, and the PR
  *                  waits forever (or, worse, someone loosens protection to get it in). `live` does not run.
@@ -301,6 +302,17 @@ function judge(dir) {
       if (extra.length) problems.push('push to main runs ' + j.wf + ':' + j.job + ' work beyond the IndexNow ping: ' + extra.join(' | '));
       continue;
     }
+    /* live-boot.yml:boot (release safety, Nov 2026) is a production check after the deploy, like live: it opens the
+       shipped app in Chromium and WebKit and files prod-down on red. Its staged self-test runs first only to prove
+       each engine can go red before production is judged. Those four steps and nothing else. */
+    if (j.wf === 'live-boot.yml' && j.job === 'boot') {
+      const BOOT_STEPS = [/:: npm install --no-save --no-audit --no-fund --prefix tools playwright@[\d.]+$/, /:: node tools\/live_boot_check\.js --self-test-browser /,
+        /:: ENGINES=\$\(cat proven-engines\.txt/, /:: \[ -f live-boot-report\.md \]/];
+      const extra = j.steps.filter((st) => !BOOT_STEPS.some((re) => re.test(st)));
+      if (extra.length) problems.push('push to main runs ' + j.wf + ':' + j.job + ' work beyond the production boot check: ' + extra.join(' | '));
+      if (!j.steps.some((st) => BOOT_STEPS[2].test(st))) problems.push('push to main runs ' + j.wf + ':' + j.job + ' without its production step (ENGINES=... live_boot_check.js)');
+      continue;
+    }
     problems.push('push to main runs ' + j.wf + ':' + j.job + ' (' + (j.steps.join(' | ') || 'no run steps') + '): it gates nothing, the deploy has already happened');
   }
   if (!push.some((j) => j.wf === 'gates.yml' && j.job === 'live')) problems.push('push to main no longer runs gates.yml:live (production checks after the deploy)');
@@ -356,6 +368,14 @@ function selfTest() {
     ok('the IndexNow ping gone from push: red', p.some((x) => /no longer pings IndexNow/.test(x)), p);
     p = judge(stage((f, s) => f === 'gates.yml' ? must(s, "if: github.event_name == 'push' && github.ref == 'refs/heads/main'", "if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'") : s));
     ok('live on a PR: red', p.some((x) => /a PR runs gates\.yml:live/.test(x)), p);
+    if (src['live-boot.yml']) {
+      const LB = (a, b) => stage((f, s) => (f === 'live-boot.yml' ? must(s, a, b) : s));
+      const PROD = '      - name: Production opens clean (retries up to 5 minutes for Cloudflare)\n';
+      p = judge(LB(PROD, '      - name: A suite on main\n        run: node tools/gates.js --no-browser\n' + PROD));
+      ok('live-boot.yml running a suite on push to main: red, naming the step', p.some((x) => /live-boot\.yml:boot work beyond the production boot check: .*gates\.js/.test(x)), p);
+      p = judge(LB("if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.install.outcome == 'success' }}", "if: ${{ github.event_name == 'pull_request' }}"));
+      ok('live-boot.yml on push to main without its production step: red', p.some((x) => /live-boot\.yml:boot without its production step/.test(x)), p);
+    }
     /* The splits: each way a gate can fall out of every shard while the check stays green. */
     const G = (a, b) => stage((f, s) => (f === 'gates.yml' ? must(s, a, b) : s));
     const SP = [
