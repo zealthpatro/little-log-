@@ -13,15 +13,47 @@
  *   2  an export while older entries are still loading makes no file and says why
  *   3  deleting photos: every picture goes from every record, the records themselves (milestone, feed, moment) stay
  *      with their words, the bytes of each are deleted once, her pregnancy media stays; a second export has none
+ *   4  a photo still used elsewhere, one family per case: the same picture as gallery photo and avatar, as a journey
+ *      card, in a loss keepsake, in her pregnancy media, in another member's pregnancy record, in an archived
+ *      pregnancy record. After deleting photos no record names a picture whose bytes went, and a picture that a
+ *      record outside the photos scope still names keeps its bytes.
  *
  *   PORT=8123 node tools/serve.js &
  *   node tools/photo_inventory_check.js http://localhost:8123
+ *   node tools/photo_inventory_check.js http://localhost:8123 --self-test   (each planted mutant must turn its rows red)
  */
 'use strict';
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
 const dl = require(__dirname + '/gate_downloads.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const BASE = process.argv[2] || 'http://localhost:8123';
+const BASE = (process.argv[2] && process.argv[2].indexOf('--') !== 0) ? process.argv[2] : 'http://localhost:8123';
+/* Planted mutants: each is the app with one guard taken out, served in place of app/index.html. Each must turn
+   the named rows red, or this check could not see the failure it is here for. */
+const MUTANTS = {
+  'avatar-left-pointing': { from: "if(key==='avatarPhotoId') delete holder[key]; else holder[key]=null;", to: "if(key!=='avatarPhotoId') holder[key]=null;", red: ['4a'] },
+  'journey-skipped': { from: 'const PHOTO_REF_SKIP={pregnancy:1, pregnancyArchive:1};', to: 'const PHOTO_REF_SKIP={pregnancy:1, pregnancyArchive:1, journey:1};', red: ['4b'] },
+  'no-in-use-guard': { from: 'gone.forEach(id=>{ try{ if(!photoInUse(id)) PhotoStore.del(id); }catch(e){} });', to: 'gone.forEach(id=>{ try{ PhotoStore.del(id); }catch(e){} });', red: ['4c', '4d', '4e', '4f'] },
+  'pregnancy-walked': { from: 'const PHOTO_REF_SKIP={pregnancy:1, pregnancyArchive:1};', to: 'const PHOTO_REF_SKIP={};', red: ['4c', '4d', '4e', '4f'] }
+};
+const MUT = process.env.PHOTO_INV_MUT || '';
+if (process.argv.indexOf('--self-test') >= 0) {
+  const { spawnSync } = require('child_process');
+  let bad = 0;
+  for (const name of Object.keys(MUTANTS)) {
+    const r = spawnSync(process.execPath, [__filename, BASE], { env: Object.assign({}, process.env, { PHOTO_INV_MUT: name }), encoding: 'utf8', timeout: 300000 });
+    const out = (r.stdout || '') + (r.stderr || '');
+    const missed = MUTANTS[name].red.filter((row) => !new RegExp('^  FAIL ' + row + ' ', 'm').test(out));
+    const applied = out.indexOf('(mutant ' + name + ' applied)') >= 0;
+    const caught = r.status !== 0 && applied && !missed.length;
+    if (!caught) bad++;
+    console.log((caught ? '  ok   ' : '  FAIL ') + 'mutant ' + name + ' turns ' + MUTANTS[name].red.join(', ') + ' red' + (caught ? '' : '  (applied: ' + applied + ', exit ' + r.status + ', still green: ' + missed.join(', ') + ')'));
+  }
+  const plain = spawnSync(process.execPath, [__filename, BASE], { encoding: 'utf8', timeout: 300000 });
+  if (plain.status !== 0) bad++;
+  console.log((plain.status === 0 ? '  ok   ' : '  FAIL ') + 'the real app passes');
+  console.log(bad ? 'PHOTO-INVENTORY SELF-TEST: FAIL' : 'PHOTO-INVENTORY SELF-TEST: PASS');
+  process.exit(bad ? 1 : 0);
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
@@ -36,6 +68,16 @@ const PREG = 'ph-preg-scan', MISSING = 'ph-no-bytes';
   const page = await browser.newPage();
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
+  if (MUT) {
+    const m = MUTANTS[MUT]; if (!m) throw new Error('no mutant ' + MUT);
+    const html = await (await fetch(BASE + '/app/index.html')).text();
+    if (html.split(m.from).length !== 2) throw new Error('mutant ' + MUT + ' does not match the app once');
+    const body = html.replace(m.from, m.to);
+    await page.setBypassServiceWorker(true); // the service worker would answer from its own cache, past this
+    await page.setRequestInterception(true);
+    page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname === '/app/' || u.pathname === '/app/index.html') r.respond({ status: 200, contentType: 'text/html; charset=utf-8', body }); else r.continue(); });
+    console.log('(mutant ' + MUT + ' applied)');
+  }
   await page.setViewport({ width: 390, height: 900 });
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
@@ -144,6 +186,61 @@ const PREG = 'ph-preg-scan', MISSING = 'ph-no-bytes';
     const f = await exported();
     const j = f ? JSON.parse(f.text) : {};
     ok('a second export has no photo of the family\'s in it', f && Object.keys(j.photoData || {}).length === 0 && !(j.photoMissing || []).length, f && { ids: Object.keys(j.photoData || {}), missing: j.photoMissing });
+  }
+
+  console.log('\n4. a photo still used elsewhere');
+  /* One family per case. Each names one picture in two places; deleting photos must leave no record naming a
+     picture whose bytes went, and a picture that a record outside the photos scope still names keeps its bytes. */
+  const caseRun = (extra, X) => page.evaluate(async (D, b64, extraJson, X) => {
+    try { closeSheet(); } catch (e) {}
+    const now = Date.now();
+    Object.assign(state, {
+      babies: [{ id: 'b1', name: 'Wren', birth: now - 300 * D, sex: 'F', routines: [], allergies: [] }], activeBabyId: 'b1',
+      photos: [{ id: 'g1', babyId: 'b1', photoId: X, at: now - 2 * D }],
+      milestones: [], events: [], journey: { saved: {}, rel: {} }, pregnancy: null, pregnancyArchive: []
+    }, JSON.parse(extraJson.split('$NOW').join(String(now))));
+    window.cubbyHistoryPending = false;
+    PhotoStore.map = {}; PhotoStore.map[X] = b64 + '#' + X;
+    persist();
+    const dels = []; const del0 = PhotoStore.del;
+    PhotoStore.del = function (id) { dels.push(id); return del0.apply(PhotoStore, arguments); };
+    try { executeScopedDelete({ photos: true }); } finally { PhotoStore.del = del0; }
+    await new Promise((r) => setTimeout(r, 150));
+    const named = JSON.stringify(state).indexOf(JSON.stringify(X)) >= 0;
+    return { dels, named, bytes: !!PhotoStore.map[X], gallery: state.photos.length, s: JSON.parse(JSON.stringify(state)) };
+  }, DAY, PNG, JSON.stringify(extra), X);
+  {
+    const X = 'ph-both';
+    const r = await caseRun({ babies: [{ id: 'b1', name: 'Wren', birth: 0, sex: 'F', routines: [], allergies: [], avatarPhotoId: X }],
+      milestones: [{ id: 'm1', babyId: 'b1', key: 'custom-1', title: 'Beach', cat: 'Custom', achievedAt: 1, note: 'sand', photoId: X }] }, X);
+    ok('4a one picture as gallery photo, avatar and milestone: no record names it once its bytes went', !r.named && !r.bytes && r.gallery === 0 && !r.s.babies[0].avatarPhotoId && r.s.milestones[0].photoId === null, { named: r.named, bytes: r.bytes, avatar: r.s.babies[0].avatarPhotoId, ms: r.s.milestones[0] });
+    ok('4a and its bytes are deleted once', r.dels.filter((d) => d === X).length === 1, r.dels);
+  }
+  {
+    const X = 'ph-card';
+    const r = await caseRun({ journey: { saved: { b1: { 'first-smile': { photoId: X, note: 'at the window', date: '2026-09-01', at: 1 } } }, rel: {} } }, X);
+    ok('4b one picture as gallery photo and journey card: the card keeps its words, no record names the picture once its bytes went', !r.named && !r.bytes && r.s.journey.saved.b1['first-smile'].note === 'at the window' && !r.s.journey.saved.b1['first-smile'].photoId, { named: r.named, bytes: r.bytes, card: r.s.journey.saved.b1['first-smile'] });
+  }
+  {
+    const X = 'ph-loss';
+    const r = await caseRun({ pregnancyArchive: [{ id: 'a1', ownerUid: 'local', loss: true, endedAt: 5, moments: [{ id: 'pm1', week: 9, photoId: X, note: 'hello little one', at: 1 }] }] }, X);
+    ok('4c one picture as gallery photo and loss keepsake: the keepsake still names it and its bytes stay', r.named && r.bytes && r.gallery === 0 && r.dels.indexOf(X) < 0 && r.s.pregnancyArchive[0].moments[0].photoId === X, { bytes: r.bytes, dels: r.dels, m: r.s.pregnancyArchive[0].moments[0] });
+  }
+  {
+    const X = 'ph-scan';
+    const r = await caseRun({ pregnancy: { id: 'p1', ownerUid: 'local', stage: 'expecting', dueDate: 9e12, moments: [{ id: 'pm1', week: 12, photoId: X, note: 'scan', at: 1 }] } }, X);
+    ok('4d one picture as gallery photo and her pregnancy media: her moment still names it and its bytes stay', r.named && r.bytes && r.gallery === 0 && r.dels.indexOf(X) < 0 && r.s.pregnancy.moments[0].photoId === X, { bytes: r.bytes, dels: r.dels, m: r.s.pregnancy.moments[0] });
+  }
+  {
+    const X = 'ph-partner';
+    const r = await caseRun({ pregnancyArchive: [{ id: 'a2', ownerUid: 'u-partner', endedAt: 5, dueDate: 4, moments: [{ id: 'pm2', week: 20, photoId: X, note: 'theirs', at: 1 }] }] }, X);
+    ok('4e one picture as gallery photo and in another member\'s pregnancy record: their record still names it and its bytes stay', r.named && r.bytes && r.gallery === 0 && r.dels.indexOf(X) < 0 && r.s.pregnancyArchive[0].moments[0].photoId === X, { bytes: r.bytes, dels: r.dels, m: r.s.pregnancyArchive[0].moments[0] });
+  }
+  {
+    const X = 'ph-archived';
+    const r = await caseRun({ milestones: [{ id: 'm1', babyId: 'b1', key: 'custom-1', title: 'Beach', cat: 'Custom', achievedAt: 1, note: '', photoId: X }],
+      photos: [], pregnancyArchive: [{ id: 'a3', ownerUid: 'local', endedAt: 5, dueDate: 4, bornBabyId: 'b1', moments: [{ id: 'pm3', week: 30, photoId: X, note: 'bump', at: 1 }] }] }, X);
+    ok('4f one picture on a milestone and in an archived pregnancy record: the milestone lets go, the record still names it and its bytes stay', r.bytes && r.dels.indexOf(X) < 0 && r.s.milestones[0].photoId === null && r.s.pregnancyArchive[0].moments[0].photoId === X, { bytes: r.bytes, dels: r.dels, ms: r.s.milestones[0], m: r.s.pregnancyArchive[0].moments[0] });
   }
 
   ok('no page errors throughout', errs.length === 0, errs);

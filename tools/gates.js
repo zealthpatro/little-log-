@@ -183,7 +183,7 @@ const TREE = [
   { name: 'perf',           cmd: ['node', 'tools/perf_check.js', 'url'] },
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
-  { name: 'photo-inventory', cmd: ['node', 'tools/photo_inventory_check.js', 'url'] }, // 09: export and the photos deletion share one inventory of the family's photos: every picture once in the file, a missing one named, pregnancy media outside both
+  { name: 'photo-inventory', cmd: ['node', 'tools/photo_inventory_check.js', 'url', '--self-test'], mut: mutOf('tools/photo_inventory_check.js', MUT_APP) }, // 09: export and the photos deletion share one inventory of the family's photos: every picture once in the file, a missing one named, pregnancy media outside both
   { name: 'info-dot',       cmd: ['node', 'tools/info_dot_check.js', 'url'] },
   { name: 'flow-walk',      cmd: ['node', 'tools/flow_walk.js', 'url'] },
   { name: 'sleep-timer',    cmd: ['node', 'tools/sleep_timer_check.js', 'url'] },
