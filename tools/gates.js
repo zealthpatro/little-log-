@@ -183,6 +183,7 @@ const TREE = [
   { name: 'perf',           cmd: ['node', 'tools/perf_check.js', 'url'] },
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
+  { name: 'bottle-units',   cmd: ['node', 'tools/bottle_units_check.js', 'url'] }, // 01: bottle totals are one physical amount whatever the unit or order: day recap, copied week, printed report, the unit toggle
   { name: 'info-dot',       cmd: ['node', 'tools/info_dot_check.js', 'url'] },
   { name: 'flow-walk',      cmd: ['node', 'tools/flow_walk.js', 'url'] },
   { name: 'sleep-timer',    cmd: ['node', 'tools/sleep_timer_check.js', 'url'] },

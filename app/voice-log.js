@@ -239,7 +239,7 @@
         if ((k === 'feedBottle' || k === 'feedWater' || k === 'feedBreast') && typeof feedDraft !== 'undefined' && feedDraft) {
           feedDraft.method = (k === 'feedBottle') ? 'bottle' : (k === 'feedWater') ? 'water' : 'breast';
           if (k === 'feedBottle' && f.amount) { feedDraft.amount = f.amount; feedDraft.unit = f.unit || feedDraft.unit; }
-          if (k === 'feedWater' && f.amount) { feedDraft.wAmount = f.amount; feedDraft.unit = f.unit || feedDraft.unit; }
+          if (k === 'feedWater' && f.amount) { feedDraft.wAmount = f.amount; feedDraft.wUnit = f.unit || feedDraft.wUnit || feedDraft.unit; }
           if (k === 'feedBreast' && f.side) { feedDraft.side = f.side; }
           if (typeof renderFeedSheet === 'function') renderFeedSheet();
         } else if (k === 'pump' && typeof pumpDraft !== 'undefined' && pumpDraft) {
