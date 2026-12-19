@@ -77,11 +77,11 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
 one, `font-size` is written as a token **292** times and as a literal **0** times. Across the other
-ten, **341** literals survive at **32** distinct values.
+ten, **338** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
 |---|---|---|
-| font-size literals outside the main stylesheet | 341 | `tools/type_scale_check.js` |
+| font-size literals outside the main stylesheet | 338 | `tools/type_scale_check.js` |
 | half-pixel literals anywhere | 29 | `tools/type_scale_check.js` |
 | off-scale sizes reachable on the Home screen at rest | 0 | this gate |
 
@@ -386,6 +386,7 @@ Build with the canonical name. If it does not fit, extend it here first.
 | Tab bar item | `.nav-btn` | |
 | Segmented control | `.seg` | `.unit-toggle` |
 | Icon, title, subtitle row | `.set-item` | 15 others, listed in the component audit |
+| A card that asks one thing of her | `.coach` | `.vx-setup`, `.home-prompt` |
 | Stat tile | `.stat-tile` in `.stat-tiles`, `.tiles-3` for a three-across row | `.since-card` |
 | Full-screen overlay frame | `.ov-screen` | |
 | Its header bar, and the close disc in it | `.ov-bar`, `.ov-x` | |
@@ -409,10 +410,11 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **174**, `.btn-primary` **151**,
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **174**, `.btn-primary` **150**,
 `.chip` **75**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
-2026; the component's own template is one of the 41; one primary is the server card's button, 16 November 2026). The app's most-used button is the one with no visual chrome, and
-it outnumbers the primary 1.15 to 1. That is not automatically wrong, but only 23 of those ghosts are
+2026; the component's own template is one of the 41; one primary is the ask card's button, which the server card
+and the install card share since 6 December 2026). The app's most-used button is the one with no visual chrome, and
+it outnumbers the primary 1.16 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
 
@@ -442,8 +444,8 @@ moves those selectors to the action name in the same commit, or the gate goes bl
 And a migration that changes nothing a parent sees is recorded in `design/COMPONENT-LOG.md` as shipped
 without a widget stage; anything new a parent would see is rendered and approved first.
 
-**Built so far (27 October 2026): the alert pill and the set-item row.** `alertPill(props)`,
-`setItem(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
+**Built so far (6 December 2026): the alert pill, the set-item row and the ask card.** `alertPill(props)`,
+`setItem(props)`, `askCard(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
 `uiTxt` (escaping), `uiTok` (colour tokens), `uiAct` (an action and its arguments) and `uiIco` (the icon
 box). Every alert pill is drawn by `alertPill`; every row the Settings and Data sheets write themselves
 by `setItem` (the two rows the teaching and guide modules add to Settings are still theirs). Copy that
@@ -452,6 +454,13 @@ with their arguments as a JSON array in `data-args`. `tools/alert_pill_check.js`
 registry and the dispatcher, and ratchets the hand-written inline handlers in `app/index.html` that
 interpolate a value (onclick, oninput, onchange, onkeydown), so that count can only fall.
 `tools/set_item_check.js` holds the row, and ratchets the hand-written `.set-item` rows the same way.
+`askCard` draws every card in `app/index.html` that asks her one thing: the first-open coach marks, the
+install card and the team's card from config. `tools/ask_card_check.js` holds it, and ratchets the cards the
+teaching and guide modules still write themselves, and the other looks the ask job has (`.vx-setup`,
+`.home-prompt`), so none can grow while the founder decides whether they converge. It runs the real call
+sites too (every coach mark, the install card, the team's card against a config), and `ask-card-taps` taps
+them in a real page. The component gates find calls with `tools/js_scan.js`, which lexes the inline scripts
+the way an engine does: a text-only heuristic once hid 479 lines behind an `accept="image/*"`.
 
 ---
 
