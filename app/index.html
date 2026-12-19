@@ -17723,7 +17723,7 @@ function visitSummary(days,opts){
     /* 07: while history is incomplete (still loading, or a full read failed and is being retried) the "not
        recorded" list and the first dates are the parts that would be wrong, so only what the logs show is printed. */
     if(_introduced.length){
-      L.push(`Allergens seen in the logs so far: ${_introduced.join(', ')}`);
+      L.push(`Allergens in your logs so far: ${_introduced.join(', ')}`);
       L.push('  Older entries may be missing.');
     }
   } else if(_introduced.length){

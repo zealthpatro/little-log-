@@ -62,7 +62,7 @@ const MUTANTS = [
     edits: [["      histRetryT = setTimeout(function () { histRetryT = null; if (histRef === eventsRef) hydrateFullHistory(true); }, wait);", "      histRetryT = 1;"],
       ["        if (histRef !== eventsRef || window.cubbyHistoryState !== 'partial') return;", "        return;"]] },
   { id: 'M4', what: 'the visit summary prints first dates while history is incomplete', sections: ['F'], file: 'index', red: ['F the copied summary gives no first date'],
-    edits: [["      L.push(`Allergens seen in the logs so far: ${_introduced.join(', ')}`);", "      L.push(_line(_introduced));"]] }
+    edits: [["      L.push(`Allergens in your logs so far: ${_introduced.join(', ')}`);", "      L.push(_line(_introduced));"]] }
 ];
 
 /* ---------- outer phase: both emulators up, then re-run ourselves inside them ---------- */
@@ -243,7 +243,7 @@ const FAULTS = `(() => {
       return out;
     });
     const incomplete = (label, r) => {
-      ok(label + ' egg is shown', r.rows.indexOf('Egg=Tried') >= 0 && /Allergens seen in the logs so far: Egg/.test(r.copied), { rows: r.rows, copied: (r.copied.match(/.*Allergen.*/g) || []) });
+      ok(label + ' egg is shown', r.rows.indexOf('Egg=Tried') >= 0 && /Allergens in your logs so far: Egg/.test(r.copied), { rows: r.rows, copied: (r.copied.match(/.*Allergen.*/g) || []) });
       ok(label + ' peanut is never listed as not recorded', !/Peanut=Not yet/.test(r.rows.join()) && !/Not recorded in Cubby[^\n]*Peanut/.test(r.copied) && !/Not recorded in Cubby[^<]*Peanut/.test(r.printed), { rows: r.rows, copied: (r.copied.match(/.*recorded.*/g) || []), printed: (r.printed.match(/.{0,30}Not recorded.{0,80}/g) || []) });
       ok(label + ' nothing at all is listed as not recorded', !/Not yet/.test(r.rows.join()) && !/Not recorded/.test(r.copied) && !/Not recorded/.test(r.printed));
       ok(label + ' the copied summary gives no first date', !/Egg \(/.test(r.copied) && !/First tried/.test(r.sheet));
