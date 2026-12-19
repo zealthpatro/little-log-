@@ -219,7 +219,7 @@ function selfTest() {
     ok('--list exits 0 and names gates, without starting the tree server', full.code === 0 && full.names.length > 50 && !/serving THIS tree/.test(full.err + full.names.join('\n')), full.code + ' ' + full.names.length + ' ' + full.err.slice(0, 300));
     const tree = require('./gates.js').TREE.filter((g) => !g.mutOnly).map((g) => g.name);
     ok('--list names every tree gate that is not mutation-only', tree.every((n) => full.names.includes(n)), tree.filter((n) => !full.names.includes(n)));
-    for (const [flags, ns] of [[[], [1, 3, 8]], [['--no-browser'], [8]], [['--browser-only'], [8]], [['--emulator-only'], [4]]]) {
+    for (const [flags, ns] of [[[], [1, 3, 8]], [['--no-browser'], [8]], [['--browser-only'], [8]], [['--emulator-only'], [6]]]) {
       const want = L(flags);
       for (const n of ns) {
         const parts = Array.from({ length: n }, (_, k) => L(flags.concat(['--shard=' + (k + 1) + '/' + n])));

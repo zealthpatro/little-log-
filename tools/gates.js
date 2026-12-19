@@ -16,7 +16,7 @@
  *   node tools/gates.js              tree gates: everything that can be judged from this checkout
  *   node tools/gates.js --live       also check production (third-party trackers, shipped claims)
  *   node tools/gates.js --emulator   also run the Firestore rules suites (needs java + firebase-tools)
- *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator-shard legs run, 4 ways)
+ *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator-shard legs run, 6 ways)
  *   node tools/gates.js --all
  *   --only=<name> filters the emulator tier too, so --emulator --only=household-guard runs one suite.
  *   --mutants          every mutation pass (nightly, and every CI job while plan item 14 is held there). Without

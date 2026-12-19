@@ -19,7 +19,7 @@ random, seeded, realistic trouble at the real app.
    tree (1/8 .. 8/8)      gates.js --shard=i/8 --mutants: the WHOLE tree tier, browser gates included, on Linux
      └► tree-complete     tools/shard.js --complete: every leg passed, every shard's results file is
                           there, and the union is exactly gates.js --list with the same flags (20 gates at least)
-   emulator (1/4 .. 4/4)  gates.js --emulator-only --shard=i/4 --mutants, one VM each (Java 21, firebase-tools,
+   emulator (1/6 .. 6/6)  gates.js --emulator-only --shard=i/6 --mutants, one VM each (Java 21, firebase-tools,
      │                    Chrome); the legs are the `emulator-shard` job
      └► emulator          the same proof for the emulator tier: the REQUIRED `emulator` check is this aggregator
    seo-guard, teach-guard
@@ -39,7 +39,7 @@ random, seeded, realistic trouble at the real app.
 |---|---|
 | `node tools/gates.js` | the tree tier: every gate that can judge this checkout (it serves THIS tree on its own port) |
 | `node tools/gates.js --emulator` | the tree tier, then every Firestore emulator suite |
-| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 4 ways; `emulator` aggregates them) |
+| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 6 ways; `emulator` aggregates them) |
 | `node tools/gates.js --live` | also production |
 | `--only=a,b` | only gates whose name contains `a` or `b`, in BOTH tiers (`--emulator --only=household-guard`) |
 | `--no-browser` | drop the tree gates that need Chrome (CI's `gates` job) |
@@ -79,10 +79,12 @@ the full suite, the train's push ran `--no-browser` again, and the push to `main
 - **The browser tier runs on CI, not yet as a required check** (test-speed plan items 4-7, 28 Nov 2026).
   The `tree` matrix runs the whole tree tier in 8 shards on Linux (`CHROME_PATH=/usr/bin/google-chrome`,
   `TZ=Asia/Dubai`, puppeteer-core@25.2.1, a `~/Downloads` so the downloads guard is on), and the emulator
-  tier runs in 4 (`emulator-shard`). Neither matrix is what protection requires: `emulator` (the shard
-  aggregator) is, and `tree-complete` is to be, because a leg that is skipped, cancelled or refused never
-  fails by itself. Each aggregator runs `always()`, reads the matrix result, demands one results file per
-  shard and compares the union with `gates.js --list` run with the legs' own flags, each gate exactly once.
+  tier runs in 6 (`emulator-shard`; 4 until Dec 2026, when PR #92's suites filled them to GitHub's 45 minutes;
+  the plan for 4, 5 and 6 is in the comment above that job in gates.yml). Neither matrix is what protection
+  requires: `emulator` (the shard aggregator) is, and `tree-complete` is to be, because a leg that is skipped,
+  cancelled or refused never fails by itself. Each aggregator runs `always()`, reads the matrix result, demands
+  one results file per shard and compares the union with `gates.js --list` run with the legs' own flags, each
+  gate exactly once.
   `ci-tier` holds the workflow to all of that; `shard` stages each way the split or the proof can go wrong.
   `ci-tier` also pins each gates.js job's tier exactly (`TIER` in `tools/ci_tier_check.js`: `--only=type` on
   the legs and their check together, or `--no-browser` for `--emulator-only` on both, agreed with itself and
@@ -472,6 +474,7 @@ restores the holding screen, and update `FLAKE` in the test.
 | ci-tier (splits) | 28 Nov 2026: the workflow before the split is red (no `tree`, `tree-complete`, `emulator-shard`, `emulator-complete`). `--self-test` stages tree-complete without `always()`, `--of=7` of 8, shard 8 left out of the matrix, fail-fast on, other list flags than the legs, `--legs` dropped, no `--record-times`, emulator-complete `--of=3` and renamed |
 | ci-tier (tier, swallowing) | 28 Nov 2026: the 15 new staged cases were each red on the checker before `TIER` and `judgeWork` (20 passed, 15 failed), among them `--only=type` on the tree legs and tree-complete together, `--no-browser` for `--emulator-only` on both emulator jobs, `--changed=HEAD^1` on the tree pair, `gates` and `emulator` without `--mutants`, `continue-on-error` on the tree-complete step, on the tree-complete, emulator-complete and gates jobs and on a leg's step, `\|\| true` after and `true;` before shard.js, a step `if:`, a step `shell:` and a workflow `defaults:`. With them: 35 of 35. `--dir=` the workflows of 45c121ec: red on all six jobs running `--changed=HEAD^1` |
 | ci-tier (emulator is the aggregator) | 28 Nov 2026: the checker before this change, run on the workflow without the serial job, was red three times (no `emulator-complete` job, `emulator` running gates.js with null). `--self-test` stages the aggregator given a `name:`, back under its old id `emulator-complete`, removed with its shards left running, without `always()`, `--of=3` of 4, a serial gates.js run in its place, `continue-on-error` on its job and its step, a `shell:` on its step, and the emulator pair without `--mutants`: each red (50 of 50). Each rule then removed from a copy of the checker turned its cases red: the name check, `always()`, `--of`, the aggregator's tier pin, the missing-job check with `emulator` out of `REQUIRED_ON_PR`, and `continue-on-error` |
+| ci-tier (6 emulator shards) | 19 Dec 2026: the self-test with its emulator plants moved to 6 shards (`--of=5` of 6, the serial run in the aggregator's place, the pair without `--mutants`, and new: shard 6 left out of the emulator matrix), run on the 4-shard workflow, was red, "plant does not apply: --of=6" (17 passed, 1 failed). On the 6-shard workflow 51 of 51. The new case is red on both rules it can meet: "emulator-shard does not run --shard=${{ matrix.shard }}/5" and "emulator checks --of=6, but emulator-shard has 5 shards" |
 | shard (floor) | 28 Nov 2026: on `complete()` with no floor, a list of 0 gates with four empty results files, a list of 5, and a 1-gate run at the default floor each came back COMPLETE (3 red); with `MIN_EXPECTED` = 20 all three are refused |
 | downloads-guard (CI) | 28 Nov 2026: on the runner before the CI refusal, `CI=true` with `HOME` at a folder with no `Downloads` started the tree server and exited 0 (1 red); now exit 2, "REFUSED: on CI with no ...Downloads", no tree server. Companions: CI with a Downloads folder watches it, off CI it says there is nothing to watch, `CI=false` is not CI |
 | ci-tier | `--dir=<4e50b5e6's .github/workflows>`: red on gates, emulator, the seo guard step and teach-guard running on the push to main. `--self-test` stages each one back, a required check that stops running on a PR, an unreadable `if`, the IndexNow ping gone and `live` on a PR |
