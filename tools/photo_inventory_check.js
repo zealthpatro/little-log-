@@ -42,6 +42,8 @@ const MUTANTS = {
   'babies-cleared-first': { from: 'function executeScopedDelete(scope){\n', to: 'function executeScopedDelete(scope){\n  if(scope.babies&&scope.photos){ state.babies=[]; state.events=[]; state.milestones=[]; }\n', red: ['5a'] },
   'no-history-wait': { from: '  if((scope.photos||scope.babies) && historyPending()) return false;\n', to: '', red: ['5b'] },
   'babies-orphan-bytes': { from: "    theirs.forEach(id=>{ try{ if(!photoInUse(id)) PhotoStore.del(id); }catch(e){} });\n", to: '', red: ['5d'] },
+  'runs-inside-history-moment': { from: "function finishAgreedSoon(){ setTimeout(finishAgreedConsents,0); }", to: 'function finishAgreedSoon(){ finishAgreedConsents(); }', red: ['7a'] },
+  'export-done-regardless': { from: "  if(exportData()===false) return; // no file was made (older entries still loading): it stays ready to download\n", to: '  exportData();\n', red: ['7c'] },
   'runs-on-any-guardian': { from: "      if(!amOwner()){ if(!c.waitOwner){ c.waitOwner=true; c.agreedAt=now(); } toast(ownerRunsLine()); return; }\n", to: '', red: ['6a', '6c'] }
 };
 const MUT = process.env.PHOTO_INV_MUT || '';
@@ -315,7 +317,8 @@ const PREG = 'ph-preg-scan', MISSING = 'ph-no-bytes';
   {
     await load(); await bytesIn();
     /* A two-guardian family seen from the non-owner's phone: the owner asked, she agrees last. */
-    const r = await page.evaluate(() => {
+    const r = await page.evaluate(async () => {
+      const tick = () => new Promise((res) => setTimeout(res, 60));
       const me = myUid();
       const LL0 = window.LL;
       window.LL = Object.assign({}, LL0 || {}, { members: { [me]: 'partner', 'u-owner': 'owner' }, memberInfo: Object.assign({}, (LL0 && LL0.memberInfo) || {}, { 'u-owner': { name: 'Sam' } }) });
@@ -332,15 +335,15 @@ const PREG = 'ph-preg-scan', MISSING = 'ph-no-bytes';
         out.sheet = (document.getElementById('sheet') || {}).innerText || '';
         closeSheet();
         // Cubby comes back to the front on her phone: still not hers to run.
-        document.dispatchEvent(new Event('visibilitychange'));
+        document.dispatchEvent(new Event('visibilitychange')); await tick();
         out.again = { status: c.status, dels: dels.length };
         // The owner leaves the family before it runs: it stays agreed and visible.
         window.LL.members = { [me]: 'partner' };
-        document.dispatchEvent(new Event('visibilitychange'));
+        document.dispatchEvent(new Event('visibilitychange')); await tick();
         out.ownerGone = { status: c.status, dels: dels.length, kept: state.consents.length };
         // Now this phone is an owner's (the owner opens Cubby): it runs.
         window.LL.members = { [me]: 'owner', 'u-owner': 'owner' };
-        document.dispatchEvent(new Event('visibilitychange'));
+        document.dispatchEvent(new Event('visibilitychange')); await tick();
         out.owner = { status: c.status, gallery: state.photos.length, dels: dels.length };
       } finally { PhotoStore.del = del0; window.LL = LL0; state.guardians = []; }
       return out;
@@ -350,7 +353,45 @@ const PREG = 'ph-preg-scan', MISSING = 'ph-no-bytes';
     ok('6b the agreement shows as pending, with the same words', /Agreed\. This finishes the next time Sam opens Cubby\./.test(r.sheet), r.sheet.slice(0, 200));
     ok('6c coming back to the front does not run it on her phone', r.again && r.again.status === 'pending' && r.again.dels === 0, r.again);
     ok('6d with no owner left it stays pending and visible, never run, never dropped', r.ownerGone && r.ownerGone.status === 'pending' && r.ownerGone.dels === 0 && r.ownerGone.kept === 1, r.ownerGone);
+    ok('6a the non-owner\'s phone never says it was deleted', r.mine && !/Deleted/i.test(r.mine.toast), r.mine && r.mine.toast);
     ok('6e an owner\'s phone runs it', r.owner && r.owner.status === 'done' && r.owner.gallery === 0 && r.owner.dels > 0, r.owner);
+  }
+
+  console.log('\n7. when an agreed deletion runs, and an export that made no file');
+  {
+    await load(); await bytesIn();
+    const seedC = () => page.evaluate(() => {
+      const me = myUid();
+      state.consents = [{ id: 'c7', type: 'delete', scope: { babies: true }, label: 'Babies', requestedBy: me, at: Date.now(), approvals: [me], status: 'pending', waitHistory: true }];
+    });
+    // 7a: older entries land. Edits left for old entries are put back in that same moment; the deletion waits a tick.
+    await seedC();
+    const a = await page.evaluate(async () => {
+      window.cubbyHistoryPending = false;
+      window.dispatchEvent(new CustomEvent('cubby-history', { detail: { state: 'complete' } }));
+      const during = state.consents[0].status;
+      await new Promise((res) => setTimeout(res, 80));
+      return { during, after: state.consents[0].status };
+    });
+    ok('7a it does not run inside the moment older entries land (their put-back edits come right after)', a.during === 'pending', a);
+    ok('7a and runs just after', a.after === 'done', a);
+    // 7b: no event at all (a missed one, or a boot): it still runs on its own.
+    await load(); await bytesIn(); await seedC();
+    await page.evaluate(() => { window.cubbyHistoryPending = false; });
+    await sleep(5000);
+    const b = await page.evaluate(() => state.consents[0].status);
+    ok('7b with no event at all it still runs within a few seconds', b === 'done', b);
+    // 7c: an approved export downloaded while older entries are loading makes no file and stays ready.
+    await load(); await bytesIn();
+    const c = await page.evaluate(() => {
+      const me = myUid();
+      state.consents = [{ id: 'c8', type: 'export', label: 'A copy', requestedBy: me, at: Date.now(), approvals: [me], status: 'ready' }];
+      window.cubbyHistoryPending = true;
+      const save0 = saveFile; let saved = 0; saveFile = function () { saved++; };
+      try { downloadExport('c8'); } finally { saveFile = save0; window.cubbyHistoryPending = false; }
+      return { status: state.consents[0].status, saved };
+    });
+    ok('7c an export that made no file is not marked done', c.saved === 0 && c.status === 'ready', c);
   }
 
   ok('no page errors throughout', errs.length === 0, errs);

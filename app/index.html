@@ -10778,7 +10778,8 @@ function cancelConsent(id){
 }
 function downloadExport(id){
   const c=(state.consents||[]).find(x=>x.id===id); if(!c||c.status!=='ready'||c.requestedBy!==myUid()) return;
-  exportData(); c.status='done'; c.doneAt=now(); persist(); render();
+  if(exportData()===false) return; // no file was made (older entries still loading): it stays ready to download
+  c.status='done'; c.doneAt=now(); persist(); render();
 }
 function executeScopedDelete(scope){
   /* 09: a deletion run while older entries are still being read would miss their photos and still say done. It
@@ -10824,9 +10825,14 @@ function finishAgreedConsents(){
   (state.consents||[]).forEach(c=>{ if(c.status==='pending'&&c.type==='delete'&&(c.waitHistory||c.waitOwner)){ maybeCompleteConsent(c); if(c.status==='done') ran=true; } });
   if(ran){ persist(); render(); }
 }
-// An owner's phone runs what was agreed when its history is complete (each boot, via 07) and when Cubby comes back to the front.
-window.addEventListener('cubby-history',e=>{ if(e&&e.detail&&e.detail.state==='complete') finishAgreedConsents(); });
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') finishAgreedConsents(); });
+/* An owner's phone runs what was agreed once its history is complete, and not inside that moment: edits a quick
+   close left for older entries are put back right after it, and a deletion run first would have them back. So the
+   next tick. Three ways in, so a missed one cannot strand it: older entries landing (07), Cubby coming back to the
+   front, and a light check every few seconds while one waits (which also covers boot). */
+function finishAgreedSoon(){ setTimeout(finishAgreedConsents,0); }
+window.addEventListener('cubby-history',e=>{ if(e&&e.detail&&e.detail.state==='complete') finishAgreedSoon(); });
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') finishAgreedSoon(); });
+setInterval(()=>{ try{ if((state.consents||[]).some(c=>c.status==='pending'&&c.type==='delete'&&(c.waitHistory||c.waitOwner))) finishAgreedConsents(); }catch(e){} },4000);
 function openConsentReview(id){
   const c=(state.consents||[]).find(x=>x.id===id); if(!c) return;
   const gs=householdGuardians();
