@@ -160,6 +160,10 @@ const REQUIRED_ON_PR = { 'gates.yml': ['gates', 'emulator', 'tree', 'tree-comple
 /* [matrix job, aggregator job] in gates.yml. The aggregator's job id is the check it reports: `emulator` is a
    context branch protection requires, so that aggregator must keep exactly that id and no other name. */
 const SPLITS = [['tree', 'tree-complete'], ['emulator-shard', 'emulator']];
+/* A leg's least time (19 Dec 2026, PR #104, the CEO's call): the emulator legs get 60 minutes, so a suite added
+   later cannot tip one past GitHub's limit into a cancel that names nothing; #100's per-gate limit names any hang
+   well before then. Lowering it is a decision, made here, not a line drifting in gates.yml. */
+const LEG_MINUTES = { 'emulator-shard': 60 };
 /* A run line's words, with ${{ x }} kept as one word. */
 const words = (run) => String(run || '').replace(/\$\{\{[^}]*\}\}/g, (m) => m.replace(/\s+/g, '')).split(/\s+/).filter(Boolean);
 const legFlags = (ws) => ws.slice(ws.indexOf('tools/gates.js') + 1).filter((w) => !/^--(shard|record-times)=/.test(w)).sort();
@@ -219,6 +223,7 @@ function judgeSplits(wf) {
     const N = shards.length;
     if (!N || shards.some((x, k) => x !== k + 1)) out.push(mj + "'s matrix.shard is " + JSON.stringify(shards) + ', not 1..N: a shard that is not listed never runs');
     if (st['fail-fast'] !== false) out.push(mj + ' fails fast: one red leg cancels the others before they record what they held');
+    if (LEG_MINUTES[mj] && !(typeof m['timeout-minutes'] === 'number' && m['timeout-minutes'] >= LEG_MINUTES[mj])) out.push(mj + ' has timeout-minutes ' + JSON.stringify(m['timeout-minutes']) + ', under its ' + LEG_MINUTES[mj] + ' (tools/ci_tier_check.js LEG_MINUTES): a leg that runs long is cancelled, and a cancel names no gate');
     const legRun = (m.steps || []).map((x) => x && x.run).find((r) => /tools\/gates\.js/.test(String(r || '')));
     const lw = words(legRun);
     if (!legRun) out.push(mj + ' has no gates.js step');
@@ -367,6 +372,8 @@ function selfTest() {
       ['tree-complete not reading the legs\' result', [' --legs=${{ needs.tree.result }}', ''], /does not pass --legs/],
       ['the legs recording nothing', [' --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-8.json', ''], /tree records no results/],
       ['emulator checking 5 shards of 6', ['--of=6', '--of=5'], /^emulator checks --of=5, but emulator-shard has 6 shards/],
+      ['the emulator legs back at 45 minutes', ["    if: github.event_name == 'pull_request'\n    timeout-minutes: 60\n    strategy:", "    if: github.event_name == 'pull_request'\n    timeout-minutes: 45\n    strategy:"], /^emulator-shard has timeout-minutes 45, under its 60/],
+      ['the emulator legs with no timeout (GitHub\'s default is 360, and the line is gone)', ["    if: github.event_name == 'pull_request'\n    timeout-minutes: 60\n    strategy:", "    if: github.event_name == 'pull_request'\n    strategy:"], /^emulator-shard has timeout-minutes undefined, under its 60/],
       ['shard 6 left out of the emulator matrix', ['shard: [1, 2, 3, 4, 5, 6]\n', 'shard: [1, 2, 3, 4, 5]\n'], /^emulator-shard does not run --shard=\$\{\{ matrix\.shard \}\}\/5|^emulator checks --of=6, but emulator-shard has 5 shards/],
       ['emulator given a name: (it would report "emulator complete", and protection would wait for emulator forever)', ['  emulator:\n    runs-on: ubuntu-latest\n', '  emulator:\n    name: emulator complete\n    runs-on: ubuntu-latest\n'], /^emulator is named "emulator complete"/],
       ['emulator without always() (a failed shard skips it, and skipped passes)', ["if: always() && github.event_name == 'pull_request'\n    needs: emulator-shard\n", "if: github.event_name == 'pull_request'\n    needs: emulator-shard\n"], /^emulator has no always\(\)/],

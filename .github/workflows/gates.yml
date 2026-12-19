@@ -191,7 +191,8 @@ jobs:
   # plan 34.0, 11 under, IF each lands with its CI time in tools/gate-times.json (at Mac times or untimed, 6 plan
   # 38-42 min). One suite run out to the time limit PR #100 gives it (4x its time, 180-1200 s, never under 1.5x; chaos at
   # 1200 s for its 302) adds up to 15 min: at 6 shards that is 41.0 min with #92's suites and 49.0 with the coming
-  # ones, so before those land this job needs timeout-minutes: 60 (11 min to spare) or 8 shards (4.3 at 45).
+  # ones. So this job gets 60 minutes (11 to spare there): a suite added later cannot tip a leg into a silent cancel,
+  # and #100's per-gate limit names any hang well before then (CEO, 19 Dec 2026).
   # (tools/gate-times.json on main took four times from the Mac's serial run of 16 Nov 2026: usage-tracker-emu
   # 645 s, chaos 327 s, usage-d1 195 s, invite-family 185 s.) The Firestore jar is fetched up front:
   # usage-tracker-emu starts it from firebase-tools' cache, which `rules` used to fill first, and a shard need
@@ -200,7 +201,7 @@ jobs:
     name: emulator (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
