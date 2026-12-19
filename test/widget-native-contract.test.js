@@ -38,7 +38,9 @@ const exists = (p) => fs.existsSync(p);
 
 /* ---- the binary's rules: from Swift when present, else pinned ---- */
 const PINNED = { ownerLen: 19, ownerPrefix: 'o1.', hexLo: [48, 57], hexUp: [97, 102], versions: [1], required: ['v', 'state', 'shortcuts'], args: ['v', 'json', 'owner'], ownerStates: ['ok', 'quiet'],
-  small: ['v:Int', 'state:String', 'at:Double', 'activeBabyId:String?', 'babies:[Baby]', 'id:String', 'name:String', 'last:Last', 'feed:Double?'] };
+  small: ['v:Int', 'state:String', 'at:Double', 'activeBabyId:String?', 'babies:[Baby]', 'shortcuts:[String]?', 'buttons:[String]?', 'lockScreen:LockScreen?', 'hide:Bool?',
+    'id:String', 'name:String', 'last:Last', 'healthOpen:Bool?', 'age:Age?', 'by:By?', 'nap:Nap?', 'feed:Double?', 'sleep:Double?', 'nappy:Double?', 'unit:String', 'n:Int',
+    'feed:String?', 'sleep:String?', 'nappy:String?', 'start:Double'] };
 const swiftPaths = {
   store: path.join(NATIVE, 'native-ios/Shared/WidgetStore.swift'),
   head: path.join(NATIVE, 'native-ios/Shared/SnapshotHead.swift'),
@@ -110,11 +112,21 @@ function smallFaults(json) {
   want(num(o.at), 'at is not a number');
   want(o.activeBabyId === null || str(o.activeBabyId), 'activeBabyId is not a string or null');
   want(Array.isArray(o.babies), 'babies is not an array');
+  const obj = (x) => !!x && typeof x === 'object', opt = (x, f) => x === undefined || x === null || f(x);
+  const strs = (x) => Array.isArray(x) && x.every(str);
+  want(strs(o.shortcuts), 'shortcuts is not written as a list of strings');
+  want(strs(o.buttons), 'buttons is not written as a list of strings');
+  want(obj(o.lockScreen) && typeof o.lockScreen.hide === 'boolean', 'lockScreen.hide is not written as a boolean');
   (o.babies || []).forEach((b, i) => {
     want(str(b.id) && !!b.id, 'babies[' + i + '].id is not a string');
     want(str(b.name) && !!b.name, 'babies[' + i + '].name is not a string');
     want(!!b.last && typeof b.last === 'object', 'babies[' + i + '].last is not an object');
     want(!!b.last && 'feed' in b.last && (b.last.feed === null || num(b.last.feed)), 'babies[' + i + '].last.feed is not written as a number or null');
+    ['sleep', 'nappy'].forEach((k) => want(!!b.last && opt(b.last[k], num), 'babies[' + i + '].last.' + k + ' is not a number or null'));
+    want(opt(b.healthOpen, (x) => typeof x === 'boolean'), 'babies[' + i + '].healthOpen is not a boolean');
+    want(opt(b.age, (x) => obj(x) && str(x.unit) && Number.isInteger(x.n)), 'babies[' + i + '].age is not { unit, n }');
+    want(opt(b.by, (x) => obj(x) && ['feed', 'sleep', 'nappy'].every((k) => opt(x[k], str))), 'babies[' + i + '].by is not labels by kind');
+    want(opt(b.nap, (x) => obj(x) && num(x.start)), 'babies[' + i + '].nap is not { start }');
   });
   return bad;
 }
