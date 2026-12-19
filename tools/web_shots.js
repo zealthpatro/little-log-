@@ -24,6 +24,7 @@ const { spawn } = require('child_process');
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
 const W = require('./web_shot_scenes.js');
 const dl = require('./gate_downloads');      // a scene that saves a file must not reach ~/Downloads
+const { closeServer } = require('./close_server');   // every server here closes through the one helper
 
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -39,7 +40,7 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const freePort = () => new Promise((res, rej) => {
   const s = net.createServer();
   s.on('error', rej);
-  s.listen(0, () => { const p = s.address().port; s.close(() => res(p)); });
+  s.listen(0, () => { const p = s.address().port; closeServer(s).then(() => res(p)); });
 });
 const get = (url) => new Promise((res, rej) => http.get(url, (r) => {
   const chunks = [];
