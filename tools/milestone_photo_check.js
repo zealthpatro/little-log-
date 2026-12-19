@@ -154,7 +154,7 @@ const seed = () => ({ babies: [{ id: 'b1', name: 'Wren', birth: Date.now() - 200
     await page.evaluate(() => { state.activeBabyId = 'b2'; });
     await settle(); await sleep(800);
     const m = await ms();
-    ok('nothing is stored on either child', m.length === 0, m);
+    ok('6 the moment is kept on the child it was started for, with its photo, not dropped', m.length === 1 && m[0].babyId === 'b1' && m[0].bytes, m);
     await unstage();
   }
 
