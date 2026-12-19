@@ -11,7 +11,7 @@ name: Gates
 # 28 Nov 2026). tools/ci_tier_check.js (the ci-tier gate) holds this file, seo.yml and teach.yml to that.
 #
 # THE SPLIT (test-speed plan items 4-7, 28 Nov 2026). The whole tree tier, browser gates included, runs here
-# as 8 shards side by side (`tree`, gates.js --shard=i/8, about 13 min each by tools/gate-times.json), and the
+# as 8 shards side by side (`tree`, gates.js --shard=i/8, about 17 min each by tools/gate-times.json), and the
 # emulator tier as 4 (`emulator-shard`). `tree-complete` and `emulator` aggregate them: each passes only if every
 # leg passed, every shard left its results file, and the union of what the shards ran is exactly
 # `gates.js --list` with the same flags, each gate once (tools/shard.js --complete). A gate that falls out of
@@ -47,17 +47,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The Chrome-free gates, one after another. 60 minutes, not the shards' 45: by tools/gate-times.json (CI's times,
+  # plus the Mac's for gate-limit, close-server and node-parity) it plans 36.4 min (the slowest of ten PR runs on
+  # 15 Dec 2026 took 34.5), and one gate run out to its limit (tools/gates.js: brand-py to 1200 s for its 325.5) with
+  # 60 s of setup makes 52.2, so one hang fits with 7.8 min to spare. Unset, GitHub's 6 hours applied to a job stuck
+  # outside any gate.
   gates:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
+    timeout-minutes: 60
     steps:
       # Depth 2: the PR's merge commit and main under it (what --changed=HEAD^1 will read once item 14 is on).
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # Every setup-node step in these workflows names node-version '26': .nvmrc's major, and the Mac's (Homebrew
+      # node 26). CI ran '22' until Dec 2026, and on 22 server.close() waits for the idle socket Chrome leaves open: a
+      # tree shard hung its whole 45 minutes on PR #90 while every gate passed on the Mac. node-parity
+      # (tools/node_parity_check.js) fails any step that names another major than .nvmrc, names none, or reads a file
+      # instead of naming it. .nvmrc also sets the PRODUCTION build: Cloudflare Workers Builds (merge to main = deploy)
+      # reads a root .nvmrc instead of its preinstalled Node 24.22.1. So bumping it changes CI, the Mac's gate and the
+      # deploy build at once; the PR's "Workers Builds: cubby" check is the proof the build still works on the new major.
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       # 3.12, not '3.x': the pinned Pillow and numpy (tools/requirements-brand.txt) ship wheels for it, so CI
       # gets the same compiled image code as the Mac instead of the newest release.
       - uses: actions/setup-python@v5
@@ -105,7 +118,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -123,7 +136,9 @@ jobs:
       # Without these steps all four failed at the door on PR #16's first run (ENOENT, Cannot find module), never
       # on what they test. Installed with npm ci from test/package-lock.json, the Mac's own tree committed (721
       # packages, each the version installed there), and cached by that lockfile: a cache miss installs exactly
-      # those versions, never a newer one in range. The emulator is Java, and its jar is cached beside it.
+      # those versions, never a newer one in range. The key also hashes .nvmrc: re2 builds a native addon for the
+      # Node that installed it, so a tree from another major must not be restored. The emulator is Java, and its jar
+      # is cached beside it.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -133,7 +148,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: test/node_modules
-          key: test-deps-${{ runner.os }}-node22-${{ hashFiles('test/package-lock.json') }}
+          key: test-deps-${{ runner.os }}-node-${{ hashFiles('.nvmrc') }}-${{ hashFiles('test/package-lock.json') }}
       - name: Install firebase-tools, the rules-testing SDK and puppeteer-core (test/package-lock.json)
         if: steps.test-deps.outputs.cache-hit != 'true'
         run: npm ci --prefix test --no-audit --no-fund
@@ -167,7 +182,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: actions/download-artifact@v4
         with:
           pattern: tree-shard-*
@@ -181,11 +196,13 @@ jobs:
   # --emulator-only gives each suite its own free ports (never the 8080 default) and uses test/node_modules' own
   # firebase-tools. The self-hosting suites drive the app in Chrome, named in CHROME_PATH.
   #
-  # In 4 shards, on 4 machines (one VM each, never suites side by side on one). Measured serially it is about
-  # 38 min (the founder's Mac, 16 Nov 2026, slowest runs of the day: usage-tracker-emu 645 s, chaos 327 s, usage-d1
-  # 195 s, invite-family 185 s, blob-sync 139 s; tools/gate-times.json takes those four from here); split by tools/gate-times.json each shard is about 10-11 min, the floor being usage-tracker-emu
-  # alone. The Firestore jar is fetched up front: usage-tracker-emu starts it from firebase-tools' cache, which
-  # `rules` used to fill first, and a shard need not hold `rules`.
+  # In 4 shards, on 4 machines (one VM each, never suites side by side on one). By tools/gate-times.json, which holds
+  # CI's longest time in ten PR runs of 15 Dec 2026, the tier is about 79 min serially and each shard about 20 (the
+  # slowest suites next-account-cache-mut 878 s, usage-tracker-emu 750 s, mhealth-read-first-emu 396 s, access-lost-emu
+  # and chaos 313 s). Until then 20 of the 45 suites had no time there and counted 60 s each, so one shard ran 34.7 min
+  # (emulator 4/4 on PR #92). A suite's time limit is 4x its time, 180-1200 s (tools/gates.js); one run out to it ends
+  # the worst shard at about 36 min. The Firestore jar is fetched up front: usage-tracker-emu starts it from firebase-tools'
+  # cache, which `rules` used to fill first, and a shard need not hold `rules`.
   emulator-shard:
     name: emulator (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
@@ -206,7 +223,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -249,7 +266,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: actions/download-artifact@v4
         with:
           pattern: emulator-shard-*
@@ -276,7 +293,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       # tools/node_modules is gitignored, so a fresh runner has no puppeteer-core and this job
       # failed on MODULE_NOT_FOUND every run, never once reaching the assertion it exists to make.
       # A blocking job that cannot pass is worse than no job: it trains everyone to ignore red.
