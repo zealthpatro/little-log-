@@ -3620,6 +3620,13 @@ function runDeepLink(dl){ try{
     // Kicks, contractions and symptoms are her own records too: the same both-owners check as their Quick tiles.
     if((dl.go==='kicks'||dl.go==='contractions'||dl.go==='symptom') && !quickOwnerOnlyOk()) return;
     if(hasPreg && PREG_GO[dl.go]){ var f1=_fn(PREG_GO[dl.go]); if(f1){ f1(); return; } }
+    /* Spotlight's two base-layer shortcuts, shown to every parent whatever her stage (T96). A note is a baby-day
+       feature (it lives on the baby's Home day surface and nowhere in pregnancy), so it composes where a baby
+       exists, during a loss holding beside a living child included, and anywhere else lands on Home, silently.
+       Health is the baby's below; with no baby it is HER OWN record, only for the person it belongs to. Nobody
+       else gets a toast either: even a toast would say that a record exists. */
+    if(dl.go==='note'){ var nc=_fn('openNoteCompose'); if(hasBaby && nc){ nc(); return; } dlHome(); return; }
+    if(dl.go==='health' && !hasBaby){ dlHealthOwn(); return; }
     /* The month card, as Home's "See it" opens it: the baby first (memCandPhoto reads the active baby), no Pro gate,
        the month a number. A month day is one baby's: a baby this family does not have, 'both' or none, or no month, or
        one outside 1..600: nothing changes and Home stays (never the active baby's card with another baby's month). */
@@ -3648,7 +3655,7 @@ function dlTargetClass(g){
   if(g==='feed') return 'feed';
   if(g==='sleep'||g==='sleepfix') return 'sleep';
   if(g==='diaper') return 'nappy';
-  if(g==='pump'||g==='activity'||g==='measure'||g==='milestone'||g==='voice') return 'other';
+  if(g==='pump'||g==='activity'||g==='measure'||g==='milestone'||g==='voice'||g==='note') return 'other';
   if(g==='monthcard') return 'moment';
   return 'none';
 }
@@ -3685,6 +3692,21 @@ function dlHealth(baby){
     return;
   }
   openWidgetWhoFor('health');
+}
+/* Home for a link that has nowhere to take her. A pregnancy-only household has no `view`: its shell follows pregView,
+   which may still be on Care (her records), so it is put back on Week. Everyone else's Home is go('home'). */
+function dlHome(){
+  if(state.pregnancy && !(state.babies&&state.babies.length)){ var gw=_fn('pregGo'); if(gw){ gw('week'); return; } }
+  go('home');
+}
+/* ?go=health with no baby in the house: the person carrying the pregnancy goes to Care, her own record (renderPregLog,
+   then the care team). Only her: quickOwnerOnlyOk asks BOTH owners (her health doc, which is what pregIsOwner reads,
+   and her journey doc, pregJourneyIsOwner) as the kicks, contractions and symptom tiles do, and a no from either, or any state with no live pregnancy to show (nothing yet,
+   trying, a baby already born with none at home), is Home. Nothing is toasted and nothing of hers is drawn. */
+function dlHealthOwn(){
+  var p=state.pregnancy;
+  if(p && p.stage!=='planning' && !p.bornBabyId && quickOwnerOnlyOk()){ var gc=_fn('pregGo'); if(gc){ gc('care'); return; } }
+  dlHome();
 }
 /* "Who is this for?" (app.whoFor), one button per baby; each runs the same link again for that baby alone. The title and
    the babies only: a widget path never shows dose or medicine wording (addition D; its old subline key is gone from
@@ -22075,6 +22097,38 @@ window.addEventListener('load',function(){ setTimeout(function(){ try{ purgeRece
 if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){
   window.addEventListener('beforeinstallprompt',function(e){ e.preventDefault(); window._bip=e; }); // Android/Chrome: stash for an in-app install button
   window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
+  /* A new build reaches an app that stays open. The worker serves the app from its cache, so without this a phone
+     runs the old code until a second cold start (14 Dec 2026: empty widgets for a fix already live). Each return to
+     the front asks for an update; once a new worker has taken over, the page reloads, only when nothing is lost:
+     signed in and booted (never mid-sign-in), nothing unsent, no field in use or half typed, nothing over the page. */
+  var _swHad=!!navigator.serviceWorker.controller, _swStale=false, _swReloading=false;
+  function swPageIdle(){
+    var L=window.LL||{};
+    if(!(L.auth && L.auth.currentUser && L.hhBooted) || (L.unsaved && L.unsaved())) return false;
+    var a=document.activeElement;
+    if(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
+    if(document.querySelector('.sheet.show')) return false;
+    /* A scrim, an overlay or the splash sits over the middle of the screen; the page itself is #scroll. */
+    var mid=document.elementFromPoint(window.innerWidth/2, window.innerHeight/2);
+    if(!mid || !mid.closest('#scroll')) return false;
+    if(document.querySelector('#scroll input[type=file]')) return false;   // a picker may be open: its picture arrives after the return
+    var typed=document.querySelectorAll('#scroll textarea, #scroll input[type=text], #scroll input[type=number], #scroll input[type=email], #scroll input[type=tel], #scroll input:not([type])');
+    for(var i=0;i<typed.length;i++) if(typed[i].value!==typed[i].defaultValue) return false;
+    return true;
+  }
+  function swReloadIfIdle(){
+    if(!_swStale || _swReloading || document.visibilityState!=='visible' || !swPageIdle()) return;
+    _swReloading=true; location.reload();
+  }
+  navigator.serviceWorker.addEventListener('controllerchange',function(){
+    if(!_swHad){ _swHad=true; return; }   // the first worker on this phone: this page is already current
+    _swStale=true; swReloadIfIdle();
+  });
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState!=='visible') return;
+    swReloadIfIdle();
+    navigator.serviceWorker.getRegistration().then(function(r){ if(r) return r.update(); }).catch(function(){});
+  });
 }
 /* ONE way to get a file out of Cubby (build once, reuse — every keepsake save, photo, video,
    data export and .ics goes through here).

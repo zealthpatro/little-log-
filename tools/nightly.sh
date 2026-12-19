@@ -135,6 +135,13 @@ echo "Cubby nightly $DAY on $HEAD_SHA ($REPO), seed $SEED, reports in $OUT_DIR"
 #    its own free ports.
 step gates 10800 "$RUN/gates.log" node tools/gates.js $GATE_ARGS
 
+# 1b. blob-sync's Firestore-assertion step lines only report an absence, so each must still go red when one is
+#     staged (tools/fs_assert_stages_check.js: signout, console, wipe, reload; four emulator runs). Exit 1 means a
+#     line has gone deaf and the night is red. Skipped on the dry run, which stays short.
+if [ "$DRY" = 0 ]; then
+  step fs-assert-stages 3600 "$RUN/fs-assert-stages.log" node tools/fs_assert_stages_check.js
+fi
+
 # 2. The one test excused from gates.js (tools/test_wiring_check.js ALLOW): tools/noteshome_test.js is red
 #    for a product reason. Watched here every night; the report says when it passes, so it can be wired.
 set -- $(ports 1)
