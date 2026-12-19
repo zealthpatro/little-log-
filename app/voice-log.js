@@ -15,7 +15,7 @@
 
   /* ---------- pure parser (unit-testable, no DOM) ---------- */
   // Returns an intent {kind,label,fields} or null (→ offer as a free note).
-  function parseVoice(raw, nowMs) {
+  function parseVoice(raw, nowMs, homeUnit) {
     var t = ' ' + String(raw || '').toLowerCase().replace(/[^\w\s.]/g, ' ').replace(/\s+/g, ' ') + ' ';
     if (!t.trim()) return null;
 
@@ -34,7 +34,8 @@
       }
       return ms;
     }
-    var unit = has('oz', 'ounce', 'ounces') ? 'oz' : 'ml';
+    // A unit said aloud wins; an amount said bare is in the household's unit ("bottle 4" in an oz home is 4 oz).
+    var unit = has('oz', 'ounce', 'ounces') ? 'oz' : has('ml', 'mls', 'millilitre', 'millilitres', 'milliliter', 'milliliters') ? 'ml' : (homeUnit === 'oz' ? 'oz' : 'ml');
     var side = has('left') ? 'left' : has('right') ? 'right' : (has('both side', 'both breast') ? 'both' : null);
 
     // 1) PUMP — distinct verbs, check before feed so "pumped 60ml" isn't a bottle.
@@ -187,7 +188,7 @@
   function toPreview() {
     var text = (vs.text || '').trim();
     if (!text) { renderVoiceSheet(); return; }
-    var intent = parseVoice(text, (typeof now === 'function' ? now() : Date.now()));
+    var intent = parseVoice(text, (typeof now === 'function' ? now() : Date.now()), hasState() && state.settings ? state.settings.unit : 'ml');
     vs.intent = intent;
     vs.mode = intent ? 'preview' : 'note';
     renderVoiceSheet();

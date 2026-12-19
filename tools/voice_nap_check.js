@@ -8,6 +8,7 @@
  *   1  a nap timer is running; "she is awake" ends it: the timer is gone, one sleep is logged, nothing says no timer
  *   2  no nap timer; "she is awake" says so and logs nothing
  *   3  a spoken bottle in oz is logged in oz and leaves the household's unit as it was
+ *   4  a bottle said with no unit is in the household's unit: oz in an oz home, ml in an ml home
  *
  *   PORT=8123 node tools/serve.js &
  *   node tools/voice_nap_check.js http://localhost:8123
@@ -85,6 +86,21 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { 
     const r = await say('bottle 4 oz');
     ok('is logged in oz', r.bottles.length === 1 && r.bottles[0].amount === 4 && r.bottles[0].unit === 'oz', r.bottles);
     ok('and the household\'s unit stays as it was', r.unit === 'ml', r.unit);
+  }
+
+  console.log('\n4. a bottle said with no unit');
+  {
+    await family(false);
+    await page.evaluate(() => { state.settings.unit = 'oz'; persist(); });
+    const oz = await say('bottle 5');
+    ok('in an oz home it is logged in oz', oz.bottles.length === 1 && oz.bottles[0].amount === 5 && oz.bottles[0].unit === 'oz', oz);
+    await family(false);
+    const ml = await say('bottle 120');
+    ok('in an ml home it is logged in ml', ml.bottles.length === 1 && ml.bottles[0].amount === 120 && ml.bottles[0].unit === 'ml', ml.bottles);
+    await family(false);
+    await page.evaluate(() => { state.settings.unit = 'oz'; persist(); });
+    const said = await say('bottle 90 ml');
+    ok('a unit said aloud wins over the household\'s', said.bottles.length === 1 && said.bottles[0].unit === 'ml', said.bottles);
   }
 
   ok('no page errors throughout', errs.length === 0, errs);
