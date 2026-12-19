@@ -40,7 +40,8 @@ on:
     branches: [main]
   pull_request:
 
-# A new push to a PR cancels that PR's older run (17 jobs a run, about 20 the Free plan runs at once). A push to
+# A new push to a PR cancels that PR's older run (17 jobs a run, 19 with seo-guard and teach-guard on a PR,
+# about 20 the Free plan runs at once). A push to
 # main is its own group (its sha), so a deploy's live check is never cancelled by the next merge.
 concurrency:
   group: gates-${{ github.event.pull_request.number || github.sha }}
@@ -187,7 +188,8 @@ jobs:
   # (run 50236588422). By tools/shard.js on #92's CI times (48 suites, 151 min serially) a shard plans 38.7 min in 4,
   # 31.2 in 5 and 26.1 in 6, with 60 s of setup. With the suites coming next (the Paddle passes, the rules ceiling,
   # the deletion watchdog's member recheck: 59 suites, about 198 min) 5 plan 40.6 min, 4.4 under the limit, and 6
-  # plan 34.0, 11 under. One suite run out to the time limit PR #100 gives it (4x its time, 180-1200 s; chaos at
+  # plan 34.0, 11 under, IF each lands with its CI time in tools/gate-times.json (at Mac times or untimed, 6 plan
+  # 38-42 min). One suite run out to the time limit PR #100 gives it (4x its time, 180-1200 s, never under 1.5x; chaos at
   # 1200 s for its 302) adds up to 15 min: at 6 shards that is 41.0 min with #92's suites and 49.0 with the coming
   # ones, so before those land this job needs timeout-minutes: 60 (11 min to spare) or 8 shards (4.3 at 45).
   # (tools/gate-times.json on main took four times from the Mac's serial run of 16 Nov 2026: usage-tracker-emu
