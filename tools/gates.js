@@ -260,6 +260,11 @@ const TREE = [
      from the app's real safe areas (a Face ID iPad was 20 pt off), the lines restart after the fail card.
      Seen red on 91eda505. */
   { name: 'splash-unit',    cmd: ['node', 'test/splash-unit.test.js'] },
+  /* The native launch screen as the system is handed it: no launch image over 1024 px (a 2732 px one drew
+     every cold start BLACK until 2026-12-17), every image and colour the storyboard names exists, also in the
+     compiled Assets.car, cream in dark mode too, and the bear's size and place are the web splash's. Goes red
+     on purpose five or six ways each run (the plants). Seen red on 75551407, the 49.1 build. */
+  { name: 'launch-screen',  cmd: ['node', 'tools/launch_screen_check.js'] },
   /* A boot script lost or broken (store-firebase.js, firebase-init.js) gives a calm card and "Try again",
      never a blank screen with nothing to tap. Seen red on gh/main 747bfdfe (body '' for 12 s). */
   { name: 'boot-lost-script', cmd: ['node', 'test/boot-lost-script.test.js', 'url'] },
