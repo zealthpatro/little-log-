@@ -10,7 +10,7 @@
   "worth-noting": "a classic machine-written hedge",
   "stock-evtk": "a stock promise no page keeps",
   "negation-run": "\"not just X, it is Y\": a rhetorical tic",
-  "placeholder": "unfinished text on a live page (privacy and terms still carry the legal entity placeholders)",
+  "placeholder": "unfinished text on a live page (privacy and terms still carry the address and jurisdiction placeholders)",
   "social-proof": "a crowd claim with no source; Cubby counts its households and does not round them up",
   "calm-per-page": "founder rule (2026-06-23): one earned \"calm\" per page, meta not counted; marketing pages and cubby articles only (the index and hubs are clinical blurbs)",
   "transition-all": "transition:all animates layout by accident; name the properties",
@@ -20,7 +20,8 @@
  },
  "history": [
   "2026-11-26: first measurement by --write-baseline",
-  "2026-11-26: 4 ceilings lowered by --write-baseline"
+  "2026-11-26: 4 ceilings lowered by --write-baseline",
+  "2026-12-18: privacy's and terms' legal entity placeholder became RAS Inc.: their placeholder and em dash ceilings lowered by hand (only theirs, so no other file's ceiling moves under a branch that has not merged main)"
  ],
  "ceilings": {
   "emdash-body": {
@@ -91,8 +92,7 @@
    "articles/when-babies-walk/index.html": 4,
    "articles/you/index.html": 56,
    "editorial/index.html": 7,
-   "privacy/index.html": 17,
-   "terms/index.html": 7
+   "terms/index.html": 4
   },
   "emdash-meta": {
    "articles/eighteen-month-sleep-regression/index.html": 2,
@@ -287,8 +287,8 @@
    "articles/sleep-associations-and-props/index.html": 1
   },
   "placeholder": {
-   "privacy/index.html": 2,
-   "terms/index.html": 2
+   "privacy/index.html": 1,
+   "terms/index.html": 1
   },
   "social-proof": {
    "articles/alcohol-caffeine-pregnancy/index.html": 1

@@ -65,7 +65,9 @@
        nothing is painted first and no timer ever reveals it. Never an inline style: the /faq/ search box
        resets style.display as you type, which brought every Pro answer back.
      - /pricing/ becomes a neutral note; /terms/ keeps its legal text but not the paid-plan prices;
-       /privacy/ is left whole. The app treats html.in-app like the iPhone app (proHidden, landing.js).
+       /privacy/ is left whole but for its payment lines. Any line naming Paddle or a merchant of record
+       (any case) is hidden on every page. The app treats html.in-app like the iPhone app (proHidden,
+       landing.js).
    Checked by tools/inapp_pro_check.js, which also loads each page WITHOUT the mark and expects Pro. */
 (function () {
   var d = document.documentElement, mark = false, kept = false, named = false;
@@ -92,7 +94,8 @@
     var pricing = /^\/pricing(\/|$)/.test(path), terms = /^\/terms(\/|$)/.test(path);
     var whole = /^\/privacy(\/|$)/.test(path);
     var PRO = /\bPro\b|Register for Pro|\$\s?90?(?![\d,.])/;
-    var PAID = /\$\s?\d|free trial|Merchant of Record|Price changes/;
+    var PAID = /\$\s?\d|free trial|Price changes/;
+    var PAYS = /\bPaddle\b|merchant of record/i;
     var BLOCK = 'details,li,tr,p,h1,h2,h3,h4,h5,h6,dt,dd,figure,blockquote';
     var hide = function (el) { try { el.setAttribute('data-inapp-off', ''); } catch (e) {} };
     var toPricing = function (a) {
@@ -100,14 +103,18 @@
     };
     var text = function (t) {
       var p = t.parentElement, v = t.nodeValue || '';
-      if (!p || whole || p.closest('script,style,noscript,template')) return;
-      if (terms) {
-        if (/Cubby Pro \(subscriptions/.test(v)) t.nodeValue = v.replace(/Cubby Pro \(subscriptions[^)]*\)/, 'Paid plans');
-        else if (/Lemon Squeezy for payments,\s*/.test(v)) t.nodeValue = v.replace(/Lemon Squeezy for payments,\s*/, '');
-        if (PAID.test(v)) hide(p.closest('li,p') || p);
+      if (!p || p.closest('script,style,noscript,template')) return;
+      if (whole) {
+        if (PAYS.test(v)) hide(p.closest('li,p,tr') || p);
         return;
       }
-      if (!PRO.test(v)) return;
+      if (terms) {
+        if (/Cubby Pro \(subscriptions/.test(v)) v = t.nodeValue = v.replace(/Cubby Pro \(subscriptions[^)]*\)/, 'Paid plans');
+        else if (/Paddle for payments,\s*/.test(v)) v = t.nodeValue = v.replace(/Paddle for payments,\s*/, '');
+        if (PAID.test(v) || PAYS.test(v)) hide(p.closest('li,p') || p);
+        return;
+      }
+      if (!PRO.test(v) && !PAYS.test(v)) return;
       var sm = p.closest('summary'), b = (sm && sm.closest('details')) || p.closest(BLOCK) || p;
       hide(b);
       if (b.tagName === 'DT' && b.nextElementSibling && b.nextElementSibling.tagName === 'DD') hide(b.nextElementSibling);
