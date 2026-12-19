@@ -2191,7 +2191,7 @@
         if (!sameAccount(user) || !hhRef || hhRef.id !== hid || r === 'elsewhere') return;
         if (r === 'no') { later(); return; }
         var it = oneThing(o.counts) ? 'it' : 'these';
-        var say = { added: 'Added to your Cubby.', some: 'We added some of these. The rest is still here on this phone.',
+        var say = { added: 'Added to your Cubby.', some: 'We added some of these. The rest are still safe on this phone.',
           kept: 'We couldn’t add ' + it + '. Your Cubby is just as it was.', later: 'We’ll check on ' + it + ' next time you open Cubby.' }[r];
         try { if (say) window.toast && window.toast(say); } catch (e) {}
       });
