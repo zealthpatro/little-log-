@@ -30,7 +30,7 @@ function lift(src, name) {
   }
   return null;
 }
-const parts = ['subscribeEvents', 'hydrateFullHistory'].map((n) => [n, lift(STORE, n)]);
+const parts = ['historyState', 'historyIncomplete', 'subscribeEvents', 'hydrateFullHistory'].map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);
 ok('app/store-firebase.js has the functions this judges', !missing.length, missing);
 if (missing.length) { console.log('\nHISTORY-AFTER-FAILSAFE: FAIL'); process.exit(1); }
@@ -40,10 +40,18 @@ const ev = (id, daysAgo) => ({ id, type: 'feed', time: NOW - daysAgo * DAY, baby
 const RECENT = [ev('r1', 3), ev('r2', 40)], OLD = [ev('o1', 200), ev('o2', 290)];
 const docs = (list) => list.map((e) => ({ id: e.id, data: () => Object.assign({}, e) }));
 
-function phone() {
+function phone(answers) {
   const gets = [];
+  /* answers (07): what each full read gets, in turn: 'fail' (the read is refused), 'cache' (only the phone's cache
+     answered, with what the recent window left there), or 'server' (the default: everything, from the server). */
+  answers = answers || [];
   const eventsRef = {
-    get() { gets.push(Date.now()); return Promise.resolve({ forEach(fn) { docs(RECENT.concat(OLD)).forEach(fn); } }); },
+    get() {
+      const a = answers[gets.length] || 'server'; gets.push(Date.now());
+      if (a === 'fail') return Promise.reject(Object.assign(new Error('staged: unavailable'), { code: 'unavailable' }));
+      if (a === 'cache') return Promise.resolve({ metadata: { fromCache: true }, forEach(fn) { docs(RECENT).forEach(fn); } });
+      return Promise.resolve({ metadata: { fromCache: false }, forEach(fn) { docs(RECENT.concat(OLD)).forEach(fn); } });
+    },
     where() { return query; }
   };
   const listeners = [];
@@ -52,6 +60,7 @@ function phone() {
     window: { cubbyHistoryPending: true }, console,
     state: { events: [] }, knownEvents: {}, serverAuthor: {}, applyingRemote: false,
     gotApp: true, gotEvents: false, booted: false, hydratedHistory: false, hid: 'H1', hhRef: { id: 'H1' },
+    histRetryT: null, retryHistoryNow: null, histTry: 0, setTimeout, clearTimeout, CustomEvent: function () {},
     replayEv: null, replayLater: null, unsub: [], eventsRef, renders: 0, boots: 0,
     ing: () => ({ event: (d, id) => Object.assign({}, d, { id }) }), ingestId: (x) => x,
     stripMeta: (x) => x, noteServerAuthor() {}, letGoOfHeldHere() {}, scheduledPush() {}, outboxBack() {},
@@ -93,6 +102,21 @@ function phone() {
     ok('and the flag clears', P.ctx.window.cubbyHistoryPending === false);
     P.fire(RECENT); await settle();
     ok('the next snapshot re-renders and reads nothing more', P.ctx.renders >= 1 && P.gets.length === 1, { renders: P.ctx.renders, gets: P.gets.length });
+  }
+  /* 07: a full read that fails, or that only the phone's cache answers, does not certify all of history. "Still
+     catching up" stays (the surfaces that would otherwise say "never" keep waiting), the read is tried again, and
+     only the server's answer ends it, with no entry brought in twice. */
+  for (const first of ['fail', 'cache']) {
+    console.log('\n3' + (first === 'fail' ? 'a' : 'b') + '. the full read ' + (first === 'fail' ? 'fails' : 'is answered only by the cache') + ', then the server answers a retry');
+    const P = phone([first, 'server']);
+    P.ctx.setTimeout = (fn) => { P.retry = fn; return 1; };   // the retry runs when this test says
+    P.fire(RECENT); await settle();
+    ok('history is still incomplete', P.ctx.window.cubbyHistoryPending === true && P.ctx.window.cubbyHistoryState === 'partial', { pending: P.ctx.window.cubbyHistoryPending, st: P.ctx.window.cubbyHistoryState });
+    ok('and a retry is waiting', typeof P.retry === 'function' && P.gets.length === 1, P.gets.length);
+    if (P.retry) P.retry(); await settle();
+    ok('the retry reads again, and the server\'s answer completes it', P.gets.length === 2 && P.ctx.window.cubbyHistoryPending === false && P.ctx.window.cubbyHistoryState === 'complete', { gets: P.gets.length, pending: P.ctx.window.cubbyHistoryPending });
+    const ids = P.ctx.state.events.map((e) => e.id);
+    ok('every entry is in memory once', ids.length === 4 && new Set(ids).size === 4, ids);
   }
   console.log('\n' + pass + ' passed, ' + fail + ' failed\nHISTORY-AFTER-FAILSAFE: ' + (fail ? 'FAIL' : 'PASS'));
   process.exit(fail ? 1 : 0);

@@ -7307,6 +7307,15 @@ function firstTasteDate(t,alwaysYear){
    a peanut given at seven months is exactly the entry that is still missing. So while history is
    incomplete neither surface claims anything was never tried. */
 function historyPending(){ return !!window.cubbyHistoryPending; }
+/* 07: when the rest of history lands (or a retry finally brings it), a sheet built while it was incomplete is built
+   again, so the food sheet and the visit summary (and what Copy takes from it) never keep the partial answer. */
+window.addEventListener('cubby-history', function(ev){
+  if(!(ev&&ev.detail&&ev.detail.state==='complete')) return;
+  try{
+    if(document.querySelector('#firstTastes')) openFoodPrefs();
+    else if(document.querySelector('#sheet .visit-sum')) openVisitSummary();
+  }catch(e){}
+});
 /* And a message that never resolves while she is looking at it is barely better than the wrong
    answer, because the sheet is built once and nothing rebuilds it. So while she has it open, the
    panel redraws itself the moment the rest of history lands. Stops the instant she closes the
@@ -8796,7 +8805,17 @@ function firstTastesPanel(b){
   const line=(txt)=>`<div id="firstTastes"><div class="ft-empty csub" style="margin:-2px 0 0">${txt}</div></div>`;
   /* Nine rows of "not yet" while the download is still catching up is a wrong answer to the one
      question this panel exists for, and it does not correct itself while she is looking at it. */
-  if(historyPending()){ ftWaitForHistory(); return wrap(line('Still catching up on older entries.')); }
+  /* While history is incomplete only what IS in the logs is shown, with no first dates (an earlier one may be
+     missing) and no "not yet" (07). */
+  if(historyPending()){
+    ftWaitForHistory();
+    const seen=ALLERGENS.filter(a=>first[a.toLowerCase()]!=null);
+    if(!seen.length) return wrap(line('Still catching up on older entries.'));
+    return wrap(`<div class="csub" style="margin:-2px 0 4px">Older entries may be missing.</div>
+    <div id="firstTastes">${seen.map(a=>`<div class="ft-row" style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)">
+      <span class="ft-name" style="font-weight:700">${a}</span>
+      <span class="ft-when" style="color:var(--ink-soft);font-weight:600;font-size:14px;text-align:right">Tried</span></div>`).join('')}</div>`);
+  }
   /* Nothing logged is not nine things outstanding. A wall of "not yet" directly under the line about
      following your pediatrician's guidance reads as a scorecard she is losing, so before anything is
      recorded there are no rows at all, just what the panel will hold. */
@@ -17700,10 +17719,13 @@ function visitSummary(days,opts){
   const _firstTried=allergenFirstTried();
   const _introduced=ALLERGENS.filter(a=>_firstTried[a.toLowerCase()]!=null);
   const _line=(list)=>`Allergens introduced (all time): ${list.length?list.map(a=>`${a} (${firstTasteDate(_firstTried[a.toLowerCase()],true)})`).join(', '):'none recorded yet'}`;
-  if(historyPending() && babyEvents().some(e=>e.type==='feed'&&e.method==='solids')){
-    // The "not recorded" list is the half that would be wrong, so it is the half that waits.
-    L.push(_line(_introduced));
-    L.push('  Still loading older entries, so this list may be incomplete.');
+  if(historyPending()){
+    /* 07: while history is incomplete (still loading, or a full read failed and is being retried) the "not
+       recorded" list and the first dates are the parts that would be wrong, so only what the logs show is printed. */
+    if(_introduced.length){
+      L.push(`Allergens seen in the logs so far: ${_introduced.join(', ')}`);
+      L.push('  Older entries may be missing.');
+    }
   } else if(_introduced.length){
     L.push(_line(_introduced));
     /* A food the family has declared an allergy to is not an outstanding item, and it is already

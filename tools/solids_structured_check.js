@@ -383,12 +383,21 @@ const solidEv = (id, over) => Object.assign({ id: id, type: 'feed', method: 'sol
     await load(seed({ events: [solidEv('s1', { notes: 'Yogurt', foods: [{ n: 'Yogurt', a: 'dairy' }], time: now - 3 * DAY })] }));
     await page.evaluate(() => { window.cubbyHistoryPending = true; });
     const p = await panel();
-    ok('the panel prints no rows while it cannot answer', p.present && p.rows.length === 0, p);
-    ok('it says so in one line', p.empty === 'Still catching up on older entries.', p.empty);
+    // 07: what the logs DO show stays on the sheet; "Not yet" and first dates (an earlier one may be missing) wait.
+    ok('the panel prints only what the logs hold, with no first date and no "Not yet"', p.present && p.rows.length === 1 && p.rows[0].name === 'Dairy' && p.rows[0].when === 'Tried', p.rows);
+    ok('and says older entries may be missing', await page.evaluate(() => /Older entries may be missing\./.test((document.getElementById('sheet') || {}).textContent || '')));
     const r = await page.evaluate(() => visitSummary(7));
     ok('and the clinical page does not print a not-recorded list it cannot stand behind',
       !/Not recorded in Cubby/.test(r), r.split('\n').filter((l) => /Allergens|recorded/.test(l)));
-    ok('it says the list may be incomplete instead', /Still loading older entries/.test(r), r.split('\n').filter((l) => /Allergens|loading/.test(l)));
+    ok('it prints what the logs show, undated, and says older entries may be missing', /Allergens seen in the logs so far: Dairy\n  Older entries may be missing\./.test(r) && !/Dairy \(/.test(r), r.split('\n').filter((l) => /Allergens|missing/.test(l)));
+    // Nothing in the logs yet: one line, no rows.
+    await load(seed({ events: [] }));
+    await page.evaluate(() => { window.cubbyHistoryPending = true; });
+    const p0 = await panel();
+    ok('with nothing in the logs yet, no rows and one line', p0.present && p0.rows.length === 0 && p0.empty === 'Still catching up on older entries.', p0);
+    await load(seed({ events: [solidEv('s1', { notes: 'Yogurt', foods: [{ n: 'Yogurt', a: 'dairy' }], time: now - 3 * DAY })] }));
+    await page.evaluate(() => { window.cubbyHistoryPending = true; });
+    await panel();
 
     // And it corrects itself under her, without her closing and reopening the sheet.
     await page.evaluate(() => { window.cubbyHistoryPending = false; });

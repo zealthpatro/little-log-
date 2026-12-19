@@ -28,7 +28,7 @@ function lift(src, name) {
   }
   return null;
 }
-const NAMES = ['stableStringify', 'evCanon', 'replayOutboxEvents', 'subscribeEvents', 'hydrateFullHistory', 'buildOutbox'];
+const NAMES = ['stableStringify', 'evCanon', 'replayOutboxEvents', 'historyState', 'historyIncomplete', 'subscribeEvents', 'hydrateFullHistory', 'buildOutbox'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);
 ok('app/store-firebase.js has the functions this judges', !missing.length, missing);
@@ -50,6 +50,7 @@ function phone(outbox, opts) {
     window: { cubbyHistoryPending: true }, console: { warn() {}, log() {} }, JSON,
     state: { events: [] }, knownEvents: {}, serverAuthor: {}, applyingRemote: false,
     gotApp: true, gotEvents: false, booted: false, boots: 0, hydratedHistory: false, hid: 'H1', hhRef: { id: 'H1' },
+    histRetryT: null, retryHistoryNow: null, histTry: 0, setTimeout, clearTimeout, CustomEvent: function () {},
     replayEv: outbox, replayHold: null, replayLater: null, unsub: [], eventsRef, pushes: 0, dropped: false,
     unackedEv: {}, blobBase: null, pushTimer: null, pushWhenHydrated: false, blobOut: 0, Date,
     ing: () => ({ event: (d, id) => Object.assign({}, d, { id }) }), ingestId: (x) => x,
