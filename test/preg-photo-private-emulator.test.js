@@ -133,7 +133,7 @@ async function adminPut(p, fields) {
   return r.ok;
 }
 async function adminAddMember(hid, uid, role) {
-  const r = await fetch(FS_DOCS + 'households/' + hid + '?updateMask.fieldPaths=members.' + uid, { method: 'PATCH', headers: ADMIN,
+  const r = await fetch(FS_DOCS + 'households/' + hid + '?updateMask.fieldPaths=' + encodeURIComponent('members.`' + uid + '`'), { method: 'PATCH', headers: ADMIN,
     body: JSON.stringify({ fields: { members: { mapValue: { fields: { [uid]: { stringValue: role } } } } } }) });
   return r.ok;
 }
@@ -294,7 +294,12 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       sheetUp: !!document.querySelector('#sheet button[onclick="saveMoment()"]'),
       toast: ((document.getElementById('toast') || {}).textContent || '').trim()
     }));
-    const serverMoments = async (m) => ((await adminGet(m.jPath)) || {}).moments || [];
+    /* The journey doc holds her pregnancy under `data` (syncPregJourney); read back as the server holds it. */
+    const serverMoments = async (m) => {
+      const d = ((await adminGet(m.jPath)) || {}).data;
+      const o = typeof d === 'string' ? JSON.parse(d) : (d || {});
+      return o.moments || [];
+    };
     const quietToast = (P) => P.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = ''; });
 
     if (want('N') || want('B')) {
@@ -307,6 +312,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       ok('N the moment is linked to its photo', v.moments.length === 1 && !!pid, v);
       ok('N her private copy is on the server', !!(await until(async () => ((await adminGet(ann.privPath + '/' + pid)) || {}).data === PNG, 10000)));
       ok('N and the screen says it is saved', /Moment saved/.test(v.toast), v.toast);
+      ok('N the server\'s journey holds the moment, linked to that photo', !!(await until(async () => { const m = await serverMoments(ann); return m.length === 1 && m[0].photoId === pid; }, 10000)));
       await sleep(1500);
       ok('N nothing of hers ever reached the circle\'s photos', !everInCircle(ann.hid, pid) && (await adminIds('households/' + ann.hid + '/photos')).length === 0);
       const cg = await makeAccount('cara');
@@ -408,6 +414,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
         bytes: Object.keys(PhotoStore.map || {}).filter((k) => PhotoStore.map[k] && PhotoStore.map[k].indexOf('iVBOR') >= 0).length
       }));
       ok('S nothing of Eve\'s reached Fay\'s screen', !left.preg && left.bytes === 0, left);
+      ok('(her journey is still on the server, so the next row reads something)', !!(await adminGet(eve.jPath)));
       const em = await serverMoments(eve);
       const evePriv = await adminIds(eve.privPath);
       ok('S the late answer links nothing into her journey', em.every((m) => evePriv.indexOf(m.photoId) >= 0) && em.length === 0, { em, evePriv });
