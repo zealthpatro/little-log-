@@ -12,7 +12,7 @@ name: Gates
 #
 # THE SPLIT (test-speed plan items 4-7, 28 Nov 2026). The whole tree tier, browser gates included, runs here
 # as 8 shards side by side (`tree`, gates.js --shard=i/8, about 13 min each by tools/gate-times.json), and the
-# emulator tier as 4 (`emulator-shard`). `tree-complete` and `emulator` aggregate them: each passes only if every
+# emulator tier as 6 (`emulator-shard`). `tree-complete` and `emulator` aggregate them: each passes only if every
 # leg passed, every shard left its results file, and the union of what the shards ran is exactly
 # `gates.js --list` with the same flags, each gate once (tools/shard.js --complete). A gate that falls out of
 # every shard turns them red, not green.
@@ -40,7 +40,8 @@ on:
     branches: [main]
   pull_request:
 
-# A new push to a PR cancels that PR's older run (15 jobs a run, about 20 the Free plan runs at once). A push to
+# A new push to a PR cancels that PR's older run (17 jobs a run, 19 with seo-guard and teach-guard on a PR,
+# about 20 the Free plan runs at once). A push to
 # main is its own group (its sha), so a deploy's live check is never cancelled by the next merge.
 concurrency:
   group: gates-${{ github.event.pull_request.number || github.sha }}
@@ -181,20 +182,29 @@ jobs:
   # --emulator-only gives each suite its own free ports (never the 8080 default) and uses test/node_modules' own
   # firebase-tools. The self-hosting suites drive the app in Chrome, named in CHROME_PATH.
   #
-  # In 4 shards, on 4 machines (one VM each, never suites side by side on one). Measured serially it is about
-  # 38 min (the founder's Mac, 16 Nov 2026, slowest runs of the day: usage-tracker-emu 645 s, chaos 327 s, usage-d1
-  # 195 s, invite-family 185 s, blob-sync 139 s; tools/gate-times.json takes those four from here); split by tools/gate-times.json each shard is about 10-11 min, the floor being usage-tracker-emu
-  # alone. The Firestore jar is fetched up front: usage-tracker-emu starts it from firebase-tools' cache, which
-  # `rules` used to fill first, and a shard need not hold `rules`.
+  # In 6 shards, on 6 machines (one VM each, never suites side by side on one). 4 ran out of room on PR #92 (Dec
+  # 2026): its next-account-cache passes (four of 18-22 min each on CI) put emulator 1/4 and 4/4 past GitHub's 45
+  # minutes (run 50185281613), and with the split balanced on CI's own times every leg still took 38.5-42.5 min
+  # (run 50236588422). By tools/shard.js on #92's CI times (48 suites, 151 min serially) a shard plans 38.7 min in 4,
+  # 31.2 in 5 and 26.1 in 6, with 60 s of setup. With the suites coming next (the Paddle passes, the rules ceiling,
+  # the deletion watchdog's member recheck: 59 suites, about 198 min) 5 plan 40.6 min, 4.4 under the limit, and 6
+  # plan 34.0, 11 under, IF each lands with its CI time in tools/gate-times.json (at Mac times or untimed, 6 plan
+  # 38-42 min). One suite run out to the time limit PR #100 gives it (4x its time, 180-1200 s, never under 1.5x; chaos at
+  # 1200 s for its 302) adds up to 15 min: at 6 shards that is 41.0 min with #92's suites and 49.0 with the coming
+  # ones, so before those land this job needs timeout-minutes: 60 (11 min to spare) or 8 shards (4.3 at 45).
+  # (tools/gate-times.json on main took four times from the Mac's serial run of 16 Nov 2026: usage-tracker-emu
+  # 645 s, chaos 327 s, usage-d1 195 s, invite-family 185 s.) The Firestore jar is fetched up front:
+  # usage-tracker-emu starts it from firebase-tools' cache, which `rules` used to fill first, and a shard need
+  # not hold `rules`.
   emulator-shard:
-    name: emulator (${{ matrix.shard }}/4)
+    name: emulator (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       CHROME_PATH: /usr/bin/google-chrome
     steps:
@@ -225,8 +235,8 @@ jobs:
         run: test/node_modules/.bin/firebase setup:emulators:firestore
       - name: A Downloads folder, so the downloads guard is on
         run: mkdir -p ~/Downloads
-      - name: Firestore emulator tier, one shard of 4
-        run: node tools/gates.js --emulator-only --shard=${{ matrix.shard }}/4 --mutants --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-4.json
+      - name: Firestore emulator tier, one shard of 6
+        run: node tools/gates.js --emulator-only --shard=${{ matrix.shard }}/6 --mutants --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-6.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -235,7 +245,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The required `emulator` check: the aggregator of the 4 shards, built as tree-complete is (always(), the legs'
+  # The required `emulator` check: the aggregator of the 6 shards, built as tree-complete is (always(), the legs'
   # result, the same flags). Its job id IS the context branch protection requires (`emulator`), so it carries no
   # name: of its own; a name would report another context, and protection would wait for `emulator` forever.
   # It replaced the single serial `emulator` job (28 Nov 2026), which ran every suite again on one machine.
@@ -256,7 +266,7 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/results
       - name: Every emulator shard ran and passed, and each suite ran in exactly one
-        run: node tools/shard.js --complete=${{ runner.temp }}/results --of=4 --legs=${{ needs.emulator-shard.result }} -- --emulator-only --mutants
+        run: node tools/shard.js --complete=${{ runner.temp }}/results --of=6 --legs=${{ needs.emulator-shard.result }} -- --emulator-only --mutants
 
   # Production is a separate job on purpose, and it BLOCKS.
   #

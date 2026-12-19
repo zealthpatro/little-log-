@@ -19,7 +19,7 @@
  *                  waits forever (or, worse, someone loosens protection to get it in). `live` does not run.
  *
  * THE SPLIT (items 5-7). The tree tier runs as an N-way matrix (`tree`, gates.js --shard=i/N) and the emulator
- * tier as a 4-way one (`emulator-shard`); `tree-complete` and `emulator` aggregate them. `emulator` IS the
+ * tier as a 6-way one (`emulator-shard`); `tree-complete` and `emulator` aggregate them. `emulator` IS the
  * required check of that name (28 Nov 2026): the single serial job it replaced ran every suite again in one
  * sequence, and branch protection never changed, because the context name did not. So the aggregator's job id
  * is the required context, and it may carry no other name: protection would wait for `emulator` forever.
@@ -366,11 +366,12 @@ function selfTest() {
       ['tree-complete listing with other flags than the legs', ['--of=8 --legs=${{ needs.tree.result }} -- --mutants', '--of=8 --legs=${{ needs.tree.result }} -- --no-browser --mutants'], /tree-complete lists the gates with/],
       ['tree-complete not reading the legs\' result', [' --legs=${{ needs.tree.result }}', ''], /does not pass --legs/],
       ['the legs recording nothing', [' --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-8.json', ''], /tree records no results/],
-      ['emulator checking 3 shards of 4', ['--of=4', '--of=3'], /^emulator checks --of=3, but emulator-shard has 4 shards/],
+      ['emulator checking 5 shards of 6', ['--of=6', '--of=5'], /^emulator checks --of=5, but emulator-shard has 6 shards/],
+      ['shard 6 left out of the emulator matrix', ['shard: [1, 2, 3, 4, 5, 6]\n', 'shard: [1, 2, 3, 4, 5]\n'], /^emulator-shard does not run --shard=\$\{\{ matrix\.shard \}\}\/5|^emulator checks --of=6, but emulator-shard has 5 shards/],
       ['emulator given a name: (it would report "emulator complete", and protection would wait for emulator forever)', ['  emulator:\n    runs-on: ubuntu-latest\n', '  emulator:\n    name: emulator complete\n    runs-on: ubuntu-latest\n'], /^emulator is named "emulator complete"/],
       ['emulator without always() (a failed shard skips it, and skipped passes)', ["if: always() && github.event_name == 'pull_request'\n    needs: emulator-shard\n", "if: github.event_name == 'pull_request'\n    needs: emulator-shard\n"], /^emulator has no always\(\)/],
       ['the aggregator back under its old id, emulator-complete (the required emulator context never reports)', ['  emulator:\n    runs-on: ubuntu-latest\n', '  emulator-complete:\n    runs-on: ubuntu-latest\n'], /^a PR does not run gates\.yml:emulator,/],
-      ['the emulator check a serial gates.js run again, not the shards\' aggregator', ['run: node tools/shard.js --complete=${{ runner.temp }}/results --of=4 --legs=${{ needs.emulator-shard.result }} -- --emulator-only --mutants', 'run: node tools/gates.js --emulator-only --mutants'], /^emulator does not run tools\/shard\.js --complete/],
+      ['the emulator check a serial gates.js run again, not the shards\' aggregator', ['run: node tools/shard.js --complete=${{ runner.temp }}/results --of=6 --legs=${{ needs.emulator-shard.result }} -- --emulator-only --mutants', 'run: node tools/gates.js --emulator-only --mutants'], /^emulator does not run tools\/shard\.js --complete/],
     ];
     for (const [label, [a, b], want] of SP) { const q = judge(G(a, b)); ok(label + ': red', q.some((x) => want.test(x)), q); }
     /* The aggregator gone altogether, the legs left running: nothing reports the required emulator context. */
@@ -392,7 +393,7 @@ function selfTest() {
       ['--no-browser for --emulator-only on emulator-shard and emulator (no Firestore suite would run)', [['gates.js --emulator-only --shard=', 'gates.js --no-browser --shard='], ['-- --emulator-only --mutants', '-- --no-browser --mutants']], /^emulator-shard runs gates\.js with .*--no-browser/],
       ['the tree pair on --changed=HEAD^1 (item 14 switched on before protection and the trace)', [['/8 --mutants --record', '/8 --changed=HEAD^1 --record'], ['-- --mutants\n', '-- --changed=HEAD^1\n']], /^tree runs gates\.js with .*--changed=HEAD\^1/],
       ['the required gates job without --mutants', [['gates.js --no-browser --mutants', 'gates.js --no-browser --changed=HEAD^1']], /^gates runs gates\.js with/],
-      ['the emulator pair without --mutants (the shards and the required emulator check together)', [['--emulator-only --shard=${{ matrix.shard }}/4 --mutants', '--emulator-only --shard=${{ matrix.shard }}/4'], ['-- --emulator-only --mutants', '-- --emulator-only']], /^emulator lists the gates with \["--emulator-only"\], not exactly/],
+      ['the emulator pair without --mutants (the shards and the required emulator check together)', [['--emulator-only --shard=${{ matrix.shard }}/6 --mutants', '--emulator-only --shard=${{ matrix.shard }}/6'], ['-- --emulator-only --mutants', '-- --emulator-only']], /^emulator lists the gates with \["--emulator-only"\], not exactly/],
       ['continue-on-error on the tree-complete step (green while shard.js says INCOMPLETE)', [[TREE_STEP, TREE_STEP + '        continue-on-error: true\n']], /^tree-complete's shard\.js step has continue-on-error/],
       ['continue-on-error on the tree-complete job', [['  tree-complete:\n    runs-on: ubuntu-latest\n', '  tree-complete:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n']], /^tree-complete has continue-on-error/],
       ['continue-on-error on the emulator job', [['  emulator:\n    runs-on: ubuntu-latest\n', '  emulator:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n']], /^emulator has continue-on-error/],
