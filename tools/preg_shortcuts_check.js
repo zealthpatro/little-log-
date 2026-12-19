@@ -8,10 +8,11 @@
  *
  * 1. THE LIST. CubbyWidgetSnapshot.widgetShortcuts(ctx) (app/widget-snapshot.js) feeds the native press-and-hold
  *    menu, from the ctx the app itself builds (widgetSnapshotCtx) and a binary that can draw every shortcut key.
- *    An expecting or trying household must get [] (a static Feed, Sleep, Nappy offers her "Log a feed"; a
- *    pregnancy key names her pregnancy to whoever holds the phone), and so must a parent of a living child while
- *    her new pregnancy is in view (viewingPreg, quickStage 'pregnancy'). A loss with a living child keeps that
- *    child's, the same list a baby's household gets.
+ *    An expecting or trying household with no child must get [] (a static Feed, Sleep, Nappy offers her "Log a
+ *    feed"; a pregnancy key names her pregnancy to whoever holds the phone). A parent of a living child keeps that
+ *    child's list on every screen, her new pregnancy's included: the list keys on the baby, not the view (CEO,
+ *    14 Dec 2026; before that it followed the view). A loss with a living child keeps that child's, the same list
+ *    a baby's household gets.
  * 2. THE WIPE. endPregnancy must clear the native list BEFORE its sheet closes, and a loss that
  *    arrives from another phone (lossHolding in the synced blob) must clear it on the next paint.
  * 3. THE ROUTER. A stale "Count kicks" on another phone, tapped after the loss, must not open the
@@ -68,13 +69,14 @@ const BIN = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'act
     lossWithChild: Object.assign({}, base, { babies: [ROBIN], activeBabyId: 'b1', lossHolding: { local: { at: now } } }),
     /* The sync race: her lossHolding has reached this phone, the deleted journey has not. */
     lossRace: Object.assign({}, base, { pregnancy: preg('expecting'), lossHolding: { local: { at: now } } }),
-    /* Robin and a new pregnancy: with the pregnancy in view (viewingPreg) the stage is 'pregnancy'; with Robin in view
-       it is hers (addition C's rule follows quickStage, so the list follows the view). */
+    /* Robin and a new pregnancy: the list keys on the baby, never on the screen she is on (CEO, 14 Dec 2026), so it is
+       the same with the pregnancy in view (viewingPreg) and with Robin in view. Trying again beside Robin too. */
     childAndPreg: Object.assign({}, base, { babies: [ROBIN], activeBabyId: 'b1', pregnancy: preg('expecting') }),
     childAndPregRobinView: Object.assign({}, base, { babies: [ROBIN], activeBabyId: 'b1', pregnancy: preg('expecting') }),
+    childAndTrying: Object.assign({}, base, { babies: [ROBIN], activeBabyId: 'b1', pregnancy: preg('planning') }),
   };
   /* Run after boot, before the list is read. */
-  const VIEW = { childAndPreg: 'viewingPreg = true; render();', childAndPregRobinView: 'viewingPreg = false; render();' };
+  const VIEW = { childAndPreg: 'viewingPreg = true; render();', childAndPregRobinView: 'viewingPreg = false; render();', childAndTrying: 'viewingPreg = true; render();' };
 
   /* Seeds go in BEFORE boot (a reload's teardown re-stamps anything written into the old document). */
   const arrive = async (state, qs) => {
@@ -127,11 +129,11 @@ const BIN = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'act
   /* Robin (13 months, the baby stage): Feed, Sleep, Nappy, the three with an approved long label, and no fourth
      (CEO decision 29 Nov for TestFlight 49.1: shortcutsMax 3; her chosen action waits for the UXR study). */
   const BABY = ['feed', 'sleep', 'diaper'];
-  const EXPECT = { baby: BABY, expecting: [], trying: [], loss: [], lossWithChild: BABY, lossRace: [], childAndPreg: [], childAndPregRobinView: BABY };
+  const EXPECT = { baby: BABY, expecting: [], trying: [], loss: [], lossWithChild: BABY, lossRace: [], childAndPreg: BABY, childAndPregRobinView: BABY, childAndTrying: BABY };
   /* The plants: the served app/widget-snapshot.js with one stage rule cut out, loaded beside the real one, run on the
      same real ctx. Each cut must find its text (checked below), or the plant would be the product itself. */
   const CUTS = {
-    nostage: ["if (!ctx || ctx.stage === 'pregnancy') return [];", 'if (!ctx) return [];'],
+    viewrule: ['if (!ctx) return [];', "if (!ctx || ctx.stage === 'pregnancy') return [];"],
     nobabies: ['if (!Array.isArray(babies) || !babies.length) return [];', ''],
   };
   const lists = {}, cutFound = {};
@@ -149,8 +151,9 @@ const BIN = { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper', 'pump', 'act
   const listOk = (k, got) => JSON.stringify(got) === JSON.stringify(EXPECT[k]);
   Object.keys(EXPECT).forEach((k) => ok(k + ' gets ' + JSON.stringify(EXPECT[k]), listOk(k, lists[k]), JSON.stringify(lists[k])));
   ok('no household ever gets a pregnancy key', Object.keys(EXPECT).every((k) => !(lists[k] || []).some((x) => PREG_KEYS.indexOf(x) >= 0)), JSON.stringify(lists));
-  ok('the stage rules the plants cut out are still in widgetShortcuts', cutFound.nostage === true && cutFound.nobabies === true, JSON.stringify(cutFound));
-  planted('widgetShortcuts without its pregnancy stage rule, Robin with her pregnancy in view', listOk('childAndPreg', lists['childAndPreg:nostage']));
+  ok('the rules the plants change are still where they expect them in widgetShortcuts', cutFound.viewrule === true && cutFound.nobabies === true, JSON.stringify(cutFound));
+  planted('widgetShortcuts following the view again, Robin with her pregnancy in view', listOk('childAndPreg', lists['childAndPreg:viewrule']));
+  planted('widgetShortcuts without its no-babies rule, a household that is only expecting', listOk('expecting', lists['expecting:nobabies']));
   planted('widgetShortcuts without its no-babies rule, after a loss with no child', listOk('loss', lists['loss:nobabies']));
   /* The pregnancy-key matcher must be able to find one: a list that named her kicks. */
   ok('plant caught: a list naming kicks is seen as a pregnancy key', ['kicks', 'feed'].some((x) => PREG_KEYS.indexOf(x) >= 0));

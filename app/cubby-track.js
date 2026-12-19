@@ -125,7 +125,8 @@
   function lossHeld() { try { return typeof window.myLossHolding === 'function' && !!window.myLossHolding(); } catch (e) { return false; } }
   // Set by store-firebase.js once an account deletion has really started; cleared there if it failed before
   // her usage rows were asked to go, or when she signs out after one that failed later.
-  function deleting() { return !!window.__cubbyDeleting; }
+  // Her deletion in this page, or in another tab of hers (store-firebase LL.deletingNow, T106).
+  function deleting() { return !!window.__cubbyDeleting || !!(window.LL && typeof window.LL.deletingNow === 'function' && window.LL.deletingNow()); }
   // Her family record as the SERVER holds it (PRIV-4). The app paints from this phone's own copy, which can
   // be a day old, and a loss holding set on another phone arrives only with the server's copy. So for a
   // signed-in person nothing leaves until store-firebase.js names her in window.__cubbyHouseholdSeen (or

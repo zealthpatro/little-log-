@@ -31,7 +31,7 @@ const BASE = (process.argv.slice(2).find((a) => /^https?:\/\//.test(a)) || '').r
    if that ever changes, not because they were exposed. The five that WERE exposed on 2026-09-07 were
    .githooks, .github, test and firebase.json. */
 const INTERNAL = ['.git', '.claude', '.githooks', '.github', 'tools', 'test', 'workers', 'worker.js',
-  'wrangler.toml', 'firestore.rules', 'firebase.json', '.assetsignore', '.gitignore', 'package.json',
+  'wrangler.toml', 'firestore.rules', 'firebase.json', '.assetsignore', '.gitignore', '.nvmrc', 'package.json',
   'package-lock.json', 'node_modules', 'serviceAccountKey.json', 'articles-drafts', 'ios', 'android',
   // The widgets' native source (plan 1 Task 6): Swift, Kotlin and Android strings, none of it a public page.
   'native-ios', 'native-android',

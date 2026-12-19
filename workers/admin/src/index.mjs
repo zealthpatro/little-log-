@@ -132,6 +132,7 @@ export function createHandler(deps) {
       h.owner_first_name = data.household.ownerFirstName || h.owner_first_name;
       h.deletion_pending = data.household.deletionPending ? 1 : 0;
       h.plan = data.household.plan;
+      h.billing_status = data.household.billingStatus;
     }
     const newsletter = new Map();
     for (const p of h.members) {

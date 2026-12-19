@@ -16,8 +16,10 @@
  *   versions      WSnapshot.versions         against CubbySince.SNAPSHOT_VERSIONS
  *   required keys SnapshotHead.parse         v, state, shortcuts
  *   plugin args   CubbyWidgetPlugin.setSnapshot  every call.getString / getInt has a web producer
- * On a tree without those Swift files (main, until the iOS wrapper lands) the same rules run from a PINNED copy
- * below, and the moment the Swift is there the pinned copy is compared with it too.
+ * The pinned copy below is KEPT and CHECKED, not deleted: a tree without those Swift files (main, until the iOS
+ * wrapper lands) runs from it, and a tree that has ANY of the binary's widget sources must read all of them and
+ * find them equal to it, or this goes red. So the day the wrapper merges, this reads the real tree (NATIVE_ROOT
+ * defaults to this repo) and cannot quietly fall back.
  * Each half is mutated red in tools/mut_select.js's style by hand before this was trusted (see the PR).
  */
 const fs = require('fs');
@@ -35,14 +37,23 @@ const read = (p) => fs.readFileSync(p, 'utf8');
 const exists = (p) => fs.existsSync(p);
 
 /* ---- the binary's rules: from Swift when present, else pinned ---- */
-const PINNED = { ownerLen: 19, ownerPrefix: 'o1.', hexLo: [48, 57], hexUp: [97, 102], versions: [1], required: ['v', 'state', 'shortcuts'], args: ['v', 'json', 'owner'], ownerStates: ['ok', 'quiet'] };
+const PINNED = { ownerLen: 19, ownerPrefix: 'o1.', hexLo: [48, 57], hexUp: [97, 102], versions: [1], required: ['v', 'state', 'shortcuts'], args: ['v', 'json', 'owner'], ownerStates: ['ok', 'quiet'],
+  small: ['v:Int', 'state:String', 'at:Double', 'activeBabyId:String?', 'babies:[Baby]', 'id:String', 'name:String', 'last:Last', 'feed:Double?'] };
 const swiftPaths = {
   store: path.join(NATIVE, 'native-ios/Shared/WidgetStore.swift'),
   head: path.join(NATIVE, 'native-ios/Shared/SnapshotHead.swift'),
   gen: path.join(NATIVE, 'native-ios/CubbyWidget/Generated.swift'),
   plugin: path.join(NATIVE, 'native-ios/App/CubbyWidgetPlugin.swift'),
+  model: path.join(NATIVE, 'native-ios/Shared/SmallWidget.swift'),
 };
-const haveSwift = ['store', 'head', 'gen', 'plugin'].every((k) => exists(swiftPaths[k]));
+const haveSwift = Object.values(swiftPaths).every(exists);
+/* Is the binary's widget here at all? native-ios/Shared, any of the four hand-written sources, or a NATIVE_ROOT
+   asked for by name. Then every source above must be read: a renamed or moved file must not become a quiet pass
+   on the pinned copy. */
+const nativeHere = !!process.env.NATIVE_ROOT || exists(path.join(NATIVE, 'native-ios/Shared')) ||
+  ['store', 'head', 'plugin', 'model'].some((k) => exists(swiftPaths[k]));
+if (nativeHere) ok('the binary widget sources are in this tree, so every one of them is read', haveSwift,
+  'missing: ' + Object.values(swiftPaths).filter((p) => !exists(p)).join(', '));
 let RULES = PINNED;
 if (haveSwift) {
   const store = read(swiftPaths.store), head = read(swiftPaths.head), gen = read(swiftPaths.gen), plug = read(swiftPaths.plugin);
@@ -55,13 +66,15 @@ if (haveSwift) {
   const args = [...new Set([...setFn.matchAll(/call\.get(?:String|Int|Bool|Double)\("(\w+)"\)/g)].map((m) => m[1]))];
   const wa = store.lastIndexOf('func writeApp(');
   const ownerStates = [...store.slice(wa, store.indexOf('func glass()', wa)).matchAll(/head\.state == "(\w+)"/g)].map((m) => m[1]);
+  const model = read(swiftPaths.model);
+  const small = [...model.slice(model.indexOf('struct SmallSnapshot'), model.indexOf('static func decode')).matchAll(/^\s*let (\w+): ([\w\[\]?]+)/gm)].map((m) => m[1] + ':' + m[2]);
   RULES = {
     ownerLen: lenM && +lenM[1], ownerPrefix: preM && preM[1], hexLo: ranges[0], hexUp: ranges[1],
     versions: verM ? verM[1].split(',').map((x) => +x.trim()).filter((x) => !isNaN(x)) : null,
-    required, args, ownerStates,
+    required, args, ownerStates, small,
   };
-  ok('rules read from Swift: owner length, prefix, two hex ranges, versions, required keys, plugin args, owner states',
-    RULES.ownerLen && RULES.ownerPrefix && RULES.hexLo && RULES.hexUp && RULES.versions && RULES.required.length && RULES.args.length && RULES.ownerStates.length,
+  ok('rules read from Swift: owner length, prefix, two hex ranges, versions, required keys, plugin args, owner states, SmallSnapshot fields',
+    RULES.ownerLen && RULES.ownerPrefix && RULES.hexLo && RULES.hexUp && RULES.versions && RULES.required.length && RULES.args.length && RULES.ownerStates.length && RULES.small.length,
     JSON.stringify(RULES));
   ok('the pinned copy equals the Swift (update PINNED here if the binary changes on purpose)',
     JSON.stringify(RULES) === JSON.stringify(PINNED), 'swift ' + JSON.stringify(RULES) + '\n       pinned ' + JSON.stringify(PINNED));
@@ -84,6 +97,26 @@ function nativeAccepts(arg) {
   if (!Array.isArray(o.shortcuts) || o.shortcuts.some((x) => typeof x !== 'string')) return false;
   if (RULES.ownerStates.indexOf(o.state) >= 0 && !isOwnerTag(arg.owner)) return false;
   return true;
+}
+
+/* What SmallSnapshot.decode needs of the JSON (the field list above), checked strictly: a key that is optional in
+   Swift still has to be written by the web, or the widget silently reads 'not yet'. Returns the faults. */
+function smallFaults(json) {
+  const o = JSON.parse(json), bad = [];
+  const want = (cond, what) => { if (!cond) bad.push(what); };
+  const str = (x) => typeof x === 'string', num = (x) => typeof x === 'number' && Number.isFinite(x);
+  want(Number.isInteger(o.v), 'v is not an integer');
+  want(str(o.state), 'state is not a string');
+  want(num(o.at), 'at is not a number');
+  want(o.activeBabyId === null || str(o.activeBabyId), 'activeBabyId is not a string or null');
+  want(Array.isArray(o.babies), 'babies is not an array');
+  (o.babies || []).forEach((b, i) => {
+    want(str(b.id) && !!b.id, 'babies[' + i + '].id is not a string');
+    want(str(b.name) && !!b.name, 'babies[' + i + '].name is not a string');
+    want(!!b.last && typeof b.last === 'object', 'babies[' + i + '].last is not an object');
+    want(!!b.last && 'feed' in b.last && (b.last.feed === null || num(b.last.feed)), 'babies[' + i + '].last.feed is not written as a number or null');
+  });
+  return bad;
 }
 
 /* ---- the web half, run for real ---- */
@@ -111,14 +144,22 @@ ok('app/native-bridge.js loads in a native window and defines window.cubbyWidget
 
 const S = win.CubbySince, WS = win.CubbyWidgetSnapshot;
 const NOW = Date.UTC(2026, 10, 17, 3, 14);
-const robin = { id: 'b1', name: 'Robin', born: '2026-08-17' };
+/* The shapes app/index.html writes: a baby has birth in ms (commitAddBaby); an event has time in ms, a feed a dur,
+   a sleep an end (commitEvent). A fixture with other names leaves last.feed out and proves nothing. */
+const robin = { id: 'b1', name: 'Robin', color: '#c98', birth: Date.UTC(2026, 7, 17, 9), country: 'who' };
+const feedAt = NOW - 3600000, sleepStart = NOW - 3 * 3600000, sleepEnd = NOW - 2 * 3600000, nappyAt = NOW - 1800000;
+const events = [
+  { id: 'e1', babyId: 'b1', type: 'feed', method: 'bottle', amount: 90, unit: 'ml', time: feedAt, dur: 0 },
+  { id: 'e2', babyId: 'b1', type: 'sleep', time: sleepStart, end: sleepEnd },
+  { id: 'e3', babyId: 'b1', type: 'diaper', kind: 'wet', time: nappyAt },
+];
 function ctxFor(over) {
   return Object.assign({
     now: NOW, userLoaded: true, live: true, liveAt: NOW, viewerUid: 'uid-A1b2C3', memberInfo: {}, formerMemberInfo: {}, lossHolding: false,
     lockHide: false, stage: 'baby',
     quickActions: [{ k: 'feed', widget: { places: ['shortcut'] } }, { k: 'sleep', widget: { places: ['shortcut'] } }, { k: 'diaper', widget: { places: ['shortcut'] } }],
     binary: { snapshot: RULES.versions.slice(), shortcuts: ['feed', 'sleep', 'diaper'], inPlace: [] }, naps: {},
-    state: { babies: [robin], activeBabyId: 'b1', events: [{ id: 'e1', type: 'feed', babyId: 'b1', ts: NOW - 3600000 }], illnesses: [] },
+    state: { babies: [robin], activeBabyId: 'b1', events, illnesses: [] },
   }, over || {});
 }
 
@@ -136,6 +177,14 @@ function ctxFor(over) {
     const arg = sent[0] || {};
     ok(name + ': the exact payload is ACCEPTED by the binary rules (version, shape, owner tag)', nativeAccepts(arg), JSON.stringify(arg).slice(0, 300));
     ok(name + ': the payload carries an owner tag that is not the raw uid', isOwnerTag(arg.owner) && String(arg.owner).indexOf(c.viewerUid) < 0, String(arg.owner));
+    const faults = arg.json ? smallFaults(arg.json) : ['no json'];
+    ok(name + ': the JSON has every field SmallSnapshot reads, with the right types', !faults.length, faults.join('; '));
+    if (want === 'ok') {
+      const o = JSON.parse(arg.json || '{}'), b = (o.babies || [])[0] || {};
+      ok(name + ': the menu keys are feed, sleep, diaper', JSON.stringify(o.shortcuts) === '["feed","sleep","diaper"]', JSON.stringify(o.shortcuts));
+      ok(name + ': the baby has an age, so the fixture uses the real baby shape', !!b.age && b.age.unit === 'month', JSON.stringify(b.age));
+      ok(name + ': last feed, sleep and nappy are the real times', !!b.last && b.last.feed === feedAt && b.last.sleep === sleepEnd && b.last.nappy === nappyAt, JSON.stringify(b.last));
+    }
     const keys = Object.keys(arg).sort().join(',');
     ok(name + ': every key sent is one the plugin reads, and every key it reads is sent',
       keys === RULES.args.slice().sort().join(','), 'sent {' + keys + '} plugin reads {' + RULES.args.slice().sort().join(',') + '}');

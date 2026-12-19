@@ -44,7 +44,7 @@ const AUTH = 'auth.onAuthStateChanged(async function (user) {';
 const EXITS = [
   { name: 'LL.signOut', file: SF, head: 'window.LL.signOut = async function', reason: 'signout' },
   { name: 'the auth-null answer', file: SF, head: AUTH, line: /^\s*if \(!user\) \{/, reason: 'signout' },
-  { name: 'an account signed in over another', file: SF, head: AUTH, line: /^\s*if \(\(syncUid && syncUid !== user\.uid\) \|\| \(typeof window\.widgetFamilyNotOf === 'function' && window\.widgetFamilyNotOf\(user\.uid\)\)\)/, reason: 'switch' },
+  { name: 'an account signed in over another', file: SF, head: AUTH, line: /^\s*if \(switched \|\| \(typeof window\.widgetFamilyNotOf === 'function' && window\.widgetFamilyNotOf\(user\.uid\)\)\)/, reason: 'switch' },   // switched: another account over this one, family attached or not (T101)
   { name: 'leaveFamily', file: SF, head: 'function leaveFamily(', reason: 'signout' },
   { name: 'showAccessLost', file: SF, head: 'function showAccessLost(', reason: 'accessLost' },
   { name: 'readUserDoc', file: SF, head: 'async function readUserDoc(', reason: 'switch' },   // one reload, so the plain wipe-before rule covers it
@@ -78,8 +78,10 @@ const LISTED = [
     why: 'the billing portal is the same round trip as checkout: the same account and family when she comes back' },
   { file: IDX, head: 'function fail(', loads: 1, teardowns: 0,
     why: 'the splash\'s Try again: the boot never finished, so no household booted and nothing was ever exported' },
-  { file: SF, head: 'function teardown(', loads: 0, teardowns: 0, calls: ['leaveFamily()'],
-    why: 'teardown empties memory through leaveFamily, an exit; every caller of teardown is an exit or listed here' },
+  { file: IDX, head: 'function swReloadIfIdle(', loads: 1, teardowns: 0,
+    why: 'a new build is waiting and the page is idle, signed in and booted with nothing unsent: it opens again on the same account and family, whose first export replaces the glass' },
+  { file: SF, head: 'function teardown(', loads: 0, teardowns: 1, calls: ['leaveFamily()'],
+    why: 'teardown empties memory through leaveFamily, an exit; every caller of teardown is an exit or listed here. Its one dropFamilyFromMemory is for an account signed in with no family attached (T101): no family of hers was ever booted onto the glass' },
 ];
 
 /* ---- a small JS scanner: blank comments (strings, templates and regex literals are kept), and find the end of a
