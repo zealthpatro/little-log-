@@ -348,6 +348,11 @@ const TREE = [
      three setItem rows and one closed fold, no emoji, a short sub; the privacy line on the baby and feed sheets;
      the greeting by first name; "Bo is all set up". Seen red on main 0ad138a3 (38 failed). */
   { name: 'onboarding-calm', cmd: ['node', 'test/onboarding-calm.test.js', 'url'] },
+  /* Font-harness findings (17 Dec 2026): at 320px the first-run chooser's top (the "Cubby" wordmark) sat above
+     scrollTop 0, and the running-timer banner pushed Stop past its edge; and a cold load fetched the same
+     variable-font bytes once per weight. Seen red on main 94a92a31 (v506): 28 failed. --self-test stages each
+     failure on the fixed tree (the old centring, a too-wide Stop, two weights on two identical files). */
+  { name: 'narrow-fonts',   cmd: ['node', 'test/narrow-and-fonts.test.js', 'url', '--self-test'] },
   /* A link invite is signed with the sender's first name, the way the email invite is (inviterName), not the
      bear label. Static; --self-test stages the old nameForUid expression and requires it red. */
   { name: 'inviter-name',   cmd: ['node', 'test/inviter-name.test.js', '--self-test'] },

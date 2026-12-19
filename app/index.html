@@ -193,9 +193,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Cubby">
-<!-- Self-hosted fonts: no request leaves for a third-party CDN (privacy promise). -->
+<!-- Self-hosted fonts: no request leaves for a third-party CDN (privacy promise). Both are variable
+     fonts declared once in fonts.css; these URLs must be the ones fonts.css names, or the preload is a
+     second download of the same bytes. -->
 <link rel="preload" as="font" type="font/woff2" href="fonts/nunitosans-400-latin.woff2" crossorigin>
-<link rel="preload" as="font" type="font/woff2" href="fonts/fraunces-600-latin.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/fraunces-400-latin.woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <!-- Firebase (cloud sync + sharing). DEFERRED so ~537KB of SDK no longer blocks first paint:
      the shell renders, then these run in document order before DOMContentLoaded. Safe because the
@@ -707,7 +709,14 @@ body{
   box-shadow:0 0 0 0 rgba(26,22,20,.45);animation:pulse 1.8s infinite;
 }
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(26,22,20,.4);}70%{box-shadow:0 0 0 12px rgba(26,22,20,0);}100%{box-shadow:0 0 0 0 rgba(26,22,20,0);}}
-.active-banner .info{flex:1;}
+/* min-width:0 lets the read-out give way to Stop at 320px. Left at its default (auto) a flex item
+   cannot shrink below its longest unbreakable run, so Stop was pushed past the banner's padding and
+   clipped by its overflow:hidden (34:03 already, worse at 1:11:11). Stop keeps its full size. */
+.active-banner .info{flex:1;min-width:0;}
+.active-banner .stop-btn{flex-shrink:0;}
+/* The widest read-out, a capped sleep's "24:00:00+", still needs 8px more than a 320px banner has
+   beside a full-size Stop, so below 360px the banner's padding and gaps tighten instead. */
+@media (max-width:359px){.active-banner{padding:16px;gap:12px;}}
 .active-banner .info .lbl{font-size:var(--fs-small);font-weight:700;text-transform:uppercase;letter-spacing:.08em;}
 .active-banner .info .time{font-family:var(--font-display);font-size:var(--fs-display);font-weight:600;line-height:1;margin-top:3px;font-variant-numeric:tabular-nums;}
 .active-banner .info .sub{font-size:var(--fs-body);margin-top:4px;font-weight:600;}
@@ -1207,6 +1216,11 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ob-pcard{background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--elev-lift);padding:14px 16px;margin-bottom:10px;}
 .ob-pcard .a{font-weight:800;color:var(--ink);}
 .ob-pcard .bg{font-size:var(--fs-body);color:var(--ink-soft);font-weight:600;margin-top:3px;}
+/* margin:auto, not the wrap's align-items, does the centring. A flex item centred by align-items
+   that is taller than its scrolling parent overflows upward, above scrollTop 0, where no scroll can
+   reach: at 320px the "Cubby" wordmark sat off the top of the first-run chooser. Auto margins centre
+   a card that fits and fall to zero for one that does not, so it starts at the top and scrolls. */
+.ob-wrap>.ob-card{margin:auto;}
 .ob-card{position:relative;z-index:1;width:100%;max-width:400px;background:rgba(255,255,255,.86);backdrop-filter:blur(6px) saturate(120%);-webkit-backdrop-filter:blur(6px) saturate(120%);border:1px solid var(--line);border-radius:28px;box-shadow:var(--elev-modal);}
 /* (The night override for .ob-card lives with the other [data-theme="night"] rules at the top of
    this stylesheet. The `body.night` selector that used to sit here never matched anything: the
@@ -6201,7 +6215,10 @@ function timerBanner(type,label,start,sub,stopFn,babyId){
             invites belief. Feeds are not capped: nobody nurses for a day, and a long feed timer is
             corrected by stopping it. */''}
       <div class="time" data-timer="${escapeHtml(String(start))}"${type==='sleep'?' data-cap="'+SLEEP_MAX_MS+'"':''}>${timerText(now()-start, type==='sleep'?SLEEP_MAX_MS:0)}</div>
-      <div class="sub"><span class="tb-when">${sub}</span>${babyId?'<span class="tb-tap"> · <span class="tb-edit">change</span></span>':''}</div>
+      ${/* The space between the two groups sits OUTSIDE both nowrap spans on purpose: inside .tb-tap it
+            was no place to break, so the whole line became one unbreakable run that pushed Stop off the
+            banner at 320px. Out here it is the one wrap point the CSS note on .tb-when promises. */''}
+      <div class="sub"><span class="tb-when">${sub}</span>${babyId?' <span class="tb-tap">· <span class="tb-edit">change</span></span>':''}</div>
     </div>
     ${/* Every caller passes a whole call expression, "stopFeed('b1')", so the trailing () that used to
           be here made the handler read stopFeed('b1')() — the stop ran and then the browser threw
