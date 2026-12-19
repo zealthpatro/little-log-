@@ -16,7 +16,7 @@
  *   node tools/gates.js              tree gates: everything that can be judged from this checkout
  *   node tools/gates.js --live       also check production (third-party trackers, shipped claims)
  *   node tools/gates.js --emulator   also run the Firestore rules suites (needs java + firebase-tools)
- *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator-shard legs run, 4 ways)
+ *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator-shard legs run, 6 ways)
  *   node tools/gates.js --all
  *   --only=<name> filters the emulator tier too, so --emulator --only=household-guard runs one suite.
  *   --mutants          every mutation pass (nightly, and every CI job while plan item 14 is held there). Without
@@ -909,9 +909,10 @@ function childEnv(env) {
        access-lost-emu (313 s). A review read CI's logs wanting a space between a gate's name and its verdict, and
        a name of 18 or more has none (nameCell, below), so it missed the first two; tools/shard.js reads them now.
      1200 s cap: by gate-times.json (CI's times, plus the Mac's for gate-limit, close-server and node-parity) a tree
-       shard plans 17.3 min and an emulator shard 19.8. One gate run out to its limit in place of its time, with 60 s
-       of setup, ends the worst job at 35.7 min (emulator 4/4, chaos at 1200 s for its 313; the worst tree shard 33.0,
-       brand-py), 9 before GitHub's kill, room for the summary and the artifact upload. usage-tracker-emu took
+       shard plans 17.3 min and an emulator shard 14.6 (in 6 since PR #104; 19.8 in 4). One gate run out to its limit
+       in place of its time, with 60 s of setup, ends the worst job at 33.0 min (a tree shard, brand-py; the worst
+       emulator shard 28.7, chaos at 1200 s for its 313, of its 60 minutes), 12 before GitHub's kill, room for the
+       summary and the artifact upload. usage-tracker-emu took
        872.8 s on the Mac on 29 Nov (0.73 of the cap); without the cap its limit would be 50 min, past the job. The
        `gates` job (the Chrome-free gates, one after another) plans 36.4 min (its slowest of the ten runs took 34.5)
        and 52.2 with brand-py run out to its limit, so its timeout-minutes is 60, not 45 (.github/workflows/gates.yml).

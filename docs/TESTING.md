@@ -19,7 +19,7 @@ random, seeded, realistic trouble at the real app.
    tree (1/8 .. 8/8)      gates.js --shard=i/8 --mutants: the WHOLE tree tier, browser gates included, on Linux
      └► tree-complete     tools/shard.js --complete: every leg passed, every shard's results file is
                           there, and the union is exactly gates.js --list with the same flags (20 gates at least)
-   emulator (1/4 .. 4/4)  gates.js --emulator-only --shard=i/4 --mutants, one VM each (Java 21, firebase-tools,
+   emulator (1/6 .. 6/6)  gates.js --emulator-only --shard=i/6 --mutants, one VM each (Java 21, firebase-tools,
      │                    Chrome); the legs are the `emulator-shard` job
      └► emulator          the same proof for the emulator tier: the REQUIRED `emulator` check is this aggregator
    seo-guard, teach-guard
@@ -39,7 +39,7 @@ random, seeded, realistic trouble at the real app.
 |---|---|
 | `node tools/gates.js` | the tree tier: every gate that can judge this checkout (it serves THIS tree on its own port) |
 | `node tools/gates.js --emulator` | the tree tier, then every Firestore emulator suite |
-| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 4 ways; `emulator` aggregates them) |
+| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 6 ways; `emulator` aggregates them) |
 | `node tools/gates.js --live` | also production |
 | `--only=a,b` | only gates whose name contains `a` or `b`, in BOTH tiers (`--emulator --only=household-guard`) |
 | `--no-browser` | drop the tree gates that need Chrome (CI's `gates` job) |
@@ -79,10 +79,12 @@ the full suite, the train's push ran `--no-browser` again, and the push to `main
 - **The browser tier runs on CI, not yet as a required check** (test-speed plan items 4-7, 28 Nov 2026).
   The `tree` matrix runs the whole tree tier in 8 shards on Linux (`CHROME_PATH=/usr/bin/google-chrome`,
   `TZ=Asia/Dubai`, puppeteer-core@25.2.1, a `~/Downloads` so the downloads guard is on), and the emulator
-  tier runs in 4 (`emulator-shard`). Neither matrix is what protection requires: `emulator` (the shard
-  aggregator) is, and `tree-complete` is to be, because a leg that is skipped, cancelled or refused never
-  fails by itself. Each aggregator runs `always()`, reads the matrix result, demands one results file per
-  shard and compares the union with `gates.js --list` run with the legs' own flags, each gate exactly once.
+  tier runs in 6 (`emulator-shard`; 4 until Dec 2026, when PR #92's suites filled them to GitHub's 45 minutes;
+  the plan for 4, 5 and 6 is in the comment above that job in gates.yml). Neither matrix is what protection
+  requires: `emulator` (the shard aggregator) is, and `tree-complete` is to be, because a leg that is skipped,
+  cancelled or refused never fails by itself. Each aggregator runs `always()`, reads the matrix result, demands
+  one results file per shard and compares the union with `gates.js --list` run with the legs' own flags, each
+  gate exactly once.
   `ci-tier` holds the workflow to all of that; `shard` stages each way the split or the proof can go wrong.
   `ci-tier` also pins each gates.js job's tier exactly (`TIER` in `tools/ci_tier_check.js`: `--only=type` on
   the legs and their check together, or `--no-browser` for `--emulator-only` on both, agreed with itself and
@@ -190,8 +192,9 @@ the run goes on to the next gate. `tools/shard.js --times-from` skips an out-of-
 limit and the grace, and read as the gate's time it would make the next limit about four times as long. The FAIL line prints
 as the gate ends, so even a job GitHub kills later has named the gate. The numbers are CI's own, but for the
 Mac's three above (the comment above `LIMIT_FLOOR_S` in `tools/gates.js`): by `gate-times.json` a tree shard
-plans 17.3 min and an emulator shard 19.8; one gate run out to its limit, with 60 s of setup, ends the worst job
-at 35.7 of its 45 minutes (emulator 4/4, `chaos` at the 1200 s cap for its 313 s; the worst tree shard 33.0).
+plans 17.3 min and an emulator shard 14.6 (6 shards since PR #104; 19.8 in 4); one gate run out to its limit, with
+60 s of setup, ends the worst job at 33.0 of its 45 minutes (a tree shard; the worst emulator shard 28.7 of its 60,
+`chaos` at the 1200 s cap for its 313 s).
 The longest gates, `next-account-cache-mut` and `usage-tracker-emu`, took 878 s and 750 s on CI (0.73 and 0.63 of the cap;
 `usage-tracker-emu` took 872.8 s on the Mac on 29 Nov). The `gates` job plans 36.4 min (its slowest of the ten
 runs took 34.5) and 52.2 with `brand-py` run out to its limit, so its `timeout-minutes` is 60: one hang fits
@@ -525,6 +528,8 @@ restores the holding screen, and update `FLAKE` in the test.
 | ci-tier (splits) | 28 Nov 2026: the workflow before the split is red (no `tree`, `tree-complete`, `emulator-shard`, `emulator-complete`). `--self-test` stages tree-complete without `always()`, `--of=7` of 8, shard 8 left out of the matrix, fail-fast on, other list flags than the legs, `--legs` dropped, no `--record-times`, emulator-complete `--of=3` and renamed |
 | ci-tier (tier, swallowing) | 28 Nov 2026: the 15 new staged cases were each red on the checker before `TIER` and `judgeWork` (20 passed, 15 failed), among them `--only=type` on the tree legs and tree-complete together, `--no-browser` for `--emulator-only` on both emulator jobs, `--changed=HEAD^1` on the tree pair, `gates` and `emulator` without `--mutants`, `continue-on-error` on the tree-complete step, on the tree-complete, emulator-complete and gates jobs and on a leg's step, `\|\| true` after and `true;` before shard.js, a step `if:`, a step `shell:` and a workflow `defaults:`. With them: 35 of 35. `--dir=` the workflows of 45c121ec: red on all six jobs running `--changed=HEAD^1` |
 | ci-tier (emulator is the aggregator) | 28 Nov 2026: the checker before this change, run on the workflow without the serial job, was red three times (no `emulator-complete` job, `emulator` running gates.js with null). `--self-test` stages the aggregator given a `name:`, back under its old id `emulator-complete`, removed with its shards left running, without `always()`, `--of=3` of 4, a serial gates.js run in its place, `continue-on-error` on its job and its step, a `shell:` on its step, and the emulator pair without `--mutants`: each red (50 of 50). Each rule then removed from a copy of the checker turned its cases red: the name check, `always()`, `--of`, the aggregator's tier pin, the missing-job check with `emulator` out of `REQUIRED_ON_PR`, and `continue-on-error` |
+| ci-tier (6 emulator shards) | 19 Dec 2026: the self-test with its emulator plants moved to 6 shards (`--of=5` of 6, the serial run in the aggregator's place, the pair without `--mutants`, and new: shard 6 left out of the emulator matrix), run on the 4-shard workflow, was red, "plant does not apply: --of=6" (17 passed, 1 failed). On the 6-shard workflow 51 of 51. The new case is red on both rules it can meet: "emulator-shard does not run --shard=${{ matrix.shard }}/5" and "emulator checks --of=6, but emulator-shard has 5 shards" |
+| ci-tier (emulator legs 60 min) | 19 Dec 2026: the checker without its `LEG_MINUTES` rule, on its own self-test: both new plants red, the emulator legs back at 45 minutes and with no `timeout-minutes` at all (45 passed, 3 failed). The checker with it, on this workflow lowered to 45: "emulator-shard has timeout-minutes 45, under its 60", `CI-TIER: FAIL`. On this workflow: 53 of 53. |
 | shard (floor) | 28 Nov 2026: on `complete()` with no floor, a list of 0 gates with four empty results files, a list of 5, and a 1-gate run at the default floor each came back COMPLETE (3 red); with `MIN_EXPECTED` = 20 all three are refused |
 | shard (cut list) | 15 Dec 2026, PR #82: CI's tree-complete read 171 of 236 names from `gates.js --list` (exit 0) and blamed the shards for the other 65. In a temp copy, 2ca7b3a9's gates.js and runnerList under the new self-test: 43 passed, 5 failed, among them the three new read cases (a list with its end line read as four names; one with no end line, and one whose end line counts 5 of 3, both taken as whole lists). The write half, `slowList` (python3: an AF_UNIX socketpair, the runner's end at SO_SNDBUF 2048 and filled by the reader first, read once the runner exits or after 1 s): the fixed gates.js with its --list put back to console.log per name, the end line kept, then `process.exit(0)` gave 0 of 239 names; one write with no callback, then `process.exit(0)`, also 0 (46 passed, 2 failed each); the real runner came through whole, still waiting for its write at 1 s. Its red companion runs console.log + `process.exit(0)` through the same reader every time and fails loudly ("THIS READER CANNOT SEE A CUT LIST on <os>") if that comes through whole: a reader that neither fills nor waits was red that way on darwin 27.2.0 (47 passed, 1 failed). Seen red on macOS only; Linux clamps SO_SNDBUF to about 4.6 KB, which the fill covers |
 | shard (CI log) | 15 Dec 2026: a review read CI's logs wanting a space between a gate's name and its verdict, and missed `next-account-cache-mut` (878 s on CI, past the 600 s it had) and `mhealth-read-first-emu` (396 s), printed glued as `next-account-cache-mutok`. The self-test stages a CI run's log made with the runner's own `nameCell` and `verdictCell` behind `gh run view --log`'s prefix. Six mutants of shard.js, each compiled from a copy of its source at its real path, each red on its own check: the reader wanting a space (the long name lost), no gate-name filter (`zz-not-a-gate` read), an out-of-time time kept (`rules` 605), a later line winning over the longer (`grid` 1.2 for 3.4), the prefix left on (nothing read); and the staged name padded past its length turned both companions red (the line no longer glued, so the review's reader found it). Over ten PR runs' logs the reader agreed with a by-hand split on all 2797 per-log times |
