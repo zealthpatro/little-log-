@@ -49,10 +49,12 @@ const ADJ_SEEN_KEEP = 20;
 const RACED = new Set(['FAILED_PRECONDITION', 'ABORTED', 'NOT_FOUND']);
 
 /* What the payer of a refused, charged checkout is told, once its cancel is scheduled: stored on users/{uid} as
-   billingNotice.line, {date} for the app to fill in with endsAt in her own locale. DRAFT, awaiting the CEO's OK
-   (DESIGN.md A1 and A7: warm, brief, second person, sentence case, no em-dashes). The one place the words live. */
+   billingNotice.line, {date} for the app to fill in with endsAt in her own locale. The founder's own words, approved
+   19 Dec 2026 with the refund sentence (DESIGN.md A1 and A7: warm, brief, second person, sentence case, no em-dashes).
+   The one place the words live; test/paddle-webhook-emulator.test.js pins them exactly. */
 export const OWNER_LOST_CHARGED_LINE = 'This payment came through after you stopped being an owner of your family, so Pro wasn\'t added. '
-  + 'Your plan won\'t renew, and it ends on {date}. You won\'t be charged again.';
+  + 'Your plan won\'t renew, and it ends on {date}. You won\'t be charged again. '
+  + 'If you\'d like your money back, write to support@little-cubby.com.';
 
 export class StoreError extends Error {
   constructor(why) { super('store: ' + why); this.name = 'StoreError'; }

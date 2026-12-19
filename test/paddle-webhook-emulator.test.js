@@ -279,6 +279,7 @@ const MUTANTS = [
     "    if (r.ok) {\n      const nh = String((payload.custom_data || {}).hid || '');\n      if (nh && nh !== rec.hid) { const named = await readHousehold(ctx, nh); if (named) await commit(ctx, [proWrite(ctx, named.hid, { active: true, plan: rec.plan, status: f.status, until: f.until, subId, ending: false, payer: rec.uid, updatedAt: now }, named.updateTime)]); }\n      if (doc.cancelIntent) return finishCancel(ctx, subId, 'bound');"]], 'B,Z', ['Z7']],
   ['M90', 'past_due no longer entitled (paddle-core)', 'pro-billing/paddle-core.js', [["  return s.status === 'active' || (s.status === 'trialing' && s.trialOk === true) || (s.status === 'past_due' && s.paidOnce === true);", "  return s.status === 'active' || (s.status === 'trialing' && s.trialOk === true);"]], 'D', ['D10']],
   ['M91', 'paidOnce not carried into a later update', 'pro-billing/billing-store.js', [['    paidOnce: nextPaidOnce(stored.paidOnce, facts.status),', '    paidOnce: nextPaidOnce(false, facts.status),']], 'D', ['D10']],
+  ['M92', 'the payer\'s line without the founder\'s refund sentence', 'pro-billing/billing-store.js', [["  + 'Your plan won\\'t renew, and it ends on {date}. You won\\'t be charged again. '\n  + 'If you\\'d like your money back, write to support@little-cubby.com.';", "  + 'Your plan won\\'t renew, and it ends on {date}. You won\\'t be charged again.';"]], 'B', ['B5a', 'B5b', 'B5h']],
 ];
 
 const STARTED = Date.now();
@@ -543,7 +544,11 @@ const STARTED = Date.now();
          refund of any kind; its billingSubs record is never projected and spends no trial; one billingLog row for the
          founder and no owner_lost alarm; the payer's line on her own users doc; the household untouched. */
       const CANCEL_AT_END = ['GET /subscriptions/{id} 200', 'POST /subscriptions/{id}/cancel 200'];
-      const lineOk = (n) => !!n && n.kind === 'owner_lost_charged' && typeof n.line === 'string' && n.line.includes('{date}') && /\byou\b/i.test(n.line) && /^[A-Z]/.test(n.line)
+      /* The founder's approved words (19 Dec 2026), written out here on their own so a change to billing-store.js's
+         copy cannot pass by changing both. */
+      const LINE_APPROVED = 'This payment came through after you stopped being an owner of your family, so Pro wasn\'t added. '
+        + 'Your plan won\'t renew, and it ends on {date}. You won\'t be charged again. If you\'d like your money back, write to support@little-cubby.com.';
+      const lineOk = (n) => !!n && n.kind === 'owner_lost_charged' && n.line === LINE_APPROVED && /\byou\b/i.test(n.line) && /^[A-Z]/.test(n.line)
         && !/[–—]/.test(n.line) && Number.isFinite(n.at);
       async function chargedRows(row, b, payer, o) {
         const s = await sub(b.id), co = await getDoc('billingCheckouts/' + b.txn), lg = await getDoc('billingLog/owner_lost_charged_' + b.id);
