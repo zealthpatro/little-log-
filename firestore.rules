@@ -163,6 +163,19 @@ service cloud.firestore {
     match /signinCodes/{id}  { allow read, write: if false; }
     match /pushLedger/{uid} { allow read, write: if false; }
     match /campaigns/{id}   { allow read, write: if false; }
+    /* Paddle billing (workers/pro-billing/). The billing Worker keeps its checkout records,
+       subscriptions, deletion intents, alarms and sweep state here and reaches them with its own
+       service account, which bypasses rules. No client reads, lists or writes any of them: what a
+       family sees is the pro map on its household. These lines say so where a reader looks; they deny
+       nothing the default does not. Rules join every matching allow with OR, so an `if false` here
+       cannot close a path that another match opens (a wildcard added later would open these too).
+       What holds them shut is the tests: test/rules-test.js refuses owner, caregiver, stranger and a
+       signed-out visitor on each, and tools/fuzz_rules.js models them as server-only for every role. */
+    match /billingCheckouts/{id} { allow read, write: if false; }
+    match /billingSubs/{id}      { allow read, write: if false; }
+    match /billingIntents/{uid}  { allow read, write: if false; }
+    match /billingAlarms/{code}  { allow read, write: if false; }
+    match /billingSweep/{doc}    { allow read, write: if false; }
 
     /* Remote config: the words, switches and home ordering the app reads instead of a deploy
        (app/index.html, "Remote config"). Every signed-in client may GET it; nobody may list it, and

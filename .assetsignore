@@ -11,6 +11,8 @@ workers
 # The admin Worker (Cubby Ops) on its own line too: `workers` above already covers it, and this keeps it
 # covered if that line is ever narrowed. tools/deploy_exclusion_check.js proves both.
 workers/admin
+# The Paddle billing Worker on its own line too, for the same reason (Paddle plan PR1). Proved the same way.
+workers/pro-billing
 serviceAccountKey.json
 node_modules
 package.json

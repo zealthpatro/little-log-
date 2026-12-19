@@ -51,6 +51,8 @@ fs.chmodSync(path.join(W, '.githooks', 'pre-push'), 0o755);
 w('tools/change_test_check.js', "const fs = require('fs'); try { fs.readFileSync(0); } catch (e) {}\n"
   + "fs.appendFileSync(" + JSON.stringify(CALLS) + ", JSON.stringify({ args: process.argv.slice(2), t: Date.now() }) + '\\n');\n"
   + "process.exit(process.env.STUB_CHECK_FAIL ? 1 : 0);\n");
+/* The REAL secret scan the hook runs before the check (read-only, no lock). */
+w('tools/secret_shape_check.js', fs.readFileSync(path.join(ROOT, 'tools', 'secret_shape_check.js'), 'utf8'));
 w('README.md', 'x\n');
 w('.gitignore', 'tools/node_modules\ntest/node_modules\n');
 git(['add', '-A']); git(['commit', '-q', '-m', 'root']);

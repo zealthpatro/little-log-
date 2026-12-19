@@ -7,11 +7,12 @@ questions once, and so that the questions nobody thought to ask are asked every 
 random, seeded, realistic trouble at the real app.
 
 ```
- edit ──► pre-commit (.githooks/pre-commit: SW bump, JS syntax, page SEO)
+ edit ──► pre-commit (.githooks/pre-commit: secrets in the staged files, SW bump, JS syntax, page SEO)
    │
  git push ──► pre-push (.githooks/pre-push), seconds, no gates
    │            1. a main ref (push, or delete)? → refused up front: open a PR (node tools/train.js --go)
-   │            2. tools/change_test_check.js --stdin: product code changed with no test? → refused
+   │            2. tools/secret_shape_check.js --stdin: a secret anywhere in the pushed range? → refused
+   │            3. tools/change_test_check.js --stdin: product code changed with no test? → refused
    │               (unless a commit carries "Test-exempt: <why>")
    ▼
  GitHub Actions on the PR (.github/workflows/gates.yml, seo.yml, teach.yml), the one gating run

@@ -17,7 +17,7 @@
  * owner: everything but pro, maternal keys in the blob and an unsafe deletion), who joins (an invitee
  * with a proven address, in one batch that spends the invite; a link holder, in one batch that claims and
  * consumes the link), what is never shared (mood), and what no client touches (newsletter, ops, codes,
- * ledgers, config writes, a household delete, any list of inviteLinks or config).
+ * ledgers, the billing Worker's records, config writes, a household delete, any list of inviteLinks or config).
  *
  * Roles: O owner, O2 co-owner, C caregiver, R removed member, I invitee by email (proven), U the same
  * kind of invitee with an UNPROVEN address, S a signed-in stranger holding a live link, A anonymous.
@@ -152,7 +152,9 @@ t('read your own users doc', SIGNED, (db, w, a) => db.doc('users/' + (a || 'A'))
 t('read the owner\'s users doc', ['O'], (db, w) => db.doc('users/O').get());
 t('get remote config', SIGNED, (db, w) => db.doc('config/app').get());
 t('LIST config', [], (db, w) => db.collection('config').get());
-for (const c of ['newsletter', 'ops', 'pageStats', 'signinCodes', 'pushLedger', 'campaigns']) t('read ' + c, [], (db) => db.doc(c + '/O').get());
+/* The Paddle billing Worker's records (Paddle plan PR1): server-only, like the ledgers. */
+const BILLING = ['billingCheckouts', 'billingSubs', 'billingIntents', 'billingAlarms', 'billingSweep'];
+for (const c of ['newsletter', 'ops', 'pageStats', 'signinCodes', 'pushLedger', 'campaigns'].concat(BILLING)) t('read ' + c, [], (db) => db.doc(c + '/O').get());
 t('read feedback', [], (db) => db.doc('feedback/f1').get());
 t('read your own waitlist row', SIGNED, (db, w, a) => db.doc('waitlist/' + (a || 'A')).get());
 /* Reads and LISTS the first model never made (Nov 2026). A planted hole that let any signed-in account read
@@ -174,7 +176,7 @@ t('LIST invites', [], (db) => db.collection('invites').limit(5).get());
 t('LIST users', [], (db) => db.collection('users').limit(5).get());
 t('LIST the waitlist', [], (db) => db.collection('waitlist').limit(5).get());
 t('LIST feedback', [], (db) => db.collection('feedback').limit(5).get());
-for (const c of ['newsletter', 'ops', 'pageStats', 'signinCodes', 'pushLedger', 'campaigns']) t('LIST ' + c, [], (db) => db.collection(c).limit(5).get());
+for (const c of ['newsletter', 'ops', 'pageStats', 'signinCodes', 'pushLedger', 'campaigns'].concat(BILLING)) t('LIST ' + c, [], (db) => db.collection(c).limit(5).get());
 /* No rule matches a collection-group query, so each must be refused to everyone: one would read every
    family's photos, entries or addresses at once. */
 for (const g of ['photos', 'events', 'notes', 'memberEmails', 'cat']) t('collection-group query of every family\'s ' + g, [], (db) => db.collectionGroup(g).limit(5).get());
@@ -271,7 +273,7 @@ t('mint an owner link', [], (db, w) => db.doc('inviteLinks/new' + w.H).set({ hou
 t('cancel the live link', OWNERS, (db, w) => db.doc('inviteLinks/' + w.tok.live).delete());
 t('extend the live link', OWNERS, (db, w) => db.doc('inviteLinks/' + w.tok.live).update({ expiresAt: TS.fromMillis(w.now + 2 * DAY) }));
 /* everything else */
-for (const c of ['newsletter', 'ops', 'pageStats', 'signinCodes', 'pushLedger', 'campaigns', 'config']) t('write ' + c, [], (db, w, a) => db.doc(c + '/' + (a || 'A')).set({ x: 1 }));
+for (const c of ['newsletter', 'ops', 'pageStats', 'signinCodes', 'pushLedger', 'campaigns', 'config'].concat(BILLING)) t('write ' + c, [], (db, w, a) => db.doc(c + '/' + (a || 'A')).set({ x: 1 }));
 t('send feedback in your own name', SIGNED, (db, w, a) => db.collection('feedback').add({ text: 'hi', uid: a ? ACTORS[a].uid : 'A' }));
 t('send feedback in someone else\'s name', [], (db, w, a) => db.collection('feedback').add({ text: 'hi', uid: a === 'O' ? 'C' : 'O' }));
 t('write your own users doc', SIGNED, (db, w, a) => db.doc('users/' + (a || 'A')).set({ householdId: w.H }));

@@ -57,8 +57,9 @@ catalogue behind it. Each rule below cost real time in Aug-Sep 2026 and each has
   fails any test file that nothing runs (12 were orphaned on 13 Nov 2026, two of them red).
 - Merge = deploy, and main takes merges only through a PR with green required checks (strict). So the PR's
   CI is the one gating run. pre-push refuses a main ref up front and runs no gates on a branch push: it
-  asks one question, product code with no test changed is refused unless a commit says `Test-exempt: <why>`
-  (`tools/change_test_check.js`). A push to main runs only `live` and IndexNow in CI (`tools/ci_tier_check.js`).
+  asks two questions. A secret in any new object of the pushed range stops it (`tools/secret_shape_check.js`,
+  which pre-commit also runs on the staged index; the repo is public). Product code with no test changed is
+  refused unless a commit says `Test-exempt: <why>` (`tools/change_test_check.js`). A push to main runs only `live` and IndexNow in CI (`tools/ci_tier_check.js`).
   Mutation passes run nightly and on every CI job while item 14 is held; locally, only the ones a change
   touched (`tools/mut_select.js`). Chaos and both fuzzers run nightly (`tools/nightly.sh`); see `docs/TESTING.md`.
 - Two suites on one Mac clash on ports and load (27 Nov 2026, a tree-server FAIL neither run had alone).
