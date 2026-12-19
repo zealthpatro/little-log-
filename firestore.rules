@@ -229,16 +229,12 @@ service cloud.firestore {
       //    The claimer must also be NEW to the family (get, before the batch). getAfter alone was
       //    already true for someone in it, so a caregiver could burn any of the owner's links with a
       //    lone claim, and the person it was meant for was shut out.
+      // The claim is asked first, from the link alone, and the owner's edit second: every link join pays
+      // for this rule in the same commit, and the owner's edit opens with a read of her household.
       allow update: if request.auth != null
         && request.resource.data.householdId == resource.data.householdId
         && (
-          ( get(/databases/$(database)/documents/households/$(resource.data.householdId)).data.members.get(request.auth.uid, '') == 'owner'
-            && request.resource.data.get('fromEmail', null) == resource.data.get('fromEmail', null)
-            && request.resource.data.get('invitedByName', null) == resource.data.get('invitedByName', null)
-            && request.resource.data.get('role', 'caregiver') == resource.data.get('role', 'caregiver')
-            // The one owner edit the app makes: giving a link minted before row ids its row id.
-            && request.resource.data.get('rowId', '') is string )
-          || (
+          (
                resource.data.get('usedBy', null) == null
             && request.resource.data.usedBy == request.auth.uid
             && request.resource.data.get('consumed', false) == true
@@ -249,6 +245,12 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/households/$(resource.data.householdId)).data.get('members', {}).get(request.auth.uid, '') == ''
             && getAfter(/databases/$(database)/documents/households/$(resource.data.householdId)).data.get('members', {}).get(request.auth.uid, '') == resource.data.get('role', 'caregiver')
           )
+          || ( get(/databases/$(database)/documents/households/$(resource.data.householdId)).data.members.get(request.auth.uid, '') == 'owner'
+            && request.resource.data.get('fromEmail', null) == resource.data.get('fromEmail', null)
+            && request.resource.data.get('invitedByName', null) == resource.data.get('invitedByName', null)
+            && request.resource.data.get('role', 'caregiver') == resource.data.get('role', 'caregiver')
+            // The one owner edit the app makes: giving a link minted before row ids its row id.
+            && request.resource.data.get('rowId', '') is string )
         );
 
       allow delete: if request.auth != null
@@ -259,8 +261,11 @@ service cloud.firestore {
       function isMember() {
         return request.auth != null && request.auth.uid in resource.data.members;
       }
+      /* .get(uid, '') rather than members[uid]: for someone not in the family a bare read THROWS, and a
+         thrown left side of && still evaluates everything to its right, so every newcomer paid for the
+         whole owner branch of the update rule before reaching her own door. Same answer, a cheaper no. */
       function isOwner() {
-        return request.auth != null && resource.data.members[request.auth.uid] == 'owner';
+        return request.auth != null && resource.data.members.get(request.auth.uid, '') == 'owner';
       }
       function invitedHere() {
         return emailProven()
@@ -435,73 +440,81 @@ service cloud.firestore {
              && changedKeys().hasOnly(['app', 'updatedAt', 'memberInfo'])
              && onlyOwnMemberInfo()
              && ownMemberInfoKept() )
-        /* JOINING BY EMAIL. The invite must be deleted in the same batch (existsAfter), so it is
-           spent the moment it is used: an invite that outlived the join was a standing way back in
-           for anyone later removed. get() reads the invite as it was before the batch, which is
-           what still proves it was addressed to this household with this role. */
-        || ( invitedHere()
-             && notYetMember()
+        /* THE JOIN DOORS: for someone NOT in the family yet (notYetMember), never into a family that is
+           being closed. Those two questions are asked once, for all three doors, and the two email doors
+           then ask theirs once (the write touches members, her circle entry and her pending row, nothing
+           else). Only after the questions any door can answer from the write itself does a door read her
+           invite or link. A newcomer tries the doors in turn until one opens, so a door that reads first
+           makes everyone at a later door pay for it, against a limit of 1000 expressions a write
+           (test/rules-ceiling-emulator.test.js). The order and the sharing change no answer: each door
+           asks exactly what it always asked (test/rules-equivalence-emulator.test.js). */
+        || ( notYetMember()
              && !('deleteAfter' in resource.data)
-             && changedKeys().hasOnly(['members', 'memberInfo', 'pendingInvites'])
-             && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
-             // The joined role must equal the role the OWNER set on the invite (owner-controlled:
-             // invites can only be created by an owner). Prevents an invitee self-promoting to
-             // 'owner' — hasOnly() above restricts WHICH member key changes, never its value.
-             && request.resource.data.members[request.auth.uid] == get(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())).data.get('role', 'caregiver')
-             && spendsEveryInviteHere()
-             && onlyOwnMemberInfo()
-             && joinsVisibly()
-             && onlyClearsOwnPending('pendingInvites', request.auth.token.email.lower()) )
-        /* JOINING BY THIS FAMILY'S OWN EMAIL INVITE (invites/{email}/from/{hid}). The same door as
-           above in every other respect: the role is the one the owner set on it, and every invite
-           this address holds for this family goes in the same batch. */
-        || ( familyInvitedHere()
-             /* Only while the owner's circle still lists it. Older builds cannot see this invite: their
-                Cancel and Remove delete the address-keyed one and take the row off her list, and that
-                has to be enough to close this door too. Every build writes the row before the invite. */
-             && request.auth.token.email.lower() in resource.data.get('pendingInvites', {})
-             /* And on the terms that row states. An older build's Cancel leaves this invite in place, and
-                its next invite to the same address writes the row again, maybe with another role: the
-                row is the owner's latest word, so a withdrawn owner invite cannot come back as owner. */
-             && resource.data.pendingInvites[request.auth.token.email.lower()].get('role', 'caregiver')
-                  == get(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())/from/$(hid)).data.get('role', 'caregiver')
-             && notYetMember()
-             && !('deleteAfter' in resource.data)
-             && changedKeys().hasOnly(['members', 'memberInfo', 'pendingInvites'])
-             && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
-             && request.resource.data.members[request.auth.uid] == get(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())/from/$(hid)).data.get('role', 'caregiver')
-             && spendsEveryInviteHere()
-             && onlyOwnMemberInfo()
-             && joinsVisibly()
-             && onlyClearsOwnPending('pendingInvites', request.auth.token.email.lower()) )
-        /* JOINING BY LINK. The role comes off the link, which only an owner can mint, so an invitee
-           cannot promote themselves. Single use is enforced HERE, not by the claim alone: the link
-           must go from not consumed (get, before this batch) to consumed by this uid (getAfter) in
-           this very write, so claim and join are one atomic act; the claim rule checks the same
-           pairing from the link's side. A removed member's old token is already consumed and can
-           never pass again, and a link claimed by an older build (usedBy set, never consumed)
-           cannot be consumed now, because the claim rule only lets an UNCLAIMED link be claimed.
-           The expiry is checked again here as a second lock. */
-        || ( request.auth != null
-             && notYetMember()
-             && !('deleteAfter' in resource.data)
-             && changedKeys().hasOnly(['members', 'memberInfo', 'joinToken', 'pendingLinks'])
-             && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
-             && exists(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken))
-             && get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('consumed', false) != true
-             && getAfter(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('consumed', false) == true
-             && getAfter(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.usedBy == request.auth.uid
-             && get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.householdId == hid
-             && request.time < get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.expiresAt
-             && request.resource.data.members[request.auth.uid] == get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('role', 'caregiver')
-             && onlyOwnMemberInfo()
-             && joinsVisibly()
-             /* Her own row, by the row id the OWNER wrote on the link (the claim may not change it).
-                A link minted before row ids has none, and its row is still keyed by the token. An
-                older build always clears the token key; on a new link that key is not there, so the
-                write changes nothing in the list and is let through (the owner's device tidies the
-                row away), rather than shutting out a person who holds a good link. */
-             && onlyClearsOwnPending('pendingLinks', get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('rowId', request.resource.data.joinToken)) ) );
+             && (
+               ( changedKeys().hasOnly(['members', 'memberInfo', 'pendingInvites'])
+                 && (
+                   /* JOINING BY THIS FAMILY'S OWN EMAIL INVITE (invites/{email}/from/{hid}). The same door
+                      as the address-keyed one below in every other respect: the role is the one the owner
+                      set on it, and every invite this address holds for this family goes in the same batch. */
+                   ( /* Only while the owner's circle still lists it. Older builds cannot see this invite:
+                        their Cancel and Remove delete the address-keyed one and take the row off her list,
+                        and that has to be enough to close this door too. Every build writes the row before
+                        the invite. */
+                     request.auth.token.email.lower() in resource.data.get('pendingInvites', {})
+                     && familyInvitedHere()
+                     /* And on the terms that row states. An older build's Cancel leaves this invite in
+                        place, and its next invite to the same address writes the row again, maybe with
+                        another role: the row is the owner's latest word, so a withdrawn owner invite
+                        cannot come back as owner. */
+                     && resource.data.pendingInvites[request.auth.token.email.lower()].get('role', 'caregiver')
+                          == get(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())/from/$(hid)).data.get('role', 'caregiver')
+                     && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+                     && request.resource.data.members[request.auth.uid] == get(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())/from/$(hid)).data.get('role', 'caregiver')
+                     && spendsEveryInviteHere()
+                     && onlyOwnMemberInfo()
+                     && joinsVisibly()
+                     && onlyClearsOwnPending('pendingInvites', request.auth.token.email.lower()) )
+                   /* JOINING BY EMAIL, the address-keyed invite older builds write. The invite must be
+                      deleted in the same batch (existsAfter), so it is spent the moment it is used: an
+                      invite that outlived the join was a standing way back in for anyone later removed.
+                      get() reads the invite as it was before the batch, which is what still proves it was
+                      addressed to this household with this role. */
+                   || ( invitedHere()
+                        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+                        // The joined role must equal the role the OWNER set on the invite (owner-controlled:
+                        // invites can only be created by an owner). Prevents an invitee self-promoting to
+                        // 'owner' — hasOnly() above restricts WHICH member key changes, never its value.
+                        && request.resource.data.members[request.auth.uid] == get(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())).data.get('role', 'caregiver')
+                        && spendsEveryInviteHere()
+                        && onlyOwnMemberInfo()
+                        && joinsVisibly()
+                        && onlyClearsOwnPending('pendingInvites', request.auth.token.email.lower()) ) ) )
+               /* JOINING BY LINK. The role comes off the link, which only an owner can mint, so an invitee
+                  cannot promote themselves. Single use is enforced HERE, not by the claim alone: the link
+                  must go from not consumed (get, before this batch) to consumed by this uid (getAfter) in
+                  this very write, so claim and join are one atomic act; the claim rule checks the same
+                  pairing from the link's side. A removed member's old token is already consumed and can
+                  never pass again, and a link claimed by an older build (usedBy set, never consumed)
+                  cannot be consumed now, because the claim rule only lets an UNCLAIMED link be claimed.
+                  The expiry is checked again here as a second lock. */
+               || ( request.auth != null
+                    && changedKeys().hasOnly(['members', 'memberInfo', 'joinToken', 'pendingLinks'])
+                    && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+                    && exists(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken))
+                    && get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('consumed', false) != true
+                    && getAfter(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('consumed', false) == true
+                    && getAfter(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.usedBy == request.auth.uid
+                    && get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.householdId == hid
+                    && request.time < get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.expiresAt
+                    && request.resource.data.members[request.auth.uid] == get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('role', 'caregiver')
+                    && onlyOwnMemberInfo()
+                    && joinsVisibly()
+                    /* Her own row, by the row id the OWNER wrote on the link (the claim may not change it).
+                       A link minted before row ids has none, and its row is still keyed by the token. An
+                       older build always clears the token key; on a new link that key is not there, so the
+                       write changes nothing in the list and is let through (the owner's device tidies the
+                       row away), rather than shutting out a person who holds a good link. */
+                    && onlyClearsOwnPending('pendingLinks', get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('rowId', request.resource.data.joinToken)) ) ) ) );
       /* No client deletes a family, owner included. Nothing in the app ever has: a family closes by
          the last one out flagging it (deletionScheduledProperly), and the purge cron erases it with
          the service account, which bypasses this file. A deleted id could be CREATED again by anyone

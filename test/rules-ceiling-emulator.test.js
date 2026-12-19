@@ -23,7 +23,7 @@
  *   A3 the measurement is sound: one term past K the write is refused by the ceiling itself, never for
  *      another reason, and no write passes with more filler than the filler-only rule holds.
  *   A4 RATCHET: no path's K is more than RATCHET_SLACK (3) terms below its pin.
- *   A5 HARD FLOOR: no path's margin is under HARD_FLOOR (1.4x, K >= 48), whatever the pins say.
+ *   A5 HARD FLOOR: no path's margin is under HARD_FLOOR (1.5x, K >= 56), whatever the pins say.
  *   A6 the removed member's writes stay refused.
  *   A7 family size moves nothing: join-link and cg-persist-all have the same K on a 2-member family, on
  *      the largest plausible one and on a 2000-member one.
@@ -35,8 +35,9 @@
  *
  * PER WRITE, NOT PER COMMIT. The emulator gives each write of a commit its own 1000. Firebase documents the
  * limit per request; if production counts a whole commit as one, a link join's batch also pays for the link
- * claim and the user pointer beside it: about 1.42x with nothing held and about 1.18x at worst. That cannot
- * be proven locally. Every run prints it, from the claim and pointer rules measured the same way (A9).
+ * claim and the user pointer beside it: about 1.73x, whatever else the joiner holds (before the join doors
+ * were reordered on 19 Dec 2026: 1.42x with nothing held, 1.18x at worst). That cannot be proven locally.
+ * Every run prints it, from the claim and pointer rules measured the same way (A9).
  *
  * A pin is today's K. A rise of 1-3 terms prints a tighten line; past the slack it is red (A8): raise the
  * pin in the change that made the room. A fall of 1-3 terms prints an eroded line; past the slack it is red
@@ -70,29 +71,30 @@ const CAL_K0 = 167;         // a rule of filler alone passes at 167 terms and is
 const TERM_COST = 6;        // so one filler term is about 6 expressions (1000/168 < cost <= 1000/167)
 const CAP = CAL_K0 + 1;     // no real write can pass with this many filler terms in front of it (A3)
 const RATCHET_SLACK = 3;    // A4: red when K < pin - 3, A8 when K > pin + 3 (one term is ~6 expressions; 3 is ~18)
-/* A5. 1.4x is K >= 48. The CEO may raise it to 1.5x once the founder-approved reorder of the join
-   branches lands. Not before: today the worst path (a link join by someone who also holds both email
-   invites, K 55) is at 1.49-1.50x, so 1.5x would be red on main. */
-const HARD_FLOOR = 1.4;
+/* A5. 1.5x is K >= 56. It was 1.4x until the join doors were reordered (19 Dec 2026, founder-approved), when
+   the worst path was a link join by someone also holding both email invites, at K 55 (1.49-1.50x). After it
+   the worst is K 93 (2.26x), so 1.5x is clear by 37 terms. */
+const HARD_FLOOR = 1.5;
 const TARGET = 2;           // the bar the rules are meant to clear: printed every run, not gated yet
 const usedOf = (k) => LIMIT + 1 - TERM_COST * k;
 const marginOf = (k) => LIMIT / usedOf(k);
 const kFor = (m) => { let k = 0; while (marginOf(k) < m) k++; return k; };
-const FLOOR_K = kFor(HARD_FLOOR);   // 48
+const FLOOR_K = kFor(HARD_FLOOR);   // 56
 const TARGET_K = kFor(TARGET);      // 84
 
-/* Today's K per path (origin/main 81a46c0b, 18 Dec 2026), worst first. The link joins and the email join
-   with another family's invite held are the skeptic's re-measure; the rest are the first pass's. */
+/* Each path's K on the rules after the join doors were reordered (19 Dec 2026, cheap questions first, shared ones
+   asked once). Before it (main 81a46c0b, 18 Dec) the link joins were 55-79, the email joins 78-99, the rest within
+   one term of today. Now every join is 93-97, whatever else the joiner holds. */
 const PINS = {
-  'join-link-both-invites': 55, 'join-link-family-invite': 63, 'join-link-legacy-here': 71,
-  'join-link-legacy-elsewhere': 77, 'join-family-legacy-elsewhere': 78, 'join-link': 79,
-  'join-family-invite': 84, 'join-family-coowner': 84, 'join-legacy-invite': 99, 'join-family-and-legacy': 99,
-  'cg-last-out': 127, 'cg-profile': 133, 'cg-firstrun': 133, 'cg-bear': 133, 'owner-last-out': 133,
-  'cg-persist-all': 136, 'cg-persist-one': 136, 'cg-leave': 137, 'owner-strip-legacy': 147, 'owner-invite-family': 147,
-  'owner-persist-all': 149, 'owner-persist-one': 149, 'coowner-persist-all': 149, 'owner-profile': 149,
-  'owner-email-migrate': 149, 'owner-mint-link': 149, 'owner-link-sentto': 149, 'owner-cancel-link': 149,
-  'owner-tidy-links': 149, 'owner-invite-row': 149, 'owner-invite-perfamily': 149, 'owner-cancel-invite': 149,
-  'owner-remove-member': 149, 'owner-restore-rows': 149, 'owner-leave-heir': 149, 'household-create': 154,
+  'join-link-both-invites': 97, 'join-link-family-invite': 97, 'join-link-legacy-here': 97,
+  'join-link-legacy-elsewhere': 97, 'join-family-legacy-elsewhere': 93, 'join-link': 97,
+  'join-family-invite': 96, 'join-family-coowner': 96, 'join-legacy-invite': 96, 'join-family-and-legacy': 96,
+  'cg-last-out': 127, 'cg-profile': 134, 'cg-firstrun': 134, 'cg-bear': 134, 'owner-last-out': 133,
+  'cg-persist-all': 136, 'cg-persist-one': 136, 'cg-leave': 138, 'owner-strip-legacy': 148, 'owner-invite-family': 147,
+  'owner-persist-all': 150, 'owner-persist-one': 150, 'coowner-persist-all': 150, 'owner-profile': 150,
+  'owner-email-migrate': 150, 'owner-mint-link': 150, 'owner-link-sentto': 150, 'owner-cancel-link': 150,
+  'owner-tidy-links': 150, 'owner-invite-row': 150, 'owner-invite-perfamily': 150, 'owner-cancel-invite': 150,
+  'owner-remove-member': 150, 'owner-restore-rows': 150, 'owner-leave-heir': 150, 'household-create': 154,
 };
 const SIZE_PATHS = ['join-link', 'cg-persist-all'];
 
@@ -399,7 +401,7 @@ const SCEN = [
       const p = [[['pendingInvites', NEW.email], DELETE], [['members', NEW.uid], 'caregiver'], [['memberInfo', NEW.uid], memberInfoNew('caregiver')]];
       const inv = inviteDoc(HID); delete inv.fromEmail; delete inv.invitedByName;
       return { hh, actor: NEW, aux: [['invites/' + NEW.email, inv]], writes: [sdkUpdate(H, p), sdkDelete('invites/' + NEW.email), sdkSetMerge('users/' + NEW.uid, { householdId: HID })] }; } },
-  { id: 'join-family-and-legacy', branch: 'legacy email join', site: 'joinByEmailBatch, both invites to this family held',
+  { id: 'join-family-and-legacy', branch: 'family email join', site: 'joinByEmailBatch, both invites to this family held',
     make: (s) => { const hh = household(s); hh.pendingInvites[NEW.email] = { name: 'New Person', relationship: 'Grandma', role: 'caregiver', at: NOW, perFamily: true };
       const p = [[['pendingInvites', NEW.email], DELETE], [['members', NEW.uid], 'caregiver'], [['memberInfo', NEW.uid], memberInfoNew('caregiver')]];
       return { hh, actor: NEW, aux: [['invites/' + NEW.email + '/from/' + HID, inviteDoc(HID)], ['invites/' + NEW.email, inviteDoc(HID)]],
@@ -693,10 +695,14 @@ const CG_HEAD = '|| ( isMember()';               // the first line of the caregi
 const LINKS = ['join-link-both-invites', 'join-link-family-invite', 'join-link-legacy-here', 'join-link-legacy-elsewhere', 'join-link'];
 const linkPad = (n) => editLine(RULES, LINK_HEAD, '|| ( ' + padExpr(n, FILLER) + ' && request.auth != null');
 const lowered = (n) => Object.assign({}, PINS, Object.fromEntries(LINKS.map((id) => [id, PINS[id] - n])));
+/* Enough terms in the link-join branch to put every link join under the hard floor, from the pins: the link joins
+   all cost the same since the 19 Dec reorder (what else the joiner holds no longer moves them), so they cross it
+   together, 3 terms under it so a term of rounding cannot leave one on the line. */
+const FLOOR_PAD = Math.max(...LINKS.map((id) => PINS[id])) - FLOOR_K + 3;
 // The link branch's single-use check: the link was not yet consumed before this batch.
 const SPENT_CHECK = "&& get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('consumed', false) != true";
 // The link branch's last line: she clears only her own pending row. Taking it out gains ~10 terms on every link join.
-const LINK_ROW = "&& onlyClearsOwnPending('pendingLinks', get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('rowId', request.resource.data.joinToken)) ) );";
+const LINK_ROW = "&& onlyClearsOwnPending('pendingLinks', get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.get('rowId', request.resource.data.joinToken)) ) ) ) );";
 const USERS_MATCH = 'match /users/{uid} {';   // the first line of the pointer anchor
 const pinsMoved = () => { const p = Object.assign({}, PINS, { 'join-link-retired': 60 }); delete p['cg-bear']; return p; };
 const MUTANTS = [
@@ -710,10 +716,10 @@ const MUTANTS = [
     o: () => ({ admin: true, paths: ['cg-persist-all'] }) },
   { id: 'M5', what: '5 more terms in the link-join branch: the ratchet goes red on every link join, the floor stays green', red: { A4: LINKS },
     o: () => ({ rules: linkPad(5), paths: LINKS.concat(['join-family-invite']) }) },
-  { id: 'M6', what: '10 more terms in the link-join branch, link pins lowered by 10 to hide it: the floor goes red, the ratchet stays green', red: { A5: ['join-link-both-invites'] },
-    o: () => ({ rules: linkPad(10), pins: lowered(10), paths: LINKS.concat(['join-family-invite']) }) },
-  { id: 'M7', what: '10 more terms in the link-join branch: ratchet red on every link join, and the worst crosses the hard floor', red: { A4: LINKS, A5: ['join-link-both-invites'] },
-    o: () => ({ rules: linkPad(10), paths: LINKS.concat(['join-family-invite']) }) },
+  { id: 'M6', what: FLOOR_PAD + ' more terms in the link-join branch, link pins lowered by as many to hide it: the floor goes red, the ratchet stays green', red: { A5: LINKS },
+    o: () => ({ rules: linkPad(FLOOR_PAD), pins: lowered(FLOOR_PAD), paths: LINKS.concat(['join-family-invite']) }) },
+  { id: 'M7', what: FLOOR_PAD + ' more terms in the link-join branch: ratchet red on every link join, and each crosses the hard floor', red: { A4: LINKS, A5: LINKS },
+    o: () => ({ rules: linkPad(FLOOR_PAD), paths: LINKS.concat(['join-family-invite']) }) },
   { id: 'M8', what: 'the caregiver branch lets anyone in: the removed member saves', red: { A6: ['removed-member-persist'] }, loose: ['A6'],
     o: () => ({ rules: editLine(RULES, CG_HEAD, '|| ( true'), refused: true, paths: [] }) },
   { id: 'M9', what: 'a branch that costs 10 terms more on a 2-member family', red: { A7: SIZE_PATHS },
@@ -721,7 +727,7 @@ const MUTANTS = [
   { id: 'M10', what: 'the link branch\'s single-use check gone: the removed member comes back on her spent link', red: { A6: ['removed-member-spent-link'] },
     o: () => ({ rules: editLine(RULES, SPENT_CHECK, '&& true'), refused: true, paths: [] }) },
   { id: 'M11', what: 'the link branch made ~10 terms cheaper with the pins left where they were: raise the pin', red: { A8: LINKS },
-    o: () => ({ rules: editLine(RULES, LINK_ROW, '&& true ) );'), paths: LINKS.concat(['join-family-invite']) }) },
+    o: () => ({ rules: editLine(RULES, LINK_ROW, '&& true ) ) ) );'), paths: LINKS.concat(['join-family-invite']) }) },
   { id: 'M12', what: 'a comment on the user pointer\'s match line: its anchor misses, and the per-commit note is red, not old numbers', red: { A9: ['per-commit'] },
     o: () => ({ rules: editLine(RULES, USERS_MATCH, USERS_MATCH + ' // her pointer to her family'), perCommit: true, paths: ['join-link'] }) },
   { id: 'M13', what: 'a pin left behind by a retired path, and a path with no pin', red: { A10: ['join-link-retired', 'cg-bear'] },
