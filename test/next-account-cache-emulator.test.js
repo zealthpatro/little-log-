@@ -220,10 +220,10 @@ const MUTANTS = [
     red: ['J10 an Add tab that wakes after another tab settled its claim sends nothing more'],
     edits: [["function ownClaim(uid, at) { var c = readAdopt(uid); return c && c.at === at && c.tab === TAB && !familyCopy() ? c : null; }", "function ownClaim(uid, at) { var c = readAdopt(uid); return c && c.at === at ? c : null; }"],
       ["        .then(function () { return settleOwned(user, a.at); });", "        .then(function () { if (!readAdopt(uid)) writeClaim(uid, a); return settleOwned(user, a.at); });"]] },
-  { id: 'M55', what: 'a boot that takes a claim over does not hold it', sections: ['M'], red: ['J12 and the record is never taken for a family\'s copy'],
+  { id: 'M55', what: 'a boot that takes a claim over does not hold it', sections: ['U'], red: ['J12 and the record is never taken for a family\'s copy'],
     edits: [["    c.tab = TAB; c.beat = Date.now();\n    if (!writeClaim(uid, c)) return Promise.resolve('later');\n    beatClaim(uid, at);", "    adoptOwn = at;"],
       ["function ownClaim(uid, at) { var c = readAdopt(uid); return c && c.at === at && c.tab === TAB && !familyCopy() ? c : null; }", "function ownClaim(uid, at) { var c = readAdopt(uid); return c && c.at === at && !familyCopy() ? c : null; }"]] },
-  { id: 'M56', what: 'an Add of which only some landed is told "Added"', sections: ['M'], red: ['J11 an Add of which only some landed says so'],
+  { id: 'M56', what: 'an Add of which only some landed is told "Added"', sections: ['S'], red: ['J11 an Add of which only some landed says so'],
     edits: [["return landed.length ? 'some' : 'kept'; }   // final", "return landed.length ? 'added' : 'kept'; }   // final"]] },
   { id: 'M57', what: 'an Add\'s answer is said after she signed out', sections: ['J'], red: ['J4 and once she has signed out, nothing about her Add is said on this phone'],
     edits: [["        if (!sameAccount(user) || !hhRef || hhRef.id !== hid || r === 'elsewhere') return;", "        if (r === 'elsewhere') return;"]] },
@@ -892,7 +892,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
 
 
   /* ================================================================================================ */
-  if (want('J') || want('L') || want('M')) {
+  if (want('J') || want('L') || want('M') || want('S') || want('U')) {
   console.log('\nJ. an "Add" is settled by what the server holds, whatever its own answer said (#92 delta review; L: the second review\'s rows, J6 to J9)');
     const famApp = async (hid) => (((await adminGet('households/' + hid)) || {}).app) || {};
     const has = (app, k, id) => (app[k] || []).some((x) => x && x.id === id);
@@ -1152,7 +1152,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       await P.browserContext().close();
     }
 
-    /* Third review (a settle acts only on the claim it holds; she is told what happened): section M. */
+    /* Third review (a settle acts only on the claim it holds; she is told what happened): sections M (J10), S (J11)
+       and U (J12), one row each, so each mutant of them reruns only its own row. */
     const lifecycle = async (page, state) => { const c = await page.target().createCDPSession(); await c.send('Page.setWebLifecycleState', { state }); await c.detach(); };
     /* J10 (finding 1): an Add tab that wakes after another tab settled its claim. Her record is one entry with no baby,
        so the Add is entries only. Her Add's page is frozen while its transaction is out (its beat stops); a second tab
@@ -1182,7 +1183,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
       if (process.env.NAC_DEBUG) console.log('    (J10 claims, for reading: the Add tab\'s ' + JSON.stringify(claimP) + ', then ' + JSON.stringify(await claimOf(T, uid)) + ')');
       await lifecycle(P, 'active');
       const sentA = []; P.on('request', (rq) => { if (rq.method() === 'POST' && /:commit/.test(rq.url())) sentA.push((rq.postData() || '').slice(0, 160)); });
-      await sleep(20000);   // awake, its transaction's answer is read and it settles what it no longer holds
+      await sleep(10000);   // awake, its transaction's answer is read and it settles what it no longer holds
       if (process.env.NAC_DEBUG) console.log('    [J10 the woken tab\'s commits] ' + JSON.stringify(sentA));
       P.__tx = null;
       ok('J10 an Add tab that wakes after another tab settled its claim sends nothing more: her entry is not in her family',
@@ -1196,7 +1197,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
        the milestone it brought. The one read finds her baby but not the milestone: some of it was added, the rest stays
        on the phone, and that is what she is told, never "Added". Her page's family snapshots are held back (J5), or her
        page, holding the milestone from the snapshot of her own commit, writes it back before the read. */
-    if (want('M')) {
+    if (want('S')) {
       const { P, hid, mk, msId } = await asked('Vi', 'vi.a@nextaccount.test', holdHousehold);
       await toasts(P);
       await P.evaluate(() => { window.__hhHold = true; });
@@ -1216,7 +1217,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     /* J12 (finding 2): a boot that takes a claim over holds it. His Add's page closed after its commit landed (J2b); his
        next boot settles it, its entry and photo writes slow on the line. A second tab opened meanwhile must leave the
        claim to that boot: never read them back before they land and keep the record as a family's copy. */
-    if (want('M')) {
+    if (want('U')) {
       const { P, uid, hid, mk } = await asked('Wren', 'wren.a@nextaccount.test');
       P.__tx = { re: householdCommit(hid), mode: 'never', left: 1, forward: true };
       await tap(P, 'llAdoptYes');
