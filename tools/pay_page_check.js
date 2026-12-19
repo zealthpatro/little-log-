@@ -102,18 +102,26 @@ process.on('beforeExit', () => stuck('the run ended before its summary (a wait n
 
 /* ---------- the Worker's modules, loaded in this process ---------- */
 const BILLING = path.join(ROOT, 'workers', 'pro-billing');
-const MODS = ['worker-paddle.js', 'paddle-core.js', 'pay-page.js'];
-const treeSources = () => Object.fromEntries(MODS.map((m) => [m, fs.readFileSync(path.join(BILLING, m), 'utf8')]));
-/* Each module copied to a temp dir as .mjs (import specifiers rewritten), so Node loads it as an ES module on any
-   version, whatever the repo's package type. A source the router imports that is not in MODS is refused. */
+/* The router's module graph: workers/pro-billing/<MODS> and workers/shared/<SHARED> (the webhook's store, PR2). */
+const MODS = ['worker-paddle.js', 'paddle-core.js', 'pay-page.js', 'billing-store.js', 'paddle-api.js'];
+const SHARED = ['google-auth.mjs'];
+const treeSources = () => Object.fromEntries(MODS.map((m) => [m, fs.readFileSync(path.join(BILLING, m), 'utf8')])
+  .concat(SHARED.map((m) => ['../shared/' + m, fs.readFileSync(path.join(ROOT, 'workers', 'shared', m), 'utf8')])));
+/* Each module copied to a temp dir laid out as workers/ is (pro-billing/ and shared/), as .mjs with its import
+   specifiers rewritten, so Node loads it as an ES module on any version, whatever the repo's package type. An
+   import of ./x or ../x that is not in MODS or SHARED is refused. */
+const IMPORT = /\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+const known = (spec) => (spec.startsWith('./') && MODS.includes(spec.slice(2))) || (spec.startsWith('../shared/') && SHARED.includes(spec.slice(10)));
 async function loadPay(sources) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-pay-page-'));
   try {
+    fs.mkdirSync(path.join(dir, 'pro-billing'));
+    fs.mkdirSync(path.join(dir, 'shared'));
     for (const [name, src] of Object.entries(sources)) {
-      for (const m of src.matchAll(/\bfrom\s*['"]\.\/([^'"]+)['"]/g)) if (!MODS.includes(m[1])) throw new Error(name + ' imports ./' + m[1] + ', which this checker does not load');
-      fs.writeFileSync(path.join(dir, name.replace(/\.js$/, '.mjs')), src.replace(/(\bfrom\s*['"]\.\/[^'"]+)\.js(['"])/g, '$1.mjs$2'));
+      for (const m of src.matchAll(IMPORT)) if (!known(m[1])) throw new Error(name + ' imports ' + m[1] + ', which this checker does not load');
+      fs.writeFileSync(path.join(dir, 'pro-billing', name.replace(/\.js$/, '.mjs')), src.replace(/(\bfrom\s*['"]\.{1,2}\/[^'"]+)\.js(['"])/g, '$1.mjs$2'));
     }
-    const at = (n) => pathToFileURL(path.join(dir, n.replace(/\.js$/, '.mjs'))).href;
+    const at = (n) => pathToFileURL(path.join(dir, 'pro-billing', n.replace(/\.js$/, '.mjs'))).href;
     const routerMod = await import(at('worker-paddle.js'));
     return { router: routerMod.default, routerMod, page: await import(at('pay-page.js')), core: await import(at('paddle-core.js')) };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -696,6 +704,12 @@ async function selfTestStatic(t) {
     try { got = staticFindings(await gatherStatic({ [file]: src[file].split(from).join(to) })); } catch (e) { got = [['threw', e.message]]; }
     const want = file === 'pay-page.js' ? ['one-style', 'policy'] : /logged/.test(label) ? ['error-log'] : ['policy'];
     ok('staged ' + label + ': ' + want.join(' or ') + ' goes RED', got.some((g) => want.includes(g[0])), got);
+  }
+  /* The loader mirrors workers/ and loads only the router's own graph (PR2): any other import is refused. */
+  for (const [label, file, spec] of [['an import from the admin Worker', 'billing-store.js', '../admin/src/index.mjs'], ['an import of a module not on the list', 'paddle-api.js', './guard.js']]) {
+    let threw = '';
+    try { await loadPay(Object.assign({}, src, { [file]: "import { x } from '" + spec + "';\n" + src[file] })); } catch (e) { threw = String(e.message); }
+    ok('staged ' + label + ' (' + file + '): the loader refuses it', threw.includes(file + ' imports ' + spec), threw.slice(0, 160));
   }
   /* Companions: each green. */
   const greens = [

@@ -59,8 +59,10 @@ const MUST_404 = ['.githooks/pre-push', '.githooks/pre-commit', '.github/workflo
   'design/audit', 'design/firestore.published.rules', 'storage.rules',
   // The admin Worker's entry file and config (admin spec S35): production must 404 both.
   'workers/admin/src/index.mjs', 'workers/admin/wrangler.toml',
-  // The Paddle billing Worker's rules module (Paddle plan PR1), its router and its pages (PR1b).
+  // The Paddle billing Worker's rules module (Paddle plan PR1), its router and its pages (PR1b), its store and its
+  // Paddle client (PR2).
   'workers/pro-billing/paddle-core.js', 'workers/pro-billing/worker-paddle.js', 'workers/pro-billing/pay-page.js',
+  'workers/pro-billing/billing-store.js', 'workers/pro-billing/paddle-api.js',
   // The widgets' generated native files (plan 1 Task 6): committed, so a deploy of the folder would serve them.
   'native-ios/CubbyWidget/Generated.swift', 'native-android/app/src/main/res/values/widget_strings.xml'];
 const MUST_200 = ['/', '/app/'];

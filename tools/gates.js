@@ -771,11 +771,37 @@ EMU_GATES.push(
 );
 /* Paddle billing, PR1b: the pay host's router on workerd (the pinned Miniflare, offline), section 1: both pages
    byte for byte, /health, the header table and the strict policy on every answer (404, 405, 413, 415, 400 and
-   503 included), a switch the build does not serve, and /csp-report's log lines. Emulator tier because it starts
-   a runtime; WEB_PORT is workerd's port. --self-test then breaks a temp copy of workers/pro-billing 13 ways and
-   each break must turn its named row red. */
+   503 included), a switch the build does not serve, and /csp-report's log lines. Section 2 (PR2): the webhook's
+   door with no store: 405, 413 while the body is still held, 500 config, 401 for every bad signature, a
+   rotation's second h1 and a body signed as sent, 400 stale and malformed, each with no subrequest. Emulator tier
+   because it starts a runtime; WEB_PORT is workerd's port. The -mut pass (--self-test) then breaks a temp copy of
+   the Worker's module graph 23 ways and each break must turn its named row red. */
 EMU_GATES.push(
-  { name: 'paddle-workerd', self: ['node', 'test/paddle-workerd.test.js', '--self-test'] },
+  { name: 'paddle-workerd', self: ['node', 'test/paddle-workerd.test.js'] },
+  { name: 'paddle-workerd-mut', self: ['node', 'test/paddle-workerd.test.js', '--self-test'], mut: mutOf('test/paddle-workerd.test.js', 'test/helpers/paddle-fake.js', 'workers/pro-billing/', 'workers/shared/', 'workers/admin/dev/d1-miniflare.mjs', 'tools/gates.js', 'wrangler.toml', 'worker.js'), mutOnly: true },
+);
+/* Paddle billing, PR2: the webhook end to end, worker-paddle.js on workerd writing to the REAL Firestore emulator,
+   Paddle's API a stub in the test (test/helpers/paddle-fake.js; the live host has no handler). Bind from the
+   Worker's own checkout record, trial eligibility, later changes in order, the household lock, refunds that end
+   Pro before the cancel, a 429's pause, each Firestore precondition alone inside a forced race, a Firestore error
+   answered 503, nothing of Paddle's links or custom data kept or logged, and the subrequest ceilings.
+   Self-hosting (FS_PORT, HUB_PORT, LOG_PORT, WS_PORT; WEB_PORT is workerd's). The -mut pass breaks a temp copy of
+   the module graph 64 ways and each break must turn its named rows red. */
+EMU_GATES.push(
+  { name: 'paddle-webhook-emu', self: ['node', 'test/paddle-webhook-emulator.test.js'] },
+  { name: 'paddle-webhook-emu-mut', self: ['node', 'test/paddle-webhook-emulator.test.js', '--self-test'], mut: mutOf('test/paddle-webhook-emulator.test.js', 'test/helpers/paddle-fake.js', 'workers/pro-billing/', 'workers/shared/', 'workers/admin/dev/d1-miniflare.mjs', 'tools/gates.js', 'firebase.json'), mutOnly: true },
+);
+/* Paddle billing, PR2, the app half: the same Worker on workerd writing to the Firestore emulator, read by this
+   tree's app on two phones in Chrome (the owner and a caregiver, signed in on the Auth emulator, under the real
+   rules). Pro on at bind on both phones with no reload, kept through a trial's conversion and a cancel scheduled
+   for the period end, off at the normal end and on a full refund, the Then vs Now card's exact words, and the
+   app's 3-day grace on a pinned clock, day and hour (on at 2.5 days late, off at 3.5). Selling is switched on in
+   the test's own pages only. Self-hosting (FS_PORT, AUTH_PORT, HUB_PORT, LOG_PORT, WS_PORT; WEB_PORT is
+   workerd's, STATIC_PORT the app's server). The -mut pass breaks temp copies of the app and of the Worker's
+   modules 10 ways and each break must turn its named rows red. */
+EMU_GATES.push(
+  { name: 'paddle-app-emu', self: ['node', 'test/paddle-app-emulator.test.js'] },
+  { name: 'paddle-app-emu-mut', self: ['node', 'test/paddle-app-emulator.test.js', '--self-test'], mut: mutOf('test/paddle-app-emulator.test.js', 'test/helpers/paddle-fake.js', 'workers/pro-billing/', 'workers/shared/', 'workers/admin/dev/d1-miniflare.mjs', 'tools/gates.js', MUT_APP), mutOnly: true },
 );
 
 /* The tree server's port. Inside EMU_PORT_RANGE when one is set, so a session that agreed a band stays in
