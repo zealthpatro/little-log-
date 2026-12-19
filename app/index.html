@@ -7311,9 +7311,11 @@ function historyPending(){ return !!window.cubbyHistoryPending; }
    again, so the food sheet and the visit summary (and what Copy takes from it) never keep the partial answer. */
 window.addEventListener('cubby-history', function(ev){
   if(!(ev&&ev.detail&&ev.detail.state==='complete')) return;
+  /* Only a sheet that is open now: a closed one leaves its markup behind, and the day recap shares the summary's
+     look, so each is known by its own mark on the sheet that is showing. */
   try{
-    if(document.querySelector('#firstTastes')) openFoodPrefs();
-    else if(document.querySelector('#sheet .visit-sum')) openVisitSummary();
+    if(document.querySelector('#sheet.show #firstTastes')) openFoodPrefs();
+    else if(document.querySelector('#sheet.show .visit-sum[data-sheet="visit"]')) openVisitSummary();
   }catch(e){}
 });
 /* And a message that never resolves while she is looking at it is barely better than the wrong
@@ -7325,7 +7327,7 @@ function ftWaitForHistory(){
   if(_ftWait) return;
   const until=Date.now()+60000;
   _ftWait=setInterval(()=>{
-    const open=!!document.querySelector('#firstTastes');
+    const open=!!document.querySelector('#sheet.show #firstTastes');
     if(open && historyPending() && Date.now()<until) return;
     clearInterval(_ftWait); _ftWait=null;
     if(open && !historyPending()) openFoodPrefs();
@@ -17741,7 +17743,7 @@ function openVisitSummary(){
   const b=activeBaby(); if(!b) return;
   const text=visitSummary(7);
   openSheet(`<h2>Visit summary</h2><div class="sub">A snapshot of ${escapeHtml(b.name)}'s last 7 days for your appointment.</div>
-    <pre class="visit-sum">${escapeHtml(text)}</pre>
+    <pre class="visit-sum" data-sheet="visit">${escapeHtml(text)}</pre>
     <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="copyVisitSummary()">${I.list||''} Copy summary</button>
     <button class="btn-ghost" onclick="openDoctorReport()">📄 Doctor PDF report ${isPro()?'':(tasteLeft('pdf')>0?'· ✨ try one free':'· Pro ✨')}</button>
     <button class="btn-ghost" onclick="closeSheet()">Close</button>`,'sleep');

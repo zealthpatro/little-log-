@@ -407,6 +407,39 @@ const solidEv = (id, over) => Object.assign({ id: id, type: 'feed', method: 'sol
     ok('with the answer on it', firstTried(p2).length === 1 && firstTried(p2)[0].name === 'Dairy', p2.rows);
   }
 
+  console.log('\n16b. when the rest of history lands, only a sheet that is open now is built again');
+  {
+    await load(seed({ events: [solidEv('s1', { notes: 'Yogurt', foods: [{ n: 'Yogurt', a: 'dairy' }], time: now - 3 * DAY })] }));
+    const fire = () => page.evaluate(() => { window.cubbyHistoryPending = false; window.dispatchEvent(new CustomEvent('cubby-history', { detail: { state: 'complete' } })); });
+    const shown = () => page.evaluate(() => { const s = document.getElementById('sheet'); return { show: !!(s && s.classList.contains('show')), h2: ((s && s.querySelector('h2')) || {}).textContent || '' }; });
+    // The food sheet was opened and closed: nothing pops up.
+    await page.evaluate(() => { window.cubbyHistoryPending = true; openFoodPrefs(); });
+    await sleep(300); await page.evaluate(() => closeSheet()); await sleep(500);
+    await fire(); await sleep(300);
+    const a = await shown();
+    ok('16b a food sheet closed before history landed stays closed', !a.show, a);
+    // The visit summary was opened and closed: nothing pops up.
+    await page.evaluate(() => { window.cubbyHistoryPending = true; openVisitSummary(); });
+    await sleep(300); await page.evaluate(() => closeSheet()); await sleep(500);
+    await fire(); await sleep(300);
+    const b = await shown();
+    ok('16b a visit summary closed before history landed stays closed', !b.show, b);
+    // The day recap is open (it looks like the summary): it is not swapped for the summary.
+    await page.evaluate(() => { window.cubbyHistoryPending = true; openDayRecap(); });
+    await sleep(400);
+    await fire(); await sleep(300);
+    const c = await shown();
+    ok('16b an open day recap is not swapped for the visit summary', c.show && !/Visit summary/.test(c.h2), c);
+    await page.evaluate(() => closeSheet());
+    // And an open visit summary is still built again.
+    await page.evaluate(() => { window.cubbyHistoryPending = true; openVisitSummary(); window.__vsMark = document.querySelector('#sheet .visit-sum'); });
+    await sleep(300);
+    await fire(); await sleep(300);
+    const d = await page.evaluate(() => { const el = document.querySelector('#sheet.show .visit-sum'); return { rebuilt: !!el && el !== window.__vsMark }; });
+    ok('16b an open visit summary is built again', d.rebuilt, d);
+    await page.evaluate(() => closeSheet());
+  }
+
   console.log('\n17. all nine allergens can actually be reached by a tap');
   {
     await load(seed());
