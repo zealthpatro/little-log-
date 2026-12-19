@@ -51,6 +51,12 @@ export function babyAgeLabel(birth, now) {
   return 'Baby · ' + Math.floor(months / 12) + ' years';
 }
 
+/* The plan is the billing Worker's entitlement, pro.active, the flag the app's isPro() reads (the app also
+   ends it 3 days past pro.until; that clock is not mirrored here). A subscription's status is not the plan:
+   trialing, active or past_due with active false is Free in the app, and active true is Pro whatever the
+   status says. The status rides along as a detail, in this fixed vocabulary only, never the stored string. */
+const BILLING_STATUS = Object.freeze({ trialing: 'trial', active: 'active', past_due: 'past due', paused: 'paused', canceled: 'cancelled' });
+
 /* households/{hid}, masked to §5.1's household fields. */
 export function reduceHousehold(doc, now) {
   const hid = docId(doc);
@@ -86,11 +92,13 @@ export function reduceHousehold(doc, now) {
   let youngest = 0;
   for (const b of babies) { const t = asMs(b && b.birth); if (t > youngest) youngest = t; }
   const pro = field(doc, 'pro');
+  const proMap = pro && typeof pro === 'object' ? pro : {};
   const owner = members.find((m) => m.uid === ownerUid);
   return {
     hid, ownerUid, createdAt,
     ownerFirstName: owner ? firstName(owner.name) : '',
-    plan: pro && typeof pro === 'object' && (pro.status === 'active' || pro.status === 'trialing') ? 'pro' : 'free',
+    plan: proMap.active === true ? 'pro' : 'free',
+    billingStatus: Object.prototype.hasOwnProperty.call(BILLING_STATUS, proMap.status) ? BILLING_STATUS[proMap.status] : null,
     deletionPending: rawField(doc, 'deleteAfter') !== undefined && field(doc, 'deleteAfter') !== null,
     members, invited,
     babies: babies.length,
