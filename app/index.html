@@ -7693,7 +7693,7 @@ function mlToUnit(ml,unit){ return unit==='oz'?ml/ML_PER_OZ:ml; }
 function fmtVol(ml,unit){ return fmtPumpAmount(mlToUnit(ml,unit),unit); }
 function volReaderUnit(){ return state.settings.unit==='oz'?'oz':'ml'; }
 function volSum(evs){ let ml=0, unknown=0; (evs||[]).forEach(e=>{ if(!(+e.amount>0)) return; const u=volUnitOf(e); if(!u){ unknown++; return; } ml+=volToMl(e.amount,u); }); return {ml, unknown}; }
-function volUnknownNote(n){ return n?`, ${n} amount${n===1?'':'s'} left out with no unit`:''; }
+function volUnknownNote(n){ return n?(n===1?', 1 bottle has no unit, so it isn’t counted':`, ${n} bottles have no unit, so they aren’t counted`):''; }
 /* One reading of a set of events, in the unit of the most recent session, so a fortnight that mixes
    ml and oz still adds to one number instead of a nonsense sum of two scales. The latest session is
    found by time rather than by list position, because not every caller hands this newest-first. */

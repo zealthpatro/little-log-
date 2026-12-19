@@ -64,7 +64,7 @@ const T9 = CLOCK - 4 * HOUR, T11 = CLOCK - 2 * HOUR;
 
   const load = (s) => page.evaluate((x) => { try { closeSheet(); } catch (e) {} Object.assign(state, JSON.parse(JSON.stringify(x))); }, s);
   const recap = async (s) => { await load(s); return page.evaluate(() => dayRecapText()); };
-  const bottleLine = (t) => { const m = String(t).match(/bottle \d+[^),]*(?:, \d+ amounts? left out with no unit)?/); return m ? m[0] : null; };
+  const bottleLine = (t) => { const m = String(t).match(/bottle \d+[^),]*(?:, \d+ bottles? (?:has|have) no unit, so (?:it isn’t|they aren’t) counted)?/); return m ? m[0] : null; };
   const vol = (t, re) => { const m = String(t).match(re); return m ? parseFloat(m[1]) : null; };
 
   console.log('\n1. the day recap');
@@ -124,7 +124,9 @@ const T9 = CLOCK - 4 * HOUR, T11 = CLOCK - 2 * HOUR;
     const legacy = bottleLine(await recap(seed([bottle('a', 'b1', 4, undefined, T9), bottle('b', 'b1', 4, 'oz', T11)], 'oz')));
     ok('an entry from before units were saved reads in the household\'s unit', /~8 oz\b/.test(legacy), legacy);
     const odd = bottleLine(await recap(seed([bottle('a', 'b1', 120, 'ml', T9), bottle('b', 'b1', 2, 'cups', T11)], 'ml')));
-    ok('a unit that is neither is left out of the total, and the line says so', /~120 ml, 1 amount left out with no unit/.test(odd), odd);
+    ok('a unit that is neither is left out of the total, and the line says so', /~120 ml, 1 bottle has no unit, so it isn’t counted/.test(odd), odd);
+    const odd2 = bottleLine(await recap(seed([bottle('a', 'b1', 120, 'ml', T9), bottle('b', 'b1', 2, 'cups', T11), bottle('c', 'b1', 3, 'cups', T11 + 60000)], 'ml')));
+    ok('two of them are named as two', /~120 ml, 2 bottles have no unit, so they aren’t counted/.test(odd2), odd2);
   }
 
   console.log('\n4. the bottle sheet\'s unit buttons');
