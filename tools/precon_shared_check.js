@@ -364,7 +364,8 @@ const seed = (over) => Object.assign({
     const store = fs.readFileSync(path.join(ROOT, 'app/store-firebase.js'), 'utf8');
     const fn = store.slice(store.indexOf('async function syncSharedPrecon'), store.indexOf('async function syncPregJourney'));
     ok('syncSharedPrecon exists', fn.length > 200, fn.length);
-    ok('it writes the single field path data.precon', /update\(\{ 'data\.precon': p\.precon \|\| \[\]/.test(fn), fn);
+    // A read-merge-write since P1 (Dec 2026): still an update of that one field path, never the whole doc.
+    ok('it writes the single field path data.precon', /update\((?:ref, )?\{ 'data\.precon': (?:p\.precon \|\| \[\]|out),/.test(fn) && !/\.set\(/.test(fn), fn);
     // Paired with the length, because an empty slice makes "contains no .set(" true for free.
     ok('it never .set()s the whole journey from a non-owner', fn.length > 200 && !/\.set\(/.test(fn), fn);
     ok('a refusal drops the signature so the owner\'s list comes back', /knownPrecon = null;/.test(fn), fn);
