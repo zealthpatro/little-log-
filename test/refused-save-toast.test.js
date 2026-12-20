@@ -34,8 +34,8 @@ ok('app/store-firebase.js has the functions this judges', !missing.length, missi
 if (missing.length) { console.log('\nREFUSED-SAVE-TOAST: FAIL'); process.exit(1); }
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 
-function phone() {
-  const writes = [], toasts = [];
+function phone(srcParts) {
+  const writes = [], toasts = [], rechecks = [];
   const pending = (rec) => new Promise((res, rej) => { rec.land = res; rec.refuse = rej; writes.push(rec); });
   const ctx = {
     state: { events: [{ id: 'eA', type: 'diaper', kind: 'wet', time: 5000, authorId: 'olive' }], meds: [], babies: [], settings: {} },
@@ -48,13 +48,14 @@ function phone() {
     eventsRef: { doc: (id) => ({ set: (d) => pending({ kind: 'set', id, d }), delete: () => pending({ kind: 'delete', id }) }) },
     docKey: (id) => String(id),
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    recheckMembership: (force) => rechecks.push(force),   // r3.3: a refusal asks at once, forced past the 30 s throttle
     isConnErr: () => false,   // the connection branch of errText is not what this judges
     ensureMaternalListeners() {}, syncPregJourney: () => Promise.resolve(), syncMaternal: () => Promise.resolve(), syncPregArchive: () => Promise.resolve(),
     setTimeout: () => 99, clearTimeout() {}, console: { warn() {}, log() {} }, Promise, JSON, Object, Date, Math, String,
   };
   vm.createContext(ctx);
-  vm.runInContext(parts.map((p) => p[1]).join('\n'), ctx);
-  return { ctx, writes, toasts };
+  vm.runInContext((srcParts || parts).map((p) => p[1]).join('\n'), ctx);
+  return { ctx, writes, toasts, rechecks };
 }
 // §A7, as a reader would check it. Each rule is one a refused-save message has broken somewhere before.
 function voice(t) {
@@ -95,6 +96,51 @@ function voice(t) {
   console.log('3. the voice check can fail');
   ok('it refuses the old wording', voice('Cubby wasn’t allowed to save that. If you’ve been removed from this circle, sign out and back in.').length > 0);
   ok('and an em-dash', voice('That didn’t save — sign out and back in, you can').length > 0);
+  console.log('4. a refused save asks whether she is still a member (deletion watchdog, r3.3)');
+  /* One refusal, on the NEXT write this push makes (never an earlier one: section 1's write is already refused, and
+     finding it again refuses nothing, so the second push would land and the row below could never fail). It says
+     whether a refusal really happened: the push's fail count went up by one. */
+  const refuse = async (ph, err) => {
+    const from = ph.writes.length, f0 = ph.ctx.pushNow._fails || 0;
+    ph.ctx.pushTimer = 7;
+    const d = ph.ctx.pushNow();
+    await settle();
+    const wr = ph.writes.slice(from).find((x) => x.kind === 'set' && x.id === 'eA');
+    if (wr) wr.refuse(err);
+    ph.writes.slice(from).filter((x) => x !== wr).forEach((x) => x.land && x.land());
+    try { await d; } catch (e2) {}
+    await settle();
+    return { issued: !!wr, fails: (ph.ctx.pushNow._fails || 0) - f0 };
+  };
+  const DENIED = Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+  ok('the refusal in section 1 asked once, forced', p.rechecks.length === 1 && p.rechecks[0] === true, p.rechecks);
+  const second = await refuse(p, DENIED);   // a second refusal on the same phone, inside the 2 minute gate
+  ok('the second refusal really happened (a new write, refused, one more failure)', second.issued && second.fails === 1, second);
+  ok('a second refusal inside 2 minutes does not ask again', p.rechecks.length === 1, p.rechecks);
+  const off = phone();
+  const offOut = await refuse(off, Object.assign(new Error('unavailable'), { code: 'unavailable' }));
+  ok('the transient failure really happened (a new write, refused, one failure)', offOut.issued && offOut.fails === 1, offOut);
+  ok('an offline or transient failure never asks', off.rechecks.length === 0 && off.toasts.length === 1, { r: off.rechecks, t: off.toasts });
+  console.log('5. the same rows go red on a planted break (each break is a copy of pushNow with one change)');
+  const CALL = 'if (denied) recheckMembership(true);', GATE_END = '      // Offline/transient errors back off gently';
+  const push = parts.find((x) => x[0] === 'pushNow')[1];
+  ok('the line to move or cut is in pushNow, once, and so is the line after the gate', push.split(CALL).length === 2 && push.split(GATE_END).length === 2);
+  const broken = (fn) => parts.map((x) => (x[0] === 'pushNow' ? [x[0], fn(x[1])] : x));
+  // The two refusals in a row, as row 4 judges them: how many asks each one left behind.
+  const twoRefusals = async (srcParts) => {
+    const ph = phone(srcParts);
+    const a = await refuse(ph, DENIED), asksAfterFirst = ph.rechecks.length;
+    const b = await refuse(ph, DENIED);
+    return { really: a.issued && a.fails === 1 && b.issued && b.fails === 1, first: asksAfterFirst, total: ph.rechecks.length };
+  };
+  const real = await twoRefusals();
+  ok('as built: the first refusal asks, the second (inside 2 minutes) does not', real.really && real.first === 1 && real.total === 1, real);
+  // Break A: the call moved OUT of the 2 minute gate, so every refusal asks. Row 4 must see a second ask.
+  const outside = await twoRefusals(broken((src) => src.replace('\n        ' + CALL, '').replace(GATE_END, '      ' + CALL + '\n' + GATE_END)));
+  ok('planted break A (call outside the 2 minute gate): the second refusal asks again, so row 4 would FAIL', outside.really && outside.first === 1 && outside.total === 2, outside);
+  // Break B: the call cut out. Row 1 (the section 1 refusal asked once) must see no ask.
+  const cut = await twoRefusals(broken((src) => src.replace(CALL, '')));
+  ok('planted break B (call cut out): a refusal asks nothing, so the section 1 row would FAIL', cut.really && cut.total === 0, cut);
   console.log('\n' + pass + ' passed, ' + fail + ' failed\nREFUSED-SAVE-TOAST: ' + (fail ? 'FAIL' : 'PASS'));
   process.exit(fail ? 1 : 0);
 })();

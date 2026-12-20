@@ -5080,6 +5080,7 @@
           else if (navigator.onLine === false) window.toast && window.toast('You look offline. Cubby will sync when you’re back.');
           else window.toast && window.toast('That didn’t sync just now. We’ll try again.');
         } catch (e2) {}
+        if (denied) recheckMembership(true);
       }
       // Offline/transient errors back off gently; a rules denial will not heal on a timer, so it
       // goes straight to the 5 min ceiling instead of hammering a door that is closed.

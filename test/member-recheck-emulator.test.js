@@ -54,7 +54,6 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const PW = 'emulator-only-pw-memberrecheck';
 const STORE_FILE = path.join(ROOT, 'app', 'store-firebase.js');
 const REFUSED_LINE = 'if (denied) recheckMembership(true);';
-const HAS_REFUSED = fs.readFileSync(STORE_FILE, 'utf8').split(REFUSED_LINE).length === 2;
 
 let pass = 0, fail = 0;
 const ok = (n, c, extra) => {
@@ -80,17 +79,16 @@ const MUTANTS = [
   { id: 'tick-when-hidden', what: 'the tick asks while the page is hidden', sections: ['T1c'],
     red: ['T1c hidden: no check in the window'],
     edits: [["if (document.visibilityState === 'visible' && navigator.onLine !== false) recheckMembership(true);", 'if (navigator.onLine !== false) recheckMembership(true);']] },
-  { id: 'no-refused-trigger', what: 'a refused save does not ask', sections: ['T2'], needsRefusedLine: true,
+  { id: 'no-refused-trigger', what: 'a refused save does not ask', sections: ['T2'],
     red: ['T2 refused save: the note comes up within 10 s of the log'],
     edits: [[REFUSED_LINE, '']] },
-  { id: 'refused-throttled', what: 'a refused save asks without force, so the throttle drops it', sections: ['T2'], needsRefusedLine: true,
+  { id: 'refused-throttled', what: 'a refused save asks without force, so the throttle drops it', sections: ['T2'],
     red: ['T2 refused save: the note comes up within 10 s of the log'],
     edits: [[REFUSED_LINE, 'if (denied) recheckMembership();']] },
   { id: 'proof-via-get', what: 'the proof is a document get from the server, answered by the cached view', sections: ['T3'],
     red: ['T3 quiet listener: the note comes up within 20 s'],
     edits: [['serverAsk(ref).catch(function (err) {', "ref.get({ source: 'server' }).catch(function (err) {"]] },
 ];
-const LIVE_MUTANTS = MUTANTS.filter((m) => !m.needsRefusedLine || HAS_REFUSED);
 function mutantStore(id) {
   const m = MUTANTS.find((x) => x.id === id);
   if (!m) return null;
@@ -126,9 +124,8 @@ if (!process.env.MEMBER_RECHECK_INNER) {
   let code = !part ? runOnce({}, false).code : 0;
   if (process.argv.includes('--self-test')) {
     const k = part ? Number(part[1]) : 1, n = part ? Number(part[2]) : 1;
-    const mine = LIVE_MUTANTS.filter((m, i) => i % n === k - 1);
+    const mine = MUTANTS.filter((m, i) => i % n === k - 1);
     console.log('\nmutants' + (part ? ' (part ' + k + '/' + n + ')' : '') + ': one line out of the served store each; the rows written for it must go red\n');
-    if (!HAS_REFUSED) console.log('  SKIP T2, no-refused-trigger and refused-throttled: the refused-save line (' + REFUSED_LINE + ') is not in app/store-firebase.js yet (the stop zone of this build; it lands with PR #92)\n');
     let bad = 0;
     for (const m of mine) {
       if (!mutantStore(m.id)) { bad++; console.log('  FAIL ' + m.id + ' no longer applies to app/store-firebase.js: it would prove nothing'); continue; }
@@ -207,7 +204,6 @@ async function until(fn, ms) {
 /* ---------- inner phase ---------- */
 (async () => {
   console.log('\na removed caregiver reaches the note with no tab switch, real client, real rules (' + (MUTANT ? 'MUTANT ' + MUTANT : 'the tree as it is') + ')\n');
-  if (!HAS_REFUSED) console.log('  (T2 SKIPPED: ' + REFUSED_LINE + ' is not in app/store-firebase.js yet; it lands with PR #92)\n');
   const serveProc = spawn('node', [path.join(ROOT, 'tools', 'serve.js')],
     { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(WEB_PORT) }) });
   process.on('exit', () => { try { serveProc.kill(); } catch (e) {} });
@@ -385,7 +381,7 @@ async function until(fn, ms) {
   }
 
   /* ---- T2: a refused save ---- */
-  if (want('T2') && HAS_REFUSED) {
+  if (want('T2')) {
     console.log('T2. A refused save asks at once, forced past the 30 s throttle');
     const P = await caraOn('T2', {});
     const n0 = P.page.__checks.length;
