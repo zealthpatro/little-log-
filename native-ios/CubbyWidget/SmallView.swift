@@ -188,7 +188,13 @@ struct SmallWidgetView: View {
                         .minimumScaleFactor(Self.minScale)
                 }
                 if let ago = model.ago { agoLine(ago) }
-                if let asleep = model.asleep { quietLine(asleep) }
+                if let asleep = model.asleep {
+                    if let short = model.asleepShort {
+                        ViewThatFits(in: .horizontal) { quietLine(asleep).fixedSize(); quietLine(short) }
+                    } else {
+                        quietLine(asleep)
+                    }
+                }
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .ignore)
@@ -197,11 +203,11 @@ struct SmallWidgetView: View {
         }
     }
 
-    /// Each button opens Cubby on its sheet for this baby and writes nothing (Phase A).
+    /// Each button opens Cubby on its sheet for this baby (Both, for twins) and writes nothing (Phase A).
     private var buttonRow: some View {
         HStack(spacing: Self.buttonGap) {
             ForEach(buttons, id: \.key) { button in
-                Button(intent: CubbyOpenIntent(action: button.key, baby: model.baby)) {
+                Button(intent: CubbyOpenIntent(action: button.key, baby: button.baby ?? model.baby)) {
                     SmallButtonFace(button: button)
                 }
                 .buttonStyle(.plain)
@@ -229,11 +235,17 @@ struct SmallWidgetView: View {
     }
 
     /// "1 hr, 5 min ago · Dad", as the 16 November board draws it. The logger is the first thing to go where the line
-    /// does not fit.
+    /// does not fit; a twin's name (`whose`) is not, it is the answer to "which one".
     private func agoLine(_ ago: String) -> some View {
-        ViewThatFits(in: .horizontal) {
-            if let by = model.by { quietLine(ago + WCopy.sepDot + by).fixedSize() }
-            quietLine(ago)
+        Group {
+            if model.whose, let by = model.by {
+                quietLine(ago + WCopy.sepDot + by)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    if let by = model.by { quietLine(ago + WCopy.sepDot + by).fixedSize() }
+                    quietLine(ago)
+                }
+            }
         }
     }
 

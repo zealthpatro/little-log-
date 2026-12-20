@@ -389,3 +389,38 @@ extension SmallWidgetTests {
                        [.bottle, .moon, .nappy, .pump, .star, .health])
     }
 }
+
+// ---- twins on the small widget (spec F12) ---------------------------------------------------------------------------
+extension SmallWidgetTests {
+    private func twins(feeds: (Double?, Double?), naps: (Double?, Double?) = (nil, nil)) -> SmallWidgetModel {
+        var a = baby("b1", "Robin", feed: feeds.0), b = baby("b2", "Wren", feed: feeds.1)
+        a["nap"] = naps.0.map { ["start": $0, "ack": NSNull()] as [String: Any] as Any } ?? NSNull()
+        b["nap"] = naps.1.map { ["start": $0, "ack": NSNull()] as [String: Any] as Any } ?? NSNull()
+        var o = try! JSONSerialization.jsonObject(with: Data(app(babies: [a, b]).utf8)) as! [String: Any]
+        o["twins"] = true
+        o["buttons"] = ["feed", "sleep", "diaper"]
+        return model(json(o))
+    }
+
+    func testTwinsNameBothAndSayWhoseFeedIsNewest() {
+        let m = twins(feeds: (feedMs, feedMs + 10 * 60_000))
+        XCTAssertEqual(m.name, "Robin and Wren")
+        XCTAssertEqual(m.labelTail, "")
+        XCTAssertEqual(m.clock, "2:20")
+        XCTAssertEqual(m.by, "Wren")
+        XCTAssertTrue(m.whose, "the twin's name is never dropped for width")
+        XCTAssertEqual(m.a11y, "Robin and Wren's last feed, 2:20 AM")
+        XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?baby=both&from=widget")
+        XCTAssertEqual(m.baby, "both")
+        XCTAssertEqual(m.buttons.map(\.a11y), ["Sleep for Robin and Wren, opens Cubby", "Feed for Robin and Wren, opens Cubby"])
+    }
+
+    func testTwinsSayWhichOneIsAsleep() {
+        XCTAssertEqual(twins(feeds: (feedMs, nil), naps: (nil, feedMs + 30 * 60_000)).asleep,
+                       "Wren" + WCopy.sepDot + "Asleep since 2:40 AM")
+        XCTAssertEqual(twins(feeds: (feedMs, nil), naps: (nil, feedMs + 30 * 60_000)).asleepShort, "Wren" + WCopy.sepDot + WCopy.statusAsleepNow)
+        XCTAssertEqual(twins(feeds: (feedMs, nil), naps: (feedMs, feedMs)).asleep, WCopy.statusAsleepNow)
+        XCTAssertNil(twins(feeds: (nil, nil)).asleep)
+        XCTAssertEqual(twins(feeds: (nil, nil)).notYet, WCopy.statusNoFeed)
+    }
+}

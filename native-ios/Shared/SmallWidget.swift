@@ -12,6 +12,8 @@ struct SmallSnapshot: Decodable, Equatable {
     let at: Double
     let activeBabyId: String?
     let babies: [Baby]
+    /// Exactly two babies born at most a day apart (CubbySince.isTwins). Absent from an older app.
+    var twins: Bool? = nil
     /// The buttons the app says this viewer has for a baby (app/widget-snapshot.js widgetShortcuts). Empty or absent:
     /// the widget draws no button at all.
     let shortcuts: [String]?
@@ -177,6 +179,8 @@ struct SmallButton: Equatable {
     var label: String
     var a11y: String
     var glyph: ButtonGlyph = .star
+    /// The one baby this button opens for where it is not the widget's: a twins widget's Health (spec 6.4).
+    var baby: String? = nil
 }
 
 /// What the small widget draws. Four faces, and none of them is ever just a word:
@@ -206,8 +210,12 @@ struct SmallWidgetModel: Equatable {
     var ago: String?
     /// Who logged that feed, when it was not this phone's own user.
     var by: String? = nil
+    /// `by` names which twin that feed was, so it is never dropped for width.
+    var whose = false
     /// "Asleep since 2:40 AM" while a nap runs.
     var asleep: String? = nil
+    /// Where "Wren · Asleep since 2:40 AM" does not fit: "Wren · Asleep now". Twins only.
+    var asleepShort: String? = nil
     /// What VoiceOver reads for the words on the widget (each button says its own sentence).
     var a11y: String = WCopy.wordCubby
     /// The baby a button opens Cubby for: the one shown, or nil (the sample, or an id a link cannot carry).
@@ -298,6 +306,7 @@ enum SmallWidget {
         if let words = plain(shown) { return words }
         guard case let .baby(s, baby) = shown else { return mark() }
         let nowMs = now.timeIntervalSince1970 * 1000
+        if let pair = twinPair(s) { return twinsModel(s, pair, picked: picked, nowMs: nowMs, calendar: calendar) }
         var m = SmallWidgetModel(mode: .feed, url: WidgetLink.url(baby: baby.id) ?? WidgetLink.home)
         m.name = baby.name
         m.labelTail = WCopy.sepDot + WCopy.smallLastFeed
@@ -320,6 +329,77 @@ enum SmallWidget {
             let asleep = WCopy.fill(WCopy.lockAsleepSince, ["time": p.clock + " " + p.meridiem])
             m.asleep = asleep
             m.a11y += ". " + asleep
+        }
+        return m
+    }
+}
+
+// ---- twins (spec 6.4, F12) ----------------------------------------------------------------------------------------
+
+extension SmallWidget {
+    typealias Twins = (SmallSnapshot.Baby, SmallSnapshot.Baby)
+
+    /// Twins are two babies born at most a day apart (the app says so in `twins`). Siblings, and three or more babies,
+    /// stay on the active baby.
+    static func twinPair(_ s: SmallSnapshot) -> Twins? {
+        guard s.twins == true, s.babies.count == 2 else { return nil }
+        return (s.babies[0], s.babies[1])
+    }
+
+    static func twinNames(_ babies: [SmallSnapshot.Baby]) -> String {
+        babies.map(\.name).joined(separator: WCopy.namesAnd)
+    }
+
+    static func napStart(_ b: SmallSnapshot.Baby) -> Double? {
+        b.nap.flatMap { $0.start.isFinite ? $0.start : nil }
+    }
+
+    /// The buttons for both twins: they say both names and open the sheet with Both. While a nap runs Sleep wears the stop
+    /// square and names who sleeps. Health, with one twin unwell, opens for that twin; with both unwell Cubby asks which.
+    static func twinFaces(_ keys: [String], _ pair: Twins) -> [SmallButton] {
+        let both = [pair.0, pair.1]
+        let sleepers = both.filter { napStart($0) != nil }
+        var faces = SmallButtons.faces(keys, name: twinNames(both), napping: !sleepers.isEmpty)
+        if !sleepers.isEmpty, let i = faces.firstIndex(where: { $0.key == "sleep" }) {
+            faces[i].a11y = WCopy.fill(WCopy.a11yStopSleepOpensFor, ["names": twinNames(sleepers)])
+        }
+        let unwell = both.filter { $0.healthOpen ?? false }
+        if unwell.count == 1, let i = faces.firstIndex(where: { $0.key == "health" }) {
+            faces[i].baby = WidgetLink.isBabyId(unwell[0].id) ? unwell[0].id : nil
+            faces[i].a11y = WCopy.fill(WCopy.a11yHealthFor, ["names": unwell[0].name])
+        }
+        return faces
+    }
+
+    /// Small, both twins: "Robin and Wren", the newest feed of the two and whose it was, and who sleeps.
+    static func twinsModel(_ s: SmallSnapshot, _ pair: Twins, picked: [String], nowMs: Double, calendar: Calendar) -> SmallWidgetModel {
+        let both = [pair.0, pair.1]
+        let names = twinNames(both)
+        var m = SmallWidgetModel(mode: .feed, url: WidgetLink.url(baby: "both") ?? WidgetLink.home)
+        m.name = WCopy.fill(WCopy.smallTwinsLabel, ["names": names])
+        m.baby = "both"
+        let unwell = both.contains { $0.healthOpen ?? false }
+        let keys = SmallButtons.resolve(picked: picked, allowed: SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? []), healthOpen: unwell)
+        m.buttons = twinFaces(keys, pair)
+        let fed = both.filter { ($0.last.feed ?? .nan).isFinite }
+        if let newest = fed.max(by: { ($0.last.feed ?? 0) < ($1.last.feed ?? 0) }), let feed = WidgetAnchor(newest.last.feed, nowMs: nowMs, calendar: calendar) {
+            m.clock = feed.clock
+            m.meridiem = feed.meridiem
+            m.ago = feed.day ?? feed.ago
+            m.by = newest.name
+            m.whose = true
+            m.a11y = WCopy.fill(WCopy.a11yLastFeedBoth, ["names": names, "time": feed.said])
+        } else {
+            m.notYet = WCopy.statusNoFeed
+            m.a11y = WCopy.fill(WCopy.a11yNoFeed, ["names": names])
+        }
+        let sleepers = both.compactMap { b in napStart(b).map { (b, $0) } }
+        if let first = sleepers.first {
+            let p = WidgetClock.parts(first.1, calendar)
+            let since = WCopy.fill(WCopy.lockAsleepSince, ["time": p.clock + " " + p.meridiem])
+            m.asleep = sleepers.count == 1 ? first.0.name + WCopy.sepDot + since : WCopy.statusAsleepNow
+            if sleepers.count == 1 { m.asleepShort = first.0.name + WCopy.sepDot + WCopy.statusAsleepNow }
+            m.a11y += ". " + (sleepers.count == 1 ? first.0.name + ": " + since : WCopy.statusAsleepNow)
         }
         return m
     }

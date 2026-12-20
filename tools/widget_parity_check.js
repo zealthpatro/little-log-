@@ -802,7 +802,7 @@ PLANTS.push(
   ['B19) a button stroked in a system colour', 'small widget colours: every foregroundStyle', [sub(SMALLV, '.strokeBorder(palette.buttonStroke(button.key)', '.strokeBorder(Color(hex: 0x123456)')]],
   ['B20) a system colour in BoardView', 'small widget reads no system colour: a semantic system style', [sub(BOARDV, '.foregroundStyle(palette.ink)', '.foregroundStyle(.primary)')]],
   ['B21) a system font in LockView', 'small widget reads no system font: a system text style', [sub(LOCKV, 'var body: some View { Text(model.inline) }', 'var body: some View { Text(model.inline).font(.footnote) }')]],
-  ['B22) a button on the board that is not the open intent', 'widgets: every button is CubbyOpenIntent', [sub(BOARDV, 'Button(intent: CubbyOpenIntent(action: button.key, baby: model.baby))', 'Button(intent: LogFeedIntent())')]],
+  ['B22) a button on the board that is not the open intent', 'widgets: every button is CubbyOpenIntent', [sub(BOARDV, 'Button(intent: CubbyOpenIntent(action: button.key, baby: button.baby ?? model.baby))', 'Button(intent: LogFeedIntent())')]],
   ['B23) a link on a Lock Screen face', 'widgets: every button is CubbyOpenIntent', [sub(LOCKV, 'var body: some View { Text(model.inline) }', 'var body: some View { Link("", destination: model.url) }')]],
   ['B24) the board placeholder reading stored data', 'board widget provider: placeholder()', [sub(BUNDLE, 'model: BoardWidget.sample())', 'model: BoardWidget.model(stored(), now: Date()))')]],
   ['B25) the board timeline ignoring the picked button', 'board widget provider: the snapshot and the timeline', [sub(BUNDLE, 'BoardWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal)', 'BoardWidget.model(snap, now: $0, calendar: cal)')]],

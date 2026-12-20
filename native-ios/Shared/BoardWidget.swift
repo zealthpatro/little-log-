@@ -1,7 +1,7 @@
 // The medium, large and Lock Screen widgets (cubby.medium, cubby.lock) as words: what one stored snapshot says at one
 // moment. Pure Foundation, like SmallWidget.swift, whose faces, clock, buttons and links these reuse; the extension's
-// views only draw what this returns, and every word comes from WCopy (Generated.swift). Both show the ACTIVE baby only:
-// there is no baby picker and no twins "Both" in this build.
+// views only draw what this returns, and every word comes from WCopy (Generated.swift). They show the ACTIVE baby, or both
+// twins at once (spec 6.4); there is no baby picker in this build.
 import Foundation
 
 // ---- medium and large ---------------------------------------------------------------------------------------------
@@ -27,6 +27,15 @@ struct BoardFact: Equatable {
     var a11y: String
 }
 
+/// One twin's row on a two-baby board: its name, then "Last feed 2:10 AM" or "Asleep since 2:40 AM".
+struct TwinRow: Equatable {
+    var name: String
+    var text: String
+    var sub: String? = nil
+    var subIsAgo = false
+    var a11y: String
+}
+
 struct BoardModel: Equatable {
     /// Signed out, stale, no baby, quiet or loss, nothing stored: the small widget's own face. nil: the board is drawn.
     var plain: SmallWidgetModel? = nil
@@ -39,6 +48,8 @@ struct BoardModel: Equatable {
     var updated = ""
     /// Feed, sleep, nappy, in that order.
     var facts: [BoardFact] = []
+    /// A row each for twins; then `facts`, `name` and `age` are empty.
+    var rows: [TwinRow] = []
     /// Feed, Sleep, Nappy and the fourth; fewer when the household does not have one. Never on a `plain` face.
     var buttons: [SmallButton] = []
     var baby: String? = nil
@@ -89,6 +100,7 @@ enum BoardWidget {
     }
 
     private static func board(_ s: SmallSnapshot, _ baby: SmallSnapshot.Baby, picked: String, nowMs: Double, calendar: Calendar) -> BoardModel {
+        if let pair = SmallWidget.twinPair(s) { return twinsBoard(s, pair, picked: picked, nowMs: nowMs, calendar: calendar) }
         var m = BoardModel()
         m.url = WidgetLink.url(baby: baby.id) ?? WidgetLink.home
         m.baby = WidgetLink.isBabyId(baby.id) ? baby.id : nil
@@ -126,6 +138,37 @@ enum BoardWidget {
         let napping = baby.nap.map { $0.start.isFinite } ?? false
         m.buttons = SmallButtons.faces(keys(picked: picked, allowed: allowed, healthOpen: baby.healthOpen ?? false), name: baby.name, napping: napping)
         // The medium button is wide enough for the whole action; the small one keeps "Sleep" (F9).
+        for i in m.buttons.indices where napping && m.buttons[i].key == "sleep" { m.buttons[i].label = WCopy.buttonStopSleep }
+        return m
+    }
+}
+
+extension BoardWidget {
+    /// Twins (spec 6.4): the header names nobody, a row each says the feed or the nap, and the buttons open for Both.
+    fileprivate static func twinsBoard(_ s: SmallSnapshot, _ pair: SmallWidget.Twins, picked: String, nowMs: Double, calendar: Calendar) -> BoardModel {
+        let both = [pair.0, pair.1]
+        var m = BoardModel()
+        m.url = WidgetLink.url(baby: "both") ?? WidgetLink.home
+        m.baby = "both"
+        let at = WidgetClock.parts(s.at, calendar)
+        m.updated = WCopy.fill(WCopy.headerUpdated, ["time": at.clock + " " + at.meridiem])
+        m.rows = both.map { b in
+            if let start = SmallWidget.napStart(b) {
+                let p = WidgetClock.parts(start, calendar)
+                let began = p.clock + " " + p.meridiem
+                return TwinRow(name: b.name, text: WCopy.fill(WCopy.lockAsleepSince, ["time": began]),
+                               a11y: WCopy.fill(WCopy.a11yAsleepSince, ["name": b.name, "time": began]))
+            }
+            guard let t = WidgetAnchor(b.last.feed, nowMs: nowMs, calendar: calendar) else {
+                return TwinRow(name: b.name, text: WCopy.statusNoFeed, a11y: WCopy.fill(WCopy.a11yNoFeed, ["names": b.name]))
+            }
+            return TwinRow(name: b.name, text: WCopy.fill(WCopy.lockLastFeed, ["time": t.time]), sub: t.day ?? t.ago, subIsAgo: t.day == nil,
+                           a11y: WCopy.fill(WCopy.a11yLastFeed, ["name": b.name, "time": t.said]))
+        }
+        let allowed = SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? [])
+        let unwell = both.contains { $0.healthOpen ?? false }
+        let napping = both.contains { SmallWidget.napStart($0) != nil }
+        m.buttons = SmallWidget.twinFaces(keys(picked: picked, allowed: allowed, healthOpen: unwell), pair)
         for i in m.buttons.indices where napping && m.buttons[i].key == "sleep" { m.buttons[i].label = WCopy.buttonStopSleep }
         return m
     }

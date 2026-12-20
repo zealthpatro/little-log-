@@ -384,3 +384,53 @@ extension BoardWidgetTests {
         XCTAssertEqual(awake?.glyph, .moon)
     }
 }
+
+// ---- twins (spec 6.4): a medium on a twins family shows a row each --------------------------------------------------
+extension BoardWidgetTests {
+    private func twins(_ a: [String: Any], _ b: [String: Any], are: Bool = true) -> BoardModel {
+        var o = try! JSONSerialization.jsonObject(with: Data(snap([a, b]).utf8)) as! [String: Any]
+        o["twins"] = are
+        return board(json(o))
+    }
+
+    func testTwinsGetARowEachWithTheFeedOrTheNap() {
+        let m = twins(baby(), baby("b2", "Wren", nap: feedMs + 30 * 60_000))
+        XCTAssertEqual(m.rows.map(\.name), ["Robin", "Wren"])
+        XCTAssertEqual(m.rows.map(\.text), ["Last feed 2:10 AM", "Asleep since 2:40 AM"])
+        XCTAssertEqual(m.rows.map(\.sub), [ago65, nil])
+        XCTAssertTrue(m.facts.isEmpty, "no single baby's columns")
+        XCTAssertEqual(m.name, "", "the header names nobody")
+        XCTAssertFalse(m.updated.isEmpty)
+        XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?baby=both&from=widget")
+        XCTAssertEqual(m.baby, "both")
+        XCTAssertEqual(keys(m), ["feed", "sleep", "diaper", "activity"])
+        XCTAssertEqual(m.buttons.first { $0.key == "feed" }?.a11y, "Feed for Robin and Wren, opens Cubby")
+        let sleep = m.buttons.first { $0.key == "sleep" }
+        XCTAssertEqual(sleep?.label, "Stop sleep")
+        XCTAssertEqual(sleep?.a11y, "Stop sleep for Wren, opens Cubby")
+    }
+
+    func testATwinWithNoFeedSaysSoAndAnOldFeedKeepsItsDay() {
+        let m = twins(baby(feed: nil), baby("b2", "Wren", feed: feedMs - 26 * 3_600_000))
+        XCTAssertEqual(m.rows.first?.text, WCopy.statusNoFeed)
+        XCTAssertNil(m.rows.first?.sub)
+        XCTAssertNotNil(m.rows.last?.sub)
+        XCTAssertEqual(m.rows.last?.subIsAgo, false, "a day label is never dropped")
+    }
+
+    func testSiblingsStayOnTheActiveBaby() {
+        let m = twins(baby(), baby("b2", "Wren"), are: false)
+        XCTAssertTrue(m.rows.isEmpty)
+        XCTAssertEqual(m.name, "Robin")
+        XCTAssertEqual(m.baby, "b1")
+    }
+
+    func testTwinsHealthGoesToTheUnwellTwin() {
+        let one = twins(baby(), baby("b2", "Wren", healthOpen: true))
+        XCTAssertEqual(one.buttons.map(\.key).last, "health")
+        XCTAssertEqual(one.buttons.map(\.baby), [nil, nil, nil, "b2"])
+        XCTAssertEqual(one.buttons.last?.a11y, "Health for Wren, opens Cubby")
+        let both = twins(baby(healthOpen: true), baby("b2", "Wren", healthOpen: true))
+        XCTAssertNil(both.buttons.last?.baby, "both unwell: Cubby asks which")
+    }
+}
