@@ -439,10 +439,18 @@ const NET = `(() => {
         owner.get = async function () {
           const snap = await lget.apply(this, arguments);
           if (window.__holdList && /\/mhealth\/[^/]+\/cat$/.test(String(this.path || ''))) {
-            window.__listed = true;
+            window.__listed = true; window.__releaseTx(); // her write goes on now: the list it would join is already taken
             await Promise.race([Promise.all(window.__txs.map((p) => p.catch(() => {}))), new Promise((r) => setTimeout(r, 15000))]);
           }
           return snap;
+        };
+        /* A deletion that waits for her write is waiting by the time it has read her users doc (its step before the
+           wait): her write is let go 1.5 s after that read, so a deletion that does not wait has listed her records by then. */
+        const dget = F.DocumentReference.prototype.get;
+        F.DocumentReference.prototype.get = function () {
+          const r = dget.apply(this, arguments);
+          if (window.__holdList && /^users\/[^/]+$/.test(String(this.path || ''))) r.then(() => setTimeout(() => window.__releaseTx(), 1500), () => {});
+          return r;
         };
         window.__holdTx = true; window.__holdList = true;
         const p = state.pregnancy;
@@ -452,7 +460,7 @@ const NET = `(() => {
         persist();
       }, cat);
       ok('(precondition: it is on its way, its read held)', !!(await until(() => xia.P.evaluate(() => window.__txHeld > 0), 15000)));
-      await xia.P.evaluate(() => { window.__del = window.LL.deleteAccount().then(() => 'ok', (e) => (e && (e.code || e.message)) || String(e)); setTimeout(() => window.__releaseTx(), 4000); });
+      await xia.P.evaluate(() => { window.__del = window.LL.deleteAccount().then(() => 'ok', (e) => (e && (e.code || e.message)) || String(e)); setTimeout(() => window.__releaseTx(), 20000); });
       const del = await Promise.race([xia.P.evaluate(() => window.__del), sleep(90000).then(() => 'timed out')]).catch((e) => 'threw ' + e.message);
       ok('X her account deletion finishes', del === 'ok', del);
       ok('(precondition: the deletion read what to remove)', await xia.P.evaluate(() => !!window.__listed).catch(() => false));
