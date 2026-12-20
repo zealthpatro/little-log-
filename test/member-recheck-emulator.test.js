@@ -241,7 +241,10 @@ async function until(fn, ms) {
       const u = rq.url();
       if (rq.method() === 'POST' && /documents:batchGet/.test(u) && HID) {
         let body = ''; try { body = rq.postData() || ''; } catch (e) {}
-        if (body.indexOf('households/' + HID) >= 0) page.__checks.push(Date.now());
+        // A check is a batchGet that names the household document itself, compared by exact name: a substring also
+        // counts a read of households/<id>/members/..., or of another household whose id starts the same.
+        let docs = []; try { docs = JSON.parse(body).documents || []; } catch (e) {}
+        if (docs.some((d) => typeof d === 'string' && d.endsWith('/documents/households/' + HID))) page.__checks.push(Date.now());
       }
       if (MUT_STORE && /\/app\/store-firebase\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: MUT_STORE });
       else if (page.__listenCut && /\/Listen\/channel/.test(u)) rq.abort('internetdisconnected');

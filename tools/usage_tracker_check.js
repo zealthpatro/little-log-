@@ -815,6 +815,10 @@ function liftVoice() {
 /* The parts a unit reads must each be present and non-empty, or the row names the part: voice() judges the joined
    unit, and voice('Deleting your account. ') returns no breaks, so a missing line would pass without this. */
 function missingParts(card, names) { return names.filter((n) => !card || typeof card[n] !== 'string' || !card[n].trim()); }
+/* The two S8c clauses that can only report an ABSENCE, as named matchers, so a companion row can stage a string each
+   must match (an absence that nothing ever staged is green whether or not the matcher can see). */
+const toastSaysDeleting = (t) => !!(t && t.show && /Deleting your account\.\.\./.test(t.text));
+const saysDoneOrFailed = (s) => /\bdeleted\b|Nothing was deleted|Could not/.test(s);
 SECTIONS.S8c = async (b, base, R) => {
   console.log('\nS8c. account deletion: the card while it runs, the way out at 15 s, a held Log out, and a stop she may have missed');
   const { ctx, page } = await openApp(b, base, { slowShim: true });
@@ -855,7 +859,7 @@ SECTIONS.S8c = async (b, base, R) => {
     const c1 = await card(), t1 = await toastNow();
     reads.first = c1;
     R.ok('S8c.up', 'step 1: within 300 ms of the tap the card is at the centre, titled "Deleting your account", with no button, no hold line and no "Deleting your account..." toast, and the card has the focus',
-      pre1 && !!c1 && c1.centre && c1.title === 'Deleting your account' && c1.buttons === 0 && c1.holds === 0 && c1.focus && !(t1 && t1.show && /Deleting your account\.\.\./.test(t1.text)), { pre1, c1, t1 });
+      pre1 && !!c1 && c1.centre && c1.title === 'Deleting your account' && c1.buttons === 0 && c1.holds === 0 && c1.focus && !toastSaysDeleting(t1), { pre1, c1, t1 });
 
     // Step 2: S8c.slow
     const pre2 = !!c1 && (await page.evaluate(() => window.__s8.calls)) === 1;
@@ -863,7 +867,7 @@ SECTIONS.S8c = async (b, base, R) => {
     reads.second = c2;
     R.ok('S8c.slow', 'step 2: at the shimmed 15 s the card is in its second state: its own title, line and small line, one button "Keep using Cubby", no hold line, and not one word of done or failed',
       pre2 && !!c2 && c2.title !== 'Deleting your account' && !missingParts(c2, ['title', 'line', 'small']).length && c2.buttons === 1 && c2.button === 'Keep using Cubby' && c2.holds === 0
-        && !/\bdeleted\b|Nothing was deleted|Could not/.test(c2.all), { pre2, c2 });
+        && !saysDoneOrFailed(c2.all), { pre2, c2 });
 
     // Step 3: S8c.keep
     const pre3 = !!c2 && c2.buttons === 1;
@@ -904,14 +908,14 @@ SECTIONS.S8c = async (b, base, R) => {
     await keepTap(); await sleep(150);
     await settleRun(0, 'partly');
     await sleep(300);
-    const c6 = await card(), t6a = await toastNow();
+    const t6a = await toastNow();   // no card check here: step 6 tapped Keep, so the card is gone either way; step 8 judges that
     await sleep(4000);
     const t6b = await toastNow();
     await page.evaluate(() => document.getElementById('toast').click());
     await sleep(150);
     const t6c = await toastNow();
-    R.ok('S8c.stop-said', 'step 6: a stop after the second state leaves no card, and says "Could not finish deleting. Please try again" in a tappable toast still shown 4 s later, which one tap closes',
-      pre6 && c6 === null && !!t6a && t6a.show && t6a.tappable && t6a.text === 'Could not finish deleting. Please try again' && !!t6b && t6b.show && !!t6c && !t6c.show, { pre6, c6, t6a, t6b, t6c });
+    R.ok('S8c.stop-said', 'step 6: a stop after the second state says "Could not finish deleting. Please try again" in a tappable toast still shown 4 s later, which one tap closes',
+      pre6 && !!t6a && t6a.show && t6a.tappable && t6a.text === 'Could not finish deleting. Please try again' && !!t6b && t6b.show && !!t6c && !t6c.show, { pre6, t6a, t6b, t6c });
 
     // Step 7: S8c.signout-after
     const pre7 = await idle();
@@ -976,6 +980,11 @@ SECTIONS.S8c = async (b, base, R) => {
       R.ok('S8c.voice-spoken', 'companion: voice() fails "One moment. This usually takes a few seconds." (not spoken to her)', voice('One moment. This usually takes a few seconds.').length > 0);
       R.ok('S8c.voice-parts', 'companion: the parts check fails a first state whose line is empty', missingParts({ title: 'Deleting your account', line: '' }, ['title', 'line']).join() === 'line');
     }
+    // Companions for the two absence clauses (S8c.up, S8c.slow): in-process, each matcher is made to FIND a staged string.
+    R.ok('S8c.up-companion', 'companion: the "no Deleting your account... toast" matcher finds one when it is staged, and not a shown card title or a hidden toast',
+      toastSaysDeleting({ show: true, text: 'Deleting your account...' }) && !toastSaysDeleting({ show: true, text: 'Deleting your account' }) && !toastSaysDeleting({ show: false, text: 'Deleting your account...' }) && !toastSaysDeleting(null));
+    R.ok('S8c.slow-companion', 'companion: the "no deleted / Nothing was deleted / Could not" matcher finds each of them when staged, and not the second state\'s own words',
+      ['Your account is deleted', 'Nothing was deleted. Please try again', 'Could not finish deleting'].every(saysDoneOrFailed) && !saysDoneOrFailed('Deleting your account. Keep using Cubby'));
   } finally { await ctx.close(); }
 };
 
@@ -2267,12 +2276,14 @@ const ALL_MUTANTS = [
   { id: 'recheck-after-signout', file: 'app/store-firebase.js', want: ['S23b.fast-signin-stays'], sections: ['S23b'],
     edits: [['if (accessLostShown || !refAtLoss || refAtLoss !== hhRef) return;', 'if (accessLostShown || !refAtLoss) return;'],
       ["if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost();", "if (err && err.code === 'permission-denied') confirmAccessLost();"]] },
-  /* S8c, the deletion card (nine mutants; each edit string occurs in its file, and the real anchors above are not
+  /* S8c, the deletion card (ten mutants; each edit string occurs in its file, and the real anchors above are not
      touched). card-is-toast: the first state is today's toast again. no-slow-state: the 15 s timer removed. keep-stays:
      the button does nothing. second-run: the single-flight line removed (a second tap starts a second run).
      signout-not-held: LL.signOut no longer asks the card first (the store's file). hold-silent: the hold line's draw
      removed. stop-toast-short: a late stop speaks for 1.9 s again. handle-after-run: delRun set after the run starts
-     (a stand-in that throws at once then holds Log out for good). card-outlives-run: neither settle path removes the card. */
+     (a stand-in that throws at once then holds Log out for good). card-outlives-run: neither settle path removes the card.
+     card-outlives-stop: only the catch path's delCardGone() is gone (a stop leaves the card up; step 6 cannot see it, as it has
+     tapped Keep, so step 8 does). */
   { id: 'card-is-toast', file: 'app/index.html', want: ['S8c.up'], sections: ['S8c'],
     edits: [["  delCard(run);\n  run.timer=setTimeout(", "  toast('Deleting your account...');\n  run.timer=setTimeout("]] },
   { id: 'no-slow-state', file: 'app/index.html', want: ['S8c.slow'], sections: ['S8c'],
@@ -2289,8 +2300,10 @@ const ALL_MUTANTS = [
     edits: [['const late=run.slow?{ms:7000,tapToDismiss:true}:undefined;', 'const late=undefined;']] },
   { id: 'handle-after-run', file: 'app/index.html', want: ['S8c.sync-throw'], sections: ['S8c'],
     edits: [['  delRun=run;\n  delCard(run);', '  delCard(run);'], ['  })();\n  return run.p;', '  })();\n  delRun=run;\n  return run.p;']] },
-  { id: 'card-outlives-run', file: 'app/index.html', want: ['S8c.done-on-top', 'S8c.stop-said'], sections: ['S8c'],
+  { id: 'card-outlives-run', file: 'app/index.html', want: ['S8c.done-on-top'], sections: ['S8c'],
     edits: [['    await window.LL.deleteAccount();\n    delCardGone();', '    await window.LL.deleteAccount();'], ['  }catch(e){\n    delCardGone();', '  }catch(e){']] },
+  { id: 'card-outlives-stop', file: 'app/index.html', want: ['S8c.signout-held-i'], sections: ['S8c'],
+    edits: [['  }catch(e){\n    delCardGone();', '  }catch(e){']] },
   { id: 'note-not-on-signin', file: 'app/index.html', want: ['S8b.login-signed-out', 'S22.late-says', 'S23.stopped-says'], sections: ['S8b', 'S22', 'S23'],
     edits: [["if(signedOut&&typeof window.LL.signInNote==='function') window.LL.signInNote(", 'if(false) window.LL.signInNote(']] },
   { id: 'stage-forgotten', file: 'app/store-firebase.js', want: ['S23.door-again-says'], sections: ['S23'],
