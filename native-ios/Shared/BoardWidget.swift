@@ -123,7 +123,10 @@ enum BoardWidget {
         m.facts = [feed, sleep, nappy]
 
         let allowed = SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? [])
-        m.buttons = SmallButtons.faces(keys(picked: picked, allowed: allowed, healthOpen: baby.healthOpen ?? false), name: baby.name)
+        let napping = baby.nap.map { $0.start.isFinite } ?? false
+        m.buttons = SmallButtons.faces(keys(picked: picked, allowed: allowed, healthOpen: baby.healthOpen ?? false), name: baby.name, napping: napping)
+        // The medium button is wide enough for the whole action; the small one keeps "Sleep" (F9).
+        for i in m.buttons.indices where napping && m.buttons[i].key == "sleep" { m.buttons[i].label = WCopy.buttonStopSleep }
         return m
     }
 }

@@ -370,3 +370,17 @@ final class BoardWidgetTests: XCTestCase {
         XCTAssertNotEqual(hidden.pngData(), fed.pngData())
     }
 }
+
+// ---- the approved 16 November look ----------------------------------------------------------------------------------
+extension BoardWidgetTests {
+    func testWhileANapRunsTheBoardButtonReadsStopSleep() {
+        let asleep = BoardWidget.model(json: snap([baby(nap: feedMs + 30 * 60_000)]), now: now, calendar: utc)
+        let stop = asleep.buttons.first { $0.key == "sleep" }
+        XCTAssertEqual(stop?.label, "Stop sleep")
+        XCTAssertEqual(stop?.glyph, .stop)
+        XCTAssertEqual(stop?.a11y, "Stop sleep for Robin, opens Cubby")
+        let awake = BoardWidget.model(json: snap([baby()]), now: now, calendar: utc).buttons.first { $0.key == "sleep" }
+        XCTAssertEqual(awake?.label, "Sleep")
+        XCTAssertEqual(awake?.glyph, .moon)
+    }
+}

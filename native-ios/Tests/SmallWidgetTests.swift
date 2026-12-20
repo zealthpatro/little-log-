@@ -356,3 +356,36 @@ final class SmallWidgetTests: XCTestCase {
         }
     }
 }
+
+// ---- the approved 16 November look: what the words and glyphs say ---------------------------------------------------
+extension SmallWidgetTests {
+    private func snap(nap: Double?, by: String?) -> String {
+        var b = baby("b1", "Robin", feed: feedMs)
+        b["by"] = ["feed": by.map { $0 as Any } ?? NSNull(), "sleep": NSNull(), "nappy": NSNull()]
+        b["nap"] = nap.map { ["start": $0, "ack": NSNull()] as [String: Any] as Any } ?? NSNull()
+        var o = try! JSONSerialization.jsonObject(with: Data(app(babies: [b]).utf8)) as! [String: Any]
+        o["buttons"] = ["feed", "sleep", "diaper"]
+        return json(o)
+    }
+
+    func testTheSmallWidgetNamesWhoLoggedTheFeed() {
+        XCTAssertEqual(model(snap(nap: nil, by: "Dad")).by, "Dad")
+        XCTAssertNil(model(snap(nap: nil, by: nil)).by, "your own feed carries no name")
+    }
+
+    func testANapShowsOnTheSmallWidget() {
+        let m = model(snap(nap: feedMs + 30 * 60_000, by: nil))
+        XCTAssertEqual(m.asleep, "Asleep since 2:40 AM")
+        XCTAssertTrue(m.a11y.contains("Asleep since 2:40 AM"), m.a11y)
+        let sleep = m.buttons.first { $0.key == "sleep" }
+        XCTAssertEqual(sleep?.label, "Sleep", "F9: the small button keeps its short word")
+        XCTAssertEqual(sleep?.glyph, .stop)
+        XCTAssertEqual(sleep?.a11y, "Stop sleep for Robin, opens Cubby")
+        XCTAssertNil(model(snap(nap: nil, by: nil)).asleep)
+    }
+
+    func testEveryButtonCarriesItsGlyph() {
+        XCTAssertEqual(["feed", "sleep", "diaper", "pump", "activity", "health"].map { ButtonGlyph.of($0) },
+                       [.bottle, .moon, .nappy, .pump, .star, .health])
+    }
+}

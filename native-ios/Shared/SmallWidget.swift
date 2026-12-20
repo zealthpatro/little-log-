@@ -141,19 +141,42 @@ enum SmallButtons {
     }
 
     /// The drawn buttons with their words: the action's own label, and the "opens Cubby" sentence a screen reader says.
-    static func faces(_ keys: [String], name: String) -> [SmallButton] {
+    /// While a nap runs the sleep button wears the stop square and says so: tapping it opens Cubby to stop the sleep.
+    static func faces(_ keys: [String], name: String, napping: Bool = false) -> [SmallButton] {
         keys.compactMap { key in
             guard let action = WActions.all.first(where: { $0.key == key }),
                   let said = WCopy.text("a11y." + (key == "diaper" ? "nappy" : key) + "For") else { return nil }
-            return SmallButton(key: key, label: action.label, a11y: WCopy.fill(said, ["names": name]))
+            var face = SmallButton(key: key, label: action.label, a11y: WCopy.fill(said, ["names": name]), glyph: ButtonGlyph.of(key))
+            if napping && key == "sleep" {
+                face.glyph = .stop
+                face.a11y = WCopy.fill(WCopy.a11yStopSleepOpensFor, ["names": name])
+            }
+            return face
+        }
+    }
+}
+
+/// The line icon a button wears above its word, as the approved 16 November board draws them.
+enum ButtonGlyph: Equatable {
+    case bottle, moon, stop, nappy, pump, star, health
+
+    static func of(_ key: String) -> ButtonGlyph {
+        switch key {
+        case "feed": return .bottle
+        case "sleep": return .moon
+        case "diaper": return .nappy
+        case "pump": return .pump
+        case "health": return .health
+        default: return .star
         }
     }
 }
 
 struct SmallButton: Equatable {
     let key: String
-    let label: String
-    let a11y: String
+    var label: String
+    var a11y: String
+    var glyph: ButtonGlyph = .star
 }
 
 /// What the small widget draws. Four faces, and none of them is ever just a word:
@@ -181,6 +204,10 @@ struct SmallWidgetModel: Equatable {
     var notYet: String?
     /// "1 hr, 5 min ago", "Just now", or a day label ("Yesterday", "Sat", "14 Oct") for an older feed.
     var ago: String?
+    /// Who logged that feed, when it was not this phone's own user.
+    var by: String? = nil
+    /// "Asleep since 2:40 AM" while a nap runs.
+    var asleep: String? = nil
     /// What VoiceOver reads for the words on the widget (each button says its own sentence).
     var a11y: String = WCopy.wordCubby
     /// The baby a button opens Cubby for: the one shown, or nil (the sample, or an id a link cannot carry).
@@ -276,15 +303,23 @@ enum SmallWidget {
         m.labelTail = WCopy.sepDot + WCopy.smallLastFeed
         m.baby = WidgetLink.isBabyId(baby.id) ? baby.id : nil
         let keys = SmallButtons.resolve(picked: picked, allowed: SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? []), healthOpen: baby.healthOpen ?? false)
-        m.buttons = SmallButtons.faces(keys, name: baby.name)
+        let nap = baby.nap.flatMap { $0.start.isFinite ? $0 : nil }
+        m.buttons = SmallButtons.faces(keys, name: baby.name, napping: nap != nil)
         if let feed = WidgetAnchor(baby.last.feed, nowMs: nowMs, calendar: calendar) {
             m.clock = feed.clock
             m.meridiem = feed.meridiem
             m.ago = feed.day ?? feed.ago
             m.a11y = WCopy.fill(WCopy.a11yLastFeed, ["name": baby.name, "time": feed.said])
+            m.by = baby.by?.feed
         } else {
             m.notYet = WCopy.statusNoFeed
             m.a11y = WCopy.fill(WCopy.a11yNoFeed, ["names": baby.name])
+        }
+        if let nap = nap {
+            let p = WidgetClock.parts(nap.start, calendar)
+            let asleep = WCopy.fill(WCopy.lockAsleepSince, ["time": p.clock + " " + p.meridiem])
+            m.asleep = asleep
+            m.a11y += ". " + asleep
         }
         return m
     }

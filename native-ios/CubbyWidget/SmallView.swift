@@ -188,6 +188,7 @@ struct SmallWidgetView: View {
                         .minimumScaleFactor(Self.minScale)
                 }
                 if let ago = model.ago { agoLine(ago) }
+                if let asleep = model.asleep { quietLine(asleep) }
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .ignore)
@@ -227,20 +228,25 @@ struct SmallWidgetView: View {
         .foregroundStyle(palette.inkSoft)
     }
 
-    /// The ago line, led by the feed-coloured dot: decoration beside a text label (spec 6.1).
+    /// "1 hr, 5 min ago · Dad", as the 16 November board draws it. The logger is the first thing to go where the line
+    /// does not fit.
     private func agoLine(_ ago: String) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(palette.feed).frame(width: 7, height: 7).widgetAccentable()
-            Text(ago)
-                .brandFont(.body, 12, weight: 700, scales: .footnote)
-                .foregroundStyle(palette.inkSoft)
-                .lineLimit(1)
-                .minimumScaleFactor(Self.minScale)
+        ViewThatFits(in: .horizontal) {
+            if let by = model.by { quietLine(ago + WCopy.sepDot + by).fixedSize() }
+            quietLine(ago)
         }
+    }
+
+    private func quietLine(_ s: String) -> some View {
+        Text(s)
+            .brandFont(.body, 12, weight: 700, scales: .footnote)
+            .foregroundStyle(palette.inkSoft)
+            .lineLimit(1)
+            .minimumScaleFactor(Self.minScale)
     }
 }
 
-/// One small-widget button: its word on its category's soft fill, with the "opens Cubby" arrow at the top right.
+/// One widget button: its line icon over its word on its category's soft fill, with the "opens Cubby" arrow at the top right.
 struct SmallButtonFace: View {
     let button: SmallButton
     @Environment(\.colorScheme) private var scheme
@@ -249,11 +255,14 @@ struct SmallButtonFace: View {
     var body: some View {
         let palette = SmallPalette(scheme, renderingMode)
         let shape = RoundedRectangle(cornerRadius: SmallWidgetView.buttonCorner, style: .continuous)
-        Text(button.label)
-            .brandFont(.body, 12, weight: 800, scales: .footnote)
-            .foregroundStyle(palette.buttonInk(button.key))
-            .lineLimit(1)
-            .minimumScaleFactor(SmallWidgetView.minScale)
+        VStack(spacing: 2) {
+            GlyphView(button: button, palette: palette)
+            Text(button.label)
+                .brandFont(.body, 12, weight: 800, scales: .footnote)
+                .foregroundStyle(palette.buttonInk(button.key))
+                .lineLimit(1)
+                .minimumScaleFactor(SmallWidgetView.minScale)
+        }
             .padding(.horizontal, 3)
             .padding(.top, 4)
             .frame(maxWidth: .infinity)
@@ -268,6 +277,69 @@ struct SmallButtonFace: View {
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
+    }
+}
+
+/// A button's line icon, 13pt. The stop square is filled, the others are stroked, as on the approved board.
+struct GlyphView: View {
+    let button: SmallButton
+    let palette: SmallPalette
+    static let side: CGFloat = 13
+
+    var body: some View {
+        Group {
+            if button.glyph == .stop {
+                GlyphShape(glyph: button.glyph).fill(palette.buttonInk(button.key))
+            } else {
+                GlyphShape(glyph: button.glyph).stroke(palette.buttonInk(button.key),
+                                                      style: StrokeStyle(lineWidth: Self.side * 2 / 24, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .frame(width: Self.side, height: Self.side)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The board's own line icons on a 24 by 24 grid (Design canvas, Suite-16), drawn so no system symbol or colour is used.
+struct GlyphShape: Shape {
+    let glyph: ButtonGlyph
+
+    func path(in r: CGRect) -> Path {
+        var path = Path()
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + r.width * x / 24, y: r.minY + r.height * y / 24) }
+        func move(_ x: CGFloat, _ y: CGFloat) { path.move(to: p(x, y)) }
+        func line(_ x: CGFloat, _ y: CGFloat) { path.addLine(to: p(x, y)) }
+        func bend(_ x: CGFloat, _ y: CGFloat, _ cx: CGFloat, _ cy: CGFloat) { path.addQuadCurve(to: p(x, y), control: p(cx, cy)) }
+        switch glyph {
+        case .bottle:
+            move(9, 3); line(15, 3); line(15, 7); bend(14, 9, 15, 8.2); line(14, 21); line(10, 21); line(10, 9); bend(9, 7, 9, 8.2)
+            path.closeSubpath()
+        case .moon:
+            move(20, 14.5)
+            path.addArc(center: p(16.87, 7.14), radius: r.width * 8 / 24, startAngle: .degrees(67), endAngle: .degrees(203), clockwise: false)
+            path.addArc(center: p(12.63, 11.36), radius: r.width * 8 / 24, startAngle: .degrees(-113), endAngle: .degrees(23), clockwise: true)
+            path.closeSubpath()
+        case .stop:
+            move(7, 7); line(17, 7); line(17, 17); line(7, 17)
+            path.closeSubpath()
+        case .nappy:
+            move(4, 7); line(20, 7); line(17.5, 16.5); bend(14.5, 19, 17, 19); line(9.5, 19); bend(6.5, 16.5, 7, 19)
+            path.closeSubpath()
+        case .star:
+            move(12, 3); line(14.6, 8.6); line(20.6, 9.3); line(16.1, 13.4); line(17.3, 19.4); line(12, 16.9)
+            line(6.7, 19.4); line(7.9, 13.4); line(3.4, 9.3); line(9.4, 8.6)
+            path.closeSubpath()
+        case .health:
+            path.addRoundedRect(in: CGRect(origin: p(4, 4), size: CGSize(width: r.width * 16 / 24, height: r.height * 16 / 24)),
+                                cornerSize: CGSize(width: r.width * 3 / 24, height: r.height * 3 / 24))
+            move(12, 8); line(12, 16); move(8, 12); line(16, 12)
+        case .pump:
+            move(6, 8); line(14, 8); line(14, 13); bend(10, 17, 14, 17); bend(6, 13, 6, 17)
+            path.closeSubpath()
+            move(14, 10); line(17, 10); line(20, 13); line(20, 17); bend(18, 19, 20, 19); line(16, 19)
+            move(10, 4); line(10, 8)
+        }
+        return path
     }
 }
 
