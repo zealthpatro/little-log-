@@ -22,10 +22,12 @@
  *   T3  quiet listener: Cara, the tick shim; every /Listen/channel request is aborted and the open stream is cut, so
  *       the SDK never hears of the removal; the note within 20 s, from a check that sends a batchGet.
  *
- * Mutants (--self-test): no-tick, tick-throttled, tick-when-hidden, no-refused-trigger, refused-throttled,
- * proof-via-get. no-refused-trigger and refused-throttled edit the refused-save line in pushNow's catch; while that
- * line is not in the store (it waits for PR #92 to land: the stop zone of the r3.3 build), T2 and those two mutants
- * are SKIPPED, loudly, and the rest run.
+ *   T1d busy: Olga, the same shim, every check's answer held for 6.5 s. The tick fires every 2 s, so with no in-flight
+ *       guard 3 checks go out; with it, one.
+ *
+ * Mutants (--self-test): no-tick, tick-throttled, tick-when-hidden, no-busy-flag, no-refused-trigger,
+ * refused-throttled, proof-via-get. no-refused-trigger and refused-throttled edit the refused-save line in
+ * pushNow's catch, which is in the store now, so T2 and every mutant run: none is skipped.
  *
  *   node test/member-recheck-emulator.test.js [--self-test [--part=k/n]]
  *
@@ -68,17 +70,20 @@ const get = (url) => new Promise((res) => {
 
 /* MUTANTS: one line out of the store the browser is served (the checkout's own file stays as it is). `red` names the
    rows that must FAIL; a mutation that no longer applies fails too, since it would prove nothing. */
-const TICK_BODY = "  setInterval(function () {\n    if (document.visibilityState === 'visible' && navigator.onLine !== false) recheckMembership(true);\n  }, MEMBER_TICK_MS);\n";
+const TICK_BODY = "  var memberTickBusy = false;   // a tick skips while its last ask is still out: a slow answer is not stacked under the next\n  setInterval(function () {\n    if (memberTickBusy) return;\n    if (document.visibilityState === 'visible' && navigator.onLine !== false) {\n      memberTickBusy = true;\n      Promise.resolve(recheckMembership(true)).finally(function () { memberTickBusy = false; });\n    }\n  }, MEMBER_TICK_MS);\n";
 const MUTANTS = [
   { id: 'no-tick', what: 'the 5 minute tick removed', sections: ['T1', 'T1c'],
     red: ['T1 tick: the note comes up within 15 s of the removal', 'T1c visible: at least 2 checks in 10 s and no note'],
     edits: [[TICK_BODY, '']] },
   { id: 'tick-throttled', what: 'the tick asks without force, so the 30 s throttle drops it', sections: ['T1', 'T1c'],
     red: ['T1 tick: the note comes up within 15 s of the removal', 'T1c visible: at least 2 checks in 10 s and no note'],
-    edits: [['recheckMembership(true);\n  }, MEMBER_TICK_MS);', 'recheckMembership();\n  }, MEMBER_TICK_MS);']] },
+    edits: [['Promise.resolve(recheckMembership(true)).finally', 'Promise.resolve(recheckMembership()).finally']] },
   { id: 'tick-when-hidden', what: 'the tick asks while the page is hidden', sections: ['T1c'],
     red: ['T1c hidden: no check in the window'],
-    edits: [["if (document.visibilityState === 'visible' && navigator.onLine !== false) recheckMembership(true);", 'if (navigator.onLine !== false) recheckMembership(true);']] },
+    edits: [["if (document.visibilityState === 'visible' && navigator.onLine !== false) {\n      memberTickBusy = true;", "if (navigator.onLine !== false) {\n      memberTickBusy = true;"]] },
+  { id: 'no-busy-flag', what: 'the tick has no in-flight guard, so a slow answer is stacked under the next tick', sections: ['T1d'],
+    red: ['T1d busy: one ask out at a time while the answer is held (at most 1 check in 6.5 s)'],
+    edits: [['    if (memberTickBusy) return;\n', '']] },
   { id: 'no-refused-trigger', what: 'a refused save does not ask', sections: ['T2'],
     red: ['T2 refused save: the note comes up within 10 s of the log'],
     edits: [[REFUSED_LINE, '']] },
@@ -229,7 +234,7 @@ async function until(fn, ms) {
     o = o || {};
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
-    page.__checks = []; page.__listenCut = false;
+    page.__checks = []; page.__listenCut = false; page.__hold = false; page.__held = [];
     const rec = { label, errs: [], page };
     await page.setBypassServiceWorker(true);
     await page.setRequestInterception(true);
@@ -244,6 +249,7 @@ async function until(fn, ms) {
       }
       if (MUT_STORE && /\/app\/store-firebase\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: MUT_STORE });
       else if (page.__listenCut && /\/Listen\/channel/.test(u)) rq.abort('internetdisconnected');
+      else if (page.__hold && rq.method() === 'POST' && /documents:batchGet/.test(u)) page.__held.push(rq);   // T1d: the answer waits
       else rq.continue();
     });
     page.on('pageerror', (e) => { rec.errs.push(e.message); });
@@ -378,6 +384,22 @@ async function until(fn, ms) {
     const inHidden = stamps().filter((x) => x >= t + 2500 && x <= t + 12500);
     ok('T1c hidden: no check in the window', inHidden.length === 0, { checks: inHidden.map((x) => x - t), all: stamps().map((x) => x - t) });
     await O.page.evaluate(() => { delete document.visibilityState; delete document.hidden; });
+  }
+
+  /* ---- T1d: a slow answer is not stacked under the next tick ---- */
+  if (want('T1d')) {
+    console.log('T1d. A member: while a check is still out, the tick does not send another');
+    const pg = O.page;
+    await sleep(2500);   // let any ask already out settle, so the window below starts clean
+    pg.__held = []; pg.__hold = true;
+    const a0 = Date.now();
+    await sleep(6500);   // the shim ticks every 2 s: 3 ticks land in the window
+    const sent = pg.__checks.filter((t) => t >= a0 && t <= a0 + 6500).length;
+    pg.__hold = false;
+    const held = pg.__held.splice(0);
+    for (const rq of held) { try { rq.continue(); } catch (e) {} }
+    ok('(T1d: the held answer is a check that was really sent, so the row below is not about silence)', sent >= 1 || held.length >= 1, { sent, held: held.length });
+    ok('T1d busy: one ask out at a time while the answer is held (at most 1 check in 6.5 s)', sent <= 1, { sent });
   }
 
   /* ---- T2: a refused save ---- */

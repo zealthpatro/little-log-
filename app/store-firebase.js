@@ -1379,6 +1379,9 @@
 
   window.LL.signOut = async function () {
     if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return;
+    /* Her deletion running in ANOTHER tab of hers holds Log out here too: that tab's heartbeat (cubby-deleting:<uid>,
+       T106) is believed only while 0 to 15 s old, so a closed tab lets go of this hold within 15 s. */
+    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Hold on, your account is being deleted in another tab.'); } catch (e) {} return; }
     // First, before anything waits: a re-listen waits while she signs out (T94 rounds 3, 4). A wait, never a drop:
     // the sign-out's teardown drops it once she has really left; if she has not, it goes after.
     relistenHold = true;
@@ -5076,7 +5079,7 @@
         try {
           /* DESIGN.md §A7: the plain fact first, then the one thing that helps, to her, in her words.
              "Cubby wasn’t allowed to save that" spoke about Cubby in a rules engine's terms. */
-          if (denied) window.toast && window.toast('That didn’t save. If you’ve been removed from this circle, sign out and back in.');
+          if (denied) { if (!deletingAccount) window.toast && window.toast('That didn’t save. If you’ve been removed from this circle, sign out and back in.'); }
           else if (navigator.onLine === false) window.toast && window.toast('You look offline. Cubby will sync when you’re back.');
           else window.toast && window.toast('That didn’t sync just now. We’ll try again.');
         } catch (e2) {}
@@ -5223,7 +5226,7 @@
     var ref = hhRef;
     if (!ref || !auth.currentUser || accessLostShown || deletingAccount || (!force && Date.now() - memberCheckAt < 30000)) return;
     memberCheckAt = Date.now();
-    serverAsk(ref).catch(function (err) {
+    return serverAsk(ref).catch(function (err) {
       if (err && err.code === 'permission-denied' && ref === hhRef && !deletingAccount) confirmAccessLost();
     });
   }
@@ -5231,8 +5234,13 @@
   /* The removal note without a tab switch: a page left open and visible asks every 5 minutes (a refused save
      asks at once, in pushNow's catch). Hidden or offline: no ask; the return to the page asks as above. */
   var MEMBER_TICK_MS = 5 * 60 * 1000;
+  var memberTickBusy = false;   // a tick skips while its last ask is still out: a slow answer is not stacked under the next
   setInterval(function () {
-    if (document.visibilityState === 'visible' && navigator.onLine !== false) recheckMembership(true);
+    if (memberTickBusy) return;
+    if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+      memberTickBusy = true;
+      Promise.resolve(recheckMembership(true)).finally(function () { memberTickBusy = false; });
+    }
   }, MEMBER_TICK_MS);
 
   // Swap the app's persistence + photo storage for the cloud versions.

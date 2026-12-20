@@ -925,6 +925,20 @@ SECTIONS.S8c = async (b, base, R) => {
     await page.evaluate(() => window.__utAuth.switchTo('local'));
     R.ok('S8c.signout-after', 'step 7, the companion: with nothing running, the same LL.signOut() wipes the widget for "signout" (so the matcher can see a sign-out)', pre7 && w7.includes('signout'), { pre7, out7, w7 });
 
+    // Step 7b: S8c.signout-held-tab. Her deletion running in ANOTHER tab (its heartbeat in localStorage, T106) holds Log out here.
+    const uid7 = await page.evaluate(() => window.LL.auth.currentUser.uid);
+    const beat = (ago) => page.evaluate((k, ago) => { localStorage.setItem(k, String(Date.now() - ago)); window.__s8.wipes.length = 0; }, 'cubby-deleting:' + uid7, ago);
+    await beat(1000);
+    const out7b = await page.evaluate(async () => { try { await window.LL.signOut(); return 'ok'; } catch (e) { return 'threw: ' + e.message; } });
+    const w7b = await page.evaluate(() => window.__s8.wipes.slice()), t7b = await toastNow(), still7b = await page.evaluate(() => !!window.LL.auth.currentUser);
+    R.ok('S8c.signout-held-tab', 'step 7b: with her deletion beating in another tab (1 s old), LL.signOut() wipes nothing, keeps her signed in, and says "Hold on, your account is being deleted in another tab."',
+      pre7 && out7b === 'ok' && w7b.length === 0 && still7b && !!t7b && t7b.show && t7b.text === 'Hold on, your account is being deleted in another tab.', { out7b, w7b, t7b, still7b });
+    await beat(20000);   // the heartbeat of a tab that closed: older than 15 s, so it is not believed
+    await page.evaluate(async () => { try { await window.LL.signOut(); } catch (e) {} });
+    const w7c = await page.evaluate(() => window.__s8.wipes.slice());
+    await page.evaluate((k) => { localStorage.removeItem(k); window.__utAuth.switchTo('local'); }, 'cubby-deleting:' + uid7);
+    R.ok('S8c.signout-held-tab-aged', 'step 7b, the companion: the same beat 20 s old holds nothing, so the hold cannot stick and the matcher can see a sign-out', w7c.includes('signout'), { w7c });
+
     // Step 8: S8c.signout-held (i), on a run of its own, inside the first state
     const pre8 = await idle();
     const i8 = await page.evaluate(() => { window.__s8.wipes.length = 0; const i = window.__s8.pend.length; doDeleteAccount(); window.LL.signOut(); return i; });

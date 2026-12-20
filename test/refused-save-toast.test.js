@@ -34,7 +34,7 @@ ok('app/store-firebase.js has the functions this judges', !missing.length, missi
 if (missing.length) { console.log('\nREFUSED-SAVE-TOAST: FAIL'); process.exit(1); }
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 
-function phone(srcParts) {
+function phone(srcParts, deleting) {
   const writes = [], toasts = [], rechecks = [];
   const pending = (rec) => new Promise((res, rej) => { rec.land = res; rec.refuse = rej; writes.push(rec); });
   const ctx = {
@@ -44,6 +44,7 @@ function phone(srcParts) {
     auth: { currentUser: { uid: 'olive' } },
     window: { LL: { role: 'caregiver', members: { olive: 'caregiver' }, memberInfo: {}, serverTimestamp: () => 'TS' }, toast: (m) => toasts.push(m) },
     navigator: { onLine: true },
+    deletingAccount: !!deleting,   // this tab is deleting the account: the same signal the re-check stands down for
     hhRef: { id: 'h1', update: (upd) => pending({ kind: 'blob', upd }) },
     eventsRef: { doc: (id) => ({ set: (d) => pending({ kind: 'set', id, d }), delete: () => pending({ kind: 'delete', id }) }) },
     docKey: (id) => String(id),
@@ -141,6 +142,21 @@ function voice(t) {
   // Break B: the call cut out. Row 1 (the section 1 refusal asked once) must see no ask.
   const cut = await twoRefusals(broken((src) => src.replace(CALL, '')));
   ok('planted break B (call cut out): a refusal asks nothing, so the section 1 row would FAIL', cut.really && cut.total === 0, cut);
+  // Break C: the stand-down cut out, so a deleting tab says the removal line. Row 6 must see a toast.
+  const GUARD = 'if (!deletingAccount) window.toast';
+  ok('the stand-down is in pushNow, once', push.split(GUARD).length === 2);
+  console.log('6. a tab that is deleting the account stays quiet about removal, and still asks');
+  const oneRefusal = async (srcParts, deleting) => {
+    const ph = phone(srcParts, deleting);
+    const r = await refuse(ph, DENIED);
+    return { really: r.issued && r.fails === 1, toasts: ph.toasts.length, asks: ph.rechecks.length };
+  };
+  const quiet = await oneRefusal(undefined, true);
+  ok('deleting: the refusal happened, no removal toast, and the forced ask still went out', quiet.really && quiet.toasts === 0 && quiet.asks === 1, quiet);
+  const loud = await oneRefusal(undefined, false);
+  ok('companion, not deleting: the same refusal says the removal line', loud.really && loud.toasts === 1 && loud.asks === 1, loud);
+  const noGuard = await oneRefusal(broken((src) => src.replace(GUARD, 'if (true) window.toast')), true);
+  ok('planted break C (stand-down cut out): a deleting tab toasts, so the row above would FAIL', noGuard.really && noGuard.toasts === 1, noGuard);
   console.log('\n' + pass + ' passed, ' + fail + ' failed\nREFUSED-SAVE-TOAST: ' + (fail ? 'FAIL' : 'PASS'));
   process.exit(fail ? 1 : 0);
 })();
