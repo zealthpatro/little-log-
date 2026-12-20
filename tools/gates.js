@@ -440,7 +440,7 @@ const TREE = [
      only, no java and no emulator jar. The sections that run the real sync layer on a Firestore emulator (S20-S23b,
      with their mutants) are usage-tracker-emu, in EMU_GATES below.
      usage-ingest and usage-erasure (the server half) sit with tracking-plan, above. */
-  { name: 'usage-tracker',  cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test'], mut: mutOf('tools/usage_tracker_check.js', MUT_APP) },
+  { name: 'usage-tracker',  cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP) },
   /* brand-py: the logo change as one tool (tools/brand.py propose, compare, zoom, set; docs/BRAND.md). Its
      self-test measures made-up subjects, proves compare byte-deterministic and draws sizes exactly as
      gen_brand_icons.py does, runs propose dry with fetch cut off, holds set to its refusals, and runs
@@ -746,7 +746,7 @@ EMU_GATES.push(
    Firestore emulator it starts itself from the jar firebase-tools caches. Kept after `rules`, which downloads
    that jar on a fresh machine (CI). It used to run in the tree tier, which made every push need java. */
 EMU_GATES.push(
-  { name: 'usage-tracker-emu', self: ['node', 'tools/usage_tracker_check.js', 'url', '--emulator', '--self-test'], mut: mutOf('tools/usage_tracker_check.js', MUT_APP) },
+  { name: 'usage-tracker-emu', self: ['node', 'tools/usage_tracker_check.js', 'url', '--emulator', '--self-test'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP) },
 );
 /* The usage events' SQL on workerd's OWN D1 (Miniflare, local and offline: started with cf: false, and any
    socket beyond loopback is refused and fails the gate), not only on the node:sqlite shim every other usage
