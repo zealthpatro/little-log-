@@ -633,7 +633,7 @@ const EMU_GATES = [
   { name: 'admin-read-emu', self: ['node', 'test/admin-read-emulator.test.js'] },
   /* The rules ceiling (18 Dec 2026): every legitimate household write's headroom under the 1000-expression limit,
      measured on the real emulator with this tree's rules and pinned. Red when a path falls more than 3 filler terms
-     below its pin, or under the hard floor (1.4x). Prints each margin every run; counted per write, see its header. */
+     below its pin, or under the hard floor (1.5x). Prints each margin every run; counted per write, see its header. */
   { name: 'rules-ceiling', self: ['node', 'test/rules-ceiling-emulator.test.js'] },
   { name: 'rules-ceiling-mut', self: ['node', 'test/rules-ceiling-emulator.test.js', '--self-test'], mut: mutOf('test/rules-ceiling-emulator.test.js', 'firestore.rules'), mutOnly: true }, // calibration, refused, unsound edge, ratchet alone, floor alone, both, stays-refused (save, spent link), family size, raise the pin, per-commit anchor, pins = paths: each its own mutant
   /* Rules equivalence (19 Dec 2026): do two rules files answer every rules suite row and a differential fuzz of household

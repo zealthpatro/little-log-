@@ -32,6 +32,7 @@
  *   A9 the per-commit note is measured every run: a claim or pointer anchor that no longer matches, or an
  *      edge there that is not the ceiling, is red, never a silent fall back to old numbers.
  *   A10 the PINS keys are exactly the scenario ids: no pin outlives its path, no path runs unpinned.
+ *       A pin that is not a whole number is a placeholder: the path is measured and A10 stays red, naming the K to write in.
  *
  * PER WRITE, NOT PER COMMIT. The emulator gives each write of a commit its own 1000. Firebase documents the
  * limit per request; if production counts a whole commit as one, a link join's batch also pays for the link
@@ -89,6 +90,9 @@ const PINS = {
   'join-link-both-invites': 97, 'join-link-family-invite': 97, 'join-link-legacy-here': 97,
   'join-link-legacy-elsewhere': 97, 'join-family-legacy-elsewhere': 93, 'join-link': 97,
   'join-family-invite': 96, 'join-family-coowner': 96, 'join-legacy-invite': 96, 'join-family-and-legacy': 96,
+  /* PLACEHOLDER, not a measurement: the estimate is about K 90. The first emulator run prints the measured K in
+     its A10 line; put that number here. Until then this path is red on purpose (A10), never silently green. */
+  'join-family-raised-both': 'MEASURE_ME',
   'cg-last-out': 127, 'cg-profile': 134, 'cg-firstrun': 134, 'cg-bear': 134, 'owner-last-out': 133,
   'cg-persist-all': 136, 'cg-persist-one': 136, 'cg-leave': 138, 'owner-strip-legacy': 148, 'owner-invite-family': 147,
   'owner-persist-all': 150, 'owner-persist-one': 150, 'coowner-persist-all': 150, 'owner-profile': 150,
@@ -396,6 +400,15 @@ const SCEN = [
   { id: 'join-link', branch: 'link join', site: 'claimInviteJoin, holding nothing else', make: (s) => linkJoin(s, {}) },
   { id: 'join-family-invite', branch: 'family email join', site: 'joinByEmailBatch (this family\'s own invite)', make: (s) => familyJoin(s, 'caregiver', {}) },
   { id: 'join-family-coowner', branch: 'family email join', site: 'joinByEmailBatch, an owner-role invite', make: (s) => familyJoin(s, 'owner', {}) },
+  /* The costliest join the reorder creates: the row and the address-keyed invite say owner, this family's own
+     invite still says caregiver (an older build raised the role on one invite only), and the batch deletes both
+     and joins as owner. The per-family door fails on the row's role, then the address-keyed door admits. This
+     guards that the room for that path stays pinned; invite-family-rules section 8 guards that it is allowed. */
+  { id: 'join-family-raised-both', branch: 'family email join', site: 'joinByEmailBatch, role raised to owner on the address-keyed invite only, both invites spent',
+    make: (s) => { const hh = household(s); hh.pendingInvites[NEW.email] = { name: 'New Person', relationship: 'Papa Bear', role: 'owner', at: NOW, perFamily: true };
+      const p = [[['pendingInvites', NEW.email], DELETE], [['members', NEW.uid], 'owner'], [['memberInfo', NEW.uid], memberInfoNew('owner')]];
+      return { hh, actor: NEW, aux: [['invites/' + NEW.email + '/from/' + HID, inviteDoc(HID, 'caregiver')], ['invites/' + NEW.email, inviteDoc(HID, 'owner')]],
+        writes: [sdkUpdate(H, p), sdkDelete('invites/' + NEW.email + '/from/' + HID), sdkDelete('invites/' + NEW.email), sdkSetMerge('users/' + NEW.uid, { householdId: HID })] }; } },
   { id: 'join-legacy-invite', branch: 'legacy email join', site: 'joinByEmailBatch (address-keyed invite only)',
     make: (s) => { const hh = household(s); hh.pendingInvites[NEW.email] = { name: 'New Person', relationship: 'Grandma', role: 'caregiver', at: NOW };
       const p = [[['pendingInvites', NEW.email], DELETE], [['members', NEW.uid], 'caregiver'], [['memberInfo', NEW.uid], memberInfoNew('caregiver')]];
@@ -589,9 +602,15 @@ async function gate(o) {
 
   const list = o.paths ? SCEN.filter((s) => o.paths.includes(s.id)) : SCEN;
   for (const sc of list) {
-    const pin = pins[sc.id];
+    let pin = pins[sc.id];
     if (pin === undefined) continue;   // red above (A10)
     const key = sc.rule || 'update';
+    if (!Number.isInteger(pin)) {   // a placeholder pin: measure from a guess, say what to write, and stay red
+      const m = await measure(sc, key, 90);
+      fail('A10', sc.id, 'its pin is a placeholder (' + JSON.stringify(pin) + '): measured K ' + m.k + '. Put ' + m.k + ' in PINS, then re-run');
+      rows.push({ id: sc.id, branch: sc.branch, pin: 0, k: m.k, verdict: ['PLACEHOLDER'] });
+      continue;
+    }
     const e = await measure(sc, key, pin);
     const row = { id: sc.id, branch: sc.branch, pin, k: e.k, verdict: [] };
     if (e.k < 0) { row.verdict.push('REFUSED'); fail('A2', sc.id, 'refused on the rules as they are, with no filler at all: ' + brief(e.failText)); }
@@ -732,6 +751,8 @@ const MUTANTS = [
     o: () => ({ rules: editLine(RULES, USERS_MATCH, USERS_MATCH + ' // her pointer to her family'), perCommit: true, paths: ['join-link'] }) },
   { id: 'M13', what: 'a pin left behind by a retired path, and a path with no pin', red: { A10: ['join-link-retired', 'cg-bear'] },
     o: () => ({ pins: pinsMoved(), paths: [] }) },
+  { id: 'M14', what: 'a placeholder pin (not a number) on the raised-role join: red until a measured K is written in', red: { A10: ['join-family-raised-both'] },
+    o: () => ({ pins: Object.assign({}, PINS, { 'join-family-raised-both': 'MEASURE_ME' }), paths: ['join-family-raised-both'] }) },
 ];
 function judgeMutant(m, fails) {
   const problems = [], got = {};

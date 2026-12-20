@@ -8,7 +8,9 @@
  *        old against new (default: this tree's firestore.rules). EQUIVALENT only with zero differences.
  *   node test/rules-equivalence-emulator.test.js --self-test
  *        the gate: this tree's rules against themselves (zero differences: the harness never sees a difference
- *        that is not there), then against a staged copy with one condition dropped (both halves must see it).
+ *        that is not there), then against a staged copy with one condition dropped (both halves must see it), then
+ *        against staged copies that drop one stored default (the fuzz must see each), and one that drops a check
+ *        another rule already makes (the fuzz must see NO difference: see MASKED).
  *
  * WHAT IS ASKED, on one Firestore emulator, every request against both files:
  *   1. SUITES. Every rules suite the emulator tier runs (an `emu:` entry in tools/gates.js whose file uses
@@ -33,6 +35,14 @@
  *      the link claim, the pointer). Each op is seeded identically and asked of both files as the same person.
  *      The self-test also requires every door to open at least once, so the fuzz tests doors that open.
  *
+ *      The fuzz also asks as a signed-in token with no email and as a mixed-case address, over stored data of the wrong
+ *      type (pendingInvites null or a list, a pending row that is not a map, an invite with no householdId or role, a
+ *      link with no usedBy or expiresAt), a link join where the family already holds that joinToken, and the writes
+ *      as an update, a set, a set-merge, a transaction, and two household writes in one batch. The first ops of
+ *      every fuzz are FORCED (see FORCED): the join doors with a role field missing, which only a stored default
+ *      can answer, so the staged edits that drop a default are seen on every run and not by luck of the seed.
+ *   3. NOT COMPARED. Every run ends by naming the emulator suites it did not compare, and why.
+ *
  * Equivalence here means the same allow or deny on every one of these requests. It cannot cover a request nobody
  * asks, which is why the fuzz is there; the reorder's own argument is in its commit (the conditions in each door
  * are the ones it had; && and || give the same answer in any order, errors included).
@@ -54,7 +64,7 @@ const ARGS = process.argv.slice(2);
 const arg = (k, d) => { const a = ARGS.find((x) => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
 const SELF_TEST = ARGS.includes('--self-test');
 const SEED = Number(arg('seed', 20261219));
-const FUZZ_N = Number(arg('fuzz', SELF_TEST ? 300 : 2000));
+const FUZZ_N = Math.max(Number(arg('fuzz', SELF_TEST ? 300 : 2000)), 40);   // never fewer than the forced ops (and room past them)
 const SWEEP = !ARGS.includes('--no-sweep');
 const HOOK = path.join(__dirname, 'helpers', 'rules-outcome-hook.js');
 const TREE_RULES = path.join(ROOT, 'firestore.rules');
@@ -162,11 +172,33 @@ const MUTANT = {
   find: "             && !('deleteAfter' in resource.data)\n             && (\n",
   to: "             && (\n",
 };
-function mutate(text) {
-  const n = text.split(MUTANT.find).length - 1;
-  if (n !== 1) throw new Error('the self-test\'s staged edit matches ' + n + ' places in firestore.rules, not one: re-point MUTANT');
-  return text.replace(MUTANT.find, MUTANT.to);
+function mutate(text, m) {
+  m = m || MUTANT;
+  const n = text.split(m.find).length - 1;
+  if (n !== 1) throw new Error('the self-test\'s staged edit ' + JSON.stringify(m.what) + ' matches ' + n + ' places in firestore.rules, not one: re-point it');
+  return text.replace(m.find, m.to);
 }
+/* Staged edits that drop one STORED DEFAULT in a join door: a read of `.get('role', 'caregiver')` becomes a bare
+   `.role`, which throws on an invite, row or link with no role field. Nothing but a seed with the field missing
+   can tell the two apart, so the fuzz must see each (the FORCED ops are those seeds). Fuzz only: these do not
+   re-run the suites, which keeps the self-test to a few minutes. */
+const DEFAULT_MUTANTS = [
+  { what: 'the family door reads its pending row\'s role with no default', find: "resource.data.pendingInvites[request.auth.token.email.lower()].get('role', 'caregiver')", to: "resource.data.pendingInvites[request.auth.token.email.lower()].role" },
+  { what: 'the family door compares the row to its invite\'s role with no default', find: "/from/$(hid)).data.get('role', 'caregiver')\n                     && request.resource.data.members.diff", to: "/from/$(hid)).data.role\n                     && request.resource.data.members.diff" },
+  { what: 'the family door joins at its invite\'s role with no default', find: "/from/$(hid)).data.get('role', 'caregiver')\n                     && spendsEveryInviteHere()", to: "/from/$(hid)).data.role\n                     && spendsEveryInviteHere()" },
+  { what: 'the address-keyed door joins at its invite\'s role with no default', find: "invites/$(request.auth.token.email.lower())).data.get('role', 'caregiver')", to: "invites/$(request.auth.token.email.lower())).data.role" },
+  { what: 'the link door joins at its link\'s role with no default', find: "inviteLinks/$(request.resource.data.joinToken)).data.get('role', 'caregiver')", to: "inviteLinks/$(request.resource.data.joinToken)).data.role" },
+];
+/* A check the link door repeats ("a second lock", its own comment) that the claim rule already makes. The door
+   needs the link to be consumed by this uid in this very batch, and the only write that can do that to someone
+   else's link is the claim, which refuses an expired link first (request.time < resource.data.expiresAt, on the
+   same stored value and the same request.time as the door reads). So dropping the door's copy cannot change an
+   answer, and the fuzz (an expired link, a link with no expiresAt) must see NO difference. If a rules change ever
+   lets another write consume a link, this goes red, and the copy is then the only expiry check there. */
+const MASKED = [
+  { what: 'the link door\'s own expiry check (the claim rule makes the same one first)',
+    find: "                    && request.time < get(/databases/$(database)/documents/inviteLinks/$(request.resource.data.joinToken)).data.expiresAt\n", to: '' },
+];
 
 /* ------------------------------------------------------------------ half 1: the rules suites */
 /* Every emu: suite in tools/gates.js that uses rules-unit-testing and reads ../firestore.rules. Read from the
@@ -181,6 +213,33 @@ function rulesSuites() {
   for (const must of ['rules-test.js', 'household-guard.test.js', 'invite-family-rules.test.js', 'links-leave-rules.test.js', 'invite-link.test.js'])
     if (!out.includes(must)) throw new Error('the rules suite ' + must + ' is not found among the emulator tier\'s rules suites: the discovery in rulesSuites() has gone stale');
   return out;
+}
+/* The emulator suites this harness does NOT compare, by name, and why: every `emu:` entry in tools/gates.js that
+   rulesSuites() leaves out. Printed at the end of every run so the gap is visible, not assumed. A suite that
+   drives the emulator without rules-unit-testing (an admin SDK, a Worker, a REST call) never goes through the
+   hook, so its answers are not compared here, however much it matters. */
+function notCompared() {
+  const src = fs.readFileSync(path.join(ROOT, 'tools', 'gates.js'), 'utf8');
+  const compared = new Set(rulesSuites());
+  const seen = new Set(), out = [];
+  for (const m of src.matchAll(/name: '([\w.-]+)',\s*emu: 'node ([\w.-]+\.js)/g)) {
+    const [, name, file] = m;
+    if (compared.has(file) || seen.has(file)) continue;
+    seen.add(file);
+    let why = 'not read';
+    try {
+      const t = fs.readFileSync(path.join(__dirname, file), 'utf8');
+      why = !t.includes("require('@firebase/rules-unit-testing')") ? 'does not use @firebase/rules-unit-testing, so the hook cannot see its answers'
+        : 'does not read ../firestore.rules the way the hook swaps it';
+    } catch (e) { why = 'file not found: ' + file; }
+    out.push({ name, file, why });
+  }
+  return out;
+}
+function printNotCompared() {
+  const list = notCompared();
+  console.log('\nNOT COMPARED (emulator suites in tools/gates.js this harness does not run on the rules under test): ' + list.length);
+  list.forEach((x) => console.log('  - ' + x.name + ' (' + x.file + '): ' + x.why));
 }
 function runSuite(suite, file) {
   return new Promise((res) => {
@@ -220,34 +279,53 @@ function fuzzLib() {
   return F;
 }
 const DAY = 86400000;
+/* The two actors fuzz_rules does not have: N, signed in with a token that carries NO email at all, and M, whose
+   token spells the invitee's address in mixed case (the rules lower() it; her docs are keyed lowercase). Both ask
+   for the docs of i@x.test. `email: undefined` is no email claim, not an empty one. */
+const EXTRA_ACTORS = {
+  N: { uid: 'N', email: undefined, verified: false, docEmail: 'i@x.test' },
+  M: { uid: 'M', email: 'I@X.Test', verified: true, docEmail: 'i@x.test' },
+};
+function actorOf(name) {
+  if (EXTRA_ACTORS[name]) return EXTRA_ACTORS[name];
+  const a = fuzzLib().ACTORS[name];
+  return a ? Object.assign({ docEmail: a.email }, a) : null;
+}
 /* One random household write, built on fuzz_rules' world(k). Returns { actor, docs, run(db) }. */
-function randomOp(r, k) {
+function randomOp(r, k, force) {
   const { ACTORS, world } = fuzzLib();
   const FV = firebase.firestore.FieldValue, FP = firebase.firestore.FieldPath, TS = firebase.firestore.Timestamp;
   const w = world(k);
   const H = w.H, hp = 'households/' + H, hh = w.docs[hp];
-  const actor = r.pick(['I', 'I', 'I', 'U', 'S', 'S', 'R', 'C', 'O', 'O2', 'A']);
-  const me = ACTORS[actor], uid = me ? me.uid : 'A', email = me ? me.email : 'a@x.test';
+  /* `force`: a FORCED op's choices, by name; anything it does not name is drawn as usual. */
+  const F_ = force || {};
+  const pick = (key, xs) => (key in F_ ? F_[key] : r.pick(xs));
+  const chance = (key, p) => (key in F_ ? F_[key] : r() < p);
+  const actor = pick('actor', ['I', 'I', 'I', 'U', 'S', 'S', 'R', 'C', 'O', 'O2', 'A', 'N', 'M']);
+  const me = actorOf(actor), uid = me ? me.uid : 'A';
+  const email = me ? me.docEmail : 'a@x.test';   // the lowercased address her docs are keyed by (the rules lower() hers)
   const variant = {};
   /* What she holds. */
-  const legacy = variant.legacy = r.pick(['none', 'here', 'here-owner', 'elsewhere', 'as-seeded']);
+  const legacy = variant.legacy = pick('legacy', ['none', 'here', 'here-owner', 'elsewhere', 'as-seeded']);
   if (legacy === 'none') delete w.docs['invites/' + email];
   else if (legacy !== 'as-seeded') w.docs['invites/' + email] = { householdId: legacy === 'elsewhere' ? 'Elsewhere' : H, role: legacy === 'here-owner' ? 'owner' : 'caregiver', invitedBy: 'O' };
-  const family = variant.family = r.pick(['none', 'none', 'caregiver', 'owner', 'names-elsewhere']);
+  const family = variant.family = pick('family', ['none', 'none', 'caregiver', 'owner', 'names-elsewhere']);
   if (family !== 'none') w.docs['invites/' + email + '/from/' + H] = { householdId: family === 'names-elsewhere' ? 'Elsewhere' : H, role: family === 'owner' ? 'owner' : 'caregiver', invitedBy: 'O' };
-  const row = variant.row = r.pick(['none', 'caregiver', 'owner', 'as-seeded']);
+  const row = variant.row = pick('row', ['none', 'caregiver', 'owner', 'as-seeded']);
   if (row === 'none') delete hh.pendingInvites[email];
   else if (row !== 'as-seeded') hh.pendingInvites[email] = { role: row, at: 1 };
-  if (r() < 0.15) { variant.flagged = true; hh.deleteAfter = w.now + 30 * DAY; hh.deletionRequestedBy = 'O'; if (r() < 0.5) { hh.members = {}; hh.memberInfo = {}; } }
-  if (r() < 0.03) { variant.noMembers = true; delete hh.members; }
+  if (chance('flagged', 0.15)) { variant.flagged = true; hh.deleteAfter = w.now + 30 * DAY; hh.deletionRequestedBy = 'O'; if (r() < 0.5) { hh.members = {}; hh.memberInfo = {}; } }
+  if (chance('noMembers', 0.03)) { variant.noMembers = true; delete hh.members; }
   /* The link in play. */
-  const linkKind = variant.link = r.pick(['live', 'live', 'used', 'exp', 'rowed', 'foreign', 'owner-role']);
+  const linkKind = variant.link = pick('link', ['live', 'live', 'used', 'exp', 'rowed', 'foreign', 'owner-role']);
   let token = w.tok.live, rowKey = w.tok.live;
   if (linkKind === 'used') token = rowKey = w.tok.used;
   if (linkKind === 'exp') token = rowKey = w.tok.exp;
   if (linkKind === 'rowed') { rowKey = 'row' + k; w.docs['inviteLinks/' + token].rowId = rowKey; hh.pendingLinks[rowKey] = { at: 1 }; }
   if (linkKind === 'foreign') { token = rowKey = 'tokF' + k; w.docs['inviteLinks/' + token] = { householdId: 'Elsewhere', role: 'caregiver', usedBy: null, expiresAt: TS.fromMillis(w.now + DAY) }; }
   if (linkKind === 'owner-role') { token = rowKey = 'tokOw' + k; hh.pendingLinks[rowKey] = { at: 1 }; w.docs['inviteLinks/' + token] = { householdId: H, role: 'owner', usedBy: null, expiresAt: TS.fromMillis(w.now + DAY) }; }
+  /* The family already holds this joinToken (a link join whose token write changes nothing). */
+  if (chance('heldToken', 0.1)) { variant.heldToken = true; hh.joinToken = token; }
   /* The household write. */
   const DEL = FV.delete();
   const who = () => r.pick([uid, 'C', 'O', 'O2', 'R', 'Q']);
@@ -276,11 +354,14 @@ function randomOp(r, k) {
      link), and then, more often than not, ONE thing changed, so each condition of each door is met and missed in
      turn. join: join-shaped writes on whatever world was drawn. edits: 1 to 4 edits of any household field. */
   const roll = r();
-  const shape = variant.shape = roll < 0.4 ? 'faithful' : roll < 0.7 ? 'join' : 'edits';
+  const shape = variant.shape = F_.shape || (roll < 0.4 ? 'faithful' : roll < 0.7 ? 'join' : 'edits');
   const companions = variant.companions = [];
   if (shape === 'faithful') {
-    const door = variant.door = r.pick(['family', 'legacy', 'link', 'link']);
-    const role = door === 'link' ? (linkKind === 'owner-role' ? 'owner' : 'caregiver') : (r() < 0.8 ? 'caregiver' : 'owner');
+    const door = variant.door = pick('door', ['family', 'legacy', 'link', 'link']);
+    /* A role field missing from the invite, the row, or both (the link: its own): a door answers it from the
+       stored default 'caregiver', so the joiner's role is then the caregiver's. */
+    const noRole = variant.noRole = pick('noRole', ['none', 'none', 'none', 'none', 'both', 'row', 'invite']);
+    const role = 'role' in F_ && door !== 'link' ? F_.role : noRole !== 'none' && linkKind !== 'owner-role' ? 'caregiver' : door === 'link' ? (linkKind === 'owner-role' ? 'owner' : 'caregiver') : (r() < 0.8 ? 'caregiver' : 'owner');
     if (!hh.members) hh.members = { O: 'owner', O2: 'owner', C: 'caregiver' };
     delete hh.deleteAfter; delete hh.deletionRequestedBy;
     if (door === 'family') {
@@ -301,12 +382,18 @@ function randomOp(r, k) {
       const lg = w.docs['invites/' + email];
       if (door === 'legacy' || (lg && lg.householdId === H)) companions.push('del-legacy');
     }
+    if (noRole !== 'none') {
+      const stripRow = noRole === 'both' || noRole === 'row', stripDoc = noRole === 'both' || noRole === 'invite';
+      if (stripRow && hh.pendingInvites && hh.pendingInvites[email]) delete hh.pendingInvites[email].role;
+      for (const d of ['invites/' + email + '/from/' + H, 'invites/' + email]) if (stripDoc && w.docs[d]) delete w.docs[d].role;
+      if (door === 'link' && w.docs['inviteLinks/' + token]) delete w.docs['inviteLinks/' + token].role;
+    }
     companions.push('pointer');
-    if (r() < 0.6) {
+    if (chance('changed', 0.6)) {
       const at = (p) => ups.findIndex(([q]) => q.join('.') === p.join('.'));
       const drop = (p) => { const i = at(p); if (i >= 0) ups.splice(i, 1); };
       const flip = (x) => (x === 'owner' ? 'caregiver' : 'owner');
-      const change = variant.change = r.pick(['role', 'circle-role', 'no-circle', 'keep-invites', 'keep-row', 'no-claim', 'claim-for-other',
+      const change = variant.change = pick('change', ['role', 'circle-role', 'no-circle', 'keep-invites', 'keep-row', 'no-claim', 'claim-for-other',
         'flagged', 'row-role', 'no-row', 'extra-edit', 'spent-link', 'expired-link', 'another-family', 'no-pointer']);
       if (change === 'role') ups[at(['members', uid])][1] = flip(role);
       if (change === 'circle-role') ups[at(['memberInfo', uid])][1] = { name: 'New', role: flip(role) };
@@ -328,7 +415,7 @@ function randomOp(r, k) {
     const role = r() < 0.8 ? 'caregiver' : 'owner';
     put(['members', uid], role);
     if (r() < 0.9) put(['memberInfo', uid], { name: 'New', role: r() < 0.9 ? role : (role === 'owner' ? 'caregiver' : 'owner') });
-    const door = variant.door = r.pick(['email', 'link', 'link', 'both']);
+    const door = variant.door = pick('door', ['email', 'link', 'link', 'both']);
     if ((door === 'email' || door === 'both') && r() < 0.85) put(['pendingInvites', email], DEL);
     if (door === 'link' || door === 'both') { put(['joinToken'], token); if (r() < 0.85) put(['pendingLinks', r() < 0.9 ? rowKey : w.tok.live], DEL); }
     if (r() < 0.25) { const [p, v] = r.pick(EDITS)(); put(p, v); }
@@ -341,19 +428,90 @@ function randomOp(r, k) {
     if (r() < 0.5) companions.push(r() < 0.85 ? 'claim' : 'claim-for-other');
     if (r() < 0.3) companions.push('pointer');
   }
+  /* Stored data of the wrong type or shape, applied last so the writes above were built on a sound family. A rule
+     that reads a field it assumes is there has to answer, the same on both files, when it is not. */
+  if (chance('typed', 0.15)) {
+    const inv = ['invites/' + email + '/from/' + H, 'invites/' + email].filter((d) => w.docs[d]);
+    const lnk = w.docs['inviteLinks/' + token];
+    const typed = variant.typed = pick('typedKind', ['invites-null', 'invites-list', 'row-not-map', 'invite-no-household', 'invite-no-role', 'link-no-usedby', 'link-no-expires']);
+    if (typed === 'invites-null') hh.pendingInvites = null;
+    if (typed === 'invites-list') hh.pendingInvites = [];
+    if (typed === 'row-not-map') hh.pendingInvites = Object.assign({}, hh.pendingInvites, { [email]: r.pick(['pending', 7, true, null]) });
+    if (typed === 'invite-no-household') inv.forEach((d) => { delete w.docs[d].householdId; });
+    if (typed === 'invite-no-role') inv.forEach((d) => { delete w.docs[d].role; });
+    if (typed === 'link-no-usedby' && lnk) delete lnk.usedBy;
+    if (typed === 'link-no-expires' && lnk) delete lnk.expiresAt;
+  }
   const withHousehold = shape === 'faithful' || r() < 0.95;
+  /* How the household write is sent: an update (what the app does), a set that replaces the document, a set-merge,
+     a transaction that reads the household first, or the same edits split over two writes in one batch. */
+  const via = variant.via = pick('via', ['update', 'update', 'update', 'update', 'set', 'set-merge', 'transaction', 'two-writes']);
+  const nest = (list) => { const o = {}; for (const [pth, v] of list) { let c = o; pth.slice(0, -1).forEach((kk) => { c = c[kk] = c[kk] || {}; }); c[pth[pth.length - 1]] = v; } return o; };
+  const applied = () => {   // the whole household after the edits, for a set that replaces it
+    const o = JSON.parse(JSON.stringify(hh));
+    for (const [pth, v] of ups) {
+      let c = o;
+      pth.slice(0, -1).forEach((kk) => { if (!c[kk] || typeof c[kk] !== 'object') c[kk] = {}; c = c[kk]; });
+      if (v === DEL) delete c[pth[pth.length - 1]]; else c[pth[pth.length - 1]] = v;
+    }
+    return o;
+  };
+  const fieldArgs = (list) => list.flatMap(([pth, v]) => [new FP(...pth), v]);
+  const writeHousehold = (db, w_) => {   // w_: a batch or a transaction (both have update, set, delete)
+    if (!(withHousehold && ups.length)) return;
+    if (via === 'set') w_.set(db.doc(hp), applied());
+    else if (via === 'set-merge') w_.set(db.doc(hp), nest(ups), { merge: true });
+    else if (via === 'two-writes') {
+      const cut = Math.max(1, ups.length >> 1);
+      w_.update(db.doc(hp), ...fieldArgs(ups.slice(0, cut)));
+      w_.update(db.doc(hp), ...fieldArgs(ups.length > 1 ? ups.slice(cut) : ups));
+    } else w_.update(db.doc(hp), ...fieldArgs(ups));
+  };
+  const writeRest = (db, b, before) => {
+    if (before) {
+      if (companions.includes('claim')) b.update(db.doc('inviteLinks/' + token), { usedBy: uid, consumed: true });
+      if (companions.includes('claim-for-other')) b.update(db.doc('inviteLinks/' + token), { usedBy: 'Z', consumed: true });
+    } else {
+      if (companions.includes('del-legacy')) b.delete(db.doc('invites/' + email));
+      if (companions.includes('del-family')) b.delete(db.doc('invites/' + email + '/from/' + H));
+      if (companions.includes('pointer')) b.set(db.doc('users/' + uid), { householdId: H });
+    }
+  };
   const run = (db) => {
+    if (via === 'transaction') {
+      return db.runTransaction(async (t) => {
+        if (withHousehold) await t.get(db.doc(hp));
+        writeRest(db, t, true); writeHousehold(db, t); writeRest(db, t, false);
+      });
+    }
     const b = db.batch();
-    if (companions.includes('claim')) b.update(db.doc('inviteLinks/' + token), { usedBy: uid, consumed: true });
-    if (companions.includes('claim-for-other')) b.update(db.doc('inviteLinks/' + token), { usedBy: 'Z', consumed: true });
-    if (withHousehold && ups.length) b.update(db.doc(hp), ...ups.flatMap(([p, v]) => [new FP(...p), v]));
-    if (companions.includes('del-legacy')) b.delete(db.doc('invites/' + email));
-    if (companions.includes('del-family')) b.delete(db.doc('invites/' + email + '/from/' + H));
-    if (companions.includes('pointer')) b.set(db.doc('users/' + uid), { householdId: H });
+    writeRest(db, b, true); writeHousehold(db, b); writeRest(db, b, false);
     return b.commit();
   };
   return { actor, docs: w.docs, run, variant, writes: (withHousehold ? ups.map(([p]) => p.join('.')) : []).concat(companions) };
 }
+/* Ops that always run first, whatever the seed, because a staged edit that drops a default (DEFAULT_MUTANTS) or a
+   check (MASKED) is only seen by a write that needs it. Each is a faithful join through one door by someone who
+   holds exactly what it needs, with `plain` choices pinned so nothing else varies. `expect` is what this tree's
+   rules answer; the self-test fails if they answer anything else, so a seed that stopped reaching its door cannot
+   pass for coverage. `expect` is read from the tree only when no other file is compared (the self-test). */
+const PLAIN = { actor: 'I', shape: 'faithful', legacy: 'none', family: 'none', row: 'as-seeded', link: 'live', flagged: false, noMembers: false, heldToken: false, typed: false, via: 'update', changed: false, noRole: 'none', role: 'caregiver' };
+const FORCED = [
+  { name: 'family door, no role on its invite or its row', expect: 'allowed', f: { door: 'family', noRole: 'both' } },
+  { name: 'family door, no role on its row only', expect: 'allowed', f: { door: 'family', noRole: 'row' } },
+  { name: 'family door, no role on its invite only', expect: 'allowed', f: { door: 'family', noRole: 'invite' } },
+  { name: 'address-keyed door, no role on its invite', expect: 'allowed', f: { door: 'legacy', noRole: 'invite' } },
+  { name: 'link door, no role on its link', expect: 'allowed', f: { door: 'link', noRole: 'both', actor: 'S' } },
+  { name: 'link door, the family already holds that joinToken', expect: null, f: { door: 'link', actor: 'S', heldToken: true } },
+  { name: 'link door, an expired link', expect: 'denied', f: { door: 'link', actor: 'S', changed: true, change: 'expired-link' } },
+  { name: 'link door, a link with no expiresAt', expect: 'denied', f: { door: 'link', actor: 'S', typed: true, typedKind: 'link-no-expires' } },
+  { name: 'family door, joined as a mixed-case address', expect: 'allowed', f: { door: 'family', actor: 'M' } },
+  { name: 'family door, a token with no email', expect: 'denied', f: { door: 'family', actor: 'N' } },
+  { name: 'family door, set-merge', expect: null, f: { door: 'family', via: 'set-merge' } },
+  { name: 'family door, a transaction', expect: null, f: { door: 'family', via: 'transaction' } },
+  { name: 'family door, two household writes in one batch', expect: null, f: { door: 'family', via: 'two-writes' } },
+  { name: 'family door, pendingInvites null', expect: null, f: { door: 'family', typed: true, typedKind: 'invites-null' } },
+].map((x) => ({ name: x.name, expect: x.expect, f: Object.assign({}, PLAIN, x.f) }));
 async function seedDocs(env, docs) {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
@@ -363,8 +521,9 @@ async function seedDocs(env, docs) {
   });
 }
 async function ask(env, actor, run) {
-  const a = fuzzLib().ACTORS[actor];
-  const ctx = a ? env.authenticatedContext(a.uid, { email: a.email, email_verified: a.verified }) : env.unauthenticatedContext();
+  const a = actorOf(actor);
+  const claims = a && (a.email === undefined ? { email_verified: a.verified } : { email: a.email, email_verified: a.verified });
+  const ctx = a ? env.authenticatedContext(a.uid, claims) : env.unauthenticatedContext();
   const db = ctx.firestore();
   let got, code = null;
   try { await run(db); got = 'allowed'; } catch (e) { code = (e && e.code) || String(e).slice(0, 80); got = code === 'permission-denied' ? 'denied' : 'error:' + code; }
@@ -376,7 +535,7 @@ async function ask(env, actor, run) {
   return got;
 }
 /* Both halves of the fuzz against ONE rules text, returning op -> answer. The same seed gives the same ops. */
-async function fuzzHalf(text, project) {
+async function fuzzHalf(text, project, sweepOn) {
   const L = fuzzLib();
   const quiet = console.warn; console.warn = () => {};
   const box = { env: await L.makeEnv(project, text) };
@@ -384,7 +543,7 @@ async function fuzzHalf(text, project) {
   try {
     let n = 0;
     const tick = async () => { if (++n % L.RECYCLE === 0) box.env = await L.recycled(box.env); };
-    if (SWEEP) {
+    if (sweepOn) {
       const plan = L.opsFor(SEED);
       for (let k = 0; k < plan.sweepLen; k++) {
         const [ti, actor] = plan.next(k);
@@ -395,7 +554,7 @@ async function fuzzHalf(text, project) {
     }
     const r = L.rng(SEED);
     for (let k = 0; k < FUZZ_N; k++) {
-      const op = randomOp(r, 100000 + k);
+      const op = randomOp(r, 100000 + k, k < FORCED.length ? FORCED[k].f : undefined);
       await seedDocs(box.env, op.docs);
       const key = 'random#' + k;
       out.random.set(key, await ask(box.env, op.actor, op.run));
@@ -409,25 +568,27 @@ async function fuzzHalf(text, project) {
 }
 
 /* ------------------------------------------------------------------ comparing */
-async function runAll(label, text) {
+async function runAll(label, text, only) {
+  const fuzzOnly = !!(only && only.fuzzOnly);   // staged edits that need no re-run of the suites or the sweep
   const t0 = Date.now();
   const file = rulesFile(label.replace(/\W+/g, '-'), text);
   console.log('\n' + label + ' (sha ' + sha(text) + '): the rules suites...');
-  const suites = await suitesHalf(file);
+  const suites = fuzzOnly ? {} : await suitesHalf(file);
   for (const [s, r] of Object.entries(suites)) {
     const allowed = [...r.rows.values()].filter((v) => /allowed/.test(v)).length;
     console.log('  ' + s.padEnd(30) + ' exit ' + r.exit + ', ' + r.rows.size + ' rows (' + allowed + ' allowed, ' + (r.rows.size - allowed) + ' not)' + (r.reads.length ? '' : ', NEVER READ ITS RULES THROUGH THE HOOK'));
   }
-  console.log('  the fuzz: ' + (SWEEP ? 'fuzz_rules\' whole sweep and ' : '') + FUZZ_N + ' random household writes, seed ' + SEED + '...');
-  const fuzz = await fuzzHalf(text, 'demo-eq-' + sha(label + text).slice(0, 8));
+  const sweepOn = SWEEP && !fuzzOnly;
+  console.log('  the fuzz: ' + (sweepOn ? 'fuzz_rules\' whole sweep and ' : '') + FUZZ_N + ' random household writes, seed ' + SEED + '...');
+  const fuzz = await fuzzHalf(text, 'demo-eq-' + sha(label + text).slice(0, 8), sweepOn);
   const tally = (m) => { const a = [...m.values()].filter((v) => v === 'allowed').length; return m.size + ' ops (' + a + ' allowed, ' + (m.size - a) + ' not)'; };
-  if (SWEEP) console.log('  sweep:  ' + tally(fuzz.sweep));
+  if (sweepOn) console.log('  sweep:  ' + tally(fuzz.sweep));
   console.log('  random: ' + tally(fuzz.random) + ' in ' + Math.round((Date.now() - t0) / 1000) + ' s for this file');
   /* Which doors the random writes opened, so a run that only ever met refusals cannot pass for a test of the joins. */
   const opened = {};
   for (const [k, v] of fuzz.random) if (v === 'allowed') { const w = fuzz.kind.get(k); opened[w] = (opened[w] || 0) + 1; }
   console.log('  allowed: ' + Object.entries(opened).sort((x, y) => y[1] - x[1]).map(([w, n]) => w + ' ' + n).join(', '));
-  return { label, sha: sha(text), suites, fuzz };
+  return { label, sha: sha(text), suites, fuzz, fuzzOnly };
 }
 const srcLine = (key) => {
   const m = key.match(/^([\w.-]+\.js):(\d+):/);
@@ -437,7 +598,7 @@ const srcLine = (key) => {
 /* Every difference between two runs, by half. */
 function diff(a, b) {
   const d = { suites: [], fuzz: [] };
-  for (const s of Object.keys(a.suites)) {
+  for (const s of b.fuzzOnly || a.fuzzOnly ? [] : Object.keys(a.suites)) {
     const x = a.suites[s], y = b.suites[s];
     if (!y) { d.suites.push(s + ': not run on ' + b.label); continue; }
     if (String(x.exit) !== String(y.exit)) d.suites.push(s + ': exit ' + x.exit + ' on ' + a.label + ', ' + y.exit + ' on ' + b.label);
@@ -448,7 +609,7 @@ function diff(a, b) {
       if (u !== v) d.suites.push(s + ' ' + k + ': ' + (u || 'no such row') + ' vs ' + (v || 'no such row') + '  | ' + srcLine(k));
     }
   }
-  for (const half of ['sweep', 'random']) {
+  for (const half of b.fuzzOnly || a.fuzzOnly ? ['random'] : ['sweep', 'random']) {
     const x = a.fuzz[half], y = b.fuzz[half];
     for (const k of new Set([...x.keys(), ...y.keys()])) {
       if (x.get(k) !== y.get(k)) d.fuzz.push(k + ': ' + (x.get(k) || 'not asked') + ' vs ' + (y.get(k) || 'not asked') + (a.fuzz.meta.get(k) ? '  | ' + a.fuzz.meta.get(k) : ''));
@@ -491,7 +652,31 @@ function report(d, a, b) {
       const doorsOpen = ['family', 'legacy', 'link'].map((d) => [d, [...base.fuzz.random].filter(([k, v]) => v === 'allowed' && / faithful /.test(base.fuzz.kind.get(k)) && base.fuzz.kind.get(k).split(' ')[2] === d).length]);
       const okAllows = allowsSeen > 0 && doorsOpen.every(([, n]) => n > 0);
       console.log('  ' + (okAllows ? 'ok  ' : 'FAIL') + ' the random writes open every join door (' + doorsOpen.map(([d, n]) => d + ' ' + n).join(', ') + '; ' + allowsSeen + ' of ' + base.fuzz.random.size + ' allowed in all), so they test doors that open, not only refusals');
-      pass = okControl && okSuites && okFuzz && okAllows;
+      /* The forced seeds must reach their doors, or the staged edits below prove nothing. */
+      const forcedBad = FORCED.map((f, i) => [f, base.fuzz.random.get('random#' + i)]).filter(([f, got]) => f.expect && got !== f.expect);
+      const okForced = forcedBad.length === 0;
+      console.log('  ' + (okForced ? 'ok  ' : 'FAIL') + ' the ' + FORCED.length + ' forced ops get the answer this tree gives them' + (okForced ? '' : ': ' + forcedBad.map(([f, got]) => f.name + ' is ' + got + ', not ' + f.expect).join('; ')));
+      /* Staged edits that drop a stored default: each must change an answer the fuzz asks. */
+      let okDefaults = true;
+      for (const m of DEFAULT_MUTANTS) {
+        const run = await runAll('staged: ' + m.what, mutate(tree, m), { fuzzOnly: true });
+        const dd = diff(base, run);
+        const seen = dd.fuzz.length > 0;
+        okDefaults = okDefaults && seen;
+        console.log('  ' + (seen ? 'ok  ' : 'FAIL') + ' the fuzz sees "' + m.what + '" (' + dd.fuzz.length + ' ops)' + (seen ? '' : ': no seed with the role field missing reaches it'));
+      }
+      /* A masked check: dropping it must change nothing the fuzz asks, and the ops that would show it must be asked. */
+      let okMasked = true;
+      for (const m of MASKED) {
+        const run = await runAll('staged: ' + m.what, mutate(tree, m), { fuzzOnly: true });
+        const dd = diff(base, run);
+        const same = dd.fuzz.length === 0;
+        okMasked = okMasked && same;
+        console.log('  ' + (same ? 'ok  ' : 'FAIL') + ' dropping ' + m.what + ' changes ' + dd.fuzz.length + ' answers' + (same ? ' (masked, as its comment says)' : ': it is NOT masked now; read these and re-decide whether it is a second lock or the only one'));
+        dd.fuzz.slice(0, 10).forEach((x) => console.log('      DIFF ' + x));
+      }
+      pass = okControl && okSuites && okFuzz && okAllows && okForced && okDefaults && okMasked;
+      printNotCompared();
       console.log('\n' + Math.round((Date.now() - t0) / 1000) + ' s');
       console.log(pass ? 'RULES-EQUIVALENCE SELF-TEST: PASS' : 'RULES-EQUIVALENCE SELF-TEST: FAIL');
     } else {
@@ -505,6 +690,7 @@ function report(d, a, b) {
       const bad = Object.entries(b.suites).filter(([, r]) => r.exit !== 0).map(([s]) => s);
       if (bad.length) console.log('  suites red on the new rules: ' + bad.join(', '));
       pass = n === 0 && !bad.length;
+      printNotCompared();
       console.log('\n' + Math.round((Date.now() - t0) / 1000) + ' s');
       console.log(pass ? 'RULES-EQUIVALENCE: EQUIVALENT' : 'RULES-EQUIVALENCE: DIFFERENT');
     }
