@@ -1,6 +1,6 @@
 {
   "_about": "Seconds per gate, for tools/gates.js --shard (longest first) and each gate's time limit (gateLimit in tools/gates.js). Rebuild: node tools/shard.js --times-from=<files>. A gate missing here counts 60 s in the split.",
-  "_source": "CI's longest time for each of the 283 gates CI ran in ten PR runs of 15 Dec 2026 (PRs #81, #87, #88, #92, #93 and #94; runs 49513670496, 49523513506, 49529922008, 49530944848, 49531160036, 49540964309, 49546235827, 49555432111, 49563600158 and 49568452822), read from their logs (gh run view --log) with node tools/shard.js --times-from=<the file before>,<the ten logs>, which keeps a gate's longest time over the logs and lets it replace the time before (the serial Mac run of 28 Nov 2026, ~/cubby-work/suite-times.txt, and the CI and Mac times added since). gate-limit, close-server and node-parity, new in Dec 2026 and in none of those runs, keep their Mac times of 15 Dec 2026. The five live gates (they run only with --live, never on CI) have none.",
+  "_source": "CI's longest time for each of the 283 gates CI ran in ten PR runs of 15 Dec 2026 (PRs #81, #87, #88, #92, #93 and #94; runs 49513670496, 49523513506, 49529922008, 49530944848, 49531160036, 49540964309, 49546235827, 49555432111, 49563600158 and 49568452822), read from their logs (gh run view --log) with node tools/shard.js --times-from=<the file before>,<the ten logs>, which keeps a gate's longest time over the logs and lets it replace the time before (the serial Mac run of 28 Nov 2026, ~/cubby-work/suite-times.txt, and the CI and Mac times added since). gate-limit, close-server and node-parity, new in Dec 2026 and in none of those runs, keep their Mac times of 15 Dec 2026. The five live gates (they run only with --live, never on CI) have none. The five next-account-cache rows are PR #92's: its CI run 50185281613 (19 Dec 2026), each plus its new rows (sections M, S and U, and a J4 row) and their mutants as timed on the Mac: 25-175 s a part, 191 s for the plain suite.",
   "seconds": {
     "access-lost-emu": 313.1,
     "acq-capture": 0.6,
@@ -154,8 +154,11 @@
     "native-signin-link": 149.4,
     "nav-links": 0,
     "news-optin": 9.4,
-    "next-account-cache-emu": 167,
-    "next-account-cache-mut": 878,
+    "next-account-cache-emu": 955,
+    "next-account-cache-mut": 1260,
+    "next-account-cache-mut2": 1346,
+    "next-account-cache-mut3": 1260,
+    "next-account-cache-mut4": 1378,
     "night-home": 67.1,
     "nightly-report": 0.3,
     "no-personal-address": 1.6,
