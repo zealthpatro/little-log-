@@ -1592,7 +1592,8 @@ async function selfTestTreeServer() {
    no time beside the tree gate (the temp tree's `self` suite runs with no firebase). And the port picker these runs
    share (freeRun), in a band: the pick after an 8-port run whose top port alone is bound skips the whole run.
    GATES_SELF_TEST_SOURCE=<a gates.js> runs these against that runner alone. Without it they run against this
-   runner, then against twenty-one mutants of it, each of which must turn its own check red. */
+   runner, then against twenty-one mutants of it, each of which must turn its own check red (the three stall
+   mutants on macOS only, where that stall happens; elsewhere each prints a skip). */
 async function selfTestGateLimit() {
   let pass = 0, fail = 0;
   const ok = (n, c, x) => {
@@ -1994,13 +1995,21 @@ async function selfTestGateLimit() {
     ok('(every stage reported: ' + order.length + ' checks)', order.every((x) => real[x]), order.filter((x) => !real[x]));
     if (SRC === __filename) {
       console.log('\n  mutants of this runner, each must turn its own check red:');
+      /* The stall the settle guards against is a macOS one: there libuv learns of a child's exit through kqueue
+         (EVFILT_PROC), apart from its signal pipe, so a resumed runner can read the exit and start a gate before
+         its SIGTERM. On Linux the exit arrives another way, and CI's runners left these mutants green on one run
+         and red on the next (#115, 20 Dec). So off macOS their anchors are still checked and term-stall itself
+         must still pass (the real runner, above); only the "goes red" is not asked, and the skip is printed. */
+      const MAC_ONLY = new Set(['term-stall', 'term-stall-emu']);
       const runs = MUTANTS.map(async ([name, re, to, want, id]) => {
         const n = (RUNNER.match(new RegExp(re.source, 'gm')) || []).length;
         if (n !== 1) return [name, id, null, 'its line is in the runner ' + n + ' times, not once'];
+        if (MAC_ONLY.has(id) && process.platform !== 'darwin') return [name, id, 'skip'];
         const got = await stage(RUNNER.replace(re, to), want);
         return [name, id, got[id], got];
       });
       for (const [name, id, c, x] of await Promise.all(runs)) {
+        if (c === 'skip') { console.log('  skip mutant "' + name + '": "' + id + '" (macOS only; this is ' + process.platform + ')'); continue; }
         ok('mutant "' + name + '": "' + id + '" goes red', !!c && c[0] === false, c ? (c[0] ? 'still green: ' + c[1] : '') : x);
       }
     }
