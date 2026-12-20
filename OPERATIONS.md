@@ -105,8 +105,20 @@ node tools/funnel_report.js
 ```
 
 It prints whether the snapshot job is alive BEFORE any number, because the report this replaced died
-silently for three weeks. The Worker writes one snapshot a day from its existing cron into D1 (`cubby-games`
-`funnel_snapshots`), and on Mondays mails the week to `ALERT_EMAIL`.
+silently for three weeks. The Worker writes one snapshot a day into D1 (`cubby-games` `funnel_snapshots`)
+from a cron of its own, hourly at :07 (`wrangler.toml`; the first run of a UTC day writes it, a failure retries
+the next hour, three tries a day), and on Mondays mails the week to `ALERT_EMAIL`. It has its own cron
+because Workers Free allows 50 subrequests per invocation: from 21 Nov to 20 Dec 2026 every snapshot died on
+that cap. It now asks Firestore one query per collection, about ten requests whatever the number of families
+(`test/funnel-snapshot-workerd.test.js` counts them).
+
+**One index makes it run at all. Not created yet (checked 20 Dec 2026):** the care-log read is one
+collection-group query on `events` filtered by `time`, and Firestore only builds that index at collection
+scope by itself. Until it exists every snapshot fails with the reason "events query 400: needs an index, the
+collection-group index on events.time, ascending". Create it once: Firebase console, Firestore, Indexes,
+Single field, Add exemption: collection ID `events`, field `time`, "Collection group" scope, Ascending.
+Do not add a `firestore.indexes.json` for it: a deploy from a file that lists no other indexes offers to
+delete the ones made in the console.
 
 **Two secrets make it honest. Neither is set yet:**
 
