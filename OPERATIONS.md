@@ -112,13 +112,30 @@ because Workers Free allows 50 subrequests per invocation: from 21 Nov to 20 Dec
 that cap. It now asks Firestore one query per collection, about ten requests whatever the number of families
 (`test/funnel-snapshot-workerd.test.js` counts them).
 
-**One index makes it run at all. Not created yet (checked 20 Dec 2026):** the care-log read is one
+**One index makes it run at all. Not created yet (checked 21 Dec 2026):** the care-log read is one
 collection-group query on `events` filtered by `time`, and Firestore only builds that index at collection
 scope by itself. Until it exists every snapshot fails with the reason "events query 400: needs an index, the
-collection-group index on events.time, ascending". Create it once: Firebase console, Firestore, Indexes,
-Single field, Add exemption: collection ID `events`, field `time`, "Collection group" scope, Ascending.
-Do not add a `firestore.indexes.json` for it: a deploy from a file that lists no other indexes offers to
-delete the ones made in the console.
+collection-group index on events.time, ascending". The emulator never enforces indexes, so no emulator gate
+can see this. It is tracked in `firestore.indexes.json` (wired in `firebase.json`), which mirrors production
+exactly: no composite indexes, and one field override on `events.time` that keeps the three automatic
+collection indexes (ascending, descending, array-contains) and adds the collection-group ascending one. An
+override REPLACES a field's automatic indexes, so never drop those three: the app's own time-ordered reads of
+a household's events use them (`test/funnel-worker.test.js` fails if one goes). Create it once, from the main
+checkout, logged in to the Firebase CLI as a project owner:
+
+```bash
+npx firebase-tools deploy --only firestore:indexes --project little-log-a9caa
+```
+
+Without `--force` it never deletes an index it does not know. Or in the console: Firestore, Indexes, Single
+field, Add exemption: collection ID `events`, field `time`, keep the three collection-scope boxes, tick
+"Collection group" Ascending. The tools service account cannot do it (403). Then, once it shows Enabled:
+
+```bash
+node tools/funnel_index_probe.js
+```
+
+It must print `HTTP 200 OK` and `FUNNEL-INDEX: PASS`. It answered 400 FAILED_PRECONDITION on 21 Dec 2026.
 
 **Two secrets make it honest. Neither is set yet:**
 

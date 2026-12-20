@@ -193,6 +193,29 @@ function firestore(opts) {
   ok('and it did read the cohort, logs and invites, so those lines are not passing on silence',
      !!(qOf('households', false) && evQ && qOf('invites', false)));
 
+  /* The emulator never enforces indexes, so a filtered collection-group query that production cannot
+     answer passes every emulator gate (it did: production said 400 FAILED_PRECONDITION). Every filtered
+     collection-group query the snapshot SENT must have its index in the tracked firestore.indexes.json,
+     and that file is the one firebase.json deploys. tools/funnel_index_probe.js asks production itself. */
+  const IX = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'firestore.indexes.json'), 'utf8'));
+  const FB = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'firebase.json'), 'utf8'));
+  ok('firebase.json deploys firestore.indexes.json', FB.firestore && FB.firestore.indexes === 'firestore.indexes.json', FB.firestore);
+  const overrideOf = (coll, field) => (IX.fieldOverrides || []).find((o) => o.collectionGroup === coll && o.fieldPath === field) || null;
+  const grouped = fs.queries.filter((x) => x.from && x.from[0].allDescendants && x.where && x.where.fieldFilter);
+  const missing = grouped.filter((x) => {
+    const field = x.where.fieldFilter.field.fieldPath;
+    const dir = (x.orderBy && x.orderBy[0] && x.orderBy[0].direction) || 'ASCENDING';
+    const o = overrideOf(x.from[0].collectionId, field);
+    return !(o && o.indexes.some((i) => i.queryScope === 'COLLECTION_GROUP' && i.order === dir));
+  }).map((x) => x.from[0].collectionId + '.' + x.where.fieldFilter.field.fieldPath);
+  ok('every filtered collection-group query it sent has its index in firestore.indexes.json', grouped.length > 0 && missing.length === 0, { grouped: grouped.length, missing });
+  /* An override REPLACES the field's automatic indexes. Leaving one out removes it in production, and the
+     app's own queries on a household's events, ordered by time, would lose theirs. */
+  const evTime = overrideOf('events', 'time');
+  const kept = ['COLLECTION/ASCENDING', 'COLLECTION/DESCENDING', 'COLLECTION/CONTAINS'];
+  ok('the events.time override keeps the three automatic collection indexes', !!evTime
+     && kept.every((k) => evTime.indexes.some((i) => i.queryScope + '/' + (i.order || i.arrayConfig) === k)), evTime);
+
   const body = JSON.parse(snap.body);
   ok('the stored snapshot carries no household id or uid', [HH, HH2, OWNER, CARE, FOUNDER].every((id) => snap.body.indexOf(id) < 0));
   ok('the founder\'s household is excluded by INTERNAL_UIDS', body.households.internal_excluded === 1 && body.households.total === 1, body.households);
