@@ -90,9 +90,9 @@ const PINS = {
   'join-link-both-invites': 97, 'join-link-family-invite': 97, 'join-link-legacy-here': 97,
   'join-link-legacy-elsewhere': 97, 'join-family-legacy-elsewhere': 93, 'join-link': 97,
   'join-family-invite': 96, 'join-family-coowner': 96, 'join-legacy-invite': 96, 'join-family-and-legacy': 96,
-  /* PLACEHOLDER, not a measurement: the estimate is about K 90. The first emulator run prints the measured K in
-     its A10 line; put that number here. Until then this path is red on purpose (A10), never silently green. */
-  'join-family-raised-both': 'MEASURE_ME',
+  /* Measured 20 Dec 2026 (the estimate was about 90): the worst join path, 2.11x. An older build raised one invite
+     to owner, so the family door fails on the row's role before the address-keyed door admits. */
+  'join-family-raised-both': 88,
   'cg-last-out': 127, 'cg-profile': 134, 'cg-firstrun': 134, 'cg-bear': 134, 'owner-last-out': 133,
   'cg-persist-all': 136, 'cg-persist-one': 136, 'cg-leave': 138, 'owner-strip-legacy': 148, 'owner-invite-family': 147,
   'owner-persist-all': 150, 'owner-persist-one': 150, 'coowner-persist-all': 150, 'owner-profile': 150,
