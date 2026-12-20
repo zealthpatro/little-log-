@@ -819,7 +819,8 @@ function missingParts(card, names) { return names.filter((n) => !card || typeof 
 /* The two S8c clauses that can only report an ABSENCE, as named matchers, so a companion row can stage a string each
    must match (an absence that nothing ever staged is green whether or not the matcher can see). */
 const toastSaysDeleting = (t) => !!(t && t.show && /Deleting your account\.\.\./.test(t.text));
-const saysDoneOrFailed = (s) => /\bdeleted\b|Nothing was deleted|Could not/.test(s);
+/* "deleted" says it is done, except in "isn’t deleted yet", which says it is not (the approved slow-state line). */
+const saysDoneOrFailed = (s) => /\bdeleted\b|Nothing was deleted|Could not/.test(String(s).replace(/isn[\u2019']t deleted yet/g, ''));
 SECTIONS.S8c = async (b, base, R) => {
   console.log('\nS8c. account deletion: the card while it runs, the way out at 15 s, a held Log out, and a stop she may have missed');
   const { ctx, page } = await openApp(b, base, { slowShim: true });
@@ -927,19 +928,7 @@ SECTIONS.S8c = async (b, base, R) => {
     await page.evaluate(() => window.__utAuth.switchTo('local'));
     R.ok('S8c.signout-after', 'step 7, the companion: with nothing running, the same LL.signOut() wipes the widget for "signout" (so the matcher can see a sign-out)', pre7 && w7.includes('signout'), { pre7, out7, w7 });
 
-    // Step 7b: S8c.signout-held-tab. Her deletion running in ANOTHER tab (its heartbeat in localStorage, T106) holds Log out here.
-    const uid7 = await page.evaluate(() => window.LL.auth.currentUser.uid);
-    const beat = (ago) => page.evaluate((k, ago) => { localStorage.setItem(k, String(Date.now() - ago)); window.__s8.wipes.length = 0; }, 'cubby-deleting:' + uid7, ago);
-    await beat(1000);
-    const out7b = await page.evaluate(async () => { try { await window.LL.signOut(); return 'ok'; } catch (e) { return 'threw: ' + e.message; } });
-    const w7b = await page.evaluate(() => window.__s8.wipes.slice()), t7b = await toastNow(), still7b = await page.evaluate(() => !!window.LL.auth.currentUser);
-    R.ok('S8c.signout-held-tab', 'step 7b: with her deletion beating in another tab (1 s old), LL.signOut() wipes nothing, keeps her signed in, and says "Hold on, your account is being deleted in another tab."',
-      pre7 && out7b === 'ok' && w7b.length === 0 && still7b && !!t7b && t7b.show && t7b.text === 'Hold on, your account is being deleted in another tab.', { out7b, w7b, t7b, still7b });
-    await beat(20000);   // the heartbeat of a tab that closed: older than 15 s, so it is not believed
-    await page.evaluate(async () => { try { await window.LL.signOut(); } catch (e) {} });
-    const w7c = await page.evaluate(() => window.__s8.wipes.slice());
-    await page.evaluate((k) => { localStorage.removeItem(k); window.__utAuth.switchTo('local'); }, 'cubby-deleting:' + uid7);
-    R.ok('S8c.signout-held-tab-aged', 'step 7b, the companion: the same beat 20 s old holds nothing, so the hold cannot stick and the matcher can see a sign-out', w7c.includes('signout'), { w7c });
+    // Step 7b (S8c.signout-held-tab) runs on its own page at the end of this section: see there.
 
     // Step 7c: S8c.signin-pending, S8c.flip, S8c.slow-small. isDeletingAccount false = deleteAccount is waiting on her re-sign-in.
     const WAIT_B = 'Your account isn\u2019t deleted yet. To finish, sign in again and delete your account.';
@@ -1021,12 +1010,19 @@ SECTIONS.S8c = async (b, base, R) => {
       judge('second state', second, ['title', 'line'], (c) => c.title + '. ' + c.line);
       judge('F4 small line', second, ['small'], (c) => c.small);
       judge('F5 hold line', held, ['hold'], (c) => c.hold);
-      // The heading alone has no "you" (voice() wants one), so it is judged as the unit she reads: heading, then small line.
-      judge('signin-pending unit', reads.pendingSlow, ['title', 'small'], (c) => c.title + '. ' + c.small);
+      /* The heading is the one thing the card says until she signs in again, and it is an imperative ("Finish signing
+         in to continue"): spoken to her with no "you" in it. voice()'s you/your test is a toast's stand-in for that,
+         so that one rule alone is set aside for it; every other rule still judges it. A card is not a toast, so the
+         heading and the small line are judged apart, not as one toast-length unit. */
+      const headOk = (t) => voice(t).filter((x) => x !== 'not spoken to her');
+      if (missingParts(reads.pendingSlow, ['title']).length) bad.push('signin-pending heading: missing part title');
+      else if (headOk(reads.pendingSlow.title).length) bad.push('signin-pending heading: ' + headOk(reads.pendingSlow.title).join('; ') + ' <' + reads.pendingSlow.title + '>');
       judge('signin-pending small line', reads.pendingSlow, ['small'], (c) => c.small);
       R.ok('S8c.voice', 'every unit the card says (first state, second state, F4, F5) is judged by voice(): no breaks, and no part missing', !bad.length, bad);
       // Companions: each rule is seen to fail, so a green means the rules can see.
       R.ok('S8c.voice-dash', 'companion: voice() fails an em-dash string', voice('Deleting your account \u2014 this takes a few seconds, you can wait.').length > 0);
+      R.ok('S8c.voice-heading', 'companion: the heading\'s set-aside drops only the you/your rule: a dashed, shouted, Title Case heading still fails',
+        voice('Finish Signing In \u2014 now!').filter((x) => x !== 'not spoken to her').length >= 2);
       R.ok('S8c.voice-spoken', 'companion: voice() fails "One moment. This usually takes a few seconds." (not spoken to her)', voice('One moment. This usually takes a few seconds.').length > 0);
       R.ok('S8c.voice-parts', 'companion: the parts check fails a first state whose line is empty', missingParts({ title: 'Deleting your account', line: '' }, ['title', 'line']).join() === 'line');
     }
@@ -1034,8 +1030,37 @@ SECTIONS.S8c = async (b, base, R) => {
     R.ok('S8c.up-companion', 'companion: the "no Deleting your account... toast" matcher finds one when it is staged, and not a shown card title or a hidden toast',
       toastSaysDeleting({ show: true, text: 'Deleting your account...' }) && !toastSaysDeleting({ show: true, text: 'Deleting your account' }) && !toastSaysDeleting({ show: false, text: 'Deleting your account...' }) && !toastSaysDeleting(null));
     R.ok('S8c.slow-companion', 'companion: the "no deleted / Nothing was deleted / Could not" matcher finds each of them when staged, and not the second state\'s own words',
-      ['Your account is deleted', 'Nothing was deleted. Please try again', 'Could not finish deleting'].every(saysDoneOrFailed) && !saysDoneOrFailed('Deleting your account. Keep using Cubby'));
+      ['Your account is deleted', 'Nothing was deleted. Please try again', 'Could not finish deleting'].every(saysDoneOrFailed) && !saysDoneOrFailed('Deleting your account. Keep using Cubby')
+        && !saysDoneOrFailed('Still working on it. Your account isn\u2019t deleted yet. To finish, sign in again and delete your account. Keep using Cubby'));
   } finally { await ctx.close(); }
+
+  /* Step 7b: S8c.signout-held-tab. Her deletion running in ANOTHER tab of hers (its heartbeat, cubby-deleting:<uid>,
+     T106) holds Log out here. LL.signOut finds her uid through the sign-in layer's OWN auth, so this runs on a page
+     whose sign-in layer holds the signed-in stand-in (appAuth). On the page above it holds the real, signed-out
+     auth, so a heartbeat there is read under no uid at all and could never hold anything. */
+  const o7 = await openApp(b, base, { appAuth: true, user: 'zz-tab-hold' });
+  try {
+    const p7 = o7.page;
+    await p7.evaluate(() => {
+      window.__w7 = [];
+      const rw = window.widgetWipe;
+      window.widgetWipe = function (why) { window.__w7.push(why); return typeof rw === 'function' ? rw.apply(this, arguments) : undefined; };
+    });
+    const uid = await p7.evaluate(() => (window.LL.auth.currentUser || {}).uid || null);
+    const beat = (ago) => p7.evaluate((k, ago) => { localStorage.setItem(k, String(Date.now() - ago)); window.__w7.length = 0; }, 'cubby-deleting:' + uid, ago);
+    const signOut = () => p7.evaluate(async () => { const n = window.__utAuth.signOuts; try { await window.LL.signOut(); } catch (e) { return { threw: e.message }; }
+      const t = document.getElementById('toast');
+      return { wipes: window.__w7.slice(), signOuts: window.__utAuth.signOuts - n, still: !!window.LL.auth.currentUser,
+        toast: t ? { text: t.textContent, show: t.classList.contains('show') } : null }; });
+    await beat(1000);
+    const h = await signOut();
+    R.ok('S8c.signout-held-tab', 'step 7b: with her deletion beating in another tab (1 s old), LL.signOut() wipes nothing, signs nothing out, keeps her signed in, and says "Hold on, your account is being deleted in another tab."',
+      uid === 'zz-tab-hold' && !h.threw && h.wipes.length === 0 && h.signOuts === 0 && h.still && !!h.toast && h.toast.show && h.toast.text === 'Hold on, your account is being deleted in another tab.', { uid, h });
+    await beat(20000);   // the heartbeat of a tab that closed: older than 15 s, so it is not believed
+    const a = await signOut();
+    R.ok('S8c.signout-held-tab-aged', 'step 7b, the companion: the same beat 20 s old holds nothing, so the hold cannot stick and the matcher can see a sign-out (a wipe, a sign-out, signed out)',
+      !a.threw && a.wipes.includes('signout') && a.signOuts === 1 && !a.still, { a });
+  } finally { await o7.ctx.close(); }
 };
 
 SECTIONS.S9 = async (b, base, R) => {
@@ -2347,6 +2372,9 @@ const ALL_MUTANTS = [
     edits: [['  if(delRun){ delCard(delRun); return delRun.p; }\n', '']] },
   { id: 'signout-not-held', file: 'app/store-firebase.js', want: ['S8c.signout-held-i', 'S8c.signout-held-ii'], sections: ['S8c'],
     edits: [["    if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return;\n", '']] },
+  /* no-tab-hold: Log out stops looking for her deletion running in another tab. */
+  { id: 'no-tab-hold', file: 'app/store-firebase.js', want: ['S8c.signout-held-tab'], sections: ['S8c'],
+    edits: [["    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Hold on, your account is being deleted in another tab.'); } catch (e) {} return; }\n", '']] },
   { id: 'hold-silent', file: 'app/index.html', want: ['S8c.signout-held-i', 'S8c.signout-held-ii'], sections: ['S8c'],
     edits: [['const hold=run.held?', 'const hold=false?']] },
   { id: 'stop-toast-short', file: 'app/index.html', want: ['S8c.stop-said'], sections: ['S8c'],
