@@ -192,7 +192,10 @@ window.__token = function(name){
 };
 `;
 
-const SURFACES = [['home', null], ['log', "go('log')"], ['health', "go('health')"], ['feedsheet', 'openFeed()'], ['sleepsheet', 'openSleep()'], ['settings', 'openSettings()'], ['growth', 'openGrowth()']];
+const SURFACES = [['home', null], ['log', "go('log')"], ['health', "go('health')"], ['feedsheet', 'openFeed()'], ['sleepsheet', 'openSleep()'], ['settings', 'openSettings()'], ['growth', 'openGrowth()'],
+  /* The deletion card (index.html delCard), held in its first state by a deletion that never ends. Last, because
+     it covers the page; it is taken down after the loop. Its small lines once painted 3.8:1 on cream (#116). */
+  ['deletecard', 'LL.deleteAccount = () => new Promise(() => {}); doDeleteAccount(); 0']];   // 0: hand back no promise to wait on
 
 (async () => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
@@ -238,6 +241,7 @@ const SURFACES = [['home', null], ['log', "go('log')"], ['health', "go('health')
         got.focus.forEach((f) => R.focus.push(Object.assign(f, { on: name + '@' + depth })));
       }
     }
+    await page.evaluate(() => { try { delCardGone(); } catch (e) {} });   // the deletion card is measured; take it down
     await page.evaluate(PAGE);
     Object.assign(R, await page.evaluate(() => ({
       tokens: { focus: __token('--focus'), halo: __token('--focus-halo'), select: __token('--select-bg'), accent: __token('--accent'), ink: __token('--ink') },
