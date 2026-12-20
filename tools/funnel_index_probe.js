@@ -2,8 +2,11 @@
 /* Can production answer the funnel snapshot's care-log query? A go-live check, run BEFORE the snapshot fix
  * is merged (merge = deploy), and again whenever the snapshot's reason says "needs an index".
  *
- *   node tools/funnel_index_probe.js                 uses tools/serviceAccountKey.json (main checkout only)
+ *   node tools/funnel_index_probe.js                 uses tools/serviceAccountKey.json beside this file
  *   node tools/funnel_index_probe.js --key=<path>    any service-account key for the project
+ *
+ * The key is gitignored and lives only in the main checkout's tools/. From a worktree, pass it:
+ *   node tools/funnel_index_probe.js --key=<main checkout>/tools/serviceAccountKey.json
  *
  * The Firestore emulator never enforces indexes, so every emulator gate passes a query production refuses.
  * This asks production itself: the snapshot's events query (collection group, time >= 37 days ago) with
@@ -20,7 +23,8 @@ const path = require('path');
 const keyArg = process.argv.find((a) => a.startsWith('--key='));
 const keyPath = keyArg ? keyArg.slice(6) : path.join(__dirname, 'serviceAccountKey.json');
 if (!fs.existsSync(keyPath)) {
-  console.error('No service-account key at ' + keyPath + '. Run this from the main checkout, or pass --key=<path>.');
+  console.error('No service-account key at ' + keyPath + '. The key is gitignored and lives only in the main checkout\'s'
+    + ' tools/, so from a worktree pass it: --key=<main checkout>/tools/serviceAccountKey.json');
   process.exit(2);
 }
 const sa = JSON.parse(fs.readFileSync(keyPath, 'utf8'));
