@@ -87,6 +87,7 @@ const vm = require('vm');
 const { spawn } = require('child_process');
 const puppeteer = require('puppeteer-core');
 const { downloadBehavior } = require('../tools/gate_downloads.js');
+const { closeServer } = require('../tools/close_server.js');   // every server here closes through the one helper
 
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -1016,7 +1017,7 @@ async function printMode(browser) {
  * real copy so it serves THAT folder), and an unmutated copy is graded first as the control.
  * ---------------------------------------------------------------------------------------------- */
 const PORT_HOSTS = [undefined, '0.0.0.0', '127.0.0.1', '::1'];
-function portFreeOn(p, host) { return new Promise((res) => { const s = net.createServer(); s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')); s.listen(host === undefined ? { port: p } : { port: p, host }, () => s.close(() => res(true))); }); }
+function portFreeOn(p, host) { return new Promise((res) => { const s = net.createServer(); s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')); s.listen(host === undefined ? { port: p } : { port: p, host }, () => closeServer(s).then(() => res(true))); }); }
 async function portFree(p) { for (const h of PORT_HOSTS) if (!(await portFreeOn(p, h))) return false; return true; }
 async function pickPort() {   // 20000-32000, outside every ephemeral range (tools/gates.js's rule), free at every address
   for (let i = 0; i < 200; i++) { const p = 20000 + Math.floor(Math.random() * 12000); if (await portFree(p)) return p; }
