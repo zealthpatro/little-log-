@@ -186,7 +186,7 @@ const MUTANTS = [
   { id: 'M40', what: 'the record\'s content is not looked at (ids only)', sections: ['N'], red: ['N2 another family\'s copy is never offered'],
     edits: [["    if (signedInWrote(s, skip, r.byteIds)) { markFamilyCopy(); return null; }   // written by a signed-in build: a family's copy\n", '']] },
   { id: 'M41', what: 'a rejected Add is read as nothing given', sections: ['J'], red: ['J1 an Add whose commit landed though its answer was lost still finishes'],
-    edits: [[".catch(function (e) { console.warn('adding from this phone', e && e.code); })   // its answer proves nothing either way", ".catch(function (e) { clearAdopt(uid, hid); throw e; })"]] },
+    edits: [[".catch(function (e) { console.warn('adding from this phone', e && e.code); })   // its answer proves nothing either way", ".catch(function (e) { try { localStorage.removeItem(ADOPT + uid); } catch (x) {} throw e; })"]] },
   { id: 'M42', what: 'a claim is settled without asking the server about its household part', sections: ['J'], red: ['J2a an Add closed before its commit landed sends no entry without its baby', 'J2b and his baby leaves the record'],
     edits: [['    if (!hh.length) return sendAdopted(user, at, false);', '    return sendAdopted(user, at, false);']] },
   { id: 'M43', what: 'an Add does not wait for her own writes', sections: ['J'], red: ['J3a an Add while her own write is on its way'],
@@ -236,8 +236,25 @@ function mutantStore(id) {
   const m = MUTANTS.find((x) => x.id === id);
   let src = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
   if (!m) return null;
+  const plain = src;
   for (const [a, b] of m.edits) { if (src.split(a).length !== 2) return null; src = src.split(a).join(b); }
+  // A mutant that calls what the store no longer defines throws where it means to act, and proves nothing (M41 called
+  // clearAdopt after the rework removed it, and stayed green on CI). Every function it calls must be one the store has.
+  const lost = unknownCalls(m, plain);
+  if (lost.length) { console.log('  (' + id + ' calls what the store does not define: ' + lost.join(', ') + ')'); return null; }
   return src;
+}
+const BUILTIN = new Set(['function', 'if', 'return', 'try', 'catch', 'setTimeout', 'Promise', 'Object', 'JSON', 'String', 'Array',
+  'console', 'throw', 'typeof', 'delete', 'new', 'while', 'for', 'switch']);
+function unknownCalls(m, store) {
+  const out = [];
+  for (const [, b] of m.edits) {
+    for (const id of new Set(b.match(/\b[A-Za-z_$][\w$]*(?=\s*\()/g) || [])) {
+      if (BUILTIN.has(id)) continue;
+      if (!new RegExp('function ' + id + '\\b|\\b' + id + '\\s*=\\s*function|\\.' + id + '\\b|var ' + id + '\\b').test(store)) out.push(id);
+    }
+  }
+  return out;
 }
 
 if (!process.env.NEXT_ACCOUNT_INNER) {
