@@ -1,0 +1,463 @@
+/* What she saved offline is still hers after the app closes fast (P1, Dec 2026).
+ *
+ * Her pregnancy journey, her private health records and a partner's edit to her shared checklist are written by
+ * the debounced push alone. A save made offline, with Cubby closed within a moment of it, was gone when she opened
+ * it again online: gone from the server and from her phone (docs/postmortems/2026-12-20-offline-moment-lost-on-close.md).
+ * Entries and the family's record never had this gap: they are kept in a copy written at once (the outbox) and put
+ * back at the next boot. These three now are too, merged item by item with what the server holds by then.
+ *
+ * Real client, real rules, real Firestore and Auth emulators; each close is the page's own close, under load.
+ *   J  her journey: an appointment saved offline, Cubby closed at once, opened online: on the server and on her phone
+ *   H  her health: a weight saved the same way: on the server and on her phone
+ *   P  his edit to her shared checklist, saved the same way on his phone: on her journey
+ *   C  two phones of hers: what the closed one owed is merged item by item with what the other saved meanwhile:
+ *      her delete stays deleted, her new item is added, the other phone's new item stays, and the same item
+ *      changed on both: the newer edit wins and the other is kept in the log
+ *   A  another account on the same phone never receives what she owed
+ *   D  once the server has her health record, no copy of it is left in this phone's storage
+ *   L  once her pregnancy is closed, none of its health is left owed on this phone or comes back to the server
+ *
+ *   node test/personal-docs-outbox-emulator.test.js              (starts both emulators itself)
+ *   node test/personal-docs-outbox-emulator.test.js --self-test  (and each guard taken out turns its rows red)
+ */
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { spawn, execFileSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const FS_PORT = Number(process.env.FS_PORT) || 8857;
+const AUTH_PORT = Number(process.env.AUTH_PORT) || 9857;
+const WEB_PORT = Number(process.env.WEB_PORT) || 8858;
+const HUB_PORT = Number(process.env.HUB_PORT) || 0, LOG_PORT = Number(process.env.LOG_PORT) || 0, WS_PORT = Number(process.env.WS_PORT) || 0;
+const EXEC_PROJECT = 'demo-cubby-owed';
+const PAGE_PROJECT = 'little-log-a9caa'; // the id app/firebase-init.js gives the SDK; emulator only
+const RULES_FILE = process.env.RULES_FILE || path.join(ROOT, 'firestore.rules');
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const PW = 'emulator-only-pw-owed';
+const DAY = 86400000;
+const SELF_TEST = process.argv.includes('--self-test');
+const BUSY = Number(process.env.OWED_BUSY || 6); // busy loops held while the page closes and opens again
+
+let pass = 0, fail = 0;
+const failed = [];
+const ok = (n, c, extra) => {
+  if (c) { pass++; console.log('  ok   ' + n); }
+  else { fail++; failed.push(n); console.log('  FAIL ' + n + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 600) : '')); }
+  return !!c;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const get = (url) => new Promise((res) => {
+  http.get(url, (r) => { r.resume(); res({ status: r.statusCode }); }).on('error', () => res({ status: 0 }));
+});
+
+/* MUTANTS (--self-test). Each takes one guard out of the store the browser is served (the checkout's files stay as
+   they are) and runs only its sections; each row in `red` must FAIL. An edit that no longer applies fails too. */
+const MUTANTS = [
+  { id: 'M1', what: 'what she owed is never read back (no replay at boot)', sections: ['J', 'H', 'P', 'C'],
+    red: ['J the appointment she saved offline reaches the server', 'H the weight she saved offline reaches the server', 'P his checklist item reaches her journey', 'C her new appointment is added'],
+    edits: [['    var k = owedKey(uidNow); if (!k) return null;\n    var o = null;', '    return null;\n    var o = null;']] },
+  { id: 'M2', what: 'the health she owed is not put back at boot', sections: ['H'],
+    red: ['H the weight she saved offline reaches the server'],
+    edits: [['var m = owedM[doc.id] ? owedMergeFor', 'var m = false ? owedMergeFor'], ['var m = owedMergeFor(uidNow, owedM[cat], {}, 0,', 'var m = false && owedMergeFor(uidNow, owedM[cat], {}, 0,']] },
+  { id: 'M3', what: 'the checklist he owed is not put back at boot', sections: ['P'],
+    red: ['P his checklist item reaches her journey'],
+    edits: [['var mergedP = owedP && owedP.owner === m && owedP.pid === pregIdOf(mRaw) ?', 'var mergedP = false ?']] },
+  { id: 'M4', what: 'her copy is written whole over the server\'s (a blind write, as before)', sections: ['C'],
+    red: ['C the other phone\'s new appointment is kept', 'C the same appointment changed on both: the newer edit wins'],
+    edits: [['    if (owedSame(server, base) || server === undefined) return owedClone(local);', '    return owedClone(local);']] },
+  { id: 'M5', what: 'what she owed is read for whoever is signed in, in any pregnancy (account key and pregnancy tag both gone; either alone blocks it)', sections: ['A'],
+    red: ['A and her health never holds the first account\'s weight'],
+    edits: [["return (uidNow && h) ? 'cubby-owed:' + uidNow + ':' + h : null;", "return (uidNow && h) ? 'cubby-owed:shared' : null;"],
+      ['o.v === 2 && o.uid === uidNow) ? o : null;', 'o.v === 2) ? o : null;'],
+      ['if (pidNow !== null && owedAll[c] && owedAll[c].pid === pidNow) owedM[c] = owedAll[c];', 'if (owedAll[c]) owedM[c] = owedAll[c];'],
+      ['var pc = prev.mat && prev.mat[cat] && prev.mat[cat].pid === pid ? prev.mat[cat] : null;', 'var pc = prev.mat && prev.mat[cat] ? prev.mat[cat] : null;']] },
+  { id: 'M7', what: 'her owed health outlives the pregnancy it belonged to', sections: ['L'],
+    red: ['L once her pregnancy is closed, none of its health is left in this phone\'s storage'],
+    edits: [["owedDrop(u.uid, ['journey', 'mat']); pregBase = pregCacheBase = undefined;", 'pregBase = pregCacheBase = undefined;'],
+      ["owedDrop(u.uid, ['mat']); matBase = {}; matCacheBase = {};", 'matBase = {}; matCacheBase = {};']] },
+  { id: 'M6', what: 'what she owed stays in storage after the server has it', sections: ['H', 'D'],
+    red: ['D once the server has it, no copy of her weight is left in this phone\'s storage'],
+    edits: [['    if (owedSame(local, base)) return null;\n', '']] }
+];
+
+/* ---------- outer phase: both emulators up, then re-run ourselves inside them ---------- */
+if (!process.env.OWED_INNER) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-owed-'));
+  fs.copyFileSync(RULES_FILE, path.join(scratch, 'firestore.rules'));
+  fs.writeFileSync(path.join(scratch, 'firebase.json'), JSON.stringify({
+    firestore: { rules: 'firestore.rules' },
+    emulators: Object.assign({ firestore: Object.assign({ port: FS_PORT }, WS_PORT ? { websocketPort: WS_PORT } : {}), auth: { port: AUTH_PORT }, ui: { enabled: false } },
+      HUB_PORT ? { hub: { port: HUB_PORT } } : {}, LOG_PORT ? { logging: { port: LOG_PORT } } : {})
+  }));
+  const firebaseBin = path.join(__dirname, 'node_modules', '.bin', 'firebase');
+  const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '/opt/homebrew/opt/openjdk/bin';
+  const env = Object.assign({}, process.env, { OWED_INNER: '1', PATH: javaBin + ':' + process.env.PATH });
+  try {
+    execFileSync(firebaseBin, [
+      'emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT,
+      '--config', path.join(scratch, 'firebase.json'),
+      `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test' : ''}`
+    ], { cwd: scratch, env, stdio: 'inherit' });
+  } catch (e) { process.exitCode = e.status || 1; }
+  try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
+  return;
+}
+
+/* ---------- emulator admin access (bypasses the rules) ---------- */
+const FS_DOCS = `http://localhost:${FS_PORT}/v1/projects/${PAGE_PROJECT}/databases/(default)/documents/`;
+const ADMIN = { 'content-type': 'application/json', authorization: 'Bearer owner' };
+function fromValue(v) {
+  if (!v || typeof v !== 'object') return v;
+  if ('stringValue' in v) return v.stringValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('nullValue' in v) return null;
+  if ('timestampValue' in v) return new Date(v.timestampValue).getTime();
+  if ('arrayValue' in v) return ((v.arrayValue && v.arrayValue.values) || []).map(fromValue);
+  if ('mapValue' in v) { const o = {}; const f = (v.mapValue && v.mapValue.fields) || {}; Object.keys(f).forEach((k) => { o[k] = fromValue(f[k]); }); return o; }
+  return v;
+}
+function toValue(x) {
+  if (x === null || x === undefined) return { nullValue: null };
+  if (typeof x === 'string') return { stringValue: x };
+  if (typeof x === 'boolean') return { booleanValue: x };
+  if (typeof x === 'number') return Number.isInteger(x) ? { integerValue: String(x) } : { doubleValue: x };
+  if (Array.isArray(x)) return { arrayValue: { values: x.map(toValue) } };
+  const f = {}; Object.keys(x).forEach((k) => { f[k] = toValue(x[k]); }); return { mapValue: { fields: f } };
+}
+async function adminGet(p) {
+  const r = await fetch(FS_DOCS + p, { headers: ADMIN });
+  if (r.status === 404) return null;
+  const j = await r.json();
+  return fromValue({ mapValue: { fields: j.fields || {} } });
+}
+async function adminSet(p, obj) {
+  const r = await fetch(FS_DOCS + p, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: toValue(obj).mapValue.fields }) });
+  return r.ok;
+}
+async function adminAddMember(hid, uid, role) {
+  const r = await fetch(FS_DOCS + 'households/' + hid + '?updateMask.fieldPaths=' + encodeURIComponent('members.`' + uid + '`'), { method: 'PATCH', headers: ADMIN,
+    body: JSON.stringify({ fields: { members: { mapValue: { fields: { [uid]: { stringValue: role } } } } } }) });
+  return r.ok;
+}
+async function until(fn, ms) {
+  const stop = Date.now() + (ms || 10000);
+  let v;
+  while (Date.now() < stop) {
+    try { v = await fn(); } catch (e) { if (!/Execution context was destroyed|Cannot find context|navigated|Target closed|Session closed/.test(String(e && e.message))) throw e; v = null; }
+    if (v) return v; await sleep(150);
+  }
+  return v;
+}
+const jdata = (doc) => { const d = (doc || {}).data; return typeof d === 'string' ? JSON.parse(d) : (d || {}); };
+const ids = (arr) => (arr || []).map((x) => x && x.id).filter(Boolean).sort();
+
+/* The network the page sees: the test can take it away (Firestore's requests fail, navigator.onLine says so). */
+const NET = `(() => {
+  try {
+    const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+    Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return window.__netDown ? false : d.get.call(this); } });
+  } catch (e) {}
+})();`;
+
+/* ---------- inner phase ---------- */
+(async () => {
+  console.log('\nwhat she saved offline is still hers after the app closes fast; real client, real rules\n');
+  const serveProc = spawn('node', [path.join(ROOT, 'tools', 'serve.js')],
+    { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(WEB_PORT) }) });
+  process.on('exit', () => { try { serveProc.kill(); } catch (e) {} });
+  for (let i = 0; i < 40 && (await get(`http://localhost:${WEB_PORT}/app/`)).status !== 200; i++) await sleep(250);
+  const REAL_STORE = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
+  ok('(the static server serves THIS checkout\'s store-firebase.js)', (await fetch(`http://localhost:${WEB_PORT}/app/store-firebase.js`).then((r) => r.text()).catch(() => '')) === REAL_STORE);
+
+  const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
+  const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(), protocolTimeout: 120000,
+    args: ['--no-sandbox', '--disable-gpu', '--disable-features=LocalNetworkAccessChecks', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
+  const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
+  const appUrl = () => `http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`;
+
+  /* Load while the page closes and opens again: the close the first report caught was on a busy machine. */
+  let burners = [];
+  const busy = (on) => {
+    if (on && !burners.length) for (let i = 0; i < BUSY; i++) burners.push(spawn(process.execPath, ['-e', 'for(;;){}'], { stdio: 'ignore' }));
+    if (!on) { burners.forEach((b) => { try { b.kill('SIGTERM'); } catch (e) {} }); burners = []; }
+  };
+  process.on('exit', () => busy(false));
+  ['SIGTERM', 'SIGINT'].forEach((sig) => process.on(sig, () => { busy(false); process.exit(1); }));
+  const within = (ms, what, p) => Promise.race([p, sleep(ms).then(() => { console.log('    (' + what + ' still waiting after ' + ms + ' ms)'); return null; })]);
+
+  const run = async (sections, served) => {
+    const want = (s) => sections.indexOf(s) >= 0;
+    const openPhone = async (ctx, startOffline) => {
+      ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+      const page = await ctx.newPage();
+      page.__net = { offline: !!startOffline };
+      if (startOffline) await page.evaluateOnNewDocument(() => { window.__netDown = true; });
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
+      page.on('request', (rq) => {
+        const u = rq.url();
+        if (page.__net.offline && (u.indexOf(':' + FS_PORT + '/') >= 0 || u.indexOf(':' + AUTH_PORT + '/') >= 0)) { rq.abort('internetdisconnected'); return; }
+        if (served.store && /\/app\/store-firebase\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: served.store });
+        else rq.continue();
+      });
+      await page.evaluateOnNewDocument(NET);
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 60000 });
+      await page.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 30000 });
+      return page;
+    };
+    const offline = async (P, on) => { P.__net.offline = on; await P.evaluate((v) => { window.__netDown = v; window.dispatchEvent(new Event(v ? 'offline' : 'online')); }, on); };
+    const booted = async (page) => {
+      try {
+        await page.waitForFunction(() => !!(window.LL && window.LL.householdId && typeof state !== 'undefined' && !document.getElementById('llAuthOv')), { timeout: 45000 });
+        return true;
+      } catch (e) { return false; }
+    };
+    let n = 0;
+    const tag = served.tag || 'p';
+    const makeAccount = async (who) => {
+      const email = `${who}${++n}.${tag}@owed.test`;
+      const made = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${AUTH_PROJECT}/accounts`,
+        { method: 'POST', headers: ADMIN, body: JSON.stringify({ email, password: PW, emailVerified: true }) }).then((r) => r.json()).catch(() => ({}));
+      if (!made.localId) throw new Error('could not make the emulator account: ' + JSON.stringify(made).slice(0, 200));
+      return { email, uid: made.localId };
+    };
+    const signIn = (page, email) => page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW);
+    /* She signs in, her family boots, and she is expecting: a journey of her own the server has seen. */
+    const mother = async (who, P) => {
+      const acct = await makeAccount(who);
+      P = P || await openPhone();
+      await signIn(P, acct.email);
+      ok('(' + who + ' boots into a family of her own)', await booted(P));
+      const hid = await P.evaluate(() => window.LL.householdId);
+      await startJourney(P, acct.uid);
+      const jPath = 'households/' + hid + '/pregnancy/' + acct.uid;
+      ok('(' + who + '\'s journey reached the server)', !!(await until(() => adminGet(jPath), 20000)));
+      ok('(and this phone counts her as its owner)', !!(await until(() => P.evaluate(() => !!(window.LL.pregIsOwner && window.LL.pregIsOwner())), 20000)));
+      return Object.assign(acct, { P, hid, jPath, matPath: 'households/' + hid + '/mhealth/' + acct.uid + '/cat/health' });
+    };
+    const startJourney = (P, u) => P.evaluate((u, D) => {
+      try { closeSheet(); } catch (e) {}
+      state.pregnancy = { id: 'j-' + u.slice(0, 6), ownerUid: u, stage: 'expecting', dueDate: Date.now() + 120 * D, lmp: Date.now() - 160 * D,
+        cycleLen: 28, appts: [], moments: [], precon: [], createdAt: Date.now() };
+      persist();
+    }, u, DAY);
+    /* An edit made the way the app makes one (change state, persist()), then the page closed at once: inside the
+       350 ms the push waits, with the machine busy. Then the same phone opens Cubby again. */
+    const editThenClose = async (P, fn, arg, peek) => {
+      await within(20000, 'the edit', P.evaluate(fn, arg));
+      if (peek) await peek(P);
+      if (process.env.OWED_DEBUG) console.log('    [debug] owed after the edit', JSON.stringify(await owedKeys(P)).slice(0, 900));
+      busy(true);
+      /* Closed the way a phone closes an app it has swiped away or reclaimed: the page's process ends now, with no
+         time for anything still on its way to storage. (A polite close lets Firestore's own queue reach disk.) */
+      const ctx = P.browserContext();
+      const cdp = await P.target().createCDPSession();
+      await within(5000, 'the crash', cdp.send('Page.crash').catch(() => {}));
+      await within(5000, 'the close', P.close().catch(() => {}));
+      return ctx;
+    };
+    const reopen = async (ctx, online) => {
+      const P2 = await openPhone(ctx, !online); // offline from its first request: nothing reaches the server
+      if (process.env.OWED_DEBUG) P2.on('console', (m) => { const t = m.text(); if (/owed|journey|precon|mhealth/i.test(t)) console.log('    [page] ' + t.slice(0, 300)); });
+      const up = await booted(P2);
+      busy(false);
+      if (process.env.OWED_DEBUG) { await sleep(3000); console.log('    [debug] owed after reopen', JSON.stringify(await owedKeys(P2)).slice(0, 900)); }
+      return { P2, up };
+    };
+    const pageJourney = (P) => P.evaluate(() => { const p = state.pregnancy || {}; return { appts: (p.appts || []).map((a) => ({ id: a.id, title: a.title, note: a.note })), moments: (p.moments || []).map((m) => m.id), precon: (p.precon || []).map((x) => x.id), weights: (p.weights || []).map((w) => w.id) }; });
+    const owedKeys = (P) => P.evaluate(() => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; if (/^cubby-owed/.test(k)) o[k] = localStorage.getItem(k); } return o; });
+
+    if (want('J')) {
+      console.log('\nJ  her journey: saved offline, closed at once, opened online');
+      const amy = await mother('amy');
+      await offline(amy.P, true);
+      const ctx = await editThenClose(amy.P, () => { state.pregnancy.appts.push({ id: 'ap-off', week: 20, title: 'Anatomy scan', at: Date.now() + 9 * 86400000 }); persist(); });
+      const { P2, up } = await reopen(ctx, true);
+      ok('J (she is still signed in, and her family boots)', up);
+      const srv = await until(async () => { const a = jdata(await adminGet(amy.jPath)).appts || []; return a.some((x) => x.id === 'ap-off') ? a : null; }, 30000);
+      ok('J the appointment she saved offline reaches the server', !!srv, jdata(await adminGet(amy.jPath)).appts);
+      ok('J and it is on her phone', (await pageJourney(P2)).appts.some((a) => a.id === 'ap-off'), await pageJourney(P2));
+      await P2.browserContext().close();
+    }
+
+    if (want('H')) {
+      console.log('\nH  her health: a weight saved offline, closed at once, opened online');
+      const bea = await mother('bea');
+      ok('(her health has been read from the server)', !!(await until(() => bea.P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      await offline(bea.P, true);
+      let kept = null;
+      const ctx = await editThenClose(bea.P, () => { const p = state.pregnancy; p.weights = (p.weights || []).concat([{ id: 'w-off', at: Date.now(), kg: 64.2, unit: 'kg' }]); persist(); }, null,
+        async (P) => { kept = await owedKeys(P); });
+      if (want('D')) ok('D while it is owed, this phone keeps a copy of it (the matcher below finds one)', Object.values(kept || {}).some((v) => v.indexOf('w-off') >= 0), Object.keys(kept || {}));
+      const { P2, up } = await reopen(ctx, true);
+      ok('H (she is still signed in, and her family boots)', up);
+      const srv = await until(async () => { const w = jdata(await adminGet(bea.matPath)).weights || []; return w.some((x) => x.id === 'w-off') ? w : null; }, 30000);
+      ok('H the weight she saved offline reaches the server', !!srv, jdata(await adminGet(bea.matPath)));
+      ok('H and it is on her phone', (await pageJourney(P2)).weights.includes('w-off'), await pageJourney(P2));
+      if (want('D')) {
+        const left = await until(async () => { const o = await owedKeys(P2); return Object.values(o).every((v) => v.indexOf('w-off') < 0 && v.indexOf('64.2') < 0) ? o : null; }, 15000);
+        ok('D once the server has it, no copy of her weight is left in this phone\'s storage', !!left, Object.keys(await owedKeys(P2)));
+      }
+      await P2.browserContext().close();
+    }
+
+    if (want('P')) {
+      console.log('\nP  his edit to her shared checklist, saved offline on his phone, closed at once');
+      const him = await makeAccount('cal'), her = await makeAccount('dot');
+      const P = await openPhone();
+      await signIn(P, him.email);
+      ok('(he boots into a family of his own)', await booted(P));
+      const hid = await P.evaluate(() => window.LL.householdId);
+      const jp = 'households/' + hid + '/pregnancy/' + her.uid;
+      const now = Date.now();
+      ok('(she is in his family)', await adminAddMember(hid, her.uid, 'partner'));
+      ok('(her journey, shared with him)', await adminSet(jp, { ownerUid: her.uid, sharedWith: [him.uid], updatedAt: now,
+        data: { id: 'j-dot', stage: 'expecting', dueDate: now + 100 * DAY, lmp: now - 180 * DAY, cycleLen: 28, appts: [], moments: [], createdAt: now - 60 * DAY,
+          precon: [{ id: 'pc-1', text: 'Pack the bag', done: false, addedBy: her.uid }] } }));
+      await P.reload({ waitUntil: 'networkidle2', timeout: 60000 });
+      ok('(his phone shows her checklist)', !!(await until(() => P.evaluate(() => !!(state.pregnancy && (state.pregnancy.precon || []).some((x) => x.id === 'pc-1'))), 30000)));
+      await offline(P, true);
+      const ctx = await editThenClose(P, (u) => { state.pregnancy.precon.push({ id: 'pc-off', text: 'Install the car seat', done: false, addedBy: u }); persist(); }, him.uid);
+      const { P2, up } = await reopen(ctx, true);
+      ok('P (he is still signed in, and his family boots)', up);
+      const srv = await until(async () => { const pc = jdata(await adminGet(jp)).precon || []; return pc.some((x) => x.id === 'pc-off') ? pc : null; }, 30000);
+      ok('P his checklist item reaches her journey', !!srv, jdata(await adminGet(jp)).precon);
+      ok('P and her own item is still there', !!srv && srv.some((x) => x.id === 'pc-1'), srv);
+      await P2.browserContext().close();
+    }
+
+    if (want('C')) {
+      console.log('\nC  two phones of hers: the closed one\'s owed edits meet what the other saved meanwhile');
+      const eve = await mother('eve');
+      await eve.P.evaluate(() => {
+        state.pregnancy.appts.push({ id: 'ap-a', week: 12, title: 'Dating scan', note: '' }, { id: 'ap-b', week: 16, title: 'Bloods', note: 'fasting' });
+        persist();
+      });
+      ok('(both appointments reached the server)', !!(await until(async () => ids(jdata(await adminGet(eve.jPath)).appts).join() === 'ap-a,ap-b', 20000)));
+      const B = await openPhone();
+      await signIn(B, eve.email);
+      ok('(her second phone boots into her family)', await booted(B));
+      ok('(and shows both appointments)', !!(await until(() => B.evaluate(() => ((state.pregnancy || {}).appts || []).length === 2), 30000)));
+      // Phone A, offline: deletes ap-a, changes ap-b, adds ap-new. Closed at once.
+      await offline(eve.P, true);
+      const ctx = await editThenClose(eve.P, () => {
+        const p = state.pregnancy;
+        p.appts = p.appts.filter((a) => a.id !== 'ap-a');
+        p.appts.find((a) => a.id === 'ap-b').note = 'from phone A';
+        p.appts.push({ id: 'ap-new', week: 22, title: 'Midwife', note: '' });
+        persist();
+      });
+      busy(false);
+      await sleep(1500);
+      // Phone B, online, after A's edit: adds ap-b2, and changes ap-b too (the newer edit).
+      await B.evaluate(() => {
+        const p = state.pregnancy;
+        p.appts.push({ id: 'ap-b2', week: 30, title: 'Growth scan', note: '' });
+        p.appts.find((a) => a.id === 'ap-b').note = 'from phone B';
+        persist();
+      });
+      ok('(phone B\'s edits reached the server)', !!(await until(async () => ids(jdata(await adminGet(eve.jPath)).appts).includes('ap-b2'), 20000)));
+      busy(true);
+      const { P2, up } = await reopen(ctx, true);
+      ok('C (phone A opens online)', up);
+      const settled = await until(async () => { const a = jdata(await adminGet(eve.jPath)).appts || []; return a.some((x) => x.id === 'ap-new') ? a : null; }, 30000);
+      const srv = settled || jdata(await adminGet(eve.jPath)).appts || [];
+      ok('C her new appointment is added', srv.some((a) => a.id === 'ap-new'), ids(srv));
+      ok('C the other phone\'s new appointment is kept', srv.some((a) => a.id === 'ap-b2'), ids(srv));
+      ok('C the appointment she deleted stays deleted', !srv.some((a) => a.id === 'ap-a'), ids(srv));
+      const b = srv.find((a) => a.id === 'ap-b') || {};
+      ok('C the same appointment changed on both: the newer edit wins', b.note === 'from phone B', b);
+      const log = await P2.evaluate(() => { const o = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; if (/^cubby-owed-lost/.test(k)) o.push(localStorage.getItem(k)); } return o.join('\n'); });
+      ok('C and the other edit is kept in the log', /from phone A/.test(log), log.slice(0, 300));
+      await sleep(1500);
+      const phoneA = await pageJourney(P2);
+      ok('C her phone shows the merged list', ids(phoneA.appts).join() === 'ap-b,ap-b2,ap-new', phoneA.appts);
+      await P2.browserContext().close(); await B.browserContext().close();
+    }
+
+    if (want('L')) {
+      console.log('\nL  her pregnancy closed while a reading was still owed');
+      const liv = await mother('liv');
+      ok('(her health has been read from the server)', !!(await until(() => liv.P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      await offline(liv.P, true);
+      await liv.P.evaluate(() => { const p = state.pregnancy; p.weights = (p.weights || []).concat([{ id: 'w-liv', at: Date.now(), kg: 66.6, unit: 'kg' }]); persist(); });
+      ok('(the reading is owed)', Object.values(await owedKeys(liv.P)).some((v) => v.indexOf('w-liv') >= 0), Object.keys(await owedKeys(liv.P)));
+      await liv.P.evaluate(() => { const done = window.LL.pregClear(); state.pregnancy = null; persist(); return Promise.race([done, new Promise((r) => setTimeout(r, 3000))]); });
+      ok('L once her pregnancy is closed, none of its health is left in this phone\'s storage', !Object.values(await owedKeys(liv.P)).some((v) => v.indexOf('w-liv') >= 0), await owedKeys(liv.P));
+      await offline(liv.P, false);
+      await sleep(4000);
+      const back = jdata(await adminGet(liv.matPath)).weights || [];
+      ok('L and it never comes back to the server', !back.some((w) => w.id === 'w-liv'), back);
+      await liv.P.browserContext().close();
+    }
+
+    if (want('A')) {
+      console.log('\nA  another account on the same phone never receives what she owed');
+      const fay = await mother('fay');
+      await offline(fay.P, true);
+      ok('(her health has been read from the server)', !!(await until(() => fay.P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      const ctx = await editThenClose(fay.P, () => { const p = state.pregnancy; p.appts.push({ id: 'ap-fay', week: 18, title: 'Fay only', note: '' }); p.weights = (p.weights || []).concat([{ id: 'w-fay', at: Date.now(), kg: 70.1, unit: 'kg' }]); persist(); });
+      // The phone opens again still offline, and she signs out there.
+      const { P2 } = await reopen(ctx, false);
+      ok('(her phone, opened offline, still owes her weight)', Object.values(await owedKeys(P2)).some((v) => v.indexOf('w-fay') >= 0), Object.keys(await owedKeys(P2)));
+      await P2.evaluate(() => Promise.race([window.LL.signOut(), new Promise((r) => setTimeout(r, 15000))]));
+      await P2.reload({ waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {});
+      await offline(P2, false);
+      // Another account signs in on this phone, online, and starts a journey of her own.
+      const gus = await makeAccount('gus');
+      await P2.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 30000 });
+      await signIn(P2, gus.email);
+      ok('(the other account boots into a family of her own)', await booted(P2));
+      const gHid = await P2.evaluate(() => window.LL.householdId);
+      // She already has a journey of her own on the server, so this phone reads it, and then her health, as hers.
+      const gPath = 'households/' + gHid + '/pregnancy/' + gus.uid, gNow = Date.now();
+      ok('(her own journey, already on the server)', await adminSet(gPath, { ownerUid: gus.uid, sharedWith: [], updatedAt: gNow,
+        data: { stage: 'expecting', dueDate: gNow + 90 * DAY, lmp: gNow - 190 * DAY, cycleLen: 28, appts: [], moments: [], precon: [], createdAt: gNow - 50 * DAY } }));
+      ok('(this phone shows it as hers)', !!(await until(() => P2.evaluate((u) => !!(state.pregnancy && state.pregnancy.ownerUid === u), gus.uid), 30000)),
+        await P2.evaluate(() => ({ hid: window.LL.householdId, preg: state.pregnancy ? { owner: state.pregnancy.ownerUid, created: state.pregnancy.createdAt } : null, uid: window.LL.auth.currentUser && window.LL.auth.currentUser.uid, keys: Object.keys(localStorage).filter((k) => /owed|outbox/.test(k)) })));
+      await sleep(4000);
+      const gSrv = jdata(await adminGet(gPath)).appts || [];
+      ok('A the other account\'s journey never holds what the first one owed', !gSrv.some((a) => a.id === 'ap-fay'), ids(gSrv));
+      ok('A nor does her phone', !(await pageJourney(P2)).appts.some((a) => a.id === 'ap-fay') && !(await pageJourney(P2)).weights.includes('w-fay'), await pageJourney(P2));
+      ok('(her health has been read from the server)', !!(await until(() => P2.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      await P2.evaluate(() => { const p = state.pregnancy; p.weights = (p.weights || []).concat([{ id: 'w-gus', at: Date.now(), kg: 58, unit: 'kg' }]); persist(); });
+      const gMat = await until(async () => { const w = jdata(await adminGet('households/' + gHid + '/mhealth/' + gus.uid + '/cat/health')).weights || []; return w.some((x) => x.id === 'w-gus') ? w : null; }, 20000);
+      ok('A and her health never holds the first account\'s weight', !!gMat && !gMat.some((x) => x.id === 'w-fay'), gMat);
+      await P2.browserContext().close();
+    }
+  };
+
+  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'H', 'D', 'P', 'C', 'A', 'L'];
+  try {
+    if (!process.env.OWED_MUT) await run(ALL, { tag: 'base' });
+    if (SELF_TEST || process.env.OWED_MUT) {
+      console.log('\nmutants: each guard taken out turns its rows red');
+      const base = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
+      for (const m of MUTANTS.filter((x) => !process.env.OWED_MUT || x.id === process.env.OWED_MUT)) {
+        let src = base, applied = true;
+        for (const [a, b] of m.edits) { if (src.indexOf(a) < 0) { applied = false; break; } src = src.replace(a, b); }
+        if (!applied) { ok('mutant ' + m.id + ' (' + m.what + ') applies to this checkout', false); continue; }
+        const before = failed.length, p0 = pass, f0 = fail;
+        try { await run(m.sections, { tag: m.id.toLowerCase(), store: src }); } catch (e) { console.log('    (mutant run threw: ' + String(e && e.message).slice(0, 160) + ')'); }
+        const got = failed.slice(before);
+        failed.length = before; pass = p0; fail = f0;
+        const missing = m.red.filter((r) => got.indexOf(r) < 0);
+        ok('mutant ' + m.id + ' (' + m.what + ') turns its rows red', !missing.length, { missing, got });
+      }
+    }
+  } catch (e) {
+    ok('the run finished without throwing', false, String(e && e.stack).slice(0, 500));
+  }
+  busy(false);
+  await browser.close();
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  console.log(fail ? 'PERSONAL-DOCS-OUTBOX: FAIL' : 'PERSONAL-DOCS-OUTBOX: PASS');
+  process.exit(fail ? 1 : 0);
+})();
