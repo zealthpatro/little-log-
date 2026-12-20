@@ -306,6 +306,7 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
       const cx = { RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null, relistenFor: null, relistenHold: false,
         deletingAccount: false, accessLostShown: false, hhRef: { id: 'H1' }, Date, setTimeout, clearTimeout, Promise, Error,
         beatStart() {}, beatStop() {},   // T106's cross-tab deletion marker (access-lost-emu R5c-R5g drive it)
+        owedSettled: () => Promise.resolve(),   // P1: her owed writes on their way (personal-docs-outbox X drives it)
         sessionStorage: { getItem: () => null, setItem() {} }, localStorage: { removeItem() {} }, location: { reload() { at('reload'); } },
         document: page(env), console: { warn() {} }, pushTimer: null, pushNow: () => Promise.resolve(),
         window: { LL: {}, widgetWipe() {}, cubbyReleaseDevicePush: () => new Promise((r) => setTimeout(r, 2500)) },

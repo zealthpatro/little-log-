@@ -5390,7 +5390,6 @@
     // that mid-deletion so the calm access-lost screen can't race the flow we are already running.
     deletingAccount = true; relistenHold = false;   // deletingAccount holds it from here
     beatStart(uid);   // and her other tabs, while it runs (T106)
-    await owedSettled(); // P1: a write of hers already on its way lands before what follows reads what to remove
     /* app/cubby-track.js sends nothing more, and keeps nothing it had queued, from here on. Set only now
        that a deletion has really started (AR-1): a call refused at the door above used to set it first and
        leave it set, so the tracker stayed silent for the rest of the page. What happens to it when the
@@ -5418,6 +5417,7 @@
       } catch (e) { console.warn('former families', e && e.code); }
       if (lostHere && formerIds.indexOf(lostHere.id) < 0) formerIds.push(lostHere.id);
       var openId = (hhRef && !lostHere) ? hhRef.id : null;
+      await owedSettled(); // P1: a write of hers already on its way lands before what follows reads what to remove
       for (var fi = 0; fi < formerIds.length; fi++) {
         if (!formerIds[fi] || formerIds[fi] === openId) continue;
         var formerRef = db.collection('households').doc(String(formerIds[fi]));

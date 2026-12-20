@@ -45,9 +45,12 @@ const BUSY = Number(process.env.OWED_BUSY || 6); // busy loops held while the pa
 
 let pass = 0, fail = 0;
 const failed = [];
+/* Inside a mutant's run its rows are printed as "| red", never FAIL: a reader (and tools/gates.js, which summarises a
+   failing gate by its first FAIL line) must never take a mutant's expected red for the real run's. */
+let inMutant = false;
 const ok = (n, c, extra) => {
-  if (c) { pass++; console.log('  ok   ' + n); }
-  else { fail++; failed.push(n); console.log('  FAIL ' + n + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 600) : '')); }
+  if (c) { pass++; console.log((inMutant ? '     |  ' : '  ') + 'ok   ' + n); }
+  else { fail++; failed.push(n); console.log((inMutant ? '     |  red  ' : '  FAIL ') + n + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 600) : '')); }
   return !!c;
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,7 +85,7 @@ const MUTANTS = [
       ["owedDrop(u.uid, ['mat']); matBase = {}; matCacheBase = {};", 'matBase = {}; matCacheBase = {};']] },
   { id: 'M8', what: 'her account deletion does not wait for a write of hers already on its way', sections: ['X'],
     red: ['X none of her health comes back once her account is deleted'],
-    edits: [['    await owedSettled(); // P1: a write of hers already on its way lands before what follows reads what to remove\n', '']] },
+    edits: [['      await owedSettled(); // P1: a write of hers already on its way lands before what follows reads what to remove\n', '']] },
   { id: 'M6', what: 'what she owed stays in storage after the server has it', sections: ['H', 'D'],
     red: ['D once the server has it, no copy of her weight is left in this phone\'s storage'],
     edits: [['    if (owedSame(local, base)) return null;\n', '']] }
@@ -134,6 +137,7 @@ function toValue(x) {
   if (Array.isArray(x)) return { arrayValue: { values: x.map(toValue) } };
   const f = {}; Object.keys(x).forEach((k) => { f[k] = toValue(x[k]); }); return { mapValue: { fields: f } };
 }
+async function adminDel(p) { const r = await fetch(FS_DOCS + p, { method: 'DELETE', headers: ADMIN }); return r.ok; }
 async function adminGet(p) {
   const r = await fetch(FS_DOCS + p, { headers: ADMIN });
   if (r.status === 404) return null;
@@ -416,8 +420,10 @@ const NET = `(() => {
       const cats = ['health', 'careteam', 'conditions', 'mood'];
       // A part of her health the server has never held: her app writes some by itself (her care team, her conditions).
       const fresh = []; for (const c of ['mood', 'conditions', 'careteam']) if (!(await adminGet(catBase + c))) fresh.push(c);
-      const cat = fresh[0];
-      ok('(a part of her health is not on the server yet)', !!cat, fresh);
+      let cat = fresh[0];
+      // Her app may already have written all four: then her mood notes are removed on the server, and her phone sees it.
+      if (!cat) { cat = 'mood'; await adminDel(catBase + cat); await sleep(3000); }
+      ok('(a part of her health is not on the server)', !(await adminGet(catBase + cat)), { cat, fresh });
       await xia.P.evaluate((cat) => {
         const F = firebase.firestore;
         window.__txs = []; window.__txHeld = 0;
@@ -503,7 +509,9 @@ const NET = `(() => {
         for (const [a, b] of m.edits) { if (src.indexOf(a) < 0) { applied = false; break; } src = src.replace(a, b); }
         if (!applied) { ok('mutant ' + m.id + ' (' + m.what + ') applies to this checkout', false); continue; }
         const before = failed.length, p0 = pass, f0 = fail;
-        try { await run(m.sections, { tag: m.id.toLowerCase(), store: src }); } catch (e) { console.log('    (mutant run threw: ' + String(e && e.message).slice(0, 160) + ')'); }
+        inMutant = true;
+        try { await run(m.sections, { tag: m.id.toLowerCase(), store: src }); } catch (e) { console.log('     |  (mutant run threw: ' + String(e && e.message).slice(0, 160) + ')'); }
+        inMutant = false;
         const got = failed.slice(before);
         failed.length = before; pass = p0; fail = f0;
         const missing = m.red.filter((r) => got.indexOf(r) < 0);
