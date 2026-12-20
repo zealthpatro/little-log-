@@ -306,7 +306,15 @@ async function until(fn, ms) {
         if (/^households\/[^/]+$/.test(this.path || '')) { window.__doubtGets++; return Promise.reject(Object.assign(new Error('staged: ' + c), { code: c })); }
         return orig.apply(this, arguments);
       };
-      window.__undoDoubt = () => { f.DocumentReference.prototype.get = orig; };
+      /* r3.3: the re-check's proof is serverAsk, a transaction read that never commits, so it asks through
+         Transaction.get(ref), not DocumentReference.get. The same staged error (a plain Error: the runner
+         rejects at once, no retry, no commit), counted in the same __doubtGets. */
+      const origTx = f.Transaction.prototype.get;
+      f.Transaction.prototype.get = function (r) {
+        if (/^households\/[^/]+$/.test((r && r.path) || '')) { window.__doubtGets++; return Promise.reject(Object.assign(new Error('staged: ' + c), { code: c })); }
+        return origTx.apply(this, arguments);
+      };
+      window.__undoDoubt = () => { f.DocumentReference.prototype.get = orig; f.Transaction.prototype.get = origTx; };
     }, code);
     await flip(page);
     await sleep(1500);

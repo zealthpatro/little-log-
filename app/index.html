@@ -621,13 +621,18 @@
    literal cream set on the element, which put the birth headline at 1.1:1 in Night. The light
    values below are the exact ones they carried inline, so nothing about Light moves. */
 #cb-birth-arrival{background:linear-gradient(180deg,#FDF3E7,#FBF3E9);}
-#cb-del-goodbye{background:#FBF5E9;}
-#cb-del-goodbye h2{color:#3a2f28;}
-#cb-del-goodbye .cb-del-sub{color:#8a7a6d;}
+#cb-del-goodbye,#cb-del-working{background:#FBF5E9;}
+#cb-del-goodbye h2,#cb-del-working h2{color:#3a2f28;}
+#cb-del-goodbye .cb-del-sub,#cb-del-working .cb-del-sub{color:#8a7a6d;}
+.cb-del-cover{z-index:100003;position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:28px;text-align:center}
+#cb-del-working h2{font-size:var(--fs-head)}
+#cb-del-working .cb-del-sub{font-size:var(--fs-lead)}
+#cb-del-working .cb-del-sub[data-del="small"]{font-size:var(--fs-body)}
+#cb-del-working button{font-size:var(--fs-input)}
 [data-theme="night"] #cb-birth-arrival{background:linear-gradient(180deg,var(--bg-grad-1),var(--bg-grad-2));}
-[data-theme="night"] #cb-del-goodbye{background:var(--bg);}
-[data-theme="night"] #cb-del-goodbye h2{color:var(--ink);}
-[data-theme="night"] #cb-del-goodbye .cb-del-sub{color:var(--ink-soft);}
+[data-theme="night"] #cb-del-goodbye,[data-theme="night"] #cb-del-working{background:var(--bg);}
+[data-theme="night"] #cb-del-goodbye h2,[data-theme="night"] #cb-del-working h2{color:var(--ink);}
+[data-theme="night"] #cb-del-goodbye .cb-del-sub,[data-theme="night"] #cb-del-working .cb-del-sub{color:var(--ink-soft);}
 
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
 /* The document background, not just body's gradient: WKWebView draws the rubber-band overscroll
@@ -10495,6 +10500,7 @@ function deleteAccountIsSolo(){
   return !Object.keys(m).filter(u=>u!==myUid()).length;
 }
 function openDeleteAccount(){
+  if(delRun){ delCard(delRun); return; }
   const solo=deleteAccountIsSolo();
   // Say exactly what happens, once, without softening it into vagueness or piling on warnings.
   const body=solo
@@ -10513,14 +10519,53 @@ function confirmDeleteAccount(){
     confirmSheet({title:'Delete your account?',body:solo?'After 30 days this cannot be undone.':'This cannot be undone.',confirmLabel:'Delete',cancelLabel:'Keep',danger:true,onConfirm:go});
   } else if(window.confirm('Delete your account?')) go();
 }
+/* One deletion per page, watched from here and never changed by it: the run's own outcome is the only thing that
+   says done or failed. The card shows time and one way out (Keep using Cubby hides it; the same run carries on).
+   delRun is set before any user code runs and cleared by identity, so a stand-in that throws at once still clears. */
+let delRun=null; const DEL_SLOW_MS=15000;
+function delCardGone(){ const c=document.getElementById('cb-del-working'); if(c&&c.parentNode) c.parentNode.removeChild(c); }
+function delCard(run){
+  let ov=document.getElementById('cb-del-working');
+  if(!ov){
+    ov=document.createElement('div');
+    ov.id='cb-del-working';
+    ov.className='cb-del-cover';
+    ov.setAttribute('role','dialog');
+    ov.setAttribute('aria-modal','true');
+    ov.setAttribute('tabindex','-1');
+    ov.setAttribute('aria-labelledby','cb-del-working-title');
+    document.body.appendChild(ov);
+  }
+  const hold=run.held?`<div class="cb-del-sub" data-del="hold" style="line-height:1.55;font-weight:600;margin-top:10px">You can log out once this finishes.</div>`:'';
+  const head=run.slow?'Still working on it':'Deleting your account';
+  const line=run.slow?'This is taking longer than usual. You can keep using Cubby in the meantime.':'This usually takes a few seconds.';
+  const more=run.slow?`<div class="cb-del-sub" data-del="small" style="line-height:1.55;font-weight:600;margin-top:10px">If you close Cubby, you can finish deleting your account later.</div>
+    <button id="cb-del-keep" style="margin-top:22px;border:none;border-radius:var(--r-card);padding:15px 24px;background:#C97FA0;color:#1A1614;font-weight:800;cursor:pointer;font-family:inherit">Keep using Cubby</button>`:'';
+  ov.innerHTML=`<div style="max-width:340px">
+    <img src="/icons/logo-512.png?v=09cba32f" alt="" width="52" height="52" style="display:block;margin:0 auto;border-radius:13px">
+    <h2 id="cb-del-working-title" style="font-family:Georgia,serif;margin:12px 0 8px">${head}</h2>
+    <div class="cb-del-sub" data-del="line" aria-live="polite" style="line-height:1.55;font-weight:600">${line}</div>${hold}${more}</div>`;
+  const k=document.getElementById('cb-del-keep');
+  if(k){ k.onclick=function(){ delCardGone(); }; try{ k.focus({preventScroll:true}); }catch(e){} }
+  else { try{ ov.focus({preventScroll:true}); }catch(e){} }
+}
+window.cubbyDeletionHold=function(){ if(!delRun) return false; delRun.held=true; try{ closeSheet(); }catch(e){} delCard(delRun); return true; };
 async function doDeleteAccount(){
   if(!(window.LL&&typeof window.LL.deleteAccount==='function')){ toast('Not available right now'); return; }
-  toast('Deleting your account...');
+  if(delRun){ delCard(delRun); return delRun.p; }
+  const run={slow:false,held:false,timer:0,p:null};
+  delRun=run;
+  delCard(run);
+  run.timer=setTimeout(()=>{ run.slow=true; if(delRun===run) delCard(run); },DEL_SLOW_MS);
+  run.p=(async()=>{
   try{
     await window.LL.deleteAccount();
+    delCardGone();
     try{ closeSheet(); }catch(e){}
     showDeletedGoodbye();
   }catch(e){
+    delCardGone();
+    const late=run.slow?{ms:7000,tapToDismiss:true}:undefined;
     const s=[e&&e.code,e&&e.message,typeof e==='string'?e:''].filter(Boolean).join(' ');
     // Backing out of the sign-in sheet (Apple, Google, the web popup) is a normal "actually, not now".
     const cancelled=/cancel|popup-closed-by-user/i.test(s)||/AuthorizationError error 100[13]/.test(s);
@@ -10535,16 +10580,18 @@ async function doDeleteAccount(){
        tools/usage_tracker_check.js S22 and S23 read each of these off the real deletion on the emulator. */
     const stage=(e&&e.cubbyDeletion)||'';
     if(stage==='nothing'){
-      if(cancelled) toast('Nothing was deleted');
-      else if(signInAgain) toast('Please log out, sign in again, then delete');
-      else toast('Nothing was deleted. Please try again');
+      if(cancelled) toast('Nothing was deleted',late);
+      else if(signInAgain) toast('Please log out, sign in again, then delete',late);
+      else toast('Nothing was deleted. Please try again',late);
     }else if(stage==='login'){
       const left='Your private records are deleted, but your account is still here. ';
       const signedOut=!(window.LL.auth&&window.LL.auth.currentUser);
       if(signedOut&&typeof window.LL.signInNote==='function') window.LL.signInNote(left+'Sign in again, then delete it to finish.');
       else toast(left+(signInAgain?'Log out, sign in again, then delete it':cancelled?'Delete it once more to finish':'Please try again'),{ms:7000,tapToDismiss:true});
-    }else toast('Could not finish deleting. Please try again');
-  }
+    }else toast('Could not finish deleting. Please try again',late);
+  }finally{ clearTimeout(run.timer); if(delRun===run) delRun=null; }
+  })();
+  return run.p;
 }
 /* The auth user is gone, so the app would otherwise snap straight to the sign-in screen. Say goodbye
    first: this is someone leaving, and it should not feel like being logged out by an error.

@@ -1378,6 +1378,7 @@
   }
 
   window.LL.signOut = async function () {
+    if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return;
     // First, before anything waits: a re-listen waits while she signs out (T94 rounds 3, 4). A wait, never a drop:
     // the sign-out's teardown drops it once she has really left; if she has not, it goes after.
     relistenHold = true;
@@ -4716,15 +4717,26 @@
      the family's record: a refusal from the server (never the cache, never an offline failure) means she is no
      longer in it, the same proof the listener's own path asks for. R6 drops that listener's error and needs this. */
   var memberCheckAt = 0;
-  function recheckMembership() {
+  var SEEN = {};   // thrown inside the transaction so it never commits: one batchGet, no write
+  function serverAsk(ref) {
+    return db.runTransaction(function (tx) { return tx.get(ref).then(function () { throw SEEN; }); })
+      .then(function () { return true; }, function (e) { if (e === SEEN) return true; throw e; });
+  }
+  function recheckMembership(force) {
     var ref = hhRef;
-    if (!ref || !auth.currentUser || accessLostShown || deletingAccount || Date.now() - memberCheckAt < 30000) return;
+    if (!ref || !auth.currentUser || accessLostShown || deletingAccount || (!force && Date.now() - memberCheckAt < 30000)) return;
     memberCheckAt = Date.now();
-    ref.get({ source: 'server' }).catch(function (err) {
+    serverAsk(ref).catch(function (err) {
       if (err && err.code === 'permission-denied' && ref === hhRef && !deletingAccount) confirmAccessLost();
     });
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') recheckMembership(); });
+  /* The removal note without a tab switch: a page left open and visible asks every 5 minutes (a refused save
+     asks at once, in pushNow's catch). Hidden or offline: no ask; the return to the page asks as above. */
+  var MEMBER_TICK_MS = 5 * 60 * 1000;
+  setInterval(function () {
+    if (document.visibilityState === 'visible' && navigator.onLine !== false) recheckMembership(true);
+  }, MEMBER_TICK_MS);
 
   // Swap the app's persistence + photo storage for the cloud versions.
   /* T101: nothing is written to this phone's record (little-log-v1) any more, by this override or by index.html's
