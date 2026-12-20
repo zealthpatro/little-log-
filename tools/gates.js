@@ -999,6 +999,7 @@ function outOfTimeLine(over) {
 /* The gate running now, so this runner can take it (its group and every process under it) along as it exits:
    killRunningGate, below. */
 let runningGate = null;
+const STOP_SETTLE_MS = 2000;
 function run(cmd, cwd, env, limitS) {
   limitS = limitS || LIMIT_UNKNOWN_S;
   return new Promise((res) => {
@@ -1011,7 +1012,7 @@ function run(cmd, cwd, env, limitS) {
     /* detached: its own process group (and session), so the limit reaches all it started. */
     const p = spawn(cmd[0], cmd.slice(1), { cwd: cwd || ROOT, env: childEnv(env), detached: true });
     runningGate = p;
-    let out = '', over = null, exited = null, closed = false, code = null, killed = false, settled = false;
+    let out = '', over = null, exited = null, closed = false, code = null, killed = false, settled = false, t1 = null, w1 = null;
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { out += d; });
     const finish = (c) => {
@@ -1020,7 +1021,7 @@ function run(cmd, cwd, env, limitS) {
       clearTimeout(timer);
       if (runningGate === p) runningGate = null;
       /* A gate that ran out FAILS, even one that caught the SIGTERM and exited 0 (124, as timeout(1) exits). */
-      const ms = Math.round(performance.now() - t0), asleep = Date.now() - w0 - ms;
+      const ms = Math.round((t1 === null ? performance.now() : t1) - t0), asleep = (w1 === null ? Date.now() : w1) - w0 - ms;
       res({ code: over ? 124 : c, out, ms, over, asleepMs: asleep > 60000 ? asleep : 0 });
     };
     const outOfTime = () => {
@@ -1038,7 +1039,18 @@ function run(cmd, cwd, env, limitS) {
     p.on('exit', (c, s) => { exited = s ? 'on ' + s : 'with code ' + c; });
     /* After a limit the SIGKILL is sent whatever happened in the grace: a child that ignored the SIGTERM and
        holds no pipe would otherwise outlive a gate that obeyed it. */
-    p.on('close', (c) => { closed = true; code = c; if (!over || killed) finish(c); });
+    /* A gate that FAILs on its own is held STOP_SETTLE_MS before the run goes on (20 Dec 2026). A person stopping a
+       run sends SIGTERM to the runner and everything under it at once; the gate can die of it first, and its FAIL,
+       read at once, started the next gate before the runner's own SIGTERM was handled. In the hold that SIGTERM
+       lands, and the run ends with nothing new started. Its time is taken at the close, not after the hold. */
+    p.on('close', (c) => {
+      closed = true; code = c;
+      if (over && !killed) return;
+      if (over || c === 0) return finish(c);
+      t1 = performance.now(); w1 = Date.now();
+      clearTimeout(timer);
+      setTimeout(() => finish(c), STOP_SETTLE_MS);
+    });
     p.on('error', (e) => { if (p.pid) out += '\n' + e.message; else { out = String(e.message); finish(127); } });   // no pid: it never started
   });
 }
@@ -1308,7 +1320,7 @@ async function selfTestTreeServer() {
   const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(50); } return !!(await fn()); };
   const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   const listening = (port) => new Promise((res) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); });
-  const childrenOf = (pid) => { const r = spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }); return String(r.stdout || '').split('\n').map(Number).filter(Boolean); };
+  const childrenOf = (pid) => { const r = require('child_process').spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }); return String(r.stdout || '').split('\n').map(Number).filter(Boolean); };
   const holdPid = (t) => { try { return Number(fs.readFileSync(path.join(t, 'hold.pid'), 'utf8')); } catch (e) { return 0; } };
   const refusedFirst = (r) => r.code === 2 && !/serving THIS tree/.test(r.out) && !/GATES: PASS/.test(r.out);
   /* The picker 72d7c68f had (127.0.0.1 alone), so the checks after it can be staged on their own. It replaces the
@@ -1580,7 +1592,8 @@ async function selfTestTreeServer() {
    no time beside the tree gate (the temp tree's `self` suite runs with no firebase). And the port picker these runs
    share (freeRun), in a band: the pick after an 8-port run whose top port alone is bound skips the whole run.
    GATES_SELF_TEST_SOURCE=<a gates.js> runs these against that runner alone. Without it they run against this
-   runner, then against sixteen mutants of it, each of which must turn its own check red. */
+   runner, then against twenty-one mutants of it, each of which must turn its own check red (the three stall
+   mutants on macOS only, where that stall happens; elsewhere each prints a skip). */
 async function selfTestGateLimit() {
   let pass = 0, fail = 0;
   const ok = (n, c, x) => {
@@ -1600,7 +1613,7 @@ async function selfTestGateLimit() {
   const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(50); } return !!(await fn()); };
   const pidsIn = (t, f) => { try { return fs.readFileSync(path.join(t, f), 'utf8').trim().split(' ').map(Number); } catch (e) { return []; } };
-  const PID_FILES = ['stuck.pids', 'grand.pid', 'sig.pids', 'held.pid', 'term0.pid'];
+  const PID_FILES = ['stuck.pids', 'grand.pid', 'sig.pids', 'held.pid', 'term0.pid', 'soon.pid'];
   /* Whatever a red run (or this self-test stopped by its own limit) left behind: every process it wrote down. */
   const cleanup = () => {
     const left = [].concat(...made.map((t) => [].concat(...PID_FILES.map((f) => pidsIn(t, f))))).filter(alive);
@@ -1635,6 +1648,13 @@ async function selfTestGateLimit() {
     + 'const kid = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"], { stdio: "ignore" });\n'
     + 'fs.writeFileSync(p.join(__dirname, "sig.pids"), process.pid + " " + kid.pid);\n'
     + 'setInterval(() => {}, 1e9);\n';
+  /* A gate that ends by itself, 1.5 s after it starts, having closed its output at once: its pipes are read shut
+     before term-stall stops the runner, so on resume its exit and the runner's SIGTERM are all that wait, in that
+     order. (With output still open the order turns on which descriptor the kernel lists first.) */
+  const SOON = 'const fs = require("fs");\n'
+    + 'fs.writeFileSync(require("path").join(__dirname, "soon.pid"), String(process.pid));\n'
+    + 'fs.closeSync(1); fs.closeSync(2);\n'
+    + 'setTimeout(() => process.exit(0), 1500);\n';
   const TERM0 = 'process.on("SIGTERM", () => process.stdout.write(' + JSON.stringify(TERM0_SAID + '\n') + ', () => process.exit(0)));\n'
     + 'require("fs").writeFileSync(require("path").join(__dirname, "term0.pid"), String(process.pid));\n'
     + 'console.log("waiting, as a gate that never ends does");\n'
@@ -1675,6 +1695,8 @@ async function selfTestGateLimit() {
       { name: 'zz-limit-after', cmd: [process.execPath, '-e', 'require("fs").writeFileSync(' + JSON.stringify(path.join(t, 'after.ran')) + ', "1"); console.log("the gate after it: PASS")'] },
       { name: 'zz-limit-quick', cmd: [process.execPath, '-e', 'setTimeout(() => console.log("inside its limit: PASS"), 1000)'], limitS: LIMIT },
       { name: 'zz-limit-sig', cmd: [process.execPath, path.join(t, 'sig.js')], limitS: 60 },
+      { name: 'zz-stop-soon', cmd: [process.execPath, path.join(t, 'soon.js')], limitS: LIMIT },
+      { name: 'zz-stop-next', cmd: [process.execPath, '-e', 'require("fs").writeFileSync(' + JSON.stringify(path.join(t, 'next.ran')) + ', "1"); console.log("the gate after it: PASS")'], limitS: LIMIT },
       { name: 'zz-limit-term0', cmd: [process.execPath, path.join(t, 'term0.js')], limitS: LIMIT },
       { name: 'zz-limit-held', cmd: [process.execPath, path.join(t, 'held.js')], limitS: LIMIT },
       { name: 'zz-limit-asleep', cmd: [process.execPath, '-e', 'require("fs").writeFileSync(' + JSON.stringify(path.join(t, 'jump.now')) + ', "1"); setTimeout(() => console.log("asleep and back: PASS"), 1000)'], limitS: LIMIT },
@@ -1685,7 +1707,11 @@ async function selfTestGateLimit() {
     const ea = out.indexOf('const EMU_GATES = [\n');
     if (ea < 0) throw new Error('the runner under test has no "const EMU_GATES = [" line to add the staged suite to');
     const emu = { name: 'zz-limit-emu', self: [process.execPath, '-e', 'console.log("an emulator suite with no recorded time: PASS")'] };
-    out = out.slice(0, ea + 20) + '  ' + JSON.stringify(emu) + ',\n' + out.slice(ea + 20);
+    /* Mutation passes (mutOnly, --self-test), as the stopped run of 20 Dec was an --emulator --mutants one. */
+    const emuSig = { name: 'zz-stopemu-sig-mut', self: [process.execPath, path.join(t, 'sig.js'), '--self-test'], mut: ['app/'], mutOnly: true, limitS: 60 };
+    const emuSoon = { name: 'zz-stopemu-soon-mut', self: [process.execPath, path.join(t, 'soon.js'), '--self-test'], mut: ['app/'], mutOnly: true, limitS: LIMIT };
+    const emuAfter = { name: 'zz-stopemu-next', self: [process.execPath, '-e', 'require("fs").writeFileSync(' + JSON.stringify(path.join(t, 'next.ran')) + ', "1"); console.log("the suite after it: PASS")'], limitS: LIMIT };
+    out = out.slice(0, ea + 20) + [emu, emuSig, emuSoon, emuAfter].map((g) => '  ' + JSON.stringify(g) + ',\n').join('') + out.slice(ea + 20);
     /* And two production checks: one that fails and one that passes, run only with --live. */
     const la = out.indexOf('const LIVE_GATES = [\n');
     if (la < 0) throw new Error('the runner under test has no "const LIVE_GATES = [" line to add the staged checks to');
@@ -1695,7 +1721,7 @@ async function selfTestGateLimit() {
     fs.writeFileSync(path.join(t, 'tools', 'gates.js'), out);
     fs.copyFileSync(path.join(__dirname, 'gate_downloads.js'), path.join(t, 'tools', 'gate_downloads.js'));
     fs.copyFileSync(path.join(__dirname, 'serve.js'), path.join(t, 'tools', 'serve.js'));
-    const scripts = { 'hang.js': HANG, 'kid.js': KID, 'stuck.js': STUCK, 'sig.js': SIG, 'term0.js': TERM0, 'held.js': HELD, 'jump.js': JUMP };
+    const scripts = { 'hang.js': HANG, 'kid.js': KID, 'stuck.js': STUCK, 'sig.js': SIG, 'term0.js': TERM0, 'held.js': HELD, 'jump.js': JUMP, 'soon.js': SOON };
     for (const f of Object.keys(scripts)) fs.writeFileSync(path.join(t, f), scripts[f]);
     return t;
   }
@@ -1879,6 +1905,58 @@ async function selfTestGateLimit() {
       put('sig-' + sig, 'a ' + sig + ' to the runner alone while a gate runs: it exits ' + code + ', the gate and its child are gone',
         running && r.code === code && gone, { running, code: r.code, signal: r.signal, gateAlive: alive(gate), kidAlive: alive(kid), out: r.out.slice(-400) });
     })());
+    /* The stop a person sends (20 Dec 2026): SIGTERM to the runner and to everything under it at once, while a gate
+       runs and another waits. The gate dies of it at once, so its exit can reach the runner before the runner's own
+       SIGTERM does; read as a FAIL, it once moved the runner on to start the next gate, which a SIGKILL then had to
+       end. A TERM'd runner starts nothing new. */
+    /* Stopping a run (20 Dec 2026), each in a plain run and in an --emulator --mutants one (a mutation pass):
+       all:   SIGTERM to everything under the runner, then the runner, as one kill(1) of a list sends them.
+       late:  the gate first; 300 ms later the rest and the runner. Read at once, the gate's FAIL started the next
+              gate before the runner's SIGTERM came; held STOP_SETTLE_MS, the SIGTERM lands in the hold.
+       under: the gate first; 300 ms later the rest but never the runner (a stop sent to a wrapper's pid). The hold
+              lets the run see its tree server go.
+       stall: the runner stopped (SIGSTOP: a process not scheduled, as under load 277 after a hibernate) while its
+              gate ends by itself and its SIGTERM arrives, then resumed. Both are read in one pass, the exit first;
+              without a turn of the loop before the next gate, that gate started before the handler ran.
+       In every one the run starts nothing new. */
+    const KILLS = [['all', 'zz-limit-sig', 'zz-stopemu-sig'], ['late', 'zz-limit-sig', 'zz-stopemu-sig'],
+      ['under', 'zz-limit-sig', 'zz-stopemu-sig'], ['stall', 'zz-stop-soon', 'zz-stopemu-soon']];
+    if (want.termAll) for (const [mode, treeGate, emuGate] of KILLS) for (const emu of [false, true]) jobs.push((async () => {
+      const key = 'term-' + mode + (emu ? '-emu' : '');
+      const args = emu ? ['--emulator', '--mutants', '--only=' + emuGate + ',zz-stopemu-next'] : ['--only=' + treeGate + ',zz-stop-next'];
+      const label = emu ? 'an --emulator --mutants run (a mutation pass)' : 'a plain run';
+      const t = tempTree(src);
+      const c = await start(t, args, emu ? 8 : undefined);
+      const term = (x) => { try { process.kill(x, 'SIGTERM'); } catch (e) { /* gone */ } };
+      const under = (pid) => { const r = require('child_process').spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }); return String(r.stdout || '').split(/\s+/).filter(Boolean).map(Number); };
+      const all = [];
+      const walk = (pid) => { for (const x of under(pid)) { all.push(x); walk(x); } };
+      let running;
+      if (mode === 'stall') {
+        running = await until(() => fs.existsSync(path.join(t, 'soon.pid')), 20000);
+        await sleep(400);   // the runner reads its pipes shut first
+        try { process.kill(c.proc.pid, 'SIGSTOP'); } catch (e) { /* gone */ }
+        await sleep(2500);   // the gate ends by itself (1.5 s) while the runner cannot run
+        term(c.proc.pid);
+        try { process.kill(c.proc.pid, 'SIGCONT'); } catch (e) { /* gone */ }
+      } else {
+        running = await until(() => pidsIn(t, 'sig.pids').length === 2, 20000);
+        const [gate, kid] = pidsIn(t, 'sig.pids');
+        walk(c.proc.pid);
+        if (mode === 'all') all.concat([c.proc.pid]).forEach(term);
+        else { [kid, gate].forEach(term); await sleep(300); all.concat(mode === 'late' ? [c.proc.pid] : []).forEach(term); }
+      }
+      const r = await c.done;
+      await sleep(500);
+      const next = fs.existsSync(path.join(t, 'next.ran')) || /^\s+zz-stop(emu)?-next\b/m.test(r.out);
+      const ended = mode === 'under' ? (r.code !== 0 && /serve\.js \(pid \d+\) exited during the run/.test(r.out)) : r.code === 143;
+      const how = { all: 'a SIGTERM to everything under the runner, then the runner',
+        late: 'a SIGTERM to the gate, and 300 ms later to the rest and the runner',
+        under: 'a SIGTERM to the gate, and 300 ms later to the rest but not the runner',
+        stall: 'the runner stalled while its gate ends and its SIGTERM arrives, then resumed' }[mode];
+      put(key, how + ', in ' + label + ': ' + (mode === 'under' ? 'the run fails naming its tree server' : 'it exits 143') + ' and starts nothing new',
+        running && !r.cut && ended && !next, { running, code: r.code, signal: r.signal, cut: r.cut, next, under: all.length, out: r.out.slice(-700) });
+    })());
     let k = 0;
     await Promise.all(jobs.map((j) => j.catch((e) => put('threw-' + (++k), 'the stage ran to its end', false, e && e.stack || e))));
     return checks;
@@ -1899,26 +1977,39 @@ async function selfTestGateLimit() {
     ['a header that ignores the recorded times (names every gate without a limitS)', /^  const none = gates\.filter\(\(g\) => !\(Number\(g\.limitS\) > 0\) && !Number\.isFinite\(recordedTime\(g, times\)\)\)\.map\(\(g\) => g\.name\);$/m, '  const none = gates.filter((g) => !(Number(g.limitS) > 0)).map((g) => g.name);', { pure: true }, 'untimed-pure'],
     ['a header of the tree gates alone (the emulator suites left out)', /^  console\.log\(untimedNote\(list\.concat\(emuList\)\) \+ '\\n'\);$/m, "  console.log(untimedNote(list) + '\\n');", { emu: true }, 'untimed-header-emu'],
     ['a band pick that hands out a port of a run already handed out (the picker before 17 Dec)', /^  const all = async \(p\) => \{ for \(let k = 0; k < n; k\+\+\) if \(out\(p \+ k\) \|\| !\(await portIsFree\(p \+ k\)\)\) return false; return true; \};$/m, '  const all = async (p) => { for (let k = 0; k < n; k++) if (!(await portIsFree(p + k))) return false; return true; };', { band: true }, 'band-skip'],
-    ['a gate timed on the wall clock (a night\'s sleep printed and recorded as its time)', /^      const ms = Math\.round\(performance\.now\(\) - t0\), asleep = Date\.now\(\) - w0 - ms;$/m, '      const ms = Date.now() - w0, asleep = 0;', { asleep: true }, 'asleep'],
+    ['a gate timed on the wall clock (a night\'s sleep printed and recorded as its time)', /^      const ms = Math\.round\(\(t1 === null \? performance\.now\(\) : t1\) - t0\), asleep = \(w1 === null \? Date\.now\(\) : w1\) - w0 - ms;$/m, '      const ms = (w1 === null ? Date.now() : w1) - w0, asleep = 0;', { asleep: true }, 'asleep'],
     ['a production FAIL that passes the run (the --live verdict before 20 Dec)', /^  const blocking = failed;$/m, '  const blocking = failed.filter((r) => !r.live);', { live: true }, 'live-fail'],
+    ['a FAIL that starts the next gate at once (a stopped run went on, 20 Dec)', /^      setTimeout\(\(\) => finish\(c\), STOP_SETTLE_MS\);$/m, '      finish(c);', { termAll: true }, 'term-late'],
+    ['a next gate started inside the pass that read the last one\'s exit (no turn of the loop between)', /^    await settle\(\);$/m, '    ;', { termAll: true }, 'term-stall'],
+    ['one setImmediate (the end of this pass only, no poll after it)', /^  const settle = \(\) => new Promise\(\(r\) => setImmediate\(\(\) => setImmediate\(r\)\)\);$/m, '  const settle = () => new Promise((r) => setImmediate(r));', { termAll: true }, 'term-stall'],
+    ['the same in the emulator loop', /^      await settle\(\);$/m, '      ;', { termAll: true }, 'term-stall-emu'],
+    ['a runner that does not stop on SIGTERM', /^  process\.on\('SIGTERM', \(\) => onSignal\(15\)\);$/m, "  process.on('SIGTERM', () => {});", { termAll: true }, 'term-all'],
     ['a pick that does not write down the run it hands out', /^  const take = \(p\) => \{ if \(handed\) handed\.push\(\[p, p \+ n - 1\]\); return p; \};$/m, '  const take = (p) => p;', { band: true }, 'band-skip'],
   ];
   let left = [];
   try {
-    const real = await stage(RUNNER, { main: true, emu: true, term0: true, held: true, pure: true, band: true, quick: true, asleep: true, live: true, sigs: SIGS.map(([s]) => s) });
-    const order = ['bounded', 'fail-line', 'fail-line-last', 'record', 'child-gone', 'orphan-gone', 'detached-gone', 'after-ran', 'untimed-header', 'untimed-header-emu', 'emu-ran', 'term0', 'held', 'held-staged', 'limit-formula', 'untimed-pure', 'band-skip', 'band-staged', 'quick', 'timed-header', 'asleep', 'live-fail', 'live-pass']
+    const real = await stage(RUNNER, { main: true, emu: true, term0: true, held: true, pure: true, band: true, quick: true, asleep: true, live: true, termAll: true, sigs: SIGS.map(([s]) => s) });
+    const order = ['bounded', 'fail-line', 'fail-line-last', 'record', 'child-gone', 'orphan-gone', 'detached-gone', 'after-ran', 'untimed-header', 'untimed-header-emu', 'emu-ran', 'term0', 'held', 'held-staged', 'limit-formula', 'untimed-pure', 'band-skip', 'band-staged', 'quick', 'timed-header', 'asleep', 'live-fail', 'live-pass'].concat(...['all', 'late', 'under', 'stall'].map((m) => ['term-' + m, 'term-' + m + '-emu']))
       .concat(SIGS.map(([s]) => 'sig-' + s));
     for (const id of order.filter((x) => real[x]).concat(Object.keys(real).filter((x) => !order.includes(x)))) ok(real[id][1], real[id][0], real[id][2]);
     ok('(every stage reported: ' + order.length + ' checks)', order.every((x) => real[x]), order.filter((x) => !real[x]));
     if (SRC === __filename) {
       console.log('\n  mutants of this runner, each must turn its own check red:');
+      /* The stall the settle guards against is a macOS one: there libuv learns of a child's exit through kqueue
+         (EVFILT_PROC), apart from its signal pipe, so a resumed runner can read the exit and start a gate before
+         its SIGTERM. On Linux the exit arrives another way, and CI's runners left these mutants green on one run
+         and red on the next (#115, 20 Dec). So off macOS their anchors are still checked and term-stall itself
+         must still pass (the real runner, above); only the "goes red" is not asked, and the skip is printed. */
+      const MAC_ONLY = new Set(['term-stall', 'term-stall-emu']);
       const runs = MUTANTS.map(async ([name, re, to, want, id]) => {
         const n = (RUNNER.match(new RegExp(re.source, 'gm')) || []).length;
         if (n !== 1) return [name, id, null, 'its line is in the runner ' + n + ' times, not once'];
+        if (MAC_ONLY.has(id) && process.platform !== 'darwin') return [name, id, 'skip'];
         const got = await stage(RUNNER.replace(re, to), want);
         return [name, id, got[id], got];
       });
       for (const [name, id, c, x] of await Promise.all(runs)) {
+        if (c === 'skip') { console.log('  skip mutant "' + name + '": "' + id + '" (macOS only; this is ' + process.platform + ')'); continue; }
         ok('mutant "' + name + '": "' + id + '" goes red', !!c && c[0] === false, c ? (c[0] ? 'still green: ' + c[1] : '') : x);
       }
     }
@@ -2066,7 +2157,15 @@ else (async () => {
     : '(no ~/Downloads on this machine, so the downloads guard has nothing to watch.)\n');
 
   const results = [];
+  /* One turn of the event loop before each gate (20 Dec 2026). A runner that stalls (load 277 after a hibernate)
+     while its gate exits and its own SIGTERM arrives reads both in one pass: the gate's exit first, and its await
+     resumed inside that callback, so the next gate started before the SIGTERM handler ran. On macOS the exit can
+     come back from one poll and the signal's pipe only from the next, so a single setImmediate (the end of THIS
+     pass) is not enough: the nested one runs after the next poll, by which a signal already delivered has ended
+     the run. term-stall stages it with SIGSTOP; one setImmediate alone stays red there. */
+  const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
   for (const g of list) {
+    await settle();
     if (tree.gone) break;   // no gate after the tree server has gone: it would grade another server, or none
     const cmd = g.cmd.map((a) => (a === 'url' ? base : a === 'liveurl' ? LIVE_URL : a));
     process.stdout.write(nameCell(g.name));
@@ -2079,6 +2178,7 @@ else (async () => {
   if (EMU) {
     console.log('\n  firestore emulator (each suite on its own free ports, never the 8080 default)');
     for (const g of emuList) {
+      await settle();
       if (tree.gone) break;
       process.stdout.write(nameCell(g.name));
       /* Free ports for THIS run (see emuPorts below). A self-hosting suite starts its own emulator and
