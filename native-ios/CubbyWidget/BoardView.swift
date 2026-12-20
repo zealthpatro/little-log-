@@ -69,11 +69,18 @@ struct BoardWidgetView: View {
             .minimumScaleFactor(SmallWidgetView.minScale)
     }
 
-    /// "Robin · 2 months old" and "Updated 3:14 AM". The freshness line never truncates: the age goes first, then the name.
+    /// The cub, the name large and the age small, then "Updated 3:14 AM". The freshness line never truncates: the age
+    /// goes first, then the name.
     private var header: some View {
         HStack(spacing: 6) {
+            SmallCub(width: Self.headerCubWidth)
             ViewThatFits(in: .horizontal) {
-                if let age = model.age { words(model.name + WCopy.sepDot + age, 15, display: true).fixedSize() }
+                if let age = model.age {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        words(model.name, 15, display: true).fixedSize()
+                        words(age, 11, soft: true).fixedSize()
+                    }
+                }
                 words(model.name, 15, display: true)
             }
             Spacer(minLength: 4)
@@ -91,7 +98,12 @@ struct BoardWidgetView: View {
 
     private func column(_ fact: BoardFact, ago: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            words(fact.by.map { fact.label + WCopy.sepDot + $0 } ?? fact.label, 11, 700, soft: true)
+            HStack(spacing: 4) {
+                Circle().fill(palette.hue(fact.key)).frame(width: 6, height: 6).widgetAccentable()
+                words(fact.by.map { fact.label + WCopy.sepDot + $0 } ?? fact.label, 11, 700, soft: true)
+            }
+            // A long label scales down; the row keeps its height so the three times stay on one line.
+            .frame(minHeight: Self.labelRow)
             if let value = fact.value {
                 if let short = fact.short {
                     ViewThatFits(in: .horizontal) {
@@ -116,6 +128,8 @@ struct BoardWidgetView: View {
     // ---- large -----------------------------------------------------------------------------------------------------
 
     static let bigSize: CGFloat = 30
+    static let headerCubWidth: CGFloat = 22
+    static let labelRow: CGFloat = 15
 
     private var bigFacts: some View {
         VStack(alignment: .leading, spacing: 0) {
