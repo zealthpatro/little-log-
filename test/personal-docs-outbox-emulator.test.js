@@ -16,6 +16,8 @@
  *   A  another account on the same phone never receives what she owed
  *   D  once the server has her health record, no copy of it is left in this phone's storage
  *   L  once her pregnancy is closed, none of its health is left owed on this phone or comes back to the server
+ *   X  a write of hers already on its way when she deletes her account lands before the deletion reads what to
+ *      remove, so none of her health is left behind
  *
  *   node test/personal-docs-outbox-emulator.test.js              (starts both emulators itself)
  *   node test/personal-docs-outbox-emulator.test.js --self-test  (and each guard taken out turns its rows red)
@@ -78,6 +80,9 @@ const MUTANTS = [
     red: ['L once her pregnancy is closed, none of its health is left in this phone\'s storage'],
     edits: [["owedDrop(u.uid, ['journey', 'mat']); pregBase = pregCacheBase = undefined;", 'pregBase = pregCacheBase = undefined;'],
       ["owedDrop(u.uid, ['mat']); matBase = {}; matCacheBase = {};", 'matBase = {}; matCacheBase = {};']] },
+  { id: 'M8', what: 'her account deletion does not wait for a write of hers already on its way', sections: ['X'],
+    red: ['X none of her health comes back once her account is deleted'],
+    edits: [['    await owedSettled(); // P1: a write of hers already on its way lands before what follows reads what to remove\n', '']] },
   { id: 'M6', what: 'what she owed stays in storage after the server has it', sections: ['H', 'D'],
     red: ['D once the server has it, no copy of her weight is left in this phone\'s storage'],
     edits: [['    if (owedSame(local, base)) return null;\n', '']] }
@@ -398,6 +403,59 @@ const NET = `(() => {
       await liv.P.browserContext().close();
     }
 
+    if (want('X')) {
+      /* Her health is written by transactions, which never join the queue her deletion's deletes go through. Staged:
+         her care team, a part of her health the server has never held, is on its way (its read held) when she deletes
+         her account, and the deletion's list of what to remove is taken at once but handed back only once that write
+         has settled. A deletion that waits for it lists the new document and removes it; one that does not lists
+         without it, and the write lands after, leaving her health behind with no account. */
+      console.log('\nX  a write of hers on its way when she deletes her account');
+      const xia = await mother('xia');
+      ok('(her health has been read from the server)', !!(await until(() => xia.P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      const catBase = 'households/' + xia.hid + '/mhealth/' + xia.uid + '/cat/';
+      const cats = ['health', 'careteam', 'conditions', 'mood'];
+      // A part of her health the server has never held: her app writes some by itself (her care team, her conditions).
+      const fresh = []; for (const c of ['mood', 'conditions', 'careteam']) if (!(await adminGet(catBase + c))) fresh.push(c);
+      const cat = fresh[0];
+      ok('(a part of her health is not on the server yet)', !!cat, fresh);
+      await xia.P.evaluate((cat) => {
+        const F = firebase.firestore;
+        window.__txs = []; window.__txHeld = 0;
+        let rel; window.__txGate = new Promise((r) => { rel = r; }); window.__releaseTx = () => rel();
+        const rt = F.Firestore.prototype.runTransaction;
+        F.Firestore.prototype.runTransaction = function () { const p = rt.apply(this, arguments); window.__txs.push(p); return p; };
+        const tget = F.Transaction.prototype.get;
+        F.Transaction.prototype.get = function (ref) {
+          if (window.__holdTx && String(ref && ref.path).endsWith('/cat/' + cat)) { window.__txHeld++; const self = this, a = arguments; return window.__txGate.then(() => tget.apply(self, a)); }
+          return tget.apply(this, arguments);
+        };
+        const lget = F.CollectionReference.prototype.get || F.Query.prototype.get, owner = F.CollectionReference.prototype.get ? F.CollectionReference.prototype : F.Query.prototype;
+        owner.get = async function () {
+          const snap = await lget.apply(this, arguments);
+          if (window.__holdList && /\/mhealth\/[^/]+\/cat$/.test(String(this.path || ''))) {
+            window.__listed = true;
+            await Promise.race([Promise.all(window.__txs.map((p) => p.catch(() => {}))), new Promise((r) => setTimeout(r, 15000))]);
+          }
+          return snap;
+        };
+        window.__holdTx = true; window.__holdList = true;
+        const p = state.pregnancy;
+        if (cat === 'mood') p.moodLog = (p.moodLog || []).concat([{ id: 'm-xia', at: Date.now(), mood: 'tired', note: '' }]);
+        else if (cat === 'conditions') p.conditions = Object.assign({}, p.conditions, { gdm: true });
+        else p.careTeam = [{ id: 'c-xia', name: 'Dr Xia', role: 'Midwife', phone: '' }];
+        persist();
+      }, cat);
+      ok('(precondition: it is on its way, its read held)', !!(await until(() => xia.P.evaluate(() => window.__txHeld > 0), 15000)));
+      await xia.P.evaluate(() => { window.__del = window.LL.deleteAccount().then(() => 'ok', (e) => (e && (e.code || e.message)) || String(e)); setTimeout(() => window.__releaseTx(), 4000); });
+      const del = await Promise.race([xia.P.evaluate(() => window.__del), sleep(90000).then(() => 'timed out')]).catch((e) => 'threw ' + e.message);
+      ok('X her account deletion finishes', del === 'ok', del);
+      ok('(precondition: the deletion read what to remove)', await xia.P.evaluate(() => !!window.__listed).catch(() => false));
+      await sleep(3000);
+      const left = []; for (const c of cats) if (await adminGet(catBase + c)) left.push(c);
+      ok('X none of her health comes back once her account is deleted', left.length === 0, left);
+      await xia.P.browserContext().close();
+    }
+
     if (want('A')) {
       console.log('\nA  another account on the same phone never receives what she owed');
       const fay = await mother('fay');
@@ -434,7 +492,7 @@ const NET = `(() => {
     }
   };
 
-  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'H', 'D', 'P', 'C', 'A', 'L'];
+  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'H', 'D', 'P', 'C', 'A', 'L', 'X'];
   try {
     if (!process.env.OWED_MUT) await run(ALL, { tag: 'base' });
     if (SELF_TEST || process.env.OWED_MUT) {

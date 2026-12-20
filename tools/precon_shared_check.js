@@ -492,7 +492,7 @@ const seed = (over) => Object.assign({
           } };
           var ls = {}, localStorage = { getItem: function (k) { return k in ls ? ls[k] : null; },
             setItem: function (k, v) { ls[k] = String(v); }, removeItem: function (k) { delete ls[k]; } };
-          var auth = { currentUser: null }, knownMat = {}, applyingRemote = false;
+          var auth = { currentUser: null }, knownMat = {}, applyingRemote = false, deletingAccount = false;
           function persist() {} function scheduledPush() {}
           ${need.owed}
           ${need.ingest}

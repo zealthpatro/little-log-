@@ -2598,7 +2598,7 @@
       var ref = base.doc(cat), pid = pregIdOf(p), part = ((readOwed(uidNow) || {}).mat || {})[cat];
       if (part && part.pid !== pid) part = null;
       var b0 = part ? part.base : (matBase[cat] !== undefined ? matBase[cat] : null);
-      writes.push(db.runTransaction(function (tx) {
+      writes.push(owedRun(function (tx) {
         return tx.get(ref).then(function (d) {
           var sd = d.exists ? d.data() : null, out = data;
           if (!sd && b0 && Object.keys(b0).length) throw owedNever('her health was cleared on another phone');
@@ -2930,7 +2930,7 @@
     var part = (readOwed(uidNow) || {}).precon; if (part && (part.pid !== pid || part.owner !== p.ownerUid)) part = null;
     var base = part ? part.base : (preconBase !== undefined ? preconBase : null);
     try {
-      var wrote = await db.runTransaction(function (tx) {
+      var wrote = await owedRun(function (tx) {
         return tx.get(ref).then(function (d) {
           if (!d.exists) throw owedNever('her journey is gone');
           var sd = d.data(), sv = ing().blob(sd.data || {});
@@ -2986,7 +2986,7 @@
     var part = (readOwed(uidNow) || {}).journey; if (part && part.pid !== pid) part = null;
     var base = part ? part.base : (pregBase !== undefined ? pregBase : null);
     try {
-      var wrote = await db.runTransaction(function (tx) {
+      var wrote = await owedRun(function (tx) {
         return tx.get(ref).then(function (d) {
           var sd = d.exists ? d.data() : null, sv = sd ? ing().blob(sd.data || {}) : null, out = data;
           if (!sd && base) throw owedNever('her journey was closed on another phone'); // never brought back from here
@@ -4988,6 +4988,26 @@
   try { window.addEventListener('online', function () { owedRetryMs = 0; if (auth.currentUser) owedPushSoon(); }); } catch (e) {}
   // A flag of our own, never a Firestore error code (its 'aborted' also means contention): this write can never land.
   function owedNever(msg) { var e = new Error(msg); e.owedNever = true; return e; }
+  /* Her owed writes are transactions, which never join the queue her account deletion's deletes go through: one
+     that commits (or is run again after contention) while the deletion runs would bring back what it just removed.
+     So none starts, or runs again, once a deletion has begun, here or in another tab, and the deletion waits for
+     any already on their way (owedSettled) before it reads what to remove. Refused as a retry, never dropped: a
+     deletion that stops partway leaves her edits owed. */
+  var owedInFlight = [];
+  function owedRun(fn) {
+    var p = db.runTransaction(function (tx) {
+      if (deletingAccount || window.__cubbyDeleting) throw new Error('her account is being deleted: nothing of hers is written');
+      return fn(tx);
+    });
+    owedInFlight.push(p);
+    var done = function () { var i = owedInFlight.indexOf(p); if (i >= 0) owedInFlight.splice(i, 1); };
+    p.then(done, done);
+    return p;
+  }
+  function owedSettled(ms) {
+    var all = owedInFlight.map(function (p) { return p.catch(function () {}); });
+    return Promise.race([Promise.all(all), new Promise(function (r) { setTimeout(r, ms || 8000); })]);
+  }
 
   function saveOutbox() {
     var u = auth.currentUser;
@@ -5370,6 +5390,7 @@
     // that mid-deletion so the calm access-lost screen can't race the flow we are already running.
     deletingAccount = true; relistenHold = false;   // deletingAccount holds it from here
     beatStart(uid);   // and her other tabs, while it runs (T106)
+    await owedSettled(); // P1: a write of hers already on its way lands before what follows reads what to remove
     /* app/cubby-track.js sends nothing more, and keeps nothing it had queued, from here on. Set only now
        that a deletion has really started (AR-1): a call refused at the door above used to set it first and
        leave it set, so the tracker stayed silent for the rest of the page. What happens to it when the

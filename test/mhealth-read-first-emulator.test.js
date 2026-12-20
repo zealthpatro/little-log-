@@ -449,13 +449,9 @@ const FAULTS = `(() => {
       window.__goneOnEcho = true;
       state.pregnancy = { id: 'jS', ownerUid: window.LL.auth.currentUser.uid, stage: 'planning', dueDate: null, createdAt: Date.now() };
       persist();
-      /* Her journey is written read-merge-write since P1 (Dec 2026), which leaves no echo to land on: the same
-         "not there" comes straight after her save, before the server has shown her journey back. */
-      const path = 'households/' + window.LL.householdId + '/pregnancy/' + window.LL.auth.currentUser.uid;
-      setTimeout(() => {
-        if (!window.__goneOnEcho || window.__journeyBack) return;
-        window.__goneOnEcho = false; window.__journeyGone(path); window.__goneAfter = !!state.pregnancy;
-      }, 0);
+      /* Her edits are written read-merge-write since P1 (Dec 2026), which leaves no echo; choosing who sees a journey
+         the server has never held is still a plain write, so that is the one with an echo here. */
+      window.LL.pregSetShared([]);
     });
     const where = await P.evaluate(() => 'households/' + window.LL.householdId + '/pregnancy/' + window.LL.auth.currentUser.uid);
     ok('(her journey reached the server)', !!(await until(() => adminGet(where), 12000)));
