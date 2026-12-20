@@ -126,6 +126,7 @@ const vm = require('vm');
 const { spawn } = require('child_process');
 const puppeteer = require(path.join(__dirname, 'node_modules', 'puppeteer-core'));
 const dl = require('./gate_downloads');
+const { closeServer } = require('./close_server');   // every server here closes through the one helper
 
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -2103,7 +2104,7 @@ const ALL_MUTANTS = [
    family this machine lacks holds nothing. */
 const PORT_HOSTS = [undefined, '0.0.0.0', '127.0.0.1', '::1'];
 function portFreeOn(p, host) {
-  return new Promise((res) => { const s = net.createServer(); s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')); s.listen(host === undefined ? { port: p } : { port: p, host }, () => s.close(() => res(true))); });
+  return new Promise((res) => { const s = net.createServer(); s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')); s.listen(host === undefined ? { port: p } : { port: p, host }, () => closeServer(s).then(() => res(true))); });
 }
 async function portFree(p) { for (const h of PORT_HOSTS) if (!(await portFreeOn(p, h))) return false; return true; }
 /* Inside EMU_PORT_RANGE when one is set (gates.js takes the tree port from the TOP of it, so this searches
@@ -2112,7 +2113,7 @@ async function pickPort() {
   const band = /^(\d+)-(\d+)$/.exec(process.env.EMU_PORT_RANGE || '');
   if (band) { for (let p = Number(band[1]); p <= Number(band[2]); p++) if (await portFree(p)) return p; throw new Error('no free port in EMU_PORT_RANGE ' + band[0]); }
   for (let i = 0; i < 50; i++) {
-    const p = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const q = s.address().port; s.close(() => res(q)); }); });
+    const p = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const q = s.address().port; closeServer(s).then(() => res(q)); }); });
     if (await portFree(p)) return p;
   }
   throw new Error('no port the OS offered was free at every address (50 tries)');
