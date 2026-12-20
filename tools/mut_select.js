@@ -95,7 +95,8 @@ function apply(g, p) {
 }
 
 /* ---------- declared inputs against what the file reads ---------- */
-const scriptOf = (g) => (g.cmd || g.self || []).find((a) => /^(tools|test)\/.+\.(js|mjs|py)$/.test(a));
+/* An emulator gate (emu: 'node x.test.js') runs its script from test/ inside the emulators: that script is test/x.test.js. */
+const scriptOf = (g) => (g.cmd || g.self || (g.emu ? g.emu.split(/\s+/).map((a) => /^[\w.-]+\.(js|mjs)$/.test(a) ? 'test/' + a : a) : [])).find((a) => /^(tools|test)\/.+\.(js|mjs|py)$/.test(a));
 /* Repo paths a file names: string literals that look like a path, and path.join(...) of literals from __dirname
    or the repo root. Returned repo-relative; only those that exist and are not node_modules. */
 function namedPaths(root, rel, src) {
