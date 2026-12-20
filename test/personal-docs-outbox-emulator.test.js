@@ -137,7 +137,6 @@ function toValue(x) {
   if (Array.isArray(x)) return { arrayValue: { values: x.map(toValue) } };
   const f = {}; Object.keys(x).forEach((k) => { f[k] = toValue(x[k]); }); return { mapValue: { fields: f } };
 }
-async function adminDel(p) { const r = await fetch(FS_DOCS + p, { method: 'DELETE', headers: ADMIN }); return r.ok; }
 async function adminGet(p) {
   const r = await fetch(FS_DOCS + p, { headers: ADMIN });
   if (r.status === 404) return null;
@@ -409,22 +408,13 @@ const NET = `(() => {
 
     if (want('X')) {
       /* Her health is written by transactions, which never join the queue her deletion's deletes go through. Staged:
-         her care team, a part of her health the server has never held, is on its way (its read held) when she deletes
-         her account, and the deletion's list of what to remove is taken at once but handed back only once that write
-         has settled. A deletion that waits for it lists the new document and removes it; one that does not lists
-         without it, and the write lands after, leaving her health behind with no account. */
+         the very first write of her mood notes, a part of her health this phone has never seen on the server, is on
+         its way (its read held) when she deletes her account, and the deletion's list of what to remove is handed
+         back only once that write has settled. A deletion that waits for it lists the new document and removes it;
+         one that does not lists without it, and the write lands after, leaving her health behind with no account. */
       console.log('\nX  a write of hers on its way when she deletes her account');
-      const xia = await mother('xia');
-      ok('(her health has been read from the server)', !!(await until(() => xia.P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
-      const catBase = 'households/' + xia.hid + '/mhealth/' + xia.uid + '/cat/';
-      const cats = ['health', 'careteam', 'conditions', 'mood'];
-      // A part of her health the server has never held: her app writes some by itself (her care team, her conditions).
-      const fresh = []; for (const c of ['mood', 'conditions', 'careteam']) if (!(await adminGet(catBase + c))) fresh.push(c);
-      let cat = fresh[0];
-      // Her app may already have written all four: then her mood notes are removed on the server, and her phone sees it.
-      if (!cat) { cat = 'mood'; await adminDel(catBase + cat); await sleep(3000); }
-      ok('(a part of her health is not on the server)', !(await adminGet(catBase + cat)), { cat, fresh });
-      await xia.P.evaluate((cat) => {
+      const XP = await openPhone();
+      await XP.evaluate(() => {
         const F = firebase.firestore;
         window.__txs = []; window.__txHeld = 0;
         let rel; window.__txGate = new Promise((r) => { rel = r; }); window.__releaseTx = () => rel();
@@ -432,10 +422,10 @@ const NET = `(() => {
         F.Firestore.prototype.runTransaction = function () { const p = rt.apply(this, arguments); window.__txs.push(p); return p; };
         const tget = F.Transaction.prototype.get;
         F.Transaction.prototype.get = function (ref) {
-          if (window.__holdTx && String(ref && ref.path).endsWith('/cat/' + cat)) { window.__txHeld++; const self = this, a = arguments; return window.__txGate.then(() => tget.apply(self, a)); }
+          if (window.__holdTx && String(ref && ref.path).endsWith('/cat/mood')) { window.__txHeld++; const self = this, a = arguments; return window.__txGate.then(() => tget.apply(self, a)); }
           return tget.apply(this, arguments);
         };
-        const lget = F.CollectionReference.prototype.get || F.Query.prototype.get, owner = F.CollectionReference.prototype.get ? F.CollectionReference.prototype : F.Query.prototype;
+        const owner = F.CollectionReference.prototype.get ? F.CollectionReference.prototype : F.Query.prototype, lget = owner.get;
         owner.get = async function () {
           const snap = await lget.apply(this, arguments);
           if (window.__holdList && /\/mhealth\/[^/]+\/cat$/.test(String(this.path || ''))) {
@@ -452,20 +442,19 @@ const NET = `(() => {
           if (window.__holdList && /^users\/[^/]+$/.test(String(this.path || ''))) r.then(() => setTimeout(() => window.__releaseTx(), 1500), () => {});
           return r;
         };
-        window.__holdTx = true; window.__holdList = true;
-        const p = state.pregnancy;
-        if (cat === 'mood') p.moodLog = (p.moodLog || []).concat([{ id: 'm-xia', at: Date.now(), mood: 'tired', note: '' }]);
-        else if (cat === 'conditions') p.conditions = Object.assign({}, p.conditions, { gdm: true });
-        else p.careTeam = [{ id: 'c-xia', name: 'Dr Xia', role: 'Midwife', phone: '' }];
-        persist();
-      }, cat);
-      ok('(precondition: it is on its way, its read held)', !!(await until(() => xia.P.evaluate(() => window.__txHeld > 0), 15000)));
-      await xia.P.evaluate(() => { window.__del = window.LL.deleteAccount().then(() => 'ok', (e) => (e && (e.code || e.message)) || String(e)); setTimeout(() => window.__releaseTx(), 20000); });
+        window.__holdTx = true;
+      });
+      const xia = await mother('xia', XP);
+      ok('(her health has been read from the server)', !!(await until(() => xia.P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      const catBase = 'households/' + xia.hid + '/mhealth/' + xia.uid + '/cat/';
+      ok('(precondition: the first write of her mood notes is on its way, its read held)', !!(await until(() => xia.P.evaluate(() => window.__txHeld > 0), 15000)));
+      ok('(and they are not on the server yet)', (await adminGet(catBase + 'mood')) === null);
+      await xia.P.evaluate(() => { window.__holdList = true; window.__del = window.LL.deleteAccount().then(() => 'ok', (e) => (e && (e.code || e.message)) || String(e)); setTimeout(() => window.__releaseTx(), 20000); });
       const del = await Promise.race([xia.P.evaluate(() => window.__del), sleep(90000).then(() => 'timed out')]).catch((e) => 'threw ' + e.message);
       ok('X her account deletion finishes', del === 'ok', del);
-      ok('(precondition: the deletion read what to remove)', await xia.P.evaluate(() => !!window.__listed).catch(() => false));
+      ok('(precondition: the deletion read what to remove)', await Promise.race([xia.P.evaluate(() => !!window.__listed), sleep(10000).then(() => false)]).catch(() => false));
       await sleep(3000);
-      const left = []; for (const c of cats) if (await adminGet(catBase + c)) left.push(c);
+      const left = []; for (const c of ['health', 'careteam', 'conditions', 'mood']) if (await adminGet(catBase + c)) left.push(c);
       ok('X none of her health comes back once her account is deleted', left.length === 0, left);
       await xia.P.browserContext().close();
     }
