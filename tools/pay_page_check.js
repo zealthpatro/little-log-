@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /* pay-page: the pay host's pages (pay.little-cubby.com), judged three ways (Paddle plan PR1b).
  *
- *   node tools/pay_page_check.js                     static: this tree's words, links, prices, config and policy
+ *   node tools/pay_page_check.js                     static: this tree's words, links, prices, labels, who runs Cubby,
+ *                                                    config and policy
  *   node tools/pay_page_check.js --self-test         static, then each static rule staged red (gate pay-page)
  *   node tools/pay_page_check.js --browser <url>     Chrome on the Worker's own answers, served from this tree:
  *                                                    contrast in light and dark at 320px and 1280px, the focus ring,
  *                                                    no sideways scroll, no policy violation, nothing from another
- *                                                    host; <url> is the tree server, asked for the pages the footer
- *                                                    links to
+ *                                                    host, TAX_LINE shown once and RUN_BY shown, and each "Coming
+ *                                                    soon" shown, where CSS could hide them; <url> is
+ *                                                    the tree server, asked for the pages the footer links to
  *   node tools/pay_page_check.js --browser --self-test <url>
  *                                                    then each browser rule and the live judge staged red against
  *                                                    local servers (gate pay-page-browser)
@@ -133,12 +135,22 @@ const committedVars = (toml) => {
 const readToml = () => fs.readFileSync(path.join(BILLING, 'wrangler.toml'), 'utf8');
 
 /* ---------- reading a page ---------- */
-const decode = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+/* Entities decoded in one pass (named, decimal and hex), then the characters that show nothing taken out: the soft
+   hyphen, the zero-width space and joiners, the word joiner and the BOM. "VA&#8203;T" and "ta&shy;x" read as VAT and tax. */
+const REFS = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: '\u00a0', shy: '\u00ad' };
+const ZW = /[\u00ad\u200b-\u200d\u2060\ufeff]/g;
+const decode = (s) => String(s).replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, d, h, n) => {
+  const c = d !== undefined ? Number(d) : h !== undefined ? parseInt(h, 16) : null;
+  return c === null ? (REFS[n.toLowerCase()] !== undefined ? REFS[n.toLowerCase()] : m) : c <= 0x10ffff ? String.fromCodePoint(c) : m;
+}).replace(ZW, '');
 /* Everything a page says outside its styles: the title, hidden text and all. Words that must NOT be said are read here. */
 const visible = (html) => decode(String(html).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-/* What a reader sees: not the <head> or <title>, a <script>, <style>, <template> or <noscript>, nor an element with the
-   hidden attribute or aria-hidden="true" and all inside it, and no attribute value. Words a page MUST carry count only
-   here. "/>" closes a void element, or one in SVG or MathML; on any other element it is ignored, as a browser does. */
+/* What a reader sees, as far as the markup tells: not the <head> or <title>, a <script>, <style>, <template> or
+   <noscript>, nor an element with the hidden attribute or aria-hidden="true" and all inside it, and no attribute value.
+   Words a page MUST carry count only here. "/>" closes a void element, or one in SVG or MathML; on any other element it
+   is ignored, as a browser does. This is the fast check from the markup alone: it cannot see CSS (a class in PAGE_CSS
+   that sets display:none or opacity:0). That is Chrome's job, in the browser rule 'shown' (pay-page-browser), which
+   stages each kind of hiding red. A closed <details> counts as shown in both: one tap opens it. */
 const UNSEEN = new Set(['head', 'title', 'script', 'style', 'template', 'noscript']);
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const attrsOf = (s) => {
@@ -178,10 +190,23 @@ function shown(html) {
   return decode(out).replace(/\s+/g, ' ').trim();
 }
 /* A page's sentences: a heading, the title, a paragraph and a list item each end one, and so do . ! and ?. A line wrap
-   in the source ends nothing. */
-const BLOCK_TAGS = /<\/?(?:html|head|body|title|main|header|footer|nav|section|div|h[1-6]|p|ul|ol|li|br)\b[^>]*>/gi;
-const sentencesOf = (html) => String(html).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/\s+/g, ' ').replace(BLOCK_TAGS, '\n')
-  .replace(/<[^>]+>/g, ' ').split('\n').flatMap((b) => decode(b).replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/)).filter(Boolean);
+   in the source ends nothing. Each attribute value a reader, a screen reader or a search engine is given (LABELS, as
+   claims_truth_check.py reads them: meta content, alt, title, aria-label, value, placeholder) is a sentence of its own,
+   on any tag, a block's too. A character that shows nothing (ZW) is taken out first: JavaScript's \s matches the BOM,
+   which would otherwise split "ta\ufeffx" into two words. */
+const BLOCK_TAGS = /^(?:html|head|body|title|main|header|footer|nav|section|div|h[1-6]|p|ul|ol|li|br)$/i;
+const LABELS = ['content', 'alt', 'title', 'aria-label', 'value', 'placeholder'];
+const sentencesOf = (html) => {
+  const labels = [];
+  const text = String(html).replace(ZW, '').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/\s+/g, ' ')
+    .replace(/<!--[\s\S]*?-->|<\/?([A-Za-z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g, (m, tag, attrs) => {
+      if (!tag) return ' ';
+      const a = attrsOf(attrs);
+      for (const k of LABELS) if (a[k]) labels.push(a[k]);
+      return BLOCK_TAGS.test(tag) ? '\n' : ' ';
+    });
+  return text.split('\n').concat(labels).flatMap((b) => decode(b).replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/)).filter(Boolean);
+};
 const tagTexts = (html, re) => [...String(html).matchAll(re)].map((m) => visible(m[1]));
 /* Every <a> with an href, double-quoted, single-quoted or bare. */
 const hrefs = (html) => [...String(html).matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))[^>]*>([\s\S]*?)<\/a>/gi)]
@@ -205,14 +230,25 @@ function catalogUsd(py) {
 }
 /* claims_truth_check.py's PRICING_LINE or TAX_LINE (PR6a), when this tree has one: a string literal, or adjacent literals
    in parentheses. undefined: not on this tree. null: there, but not in a shape this can read, which is reported. */
-/* claims_truth_check.py has its tax rule (rule 6, PR6a) when it defines NOT_TAX_LINES or the TAX regex. Then both lines
-   must be found: a line renamed there is red here, never a quiet skip. Before PR6a (no rule 6) the skip is printed. */
-const hasTaxRule = (py) => /^(?:NOT_TAX_LINES|TAX)\s*=/m.test(py || '');
+/* claims_truth_check.py has its tax rule (rule 6, PR6a) when it defines NOT_TAX_LINES or the TAX regex, or says "tax" at
+   all: a rule renamed there (TAX_WORDS, TAX_EXCEPTIONS) still reads as one. Then both lines must be found: a line renamed
+   there is red here, never a quiet skip. Before PR6a the file never says tax, and the skip is printed. */
+const hasTaxRule = (py) => /^(?:NOT_TAX_LINES|TAX)\s*=/m.test(py || '') || /\btax\b/i.test(py || '');
 function pyLine(py, name) {
   if (!new RegExp('^' + name + '\\s*=', 'm').test(py || '')) return undefined;
   const lit = '(?:\'[^\'\\n]*\'|"[^"\\n]*")';
   const m = new RegExp('^' + name + '\\s*=\\s*(\\((?:\\s*' + lit + ')+\\s*\\)|' + lit + ')\\s*$', 'm').exec(py);
   return m ? [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map((x) => (x[1] !== undefined ? x[1] : x[2])).join('') : null;
+}
+/* claims_truth_check.py's UNBUILT (PR6a), when this tree has one: a tuple or list of string literals, over one line or
+   several. undefined: not on this tree. null: there, but not in a shape this can read, which is reported. Its rule 7 is
+   there when it says "coming soon" at all, and then UNBUILT must be found: a list renamed there is red here. */
+const hasSoonRule = (py) => /^(?:UNBUILT|NOT_YET|SOON|OWN_LABEL)\s*=/m.test(py || '') || /coming soon/i.test(py || '');
+function pyList(py, name) {
+  if (!new RegExp('^' + name + '\\s*=', 'm').test(py || '')) return undefined;
+  const lit = '(?:\'[^\'\\n]*\'|"[^"\\n]*")';
+  const m = new RegExp('^' + name + '\\s*=\\s*[([]((?:\\s*' + lit + '\\s*,)*\\s*(?:' + lit + ')?\\s*,?\\s*)[)\\]]', 'm').exec(py);
+  return m ? [...m[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map((x) => (x[1] !== undefined ? x[1] : x[2])) : null;
 }
 
 /* ---------- the static rules ---------- */
@@ -220,7 +256,7 @@ const ALLOWED_LINKS = { terms: SITE + '/terms/', privacy: SITE + '/privacy/', re
 const SYSTEM_FONTS = new Set(['-apple-system', 'blinkmacsystemfont', 'segoe ui', 'roboto', 'helvetica neue', 'helvetica', 'arial', 'sans-serif',
   'georgia', 'times new roman', 'serif', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-rounded', 'ui-monospace', 'monospace']);
 const PROPER = new Set(['Cubby', 'Pro', 'PDF', 'US', 'VAT', 'Paddle']);
-const CAPS_OK = new Set(['PDF', 'VAT', 'USD', 'FAQ']);
+const CAPS_OK = new Set(['PDF', 'VAT', 'USD', 'FAQ', 'RAS']);
 const OTHER_CURRENCY = /£|€|₹|د\.إ|\b(AED|EUR|GBP|INR|CAD|AUD)\b/;
 /* The founder's two lines (15 Dec 2026; the CEO approved them word for word), the words claims_truth_check.py's
    PRICING_LINE and TAX_LINE hold the site to. Paddle's prices use tax_mode "location": in the UK, the EU, Australia and
@@ -233,9 +269,36 @@ const APPROVED_TAX = new Set((PRICING_LINE + ' ' + TAX_LINE).split(/(?<=[.!?])\s
 /* TAX_LINE's sentences that name a tax. Alone, each is half the fact ("tax is included in your price" is not so in the
    US), so a page says them only inside the whole line. */
 const TAX_HALVES = TAX_LINE.split(/(?<=[.!?])\s+/).filter((s) => TAX_WORD.test(s));
+/* The Pro extras the page lists that are not built yet (founder, 17 Dec 2026), claims_truth_check.py's UNBUILT (PR6a),
+   compared with it once this tree has it. Nobody pays for something absent: each is listed in an item of its own with
+   its own "Coming soon" shown right after its name, in sentence case. Shipping one is taking it out of both lists, and
+   then the label left after its name follows no name here, which is red, so each label comes off alone. */
+const UNBUILT = Object.freeze(['Adaptive routines', 'Always-on reminders', 'Insights']);
+/* Names as one pattern: any case, a space or a hyphen between words, singular or plural. */
+const namedRe = (names) => new RegExp(names.map((n) => '\\b' + (n.endsWith('s') ? n.slice(0, -1) : n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  .replace(/[ -]+/g, '[\\s-]+') + 's?\\b').join('|'), 'gi');
+const OWN_LABEL = /^\W{0,4}[Cc]oming soon\b/;  // read right where the name ends
+/* Who runs Cubby (the founder's legal entity, 18 Dec 2026; the CEO approved the line), claims_truth_check.py's OPERATOR
+   and RUN_BY (PR6a), compared with its RUN_BY once this tree has it. Both pages show RUN_BY, word for word, where a
+   reader sees it (the footer they share), and every naming of the operator, in the text or an attribute, is exactly
+   OPERATOR: no "RAS Inc" without its full stop, "RAS, Inc.", "Ras Inc." or "RAS Incorporated", no "RASInc." with no
+   space, and no other company ending ("RAS LLC", "RAS Ltd.", "RAS FZ-LLC"). No "[Legal entity" placeholder is left. */
+const OPERATOR = 'RAS Inc.';
+const RUN_BY = 'Cubby is run by ' + OPERATOR;
+/* RAS, its letters dotted or spaced or not, then any space, hyphen or none, then a company ending: Inc and the endings of
+   the US, the UK, Europe, India, Australia and the UAE's free zones. claims_truth_check.py's NAMES_OPERATOR (PR6a) is the
+   same pattern. */
+const NAMES_OPERATOR = new RegExp('\\bR\\.?\\s?A\\.?\\s?S\\.?,?[\\s-]*(?:Inc(?:orporated)?|L\\.?L\\.?[CP]|L\\.?P|Ltd|Limited|Corp(?:oration)?'
+  + '|Co(?:mpany)?|P\\.?L\\.?C|GmbH|AG|S\\.?A(?:\\.?S|\\.?R\\.?L)?|S\\.?R\\.?L|S\\.?L|B\\.?V|N\\.?V|Pty|Pvt'
+  + '|FZ-?(?:E|CO|LLC)|DMCC)\\b\\.?', 'gi');
+const PLACEHOLDER = /\[\s*legal\s+entity/i;
+/* claims_truth_check.py has its operator rule (rule 10, PR6a) when it defines OPERATOR, RUN_BY or COPYRIGHT, or names
+   the operator at all; then RUN_BY must be found there. */
+const hasOperatorRule = (py) => /^(?:OPERATOR|RUN_BY|COPYRIGHT)\s*=/m.test(py || '') || /\bRAS Inc/.test(py || '');
 /* Words, the title and footer included. The product page was 160 until the founder kept the full Pro list and approved
-   the 34-word TAX_LINE (15 Dec 2026); it is 181 words with both. */
-const BRIEF = { product: 190, done: 60 };
+   the 34-word TAX_LINE (15 Dec 2026); it is 181 words with both, 186 with the three "Coming soon" labels the
+   founder asked for (17 Dec 2026), and 192 with RUN_BY in the footer (18 Dec 2026; the done page is 39). */
+const BRIEF = { product: 200, done: 60 };
 /* What every answer must carry besides the policy. The exact table is test/paddle-workerd.test.js's; this is the floor. */
 const REQUIRED_HEADERS = [['x-content-type-options', (v) => v === 'nosniff'], ['cache-control', (v) => v === 'no-store'],
   ['strict-transport-security', (v) => /max-age=\d{7,}/.test(v || '')], ['referrer-policy', (v) => !!v && v !== 'unsafe-url'],
@@ -301,7 +364,7 @@ function staticFindings(t) {
      shown too. */
   for (const [name, html] of Object.entries(pages)) {
     for (const s of sentencesOf(html)) if (TAX_WORD.test(s) && !APPROVED_TAX.has(s)) bad('prices', name + ' names a tax in words other than the founder\'s two lines: "' + s.slice(0, 120) + '"');
-    const v = visible(html), whole = v.split(TAX_LINE).length - 1;
+    const v = sentencesOf(html).join(' '), whole = v.split(TAX_LINE).length - 1;  // attribute values too
     for (const h of TAX_HALVES) if (v.split(h).length - 1 > whole) bad('prices', name + ' says part of TAX_LINE without the rest: "' + h.slice(0, 60) + '..."');
   }
   const taxSaid = productShown.split(TAX_LINE).length - 1;
@@ -321,9 +384,42 @@ function staticFindings(t) {
   if (cat.unread) bad('prices', 'claims_truth_check.py has a CATALOG with no USD entry this check can read, so its prices were not compared');
   else if (cat.has && (cat.monthly !== P.monthly || cat.annual !== P.annual)) bad('prices', 'claims_truth_check.py CATALOG is USD ' + cat.monthly + ' and ' + cat.annual + ', the page quotes ' + P.monthly + ' and ' + P.annual);
 
+  /* Labels. Every naming of an extra in t.unbuilt, in either page's text or attributes, has "Coming soon" right after it,
+     and every "Coming soon" follows one; and the product page shows each in a list item of its own carrying its label. */
+  const named = namedRe(t.unbuilt), after = new RegExp('(?:' + named.source + ')\\W{0,4}$', 'i');
+  for (const [name, html] of Object.entries(pages)) {
+    for (const s of sentencesOf(html)) {
+      for (const m of s.matchAll(named)) if (!OWN_LABEL.test(s.slice(m.index + m[0].length))) bad('soon', name + ' names "' + m[0] + '", not built yet, without its own "Coming soon": "' + s.slice(0, 100) + '"');
+      for (const m of s.matchAll(/coming soon/gi)) if (!after.test(s.slice(0, m.index))) bad('soon', name + ' says "' + m[0] + '" after no extra in UNBUILT (shipped? take its label off): "' + s.slice(0, 100) + '"');
+    }
+  }
+  const items = [...t.product.matchAll(/<li\b[^>]*>[\s\S]*?<\/li>/gi)].map((m) => shown(m[0]));
+  for (const n of t.unbuilt) {
+    const own = items.filter((i) => { const m = namedRe([n]).exec(i); return m && (i.match(named) || []).length === 1 && OWN_LABEL.test(i.slice(m.index + m[0].length)); });
+    if (own.length !== 1) bad('soon', 'the product page shows ' + own.length + ' items that are "' + n + '" alone with its own "Coming soon", not 1');
+  }
+  const theirList = pyList(t.claimsPy, 'UNBUILT');
+  if (theirList === null) bad('soon', 'claims_truth_check.py has an UNBUILT this check cannot read, so the two lists were not compared');
+  else if (theirList === undefined && hasSoonRule(t.claimsPy)) bad('soon', 'claims_truth_check.py has its label rule (rule 7) but no UNBUILT this check can find, so the two lists were not compared');
+  else if (theirList !== undefined && JSON.stringify(theirList) !== JSON.stringify([...t.unbuilt])) bad('soon', 'claims_truth_check.py\'s UNBUILT is not this check\'s: ' + JSON.stringify(theirList));
+
   /* The trial: for new subscribers only, in one sentence. */
   const trial = productShown.split(/(?<=[.!?])\s+/).find((s) => /7-day free trial/.test(s));
   if (!trial || !/\bnew to Pro\b|\bnew subscribers\b/.test(trial)) bad('trial', 'the product page does not offer the 7-day free trial to new subscribers only, in one sentence');
+
+  /* Who runs Cubby: RUN_BY shown on both pages, the operator named only as OPERATOR wherever a page says it, no
+     placeholder, and the same RUN_BY as claims_truth_check.py's. */
+  for (const [name, html] of Object.entries(pages)) {
+    if (!shown(html).includes(RUN_BY)) bad('seller', name + ' does not show "' + RUN_BY + '" where a reader sees it');
+    /* Read across the sentence ends: "R.A.S. LLC" splits after "R.A.S.", so one sentence holds neither name. */
+    const says = sentencesOf(html).join(' ');
+    for (const m of says.matchAll(NAMES_OPERATOR)) if (m[0] !== OPERATOR) bad('seller', name + ' names the operator "' + m[0] + '", not exactly "' + OPERATOR + '": "' + says.slice(Math.max(0, m.index - 40), m.index + 60) + '"');
+    if (PLACEHOLDER.test(decode(html))) bad('seller', name + ' still has a "[Legal entity" placeholder');
+  }
+  const theirRunBy = pyLine(t.claimsPy, 'RUN_BY');
+  if (theirRunBy === null) bad('seller', 'claims_truth_check.py has a RUN_BY this check cannot read, so the two checks\' lines were not compared');
+  else if (theirRunBy === undefined && hasOperatorRule(t.claimsPy)) bad('seller', 'claims_truth_check.py has its operator rule (rule 10) but no RUN_BY this check can find, so the two checks\' lines were not compared');
+  else if (theirRunBy !== undefined && theirRunBy !== RUN_BY) bad('seller', 'claims_truth_check.py\'s RUN_BY is not this check\'s: "' + theirRunBy.slice(0, 80) + '"');
 
   /* Voice: DESIGN.md A1 and A7. */
   for (const [name, html] of Object.entries(pages)) {
@@ -398,7 +494,7 @@ async function gatherStatic(over) {
   return {
     product: page.PRODUCT_HTML, done: page.DONE_HTML, css: page.PAGE_CSS, prices: page.PRICES, contact: page.CONTACT, pageId: await page.pageId(),
     toml, built: routerMod.BUILT || {}, expected, answers, health, logs,
-    appHtml: file('app/index.html'), pricingHtml: file('pricing/index.html'), claimsPy: file('tools/claims_truth_check.py'),
+    appHtml: file('app/index.html'), pricingHtml: file('pricing/index.html'), claimsPy: file('tools/claims_truth_check.py'), unbuilt: UNBUILT,
     exists: (rel) => fs.existsSync(path.join(ROOT, rel, 'index.html')),
   };
 }
@@ -407,7 +503,7 @@ async function runStatic() {
   console.log('\npay-page, static: ' + path.relative(process.cwd(), BILLING) + '/pay-page.js and the router, on this tree');
   const t = await gatherStatic();
   const found = staticFindings(t);
-  for (const rule of ['no-script', 'one-style', 'css-local', 'links', 'prices', 'trial', 'voice', 'config', 'policy', 'error-log']) {
+  for (const rule of ['no-script', 'one-style', 'css-local', 'links', 'prices', 'soon', 'trial', 'seller', 'voice', 'config', 'policy', 'error-log']) {
     const mine = found.filter((f) => f[0] === rule);
     ok(rule + (mine.length ? '' : ': ' + RULE_SAYS[rule]), mine.length === 0, mine.map((f) => f[1]).join('; '));
   }
@@ -418,6 +514,12 @@ async function runStatic() {
   console.log('  (tax words held to the founder\'s two lines' + (lines.length ? ', and to claims_truth_check.py\'s ' + lines.join(' and ')
     : hasTaxRule(t.claimsPy) ? '; claims_truth_check.py has its tax rule but neither line, which the prices rule reports'
     : '; claims_truth_check.py has no tax rule and neither line on this tree, so they are not compared') + ')');
+  const theirList = pyList(t.claimsPy, 'UNBUILT');
+  console.log('  (labels held to UNBUILT, ' + t.unbuilt.join(', ') + (theirList ? ', the same as claims_truth_check.py\'s'
+    : '; claims_truth_check.py has no UNBUILT on this tree, so the lists are not compared') + ')');
+  const theirRunBy = pyLine(t.claimsPy, 'RUN_BY');
+  console.log('  (who runs Cubby held to "' + RUN_BY + '"' + (theirRunBy ? ', the same as claims_truth_check.py\'s RUN_BY'
+    : '; claims_truth_check.py has no RUN_BY on this tree, so the lines are not compared') + ')');
   console.log('  (' + words(visible(t.product)) + ' words on the product page, ' + words(visible(t.done)) + ' on the done page; page id ' + t.pageId + ')');
   return t;
 }
@@ -427,7 +529,9 @@ const RULE_SAYS = {
   'css-local': 'the styles fetch nothing and use system fonts only',
   links: 'only the terms, privacy, refund and app pages and the support address, each in this tree; "Open Cubby" and "Back to Cubby"',
   prices: '$9 a month and $90 a year in US dollars, as the app and the pricing page sell it, no other amount or currency, and tax named only in the founder\'s two lines, TAX_LINE whole, and shown once on the product page',
+  soon: 'each extra not built yet in an item of its own, its own "Coming soon" shown right after it, and none after anything else',
   trial: 'the 7-day free trial is for new subscribers, in one sentence',
+  seller: 'both pages show "' + RUN_BY + '" where a reader sees it, the operator is named only "' + OPERATOR + '", no "[Legal entity" placeholder is left, and claims_truth_check.py\'s RUN_BY is the same',
   voice: 'no em-dash or dash stand-in, sentence case, second person, no shouting, brief',
   config: 'wrangler.toml runs the Paddle router with values this build serves',
   policy: 'every answer, a thrown error included, enforces paddle-core\'s strict policy with the page\'s style hash, and the floor headers; /health says so',
@@ -442,6 +546,13 @@ async function selfTestStatic(t) {
   const RULE6_PY = "TAX = re.compile(r'\\btax\\b', re.I)\nNOT_TAX_LINES = {}\nPRICING_LINE = \"" + PRICING_LINE + '"\nTAX_LINE = (\'' + TAX_LINE + "')\n";
   const P = (f) => (x) => Object.assign({}, x, { product: f(x.product) });
   const D = (f) => (x) => Object.assign({}, x, { done: f(x.done) });
+  /* The three labelled items as pay-page.js joins them. */
+  const LABEL = ' <span class="soon">Coming soon</span>', ITEMS = UNBUILT.map((n) => '<li>' + n + LABEL + '</li>').join('\n');
+  /* Each of NAMES_OPERATOR's company endings, and RAS with no space or a hyphen; claims_truth_check.py (PR6a) stages the
+     same list. */
+  const OPERATOR_VARIANTS = ['RASInc.', 'RAS-Inc.', 'R.A.S. LLC', 'RAS LLC', 'RAS L.L.C.', 'RAS LLP', 'RAS LP', 'RAS Ltd.', 'RAS Limited',
+    'RAS Corp.', 'RAS Corporation', 'RAS Co.', 'RAS Company', 'RAS PLC', 'RAS GmbH', 'RAS AG', 'RAS S.A.', 'RAS SAS', 'RAS SARL',
+    'RAS S.R.L.', 'RAS S.L.', 'RAS B.V.', 'RAS N.V.', 'RAS Pty Ltd', 'RAS Pvt. Ltd.', 'RAS FZE', 'RAS FZCO', 'RAS FZ-LLC', 'RAS DMCC'];
   const STAGES = [
     ['a script tag injected into the page', 'no-script', P((s) => rep(s, '</body>', '<script src="https://static.cloudflareinsights.com/beacon.min.js"></script></body>'))],
     ['an onclick handler', 'no-script', D((s) => rep(s, '<a class="cta"', '<a onclick="x()" class="cta"'))],
@@ -483,6 +594,19 @@ async function selfTestStatic(t) {
     ['the tax line only in a <template>', 'prices', P((s) => rep(s, '<p>' + TAX_LINE + '</p>', '<template><p>' + TAX_LINE + '</p></template>'))],
     ['the tax line only in the title', 'prices', P((s) => rep(rep(s, '<p>' + TAX_LINE + '</p>\n', ''), '<title>Cubby Pro</title>', '<title>' + TAX_LINE + '</title>'))],
     ['the tax line only in an attribute value', 'prices', P((s) => rep(s, '<p>' + TAX_LINE + '</p>', '<p title="' + TAX_LINE + '"></p>'))],
+    /* Words that must not be said, said where a plain-text match would miss them: an attribute, meta, an entity. */
+    ['a paragraph\'s title naming a tax', 'prices', P((s) => rep(s, '<p class="lede">', '<p class="lede" title="No VAT or sales tax is ever added.">'))],
+    ['the nav\'s aria-label naming a tax', 'prices', P((s) => rep(s, '<nav aria-label="Policies">', '<nav aria-label="Prices include VAT everywhere">'))],
+    ['a meta description naming a tax', 'prices', P((s) => rep(s, '<meta name="viewport"', '<meta name="description" content="Cubby Pro prices include VAT, and no sales tax is ever added.">\n<meta name="viewport"'))],
+    ['a single-quoted title naming a tax on the done page', 'prices', D((s) => rep(s, '<h1>', "<h1 title='VAT included'>"))],
+    ['a value attribute naming a tax', 'prices', P((s) => rep(s, '<h2>Questions</h2>', '<p><data value="VAT included">Pro</data></p>\n<h2>Questions</h2>'))],
+    ['a placeholder naming a tax', 'prices', D((s) => rep(s, '</main>', '<p><input placeholder="Your VAT number"></p></main>'))],
+    ['half the tax line in a title attribute', 'prices', P((s) => rep(s, '<p class="lede">', '<p class="lede" title="' + TAX_HALVES[0] + '">'))],
+    ['a zero-width space inside VAT', 'prices', P((s) => rep(s, '<h2>Questions</h2>', '<p>Prices include VA\u200bT everywhere.</p>\n<h2>Questions</h2>'))],
+    ['a zero-width space inside VAT, as an entity', 'prices', P((s) => rep(s, '<h2>Questions</h2>', '<p>Prices include VA&#8203;T everywhere.</p>\n<h2>Questions</h2>'))],
+    ['a word joiner inside VAT, as a hex entity', 'prices', P((s) => rep(s, '<h2>Questions</h2>', '<p>Prices include VA&#x2060;T everywhere.</p>\n<h2>Questions</h2>'))],
+    ['a byte order mark inside tax', 'prices', P((s) => rep(s, '<h2>Questions</h2>', '<p>No sales ta\ufeffx is ever added.</p>\n<h2>Questions</h2>'))],
+    ['a soft hyphen inside tax, as an entity', 'prices', P((s) => rep(s, '<h2>Questions</h2>', '<p>No sales ta&shy;x is ever added.</p>\n<h2>Questions</h2>'))],
     ['the price sentence hidden', 'prices', P((s) => rep(s, '<p>$9 a month', '<p hidden>$9 a month'))],
     ['the trial sentence hidden', 'trial', P((s) => rep(s, '<p>If you\'re new to Pro', '<p hidden>If you\'re new to Pro'))],
     ['the support address hidden on the done page', 'links', D((s) => rep(s, '<p>Questions? Email', '<p hidden>Questions? Email'))],
@@ -492,6 +616,8 @@ async function selfTestStatic(t) {
     ['claims_truth_check.py with its tax rule and TAX_LINE renamed', 'prices', (x) => Object.assign({}, x, { claimsPy: RULE6_PY.replace('\nTAX_LINE =', '\nFOUNDER_TAX_LINE =') })],
     ['claims_truth_check.py with its tax rule and PRICING_LINE renamed', 'prices', (x) => Object.assign({}, x, { claimsPy: RULE6_PY.replace('\nPRICING_LINE =', '\nPRICE_LINE =') })],
     ['claims_truth_check.py with NOT_TAX_LINES and neither line', 'prices', (x) => Object.assign({}, x, { claimsPy: 'NOT_TAX_LINES = {}\n' })],
+    ['claims_truth_check.py with rule 6 renamed (TAX_WORDS, TAX_EXCEPTIONS, FOUNDER_TAX_LINE)', 'prices', (x) => Object.assign({}, x, { claimsPy:
+      RULE6_PY.replace('TAX = re.', 'TAX_WORDS = re.').replace('NOT_TAX_LINES =', 'TAX_EXCEPTIONS =').replace('\nTAX_LINE =', '\nFOUNDER_TAX_LINE =') })],
     ['the app\'s paywall selling another price', 'prices', (x) => Object.assign({}, x, { appHtml: x.appHtml.split('$9 a month').join('$12 a month') })],
     ['the pricing page quoting another price', 'prices', (x) => Object.assign({}, x, { pricingHtml: x.pricingHtml.replace(/\$90\b/g, '$99') })],
     ['claims_truth_check.py\'s CATALOG on another annual price', 'prices', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {'USD': (9, 99)}\n" })],
@@ -499,7 +625,47 @@ async function selfTestStatic(t) {
     ['the same in double quotes', 'prices', (x) => Object.assign({}, x, { claimsPy: 'CATALOG = {"USD": (9, 99)}\n' })],
     ['a CATALOG with no USD entry this can read', 'prices', (x) => Object.assign({}, x, { claimsPy: 'CATALOG = load_catalog()\n' })],
     ['the pricing page selling $9.99 and $90.99', 'prices', (x) => Object.assign({}, x, { pricingHtml: x.pricingHtml.replace(/\$9(?!\d)/g, () => '$9.99').replace(/\$90(?!\d)/g, () => '$90.99') })],
+    /* Labels: each extra not built yet, its own "Coming soon", shown, in an item of its own. */
+    ['the three extras in one item, no label', 'soon', P((s) => rep(s, ITEMS, '<li>Adaptive routines, always-on reminders and insights.</li>'))],
+    ['one label after the three in one item', 'soon', P((s) => rep(s, ITEMS, '<li>Adaptive routines, always-on reminders and insights' + LABEL + '</li>'))],
+    ['one item\'s label gone', 'soon', P((s) => rep(s, '<li>Insights' + LABEL, '<li>Insights'))],
+    ['a label with the hidden attribute', 'soon', P((s) => rep(s, '<li>Always-on reminders <span class="soon">', '<li>Always-on reminders <span class="soon" hidden>'))],
+    ['a label inside aria-hidden="true"', 'soon', P((s) => rep(s, '<li>Adaptive routines <span class="soon">', '<li>Adaptive routines <span class="soon" aria-hidden="true">'))],
+    ['a label before its name', 'soon', P((s) => rep(s, '<li>Insights' + LABEL + '</li>', '<li><span class="soon">Coming soon</span> Insights</li>'))],
+    ['a label only in a title attribute', 'soon', P((s) => rep(s, '<li>Insights' + LABEL + '</li>', '<li title="Coming soon">Insights</li>'))],
+    ['a label shouted in capitals', 'soon', P((s) => rep(s, '<li>Insights <span class="soon">Coming soon', '<li>Insights <span class="soon">COMING SOON'))],
+    ['an extra named in the lede with no label', 'soon', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few extras, insights among them.'))],
+    ['an extra named in a meta description with no label', 'soon', P((s) => rep(s, '<meta name="viewport"', '<meta name="description" content="Pro adds insights.">\n<meta name="viewport"'))],
+    ['the done page naming an extra with no label', 'soon', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you for choosing Cubby Pro. Insights are on the way.'))],
+    ['an extra dropped from the list', 'soon', P((s) => rep(s, '\n<li>Insights' + LABEL + '</li>', ''))],
+    ['a label after a built extra', 'soon', P((s) => rep(s, '<li>Then &amp; Now keepsakes</li>', '<li>Then &amp; Now keepsakes' + LABEL + '</li>'))],
+    ['Insights shipped (out of UNBUILT), its label still on', 'soon', (x) => Object.assign({}, x, { unbuilt: x.unbuilt.filter((n) => n !== 'Insights') })],
+    ['claims_truth_check.py with another UNBUILT', 'soon', (x) => Object.assign({}, x, { claimsPy: "UNBUILT = ('Adaptive routines', 'Insights')\n" })],
+    ['claims_truth_check.py with an UNBUILT this check cannot read', 'soon', (x) => Object.assign({}, x, { claimsPy: 'UNBUILT = tuple(load_unbuilt())\n' })],
+    ['claims_truth_check.py with its label rule and UNBUILT renamed', 'soon', (x) => Object.assign({}, x, { claimsPy: "SOON = re.compile(r'coming soon')\nNOT_BUILT = ('Adaptive routines', 'Always-on reminders', 'Insights')\n" })],
     ['the trial offered to everyone', 'trial', P((s) => rep(s, 'If you\'re new to Pro, you start with', 'You start with'))],
+    /* Who runs Cubby: RUN_BY shown on both pages, the operator named only as OPERATOR, no placeholder. */
+    ['RUN_BY gone from the product page', 'seller', P((s) => rep(s, '<p>' + RUN_BY + '</p>\n', ''))],
+    ['RUN_BY gone from the done page', 'seller', D((s) => rep(s, '<p>' + RUN_BY + '</p>\n', ''))],
+    /* Each variant beside RUN_BY, which stays shown, so only the variant can turn the rule red. */
+    ['"RAS Inc" without its full stop', 'seller', P((s) => rep(s, '</main>', '<p>Made by RAS Inc for families.</p></main>'))],
+    ['"RAS, Inc."', 'seller', P((s) => rep(s, '</main>', '<p>Made by RAS, Inc. for families.</p></main>'))],
+    ['"Ras Inc." on the done page', 'seller', D((s) => rep(s, '</main>', '<p>Ras Inc. reads every email.</p></main>'))],
+    ['"RAS Incorporated"', 'seller', P((s) => rep(s, '</main>', '<p>Made by RAS Incorporated.</p></main>'))],
+    ['"RAS INC."', 'seller', P((s) => rep(s, '</main>', '<p>Made by RAS INC. for families.</p></main>'))],
+    /* No space, and every other company ending NAMES_OPERATOR knows, one stage each (copy skeptic, 18 Dec 2026). */
+    ...OPERATOR_VARIANTS.map((v) => ['"' + v + '"', 'seller', P((s) => rep(s, '</main>', '<p>Made by ' + v + ' for families.</p></main>'))]),
+    ['"RASInc." on the done page', 'seller', D((s) => rep(s, '</main>', '<p>RASInc. reads every email.</p></main>'))],
+    ['RUN_BY reworded', 'seller', P((s) => rep(s, RUN_BY + '<', 'Cubby is a RAS Inc. app.<'))],
+    ['RUN_BY with the hidden attribute', 'seller', P((s) => rep(s, '<p>' + RUN_BY, '<p hidden>' + RUN_BY))],
+    ['RUN_BY inside aria-hidden="true" on the done page', 'seller', D((s) => rep(s, '<p>' + RUN_BY, '<p aria-hidden="true">' + RUN_BY))],
+    ['RUN_BY only in a title attribute', 'seller', P((s) => rep(s, '<p>' + RUN_BY + '</p>', '<p title="' + RUN_BY + '"></p>'))],
+    ['a variant in a meta description, RUN_BY still shown', 'seller', P((s) => rep(s, '<meta name="viewport"', '<meta name="description" content="Cubby Pro, by RAS Inc">\n<meta name="viewport"'))],
+    ['the "[Legal entity" placeholder beside RUN_BY', 'seller', P((s) => rep(s, '</main>', '<p>Sold by [Legal entity to be confirmed].</p></main>'))],
+    ['the placeholder in an HTML comment on the done page', 'seller', D((s) => rep(s, '</main>', '<!-- [Legal entity] --></main>'))],
+    ['claims_truth_check.py with another RUN_BY', 'seller', (x) => Object.assign({}, x, { claimsPy: "RUN_BY = 'Cubby is run by RAS, Inc.'\n" })],
+    ['claims_truth_check.py with a RUN_BY this check cannot read', 'seller', (x) => Object.assign({}, x, { claimsPy: "RUN_BY = 'Cubby is run by ' + OPERATOR\n" })],
+    ['claims_truth_check.py with its operator rule and RUN_BY renamed', 'seller', (x) => Object.assign({}, x, { claimsPy: "OPERATOR = 'RAS Inc.'\nRUN_BY_LINE = 'Cubby is run by RAS Inc.'\n" })],
     ['an em-dash', 'voice', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few extras — nice ones.'))],
     ['an en-dash as a dash', 'voice', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you – truly.'))],
     ['a hyphen as a dash', 'voice', D((s) => rep(s, 'Thank you for choosing Cubby Pro.', 'Thank you - truly.'))],
@@ -558,7 +724,18 @@ async function selfTestStatic(t) {
     ['claims_truth_check.py with its tax rule and the same two lines', (x) => Object.assign({}, x, { claimsPy: RULE6_PY })],
     ['claims_truth_check.py with no tax rule and neither line (a tree before PR6a)', (x) => Object.assign({}, x, { claimsPy: "TAXI = 1\nALWAYS = {'item-by-item sharing': 'x'}\n" })],
     ['a hidden note and an aria-hidden mark beside the shown lines', P((s) => rep(s, '<h2>Questions</h2>', '<p hidden>Nothing here.</p><span aria-hidden="true">*</span>\n<h2>Questions</h2>'))],
+    ['a soft hyphen inside a word of the tax line (it shows nothing)', P((s) => rep(s, 'tax is included in your price.', 'ta&shy;x is included in your price.'))],
     ['the same over several lines, with a country price after it', (x) => Object.assign({}, x, { claimsPy: "CATALOG = {\n    'USD': (9, 90),\n    'GBP': (7, 70),\n}\n" })],
+    ['claims_truth_check.py with the same UNBUILT', (x) => Object.assign({}, x, { claimsPy: "UNBUILT = ('Adaptive routines', 'Always-on reminders', 'Insights')\nSOON = 1\n" })],
+    ['the same as a list over several lines, in double quotes', (x) => Object.assign({}, x, { claimsPy: 'UNBUILT = [\n    "Adaptive routines",\n    "Always-on reminders",\n    "Insights",\n]\n' })],
+    ['a running-text "(coming soon)" right after its name', P((s) => rep(s, 'Pro adds a few extras.', 'Pro adds a few extras, insights (coming soon) among them.'))],
+    /* claims_truth_check.py ships it too: on a tree with PR6a's UNBUILT, the lists must still agree. */
+    ['Insights shipped and its label taken off', (x) => Object.assign({}, x, { unbuilt: x.unbuilt.filter((n) => n !== 'Insights'), product: rep(x.product, '<li>Insights' + LABEL, '<li>Insights'),
+      claimsPy: "UNBUILT = ('Adaptive routines', 'Always-on reminders')\n" })],
+    ['claims_truth_check.py with the same OPERATOR and RUN_BY', (x) => Object.assign({}, x, { claimsPy: "OPERATOR = 'RAS Inc.'\nRUN_BY = 'Cubby is run by RAS Inc.'\n" })],
+    ['the operator\'s possessive, RAS Inc.\'s', D((s) => rep(s, '</main>', '<p>RAS Inc.\'s team reads every email.</p></main>'))],
+    ['words that only look like a name with an ending (extras co-sleeping, bras company, Ras Al Khaimah, rascal)', D((s) => rep(s, '</main>',
+      '<p>Extras, co-sleeping tips. Nursing bras, company included. Ras Al Khaimah families. A rascal.</p></main>'))],
   ];
   for (const [label, f] of greens) { const got = staticFindings(f(t)); ok('companion: ' + label + ' is not flagged', got.length === 0, got); }
 }
@@ -702,18 +879,77 @@ async function measurePage(page) {
     for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) { const c = parse(getComputedStyle(n).backgroundColor); if (c && (c[3] === undefined || c[3] >= 1)) { bg = c; break; } }
     return { fg: parse(cs.outlineColor).slice(0, 3), bg: bg.slice(0, 3), txt: (el.textContent || '').trim().slice(0, 30) };
   });
+  out.shown = await page.evaluate(shownInPage, [TAX_LINE, RUN_BY], UNBUILT.map((n) => [n, namedRe([n]).source]));
   return out;
+}
+/* Run in the page, after the measures: what the static rules cannot see, because CSS can hide it. Every <details> is
+   opened first (a closed one counts as shown: one tap opens it).
+   For each line (TAX_LINE, RUN_BY): count, how often the page's innerText holds it (innerText leaves out what
+   display:none and visibility:hidden hide); seen, the smallest element holding it has a box and is not transparent
+   (checkVisibility), and its words are painted where a reader can see them (painted).
+   For each extra not built yet: every list item naming it shows "Coming soon" right after the name, sentence case, in
+   its innerText (which applies text-transform, so capitals read as capitals) and in what is painted.
+   painted(el): the words under el a reader can see. Each text node counts only where Chrome shows its element
+   (checkVisibility) at 10px or more, with no clip or clip-path from it up to the root, and its boxes have real size,
+   sit inside the document and are not cut away by a box that hides its overflow. The visually-hidden (sr-only)
+   pattern, an off-screen position, transform:scale(0) and a tiny or transparent span inside the line each fail one of
+   these. tools/marketing_contrast_check.js reads the site's price pages the same way. */
+function shownInPage(lines, unbuilt) {
+  const norm = (s) => String(s || '').replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+  for (const d of document.querySelectorAll('details')) d.open = true;
+  const root = document.documentElement, W = Math.max(root.scrollWidth, root.clientWidth), H = Math.max(root.scrollHeight, root.clientHeight);
+  const painted = (el) => {
+    let out = '';
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t; (t = w.nextNode());) {
+      const p = t.parentElement;
+      if (!p || p.closest('script,style,template,noscript')) continue;
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      const rects = [...r.getClientRects()];
+      let ok = rects.length > 0 && p.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && parseFloat(getComputedStyle(p).fontSize) >= 10;
+      for (const b of ok ? rects : []) if (b.width < 1 || b.height < 1 || b.right + scrollX <= 0 || b.bottom + scrollY <= 0 || b.left + scrollX >= W || b.top + scrollY >= H) ok = false;
+      for (let n = p; ok && n && n !== root; n = n.parentElement) {
+        const cs = getComputedStyle(n);
+        if (cs.clipPath !== 'none' || (cs.clip && cs.clip !== 'auto')) ok = false;
+        else if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+          const box = n.getBoundingClientRect();
+          for (const b of rects) if (Math.min(b.right, box.right) - Math.max(b.left, box.left) < b.width / 2 || Math.min(b.bottom, box.bottom) - Math.max(b.top, box.top) < b.height / 2) ok = false;
+        }
+      }
+      out += ok ? t.data : ' ';
+    }
+    return norm(out);
+  };
+  const seen = (el, line) => {
+    if (getComputedStyle(el).display !== 'contents' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    if (!norm(el.innerText).includes(line)) return false;
+    const kids = [...el.children].filter((k) => norm(k.innerText).includes(line));
+    return kids.length ? kids.some((k) => seen(k, line)) : painted(el).includes(line);
+  };
+  const soon = [];
+  for (const [name, src] of unbuilt) {
+    const re = new RegExp(src, 'i');
+    const items = [...document.querySelectorAll('li')].filter((li) => re.test(norm(li.textContent)));
+    if (!items.length) soon.push('no list item names "' + name + '"');
+    for (const li of items) for (const [how, text] of [['shows', norm(li.innerText)], ['paints', painted(li)]]) {
+      const m = re.exec(text);
+      if (!m || !/^\W{0,4}[Cc]oming soon\b/.test(text.slice(m.index + m[0].length))) soon.push('Chrome ' + how + ' "' + text.slice(0, 60) + '", not "' + name + '" with its own "Coming soon"');
+    }
+  }
+  return { lines: lines.map((line) => ({ count: norm(document.body.innerText).split(line).length - 1, seen: seen(document.body, line) })), soon };
 }
 const VIEWS = [{ name: '320px', view: { width: 320, height: 740, deviceScaleFactor: 1, isMobile: true, hasTouch: true } },
   { name: '1280px', view: { width: 1280, height: 900, deviceScaleFactor: 1 } }];
 const MIN_TEXT = { '/': 12, '/done': 4 };
-/* Every browser rule over one served base: [[rule, message]], plus what was seen. */
-async function browserFindings(base) {
+/* Every browser rule over one served base: [[rule, message]], plus what was seen. scope narrows the pages, views and
+   schemes visited (a self-test stage that judges one rule needs one visit). */
+async function browserFindings(base, scope = {}) {
   const out = [];
   out.lowest = {};
   const own = originOf(base);
   const bodies = {};
-  for (const p of ['/', '/done']) for (const v of VIEWS) for (const scheme of ['light', 'dark']) {
+  for (const p of scope.pages || ['/', '/done']) for (const v of scope.views || VIEWS) for (const scheme of scope.schemes || ['light', 'dark']) {
     const where = p + ' at ' + v.name + ', ' + scheme;
     const s = await visit(base, p, (o) => o === own, { view: v.view, scheme, measure: measurePage, where: p + ' ' + v.name + ' ' + scheme });
     if (s.status !== 200) { out.push(['load', where + ' answered ' + s.status]); continue; }
@@ -729,6 +965,10 @@ async function browserFindings(base) {
     if (!m.ring || m.ring.none) out.push(['focus', where + ': Tab shows no focus ring' + (m.ring ? ' on "' + m.ring.txt + '"' : '')]);
     else if (ratio(m.ring.fg, m.ring.bg) < 3) out.push(['focus', where + ': the focus ring is ' + ratio(m.ring.fg, m.ring.bg) + ':1 on "' + m.ring.txt + '"']);
     if (m.overflow > 1) out.push(['overflow', where + ' scrolls sideways by ' + m.overflow + 'px']);
+    const [tax, runBy] = m.shown.lines, hid = ', and where it sits is transparent, has no box or is not painted where a reader can see it';
+    if (p === '/' && (tax.count !== 1 || !tax.seen)) out.push(['shown', where + ': Chrome shows TAX_LINE ' + tax.count + ' times, not once' + (tax.seen ? '' : hid)]);
+    if (!runBy.count || !runBy.seen) out.push(['shown', where + ': Chrome shows RUN_BY ("' + RUN_BY + '") ' + runBy.count + ' times' + (runBy.seen ? '' : hid)]);
+    if (p === '/' && m.shown.soon.length) out.push(['soon', where + ': ' + m.shown.soon.slice(0, 3).join('; ')]);
     bodies[p + ' ' + v.name + ' ' + scheme] = m.bodyBg.join(',');
   }
   for (const p of ['/', '/done']) for (const v of VIEWS) {
@@ -747,7 +987,7 @@ async function runBrowser() {
   const srv = await serve((req) => router.fetch(req, env));
   try {
     const found = await browserFindings(srv.base);
-    for (const rule of ['load', 'violation', 'foreign', 'contrast', 'measured', 'focus', 'overflow', 'dark']) {
+    for (const rule of ['load', 'violation', 'foreign', 'contrast', 'measured', 'focus', 'overflow', 'dark', 'shown', 'soon']) {
       const mine = found.filter((f) => f[0] === rule);
       ok(rule + (mine.length ? '' : ': ' + BROWSER_SAYS[rule]), mine.length === 0, mine.map((f) => f[1]).join('; '));
     }
@@ -782,6 +1022,8 @@ const BROWSER_SAYS = {
   focus: 'Tab shows a focus ring of 3:1 or more',
   overflow: 'no sideways scroll at 320px or 1280px',
   dark: 'dark mode was applied, so it was measured',
+  shown: 'Chrome shows TAX_LINE on the product page once and RUN_BY on both pages, each with a box, not transparent and painted where a reader can see it, at both widths, light and dark',
+  soon: 'Chrome shows and paints each extra not built yet with its own "Coming soon" right after it, in sentence case, at both widths, light and dark',
 };
 
 /* Each browser rule staged red against a local server. */
@@ -791,7 +1033,23 @@ async function selfTestBrowser() {
   const env = committedVars(readToml());
   const outside = await serve(OUTSIDE);
   const tree = await loadPay(src);
-  const variant = async (file, from, to) => { if (!src[file].includes(from)) throw new Error('stage does not apply: ' + from); return (await loadPay(Object.assign({}, src, { [file]: src[file].split(from).join(to) }))).router; };
+  /* A router built from the tree's modules with file changed: each [from, to] pair must apply. */
+  const variant = async (file, ...pairs) => {
+    let out = src[file];
+    for (let i = 0; i < pairs.length; i += 2) { if (!out.includes(pairs[i])) throw new Error('stage does not apply: ' + pairs[i]); out = out.split(pairs[i]).join(pairs[i + 1]); }
+    return (await loadPay(Object.assign({}, src, { [file]: out }))).router;
+  };
+  /* TAX_LINE's paragraph in pay-page.js, and a class for it added to PAGE_CSS (the router hashes PAGE_CSS, so the
+     strict policy lets the class apply). */
+  const taxP = "'<p>" + TAX_LINE.slice(0, 20), css = "  '.lede{color:var(--soft)}',";
+  const fine = (rule) => [css, css + "\n  '.fine{" + rule + "}',"];
+  const hideBy = (rule) => variant('pay-page.js', ...fine(rule), taxP, taxP.replace('<p>', '<p class="fine">'));
+  /* A rule for the labels, after PAGE_CSS's own .soon rule so it wins. */
+  const lastCss = "  'footer a{color:var(--soft)}',", soonBy = (rule) => variant('pay-page.js', lastCss, lastCss + "\n  '.soon{" + rule + "}',");
+  /* The visually-hidden pattern a site keeps for screen readers: in the page, out of sight. */
+  const SR_ONLY = 'position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0';
+  const US = 'any sales tax where you live is added.', usIn = (rule) => variant('pay-page.js', ...fine(rule), US, '<span class="fine">' + US + '</span>');
+  const ONE = { pages: ['/'], views: [VIEWS[1]], schemes: ['light'] };
   const STAGES = [
     ['a script injected after the Worker (the strict policy refuses it)', 'violation',
       wrapAnswers(tree.router, env, (req, res) => rewriteHtml(res, (h) => h.replace('</body>', '<script src="' + outside.base + '/beacon.js"></script></body>')))],
@@ -803,14 +1061,47 @@ async function selfTestBrowser() {
     ['no dark styles', 'dark', await variant('pay-page.js', "'@media (prefers-color-scheme:dark){", "'@media (min-width:99999px){")],
     ['/done answering 500', 'load', wrapAnswers(tree.router, env, (req, res) => (new URL(req.url).pathname === '/done' ? new Response('no', { status: 500 }) : res))],
     ['the words hidden, so nothing is measured', 'measured', await variant('pay-page.js', "'main{max-width:560px;", "'main{visibility:hidden;max-width:560px;")],
+    /* TAX_LINE in the markup, hidden by CSS: only Chrome sees it. One visit each. */
+    ['the tax line given a class PAGE_CSS hides (.fine{display:none})', 'shown', await hideBy('display:none'), ONE],
+    ['the tax line given a class PAGE_CSS makes transparent (.fine{opacity:0})', 'shown', await hideBy('opacity:0'), ONE],
+    ['the tax line with style="display:none", the policy dropped so the style applies', 'shown',
+      wrapAnswers(tree.router, env, (req, res) => rewriteHtml(withHeaders(res, (h) => h.delete('content-security-policy')), (h) => h.replace('<p>' + TAX_LINE, '<p style="display:none">' + TAX_LINE))), ONE],
+    ['two words of the tax line in a span PAGE_CSS hides', 'shown',
+      await variant('pay-page.js', ...fine('display:none'), taxP, taxP.replace('the EU, ', '<span class="fine">the EU, </span>')), ONE],
+    /* "Once": the tax line shown twice, both where a reader sees them. */
+    ['the tax line shown twice', 'shown', await variant('pay-page.js', taxP, "'<p>" + TAX_LINE + '</p>' + taxP.slice(1)), ONE],
+    /* Painted where a reader can see it: each way of keeping text in the page but out of sight. */
+    ['the tax line given the visually-hidden (sr-only) class', 'shown', await hideBy(SR_ONLY), ONE],
+    ['the tax line moved off-screen (position:absolute;left:-9999px)', 'shown', await hideBy('position:absolute;left:-9999px'), ONE],
+    ['the tax line cut away by clip-path:inset(50%)', 'shown', await hideBy('clip-path:inset(50%)'), ONE],
+    ['the tax line on one line in a 1px box that hides its overflow, no clip', 'shown', await hideBy('display:block;width:1px;height:1px;overflow:hidden;white-space:nowrap'), ONE],
+    ['the tax line at transform:scale(0)', 'shown', await hideBy('display:inline-block;transform:scale(0)'), ONE],
+    ['the US sentence of the tax line in a span at font-size:6px', 'shown', await usIn('font-size:6px'), ONE],
+    ['the US sentence of the tax line in a span at opacity:0', 'shown', await usIn('opacity:0'), ONE],
+    ['RUN_BY given the visually-hidden (sr-only) class', 'shown',
+      await variant('pay-page.js', ...fine(SR_ONLY), '<p>' + RUN_BY + '</p>', '<p class="fine">' + RUN_BY + '</p>'), ONE],
+    /* Each "Coming soon" as Chrome shows it: hidden, transparent, or shouted by CSS. */
+    ['the labels hidden by PAGE_CSS (.soon{display:none})', 'soon', await soonBy('display:none'), ONE],
+    ['the labels made transparent by PAGE_CSS (.soon{opacity:0})', 'soon', await soonBy('opacity:0'), ONE],
+    ['the labels put in capitals by PAGE_CSS (.soon{text-transform:uppercase})', 'soon', await soonBy('text-transform:uppercase'), ONE],
   ];
-  for (const [label, rule, h] of STAGES) {
+  const judgeStage = async (label, h, scope) => {
     at('stage', 'self-test "' + label + '"');
     const srv = await serve(typeof h === 'function' && h.length === 1 ? h : (req) => h.fetch(req, env));
-    let got = [];
-    try { got = await browserFindings(srv.base); } catch (e) { got = [['threw', e.message]]; } finally { await srv.close(); }
+    try { return await browserFindings(srv.base, scope); } catch (e) { return [['threw', e.message]]; } finally { await srv.close(); }
+  };
+  for (const [label, rule, h, scope] of STAGES) {
+    const got = await judgeStage(label, h, scope);
     ok('staged ' + label + ': ' + rule + ' goes RED', got.some((g) => g[0] === rule), got.slice(0, 4));
   }
+  /* ...and a closed <details> is shown: one tap opens it. */
+  const closed = await judgeStage('the tax line inside a closed <details>', await variant('pay-page.js', taxP, "'<details><summary>More</summary>" + taxP.slice(1),
+    "before you pay.</p>',", "before you pay.</p></details>',"), ONE);
+  ok('companion: the tax line inside a closed <details> is shown (one tap opens it)', !closed.some((g) => g[0] === 'shown' || g[0] === 'threw'), closed.slice(0, 4));
+  /* ...and a copy PAGE_CSS hides beside the shown line is not a second showing: Chrome counts what it shows. */
+  const twin = await judgeStage('a hidden copy of the tax line beside the shown one', await variant('pay-page.js', ...fine('display:none'),
+    taxP, "'<p class=\"fine\">" + TAX_LINE + '</p>' + taxP.slice(1)), ONE);
+  ok('companion: a copy of the tax line PAGE_CSS hides, beside the shown one, is not counted', !twin.some((g) => g[0] === 'shown' || g[0] === 'threw'), twin.slice(0, 4));
   /* The footer's pages, asked of a stand-in site with no refund page. */
   at('stage', 'self-test: a site with no /refund/');
   const site = await serve((req) => new Response('page', { status: new URL(req.url).pathname === '/refund/' ? 404 : 200 }));

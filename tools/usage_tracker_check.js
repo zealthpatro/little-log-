@@ -126,6 +126,7 @@ const vm = require('vm');
 const { spawn } = require('child_process');
 const puppeteer = require(path.join(__dirname, 'node_modules', 'puppeteer-core'));
 const dl = require('./gate_downloads');
+const { closeServer } = require('./close_server');   // every server here closes through the one helper
 
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -1711,8 +1712,8 @@ const familyNameShown = (page) => page.evaluate(() => {
   try { const m = document.getElementById('llModalOv'); if (m) m.remove(); } catch (e) {}
   return t;
 });
-/* What this phone keeps of a family locally (little-log-v1): what her next Cubby is made from when she signs in with
-   no family of her own (store-firebase.js buildMigrationPayload). The seed's baby is Robin. */
+/* What this phone keeps of a family locally (little-log-v1). This build never writes it and gives a new family none
+   of it (store-firebase.js newFamilyPayload, T101); an older build made her next Cubby from it. The seed's baby is Robin. */
 const localFamily = (page) => page.evaluate(() => {
   try { const s = JSON.parse(localStorage.getItem('little-log-v1') || 'null'); return s ? { babies: (s.babies || []).map((x) => x && x.name), events: (s.events || []).length } : null; }
   catch (e) { return { unreadable: String(e) }; }
@@ -1797,8 +1798,10 @@ SECTIONS.S23 = async (b, base, R) => {
         !toasts.some((t) => /allowed to save/.test(t)) && !!afterId && !evOld.includes(afterId) && evOld.length === familyIds.length,
         { toasts, afterId, evOld, err: await o.page.evaluate(() => window.__utLogErr || '') });
       const local = await localFamily(o.page);
-      R.ok('S23.forgotten', 'and what this phone then saves locally, which her next Cubby is made from, holds nothing of the family she left (no baby Robin)',
-        !!local && Array.isArray(local.babies) && !local.babies.includes('Robin'), local);
+      /* T101: this build never writes the record, so it is absent here; a build that wrote memory into it would put
+         Robin there (next-account-cache-emu section A and its mutant M1 go red on that). */
+      R.ok('S23.forgotten', 'and the phone\'s local record holds nothing of the family she left (no baby Robin)',
+        local === null || (!!local && Array.isArray(local.babies) && !local.babies.includes('Robin')), local);
       // She signs in again, as the sign-in screen says (a fresh sign-in).
       const hid2 = await signInAgain(o.page, uid, hid);
       const fam2 = await familyOf(hid2), user2 = plain({ mapValue: { fields: ((await emuRead('users/' + uid)) || {}).fields || {} } });
@@ -2006,17 +2009,17 @@ const ALL_MUTANTS = [
   { id: 'deleting-cleared-late', file: 'app/store-firebase.js', want: ['S21.late-silent'], sections: ['S21'],
     edits: [['if (!loginLeft || !auth.currentUser) window.__cubbyDeleting = false;', 'window.__cubbyDeleting = false;']] },
   { id: 'deleting-kept-signed-out', file: 'app/store-firebase.js', want: ['S21.again-flows'], sections: ['S21'],
-    edits: [["    if (!deletingAccount) window.__cubbyDeleting = false;\n    householdSeen('');\n", "    householdSeen('');\n"]] },
+    edits: [["    if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too\n    householdSeen('');\n", "    householdSeen('');\n"]] },
   /* S21 part c: the boot failsafe of a family she has signed out of does nothing. */
   { id: 'stale-failsafe-boots', file: 'app/store-firebase.js', want: ['S21.quick-out-door', 'S21.quick-out-back'], sections: ['S21'],
     edits: [['      if (booted || !gotApp || (!gotEvents && !force) || hhRef !== attached) return;', '      if (booted || !gotApp || (!gotEvents && !force)) return;']] },
   /* NEW-2: teardown forgets whose family record was seen (startSync's own reset alone would leave a window). */
   { id: 'seen-kept-signed-out', file: 'app/store-firebase.js', want: ['S21.signed-out-unseen'], sections: ['S21'],
-    edits: [["    if (!deletingAccount) window.__cubbyDeleting = false;\n    householdSeen('');\n", '    if (!deletingAccount) window.__cubbyDeleting = false;\n']] },
+    edits: [["    if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too\n    householdSeen('');\n", "    if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too\n"]] },
   /* P5V-2: the guard on that line. A deletion that finishes signs her out, so teardown runs then too, and the flag
      must stay up until the page reloads; cleared on every sign-out, her account would be tracked again. */
   { id: 'deleting-cleared-on-finish', file: 'app/store-firebase.js', want: ['S23.silent-after'], sections: ['S23'],
-    edits: [['    if (!deletingAccount) window.__cubbyDeleting = false;\n', '    window.__cubbyDeleting = false;\n']] },
+    edits: [["    if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too\n", '    window.__cubbyDeleting = false;\n']] },
   /* DELETE-TRUTH: the recent sign-in asked for only at the end (as before), how far it got not said, a stop
      part-way said as "nothing" (F2), and the old message that read every cancel as "Nothing was deleted". */
   { id: 'reauth-at-the-end', file: 'app/store-firebase.js', want: ['S22.door-kept', 'S22.code-kept'], sections: ['S22'],
@@ -2043,7 +2046,9 @@ const ALL_MUTANTS = [
      sheet at the door replaced by a web popup. */
   { id: 'kept-signed-in', file: 'app/store-firebase.js', want: ['S22.late-says', 'S23.signed-out', 'S23.log-after-stop', 'S23b.fast-signin-stays'], sections: ['S22', 'S23', 'S23b'],
     edits: [['      if (loginLeft) await signOutAfterStop();\n', '']] },
-  { id: 'family-kept-in-memory', file: 'app/store-firebase.js', want: ['S23.forgotten', 'S23.new-family'], sections: ['S23'],
+  /* T101: a new family now takes units only (newFamilyPayload), so a family kept in memory no longer reaches her next
+     Cubby; it shows as memory that was never forgotten. */
+  { id: 'family-kept-in-memory', file: 'app/store-firebase.js', want: ['S23.settings-forgotten', 'S23.events-forgotten'], sections: ['S23'],
     edits: [['    applyAppBlob({ settings: units }); state.events = []; state.activeBabyId = null;\n', '']] }, // dropFamilyFromMemory: every sign-out's forgetting
   /* SAR-3 and SAR-4, each line of that forgetting on its own: the family's settings kept whole (its name and Pro taste
      counts became her new Cubby's own: the line as it was), and its entries kept in memory. */
@@ -2099,7 +2104,7 @@ const ALL_MUTANTS = [
    family this machine lacks holds nothing. */
 const PORT_HOSTS = [undefined, '0.0.0.0', '127.0.0.1', '::1'];
 function portFreeOn(p, host) {
-  return new Promise((res) => { const s = net.createServer(); s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')); s.listen(host === undefined ? { port: p } : { port: p, host }, () => s.close(() => res(true))); });
+  return new Promise((res) => { const s = net.createServer(); s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')); s.listen(host === undefined ? { port: p } : { port: p, host }, () => closeServer(s).then(() => res(true))); });
 }
 async function portFree(p) { for (const h of PORT_HOSTS) if (!(await portFreeOn(p, h))) return false; return true; }
 /* Inside EMU_PORT_RANGE when one is set (gates.js takes the tree port from the TOP of it, so this searches
@@ -2108,7 +2113,7 @@ async function pickPort() {
   const band = /^(\d+)-(\d+)$/.exec(process.env.EMU_PORT_RANGE || '');
   if (band) { for (let p = Number(band[1]); p <= Number(band[2]); p++) if (await portFree(p)) return p; throw new Error('no free port in EMU_PORT_RANGE ' + band[0]); }
   for (let i = 0; i < 50; i++) {
-    const p = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const q = s.address().port; s.close(() => res(q)); }); });
+    const p = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const q = s.address().port; closeServer(s).then(() => res(q)); }); });
     if (await portFree(p)) return p;
   }
   throw new Error('no port the OS offered was free at every address (50 tries)');

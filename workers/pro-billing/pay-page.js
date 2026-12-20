@@ -35,6 +35,7 @@ export const PAGE_CSS = [
   'a{color:var(--accent);text-underline-offset:2px;overflow-wrap:anywhere}',
   'a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:6px}',
   '.lede{color:var(--soft)}',
+  '.soon{display:inline-block;margin-left:0;padding:0 8px;border:1px solid var(--line);border-radius:999px;color:var(--accent);font-size:14px;font-weight:700;line-height:1.5;white-space:nowrap}',
   '.cta{display:inline-block;margin:8px 0 4px;padding:12px 22px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-weight:700;text-decoration:none}',
   'footer{max-width:560px;margin:0 auto;padding:8px 16px 40px;color:var(--soft);font-size:15px}',
   'footer a{color:var(--soft)}',
@@ -48,7 +49,8 @@ const shell = (title, body) => '<!doctype html>\n<html lang="en">\n<head>\n<meta
   + '<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' + title + '</title>\n'
   + '<style>' + PAGE_CSS + '</style>\n</head>\n<body>\n' + body + '\n</body>\n</html>\n';
 
-const FOOTER = '<footer>\n<nav aria-label="Policies"><a href="' + LINK.terms + '">Terms</a> · <a href="' + LINK.privacy
+/* Who runs Cubby (the founder's legal entity; the CEO approved the line, 18 Dec 2026): word for word, on both pages. */
+const FOOTER = '<footer>\n<p>Cubby is run by RAS Inc.</p>\n<nav aria-label="Policies"><a href="' + LINK.terms + '">Terms</a> · <a href="' + LINK.privacy
   + '">Privacy</a> · <a href="' + LINK.refund + '">Refunds</a></nav>\n</footer>';
 
 /* DRAFT (founder sheet row 1). */
@@ -59,14 +61,17 @@ export const PRODUCT_HTML = shell('Cubby Pro', [
   '<p class="lede">Logging and sharing with your family stay free, always. Pro adds a few extras.</p>',
   '<h2>What Pro includes</h2>',
   '<ul>',
-  '<li>Hands-free voice logging: say what happened and Cubby writes it down.</li>',
-  '<li>Doctor visit reports: a clean PDF summary to bring to each appointment.</li>',
-  '<li>Shares without the "made with Cubby" mark.</li>',
-  '<li>Then &amp; Now keepsakes.</li>',
-  '<li>The full keepsake studio, with every template, font and palette.</li>',
-  '<li>Story and portrait formats, plus the whole sticker set.</li>',
-  '<li>Auto-enhance and background cutout, on your device.</li>',
-  '<li>Adaptive routines, always-on reminders and insights.</li>',
+  '<li>Hands-free voice logging: say what happened and Cubby writes it down</li>',
+  '<li>Doctor visit reports: a clean PDF summary to bring to each appointment</li>',
+  '<li>Shares without the "made with Cubby" mark</li>',
+  '<li>Then &amp; Now keepsakes</li>',
+  '<li>The full keepsake studio, with every template, font and palette</li>',
+  '<li>Story and portrait formats, plus the whole sticker set</li>',
+  '<li>Auto-enhance and background cutout, on your device</li>',
+  /* Each extra not built yet carries its own label, so each comes off alone the day it ships (founder, 17 Dec 2026). */
+  '<li>Adaptive routines <span class="soon">Coming soon</span></li>',
+  '<li>Always-on reminders <span class="soon">Coming soon</span></li>',
+  '<li>Insights <span class="soon">Coming soon</span></li>',
   '</ul>',
   '<h2>What it costs</h2>',
   '<p>$' + PRICES.monthly + ' a month, or $' + PRICES.annual + ' a year, in US dollars. At checkout you\'ll see your local currency if it\'s supported, or US dollars if not.</p>',

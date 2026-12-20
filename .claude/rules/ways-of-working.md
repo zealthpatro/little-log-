@@ -13,6 +13,7 @@ catalogue behind it. Each rule below cost real time in Aug-Sep 2026 and each has
   bumping CACHE: another session may have bumped it first.
 - Big files are read by range: find the spot (cfind or `grep -n`), then Read with offset and limit.
   `.claude/hooks/big-read.sh` blocks a whole Read or bare cat of a file over 400 lines.
+- CI and the Mac run one Node major (`.nvmrc`, node-parity); a gate green on another has not passed.
 
 ## A gate must be able to go red
 - Red-then-green: watch every new assertion fail on a real or mutated tree before trusting it.
@@ -57,7 +58,8 @@ catalogue behind it. Each rule below cost real time in Aug-Sep 2026 and each has
   fails any test file that nothing runs (12 were orphaned on 13 Nov 2026, two of them red).
 - Merge = deploy, and main takes merges only through a PR with green required checks (strict). So the PR's
   CI is the one gating run. pre-push refuses a main ref up front and runs no gates on a branch push: it
-  asks one question, product code with no test changed is refused unless a commit says `Test-exempt: <why>`
+  asks two questions. A secret in a new object of the range stops it (`tools/secret_shape_check.js`, also
+  pre-commit's). Product code with no test changed is refused unless a commit says `Test-exempt: <why>`
   (`tools/change_test_check.js`). A push to main runs only `live` and IndexNow in CI (`tools/ci_tier_check.js`).
   Mutation passes run nightly and on every CI job while item 14 is held; locally, only the ones a change
   touched (`tools/mut_select.js`). Chaos and both fuzzers run nightly (`tools/nightly.sh`); see `docs/TESTING.md`.
