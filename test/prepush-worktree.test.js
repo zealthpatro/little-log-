@@ -86,13 +86,28 @@ function snapshot(M, WT, BARE) {
 function diff(a, b) {
   return Object.keys(a).filter((k) => a[k] !== b[k]).map((k) => k + ':\n  before ' + JSON.stringify(a[k]).slice(0, 300) + '\n  after  ' + JSON.stringify(b[k]).slice(0, 300)).join('\n');
 }
+/* What a push that LANDS may change, and nothing else: origin gains refs/heads/feature-wt and the shared repo its
+   remote-tracking ref. '' when that holds (or nothing moved at all), else what else moved. A and, since the shim
+   runs only the gates graded here (so the push passes), A2 and D use it; B's leaky gate stops its push. */
+function samePastPush(S) {
+  const added = (k) => { const was = new Set(S.before[k].split('\n')); const now = S.after[k].split('\n');
+    return { gone: [...was].filter((l) => !now.includes(l)), extra: now.filter((l) => !was.has(l)) }; };
+  const o = added('origin refs'), m = added('refs');
+  const refsOk = o.gone.length === 0 && m.gone.length === 0 && o.extra.length <= 1 &&
+    o.extra.every((l) => /^refs\/heads\/feature-wt /.test(l)) && m.extra.every((l) => /^refs\/remotes\/origin\/feature-wt /.test(l));
+  const rest = Object.keys(S.before).filter((k) => k !== 'origin refs' && k !== 'refs' && S.before[k] !== S.after[k]);
+  return refsOk && !rest.length ? '' : S.diff;
+}
 
 /* The gate runner inside a push: the real hook first (it reads git's stdin), then gates.js, as a hook that runs
    gates would. B, C and D push through it; A pushes through the real hook alone. */
 /* It lives in .shimhooks (core.hooksPath points there in its scenarios), so .githooks/pre-push stays the real hook,
    which test/prepush-tier.test.js copies and grades inside the push. */
+/* --only: the two gates this file grades (the leaky one stands in for change-test in B and C). The whole
+   no-browser list ran here before, and since the runner's own self-tests grew (gate-limit alone is about 48 s on
+   the Mac) that put this gate past its 180 s limit on CI, twice over (A2 and D), for gates nothing here reads. */
 const SHIM = '#!/bin/sh\nROOT=$(git rev-parse --show-toplevel)\nsh "$ROOT/.githooks/pre-push" "$@" || exit 1\n' +
-  'echo "Running gates before push (test shim)"\nnode "$ROOT/tools/gates.js" --no-browser || { echo "Push stopped: a gate failed."; exit 1; }\n';
+  'echo "Running gates before push (test shim)"\nnode "$ROOT/tools/gates.js" --no-browser --only=change-test,prepush-tier || { echo "Push stopped: a gate failed."; exit 1; }\n';
 const shimmed = (files) => Object.assign({}, files, { '.shimhooks/pre-push': SHIM });
 
 /* One throwaway: main repo, linked worktree on feature-wt, bare origin, then a real push from the worktree. */
@@ -145,6 +160,20 @@ if (fail) { console.log('\n' + pass + ' passed, ' + fail + ' failed\nPREPUSH-WOR
 const noScrub = src['tools/gates.js'].includes(SCRUB) ? src['tools/gates.js'].replace(SCRUB, '') : null;
 const tail = (s) => s.split('\n').filter((l) => /^\s{2}\S/.test(l) && /(change-test|prepush-tier)\s/.test(l)).join('\n');
 
+/* samePastPush on its own, with made-up snapshots: it lets through exactly the pushed branch, nothing else. */
+{
+  const base = { 'origin refs': 'refs/heads/main 1', 'refs': 'refs/heads/main 1\nrefs/remotes/origin/main 1', 'user.email': 'a' };
+  const S = (after) => ({ before: base, after: Object.assign({}, base, after), diff: 'moved' });
+  ok('samePastPush: nothing moved, or only the pushed branch, is the same',
+    samePastPush(S({})) === '' && samePastPush(S({ 'origin refs': base['origin refs'] + '\nrefs/heads/feature-wt 2',
+      'refs': base.refs + '\nrefs/remotes/origin/feature-wt 2' })) === '');
+  ok('samePastPush: another branch landing on origin is not', samePastPush(S({ 'origin refs': base['origin refs'] + '\nrefs/heads/other 2' })) !== '');
+  ok('samePastPush: another remote-tracking ref is not', samePastPush(S({ 'refs': base.refs + '\nrefs/remotes/origin/other 2' })) !== '');
+  ok('samePastPush: a ref that moved is not', samePastPush(S({ 'refs': 'refs/heads/main 9\nrefs/remotes/origin/main 1' })) !== '');
+  ok('samePastPush: a ref that went is not', samePastPush(S({ 'refs': 'refs/heads/main 1' })) !== '');
+  ok('samePastPush: any other field that moved is not', samePastPush(S({ 'user.email': 'leak' })) !== '');
+}
+
 /* A. The real hook alone: a branch push asks change_test_check.js and runs no gate. */
 const A = scenario('A', src);
 ok('A. git ran the real hook on the worktree push, and it asked change_test_check.js', A.ranCheck, A.out.slice(-1200));
@@ -165,7 +194,7 @@ const A2 = scenario('A2', shimmed(src));
 ok('A2. git ran the hook on the worktree push, and the hook ran gates.js', A2.ranHook, A2.out.slice(-1200));
 ok('A2. inside it, the change-test self-test ran and passed', /\n\s*change-test\s+ok/.test(A2.out), tail(A2.out) || A2.out.slice(-1200));
 ok('A2. and so did prepush-tier', /\n\s*prepush-tier\s+ok/.test(A2.out), tail(A2.out) || A2.out.slice(-1200));
-ok('A2. the shared repository is byte-identical afterwards (config, core.bare, hooksPath, user.email, refs, HEADs, indexes, origin)', A2.same, A2.diff);
+ok('A2. the shared repository is byte-identical afterwards, past the pushed branch (config, core.bare, hooksPath, user.email, refs, HEADs, indexes, origin)', samePastPush(A2) === '', samePastPush(A2));
 
 /* B. The real gates.js, with a gate that would leak if it could. */
 /* B and C leave prepush-tier out (it fails fast as missing), so the only git writer is the planted one. */
@@ -180,11 +209,12 @@ if (noScrub !== null) {
   const C = scenario('C', leakyFiles(noScrub));
   ok('C. without the scrub the leaky gate DOES rewrite the shared repo (git exports GIT_DIR to a worktree hook)',
     !C.same && /leak@example\.test/.test(C.after['user.email']), C.diff || C.out.slice(-1200));
+  ok('C. and samePastPush, the matcher A2 and D use, finds that leak', samePastPush(C) !== '', JSON.stringify(C.after['user.email']));
   /* D. Defence in depth: a runner that leaks, and the real self-tests still write nothing shared. */
   const D = scenario('D', shimmed(Object.assign({}, src, { 'tools/gates.js': noScrub })));
   ok('D. with a runner that leaks GIT_DIR, the real change-test and prepush-tier still ran',
     /\n\s*change-test\s+ok/.test(D.out) && /\n\s*prepush-tier\s+ok/.test(D.out), tail(D.out) || D.out.slice(-1200));
-  ok('D. and they scrub their own git: the shared repository is identical', D.same, D.diff);
+  ok('D. and they scrub their own git: the shared repository is identical past the pushed branch', samePastPush(D) === '', samePastPush(D));
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

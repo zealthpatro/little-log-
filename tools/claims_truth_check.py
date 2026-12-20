@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Claims the site and the app make must stay true.
 
-1. Three claims the app does not keep must not come back: sharing "item by item" (it is grouped),
-   "170 countries" of schedules (11 national vaccine schedules plus a WHO-based fallback), and export
-   "any time" for everyone (guardians only).
+1. Four claims the app does not keep must not come back: sharing "item by item" (it is grouped),
+   "170 countries" of schedules (11 national vaccine schedules plus a WHO-based fallback), export
+   "any time" for everyone (guardians only), and a caregiver who "sees the day" only (19 Dec 2026: a
+   caregiver reads earlier shared entries and circle photos; no day-only role exists yet; the homepage
+   promised one).
 2. Prices. On PRICE_PAGES, the pages that quote Cubby Pro's price, every amount is one in CATALOG,
    the prices set up in Paddle, or one derived from them ($7.50 a month is $90 a year). Any other
    currency is red: Paddle does not sell in AED at all. Change the Paddle catalog and CATALOG together.
@@ -68,7 +70,8 @@ from html.parser import HTMLParser
 
 DOCS = ('LAUNCH-PRIVACY-WEDGE.md', 'INSTAGRAM-PLAYBOOK.md', 'docs/plans/2026-08-04-app-store-listing.md')
 ALWAYS = {'item-by-item sharing': r'item[ -]by[ -]item|part by part',
-          '170-country schedules': r'\b170[ -]countr'}
+          '170-country schedules': r'\b170[ -]countr',
+          'day-only caregiver': r'sees the day\b|\bday[ -]only\b|only (?:sees|see) (?:today|the day)'}
 EXPORT = r'export[^.!?<>"]{0,60}?(?:any ?time|whenever)'
 QUALIFIED = r'parent|guardian|either of you'
 
@@ -858,12 +861,14 @@ def self_test():
         if got:
             fails.append(name + ' went red: ' + '; '.join(got))
 
-    # 1. the three claims the app does not keep
+    # 1. the four claims the app does not keep
     bad = {'item-by-item sharing': 'shared item by item.', '170-country schedules': 'vaccines for 170 countries.',
+           'day-only caregiver': 'You add the nanny, and she sees the day, and nothing else.',
            'export promised to everyone': 'You can export your data at any time.'}
     for k, v in bad.items():
         red(k, [p for p in problems('x.html', v) if k in p])
     green('a qualified export sentence', problems('x.html', 'Parents can export the family record anytime.'))
+    green('"today only" read as a day-only promise', problems('x.html', 'Open today only if you like, or see yesterday only started when she was born.'))
 
     # 2. prices: each staged false price red, today's USD wording green
     for name, text in [('an AED price', '<div class="price">AED 33/mo</div>'),
