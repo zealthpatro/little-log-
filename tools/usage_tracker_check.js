@@ -795,7 +795,8 @@ SECTIONS.S8b = async (b, base, R) => {
 
 /* S8c. The deletion card (index.html doDeleteAccount, delCard): a deletion on this page is watched, never changed.
    The tree tier, every push touching app/. LL.deleteAccount is a stand-in the section settles itself, as S8b's are;
-   cfg.slowShim turns the card's one 15000 ms timer into 1500 ms (see boot). Ten steps in one order, each with its
+   cfg.slowShim turns the card's one 15000 ms timer into 1500 ms (see boot). The stand-in's LL.isDeletingAccount is true
+   (the deleting copy) except in step 7c, which turns it false (waiting on her re-sign-in). Ten steps in one order, each with its
    precondition asserted first (a broken one is a FAIL, never a pass):
      1 up   2 slow   3 keep   4 again   5 signout-held (ii)   6 stop-said (settles the main run)   7 signout-after
      8 signout-held (i)   9 sync-throw   10 done-on-top (last: the goodbye covers the page).
@@ -826,7 +827,8 @@ SECTIONS.S8c = async (b, base, R) => {
   try {
     // The page's own helpers: what is on the card (every part by its hook), what is at the centre, what the toast says.
     await page.evaluate(() => {
-      window.__s8 = { calls: 0, pend: [], wipes: [] };
+      window.__s8 = { calls: 0, pend: [], wipes: [], deleting: true };
+      window.LL.isDeletingAccount = () => window.__s8.deleting;   // true: the deleting copy; the signin steps turn it false
       window.__s8.real = window.LL.deleteAccount;
       window.LL.deleteAccount = () => { window.__s8.calls++; return new Promise((res, rej) => window.__s8.pend.push({ res, rej })); };
       const rw = window.widgetWipe;
@@ -939,6 +941,37 @@ SECTIONS.S8c = async (b, base, R) => {
     await page.evaluate((k) => { localStorage.removeItem(k); window.__utAuth.switchTo('local'); }, 'cubby-deleting:' + uid7);
     R.ok('S8c.signout-held-tab-aged', 'step 7b, the companion: the same beat 20 s old holds nothing, so the hold cannot stick and the matcher can see a sign-out', w7c.includes('signout'), { w7c });
 
+    // Step 7c: S8c.signin-pending, S8c.flip, S8c.slow-small. isDeletingAccount false = deleteAccount is waiting on her re-sign-in.
+    const WAIT_B = 'Your account isn\u2019t deleted yet. To finish, sign in again and delete your account.';
+    const pre7c = await idle();
+    const setDeleting = (v) => page.evaluate((v) => { window.__s8.deleting = v; }, v);
+    await setDeleting(false);
+    const iF = await page.evaluate(() => { const i = window.__s8.pend.length; doDeleteAccount(); return i; });
+    await sleep(300);
+    const cP = await card();
+    reads.pending = cP;
+    R.ok('S8c.signin-pending', 'step 7c: while isDeletingAccount is false the card is titled "Finish signing in to continue" with no line at all, and says nothing of deleting yet',
+      pre7c && !!cP && cP.title === 'Finish signing in to continue' && cP.line === null && !/Deleting your account|usually takes a few seconds/.test(cP.all), { pre7c, cP });
+    await setDeleting(true);
+    const cFlip = await waitCard((c) => !!c && c.title === 'Deleting your account' && c.line === 'This usually takes a few seconds.', 1000);
+    R.ok('S8c.flip', 'step 7c: when isDeletingAccount flips true the card re-renders to "Deleting your account" and its line within 1 s, with no tap',
+      !!cP && cP.title === 'Finish signing in to continue' && !!cFlip && cFlip.title === 'Deleting your account' && cFlip.line === 'This usually takes a few seconds.', { cP, cFlip });
+    await settleRun(iF, 'nothing'); await sleep(300);
+    await sleep(2200);   // the stop's toast has gone
+    await setDeleting(false);
+    const iG = await page.evaluate(() => { const i = window.__s8.pend.length; doDeleteAccount(); return i; });
+    const cS = await waitCard((c) => SLOW_TITLE_UNLIKE(c), 5000);
+    reads.pendingSlow = cS;
+    const OLD = /you can finish deleting your account later/i;
+    R.ok('S8c.slow-small', 'step 7c: in the slow state the small line is exactly "Your account isn\u2019t deleted yet. To finish, sign in again and delete your account." (also while deleting), the button stays, there is no "taking longer than usual" line, and the old "finish deleting your account later" is gone',
+      !!cS && cS.small === WAIT_B && cS.buttons === 1 && cS.button === 'Keep using Cubby' && cS.line === null && !/taking longer than usual/.test(cS.all) && !OLD.test(cS.all)
+        && !!reads.second && reads.second.small === WAIT_B && !OLD.test(reads.second.all), { cS, second: reads.second });
+    await settleRun(iG, 'nothing'); await sleep(300);
+    await setDeleting(true);
+    await sleep(2200);
+    R.ok('S8c.slow-small-companion', 'companion: the old-sentence matcher finds the old sentence when it is staged, and not the new line',
+      OLD.test('If you close Cubby, you can finish deleting your account later.') && !OLD.test(WAIT_B));
+
     // Step 8: S8c.signout-held (i), on a run of its own, inside the first state
     const pre8 = await idle();
     const i8 = await page.evaluate(() => { window.__s8.wipes.length = 0; const i = window.__s8.pend.length; doDeleteAccount(); window.LL.signOut(); return i; });
@@ -988,6 +1021,9 @@ SECTIONS.S8c = async (b, base, R) => {
       judge('second state', second, ['title', 'line'], (c) => c.title + '. ' + c.line);
       judge('F4 small line', second, ['small'], (c) => c.small);
       judge('F5 hold line', held, ['hold'], (c) => c.hold);
+      // The heading alone has no "you" (voice() wants one), so it is judged as the unit she reads: heading, then small line.
+      judge('signin-pending unit', reads.pendingSlow, ['title', 'small'], (c) => c.title + '. ' + c.small);
+      judge('signin-pending small line', reads.pendingSlow, ['small'], (c) => c.small);
       R.ok('S8c.voice', 'every unit the card says (first state, second state, F4, F5) is judged by voice(): no breaks, and no part missing', !bad.length, bad);
       // Companions: each rule is seen to fail, so a green means the rules can see.
       R.ok('S8c.voice-dash', 'companion: voice() fails an em-dash string', voice('Deleting your account \u2014 this takes a few seconds, you can wait.').length > 0);
@@ -2290,7 +2326,7 @@ const ALL_MUTANTS = [
   { id: 'recheck-after-signout', file: 'app/store-firebase.js', want: ['S23b.fast-signin-stays'], sections: ['S23b'],
     edits: [['if (accessLostShown || !refAtLoss || refAtLoss !== hhRef) return;', 'if (accessLostShown || !refAtLoss) return;'],
       ["if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost();", "if (err && err.code === 'permission-denied') confirmAccessLost();"]] },
-  /* S8c, the deletion card (ten mutants; each edit string occurs in its file, and the real anchors above are not
+  /* S8c, the deletion card (eleven mutants; each edit string occurs in its file, and the real anchors above are not
      touched). card-is-toast: the first state is today's toast again. no-slow-state: the 15 s timer removed. keep-stays:
      the button does nothing. second-run: the single-flight line removed (a second tap starts a second run).
      signout-not-held: LL.signOut no longer asks the card first (the store's file). hold-silent: the hold line's draw
@@ -2300,6 +2336,9 @@ const ALL_MUTANTS = [
      tapped Keep, so step 8 does). */
   { id: 'card-is-toast', file: 'app/index.html', want: ['S8c.up'], sections: ['S8c'],
     edits: [["  delCard(run);\n  run.timer=setTimeout(", "  toast('Deleting your account...');\n  run.timer=setTimeout("]] },
+  /* no-flip-poll: the 300 ms poll that redraws the card when deleting really starts is removed. */
+  { id: 'no-flip-poll', file: 'app/index.html', want: ['S8c.flip'], sections: ['S8c'],
+    edits: [["  run.poll=setInterval(()=>{ if(delRun===run&&document.getElementById('cb-del-working')&&delDeleting()!==run.deleting) delCard(run); },300);\n", '']] },
   { id: 'no-slow-state', file: 'app/index.html', want: ['S8c.slow'], sections: ['S8c'],
     edits: [["  run.timer=setTimeout(()=>{ run.slow=true; if(delRun===run) delCard(run); },DEL_SLOW_MS);\n", '']] },
   { id: 'keep-stays', file: 'app/index.html', want: ['S8c.keep'], sections: ['S8c'],

@@ -10524,7 +10524,10 @@ function confirmDeleteAccount(){
    delRun is set before any user code runs and cleared by identity, so a stand-in that throws at once still clears. */
 let delRun=null; const DEL_SLOW_MS=15000;
 function delCardGone(){ const c=document.getElementById('cb-del-working'); if(c&&c.parentNode) c.parentNode.removeChild(c); }
+/* True once LL.deleteAccount has really started deleting; before that it waits on her re-sign-in. No such function: say the deleting copy. */
+function delDeleting(){ try{ return !(window.LL&&typeof window.LL.isDeletingAccount==='function')||!!window.LL.isDeletingAccount(); }catch(e){ return true; } }
 function delCard(run){
+  const deleting=delDeleting(); run.deleting=deleting;
   let ov=document.getElementById('cb-del-working');
   if(!ov){
     ov=document.createElement('div');
@@ -10537,14 +10540,15 @@ function delCard(run){
     document.body.appendChild(ov);
   }
   const hold=run.held?`<div class="cb-del-sub" data-del="hold" style="line-height:1.55;font-weight:600;margin-top:10px">You can log out once this finishes.</div>`:'';
-  const head=run.slow?'Still working on it':'Deleting your account';
+  const head=!deleting?'Finish signing in to continue':run.slow?'Still working on it':'Deleting your account';
   const line=run.slow?'This is taking longer than usual. You can keep using Cubby in the meantime.':'This usually takes a few seconds.';
-  const more=run.slow?`<div class="cb-del-sub" data-del="small" style="line-height:1.55;font-weight:600;margin-top:10px">If you close Cubby, you can finish deleting your account later.</div>
+  const lineHtml=deleting?`<div class="cb-del-sub" data-del="line" aria-live="polite" style="line-height:1.55;font-weight:600">${line}</div>`:'';
+  const more=run.slow?`<div class="cb-del-sub" data-del="small" style="line-height:1.55;font-weight:600;margin-top:10px">Your account isn’t deleted yet. To finish, sign in again and delete your account.</div>
     <button id="cb-del-keep" style="margin-top:22px;border:none;border-radius:var(--r-card);padding:15px 24px;background:#C97FA0;color:#1A1614;font-weight:800;cursor:pointer;font-family:inherit">Keep using Cubby</button>`:'';
   ov.innerHTML=`<div style="max-width:340px">
     <img src="/icons/logo-512.png?v=09cba32f" alt="" width="52" height="52" style="display:block;margin:0 auto;border-radius:13px">
     <h2 id="cb-del-working-title" style="font-family:Georgia,serif;margin:12px 0 8px">${head}</h2>
-    <div class="cb-del-sub" data-del="line" aria-live="polite" style="line-height:1.55;font-weight:600">${line}</div>${hold}${more}</div>`;
+    ${lineHtml}${hold}${more}</div>`;
   const k=document.getElementById('cb-del-keep');
   if(k){ k.onclick=function(){ delCardGone(); }; try{ k.focus({preventScroll:true}); }catch(e){} }
   else { try{ ov.focus({preventScroll:true}); }catch(e){} }
@@ -10553,10 +10557,12 @@ window.cubbyDeletionHold=function(){ if(!delRun) return false; delRun.held=true;
 async function doDeleteAccount(){
   if(!(window.LL&&typeof window.LL.deleteAccount==='function')){ toast('Not available right now'); return; }
   if(delRun){ delCard(delRun); return delRun.p; }
-  const run={slow:false,held:false,timer:0,p:null};
+  const run={slow:false,held:false,timer:0,poll:0,deleting:true,p:null};
   delRun=run;
   delCard(run);
   run.timer=setTimeout(()=>{ run.slow=true; if(delRun===run) delCard(run); },DEL_SLOW_MS);
+  /* The card follows the store: when deleting really starts, redraw once (only if the card is up; Keep using Cubby stays hidden). */
+  run.poll=setInterval(()=>{ if(delRun===run&&document.getElementById('cb-del-working')&&delDeleting()!==run.deleting) delCard(run); },300);
   run.p=(async()=>{
   try{
     await window.LL.deleteAccount();
@@ -10589,7 +10595,7 @@ async function doDeleteAccount(){
       if(signedOut&&typeof window.LL.signInNote==='function') window.LL.signInNote(left+'Sign in again, then delete it to finish.');
       else toast(left+(signInAgain?'Log out, sign in again, then delete it':cancelled?'Delete it once more to finish':'Please try again'),{ms:7000,tapToDismiss:true});
     }else toast('Could not finish deleting. Please try again',late);
-  }finally{ clearTimeout(run.timer); if(delRun===run) delRun=null; }
+  }finally{ clearTimeout(run.timer); clearInterval(run.poll); if(delRun===run) delRun=null; }
   })();
   return run.p;
 }
