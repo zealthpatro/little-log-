@@ -25,7 +25,7 @@
  *   T1d busy: Olga, the same shim, every check's answer held for 6.5 s. The tick fires every 2 s, so with no in-flight
  *       guard 3 checks go out; with it, one.
  *
- * Mutants (--self-test): no-tick, tick-throttled, tick-when-hidden, no-busy-flag, no-refused-trigger,
+ * Mutants (--self-test): no-tick, tick-throttled, tick-when-hidden, no-busy-flag, tick-never-released, tick-sync-throw, no-refused-trigger,
  * refused-throttled, proof-via-get. no-refused-trigger and refused-throttled edit the refused-save line in
  * pushNow's catch, which is in the store now, so T2 and every mutant run: none is skipped.
  *
@@ -70,20 +70,26 @@ const get = (url) => new Promise((res) => {
 
 /* MUTANTS: one line out of the store the browser is served (the checkout's own file stays as it is). `red` names the
    rows that must FAIL; a mutation that no longer applies fails too, since it would prove nothing. */
-const TICK_BODY = "  var memberTickBusy = false;   // a tick skips while its last ask is still out: a slow answer is not stacked under the next\n  setInterval(function () {\n    if (memberTickBusy) return;\n    if (document.visibilityState === 'visible' && navigator.onLine !== false) {\n      memberTickBusy = true;\n      Promise.resolve(recheckMembership(true)).finally(function () { memberTickBusy = false; });\n    }\n  }, MEMBER_TICK_MS);\n";
+const TICK_BODY = "  var memberTickBusy = false;   // a tick skips while its last ask is still out: a slow answer is not stacked under the next\n  setInterval(function () {\n    if (memberTickBusy) return;\n    if (document.visibilityState === 'visible' && navigator.onLine !== false) {\n      memberTickBusy = true;\n      Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; });\n    }\n  }, MEMBER_TICK_MS);\n";
 const MUTANTS = [
   { id: 'no-tick', what: 'the 5 minute tick removed', sections: ['T1', 'T1c'],
     red: ['T1 tick: the note comes up within 15 s of the removal', 'T1c visible: at least 2 checks in 10 s and no note'],
     edits: [[TICK_BODY, '']] },
   { id: 'tick-throttled', what: 'the tick asks without force, so the 30 s throttle drops it', sections: ['T1', 'T1c'],
     red: ['T1 tick: the note comes up within 15 s of the removal', 'T1c visible: at least 2 checks in 10 s and no note'],
-    edits: [['Promise.resolve(recheckMembership(true)).finally', 'Promise.resolve(recheckMembership()).finally']] },
+    edits: [['return recheckMembership(true); }).finally', 'return recheckMembership(); }).finally']] },
   { id: 'tick-when-hidden', what: 'the tick asks while the page is hidden', sections: ['T1c'],
     red: ['T1c hidden: no check in the window'],
     edits: [["if (document.visibilityState === 'visible' && navigator.onLine !== false) {\n      memberTickBusy = true;", "if (navigator.onLine !== false) {\n      memberTickBusy = true;"]] },
   { id: 'no-busy-flag', what: 'the tick has no in-flight guard, so a slow answer is stacked under the next tick', sections: ['T1d'],
     red: ['T1d busy: one ask out at a time while the answer is held (at most 1 check in 6.5 s)'],
     edits: [['    if (memberTickBusy) return;\n', '']] },
+  { id: 'tick-never-released', what: 'the tick never clears its in-flight flag, so one ask is the last it ever sends', sections: ['T1d'],
+    red: ['T1d release: after the held ask is answered, a later tick sends again'],
+    edits: [['.finally(function () { memberTickBusy = false; });', ';']] },
+  { id: 'tick-sync-throw', what: 'the tick is the old shape (the call outside a promise), so one synchronous throw leaves the flag set for good', sections: ['T1d'],
+    red: ['T1d sync throw: after one synchronous throw from the check, a later tick still sends'],
+    edits: [['Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; });', 'Promise.resolve(recheckMembership(true)).finally(function () { memberTickBusy = false; });']] },
   { id: 'no-refused-trigger', what: 'a refused save does not ask', sections: ['T2'],
     red: ['T2 refused save: the note comes up within 10 s of the log'],
     edits: [[REFUSED_LINE, '']] },
@@ -98,8 +104,17 @@ function mutantStore(id) {
   const m = MUTANTS.find((x) => x.id === id);
   if (!m) return null;
   let src = fs.readFileSync(STORE_FILE, 'utf8');
-  for (const [a, b] of m.edits) { if (src.split(a).length !== 2) return null; src = src.split(a).join(b); }
+  for (const [a, b] of m.edits.concat([STAGE])) { if (src.split(a).length !== 2) return null; src = src.split(a).join(b); }
   return src;
+}
+/* Served on EVERY run, the plain one too: one inert line (it does nothing until a row sets window.__recheckThrowOnce)
+   so T1d can make the real check throw once, synchronously, from inside the tick. The only way to reach a function
+   that lives inside the store's closure. */
+const STAGE = ['  function recheckMembership(force) {\n', "  function recheckMembership(force) {\n    if (force && window.__recheckThrowOnce) { window.__recheckThrowOnce = false; window.__recheckThrown = true; throw new Error('staged sync throw'); }\n"];
+function stagedStore(id) {
+  if (id) return mutantStore(id);
+  const src = fs.readFileSync(STORE_FILE, 'utf8');
+  return src.split(STAGE[0]).length === 2 ? src.split(STAGE[0]).join(STAGE[1]) : null;
 }
 
 /* ---------- outer phase: both emulators up, then re-run ourselves inside them ---------- */
@@ -217,8 +232,8 @@ async function until(fn, ms) {
   ok('the static server serves THIS checkout\'s store-firebase.js, byte for byte', servedStore === fs.readFileSync(STORE_FILE, 'utf8'));
   const servedIndex = await fetch(`http://localhost:${WEB_PORT}/app/index.html`).then((r) => r.text()).catch(() => '');
   ok('and THIS checkout\'s index.html', servedIndex === fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8'));
-  const MUT_STORE = MUTANT ? mutantStore(MUTANT) : null;
-  if (MUTANT) ok('the mutation ' + MUTANT + ' applies', !!MUT_STORE);
+  const MUT_STORE = stagedStore(MUTANT);
+  ok(MUTANT ? 'the mutation ' + MUTANT + ' applies' : '(the staged-throw line applies to the served store)', !!MUT_STORE);
 
   const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
   const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
@@ -398,8 +413,20 @@ async function until(fn, ms) {
     pg.__hold = false;
     const held = pg.__held.splice(0);
     for (const rq of held) { try { rq.continue(); } catch (e) {} }
-    ok('(T1d: the held answer is a check that was really sent, so the row below is not about silence)', sent >= 1 || held.length >= 1, { sent, held: held.length });
+    ok('(T1d: exactly one check was really sent and held, so the row below is not about silence)', sent === 1 && held.length === 1, { sent, held: held.length });
     ok('T1d busy: one ask out at a time while the answer is held (at most 1 check in 6.5 s)', sent <= 1, { sent });
+    // The held ask is answered: the flag must be let go, so a later tick sends again.
+    const r0 = Date.now();
+    for (const rq of held) { try { rq.continue(); } catch (e) {} }
+    const again = await until(() => pg.__checks.some((t) => t > r0), 7000);
+    ok('T1d release: after the held ask is answered, a later tick sends again', !!again, { checks: pg.__checks.filter((t) => t > r0).length });
+    // One synchronous throw from the check itself (staged by the served store's inert hook): the flag must still clear.
+    await pg.evaluate(() => { window.__recheckThrown = false; window.__recheckThrowOnce = true; });
+    const threw = await until(() => pg.evaluate(() => window.__recheckThrown === true), 7000);
+    ok('(T1d: a tick really reached the check and it threw once, synchronously)', !!threw, threw);
+    const r1 = Date.now();
+    const afterThrow = await until(() => pg.__checks.some((t) => t > r1), 7000);
+    ok('T1d sync throw: after one synchronous throw from the check, a later tick still sends', !!afterThrow, { checks: pg.__checks.filter((t) => t > r1).length });
   }
 
   /* ---- T2: a refused save ---- */

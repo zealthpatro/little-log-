@@ -1378,10 +1378,10 @@
   }
 
   window.LL.signOut = async function () {
-    if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return;
+    if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return false;
     /* Her deletion running in ANOTHER tab of hers holds Log out here too: that tab's heartbeat (cubby-deleting:<uid>,
        T106) is believed only while 0 to 15 s old, so a closed tab lets go of this hold within 15 s. */
-    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Hold on, your account is being deleted in another tab.'); } catch (e) {} return; }
+    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Hold on, your account is being deleted in another tab.'); } catch (e) {} return false; }
     // First, before anything waits: a re-listen waits while she signs out (T94 rounds 3, 4). A wait, never a drop:
     // the sign-out's teardown drops it once she has really left; if she has not, it goes after.
     relistenHold = true;
@@ -4003,8 +4003,10 @@
           out.type = 'button'; out.className = 'btn-ghost ll-conn-signout'; out.textContent = 'Sign out';
           out.onclick = function () {
             if (out.disabled) return;
+            var was = out.textContent;
             out.disabled = true; out.textContent = 'Signing you out…';
-            if (window.LL && window.LL.signOut) window.LL.signOut();
+            /* A held Log out (her deletion is running, here or in another tab) answers false: the button is hers again. */
+            if (window.LL && window.LL.signOut) Promise.resolve(window.LL.signOut()).then(function (r) { if (r === false) { out.disabled = false; out.textContent = was; } }, function () {});
           };
           card.appendChild(out);
         }
@@ -4095,7 +4097,15 @@
     var btn = document.getElementById('ll-im-btn');
     // Tear the overlay down BEFORE signing out (join intent is kept, so the corrected address retries
     // the join). Otherwise it lingers on top of the sign-in screen and then the joined app.
-    if (btn) btn.onclick = function () { clearInviteMismatch(); if (window.LL && typeof window.LL.signOut === 'function') window.LL.signOut(); else { try { location.reload(); } catch (e) {} } };
+    /* The screen steps aside at once (hidden, as it was gone before), and is removed once the sign-out has gone
+       ahead. A held Log out answers false: the screen comes back, so she is never left on the wrong account with
+       nothing on screen. */
+    if (btn) btn.onclick = function () {
+      if (window.LL && typeof window.LL.signOut === 'function') {
+        try { ov.style.display = 'none'; } catch (e) {}
+        Promise.resolve(window.LL.signOut()).then(function (r) { if (r === false) { try { ov.style.display = 'flex'; } catch (e) {} } else clearInviteMismatch(); }, function () { clearInviteMismatch(); });
+      } else { clearInviteMismatch(); try { location.reload(); } catch (e) {} }
+    };
     // They may genuinely want their own household after all; honour that, just never by accident. This
     // is the ONE place join intent is deliberately dropped, so the reload creates a fresh household
     // instead of returning to this screen.
@@ -5079,7 +5089,7 @@
         try {
           /* DESIGN.md §A7: the plain fact first, then the one thing that helps, to her, in her words.
              "Cubby wasn’t allowed to save that" spoke about Cubby in a rules engine's terms. */
-          if (denied) { if (!deletingAccount) window.toast && window.toast('That didn’t save. If you’ve been removed from this circle, sign out and back in.'); }
+          if (denied) { if (!deletingHere(auth.currentUser)) window.toast && window.toast('That didn’t save. If you’ve been removed from this circle, sign out and back in.'); }
           else if (navigator.onLine === false) window.toast && window.toast('You look offline. Cubby will sync when you’re back.');
           else window.toast && window.toast('That didn’t sync just now. We’ll try again.');
         } catch (e2) {}
@@ -5239,7 +5249,7 @@
     if (memberTickBusy) return;
     if (document.visibilityState === 'visible' && navigator.onLine !== false) {
       memberTickBusy = true;
-      Promise.resolve(recheckMembership(true)).finally(function () { memberTickBusy = false; });
+      Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; });
     }
   }, MEMBER_TICK_MS);
 
