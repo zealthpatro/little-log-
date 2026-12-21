@@ -55,7 +55,7 @@ struct BoardWidgetView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Spacer(minLength: large ? 6 : 2)
-            if large { bigFacts } else { columnRow(ago: ago) }
+            if !model.rows.isEmpty { twinRows(ago: ago) } else if large { bigFacts } else { columnRow(ago: ago) }
             Spacer(minLength: large ? 8 : 4)
             if !buttons.isEmpty { buttonRow }
         }
@@ -75,7 +75,9 @@ struct BoardWidgetView: View {
         HStack(spacing: 6) {
             SmallCub(width: Self.headerCubWidth)
             ViewThatFits(in: .horizontal) {
-                if let age = model.age {
+                if model.name.isEmpty {
+                    EmptyView()  // twins: the rows below name each baby
+                } else if let age = model.age {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         words(model.name, 15, display: true).fixedSize()
                         words(age, 11, soft: true).fixedSize()
@@ -123,6 +125,30 @@ struct BoardWidgetView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(fact.a11y)
+    }
+
+    // ---- twins -----------------------------------------------------------------------------------------------------
+
+    /// A row a twin (spec 6.4): the name, then "Last feed 2:10 AM" or "Asleep since 2:40 AM", then its ago line or day. The
+    /// ago line is the first thing to go where the medium's rows do not fit; a day label never is.
+    private func twinRows(ago: Bool) -> some View {
+        VStack(alignment: .leading, spacing: large ? 12 : 4) {
+            ForEach(Array(model.rows.enumerated()), id: \.offset) { _, row in twinRow(row, ago: ago) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func twinRow(_ row: TwinRow, ago: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if large { words(row.name, 13, 800, soft: true) }
+            HStack(alignment: .firstTextBaseline, spacing: large ? 10 : 8) {
+                if !large { words(row.name, 13, 700, soft: true).frame(maxWidth: 70, alignment: .leading).fixedSize() }
+                words(row.text, large ? 22 : 15, large ? 600 : 800, display: large)
+                if let sub = row.sub, ago || !row.subIsAgo { words(sub, large ? 13 : 11, soft: true) }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.a11y)
     }
 
     // ---- large -----------------------------------------------------------------------------------------------------
@@ -184,7 +210,7 @@ struct BoardWidgetView: View {
             let unit = (space.size.width - gaps) / max(1, weights.reduce(0, +))
             HStack(spacing: SmallWidgetView.buttonGap) {
                 ForEach(Array(buttons.enumerated()), id: \.element.key) { i, button in
-                    Button(intent: CubbyOpenIntent(action: button.key, baby: model.baby)) {
+                    Button(intent: CubbyOpenIntent(action: button.key, baby: button.baby ?? model.baby)) {
                         SmallButtonFace(button: button)
                     }
                     .buttonStyle(.plain)
