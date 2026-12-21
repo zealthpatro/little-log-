@@ -3,6 +3,7 @@
  *
  *   node tools/usage_tracker_check.js <base-url>               the tree tier (S0-S19, S8b), against the tree that url serves
  *   node tools/usage_tracker_check.js <base-url> --self-test   and then against mutants of app/cubby-track.js
+ *   node tools/usage_tracker_check.js <base-url> --self-test --part=k/n   every n-th mutant from the k-th; part 1 also runs the plain suite
  *   node tools/usage_tracker_check.js <base-url> --emulator [--self-test]   the emulator tier (S0, S20-S24) instead
  *
  * Two tiers, two gates (tools/gates.js). `usage-tracker` is the tree tier: it needs Chrome and nothing else, so
@@ -141,6 +142,18 @@ const EMU_SECTIONS = ['S20', 'S21', 'S22', 'S23', 'S23b', 'S24'];
 const inTier = (k) => (EMU_TIER ? EMU_SECTIONS.includes(k) : !EMU_SECTIONS.includes(k));
 const ONLY = (ARGS.find((a) => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);   // --only=S2,S5 while working
 const PICK = (ARGS.find((a) => a.startsWith('--mutants=')) || '').slice(10).split(',').filter(Boolean); // --mutants=a,b while working: a partial self-test, never a pass
+/* --part=k/n (with --self-test): every n-th mutant of this tier's list, from the k-th, so one gate need not carry all
+   of them (test/next-account-cache-emulator.test.js has the same flag and the same meaning). Refused here, before
+   Chrome starts, when it is not 1 <= k <= n. Part 1 also runs the plain suite and any later part does not, so the
+   plain suite runs once across the gates that split the list (see usage-tracker and usage-tracker-mut2 in
+   tools/gates.js). Without --self-test the flag does nothing: the plain suite runs as it always did. */
+const PART_ARG = ARGS.find((a) => a.startsWith('--part='));
+const PART = PART_ARG === undefined ? null : (() => { const m = /^--part=(\d+)\/(\d+)$/.exec(PART_ARG); return m ? { k: +m[1], n: +m[2] } : { k: 0, n: 0 }; })();
+if (PART && !(PART.n >= 1 && PART.k >= 1 && PART.k <= PART.n)) {
+  console.log('usage-tracker: ' + PART_ARG + ' needs --part=k/n with 1 <= k <= n');
+  process.exit(1);
+}
+const SKIP_PLAIN = !!(SELF && PART && PART.k > 1);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* The clock is pinned to a day AND an hour (14 Nov 2026, 10:30 local): the mode is cached per day. */
@@ -2671,13 +2684,15 @@ async function serveTree(tmp, port) {
 /* The mutants this tier can judge: each keeps only its sections in the tier, and only the checks those sections
    make. family-ignored is caught by S19 in the tree tier and by S20 in the emulator tier. */
 function tierMutants() {
-  return ALL_MUTANTS.filter((m) => !PICK.length || PICK.includes(m.id)).map((m) => {
+  return ALL_MUTANTS.map((m) => {
     const sections = m.sections.filter(inTier);
     return Object.assign({}, m, { sections, want: m.want.filter((id) => sections.includes(id.split('.')[0])) });
-  }).filter((m) => m.sections.length && m.want.length);
+  }).filter((m) => m.sections.length && m.want.length)
+    .filter((m, i) => !PART || !SELF || i % PART.n === PART.k - 1)   // the part is cut from the whole tier list, whatever --mutants names
+    .filter((m) => !PICK.length || PICK.includes(m.id));
 }
 async function selfTest(browser) {
-  console.log('\nself-test (' + (EMU_TIER ? 'emulator' : 'tree') + ' tier): mutants of the tracker and its hooks, each served from its own temp copy of the tree');
+  console.log('\nself-test (' + (EMU_TIER ? 'emulator' : 'tree') + ' tier' + (PART && SELF ? ', part ' + PART.k + '/' + PART.n : '') + '): mutants of the tracker and its hooks, each served from its own temp copy of the tree');
   const MUTANTS = tierMutants();
   if (PICK.length) console.log('  (only ' + MUTANTS.map((m) => m.id).join(', ') + ': a partial self-test, so it cannot pass)');
   const TRACKER = 'app/cubby-track.js';
@@ -2732,10 +2747,15 @@ async function selfTest(browser) {
     // S20-S24 need the Firestore emulator; one serves this run and the self-test's. Only the emulator tier (or an
     // --only that names one of them) starts it, so the tree tier needs neither java nor the emulator jar.
     if (sections.concat(SELF ? tierMutants().flatMap((m) => m.sections) : []).some((k) => EMU_SECTIONS.includes(k))) await startEmulator();
-    const R = await run(browser, BASE, ROOT, sections, false);
-    console.log('\n' + R.pass + ' passed, ' + R.fail + ' failed');
-    okAll = R.fail === 0;
-    console.log('USAGE-TRACKER: ' + (okAll ? 'PASS' : 'FAIL'));
+    if (SKIP_PLAIN) {
+      okAll = true;
+      console.log('\n(part ' + PART.k + '/' + PART.n + ': the plain suite runs in part 1, so it is not run again here)');
+    } else {
+      const R = await run(browser, BASE, ROOT, sections, false);
+      console.log('\n' + R.pass + ' passed, ' + R.fail + ' failed');
+      okAll = R.fail === 0;
+      console.log('USAGE-TRACKER: ' + (okAll ? 'PASS' : 'FAIL'));
+    }
     if (SELF) {
       const st = await selfTest(browser);
       console.log('USAGE-TRACKER SELF-TEST: ' + (st ? 'PASS' : 'FAIL'));

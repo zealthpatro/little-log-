@@ -439,8 +439,18 @@ const TREE = [
      This is its tree tier (S0-S19, and S8b: what account deletion says, read off index.html for every stage): Chrome
      only, no java and no emulator jar. The sections that run the real sync layer on a Firestore emulator (S20-S23b,
      with their mutants) are usage-tracker-emu, in EMU_GATES below.
-     usage-ingest and usage-erasure (the server half) sit with tracking-plan, above. */
-  { name: 'usage-tracker',  cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP) },
+     usage-ingest and usage-erasure (the server half) sit with tracking-plan, above.
+     The tree tier's mutants are split in two (--part=k/n, every n-th from the k-th, as next-account-cache-mut..mut4
+     are): usage-tracker is the plain suite plus part 1/2, usage-tracker-mut2 part 2/2 alone. #116 took the S8c
+     mutants from 10 to 30, and each reruns all of S8c (three page loads, 14.3 s of fixed sleeps). The one gate ran
+     541.5 s on CI at 1cebf2f9 (10 S8c mutants; tools/gate-times.json still holds 399.1) and 1180 s of its 1200 s cap
+     on a loaded Mac with 30. Part 1 runs the plain suite and part 2 does not, so it runs once; with the mutation
+     pass off, usage-tracker is the suite alone (--self-test dropped, --part ignored) and usage-tracker-mut2 is
+     not run. usage-tracker-emu is not split: its mutants are few. */
+  { name: 'usage-tracker',  cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test', '--part=1/2'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP) },
+  /* limitS 1200 until CI has timed it (rule (d), as member-recheck-mut): with no recorded time a gate is killed at
+     600 s, and half of 68 mutants is more than that. Drop it once tools/gate-times.json holds CI's time for it. */
+  { name: 'usage-tracker-mut2', cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test', '--part=2/2'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP), mutOnly: true, limitS: 1200 },
   /* brand-py: the logo change as one tool (tools/brand.py propose, compare, zoom, set; docs/BRAND.md). Its
      self-test measures made-up subjects, proves compare byte-deterministic and draws sizes exactly as
      gen_brand_icons.py does, runs propose dry with fetch cut off, holds set to its refusals, and runs

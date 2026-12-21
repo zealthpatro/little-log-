@@ -134,7 +134,7 @@ see. In `tools/gates.js` such a gate carries `mut: [inputs]` (a trailing `/` is 
   `tools/mut_select.js` changed: then every pass runs. Unknown never means skip.
 - off: a suite + mutants gate runs as its suite alone (`--self-test` dropped); a `mutOnly` gate does not run.
   The run prints which passes are off.
-Today: usage-ingest-mut, usage-route-mut, usage-erasure-mut, the seven admin gates, usage-tracker,
+Today: usage-ingest-mut, usage-route-mut, usage-erasure-mut, the seven admin gates, usage-tracker, usage-tracker-mut2,
 fuzz-rules, chaos, usage-tracker-emu and usage-d1. The inputs are declared by hand, wide on purpose, until the
 traced input sets of plan item 15 exist; `mut-select`'s self-test reads each gate's script, follows its
 relative requires, and fails any repo path they name that the inputs leave out (it found
@@ -223,7 +223,7 @@ port from the top of the same band when one is set.
 
 **The tree tier needs no java.** A gate that starts a Firestore emulator belongs in the emulator tier,
 however it starts it. The usage tracker is split that way: `usage-tracker` (tree tier, S0-S19 with S8b,
-and their mutants) needs only Chrome, and `usage-tracker-emu` (`tools/usage_tracker_check.js <url> --emulator
+and their mutants) needs only Chrome (its mutants run in two gates, `usage-tracker` with the plain suite and `usage-tracker-mut2`, by `--part=k/n`), and `usage-tracker-emu` (`tools/usage_tracker_check.js <url> --emulator
 --self-test`, S20-S24 and their mutants) runs the app's real sync layer on a Firestore emulator it starts
 from the jar firebase-tools caches in `~/.cache/firebase/emulators` (or `$FIRESTORE_EMULATOR_JAR`), on the
 `FS_PORT`/`WS_PORT` it is handed. S20-S22 run it with open rules; S23, S23b and S24 put this tree's own
