@@ -15,6 +15,7 @@
  *      changed on both: the newer edit wins and the other is kept in the log
  *   A  another account on the same phone never receives what she owed
  *   D  once the server has her health record, no copy of it is left in this phone's storage
+ *   K  her journey closed on her other phone while this one owed an edit to it: it is never written back
  *   L  once her pregnancy is closed, none of its health is left owed on this phone or comes back to the server
  *   S  a memory-only cache, offline: her journey listened to afresh answers "none", then online: her other
  *      phone's newer edits stand (only the server can say it holds no journey)
@@ -91,6 +92,13 @@ const MUTANTS = [
   { id: 'M10', what: 'an empty cache is taken as the server saying it holds no journey', sections: ['S'],
     red: ['S her other phone\'s newer change stands'],
     edits: [['          if (!(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites))) pregNoneSeen = true;', '          pregNoneSeen = true;']] },
+  { id: 'M12', what: 'a journey the server no longer holds stays on her phone (the listener does not let it go)', sections: ['K'],
+    red: ['K this phone no longer shows it'],
+    edits: [["          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); owedDrop(uidNow, ['journey', 'mat']); }\n", '']] },
+  { id: 'M13', what: 'neither the listener nor her write lets a journey closed elsewhere go', sections: ['K'],
+    red: ['K her closed journey is not written back from this phone'],
+    edits: [["          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); owedDrop(uidNow, ['journey', 'mat']); }\n", ''],
+      ["          if (!sd && (part ? part.base : pregBase)) throw owedNever('her journey was closed on another phone'); // never brought back from here\n", '']] },
   { id: 'M11', what: 'her account deletion leaves what she owed, and her merge log, on the phone', sections: ['X'],
     red: ['X nothing of hers is left owed on this phone, in any family, nor her merge log'],
     edits: [[" || k.indexOf('cubby-owed:' + u.uid + ':') === 0 || k === owedLostKey(u.uid)", '']] },
@@ -153,6 +161,10 @@ async function adminGet(p) {
 }
 async function adminSet(p, obj) {
   const r = await fetch(FS_DOCS + p, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: toValue(obj).mapValue.fields }) });
+  return r.ok;
+}
+async function adminDelete(p) {
+  const r = await fetch(FS_DOCS + p, { method: 'DELETE', headers: ADMIN });
   return r.ok;
 }
 async function adminAddMember(hid, uid, role) {
@@ -306,6 +318,23 @@ const NET = `(() => {
       const srv = await until(async () => { const a = jdata(await adminGet(amy.jPath)).appts || []; return a.some((x) => x.id === 'ap-off') ? a : null; }, 30000);
       ok('J the appointment she saved offline reaches the server', !!srv, jdata(await adminGet(amy.jPath)).appts);
       ok('J and it is on her phone', (await pageJourney(P2)).appts.some((a) => a.id === 'ap-off'), await pageJourney(P2));
+      await P2.browserContext().close();
+    }
+
+    if (want('K')) {
+      /* Closed on her other phone while this one, offline, held its cached journey and owed an edit to it. Opened
+         online, the journey stays closed: never written back from here, gone from this phone and from what it owes. */
+      console.log('\nK  her journey closed on her other phone while this one owed an edit to it');
+      const kim = await mother('kim');
+      await offline(kim.P, true);
+      const ctx = await editThenClose(kim.P, () => { state.pregnancy.appts.push({ id: 'ap-kim', week: 20, title: 'Anatomy scan', at: Date.now() + 9 * 86400000 }); persist(); });
+      ok('(her journey is closed on her other phone)', (await adminDelete(kim.jPath)) && (await adminGet(kim.jPath)) === null);
+      const { P2, up } = await reopen(ctx, true);
+      ok('K (she is still signed in, and her family boots)', up);
+      await sleep(8000);
+      ok('K her closed journey is not written back from this phone', (await adminGet(kim.jPath)) === null, await adminGet(kim.jPath));
+      ok('K this phone no longer shows it', !!(await until(() => P2.evaluate(() => !state.pregnancy), 15000)), await pageJourney(P2));
+      ok('K nor owes anything of it', !Object.values(await owedKeys(P2)).some((v) => v.indexOf('ap-kim') >= 0), Object.keys(await owedKeys(P2)));
       await P2.browserContext().close();
     }
 
@@ -569,7 +598,7 @@ const NET = `(() => {
     }
   };
 
-  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'H', 'D', 'P', 'C', 'A', 'L', 'S', 'X'];
+  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'K', 'H', 'D', 'P', 'C', 'A', 'L', 'S', 'X'];
   try {
     /* OWED_STORE_FILE: grade another store-firebase.js (an older commit's) with the same rows, to see a row red there. */
     if (!process.env.OWED_MUT) await run(ALL, { tag: 'base', store: process.env.OWED_STORE_FILE ? fs.readFileSync(process.env.OWED_STORE_FILE, 'utf8') : undefined });

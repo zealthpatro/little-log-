@@ -102,13 +102,21 @@ Branch claude/personal-docs-outbox (draft PR, not merged):
   journeys unprotected, a Firestore error code reused as a flag, leftover blind sharing writes). All seven are
   fixed. The first has its own test section (L) and mutant (M7).
 
+## Known limits
+- An edit made in a tab whose Firestore cache is memory-only, before that tab has had any answer from the server, is
+  not owed: with no base to judge it against, the tab takes the server's copy when it arrives, and the edit is
+  dropped. Rarer than main's whole-document write, and it never writes over anyone else's edit. (Recorded by the CEO
+  review, 21 Dec 2026.)
+- A brand-new journey started on a phone with an empty cache is not owed until the server answers. The doors that
+  start one already wait for that answer.
+
 ## Corrective actions
 | # | Action | Type | Status |
 |---|--------|------|--------|
 | 1 | Owed-documents record for her journey, health and the shared checklist; item merge; read-merge-write transactions | Fix | In review |
-| 2 | test/personal-docs-outbox-emulator.test.js: the page's process ended under load for each document, two phones, account switch, a closed pregnancy; red on main; 7 mutants | Prevent | In review |
+| 2 | test/personal-docs-outbox-emulator.test.js: the page's process ended under load for each document, two phones, account switch, a closed pregnancy and a closed journey, a cache that answers "none", account deletion; red on main; 10 mutants. test/owed-log-once.test.js: one loss logged once (M9) | Prevent | In review |
 | 3 | A new document written by the push must state how it survives a close (outbox, owed record, or why not) | Process | TODO |
-| 4 | Sign-out policy for what she still owes (kept for her next sign-in, like the outbox, or cleared): founder/CEO decision | Decision | Open |
+| 4 | Sign-out policy for what she still owes: kept for her next sign-in, like the outbox; cleared with her account | Decision | Decided (CEO, 21 Dec 2026) |
 
 ## Lessons
 - A test that goes red once and green twice has still gone red: dump the state at the moment it failed.
