@@ -16,7 +16,8 @@
  *   A  another account on the same phone never receives what she owed
  *   D  once the server has her health record, no copy of it is left in this phone's storage
  *   K  her journey closed on her other phone while this one owed an edit to it: it is never written back
- *   K2 the same when her write reaches the server before the listener hears it: her write alone refuses
+ *   K2 the same when her write reaches the server before the listener hears it: her write alone refuses, and the
+ *      next save does not write it back either
  *   L  once her pregnancy is closed, none of its health is left owed on this phone or comes back to the server
  *   S  a memory-only cache, offline: her journey listened to afresh answers "none", then online: her other
  *      phone's newer edits stand (only the server can say it holds no journey)
@@ -103,6 +104,9 @@ const MUTANTS = [
   { id: 'M14', what: 'her write brings back a journey closed elsewhere (the refusal alone taken out)', sections: ['K2'],
     red: ['K2 her closed journey is not written back by her write'],
     edits: [["          if (!sd && (part ? part.base : pregBase)) throw owedNever('her journey was closed on another phone'); // never brought back from here\n", '']] },
+  { id: 'M15', what: 'the next save writes back a journey her write found closed (nothing remembers it)', sections: ['K2'],
+    red: ['K2 her closed journey is not written back by her write'],
+    edits: [["    if (pregClosedPid !== null && pid === pregClosedPid) return; // closed on another phone: never written back from here\n", '']] },
   { id: 'M11', what: 'her account deletion leaves what she owed, and her merge log, on the phone', sections: ['X'],
     red: ['X nothing of hers is left owed on this phone, in any family, nor her merge log'],
     edits: [[" || k.indexOf('cubby-owed:' + u.uid + ':') === 0 || k === owedLostKey(u.uid)", '']] },
@@ -376,7 +380,10 @@ const NET = `(() => {
       ok('(her journey is listened to afresh, its server answers held)', !!(await until(() => P2.evaluate(() => window.__jListens > 0), 20000)));
       ok('(precondition: her phone still shows the journey)', (await pageJourney(P2)).appts.some((a) => a.id === 'ap-kat'), await pageJourney(P2));
       await offline(P2, false);
-      await sleep(8000);
+      const refused = await until(async () => !Object.values(await owedKeys(P2)).some((v) => v.indexOf('ap-kat') >= 0), 40000);
+      ok('(her write found it closed: what she owed of it is dropped)', !!refused, Object.keys(await owedKeys(P2)));
+      await P2.evaluate(() => persist()); // and the app saves again, still showing it, before the listener hears
+      await sleep(5000);
       ok('(precondition: the listener has not heard the server yet)', await P2.evaluate(() => window.__jHeld.length > 0 && !!state.pregnancy));
       ok('K2 her closed journey is not written back by her write', (await adminGet(kat.jPath)) === null, await adminGet(kat.jPath));
       ok('K2 nor is anything of it owed any more', !Object.values(await owedKeys(P2)).some((v) => v.indexOf('ap-kat') >= 0), Object.keys(await owedKeys(P2)));
@@ -652,7 +659,7 @@ const NET = `(() => {
     if (SELF_TEST || process.env.OWED_MUT) {
       console.log('\nmutants: each guard taken out turns its rows red');
       const base = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
-      for (const m of MUTANTS.filter((x) => !process.env.OWED_MUT || x.id === process.env.OWED_MUT)) {
+      for (const m of MUTANTS.filter((x) => !process.env.OWED_MUT || process.env.OWED_MUT.split(',').includes(x.id))) {
         let src = base, applied = true;
         for (const [a, b] of m.edits) { if (src.indexOf(a) < 0) { applied = false; break; } src = src.replace(a, b); }
         if (!applied) { ok('mutant ' + m.id + ' (' + m.what + ') applies to this checkout', false); continue; }

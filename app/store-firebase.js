@@ -1443,7 +1443,7 @@
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
     matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null;
-    pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
+    pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregClosedPid = null; pregMigrated = false;
     pregBase = pregCacheBase = preconBase = preconCacheBase = undefined; matBase = {}; matCacheBase = {}; // P1: the next account starts unjudged
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
@@ -2850,6 +2850,7 @@
           var jd = doc.data(), fromServer = !(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites));
           pregNoneSeen = false;
           var jRaw = ing().blob(jd.data || {});
+          if (fromServer) pregClosedPid = null; // the server shows her a journey again
           if (fromServer) pregBase = owedClone(jRaw); else if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregCacheBase = owedClone(jRaw);
           /* P1: while this phone owes her journey edits the server has not confirmed (a close, a lost signal), what
              it shows is her edits merged item by item onto this copy, never this copy over her edits; and once the
@@ -2997,6 +2998,7 @@
        is refused at once offline, so the owed record carries her edit instead, and it is merged by item onto the
        journey as the server holds it when it is written. Who may see it is the server's to keep (pregSetShared). */
     var ref = hhRef.collection('pregnancy').doc(uidNow), pid = pregIdOf(data);
+    if (pregClosedPid !== null && pid === pregClosedPid) return; // closed on another phone: never written back from here
     var part = (readOwed(uidNow) || {}).journey; if (part && part.pid !== pid) part = null;
     /* What this phone last saw of her journey: owed, else the server's, else its cache's, else "none" only if the
        server said so. With none of these it has never seen the server's copy, so it adopts it rather than write. */
@@ -3036,7 +3038,7 @@
     } catch (e) {
       console.warn('pregnancy journey push', e);
       knownPregJourney = null; // still owed: written again at the next signal
-      if (e && e.owedNever) owedDrop(uidNow, ['journey', 'mat']);
+      if (e && e.owedNever) { owedDrop(uidNow, ['journey', 'mat']); pregClosedPid = pid; }
       else if (!e || e.code !== 'permission-denied') owedRetry();
     }
   }
@@ -3185,6 +3187,7 @@
       // Preserve existing visibility: share the journey with the current circle (everyone who could
       // already see it via the blob). The owner can trim this later in the privacy sheet.
       if (journeyOwed) pregShared = ((window.LL.members && Object.keys(window.LL.members)) || []).filter(function (m) { return m !== uidNow; });
+      if (journeyOwed) pregClosedPid = null; // moved here on purpose: written whatever an earlier write found
       if (journeyOwed) knownPregJourney = null; // force the journey to be written
       catsOwed.forEach(function (c) { delete knownMat[c]; });
       // Both started in THIS tick, as pushNow does: once the journey doc lands, its own listener folds
@@ -4839,6 +4842,10 @@
      onto it item by item (owedMerge); the writes are read-merge-write transactions, which a lost signal refuses
      at once instead of queueing a blind write to land later over another phone's. A part leaves this phone's
      storage the moment the server confirms it: her health is kept here only while it is owed. */
+  /* A journey her write found closed on another phone (by pregnancy id). Until the server shows her a journey again,
+     this phone never writes that one: its listener may not have heard yet and still show it, and the next save, with
+     nothing owed any more, would otherwise write it back from the cached copy. */
+  var pregClosedPid = null;
   var pregBase, pregCacheBase, pregNoneSeen = false, matBase = {}, matCacheBase = {}, preconBase, preconCacheBase; // last confirmed (server) / seen (cache)
   // Which pregnancy a part belongs to: its start, the one field the journey keeps for the life of a pregnancy
   // (the id is routing, never stored in the doc).
@@ -4934,7 +4941,7 @@
     var p = state.pregnancy, pid = pregIdOf(p);
     if (p && p.ownerUid === uidNow) {
       var jb = pregBase !== undefined ? pregBase : pregCacheBase !== undefined ? pregCacheBase : (pregNoneSeen ? null : undefined);
-      var pj = owedPart(prev.journey && prev.journey.pid === pid ? prev.journey : null, jb, pregJourneyData(p), keepAt, { pid: pid });
+      var pj = pid === pregClosedPid ? null : owedPart(prev.journey && prev.journey.pid === pid ? prev.journey : null, jb, pregJourneyData(p), keepAt, { pid: pid });
       if (pj) out.journey = pj;
       Object.keys(MAT_CATS).forEach(function (cat) {
         var local = {}; MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) local[k] = p[k]; });
