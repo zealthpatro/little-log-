@@ -94,9 +94,10 @@ const MUTANTS = [
   { id: 'M10', what: 'an empty cache is taken as the server saying it holds no journey', sections: ['S'],
     red: ['S her other phone\'s newer change stands'],
     edits: [['          if (!(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites))) pregNoneSeen = true;', '          pregNoneSeen = true;']] },
-  { id: 'M12', what: 'a journey the server no longer holds stays on her phone (the listener does not let it go)', sections: ['K'],
+  { id: 'M12', what: 'a journey the server no longer holds stays on her phone (neither the listener nor her refused write lets it go)', sections: ['K'],
     red: ['K this phone no longer shows it'],
-    edits: [["          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); owedDrop(uidNow, ['journey', 'mat']); }\n", '']] },
+    edits: [["          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); owedDrop(uidNow, ['journey', 'mat']); }\n", ''],
+      ["          applyingRemote = true; try { clearPregJourneyState(); } finally { applyingRemote = false; }\n", '']] },
   { id: 'M13', what: 'neither the listener nor her write lets a journey closed elsewhere go', sections: ['K'],
     red: ['K her closed journey is not written back from this phone'],
     edits: [["          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); owedDrop(uidNow, ['journey', 'mat']); }\n", ''],
@@ -104,9 +105,10 @@ const MUTANTS = [
   { id: 'M14', what: 'her write brings back a journey closed elsewhere (the refusal alone taken out)', sections: ['K2'],
     red: ['K2 her closed journey is not written back by her write'],
     edits: [["          if (!sd && (part ? part.base : pregBase)) throw owedNever('her journey was closed on another phone'); // never brought back from here\n", '']] },
-  { id: 'M15', what: 'the next save writes back a journey her write found closed (nothing remembers it)', sections: ['K2'],
+  { id: 'M15', what: 'her write finds her journey closed but the phone keeps it until its listener hears', sections: ['K2'],
     red: ['K2 her closed journey is not written back by her write'],
-    edits: [["    if (pregClosedPid !== null && pid === pregClosedPid) return; // closed on another phone: never written back from here\n", '']] },
+    edits: [["          applyingRemote = true; try { clearPregJourneyState(); } finally { applyingRemote = false; }\n", ''],
+      ["          pregOwner = null; pregBack = false; pregBase = pregCacheBase = undefined; pregNoneSeen = true; knownPregJourney = null;\n", '']] },
   { id: 'M11', what: 'her account deletion leaves what she owed, and her merge log, on the phone', sections: ['X'],
     red: ['X nothing of hers is left owed on this phone, in any family, nor her merge log'],
     edits: [[" || k.indexOf('cubby-owed:' + u.uid + ':') === 0 || k === owedLostKey(u.uid)", '']] },
@@ -382,9 +384,14 @@ const NET = `(() => {
       await offline(P2, false);
       const refused = await until(async () => !Object.values(await owedKeys(P2)).some((v) => v.indexOf('ap-kat') >= 0), 40000);
       ok('(her write found it closed: what she owed of it is dropped)', !!refused, Object.keys(await owedKeys(P2)));
-      await P2.evaluate(() => persist()); // and the app saves again, still showing it, before the listener hears
+      // Her family changes again: her journey is listened to afresh, and the cache (which has heard) answers "none".
+      const l2 = await P2.evaluate(() => window.__jListens);
+      await P2.evaluate(() => { firebase.firestore().collection('households').doc(window.LL.householdId).update({ ['members.u-k2b-' + Date.now()]: 'caregiver' }).catch(() => {}); });
+      ok('(her journey is listened to afresh again)', !!(await until(() => P2.evaluate((n) => window.__jListens > n, l2), 20000)));
+      await sleep(1000);
+      await P2.evaluate(() => persist()); // and the app saves again before the listener hears the server
       await sleep(5000);
-      ok('(precondition: the listener has not heard the server yet)', await P2.evaluate(() => window.__jHeld.length > 0 && !!state.pregnancy));
+      ok('(precondition: the listener has not heard the server yet)', await P2.evaluate(() => window.__jHeld.length > 0));
       ok('K2 her closed journey is not written back by her write', (await adminGet(kat.jPath)) === null, await adminGet(kat.jPath));
       ok('K2 nor is anything of it owed any more', !Object.values(await owedKeys(P2)).some((v) => v.indexOf('ap-kat') >= 0), Object.keys(await owedKeys(P2)));
       await P2.evaluate(() => { window.__holdJ = false; window.__jHeld.splice(0).forEach((f) => f()); });
