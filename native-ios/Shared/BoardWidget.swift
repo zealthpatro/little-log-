@@ -46,6 +46,8 @@ struct BoardModel: Equatable {
     var age: String? = nil
     /// A month day in the place of the age line (spec F10).
     var moment: WidgetMoment? = nil
+    /// "Still asleep?" in the age line's place while a sleep has run too long.
+    var ask: String? = nil
     /// "Updated 3:14 AM".
     var updated = ""
     /// Feed, sleep, nappy, in that order.
@@ -147,7 +149,17 @@ enum BoardWidget {
         m.buttons = SmallButtons.faces(keys(picked: picked, allowed: allowed, healthOpen: baby.healthOpen ?? false), name: baby.name, napping: napping)
         // The medium button is wide enough for the whole action; the small one keeps "Sleep" (F9).
         for i in m.buttons.indices where napping && m.buttons[i].key == "sleep" { m.buttons[i].label = WCopy.buttonStopSleep }
+        askIfLong(&m, [baby], nowMs: nowMs)
         return m
+    }
+
+    /// "Still asleep?" takes the place of the age, and of a month day (spec 6.7).
+    fileprivate static func askIfLong(_ m: inout BoardModel, _ babies: [SmallSnapshot.Baby], nowMs: Double) {
+        guard babies.contains(where: { SmallWidget.napIsLong($0, nowMs: nowMs) }) else { return }
+        m.ask = WCopy.headerAsk
+        m.age = nil
+        m.moment = nil
+        SmallWidget.askAboutLongSleep(&m.buttons, of: babies, nowMs: nowMs)
     }
 }
 
@@ -180,6 +192,7 @@ extension BoardWidget {
         let napping = (opens.map { [$0] } ?? both).contains { SmallWidget.napStart($0) != nil }
         m.buttons = SmallWidget.twinFaces(keys(picked: picked, allowed: allowed, healthOpen: unwell), pair, opens: opens)
         for i in m.buttons.indices where napping && m.buttons[i].key == "sleep" { m.buttons[i].label = WCopy.buttonStopSleep }
+        askIfLong(&m, opens.map { [$0] } ?? both, nowMs: nowMs)
         return m
     }
 }

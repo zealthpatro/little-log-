@@ -93,7 +93,14 @@ struct BoardWidgetView: View {
     private var header: some View {
         HStack(spacing: 6) {
             SmallCub(width: Self.headerCubWidth)
-            if let m = moment {
+            if let ask = model.ask {
+                // The question never gives way; a long name truncates beside it.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if !model.name.isEmpty { words(model.name, 15, display: true) }
+                    words(ask, 11, 800).fixedSize()
+                }
+                .layoutPriority(1)
+            } else if let m = moment {
                 if model.name.isEmpty {
                     // Twins: the rows below name each baby; on a month day this line names them and says it.
                     ViewThatFits(in: .horizontal) {
@@ -253,7 +260,7 @@ struct BoardWidgetView: View {
             let unit = (space.size.width - gaps) / max(1, weights.reduce(0, +))
             HStack(spacing: SmallWidgetView.buttonGap) {
                 ForEach(Array(buttons.enumerated()), id: \.element.key) { i, button in
-                    Button(intent: CubbyOpenIntent(action: button.key, baby: button.baby ?? model.baby)) {
+                    Button(intent: CubbyOpenIntent(action: button.action ?? button.key, baby: button.baby ?? model.baby)) {
                         SmallButtonFace(button: button)
                     }
                     .buttonStyle(.plain)

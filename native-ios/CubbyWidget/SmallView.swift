@@ -212,7 +212,7 @@ struct SmallWidgetView: View {
     private var buttonRow: some View {
         HStack(spacing: Self.buttonGap) {
             ForEach(buttons, id: \.key) { button in
-                Button(intent: CubbyOpenIntent(action: button.key, baby: button.baby ?? model.baby)) {
+                Button(intent: CubbyOpenIntent(action: button.action ?? button.key, baby: button.baby ?? model.baby)) {
                     SmallButtonFace(button: button)
                 }
                 .buttonStyle(.plain)

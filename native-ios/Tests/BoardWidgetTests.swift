@@ -24,7 +24,7 @@ final class BoardWidgetTests: XCTestCase {
         ["id": id, "name": name, "age": ["unit": "month", "n": 2],
          "last": ["feed": or(feed), "sleep": or(sleep), "nappy": or(nappy)],
          "by": ["feed": or(by), "sleep": NSNull(), "nappy": NSNull()],
-         "nap": nap.map { ["start": $0, "ack": false] as [String: Any] as Any } ?? NSNull(), "healthOpen": healthOpen, "moments": []]
+         "nap": nap.map { ["start": $0, "ack": NSNull()] as [String: Any] as Any } ?? NSNull(), "healthOpen": healthOpen, "moments": []]
     }
 
     /// The snapshot app/widget-snapshot.js writes. `buttons: nil` is an older app, which has no such field.
@@ -495,5 +495,51 @@ extension BoardWidgetTests {
         XCTAssertEqual(m.moment?.line, "Robin and Wren" + WCopy.sepDot + "1 month today")
         XCTAssertEqual(m.moment?.a11y, "Robin is 1 month old today and Wren is 1 month old today")
         XCTAssertEqual(m.rows.count, 2, "times and statuses never move")
+    }
+}
+
+// ---- a long sleep asks "Still asleep?" (spec 6.7) -------------------------------------------------------------------
+extension BoardWidgetTests {
+    private var hour: Double { 3_600_000 }
+
+    private func asleep(_ hours: Double, ackHoursAgo: Double? = nil, day: Bool = false) -> BoardModel {
+        var b = baby(nap: nowMs - hours * hour)
+        if let a = ackHoursAgo { b["nap"] = ["start": nowMs - hours * hour, "ack": nowMs - a * hour] }
+        if day { b["moments"] = [["at": 1_794_873_600_000.0, "unit": "month", "n": 3]] }
+        return board(snap([b]))
+    }
+
+    func testASleepOfTwelveHoursAsksAndSendsTheStopToTheCorrectionSheet() {
+        let m = asleep(13)
+        XCTAssertEqual(m.ask, WCopy.headerAsk)
+        XCTAssertNil(m.age, "the age gives way to the question")
+        let sleep = m.buttons.first { $0.key == "sleep" }
+        XCTAssertEqual(sleep?.label, "Stop sleep")
+        XCTAssertEqual(sleep?.action, "sleepfix")
+        XCTAssertEqual(m.facts.first { $0.key == "sleep" }?.value, WCopy.statusAsleepNow, "the status stays as Home shows it")
+    }
+
+    func testAShorterSleepOrAFreshStillAsleepDoesNotAsk() {
+        XCTAssertNil(asleep(11.9).ask)
+        XCTAssertNil(asleep(11.9).buttons.first { $0.key == "sleep" }?.action)
+        XCTAssertNil(asleep(13, ackHoursAgo: 5.9).ask, "the parent said still asleep")
+        XCTAssertEqual(asleep(13, ackHoursAgo: 6).ask, WCopy.headerAsk, "that answer is six hours old")
+        XCTAssertEqual(asleep(25, ackHoursAgo: 1).ask, WCopy.headerAsk, "over a day, always")
+        XCTAssertNotNil(asleep(13, ackHoursAgo: 1).age)
+    }
+
+    func testTheQuestionTakesTheMonthDaysPlace() {
+        XCTAssertNil(asleep(13, day: true).moment)
+        XCTAssertNotNil(asleep(1, day: true).moment)
+    }
+
+    func testOneTwinAsleepTooLongAsksAndOpensThatTwinsSleep() {
+        var o = try! JSONSerialization.jsonObject(with: Data(snap([baby(), baby("b2", "Wren", nap: nowMs - 13 * hour)]).utf8)) as! [String: Any]
+        o["twins"] = true
+        let m = BoardWidget.model(json: json(o), now: now, calendar: utc)
+        XCTAssertEqual(m.ask, WCopy.headerAsk)
+        let sleep = m.buttons.first { $0.key == "sleep" }
+        XCTAssertEqual(sleep?.action, "sleepfix")
+        XCTAssertEqual(sleep?.baby, "b2")
     }
 }

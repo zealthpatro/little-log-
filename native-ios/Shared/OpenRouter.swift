@@ -204,12 +204,13 @@ enum OpenRouter {
     /// Main thread only. False, and nothing held, for a key no button has or a bad baby id.
     @discardableResult
     static func button(key: String, baby: String?) -> Bool {
-        guard let action = WActions.all.first(where: { $0.key == key && $0.places.contains("small") }),
-              baby.map(WidgetLink.isBabyId) ?? true else {
+        // "sleepfix" is not a button of its own: the Sleep button of a long sleep asks for the correction sheet.
+        let go = key == "sleepfix" ? key : WActions.all.first(where: { $0.key == key && $0.places.contains("small") })?.go
+        guard let target = go, baby.map(WidgetLink.isBabyId) ?? true else {
             log("CUBBY-ROUTE drop button")
             return false
         }
-        pendingWidget = WidgetTap(baby: baby, go: action.go)
+        pendingWidget = WidgetTap(baby: baby, go: target)
         if let host = buttonHost { openPendingWidget(web: host, later: buttonLater) }
         return true
     }
