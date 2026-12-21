@@ -43,7 +43,7 @@ const exists = (p) => fs.existsSync(p);
 /* ---- the binary's rules: from Swift when present, else pinned ---- */
 const PINNED = { ownerLen: 19, ownerPrefix: 'o1.', hexLo: [48, 57], hexUp: [97, 102], versions: [1], required: ['v', 'state', 'shortcuts'], args: ['v', 'json', 'owner'], ownerStates: ['ok', 'quiet'],
   small: ['v:Int', 'state:String', 'at:Double', 'activeBabyId:String?', 'babies:[Baby]', 'shortcuts:[String]?', 'buttons:[String]?', 'lockScreen:LockScreen?', 'hide:Bool?',
-    'id:String', 'name:String', 'last:Last', 'healthOpen:Bool?', 'age:Age?', 'by:By?', 'nap:Nap?', 'feed:Double?', 'sleep:Double?', 'nappy:Double?', 'unit:String', 'n:Int',
+    'id:String', 'name:String', 'last:Last', 'healthOpen:Bool?', 'age:Age?', 'by:By?', 'nap:Nap?', 'at:Double', 'unit:String', 'n:Int', 'feed:Double?', 'sleep:Double?', 'nappy:Double?', 'unit:String', 'n:Int',
     'feed:String?', 'sleep:String?', 'nappy:String?', 'start:Double'] };
 /* FROZEN: the 49.1 binary's rules as its Swift states them at 75551407 (WidgetStore.isOwnerTag and writeApp,
    SnapshotHead.parse, WSnapshot.versions, CubbyWidgetPlugin.setSnapshot, SmallSnapshot). Nothing reads Swift for this. */

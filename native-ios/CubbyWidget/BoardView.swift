@@ -18,6 +18,25 @@ struct BoardWidgetView: View {
 
     private var palette: SmallPalette { SmallPalette(scheme, renderingMode) }
 
+    /// On the Home Screen only, like the buttons (spec F10).
+    private var moment: WidgetMoment? {
+        SmallWidgetView.showsButtons(background: background ?? showsBackground, mode: renderingMode) ? model.moment : nil
+    }
+
+    /// Honey ink with a small star.
+    private func momentLine(_ text: String, size: CGFloat) -> some View {
+        HStack(spacing: 3) {
+            GlyphShape(glyph: .star).fill(palette.buttonInk(Self.honey)).frame(width: size, height: size).accessibilityHidden(true)
+            Text(text)
+                .brandFont(.body, size, weight: 800, scales: .footnote)
+                .foregroundStyle(palette.buttonInk(Self.honey))
+                .lineLimit(1)
+                .minimumScaleFactor(SmallWidgetView.minScale)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(moment?.a11y ?? text)
+    }
+
     /// The small widget's own rule: no buttons where the system takes our background away (StandBy).
     private var buttons: [SmallButton] {
         SmallWidgetView.showsButtons(background: background ?? showsBackground, mode: renderingMode) ? model.buttons : []
@@ -74,16 +93,39 @@ struct BoardWidgetView: View {
     private var header: some View {
         HStack(spacing: 6) {
             SmallCub(width: Self.headerCubWidth)
-            ViewThatFits(in: .horizontal) {
+            if let m = moment {
                 if model.name.isEmpty {
-                    EmptyView()  // twins: the rows below name each baby
-                } else if let age = model.age {
+                    // Twins: the rows below name each baby; on a month day this line names them and says it.
+                    ViewThatFits(in: .horizontal) {
+                        momentLine(m.line, size: 11).fixedSize()
+                        momentLine(m.line, size: 9.5).fixedSize()
+                        if m.shared {
+                            momentLine(m.text, size: 11)
+                        } else {
+                            HStack(spacing: 6) {
+                                words(m.name, 12, 800)
+                                momentLine(m.text, size: 11).fixedSize()
+                            }
+                        }
+                    }
+                    .layoutPriority(1)
+                } else {
+                    // The month day is never the part that goes: a long name truncates beside it.
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        words(model.name, 15, display: true).fixedSize()
-                        words(age, 11, soft: true).fixedSize()
+                        words(model.name, 15, display: true)
+                        momentLine(m.text, size: 11).fixedSize()
                     }
                 }
-                words(model.name, 15, display: true)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    if let age = model.age {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            words(model.name, 15, display: true).fixedSize()
+                            words(age, 11, soft: true).fixedSize()
+                        }
+                    }
+                    words(model.name, 15, display: true)
+                }
             }
             Spacer(minLength: 4)
             words(model.updated, 11, soft: true).fixedSize()
@@ -153,6 +195,7 @@ struct BoardWidgetView: View {
 
     // ---- large -----------------------------------------------------------------------------------------------------
 
+    static let honey = "feed"
     static let bigSize: CGFloat = 30
     static let headerCubWidth: CGFloat = 22
     static let labelRow: CGFloat = 15

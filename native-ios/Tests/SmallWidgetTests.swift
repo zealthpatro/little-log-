@@ -484,3 +484,85 @@ extension SmallWidgetTests {
         XCTAssertEqual(WidgetChoices.list(nil).count, 0)
     }
 }
+
+// ---- month days (spec F10): "3 months today", on the day only ---------------------------------------------------------
+extension SmallWidgetTests {
+    private var dayStart: Double { 1_794_873_600_000 }
+
+    private func moments(_ list: [[String: Any]]?) -> [String: Any] {
+        var b = baby("b1", "Robin", feed: feedMs)
+        if let l = list { b["moments"] = l }
+        return b
+    }
+    private func day(_ unit: String, _ n: Int, at: Double? = nil) -> [String: Any] { ["at": at ?? dayStart, "unit": unit, "n": n] }
+
+    private func withMoments(_ list: [[String: Any]]?, now at: Double? = nil) -> SmallWidgetModel {
+        let when = at.map { Date(timeIntervalSince1970: $0 / 1000) } ?? now
+        return SmallWidget.model(json: app(at: when.timeIntervalSince1970 * 1000, babies: [moments(list)]), now: when, calendar: utc)
+    }
+
+    func testAMonthDayRenamesTheLabelAndOpensTheMonthCard() {
+        let m = withMoments([day("month", 3)]).moment
+        XCTAssertEqual(m?.name, "Robin")
+        XCTAssertEqual(m?.tail, WCopy.sepDot + "3 months today")
+        XCTAssertEqual(m?.line, "3 months today")
+        XCTAssertEqual(m?.a11y, "Robin is 3 months old today")
+        XCTAssertEqual(m?.url.absoluteString, "https://little-cubby.com/app/?go=monthcard&baby=b1&m=3&from=widget")
+        XCTAssertEqual(withMoments([day("month", 3)]).labelTail, WCopy.sepDot + WCopy.smallLastFeed, "the plain label stays for the screens that never celebrate")
+    }
+
+    func testOnlyTheExactDayCounts() {
+        XCTAssertNotNil(withMoments([day("month", 3)], now: dayStart).moment, "midnight")
+        XCTAssertNotNil(withMoments([day("month", 3)], now: dayStart + 86_400_000 - 1).moment, "the last millisecond")
+        XCTAssertNil(withMoments([day("month", 3)], now: dayStart - 1).moment, "the day before")
+        XCTAssertNil(withMoments([day("month", 3)], now: dayStart + 86_400_000).moment, "the day after")
+        XCTAssertNil(withMoments([]).moment)
+        XCTAssertNil(withMoments(nil).moment, "an older app")
+        XCTAssertEqual(withMoments([day("month", 4, at: dayStart + 86_400_000 * 30), day("month", 3)]).moment?.line, "3 months today")
+    }
+
+    func testYearsAndTheFirstMonthSayThemselves() {
+        XCTAssertEqual(withMoments([day("month", 1)]).moment?.line, "1 month today")
+        XCTAssertEqual(withMoments([day("year", 1)]).moment?.line, "1 year today")
+        XCTAssertEqual(withMoments([day("year", 1)]).moment?.url.absoluteString, "https://little-cubby.com/app/?go=monthcard&baby=b1&m=12&from=widget")
+        XCTAssertEqual(withMoments([day("year", 2)]).moment?.line, "2 years today")
+        XCTAssertEqual(withMoments([day("year", 2)]).moment?.url.absoluteString, "https://little-cubby.com/app/?go=monthcard&baby=b1&m=24&from=widget")
+        XCTAssertEqual(withMoments([day("month", 1)]).moment?.a11y, "Robin is 1 month old today")
+        XCTAssertEqual(withMoments([day("year", 2)]).moment?.a11y, "Robin is 2 years old today")
+    }
+
+    func testANameThatLooksLikeAPlaceholderIsNotFilled() {
+        var b = moments([day("month", 3)]); b["name"] = "{age}"
+        let m = SmallWidget.model(json: app(babies: [b]), now: now, calendar: utc)
+        XCTAssertEqual(m.moment?.name, "{age}")
+        XCTAssertEqual(m.moment?.tail, WCopy.sepDot + "3 months today")
+    }
+
+    private func twinsDay(_ a: [[String: Any]], _ b: [[String: Any]]) -> SmallWidgetModel {
+        var x = baby("b1", "Robin", feed: feedMs), y = baby("b2", "Wren", feed: feedMs)
+        x["moments"] = a; y["moments"] = b
+        var o = try! JSONSerialization.jsonObject(with: Data(app(babies: [x, y]).utf8)) as! [String: Any]
+        o["twins"] = true
+        return model(json(o))
+    }
+
+    func testTwinsShareOneLineWhenBothHaveTheDay() {
+        let m = twinsDay([day("month", 3)], [day("month", 3)]).moment
+        XCTAssertEqual(m?.name, "Robin and Wren")
+        XCTAssertEqual(m?.text, "3 months today")
+        XCTAssertEqual(m?.shared, true)
+        XCTAssertEqual(m?.line, "Robin and Wren" + WCopy.sepDot + "3 months today")
+        XCTAssertEqual(m?.a11y, "Robin is 3 months old today and Wren is 3 months old today")
+        XCTAssertEqual(m?.url.absoluteString, "https://little-cubby.com/app/?go=monthcard&baby=b1&m=3&from=widget")
+    }
+
+    func testOneTwinsDayIsThatTwinsAndDifferentDaysAreNone() {
+        let one = twinsDay([], [day("month", 3)]).moment
+        XCTAssertEqual(one?.name, "Wren")
+        XCTAssertEqual(one?.shared, false, "one twin's day says which twin")
+        XCTAssertEqual(one?.line, "Wren" + WCopy.sepDot + "3 months today")
+        XCTAssertEqual(one?.url.absoluteString, "https://little-cubby.com/app/?go=monthcard&baby=b2&m=3&from=widget")
+        XCTAssertNil(twinsDay([day("month", 3)], [day("month", 2)]).moment)
+        XCTAssertNil(twinsDay([], []).moment)
+    }
+}

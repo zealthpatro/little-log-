@@ -44,6 +44,8 @@ struct BoardModel: Equatable {
     var name = ""
     /// "2 months old", or nil when the birth date is unknown.
     var age: String? = nil
+    /// A month day in the place of the age line (spec F10).
+    var moment: WidgetMoment? = nil
     /// "Updated 3:14 AM".
     var updated = ""
     /// Feed, sleep, nappy, in that order.
@@ -113,6 +115,7 @@ enum BoardWidget {
         m.age = ageText(baby.age)
         let at = WidgetClock.parts(s.at, calendar)
         m.updated = WCopy.fill(WCopy.headerUpdated, ["time": at.clock + " " + at.meridiem])
+        m.moment = SmallWidget.moment([baby], nowMs: nowMs)
 
         func fact(_ key: String, _ label: String, _ ms: Double?, by: String?, empty: String, none: String, said: String) -> BoardFact {
             guard let t = WidgetAnchor(ms, nowMs: nowMs, calendar: calendar) else {
@@ -158,6 +161,7 @@ extension BoardWidget {
         m.baby = WidgetLink.isBabyId(target) ? target : nil
         let at = WidgetClock.parts(s.at, calendar)
         m.updated = WCopy.fill(WCopy.headerUpdated, ["time": at.clock + " " + at.meridiem])
+        m.moment = SmallWidget.moment(both, nowMs: nowMs)
         m.rows = both.map { b in
             if let start = SmallWidget.napStart(b) {
                 let p = WidgetClock.parts(start, calendar)

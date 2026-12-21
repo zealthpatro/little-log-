@@ -468,3 +468,32 @@ extension BoardWidgetTests {
         XCTAssertEqual(pick("b3", twins: false, three).name, "Finch")
     }
 }
+
+// ---- month days on the board (spec F10) ------------------------------------------------------------------------------
+extension BoardWidgetTests {
+    private func withDay(_ ms: [[String: Any]]) -> BoardModel {
+        var b = baby(); b["moments"] = ms
+        return board(snap([b]))
+    }
+
+    func testTheAgeLineBecomesTheMonthDay() {
+        let m = withDay([["at": 1_794_873_600_000.0, "unit": "month", "n": 3]]).moment
+        XCTAssertEqual(m?.line, "3 months today")
+        XCTAssertEqual(m?.a11y, "Robin is 3 months old today")
+        XCTAssertEqual(m?.url.absoluteString, "https://little-cubby.com/app/?go=monthcard&baby=b1&m=3&from=widget")
+        XCTAssertEqual(board(snap([baby()])).moment, nil)
+        XCTAssertEqual(withDay([["at": 1_794_873_600_000.0 - 86_400_000, "unit": "month", "n": 2]]).moment?.line, nil)
+    }
+
+    func testTwinsOnTheBoardShareTheLine() {
+        var a = baby(), b = baby("b2", "Wren")
+        let d: [[String: Any]] = [["at": 1_794_873_600_000.0, "unit": "month", "n": 1]]
+        a["moments"] = d; b["moments"] = d
+        var o = try! JSONSerialization.jsonObject(with: Data(snap([a, b]).utf8)) as! [String: Any]
+        o["twins"] = true
+        let m = BoardWidget.model(json: json(o), now: now, calendar: utc)
+        XCTAssertEqual(m.moment?.line, "Robin and Wren" + WCopy.sepDot + "1 month today")
+        XCTAssertEqual(m.moment?.a11y, "Robin is 1 month old today and Wren is 1 month old today")
+        XCTAssertEqual(m.rows.count, 2, "times and statuses never move")
+    }
+}
