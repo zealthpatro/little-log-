@@ -800,7 +800,7 @@ SECTIONS.S8b = async (b, base, R) => {
    precondition asserted first (a broken one is a FAIL, never a pass):
      1 up   2 slow   3 keep   4 again   5 signout-held (ii)   6 stop-said (settles the main run)   7 signout-after
      8 signout-held (i)   9 sync-throw   10 done-on-top (last: the goodbye covers the page).
-   S8c.voice is not a step: it judges what steps 1, 2 and 5 read off the card, with voice() lifted by name from
+   S8c.voice is not a step: it judges what steps 1, 2 and 5 read off the card (F4 from step 7c's waiting slow view), with voice() lifted by name from
    test/refused-save-toast.test.js (one rule, not a copy). */
 function liftVoice() {
   const src = fs.readFileSync(path.join(ROOT, 'test', 'refused-save-toast.test.js'), 'utf8');
@@ -964,13 +964,15 @@ SECTIONS.S8c = async (b, base, R) => {
        view changed while it was hidden (waiting -> deleting). Staged: waiting, the card hidden the way Keep hides it, the
        store flips, then the tap that brings it back. */
     await setDeleting(false);
-    await waitCard((c) => !!c && c.title === 'Finish signing in to continue', 2000);
+    const rsPre = await waitCard((c) => !!c && c.title === 'Finish signing in to continue', 2000);
     await page.evaluate(() => { delCardGone(); });
     await setDeleting(true);
-    await page.evaluate(() => { doDeleteAccount(); window.__rs = { c: window.__card(), s: window.__status() }; });
+    await page.evaluate(() => { doDeleteAccount(); const ov = document.getElementById('cb-del-working'); window.__rs = { c: window.__card(), s: window.__status(), desc: ov ? (ov.getAttribute('aria-describedby') || '').split(/\s+/).map((id) => document.getElementById(id)).filter((n) => n && ov.contains(n)).map((n) => n.textContent.trim()).join(' ') : null }; });
     const rs = await page.evaluate(() => window.__rs);
     R.ok('S8c.reshow-silent', 'step 7c: a card brought back after Keep, whose view changed while it was hidden, draws the new heading and says nothing in its status region (the focus move reads the label); the region is there, inside the dialog',
-      !!rs.c && rs.c.title === 'Deleting your account' && !!rs.s && rs.s.count === 1 && rs.s.text === '', { rs });
+      !!rsPre && rsPre.title === 'Finish signing in to continue' && !!rs.c && rs.c.title === 'Deleting your account' && !!rs.s && rs.s.count === 1 && rs.s.text === '', { rsPre, rs });
+    R.ok('S8c.reshow-described', 'step 7c: the re-shown card, silent in its status region, is still described by its line: the dialog\'s aria-describedby resolves inside it to "This usually takes a few seconds."',
+      !!rs.c && rs.desc === 'This usually takes a few seconds.', { rs });
     await settleRun(iF, 'nothing'); await sleep(300);
     await sleep(2200);   // the stop's toast has gone
     await setDeleting(false);
@@ -1020,7 +1022,7 @@ SECTIONS.S8c = async (b, base, R) => {
     });
     R.ok('S8c.done-on-top', 'step 10: a finished deletion leaves no card, and the goodbye is at the centre with its Close focused', !d10.card && d10.goodbye && d10.top && d10.focus === 'cb-del-done', d10);
 
-    // S8c.voice: one rule, not a copy; judged on what the live card said at steps 1, 2 and 5
+    // S8c.voice: one rule, not a copy; judged on what the live card said at steps 1, 2 and 5, and F4 at step 7c's waiting slow view
     const voice = liftVoice();
     R.ok('S8c.voice-lift', 'voice() is lifted by name from test/refused-save-toast.test.js (a lift that finds nothing fails)', typeof voice === 'function');
     if (typeof voice === 'function') {
@@ -1075,7 +1077,7 @@ SECTIONS.S8c = async (b, base, R) => {
     signOut: () => p7.evaluate(async () => { const n = window.__utAuth.signOuts; let r; try { r = await window.LL.signOut(); } catch (e) { return { threw: e.message }; }
       const t = document.getElementById('toast');
       return { r: r === false ? false : String(r), wipes: window.__w7.slice(), signOuts: window.__utAuth.signOuts - n, still: !!window.LL.auth.currentUser,
-        toast: t ? { text: t.textContent, show: t.classList.contains('show') } : null }; }),
+        toast: t ? { text: t.textContent, show: t.classList.contains('show'), z: Number(getComputedStyle(t).zIndex) || 0 } : null }; }),
   });
 
   /* Two more callers of LL.signOut that change their screen first, driven the way S8c.signout-stranded drives the conn-card
@@ -1106,7 +1108,8 @@ SECTIONS.S8c = async (b, base, R) => {
     const fr = /if \(outBtn\) outBtn\.onclick = (function \(\) \{[\s\S]*?\n    \})(?=;)/.exec(src);
     const cm = /function closeModal\(\) \{[^\n]*\}/.exec(src);
     out.firstRunLifted = !!(fr && cm);
-    if (fr && cm) {
+    out.firstRunClean = !document.getElementById('llModalOv');   // the staged sheet is the only one, or both rows fail as a broken premise
+    if (fr && cm && out.firstRunClean) {
       const sheet = document.createElement('div'); sheet.id = 'llModalOv'; sheet.textContent = 'first run';
       document.body.appendChild(sheet);
       const closeModal = new Function(cm[0] + '\nreturn closeModal;')();
@@ -1132,6 +1135,7 @@ SECTIONS.S8c = async (b, base, R) => {
     R.ok('S8c.signout-held-tab', 'step 7b: with her deletion beating in another tab (1 s old), LL.signOut() wipes nothing, signs nothing out, keeps her signed in, and says "Your account is being deleted in another tab. You can log out once it finishes."',
       uid === 'zz-tab-hold' && !h.threw && h.wipes.length === 0 && h.signOuts === 0 && h.still && !!h.toast && h.toast.show && h.toast.text === 'Your account is being deleted in another tab. You can log out once it finishes.', { uid, h });
     R.ok('S8c.signout-held-false', 'step 7b: the held Log out answers its caller false (not undefined, not true)', !h.threw && h.r === false, { h });
+    R.ok('S8c.signout-held-tab-above', 'step 7b: the cross-tab toast sits above every sheet and cover its callers put back (z above 99999: the join wait, the first-run sheet)', !!h.toast && h.toast.z > 99999, { h });
     // The cross-tab toast, judged by the same voice() as the card's words.
     const voice7 = liftVoice();
     R.ok('S8c.signout-held-tab-voice', 'step 7b: the cross-tab toast is judged by voice() lifted from test/refused-save-toast.test.js: no breaks (and the judge fails a dashed copy of it)',
@@ -1163,7 +1167,7 @@ SECTIONS.S8c = async (b, base, R) => {
     R.ok('S8c.invite-mismatch-held', 'step 7b: the invite-mismatch screen\'s "Try a different sign in" (its real handler, lifted) steps aside at once, and with the Log out held the screen is visible again',
       cl.mismatchLifted && cl.mismatchDuring === 'none' && !!cl.mismatchAfter && cl.mismatchAfter.connected && cl.mismatchAfter.display === 'flex', cl);
     R.ok('S8c.first-run-held', 'step 7b: the first-run sheet\'s "Log out" (its real handler, lifted) closes the sheet at once as it always did, and with the Log out held the same sheet is back',
-      cl.firstRunLifted && cl.firstRunDuring === false && cl.firstRunAfter === true, cl);
+      cl.firstRunLifted && cl.firstRunClean && cl.firstRunDuring === false && cl.firstRunAfter === true, cl);
     await K.beat(uid, 20000);   // the heartbeat of a tab that closed: older than 15 s, so it is not believed
     const a = await K.signOut();
     R.ok('S8c.signout-held-tab-aged', 'step 7b, the companion: the same beat 20 s old holds nothing, so the hold cannot stick and the matcher can see a sign-out (a wipe, a sign-out, signed out)',
@@ -1182,7 +1186,7 @@ SECTIONS.S8c = async (b, base, R) => {
     R.ok('S8c.invite-mismatch-ahead', 'step 7b, the companion: with the Log out going ahead the mismatch screen is removed, so the "visible again" matcher can see the other outcome',
       cl2.mismatchLifted && !!cl2.mismatchAfter && cl2.mismatchAfter.connected === false, cl2);
     R.ok('S8c.first-run-ahead', 'step 7b, the companion: with the Log out going ahead the first-run sheet stays closed, so the "sheet is back" matcher can see the other outcome',
-      cl2.firstRunLifted && cl2.firstRunDuring === false && cl2.firstRunAfter === false, cl2);
+      cl2.firstRunLifted && cl2.firstRunClean && cl2.firstRunDuring === false && cl2.firstRunAfter === false, cl2);
     R.ok('S8c.signout-other-uid', 'step 7b: a fresh heartbeat under another uid does NOT hold her Log out: it wipes, signs out, answers not-false and says nothing of another tab',
       uid === 'zz-tab-hold-b' && !x.threw && x.wipes.includes('signout') && x.signOuts === 1 && !x.still && x.r !== false && !(x.toast && x.toast.show && /another tab/.test(x.toast.text)), { uid, x });
   } finally { await o7b.ctx.close(); }
@@ -2499,7 +2503,7 @@ const ALL_MUTANTS = [
     edits: [["    if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return false;\n", '']] },
   /* no-tab-hold: Log out stops looking for her deletion running in another tab. */
   { id: 'no-tab-hold', file: 'app/store-firebase.js', want: ['S8c.signout-held-tab'], sections: ['S8c'],
-    edits: [["    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Your account is being deleted in another tab. You can log out once it finishes.'); } catch (e) {} return false; }\n", '']] },
+    edits: [["    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Your account is being deleted in another tab. You can log out once it finishes.', { above: true }); } catch (e) {} return false; }\n", '']] },
   { id: 'hold-silent', file: 'app/index.html', want: ['S8c.signout-held-i', 'S8c.signout-held-ii'], sections: ['S8c'],
     edits: [['const hold=run.held?', 'const hold=false?']] },
   { id: 'stop-toast-short', file: 'app/index.html', want: ['S8c.stop-said'], sections: ['S8c'],
@@ -2532,7 +2536,13 @@ const ALL_MUTANTS = [
   { id: 'other-uid-holds', file: 'app/store-firebase.js', want: ['S8c.signout-other-uid'], sections: ['S8c'],
     edits: [["Number(localStorage.getItem(DELETING + ((u && u.uid) || ''))) || 0;", "Number(localStorage.getItem(DELETING + ((u && u.uid) || '')) || localStorage.getItem(DELETING + 'zz-someone-else')) || 0;"]] },
   { id: 'tab-toast-dashed', file: 'app/store-firebase.js', want: ['S8c.signout-held-tab-voice'], sections: ['S8c'],
-    edits: [["window.toast('Your account is being deleted in another tab. You can log out once it finishes.')", "window.toast('Your account is being deleted in another tab \u2014 you can log out once it finishes.')"]] },
+    edits: [["window.toast('Your account is being deleted in another tab. You can log out once it finishes.', { above: true })", "window.toast('Your account is being deleted in another tab \u2014 you can log out once it finishes.', { above: true })"]] },
+  /* tab-toast-below: the cross-tab toast no longer asks to sit above the screen its caller put back, so it hides under it. */
+  { id: 'tab-toast-below', file: 'app/store-firebase.js', want: ['S8c.signout-held-tab-above'], sections: ['S8c'],
+    edits: [["once it finishes.', { above: true });", "once it finishes.');"]] },
+  /* no-describedby: the card is labelled by its heading only, so a silent re-show never says its line. */
+  { id: 'no-describedby', file: 'app/index.html', want: ['S8c.reshow-described'], sections: ['S8c'],
+    edits: [["    ov.setAttribute('aria-describedby','cb-del-line cb-del-hold cb-del-small');\n", '']] },
   /* The third round. small-while-running: the waiting small line is drawn in the running slow state too. grace-status-first:
      the status region is written without the "it already existed" guard, so the first draw and a re-show after Keep speak.
      status-outside-dialog: the status node is back on the body, outside the modal. signout-ahead-false: a Log out that goes

@@ -1381,7 +1381,7 @@
     if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return false;
     /* Her deletion running in ANOTHER tab of hers holds Log out here too: that tab's heartbeat (cubby-deleting:<uid>,
        T106) is believed only while 0 to 15 s old, so a closed tab lets go of this hold within 15 s. */
-    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Your account is being deleted in another tab. You can log out once it finishes.'); } catch (e) {} return false; }
+    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Your account is being deleted in another tab. You can log out once it finishes.', { above: true }); } catch (e) {} return false; }
     // First, before anything waits: a re-listen waits while she signs out (T94 rounds 3, 4). A wait, never a drop:
     // the sign-out's teardown drops it once she has really left; if she has not, it goes after.
     relistenHold = true;

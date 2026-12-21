@@ -2905,6 +2905,9 @@ function toast(msg,opts){
     t.appendChild(a);
   } else { t.textContent=msg; }
   t.classList.toggle('tappable',!!opts.tapToDismiss);
+  /* opts.above: a toast answering a tap made on a sheet or cover (a held Log out) must sit above that screen, which can be
+     at z 99999; it stays click-through. Every other toast is back at the stylesheet's z. */
+  t.style.zIndex=opts.above?'100001':'';
   t.onclick=opts.tapToDismiss?function(){ clearTimeout(t._tm); t.classList.remove('show'); }:null;
   t.classList.add('show');
   clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove('show'),opts.ms||(opts.action?5000:1900));
@@ -10548,6 +10551,8 @@ function delCard(run){
     ov.setAttribute('aria-modal','true');
     ov.setAttribute('tabindex','-1');
     ov.setAttribute('aria-labelledby','cb-del-working-title');
+    /* The words under the heading describe the dialog, so a card drawn again (silent on purpose) is still read in full. */
+    ov.setAttribute('aria-describedby','cb-del-line cb-del-hold cb-del-small');
     const st0=document.createElement('div'); st0.id='cb-del-status';
     st0.setAttribute('role','status'); st0.setAttribute('aria-live','polite');
     st0.style.cssText='position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0';
@@ -10555,11 +10560,11 @@ function delCard(run){
     ov.appendChild(st0); ov.appendChild(ct0);
     document.body.appendChild(ov);
   }
-  const hold=run.held?`<div class="cb-del-sub" data-del="hold" style="line-height:1.55;font-weight:600;margin-top:10px">You can log out once this finishes.</div>`:'';
+  const hold=run.held?`<div class="cb-del-sub" id="cb-del-hold" data-del="hold" style="line-height:1.55;font-weight:600;margin-top:10px">You can log out once this finishes.</div>`:'';
   const head=waiting?'Finish signing in to continue':run.slow?'Still working on it':'Deleting your account';
   const line=run.slow?'This is taking longer than usual. You can keep using Cubby in the meantime.':'This usually takes a few seconds.';
-  const lineHtml=!waiting?`<div class="cb-del-sub" data-del="line" style="line-height:1.55;font-weight:600">${line}</div>`:'';
-  const small=waiting?`<div class="cb-del-sub" data-del="small" style="line-height:1.55;font-weight:600;margin-top:10px">Your account isn’t deleted yet. To finish, sign in again and delete your account.</div>`:'';
+  const lineHtml=!waiting?`<div class="cb-del-sub" id="cb-del-line" data-del="line" style="line-height:1.55;font-weight:600">${line}</div>`:'';
+  const small=waiting?`<div class="cb-del-sub" id="cb-del-small" data-del="small" style="line-height:1.55;font-weight:600;margin-top:10px">Your account isn’t deleted yet. To finish, sign in again and delete your account.</div>`:'';
   const more=run.slow?`${small}
     <button id="cb-del-keep" style="margin-top:22px;border:none;border-radius:var(--r-card);padding:15px 24px;background:#C97FA0;color:#1A1614;font-weight:800;cursor:pointer;font-family:inherit">Keep using Cubby</button>`:'';
   ov.querySelector('#cb-del-content').innerHTML=`
