@@ -306,6 +306,7 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
       const cx = { RELISTEN_KEY: 'cubby-relisten', relistenDue: false, relistenTimer: null, relistenFor: null, relistenHold: false,
         deletingAccount: false, accessLostShown: false, hhRef: { id: 'H1' }, Date, setTimeout, clearTimeout, Promise, Error,
         beatStart() {}, beatStop() {},   // T106's cross-tab deletion marker (access-lost-emu R5c-R5g drive it)
+        deletingElsewhere: () => false,   // LL.signOut asks whether her deletion runs in another tab
         sessionStorage: { getItem: () => null, setItem() {} }, localStorage: { removeItem() {} }, location: { reload() { at('reload'); } },
         document: page(env), console: { warn() {} }, pushTimer: null, pushNow: () => Promise.resolve(),
         window: { LL: {}, widgetWipe() {}, cubbyReleaseDevicePush: () => new Promise((r) => setTimeout(r, 2500)) },
@@ -357,7 +358,7 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
       for (; i >= 0 && j < STORE.length; j++) { if (STORE[j] === '{') d++; else if (STORE[j] === '}' && --d === 0) { body = STORE.slice(i, j + 1); break; } }
       const c = { out: 0, flush: 0 };
       const cx = { window: { LL: {} }, setTimeout, clearTimeout, Promise, localStorage: { removeItem() {} },
-        auth: { currentUser: { uid: 'u' }, signOut() { c.out++; } }, teardown() {}, pushTimer: 1, cancelRelisten() {}, relistenHold: false,
+        auth: { currentUser: { uid: 'u' }, signOut() { c.out++; } }, teardown() {}, pushTimer: 1, cancelRelisten() {}, relistenHold: false, deletingElsewhere: () => false,
         pushNow() { c.flush++; cx.pushTimer = null; return new Promise(() => {}); } };
       vm.createContext(cx); vm.runInContext(body || '', cx);
       const t0 = Date.now();

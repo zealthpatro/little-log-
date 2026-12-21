@@ -1381,7 +1381,7 @@
     if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return false;
     /* Her deletion running in ANOTHER tab of hers holds Log out here too: that tab's heartbeat (cubby-deleting:<uid>,
        T106) is believed only while 0 to 15 s old, so a closed tab lets go of this hold within 15 s. */
-    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Hold on, your account is being deleted in another tab.'); } catch (e) {} return false; }
+    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Your account is being deleted in another tab. You can log out once it finishes.'); } catch (e) {} return false; }
     // First, before anything waits: a re-listen waits while she signs out (T94 rounds 3, 4). A wait, never a drop:
     // the sign-out's teardown drops it once she has really left; if she has not, it goes after.
     relistenHold = true;
@@ -5249,7 +5249,7 @@
     if (memberTickBusy) return;
     if (document.visibilityState === 'visible' && navigator.onLine !== false) {
       memberTickBusy = true;
-      Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; });
+      Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; }).catch(function () {});
     }
   }, MEMBER_TICK_MS);
 
@@ -6512,7 +6512,15 @@
       + (opts.asStep ? '' : '<button id="llFrOut" class="ll-modal-btn ll-ghost" style="margin-top:10px">Log out</button>'),
       { locked: true, blur: true });
     var outBtn = document.getElementById('llFrOut');
-    if (outBtn) outBtn.onclick = function () { closeModal(); window.LL.signOut(); };
+    /* The sheet closes at once, as it always did. A held Log out (her deletion is running) answers false: the same sheet,
+       kept aside, goes back on screen so she is never left with nothing in front of her. */
+    if (outBtn) outBtn.onclick = function () {
+      var m = document.getElementById('llModalOv'), host = m && m.parentNode, next = m && m.nextSibling;
+      closeModal();
+      Promise.resolve(window.LL.signOut()).then(function (r) {
+        if (r === false && m && host && !document.getElementById('llModalOv')) { try { host.insertBefore(m, next && next.parentNode === host ? next : null); } catch (e) {} }
+      }, function () {});
+    };
     function pickBear() { if (window.openBearPicker) window.openBearPicker('member', uid); }
     document.getElementById('llFrBear').onclick = pickBear;
     document.getElementById('llFrBearBtn').onclick = pickBear;

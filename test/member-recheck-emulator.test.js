@@ -70,7 +70,7 @@ const get = (url) => new Promise((res) => {
 
 /* MUTANTS: one line out of the store the browser is served (the checkout's own file stays as it is). `red` names the
    rows that must FAIL; a mutation that no longer applies fails too, since it would prove nothing. */
-const TICK_BODY = "  var memberTickBusy = false;   // a tick skips while its last ask is still out: a slow answer is not stacked under the next\n  setInterval(function () {\n    if (memberTickBusy) return;\n    if (document.visibilityState === 'visible' && navigator.onLine !== false) {\n      memberTickBusy = true;\n      Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; });\n    }\n  }, MEMBER_TICK_MS);\n";
+const TICK_BODY = "  var memberTickBusy = false;   // a tick skips while its last ask is still out: a slow answer is not stacked under the next\n  setInterval(function () {\n    if (memberTickBusy) return;\n    if (document.visibilityState === 'visible' && navigator.onLine !== false) {\n      memberTickBusy = true;\n      Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; }).catch(function () {});\n    }\n  }, MEMBER_TICK_MS);\n";
 const MUTANTS = [
   { id: 'no-tick', what: 'the 5 minute tick removed', sections: ['T1', 'T1c'],
     red: ['T1 tick: the note comes up within 15 s of the removal', 'T1c visible: at least 2 checks in 10 s and no note'],
@@ -86,10 +86,10 @@ const MUTANTS = [
     edits: [['    if (memberTickBusy) return;\n', '']] },
   { id: 'tick-never-released', what: 'the tick never clears its in-flight flag, so one ask is the last it ever sends', sections: ['T1d'],
     red: ['T1d release: after the held ask is answered, a later tick sends again'],
-    edits: [['.finally(function () { memberTickBusy = false; });', ';']] },
+    edits: [['.finally(function () { memberTickBusy = false; }).catch(function () {});', '.catch(function () {});']] },
   { id: 'tick-sync-throw', what: 'the tick is the old shape (the call outside a promise), so one synchronous throw leaves the flag set for good', sections: ['T1d'],
     red: ['T1d sync throw: after one synchronous throw from the check, a later tick still sends'],
-    edits: [['Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; });', 'Promise.resolve(recheckMembership(true)).finally(function () { memberTickBusy = false; });']] },
+    edits: [['Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; }).catch(function () {});', 'Promise.resolve(recheckMembership(true)).finally(function () { memberTickBusy = false; });']] },
   { id: 'no-refused-trigger', what: 'a refused save does not ask', sections: ['T2'],
     red: ['T2 refused save: the note comes up within 10 s of the log'],
     edits: [[REFUSED_LINE, '']] },
@@ -233,7 +233,7 @@ async function until(fn, ms) {
   const servedIndex = await fetch(`http://localhost:${WEB_PORT}/app/index.html`).then((r) => r.text()).catch(() => '');
   ok('and THIS checkout\'s index.html', servedIndex === fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8'));
   const MUT_STORE = stagedStore(MUTANT);
-  ok(MUTANT ? 'the mutation ' + MUTANT + ' applies' : '(the staged-throw line applies to the served store)', !!MUT_STORE);
+  ok(MUTANT ? 'the mutation ' + MUTANT + ' applies' : '(the store is served with the one inert staging line, the staged-throw hook, and nothing else changed)', !!MUT_STORE);
 
   const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
   const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
@@ -244,6 +244,13 @@ async function until(fn, ms) {
   const phones = [];
   let HID = '';   // the family under test; set once Olga has booted
 
+  /* A check is a batchGet that names the household document itself, compared by exact name: a substring also
+     counts a read of households/<id>/members/..., or of another household whose id starts the same. */
+  const isCheck = (rq) => {
+    if (!HID || rq.method() !== 'POST' || !/documents:batchGet/.test(rq.url())) return false;
+    let docs = []; try { docs = JSON.parse(rq.postData() || '').documents || []; } catch (e) {}
+    return docs.some((d) => typeof d === 'string' && d.endsWith('/documents/households/' + HID));
+  };
   /* One browser context per phone. Exactly ONE request handler per page; its first statement only records a check. */
   const openPhone = async (label, o) => {
     o = o || {};
@@ -255,16 +262,10 @@ async function until(fn, ms) {
     await page.setRequestInterception(true);
     page.on('request', (rq) => {
       const u = rq.url();
-      if (rq.method() === 'POST' && /documents:batchGet/.test(u) && HID) {
-        let body = ''; try { body = rq.postData() || ''; } catch (e) {}
-        // A check is a batchGet that names the household document itself, compared by exact name: a substring also
-        // counts a read of households/<id>/members/..., or of another household whose id starts the same.
-        let docs = []; try { docs = JSON.parse(body).documents || []; } catch (e) {}
-        if (docs.some((d) => typeof d === 'string' && d.endsWith('/documents/households/' + HID))) page.__checks.push(Date.now());
-      }
+      if (isCheck(rq)) page.__checks.push(Date.now());
       if (MUT_STORE && /\/app\/store-firebase\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: MUT_STORE });
       else if (page.__listenCut && /\/Listen\/channel/.test(u)) rq.abort('internetdisconnected');
-      else if (page.__hold && rq.method() === 'POST' && /documents:batchGet/.test(u)) page.__held.push(rq);   // T1d: the answer waits
+      else if (page.__hold && isCheck(rq)) page.__held.push(rq);   // T1d: only a check (a batchGet naming the household doc) waits; any other read goes through
       else rq.continue();
     });
     page.on('pageerror', (e) => { rec.errs.push(e.message); });
@@ -417,7 +418,6 @@ async function until(fn, ms) {
     ok('T1d busy: one ask out at a time while the answer is held (at most 1 check in 6.5 s)', sent <= 1, { sent });
     // The held ask is answered: the flag must be let go, so a later tick sends again.
     const r0 = Date.now();
-    for (const rq of held) { try { rq.continue(); } catch (e) {} }
     const again = await until(() => pg.__checks.some((t) => t > r0), 7000);
     ok('T1d release: after the held ask is answered, a later tick sends again', !!again, { checks: pg.__checks.filter((t) => t > r0).length });
     // One synchronous throw from the check itself (staged by the served store's inert hook): the flag must still clear.

@@ -835,13 +835,14 @@ SECTIONS.S8c = async (b, base, R) => {
       const rw = window.widgetWipe;
       window.widgetWipe = function (why) { window.__s8.wipes.push(why); return typeof rw === 'function' ? rw.apply(this, arguments) : undefined; };
       window.__card = () => {
-        const c = document.getElementById('cb-del-working');
-        if (!c) return null;
+        const ov = document.getElementById('cb-del-working');
+        const c = ov && ov.querySelector('#cb-del-content');   // only what she sees: the status node beside it is not part of 'all'
+        if (!ov || !c) return null;
         const q = (s) => { const e = c.querySelector(s); return e ? e.textContent.trim() : null; };
         const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
         return { title: q('#cb-del-working-title'), line: q('[data-del="line"]'), small: q('[data-del="small"]'), hold: q('[data-del="hold"]'),
           holds: c.querySelectorAll('[data-del="hold"]').length, buttons: c.querySelectorAll('button').length, button: q('button'), all: c.textContent.replace(/\s+/g, ' ').trim(),
-          centre: !!(at && at.closest('#cb-del-working')), focus: document.activeElement === c || c.contains(document.activeElement) };
+          centre: !!(at && at.closest('#cb-del-working')), focus: document.activeElement === ov || ov.contains(document.activeElement) };
       };
       window.__status = () => { const n = document.querySelectorAll('#cb-del-status'); return n.length ? { count: n.length, text: n[0].textContent, role: n[0].getAttribute('role'), live: n[0].getAttribute('aria-live') } : null; };
       window.__toast = () => { const t = document.getElementById('toast'); return t ? { text: t.textContent, show: t.classList.contains('show'), tappable: t.classList.contains('tappable') } : null; };
@@ -869,8 +870,8 @@ SECTIONS.S8c = async (b, base, R) => {
     const pre2 = !!c1 && (await page.evaluate(() => window.__s8.calls)) === 1;
     const c2 = await waitCard((c) => SLOW_TITLE_UNLIKE(c), 5000);
     reads.second = c2;
-    R.ok('S8c.slow', 'step 2: at the shimmed 15 s the card is in its second state: its own title, line and small line, one button "Keep using Cubby", no hold line, and not one word of done or failed',
-      pre2 && !!c2 && c2.title !== 'Deleting your account' && !missingParts(c2, ['title', 'line', 'small']).length && c2.buttons === 1 && c2.button === 'Keep using Cubby' && c2.holds === 0
+    R.ok('S8c.slow', 'step 2: at the shimmed 15 s, while the deletion is running, the card is in its second state: its own title and line, one button "Keep using Cubby", NO small line, no hold line, and not one word of done or failed',
+      pre2 && !!c2 && c2.title === 'Still working on it' && !missingParts(c2, ['title', 'line']).length && c2.line === 'This is taking longer than usual. You can keep using Cubby in the meantime.' && c2.small === null && c2.buttons === 1 && c2.button === 'Keep using Cubby' && c2.holds === 0
         && !saysDoneOrFailed(c2.all), { pre2, c2 });
 
     // Step 3: S8c.keep
@@ -956,9 +957,20 @@ SECTIONS.S8c = async (b, base, R) => {
     const cFlip = await waitCard((c) => !!c && c.title === 'Deleting your account' && c.line === 'This usually takes a few seconds.', 2000);
     R.ok('S8c.flip', 'step 7c: when isDeletingAccount flips true the card re-renders to "Deleting your account" and its line within 2 s, with no tap',
       !!cP && cP.title === 'Finish signing in to continue' && !!cFlip && cFlip.title === 'Deleting your account' && cFlip.line === 'This usually takes a few seconds.', { cP, cFlip });
-    const sF = await page.evaluate(() => { const n = document.getElementById('cb-del-status'); return { st: window.__status(), same: n === window.__stNode, inCard: !!(n && n.closest('#cb-del-working')) }; });
-    R.ok('S8c.flip-status', 'step 7c: on the flip the one status region (role status, polite, outside the redrawn card) says the new heading and line, it said the sign-in heading before, and it is the same node',
-      !!sP && sP.text === 'Finish signing in to continue' && sP.role === 'status' && sP.live === 'polite' && !!sF.st && sF.st.count === 1 && /^Deleting your account/.test(sF.st.text) && /usually takes a few seconds/.test(sF.st.text) && sF.same && !sF.inCard, { sP, sF });
+    const sF = await page.evaluate(() => { const n = document.getElementById('cb-del-status'); const ct = document.getElementById('cb-del-content'); return { st: window.__status(), same: n === window.__stNode, inDialog: !!(n && n.closest('#cb-del-working')), inContent: !!(n && ct && ct.contains(n)), contentTitle: ct && ct.querySelector('h2') ? ct.querySelector('h2').textContent : null }; });
+    R.ok('S8c.flip-status', 'step 7c: on the flip the one status region (role status, polite) is INSIDE the dialog #cb-del-working and outside the redrawn content, says the new heading and line (the heading now on the card), said the sign-in heading before, and is the same node',
+      !!sP && sP.text === 'Finish signing in to continue' && sP.role === 'status' && sP.live === 'polite' && !!sF.st && sF.st.count === 1 && /^Deleting your account/.test(sF.st.text) && /usually takes a few seconds/.test(sF.st.text) && sF.st.text.indexOf(sF.contentTitle) === 0 && sF.same && sF.inDialog && !sF.inContent, { sP, sF });
+    /* A card drawn again after Keep is a new node made in the same task as the focus move: it stays silent, even though the
+       view changed while it was hidden (waiting -> deleting). Staged: waiting, the card hidden the way Keep hides it, the
+       store flips, then the tap that brings it back. */
+    await setDeleting(false);
+    await waitCard((c) => !!c && c.title === 'Finish signing in to continue', 2000);
+    await page.evaluate(() => { delCardGone(); });
+    await setDeleting(true);
+    await page.evaluate(() => { doDeleteAccount(); window.__rs = { c: window.__card(), s: window.__status() }; });
+    const rs = await page.evaluate(() => window.__rs);
+    R.ok('S8c.reshow-silent', 'step 7c: a card brought back after Keep, whose view changed while it was hidden, draws the new heading and says nothing in its status region (the focus move reads the label); the region is there, inside the dialog',
+      !!rs.c && rs.c.title === 'Deleting your account' && !!rs.s && rs.s.count === 1 && rs.s.text === '', { rs });
     await settleRun(iF, 'nothing'); await sleep(300);
     await sleep(2200);   // the stop's toast has gone
     await setDeleting(false);
@@ -966,9 +978,9 @@ SECTIONS.S8c = async (b, base, R) => {
     const cS = await waitCard((c) => SLOW_TITLE_UNLIKE(c), 5000);
     reads.pendingSlow = cS;
     const OLD = /you can finish deleting your account later/i;
-    R.ok('S8c.slow-small', 'step 7c: in the slow state the small line is exactly "Your account isn\u2019t deleted yet. To finish, sign in again and delete your account." (also while deleting), the button stays, there is no "taking longer than usual" line, and the old "finish deleting your account later" is gone',
+    R.ok('S8c.slow-small', 'step 7c: the small line is exactly "Your account isn\u2019t deleted yet. To finish, sign in again and delete your account." in the WAITING slow state only: the button stays, there is no "taking longer than usual" line, the old "finish deleting your account later" is gone, and the running slow state (step 2) has no such line',
       !!cS && cS.small === WAIT_B && cS.buttons === 1 && cS.button === 'Keep using Cubby' && cS.line === null && !/taking longer than usual/.test(cS.all) && !OLD.test(cS.all)
-        && !!reads.second && reads.second.small === WAIT_B && !OLD.test(reads.second.all), { cS, second: reads.second });
+        && !!reads.second && reads.second.small === null && !/isn.t deleted yet|sign in again/.test(reads.second.all) && !OLD.test(reads.second.all), { cS, second: reads.second });
     await settleRun(iG, 'nothing'); await sleep(300);
     await setDeleting(true);
     await sleep(2200);
@@ -1022,7 +1034,7 @@ SECTIONS.S8c = async (b, base, R) => {
       };
       judge('first state', first, ['title', 'line'], (c) => c.title + '. ' + c.line);
       judge('second state', second, ['title', 'line'], (c) => c.title + '. ' + c.line);
-      judge('F4 small line', second, ['small'], (c) => c.small);
+      judge('F4 small line (read from the waiting slow state)', reads.pendingSlow, ['small'], (c) => c.small);
       judge('F5 hold line', held, ['hold'], (c) => c.hold);
       /* The heading is the one thing the card says until she signs in again, and it is an imperative ("Finish signing
          in to continue"): spoken to her with no "you" in it. voice()'s you/your test is a toast's stand-in for that,
@@ -1031,7 +1043,6 @@ SECTIONS.S8c = async (b, base, R) => {
       const headOk = (t) => voice(t).filter((x) => x !== 'not spoken to her');
       if (missingParts(reads.pendingSlow, ['title']).length) bad.push('signin-pending heading: missing part title');
       else if (headOk(reads.pendingSlow.title).length) bad.push('signin-pending heading: ' + headOk(reads.pendingSlow.title).join('; ') + ' <' + reads.pendingSlow.title + '>');
-      judge('signin-pending small line', reads.pendingSlow, ['small'], (c) => c.small);
       R.ok('S8c.voice', 'every unit the card says (first state, second state, F4, F5) is judged by voice(): no breaks, and no part missing', !bad.length, bad);
       // Companions: each rule is seen to fail, so a green means the rules can see.
       R.ok('S8c.voice-dash', 'companion: voice() fails an em-dash string', voice('Deleting your account \u2014 this takes a few seconds, you can wait.').length > 0);
@@ -1066,6 +1077,51 @@ SECTIONS.S8c = async (b, base, R) => {
       return { r: r === false ? false : String(r), wipes: window.__w7.slice(), signOuts: window.__utAuth.signOuts - n, still: !!window.LL.auth.currentUser,
         toast: t ? { text: t.textContent, show: t.classList.contains('show') } : null }; }),
   });
+
+  /* Two more callers of LL.signOut that change their screen first, driven the way S8c.signout-stranded drives the conn-card
+     button: the mismatch screen cannot be reached on the appAuth page (it needs an invite check that fails), and the first-run
+     sheet's Log out belongs to a locked sheet of the join flow, so each one's REAL onclick source is lifted from the served
+     store (its closure variables bound by hand: the screen, the sheet and its remover) and tapped under the fresh beat. */
+  const callerLifts = (p7) => p7.evaluate(async () => {
+    const src = await fetch('/app/store-firebase.js', { cache: 'no-store' }).then((r) => r.text());
+    const out = {};
+    // (a) invite mismatch: "Try a different sign in". Held: the screen is visible again. Gone ahead: it is removed.
+    const mi = /if \(btn\) btn\.onclick = (function \(\) \{\n      if \(window\.LL && typeof window\.LL\.signOut === 'function'\) \{[\s\S]*?\n    \})(?=;)/.exec(src);
+    out.mismatchLifted = !!mi;
+    if (mi) {
+      const ov = document.createElement('div'); ov.id = 'll-invite-mismatch'; ov.style.cssText = 'position:fixed;inset:0;display:flex;z-index:3000';
+      document.body.appendChild(ov);
+      const gone = () => { try { ov.remove(); } catch (e) {} };
+      let asked = null;   // the handler sees a window whose LL.signOut is the real one, with its answer kept to wait for
+      const win = { LL: { signOut: () => (asked = window.LL.signOut()) } };
+      const fn = new Function('ov', 'clearInviteMismatch', 'window', 'location', 'return ' + mi[1])(ov, gone, win, { reload() {} });
+      fn();
+      out.mismatchDuring = ov.style.display;   // 'none': it steps aside at once
+      try { await asked; } catch (e) {}
+      await new Promise((r) => setTimeout(r, 300));
+      out.mismatchAfter = { connected: ov.isConnected, display: ov.isConnected ? ov.style.display : null };
+      gone();
+    }
+    // (b) the first-run sheet's Log out: the sheet closes at once; held, the same sheet is back.
+    const fr = /if \(outBtn\) outBtn\.onclick = (function \(\) \{[\s\S]*?\n    \})(?=;)/.exec(src);
+    const cm = /function closeModal\(\) \{[^\n]*\}/.exec(src);
+    out.firstRunLifted = !!(fr && cm);
+    if (fr && cm) {
+      const sheet = document.createElement('div'); sheet.id = 'llModalOv'; sheet.textContent = 'first run';
+      document.body.appendChild(sheet);
+      const closeModal = new Function(cm[0] + '\nreturn closeModal;')();
+      let asked = null;
+      const win = { LL: { signOut: () => (asked = window.LL.signOut()) } };
+      const fn = new Function('closeModal', 'window', 'document', 'return ' + fr[1])(closeModal, win, document);
+      fn();
+      out.firstRunDuring = !!document.getElementById('llModalOv');   // false: closed at once, as it always did
+      try { await asked; } catch (e) {}
+      await new Promise((r) => setTimeout(r, 300));
+      out.firstRunAfter = !!document.getElementById('llModalOv');
+      const again = document.getElementById('llModalOv'); if (again) again.remove();
+    }
+    return out;
+  });
   const o7 = await openApp(b, base, { appAuth: true, user: 'zz-tab-hold' });
   try {
     const p7 = o7.page, K = tabKit(p7);
@@ -1073,13 +1129,13 @@ SECTIONS.S8c = async (b, base, R) => {
     const uid = await K.uidOf();
     await K.beat(uid, 1000);
     const h = await K.signOut();
-    R.ok('S8c.signout-held-tab', 'step 7b: with her deletion beating in another tab (1 s old), LL.signOut() wipes nothing, signs nothing out, keeps her signed in, and says "Hold on, your account is being deleted in another tab."',
-      uid === 'zz-tab-hold' && !h.threw && h.wipes.length === 0 && h.signOuts === 0 && h.still && !!h.toast && h.toast.show && h.toast.text === 'Hold on, your account is being deleted in another tab.', { uid, h });
+    R.ok('S8c.signout-held-tab', 'step 7b: with her deletion beating in another tab (1 s old), LL.signOut() wipes nothing, signs nothing out, keeps her signed in, and says "Your account is being deleted in another tab. You can log out once it finishes."',
+      uid === 'zz-tab-hold' && !h.threw && h.wipes.length === 0 && h.signOuts === 0 && h.still && !!h.toast && h.toast.show && h.toast.text === 'Your account is being deleted in another tab. You can log out once it finishes.', { uid, h });
     R.ok('S8c.signout-held-false', 'step 7b: the held Log out answers its caller false (not undefined, not true)', !h.threw && h.r === false, { h });
     // The cross-tab toast, judged by the same voice() as the card's words.
     const voice7 = liftVoice();
     R.ok('S8c.signout-held-tab-voice', 'step 7b: the cross-tab toast is judged by voice() lifted from test/refused-save-toast.test.js: no breaks (and the judge fails a dashed copy of it)',
-      typeof voice7 === 'function' && !!h.toast && voice7(h.toast.text).length === 0 && voice7('Hold on \u2014 your account is being deleted in another tab.').length > 0, { text: h.toast && h.toast.text, broken: typeof voice7 === 'function' && h.toast ? voice7(h.toast.text) : 'no voice()' });
+      typeof voice7 === 'function' && !!h.toast && voice7(h.toast.text).length === 0 && voice7('Your account is being deleted in another tab \u2014 you can log out once it finishes.').length > 0, { text: h.toast && h.toast.text, broken: typeof voice7 === 'function' && h.toast ? voice7(h.toast.text) : 'no voice()' });
     /* A caller that changes its own screen before it asks LL.signOut puts it back when the answer is false. The conn-card
        "Sign out" button's own handler is lifted from the served store (its closure cannot be rendered here: it belongs to the
        join wait) and bound to a real button on the page, then tapped under the fresh beat. It must read "Signing you out…"
@@ -1102,6 +1158,12 @@ SECTIONS.S8c = async (b, base, R) => {
     });
     R.ok('S8c.signout-stranded', 'step 7b: the conn-card Sign out button (its real handler) goes to "Signing you out…" disabled, and with the Log out held it is "Sign out" and enabled again',
       strand.lifted && strand.during.disabled && strand.during.text === 'Signing you out\u2026' && !strand.after.disabled && strand.after.text === 'Sign out', strand);
+    await K.beat(uid, 1000);
+    const cl = await callerLifts(p7);
+    R.ok('S8c.invite-mismatch-held', 'step 7b: the invite-mismatch screen\'s "Try a different sign in" (its real handler, lifted) steps aside at once, and with the Log out held the screen is visible again',
+      cl.mismatchLifted && cl.mismatchDuring === 'none' && !!cl.mismatchAfter && cl.mismatchAfter.connected && cl.mismatchAfter.display === 'flex', cl);
+    R.ok('S8c.first-run-held', 'step 7b: the first-run sheet\'s "Log out" (its real handler, lifted) closes the sheet at once as it always did, and with the Log out held the same sheet is back',
+      cl.firstRunLifted && cl.firstRunDuring === false && cl.firstRunAfter === true, cl);
     await K.beat(uid, 20000);   // the heartbeat of a tab that closed: older than 15 s, so it is not believed
     const a = await K.signOut();
     R.ok('S8c.signout-held-tab-aged', 'step 7b, the companion: the same beat 20 s old holds nothing, so the hold cannot stick and the matcher can see a sign-out (a wipe, a sign-out, signed out)',
@@ -1116,6 +1178,11 @@ SECTIONS.S8c = async (b, base, R) => {
     const uid = await K.uidOf();
     await K.beat('zz-someone-else', 1000);
     const x = await K.signOut();
+    const cl2 = await callerLifts(o7b.page);
+    R.ok('S8c.invite-mismatch-ahead', 'step 7b, the companion: with the Log out going ahead the mismatch screen is removed, so the "visible again" matcher can see the other outcome',
+      cl2.mismatchLifted && !!cl2.mismatchAfter && cl2.mismatchAfter.connected === false, cl2);
+    R.ok('S8c.first-run-ahead', 'step 7b, the companion: with the Log out going ahead the first-run sheet stays closed, so the "sheet is back" matcher can see the other outcome',
+      cl2.firstRunLifted && cl2.firstRunDuring === false && cl2.firstRunAfter === false, cl2);
     R.ok('S8c.signout-other-uid', 'step 7b: a fresh heartbeat under another uid does NOT hold her Log out: it wipes, signs out, answers not-false and says nothing of another tab',
       uid === 'zz-tab-hold-b' && !x.threw && x.wipes.includes('signout') && x.signOuts === 1 && !x.still && x.r !== false && !(x.toast && x.toast.show && /another tab/.test(x.toast.text)), { uid, x });
   } finally { await o7b.ctx.close(); }
@@ -2432,7 +2499,7 @@ const ALL_MUTANTS = [
     edits: [["    if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return false;\n", '']] },
   /* no-tab-hold: Log out stops looking for her deletion running in another tab. */
   { id: 'no-tab-hold', file: 'app/store-firebase.js', want: ['S8c.signout-held-tab'], sections: ['S8c'],
-    edits: [["    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Hold on, your account is being deleted in another tab.'); } catch (e) {} return false; }\n", '']] },
+    edits: [["    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Your account is being deleted in another tab. You can log out once it finishes.'); } catch (e) {} return false; }\n", '']] },
   { id: 'hold-silent', file: 'app/index.html', want: ['S8c.signout-held-i', 'S8c.signout-held-ii'], sections: ['S8c'],
     edits: [['const hold=run.held?', 'const hold=false?']] },
   { id: 'stop-toast-short', file: 'app/index.html', want: ['S8c.stop-said'], sections: ['S8c'],
@@ -2457,7 +2524,7 @@ const ALL_MUTANTS = [
   { id: 'no-grace', file: 'app/index.html', want: ['S8c.grace'], sections: ['S8c'],
     edits: [['const DEL_SIGNIN_GRACE_MS=1500;', 'const DEL_SIGNIN_GRACE_MS=0;']] },
   { id: 'no-live-status', file: 'app/index.html', want: ['S8c.flip-status'], sections: ['S8c'],
-    edits: [["if(changed) st.textContent=head+(waiting?'':'. '+line);", 'if(false) st.textContent=head;']] },
+    edits: [["if(changed&&stExisted) ov.querySelector('#cb-del-status').textContent=", "if(false) ov.querySelector('#cb-del-status').textContent="]] },
   { id: 'signout-card-hold-undefined', file: 'app/store-firebase.js', want: ['S8c.signout-held-card-false'], sections: ['S8c'],
     edits: [["window.cubbyDeletionHold()) return false;\n", "window.cubbyDeletionHold()) return;\n"]] },
   { id: 'signout-tab-hold-undefined', file: 'app/store-firebase.js', want: ['S8c.signout-held-false', 'S8c.signout-stranded'], sections: ['S8c'],
@@ -2465,7 +2532,28 @@ const ALL_MUTANTS = [
   { id: 'other-uid-holds', file: 'app/store-firebase.js', want: ['S8c.signout-other-uid'], sections: ['S8c'],
     edits: [["Number(localStorage.getItem(DELETING + ((u && u.uid) || ''))) || 0;", "Number(localStorage.getItem(DELETING + ((u && u.uid) || '')) || localStorage.getItem(DELETING + 'zz-someone-else')) || 0;"]] },
   { id: 'tab-toast-dashed', file: 'app/store-firebase.js', want: ['S8c.signout-held-tab-voice'], sections: ['S8c'],
-    edits: [["window.toast('Hold on, your account is being deleted in another tab.')", "window.toast('Hold on \u2014 your account is being deleted in another tab.')"]] },
+    edits: [["window.toast('Your account is being deleted in another tab. You can log out once it finishes.')", "window.toast('Your account is being deleted in another tab \u2014 you can log out once it finishes.')"]] },
+  /* The third round. small-while-running: the waiting small line is drawn in the running slow state too. grace-status-first:
+     the status region is written without the "it already existed" guard, so the first draw and a re-show after Keep speak.
+     status-outside-dialog: the status node is back on the body, outside the modal. signout-ahead-false: a Log out that goes
+     ahead answers false. conn-restore-dropped, mismatch-not-restored, first-run-not-restored: the three callers that change
+     their screen before asking no longer put it back on a held answer. */
+  { id: 'small-while-running', file: 'app/index.html', want: ['S8c.slow', 'S8c.slow-small'], sections: ['S8c'],
+    edits: [['const small=waiting?`', 'const small=true?`']] },
+  { id: 'grace-status-first', file: 'app/index.html', want: ['S8c.grace', 'S8c.reshow-silent'], sections: ['S8c'],
+    edits: [["if(changed&&stExisted) ov.querySelector('#cb-del-status').textContent=", "if(changed) ov.querySelector('#cb-del-status').textContent="]] },
+  { id: 'status-outside-dialog', file: 'app/index.html', want: ['S8c.flip-status'], sections: ['S8c'],
+    edits: [["const stExisted=!!(ov&&ov.querySelector('#cb-del-status'));", "const stExisted=!!document.getElementById('cb-del-status');"],
+      ['ov.appendChild(st0); ov.appendChild(ct0);', 'document.body.appendChild(st0); ov.appendChild(ct0);'],
+      ["if(changed&&stExisted) ov.querySelector('#cb-del-status').textContent=", "if(changed&&stExisted) document.getElementById('cb-del-status').textContent="]] },
+  { id: 'signout-ahead-false', file: 'app/store-firebase.js', want: ['S8c.signout-not-false'], sections: ['S8c'],
+    edits: [["    try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}\n    } finally { relistenHold = false; }\n  };", "    try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}\n    return false;\n    } finally { relistenHold = false; }\n  };"]] },
+  { id: 'conn-restore-dropped', file: 'app/store-firebase.js', want: ['S8c.signout-stranded'], sections: ['S8c'],
+    edits: [['if (r === false) { out.disabled = false; out.textContent = was; }', 'if (r === false) { out.textContent = was; }']] },
+  { id: 'mismatch-not-restored', file: 'app/store-firebase.js', want: ['S8c.invite-mismatch-held'], sections: ['S8c'],
+    edits: [["if (r === false) { try { ov.style.display = 'flex'; } catch (e) {} } else clearInviteMismatch();", 'if (r === false) { } else clearInviteMismatch();']] },
+  { id: 'first-run-not-restored', file: 'app/store-firebase.js', want: ['S8c.first-run-held'], sections: ['S8c'],
+    edits: [["if (r === false && m && host && !document.getElementById('llModalOv')) {", 'if (false) {']] },
   { id: 'note-not-on-signin', file: 'app/index.html', want: ['S8b.login-signed-out', 'S22.late-says', 'S23.stopped-says'], sections: ['S8b', 'S22', 'S23'],
     edits: [["if(signedOut&&typeof window.LL.signInNote==='function') window.LL.signInNote(", 'if(false) window.LL.signInNote(']] },
   { id: 'stage-forgotten', file: 'app/store-firebase.js', want: ['S23.door-again-says'], sections: ['S23'],

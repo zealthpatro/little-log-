@@ -10524,18 +10524,22 @@ function confirmDeleteAccount(){
    delRun is set before any user code runs and cleared by identity, so a stand-in that throws at once still clears. */
 let delRun=null; const DEL_SLOW_MS=15000;
 /* The sign-in heading waits this long from the run's start: most runs go straight to deleting, and a heading that
-   flashes "Finish signing in" first is untrue for them. run.t0 is the start; tests drive it. */
+   flashes "Finish signing in" first is untrue for them. run.t0 is the start, on performance.now() (a clock change
+   mid-run cannot flip the view); tests drive it by moving t0 back on the same clock. */
 const DEL_SIGNIN_GRACE_MS=1500;
-function delStatusGone(){ const n=document.getElementById('cb-del-status'); if(n&&n.parentNode) n.parentNode.removeChild(n); }
-function delCardGone(){ const c=document.getElementById('cb-del-working'); if(c&&c.parentNode) c.parentNode.removeChild(c); delStatusGone(); }
+function delCardGone(){ const c=document.getElementById('cb-del-working'); if(c&&c.parentNode) c.parentNode.removeChild(c); }
 /* True once LL.deleteAccount has really started deleting; before that it waits on her re-sign-in. No such function: say the deleting copy. */
 function delDeleting(){ try{ return !(window.LL&&typeof window.LL.isDeletingAccount==='function')||!!window.LL.isDeletingAccount(); }catch(e){ return true; } }
-function delViewOf(run){ const deleting=delDeleting(); const waiting=!deleting&&(Date.now()-run.t0)>=DEL_SIGNIN_GRACE_MS; return {deleting:deleting,waiting:waiting,view:waiting?'waiting':run.slow?'slow':'deleting'}; }
+function delViewOf(run){ const deleting=delDeleting(); const waiting=!deleting&&(performance.now()-run.t0)>=DEL_SIGNIN_GRACE_MS; return {deleting:deleting,waiting:waiting,view:waiting?'waiting':run.slow?'slow':'deleting'}; }
 function delCard(run){
   const v=delViewOf(run), deleting=v.deleting, waiting=v.waiting, view=v.view;
-  const first=run.view===undefined, changed=!first&&run.view!==view;
+  const changed=run.view!==view;   // the first draw has no view yet, so it counts as a change: it stays silent through stExisted below
   run.deleting=deleting; run.waiting=waiting; run.view=view;
   let ov=document.getElementById('cb-del-working');
+  /* The status node lives INSIDE the dialog (WebKit hides what sits outside an active modal) and outlives each redraw:
+     the card's words go in the content child only. It is written only when it already existed before this call, so a
+     card drawn (or drawn again after Keep) in the same task as the focus move stays silent: the focus reads its label. */
+  const stExisted=!!(ov&&ov.querySelector('#cb-del-status'));
   if(!ov){
     ov=document.createElement('div');
     ov.id='cb-del-working';
@@ -10544,37 +10548,35 @@ function delCard(run){
     ov.setAttribute('aria-modal','true');
     ov.setAttribute('tabindex','-1');
     ov.setAttribute('aria-labelledby','cb-del-working-title');
+    const st0=document.createElement('div'); st0.id='cb-del-status';
+    st0.setAttribute('role','status'); st0.setAttribute('aria-live','polite');
+    st0.style.cssText='position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0';
+    const ct0=document.createElement('div'); ct0.id='cb-del-content'; ct0.style.cssText='max-width:340px';
+    ov.appendChild(st0); ov.appendChild(ct0);
     document.body.appendChild(ov);
   }
   const hold=run.held?`<div class="cb-del-sub" data-del="hold" style="line-height:1.55;font-weight:600;margin-top:10px">You can log out once this finishes.</div>`:'';
   const head=waiting?'Finish signing in to continue':run.slow?'Still working on it':'Deleting your account';
   const line=run.slow?'This is taking longer than usual. You can keep using Cubby in the meantime.':'This usually takes a few seconds.';
   const lineHtml=!waiting?`<div class="cb-del-sub" data-del="line" style="line-height:1.55;font-weight:600">${line}</div>`:'';
-  const more=run.slow?`<div class="cb-del-sub" data-del="small" style="line-height:1.55;font-weight:600;margin-top:10px">Your account isn’t deleted yet. To finish, sign in again and delete your account.</div>
+  const small=waiting?`<div class="cb-del-sub" data-del="small" style="line-height:1.55;font-weight:600;margin-top:10px">Your account isn’t deleted yet. To finish, sign in again and delete your account.</div>`:'';
+  const more=run.slow?`${small}
     <button id="cb-del-keep" style="margin-top:22px;border:none;border-radius:var(--r-card);padding:15px 24px;background:#C97FA0;color:#1A1614;font-weight:800;cursor:pointer;font-family:inherit">Keep using Cubby</button>`:'';
-  ov.innerHTML=`<div style="max-width:340px">
+  ov.querySelector('#cb-del-content').innerHTML=`
     <img src="/icons/logo-512.png?v=09cba32f" alt="" width="52" height="52" style="display:block;margin:0 auto;border-radius:13px">
     <h2 id="cb-del-working-title" style="font-family:Georgia,serif;margin:12px 0 8px">${head}</h2>
-    ${lineHtml}${hold}${more}</div>`;
+    ${lineHtml}${hold}${more}`;
   const k=document.getElementById('cb-del-keep');
   if(k){ k.onclick=function(){ delCardGone(); }; try{ k.focus({preventScroll:true}); }catch(e){} }
   else { try{ ov.focus({preventScroll:true}); }catch(e){} }
-  /* One status node that outlives each redraw, so a screen reader hears the card change. Silent on the first draw:
-     the dialog's focus already reads its label. Same words as the card, nothing new. */
-  let st=document.getElementById('cb-del-status');
-  if(!st){
-    st=document.createElement('div'); st.id='cb-del-status';
-    st.setAttribute('role','status'); st.setAttribute('aria-live','polite');
-    st.style.cssText='position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0';
-    document.body.appendChild(st);
-  }
-  if(changed) st.textContent=head+(waiting?'':'. '+line);
+  /* Same words as the card, nothing new; silent on the first draw and on a re-show (see stExisted). */
+  if(changed&&stExisted) ov.querySelector('#cb-del-status').textContent=head+(waiting?'':'. '+line);
 }
 window.cubbyDeletionHold=function(){ if(!delRun) return false; delRun.held=true; try{ closeSheet(); }catch(e){} delCard(delRun); return true; };
 async function doDeleteAccount(){
   if(!(window.LL&&typeof window.LL.deleteAccount==='function')){ toast('Not available right now'); return; }
   if(delRun){ delCard(delRun); return delRun.p; }
-  const run={slow:false,held:false,timer:0,poll:0,deleting:true,waiting:false,view:undefined,t0:Date.now(),p:null};
+  const run={slow:false,held:false,timer:0,poll:0,deleting:true,waiting:false,view:undefined,t0:performance.now(),p:null};
   delRun=run;
   delCard(run);
   run.timer=setTimeout(()=>{ run.slow=true; if(delRun===run) delCard(run); },DEL_SLOW_MS);
@@ -10612,7 +10614,7 @@ async function doDeleteAccount(){
       if(signedOut&&typeof window.LL.signInNote==='function') window.LL.signInNote(left+'Sign in again, then delete it to finish.');
       else toast(left+(signInAgain?'Log out, sign in again, then delete it':cancelled?'Delete it once more to finish':'Please try again'),{ms:7000,tapToDismiss:true});
     }else toast('Could not finish deleting. Please try again',late);
-  }finally{ clearTimeout(run.timer); clearInterval(run.poll); if(delRun===run){ delRun=null; delStatusGone(); } }
+  }finally{ clearTimeout(run.timer); clearInterval(run.poll); if(delRun===run) delRun=null; }
   })();
   return run.p;
 }
