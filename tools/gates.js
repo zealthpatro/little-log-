@@ -448,8 +448,8 @@ const TREE = [
      pass off, usage-tracker is the suite alone (--self-test dropped, --part ignored) and usage-tracker-mut2 is
      not run. usage-tracker-emu is not split: its mutants are few. */
   { name: 'usage-tracker',  cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test', '--part=1/2'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP) },
-  /* limitS 1200 until CI has timed it (rule (d), as member-recheck-mut): with no recorded time a gate is killed at
-     600 s, and half of 68 mutants is more than that. Drop it once tools/gate-times.json holds CI's time for it. */
+  /* limitS 1200 until CI has timed it, as member-recheck-mut: a gate tools/gate-times.json does not hold gets
+     LIMIT_UNKNOWN_S (600 s, see LIMIT_CAP_S below), and half of 68 mutants is more than that. Drop it once tools/gate-times.json holds CI's time for it. */
   { name: 'usage-tracker-mut2', cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test', '--part=2/2'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP), mutOnly: true, limitS: 1200 },
   /* brand-py: the logo change as one tool (tools/brand.py propose, compare, zoom, set; docs/BRAND.md). Its
      self-test measures made-up subjects, proves compare byte-deterministic and draws sizes exactly as

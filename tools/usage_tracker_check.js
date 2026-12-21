@@ -2683,13 +2683,27 @@ async function serveTree(tmp, port) {
 
 /* The mutants this tier can judge: each keeps only its sections in the tier, and only the checks those sections
    make. family-ignored is caught by S19 in the tree tier and by S20 in the emulator tier. */
-function tierMutants() {
+function tierAll() {
   return ALL_MUTANTS.map((m) => {
     const sections = m.sections.filter(inTier);
     return Object.assign({}, m, { sections, want: m.want.filter((id) => sections.includes(id.split('.')[0])) });
-  }).filter((m) => m.sections.length && m.want.length)
-    .filter((m, i) => !PART || !SELF || i % PART.n === PART.k - 1)   // the part is cut from the whole tier list, whatever --mutants names
-    .filter((m) => !PICK.length || PICK.includes(m.id));
+  }).filter((m) => m.sections.length && m.want.length);
+}
+const inPart = (m, i) => !PART || !SELF || i % PART.n === PART.k - 1;   // the part is cut from the whole tier list, whatever --mutants names
+function tierMutants() {
+  return tierAll().filter(inPart).filter((m) => !PICK.length || PICK.includes(m.id));
+}
+/* A self-test that tries no mutant passes having judged nothing, and a part cut wrong leaves mutants that no gate runs
+   while both stay green (next-account-cache's "a pass that tries none proves nothing" is the precedent). So the cut is
+   counted against its own arithmetic, before Chrome starts: of T mutants, part k/n holds floor((T - k) / n) + 1. */
+function partCutError() {
+  const all = tierAll(), mine = all.filter(inPart);
+  if (!mine.length) return 'this self-test holds no mutant: a pass that tries none proves nothing';
+  if (PART && SELF) {
+    const want = all.length >= PART.k ? Math.floor((all.length - PART.k) / PART.n) + 1 : 0;
+    if (mine.length !== want) return 'part ' + PART.k + '/' + PART.n + ' holds ' + mine.length + ' of ' + all.length + ' mutants, not ' + want + ': a part cut wrong leaves mutants no gate runs';
+  }
+  return '';
 }
 async function selfTest(browser) {
   console.log('\nself-test (' + (EMU_TIER ? 'emulator' : 'tree') + ' tier' + (PART && SELF ? ', part ' + PART.k + '/' + PART.n : '') + '): mutants of the tracker and its hooks, each served from its own temp copy of the tree');
@@ -2737,6 +2751,8 @@ async function selfTest(browser) {
   console.log('  ' + (left.length ? 'FAIL' : 'ok  ') + ' temp trees: ' + MADE.length + ' made, ' + (MADE.length - left.length) + ' removed' + (left.length ? ' (left: ' + left.join(', ') + ')' : ''));
   return !PICK.length && bad === 0 && caught === MUTANTS.length && left.length === 0;
 }
+
+if (SELF) { const cutBad = partCutError(); if (cutBad) { console.log('usage-tracker: FAIL ' + cutBad); process.exit(1); } }
 
 (async () => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'], downloadBehavior: dl.downloadBehavior() });
