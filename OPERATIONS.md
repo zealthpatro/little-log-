@@ -112,16 +112,16 @@ because Workers Free allows 50 subrequests per invocation: from 21 Nov to 20 Dec
 that cap. It now asks Firestore one query per collection, about ten requests whatever the number of families
 (`test/funnel-snapshot-workerd.test.js` counts them).
 
-**One index makes it run at all. Not created yet (checked 21 Dec 2026):** the care-log read is one
+**One index makes it run at all. Created 21 Dec 2026:** the care-log read is one
 collection-group query on `events` filtered by `time`, and Firestore only builds that index at collection
-scope by itself. Until it exists every snapshot fails with the reason "events query 400: needs an index, the
+scope by itself. Without it every snapshot fails with the reason "events query 400: needs an index, the
 collection-group index on events.time, ascending". The emulator never enforces indexes, so no emulator gate
 can see this. It is tracked in `firestore.indexes.json` (wired in `firebase.json`), which mirrors production
 exactly: no composite indexes, and one field override on `events.time` that keeps the three automatic
 collection indexes (ascending, descending, array-contains) and adds the collection-group ascending one. An
 override REPLACES a field's automatic indexes, so never drop those three: the app's own time-ordered reads of
-a household's events use them (`test/funnel-worker.test.js` fails if one goes). Create it once, from the main
-checkout, logged in to the Firebase CLI as a project owner:
+a household's events use them (`test/funnel-worker.test.js` fails if one goes). To create it again (a new
+project, or after a reset), from the main checkout, logged in to the Firebase CLI as a project owner:
 
 ```bash
 npx firebase-tools deploy --only firestore:indexes --project little-log-a9caa
@@ -135,7 +135,8 @@ field, Add exemption: collection ID `events`, field `time`, keep the three colle
 node tools/funnel_index_probe.js
 ```
 
-It must print `HTTP 200 OK` and `FUNNEL-INDEX: PASS`. It answered 400 FAILED_PRECONDITION on 21 Dec 2026.
+It must print `HTTP 200 OK` and `FUNNEL-INDEX: PASS`. On 21 Dec 2026 it answered 400 FAILED_PRECONDITION
+before the index was created and 200 after.
 
 **Two secrets make it honest. Neither is set yet:**
 
