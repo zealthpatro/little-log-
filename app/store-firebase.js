@@ -1381,7 +1381,7 @@
     if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return false;
     /* Her deletion running in ANOTHER tab of hers holds Log out here too: that tab's heartbeat (cubby-deleting:<uid>,
        T106) is believed only while 0 to 15 s old, so a closed tab lets go of this hold within 15 s. */
-    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Your account is being deleted in another tab. You can log out once it finishes.', { above: true }); } catch (e) {} return false; }
+    if (deletingElsewhere(auth.currentUser)) { try { noteOverNote('Your account is being deleted in another tab. You can log out once it finishes.', '100001'); } catch (e) {} return false; }
     // First, before anything waits: a re-listen waits while she signs out (T94 rounds 3, 4). A wait, never a drop:
     // the sign-out's teardown drops it once she has really left; if she has not, it goes after.
     relistenHold = true;
@@ -4379,7 +4379,9 @@
   /* A toast is 60 and the note is 3000: lift it while it shows, then hand it back. Its stylesheet
      transitions "all", z-index included, so the lift is made with the transition off: otherwise it
      climbs from 60 over the same 0.3s the toast fades in, and spends that fade behind the note. */
-  function noteOverNote(msg) {
+  /* z: how high to lift it (default 3003, over the 3000 note). A held Log out passes 100001: its callers put back the join
+     wait (z 99999) or the first-run sheet (99998), and the toast must be seen above them. */
+  function noteOverNote(msg, z) {
     var t = document.getElementById('toast');
     var stack = function (z) {
       if (!t) return;
@@ -4388,7 +4390,7 @@
       void t.offsetWidth; // apply it now, before the transition comes back
       t.style.removeProperty('transition');
     };
-    stack('3003');
+    stack(z || '3003');
     setTimeout(function () { stack(''); }, 2600);
     try { if (window.toast) window.toast(msg); } catch (e) {}
   }

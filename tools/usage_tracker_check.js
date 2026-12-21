@@ -2503,7 +2503,7 @@ const ALL_MUTANTS = [
     edits: [["    if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return false;\n", '']] },
   /* no-tab-hold: Log out stops looking for her deletion running in another tab. */
   { id: 'no-tab-hold', file: 'app/store-firebase.js', want: ['S8c.signout-held-tab'], sections: ['S8c'],
-    edits: [["    if (deletingElsewhere(auth.currentUser)) { try { window.toast && window.toast('Your account is being deleted in another tab. You can log out once it finishes.', { above: true }); } catch (e) {} return false; }\n", '']] },
+    edits: [["    if (deletingElsewhere(auth.currentUser)) { try { noteOverNote('Your account is being deleted in another tab. You can log out once it finishes.', '100001'); } catch (e) {} return false; }\n", '']] },
   { id: 'hold-silent', file: 'app/index.html', want: ['S8c.signout-held-i', 'S8c.signout-held-ii'], sections: ['S8c'],
     edits: [['const hold=run.held?', 'const hold=false?']] },
   { id: 'stop-toast-short', file: 'app/index.html', want: ['S8c.stop-said'], sections: ['S8c'],
@@ -2536,10 +2536,10 @@ const ALL_MUTANTS = [
   { id: 'other-uid-holds', file: 'app/store-firebase.js', want: ['S8c.signout-other-uid'], sections: ['S8c'],
     edits: [["Number(localStorage.getItem(DELETING + ((u && u.uid) || ''))) || 0;", "Number(localStorage.getItem(DELETING + ((u && u.uid) || '')) || localStorage.getItem(DELETING + 'zz-someone-else')) || 0;"]] },
   { id: 'tab-toast-dashed', file: 'app/store-firebase.js', want: ['S8c.signout-held-tab-voice'], sections: ['S8c'],
-    edits: [["window.toast('Your account is being deleted in another tab. You can log out once it finishes.', { above: true })", "window.toast('Your account is being deleted in another tab \u2014 you can log out once it finishes.', { above: true })"]] },
-  /* tab-toast-below: the cross-tab toast no longer asks to sit above the screen its caller put back, so it hides under it. */
+    edits: [["noteOverNote('Your account is being deleted in another tab. You can log out once it finishes.', '100001')", "noteOverNote('Your account is being deleted in another tab \u2014 you can log out once it finishes.', '100001')"]] },
+  /* tab-toast-below: the cross-tab toast is lifted only to the note's 3003, under the join wait and first-run sheet it answers. */
   { id: 'tab-toast-below', file: 'app/store-firebase.js', want: ['S8c.signout-held-tab-above'], sections: ['S8c'],
-    edits: [["once it finishes.', { above: true });", "once it finishes.');"]] },
+    edits: [["once it finishes.', '100001');", "once it finishes.');"]] },
   /* no-describedby: the card is labelled by its heading only, so a silent re-show never says its line. */
   { id: 'no-describedby', file: 'app/index.html', want: ['S8c.reshow-described'], sections: ['S8c'],
     edits: [["    ov.setAttribute('aria-describedby','cb-del-line cb-del-hold cb-del-small');\n", '']] },

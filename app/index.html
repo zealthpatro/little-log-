@@ -2905,9 +2905,6 @@ function toast(msg,opts){
     t.appendChild(a);
   } else { t.textContent=msg; }
   t.classList.toggle('tappable',!!opts.tapToDismiss);
-  /* opts.above: a toast answering a tap made on a sheet or cover (a held Log out) must sit above that screen, which can be
-     at z 99999; it stays click-through. Every other toast is back at the stylesheet's z. */
-  t.style.zIndex=opts.above?'100001':'';
   t.onclick=opts.tapToDismiss?function(){ clearTimeout(t._tm); t.classList.remove('show'); }:null;
   t.classList.add('show');
   clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove('show'),opts.ms||(opts.action?5000:1900));
