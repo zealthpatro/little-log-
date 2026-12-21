@@ -12993,15 +12993,36 @@ function renderAddMoment(){
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="saveMoment()">Save moment</button>`,'preg');
 }
 function loadMomentPhoto(input){ const f=input.files[0]; if(!f)return; input.value=''; openPhotoPrep(f,{aspect:0.8,maxDim:1200,q:0.8},(data)=>{ momentDraft.photoData=data; renderAddMoment(); },()=>{ renderAddMoment(); }); }
-function saveMoment(){
+/* 05: a pregnancy photo is linked, and "saved" said, only once its save says where the bytes are: the server, or
+   this phone's queue that survives a reload. Anything else keeps the sheet and its draft for another try, and the
+   draft keeps one photo id, so a retry writes the same image rather than a second one. The bytes go to her gated
+   journey subcollection and nowhere else, whatever happens to that write. */
+async function savePregPhotoDraft(d){
+  if(!d.photoId) d.photoId=uid();
+  let r; d.saving=true;
+  try{ r=await PhotoStore.set(d.photoId, d.photoData, {preg:true}); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
+  d.saving=false;
+  return r||{status:'saved'};
+}
+function pregPhotoSaved(r){ return r.status==='saved'||r.status==='pending'; }
+function pregPhotoSaveToast(r){
+  if(r.status==='pending') return 'You look offline. Cubby will pick this up when you’re back.';
+  if(r.reason==='too-large') return ''; // the store has already said so
+  return window.cubbyErrText ? window.cubbyErrText({code:r.code||''}, 'That photo didn’t save. Mind trying again?') : 'That photo didn’t save. Mind trying again?';
+}
+async function saveMoment(){
   const d=momentDraft;
+  if(!d||d.saving) return;
   if(!d.photoData){ toast('Choose a photo first'); return; }
   if(!pregJourneyCanWrite()) return;
   const week=Math.max(1,Math.min(42,parseInt(d.week)||pregWeek()));
-  const photoId=uid();
-  PhotoStore.set(photoId, d.photoData, {preg:true}); // bytes go to the owner-gated journey subcollection, never the circle album
-  state.pregnancy.moments.push({id:uid(), photoId, week, note:(d.note||'').trim(), at:now()});
-  persist(); closeSheet(); pregGo('moments'); toast('Moment saved 🤍');
+  const pregId=state.pregnancy.id;
+  const r=await savePregPhotoDraft(d);
+  if(r.status==='stale' || !state.pregnancy || state.pregnancy.id!==pregId) return; // another account or journey is up now
+  if(!pregPhotoSaved(r)){ const t=pregPhotoSaveToast(r); if(t) toast(t); return; }
+  state.pregnancy.moments.push({id:uid(), photoId:d.photoId, week, note:(d.note||'').trim(), at:now()});
+  if(momentDraft===d) momentDraft=null;
+  persist(); closeSheet(); pregGo('moments'); toast(r.status==='pending'?pregPhotoSaveToast(r):'Moment saved 🤍');
 }
 /* Two things were wrong with one bin. It was drawn for everybody, and it fired on the first tap.
    A scan photo is not a log line: there is one of it, the bytes go with it, and the day it was
@@ -19277,16 +19298,31 @@ async function saveJourneyMoment(){
   const saved=(isPreg?pregJGet(d.cardId):glGetSaved(d.cardId))||{};
   const oldPid=saved.photoId||null;
   let photoId=saved.photoId||null; if(d.removePhoto) photoId=null;
-  if(d.photoData){ photoId=uid(); await PhotoStore.set(photoId,d.photoData,isPreg?{preg:true}:null); } // pregnancy-card bytes stay owner-gated
+  let photoSave=null;
+  if(d.photoData){
+    if(d.saving) return;
+    const pregId=isPreg?state.pregnancy.id:null;
+    if(isPreg){ photoSave=await savePregPhotoDraft(d); photoId=d.photoId; } // pregnancy-card bytes stay owner-gated (05)
+    else { photoId=uid(); photoSave=(await PhotoStore.set(photoId,d.photoData,null))||{status:'saved'}; }
+    if(photoSave.status==='stale') return; // another account is up now: nothing of this one is written into it
+    if(isPreg && (!state.pregnancy || state.pregnancy.id!==pregId)) return;
+    if(isPreg && !pregPhotoSaved(photoSave)){ const t=pregPhotoSaveToast(photoSave); if(t) toast(t); return; }
+  }
   if(!photoId && !note && !(d.card.custom&&title)){ toast('Add a photo or a note'); return; }
   const rec={ photoId:photoId, note:note, date:date, who:d.who||'', at:saved.at||now(), updated:now() };
   if(d.card.custom){ rec.custom=true; rec.title=title||'A moment'; rec.section=isPreg?'Before you arrived':'Custom moments'; }
-  if(isPreg) pregJSaved()[d.cardId]=rec; else journeySaved()[d.cardId]=rec;
+  /* The card it was written for, even if another sheet or child is up now: a save that answered late is not
+     dropped (its note and photo would be lost, and the photo left with nothing naming it). */
+  if(isPreg) pregJSaved()[d.cardId]=rec;
+  else { const j=journeyState(); if(!j.saved) j.saved={}; if(!j.saved[b.id]) j.saved[b.id]={}; j.saved[b.id][d.cardId]=rec; }
   const cap=d.card.custom?(rec.title||'A moment'):(d.card.cap||'A moment');
-  glDraft=null; persist(); closeSheet(); render();
+  const ours=glDraft===d; // is its sheet still the one on screen?
+  if(ours) glDraft=null;
+  persist(); if(!ours){ render(); toast(isPreg?'Saved to your pregnancy journey 🤍':'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍'); if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid); return; }
+  closeSheet(); render();
   // The capture->keepsake bridge lives at the moment of peak emotion, not buried behind a re-open.
   if(!isPreg && photoId) openKeepsakeNudge(cap, photoId, rec.date);
-  else toast(isPreg?'Saved to your pregnancy journey 🤍':'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍');
+  else toast(isPreg?(photoSave&&photoSave.status==='pending'?pregPhotoSaveToast(photoSave):'Saved to your pregnancy journey 🤍'):'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍');
   if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid);
 }
 function openKeepsakeNudge(cap, photoId, date){
@@ -19461,7 +19497,7 @@ const PhotoStore={
   map:{},
   async load(){ try{ if(window.storage){ const r=await window.storage.get(PHOTOS_KEY); this.map=r&&r.value?JSON.parse(r.value):{}; } else if(typeof localStorage!=='undefined'){ const v=localStorage.getItem(PHOTOS_KEY); this.map=v?JSON.parse(v):{}; } }catch(e){ this.map=this.map||{}; } },
   async save(){ try{ if(window.storage){ await window.storage.set(PHOTOS_KEY, JSON.stringify(this.map)); } else if(typeof localStorage!=='undefined'){ localStorage.setItem(PHOTOS_KEY, JSON.stringify(this.map)); } }catch(e){} },
-  async set(id,data){ this.map[id]=data; await this.save(); },
+  async set(id,data){ this.map[id]=data; await this.save(); return {status:'saved'}; },
   async del(id){ delete this.map[id]; await this.save(); }
 };
 /* Every photo reaches the page through here, in a src or a style url(). The bytes were written by

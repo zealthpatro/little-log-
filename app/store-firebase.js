@@ -1449,6 +1449,7 @@
     pregPhotoOtherOwner = null; circlePhotoIds = {}; pregBytesMigrating = false;
     ownPregPhotoIds = {}; otherPregPhotoIds = {};
     PhotoStore.privIds = {}; PhotoStore.map = {}; // one account's photo bytes never survive into the next session
+    window.LL.pregPhotoReview = {};
     if (memberEmailsUnsub) { try { memberEmailsUnsub(); } catch (e) {} memberEmailsUnsub = null; }
     // Lane B, D1: one account's link tokens never survive into the next session.
     if (ownerLinksUnsub) { try { ownerLinksUnsub(); } catch (e) {} ownerLinksUnsub = null; }
@@ -2694,13 +2695,20 @@
   // referenced byte doc into the owner-gated subcollection, then delete the circle copy.
   // Copy-first and awaited, so a failure can never lose bytes; a failed delete just leaves
   // the old copy for the next pass.
-  function pregReferencedPhotoIds() {
+  /* 05: only the photos of journeys and archive entries that are THIS person's. A partner's phone can hold her
+     moments in its own archive (archiveBornPregnancy copies them there, with her ownerUid); moving those into his
+     private photos and deleting the circle copy would take them from her. An entry with no owner (a loss keeps
+     memories only, without one) is not moved by anyone's phone. */
+  function pregReferencedPhotoIds(uidNow) {
     var ids = {};
     var p = state.pregnancy || {};
-    (p.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
-    var saved = (p.journey && p.journey.saved) || {};
-    Object.keys(saved).forEach(function (k) { var r = saved[k]; if (r && r.photoId) ids[r.photoId] = 1; });
+    if (uidNow && p.ownerUid === uidNow) {
+      (p.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
+      var saved = (p.journey && p.journey.saved) || {};
+      Object.keys(saved).forEach(function (k) { var r = saved[k]; if (r && r.photoId) ids[r.photoId] = 1; });
+    }
     (state.pregnancyArchive || []).forEach(function (a) {
+      if (!uidNow || !a || a.ownerUid !== uidNow) return;
       (a.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
     });
     return Object.keys(ids);
@@ -2710,22 +2718,37 @@
     var uidNow = auth.currentUser && auth.currentUser.uid; if (!uidNow) return;
     var p = state.pregnancy;
     var ownsJourney = !!(p && p.ownerUid && p.ownerUid !== 'local' && p.ownerUid === uidNow);
-    var hasKept = (state.pregnancyArchive || []).some(function (a) { return (a.moments || []).length; });
+    var hasKept = (state.pregnancyArchive || []).some(function (a) { return a && a.ownerUid === uidNow && (a.moments || []).length; });
     if (!ownsJourney && !hasKept) return; // nothing here is ours to relocate
-    var pending = pregReferencedPhotoIds().filter(function (id) { return circlePhotoIds[id] && PhotoStore.map[id]; });
+    var review = window.LL.pregPhotoReview = window.LL.pregPhotoReview || {};
+    var pending = pregReferencedPhotoIds(uidNow).filter(function (id) { return circlePhotoIds[id] && PhotoStore.map[id] && !review[id]; });
     if (!pending.length) return;
     pregBytesMigrating = true;
-    var priv = hhRef.collection('pregnancy').doc(uidNow).collection('photos');
+    var priv = hhRef.collection('pregnancy').doc(uidNow).collection('photos'), circle = photosRef;
     (async function () {
       for (var i = 0; i < pending.length; i++) {
-        var id = pending[i];
+        var id = pending[i], bytes = PhotoStore.map[id];
         try {
-          await priv.doc(docKey(id)).set({ data: PhotoStore.map[id], authorId: uidNow });
+          /* 05: the circle copy is retired only once the SERVER shows the private copy, byte for byte. A photo the
+             family's shared record also uses (a gallery photo, an avatar) is not hers alone to move: it is left
+             where it is and named for review (its id and why, never its bytes). */
+          if (usedOutsidePregnancy(id)) { review[id] = 'used-outside-pregnancy'; continue; }
+          await priv.doc(docKey(id)).set({ data: bytes, authorId: uidNow });
+          var back = await priv.doc(docKey(id)).get({ source: 'server' });
+          if (!back.exists || back.get('data') !== bytes) { console.warn('preg photo migrate: private copy not confirmed', id); continue; }
           PhotoStore.privIds[id] = 1; ownPregPhotoIds[id] = 1;
-          await photosRef.doc(docKey(id)).delete();
+          if (circle !== photosRef) break; // the family changed under the pass: nothing of the next one is touched
+          await circle.doc(docKey(id)).delete();
         } catch (e) { console.warn('preg photo migrate', e); }
       }
     })().then(function () { pregBytesMigrating = false; }, function () { pregBytesMigrating = false; });
+  }
+  // Is this photo id used anywhere in the family's shared record, outside her pregnancy and its kept archive?
+  function usedOutsidePregnancy(id) {
+    try {
+      var o = Object.assign({}, state); delete o.pregnancy; delete o.pregnancyArchive;
+      return JSON.stringify(o).indexOf(JSON.stringify(String(id))) >= 0;
+    } catch (e) { return true; }
   }
   // Listen to the journey doc we're permitted to read: the owner reads her own;
   // a non-owner tries each member's doc (ones not shared with us fail permission and are ignored).
@@ -5294,47 +5317,75 @@
     } catch (e) { return 0; }
   }
 
+  /* Every save says how it went (05). { status: 'saved' } the server holds it. 'pending': this phone's Firestore
+     queue holds it (persistence is on, so it survives a reload for the same account and is sent when she is back).
+     'failed' (with a reason): it is nowhere but this page's memory, and a caller must keep its draft. 'stale': the
+     account or family changed while it was out, so nothing about it may touch the screen that is up now.
+     A pregnancy photo has ONE home, her gated subcollection. A refused write there is a failed save, never a write
+     to the circle's /photos: a migration can move bytes later, but it cannot take back who saw them meanwhile. */
+  var PHOTO_WAIT_MS = 8000;
   PhotoStore.set = async function (id, dataUrl, opts) {
-    PhotoStore.map[id] = dataUrl;
-    if (!photosRef) return;
+    var preg = !!(opts && opts.preg);
+    var uidNow = (auth.currentUser && auth.currentUser.uid) || null;
+    if (!photosRef || !hhRef) {
+      PhotoStore.map[id] = dataUrl;
+      return localE2E ? { status: 'saved' } : { status: 'failed', reason: 'no-family' };
+    }
     // Firestore rejects docs over 1 MiB; that write used to fail with only a console.warn while
-    // the UI showed success. Pre-check and say so — the photo still works on this device.
+    // the UI showed success. Pre-check and say so.
     if (dataUrl && dataUrl.length > 990000) {
       console.warn('photo too large to sync', id, dataUrl.length);
+      if (preg) {
+        try { window.toast && window.toast('That photo is too big to save. Try a smaller one.'); } catch (e) {}
+        return { status: 'failed', reason: 'too-large' };
+      }
+      PhotoStore.map[id] = dataUrl;
       try { window.toast && window.toast('That photo is too big to sync — it stays on this device.'); } catch (e) {}
-      return;
+      return { status: 'failed', reason: 'too-large' };
     }
-    var uidNow = (auth.currentUser && auth.currentUser.uid) || null;
+    var famAt = hhRef.path;
+    var stale = function () { return !hhRef || hhRef.path !== famAt || ((auth.currentUser && auth.currentUser.uid) || null) !== uidNow; };
+    // Resolves 'saved' when the server has it, 'pending' when it is still queued after PHOTO_WAIT_MS on a phone
+    // whose queue survives a reload; a refusal rejects.
+    var write = function (ref, doc) {
+      return new Promise(function (resolve, reject) {
+        var done = false;
+        var t = setTimeout(function () {
+          if (done) return; done = true;
+          resolve(window.LL && window.LL.fsPersist ? 'pending' : 'unconfirmed');
+        }, PHOTO_WAIT_MS);
+        ref.set(doc).then(function () { if (done) return; done = true; clearTimeout(t); resolve('saved'); },
+          function (e) { if (done) { console.warn('photo set (late)', e); return; } done = true; clearTimeout(t); reject(e); });
+      });
+    };
     // Pregnancy-private bytes (bump photos, scan moments, journey cards) NEVER go to the
     // circle-visible /photos collection: they live under the owner-gated journey doc, so the
     // rules give the bytes the exact visibility the metadata already has (owner + sharedWith).
-    if (opts && opts.preg) {
+    if (preg) {
       var p = state.pregnancy;
       var powner = (p && p.ownerUid && p.ownerUid !== 'local') ? p.ownerUid : uidNow;
-      if (!uidNow || powner !== uidNow) return; // not her journey: metadata won't sync either; bytes stay on this device
-      PhotoStore.privIds[id] = 1; ownPregPhotoIds[id] = 1;
-      try { await hhRef.collection('pregnancy').doc(uidNow).collection('photos').doc(String(id)).set({ data: dataUrl, authorId: uidNow }); }
+      if (!uidNow || powner !== uidNow) return { status: 'failed', reason: 'not-owner' }; // not her journey: it never leaves memory
+      var how;
+      try { how = await write(hhRef.collection('pregnancy').doc(uidNow).collection('photos').doc(String(id)), { data: dataUrl, authorId: uidNow }); }
       catch (e) {
-        delete PhotoStore.privIds[id]; delete ownPregPhotoIds[id];
-        // DEPLOY-ORDER SAFETY: the app can reach phones before the founder publishes the
-        // updated rules, and in that window the gated path is denied. A mother's scan photo
-        // must never be lost to that ordering — fall back to the legacy circle write (the
-        // status quo before this build); the owner-device migration relocates it into the
-        // gated subcollection the moment the new rules are live. Any other failure keeps
-        // the honest "safe on this device" toast.
-        if (e && e.code === 'permission-denied') {
-          try { await photosRef.doc(String(id)).set({ data: dataUrl, authorId: uidNow }); return; }
-          catch (e3) { console.warn('preg photo fallback', e3); }
-        }
+        if (stale()) return { status: 'stale' };
         console.warn('preg photo set', e);
-        try { window.toast && window.toast('That photo didn’t sync just now — it’s safe on this device.'); } catch (e2) {}
+        return { status: 'failed', reason: (e && e.code) || 'error', code: (e && e.code) || '' };
       }
-      return;
+      if (stale()) return { status: 'stale' };
+      if (how === 'unconfirmed') return { status: 'failed', reason: 'unconfirmed' };
+      PhotoStore.map[id] = dataUrl; PhotoStore.privIds[id] = 1; ownPregPhotoIds[id] = 1;
+      return { status: how };
     }
-    try { await photosRef.doc(String(id)).set({ data: dataUrl, authorId: uidNow }); }
-    catch (e) {
+    PhotoStore.map[id] = dataUrl;
+    try {
+      var how2 = await write(photosRef.doc(String(id)), { data: dataUrl, authorId: uidNow });
+      if (stale()) return { status: 'stale' };
+      return how2 === 'unconfirmed' ? { status: 'failed', reason: 'unconfirmed' } : { status: how2 };
+    } catch (e) {
       console.warn('photo set', e);
       try { window.toast && window.toast('That photo didn’t sync just now — it’s safe on this device.'); } catch (e2) {}
+      return stale() ? { status: 'stale' } : { status: 'failed', reason: (e && e.code) || 'error', code: (e && e.code) || '' };
     }
   };
   PhotoStore.del = async function (id) {

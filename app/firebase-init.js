@@ -178,7 +178,9 @@
   // Offline support: cache Firestore data so the app works without a connection
   // and syncs when it returns. Falls back gracefully if the browser blocks it.
   try {
-    db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
+    // fsPersist: a write queued offline survives a reload on this phone, so a save may say "pending" (05).
+    db.enablePersistence({ synchronizeTabs: true })
+      .then(function () { (window.LL = window.LL || {}).fsPersist = true; }).catch(function () {});
   } catch (e) {}
 
   // Expose for the app's sync layer.
