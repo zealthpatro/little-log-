@@ -16,6 +16,8 @@
  *   A  another account on the same phone never receives what she owed
  *   D  once the server has her health record, no copy of it is left in this phone's storage
  *   L  once her pregnancy is closed, none of its health is left owed on this phone or comes back to the server
+ *   S  a memory-only cache, offline: her journey listened to afresh answers "none", then online: her other
+ *      phone's newer edits stand (only the server can say it holds no journey)
  *   X  a write of hers already on its way when she deletes her account lands before the deletion reads what to
  *      remove, so none of her health is left behind
  *
@@ -86,6 +88,12 @@ const MUTANTS = [
   { id: 'M8', what: 'her account deletion does not wait for a write of hers already on its way', sections: ['X'],
     red: ['X none of her health comes back once her account is deleted'],
     edits: [['      await owedSettled(); // P1: a write of hers already on its way lands before what follows reads what to remove\n', '']] },
+  { id: 'M10', what: 'an empty cache is taken as the server saying it holds no journey', sections: ['S'],
+    red: ['S her other phone\'s newer change stands'],
+    edits: [['          if (!(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites))) pregNoneSeen = true;', '          pregNoneSeen = true;']] },
+  { id: 'M11', what: 'her account deletion leaves what she owed, and her merge log, on the phone', sections: ['X'],
+    red: ['X nothing of hers is left owed on this phone, in any family, nor her merge log'],
+    edits: [[" || k.indexOf('cubby-owed:' + u.uid + ':') === 0 || k === owedLostKey(u.uid)", '']] },
   { id: 'M6', what: 'what she owed stays in storage after the server has it', sections: ['H', 'D'],
     red: ['D once the server has it, no copy of her weight is left in this phone\'s storage'],
     edits: [['    if (owedSame(local, base)) return null;\n', '']] }
@@ -187,6 +195,10 @@ const NET = `(() => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(), protocolTimeout: 120000,
     args: ['--no-sandbox', '--disable-gpu', '--disable-features=LocalNetworkAccessChecks', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
+  /* A phone whose Firestore cache lives in memory only (persistence unavailable, as in some private windows): this
+     checkout's firebase-init.js with its one enablePersistence call taken out. */
+  const INIT_SRC = fs.readFileSync(path.join(ROOT, 'app', 'firebase-init.js'), 'utf8');
+  const INIT_MEMORY = INIT_SRC.replace('db.enablePersistence({ synchronizeTabs: true }).catch(function () {});', '');
   const appUrl = () => `http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`;
 
   /* Load while the page closes and opens again: the close the first report caught was on a busy machine. */
@@ -201,7 +213,8 @@ const NET = `(() => {
 
   const run = async (sections, served) => {
     const want = (s) => sections.indexOf(s) >= 0;
-    const openPhone = async (ctx, startOffline) => {
+    const openPhone = async (ctx, startOffline, opts) => {
+      opts = opts || {};
       ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
       const page = await ctx.newPage();
       page.__net = { offline: !!startOffline };
@@ -212,6 +225,7 @@ const NET = `(() => {
         const u = rq.url();
         if (page.__net.offline && (u.indexOf(':' + FS_PORT + '/') >= 0 || u.indexOf(':' + AUTH_PORT + '/') >= 0)) { rq.abort('internetdisconnected'); return; }
         if (served.store && /\/app\/store-firebase\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: served.store });
+        else if (opts.memoryCache && /\/app\/firebase-init\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: INIT_MEMORY });
         else rq.continue();
       });
       await page.evaluateOnNewDocument(NET);
@@ -348,7 +362,7 @@ const NET = `(() => {
         state.pregnancy.appts.push({ id: 'ap-a', week: 12, title: 'Dating scan', note: '' }, { id: 'ap-b', week: 16, title: 'Bloods', note: 'fasting' });
         persist();
       });
-      ok('(both appointments reached the server)', !!(await until(async () => ids(jdata(await adminGet(eve.jPath)).appts).join() === 'ap-a,ap-b', 20000)));
+      ok('(both appointments reached the server)', !!(await until(async () => ids(jdata(await adminGet(eve.jPath)).appts).join() === 'ap-a,ap-b', 40000)));
       const B = await openPhone();
       await signIn(B, eve.email);
       ok('(her second phone boots into her family)', await booted(B));
@@ -384,6 +398,9 @@ const NET = `(() => {
       ok('C the same appointment changed on both: the newer edit wins', b.note === 'from phone B', b);
       const log = await P2.evaluate(() => { const o = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; if (/^cubby-owed-lost/.test(k)) o.push(localStorage.getItem(k)); } return o.join('\n'); });
       ok('C and the other edit is kept in the log', /from phone A/.test(log), log.slice(0, 300));
+      // Logged once (a retry's repeat merge is test/owed-log-once.test.js, mutant M9).
+      const lost = log.split('\n').filter(Boolean).reduce((a, l) => a.concat(JSON.parse(l)), []).filter((e) => /from phone A/.test(JSON.stringify(e.lost)));
+      ok('C and kept there once, however many times the merge ran', lost.length === 1, lost);
       await sleep(1500);
       const phoneA = await pageJourney(P2);
       ok('C her phone shows the merged list', ids(phoneA.appts).join() === 'ap-b,ap-b2,ap-new', phoneA.appts);
@@ -404,6 +421,54 @@ const NET = `(() => {
       const back = jdata(await adminGet(liv.matPath)).weights || [];
       ok('L and it never comes back to the server', !back.some((w) => w.id === 'w-liv'), back);
       await liv.P.browserContext().close();
+    }
+
+    if (want('S')) {
+      /* Only the server can say it holds no journey of hers. A cache that answers "none" says nothing: a cache kept
+         in memory only (persistence unavailable) drops her journey the moment its listener is replaced. Staged on the
+         real engine: her phone, memory cache, offline, holds her journey; her other phone changes one appointment and
+         deletes another; on her phone, still offline, her family changes, so her journey is listened to afresh and
+         the cache answers "none". Her app saves; then the signal returns. The other phone's edits must stand. */
+      console.log('\nS  memory-only cache, offline: her journey listened to afresh answers "none", then online');
+      const SP = await openPhone(undefined, false, { memoryCache: true });
+      ok('(her phone\'s Firestore cache is in memory only)', INIT_MEMORY !== INIT_SRC);
+      await SP.evaluate(() => {
+        const D = firebase.firestore.DocumentReference.prototype, sub = D.onSnapshot;
+        window.__jListens = 0; window.__jSnaps = [];
+        D.onSnapshot = function () {
+          const args = Array.prototype.slice.call(arguments), p = String(this.path || ''), me = window.LL.auth.currentUser;
+          const fi = args.findIndex((a) => typeof a === 'function');
+          const meta = args.some((a) => a && typeof a === 'object' && a.includeMetadataChanges);
+          if (me && fi >= 0 && !meta && /^households\/[^/]+\/pregnancy\/[^/]+$/.test(p) && p.endsWith('/' + me.uid)) {
+            const n = ++window.__jListens, cb = args[fi];
+            args[fi] = function (doc) { window.__jSnaps.push({ n, exists: doc.exists, cache: !!(doc.metadata && doc.metadata.fromCache) }); return cb.apply(this, arguments); };
+          }
+          return sub.apply(this, args);
+        };
+      });
+      const sia = await mother('sia', SP);
+      await SP.evaluate(() => { const p = state.pregnancy; p.appts.push({ id: 'ap-1', week: 12, title: 'Dating scan', note: '' }, { id: 'ap-2', week: 16, title: 'Bloods', note: '' }); persist(); });
+      ok('(both appointments reached the server)', !!(await until(async () => ids(jdata(await adminGet(sia.jPath)).appts).join() === 'ap-1,ap-2', 40000)));
+      await sleep(1500);
+      await offline(SP, true);
+      await sleep(5000);
+      const doc = await adminGet(sia.jPath), d = jdata(doc);
+      d.appts = (d.appts || []).filter((a) => a.id !== 'ap-2').map((a) => (a.id === 'ap-1' ? Object.assign({}, a, { note: 'from phone B' }) : a));
+      ok('(her other phone\'s edit is on the server)', await adminSet(sia.jPath, Object.assign({}, doc, { data: d, updatedAt: Date.now() })));
+      const listens = await SP.evaluate(() => window.__jListens);
+      await SP.evaluate(() => { firebase.firestore().collection('households').doc(window.LL.householdId).update({ ['members.u-sis-' + Date.now()]: 'caregiver' }).catch(() => {}); });
+      const again = await until(() => SP.evaluate((n) => window.__jSnaps.find((x) => x.n > n) || null, listens), 20000);
+      ok('(precondition: offline, her journey is listened to afresh and the cache answers "none")', !!again && again.exists === false && again.cache === true, { again, snaps: await SP.evaluate(() => window.__jSnaps.slice(-4)) });
+      ok('(precondition: her phone still shows its older copy)', (await pageJourney(SP)).appts.some((a) => a.id === 'ap-2'), await pageJourney(SP));
+      await SP.evaluate(() => persist()); // the app saves now and then: nothing of hers has changed
+      await sleep(1000);
+      await offline(SP, false);
+      await sleep(10000);
+      const srv = jdata(await adminGet(sia.jPath)).appts || [];
+      ok('S her other phone\'s newer change stands', (srv.find((a) => a.id === 'ap-1') || {}).note === 'from phone B', srv);
+      ok('S and what it deleted stays deleted', !srv.some((a) => a.id === 'ap-2'), ids(srv));
+      ok('S and this phone shows the server\'s copy', !!(await until(async () => { const j = await pageJourney(SP); return !j.appts.some((a) => a.id === 'ap-2') && (j.appts.find((a) => a.id === 'ap-1') || {}).note === 'from phone B'; }, 15000)), await pageJourney(SP));
+      await SP.browserContext().close();
     }
 
     if (want('X')) {
@@ -449,9 +514,18 @@ const NET = `(() => {
       const catBase = 'households/' + xia.hid + '/mhealth/' + xia.uid + '/cat/';
       ok('(precondition: the first write of her mood notes is on its way, its read held)', !!(await until(() => xia.P.evaluate(() => window.__txHeld > 0), 15000)));
       ok('(and they are not on the server yet)', (await adminGet(catBase + 'mood')) === null);
+      // What she owes in another family of hers, and her log of merges, are on this phone too (staged): only the deletion clears them.
+      const staged = await xia.P.evaluate((u) => {
+        localStorage.setItem('cubby-owed:' + u + ':another-family', JSON.stringify({ v: 2, uid: u, mat: {}, journey: { base: null, local: { appts: [] }, ats: {}, pid: '1' } }));
+        localStorage.setItem('cubby-owed-lost:' + u, JSON.stringify([{ at: 1, doc: 'journey', path: 'appts', what: 'staged' }]));
+        return Object.keys(localStorage).filter((k) => k.indexOf(u) >= 0 && /^cubby-owed/.test(k));
+      }, xia.uid);
+      ok('(her owed record in another family and her merge log are on this phone)', staged.length >= 2, staged);
       await xia.P.evaluate(() => { window.__holdList = true; window.__del = window.LL.deleteAccount().then(() => 'ok', (e) => (e && (e.code || e.message)) || String(e)); setTimeout(() => window.__releaseTx(), 20000); });
       const del = await Promise.race([xia.P.evaluate(() => window.__del), sleep(90000).then(() => 'timed out')]).catch((e) => 'threw ' + e.message);
       ok('X her account deletion finishes', del === 'ok', del);
+      const owedLeft = await xia.P.evaluate((u) => Object.keys(localStorage).filter((k) => k.indexOf(u) >= 0 && /^cubby-owed/.test(k)), xia.uid).catch((e) => ['(read failed: ' + e.message + ')']);
+      ok('X nothing of hers is left owed on this phone, in any family, nor her merge log', owedLeft.length === 0, owedLeft);
       ok('(precondition: the deletion read what to remove)', await Promise.race([xia.P.evaluate(() => !!window.__listed), sleep(10000).then(() => false)]).catch(() => false));
       await sleep(3000);
       const left = []; for (const c of ['health', 'careteam', 'conditions', 'mood']) if (await adminGet(catBase + c)) left.push(c);
@@ -495,9 +569,10 @@ const NET = `(() => {
     }
   };
 
-  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'H', 'D', 'P', 'C', 'A', 'L', 'X'];
+  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'H', 'D', 'P', 'C', 'A', 'L', 'S', 'X'];
   try {
-    if (!process.env.OWED_MUT) await run(ALL, { tag: 'base' });
+    /* OWED_STORE_FILE: grade another store-firebase.js (an older commit's) with the same rows, to see a row red there. */
+    if (!process.env.OWED_MUT) await run(ALL, { tag: 'base', store: process.env.OWED_STORE_FILE ? fs.readFileSync(process.env.OWED_STORE_FILE, 'utf8') : undefined });
     if (SELF_TEST || process.env.OWED_MUT) {
       console.log('\nmutants: each guard taken out turns its rows red');
       const base = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');

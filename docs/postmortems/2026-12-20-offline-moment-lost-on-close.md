@@ -35,19 +35,22 @@ kept-after-loss memories. Each already has a copy written to this phone at once 
 No data reached anyone it should not: this is loss, not exposure.
 
 ## Root cause
-Her own documents are written only by the debounced push (350 ms), as whole documents, and nothing on the phone
-keeps what has not yet been confirmed. Two things then combine:
-1. **Seen:** a save made offline and closed soon after is not in Firestore's local queue after the reload.
-   **Inferred:** either it was issued in the page's last moment (the pagehide flush) and the asynchronous write
-   to IndexedDB never committed, or it was never issued at all.
+The write is never issued before the close. Her own documents are written only by the debounced push: a save
+schedules it 350 ms later, and an app closed inside that window ends before the timer fires, so Firestore is never
+handed the write. Firestore's offline persistence is not the cause: it keeps what it was given, and it was given
+nothing. Nothing else on the phone kept the edit, so two things then combine:
+1. **Seen:** a save made offline and closed at once is not in Firestore's local queue after the reload. The
+   regression test ends the page's process the way a phone reclaims an app (no pagehide, no last flush): the edit
+   is lost every time on main. A polite close that lets the page run its flush hid it, which is why the first
+   runs were only sometimes red.
 2. **Seen in code:** at the next boot, `knownPregJourney` is null, so `applyPregJourney` judges nothing on the
    phone as unsaved and takes the server's copy over the phone's. Health and the checklist fold the same way.
 
 ## 5 Whys
 1. **Why was the moment gone after the reload?** The boot took the server's journey, which did not have it, over
    the phone's, which did (seen: page state empty at 20 s and 60 s).
-2. **Why did the server not have it?** The write sent at close never reached the queue that survives a reload
-   (seen: nothing pending after the reload; how it was lost is inferred above).
+2. **Why did the server not have it?** The write was never sent: the push waits 350 ms after a save, and the app
+   was gone before then (seen: nothing pending after the reload, on every run that ends the page's process).
 3. **Why did the boot not keep the phone's copy?** Its only test for "this phone holds an edit it has not saved"
    compares against the last signature it synced this session, and a fresh boot has none (seen in code:
    `if (knownPregJourney && state.pregnancy)`).
@@ -57,14 +60,22 @@ keeps what has not yet been confirmed. Two things then combine:
    the outbox was built around the household's writes.
 5. **Why was that gap not seen?** Every quick-close test exercised entries and the household record. No test
    closed the page within the push's debounce after an edit to her own documents, so nothing could go red for
-   them. → **Root cause:** a save path (her own documents) with no durable record of unconfirmed edits, and no
-   gate that closes the page on it.
+   them. → **Root cause:** a save path (her own documents) whose write is issued only after a delay, with no
+   durable record of the edit in the meantime, and no gate that closes the page inside that delay.
 
 ## Contributing factors (blameless)
 - The outbox commit's wording ("an entry logged just before a close is kept") read as covering every save.
 - A whole-document `set` cannot be merged at boot without knowing what it was based on, so a fix needs a base.
 - The test that caught it was written for a different promise (photos stay private) and caught this only under
   load at first. A single red row that later went green was nearly put down to the machine.
+
+## Found in review of the fix (and fixed in it)
+- Her owed writes became transactions, which do not join the queue an account deletion's deletes go through. A
+  first write of a part of her health could land after the deletion had listed her records, leaving it behind with
+  no account (CI, removed-records-ui). The deletion now waits for writes on their way, and none starts once it runs.
+- An empty Firestore cache was read as "the server has no journey of hers", so a phone with an older copy would
+  have won every field at the server's first answer (CEO review). Only a server answer says "none" now, and a write
+  that has never seen the server's copy takes it rather than writing over it.
 
 ## What fixed it
 Branch claude/personal-docs-outbox (draft PR, not merged):

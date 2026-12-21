@@ -2829,6 +2829,17 @@
         }, wait);
       }
       own.push(base.doc(uidNow).onSnapshot({ includeMetadataChanges: true }, function (doc) {
+        /* P1: the server saying it holds no journey of hers. The listener below hears no second snapshot when the
+           server confirms what an empty cache already said, so "none" is taken here. A journey she began that the
+           server has never had is then owed whole (base null), and written. */
+        if (!doc.exists && !(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites)) && !pregNoneSeen) {
+          pregNoneSeen = true;
+          var pj = state.pregnancy;
+          if (pj && pj.ownerUid === uidNow && auth.currentUser && auth.currentUser.uid === uidNow) {
+            writeOwed();
+            if ((readOwed(uidNow) || {}).journey) owedPushSoon();
+          }
+        }
         if (answered(doc) && booted) rerender();
       }, refused));
       // The owner (or whoever holds her own doc) reads her own journey.
@@ -2860,8 +2871,10 @@
           pregBack = false;
           /* P1: none here. A journey she began that the server has never had is owed whole (base null). One the
              server had and no longer has was closed elsewhere: the write's own read of the server decides, and
-             never brings it back (syncPregJourney). */
-          pregNoneSeen = true;
+             never brings it back (syncPregJourney). Only the SERVER can say it has none: a cache that is empty
+             (another tab holding persistence, an evicted store, a memory cache offline) says nothing, and taking
+             it as "none" would let a stale phone's copy win every field at the server's first answer. */
+          if (!(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites))) pregNoneSeen = true;
           if ((readOwed(uidNow) || {}).journey) { applyingRemote = false; owedPushSoon(); applyingRemote = true; }
         }
         applyingRemote = false;
@@ -2928,13 +2941,14 @@
        it is merged by item onto her list as the server holds it when it is written. */
     var ref = hhRef.collection('pregnancy').doc(p.ownerUid), local = owedClone(p.precon || []), pid = pregIdOf(p);
     var part = (readOwed(uidNow) || {}).precon; if (part && (part.pid !== pid || part.owner !== p.ownerUid)) part = null;
-    var base = part ? part.base : (preconBase !== undefined ? preconBase : null);
+    var base = part ? part.base : preconBase !== undefined ? preconBase : preconCacheBase; // undefined: never seen here
     try {
       var wrote = await owedRun(function (tx) {
         return tx.get(ref).then(function (d) {
           if (!d.exists) throw owedNever('her journey is gone');
           var sd = d.data(), sv = ing().blob(sd.data || {});
           if (pregIdOf(sv) !== pid) throw owedNever('another pregnancy');
+          if (base === undefined) return sv.precon || []; // never seen here: hers to take, not to write
           var out = owedMergeFor(uidNow, part || { base: base, local: local, ats: {} }, sv.precon || [], tsMs(sd.updatedAt), 'checklist', false);
           if (owedSame(out, sv.precon || [])) return out; // nothing to change: no write
           tx.update(ref, { 'data.precon': out, updatedAt: window.LL.serverTimestamp() });
@@ -2984,12 +2998,16 @@
        journey as the server holds it when it is written. Who may see it is the server's to keep (pregSetShared). */
     var ref = hhRef.collection('pregnancy').doc(uidNow), pid = pregIdOf(data);
     var part = (readOwed(uidNow) || {}).journey; if (part && part.pid !== pid) part = null;
-    var base = part ? part.base : (pregBase !== undefined ? pregBase : null);
+    /* What this phone last saw of her journey: owed, else the server's, else its cache's, else "none" only if the
+       server said so. With none of these it has never seen the server's copy, so it adopts it rather than write. */
+    var base = part ? part.base : pregBase !== undefined ? pregBase : pregCacheBase !== undefined ? pregCacheBase : pregNoneSeen ? null : undefined;
     try {
       var wrote = await owedRun(function (tx) {
         return tx.get(ref).then(function (d) {
           var sd = d.exists ? d.data() : null, sv = sd ? ing().blob(sd.data || {}) : null, out = data;
-          if (!sd && base) throw owedNever('her journey was closed on another phone'); // never brought back from here
+          // Closed elsewhere only by what the server confirmed (or she owed against): a cached copy is not the server's.
+          if (!sd && (part ? part.base : pregBase)) throw owedNever('her journey was closed on another phone'); // never brought back from here
+          if (sv && base === undefined) return { out: sv, shared: sd.sharedWith || [] }; // never seen here: hers to take, not to write
           if (sv && pregIdOf(sv) === pid) out = owedMergeFor(uidNow, part || { base: base, local: data, ats: {} }, sv, tsMs(sd.updatedAt), 'journey', false);
           var sw = sd ? (sd.sharedWith || []) : shared;
           if (sv && owedSame(out, sv)) return { out: out, shared: sw }; // nothing to change: no write
@@ -4830,23 +4848,57 @@
   function readOwed(uidNow) {
     var k = owedKey(uidNow); if (!k) return null;
     var o = null;
-    try { o = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) {}
+    try {
+      // What this phone last wrote or read is not parsed again: this runs on every save. Callers never change it.
+      var str = localStorage.getItem(k);
+      if (str && owedMemo.k === k && owedMemo.s === str) o = owedMemo.o;
+      else { o = JSON.parse(str || 'null'); owedMemo = { k: k, s: str, o: o }; }
+    } catch (e) {}
     return (o && typeof o === 'object' && o.v === 2 && o.uid === uidNow) ? o : null;
   }
+  var owedMemo = { k: null, s: null, o: null };
   function saveOwed(uidNow, o) {
     var k = owedKey(uidNow); if (!k) return;
     var any = !!(o && (o.journey || o.precon || Object.keys(o.mat || {}).length));
-    try { if (any) localStorage.setItem(k, JSON.stringify(o)); else localStorage.removeItem(k); } catch (e) {}
+    owedMemo = { k: null, s: null, o: null };
+    try {
+      if (any) { var str = JSON.stringify(o); localStorage.setItem(k, str); owedMemo = { k: k, s: str, o: o }; }
+      else localStorage.removeItem(k);
+    } catch (e) {}
     if (!any) owedRetryMs = 0;
   }
   // Parts of what she owed that can never land (her pregnancy ended, his checklist refused): let go at once.
   function owedDrop(uidNow, parts) {
-    var o = readOwed(uidNow); if (!o) return;
+    var o = owedClone(readOwed(uidNow)); if (!o) return;
     parts.forEach(function (n) { if (n === 'mat') o.mat = {}; else delete o[n]; });
     saveOwed(uidNow, o);
   }
   // Compared as stored (a key holding undefined is no key), so a copy read back always matches what was written.
-  function owedSame(a, b) { try { return stableStringify(owedClone(a)) === stableStringify(owedClone(b)); } catch (e) { return false; } }
+  /* The same as JSON sees it (a field set to undefined is absent; key order does not count), compared in place: this
+     runs on every save, and a clone and a sorted string of a whole journey each time cost more than the save. */
+  function owedSame(a, b) { try { return owedEq(a, b); } catch (e) { return false; } }
+  function owedEq(a, b) {
+    if (a === b) return true;
+    var ao = a !== null && typeof a === 'object', bo = b !== null && typeof b === 'object';
+    if (!ao || !bo) return (a === undefined || typeof a === 'function' ? undefined : a) === (b === undefined || typeof b === 'function' ? undefined : b);
+    if (typeof a.toJSON === 'function' || typeof b.toJSON === 'function') return JSON.stringify(a) === JSON.stringify(b);
+    var aa = Array.isArray(a); if (aa !== Array.isArray(b)) return false;
+    var gap = function (x) { return x === undefined || typeof x === 'function' ? null : x; };
+    if (aa) { if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (!owedEq(gap(a[i]), gap(b[i]))) return false; return true; }
+    var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined && typeof o[k] !== 'function'; };
+    var ka = Object.keys(a).filter(function (k) { return has(a, k); }), nb = 0;
+    for (var k in b) if (has(b, k)) nb++;
+    if (ka.length !== nb) return false;
+    for (var j = 0; j < ka.length; j++) if (!has(b, ka[j]) || !owedEq(a[ka[j]], b[ka[j]])) return false;
+    return true;
+  }
+  // A value as a string that is the same whatever order its keys were set in (undefined fields absent, as JSON).
+  function owedStr(x) {
+    return JSON.stringify(x, function (k, v) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+      var o = {}; Object.keys(v).sort().forEach(function (kk) { o[kk] = v[kk]; }); return o;
+    });
+  }
   function owedClone(x) { try { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); } catch (e) { return x; } }
   function tsMs(t) { try { return t && typeof t.toMillis === 'function' ? t.toMillis() : (typeof t === 'number' ? t : 0); } catch (e) { return 0; } }
   function owedIsIdList(a) { return Array.isArray(a) && a.every(function (x) { return x && typeof x === 'object' && !Array.isArray(x) && x.id != null; }); }
@@ -4854,8 +4906,8 @@
   function owedPaths(v) {
     var out = {};
     var add = function (ip, val) {
-      if (owedIsIdList(val)) val.forEach(function (x) { out[ip + '\u0001' + String(x.id)] = stableStringify(owedClone(x)); });
-      else out[ip] = stableStringify(owedClone(val));
+      if (owedIsIdList(val)) val.forEach(function (x) { out[ip + '\u0001' + String(x.id)] = owedStr(x); });
+      else out[ip] = owedStr(val);
     };
     if (Array.isArray(v)) add('', v);
     else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { add(k, v[k]); });
@@ -4866,11 +4918,14 @@
   function owedPart(prev, base, local, keepAt, extra) {
     if (base === undefined) return prev || null;
     if (owedSame(local, base)) return null;
+    // Nothing new since it was last written (most saves while offline touch other things): the part as it was.
+    var sameBase = !!prev && owedSame(prev.base, base);
+    if (sameBase && owedSame(prev.local, local)) return prev;
     var now = Date.now(), lp = owedPaths(local), bp = owedPaths(base), pp = prev ? owedPaths(prev.local) : {}, pats = (prev && prev.ats) || {}, ats = {};
     var stamp = function (ip) { ats[ip] = (pats[ip] && (keepAt || pp[ip] === lp[ip])) ? pats[ip] : now; };
     Object.keys(lp).forEach(function (ip) { if (lp[ip] !== bp[ip]) stamp(ip); });
     Object.keys(bp).forEach(function (ip) { if (!(ip in lp)) stamp(ip); });
-    return Object.assign({ base: owedClone(base), local: owedClone(local), ats: ats }, extra || {});
+    return Object.assign({ base: sameBase ? prev.base : owedClone(base), local: owedClone(local), ats: ats }, extra || {});
   }
   function writeOwed(keepAt) {
     var u = auth.currentUser; if (!u) return;
@@ -4894,12 +4949,20 @@
     } else if (!p) {
       out = prev.v ? prev : out; // nothing open here yet (a boot before her journey is read): what she owed stays
     }
+    // Every part as it was, and no other: nothing to write.
+    var same = function (a, b) { return a === b; }, pm = prev.mat || {}, om = out.mat || {};
+    if (prev.v && out !== prev && same(out.journey, prev.journey) && same(out.precon, prev.precon)
+      && Object.keys(om).length === Object.keys(pm).length && Object.keys(om).every(function (c) { return same(om[c], pm[c]); })) return;
     saveOwed(uidNow, out);
   }
   // A part the other side won: kept in a short log on this phone. Her health is logged by path only, never its values.
   function owedLog(uidNow, entry) {
     try {
       var k = owedLostKey(uidNow), arr = JSON.parse(localStorage.getItem(k) || '[]');
+      /* One loss is logged once: a transaction runs its merge again on every retry, and each snapshot shows the same
+         merge while it is owed. Same document, place, outcome and lost value: already in the log. */
+      var sig = function (x) { return JSON.stringify([x.doc, x.path, x.what, x.lost]); }, me = sig(entry);
+      if (arr.some(function (x) { return sig(x) === me; })) return;
       arr.push(entry); while (arr.length > 30) arr.shift();
       localStorage.setItem(k, JSON.stringify(arr));
       console.warn('owed merge: kept the newer of two edits', entry.doc, entry.path);
@@ -4968,7 +5031,8 @@
     var log = function (path, what, lost) {
       owedLog(uidNow, { at: Date.now(), doc: docName, path: path, what: what, lost: privateValues ? undefined : lost });
     };
-    return owedMerge(part.base, part.local, server, newer, log, docName, Array.isArray(part.local) ? '' : null);
+    // A copy: the app edits what it is shown in place, and the record read here is the one this phone keeps cached.
+    return owedClone(owedMerge(part.base, part.local, server, newer, log, docName, Array.isArray(part.local) ? '' : null));
   }
   /* Owed writes are transactions, which a lost signal refuses rather than queues: try again when the signal is back,
      and on a backoff (2 s doubling, 1 min at most) after each refusal, until a write goes through. */

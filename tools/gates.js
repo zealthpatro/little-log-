@@ -305,6 +305,7 @@ const TREE = [
   { name: 'history-failsafe', cmd: ['node', 'test/history-after-failsafe.test.js'] }, // a failsafe boot still reads the whole history (red on gh/main 747bfdfe)
   { name: 'outbox-boot',    cmd: ['node', 'test/outbox-old-entry.test.js'] },  // a stored outbox never stops the boot; an old entry's edit is kept (red on gh/main 747bfdfe)
   { name: 'refused-save',   cmd: ['node', 'test/refused-save-toast.test.js'] }, // a refused save is said once, in DESIGN.md §A7 voice (red on gh/main 747bfdfe)
+  { name: 'owed-log-once',   cmd: ['node', 'test/owed-log-once.test.js', '--self-test'] }, // P1: one loss, merged again on each retry of her owed write, is logged once (M9 takes the guard out)
   { name: 'household-first', cmd: ['node', 'test/household-first.test.js'] }, // her family starts from this phone's copy; offers are looked up behind it (red on gh/main 747bfdfe); a server that names no family reloads too (red on 91eda505)
   { name: 'join-pointer-batch', cmd: ['node', 'test/join-pointer-batch.test.js'] },   // T92: each join and its fallback carry her pointer in the one batch
   { name: 'dose-ticket',    cmd: ['node', 'test/dose-ticket.test.js'] },
