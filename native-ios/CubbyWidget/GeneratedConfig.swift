@@ -2,6 +2,31 @@
 import AppIntents
 import WidgetKit
 
+/// A baby, or Both, in Edit Widget's Baby row (spec 6.2): read from the snapshot the app wrote. An id the snapshot no
+/// longer has still round-trips (nameless), so the widget asks to pick a baby again instead of silently changing.
+struct BabyChoice: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Baby"
+    static var defaultQuery = BabyChoiceQuery()
+
+    var id: String
+    var name: String
+
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct BabyChoiceQuery: EntityQuery {
+    private func all() -> [BabyChoice] {
+        WidgetChoices.list(SmallSnapshot.decode(WidgetStore.shared()?.appJSON())).map { BabyChoice(id: $0.id, name: $0.name) }
+    }
+
+    func entities(for identifiers: [String]) async throws -> [BabyChoice] {
+        let known = all()
+        return identifiers.map { id in known.first { $0.id == id } ?? BabyChoice(id: id, name: "") }
+    }
+
+    func suggestedEntities() async throws -> [BabyChoice] { all() }
+}
+
 /// What a small widget button can be (spec F9).
 enum SmallButtonChoice: String, AppEnum, CaseIterable {
     case feed, sleep, diaper, pump, activity, health
@@ -32,6 +57,9 @@ struct SmallConfigIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Last feed"
     static var description = IntentDescription("Pick your two buttons. While your baby is unwell, the second shows Health, then goes back to your pick.")
 
+    @Parameter(title: "Baby")
+    var baby: BabyChoice?
+
     @Parameter(title: "First button", default: .sleep)
     var first: SmallButtonChoice
 
@@ -39,6 +67,8 @@ struct SmallConfigIntent: WidgetConfigurationIntent {
     var second: SmallButtonChoice
 
     var picked: [String] { [first.rawValue, second.rawValue] }
+    /// nil: the default, Both for twins and else the active baby.
+    var choice: String? { baby?.id }
 }
 
 /// What the fourth button of the medium and large widgets can be (spec 6.2). Feed, Sleep and Nappy are fixed.
@@ -58,8 +88,12 @@ struct BoardConfigIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Feed, sleep, nappy"
     static var description = IntentDescription("Feed, Sleep and Nappy are always on your widget. While your baby is unwell, your button shows Health, then goes back to your pick.")
 
+    @Parameter(title: "Baby")
+    var baby: BabyChoice?
+
     @Parameter(title: "Your button", default: .activity)
     var button: BoardButtonChoice
 
     var picked: String { button.rawValue }
+    var choice: String? { baby?.id }
 }

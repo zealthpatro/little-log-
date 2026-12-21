@@ -434,3 +434,37 @@ extension BoardWidgetTests {
         XCTAssertNil(both.buttons.last?.baby, "both unwell: Cubby asks which")
     }
 }
+
+// ---- Edit Widget: which baby on the board (spec 6.2, 6.4) ----------------------------------------------------------
+extension BoardWidgetTests {
+    private func pick(_ choice: String?, twins: Bool, _ babies: [[String: Any]]? = nil) -> BoardModel {
+        var o = try! JSONSerialization.jsonObject(with: Data(snap(babies ?? [baby(), baby("b2", "Wren")]).utf8)) as! [String: Any]
+        o["twins"] = twins
+        return BoardWidget.model(SmallSnapshot.decode(json(o)), now: now, calendar: utc, choice: choice)
+    }
+
+    func testAChosenBabyGetsTheSingleBoardEvenForTwins() {
+        let m = pick("b2", twins: true)
+        XCTAssertTrue(m.rows.isEmpty)
+        XCTAssertEqual(m.name, "Wren")
+        XCTAssertEqual(m.baby, "b2")
+        XCTAssertEqual(m.facts.count, 3)
+    }
+
+    func testSiblingsSetToBothGetRowsButOpenTheActiveBaby() {
+        let m = pick("both", twins: false)
+        XCTAssertEqual(m.rows.map(\.name), ["Robin", "Wren"])
+        XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?baby=b1&from=widget")
+        XCTAssertEqual(m.baby, "b1")
+        XCTAssertEqual(m.buttons.first { $0.key == "feed" }?.a11y, "Feed for Robin, opens Cubby")
+    }
+
+    func testBoardDefaultsAndBabyGone() {
+        XCTAssertEqual(pick(nil, twins: true).rows.count, 2)
+        XCTAssertTrue(pick(nil, twins: false).rows.isEmpty)
+        XCTAssertEqual(pick("b9", twins: true).plain?.message, WCopy.fallbackPickBaby)
+        let three = [baby(), baby("b2", "Wren"), baby("b3", "Finch")]
+        XCTAssertTrue(pick("both", twins: false, three).rows.isEmpty)
+        XCTAssertEqual(pick("b3", twins: false, three).name, "Finch")
+    }
+}

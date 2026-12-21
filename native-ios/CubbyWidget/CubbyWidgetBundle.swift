@@ -1,7 +1,7 @@
 // The CubbyWidget extension: cubby.small (systemSmall), cubby.medium (systemMedium and systemLarge) and cubby.lock (the
 // three Lock Screen accessories), all fed only by the snapshot the app writes to the App Group (WidgetStore, key
-// appSnapshot). Edit Widget picks the two small buttons (SmallConfigIntent) and the fourth button of the board
-// (BoardConfigIntent, both in GeneratedConfig.swift); a widget placed before keeps its kind and takes the defaults.
+// appSnapshot). Edit Widget picks the baby (or Both) and the two small buttons (SmallConfigIntent), or the fourth button of the
+// board (BoardConfigIntent, both in GeneratedConfig.swift); a widget placed before keeps its kind and takes the defaults.
 // Extension target only (it holds @main).
 import WidgetKit
 import SwiftUI
@@ -24,7 +24,7 @@ struct SmallProvider: AppIntentTimelineProvider {
     /// The gallery asks with isPreview and gets the made-up sample, never the stored snapshot and never a blank.
     func snapshot(for configuration: SmallConfigIntent, in context: Context) async -> SmallEntry {
         let now = Date()
-        return SmallEntry(date: now, model: SmallWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), picked: configuration.picked, now: now))
+        return SmallEntry(date: now, model: SmallWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), picked: configuration.picked, now: now, choice: configuration.choice))
     }
 
     /// Entries every 5 minutes for 6 hours, each drawn for its own moment (the ago line and staleness move on with no
@@ -32,7 +32,7 @@ struct SmallProvider: AppIntentTimelineProvider {
     func timeline(for configuration: SmallConfigIntent, in context: Context) async -> Timeline<SmallEntry> {
         let snap = stored(), cal = WidgetClock.calendar()
         let entries = SmallWidget.entryDates(from: Date()).map {
-            SmallEntry(date: $0, model: SmallWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal))
+            SmallEntry(date: $0, model: SmallWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal, choice: configuration.choice))
         }
         return Timeline(entries: entries, policy: .atEnd)
     }
@@ -64,13 +64,13 @@ struct BoardProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: BoardConfigIntent, in context: Context) async -> BoardEntry {
         let now = Date()
-        return BoardEntry(date: now, model: BoardWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), picked: configuration.picked, now: now))
+        return BoardEntry(date: now, model: BoardWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), picked: configuration.picked, now: now, choice: configuration.choice))
     }
 
     func timeline(for configuration: BoardConfigIntent, in context: Context) async -> Timeline<BoardEntry> {
         let snap = stored(), cal = WidgetClock.calendar()
         let entries = SmallWidget.entryDates(from: Date()).map {
-            BoardEntry(date: $0, model: BoardWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal))
+            BoardEntry(date: $0, model: BoardWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal, choice: configuration.choice))
         }
         return Timeline(entries: entries, policy: .atEnd)
     }

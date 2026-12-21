@@ -269,12 +269,13 @@ enum SmallWidget {
     /// What a snapshot request draws. The gallery asks with isPreview true and always gets the sample: it must never show a
     /// real baby's name, nor a blank when nothing is stored yet. A real snapshot request draws the stored one.
     static func snapshotModel(isPreview: Bool, stored: SmallSnapshot?, picked: [String] = WDefaults.small, now: Date,
-                              calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
-        isPreview ? sample(picked: picked) : model(stored, picked: picked, now: now, calendar: calendar)
+                              calendar: Calendar = WidgetClock.calendar(), choice: String? = nil) -> SmallWidgetModel {
+        isPreview ? sample(picked: picked) : model(stored, picked: picked, now: now, calendar: calendar, choice: choice)
     }
 
-    static func model(json: String?, picked: [String] = WDefaults.small, now: Date, calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
-        model(SmallSnapshot.decode(json), picked: picked, now: now, calendar: calendar)
+    static func model(json: String?, picked: [String] = WDefaults.small, now: Date, calendar: Calendar = WidgetClock.calendar(),
+                      choice: String? = nil) -> SmallWidgetModel {
+        model(SmallSnapshot.decode(json), picked: picked, now: now, calendar: calendar, choice: choice)
     }
 
     /// signedOut: "Open Cubby to sign in." ok with no baby: "Open Cubby to pick a baby." ok but stale (over WRules.staleMs
@@ -301,12 +302,17 @@ enum SmallWidget {
     }
 
     static func model(_ snap: SmallSnapshot?, picked: [String] = WDefaults.small, now: Date,
-                      calendar: Calendar = WidgetClock.calendar()) -> SmallWidgetModel {
+                      calendar: Calendar = WidgetClock.calendar(), choice: String? = nil) -> SmallWidgetModel {
         let shown = face(snap, now: now)
         if let words = plain(shown) { return words }
-        guard case let .baby(s, baby) = shown else { return mark() }
+        guard case let .baby(s, active) = shown else { return mark() }
         let nowMs = now.timeIntervalSince1970 * 1000
-        if let pair = twinPair(s) { return twinsModel(s, pair, picked: picked, nowMs: nowMs, calendar: calendar) }
+        let baby: SmallSnapshot.Baby
+        switch subject(s, active: active, choice: choice) {
+        case nil: return message(WCopy.fallbackPickBaby)
+        case let .both(pair, opens)?: return twinsModel(s, pair, opens: opens, picked: picked, nowMs: nowMs, calendar: calendar)
+        case let .baby(b)?: baby = b
+        }
         var m = SmallWidgetModel(mode: .feed, url: WidgetLink.url(baby: baby.id) ?? WidgetLink.home)
         m.name = baby.name
         m.labelTail = WCopy.sepDot + WCopy.smallLastFeed
@@ -346,6 +352,29 @@ extension SmallWidget {
         return (s.babies[0], s.babies[1])
     }
 
+    /// Who a widget is about: one baby, or both of two. `opens` is set where the buttons must open on one baby although
+    /// both are shown (siblings set to Both: one tap never acts for two children of different ages, spec 6.4).
+    enum Subject {
+        case baby(SmallSnapshot.Baby)
+        case both(Twins, opens: SmallSnapshot.Baby?)
+    }
+
+    /// What Edit Widget's "Baby" says, or the default: Both for twins, else the active baby. nil: the baby that was picked
+    /// is gone from the snapshot ("Open Cubby to pick a baby", spec 6.2). Three or more babies have no Both.
+    static func subject(_ s: SmallSnapshot, active: SmallSnapshot.Baby, choice: String?) -> Subject? {
+        let two: Twins? = s.babies.count == 2 ? (s.babies[0], s.babies[1]) : nil
+        switch choice {
+        case nil:
+            if let pair = twinPair(s) { return .both(pair, opens: nil) }
+            return .baby(active)
+        case WidgetChoices.both?:
+            guard let pair = two else { return .baby(active) }
+            return .both(pair, opens: s.twins == true ? nil : active)
+        case let id?:
+            return s.babies.first { $0.id == id }.map(Subject.baby)
+        }
+    }
+
     static func twinNames(_ babies: [SmallSnapshot.Baby]) -> String {
         babies.map(\.name).joined(separator: WCopy.namesAnd)
     }
@@ -356,10 +385,10 @@ extension SmallWidget {
 
     /// The buttons for both twins: they say both names and open the sheet with Both. While a nap runs Sleep wears the stop
     /// square and names who sleeps. Health, with one twin unwell, opens for that twin; with both unwell Cubby asks which.
-    static func twinFaces(_ keys: [String], _ pair: Twins) -> [SmallButton] {
+    static func twinFaces(_ keys: [String], _ pair: Twins, opens: SmallSnapshot.Baby? = nil) -> [SmallButton] {
         let both = [pair.0, pair.1]
-        let sleepers = both.filter { napStart($0) != nil }
-        var faces = SmallButtons.faces(keys, name: twinNames(both), napping: !sleepers.isEmpty)
+        let sleepers = opens.map { napStart($0) != nil ? [$0] : [] } ?? both.filter { napStart($0) != nil }
+        var faces = SmallButtons.faces(keys, name: opens?.name ?? twinNames(both), napping: !sleepers.isEmpty)
         if !sleepers.isEmpty, let i = faces.firstIndex(where: { $0.key == "sleep" }) {
             faces[i].a11y = WCopy.fill(WCopy.a11yStopSleepOpensFor, ["names": twinNames(sleepers)])
         }
@@ -372,15 +401,16 @@ extension SmallWidget {
     }
 
     /// Small, both twins: "Robin and Wren", the newest feed of the two and whose it was, and who sleeps.
-    static func twinsModel(_ s: SmallSnapshot, _ pair: Twins, picked: [String], nowMs: Double, calendar: Calendar) -> SmallWidgetModel {
+    static func twinsModel(_ s: SmallSnapshot, _ pair: Twins, opens: SmallSnapshot.Baby? = nil, picked: [String], nowMs: Double, calendar: Calendar) -> SmallWidgetModel {
         let both = [pair.0, pair.1]
         let names = twinNames(both)
-        var m = SmallWidgetModel(mode: .feed, url: WidgetLink.url(baby: "both") ?? WidgetLink.home)
+        let target = opens?.id ?? "both"
+        var m = SmallWidgetModel(mode: .feed, url: WidgetLink.url(baby: target) ?? WidgetLink.home)
         m.name = WCopy.fill(WCopy.smallTwinsLabel, ["names": names])
-        m.baby = "both"
+        m.baby = WidgetLink.isBabyId(target) ? target : nil
         let unwell = both.contains { $0.healthOpen ?? false }
         let keys = SmallButtons.resolve(picked: picked, allowed: SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? []), healthOpen: unwell)
-        m.buttons = twinFaces(keys, pair)
+        m.buttons = twinFaces(keys, pair, opens: opens)
         let fed = both.filter { ($0.last.feed ?? .nan).isFinite }
         if let newest = fed.max(by: { ($0.last.feed ?? 0) < ($1.last.feed ?? 0) }), let feed = WidgetAnchor(newest.last.feed, nowMs: nowMs, calendar: calendar) {
             m.clock = feed.clock
@@ -504,5 +534,18 @@ enum WidgetLink {
         if babies.isEmpty { return .open(baby: nil) }
         guard babies.count == 1, let b = babies[0].value, isBabyId(b) else { return .drop }
         return .open(baby: b)
+    }
+}
+
+/// What the Edit Widget sheet offers for "Baby".
+enum WidgetChoices {
+    /// The id of "Both" in a configuration.
+    static let both = "both"
+
+    /// Each baby by name, then Both for exactly two (spec 6.2, 6.4); nothing before the app has written a snapshot.
+    static func list(_ snap: SmallSnapshot?) -> [(id: String, name: String)] {
+        guard let s = snap, s.state == "ok" else { return [] }
+        let each = s.babies.map { (id: $0.id, name: $0.name) }
+        return s.babies.count == 2 ? each + [(id: both, name: WCopy.configBoth)] : each
     }
 }
