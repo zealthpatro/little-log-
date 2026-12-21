@@ -121,6 +121,11 @@ struct SmallWidgetView: View {
 
     private var palette: SmallPalette { SmallPalette(scheme, renderingMode) }
 
+    /// A month day is celebrated on the Home Screen only (spec F10): never in StandBy or on a Lock Screen.
+    private var moment: WidgetMoment? {
+        Self.showsButtons(background: background ?? showsBackground, mode: renderingMode) ? model.moment : nil
+    }
+
     var body: some View {
         Group {
             switch model.mode {
@@ -198,7 +203,7 @@ struct SmallWidgetView: View {
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(model.a11y)
+            .accessibilityLabel(moment.map { $0.a11y + ". " + model.a11y } ?? model.a11y)
             if !buttons.isEmpty { buttonRow }
         }
     }
@@ -218,19 +223,33 @@ struct SmallWidgetView: View {
     }
 
     /// "<name> · last feed": the name tail-truncates, the tail is always drawn whole (12pt: "Your baby · last feed" must fit).
-    private var label: some View {
+    /// On a month day the line says "Robin · 3 months today", a size down where it must be; with names too long for
+    /// that, the day alone.
+    @ViewBuilder private var label: some View {
+        if let m = moment {
+            ViewThatFits(in: .horizontal) {
+                labelLine(m.name, m.tail, size: 12).fixedSize()
+                labelLine(m.name, m.tail, size: 10).fixedSize()
+                if m.shared { labelLine("", m.text, size: 12) } else { labelLine(m.name, m.tail, size: 10) }
+            }
+        } else {
+            labelLine(model.name, model.labelTail, size: 12)
+        }
+    }
+
+    private func labelLine(_ name: String, _ tail: String, size: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Text(model.name)
+            Text(name)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .minimumScaleFactor(Self.minScale)
-            Text(model.labelTail)
+            Text(tail)
                 .lineLimit(1)
                 .minimumScaleFactor(Self.minScale)
                 .fixedSize()
                 .layoutPriority(1)
         }
-        .brandFont(.body, 12, weight: 800, scales: .footnote)
+        .brandFont(.body, size, weight: 800, scales: .footnote)
         .foregroundStyle(palette.inkSoft)
     }
 
@@ -255,6 +274,18 @@ struct SmallWidgetView: View {
             .foregroundStyle(palette.inkSoft)
             .lineLimit(1)
             .minimumScaleFactor(Self.minScale)
+    }
+}
+
+/// The widget's body link: the month card on a month day, on the Home Screen only; else the model's own link.
+struct WidgetBodyLink: ViewModifier {
+    let url: URL
+    let moment: URL?
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    func body(content: Content) -> some View {
+        content.widgetURL(SmallWidgetView.showsButtons(background: showsBackground, mode: renderingMode) ? (moment ?? url) : url)
     }
 }
 

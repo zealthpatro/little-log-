@@ -64,6 +64,17 @@ final class WidgetRouteTests: XCTestCase {
         XCTAssertEqual(WidgetLink.incoming(u("https://little-cubby.com/app/?baby=b1&from=widget")), .open(baby: "b1"))
         XCTAssertEqual(WidgetLink.incoming(u("https://little-cubby.com/app/?from=widget")), .open(baby: nil))
         XCTAssertEqual(WidgetLink.incoming(u("https://little-cubby.com/app/?from=widget&baby=b1&go=feed")), .open(baby: "b1"))
+        // The month card is the one body link that carries a target: one baby and a month, nothing else.
+        XCTAssertEqual(WidgetLink.incoming(u("https://little-cubby.com/app/?go=monthcard&baby=b1&m=3&from=widget")), .monthCard(baby: "b1", months: 3))
+        XCTAssertEqual(WidgetLink.incoming(u("https://little-cubby.com/app/?go=monthcard&baby=b1&m=24&from=widget")), .monthCard(baby: "b1", months: 24))
+        for s in ["https://little-cubby.com/app/?go=monthcard&baby=both&m=3&from=widget", "https://little-cubby.com/app/?go=monthcard&baby=b1&from=widget",
+                  "https://little-cubby.com/app/?go=monthcard&baby=b1&m=0&from=widget", "https://little-cubby.com/app/?go=monthcard&baby=b1&m=601&from=widget",
+                  "https://little-cubby.com/app/?go=monthcard&baby=b1&m=x&from=widget", "https://little-cubby.com/app/?go=monthcard&m=3&from=widget"] {
+            if case .monthCard = WidgetLink.incoming(u(s)) { XCTFail("a month card needs one real baby and a month 1 to 600: " + s) }
+        }
+        XCTAssertEqual(WidgetLink.monthCard(baby: "b1", months: 3)?.absoluteString, "https://little-cubby.com/app/?go=monthcard&baby=b1&m=3&from=widget")
+        XCTAssertNil(WidgetLink.monthCard(baby: "b 1", months: 3))
+        XCTAssertNil(WidgetLink.monthCard(baby: "b1", months: 0))
         // Not ours: Capacitor gets them exactly as before.
         for s in ["https://little-cubby.com/app/?go=feed&from=shortcut", "https://little-cubby.com/app/?baby=b1",
                   "https://evil.example/app/?baby=b1&from=widget", "http://little-cubby.com/app/?from=widget",

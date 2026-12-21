@@ -43,7 +43,7 @@ struct CubbySmallWidget: Widget {
         AppIntentConfiguration(kind: CubbyWidgetKinds.small, intent: SmallConfigIntent.self, provider: SmallProvider()) { entry in
             SmallWidgetView(model: entry.model)
                 .containerBackground(for: .widget) { SmallWidgetGround() }
-                .widgetURL(entry.model.url)
+                .modifier(WidgetBodyLink(url: entry.model.url, moment: entry.model.moment?.url))
         }
         .configurationDisplayName(WCopy.gallerySmallTitle)
         .description(WCopy.gallerySmallDesc)
@@ -90,7 +90,7 @@ struct CubbyBoardWidget: Widget {
         AppIntentConfiguration(kind: CubbyWidgetKinds.medium, intent: BoardConfigIntent.self, provider: BoardProvider()) { entry in
             BoardEntryView(model: entry.model)
                 .containerBackground(for: .widget) { SmallWidgetGround() }
-                .widgetURL(entry.model.url)
+                .modifier(WidgetBodyLink(url: entry.model.url, moment: entry.model.moment?.url))
         }
         .configurationDisplayName(WCopy.galleryMediumTitle)
         .description(WCopy.galleryMediumDescA)

@@ -37,6 +37,15 @@ struct SmallSnapshot: Decodable, Equatable {
         let by: By?
         /// The running sleep timer, if any.
         let nap: Nap?
+        /// This baby's month days: the day they began (the app's own day start) and which month or year it is. Absent from
+        /// an older app; the app clears it during a loss.
+        var moments: [Moment]? = nil
+
+        struct Moment: Decodable, Equatable {
+            let at: Double
+            let unit: String
+            let n: Int
+        }
 
         struct Last: Decodable, Equatable {
             let feed: Double?
@@ -183,6 +192,23 @@ struct SmallButton: Equatable {
     var baby: String? = nil
 }
 
+/// A baby's month day: "3 months today" in the place of the age (medium) or "last feed" (small), and a tap on the widget
+/// that opens that month's card.
+struct WidgetMoment: Equatable {
+    /// The small label's name: "Robin", "Wren", or "Robin and Wren".
+    var name: String
+    /// sep.dot + "3 months today".
+    var tail: String
+    /// "3 months today" alone, for where the names do not fit beside it.
+    var text: String
+    /// Two babies share the day. Only then may the names be left out: one twin's day must say which twin.
+    var shared = false
+    /// The whole line: "3 months today", or "Robin and Wren · 3 months today" where the name is not already drawn.
+    var line: String
+    var a11y: String
+    var url: URL
+}
+
 /// What the small widget draws. Four faces, and none of them is ever just a word:
 ///   feed     a baby's last feed (also the gallery's sample, `isSample`)
 ///   message  the cub and one sentence that says what to do (WCopy fallback.*): signed out, stale, no baby
@@ -212,6 +238,8 @@ struct SmallWidgetModel: Equatable {
     var by: String? = nil
     /// `by` names which twin that feed was, so it is never dropped for width.
     var whose = false
+    /// A month day, on that day only (spec F10). The Home Screen draws it; every other place keeps the plain words.
+    var moment: WidgetMoment? = nil
     /// "Asleep since 2:40 AM" while a nap runs.
     var asleep: String? = nil
     /// Where "Wren · Asleep since 2:40 AM" does not fit: "Wren · Asleep now". Twins only.
@@ -336,6 +364,7 @@ enum SmallWidget {
             m.asleep = asleep
             m.a11y += ". " + asleep
         }
+        m.moment = moment([baby], nowMs: nowMs)
         return m
     }
 }
@@ -431,7 +460,44 @@ extension SmallWidget {
             if sleepers.count == 1 { m.asleepShort = first.0.name + WCopy.sepDot + WCopy.statusAsleepNow }
             m.a11y += ". " + (sleepers.count == 1 ? first.0.name + ": " + since : WCopy.statusAsleepNow)
         }
+        m.moment = moment(both, nowMs: nowMs)
         return m
+    }
+}
+
+// ---- month days (spec F10) ----------------------------------------------------------------------------------------
+
+extension SmallWidget {
+    static let dayMs: Double = 86_400_000
+
+    /// The month day the app says this baby has today, if any: from the day's start to just before the next.
+    private static func today(_ b: SmallSnapshot.Baby, nowMs: Double) -> (unit: String, n: Int)? {
+        b.moments?.first { $0.at.isFinite && $0.at <= nowMs && nowMs < $0.at + dayMs && $0.n >= 1 && $0.n <= 600 && ($0.unit == "month" || $0.unit == "year") }
+            .map { ($0.unit, $0.n) }
+    }
+
+    private static func words(_ unit: String, _ n: Int) -> String {
+        if unit == "year" { return n == 1 ? WCopy.momentYear1 : WCopy.fill(WCopy.momentYears, ["age": String(n)]) }
+        return n == 1 ? WCopy.momentMonth1 : WCopy.fill(WCopy.momentMonths, ["age": String(n)])
+    }
+
+    private static func said(_ name: String, _ unit: String, _ n: Int) -> String {
+        let form = unit == "year" ? (n == 1 ? WCopy.a11yMomentYear1 : WCopy.a11yMomentYears)
+                                  : (n == 1 ? WCopy.a11yMomentMonth1 : WCopy.a11yMomentMonths)
+        return WCopy.fill(form, ["name": name, "age": String(n)])
+    }
+
+    /// The celebration for the babies a widget shows: one baby's day is that baby's; twins with the same day share one
+    /// line; twins with different days get none. The tap opens the month card of the (first) baby whose day it is.
+    static func moment(_ babies: [SmallSnapshot.Baby], nowMs: Double) -> WidgetMoment? {
+        let hits = babies.compactMap { b in today(b, nowMs: nowMs).map { (baby: b, unit: $0.unit, n: $0.n) } }
+        guard let first = hits.first, hits.allSatisfy({ $0.unit == first.unit && $0.n == first.n }),
+              let url = WidgetLink.monthCard(baby: first.baby.id, months: first.unit == "year" ? first.n * 12 : first.n) else { return nil }
+        let names = twinNames(hits.map { $0.baby })
+        let text = words(first.unit, first.n)
+        return WidgetMoment(name: names, tail: WCopy.sepDot + text, text: text, shared: hits.count > 1,
+                            line: babies.count == 1 ? text : names + WCopy.sepDot + text,
+                            a11y: hits.map { said($0.baby.name, $0.unit, $0.n) }.joined(separator: WCopy.namesAnd), url: url)
     }
 }
 
@@ -512,7 +578,15 @@ enum WidgetLink {
         return URL(string: base + "?go=" + go + "&baby=" + b + "&from=widget")
     }
 
+    /// ?go=monthcard&baby=<id>&m=<months>&from=widget: a month day's tap. One real baby and a month from 1 to 600.
+    static func monthCard(baby: String, months: Int) -> URL? {
+        guard isBabyId(baby), baby != WidgetChoices.both, (1...600).contains(months) else { return nil }
+        return URL(string: base + "?go=monthcard&baby=" + baby + "&m=" + String(months) + "&from=widget")
+    }
+
     enum Incoming: Equatable {
+        /// A month day's tap: open that baby's month card.
+        case monthCard(baby: String, months: Int)
         /// Not a widget tap: it goes to Capacitor exactly as before.
         case notWidget
         /// A widget tap that names no valid baby: swallowed and logged, never forwarded.
@@ -531,6 +605,11 @@ enum WidgetLink {
         guard froms.contains(where: { $0.value == "widget" }) else { return .notWidget }
         guard froms.count == 1 else { return .drop }
         let babies = items.filter { $0.name == "baby" }
+        let gos = items.filter { $0.name == "go" }, ms = items.filter { $0.name == "m" }
+        if gos.count == 1, gos[0].value == "monthcard", babies.count == 1, ms.count == 1, let b = babies[0].value,
+           let m = ms[0].value.flatMap({ Int($0) }), monthCard(baby: b, months: m) != nil {
+            return .monthCard(baby: b, months: m)
+        }
         if babies.isEmpty { return .open(baby: nil) }
         guard babies.count == 1, let b = babies[0].value, isBabyId(b) else { return .drop }
         return .open(baby: b)

@@ -115,6 +115,8 @@ enum OpenRouter {
     struct WidgetTap: Equatable {
         let baby: String?
         var go: String? = nil
+        /// A month day's tap: that baby's month card.
+        var months: Int? = nil
     }
 
     /// A cold launch's widget tap, held until the scene is active. Main thread only.
@@ -132,6 +134,9 @@ enum OpenRouter {
             return true
         case .open(let baby):
             pendingWidget = WidgetTap(baby: baby)
+            return true
+        case .monthCard(let baby, let months):
+            pendingWidget = WidgetTap(baby: baby, months: months)
             return true
         }
     }
@@ -167,7 +172,8 @@ enum OpenRouter {
     /// Rebuilds the link from the tap's baby id, tries the running page, else loads it once.
     @discardableResult
     static func openWidget(_ t: WidgetTap, web: WebRunner) -> Bool {
-        guard let url = WidgetLink.url(baby: t.baby, go: t.go) else {
+        let built = t.months.map { WidgetLink.monthCard(baby: t.baby ?? "", months: $0) } ?? WidgetLink.url(baby: t.baby, go: t.go)
+        guard let url = built else {
             log("CUBBY-ROUTE drop widget")
             return false
         }
