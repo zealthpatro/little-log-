@@ -16,6 +16,7 @@
  *   A  another account on the same phone never receives what she owed
  *   D  once the server has her health record, no copy of it is left in this phone's storage
  *   K  her journey closed on her other phone while this one owed an edit to it: it is never written back
+ *   K2 the same when her write reaches the server before the listener hears it: her write alone refuses
  *   L  once her pregnancy is closed, none of its health is left owed on this phone or comes back to the server
  *   S  a memory-only cache, offline: her journey listened to afresh answers "none", then online: her other
  *      phone's newer edits stand (only the server can say it holds no journey)
@@ -99,6 +100,9 @@ const MUTANTS = [
     red: ['K her closed journey is not written back from this phone'],
     edits: [["          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); owedDrop(uidNow, ['journey', 'mat']); }\n", ''],
       ["          if (!sd && (part ? part.base : pregBase)) throw owedNever('her journey was closed on another phone'); // never brought back from here\n", '']] },
+  { id: 'M14', what: 'her write brings back a journey closed elsewhere (the refusal alone taken out)', sections: ['K2'],
+    red: ['K2 her closed journey is not written back by her write'],
+    edits: [["          if (!sd && (part ? part.base : pregBase)) throw owedNever('her journey was closed on another phone'); // never brought back from here\n", '']] },
   { id: 'M11', what: 'her account deletion leaves what she owed, and her merge log, on the phone', sections: ['X'],
     red: ['X nothing of hers is left owed on this phone, in any family, nor her merge log'],
     edits: [[" || k.indexOf('cubby-owed:' + u.uid + ':') === 0 || k === owedLostKey(u.uid)", '']] },
@@ -335,6 +339,49 @@ const NET = `(() => {
       ok('K her closed journey is not written back from this phone', (await adminGet(kim.jPath)) === null, await adminGet(kim.jPath));
       ok('K this phone no longer shows it', !!(await until(() => P2.evaluate(() => !state.pregnancy), 15000)), await pageJourney(P2));
       ok('K nor owes anything of it', !Object.values(await owedKeys(P2)).some((v) => v.indexOf('ap-kim') >= 0), Object.keys(await owedKeys(P2)));
+      await P2.browserContext().close();
+    }
+
+    if (want('K2')) {
+      /* The same, when her write's read reaches the server before the listener's answer does (the signal's return
+         starts the write at once). Staged: her phone opens offline from its cache, her journey is listened to afresh
+         with the server's answers held (her family changes), then the signal returns. Her write alone must refuse. */
+      console.log('\nK2 her journey closed elsewhere: her write reaches the server before the listener hears it');
+      const kat = await mother('kat');
+      await offline(kat.P, true);
+      const ctx = await editThenClose(kat.P, () => { state.pregnancy.appts.push({ id: 'ap-kat', week: 20, title: 'Anatomy scan', at: Date.now() + 9 * 86400000 }); persist(); });
+      ok('(her journey is closed on her other phone)', (await adminDelete(kat.jPath)) && (await adminGet(kat.jPath)) === null);
+      const { P2, up } = await reopen(ctx, false);
+      ok('K2 (she is still signed in, and her family boots offline)', up);
+      ok('(she owes the edit)', Object.values(await owedKeys(P2)).some((v) => v.indexOf('ap-kat') >= 0), Object.keys(await owedKeys(P2)));
+      await P2.evaluate(() => {
+        const D = firebase.firestore.DocumentReference.prototype, sub = D.onSnapshot;
+        window.__jListens = 0; window.__jHeld = []; window.__holdJ = true;
+        D.onSnapshot = function () {
+          const args = Array.prototype.slice.call(arguments), p = String(this.path || ''), me = window.LL.auth.currentUser;
+          const fi = args.findIndex((a) => typeof a === 'function');
+          if (!(me && fi >= 0 && /^households\/[^/]+\/pregnancy\/[^/]+$/.test(p) && p.endsWith('/' + me.uid))) return sub.apply(this, args);
+          if (!args.some((a) => a && typeof a === 'object' && a.includeMetadataChanges)) window.__jListens++;
+          const cb = args[fi], live = { on: true };
+          args[fi] = function (doc) {
+            const self = this, a = arguments;
+            if (window.__holdJ && !(doc.metadata && doc.metadata.fromCache)) { window.__jHeld.push(() => { if (live.on) cb.apply(self, a); }); return; }
+            return cb.apply(this, arguments);
+          };
+          const un = sub.apply(this, args);
+          return function () { live.on = false; return un(); };
+        };
+        firebase.firestore().collection('households').doc(window.LL.householdId).update({ ['members.u-k2-' + Date.now()]: 'caregiver' }).catch(() => {});
+      });
+      ok('(her journey is listened to afresh, its server answers held)', !!(await until(() => P2.evaluate(() => window.__jListens > 0), 20000)));
+      ok('(precondition: her phone still shows the journey)', (await pageJourney(P2)).appts.some((a) => a.id === 'ap-kat'), await pageJourney(P2));
+      await offline(P2, false);
+      await sleep(8000);
+      ok('(precondition: the listener has not heard the server yet)', await P2.evaluate(() => window.__jHeld.length > 0 && !!state.pregnancy));
+      ok('K2 her closed journey is not written back by her write', (await adminGet(kat.jPath)) === null, await adminGet(kat.jPath));
+      ok('K2 nor is anything of it owed any more', !Object.values(await owedKeys(P2)).some((v) => v.indexOf('ap-kat') >= 0), Object.keys(await owedKeys(P2)));
+      await P2.evaluate(() => { window.__holdJ = false; window.__jHeld.splice(0).forEach((f) => f()); });
+      ok('K2 and once the listener hears the server, the phone no longer shows it', !!(await until(() => P2.evaluate(() => !state.pregnancy), 15000)), await pageJourney(P2));
       await P2.browserContext().close();
     }
 
@@ -598,7 +645,7 @@ const NET = `(() => {
     }
   };
 
-  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'K', 'H', 'D', 'P', 'C', 'A', 'L', 'S', 'X'];
+  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'K', 'K2', 'H', 'D', 'P', 'C', 'A', 'L', 'S', 'X'];
   try {
     /* OWED_STORE_FILE: grade another store-firebase.js (an older commit's) with the same rows, to see a row red there. */
     if (!process.env.OWED_MUT) await run(ALL, { tag: 'base', store: process.env.OWED_STORE_FILE ? fs.readFileSync(process.env.OWED_STORE_FILE, 'utf8') : undefined });
