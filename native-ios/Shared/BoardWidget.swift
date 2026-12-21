@@ -69,16 +69,22 @@ enum BoardWidget {
         return (fixed + [healthOpen ? "health" : pick]).filter(allowed.contains)
     }
 
-    static func model(json: String?, picked: String = WDefaults.medium4, now: Date, calendar: Calendar = WidgetClock.calendar()) -> BoardModel {
-        model(SmallSnapshot.decode(json), picked: picked, now: now, calendar: calendar)
+    static func model(json: String?, picked: String = WDefaults.medium4, now: Date, calendar: Calendar = WidgetClock.calendar(),
+                      choice: String? = nil) -> BoardModel {
+        model(SmallSnapshot.decode(json), picked: picked, now: now, calendar: calendar, choice: choice)
     }
 
     static func model(_ snap: SmallSnapshot?, picked: String = WDefaults.medium4, now: Date,
-                      calendar: Calendar = WidgetClock.calendar()) -> BoardModel {
+                      calendar: Calendar = WidgetClock.calendar(), choice: String? = nil) -> BoardModel {
         let face = SmallWidget.face(snap, now: now)
         if let plain = SmallWidget.plain(face) { return BoardModel(plain: plain, url: plain.url) }
-        guard case let .baby(s, baby) = face else { return BoardModel(plain: SmallWidget.mark()) }
-        return board(s, baby, picked: picked, nowMs: now.timeIntervalSince1970 * 1000, calendar: calendar)
+        guard case let .baby(s, active) = face else { return BoardModel(plain: SmallWidget.mark()) }
+        let nowMs = now.timeIntervalSince1970 * 1000
+        switch SmallWidget.subject(s, active: active, choice: choice) {
+        case nil: let words = SmallWidget.message(WCopy.fallbackPickBaby); return BoardModel(plain: words, url: words.url)
+        case let .both(pair, opens)?: return twinsBoard(s, pair, opens: opens, picked: picked, nowMs: nowMs, calendar: calendar)
+        case let .baby(b)?: return board(s, b, picked: picked, nowMs: nowMs, calendar: calendar)
+        }
     }
 
     /// What the gallery and the placeholder show: made up in full, never a stored snapshot.
@@ -90,8 +96,8 @@ enum BoardWidget {
     }
 
     static func snapshotModel(isPreview: Bool, stored: SmallSnapshot?, picked: String = WDefaults.medium4, now: Date,
-                              calendar: Calendar = WidgetClock.calendar()) -> BoardModel {
-        isPreview ? sample(picked: picked) : model(stored, picked: picked, now: now, calendar: calendar)
+                              calendar: Calendar = WidgetClock.calendar(), choice: String? = nil) -> BoardModel {
+        isPreview ? sample(picked: picked) : model(stored, picked: picked, now: now, calendar: calendar, choice: choice)
     }
 
     static func ageText(_ age: SmallSnapshot.Baby.Age?) -> String? {
@@ -100,7 +106,6 @@ enum BoardWidget {
     }
 
     private static func board(_ s: SmallSnapshot, _ baby: SmallSnapshot.Baby, picked: String, nowMs: Double, calendar: Calendar) -> BoardModel {
-        if let pair = SmallWidget.twinPair(s) { return twinsBoard(s, pair, picked: picked, nowMs: nowMs, calendar: calendar) }
         var m = BoardModel()
         m.url = WidgetLink.url(baby: baby.id) ?? WidgetLink.home
         m.baby = WidgetLink.isBabyId(baby.id) ? baby.id : nil
@@ -145,11 +150,12 @@ enum BoardWidget {
 
 extension BoardWidget {
     /// Twins (spec 6.4): the header names nobody, a row each says the feed or the nap, and the buttons open for Both.
-    fileprivate static func twinsBoard(_ s: SmallSnapshot, _ pair: SmallWidget.Twins, picked: String, nowMs: Double, calendar: Calendar) -> BoardModel {
+    fileprivate static func twinsBoard(_ s: SmallSnapshot, _ pair: SmallWidget.Twins, opens: SmallSnapshot.Baby?, picked: String, nowMs: Double, calendar: Calendar) -> BoardModel {
         let both = [pair.0, pair.1]
         var m = BoardModel()
-        m.url = WidgetLink.url(baby: "both") ?? WidgetLink.home
-        m.baby = "both"
+        let target = opens?.id ?? "both"
+        m.url = WidgetLink.url(baby: target) ?? WidgetLink.home
+        m.baby = WidgetLink.isBabyId(target) ? target : nil
         let at = WidgetClock.parts(s.at, calendar)
         m.updated = WCopy.fill(WCopy.headerUpdated, ["time": at.clock + " " + at.meridiem])
         m.rows = both.map { b in
@@ -167,8 +173,8 @@ extension BoardWidget {
         }
         let allowed = SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? [])
         let unwell = both.contains { $0.healthOpen ?? false }
-        let napping = both.contains { SmallWidget.napStart($0) != nil }
-        m.buttons = SmallWidget.twinFaces(keys(picked: picked, allowed: allowed, healthOpen: unwell), pair)
+        let napping = (opens.map { [$0] } ?? both).contains { SmallWidget.napStart($0) != nil }
+        m.buttons = SmallWidget.twinFaces(keys(picked: picked, allowed: allowed, healthOpen: unwell), pair, opens: opens)
         for i in m.buttons.indices where napping && m.buttons[i].key == "sleep" { m.buttons[i].label = WCopy.buttonStopSleep }
         return m
     }

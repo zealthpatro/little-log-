@@ -573,6 +573,9 @@ function smallBrand() {
     /func placeholder[^\n]*\n\s*BoardEntry\([^\n]*BoardWidget\.sample\(\)/.test(bp) && /BoardWidget\.snapshotModel\(\s*isPreview:\s*context\.isPreview/.test(bp), bp || 'no BoardProvider');
   ok('board widget provider: the snapshot and the timeline draw the button the parent picked',
     /BoardWidget\.snapshotModel\([^\n]*picked:\s*configuration\.picked/.test(bp) && /BoardWidget\.model\([^\n]*picked:\s*configuration\.picked/.test(bp), bp);
+  ok('small and board providers: the snapshot and the timeline draw the baby the parent picked (Edit Widget, Baby)',
+    /choice:\s*configuration\.choice/.test(snap) && /choice:\s*configuration\.choice/.test(line)
+    && /BoardWidget\.snapshotModel\([^\n]*choice:\s*configuration\.choice/.test(bp) && /BoardWidget\.model\([^\n]*choice:\s*configuration\.choice/.test(bp), { snap, line, bp });
   ok('lock widget provider: placeholder() draws the sample and getSnapshot() answers context.isPreview with it',
     /func placeholder[^\n]*\n\s*LockEntry\([^\n]*LockWidget\.sample\(\)/.test(lp) && /LockWidget\.snapshotModel\(\s*isPreview:\s*context\.isPreview/.test(lp), lp || 'no LockProvider');
   ok('widgets: cubby.medium takes medium and large, cubby.lock the three accessories, and the bundle lists all three widgets',
@@ -783,7 +786,7 @@ PLANTS.push(
   ['B5) .system(size: 34, design: .rounded) in SmallView', 'small widget reads no system font: Font.system', [sub(SMALLV, 'struct SmallWidgetGround: View {', 'let planted = Font.system(size: 34, design: .rounded)\nstruct SmallWidgetGround: View {')]],
   ['B6) a colour that is not the palette handed to foregroundStyle', 'small widget colours: every foregroundStyle', [sub(SMALLV, '.foregroundStyle(palette.ink)', '.foregroundStyle(Color(hex: 0x123456))')]],
   ['B7) placeholder() back to the cub alone', 'small widget provider: placeholder()', [sub(BUNDLE, 'SmallWidget.placeholderModel()', 'SmallWidget.mark()')]],
-  ['B8) snapshot() ignoring context.isPreview', 'small widget provider: snapshot()', [sub(BUNDLE, 'SmallWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), picked: configuration.picked, now: now)', 'SmallWidget.model(stored(), picked: configuration.picked, now: now)')]],
+  ['B8) snapshot() ignoring context.isPreview', 'small widget provider: snapshot()', [sub(BUNDLE, 'SmallWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), picked: configuration.picked, now: now, choice: configuration.choice)', 'SmallWidget.model(stored(), picked: configuration.picked, now: now)')]],
   ['B9) the app changes --surface-2 and nobody regenerates the widget (palette drift)', 'widget palette: day ground equals app/index.html --surface-2', [sub('app/index.html', '--surface-2:#FBF7EF;', '--surface-2:#FBF7EE;')]],
   ['B10) the night ink hand-edited in Generated.swift', 'widget palette: night ink equals app/index.html --ink', [sub('native-ios/CubbyWidget/Generated.swift', 'ink: 0xF2EADF', 'ink: 0xFFFFFF')]],
   ['B11) UIAppFonts removed from the extension Info.plist', 'widget fonts: Info.plist lists UIAppFonts', [sub('native-ios/CubbyWidget/Info.plist', '<key>UIAppFonts</key>', '<key>UIAppFontsX</key>')]],
@@ -797,7 +800,7 @@ PLANTS.push(
   ['I3) the open intent\'s perform() writes', 'open-only intent: it opens the app', [sub('native-ios/Shared/GeneratedOpenIntent.swift', 'OpenRouter.button(key: action, baby: baby)\n', 'OpenRouter.button(key: action, baby: baby)\n        WidgetStore.shared()?.clearAll()\n')]],
   ['I4) the open intent stops opening the app', 'open-only intent: it opens the app', [sub('native-ios/Shared/GeneratedOpenIntent.swift', 'openAppWhenRun: Bool = true', 'openAppWhenRun: Bool = false')]],
   ['I5) OpenRouter.button writes', 'open-only intent: OpenRouter.button writes nothing', [sub('native-ios/Shared/OpenRouter.swift', 'pendingWidget = WidgetTap(baby: baby, go: action.go)', 'UserDefaults.standard.set(key, forKey: "last")\n        pendingWidget = WidgetTap(baby: baby, go: action.go)')]],
-  ['B17) the timeline ignoring the picked buttons', 'small widget provider: the snapshot and the timeline draw', [sub(BUNDLE, 'SmallWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal)', 'SmallWidget.model(snap, now: $0, calendar: cal)')]],
+  ['B17) the timeline ignoring the picked buttons', 'small widget provider: the snapshot and the timeline draw', [sub(BUNDLE, 'SmallWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal, choice: configuration.choice)', 'SmallWidget.model(snap, now: $0, calendar: cal)')]],
   ['B18) the widget given a new kind, orphaning the ones on home screens', 'small widget: the kind placed widgets already have', [sub(BUNDLE, 'kind: CubbyWidgetKinds.small', 'kind: "cubby.small2"')]],
   ['B19) a button stroked in a system colour', 'small widget colours: every foregroundStyle', [sub(SMALLV, '.strokeBorder(palette.buttonStroke(button.key)', '.strokeBorder(Color(hex: 0x123456)')]],
   ['B20) a system colour in BoardView', 'small widget reads no system colour: a semantic system style', [sub(BOARDV, '.foregroundStyle(palette.ink)', '.foregroundStyle(.primary)')]],
@@ -805,7 +808,9 @@ PLANTS.push(
   ['B22) a button on the board that is not the open intent', 'widgets: every button is CubbyOpenIntent', [sub(BOARDV, 'Button(intent: CubbyOpenIntent(action: button.key, baby: button.baby ?? model.baby))', 'Button(intent: LogFeedIntent())')]],
   ['B23) a link on a Lock Screen face', 'widgets: every button is CubbyOpenIntent', [sub(LOCKV, 'var body: some View { Text(model.inline) }', 'var body: some View { Link("", destination: model.url) }')]],
   ['B24) the board placeholder reading stored data', 'board widget provider: placeholder()', [sub(BUNDLE, 'model: BoardWidget.sample())', 'model: BoardWidget.model(stored(), now: Date()))')]],
-  ['B25) the board timeline ignoring the picked button', 'board widget provider: the snapshot and the timeline', [sub(BUNDLE, 'BoardWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal)', 'BoardWidget.model(snap, now: $0, calendar: cal)')]],
+  ['B25) the board timeline ignoring the picked button', 'board widget provider: the snapshot and the timeline', [sub(BUNDLE, 'BoardWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal, choice: configuration.choice)', 'BoardWidget.model(snap, now: $0, calendar: cal)')]],
+  ['B29) the small timeline ignoring the baby the parent picked', 'small and board providers: the snapshot and the timeline draw the baby', [sub(BUNDLE, 'SmallWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal, choice: configuration.choice)', 'SmallWidget.model(snap, picked: configuration.picked, now: $0, calendar: cal)')]],
+  ['B30) the board snapshot ignoring the baby the parent picked', 'small and board providers: the snapshot and the timeline draw the baby', [sub(BUNDLE, 'BoardWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), picked: configuration.picked, now: now, choice: configuration.choice)', 'BoardWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), picked: configuration.picked, now: now)')]],
   ['B26) the lock gallery ignoring context.isPreview', 'lock widget provider: placeholder()', [sub(BUNDLE, 'LockWidget.snapshotModel(isPreview: context.isPreview, stored: stored(), now: now)', 'LockWidget.model(stored(), now: now)')]],
   ['B27) the round Lock Screen widget dropped', 'widgets: cubby.medium takes medium and large', [sub(BUNDLE, ', .accessoryCircular])', '])')]],
   ['B28) the Lock Screen reading the illness flag', 'lock widget: nothing about illness', [sub('native-ios/Shared/BoardWidget.swift', 'var m = LockModel()\n', 'var m = LockModel()\n        _ = baby.healthOpen\n')]],

@@ -424,3 +424,63 @@ extension SmallWidgetTests {
         XCTAssertEqual(twins(feeds: (nil, nil)).notYet, WCopy.statusNoFeed)
     }
 }
+
+// ---- Edit Widget: which baby (spec 6.2, 6.4) ------------------------------------------------------------------------
+extension SmallWidgetTests {
+    private func pick(_ choice: String?, twins: Bool = false, babies: [[String: Any]]? = nil) -> SmallWidgetModel {
+        var o = try! JSONSerialization.jsonObject(with: Data(app(babies: babies ?? [baby("b1", "Robin", feed: feedMs), baby("b2", "Wren", feed: feedMs + 600_000)]).utf8)) as! [String: Any]
+        o["twins"] = twins
+        o["buttons"] = ["feed", "sleep", "diaper"]
+        return SmallWidget.model(SmallSnapshot.decode(json(o)), now: now, calendar: utc, choice: choice)
+    }
+
+    func testAChosenBabyIsThatBabyEvenForTwins() {
+        let m = pick("b2", twins: true)
+        XCTAssertEqual(m.name, "Wren")
+        XCTAssertEqual(m.clock, "2:20")
+        XCTAssertFalse(m.whose)
+        XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?baby=b2&from=widget")
+        XCTAssertEqual(m.baby, "b2")
+    }
+
+    func testSiblingsSetToBothShowTwinsWordsButOpenTheActiveBaby() {
+        let m = pick("both")
+        XCTAssertEqual(m.name, "Robin and Wren")
+        XCTAssertTrue(m.whose)
+        XCTAssertEqual(m.url.absoluteString, "https://little-cubby.com/app/?baby=b1&from=widget")
+        XCTAssertEqual(m.baby, "b1")
+        XCTAssertEqual(m.buttons.map(\.a11y), ["Sleep for Robin, opens Cubby", "Feed for Robin, opens Cubby"])
+    }
+
+    func testNothingChosenKeepsTheDefaults() {
+        XCTAssertEqual(pick(nil, twins: true).name, "Robin and Wren")
+        XCTAssertEqual(pick(nil).name, "Robin")
+    }
+
+    func testThreeBabiesHaveNoBoth() {
+        let three = [baby("b1", "Robin", feed: feedMs), baby("b2", "Wren", feed: feedMs), baby("b3", "Finch", feed: feedMs)]
+        XCTAssertEqual(pick("both", babies: three).name, "Robin")
+        XCTAssertEqual(pick("b3", babies: three).name, "Finch")
+    }
+
+    func testABabyGoneFromTheSnapshotAsksToPickOne() {
+        let m = pick("b9")
+        XCTAssertEqual(m.mode, .message)
+        XCTAssertEqual(m.message, WCopy.fallbackPickBaby)
+    }
+
+    func testTheEditSheetOffersEachBabyThenBothForTwo() {
+        func list(_ n: Int, twins: Bool) -> [String] {
+            let bs = (1...n).map { ["id": "b\($0)", "name": "Baby\($0)"] as [String: Any] }
+            var o = try! JSONSerialization.jsonObject(with: Data(app(babies: (1...n).map { baby("b\($0)", "Baby\($0)", feed: feedMs) }).utf8)) as! [String: Any]
+            o["twins"] = twins
+            _ = bs
+            return WidgetChoices.list(SmallSnapshot.decode(json(o))).map { $0.id + "=" + $0.name }
+        }
+        XCTAssertEqual(list(2, twins: true), ["b1=Baby1", "b2=Baby2", "both=" + WCopy.configBoth])
+        XCTAssertEqual(list(2, twins: false), ["b1=Baby1", "b2=Baby2", "both=" + WCopy.configBoth])
+        XCTAssertEqual(list(3, twins: false), ["b1=Baby1", "b2=Baby2", "b3=Baby3"])
+        XCTAssertEqual(list(1, twins: false), ["b1=Baby1"])
+        XCTAssertEqual(WidgetChoices.list(nil).count, 0)
+    }
+}
