@@ -2416,6 +2416,8 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 <div class="toast" id="toast"></div>
 
 <script src="milestone-data.js"></script>
+<!-- Ages and month days, shared with the widgets: the first render reads it. -->
+<script src="since-rules.js"></script>
 <script defer src="journey-catalogue.js"></script>
 <script>
 /* ============================================================
@@ -2846,15 +2848,12 @@ function fmtSince(ts){
 }
 function ageString(birthTs){
   if(!birthTs) return '';
-  const diff = now()-birthTs, days = Math.floor(diff/86400000);
-  if(days<0) return 'due soon';
+  /* The unit and number come from since-rules.js, the same maths the widgets and the month day use. */
+  const a=window.CubbySince.ageOf(birthTs, now());
+  if(!a) return 'due soon';
   /* Singulars. "1 months old" sat under the baby's name on every screen for a month of her life,
      and "1 days old" on the first day, which is the single most-looked-at day there is. */
-  const pl=(n,w)=>n+' '+w+(n===1?'':'s')+' old';
-  if(days<14) return pl(days,'day');
-  if(days<60) return pl(Math.floor(days/7),'week');
-  if(days<730) return pl(Math.floor(days/30.44),'month');
-  return pl(Math.floor(days/365),'year');
+  return a.n+' '+a.unit+(a.n===1?'':'s')+' old';
 }
 function dayKey(ts){ const d=new Date(ts); return d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate(); }
 function dayLabel(ts){
@@ -4335,12 +4334,9 @@ function monthiversary(){
   // The month card WAITS for the parent (14-day window), not a 24h flash — an exhausted parent
   // opening the app two days late used to never see it.
   const b=activeBaby(); if(!b||!b.birth) return null;
-  const bd=new Date(b.birth), t=new Date();
-  let m=(t.getFullYear()-bd.getFullYear())*12+(t.getMonth()-bd.getMonth());
-  if(t.getDate()<bd.getDate()) m--;
+  const t=new Date().getTime(), m=window.CubbySince.monthsOld(b.birth, t);
   if(m<1) return null;
-  const mark=new Date(bd); mark.setMonth(bd.getMonth()+m);
-  const days=Math.floor((t-mark)/86400000);
+  const days=Math.floor((t-window.CubbySince.monthMark(b.birth, m))/86400000);
   return (days>=0&&days<=14) ? m : null;
 }
 function renderGetStarted(){
@@ -18566,6 +18562,8 @@ function chooseVaccineCountry(k){
   if((b.country||'us')===k){ closeSheet(); return; }
   confirmSheet({title:'Switch to the '+vaxCountryName(k)+' schedule?',body:'This rebuilds the list for '+vaxCountryName(k)+'. Doses you already logged carry over where the schedules match; anything that doesn\'t line up you can re-mark.',confirmLabel:'Switch schedule',cancelLabel:'Keep current',onConfirm:function(){ applyScheduleCountry(b.id,k); render(); toast('Schedule updated'); }});
 }
+/* These are calendar months (the schedule's own unit), not the 30.44-day months the guides use. Left as is in the
+   calendar-months age change, pending clinical review. */
 function vxDueDate(v){ const b=activeBaby(); const birth=b&&b.birth?b.birth:now(); return birth + v.dueMonths*30.44*86400000; }
 /* 5-state, calm by default: an un-recorded past-due dose is "to confirm", never "overdue".
    Red/"catch up" is earned only when a parent confirms a dose was genuinely missed (v.missed). */
@@ -19678,7 +19676,7 @@ function composeShareCard(canvas,maxW){
     ctx.fillStyle=pal.sub; ctx.font=`700 ${Math.round(cb*0.095)}px ${NUN}`;
     ctx.fillText(dateStr, cx, cTop+cb*0.85);
   } else if(tpl==='stats'){
-    const i=Math.max(0,Math.floor(((getWhen('when')||now())-(b.birth||now()))/(30.44*86400000)));
+    const i=b.birth?Math.max(0,window.CubbySince.monthsOld(b.birth, getWhen('when')||now())):0;
     let st; try{ st=monthStats(i); }catch(e){ st={feedsPerDay:'0',sleepPerDay:'0',diapers:0,milestones:[]}; }
     ctx.fillStyle=pal.ink; ctx.font=`700 ${Math.round(ed.font==='Caveat'?W*0.085:W*0.06)}px ${fam}`;
     ctx.fillText(ed.captionText||b.name, cx, cTop+capH*0.18);
@@ -20487,8 +20485,8 @@ function preciseAge(birth, at){
   if(days<14){ return {big:String(days), unit:days===1?'DAY':'DAYS', full:days+(days===1?' day old':' days old')}; }
   const weeks=Math.floor(days/7);
   if(days<7*12){ return {big:String(weeks), unit:weeks===1?'WEEK':'WEEKS', full:weeks+' weeks old'}; }
-  const months=Math.floor(days/30.44);
-  if(months<24){ const rw=Math.floor((days-Math.round(months*30.44))/7);
+  const months=window.CubbySince.monthsOld(birth, at);
+  if(months<24){ const rw=Math.floor(Math.round((new Date(at).setHours(0,0,0,0)-window.CubbySince.monthMark(birth, months))/86400000)/7);
     return {big:String(months), unit:months===1?'MONTH':'MONTHS', full:months+' month'+(months>1?'s':'')+(rw>0?' '+rw+'w':'')}; }
   const years=Math.floor(months/12), rm=months%12;
   return {big:String(years), unit:years===1?'YEAR':'YEARS', full:years+' year'+(years>1?'s':'')+(rm>0?' '+rm+'m':'')};
@@ -20967,7 +20965,9 @@ function slotLabel(i){ return i===0?'Newborn':(i<12?i+' month'+(i>1?'s':''):(i==
 function slotShort(i){ return i===0?'NB':(i<12?i+'mo':(i%12===0?(i/12)+'y':i+'mo')); }
 function monthlyMap(){ const m={}; (state.photos||[]).filter(p=>p.babyId===state.activeBabyId&&p.slot!==undefined&&!p.deleted).forEach(p=>m[p.slot]=p); return m; }
 
-function monthWindow(i){ const b=activeBaby(); const birth=b.birth||now(); const d=30.44*86400000; return [birth+i*d, birth+(i+1)*d]; }
+function monthWindow(i){ const b=activeBaby(); const birth=b.birth||now(); return [window.CubbySince.monthMark(birth,i), window.CubbySince.monthMark(birth,i+1)]; }
+/* The birthday card's month: whole calendar months, unlike babyMonths(), whose fraction the guides read. */
+function cardMonths(){ const b=activeBaby(); return b&&b.birth?Math.max(0,window.CubbySince.monthsOld(b.birth, now())):0; }
 function monthStats(i){
   const [s,e]=monthWindow(i);
   const evs=babyEvents().filter(x=>x.time>=s&&x.time<e);
@@ -20992,7 +20992,7 @@ function memDismissed(k){ return hasSeen('mem_'+k); }
 function memDismiss(k){ markSeen('mem_'+k); render(); }
 function memoryCandidates(){
   var b=activeBaby(); if(!b) return [];
-  var out=[], months=Math.floor(babyMonths());
+  var out=[], months=cardMonths();
   if(months>=1 && !memDismissed('m'+months)){
     out.push({key:'m'+months, icon:'🗓️', title:slotLabel(months)+' recap', sub:'This month’s moments, ready to share', onclick:"openMemoryCard("+hNum(months)+",'"+hArg(memCandPhoto(months))+"')"});
   }
@@ -21326,13 +21326,13 @@ function loadKsArt(){ return new Promise(res=>{ if(_ksArtImg){res(_ksArtImg);ret
 let cardDraft=null;
 function openMemoryCard(month, photoId){
   loadKsArt().then(()=>{ try{ drawCardPreview(); }catch(e){} });
-  const months=Math.max(0,Math.floor(babyMonths()));
+  const months=cardMonths();
   cardDraft={month:(typeof month==='number'?month:months),photo:null,photoData:null};
   if(photoId){ const src=photoSrc(photoId); if(src){ cardDraft.photoId=photoId; const img=new Image(); img.onload=function(){ cardDraft.photoData=img; renderMemoryCardSheet(); }; img.src=src; } }
   renderMemoryCardSheet();
 }
 function renderMemoryCardSheet(){
-  const opts=MONTH_SLOTS.filter(i=>i<=Math.ceil(babyMonths())+1);
+  const opts=MONTH_SLOTS.filter(i=>i<=cardMonths()+2);
   const chips=(opts.length?opts:[0]).map(i=>`<div class="chip ${cardDraft.month===i?'sel':''}" onclick="cardDraft.month=${i};renderMemoryCardSheet()">${slotShort(i)}</div>`).join('');
   openSheet(`<h2>Memory card</h2><div class="sub">Pick a month. It fills in ${escapeHtml(activeBaby().name)}'s real numbers automatically.</div>
     <div class="sec-title" style="margin-left:0">Month</div><div class="chip-row">${chips}</div>
@@ -21623,14 +21623,12 @@ function posterOfferable(){
 /* Keyed per BABY, not per parent. A second child two years later is a new poster, not a repeat of
    one this parent already declined, and the month card above it gets this wrong for twins today. */
 function posterOfferKey(b){ return 'tip_poster_'+((b&&b.id)||''); }
-/* The home nudge stops at the exact moment the month card can start, computed with the same
-   setMonth arithmetic monthiversary uses, so the two can never both be up and never both be down.
-   A day count would drift: 30.44 days and one calendar month are not the same boundary. */
+/* The home nudge stops at the exact moment the month card can start: the same month mark monthiversary
+   uses, so the two can never both be up and never both be down. */
 function posterOfferDue(){
   const b=posterOfferable(); if(!b) return null;
   if(hasSeen(posterOfferKey(b))) return null;
-  const bd=new Date(b.birth), mark=new Date(b.birth); mark.setMonth(bd.getMonth()+1);
-  return now()<mark.getTime()?b:null;
+  return now()<window.CubbySince.monthMark(b.birth, 1)?b:null;
 }
 // Both ways out retire the offer, because taking it is an answer just as much as declining it is,
 // and a parent who has been handed the poster once should not be handed it again tomorrow.
@@ -22078,7 +22076,6 @@ try{
 <script src="pregnancy-data.js"></script>
 <!-- Curated, week-mapped pregnancy reads (same-origin article links) for the Home good-read card + Reading room. -->
 <script src="reads-data.js"></script>
-<script defer src="since-rules.js"></script>
 <script defer src="widget-snapshot.js"></script>
 <!-- Capacitor native bridge (push + deep links inside the App Store / Play Store wrapper). Inert on the web. -->
 <script defer src="native-bridge.js"></script>
