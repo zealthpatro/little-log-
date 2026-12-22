@@ -63,6 +63,8 @@ struct SmallSnapshot: Decodable, Equatable {
         }
         struct Nap: Decodable, Equatable {
             let start: Double
+            /// When the parent last told the app "still asleep".
+            var ack: Double? = nil
         }
     }
 
@@ -190,6 +192,8 @@ struct SmallButton: Equatable {
     var glyph: ButtonGlyph = .star
     /// The one baby this button opens for where it is not the widget's: a twins widget's Health (spec 6.4).
     var baby: String? = nil
+    /// What the tap asks the app for where it is not the key: a long sleep's "sleepfix".
+    var action: String? = nil
 }
 
 /// A baby's month day: "3 months today" in the place of the age (medium) or "last feed" (small), and a tap on the widget
@@ -348,6 +352,7 @@ enum SmallWidget {
         let keys = SmallButtons.resolve(picked: picked, allowed: SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? []), healthOpen: baby.healthOpen ?? false)
         let nap = baby.nap.flatMap { $0.start.isFinite ? $0 : nil }
         m.buttons = SmallButtons.faces(keys, name: baby.name, napping: nap != nil)
+        askAboutLongSleep(&m.buttons, of: [baby], nowMs: nowMs)
         if let feed = WidgetAnchor(baby.last.feed, nowMs: nowMs, calendar: calendar) {
             m.clock = feed.clock
             m.meridiem = feed.meridiem
@@ -412,6 +417,24 @@ extension SmallWidget {
         b.nap.flatMap { $0.start.isFinite ? $0.start : nil }
     }
 
+    /// A sleep running a day, or half a day with no fresh "still asleep" from the parent (spec 6.7): the widget asks, and
+    /// Stop opens the app's correction sheet instead of the sleep sheet.
+    static func napIsLong(_ b: SmallSnapshot.Baby, nowMs: Double) -> Bool {
+        guard let start = napStart(b) else { return false }
+        let ran = nowMs - start
+        if ran >= Double(WRules.napMaxMs) { return true }
+        if let ack = b.nap?.ack, nowMs - ack < Double(WRules.ackFreshMs) { return false }
+        return ran >= Double(WRules.napAskMs)
+    }
+
+    /// Sends the Sleep button of a long sleep to the correction sheet, for the one baby it is about where there is one.
+    static func askAboutLongSleep(_ buttons: inout [SmallButton], of babies: [SmallSnapshot.Baby], nowMs: Double) {
+        let long = babies.filter { napIsLong($0, nowMs: nowMs) }
+        guard !long.isEmpty, let i = buttons.firstIndex(where: { $0.key == "sleep" }) else { return }
+        buttons[i].action = "sleepfix"
+        if long.count == 1, babies.count > 1, WidgetLink.isBabyId(long[0].id) { buttons[i].baby = long[0].id }
+    }
+
     /// The buttons for both twins: they say both names and open the sheet with Both. While a nap runs Sleep wears the stop
     /// square and names who sleeps. Health, with one twin unwell, opens for that twin; with both unwell Cubby asks which.
     static func twinFaces(_ keys: [String], _ pair: Twins, opens: SmallSnapshot.Baby? = nil) -> [SmallButton] {
@@ -440,6 +463,7 @@ extension SmallWidget {
         let unwell = both.contains { $0.healthOpen ?? false }
         let keys = SmallButtons.resolve(picked: picked, allowed: SmallButtons.allowed(buttons: s.buttons, shortcuts: s.shortcuts ?? []), healthOpen: unwell)
         m.buttons = twinFaces(keys, pair, opens: opens)
+        askAboutLongSleep(&m.buttons, of: opens.map { [$0] } ?? both, nowMs: nowMs)
         let fed = both.filter { ($0.last.feed ?? .nan).isFinite }
         if let newest = fed.max(by: { ($0.last.feed ?? 0) < ($1.last.feed ?? 0) }), let feed = WidgetAnchor(newest.last.feed, nowMs: nowMs, calendar: calendar) {
             m.clock = feed.clock
@@ -572,7 +596,7 @@ enum WidgetLink {
     /// a real one, else nil. A nil go is the body link above.
     static func url(baby: String?, go: String?) -> URL? {
         guard let go = go else { return url(baby: baby) }
-        guard WActions.all.contains(where: { $0.places.contains("small") && $0.go == go }) else { return nil }
+        guard go == "sleepfix" || WActions.all.contains(where: { $0.places.contains("small") && $0.go == go }) else { return nil }
         guard let b = baby else { return URL(string: base + "?go=" + go + "&from=widget") }
         guard isBabyId(b) else { return nil }
         return URL(string: base + "?go=" + go + "&baby=" + b + "&from=widget")

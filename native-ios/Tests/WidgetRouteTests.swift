@@ -58,6 +58,15 @@ final class WidgetRouteTests: XCTestCase {
         XCTAssertEqual(WidgetLink.url(baby: nil, go: "feed")?.absoluteString, "https://little-cubby.com/app/?go=feed&from=widget")
     }
 
+    func testTheLongSleepButtonOpensTheCorrectionSheet() {
+        XCTAssertEqual(WidgetLink.url(baby: "b1", go: "sleepfix")?.absoluteString, "https://little-cubby.com/app/?go=sleepfix&baby=b1&from=widget")
+        OpenRouter.pendingWidget = nil
+        OpenRouter.buttonHost = nil
+        XCTAssertTrue(OpenRouter.button(key: "sleepfix", baby: "b1"))
+        XCTAssertEqual(OpenRouter.pendingWidget, OpenRouter.WidgetTap(baby: "b1", go: "sleepfix"))
+        OpenRouter.pendingWidget = nil
+    }
+
     private func u(_ s: String) -> URL { URL(string: s)! }
 
     func testIncomingIsRecognisedStrictly() {

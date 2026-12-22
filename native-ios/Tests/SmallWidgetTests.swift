@@ -566,3 +566,23 @@ extension SmallWidgetTests {
         XCTAssertNil(twinsDay([], []).moment)
     }
 }
+
+// ---- a long sleep on the small widget (spec 6.7) ----------------------------------------------------------------------
+extension SmallWidgetTests {
+    private func napping(_ hours: Double) -> SmallWidgetModel {
+        var b = baby("b1", "Robin", feed: feedMs)
+        let at = now.timeIntervalSince1970 * 1000
+        b["nap"] = ["start": at - hours * 3_600_000, "ack": NSNull()]
+        var o = try! JSONSerialization.jsonObject(with: Data(app(babies: [b]).utf8)) as! [String: Any]
+        o["buttons"] = ["feed", "sleep", "diaper"]
+        return model(json(o))
+    }
+
+    func testALongSleepKeepsTheStopButtonAndOpensTheCorrectionSheet() {
+        let long = napping(13).buttons.first { $0.key == "sleep" }
+        XCTAssertEqual(long?.action, "sleepfix")
+        XCTAssertEqual(long?.label, "Sleep", "small keeps the word and the stop square")
+        XCTAssertEqual(long?.glyph, .stop)
+        XCTAssertNil(napping(2).buttons.first { $0.key == "sleep" }?.action)
+    }
+}
