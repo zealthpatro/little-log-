@@ -86,32 +86,47 @@ function isTwins(babies) {
   return Math.abs(a.birth - b.birth) <= RULES.twinsToleranceMs;
 }
 
-/* app/index.html ageString, as a unit and a number. */
+/* This file loads synchronously, before the app's own script, so Home's first render has it. It must stay sync-safe:
+   no DOM, no storage and no network at load (test/widget-snapshot.test.js runs it with nothing but `window`). */
+
+/* The local day a baby turns `m` calendar months, at local midnight: the birth's date in that month, or the month's
+   last day where it has no such date (31 Jan turns one month on 28 or 29 Feb). */
+function monthMark(birthTs, m) {
+  const b = new Date(birthTs);
+  const last = new Date(b.getFullYear(), b.getMonth() + m + 1, 0).getDate();
+  return new Date(b.getFullYear(), b.getMonth() + m, Math.min(b.getDate(), last)).getTime();
+}
+
+/* Whole calendar months since birth. Every "N months" the app says about a baby's age comes from here. */
+function monthsOld(birthTs, now) {
+  const b = new Date(birthTs), t = new Date(now);
+  const m = (t.getFullYear() - b.getFullYear()) * 12 + (t.getMonth() - b.getMonth());
+  return monthMark(birthTs, m) <= now ? m : m - 1;
+}
+
+/* The age under the baby's name (app/index.html ageString words it). Days, then weeks, then calendar months. */
 function ageOf(birth, now) {
   if (!birth) return null;
   const days = Math.floor((now - birth) / DAY_MS);
   if (!(days >= 0)) return null;
   if (days < 14) return { unit: 'day', n: days };
-  if (days < 60) return { unit: 'week', n: Math.floor(days / 7) };
-  if (days < 730) return { unit: 'month', n: Math.floor(days / 30.44) };
-  return { unit: 'year', n: Math.floor(days / 365) };
+  const m = monthsOld(birth, now);
+  if (days < 60 && m < 2) return { unit: 'week', n: Math.floor(days / 7) };
+  if (m < 24) return { unit: 'month', n: m };
+  return { unit: 'year', n: Math.floor(m / 12) };
 }
 
-/* The next `count` month days at or after now's local midnight (today counts): monthiversary's
-   arithmetic, setMonth overflow included. Month 12 reads as 1 year, 24, 36... as years; the rest
-   from 25 on are skipped. */
+/* The next `count` month days at or after now's local midnight (today counts). Month 12 reads as 1 year,
+   24, 36... as years; the rest from 25 on are skipped. */
 function monthMoments(birthTs, now, count = 2) {
   if (!Number.isFinite(birthTs) || !Number.isFinite(now) || !(count >= 1)) return [];
-  const bd = new Date(birthTs), t = new Date(now);
-  let m0 = (t.getFullYear() - bd.getFullYear()) * 12 + (t.getMonth() - bd.getMonth());
-  if (t.getDate() < bd.getDate()) m0--;
+  const m0 = monthsOld(birthTs, now);
+  const t = new Date(now);
   const today = new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
   const out = [];
   const last = Math.max(1, m0 - 1) + 12 * (count + 3);
   for (let m = Math.max(1, m0 - 1); m <= last && out.length < count; m++) {
-    const mark = new Date(birthTs);
-    mark.setMonth(new Date(birthTs).getMonth() + m);
-    const at = new Date(mark.getFullYear(), mark.getMonth(), mark.getDate()).getTime();
+    const at = monthMark(birthTs, m);
     if (at < today) continue;
     if (m <= 11 || (m >= 13 && m <= 23)) out.push({ at, unit: 'month', n: m });
     else if (m % 12 === 0) out.push({ at, unit: 'year', n: m / 12 });
@@ -139,7 +154,7 @@ function snapshotBaby({ baby, events, illnesses, nap, now, label }) {
     moments: monthMoments(baby.birth, now),
   };
 }
-window.CubbySince = { sinceAnchor, babyAnchors, healthOpen, isTwins, ageOf, monthMoments, sleepEventId, snapshotBaby, RULES, DEFAULTS, SNAPSHOT_VERSIONS, SHORTCUT_KEYS };
+window.CubbySince = { sinceAnchor, babyAnchors, healthOpen, isTwins, monthMark, monthsOld, ageOf, monthMoments, sleepEventId, snapshotBaby, RULES, DEFAULTS, SNAPSHOT_VERSIONS, SHORTCUT_KEYS };
 window.CubbyWidgetCopy = {
   "app.healthSwitched": "Your widget now shows Health until {name} is better.",
   "app.lockHide": "Hide details on the lock screen",
