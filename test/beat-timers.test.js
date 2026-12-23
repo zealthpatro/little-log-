@@ -9,8 +9,11 @@
  *
  * 1. Behaviour, judged on the real declarations and functions lifted from app/store-firebase.js into ONE script, so
  *    they share a scope exactly as they do in the wrapper, on a fake clock.
- * 2. The class: no name is declared twice at the top level of the wrapper. A scan of its 2-space declarations, with a
- *    staged duplicate the same scan must find, so its green is not an absence it cannot see.
+ * 2. The class: no name is declared twice at the top level of the wrapper. A scan of its 2-space declarations, with
+ *    staged duplicates the same scan must find, so its green is not an absence it cannot see. It reads `var` statements
+ *    (continuation lines and comments included) and function declarations (generators too). It does NOT see a `var`
+ *    inside a top-level block (if, try, for), nor a `var` statement holding a regex literal with a quote in it; neither
+ *    is in the file today (checked against V8's own scope for the wrapper: 439 of 439 names, 23 Dec 2026).
  *
  *   node test/beat-timers.test.js              (STORE_FILE=<path> judges another copy)
  *   node test/beat-timers.test.js --self-test  each mutant below must turn its named rows red
@@ -148,7 +151,7 @@ function topLevelNames(src) {
   const names = new Map();
   const add = (n, line) => { if (!names.has(n)) names.set(n, []); names.get(n).push(line); };
   const lineAt = (i) => src.slice(0, i).split('\n').length;
-  const re = /\n  (?:(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|var\s)/g;
+  const re = /\n  (?:(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|var\s)/g;
   let m;
   while ((m = re.exec(src))) {
     if (m[1]) { add(m[1], lineAt(m.index + 1)); continue; }
@@ -166,7 +169,7 @@ function topLevelNames(src) {
       else if ((ch === ',' && d === 0) || j === end) { parts.push([cur, j]); cur = j + 1; }
     }
     for (const [a] of parts) {
-      const k = /^\s*([A-Za-z_$][\w$]*)/.exec(src.slice(a, a + 80));
+      const k = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*([A-Za-z_$][\w$]*)/.exec(src.slice(a, a + 400));   // past any comment after the comma
       if (k) add(k[1], lineAt(a + k[0].length - k[1].length));   // the line the name is on, not the comma's
     }
   }
@@ -182,6 +185,10 @@ function theClass(src, ok) {
   const staged = dupes(topLevelNames(STAGED));
   ok('(2: the same scan finds a staged duplicate on a continuation line, and nothing inside a string or a nested function)',
     staged.length === 1 && /^timer at lines 2, 6$/.test(staged[0]), staged);
+  const STAGED2 = '(function () {\n  var a = 1, // the first\n      /* then */ late = 2;\n  function* gen() {}\n  var late = 3, gen = 4;\n})();\n';
+  const staged2 = dupes(topLevelNames(STAGED2)).sort();
+  ok('(2: the scan sees a name after a comment, and a generator declaration)',
+    staged2.length === 2 && /^gen at lines 4, 5$/.test(staged2[0]) && /^late at lines 3, 5$/.test(staged2[1]), staged2);
   const found = dupes(names);
   ok('2: no name is declared twice at the top level of app/store-firebase.js (one scope: a second `var` is the same variable)', !found.length, found);
 }
@@ -227,8 +234,8 @@ for (const m of MUTANTS) {
   if (src === STORE) { bad++; console.log('  FAIL mutant ' + m.id + ': its edit no longer applies (the code it mutates moved)'); continue; }
   const r = judge(src, true);
   const missed = m.red.filter((n) => !r.red.includes(n));
-  const premiseRed = r.red.filter((n) => n.startsWith('('));
-  if (missed.length || premiseRed.length) { bad++; console.log('  FAIL mutant ' + m.id + ' (' + m.what + '): NOT caught by ' + JSON.stringify(missed) + (premiseRed.length ? '; premise rows went red instead: ' + JSON.stringify(premiseRed) : '')); }
+  const extra = r.red.filter((n) => !m.red.includes(n));   // a premise row, or a row this mutant should not touch
+  if (missed.length || extra.length) { bad++; console.log('  FAIL mutant ' + m.id + ' (' + m.what + '):' + (missed.length ? ' NOT caught by ' + JSON.stringify(missed) : '') + (extra.length ? ' also red: ' + JSON.stringify(extra) : '')); }
   else console.log('  ok   mutant ' + m.id + ': caught (' + m.red.length + ' row' + (m.red.length > 1 ? 's' : '') + ' red)');
 }
 const total = base.fail + bad;
