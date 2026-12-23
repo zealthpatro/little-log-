@@ -383,7 +383,7 @@ const NET = `(() => {
         firebase.firestore().collection('households').doc(window.LL.householdId).update({ ['members.u-k2-' + Date.now()]: 'caregiver' }).catch(() => {});
       });
       ok('(her journey is listened to afresh, its server answers held)', !!(await until(() => P2.evaluate(() => window.__jListens > 0), 20000)));
-      ok('(precondition: her phone still shows the journey)', (await pageJourney(P2)).appts.some((a) => a.id === ap), await pageJourney(P2));
+      ok('(precondition: her phone still shows the journey)', !!(await until(async () => (await pageJourney(P2)).appts.some((a) => a.id === ap), 20000)), await pageJourney(P2));
       await offline(P2, false);
       const refused = await until(async () => !Object.values(await owedKeys(P2)).some((v) => v.indexOf(ap) >= 0), 40000);
       ok('(her write found it closed: what she owed of it is dropped)', !!refused, Object.keys(await owedKeys(P2)));
@@ -399,8 +399,10 @@ const NET = `(() => {
       const l2 = await P2.evaluate(() => window.__jListens);
       await P2.evaluate(() => { firebase.firestore().collection('households').doc(window.LL.householdId).update({ ['members.u-k2b-' + Date.now()]: 'caregiver' }).catch(() => {}); });
       ok('(her journey is listened to afresh again)', !!(await until(() => P2.evaluate((n) => window.__jListens > n, l2), 20000)));
-      await sleep(1000);
-      await P2.evaluate(() => persist()); // and the app saves again before the listener hears the server
+      /* She edits again before the listener hears the server (an edit, not a bare save: a save with nothing changed is
+         skipped once the fresh listen's cache answer has stamped what this phone knows, so it would race that answer).
+         A phone that kept the journey writes it back here; one that let it go has nothing to edit. */
+      await P2.evaluate(() => { if (state.pregnancy) state.pregnancy.appts.push({ id: 'ap-kat2', week: 24, title: 'Glucose test', at: Date.now() + 30 * 86400000 }); persist(); });
       await sleep(5000);
       ok('(precondition: the listener has not heard the server yet)', await P2.evaluate(() => window.__jHeld.length > 0));
       ok('K2 her closed journey is not written back by her write', (await adminGet(kat.jPath)) === null, await adminGet(kat.jPath));
