@@ -22,6 +22,7 @@
  *   L  once her pregnancy is closed, none of its health is left owed on this phone or comes back to the server
  *   S  a memory-only cache, offline: her journey listened to afresh answers "none", then online: her other
  *      phone's newer edits stand (only the server can say it holds no journey)
+ *   T  her other tab, still signed in, writes nothing of hers while she deletes her account in this one
  *   X  a write of hers already on its way when she deletes her account lands before the deletion reads what to
  *      remove, so none of her health is left behind
  *
@@ -115,6 +116,10 @@ const MUTANTS = [
     // Only the owed row reads both; whether it also lands depends on which the runner gives.
     red: ['K3 her new journey is owed as new (nothing the server held before)'],
     edits: [["          pregOwner = null; pregBack = false; pregBase = pregCacheBase = undefined; pregNoneSeen = true; knownPregJourney = null;\n", '']] },
+  { id: 'M17', what: 'a write of hers in her other tab goes on while she deletes her account (only this tab is asked)', sections: ['T'],
+    red: ['T her other tab writes nothing of hers while the deletion runs', 'T nothing of her health is there once her account is deleted'],
+    edits: [["      if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS);\n", "      if (deletingAccount || window.__cubbyDeleting) throw new Error(DELETING_SAYS);\n"],
+      ["        if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS); // and once more before it commits\n", '']] },
   { id: 'M11', what: 'her account deletion leaves what she owed, and her merge log, on the phone', sections: ['X'],
     red: ['X nothing of hers is left owed on this phone, in any family, nor her merge log'],
     edits: [[" || k.indexOf('cubby-owed:' + u.uid + ':') === 0 || k === owedLostKey(u.uid)", '']] },
@@ -671,6 +676,46 @@ const NET = `(() => {
       await xia.P.browserContext().close();
     }
 
+    if (want('T')) {
+      /* Her other tab, still signed in, owes a part of her health when she deletes her account in this one. The
+         deletion is held after it has removed her private records and before it leaves her family; then her other
+         tab's signal returns. Nothing of hers may be written there while the deletion runs, nor be there after it. */
+      console.log('\nT  her other tab owes her health while she deletes her account in this one');
+      const tia = await mother('tia');
+      ok('(her health has been read from the server)', !!(await until(() => tia.P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      const B = await openPhone(tia.P.browserContext());
+      ok('(her other tab opens signed in)', await booted(B));
+      ok('(and has read her health)', !!(await until(() => B.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      await offline(B, true);
+      await B.evaluate(() => { const p = state.pregnancy; p.weights = (p.weights || []).concat([{ id: 'w-tab', at: Date.now(), kg: 61.3, unit: 'kg' }]); persist(); });
+      ok('(her other tab owes the weight)', !!(await until(async () => Object.values(await owedKeys(B)).some((v) => v.indexOf('w-tab') >= 0), 15000)), Object.keys(await owedKeys(B)));
+      // This tab holds the deletion at its leave (the read of her family's document), after her private records went.
+      await tia.P.evaluate((hid) => {
+        const F = firebase.firestore, tget = F.Transaction.prototype.get;
+        window.__leaveHeld = 0; let rel; window.__leaveGate = new Promise((r) => { rel = r; }); window.__releaseLeave = () => rel();
+        F.Transaction.prototype.get = function (ref) {
+          if (window.__holdLeave && String(ref && ref.path) === 'households/' + hid) { window.__leaveHeld++; const self = this, a = arguments; return window.__leaveGate.then(() => tget.apply(self, a)); }
+          return tget.apply(this, arguments);
+        };
+        window.__holdLeave = true;
+        window.__del = window.LL.deleteAccount().then(() => 'ok', (e) => (e && (e.code || e.message)) || String(e));
+        setTimeout(() => window.__releaseLeave(), 60000);
+      }, tia.hid);
+      ok('(precondition: the deletion has removed her private records and waits at its leave)', !!(await until(() => tia.P.evaluate(() => window.__leaveHeld > 0), 45000)));
+      ok('(precondition: her health is gone from the server)', !(jdata(await adminGet(tia.matPath)).weights || []).length || (await adminGet(tia.matPath)) === null, await adminGet(tia.matPath));
+      ok('(precondition: her other tab can see the deletion running)', await B.evaluate((u) => { const at = Number(localStorage.getItem('cubby-deleting:' + u)) || 0; return at > 0 && Date.now() - at < 15000; }, tia.uid));
+      await offline(B, false); // her other tab's signal returns mid-deletion: what it owes is tried now
+      const wrote = await until(async () => ((jdata(await adminGet(tia.matPath)).weights) || []).some((w) => w.id === 'w-tab'), 12000);
+      ok('T her other tab writes nothing of hers while the deletion runs', !wrote, await adminGet(tia.matPath));
+      await tia.P.evaluate(() => window.__releaseLeave());
+      const del = await Promise.race([tia.P.evaluate(() => window.__del), sleep(90000).then(() => 'timed out')]).catch((e) => 'threw ' + e.message);
+      ok('T her account deletion finishes', del === 'ok', del);
+      await sleep(5000);
+      const left = await adminGet(tia.matPath);
+      ok('T nothing of her health is there once her account is deleted', !((left && jdata(left).weights) || []).some((w) => w.id === 'w-tab'), left);
+      await tia.P.browserContext().close();
+    }
+
     if (want('A')) {
       console.log('\nA  another account on the same phone never receives what she owed');
       const fay = await mother('fay');
@@ -707,7 +752,7 @@ const NET = `(() => {
     }
   };
 
-  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'K', 'K2', 'K3', 'H', 'D', 'P', 'C', 'A', 'L', 'S', 'X'];
+  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'K', 'K2', 'K3', 'T', 'H', 'D', 'P', 'C', 'A', 'L', 'S', 'X'];
   try {
     /* OWED_STORE_FILE: grade another store-firebase.js (an older commit's) with the same rows, to see a row red there. */
     if (!process.env.OWED_MUT) await run(ALL, { tag: 'base', store: process.env.OWED_STORE_FILE ? fs.readFileSync(process.env.OWED_STORE_FILE, 'utf8') : undefined });
