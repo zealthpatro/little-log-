@@ -54,7 +54,7 @@ function makeD1() {
       { name: 'a second run overwrites the day\'s tally', file: 'worker.js', find: "json_extract(ops_state.value, '$.sent') + ?2", replace: '?2' },
       { name: 'the tally never starts a new day', file: 'worker.js', find: "CASE WHEN json_extract(ops_state.value, '$.day') = ?1", replace: 'CASE WHEN 1 = 1' },
       { name: 'the public /api/health carries the tally', file: 'worker.js',
-        find: "SELECT value,updated_at FROM ops_state WHERE key='push_last_run'", replace: "SELECT value,updated_at FROM ops_state WHERE key='push_daily'" },
+        find: 'cron: cron && { ageMin: cron.ageMin }', replace: "cron: await env.GAMES_DB.prepare(\"SELECT value FROM ops_state WHERE key='push_daily'\").first()" },
     ], ok);
   }
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
