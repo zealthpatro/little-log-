@@ -2221,7 +2221,9 @@
         cannot leave before that answer) and is sent once later. Nothing is sent twice.
      6. What she is told is what happened: all of it added, some (the rest kept here), none (kept here), or not settled
         yet (checked next time). A settle this page no longer holds says nothing, and nothing is said to another account. */
-  var adoptBusy = false, adoptOwn = 0, beatTimer = null, BEAT_MS = 5000, BEAT_STALE = 15000;
+  /* adoptBeatTimer, never beatTimer: this file is one function, so a second top-level `var beatTimer` (T106's deletion
+     heartbeat) would be the same variable, and an Add settling mid-deletion would stop that beat (test/beat-timers.test.js). */
+  var adoptBusy = false, adoptOwn = 0, adoptBeatTimer = null, BEAT_MS = 5000, BEAT_STALE = 15000;
   var TAB = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);   // this page, as a claim's holder
   function pushSoon() { if (adoptBusy) { pushTimer = setTimeout(pushSoon, 300); return; } pushNow(); }
   function hhIdsOf(ids) { return Object.keys(ids || {}).filter(function (id) { return !/^[ef]:/.test(id); }); }
@@ -2240,13 +2242,13 @@
   function ownClaim(uid, at) { var c = readAdopt(uid); return c && c.at === at && c.tab === TAB && !familyCopy() ? c : null; }
   function beatClaim(uid, at) {
     stopBeat(); adoptOwn = at;
-    beatTimer = setInterval(function () {
+    adoptBeatTimer = setInterval(function () {
       var c = ownClaim(uid, at);
       if (!c) { stopBeat(); return; }
       c.beat = Date.now(); writeClaim(uid, c);
     }, BEAT_MS);
   }
-  function stopBeat() { clearInterval(beatTimer); beatTimer = null; adoptOwn = 0; }
+  function stopBeat() { clearInterval(adoptBeatTimer); adoptBeatTimer = null; adoptOwn = 0; }
   /* A read the server itself answers. get({source:'server'}) on a doc this page already listens to (the household)
      answers at once from the listener's last snapshot, without the network: behind an Add's commit, or with the
      server out of reach. A transaction's read always asks the server (offline it fails, so nothing is settled). */
