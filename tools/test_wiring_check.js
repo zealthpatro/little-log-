@@ -45,6 +45,8 @@ const ALLOW = {
     ranBy: 'tools/cap_ios_build.sh' },
   'tools/noteshome_test.js': { reason: 'RED for a real reason (quote of the day 14px = its heading since 552f36fb\'s type scale); a product fix, not this lane\'s. Watched nightly until it passes, then move it into gates.js',
     ranBy: 'tools/nightly.sh' },
+  'tools/fs_assert_stages_check.js': { reason: 'four blob-sync emulator runs with a staged Firestore assertion each (about ten minutes): too slow for every suite, so it runs every night and turns the night red if a step line goes deaf',
+    ranBy: 'tools/nightly.sh' },
 };
 
 const CANDIDATE_RES = [/^test\/[^/]+\.js$/, /^tools\/[^/]+_check\.js$/, /^tools\/[^/]+_gate\.js$/, /^tools\/[^/]+_test\.js$/,

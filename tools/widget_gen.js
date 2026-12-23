@@ -21,7 +21,7 @@ function sortKeys(v) {
 }
 const lit = (v) => JSON.stringify(sortKeys(v), null, 2);
 
-const FN_NAMES = ['sinceAnchor', 'babyAnchors', 'healthOpen', 'isTwins', 'ageOf', 'monthMoments', 'sleepEventId', 'snapshotBaby'];
+const FN_NAMES = ['sinceAnchor', 'babyAnchors', 'healthOpen', 'isTwins', 'monthMark', 'monthsOld', 'ageOf', 'monthMoments', 'sleepEventId', 'snapshotBaby'];
 
 function generate(root) {
   const copy = JSON.parse(fs.readFileSync(path.join(root, 'docs/widgets/widget-copy.json'), 'utf8'));
