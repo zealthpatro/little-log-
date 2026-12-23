@@ -36,12 +36,21 @@
 .topic-hubs .th-label{margin-right:8px;flex-shrink:0}
 .topic-hub{color:var(--soft);text-decoration:none;font-weight:700;font-size:12px;text-transform:none;letter-spacing:0;white-space:nowrap}
 .topic-hub:hover{color:var(--pink-d);text-decoration:underline}
+@media(pointer:coarse),(max-width:640px){
+  /* these sit in scrolling rows, which clip a pseudo-element hit area, so the boxes themselves reach 44px */
+  .chip{min-height:44px}
+  .view-tab{min-height:46px}
+  /* the topic links were 19px-high words wrapping over six rows; one scrolling row lets each reach 44px */
+  .topic-hubs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-20px;padding-right:20px}
+  .topic-hubs::-webkit-scrollbar{display:none}
+  .topic-hubs .topic-hub{display:inline-flex;align-items:center;min-height:44px}
+}
 .topic-hubs .sep{color:var(--faint);margin:0 6px}
 /* Scrolls in place like .findr-chips does. Four nowrap tabs at 13px bold with 18px side padding
    measure 409px, and with no overflow-x the whole PAGE scrolled sideways on every phone. */
 .view-tabs{display:flex;gap:0;margin-bottom:14px;border-bottom:2px solid var(--line);overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 .view-tabs::-webkit-scrollbar{display:none}
-.view-tab{font-family:var(--sans);font-size:13px;font-weight:800;padding:8px 18px 9px;border:none;border-bottom:2px solid transparent;margin-bottom:-2px;background:transparent;color:var(--soft);cursor:pointer;white-space:nowrap;transition:color .1s,border-color .1s}
+.view-tab{position:relative;font-family:var(--sans);font-size:13px;font-weight:800;padding:8px 18px 9px;border:none;border-bottom:2px solid transparent;margin-bottom:-2px;background:transparent;color:var(--soft);cursor:pointer;white-space:nowrap;transition:color .1s,border-color .1s}
 .view-tab:hover{color:var(--ink)}
 .view-tab.on{color:var(--ink);border-bottom-color:var(--ink)}
 .view-tab[data-view="baby"].on{color:#8a3e10;border-bottom-color:#b05a20}
@@ -63,7 +72,7 @@
   .findr-row{align-items:flex-start}
   .findr-row .lbl{margin-top:8px}
 }
-.chip{flex:0 0 auto;font-family:var(--sans);font-size:13px;font-weight:700;color:var(--soft);background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:6px 13px;cursor:pointer;white-space:nowrap;transition:all .12s ease}
+.chip{position:relative;flex:0 0 auto;font-family:var(--sans);font-size:13px;font-weight:700;color:var(--soft);background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:6px 13px;cursor:pointer;white-space:nowrap;transition:all .12s ease}
 .chip:hover{border-color:var(--pink);color:var(--pink-d)}
 .chip.on{background:var(--pink);border-color:var(--pink);color:#fff}
 .chip .n{font-weight:700;opacity:.7;margin-left:4px;font-size:12px}
