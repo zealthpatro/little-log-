@@ -246,6 +246,8 @@ async function until(fn, ms) {
 
   /* A check is a batchGet that names the household document itself, compared by exact name: a substring also
      counts a read of households/<id>/members/..., or of another household whose id starts the same. */
+  /* Every check is stamped on Node's monotonic clock: a wall-clock step on a CI VM must not move a stamp across a window. */
+  const mono = () => performance.now();
   const isCheck = (rq) => {
     if (!HID || rq.method() !== 'POST' || !/documents:batchGet/.test(rq.url())) return false;
     let docs = []; try { docs = JSON.parse(rq.postData() || '').documents || []; } catch (e) {}
@@ -256,13 +258,13 @@ async function until(fn, ms) {
     o = o || {};
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
-    page.__checks = []; page.__listenCut = false; page.__hold = false; page.__held = [];
+    page.__checks = []; page.__listenCut = false; page.__hold = false; page.__held = []; page.__seenHeld = 0;
     const rec = { label, errs: [], page };
     await page.setBypassServiceWorker(true);
     await page.setRequestInterception(true);
     page.on('request', (rq) => {
       const u = rq.url();
-      if (isCheck(rq)) page.__checks.push(Date.now());
+      if (isCheck(rq)) { page.__checks.push(mono()); if (page.__hold) page.__seenHeld++; }   // seen while held: counted here, never by a time window
       if (MUT_STORE && /\/app\/store-firebase\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: MUT_STORE });
       else if (page.__listenCut && /\/Listen\/channel/.test(u)) rq.abort('internetdisconnected');
       else if (page.__hold && isCheck(rq)) page.__held.push(rq);   // T1d: only a check (a batchGet naming the household doc) waits; any other read goes through
@@ -386,7 +388,7 @@ async function until(fn, ms) {
     const noLinks = !Object.keys(hh.pendingLinks || {}).length && !links.length && await O.page.evaluate(() => Object.keys(window.LL.ownerLinks || {}).length === 0);
     ok('(T1c precondition: Olga has no invite links, so tidyOwnerLinks reads nothing)', noLinks, { pendingLinks: Object.keys(hh.pendingLinks || {}), ownerLinks: links.length });
     const stamps = () => O.page.__checks.slice();
-    const a0 = Date.now();
+    const a0 = mono();
     await sleep(10000);
     const inVisible = stamps().filter((t) => t >= a0 && t <= a0 + 10000);
     const noteO = await noteUp(O.page);
@@ -395,7 +397,7 @@ async function until(fn, ms) {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     });
-    const t = Date.now();
+    const t = mono();
     await sleep(12500);
     const inHidden = stamps().filter((x) => x >= t + 2500 && x <= t + 12500);
     ok('T1c hidden: no check in the window', inHidden.length === 0, { checks: inHidden.map((x) => x - t), all: stamps().map((x) => x - t) });
@@ -407,24 +409,26 @@ async function until(fn, ms) {
     console.log('T1d. A member: while a check is still out, the tick does not send another');
     const pg = O.page;
     await sleep(2500);   // let any ask already out settle, so the window below starts clean
-    pg.__held = []; pg.__hold = true;
-    const a0 = Date.now();
+    /* sent is the checks the handler saw WHILE the hold was on, counted in the handler itself. A time window here once
+       counted a check stamped in the same millisecond the window opened, seen just before the hold: CI on 21 Dec read
+       {"sent":2,"held":1} on a store that held exactly one. */
+    pg.__held = []; pg.__seenHeld = 0; pg.__hold = true;
     await sleep(6500);   // the shim ticks every 2 s: 3 ticks land in the window
-    const sent = pg.__checks.filter((t) => t >= a0 && t <= a0 + 6500).length;
+    const sent = pg.__seenHeld;
     pg.__hold = false;
     const held = pg.__held.splice(0);
     for (const rq of held) { try { rq.continue(); } catch (e) {} }
     ok('(T1d: exactly one check was really sent and held, so the row below is not about silence)', sent === 1 && held.length === 1, { sent, held: held.length });
     ok('T1d busy: one ask out at a time while the answer is held (at most 1 check in 6.5 s)', sent <= 1, { sent });
     // The held ask is answered: the flag must be let go, so a later tick sends again.
-    const r0 = Date.now();
+    const r0 = mono();
     const again = await until(() => pg.__checks.some((t) => t > r0), 7000);
     ok('T1d release: after the held ask is answered, a later tick sends again', !!again, { checks: pg.__checks.filter((t) => t > r0).length });
     // One synchronous throw from the check itself (staged by the served store's inert hook): the flag must still clear.
     await pg.evaluate(() => { window.__recheckThrown = false; window.__recheckThrowOnce = true; });
     const threw = await until(() => pg.evaluate(() => window.__recheckThrown === true), 7000);
     ok('(T1d: a tick really reached the check and it threw once, synchronously)', !!threw, threw);
-    const r1 = Date.now();
+    const r1 = mono();
     const afterThrow = await until(() => pg.__checks.some((t) => t > r1), 7000);
     ok('T1d sync throw: after one synchronous throw from the check, a later tick still sends', !!afterThrow, { checks: pg.__checks.filter((t) => t > r1).length });
   }
@@ -436,17 +440,17 @@ async function until(fn, ms) {
     const n0 = P.page.__checks.length;
     await flipVisible(P.page);   // a return to the page: a check, which stamps memberCheckAt and finds her a member
     await until(() => P.page.__checks.length > n0, 5000);
-    const tv = P.page.__checks[P.page.__checks.length - 1] || Date.now();
+    const tv = P.page.__checks[P.page.__checks.length - 1] || mono();
     await sleep(1500);
     ok('(T2: the return to the page found her a member: no note)', !(await noteUp(P.page)));
     const how = await adminRemove(HID, CARA);
     ok('(T2: the removal is taken by the server)', how === 'removed', how);
     const toastBefore = await P.page.evaluate(() => { const t = document.getElementById('toast'); return t ? { show: t.classList.contains('show'), text: t.textContent } : null; });
     ok('(T2: no save toast before the log, so the 2 minute gate is open)', !toastBefore || !toastBefore.show, toastBefore);
-    const tLog = Date.now();
+    const tLog = mono();
     await P.page.evaluate(() => { try { addEvent({ type: 'diaper', kind: 'wet', time: Date.now() - 60000, notes: 'cara-refused' }); } catch (e) {} });
     const note = await until(() => noteUp(P.page), 10000);
-    ok('T2 refused save: the note comes up within 10 s of the log', !!note && /no longer in this family/.test(note), { note, ms: Date.now() - tLog });
+    ok('T2 refused save: the note comes up within 10 s of the log', !!note && /no longer in this family/.test(note), { note, ms: mono() - tLog });
     ok('(T2 guard: the refusal landed within 25 s of the return to the page, so an unforced call would still be inside the 30 s throttle)', tLog - tv < 25000, tLog - tv);
     const perf = await P.page.evaluate(() => performance.now());
     ok('(T2 guard: under 280 s since load, so no production tick can have fired)', perf < 280000, perf);
