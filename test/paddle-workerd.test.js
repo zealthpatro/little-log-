@@ -9,8 +9,8 @@
  *      /health answers exactly the switches and this tree's page id; none of them makes a subrequest;
  *   b. EVERY answer, the 404s, the 405s, a 413, a 415, a 400 and a 503 included, carries exactly the header
  *      table below and this tree's strict policy (paddle-core cspHeaders with PAGE_CSS's hash), and no
- *      report-only policy and no CORS header; asking for the routes later steps add (checkout, portal,
- *      webhook) is a 404 like any other path;
+ *      report-only policy and no CORS header; asking for the routes later steps add (checkout, portal) is a 404
+ *      like any other path, and POST /webhook on this instance, which has no secret, is 500 config;
  *   c. a switch this build does not serve (PAY_PAGE "on", or SELLING missing) changes no page: /health answers
  *      503 naming it, and / is still the strict page;
  *   d. /csp-report: a legacy report and a Reporting API batch each log `csp_report <directive> <origin>` and
@@ -21,11 +21,20 @@
  *      whole body comes only after it);
  *   e. across the whole run: no subrequest, nothing refused, no socket beyond loopback (and a staged socket to
  *      another address is seen), workerd's port inside EMU_PORT_RANGE when one is set, and every line workerd
- *      logged is a csp_report line.
+ *      logged is a csp_report or paddle_webhook line.
+ *
+ * Section 2 (Paddle plan PR2), the webhook's door with no store: a second instance with fake secrets made at run
+ * time (PADDLE_ENV sandbox, a demo-cubby service account, prices), and no outbound handler at all, so any
+ * subrequest is seen and refused. 2a GET and HEAD are 405; 2b a missing header, another secret, a body changed
+ * after signing and half a signature are 401 with one fixed log line; 2c a rotation's second h1, and a body with
+ * escapes and spaces signed as sent, verify; 2d past 64 KB, declared or streamed, is 413 while the body is still
+ * held; 2e a live env on the demo project, and no prices, are 500 config; 2f a signature 73 h old or 6 min ahead
+ * is 400, 71 h old is fine; 2g not JSON, or an id holding a slash, is 400. Every row: no subrequest.
  *
  *   node test/paddle-workerd.test.js              (WEB_PORT is workerd's port)
  *   node test/paddle-workerd.test.js --self-test  (gate paddle-workerd, emulator tier) then each break in MUTANTS,
- *                                                  in a temp copy of workers/pro-billing, must turn a named row red
+ *                                                  in a temp copy of the Worker's module graph (and wrangler.toml),
+ *                                                  must turn a named row red
  *   PADDLE_WORKERD_FROM=<dir>                     grade the Worker in <dir>/workers/pro-billing instead, against
  *                                                  this tree's strings and table
  */
@@ -34,9 +43,11 @@ const fs = require('fs');
 const os = require('os');
 const net = require('net');
 const path = require('path');
+const nodeCrypto = require('crypto');
 const { pathToFileURL } = require('url');
 
 const { spawnSync } = require('child_process');
+const { createPaddleFake } = require('./helpers/paddle-fake.js');
 
 const ROOT = path.join(__dirname, '..');
 const SELF = process.argv.includes('--self-test');
@@ -57,7 +68,8 @@ const TABLE = {
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '  ' + JSON.stringify(x).slice(0, 400) : '')); } };
 
-/* Each break, in a temp copy of workers/pro-billing, and the row it must turn red: [label, file, from, to, row]. */
+/* Each break, in a temp copy of the module graph, and the row it must turn red: [label, file under workers/pro-billing,
+   from, to, row]. */
 const MUTANTS = [
   ['a 404 answered without the headers', 'worker-paddle.js', '    return secure(res);', '    return res.status === 404 ? res : secure(res);', 'carries exactly the table and this tree\'s strict policy'],
   ['x-robots-tag dropped from the table', 'worker-paddle.js', "  'x-robots-tag': 'noindex',\n", '', 'carries exactly the table and this tree\'s strict policy'],
@@ -68,13 +80,26 @@ const MUTANTS = [
   ['a switch the build does not serve passed as ok', 'worker-paddle.js', '  const bad = unbuilt(env);', '  const bad = [];', 'PAY_PAGE "on": /health is 503 naming PAY_PAGE'],
   ['a switch the build does not serve takes the page down', 'worker-paddle.js', "  if (pathname === '/' || pathname === '/done') {", "  if (unbuilt(env).length) return text('Unavailable', 503);\n  if (pathname === '/' || pathname === '/done') {", 'PAY_PAGE "on": / is still this tree\'s strict product page'],
   ['a report logged with its body', 'worker-paddle.js', '  for (const line of r.lines) console.log(line);', '  for (const line of r.lines) console.log(line + \' \' + new TextDecoder().decode(body).slice(0, 60));', 'a legacy report is 204 and logs exactly'],
-  ['every request logged', 'worker-paddle.js', '    let res;', "    let res; console.log('pay_req ' + request.url);", 'is a csp_report line'],
+  ['every request logged', 'worker-paddle.js', '    let res;', "    let res; console.log('pay_req ' + request.url);", 'is a csp_report or paddle_webhook line'],
   ['/health asking another host', 'worker-paddle.js', '  const bad = unbuilt(env);', "  const bad = unbuilt(env); await fetch('https://example.com/ping').catch(() => null);", 'none of them made a subrequest'],
   ['more than ten lines a body', 'paddle-core.js', 'found.slice(0, 10)', 'found.slice(0, 12)', 'twelve reports log ten lines'],
   ['the declared length not looked at', 'worker-paddle.js', "  if (Number.isFinite(declared) && declared > CSP_REPORT_MAX) return text('Too large', 413);\n", '', 'declaring 100 KB is 413 while its body is still being sent'],
   ['a streamed body read to its end', 'worker-paddle.js', '    if (n > max) { try { await reader.cancel(); } catch (e) { /* already closed */ } return null; }\n', '', 'streamed past 8 KB with no length is 413 while its body is still being sent'],
   ['the page words changed', 'pay-page.js', 'Pro adds a few extras.', 'Pro adds a few extras!', 'GET / is 200 html, this tree\'s PRODUCT_HTML byte for byte'],
   ['wrangler.toml back on the Stripe worker.js', 'wrangler.toml', 'main = "worker-paddle.js"', 'main = "worker.js"', 'the run finished'],
+  /* section 2, the webhook's door (PR2) */
+  ['a forged body answered 200', 'worker-paddle.js', 'if (!(await verifySignature(sigHeader, body, secret)))', 'if (!sigHeader)', '2b signed with another secret'],
+  ['verification over re-encoded JSON', 'worker-paddle.js', 'if (!(await verifySignature(sigHeader, body, secret)))',
+    'if (!(await verifySignature(sigHeader, new TextEncoder().encode(JSON.stringify(JSON.parse(new TextDecoder().decode(body)))), secret)))', '2c a body with escapes and spaces'],
+  ['a missing secret answered 401', 'worker-paddle.js', "return hookAnswer(500, 'config', '-', 'config_secret');", "return hookAnswer(401, 'Bad signature', '-', 'bad_sig');", 'POST /webhook is 500'],
+  ['freshness dropped', 'worker-paddle.js', "  if (now - ts > FRESH_BACK_MS || ts - now > FRESH_AHEAD_MS) return hookAnswer(400, 'Stale', ev.type, 'stale');\n", '', '2f a signature 73 h old'],
+  ['a store read before the signature check', 'worker-paddle.js', "  const sigHeader = request.headers.get('paddle-signature');",
+    "  await fetch('https://firestore.googleapis.com/v1/projects/demo-cubby/databases/(default)/documents/billingSubs/probe').catch(() => null);\n  const sigHeader = request.headers.get('paddle-signature');", '2b no signature header'],
+  ['the webhook\'s declared length not looked at', 'worker-paddle.js', "  if (Number.isFinite(declared) && declared > WEBHOOK_MAX) return hookAnswer(413, 'Too large', '-', 'too_large');\n", '', '2d a body declaring 100 KB'],
+  ['the webhook\'s body read to its end before the cap', 'worker-paddle.js', '  const body = await readCapped(request, WEBHOOK_MAX);',
+    '  const whole = new Uint8Array(await request.arrayBuffer()); const body = whole.length > WEBHOOK_MAX ? null : whole;', '2d a body streamed past 64 KB'],
+  ['the body logged on a bad signature', 'worker-paddle.js', "return hookAnswer(401, 'Bad signature', '-', 'bad_sig');",
+    "{ console.log('paddle_webhook bad_sig ' + new TextDecoder().decode(body).slice(0, 200)); return hookAnswer(401, 'Bad signature', '-', 'bad_sig'); }", '2b a body changed after signing'],
 ];
 
 /* This tree's pay-page.js and paddle-core.js, loaded in Node as ES modules (copied as .mjs, so any Node version
@@ -137,7 +162,7 @@ function headerFaults(h, policy) {
     const STATUS = [
       ['GET /nope', '/nope', {}, 404], ['HEAD /nope', '/nope', { method: 'HEAD' }, 404],
       ['GET /checkout', '/checkout', {}, 404], ['POST /checkout', '/checkout', { method: 'POST', body: '{}' }, 404],
-      ['POST /portal', '/portal', { method: 'POST', body: '{}' }, 404], ['POST /webhook', '/webhook', { method: 'POST', body: '{}' }, 404],
+      ['POST /portal', '/portal', { method: 'POST', body: '{}' }, 404], ['POST /webhook', '/webhook', { method: 'POST', body: '{}' }, 500],
       ['GET /done/', '/done/', {}, 404], ['GET /index.html', '/index.html', {}, 404],
       ['POST /', '/', { method: 'POST', body: 'x' }, 405, 'GET, HEAD'], ['DELETE /done', '/done', { method: 'DELETE' }, 405, 'GET, HEAD'],
       ['POST /health', '/health', { method: 'POST' }, 405, 'GET, HEAD'], ['GET /csp-report', '/csp-report', {}, 405, 'POST'],
@@ -220,10 +245,81 @@ function headerFaults(h, policy) {
     r = await heldPost('16 KB streamed with no length, the end held', held(te.encode(lead + 'z'.repeat(16384 - lead.length)), te.encode('"}}')));
     ok('a report streamed past 8 KB with no length is 413 while its body is still being sent, and logs nothing', r.status === 413 && r.open && r.logs.length === 0, { status: r.status, open: r.open, ms: r.ms, logs: r.logs });
 
+    console.log('\n2. the webhook\'s door, fake secrets and no store (PR2)');
+    const SECRET = nodeCrypto.randomBytes(24).toString('hex');
+    const { privateKey } = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+    const SA = { type: 'service_account', project_id: 'demo-cubby', private_key_id: 'fake', client_email: 'billing@demo-cubby.iam.gserviceaccount.com', private_key: privateKey };
+    const fake = createPaddleFake({});
+    const PRICES = JSON.stringify({ monthly: { trial: fake.id('pri'), noTrial: fake.id('pri') }, annual: { trial: fake.id('pri'), noTrial: fake.id('pri') } });
+    const HOOK_VARS = { PADDLE_ENV: 'sandbox', PADDLE_PRICES: PRICES };
+    const hook = await helper.startPayWorker({ from: FROM, vars: HOOK_VARS, port: helper.freePort(),
+      secrets: { PADDLE_WEBHOOK_SECRET: SECRET, PADDLE_API_KEY: 'pdl_sdbx_apikey_' + 'fake', FIREBASE_SA_KEY: JSON.stringify(SA) } });
+    instances.push(hook);
+    const nowS = () => Math.floor(Date.now() / 1000);
+    const ignored = (o) => fake.event('transaction.completed', { id: fake.id('txn'), status: 'completed', invoice_number: '2026/12/' + nodeCrypto.randomInt(1e6), custom_data: { note: fake.sentinels[0] }, customer: { email: fake.sentinels[1] } }, o).body;
+    const sigOf = (body, o = {}) => fake.sign(o.secret || SECRET, o.ts !== undefined ? o.ts : nowS(), body, o.extra);
+    const hookPost = (label, body, sig, extra) => call(hook, label, '/webhook', Object.assign({ method: 'POST', body,
+      headers: Object.assign({ 'content-type': 'application/json' }, sig ? { 'paddle-signature': sig } : {}) }, extra || {}));
+    const logsAre = (res, lines) => JSON.stringify(res.logs) === JSON.stringify(lines);
+    for (const m of ['GET', 'HEAD']) {
+      r = await call(hook, m + ' /webhook', '/webhook', { method: m });
+      ok('2a ' + m + ' /webhook is 405 (Allow: POST), logs nothing', r.status === 405 && r.headers.allow === 'POST' && r.logs.length === 0 && r.subrequests.length === 0, { status: r.status, allow: r.headers.allow, logs: r.logs });
+    }
+    const forged = ignored();
+    const good = sigOf(forged);
+    const BAD = [
+      ['no signature header', forged, null],
+      ['signed with another secret', forged, sigOf(forged, { secret: nodeCrypto.randomBytes(24).toString('hex') })],
+      ['a body changed after signing', forged.replace('"completed"', '"canceled"'), good],
+      ['only the first half of the signature', forged, good.replace(/h1=([0-9a-f]{32})[0-9a-f]{32}$/, 'h1=$1')],
+    ];
+    for (const [what, body, sig] of BAD) {
+      r = await hookPost('2b ' + what, body, sig);
+      ok('2b ' + what + ': 401, exactly one "paddle_webhook - bad_sig" line (nothing of the body), no subrequest', r.status === 401 && logsAre(r, ['paddle_webhook - bad_sig']) && r.subrequests.length === 0,
+        { status: r.status, logs: r.logs, subrequests: r.subrequests });
+    }
+    r = await hookPost('2c companion', forged, good);
+    ok('2c companion: the same body, correctly signed, is 200 ignored', r.status === 200 && r.text === 'ignored' && logsAre(r, ['paddle_webhook transaction.completed ignored']) && r.subrequests.length === 0, { status: r.status, logs: r.logs });
+    const plain = ignored();
+    r = await hookPost('2c second h1', plain, sigOf(plain, { extra: nodeCrypto.randomBytes(32).toString('hex') }));
+    ok('2c a body signed under the second of two h1 values (a rotation) is 200', r.status === 200 && logsAre(r, ['paddle_webhook transaction.completed ignored']) && r.subrequests.length === 0, { status: r.status, logs: r.logs });
+    const escaped = ignored({ escape: true, spaces: true });
+    r = await hookPost('2c escapes and spaces', escaped, sigOf(escaped));
+    ok('2c a body with escapes and spaces (' + (escaped.match(/\\\//g) || []).length + ' escaped slashes), signed as sent, is 200', /\\\//.test(escaped) && /\n {2}/.test(escaped)
+      && r.status === 200 && logsAre(r, ['paddle_webhook transaction.completed ignored']) && r.subrequests.length === 0, { status: r.status, logs: r.logs });
+    const hookHeld = async (label, b, headers) => {
+      const res = await call(hook, label, '/webhook', { method: 'POST', body: b.stream, duplex: 'half', headers: Object.assign({ 'content-type': 'application/json', 'paddle-signature': good }, headers || {}) });
+      res.open = !b.ended;
+      b.release();
+      return res;
+    };
+    const hookLead = '{"event_type":"transaction.completed","data":{"pad":"';
+    r = await hookHeld('2d 100 KB declared', held(te.encode(hookLead + 'z'.repeat(1024 - hookLead.length)), te.encode('z'.repeat(102400 - 1024 - 3) + '"}}')), { 'content-length': '102400' });
+    ok('2d a body declaring 100 KB is 413 while it is still being sent, one "paddle_webhook - too_large" line', r.status === 413 && r.open && logsAre(r, ['paddle_webhook - too_large']) && r.subrequests.length === 0, { status: r.status, open: r.open, logs: r.logs });
+    r = await hookHeld('2d 70 KB streamed', held(te.encode(hookLead + 'z'.repeat(70 * 1024 - hookLead.length)), te.encode('"}}')));
+    ok('2d a body streamed past 64 KB with no length is 413 while it is still being sent', r.status === 413 && r.open && logsAre(r, ['paddle_webhook - too_large']) && r.subrequests.length === 0, { status: r.status, open: r.open, logs: r.logs });
+    for (const [what, vars, why] of [['PADDLE_ENV live with the demo-cubby service account', { PADDLE_ENV: 'live', PADDLE_PRICES: PRICES }, 'project'], ['no PADDLE_PRICES', { PADDLE_ENV: 'sandbox' }, 'prices']]) {
+      await hook.setVars(vars);
+      const b = ignored();
+      r = await hookPost('2e ' + what, b, sigOf(b));
+      ok('2e ' + what + ': 500 config, one "paddle_webhook - config_' + why + '" line', r.status === 500 && r.text === 'config' && logsAre(r, ['paddle_webhook - config_' + why]) && r.subrequests.length === 0, { status: r.status, text: r.text, logs: r.logs });
+    }
+    await hook.setVars(HOOK_VARS);
+    for (const [what, ts, status, line] of [['a signature 73 h old', nowS() - 73 * 3600, 400, 'stale'], ['a signature 71 h old', nowS() - 71 * 3600, 200, 'ignored'], ['a signature 6 min ahead', nowS() + 360, 400, 'stale']]) {
+      const b = ignored();
+      r = await hookPost('2f ' + what, b, sigOf(b, { ts }));
+      ok('2f ' + what + ' is ' + status + ' (' + line + ')', r.status === status && logsAre(r, ['paddle_webhook transaction.completed ' + line]) && r.subrequests.length === 0, { status: r.status, logs: r.logs });
+    }
+    const subId = fake.id('sub');
+    for (const [what, b] of [['not JSON', '{"event_type":"subscription.updated","data":'], ['a subscription id holding a slash', JSON.stringify({ event_type: 'subscription.updated', data: { id: subId + '/cancel', status: 'active', updated_at: new Date().toISOString() } })]]) {
+      r = await hookPost('2g ' + what, b, sigOf(b));
+      ok('2g ' + what + ', signed: 400, one "paddle_webhook - bad_event" line', r.status === 400 && logsAre(r, ['paddle_webhook - bad_event']) && r.subrequests.length === 0, { status: r.status, logs: r.logs });
+    }
+
     console.log('\nb (continued). the header table on all ' + all.length + ' answers');
     const faults = all.map((a) => [a.label + ' (' + a.status + ')', headerFaults(a.headers, policy)]).filter((x) => x[1].length);
     ok('every answer, ' + [...new Set(all.map((a) => a.status))].sort().join(', ') + ' alike, carries exactly the table and this tree\'s strict policy', faults.length === 0, faults.slice(0, 4));
-    ok('the answers judged include a 404, a 405, a 413, a 415, a 400 and a 503', [404, 405, 413, 415, 400, 503].every((s) => all.some((a) => a.status === s)));
+    ok('the answers judged include a 404, a 405, a 413, a 415, a 400, a 401, a 500 and a 503', [404, 405, 413, 415, 400, 401, 500, 503].every((s) => all.some((a) => a.status === s)));
 
     console.log('\ne. the whole run');
     ok('no answer made a subrequest', all.every((a) => a.subrequests.length === 0), all.filter((a) => a.subrequests.length).map((a) => a.label));
@@ -244,18 +340,19 @@ function headerFaults(h, policy) {
     const band = /^(\d+)-(\d+)$/.exec(process.env.EMU_PORT_RANGE || '');
     ok('workerd\'s port (' + port + ') is ' + (band ? 'inside EMU_PORT_RANGE ' + band[0] : 'WEB_PORT or one tools/gates.js picked (no EMU_PORT_RANGE set)'), !band || (port >= Number(band[1]) && port <= Number(band[2])), port);
     const lines = instances.flatMap((i) => i.logs);
-    ok('every line workerd logged (' + lines.length + ') is a csp_report line', lines.length > 0 && lines.every((l) => /^csp_report [a-z-]+ [a-z0-9.:/-]+$/.test(l)), lines.filter((l) => !/^csp_report /.test(l)).slice(0, 4));
+    const said = (l) => /^csp_report [a-z-]+ [a-z0-9.:/-]+$/.test(l) || /^paddle_webhook (?:-|[a-z_]+\.[a-z_]+) [a-z_]+$/.test(l);
+    ok('every line workerd logged (' + lines.length + ') is a csp_report or paddle_webhook line', lines.length > 0 && lines.some((l) => /^paddle_webhook /.test(l)) && lines.every(said), lines.filter((l) => !said(l)).slice(0, 4));
   } catch (e) { ok('the run finished', false, (e && e.stack) || String(e)); } finally { await stop(); }
 
   if (SELF && !fail) {
-    console.log('\nself-test: each break in a temp copy of workers/pro-billing turns its row red (same port, ' + port + ')');
-    const src = path.join(ROOT, 'workers', 'pro-billing');
+    const graph = helper.modulesOf(path.join(ROOT, 'workers'), helper.ENTRY);
+    console.log('\nself-test: each break in a temp copy of the module graph (' + Object.keys(graph).join(', ') + ') turns its row red (same port, ' + port + ')');
     for (const [label, file, from, to, row] of MUTANTS) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-pay-mut-'));
       try {
         const bill = path.join(dir, 'workers', 'pro-billing');
-        fs.mkdirSync(bill, { recursive: true });
-        for (const f of ['worker-paddle.js', 'paddle-core.js', 'pay-page.js', 'wrangler.toml']) fs.copyFileSync(path.join(src, f), path.join(bill, f));
+        for (const [name, m] of Object.entries(graph)) { fs.mkdirSync(path.dirname(path.join(dir, 'workers', name)), { recursive: true }); fs.writeFileSync(path.join(dir, 'workers', name), m.contents); }
+        fs.copyFileSync(path.join(ROOT, 'workers', 'pro-billing', 'wrangler.toml'), path.join(bill, 'wrangler.toml'));
         const text = fs.readFileSync(path.join(bill, file), 'utf8');
         if (!text.includes(from)) { ok('the break "' + label + '" applies to ' + file, false, from); continue; }
         fs.writeFileSync(path.join(bill, file), text.split(from).join(to));

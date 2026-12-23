@@ -153,7 +153,7 @@ t('read the owner\'s users doc', ['O'], (db, w) => db.doc('users/O').get());
 t('get remote config', SIGNED, (db, w) => db.doc('config/app').get());
 t('LIST config', [], (db, w) => db.collection('config').get());
 /* The Paddle billing Worker's records (Paddle plan PR1): server-only, like the ledgers. */
-const BILLING = ['billingCheckouts', 'billingSubs', 'billingIntents', 'billingAlarms', 'billingSweep'];
+const BILLING = ['billingCheckouts', 'billingSubs', 'billingIntents', 'billingAlarms', 'billingLog', 'billingSweep'];
 for (const c of ['newsletter', 'ops', 'pageStats', 'signinCodes', 'pushLedger', 'campaigns'].concat(BILLING)) t('read ' + c, [], (db) => db.doc(c + '/O').get());
 t('read feedback', [], (db) => db.doc('feedback/f1').get());
 t('read your own waitlist row', SIGNED, (db, w, a) => db.doc('waitlist/' + (a || 'A')).get());

@@ -8,6 +8,9 @@
  *   const r = await w.call('https://pay.little-cubby.com/', { method: 'GET' });
  *   //   r: { status, headers (lowercase keys), text, subrequests, logs }: this call's own, calls run one at a time
  *   await w.setVars({ SELLING: undefined }); // the same runtime and port, rebound: wrangler.toml's [vars] with these over them
+ *   await w.dispatch(url, init)              // NOT queued, for a forced interleaving inside another call (a hook its
+ *                                            //   outbound runs): { status, headers, text }; its subrequests and logs
+ *                                            //   land in the outer call's lists
  *   w.refused                                // outbound requests no handler took (answered 599): each fails a run
  *   await w.stop();
  *
@@ -188,6 +191,13 @@ export async function startPayWorker(opts = {}) {
     } finally { current = null; }
   };
   const call = (url, init) => { const p = queue.then(() => callOnce(url, init)); queue = p.catch(() => {}); return p; };
+  const dispatch = async (url, init) => {
+    const r = await mf.dispatchFetch(url, init || {});
+    const text = await r.text();
+    const headers = {};
+    r.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+    return { status: r.status, headers, text };
+  };
   const setVars = (over) => { const p = queue.then(async () => { await settle(); await mf.setOptions(options(over)); await mf.ready; }); queue = p.catch(() => {}); return p; };
-  return { call, setVars, stop, refused, logs, port, miniflare: mfi.version + ' (workerd ' + mfi.workerd + ')', modules: Object.keys(modules) };
+  return { call, dispatch, setVars, stop, refused, logs, port, miniflare: mfi.version + ' (workerd ' + mfi.workerd + ')', modules: Object.keys(modules) };
 }
