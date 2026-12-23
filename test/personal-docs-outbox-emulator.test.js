@@ -111,7 +111,7 @@ const MUTANTS = [
     edits: [["          applyingRemote = true; try { clearPregJourneyState(); } finally { applyingRemote = false; }\n", ''],
       ["          pregOwner = null; pregBack = false; pregBase = pregCacheBase = undefined; pregNoneSeen = true; knownPregJourney = null;\n", '']] },
   { id: 'M16', what: 'her refused write clears the journey but keeps believing the server holds the old one', sections: ['K3'],
-    red: ['K3 her new journey reaches the server'],
+    red: ['K3 her new journey is owed as new (nothing the server held before)', 'K3 her new journey reaches the server'],
     edits: [["          pregOwner = null; pregBack = false; pregBase = pregCacheBase = undefined; pregNoneSeen = true; knownPregJourney = null;\n", '']] },
   { id: 'M11', what: 'her account deletion leaves what she owed, and her merge log, on the phone', sections: ['X'],
     red: ['X nothing of hers is left owed on this phone, in any family, nor her merge log'],
@@ -412,10 +412,12 @@ const NET = `(() => {
 
     if (want('K3')) {
       /* After her write lets the closed journey go, this phone holds no idea of the old one as the server's: a journey
-         she starts next, before the listener has heard, is new (owed whole, base "none") and is written. */
+         she starts next, before the listener has heard, is new (owed whole, base "none") and is written. She starts it
+         offline, so it is owed before any write judges it (the order a busy phone gives at random otherwise). */
       console.log('\nK3 a new journey started right after her write found the old one closed');
       const { acct: kit, P2 } = await closedBeforeListenerHears('kit', 'K3', 'ap-kit');
       ok('(the old journey is gone from her phone)', await P2.evaluate(() => !state.pregnancy), await pageJourney(P2));
+      await offline(P2, true);
       const created = await P2.evaluate((D) => {
         const c = Date.now();
         state.pregnancy = { id: 'j-new', ownerUid: window.LL.auth.currentUser.uid, stage: 'expecting', dueDate: Date.now() + 200 * D, lmp: Date.now() - 80 * D,
@@ -423,6 +425,16 @@ const NET = `(() => {
         persist();
         return c;
       }, DAY);
+      const owedNew = await until(() => P2.evaluate((c) => {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i) || ''; if (!/^cubby-owed:/.test(k)) continue;
+          const j = (JSON.parse(localStorage.getItem(k) || '{}') || {}).journey;
+          if (j && String(j.pid) === String(c)) return { base: j.base === undefined ? 'undefined' : j.base };
+        }
+        return null;
+      }, created), 15000);
+      ok('K3 her new journey is owed as new (nothing the server held before)', !!owedNew && owedNew.base === null, owedNew);
+      await offline(P2, false);
       const landed = await until(async () => { const d = await adminGet(kit.jPath); return d && d.data && String(d.data.createdAt) === String(created) ? d : null; }, 20000);
       ok('(precondition: the listener has still not heard the server)', await P2.evaluate(() => window.__jHeld.length > 0));
       ok('K3 her new journey reaches the server', !!landed, await adminGet(kit.jPath));
