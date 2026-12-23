@@ -36,7 +36,8 @@ const EVENTS = new Set(['SessionStart','Setup','UserPromptSubmit','UserPromptExp
   'PreModelSwitch','PostModelSwitch','Elicitation','ElicitationResult','SessionEnd']);
 // Mirrors tools/claudemd_check.js pathTokens on purpose; keep the two in step.
 const EXT = /\.(md|js|py|rules|toml|css|html|sh|json|xml|txt)$/;
-const SKIP = new Set(['tools/node_modules']);
+// Gitignored by design, so absent in a fresh clone and in CI: .site-build is made by tools/build_site.js.
+const SKIP = new Set(['tools/node_modules', '.site-build']);
 function pathTokens(text) {
   const out = new Set();
   for (const raw of text.split(/[\s`"'()]+/)) {
