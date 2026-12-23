@@ -7,8 +7,13 @@ compatibility_date = "2025-06-01"
 # Every 15 minutes: send due push reminders (worker.js scheduled -> sendPushReminders). 15-min
 # granularity so a medicine reminder lands ~30 to 15 min before the dose. Reads each user's
 # precomputed reminder index from Firestore and sends via FCM. Isolated from fetch().
+#
+# Hourly at :07, the daily funnel snapshot and Monday's digest alone (worker.js FUNNEL_CRON, spelled the
+# same). A cron of its own is an invocation of its own, so the snapshot's subrequests are never shared
+# with the tick's: Workers Free allows 50 per invocation, D1 calls included, and from 21 Nov 2026 every
+# snapshot died on that cap. Free allows 5 cron triggers per account; this is the account's third.
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["*/15 * * * *", "7 * * * *"]
 
 [assets]
 directory = "./"
