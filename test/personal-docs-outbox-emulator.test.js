@@ -111,7 +111,9 @@ const MUTANTS = [
     edits: [["          applyingRemote = true; try { clearPregJourneyState(); } finally { applyingRemote = false; }\n", ''],
       ["          pregOwner = null; pregBack = false; pregBase = pregCacheBase = undefined; pregNoneSeen = true; knownPregJourney = null;\n", '']] },
   { id: 'M16', what: 'her refused write clears the journey but keeps believing the server holds the old one', sections: ['K3'],
-    red: ['K3 her new journey is owed as new (nothing the server held before)', 'K3 her new journey reaches the server'],
+    // Either order loses it: not owed at all (gone if she closes the app), or owed against the old one (refused).
+    // Only the owed row reads both; whether it also lands depends on which the runner gives.
+    red: ['K3 her new journey is owed as new (nothing the server held before)'],
     edits: [["          pregOwner = null; pregBack = false; pregBase = pregCacheBase = undefined; pregNoneSeen = true; knownPregJourney = null;\n", '']] },
   { id: 'M11', what: 'her account deletion leaves what she owed, and her merge log, on the phone', sections: ['X'],
     red: ['X nothing of hers is left owed on this phone, in any family, nor her merge log'],
