@@ -629,6 +629,10 @@ const EMU_GATES = [
      about switching for good. */
   { name: 'invite-family-rules', emu: 'node invite-family-rules.test.js' },  // invites/{email}/from/{hid}: who reads, writes, joins, spends
   { name: 'invite-households', emu: 'node invite-households.test.js' },      // the founder's reports and the Worker's funnel query count both kinds of email invite
+  /* The daily funnel snapshot on workerd (Miniflare, offline) with Firestore answered by this emulator: its
+     subrequests (fetch + D1) per invocation at 25, 50 and 2,000 households, and one whole cron tick against
+     Workers Free's 50. It failed every day from 21 Nov 2026 on that cap, which nothing local could see. */
+  { name: 'funnel-snapshot-workerd', emu: 'node funnel-snapshot-workerd.test.js' },
   { name: 'ops-admin', emu: 'node ops-admin.test.js' },                      // Cubby Ops serves /api/data from a real Firestore on firebase-admin 14
   { name: 'invite-family', self: ['node', 'test/invite-family.test.js'] },   // several families, "Not joined yet", the empty-Cubby question
   /* The admin Worker's masked reads, Auth listing and refresh on the REAL Firestore and Auth emulators:
