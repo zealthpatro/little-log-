@@ -49,8 +49,8 @@ catalogue behind it. Each rule below cost real time in Aug-Sep 2026 and each has
 - Inside a hook git exports `GIT_DIR`; from a linked worktree it names the SHARED repo. A gate that
   runs git init, config or reset in a temp dir with it inherited rewrites the real one for every
   worktree. Delete `GIT_*` before any git in a test (`test/prepush-worktree.test.js` pushes from one).
-- A manual `npx wrangler deploy` uploads the FOLDER, gitignored keys included; only `.assetsignore`
-  fences them. `tools/deploy_exclusion_check.js` walks for key-shaped files and fails any it misses.
+- What ships is `.site-build/`, made by `tools/build_site.js` from tracked files less `.assetsignore`, comments
+  out. Never point `[assets]` back at `./`: that uploads the FOLDER, gitignored keys included. `tools/deploy_exclusion_check.js` walks for key-shaped files and fails any it misses.
 - Hooks are tracked in `.githooks/` and `core.hooksPath` points there; `.git/hooks` is never read.
   `tools/hooks_check.js` asserts what git resolves. `tools/harness_check.js` asserts the same for
   `.claude/settings.json`, `.claude/hooks/` and this file.

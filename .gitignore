@@ -63,3 +63,6 @@ reports-dryrun/
 
 # The superpowers plugin writes brainstorm sessions here. The repo is public, so they never leave this Mac.
 .superpowers/
+
+# The built site: made by tools/build_site.js on every deploy, never committed.
+.site-build/

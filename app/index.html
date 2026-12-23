@@ -8562,7 +8562,8 @@ function inAppSheet(){ try{ return document.documentElement.classList.contains('
 function proHidden(){ return isIOSApp() || inAppSheet(); }
 function isPro(){
   if(proHidden()) return true;   // iPhone 1.0: every extra is free in the iPhone app
-  try{ if(localStorage.getItem('cubby-pro-dev')==='1') return true; }catch(e){}
+  // The preview switch works on a developer's own machine only. On the live site it was a free pass to Pro.
+  try{ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && localStorage.getItem('cubby-pro-dev')==='1') return true; }catch(e){}
   const p = window.LL && window.LL.pro;
   if(!p || !p.active) return false;
   // 3-day grace past the paid period so a renewal hiccup never yanks features mid-day

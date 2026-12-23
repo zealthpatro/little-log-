@@ -4,7 +4,7 @@
  *   node tools/deploy_exclusion_check.js https://little-cubby.com   also ask production for each one
  *   node tools/deploy_exclusion_check.js --self-test     prove the static half can go red
  *
- * WHY. wrangler.toml deploys [assets] directory="./", the whole repository, and .assetsignore is the
+ * WHY. wrangler.toml deploys what tools/build_site.js builds from this repository, and .assetsignore is the
  * only thing standing between a tracked file and a public URL. On 2026-09-07 production was serving
  * .githooks/pre-push, .github/workflows/gates.yml, test/rules-test.js and firebase.json. None held a
  * secret. That is luck: the next test fixture or workflow that embeds a key would be live the moment
@@ -32,6 +32,8 @@ const BASE = (process.argv.slice(2).find((a) => /^https?:\/\//.test(a)) || '').r
    .githooks, .github, test and firebase.json. */
 const INTERNAL = ['.git', '.claude', '.githooks', '.github', 'tools', 'test', 'workers', 'worker.js',
   'wrangler.toml', 'firestore.rules', 'firestore.indexes.json', 'firebase.json', '.assetsignore', '.gitignore', '.nvmrc', 'package.json',
+  // Both were public until Dec 2026: the Firebase project alias and the native wrapper's settings.
+  '.firebaserc', 'capacitor.config.json', '.site-build',
   'package-lock.json', 'node_modules', 'serviceAccountKey.json', 'articles-drafts', 'ios', 'android',
   // The widgets' native source (plan 1 Task 6): Swift, Kotlin and Android strings, none of it a public page.
   'native-ios', 'native-android',
@@ -50,7 +52,7 @@ const INTERNAL = ['.git', '.claude', '.githooks', '.github', 'tools', 'test', 'w
   /* Local working folders (WORK_DIRS below): wrangler's cache and state, and screenshot proof sets. */
   '.wrangler', 'proof'];
 /* One concrete public URL per excluded class, asked of production. */
-const MUST_404 = ['.githooks/pre-push', '.githooks/pre-commit', '.github/workflows/gates.yml', 'test/rules-test.js',
+const MUST_404 = ['.firebaserc', 'capacitor.config.json', '.githooks/pre-push', '.githooks/pre-commit', '.github/workflows/gates.yml', 'test/rules-test.js',
   'firebase.json', 'firestore.indexes.json', 'tools/gates.js', 'wrangler.toml', 'worker.js', 'firestore.rules', '.assetsignore', 'CLAUDE.md',
   'ios/App/App/capacitor.config.json', 'android/app/build.gradle', '.claude/settings.json',
   // Was 200 until 2026-10-22: an internal security dashboard, the published rules, and the storage rules.
