@@ -3,6 +3,7 @@
 *.py
 *.md
 firestore.rules
+firestore.indexes.json
 wrangler.toml
 .assetsignore
 .gitignore
