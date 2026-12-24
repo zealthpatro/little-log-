@@ -4687,7 +4687,7 @@
         writes an OUTBOX to localStorage, which is synchronous: every entry write the server has not
         acknowledged, and every blob key whose push has not landed, each with the version the server
         held before (its base). The next boot puts back only what has not moved since: an entry whose
-        copy on this phone still equals its base, and blob keys through the same three-way merge a
+        copy on this phone still equals its base (or an earlier save of her own, T120), and blob keys through the same three-way merge a
         snapshot uses for a pending edit. A write Firestore did keep, or a change another phone made
         since, is left exactly as it is. The outbox is per person and household, cleared when the page
         is visible again, when the writes in it land, and at sign-out, and read once at boot.
@@ -4696,9 +4696,13 @@
      their own synchronous cache (scheduledPush). */
   function evCanon(ser) { try { return ser === undefined ? null : stableStringify(JSON.parse(ser)); } catch (e) { return null; } }
   // pushNow, as it issues an entry write: the first unacknowledged write of an entry keeps the version
-  // the server held before it as the base; a later one keeps that base.
+  // the server held before it as the base; a later one keeps that base, and remembers the version it follows as
+  // her own (T120). Firestore may have kept that one on the phone and not this one, and the next boot must not take
+  // it for someone else's change. The last five are enough: what it had not yet kept is only the last moment's.
   function noteEvWrite(id, prevSer) {
-    var u = unackedEv[id] || (unackedEv[id] = { baseSer: evCanon(prevSer), n: 0 });
+    var u = unackedEv[id];
+    if (!u) u = unackedEv[id] = { baseSer: evCanon(prevSer), n: 0, own: [] };
+    else if (prevSer !== undefined) u.own = u.own.concat(evCanon(prevSer)).slice(-5);   // undefined: a refused save sent again, no version of hers
     return ++u.n;
   }
   // When the server acknowledges one: nothing is owed, or, if a later write of it is still out, the
@@ -4713,7 +4717,7 @@
   function buildOutbox() {
     var cur = {}, events = {}, blob = {}, any = false;
     (state.events || []).forEach(function (e) { cur[e.id] = e; });
-    Object.keys(unackedEv).forEach(function (id) { events[id] = { baseSer: unackedEv[id].baseSer, evData: cur[id] || null }; any = true; });
+    Object.keys(unackedEv).forEach(function (id) { events[id] = { baseSer: unackedEv[id].baseSer, own: unackedEv[id].own, evData: cur[id] || null }; any = true; });
     // Only what pushNow owes: a push waiting or out. A key that differs with nothing pending (render code
     // adds empty timer entries without a save) is not an edit, and is not carried into the next boot.
     if (blobBase && (pushTimer || pushWhenHydrated || blobOut > 0)) {
@@ -4750,7 +4754,8 @@
     return ob && typeof ob === 'object' && ob.v === 1 ? ob : null;
   }
   // At boot, once the first entries snapshot is applied (from this phone's cache): put back each entry
-  // whose copy here still equals the base it was saved with. Returns how many it put back.
+  // whose copy here still equals the base it was saved with, or a version of her own on the way to this one (T120).
+  // Returns how many it put back.
   function replayOutboxEvents(saved) {
     var put = 0;
     Object.keys(saved || {}).forEach(function (id) {
@@ -4760,7 +4765,8 @@
          is in, and comparing against nothing used to skip it, after which the outbox was dropped and the edit
          was gone. Kept, and put back by hydrateFullHistory once the base is known. */
       if (knownEvents[id] === undefined && o.baseSer != null && window.cubbyHistoryPending) { (replayLater = replayLater || {})[id] = o; return; }
-      if (evCanon(knownEvents[id]) !== (o.baseSer === undefined ? null : o.baseSer)) return; // it moved: landed, or changed elsewhere
+      var here = evCanon(knownEvents[id]);
+      if (here !== (o.baseSer === undefined ? null : o.baseSer) && (o.own || []).indexOf(here) < 0) return; // it moved: landed, or changed elsewhere
       var list = state.events = state.events || [];
       var i = list.findIndex(function (e) { return String(e.id) === String(id); });
       if (o.evData && typeof o.evData === 'object') { if (i >= 0) list[i] = o.evData; else list.push(o.evData); }
