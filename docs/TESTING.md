@@ -338,6 +338,9 @@ worktree through the real hook (which runs no gates now) and, through a two-line
      job has no java
    - a gate whose `--self-test` is a mutation pass gets `mut: [what it reads]` (see "Mutation passes";
      `mut-select` names any path its file reads that the list leaves out)
+   - anything that waits for "the server answered", or reads what another page of the app wrote: stage a second
+     tab of the same profile too (`ctx.newPage()` twice in one context), opened after the first has loaded.
+     Two tabs of one browser are a surface of their own (`test/second-tab-emulator.test.js` is the pattern)
 4. Only if it truly cannot run there, add it to `ALLOW` in `tools/test_wiring_check.js` with a reason a
    stranger can check, and `ranBy:` the file that does run it. Today that list is six files: two
    production-only checks, the Android parity check (red by design until Android lands), the real push

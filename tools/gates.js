@@ -305,6 +305,7 @@ const TREE = [
   { name: 'history-failsafe', cmd: ['node', 'test/history-after-failsafe.test.js'] }, // a failsafe boot still reads the whole history (red on gh/main 747bfdfe)
   { name: 'outbox-boot',    cmd: ['node', 'test/outbox-old-entry.test.js'] },  // a stored outbox never stops the boot; an old entry's edit is kept (red on gh/main 747bfdfe)
   { name: 'refused-save',   cmd: ['node', 'test/refused-save-toast.test.js'] }, // a refused save is said once, in DESIGN.md §A7 voice (red on gh/main 747bfdfe)
+  { name: 'owed-log-once',   cmd: ['node', 'test/owed-log-once.test.js', '--self-test'] }, // P1: one loss, merged again on each retry of her owed write, is logged once (M9 takes the guard out)
   { name: 'household-first', cmd: ['node', 'test/household-first.test.js'] }, // her family starts from this phone's copy; offers are looked up behind it (red on gh/main 747bfdfe); a server that names no family reloads too (red on 91eda505)
   { name: 'join-pointer-batch', cmd: ['node', 'test/join-pointer-batch.test.js'] },   // T92: each join and its fallback carry her pointer in the one batch
   { name: 'dose-ticket',    cmd: ['node', 'test/dose-ticket.test.js'] },
@@ -321,6 +322,8 @@ const TREE = [
   { name: 'push-reminder-cats', cmd: ['node', 'test/push-reminder-cats.test.js'] },
   { name: 'signin-canary',  cmd: ['node', 'test/signin-canary.test.js'] },
   /* The funnel: derivation, Worker, client, and the plan they all answer to. Each proven red. */
+  { name: 'prelaunch', cmd: ['node', 'test/prelaunch.test.mjs'] },
+  { name: 'handover-pilot', cmd: ['node', 'tools/handover_pilot.mjs', '--self-test'] },
   { name: 'funnel-core',    cmd: ['node', 'test/funnel-core.test.js'] },
   { name: 'funnel-worker',  cmd: ['node', 'test/funnel-worker.test.js'] },
   /* The native wrapper routes each link once per open (getLaunchUrl answers with the process's LAST link on
@@ -455,6 +458,9 @@ const TREE = [
      Offline: a TestFlight text log and a simulator .ips of one crash share a signature, known/new/regressed
      follow the build numerically, each alert fires once, and no tester address reaches a report. */
   { name: 'crash-watch',    cmd: ['node', 'tools/crash_watch.js', '--self-test'] },
+  /* daily-watch: is the app up, does sign-in pass, are the numbers written (tools/daily_watch.js, launchd
+     com.cubby.daily-watch). Offline: every verdict from fixtures, and a known problem is not news twice. */
+  { name: 'daily-watch',    cmd: ['node', 'tools/daily_watch.js', '--self-test'] },
   /* No "Continue with Apple" on Android (founder A-9, 27 Nov): appleBtnHtml lifted into a vm with Capacitor
      stubbed as android, ios and absent. Watched red on the parent and on a mutant that hides it on iOS too. */
   { name: 'apple-button-android', cmd: ['node', 'test/apple-button-android.test.js'] },
@@ -620,8 +626,14 @@ const EMU_GATES = [
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
   { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry (real rules, real IndexedDB)
+  { name: 'personal-docs-outbox', self: ['node', 'test/personal-docs-outbox-emulator.test.js'] }, // P1: her journey, health and his checklist edit saved offline survive a fast close; item merge; never another account
+  { name: 'personal-docs-outbox-mut', self: ['node', 'test/personal-docs-outbox-emulator.test.js', '--self-test'], mut: mutOf('test/personal-docs-outbox-emulator.test.js', MUT_APP), mutOnly: true }, // each guard taken out of the served store turns its rows red
+  { name: 'close-pregnancy', self: ['node', 'test/personal-docs-outbox-emulator.test.js', '--close'] }, // a pregnancy she closes stays closed, whatever was still on its way; the next account starts from her own
+  { name: 'close-pregnancy-mut', self: ['node', 'test/personal-docs-outbox-emulator.test.js', '--close', '--self-test'], mut: mutOf('test/personal-docs-outbox-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'local-author-sync-emu', self: ['node', 'test/local-author-sync-emulator.test.js'] }, // an entry authored local still syncs; an owner's edit keeps the caregiver as author (real rules)
   { name: 'mhealth-read-first-emu', self: ['node', 'test/mhealth-read-first-emulator.test.js'] }, // no phone of hers writes her health before the server answers her read (a first sign-in, an older cached copy, a relaunch with no connection, a refused listen), every health input waits until it does, her whole record (every list, not only weights) is what the server held after each, and a "not there" on the echo of her own first journey write does not take her journey away, and starting or closing a pregnancy waits for the same answer, so a new one never takes on the last one's health and a close keeps her mood notes; a phone holding no pregnancy waits for her journey's answer too, and each door and act waits on its own; a refused journey listen listens again (real client, real rules; eighteen mutants)
+  { name: 'second-tab-emu', self: ['node', 'test/second-tab-emulator.test.js'] }, // her health and her journey open in a second Cubby tab, and stay shut there on a copy older than the server's (real SDK, real rules, real tabs)
+  { name: 'second-tab-mut', self: ['node', 'test/second-tab-emulator.test.js', '--self-test'], mut: mutOf('test/second-tab-emulator.test.js', MUT_APP), mutOnly: true },
   /* Lane B (Nov 2026 review D1, D4, P4): no caregiver can read a live link token; two deletions at
      once never leave a ghost owner or an empty family nobody purges; a removal closes her other invites. */
   { name: 'links-leave-rules', emu: 'node links-leave-rules.test.js' },

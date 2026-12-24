@@ -168,7 +168,9 @@
      legacy move's server read has), and that fold is the server's word: nothing this phone held is kept over
      it. Until then nothing of hers can change here: index.html asks LL.matReady and shows her a calm
      "loading" (or "once you're back online") in place of every health input, so nothing is ever held.
-     test/mhealth-read-first-emulator.test.js holds that answer back and checks all of it. */
+     test/mhealth-read-first-emulator.test.js holds that answer back and checks all of it.
+     "From the server" is not only "a snapshot not marked fromCache": a second tab never gets one of those, and
+     asks the server itself (askTheServer; test/second-tab-emulator.test.js). The same for pregAnsweredFor. */
   var matLoaded = false;
   /* WITH NO PREGNANCY ON THIS PHONE, NOTHING CAN START ONE BEFORE THE SERVER HAS SAID WHAT SHE HAS. A family
      keeps nothing of hers on the phone, so a new phone, a reinstall or a slow first read holds no pregnancy
@@ -1444,6 +1446,7 @@
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
     matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null;
     pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
+    pregBase = pregCacheBase = preconBase = preconCacheBase = undefined; pregNoneSeen = false; matBase = {}; matCacheBase = {}; closing = null; // P1: the next account starts unjudged
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
     pregPhotoOtherOwner = null; circlePhotoIds = {}; pregBytesMigrating = false;
@@ -2501,6 +2504,38 @@
     var into = state.pregnancy || (matBare = matBare || {});
     Object.keys(own).forEach(function (k) { into[k] = own[k]; });
   }
+  /* A SECOND TAB. One tab of a browser listens for all of them (synchronizeTabs), and a tab opened after it only
+     ever hears "from the cache" for what the first already listens to: waiting for a server snapshot there waits
+     until the first tab is closed. So a listener still without one asks the server itself. A transaction's read is
+     the one read that goes straight to the server from any tab (get({ source: 'server' }) is a listen too), and it
+     is thrown away before it commits, so nothing is ever written. `same` compares what came back with what this
+     tab's listener holds NOW: only a tab holding exactly the server's copy is answered, so an older copy never
+     opens. Until then it asks again, further apart each time (30 s at most). The first ask waits a moment: a tab
+     that listens for itself has its answer by then and never asks. */
+  function askTheServer(waiting, refs, same, done) {
+    var wait = 1500;
+    function later() { setTimeout(ask, wait); wait = Math.min(wait * 2, 30000); }
+    function ask() {
+      if (!waiting()) return;
+      if (navigator.onLine === false) { wait = 1500; later(); return; }
+      var snaps = null;
+      db.runTransaction(function (tx) {
+        return Promise.all(refs.map(function (r) { return tx.get(r); })).then(function (got) { snaps = got; throw new Error('read only'); });
+      }).catch(function (e) {
+        if (!waiting()) return;
+        if (snaps && same(snaps)) { done(snaps); return; }
+        if (!snaps) console.warn('asking the server', e && e.code);
+        later();
+      });
+    }
+    later();
+  }
+  // One of her own docs as a string, its server time included: a write still on its way has none, so never matches.
+  function serverCopy(doc) {
+    if (!doc.exists) return undefined;
+    var d = doc.data() || {};
+    return stableStringify([d.data || {}, d.sharedWith || [], (d.updatedAt && d.updatedAt.toMillis) ? d.updatedAt.toMillis() : null]);
+  }
   // Listen to the owner's category docs we're permitted to read (own collection, or specific shared docs).
   function ensureMaternalListeners(uidNow) {
     var p = state.pregnancy;
@@ -2510,28 +2545,25 @@
     if (!owner || !hhRef) return;
     if (owner === matOwner) return;              // already listening for this owner
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
-    matUnsub = []; matShared = {}; knownMat = {}; matLoaded = false;
+    matUnsub = []; matShared = {}; knownMat = {}; matLoaded = false; matBase = {}; matCacheBase = {};
     matOwner = owner;
     var base = hhRef.collection('mhealth').doc(owner).collection('cat');
     if (owner === uidNow) {
       /* The owner reads her whole category collection, every snapshot folded whole as it comes (the
          server's word, see matLoaded). Metadata changes are asked for so the moment the server answers is
          seen even when it brings nothing new (a saved copy that was already current). */
-      var ref = hhRef;
+      var ref = hhRef, gen = ensureMaternalListeners._gen = (ensureMaternalListeners._gen || 0) + 1;
+      var healthHeld = null; // what this listener last handed over, by category; null until it has
+      var waiting = function () {
+        return ensureMaternalListeners._gen === gen && !matLoaded && matOwner === uidNow && hhRef === ref && !!auth.currentUser && auth.currentUser.uid === uidNow;
+      };
       matUnsub.push(base.onSnapshot({ includeMetadataChanges: true }, function (snap) {
+        healthHeld = {};
+        snap.forEach(function (doc) { healthHeld[doc.id] = serverCopy(doc); });
         var first = !matLoaded && !(snap.metadata && snap.metadata.fromCache);
         if (!first && !snap.docChanges().length) return; // only metadata changed (a write of ours settling): nothing new to fold
-        applyingRemote = true;
-        matBare = state.pregnancy ? null : {}; // rebuilt whole from each answer while no pregnancy is here
-        snap.forEach(function (doc) { applyMatDoc(doc.id, doc.data()); });
-        applyingRemote = false;
-        if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; }
-        if (booted) rerender(); // her health inputs open now (LL.matReady)
-        /* What only this phone has goes now: a category the server holds no doc for yet (her first health on a
-           pregnancy started before she had a family). Everything the server holds was just folded in, so it is
-           not written back. Without this it would wait for her next save, and a family keeps none of her
-           health in the copy saved on this phone. */
-        if (first) syncMaternal(uidNow);
+        var docs = []; snap.forEach(function (doc) { docs.push(doc); });
+        foldHealth(docs, !(snap.metadata && snap.metadata.fromCache), first);
       }, function (e) {
         console.warn('mhealth own listen', e && e.code);
         /* A failed listen never answers, and nothing of hers is written until one does: listen again on a
@@ -2543,6 +2575,48 @@
           if (hhRef === ref && matOwner === null && auth.currentUser && auth.currentUser.uid === uidNow) ensureMaternalListeners(uidNow);
         }, wait);
       }));
+      /* One fold for both roads an answer comes by: the listener's, and the server asked directly (a second tab).
+         `docs` are the category docs that exist, `fromServerM` whether this is the server's word. */
+      function foldHealth(docs, fromServerM, first) {
+        applyingRemote = true;
+        matBare = state.pregnancy ? null : {}; // rebuilt whole from each answer while no pregnancy is here
+        /* P1: each category's copy is the base what she owes is judged against; what she owed from a close before
+           the server had it is merged item by item (shown from the cache, written at the server's first answer). */
+        var owedAll = (readOwed(uidNow) || {}).mat || {}, owedM = {}, seenCat = {};
+        var pidNow = state.pregnancy ? pregIdOf(state.pregnancy) : null; // only this pregnancy's health, never an earlier one's
+        Object.keys(owedAll).forEach(function (c) { if (pidNow !== null && owedAll[c] && owedAll[c].pid === pidNow) owedM[c] = owedAll[c]; });
+        var catOf = function (cat, dd) { var own = {}; var dat = ing().mat ? ing().mat((dd && dd.data) || {}) : ((dd && dd.data) || {}); (MAT_CATS[cat] || []).forEach(function (k) { if (dat[k] !== undefined) own[k] = dat[k]; }); return own; };
+        var mergedCats = [];
+        docs.forEach(function (doc) {
+          var dd = doc.data(); seenCat[doc.id] = 1;
+          if (!MAT_CATS[doc.id]) return;
+          var own = catOf(doc.id, dd), pend = doc.metadata && doc.metadata.hasPendingWrites;
+          if (fromServerM && !pend) matBase[doc.id] = owedClone(own); else if (!pend) matCacheBase[doc.id] = owedClone(own);
+          var m = owedM[doc.id] ? owedMergeFor(uidNow, owedM[doc.id], own, tsMs(dd.updatedAt), 'health:' + doc.id, true) : null;
+          if (m) { mergedCats.push(doc.id); applyMatDoc(doc.id, Object.assign({}, dd, { data: m })); } else applyMatDoc(doc.id, dd);
+        });
+        Object.keys(owedM).forEach(function (cat) { // a category the server holds no doc for yet: all of it is hers
+          if (seenCat[cat] || !MAT_CATS[cat]) return;
+          var m = owedMergeFor(uidNow, owedM[cat], {}, 0, 'health:' + cat, true);
+          if (m) { mergedCats.push(cat); applyMatDoc(cat, { data: m, sharedWith: [] }); }
+        });
+        mergedCats.forEach(function (cat) { delete knownMat[cat]; }); // still hers to write (syncMaternal, at the server's answer)
+        if (fromServerM) Object.keys(MAT_CATS).forEach(function (cat) { if (!seenCat[cat] && matBase[cat] === undefined) matBase[cat] = {}; }); // none on the server
+        applyingRemote = false;
+        writeOwed(true);
+        if (fromServerM && mergedCats.length && !first) owedPushSoon(); // a first answer writes below
+        if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; }
+        if (booted) rerender(); // her health inputs open now (LL.matReady)
+        /* What only this phone has goes now: a category the server holds no doc for yet (her first health on a
+           pregnancy started before she had a family). Everything the server holds was just folded in, so it is
+           not written back. Without this it would wait for her next save, and a family keeps none of her
+           health in the copy saved on this phone. */
+        if (first) syncMaternal(uidNow);
+      }
+      var cats = Object.keys(MAT_CATS);
+      askTheServer(waiting, cats.map(function (cat) { return base.doc(cat); }), function (snaps) {
+        return !!healthHeld && cats.every(function (cat, i) { return healthHeld[cat] === serverCopy(snaps[i]); });
+      }, function (snaps) { foldHealth(snaps.filter(function (doc) { return doc.exists; }), true, true); });
     } else {
       // A non-owner: try each shareable category; ones not shared with us fail permission and are ignored.
       Object.keys(MAT_CATS).forEach(function (cat) {
@@ -2569,7 +2643,45 @@
       var sig = stableStringify([data, shared]);
       if (knownMat[cat] === sig) return;
       knownMat[cat] = sig;
-      writes.push(base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() }));
+      /* P1: read-merge-write, as her journey (syncPregJourney): refused at once offline, so nothing waits to land
+         whole over another phone's later reading; the owed record carries it, merged by item at the write. */
+      var ref = base.doc(cat), pid = pregIdOf(p), part = ((readOwed(uidNow) || {}).mat || {})[cat];
+      if (part && part.pid !== pid) part = null;
+      var b0 = part ? part.base : (matBase[cat] !== undefined ? matBase[cat] : null);
+      writes.push(owedRun(function (tx) {
+        return tx.get(ref).then(function (d) {
+          var sd = d.exists ? d.data() : null, out = data;
+          if (!sd && b0 && Object.keys(b0).length) throw owedNever('her health was cleared on another phone');
+          if (sd) {
+            var dat = ing().mat ? ing().mat(sd.data || {}) : (sd.data || {}), sv = {};
+            MAT_CATS[cat].forEach(function (k) { if (dat[k] !== undefined) sv[k] = dat[k]; });
+            out = owedMergeFor(uidNow, part || { base: b0, local: data, ats: {} }, sv, tsMs(sd.updatedAt), 'health:' + cat, true);
+            if (owedSame(out, sv)) return { out: out, shared: sd.sharedWith || [] }; // nothing to change: no write
+          }
+          var sw = sd ? (sd.sharedWith || []) : shared; // who may see it is the server's to keep (matSetShared)
+          tx.set(ref, { ownerUid: uidNow, category: cat, data: out, sharedWith: sw, updatedAt: window.LL.serverTimestamp() });
+          return { out: out, shared: sw };
+        });
+      }).then(function (w) {
+        owedRetryMs = 0;
+        matBase[cat] = owedClone(w.out); matShared[cat] = w.shared;
+        var cur = state.pregnancy;
+        if (cur && pregIdOf(cur) === pid) {
+          var now = {}; MAT_CATS[cat].forEach(function (k) { if (cur[k] !== undefined) now[k] = cur[k]; });
+          // A reading made while this was being written stays hers, on top of what was written.
+          var shown = owedSame(now, data) ? w.out : owedMerge(data, now, w.out, function () { return true; }, function () {}, 'health:' + cat, null);
+          if (!owedSame(shown, now)) { applyingRemote = true; try { applyMatDoc(cat, { data: shown, sharedWith: w.shared }); persist(); } finally { applyingRemote = false; } if (booted) rerender(); }
+        }
+        knownMat[cat] = stableStringify([w.out, w.shared]); // what the server holds: anything else here is pushed
+        writeOwed(true); // the server has it: her health leaves this phone's storage
+        var c2 = state.pregnancy, n2 = {}; if (c2) MAT_CATS[cat].forEach(function (k) { if (c2[k] !== undefined) n2[k] = c2[k]; });
+        if (c2 && !owedSame(n2, w.out)) scheduledPush();
+      }, function (e) {
+        delete knownMat[cat]; // still owed: written again at the next signal
+        if (e && e.owedNever) owedDrop(uidNow, ['mat']);
+        else if (!e || e.code !== 'permission-denied') owedRetry();
+        throw e;
+      }));
     });
     if (writes.length) { try { await Promise.all(writes); } catch (e) { console.warn('mhealth push', e); } }
   }
@@ -2732,6 +2844,7 @@
   function ensurePregListeners(uidNow) {
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub = []; pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null;
+    pregBase = pregCacheBase = preconBase = preconCacheBase = undefined; pregNoneSeen = false; // P1: judged afresh for this family
     if (!hhRef || !uidNow) return;
     var base = hhRef.collection('pregnancy');
     /* Her own journey doc, read by two listeners: the journey's, and one asking for metadata so the server's
@@ -2752,7 +2865,7 @@
       return !was;
     }
     function listenOwn() {
-      var dead = false;
+      var dead = false, journeyHeld = null; // what the journey's own listener last handed over; null until it has
       function refused(e) {
         console.warn('own journey listen', e && e.code);
         if (dead || ensurePregListeners._gen !== gen || hhRef !== ownRef) return;
@@ -2765,28 +2878,70 @@
           if (ensurePregListeners._gen === gen && hhRef === ownRef && auth.currentUser && auth.currentUser.uid === uidNow) listenOwn();
         }, wait);
       }
+      /* P1: the server saying it holds no journey of hers. The journey's own listener hears no second snapshot when
+         the server confirms what an empty cache already said, so "none" is taken here. A journey she began that the
+         server has never had is then owed whole (base null), and written. */
+      function noneThere() {
+        if (pregNoneSeen) return;
+        pregNoneSeen = true;
+        var pj = state.pregnancy;
+        if (pj && pj.ownerUid === uidNow && auth.currentUser && auth.currentUser.uid === uidNow) {
+          writeOwed();
+          if ((readOwed(uidNow) || {}).journey) owedPushSoon();
+        }
+      }
       own.push(base.doc(uidNow).onSnapshot({ includeMetadataChanges: true }, function (doc) {
+        if (!doc.exists && !(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites))) noneThere();
         if (answered(doc) && booted) rerender();
       }, refused));
       // The owner (or whoever holds her own doc) reads her own journey.
       own.push(base.doc(uidNow).onSnapshot(function (doc) {
+        journeyHeld = serverCopy(doc);
+        if (closing) return; // a closed journey is never shown again; read afresh once the close is done (pregClear)
         applyingRemote = true;
         if (doc.exists) {
           if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregBack = true; // the server's copy, not the echo of her own write
-          pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);
+          var jd = doc.data(), fromServer = !(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites));
+          pregNoneSeen = false;
+          var jRaw = ing().blob(jd.data || {});
+          if (fromServer) pregBase = owedClone(jRaw); else if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregCacheBase = owedClone(jRaw);
+          /* P1: while this phone owes her journey edits the server has not confirmed (a close, a lost signal), what
+             it shows is her edits merged item by item onto this copy, never this copy over her edits; and once the
+             server has answered, they are written (syncPregJourney, read-merge-write). */
+          var owedJ = (readOwed(uidNow) || {}).journey;
+          var mergedJ = owedJ && owedJ.pid === pregIdOf(jRaw) ? owedMergeFor(uidNow, owedJ, jRaw, tsMs(jd.updatedAt), 'journey', false) : null;
+          if (mergedJ) { knownPregJourney = null; knownPrecon = null; } // the merged copy already holds her edits: adopt it whole
+          pregOwner = uidNow; applyPregJourney(uidNow, mergedJ ? Object.assign({}, jd, { data: mergedJ }) : jd); ensureMaternalListeners(uidNow);
+          writeOwed(true); // judged again against the copy just read
+          // Written once the server can take it: now if this is its answer, else from the retry (a cache copy the
+          // server then confirms unchanged fires no second snapshot here).
+          if (mergedJ && !owedSame(mergedJ, jRaw)) { knownPregJourney = null; if (fromServer) owedPushSoon(); else owedRetry(); }
         } else {
           /* Gone. Taken from this phone only if the server had shown it her journey. One she has just written
              here, that has not come back yet, stays: the Firestore emulator can report it gone when another
              write's answer overtakes hers (preg-tick-race and loss-archive, red in CI; main too under 400 ms of
              latency), and on the real server that can only be her write being refused. */
-          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }
+          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); owedDrop(uidNow, ['journey', 'mat']); }
           pregBack = false;
+          /* P1: none here. A journey she began that the server has never had is owed whole (base null). One the
+             server had and no longer has was closed elsewhere: the write's own read of the server decides, and
+             never brings it back (syncPregJourney). Only the SERVER can say it has none: a cache that is empty
+             (another tab holding persistence, an evicted store, a memory cache offline) says nothing, and taking
+             it as "none" would let a stale phone's copy win every field at the server's first answer. */
+          if (!(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites))) pregNoneSeen = true;
+          if ((readOwed(uidNow) || {}).journey) { applyingRemote = false; owedPushSoon(); applyingRemote = true; }
         }
         applyingRemote = false;
         answered(doc);
         maybeMigratePregPhotoBytes(); // my journey metadata just (re)arrived: relocate any circle-visible bytes
         if (booted) rerender();
       }, refused));
+      askTheServer(function () { return ensurePregListeners._gen === gen && !dead && pregAnsweredFor !== ownRef && hhRef === ownRef && !!auth.currentUser && auth.currentUser.uid === uidNow; },
+        [base.doc(uidNow)], function (snaps) { return journeyHeld === serverCopy(snaps[0]); }, function (snaps) {
+          if (!snaps[0].exists) noneThere();
+          pregAnsweredFor = ownRef; ensurePregListeners._retryMs = 0;
+          if (booted) rerender();
+        });
     }
     listenOwn();
     // A non-owner: try every other member's journey doc. Not shared with us -> permission-denied, ignored.
@@ -2795,7 +2950,17 @@
       if (m === uidNow) return;
       pregUnsub.push(base.doc(m).onSnapshot(function (doc) {
         if (!doc.exists) { if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); } return; }
-        applyingRemote = true; pregOwner = m; applyPregJourney(m, doc.data()); applyingRemote = false;
+        /* P1: the checklist is the one field of her journey this phone writes. What it owed from a close before the
+           server had it is merged item by item with her copy (shown from the cache, written at the server's answer). */
+        var md = doc.data(), mRaw = ing().blob(md.data || {}), pend = doc.metadata && doc.metadata.hasPendingWrites;
+        var mServer = !(doc.metadata && (doc.metadata.fromCache || pend));
+        if (mServer) preconBase = owedClone(mRaw.precon || []); else if (!pend) preconCacheBase = owedClone(mRaw.precon || []);
+        var owedP = (readOwed(uidNow) || {}).precon;
+        var mergedP = owedP && owedP.owner === m && owedP.pid === pregIdOf(mRaw) ? owedMergeFor(uidNow, owedP, mRaw.precon || [], tsMs(md.updatedAt), 'checklist', false) : null;
+        if (mergedP) knownPrecon = null; // the merged list already holds his edits: adopt it whole
+        applyingRemote = true; pregOwner = m; applyPregJourney(m, mergedP ? Object.assign({}, md, { data: Object.assign({}, md.data || {}, { precon: mergedP }) }) : md); applyingRemote = false;
+        writeOwed(true);
+        if (mergedP && !owedSame(mergedP, mRaw.precon || [])) { knownPrecon = null; if (mServer) owedPushSoon(); else owedRetry(); }
         ensureMaternalListeners(uidNow);
         ensureOtherPregPhotoListener(m); // her doc is readable -> her photo bytes are too
         if (booted) rerender();
@@ -2830,16 +2995,45 @@
        single persist() a partner made, about anything at all. */
     var sig = stableStringify(p.precon || []);
     if (knownPrecon === sig) return; // nothing of ours is waiting to go out
+    knownPrecon = sig;
+    /* P1: read-merge-write, never a blind write. A transaction is refused at once with no signal, so nothing waits
+       in Firestore's own queue to land later over what she did meanwhile: the owed record carries his edit, and
+       it is merged by item onto her list as the server holds it when it is written. */
+    var ref = hhRef.collection('pregnancy').doc(p.ownerUid), local = owedClone(p.precon || []), pid = pregIdOf(p);
+    var part = (readOwed(uidNow) || {}).precon; if (part && (part.pid !== pid || part.owner !== p.ownerUid)) part = null;
+    var base = part ? part.base : preconBase !== undefined ? preconBase : preconCacheBase; // undefined: never seen here
     try {
-      await hhRef.collection('pregnancy').doc(p.ownerUid)
-        .update({ 'data.precon': p.precon || [], updatedAt: window.LL.serverTimestamp() });
-      knownPrecon = sig; // it is the cloud's now, so the echo of our own write is adopted quietly
+      var wrote = await owedRun(function (tx) {
+        return tx.get(ref).then(function (d) {
+          if (!d.exists) throw owedNever('her journey is gone');
+          var sd = d.data(), sv = ing().blob(sd.data || {});
+          if (pregIdOf(sv) !== pid) throw owedNever('another pregnancy');
+          if (base === undefined) return sv.precon || []; // never seen here: hers to take, not to write
+          var out = owedMergeFor(uidNow, part || { base: base, local: local, ats: {} }, sv.precon || [], tsMs(sd.updatedAt), 'checklist', false);
+          if (owedSame(out, sv.precon || [])) return out; // nothing to change: no write
+          tx.update(ref, { 'data.precon': out, updatedAt: window.LL.serverTimestamp() });
+          return out;
+        });
+      });
+      owedRetryMs = 0;
+      preconBase = owedClone(wrote);
+      var cur = state.pregnancy;
+      if (cur && pregIdOf(cur) === pid) {
+        var now = owedClone(cur.precon || []);
+        var shown = owedSame(now, local) ? wrote : owedMerge(local, now, wrote, function () { return true; }, function () {}, 'checklist', '');
+        if (!owedSame(shown, now)) { cur.precon = shown; applyingRemote = true; try { persist(); } finally { applyingRemote = false; } if (booted) rerender(); }
+      }
+      knownPrecon = stableStringify(wrote); // what the server holds: anything else here is pushed
+      writeOwed(true); // no longer owed (P1)
+      if (state.pregnancy && !owedSame(state.pregnancy.precon || [], wrote)) scheduledPush();
     } catch (e) {
       console.warn('shared precon push', e);
       /* Dropping the signature is the honest half: nothing is dirty while it is null, so the very
          next snapshot restores the owner's list over the tick that did not save, instead of this
          device holding an edit forever that nobody else will ever see. */
       knownPrecon = null;
+      if (e && (e.owedNever || e.code === 'permission-denied')) owedDrop(uidNow, ['precon']); // it can never land: not owed
+      else owedRetry();
       if (e && e.code === 'permission-denied') {
         preconDenied = true;
         try { if (booted) rerender(); } catch (e2) {}
@@ -2858,12 +3052,65 @@
     var sig = stableStringify([data, shared]);
     if (knownPregJourney === sig) return;
     knownPregJourney = sig;
+    /* P1: read-merge-write, never a blind set. A set made offline waited in Firestore's own queue and, at the next
+       signal, landed whole over what her other phone (or her partner's checklist) had saved meanwhile. A transaction
+       is refused at once offline, so the owed record carries her edit instead, and it is merged by item onto the
+       journey as the server holds it when it is written. Who may see it is the server's to keep (pregSetShared). */
+    var hh = hhRef, ref = hhRef.collection('pregnancy').doc(uidNow), pid = pregIdOf(data);
+    var part = (readOwed(uidNow) || {}).journey; if (part && part.pid !== pid) part = null;
+    /* What this phone last saw of her journey: owed, else the server's, else its cache's, else "none" only if the
+       server said so. With none of these it has never seen the server's copy, so it adopts it rather than write. */
+    var base = part ? part.base : pregBase !== undefined ? pregBase : pregCacheBase !== undefined ? pregCacheBase : pregNoneSeen ? null : undefined;
     try {
-      await hhRef.collection('pregnancy').doc(uidNow)
-        .set({ ownerUid: uidNow, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() });
+      var wrote = await owedRun(function (tx) {
+        return tx.get(ref).then(function (d) {
+          var sd = d.exists ? d.data() : null, sv = sd ? ing().blob(sd.data || {}) : null, out = data;
+          // Closed elsewhere only by what the server confirmed (or she owed against): a cached copy is not the server's.
+          if (!sd && (part ? part.base : pregBase)) throw owedNever('her journey was closed on another phone'); // never brought back from here
+          if (sv && base === undefined) return { out: sv, shared: sd.sharedWith || [] }; // never seen here: hers to take, not to write
+          if (sv && pregIdOf(sv) === pid) out = owedMergeFor(uidNow, part || { base: base, local: data, ats: {} }, sv, tsMs(sd.updatedAt), 'journey', false);
+          var sw = sd ? (sd.sharedWith || []) : shared;
+          if (sv && owedSame(out, sv)) return { out: out, shared: sw }; // nothing to change: no write
+          tx.set(ref, { ownerUid: uidNow, data: out, sharedWith: sw, updatedAt: window.LL.serverTimestamp() });
+          return { out: out, shared: sw };
+        });
+      });
+      owedRetryMs = 0;
+      pregBase = owedClone(wrote.out); pregShared = wrote.shared || [];
+      var cur = state.pregnancy;
+      if (cur && pregIdOf(cur) === pid) {
+        var now = pregJourneyData(cur);
+        // An edit made while this was being written stays hers, on top of what was written.
+        var shown = owedSame(now, data) ? wrote.out : owedMerge(data, now, wrote.out, function () { return true; }, function () {}, 'journey', null);
+        if (!owedSame(shown, now)) {
+          knownPregJourney = null; knownPrecon = null;
+          applyingRemote = true; try { applyPregJourney(uidNow, { ownerUid: uidNow, data: shown, sharedWith: pregShared }); persist(); } finally { applyingRemote = false; }
+          if (booted) rerender();
+        }
+      }
+      knownPregJourney = stableStringify([wrote.out, pregShared]); // what the server holds: anything else here is pushed
+      writeOwed(true); // the server has it: no longer owed
       // Her whole-document write carries the checklist too, so it is no longer hers alone to owe.
-      knownPrecon = stableStringify(data.precon || []);
-    } catch (e) { console.warn('pregnancy journey push', e); }
+      knownPrecon = stableStringify(wrote.out.precon || []);
+      if (state.pregnancy && !owedSame(pregJourneyData(state.pregnancy), wrote.out)) scheduledPush();
+    } catch (e) {
+      console.warn('pregnancy journey push', e);
+      knownPregJourney = null; // still owed: written again at the next signal
+      if (e && e.owedNever) {
+        owedDrop(uidNow, ['journey', 'mat']);
+        /* The transaction's read is the server's answer: her journey is not there, closed on another phone. This
+           phone lets it go now, as its listener does on the same answer, and does not wait for that listener: until
+           it hears, the journey would stay on screen and the next save would write it back from the cached copy.
+           Her journey and this phone's sense of what the server holds are reset; a journey she starts next is new. */
+        var curP = state.pregnancy;
+        if (hhRef === hh && auth.currentUser && auth.currentUser.uid === uidNow && curP && curP.ownerUid === uidNow && pregIdOf(curP) === pid) {
+          pregOwner = null; pregBack = false; pregBase = pregCacheBase = undefined; pregNoneSeen = true; knownPregJourney = null;
+          applyingRemote = true; try { clearPregJourneyState(); } finally { applyingRemote = false; }
+          if (booted) rerender();
+        }
+      }
+      else if (!e || e.code !== 'permission-denied') owedRetry();
+    }
   }
 
   /* ---------- kept-after-loss archive sync (owner-private, users/{uid}) ---------- */
@@ -4476,6 +4723,7 @@
     // debounced 350 ms, and "Keep my memories" followed by an immediate tab close must stick).
     // Guarded on the boot read so a pre-load persist can't stomp a cache we haven't applied yet.
     if (pregArchiveLoaded) { var au = auth.currentUser; if (au) savePregArchiveCache(au.uid); }
+    writeOwed(); // her own documents' unconfirmed edits, at once (P1): a close inside the debounce keeps them
     if (applyingRemote) return; // don't echo remote-applied changes back
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 350);
@@ -4650,6 +4898,268 @@
     if (replayLater) Object.keys(replayLater).forEach(function (id) { if (!events[id]) { events[id] = replayLater[id]; any = true; } });
     return any ? { v: 1, at: Date.now(), events: events, blob: blob } : null;
   }
+  /* ---------- what she owes the server from her own documents (P1, Dec 2026) ----------
+     Her journey doc, her health categories and (on a partner's phone) the shared checklist were written by the
+     debounced push alone, as blind whole-document writes. Entries and the family's record have the outbox above:
+     a copy written at once and put back at the next boot. These had nothing, so a save made offline with Cubby
+     closed a moment later was gone when she opened it again: the queued write had not been kept, and the boot took
+     the server's copy over hers (docs/postmortems/2026-12-20-offline-moment-lost-on-close.md).
+     So each persist() also writes, synchronously, what this phone holds that the server has not confirmed: per part,
+     the copy last confirmed (base), the copy here (local), and when each item last changed here (ats). One record
+     per person and family, like the outbox, never read for anyone else. Each part names its pregnancy (pregIdOf),
+     so a later pregnancy never takes an earlier one's edits. What a listener reads is shown with her edits merged
+     onto it item by item (owedMerge); the writes are read-merge-write transactions, which a lost signal refuses
+     at once instead of queueing a blind write to land later over another phone's. A part leaves this phone's
+     storage the moment the server confirms it: her health is kept here only while it is owed. */
+  var pregBase, pregCacheBase, pregNoneSeen = false, matBase = {}, matCacheBase = {}, preconBase, preconCacheBase; // last confirmed (server) / seen (cache)
+  // Which pregnancy a part belongs to: its start, the one field the journey keeps for the life of a pregnancy
+  // (the id is routing, never stored in the doc).
+  function pregIdOf(x) { return x ? String(x.createdAt || '') : ''; }
+  function owedKey(uidNow) { var h = window.LL && window.LL.householdId; return (uidNow && h) ? 'cubby-owed:' + uidNow + ':' + h : null; }
+  function owedLostKey(uidNow) { return 'cubby-owed-lost:' + uidNow; }
+  function readOwed(uidNow) {
+    var k = owedKey(uidNow); if (!k) return null;
+    var o = null;
+    try {
+      // What this phone last wrote or read is not parsed again: this runs on every save. Callers never change it.
+      var str = localStorage.getItem(k);
+      if (str && owedMemo.k === k && owedMemo.s === str) o = owedMemo.o;
+      else { o = JSON.parse(str || 'null'); owedMemo = { k: k, s: str, o: o }; }
+    } catch (e) {}
+    return (o && typeof o === 'object' && o.v === 2 && o.uid === uidNow) ? o : null;
+  }
+  var owedMemo = { k: null, s: null, o: null };
+  function saveOwed(uidNow, o) {
+    var k = owedKey(uidNow); if (!k) return;
+    var any = !!(o && (o.journey || o.precon || Object.keys(o.mat || {}).length));
+    owedMemo = { k: null, s: null, o: null };
+    try {
+      if (any) { var str = JSON.stringify(o); localStorage.setItem(k, str); owedMemo = { k: k, s: str, o: o }; }
+      else localStorage.removeItem(k);
+    } catch (e) {}
+    if (!any) owedRetryMs = 0;
+  }
+  // Parts of what she owed that can never land (her pregnancy ended, his checklist refused): let go at once.
+  function owedDrop(uidNow, parts) {
+    var o = owedClone(readOwed(uidNow)); if (!o) return;
+    parts.forEach(function (n) { if (n === 'mat') o.mat = {}; else delete o[n]; });
+    saveOwed(uidNow, o);
+  }
+  // Compared as stored (a key holding undefined is no key), so a copy read back always matches what was written.
+  /* The same as JSON sees it (a field set to undefined is absent; key order does not count), compared in place: this
+     runs on every save, and a clone and a sorted string of a whole journey each time cost more than the save. */
+  function owedSame(a, b) { try { return owedEq(a, b); } catch (e) { return false; } }
+  function owedEq(a, b) {
+    if (a === b) return true;
+    var ao = a !== null && typeof a === 'object', bo = b !== null && typeof b === 'object';
+    if (!ao || !bo) return (a === undefined || typeof a === 'function' ? undefined : a) === (b === undefined || typeof b === 'function' ? undefined : b);
+    if (typeof a.toJSON === 'function' || typeof b.toJSON === 'function') return JSON.stringify(a) === JSON.stringify(b);
+    var aa = Array.isArray(a); if (aa !== Array.isArray(b)) return false;
+    var gap = function (x) { return x === undefined || typeof x === 'function' ? null : x; };
+    if (aa) { if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (!owedEq(gap(a[i]), gap(b[i]))) return false; return true; }
+    var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined && typeof o[k] !== 'function'; };
+    var ka = Object.keys(a).filter(function (k) { return has(a, k); }), nb = 0;
+    for (var k in b) if (has(b, k)) nb++;
+    if (ka.length !== nb) return false;
+    for (var j = 0; j < ka.length; j++) if (!has(b, ka[j]) || !owedEq(a[ka[j]], b[ka[j]])) return false;
+    return true;
+  }
+  // A value as a string that is the same whatever order its keys were set in (undefined fields absent, as JSON).
+  function owedStr(x) {
+    return JSON.stringify(x, function (k, v) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+      var o = {}; Object.keys(v).sort().forEach(function (kk) { o[kk] = v[kk]; }); return o;
+    });
+  }
+  function owedClone(x) { try { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); } catch (e) { return x; } }
+  function tsMs(t) { try { return t && typeof t.toMillis === 'function' ? t.toMillis() : (typeof t === 'number' ? t : 0); } catch (e) { return 0; } }
+  function owedIsIdList(a) { return Array.isArray(a) && a.every(function (x) { return x && typeof x === 'object' && !Array.isArray(x) && x.id != null; }); }
+  // Where an edit is timed: each item of a list of records (by id), else each top-level field.
+  function owedPaths(v) {
+    var out = {};
+    var add = function (ip, val) {
+      if (owedIsIdList(val)) val.forEach(function (x) { out[ip + '\u0001' + String(x.id)] = owedStr(x); });
+      else out[ip] = owedStr(val);
+    };
+    if (Array.isArray(v)) add('', v);
+    else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { add(k, v[k]); });
+    return out;
+  }
+  // One part of what she owes, or null when the copy here is the server's. No base read yet this session (a boot
+  // before any answer): the part stays exactly as it was owed. keepAt: a listener re-judging it, not her edit.
+  function owedPart(prev, base, local, keepAt, extra) {
+    if (base === undefined) return prev || null;
+    if (owedSame(local, base)) return null;
+    // Nothing new since it was last written (most saves while offline touch other things): the part as it was.
+    var sameBase = !!prev && owedSame(prev.base, base);
+    if (sameBase && owedSame(prev.local, local)) return prev;
+    var now = Date.now(), lp = owedPaths(local), bp = owedPaths(base), pp = prev ? owedPaths(prev.local) : {}, pats = (prev && prev.ats) || {}, ats = {};
+    var stamp = function (ip) { ats[ip] = (pats[ip] && (keepAt || pp[ip] === lp[ip])) ? pats[ip] : now; };
+    Object.keys(lp).forEach(function (ip) { if (lp[ip] !== bp[ip]) stamp(ip); });
+    Object.keys(bp).forEach(function (ip) { if (!(ip in lp)) stamp(ip); });
+    return Object.assign({ base: sameBase ? prev.base : owedClone(base), local: owedClone(local), ats: ats }, extra || {});
+  }
+  function writeOwed(keepAt) {
+    var u = auth.currentUser; if (!u) return;
+    var uidNow = u.uid; if (!owedKey(uidNow)) return;
+    var prev = readOwed(uidNow) || {}, out = { v: 2, uid: uidNow, mat: {} };
+    var p = state.pregnancy, pid = pregIdOf(p);
+    if (p && p.ownerUid === uidNow) {
+      var jb = pregBase !== undefined ? pregBase : pregCacheBase !== undefined ? pregCacheBase : (pregNoneSeen ? null : undefined);
+      var pj = owedPart(prev.journey && prev.journey.pid === pid ? prev.journey : null, jb, pregJourneyData(p), keepAt, { pid: pid });
+      if (pj) out.journey = pj;
+      Object.keys(MAT_CATS).forEach(function (cat) {
+        var local = {}; MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) local[k] = p[k]; });
+        var pc = prev.mat && prev.mat[cat] && prev.mat[cat].pid === pid ? prev.mat[cat] : null;
+        var pm = owedPart(pc, matBase[cat] !== undefined ? matBase[cat] : matCacheBase[cat], local, keepAt, { pid: pid });
+        if (pm) out.mat[cat] = pm;
+      });
+    } else if (p && p.ownerUid && p.ownerUid !== 'local' && p.ownerUid !== uidNow) {
+      var pp = owedPart(prev.precon && prev.precon.pid === pid && prev.precon.owner === p.ownerUid ? prev.precon : null,
+        preconBase !== undefined ? preconBase : preconCacheBase, p.precon || [], keepAt, { pid: pid, owner: p.ownerUid });
+      if (pp) out.precon = pp;
+    } else if (!p) {
+      out = prev.v ? prev : out; // nothing open here yet (a boot before her journey is read): what she owed stays
+    }
+    // Every part as it was, and no other: nothing to write.
+    var same = function (a, b) { return a === b; }, pm = prev.mat || {}, om = out.mat || {};
+    if (prev.v && out !== prev && same(out.journey, prev.journey) && same(out.precon, prev.precon)
+      && Object.keys(om).length === Object.keys(pm).length && Object.keys(om).every(function (c) { return same(om[c], pm[c]); })) return;
+    saveOwed(uidNow, out);
+  }
+  // A part the other side won: kept in a short log on this phone. Her health is logged by path only, never its values.
+  function owedLog(uidNow, entry) {
+    try {
+      var k = owedLostKey(uidNow), arr = JSON.parse(localStorage.getItem(k) || '[]');
+      /* One loss is logged once: a transaction runs its merge again on every retry, and each snapshot shows the same
+         merge while it is owed. Same document, place, outcome and lost value: already in the log. */
+      var sig = function (x) { return JSON.stringify([x.doc, x.path, x.what, x.lost]); }, me = sig(entry);
+      if (arr.some(function (x) { return sig(x) === me; })) return;
+      arr.push(entry); while (arr.length > 30) arr.shift();
+      localStorage.setItem(k, JSON.stringify(arr));
+      console.warn('owed merge: kept the newer of two edits', entry.doc, entry.path);
+    } catch (e) {}
+  }
+  /* Three-way merge of what she owed (base -> local) with what the server holds now (server). Lists whose items
+     all carry an id merge item by item: an item in the base and gone here is her delete, and stays deleted; an
+     item new here is added; an item new on the server stays; one changed on both sides goes to the newer edit
+     (newer(ip): this item's edit here against the server's last write), and the other is logged. Maps merge key
+     by key. Anything else (a value, a list without ids) is one item: changed on one side, that side's. */
+  function owedMerge(base, local, server, newer, log, path, ip) {
+    if (owedSame(local, base)) return owedClone(server);
+    if (owedSame(server, base) || server === undefined) return owedClone(local);
+    if (owedSame(local, server)) return owedClone(local);
+    if (owedIsIdList(local) && owedIsIdList(server) && (base == null || owedIsIdList(base))) {
+      var bm = {}, lm = {}, sm = {}, order = [], seen = {};
+      (base || []).forEach(function (x) { bm[String(x.id)] = x; });
+      local.forEach(function (x) { lm[String(x.id)] = x; });
+      var put = function (id) { if (!seen[id]) { seen[id] = 1; order.push(id); } };
+      server.forEach(function (x) { sm[String(x.id)] = x; put(String(x.id)); });
+      local.forEach(function (x) { put(String(x.id)); });
+      var out = [];
+      order.forEach(function (id) {
+        var b = bm[id], l = lm[id], s = sm[id], at = ip + '\u0001' + id, here = path + '[' + id + ']';
+        if (b !== undefined) {
+          if (l === undefined) { // deleted here
+            if (s === undefined) return;
+            if (owedSame(s, b) || newer(at)) { if (!owedSame(s, b)) log(here, 'deleted here, changed there', s); return; }
+            log(here, 'deleted here, changed there later: kept', null); out.push(s); return;
+          }
+          if (s === undefined) { // deleted there
+            if (owedSame(l, b) || !newer(at)) { if (!owedSame(l, b)) log(here, 'deleted there, changed here', l); return; }
+            out.push(l); return;
+          }
+          if (owedSame(l, b)) { out.push(s); return; }
+          if (owedSame(s, b) || owedSame(l, s)) { out.push(l); return; }
+          if (newer(at)) { log(here, 'changed on both, kept here', s); out.push(l); } else { log(here, 'changed on both, kept there', l); out.push(s); }
+          return;
+        }
+        if (l !== undefined && s !== undefined && !owedSame(l, s)) {
+          if (newer(at)) { log(here, 'added on both, kept here', s); out.push(l); } else { log(here, 'added on both, kept there', l); out.push(s); }
+          return;
+        }
+        out.push(l !== undefined ? l : s);
+      });
+      return owedClone(out);
+    }
+    var isMap = function (o) { return o && typeof o === 'object' && !Array.isArray(o); };
+    if (isMap(local) && isMap(server) && (base == null || isMap(base))) {
+      var m = {}, keys = {};
+      [base || {}, local, server].forEach(function (o) { Object.keys(o).forEach(function (k) { keys[k] = 1; }); });
+      Object.keys(keys).forEach(function (k) {
+        var r = owedMerge((base || {})[k], local[k], server[k], newer, log, path + '.' + k, ip === null ? k : ip);
+        if (r !== undefined) m[k] = r;
+      });
+      return m;
+    }
+    if (newer(ip)) { log(path, 'changed on both, kept here', server); return owedClone(local); }
+    log(path, 'changed on both, kept there', local); return owedClone(server);
+  }
+  // What she owed for one part, merged with the server's copy (serverAt: its last write), or null when she owes nothing.
+  function owedMergeFor(uidNow, part, server, serverAt, docName, privateValues) {
+    if (!part) return null;
+    var ats = part.ats || {};
+    var newer = function (ip) { return (ats[ip] || 0) > (serverAt || 0); };
+    var log = function (path, what, lost) {
+      owedLog(uidNow, { at: Date.now(), doc: docName, path: path, what: what, lost: privateValues ? undefined : lost });
+    };
+    // A copy: the app edits what it is shown in place, and the record read here is the one this phone keeps cached.
+    return owedClone(owedMerge(part.base, part.local, server, newer, log, docName, Array.isArray(part.local) ? '' : null));
+  }
+  /* Owed writes are transactions, which a lost signal refuses rather than queues: try again when the signal is back,
+     and on a backoff (2 s doubling, 1 min at most) after each refusal, until a write goes through. */
+  var owedRetryMs = 0, owedRetryT = null;
+  function owedPushSoon() {
+    knownPregJourney = null; knownPrecon = null;
+    var u = auth.currentUser, o = u && readOwed(u.uid);
+    Object.keys((o && o.mat) || {}).forEach(function (c) { delete knownMat[c]; }); // only what is owed: never a stale sharing list
+    var was = applyingRemote; applyingRemote = false;
+    try { scheduledPush(); } finally { applyingRemote = was; }
+  }
+  function owedRetry() {
+    if (owedRetryT) return;
+    owedRetryMs = Math.min((owedRetryMs || 1000) * 2, 60000);
+    owedRetryT = setTimeout(function () { owedRetryT = null; if (auth.currentUser) owedPushSoon(); }, owedRetryMs);
+  }
+  try { window.addEventListener('online', function () { owedRetryMs = 0; if (auth.currentUser) owedPushSoon(); }); } catch (e) {}
+  // A flag of our own, never a Firestore error code (its 'aborted' also means contention): this write can never land.
+  function owedNever(msg) { var e = new Error(msg); e.owedNever = true; return e; }
+  /* Her owed writes are transactions, which never join the queue her account deletion's deletes go through: one
+     that commits (or is run again after contention) while the deletion runs would bring back what it just removed.
+     So none starts, or runs again, once a deletion has begun, here or in another tab, and the deletion waits for
+     any already on their way (owedSettled) before it reads what to remove. Refused as a retry, never dropped: a
+     deletion that stops partway leaves her edits owed. */
+  /* Closing her pregnancy is the same, for that pregnancy alone (pregClear). A write of it that began before the close
+     is refused at both checks, for good: `closes` has moved on. And a write whose answer comes once another account,
+     or another family, is open here is that one's no longer: its caller hears a failure and keeps nothing of it. */
+  var closes = 0, closing = null; // closes begun on this page; the one still on its way
+  var owedInFlight = [];
+  var CLOSED_SAYS = 'her pregnancy was closed here: nothing more of it is written';
+  var DELETING_SAYS = 'her account is being deleted: nothing of hers is written';
+  function owedRun(fn) {
+    var began = closes, hh = hhRef, who = auth.currentUser && auth.currentUser.uid;
+    var p = db.runTransaction(function (tx) {
+      if (began !== closes) throw new Error(CLOSED_SAYS);
+      if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS);
+      return Promise.resolve(fn(tx)).then(function (r) {
+        if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS); // and once more before it commits
+        if (began !== closes) throw new Error(CLOSED_SAYS);
+        return r;
+      });
+    }).then(function (r) {
+      if (hhRef !== hh || !auth.currentUser || auth.currentUser.uid !== who) throw new Error('written, for an account no longer open here');
+      return r;
+    });
+    owedInFlight.push(p);
+    var done = function () { var i = owedInFlight.indexOf(p); if (i >= 0) owedInFlight.splice(i, 1); };
+    p.then(done, done);
+    return p;
+  }
+  function owedSettled(ms) {
+    var all = owedInFlight.map(function (p) { return p.catch(function () {}); });
+    return Promise.race([Promise.all(all), new Promise(function (r) { setTimeout(r, ms || 8000); })]);
+  }
+
   function saveOutbox() {
     var u = auth.currentUser;
     if (!u || !hhRef || !hhHydrated) return;
@@ -4767,6 +5277,7 @@
     var u = auth.currentUser, p = state.pregnancy;
     if (!u || !hhRef) return true;
     if (p && p.ownerUid && p.ownerUid !== u.uid) return true; // kept on this phone ('local'), or her partner's
+    if (closing) return false; // the last pregnancy's deletes are on their way: a new one waits for them (pregClear)
     if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor
     return matLoaded && matOwner === u.uid;
   };
@@ -4797,10 +5308,19 @@
     if (!matLoaded || matOwner !== u.uid) { ensureMaternalListeners(u.uid); return false; }
     matShared[cat] = (uids || []).slice();
     var data = {}; MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) data[k] = p[k]; });
-    knownMat[cat] = stableStringify([data, matShared[cat]]);
+    var mref = hhRef.collection('mhealth').doc(u.uid).collection('cat').doc(cat);
     try {
-      await hhRef.collection('mhealth').doc(u.uid).collection('cat').doc(cat)
-        .set({ ownerUid: u.uid, category: cat, data: data, sharedWith: matShared[cat], updatedAt: window.LL.serverTimestamp() });
+      if (matBase[cat] && Object.keys(matBase[cat]).length) {
+        /* P1: her record is on the server: only who may see it changes. A whole-record write queued offline would
+           land later over a reading another phone saved meanwhile; her readings go by syncMaternal (merged). */
+        await mref.update({ sharedWith: matShared[cat], updatedAt: window.LL.serverTimestamp() });
+        knownMat[cat] = stableStringify([matBase[cat], matShared[cat]]); // her readings still owed here are pushed
+        if (!owedSame(data, matBase[cat])) scheduledPush();
+      } else {
+        knownMat[cat] = stableStringify([data, matShared[cat]]);
+        await mref.set({ ownerUid: u.uid, category: cat, data: data, sharedWith: matShared[cat], updatedAt: window.LL.serverTimestamp() });
+        matBase[cat] = owedClone(data); writeOwed(true);
+      }
       return true;
     } catch (e) { console.warn('matSetShared', e); return false; }
   };
@@ -4810,6 +5330,7 @@
     var owner = matOwner || (state.pregnancy && state.pregnancy.ownerUid) || u.uid;
     if (owner !== u.uid) return; // only the owner clears her own
     var base = hhRef.collection('mhealth').doc(u.uid).collection('cat');
+    owedDrop(u.uid, ['mat']); matBase = {}; matCacheBase = {}; // nothing of her health is owed once it is cleared (P1)
     try { await Promise.all(Object.keys(MAT_CATS).map(function (c) { return base.doc(c).delete(); })); } catch (e) {}
     knownMat = {}; matShared = {};
   };
@@ -4845,23 +5366,54 @@
     if (!owned && window.LL.role !== 'owner') return false; // unassigned: only the household owner may claim
     if (!owned) { p.ownerUid = u.uid; pregOwner = u.uid; }   // claim (household owner only)
     pregShared = (uids || []).slice();
-    var data = pregJourneyData(p);
-    knownPregJourney = stableStringify([data, pregShared]);
-    knownPrecon = stableStringify(data.precon || []);
+    var data = pregJourneyData(p), jref = hhRef.collection('pregnancy').doc(u.uid);
     try {
-      await hhRef.collection('pregnancy').doc(u.uid)
-        .set({ ownerUid: u.uid, data: data, sharedWith: pregShared, updatedAt: window.LL.serverTimestamp() });
+      if (pregBase) {
+        /* P1: her journey is on the server: only who may see it changes. A whole-journey write queued offline would
+           land later over what another phone (or his checklist) saved meanwhile; her edits go by syncPregJourney. */
+        await jref.update({ sharedWith: pregShared, updatedAt: window.LL.serverTimestamp() });
+        knownPregJourney = stableStringify([pregBase, pregShared]); // her edits still owed here are pushed
+        if (!owedSame(data, pregBase)) scheduledPush();
+      } else {
+        knownPregJourney = stableStringify([data, pregShared]);
+        knownPrecon = stableStringify(data.precon || []);
+        await jref.set({ ownerUid: u.uid, data: data, sharedWith: pregShared, updatedAt: window.LL.serverTimestamp() });
+        pregBase = owedClone(data); writeOwed(true);
+      }
       return true;
     } catch (e) { console.warn('pregSetShared', e); return false; }
   };
-  // Owner removes her journey doc (called when a pregnancy is closed). Also clears mhealth.
+  // Owner removes her journey doc and her health docs (called when a pregnancy is closed).
+  /* One act, whatever the signal does. Every delete is handed to Firestore at once: its queue outlives the page, so a
+     close with no signal still happens if she closes the app next (the journey's used to wait for the health's
+     answers, and was never sent). A save of this pregnancy already on its way is a transaction, which passes that
+     queue by: it is refused if it can still be (owedRun), and if it had already left it may land after the deletes,
+     so they are sent again once it has settled. Until all of that is done this phone shows nothing of her journey
+     the server says, and starts no other (LL.matReady); then her own records are read afresh. */
   window.LL.pregClear = async function () {
     var u = auth.currentUser; if (!hhRef || !u) return;
     var owner = pregOwner || (state.pregnancy && state.pregnancy.ownerUid) || u.uid;
     if (owner !== u.uid) return; // only the owner clears her own
-    try { await window.LL.matClear(); } catch (e) {}
-    try { await hhRef.collection('pregnancy').doc(u.uid).delete(); } catch (e) {}
-    pregShared = []; knownPregJourney = null; knownPrecon = null; pregOwner = null;
+    owedDrop(u.uid, ['journey', 'mat']); pregBase = pregCacheBase = undefined; // nothing of it is owed once it is closed (P1)
+    matBase = {}; matCacheBase = {}; knownMat = {}; matShared = {};
+    pregShared = []; knownPregJourney = null; knownPrecon = null; pregOwner = null; pregBack = false;
+    var hh = hhRef, me = closing = {}, flying = owedInFlight.slice();
+    closes++;
+    var here = function () { return hhRef === hh && !!auth.currentUser && auth.currentUser.uid === u.uid; };
+    var deletes = function () {
+      var cat = hh.collection('mhealth').doc(u.uid).collection('cat');
+      return Promise.all(Object.keys(MAT_CATS).map(function (c) { return cat.doc(c); }).concat([hh.collection('pregnancy').doc(u.uid)])
+        .map(function (ref) { return ref.delete().catch(function (e) { console.warn('close pregnancy', ref.path, e && e.code); }); }));
+    };
+    var gone = deletes();
+    if (flying.length) { await Promise.all(flying.map(function (p) { return p.catch(function () {}); })); if (here()) gone = Promise.all([gone, deletes()]); }
+    await gone;
+    if (closing !== me) return; // she left, or closed again since
+    closing = null;
+    if (!here()) return;
+    ensurePregListeners(u.uid);
+    matOwner = null; ensureMaternalListeners(u.uid);
+    if (booted) rerender();
   };
 
   /* ---------- account deletion (App Store 5.1.1(v)) ---------- */
@@ -5039,6 +5591,7 @@
       } catch (e) { console.warn('former families', e && e.code); }
       if (lostHere && formerIds.indexOf(lostHere.id) < 0) formerIds.push(lostHere.id);
       var openId = (hhRef && !lostHere) ? hhRef.id : null;
+      await owedSettled(); // P1: a write of hers already on its way lands before what follows reads what to remove
       for (var fi = 0; fi < formerIds.length; fi++) {
         if (!formerIds[fi] || formerIds[fi] === openId) continue;
         var formerRef = db.collection('households').doc(String(formerIds[fi]));
@@ -5221,7 +5774,7 @@
         var hers = [];
         for (var i = 0; i < localStorage.length; i++) {
           var k = localStorage.key(i) || '';
-          if (k.indexOf('cubby-outbox:' + u.uid + ':') === 0 || k === 'cubby-seen-' + u.uid || k === 'cubby-teach:' + u.uid || k === 'cubby-teach-since-' + u.uid) hers.push(k);
+          if (k.indexOf('cubby-outbox:' + u.uid + ':') === 0 || k.indexOf('cubby-owed:' + u.uid + ':') === 0 || k === owedLostKey(u.uid) || k === 'cubby-seen-' + u.uid || k === 'cubby-teach:' + u.uid || k === 'cubby-teach-since-' + u.uid) hers.push(k);
         }
         hers.forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
         ['cubby-member', 'cubby-acq', 'cubby-ref',

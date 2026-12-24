@@ -685,6 +685,16 @@ async function until(fn, ms) {
             return Promise.reject(Object.assign(new Error('staged: the journey write is refused'), { code: 'permission-denied' }));
           return set.apply(this, arguments);
         };
+        // Her journey is written by read-merge-write (P1, Dec 2026): a transaction's write is refused the same way.
+        const T = firebase.firestore.Transaction && firebase.firestore.Transaction.prototype;
+        if (T && !T.__staged) {
+          const tset = T.set; T.__staged = 1;
+          T.set = function (ref) {
+            if (ref && /\/pregnancy\//.test(ref.path) && sessionStorage.getItem('cubby-test-refuse-journey'))
+              throw Object.assign(new Error('staged: the journey write is refused'), { code: 'permission-denied' });
+            return tset.apply(this, arguments);
+          };
+        }
       } catch (e) {}
     }, 2);
   });

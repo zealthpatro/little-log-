@@ -59,7 +59,7 @@
  *   6.0 is the companion to 6.2 and 6.3, which can only report an absence: the same check finds the last
  *   pregnancy's whole health on her phone and on the server.
  *
- * MUTANTS, every run: M1 the sync guard taken out (1.1 red), M2 the sharing guard taken out (1.2 red), M3 the
+ * MUTANTS, every run: M1 the sync guard and the merged write taken out (1.1 red; either alone holds it), M2 the sharing guard taken out (1.2 red), M3 the
  * read counted as answered on the cached copy (3.1 red), M4 the inputs never waiting (1.3 and 4.1 red), M5 no
  * listening again (5.1 red), M6 any "not there" taking her journey away, even on the echo of her own first
  * write (0.1 red), M7 starting or closing a pregnancy never waiting for her record (6.1 and 7.1 red; index.html).
@@ -349,6 +349,23 @@ const FAULTS = `(() => {
       }
       return qSnap.apply(this, args);
     };
+    /* A slow server is slow to every question. A tab with no answer yet also asks it directly (askTheServer, a
+       transaction's read), so while an answer above is held, that read of the same docs gets none either. */
+    const run = F.Firestore.prototype.runTransaction;
+    F.Firestore.prototype.runTransaction = function (fn) {
+      const args = Array.prototype.slice.call(arguments);
+      args[0] = (tx) => {
+        const held = Object.create(tx);
+        held.get = (ref) => {
+          const p = String((ref && ref.path) || '');
+          const no = (window.__holdMat && /\\/mhealth\\/[^/]+\\/cat\\//.test(p)) || ((window.__holdJourney || window.__muteAnswer) && isJourney(ref));
+          if (no) { window.__asksHeld = (window.__asksHeld || 0) + 1; return Promise.reject(Object.assign(new Error('staged: no answer yet'), { code: 'unavailable' })); }
+          return tx.get(ref);
+        };
+        return fn(held);
+      };
+      return run.apply(this, args);
+    };
     window.__faultsReady = true;
   }, 5);
 })();`;
@@ -449,6 +466,9 @@ const FAULTS = `(() => {
       window.__goneOnEcho = true;
       state.pregnancy = { id: 'jS', ownerUid: window.LL.auth.currentUser.uid, stage: 'planning', dueDate: null, createdAt: Date.now() };
       persist();
+      /* Her edits are written read-merge-write since P1 (Dec 2026), which leaves no echo; choosing who sees a journey
+         the server has never held is still a plain write, so that is the one with an echo here. */
+      window.LL.pregSetShared([]);
     });
     const where = await P.evaluate(() => 'households/' + window.LL.householdId + '/pregnancy/' + window.LL.auth.currentUser.uid);
     ok('(her journey reached the server)', !!(await until(() => adminGet(where), 12000)));
@@ -997,12 +1017,18 @@ const FAULTS = `(() => {
     console.log('\nmutants (each must go red; a pass here is the bug)');
     const mutate = (a, b) => (REAL_STORE.indexOf(a) < 0 ? null : REAL_STORE.split(a).join(b));
     const M = {
-      noSyncGuard: mutate("    if (!matLoaded || matOwner !== uidNow) return; // her own read has not been answered by the server: see matLoaded\n", ''),
+      /* Since P1 (Dec 2026) her health is written read-merge-write, a second guard of the same promise: either alone
+         keeps 1.1 green, so this takes out both (the guard, and the merge the write makes with the server's copy). */
+      noSyncGuard: (function () {
+        const a = mutate("    if (!matLoaded || matOwner !== uidNow) return; // her own read has not been answered by the server: see matLoaded\n", '');
+        const m = "out = owedMergeFor(uidNow, part || { base: b0, local: data, ats: {} }, sv, tsMs(sd.updatedAt), 'health:' + cat, true);";
+        return a && a.indexOf(m) >= 0 ? a.split(m).join('out = data;') : null;
+      })(),
       noShareGuard: mutate("    if (!matLoaded || matOwner !== u.uid) { ensureMaternalListeners(u.uid); return false; }\n", ''),
       onCachedCopy: mutate("        var first = !matLoaded && !(snap.metadata && snap.metadata.fromCache);", "        var first = !matLoaded;"),
       noWait: mutate("    return matLoaded && matOwner === u.uid;\n  };", "    return true;\n  };"),
       noRetry: mutate("        if (matOwner !== uidNow || hhRef !== ref) return;\n        matOwner = null;", "        if (matOwner !== uidNow || hhRef !== ref) return;\n        return;"),
-      goneOnEcho: mutate("if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }", "if (pregOwner === uidNow) { pregOwner = null; clearPregJourneyState(); }"),
+      goneOnEcho: mutate("if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); owedDrop(uidNow, ['journey', 'mat']); }", "if (pregOwner === uidNow) { pregOwner = null; clearPregJourneyState(); owedDrop(uidNow, ['journey', 'mat']); }"),
       noNullWait: mutate("    if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor\n", ''),
       noBareListen: mutate("    if (!owner) owner = uidNow;                  // none here, or none owned yet: her own (see pregAnsweredFor)\n", ''),
       noBareFold: mutate("    if (matBare && !had && owner === matOwner) Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });\n", ''),

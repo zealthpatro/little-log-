@@ -364,7 +364,8 @@ const seed = (over) => Object.assign({
     const store = fs.readFileSync(path.join(ROOT, 'app/store-firebase.js'), 'utf8');
     const fn = store.slice(store.indexOf('async function syncSharedPrecon'), store.indexOf('async function syncPregJourney'));
     ok('syncSharedPrecon exists', fn.length > 200, fn.length);
-    ok('it writes the single field path data.precon', /update\(\{ 'data\.precon': p\.precon \|\| \[\]/.test(fn), fn);
+    // A read-merge-write since P1 (Dec 2026): still an update of that one field path, never the whole doc.
+    ok('it writes the single field path data.precon', /update\((?:ref, )?\{ 'data\.precon': (?:p\.precon \|\| \[\]|out),/.test(fn) && !/\.set\(/.test(fn), fn);
     // Paired with the length, because an empty slice makes "contains no .set(" true for free.
     ok('it never .set()s the whole journey from a non-owner', fn.length > 200 && !/\.set\(/.test(fn), fn);
     ok('a refusal drops the signature so the owner\'s list comes back', /knownPrecon = null;/.test(fn), fn);
@@ -424,6 +425,8 @@ const seed = (over) => Object.assign({
       applyPregJourney: fnSrc(storeSrc, 'function applyPregJourney(owner, d)'),
       syncSharedPrecon: fnSrc(storeSrc, 'async function syncSharedPrecon(uidNow)'),
       syncPregJourney: fnSrc(storeSrc, 'async function syncPregJourney(uidNow)'),
+      // The owed record and its merge (P1), from its first var to the outbox that follows it, verbatim.
+      owed: (() => { const a = storeSrc.indexOf('  var pregBase, pregCacheBase'), b = storeSrc.indexOf('  function saveOutbox()'); return a >= 0 && b > a ? storeSrc.slice(a, b) : null; })(),
       ensurePregFields: fnSrc(idxSrc, 'function ensurePregFields(p)'),
       /* applyPregJourney runs every snapshot through ing().blob(), store-firebase's handle on
          window.cubbyIngest. Both come in verbatim too, so this run grades the ingest the real
@@ -458,6 +461,7 @@ const seed = (over) => Object.assign({
             if (o['data.precon']) cloud.doc.data.precon = clone(o['data.precon']);
             cloud.writes.push(from + ':update');
           },
+          read: () => clone(cloud.doc),
           set: async (from, o) => {
             if (from !== cloud.doc.ownerUid) { const e = new Error('denied'); e.code = 'permission-denied'; throw e; }
             cloud.doc = { ownerUid: o.ownerUid, sharedWith: clone(o.sharedWith), data: clone(o.data) };
@@ -471,11 +475,26 @@ const seed = (over) => Object.assign({
           var matBare = null, matOwner = null; // applyPregJourney folds a health answer kept aside (store-firebase.js)
           var toasts = [];
           function rerender() {}
-          var window = { toast: function (t) { toasts.push(t); }, LL: { serverTimestamp: function () { return 'TS'; } } };
-          var hhRef = { collection: function () { return { doc: function () { return {
-            update: function (o) { return net.update(uid, o); },
-            set: function (o) { return net.set(uid, o); }
-          }; } }; } };
+          var window = { toast: function (t) { toasts.push(t); }, addEventListener: function () {},
+            LL: { householdId: 'hh1', serverTimestamp: function () { return 'TS'; } } };
+          var hhRef = { collection: function () { return { doc: function () { return { path: 'pregnancy' }; } }; } };
+          /* Since P1 (Dec 2026) both writes are read-merge-write transactions: this one reads the fake cloud and
+             sends its writes through the same rules, after the merge has run. */
+          var db = { runTransaction: async function (fn) {
+            var ops = [], tx = {
+              get: async function () { var d = net.read(); return { exists: !!d, data: function () { return d; } }; },
+              update: function (r, o) { ops.push(['update', o]); return tx; },
+              set: function (r, o) { ops.push(['set', o]); return tx; }
+            };
+            var out = await fn(tx);
+            for (var i = 0; i < ops.length; i++) await net[ops[i][0]](uid, ops[i][1]);
+            return out;
+          } };
+          var ls = {}, localStorage = { getItem: function (k) { return k in ls ? ls[k] : null; },
+            setItem: function (k, v) { ls[k] = String(v); }, removeItem: function (k) { delete ls[k]; } };
+          var auth = { currentUser: null }, knownMat = {}, applyingRemote = false, deletingAccount = false;
+          function persist() {} function scheduledPush() {}
+          ${need.owed}
           ${need.ingest}
           ${need.pass}
           ${need.ing}
@@ -490,7 +509,11 @@ const seed = (over) => Object.assign({
           return {
             // A snapshot lands, then the app paints: exactly the order the real client runs in, and
             // the paint is where the latch is created.
-            snapshot: function (d) { applyPregJourney(d.ownerUid, d); ensurePregFields(state.pregnancy); },
+            snapshot: function (d) {
+              // What the store's listener keeps from a server snapshot: the last copy the server confirmed (P1).
+              var raw = ing().blob(d.data || {}); pregBase = owedClone(raw); preconBase = owedClone(raw.precon || []);
+              applyPregJourney(d.ownerUid, d); ensurePregFields(state.pregnancy);
+            },
             push: function () { return syncPregJourney(uid); },
             edit: function (f) { f(state.pregnancy); },
             row: function (n) { var i = ((state.pregnancy || {}).precon || [])[n] || {}; return i.text + (i.done ? ' [x] by ' + (i.by || '?') : ' [ ]'); },
