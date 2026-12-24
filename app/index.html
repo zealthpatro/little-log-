@@ -7535,13 +7535,24 @@ async function saveSolids(){
 // site, current and future, so a delete can never orphan a live pointer. Conservative: keeps the
 // photo on any doubt.
 function photoInUse(pid){ if(!pid) return true; try{ return JSON.stringify(state).indexOf(JSON.stringify(String(pid)))>=0; }catch(e){ return true; } }
-async function maybeDelPhoto(pid){
-  if(!pid)return;
-  if(!photoInUse(pid)) await PhotoStore.del(pid);
+/* A photo this phone may not delete (someone else added it) stays listed as deleted, for the adder's or owner's
+   phone to clear. Only a circle photo known to be another's, so a private one is never
+   written into the shared record. `how` is what its entry in Recently deleted says. */
+function keepForOwner(pid,how){
+  if(!(PhotoStore.someoneElses&&PhotoStore.someoneElses(pid)))return false;
+  (state.photos||(state.photos=[])).push(Object.assign({id:uid(),photoId:pid,deleted:true},how));
+  return true;
+}
+/* Swapped or taken off by someone who may not delete it: an ordinary entry in Recently deleted, under the baby
+   it hung on, with 30 days to bring it back. */
+async function maybeDelPhoto(pid,from){
+  if(!pid||photoInUse(pid))return;
+  if(keepForOwner(pid,Object.assign({babyId:state.activeBabyId,createdAt:now(),deletedBy:myUid(),deletedAt:now()},from))){ persist(); return; }
+  await PhotoStore.del(pid);
 }
 async function removeEventPhoto(id){
   const e=state.events.find(x=>x.id===id); if(!e)return;
-  const pid=e.photoId; delete e.photoId; persist(); await maybeDelPhoto(pid); openEdit(id);
+  const pid=e.photoId; delete e.photoId; persist(); await maybeDelPhoto(pid,{babyId:e.babyId,createdAt:e.time}); openEdit(id);
 }
 
 /* ---------- SLEEP ---------- */
@@ -8158,7 +8169,7 @@ function recoverEvent(id){
    Soft-deleted things wait here for 30 days, then the lazy purge on boot clears them for good
    (there is no server cron; the honest mechanism is the purge below, run on load). While a photo
    sits here its bytes are kept, so a restore brings the photo itself back, not just its place. */
-function babyDeletedPhotos(){ return (state.photos||[]).filter(p=>p.babyId===state.activeBabyId && p.deleted).sort((a,b)=>(b.deletedAt||0)-(a.deletedAt||0)); }
+function babyDeletedPhotos(){ return (state.photos||[]).filter(p=>p.babyId===state.activeBabyId && p.deleted && !p.unlisted).sort((a,b)=>(b.deletedAt||0)-(a.deletedAt||0)); }
 function myDeletedNotes(){ const me=myUid(); return (state.notes||[]).filter(n=>n && n.deleted && n.createdBy===me).sort((a,b)=>(b.deletedAt||0)-(a.deletedAt||0)); }
 function trashCount(){ return babyDeletedEvents().length + babyDeletedPhotos().length + myDeletedNotes().length; }
 function restorePhoto(id){
@@ -8201,13 +8212,15 @@ function purgeRecentlyDeleted(){
   const orphaned=[];
   // Legacy soft-deletes without a timestamp: start their 30 days now rather than guessing.
   (state.events||[]).concat(state.photos||[]).forEach(x=>{ if(x&&x.deleted&&!x.deletedAt){ x.deletedAt=now(); changed=true; } });
+  // A photo cleared from here takes its stored picture with it, so one this phone may not delete stays listed.
+  const mayDrop=pid=>!pid||!PhotoStore.mayDelete||PhotoStore.mayDelete(pid);
   const keptEvents=(state.events||[]).filter(e=>{
-    if(e.deleted && (e.deletedAt||0)<cutoff && canEditEvent(e)){ changed=true; if(e.photoId) orphaned.push(e.photoId); return false; }
+    if(e.deleted && (e.deletedAt||0)<cutoff && canEditEvent(e) && mayDrop(e.photoId)){ changed=true; if(e.photoId) orphaned.push(e.photoId); return false; }
     return true;
   });
   if(keptEvents.length!==(state.events||[]).length) state.events=keptEvents;
   const keptPhotos=(state.photos||[]).filter(p=>{
-    if(p.deleted && (p.deletedAt||0)<cutoff){ changed=true; orphaned.push(p.photoId); return false; }
+    if(p.deleted && (p.deletedAt||0)<cutoff && mayDrop(p.photoId)){ changed=true; orphaned.push(p.photoId); return false; }
     return true;
   });
   if(keptPhotos.length!==(state.photos||[]).length) state.photos=keptPhotos;
@@ -10918,8 +10931,9 @@ function executeScopedDelete(scope){
     state.milestones=[]; state.vaccines={}; state.meds=[]; state.illnesses=[];
   }
   if(scope.photos){
-    try{ (state.photos||[]).forEach(p=>{ if(window.PhotoStore&&PhotoStore.del) PhotoStore.del(p.photoId); }); }catch(e){}
-    state.photos=[];
+    // Others' are "unlisted": the family agreed to delete them now, so they show nowhere and go on the owner's next visit.
+    const had=state.photos||[]; state.photos=[];
+    had.forEach(p=>{ try{ if(window.PhotoStore&&PhotoStore.del&&!keepForOwner(p.photoId,{unlisted:true,deletedAt:1})) PhotoStore.del(p.photoId); }catch(e){} });
     state.babies.forEach(b=>{ delete b.avatarPhotoId; });
   }
   if(scope.pregnancy){
