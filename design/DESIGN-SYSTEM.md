@@ -77,11 +77,11 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 **Where the scale actually reaches.** The app has **12** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 8 injected at runtime from `app/*.js`. The scale governs one of them. In that
 one, `font-size` is written as a token **292** times and as a literal **0** times. Across the other
-eleven, **341** literals survive at **32** distinct values.
+eleven, **338** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
 |---|---|---|
-| font-size literals outside the main stylesheet | 341 | `tools/type_scale_check.js` |
+| font-size literals outside the main stylesheet | 338 | `tools/type_scale_check.js` |
 | half-pixel literals anywhere | 29 | `tools/type_scale_check.js` |
 | off-scale sizes reachable on the Home screen at rest | 0 | this gate |
 
@@ -384,8 +384,9 @@ Build with the canonical name. If it does not fit, extend it here first.
 | Quick-log tap tile | `.action` | |
 | Round 44px topbar button | `.icon-btn` | |
 | Tab bar item | `.nav-btn` | |
-| Segmented control | `.seg` | `.unit-toggle` |
+| Segmented control | `.seg`, drawn by `segRow` | `.unit-toggle`, `.hm-seg` (the Log tab's Week and Month), `.gx-seg` (the growth chart's Boy and Girl) |
 | Icon, title, subtitle row | `.set-item` | 15 others, listed in the component audit |
+| A card that asks one thing of her | `.coach` | `.vx-setup`, `.home-prompt` |
 | Stat tile | `.stat-tile` in `.stat-tiles`, `.tiles-3` for a three-across row | `.since-card` |
 | Full-screen overlay frame | `.ov-screen` | |
 | Its header bar, and the close disc in it | `.ov-bar`, `.ov-x` | |
@@ -409,10 +410,12 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **174**, `.btn-primary` **151**,
-`.chip` **75**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
-2026; the component's own template is one of the 41; one primary is the server card's button, 16 November 2026). The app's most-used button is the one with no visual chrome, and
-it outnumbers the primary 1.15 to 1. That is not automatically wrong, but only 23 of those ghosts are
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **174**, `.btn-primary` **150**,
+`.chip` **66**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
+2026; the component's own template is one of the 41; one primary is the ask card's button, which the server card
+and the install card share since 6 December 2026; `.chip` was 75 until the Health log sheets' rails moved onto
+`chipRow` on 6 December 2026, and this count takes `.chip-row` with it). The app's most-used button is the one with no visual chrome, and
+it outnumbers the primary 1.16 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
 
@@ -442,8 +445,8 @@ moves those selectors to the action name in the same commit, or the gate goes bl
 And a migration that changes nothing a parent sees is recorded in `design/COMPONENT-LOG.md` as shipped
 without a widget stage; anything new a parent would see is rendered and approved first.
 
-**Built so far (27 October 2026): the alert pill and the set-item row.** `alertPill(props)`,
-`setItem(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
+**Built so far (6 December 2026): the alert pill, the set-item row, the ask card, the chip row and the segmented control.** `alertPill(props)`,
+`setItem(props)`, `askCard(props)`, `chipRow(chips, {wrap})`, `segRow(options, {full, cls, id, label})` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
 `uiTxt` (escaping), `uiTok` (colour tokens), `uiAct` (an action and its arguments) and `uiIco` (the icon
 box). Every alert pill is drawn by `alertPill`; every row the Settings and Data sheets write themselves
 by `setItem` (the two rows the teaching and guide modules add to Settings are still theirs). Copy that
@@ -452,6 +455,33 @@ with their arguments as a JSON array in `data-args`. `tools/alert_pill_check.js`
 registry and the dispatcher, and ratchets the hand-written inline handlers in `app/index.html` that
 interpolate a value (onclick, oninput, onchange, onkeydown), so that count can only fall.
 `tools/set_item_check.js` holds the row, and ratchets the hand-written `.set-item` rows the same way.
+`askCard` draws every card in `app/index.html` that asks her one thing: the first-open coach marks, the
+install card and the team's card from config. `tools/ask_card_check.js` holds it, and ratchets the cards the
+teaching and guide modules still write themselves, and the other looks the ask job has (`.vx-setup`,
+`.home-prompt`), so none can grow while the founder decides whether they converge. It runs the real call
+sites too (every coach mark, the install card, the team's card against a config), and `ask-card-taps` taps
+them in a real page. The component gates find calls with `tools/js_scan.js`, which lexes the inline scripts
+the way an engine does: a text-only heuristic once hid 479 lines behind an `accept="image/*"`.
+`chipRow` draws the rails in the four Health log sheets (symptom, doctor type, visit reason and doctor,
+today I noticed); a doctor's id, which any member of the circle writes, now reaches `pickVisitDoctor` as a
+value instead of inside a handler string. `tools/chip_check.js` holds it, and ratchets the hand-written
+`.chip` and `.chip-row` left in `app/index.html` (32 and 26), which move a screen at a time, and requires
+every rail to wrap. `chip-taps` taps them with a finger in the real sheets at 320px, and after every tap
+holds one rule: each rail shows every choice in its list, lights exactly what the draft holds, and fits
+the screen. A doctor id that is not a string or a number never enters the draft.
+`segRow` draws every `.seg` strip in the app: the 17 that were hand-written (Log and Album's tabs, the
+stage sheet, the sex control, the feed reminder's mode, dose alerts, news, Gentle reminders, guardians, the
+guess game and its two reveals, gentle mode's two, conditions, glucose timing and nausea) and `setItem`'s
+own On and Off, 18 call sites. A guardian's uid, which a member of the circle writes, now reaches
+`setGuardian` as a value; the push categories and condition keys, constants in code, moved with it so
+every strip is drawn one way. Three other looks of the job stay as they are: `.unit-toggle`, the Log tab's
+`.hm-seg` and the growth chart's `.gx-seg`. `tools/seg_check.js` holds it, with an exact ratchet at zero
+on hand-written `.seg` and `.seg-full` (however the class is built), and a rule written in the gate that
+every option's label matches the value it sends (On sends true, Boy sends M). `seg-taps` taps every
+button of every strip with a finger at 320px, and after each tap the strip shows its options in order and
+marks exactly what the state says. Gentle reminders' On asks the phone for permission, so that one call is
+recorded rather than made. A form whose strip only sets a field (the sex control, nausea's Yes and No) is
+never redrawn under her, and the sex control refuses a value outside its three.
 
 ---
 

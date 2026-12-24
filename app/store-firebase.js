@@ -160,6 +160,13 @@
   var matOwner = null;    // uid we are currently listening to
   var matShared = {};     // category -> sharedWith[] (last seen, so a data write keeps consent)
   var knownMat = {};      // category -> sig of last-synced {data, sharedWith} (diffing)
+  /* What this phone last sent, or last took in, for each category and for her journey: { p: the pregnancy it went
+     into, sig }. The server's answer to a save of hers reads as a change (updatedAt gets its real time), and folding
+     it put the first of two quick saves back over the second, which had not gone out yet and then never did. An
+     answer that says exactly what is written here brings nothing new and leaves the page alone; anything else is
+     folded as ever (test/quick-saves.test.js). */
+  var matSeen = {}, pregSeen = null;
+  function plainCopy(x) { return JSON.parse(JSON.stringify(x || {})); }
   /* NEVER WRITE HER HEALTH BEFORE THE SERVER HAS ANSWERED HER OWN READ. Each category doc is written whole,
      from what this phone holds. A phone signing in holds nothing for it yet, or only the empty defaults
      ensurePregFields fills in, and a phone used before is handed its saved copy first, which can be older
@@ -1444,7 +1451,7 @@
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
-    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null;
+    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
     pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
@@ -2479,6 +2486,13 @@
   }
 
   /* ---------- maternal-private sync (mhealth subcollection) ---------- */
+  // A category just sent: remembered as the server will hand it back, read the way applyMatDoc reads it (see matSeen).
+  function matSent(cat, p, data, shared) {
+    var I = ing(), back = ('mat' in I ? I : PASS).mat(plainCopy(data)), own = {};
+    MAT_CATS[cat].forEach(function (k) { if (back[k] !== undefined) own[k] = back[k]; });
+    knownMat[cat] = stableStringify([data, shared]);
+    matSeen[cat] = { p: p, sig: stableStringify([own, shared]) };
+  }
   // Fold a category doc's data back into state.pregnancy (private fields live in memory only).
   function applyMatDoc(cat, d) {
     if (!d) return;
@@ -2498,7 +2512,10 @@
     var I = ing(), data = ('mat' in I ? I : PASS).mat(d.data || {});
     var own = {};
     MAT_CATS[cat].forEach(function (k) { if (data[k] !== undefined) own[k] = data[k]; });
-    knownMat[cat] = stableStringify([own, matShared[cat]]); // don't immediately re-write what we just received
+    var sig = stableStringify([own, matShared[cat]]), seen = matSeen[cat];
+    if (state.pregnancy && knownMat[cat] !== undefined && seen && seen.p === state.pregnancy && seen.sig === sig) return; // nothing new: see matSeen
+    knownMat[cat] = sig; // don't immediately re-write what we just received
+    matSeen[cat] = { p: state.pregnancy, sig: sig };
     // No pregnancy here: aside, never a pregnancy made of her health alone (see matBare).
     var into = state.pregnancy || (matBare = matBare || {});
     Object.keys(own).forEach(function (k) { into[k] = own[k]; });
@@ -2620,7 +2637,7 @@
       var shared = matShared[cat] || [];
       var sig = stableStringify([data, shared]);
       if (knownMat[cat] === sig) return;
-      knownMat[cat] = sig;
+      matSent(cat, p, data, shared);
       writes.push(base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() }));
     });
     if (writes.length) { try { await Promise.all(writes); } catch (e) { console.warn('mhealth push', e); } }
@@ -2648,6 +2665,10 @@
     if (!d) return;
     pregShared = d.sharedWith || [];
     var data = ing().blob(d.data || {}); // a partner writes data.precon here, so it is ingested like the blob
+    var sig = stableStringify([data, pregShared]), me = auth.currentUser && auth.currentUser.uid;
+    if (owner === me && state.pregnancy && knownPregJourney !== null && pregSeen && pregSeen.p === state.pregnancy && pregSeen.sig === sig) {
+      state.pregnancy.ownerUid = owner; matBare = null; return; // nothing new in her own journey: see matSeen
+    }
     var had = !!state.pregnancy;
     var p = state.pregnancy || {};
     if (p.id && data.id && p.id !== data.id) { p = {}; knownPrecon = null; } // a different pregnancy -> drop stale fields
@@ -2682,7 +2703,8 @@
 
     // Adopt the server signature ONLY when nothing local is waiting to go out. Doing it
     // unconditionally is what cancelled the write.
-    if (!unsaved) knownPregJourney = stableStringify([data, pregShared]);
+    if (!unsaved) knownPregJourney = sig;
+    pregSeen = { p: p, sig: sig };
   }
   // Clear the in-memory journey when the doc is gone / never readable (so a non-permitted
   // member never even learns a pregnancy exists, and an owner who ended it sees it cleared).
@@ -2916,6 +2938,7 @@
     var sig = stableStringify([data, shared]);
     if (knownPregJourney === sig) return;
     knownPregJourney = sig;
+    pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(data)), shared]) };
     try {
       await hhRef.collection('pregnancy').doc(uidNow)
         .set({ ownerUid: uidNow, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() });
@@ -4855,7 +4878,7 @@
     if (!matLoaded || matOwner !== u.uid) { ensureMaternalListeners(u.uid); return false; }
     matShared[cat] = (uids || []).slice();
     var data = {}; MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) data[k] = p[k]; });
-    knownMat[cat] = stableStringify([data, matShared[cat]]);
+    matSent(cat, p, data, matShared[cat]);
     try {
       await hhRef.collection('mhealth').doc(u.uid).collection('cat').doc(cat)
         .set({ ownerUid: u.uid, category: cat, data: data, sharedWith: matShared[cat], updatedAt: window.LL.serverTimestamp() });
@@ -4905,6 +4928,7 @@
     pregShared = (uids || []).slice();
     var data = pregJourneyData(p);
     knownPregJourney = stableStringify([data, pregShared]);
+    pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(data)), pregShared]) };
     knownPrecon = stableStringify(data.precon || []);
     try {
       await hhRef.collection('pregnancy').doc(u.uid)
