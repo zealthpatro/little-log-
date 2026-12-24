@@ -9,6 +9,10 @@
  * - native-android/<rel> lands at android/<rel>, written only when the bytes differ. Nothing is deleted.
  * - Five files are OWNED (below). They are replaced only when they are still Capacitor's scaffold (whole-file sha256) or already ours (the header). Anything else is a hand edit, and is refused.
  * - Capacitor's own files are never overwritten: a native-android/ copy of one is refused.
+ * - The bear: the launcher icons, the launch pictures and the two pictures the shell draws are made from the
+ *   brand master by tools/gen_brand_icons.py and tools/gen_splash.py on every run, so a logo change is picked
+ *   up here and no copy of the art is tracked. Capacitor's stock blue logo (native-android/app/stock-art.sha256)
+ *   must all be gone afterwards; app/build.gradle checks the same list again on every build.
  * - google-services.json is copied from ${CUBBY_ANDROID_KEYS:-~/.android-keys}, never from the repo.
  * - Every check runs before the first write, so a refusal leaves android/ as it was.
  * Plan: docs/superpowers/plans/2026-11-17-widgets-6-android.md, Task 2.
@@ -17,6 +21,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const HEADER = 'Copied into android/ by tools/cap_android_configure.js from native-android/. Edit it there.';
 /* What `npx cap add android` writes for each OWNED file, by sha256 of the WHOLE file, for @capacitor/android 8.4.2
@@ -46,6 +51,56 @@ function walk(dir, base) {
   });
 }
 const same = (a, b) => fs.existsSync(b) && Buffer.compare(fs.readFileSync(a), fs.readFileSync(b)) === 0;
+
+const RES = 'app/src/main/res/';
+/* The first Python that has the brand libraries: PYTHON when set, then python3, then the Mac's own. */
+function findPython() {
+  const all = process.env.PYTHON ? [process.env.PYTHON] : ['python3', '/usr/bin/python3'];
+  const py = all.find((p) => spawnSync(p, ['-c', 'import PIL, numpy'], { stdio: 'ignore' }).status === 0);
+  if (!py) throw new Error('the bear could not be drawn: no Pillow and numpy in ' + all.join(' or ') + '. Set PYTHON to a Python that has tools/requirements-brand.txt.');
+  return py;
+}
+/* The launch screen's picture: app/splash-face.webp on a clear square, 150 parts wide out of 288. Android fits the
+   square to 288dp and shows the 192dp circle in its middle, so the face is 150dp wide and whole. It has to be one
+   picture: Android 12 and newer ignore sizes given in dp inside a drawable, and cut the ears off. */
+const LAUNCH_PY = `import sys
+from PIL import Image
+face = Image.open(sys.argv[1]).convert('RGBA')
+side = round(face.width * 288 / 150)
+out = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+out.paste(face, ((side - face.width) // 2, (side - face.height) // 2))
+out.save(sys.argv[2], 'WEBP', lossless=True, exact=False)
+`;
+/* The bear for android/, as [{ rel, data }]. */
+function brandArt(src) {
+  const python = findPython();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-android-art-'));
+  try {
+    const launch = path.join(tmp, 'cubby_launch.webp');
+    for (const args of [['tools/gen_brand_icons.py', '--native-out', tmp, '--no-web'], ['tools/gen_splash.py', '--out', tmp], ['-c', LAUNCH_PY, 'app/splash-face.webp', launch]]) {
+      const r = spawnSync(python, args, { cwd: src, encoding: 'utf8', maxBuffer: 1 << 26 });
+      if (r.status !== 0) {
+        throw new Error('the bear could not be drawn: ' + (args[0] === '-c' ? 'the launch picture' : args[0]) + ' failed.\n' + String(r.stderr || r.error || '').trim().split('\n').slice(-3).join('\n'));
+      }
+    }
+    const out = walk(path.join(tmp, 'android')).map((rel) => ({ rel, data: fs.readFileSync(path.join(tmp, 'android', rel)) }));
+    const xml = (body) => Buffer.from('<?xml version="1.0" encoding="utf-8"?>\n<!-- Written by tools/cap_android_configure.js over a stock Capacitor drawing. -->\n' + body + '\n');
+    const NS = 'xmlns:android="http://schemas.android.com/apk/res/android"';
+    return out.concat([
+      { rel: RES + 'drawable-v24/ic_launcher_foreground.xml', data: xml('<bitmap ' + NS + ' android:src="@mipmap/ic_launcher_foreground" />') },
+      { rel: RES + 'drawable/ic_launcher_background.xml', data: xml('<shape ' + NS + '><solid android:color="@color/ic_launcher_background" /></shape>') },
+      { rel: RES + 'drawable-nodpi/cubby_launch.webp', data: fs.readFileSync(launch) },
+      { rel: RES + 'drawable-nodpi/cubby_logo.png', data: fs.readFileSync(path.join(src, 'cap-web/logo.png')) },
+    ]);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+/* Which files under android/ are still Capacitor's stock icon or splash. */
+function stockArtLeft(src, dst) {
+  const stock = new Set(fs.readFileSync(path.join(src, 'native-android/app/stock-art.sha256'), 'utf8').split('\n').filter((l) => /^[0-9a-f]{64}  /.test(l)).map((l) => l.slice(0, 64)));
+  if (!stock.size) throw new Error('native-android/app/stock-art.sha256 lists nothing, so it can find nothing');
+  const res = path.join(dst, RES);
+  return fs.existsSync(res) ? walk(res).filter((rel) => stock.has(sha256(fs.readFileSync(path.join(res, rel))))).map((rel) => RES + rel) : [];
+}
 
 function configure(opts) {
   const src = path.join(opts.src, 'native-android');
@@ -92,8 +147,18 @@ function configure(opts) {
     if (PROTECTED.includes(rel)) throw new Error('native-android/' + rel + " would replace Capacitor's own " + rel + ' (' + path.join(dst, rel) + '). Name it differently.');
   }
 
-  // 5. Write.
+  // 5. Draw the bear (nothing is written yet, so a machine that cannot draw it changes nothing).
+  const art = (opts.art || brandArt)(opts.src);
+
+  // 6. Write.
   const wrote = [];
+  for (const { rel, data } of art) {
+    const to = path.join(dst, rel);
+    if (fs.existsSync(to) && Buffer.compare(data, fs.readFileSync(to)) === 0) continue;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, data);
+    wrote.push(rel);
+  }
   for (const rel of files) {
     const from = path.join(src, rel), to = path.join(dst, rel);
     if (same(from, to)) continue;
@@ -103,10 +168,12 @@ function configure(opts) {
   }
   const gdst = path.join(dst, 'app/google-services.json');
   if (!same(gsrc, gdst)) { fs.copyFileSync(gsrc, gdst); wrote.push('app/google-services.json'); }
+  const stock = stockArtLeft(opts.src, dst);
+  if (stock.length) throw new Error("still Capacitor's stock icon or splash after drawing ours: " + stock.join(', '));
   return { wrote };
 }
 
-module.exports = { configure, OWNED, HEADER, SCAFFOLD_SHA256 };
+module.exports = { configure, stockArtLeft, findPython, OWNED, HEADER, SCAFFOLD_SHA256 };
 
 if (require.main === module) {
   const i = process.argv.indexOf('--root');

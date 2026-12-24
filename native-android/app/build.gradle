@@ -89,6 +89,24 @@ gradle.taskGraph.whenReady { graph ->
     }
 }
 
+// No build of any kind carries Capacitor's stock icon or splash: the 24 December 2026 test build opened on its
+// blue logo, and no check had said so. The list is every such file in the template (stock-art.sha256).
+tasks.register("refuseStockArt") {
+    def list = file("stock-art.sha256")
+    def art = fileTree("src") { include "*/res/**/*.png", "*/res/**/*.webp", "*/res/**/*.xml" }
+    inputs.file(list)
+    inputs.files(art)
+    doLast {
+        def stock = list.readLines().findAll { it ==~ /[0-9a-f]{64}  .+/ }.collect { it.substring(0, 64) } as Set
+        if (stock.isEmpty()) throw new GradleException("stock-art.sha256 lists nothing, so it can find nothing.")
+        def bad = art.files.findAll { stock.contains(java.security.MessageDigest.getInstance("SHA-256").digest(it.bytes).encodeHex().toString()) }
+        if (!bad.isEmpty()) {
+            throw new GradleException("Capacitor's stock icon or splash is still in this build: " + bad.collect { it.parentFile.name + "/" + it.name }.sort().join(", ") + ". Run node tools/cap_android_configure.js.")
+        }
+    }
+}
+preBuild.dependsOn("refuseStockArt")
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'

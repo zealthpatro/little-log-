@@ -69,6 +69,8 @@ const SCAFFOLD = {
 };
 const sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
 const FAKE_SHA = Object.fromEntries(OWNED.map((r) => [r, sha(SCAFFOLD[r])]));
+// A stand-in for the drawn bear, so these runs need no Python. Part C draws the real one.
+const FAKE_ART = () => [{ rel: 'app/src/main/res/mipmap-hdpi/ic_launcher.png', data: Buffer.from('the bear') }];
 function makeRoot(tag, mut) {
   const root = tmp(tag);
   const files = Object.assign({}, SCAFFOLD, mut && mut.files);
@@ -87,7 +89,7 @@ function refuses(name, mut, mustName, src) {
   const r = makeRoot('ref', mut);
   process.env.CUBBY_ANDROID_KEYS = r.keys;
   let msg = null;
-  try { configure({ src: src || REPO, root: r.root, scaffoldSha256: FAKE_SHA }); } catch (e) { msg = e.message; }
+  try { configure({ src: src || REPO, root: r.root, scaffoldSha256: FAKE_SHA, art: FAKE_ART }); } catch (e) { msg = e.message; }
   ok(name + ': refused, and the message names ' + mustName, msg !== null && msg.includes(mustName), msg);
   return r;
 }
@@ -99,14 +101,14 @@ if (configure) {
   const before = walk(path.join(r.root, 'android'));
   const stringsBefore = rd(path.join(r.root, 'android/app/src/main/res/values/strings.xml'));
   let first = null, err = null;
-  try { first = configure({ src: REPO, root: r.root, scaffoldSha256: FAKE_SHA }); } catch (e) { err = e; }
+  try { first = configure({ src: REPO, root: r.root, scaffoldSha256: FAKE_SHA, art: FAKE_ART }); } catch (e) { err = e; }
   ok('the first run succeeds', first !== null, err && err.message);
   if (first) {
     const srcFiles = walk(SRC);
     const unequal = srcFiles.filter((rel) => !fs.existsSync(path.join(r.root, 'android', rel)) || rd(path.join(SRC, rel)) !== rd(path.join(r.root, 'android', rel)));
     ok('every file under native-android/ lands byte-equal at android/<same path>', srcFiles.length > 0 && unequal.length === 0, unequal);
     ok("Capacitor's strings.xml is untouched (the manifest needs app_name and title_activity_main)", rd(path.join(r.root, 'android/app/src/main/res/values/strings.xml')) === stringsBefore);
-    const second = configure({ src: REPO, root: r.root, scaffoldSha256: FAKE_SHA });
+    const second = configure({ src: REPO, root: r.root, scaffoldSha256: FAKE_SHA, art: FAKE_ART });
     ok('a second run writes nothing', second.wrote.length === 0, second.wrote);
     const after = walk(path.join(r.root, 'android'));
     const missing = before.filter((f) => !after.includes(f));
@@ -135,7 +137,7 @@ if (configure) {
   // And a source tree that is clean must NOT be refused for it (the matcher finds only the plant).
   const clean = makeRoot('clean');
   process.env.CUBBY_ANDROID_KEYS = clean.keys;
-  let cleanErr = null; try { configure({ src: REPO, root: clean.root, scaffoldSha256: FAKE_SHA }); } catch (e) { cleanErr = e.message; }
+  let cleanErr = null; try { configure({ src: REPO, root: clean.root, scaffoldSha256: FAKE_SHA, art: FAKE_ART }); } catch (e) { cleanErr = e.message; }
   ok('the clean tracked tree is not refused', cleanErr === null, cleanErr);
 }
 
@@ -188,6 +190,11 @@ if (missingFiles.length === 0) {
   ok('MainActivity stays Java', /public class MainActivity extends BridgeActivity/.test(rd(path.join(SRC, 'app/src/main/java/com/littlecubby/app/MainActivity.java'))));
   const leak = walk(SRC).filter((f) => /^\/Users\//m.test(rd(path.join(SRC, f))) || /\/Users\/[a-z0-9]+\//i.test(rd(path.join(SRC, f))));
   ok('no tracked source names a home folder', leak.length === 0, leak);
+  // Android's builder refuses "--" inside an XML comment, and only a full build used to say so (24 Dec 2026).
+  const badComment = (t) => [...t.matchAll(/<!--([\s\S]*?)-->/g)].some((m) => /--|-$/.test(m[1])) || /<!--/.test(noComments(t));
+  const badXml = walk(SRC).filter((f) => /\.xml$/.test(f) && badComment(rd(path.join(SRC, f))));
+  ok('no XML comment holds "--", which stops the build', badXml.length === 0, badXml);
+  ok('and the same check finds one', badComment('<a><!-- the page\'s --bg --></a>') && !badComment('<a><!-- fine - really --></a>'));
 
   console.log('\nB2. backup posture (A-14: nothing leaves the phone by backup or transfer)');
   const real = backupProblems(SRC);
@@ -208,6 +215,94 @@ if (missingFiles.length === 0) {
   }
 }
 
+console.log('\nC. the bear, never Capacitor\'s blue logo (24 Dec 2026: a test build opened on it)');
+partC();
+
+console.log('\nD. the screen for a page that will not open, and the bars');
+partD();
+}
+
+function partC() {
+  const { stockArtLeft } = require('../tools/cap_android_configure.js');
+  const LIST = rd(path.join(SRC, 'app/stock-art.sha256')).split('\n').filter((l) => /^[0-9a-f]{64}  \S/.test(l));
+  const RES = 'app/src/main/res/';
+  const names = LIST.map((l) => l.slice(66));
+  ok('stock-art.sha256 lists every stock picture in the template: 11 splashes, 15 icons, 2 icon drawings', names.filter((n) => /splash\.png$/.test(n)).length === 11 && names.filter((n) => /^mipmap-/.test(n)).length === 15 && names.filter((n) => /^drawable.*ic_launcher/.test(n)).length === 2, names);
+
+  // A stock file planted in a scratch tree: the same matcher must find it, and configure() must refuse to finish.
+  const stock = Buffer.from('a stock drawing');
+  const planted = tmp('stock');
+  cp(SRC, path.join(planted, 'native-android'));
+  fs.appendFileSync(path.join(planted, 'native-android/app/stock-art.sha256'), sha(stock) + '  drawable/splash.png\n');
+  const r = makeRoot('stock', { files: { [RES + 'drawable/splash.png']: stock.toString() } });
+  ok('a stock splash in android/ is found, and named', String(stockArtLeft(planted, path.join(r.root, 'android'))) === RES + 'drawable/splash.png');
+  process.env.CUBBY_ANDROID_KEYS = r.keys;
+  let msg = null;
+  try { require('../tools/cap_android_configure.js').configure({ src: planted, root: r.root, scaffoldSha256: FAKE_SHA, art: FAKE_ART }); } catch (e) { msg = e.message; }
+  ok('configure() fails when art it drew leaves a stock file behind, and names it', !!msg && msg.includes(RES + 'drawable/splash.png'), msg);
+  fs.writeFileSync(path.join(r.root, 'android', RES + 'drawable/splash.png'), 'the bear');
+  ok('and is quiet once that file is the bear', stockArtLeft(planted, path.join(r.root, 'android')).length === 0);
+
+  const gradle = rd(path.join(SRC, 'app/build.gradle'));
+  const guarded = (g) => /^preBuild\.dependsOn\("refuseStockArt"\)/m.test(g) && /^    def list = file\("stock-art\.sha256"\)/m.test(g) && /^            throw new GradleException\("Capacitor's stock icon/m.test(g);
+  ok('every build runs refuseStockArt first (preBuild depends on it) against the same list, and it throws', guarded(gradle));
+  ok('the same check goes red when that line, or the refusal, is commented out', !guarded(gradle.replace('preBuild.dependsOn("refuse', '// preBuild.dependsOn("refuse')) && !guarded(gradle.replace('throw new GradleException("Capacitor\'s stock', '// throw new GradleException("Capacitor\'s stock')));
+
+  // The real drawing: every stock file has a drawn one in its place, and none of them is stock.
+  const real = makeRoot('real', { files: Object.fromEntries(names.map((n) => [RES + n, 'stock ' + n])) });
+  process.env.CUBBY_ANDROID_KEYS = real.keys;
+  let err = null;
+  try { require('../tools/cap_android_configure.js').configure({ src: REPO, root: real.root, scaffoldSha256: FAKE_SHA }); } catch (e) { err = e.message; }
+  ok('the real bear is drawn (a Python with tools/requirements-brand.txt)', err === null, err);
+  const had = process.env.PYTHON; let noPy = null; process.env.PYTHON = '/nowhere/python3';
+  try { require('../tools/cap_android_configure.js').findPython(); } catch (e) { noPy = e.message; }
+  if (had === undefined) delete process.env.PYTHON; else process.env.PYTHON = had;
+  ok('with no Python that can draw, it says which it tried and what to set', !!noPy && noPy.includes('/nowhere/python3') && noPy.includes('Set PYTHON'), noPy);
+  const kept = names.filter((n) => rd(path.join(real.root, 'android', RES + n)) === 'stock ' + n);
+  ok('it replaces every file on the stock list', kept.length === 0, kept);
+  const eq = (a, b) => fs.existsSync(a) && Buffer.compare(fs.readFileSync(a), fs.readFileSync(b)) === 0;
+  // One picture, not a layer-list: Android 12 and newer ignore dp sizes inside a drawable and cut the ears off.
+  const launch = path.join(real.root, 'android', RES + 'drawable-nodpi/cubby_launch.webp');
+  const look = "import sys\nfrom PIL import Image\no=Image.open(sys.argv[1]).convert('RGBA');f=Image.open(sys.argv[2]).convert('RGBA');a=o.getchannel('A');x=(o.width-f.width)//2;y=(o.height-f.height)//2\nc=o.crop((x,y,x+f.width,y+f.height));n=sum(a.histogram()[1:]);m=sum(f.getchannel('A').histogram()[1:])\nprint(o.width==o.height, round(f.width/o.width*288), n==m, c.getchannel('A').tobytes()==f.getchannel('A').tobytes(), (((f.width/2)**2+(f.height/2)**2)**.5/o.width*288)<=100)";
+  const seen = err === null ? require('child_process').spawnSync(require('../tools/cap_android_configure.js').findPython(), ['-c', look, launch, path.join(REPO, 'app/splash-face.webp')], { encoding: 'utf8' }) : { stdout: '' };
+  ok("the launch screen's picture is the app's own opening face, whole, 150dp wide in the middle of a clear 288dp square", seen.stdout.trim() === 'True 150 True True True', seen.stdout.trim() || seen.stderr);
+  ok('and the launch screen uses it', /windowSplashScreenAnimatedIcon">@drawable\/cubby_launch</.test(noComments(rd(path.join(SRC, 'app/src/main/res/values/cubby_shell.xml')))));
+  ok("the logo on the can't-open screen is the iPhone page's", eq(path.join(real.root, 'android', RES + 'drawable-nodpi/cubby_logo.png'), path.join(REPO, 'cap-web/logo.png')));
+}
+
+function partD() {
+  const { spawnSync } = require('child_process');
+  const J = 'app/src/main/java/com/littlecubby/app/';
+  const man = noComments(rd(path.join(SRC, 'app/src/main/AndroidManifest.xml')));
+  ok('the app opens on the bear (CubbyLaunch), not on the scaffold theme', /android:theme="@style\/CubbyLaunch"/.test(man) && !/NoActionBarLaunch/.test(man));
+  ok('it may watch for the signal coming back', /android\.permission\.ACCESS_NETWORK_STATE/.test(man));
+
+  // The words are the iPhone's, one place each. cap-web/error.html is on the iPhone build's branch until it lands.
+  const txt = Object.fromEntries([...rd(path.join(SRC, 'app/src/main/res/values/cubby_shell.xml')).matchAll(/<string name="(\w+)">([^<]*)</g)].map((m) => [m[1], m[2].replace(/\\'/g, "'")]));
+  const WORDS = { cubby_cant_open_title: "Cubby can't open just now", cubby_cant_open_body: 'Check your connection, then try again.', cubby_cant_open_retry: 'Try again', cubby_cant_open_opening: 'Opening Cubby', cubby_cant_open_offline: "Your phone looks offline. When it's back online, we'll try again for you." };
+  ok('the words are the ones agreed for iPhone', JSON.stringify(txt) === JSON.stringify(WORDS), txt);
+  const page = path.join(REPO, 'cap-web/error.html');
+  if (fs.existsSync(page)) ok("and they are in the iPhone's page today", Object.values(WORDS).every((w) => rd(page).includes(w)), Object.values(WORDS).filter((w) => !rd(page).includes(w)));
+
+  const shell = rd(path.join(SRC, J + 'CubbyShell.java'));
+  const css = rd(path.join(REPO, 'app/index.html'));
+  const colour = (n) => (new RegExp('name="' + n + '">(#[0-9A-F]{6})<').exec(rd(path.join(SRC, 'app/src/main/res/values/cubby_shell.xml'))) || [])[1];
+  const lay = noComments(rd(path.join(SRC, 'app/src/main/res/layout/cubby_cant_open.xml')));
+  const btn = (/<Button[\s\S]*?\/>/.exec(lay) || [''])[0];
+  ok('Try again is 360dp or the screen, whichever is less (match_parent ignores maxWidth)', /layout_width="wrap_content"/.test(btn) && /maxWidth="360dp"/.test(btn) && /minWidth="360dp"/.test(btn), btn);
+  ok("the bars use the app's own cream and night", css.includes('--bg-grad-1:' + colour('cubby_cream')) && css.includes("night?'" + colour('cubby_night') + "'"), [colour('cubby_cream'), colour('cubby_night')]);
+  ok('the page still has what the shell asks it for (cubbyBootSplash, #cubbySplash, data-theme)', /window\.cubbyBootSplash\s*=/.test(css) && css.includes('id="cubbySplash"') && css.includes("setAttribute('data-theme'") && /window\.cubbyBootSplash/.test(shell));
+
+  // The list of failures, run: this exact file, compiled.
+  const d = tmp('javac');
+  fs.writeFileSync(path.join(d, 'Main.java'), 'package com.littlecubby.app; public class Main { public static void main(String[] a) { for (int c = -16; c <= 0; c++) System.out.print(CubbyLoadFailure.showsScreen(c) ? "" + c + "," : ""); System.out.println(); for (int s : new int[]{200,404,429,499,500,502,522}) System.out.print(CubbyLoadFailure.showsScreenForStatus(s) ? s + "," : ""); System.out.println(); for (String u : new String[]{"https://little-cubby.com/__/auth/action?x=1", "https://little-cubby.com.evil.example/", "http://little-cubby.com/app/", null}) System.out.println(CubbyLoadFailure.retryUrl(u, "https://little-cubby.com/app/")); } }');
+  const c = spawnSync('javac', ['-d', d, path.join(d, 'Main.java'), path.join(SRC, J + 'CubbyLoadFailure.java')], { encoding: 'utf8' });
+  if (c.error || (c.status !== 0 && /Unable to locate a Java|No Java runtime/i.test(c.stderr))) { console.log('  --   no javac here: the failure list was read by the build, not run'); return; }
+  const out = spawnSync('java', ['-cp', d, 'com.littlecubby.app.Main'], { encoding: 'utf8' }).stdout.split('\n');
+  ok('lost signal, unreachable, dropped, timed out and a broken secure connection show it; a bad link, a missing file or an app link does not', out[0] === '-15,-11,-9,-8,-7,-6,-2,-1,', c.stderr || out[0]);
+  ok('a server error shows it; a missing page does not', out[1] === '500,502,522,', out[1]);
+  const APP = 'https://little-cubby.com/app/';
+  ok('"Try again" reopens our own failed link, and only ours', out[2] === 'https://little-cubby.com/__/auth/action?x=1' && out[3] === APP && out[4] === APP && out[5] === APP, out.slice(2));
 }
 try { main(); } finally {
   for (const d of TMPS) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* a leftover temp dir is not a verdict */ } }
