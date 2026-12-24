@@ -411,6 +411,18 @@ async function until(fn, ms) {
         if (/\/app\/vendor\/firebase\//.test(u.pathname) && SDK_FILES.includes(f)) return rq.respond({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(path.join(SDK_DIR, f)) });
         rq.continue(); });
     }
+    /* Per-tab capture (15 Dec 2026, a red R5 on CI: the second tab loaded twice and showed no note): every console
+       line, page error and main-frame load of both tabs, from here on, printed when R5 is red. */
+    const t0 = Date.now(), tabLog = { tab1: [], tab2: [] };
+    const capture = (page, key) => {
+      const at = () => ((Date.now() - t0) / 1000).toFixed(1) + 's';
+      const onC = (m) => tabLog[key].push(at() + ' ' + m.type() + ' ' + m.text().slice(0, 220));
+      const onE = (e) => tabLog[key].push(at() + ' pageerror ' + String(e.message).slice(0, 220));
+      const onN = (f) => { if (f === page.mainFrame()) tabLog[key].push(at() + ' LOAD ' + f.url().replace(/\?.*$/, '')); };
+      page.on('console', onC); page.on('pageerror', onE); page.on('framenavigated', onN);
+      return () => { page.off('console', onC); page.off('pageerror', onE); page.off('framenavigated', onN); };
+    };
+    const uncap = [capture(C.page, 'tab1'), capture(T2.page, 'tab2')];
     await T2.page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await T2.page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
     ok('R5: and in her second tab, signed in already', await booted(T2.page, caraUid, hid));
@@ -421,7 +433,12 @@ async function until(fn, ms) {
     const n1 = await until(() => noteUp(C.page), 15000), n2 = await until(() => noteUp(T2.page), 15000);
     await sleep(1500);
     console.log('    (R5: first tab note ' + (n1 ? 'up' : 'NOT up') + ', second tab note ' + (n2 ? 'up' : 'NOT up') + '; SDK assertions ' + (C.asserts.length - a0) + ' + ' + T2.asserts.length + ')');
-    ok('R5 the note comes up in both tabs', !!n1 && !!n2, { n1, n2, warns1: C.warns.slice(-4), warns2: T2.warns.slice(-4) });
+    const removedAt = ((Date.now() - t0) / 1000).toFixed(1);
+    if (!ok('R5 the note comes up in both tabs', !!n1 && !!n2, { n1, n2, warns1: C.warns.slice(-4), warns2: T2.warns.slice(-4) })) {
+      console.log('    (R5 per-tab capture, seconds since the second tab opened; checked at ' + removedAt + 's)');
+      ['tab1', 'tab2'].forEach((k) => tabLog[k].filter((l) => !/deprecated in the future/.test(l)).slice(-40).forEach((l) => console.log('      ' + k + ' ' + l)));
+    }
+    uncap.forEach((f) => f());
     ok('R5 with no INTERNAL ASSERTION in either', C.asserts.length === a0 && T2.asserts.length === 0, C.asserts.slice(a0).concat(T2.asserts).slice(0, 4));
     ok('R5 and nothing else thrown in either', C.errs.slice(e0).concat(T2.errs).filter((e) => !/INTERNAL ASSERTION/.test(e)).length === 0, C.errs.slice(e0).concat(T2.errs).slice(0, 4));
     try { await T2.page.close(); } catch (e) {}
