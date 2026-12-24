@@ -20,6 +20,11 @@
  *      next save does not write it back either
  *   K3 a journey she starts right after that is new: written, and kept
  *   L  once her pregnancy is closed, none of its health is left owed on this phone or comes back to the server
+ *   Q  she closes her pregnancy while its first save is on its way (the server never held it): the write lands after
+ *      her deletes, and nothing of it is left on the server, on her screen or on her second phone
+ *   Q2 the same, when that save had only read: it is not written at all
+ *   Q3 she closes it with no signal and the app closes: her journey and her health are gone at the next signal
+ *   N  the next account on the same page starts from her own journey, not from what the last one left there
  *   S  a memory-only cache, offline: her journey listened to afresh answers "none", then online: her other
  *      phone's newer edits stand (only the server can say it holds no journey)
  *   T  her other tab, still signed in, writes nothing of hers while she deletes her account in this one
@@ -28,6 +33,8 @@
  *
  *   node test/personal-docs-outbox-emulator.test.js              (starts both emulators itself)
  *   node test/personal-docs-outbox-emulator.test.js --self-test  (and each guard taken out turns its rows red)
+ *   ... --close   the rows of a close and of the next account (Q, Q2, Q3, N) and their mutants, a gate of their own;
+ *                 without it, all the others
  */
 'use strict';
 const fs = require('fs');
@@ -48,6 +55,7 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const PW = 'emulator-only-pw-owed';
 const DAY = 86400000;
 const SELF_TEST = process.argv.includes('--self-test');
+const CLOSE = process.argv.includes('--close'), CLOSE_ROWS = ['Q', 'Q2', 'Q3', 'N'];
 const BUSY = Number(process.env.OWED_BUSY || 6); // busy loops held while the page closes and opens again
 
 let pass = 0, fail = 0;
@@ -120,6 +128,26 @@ const MUTANTS = [
     red: ['T her other tab writes nothing of hers while the deletion runs', 'T nothing of her health is there once her account is deleted'],
     edits: [["      if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS);\n", "      if (deletingAccount || window.__cubbyDeleting) throw new Error(DELETING_SAYS);\n"],
       ["        if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS); // and once more before it commits\n", '']] },
+  { id: 'M18', what: 'a save of her pregnancy that began before she closed it goes on', sections: ['Q2'],
+    red: ['Q2 nothing more of a closed pregnancy leaves her phone'],
+    edits: [["      if (began !== closes) throw new Error(CLOSED_SAYS);\n      if (deletingHere", "      if (deletingHere"],
+      ["        if (began !== closes) throw new Error(CLOSED_SAYS);\n        return r;", "        return r;"]] },
+  { id: 'M19', what: 'her deletes are not sent again after a save that had already left', sections: ['Q'],
+    red: ['Q nothing of a closed pregnancy is left on the server'],
+    edits: [["if (here()) gone = Promise.all([gone, deletes()]);", '']] },
+  { id: 'M20', what: 'her journey\'s delete waits for her health\'s to be answered', sections: ['Q3'],
+    red: ['Q3 her journey is gone from the server'],
+    edits: [[".concat([hh.collection('pregnancy').doc(u.uid)])", ''],
+      ["    var gone = deletes();\n", "    var gone = deletes().then(function () { return hh.collection('pregnancy').doc(u.uid).delete(); });\n"]] },
+  { id: 'M21', what: 'her screen takes a closed journey back from a save that landed late', sections: ['Q'],
+    red: ['Q and it never comes back on her screen'],
+    edits: [["        if (closing) return; // a closed journey is never shown again; read afresh once the close is done (pregClear)\n", '']] },
+  { id: 'M22', what: 'a new pregnancy can be started while the close is still on its way', sections: ['Q3'],
+    red: ['Q3 no new pregnancy can be started until the close has reached the server'],
+    edits: [["    if (closing) return false; // the last pregnancy's deletes are on their way: a new one waits for them (pregClear)\n", '']] },
+  { id: 'M23', what: 'the last account\'s save, landing late, is taken as the next account\'s', sections: ['N'],
+    red: ['N the next account\'s first journey is saved'],
+    edits: [["      if (hhRef !== hh || !auth.currentUser || auth.currentUser.uid !== who) throw new Error('written, for an account no longer open here');\n", '']] },
   { id: 'M11', what: 'her account deletion leaves what she owed, and her merge log, on the phone', sections: ['X'],
     red: ['X nothing of hers is left owed on this phone, in any family, nor her merge log'],
     edits: [[" || k.indexOf('cubby-owed:' + u.uid + ':') === 0 || k === owedLostKey(u.uid)", '']] },
@@ -144,7 +172,7 @@ if (!process.env.OWED_INNER) {
     execFileSync(firebaseBin, [
       'emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT,
       '--config', path.join(scratch, 'firebase.json'),
-      `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test' : ''}`
+      `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test' : ''}${CLOSE ? ' --close' : ''}`
     ], { cwd: scratch, env, stdio: 'inherit' });
   } catch (e) { process.exitCode = e.status || 1; }
   try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
@@ -257,6 +285,13 @@ const NET = `(() => {
       page.on('request', (rq) => {
         const u = rq.url();
         if (page.__net.offline && (u.indexOf(':' + FS_PORT + '/') >= 0 || u.indexOf(':' + AUTH_PORT + '/') >= 0)) { rq.abort('internetdisconnected'); return; }
+        /* Her owed writes' own requests (a transaction reads with batchGet and writes with commit; her deletes go down
+           the write stream, never these): held on their way out when a row says so, and counted. */
+        const rpc = rq.method() === 'POST' && u.indexOf(':' + FS_PORT + '/') >= 0 ? (/documents:(batchGet|commit)/.exec(u) || [])[1] : null;
+        if (rpc) {
+          page.__net[rpc] = (page.__net[rpc] || 0) + 1;
+          if (page.__net.hold === rpc) { (page.__net.held = page.__net.held || []).push(rq); return; }
+        }
         if (served.store && /\/app\/store-firebase\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: served.store });
         else if (opts.memoryCache && /\/app\/firebase-init\.js(\?|$)/.test(u)) rq.respond({ status: 200, contentType: 'application/javascript', body: INIT_MEMORY });
         else rq.continue();
@@ -268,6 +303,14 @@ const NET = `(() => {
       return page;
     };
     const offline = async (P, on) => { P.__net.offline = on; await P.evaluate((v) => { window.__netDown = v; window.dispatchEvent(new Event(v ? 'offline' : 'online')); }, on); };
+    /* Her journey's request first, the others 2 s later: her second deletes wait for the last of them, so for 2 s the
+       server holds a closed journey, and whether her screen shows it does not depend on which answer came first. */
+    const letGo = async (P) => {
+      P.__net.hold = null; const h = P.__net.held || []; P.__net.held = [];
+      const go = (l) => l.forEach((rq) => rq.continue().catch(() => {})), j = h.filter((rq) => /\/pregnancy\//.test(rq.postData() || ''));
+      go(j); await sleep(2000); go(h.filter((rq) => j.indexOf(rq) < 0));
+      return j.length === 1 && h.length > 1;
+    };
     const booted = async (page) => {
       try {
         await page.waitForFunction(() => !!(window.LL && window.LL.householdId && typeof state !== 'undefined' && !document.getElementById('llAuthOv')), { timeout: 45000 });
@@ -566,6 +609,139 @@ const NET = `(() => {
       await liv.P.browserContext().close();
     }
 
+    /* She begins a journey, with her first midwife in it, and closes it while the first save of both is still on its
+       way: the server has never held either, so nothing there says "closed". `at`: which request is held, the save's
+       read (it is judged again before it is written) or the write itself (it lands after her deletes). */
+    const closeMidSave = async (who, tag, at) => {
+      const acct = await makeAccount(who), P = await openPhone();
+      await signIn(P, acct.email);
+      ok('(' + who + ' boots into a family of her own)', await booted(P));
+      ok('(her doors are open: the server has answered)', !!(await until(() => P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 30000)));
+      const hid = await P.evaluate(() => window.LL.householdId);
+      const jPath = 'households/' + hid + '/pregnancy/' + acct.uid, cat = 'households/' + hid + '/mhealth/' + acct.uid + '/cat/';
+      const left = async () => { const out = []; if (await adminGet(jPath)) out.push('journey'); for (const c of ['health', 'careteam', 'conditions', 'mood']) if (await adminGet(cat + c)) out.push(c); return out; };
+      P.__net.hold = at;
+      await P.evaluate((u, D) => {
+        try { closeSheet(); } catch (e) {}
+        state.pregnancy = { id: 'j-' + u.slice(0, 6), ownerUid: u, stage: 'expecting', dueDate: Date.now() + 120 * D, lmp: Date.now() - 160 * D, cycleLen: 28,
+          appts: [], moments: [], precon: [], careTeam: [{ id: 'ct-first', name: 'Asha', role: 'Midwife' }], createdAt: Date.now() };
+        persist();
+      }, acct.uid, DAY);
+      ok('(precondition: her first save is on its way, its ' + (at === 'commit' ? 'write' : 'read') + ' held)', !!(await until(async () => (P.__net.held || []).length >= 2, 20000)), (P.__net.held || []).length);
+      await sleep(1000);
+      ok('(precondition: the server holds none of it)', !(await left()).length, await left());
+      const before = P.__net.commit || 0;
+      // Closed the way the app closes one: pregClear, then the journey gone from memory. Anything shown after that is seen.
+      await P.evaluate(() => { window.__closed = window.LL.pregClear().then(() => true, () => true); state.pregnancy = null; persist(); window.__back = 0; setInterval(() => { if (state.pregnancy) window.__back++; }, 20); });
+      ok('(her deletes have reached the server)', await P.evaluate(() => Promise.race([firebase.firestore().waitForPendingWrites().then(() => true), new Promise((r) => setTimeout(() => r(false), 15000))])));
+      ok('(the held requests are let go, her journey\'s first)', await letGo(P));
+      await sleep(8000);
+      return { acct, P, hid, left, commits: (P.__net.commit || 0) - before };
+    };
+    if (want('Q')) {
+      console.log('\nQ  she closes her pregnancy while its first save is on its way: the write lands after her deletes');
+      const q = await closeMidSave('qia', 'Q', 'commit');
+      ok('Q nothing of a closed pregnancy is left on the server', !(await q.left()).length, await q.left());
+      ok('Q and it never comes back on her screen', await q.P.evaluate(() => !state.pregnancy && window.__back === 0), await q.P.evaluate(() => ({ now: !!state.pregnancy, seen: window.__back })));
+      const other = await openPhone();
+      await signIn(other, q.acct.email);
+      ok('(her second phone boots)', await booted(other));
+      await sleep(4000);
+      ok('Q nor on her second phone', await other.evaluate(() => !state.pregnancy));
+      await other.browserContext().close();
+      // The close is over: the next journey she starts is saved like any first one.
+      ok('Q her doors open again', !!(await until(() => q.P.evaluate(() => pregHealthReady()), 20000)));
+      const next = 'households/' + q.hid + '/pregnancy/' + q.acct.uid;
+      await startJourney(q.P, q.acct.uid);
+      ok('Q and the next journey she starts is saved', !!(await until(() => adminGet(next), 20000)));
+      await sleep(3000);
+      ok('Q and stays, there and on her phone', !!(await adminGet(next)) && await q.P.evaluate(() => !!state.pregnancy));
+      await q.P.browserContext().close();
+    }
+    if (want('Q2')) {
+      console.log('\nQ2 the same, when that save had only read: it is not written at all');
+      const q = await closeMidSave('quin', 'Q2', 'batchGet');
+      ok('Q2 nothing more of a closed pregnancy leaves her phone', q.commits === 0, { commits: q.commits });
+      ok('Q2 and nothing of it is on the server', !(await q.left()).length, await q.left());
+      await q.P.browserContext().close();
+    }
+    if (want('Q3')) {
+      /* No signal: her deletes wait in Firestore's own queue, which outlives the page. All of them must be in it. */
+      console.log('\nQ3 she closes her pregnancy with no signal, and the app closes');
+      const rae = await mother('rae');
+      ok('(her health has been read from the server)', !!(await until(() => rae.P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      ok('(and it is on the server)', !!(await until(() => adminGet(rae.matPath), 20000)));
+      await offline(rae.P, true);
+      await rae.P.evaluate(() => { window.LL.pregClear(); state.pregnancy = null; persist(); });
+      await sleep(2000);
+      ok('Q3 no new pregnancy can be started until the close has reached the server', await rae.P.evaluate(() => !pregHealthReady()));
+      const ctx = rae.P.browserContext();
+      await rae.P.close();
+      const P2 = await openPhone(ctx);
+      ok('(her phone opens again, online)', await booted(P2));
+      ok('Q3 her journey is gone from the server', !!(await until(async () => (await adminGet(rae.jPath)) === null, 15000)));
+      ok('Q3 and her health', !!(await until(async () => (await adminGet(rae.matPath)) === null, 15000)));
+      ok('Q3 and it is not on her screen', !!(await until(() => P2.evaluate(() => !state.pregnancy), 10000)), await pageJourney(P2));
+      await ctx.close();
+    }
+    if (want('N')) {
+      /* The next account on the same page. ona has no journey; nell used this phone before, and has changed hers on her
+         other phone since. Then: ona's own first save, still on its way when she logs out, lands after nell signs in. */
+      console.log('\nN  the next account on the same page starts from her own journey, not from what the last one left');
+      const nell = await mother('nell'), P = nell.P;
+      await P.evaluate(() => { const p = state.pregnancy; p.appts.push({ id: 'ap-n', week: 12, title: 'Dating scan', note: '' }); persist(); });
+      ok('(her appointment is on the server)', !!(await until(async () => ids(jdata(await adminGet(nell.jPath)).appts).join() === 'ap-n', 20000)));
+      const leave = () => P.evaluate(() => Promise.race([window.LL.signOut(), new Promise((r) => setTimeout(r, 15000))]));
+      const out = () => until(() => P.evaluate(() => !window.LL.auth.currentUser), 15000);
+      await leave(); ok('(nell logs out)', !!(await out()));
+      const ona = await makeAccount('ona');
+      await signIn(P, ona.email);
+      ok('(ona boots on the same page, with no journey)', (await booted(P)) && !!(await until(() => P.evaluate(() => pregHealthReady() && !state.pregnancy), 30000)));
+      await leave(); ok('(ona logs out)', !!(await out()));
+      const doc = await adminGet(nell.jPath), d = jdata(doc);
+      d.appts = d.appts.map((a) => Object.assign({}, a, { note: 'from her other phone' }));
+      ok('(nell\'s other phone\'s edit is on the server)', await adminSet(nell.jPath, Object.assign({}, doc, { data: d, updatedAt: Date.now() })));
+      await P.evaluate(() => {
+        const D = firebase.firestore.DocumentReference.prototype, sub = D.onSnapshot; window.__heldN = []; window.__holdN = true;
+        D.onSnapshot = function () {
+          const args = Array.prototype.slice.call(arguments), fi = args.findIndex((a) => typeof a === 'function');
+          if (fi < 0 || !/^households\/[^/]+\/pregnancy\/[^/]+$/.test(String(this.path || ''))) return sub.apply(this, args);
+          const cb = args[fi];
+          args[fi] = function (doc) { const self = this, a = arguments; if (window.__holdN && !(doc.metadata && doc.metadata.fromCache)) { window.__heldN.push(() => cb.apply(self, a)); return; } return cb.apply(this, a); };
+          return sub.apply(this, args);
+        };
+      });
+      await signIn(P, nell.email);
+      ok('(nell boots on the same page, her journey shown from this phone)', (await booted(P)) && !!(await until(() => P.evaluate(() => !!state.pregnancy), 20000)));
+      await P.evaluate(() => { state.settings.nudge = Date.now(); persist(); });
+      await sleep(6000);
+      const srv = (jdata(await adminGet(nell.jPath)).appts || [])[0] || {};
+      ok('N an unrelated save leaves her other phone\'s edit alone', srv.note === 'from her other phone', srv);
+      await P.evaluate(() => { window.__holdN = false; window.__heldN.splice(0).forEach((f) => f()); });
+      await leave(); ok('(nell logs out again)', !!(await out()));
+      // ona begins a journey; its write is held past the 3 s a log out waits, and lands once a third account is in.
+      await signIn(P, ona.email);
+      ok('(ona is back)', (await booted(P)) && !!(await until(() => P.evaluate(() => pregHealthReady() && !state.pregnancy), 30000)));
+      const oHid = await P.evaluate(() => window.LL.householdId);
+      P.__net.hold = 'commit';
+      await startJourney(P, ona.uid);
+      ok('(precondition: ona\'s first save is on its way)', !!(await until(async () => (P.__net.held || []).length > 0, 20000)));
+      await leave(); ok('(ona logs out)', !!(await out()));
+      const pia = await makeAccount('pia');
+      const mine = P.__net.held; P.__net.held = []; P.__net.hold = null;
+      await signIn(P, pia.email);
+      ok('(pia boots on the same page)', (await booted(P)) && !!(await until(() => P.evaluate(() => pregHealthReady() && !state.pregnancy), 30000)));
+      mine.forEach((rq) => rq.continue().catch(() => {}));
+      ok('(ona\'s save lands)', !!(await until(() => adminGet('households/' + oHid + '/pregnancy/' + ona.uid), 20000)));
+      await sleep(2000);
+      const pHid = await P.evaluate(() => window.LL.householdId);
+      await startJourney(P, pia.uid);
+      ok('N the next account\'s first journey is saved', !!(await until(() => adminGet('households/' + pHid + '/pregnancy/' + pia.uid), 20000)));
+      await sleep(3000);
+      ok('N and stays on her phone', await P.evaluate((u) => !!state.pregnancy && state.pregnancy.ownerUid === u, pia.uid));
+      await P.browserContext().close();
+    }
+
     if (want('S')) {
       /* Only the server can say it holds no journey of hers. A cache that answers "none" says nothing: a cache kept
          in memory only (persistence unavailable) drops her journey the moment its listener is replaced. Staged on the
@@ -752,14 +928,14 @@ const NET = `(() => {
     }
   };
 
-  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : ['J', 'K', 'K2', 'K3', 'T', 'H', 'D', 'P', 'C', 'A', 'L', 'S', 'X'];
+  const ALL = process.env.OWED_ONLY ? process.env.OWED_ONLY.split(',') : CLOSE ? CLOSE_ROWS : ['J', 'K', 'K2', 'K3', 'T', 'H', 'D', 'P', 'C', 'A', 'L', 'S', 'X'];
   try {
     /* OWED_STORE_FILE: grade another store-firebase.js (an older commit's) with the same rows, to see a row red there. */
     if (!process.env.OWED_MUT) await run(ALL, { tag: 'base', store: process.env.OWED_STORE_FILE ? fs.readFileSync(process.env.OWED_STORE_FILE, 'utf8') : undefined });
     if (SELF_TEST || process.env.OWED_MUT) {
       console.log('\nmutants: each guard taken out turns its rows red');
       const base = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
-      for (const m of MUTANTS.filter((x) => !process.env.OWED_MUT || process.env.OWED_MUT.split(',').includes(x.id))) {
+      for (const m of MUTANTS.filter((x) => (process.env.OWED_MUT ? process.env.OWED_MUT.split(',').includes(x.id) : CLOSE === CLOSE_ROWS.includes(x.sections[0])))) {
         let src = base, applied = true;
         for (const [a, b] of m.edits) { if (src.indexOf(a) < 0) { applied = false; break; } src = src.replace(a, b); }
         if (!applied) { ok('mutant ' + m.id + ' (' + m.what + ') applies to this checkout', false); continue; }

@@ -1446,7 +1446,7 @@
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
     matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null;
     pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
-    pregBase = pregCacheBase = preconBase = preconCacheBase = undefined; matBase = {}; matCacheBase = {}; // P1: the next account starts unjudged
+    pregBase = pregCacheBase = preconBase = preconCacheBase = undefined; pregNoneSeen = false; matBase = {}; matCacheBase = {}; closing = null; // P1: the next account starts unjudged
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
     pregPhotoOtherOwner = null; circlePhotoIds = {}; pregBytesMigrating = false;
@@ -2844,7 +2844,7 @@
   function ensurePregListeners(uidNow) {
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub = []; pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null;
-    pregBase = pregCacheBase = preconBase = preconCacheBase = undefined; // P1: judged afresh for this family
+    pregBase = pregCacheBase = preconBase = preconCacheBase = undefined; pregNoneSeen = false; // P1: judged afresh for this family
     if (!hhRef || !uidNow) return;
     var base = hhRef.collection('pregnancy');
     /* Her own journey doc, read by two listeners: the journey's, and one asking for metadata so the server's
@@ -2897,6 +2897,7 @@
       // The owner (or whoever holds her own doc) reads her own journey.
       own.push(base.doc(uidNow).onSnapshot(function (doc) {
         journeyHeld = serverCopy(doc);
+        if (closing) return; // a closed journey is never shown again; read afresh once the close is done (pregClear)
         applyingRemote = true;
         if (doc.exists) {
           if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregBack = true; // the server's copy, not the echo of her own write
@@ -5128,15 +5129,26 @@
      So none starts, or runs again, once a deletion has begun, here or in another tab, and the deletion waits for
      any already on their way (owedSettled) before it reads what to remove. Refused as a retry, never dropped: a
      deletion that stops partway leaves her edits owed. */
+  /* Closing her pregnancy is the same, for that pregnancy alone (pregClear). A write of it that began before the close
+     is refused at both checks, for good: `closes` has moved on. And a write whose answer comes once another account,
+     or another family, is open here is that one's no longer: its caller hears a failure and keeps nothing of it. */
+  var closes = 0, closing = null; // closes begun on this page; the one still on its way
   var owedInFlight = [];
+  var CLOSED_SAYS = 'her pregnancy was closed here: nothing more of it is written';
   var DELETING_SAYS = 'her account is being deleted: nothing of hers is written';
   function owedRun(fn) {
+    var began = closes, hh = hhRef, who = auth.currentUser && auth.currentUser.uid;
     var p = db.runTransaction(function (tx) {
+      if (began !== closes) throw new Error(CLOSED_SAYS);
       if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS);
       return Promise.resolve(fn(tx)).then(function (r) {
         if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS); // and once more before it commits
+        if (began !== closes) throw new Error(CLOSED_SAYS);
         return r;
       });
+    }).then(function (r) {
+      if (hhRef !== hh || !auth.currentUser || auth.currentUser.uid !== who) throw new Error('written, for an account no longer open here');
+      return r;
     });
     owedInFlight.push(p);
     var done = function () { var i = owedInFlight.indexOf(p); if (i >= 0) owedInFlight.splice(i, 1); };
@@ -5265,6 +5277,7 @@
     var u = auth.currentUser, p = state.pregnancy;
     if (!u || !hhRef) return true;
     if (p && p.ownerUid && p.ownerUid !== u.uid) return true; // kept on this phone ('local'), or her partner's
+    if (closing) return false; // the last pregnancy's deletes are on their way: a new one waits for them (pregClear)
     if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor
     return matLoaded && matOwner === u.uid;
   };
@@ -5370,15 +5383,37 @@
       return true;
     } catch (e) { console.warn('pregSetShared', e); return false; }
   };
-  // Owner removes her journey doc (called when a pregnancy is closed). Also clears mhealth.
+  // Owner removes her journey doc and her health docs (called when a pregnancy is closed).
+  /* One act, whatever the signal does. Every delete is handed to Firestore at once: its queue outlives the page, so a
+     close with no signal still happens if she closes the app next (the journey's used to wait for the health's
+     answers, and was never sent). A save of this pregnancy already on its way is a transaction, which passes that
+     queue by: it is refused if it can still be (owedRun), and if it had already left it may land after the deletes,
+     so they are sent again once it has settled. Until all of that is done this phone shows nothing of her journey
+     the server says, and starts no other (LL.matReady); then her own records are read afresh. */
   window.LL.pregClear = async function () {
     var u = auth.currentUser; if (!hhRef || !u) return;
     var owner = pregOwner || (state.pregnancy && state.pregnancy.ownerUid) || u.uid;
     if (owner !== u.uid) return; // only the owner clears her own
     owedDrop(u.uid, ['journey', 'mat']); pregBase = pregCacheBase = undefined; // nothing of it is owed once it is closed (P1)
-    try { await window.LL.matClear(); } catch (e) {}
-    try { await hhRef.collection('pregnancy').doc(u.uid).delete(); } catch (e) {}
-    pregShared = []; knownPregJourney = null; knownPrecon = null; pregOwner = null;
+    matBase = {}; matCacheBase = {}; knownMat = {}; matShared = {};
+    pregShared = []; knownPregJourney = null; knownPrecon = null; pregOwner = null; pregBack = false;
+    var hh = hhRef, me = closing = {}, flying = owedInFlight.slice();
+    closes++;
+    var here = function () { return hhRef === hh && !!auth.currentUser && auth.currentUser.uid === u.uid; };
+    var deletes = function () {
+      var cat = hh.collection('mhealth').doc(u.uid).collection('cat');
+      return Promise.all(Object.keys(MAT_CATS).map(function (c) { return cat.doc(c); }).concat([hh.collection('pregnancy').doc(u.uid)])
+        .map(function (ref) { return ref.delete().catch(function (e) { console.warn('close pregnancy', ref.path, e && e.code); }); }));
+    };
+    var gone = deletes();
+    if (flying.length) { await Promise.all(flying.map(function (p) { return p.catch(function () {}); })); if (here()) gone = Promise.all([gone, deletes()]); }
+    await gone;
+    if (closing !== me) return; // she left, or closed again since
+    closing = null;
+    if (!here()) return;
+    ensurePregListeners(u.uid);
+    matOwner = null; ensureMaternalListeners(u.uid);
+    if (booted) rerender();
   };
 
   /* ---------- account deletion (App Store 5.1.1(v)) ---------- */
