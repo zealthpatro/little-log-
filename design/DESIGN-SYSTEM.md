@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **292** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **296** times and as a literal **0** times. Across the other
 ten, **341** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**619** distinct class names carry a rule across the eleven stylesheets, **394** of them in the main
+**620** distinct class names carry a rule across the eleven stylesheets, **395** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -580,3 +580,4 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-11-29 | Week detail (sourced lines in the week sheets): `.pd-list` and `.pd-src`, 541 to 543 class names, 323 to 325 in the main sheet; `.pd-src` sets its size with the `--fs-small` token, 269 to 270 token uses. |
 | 2026-12-05 | Calm first run (claude/onboarding-calm): the last onboarding sheet's seven centred emoji ghost buttons became one primary, "Maybe later" and `setItem` rows, so `.btn-ghost` fell 190 to 172 and the ghost-to-primary ratio 1.28 to 1.15. `.ob-later`, `.ob-rows` and `.priv-note` (the lock line on the baby and feed sheets) add class names 582 to 586 (364 to 368 in the main sheet); the fold's chevron turns on a `--mo-quick` token, so transitions rose 51 to 52, all of it tokenised (17 to 18), literals unchanged at 33. `.set-item .chev` now shares the `.prof-card .chev` rule: setItem had always drawn the chevron span, but nothing sized its svg, so every `chev:true` row rendered it 0px wide. |
 | 2026-12-12 | The splash says who it is (claude/splash-tagline-progress): the name, the tagline and a three-step progress strip under the bear add `.sp-words`, `.sp-name`, `.sp-tag`, `.sp-prog` and its segment states, and the broken-boot fit adds `.sp-failed` and `.sp-tight`. Class names rose 611 to 619 (386 to 394 in the main sheet). Two new transitions, both on `--mo-*` tokens (56 to 58, tokenised 21 to 23, literals unchanged at 33). `--f`, the strip's part-fill, is declared on the segment and set at runtime, so `var()` properties rose 119 to 120. |
+| 2026-12-20 | The deletion card stays on top while the account is being deleted (claude/deletion-watchdog-r33): `#cb-del-working` joins the goodbye card's colours, and `.cb-del-cover` holds it full screen over everything. Class names rose 619 to 620 (394 to 395 in the main sheet). Its heading, line, small line and button use `--fs-head`, `--fs-lead`, `--fs-body` and `--fs-input`, so token uses rose 292 to 296; no new literals. |

@@ -306,6 +306,7 @@ const TREE = [
   { name: 'outbox-boot',    cmd: ['node', 'test/outbox-old-entry.test.js'] },  // a stored outbox never stops the boot; an old entry's edit is kept (red on gh/main 747bfdfe)
   { name: 'refused-save',   cmd: ['node', 'test/refused-save-toast.test.js'] }, // a refused save is said once, in DESIGN.md §A7 voice (red on gh/main 747bfdfe)
   { name: 'household-first', cmd: ['node', 'test/household-first.test.js'] }, // her family starts from this phone's copy; offers are looked up behind it (red on gh/main 747bfdfe); a server that names no family reloads too (red on 91eda505)
+  { name: 'beat-timers',    cmd: ['node', 'test/beat-timers.test.js', '--self-test'] }, // an Add's claim heartbeat and a deletion's cubby-deleting heartbeat never stop each other, and no top-level name in store-firebase.js is declared twice (red on 8b5e3ba3; 5 mutants)
   { name: 'join-pointer-batch', cmd: ['node', 'test/join-pointer-batch.test.js'] },   // T92: each join and its fallback carry her pointer in the one batch
   { name: 'dose-ticket',    cmd: ['node', 'test/dose-ticket.test.js'] },
   /* dose-ticket proves a ticket cannot be forged; this proves only a current owner or caregiver can
@@ -446,8 +447,18 @@ const TREE = [
      This is its tree tier (S0-S19, and S8b: what account deletion says, read off index.html for every stage): Chrome
      only, no java and no emulator jar. The sections that run the real sync layer on a Firestore emulator (S20-S23b,
      with their mutants) are usage-tracker-emu, in EMU_GATES below.
-     usage-ingest and usage-erasure (the server half) sit with tracking-plan, above. */
-  { name: 'usage-tracker',  cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test'], mut: mutOf('tools/usage_tracker_check.js', MUT_APP) },
+     usage-ingest and usage-erasure (the server half) sit with tracking-plan, above.
+     The tree tier's mutants are split in two (--part=k/n, every n-th from the k-th, as next-account-cache-mut..mut4
+     are): usage-tracker is the plain suite plus part 1/2, usage-tracker-mut2 part 2/2 alone. #116 took the S8c
+     mutants from 10 to 30, and each reruns all of S8c (three page loads, 14.3 s of fixed sleeps). The one gate ran
+     541.5 s on CI at 1cebf2f9 (10 S8c mutants; tools/gate-times.json still holds 399.1) and 1180 s of its 1200 s cap
+     on a loaded Mac with 30. Part 1 runs the plain suite and part 2 does not, so it runs once; with the mutation
+     pass off, usage-tracker is the suite alone (--self-test dropped, --part ignored) and usage-tracker-mut2 is
+     not run. usage-tracker-emu is not split: its mutants are few. */
+  { name: 'usage-tracker',  cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test', '--part=1/2'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP) },
+  /* limitS 1200 until CI has timed it, as member-recheck-mut: a gate tools/gate-times.json does not hold gets
+     LIMIT_UNKNOWN_S (600 s, see LIMIT_CAP_S below), and half of 68 mutants is more than that. Drop it once tools/gate-times.json holds CI's time for it. */
+  { name: 'usage-tracker-mut2', cmd: ['node', 'tools/usage_tracker_check.js', 'url', '--self-test', '--part=2/2'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP), mutOnly: true, limitS: 1200 },
   /* brand-py: the logo change as one tool (tools/brand.py propose, compare, zoom, set; docs/BRAND.md). Its
      self-test measures made-up subjects, proves compare byte-deterministic and draws sizes exactly as
      gen_brand_icons.py does, runs propose dry with fetch cut off, holds set to its refusals, and runs
@@ -615,9 +626,17 @@ const EMU_GATES = [
   { name: 'circle-manage', self: ['node', 'test/circle-manage.test.js'] },    // remove/cancel tap through, a removal closes every live link
   { name: 'signin-claim-auth', self: ['node', 'test/signin-claim-auth-emu.test.js'] }, // claiming an unproven account keeps HER one account (real Auth emulator)
   { name: 'next-account-cache-emu', self: ['node', 'test/next-account-cache-emulator.test.js'] }, // what one person logged before signing in never reaches the next account on that phone (real client, real rules)
-  { name: 'next-account-cache-mut', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true }, // T101: each guard taken out of the served store turns its own rows red
+  // In four parts (--part=k/n, every fourth mutant): the one pass took 36 min, then three parts of 37 min each
+  // (#92's B rows) left no room in a 45-min CI shard for anything else.
+  { name: 'next-account-cache-mut', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test', '--part=1/4'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'next-account-cache-mut2', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test', '--part=2/4'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'next-account-cache-mut3', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test', '--part=3/4'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'next-account-cache-mut4', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test', '--part=4/4'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true }, // T101: each guard taken out of the served store turns its own rows red
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
+  { name: 'member-recheck-emu', self: ['node', 'test/member-recheck-emulator.test.js'] }, // a caregiver removed while Cubby stays open and visible reaches the note with no tab switch: the 5 minute tick, a refused save, a quiet listener, and no ask while hidden (real client, real rules)
+  /* limitS 1200 until CI has timed it (deletion watchdog r3.3, rule (d)): a gate with no recorded time is killed at 600 s, and its six mutants each start an emulator. Drop it once tools/gate-times.json holds CI's time for it (rule (b)). --part=1/1 is every mutant and never reruns the plain suite (member-recheck-emu is that suite). */
+  { name: 'member-recheck-mut', self: ['node', 'test/member-recheck-emulator.test.js', '--self-test', '--part=1/1'], mut: mutOf('test/member-recheck-emulator.test.js', MUT_APP), mutOnly: true, limitS: 1200 },
   { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
   { name: 'signout-offline-owner-emu', self: ['node', 'test/signout-offline-owner-emulator.test.js'] }, // an offline Log out keeps her journey tick and BP reading saved just before (T95; real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
@@ -761,7 +780,7 @@ EMU_GATES.push(
    Firestore emulator it starts itself from the jar firebase-tools caches. Kept after `rules`, which downloads
    that jar on a fresh machine (CI). It used to run in the tree tier, which made every push need java. */
 EMU_GATES.push(
-  { name: 'usage-tracker-emu', self: ['node', 'tools/usage_tracker_check.js', 'url', '--emulator', '--self-test'], mut: mutOf('tools/usage_tracker_check.js', MUT_APP) },
+  { name: 'usage-tracker-emu', self: ['node', 'tools/usage_tracker_check.js', 'url', '--emulator', '--self-test'], mut: mutOf('tools/usage_tracker_check.js', 'test/refused-save-toast.test.js', MUT_APP) },
 );
 /* The usage events' SQL on workerd's OWN D1 (Miniflare, local and offline: started with cf: false, and any
    socket beyond loopback is refused and fails the gate), not only on the node:sqlite shim every other usage

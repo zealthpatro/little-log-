@@ -1380,6 +1380,10 @@
   }
 
   window.LL.signOut = async function () {
+    if (typeof window.cubbyDeletionHold === 'function' && window.cubbyDeletionHold()) return false;
+    /* Her deletion running in ANOTHER tab of hers holds Log out here too: that tab's heartbeat (cubby-deleting:<uid>,
+       T106) is believed only while 0 to 15 s old, so a closed tab lets go of this hold within 15 s. */
+    if (deletingElsewhere(auth.currentUser)) { try { noteOverNote('Your account is being deleted in another tab. You can log out once it finishes.', '100001'); } catch (e) {} return false; }
     // First, before anything waits: a re-listen waits while she signs out (T94 rounds 3, 4). A wait, never a drop:
     // the sign-out's teardown drops it once she has really left; if she has not, it goes after.
     relistenHold = true;
@@ -1448,7 +1452,7 @@
     pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
-    pregPhotoOtherOwner = null; circlePhotoIds = {}; pregBytesMigrating = false;
+    pregPhotoOtherOwner = null; circlePhotoIds = {}; photosServerFor = ''; pregBytesMigrating = false;
     ownPregPhotoIds = {}; otherPregPhotoIds = {};
     PhotoStore.privIds = {}; PhotoStore.map = {}; // one account's photo bytes never survive into the next session
     if (memberEmailsUnsub) { try { memberEmailsUnsub(); } catch (e) {} memberEmailsUnsub = null; }
@@ -1474,6 +1478,7 @@
     // The next account starts unhydrated with no baseline, or this account's blob would be the
     // thing the next one's first push is diffed against.
     hhHydrated = false; pushWhenHydrated = false; blobBase = null;
+    adoptBusy = false; stopBeat();   // an Add still out for her settles as 'later' (sameAccount); the next account's pushes never wait on it
     state.notes = [];
     // Clear in-memory subject data so one account's journey + maternal-private health (applyMatDoc
     // folds mhealth fields into state.pregnancy) can never survive into the next account's session
@@ -1779,10 +1784,12 @@
       recordChanged();
     } catch (e) { console.warn('tidying the record', e && e.name); }
   }
-  function letGoOfRecord(held) {
+  function letGoOfRecord(held, server) {
     try {
       var raw = localStorage.getItem(LOCAL_RECORD), s = raw ? JSON.parse(raw) : null;
       if (!raw && localStorage.getItem(LOCAL_PHOTOS) === null) return;   // nothing on this phone to let go of
+      // The server's word on a family (server): any id of the record it holds may make the record its copy (#92).
+      if (server) { var p0 = null; try { p0 = JSON.parse(localStorage.getItem(LOCAL_PHOTOS) || 'null'); } catch (e) {} checkFamilyCopy(held, s, p0); }
       if (s && typeof s === 'object') {
         var evs = Array.isArray(s.events) ? s.events : [], bbs = Array.isArray(s.babies) ? s.babies : [];
         var isHeldEv = function (e) { return !!(e && held.events[String(e.id)]); };
@@ -1792,6 +1799,15 @@
         RECORD_PARTS.forEach(function (k) {
           if (!(k in s)) return;
           if (held.blob && held.blob[k] !== undefined && stableStringify(app[k]) === held.blob[k]) delete s[k];
+        });
+        // An item of a list part, or one baby's vaccine plan, goes when the family holds it word for word.
+        var items = held.items || {}, sameItem = function (v, it) { return v === stableStringify(it); };
+        ITEM_PARTS.forEach(function (k) {
+          if (!Array.isArray(s[k]) || !items[k]) return;
+          s[k] = s[k].filter(function (it) { return !(it && it.id != null && items[k][String(it.id)] !== undefined && sameItem(items[k][String(it.id)], it)); });
+        });
+        if (s.vaccines && typeof s.vaccines === 'object' && items.vaccines) Object.keys(s.vaccines).forEach(function (b) {
+          if (items.vaccines[b] !== undefined && sameItem(items.vaccines[b], s.vaccines[b])) delete s.vaccines[b];
         });
         if (Array.isArray(s.events)) s.events = evs.filter(function (e) { return !isHeldEv(e); });
         if (Array.isArray(s.babies)) s.babies = bbs.filter(function (b) { return !isHeldBaby(b); });
@@ -1836,7 +1852,7 @@
   function readPending(uid) { try { return JSON.parse(localStorage.getItem(pendingKey(uid)) || 'null'); } catch (e) { return null; } }
   function setPending(uid, p) { try { localStorage.setItem(pendingKey(uid), JSON.stringify(p)); } catch (e) {} }
   function clearPending(uid, hid) { var p = readPending(uid); if (p && p.hid === hid) { try { localStorage.removeItem(pendingKey(uid)); } catch (e) {} } }
-  function heldOf(o) { return { events: o.events || {}, babies: o.babies || {}, photos: o.photos || {}, blob: o.blob || {} }; }
+  function heldOf(o) { return { events: o.events || {}, babies: o.babies || {}, photos: o.photos || {}, blob: o.blob || {}, items: o.items || {} }; }
   function heldOne(k, id) { var o = {}; o[k] = {}; o[k][id] = true; return heldOf(o); }
   /* Resolves once her users doc carries no unsent write: the pointer the marker is about has been answered,
      acknowledged or refused (a refused write leaves the queue and the copy reverts), or was never queued here. */
@@ -1896,6 +1912,18 @@
       return Promise.all(jobs);
     });
   }
+  /* Writes one document only if the server lacks it, and lets its part of the record go once that is so: 'landed'.
+     A refusal is final (true): it stays in the record. Anything else (offline, a blip): false, tried again later.
+     seen.went turns true once its read was answered on any attempt: only then can its write have been sent. */
+  function createOnly(r, data, k, id, seen) {
+    return db.runTransaction(function (tx) {
+      return tx.get(r).then(function (d) { if (seen) seen.went = true; if (!d.exists) tx.set(r, data); });
+    }).then(function () { letGoOfRecord(heldOne(k, id)); return 'landed'; },
+      function (e) {
+        if (e && (e.code === 'permission-denied' || e.code === 'invalid-argument')) return true;   // final: it stays in the record
+        console.warn('finishing a new family', e && e.code); return false;   // try again next time
+      });
+  }
   // A new family whose writes were cut short (the app closed before every one was acknowledged).
   function settleBorn(user, p, hid) {
     var held = heldOf(p.held || {}), ref = db.collection('households').doc(hid), tries = (p.tries || 0) + 1;
@@ -1907,15 +1935,6 @@
         function (e) { console.warn('finishing a new family', e && e.code); });
       return;
     }
-    var createOnly = function (r, data, k, id) {
-      return db.runTransaction(function (tx) {
-        return tx.get(r).then(function (d) { if (!d.exists) tx.set(r, data); });
-      }).then(function () { letGoOfRecord(heldOne(k, id)); return true; },
-        function (e) {
-          if (e && (e.code === 'permission-denied' || e.code === 'invalid-argument')) return true;   // final: it stays in the record
-          console.warn('finishing a new family', e && e.code); return false;   // try again next time
-        });
-    };
     /* Only what this marker lists, by id: an older build's new family was given exactly that, and it is hers.
        This build's new families are given nothing of the record, so their markers list nothing. */
     Promise.resolve(recordPayload()).then(function (m) {
@@ -1936,7 +1955,7 @@
     if (!snap || !snap.metadata || snap.metadata.fromCache) return;
     var events = {};
     snap.forEach(function (doc) { if (!(doc.metadata && doc.metadata.hasPendingWrites)) events[String(doc.id)] = true; });
-    letGoOfRecord(heldOf({ events: events }));
+    letGoOfRecord(heldOf({ events: events }), true);
   }
   function letGoOfServerApp(snap) {
     if (!snap || !snap.metadata || snap.metadata.fromCache || snap.metadata.hasPendingWrites || !snap.exists) return;
@@ -1945,18 +1964,495 @@
     var app = (snap.data() || {}).app || {}, babies = {}, blob = {};
     (Array.isArray(app.babies) ? app.babies : []).forEach(function (b) { if (b && b.id) babies[b.id] = true; });
     RECORD_PARTS.forEach(function (k) { if (app[k] !== undefined) blob[k] = stableStringify(k === 'settings' ? sharedSettings(app[k]) : app[k]); });
-    letGoOfRecord(heldOf({ babies: babies, blob: blob }));
+    var items = {};
+    ITEM_PARTS.forEach(function (k) {
+      if (!Array.isArray(app[k])) return; items[k] = {};
+      app[k].forEach(function (it) { if (it && it.id != null) items[k][String(it.id)] = stableStringify(it); });
+    });
+    if (app.vaccines && typeof app.vaccines === 'object') { items.vaccines = {}; Object.keys(app.vaccines).forEach(function (b) { items.vaccines[b] = stableStringify(app.vaccines[b]); }); }
+    letGoOfRecord(heldOf({ babies: babies, blob: blob, items: items }), true);
     quietIfUnchanged('app', gen);
   }
   function letGoOfServerPhotos(snap) {
     if (!snap || !snap.metadata || snap.metadata.fromCache) return;
+    if (hhRef) photosServerFor = hhRef.id;   // the offer counts photos only once the server has said which the family has
     if (recordQuiet('photos')) return;
     var gen = recordGen;
     var photos = {};
     snap.forEach(function (doc) { if (!(doc.metadata && doc.metadata.hasPendingWrites)) photos[ingestId(doc.id)] = true; });
-    letGoOfRecord(heldOf({ photos: photos }));
+    letGoOfRecord(heldOf({ photos: photos }), true);
     if (!snap.metadata.hasPendingWrites) quietIfUnchanged('photos', gen);
   }
+  /* ---------- "Saved on this phone": the record, offered once to whoever signs in (T101, the founder's call) ----------
+     Quarantine stays the default: nothing of the record is given without a tap. Once her family is open and live, its
+     full history and its photos have been read from the server (so what the family holds has left the record), whatever
+     is left is offered to her as counts only, never a name, a date or a note. "Add to my Cubby" gives it to her family;
+     "Not mine" leaves it untouched and remembers, for her account only, what she was asked about
+     (cubby-record-declined:<uid>): she is asked again only about something new. Every account on the phone is asked
+     until one says yes. Settings are never offered: the family keeps its own.
+     An OLD COPY OF A FAMILY is never offered (#92 review, cause 1). Older builds wrote the whole family here on a
+     sign-out in the same tab; the prune lets go of what the server still holds, so what is left of such a copy is what
+     the family has since DELETED, and adding it would bring it back for every member. So a record any of whose ids
+     (an entry, a baby, a list item, a photo) a family holds, other than what an account on this phone is itself
+     sending (a marker), is a family's copy: cubby-record-family says so, and it stays quarantined, said nothing of.
+     A record that is only what was saved here before anyone signed in shares no id with any family. */
+  var DECLINED = 'cubby-record-declined:', ASKED = 'cubby-record-asked:', ADOPT = 'cubby-adopt:', FAMILY_COPY = 'cubby-record-family';
+  var ITEM_PARTS = ['milestones', 'meds', 'illnesses', 'photos'];
+  function readKeyed(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  function readDeclined(uid) { var d = readKeyed(DECLINED + uid); return d && typeof d === 'object' ? d : {}; }
+  function readAdopt(uid) { var a = readKeyed(ADOPT + uid); return a && a.hid && a.ids ? a : null; }
+  var familyCopyHere = false;   // this page found it, even if the phone is too full to keep the flag
+  function familyCopy() { if (familyCopyHere) return true; try { return localStorage.getItem(FAMILY_COPY) === '1'; } catch (e) { return false; } }
+  function markFamilyCopy() { familyCopyHere = true; try { localStorage.setItem(FAMILY_COPY, '1'); } catch (e) {} }
+  // The ids an account on this phone is itself sending: an older build's new-family marker, and an "Add" in progress.
+  function claimedOnPhone() {
+    var c = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i) || '', m;
+        if (k.indexOf('cubby-pending:') === 0 && (m = readKeyed(k)) && m.held) {
+          Object.keys(m.held.events || {}).forEach(function (x) { c['e:' + x] = true; });
+          Object.keys(m.held.photos || {}).forEach(function (x) { c['f:' + x] = true; });
+          Object.keys(m.held.babies || {}).forEach(function (x) { c['b:' + x] = true; });
+        } else if (k.indexOf(ADOPT) === 0 && (m = readKeyed(k)) && m.ids) Object.keys(m.ids).forEach(function (x) { c[x] = true; });
+      }
+    } catch (e) {}
+    return c;
+  }
+  /* Run by every let-go from the SERVER's word (letGoOfRecord's server argument) before it lets anything go: an id of
+     the record the family holds there, that no marker here is sending, makes the record a family's copy. */
+  function checkFamilyCopy(held, s, p) {
+    if (familyCopy()) return;
+    var hits = [], items = held.items || {};
+    if (s && typeof s === 'object') {
+      (Array.isArray(s.events) ? s.events : []).forEach(function (e) { if (e && e.id != null && held.events[String(e.id)]) hits.push('e:' + e.id); });
+      (Array.isArray(s.babies) ? s.babies : []).forEach(function (b) { if (b && b.id && held.babies[b.id]) hits.push('b:' + b.id); });
+      ITEM_PARTS.forEach(function (k) { if (items[k] && Array.isArray(s[k])) s[k].forEach(function (it) { if (it && it.id != null && items[k][String(it.id)] !== undefined) hits.push(k + ':' + it.id); }); });
+      if (items.vaccines && s.vaccines && typeof s.vaccines === 'object') Object.keys(s.vaccines).forEach(function (b) { if (items.vaccines[b] !== undefined) hits.push('vaccines:' + b); });
+    }
+    if (p && typeof p === 'object') Object.keys(p).forEach(function (pid) { if (held.photos[pid]) hits.push('f:' + pid); });
+    if (!hits.length) return;
+    var claimed = claimedOnPhone();
+    if (hits.some(function (id) { return !claimed[id]; })) markFamilyCopy();
+  }
+  /* WRITTEN BY A SIGNED-IN BUILD (#92 delta review, the founder's strict rule): a record is offered only if nothing in it
+     was. Ids alone cannot say (an old copy pruned to what its family deleted shares none; another family's copy shares
+     none with hers), so the record's own content does. Only the pre-Firebase build (b55127ed, before 320f617a, 6 Jun
+     2026) ever logged before sign-in, and it wrote none of the following; signed-in builds did (inventory from the
+     writers' git history, 16 Dec 2026):
+       - a uid: authorId, by, editedBy, deletedBy, assignee (and the like) holding anything but '' or 'local', at any
+         depth of an entry, a baby or a list item (history[].by, routines[].assignee). 'local' is what myUid() stamps
+         with nobody signed in.
+       - a baby's sex (04c8b610), country (62d7fffd) or routines (24c82004);
+       - an entry, item or photo tombstone or edit trail (deleted, deletedAt, editedAt, history) or an import (imported):
+         the pre-Firebase build deleted for real and had no import;
+       - a family's settings: householdName, proTaste, hcUnit;
+       - an entry, item or vaccine plan whose baby the record does not hold (what a prune leaves of a family's copy).
+     Ids an account here is itself sending (a marker) are left out: they are hers, on their way. When in doubt, it is a
+     family's copy, said nothing of, for every account. The id check (checkFamilyCopy) stays as a second net. */
+  var UID_KEYS = { authorId: 1, by: 1, editedBy: 1, deletedBy: 1, assignee: 1, uid: 1, ownerUid: 1, createdBy: 1, addedBy: 1, updatedBy: 1 };
+  var SIGNED_IN_KEYS = { deleted: 1, deletedAt: 1, editedAt: 1, history: 1, imported: 1, importedAt: 1 };
+  function uidIn(v, depth) {
+    if (!v || typeof v !== 'object' || depth > 4) return false;
+    return Object.keys(v).some(function (k) {
+      var x = v[k];
+      if (UID_KEYS[k] && typeof x === 'string' && x !== '' && x !== 'local') return true;
+      return x && typeof x === 'object' && uidIn(x, depth + 1);
+    });
+  }
+  function signedInWrote(s, skip, byteIds) {
+    var list = function (v) { return Array.isArray(v) ? v : []; }, babies = {}, shown = {};
+    // Photo bytes nothing in the record points at (a photoId, an avatarPhotoId) are what a prune left of a family's
+    // photos: bytes nothing points at. The pre-Firebase build (b55127ed) left some too (a photo picked and the sheet
+    // closed, a milestone's photo changed or the milestone removed), and its ids look like every later build's, so
+    // they cannot be told from a pruned family's copy: any doubt, a family's copy (kept on the phone, never offered).
+    (function walk(v, d) {
+      if (!v || typeof v !== 'object' || d > 5) return;
+      Object.keys(v).forEach(function (k) { var x = v[k]; if (/photoid$/i.test(k) && (typeof x === 'string' || typeof x === 'number')) shown[String(x)] = true; else walk(x, d + 1); });
+    })(s, 0);
+    if ((byteIds || []).some(function (p) { return !shown[p] && !skip['f:' + p]; })) return 'bytes';
+    list(s.babies).forEach(function (b) { if (b && b.id) babies[b.id] = true; });
+    Object.keys(skip).forEach(function (id) { if (id.indexOf('b:') === 0) babies[id.slice(2)] = true; });
+    var st = s.settings && typeof s.settings === 'object' ? s.settings : {};
+    if (st.householdName != null || st.proTaste != null || st.hcUnit != null) return 'settings';
+    var bad = '';
+    list(s.babies).some(function (b) {
+      if (!b || skip['b:' + b.id]) return false;
+      if ('sex' in b || 'country' in b || 'routines' in b) bad = 'baby';
+      else if (uidIn(b, 0)) bad = 'uid';
+      return !!bad;
+    });
+    if (bad) return bad;
+    var parts = [['events', 'e:']].concat(ITEM_PARTS.map(function (k) { return [k, k + ':']; }));
+    parts.some(function (p) {
+      return list(s[p[0]]).some(function (it) {
+        if (!it || typeof it !== 'object' || skip[p[1] + it.id]) return false;
+        if (uidIn(it, 0)) bad = 'uid';
+        else if (Object.keys(it).some(function (k) { return SIGNED_IN_KEYS[k]; })) bad = 'trail';
+        else if (it.babyId != null && !babies[it.babyId]) bad = 'orphan';
+        return !!bad;
+      });
+    });
+    if (bad) return bad;
+    if (s.vaccines && typeof s.vaccines === 'object' && Object.keys(s.vaccines).some(function (b) { return !babies[b] && !skip['vaccines:' + b]; })) return 'orphan';
+    return '';
+  }
+  /* The record as the offer reads it, parsed again only when it may have changed (recordGen): the offer is looked at
+     every 1.5 s while it waits its turn, and the record can hold megabytes of photos. Photo bytes: their ids only. */
+  var offerParsed = { gen: -1 };
+  function recordForOffer() {
+    if (offerParsed.gen !== recordGen) {
+      var s = readRecordPart(LOCAL_RECORD), bytes = readRecordPart(LOCAL_PHOTOS);
+      offerParsed = { gen: recordGen, s: s && typeof s === 'object' && !Array.isArray(s) ? s : {}, byteIds: bytes && typeof bytes === 'object' ? Object.keys(bytes) : [] };
+    }
+    return offerParsed;
+  }
+  function recordOnPhone() { try { return localStorage.getItem(LOCAL_RECORD) !== null || localStorage.getItem(LOCAL_PHOTOS) !== null; } catch (e) { return false; } }
+  /* What of the record could be offered to her now, or null. Anything her family (memory) holds marks the record a
+     family's copy instead. A vaccine plan goes with its baby: added with the baby profile, never on its own. */
+  function recordOffer(uid) {
+    if (!recordOnPhone() || familyCopy()) return null;
+    var r = recordForOffer(), s = r.s, skip = claimedOnPhone(), have = {}, copy = false;
+    if (signedInWrote(s, skip, r.byteIds)) { markFamilyCopy(); return null; }   // written by a signed-in build: a family's copy
+    (state.events || []).forEach(function (e) { if (e && e.id != null) have['e:' + e.id] = true; });
+    (state.babies || []).forEach(function (b) { if (b && b.id) have['b:' + b.id] = true; });
+    ITEM_PARTS.forEach(function (k) { (Array.isArray(state[k]) ? state[k] : []).forEach(function (it) { if (it && it.id != null) have[k + ':' + it.id] = true; }); });
+    Object.keys(circlePhotoIds).forEach(function (pid) { have['f:' + pid] = true; });
+    var o = { events: [], babies: [], items: {}, vaccines: {}, bytes: {}, ids: {} };
+    var take = function (id) { if (skip[id]) return false; if (have[id]) { copy = true; return false; } o.ids[id] = true; return true; };
+    (Array.isArray(s.events) ? s.events : []).forEach(function (e) { if (e && e.id != null && take('e:' + e.id)) o.events.push(e); });
+    (Array.isArray(s.babies) ? s.babies : []).forEach(function (b) { if (b && b.id && take('b:' + b.id)) o.babies.push(b); });
+    ITEM_PARTS.forEach(function (k) { o.items[k] = (Array.isArray(s[k]) ? s[k] : []).filter(function (it) { return it && it.id != null && take(k + ':' + it.id); }); });
+    if (s.vaccines && typeof s.vaccines === 'object') o.babies.forEach(function (b) { if (s.vaccines[b.id] !== undefined && take('vaccines:' + b.id)) o.vaccines[b.id] = s.vaccines[b.id]; });
+    r.byteIds.forEach(function (pid) { if (take('f:' + pid)) o.bytes[pid] = true; });
+    if (copy) { markFamilyCopy(); return null; }
+    var c = { entries: o.events.length + o.items.milestones.length + o.items.meds.length + o.items.illnesses.length,
+      babies: o.babies.length, photos: o.items.photos.length || Object.keys(o.bytes).length };
+    if (!c.entries && !c.babies && !c.photos) return null;
+    o.counts = c;
+    var declined = readDeclined(uid);
+    o.fresh = Object.keys(o.ids).some(function (id) { return !declined[id]; });
+    return o;
+  }
+  // Counts only, each part spelled out, zero parts left out: "We found 42 entries, 1 baby profile and 3 photos saved on ...".
+  function offerLine(c) {
+    var parts = [];
+    if (c.entries) parts.push(c.entries + (c.entries === 1 ? ' entry' : ' entries'));
+    if (c.babies) parts.push(c.babies + (c.babies === 1 ? ' baby profile' : ' baby profiles'));
+    if (c.photos) parts.push(c.photos + (c.photos === 1 ? ' photo' : ' photos'));
+    var list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+    return 'We found ' + list + ' saved on this phone before you signed in. Add ' + (oneThing(c) ? 'it' : 'them') + ' to your Cubby?';
+  }
+  function oneThing(c) { return c.entries + c.babies + c.photos === 1; }
+  var photosServerFor = '';   // the family whose photos the server has answered for (letGoOfServerPhotos); teardown clears it
+  // Asked only while it is still true: her, this family, live, its photos read from the server, nothing of hers still
+  // being finished, not in a loss.
+  function offerPremise(user, hid) {
+    return sameAccount(user) && !!hhRef && hhRef.id === hid && !deletingAccount && !!window.LL.live && navigator.onLine !== false
+      && photosServerFor === hid && !readPending(user.uid) && !readAdopt(user.uid)
+      && !(typeof window.myLossHolding === 'function' && window.myLossHolding());
+  }
+  /* Never over sign-in, a sheet, a modal, a toast, a field she is typing in, the loader, a picker, a baby's arrival
+     or a read opened from a link. It does show over the first-run steps of a new family: adding what is on the phone
+     can answer them (a baby added opens her home). Its own list: a reload (busyHere) is not held by these. */
+  function offerBusy() {
+    return busyHere() || !!document.getElementById('llAuthOv') || !!document.getElementById('loaderOv')
+      || !!document.getElementById('cb-birth-arrival') || !!document.getElementById('readCarousel') || !!document.querySelector('.picker-ov');
+  }
+  function askedToday(uid) { var at = 0; try { at = Number(localStorage.getItem(ASKED + uid)) || 0; } catch (e) {} return !!at && Date.now() - at < 864e5; }
+  var offerTimer = null;
+  function offerRecordLater(user, hid, tries) {
+    clearTimeout(offerTimer);
+    offerTimer = setTimeout(function () {
+      if (!sameAccount(user) || !hhRef || hhRef.id !== hid) return;
+      // Cheapest first: nothing on the phone, a family's copy, or asked today (CEO, 15 Dec: at most one ask a day).
+      if (!recordOnPhone() || familyCopy() || askedToday(user.uid)) return;
+      if (!offerPremise(user, hid) || offerBusy()) { if (tries < 200) offerRecordLater(user, hid, tries + 1); return; }
+      var o = recordOffer(user.uid);
+      if (o && o.fresh) askAboutRecord(user, hid, o);
+    }, tries ? 1500 : 800);
+  }
+  function askAboutRecord(user, hid, o) {
+    // The day's ask is kept before it is shown: a phone too full to keep it shows nothing (never a sheet on every start).
+    var at = String(Date.now());
+    try { localStorage.setItem(ASKED + user.uid, at); if (localStorage.getItem(ASKED + user.uid) !== at) return; } catch (e) { return; }
+    modal('Saved on this phone', '<p class="ll-auth-msg" style="margin:0 0 14px;color:var(--ink,#2C2521);font-size:15px;line-height:1.45">' + esc(offerLine(o.counts)) + '</p>'
+      + '<p class="ll-auth-msg" style="margin:0 0 16px">' + (oneThing(o.counts) ? 'Only add it if it is yours. If not, we leave it where it is.' : 'Only add them if they are yours. If not, we leave them where they are.') + '</p>'
+      + '<button id="llAdoptYes" class="ll-modal-btn" style="width:100%;display:block">Add to my Cubby</button>'
+      + '<button id="llAdoptNo" class="ll-modal-btn ll-ghost" style="margin-top:10px;display:block">Not mine</button>', { locked: true });
+    document.getElementById('llAdoptNo').onclick = function () {
+      // Remembered for her account only; if this cannot be written she is asked again, never given anything.
+      var d = readDeclined(user.uid);
+      Object.keys(o.ids).forEach(function (id) { d[id] = true; });
+      try { localStorage.setItem(DECLINED + user.uid, JSON.stringify(d)); } catch (e) {}
+      closeModal();
+    };
+    document.getElementById('llAdoptYes').onclick = function () {
+      closeModal();
+      var later = function () { try { window.toast && window.toast('We couldn’t add ' + (oneThing(o.counts) ? 'it' : 'them') + ' just now. We’ll ask you again tomorrow.'); } catch (e) {} };
+      var now = recordOffer(user.uid);   // read again: what is offered is what the record holds this moment
+      if (!now || !offerPremise(user, hid)) { later(); return; }
+      adoptRecord(user, hid, now).then(function (r) {
+        // Said only to her, in the family she added to, and only what happened (step 6).
+        if (!sameAccount(user) || !hhRef || hhRef.id !== hid || r === 'elsewhere') return;
+        if (r === 'no') { later(); return; }
+        var it = oneThing(o.counts) ? 'it' : 'these';
+        var say = { added: 'Added to your Cubby.', some: 'We added some of these. The rest are still safe on this phone.',
+          kept: 'We couldn’t add ' + it + '. Your Cubby is just as it was.', later: 'We’ll check on ' + it + ' next time you open Cubby.' }[r];
+        try { if (say) window.toast && window.toast(say); } catch (e) {}
+      });
+    };
+  }
+  /* "Add to my Cubby" (#92, second delta review: B. One server read decides, and its answer is final.)
+     1. Her own writes first. While an Add is out (adoptBusy) a scheduled push waits (pushSoon), and the Add waits for
+        any blob write already sent to be answered: the transaction then reads a household with her edits in it, and
+        no write of hers made before the Add can land on top of it.
+     2. The claim: cubby-adopt:<uid> names every id being added, so no other account is offered them meanwhile and the
+        prune does not read them as a family's copy. Its own key: a join or a new family (cubby-pending) never touches it.
+        A claim has ONE holder (claim.tab), the page that refreshes claim.beat every BEAT_MS while it works (T106's
+        heartbeat). Another tab, or a later boot, takes it over only once the beat is BEAT_STALE old (the holder has
+        gone), and then beats it itself until it is done. Every step of a settle reads the STORED claim and acts only
+        while this page still holds it under the same `at` and no record here is a family's copy: never on a copy in
+        memory, so a page that wakes after another settled, quarantined or took over its Add does nothing more.
+     3. Babies (with their vaccine plans), and the list items: ONE transaction reads the household and adds to each part
+        only the ids it lacks (read-merge-write, never blind-set).
+     4. Whatever the transaction says (yes, no, nothing, or the page closed), ONE read of the household from the SERVER
+        settles that part. Each id it holds has landed: memory takes it, then the record lets go of it. An id it lacks
+        proves nothing (it never landed, or it landed and her family has since deleted it), so the record becomes a
+        family's copy: kept on the phone, never offered or sent again. Nothing is lost, and nothing her family deleted
+        comes back. A read that cannot be made (offline, signed out) settles nothing: the claim stays.
+     5. Entries and photo bytes, only once ALL of the household part has landed. Each is marked sent in the claim BEFORE
+        it goes out, create-only, authored by her. One never sent is sent once; one sent is only ever read back: there,
+        it has landed; absent, the record is a family's copy. One whose read never got an answer was never sent (its write
+        cannot leave before that answer) and is sent once later. Nothing is sent twice.
+     6. What she is told is what happened: all of it added, some (the rest kept here), none (kept here), or not settled
+        yet (checked next time). A settle this page no longer holds says nothing, and nothing is said to another account. */
+  /* adoptBeatTimer, never beatTimer: this file is one function, so a second top-level `var beatTimer` (T106's deletion
+     heartbeat) would be the same variable, and an Add settling mid-deletion would stop that beat (test/beat-timers.test.js). */
+  var adoptBusy = false, adoptOwn = 0, adoptBeatTimer = null, BEAT_MS = 5000, BEAT_STALE = 15000;
+  var TAB = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);   // this page, as a claim's holder
+  function pushSoon() { if (adoptBusy) { pushTimer = setTimeout(pushSoon, 300); return; } pushNow(); }
+  function hhIdsOf(ids) { return Object.keys(ids || {}).filter(function (id) { return !/^[ef]:/.test(id); }); }
+  // Her blob writes already sent have been answered (true), or have not in 10 s (false).
+  function writesAnswered() {
+    return new Promise(function (resolve) {
+      var t0 = Date.now(), look = function () {
+        if (!blobOut) resolve(true); else if (Date.now() - t0 > 10000) resolve(false); else setTimeout(look, 100);
+      };
+      look();
+    });
+  }
+  function claimFresh(a) { var age = Date.now() - (a.beat || a.at || 0); return age >= 0 && age < BEAT_STALE; }
+  function writeClaim(uid, c) { try { localStorage.setItem(ADOPT + uid, JSON.stringify(c)); return true; } catch (e) { return false; } }
+  // The stored claim, only while this page holds it under this `at` and no record here is a family's copy.
+  function ownClaim(uid, at) { var c = readAdopt(uid); return c && c.at === at && c.tab === TAB && !familyCopy() ? c : null; }
+  function beatClaim(uid, at) {
+    stopBeat(); adoptOwn = at;
+    adoptBeatTimer = setInterval(function () {
+      var c = ownClaim(uid, at);
+      if (!c) { stopBeat(); return; }
+      c.beat = Date.now(); writeClaim(uid, c);
+    }, BEAT_MS);
+  }
+  function stopBeat() { clearInterval(adoptBeatTimer); adoptBeatTimer = null; adoptOwn = 0; }
+  /* A read the server itself answers. get({source:'server'}) on a doc this page already listens to (the household)
+     answers at once from the listener's last snapshot, without the network: behind an Add's commit, or with the
+     server out of reach. A transaction's read always asks the server (offline it fails, so nothing is settled). */
+  function serverRead(r) { return db.runTransaction(function (tx) { return tx.get(r); }); }
+  function adoptRecord(user, hid, o) {
+    var uid = user.uid, ref = hhRef, list = function (v) { return Array.isArray(v) ? v : []; };
+    adoptBusy = true;
+    return writesAnswered().then(function (ok) {
+      if (!ok || !offerPremise(user, hid) || ref !== hhRef) return 'no';
+      var now = Date.now(), a = { hid: hid, ids: o.ids, sent: {}, at: now, beat: now, tab: TAB };
+      if (!writeClaim(uid, a)) return 'no';
+      beatClaim(uid, now);
+      // A transaction that never answers (a stuck line) does not hold her edits for good: after 20 s they go out, and
+      // the server read below still settles the Add whenever its answer comes.
+      setTimeout(function () { if (ownClaim(uid, a.at)) adoptBusy = false; }, 20000);
+      return db.runTransaction(function (tx) {
+        return tx.get(ref).then(function (d) {
+          if (!d.exists) throw Object.assign(new Error('no family'), { code: 'not-found' });
+          var app = (d.data() || {}).app || {}, upd = {}, n = 0;
+          var addTo = function (k, add) {
+            if (!add.length) return;
+            var cur = list(app[k]), there = {};
+            cur.forEach(function (x) { if (x && x.id != null) there[String(x.id)] = true; });
+            var fresh = add.filter(function (x) { return !there[String(x.id)]; });
+            if (fresh.length) { upd['app.' + k] = cur.concat(fresh); n++; }
+          };
+          addTo('babies', o.babies);
+          ITEM_PARTS.forEach(function (k) { addTo(k, o.items[k]); });
+          if (Object.keys(o.vaccines).length) {
+            var v = Object.assign({}, app.vaccines && typeof app.vaccines === 'object' ? app.vaccines : {}), m = 0;
+            Object.keys(o.vaccines).forEach(function (b) { if (v[b] === undefined) { v[b] = o.vaccines[b]; m++; } });
+            if (m) { upd['app.vaccines'] = v; n++; }
+          }
+          if (n) { upd.updatedAt = window.LL.serverTimestamp(); tx.update(ref, upd); }
+        });
+      }).catch(function (e) { console.warn('adding from this phone', e && e.code); })   // its answer proves nothing either way
+        .then(function () { return settleOwned(user, a.at); });
+    }).then(function (r) { adoptBusy = false; stopBeat(); return r; },
+      function (e) { adoptBusy = false; stopBeat(); console.warn('adding from this phone', e && e.code); return 'later'; });
+  }
+  function dropFromAdopt(uid, at, gone) {
+    var a = ownClaim(uid, at); if (!a) return;
+    [].concat(gone).forEach(function (id) { delete a.ids[id]; });
+    try { if (Object.keys(a.ids).length) localStorage.setItem(ADOPT + uid, JSON.stringify(a)); else localStorage.removeItem(ADOPT + uid); } catch (e) {}
+  }
+  // What an Add could not prove stays on the phone as a family's copy: never offered, never sent again. Only the
+  // claim's holder decides it (true when it did).
+  function keepAsFamilyCopy(uid, at) {
+    if (!ownClaim(uid, at)) return false;
+    markFamilyCopy(); try { localStorage.removeItem(ADOPT + uid); } catch (e) {}
+    return true;
+  }
+  // A settle this page no longer holds: still out under another holder ('later'), or settled elsewhere (nothing to say).
+  function elsewhere(uid, at) { var c = readAdopt(uid); return c && c.at === at && !familyCopy() ? 'later' : 'elsewhere'; }
+  // The household ids of a claim ('b:x', '<part>:y', 'vaccines:b') that this server copy of the family's app holds.
+  function heldOnServer(app, ids) {
+    var list = function (v) { return Array.isArray(v) ? v : []; }, on = {};
+    list(app.babies).forEach(function (b) { if (b && b.id) on['b:' + b.id] = b; });
+    ITEM_PARTS.forEach(function (k) { list(app[k]).forEach(function (it) { if (it && it.id != null) on[k + ':' + it.id] = it; }); });
+    if (app.vaccines && typeof app.vaccines === 'object') Object.keys(app.vaccines).forEach(function (b) { on['vaccines:' + b] = app.vaccines[b]; });
+    return ids.filter(function (id) { return on[id] !== undefined; }).map(function (id) { return [id, on[id]]; });
+  }
+  // What landed, into memory (only what memory lacks), so a push from this phone carries it before the record lets go.
+  function landedIntoMemory(landed) {
+    landed.forEach(function (p) {
+      var i = p[0].indexOf(':'), k = p[0].slice(0, i), x = p[0].slice(i + 1), v = p[1];
+      if (k === 'b') { if (!(state.babies || []).some(function (b) { return b && b.id === x; })) (state.babies = state.babies || []).push(v); }
+      else if (k === 'vaccines') { if (!state.vaccines || state.vaccines[x] === undefined) (state.vaccines = state.vaccines || {})[x] = v; }
+      else if (!(Array.isArray(state[k]) ? state[k] : []).some(function (it) { return it && String(it.id) === x; })) (state[k] = Array.isArray(state[k]) ? state[k] : []).push(v);
+    });
+    rerender();
+  }
+  // The record's own copy of each landed id, so it lets go of it even if the family has edited it since.
+  function letGoOfLandedIds(ids) {
+    var s = readRecordPart(LOCAL_RECORD) || {}, babies = {}, items = { vaccines: {} }, list = function (v) { return Array.isArray(v) ? v : []; };
+    ITEM_PARTS.forEach(function (k) { items[k] = {}; });
+    ids.forEach(function (id) {
+      var i = id.indexOf(':'), k = id.slice(0, i), x = id.slice(i + 1);
+      if (k === 'b') babies[x] = true;
+      else if (k === 'vaccines') { if (s.vaccines && s.vaccines[x] !== undefined) items.vaccines[x] = stableStringify(s.vaccines[x]); }
+      else list(s[k]).forEach(function (it) { if (it && String(it.id) === x) items[k][x] = stableStringify(it); });
+    });
+    letGoOfRecord(heldOf({ babies: babies, items: items }));
+  }
+  /* A boot whose history was read from the server settles a claim left by a page that has gone: it takes the claim
+     over (step 2), settles it (settleOwned) and lets it go. The claim of a page still at work is left to that page. */
+  function settleAdopt(user, at) {
+    var uid = user.uid, c = readAdopt(uid);
+    if (!sameAccount(user) || !hhRef || !c || c.at !== at || familyCopy()) return Promise.resolve('later');
+    if (adoptOwn === at) return Promise.resolve('later');   // this page is settling it already
+    if (c.tab !== TAB && claimFresh(c)) {   // another page's Add is still at work: look again once its beat could have gone stale
+      setTimeout(function () { if (sameAccount(user)) settleAdopt(user, at); }, BEAT_STALE);
+      return Promise.resolve('later');
+    }
+    c.tab = TAB; c.beat = Date.now();
+    if (!writeClaim(uid, c)) return Promise.resolve('later');
+    beatClaim(uid, at);
+    // Two pages may take a stale claim in the same moment: the last write holds it, and the other lets it be.
+    return new Promise(function (r) { setTimeout(r, 250); }).then(function () {
+      return ownClaim(uid, at) ? settleOwned(user, at) : 'later';
+    }).then(function (r) { if (adoptOwn === at) stopBeat(); return r; },
+      function (e) { if (adoptOwn === at) stopBeat(); console.warn('finishing an add', e && e.code); return 'later'; });
+  }
+  /* Settles the claim this page holds (step 4), then its entries and photos (step 5). Resolves 'added', 'some' (part
+     of it landed; the rest stays on the phone, a family's copy), 'kept' (none of it landed: it all stays here),
+     'later' (not settled yet: the claim stays), or 'elsewhere' (this page no longer holds it). */
+  function settleOwned(user, at) {
+    var uid = user.uid, c = ownClaim(uid, at);
+    if (!c) return Promise.resolve(elsewhere(uid, at));
+    if (!sameAccount(user) || !hhRef) return Promise.resolve('later');
+    var hid = c.hid, hh = hhIdsOf(c.ids);
+    if (!hh.length) return sendAdopted(user, at, false);
+    return serverRead(db.collection('households').doc(hid)).then(function (d) {
+      if (!sameAccount(user)) return 'later';
+      if (!ownClaim(uid, at)) return elsewhere(uid, at);
+      var landed = heldOnServer((d.exists && (d.data() || {}).app) || {}, hh);
+      if (landed.length && hhRef && hhRef.id === hid) landedIntoMemory(landed);
+      letGoOfLandedIds(landed.map(function (p) { return p[0]; }));
+      if (landed.length < hh.length) { keepAsFamilyCopy(uid, at); return landed.length ? 'some' : 'kept'; }   // final: what it cannot prove stays here
+      dropFromAdopt(uid, at, hh);
+      return ownClaim(uid, at) ? sendAdopted(user, at, true) : 'added';
+    }, function (e) {
+      if (e && e.code === 'permission-denied' && sameAccount(user) && keepAsFamilyCopy(uid, at)) return 'kept';   // not her family
+      console.warn('finishing an add', e && e.code); return 'later';
+    });
+  }
+  /* The entries and photos of an "Add" (step 5), for the claim this page holds. One never sent is marked sent, then
+     sent once, create-only; one marked sent is only ever read back from the server. What a read finds has landed; what
+     it cannot find (or a refusal) makes the record a family's copy. A family she is no longer in is sent nothing.
+     `before`: the household part of this Add landed. Resolves as settleOwned does. */
+  function sendAdopted(user, at, before) {
+    var uid = user.uid, c = ownClaim(uid, at);
+    if (!c) return Promise.resolve(elsewhere(uid, at));
+    if (!sameAccount(user) || !hhRef) return Promise.resolve('later');
+    var hid = c.hid, sent = c.sent || {}, unproven = false, owed = false, landed = !!before;
+    var ref = db.collection('households').doc(hid);
+    var mine = Object.keys(c.ids).filter(function (id) { return /^[ef]:/.test(id); });
+    var partOf = function (id) { return id.charAt(0) === 'e' ? 'events' : 'photos'; };
+    var doubt = function () { if (sameAccount(user)) unproven = true; };
+    return Promise.resolve(recordPayload()).then(function (m) {
+      var evOf = {};
+      m.events.forEach(function (ev) { if (ev && ev.id != null) evOf[String(ev.id)] = ev; });
+      var inRecord = function (id) { var x = id.slice(2); return id.charAt(0) === 'e' ? !!evOf[x] : (x in m.photos); };
+      // What the claim names that the record no longer holds is nothing left to send or keep.
+      var gone = mine.filter(function (id) { return !inRecord(id); });
+      if (gone.length) dropFromAdopt(uid, at, gone);
+      var back = mine.filter(function (id) { return inRecord(id) && sent[id]; });
+      var go = mine.filter(function (id) { return inRecord(id) && !sent[id]; });
+      if (go.length && hhRef.id !== hid) { doubt(); go = []; }   // not her family now: never sent there
+      if (go.length) {
+        var b = ownClaim(uid, at);   // marked in the claim as it is stored now, never in a copy of it
+        if (!b) go = [];
+        else { b.sent = b.sent || {}; go.forEach(function (id) { b.sent[id] = true; }); if (!writeClaim(uid, b)) { doubt(); go = []; } }   // never sent unmarked
+      }
+      var jobs = [];
+      back.forEach(function (id) {
+        jobs.push(serverRead(ref.collection(partOf(id)).doc(id.slice(2))).then(function (d) {
+          if (!sameAccount(user) || !ownClaim(uid, at)) return;
+          // Only what landed leaves the claim: what is doubted stays in it until the claim is kept as a family's copy.
+          if (d.exists) { landed = true; letGoOfRecord(heldOne(partOf(id), id.slice(2))); dropFromAdopt(uid, at, id); } else doubt();
+        }, function (e) {
+          if (e && e.code === 'permission-denied' && sameAccount(user)) doubt();
+          else { owed = true; console.warn('finishing an add', e && e.code); }   // read again next time
+        }));
+      });
+      go.forEach(function (id) {
+        var x = id.slice(2), k = partOf(id);
+        var data = k === 'events' ? Object.assign({}, evOf[x], { authorId: uid }) : { data: m.photos[x], authorId: uid };   // hers: she chose to add it
+        var seen = { went: false };
+        jobs.push(createOnly(ref.collection(k).doc(x), data, k, x, seen).then(function (r) {
+          if (r === 'landed') landed = true;
+          if (r === 'landed' && k === 'events' && hhRef && hhRef.id === hid && sameAccount(user)) {
+            var eid = ingestId(x);
+            if (!(state.events || []).some(function (e) { return String(e.id) === String(eid); })) {
+              var ev = ing().event(data, eid);
+              (state.events = state.events || []).push(ev);
+              knownEvents[eid] = JSON.stringify(stripMeta(ev)); noteServerAuthor(eid, ev);
+              rerender();
+            }
+          }
+          if (r === true) doubt();   // refused: it stays here, and in the claim until that is kept as a family's copy
+          else if (r && sameAccount(user)) dropFromAdopt(uid, at, id);
+          else if (!r) {
+            owed = true;   // no answer: read back next time, never sent again
+            var c2 = ownClaim(uid, at);
+            if (!r && !seen.went && c2 && c2.sent) { delete c2.sent[id]; writeClaim(uid, c2); }   // its read never got an answer, so its write never left: still never sent
+          }
+        }));
+      });
+      return Promise.all(jobs);
+    }).then(function () {
+      if (!sameAccount(user)) return 'later';
+      if (unproven) return keepAsFamilyCopy(uid, at) ? (landed ? 'some' : 'kept') : elsewhere(uid, at);
+      if (!ownClaim(uid, at)) return readAdopt(uid) ? elsewhere(uid, at) : (familyCopy() ? 'elsewhere' : 'added');
+      return owed ? 'later' : 'added';
+    }, function (e) { console.warn('finishing an add', e && e.code); return 'later'; });
+  }
+
 
   /* The account this boot started for is still the one signed in. Every read below can take a while, and
      the signed-in account can change meanwhile (a sign-in link opened during "Setting things up…"): an
@@ -3567,8 +4063,10 @@
           out.type = 'button'; out.className = 'btn-ghost ll-conn-signout'; out.textContent = 'Sign out';
           out.onclick = function () {
             if (out.disabled) return;
+            var was = out.textContent;
             out.disabled = true; out.textContent = 'Signing you out…';
-            if (window.LL && window.LL.signOut) window.LL.signOut();
+            /* A held Log out (her deletion is running, here or in another tab) answers false: the button is hers again. */
+            if (window.LL && window.LL.signOut) Promise.resolve(window.LL.signOut()).then(function (r) { if (r === false) { out.disabled = false; out.textContent = was; } }, function () {});
           };
           card.appendChild(out);
         }
@@ -3659,7 +4157,15 @@
     var btn = document.getElementById('ll-im-btn');
     // Tear the overlay down BEFORE signing out (join intent is kept, so the corrected address retries
     // the join). Otherwise it lingers on top of the sign-in screen and then the joined app.
-    if (btn) btn.onclick = function () { clearInviteMismatch(); if (window.LL && typeof window.LL.signOut === 'function') window.LL.signOut(); else { try { location.reload(); } catch (e) {} } };
+    /* The screen steps aside at once (hidden, as it was gone before), and is removed once the sign-out has gone
+       ahead. A held Log out answers false: the screen comes back, so she is never left on the wrong account with
+       nothing on screen. */
+    if (btn) btn.onclick = function () {
+      if (window.LL && typeof window.LL.signOut === 'function') {
+        try { ov.style.display = 'none'; } catch (e) {}
+        Promise.resolve(window.LL.signOut()).then(function (r) { if (r === false) { try { ov.style.display = 'flex'; } catch (e) {} } else clearInviteMismatch(); }, function () { clearInviteMismatch(); });
+      } else { clearInviteMismatch(); try { location.reload(); } catch (e) {} }
+    };
     // They may genuinely want their own household after all; honour that, just never by accident. This
     // is the ONE place join intent is deliberately dropped, so the reload creates a fresh household
     // instead of returning to this screen.
@@ -3933,7 +4439,9 @@
   /* A toast is 60 and the note is 3000: lift it while it shows, then hand it back. Its stylesheet
      transitions "all", z-index included, so the lift is made with the transition off: otherwise it
      climbs from 60 over the same 0.3s the toast fades in, and spends that fade behind the note. */
-  function noteOverNote(msg) {
+  /* z: how high to lift it (default 3003, over the 3000 note). A held Log out passes 100001: its callers put back the join
+     wait (z 99999) or the first-run sheet (99998), and the toast must be seen above them. */
+  function noteOverNote(msg, z) {
     var t = document.getElementById('toast');
     var stack = function (z) {
       if (!t) return;
@@ -3942,7 +4450,7 @@
       void t.offsetWidth; // apply it now, before the transition comes back
       t.style.removeProperty('transition');
     };
-    stack('3003');
+    stack(z || '3003');
     setTimeout(function () { stack(''); }, 2600);
     try { if (window.toast) window.toast(msg); } catch (e) {}
   }
@@ -4285,6 +4793,12 @@
         // Edits a quick close left for entries older than the boot window: their base is known only now.
         if (replayLater) { var rl = replayLater; replayLater = null; try { if (replayOutboxEvents(rl)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
         if (gotApp && hhRef && hhRef.id === hid) letGoOfHeldHere(snap); // all of this family is known now: what the server holds leaves the phone's record
+        // T101: an "Add" still sending is finished, and what is left of the record is offered to her, if the read came
+        // from the server (an offline boot is not a try).
+        if (gotApp && hhRef && hhRef.id === hid && snap.metadata && !snap.metadata.fromCache) {
+          var ad = readAdopt(user.uid); if (ad) settleAdopt(user, ad.at);
+          offerRecordLater(user, hid, 0);
+        }
         if (booted) rerender(); // even with nothing added: surfaces that were waiting can now answer
       }).catch(function (e) { if (histRef === eventsRef) window.cubbyHistoryPending = false; console.warn('events hydrate', e); });
     }
@@ -4536,7 +5050,7 @@
     if (pregArchiveLoaded) { var au = auth.currentUser; if (au) savePregArchiveCache(au.uid); }
     if (applyingRemote) return; // don't echo remote-applied changes back
     if (pushTimer) clearTimeout(pushTimer);
-    pushTimer = setTimeout(pushNow, 350);
+    pushTimer = setTimeout(pushSoon, 350);
   }
   async function pushNow() {
     pushTimer = null;
@@ -4637,15 +5151,16 @@
         try {
           /* DESIGN.md §A7: the plain fact first, then the one thing that helps, to her, in her words.
              "Cubby wasn’t allowed to save that" spoke about Cubby in a rules engine's terms. */
-          if (denied) window.toast && window.toast('That didn’t save. If you’ve been removed from this circle, sign out and back in.');
+          if (denied) { if (!deletingHere(auth.currentUser)) window.toast && window.toast('That didn’t save. If you’ve been removed from this circle, sign out and back in.'); }
           else if (navigator.onLine === false) window.toast && window.toast('You look offline. Cubby will sync when you’re back.');
           else window.toast && window.toast('That didn’t sync just now. We’ll try again.');
         } catch (e2) {}
+        if (denied) recheckMembership(true);
       }
       // Offline/transient errors back off gently; a rules denial will not heal on a timer, so it
       // goes straight to the 5 min ceiling instead of hammering a door that is closed.
       pushNow._retryDelay = denied ? 300000 : Math.min((pushNow._retryDelay || 4000) * 2, 300000); // backoff 8s → 5 min
-      if (!pushTimer) pushTimer = setTimeout(pushNow, pushNow._retryDelay); // state stays dirty, so later edits also retry
+      if (!pushTimer) pushTimer = setTimeout(pushSoon, pushNow._retryDelay); // state stays dirty, so later edits also retry
     }
   }
 
@@ -4774,15 +5289,31 @@
      the family's record: a refusal from the server (never the cache, never an offline failure) means she is no
      longer in it, the same proof the listener's own path asks for. R6 drops that listener's error and needs this. */
   var memberCheckAt = 0;
-  function recheckMembership() {
+  var SEEN = {};   // thrown inside the transaction so it never commits: one batchGet, no write
+  function serverAsk(ref) {
+    return db.runTransaction(function (tx) { return tx.get(ref).then(function () { throw SEEN; }); })
+      .then(function () { return true; }, function (e) { if (e === SEEN) return true; throw e; });
+  }
+  function recheckMembership(force) {
     var ref = hhRef;
-    if (!ref || !auth.currentUser || accessLostShown || deletingAccount || Date.now() - memberCheckAt < 30000) return;
+    if (!ref || !auth.currentUser || accessLostShown || deletingAccount || (!force && Date.now() - memberCheckAt < 30000)) return;
     memberCheckAt = Date.now();
-    ref.get({ source: 'server' }).catch(function (err) {
+    return serverAsk(ref).catch(function (err) {
       if (err && err.code === 'permission-denied' && ref === hhRef && !deletingAccount) confirmAccessLost();
     });
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') recheckMembership(); });
+  /* The removal note without a tab switch: a page left open and visible asks every 5 minutes (a refused save
+     asks at once, in pushNow's catch). Hidden or offline: no ask; the return to the page asks as above. */
+  var MEMBER_TICK_MS = 5 * 60 * 1000;
+  var memberTickBusy = false;   // a tick skips while its last ask is still out: a slow answer is not stacked under the next
+  setInterval(function () {
+    if (memberTickBusy) return;
+    if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+      memberTickBusy = true;
+      Promise.resolve().then(function () { return recheckMembership(true); }).finally(function () { memberTickBusy = false; }).catch(function () {});
+    }
+  }, MEMBER_TICK_MS);
 
   // Swap the app's persistence + photo storage for the cloud versions.
   /* T101: nothing is written to this phone's record (little-log-v1) any more, by this override or by index.html's
@@ -5277,7 +5808,7 @@
            privacy page promise it, and nothing on the phone can tell her data in it from anyone else's. A copy an
            older build kept for someone else on this phone goes too (T101: accepted). So does her own pending
            marker, which names her family. */
-        [LOCAL_RECORD, LOCAL_PHOTOS, pendingKey(u.uid)].forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
+        [LOCAL_RECORD, LOCAL_PHOTOS, FAMILY_COPY, pendingKey(u.uid), DECLINED + u.uid, ASKED + u.uid, ADOPT + u.uid].forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
         /* Every key that names her uid (2026-11-19 action 8): her outbox for ANY family (a switch saves what she still
            owed a former one, saveOwedFor), her seen marks and her teaching marks. Another account's stay. */
         var hers = [];
@@ -6047,7 +6578,15 @@
       + (opts.asStep ? '' : '<button id="llFrOut" class="ll-modal-btn ll-ghost" style="margin-top:10px">Log out</button>'),
       { locked: true, blur: true });
     var outBtn = document.getElementById('llFrOut');
-    if (outBtn) outBtn.onclick = function () { closeModal(); window.LL.signOut(); };
+    /* The sheet closes at once, as it always did. A held Log out (her deletion is running) answers false: the same sheet,
+       kept aside, goes back on screen so she is never left with nothing in front of her. */
+    if (outBtn) outBtn.onclick = function () {
+      var m = document.getElementById('llModalOv'), host = m && m.parentNode, next = m && m.nextSibling;
+      closeModal();
+      Promise.resolve(window.LL.signOut()).then(function (r) {
+        if (r === false && m && host && !document.getElementById('llModalOv')) { try { host.insertBefore(m, next && next.parentNode === host ? next : null); } catch (e) {} }
+      }, function () {});
+    };
     function pickBear() { if (window.openBearPicker) window.openBearPicker('member', uid); }
     document.getElementById('llFrBear').onclick = pickBear;
     document.getElementById('llFrBearBtn').onclick = pickBear;
