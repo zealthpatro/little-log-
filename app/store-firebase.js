@@ -2601,10 +2601,18 @@
   function mayShow(doc, q) {
     var saved = !!(doc.metadata && doc.metadata.fromCache);
     if (!saved) maySee(q.me, q.hid, q.m, q.part, doc.exists);
-    else if (!doc.exists || !maySee(q.me, q.hid, q.m, q.part)) return false;
+    else if (!doc.exists) return false;
+    else if (!maySee(q.me, q.hid, q.m, q.part)) { q.kept = doc; return false; }
     var copy = serverCopy(doc), was = q.held;
     q.held = copy;
     return copy !== was;
+  }
+  /* A second tab hears nothing but its saved copy (askTheServer): held back with no yes on record, it would wait there for
+     good. So the server is asked itself, and where it answers with that same copy, the copy is shown. */
+  function askForKept(q, ref, show) {
+    askTheServer(function () { return !q.over && q.held === null && hhRef && hhRef.id === q.hid && !!auth.currentUser && auth.currentUser.uid === q.me; },
+      [ref], function (snaps) { return !!q.kept && serverCopy(q.kept) === serverCopy(snaps[0]); },
+      function () { maySee(q.me, q.hid, q.m, q.part, true); q.held = serverCopy(q.kept); show(q.kept); });
   }
   // A section of another member's health that is no longer shared goes from the screen, and from this page's memory.
   function sectionGone(owner, cat) {
@@ -2683,12 +2691,18 @@
         var q = { me: uidNow, hid: hid, m: owner, part: cat, held: null };
         /* Waiting for the server's yes, metadata is asked for too: where its copy is the saved one, that is all that
            changes, and the listener would not speak again. */
+        function show(doc) {
+          applyingRemote = true; applyMatDoc(cat, doc.data()); applyingRemote = false;
+          if (booted) rerender();
+        }
+        matUnsub.push(function () { q.over = true; });
+        askForKept(q, base.doc(cat), show);
         matUnsub.push(base.doc(cat).onSnapshot({ includeMetadataChanges: !maySee(uidNow, hid, owner, cat) }, function (doc) {
           if (!mayShow(doc, q)) return;
           if (!doc.exists) { sectionGone(owner, cat); return; }
-          applyingRemote = true; applyMatDoc(cat, doc.data()); applyingRemote = false;
-          if (booted) rerender();
+          show(doc);
         }, function (e) {
+          q.over = true;
           if (!e || e.code !== 'permission-denied') return;
           maySee(uidNow, hid, owner, cat, false); sectionGone(owner, cat);
         }));
@@ -2994,13 +3008,16 @@
       ensureOtherPregPhotoListener(m); // her doc is readable -> her photo bytes are too
       if (booted) rerender();
     }
-    it.stop = hhRef.collection('pregnancy').doc(m).onSnapshot({ includeMetadataChanges: !maySee(q.me, q.hid, m, 'journey') }, function (doc) {
+    var ref = hhRef.collection('pregnancy').doc(m);
+    askForKept(q, ref, function (doc) { if (pregOthers[m] !== it || it.gone) return; answered('open'); it.last = doc; show(doc); });
+    it.stop = ref.onSnapshot({ includeMetadataChanges: !maySee(q.me, q.hid, m, 'journey') }, function (doc) {
       if (!(doc.metadata && doc.metadata.fromCache)) answered('open');
       if (it.gone && it.at === 'open') { letGoOfOther(m); return; }
       if (!mayShow(doc, q)) return;
       it.last = doc;
       if (!it.gone) show(doc);
     }, function (e) {
+      q.over = true;
       it.at = 'refused';
       if (e && e.code === 'permission-denied') { maySee(q.me, q.hid, m, 'journey', false); answered('refused'); } // any other error answers nothing
       if (it.gone) { letGoOfOther(m); return; }
