@@ -383,12 +383,21 @@ const solidEv = (id, over) => Object.assign({ id: id, type: 'feed', method: 'sol
     await load(seed({ events: [solidEv('s1', { notes: 'Yogurt', foods: [{ n: 'Yogurt', a: 'dairy' }], time: now - 3 * DAY })] }));
     await page.evaluate(() => { window.cubbyHistoryPending = true; });
     const p = await panel();
-    ok('the panel prints no rows while it cannot answer', p.present && p.rows.length === 0, p);
-    ok('it says so in one line', p.empty === 'Still catching up on older entries.', p.empty);
+    // 07: what the logs DO show stays on the sheet; "Not yet" and first dates (an earlier one may be missing) wait.
+    ok('the panel prints only what the logs hold, with no first date and no "Not yet"', p.present && p.rows.length === 1 && p.rows[0].name === 'Dairy' && p.rows[0].when === 'Tried', p.rows);
+    ok('and says some older entries have not loaded yet', await page.evaluate(() => /Some older entries haven’t loaded yet\./.test((document.getElementById('sheet') || {}).textContent || '')));
     const r = await page.evaluate(() => visitSummary(7));
     ok('and the clinical page does not print a not-recorded list it cannot stand behind',
       !/Not recorded in Cubby/.test(r), r.split('\n').filter((l) => /Allergens|recorded/.test(l)));
-    ok('it says the list may be incomplete instead', /Still loading older entries/.test(r), r.split('\n').filter((l) => /Allergens|loading/.test(l)));
+    ok('it prints what the logs show, undated, and says some older entries have not loaded yet', /Allergens in your logs so far: Dairy\n  Some older entries haven’t loaded yet\./.test(r) && !/Dairy \(/.test(r), r.split('\n').filter((l) => /Allergens|missing/.test(l)));
+    // Nothing in the logs yet: one line, no rows.
+    await load(seed({ events: [] }));
+    await page.evaluate(() => { window.cubbyHistoryPending = true; });
+    const p0 = await panel();
+    ok('with nothing in the logs yet, no rows and one line', p0.present && p0.rows.length === 0 && p0.empty === 'Still catching up on older entries.', p0);
+    await load(seed({ events: [solidEv('s1', { notes: 'Yogurt', foods: [{ n: 'Yogurt', a: 'dairy' }], time: now - 3 * DAY })] }));
+    await page.evaluate(() => { window.cubbyHistoryPending = true; });
+    await panel();
 
     // And it corrects itself under her, without her closing and reopening the sheet.
     await page.evaluate(() => { window.cubbyHistoryPending = false; });
@@ -396,6 +405,39 @@ const solidEv = (id, over) => Object.assign({ id: id, type: 'feed', method: 'sol
     const p2 = await readPanel();
     ok('and the moment the rest lands, the open sheet redraws itself', p2.rows.length === 9 && !p2.empty, p2);
     ok('with the answer on it', firstTried(p2).length === 1 && firstTried(p2)[0].name === 'Dairy', p2.rows);
+  }
+
+  console.log('\n16b. when the rest of history lands, only a sheet that is open now is built again');
+  {
+    await load(seed({ events: [solidEv('s1', { notes: 'Yogurt', foods: [{ n: 'Yogurt', a: 'dairy' }], time: now - 3 * DAY })] }));
+    const fire = () => page.evaluate(() => { window.cubbyHistoryPending = false; window.dispatchEvent(new CustomEvent('cubby-history', { detail: { state: 'complete' } })); });
+    const shown = () => page.evaluate(() => { const s = document.getElementById('sheet'); return { show: !!(s && s.classList.contains('show')), h2: ((s && s.querySelector('h2')) || {}).textContent || '' }; });
+    // The food sheet was opened and closed: nothing pops up.
+    await page.evaluate(() => { window.cubbyHistoryPending = true; openFoodPrefs(); });
+    await sleep(300); await page.evaluate(() => closeSheet()); await sleep(500);
+    await fire(); await sleep(300);
+    const a = await shown();
+    ok('16b a food sheet closed before history landed stays closed', !a.show, a);
+    // The visit summary was opened and closed: nothing pops up.
+    await page.evaluate(() => { window.cubbyHistoryPending = true; openVisitSummary(); });
+    await sleep(300); await page.evaluate(() => closeSheet()); await sleep(500);
+    await fire(); await sleep(300);
+    const b = await shown();
+    ok('16b a visit summary closed before history landed stays closed', !b.show, b);
+    // The day recap is open (it looks like the summary): it is not swapped for the summary.
+    await page.evaluate(() => { window.cubbyHistoryPending = true; openDayRecap(); });
+    await sleep(400);
+    await fire(); await sleep(300);
+    const c = await shown();
+    ok('16b an open day recap is not swapped for the visit summary', c.show && !/Visit summary/.test(c.h2), c);
+    await page.evaluate(() => closeSheet());
+    // And an open visit summary is still built again.
+    await page.evaluate(() => { window.cubbyHistoryPending = true; openVisitSummary(); window.__vsMark = document.querySelector('#sheet .visit-sum'); });
+    await sleep(300);
+    await fire(); await sleep(300);
+    const d = await page.evaluate(() => { const el = document.querySelector('#sheet.show .visit-sum'); return { rebuilt: !!el && el !== window.__vsMark }; });
+    ok('16b an open visit summary is built again', d.rebuilt, d);
+    await page.evaluate(() => closeSheet());
   }
 
   console.log('\n17. all nine allergens can actually be reached by a tap');
