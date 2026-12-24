@@ -2948,6 +2948,7 @@
     listenOwn();
     // A non-owner: try every other member's journey doc. Not shared with us -> permission-denied, ignored.
     Object.keys(window.LL.members || {}).forEach(function (m) { if (m !== uidNow) listenOther(m, uidNow); });
+    pregAskedAt = Date.now(); pregWaits = stillAsking(); setTimeout(drawWait, JOIN_WAIT_MS + 50);
   }
   // Somebody joined, left or changed role. Whoever is still here keeps her listener, and what it has shown stays. Her own
   // two stay as they are: refused, they ask again by themselves (listenOwn).
@@ -2961,6 +2962,7 @@
       if (pregOwner === m) { pregOwner = null; pregShared = []; knownPregJourney = null; knownPrecon = null; }
       if (it.at !== 'waiting') letGoOfOther(m);
     });
+    if (pregWaits) pregWaits = stillAsking();
     // A new member is asked for. So is one who was refused: her journey may have been shared since.
     Object.keys(now).forEach(function (m) {
       if (m !== uidNow && (!pregOthers[m] || pregOthers[m].at === 'refused')) listenOther(m, uidNow);
@@ -2970,9 +2972,21 @@
     var it = pregOthers[m]; delete pregOthers[m];
     try { it.stop(); } catch (e) {}
   }
+  /* Until the server has answered for every member, a family with nothing to show yet says it is waiting, never that there
+     is nothing here (index.html renderFamilyWait, T133). The same words for everyone in it. Null: answered. */
+  var pregAskedAt = 0, pregWaits = false; // pregWaits: from the start until all have answered once, never again for a later joiner
+  function stillAsking() { return Object.keys(pregOthers).some(function (m) { return !pregOthers[m].said && !pregOthers[m].gone; }); }
+  window.LL.familyWait = function () {
+    if (!hhRef || !pregWaits) return null;
+    if (navigator.onLine === false) return joinWaitCard('premise');
+    return Date.now() - pregAskedAt < JOIN_WAIT_MS ? { checking: true } : {}; // {}: the connectivity card's own words
+  };
+  function drawWait() { if (booted && window.LL.familyWait()) rerender(); }
+  window.addEventListener('online', drawWait); window.addEventListener('offline', drawWait);
   function listenOther(m, uidNow) {
-    var it = pregOthers[m] = { at: 'waiting', gone: false, last: null, show: show, stop: null };
+    var it = pregOthers[m] = { at: 'waiting', gone: false, last: null, show: show, stop: null, said: false }; // said: the server has said yes or no
     var q = { me: uidNow, hid: hhRef.id, m: m, part: 'journey', held: null };
+    function answered(at) { it.at = at; it.said = true; if (pregWaits && !stillAsking()) { pregWaits = false; if (booted) rerender(); } }
     function show(doc) {
       if (!doc.exists) { if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); } return; }
       applyingRemote = true; pregOwner = m; applyPregJourney(m, doc.data()); applyingRemote = false;
@@ -2981,14 +2995,14 @@
       if (booted) rerender();
     }
     it.stop = hhRef.collection('pregnancy').doc(m).onSnapshot({ includeMetadataChanges: !maySee(q.me, q.hid, m, 'journey') }, function (doc) {
-      if (!(doc.metadata && doc.metadata.fromCache)) it.at = 'open';
+      if (!(doc.metadata && doc.metadata.fromCache)) answered('open');
       if (it.gone && it.at === 'open') { letGoOfOther(m); return; }
       if (!mayShow(doc, q)) return;
       it.last = doc;
       if (!it.gone) show(doc);
     }, function (e) {
       it.at = 'refused';
-      if (e && e.code === 'permission-denied') maySee(q.me, q.hid, m, 'journey', false);
+      if (e && e.code === 'permission-denied') { maySee(q.me, q.hid, m, 'journey', false); answered('refused'); } // any other error answers nothing
       if (it.gone) { letGoOfOther(m); return; }
       // We WERE reading this member's journey and now can't: she removed us from sharedWith. Losing
       // read access has to clear the pregnancy we were rendering — otherwise the week hero and the
