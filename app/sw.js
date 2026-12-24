@@ -1,6 +1,6 @@
 /* Cubby service worker.
    Bump CACHE on every deploy so old assets are cleared. */
-const CACHE = 'little-log-v510';
+const CACHE = 'little-log-v516';
 const ASSETS = [
   '/app/',
   '/app/index.html',
@@ -51,6 +51,27 @@ const ASSETS = [
   '/icons/logo-512.png?v=09cba32f',
   '/icons/favicon.png?v=09cba32f'
 ];
+/* The two faces nearly every screen is set in, and the stylesheet that names them. Without these an offline
+   open fell back to system fonts after a first visit and after every release (test/offline-fonts.test.js).
+   NOT in ASSETS: addAll is all or nothing, and one lost font must never stop a new version installing. */
+const FONTS = [
+  '/app/fonts/fonts.css',
+  '/app/fonts/nunitosans-400-latin.woff2',
+  '/app/fonts/fraunces-400-latin.woff2'
+];
+const FONTS_MS = 4000;
+/* Each on its own, a failure ignored, all of them dropped after FONTS_MS: the next online open keeps what is
+   missing, as it always has. fonts.css is rewritten in place by a redesign, so it is checked with the server
+   ('no-cache', like the icons below); the woff2 never change under a name, so the browser's copy will do. */
+function keepFonts() {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), FONTS_MS);
+  return Promise.all(FONTS.map((u) =>
+    fetch(u, { signal: stop.signal, cache: u.endsWith('.css') ? 'no-cache' : 'default' })
+      .then((res) => (res.status === 200 ? caches.open(CACHE).then((c) => c.put(u, res)) : undefined))
+      .catch(() => {})
+  )).then(() => clearTimeout(timer));
+}
 
 self.addEventListener('install', (e) => {
   // /icons/* only: cache:'no-cache' so a new version never re-caches a stale icon out of the HTTP cache.
@@ -60,7 +81,8 @@ self.addEventListener('install', (e) => {
   // never long-cached anyway, and the versioned vendor files are immutable, so forcing them past the
   // HTTP cache re-downloaded ~550KB on every deploy for nothing (brand verifier F3, 2026-11-14).
   const req = (u) => (u.indexOf('/icons/') === 0 ? new Request(u, { cache: 'no-cache' }) : u);
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map(req))).then(() => self.skipWaiting()));
+  // The fonts start once the app itself is safely in, so they never compete with it on a slow connection.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map(req))).then(() => { self.skipWaiting(); return keepFonts(); }));
 });
 
 self.addEventListener('activate', (e) => {

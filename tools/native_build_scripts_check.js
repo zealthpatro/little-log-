@@ -144,7 +144,7 @@ function runCopy(text, tag, argv, stubExit) {
   /* the offline-fallback compare reads these; identical, so a --test run gets as far as it would on a good tree */
   for (const d of ['cap-web', 'ios/App/App/public']) {
     fs.mkdirSync(path.join(t, d), { recursive: true });
-    for (const f of ['index.html', 'logo.png']) fs.writeFileSync(path.join(t, d, f), 'same');
+    for (const f of ['index.html', 'error.html', 'logo.png']) fs.writeFileSync(path.join(t, d, f), 'same');
   }
   const sandboxed = text.split('/tmp/').join(sbx + '/');
   /* refuse to run a copy whose build paths would still land outside the temp dir */
@@ -294,6 +294,18 @@ function checkKeep(text) {
   return { ok: true };
 }
 
+/* (L) the live-web gate runs on every path that can end in an upload: after the --test exit, before any xcodebuild. */
+function checkLiveWeb(text) {
+  const code = codeLines(text);
+  const gate = firstIdx(code, /^\s*bash\s+tools\/ios_live_web_check\.sh\s*$/);
+  const exit = firstIdx(code, /\[\s*"\$\{?MODE\}?"\s*=\s*"?--test"?\s*\].*\bexit\s+0\b/);
+  const xb = firstIdx(code, /\bxcodebuild\b/);
+  if (gate < 0) return { ok: false, detail: 'no unconditional `bash tools/ios_live_web_check.sh` line' };
+  if (exit < 0 || gate < exit) return { ok: false, detail: 'the live-web gate (line ' + (gate + 1) + ') also runs for --test, or there is no --test exit above it' };
+  if (xb < 0 || gate > xb) return { ok: false, detail: 'the live-web gate (line ' + (gate + 1) + ') comes after the first xcodebuild' };
+  return { ok: true };
+}
+
 const CHECKS = [
   ['(1) the first argument is checked before the key check: only "", --local, --test', checkGuard],
   ['(2) the App Store key check is skipped for --test', checkKeySkip],
@@ -303,6 +315,7 @@ const CHECKS = [
   ['(6) the previous archive, export and export log are moved to ~/cubby-work/archives, nothing deleted', checkKeep],
   ['(7) a temp copy given two arguments or an empty one exits 2 and reaches no build tool', checkExtraArgs],
   ['(8) a temp copy run as --test exits 0 after the smoke, with no key, reaching no xcodebuild or signing', checkTestRun],
+  ['(L) the live web is checked against this binary before anything is archived', checkLiveWeb],
 ];
 
 function judge(text) {
@@ -316,6 +329,8 @@ function judge(text) {
 /* ---- self-test: each plant must turn its own check red ---- */
 function lineIndex(lines, re) { return lines.findIndex((l) => re.test(l) && !/^\s*#/.test(l)); }
 const PLANTS = [
+  { name: 'the live-web gate removed', expect: ['(L)'], apply: (s) => s.split('\n').filter((l) => !/^\s*bash\s+tools\/ios_live_web_check\.sh/.test(l)).join('\n') },
+  { name: 'the live-web gate made optional', expect: ['(L)'], apply: (s) => s.replace(/^bash tools\/ios_live_web_check\.sh$/m, 'bash tools/ios_live_web_check.sh || true') },
   { name: 'guard removed', expect: ['(1)', '(4)'], apply: (s) => s.split('\n').filter((l) => !CASE_RE.test(l)).join('\n') },
   { name: 'guard moved below the key check', expect: ['(1)'], apply: (s) => {
     const L = s.split('\n'); const c = lineIndex(L, CASE_RE); if (c < 0) return s;
@@ -335,6 +350,29 @@ const PLANTS = [
   { name: 'an explicit empty argument admitted', expect: ['(7)'], apply: (s) => s.split('\n').filter((l) => !/^\s*\[ \$# -eq 0 \] \|\| \[ -n "\$MODE" \]/.test(l)).join('\n') },
   { name: 'the --test exit removed', expect: ['(3)', '(8)'], apply: (s) => s.split('\n').filter((l) => !(TEST_EQ_RE.test(l) && /exit 0/.test(l))).join('\n') },
 ];
+
+/* >>> widgets-native (native plugin brief T1): the widget check, with its plants, runs right after the launch smoke and
+   before the --test exit, so a --test run grades the plugin, the shortcut routing and the XCTest target too. */
+function checkWidgetStep(text) {
+  const code = codeLines(text);
+  const smoke = firstIdx(code, /^\s*bash\s+tools\/ios_launch_smoke\.sh\b/);
+  const widget = firstIdx(code, /^\s*bash\s+tools\/ios_widget_check\.sh\s+--self-test\s*$/);
+  const exit = code.find((x) => TEST_EQ_RE.test(x.l) && /exit 0/.test(x.l));
+  if (widget < 0) return { ok: false, detail: 'no `bash tools/ios_widget_check.sh --self-test` line' };
+  if (smoke < 0 || widget < smoke) return { ok: false, detail: 'ios_widget_check.sh runs before the launch smoke (the built Info.plist it reads would be stale)' };
+  if (!exit || exit.i < widget) return { ok: false, detail: 'the --test exit comes before ios_widget_check.sh' };
+  return { ok: true };
+}
+CHECKS.push(['(9) ios_widget_check.sh --self-test runs after the launch smoke and before the --test exit', checkWidgetStep]);
+PLANTS.push(
+  { name: 'the widget check removed', expect: ['(9)'], apply: (s) => s.split('\n').filter((l) => !/^\s*bash\s+tools\/ios_widget_check\.sh/.test(l)).join('\n') },
+  { name: 'the widget check run without its self-test', expect: ['(9)'], apply: (s) => s.replace('bash tools/ios_widget_check.sh --self-test', 'bash tools/ios_widget_check.sh') },
+  { name: 'the widget check moved below the --test exit', expect: ['(9)'], apply: (s) => {
+    const L = s.split('\n'); const w = L.findIndex((l) => /^\s*bash\s+tools\/ios_widget_check\.sh/.test(l)); if (w < 0) return s;
+    const [line] = L.splice(w, 1); const g = L.findIndex((l) => TEST_EQ_RE.test(l) && /exit 0/.test(l)); if (g < 0) return s;
+    L.splice(g + 1, 0, line); return L.join('\n'); } },
+);
+/* <<< widgets-native */
 
 let fail = 0;
 const ok = (name, cond, detail) => {

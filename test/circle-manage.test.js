@@ -357,7 +357,8 @@ async function until(fn, ms) {
   await shot(A, 'cancel-invite-confirm-390');
   await realTap(A, '#sheet button', 'Cancel invite');
   ok('one real tap cancels it: the invite is gone', (await until(async () => (await adminGet('invites/pia@circle.test')) === null, 8000)) === true);
-  ok('and so is its row', !((((await adminGet('households/' + a.hid)) || {}).pendingInvites) || {})['pia@circle.test']);
+  // The row goes in a write of its own, a moment after the invite: read once, it was still there in one CI run (24 Dec 2026).
+  ok('and so is its row', await until(async () => !((((await adminGet('households/' + a.hid)) || { pendingInvites: { 'pia@circle.test': 1 } }).pendingInvites) || {})['pia@circle.test'], 8000));
   await A.evaluate(() => { try { document.getElementById('llModalOv').remove(); } catch (e) {} });
 
   /* ================================================================================================
