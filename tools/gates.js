@@ -321,6 +321,8 @@ const TREE = [
   { name: 'push-reminder-cats', cmd: ['node', 'test/push-reminder-cats.test.js'] },
   { name: 'signin-canary',  cmd: ['node', 'test/signin-canary.test.js'] },
   /* The funnel: derivation, Worker, client, and the plan they all answer to. Each proven red. */
+  { name: 'prelaunch', cmd: ['node', 'test/prelaunch.test.mjs'] },
+  { name: 'handover-pilot', cmd: ['node', 'tools/handover_pilot.mjs', '--self-test'] },
   { name: 'funnel-core',    cmd: ['node', 'test/funnel-core.test.js'] },
   { name: 'funnel-worker',  cmd: ['node', 'test/funnel-worker.test.js'] },
   /* The native wrapper routes each link once per open (getLaunchUrl answers with the process's LAST link on
@@ -450,6 +452,9 @@ const TREE = [
      Offline: a TestFlight text log and a simulator .ips of one crash share a signature, known/new/regressed
      follow the build numerically, each alert fires once, and no tester address reaches a report. */
   { name: 'crash-watch',    cmd: ['node', 'tools/crash_watch.js', '--self-test'] },
+  /* daily-watch: is the app up, does sign-in pass, are the numbers written (tools/daily_watch.js, launchd
+     com.cubby.daily-watch). Offline: every verdict from fixtures, and a known problem is not news twice. */
+  { name: 'daily-watch',    cmd: ['node', 'tools/daily_watch.js', '--self-test'] },
   /* No "Continue with Apple" on Android (founder A-9, 27 Nov): appleBtnHtml lifted into a vm with Capacitor
      stubbed as android, ios and absent. Watched red on the parent and on a mutant that hides it on iOS too. */
   { name: 'apple-button-android', cmd: ['node', 'test/apple-button-android.test.js'] },
