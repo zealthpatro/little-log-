@@ -50,6 +50,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { reportCrash } = require('./helpers/crash-report.js');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
@@ -330,6 +331,7 @@ async function until(fn, ms) {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push(e.message));
+    await reportCrash(page, 'the phone');
     page.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(m.text().slice(0, 300)); });
     page.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });

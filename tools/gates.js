@@ -113,6 +113,9 @@ const TREE = [
   { name: 'gate-downloads',  cmd: ['node', 'tools/gate_downloads.js', '--self-test', 'url'] },
   /* What the summary prints of a failing gate: every FAIL line and the 3 after it survive the elision. */
   { name: 'failure-excerpt', cmd: ['node', 'tools/gates.js', '--self-test-excerpt'] },
+  /* A page error in a test with the real Firestore client says where it happened and what the server had just sent,
+     never what was in it (24 Dec 2026). --self-test breaks the helper seven ways first. */
+  { name: 'crash-report', cmd: ['node', 'test/crash-report.test.js', '--self-test'] },
   /* Every gate has a time limit (run() below): a gate that never ends, and what it started, are killed, its FAIL line
      names the limit and its last line, the next gate runs; each signal the runner ends on takes the running gate
      with it; the header names the gates with no recorded time. Against a real runner in a temp tree, with thirteen
@@ -1219,14 +1222,14 @@ const verdictCell = (pass, ms) => (pass ? 'ok  ' : 'FAIL') + '  ' + String((ms /
 const EXCERPT_HEAD = 10, EXCERPT_TAIL = 25;
 /* And every FAIL line, with the 3 after it (a check's got: detail is the line after), wherever it falls: a
    long gate's failure sits in its middle, and S21.again-flows failed on CI three times in Nov 2026 with its
-   detail among the elided lines. */
+   detail among the elided lines. So is every CRASH line: where a page error happened (test/helpers/crash-report.js). */
 const EXCERPT_AFTER = 3;
 function excerpt(out) {
   const lines = String(out).split('\n');
   const HEAD = EXCERPT_HEAD, TAIL = EXCERPT_TAIL;
   if (lines.length <= HEAD + TAIL) return lines.join('\n');
   const keep = lines.map((l, i) => i < HEAD || i >= lines.length - TAIL);
-  lines.forEach((l, i) => { if (/\bFAIL\b/.test(l)) for (let j = i; j <= i + EXCERPT_AFTER && j < lines.length; j++) keep[j] = true; });
+  lines.forEach((l, i) => { if (/^\s*CRASH\b/.test(l)) keep[i] = true; if (/\bFAIL\b/.test(l)) for (let j = i; j <= i + EXCERPT_AFTER && j < lines.length; j++) keep[j] = true; });
   const shown = [];
   for (let i = 0; i < lines.length;) {
     if (keep[i]) { shown.push(lines[i]); i++; continue; }
@@ -1252,7 +1255,7 @@ function selfTestExcerpt() {
       '  ok   S21.next one',
       '  ok   S21.and the next',
       '  ok   S21.fourth after: may go',
-    ], pad('S22', 40), [
+    ], pad('S22', 20), ['CRASH Mona: the Firestore client failed, thrown +1.200s after it opened', 'CRASH   at a.b (x.js:1:2)', 'CRASH     +1.100s Listen 4: target REMOVE [2] cause 7'], pad('S22', 40), [
       '  FAIL S23.second a second failure',
       '         got: {"second":true}',
     ], pad('S24', 40), ['self-test: 26 of 26 mutants caught', 'USAGE-TRACKER SELF-TEST: PASS']).join('\n');
@@ -1261,6 +1264,7 @@ function selfTestExcerpt() {
   ok('with its got: detail', /got: \{"oldHid":"h1","back":"h2","seen":"zz-del-late","sent":\[\]\}/.test(got), got);
   ok('and the two lines after that', gl.includes('  ok   S21.next one') && gl.includes('  ok   S21.and the next'), got);
   ok('a second FAIL and its detail too', gl.includes('  FAIL S23.second a second failure') && gl.includes('         got: {"second":true}'), got);
+  ok('where a page crashed is printed whole, from the middle of the output', gl.filter((l) => /^CRASH/.test(l)).length === 3, got);
   ok('the head is kept (the run names what it graded)', gl[0] === 'usage-tracker (emulator tier): http://127.0.0.1:1  sections S21', gl[0]);
   ok('the tail is kept', gl[gl.length - 1] === 'USAGE-TRACKER SELF-TEST: PASS', gl[gl.length - 1]);
   ok('the rest is still elided, and says how much', /lines elided/.test(got) && gl.length < out.split('\n').length && !gl.includes('  ok   S22.20 a check that passed'), gl.length);

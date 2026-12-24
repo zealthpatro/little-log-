@@ -39,6 +39,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { reportCrash } = require('./helpers/crash-report.js');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
@@ -185,10 +186,12 @@ async function until(fn, ms) {
 
 
   const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + '.png') }); };
+  let pages = 0;
   const newTab = async () => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push(e.message));
+    await reportCrash(page, 'page ' + (++pages));
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
     await ready(page);
@@ -310,8 +313,19 @@ async function until(fn, ms) {
   const cIn = await where(Q, 'Xanthe Vole');
   ok('(the matchers find her midwife on the Care tab)', cIn.holds.includes('app') && cIn.read.length > 0, cIn);
   await until(async () => JSON.stringify(await adminList('households/' + await hidOf(coraUid) + '/mhealth/' + coraUid + '/cat')).includes('Xanthe Vole'), 10000);
+  /* A toast still up when she goes: Undo and a reminder both take a tap since T124, so it must go for a finger too. */
+  const toastNow = (page, at) => page.evaluate((xy) => {
+    const t = document.getElementById('toast'), a = t.querySelector('.toast-act') || t, b = a.getBoundingClientRect(), x = xy ? xy.x : b.left + b.width / 2, y = xy ? xy.y : b.top + b.height / 2;
+    const el = document.elementFromPoint(x, y);
+    return { x, y, text: t.textContent.trim(), show: t.classList.contains('show'), hit: !!(el && el.closest('#toast')) };
+  }, at || null);
+  await Q.evaluate(() => toast('Xanthe Vole rang', { action: { label: 'Undo', fn: () => { window.__undone = true; } }, ms: 60000 })); await sleep(450);
+  const cT = await toastNow(Q);
+  ok('(an Undo is up, and a finger reaches it)', cT.show && cT.hit && /Undo/.test(cT.text), cT);
   await Q.evaluate(() => { confirmLogout(); doLogout(); });
   ok('Cora is at the door', await atDoor(Q)); await sleep(600);
+  const cT2 = await toastNow(Q, cT);
+  ok('C the Undo went with her: no words, not showing, and a finger there does not reach it', !cT2.text && !cT2.show && !cT2.hit, cT2);
   const cOut = await where(Q, 'Xanthe Vole');
   ok('C nothing of her pregnancy is left, for the eye or a screen reader', gone(cOut), cOut);
   await watchFor(Q, 'Xanthe Vole');
@@ -330,8 +344,13 @@ async function until(fn, ms) {
   await Q.evaluate(() => { const r = document.createElement('div'); r.id = 'reportOv'; r.setAttribute('style', 'position:fixed;inset:0;z-index:100000;background:#fff'); r.innerHTML = '<h1>Pregnancy visit report</h1><p>Xanthe Vole</p>'; document.body.appendChild(r); toast('Saved for Xanthe Vole'); });
   const real = await Q.evaluate(() => { const o = document.getElementById('reportOv'); o.remove(); try { state.settings.pro = true; window.LL.pro = { active: true, until: Date.now() + 1e9 }; openPregDoctorReport(); } catch (e) { return 'threw ' + e.message; } const n = document.getElementById('reportOv'); return n ? { z: getComputedStyle(n).zIndex, week: /Pregnancy visit report/.test(n.textContent) } : null; });
   ok('(her own report opens, drawn above where the sign-in screen goes)', !!real && real.week === true && Number(real.z) >= 99999, real);
+  await Q.evaluate(() => toast('Time for Xanthe Vole', { tapToDismiss: true, ms: 60000 })); await sleep(450);
+  const dT = await toastNow(Q);
+  ok('(a reminder is up)', dT.show && !!dT.text, dT);
   await Q.evaluate(() => window.LL.auth.signOut());
   ok('Cora is at the door', await atDoor(Q)); await sleep(600);
+  const dT2 = await toastNow(Q, dT);
+  ok('D the reminder went with her too', !dT2.text && !dT2.show && !dT2.hit, dT2);
   const dTop = await Q.evaluate(() => { const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2); const r = el && el.closest('body > *'); return { top: r && (r.id || r.tagName), report: !!document.getElementById('reportOv'), toast: document.getElementById('toast').textContent }; });
   await shot(Q, 'D-session-ended');
   ok('D the sign-in screen is on top, and the report is gone', dTop.top === 'llAuthOv' && !dTop.report, dTop);
@@ -579,6 +598,7 @@ async function until(fn, ms) {
   await until(async () => JSON.stringify(await adminGet('households/' + await hidOf(gilUid)) || {}).includes('Quillon'), 10000);
   const H2 = await H1.browserContext().newPage();
   H2.on('pageerror', (e) => errs.push(e.message));
+  await reportCrash(H2, 'his second tab');
   await H2.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await H2.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 }); await ready(H2);
   ok('(his second tab opens on the same Cubby)', await booted(H2, gilUid)); await quiet(H2);
