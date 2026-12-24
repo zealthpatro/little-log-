@@ -33,15 +33,15 @@ const BASE = (process.argv.slice(2).find((a) => /^https?:\/\//.test(a)) || '').r
 const INTERNAL = ['.git', '.claude', '.githooks', '.github', 'tools', 'test', 'workers', 'worker.js',
   'wrangler.toml', 'firestore.rules', 'firestore.indexes.json', 'firebase.json', '.assetsignore', '.gitignore', '.nvmrc', 'package.json',
   // Both were public until Dec 2026: the Firebase project alias and the native wrapper's settings.
-  '.firebaserc', 'capacitor.config.json', '.site-build',
+  '.firebaserc', 'capacitor.config.json', '.site-build', '.site-build.new',
   'package-lock.json', 'node_modules', 'serviceAccountKey.json', 'articles-drafts', 'ios', 'android',
   // The widgets' native source (plan 1 Task 6): Swift, Kotlin and Android strings, none of it a public page.
   'native-ios', 'native-android',
   // Internal material that was publicly served until 2026-10-22, including a security dashboard.
   'design', 'docs', 'schema', 'social', 'storage.rules',
-  /* Gitignored, so a git-based deploy never sees them, and that is the only reason they were safe. The
-     README documents a manual `npx wrangler deploy`, which uploads the FOLDER and reads .assetsignore,
-     never .gitignore. On the founder's Mac, credentials/ holds the App Store .p8 keys and a Firebase
+  /* Gitignored, so no deploy sees them: tools/build_site.js ships tracked files only, a manual `npx wrangler
+     deploy` included. Named here too, so they stay off the site if [assets] is ever pointed back at the
+     folder, which reads .assetsignore and never .gitignore. On the founder's Mac, credentials/ holds the App Store .p8 keys and a Firebase
      admin service-account JSON, art-src/ holds image-API keys, native-build/ the TestFlight export
      config, and _local/ is scratch that must never ship. Nothing was exposed as of 2026-09-24 (live
      404s checked; every inspectable deploy was git-based), but that was the deploy path, not the list. */

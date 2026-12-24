@@ -3843,8 +3843,9 @@ export default {
     /* ONE BODY CAP FOR EVERY API ROUTE, here so that a new route cannot forget it. Thirteen routes read
        request.json() with no limit, so one caller could make the Worker buffer and parse megabytes. The
        largest honest body is an ID token and an address, about 2 KB. /api/usage and /api/step keep their own
-       smaller caps, and answer some requests before reading a body at all. */
-    if (url.pathname.startsWith('/api/') && request.body && url.pathname !== '/api/usage' && url.pathname !== '/api/step') {
+       smaller caps, and answer some requests before reading a body at all. A GET or HEAD is passed through as it
+       came: no route reads its body, and a Request cannot be rebuilt with one (the constructor throws). */
+    if (url.pathname.startsWith('/api/') && request.body && request.method !== 'GET' && request.method !== 'HEAD' && url.pathname !== '/api/usage' && url.pathname !== '/api/step') {
       let raw; try { raw = await usageReadCapped(request, API_BODY_MAX); } catch (e) { return json({ error: 'bad_request' }, 400); }
       if (raw === null) return json({ error: 'too_large' }, 413);
       request = new Request(request.url, { method: request.method, headers: request.headers, body: raw });

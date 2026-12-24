@@ -262,11 +262,12 @@ git add -A && git commit -m "..." && git push
 
 ### Deploy (manual, if ever needed)
 ```bash
-npx wrangler deploy        # uses wrangler.toml (main = "worker.js" + [assets] directory="./")
+npx wrangler deploy        # uses wrangler.toml (main = "worker.js" + [assets] directory="./.site-build")
 ```
-This uploads the FOLDER, not the git tree, so gitignored files (credentials/, art-src/ keys) go too
-unless `.assetsignore` names them. Run `node tools/deploy_exclusion_check.js` first: it fails on any
-key-shaped file `.assetsignore` does not cover.
+Wrangler runs `node tools/build_site.js` first and uploads what it makes: tracked files, less what
+`.assetsignore` names, with our comments taken out. Untracked and gitignored files never go. Run
+`node tools/deploy_exclusion_check.js` first all the same: it fails on any key-shaped file
+`.assetsignore` does not cover.
 
 ### Required when the live domain changes
 Add the domain under **Firebase Console → Authentication → Settings → Authorized domains**

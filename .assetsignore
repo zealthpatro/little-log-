@@ -58,3 +58,4 @@ reports-dryrun
 
 # The built site (tools/build_site.js). It is what ships; it is never shipped inside itself.
 .site-build
+.site-build.new

@@ -5,7 +5,7 @@
 ## Current truth
 - `PRO_CFG.checkoutUrl` / `portalUrl` = `""` → every Pro CTA lands on the **waitlist** (`waitlist/{uid}`). `PRO_LAUNCH='August 2026'`.
 - Pricing: **one tier, $9/mo · $90/yr**, 7-day trial (source of truth: `CUR` in `pricing/index.html`).
-- Entitlement: `households/{hid}.pro` written **only** by the billing worker; `firestore.rules` rejects client writes; `isPro()` = trialing|active|past_due + 3-day grace; dev override `localStorage['cubby-pro-dev']`.
+- Entitlement: `households/{hid}.pro` written **only** by the billing worker; `firestore.rules` rejects client writes; `isPro()` = trialing|active|past_due + 3-day grace; dev override `localStorage['cubby-pro-dev']` (localhost only).
 
 ## Flow diagram
 ```mermaid

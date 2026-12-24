@@ -16,10 +16,11 @@
  *   - Renames nothing and moves no code. 700-odd inline handlers call functions by name, and offline use
  *     depends on this exact code. Line breaks inside a removed comment stay, so a line number in an error
  *     report is still the line in the source, and no source map is needed.
- *   - app/vendor/ is other people's code under their licences: copied byte for byte.
+ *   - app/vendor/ and app/fonts/ are other people's work under their licences: copied byte for byte.
  *
  * WHAT IT REFUSES. The build fails, and so does the deploy, on a source map, on a console.log/debug/info or a
- * `debugger` in our shipped code, on a script that does not parse, or if one token of a script changed.
+ * `debugger` in our shipped code, on a script that does not parse, or if one token of a script changed. A
+ * refused build leaves no folder behind: it is made beside its place and moved in only when it is whole.
  *
  * This makes copying slower, never impossible: a browser has to receive code to run it.
  */
@@ -32,7 +33,7 @@ const acorn = require('./vendor/acorn.js');
 const ROOT = path.join(__dirname, '..');
 const OUT = '.site-build';
 const NOTICE = '© 2026 RAS Inc. (Cubby). All rights reserved. Copying, scraping or republishing is not allowed: https://little-cubby.com/terms/';
-const VENDOR = /^app\/vendor\//;
+const VENDOR = /^app\/(?:vendor|fonts)\//;
 const JS_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'module']);
 
 const newlines = (s) => (s.match(/\n/g) || []).join('');
@@ -169,19 +170,23 @@ function servedFiles(root) {
 function build(root, out) {
   const files = servedFiles(root), problems = [];
   if (!files.includes('index.html') || !files.includes('app/index.html')) throw new Error('index.html or app/index.html is not in the list of served files');
-  fs.rmSync(out, { recursive: true, force: true });
+  const making = out + '.new';
+  for (const d of [out, making]) fs.rmSync(d, { recursive: true, force: true });
   const made = new Set();
   let before = 0, after = 0;
-  for (const rel of files) {
-    if (/\.map$/.test(rel)) problems.push(rel + ' is a source map');
-    const from = path.join(root, rel), to = path.join(out, rel), dir = path.dirname(to);
-    if (!made.has(dir)) { fs.mkdirSync(dir, { recursive: true }); made.add(dir); }
-    const r = /\.(html|css|m?js)$/.test(rel) && !VENDOR.test(rel) ? transform(rel, fs.readFileSync(from, 'utf8')) : null;
-    if (!r) { fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE); continue; }
-    problems.push(...r.problems);
-    fs.writeFileSync(to, r.code);
-    before += fs.statSync(from).size; after += fs.statSync(to).size;
-  }
+  try {
+    for (const rel of files) {
+      if (/\.map$/.test(rel)) problems.push(rel + ' is a source map');
+      const from = path.join(root, rel), to = path.join(making, rel), dir = path.dirname(to);
+      if (!made.has(dir)) { fs.mkdirSync(dir, { recursive: true }); made.add(dir); }
+      const r = /\.(html|css|m?js)$/.test(rel) && !VENDOR.test(rel) ? transform(rel, fs.readFileSync(from, 'utf8')) : null;
+      if (!r) { fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE); continue; }
+      problems.push(...r.problems);
+      fs.writeFileSync(to, r.code);
+      before += fs.statSync(from).size; after += fs.statSync(to).size;
+    }
+  } catch (e) { fs.rmSync(making, { recursive: true, force: true }); throw e; }
+  if (problems.length) fs.rmSync(making, { recursive: true, force: true }); else fs.renameSync(making, out);
   return { files, problems, before, after };
 }
 

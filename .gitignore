@@ -66,3 +66,4 @@ reports-dryrun/
 
 # The built site: made by tools/build_site.js on every deploy, never committed.
 .site-build/
+.site-build.new/

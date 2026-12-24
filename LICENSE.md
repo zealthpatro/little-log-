@@ -10,4 +10,4 @@ written permission from RAS Inc. Ask at support@little-cubby.com.
 Two exceptions, which stay under their own licences:
 
 - `app/vendor/` and `tools/vendor/`: other people's code, each under the licence stated in or beside it.
-- `app/fonts/`: typefaces under the SIL Open Font License.
+- `app/fonts/`: typefaces, and the stylesheet that loads them, under the SIL Open Font License.

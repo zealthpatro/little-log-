@@ -100,7 +100,7 @@ smart routines/insights.** See `PAYWALL.md` / `PRO.md`.
    a second device unlocks live -> cancel from portal -> confirm it flips back.
 
 ## 6. Testing without Stripe
-- Dev-preview Pro on any device: `localStorage['cubby-pro-dev']='1'` (then reload). `isPro()`
+- Dev-preview Pro on localhost only: `localStorage['cubby-pro-dev']='1'` (then reload). `isPro()`
   returns true; remove the key to go back. Used throughout verification.
 - Verified states: trialing ✓, 2-days-late (grace) ✓, 5-days-late ✗, canceled ✗, none ✗;
   every studio gate flips both ways; sell-sheet vs active-sheet copy; settings status line.

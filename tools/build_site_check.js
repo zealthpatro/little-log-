@@ -8,7 +8,9 @@
  * Every gate here grades the source tree, and tools/build_site.js ships a processed copy of it. So this holds
  * the gap between the two: comments gone, one copyright line in, nothing internal, no source map, no debug
  * log, no key, no AI provider called from the browser; and code, styles and pages that mean what they meant.
- * The comment count comes from its own reading of the OUTPUT, never from what the build says it removed.
+ * Everything here is its own reading of the source tree and the OUTPUT, never what the build says it did: the
+ * list of files comes from git, every file the build should leave alone is compared byte for byte, and every
+ * script and style token for token.
  */
 'use strict';
 const fs = require('fs');
@@ -68,21 +70,53 @@ function codeMoved(rel, src, built) {
   return '';
 }
 
+/* The same for styles. A comment only separates two tokens; spaces count, except beside { } ; and , where they
+   mean nothing and a removed comment may leave its line break. */
+function cssTokens(css) {
+  const all = (css.match(/\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|url\(\s*(?!["'\s])[^)]*\)|\s+|[\w-]+|[^\s\w-]/gi) || []).filter((k) => !k.startsWith('/*')).map((k) => (/^\s/.test(k) ? ' ' : k));
+  const out = [];
+  for (const k of all) {
+    const last = out[out.length - 1];
+    if (k === ' ') { if (last !== undefined && last !== ' ' && !/^[{};,]$/.test(last)) out.push(k); continue; }
+    if (/^[{};,]$/.test(k) && last === ' ') out.pop();
+    out.push(k);
+  }
+  if (out[out.length - 1] === ' ') out.pop();
+  return out;
+}
+function stylesMoved(rel, src, built) {
+  const of = (t) => (/\.css$/.test(rel) ? [t] : scriptsOf(t).parts.filter((p) => p.css !== undefined).map((p) => p.css)).map(cssTokens);
+  const a = of(src), b = of(built);
+  if (a.length !== b.length) return a.length + ' styles -> ' + b.length;
+  for (let s = 0; s < a.length; s++) for (let i = 0; i < Math.max(a[s].length, b[s].length); i++) if (a[s][i] !== b[s][i]) return 'style ' + (s + 1) + ' has ' + b[s][i] + ' where the source has ' + a[s][i];
+  return '';
+}
+/* What ought to ship, asked of git here and not taken from the build: tracked, less what .assetsignore matches. */
+function expected(root) {
+  const env = Object.assign({}, process.env); for (const k of Object.keys(env)) if (k.startsWith('GIT_')) delete env[k];
+  const ls = (...a) => execFileSync('git', ['ls-files', '-z', ...a], { cwd: root, env, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean);
+  const off = new Set(ls('-c', '-i', '--exclude-from=.assetsignore'));
+  return ls('-c').filter((f) => !off.has(f) && fs.existsSync(path.join(root, f)));
+}
+/* And these by name, so a line in .assetsignore cannot quietly take one off the site. _headers is the caching
+   and security policy: without it the site still opens, which is why nothing else would notice. */
+const MUST = ['_headers', 'robots.txt', 'sitemap.xml', '404.html', 'index.html', 'app/index.html', 'app/sw.js', 'app/manifest.webmanifest'];
+
 /* Everything that must hold of a built folder. Returns the list of what does not. */
 function judge(root, out, r) {
   const bad = [], add = (k, d) => bad.push(k + ': ' + d);
-  const listed = new Set(r.files), found = [];
+  if (r.problems.length) { if (fs.existsSync(out) || fs.existsSync(out + '.new')) add('left behind', 'a refused build left a folder'); return bad.concat(r.problems.map((p) => 'refused: ' + p)); }
+  const listed = new Set(expected(root)), found = [];
   (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else found.push(path.relative(out, p)); } })(out);
   for (const f of found) if (!listed.has(f)) add('unlisted', f);
-  if (found.length !== listed.size) add('count', found.length + ' files built, ' + listed.size + ' listed');
-  for (const p of r.problems) add('refused', p);
+  for (const f of listed) if (!found.includes(f)) add('missing', f);
+  for (const f of MUST) if (!found.includes(f)) add('must ship', f);
   for (const f of found) {
     if (/\.map$|\.md$|\.toml$|\.rules$|\.p8$|\.pem$|^(worker\.js|\.firebaserc|capacitor\.config\.json)$|^(tools|test|workers|docs|design|schema)\//.test(f)) add('internal', f);
-    const vendor = /^app\/vendor\//.test(f);
-    if (vendor || !/\.(html|css|m?js|json|txt|webmanifest|xml)$/.test(f)) {
-      if (vendor && !fs.readFileSync(path.join(root, f)).equals(fs.readFileSync(path.join(out, f)))) add('vendor changed', f);
-      continue;
-    }
+    if (!listed.has(f)) continue;   // named above; it has no source to be compared with
+    const theirs = /^app\/(vendor|fonts)\//.test(f);
+    if ((theirs || !/\.(html|css|m?js)$/.test(f)) && !fs.readFileSync(path.join(root, f)).equals(fs.readFileSync(path.join(out, f)))) add('bytes', f);
+    if (theirs || !/\.(html|css|m?js|json|txt|webmanifest|xml)$/.test(f)) continue;
     const text = fs.readFileSync(path.join(out, f), 'utf8');
     if (SECRET.test(text)) add('secret', f);
     if (text.split(FIREBASE_KEY).join('').match(/AIza[0-9A-Za-z_-]{30,}/)) add('secret', f + ' has another Google key');
@@ -97,6 +131,7 @@ function judge(root, out, r) {
       if (a !== b && !/\.html$/.test(f)) add('lines', f + ' ' + a + ' -> ' + b);
       if (f === 'app/index.html' && a !== b) add('lines', f + ' ' + a + ' -> ' + b);
       if (!/\.css$/.test(f)) { const m = codeMoved(f, src, text); if (m) add('code', f + ': ' + m); }
+      if (!/\.m?js$/.test(f)) { const m = stylesMoved(f, src, text); if (m) add('style', f + ': ' + m); }
     }
   }
   return bad;
@@ -123,7 +158,7 @@ function selfTest(tmp) {
   const git = (...a) => execFileSync('git', a, { cwd: root, env, stdio: 'pipe' });
   const put = (f, t) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); };
   fs.mkdirSync(root); git('init', '-q');
-  const base = { 'index.html': '<!doctype html>\n<title>x</title>\n<!-- why -->\n', 'app/index.html': '<!doctype html>\n<script>\nvar a=1; // why\n</script>\n', 'app/a.js': '/* why */\nvar b=2;\n', 'site.css': '/* why */\na{}\n', '.assetsignore': '*.md\n.assetsignore\n', 'NOTES.md': 'x' };
+  const base = { 'index.html': '<!doctype html>\n<title>x</title>\n<!-- why -->\n', 'app/index.html': '<!doctype html>\n<script>\nvar a=1; // why\n</script>\n', 'app/a.js': '/* why */\nvar b=2;\n', 'site.css': "/* why */\na{font-family:'Fraunces',serif}\nb /* why */ c,/* why\n*/d{}\n", '_headers': '/*\n  X: y\n', 'robots.txt': 'User-agent: *\n', 'sitemap.xml': '<urlset/>', '404.html': '<!doctype html>\n<style>\n/* why */ p{content:"x"}\n</style>\n', 'app/sw.js': '1;\n', 'app/manifest.webmanifest': '{}', 'app/fonts/f.woff2': 'wOF2 bytes', 'app/fonts/fonts.css': '/* theirs */\n', 'icons/i.png': 'png bytes', '.assetsignore': '*.md\n.assetsignore\n', 'NOTES.md': 'x' };
   const run = (extra, after) => {
     fs.readdirSync(root).filter((f) => f !== '.git').forEach((f) => fs.rmSync(path.join(root, f), { recursive: true }));
     for (const [f, t] of Object.entries(Object.assign({}, base, extra))) put(f, t);
@@ -143,6 +178,14 @@ function selfTest(tmp) {
   red('a missing copyright line', 'notice', {}, (o) => fs.writeFileSync(path.join(o, 'app/a.js'), '\nvar b=2;\n'));
   red('one word of a script changed', 'code', {}, (o) => fs.writeFileSync(path.join(o, 'app/a.js'), '/* ' + B.NOTICE + ' */ \nvar b=3;\n'));
   red('a piece cut from an inline script', 'code', { 'app/index.html': '<!doctype html>\n<script>\nvar a=1; function f(){}\n</script>\n' }, (o) => { const p = path.join(o, 'app/index.html'); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('function f(){}', '')); });
+  const edit = (f, a, b) => (o) => { const p = path.join(o, f), t = fs.readFileSync(p, 'utf8'); if (!t.includes(a)) throw new Error('nothing to stage in ' + f); fs.writeFileSync(p, t.replace(a, b)); };
+  red('a font name changed in a stylesheet', 'style', {}, edit('site.css', "'Fraunces'", "'zz'"));
+  red('a space lost between two selectors', 'style', { 'site.css': 'b c{}\n' }, edit('site.css', 'b c', 'bc'));
+  red('a string changed in an inline style', 'style', {}, edit('404.html', '"x"', '"y"'));
+  for (const f of ['_headers', 'robots.txt', 'icons/i.png']) red(f + ' dropped by the build', 'missing', {}, (o) => fs.rmSync(path.join(o, f)));
+  for (const f of ['icons/i.png', 'app/fonts/f.woff2', 'app/fonts/fonts.css', 'app/manifest.webmanifest', '_headers']) red(f + ' emptied by the build', 'bytes', {}, (o) => fs.writeFileSync(path.join(o, f), ''));
+  red('_headers named in .assetsignore', 'must ship', { '.assetsignore': base['.assetsignore'] + '_headers\n' });
+  { const b = run({ 'app/a.js': 'console.log(1)' }); ok('a refused build leaves no folder behind', b.length > 0 && !b.some((x) => x.startsWith('left behind')) && !fs.existsSync(out), b); }
   red('a console.log', 'refused', { 'app/a.js': 'console.log(1)' });
   red("a console['debug'] in an inline script", 'refused', { 'app/index.html': "<script>console['debug'](1)</script>" });
   red('a debugger statement', 'refused', { 'app/a.js': 'debugger' });
@@ -220,7 +263,7 @@ async function browserHalf(out, files) {
     const out = path.join(tmp, 'site'), r = B.build(ROOT, out);
     console.log('what ships, built from this tree');
     const bad = judge(ROOT, out, r);
-    ok(r.files.length + ' files: every script token for token the source, no notes, one copyright line each, nothing internal, no map, log, key or AI call', bad.length === 0, bad.slice(0, 6).join(' | '));
+    ok(r.files.length + ' files: all git says should ship, scripts and styles token for token, the rest byte for byte, no notes, one copyright line each, nothing internal, no map, log, key or AI call', bad.length === 0, bad.slice(0, 6).join(' | '));
     ok('the build made it smaller', r.after < r.before * 0.97, [r.before, r.after]);
     ok('wrangler.toml builds before it deploys, and deploys the build', deployUsesBuild(fs.readFileSync(path.join(ROOT, 'wrangler.toml'), 'utf8')));
     if (ARGS.includes('--self-test')) selfTest(tmp);
