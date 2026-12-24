@@ -3274,6 +3274,42 @@ function paintShell(sig, html){
 /* Every other screen that paints over #app — onboarding, the loss holding screen, the pregnancy
    shells — has to say so, or the next shell paint would diff against markup that left the page. */
 function dropShellCache(){ _shellSig=null; _shellHtml=''; }
+/* She has left (signed out here or elsewhere, taken out of the family, account deleted), and the page does not
+   reload: whatever was drawn last would stay in the document, under the sign-in screen for a screen reader and in
+   front of the next person who signs in on this phone. So everything goes. This is a sweep, not a list: a layer
+   added tomorrow is covered without anyone thinking of it, and only the screens that speak to someone who has left
+   are named here. A frame with no words around it is the sign-in's own (Firebase puts one on the body).
+   Called from store-firebase.js: teardown, when someone had been signed in, and showAccessLost.
+   test/signout-page-emulator.test.js. */
+const LEFT_SCREENS=['llAuthOv','cubbySplash','ll-access-lost','ll-invite-mismatch','cb-del-goodbye'];
+function sweepPage(late){
+  [].slice.call(document.body.children).forEach(function(el){
+    if(/^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE|IFRAME)$/.test(el.tagName) || LEFT_SCREENS.indexOf(el.id)>=0) return;
+    if(el.id==='app' || el.id==='sheet' || el.id==='toast'){ if(el.firstChild) el.textContent=''; el.classList.remove('show'); if(el.id==='sheet') el.removeAttribute('style'); return; }
+    if(el.id==='scrim'){ el.classList.remove('show'); el.style.zIndex=''; return; }
+    var bare=!el.textContent.trim();
+    if(bare && (el.querySelector('iframe') || (late && !el.matches('img,canvas,video') && !el.querySelector('img,canvas,video')))) return;
+    el.remove();
+  });
+}
+/* Something of hers can still be on its way when she goes: a timer, a photo, a toast after a save. Until the next
+   person's own first screen (cubbyPageOpen, from store-firebase.js hideOverlay, which every one of those passes
+   through), whatever is drawn is swept again, before the browser paints it. */
+let leftWatch=null;
+window.cubbyEmptyPage=function(){
+  _sheetStack=[]; __confirmCb=null; __confirmNo=null; obStepOpen=false; obAwaitFirstLog=false; _undo=null;   // no question, step or undo of hers is left to answer
+  try{ hideToast(); }catch(e){}
+  try{ hideLoader(); }catch(e){}
+  sweepPage(false);
+  dropShellCache(); refreshTickTargets();
+  if(leftWatch) return;
+  leftWatch=new MutationObserver(function(){
+    var drawn=['app','sheet','toast'].some(function(id){ var el=document.getElementById(id); return !!(el&&el.firstChild); });
+    sweepPage(true); if(drawn) dropShellCache();
+  });
+  leftWatch.observe(document.body,{childList:true,subtree:true});
+};
+window.cubbyPageOpen=function(){ if(leftWatch){ leftWatch.disconnect(); leftWatch=null; } };
 
 /* ---- The timeline gets patched, not rebuilt ------------------------------------------------
    The Log timeline is the one list with no ceiling: scroll back far enough and it is every day
@@ -3351,6 +3387,7 @@ function refreshTickTargets(){
 }
 
 function render(){
+  if(document.getElementById('ll-access-lost')) return;   // this family is no longer hers to see: nothing of it is drawn behind the note
   try{ if(obAwaitFirstLog) obFirstLogDone(); }catch(e){}   // the first-run log step carries on after any save (board 5A)
   // Scroll position: paintShell keeps the #scroll node alive, so the browser holds the offset for
   // us. Only a real rebuild (a different shell shape, or another screen having painted over #app)
@@ -3770,6 +3807,8 @@ function _renderView(){
      which meant a surviving twin silently ended the quiet state on the very next paint and dropped a
      bereaved mother onto "A fresh day with Aria 🌿". Quiet ends when she says so, never because the
      app noticed a baby. The takeover below is still gated on having none. */
+  // Nobody knows yet whether somebody here shares a pregnancy: say so, instead of a screen that reads as if there were none.
+  if(state.babies.length===0){ const w=window.LL&&window.LL.familyWait&&window.LL.familyWait(); if(w){ renderFamilyWait(w); return; } }
   // A caregiver in a family that has no baby yet (expecting, or the pregnancy is owner-private and not
   // shared with them) must NOT see the owner's "Where are you on the journey?" stage picker — tapping
   // it would start a SECOND pregnancy inside the family they joined. Only owners set up a stage.
@@ -11004,6 +11043,16 @@ function renderCaregiverWaiting(){
       <div class="logo">Cubby</div>
       <div class="tag" style="font-size:21px;color:var(--ink);font-weight:600;margin:2px 0 6px">You're in. Nothing for you to set up</div>
       <div class="tag">${fam?`You've joined ${escapeHtml(fam)}'s Cubby.`:`You've joined the family's Cubby.`} The moment anything is logged, the last feed, sleep and nappy show up here for you too. Anything you log shows up for them the same way, with your name on it.</div>
+      <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
+    </div>
+  </div>`;
+}
+/* The family's answer has not come (LL.familyWait): Cubby's own words for it, with Settings and Log out in reach. */
+function renderFamilyWait(w={}){
+  dropShellCache(); app().innerHTML=`<div class="ob-wrap">
+    <div class="onboard ob-card fade-in">
+      <div class="logo">Cubby</div>
+      ${w.checking?`<div class="tag" role="status">Checking your Cubby…</div>`:window.cubbyConnCard(w)}
       <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
     </div>
   </div>`;

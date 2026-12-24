@@ -1,6 +1,6 @@
 /* Cubby service worker.
    Bump CACHE on every deploy so old assets are cleared. */
-const CACHE = 'little-log-v536';
+const CACHE = 'little-log-v529';
 const ASSETS = [
   '/app/',
   '/app/index.html',
@@ -223,14 +223,21 @@ self.addEventListener('fetch', (e) => {
   // every asset together, and activate claims clients — so a new build lands on the next launch
   // and HTML+JS never drift within a version. (Trade-off: a returning user may see the previous
   // build for one launch after a deploy, then it updates — standard PWA behaviour.)
+  //
+  // An address with a query (a shortcut's ?go=, an invite's ?join=) is not in the cache until this version has
+  // opened it, so with no signal she gets the saved app: '/app/', never '/app/index.html'. Production answers
+  // that one with a 307, and a browser refuses a redirected response for a page open (test/sw-saved-app.test.js).
+  // The same when our server answers a page open with a 5xx, instead of a bare error page. The address is left as it
+  // is, so the app still reads the invite or the sign-in link from it. A 4xx is an answer and stays one.
   e.respondWith(
     caches.match(req).then((cached) => {
       const net = fetch(req).then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy));
         }
+        if (res && res.status >= 500 && req.mode === 'navigate') return caches.match('/app/').then((app) => app || res);
         return res;
-      }).catch(() => cached || (isHTML ? caches.match('/app/index.html') : undefined));
+      }).catch(() => cached || (isHTML ? caches.match('/app/') : undefined));
       return cached || net;
     })
   );
