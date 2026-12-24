@@ -8,7 +8,7 @@
  * Wren's mother logs egg yesterday and peanut 180 days ago on her first phone. Then she signs in on a second phone,
  * where the full read is held (the test decides when, and how, it answers):
  *   D  while it is out: egg is shown, peanut is not, nothing is listed as not recorded, no first date is given, and
- *      every surface says older entries may be missing (the sheet, the copied summary, the printed report)
+ *      every surface says some older entries have not loaded yet (the sheet, the copied summary, the printed report)
  *   F  it fails: still exactly that, however long she looks
  *   R  she comes back online and the read is tried again and answers: peanut appears with its own date, once, the
  *      food sheet she has open redraws itself, and only foods truly not in the logs are listed as not recorded
@@ -247,7 +247,7 @@ const FAULTS = `(() => {
       ok(label + ' peanut is never listed as not recorded', !/Peanut=Not yet/.test(r.rows.join()) && !/Not recorded in Cubby[^\n]*Peanut/.test(r.copied) && !/Not recorded in Cubby[^<]*Peanut/.test(r.printed), { rows: r.rows, copied: (r.copied.match(/.*recorded.*/g) || []), printed: (r.printed.match(/.{0,30}Not recorded.{0,80}/g) || []) });
       ok(label + ' nothing at all is listed as not recorded', !/Not yet/.test(r.rows.join()) && !/Not recorded/.test(r.copied) && !/Not recorded/.test(r.printed));
       ok(label + ' the copied summary gives no first date', !/Egg \(/.test(r.copied) && !/First tried/.test(r.sheet));
-      ok(label + ' and each surface says older entries may be missing', /Older entries may be missing/.test(r.sheet) && /Older entries may be missing/.test(r.copied) && /Older entries may be missing/.test(r.printed));
+      ok(label + ' and each surface says some older entries have not loaded yet', /Some older entries haven’t loaded yet/.test(r.sheet) && /Some older entries haven’t loaded yet/.test(r.copied) && /Some older entries haven’t loaded yet/.test(r.printed));
     };
 
     if (want('D') || want('F')) {
@@ -272,7 +272,7 @@ const FAULTS = `(() => {
       const date = await B.evaluate((t) => firstTasteDate(t, true), PEANUT_AT);
       ok('R peanut appears, with its own date, once', r.peanuts === 1 && (r.copied.match(/Peanut \(/g) || []).length === 1 && r.copied.indexOf('Peanut (' + date + ')') >= 0, { peanuts: r.peanuts, copied: (r.copied.match(/.*Allergen.*/g) || []), date });
       ok('R only foods truly not in the logs are listed as not recorded', /Not recorded in Cubby: Dairy, Tree nuts, Soy, Gluten, Fish, Shellfish, Sesame/.test(r.copied), (r.copied.match(/.*recorded.*/g) || []));
-      ok('R and the printed report agrees', r.printed.indexOf('Peanut (' + date + ')') >= 0 && !/Older entries may be missing/.test(r.printed));
+      ok('R and the printed report agrees', r.printed.indexOf('Peanut (' + date + ')') >= 0 && !/Some older entries haven’t loaded yet/.test(r.printed));
       await B.browserContext().close();
     }
 

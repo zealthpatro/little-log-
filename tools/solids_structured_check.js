@@ -385,11 +385,11 @@ const solidEv = (id, over) => Object.assign({ id: id, type: 'feed', method: 'sol
     const p = await panel();
     // 07: what the logs DO show stays on the sheet; "Not yet" and first dates (an earlier one may be missing) wait.
     ok('the panel prints only what the logs hold, with no first date and no "Not yet"', p.present && p.rows.length === 1 && p.rows[0].name === 'Dairy' && p.rows[0].when === 'Tried', p.rows);
-    ok('and says older entries may be missing', await page.evaluate(() => /Older entries may be missing\./.test((document.getElementById('sheet') || {}).textContent || '')));
+    ok('and says some older entries have not loaded yet', await page.evaluate(() => /Some older entries haven’t loaded yet\./.test((document.getElementById('sheet') || {}).textContent || '')));
     const r = await page.evaluate(() => visitSummary(7));
     ok('and the clinical page does not print a not-recorded list it cannot stand behind',
       !/Not recorded in Cubby/.test(r), r.split('\n').filter((l) => /Allergens|recorded/.test(l)));
-    ok('it prints what the logs show, undated, and says older entries may be missing', /Allergens in your logs so far: Dairy\n  Older entries may be missing\./.test(r) && !/Dairy \(/.test(r), r.split('\n').filter((l) => /Allergens|missing/.test(l)));
+    ok('it prints what the logs show, undated, and says some older entries have not loaded yet', /Allergens in your logs so far: Dairy\n  Some older entries haven’t loaded yet\./.test(r) && !/Dairy \(/.test(r), r.split('\n').filter((l) => /Allergens|missing/.test(l)));
     // Nothing in the logs yet: one line, no rows.
     await load(seed({ events: [] }));
     await page.evaluate(() => { window.cubbyHistoryPending = true; });

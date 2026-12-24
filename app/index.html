@@ -8809,7 +8809,7 @@ function firstTastesPanel(b){
     ftWaitForHistory();
     const seen=ALLERGENS.filter(a=>first[a.toLowerCase()]!=null);
     if(!seen.length) return wrap(line('Still catching up on older entries.'));
-    return wrap(`<div class="csub" style="margin:-2px 0 4px">Older entries may be missing.</div>
+    return wrap(`<div class="csub" style="margin:-2px 0 4px">Some older entries haven’t loaded yet.</div>
     <div id="firstTastes">${seen.map(a=>`<div class="ft-row" style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)">
       <span class="ft-name" style="font-weight:700">${a}</span>
       <span class="ft-when" style="color:var(--ink-soft);font-weight:600;font-size:14px;text-align:right">Tried</span></div>`).join('')}</div>`);
@@ -17722,7 +17722,7 @@ function visitSummary(days,opts){
        recorded" list and the first dates are the parts that would be wrong, so only what the logs show is printed. */
     if(_introduced.length){
       L.push(`Allergens in your logs so far: ${_introduced.join(', ')}`);
-      L.push('  Older entries may be missing.');
+      L.push('  Some older entries haven’t loaded yet.');
     }
   } else if(_introduced.length){
     L.push(_line(_introduced));
