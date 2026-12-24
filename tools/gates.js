@@ -100,6 +100,8 @@ const TREE = [
   /* The daily merge train (docs/RELEASE-TRAIN.md): green PRs only, CACHE-only sw.js conflicts settled,
      real conflicts skipped and aborted, CACHE ends above production. Real git in a temp repo. */
   { name: 'train',          cmd: ['node', 'tools/train.js', '--self-test'] },
+  /* test/helpers/app-record.js, which holds a test's hand-written record against one the app saved in the same run. */
+  { name: 'app-record',     cmd: ['node', 'test/helpers/app-record.js', '--self-test'] },
   /* Two functions of one name in one scope: the later one wins and nothing says so. Read with Node's own acorn. */
   { name: 'name-twice',     cmd: ['node', 'tools/name_twice_check.js'] },
   { name: 'name-twice-red', cmd: ['node', 'tools/name_twice_check.js', '--self-test'] },
