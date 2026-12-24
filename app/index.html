@@ -2644,6 +2644,8 @@ function cubbyApplyConfig(raw, fromCache){
 }
 window.cubbyApplyConfig = cubbyApplyConfig;
 function proLaunch(){ return ('launch' in CFG.pro) ? CFG.pro.launch : PRO_LAUNCH; }
+/* "planned for March 2027" when there is a date, "on the way" when there is none: never a sentence with a gap. */
+function proWhen(){ const w=proLaunch(); return w ? 'planned for '+w : 'on the way'; }
 function proCfg(k){
   if(!PRO_SELLING && (k==='checkoutUrl' || k==='portalUrl')) return '';   // selling is a code switch (see PRO_SELLING)
   return (k in CFG.pro) ? CFG.pro[k] : PRO_CFG[k];
@@ -8680,12 +8682,13 @@ const PRO_CFG = {
   // same release; until both, the sheet falls back to the waitlist.
   checkoutUrl: '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/checkout'
   portalUrl:   '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/portal'
-  priceLine:   'Cubby Pro · $9/month, or $90/year (save 17%) · 7-day free trial'
+  priceLine:   ''   // Pro is a waitlist: no price or trial is named before it goes on sale (founder, 24 Dec 2026)
 };
-/* Pre-launch: payments aren't open yet, so the Pro sheet collects registrations
-   and shows the target launch window. Change this one string when the date moves;
-   PRO_SELLING plus a checkoutUrl (see workers/pro-billing) flip the sheet to selling. */
-const PRO_LAUNCH = 'January 2027';
+/* Pro is a waitlist: payments aren't open, and no date, price or trial is named (founder, 24 Dec 2026).
+   PRO_LAUNCH is the one place for a date: empty means none, and proWhen() words every sentence either way.
+   config/app pro.launch overrides it. PRO_SELLING plus a checkoutUrl (see workers/pro-billing) flip the sheet to selling.
+   PROMISE TO KEEP: anyone who joined the waitlist up to now was told they get a 7-day free trial at launch. */
+const PRO_LAUNCH = '';
 /* The Pro sheet's feature rows as the app ships them. config/app (layout.proSheet.features) may
    replace the whole list, never part of it. Glyphs are named; LAYOUT_GLYPHS draws them. */
 const PRO_FEATURES = [
@@ -8748,7 +8751,7 @@ function openPro(lockedFeature, tastedOut, entry){
      app the day config switches selling on. */
   const canBuy = !!proCfg('checkoutUrl') && !isNativeApp();
   /* Once selling is open on the web, the app says so plainly, with no button and no link (the founder's
-     choice, 28 Nov 2026): the waitlist words ("arrives in January", "we'll email you the moment it
+     choice, 28 Nov 2026): the waitlist words ("on the way", "we'll email you the moment it
      opens") would no longer be true. These words are compiled, not a layout slot, on purpose: plain text
      from config/app could name an outside checkout inside the app, which 3.1.1 rules out. */
   const sellingElsewhere = !!proCfg('checkoutUrl') && isNativeApp();
@@ -8772,9 +8775,9 @@ function openPro(lockedFeature, tastedOut, entry){
       : sellingElsewhere
       ? `<div class="sub pro-here" style="text-align:center;margin-top:4px">Cubby Pro is here. It isn't sold inside the app yet, and everything you use today stays free.</div>`
       : (joined
-        ? `<div class="pro-joined">✅ You're registered for Pro. We'll email you the moment it opens, ${escapeHtml(proLaunch())}</div>`
+        ? `<div class="pro-joined">✅ You're registered for Pro. We'll email you the moment it opens.</div>`
         : `<button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="joinProWaitlist()">${uiTxt(L.register||'Register for Pro')}</button>
-           <div class="csub" style="text-align:center;margin-top:8px">Cubby Pro arrives ${escapeHtml(proLaunch())}. Register now to claim your 7-day free trial at launch, ${escapeHtml(proCfg('priceLine'))}. No charge today.</div>`)}`,'star');
+           <div class="csub" style="text-align:center;margin-top:8px">Cubby Pro is ${escapeHtml(proWhen())}. Register and we'll email you when it opens. Nothing is charged.</div>`)}`,'star');
 }
 /* `plan` is required: the billing Worker picks the variant with
    `plan === 'monthly' ? LS_VARIANT_MONTHLY : LS_VARIANT_ANNUAL`, so omitting it silently sold
@@ -10078,7 +10081,7 @@ function openSettings(){
     ${pregArchiveList().length?setItem({act:'openPregArchive', tint:'preg', glyph:'🤍', title:pregArchiveList().length>1?'Your earlier pregnancies':'Your earlier pregnancy', sub:'Kept, and still yours', chev:true}):''}
     ${activeBaby()?setItem({act:'openBabyProfile', tint:'star', icon:'star', title:`${activeBaby().name||''}'s profile`, sub:'Birth details, food & allergies'}):''}
     ${setItem({act:'openFamily', tint:'feed', glyph:'👨‍👩‍👧', title:'Your profile & family', teach:{id:'openFamily', label:'your circle', guide:'sharing'}, sub:'Your name & relationship, invite people, your bear'})}
-    ${proHidden()?'':setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · launching ${proLaunch()}`})}
+    ${proHidden()?'':setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · ${proWhen()}`})}
     ${setItem({act:'shareCubby', tint:'pump', icon:'heart', title:'Share Cubby with a friend', sub:'Know another tired parent? Send them your link', chev:true})}
     ${setItem({act:'openFeedback', tint:'note', glyph:'💬', title:'Tell us how it feels', sub:'Two minutes of your thoughts makes Cubby better for every family.', chev:true})}
     ${/* This row used to promise "gentle nudges for medicine, vaccines & rituals" and two of those
