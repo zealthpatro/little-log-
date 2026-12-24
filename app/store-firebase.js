@@ -2486,15 +2486,12 @@
   }
 
   /* ---------- maternal-private sync (mhealth subcollection) ---------- */
-  // A category's own keys out of a health doc, checked as every snapshot is.
-  function matOwn(cat, raw) {
-    var I = ing(), data = ('mat' in I ? I : PASS).mat(raw), own = {};
-    MAT_CATS[cat].forEach(function (k) { if (data[k] !== undefined) own[k] = data[k]; });
-    return own;
-  }
+  // A category just sent: remembered as the server will hand it back, read the way applyMatDoc reads it (see matSeen).
   function matSent(cat, p, data, shared) {
+    var I = ing(), back = ('mat' in I ? I : PASS).mat(plainCopy(data)), own = {};
+    MAT_CATS[cat].forEach(function (k) { if (back[k] !== undefined) own[k] = back[k]; });
     knownMat[cat] = stableStringify([data, shared]);
-    matSeen[cat] = { p: p, sig: stableStringify([matOwn(cat, plainCopy(data)), shared]) };
+    matSeen[cat] = { p: p, sig: stableStringify([own, shared]) };
   }
   // Fold a category doc's data back into state.pregnancy (private fields live in memory only).
   function applyMatDoc(cat, d) {
@@ -2512,7 +2509,10 @@
        (numbers stay numbers, units on their list, lists stay lists). And a doc sets only the keys
        its own category owns: a health doc can never rewrite the visits, the stage, or who owns the
        pregnancy. An older index.html without mat() passes them through as before. */
-    var own = matOwn(cat, d.data || {}), sig = stableStringify([own, matShared[cat]]), seen = matSeen[cat];
+    var I = ing(), data = ('mat' in I ? I : PASS).mat(d.data || {});
+    var own = {};
+    MAT_CATS[cat].forEach(function (k) { if (data[k] !== undefined) own[k] = data[k]; });
+    var sig = stableStringify([own, matShared[cat]]), seen = matSeen[cat];
     if (state.pregnancy && knownMat[cat] !== undefined && seen && seen.p === state.pregnancy && seen.sig === sig) return; // nothing new: see matSeen
     knownMat[cat] = sig; // don't immediately re-write what we just received
     matSeen[cat] = { p: state.pregnancy, sig: sig };
