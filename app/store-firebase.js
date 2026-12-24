@@ -63,6 +63,20 @@
   function docKey(id) { return rawDocId[id] || String(id); }
 
   var hhRef = null, eventsRef = null, photosRef = null, notesRef = null;
+  /* How much of this family's history the phone holds (07): 'loading', 'partial' (a full read failed or came only
+     from the cache; retrying) or 'complete' (the server's answer). cubbyHistoryPending is true until 'complete',
+     for every surface that must not say "never"; window.cubbyHistoryComplete() is the same check for export. A
+     change is announced as a 'cubby-history' event, so an open sheet can redraw itself. */
+  var histRetryT = null, retryHistoryNow = null, histTry = 0, histAt = 0, histOut = false; // see historyAgain
+  function historyState(st) {
+    var was = window.cubbyHistoryState;
+    window.cubbyHistoryState = st;
+    window.cubbyHistoryPending = st !== 'complete';
+    if (was !== st) { try { window.dispatchEvent(new CustomEvent('cubby-history', { detail: { state: st } })); } catch (e) {} }
+  }
+  window.cubbyHistoryComplete = function () { return window.cubbyHistoryState === 'complete' || (!window.cubbyHistoryState && !window.cubbyHistoryPending); };
+  window.addEventListener('online', function () { if (retryHistoryNow) retryHistoryNow(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && retryHistoryNow) retryHistoryNow(); });
   var booted = false;
   var hhBootSeq = 0;         // household boots on this page; LL.hhBooted takes each new value (plan 1 Task 8)
   window.LL.hhBooted = 0;    // 0, not undefined, until the first household boot (the export and the wipe read it)
@@ -1445,6 +1459,7 @@
        (startSync). */
     if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too
     householdSeen('');
+    if (histRetryT) { clearTimeout(histRetryT); histRetryT = null; } retryHistoryNow = null;   // 07: no retry of the family left
     unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null; replayLater = null;
     unsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
@@ -4285,16 +4300,43 @@
     // visit summary) has to know that "never" currently means "not in the last four months". Set
     // here, cleared the moment the full read lands or fails; a local-only account never sets it.
     window.cubbyHistoryPending = true;
-    function hydrateFullHistory() {
-      if (hydratedHistory) return; hydratedHistory = true;
+    /* 07: only the SERVER's answer to the full read certifies all-time history. A read that fails, or one the phone's
+       cache answers, leaves history incomplete ('partial'): "never" stays unsaid, and the read is tried again.
+       EACH TRY READS HER WHOLE HISTORY (thousands of entries), so tries are few: five on a timer (4 s doubling to
+       60 s), none while offline, and after those only when the phone comes back online or Cubby comes back into
+       view, five minutes apart at least. One read is out at a time; one with no answer in a minute no longer
+       counts as out. On purpose: a signal inside that minute is dropped, not remembered, and a read that never answers
+       sets no timer, so the next signal after it, or the next open, reads again. Until then every surface says some
+       older entries haven't loaded yet, and none says "never". */
+    historyState('loading');
+    histTry = 0; histAt = 0; histOut = false;
+    function historyAgain(histRef) {
+      if (histRef !== eventsRef || window.cubbyHistoryState === 'complete' || navigator.onLine === false) return;
+      if (histOut && Date.now() - histAt < 60000) return;
+      if (histTry >= 5 && Date.now() - histAt < 300000) return;
+      if (histRetryT) { clearTimeout(histRetryT); histRetryT = null; }
+      histTry++;
+      hydrateFullHistory(true);
+    }
+    function historyIncomplete(histRef) {
+      if (histRef !== eventsRef || window.cubbyHistoryState === 'complete') return; // an older read answering after a later one brought it all
+      historyState('partial');
+      if (histRetryT || histTry >= 5 || navigator.onLine === false) return;
+      histRetryT = setTimeout(function () { histRetryT = null; historyAgain(histRef); }, Math.min(60000, 4000 * Math.pow(2, histTry)));
+    }
+    function hydrateFullHistory(retry) {
+      if (hydratedHistory && !retry) return; hydratedHistory = true;
       /* This read can still be out when she signs out (teardown nulls eventsRef) or another family is attached
          (startSync makes a new eventsRef). What it brings back then is the family she left: none of it goes into
          memory, knownEvents or serverAuthor, where the next save with no family attached would write it into this
          phone's record, and its failure says nothing about the next family's history, whose pending flag is its
          own (docs/postmortems/2026-11-19-pre-sign-in-data-reaches-next-account.md, case H). */
       var histRef = eventsRef;
+      histAt = Date.now(); histOut = true;
+      retryHistoryNow = function () { historyAgain(histRef); };
       histRef.get().then(function (snap) {
         if (histRef !== eventsRef) return;
+        histOut = false;
         applyingRemote = true; var added = 0;
         snap.forEach(function (doc) {
           var eid = ingestId(doc.id);
@@ -4304,12 +4346,13 @@
           knownEvents[eid] = JSON.stringify(stripMeta(data)); noteServerAuthor(eid, data); added++;
         });
         applyingRemote = false;
-        window.cubbyHistoryPending = false;
+        if (snap.metadata && snap.metadata.fromCache) { historyIncomplete(histRef); if (booted) rerender(); return; }
+        historyState('complete');
         // Edits a quick close left for entries older than the boot window: their base is known only now.
         if (replayLater) { var rl = replayLater; replayLater = null; try { if (replayOutboxEvents(rl)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
         if (gotApp && hhRef && hhRef.id === hid) letGoOfHeldHere(snap); // all of this family is known now: what the server holds leaves the phone's record
         if (booted) rerender(); // even with nothing added: surfaces that were waiting can now answer
-      }).catch(function (e) { if (histRef === eventsRef) window.cubbyHistoryPending = false; console.warn('events hydrate', e); });
+      }).catch(function (e) { console.warn('events hydrate', e); if (histRef === eventsRef) histOut = false; historyIncomplete(histRef); if (histRef === eventsRef && booted) rerender(); });
     }
     function subscribeEvents(query, isFallback) {
       return query.onSnapshot(function (snap) {
@@ -4331,7 +4374,7 @@
         /* A quick close's unsent entries. Guarded: whatever a stored outbox holds, it must never stop this
            snapshot from booting the app (a throw here skipped maybeBoot and left the boot to the failsafe). */
         if (replayEv) { var re = replayEv; replayEv = null; try { if (replayOutboxEvents(re)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
-        if (isFallback) window.cubbyHistoryPending = false; // unbounded listener: this IS all of it
+        if (isFallback && !(snap.metadata && snap.metadata.fromCache)) historyState('complete'); // unbounded listener, from the server: this IS all of it
         /* The full read starts with the first windowed snapshot whether or not this snapshot is the one that
            boots. It used to start only inside `if (!booted)`, so when the 3.5 s failsafe had already booted
            the app (a slow first snapshot), entries older than four months never loaded and "Still catching
