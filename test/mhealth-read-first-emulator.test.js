@@ -349,6 +349,23 @@ const FAULTS = `(() => {
       }
       return qSnap.apply(this, args);
     };
+    /* A slow server is slow to every question. A tab with no answer yet also asks it directly (askTheServer, a
+       transaction's read), so while an answer above is held, that read of the same docs gets none either. */
+    const run = F.Firestore.prototype.runTransaction;
+    F.Firestore.prototype.runTransaction = function (fn) {
+      const args = Array.prototype.slice.call(arguments);
+      args[0] = (tx) => {
+        const held = Object.create(tx);
+        held.get = (ref) => {
+          const p = String((ref && ref.path) || '');
+          const no = (window.__holdMat && /\\/mhealth\\/[^/]+\\/cat\\//.test(p)) || (window.__holdJourney && isJourney(ref));
+          if (no) { window.__asksHeld = (window.__asksHeld || 0) + 1; return Promise.reject(Object.assign(new Error('staged: no answer yet'), { code: 'unavailable' })); }
+          return tx.get(ref);
+        };
+        return fn(held);
+      };
+      return run.apply(this, args);
+    };
     window.__faultsReady = true;
   }, 5);
 })();`;
