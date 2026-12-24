@@ -51,9 +51,10 @@ const DEFAULT_TOKEN = 'line';
 // Hand-written inline handlers in app/index.html (on[a-z]+="...", so onclick, oninput, onchange and
 // onkeydown alike) whose text interpolates a value with ${...}. 284 before the AlertPill migration, 276
 // after it (onclick 276 -> 268; the dose, month and consent buttons carried ids that members write).
+// 260 once the Album S2 rebuild moved its controls to UI_ACTIONS.
 // A ratchet, not a target: it may fall and may not rise. Lower it when a migration takes more, never
 // raise it to make a run go green. Counted the same way every time, so it is comparable.
-const HANDLER_CEILING = 276;
+const HANDLER_CEILING = 260;
 // What each old inline handler passed, by position. A pass-through entry must hand on exactly these.
 const PASS_THROUGH = {
   logDose: 1, snoozeMedAlert: 2, dismissMedAlert: 2, openTemp: 0, openFeverSafetyNet: 0, openVisitSummary: 0,
@@ -72,13 +73,18 @@ const PASS_THROUGH = {
   openGrowVideo: 0, shareGrowVideo: 0, saveGrowVideo: 0, retryGrowVideo: 0,
   // 2 Dec 2026 onboarding-calm: the last onboarding sheet's setItem rows, each the inline handler it replaced
   openBirthPoster: 0, exportVaccineSchedule: 0, exportAntenatalSchedule: 0,
+  // Album S2 (24 Dec 2026): new controls, or the old inline handler by name; each passes its arguments on
+  setAlbumFilter: 1, openAlbumPhoto: 1, editInStudio: 1, makeCardFrom: 1, shareAlbumPhoto: 1, addAlbumPhoto: 0,
+  openAddMonthly: 0, openAlbumMomentAdd: 0, browseMoments: 0, openCreateMoment: 0, openMomentDetail: 1, openMilestone: 1,
+  openRelView: 1, openMemoryCard: 1, openMemoryCardChooser: 0, openThenNow: 0, makeCollage: 0, memDismiss: 1,
+  viewMonthly: 1, pickMonthly: 1, applyPreset: 1, setStudioTool: 1,
   // the home server card (layer 2); serverCardGo re-checks its own action and argument
   serverCardGo: 2
 };
 // The entries that did more than one thing inline, or guarded a late-loading global; check 13 spells
 // out each step and its order.
 const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback',
-  'obInvite', 'obVaccines', 'obPregPlan', 'obAddBaby', 'obGuide', 'serverCardDismiss'];
+  'obInvite', 'obVaccines', 'obPregPlan', 'obAddBaby', 'obGuide', 'serverCardDismiss', 'addMonthlyPhoto'];
 // Every handler a UI_ACTIONS entry may reach. Each is stubbed as a recorder.
 const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render', 'openTemp', 'openFeverSafetyNet',
   'openVisitSummary', 'openMemoryCard', 'dismissTip', 'openPosterOffer', 'dismissPosterOffer', 'ackChild',
@@ -89,7 +95,10 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo', 'retryGrowVideo',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
   'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime', 'medPickHours',
-  'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen'];
+  'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen',
+  'setAlbumFilter', 'openAlbumPhoto', 'editInStudio', 'makeCardFrom', 'shareAlbumPhoto', 'addAlbumPhoto', 'openAddMonthly',
+  'openAlbumMomentAdd', 'browseMoments', 'openCreateMoment', 'openMomentDetail', 'openMilestone', 'openRelView', 'openMemoryCardChooser',
+  'openThenNow', 'makeCollage', 'memDismiss', 'viewMonthly', 'pickMonthly', 'applyPreset', 'setStudioTool'];
 // Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.
 const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
@@ -561,6 +570,7 @@ const CHECKS = [
       if (exact(got) !== exact(want)) wrong.push(`${name}() made ${exact(got)}, want ${exact(want)}`);
     };
     steps('openDen', [['closeSheet', []], ['goDen', []]]);
+    steps('addMonthlyPhoto', [['closeSheet', []], ['pickMonthly', [undefined]]]);
     steps('openFamily', [['window.openFamily', []]]);
     steps('openFeedback', [['window.openFeedback', []]]);
     // undefined, not null: openPro reads its first argument as truthy, and JSON could never carry it

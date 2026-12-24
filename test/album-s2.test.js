@@ -1,0 +1,307 @@
+/* The Album as the founder approved it on 24 Dec 2026: structure board S2 (Photos, Moments, Keepsakes)
+ * and boards 1A to 5A. This holds the parts a parent would feel if they broke.
+ *
+ *   A. three tabs, Add in the header of each, the + button stays quick log
+ *   B. Photos (1A): one stream by age, newest first, each photo once, never a health photo
+ *   C. the studio (2A): full screen, one tool at a time, the photo stays on screen, Done then one action
+ *   D. Moments (3A): two ideas that fit his age, then her moments, the library folded and in age
+ *   E. Keepsakes (4A): one thing ready, filled months and this month only, each thing listed once
+ *   F. cards (5A): no sparse averages, one primary button, a red delete confirm
+ *   G. after a loss, Keepsakes and Next up stay quiet
+ *   H. 320px, and no page errors
+ *
+ *   node test/album-s2.test.js <base-url>      e.g. http://localhost:7812
+ *
+ * The clock is pinned to 29 Nov 2026, 10:30: Bo, born 20 April, is 7 months old.
+ * Photos are canvas-made squares. Fictional family, no real photos.
+ */
+'use strict';
+const path = require('path');
+const puppeteer = require(path.join(__dirname, '..', 'tools', 'node_modules', 'puppeteer-core'));
+const dl = require('../tools/gate_downloads');
+
+const BASE = (process.argv[2] && /^https?:/.test(process.argv[2]) ? process.argv[2] : 'http://localhost:8080').replace(/\/$/, '');
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+let pass = 0, fail = 0;
+const ok = (n, c, x) => {
+  if (c) { pass++; console.log('  ok   ' + n); }
+  else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '  ' + JSON.stringify(x).slice(0, 500) : '')); }
+  return !!c;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixture');   // shared with tools/album_shots.js
+
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'],
+    downloadBehavior: dl.downloadBehavior() });
+  const page = await browser.newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await page.evaluateOnNewDocument(CLOCK, NOW);
+  await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
+  await page.evaluate((s, seen) => {
+    localStorage.clear();
+    localStorage.setItem('little-log-v1', JSON.stringify(s));
+    localStorage.setItem('cubby-quick-uid', 'local');
+    localStorage.setItem('cubby-seen-local', JSON.stringify(seen));
+  }, SEED, SEEN);
+  await page.reload({ waitUntil: 'networkidle2', timeout: 60000 });
+  await sleep(1500);
+  await page.evaluate((ids) => {
+    ids.forEach((id, i) => {
+      const c = document.createElement('canvas'); c.width = 480; c.height = 600; const x = c.getContext('2d');
+      x.fillStyle = 'hsl(' + ((i * 47) % 360) + ',55%,62%)'; x.fillRect(0, 0, 480, 600);
+      PhotoStore.map[id] = c.toDataURL('image/jpeg', 0.8);
+    });
+  }, PHOTO_IDS);
+  const booted = await page.evaluate(() => typeof render === 'function' && !!activeBaby() && activeBaby().name);
+  ok('the app booted with Bo as the active baby', booted === 'Bo', booted);
+
+  const openTab = async (tab) => {
+    await page.evaluate((t) => { closeSheet(); if (typeof photoEditor !== 'undefined') photoEditor = null; albumTab = t; go('album'); render(); }, tab);
+    await sleep(250);
+  };
+  const sheet = () => page.evaluate(() => {
+    const s = document.getElementById('sheet'), open = s.classList.contains('show');
+    return { open, text: open ? s.innerText : '', buttons: open ? [...s.querySelectorAll('button')].map((b) => b.innerText.trim()).filter(Boolean) : [],
+      primary: open ? [...s.querySelectorAll('.btn-primary')].map((b) => b.innerText.trim()) : [] };
+  });
+  const clickText = (sel, re) => page.evaluate((s, src) => {
+    const el = [...document.querySelectorAll(s)].find((e) => new RegExp(src, 'i').test(e.innerText || e.getAttribute('aria-label') || ''));
+    if (el) el.click(); return !!el;
+  }, sel, re.source);
+
+  console.log('A. tabs and Add');
+  await openTab('photos');
+  const segs = await page.evaluate(() => [...document.querySelectorAll('#scroll .seg button')].map((b) => b.innerText.trim()));
+  ok('the three tabs read Photos, Moments, Keepsakes', segs.join() === 'Photos,Moments,Keepsakes', segs);
+  for (const t of ['photos', 'milestones', 'memories']) {
+    await openTab(t);
+    const h = await page.evaluate(() => ({ add: document.querySelectorAll('.topbar [aria-label="Add a photo or moment"]').length,
+      fab: !!document.querySelector('.qadd[aria-label="Quick log"]'),
+      inputs: !!document.getElementById('phInput') && !!document.getElementById('monthInput') }));
+    ok(t + ': one Add button in the header, + is still quick log, both pickers present', h.add === 1 && h.fab && h.inputs, h);
+  }
+  await page.evaluate(() => { const b = document.querySelector('.topbar [aria-label="Add a photo or moment"]'); if (b) b.click(); });
+  await sleep(300);
+  let sh = await sheet();
+  ok('Add offers Photo, Monthly photo and Moment', ['Photo', 'Monthly photo', 'Moment'].every((w) => sh.buttons.some((b) => b.split('\n')[0] === w)), sh.buttons);
+  await clickText('#sheet button', /^Monthly photo/);
+  await sleep(300);
+  sh = await sheet();
+  ok('Monthly photo offers every month so far, and none ahead', /Newborn/.test(sh.text) && /7 months/.test(sh.text) && !/8 months|1 year/.test(sh.text), sh.text);
+
+  console.log('B. Photos, one stream by age');
+  await openTab('photos');
+  const groups = await page.evaluate(() => [...document.querySelectorAll('#scroll .al-group')].map((g) => ({
+    title: (g.querySelector('h3') || {}).textContent || '', sub: (g.querySelector('.al-sub') || {}).textContent || '',
+    ids: [...g.querySelectorAll('.al-item')].map((i) => i.getAttribute('data-photo')) })));
+  ok('groups run newest age first', groups.map((g) => g.title).join() === '7 months,6 months,2 months,Newborn', groups.map((g) => g.title));
+  const g7 = groups[0] || { ids: [], sub: '' };
+  ok('7 months: the studio photo and the two from the logs, newest first', g7.ids.join() === 'ph_studio,ph_feed,ph_act', g7.ids);
+  ok('its line reads "November · 3 photos"', g7.sub === 'November · 3 photos', g7.sub);
+  const all = [].concat(...groups.map((g) => g.ids));
+  ok('a photo saved twice shows once', all.filter((i) => i === 'ph_sit').length === 1, all);
+  ok('a deleted photo is not shown', !all.includes('ph_gone'), all);
+  ok('a health photo never appears in the album', all.length > 0 && !all.includes('ph_health'), all);
+  ok('2 months reads June, 1 photo', groups[2] && groups[2].sub === 'June · 1 photo', groups[2]);
+  const extra = await page.evaluate(() => ({ link: [...document.querySelectorAll('#scroll .al-cardlink')].map((e) => e.innerText.trim()),
+    chips: [...document.querySelectorAll('#scroll .al-chips button')].map((e) => e.innerText.trim()),
+    old: /Saved keepsakes|Moments from the day/i.test(document.getElementById('scroll').innerText), drop: !!document.querySelector('#scroll .ph-drop') }));
+  ok('one link under this month: "Make Bo\'s 7-month card"', extra.link.join() === "Make Bo's 7-month card", extra.link);
+  ok('the two old headings and the big drop box are gone', !extra.old && !extra.drop, extra);
+  ok('filters offer the kinds there are', extra.chips.join() === 'All,Monthly,Moments,From your logs,Made by you', extra.chips);
+  await clickText('#scroll .al-chips button', /^Monthly/);
+  await sleep(250);
+  const monthly = await page.evaluate(() => [...document.querySelectorAll('#scroll .al-item')].map((i) => i.getAttribute('data-photo')));
+  ok('Monthly shows only the monthly photos', monthly.join() === 'ph_s6,ph_s2,ph_s0', monthly);
+  await clickText('#scroll .al-chips button', /^All/);
+  await sleep(200);
+  for (const id of ['ph_studio', 'ph_feed', 'ph_s6', 'ph_sit']) {
+    await page.evaluate((i) => { closeSheet(); const el = document.querySelector('#scroll .al-item[data-photo="' + i + '"]'); if (el) el.click(); }, id);
+    await sleep(300);
+    sh = await sheet();
+    ok(id + ': tap offers edit in studio, make a card and share', sh.open && /Edit in studio/i.test(sh.text) && /Make a card/i.test(sh.text) && /Share/i.test(sh.text), sh.buttons);
+  }
+
+  console.log('C. the studio');
+  await openTab('photos');
+  const studioAt = async (w, h) => {
+    await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await page.evaluate(() => { closeSheet(); photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, 'Morning', Date.now()); });
+    await page.waitForFunction(() => !!document.getElementById('photoCanvas'), { timeout: 5000 }).catch(() => {});
+    await sleep(400);
+    const base = await page.evaluate(() => ({ nav: !!document.querySelector('.nav'), fab: !!document.querySelector('.qadd'),
+      cancel: [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Cancel'),
+      done: [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Done'),
+      tools: [...document.querySelectorAll('.st-tools button')].map((b) => b.innerText.trim()),
+      gallery: !!document.querySelector('.gallery, .al-grid') }));
+    ok(w + 'px: full screen, no tab bar, no + button, no gallery under it', !base.nav && !base.fab && !base.gallery, base);
+    ok(w + 'px: Cancel and Done', base.cancel && base.done, base);
+    ok(w + 'px: five tools', base.tools.join() === 'Look,Adjust,Frame,Words,Stickers', base.tools);
+    const bad = [];
+    for (const tool of ['Look', 'Adjust', 'Frame', 'Words', 'Stickers']) {
+      await clickText('.st-tools button', new RegExp('^' + tool + '$'));
+      await sleep(250);
+      const r = await page.evaluate(() => {
+        const cv = document.getElementById('photoCanvas'), tb = document.querySelector('.st-tools');
+        if (!cv || !tb) return { panels: [], missing: true };
+        const c = cv.getBoundingClientRect(), bar = tb.getBoundingClientRect();
+        const panels = [...document.querySelectorAll('.st-panel')];
+        const p = panels[0] ? panels[0].getBoundingClientRect() : null;
+        return { panels: panels.map((x) => x.getAttribute('data-panel')), top: c.top, bottom: c.bottom, h: c.height, barTop: bar.top, barBottom: bar.bottom,
+          panelTop: p && p.top, vh: innerHeight, side: document.documentElement.scrollWidth - innerWidth };
+      });
+      if (!(r.panels.length === 1 && r.panels[0] === tool && r.top >= 0 && r.h > 150 && r.bottom <= r.panelTop + 1 && r.barBottom <= r.vh + 1 && r.side <= 0)) bad.push(Object.assign({ tool }, r));
+    }
+    ok(w + 'px: each tool alone, the whole photo above it, the tool bar on screen', !bad.length, bad);
+    await clickText('.st-tools button', /^Look$/);
+    await sleep(250);
+    const links = await page.evaluate(() => [...document.querySelectorAll('.st-row .st-link')].map((e) => Math.round(e.getBoundingClientRect().top)));
+    ok(w + 'px: the two Look shortcuts share one line', links.length === 2 && links[0] === links[1], links);
+  };
+  await studioAt(320, 640);
+  await studioAt(390, 844);
+  const before = await page.evaluate(() => state.photos.length);
+  await clickText('button', /^Done$/);
+  await sleep(900);
+  sh = await sheet();
+  const after = await page.evaluate(() => ({ n: state.photos.length, studio: !!document.getElementById('photoCanvas') }));
+  ok('Done saves the photo and closes the studio', after.n === before + 1 && !after.studio, { before, after });
+  ok('it says "Saved to Bo\'s album" and where to find it', /Saved to Bo's album/.test(sh.text) && /under 7 months in Photos/.test(sh.text), sh.text);
+  ok('one primary action, Share', sh.primary.length === 1 && /^Share/.test(sh.primary[0]), sh.primary);
+  ok('then Save to your phone and Back to the album', sh.buttons.includes('Save to your phone') && sh.buttons.includes('Back to the album'), sh.buttons);
+  await page.evaluate(() => { state.photos = state.photos.filter((p) => !String(p.caption).startsWith('Morning') || p.id === 'p_studio'); closeSheet(); });
+
+  console.log('D. Moments');
+  await openTab('milestones');
+  const mo = await page.evaluate(() => {
+    const next = [...document.querySelectorAll('#scroll .mo-next .mo-card')], rows = [...document.querySelectorAll('#scroll .mo-journal .mo-row')];
+    const br = document.querySelector('#scroll details.mo-browse');
+    return { next: next.map((c) => c.innerText.replace(/\n/g, ' | ')), rows: rows.map((r) => r.innerText.replace(/\n/g, ' | ')),
+      order: next.length && rows.length && br ? [next[0].getBoundingClientRect().top, rows[0].getBoundingClientRect().top, br.getBoundingClientRect().top] : null,
+      folded: !!br && !br.open };
+  });
+  ok('two ideas are next up', mo.next.length === 2, mo.next);
+  const tooOld = /I am (one|two|three)|birthday|years? old|(eight|nine|ten|eleven|twelve) months/i;
+  ok('both fit a 7 month old', mo.next.length === 2 && !mo.next.some((t) => tooOld.test(t)), mo.next);
+  ok('his moments are a journal, newest first', mo.rows.length === 3 && /Sitting up/.test(mo.rows[0]) && /First cuddle/.test(mo.rows[1]) && /First wave/.test(mo.rows[2]), mo.rows);
+  ok('next up, then his moments, then Browse (canvas C1)', !!mo.order && mo.order[0] < mo.order[1] && mo.order[1] < mo.order[2], mo.order);
+  ok('Browse all ideas starts folded', mo.folded === true);
+  await page.evaluate(() => { const s = document.querySelector('#scroll details.mo-browse > summary'); if (s) s.click(); });
+  await sleep(300);
+  const lib = await page.evaluate(() => {
+    const br = document.querySelector('#scroll details.mo-browse'); if (!br) return null;
+    br.querySelectorAll('details').forEach((d) => { d.open = true; });
+    return { cards: br.querySelectorAll('.gl-card').length, text: br.innerText, create: /Create your own/i.test(br.innerText), search: !!br.querySelector('#glSearch') };
+  });
+  ok('the library holds the ideas, search and Create your own', !!lib && lib.cards > 10 && lib.create && lib.search, lib && lib.cards);
+  ok('nothing past his age is in it', !!lib && !/I am two|I am one|second birthday|first birthday|Eight months old|Nine months old|Two years old/i.test(lib.text),
+    lib && (lib.text.match(/.{0,30}(I am two|I am one|birthday|Eight months old|Nine months old).{0,30}/i) || [])[0]);
+  await page.evaluate(() => render());
+  ok('it stays open across a redraw', await page.evaluate(() => !!(document.querySelector('#scroll details.mo-browse') || {}).open));
+  ok('Together keeps add someone', await page.evaluate(() => /Add someone/i.test(document.getElementById('scroll').innerText)));
+
+  console.log('E. Keepsakes');
+  await openTab('memories');
+  const kp = await page.evaluate(() => {
+    const s = document.getElementById('scroll');
+    return { heroes: [...s.querySelectorAll('.kp-hero')].map((e) => e.innerText), months: [...s.querySelectorAll('.kp-months .kp-m')].map((e) => e.innerText.replace(/[+\n]/g, '').trim()),
+      rows: [...s.querySelectorAll('.kp-list .kp-row')].map((e) => e.innerText.split('\n')[0].trim()), posters: (s.innerText.match(/birth( announcement)? poster/gi) || []).length,
+      grow: /Watch Bo grow/.test(s.innerText) };
+  });
+  ok('one thing is ready: this month\'s card', kp.heroes.length === 1 && /Bo's 7-month card/.test(kp.heroes[0]) && /Make it/.test(kp.heroes[0]), kp.heroes);
+  ok('monthly photos: the filled months and this month only', kp.months.join() === 'Newborn,2 mo,6 mo,7 mo', kp.months);
+  ok('the birth poster is listed once', kp.posters === 1, kp.posters);
+  ok('Make something lists the card, the poster, then and now, and the collage',
+    ['Monthly card', 'Birth poster', 'Then and now', 'Growth collage'].every((w) => kp.rows.includes(w)), kp.rows);
+  ok('Watch them grow is still here', kp.grow);
+  const howLine = () => page.evaluate(() => [...document.querySelectorAll('#scroll .kp-how')].map((e) => e.innerText.trim()));
+  const missed = await howLine();
+  ok('months were missed, so one line says how to add them', missed.length === 1 && /camera at the top/.test(missed[0]) && /Monthly photo/.test(missed[0]), missed);
+  const born = await page.evaluate(() => { const b = activeBaby(), was = b.birth, ph = state.photos; b.birth = now() - 5 * 86400000; state.photos = []; render();
+    const t = [...document.querySelectorAll('#scroll .kp-how')].map((e) => e.innerText.trim()); b.birth = was; state.photos = ph; render(); return t; });
+  ok('a new baby with no photos yet is told how to start', born.length === 1 && /plus/.test(born[0]), born);
+  const full = await page.evaluate(() => { const b = activeBaby(), was = b.birth; b.birth = now() - 5 * 86400000; render();
+    const n = document.querySelectorAll('#scroll .kp-how').length; b.birth = was; render(); return n; });
+  ok('nothing missed and a photo saved: no line', full === 0, full);
+
+  console.log('F. cards');
+  await page.evaluate(() => {
+    window.__drawn = [];
+    state.events.push({ id: 'e_s', babyId: 'b1', type: 'sleep', time: Date.now() - 6 * 3600000, end: Date.now() - 3600000 },
+      { id: 'e_n', babyId: 'b1', type: 'diaper', kind: 'wet', time: Date.now() - 3600000 });
+  });
+  await clickText('#scroll .kp-hero button', /Make it/);
+  await sleep(1500);
+  sh = await sheet();
+  const drawn = await page.evaluate(() => window.__drawn.slice());
+  ok('"Make it" goes straight to the finished card', sh.open && /7 months/.test(sh.text) && !/Pick a month/.test(sh.text), sh.text);
+  ok('the card was painted', drawn.includes('Bo'), drawn);
+  ok('no averages or tallies on it', drawn.includes('Bo') && !drawn.some((t) => /per day|avg|feeds|napp(y|ies)|\d\.\d\s*h/i.test(t)), drawn);
+  ok('it counts this month\'s photos', drawn.some((t) => /^3 photos this month$/.test(t)), drawn);
+  ok('one primary action: save to his album', sh.primary.length === 1 && /Save to Bo's album/.test(sh.primary[0]), sh.primary);
+  ok('share, save to your phone and another month or photo are still there',
+    sh.buttons.some((b) => /^Share/.test(b)) && sh.buttons.includes('Save to your phone') && sh.buttons.some((b) => /Change photo or month/.test(b)), sh.buttons);
+  await page.evaluate(() => {
+    closeSheet(); window.__drawn = [];
+    photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, '', Date.now());
+  });
+  await sleep(700);
+  const stats = await page.evaluate(() => { if (!photoEditor) return []; window.__drawn = []; photoEditor.template = 'stats'; photoEditor.frame = 'card'; drawPhoto(); return window.__drawn.slice(); });
+  ok('the stats style prints no averages either', stats.length > 0 && !stats.some((t) => /\/ day|per day/i.test(t)), stats);
+  await openTab('photos');
+  await page.evaluate(() => deletePhoto('p_oct'));
+  await sleep(300);
+  const red = await page.evaluate(() => {
+    const b = document.querySelector('#sheet .btn-primary'); if (!b) return null;
+    const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+    const lum = (c) => { const f = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+    const cs = getComputedStyle(b), bg = rgb(cs.backgroundColor), fg = rgb(cs.color), a = lum(bg), c = lum(fg);
+    return { bg, fg, ratio: (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05) };
+  });
+  ok('the delete confirm is red', !!red && red.bg[0] > red.bg[1] + 30 && red.bg[0] > red.bg[2] + 30, red);
+  ok('and its label is readable on it', !!red && red.ratio >= 4.5, red);
+
+  console.log('G. after a loss');
+  await page.evaluate(() => { closeSheet(); state.lossHolding = { local: { at: Date.now() } }; });
+  await openTab('memories');
+  const quietK = await page.evaluate(() => ({ hero: document.querySelectorAll('#scroll .kp-hero').length, list: document.querySelectorAll('#scroll .kp-row').length, how: document.querySelectorAll('#scroll .kp-how').length }));
+  ok('Keepsakes puts nothing forward, the list stays', quietK.hero === 0 && quietK.list > 0 && quietK.how === 0, quietK);
+  await openTab('milestones');
+  const quietM = await page.evaluate(() => ({ next: document.querySelectorAll('#scroll .mo-next').length, rows: document.querySelectorAll('#scroll .mo-journal .mo-row').length }));
+  ok('Moments has no Next up, his moments stay', quietM.next === 0 && quietM.rows === 3, quietM);
+  await page.evaluate(() => { state.lossHolding = null; });
+
+  console.log('H. 320px, and a new album');
+  await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  for (const t of ['photos', 'milestones', 'memories']) {
+    await openTab(t);
+    const o = await page.evaluate(() => { const sc = document.getElementById('scroll'); return { doc: document.documentElement.scrollWidth - innerWidth, sc: sc.scrollWidth - sc.clientWidth }; });
+    ok(t + ': nothing runs off the side at 320px', o.doc <= 0 && o.sc <= 0, o);
+    const age = await page.evaluate(() => { const e = document.querySelector('.baby-meta span'); const r = document.createRange(); r.selectNodeContents(e);
+      return { text: e.textContent, lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size }; });
+    ok(t + ': the age under her name stays on one line beside the header buttons', age.lines === 1, age);
+  }
+  await page.evaluate(() => { state.photos = []; state.events = []; state.milestones = []; state.journey = { saved: {} }; });
+  await openTab('photos');
+  const empty = await page.evaluate(() => ({ add: [...document.querySelectorAll('#scroll button')].filter((b) => /Add a photo/.test(b.innerText)).length,
+    groups: document.querySelectorAll('#scroll .al-group').length }));
+  ok('an empty album offers one "Add a photo"', empty.add === 1 && empty.groups === 0, empty);
+  /* A second function of the same name silently replaces the first: the Album once took the name of the
+     pregnancy "Add a bump or scan photo" sheet. */
+  const dup = await page.evaluate(async () => {
+    const src = await (await fetch('/app/index.html')).text();
+    const names = [...src.matchAll(/^(?:async )?function ([A-Za-z0-9_$]+)/gm)].map((m) => m[1]);
+    return { n: names.length, twice: names.filter((x, i) => names.indexOf(x) !== i) };
+  });
+  ok('no two functions in the app share a name', dup.n > 500 && dup.twice.length === 0, dup);
+  ok('no page errors', errs.length === 0, errs);
+
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  await browser.close();
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

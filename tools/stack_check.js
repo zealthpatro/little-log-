@@ -41,7 +41,7 @@ const PAIRS = [
   ['.greeting', '.greeting-sub', 'a greeting and its own second line are one sentence'],
   ['.preg-card', 'div', 'the good-read card and its own "More good reads" link belong to each other'],
   ['.prof-cards', '.csub', 'the two care cards and the caption that says "tap either to update" are one unit'],
-  ['.month-grid', 'p', 'the month grid and the caption telling you to tap a month are one unit'],
+  ['.kp-months', '.kp-how', 'the monthly photos row and the line saying how to add one are one unit'],
 ];
 
 /* EMPTY, and it should stay that way. Every one of the eight original exceptions was closed on
