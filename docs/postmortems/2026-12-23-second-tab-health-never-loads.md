@@ -2,8 +2,8 @@
 
 - **Date:** 2026-12-23
 - **Severity:** P1
-- **Duration:** live since main 5ccfabd9 (12 Dec 2026 19:08, train #76) → OPEN
-- **Status:** OPEN (found in review; no fix yet)
+- **Duration:** live since main 5ccfabd9 (12 Dec 2026 19:08, train #76) → the release carrying this file's fix
+- **Status:** FIXED (24 Dec 2026; found in review)
 - **Author:** red-team fixes lane
 
 > Policy: **every breakage gets a documented, blameless 5-Whys post-mortem.** Blameless = focus on
@@ -82,21 +82,24 @@ nothing waited for the server yet.
 - The trap was found only because a second test needed two signed-in tabs.
 
 ## What fixed it
-Not fixed yet. Options under review (no code until the approach is chosen):
-1. In a tab that is not the one listening for the browser, ask the server once (`get({ source:
-   'server' })` for her health categories and journey doc) and count that answer as the first. Still
-   the server's own word, and the smallest change.
-2. Treat "the browser is online and another tab holds the listen" as answered.
-3. Turn shared-tab persistence off (largest; changes offline behaviour across tabs).
+A tab whose listener has no server answer yet asks the server itself (`askTheServer`,
+`app/store-firebase.js`), 1.5 s after it starts listening and then further apart, 30 s at most. It
+opens only when what the server sent is exactly what this tab's own listener holds, server time
+included. A tab holding an older copy stays shut and asks again.
+
+The question is a transaction's read, thrown away before it commits, so nothing is written. The
+first plan was `get({ source: 'server' })`, but that is a listen too, and goes through the same
+shared state (read from the SDK, not tested). Turning shared-tab persistence off was the other option: larger, and it changes how
+Cubby works offline across tabs.
 
 ## Corrective actions
 | # | Action | Type (Fix/Prevent/Process/Doc) | Status |
 |---|--------|--------------------------------|--------|
-| 1 | Second-tab fix (option chosen above) | Fix | TODO |
-| 2 | A wired gate: two pages of one profile, the second opened after the first has loaded, health opens in both (red on main today) | Prevent | TODO |
-| 3 | Same gate for the journey answer on a phone holding no pregnancy | Prevent | TODO |
-| 4 | Note beside `matLoaded` and `pregAnsweredFor`: "a server answer" in a later tab | Doc | TODO |
-| 5 | Add "two tabs of one browser" to the surfaces the release checks walk | Process | TODO |
+| 1 | A later tab asks the server itself | Fix | DONE |
+| 2 | `second-tab-emu`: two tabs of one profile, health opens in both, updates still arrive, an older copy never opens (red on main at f8cf0a5b: 1.1) | Prevent | DONE |
+| 3 | The same gate for the journey with no pregnancy (red on main: 3.1), and `second-tab-mut`, four mutants | Prevent | DONE |
+| 4 | Note beside `matLoaded` and `pregAnsweredFor`: "a server answer" in a later tab | Doc | DONE |
+| 5 | "Two tabs of one browser" is a surface to stage (`docs/TESTING.md`, Adding a test) | Process | DONE |
 
 ## Lessons
 - "Not from the cache" means "the server answered" only for the tab that does the listening.
