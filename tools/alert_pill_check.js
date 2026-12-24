@@ -56,10 +56,10 @@ const DEFAULT_TOKEN = 'line';
 // after askCard (the coach mark's Got it carried its tab), 270 after the Health sheets' chips moved onto
 // chipRow (a symptom, a doctor type, a visit reason, a doctor's id and a noticed tag's index), 264 after
 // the segmented controls moved onto segRow (a push category, a guardian's uid and a condition key, twice each).
-// 248 once the Album S2 rebuild moved its controls to UI_ACTIONS.
+// 247 once the Album S2 rebuild moved its controls to UI_ACTIONS.
 // A ratchet, not a target: it may fall and may not rise. Lower it when a migration takes more, never
 // raise it to make a run go green. Counted the same way every time, so it is comparable.
-const HANDLER_CEILING = 248;
+const HANDLER_CEILING = 247;
 // What each old inline handler passed, by position. A pass-through entry must hand on exactly these.
 const PASS_THROUGH = {
   logDose: 1, snoozeMedAlert: 2, dismissMedAlert: 2, openTemp: 0, openFeverSafetyNet: 0, openVisitSummary: 0,
@@ -90,6 +90,7 @@ const PASS_THROUGH = {
   openAddMonthly: 0, openAlbumMomentAdd: 0, browseMoments: 0, openCreateMoment: 0, openMomentDetail: 1, openMilestone: 1,
   openRelView: 1, openMemoryCard: 1, openMemoryCardChooser: 0, openThenNow: 0, makeCollage: 0, memDismiss: 1,
   viewMonthly: 1, pickMonthly: 1, applyPreset: 1, setStudioTool: 1,
+  setCutout: 1, setDecor: 1, setDecorDensity: 1, toggleAnim: 0, setFrame: 1, setStamp: 1, setStampTone: 1, setStampPos: 1, setStickerSize: 1, setChar: 0, setCharArt: 1,
   // the home server card (layer 2); serverCardGo re-checks its own action and argument
   serverCardGo: 2
 };
@@ -110,7 +111,8 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen', 'dismissCoach', 'pickSymptom', 'pickDocRole', 'pickVisitReason', 'pickVisitDoctor', 'toggleVisitNewDoctor', 'toggleObsChip', 'setLogTab', 'setAlbumTab', 'pickSex', 'setMedAlerts', 'setPushAllow', 'enablePush', 'disablePush', 'setGuardian', 'setMyGuess', 'revealSex', 'setGentle', 'setCondition', 'setGlucoseTiming', 'setNzFluids', 'setStageOverride', 'openStageSheet',
   'setAlbumFilter', 'openAlbumPhoto', 'editInStudio', 'makeCardFrom', 'shareAlbumPhoto', 'addAlbumPhoto', 'openAddMonthly',
   'openAlbumMomentAdd', 'browseMoments', 'openCreateMoment', 'openMomentDetail', 'openMilestone', 'openRelView', 'openMemoryCardChooser',
-  'openThenNow', 'makeCollage', 'memDismiss', 'viewMonthly', 'pickMonthly', 'applyPreset', 'setStudioTool'];
+  'openThenNow', 'makeCollage', 'memDismiss', 'viewMonthly', 'pickMonthly', 'applyPreset', 'setStudioTool',
+  'setCutout', 'setDecor', 'setDecorDensity', 'toggleAnim', 'setFrame', 'setStamp', 'setStampTone', 'setStampPos', 'setStickerSize', 'setChar', 'setCharArt'];
 // Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.
 const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
