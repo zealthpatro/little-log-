@@ -304,6 +304,11 @@ const TREE = [
   { name: 'vax-calendar',   cmd: ['node', 'tools/vax_calendar_check.js', 'url'] },
   { name: 'homelogs',       cmd: ['node', 'tools/homelogs_gate.js', 'url'] },
   { name: 'offline',        cmd: ['node', 'tools/offline_gate.js', 'url'] },
+  /* Nunito Sans and Fraunces are kept from the first open and after every release, in a real Chrome with the server
+     gone; a font answering 500 or never answering does not hold up a new version. Seen red on bd7284b3 (#130), and
+     on four breaks: the fonts put in ASSETS, no time limit, a cached fonts.css trusted, a 500 kept. Its own
+     servers; 'url' only marks it as a Chrome gate. */
+  { name: 'offline-fonts',  cmd: ['node', 'test/offline-fonts.test.js', 'url'] },
   /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
      blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
      false, a safety hide at 8 s, and a NATIVE one in native-ios/App/CubbyLaunch.swift that gives touches
