@@ -3819,6 +3819,18 @@ async function deleteFeedbackOf(env, uid) {
   }
 }
 
+/* The certificates Android trusts to open Cubby links in the app: ANDROID_CERT_SHA256 (wrangler.toml), public
+   SHA-256 fingerprints separated by commas. One bad entry refuses the whole file: Android caches this answer, so a
+   404 is better than a list that quietly leaves out the key an install was signed with. */
+function assetLinks(env) {
+  const fps = String(env.ANDROID_CERT_SHA256 || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!fps.length || !fps.every((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x))) return new Response('not found', { status: 404 });
+  return new Response(JSON.stringify([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: 'com.littlecubby.app', sha256_cert_fingerprints: fps },
+  }]), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } });
+}
+
 export default {
   async scheduled(event, env) {
     /* The funnel has a cron of its own (wrangler.toml), so its subrequests are never shared: Workers Free
@@ -3861,6 +3873,11 @@ export default {
           }]
         }
       }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } });
+    }
+    // Android App Links: the same job for the Android app (its manifest claims /app/ and /__/auth/action).
+    if (url.pathname === '/.well-known/assetlinks.json') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
+      return assetLinks(env);
     }
     if (url.pathname === '/api/invite-peek') {
       if (request.method !== 'GET') return new Response('method not allowed', { status: 405 });
