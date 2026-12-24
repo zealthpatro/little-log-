@@ -254,6 +254,8 @@
     "support-reach": 21.8,
     "surface-token": 7.5,
     "sw-idle-reload": 60.1,
+    "sw-saved-app": 5,
+    "sw-saved-app-mut": 17,
     "t86-loss-notes": 29.9,
     "t87-undo-firstrun-meds": 26.1,
     "t88-ios-email-first": 54.7,
