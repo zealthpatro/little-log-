@@ -1,5 +1,11 @@
 # Cubby Pro billing Worker
 
+> **Legacy: do not follow this page.** It describes `worker.js`, the Stripe Worker, kept for reference only.
+> `wrangler.toml` in this directory now runs `worker-paddle.js` (the Paddle plan): the pay page at
+> pay.little-cubby.com, with no workers.dev address, deployed by hand from main only. So `npx wrangler deploy`
+> here deploys that, not what the steps below describe, and no address below is one the app may ever be pointed
+> at. The app's checkout and portal addresses stay empty until go-live. The Paddle runbook replaces this page.
+
 The payment loop for Cubby Pro ($9/month or $90/year, with a 7-day trial). A single Cloudflare
 Worker (free tier) that creates Stripe Checkout sessions, receives Stripe webhooks, and writes
 the entitlement to `households/{hid}.pro` in Firestore. No Blaze, no servers, ~$0/month.

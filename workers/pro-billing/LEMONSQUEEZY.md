@@ -1,5 +1,9 @@
 # Cubby Pro — Lemon Squeezy (Merchant of Record) go-live
 
+> **Superseded: do not follow this page.** Cubby Pro on the web moved to Paddle (the Paddle plan, Dec 2026).
+> `worker-lemonsqueezy.js` is not live, and `wrangler.toml` in this directory now runs `worker-paddle.js`.
+> The decision record below is kept for history only.
+
 > **Decision (2026-06):** Pro billing uses **Lemon Squeezy (MoR)**, not raw Stripe — as a UAE-based
 > founder selling worldwide, the MoR handles all global VAT/GST/sales-tax remittance, so we never
 > register or file foreign tax. `worker-lemonsqueezy.js` is **built but NOT live**; `worker.js`
