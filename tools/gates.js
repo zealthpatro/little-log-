@@ -199,6 +199,8 @@ const TREE = [
      dose pill, not any pill: the month card sits beside it 89 days a year. It cannot judge a missed
      "set times" slot in the four minutes around midnight, and fails there rather than guess. */
   { name: 'medalarm',       cmd: ['node', 'tools/medalarm_test.js', 'url'] },
+  /* One dose, one alert, however many tabs are open; and a tab nobody is looking at never uses the alert up. */
+  { name: 'medalarm-tabs',  cmd: ['node', 'tools/medalarm_two_tabs_test.js', 'url', '--self-test'], mut: mutOf('tools/medalarm_two_tabs_test.js', MUT_APP, 'tools/gate_downloads.js') },
   { name: 'grid',           cmd: ['node', 'tools/grid_check.js'] },
   { name: 'type-scale',     cmd: ['node', 'tools/type_scale_check.js'] },
   /* design-doc checks design/DESIGN-SYSTEM.md against the code in both directions, which is the
@@ -222,6 +224,8 @@ const TREE = [
   /* Every tab, Settings, a sheet and each toast state: a visible control a touch cannot reach (pointer-events:none),
      or an invisible layer that catches one, is red. Red on main for both T124 faults; --self-test plants one of each. */
   { name: 'tap-reach', cmd: ['node', 'test/tap-reach.test.js', 'url'] },
+  // T126: Undo toasts one line at 390 and never cut at 320; Undo stays 8 s and its clock stops under a finger
+  { name: 'toast-fit', cmd: ['node', 'test/toast-fit.test.js', 'url'] },
   { name: 'tap-reach-self', cmd: ['node', 'test/tap-reach.test.js', 'url', '--self-test'] },
   { name: 'contrast',        cmd: ['node', 'tools/contrast_check.js', 'url'] },
   { name: 'motion',          cmd: ['node', 'tools/motion_check.js', 'url'] },
