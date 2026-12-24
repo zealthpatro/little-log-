@@ -1,6 +1,6 @@
 /* Cubby service worker.
    Bump CACHE on every deploy so old assets are cleared. */
-const CACHE = 'little-log-v524';
+const CACHE = 'little-log-v538';
 const ASSETS = [
   '/app/',
   '/app/index.html',
@@ -223,6 +223,10 @@ self.addEventListener('fetch', (e) => {
   // every asset together, and activate claims clients — so a new build lands on the next launch
   // and HTML+JS never drift within a version. (Trade-off: a returning user may see the previous
   // build for one launch after a deploy, then it updates — standard PWA behaviour.)
+  //
+  // An address with a query (a shortcut's ?go=, an invite's ?join=) is not in the cache until this version has
+  // opened it, so with no signal she gets the saved app: '/app/', never '/app/index.html'. Production answers
+  // that one with a 307, and a browser refuses a redirected response for a page open (test/sw-saved-app.test.js).
   e.respondWith(
     caches.match(req).then((cached) => {
       const net = fetch(req).then((res) => {
@@ -230,7 +234,7 @@ self.addEventListener('fetch', (e) => {
           const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy));
         }
         return res;
-      }).catch(() => cached || (isHTML ? caches.match('/app/index.html') : undefined));
+      }).catch(() => cached || (isHTML ? caches.match('/app/') : undefined));
       return cached || net;
     })
   );
