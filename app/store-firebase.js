@@ -266,6 +266,7 @@
   var pregPhotoUnsubOther = null;   // one foreign journey's photos (when her doc is shared with me)
   var pregPhotoOtherOwner = null;   // whose foreign photos we listen to
   var circlePhotoIds = {};          // ids currently present in the circle-visible /photos collection
+  var circlePhotoAuthor = {};       // who added each of those records: who else may delete it (PhotoStore.mayDelete)
   var pregBytesMigrating = false;   // one in-flight migration pass at a time
   window.LL.memberEmails = {};      // PRIV-2: owner-only mirror of /memberEmails (uid -> email)
   var memberEmailsUnsub = null;     // owner-only listener on /memberEmails
@@ -1482,7 +1483,7 @@
     pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
-    pregPhotoOtherOwner = null; circlePhotoIds = {}; pregBytesMigrating = false;
+    pregPhotoOtherOwner = null; circlePhotoIds = {}; circlePhotoAuthor = {}; pregBytesMigrating = false;
     ownPregPhotoIds = {}; otherPregPhotoIds = {};
     PhotoStore.privIds = {}; PhotoStore.map = {}; // one account's photo bytes never survive into the next session
     if (memberEmailsUnsub) { try { memberEmailsUnsub(); } catch (e) {} memberEmailsUnsub = null; }
@@ -4544,6 +4545,8 @@
       changes.forEach(function (ch) {
         var pid = ingestId(ch.doc.id);
         var bytes = ch.type === 'removed' ? '' : ing().photo(ch.doc.data().data);
+        if (ch.type === 'removed') delete circlePhotoAuthor[pid];
+        else circlePhotoAuthor[pid] = ch.doc.data().authorId;
         if (!bytes) {
           delete circlePhotoIds[pid];
           // A migrated pregnancy photo leaves the circle collection while its bytes live on
@@ -5624,6 +5627,16 @@
       try { await hhRef.collection('pregnancy').doc(uidNow).collection('photos').doc(docKey(id)).delete(); } catch (e) {}
     }
   };
+  /* May this person delete the photo's bytes? As firestore.rules have it: a circle photo, the family owner or
+     who added it; a journey photo, its own owner. Anything not known yet is no, so the 30-day clear of
+     Recently deleted leaves it for a phone that may (test/recently-deleted-purge.test.js). */
+  PhotoStore.mayDelete = function (id) {
+    if (!photosRef || otherPregPhotoIds[id]) return false;
+    if (ownPregPhotoIds[id]) return true;
+    var uidNow = auth.currentUser && auth.currentUser.uid;
+    return window.LL.role === 'owner' || (!!uidNow && circlePhotoAuthor[id] === uidNow);
+  };
+  PhotoStore.someoneElses = function (id) { return !!circlePhotoIds[id] && !PhotoStore.mayDelete(id); };
   PhotoStore.load = async function () {};
   PhotoStore.save = async function () {};
 
