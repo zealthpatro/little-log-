@@ -135,6 +135,7 @@ const TREE = [
      and tools/web_shots.js; other servers still close their own, and nothing checks adoption. Real sockets. */
   { name: 'close-server',    cmd: ['node', 'tools/close_server.js', '--self-test'] },
   { name: 'preg-tick-race', cmd: ['node', 'test/preg-tick-race.test.js', 'url'] },
+  { name: 'quick-saves',    cmd: ['node', 'test/quick-saves.test.js', 'url'] }, // the server's answer to one save never takes away the next, not yet sent
   { name: 'two-caregivers', cmd: ['node', 'test/two-caregiver-journey.test.js', 'url'] },
   { name: 'mkt-contrast',   cmd: ['node', 'tools/marketing_contrast_check.js', 'url'] },
   { name: 'type',           cmd: ['node', 'tools/type_check.js', 'url'] },
@@ -905,7 +906,7 @@ const GIT_REPO_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_
    has no switch for it in the environment: it reads `usage` from $XDG_CONFIG_HOME/configstore/firebase-tools.json,
    or ~/.config without one. So every gate gets a config folder of this run's own with usage off, and the person's
    own file is never written. Everything else in their folder (git's global ignore) is linked through. Every gate, not
-   only the emulator tier: preg-tick-race and two-caregivers start the CLI from the tree tier. Its exit code still
+   only the emulator tier: preg-tick-race, quick-saves and two-caregivers start the CLI from the tree tier. Its exit code still
    counts, so an emulator that breaks is still red (test/cli-stats.test.js). CI never had the setting. */
 let cliConfig = null;
 function cliConfigDir() {
