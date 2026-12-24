@@ -357,6 +357,20 @@ worktree through the real hook (which runs no gates now) and, through a two-line
    A Mac-only file (a `*_check.sh`, `*_smoke.sh` or `*_proof.sh` gate, an XCTest file, a Kotlin widget test) is
    always excused this way, with `ranBy:` the script that runs it, and that script must name the file.
 
+## A broken copy that never ran
+
+A test that answers `/app/store-firebase.js` with a broken copy, then opens the app again in the same browser, can be
+handed the real file: the app's service worker answers from its own cache and never asks the test. Found 24 Dec 2026,
+when a mutant had been grading the unbroken app since 4 Dec. So:
+
+1. Call `page.setBypassServiceWorker(true)` before `setRequestInterception(true)`, on every page.
+2. Prove which copy is running: add a marker to the copy you serve, read it back on the page, and throw if it is
+   missing. Throw, never a failed row: a mutant run counts a failed row as the red it wanted.
+3. Reach the guard. With the right copy running, that mutant still passed, because the section never edited the
+   record that had changed elsewhere.
+
+`tools/swapped_copy_check.js` (gate `swapped-copy`) enforces the first. It reads text, one verdict per file.
+
 ## When a push is refused
 
 - `product code changed and no test or gate did`: product code is `app/**/*.js`, `app/**/*.html`,
@@ -525,6 +539,7 @@ restores the holding screen, and update `FLAKE` in the test.
 | gate-limit | `GATES_SELF_TEST_SOURCE=<main 3989e21a's gates.js> node tools/gates.js --self-test-gate-limit`: 15 of 18 red. That runner has no limit: its run with a gate that never ends was still going when the self-test killed it at 25 s, so no FAIL line, no record, the gate after it never ran, and the gate, its child, the child's detached grandchild and the orphan of its group were all left running; the gate that exits 0 leaving a detached child on its output held its run to the 25 s kill too; it exports no `gateLimit`; a SIGINT reached neither the gate nor its child, and a SIGTERM, SIGHUP or SIGALRM ended the gate but not its child. Against this lane's first runner (c816a2a6): 2 of 18 red, the detached grandchild left running (no walk down from the gate) and no `gateLimit` to check. Mutants of the new runner (15 Dec 2026), each red on its own line: no limit at all (10 of 18, the run unbounded), the limit killing only the gate's pid (1: the orphan of its group, which no walk can see, outlived it), no walk down from the gate (1: the detached grandchild outlived it), the last line left out of the FAIL line (1), a gate that caught the SIGTERM and exited 0 passing (1: `zz-limit-term0 ok 8.4s ran out of its 3 s limit`, as the skeptic saw `household-guard` pass), no bound on output held after the kill (1: the run held to the 25 s kill), no cap on a recorded time (1), no cap on a gate's own `limitS` (1), the running gate left behind as the runner exits (4: each signal left the gate and its child running). The gate runs eight of these itself each time (all but the `limitS` cap) and fails if one stays green: with its term0 check made always green, the exit-0 mutant stayed green and the gate failed (1 of 26). Green on Node 26 and on Node 22 |
 | close-server | `--self-test` rebuilds closeServer from its own source three ways, and each must turn its case red on every run: without `closeAllConnections()` (case (b), a request whose headers never end, on every Node; case (a), a socket that never sends a byte, where the old rule holds: Node 24 and older, CI's 22 among them), without its bound (a net.Server holding a socket never settles), and rejecting a server that is not running (closed twice, never listened). 15 Dec 2026, on copies of the file: closeAllConnections cut, (b) red on Node 26.5.1 and (a) and (b) red on 24.24.0; the bound cut, the bound case red on both; the half request completed, (b)'s control red on both (a control that cannot hold proves nothing) |
 | craft | `--self-test` runs the real tree first, then stages each of the 28 checks red in a scratch tree (the failure must name the check id), ten brand rulings green, a ratchet rise red with old -> new and a fall green with the tighten line, and the command line end to end. By hand on 2026-11-26: a copied tree with one buzzword and one more em dash on a baselined page exited 1 naming `buzz-hard` and `emdash-body`; the clean copy exited 0 |
+| swapped-copy | 24 Dec 2026: red on `tools/inapp_pro_check.js` before its bypass (a second visit to `/app/` there was answered by production's service worker), and with the bypass line cut from `test/second-tab-emulator.test.js`. `--self-test` stages a swap with no bypass, one only in a comment, and a stale excuse |
 | test-wiring | `--self-test` plants an unwired test, a comment-only mention, a stale excuse, a missing file; on the base tree it named 12 orphans |
 | change-test | `--self-test` builds a throwaway repo: code-only push red, code + test green, `Test-exempt` green |
 | prepush-tier | 28 Nov 2026 rewrite: `PREPUSH_HOOK=<old hook> node test/prepush-tier.test.js`, the hook of 4e50b5e6 and the push-lock hook after it each fail 16 of 23 (main not refused, gates on a branch push, node_modules demanded); the new hook passes 23 of 23. Before that: the hook before Nov 2026 failed 11 of 15; the 13 Nov hook failed the two java lines (a stub java that cannot run was waved through). 28 Nov 2026 (claude/push-no-lock): the 6731b9de hook fails 1 of 24, "no branch push above made or took the machine push lock"; this hook 24 of 24 |
