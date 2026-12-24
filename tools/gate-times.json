@@ -296,6 +296,10 @@
     "worker-routes": 0.6,
     "xss-leaf-static": 1,
     "xss-sink": 432.7,
-    "yesterday-card": 55.1
+    "yesterday-card": 55.1,
+    "close-offline": 75,
+    "close-offline-mut": 150,
+    "second-tab-emu": 46,
+    "second-tab-mut": 150
   }
 }
