@@ -322,7 +322,8 @@ export function householdPage(m) {
   const title = 'Household ' + h.display_no + (h.owner_first_name ? ' · ' + h.owner_first_name + "'s family" : '');
   const owner = h.members.find((p) => p.role === 'owner') || h.members[0] || {};
   /* No time zone chip until phase 3 (spec §6.2: "time zone from 3"); families are told first. */
-  const plan = (h.plan === 'pro' ? 'Pro' : 'Free') + (h.waitlisted ? ' · on the Pro waitlist' : '');
+  /* Pro is pro.active (reduce.mjs); the billing status beside it is a detail from the live read only. */
+  const plan = (h.plan === 'pro' ? 'Pro' : 'Free') + (h.billing_status ? ' · billing: ' + h.billing_status : '') + (h.waitlisted ? ' · on the Pro waitlist' : '');
   const from = owner.uid ? cameFrom(owner, h) : '';
   const notes = h.members.map((p) => ({ name: p.name || 'Someone', v: ((m.fresh.users.get(p.uid) || {}).teamNotes || p.team_notes || 'on') }));
   const allSame = notes.every((x) => x.v === (notes[0] || {}).v);
