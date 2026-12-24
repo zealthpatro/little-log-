@@ -113,6 +113,10 @@ const TREE = [
   { name: 'gate-downloads',  cmd: ['node', 'tools/gate_downloads.js', '--self-test', 'url'] },
   /* What the summary prints of a failing gate: every FAIL line and the 3 after it survive the elision. */
   { name: 'failure-excerpt', cmd: ['node', 'tools/gates.js', '--self-test-excerpt'] },
+  /* A page error in a test with the real Firestore client says where it happened and what the server had just sent,
+     never what was in it (24 Dec 2026). --self-test breaks the helper seven ways first.
+     'url' because it opens Chrome: it serves its own page and ignores the address. */
+  { name: 'crash-report', cmd: ['node', 'test/crash-report.test.js', '--self-test', 'url'] },
   /* Every gate has a time limit (run() below): a gate that never ends, and what it started, are killed, its FAIL line
      names the limit and its last line, the next gate runs; each signal the runner ends on takes the running gate
      with it; the header names the gates with no recorded time. Against a real runner in a temp tree, with thirteen
@@ -678,6 +682,7 @@ const EMU_GATES = [
   { name: 'next-account-cache-mut', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true }, // T101: each guard taken out of the served store turns its own rows red
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
+  { name: 'signout-page-emu', self: ['node', 'test/signout-page-emulator.test.js'] }, // once she has left, the page holds none of her Cubby: under the sign-in screen, for a screen reader, or for the next person (real client, real rules)
   { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
   { name: 'signout-offline-owner-emu', self: ['node', 'test/signout-offline-owner-emulator.test.js'] }, // an offline Log out keeps her journey tick and BP reading saved just before (T95; real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
@@ -1024,8 +1029,8 @@ function childEnv(env) {
        emulator shard 28.7, chaos at 1200 s for its 313, of its 60 minutes), 12 before GitHub's kill, room for the
        summary and the artifact upload. usage-tracker-emu took
        872.8 s on the Mac on 29 Nov (0.73 of the cap); without the cap its limit would be 50 min, past the job. The
-       `gates` job (the Chrome-free gates, one after another) plans 36.4 min (its slowest of the ten runs took 34.5)
-       and 52.2 with brand-py run out to its limit, so its timeout-minutes is 60, not 45 (.github/workflows/gates.yml).
+       Chrome-free gates run in 3 parts (`gates-part`, 24 Dec 2026), each planning 14.9 min; brand-py run out to its
+       limit ends its part under 36 of the 45 (.github/workflows/gates.yml).
        gate-limit's own 600 s (its limitS, until CI has timed it) run out adds 9.2 min to a job; brand-py's adds 14.6.
      5 s grace: puppeteer's own SIGTERM handler closes Chrome, and firebase-tools' stops its Java. Both run in
        process groups of their own, which the group kill misses, so they are reached as processes under the gate:
@@ -1220,14 +1225,14 @@ const verdictCell = (pass, ms) => (pass ? 'ok  ' : 'FAIL') + '  ' + String((ms /
 const EXCERPT_HEAD = 10, EXCERPT_TAIL = 25;
 /* And every FAIL line, with the 3 after it (a check's got: detail is the line after), wherever it falls: a
    long gate's failure sits in its middle, and S21.again-flows failed on CI three times in Nov 2026 with its
-   detail among the elided lines. */
+   detail among the elided lines. So is every CRASH line: where a page error happened (test/helpers/crash-report.js). */
 const EXCERPT_AFTER = 3;
 function excerpt(out) {
   const lines = String(out).split('\n');
   const HEAD = EXCERPT_HEAD, TAIL = EXCERPT_TAIL;
   if (lines.length <= HEAD + TAIL) return lines.join('\n');
   const keep = lines.map((l, i) => i < HEAD || i >= lines.length - TAIL);
-  lines.forEach((l, i) => { if (/\bFAIL\b/.test(l)) for (let j = i; j <= i + EXCERPT_AFTER && j < lines.length; j++) keep[j] = true; });
+  lines.forEach((l, i) => { if (/^\s*CRASH\b/.test(l)) keep[i] = true; if (/\bFAIL\b/.test(l)) for (let j = i; j <= i + EXCERPT_AFTER && j < lines.length; j++) keep[j] = true; });
   const shown = [];
   for (let i = 0; i < lines.length;) {
     if (keep[i]) { shown.push(lines[i]); i++; continue; }
@@ -1253,7 +1258,7 @@ function selfTestExcerpt() {
       '  ok   S21.next one',
       '  ok   S21.and the next',
       '  ok   S21.fourth after: may go',
-    ], pad('S22', 40), [
+    ], pad('S22', 20), ['CRASH Mona: the Firestore client failed, thrown +1.200s after it opened', 'CRASH   at a.b (x.js:1:2)', 'CRASH     +1.100s Listen 4: target REMOVE [2] cause 7'], pad('S22', 40), [
       '  FAIL S23.second a second failure',
       '         got: {"second":true}',
     ], pad('S24', 40), ['self-test: 26 of 26 mutants caught', 'USAGE-TRACKER SELF-TEST: PASS']).join('\n');
@@ -1262,6 +1267,7 @@ function selfTestExcerpt() {
   ok('with its got: detail', /got: \{"oldHid":"h1","back":"h2","seen":"zz-del-late","sent":\[\]\}/.test(got), got);
   ok('and the two lines after that', gl.includes('  ok   S21.next one') && gl.includes('  ok   S21.and the next'), got);
   ok('a second FAIL and its detail too', gl.includes('  FAIL S23.second a second failure') && gl.includes('         got: {"second":true}'), got);
+  ok('where a page crashed is printed whole, from the middle of the output', gl.filter((l) => /^CRASH/.test(l)).length === 3, got);
   ok('the head is kept (the run names what it graded)', gl[0] === 'usage-tracker (emulator tier): http://127.0.0.1:1  sections S21', gl[0]);
   ok('the tail is kept', gl[gl.length - 1] === 'USAGE-TRACKER SELF-TEST: PASS', gl[gl.length - 1]);
   ok('the rest is still elided, and says how much', /lines elided/.test(got) && gl.length < out.split('\n').length && !gl.includes('  ok   S22.20 a check that passed'), gl.length);

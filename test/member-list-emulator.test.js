@@ -34,6 +34,7 @@ const net = require('net');
 const path = require('path');
 const http = require('http');
 const { execFileSync, spawn } = require('child_process');
+const { reportCrash } = require('./helpers/crash-report.js');
 
 const ROOT = path.join(__dirname, '..');
 const SELF_TEST = process.argv.includes('--self-test');
@@ -139,7 +140,7 @@ const proxy = net.createServer((page) => {
     args: ['--no-sandbox', '--disable-gpu', '--disable-features=LocalNetworkAccessChecks', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
   const AUTH_PROJECT = process.env.GCLOUD_PROJECT || EXEC_PROJECT;
   const appUrl = `http://localhost:${WEB_PORT}/app/?fsemu=${LATE_PORT}&authemu=${AUTH_PORT}`;
-  let seq = 0, store = null;
+  let seq = 0, opened = 0, store = null;
 
   const run = async (sections, src) => {
     store = src; const rows = [];
@@ -166,6 +167,7 @@ const proxy = net.createServer((page) => {
     };
     const openPage = async (ctx, cpu) => {
       const page = await ctx.newPage(); wire(page);
+      if (store === null) await reportCrash(page, 'page ' + (++opened));   // a graded or broken store crashes on purpose
       if (cpu > 1) await page.emulateCPUThrottling(cpu);
       await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
       await page.setBypassServiceWorker(true);   // the store under test, never a copy the worker cached

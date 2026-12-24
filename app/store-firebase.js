@@ -482,6 +482,7 @@
      a boot finishing underneath must not take that cover down. Released when the wait ends, and at teardown. */
   var premiseCover = false;
   function hideOverlay() {
+    try { if (window.cubbyPageOpen) window.cubbyPageOpen(); } catch (e) {}   // someone's own screen comes next: the page may be drawn on again (cubbyEmptyPage)
     if (premiseCover) return;
     if (_statusRot) { clearInterval(_statusRot); _statusRot = null; }
     var ov = document.getElementById('llAuthOv'); if (ov) ov.remove();
@@ -1435,14 +1436,18 @@
       clearTimeout(pushTimer); pushTimer = null;
       try { await Promise.race([pushNow(), new Promise(function (r) { setTimeout(r, 3000); })]); } catch (e) {}
     }
-    teardown(); auth.signOut();
+    // Refused, she is still signed in with her page already emptied: a reload shows it to her again.
+    teardown(); Promise.resolve(auth.signOut()).catch(function (e) { console.warn('sign out', e && e.code); location.reload(); });
     // The address kept for her sign-in link (sendCode, sendLink) goes with her: a shared phone keeps nothing of hers.
     try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
     } finally { relistenHold = false; }
   };
 
   var signedInAs = '';   // T101: who signed in on this page, family attached or not
+  // Everything drawn for the person who has left goes from the page (app/index.html cubbyEmptyPage says why).
+  function emptyPage() { try { if (typeof window.cubbyEmptyPage === 'function') window.cubbyEmptyPage(); } catch (e) { console.warn('empty page', e); } }
   function teardown() {
+    var someoneLeft = !!(signedInAs || syncUid || hhRef);   // not a page nobody has signed in on: it keeps the words it came with
     premiseCover = false; relistenArmed = false;   // a sign-out from a wait's card: the next screen is hers to show
     cancelRelisten();   // nor is a re-listen of the family she left
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
@@ -1513,6 +1518,7 @@
     knownPregArchive = null; pregArchiveLoaded = false; pregArchiveStamp = 0; pregArchCacheSig = null;
     state.handoff = null;
     handoffMigrated = false;
+    if (someoneLeft) emptyPage();
   }
 
   /* ---------- remote config (config/app) ----------
@@ -3952,6 +3958,7 @@
       + '<div id="ll-al-rec-row" hidden style="margin-top:10px"><button id="ll-al-rec" type="button" style="border:none;background:none;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;color:' + OV_SOFT + ';font-size:var(--fs-lead,15px);font-weight:700;line-height:1.35;text-decoration:underline">Delete my pregnancy records from that family</button></div>'
       + '</div>';
     document.body.appendChild(ov);
+    emptyPage();
     /* The note goes once she is signed out, by its button or any other way. Signing out does not
        reload, so it used to stay at 3000 under the sign-in screen (99999) and then sit over her next
        Cubby the moment that one booted: a new family she could not see, still flagged as the one she
@@ -3984,6 +3991,9 @@
       var busy = false;
       rec.onclick = function () {
         if (busy) return;
+        // The question and the word after it are drawn on the page this note emptied, so her tap opens it again.
+        // Nothing of the family comes back with it: render() draws nothing while this note is up.
+        try { if (window.cubbyPageOpen) window.cubbyPageOpen(); } catch (e) {}
         window.confirmSheet({
           title: 'Delete your pregnancy records?',
           body: 'This removes your journey, health notes and pregnancy photos from that family’s Cubby. It can’t be undone.',
@@ -5164,7 +5174,10 @@
     try { dropFamilyFromMemory(); } catch (e) {}
     releaseDevicePushNoWrite();
     teardown();
-    try { await auth.signOut(); } catch (e) { console.warn('sign-out after a deletion stopped at the login', e && (e.code || e.message)); }
+    try { await auth.signOut(); } catch (e) {
+      console.warn('sign-out after a deletion stopped at the login', e && (e.code || e.message));
+      try { if (window.cubbyPageOpen) window.cubbyPageOpen(); } catch (x) {}   // still signed in, so what is left to do is said as a toast on this page (doDeleteAccount)
+    }
   }
   /* Does the server refuse her this family's record? Every member may read it (firestore.rules, isMember), so a
      refusal from the server, never the phone's cache, means she is no longer in it, or it no longer exists. */
