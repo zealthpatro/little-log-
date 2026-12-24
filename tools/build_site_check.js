@@ -54,6 +54,20 @@ function leftovers(rel, text) {
   return { ours: c.filter((s) => s === B.NOTICE).length, other: c.filter((s) => s !== B.NOTICE) };
 }
 
+/* Every script in a file as its tokens: read from the source and from the output here, so nothing the build does
+   between the two (a cut, a rename, a stand-in) can pass by checking itself. */
+function codeOf(rel, text) {
+  const toks = (code, module) => { const o = []; for (const k of acorn.tokenizer(code, { ecmaVersion: 'latest', sourceType: module ? 'module' : 'script', allowHashBang: true })) o.push(k.type.label + ' ' + code.slice(k.start, k.end)); return o; };
+  const parts = /\.html$/.test(rel) ? scriptsOf(text).parts.filter((p) => p.js !== undefined) : [{ js: text, module: /\.mjs$/.test(rel) }];
+  return parts.map((p) => toks(p.js, p.module));
+}
+function codeMoved(rel, src, built) {
+  const a = codeOf(rel, src), b = codeOf(rel, built);
+  if (a.length !== b.length) return a.length + ' scripts -> ' + b.length;
+  for (let s = 0; s < a.length; s++) for (let i = 0; i < Math.max(a[s].length, b[s].length); i++) if (a[s][i] !== b[s][i]) return 'script ' + (s + 1) + ' has "' + b[s][i] + '" where the source has "' + a[s][i] + '"';
+  return '';
+}
+
 /* Everything that must hold of a built folder. Returns the list of what does not. */
 function judge(root, out, r) {
   const bad = [], add = (k, d) => bad.push(k + ': ' + d);
@@ -79,9 +93,10 @@ function judge(root, out, r) {
       if (l.ours !== 1) add('notice', f + ' carries it ' + l.ours + ' times');
       if (/\n?\/\/[#@] *sourceMappingURL/.test(text)) add('source map', f);
       /* Same line count, so an error's line number is the source's. HTML may lose a break inside a word. */
-      const a = fs.readFileSync(path.join(root, f), 'utf8').split('\n').length, b = text.split('\n').length;
+      const src = fs.readFileSync(path.join(root, f), 'utf8'), a = src.split('\n').length, b = text.split('\n').length;
       if (a !== b && !/\.html$/.test(f)) add('lines', f + ' ' + a + ' -> ' + b);
       if (f === 'app/index.html' && a !== b) add('lines', f + ' ' + a + ' -> ' + b);
+      if (!/\.css$/.test(f)) { const m = codeMoved(f, src, text); if (m) add('code', f + ': ' + m); }
     }
   }
   return bad;
@@ -98,12 +113,6 @@ function selfTest(tmp) {
   ok('strings, regexes and templates keep their slashes; every comment goes', /\/\/ not a comment/.test(s.code) && /nor this/.test(s.code) && /\/\/ kept <!-- kept -->/.test(s.code) && !/gone|two|lines/.test(s.code), s.code);
   ok('and no line moves, and return/**/a does not become returna', s.code.split('\n').length === js.split('\n').length && /return a/.test(s.code), s.code);
   ok('a line break inside a comment still ends a statement', B.stripJs('var a=1/*\n*/var b=2', 's', false).code === 'var a=1\nvar b=2');
-  const den = (flag, more) => 'const FEATURES={den:' + flag + '};\nconst DEN_DAYS=[1,\n2];\nfunction goDen(){ openDenMeals() }\nfunction openDenMeals(){ return DEN_DAYS }\nfunction hidden(){}\nvar b=FEATURES.den?`<b\n onclick="goDen()">`:"";' + (more || '');
-  const off = B.holdBack(den('false'), 's'), on = B.holdBack(den('true'), 's');
-  ok('a parked feature stays home, line for line, and its neighbours stay', off.held.join() === 'DEN_DAYS,openDenMeals' && !/DEN_DAYS|openDenMeals|onclick/.test(off.code) && /function goDen\(\)\{\}/.test(off.code) && /hidden/.test(off.code) && off.code.split('\n').length === den('false').split('\n').length, off);
-  ok('the companion: switched on, it ships whole', on.held.length === 0 && on.code === den('true'), on);
-  let threw = ''; try { B.holdBack(den('false', '\nvar h=`<i onclick="openDenMeals()">`;'), 's'); } catch (e) { threw = e.message; }
-  ok('a button still pointing at a parked feature stops the build', /still used: openDenMeals/.test(threw), threw);
   const css = B.stripCss('a::before{content:"/* kept */"}/* gone */\nb/* gone */.c{x:url(//h/*k)}\n/* gone */d{}');
   ok('CSS strings and urls survive, comments go, and b.c does not become "b .c"', /\/\* kept \*\//.test(css) && /url\(\/\/h\/\*k\)/.test(css) && /b\/\*\*\/\.c/.test(css) && !/gone/.test(css), css);
   const h = B.stripHtml('<p title="<!-- kept -->">a<!-- gone\n -->b</p> <!-- gone -->\n<textarea><!-- kept --></textarea><script type="application/ld+json">{"u":"https://x"}</script>', 's').code;
@@ -132,6 +141,8 @@ function selfTest(tmp) {
   red('a comment left in a page', 'comment', {}, (o) => fs.appendFileSync(path.join(o, 'index.html'), '<!-- left -->'));
   red('a comment left in a stylesheet', 'comment', {}, (o) => fs.appendFileSync(path.join(o, 'site.css'), '/* left */'));
   red('a missing copyright line', 'notice', {}, (o) => fs.writeFileSync(path.join(o, 'app/a.js'), '\nvar b=2;\n'));
+  red('one word of a script changed', 'code', {}, (o) => fs.writeFileSync(path.join(o, 'app/a.js'), '/* ' + B.NOTICE + ' */ \nvar b=3;\n'));
+  red('a piece cut from an inline script', 'code', { 'app/index.html': '<!doctype html>\n<script>\nvar a=1; function f(){}\n</script>\n' }, (o) => { const p = path.join(o, 'app/index.html'); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('function f(){}', '')); });
   red('a console.log', 'refused', { 'app/a.js': 'console.log(1)' });
   red("a console['debug'] in an inline script", 'refused', { 'app/index.html': "<script>console['debug'](1)</script>" });
   red('a debugger statement', 'refused', { 'app/a.js': 'debugger' });
@@ -156,7 +167,7 @@ const serve = (dir) => new Promise((res) => {
     fs.readFile(f, (e, d) => { a.writeHead(e ? 404 : 200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }); a.end(e ? '404' : d); });
   }).listen(0, '127.0.0.1', () => res(s));
 });
-async function browserHalf(out, files, held) {
+async function browserHalf(out, files) {
   console.log('\nin Chrome');
   const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
   const dl = require('./gate_downloads'), { closeServer } = require('./close_server');
@@ -197,9 +208,9 @@ async function browserHalf(out, files, held) {
     };
     const [a, b] = await Promise.all([boot(S), boot(O)]);
     ok('the built app opens, with no script error', b.up && b.errors.length === 0, b.errors.concat(b.up ? [] : ['never drew']));
-    const want = a.fns.filter((f) => !held.includes(f)), lost = want.filter((f) => !b.fns.includes(f)), extra = b.fns.filter((f) => !want.includes(f));
-    ok('and it is the same app: same words, same ' + a.rules + ' style rules, and its ' + a.fns.length + ' functions less the ' + (a.fns.length - want.length) + ' parked ones',
-      a.up && a.text === b.text && a.rules === b.rules && a.rules > 500 && want.length > 500 && !lost.length && !extra.length, { lost, extra, rules: [a.rules, b.rules], text: [a.text.length, b.text.length] });
+    const lost = a.fns.filter((f) => !b.fns.includes(f)), extra = b.fns.filter((f) => !a.fns.includes(f));
+    ok('and it is the same app: same words, same ' + a.rules + ' style rules, same ' + a.fns.length + ' functions',
+      a.up && a.text === b.text && a.rules === b.rules && a.rules > 500 && a.fns.length > 500 && !lost.length && !extra.length, { lost, extra, rules: [a.rules, b.rules], text: [a.text.length, b.text.length] });
   } finally { await browser.close(); await closeServer(srcS); await closeServer(outS); }
 }
 
@@ -209,13 +220,11 @@ async function browserHalf(out, files, held) {
     const out = path.join(tmp, 'site'), r = B.build(ROOT, out);
     console.log('what ships, built from this tree');
     const bad = judge(ROOT, out, r);
-    ok(r.files.length + ' files: no notes, one copyright line each, nothing internal, no map, log, key or AI call', bad.length === 0, bad.slice(0, 6).join(' | '));
-    // Its name stays in the list of data a family can delete: some hold Den entries from before it was parked.
-    ok('parked features stay home (Den, while FEATURES.den is false)', /const FEATURES = \{ den: true/.test(fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8')) || (r.held.length > 30 && !/openDenMeals|What are we eating/.test(fs.readFileSync(path.join(out, 'app/index.html'), 'utf8'))), r.held);
+    ok(r.files.length + ' files: every script token for token the source, no notes, one copyright line each, nothing internal, no map, log, key or AI call', bad.length === 0, bad.slice(0, 6).join(' | '));
     ok('the build made it smaller', r.after < r.before * 0.97, [r.before, r.after]);
     ok('wrangler.toml builds before it deploys, and deploys the build', deployUsesBuild(fs.readFileSync(path.join(ROOT, 'wrangler.toml'), 'utf8')));
     if (ARGS.includes('--self-test')) selfTest(tmp);
-    if (ARGS.includes('--browser')) await browserHalf(out, r.files, r.held);
+    if (ARGS.includes('--browser')) await browserHalf(out, r.files);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   console.log('\n' + pass + ' passed, ' + fail + ' failed\nBUILD-SITE-CHECK: ' + (fail ? 'FAIL' : 'PASS'));
   process.exit(fail ? 1 : 0);

@@ -16,7 +16,6 @@
  *   - Renames nothing and moves no code. 700-odd inline handlers call functions by name, and offline use
  *     depends on this exact code. Line breaks inside a removed comment stay, so a line number in an error
  *     report is still the line in the source, and no source map is needed.
- *   - Leaves out features that are written but switched off (PARKED below).
  *   - app/vendor/ is other people's code under their licences: copied byte for byte.
  *
  * WHAT IT REFUSES. The build fails, and so does the deploy, on a source map, on a console.log/debug/info or a
@@ -91,48 +90,6 @@ function walk(node, fn) {
   }
 }
 
-/* ---------- parked features ----------
-   Den (chores, meals, staff, expenses) is written and switched off: FEATURES.den is false in app/index.html.
-   While it is, its code stays home. Flip the flag to true and it ships again, with no change here.
-   The two names the running app can still reach become empty stand-ins; anything else that still points at a
-   removed name fails the build, so this can never leave a button that throws. */
-const PARKED = [{ flag: 'den', name: /^(?:[a-z]+Den(?:[A-Z]\w*)?|den[A-Z]\w*|DEN_\w+)$/, stubs: { goDen: 'function goDen(){}', renderDenHub: "function renderDenHub(){return ''}" } }];
-function holdBack(code, where) {
-  if (!/\bFEATURES\s*=/.test(code)) return { code, held: [] };
-  const ast = parse(code, false), cuts = [], held = [];
-  let flags = null;
-  for (const n of ast.body) if (n.type === 'VariableDeclaration') for (const d of n.declarations) {
-    if (d.id.name === 'FEATURES' && d.init && d.init.type === 'ObjectExpression') flags = Object.fromEntries(d.init.properties.map((p) => [p.key.name, p.value.value]));
-  }
-  if (!flags) throw new Error(where + ': FEATURES is no longer a plain list of switches, so the build cannot tell what is parked');
-  for (const P of PARKED) {
-    if (flags[P.flag] !== false) continue;
-    for (const n of ast.body) {
-      const names = n.type === 'FunctionDeclaration' ? [n.id.name] : n.type === 'VariableDeclaration' ? n.declarations.map((d) => d.id.name) : [];
-      if (!names.length || !names.every((x) => P.name.test(x || ''))) continue;
-      const stub = P.stubs[names[0]] || '';
-      cuts.push([n.start, n.end, stub]);
-      if (!stub) held.push(...names);
-    }
-    walk(ast, (n) => {
-      if (n.type === 'ConditionalExpression' && n.test.type === 'MemberExpression' && n.test.object.name === 'FEATURES' && n.test.property.name === P.flag) {
-        cuts.push([n.start, n.end, code.slice(n.alternate.start, n.alternate.end)]);
-      }
-    });
-  }
-  let out = '', at = 0;
-  for (const [s, e, put] of cuts.sort((a, b) => a[0] - b[0])) {
-    if (s < at) continue;                                   // inside a piece already cut
-    out += code.slice(at, s) + put + newlines(code.slice(s, e)).slice((put.match(/\n/g) || []).length);
-    at = e;
-  }
-  out += code.slice(at);
-  const bare = stripJs(out, where, false).code;             // a comment may name one; code and handlers may not
-  const still = held.filter((h) => new RegExp('(?<![\\w$])' + h.replace(/\$/g, '\\$') + '(?![\\w$])').test(bare));
-  if (still.length) throw new Error(where + ': parked, but still used: ' + still.join(', '));
-  return { code: out, held };
-}
-
 /* ---------- CSS ---------- */
 function stripCss(css) {
   return css.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|url\(\s*(?!["'\s])[^)]*\)|\/\*[\s\S]*?\*\//g, (m, at) => {
@@ -148,7 +105,7 @@ function stripCss(css) {
 /* ---------- HTML ---------- */
 const TAG = /<!--[\s\S]*?-->|<([a-zA-Z][a-zA-Z0-9-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
 function stripHtml(html, where) {
-  const problems = [], held = [];
+  const problems = [];
   let out = '', at = 0, m;
   TAG.lastIndex = 0;
   while ((m = TAG.exec(html))) {
@@ -172,16 +129,14 @@ function stripHtml(html, where) {
     if (tag === 'script' && JS_TYPES.has(type) && body.trim()) {
       const line = html.slice(0, at).split('\n').length;
       const at2 = where + ' (script at line ' + line + ')';
-      const h = type === 'module' ? { code: body, held: [] } : holdBack(body, at2);
-      held.push(...h.held);
-      const r = stripJs(h.code, at2, type === 'module');
+      const r = stripJs(body, at2, type === 'module');
       problems.push(...r.problems);
       out += r.code;
     } else out += tag === 'style' ? stripCss(body) : body;
     out += c[0];
     at = TAG.lastIndex = close.lastIndex;
   }
-  return { code: out + html.slice(at), problems, held };
+  return { code: out + html.slice(at), problems };
 }
 
 /* ---------- one file ---------- */
@@ -212,7 +167,7 @@ function servedFiles(root) {
 }
 
 function build(root, out) {
-  const files = servedFiles(root), problems = [], held = [];
+  const files = servedFiles(root), problems = [];
   if (!files.includes('index.html') || !files.includes('app/index.html')) throw new Error('index.html or app/index.html is not in the list of served files');
   fs.rmSync(out, { recursive: true, force: true });
   const made = new Set();
@@ -224,14 +179,13 @@ function build(root, out) {
     const r = /\.(html|css|m?js)$/.test(rel) && !VENDOR.test(rel) ? transform(rel, fs.readFileSync(from, 'utf8')) : null;
     if (!r) { fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE); continue; }
     problems.push(...r.problems);
-    held.push(...(r.held || []));
     fs.writeFileSync(to, r.code);
     before += fs.statSync(from).size; after += fs.statSync(to).size;
   }
-  return { files, problems, held, before, after };
+  return { files, problems, before, after };
 }
 
-module.exports = { build, holdBack, servedFiles, transform, stripJs, stripCss, stripHtml, tokensOf, NOTICE, OUT };
+module.exports = { build, servedFiles, transform, stripJs, stripCss, stripHtml, tokensOf, NOTICE, OUT };
 
 if (require.main === module) {
   const arg = (process.argv.find((a) => a.startsWith('--out=')) || '').slice(6);
