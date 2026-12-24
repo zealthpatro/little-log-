@@ -247,7 +247,7 @@ const CHECKS = [
   { id: 'worth-noting', mode: 'ratchet', zones: ['body'], re: /\bit(?:\s+is|['’]s)\s+worth\s+noting\b/gi, why: 'a classic machine-written hedge' },
   { id: 'stock-evtk', mode: 'ratchet', zones: ['body', 'meta'], re: /everything\s+you\s+need\s+to\s+know/gi, why: 'a stock promise no page keeps' },
   { id: 'negation-run', mode: 'ratchet', zones: ['body'], re: /\bnot\s+just\s+(?:a|an|about)\s+[^.,;\u0001]{1,30}[,;:]?\s+(?:but|it)\b/gi, why: '"not just X, it is Y": a rhetorical tic' },
-  { id: 'placeholder', mode: 'ratchet', zones: ALL, why: 'unfinished text on a live page (privacy and terms still carry the legal entity placeholders)',
+  { id: 'placeholder', mode: 'ratchet', zones: ALL, why: 'unfinished text on a live page (privacy and terms still carry the address and jurisdiction placeholders)',
     re: /\[[^\][]{0,60}(to be confirmed|tbd|todo|insert|placeholder)[^\][]{0,40}\]|lorem ipsum|\bTODO\b|\bFIXME\b|\bTBD\b|\b123,?456\b|\{\{[^}\n]*\}\}|\[object Object\]/gi },
   { id: 'social-proof', mode: 'ratchet', zones: ['body', 'meta'], why: 'a crowd claim with no source; Cubby counts its households and does not round them up',
     re: /\b(join(ed)?|trusted by|loved by)\s+(over\s+|more than\s+)?(thousands|hundreds|millions|\d[\d,.]*\s*(k|m)?\+?)|\b\d[\d,.]*\s*(k|m)?\+\s*(parents|families|users|households)\b/gi },

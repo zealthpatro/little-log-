@@ -147,6 +147,12 @@ svg.mi{width:1em;height:1em;vertical-align:-0.13em}
 .col li::before{content:"✓";position:absolute;left:0;color:var(--green);font-weight:900}
 .col.pro li::before{content:"✦";color:var(--pink)}
 .soon{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;background:var(--pink);color:#fff;padding:2px 8px;border-radius:999px;vertical-align:middle;margin-left:6px}
+/* A Pro extra that is listed but not built yet carries its own "Coming soon", so each comes off alone the day it ships
+   (founder, 17 Dec 2026; tools/claims_truth_check.py rule 7 holds every page to it). Sentence case, never uppercased.
+   A solid fill of its own, so the contrast gate measures it even where the column behind it is a gradient. */
+/* No left margin: the space before the tag is its gap, so a tag that wraps at 320px starts at the text's edge. */
+.tag-soon{display:inline-block;margin-left:0;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--surface2);color:var(--pink);font-size:12px;font-weight:800;line-height:1.6;white-space:nowrap;vertical-align:1px}
+.col .pro-free{font-size:13px;font-weight:700;color:var(--ink);line-height:1.5;margin:14px 0 0}
 @media(max-width:640px){.cmp{grid-template-columns:1fr}}
 
 .pricebox{max-width:430px;margin:0 auto;background:var(--surface);border:1.5px solid var(--pink);border-radius:20px;padding:26px 24px;text-align:center;box-shadow:0 12px 30px rgba(201,127,160,.16)}
@@ -156,7 +162,6 @@ svg.mi{width:1em;height:1em;vertical-align:-0.13em}
 .bseg button.on{background:var(--pink);color:#fff}
 .bseg .save{font-size:10px;background:var(--green);color:#fff;padding:1px 6px;border-radius:999px;margin-left:5px;vertical-align:middle}
 .bseg button.on .save{background:rgba(0,0,0,.22)}
-#curSel{font-family:inherit;font-weight:700;font-size:14px;padding:9px 12px;border:1.5px solid var(--line);border-radius:11px;background:var(--surface2);color:var(--ink)}
 .pb-price{font-family:var(--serif);font-weight:600;color:var(--ink);font-size:50px;line-height:1;margin:8px 0 4px}
 .pb-price .per{font-family:var(--sans);font-size:17px;font-weight:700;color:var(--soft)}
 .pb-sub{font-size:13px;color:var(--soft);font-weight:700;min-height:18px;margin-bottom:18px}
@@ -189,6 +194,7 @@ svg.mi{width:1em;height:1em;vertical-align:-0.13em}
 .foot .fl{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-bottom:12px}
 .foot .fl a{color:var(--soft);text-decoration:none;font-weight:700}
 .foot .tiny{font-size:12px;color:var(--faint);max-width:560px;margin:10px auto 0;line-height:1.5}
+.foot .copy{font-size:12px;margin:10px auto 0}  /* the operator's line (tools/site_footer.py) */
 
 /* Wide screens: use the room (DESIGN.md) */
 @media(min-width:1200px){

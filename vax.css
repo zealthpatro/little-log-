@@ -70,6 +70,8 @@ td.when:empty::after{content:"\2014";color:var(--faint);font-weight:600}
   padding:7px 12px;border-radius:999px;text-decoration:none;color:var(--soft)}
 footer.src{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);font-size:13px;color:var(--faint);font-weight:600}
 footer.src a{color:var(--faint)}
+/* The operator's line, the last footer of every page without the site footer (tools/site_footer.py) */
+footer.copy{max-width:760px;margin:0 auto;padding:0 20px 32px;text-align:center;font-size:12px;color:var(--faint);font-weight:600}
 /* Article hub + article prose */
 .art-grid{display:flex;flex-direction:column;gap:12px;margin:18px 0}
 .art-card{display:block;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px;
