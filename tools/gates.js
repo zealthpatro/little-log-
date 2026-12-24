@@ -206,6 +206,10 @@ const TREE = [
   /* T124: Undo and the reminder, tapped with page.touchscreen at their own place, never .click(); the five
      Undo toasts at 390 and 320, light and night. Red on main: Undo inherited .toast's pointer-events:none. */
   { name: 'toast-tap', cmd: ['node', 'test/toast-tap.test.js', 'url'] },
+  /* Every tab, Settings, a sheet and each toast state: a visible control a touch cannot reach (pointer-events:none),
+     or an invisible layer that catches one, is red. Red on main for both T124 faults; --self-test plants one of each. */
+  { name: 'tap-reach', cmd: ['node', 'test/tap-reach.test.js', 'url'] },
+  { name: 'tap-reach-self', cmd: ['node', 'test/tap-reach.test.js', 'url', '--self-test'] },
   { name: 'contrast',        cmd: ['node', 'tools/contrast_check.js', 'url'] },
   { name: 'motion',          cmd: ['node', 'tools/motion_check.js', 'url'] },
   { name: 'surface-token',   cmd: ['node', 'tools/surface_token_check.js', 'url'] },

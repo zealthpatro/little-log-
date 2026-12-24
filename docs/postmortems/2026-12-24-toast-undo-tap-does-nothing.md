@@ -3,7 +3,7 @@
 - **Date:** 2026-12-24
 - **Severity:** P1
 - **Duration:** Undo broken from 2026-08-21 (4afd4e7a) until this fix. The faded reminder caught taps from 2026-08-07 (4bf28a0c) until this fix.
-- **Status:** RESOLVED locally on `fix/undo-tap` (not pushed: the CEO reads it first)
+- **Status:** RESOLVED in v522 (`fix/undo-tap`)
 - **Author:** the T124 build session, for the CEO
 
 ## What happened
@@ -47,7 +47,7 @@ handler whatever CSS says. Our tests pressed buttons in a way a finger cannot.
 | 1 | The toast CSS above | Fix | Done |
 | 2 | `test/toast-tap.test.js` (gate `toast-tap`): real taps on all five Undo toasts at 390 and 320, light and night. Checks that Undo is undone and still undone after a reload, that its touch area is at least 44 x 44 with no added height, that the spot is clear once the toast has gone, and that the reminder ends with one tap and then catches nothing. Red on origin/main (122 failures), green on the fix. | Prevent | Done |
 | 3 | The three old Undo tests tap for real through `real-tap.js`. Each goes red on main's CSS and green on the fix. | Prevent | Done |
-| 4 | A one-off runtime scan of every tab, Settings, and the toasts, for visible controls under `pointer-events:none` and for invisible layers that catch touches. It found nothing on the fix, and found both faults on main. | Prevent | Done (one-off) |
+| 4 | `test/tap-reach.test.js` (gates `tap-reach` and `tap-reach-self`) walks every tab, Settings open and closed, a logging sheet, and each toast state. A visible control a touch cannot reach, or an invisible layer that catches one, turns it red. Exceptions are named in the file, each with its reason. On origin/main it is red for both faults: the dead Undo, and a 195 x 64 invisible reminder. `--self-test` plants one of each and requires both to be found. It runs in about 11 s. | Prevent | Done |
 | 5 | Make `real-tap.js` the pattern for every new gate that presses a control, and move older gates over as they are touched | Process | TODO |
 
 ## Lessons
