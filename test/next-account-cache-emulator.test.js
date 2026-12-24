@@ -61,6 +61,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { reportCrash } = require('./helpers/crash-report.js');
 const http = require('http');
 const { spawn, spawnSync } = require('child_process');
 
@@ -277,10 +278,12 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
   const ready = (page) => page.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 20000 });
   /* One browser context per phone: its own localStorage and IndexedDB, like a separate device. Two
      people on ONE phone share that context, which is the whole point here. */
+  let phoneCount = 0;
   const openPhone = async (opts) => {
     opts = opts || {};
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
+    await reportCrash(page, 'phone ' + (++phoneCount));
     if (MUT_STORE || opts.blockable) {
       // The app's service worker would serve the real store first: every request goes to the network here.
       await page.setBypassServiceWorker(true);
