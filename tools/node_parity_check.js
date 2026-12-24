@@ -218,11 +218,11 @@ function selfTest() {
 
     const FILE = "node-version: '" + M + "'";
     const G = (f0, a, b) => ({ edit: (f, s) => (f === f0 ? must(s, a, b) : s) });
-    red('a workflow back at 22 (gates.yml\'s first setup-node step)', G('gates.yml', FILE, "node-version: '22'"), /^gates\.yml:gates step \d+ pins Node 22 \(node-version: 22\), and \.nvmrc says \d+/);
+    red('a workflow back at 22 (gates.yml\'s first setup-node step)', G('gates.yml', FILE, "node-version: '22'"), /^gates\.yml:gates-part step \d+ pins Node 22 \(node-version: 22\), and \.nvmrc says \d+/);
     red('teach.yml back at 20, as it was before Dec 2026', G('teach.yml', FILE, "node-version: '20'"), /^teach\.yml:teach-guard step \d+ pins Node 20/);
     red('a moving target (node-version: lts/*)', G('gates.yml', FILE, "node-version: 'lts/*'"), /asks for node-version: lts\/\*, not one fixed major/);
     red('a setup-node step that names no version', G('teach.yml', "      - uses: actions/setup-node@v4\n        with:\n          " + FILE + '\n', '      - uses: actions/setup-node@v4\n'), /^teach\.yml:teach-guard step \d+ names no version/);
-    red('node-version-file: .nvmrc in place of a named version', G('gates.yml', FILE, "node-version-file: '.nvmrc'"), /^gates\.yml:gates step \d+ reads node-version-file: \.nvmrc\. Name the version instead/);
+    red('node-version-file: .nvmrc in place of a named version', G('gates.yml', FILE, "node-version-file: '.nvmrc'"), /^gates\.yml:gates-part step \d+ reads node-version-file: \.nvmrc\. Name the version instead/);
     red('both node-version and node-version-file', G('gates.yml', FILE, FILE + "\n          node-version-file: '.nvmrc'"), /reads node-version-file: \.nvmrc as well as node-version/);
     red('a job that runs node with no setup-node step (teach.yml\'s removed)', G('teach.yml', "      - uses: actions/setup-node@v4\n        with:\n          " + FILE + '\n', ''), /^teach\.yml:teach-guard runs node at step \d+ \(node tools\/teach_gate\.js\) before any actions\/setup-node step/);
     red('the test/ cache keyed node22 again (a tree built under 22, restored under ' + M + ')', G('gates.yml', "-node-${{ hashFiles('.nvmrc') }}-", '-node22-'), /^gates\.yml:tree step \d+ caches test\/node_modules under ".*node22.*", not keyed on hashFiles\('\.nvmrc'\)/);

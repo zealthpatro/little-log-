@@ -1015,8 +1015,8 @@ function childEnv(env) {
        emulator shard 28.7, chaos at 1200 s for its 313, of its 60 minutes), 12 before GitHub's kill, room for the
        summary and the artifact upload. usage-tracker-emu took
        872.8 s on the Mac on 29 Nov (0.73 of the cap); without the cap its limit would be 50 min, past the job. The
-       `gates` job (the Chrome-free gates, one after another) plans 36.4 min (its slowest of the ten runs took 34.5)
-       and 52.2 with brand-py run out to its limit, so its timeout-minutes is 60, not 45 (.github/workflows/gates.yml).
+       Chrome-free gates run in 3 parts (`gates-part`, 24 Dec 2026), each planning 14.9 min; brand-py run out to its
+       limit ends its part under 36 of the 45 (.github/workflows/gates.yml).
        gate-limit's own 600 s (its limitS, until CI has timed it) run out adds 9.2 min to a job; brand-py's adds 14.6.
      5 s grace: puppeteer's own SIGTERM handler closes Chrome, and firebase-tools' stops its Java. Both run in
        process groups of their own, which the group kill misses, so they are reached as processes under the gate:
