@@ -41,6 +41,7 @@ const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
+const { closeServer } = require(path.join(ROOT, 'tools', 'close_server.js'));   // close() + closeAllConnections(), bounded
 const FS_PORT = Number(process.env.FS_PORT) || 8813;
 const AUTH_PORT = Number(process.env.AUTH_PORT) || 9813;
 const WEB_PORT = Number(process.env.WEB_PORT) || 8816;
@@ -569,7 +570,7 @@ async function mintLink(email) {
 
   console.log('\n' + (fail ? 'FAIL' : 'PASS') + ': ' + pass + ' passed, ' + fail + ' failed');
   await browser.close();
-  front.close();
+  await closeServer(front);
   staticProc.kill();
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
