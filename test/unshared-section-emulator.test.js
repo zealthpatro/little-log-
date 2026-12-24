@@ -7,12 +7,13 @@
  *   stop, closed, loss   all of it: no longer shared, or closed (with and without the quiet screen)
  *   health               her health only: her journey stays
  *   again                shared again: it is all back, also where the record is exactly as it was
+ *   line                 the connection goes and comes back: heard, and nothing is drawn anew
  *   gone, error          a section deleted goes; an error that is not a refusal takes nothing away
  *   next                 another account signs in on the same phone: it starts with nothing
  *   own                  Mia's own phone: untouched, her own screen from the first frame
  *   first, tabs          until the server has answered, a family with nothing to show says it waits; in a second tab too
  *
- *   node test/unshared-section-emulator.test.js [--self-test]    (tools/gates.js: unshared-section-emu, unshared-section-mut)
+ *   node test/unshared-section-emulator.test.js [--self-test]    (tools/gates.js: unshared-section-emu, -mut1 to -mut3)
  *   ONLY=stop,health  HELD=60,200,1000,none  MUT=words of one broken copy  STORE_FROM=/path/to/store-firebase.js
  * --self-test: each broken copy of the store or the page has to turn its own row red. --part=1/3: every third of them.
  * The REAL page, store, library and rules, on the Firestore + Auth emulators.
@@ -36,21 +37,28 @@ const MUTANTS = [
   ['a refused section is left standing', ['health'], 'health: while his Cubby is open', [[HEALTH_NO, "          maySee(uidNow, hid, owner, cat, false);\n"]]],
   ['a refused section is not remembered', ['health'], 'nothing of it is a tap away', [[HEALTH_NO, "          sectionGone(owner, cat);\n"]]],
   ['any error takes her readings away', ['error'], 'error: her readings stay', [["          if (!e || e.code !== 'permission-denied') return;\n", '']]],
-  ['a deleted section is left standing', ['gone'], 'gone: her readings go', [['          if (!doc.exists) { sectionGone(owner, cat); return; }\n', '          if (!doc.exists) return;\n']]],
+  // Deleted, a record is refused to everyone but its owner: the rules read its own list. The server's "not there" was counted 0 times and the
+  // refusal once, for her health and for her journey, so a break of the "not there" line alone turns nothing red. These two break both.
+  ['a deleted section is left standing', ['gone'], 'gone: her readings go', [['          if (!doc.exists) { sectionGone(owner, cat); return; }\n', '          if (!doc.exists) return;\n'], [HEALTH_NO, "          maySee(uidNow, hid, owner, cat, false);\n"]]],
+  ['a journey taken back is left standing', ['stop', 'closed'], ['stop: while his Cubby is open, it goes', 'closed: while his Cubby is open, it goes'], [['      if (!doc.exists) { if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); } return; }\n', '      if (!doc.exists) return;\n'], ['      if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); }\n    });', '    });']]],
   ['the saved copy needs no yes', ['stop'], 'nothing of it is a tap away', [['!maySee(q.me, q.hid, q.m, q.part))', 'false)']]],
   ['a refused journey is not remembered', ['stop'], 'nothing of it is a tap away', [["{ maySee(q.me, q.hid, m, 'journey', false); answered('refused'); }", "{ answered('refused'); }"]]],
   ['a refused journey leaves the yes to her health', ['again'], 'again: her journey alone', [["    else if (part === 'journey') delete all[at];", "    else if (false) delete all[at];"]]],
-  ['a section allowed again is not heard', ['again'], 'again: all of it is back', [['{ includeMetadataChanges: !maySee(uidNow, hid, owner, cat) }', '{ includeMetadataChanges: false }']]],
-  ['a journey allowed again is not heard', ['again'], 'again: all of it is back', [["{ includeMetadataChanges: !maySee(q.me, q.hid, m, 'journey') }", '{ includeMetadataChanges: false }']]],
-  ['it is drawn again for metadata alone', ['again'], 'again: and is not drawn anew', [['    return copy !== was;\n', '    return true;\n']]],
+  ['a section allowed again is not heard', ['again'], 'again: he hears her readings again, in time', [['{ includeMetadataChanges: !maySee(uidNow, hid, owner, cat) }', '{ includeMetadataChanges: false }']]],
+  ['a journey allowed again is not heard', ['again'], 'again: he hears her journey again, in time', [["{ includeMetadataChanges: !maySee(q.me, q.hid, m, 'journey') }", '{ includeMetadataChanges: false }']]],
+  ['it is drawn again for metadata alone', ['line'], 'line: and it is not drawn anew', [['    return copy !== was;\n', '    return true;\n']]],
   ['the yes stays at sign-out', ['next'], 'next: his yes goes with him', [['    if (leftUid) { try { localStorage.removeItem(MAY_SEE + leftUid); } catch (e) {} }\n', '']]],
   ['the yes is the phone\'s, not the account\'s', ['next'], 'nothing of it is a tap away', [['localStorage.getItem(MAY_SEE + me)', "localStorage.getItem(MAY_SEE)"], ['localStorage.removeItem(MAY_SEE + me); localStorage.setItem(MAY_SEE + me,', 'localStorage.removeItem(MAY_SEE); localStorage.setItem(MAY_SEE,']]],
   ['no answer yet reads as nothing here', ['first'], 'no signal: it says offline, all safe', [["  window.LL.familyWait = function () {\n", "  window.LL.familyWait = function () { return null;\n"]]],
-  ['the wait shows only where there is a saved copy', ['first'], 'Nan, never told, reads exactly the same', [["    if (!hhRef || !pregWaits) return null;\n", "    if (!hhRef || !pregWaits || !Object.keys(pregOthers).some(function (m) { return pregOthers[m].hidden; })) return null;\n"], ["      if (!mayShow(doc, q)) return;\n      it.last = doc;", "      if (!mayShow(doc, q)) { it.hidden = true; if (booted) rerender(); return; }\n      it.last = doc;"]]],
+  ['the wait shows only where there is a saved copy', ['first'], 'Nan, never told, reads exactly the same', [["    if (!hhRef || !pregWaits) return null;\n", "    if (!hhRef || !pregWaits || !Object.keys(pregOthers).some(function (m) { return pregOthers[m].hidden; })) return null;\n"], ["      if (!mayShow(doc, q)) return;\n      it.last = doc;", "      if (!mayShow(doc, q)) { if (doc.exists) it.hidden = true; if (booted) rerender(); return; }\n      it.last = doc;"]]],
   ['every joiner starts the wait again', ['first'], 'first: somebody joins and her screen does not wait again', [["    if (pregWaits) pregWaits = stillAsking();\n", ''], ["    if (!hhRef || !pregWaits) return null;\n", "    if (!hhRef || !stillAsking()) return null;\n"]]],
   ['any error ends the wait', ['error'], 'error: nobody has answered, so the card stays', [["      it.at = 'refused';\n", "      answered('refused');\n"]]],
-  ['the second tab never asks', ['tabs'], 'tabs: shared, no yes on record', [["    askForKept(q, ref, function", "    (function () {})(q, ref, function"]], '', 'askForKept'],
+  // Red in "tabs" and nowhere else: the listener's road has its own rows in "again".
+  ['the second tab never asks', ['again', 'tabs'], 'tabs: shared, no yes on record', [["    askForKept(q, ref, function", "    (function () {})(q, ref, function"]], '', 'askForKept', 'tabs: '],
+  ['the second tab never asks for her readings', ['again', 'tabs'], 'tabs: shared, no yes on record', [['        askForKept(q, base.doc(cat), show);\n', '']], '', 'askForKept', 'tabs: '],
   ['the second tab asks all day', ['tabs'], 'tabs: once refused, the second tab asks no more', [["      q.over = true;\n      it.at = 'refused';\n", "      it.at = 'refused';\n"]], '', 'askForKept'],
+  // Its 1 s limit has no copy here: an older limit opens Cubby after 3.5 s anyway, so one without it would not turn red.
+  ['the first screen does not wait for her own', ['own'], 'own: her own week is on her screen', [["      if (!force && !state.babies.length && pregHeardFor !== attached)", "      if (false)"]]],
   ['the wait stands above her own pregnancy', ['own'], 'own: her own week is on her screen', null, 'pregnancy'],
   ['the wait stands above her quiet screen', ['own'], 'own: her quiet screen is what she sees', null, 'quiet']
 ];
@@ -65,7 +73,7 @@ if (!process.env.UNSHARED_INNER) {
     emulators: { firestore: { port: FS_PORT, websocketPort: WS_PORT }, auth: { port: AUTH_PORT }, hub: { port: HUB_PORT }, logging: { port: LOG_PORT }, ui: { enabled: false } } }));
   const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '/opt/homebrew/opt/openjdk/bin';
   try {
-    execFileSync(path.join(__dirname, 'node_modules', '.bin', 'firebase'), ['emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT, '--config', path.join(scratch, 'firebase.json'), `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test' : ''}`],
+    execFileSync(path.join(__dirname, 'node_modules', '.bin', 'firebase'), ['emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT, '--config', path.join(scratch, 'firebase.json'), `node ${[__filename, ...process.argv.slice(2)].map((a) => JSON.stringify(a)).join(' ')}`],
       { cwd: scratch, env: Object.assign({}, process.env, { UNSHARED_INNER: '1', PATH: javaBin + ':' + process.env.PATH }), stdio: 'inherit' });
   } catch (e) { process.exitCode = e.status || 1; }
   try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
@@ -137,10 +145,10 @@ const reader = (down) => {
     args: ['--no-sandbox', '--disable-gpu', '--disable-features=LocalNetworkAccessChecks', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
   const url = `http://localhost:${WEB_PORT}/app/?fsemu=${LATE_PORT}&authemu=${AUTH_PORT}`;
   let seq = 0, store = process.env.STORE_FROM ? fs.readFileSync(process.env.STORE_FROM, 'utf8') : null, html = null;
-  // Keeps every error callback of a one-record listener, so a row can hand one an error that is not a refusal.
+  // Keeps every error callback of a one-record listener, so a row can hand one an error that is not a refusal, and counts its answers.
   const ERRS = `;(function () { var P = firebase.firestore.DocumentReference.prototype, on = P.onSnapshot; window.__errs = [];
-    P.onSnapshot = function () { var it = { path: this.path, dead: false }, n = 0; // dead: as after an error, it never speaks again
-      var a = [].map.call(arguments, function (x) { if (typeof x !== 'function') return x; if (n++) it.err = x; return function () { if (!it.dead) return x.apply(this, arguments); }; });
+    P.onSnapshot = function () { var it = { path: this.path, dead: false, saved: 0, server: 0 }, n = 0; // dead: as after an error, it never speaks again
+      var a = [].map.call(arguments, function (x) { if (typeof x !== 'function') return x; if (n++) it.err = x; return function (d) { if (it.dead) return; if (d && d.metadata) it[d.metadata.fromCache ? 'saved' : 'server']++; return x.apply(this, arguments); }; });
       window.__errs.push(it); return on.apply(this, a); }; })();`;
 
   const open = async (ctx, down, errs) => {
@@ -247,7 +255,7 @@ const reader = (down) => {
     return { page, r };
   };
 
-  const HELD = (process.env.HELD || '60,200,1000,none').split(','), ONLY = (process.env.ONLY || 'stop,health,closed,loss,again,gone,error,next,own,first,tabs').split(',');
+  const HELD = (process.env.HELD || '60,200,1000,none').split(','), ONLY = (process.env.ONLY || 'stop,health,closed,loss,again,line,gone,error,next,own,first,tabs').split(',');
   const change = {
     stop: (F) => F.share([F.sam], [F.sam]),
     health: (F) => F.share([F.pat, F.sam], [F.sam]),
@@ -263,19 +271,31 @@ const reader = (down) => {
       await change.stop(F); ok('(she stops sharing, and it goes)', !!(await lost(pat.page, 'week'))); await pat.page.close();
       await F.share([F.pat, F.sam], [F.sam]);
       let o = await again(pat.ctx, 'again: her journey alone', '1000', ['week', 'visit', 'photo']);
-      ok('(and he does see her journey)', !!o.r.held.week && o.r.held.week.still, o.r);
-      // The connection drops and comes back: only metadata changes. Here, where his phone waited for the yes.
-      await o.page.evaluate(() => { window.__was = state.pregnancy.appts; });
-      late.cut = true; lines.forEach((l) => l.destroy()); await sleep(15000); late.cut = false; await sleep(8000);
-      ok('again: and is not drawn anew when only the connection changed', await o.page.evaluate(() => window.__was === state.pregnancy.appts));
+      // IN TIME, or askForKept (it asks the server itself after 1.5 s) hides a listener that hears nothing. Measured 24 Dec, the limits lie half way:
+      // her journey at 1000 ms 2.2 s, by the other road 3.6 s; her readings at 200 ms 0.5 s after the week, by the other road 1.9 s.
+      ok('again: he hears her journey again, in time', !!o.r.held.week && o.r.held.week.still && o.r.held.week.first < 2900, o.r);
       await o.page.close();
       await change.health(F); await F.share([F.pat, F.sam], [F.pat, F.sam]);
       o = await again(pat.ctx, 'again: Pat opens Cubby', '200', [], true);
       ok('again: all of it is back, the record exactly as it was', ALL.split('+').every((x) => o.r.held[x] && o.r.held[x].still), o.r);
+      ok('again: he hears her readings again, in time', !!o.r.held.health && !!o.r.held.week && o.r.held.health.first - o.r.held.week.first < 1200, o.r);
       await o.page.close();
       o = await again(pat.ctx, 'again: Pat opens Cubby', 'none', [], true);
       ok('again: and with no signal it is there', ['week', 'visit', 'health'].every((x) => o.r.drawn[x] && o.r.drawn[x].still), o.r);
       await pat.ctx.close();
+    },
+    line: async () => { // the connection goes and comes back where his phone waited for the yes: only metadata changes
+      const F = await family(), pat = await phone(F, 'pat'); await pat.page.bringToFront();
+      await change.stop(F); ok('(she stops sharing, and it goes)', !!(await lost(pat.page, 'week'))); await pat.page.close(); await F.share([F.pat, F.sam], [F.pat, F.sam]);
+      late.ms = 200; const page = await open(pat.ctx, false, true); await booted(page);
+      ok('(he sees all of it again)', !!(await until(async () => (await now(page)).held === ALL, 20000)), await now(page)); await sleep(1500);
+      const count = () => page.evaluate((mia) => window.__errs.filter((x) => x.path.endsWith('/pregnancy/' + mia) || x.path.endsWith(mia + '/cat/health')).map((x) => ({ saved: x.saved, server: x.server })), F.mia);
+      const was = await count(), more = (k) => until(async () => { const l = await count(); return was.length >= 2 && l.length === was.length && l.every((x, i) => x[k] > was[i][k]); }, 90000);
+      await page.evaluate(() => { window.__was = state.pregnancy.moments; }); // her visits can stay the same object though all of it is drawn again; her moments do not
+      late.cut = true; lines.forEach((l) => l.destroy()); const cut = await more('saved'); late.cut = false; const back = await more('server'); await sleep(500); // the cut is heard after 27 to 39 s
+      ok('(both listeners heard "from the cache" and then "from the server")', !!cut && !!back, { was, now: await count() });
+      // Her journey only: her readings drawn anew by themselves would not turn this red. Both go through the same mayShow.
+      if (cut && back) ok('line: and it is not drawn anew when only the connection changed', await page.evaluate(() => window.__was === state.pregnancy.moments)); await pat.ctx.close();
     },
     gone: async () => {
       const F = await family(), pat = await phone(F, 'pat'); await pat.page.bringToFront();
@@ -431,7 +451,7 @@ const reader = (down) => {
     const good = store || STORE;
     const PAGE = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
     const [part, parts] = ((process.argv.find((a) => a.startsWith('--part=')) || '--part=1/1').slice(7)).split('/').map(Number); let ran = 0;
-    for (const [n, [what, cases, want, edits, above, only]] of MUTANTS.entries()) {
+    for (const [n, [what, cases, want, edits, above, only, nowhereElse]] of MUTANTS.entries()) {
       if (n % parts !== part - 1) continue;
       if (only && !(store || STORE).includes(only)) { console.log('\n== left out, not in this store: ' + what); continue; }
       if (process.env.MUT && !what.includes(process.env.MUT)) continue;
@@ -442,8 +462,9 @@ const reader = (down) => {
       }
       for (const [a, b] of edits || []) { if (store.split(a).length !== 2) { console.log('  FAIL the edit no longer fits: ' + what); missed++; store = null; break; } store = store.replace(a, () => b); }
       if (!store) continue;
-      ran++; red = []; console.log('\n== broken: ' + what); HELD.length = 0; HELD.push('200'); await run(cases);
-      const hit = red.some((r) => r.includes(want)); if (!hit) missed++;
+      ran++; red = []; console.log('\n== broken: ' + what); HELD.length = 0; HELD.push('200');
+      for (const c of cases) await run([c]).catch((e) => { console.log('       ' + c + ' ends here: ' + String(e).slice(0, 160)); late.ms = 0; late.cut = false; }); // a copy can take away what the next step needs; only red rows count
+      const hit = [].concat(want).every((w) => red.some((r) => r.includes(w))) && (!nowhereElse || red.every((r) => r.includes(nowhereElse))); if (!hit) missed++;
       console.log((hit ? '  CAUGHT ' : '  NOT CAUGHT ') + what + (hit ? '' : '; red were ' + JSON.stringify(red)));
     }
     console.log(`\n${ran} broken copies run, part ${part} of ${parts}`); if (!ran) missed++; // a part that runs nothing has shown nothing

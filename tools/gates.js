@@ -690,7 +690,9 @@ const EMU_GATES = [
   { name: 'member-list-emu', self: ['node', 'test/member-list-emulator.test.js'] }, // someone joins, leaves or changes role while her phone is closed: Firestore lives at the next launch (real library, the server's bytes late on the wire)
   { name: 'member-list-mut', self: ['node', 'test/member-list-emulator.test.js', '--self-test'], mut: mutOf('test/member-list-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'unshared-section-emu', self: ['node', 'test/unshared-section-emulator.test.js'] }, // a section that is no longer shared goes from the screen and stays gone; what is still shared stays, with no signal too
-  { name: 'unshared-section-mut', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-mut1', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=1/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-mut2', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=2/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-mut3', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=3/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
   { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry, and after correcting an unanswered one keeps the correction (real rules, real IndexedDB)

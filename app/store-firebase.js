@@ -2699,6 +2699,7 @@
         askForKept(q, base.doc(cat), show);
         matUnsub.push(base.doc(cat).onSnapshot({ includeMetadataChanges: !maySee(uidNow, hid, owner, cat) }, function (doc) {
           if (!mayShow(doc, q)) return;
+          // A belt: today's rules refuse a deleted record instead.
           if (!doc.exists) { sectionGone(owner, cat); return; }
           show(doc);
         }, function (e) {
@@ -2951,7 +2952,8 @@
         applyingRemote = false;
         answered(doc);
         maybeMigratePregPhotoBytes(); // my journey metadata just (re)arrived: relocate any circle-visible bytes
-        if (booted) rerender();
+        pregHeardFor = ownRef;
+        if (booted) rerender(); else if (ensurePregListeners._heard) ensurePregListeners._heard();
       }, refused));
       askTheServer(function () { return ensurePregListeners._gen === gen && !dead && pregAnsweredFor !== ownRef && hhRef === ownRef && !!auth.currentUser && auth.currentUser.uid === uidNow; },
         [base.doc(uidNow)], function (snaps) { return journeyHeld === serverCopy(snaps[0]); }, function () {
@@ -2988,6 +2990,7 @@
   }
   /* Until the server has answered for every member, a family with nothing to show yet says it is waiting, never that there
      is nothing here (index.html renderFamilyWait, T133). The same words for everyone in it. Null: answered. */
+  var pregHeardFor = null; // the family for which her own journey's listener has said its first word: a saved copy, or that there is none
   var pregAskedAt = 0, pregWaits = false; // pregWaits: from the start until all have answered once, never again for a later joiner
   function stillAsking() { return Object.keys(pregOthers).some(function (m) { return !pregOthers[m].said && !pregOthers[m].gone; }); }
   window.LL.familyWait = function () {
@@ -3002,6 +3005,7 @@
     var q = { me: uidNow, hid: hhRef.id, m: m, part: 'journey', held: null };
     function answered(at) { it.at = at; it.said = true; if (pregWaits && !stillAsking()) { pregWaits = false; if (booted) rerender(); } }
     function show(doc) {
+      // A belt, as in her health: today's rules refuse a deleted record instead.
       if (!doc.exists) { if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); } return; }
       applyingRemote = true; pregOwner = m; applyPregJourney(m, doc.data()); applyingRemote = false;
       ensureMaternalListeners(uidNow);
@@ -4276,6 +4280,8 @@
       // after it, it hid the sign-in screen and marked the app booted, so her next sign-in on this page
       // never drew her family and the loader turned for good (tools/usage_tracker_check.js S21 part c).
       if (booted || !gotApp || (!gotEvents && !force) || hhRef !== attached) return;
+      // No baby yet: her own pregnancy may be on this phone. The opening picture stays until its listener has spoken, 1 s at most (T133).
+      if (!force && !state.babies.length && pregHeardFor !== attached) { ensurePregListeners._heard = maybeBoot; setTimeout(maybeBoot, 1000, true); return; }
       if (!state.timers) state.timers = {}; // timers come from the cloud app blob
       if (prefs.theme) state.settings.theme = prefs.theme;
       state.activeBabyId = prefs.activeBabyId || (state.babies[0] && state.babies[0].id) || null;
