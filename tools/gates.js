@@ -524,6 +524,7 @@ TREE.push(
      naming its path, the backup posture (A-14) run on flipped copies. */
   { name: 'android-configure', cmd: ['node', 'test/android-configure.test.js'] },
   { name: 'test-wiring',    cmd: ['node', 'tools/test_wiring_check.js', '--self-test'] },
+  { name: 'swapped-copy',   cmd: ['node', 'tools/swapped_copy_check.js', '--self-test'] }, // a test that serves its own copy of an app file bypasses the service worker, or it may run the real one
   /* The pre-push refusal of product code with no test, proven in a throwaway repo. */
   { name: 'change-test',    cmd: ['node', 'tools/change_test_check.js', '--self-test'] },
   /* The real .githooks/pre-push, fed git's stdin: main refused up front, no gates on a branch push, and the
