@@ -135,7 +135,9 @@ const TREE = [
      and tools/web_shots.js; other servers still close their own, and nothing checks adoption. Real sockets. */
   { name: 'close-server',    cmd: ['node', 'tools/close_server.js', '--self-test'] },
   { name: 'preg-tick-race', cmd: ['node', 'test/preg-tick-race.test.js', 'url'] },
+  { name: 'quick-saves',    cmd: ['node', 'test/quick-saves.test.js', 'url'] }, // the server's answer to one save never takes away the next, not yet sent
   { name: 'two-caregivers', cmd: ['node', 'test/two-caregiver-journey.test.js', 'url'] },
+  { name: 'wide-sheet',     cmd: ['node', 'test/wide-sheet.test.js', 'url'] },   // a closed sheet never peeks under the framed wide layout (iPad, desktop)
   { name: 'mkt-contrast',   cmd: ['node', 'tools/marketing_contrast_check.js', 'url'] },
   { name: 'type',           cmd: ['node', 'tools/type_check.js', 'url'] },
   /* config/app reaches every phone with no deploy and no review, so the validator in front of it is
@@ -153,6 +155,25 @@ const TREE = [
   /* The second component, the icon-title-subtitle row, held the same way; it also ratchets the
      hand-written .set-item rows that are left, so they can only move onto it. */
   { name: 'set-item',       cmd: ['node', 'tools/set_item_check.js', '--self-test'] },
+  /* The third, the card that asks her one thing (coach marks, the install card, the team's card from
+     config). Seen red on a5d014c8, the tree before it: 11 of 13 checks. Its calls come from tools/js_scan.js,
+     which lexes the scripts, and check 13 runs the real call sites. It ratchets the cards the modules
+     still write themselves and the other ask looks, so none can grow. */
+  { name: 'ask-card',       cmd: ['node', 'tools/ask_card_check.js', '--self-test'] },
+  /* The fourth component, the chip rail (chip, chipRow): the Health log sheets' rails, one of which carried a
+     doctor's id, written by any member of the circle, inside an onclick string. Escaping, actions as values,
+     the class, the icon, the rail, two goldens, purity, the four sheets, exact ratchets on the hand-written
+     chips and rails left (32 and 26), registry acts and raw text at every call, and exactly five call sites.
+     Seen red on ff530a4c, the tree before it: 12 of 12 checks. */
+  { name: 'chip',           cmd: ['node', 'tools/chip_check.js', '--self-test'] },
+  /* The fifth component, the segmented control (segRow): 17 strips were hand-written, 16 of them with onclick
+     strings (a guardian's uid, which a member of the circle writes, among their values), plus setItem's own.
+     Escaping, actions as values, the classes, ids and group label, the strip, three goldens, purity, an
+     exact ratchet at 0 on hand-written .seg and .seg-full however the class is built (a ternary, a
+     concatenation, className, classList), registry acts and raw text at every call (setItem's strips too),
+     exactly 18 call sites with no other use, and every option's label matching the value it sends (On sends
+     true, Boy sends M, by a table in the gate). Seen red on 3e11a036, the tree before it: 12 of 12. */
+  { name: 'seg',            cmd: ['node', 'tools/seg_check.js', '--self-test'] },
   /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
      contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
   { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },
@@ -236,6 +257,20 @@ const TREE = [
   { name: 'week-detail',     cmd: ['node', 'tools/week_detail_check.js', 'url'] },   // every week-detail line sourced and text-locked; partner heading; nothing after a loss
   { name: 'timer-banner',    cmd: ['node', 'tools/timer_banner_tap_check.js', 'url'] },
   { name: 'jaundice',        cmd: ['node', 'tools/jaundice_symptom_check.js', 'url'] },
+  /* The ask card, tapped for real: a coach mark's Got it and the install card's Not now remember what they
+     should, and Add to home screen reaches the guided install. The static ask-card gate holds the markup.
+     Seen red on a copy whose Got it, Not now and Add to home screen each carried the wrong action or value. */
+  { name: 'ask-card-taps',   cmd: ['node', 'tools/ask_card_taps_check.js', 'url'] },
+  /* The chip rail, tapped for real in the four Health sheets: each tap lands in the draft the sheet saves, a
+     doctor is chosen and let go by the id the household wrote, and an id with quotes, brackets and an
+     ampersand arrives exactly. Seen red on a copy whose doctor chip dropped its id. */
+  { name: 'chip-taps',       cmd: ['node', 'tools/chip_taps_check.js', 'url'] },
+  /* The segmented controls, tapped for real at 320px: every button of every strip, each as a round trip with
+     the state read before and after (Log and Album's tabs, the stage sheet, the sex control in four sheets,
+     reminders, news and Offers, quiet hours, guardians with a uid carrying quotes and brackets, the guess
+     game and every reveal, gentle mode, every condition, glucose timing, nausea). After each tap the strip
+     shows its options and marks what the state says. Seen red on 42 copies, each breaking one button. */
+  { name: 'seg-taps',        cmd: ['node', 'tools/seg_taps_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },
@@ -270,6 +305,11 @@ const TREE = [
   { name: 'vax-calendar',   cmd: ['node', 'tools/vax_calendar_check.js', 'url'] },
   { name: 'homelogs',       cmd: ['node', 'tools/homelogs_gate.js', 'url'] },
   { name: 'offline',        cmd: ['node', 'tools/offline_gate.js', 'url'] },
+  /* Nunito Sans and Fraunces are kept from the first open and after every release, in a real Chrome with the server
+     gone; a font answering 500 or never answering does not hold up a new version. Seen red on bd7284b3 (#130), and
+     on four breaks: the fonts put in ASSETS, no time limit, a cached fonts.css trusted, a 500 kept. Its own
+     servers; 'url' only marks it as a Chrome gate. */
+  { name: 'offline-fonts',  cmd: ['node', 'test/offline-fonts.test.js', 'url'] },
   /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
      blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
      false, a safety hide at 8 s, and a NATIVE one in native-ios/App/CubbyLaunch.swift that gives touches
@@ -280,6 +320,11 @@ const TREE = [
      from the app's real safe areas (a Face ID iPad was 20 pt off), the lines restart after the fail card.
      Seen red on 91eda505. */
   { name: 'splash-unit',    cmd: ['node', 'test/splash-unit.test.js'] },
+  /* The native launch screen as the system is handed it: no launch image over 1024 px (a 2732 px one drew
+     every cold start BLACK until 2026-12-17), every image and colour the storyboard names exists, also in the
+     compiled Assets.car, cream in dark mode too, and the bear's size and place are the web splash's. Goes red
+     on purpose five or six ways each run (the plants). Seen red on 75551407, the 49.1 build. */
+  { name: 'launch-screen',  cmd: ['node', 'tools/launch_screen_check.js'] },
   /* A boot script lost or broken (store-firebase.js, firebase-init.js) gives a calm card and "Try again",
      never a blank screen with nothing to tap. Seen red on gh/main 747bfdfe (body '' for 12 s). */
   { name: 'boot-lost-script', cmd: ['node', 'test/boot-lost-script.test.js', 'url'] },
@@ -329,6 +374,12 @@ const TREE = [
      every page load; a sign-in link looped on it, 16 Nov 2026) and keeps a token invite link. --self-test
      first turns every rule red on a mutated copy of app/native-bridge.js. */
   { name: 'native-deeplink', cmd: ['node', 'test/native-deeplink.test.js', '--self-test'] },
+  /* Apple's privacy manifest: parses, tracking false, no tracking domains, and bundled by cap_ios_configure.rb.
+     Tracked files only, never the local ios/ project. --self-test stages nine failures first. */
+  { name: 'privacy-manifest', cmd: ['node', 'tools/privacy_manifest_check.js', '--self-test'] },
+  /* The native error page shows only for a real failure (offline, site unreachable), never for a cancelled load
+     (-999) that is a sign-in or invite link arriving. Compiles native-ios/CubbyLoadFailure.swift on a Mac. */
+  { name: 'native-error-page', cmd: ['node', 'tools/native_error_page_check.js', '--self-test'] },
   { name: 'sender-name', cmd: ['node', 'test/sender-name.test.js'] },   // a sender's own name never reads as an address or a claim
   { name: 'funnel-steps',   cmd: ['node', 'tools/funnel_steps_check.js', 'url'] },
   /* The plan, both allowlists and the App Store answers agree (admin spec §14 tracking-plan, extended).
@@ -532,6 +583,7 @@ TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal
   { name: 'widget-native-contract', cmd: ['node', 'test/widget-native-contract.test.js'] },   // the exact payload the web sends passes the binary's acceptance rules (owner tag, version, keys, plugin args), read from the Swift when present (T98)
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
+  { name: 'widget-fonts',  cmd: ['node', 'tools/woff2_to_ttf.js', '--self-test'] },   // the widget's TTFs come from app/fonts through this converter
   { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
   { name: 'sw-idle-reload', cmd: ['node', 'test/sw-idle-reload.test.js', 'url'] },   // a new build reaches an open app, never over a sheet, a field, an unsent write or a sign-in ('url' marks it as needing Chrome; it serves itself)
   { name: 'widget-deeplink', cmd: ['node', 'test/widget-deeplink.test.js', 'url'] },   // widget and shortcut links: the right sheet, the right baby, once per launch, never Pro
@@ -907,7 +959,7 @@ const GIT_REPO_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_
    has no switch for it in the environment: it reads `usage` from $XDG_CONFIG_HOME/configstore/firebase-tools.json,
    or ~/.config without one. So every gate gets a config folder of this run's own with usage off, and the person's
    own file is never written. Everything else in their folder (git's global ignore) is linked through. Every gate, not
-   only the emulator tier: preg-tick-race and two-caregivers start the CLI from the tree tier. Its exit code still
+   only the emulator tier: preg-tick-race, quick-saves and two-caregivers start the CLI from the tree tier. Its exit code still
    counts, so an emulator that breaks is still red (test/cli-stats.test.js). CI never had the setting. */
 let cliConfig = null;
 function cliConfigDir() {
