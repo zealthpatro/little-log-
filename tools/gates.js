@@ -209,6 +209,8 @@ const TREE = [
   /* Every tab, Settings, a sheet and each toast state: a visible control a touch cannot reach (pointer-events:none),
      or an invisible layer that catches one, is red. Red on main for both T124 faults; --self-test plants one of each. */
   { name: 'tap-reach', cmd: ['node', 'test/tap-reach.test.js', 'url'] },
+  // T126: Undo toasts one line at 390 and never cut at 320; Undo stays 8 s and its clock stops under a finger
+  { name: 'toast-fit', cmd: ['node', 'test/toast-fit.test.js', 'url'] },
   { name: 'tap-reach-self', cmd: ['node', 'test/tap-reach.test.js', 'url', '--self-test'] },
   { name: 'contrast',        cmd: ['node', 'tools/contrast_check.js', 'url'] },
   { name: 'motion',          cmd: ['node', 'tools/motion_check.js', 'url'] },

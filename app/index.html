@@ -1292,7 +1292,9 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .stagger>*:nth-child(5){animation-delay:.18s;}
 .stagger>*:nth-child(6){animation-delay:.22s;}
 
-.toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
+/* width:max-content: a fixed pill at left:50% shrink-wraps to half the screen, so every Undo toast broke
+   onto two or three lines. It sizes to its words now and wraps only when they do not fit (T126). */
+.toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 /* A toast is normally click-through so it can never swallow a tap. Two things on it are real, and only
    while it is showing: its one action (Undo), and an alert the app raised on its own, which the parent
@@ -2920,11 +2922,18 @@ function toast(msg,opts){
     a.onclick=function(ev){ ev.stopPropagation(); clearTimeout(t._tm); t.classList.remove('show');
       try{ opts.action.fn(); }catch(e){} };
     t.appendChild(a);
+    /* Its clock stops while a finger is on Undo, so a one-handed reach never races it (T126). Let go
+       without tapping and the rest of the time runs on. */
+    const hold=function(){ if(t._end){ t._left=Math.max(1500,t._end-Date.now()); clearTimeout(t._tm); t._end=0; } };
+    const lift=function(){ if(!t._end && t._left && t.classList.contains('show')){ const ms=t._left; t._left=0; t._end=Date.now()+ms; clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove('show'),ms); } };
+    a.addEventListener('pointerdown',hold); a.addEventListener('pointerup',lift); a.addEventListener('pointercancel',lift);
   } else { t.textContent=msg; }
   t.classList.toggle('tappable',!!opts.tapToDismiss);
   t.onclick=opts.tapToDismiss?function(){ clearTimeout(t._tm); t.classList.remove('show'); }:null;
   t.classList.add('show');
-  clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove('show'),opts.ms||(opts.action?5000:1900));
+  /* An Undo toast stays 8 s, long enough to reach one-handed (T126); every other toast 1.9 s. */
+  const life=opts.ms||(opts.action?8000:1900);
+  clearTimeout(t._tm); t._left=0; t._end=opts.action?Date.now()+life:0; t._tm=setTimeout(()=>t.classList.remove('show'),life);
   // No-op on the web (see native-bridge.js). opts.haptic is the named exception documented above;
   // every other toast gets one light tap, and only when a hand caused it.
   try{
