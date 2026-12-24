@@ -1297,6 +1297,10 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
    overflow-wrap:anywhere breaks one very long name rather than run it past the pill's edge (T126). */
 .toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;overflow-wrap:anywhere;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+/* Where the round + is on the page (.qadd: 56px tall, 86px up), a toast sits 8px above it, so neither the
+   pill nor Undo's touch area ever lies over it: a parent logging twice in a row would tap Undo (T126).
+   Pages without the + keep the toast low. */
+:root:has(.qadd) .toast{bottom:calc(150px + env(safe-area-inset-bottom));}
 /* A toast is normally click-through so it can never swallow a tap. Two things on it are real, and only
    while it is showing: its one action (Undo), and an alert the app raised on its own, which the parent
    must be able to end with one tap. pointer-events is inherited, so Undo inside a click-through toast
@@ -2053,6 +2057,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
   .sheet{bottom:28px;border-radius:var(--r-xl);transform:translate(-50%,calc(100% + 28px));}
   /* The toast is anchored to the window but the dock is lifted by the same 28px as the sheet above: 96 + 28. */
   .toast{bottom:calc(124px + env(safe-area-inset-bottom));}
+  :root:has(.qadd) .toast{bottom:calc(178px + env(safe-area-inset-bottom));}
 }
 
 /* The doctor reports (#reportOv, built by openTtcDoctorReport and openPregDoctorReport) are

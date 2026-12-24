@@ -7,6 +7,12 @@
  *      padding, Undo lines and a toast naming someone with a very long name (spaced, and one unbroken word).
  *   3. An Undo toast stays 8 s; a plain toast still 1.9 s.
  *   4. A finger held on Undo stops its clock: still up 10 s after it appeared, and lifting on Undo undoes.
+ *      Pressed on Undo and lifted somewhere else, the clock runs on and nothing is undone.
+ *   5. The round + stays clear: at 390, 320 and the desktop frame, no Undo line, plain toast or reminder
+ *      (its box, or Undo's 44 x 44 area) touches it, and a real tap on + with Undo up opens the add sheet
+ *      and undoes nothing.
+ *   6. An open sheet: the Undo doors close their sheet before Undo shows, and a plain toast over a sheet
+ *      lets a finger through to the sheet's own buttons.
  * Light and night for 1 and 2. Every touch is page.touchscreen at the element's place.
  *
  *   node test/toast-fit.test.js http://localhost:8123
@@ -73,6 +79,78 @@ const UNDO = ['Nappy logged', 'Moved to recently deleted', 'Hidden from home', '
     }
   }
 
+  console.log('\nthe round + stays clear');
+  /* pill: the toast's box; area: Undo's 44 x 44 touch area (the ::after, centred on Undo). Either touching
+     the + means a parent who logs twice in a row taps Undo instead of +. */
+  const clash = () => p.evaluate(() => {
+    const q = document.querySelector('.qadd'); if (!q) return { noPlus: true };
+    const Q = q.getBoundingClientRect(), t = document.getElementById('toast'), T = t.getBoundingClientRect();
+    const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const out = { pill: hit(T, Q), area: false, gap: Math.round(Q.top - T.bottom), toast: [Math.round(T.top), Math.round(T.bottom)], plus: [Math.round(Q.top), Math.round(Q.bottom)] };
+    const a = t.querySelector('.toast-act');
+    if (a) { const r = a.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, hw = Math.max(r.width + 16, 44) / 2;
+      out.area = hit({ left: cx - hw, right: cx + hw, top: cy - 22, bottom: cy + 22 }, Q); }
+    return out; });
+  const RAISE = UNDO.concat(['Nappy logged · dirty · green · note saved']).map((m) => ['"' + m + '  Undo"', 'toast(' + JSON.stringify(m) + ", {action:{label:'Undo', fn:function(){}}})"])
+    .concat([['a plain toast', "toast('Saved')"], ['a reminder', "toast('⏰ Time for vitamin D', {tapToDismiss:true, ms:6000})"]]);
+  const sizes = [[390, 844, 'light'], [390, 844, 'night'], [320, 640, 'light'], [320, 640, 'night'], [1280, 900, 'light']];
+  for (const [w, h, theme] of sizes) {
+    await boot(w, h, theme);
+    const tag = w + ' ' + theme;
+    ok(tag + ' (the + is on home)', await p.evaluate(() => !!document.querySelector('.qadd')));
+    for (const [label, js] of RAISE) {
+      await p.evaluate(js); await sleep(450);
+      const c = await clash();
+      ok(tag + ' ' + label + ' lies clear of the +', !c.noPlus && !c.pill && !c.area, c);
+      await p.evaluate(() => hideToast()); await sleep(350);
+    }
+    await p.evaluate(() => { state.events.push({ id: 'q1', type: 'diaper', kind: 'dirty', babyId: 'b1', time: now(), authorId: 'local' }); persist(); render();
+      loggedToast('Nappy logged · dirty · green · note saved', ['q1'], 'nappy'); });
+    await sleep(450);
+    const q = await placeOf(p, '.qadd');
+    await p.touchscreen.tap(q.x, q.y); await sleep(800);
+    ok(tag + ' a tap on the middle of + while Undo is up opens the add sheet', await p.evaluate(() => { const s = document.getElementById('sheet'); return s.classList.contains('show') && /Quick log/.test(s.textContent); }));
+    ok(tag + ' and undoes nothing', await p.evaluate(() => state.events.some((e) => e.id === 'q1' && !e.deleted)));
+    await p.evaluate(() => { closeSheet(); hideToast(); }); await sleep(400);
+  }
+
+  console.log('\nan open sheet');
+  /* Every Undo toast is raised after its sheet has closed (saveDiaper and confirmDeleteEvent call
+     closeSheet first; the others come from home or a timer). Driven through the real doors here, so a
+     change that leaves a sheet up under Undo shows. A plain toast over a sheet lets a finger through
+     to the sheet's own buttons. */
+  const sheetUp = () => p.evaluate(() => document.getElementById('sheet').classList.contains('show'));
+  const undoOnSheetBtn = () => p.evaluate(() => {
+    const a = document.querySelector('#toast .toast-act'); if (!a || !document.getElementById('sheet').classList.contains('show')) return false;
+    const r = a.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, hw = Math.max(r.width + 16, 44) / 2;
+    return [...document.querySelectorAll('#sheet button')].some((b) => { const B = b.getBoundingClientRect(); return B.height && cx - hw < B.right && cx + hw > B.left && cy - 22 < B.bottom && cy + 22 > B.top; }); });
+  for (const [w, h] of [[390, 844], [320, 640]]) {
+    await boot(w, h, 'light');
+    await p.evaluate(() => { openDiaper(); }); await sleep(600);
+    await p.evaluate(() => saveDiaper('wet')); await sleep(600);
+    ok(w + ' a nappy saved from its sheet: the sheet is down when Undo shows', !(await sheetUp()) && !(await undoOnSheetBtn()));
+    await p.evaluate(() => hideToast());
+    await p.evaluate(() => { state.events.push({ id: 'x1', type: 'diaper', kind: 'wet', babyId: 'b1', time: now() - 6e5, authorId: 'local' }); persist(); render(); openDiaper(); }); await sleep(600);
+    await p.evaluate(() => confirmDeleteEvent('x1')); await sleep(600);
+    ok(w + ' an entry deleted from a sheet: the sheet is down when Undo shows', !(await sheetUp()) && !(await undoOnSheetBtn()));
+    await p.evaluate(() => hideToast());
+    await p.evaluate(() => openFeed()); await sleep(700);
+    await p.evaluate(() => toast('Saved')); await sleep(450);
+    const under = await p.evaluate(() => { const T = document.getElementById('toast').getBoundingClientRect();
+      const b = [...document.querySelectorAll('#sheet button')].find((e) => { const B = e.getBoundingClientRect(); const y = (B.top + B.bottom) / 2, x = (B.left + B.right) / 2; return B.height && y > T.top && y < T.bottom && x > T.left && x < T.right; });
+      if (!b) return null; const B = b.getBoundingClientRect(); b.dataset.fitProbe = '1'; return { x: (B.left + B.right) / 2, y: (B.top + B.bottom) / 2, label: b.textContent.trim().slice(0, 20) }; });
+    if (under) {
+      const own = await p.evaluate((x, y) => { const e = document.elementFromPoint(x, y); return !!(e && e.closest('[data-fit-probe]')); }, under.x, under.y);
+      ok(w + ' a plain toast over the feed sheet lets a finger through to "' + under.label + '"', own, under);
+    } else console.log('  (' + w + ' no sheet button lies under the plain toast)');
+    await p.evaluate(() => hideToast());
+    await p.evaluate(() => toast('⏰ Time for vitamin D', {tapToDismiss:true, ms:6000})); await sleep(450);
+    const remOn = await p.evaluate(() => { const T = document.getElementById('toast').getBoundingClientRect();
+      return [...document.querySelectorAll('#sheet button')].filter((e) => { const B = e.getBoundingClientRect(); return B.height && T.left < B.right && T.right > B.left && T.top < B.bottom && T.bottom > B.top; }).map((e) => e.textContent.trim().slice(0, 20)); });
+    console.log('  REPORT (not graded) ' + w + ': a medicine reminder over the open feed sheet covers ' + (remOn.length ? JSON.stringify(remOn) : 'no button'));
+    await p.evaluate(() => { hideToast(); closeSheet(); }); await sleep(400);
+  }
+
   console.log('\nhow long it stays');
   await boot(390, 844, 'light');
   await p.evaluate(() => toast('Saved')); await sleep(1500);
@@ -95,6 +173,20 @@ const UNDO = ['Nappy logged', 'Moved to recently deleted', 'Hidden from home', '
   await p.touchscreen.touchEnd();
   await sleep(400);
   ok('lifting on Undo undoes', await p.evaluate(() => !state.events.some((e) => e.id === 'u1')));
+
+  console.log('\na finger pressed on Undo and lifted somewhere else');
+  await p.evaluate(() => { hideToast(); state.events.push({ id: 'u2', type: 'diaper', kind: 'wet', babyId: 'b1', time: now(), authorId: 'local' }); persist(); render(); loggedToast('Nappy logged', ['u2'], 'nappy'); });
+  const t0 = Date.now();
+  await sleep(400);
+  const u2 = await placeOf(p, '#toast .toast-act');
+  await p.touchscreen.touchStart(u2.x, u2.y); await sleep(600);
+  await p.touchscreen.touchMove(u2.x, 120); await sleep(200);
+  await p.touchscreen.touchEnd();
+  await sleep(Math.max(0, t0 + 7500 - Date.now()));
+  ok('still up at 7.5 s', (await box()).show);
+  await sleep(Math.max(0, t0 + 10200 - Date.now()));
+  ok('its clock ran on once the finger left: gone by 10.2 s', !(await box()).show);
+  ok('and nothing was undone', await p.evaluate(() => state.events.some((e) => e.id === 'u2')));
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3));
   await browser.close();
