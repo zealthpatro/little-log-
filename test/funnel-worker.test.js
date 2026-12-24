@@ -217,6 +217,7 @@ function firestore(opts) {
      && kept.every((k) => evTime.indexes.some((i) => i.queryScope + '/' + (i.order || i.arrayConfig) === k)), evTime);
 
   const body = JSON.parse(snap.body);
+  ok('prelaunch counts are stored with founder filtering', body.impact?.version === 1 && body.impact.filterConfigured === true);
   ok('the stored snapshot carries no household id or uid', [HH, HH2, OWNER, CARE, FOUNDER].every((id) => snap.body.indexOf(id) < 0));
   ok('the founder\'s household is excluded by INTERNAL_UIDS', body.households.internal_excluded === 1 && body.households.total === 1, body.households);
   ok('two authors on one day reach the wedge', body.funnel.baby.shared_logging === 1, body.funnel.baby);
@@ -322,7 +323,9 @@ function firestore(opts) {
   await withFetch(firestore({ mail }).fetchImpl, async () => { await F.runFunnelSnapshot(env, NOW); await F.maybeSendFunnelDigest(env, NOW); });
   ok('on a Monday, with a snapshot, one digest goes to ALERT_EMAIL', mail.length === 1 && mail[0].to === 'founder@example.com', mail.length);
   ok('its subject leads with the wedge', /two people logging/.test((mail[0] || {}).subject || ''), (mail[0] || {}).subject);
-  ok('and it reports the snapshot job\'s own health first', /Snapshot job healthy/.test((mail[0] || {}).html || ''));
+  const html = mail[0]?.html || '';
+  ok('a single snapshot cannot establish a healthy week', html.includes('Measurement incomplete') && !html.includes('Snapshot job healthy'));
+  ok('health precedes prelaunch activity in the digest', html.includes('Week 1 routine') && html.indexOf('Measurement incomplete') < html.indexOf('Week 1 routine'));
   await withFetch(firestore({ mail }).fetchImpl, () => F.maybeSendFunnelDigest(env, NOW + 3600000));
   ok('a second tick that Monday does not send it again', mail.length === 1, mail.length);
   const mail2 = [];
