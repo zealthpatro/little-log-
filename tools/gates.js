@@ -775,6 +775,11 @@ EMU_GATES.push(
 EMU_GATES.push(
   { name: 'signin-delivery-workerd', self: ['node', 'test/signin-delivery-workerd.test.js'] },
 );
+/* A gate's Firebase CLI sends no usage stats, so a slow network cannot turn a green suite red, and a suite or an
+   emulator that really fails is still red (cliConfigDir, below). Starts the real CLI with the auth emulator only. */
+EMU_GATES.push(
+  { name: 'cli-stats', self: ['node', 'test/cli-stats.test.js', '--self-test'], mut: mutOf('test/cli-stats.test.js', 'tools/gates.js', 'test/package-lock.json', 'firebase.json') },
+);
 
 /* The tree server's port. Inside EMU_PORT_RANGE when one is set, so a session that agreed a band stays in
    it for every port this runner binds, taken from the TOP of the band so the emulator picks (which start
@@ -885,9 +890,31 @@ function startTreeServer(root, port, track) {
    test/prepush-worktree.test.js pushes from a real linked worktree and cuts the scrub line out to watch it go red. */
 const GIT_REPO_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX'];
+/* No gate's Firebase CLI sends usage stats (23 Dec 2026). When a Mac's CLI has them on, it posts to Google
+   Analytics after the emulators stop and gives up after 5 s with an error, so on a slow network a suite that had
+   printed PASS and exited 0 came back red (invite-family, admin-read-emu, fuzz-rules and chaos in one run). The CLI
+   has no switch for it in the environment: it reads `usage` from $XDG_CONFIG_HOME/configstore/firebase-tools.json,
+   or ~/.config without one. So every gate gets a config folder of this run's own with usage off, and the person's
+   own file is never written. Everything else in their folder (git's global ignore) is linked through. Every gate, not
+   only the emulator tier: preg-tick-race and two-caregivers start the CLI from the tree tier. Its exit code still
+   counts, so an emulator that breaks is still red (test/cli-stats.test.js). CI never had the setting. */
+let cliConfig = null;
+function cliConfigDir() {
+  if (cliConfig) return cliConfig;
+  const own = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-cli-config-'));
+  let names = [];
+  try { names = fs.readdirSync(own); } catch (e) { /* no config folder: nothing to link */ }
+  for (const n of names) if (n !== 'configstore') fs.symlinkSync(path.join(own, n), path.join(dir, n));
+  fs.mkdirSync(path.join(dir, 'configstore'));
+  fs.writeFileSync(path.join(dir, 'configstore', 'firebase-tools.json'), JSON.stringify({ usage: false }));
+  process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* best effort */ } });
+  return (cliConfig = dir);
+}
 function childEnv(env) {
   const e = Object.assign({}, env || process.env);
   for (const k of GIT_REPO_ENV) delete e[k];
+  e.XDG_CONFIG_HOME = cliConfigDir();
   return e;
 }
 /* ---- Every gate has a time limit (Dec 2026). ----
@@ -2035,9 +2062,9 @@ async function selfTestGateLimit() {
 }
 
 /* require('./gates.js') gives the lists (tools/mut_select.js checks the mut inputs against them), gateLimit,
-   untimedNote and freeRun (the gate-limit self-test checks them), and the result line's two cells (tools/shard.js's
-   self-test builds a CI log with them), and runs nothing. */
-if (require.main !== module) module.exports = { TREE, EMU_GATES, LIVE_GATES, gateLimit, untimedNote, freeRun, nameCell, verdictCell };
+   untimedNote and freeRun (the gate-limit self-test checks them), the result line's two cells (tools/shard.js's
+   self-test builds a CI log with them), and runGate and firebaseCli (test/cli-stats.test.js), and runs nothing. */
+if (require.main !== module) module.exports = { TREE, EMU_GATES, LIVE_GATES, gateLimit, untimedNote, freeRun, nameCell, verdictCell, runGate, firebaseCli };
 else (async () => {
   if (ARGS.includes('--self-test-downloads')) process.exit(await selfTestDownloads());
   if (ARGS.includes('--self-test-excerpt')) process.exit(selfTestExcerpt());
