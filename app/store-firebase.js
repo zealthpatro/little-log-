@@ -4960,8 +4960,12 @@
     var u = auth.currentUser; if (!hhRef || !u) return;
     var owner = pregOwner || (state.pregnancy && state.pregnancy.ownerUid) || u.uid;
     if (owner !== u.uid) return; // only the owner clears her own
-    try { await window.LL.matClear(); } catch (e) {}
-    try { await hhRef.collection('pregnancy').doc(u.uid).delete(); } catch (e) {}
+    /* Every delete is sent before anything waits. Firestore keeps a sent delete on the phone until the server has it,
+       even if Cubby closes; one that waited for the health's answers was never made when she closed a pregnancy with
+       no signal and then closed Cubby, and the pregnancy came back (test/close-offline-emulator.test.js). */
+    var health = window.LL.matClear(), journey = hhRef.collection('pregnancy').doc(u.uid).delete().catch(function () {});
+    try { await health; } catch (e) {}
+    await journey;
     pregShared = []; knownPregJourney = null; knownPrecon = null; pregOwner = null;
   };
 

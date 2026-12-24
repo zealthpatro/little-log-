@@ -341,6 +341,8 @@ worktree through the real hook (which runs no gates now) and, through a two-line
    - anything that waits for "the server answered", or reads what another page of the app wrote: stage a second
      tab of the same profile too (`ctx.newPage()` twice in one context), opened after the first has loaded.
      Two tabs of one browser are a surface of their own (`test/second-tab-emulator.test.js` is the pattern)
+     An act made of several writes is tested offline with Cubby closed before any answer, then opened again
+     (`test/close-offline-emulator.test.js` is the pattern): a write that waited for an answer was never made.
 4. Only if it truly cannot run there, add it to `ALLOW` in `tools/test_wiring_check.js` with a reason a
    stranger can check, and `ranBy:` the file that does run it. Today that list is six files: two
    production-only checks, the Android parity check (red by design until Android lands), the real push
