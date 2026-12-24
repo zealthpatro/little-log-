@@ -176,6 +176,44 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   ok('then Save to your phone and Back to the album', sh.buttons.includes('Save to your phone') && sh.buttons.includes('Back to the album'), sh.buttons);
   await page.evaluate(() => { state.photos = state.photos.filter((p) => !String(p.caption).startsWith('Morning') || p.id === 'p_studio'); closeSheet(); });
 
+  /* The studio's own chips reach their setter through the app's delegated handler, never an inline string:
+     a chip built as onclick="${...}" is one more place a value could be read as code (xss-sink). */
+  await page.evaluate(() => { closeSheet(); photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, 'Chips', Date.now()); });
+  await page.waitForFunction(() => !!document.getElementById('photoCanvas'), { timeout: 5000 }).catch(() => {});
+  await sleep(400);
+  const chipTaps = [];
+  const tapChip = async (tool, label, key, want) => {
+    await clickText('.st-tools button', new RegExp('^' + tool + '$'));
+    await sleep(200);
+    const r = await page.evaluate((label) => {
+      const c = [...document.querySelectorAll('.st-panel .chip')].find((e) => e.textContent.trim().endsWith(label));
+      if (!c) return { found: false };
+      const inline = c.hasAttribute('onclick'), act = c.getAttribute('data-act');
+      c.click();
+      return { found: true, inline, act };
+    }, label);
+    await sleep(200);
+    const got = await page.evaluate((key) => (photoEditor ? photoEditor[key] : undefined), key);
+    chipTaps.push(Object.assign({ tool, label, got, want }, r));
+  };
+  await tapChip('Frame', 'Polaroid', 'frame', 'Polaroid');
+  await tapChip('Words', 'Badge', 'stamp', 'badge');
+  await tapChip('Words', 'Dark', 'stampTone', 'dark');
+  await tapChip('Words', 'Top L', 'stampPos', 'tl');
+  await tapChip('Stickers', 'L', 'stickerSize', 0.2);
+  await page.evaluate(() => { photoEditor.cutImg = photoEditor.img; photoEditor.cutout = true; render(); });
+  await tapChip('Look', 'Original', 'cutout', false);
+  await tapChip('Look', 'Cutout', 'cutout', true);
+  await page.evaluate(() => { photoEditor.cutImg = null; photoEditor.cutout = false; photoEditor.format = MOMENT_FORMATS.find((f) => f[0] !== 'orig')[0]; render(); drawPhoto(); });
+  await tapChip('Frame', 'Confetti', 'decor', 'confetti');
+  await tapChip('Frame', 'More', 'decorDensity', 'med');
+  await tapChip('Frame', 'Animate', 'anim', true);
+  await tapChip('Frame', 'Stop', 'anim', false);
+  await tapChip('Stickers', 'bear', 'character', true);
+  ok('each studio chip sets what it says', chipTaps.every((t) => t.found && t.got === t.want), chipTaps.filter((t) => !t.found || t.got !== t.want));
+  ok('and none of them is an inline handler', chipTaps.every((t) => t.found && !t.inline && !!t.act), chipTaps.filter((t) => t.inline || !t.act).map((t) => t.label));
+  await page.evaluate(() => { photoEditor = null; closeSheet(); render(); });
+
   console.log('D. Moments');
   await openTab('milestones');
   const mo = await page.evaluate(() => {
