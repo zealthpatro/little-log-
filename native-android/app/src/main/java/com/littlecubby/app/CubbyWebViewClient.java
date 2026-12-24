@@ -52,6 +52,6 @@ final class CubbyWebViewClient extends BridgeWebViewClient {
     @Override
     public void onPageFinished(WebView view, String url) {
         super.onPageFinished(view, url);
-        shell.arrived();
+        shell.finished(url);
     }
 }

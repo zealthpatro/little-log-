@@ -90,6 +90,13 @@ kotlin {
     }
 }
 
+// A test build may point its copy of capacitor.config.json at this machine. A release never carries that.
+def cubbyConfigIsOurs = {
+    def read = { new groovy.json.JsonSlurper().parse(it) }
+    def copy = file("src/main/assets/capacitor.config.json")
+    copy.exists() && read(copy) == read(new File(rootDir.parentFile, "capacitor.config.json"))
+}
+
 // Packaging a release needs a version, the upload key and a commit that holds the whole source. Anything else (tests, debug) does not.
 gradle.taskGraph.whenReady { graph ->
     if (graph.hasTask(":app:bundleRelease") || graph.hasTask(":app:assembleRelease")) {
@@ -97,6 +104,7 @@ gradle.taskGraph.whenReady { graph ->
         if (!cubbyVersionCode) missing << "-PcubbyVersionCode"
         if (!cubbyVersionName) missing << "-PcubbyVersionName"
         if (!cubbyKeystoreFile.exists()) missing << "keystore.properties in the keys folder"
+        if (!cubbyConfigIsOurs()) missing << "the web address of capacitor.config.json (this copy has another: run npx --no-install cap sync android)"
         if (!(cubbyBuiltFrom ==~ /[0-9a-f]{8,40}/)) missing << "every Android source committed (this one is " + cubbyBuiltFrom + ")"
         if (!missing.isEmpty()) {
             throw new GradleException("A release build needs " + missing.join(", ") + ". Missing, so nothing was packaged.")

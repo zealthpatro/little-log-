@@ -297,6 +297,11 @@ function partD() {
   const lay = noComments(rd(path.join(SRC, 'app/src/main/res/layout/cubby_cant_open.xml')));
   const btn = (/<Button[\s\S]*?\/>/.exec(lay) || [''])[0];
   ok('Try again is 360dp or the screen, whichever is less (match_parent ignores maxWidth)', /layout_width="wrap_content"/.test(btn) && /maxWidth="360dp"/.test(btn) && /minWidth="360dp"/.test(btn), btn);
+  // Cubby's own worker hands a server's error page to the web view without a word to Android (no onReceivedHttpError), so
+  // the end of every load is looked at too. Twice, SETTLE_MS apart: a page that is just being replaced is no failure.
+  const client = noComments(rd(path.join(SRC, J + 'CubbyWebViewClient.java')));
+  ok('a load that ends with nothing worth showing is a failed load, even when Android reported none', /onPageFinished\([^)]*String url\) \{\s*super\.onPageFinished\(view, url\);\s*shell\.finished\(url\);/.test(client) && /void finished\(String url\) \{\s*askPage\(answered -> \{\s*if \(answered && screen == null\) failed\(url\);/.test(noComments(shell)));
+  ok('a release carries the web address in capacitor.config.json, not a test build\'s', /^        if \(!cubbyConfigIsOurs\(\)\) missing << /m.test(rd(path.join(SRC, 'app/build.gradle'))));
   ok("the bars use the app's own cream and night", css.includes('--bg-grad-1:' + colour('cubby_cream')) && css.includes("night?'" + colour('cubby_night') + "'"), [colour('cubby_cream'), colour('cubby_night')]);
   ok('the page still has what the shell asks it for (cubbyBootSplash, #cubbySplash, data-theme)', /window\.cubbyBootSplash\s*=/.test(css) && css.includes('id="cubbySplash"') && css.includes("setAttribute('data-theme'") && /window\.cubbyBootSplash/.test(shell));
 

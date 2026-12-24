@@ -150,6 +150,17 @@ final class CubbyShell {
         askPage(null);
     }
 
+    /**
+     * A load has ended, well or badly. Android does not report a server error that came through Cubby's own worker
+     * (app/sw.js), so a page that is neither Cubby nor any other real one is a failed load too. failed() asks again
+     * after SETTLE_MS, because a page that is just being replaced can answer no as well.
+     */
+    void finished(String url) {
+        askPage(answered -> {
+            if (answered && screen == null) failed(url);
+        });
+    }
+
     private void pageIsHere(boolean app) {
         main.removeCallbacks(slow);
         retryUrl = bridge.getAppUrl();
