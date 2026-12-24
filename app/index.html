@@ -2498,6 +2498,10 @@ const FEATURES = { den: false };
    listed here. This is for NEW experiences you want app users to meet first. */
 const ROLLOUT = {
   // 'journeyBook': 'native',   ← example: app-only until you're happy, then flip to 'all'
+  /* The first open as full-screen story steps (app/onboard-story.js, founder 6 and 24 Dec 2026). On for
+     everyone; config/app rollout.onboardingStory = 'off' hands the first open back to the sheets without
+     a deploy, the safety valve on the app's most exposed screen. */
+  onboardingStory: 'all',
 };
 function rolloutOn(key){
   const stage = (key in CFG.rollout) ? CFG.rollout[key] : ROLLOUT[key];
@@ -2556,6 +2560,9 @@ const LAYOUT_CARD_ICONS = ['moon','star','heart','note','sun','bell','book'];   
 const LAYOUT_TINTS = ['star','feed','sleep','pump','note','diaper','preg','med'];  // tokens with a -soft pair
 const LAYOUT_VIEWS = ['log','album','health'];
 const LAYOUT_SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+// The first open's steps config may word, and the ones it may switch off (none of them asks a decision).
+const LAYOUT_OB_STEPS = ['stage','who','feeding','firstlog','you','settingup','invite','install','due','plan','cycle','private'];
+const LAYOUT_OB_SKIPPABLE = ['feeding','settingup','install','plan','private'];
 function cubbyLayoutClean(raw){
   const obj=v=>v && typeof v==='object' && !Array.isArray(v);
   if(!obj(raw) || raw.v!==LAYOUT_V) return null;
@@ -2590,6 +2597,27 @@ function cubbyLayoutClean(raw){
       if(c.from) out.homeCard.from=c.from;
       if(c.until) out.homeCard.until=c.until;
     }
+  }
+  /* The first open (app/onboard-story.js): words for a step's slots, and the optional steps switched off.
+     The frame, its order and the five decisions stay in code: a step that asks one of them can never be
+     skipped, and the words are plain text the shell escapes. {baby} is the one token, the baby's name. */
+  if(obj(raw.onboarding)){
+    const o=raw.onboarding, p={};
+    if(obj(o.steps)){
+      const st={};
+      Object.keys(o.steps).slice(0,30).forEach(id=>{
+        if(LAYOUT_OB_STEPS.indexOf(id)<0 || !obj(o.steps[id])) return;
+        const w={};
+        [['title',80],['titleLmp',80],['sub',240]].forEach(([k,max])=>{ if(txt(o.steps[id][k],max)) w[k]=o.steps[id][k]; });
+        if(Object.keys(w).length) st[id]=w;
+      });
+      if(Object.keys(st).length) p.steps=st;
+    }
+    if(Array.isArray(o.skip)){
+      const sk=o.skip.filter((id,i)=>typeof id==='string' && LAYOUT_OB_SKIPPABLE.indexOf(id)>=0 && o.skip.indexOf(id)===i);
+      if(sk.length) p.skip=sk;
+    }
+    if(Object.keys(p).length) out.onboarding=p;
   }
   return Object.keys(out).length ? out : null;
 }
@@ -4011,6 +4039,7 @@ const UI_ACTIONS={
   exportAntenatalSchedule:()=>exportAntenatalSchedule(),
   obAddBaby:()=>openAddBaby({onboarding:true,birth:lastBabyBirth}),
   obGuide:()=>{ closeSheet(); window.cubbyOpenGuide&&window.cubbyOpenGuide(); },
+  openWelcomeAgain:()=>{ closeSheet(); window.cubbyWelcomeAgain&&window.cubbyWelcomeAgain(); },
   // 27 Nov 2026 UX review: visits, the Health hub, the first-run step and the Home prompts
   openVisitDone:(g)=>openVisitDone(g),
   markVisit:(g)=>markVisit(g),
@@ -8174,14 +8203,23 @@ function sexSegHtml(id, current){ current=current||'';
 }
 function pickSex(id,val,btn){ var h=document.getElementById(id); if(h)h.value=val; if(btn&&btn.parentElement){ Array.prototype.forEach.call(btn.parentElement.children,function(b){b.classList.remove('on');}); btn.classList.add('on'); } }
 function sexWord(s){ return s==='M'?'Boy':(s==='F'?'Girl':(s==='male'?'Boy':(s==='female'?'Girl':''))); }
+/* The one place a baby record is made: saveBaby and the story's who step (app/onboard-story.js) both
+   come through here, so the two first opens write exactly the same shape. Pushed onto state.babies;
+   the caller persists. */
+function makeBabyRecord(o){
+  const b={id:uid(),name:o.name,color:o.color||newBabyColor||AVATAR_COLORS[Math.floor(Math.random()*AVATAR_COLORS.length)],birth:o.bd?new Date(o.bd+'T08:00').getTime():null,country:(o.cc||'who')};
+  state.babies.push(b);
+  if(!o.color) newBabyColor=AVATAR_COLORS[Math.floor(Math.random()*AVATAR_COLORS.length)];
+  return b;
+}
 function saveBaby(){
   const name=$('#bName').value.trim(); if(!name){toast('Give them a name first');return;}
   const bd=$('#bDate').value; if(!bd){toast('Add their birthday');return;}
   const cc=($('#bCountry')&&$('#bCountry').value)||(state.pregnancy&&state.pregnancy.country)||detectCountry();
-  const b={id:uid(),name,color:newBabyColor,birth:bd?new Date(bd+'T08:00').getTime():null,country:(cc||'who')};
+  const b=makeBabyRecord({name, bd, cc, color:newBabyColor});
   const sx=($('#bSex')&&$('#bSex').value)||''; if(sx) b.sex=sx;
   const bw=readBirthWeight('bWt','bWtU');
-  state.babies.push(b); state.activeBabyId=b.id; lastBabyBirth=bd;
+  state.activeBabyId=b.id; lastBabyBirth=bd;
   if(bw) setBirthWeight(b, bw);
   persist();
   const onb=addBabyCtx.onboarding; addBabyCtx={onboarding:false,birth:''};
@@ -8381,6 +8419,8 @@ function obFirstLogDone(){
   obAwaitFirstLog=false; setTimeout(obAfterFirstLog,650);
 }
 function obAfterFirstLog(){
+  // The story's first-log step is waiting on this log: it carries on there, never into the sheets.
+  if(window.obStory && window.obStory.active()){ window.obStory.firstLogged(); return; }
   if(window.LL && window.LL.needsIdentity && typeof window.LL.collectIdentity==='function'){ window.LL.collectIdentity('baby', openOnboardInvite); }
   else { openOnboardInvite(); }
 }
@@ -9962,6 +10002,8 @@ function openSettings(){
     ${pregBpDoor()?setItem({act:'openLogBP', tint:'pump', glyph:'🩺', title:'Blood pressure', sub:pregBpRowSub(), chev:true}):''}
     ${(window.CubbyTeachUI&&CubbyTeachUI.settingsRow)?CubbyTeachUI.settingsRow():''}
     ${(window.CubbyGuide&&CubbyGuide.settingsRow)?CubbyGuide.settingsRow():''}
+    ${/* Founder, 24 Dec 2026: the welcome can be found again. A look back only: it writes nothing. */''}
+    ${(window.obStory&&obStory.on())?setItem({act:'openWelcomeAgain', tint:'feed', icon:'moon', title:'See the welcome again', sub:'The first screens, just to look. Nothing you chose changes.', chev:true}):''}
     <div class="set-label">Your data &amp; account</div>
     ${setItem({act:'openTrash', tint:'sleep', icon:'trash', title:'Recently deleted', sub:trashCount()?trashCount()+' waiting · kept for 30 days':'Deleted things wait here for 30 days', chev:true})}
     ${setItem({act:'openDataSheet', tint:'note', icon:'note', title:'Data', sub:'Export or delete your data', chev:true})}
@@ -10862,6 +10904,12 @@ function obPreview(){
   </div>`;
 }
 function renderOnboard(){
+  /* The first open is the story (app/onboard-story.js) unless config/app switched it off. It paints over
+     #app, so #app keeps only the quiet paper behind it; a re-render while it is up changes nothing. */
+  if(window.obStory && window.obStory.on()){
+    if(!document.getElementById('obStory')){ dropShellCache(); app().innerHTML='<div class="ob-wrap" aria-hidden="true"></div>'; }
+    window.obStory.start(); return;
+  }
   dropShellCache(); app().innerHTML=`<div class="ob-wrap">
     <div class="ob-bg">${obPreview()}</div>
     <div class="onboard ob-card fade-in">
@@ -10886,6 +10934,7 @@ function renderOnboard(){
    owner has not shared). A calm "you're in, nothing to do" — deliberately NOT the stage picker, which
    would let them start their own pregnancy inside the household they just joined. */
 function renderCaregiverWaiting(){
+  try{ window.obStory && obStory.leave(); }catch(e){}   // never under the first-open story
   let fam='';
   try{
     const mi=(window.LL&&window.LL.memberInfo)||{}, mem=(window.LL&&window.LL.members)||{};
@@ -10906,6 +10955,7 @@ function renderCaregiverWaiting(){
    the upbeat "Where are you on the journey?" chooser, until the parent chooses to move on. No cheerful
    cards, no countdown, no "start again" pressure; quiet links to kept memories + real support. */
 function renderLossHolding(){
+  try{ window.obStory && obStory.leave(); }catch(e){}   // never under the first-open story
   /* This gate asked only about photos, and this screen is the ONLY one she can reach after the
      record is gone. So a woman who kept the cards she wrote, or the year of dates she kept while
      trying, and never uploaded a scan, was shown no door to any of it: kept and unreachable at the
@@ -12409,6 +12459,7 @@ function savePlanning(){
   persist();
   startPregnancyAudit(function(){ closeSheet(); render();
     if(obFunnel) cubbyStep('onboarding.step_reached',{step:'details_entered', stage:'trying'});
+    if(window.obStory && window.obStory.live()){ window.obStory.saved('trying'); return; }
     if(window.LL && window.LL.needsIdentity && typeof window.LL.collectIdentity==='function'){ window.LL.collectIdentity('planning', openOnboardInvite); }
     else { toast('Rooting for you 🌱'); }
   });
@@ -13216,6 +13267,7 @@ function savePregnancy(){
   pregView='week'; persist();
   startPregnancyAudit(function(){ closeSheet(); render();
     if(obFunnel) cubbyStep('onboarding.step_reached',{step:'details_entered', stage:'pregnancy'});
+    if(window.obStory && window.obStory.live()){ window.obStory.saved('pregnancy'); return; }
     if(window.LL && window.LL.needsIdentity && typeof window.LL.collectIdentity==='function'){ window.LL.collectIdentity('expecting', openOnboardInvite); }
     else { toast('Your pregnancy is set up 🤍'); }
   });
@@ -16857,6 +16909,14 @@ function requestNotif(){
      granted permission that never produces a notification teaches exactly one lesson, and it is the
      wrong one. Ask on the day we can deliver. */
   if(!remindersLive()) return;
+  /* The phone's prompt is asked once and never again, so a sample comes first (canvas board M3): what a
+     reminder looks like on the lock screen, which never names a medicine or a dose (R1/C7), and quiet
+     hours. "Turn on reminders" is the tap the phone's prompt then answers; "Not now" asks nothing. */
+  /* Once a visit: after "Not now", a later save in the same visit asks nothing, never the phone's prompt cold. */
+  try{ if('Notification' in window && Notification.permission==='default' && window.obStory && window.obStory.on()){ if(!requestNotif._primed){ requestNotif._primed=true; window.obStory.primer(requestNotifNow); } return; } }catch(e){}
+  requestNotifNow();
+}
+function requestNotifNow(){
   try{ if(window.cubbyTrack && 'Notification' in window && Notification.permission==='default') window.cubbyTrack('push.permission',{state:'asked'}); }catch(_ut){}
   try{ if('Notification' in window && Notification.permission==='default') Promise.resolve(Notification.requestPermission()).then(function(p){ try{ if(window.cubbyTrack && (p==='granted'||p==='denied')) window.cubbyTrack('push.permission',{state:p}); }catch(_ut){} },function(){}); }catch(e){}
 }
@@ -22071,6 +22131,7 @@ try{
      first paint, so a new parent's Get started card came up without its guide row and only grew one
      on the next render. First paint is the one that matters here. -->
 <script defer src="log-guide.js"></script>
+<script defer src="onboard-story.js"></script>
 <!-- The teaching layer, in dependency order: content, then the ledger that rations it, then the
      only file that draws anything. teach-ui reuses the log-guide overlay, so it must come after it.
      Deferred and ahead of store-firebase.js for the same reason log-guide.js is: the boot render

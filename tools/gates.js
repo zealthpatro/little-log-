@@ -371,6 +371,14 @@ const TREE = [
      three setItem rows and one closed fold, no emoji, a short sub; the privacy line on the baby and feed sheets;
      the greeting by first name; "Bo is all set up". Seen red on main 0ad138a3 (38 failed). */
   { name: 'onboarding-calm', cmd: ['node', 'test/onboarding-calm.test.js', 'url'] },
+  /* The full-screen first open (app/onboard-story.js, founder 24 Dec 2026): every path by real clicks and the
+     records it leaves, no auto-advance and no tap zones, back edits rather than duplicates, the joining partner,
+     See the welcome again writes nothing, config words, skips and rollout off, the R1/C7 primer, offline, copy,
+     reduced motion, 320 by 640, the reminder ask. Seen red on 14 mutated trees, each on its own line: auto-advance (B1), a dropped
+     privacy line (A5), a second baby on back (C2), a dose in the primer (I2), an em dash (K1), no reduced-motion
+     fade (L1), a skip of who (H4), replay that persists (G4), replay that counts (G4), replay choices live (G2),
+     a too-wide title (N1), the button pushed off screen (N2), the story left over a caregiver screen (E4), the phone asked cold after Not now (I5). */
+  { name: 'onboard-story',   cmd: ['node', 'test/onboard-story.test.js', 'url'] },
   /* Font-harness findings (17 Dec 2026): at 320px the first-run chooser's top (the "Cubby" wordmark) sat above
      scrollTop 0, and the running-timer banner pushed Stop past its edge; and a cold load fetched the same
      variable-font bytes once per weight. Seen red on main 94a92a31 (v506): 28 failed. --self-test stages each
@@ -622,7 +630,8 @@ const EMU_GATES = [
   { name: 'signout-offline-owner-emu', self: ['node', 'test/signout-offline-owner-emulator.test.js'] }, // an offline Log out keeps her journey tick and BP reading saved just before (T95; real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
   { name: 'removed-records-ui', self: ['node', 'test/removed-records-ui.test.js'] }, // ...from the note, and from account deletion
-  { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
+  { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },
+  { name: 'onboard-story-emu', self: ['node', 'test/onboard-story-emulator.test.js'] },   // the first open signed in for real: sign-in, first log, invite join by field path (seen red on a whole-field memberInfo overwrite)             // Join the family offline: the card, not an endless loader, and the join still lands
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
   { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry (real rules, real IndexedDB)
   { name: 'local-author-sync-emu', self: ['node', 'test/local-author-sync-emulator.test.js'] }, // an entry authored local still syncs; an owner's edit keeps the caregiver as author (real rules)

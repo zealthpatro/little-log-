@@ -78,7 +78,7 @@ const PASS_THROUGH = {
 // The entries that did more than one thing inline, or guarded a late-loading global; check 13 spells
 // out each step and its order.
 const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback',
-  'obInvite', 'obVaccines', 'obPregPlan', 'obAddBaby', 'obGuide', 'serverCardDismiss'];
+  'obInvite', 'obVaccines', 'obPregPlan', 'obAddBaby', 'obGuide', 'serverCardDismiss', 'openWelcomeAgain'];
 // Every handler a UI_ACTIONS entry may reach. Each is stubbed as a recorder.
 const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render', 'openTemp', 'openFeverSafetyNet',
   'openVisitSummary', 'openMemoryCard', 'dismissTip', 'openPosterOffer', 'dismissPosterOffer', 'ackChild',
@@ -91,7 +91,7 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime', 'medPickHours',
   'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen'];
 // Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.
-const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide'];
+const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide', 'cubbyWelcomeAgain'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
 const ICONS = { pill: '<svg data-i="pill"></svg>', syringe: '<svg data-i="syringe"></svg>',
   stetho: '<svg data-i="stetho"></svg>', snow: '<svg data-i="snow"></svg>' };
@@ -570,6 +570,8 @@ const CHECKS = [
     steps('obPregPlan', [['closeSheet', []], ['pregGo', ['care']]]);
     steps('obAddBaby', [['openAddBaby', [{ onboarding: true, birth: '2026-12-01' }]]]);
     steps('obGuide', [['closeSheet', []], ['window.cubbyOpenGuide', []]]);
+    // Settings > See the welcome again (24 Dec 2026): the sheet closes, then the story replays
+    steps('openWelcomeAgain', [['closeSheet', []], ['window.cubbyWelcomeAgain', []]]);
     if (own(L.api.UI_ACTIONS, 'obVaccines')) {
       L.calls.length = 0; L.ctx.healthTab = 'overview';
       L.api.UI_ACTIONS.obVaccines();
@@ -577,7 +579,7 @@ const CHECKS = [
       const want = [['closeSheet', [], 'overview'], ['go', ['health'], 'vaccines']];
       if (!same(L.calls, want)) wrong.push(`obVaccines made ${JSON.stringify(L.calls)}`);
     }
-    [['obInvite', 'openFamily'], ['obGuide', 'cubbyOpenGuide']].forEach(([a, h]) => {
+    [['obInvite', 'openFamily'], ['obGuide', 'cubbyOpenGuide'], ['openWelcomeAgain', 'cubbyWelcomeAgain']].forEach(([a, h]) => {
       if (!own(L.api.UI_ACTIONS, a)) return;
       const keep = L.ctx.window[h]; delete L.ctx.window[h]; L.calls.length = 0;
       try { L.api.UI_ACTIONS[a](); if (L.calls.some((c) => c[0] === 'window.' + h)) wrong.push(`${a} reached ${h} with none loaded`); }

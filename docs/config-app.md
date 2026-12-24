@@ -52,6 +52,7 @@ Layer 1 (live since 13 October 2026):
 | `pro.checkoutUrl`, `pro.portalUrl` | switch the sheet from registering to selling, once selling is switched on in code | Dropped until `PRO_SELLING` is true in `app/index.html`, which ships in the same release as the billing Worker it calls: config/app alone can never open a checkout or a billing portal, and `set` refuses both until then. After that: https on little-cubby.com, workers.dev or lemonsqueezy.com, or `""`. Selling never shows inside the iPhone or Android app (Apple 3.1.1): once it is on, the apps' Pro sheet says "Cubby Pro is here. It isn't sold inside the app yet, and everything you use today stays free.", with no button and no link. Those words are fixed in code, not a layout slot, so config can never point the app to an outside checkout |
 | `pro.taste.<treat>` | free tastes for styles, enhance, cutout, thennow, pdf, voice | whole number 0 to 20 |
 | `rollout.<key>` | `native`, `all` or `off` for a feature gated in ROLLOUT | |
+| `rollout.onboardingStory` | the full-screen first open | `off` hands a new parent's first open back to the sheets, the safety valve if a step misbehaves. Settings > See the welcome again goes with it |
 | `home.hide` | home widgets to leave out | a locked widget (doses, fever, illness, vaccines, visits, pregnancy dates, consent) cannot be hidden |
 | `home.order.<anchor>` | the order inside `top`, `feed` or `alerts` | ids from HOME_WIDGETS; anything left out keeps its place after. The card always stays after the alerts |
 
@@ -73,6 +74,8 @@ spaces at either end.
 | `.action`, `.arg` | what the button does | `pro.open` (no arg), `open.view` with `log`, `album` or `health`, or `open.read` with an article's slug |
 | `.stages` | who sees it | optional, `["baby"]`, `["child"]` or both |
 | `.from`, `.until` | when | optional dates, `YYYY-MM-DD`, inclusive, on the phone's own calendar |
+| `layout.onboarding.steps.<id>` | the words of one step of the full-screen first open (`app/onboard-story.js`) | `title` up to 80, `sub` up to 240, `titleLmp` (the due step's last-period wording) up to 80; `{baby}` becomes the baby's name. Ids: stage, who, feeding, firstlog, you, settingup, invite, install, due, plan, cycle, private. A word over its cap is dropped and the shipped wording stays |
+| `layout.onboarding.skip` | steps to leave out | only feeding, settingup, install, plan and private, which save nothing of their own. A skip of any other step is dropped: who, the first log, you and invite are the five decisions |
 
 The card never shows during loss holding or after a pregnancy loss, and nothing in this document can
 put anything above the three answers, the quick log or a due dose.

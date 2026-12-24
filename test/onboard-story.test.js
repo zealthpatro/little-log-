@@ -1,0 +1,439 @@
+/* The full-screen first open (app/onboard-story.js), founder-approved 24 Dec 2026 from the Design canvas.
+ *
+ *   A. the new-parent path, by real clicks: the step order, one privacy line per step, the progress strip
+ *      and the back arrow, the records it leaves (one baby with its feed type, one nappy, who you are),
+ *      the funnel steps in order, and nothing left on screen at the end
+ *   B. the parent sets the pace: no step moves on by itself, and a tap on the scene or an edge does nothing
+ *   C. back past the save edits the same baby rather than adding a second one; twins make two
+ *   D. expecting writes a pregnancy with its plan; trying writes one period; neither writes a baby
+ *   E. "Something else": loss holds the quiet page with no baby and no reminders; helping and looking write nothing
+ *   F. a joining partner: two steps, who they are goes through LL.saveIdentity, then onDone
+ *   G. See the welcome again: every screen, nothing written. state, storage and every write door unchanged
+ *   H. config/app: words and {baby} apply, a skip of a skippable step applies, bad words and a skip of a
+ *      step that saves something are dropped, rollout off hands the first open back to the sheets
+ *   I. the reminder primer never names a medicine or a dose (R1/C7); its Not now asks nothing
+ *   J. the offline settingup screen, honest, with a way on
+ *   K. copy: no em or en dash anywhere, every title starts with a capital
+ *   L. reduced motion: a fade, never a slide
+ *   M. no page errors
+ *
+ *   node test/onboard-story.test.js <base url of this tree's server>
+ * Fictional family: Bo (baby), Maya (mum), Sam (joining partner).
+ */
+'use strict';
+const puppeteer = require(require('path').join(__dirname, '..', 'tools', 'node_modules', 'puppeteer-core'));
+const { downloadBehavior } = require('../tools/gate_downloads.js');
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BASE = process.argv[2];
+if (!BASE) { console.error('Pass the base URL of the server for THIS tree, e.g. node test/onboard-story.test.js http://localhost:7821'); process.exit(2); }
+let pass = 0, fail = 0;
+const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '  ' + JSON.stringify(x) : '')); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const DAY = 86400000;
+// Pinned to the 10th at 13:00 local: no run crosses a day, a month or quiet hours.
+const CLOCK = (() => { const d = new Date(); d.setDate(10); d.setHours(13, 0, 0, 0); return d.getTime(); })();
+const ymd = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const EMPTY = { babies: [], activeBabyId: null, events: [], settings: { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', country: 'us' },
+  timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, illnesses: [], notes: [], pregnancy: null };
+const BO = { id: 'b1', name: 'Bo', birth: CLOCK - 20 * DAY, country: 'us', feedType: 'formula', color: '#e8a', routines: [], doctors: [], allergies: [] };
+const WITH_BO = Object.assign({}, EMPTY, { babies: [BO], activeBabyId: 'b1',
+  events: [{ id: 'd1', type: 'diaper', kind: 'wet', babyId: 'b1', time: CLOCK - 3600000, authorId: 'local' }] });
+const DASH = /[\u2013\u2014]/;
+
+(async () => {
+  const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'], downloadBehavior: downloadBehavior() });
+  const errs = [];
+  const page = async (opts) => {
+    opts = opts || {};
+    const p = await b.newPage();
+    p.on('pageerror', (e) => errs.push(e.message));
+    await p.evaluateOnNewDocument((shift, cfg) => {
+      const R = Date;
+      function D(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
+      D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
+      window.Date = D;
+      // a config document planted BEFORE boot, read by the boot's own cache read (?cfgcache=1)
+      try { if (cfg) localStorage.setItem('cubby-config-v1', JSON.stringify(cfg)); else localStorage.removeItem('cubby-config-v1'); } catch (e) {}
+    }, CLOCK - Date.now(), opts.cfg || null);
+    await p.setViewport({ width: opts.w || 390, height: opts.h || 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    const media = [{ name: 'prefers-color-scheme', value: 'light' }];
+    if (opts.reduce) media.push({ name: 'prefers-reduced-motion', value: 'reduce' });
+    await p.emulateMediaFeatures(media);
+    const url = BASE + '/app/?e2e=1' + (opts.cfg ? '&cfgcache=1' : '');
+    await p.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
+    await p.evaluate((s) => { const keep = localStorage.getItem('cubby-config-v1'); localStorage.clear(); if (keep) localStorage.setItem('cubby-config-v1', keep);
+      localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local'); }, opts.seed || EMPTY);
+    await p.reload({ waitUntil: 'networkidle2', timeout: 60000 });
+    await sleep(1500);
+    await p.evaluate((needs) => {
+      window.__steps = []; const real = window.cubbyStep;
+      window.cubbyStep = function (ev, props) { window.__steps.push((props && props.step) + ':' + (props && props.stage)); try { return real && real.apply(this, arguments); } catch (e) {} };
+      window.LL = window.LL || {}; if (needs) window.LL.needsIdentity = true;   // a new owner, as in production
+    }, !opts.seed);
+    return p;
+  };
+  // a real click on a visible element inside the live panel (or anywhere, for sheets)
+  const tap = async (p, sel) => {
+    const hit = await p.evaluate((sel) => {
+      const e = document.querySelector('#obStory .obs-panel:not(.gone) ' + sel) || document.querySelector(sel);
+      if (!e || !e.getClientRects().length) return false; e.click(); return true;
+    }, sel);
+    await sleep(420);
+    return hit;
+  };
+  const type = async (p, sel, text) => { await p.evaluate((sel) => { const e = document.querySelector(sel); if (e) { e.value = ''; e.focus(); } }, sel); await p.keyboard.type(text); };
+  const setDate = (p, id, v) => p.evaluate((id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, id, v);
+  const at = (p) => p.evaluate(() => {
+    const s = document.getElementById('obStory'); if (!s) return null;
+    const pn = s.querySelector('.obs-panel:not(.gone)');
+    return { step: pn && pn.getAttribute('data-step'), h1: ((pn && pn.querySelector('h1')) || {}).textContent || '',
+      lock: !!(pn && pn.querySelector('.obs-lock')), bar: !!(pn && pn.querySelector('[role="progressbar"]')),
+      back: !!(pn && pn.querySelector('[data-obs-act="back"]')), text: (pn && pn.innerText) || '' };
+  });
+  const records = (p) => p.evaluate(() => ({
+    babies: state.babies.map((x) => ({ name: x.name, ft: x.feedType || '' })),
+    ev: state.events.map((e) => e.type + ':' + (e.kind || '')),
+    preg: state.pregnancy ? { stage: state.pregnancy.stage, due: !!state.pregnancy.dueDate, appts: (state.pregnancy.appts || []).length, periods: (state.pregnancy.periods || []).length } : null,
+    me: (window.LL.memberInfo || {})[window.LL.uid || 'local'] || null, needs: !!window.LL.needsIdentity, steps: window.__steps,
+    lh: state.lossHolding || null }));
+  const allText = [];
+  const visit = async (p, seen) => { const a = await at(p); if (a) { seen.push(a); allText.push(a.h1 + '\n' + a.text); } return a; };
+
+  /* ---------------- A. the new-parent path ---------------- */
+  {
+    const p = await page();
+    const seen = [];
+    await visit(p, seen);
+    ok('A1 the first open is the story, on the stage step', seen[0] && seen[0].step === 'stage', seen[0]);
+    ok('A1 the stage step keeps Settings and Log out reachable', /Settings/.test(seen[0].text) && /Log out/.test(seen[0].text));
+    await tap(p, '[data-obs-act="stage:baby"]'); await visit(p, seen);
+    await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await tap(p, '[data-obs-act="primary"]'); await visit(p, seen);
+    await tap(p, '[data-obs-pick="feed"][data-v="formula"]');
+    await tap(p, '[data-obs-act="primary"]'); await visit(p, seen);
+    ok('A2 the first-log step closes the step before it', /^Bo is all set up$/.test(seen[seen.length - 1].h1), seen[seen.length - 1].h1);
+    await tap(p, '[data-obs-act="log:diaper"]'); await tap(p, '[data-obs-pick="nappy"][data-v="wet"]'); await visit(p, seen);
+    await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="Mum"]');
+    await tap(p, '[data-obs-act="primary"]'); await sleep(900); await visit(p, seen);
+    ok('A3 setting up ticks in only what is really done', /Saved for your family/.test(seen[seen.length - 1].text) && /Done/.test(seen[seen.length - 1].text), seen[seen.length - 1].text);
+    await tap(p, '[data-obs-act="primary"]'); await visit(p, seen);
+    const order = seen.map((s) => s.step);
+    ok('A4 the steps run stage, who, feeding, firstlog, you, settingup, invite', order.join(',') === 'stage,who,feeding,firstlog,you,settingup,invite', order);
+    ok('A5 every step carries the privacy line', seen.every((s) => s.lock), seen.filter((s) => !s.lock).map((s) => s.step));
+    ok('A6 every step after the first has the progress strip', seen.slice(1).every((s) => s.bar), seen.filter((s) => !s.bar).map((s) => s.step));
+    ok('A7 the back arrow is there until the baby is saved, then on each later step', ['who', 'feeding', 'firstlog', 'you', 'invite'].every((id) => (seen.find((s) => s.step === id) || {}).back), seen.map((s) => s.step + ':' + s.back));
+    await tap(p, '[data-obs-act="sec:later"]');
+    let a = await at(p); if (a && a.step === 'install') { allText.push(a.h1 + '\n' + a.text); await tap(p, '[data-obs-act="sec:later"]'); }
+    await sleep(700);
+    ok('A8 the story ends on Home, nothing left over it', !(await p.$('#obStory')) && await p.evaluate(() => (state.babies || []).length === 1));
+    const r = await records(p);
+    ok('A9 one baby, Bo, fed by bottle', r.babies.length === 1 && r.babies[0].name === 'Bo' && r.babies[0].ft === 'formula', r.babies);
+    ok('A9 the nappy is logged', r.ev.join() === 'diaper:wet', r.ev);
+    ok('A9 who you are is saved and the identity prompt is spent', r.me && r.me.name === 'Maya' && r.me.relationship === 'Mum' && r.me.setupDone === true && !r.needs, r.me);
+    ok('A10 the funnel steps arrive in order, once each', r.steps.join() === 'stage_chosen:baby,details_entered:baby,first_log_offered:baby,invite_offered:baby', r.steps);
+    await p.close();
+  }
+
+  /* ---------------- B. the parent sets the pace ---------------- */
+  {
+    const p = await page();
+    await tap(p, '[data-obs-act="stage:baby"]');
+    await sleep(6000);
+    ok('B1 six seconds on a step and it has not moved', (await at(p)).step === 'who');
+    // the scene, both edges and the middle of the blank panel: none of them is a tap zone
+    for (const [x, y] of [[195, 140], [8, 420], [382, 420], [195, 600]]) { await p.mouse.click(x, y); await sleep(250); }
+    ok('B2 taps on the scene and on either edge do nothing', (await at(p)).step === 'who');
+    ok('B2 and wrote nothing', (await records(p)).babies.length === 0);
+    await p.close();
+  }
+
+  /* ---------------- C. back edits, twins ---------------- */
+  {
+    const p = await page();
+    await tap(p, '[data-obs-act="stage:baby"]');
+    await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]');   // feeding saves the baby
+    ok('C1 the baby is saved on leaving feeding', (await records(p)).babies.length === 1 && (await at(p)).step === 'firstlog');
+    await tap(p, '[data-obs-act="back"]'); await tap(p, '[data-obs-act="back"]');
+    ok('C1 back past the save returns to who, with the name kept', (await at(p)).step === 'who' && await p.$eval('#obsName0', (e) => e.value) === 'Bo');
+    await type(p, '#obsName0', 'Bo Rivers');
+    await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]');
+    let r = await records(p);
+    ok('C2 the second save edits the same baby', r.babies.length === 1 && r.babies[0].name === 'Bo Rivers', r.babies);
+    await tap(p, '[data-obs-act="back"]'); await tap(p, '[data-obs-act="back"]');
+    await tap(p, '[data-obs-act="twins"]'); await type(p, '#obsName1', 'Mo');
+    await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]');
+    r = await records(p);
+    ok('C4 a twin added on the way back is a new baby, the first kept', r.babies.map((x) => x.name).join() === 'Bo Rivers,Mo', r.babies);
+    await p.close();
+    const q = await page();
+    await tap(q, '[data-obs-act="stage:baby"]');
+    await tap(q, '[data-obs-act="twins"]');
+    await type(q, '#obsName0', 'Bo'); await type(q, '#obsName1', 'Mo'); await tap(q, '[data-obs-pick="born"][data-v="0"]');
+    await tap(q, '[data-obs-act="primary"]');
+    ok('C3 the feeding title speaks of both', /are/.test((await at(q)).h1), (await at(q)).h1);
+    await tap(q, '[data-obs-act="primary"]');
+    r = await records(q);
+    ok('C3 twins make two babies', r.babies.map((x) => x.name).join() === 'Bo,Mo', r.babies);
+    await q.close();
+  }
+
+  /* ---------------- D. expecting and trying ---------------- */
+  {
+    const p = await page();
+    const seen = [];
+    await tap(p, '[data-obs-act="stage:expecting"]'); await visit(p, seen);
+    await setDate(p, 'pgDate', ymd(CLOCK + 130 * DAY));
+    await tap(p, '[data-obs-act="primary"]'); await sleep(900); await visit(p, seen);
+    ok('D1 the week reveal names the due date and today\'s week', /^Due /.test(seen[1].h1) && /Week \d+ today/.test(seen[1].text), seen[1]);
+    await tap(p, '[data-obs-act="primary"]'); await visit(p, seen);
+    ok('D2 the plan lists real visits, never undefined', seen[2].step === 'plan' && !/undefined/.test(seen[2].text) && /Week \d+/.test(seen[2].text), seen[2].text);
+    await tap(p, '[data-obs-act="primary"]'); await visit(p, seen);
+    await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="Mum"]');
+    await tap(p, '[data-obs-act="primary"]'); await sleep(700); await visit(p, seen);
+    ok('D3 expecting runs due, week, plan, you, invite', seen.map((s) => s.step).join() === 'due,week,plan,you,invite', seen.map((s) => s.step));
+    ok('D3 every expecting step has the privacy line', seen.every((s) => s.lock));
+    const r = await records(p);
+    ok('D4 a pregnancy with its appointment plan, and no baby', r.preg && r.preg.stage === 'expecting' && r.preg.due && r.preg.appts > 0 && !r.babies.length, r.preg);
+    ok('D4 funnel: stage_chosen, details_entered, invite_offered for pregnancy', r.steps.join() === 'stage_chosen:pregnancy,details_entered:pregnancy,invite_offered:pregnancy', r.steps);
+    await p.close();
+    const q = await page();
+    const tseen = [];
+    await tap(q, '[data-obs-act="stage:planning"]'); await visit(q, tseen);
+    await setDate(q, 'plLmp', ymd(CLOCK - 12 * DAY));
+    await tap(q, '[data-obs-act="primary"]'); await sleep(900); await visit(q, tseen);
+    await tap(q, '[data-obs-act="primary"]'); await visit(q, tseen);
+    ok('D5 trying runs cycle, private, you', tseen.map((s) => s.step).join() === 'cycle,private,you', tseen.map((s) => s.step));
+    const t = await records(q);
+    ok('D6 one period, no baby', t.preg && t.preg.stage === 'planning' && t.preg.periods === 1 && !t.babies.length, t.preg);
+    await q.close();
+  }
+
+  /* ---------------- E. something else ---------------- */
+  {
+    const p = await page();
+    const seen = [];
+    await tap(p, '[data-obs-act="stage:else"]'); await visit(p, seen);
+    for (const k of ['helping', 'looking']) {
+      await tap(p, '[data-obs-act="else:' + k + '"]'); await visit(p, seen);
+      await tap(p, '[data-obs-act="back"]');
+    }
+    await tap(p, '[data-obs-act="else:loss"]'); await visit(p, seen);
+    ok('E1 gentle, helping, looking and loss each open', seen.map((s) => s.step).join() === 'gentle,helping,looking,loss', seen.map((s) => s.step));
+    ok('E1 none shows a cub count or a progress strip', seen.every((s) => !s.bar));
+    ok('E1 each keeps the privacy line', seen.every((s) => s.lock));
+    let r = await records(p);
+    ok('E2 looking around wrote nothing', !r.babies.length && !r.preg && !r.lh, r);
+    await tap(p, '[data-obs-act="primary"]'); await sleep(900);
+    r = await records(p);
+    ok('E3 loss holds the quiet page, for this parent only', r.lh && r.lh.local && r.lh.local.at > 0 && Object.keys(r.lh).length === 1, r.lh);
+    ok('E3 and no baby, no pregnancy, no story left on screen', !r.babies.length && !r.preg && !(await p.$('#obStory')));
+    await p.close();
+    // another full-shell screen taking #app closes the story quietly, so its Settings route is never hidden
+    const q = await page();
+    const up = !!(await q.$('#obStory'));
+    const w = await q.evaluate(() => { renderCaregiverWaiting(); return { story: !!document.getElementById('obStory'), needs: !!window.LL.needsIdentity }; });
+    ok('E4 a caregiver-waiting screen is never under the story, and the identity prompt is kept', up && !w.story && w.needs, { up, w });
+    await q.close();
+  }
+
+  /* ---------------- F. a joining partner ---------------- */
+  {
+    const p = await page({ seed: WITH_BO });
+    await p.evaluate(() => {
+      window.__ids = []; window.__done = 0;
+      window.LL.saveIdentity = (n, r) => { window.__ids.push([n, r]); return Promise.resolve(); };
+      obStory.join({ me: 'Sam Lee', inviter: 'Maya', baby: 'Bo' }, () => { window.__done++; });
+    });
+    await sleep(600);
+    const seen = [];
+    await visit(p, seen);
+    ok('F1 the first step greets them by first name and names who added them', seen[0].step === 'join1' && seen[0].h1 === "You're in, Sam" && /Maya added you to Bo's Cubby/.test(seen[0].text), seen[0]);
+    await tap(p, '[data-obs-act="primary"]'); await visit(p, seen);
+    ok('F2 the second asks who they are to Bo, name kept', seen[1].step === 'join2' && /Bo\?$/.test(seen[1].h1) && await p.$eval('#obsMe', (e) => e.value) === 'Sam Lee', seen[1]);
+    await tap(p, '[data-obs-pick="rel"][data-v="Dad"]');
+    await tap(p, '[data-obs-act="primary"]'); await sleep(700);
+    const j = await p.evaluate(() => ({ ids: window.__ids, done: window.__done, up: !!document.getElementById('obStory'), babies: state.babies.length }));
+    ok('F3 who they are goes through LL.saveIdentity once', JSON.stringify(j.ids) === JSON.stringify([['Sam Lee', 'Dad']]), j.ids);
+    ok('F3 then onDone runs and the story is gone', j.done === 1 && !j.up, j);
+    ok('F3 a partner adds no baby', j.babies === 1);
+    await p.close();
+  }
+
+  /* ---------------- G. See the welcome again ---------------- */
+  {
+    const p = await page({ seed: WITH_BO });
+    const before = await p.evaluate(() => ({ s: JSON.stringify(state), ls: localStorage.getItem('little-log-v1') }));
+    await p.evaluate(() => {
+      window.__w = [];
+      const spy = (name, obj) => { const o = obj || window; const real = o[name]; if (typeof real !== 'function') return; o[name] = function () { window.__w.push(name); return real.apply(this, arguments); }; };
+      ['persist', 'addEvent', 'saveBaby', 'savePregnancy', 'savePlanning', 'openFamily', 'openFeed', 'openSleep', 'makeBabyRecord', 'openInstall'].forEach((n) => spy(n));
+      spy('saveIdentity', window.LL);
+      window.__steps = [];
+      openSettings();
+    });
+    await sleep(600);
+    const row = await p.evaluate(() => { const e = [...document.querySelectorAll('[data-act="openWelcomeAgain"]')].find((x) => x.getClientRects().length); return e ? e.innerText.replace(/\s+/g, ' ') : null; });
+    ok('G1 Settings has See the welcome again, said plainly', row && /See the welcome again/.test(row) && /Nothing you chose changes/.test(row), row);
+    await tap(p, '[data-act="openWelcomeAgain"]'); await sleep(400);
+    const seen = [];
+    for (let i = 0; i < 12; i++) {
+      const a = await visit(p, seen); if (!a) break;
+      // press everything a parent could press on the screen, then move on
+      await p.evaluate(() => { document.querySelectorAll('#obStory .obs-panel:not(.gone) [data-obs-pick], #obStory .obs-panel:not(.gone) [data-obs-act^="stage:"], #obStory .obs-panel:not(.gone) [data-obs-act^="log:"], #obStory .obs-panel:not(.gone) [data-obs-act="twins"], #obStory .obs-panel:not(.gone) [data-obs-act="poster"]').forEach((e) => e.click()); });
+      await sleep(200);
+      const still = await at(p);
+      if (!still || still.step !== a.step) { seen.push({ step: 'MOVED' }); break; }
+      await tap(p, '[data-obs-act="primary"]');
+    }
+    ok('G2 the look back walks the baby screens', seen.map((s) => s.step).join() === 'stage,who,feeding,firstlog,you,invite', seen.map((s) => s.step));
+    ok('G2 it says so on every screen', seen.every((s) => /A look back, nothing changes/.test(s.text)));
+    ok('G2 it uses the family\'s own words', (seen.find((s) => s.step === 'firstlog') || {}).h1 === 'Bo is all set up', seen.map((s) => s.h1));
+    const after = await p.evaluate(() => ({ s: JSON.stringify(state), ls: localStorage.getItem('little-log-v1'), w: window.__w, st: window.__steps, up: !!document.getElementById('obStory') }));
+    ok('G3 Done closes it', !after.up);
+    ok('G4 no write door was opened', after.w.length === 0, after.w);
+    ok('G4 no funnel step was counted', after.st.length === 0, after.st);
+    ok('G4 state is byte for byte the same', after.s === before.s);
+    ok('G4 the saved copy is byte for byte the same', after.ls === before.ls);
+    await p.close();
+  }
+
+  /* ---------------- H. config/app ---------------- */
+  {
+    const cfg = { layout: { v: 1, onboarding: {
+      steps: { firstlog: { title: '{baby} is here with you' }, feeding: { title: 'x'.repeat(300) }, who: { sub: 'Tell us a little.' } },
+      skip: ['settingup', 'who', 'firstlog'] } } };
+    const p = await page({ cfg });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    const w = await at(p);
+    ok('H1 config words apply', /Tell us a little\./.test(w.text), w.text);
+    await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await tap(p, '[data-obs-act="primary"]');
+    const f = await at(p);
+    ok('H2 words over the length cap are dropped, the shipped title stays', f.step === 'feeding' && f.h1.length < 80 && !/xxx/.test(f.h1), f.h1);
+    await tap(p, '[data-obs-act="primary"]');
+    const l = await at(p);
+    ok('H3 {baby} fills in with the name', l.step === 'firstlog' && l.h1 === 'Bo is here with you', l);
+    ok('H4 a skip of a step that saves something (who, firstlog) is dropped', w.step === 'who' && l.step === 'firstlog', [w.step, l.step]);
+    await tap(p, '[data-obs-act="log:none"]');
+    await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="Mum"]');
+    await tap(p, '[data-obs-act="primary"]'); await sleep(700);
+    ok('H5 a skip of a skippable step (settingup) applies', (await at(p)).step === 'invite', (await at(p)).step);
+    await p.close();
+    const q = await page({ cfg: { rollout: { onboardingStory: 'off' } } });
+    const off = await q.evaluate(() => ({ story: !!document.getElementById('obStory'), sheet: /Our baby's here|We're expecting/.test((document.getElementById('app') || {}).innerText || ''), row: !!document.querySelector('[data-act="openWelcomeAgain"]') }));
+    ok('H6 rollout off: the first open is the sheets, no story', !off.story && off.sheet, off);
+    await q.close();
+  }
+
+  /* ---------------- I. the reminder primer ---------------- */
+  {
+    const p = await page({ seed: WITH_BO });
+    await p.evaluate(() => { window.__asked = 0; obStory.primer(() => { window.__asked++; }); });
+    await sleep(600);
+    const a = await at(p);
+    allText.push(a.h1 + '\n' + a.text);
+    ok('I1 the primer opens, with a sample reminder', a.step === 'primer' && /A reminder for you/.test(a.text), a);
+    ok('I2 R1/C7: no medicine, no dose, nothing that is due', !/medicine is due|dose|\bmg\b|\bml\b|paracetamol|ibuprofen|calpol|tablet|syrup|antibiotic|vitamin d/i.test(a.text.replace(/never name a medicine or say what is due/i, '')), a.text);
+    await tap(p, '[data-obs-act="sec:later"]');
+    ok('I3 Not now asks the phone nothing and closes', await p.evaluate(() => window.__asked === 0 && !document.getElementById('obStory')));
+    await p.evaluate(() => obStory.primer(() => { window.__asked++; })); await sleep(500);
+    await tap(p, '[data-obs-act="primary"]');
+    ok('I4 Turn on reminders asks the phone once', await p.evaluate(() => window.__asked === 1));
+    // the real door: a reminder saved with the phone's permission still unasked
+    const q = await page({ seed: WITH_BO });
+    const r = await q.evaluate(async () => {
+      window.remindersLive = () => true;
+      let asks = 0;
+      try { Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'default' }); } catch (e) {}
+      Notification.requestPermission = () => { asks++; return Promise.resolve('default'); };
+      const wait = () => new Promise((f) => setTimeout(f, 500));
+      const out = {};
+      requestNotif(); await wait();
+      const pn = document.querySelector('#obStory .obs-panel:not(.gone)');
+      out.primer = pn && pn.getAttribute('data-step'); out.asksAtPrimer = asks;
+      const later = document.querySelector('#obStory [data-obs-act="sec:later"]'); if (later) later.click(); await wait();
+      requestNotif(); await wait();
+      out.again = !!document.getElementById('obStory'); out.asksAfter = asks;
+      return out;
+    });
+    ok('I5 saving a reminder shows the primer first, and asks the phone nothing yet', r.primer === 'primer' && r.asksAtPrimer === 0, r);
+    ok('I5 after Not now, the next save in the visit asks nothing, never the prompt cold', !r.again && r.asksAfter === 0, r);
+    await q.close();
+    await p.close();
+  }
+
+  /* ---------------- J. offline settingup ---------------- */
+  {
+    const p = await page();
+    await p.evaluate(() => { window.LL.waitSaved = () => new Promise(() => {}); });   // the server never answers
+    await tap(p, '[data-obs-act="stage:baby"]');
+    await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="log:none"]');
+    await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="Mum"]');
+    await p.setOfflineMode(true);
+    await p.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await tap(p, '[data-obs-act="primary"]'); await sleep(1400);
+    const a = await at(p);
+    allText.push(a.h1 + '\n' + a.text);
+    ok('J1 offline, it says so and never ticks Saved', a.step === 'settingup' && a.h1 === "You're offline" && !/Saved for your family\s*Done/.test(a.text), a);
+    ok('J2 with a way on and a way to try again', /Keep going/.test(a.text) && /Try again now/.test(a.text), a.text);
+    await tap(p, '[data-obs-act="primary"]');
+    ok('J3 Keep going moves on to the invite', (await at(p)).step === 'invite');
+    await p.setOfflineMode(false);
+    await p.close();
+  }
+
+  /* ---------------- K. copy ---------------- */
+  ok('K1 no em or en dash on any screen', !allText.some((t) => DASH.test(t)), allText.filter((t) => DASH.test(t)).map((t) => t.slice(0, 60)));
+  ok('K2 every title starts with a capital', allText.every((t) => /^[A-Z"']/.test(t)), allText.filter((t) => !/^[A-Z"']/.test(t)).map((t) => t.slice(0, 40)));
+
+  /* ---------------- L. reduced motion ---------------- */
+  {
+    const p = await page({ reduce: true });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    const anim = await p.evaluate(() => { const pn = document.querySelector('#obStory .obs-panel:not(.gone)'); return getComputedStyle(pn).animationName; });
+    ok('L1 reduced motion: the step fades, it does not slide', /obsFade/.test(anim), anim);
+    await p.close();
+    const q = await page();
+    await tap(q, '[data-obs-act="stage:baby"]');
+    const anim2 = await q.evaluate(() => getComputedStyle(document.querySelector('#obStory .obs-panel:not(.gone)')).animationName);
+    ok('L2 and with motion on, it slides (the matcher can see a slide)', !/obsFade/.test(anim2) && anim2 !== 'none', anim2);
+    await q.close();
+  }
+
+  /* ---------------- N. 320 by 640: nothing spills sideways, the button is always on screen ---------------- */
+  {
+    const p = await page({ w: 320, h: 640 });
+    const geo = () => p.evaluate(() => {
+      const pn = document.querySelector('#obStory .obs-panel:not(.gone)'); if (!pn) return null;
+      const sc = pn.querySelector('.obs-scroll'), pri = pn.querySelector('.obs-pri'), h1 = pn.querySelector('h1');
+      const wide = [...pn.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 0.5 || r.left < -0.5); }).map((e) => e.className || e.tagName).slice(0, 3);
+      const pr = pri && pri.getBoundingClientRect();
+      return { step: pn.getAttribute('data-step'), wide, pri: !pr || (pr.top >= 0 && pr.bottom <= innerHeight), h1: !!h1 && h1.getBoundingClientRect().top >= 0, scrolls: !!sc && sc.scrollHeight >= sc.clientHeight };
+    });
+    const g = [];
+    g.push(await geo());
+    await tap(p, '[data-obs-act="stage:baby"]'); g.push(await geo());
+    await tap(p, '[data-obs-act="twins"]'); g.push(await geo());
+    await type(p, '#obsName0', 'Bo'); await type(p, '#obsName1', 'Mo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await tap(p, '[data-obs-act="primary"]'); g.push(await geo());
+    await tap(p, '[data-obs-act="primary"]'); g.push(await geo());
+    await tap(p, '[data-obs-act="log:diaper"]'); g.push(await geo());
+    await tap(p, '[data-obs-pick="nappy"][data-v="wet"]'); g.push(await geo());
+    await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="__other"]'); g.push(await geo());
+    await type(p, '#obsRelOther', 'Aunt'); await tap(p, '[data-obs-act="primary"]'); await sleep(800); g.push(await geo());
+    await tap(p, '[data-obs-act="primary"]'); g.push(await geo());
+    ok('N1 at 320px nothing on any step reaches past either edge', g.every((x) => x && !x.wide.length), g.filter((x) => !x || x.wide.length));
+    ok('N2 at 320 by 640 the main button is always on screen', g.every((x) => x.pri), g.filter((x) => !x.pri).map((x) => x.step));
+    ok('N3 and the title starts on screen', g.every((x) => x.h1), g.filter((x) => !x.h1).map((x) => x.step));
+    const me = await records(p);
+    ok('N4 "Something else" keeps the words they typed', me.me && me.me.relationship === 'Aunt', me.me);
+    await p.close();
+  }
+
+  ok('M no page errors', errs.length === 0, errs);
+  await b.close();
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
