@@ -13,6 +13,7 @@
    Vars (wrangler.toml): MAIL_FROM - the verified Resend sender, e.g. "Cubby <noreply@mail.little-cubby.com>"
 */
 
+import { impact as prelaunchImpact, lines as impactLines, health as impactHealth, READ_LIMIT } from './workers/funnel/prelaunch.mjs';
 import { snapshot as funnelSnapshotOf, activity as funnelActivityOf, stepKey, dayKey as funnelDay } from './workers/funnel/core.mjs';
 import { ingest as usageIngest, newIsolate as usageNewIsolate, modeOf as usageModeOf, LIMITS as USAGE_LIMITS, runRetention as usageRunRetention, eraseUid as usageEraseUid, eraseHid as usageEraseHid, orphanSweep as usageOrphanSweep, markHidErase as usageMarkHidErase, erasePending as usageErasePending, internalSet as usageInternalSet, ceilingsOf as usageCeilingsOf, takeSlots as usageTakeSlots, retentionSpent as usageRetentionSpent, ceilingKey as usageCeilingKey, MEMBERSHIP_TTL_MS as USAGE_MEMBERSHIP_TTL_MS, PENDING_UID as USAGE_PENDING_UID, ERASE_STEPS_PER_TICK as USAGE_ERASE_STEPS, RETENTION_DAY_EXTRA as USAGE_RETENTION_DAY_EXTRA } from './workers/usage/core.mjs';
 
@@ -3057,7 +3058,7 @@ const FUNNEL_COHORT_DAYS = 30;
 /* The snapshot's own cron, as wrangler.toml spells it: hourly at :07, a minute the 15-minute tick never
    fires on. The first run of a UTC day writes it; a failure retries at the next hour, three times a day. */
 const FUNNEL_CRON = '7 * * * *';
-const FUNNEL_READ_BUDGET = 15000;
+const FUNNEL_READ_BUDGET = READ_LIMIT;
 const FUNNEL_MAX_ATTEMPTS = 3;
 const FUNNEL_DAY_MS = 86400000;
 /* Readiness is per DATABASE, not per isolate. A module-wide flag would, once any database was set up,
@@ -3342,6 +3343,7 @@ async function runFunnelSnapshot(env, nowMs) {
     const built = await funnelInput(env, now);
     reads = built.reads;
     const snap = funnelSnapshotOf(built.input);
+    snap.impact = prelaunchImpact(built.input, String(env.INTERNAL_UIDS || '').split(',').some(x => x.trim()));
     snap.activity = funnelActivityOf(built.activityInput);
     snap.cohort_days = FUNNEL_COHORT_DAYS;
     snap.reads = reads;
@@ -3430,7 +3432,7 @@ async function maybeSendFunnelDigest(env, nowMs) {
   const week = funnelDay(now.getTime());
   const sent = await db.prepare("SELECT value FROM funnel_meta WHERE key = 'digest_last'").first();
   if (sent && sent.value === week) return;
-  const rows = ((await db.prepare('SELECT day, ok, reason, body FROM funnel_snapshots ORDER BY day DESC LIMIT 7').all()).results) || [];
+  const rows = ((await db.prepare('SELECT day, ok, reason, reads, body FROM funnel_snapshots ORDER BY day DESC LIMIT 7').all()).results) || [];
   if (!rows.length || rows[0].day !== week) return;     // wait for today's snapshot
   const html = funnelDigestHtml(rows) + await adminChainSummary(env, now.getTime());
   const r = await fetch('https://api.resend.com/emails', {
@@ -3475,13 +3477,17 @@ function funnelDigestHtml(rows) {
   const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const failed = rows.filter((r) => !r.ok);
   let h = '<h2>Cubby this week</h2>';
+  const warnings = impactHealth(rows, rows[0].day);
+  if (warnings.length) h += '<p><b>Measurement incomplete</b> ' + warnings.map(esc).join(', ') + '</p>';
   h += failed.length
     ? '<p><b>The snapshot job failed on ' + failed.length + ' of the last ' + rows.length + ' days.</b> '
       + failed.map((r) => esc(r.day) + ': ' + esc(r.reason || 'no reason')).join('; ') + '</p>'
-    : '<p>Snapshot job healthy: ' + rows.length + ' of ' + rows.length + ' days written.</p>';
+    : warnings.length ? '' : '<p>Snapshot job healthy: ' + rows.length + ' of ' + rows.length + ' days written.</p>';
   const s = rows.find((r) => r.ok);
   if (!s) return h;
-  const snap = JSON.parse(s.body);
+  let snap;
+  try { snap = JSON.parse(s.body); } catch { return h + '<p>Unreadable snapshot</p>'; }
+  h += '<h3>Prelaunch | ' + esc(s.day) + '</h3><p>' + impactLines(snap.impact).map(esc).join('<br>') + '</p>';
   const stages = ['trying', 'pregnancy', 'baby', 'none'];
   const cols = ['created', 'activated', 'returned', 'retained', 'member_joined', 'shared_logging', 'shared_logging_within_7d', 'invite_sent', 'pro_waitlisted'];
   h += '<table border="1" cellpadding="4" style="border-collapse:collapse"><tr><th>stage</th>' + cols.map((c) => '<th>' + esc(c) + '</th>').join('') + '</tr>';
@@ -3813,6 +3819,18 @@ async function deleteFeedbackOf(env, uid) {
   }
 }
 
+/* The certificates Android trusts to open Cubby links in the app: ANDROID_CERT_SHA256 (wrangler.toml), public
+   SHA-256 fingerprints separated by commas. One bad entry refuses the whole file: Android caches this answer, so a
+   404 is better than a list that quietly leaves out the key an install was signed with. */
+function assetLinks(env) {
+  const fps = String(env.ANDROID_CERT_SHA256 || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!fps.length || !fps.every((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x))) return new Response('not found', { status: 404 });
+  return new Response(JSON.stringify([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: 'com.littlecubby.app', sha256_cert_fingerprints: fps },
+  }]), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } });
+}
+
 export default {
   async scheduled(event, env) {
     /* The funnel has a cron of its own (wrangler.toml), so its subrequests are never shared: Workers Free
@@ -3855,6 +3873,11 @@ export default {
           }]
         }
       }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } });
+    }
+    // Android App Links: the same job for the Android app (its manifest claims /app/ and /__/auth/action).
+    if (url.pathname === '/.well-known/assetlinks.json') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
+      return assetLinks(env);
     }
     if (url.pathname === '/api/invite-peek') {
       if (request.method !== 'GET') return new Response('method not allowed', { status: 405 });

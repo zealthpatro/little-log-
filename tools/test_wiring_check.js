@@ -13,7 +13,7 @@
  *
  * What counts as a test (CANDIDATES): test/*.js (every top-level file there is a runnable suite), and
  * tools/*_check.js, tools/*_gate.js, tools/*_test.js, and the Mac-only native shapes: tools/*_check.sh,
- * tools/*_smoke.sh, native-ios/Tests/*Tests.swift and the Kotlin widget tests
+ * tools/*_smoke.sh, tools/*_proof.sh, native-ios/Tests/*Tests.swift and the Kotlin widget tests
  * native-android/app/src/test/java/com/littlecubby/app/widget/*Test.kt (each excused with ranBy the script that runs it).
  *
  * What counts as wired: the path appears as a string literal in a gates.js command ('tools/x_check.js',
@@ -43,14 +43,30 @@ const ALLOW = {
   'tools/push_send_test.js': { reason: 'sends a REAL push to every registered phone with the service account; manual, never automatic' },
   'tools/ios_launch_smoke.sh': { reason: 'needs Xcode and an iOS simulator, which CI and the tree runner do not have; the build stops on red before archiving',
     ranBy: 'tools/cap_ios_build.sh' },
+  'tools/ios_live_web_check.sh': { reason: 'needs Xcode, a simulator, the emulators and the live site; the build stops on red before it archives',
+    ranBy: 'tools/cap_ios_build.sh' },
+  'tools/ios_real_path_proof.sh': { reason: 'needs Xcode, an iOS 27 simulator, java and the emulators, which CI and the tree runner do not have; run by hand (docs/TESTING.md) before a build that touches the widget, the long-press menu or what the web sends them',
+    ranBy: 'docs/TESTING.md' },
   'tools/noteshome_test.js': { reason: 'RED for a real reason (quote of the day 14px = its heading since 552f36fb\'s type scale); a product fix, not this lane\'s. Watched nightly until it passes, then move it into gates.js',
     ranBy: 'tools/nightly.sh' },
+  // >>> widgets-native (native plugin brief T1-T3): Mac-only, run inside cap_ios_build.sh --test
+  'tools/ios_widget_check.sh': { reason: 'needs Xcode, ruby xcodeproj and an iOS simulator; the build runs it with --self-test after the launch smoke',
+    ranBy: 'tools/cap_ios_build.sh' },
+  'native-ios/Tests/BundleTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/PluginTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/RouterTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/SmallWidgetTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/WidgetRouteTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/RenderTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests) rendering the small widget to PNGs, needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/MockupTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests) drawing the founder\'s widget mockup sheets, needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  'native-ios/Tests/BoardWidgetTests.swift': { reason: 'XCTest (hostless CubbyWidgetTests), needs Xcode and a simulator', ranBy: 'tools/ios_widget_check.sh' },
+  // <<< widgets-native
   'tools/fs_assert_stages_check.js': { reason: 'four blob-sync emulator runs with a staged Firestore assertion each (about ten minutes): too slow for every suite, so it runs every night and turns the night red if a step line goes deaf',
     ranBy: 'tools/nightly.sh' },
 };
 
 const CANDIDATE_RES = [/^test\/[^/]+\.js$/, /^tools\/[^/]+_check\.js$/, /^tools\/[^/]+_gate\.js$/, /^tools\/[^/]+_test\.js$/,
-  /^tools\/[^/]+_(check|smoke)\.sh$/, /^native-ios\/Tests\/[^/]+Tests\.swift$/,   // Mac-only native gates and tests (widgets plans 3, 6)
+  /^tools\/[^/]+_(check|smoke|proof)\.sh$/, /^native-ios\/Tests\/[^/]+Tests\.swift$/,   // Mac-only native gates and tests (widgets plans 3, 6)
   /^native-android\/app\/src\/test\/java\/com\/littlecubby\/app\/widget\/[^/]+Test\.kt$/];
 
 function listCandidates(root) {
@@ -177,17 +193,19 @@ function selfTest() {
   const base = { 'test/new-incident.test.js': { reason: 'one-off probe kept for the postmortem' }, 'tools/ghost_check.js': { reason: 'run from the runbook by hand' } };
   const KT = 'native-android/app/src/test/java/com/littlecubby/app/widget';
   fs.mkdirSync(path.join(t, 'native-ios', 'Tests'), { recursive: true }); fs.mkdirSync(path.join(t, KT), { recursive: true });
-  w('tools/ios_x_check.sh', ''); w('native-ios/Tests/FooTests.swift', ''); w('native-ios/Tests/Helper.swift', ''); w(KT + '/FooTest.kt', '');
+  w('tools/ios_x_check.sh', ''); w('tools/ios_x_proof.sh', ''); w('native-ios/Tests/FooTests.swift', ''); w('native-ios/Tests/Helper.swift', ''); w(KT + '/FooTest.kt', '');
   f = check(t, base, false);
   ok('an unexcused Mac-only shell gate is caught by name', f.some((x) => /tools\/ios_x_check\.sh is run by nothing/.test(x)), f);
+  ok('an unexcused simulator proof script is caught by name', f.some((x) => /tools\/ios_x_proof\.sh is run by nothing/.test(x)), f);
   ok('an unexcused XCTest file is caught by name', f.some((x) => /native-ios\/Tests\/FooTests\.swift is run by nothing/.test(x)), f);
   ok('an unexcused Kotlin widget test is caught by name', f.some((x) => /widget\/FooTest\.kt is run by nothing/.test(x)), f);
   ok('a Swift helper that is not *Tests.swift is not a candidate', !f.some((x) => /Helper\.swift/.test(x)), f);
-  w('tools/runner.sh', 'bash tools/ios_x_check.sh  # runs FooTests.swift and FooTest.kt\n');
+  w('tools/runner.sh', 'bash tools/ios_x_check.sh; bash tools/ios_x_proof.sh  # runs FooTests.swift and FooTest.kt\n');
   f = check(t, Object.assign({}, base, { 'tools/ios_x_check.sh': { reason: 'needs Xcode and a simulator', ranBy: 'tools/runner.sh' },
+    'tools/ios_x_proof.sh': { reason: 'needs Xcode and a simulator', ranBy: 'tools/runner.sh' },
     'native-ios/Tests/FooTests.swift': { reason: 'XCTest, needs a simulator', ranBy: 'tools/runner.sh' },
     [KT + '/FooTest.kt']: { reason: 'JVM unit test, needs the Android SDK', ranBy: 'tools/runner.sh' } }), false);
-  ok('all three are green once excused by a ranBy that names them', f.length === 0, f);
+  ok('all four are green once excused by a ranBy that names them', f.length === 0, f);
 
   /* And the real ALLOW list against the real tree: every ranBy here is a claim about another file. */
   ok('stripComments keeps a URL inside a string', stripComments("const u = 'https://a.b/c'; // gone\n").indexOf('https://a.b/c') >= 0);

@@ -193,9 +193,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Cubby">
-<!-- Self-hosted fonts: no request leaves for a third-party CDN (privacy promise). -->
+<!-- Self-hosted fonts: no request leaves for a third-party CDN (privacy promise). Both are variable
+     fonts declared once in fonts.css; these URLs must be the ones fonts.css names, or the preload is a
+     second download of the same bytes. -->
 <link rel="preload" as="font" type="font/woff2" href="fonts/nunitosans-400-latin.woff2" crossorigin>
-<link rel="preload" as="font" type="font/woff2" href="fonts/fraunces-600-latin.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/fraunces-400-latin.woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <!-- Firebase (cloud sync + sharing). DEFERRED so ~537KB of SDK no longer blocks first paint:
      the shell renders, then these run in document order before DOMContentLoaded. Safe because the
@@ -707,7 +709,14 @@ body{
   box-shadow:0 0 0 0 rgba(26,22,20,.45);animation:pulse 1.8s infinite;
 }
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(26,22,20,.4);}70%{box-shadow:0 0 0 12px rgba(26,22,20,0);}100%{box-shadow:0 0 0 0 rgba(26,22,20,0);}}
-.active-banner .info{flex:1;}
+/* min-width:0 lets the read-out give way to Stop at 320px. Left at its default (auto) a flex item
+   cannot shrink below its longest unbreakable run, so Stop was pushed past the banner's padding and
+   clipped by its overflow:hidden (34:03 already, worse at 1:11:11). Stop keeps its full size. */
+.active-banner .info{flex:1;min-width:0;}
+.active-banner .stop-btn{flex-shrink:0;}
+/* The widest read-out, a capped sleep's "24:00:00+", still needs 8px more than a 320px banner has
+   beside a full-size Stop, so below 360px the banner's padding and gaps tighten instead. */
+@media (max-width:359px){.active-banner{padding:16px;gap:12px;}}
 .active-banner .info .lbl{font-size:var(--fs-small);font-weight:700;text-transform:uppercase;letter-spacing:.08em;}
 .active-banner .info .time{font-family:var(--font-display);font-size:var(--fs-display);font-weight:600;line-height:1;margin-top:3px;font-variant-numeric:tabular-nums;}
 .active-banner .info .sub{font-size:var(--fs-body);margin-top:4px;font-weight:600;}
@@ -755,7 +764,10 @@ body{
 .since-card .v{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums;}
 .since-card .v.empty{color:var(--ink-faint);font-size:var(--fs-lead);}
 .since-card .w{font-size:var(--fs-small);color:var(--ink-faint);font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;}
-.toast-act{background:none;border:none;color:#F5C77E;font:inherit;font-weight:800;padding:0 2px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
+.toast-act{background:none;border:none;color:#F5C77E;font:inherit;font-weight:800;padding:0 2px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;position:relative;}
+/* A 44 x 44 touch area around Undo that adds nothing to the toast's height (T124). The area is part of
+   the button, so a touch on it is a touch on Undo. */
+.toast-act::after{content:'';position:absolute;left:50%;top:50%;width:max(calc(100% + 16px),44px);height:44px;transform:translate(-50%,-50%);}
 
 /* ============ SECTION TITLE ============ */
 .sec-title{
@@ -1207,6 +1219,11 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ob-pcard{background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--elev-lift);padding:14px 16px;margin-bottom:10px;}
 .ob-pcard .a{font-weight:800;color:var(--ink);}
 .ob-pcard .bg{font-size:var(--fs-body);color:var(--ink-soft);font-weight:600;margin-top:3px;}
+/* margin:auto, not the wrap's align-items, does the centring. A flex item centred by align-items
+   that is taller than its scrolling parent overflows upward, above scrollTop 0, where no scroll can
+   reach: at 320px the "Cubby" wordmark sat off the top of the first-run chooser. Auto margins centre
+   a card that fits and fall to zero for one that does not, so it starts at the top and scrolls. */
+.ob-wrap>.ob-card{margin:auto;}
 .ob-card{position:relative;z-index:1;width:100%;max-width:400px;background:rgba(255,255,255,.86);backdrop-filter:blur(6px) saturate(120%);-webkit-backdrop-filter:blur(6px) saturate(120%);border:1px solid var(--line);border-radius:28px;box-shadow:var(--elev-modal);}
 /* (The night override for .ob-card lives with the other [data-theme="night"] rules at the top of
    this stylesheet. The `body.night` selector that used to sit here never matched anything: the
@@ -1277,9 +1294,13 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 
 .toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
-/* A toast is normally click-through so it can never swallow a tap. An alert the app raised on its
-   own is the exception: the parent must be able to end it with one tap, so that one becomes real. */
-.toast.tappable{pointer-events:auto;cursor:pointer;}
+/* A toast is normally click-through so it can never swallow a tap. Two things on it are real, and only
+   while it is showing: its one action (Undo), and an alert the app raised on its own, which the parent
+   must be able to end with one tap. pointer-events is inherited, so Undo inside a click-through toast
+   was itself click-through, and a finger landed on the page underneath (T124: the tests fired it with a
+   scripted click, which skips hit-testing). Gated on .show, so a faded toast catches nothing (it used to, for a tappable one). */
+.toast.show .toast-act{pointer-events:auto;}
+.toast.show.tappable{pointer-events:auto;cursor:pointer;}
 
 /* ---- extra accents ---- */
 :root{--med:#D2654E;--med-soft:#F7E0D9;--star:#D9A21B;--star-soft:#F6ECCB;
@@ -2026,7 +2047,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 @media(min-width:900px){
   body{padding:28px 0;}
   #app{height:calc(100dvh - 56px);border-radius:34px;border:1px solid var(--line);box-shadow:var(--elev-modal);overflow:hidden;}
-  .sheet{bottom:28px;border-radius:var(--r-xl);}
+  .sheet{bottom:28px;border-radius:var(--r-xl);transform:translate(-50%,calc(100% + 28px));}
   /* The toast is anchored to the window but the dock is lifted by the same 28px as the sheet above: 96 + 28. */
   .toast{bottom:calc(124px + env(safe-area-inset-bottom));}
 }
@@ -2667,6 +2688,8 @@ const I = {
   video:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5Z"/></svg>',
   upload:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>',
   download:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 19h16"/></svg>',
+  // the install card's own arrow into a tray (askCard); download is a different drawing
+  addHome:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M8 11l4 4 4-4"/><path d="M5 20h14"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>',
   bell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
   scale:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a2 2 0 0 1 1.9 1.4H19a2 2 0 0 1 2 2.2l-1 11A2 2 0 0 1 18 20H6a2 2 0 0 1-2-1.8l-1-11A2 2 0 0 1 5 4.4h5.1A2 2 0 0 1 12 3Z"/><path d="M12 7v3l2 2"/></svg>',
@@ -3251,6 +3274,42 @@ function paintShell(sig, html){
 /* Every other screen that paints over #app — onboarding, the loss holding screen, the pregnancy
    shells — has to say so, or the next shell paint would diff against markup that left the page. */
 function dropShellCache(){ _shellSig=null; _shellHtml=''; }
+/* She has left (signed out here or elsewhere, taken out of the family, account deleted), and the page does not
+   reload: whatever was drawn last would stay in the document, under the sign-in screen for a screen reader and in
+   front of the next person who signs in on this phone. So everything goes. This is a sweep, not a list: a layer
+   added tomorrow is covered without anyone thinking of it, and only the screens that speak to someone who has left
+   are named here. A frame with no words around it is the sign-in's own (Firebase puts one on the body).
+   Called from store-firebase.js: teardown, when someone had been signed in, and showAccessLost.
+   test/signout-page-emulator.test.js. */
+const LEFT_SCREENS=['llAuthOv','cubbySplash','ll-access-lost','ll-invite-mismatch','cb-del-goodbye'];
+function sweepPage(late){
+  [].slice.call(document.body.children).forEach(function(el){
+    if(/^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE|IFRAME)$/.test(el.tagName) || LEFT_SCREENS.indexOf(el.id)>=0) return;
+    if(el.id==='app' || el.id==='sheet' || el.id==='toast'){ if(el.firstChild) el.textContent=''; el.classList.remove('show'); if(el.id==='sheet') el.removeAttribute('style'); return; }
+    if(el.id==='scrim'){ el.classList.remove('show'); el.style.zIndex=''; return; }
+    var bare=!el.textContent.trim();
+    if(bare && (el.querySelector('iframe') || (late && !el.matches('img,canvas,video') && !el.querySelector('img,canvas,video')))) return;
+    el.remove();
+  });
+}
+/* Something of hers can still be on its way when she goes: a timer, a photo, a toast after a save. Until the next
+   person's own first screen (cubbyPageOpen, from store-firebase.js hideOverlay, which every one of those passes
+   through), whatever is drawn is swept again, before the browser paints it. */
+let leftWatch=null;
+window.cubbyEmptyPage=function(){
+  _sheetStack=[]; __confirmCb=null; __confirmNo=null; obStepOpen=false; obAwaitFirstLog=false; _undo=null;   // no question, step or undo of hers is left to answer
+  try{ hideToast(); }catch(e){}
+  try{ hideLoader(); }catch(e){}
+  sweepPage(false);
+  dropShellCache(); refreshTickTargets();
+  if(leftWatch) return;
+  leftWatch=new MutationObserver(function(){
+    var drawn=['app','sheet','toast'].some(function(id){ var el=document.getElementById(id); return !!(el&&el.firstChild); });
+    sweepPage(true); if(drawn) dropShellCache();
+  });
+  leftWatch.observe(document.body,{childList:true,subtree:true});
+};
+window.cubbyPageOpen=function(){ if(leftWatch){ leftWatch.disconnect(); leftWatch=null; } };
 
 /* ---- The timeline gets patched, not rebuilt ------------------------------------------------
    The Log timeline is the one list with no ceiling: scroll back far enough and it is every day
@@ -3328,6 +3387,7 @@ function refreshTickTargets(){
 }
 
 function render(){
+  if(document.getElementById('ll-access-lost')) return;   // this family is no longer hers to see: nothing of it is drawn behind the note
   try{ if(obAwaitFirstLog) obFirstLogDone(); }catch(e){}   // the first-run log step carries on after any save (board 5A)
   // Scroll position: paintShell keeps the #scroll node alive, so the browser holds the offset for
   // us. Only a real rebuild (a different shell shape, or another screen having painted over #app)
@@ -4044,6 +4104,32 @@ const UI_ACTIONS={
   openDeleteRequest:()=>openDeleteRequest(),
   openGuardians:()=>openGuardians(),
   openDeleteAccount:()=>openDeleteAccount(),
+  // The ask cards (askCard): the first-open coach marks and the install card say Got it or Not now.
+  dismissCoach:(tab)=>dismissCoach(tab),
+  dismissTip:(key)=>dismissTip(key),
+  // The Health log sheets' chips (chipRow): symptom, doctor type, visit reason and doctor, today I noticed.
+  pickSymptom:(s)=>pickSymptom(s),
+  pickDocRole:(r)=>pickDocRole(r),
+  pickVisitReason:(r)=>pickVisitReason(r),
+  pickVisitDoctor:(id)=>pickVisitDoctor(id),
+  toggleVisitNewDoctor:()=>toggleVisitNewDoctor(),
+  toggleObsChip:(i)=>toggleObsChip(i),
+  // The segmented controls (segRow): Log and Album's tabs, On and Off in settings, one of two or three.
+  setLogTab:(t)=>setLogTab(t),
+  setAlbumTab:(t)=>setAlbumTab(t),
+  pickStage:(v)=>{ setStageOverride(v); openStageSheet(); },
+  pickSex:(id,v)=>pickSex(id,v),
+  setMedAlerts:(on)=>setMedAlerts(on),
+  setPushAllow:(cat,on)=>setPushAllow(cat,on),
+  enablePush:()=>enablePush(),
+  disablePush:()=>disablePush(),
+  setGuardian:(uid,on)=>setGuardian(uid,on),
+  setMyGuess:(g)=>setMyGuess(g),
+  revealSex:(s)=>revealSex(s),
+  setGentle:(k,on)=>setGentle(k,on),
+  setCondition:(k,on)=>setCondition(k,on),
+  setGlucoseTiming:(t)=>setGlucoseTiming(t),
+  setNzFluids:(v)=>setNzFluids(v),
   // Watch them grow (the Memories card and its sheet)
   openGrowVideo:()=>openGrowVideo(),
   shareGrowVideo:()=>shareGrowVideo(),
@@ -4123,8 +4209,62 @@ function setItem(p){
       <div class="si-body"><div class="a"${p.danger?' style="color:var(--danger-ink)"':''}>${uiTxt(p.title)}${dot}</div><div class="b">${uiTxt(p.sub)}</div></div>${p.value!=null?`
       <span style="font-weight:800;font-size:var(--fs-body);color:var(--ink-soft)">${uiTxt(p.value)}</span>`:''}${p.chev?`
       <span class="chev">${I.chev}</span>`:''}${p.seg?`
-      <div class="seg">${p.seg.map(b=>`<button class="${b.on?'on':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`).join('')}</div>`:''}
+      ${segRow(p.seg)}`:''}
     </div>`;
+}
+
+/* AskCard: Cubby asks her one thing (.coach in design/DESIGN-SYSTEM.md §4). An icon box, a title, one
+   sentence, at most one action under it, and a chip at the right to say not now. The first-open coach
+   marks, the install card and the team's card from config (serverCard) all draw it, so a card looks the
+   same whoever asks. It decides nothing: whether it may show, the ask budget, seen marks and tracking all
+   stay with the caller. It reproduces the three hand-written cards it replaced.
+     tint          the icon box's colour token. icon, glyph, ink and small work as in alertPill
+     title, body   plain text, escaped here. Pass raw values: '&', never '&amp;'.
+     btn           optional {label, act, args, compact}: one .btn-primary under the sentence, act a
+                   UI_ACTIONS name. compact:true is the 44px button the install card has
+     close         {label, act, args}: the chip, Not now or Got it. Every call site passes one; a card
+                   without it draws no chip rather than one that does nothing. */
+function askCard(p){
+  const b=p.btn, x=p.close;
+  return `<div class="coach">${uiIco('cm-ico',p,uiTok(p.tint))}
+    <div class="cm-body"><div class="cm-t">${uiTxt(p.title)}</div><div class="cm-s">${uiTxt(p.body)}</div>${b?`
+    <button class="btn-primary" style="margin-top:9px${b.compact?';padding:8px 14px':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`:''}</div>${x?`
+    <button class="cm-x"${uiAct(x.act,x.args)}>${uiTxt(x.label)}</button>`:''}</div>`;
+}
+
+/* Chip and ChipRow: a choice in a rail (.chip and .chip-row in design/DESIGN-SYSTEM.md §4), the picker
+   a worried parent taps at 3am. A rail is a list of chips; it scrolls sideways unless wrap:true lets
+   a long list run onto more lines. It reproduces the hand-written chips it replaced.
+     label         plain text, escaped here. Pass raw values: '&', never '&amp;'.
+     icon          optional: a key of I, drawn before the label (the New doctor chip's plus)
+     sel           the chosen one (.sel)
+     act, args     what a tap does, a UI_ACTIONS name. An id a member of the circle wrote (a doctor)
+                   arrives at its handler as a value, never parsed as script. */
+function chip(p){
+  const ico=p.icon&&Object.prototype.hasOwnProperty.call(I,p.icon)?I[p.icon]+' ':'';
+  return `<div class="chip${p.sel?' sel':''}"${uiAct(p.act,p.args)}>${ico}${uiTxt(p.label)}</div>`;
+}
+function chipRow(chips,o){
+  return `<div class="chip-row"${o&&o.wrap?' style="flex-wrap:wrap"':''}>${(chips||[]).map(chip).join('')}</div>`;
+}
+
+/* SegRow: one of two or three, side by side (.seg in design/DESIGN-SYSTEM.md §4): Log and Album's tabs,
+   On and Off in settings, Baby, Child or Auto. Every option is a button with its own action, and
+   type="button" because nothing here submits. It reproduces the hand-written segments it replaced.
+     opts   [{label, on, act, args, id}]   label is plain text, escaped here; on marks the chosen one;
+            id only where a handler marks the choice itself without a redraw (nausea's Yes and No).
+     o      {full}   the full-width strip at the top of a tab (.seg-full)
+            {cls}    one more class, a plain name (rm-mode)
+            {id}     the strip's own id, for a handler that marks the choice without a redraw (pickSex)
+            {label}  what the group is for, said to a screen reader (role="group")
+   Every arg reaches its handler as a value, never inside a handler string: a guardian's uid, which a
+   member of the circle writes, as much as a push category or a condition key, which are constants. */
+function segRow(opts,o){
+  o=o||{};
+  const cls=/^[a-z][a-z0-9-]*$/.test(o.cls||'')?' '+o.cls:'';
+  const id=v=>v!=null&&v!==''?` id="${uiTxt(v)}"`:'';
+  return `<div class="seg${o.full?' seg-full':''}${cls}"${id(o.id)}${o.label?` role="group" aria-label="${uiTxt(o.label)}"`:''}>${(opts||[]).map(b=>
+    `<button type="button"${id(b.id)} class="${b.on?'on':''}"${uiAct(b.act,b.args)}>${uiTxt(b.label)}</button>`).join('')}</div>`;
 }
 
 /* PrivNote: one quiet line that says this is private, with the lock. Said where a parent is asked for
@@ -4145,8 +4285,8 @@ function feedPrivNote(){
    config/app (layoutFor('homeCard')), drawn in the feed anchor, which homeOrder keeps after the
    alerts. Off unless config names one. It never shows during loss holding or after a pregnancy loss,
    because an offer is the wrong thing to meet there, and "Not now" is remembered per person (the seen
-   map is per uid), so one parent waving it away does not take it from the other. It is the existing
-   .coach card, so it looks like every other card that asks something of her. */
+   map is per uid), so one parent waving it away does not take it from the other. It is an askCard, so
+   it looks like every other card that asks something of her. */
 function serverCard(){
   const c=layoutFor('homeCard'); if(!c) return '';
   // iPhone 1.0: no config card in the iPhone app while IPHONE_CONFIG_CARD is false. Showing one there needs a release and a review.
@@ -4159,10 +4299,9 @@ function serverCard(){
   // Last, so a card that could not show anyway never spends the session's one mark.
   if(window.CubbyTeach && !window.CubbyTeach.askMark('server:'+c.id)) return '';
   if(!SERVER_CARD_SHOWN[c.id]){ SERVER_CARD_SHOWN[c.id]=1; serverCardTrack('shown',c.action); }   // once a visit, not once a render
-  return `<div class="coach"><div class="cm-ico" style="background:var(--${c.tint}-soft);color:var(--${c.tint})">${I[c.icon]}</div>
-    <div class="cm-body"><div class="cm-t">${uiTxt(c.title)}</div><div class="cm-s">${uiTxt(c.body)}</div>
-    <button class="btn-primary" style="margin-top:9px"${uiAct('serverCardGo',c.arg===undefined?[c.action]:[c.action,c.arg])}>${uiTxt(c.button)}</button></div>
-    <button class="cm-x"${uiAct('serverCardDismiss',[c.id])}>Not now</button></div>`;
+  return askCard({tint:c.tint, icon:c.icon, title:c.title, body:c.body,
+    btn:{label:c.button, act:'serverCardGo', args:c.arg===undefined?[c.action]:[c.action,c.arg]},
+    close:{label:'Not now', act:'serverCardDismiss', args:[c.id]}});
 }
 /* home_card.prompted (.telemetry/tracking-plan.yaml, first-party, through cubbyTrack and its allowlist):
    shown, tapped, dismissed, and which action the card offered. No card id: there is one card at a time,
@@ -5211,11 +5350,10 @@ function renderHome(){
      for the doctor on the morning of a second fever. */
   if(!homeHidden('install') && typeof canShowInstall==='function' && canShowInstall() && !hasSeen('tip_install')
      && !(window.CubbyTeach && !window.CubbyTeach.askMark('firstopen:install'))){
-    al.install += `<div class="coach"><div class="cm-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M8 11l4 4 4-4"/><path d="M5 20h14"/></svg></div>
-      <div class="cm-body"><div class="cm-t">Use Cubby like an app</div><div class="cm-s">Add it to your home screen for one-tap, full-screen, offline access. No app store.</div>
-      <button class="btn-primary" style="margin-top:9px;padding:8px 14px;font-size:13px" onclick="addToHomeScreen('homeInstallMsg')">Add to home screen</button>
-      <div id="homeInstallMsg" class="cm-s" style="display:none;margin-top:6px"></div></div>
-      <button class="cm-x" onclick="dismissTip('install')">Not now</button></div>`;
+    al.install += askCard({tint:'feed', icon:'addHome', title:'Use Cubby like an app',
+      body:'Add it to your home screen for one-tap, full-screen, offline access. No app store.',
+      btn:{label:'Add to home screen', act:'addToHomeScreen', compact:true},
+      close:{label:'Not now', act:'dismissTip', args:['install']}});
   }
 
   // today summary
@@ -5628,9 +5766,7 @@ function shareVerb(){ return (navigator.share||window.cubbyNativeSaveFile)?'Shar
 function coachMark(tab,title,text){
   if(hasSeen(tab)) return '';
   if(window.CubbyTeach && !window.CubbyTeach.askMark('firstopen:'+tab)) return '';
-  return `<div class="coach"><div class="cm-ico">${I.star}</div>
-    <div class="cm-body"><div class="cm-t">${title}</div><div class="cm-s">${text}</div></div>
-    <button class="cm-x" onclick="dismissCoach('${hArg(tab)}')">Got it</button></div>`;
+  return askCard({tint:'feed', icon:'star', title, body:text, close:{label:'Got it', act:'dismissCoach', args:[tab]}});
 }
 function dismissCoach(tab){ markSeen(tab); render(); }
 function tipLine(key,text){
@@ -6197,7 +6333,10 @@ function timerBanner(type,label,start,sub,stopFn,babyId){
             invites belief. Feeds are not capped: nobody nurses for a day, and a long feed timer is
             corrected by stopping it. */''}
       <div class="time" data-timer="${escapeHtml(String(start))}"${type==='sleep'?' data-cap="'+SLEEP_MAX_MS+'"':''}>${timerText(now()-start, type==='sleep'?SLEEP_MAX_MS:0)}</div>
-      <div class="sub"><span class="tb-when">${sub}</span>${babyId?'<span class="tb-tap"> · <span class="tb-edit">change</span></span>':''}</div>
+      ${/* The space between the two groups sits OUTSIDE both nowrap spans on purpose: inside .tb-tap it
+            was no place to break, so the whole line became one unbreakable run that pushed Stop off the
+            banner at 320px. Out here it is the one wrap point the CSS note on .tb-when promises. */''}
+      <div class="sub"><span class="tb-when">${sub}</span>${babyId?' <span class="tb-tap">· <span class="tb-edit">change</span></span>':''}</div>
     </div>
     ${/* Every caller passes a whole call expression, "stopFeed('b1')", so the trailing () that used to
           be here made the handler read stopFeed('b1')() — the stop ran and then the browser threw
@@ -7303,6 +7442,17 @@ function firstTasteDate(t,alwaysYear){
    a peanut given at seven months is exactly the entry that is still missing. So while history is
    incomplete neither surface claims anything was never tried. */
 function historyPending(){ return !!window.cubbyHistoryPending; }
+/* 07: when the rest of history lands (or a retry finally brings it), a sheet built while it was incomplete is built
+   again, so the food sheet and the visit summary (and what Copy takes from it) never keep the partial answer. */
+window.addEventListener('cubby-history', function(ev){
+  if(!(ev&&ev.detail&&ev.detail.state==='complete')) return;
+  /* Only a sheet that is open now: a closed one leaves its markup behind, and the day recap shares the summary's
+     look, so each is known by its own mark on the sheet that is showing. */
+  try{
+    if(document.querySelector('#sheet.show #firstTastes')) openFoodPrefs();
+    else if(document.querySelector('#sheet.show .visit-sum[data-sheet="visit"]')) openVisitSummary();
+  }catch(e){}
+});
 /* And a message that never resolves while she is looking at it is barely better than the wrong
    answer, because the sheet is built once and nothing rebuilds it. So while she has it open, the
    panel redraws itself the moment the rest of history lands. Stops the instant she closes the
@@ -7312,7 +7462,7 @@ function ftWaitForHistory(){
   if(_ftWait) return;
   const until=Date.now()+60000;
   _ftWait=setInterval(()=>{
-    const open=!!document.querySelector('#firstTastes');
+    const open=!!document.querySelector('#sheet.show #firstTastes');
     if(open && historyPending() && Date.now()<until) return;
     clearInterval(_ftWait); _ftWait=null;
     if(open && !historyPending()) openFoodPrefs();
@@ -8149,13 +8299,14 @@ function pickColor(c){
 }
 /* One reusable optional-sex control (for the growth charts), used everywhere a baby is added or
    edited. Writes 'M' / 'F' / '' to a hidden #id; read that value on save. Keeps Prefer-not-to-say. */
+const SEX_OPTS=[['','Prefer not to say'],['F','Girl'],['M','Boy']];
 function sexSegHtml(id, current){ current=current||'';
   return '<input type="hidden" id="'+id+'" value="'+escapeHtml(current)+'">'
-    +'<div class="seg">'+[['','Prefer not to say'],['F','Girl'],['M','Boy']].map(function(o){
-      return '<button type="button" class="'+(current===o[0]?'on':'')+'" onclick="pickSex(\''+id+'\',\''+o[0]+'\',this)">'+o[1]+'</button>';
-    }).join('')+'</div>';
+    +segRow(SEX_OPTS.map(o=>({label:o[1], on:current===o[0], act:'pickSex', args:[id,o[0]]})),{id:id+'Seg'});
 }
-function pickSex(id,val,btn){ var h=document.getElementById(id); if(h)h.value=val; if(btn&&btn.parentElement){ Array.prototype.forEach.call(btn.parentElement.children,function(b){b.classList.remove('on');}); btn.classList.add('on'); } }
+// The strip marks the choice itself (no redraw: the rest of the form keeps what she typed).
+function pickSex(id,val){ if(!SEX_OPTS.some(o=>o[0]===val)) return; var h=document.getElementById(id); if(h)h.value=val;
+  var s=document.getElementById(id+'Seg'); if(s) Array.prototype.forEach.call(s.children,function(b,i){ b.classList.toggle('on',SEX_OPTS[i][0]===val); }); }
 function sexWord(s){ return s==='M'?'Boy':(s==='F'?'Girl':(s==='male'?'Boy':(s==='female'?'Girl':''))); }
 function saveBaby(){
   const name=$('#bName').value.trim(); if(!name){toast('Give them a name first');return;}
@@ -8690,11 +8841,7 @@ function openBabyProfile(){
 function openStageSheet(){
   const b=activeBaby(); if(!b)return; const cur=stageOf(b);
   openSheet(`<h2>${escapeHtml(b.name)}'s stage</h2><div class="sub">Cubby shapes the home screen to where ${escapeHtml(b.name)} is. It switches by age on its own; you can set it here too.</div>
-    <div class="seg" style="margin-bottom:14px">
-      <button class="${b.stageOverride==='baby'?'on':''}" onclick="setStageOverride('baby');openStageSheet()">Baby</button>
-      <button class="${b.stageOverride==='child'?'on':''}" onclick="setStageOverride('child');openStageSheet()">Child</button>
-      <button class="${!b.stageOverride?'on':''}" onclick="setStageOverride('auto');openStageSheet()">Auto</button>
-    </div>
+    <div style="margin-bottom:14px">${segRow([['baby','Baby'],['child','Child'],['auto','Auto']].map(([v,l])=>({label:l, on:v==='auto'?!b.stageOverride:b.stageOverride===v, act:'pickStage', args:[v]})))}</div>
     <div class="csub">Right now: <b>${cur==='child'?'Child':'Baby'}</b>. Baby leads with feeds, sleep and nappies. Child leads with growth, milestones and activities, with the early logs a tap away under More. Switch back anytime.</div>`,'star');
 }
 function openAvatarPicker(){
@@ -8792,7 +8939,17 @@ function firstTastesPanel(b){
   const line=(txt)=>`<div id="firstTastes"><div class="ft-empty csub" style="margin:-2px 0 0">${txt}</div></div>`;
   /* Nine rows of "not yet" while the download is still catching up is a wrong answer to the one
      question this panel exists for, and it does not correct itself while she is looking at it. */
-  if(historyPending()){ ftWaitForHistory(); return wrap(line('Still catching up on older entries.')); }
+  /* While history is incomplete only what IS in the logs is shown, with no first dates (an earlier one may be
+     missing) and no "not yet" (07). */
+  if(historyPending()){
+    ftWaitForHistory();
+    const seen=ALLERGENS.filter(a=>first[a.toLowerCase()]!=null);
+    if(!seen.length) return wrap(line('Still catching up on older entries.'));
+    return wrap(`<div class="csub" style="margin:-2px 0 4px">Some older entries haven’t loaded yet.</div>
+    <div id="firstTastes">${seen.map(a=>`<div class="ft-row" style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)">
+      <span class="ft-name" style="font-weight:700">${a}</span>
+      <span class="ft-when" style="color:var(--ink-soft);font-weight:600;font-size:var(--fs-base);text-align:right">Tried</span></div>`).join('')}</div>`);
+  }
   /* Nothing logged is not nine things outstanding. A wall of "not yet" directly under the line about
      following your pediatrician's guidance reads as a scorecard she is losing, so before anything is
      recorded there are no rows at all, just what the panel will hold. */
@@ -9016,9 +9173,9 @@ function pickDocRole(r){ docDraft.role=r; renderDoctorEdit(); }
 function renderDoctorEdit(){
   const d=docDraft;
   const custom = d.role && !DOCTOR_ROLES.includes(d.role);
-  const chips=DOCTOR_ROLES.map(r=>`<div class="chip ${d.role===r?'sel':''}" onclick="pickDocRole('${hArg(r)}')">${r}</div>`).join('');
+  const chips=chipRow(DOCTOR_ROLES.map(r=>({label:r, sel:d.role===r, act:'pickDocRole', args:[r]})),{wrap:true});
   openSheet(`<h2>${d.id?'Edit doctor':'Add a doctor'}</h2><div class="sub">A pediatrician, specialist or clinic.</div>
-    <div class="field"><label>Type</label><div class="chip-row" style="flex-wrap:wrap;white-space:normal;gap:8px">${chips}</div></div>
+    <div class="field"><label>Type</label>${chips}</div>
     <div class="field"><label>Or name the type</label><input id="docRole" value="${custom?escapeHtml(d.role):''}" placeholder="e.g. Cardiologist" oninput="docDraft.role=this.value"></div>
     <div class="field"><label>Doctor name</label><input id="docName" value="${escapeHtml(d.name||'')}" placeholder="Dr. name">${wwa('baby.doctors')}</div>
     <div class="field"><label>Clinic or hospital</label><input id="docClinic" value="${escapeHtml(d.clinic||'')}" placeholder="Clinic name"></div>
@@ -9192,23 +9349,24 @@ function cancelDoctorVisit(id){
 }
 function openVisit(){ initTargets(); visitDraft={reason:'Checkup',date:dval(new Date()),notes:'',doctorId:'',addingDoctor:false,newDocName:'',newDocRole:''}; renderVisitSheet(); }
 function pickVisitReason(r){ visitDraft.reason=r; renderVisitSheet(); }
-function pickVisitDoctor(id){ visitDraft.doctorId=(visitDraft.doctorId===id?'':id); visitDraft.addingDoctor=false; renderVisitSheet(); }
+function pickVisitDoctor(id){ if(typeof id!=='string'&&typeof id!=='number') return;   // a broken record's id never enters a shared visit
+  visitDraft.doctorId=(visitDraft.doctorId===id?'':id); visitDraft.addingDoctor=false; renderVisitSheet(); }
 function toggleVisitNewDoctor(){ visitDraft.addingDoctor=!visitDraft.addingDoctor; if(visitDraft.addingDoctor)visitDraft.doctorId=''; renderVisitSheet(); }
 function renderVisitSheet(){
   const b=activeBaby(); const d=visitDraft;
   const custom = d.reason && !VISIT_REASONS.includes(d.reason);
-  const chips=VISIT_REASONS.map(r=>`<div class="chip ${d.reason===r?'sel':''}" onclick="pickVisitReason('${hArg(r)}')">${r}</div>`).join('');
+  const chips=chipRow(VISIT_REASONS.map(r=>({label:r, sel:d.reason===r, act:'pickVisitReason', args:[r]})),{wrap:true});
   const docs=(b&&b.doctors)?b.doctors:[];
-  const docChips=docs.map(dc=>`<div class="chip ${d.doctorId===dc.id?'sel':''}" onclick="pickVisitDoctor('${hArg(dc.id)}')">${escapeHtml(dc.name||dc.role||'Doctor')}</div>`).join('');
-  const addChip=`<div class="chip ${d.addingDoctor?'sel':''}" onclick="toggleVisitNewDoctor()">${I.plus} New doctor</div>`;
+  const docChips=chipRow(docs.map(dc=>({label:dc.name||dc.role||'Doctor', sel:d.doctorId===dc.id, act:'pickVisitDoctor', args:[dc.id]}))
+    .concat([{icon:'plus', label:'New doctor', sel:d.addingDoctor, act:'toggleVisitNewDoctor'}]),{wrap:true});
   const newForm = d.addingDoctor ? `<div class="row2" style="margin-top:8px">
       <div class="field" style="margin:0"><label>Name</label><input id="nvName" value="${escapeHtml(d.newDocName||'')}" placeholder="Dr. name" oninput="visitDraft.newDocName=this.value"></div>
       <div class="field" style="margin:0"><label>Type</label><input id="nvRole" value="${escapeHtml(d.newDocRole||'')}" placeholder="e.g. Dentist" oninput="visitDraft.newDocRole=this.value"></div>
     </div><div class="csub" style="margin-top:6px">Saved to the care team so you can pick it next time.</div>` : '';
   openSheet(`<h2>Log a visit</h2><div class="sub">A doctor or clinic visit.</div>
-    <div class="field"><label>Reason</label><div class="chip-row" style="flex-wrap:wrap;gap:8px">${chips}</div></div>
+    <div class="field"><label>Reason</label>${chips}</div>
     <div class="field"><label>Or name it</label><input id="visReason" value="${custom?escapeHtml(d.reason):''}" placeholder="e.g. Eye check" oninput="visitDraft.reason=this.value"></div>
-    <div class="field"><label>Doctor (optional)</label><div class="chip-row" style="flex-wrap:wrap;gap:8px">${docChips}${addChip}</div>${newForm}</div>
+    <div class="field"><label>Doctor (optional)</label>${docChips}${newForm}</div>
     <div class="field"><label>Date</label>${datePicker('visDate', d.date, {max:now(), oninput:'visitDraft.date=this.value'})}</div>
     <div class="field"><label>Notes (optional)</label><textarea id="visNote" rows="3" placeholder="What was discussed, advice, measurements" oninput="visitDraft.notes=this.value">${escapeHtml(d.notes||'')}</textarea></div>
     <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="saveVisit()">Log visit</button>`,'sleep');
@@ -9428,7 +9586,7 @@ function remindChoices(cfg, ready){
   const feedSub=!a.feed?'Off':(r.feedMode==='times'?(r.feedTimes.length?('At '+r.feedTimes.length+' set '+(r.feedTimes.length===1?'time':'times')+' each day'):'At times you choose'):('About '+gapWords(r.feedGap)+' after the last feed'));
   const needPush=(a.feed||a.pump||(REMIND_VISITS_LIVE&&a.visit))&&!(ready&&cfg.enabled)?`<div class="csub">These arrive as notifications, so they need Gentle reminders on for this phone, further down.</div>`:'';
   const feedPanel=a.feed?`<div class="rm-panel">
-      <div class="seg rm-mode" role="group" aria-label="When to remind you"><button class="${r.feedMode==='after'?'on':''}"${uiAct('setFeedMode',['after'])}>After the last feed</button><button class="${r.feedMode==='times'?'on':''}"${uiAct('setFeedMode',['times'])}>At set times</button></div>
+      ${segRow([['after','After the last feed'],['times','At set times']].map(([m,l])=>({label:l, on:r.feedMode===m, act:'setFeedMode', args:[m]})),{cls:'rm-mode', label:'When to remind you'})}
       ${r.feedMode==='times'?`${r.feedTimes.length?`<div class="rm-times">${r.feedTimes.map(function(t){ return `<div class="rm-time">${uiTxt(hhmmLabel(t))}<button aria-label="Remove ${uiTxt(hhmmLabel(t))}"${uiAct('removeFeedTime',[t])}>×</button></div>`; }).join('')}</div>`:''}
         <div class="rm-add"><input type="time" id="feedTimeNew" value="09:00" aria-label="New feed time"><button${uiAct('addFeedTime')}>Add a time</button></div>
         <div class="csub">One nudge at each time. If someone logs a feed in the half hour before, that one is skipped.</div>`
@@ -9585,7 +9743,7 @@ function openReminders(){
     ${remindChoices(cfg, ready)}
     <div class="sec-title" style="margin-top:18px">While Cubby is open</div>
     <div class="set-item"><div class="si-ico" style="background:var(--med-soft);color:var(--med);font-size:18px">⏰</div><div class="si-body"><div class="a">Dose alerts in the app</div><div class="b">${muted?'Off on this device':'One nudge per dose, while Cubby is open'}</div></div>
-      <div class="seg"><button class="${!muted?'on':''}" onclick="setMedAlerts(true)">On</button><button class="${muted?'on':''}" onclick="setMedAlerts(false)">Off</button></div></div>
+      ${segRow([{label:'On', on:!muted, act:'setMedAlerts', args:[true]},{label:'Off', on:muted, act:'setMedAlerts', args:[false]}])}</div>
     <div class="csub" style="margin-top:8px">Every alert gives you two ways out. In 15 min hides it and brings it back once, at a time it tells you. Not now ends it for that dose. Neither one logs a dose you did not give.</div>
     <div class="csub" style="margin-top:6px">Off stops every dose alert on this phone, and your medicines and their schedules stay exactly as they are.</div>
     ${/* The calendar route was only ever named inside the !ready branch below, so on any device where
@@ -9600,11 +9758,11 @@ function openReminders(){
        ['marketing','Offers','News about Pro and anything we charge for. At most two a month, and never if you are on Pro.']]
       .filter(function(r){ return !(r[0]==='marketing' && proHidden()); })   // iPhone 1.0: offers are about Pro, and the iPhone app shows no Pro
       .map(function(r){ var on=!!cfg.allow[r[0]]; return `<div class="set-item"><div class="si-body"><div class="a">${r[1]}</div><div class="b">${r[2]}</div></div>
-        <div class="seg"><button class="${on?'on':''}" onclick="setPushAllow('${hArg(r[0])}',true)">On</button><button class="${!on?'on':''}" onclick="setPushAllow('${hArg(r[0])}',false)">Off</button></div></div>`; }).join('')}
+        ${segRow([{label:'On', on:on, act:'setPushAllow', args:[r[0],true]},{label:'Off', on:!on, act:'setPushAllow', args:[r[0],false]}])}</div>`; }).join('')}
     <div class="csub" style="margin-top:6px">Change any of these whenever you like. Turning one off takes effect straight away.</div>
     ${!ready?`<div class="preg-disclaim">${!remindersLive()?(isNativeApp()?nativePushWhyNot():'Reminders with the app closed are not switched on in the app yet. We’re making sure a nudge always arrives before we turn them on, because we don’t want to be the reason a dose is missed. A due dose still speaks up while Cubby is open.'):/* tail trimmed: calLine above now carries the calendar route for every device, so leaving it here said it twice the moment REMINDERS_LIVE flips, and it promised the dose calendar to a parent with no saved medicine */!sup?(isNativeApp()?'Reminders need notification permission for Cubby. You can turn it on in your phone settings.':'Reminders need a browser that supports notifications. On iPhone, add Cubby to your home screen first, then open it from there.'):'Reminders are coming soon.'}</div>`:`
     <div class="set-item"><div class="si-ico" style="background:var(--star-soft);color:var(--star);font-size:18px">🔔</div><div class="si-body"><div class="a">Gentle reminders</div><div class="b">${cfg.enabled?'On for this device':'Off'}</div></div>
-      <div class="seg"><button class="${cfg.enabled?'on':''}" onclick="enablePush()">On</button><button class="${!cfg.enabled?'on':''}" onclick="disablePush()">Off</button></div></div>
+      ${segRow([{label:'On', on:!!cfg.enabled, act:'enablePush'},{label:'Off', on:!cfg.enabled, act:'disablePush'}])}</div>
     `}
     ${quietHoursBlock(cfg)}
     <div class="preg-disclaim" style="margin-top:12px">Delivery uses Firebase, our own sign-in and database provider, not a third-party ad tracker.</div>`,'star');
@@ -10813,7 +10971,7 @@ function openGuardians(){
     return `<div class="set-item">
       <div class="si-ico" style="background:var(--star-soft);color:var(--star);font-size:16px">${on?'🛡️':'👤'}</div>
       <div class="si-body"><div class="a">${escapeHtml(nm)}${u===myUid()?' (you)':''}</div><div class="b">${LL.members[u]==='owner'?'Owner':'Caregiver'}</div></div>
-      ${canEdit?`<div class="seg"><button class="${!on?'on':''}" onclick="setGuardian('${hArg(u)}',false)">Off</button><button class="${on?'on':''}" onclick="setGuardian('${hArg(u)}',true)">On</button></div>`:(on?'<div style="color:var(--star-ink);font-weight:800;font-size:13px">Guardian</div>':'')}
+      ${canEdit?segRow([{label:'Off', on:!on, act:'setGuardian', args:[u,false]},{label:'On', on:!!on, act:'setGuardian', args:[u,true]}]):(on?'<div style="color:var(--star-ink);font-weight:800;font-size:13px">Guardian</div>':'')}
     </div>`;
   }).join('');
   openSheet(`<h2>Guardians 🛡️</h2><div class="sub">Guardians (usually mama and papa, up to two) must all agree before the family's data is deleted or exported.</div>
@@ -12522,9 +12680,9 @@ function obsRow(o,canDelete){
 }
 function openObservation(){ obsDraft={tags:[],note:''}; renderObsSheet(); }
 function renderObsSheet(){
-  const chips=OBS_CHIPS.map((c,i)=>`<div class="chip ${obsDraft.tags.indexOf(c)>=0?'sel':''}" onclick="toggleObsChip(${i})">${c}</div>`).join('');
+  const chips=chipRow(OBS_CHIPS.map((c,i)=>({label:c, sel:obsDraft.tags.indexOf(c)>=0, act:'toggleObsChip', args:[i]})),{wrap:true});
   openSheet(`<h2>Today I noticed</h2><div class="sub">A private note for your own record, in your journey's home. It never changes any estimate.</div>
-    <div class="chip-row" style="flex-wrap:wrap;white-space:normal;gap:8px">${chips}</div>
+    ${chips}
     <div class="field"><label>In your own words (optional)</label><input id="obsNote" value="${escapeHtml(obsDraft.note)}" placeholder="e.g. Felt a little off today"></div>
     <button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent))" onclick="saveObservation()">Keep it</button>`,'diaper');
 }
@@ -14115,7 +14273,7 @@ function openGuessGame(){
   const reveal = cel? `<div class="welcome-burst">${cel.burst}</div><div class="preg-card" style="background:var(--preg-soft)"><div class="pc-ico">🎉</div><div><div class="pc-t">${cel.head}</div><div class="pc-b">${guessersRightLine(known)}</div></div></div>` : '';
   const myBlock = mine
     ? `<div class="csub" style="margin:8px 0">You guessed <b>${mine.guess==='F'?'a girl 🎀':'a boy 💙'}</b>. <span class="link-inline" onclick="setMyGuess('${hArg(mine.guess==='F'?'M':'F')}')">Change</span></div>`
-    : `<div class="field"><label>Your guess</label><div class="seg"><button type="button" onclick="setMyGuess('F')">🎀 Girl</button><button type="button" onclick="setMyGuess('M')">💙 Boy</button></div></div>
+    : `<div class="field"><label>Your guess</label>${segRow([['F','🎀 Girl'],['M','💙 Boy']].map(([g,l])=>({label:l, act:'setMyGuess', args:[g]})))}</div>
        <div class="field"><label>Why? (optional, just for fun)</label><input id="guessNote" placeholder="A hunch, a craving, a dream..."></div>`;
   const list = gs.length ? gs.slice().sort((a,b)=>a.at-b.at).map(g=>{
       const tgt = known==='FF'?'F':(known==='MM'?'M':known);
@@ -14125,9 +14283,9 @@ function openGuessGame(){
   const ownerBlock = owner ? (known
     ? `<button class="btn-ghost" onclick="hideReveal()">Keep it a surprise again</button>`
     : `<div class="csub" style="margin:12px 0 6px">Found out at your scan? Only you can reveal it:</div>
-       <div class="seg"><button type="button" onclick="revealSex('F')">🎀 Girl</button><button type="button" onclick="revealSex('M')">💙 Boy</button></div>
+       ${segRow([['F','🎀 Girl'],['M','💙 Boy']].map(([v,l])=>({label:l, act:'revealSex', args:[v]})))}
        <div class="csub" style="margin:8px 0 4px">Twins?</div>
-       <div class="seg"><button type="button" onclick="revealSex('MF')">One of each</button><button type="button" onclick="revealSex('FF')">Two girls</button><button type="button" onclick="revealSex('MM')">Two boys</button></div>
+       ${segRow([['MF','One of each'],['FF','Two girls'],['MM','Two boys']].map(([v,l])=>({label:l, act:'revealSex', args:[v]})))}
        <div class="csub" style="margin-top:6px">Or keep it a surprise, the guesses stay either way.</div>`) : '';
   const ddRes = p.dueResult||null;
   const ddSection = `
@@ -15944,10 +16102,10 @@ function openGentleMode(){
   openSheet(`<h2>Gentle mode 🤍</h2><div class="sub">However you want your pregnancy to feel. Nothing here is permanent, change it anytime.</div>
     <div class="set-item"><div class="si-ico" style="background:var(--preg-soft);color:var(--preg);font-size:18px">🕊️</div>
       <div class="si-body"><div class="a">Pregnancy after loss</div><div class="b">Softer milestones, no assumptions, and a private place for the hard days</div></div>
-      <div class="seg"><button class="${!g.afterLoss?'on':''}" onclick="setGentle('afterLoss',false)">Off</button><button class="${g.afterLoss?'on':''}" onclick="setGentle('afterLoss',true)">On</button></div></div>
+      ${segRow([{label:'Off', on:!g.afterLoss, act:'setGentle', args:['afterLoss',false]},{label:'On', on:!!g.afterLoss, act:'setGentle', args:['afterLoss',true]}])}</div>
     <div class="set-item"><div class="si-ico" style="background:var(--note-soft);color:var(--note);font-size:18px">🌙</div>
       <div class="si-body"><div class="a">Quiet mode</div><div class="b">Hide week counts and nudges. Just your journal, appointments and reminders</div></div>
-      <div class="seg"><button class="${!g.noNumbers?'on':''}" onclick="setGentle('noNumbers',false)">Off</button><button class="${g.noNumbers?'on':''}" onclick="setGentle('noNumbers',true)">On</button></div></div>
+      ${segRow([{label:'Off', on:!g.noNumbers, act:'setGentle', args:['noNumbers',false]},{label:'On', on:!!g.noNumbers, act:'setGentle', args:['noNumbers',true]}])}</div>
     <div class="preg-disclaim">These change how Cubby feels for you. Your appointments and any urgent warning-sign guidance always stay.</div>`,'preg');
 }
 function condCfg(key){ return (window.PREG&&PREG.conditions&&PREG.conditions[key])||null; }
@@ -15960,7 +16118,7 @@ function openManageConditions(){
     return `<div class="set-item">
       <div class="si-ico" style="background:var(--preg-soft);color:var(--preg);font-size:18px">${c.emoji}</div>
       <div class="si-body"><div class="a">${c.label}</div><div class="b">${c.desc}</div></div>
-      <div class="seg"><button class="${!on?'on':''}" onclick="setCondition('${hArg(c.key)}',false)">Off</button><button class="${on?'on':''}" onclick="setCondition('${hArg(c.key)}',true)">On</button></div>
+      ${segRow([{label:'Off', on:!on, act:'setCondition', args:[c.key,false]},{label:'On', on:!!on, act:'setCondition', args:[c.key,true]}])}
     </div>`; }).join('');
   openSheet(`<h2>Health trackers</h2><div class="sub">Turn on only what's relevant to you, we'll keep the rest tucked away. You can change these anytime.</div>
     ${rows}
@@ -16020,7 +16178,7 @@ function renderGlucoseLog(){
   const ctxs=[['fasting','Fasting'],['post'+tm+'-breakfast','After breakfast'],['post'+tm+'-lunch','After lunch'],['post'+tm+'-dinner','After dinner'],['other','Other']];
   const chips=ctxs.map(([k,l])=>`<button class="tgt ${glucoseDraft.context===k?'on':''}" onclick="setGlucoseCtx('${hArg(k)}')">${l}</button>`).join('');
   const isPost=/^post[12]-/.test(glucoseDraft.context||'');
-  const timingRow=isPost?`<div class="field"><label>How long after eating?</label><div class="seg"><button type="button" class="${tm==='1'?'on':''}" onclick="setGlucoseTiming('1')">1 hour</button><button type="button" class="${tm==='2'?'on':''}" onclick="setGlucoseTiming('2')">2 hours</button></div></div>`:'';
+  const timingRow=isPost?`<div class="field"><label>How long after eating?</label>${segRow([['1','1 hour'],['2','2 hours']].map(([v,l])=>({label:l, on:tm===v, act:'setGlucoseTiming', args:[v]})))}</div>`:'';
   openSheet(`<h2>Blood glucose</h2><div class="sub">Log a finger-prick reading. Tag when you took it so it lines up with your targets.</div>
     <div class="field"><label>When in the day</label><div class="tgt-row">${chips}</div></div>
     ${timingRow}
@@ -16135,7 +16293,7 @@ function openNausea(){
   const rows=list.map(n=>`<div class="log-list-item"><div class="lli-ico">🤢</div><div class="lli-body"><div class="lli-t">Sick ${escapeHtml(String(n.vomits))}×${n.keptFluids?', kept fluids down':', could not keep fluids down'}</div><div class="lli-s">${n.water?escapeHtml(n.water+' glasses · '):''}${dayLabel(n.at)} ${fmtClock(n.at)}</div></div>${mine?`<button class="lli-x" onclick="deleteNausea('${hArg(n.id)}')">${I.trash}</button>`:''}</div>`).join('');
   openSheet(`<h2>Nausea & hydration</h2><div class="sub">${own?'A quick check-in. Handy for spotting if things are getting worse.':'Her check-ins, so you can see whether things are getting worse.'}</div>
     ${mine?`<div class="field"><label>Times you were sick today</label><input type="number" inputmode="numeric" id="nzV" placeholder="0" value="0"></div>
-    <div class="field"><label>Could you keep fluids down?</label><div class="seg"><button id="nzFy" class="on" onclick="setNzFluids(true)">Yes</button><button id="nzFn" onclick="setNzFluids(false)">No</button></div></div>
+    <div class="field"><label>Could you keep fluids down?</label>${segRow([{id:'nzFy', label:'Yes', on:true, act:'setNzFluids', args:[true]},{id:'nzFn', label:'No', act:'setNzFluids', args:[false]}])}</div>
     <div class="field"><label>Glasses of water (roughly)</label><input type="number" inputmode="numeric" id="nzW" placeholder="e.g. 6"></div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="saveNausea()">Save check-in</button>`
       :`<div class="preg-disclaim">${own?pregHealthWaitLine():pregHealthReadOnlyLine()}</div>`}
@@ -17696,10 +17854,13 @@ function visitSummary(days,opts){
   const _firstTried=allergenFirstTried();
   const _introduced=ALLERGENS.filter(a=>_firstTried[a.toLowerCase()]!=null);
   const _line=(list)=>`Allergens introduced (all time): ${list.length?list.map(a=>`${a} (${firstTasteDate(_firstTried[a.toLowerCase()],true)})`).join(', '):'none recorded yet'}`;
-  if(historyPending() && babyEvents().some(e=>e.type==='feed'&&e.method==='solids')){
-    // The "not recorded" list is the half that would be wrong, so it is the half that waits.
-    L.push(_line(_introduced));
-    L.push('  Still loading older entries, so this list may be incomplete.');
+  if(historyPending()){
+    /* 07: while history is incomplete (still loading, or a full read failed and is being retried) the "not
+       recorded" list and the first dates are the parts that would be wrong, so only what the logs show is printed. */
+    if(_introduced.length){
+      L.push(`Allergens in your logs so far: ${_introduced.join(', ')}`);
+      L.push('  Some older entries haven’t loaded yet.');
+    }
   } else if(_introduced.length){
     L.push(_line(_introduced));
     /* A food the family has declared an allergy to is not an outstanding item, and it is already
@@ -17715,7 +17876,7 @@ function openVisitSummary(){
   const b=activeBaby(); if(!b) return;
   const text=visitSummary(7);
   openSheet(`<h2>Visit summary</h2><div class="sub">A snapshot of ${escapeHtml(b.name)}'s last 7 days for your appointment.</div>
-    <pre class="visit-sum">${escapeHtml(text)}</pre>
+    <pre class="visit-sum" data-sheet="visit">${escapeHtml(text)}</pre>
     <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="copyVisitSummary()">${I.list||''} Copy summary</button>
     <button class="btn-ghost" onclick="openDoctorReport()">📄 Doctor PDF report ${isPro()?'':(tasteLeft('pdf')>0?'· ✨ try one free':'· Pro ✨')}</button>
     <button class="btn-ghost" onclick="closeSheet()">Close</button>`,'sleep');
@@ -17821,6 +17982,7 @@ function openSymptom(){
   symptomDraft={symptom:'Cough',severity:'mild'};
   renderSymptomSheet();
 }
+function pickSymptom(s){ symptomDraft.symptom=s; renderSymptomSheet(); }
 function renderSymptomSheet(){
   const d=symptomDraft;
   /* Normalising the scale here rather than in each chip's onclick covers every route into this
@@ -17829,10 +17991,10 @@ function renderSymptomSheet(){
   const scale=symptomScale(d.symptom);
   if(scale.indexOf(d.severity)<0) d.severity=scale[0];
   const yellow=d.symptom===JAUNDICE_SYMPTOM;
-  const chips=SYMPTOMS.map(s=>`<div class="chip ${d.symptom===s?'sel':''}" onclick="symptomDraft.symptom='${hArg(s)}';renderSymptomSheet()">${s}</div>`).join('');
+  const chips=chipRow(SYMPTOMS.map(s=>({label:s, sel:d.symptom===s, act:'pickSymptom', args:[s]})),{wrap:true});
   const scaleBtns=scale.map(v=>`<button class="${d.severity===v?'on':''}" onclick="symptomDraft.severity='${hArg(v)}';renderSymptomSheet()">${capWord(v)}</button>`).join('');
   openSheet(`<h2>Symptom</h2><div class="sub">What are you noticing?</div>
-    <div class="chip-row" style="flex-wrap:wrap;white-space:normal">${chips}</div>
+    ${chips}
     <div class="field" style="margin-top:6px"><label>${yellow?'How far it reaches':'Severity'}</label><div class="unit-toggle">${scaleBtns}</div>
     ${yellow?'<div class="csub" style="margin-top:6px">The yellow usually starts at the face and works its way down. Tap the lowest place you can see it.</div>':''}</div>
     <div class="field"><label>Note (optional)</label><input id="symNote" placeholder="Anything to add"></div>
@@ -19725,10 +19887,7 @@ let photoEditor=null, noiseTile=null, albumTab='photos';
 function setAlbumTab(t){ albumTab=t; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
 function renderAlbum(){
   if(photoEditor) return renderPhotos(); // editor takes over the whole tab
-  const seg=`<div class="seg seg-full">
-    <button class="${albumTab==='photos'?'on':''}" onclick="setAlbumTab('photos')">Photos</button>
-    <button class="${albumTab==='memories'?'on':''}" onclick="setAlbumTab('memories')">Memories</button>
-    <button class="${albumTab==='milestones'?'on':''}" onclick="setAlbumTab('milestones')">Moments</button></div>`;
+  const seg=segRow([['photos','Photos'],['memories','Memories'],['milestones','Moments']].map(([t,l])=>({label:l, on:albumTab===t, act:'setAlbumTab', args:[t]})),{full:true});
   const body = albumTab==='memories'?renderMemories() : albumTab==='milestones'?renderJourneyLibrary() : renderPhotos();
   const info=(window.CubbyGuide&&CubbyGuide.info)?`<div style="text-align:right;margin-bottom:var(--stack)">${(window.CubbyTeachUI)?CubbyTeachUI.dot('openMemoryCard','keepsakes'):CubbyGuide.info('album')}</div>`:'';
   return `<div class="fade-in">${coachMark('album','This is your Album','Photos, keepsake cards (birth poster, monthly cards) and milestones, all here. Tap a milestone to mark it: teeth, first steps, the fun stuff.')}${seg}${info}${body}</div>`;
@@ -20257,10 +20416,7 @@ function yesterdayCard(){
   </div>`;
 }
 function renderLogTab(){
-  const seg=`<div class="seg seg-full">
-    <button class="${logTab==='log'?'on':''}" onclick="setLogTab('log')">Log</button>
-    <button class="${logTab==='rituals'?'on':''}" onclick="setLogTab('rituals')">Rituals</button>
-    <button class="${logTab==='stats'?'on':''}" onclick="setLogTab('stats')">Stats</button></div>`;
+  const seg=segRow([['log','Log'],['rituals','Rituals'],['stats','Stats']].map(([t,l])=>({label:l, on:logTab===t, act:'setLogTab', args:[t]})),{full:true});
   let body;
   if(logTab==='stats') body=renderStats();
   else if(logTab==='rituals') body=renderRitualsView();

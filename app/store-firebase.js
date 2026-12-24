@@ -63,6 +63,20 @@
   function docKey(id) { return rawDocId[id] || String(id); }
 
   var hhRef = null, eventsRef = null, photosRef = null, notesRef = null;
+  /* How much of this family's history the phone holds (07): 'loading', 'partial' (a full read failed or came only
+     from the cache; retrying) or 'complete' (the server's answer). cubbyHistoryPending is true until 'complete',
+     for every surface that must not say "never"; window.cubbyHistoryComplete() is the same check for export. A
+     change is announced as a 'cubby-history' event, so an open sheet can redraw itself. */
+  var histRetryT = null, retryHistoryNow = null, histTry = 0, histAt = 0, histOut = false; // see historyAgain
+  function historyState(st) {
+    var was = window.cubbyHistoryState;
+    window.cubbyHistoryState = st;
+    window.cubbyHistoryPending = st !== 'complete';
+    if (was !== st) { try { window.dispatchEvent(new CustomEvent('cubby-history', { detail: { state: st } })); } catch (e) {} }
+  }
+  window.cubbyHistoryComplete = function () { return window.cubbyHistoryState === 'complete' || (!window.cubbyHistoryState && !window.cubbyHistoryPending); };
+  window.addEventListener('online', function () { if (retryHistoryNow) retryHistoryNow(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && retryHistoryNow) retryHistoryNow(); });
   var booted = false;
   var hhBootSeq = 0;         // household boots on this page; LL.hhBooted takes each new value (plan 1 Task 8)
   window.LL.hhBooted = 0;    // 0, not undefined, until the first household boot (the export and the wipe read it)
@@ -160,6 +174,13 @@
   var matOwner = null;    // uid we are currently listening to
   var matShared = {};     // category -> sharedWith[] (last seen, so a data write keeps consent)
   var knownMat = {};      // category -> sig of last-synced {data, sharedWith} (diffing)
+  /* What this phone last sent, or last took in, for each category and for her journey: { p: the pregnancy it went
+     into, sig }. The server's answer to a save of hers reads as a change (updatedAt gets its real time), and folding
+     it put the first of two quick saves back over the second, which had not gone out yet and then never did. An
+     answer that says exactly what is written here brings nothing new and leaves the page alone; anything else is
+     folded as ever (test/quick-saves.test.js). */
+  var matSeen = {}, pregSeen = null;
+  function plainCopy(x) { return JSON.parse(JSON.stringify(x || {})); }
   /* NEVER WRITE HER HEALTH BEFORE THE SERVER HAS ANSWERED HER OWN READ. Each category doc is written whole,
      from what this phone holds. A phone signing in holds nothing for it yet, or only the empty defaults
      ensurePregFields fills in, and a phone used before is handed its saved copy first, which can be older
@@ -168,7 +189,9 @@
      legacy move's server read has), and that fold is the server's word: nothing this phone held is kept over
      it. Until then nothing of hers can change here: index.html asks LL.matReady and shows her a calm
      "loading" (or "once you're back online") in place of every health input, so nothing is ever held.
-     test/mhealth-read-first-emulator.test.js holds that answer back and checks all of it. */
+     test/mhealth-read-first-emulator.test.js holds that answer back and checks all of it.
+     "From the server" is not only "a snapshot not marked fromCache": a second tab never gets one of those, and
+     asks the server itself (askTheServer; test/second-tab-emulator.test.js). The same for pregAnsweredFor. */
   var matLoaded = false;
   /* WITH NO PREGNANCY ON THIS PHONE, NOTHING CAN START ONE BEFORE THE SERVER HAS SAID WHAT SHE HAS. A family
      keeps nothing of hers on the phone, so a new phone, a reinstall or a slow first read holds no pregnancy
@@ -453,6 +476,7 @@
      a boot finishing underneath must not take that cover down. Released when the wait ends, and at teardown. */
   var premiseCover = false;
   function hideOverlay() {
+    try { if (window.cubbyPageOpen) window.cubbyPageOpen(); } catch (e) {}   // someone's own screen comes next: the page may be drawn on again (cubbyEmptyPage)
     if (premiseCover) return;
     if (_statusRot) { clearInterval(_statusRot); _statusRot = null; }
     var ov = document.getElementById('llAuthOv'); if (ov) ov.remove();
@@ -1406,14 +1430,18 @@
       clearTimeout(pushTimer); pushTimer = null;
       try { await Promise.race([pushNow(), new Promise(function (r) { setTimeout(r, 3000); })]); } catch (e) {}
     }
-    teardown(); auth.signOut();
+    // Refused, she is still signed in with her page already emptied: a reload shows it to her again.
+    teardown(); Promise.resolve(auth.signOut()).catch(function (e) { console.warn('sign out', e && e.code); location.reload(); });
     // The address kept for her sign-in link (sendCode, sendLink) goes with her: a shared phone keeps nothing of hers.
     try { localStorage.removeItem('cubby-email-signin'); } catch (e) {}
     } finally { relistenHold = false; }
   };
 
   var signedInAs = '';   // T101: who signed in on this page, family attached or not
+  // Everything drawn for the person who has left goes from the page (app/index.html cubbyEmptyPage says why).
+  function emptyPage() { try { if (typeof window.cubbyEmptyPage === 'function') window.cubbyEmptyPage(); } catch (e) { console.warn('empty page', e); } }
   function teardown() {
+    var someoneLeft = !!(signedInAs || syncUid || hhRef);   // not a page nobody has signed in on: it keeps the words it came with
     premiseCover = false; relistenArmed = false;   // a sign-out from a wait's card: the next screen is hers to show
     cancelRelisten();   // nor is a re-listen of the family she left
     if (hhRef) leaveFamily(); // before anything below forgets what this phone still owed the family
@@ -1436,13 +1464,14 @@
        (startSync). */
     if (!deletingAccount) window.__cubbyDeleting = markerAge({ uid: leftUid }) !== null;   // her deletion in another tab (T106): silent too
     householdSeen('');
+    if (histRetryT) { clearTimeout(histRetryT); histRetryT = null; } retryHistoryNow = null;   // 07: no retry of the family left
     unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null; replayLater = null;
     unsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
-    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null;
+    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
     pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
@@ -1483,6 +1512,7 @@
     knownPregArchive = null; pregArchiveLoaded = false; pregArchiveStamp = 0; pregArchCacheSig = null;
     state.handoff = null;
     handoffMigrated = false;
+    if (someoneLeft) emptyPage();
   }
 
   /* ---------- remote config (config/app) ----------
@@ -2477,6 +2507,13 @@
   }
 
   /* ---------- maternal-private sync (mhealth subcollection) ---------- */
+  // A category just sent: remembered as the server will hand it back, read the way applyMatDoc reads it (see matSeen).
+  function matSent(cat, p, data, shared) {
+    var I = ing(), back = ('mat' in I ? I : PASS).mat(plainCopy(data)), own = {};
+    MAT_CATS[cat].forEach(function (k) { if (back[k] !== undefined) own[k] = back[k]; });
+    knownMat[cat] = stableStringify([data, shared]);
+    matSeen[cat] = { p: p, sig: stableStringify([own, shared]) };
+  }
   // Fold a category doc's data back into state.pregnancy (private fields live in memory only).
   function applyMatDoc(cat, d) {
     if (!d) return;
@@ -2496,10 +2533,45 @@
     var I = ing(), data = ('mat' in I ? I : PASS).mat(d.data || {});
     var own = {};
     MAT_CATS[cat].forEach(function (k) { if (data[k] !== undefined) own[k] = data[k]; });
-    knownMat[cat] = stableStringify([own, matShared[cat]]); // don't immediately re-write what we just received
+    var sig = stableStringify([own, matShared[cat]]), seen = matSeen[cat];
+    if (state.pregnancy && knownMat[cat] !== undefined && seen && seen.p === state.pregnancy && seen.sig === sig) return; // nothing new: see matSeen
+    knownMat[cat] = sig; // don't immediately re-write what we just received
+    matSeen[cat] = { p: state.pregnancy, sig: sig };
     // No pregnancy here: aside, never a pregnancy made of her health alone (see matBare).
     var into = state.pregnancy || (matBare = matBare || {});
     Object.keys(own).forEach(function (k) { into[k] = own[k]; });
+  }
+  /* A SECOND TAB. One tab of a browser listens for all of them (synchronizeTabs), and a tab opened after it only
+     ever hears "from the cache" for what the first already listens to: waiting for a server snapshot there waits
+     until the first tab is closed. So a listener still without one asks the server itself. A transaction's read is
+     the one read that goes straight to the server from any tab (get({ source: 'server' }) is a listen too), and it
+     is thrown away before it commits, so nothing is ever written. `same` compares what came back with what this
+     tab's listener holds NOW: only a tab holding exactly the server's copy is answered, so an older copy never
+     opens. Until then it asks again, further apart each time (30 s at most). The first ask waits a moment: a tab
+     that listens for itself has its answer by then and never asks. */
+  function askTheServer(waiting, refs, same, done) {
+    var wait = 1500;
+    function later() { setTimeout(ask, wait); wait = Math.min(wait * 2, 30000); }
+    function ask() {
+      if (!waiting()) return;
+      if (navigator.onLine === false) { wait = 1500; later(); return; }
+      var snaps = null;
+      db.runTransaction(function (tx) {
+        return Promise.all(refs.map(function (r) { return tx.get(r); })).then(function (got) { snaps = got; throw new Error('read only'); });
+      }).catch(function (e) {
+        if (!waiting()) return;
+        if (snaps && same(snaps)) { done(snaps); return; }
+        if (!snaps) console.warn('asking the server', e && e.code);
+        later();
+      });
+    }
+    later();
+  }
+  // One of her own docs as a string, its server time included: a write still on its way has none, so never matches.
+  function serverCopy(doc) {
+    if (!doc.exists) return undefined;
+    var d = doc.data() || {};
+    return stableStringify([d.data || {}, d.sharedWith || [], (d.updatedAt && d.updatedAt.toMillis) ? d.updatedAt.toMillis() : null]);
   }
   // Listen to the owner's category docs we're permitted to read (own collection, or specific shared docs).
   function ensureMaternalListeners(uidNow) {
@@ -2517,8 +2589,14 @@
       /* The owner reads her whole category collection, every snapshot folded whole as it comes (the
          server's word, see matLoaded). Metadata changes are asked for so the moment the server answers is
          seen even when it brings nothing new (a saved copy that was already current). */
-      var ref = hhRef;
+      var ref = hhRef, gen = ensureMaternalListeners._gen = (ensureMaternalListeners._gen || 0) + 1;
+      var healthHeld = null; // what this listener last handed over, by category; null until it has
+      var waiting = function () {
+        return ensureMaternalListeners._gen === gen && !matLoaded && matOwner === uidNow && hhRef === ref && !!auth.currentUser && auth.currentUser.uid === uidNow;
+      };
       matUnsub.push(base.onSnapshot({ includeMetadataChanges: true }, function (snap) {
+        healthHeld = {};
+        snap.forEach(function (doc) { healthHeld[doc.id] = serverCopy(doc); });
         var first = !matLoaded && !(snap.metadata && snap.metadata.fromCache);
         if (!first && !snap.docChanges().length) return; // only metadata changed (a write of ours settling): nothing new to fold
         applyingRemote = true;
@@ -2543,6 +2621,18 @@
           if (hhRef === ref && matOwner === null && auth.currentUser && auth.currentUser.uid === uidNow) ensureMaternalListeners(uidNow);
         }, wait);
       }));
+      var cats = Object.keys(MAT_CATS);
+      askTheServer(waiting, cats.map(function (cat) { return base.doc(cat); }), function (snaps) {
+        return !!healthHeld && cats.every(function (cat, i) { return healthHeld[cat] === serverCopy(snaps[i]); });
+      }, function (snaps) { // the listener's first answer, by another road: folded the same way
+        applyingRemote = true;
+        matBare = state.pregnancy ? null : {};
+        snaps.forEach(function (doc, i) { if (doc.exists) applyMatDoc(cats[i], doc.data()); });
+        applyingRemote = false;
+        matLoaded = true; ensureMaternalListeners._retryMs = 0;
+        if (booted) rerender();
+        syncMaternal(uidNow);
+      });
     } else {
       // A non-owner: try each shareable category; ones not shared with us fail permission and are ignored.
       Object.keys(MAT_CATS).forEach(function (cat) {
@@ -2568,7 +2658,7 @@
       var shared = matShared[cat] || [];
       var sig = stableStringify([data, shared]);
       if (knownMat[cat] === sig) return;
-      knownMat[cat] = sig;
+      matSent(cat, p, data, shared);
       writes.push(base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() }));
     });
     if (writes.length) { try { await Promise.all(writes); } catch (e) { console.warn('mhealth push', e); } }
@@ -2596,6 +2686,10 @@
     if (!d) return;
     pregShared = d.sharedWith || [];
     var data = ing().blob(d.data || {}); // a partner writes data.precon here, so it is ingested like the blob
+    var sig = stableStringify([data, pregShared]), me = auth.currentUser && auth.currentUser.uid;
+    if (owner === me && state.pregnancy && knownPregJourney !== null && pregSeen && pregSeen.p === state.pregnancy && pregSeen.sig === sig) {
+      state.pregnancy.ownerUid = owner; matBare = null; return; // nothing new in her own journey: see matSeen
+    }
     var had = !!state.pregnancy;
     var p = state.pregnancy || {};
     if (p.id && data.id && p.id !== data.id) { p = {}; knownPrecon = null; } // a different pregnancy -> drop stale fields
@@ -2630,7 +2724,8 @@
 
     // Adopt the server signature ONLY when nothing local is waiting to go out. Doing it
     // unconditionally is what cancelled the write.
-    if (!unsaved) knownPregJourney = stableStringify([data, pregShared]);
+    if (!unsaved) knownPregJourney = sig;
+    pregSeen = { p: p, sig: sig };
   }
   // Clear the in-memory journey when the doc is gone / never readable (so a non-permitted
   // member never even learns a pregnancy exists, and an owner who ended it sees it cleared).
@@ -2752,7 +2847,7 @@
       return !was;
     }
     function listenOwn() {
-      var dead = false;
+      var dead = false, journeyHeld = null; // what the journey's own listener last handed over; null until it has
       function refused(e) {
         console.warn('own journey listen', e && e.code);
         if (dead || ensurePregListeners._gen !== gen || hhRef !== ownRef) return;
@@ -2770,6 +2865,7 @@
       }, refused));
       // The owner (or whoever holds her own doc) reads her own journey.
       own.push(base.doc(uidNow).onSnapshot(function (doc) {
+        journeyHeld = serverCopy(doc);
         applyingRemote = true;
         if (doc.exists) {
           if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregBack = true; // the server's copy, not the echo of her own write
@@ -2787,6 +2883,11 @@
         maybeMigratePregPhotoBytes(); // my journey metadata just (re)arrived: relocate any circle-visible bytes
         if (booted) rerender();
       }, refused));
+      askTheServer(function () { return ensurePregListeners._gen === gen && !dead && pregAnsweredFor !== ownRef && hhRef === ownRef && !!auth.currentUser && auth.currentUser.uid === uidNow; },
+        [base.doc(uidNow)], function (snaps) { return journeyHeld === serverCopy(snaps[0]); }, function () {
+          pregAnsweredFor = ownRef; ensurePregListeners._retryMs = 0;
+          if (booted) rerender();
+        });
     }
     listenOwn();
     // A non-owner: try every other member's journey doc. Not shared with us -> permission-denied, ignored.
@@ -2858,6 +2959,7 @@
     var sig = stableStringify([data, shared]);
     if (knownPregJourney === sig) return;
     knownPregJourney = sig;
+    pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(data)), shared]) };
     try {
       await hhRef.collection('pregnancy').doc(uidNow)
         .set({ ownerUid: uidNow, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() });
@@ -3815,6 +3917,7 @@
       + '<div id="ll-al-rec-row" hidden style="margin-top:10px"><button id="ll-al-rec" type="button" style="border:none;background:none;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;color:' + OV_SOFT + ';font-size:var(--fs-lead,15px);font-weight:700;line-height:1.35;text-decoration:underline">Delete my pregnancy records from that family</button></div>'
       + '</div>';
     document.body.appendChild(ov);
+    emptyPage();
     /* The note goes once she is signed out, by its button or any other way. Signing out does not
        reload, so it used to stay at 3000 under the sign-in screen (99999) and then sit over her next
        Cubby the moment that one booted: a new family she could not see, still flagged as the one she
@@ -3847,6 +3950,9 @@
       var busy = false;
       rec.onclick = function () {
         if (busy) return;
+        // The question and the word after it are drawn on the page this note emptied, so her tap opens it again.
+        // Nothing of the family comes back with it: render() draws nothing while this note is up.
+        try { if (window.cubbyPageOpen) window.cubbyPageOpen(); } catch (e) {}
         window.confirmSheet({
           title: 'Delete your pregnancy records?',
           body: 'This removes your journey, health notes and pregnancy photos from that family’s Cubby. It can’t be undone.',
@@ -4204,16 +4310,43 @@
     // visit summary) has to know that "never" currently means "not in the last four months". Set
     // here, cleared the moment the full read lands or fails; a local-only account never sets it.
     window.cubbyHistoryPending = true;
-    function hydrateFullHistory() {
-      if (hydratedHistory) return; hydratedHistory = true;
+    /* 07: only the SERVER's answer to the full read certifies all-time history. A read that fails, or one the phone's
+       cache answers, leaves history incomplete ('partial'): "never" stays unsaid, and the read is tried again.
+       EACH TRY READS HER WHOLE HISTORY (thousands of entries), so tries are few: five on a timer (4 s doubling to
+       60 s), none while offline, and after those only when the phone comes back online or Cubby comes back into
+       view, five minutes apart at least. One read is out at a time; one with no answer in a minute no longer
+       counts as out. On purpose: a signal inside that minute is dropped, not remembered, and a read that never answers
+       sets no timer, so the next signal after it, or the next open, reads again. Until then every surface says some
+       older entries haven't loaded yet, and none says "never". */
+    historyState('loading');
+    histTry = 0; histAt = 0; histOut = false;
+    function historyAgain(histRef) {
+      if (histRef !== eventsRef || window.cubbyHistoryState === 'complete' || navigator.onLine === false) return;
+      if (histOut && Date.now() - histAt < 60000) return;
+      if (histTry >= 5 && Date.now() - histAt < 300000) return;
+      if (histRetryT) { clearTimeout(histRetryT); histRetryT = null; }
+      histTry++;
+      hydrateFullHistory(true);
+    }
+    function historyIncomplete(histRef) {
+      if (histRef !== eventsRef || window.cubbyHistoryState === 'complete') return; // an older read answering after a later one brought it all
+      historyState('partial');
+      if (histRetryT || histTry >= 5 || navigator.onLine === false) return;
+      histRetryT = setTimeout(function () { histRetryT = null; historyAgain(histRef); }, Math.min(60000, 4000 * Math.pow(2, histTry)));
+    }
+    function hydrateFullHistory(retry) {
+      if (hydratedHistory && !retry) return; hydratedHistory = true;
       /* This read can still be out when she signs out (teardown nulls eventsRef) or another family is attached
          (startSync makes a new eventsRef). What it brings back then is the family she left: none of it goes into
          memory, knownEvents or serverAuthor, where the next save with no family attached would write it into this
          phone's record, and its failure says nothing about the next family's history, whose pending flag is its
          own (docs/postmortems/2026-11-19-pre-sign-in-data-reaches-next-account.md, case H). */
       var histRef = eventsRef;
+      histAt = Date.now(); histOut = true;
+      retryHistoryNow = function () { historyAgain(histRef); };
       histRef.get().then(function (snap) {
         if (histRef !== eventsRef) return;
+        histOut = false;
         applyingRemote = true; var added = 0;
         snap.forEach(function (doc) {
           var eid = ingestId(doc.id);
@@ -4223,12 +4356,13 @@
           knownEvents[eid] = JSON.stringify(stripMeta(data)); noteServerAuthor(eid, data); added++;
         });
         applyingRemote = false;
-        window.cubbyHistoryPending = false;
+        if (snap.metadata && snap.metadata.fromCache) { historyIncomplete(histRef); if (booted) rerender(); return; }
+        historyState('complete');
         // Edits a quick close left for entries older than the boot window: their base is known only now.
         if (replayLater) { var rl = replayLater; replayLater = null; try { if (replayOutboxEvents(rl)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
         if (gotApp && hhRef && hhRef.id === hid) letGoOfHeldHere(snap); // all of this family is known now: what the server holds leaves the phone's record
         if (booted) rerender(); // even with nothing added: surfaces that were waiting can now answer
-      }).catch(function (e) { if (histRef === eventsRef) window.cubbyHistoryPending = false; console.warn('events hydrate', e); });
+      }).catch(function (e) { console.warn('events hydrate', e); if (histRef === eventsRef) histOut = false; historyIncomplete(histRef); if (histRef === eventsRef && booted) rerender(); });
     }
     function subscribeEvents(query, isFallback) {
       return query.onSnapshot(function (snap) {
@@ -4250,7 +4384,7 @@
         /* A quick close's unsent entries. Guarded: whatever a stored outbox holds, it must never stop this
            snapshot from booting the app (a throw here skipped maybeBoot and left the boot to the failsafe). */
         if (replayEv) { var re = replayEv; replayEv = null; try { if (replayOutboxEvents(re)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
-        if (isFallback) window.cubbyHistoryPending = false; // unbounded listener: this IS all of it
+        if (isFallback && !(snap.metadata && snap.metadata.fromCache)) historyState('complete'); // unbounded listener, from the server: this IS all of it
         /* The full read starts with the first windowed snapshot whether or not this snapshot is the one that
            boots. It used to start only inside `if (!booted)`, so when the 3.5 s failsafe had already booted
            the app (a slow first snapshot), entries older than four months never loaded and "Still catching
@@ -4606,7 +4740,7 @@
         writes an OUTBOX to localStorage, which is synchronous: every entry write the server has not
         acknowledged, and every blob key whose push has not landed, each with the version the server
         held before (its base). The next boot puts back only what has not moved since: an entry whose
-        copy on this phone still equals its base, and blob keys through the same three-way merge a
+        copy on this phone still equals its base (or an earlier save of her own, T120), and blob keys through the same three-way merge a
         snapshot uses for a pending edit. A write Firestore did keep, or a change another phone made
         since, is left exactly as it is. The outbox is per person and household, cleared when the page
         is visible again, when the writes in it land, and at sign-out, and read once at boot.
@@ -4615,9 +4749,13 @@
      their own synchronous cache (scheduledPush). */
   function evCanon(ser) { try { return ser === undefined ? null : stableStringify(JSON.parse(ser)); } catch (e) { return null; } }
   // pushNow, as it issues an entry write: the first unacknowledged write of an entry keeps the version
-  // the server held before it as the base; a later one keeps that base.
+  // the server held before it as the base; a later one keeps that base, and remembers the version it follows as
+  // her own (T120). Firestore may have kept that one on the phone and not this one, and the next boot must not take
+  // it for someone else's change. The last five are enough: what it had not yet kept is only the last moment's.
   function noteEvWrite(id, prevSer) {
-    var u = unackedEv[id] || (unackedEv[id] = { baseSer: evCanon(prevSer), n: 0 });
+    var u = unackedEv[id];
+    if (!u) u = unackedEv[id] = { baseSer: evCanon(prevSer), n: 0, own: [] };
+    else if (prevSer !== undefined) u.own = u.own.concat(evCanon(prevSer)).slice(-5);   // undefined: a refused save sent again, no version of hers
     return ++u.n;
   }
   // When the server acknowledges one: nothing is owed, or, if a later write of it is still out, the
@@ -4632,7 +4770,7 @@
   function buildOutbox() {
     var cur = {}, events = {}, blob = {}, any = false;
     (state.events || []).forEach(function (e) { cur[e.id] = e; });
-    Object.keys(unackedEv).forEach(function (id) { events[id] = { baseSer: unackedEv[id].baseSer, evData: cur[id] || null }; any = true; });
+    Object.keys(unackedEv).forEach(function (id) { events[id] = { baseSer: unackedEv[id].baseSer, own: unackedEv[id].own, evData: cur[id] || null }; any = true; });
     // Only what pushNow owes: a push waiting or out. A key that differs with nothing pending (render code
     // adds empty timer entries without a save) is not an edit, and is not carried into the next boot.
     if (blobBase && (pushTimer || pushWhenHydrated || blobOut > 0)) {
@@ -4669,7 +4807,8 @@
     return ob && typeof ob === 'object' && ob.v === 1 ? ob : null;
   }
   // At boot, once the first entries snapshot is applied (from this phone's cache): put back each entry
-  // whose copy here still equals the base it was saved with. Returns how many it put back.
+  // whose copy here still equals the base it was saved with, or a version of her own on the way to this one (T120).
+  // Returns how many it put back.
   function replayOutboxEvents(saved) {
     var put = 0;
     Object.keys(saved || {}).forEach(function (id) {
@@ -4679,7 +4818,8 @@
          is in, and comparing against nothing used to skip it, after which the outbox was dropped and the edit
          was gone. Kept, and put back by hydrateFullHistory once the base is known. */
       if (knownEvents[id] === undefined && o.baseSer != null && window.cubbyHistoryPending) { (replayLater = replayLater || {})[id] = o; return; }
-      if (evCanon(knownEvents[id]) !== (o.baseSer === undefined ? null : o.baseSer)) return; // it moved: landed, or changed elsewhere
+      var here = evCanon(knownEvents[id]);
+      if (here !== (o.baseSer === undefined ? null : o.baseSer) && (o.own || []).indexOf(here) < 0) return; // it moved: landed, or changed elsewhere
       var list = state.events = state.events || [];
       var i = list.findIndex(function (e) { return String(e.id) === String(id); });
       if (o.evData && typeof o.evData === 'object') { if (i >= 0) list[i] = o.evData; else list.push(o.evData); }
@@ -4797,7 +4937,7 @@
     if (!matLoaded || matOwner !== u.uid) { ensureMaternalListeners(u.uid); return false; }
     matShared[cat] = (uids || []).slice();
     var data = {}; MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) data[k] = p[k]; });
-    knownMat[cat] = stableStringify([data, matShared[cat]]);
+    matSent(cat, p, data, matShared[cat]);
     try {
       await hhRef.collection('mhealth').doc(u.uid).collection('cat').doc(cat)
         .set({ ownerUid: u.uid, category: cat, data: data, sharedWith: matShared[cat], updatedAt: window.LL.serverTimestamp() });
@@ -4847,6 +4987,7 @@
     pregShared = (uids || []).slice();
     var data = pregJourneyData(p);
     knownPregJourney = stableStringify([data, pregShared]);
+    pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(data)), pregShared]) };
     knownPrecon = stableStringify(data.precon || []);
     try {
       await hhRef.collection('pregnancy').doc(u.uid)
@@ -4859,8 +5000,12 @@
     var u = auth.currentUser; if (!hhRef || !u) return;
     var owner = pregOwner || (state.pregnancy && state.pregnancy.ownerUid) || u.uid;
     if (owner !== u.uid) return; // only the owner clears her own
-    try { await window.LL.matClear(); } catch (e) {}
-    try { await hhRef.collection('pregnancy').doc(u.uid).delete(); } catch (e) {}
+    /* Every delete is sent before anything waits. Firestore keeps a sent delete on the phone until the server has it,
+       even if Cubby closes; one that waited for the health's answers was never made when she closed a pregnancy with
+       no signal and then closed Cubby, and the pregnancy came back (test/close-offline-emulator.test.js). */
+    var health = window.LL.matClear(), journey = hhRef.collection('pregnancy').doc(u.uid).delete().catch(function () {});
+    try { await health; } catch (e) {}
+    await journey;
     pregShared = []; knownPregJourney = null; knownPrecon = null; pregOwner = null;
   };
 
@@ -4988,7 +5133,10 @@
     try { dropFamilyFromMemory(); } catch (e) {}
     releaseDevicePushNoWrite();
     teardown();
-    try { await auth.signOut(); } catch (e) { console.warn('sign-out after a deletion stopped at the login', e && (e.code || e.message)); }
+    try { await auth.signOut(); } catch (e) {
+      console.warn('sign-out after a deletion stopped at the login', e && (e.code || e.message));
+      try { if (window.cubbyPageOpen) window.cubbyPageOpen(); } catch (x) {}   // still signed in, so what is left to do is said as a toast on this page (doDeleteAccount)
+    }
   }
   /* Does the server refuse her this family's record? Every member may read it (firestore.rules, isMember), so a
      refusal from the server, never the phone's cache, means she is no longer in it, or it no longer exists. */
