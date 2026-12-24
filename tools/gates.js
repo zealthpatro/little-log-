@@ -321,8 +321,9 @@ const TREE = [
      on four breaks: the fonts put in ASSETS, no time limit, a cached fonts.css trusted, a 500 kept. Its own
      servers; 'url' only marks it as a Chrome gate. */
   { name: 'offline-fonts',  cmd: ['node', 'test/offline-fonts.test.js', 'url'] },
-  /* A link into Cubby (each home-screen shortcut, an invite) with no signal opens the saved app, on a server that
-     redirects /app/index.html as production does: that redirect broke it on the live site only. Its own servers. */
+  /* A link into Cubby (each home-screen shortcut, an invite, a sign-in link) opens the saved app with no signal and
+     when our server answers 5xx, on a server that redirects /app/index.html as production does: that redirect broke
+     it on the live site only. A 404 stays a 404 and no error is saved. Its own servers. */
   { name: 'sw-saved-app',   cmd: ['node', 'test/sw-saved-app.test.js', 'url'] },
   { name: 'sw-saved-app-mut', cmd: ['node', 'test/sw-saved-app.test.js', 'url', '--self-test'], mut: mutOf('test/sw-saved-app.test.js', MUT_APP), mutOnly: true },
   /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
