@@ -34,6 +34,8 @@ const SNAPSHOT_VERSIONS = [
 const SHORTCUT_KEYS = [
   "diaper",
   "feed",
+  "health",
+  "note",
   "sleep"
 ];
 /* One set of "since" rules for the home-screen widgets, shared by the app (as the generated

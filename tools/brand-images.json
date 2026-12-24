@@ -41,6 +41,13 @@
    }
   },
   {
+   "name": "The widget cub",
+   "provenance": "The master's cub cut from its wash by tools/gen_brand_icons.analyse (the cut every icon and the splash use) and cropped to the face by tools/gen_widget_cub.py (2026-12-13), so the home-screen widget's empty states carry the SAME cub as the app icon. Nothing is drawn. Regenerate with that script when the master changes.",
+   "files": {
+    "native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/cub.png": "06c223e5fdb2b82bf9e6c8b540d15957447a3579877e1f93909512edc2308529"
+   }
+  },
+  {
    "name": "Spot art",
    "provenance": "ChatGPT painted art: gpt-image-2 cubs anchored to the hero (ae620fa9, 2026-08-02; re-baked 5a13dd95 and 61614655), the balloon 21e33bda (gpt-image-2, docs/poster-art-brief.md).",
    "files": {

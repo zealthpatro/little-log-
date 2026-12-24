@@ -10,7 +10,9 @@ name: Gates
 # Cloudflare has deployed it, so re-running gates there gated nothing (38 runner-minutes a merge, until
 # 28 Nov 2026). tools/ci_tier_check.js (the ci-tier gate) holds this file, seo.yml and teach.yml to that.
 #
-# THE SPLIT (test-speed plan items 4-7, 28 Nov 2026). The whole tree tier, browser gates included, runs here
+# THE SPLIT (test-speed plan items 4-7, 28 Nov 2026). The Chrome-free tier runs here as 3 parts (`gates-part`,
+# gates.js --no-browser --shard=i/3, 24 Dec 2026), and `gates` aggregates them as `emulator` does, below. As one job
+# it took 22-36 min while every other leg ended at about 18, so each merge waited on it. The whole tree tier, browser gates included, runs here
 # as 8 shards side by side (`tree`, gates.js --shard=i/8, about 17 min each by tools/gate-times.json), and the
 # emulator tier as 6 (`emulator-shard`). `tree-complete` and `emulator` aggregate them: each passes only if every
 # leg passed, every shard left its results file, and the union of what the shards ran is exactly
@@ -18,7 +20,7 @@ name: Gates
 # every shard turns them red, not green.
 # Branch protection requires gates, emulator, seo-guard and teach-guard. `emulator` IS the shard aggregator now
 # (28 Nov 2026): the single serial job of that name, which ran all 34 suites again in one sequence, is gone, and
-# protection did not change, because the context name did not. `gates` stays the Chrome-free tier, required;
+# protection did not change, because the context name did not. `gates` is likewise the parts' aggregator, required;
 # tree-complete is not required yet (the command is in docs/TESTING.md), so until then the browser tier also
 # still runs in the train's full local run (docs/RELEASE-TRAIN.md).
 #
@@ -40,23 +42,30 @@ on:
     branches: [main]
   pull_request:
 
-# A new push to a PR cancels that PR's older run (17 jobs a run, 19 with seo-guard and teach-guard on a PR,
-# about 20 the Free plan runs at once). A push to
+# A new push to a PR cancels that PR's older run (20 jobs a run, 22 with seo-guard and teach-guard on a PR; 19 of
+# them start at once, the three aggregators wait for their legs; about 20 is what the Free plan runs at once, so a
+# fourth gates part would queue). A push to
 # main is its own group (its sha), so a deploy's live check is never cancelled by the next merge.
 concurrency:
   group: gates-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
-  # The Chrome-free gates, one after another. 60 minutes, not the shards' 45: by tools/gate-times.json (CI's times,
-  # plus the Mac's for gate-limit, close-server and node-parity) it plans 36.4 min (the slowest of ten PR runs on
-  # 15 Dec 2026 took 34.5), and one gate run out to its limit (tools/gates.js: brand-py to 1200 s for its 325.5) with
-  # 60 s of setup makes 52.2, so one hang fits with 7.8 min to spare. Unset, GitHub's 6 hours applied to a job stuck
-  # outside any gate.
-  gates:
+  # The Chrome-free gates in 3 parts (gates.js --no-browser --shard=i/3: longest first by tools/gate-times.json,
+  # the same split on every leg). One job until 24 Dec 2026, 22.0-35.5 min of gates in four PR runs that day, about
+  # 25 of them four gates: admin-access-log, admin-screens, brand-py and usage-erasure-mut. Those runs' times put
+  # each part at 6.9-12.5 min; 2 parts would have reached 18.3. No gate is over 10 min. 45 minutes, as the tree
+  # legs: a part plans 14.9 min (tools/shard.js), and one gate run out to its limit (brand-py to 1200 s) with 60 s
+  # of setup ends under 36. fail-fast off: a red leg must not cancel the others before they record what they held.
+  gates-part:
+    name: gates (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       # Depth 2: the PR's merge commit and main under it (what --changed=HEAD^1 will read once item 14 is on).
       - uses: actions/checkout@v4
@@ -93,8 +102,37 @@ jobs:
       - name: A Downloads folder, so the downloads guard is on
         run: mkdir -p ~/Downloads
       # Every mutation pass, as nightly (item 14 held: see the top of this file).
-      - name: Gates (no browser)
-        run: node tools/gates.js --no-browser --mutants
+      - name: Gates (no browser), one part of 3
+        run: node tools/gates.js --no-browser --mutants --shard=${{ matrix.shard }}/3 --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-3.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gates-part-${{ matrix.shard }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The required `gates` check: the aggregator of the 3 parts, built as `emulator` is (always(), the legs' result,
+  # the same flags), so a part that is red, cancelled, skipped or missing turns it red. Its job id IS the context
+  # branch protection requires, so it carries no name: of its own.
+  gates:
+    runs-on: ubuntu-latest
+    if: always() && github.event_name == 'pull_request'
+    needs: gates-part
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gates-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/results
+      - name: Every part ran and passed, and each gate ran in exactly one
+        run: node tools/shard.js --complete=${{ runner.temp }}/results --of=3 --legs=${{ needs.gates-part.result }} -- --no-browser --mutants
 
   # The whole tree tier in 8 shards (gates.js --shard=i/8: longest first by tools/gate-times.json, the same
   # split on every leg). Linux, so: Chrome named in CHROME_PATH (tools/chrome_path_check.js holds every gate to

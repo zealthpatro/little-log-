@@ -15,7 +15,9 @@ random, seeded, realistic trouble at the real app.
    │               (unless a commit carries "Test-exempt: <why>")
    ▼
  GitHub Actions on the PR (.github/workflows/gates.yml, seo.yml, teach.yml), the one gating run
-   gates     node tools/gates.js --no-browser --mutants   (Chrome-free tree gates)
+   gates (1/3 .. 3/3)     gates.js --no-browser --shard=i/3 --mutants: the Chrome-free tree gates; the legs
+     │                    are the `gates-part` job
+     └► gates             the same proof for that tier: the REQUIRED `gates` check is this aggregator
    tree (1/8 .. 8/8)      gates.js --shard=i/8 --mutants: the WHOLE tree tier, browser gates included, on Linux
      └► tree-complete     tools/shard.js --complete: every leg passed, every shard's results file is
                           there, and the union is exactly gates.js --list with the same flags (20 gates at least)
@@ -42,7 +44,7 @@ random, seeded, realistic trouble at the real app.
 | `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 6 ways; `emulator` aggregates them) |
 | `node tools/gates.js --live` | also production; a production FAIL fails the run (GATES: FAIL (production only)) |
 | `--only=a,b` | only gates whose name contains `a` or `b`, in BOTH tiers (`--emulator --only=household-guard`) |
-| `--no-browser` | drop the tree gates that need Chrome (CI's `gates` job) |
+| `--no-browser` | drop the tree gates that need Chrome (CI's `gates-part` legs, 3 ways; `gates` aggregates them) |
 | `--browser-only` | only the tree gates that need Chrome (the complement of `--no-browser`; both together exit 2) |
 | `--shard=i/N` | only shard `i` of `N` (1-based) of whatever the other flags chose, split longest first by `tools/gate-times.json` (`tools/shard.js`); a gate with no time counts 60 s. An invalid `i/N` exits 2 and runs nothing |
 | `--list` | print the names the other flags choose (shard and mutation plan applied), one per line, then `# end of list: N gates`, and exit once that one write has left the process: no tree server, no gate. tree-complete (`shard.js --complete`) refuses a list without that last line, or whose N is not the number of names that came ("was cut short", `SHARDS: INCOMPLETE`) |
@@ -75,7 +77,13 @@ the full suite, the train's push ran `--no-browser` again, and the push to `main
   already ran them; protection did not change, because the context name did not. The aggregator's job id is
   the context, so it carries no `name:` (a name reports another context, and protection waits for `emulator`
   forever); `ci-tier` refuses one, refuses the old id, and refuses an `emulator` that runs gates.js itself
-  instead of `shard.js --complete`. `gates` is untouched: it is the Chrome-free tier, not a duplicate.
+  instead of `shard.js --complete`. `gates` is not a duplicate of it: it is the Chrome-free tier.
+- **`gates` is required as its 3 parts** (24 Dec 2026). As one job the Chrome-free tier took 22-36 min while
+  every other leg ended at about 18, so each merge waited on it; about 25 of those minutes were four gates
+  (`admin-access-log`, `admin-screens`, `brand-py`, `usage-erasure-mut`). `gates-part` now runs it in 3 parts
+  (each 6.9-12.5 min on the times of four PR runs that day; 2 parts would have reached 18.3), and `gates`, the
+  required context, is their aggregator, held by `ci-tier` to the same rules as `emulator`. No gate was
+  removed, shortened or given a longer limit. No gate in the tier needs another to have run first.
 - **The browser tier runs on CI, not yet as a required check** (test-speed plan items 4-7, 28 Nov 2026).
   The `tree` matrix runs the whole tree tier in 8 shards on Linux (`CHROME_PATH=/usr/bin/google-chrome`,
   `TZ=Asia/Dubai`, puppeteer-core@25.2.1, a `~/Downloads` so the downloads guard is on), and the emulator
@@ -196,9 +204,8 @@ plans 17.3 min and an emulator shard 14.6 (6 shards since PR #104; 19.8 in 4); o
 60 s of setup, ends the worst job at 33.0 of its 45 minutes (a tree shard; the worst emulator shard 28.7 of its 60,
 `chaos` at the 1200 s cap for its 313 s).
 The longest gates, `next-account-cache-mut` and `usage-tracker-emu`, took 878 s and 750 s on CI (0.73 and 0.63 of the cap;
-`usage-tracker-emu` took 872.8 s on the Mac on 29 Nov). The `gates` job plans 36.4 min (its slowest of the ten
-runs took 34.5) and 52.2 with `brand-py` run out to its limit, so its `timeout-minutes` is 60: one hang fits
-with 7.8 min to spare, and a job stuck outside any gate stops at an hour instead of GitHub's six. Before the
+`usage-tracker-emu` took 872.8 s on the Mac on 29 Nov). A `gates-part` leg plans 14.9 min and, with `brand-py` run out to its limit, ends under 36
+of its 45 minutes. Before the
 refresh, 62 times in the file were more than 1.25x under CI's (`home-same` 206 s for 349), and `ios-signin` and
 `invite-consent` had been 3-4x under until they took CI's times; refresh it from CI's results, never from an old
 Mac run, or limits shrink below what CI needs. A process collected under a gate at its limit is SIGKILLed
@@ -349,8 +356,27 @@ worktree through the real hook (which runs no gates now) and, through a two-line
    sender, `tools/noteshome_test.js` (red for a product reason since 552f36fb; `tools/nightly.sh`
    runs it every night and the report says when it passes, so it can be wired), and
    `tools/ios_launch_smoke.sh` (needs Xcode and a simulator; `tools/cap_ios_build.sh` runs it).
-   A Mac-only file (a `*_check.sh` or `*_smoke.sh` gate, an XCTest file, a Kotlin widget test) is
+   `tools/ios_real_path_proof.sh` is excused the same way and is run by hand, before a build that touches
+   the widget, the long-press menu or what the web sends them: it builds a throwaway Release app for the
+   iOS 27 simulator with no DEBUG fixtures, signs into the Auth and Firestore emulators and reads the App
+   Group and SpringBoard's menu (`--web-root <checkout>` grades another web tree, `--self-test` first;
+   `--hold <minutes>` keeps it up so a person can add the widget and tap it).
+   A Mac-only file (a `*_check.sh`, `*_smoke.sh` or `*_proof.sh` gate, an XCTest file, a Kotlin widget test) is
    always excused this way, with `ranBy:` the script that runs it, and that script must name the file.
+
+## A broken copy that never ran
+
+A test that answers `/app/store-firebase.js` with a broken copy, then opens the app again in the same browser, can be
+handed the real file: the app's service worker answers from its own cache and never asks the test. Found 24 Dec 2026,
+when a mutant had been grading the unbroken app since 4 Dec. So:
+
+1. Call `page.setBypassServiceWorker(true)` before `setRequestInterception(true)`, on every page.
+2. Prove which copy is running: add a marker to the copy you serve, read it back on the page, and throw if it is
+   missing. Throw, never a failed row: a mutant run counts a failed row as the red it wanted.
+3. Reach the guard. With the right copy running, that mutant still passed, because the section never edited the
+   record that had changed elsewhere.
+
+`tools/swapped_copy_check.js` (gate `swapped-copy`) enforces the first. It reads text, one verdict per file.
 
 ## When a push is refused
 
@@ -520,6 +546,7 @@ restores the holding screen, and update `FLAKE` in the test.
 | gate-limit | `GATES_SELF_TEST_SOURCE=<main 3989e21a's gates.js> node tools/gates.js --self-test-gate-limit`: 15 of 18 red. That runner has no limit: its run with a gate that never ends was still going when the self-test killed it at 25 s, so no FAIL line, no record, the gate after it never ran, and the gate, its child, the child's detached grandchild and the orphan of its group were all left running; the gate that exits 0 leaving a detached child on its output held its run to the 25 s kill too; it exports no `gateLimit`; a SIGINT reached neither the gate nor its child, and a SIGTERM, SIGHUP or SIGALRM ended the gate but not its child. Against this lane's first runner (c816a2a6): 2 of 18 red, the detached grandchild left running (no walk down from the gate) and no `gateLimit` to check. Mutants of the new runner (15 Dec 2026), each red on its own line: no limit at all (10 of 18, the run unbounded), the limit killing only the gate's pid (1: the orphan of its group, which no walk can see, outlived it), no walk down from the gate (1: the detached grandchild outlived it), the last line left out of the FAIL line (1), a gate that caught the SIGTERM and exited 0 passing (1: `zz-limit-term0 ok 8.4s ran out of its 3 s limit`, as the skeptic saw `household-guard` pass), no bound on output held after the kill (1: the run held to the 25 s kill), no cap on a recorded time (1), no cap on a gate's own `limitS` (1), the running gate left behind as the runner exits (4: each signal left the gate and its child running). The gate runs eight of these itself each time (all but the `limitS` cap) and fails if one stays green: with its term0 check made always green, the exit-0 mutant stayed green and the gate failed (1 of 26). Green on Node 26 and on Node 22 |
 | close-server | `--self-test` rebuilds closeServer from its own source three ways, and each must turn its case red on every run: without `closeAllConnections()` (case (b), a request whose headers never end, on every Node; case (a), a socket that never sends a byte, where the old rule holds: Node 24 and older, CI's 22 among them), without its bound (a net.Server holding a socket never settles), and rejecting a server that is not running (closed twice, never listened). 15 Dec 2026, on copies of the file: closeAllConnections cut, (b) red on Node 26.5.1 and (a) and (b) red on 24.24.0; the bound cut, the bound case red on both; the half request completed, (b)'s control red on both (a control that cannot hold proves nothing) |
 | craft | `--self-test` runs the real tree first, then stages each of the 28 checks red in a scratch tree (the failure must name the check id), ten brand rulings green, a ratchet rise red with old -> new and a fall green with the tighten line, and the command line end to end. By hand on 2026-11-26: a copied tree with one buzzword and one more em dash on a baselined page exited 1 naming `buzz-hard` and `emdash-body`; the clean copy exited 0 |
+| swapped-copy | 24 Dec 2026: red on `tools/inapp_pro_check.js` before its bypass (a second visit to `/app/` there was answered by production's service worker), and with the bypass line cut from `test/second-tab-emulator.test.js`. `--self-test` stages a swap with no bypass, one only in a comment, and a stale excuse |
 | test-wiring | `--self-test` plants an unwired test, a comment-only mention, a stale excuse, a missing file; on the base tree it named 12 orphans |
 | change-test | `--self-test` builds a throwaway repo: code-only push red, code + test green, `Test-exempt` green |
 | prepush-tier | 28 Nov 2026 rewrite: `PREPUSH_HOOK=<old hook> node test/prepush-tier.test.js`, the hook of 4e50b5e6 and the push-lock hook after it each fail 16 of 23 (main not refused, gates on a branch push, node_modules demanded); the new hook passes 23 of 23. Before that: the hook before Nov 2026 failed 11 of 15; the 13 Nov hook failed the two java lines (a stub java that cannot run was waved through). 28 Nov 2026 (claude/push-no-lock): the 6731b9de hook fails 1 of 24, "no branch push above made or took the machine push lock"; this hook 24 of 24 |

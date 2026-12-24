@@ -14,8 +14,10 @@
  * An agent writing quickly leaves the same marks every time: the em dash and its stand-ins, stacked
  * exclamation marks, buzzwords, chatbot residue, stock openers, "learn more" links, placeholder text left
  * on a live page, unsourced crowd claims, gradient text, neon glows, hover zoom, focus rings thrown away,
- * 100vw widths, transition:all and endless pulsing. This gate is static, uses only node builtins, and reads
- * HTML, CSS and the string literals of the shipped JS (a small tokenizer skips comments and regex literals).
+ * 100vw widths, transition:all and endless pulsing. This gate is static, uses only node builtins (and the
+ * repo's own tools/js_scan.js), and reads HTML, CSS and the string literals of the shipped JS (a small
+ * tokenizer skips comments and regex literals), and the string literals written inside the app's segRow and
+ * chipRow calls, where their labels are written.
  *
  * THE BRAND IS EXEMPT BY NAME. These are Cubby, not slop, and no check here may flag them; the self-test
  * stages each one and requires green:
@@ -67,6 +69,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const jsScan = require('./js_scan.js');   // the JS lexer the component gates share; a call in copy is never a call
 
 const ARGS = process.argv.slice(2);
 const argVal = (f) => { const i = ARGS.indexOf(f); return i >= 0 && ARGS[i + 1] ? ARGS[i + 1] : null; };
@@ -519,6 +522,9 @@ function brandEmojiContext(t, at, openTag) {
   return stack.some((x) => BRAND_EMOJI_CLASS.test(x.tag));
 }
 
+/* The components whose labels are data, read by the emoji check through their calls (a whole name: mysegRow( is not one). */
+const LABEL_COMPONENTS = ['segRow', 'chipRow'];
+const LABEL_CALL = /(?<![\w$])(?:segRow|chipRow)\s*\(/;
 function emojiLeads(text) {
   const clean = text.replace(/[©®™←-⇿ -⁯]/g, '');
   const t = clean.trim();
@@ -598,6 +604,29 @@ function scan(root) {
     for (const m of t.matchAll(/<(button|h[1-3]|label|nav|th)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
       const inner = decode(m[2].replace(/<[^>]*>/g, ' '));
       if (emojiLeads(inner) && !brandEmojiContext(t, m.index, m[0].slice(0, m[0].indexOf('>') + 1))) hits.push({ id: 'emoji-as-ui-icon', file: f, line: at(m.index), text: inner.replace(/\s+/g, ' ').trim().slice(0, 100) });
+    }
+    /* segRow and chipRow draw their buttons as ${uiTxt(b.label)}, so the reader above sees no label in them:
+       the guess game's '🎀 Girl' and '💙 Boy' dropped out of the count when they moved onto segRow. Their
+       labels are strings handed to the call. So in the app's HTML, every string literal written inside a
+       segRow( or chipRow( call that leads with an emoji is a hit at the call's line. A label kept in a
+       constant outside the call (chipRow(SYMPTOMS.map(...))) and setItem's seg labels are out of its sight.
+       A label starts where a literal opens, so text after a ${} in a template, or a literal joined on after
+       a + (name+' 💙'), trails and is not read. The brand contexts hold as for a button: an open moment or
+       keepsake ancestor, or the call's acts standing where a button's handler stood. One strip shares one
+       verdict here, so its acts exempt it only when it names at least one and BRAND_EMOJI_CALL matches every
+       one of them: a poster's option never exempts its siblings' labels. */
+    if (f.startsWith('app/') && LABEL_CALL.test(html)) {
+      for (const name of LABEL_COMPONENTS) for (const c of jsScan.calls(html, name)) {
+        const acts = [...c.args.matchAll(/\bact\s*:\s*(?:(['"])([\w$]+)\1)?/g)];
+        const actBrand = acts.length > 0 && acts.every((a) => a[2] && BRAND_EMOJI_CALL.test(a[2] + '()'));
+        for (const lit of jsStrings(c.args)) {
+          const open = lit.kind === 'tpl' ? lit.at - 1 : lit.at;   // the literal's quote or backtick
+          if (lit.kind === 'tpl' && c.args[open] !== '`') continue;   // text after a ${} is not where a label starts
+          if (c.args.slice(0, open).trimEnd().endsWith('+')) continue;   // nor is a literal joined on after a +
+          const label = decode(unescapeJs(lit.s));
+          if (emojiLeads(label) && !actBrand && !brandEmojiContext(t, c.index, '')) hits.push({ id: 'emoji-as-ui-icon', file: f, line: c.line, text: name + ': ' + label.replace(/\s+/g, ' ').trim().slice(0, 90) });
+        }
+      }
     }
   }
   return { hits, files: surf.web.length + surf.appHtml.length + surf.css.length + surf.js.length };
@@ -798,6 +827,11 @@ function selfTest(ok, controlGreen) {
     ['emoji-as-ui-icon', 'an emoji that is the whole nav item', { 'index.html': page('<nav>🏠</nav>') }],
     ['emoji-as-ui-icon', 'an emoji that is the whole th', { 'index.html': page('<table><tr><th>👶</th></tr></table>') }],
     ['emoji-as-ui-icon', 'an icon button whose label is a ${} with an emoji fallback', { 'app/index.html': page('<script>el.innerHTML = `<button class="icon-btn">${(I&&I.pencil)||\'✏️\'}</button>`;</script>') }],
+    ['emoji-as-ui-icon', 'a leading emoji in a segRow label', { 'app/index.html': page("<script>const s=segRow([['F','🎀 Girl'],['M','Boy']].map(([g,l])=>({label:l, act:'setMyGuess', args:[g]})));</script>") }],
+    ['emoji-as-ui-icon', 'a leading emoji in a chipRow label', { 'app/index.html': page("<script>const c=chipRow([{label:'🩺 Visit', act:'pickVisitReason', args:['v']}],{wrap:true});</script>") }],
+    ['emoji-as-ui-icon', 'a segRow template label that leads with an emoji', { 'app/index.html': page("<script>const s=segRow([{label:`💙 ${name}`, act:'revealSex', args:['M']}]);</script>") }],
+    ['emoji-as-ui-icon', 'a leading emoji in a segRow strip where only another option\'s act is a poster\'s', { 'app/index.html': page("<script>const s=segRow([{label:'🎀 Girl', act:'setMyGuess', args:['F']},{label:'See the poster', act:'openPosterOffer'}]);</script>") }],
+    ['emoji-as-ui-icon', 'a leading emoji in a segRow strip that names no act', { 'app/index.html': page("<script>const s=segRow([{label:'🎀 Girl', on:g==='F'}]);</script>") }],
     ['100vw-width', 'min-width:100vw', { 'site.css': '.band{min-width:100vw}\n' }],
     ['transition-all', 'transition-property:all', { 'site.css': '.x{transition-property:all}\n' }],
     ['transition-all', 'all after another transition', { 'site.css': '.x{transition:opacity .2s, all .3s}\n' }],
@@ -832,6 +866,8 @@ function selfTest(ok, controlGreen) {
     ['the live timer pulse, spinners and the listening mic may loop', { 'site.css': '.active-banner .pulse{animation:pulse 1.2s infinite}\n.loader-spin{animation:spin 1s linear infinite}\n.vc-mic.on{animation:vcpulse 1.2s infinite}\n@keyframes spin{to{transform:rotate(1turn)}}\n' + RM + '\n' }],
     ['an animated page whose linked stylesheet has a reduce rule that stops animation is covered', { 'site.css': RM + '\n', 'index.html': page('<style>.x{animation:fade .3s}@keyframes fade{from{opacity:0}}</style><p>Hello there.</p>', '<title>Cubby</title><link rel="stylesheet" href="/site.css">') }],
     ['an arrow after a real label is not an emoji, and a specific link label is fine', { 'index.html': page('<a href="/x/">Read the sleep guide ↗</a><button>Save ✓</button>') }],
+    ['a segRow or chipRow label with a trailing emoji or none, an emoji after a ${} in a template, and a call whose name only ends in segRow, are not icons', { 'app/index.html': page("<script>const s=segRow([{label:'Saved 🤍', act:'a'},{label:'Two girls', act:'b'},{label:`${name} 💙`, act:'c'}]);const c=chipRow([{label:'Night feed 🌙', act:'d'}]);const z=mysegRow([{label:'🎀 Girl'}]);</script>") }],
+    ['a segRow label that joins a trailing emoji on with a +, as a string or a template, is not an icon', { 'app/index.html': page("<script>const s=segRow([{label:name+' 💙', act:'a'},{label:name + `🎀 ${x}`, act:'b'}]);</script>") }],
   ];
   for (const [label, fx] of GREEN) { const j = run(fx); ok(label, j.ok, j.lines.filter((l) => /FAIL|^ {9}/.test(l)).join(' / ')); }
 
@@ -848,6 +884,7 @@ function selfTest(ok, controlGreen) {
     ['emoji inside moments, milestones, toasts and share cards', { 'app/journey-catalogue.js': "var M = [{ title: 'First tooth! 🦷', note: 'A tiny pearl 💛' }, { title: 'Loved by everyone', note: 'Grandma came round 🌿' }];\ntoast('Saved to your moments 🌿');\n", 'index.html': page('<div class="moment-card"><p>First smile 😊</p><span class="when">3 weeks · Papa</span></div>') }],
     ['a greeting in a heading', { 'index.html': page('<h1>Good morning, Aisha</h1><h2>Hello again, little one</h2>') }],
     ['a trailing emoji on a moment title, a share card, a greeting and the saved nudge, through the heading path', { 'index.html': page('<div class="mem-card"><h3>First tooth! 🦷</h3></div><div class="share-card"><h2>Maya is one! 🎂</h2></div><h2>A fresh day with Maya 🌿</h2><h2>Saved 🤍</h2><button>Kept memories 🤍</button>') }],
+    ['a leading emoji in a segRow inside a keepsake sheet, or in one whose act is a moment\'s', { 'app/index.html': page("<script>openSheet(`<div class=\"keepsake-sheet\">${segRow([{label:'🎀 Her style', act:'pickStyle', args:['a']}])}</div>`);const m=segRow([{label:'🎉 Add a moment', act:'makeMomentFromPhoto'}]);</script>") }],
     ['a leading emoji in a moment, keepsake or milestone context', { 'index.html': page('<div class="moment-card"><h3>🎉 First steps</h3></div><button onclick="openKeptMemories(\'a\')">🤍 Your kept memories</button><button onclick="welcomeBaby()">🎉 Welcome our baby</button><button onclick="makeKeepsakeFromMoment()">✨ Make a keepsake</button>'), 'app/index.html': page('<script>openSheet(`<div class="keepsake-sheet"><h2>🎀 Her birth poster</h2></div>`);</script>') }],
   ];
   for (const [label, fx] of BRAND) {

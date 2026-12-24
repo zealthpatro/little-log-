@@ -117,6 +117,8 @@ async function visitor(browser, mutant, opts) {
       if (nameLost) Object.defineProperty(window, 'name', { configurable: true, get() { return ''; }, set() {} });
     }, o.storageThrows === true ? 'get' : (o.storageThrows || ''), !!o.nameLost);
   }
+  // The app's service worker would install from the live site and answer the next /app/ with production's files, not this tree's.
+  await page.setBypassServiceWorker(true);
   await page.setRequestInterception(true);
   page.on('request', async (req) => {
     try {

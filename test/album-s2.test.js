@@ -109,16 +109,16 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   ok('a health photo never appears in the album', all.length > 0 && !all.includes('ph_health'), all);
   ok('2 months reads June, 1 photo', groups[2] && groups[2].sub === 'June · 1 photo', groups[2]);
   const extra = await page.evaluate(() => ({ link: [...document.querySelectorAll('#scroll .al-cardlink')].map((e) => e.innerText.trim()),
-    chips: [...document.querySelectorAll('#scroll .al-chips button')].map((e) => e.innerText.trim()),
+    chips: [...document.querySelectorAll('#scroll .al-chips .chip')].map((e) => e.innerText.trim()),
     old: /Saved keepsakes|Moments from the day/i.test(document.getElementById('scroll').innerText), drop: !!document.querySelector('#scroll .ph-drop') }));
   ok('one link under this month: "Make Bo\'s 7-month card"', extra.link.join() === "Make Bo's 7-month card", extra.link);
   ok('the two old headings and the big drop box are gone', !extra.old && !extra.drop, extra);
   ok('filters offer the kinds there are', extra.chips.join() === 'All,Monthly,Moments,From your logs,Made by you', extra.chips);
-  await clickText('#scroll .al-chips button', /^Monthly/);
+  await clickText('#scroll .al-chips .chip', /^Monthly/);
   await sleep(250);
   const monthly = await page.evaluate(() => [...document.querySelectorAll('#scroll .al-item')].map((i) => i.getAttribute('data-photo')));
   ok('Monthly shows only the monthly photos', monthly.join() === 'ph_s6,ph_s2,ph_s0', monthly);
-  await clickText('#scroll .al-chips button', /^All/);
+  await clickText('#scroll .al-chips .chip', /^All/);
   await sleep(200);
   for (const id of ['ph_studio', 'ph_feed', 'ph_s6', 'ph_sit']) {
     await page.evaluate((i) => { closeSheet(); const el = document.querySelector('#scroll .al-item[data-photo="' + i + '"]'); if (el) el.click(); }, id);
