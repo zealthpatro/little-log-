@@ -363,6 +363,7 @@ const TREE = [
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
+  { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
   { name: 'boot-one-account', cmd: ['node', 'test/boot-one-account.test.js'] }, // a boot answers only the account it started for (red on main 0ad138a3)
