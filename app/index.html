@@ -2056,7 +2056,8 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
   #app{height:calc(100dvh - 56px);border-radius:34px;border:1px solid var(--line);box-shadow:var(--elev-modal);overflow:hidden;}
   .sheet{bottom:28px;border-radius:var(--r-xl);transform:translate(-50%,calc(100% + 28px));}
   /* The toast is anchored to the window but the dock is lifted by the same 28px as the sheet above: 96 + 28. */
-  .toast{bottom:calc(124px + env(safe-area-inset-bottom));}
+  /* ...and no wider than the 480px app frame, less its 16px margins: a long toast ran past the frame (T126). */
+  .toast{bottom:calc(124px + env(safe-area-inset-bottom));max-width:448px;}
   :root:has(.qadd) .toast{bottom:calc(178px + env(safe-area-inset-bottom));}
 }
 
@@ -2933,6 +2934,8 @@ function toast(msg,opts){
     const hold=function(){ if(t._end){ t._left=Math.max(1500,t._end-Date.now()); clearTimeout(t._tm); t._end=0; } };
     const lift=function(){ if(!t._end && t._left && t.classList.contains('show')){ const ms=t._left; t._left=0; t._end=Date.now()+ms; clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove('show'),ms); } };
     a.addEventListener('pointerdown',hold); a.addEventListener('pointerup',lift); a.addEventListener('pointercancel',lift);
+    /* A mouse is not captured by the button: let go elsewhere and only pointerleave tells Undo (T126). */
+    a.addEventListener('pointerleave',lift);
   } else { t.textContent=msg; }
   t.classList.toggle('tappable',!!opts.tapToDismiss);
   t.onclick=opts.tapToDismiss?function(){ clearTimeout(t._tm); t.classList.remove('show'); }:null;

@@ -7,11 +7,13 @@
  *      padding, Undo lines and a toast naming someone with a very long name (spaced, and one unbroken word).
  *   3. An Undo toast stays 8 s; a plain toast still 1.9 s.
  *   4. A finger held on Undo stops its clock: still up 10 s after it appeared, and lifting on Undo undoes.
- *      Pressed on Undo and lifted somewhere else, the clock runs on and nothing is undone.
+ *      Pressed on Undo and lifted somewhere else, the clock runs on and nothing is undone; the same for a
+ *      mouse at 1280, which the button does not capture, and a mouse that comes back to Undo still undoes.
  *   5. The round + stays clear: at 390, 320 and the desktop frame, no Undo line, plain toast or reminder
  *      (its box, or Undo's 44 x 44 area) touches it, and a real tap on + with Undo up opens the add sheet
  *      and undoes nothing.
- *   6. An open sheet: the Undo doors close their sheet before Undo shows, and a plain toast over a sheet
+ *   6. In the desktop frame (1280) a long toast stays inside the 480px app frame.
+ *   7. An open sheet: the Undo doors close their sheet before Undo shows, and a plain toast over a sheet
  *      lets a finger through to the sheet's own buttons.
  * Light and night for 1 and 2. Every touch is page.touchscreen at the element's place.
  *
@@ -41,8 +43,8 @@ const UNDO = ['Nappy logged', 'Moved to recently deleted', 'Hidden from home', '
   p.on('pageerror', (e) => errs.push(e.message));
   const cdp = await p.createCDPSession();
   await cdp.send('Network.setBypassServiceWorker', { bypass: true });
-  const boot = async (w, h, theme) => {
-    await p.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const boot = async (w, h, theme, touch = true) => {
+    await p.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch });
     // the Mac may be in dark mode: light means light, not just a missing night attribute
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme === 'night' ? 'dark' : 'light' }]);
     await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
@@ -113,6 +115,14 @@ const UNDO = ['Nappy logged', 'Moved to recently deleted', 'Hidden from home', '
     ok(tag + ' and undoes nothing', await p.evaluate(() => state.events.some((e) => e.id === 'q1' && !e.deleted)));
     await p.evaluate(() => { closeSheet(); hideToast(); }); await sleep(400);
   }
+
+  console.log('\nthe desktop frame');
+  await boot(1280, 900, 'light', false);
+  await p.evaluate(() => toast('Only Maximiliana-Josephine Featherstonehaugh or an owner can undo this')); await sleep(450);
+  const fr = await p.evaluate(() => { const T = document.getElementById('toast').getBoundingClientRect(), A = document.getElementById('app').getBoundingClientRect();
+    return { toast: [Math.round(T.left), Math.round(T.right)], frame: [Math.round(A.left), Math.round(A.right)] }; });
+  ok('1280 a toast naming a long spaced name stays inside the app frame', fr.toast[0] >= fr.frame[0] && fr.toast[1] <= fr.frame[1], fr);
+  await p.evaluate(() => hideToast()); await sleep(350);
 
   console.log('\nan open sheet');
   /* Every Undo toast is raised after its sheet has closed (saveDiaper and confirmDeleteEvent call
@@ -187,6 +197,33 @@ const UNDO = ['Nappy logged', 'Moved to recently deleted', 'Hidden from home', '
   await sleep(Math.max(0, t0 + 10200 - Date.now()));
   ok('its clock ran on once the finger left: gone by 10.2 s', !(await box()).show);
   ok('and nothing was undone', await p.evaluate(() => state.events.some((e) => e.id === 'u2')));
+
+  /* A finger is captured by the button it pressed, so its lift always reaches Undo. A mouse is not:
+     pressed on Undo and let go elsewhere, Undo hears nothing unless it listens for the pointer leaving. */
+  console.log('\na mouse at 1280');
+  await boot(1280, 900, 'light', false);
+  const raiseU = (id) => p.evaluate((i) => { hideToast(); state.events.push({ id: i, type: 'diaper', kind: 'wet', babyId: 'b1', time: now(), authorId: 'local' }); persist(); render(); loggedToast('Nappy logged', [i], 'nappy'); }, id);
+  await raiseU('m1');
+  const m0 = Date.now();
+  await sleep(400);
+  let m = await placeOf(p, '#toast .toast-act');
+  ok('(Undo is under the mouse)', !!m && m.own, m);
+  await p.mouse.move(m.x, m.y); await p.mouse.down(); await sleep(600);
+  await p.mouse.move(m.x, 120, { steps: 6 }); await sleep(200);
+  await p.mouse.up();
+  await sleep(Math.max(0, m0 + 7500 - Date.now()));
+  ok('mouse: still up at 7.5 s', (await box()).show);
+  await sleep(Math.max(0, m0 + 10200 - Date.now()));
+  ok('a mouse pressed on Undo and let go elsewhere: its clock ran on, gone by 10.2 s', !(await box()).show);
+  ok('and nothing was undone', await p.evaluate(() => state.events.some((e) => e.id === 'm1')));
+  await raiseU('m2');
+  await sleep(400);
+  m = await placeOf(p, '#toast .toast-act');
+  await p.mouse.move(m.x, m.y); await p.mouse.down(); await sleep(400);
+  await p.mouse.move(m.x, 120, { steps: 6 }); await sleep(300);
+  await p.mouse.move(m.x, m.y, { steps: 6 }); await sleep(300);
+  await p.mouse.up(); await sleep(400);
+  ok('a mouse that leaves Undo and comes back while pressed still undoes when let go on Undo', await p.evaluate(() => !state.events.some((e) => e.id === 'm2')));
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3));
   await browser.close();
