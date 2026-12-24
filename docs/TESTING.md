@@ -221,6 +221,12 @@ to a band. The CLI is `test/node_modules/.bin/firebase`, so nothing is fetched a
 emulator suite needs `JAVA_HOME` (or java on PATH) and `test/node_modules`. The tree server takes its
 port from the top of the same band when one is set.
 
+**The Firebase CLI's usage stats are off in every gate.** The runner gives each gate a config folder of its own
+(`XDG_CONFIG_HOME`) that says so, and links the rest of yours through; your own CLI setting is never read or
+written. With them on, a slow answer from Google turned four green emulator suites red (23 Dec 2026). The CLI's
+exit code still counts. `cli-stats` stages it: a stats host that never answers, a suite that fails, an emulator that
+cannot start.
+
 **The tree tier needs no java.** A gate that starts a Firestore emulator belongs in the emulator tier,
 however it starts it. The usage tracker is split that way: `usage-tracker` (tree tier, S0-S19 with S8b,
 and their mutants) needs only Chrome, and `usage-tracker-emu` (`tools/usage_tracker_check.js <url> --emulator
@@ -332,6 +338,9 @@ worktree through the real hook (which runs no gates now) and, through a two-line
      job has no java
    - a gate whose `--self-test` is a mutation pass gets `mut: [what it reads]` (see "Mutation passes";
      `mut-select` names any path its file reads that the list leaves out)
+   - anything that waits for "the server answered", or reads what another page of the app wrote: stage a second
+     tab of the same profile too (`ctx.newPage()` twice in one context), opened after the first has loaded.
+     Two tabs of one browser are a surface of their own (`test/second-tab-emulator.test.js` is the pattern)
 4. Only if it truly cannot run there, add it to `ALLOW` in `tools/test_wiring_check.js` with a reason a
    stranger can check, and `ranBy:` the file that does run it. Today that list is six files: two
    production-only checks, the Android parity check (red by design until Android lands), the real push

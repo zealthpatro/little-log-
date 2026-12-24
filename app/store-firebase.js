@@ -168,7 +168,9 @@
      legacy move's server read has), and that fold is the server's word: nothing this phone held is kept over
      it. Until then nothing of hers can change here: index.html asks LL.matReady and shows her a calm
      "loading" (or "once you're back online") in place of every health input, so nothing is ever held.
-     test/mhealth-read-first-emulator.test.js holds that answer back and checks all of it. */
+     test/mhealth-read-first-emulator.test.js holds that answer back and checks all of it.
+     "From the server" is not only "a snapshot not marked fromCache": a second tab never gets one of those, and
+     asks the server itself (askTheServer; test/second-tab-emulator.test.js). The same for pregAnsweredFor. */
   var matLoaded = false;
   /* WITH NO PREGNANCY ON THIS PHONE, NOTHING CAN START ONE BEFORE THE SERVER HAS SAID WHAT SHE HAS. A family
      keeps nothing of hers on the phone, so a new phone, a reinstall or a slow first read holds no pregnancy
@@ -2502,6 +2504,38 @@
     var into = state.pregnancy || (matBare = matBare || {});
     Object.keys(own).forEach(function (k) { into[k] = own[k]; });
   }
+  /* A SECOND TAB. One tab of a browser listens for all of them (synchronizeTabs), and a tab opened after it only
+     ever hears "from the cache" for what the first already listens to: waiting for a server snapshot there waits
+     until the first tab is closed. So a listener still without one asks the server itself. A transaction's read is
+     the one read that goes straight to the server from any tab (get({ source: 'server' }) is a listen too), and it
+     is thrown away before it commits, so nothing is ever written. `same` compares what came back with what this
+     tab's listener holds NOW: only a tab holding exactly the server's copy is answered, so an older copy never
+     opens. Until then it asks again, further apart each time (30 s at most). The first ask waits a moment: a tab
+     that listens for itself has its answer by then and never asks. */
+  function askTheServer(waiting, refs, same, done) {
+    var wait = 1500;
+    function later() { setTimeout(ask, wait); wait = Math.min(wait * 2, 30000); }
+    function ask() {
+      if (!waiting()) return;
+      if (navigator.onLine === false) { wait = 1500; later(); return; }
+      var snaps = null;
+      db.runTransaction(function (tx) {
+        return Promise.all(refs.map(function (r) { return tx.get(r); })).then(function (got) { snaps = got; throw new Error('read only'); });
+      }).catch(function (e) {
+        if (!waiting()) return;
+        if (snaps && same(snaps)) { done(snaps); return; }
+        if (!snaps) console.warn('asking the server', e && e.code);
+        later();
+      });
+    }
+    later();
+  }
+  // One of her own docs as a string, its server time included: a write still on its way has none, so never matches.
+  function serverCopy(doc) {
+    if (!doc.exists) return undefined;
+    var d = doc.data() || {};
+    return stableStringify([d.data || {}, d.sharedWith || [], (d.updatedAt && d.updatedAt.toMillis) ? d.updatedAt.toMillis() : null]);
+  }
   // Listen to the owner's category docs we're permitted to read (own collection, or specific shared docs).
   function ensureMaternalListeners(uidNow) {
     var p = state.pregnancy;
@@ -2518,20 +2552,42 @@
       /* The owner reads her whole category collection, every snapshot folded whole as it comes (the
          server's word, see matLoaded). Metadata changes are asked for so the moment the server answers is
          seen even when it brings nothing new (a saved copy that was already current). */
-      var ref = hhRef;
+      var ref = hhRef, gen = ensureMaternalListeners._gen = (ensureMaternalListeners._gen || 0) + 1;
+      var healthHeld = null; // what this listener last handed over, by category; null until it has
+      var waiting = function () {
+        return ensureMaternalListeners._gen === gen && !matLoaded && matOwner === uidNow && hhRef === ref && !!auth.currentUser && auth.currentUser.uid === uidNow;
+      };
       matUnsub.push(base.onSnapshot({ includeMetadataChanges: true }, function (snap) {
+        healthHeld = {};
+        snap.forEach(function (doc) { healthHeld[doc.id] = serverCopy(doc); });
         var first = !matLoaded && !(snap.metadata && snap.metadata.fromCache);
         if (!first && !snap.docChanges().length) return; // only metadata changed (a write of ours settling): nothing new to fold
+        var docs = []; snap.forEach(function (doc) { docs.push(doc); });
+        foldHealth(docs, !(snap.metadata && snap.metadata.fromCache), first);
+      }, function (e) {
+        console.warn('mhealth own listen', e && e.code);
+        /* A failed listen never answers, and nothing of hers is written until one does: listen again on a
+           backoff (5 s, doubling, 5 min at most), or one refused listen would hold her health back all session. */
+        if (matOwner !== uidNow || hhRef !== ref) return;
+        matOwner = null;
+        var wait = ensureMaternalListeners._retryMs = Math.min((ensureMaternalListeners._retryMs || 2500) * 2, 300000);
+        setTimeout(function () {
+          if (hhRef === ref && matOwner === null && auth.currentUser && auth.currentUser.uid === uidNow) ensureMaternalListeners(uidNow);
+        }, wait);
+      }));
+      /* One fold for both roads an answer comes by: the listener's, and the server asked directly (a second tab).
+         `docs` are the category docs that exist, `fromServerM` whether this is the server's word. */
+      function foldHealth(docs, fromServerM, first) {
         applyingRemote = true;
         matBare = state.pregnancy ? null : {}; // rebuilt whole from each answer while no pregnancy is here
         /* P1: each category's copy is the base what she owes is judged against; what she owed from a close before
            the server had it is merged item by item (shown from the cache, written at the server's first answer). */
-        var owedAll = (readOwed(uidNow) || {}).mat || {}, owedM = {}, fromServerM = !(snap.metadata && snap.metadata.fromCache), seenCat = {};
+        var owedAll = (readOwed(uidNow) || {}).mat || {}, owedM = {}, seenCat = {};
         var pidNow = state.pregnancy ? pregIdOf(state.pregnancy) : null; // only this pregnancy's health, never an earlier one's
         Object.keys(owedAll).forEach(function (c) { if (pidNow !== null && owedAll[c] && owedAll[c].pid === pidNow) owedM[c] = owedAll[c]; });
         var catOf = function (cat, dd) { var own = {}; var dat = ing().mat ? ing().mat((dd && dd.data) || {}) : ((dd && dd.data) || {}); (MAT_CATS[cat] || []).forEach(function (k) { if (dat[k] !== undefined) own[k] = dat[k]; }); return own; };
         var mergedCats = [];
-        snap.forEach(function (doc) {
+        docs.forEach(function (doc) {
           var dd = doc.data(); seenCat[doc.id] = 1;
           if (!MAT_CATS[doc.id]) return;
           var own = catOf(doc.id, dd), pend = doc.metadata && doc.metadata.hasPendingWrites;
@@ -2556,17 +2612,11 @@
            not written back. Without this it would wait for her next save, and a family keeps none of her
            health in the copy saved on this phone. */
         if (first) syncMaternal(uidNow);
-      }, function (e) {
-        console.warn('mhealth own listen', e && e.code);
-        /* A failed listen never answers, and nothing of hers is written until one does: listen again on a
-           backoff (5 s, doubling, 5 min at most), or one refused listen would hold her health back all session. */
-        if (matOwner !== uidNow || hhRef !== ref) return;
-        matOwner = null;
-        var wait = ensureMaternalListeners._retryMs = Math.min((ensureMaternalListeners._retryMs || 2500) * 2, 300000);
-        setTimeout(function () {
-          if (hhRef === ref && matOwner === null && auth.currentUser && auth.currentUser.uid === uidNow) ensureMaternalListeners(uidNow);
-        }, wait);
-      }));
+      }
+      var cats = Object.keys(MAT_CATS);
+      askTheServer(waiting, cats.map(function (cat) { return base.doc(cat); }), function (snaps) {
+        return !!healthHeld && cats.every(function (cat, i) { return healthHeld[cat] === serverCopy(snaps[i]); });
+      }, function (snaps) { foldHealth(snaps.filter(function (doc) { return doc.exists; }), true, true); });
     } else {
       // A non-owner: try each shareable category; ones not shared with us fail permission and are ignored.
       Object.keys(MAT_CATS).forEach(function (cat) {
@@ -2815,7 +2865,7 @@
       return !was;
     }
     function listenOwn() {
-      var dead = false;
+      var dead = false, journeyHeld = null; // what the journey's own listener last handed over; null until it has
       function refused(e) {
         console.warn('own journey listen', e && e.code);
         if (dead || ensurePregListeners._gen !== gen || hhRef !== ownRef) return;
@@ -2828,22 +2878,25 @@
           if (ensurePregListeners._gen === gen && hhRef === ownRef && auth.currentUser && auth.currentUser.uid === uidNow) listenOwn();
         }, wait);
       }
-      own.push(base.doc(uidNow).onSnapshot({ includeMetadataChanges: true }, function (doc) {
-        /* P1: the server saying it holds no journey of hers. The listener below hears no second snapshot when the
-           server confirms what an empty cache already said, so "none" is taken here. A journey she began that the
-           server has never had is then owed whole (base null), and written. */
-        if (!doc.exists && !(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites)) && !pregNoneSeen) {
-          pregNoneSeen = true;
-          var pj = state.pregnancy;
-          if (pj && pj.ownerUid === uidNow && auth.currentUser && auth.currentUser.uid === uidNow) {
-            writeOwed();
-            if ((readOwed(uidNow) || {}).journey) owedPushSoon();
-          }
+      /* P1: the server saying it holds no journey of hers. The journey's own listener hears no second snapshot when
+         the server confirms what an empty cache already said, so "none" is taken here. A journey she began that the
+         server has never had is then owed whole (base null), and written. */
+      function noneThere() {
+        if (pregNoneSeen) return;
+        pregNoneSeen = true;
+        var pj = state.pregnancy;
+        if (pj && pj.ownerUid === uidNow && auth.currentUser && auth.currentUser.uid === uidNow) {
+          writeOwed();
+          if ((readOwed(uidNow) || {}).journey) owedPushSoon();
         }
+      }
+      own.push(base.doc(uidNow).onSnapshot({ includeMetadataChanges: true }, function (doc) {
+        if (!doc.exists && !(doc.metadata && (doc.metadata.fromCache || doc.metadata.hasPendingWrites))) noneThere();
         if (answered(doc) && booted) rerender();
       }, refused));
       // The owner (or whoever holds her own doc) reads her own journey.
       own.push(base.doc(uidNow).onSnapshot(function (doc) {
+        journeyHeld = serverCopy(doc);
         applyingRemote = true;
         if (doc.exists) {
           if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregBack = true; // the server's copy, not the echo of her own write
@@ -2882,6 +2935,12 @@
         maybeMigratePregPhotoBytes(); // my journey metadata just (re)arrived: relocate any circle-visible bytes
         if (booted) rerender();
       }, refused));
+      askTheServer(function () { return ensurePregListeners._gen === gen && !dead && pregAnsweredFor !== ownRef && hhRef === ownRef && !!auth.currentUser && auth.currentUser.uid === uidNow; },
+        [base.doc(uidNow)], function (snaps) { return journeyHeld === serverCopy(snaps[0]); }, function (snaps) {
+          if (!snaps[0].exists) noneThere();
+          pregAnsweredFor = ownRef; ensurePregListeners._retryMs = 0;
+          if (booted) rerender();
+        });
     }
     listenOwn();
     // A non-owner: try every other member's journey doc. Not shared with us -> permission-denied, ignored.
