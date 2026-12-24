@@ -14,7 +14,7 @@
  *
  *   node test/unshared-section-emulator.test.js [--self-test]    (tools/gates.js: unshared-section-emu, unshared-section-mut)
  *   ONLY=stop,health  HELD=60,200,1000,none  MUT=words of one broken copy  STORE_FROM=/path/to/store-firebase.js
- * --self-test: each broken copy of the store or the page has to turn its own row red.
+ * --self-test: each broken copy of the store or the page has to turn its own row red. --part=1/3: every third of them.
  * The REAL page, store, library and rules, on the Firestore + Auth emulators.
  */
 'use strict';
@@ -430,7 +430,9 @@ const reader = (down) => {
   else {
     const good = store || STORE;
     const PAGE = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
-    for (const [what, cases, want, edits, above, only] of MUTANTS) {
+    const [part, parts] = ((process.argv.find((a) => a.startsWith('--part=')) || '--part=1/1').slice(7)).split('/').map(Number); let ran = 0;
+    for (const [n, [what, cases, want, edits, above, only]] of MUTANTS.entries()) {
+      if (n % parts !== part - 1) continue;
       if (only && !(store || STORE).includes(only)) { console.log('\n== left out, not in this store: ' + what); continue; }
       if (process.env.MUT && !what.includes(process.env.MUT)) continue;
       store = good; html = null;
@@ -440,10 +442,11 @@ const reader = (down) => {
       }
       for (const [a, b] of edits || []) { if (store.split(a).length !== 2) { console.log('  FAIL the edit no longer fits: ' + what); missed++; store = null; break; } store = store.replace(a, () => b); }
       if (!store) continue;
-      red = []; console.log('\n== broken: ' + what); HELD.length = 0; HELD.push('200'); await run(cases);
+      ran++; red = []; console.log('\n== broken: ' + what); HELD.length = 0; HELD.push('200'); await run(cases);
       const hit = red.some((r) => r.includes(want)); if (!hit) missed++;
       console.log((hit ? '  CAUGHT ' : '  NOT CAUGHT ') + what + (hit ? '' : '; red were ' + JSON.stringify(red)));
     }
+    console.log(`\n${ran} broken copies run, part ${part} of ${parts}`); if (!ran) missed++; // a part that runs nothing has shown nothing
   }
   await browser.close(); proxy.close(); serve.kill();
   console.log(SELF_TEST ? `\nUNSHARED SECTION ${version}: ${missed} broken copies not caught` : `\nUNSHARED SECTION ${version}: ${pass} passed, ${fail} failed`);
