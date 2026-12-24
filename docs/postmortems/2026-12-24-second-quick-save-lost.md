@@ -2,8 +2,8 @@
 
 - **Date:** 2026-12-24
 - **Severity:** P1 (a parent's own entry could disappear, with nothing said)
-- **Duration:** present since her health moved to its own documents (72ed5d76, 13 Jun 2026, from the history, not bisected) → open
-- **Status:** OPEN
+- **Duration:** present since her health moved to its own documents (72ed5d76, 13 Jun 2026, from the history, not bisected) → 24 Dec 2026, 14:44 (+0530)
+- **Status:** RESOLVED: live in v516, 24 Dec 2026, 14:44 (+0530)
 - **Author:** CEO session, from a finding by the skeptic who read PR 92
 
 ## What happened
@@ -49,8 +49,8 @@ and leaves the page alone (`matSeen` and `pregSeen` in `app/store-firebase.js`).
 ## Corrective actions
 | # | Action | Type (Fix/Prevent/Process/Doc) | Status |
 |---|--------|--------------------------------|--------|
-| 1 | Leave the page alone when an answer brings nothing new, for health and journey | Fix | IN REVIEW |
-| 2 | `test/quick-saves.test.js`: the real app on the emulator with the server's answers held | Prevent | IN REVIEW |
+| 1 | Leave the page alone when an answer brings nothing new, for health and journey | Fix | DONE (v516) |
+| 2 | `test/quick-saves.test.js`: the real app on the emulator with the server's answers held | Prevent | DONE (v516) |
 | 3 | A real change from another phone that lands on an unsent edit in the same area can still replace it. PR 118 merges these entry by entry | Fix | OPEN |
 
 ## Lessons
