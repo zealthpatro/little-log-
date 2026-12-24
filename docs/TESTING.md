@@ -15,7 +15,9 @@ random, seeded, realistic trouble at the real app.
    │               (unless a commit carries "Test-exempt: <why>")
    ▼
  GitHub Actions on the PR (.github/workflows/gates.yml, seo.yml, teach.yml), the one gating run
-   gates     node tools/gates.js --no-browser --mutants   (Chrome-free tree gates)
+   gates (1/3 .. 3/3)     gates.js --no-browser --shard=i/3 --mutants: the Chrome-free tree gates; the legs
+     │                    are the `gates-part` job
+     └► gates             the same proof for that tier: the REQUIRED `gates` check is this aggregator
    tree (1/8 .. 8/8)      gates.js --shard=i/8 --mutants: the WHOLE tree tier, browser gates included, on Linux
      └► tree-complete     tools/shard.js --complete: every leg passed, every shard's results file is
                           there, and the union is exactly gates.js --list with the same flags (20 gates at least)
@@ -42,7 +44,7 @@ random, seeded, realistic trouble at the real app.
 | `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 6 ways; `emulator` aggregates them) |
 | `node tools/gates.js --live` | also production; a production FAIL fails the run (GATES: FAIL (production only)) |
 | `--only=a,b` | only gates whose name contains `a` or `b`, in BOTH tiers (`--emulator --only=household-guard`) |
-| `--no-browser` | drop the tree gates that need Chrome (CI's `gates` job) |
+| `--no-browser` | drop the tree gates that need Chrome (CI's `gates-part` legs, 3 ways; `gates` aggregates them) |
 | `--browser-only` | only the tree gates that need Chrome (the complement of `--no-browser`; both together exit 2) |
 | `--shard=i/N` | only shard `i` of `N` (1-based) of whatever the other flags chose, split longest first by `tools/gate-times.json` (`tools/shard.js`); a gate with no time counts 60 s. An invalid `i/N` exits 2 and runs nothing |
 | `--list` | print the names the other flags choose (shard and mutation plan applied), one per line, then `# end of list: N gates`, and exit once that one write has left the process: no tree server, no gate. tree-complete (`shard.js --complete`) refuses a list without that last line, or whose N is not the number of names that came ("was cut short", `SHARDS: INCOMPLETE`) |
@@ -75,7 +77,13 @@ the full suite, the train's push ran `--no-browser` again, and the push to `main
   already ran them; protection did not change, because the context name did not. The aggregator's job id is
   the context, so it carries no `name:` (a name reports another context, and protection waits for `emulator`
   forever); `ci-tier` refuses one, refuses the old id, and refuses an `emulator` that runs gates.js itself
-  instead of `shard.js --complete`. `gates` is untouched: it is the Chrome-free tier, not a duplicate.
+  instead of `shard.js --complete`. `gates` is not a duplicate of it: it is the Chrome-free tier.
+- **`gates` is required as its 3 parts** (24 Dec 2026). As one job the Chrome-free tier took 22-36 min while
+  every other leg ended at about 18, so each merge waited on it; about 25 of those minutes were four gates
+  (`admin-access-log`, `admin-screens`, `brand-py`, `usage-erasure-mut`). `gates-part` now runs it in 3 parts
+  (each 6.9-12.5 min on the times of four PR runs that day; 2 parts would have reached 18.3), and `gates`, the
+  required context, is their aggregator, held by `ci-tier` to the same rules as `emulator`. No gate was
+  removed, shortened or given a longer limit. No gate in the tier needs another to have run first.
 - **The browser tier runs on CI, not yet as a required check** (test-speed plan items 4-7, 28 Nov 2026).
   The `tree` matrix runs the whole tree tier in 8 shards on Linux (`CHROME_PATH=/usr/bin/google-chrome`,
   `TZ=Asia/Dubai`, puppeteer-core@25.2.1, a `~/Downloads` so the downloads guard is on), and the emulator
@@ -196,9 +204,8 @@ plans 17.3 min and an emulator shard 14.6 (6 shards since PR #104; 19.8 in 4); o
 60 s of setup, ends the worst job at 33.0 of its 45 minutes (a tree shard; the worst emulator shard 28.7 of its 60,
 `chaos` at the 1200 s cap for its 313 s).
 The longest gates, `next-account-cache-mut` and `usage-tracker-emu`, took 878 s and 750 s on CI (0.73 and 0.63 of the cap;
-`usage-tracker-emu` took 872.8 s on the Mac on 29 Nov). The `gates` job plans 36.4 min (its slowest of the ten
-runs took 34.5) and 52.2 with `brand-py` run out to its limit, so its `timeout-minutes` is 60: one hang fits
-with 7.8 min to spare, and a job stuck outside any gate stops at an hour instead of GitHub's six. Before the
+`usage-tracker-emu` took 872.8 s on the Mac on 29 Nov). A `gates-part` leg plans 14.9 min and, with `brand-py` run out to its limit, ends under 36
+of its 45 minutes. Before the
 refresh, 62 times in the file were more than 1.25x under CI's (`home-same` 206 s for 349), and `ios-signin` and
 `invite-consent` had been 3-4x under until they took CI's times; refresh it from CI's results, never from an old
 Mac run, or limits shrink below what CI needs. A process collected under a gate at its limit is SIGKILLed
