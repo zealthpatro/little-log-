@@ -203,6 +203,9 @@ const TREE = [
   { name: 't88-ios-email-first', cmd: ['node', 'test/t88-ios-homescreen-email-first.test.js', 'url'] },
   { name: 't86-loss-notes', cmd: ['node', 'test/t86-loss-notes.test.js', 'url'] },
   { name: 't87-undo-firstrun-meds', cmd: ['node', 'test/t87-undo-firstrun-meds.test.js', 'url'] },
+  /* T124: Undo and the reminder, tapped with page.touchscreen at their own place, never .click(); the five
+     Undo toasts at 390 and 320, light and night. Red on main: Undo inherited .toast's pointer-events:none. */
+  { name: 'toast-tap', cmd: ['node', 'test/toast-tap.test.js', 'url'] },
   { name: 'contrast',        cmd: ['node', 'tools/contrast_check.js', 'url'] },
   { name: 'motion',          cmd: ['node', 'tools/motion_check.js', 'url'] },
   { name: 'surface-token',   cmd: ['node', 'tools/surface_token_check.js', 'url'] },
