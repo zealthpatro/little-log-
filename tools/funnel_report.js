@@ -148,7 +148,7 @@ function render(rows, stepRows, today) {
   }
   let rows, stepRows;
   try {
-    rows = d1('SELECT day, ok, reason, attempts, body FROM funnel_snapshots ORDER BY day DESC LIMIT ' + Math.max(1, Math.min(90, DAYS)));
+    rows = d1('SELECT day, ok, reason, attempts, reads, body FROM funnel_snapshots ORDER BY day DESC LIMIT ' + Math.max(1, Math.min(90, DAYS)));
     const from = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
     stepRows = d1("SELECT key, SUM(n) AS n FROM funnel_steps WHERE day >= '" + from + "' GROUP BY key");
   } catch (e) {
@@ -160,5 +160,14 @@ function render(rows, stepRows, today) {
     console.error('\nCould not read D1 through wrangler:\n  ' + msg + '\nIs `npx wrangler whoami` logged in to the Cubby account?\n');
     process.exit(1);
   }
-  console.log(render(rows, stepRows, today));
+  const pre = await import('../workers/funnel/prelaunch.mjs');
+  const warnings = pre.health(rows, today);
+  console.log(warnings.length ? 'HOLD | ' + warnings.join(' / ') : 'Snapshot checks passed');
+  if (ARGS.includes('--check') && warnings.length) process.exitCode = 2;
+  const current = rows.find(r => r.day === today && r.ok === 1);
+  if (current && !warnings.length) {
+    const body = typeof current.body === 'string' ? JSON.parse(current.body) : current.body;
+    console.log(pre.lines(body.impact).join('\n'));
+  }
+  if (!ARGS.includes('--check')) console.log(render(rows, stepRows, today));
 })();
