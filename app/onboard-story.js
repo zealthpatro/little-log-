@@ -692,7 +692,7 @@
     + '#obStory .obs-q{all:unset;box-sizing:border-box;display:block;text-align:center;color:var(--ink-soft);font-weight:800;font-size:var(--fs-input);padding:12px;min-height:44px;width:100%;cursor:pointer;flex:none;}'
     + '#obStory .obs-foot{display:flex;justify-content:center;gap:18px;flex:none;}#obStory .obs-foot button{all:unset;cursor:pointer;font-size:var(--fs-base);font-weight:700;color:var(--ink-soft);padding:10px 6px;min-height:24px;}'
     + '#obStory [hidden]{display:none!important;}'
-    + '@media (max-width:360px){#obStory .obs-panel{padding-left:18px;padding-right:18px;}#obStory .obs-scroll{margin:0 -18px;padding:0 18px 8px;}#obStory h1{font-size:var(--fs-stat);margin:12px 0 6px;}#obStory .obs-sub{font-size:var(--fs-lead);}#obStory .obs-pri{padding:15px;font-size:var(--fs-input);}#obStory .obs-choice{padding:13px 15px;}}'
+    + '@media (max-width:360px){#obStory .obs-top{flex-wrap:wrap;row-gap:8px;}#obStory .obs-bar{min-width:calc(100% - 96px);}#obStory .obs-rep{order:9;}#obStory .obs-panel{padding-left:18px;padding-right:18px;}#obStory .obs-scroll{margin:0 -18px;padding:0 18px 8px;}#obStory h1{font-size:var(--fs-stat);margin:12px 0 6px;}#obStory .obs-sub{font-size:var(--fs-lead);}#obStory .obs-pri{padding:15px;font-size:var(--fs-input);}#obStory .obs-choice{padding:13px 15px;}}'
     + '@media (max-height:700px){#obStory .obs-choice{padding:10px 16px;}#obStory .obs-stack{gap:8px;}#obStory h1{margin-top:8px;}#obStory .obs-sub{margin-bottom:12px;}#obStory .obs-foot button{padding:6px;}#obStory .obs-in{padding:13px 14px;margin-bottom:14px;}#obStory .obs-chip.tall{padding:16px 10px;}}';
 
   /* ---------- the shell ---------- */
@@ -923,9 +923,23 @@
     },
     /* Settings > See the welcome again. The same screens, every choice inert, nothing written. */
     replay: function () {
+      if (!api.canReplay()) return false;
+      var LL = window.LL || {};
+      if (LL.role === 'caregiver') {   // a partner saw the two join steps, never the owner's stage picker
+        var mi = LL.memberInfo || {}, mem = LL.members || {}, me = mi[LL.auth && LL.auth.currentUser && LL.auth.currentUser.uid] || {}, inviter = '';
+        Object.keys(mem).forEach(function (u) { if (!inviter && mem[u] === 'owner' && mi[u]) inviter = (mi[u].name ? String(mi[u].name).split(' ')[0] : '') || mi[u].relationship || ''; });
+        ctx = fresh('replay', 'join'); ctx.j = { inviter: inviter, baby: ((state.babies || [])[0] || {}).name || '', me: me.name || '' };
+        mount(); enter(0); return true;
+      }
       var p = state.pregnancy;
       var path = (state.babies || []).length ? 'baby' : (p && !p.bornBabyId ? (p.stage === 'planning' ? 'trying' : 'expecting') : 'baby');
       ctx = fresh('replay', path); mount(); enter(0); return true;
+    },
+    /* No look back for a parent in the quiet state after a loss: every path would show a cub or a pregnancy
+       she has lost. The Settings row is not drawn, and replay() refuses if it is reached another way. */
+    canReplay: function () {
+      try { if (typeof myLossHolding === 'function' && myLossHolding()) return false; } catch (e) { return false; }
+      return api.on();
     },
     /* The reminder primer, before the phone's own permission prompt. onYes asks the phone. */
     /* Another full-shell screen took #app (loss holding, a caregiver waiting): the story must never sit over it,

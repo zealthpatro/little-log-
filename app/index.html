@@ -10079,7 +10079,7 @@ function openSettings(){
     ${(window.CubbyTeachUI&&CubbyTeachUI.settingsRow)?CubbyTeachUI.settingsRow():''}
     ${(window.CubbyGuide&&CubbyGuide.settingsRow)?CubbyGuide.settingsRow():''}
     ${/* Founder, 24 Dec 2026: the welcome can be found again. A look back only: it writes nothing. */''}
-    ${(window.obStory&&obStory.on())?setItem({act:'openWelcomeAgain', tint:'feed', icon:'moon', title:'See the welcome again', sub:'The first screens, just to look. Nothing you chose changes.', chev:true}):''}
+    ${(window.obStory&&obStory.canReplay())?setItem({act:'openWelcomeAgain', tint:'feed', icon:'moon', title:'See the welcome again', sub:'The first screens, just to look. Nothing you chose changes.', chev:true}):''}
     <div class="set-label">Your data &amp; account</div>
     ${setItem({act:'openTrash', tint:'sleep', icon:'trash', title:'Recently deleted', sub:trashCount()?trashCount()+' waiting · kept for 30 days':'Deleted things wait here for 30 days', chev:true})}
     ${setItem({act:'openDataSheet', tint:'note', icon:'note', title:'Data', sub:'Export or delete your data', chev:true})}

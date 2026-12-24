@@ -298,6 +298,58 @@ const DASH = /[\u2013\u2014]/;
     await p.close();
   }
 
+  /* ---------------- G5-G6. whose look back: a partner, and a parent after a loss ---------------- */
+  {
+    // G5 a partner replays the two join steps they saw, with the family's names, and writes nothing
+    const p = await page({ seed: WITH_BO });
+    const before = await p.evaluate(() => ({ s: JSON.stringify(state), ls: localStorage.getItem('little-log-v1') }));
+    await p.evaluate(() => {
+      window.__w = []; const spy = (name, obj) => { const o = obj || window; const real = o[name]; if (typeof real !== 'function') return; o[name] = function () { window.__w.push(name); return real.apply(this, arguments); }; };
+      ['persist', 'addEvent', 'saveBaby', 'makeBabyRecord'].forEach((n) => spy(n)); spy('saveIdentity', window.LL);
+      window.LL.role = 'caregiver'; window.LL.members = { own1: 'owner', local: 'caregiver' };
+      window.LL.memberInfo = { own1: { name: 'Maya Lee', relationship: 'Mum' }, local: { name: 'Sam', relationship: 'Dad' } };
+      openSettings();
+    });
+    await sleep(500);
+    await tap(p, '[data-act="openWelcomeAgain"]'); await sleep(400);
+    const j1 = await at(p);
+    ok('G5 a partner looks back at the join steps, not the stage picker', j1 && j1.step === 'join1', j1);
+    ok('G5 with the family\'s names', j1 && /Maya added you to Bo's Cubby/.test(j1.text), j1 && j1.text);
+    await tap(p, '[data-obs-act="primary"]');
+    const j2 = await at(p);
+    ok('G5 then who they are, filled in, and marked a look back', j2 && j2.step === 'join2' && /A look back, nothing changes/.test(j2.text)
+      && (await p.evaluate(() => { const i = document.querySelector('#obsMe'); const on = document.querySelector('#obStory [data-obs-pick="rel"].on'); return i && i.value === 'Sam' && on && on.getAttribute('data-v') === 'Dad'; })), j2);
+    await tap(p, '[data-obs-act="primary"]');
+    const a5 = await p.evaluate(() => ({ s: JSON.stringify(state), ls: localStorage.getItem('little-log-v1'), w: window.__w, up: !!document.getElementById('obStory') }));
+    ok('G5 it closes and wrote nothing', !a5.up && a5.w.length === 0 && a5.s === before.s && a5.ls === before.ls, a5.w);
+    await p.close();
+  }
+  {
+    // G6 a parent in the quiet state after a loss: no row, and no look back by any door
+    const LOSS = Object.assign({}, EMPTY, { lossHolding: { local: { at: CLOCK - DAY } } });
+    const p = await page({ seed: LOSS });
+    await p.evaluate(() => openSettings()); await sleep(500);
+    const g6 = await p.evaluate(() => ({ quiet: !!myLossHolding(), row: !!document.querySelector('[data-act="openWelcomeAgain"]'),
+      settings: !!document.querySelector('#sheet.show'), r: window.obStory.replay(), up: !!document.getElementById('obStory') }));
+    ok('G6 (the seed really is the quiet state, and Settings opened)', g6.quiet && g6.settings, g6);
+    ok('G6 Settings has no "See the welcome again" after a loss', !g6.row, g6);
+    ok('G6 and replay refuses: no screen with a cub or a pregnancy', g6.r === false && !g6.up, g6);
+    await p.close();
+  }
+
+  {
+    // G7 at 320 the look-back badge never squeezes the progress strip: the strip keeps its width, the badge its words
+    const p = await page({ seed: WITH_BO, w: 320, h: 640 });
+    await p.evaluate(() => window.obStory.replay()); await sleep(500);
+    await tap(p, '[data-obs-act="primary"]');
+    const g7 = await p.evaluate(() => { const q = (s) => document.querySelector('#obStory .obs-panel:not(.gone) ' + s); const bar = q('.obs-bar'), rep = q('.obs-rep');
+      const rb = rep && rep.getBoundingClientRect();
+      return { bar: bar ? Math.round(bar.getBoundingClientRect().width) : 0, rep: rep ? rep.textContent : '', in: !!rb && rb.left >= 0 && rb.right <= 320, h: rep ? rep.scrollWidth <= rep.clientWidth + 1 : false }; });
+    ok('G7 at 320 the progress strip keeps its width beside the look-back badge', g7.bar >= 180, g7);
+    ok('G7 and the badge says all of it, on screen', g7.rep === 'A look back, nothing changes' && g7.in && g7.h, g7);
+    await p.close();
+  }
+
   /* ---------------- H. config/app ---------------- */
   {
     const cfg = { layout: { v: 1, onboarding: {
