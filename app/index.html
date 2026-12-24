@@ -1293,8 +1293,9 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .stagger>*:nth-child(6){animation-delay:.22s;}
 
 /* width:max-content: a fixed pill at left:50% shrink-wraps to half the screen, so every Undo toast broke
-   onto two or three lines. It sizes to its words now and wraps only when they do not fit (T126). */
-.toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
+   onto two or three lines. It sizes to its words now and wraps only when they do not fit;
+   overflow-wrap:anywhere breaks one very long name rather than run it past the pill's edge (T126). */
+.toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;overflow-wrap:anywhere;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 /* A toast is normally click-through so it can never swallow a tap. Two things on it are real, and only
    while it is showing: its one action (Undo), and an alert the app raised on its own, which the parent

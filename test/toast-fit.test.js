@@ -3,7 +3,8 @@
  * Before: a fixed pill at left:50% shrink-wraps to half the screen, so "Moved to recently deleted  Undo"
  * broke onto two lines at 390 and three at 320, and Undo was gone after 5 s, short for one hand.
  *   1. At 390 every Undo toast is one line, as tall as a plain one-line toast.
- *   2. At 320 none is cut: inside the screen with its 16px margins, no word clipped or sticking out.
+ *   2. At 320 none is cut: inside the screen with its 16px margins, and the text itself inside the pill's
+ *      padding, Undo lines and a toast naming someone with a very long name (spaced, and one unbroken word).
  *   3. An Undo toast stays 8 s; a plain toast still 1.9 s.
  *   4. A finger held on Undo stops its clock: still up 10 s after it appeared, and lifting on Undo undoes.
  * Light and night for 1 and 2. Every touch is page.touchscreen at the element's place.
@@ -41,8 +42,12 @@ const UNDO = ['Nappy logged', 'Moved to recently deleted', 'Hidden from home', '
     await p.reload({ waitUntil: 'networkidle2', timeout: 40000 }); await sleep(1000);
     await p.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
   };
+  /* ink: the right edge of the text itself, which must stay inside the pill's padding (a long unbroken
+     word runs past it while scrollWidth still looks fine). */
   const box = () => p.evaluate(() => { const t = document.getElementById('toast'), r = t.getBoundingClientRect();
-    return { l: r.left, r: r.right, h: Math.round(r.height), sw: t.scrollWidth, cw: t.clientWidth, show: t.classList.contains('show') }; });
+    const rg = document.createRange(); rg.selectNodeContents(t); const ink = Math.max(...[...rg.getClientRects()].map((x) => x.right), r.left);
+    const pad = parseFloat(getComputedStyle(t).paddingRight);
+    return { l: r.left, r: r.right, h: Math.round(r.height), sw: t.scrollWidth, cw: t.clientWidth, ink: Math.round(ink), inkMax: Math.round(r.right - pad), show: t.classList.contains('show') }; });
   console.log('\nUndo toasts fit and wait for a finger (' + BASE + ')');
 
   for (const [w, h] of [[390, 844], [320, 640]]) for (const theme of ['light', 'night']) {
@@ -54,7 +59,14 @@ const UNDO = ['Nappy logged', 'Moved to recently deleted', 'Hidden from home', '
       await p.evaluate((m) => toast(m, { action: { label: 'Undo', fn: function () {} } }), msg); await sleep(450);
       const b = await box();
       if (w === 390) ok(w + ' ' + theme + ' "' + msg + '  Undo" is one line', b.h === one, { h: b.h, oneLine: one });
-      else ok(w + ' ' + theme + ' "' + msg + '  Undo" is not cut', b.l >= 15.5 && b.r <= w - 15.5 && b.sw <= b.cw + 1, b);
+      else ok(w + ' ' + theme + ' "' + msg + '  Undo" is not cut', b.l >= 15.5 && b.r <= w - 15.5 && b.sw <= b.cw + 1 && b.ink <= b.inkMax + 1, b);
+      await p.evaluate(() => hideToast()); await sleep(350);
+    }
+    // one very long name, spaced and unbroken, in the toast that names a person
+    for (const who of ['Maximiliana-Josephine Featherstonehaugh', 'Maximilianajosephinefeatherstonehaugh']) {
+      await p.evaluate((n) => toast('Only ' + n + ' or an owner can undo this'), who); await sleep(450);
+      const b = await box();
+      ok(w + ' ' + theme + ' a toast naming "' + who.slice(0, 18) + '..." keeps every letter inside the pill', b.l >= 15.5 && b.r <= w - 15.5 && b.ink <= b.inkMax + 1, b);
       await p.evaluate(() => hideToast()); await sleep(350);
     }
   }
