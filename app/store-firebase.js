@@ -4282,7 +4282,9 @@
        EACH TRY READS HER WHOLE HISTORY (thousands of entries), so tries are few: five on a timer (4 s doubling to
        60 s), none while offline, and after those only when the phone comes back online or Cubby comes back into
        view, five minutes apart at least. One read is out at a time; one with no answer in a minute no longer
-       counts as out. */
+       counts as out. On purpose: a signal inside that minute is dropped, not remembered, and a read that never answers
+       sets no timer, so the next signal after it, or the next open, reads again. Until then every surface says some
+       older entries haven't loaded yet, and none says "never". */
     historyState('loading');
     histTry = 0; histAt = 0; histOut = false;
     function historyAgain(histRef) {

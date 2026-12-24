@@ -270,7 +270,8 @@ const FAULTS = `(() => {
       await sleep(2500);
       incomplete('F (later)', await read(B));
       console.log('\nR  back online: the read is tried again and answers');
-      await B.evaluate(() => { window.__histMode = ''; openFoodPrefs(); window.dispatchEvent(new Event('online')); });
+      /* The app's own retry comes 4 s after the failure, so it may be out already, held like the first: let it go too. */
+      await B.evaluate(() => { window.__histMode = ''; openFoodPrefs(); window.__histRelease('server'); window.dispatchEvent(new Event('online')); });
       ok('R the read was tried again', !!(await until(() => B.evaluate(() => (window.__fullReads || 0) >= 2), 20000)));
       ok('R the food sheet she had open redraws itself with peanut', !!(await until(() => B.evaluate(() => Array.from(document.querySelectorAll('#firstTastes .ft-row')).some((r) => /Peanut/.test(r.textContent) && /First tried/.test(r.textContent))), 20000)));
       const r = await read(B);
