@@ -5221,12 +5221,14 @@ function renderHome(){
   // compact, contextual alerts (only appear when relevant). One slot per widget in the 'alerts'
   // anchor; homeOrder('alerts') puts them back together below.
   const al={dose:'',vaccine:'',illness:'',fever:'',visit:'',month:'',poster:'',child:'','preg-weeks':'',install:''};
+  _medShown='';
   alertMeds().forEach(x=>{
     const m=x.m, due=medNextDue(m);
     // Three honest ways out, in the order a parent actually wants them: give it, give it shortly,
     // or skip this one. Before any of them existed the alternatives were logging a dose you didn't
     // give (falsifying a health record) or deleting the medicine.
     if(due!==null && now()>=due && !medDismissed(m,due) && !medSnoozed(m,due)){
+      if(m.remind) _medShown+=medDueKey(m,due)+' ';
       // Names the child only when it is NOT the one on screen. For a single baby this line is
       // byte-identical to before; for twins it is the difference between a dose and the wrong dose.
       const who = x.other ? (x.baby.name||'')+' · ' : '';
@@ -16528,27 +16530,50 @@ function lastDose(medId){
    It is also the honest scope: "I have been told" and "I waved this off" are facts about a person on
    a phone, not about the household, so the other caregiver still gets their own single nudge. Same
    rule as every other per-person preference — localStorage, keyed by uid. */
-var _medLedger=null,_medLedgerKey='';
+/* Every tab of this browser shares it (T131, 24 Dec 2026). Each tab used to read it once and then trust its own
+   copy, so two open tabs each alerted for one dose, and the last to save wiped a "Not now" pressed in the other.
+   Now storage is looked at before every check and every save, and the two copies are MERGED: every field is a time
+   and only moves forward, so the later one is right whichever tab wrote it. Memory is kept throughout, so storage
+   that cannot be read or written still never means a second alert in the same tab. */
+var _medLedger=null,_medLedgerKey='',_medLedgerRaw=null;
+/* An alert given before the snooze that followed it belongs to the round before: it no longer counts. */
+function medRowMerge(x,y){
+  const f=k=>Math.max(+(x&&x[k])||0,+(y&&y[k])||0), a=f('a'), n=f('n'), s=f('s');
+  return {a:a>=s?a:0,n:n>=s?n:0,d:f('d'),s:s};
+}
 function medLedger(){
   const k='cubby-med-alerts:'+myUid();
-  if(_medLedger&&_medLedgerKey===k) return _medLedger;
-  _medLedgerKey=k; _medLedger={};
-  try{ _medLedger=JSON.parse(localStorage.getItem(k)||'{}')||{}; }catch(e){ _medLedger={}; }
+  if(!_medLedger||_medLedgerKey!==k){ _medLedger={}; _medLedgerKey=k; _medLedgerRaw=null; }
+  let raw=null, got={}, lost=false;
+  try{ raw=localStorage.getItem(k); }catch(e){ return _medLedger; }
+  if(raw===_medLedgerRaw) return _medLedger;
+  _medLedgerRaw=raw;
+  try{ got=JSON.parse(raw||'{}')||{}; }catch(e){}
+  Object.keys(got).forEach(id=>{ _medLedger[id]=medRowMerge(_medLedger[id],got[id]); });
+  // An older version of Cubby in another tab still saves its own copy over this one: put back what it dropped.
+  // Not when the whole entry is gone, because that was cleared on purpose.
+  if(raw!==null) Object.keys(_medLedger).forEach(id=>{ const r=_medLedger[id], g=got[id]||{}; if(r.d>(g.d||0)||r.s>(g.s||0)||r.n>(g.n||0)) lost=true; });
+  if(lost) medLedgerSave();
   return _medLedger;
 }
 function medLedgerSave(){
-  const l=_medLedger||{},cut=now()-7*86400000;
+  const l=medLedger(),cut=now()-7*86400000;
   // A dose is answered within hours, so a week-old entry is dead weight. Keeps this bounded forever.
   // `s` MUST be in this max: a snooze clears `a` and writes a FUTURE timestamp, so scoring the row on
   // a and d alone made every fresh snooze look like a 1970 entry and deleted it on this very save.
   Object.keys(l).forEach(k=>{ const r=l[k]||{}; if(Math.max(r.a||0,r.d||0,r.s||0)<cut) delete l[k]; });
-  try{ localStorage.setItem(_medLedgerKey,JSON.stringify(l)); }catch(e){}
+  try{ const out=JSON.stringify(l); localStorage.setItem(_medLedgerKey,out); _medLedgerRaw=out; }catch(e){}
 }
 function medDueKey(m,due){ return m.id+'@'+due; }
 /* `a` = already said out loud FOR THE CURRENT SNOOZE GENERATION, not "said at some point ever".
    That distinction is the whole mechanism: a snooze clears `a`, which is what earns the one further
    alert when the snooze runs out, and setting `a` again is what stops it at exactly one. */
-function medAlerted(m,due){ const r=medLedger()[medDueKey(m,due)]; return !!(r&&r.a); }
+/* `n` = said by a version that lets the tab in front speak first (see checkMedReminders). An `a` alone came from
+   an older tab, perhaps one nobody was looking at: for a tab in front it counts once that wait is over. */
+function medAlerted(m,due){
+  const r=medLedger()[medDueKey(m,due)];
+  return !!(r&&(r.n||(r.a&&(document.hidden||now()-r.a>MED_HIDDEN_WAIT_MS))));
+}
 function medDismissed(m,due){ const r=medLedger()[medDueKey(m,due)]; return !!(r&&r.d); }
 /* Snoozed = "not now, but come back". `s` is the wall-clock moment the alert may return, so it needs
    no timer of its own (the 1s tick simply stops seeing a reason to stay quiet) and it survives a
@@ -16556,7 +16581,7 @@ function medDismissed(m,due){ const r=medLedger()[medDueKey(m,due)]; return !!(r
 function medSnoozedUntil(m,due){ const r=medLedger()[medDueKey(m,due)]; return (r&&r.s)||0; }
 function medSnoozed(m,due){ return medSnoozedUntil(m,due)>now(); }
 function medLedgerMark(m,due,field){
-  const l=medLedger(),k=medDueKey(m,due); (l[k]||(l[k]={}))[field]=now(); medLedgerSave();
+  const l=medLedger(),k=medDueKey(m,due),r=l[k]||(l[k]={}); r[field]=now(); if(field==='a') r.n=r.a; medLedgerSave();
 }
 /* The global off switch, reachable from Settings -> Reminders. Per device, because that is where
    the alert happens. Turning it off must not need the parent to delete a medicine. */
@@ -16585,7 +16610,7 @@ function dismissMedAlert(id,due){
 function snoozeMedAlert(id,due){
   const m=medById(id); if(!m) return;
   const back=now()+MED_SNOOZE_MS, l=medLedger(), r=(l[medDueKey(m,+due)]||(l[medDueKey(m,+due)]={}));
-  r.s=back; r.a=0;   // clearing `a` is what buys the one further alert when the window runs out
+  r.s=back; r.a=0; r.n=0;   // clearing `a` is what buys the one further alert when the window runs out
   medLedgerSave(); render();
   // Says the time back, so this is never a promise the parent has to take on faith.
   toast('Okay. Back at '+fmtClock(back)+'.');
@@ -16999,20 +17024,36 @@ function medAlertHaptic(){
     return (qs<qe ? (h>=qs&&h<qe) : (h>=qs||h<qe)) ? 'light' : 'medium';
   }catch(e){ return 'medium'; }
 }
-var _medAlertFloorAt=0;
+/* ONE alert per dose for the whole browser means a tab nobody is looking at could use it up, and the parent
+   reading the other tab would be told nothing. So a hidden tab waits this long after the dose is due (longer than
+   the 60 s floor plus one look, so a tab in front always gets there first) and then speaks if nobody has. It is a
+   wait and never a lock: no other tab has to answer for the reminder to come. */
+var MED_HIDDEN_WAIT_MS=70000;
+var _medAlertFloorAt=0,_medWaitT=0;
+var _medShown='';   // the due doses home was last drawn with (renderHome)
 function checkMedReminders(){
   if(medAlertsMuted()) return;
   const ready=[];
+  let wait=false, shown='';
   alertMeds().filter(x=>x.m.remind).forEach(x=>{
     const m=x.m, due=medNextDue(m);
     if(due===null||!(now()>=due)) return;
     if(medDismissed(m,due)) return;
     if(medSnoozed(m,due)) return;   // "In 15 min": held until a stated time, not silenced
+    shown+=medDueKey(m,due)+' ';
     if(medAlerted(m,due)) return;
+    if(document.hidden && now()-Math.max(due,medSnoozedUntil(m,due))<MED_HIDDEN_WAIT_MS){ wait=true; return; }
     ready.push({m:m,due:due,baby:x.baby});
   });
-  if(!ready.length) return;
-  if(now()-_medAlertFloorAt<60000) return;
+  /* Home shows what is due, whichever tab said it or was told "Not now": a snooze that has run out puts the pill
+     back, and the 1s tick never re-renders on its own. Home only, only when the doses changed, and never under an
+     open sheet: rebuilding the view beneath a parent who is mid sheet would be its own small betrayal. Always the
+     last thing done, so a view that fails to draw can never cost her the reminder. And one change is one redraw,
+     whatever is on screen: `view` is 'home' behind the pregnancy and loss screens too, which never reach renderHome. */
+  const redraw=()=>{ const sh=document.getElementById('sheet'); if(view==='home' && shown!==_medShown && !(sh&&sh.classList.contains('show'))) try{ render(); }finally{ _medShown=shown; } };
+  // Its own timer, because a browser slows a hidden tab's 1 s tick to once a minute.
+  if(wait && !_medWaitT) _medWaitT=setTimeout(()=>{ _medWaitT=0; checkMedReminders(); },MED_HIDDEN_WAIT_MS);
+  if(!ready.length || now()-_medAlertFloorAt<60000) return redraw();
   _medAlertFloorAt=now();
   ready.forEach(x=>medLedgerMark(x.m,x.due,'a'));
   const one=ready[0].m, oneBaby=ready[0].baby;
@@ -17034,10 +17075,7 @@ function checkMedReminders(){
   // slower, because a health alert the parent cannot read in 1.9s or clear on purpose is not an
   // alert, it's an interruption.
   toast('⏰ '+msg,{haptic:medAlertHaptic(),tapToDismiss:true,ms:6000});
-  // A snooze that has just run out has to put the pill back, and the 1s tick never re-renders on its
-  // own. Home only, and never under an open sheet: rebuilding the view beneath a parent who is mid
-  // sheet would be its own small betrayal. Reached at most once per due event, same as the buzz.
-  if(view==='home'){ const sh=document.getElementById('sheet'); if(!(sh&&sh.classList.contains('show'))) render(); }
+  redraw();
 }
 
 /* ============================================================

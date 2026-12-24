@@ -186,6 +186,8 @@ const TREE = [
      dose pill, not any pill: the month card sits beside it 89 days a year. It cannot judge a missed
      "set times" slot in the four minutes around midnight, and fails there rather than guess. */
   { name: 'medalarm',       cmd: ['node', 'tools/medalarm_test.js', 'url'] },
+  /* One dose, one alert, however many tabs are open; and a tab nobody is looking at never uses the alert up. */
+  { name: 'medalarm-tabs',  cmd: ['node', 'tools/medalarm_two_tabs_test.js', 'url', '--self-test'], mut: mutOf('tools/medalarm_two_tabs_test.js', MUT_APP, 'tools/gate_downloads.js') },
   { name: 'grid',           cmd: ['node', 'tools/grid_check.js'] },
   { name: 'type-scale',     cmd: ['node', 'tools/type_scale_check.js'] },
   /* design-doc checks design/DESIGN-SYSTEM.md against the code in both directions, which is the
