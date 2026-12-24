@@ -4294,7 +4294,7 @@
       hydrateFullHistory(true);
     }
     function historyIncomplete(histRef) {
-      if (histRef !== eventsRef) return;
+      if (histRef !== eventsRef || window.cubbyHistoryState === 'complete') return; // an older read answering after a later one brought it all
       historyState('partial');
       if (histRetryT || histTry >= 5 || navigator.onLine === false) return;
       histRetryT = setTimeout(function () { histRetryT = null; historyAgain(histRef); }, Math.min(60000, 4000 * Math.pow(2, histTry)));

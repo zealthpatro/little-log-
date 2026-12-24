@@ -52,6 +52,7 @@ function phone(answers, code) {
     get() {
       const a = typeof answers === 'string' ? answers : answers[gets.length] || 'server'; gets.push(clock());
       if (a === 'never') return new Promise(() => {});
+      if (a && a.then) return a;   // an answer this test hands over when it likes
       if (a === 'fail') return Promise.reject(Object.assign(new Error('staged: unavailable'), { code: 'unavailable' }));
       if (a === 'cache') return Promise.resolve({ metadata: { fromCache: true }, forEach(fn) { docs(RECENT).forEach(fn); } });
       return Promise.resolve({ metadata: { fromCache: false }, forEach(fn) { docs(RECENT.concat(OLD)).forEach(fn); } });
@@ -157,6 +158,21 @@ function phone(answers, code) {
     r.P.ctx.navigator.onLine = true; r.P.ctx.retryHistoryNow();
     ok('and back online it reads at once', r.P.gets.length === 2, r.P.gets.length);
   }
+  /* A read that outlived its minute can still answer, after a later one has brought everything. */
+  for (const late of ['cache', 'fail']) {
+    let now = 1e12, give, refuse; clock = () => now;
+    const P = phone([new Promise((res, rej) => { give = res; refuse = rej; }), 'server']);
+    const timers = []; P.ctx.setTimeout = (fn) => timers.push(fn); P.ctx.console = { warn() {} };
+    P.fire(RECENT); await settle();
+    now += 61000; P.ctx.retryHistoryNow(); await settle();
+    ok('(the second read brought everything while the first was still out)', P.gets.length === 2 && P.ctx.window.cubbyHistoryState === 'complete', { gets: P.gets.length, st: P.ctx.window.cubbyHistoryState });
+    if (late === 'cache') give({ metadata: { fromCache: true }, forEach(fn) { docs(RECENT).forEach(fn); } }); else refuse(new Error('staged: unavailable'));
+    await settle();
+    ok('the first then ' + (late === 'cache' ? 'answers from the cache' : 'fails') + ': history stays complete', P.ctx.window.cubbyHistoryState === 'complete' && P.ctx.window.cubbyHistoryPending === false, P.ctx.window.cubbyHistoryState);
+    timers.splice(0).forEach((fn) => fn()); now += 600000; P.ctx.retryHistoryNow(); await settle();
+    ok('and nothing is read again', P.gets.length === 2, P.gets.length);
+  }
+  clock = () => Date.now();
   // The two caps taken out, one at a time: the count above must see each.
   for (const [what, a, b] of [['the timed tries', 'if (histRetryT || histTry >= 5 || navigator', 'if (histRetryT || navigator'], ['the five minutes apart', '      if (histTry >= 5 && Date.now() - histAt < 300000) return;\n', '']]) {
     const bad = CODE.split(a).join(b);
