@@ -34,6 +34,20 @@
    }
   },
   {
+   "name": "The splash face",
+   "provenance": "The master's face, cropped and set on the app's cream by tools/gen_splash.py --web (2026-12-04): the web splash's art, so the native launch screen hands over to it invisibly. Nothing is drawn. Regenerate with that command when the master changes.",
+   "files": {
+    "app/splash-face.webp": "cc33a1de4b390f1cc540196a22d5ccae01a53dd48394d23086824e2c2aa6c2d8"
+   }
+  },
+  {
+   "name": "The widget cub",
+   "provenance": "The master's cub cut from its wash by tools/gen_brand_icons.analyse (the cut every icon and the splash use) and cropped to the face by tools/gen_widget_cub.py (2026-12-13), so the home-screen widget's empty states carry the SAME cub as the app icon. Nothing is drawn. Regenerate with that script when the master changes.",
+   "files": {
+    "native-ios/CubbyWidget/Assets.xcassets/CubbyCub.imageset/cub.png": "06c223e5fdb2b82bf9e6c8b540d15957447a3579877e1f93909512edc2308529"
+   }
+  },
+  {
    "name": "Spot art",
    "provenance": "ChatGPT painted art: gpt-image-2 cubs anchored to the hero (ae620fa9, 2026-08-02; re-baked 5a13dd95 and 61614655), the balloon 21e33bda (gpt-image-2, docs/poster-art-brief.md).",
    "files": {

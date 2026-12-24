@@ -125,7 +125,8 @@
   function lossHeld() { try { return typeof window.myLossHolding === 'function' && !!window.myLossHolding(); } catch (e) { return false; } }
   // Set by store-firebase.js once an account deletion has really started; cleared there if it failed before
   // her usage rows were asked to go, or when she signs out after one that failed later.
-  function deleting() { return !!window.__cubbyDeleting; }
+  // Her deletion in this page, or in another tab of hers (store-firebase LL.deletingNow, T106).
+  function deleting() { return !!window.__cubbyDeleting || !!(window.LL && typeof window.LL.deletingNow === 'function' && window.LL.deletingNow()); }
   // Her family record as the SERVER holds it (PRIV-4). The app paints from this phone's own copy, which can
   // be a day old, and a loss holding set on another phone arrives only with the server's copy. So for a
   // signed-in person nothing leaves until store-firebase.js names her in window.__cubbyHouseholdSeen (or
@@ -286,10 +287,11 @@
   }
 
   /* ---- visits ---- */
-  var NAV_KEYS = ['go', 'join', 'read', 'stage', 'tab'];
+  var NAV_KEYS = ['go', 'join', 'read', 'stage', 'tab', 'from'];
   // How this page was opened. Read from the navigation entry as well as the address bar, because the
   // deep-link stash in index.html tidies ?go= and ?join= away before this file runs, and this file takes
-  // the notification marker away itself.
+  // the notification marker away itself. 'from' is a widget or shortcut link (?from=widget), whose widget
+  // body has no go of its own: a cold tap on it is a link visit, as the same tap on a running app is.
   function openedFrom() {
     try {
       var urls = [location.href];

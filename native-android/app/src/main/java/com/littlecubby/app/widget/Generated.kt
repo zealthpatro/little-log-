@@ -17,6 +17,9 @@ object WCopy {
     val a11yMomentYear1: Int get() = R.string.w_a11y_moment_year1
     val a11yMomentYears: Int get() = R.string.w_a11y_moment_years
     val a11yNappyFor: Int get() = R.string.w_a11y_nappy_for
+    val a11yNoFeed: Int get() = R.string.w_a11y_no_feed
+    val a11yNoNappy: Int get() = R.string.w_a11y_no_nappy
+    val a11yNoSleep: Int get() = R.string.w_a11y_no_sleep
     val a11yPumpFor: Int get() = R.string.w_a11y_pump_for
     val a11ySayItFor: Int get() = R.string.w_a11y_say_it_for
     val a11ySleepFor: Int get() = R.string.w_a11y_sleep_for
@@ -38,7 +41,7 @@ object WCopy {
     val appSettingsGroup: Int get() = R.string.w_app_settings_group
     val appUnwellMarker: Int get() = R.string.w_app_unwell_marker
     val appWhoFor: Int get() = R.string.w_app_who_for
-    val appWhoForWhy: Int get() = R.string.w_app_who_for_why
+    val buttonOpenCubby: Int get() = R.string.w_button_open_cubby
     val buttonStartBoth: Int get() = R.string.w_button_start_both
     val buttonStartSleep: Int get() = R.string.w_button_start_sleep
     val buttonStopBoth: Int get() = R.string.w_button_stop_both
@@ -46,9 +49,11 @@ object WCopy {
     val buttonUndo: Int get() = R.string.w_button_undo
     val configBaby: Int get() = R.string.w_config_baby
     val configBoth: Int get() = R.string.w_config_both
+    val configButton: Int get() = R.string.w_config_button
     val configDescription: Int get() = R.string.w_config_description
     val configFirstButton: Int get() = R.string.w_config_first_button
     val configSecondButton: Int get() = R.string.w_config_second_button
+    val configSmallDescription: Int get() = R.string.w_config_small_description
     val configYourButton: Int get() = R.string.w_config_your_button
     val dateApr: Int get() = R.string.w_date_apr
     val dateAug: Int get() = R.string.w_date_aug
@@ -86,11 +91,16 @@ object WCopy {
     val momentYears: Int get() = R.string.w_moment_years
     val namesAnd: Int get() = R.string.w_names_and
     val sepDot: Int get() = R.string.w_sep_dot
+    val shortcutDiaper: Int get() = R.string.w_shortcut_diaper
+    val shortcutFeed: Int get() = R.string.w_shortcut_feed
+    val shortcutSleep: Int get() = R.string.w_shortcut_sleep
     val smallLastFeed: Int get() = R.string.w_small_last_feed
     val smallMomentMonth1: Int get() = R.string.w_small_moment_month1
     val smallMomentMonths: Int get() = R.string.w_small_moment_months
     val smallMomentYear1: Int get() = R.string.w_small_moment_year1
     val smallMomentYears: Int get() = R.string.w_small_moment_years
+    val smallSampleClock: Int get() = R.string.w_small_sample_clock
+    val smallSampleName: Int get() = R.string.w_small_sample_name
     val smallSleepStart: Int get() = R.string.w_small_sleep_start
     val smallSleepStop: Int get() = R.string.w_small_sleep_stop
     val smallTwinsLabel: Int get() = R.string.w_small_twins_label
@@ -101,6 +111,9 @@ object WCopy {
     val statusLastFeed: Int get() = R.string.w_status_last_feed
     val statusLastNappy: Int get() = R.string.w_status_last_nappy
     val statusLastSleep: Int get() = R.string.w_status_last_sleep
+    val statusNoFeed: Int get() = R.string.w_status_no_feed
+    val statusNoNappy: Int get() = R.string.w_status_no_nappy
+    val statusNoSleep: Int get() = R.string.w_status_no_sleep
     val statusNotYet: Int get() = R.string.w_status_not_yet
     val statusSince: Int get() = R.string.w_status_since
     val statusSleep: Int get() = R.string.w_status_sleep
@@ -132,6 +145,9 @@ object WCopy {
         "a11y.moment.year1" to R.string.w_a11y_moment_year1,
         "a11y.moment.years" to R.string.w_a11y_moment_years,
         "a11y.nappyFor" to R.string.w_a11y_nappy_for,
+        "a11y.noFeed" to R.string.w_a11y_no_feed,
+        "a11y.noNappy" to R.string.w_a11y_no_nappy,
+        "a11y.noSleep" to R.string.w_a11y_no_sleep,
         "a11y.pumpFor" to R.string.w_a11y_pump_for,
         "a11y.sayItFor" to R.string.w_a11y_say_it_for,
         "a11y.sleepFor" to R.string.w_a11y_sleep_for,
@@ -153,7 +169,7 @@ object WCopy {
         "app.settingsGroup" to R.string.w_app_settings_group,
         "app.unwellMarker" to R.string.w_app_unwell_marker,
         "app.whoFor" to R.string.w_app_who_for,
-        "app.whoForWhy" to R.string.w_app_who_for_why,
+        "button.openCubby" to R.string.w_button_open_cubby,
         "button.startBoth" to R.string.w_button_start_both,
         "button.startSleep" to R.string.w_button_start_sleep,
         "button.stopBoth" to R.string.w_button_stop_both,
@@ -161,9 +177,11 @@ object WCopy {
         "button.undo" to R.string.w_button_undo,
         "config.baby" to R.string.w_config_baby,
         "config.both" to R.string.w_config_both,
+        "config.button" to R.string.w_config_button,
         "config.description" to R.string.w_config_description,
         "config.firstButton" to R.string.w_config_first_button,
         "config.secondButton" to R.string.w_config_second_button,
+        "config.smallDescription" to R.string.w_config_small_description,
         "config.yourButton" to R.string.w_config_your_button,
         "date.apr" to R.string.w_date_apr,
         "date.aug" to R.string.w_date_aug,
@@ -201,11 +219,16 @@ object WCopy {
         "moment.years" to R.string.w_moment_years,
         "names.and" to R.string.w_names_and,
         "sep.dot" to R.string.w_sep_dot,
+        "shortcut.diaper" to R.string.w_shortcut_diaper,
+        "shortcut.feed" to R.string.w_shortcut_feed,
+        "shortcut.sleep" to R.string.w_shortcut_sleep,
         "small.lastFeed" to R.string.w_small_last_feed,
         "small.moment.month1" to R.string.w_small_moment_month1,
         "small.moment.months" to R.string.w_small_moment_months,
         "small.moment.year1" to R.string.w_small_moment_year1,
         "small.moment.years" to R.string.w_small_moment_years,
+        "small.sampleClock" to R.string.w_small_sample_clock,
+        "small.sampleName" to R.string.w_small_sample_name,
         "small.sleepStart" to R.string.w_small_sleep_start,
         "small.sleepStop" to R.string.w_small_sleep_stop,
         "small.twinsLabel" to R.string.w_small_twins_label,
@@ -216,6 +239,9 @@ object WCopy {
         "status.lastFeed" to R.string.w_status_last_feed,
         "status.lastNappy" to R.string.w_status_last_nappy,
         "status.lastSleep" to R.string.w_status_last_sleep,
+        "status.noFeed" to R.string.w_status_no_feed,
+        "status.noNappy" to R.string.w_status_no_nappy,
+        "status.noSleep" to R.string.w_status_no_sleep,
         "status.notYet" to R.string.w_status_not_yet,
         "status.since" to R.string.w_status_since,
         "status.sleep" to R.string.w_status_sleep,
@@ -259,6 +285,7 @@ object WRules {
     const val byMax = 12L
     const val dayRuleMs = 72000000L
     const val futureStartMs = 300000L
+    const val glassWaitMs = 3000L
     const val healthReturnMs = 1209600000L
     const val lineMs = 900000L
     const val nameMax = 20L
@@ -268,7 +295,7 @@ object WRules {
     const val pullEveryMs = 3600000L
     const val pullMinMs = 600000L
     const val restampMs = 600000L
-    const val shortcutsMax = 4L
+    const val shortcutsMax = 3L
     const val staleMs = 21600000L
     const val twinsToleranceMs = 86400000L
     const val undoMs = 10000L

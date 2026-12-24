@@ -6,6 +6,8 @@
  *   stampAuthor; signed out an entry carries NO authorId key (never 'local'), routinePayload and importCommit
  *   included; an author an entry already has is kept; a stray 'local' is replaced. The clock is pinned to a
  *   day, an hour and the UTC zone.
+ * Section 3 (browser, plan 1 Task 8): the snapshot's `by` is widgetByLabel's circle label, null for the viewer's own
+ *   entries; lockScreen is exactly { hide }.
  * Section 2 (Node): the sync layer is NOT changed by this task. authorToWrite is lifted from
  *   app/store-firebase.js and TODAY'S rule is pinned, so a later change to it has to flip a row on purpose.
  *
@@ -162,6 +164,29 @@ async function section1() {
       window.LL = { get auth() { throw new Error('x'); } };
       try { const ev = { id: 'y' }; const out = stampAuthor(ev); return out === ev && !('authorId' in ev); } catch (e) { return false; } finally { window.LL = real; }
     }));
+
+    /* Section 3 (plan 1 Task 8): who logged it reaches the snapshot as a circle label, never the viewer's own name. */
+    console.log('\n3. the snapshot names who logged the last entry, never the viewer');
+    const s3 = await page.evaluate(() => {
+      try {
+        const t0 = Date.now();
+        state.babies = [{ id: 'b1', name: 'Robin', birth: t0 - 60 * 86400000, sex: 'F', routines: [], doctors: [], allergies: [] }];
+        state.activeBabyId = 'b1'; state.timers = {}; state.illnesses = []; state.lossHolding = null; state.pregnancy = null;
+        state.events = [
+          { id: 'f1', type: 'feed', method: 'bottle', amount: 90, babyId: 'b1', time: t0 - 3600000, authorId: 'uDad' },
+          { id: 'd1', type: 'diaper', kind: 'wet', babyId: 'b1', time: t0 - 1800000, authorId: 'uMum' },
+        ];
+        window.LL.auth = { currentUser: { uid: 'uMum', getIdToken: () => Promise.resolve('test') } };
+        window.LL.memberInfo = { uMum: { relationship: 'Mum' }, uDad: { relationship: 'Dad' } };
+        window.LL.formerMemberInfo = {};
+        window.LL.hhBooted = 1; window.LL.live = true; window.LL.liveAt = t0;
+        const ctx = Object.assign(widgetSnapshotCtx(), { binary: { snapshot: [1], shortcuts: ['feed', 'sleep', 'diaper'] } });
+        return { snap: window.CubbyWidgetSnapshot.buildWidgetSnapshot(ctx) };
+      } catch (e) { return { err: String(e && e.message) }; }
+    });
+    const by = s3.snap && s3.snap.babies && s3.snap.babies[0] && s3.snap.babies[0].by;
+    ok('3 viewer uMum: last feed by uDad reads Dad; her own nappy and the empty sleep read null', JSON.stringify(by) === JSON.stringify({ feed: 'Dad', sleep: null, nappy: null }), s3.err || by);
+    ok('3 lockScreen is exactly { hide }', !!s3.snap && JSON.stringify(s3.snap.lockScreen) === JSON.stringify({ hide: false }), s3.err || (s3.snap && s3.snap.lockScreen));
     ok('no page errors', errs.length === 0, errs.slice(0, 3));
   } finally { await browser.close(); }
 }

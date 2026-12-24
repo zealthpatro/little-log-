@@ -1,6 +1,6 @@
 /* Cubby service worker.
    Bump CACHE on every deploy so old assets are cleared. */
-const CACHE = 'little-log-v409';
+const CACHE = 'little-log-v529';
 const ASSETS = [
   '/app/',
   '/app/index.html',
@@ -26,6 +26,7 @@ const ASSETS = [
   '/app/reads-data.js',
   '/app/native-bridge.js',
   '/app/since-rules.js',
+  '/app/widget-snapshot.js',
   // Cubby's own usage events: the allowlist (generated from workers/usage/core.mjs) and the tracker.
   '/app/usage-allowlist.js',
   '/app/cubby-track.js',
@@ -42,12 +43,35 @@ const ASSETS = [
      belong to screens a parent reaches with a connection, and 250KB on every offline launch to
      decorate an empty Rituals tab is not a trade worth making. 22KB. */
   '/app/spot-art/offline_balloon.webp',
+  // The splash's face (app/index.html #cubbySplash): the first thing every launch paints, online or not.
+  '/app/splash-face.webp',
   '/icons/icon-192.png?v=09cba32f',
   '/icons/icon-512.png?v=09cba32f',
   '/icons/apple-touch-icon.png?v=09cba32f',
   '/icons/logo-512.png?v=09cba32f',
   '/icons/favicon.png?v=09cba32f'
 ];
+/* The two faces nearly every screen is set in, and the stylesheet that names them. Without these an offline
+   open fell back to system fonts after a first visit and after every release (test/offline-fonts.test.js).
+   NOT in ASSETS: addAll is all or nothing, and one lost font must never stop a new version installing. */
+const FONTS = [
+  '/app/fonts/fonts.css',
+  '/app/fonts/nunitosans-400-latin.woff2',
+  '/app/fonts/fraunces-400-latin.woff2'
+];
+const FONTS_MS = 4000;
+/* Each on its own, a failure ignored, all of them dropped after FONTS_MS: the next online open keeps what is
+   missing, as it always has. fonts.css is rewritten in place by a redesign, so it is checked with the server
+   ('no-cache', like the icons below); the woff2 never change under a name, so the browser's copy will do. */
+function keepFonts() {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), FONTS_MS);
+  return Promise.all(FONTS.map((u) =>
+    fetch(u, { signal: stop.signal, cache: u.endsWith('.css') ? 'no-cache' : 'default' })
+      .then((res) => (res.status === 200 ? caches.open(CACHE).then((c) => c.put(u, res)) : undefined))
+      .catch(() => {})
+  )).then(() => clearTimeout(timer));
+}
 
 self.addEventListener('install', (e) => {
   // /icons/* only: cache:'no-cache' so a new version never re-caches a stale icon out of the HTTP cache.
@@ -57,7 +81,8 @@ self.addEventListener('install', (e) => {
   // never long-cached anyway, and the versioned vendor files are immutable, so forcing them past the
   // HTTP cache re-downloaded ~550KB on every deploy for nothing (brand verifier F3, 2026-11-14).
   const req = (u) => (u.indexOf('/icons/') === 0 ? new Request(u, { cache: 'no-cache' }) : u);
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map(req))).then(() => self.skipWaiting()));
+  // The fonts start once the app itself is safely in, so they never compete with it on a slow connection.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map(req))).then(() => { self.skipWaiting(); return keepFonts(); }));
 });
 
 self.addEventListener('activate', (e) => {
@@ -118,7 +143,8 @@ self.addEventListener('push', (e) => {
 });
 
 /* What a "Log it" tap says back, every word in one place (widgets will generate this block from
-   docs/widgets/widget-copy.json). The lock screen names no medicine and no person (founder decision C6),
+   docs/widgets/widget-copy.json). This reply names no medicine and no person (founder decision C6;
+   the reminder itself may, by the founder's 7 Dec 2026 decision on parent-set medicine reminders),
    and the words claim only what the server said: "Dose logged" when it wrote one, never for an
    `already` or a reply it cannot read. That is the bug this block replaced: any 200 read as a save, so
    from 2026-10-26 every on-schedule tap said "Dose logged" over nothing written
@@ -197,14 +223,21 @@ self.addEventListener('fetch', (e) => {
   // every asset together, and activate claims clients — so a new build lands on the next launch
   // and HTML+JS never drift within a version. (Trade-off: a returning user may see the previous
   // build for one launch after a deploy, then it updates — standard PWA behaviour.)
+  //
+  // An address with a query (a shortcut's ?go=, an invite's ?join=) is not in the cache until this version has
+  // opened it, so with no signal she gets the saved app: '/app/', never '/app/index.html'. Production answers
+  // that one with a 307, and a browser refuses a redirected response for a page open (test/sw-saved-app.test.js).
+  // The same when our server answers a page open with a 5xx, instead of a bare error page. The address is left as it
+  // is, so the app still reads the invite or the sign-in link from it. A 4xx is an answer and stays one.
   e.respondWith(
     caches.match(req).then((cached) => {
       const net = fetch(req).then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy));
         }
+        if (res && res.status >= 500 && req.mode === 'navigate') return caches.match('/app/').then((app) => app || res);
         return res;
-      }).catch(() => cached || (isHTML ? caches.match('/app/index.html') : undefined));
+      }).catch(() => cached || (isHTML ? caches.match('/app/') : undefined));
       return cached || net;
     })
   );

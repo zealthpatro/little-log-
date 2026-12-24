@@ -3,7 +3,7 @@
  * Live funnel on 27 Nov: 17 signed in, 11 added a baby, 7 ever logged; median time to a first log 283 hours.
  * The path was nine screens: a six-field baby sheet (birthday required, no "today"), a "Welcome to Cubby"
  * identity step that said "Last thing", then a nine-choice sheet. Now, after sign-in and the stage:
- * name + "Today" + Continue, "What just happened?", Nappy, Wet. Five taps in the app (seven from the
+ * name + "Today" + Continue, "Bo is all set up" (what just happened?), Nappy, Wet. Five taps in the app (seven from the
  * landing page). Who she is to the baby and the invite come after the first log, and once something is
  * logged the invite leads that sheet.
  *
@@ -91,7 +91,8 @@ const EMPTY = { babies: [], activeBabyId: null, events: [], settings: { unit: 'm
   ok('"Today" sets the birthday to today', bd === today, { bd, today });
   await tap('Continue', '#sheet');
   sh = await sheet();
-  ok('the next screen is "What just happened?"', /What just happened/.test(sh.h2), sh.h2);
+  // Since 2 Dec 2026 the step opens by closing the one before it (TestFlight: "it came out of the blue").
+  ok('the next screen says Bo is all set up, then asks what just happened', sh.h2 === 'Bo is all set up' && /What did Bo do last\?/.test(sh.text), sh.h2);
   await tap('Nappy', '#sheet');
   await tap('Wet', '#sheet');
   const logged = await p.evaluate(() => state.events.filter((e) => e.type === 'diaper').map((e) => ({ kind: e.kind, ago: Date.now() - e.time, baby: e.babyId === state.activeBabyId })));
@@ -109,7 +110,9 @@ const EMPTY = { babies: [], activeBabyId: null, events: [], settings: { unit: 'm
   sh = await sheet();
   ok('the invite sheet is up', /Get home, and the day is already there/.test(sh.h2), sh.h2);
   ok('"Invite someone" is the one primary action', sh.primary === 'Invite someone', sh.primary);
-  ok('then the birth poster (what she gets back), then "Maybe later"', /Invite someone\s*\n\s*.*birth poster\s*\n\s*Maybe later/i.test(sh.text), sh.text.slice(0, 600));
+  /* Since 2 Dec 2026 (onboarding-calm) "Maybe later" sits straight under the one ask and the rows follow it;
+     the birth poster is still the first of them, what she gets back, before anything folded. */
+  ok('then "Maybe later", then the birth poster (what she gets back) as the first row', /Invite someone\s*\n\s*Maybe later\s*\n\s*Bo's birth poster/i.test(sh.text), sh.text.slice(0, 600));
   ok('everything else folds under "More you can set up"', sh.folded.includes('More you can set up') && !/Show me what to log/.test(sh.text.split('More you can set up')[0]), sh.folded);
   ok('invite_offered is counted after the first log', (await p.evaluate(() => window.__steps)).slice(-1)[0] === 'invite_offered');
 

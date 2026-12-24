@@ -70,15 +70,42 @@ carries native changes and keeps the store build fresh.
 
 1. Confirm Thursday's train is live (`node tools/gates.js --live` green, live CACHE matches `main`).
 2. `node tools/asc.js builds`: know the last build number before you make one.
-3. `bash tools/cap_ios_build.sh`. It stamps the CalVer `year.week.release` and runs
+3. **The matching web is live before the build.** A build that needs something new from the web (a field, an owner
+   tag, a route) is uploaded only after that web is deployed. `bash tools/cap_ios_build.sh` enforces it with
+   `tools/ios_live_web_check.sh`: the live files must be `origin/main`, byte for byte, and this checkout's native code
+   must put a signed-in family on the widget with them. Red means no upload. Run it by hand any time. Why: 2026.49.1
+   needed an owner tag that no live page sent for eight days, so every widget and long-press stayed empty.
+4. `bash tools/cap_ios_build.sh`. It stamps the CalVer `year.week.release` and runs
    `tools/ios_launch_smoke.sh` on the NEWEST iOS simulator before it archives, and stops on red.
    TestFlight 2026.46.1 crashed at launch on every iPhone because nothing had opened it on the newest iOS.
-4. After the upload, `bash tools/ios_launch_smoke.sh` against the live site, and open the build from
+5. After the upload, `bash tools/ios_launch_smoke.sh` against the live site, and open the build from
    TestFlight on a real phone if one is at hand.
-5. The Android build, then `node tools/android_parity_check.js`.
-6. One line on `~/cubby-reports/BOARD.md`: version, build number, what it carries.
+6. The Android build, then `node tools/android_parity_check.js`.
+7. One line on `~/cubby-reports/BOARD.md`: version, build number, what it carries.
 
 App Store submission stays the founder's call, every time.
+
+## Parked: reloading an old page from the service worker (14 Dec 2026)
+
+Idea: on `activate`, when the new worker replaces an older one, call `client.navigate()` on the open window, so a
+build shows in the same open instead of the next cold start.
+
+Parked, not shipped. It can throw away what a parent typed in the first seconds, and there is no real guard: the old
+page has no code to say it is busy. The only limit possible from the worker is time (reload only if install took 4 s or
+less). It also does nothing for an app left in memory. The case that hurt (a build that needed web that was not live)
+is closed by the live-web gate above.
+
+Proof, iOS 27 simulator, app's WKWebView, signed out, localhost (code seen on each open):
+
+| run | first open after deploy | next open |
+| --- | --- | --- |
+| no change | old only | new |
+| with the reload | old, then new | new |
+| with the reload, 9 s install | old only | new |
+
+A first ever install did not reload. If this is ever revived: do not await `navigate()` inside `activate`'s
+`waitUntil` (this worker serves that navigation only once activated), and skip pages that already reload themselves
+when idle.
 
 ## Later: take the Mac out of the loop
 

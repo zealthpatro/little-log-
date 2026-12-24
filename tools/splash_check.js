@@ -1,0 +1,382 @@
+/* The one splash, judged frame by frame in a real browser.
+ *
+ * Opening the app is the most exposed moment Cubby has: TestFlight 2026.46.1 crashed at launch on every
+ * iPhone, and the build before this one showed the iOS launch screen for 800 ms, then a blank cream
+ * screen for up to 8 s on a cold start, then a separate loader card, then the first screen. This holds
+ * the replacement to what it promises:
+ *
+ *   1  config: capacitor.config.json keeps the iOS launch screen up (launchAutoHide false) and something
+ *      always takes it down: the splash hides it once its own face is painted, native-bridge.js has
+ *      a safety hide at about 8 s, and because a page that never runs cannot ask, the app itself
+ *      (native-ios/App/CubbyLaunch.swift, wired by tools/cap_ios_configure.rb) hides it at about 8 s and
+ *      gives touches back, whatever the web does.
+ *   2  in a real browser, every animation frame from the first one with a <body>:
+ *        - never a visible loader (the old boot card, its spinner, the generic loader overlay)
+ *        - never more than one splash, and the splash is shown once
+ *        - never a blank frame: the splash or a real screen is always up
+ *        - the splash is gone soon after the first real screen is painted
+ *        - a boot that is over before 1.2 s shows only the art, no line; a slower one shows its lines
+ *          one at a time
+ *        - the name and the tagline are up from the first frame with the splash in it
+ *        - the progress strip comes in with the lines, only ever moves forward, and moves only on a real
+ *          step: it never passes step 1 before the first sign-in answer (window.LL.authNull) has come,
+ *          and on a slow download its first segment fills part-way as the boot's own files arrive
+ *      for a cold signed-out boot on a slow connection, a warm one, and a signed-in boot (?e2e=1).
+ *   3  anything put in front of her before the first screen (the invite question, the invite notes, the
+ *      access-lost note, a store sheet) is what a tap at its button reaches, within 1.5 s: the splash
+ *      never covers it. Seen red on 91eda505: the tap landed on the splash and it never left.
+ *
+ *   node tools/splash_check.js <url> --config   only section 1 (no browser)
+ *   node tools/serve.js & node tools/splash_check.js http://localhost:8080
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const puppeteer = require('puppeteer-core');
+const dl = require('./gate_downloads.js');
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BASE = (process.argv[2] || 'http://localhost:8080').replace(/\/$/, '');
+const ROOT = path.join(__dirname, '..');
+const DAY = 86400000;
+let pass = 0, fail = 0;
+const ok = (c, what, got) => { if (c) { pass++; console.log('  ok   ' + what); } else { fail++; console.log('  FAIL ' + what + (got !== undefined ? '\n         got: ' + JSON.stringify(got) : '')); } };
+
+/* ---- 1. config ---- */
+console.log('1. the launch screen waits for the page, and something always takes it down');
+const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'capacitor.config.json'), 'utf8'));
+const ss = (cfg.plugins || {}).SplashScreen || {};
+ok(ss.launchAutoHide === false, 'capacitor.config.json SplashScreen.launchAutoHide is false', ss.launchAutoHide);
+const bridge = fs.readFileSync(path.join(ROOT, 'app', 'native-bridge.js'), 'utf8');
+const safety = /setTimeout\(function \(\) \{\s*try \{ P\.SplashScreen && P\.SplashScreen\.hide && P\.SplashScreen\.hide\([^)]*\); \} catch \(e\) \{\}\s*\}, Math\.max\(0, (\d+) - /.exec(bridge);
+ok(!!safety && +safety[1] >= 6000 && +safety[1] <= 10000, 'native-bridge.js hides it on a timer of about 8 s', safety && safety[1]);
+ok(!/^\s*try \{ P\.SplashScreen && P\.SplashScreen\.hide && P\.SplashScreen\.hide\(\); \} catch/m.test(bridge), 'and no longer hides it the moment it runs, painted or not');
+const html = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
+const bodyAt = html.indexOf('\n<body>\n') + 1, splashAt = html.indexOf('<div id="cubbySplash"');
+ok(splashAt > bodyAt && splashAt - bodyAt < 40, 'the splash is the first thing in <body>, so it paints from the first bytes', splashAt - bodyAt);
+/* First in <body> is not enough: the parser can pause between <body> and the splash and paint an empty
+   frame (5 in 36 throttled cold boots, and once in CI on 12 Dec 2026). rel=expect holds the first paint
+   until the splash is parsed. It must sit in <head>, before any <style>, to count. */
+const expectAt = html.search(/<link rel="expect" href="#cubbySplash" blocking="render"\s*\/?>/);
+ok(expectAt > 0 && expectAt < html.indexOf('<style') && expectAt < bodyAt, 'no first paint until the splash is parsed (rel=expect, early in <head>)', expectAt);
+/* screenUp() is "#app has an element child and #seo-fallback does not exist yet". While the HTML streams in,
+   any element in #app before #seo-fallback is a window where a half-parsed page reads as a real screen: the
+   splash fades and the page goes blank. The hide rule sat there until 6 Dec 2026, and 6 KB added to <head>
+   (PR #39) moved a parse pause into that gap. So #app's first element must be #seo-fallback itself. */
+const appInner = html.slice(html.indexOf('<div id="app">') + '<div id="app">'.length).replace(/^(\s|<!--[^]*?-->)*/, '');
+ok(/^<main id="seo-fallback"/.test(appInner), '#app\'s first element is #seo-fallback, so a half-streamed page never reads as a screen', appInner.slice(0, 60));
+ok(/P\.hide\(\{fadeOutDuration:200\}\)/.test(html) && /function live\(\)\{[^]*hideNative\(\)/.test(html), 'the splash hides the launch screen once its face is painted');
+// The web face must sit where the native one does, or the hand-over jumps. Both come from these numbers.
+const gen = fs.readFileSync(path.join(ROOT, 'tools', 'gen_splash.py'), 'utf8');
+const FRAC = +(/^FACE_FRAC = ([\d.]+)/m.exec(gen) || [])[1], CY = +(/^CENTRE_Y = ([\d.]+)/m.exec(gen) || [])[1];
+const cssW = +(/#cubbySplash \.sp-face\{[^}]*width:calc\(([\d.]+) \* var\(--sp-s\)\)/.exec(html) || [])[1];
+const cssY = +(/--sp-cy:calc\(50vh - ([\d.]+) \* var\(--sp-s\)\)/.exec(html) || [])[1];
+const jsY = +(/\(h\/2 - ([\d.]+)\*S - top\)/.exec(html) || [])[1];
+ok(FRAC === cssW && Math.abs((0.5 - CY) - cssY) < 1e-9 && cssY === jsY, 'the web face has the native face\'s size and centre (gen_splash.py FACE_FRAC, CENTRE_Y)', { FRAC, CY, cssW, cssY, jsY });
+// A page that never runs JS cannot hide anything: the app hides its own launch screen and gives touches back.
+const swiftPath = path.join(ROOT, 'native-ios', 'App', 'CubbyLaunch.swift');
+// Code only: its comments say what the plugin does wrong, in the plugin's own words.
+const swift = (fs.existsSync(swiftPath) ? fs.readFileSync(swiftPath, 'utf8') : '').replace(/^\s*\/\/.*$/gm, '');
+const wd = +(/static let watchdogSeconds: Double = ([\d.]+)/.exec(swift) || [])[1];
+ok(wd >= 6 && wd <= 10, 'native-ios/App/CubbyLaunch.swift hides the launch screen natively at about 8 s', wd || 'no CubbyLaunch.swift');
+ok(/after\(watchdogSeconds\) \{[^}]*hideLaunchScreen/.test(swift) && /plugin\(withName: "SplashScreen"\)/.test(swift) && /NSSelectorFromString\("hide:"\)/.test(swift),
+  'through the plugin\'s own hide, on a timer armed natively');
+ok(/after\(watchdogSeconds \+ 1\) \{[^}]*giveTouchesBack/.test(swift) && /isUserInteractionEnabled = true/.test(swift) && !/isUserInteractionEnabled = false/.test(swift),
+  'and a second later touches are given back, never taken');
+ok(/window\.__cubbySafeArea=/.test(swift) && /safeAreaInsets/.test(swift) && /cubbyBootSplash\.inset/.test(swift) && /function inset\(g\)/.test(html) && /window\.__cubbySafeArea/.test(html),
+  'the page\'s face is placed from the window\'s real safe areas, handed over by the app');
+const rb = fs.readFileSync(path.join(ROOT, 'tools', 'cap_ios_configure.rb'), 'utf8');
+ok(/LAUNCH_SRC = File\.join\(ROOT, 'native-ios', 'App', 'CubbyLaunch\.swift'\)/.test(rb) && /FileUtils\.cp\(LAUNCH_SRC, LAUNCH_DST\)/.test(rb)
+  && /add_file_reference\(launch_ref\)/.test(rb) && /^\s*CubbyLaunch\.arm\(windowScene\)$/m.test(rb),
+  'tools/cap_ios_configure.rb copies it, compiles it into the App target, and the scene delegate arms it');
+const sw = fs.readFileSync(path.join(ROOT, 'app', 'sw.js'), 'utf8');
+ok(/'\/app\/splash-face\.webp'/.test(sw), 'the face is in the service worker precache, so an offline launch has it');
+
+/* The splash says who it is and that it is working (founder, 7 Dec 2026: "no loading progress or any engaging
+   element"). Its tagline is loss-safe like the lines: no baby, since a parent who is trying, or who has lost a
+   baby, sees it too. No gentle line repeats the tagline's "private" right under it. */
+const TAGLINE = 'The calm, private place for your family.';
+const spMarkup = (/<div id="cubbySplash"[^]*?<\/div><\/div>/.exec(html) || [''])[0];
+ok(/<p class="sp-name"[^>]*>Cubby<\/p>/.test(spMarkup) && spMarkup.includes('<p class="sp-tag">' + TAGLINE + '</p>'), 'the splash carries the name and the tagline in its own markup', spMarkup.slice(0, 400));
+ok(!/baby/i.test(TAGLINE), 'the tagline is loss-safe: no baby in it');
+const linesSrc = (/var LINES=\[([^\]]*)\]/.exec(html) || [])[1] || '';
+ok(!!linesSrc && !/private/i.test(linesSrc), 'no gentle line repeats "private" under the tagline', linesSrc.slice(0, 80));
+ok(/<div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i><\/i><i><\/i><i><\/i><\/div>/.test(spMarkup), 'a three-step progress strip, announced as a progress bar, out of the tree until it shows', spMarkup.slice(0, 600));
+/* The tagline must draw from a font file <head> preloads, or it reflows when a late font arrives on a cold open
+   (review, 13 Dec 2026: its 600 weight was a second, unpreloaded download of the same variable font). */
+{
+  const fam = ((/#cubbySplash \.sp-tag\{[^}]*font:\s*\d+\s+[\d.]+px\/[\d.]+\s+["']([^"']+)["']/.exec(html)) || [])[1];
+  const face = fam && new RegExp("@font-face\\{font-family:'" + fam + "';[^}]*src:url\\(([^)]+)\\)").exec(html);
+  const pre = [...html.matchAll(/<link rel="preload" as="font"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+  ok(!!face && pre.includes(face[1]), 'the tagline\'s font is one <head> already preloads', { fam, src: face && face[1], pre });
+}
+/* The words a screen reader hears per step. Step 2 rarely lasts a frame in a browser run, so its word is held here. */
+ok(/var STEPS=\['Starting','Loading','Almost ready','Ready'\];/.test(html) && /prog\.setAttribute\('aria-valuetext', STEPS\[stepN\]\)/.test(html), 'every step has its words for a screen reader (aria-valuetext)');
+const store = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
+ok(/showStatus\('Loading…'\);[^\n]*\n\s*bootStep\(1\);/.test(store), 'step 1 is the app\'s own code running (store-firebase.js, right after its first showStatus)');
+ok(/window\.LL\.authNull = !user;\s*\n\s*bootStep\(2\);/.test(store) && /showStatus\('Setting things up…'\);\s*\n\s*bootStep\(2\);/.test(store), 'step 2 is the first sign-in answer, signed out or in, and again after the splash comes back for "Setting things up…"');
+// Scoped to done()'s own body (lift(), as test/splash-unit.test.js does it): a lazy match from "function done(){"
+// could run on into later functions and find a step(3) that done() never calls (review, 13 Dec 2026).
+function lift(src, name) {
+  const m = new RegExp('\\n\\s*function ' + name + '\\s*\\(').exec(src);
+  if (!m) return null;
+  let i = src.indexOf('{', m.index), depth = 0;
+  for (let j = i; j < src.length; j++) {
+    if (src[j] === '{') depth++;
+    else if (src[j] === '}' && --depth === 0) return src.slice(m.index, j + 1);
+  }
+  return null;
+}
+const doneBody = lift(html, 'done') || '';
+ok(/\bstep\(3\)/.test(doneBody), 'step 3 is the first real screen, as the splash leaves (done() itself calls step(3))', doneBody.slice(0, 160));
+
+/* A slow download stops the parser anywhere. #app's static markup starts with the seo-fallback's <style> (and its
+   <noscript>), about 1.7 KB before <main id="seo-fallback">, so a page cut between them has #app with a first child
+   and no #seo-fallback yet. painted() must not call that a screen: it once did, the splash left at about 2 s on a
+   slow cold boot, the parent saw a blank page until the real first screen near 9 s, and a show() brought the
+   splash back (CI shard 5 on PR 29, 6 Dec 2026, red at 6e9a962f: shows 2, a blank frame at 1980 ms). Judged on the
+   real painted() lifted from the page, against that half-parsed document and the finished states around it. */
+const paintedSrc = (() => { const i = html.indexOf('function painted(){'); if (i < 0) return null; let d = 0; for (let j = html.indexOf('{', i); j < html.length; j++) { if (html[j] === '{') d++; else if (html[j] === '}' && --d === 0) return html.slice(i, j + 1); } return null; })();
+const fakeDoc = (appFirst, seo) => ({ querySelector: () => null, getElementById: (id) => (id === 'app' ? { firstElementChild: appFirst } : id === 'seo-fallback' ? seo : null) });
+const FRONT_SEL = (/var FRONT='([^']*)'/.exec(html) || [])[1] || '';
+const judgePainted = (src, doc) => { try { return new Function('d', 'FRONT', src + '\nreturn painted();')(doc, FRONT_SEL); } catch (e) { return 'error: ' + e.message; } };
+const halfStates = (src) => [judgePainted(src, fakeDoc({ tagName: 'STYLE' }, null)), judgePainted(src, fakeDoc({ tagName: 'NOSCRIPT' }, null))];
+ok(!!paintedSrc && halfStates(paintedSrc).every((v) => v === false), 'a page cut mid-download (#app holds only the static <style> or <noscript>) is not a screen', paintedSrc ? halfStates(paintedSrc) : 'no painted()');
+ok(!!paintedSrc && judgePainted(paintedSrc, fakeDoc({ tagName: 'STYLE' }, {})) === false && judgePainted(paintedSrc, fakeDoc({ tagName: 'DIV' }, null)) === true,
+  'the whole static page is not a screen, and the app\'s own first render is');
+const oldPainted = paintedSrc && paintedSrc.replace(/var first=app&&app\.firstElementChild;[\s\S]*?return [^;]*;/, "return !!(app && app.firstElementChild && !d.getElementById('seo-fallback'));");
+ok(!!oldPainted && oldPainted !== paintedSrc && halfStates(oldPainted).some((v) => v === true), 'plant caught: the old painted() calls the half-parsed page a screen', oldPainted ? halfStates(oldPainted) : 'no plant');
+
+/* ---- 2. frames ---- */
+// Installed before the page's own scripts. One row per change of what is on screen, with the time.
+const WATCH = () => {
+  const LOADER = '.loader-ov,#loaderOv,.ll-boot,.ll-spin,#llAuthMsg,.loader-spin';
+  const F = window.__F = { rows: [], lines: [], maxSplash: 0, firstBody: null, words: null, steps: [] };
+  const opacity = (el) => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity); return o; };
+  const vis = (el) => {
+    if (!el || !el.isConnected) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || opacity(el) < 0.02) return false;
+    const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+  };
+  const screenUp = () => {
+    const ov = document.getElementById('llAuthOv');
+    if (ov) return !ov.classList.contains('ll-booting') && !!ov.firstElementChild && vis(ov);
+    const app = document.getElementById('app');
+    return !!(app && app.firstElementChild && !document.getElementById('seo-fallback'));
+  };
+  let last = '';
+  const tick = () => {
+    if (document.body) {
+      if (F.firstBody === null) F.firstBody = Math.round(performance.now());
+      const sps = document.querySelectorAll('#cubbySplash');
+      F.maxSplash = Math.max(F.maxSplash, sps.length);
+      const spVis = [...sps].filter(vis).length;
+      const loaders = [...document.querySelectorAll(LOADER)].filter(vis).map((e) => e.id || e.className);
+      const on = [...document.querySelectorAll('#cubbySplash .sp-line.on')].filter(vis);
+      const txt = on.map((e) => e.textContent).join(' | ');
+      if (txt && F.lines[F.lines.length - 1] !== txt) F.lines.push(txt);
+      // The first frame with the splash visible: are the name and the tagline on it?
+      if (F.words === null && spVis) {
+        const nm = document.querySelector('#cubbySplash .sp-name'), tg = document.querySelector('#cubbySplash .sp-tag');
+        F.words = { name: vis(nm) ? nm.textContent : null, tag: vis(tg) ? tg.textContent : null, t: Math.round(performance.now()) };
+        /* SEEN ONCE, NOT EXPLAINED: red in CI on 24 Dec 2026 (#112, Chrome 159), and in none of 149 opens on a Mac
+           (160), slowed or busy. A red now says what was in the splash. If it comes back, read that; do not just rerun. */
+        if (!F.words.name || !F.words.tag) {
+          const sp = document.getElementById('cubbySplash'), css = (e) => { if (!e) return 'not in the page'; const c = getComputedStyle(e), r = e.getBoundingClientRect(); return [c.display, c.visibility, 'opacity ' + opacity(e), Math.round(r.width) + 'x' + Math.round(r.height)].join(' '); };
+          F.words.why = { name: css(nm), tag: css(tg), splash: css(sp), cls: sp.className, inside: sp.querySelectorAll('*').length, whole: !!sp.nextSibling, page: document.readyState, chrome: (/Chrome\/([\d.]+)/.exec(navigator.userAgent) || [])[1] };
+        }
+      }
+      const pg = document.querySelector('#cubbySplash .sp-prog');
+      if (pg && spVis) {
+        const f0 = pg.children[0] ? +(pg.children[0].style.getPropertyValue('--f') || 0) : 0;
+        const st = [+pg.getAttribute('aria-valuenow') || 0, vis(pg) ? 1 : 0, (window.LL && window.LL.authNull !== undefined) ? 1 : 0, pg.querySelectorAll('i.done').length, Math.round(f0 * 100) / 100, (pg.classList.contains('show') ? 1 : 0) === (pg.getAttribute('aria-hidden') === 'true' ? 0 : 1) ? 1 : 0, pg.getAttribute('aria-valuetext') || ''];
+        const p0 = F.steps[F.steps.length - 1];
+        if (!p0 || p0.slice(1).join() !== st.join()) F.steps.push([Math.round(performance.now())].concat(st));
+      }
+      const row = [spVis, loaders.join(','), screenUp() ? 1 : 0, on.length];
+      const sig = JSON.stringify(row);
+      if (sig !== last) { last = sig; F.rows.push([Math.round(performance.now())].concat(row)); }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+};
+
+const SEED = {
+  babies: [{ id: 'b1', name: 'Aria', birth: Date.now() - 40 * DAY, sex: 'F', country: 'uk', routines: [] }],
+  activeBabyId: 'b1', events: [{ id: 'e1', type: 'feed', time: Date.now() - 3600000, babyId: 'b1', side: 'L', dur: 12 }],
+  settings: { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', theme: 'light', seen: { install: 1, home: 1 } },
+  timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, illnesses: [], pregnancy: null, notes: []
+};
+
+function judge(name, F, S, opts) {
+  const rows = F.rows;
+  ok(rows.length > 0 && rows[0][1] === 1, name + ': the first frame with a page in it shows the splash', rows.slice(0, 3));
+  const loaders = rows.filter((r) => r[2]);
+  ok(!loaders.length, name + ': never a visible loader', loaders.slice(0, 3));
+  ok(F.maxSplash <= 1 && S && S.shows === 1, name + ': one splash, shown once', { max: F.maxSplash, shows: S && S.shows });
+  const blank = rows.filter((r) => !r[1] && !r[3]);
+  ok(!blank.length, name + ': never a blank frame (always the splash or a real screen)', blank.slice(0, 3));
+  const up = rows.find((r) => r[3]);
+  ok(!!up, name + ': a real screen came up', rows.slice(-4));
+  const gone = rows.find((r) => up && r[0] >= up[0] && !r[1]);
+  ok(!!gone && S && S.goneAt > 0 && gone[0] - up[0] <= 1500, name + ': the splash is gone within 1.5 s of the first screen', { up: up && up[0], gone: gone && gone[0], S });
+  ok(!rows.some((r) => r[4] > 1), name + ': at most one line at a time');
+  ok(!!F.words && F.words.name === 'Cubby' && F.words.tag === TAGLINE, name + ': the name and the tagline are on the first frame with the splash', F.words);
+  const st = F.steps;
+  ok(st.every((r, i) => !i || r[1] >= st[i - 1][1]), name + ': the strip only ever moves forward', st);
+  ok(st.every((r) => r[4] === r[1]), name + ': its filled segments are its announced step', st);
+  /* A screen reader hears the strip only while it is shown, and hears words, not a bare number (review, 13 Dec 2026). */
+  ok(st.length > 0 && st.every((r) => r[6] === 1), name + ': the strip is in the accessibility tree exactly while it shows', st.filter((r) => r[6] !== 1).slice(0, 3));
+  ok(st.every((r) => r[7] === ['Starting', 'Loading', 'Almost ready', 'Ready'][r[1]]), name + ': each step is announced in words', st.map((r) => r[1] + ':' + r[7]).slice(0, 6));
+  ok(st.every((r, i) => !i || r[1] > 0 || r[5] >= st[i - 1][5]) && st.every((r) => r[5] <= 0.9), name + ': the part-filled first segment only grows, and never looks complete before step 1', st);
+  ok(!st.some((r) => r[1] >= 2 && !r[3]) || opts.noAuth, name + ': it never passes step 1 before the first sign-in answer', st.filter((r) => r[1] >= 2 && !r[3]).slice(0, 3));
+  if (opts.fast) ok(up && up[0] < 1100 ? !st.some((r) => r[2]) : true, name + ': a boot over before 1.2 s shows no strip either', { up: up && up[0], st });
+  if (opts.slow) ok(st.some((r) => r[2]) && st.some((r) => r[1] >= 2 && r[2]), name + ': a slow boot shows the strip, and it moves with the boot', st);
+  if (opts.slow) ok(new Set(st.filter((r) => r[1] === 0 && r[2] && r[5] > 0 && r[5] < 0.9).map((r) => r[5])).size >= 2, name + ': while the app\'s files download, the shown strip fills part-way, in more than one move', st);
+  if (opts.fast) ok(up && up[0] < 1100 ? !F.lines.length : true, name + ': a boot over before 1.2 s shows only the art', { up: up && up[0], lines: F.lines });
+  if (opts.slow) ok(F.lines.length >= 1 && up && up[0] > 1500, name + ': a slow boot shows its gentle lines', { up: up && up[0], lines: F.lines });
+}
+
+/* ---- 3. nothing before the first screen is ever under the splash ---- */
+// Each is put up the way the boot puts it up: boot's cover goes (hideOverlay), and the thing goes in front.
+const FRONTS = [
+  ['the invite question', () => {
+    window.confirmSheet({ title: 'You’ve been invited', lead: 'x', mustAnswer: true, body: 'y', confirmLabel: 'Join the family', cancelLabel: 'Start my own Cubby', onConfirm() {}, onCancel() {} });
+    return [...document.querySelectorAll('#sheet button')].find((b) => /Join the family/.test(b.textContent));
+  }],
+  ['the invite-link note', () => {
+    const o = document.createElement('div'); o.id = 'll-invite-mismatch';
+    o.setAttribute('style', 'position:fixed;inset:0;z-index:3000;background:#F7F2E8;display:flex;align-items:center;justify-content:center');
+    o.innerHTML = '<a href="#" id="ll-im-own" style="display:inline-flex;min-height:44px;padding:0 14px">Start my own Cubby instead</a>';
+    document.body.appendChild(o); return o.querySelector('a');
+  }],
+  ['the access-lost note', () => {
+    const o = document.createElement('div'); o.id = 'll-access-lost';
+    o.setAttribute('style', 'position:fixed;inset:0;z-index:3000;background:#F7F2E8;display:flex;align-items:center;justify-content:center');
+    o.innerHTML = '<button id="ll-al-btn" style="padding:15px 24px">Back to sign in</button>';
+    document.body.appendChild(o); return o.querySelector('button');
+  }],
+  ['a store sheet', () => {
+    const o = document.createElement('div'); o.id = 'llModalOv';
+    o.setAttribute('style', 'position:fixed;inset:0;z-index:99998;background:rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center');
+    o.innerHTML = '<div class="ll-modal"><button id="llModalX" style="padding:12px">×</button></div>';
+    document.body.appendChild(o); return o.querySelector('button');
+  }],
+];
+
+const CONFIG_ONLY = process.argv.includes('--config');
+(async () => {
+  if (CONFIG_ONLY) { console.log('\n' + pass + ' passed, ' + fail + ' failed\nSPLASH (config): ' + (fail ? 'FAIL' : 'PASS')); process.exit(fail ? 1 : 0); }
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'] });
+  const run = async (name, url, o) => {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const page = await ctx.newPage();
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+    // Google's sign-in helper is not part of what is judged here, and the gate must not depend on it.
+    await page.setRequestInterception(true);
+    page.on('request', (r) => { const h = new URL(r.url()).hostname; if (/apis\.google\.com|gstatic|googleapis/.test(h)) r.abort(); else r.continue(); });
+    if (o.seed) await page.evaluateOnNewDocument((s) => { if (!localStorage.getItem('little-log-v1')) { localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local'); } }, o.seed);
+    if (o.warmFirst) { await page.goto(url, { waitUntil: 'load', timeout: 60000 }); await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, { timeout: 30000 }).catch(() => {}); }
+    await page.evaluateOnNewDocument(WATCH);
+    const cdp = await page.createCDPSession();
+    if (o.slow) {
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 400 * 1024, uploadThroughput: 150 * 1024 });
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    }
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    try {
+      await page.waitForFunction(() => window.__cubbySplash && window.__cubbySplash.goneAt > 0, { timeout: 60000 });
+      await new Promise((r) => setTimeout(r, 300));
+    } catch (e) {}
+    const F = await page.evaluate(() => window.__F);
+    const S = await page.evaluate(() => window.__cubbySplash || null);
+    if (process.env.SPLASH_DEBUG) console.log(JSON.stringify({ name, F, S }));
+    judge(name, F, S, o);
+    await ctx.close();
+  };
+  console.log('2. every frame of the boot');
+  try {
+    await run('signed out, cold, slow connection', BASE + '/app/', { slow: true });
+    await run('signed out, warm', BASE + '/app/', { warmFirst: true, fast: true });
+    await run('signed in (?e2e=1)', BASE + '/app/?e2e=1&splashfade=1', { seed: SEED, noAuth: true });
+  } catch (e) { ok(false, 'the browser runs finished', String(e && e.stack || e)); }
+  console.log('3. nothing put in front of her before the first screen is under the splash');
+  for (const [name, put] of FRONTS) {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const page = await ctx.newPage();
+    try {
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await page.setRequestInterception(true);
+      page.on('request', (r) => { const h = new URL(r.url()).hostname; if (/apis\.google\.com|gstatic|googleapis/.test(h)) r.abort(); else r.continue(); });
+      await page.goto(BASE + '/app/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await page.waitForFunction(() => window.cubbyBootSplash && !window.cubbyBootSplash.isUp() && !document.getElementById('cubbySplash') && document.getElementById('llAuthOv'), { timeout: 60000 });
+      // Back to the boot: the cover and the splash up again, as after sign-in ("Setting things up…").
+      await page.evaluate(() => { const ov = document.getElementById('llAuthOv'); ov.classList.add('ll-booting'); ov.innerHTML = ''; window.cubbyBootSplash.show('Setting things up…'); });
+      ok(await page.evaluate(() => window.cubbyBootSplash.isUp() && !!document.getElementById('cubbySplash')), name + ': (staged) the splash is back up over the boot');
+      // The boot's own hand-over: its cover is taken down without help from the page (the old probe), then the thing.
+      await page.evaluate(`(() => { document.getElementById('llAuthOv').remove(); window.__front = (${put.toString()})(); })()`);
+      let hit = null;
+      for (let i = 0; i < 15 && hit !== 'it'; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        hit = await page.evaluate(() => {
+          const b = window.__front; if (!b || !b.isConnected) return 'missing';
+          const q = b.getBoundingClientRect(); const el = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+          return !el ? 'nothing' : (el === b || b.contains(el)) ? 'it' : el.closest('#cubbySplash') ? 'SPLASH' : (el.id || el.tagName);
+        });
+      }
+      ok(hit === 'it', name + ': a tap on its button reaches it within 1.5 s, not the splash', hit);
+      await new Promise((r) => setTimeout(r, 1000));
+      ok(await page.evaluate(() => !window.cubbyBootSplash.isUp() && !document.getElementById('cubbySplash')), name + ': and the splash has left');
+    } catch (e) { ok(false, name + ': the run finished', String(e && e.stack || e)); }
+    await ctx.close();
+  }
+  /* ---- 4. the broken-boot card is always reachable ----
+     "Try again" is the only way out of a boot that broke, and the splash cannot scroll. With the name and the
+     tagline above it, the card once ran off the bottom of a 320x568 phone and a landscape one (review, 7 Dec 2026). */
+  console.log('4. the broken-boot card fits every screen');
+  const failCard = async (page, w, h, mobile) => {
+    await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
+    await page.setRequestInterception(true);
+    page.on('request', (r) => { const hh = new URL(r.url()).hostname; if (/apis\.google\.com|gstatic|googleapis/.test(hh)) r.abort(); else r.continue(); });
+    await page.goto(BASE + '/app/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await page.waitForFunction(() => window.cubbyBootSplash && !window.cubbyBootSplash.isUp() && document.getElementById('llAuthOv'), { timeout: 60000 });
+    await page.evaluate(() => {
+      const ov = document.getElementById('llAuthOv'); ov.classList.add('ll-booting'); ov.innerHTML = '';
+      window.cubbyBootSplash.show('Loading…'); window.cubbyBootSplash.fail();
+    });
+  };
+  const tryAgain = (page) => page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const b = document.querySelector('#cubbySplash .sp-fail button'); if (!b) return res(null);
+    const q = b.getBoundingClientRect(); const el = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+    res({ top: Math.round(q.top), bottom: Math.round(q.bottom), h: innerHeight, hit: !!el && (el === b || b.contains(el)) });
+  }))));
+  const onScreen = (r) => !!r && r.top >= 0 && r.bottom <= r.h && r.hit;
+  for (const [w, h] of [[320, 568], [667, 375], [390, 844], [1280, 600]]) {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const page = await ctx.newPage();
+    try {
+      await failCard(page, w, h, w < 900);
+      const r = await tryAgain(page);
+      ok(onScreen(r), w + 'x' + h + ': "Try again" is wholly on screen and takes the tap', r);
+    } catch (e) { ok(false, w + 'x' + h + ': the run finished', String(e && e.stack || e)); }
+    await ctx.close();
+  }
+  /* The fit used to run once, when the card appeared: a phone turned to landscape after that had the button
+     below the bottom edge (568x320: bottom 352, review 13 Dec 2026). Turn it both ways with the card up. */
+  for (const [w, h] of [[320, 568], [390, 844], [667, 375]]) {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const page = await ctx.newPage();
+    try {
+      await failCard(page, w, h, true);
+      await page.setViewport({ width: h, height: w, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      const r = await tryAgain(page);
+      ok(onScreen(r), w + 'x' + h + ' turned to ' + h + 'x' + w + ' with the card up: "Try again" is still wholly on screen', r);
+    } catch (e) { ok(false, w + 'x' + h + ' turned: the run finished', String(e && e.stack || e)); }
+    await ctx.close();
+  }
+  await browser.close();
+  console.log('\n' + pass + ' passed, ' + fail + ' failed\nSPLASH: ' + (fail ? 'FAIL' : 'PASS'));
+  process.exit(fail ? 1 : 0);
+})();

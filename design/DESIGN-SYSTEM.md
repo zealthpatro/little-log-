@@ -76,12 +76,12 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **286** times and as a literal **0** times. Across the other
-ten, **341** literals survive at **32** distinct values.
+one, `font-size` is written as a token **292** times and as a literal **0** times. Across the other
+ten, **338** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
 |---|---|---|
-| font-size literals outside the main stylesheet | 341 | `tools/type_scale_check.js` |
+| font-size literals outside the main stylesheet | 338 | `tools/type_scale_check.js` |
 | half-pixel literals anywhere | 29 | `tools/type_scale_check.js` |
 | off-scale sizes reachable on the Home screen at rest | 0 | this gate |
 
@@ -95,7 +95,7 @@ input role, and the quick-log sheet uses a 24px title with a 15px subtitle.
 ## 2. Token groups, and which are authoritative
 
 **98** custom properties are declared in `:root`. **54** of them are given a different value under
-`[data-theme="night"]`. **115** distinct properties are referenced with `var()` across the app.
+`[data-theme="night"]`. **120** distinct properties are referenced with `var()` across the app.
 
 ### Authoritative
 
@@ -170,7 +170,7 @@ rungs now, and the colour steps with the height: near the page a shadow takes `-
 | `--elev-over` | 0 12px 30px | lifted clear of it all: the FAB, the timer banner |
 | `--elev-modal` | 0 24px 60px | a card sitting on a full-screen scrim |
 
-The main stylesheet reaches for `var(--elev-*)` **69** times. Against that, hand-typed
+The main stylesheet reaches for `var(--elev-*)` **70** times. Against that, hand-typed
 `box-shadow` triples still left there: **11**, and that one is a ratchet.
 
 ### The motion scale
@@ -323,7 +323,7 @@ The durations themselves are the `--mo-*` scale in §2. These are the floors and
 | A state change you tap | **150ms** | `--mo-quick`, and it is what most of the app already did |
 | A sheet arriving | **350ms** | `--mo-enter`, measured live on `#sheet` |
 | Ceiling on the logging path | **350ms** | nothing a parent taps to record something may take longer than the sheet that carries it |
-| `prefers-reduced-motion` blocks | **12** across the app, **4** in the main stylesheet | WCAG 2.2 SC 2.3.3 |
+| `prefers-reduced-motion` blocks | **15** across the app, **5** in the main stylesheet | WCAG 2.2 SC 2.3.3 |
 
 The ceiling is enforced against the logging path specifically, measured live: `.action` 140ms,
 `.chip` 150ms, `.qadd` 150ms, `.icon-btn` 150ms, `.btn-primary` 150ms, `.nav-btn` 200ms, `#sheet`
@@ -335,8 +335,8 @@ how a stylesheet loses a rule, so it was deliberately left for a pass of its own
 
 | Ratchet | Today | What |
 |---|---|---|
-| `transition` declarations app-wide | 51 | the denominator, and it is a fixed count, not a ratchet |
-| of those, already tokenised onto `--mo-*` | 17 | may rise, and should |
+| `transition` declarations app-wide | 58 | the denominator, and it is a fixed count, not a ratchet |
+| of those, already tokenised onto `--mo-*` | 23 | may rise, and should |
 | of those, still carrying a literal | 33 | may fall and may not rise |
 
 That is **37** literal durations, because a declaration can carry two, and they land at **8**
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**582** distinct class names carry a rule across the eleven stylesheets, **364** of them in the main
+**620** distinct class names carry a rule across the eleven stylesheets, **395** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -384,8 +384,9 @@ Build with the canonical name. If it does not fit, extend it here first.
 | Quick-log tap tile | `.action` | |
 | Round 44px topbar button | `.icon-btn` | |
 | Tab bar item | `.nav-btn` | |
-| Segmented control | `.seg` | `.unit-toggle` |
+| Segmented control | `.seg`, drawn by `segRow` | `.unit-toggle`, `.hm-seg` (the Log tab's Week and Month), `.gx-seg` (the growth chart's Boy and Girl) |
 | Icon, title, subtitle row | `.set-item` | 15 others, listed in the component audit |
+| A card that asks one thing of her | `.coach` | `.vx-setup`, `.home-prompt` |
 | Stat tile | `.stat-tile` in `.stat-tiles`, `.tiles-3` for a three-across row | `.since-card` |
 | Full-screen overlay frame | `.ov-screen` | |
 | Its header bar, and the close disc in it | `.ov-bar`, `.ov-x` | |
@@ -397,7 +398,7 @@ Build with the canonical name. If it does not fit, extend it here first.
 | Toast | `.toast` | |
 
 **Selected is spelled `.sel`.** Fixed. `.sel` carries 12 selector uses in the main stylesheet against
-9 for `.on`, 2 for `.active` and 1 for `.icon-on`.
+10 for `.on`, 2 for `.active` and 1 for `.icon-on`.
 
 **Selection follows the sheet accent.** `.chip.sel` (`app/index.html:1033`) hardcodes
 `var(--feed)`. Open the symptom sheet, which `_sheetAccent` paints `--pump`, and the selected
@@ -409,10 +410,12 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **150**,
-`.chip` **75**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
-2026; the component's own template is one of the 41; one primary is the server card's button, 16 November 2026). The app's most-used button is the one with no visual chrome, and
-it outnumbers the primary 1.27 to 1. That is not automatically wrong, but only 23 of those ghosts are
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **174**, `.btn-primary` **150**,
+`.chip` **66**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
+2026; the component's own template is one of the 41; one primary is the ask card's button, which the server card
+and the install card share since 6 December 2026; `.chip` was 75 until the Health log sheets' rails moved onto
+`chipRow` on 6 December 2026, and this count takes `.chip-row` with it). The app's most-used button is the one with no visual chrome, and
+it outnumbers the primary 1.16 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
 
@@ -442,8 +445,8 @@ moves those selectors to the action name in the same commit, or the gate goes bl
 And a migration that changes nothing a parent sees is recorded in `design/COMPONENT-LOG.md` as shipped
 without a widget stage; anything new a parent would see is rendered and approved first.
 
-**Built so far (27 October 2026): the alert pill and the set-item row.** `alertPill(props)`,
-`setItem(props)` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
+**Built so far (6 December 2026): the alert pill, the set-item row, the ask card, the chip row and the segmented control.** `alertPill(props)`,
+`setItem(props)`, `askCard(props)`, `chipRow(chips, {wrap})`, `segRow(options, {full, cls, id, label})` and `UI_ACTIONS` sit beside `escapeHtml` in `app/index.html`, on four shared parts:
 `uiTxt` (escaping), `uiTok` (colour tokens), `uiAct` (an action and its arguments) and `uiIco` (the icon
 box). Every alert pill is drawn by `alertPill`; every row the Settings and Data sheets write themselves
 by `setItem` (the two rows the teaching and guide modules add to Settings are still theirs). Copy that
@@ -452,6 +455,33 @@ with their arguments as a JSON array in `data-args`. `tools/alert_pill_check.js`
 registry and the dispatcher, and ratchets the hand-written inline handlers in `app/index.html` that
 interpolate a value (onclick, oninput, onchange, onkeydown), so that count can only fall.
 `tools/set_item_check.js` holds the row, and ratchets the hand-written `.set-item` rows the same way.
+`askCard` draws every card in `app/index.html` that asks her one thing: the first-open coach marks, the
+install card and the team's card from config. `tools/ask_card_check.js` holds it, and ratchets the cards the
+teaching and guide modules still write themselves, and the other looks the ask job has (`.vx-setup`,
+`.home-prompt`), so none can grow while the founder decides whether they converge. It runs the real call
+sites too (every coach mark, the install card, the team's card against a config), and `ask-card-taps` taps
+them in a real page. The component gates find calls with `tools/js_scan.js`, which lexes the inline scripts
+the way an engine does: a text-only heuristic once hid 479 lines behind an `accept="image/*"`.
+`chipRow` draws the rails in the four Health log sheets (symptom, doctor type, visit reason and doctor,
+today I noticed); a doctor's id, which any member of the circle writes, now reaches `pickVisitDoctor` as a
+value instead of inside a handler string. `tools/chip_check.js` holds it, and ratchets the hand-written
+`.chip` and `.chip-row` left in `app/index.html` (32 and 26), which move a screen at a time, and requires
+every rail to wrap. `chip-taps` taps them with a finger in the real sheets at 320px, and after every tap
+holds one rule: each rail shows every choice in its list, lights exactly what the draft holds, and fits
+the screen. A doctor id that is not a string or a number never enters the draft.
+`segRow` draws every `.seg` strip in the app: the 17 that were hand-written (Log and Album's tabs, the
+stage sheet, the sex control, the feed reminder's mode, dose alerts, news, Gentle reminders, guardians, the
+guess game and its two reveals, gentle mode's two, conditions, glucose timing and nausea) and `setItem`'s
+own On and Off, 18 call sites. A guardian's uid, which a member of the circle writes, now reaches
+`setGuardian` as a value; the push categories and condition keys, constants in code, moved with it so
+every strip is drawn one way. Three other looks of the job stay as they are: `.unit-toggle`, the Log tab's
+`.hm-seg` and the growth chart's `.gx-seg`. `tools/seg_check.js` holds it, with an exact ratchet at zero
+on hand-written `.seg` and `.seg-full` (however the class is built), and a rule written in the gate that
+every option's label matches the value it sends (On sends true, Boy sends M). `seg-taps` taps every
+button of every strip with a finger at 320px, and after each tap the strip shows its options in order and
+marks exactly what the state says. Gentle reminders' On asks the phone for permission, so that one call is
+recorded rather than made. A form whose strip only sets a field (the sex control, nausea's Yes and No) is
+never redrawn under her, and the sex control refuses a value outside its three.
 
 ---
 
@@ -515,11 +545,11 @@ as evidence of anything.
 | 44 x 44 primary target | Apple HIG | Adopted as the floor for anything on the logging path |
 | 24 x 24 absolute minimum | WCAG 2.2 SC 2.5.8 (AA) | Adopted. Every measured hit area now clears it, and `tools/touch_target_check.js` holds that |
 | 4.5:1 text, 3:1 non-text | WCAG 2.2 SC 1.4.3 and 1.4.11 | Adopted, both themes, no exemptions |
-| Respect `prefers-reduced-motion` | WCAG 2.2 SC 2.3.3 | Adopted, 12 blocks |
+| Respect `prefers-reduced-motion` | WCAG 2.2 SC 2.3.3 | Adopted, 15 blocks |
 | 48dp targets | Material Design | **Rejected.** 48 would push `.icon-btn` and the whole topbar into a redesign for 4px. 44 matches the platform we actually ship on. |
 | "Spend your boldness in one place" | `frontend-design` skill | Adopted. `--fs-burst` at 54px is the whole budget, and it is spent on exactly two moments: the kick count and the welcome burst. |
 | "Take one real aesthetic risk" | `frontend-design` skill | **Diverged.** That advice is written for a portfolio page a person visits once. This is a utility a frightened person opens at 3am on the worst night of her month. Our charter test is whether a screen makes that person feel worse, and a surprise is a way to fail it. Our risk budget goes into the keepsake surfaces, which she chooses to open, and nowhere near the logging path. |
-| Serif display faces read as an AI default | `frontend-design` skill | **Diverged, deliberately.** Fraunces is the keepsake brand serif. It is the face on the birth poster and the memory card, and the app uses it so that the thing she prints and the thing she logs in are recognisably the same product. That is a considered choice with a job attached, not a default reached for. The check is discipline: Fraunces appears at **51** references across the app against **10** for `Caveat` and body-face everything else. If it starts showing up on labels and buttons, it has stopped being a signal. |
+| Serif display faces read as an AI default | `frontend-design` skill | **Diverged, deliberately.** Fraunces is the keepsake brand serif. It is the face on the birth poster and the memory card, and the app uses it so that the thing she prints and the thing she logs in are recognisably the same product. That is a considered choice with a job attached, not a default reached for. The check is discipline: Fraunces appears at **54** references across the app against **10** for `Caveat` and body-face everything else. If it starts showing up on labels and buttons, it has stopped being a signal. |
 | Three faces mean three speakers | ours, from `DESIGN.md` §A3.1 | `Caveat` means a **person** wrote this. Cubby's own words never use it. Enforced by `tools/type_check.js`. |
 | Flat page base under tinted bands | `design/MARKETING-SYSTEM.md` §2 | Site only. The app has no bands. |
 
@@ -576,3 +606,8 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-11-14 | Merged onto the component and security release: 341 literals outside the main sheet (346 there, less the five above), still 33 distinct values. The ratchet row and `tools/type_scale_check.js` both hold the ceiling at 341 now (the row still said 373, the script 346). |
 | 2026-11-27 | UX review build (claude/journey-health): vaccines as visits, the Health hub, the first-run log step, Home prompts and quiet hours add their own components, so class names rose 536 to 569 (318 to 351 in the main sheet) and elevation uses 64 to 68. Font-size token uses rose 269 to 283 and literals stayed at the 341 ceiling (the copied setup-sheet line takes a token). The red Health buttons moved to `.btn-calm`, so references to the undeclared per-accent inks fell 101 to 95. Three new rules that repeated existing bodies were folded into them as extra selectors, and two new Reminders rows use `setItem` (23 to 25 call sites). Class uses: `.btn-ghost` 180 to 190, `.btn-primary` 144 to 149, `.chip` 72 to 73; new tap areas take `var(--tap-min)`, not a 44px literal. |
 | 2026-11-27 | Parent-chosen reminders (claude/parent-reminders): the Reminders sheet's choice list adds the `.rm-*` panel, chips, stepper and set times. Class names rose 569 to 577 (351 to 359 in the main sheet), font-size token uses 283 to 286 with no new literal, elevation uses 68 to 69, `.sel` 11 to 12 (the chosen gap chip), `.chip` 73 to 75 (`.rm-chip`). Its rows go through `setItem` (25 to 27 call sites), and `.rm-chips` joined `.vx-chips` rather than repeat its body. |
+| 2026-11-28 | The week's fruit is painted (app/fruit-art/, PR 18). The 60px emoji block in the size sheet went with the emoji, so 33 to 32 distinct font-size values; five classes for the painting (`.wh-row`, `.wh-fruit`, `.fruit-big`, `.pc-fruit`, `.mc-fruit`), 536 to 541 class names, 318 to 323 in the main sheet. |
+| 2026-11-29 | Week detail (sourced lines in the week sheets): `.pd-list` and `.pd-src`, 541 to 543 class names, 323 to 325 in the main sheet; `.pd-src` sets its size with the `--fs-small` token, 269 to 270 token uses. |
+| 2026-12-05 | Calm first run (claude/onboarding-calm): the last onboarding sheet's seven centred emoji ghost buttons became one primary, "Maybe later" and `setItem` rows, so `.btn-ghost` fell 190 to 172 and the ghost-to-primary ratio 1.28 to 1.15. `.ob-later`, `.ob-rows` and `.priv-note` (the lock line on the baby and feed sheets) add class names 582 to 586 (364 to 368 in the main sheet); the fold's chevron turns on a `--mo-quick` token, so transitions rose 51 to 52, all of it tokenised (17 to 18), literals unchanged at 33. `.set-item .chev` now shares the `.prof-card .chev` rule: setItem had always drawn the chevron span, but nothing sized its svg, so every `chev:true` row rendered it 0px wide. |
+| 2026-12-12 | The splash says who it is (claude/splash-tagline-progress): the name, the tagline and a three-step progress strip under the bear add `.sp-words`, `.sp-name`, `.sp-tag`, `.sp-prog` and its segment states, and the broken-boot fit adds `.sp-failed` and `.sp-tight`. Class names rose 611 to 619 (386 to 394 in the main sheet). Two new transitions, both on `--mo-*` tokens (56 to 58, tokenised 21 to 23, literals unchanged at 33). `--f`, the strip's part-fill, is declared on the segment and set at runtime, so `var()` properties rose 119 to 120. |
+| 2026-12-24 | Undo in a toast takes a real tap (fix/undo-tap, T124): `.toast.show .toast-act` and `.toast.show.tappable` replace `.toast.tappable`, and `.toast-act::after` is a 44 x 44 touch area. No new class, but `.tappable` is counted now (619 to 620, 394 to 395 in the main sheet): in `.toast.tappable{` the counter's match for `.toast.` used up the dot, which `.toast.show.tappable` leaves to it. |

@@ -411,8 +411,10 @@ async function tapText(page, selector, text) {
     // (a) due at 00:00, never given, on a medicine that already existed when the slot passed
     out.missed = medNextDue(mk(['00:00', '23:59'], yesterday, null));
     out.missedText = typeof fmtDue === 'function' ? fmtDue(out.missed - Date.now()) : '(no fmtDue)';
-    // (b) the same medicine once the dose IS logged: it moves on to tonight
-    out.afterDose = medNextDue(mk(['00:00', '23:59'], yesterday, out.slot0 + 300000));
+    // (b) the same medicine once the dose IS logged: it moves on to tonight. The dose is logged at 00:01,
+    // inside the room clockRoom guarantees (now is 00:02 or later). At 00:05 it was still in the future for a
+    // run between 00:02 and 00:05, and CI on Dubai time failed exactly there (13 Dec, 00:04).
+    out.afterDose = medNextDue(mk(['00:00', '23:59'], yesterday, out.slot1));
     // (c) a medicine ADDED after the slot passed must never open on a retro-nag
     out.freshlyAdded = medNextDue(mk(['00:00', '23:59'], Date.now(), null));
     // (d) two passed slots: the newer supersedes the older, so one miss cannot nag all day

@@ -50,6 +50,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { reportCrash } = require('./helpers/crash-report.js');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
@@ -253,9 +254,16 @@ async function until(fn, ms) {
     window.__lateHeld = []; window.__holdCommit = false; window.__holdInviteGet = false;
     const f = window.firebase && window.firebase.firestore;
     if (!f || !f.WriteBatch || !f.DocumentReference) return false;
+    /* Held, never dropped: p is observed at once (outcome), because a refusal that lands while held would
+       otherwise be Chrome's unhandled rejection from this harness, not from the app, and "no page errors"
+       would fail on it. The invite-get is refused at the rules' invites/from get (L114) whenever the SDK
+       sends it after Ann has signed out (it re-asks without her); CI saw exactly that on 4 Dec. The app
+       still gets the refusal on release, and if it leaves it unhandled, the promise returned here rejects
+       unhandled and "no page errors" sees it. */
     const hold = (p, kind) => {
-      const rec = { kind, held: true };
+      const rec = { kind, held: true, outcome: 'pending' };
       window.__lateHeld.push(rec);
+      p.then(() => { rec.outcome = 'answered'; }, (e) => { rec.outcome = 'refused: ' + ((e && e.code) || e); });
       return new Promise((res, rej) => { rec.go = () => { rec.held = false; p.then(res, rej); }; });
     };
     const commit = f.WriteBatch.prototype.commit;
@@ -323,6 +331,7 @@ async function until(fn, ms) {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push(e.message));
+    await reportCrash(page, 'the phone');
     page.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(m.text().slice(0, 300)); });
     page.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -409,6 +418,9 @@ async function until(fn, ms) {
   const beaLink = await P.evaluate(() => window.LL.createInviteLink({ relationship: 'Friend' }).then((r) => (r ? 'made' : null), (e) => 'threw: ' + e.message));
   await sleep(500);
   ok('G3 nothing on the page tried a write naming Ann\'s family since she left (feedback, the link Bea asked for)', (await writesNaming(P, hidA)).length === 0, { beaLink, writes: await writesNaming(P, hidA) });
+  // Before Bea's own first screen, whatever is drawn is swept (app/index.html cubbyEmptyPage). The sheet's words are what
+  // this row reads, so the page is hers a moment early.
+  await P.evaluate(() => window.cubbyPageOpen());
   const gapSheet = await familySheetText(P);
   ok('G4 the family sheet renders in the gap', gapSheet.includes('Family & sharing'), gapSheet.slice(0, 200));
   ok('G4 and shows none of Ann\'s roster, invites or links', namesIn(gapSheet, mk).length === 0, { names: namesIn(gapSheet, mk), text: gapSheet.slice(0, 300) });
@@ -481,6 +493,7 @@ async function until(fn, ms) {
     ok('(the form\'s six-second exit has fired with Bea signed in, before either answer is let through)', (await P.evaluate(() => Date.now() - window.__clickedAt)) > 6500);
     await P.evaluate(() => window.__releaseLate());
     await sleep(2500); // both answers and anything they start have landed
+    console.log('    (how the held answers came back: ' + JSON.stringify(await P.evaluate(() => (window.__lateHeld || []).map((r) => r.kind + '=' + r.outcome))) + ')');
     const beaTokens = await ownerLinkTokens(P);
     ok('L1 Ann\'s late link token does not land in Bea\'s memory', !lateTokens.some((x) => beaTokens.includes(x)), { lateTokens, beaTokens });
     const handed = await P.evaluate(() => window.__lateLink);

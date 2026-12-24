@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.cubby.daily-watch</string>
+  <!-- A TEMPLATE. node tools/daily_watch.js --install replaces __HOME__ and copies the result to
+       ~/Library/LaunchAgents; nothing reads this file in place.
+
+       Daily at 09:30: is the app up on the version main has, does the sign-in canary pass, and are the
+       daily numbers being written. Notifies only when the problems change. Runs from the ops clone, moved
+       to origin/main first. It never pushes, builds or writes to the site. A Mac asleep at 09:30 runs it
+       on waking. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; export PATH; G=/Library/Developer/CommandLineTools/usr/bin/git; [ -x "$G" ] || G=git; cd __HOME__/cubby-ops/little-log-pwa || { /usr/bin/osascript -e 'display notification "Could not open ~/cubby-ops/little-log-pwa. Nothing was checked today." with title "Cubby daily watch did not run"'; exit 1; }; [ -n "$($G status --porcelain --untracked-files=no)" ] || { $G fetch -q origin; $G checkout -q --detach origin/main; }; exec node tools/daily_watch.js</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>9</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/cubby-reports/daily-watch.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/cubby-reports/daily-watch.log</string>
+</dict>
+</plist>

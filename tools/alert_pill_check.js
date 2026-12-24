@@ -17,10 +17,12 @@
  *   - the dispatcher runs own UI_ACTIONS entries only, synchronously, with an array of plain values,
  *     and each entry does exactly what the inline handler it replaced did (written out below, not read
  *     from the code it checks)
- *   - the registry is shared: setItem rows (tools/set_item_check.js holds the row itself) act through the
- *     same UI_ACTIONS, so the registry checks below read every component's calls, not only alertPill's
+ *   - the registry is shared: setItem rows (tools/set_item_check.js), askCard cards (tools/ask_card_check.js),
+ *     chipRow chips (tools/chip_check.js) and segRow strips (tools/seg_check.js) act through the same
+ *     UI_ACTIONS, so the registry checks below read every component's calls, not only alertPill's
  *   - in the whole of app/index.html: no hand-written pill, no act a call names that the registry lacks,
- *     no dead entry, no escapeHtml passed in, no element with both data-act and an inline handler, and
+ *     no dead entry, no escaped text passed in (escapeHtml or its alias esc, hArg, jArg or uiTxt), no
+ *     element with both data-act and an inline handler, and
  *     exactly the thirteen call sites this migration made
  *   - a crafted non-finite due still reaches the medicine ledger under the key the pill was drawn with
  *   - and a ratchet the decision record asked for: hand-written inline handlers (onclick, oninput,
@@ -50,10 +52,13 @@ const EXPECTED_CALLS = 13;
 const DEFAULT_TOKEN = 'line';
 // Hand-written inline handlers in app/index.html (on[a-z]+="...", so onclick, oninput, onchange and
 // onkeydown alike) whose text interpolates a value with ${...}. 284 before the AlertPill migration, 276
-// after it (onclick 276 -> 268; the dose, month and consent buttons carried ids that members write).
+// after it (onclick 276 -> 268; the dose, month and consent buttons carried ids that members write), 275
+// after askCard (the coach mark's Got it carried its tab), 270 after the Health sheets' chips moved onto
+// chipRow (a symptom, a doctor type, a visit reason, a doctor's id and a noticed tag's index), 264 after
+// the segmented controls moved onto segRow (a push category, a guardian's uid and a condition key, twice each).
 // A ratchet, not a target: it may fall and may not rise. Lower it when a migration takes more, never
 // raise it to make a run go green. Counted the same way every time, so it is comparable.
-const HANDLER_CEILING = 276;
+const HANDLER_CEILING = 264;
 // What each old inline handler passed, by position. A pass-through entry must hand on exactly these.
 const PASS_THROUGH = {
   logDose: 1, snoozeMedAlert: 2, dismissMedAlert: 2, openTemp: 0, openFeverSafetyNet: 0, openVisitSummary: 0,
@@ -63,17 +68,29 @@ const PASS_THROUGH = {
   openVisitDone: 1, markVisit: 1, healthRowGo: 1, obLogNappy: 1, pickColor: 1, promptAct: 2,
   setQuietHours: 1, setQuietAllow: 2,
   // 27 Nov 2026 parent-chosen reminders (canvas board 8A): the choice list in the Reminders sheet
-  setRemind: 2, setFeedMode: 1, setRemindGap: 2, openRemindCustom: 1, stepRemindGap: 2, addFeedTime: 0, removeFeedTime: 1,
+  setRemind: 2, setFeedMode: 1, setRemindGap: 2, openRemindCustom: 1, stepRemindGap: 2, addFeedTime: 0, removeFeedTime: 1, medPickHours: 1,
   // setItem rows in the Settings and Data sheets
   openAppearance: 0, addToHomeScreen: 1, openBabySheet: 0, openPregArchive: 0, openBabyProfile: 0, shareCubby: 0,
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
   confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
+  // the ask cards (askCard): the coach mark's Got it and the install card's Not now
+  dismissCoach: 1, dismissTip: 1,
+  // the Health log sheets' chips (chipRow): symptom, doctor type, visit reason and doctor, today I noticed
+  pickSymptom: 1, pickDocRole: 1, pickVisitReason: 1, pickVisitDoctor: 1, toggleVisitNewDoctor: 0, toggleObsChip: 1,
+  // the segmented controls (segRow): Log and Album's tabs, On and Off in settings, one of two or three
+  setLogTab: 1, setAlbumTab: 1, pickSex: 2, setMedAlerts: 1, setPushAllow: 2, enablePush: 0, disablePush: 0,
+  setGuardian: 2, setMyGuess: 1, revealSex: 1, setGentle: 2, setCondition: 2, setGlucoseTiming: 1, setNzFluids: 1,
+  // Watch them grow: new controls, no inline handler before them; each passes nothing on, like the rows above
+  openGrowVideo: 0, shareGrowVideo: 0, saveGrowVideo: 0, retryGrowVideo: 0,
+  // 2 Dec 2026 onboarding-calm: the last onboarding sheet's setItem rows, each the inline handler it replaced
+  openBirthPoster: 0, exportVaccineSchedule: 0, exportAntenatalSchedule: 0,
   // the home server card (layer 2); serverCardGo re-checks its own action and argument
   serverCardGo: 2
 };
 // The entries that did more than one thing inline, or guarded a late-loading global; check 13 spells
 // out each step and its order.
-const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback', 'serverCardDismiss'];
+const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'openProSettings', 'openFeedback',
+  'obInvite', 'obVaccines', 'obPregPlan', 'obAddBaby', 'obGuide', 'serverCardDismiss', 'pickStage'];
 // Every handler a UI_ACTIONS entry may reach. Each is stubbed as a recorder.
 const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render', 'openTemp', 'openFeverSafetyNet',
   'openVisitSummary', 'openMemoryCard', 'dismissTip', 'openPosterOffer', 'dismissPosterOffer', 'ackChild',
@@ -81,11 +98,12 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openAppearance', 'addToHomeScreen', 'closeSheet', 'goDen', 'openBabySheet', 'openPregArchive', 'openBabyProfile',
   'openPro', 'shareCubby', 'openReminders', 'openQuickSettings', 'openMoodNote', 'openLogBP', 'openTrash',
   'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
+  'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo', 'retryGrowVideo',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
-  'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime',
-  'serverCardGo', 'markSeen'];
-// Attached to window by store-firebase.js, which can load after the inline script.
-const WINDOW_HANDLERS = ['openFamily', 'openFeedback'];
+  'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime', 'medPickHours',
+  'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen', 'dismissCoach', 'pickSymptom', 'pickDocRole', 'pickVisitReason', 'pickVisitDoctor', 'toggleVisitNewDoctor', 'toggleObsChip', 'setLogTab', 'setAlbumTab', 'pickSex', 'setMedAlerts', 'setPushAllow', 'enablePush', 'disablePush', 'setGuardian', 'setMyGuess', 'revealSex', 'setGentle', 'setCondition', 'setGlucoseTiming', 'setNzFluids', 'setStageOverride', 'openStageSheet'];
+// Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.
+const WINDOW_HANDLERS = ['openFamily', 'openFeedback', 'cubbyOpenGuide'];
 const NOW = 1800000000000;   // pinned; fmtDue and now are stubs, so no check reads the real clock
 const ICONS = { pill: '<svg data-i="pill"></svg>', syringe: '<svg data-i="syringe"></svg>',
   stetho: '<svg data-i="stetho"></svg>', snow: '<svg data-i="snow"></svg>' };
@@ -118,6 +136,7 @@ function load(src) {
   const ctx = {
     I: Object.assign({}, ICONS),
     healthTab: 'overview',
+    lastBabyBirth: '2026-12-01',
     now: () => NOW,
     fmtDue: (ms) => (ms <= 0 ? 'due now' : 'in ' + Math.round(ms / 60000) + ' min'),
     document: { addEventListener: (type, fn) => (type === 'click' ? clicks : other).push(fn) },
@@ -227,9 +246,9 @@ function callArgs(s, start) {
   }
   throw new Error('unterminated alertPill( call at line ' + lineOf(s, start));
 }
-// Every component call (alertPill or setItem), or one component's. localStorage.setItem( is not one.
+// Every component call (alertPill, setItem, askCard, chipRow or segRow), or one component's. localStorage.setItem( is not one.
 function calls(src, only) {
-  const out = []; const re = /(?<![\w$.])(alertPill|setItem)\(/g; let m;
+  const out = []; const re = /(?<![\w$.])(alertPill|setItem|askCard|chipRow|segRow)\(/g; let m;
   while ((m = re.exec(src))) {
     if (src.slice(Math.max(0, m.index - 9), m.index) === 'function ') continue;
     if (only && m[1] !== only) continue;
@@ -554,10 +573,38 @@ const CHECKS = [
       if (exact(got) !== exact(want)) wrong.push(`${name}() made ${exact(got)}, want ${exact(want)}`);
     };
     steps('openDen', [['closeSheet', []], ['goDen', []]]);
+    // The stage sheet's buttons set the stage, then redraw the sheet, in that order, with the stage she tapped.
+    // The probe is a value no stage constant could match, so an entry that ignores its argument and sets
+    // 'child' (or any one stage) every time comes out red here, as a pass-through would.
+    if (own(L.api.UI_ACTIONS, 'pickStage')) {
+      const v = 'id"pickStage';
+      L.calls.length = 0; L.api.UI_ACTIONS.pickStage(v);
+      const got = L.calls.map((c) => [c[0], c[1]]);
+      if (!same(got, [['setStageOverride', [v]], ['openStageSheet', []]])) wrong.push(`pickStage(${JSON.stringify(v)}) made ${JSON.stringify(got)}, want setStageOverride(${JSON.stringify(v)}) then openStageSheet()`);
+    }
     steps('openFamily', [['window.openFamily', []]]);
     steps('openFeedback', [['window.openFeedback', []]]);
     // undefined, not null: openPro reads its first argument as truthy, and JSON could never carry it
     steps('openProSettings', [['openPro', [undefined, undefined, 'settings']]]);
+    // The last onboarding sheet's rows (2 Dec 2026), each the inline handler its button used to carry.
+    steps('obInvite', [['window.openFamily', ['invite', 'onboarding']]]);
+    steps('obPregPlan', [['closeSheet', []], ['pregGo', ['care']]]);
+    steps('obAddBaby', [['openAddBaby', [{ onboarding: true, birth: '2026-12-01' }]]]);
+    steps('obGuide', [['closeSheet', []], ['window.cubbyOpenGuide', []]]);
+    if (own(L.api.UI_ACTIONS, 'obVaccines')) {
+      L.calls.length = 0; L.ctx.healthTab = 'overview';
+      L.api.UI_ACTIONS.obVaccines();
+      // the tab is set BEFORE go() paints Health, so Health opens on the vaccines
+      const want = [['closeSheet', [], 'overview'], ['go', ['health'], 'vaccines']];
+      if (!same(L.calls, want)) wrong.push(`obVaccines made ${JSON.stringify(L.calls)}`);
+    }
+    [['obInvite', 'openFamily'], ['obGuide', 'cubbyOpenGuide']].forEach(([a, h]) => {
+      if (!own(L.api.UI_ACTIONS, a)) return;
+      const keep = L.ctx.window[h]; delete L.ctx.window[h]; L.calls.length = 0;
+      try { L.api.UI_ACTIONS[a](); if (L.calls.some((c) => c[0] === 'window.' + h)) wrong.push(`${a} reached ${h} with none loaded`); }
+      catch (e) { wrong.push(`${a} threw with no ${h} loaded: ${e.message}`); }
+      L.ctx.window[h] = keep;
+    });
     // A card id from config is a slug; anything else (a planted data-act) marks nothing and repaints nothing.
     if (own(L.api.UI_ACTIONS, 'serverCardDismiss')) {
       L.calls.length = 0; L.api.UI_ACTIONS.serverCardDismiss('night-feeds');
@@ -614,9 +661,15 @@ const CHECKS = [
     return wrong.length ? wrong : true;
   }],
 
-  ['no component call passes escapeHtml output (it would print its entities)', (src) => {
+  ['no component call passes escaped output (escapeHtml or its alias esc, hArg, jArg or uiTxt; it would print its entities)', (src) => {
+    // Every escaping helper in the file, matched as a whole call: escapeHtml, the esc four functions name it
+    // locally, hArg, jArg and uiTxt, bare or reached through window, self or globalThis (the same function).
+    // A name that only ends in one (myuiTxt(, x.hArg() is a different function. The components escape for
+    // themselves, so a label or an argument escaped on the way in prints &amp; to a parent or reaches its
+    // handler changed.
+    const ESC = /(?<![\w$.])(?:(?:window|self|globalThis)\.)?(escapeHtml|esc|hArg|jArg|uiTxt)\s*\(/;
     const list = calls(src);
-    const wrong = list.filter((c) => c.args.includes('escapeHtml(')).map((c) => `line ${c.line}: ${c.fn} passes escapeHtml(...)`);
+    const wrong = list.filter((c) => ESC.test(c.args)).map((c) => `line ${c.line}: ${c.fn} passes ${ESC.exec(c.args)[1]}(...)`);
     if (!list.some((c) => c.fn === 'alertPill') || !list.some((c) => c.fn === 'setItem')) wrong.push('the matcher missed alertPill or setItem calls');
     return wrong.length ? wrong : true;
   }],
@@ -726,17 +779,26 @@ const MUTATIONS = [
   ['openMonthCard dismisses before it opens', 13, swap("{ openMemoryCard(month,photoId); dismissTip('bday'+month); }", "{ dismissTip('bday'+month); openMemoryCard(month,photoId); }")],
   ['snooze drops its due', 13, swap('snoozeMedAlert:(id,due)=>snoozeMedAlert(id,due),', 'snoozeMedAlert:(id,due)=>snoozeMedAlert(id),')],
   ['the card dismissal loses its slug check', 13, swap("serverCardDismiss:(id)=>{ if(typeof id==='string' && LAYOUT_SLUG.test(id)){ const c=layoutFor('homeCard');", "serverCardDismiss:(id)=>{ if(true){ const c=layoutFor('homeCard');")],
-  ['the server card names an action the registry lacks', 15, swap("uiAct('serverCardDismiss',[c.id])", "uiAct('serverCardHide',[c.id])")],
+  ['the server card names an action the registry lacks', 15, swap("act:'serverCardDismiss'", "act:'serverCardHide'")],
   ['openFeedback loses its guard for a late-loading global', 13, swap('openFeedback:()=>{ window.openFeedback&&window.openFeedback(); },', 'openFeedback:()=>{ window.openFeedback(); },')],
   ['openFamily loses its guard for a late-loading global', 13, swap('openFamily:()=>{ window.openFamily&&window.openFamily(); },', 'openFamily:()=>{ window.openFamily(); },')],
   ['openPro gets null where the inline handler passed undefined', 13, swap("openProSettings:()=>openPro(undefined,undefined,'settings'),", "openProSettings:()=>openPro(null,null,'settings'),")],
   ['openDen opens the Den before closing the sheet', 13, swap('openDen:()=>{ closeSheet(); goDen(); },', 'openDen:()=>{ goDen(); closeSheet(); },')],
   ['ackDecline wired to the wrong handler', 13, swap('ackDecline:(id)=>ackDecline(id),', 'ackDecline:(id)=>ackChild(id),')],
+  ['pickStage sets one stage whatever was tapped', 13, swap('pickStage:(v)=>{ setStageOverride(v); openStageSheet(); },', "pickStage:(v)=>{ setStageOverride('child'); openStageSheet(); },")],
+  ['pickStage redraws the sheet before it sets the stage', 13, swap('pickStage:(v)=>{ setStageOverride(v); openStageSheet(); },', 'pickStage:(v)=>{ openStageSheet(); setStageOverride(v); },')],
   ['a pill hand-written again', 14, swap("return alertPill({edge:'preg', glyph:'📅', ink:false, title:t, sub:s, acts:[{label:'Take off', act:'openWeeksTakeBack'}]});",
     'return `<div class="alert-pill" style="border-color:var(--preg)">\n    <div class="ap-ico" style="background:var(--preg-soft);font-size:18px">📅</div>\n    <div class="ap-body"><div class="ap-t">${t}</div><div class="ap-s">${s}</div></div>\n    <button data-act="openWeeksTakeBack">Take off</button></div>`;')],
   ['a call names an action the registry lacks', 15, swap("act:'ackChild'", "act:'ackKid'")],
+  ['a direct uiAct( names an action the registry lacks', 15, swap("uiAct('saveGrowVideo')", "uiAct('saveGrowVid')")],
+  ['a direct uiAct( action loses its only caller', 15, swap("${uiAct('openGrowVideo')}", '')],
   ['the registry gains an entry no call uses', 15, swap('ackChild:()=>ackChild(),', 'ackChild:()=>ackChild(),\n  ackKid:()=>ackChild(),')],
   ['a call passes escaped text', 16, swap("title:`${_cab.name||''} is growing up`", 'title:`${escapeHtml(_cab.name)} is growing up`')],
+  ['a segRow label passes uiTxt output', 16, swap("({label:l, on:logTab===t, act:'setLogTab'", "({label:uiTxt(l), on:logTab===t, act:'setLogTab'")],
+  ['a segRow arg passes jArg output', 16, swap("act:'setGuardian', args:[u,false]", "act:'setGuardian', args:[jArg(u),false]")],
+  ['a segRow arg passes hArg output', 16, swap("act:'setPushAllow', args:[r[0],true]", "act:'setPushAllow', args:[hArg(r[0]),true]")],
+  ['a call passes window.escapeHtml output, the same function', 16, swap("title:`${_cab.name||''} is growing up`", 'title:`${window.escapeHtml(_cab.name)} is growing up`')],
+  ['a chipRow label passes esc output, the local name four functions give escapeHtml', 16, swap("chipRow(SYMPTOMS.map(s=>({label:s, sel:d.symptom===s, act:'pickSymptom'", "chipRow(SYMPTOMS.map(s=>({label:esc(s), sel:d.symptom===s, act:'pickSymptom'")],
   ['an element carries data-act and an onclick', 17, swap('<button class="pc-hide" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>', '<button class="pc-hide" data-act="ackChild" onclick="event.stopPropagation();hideFertileCard()">Hide this</button>')],
   ['the button builds an onclick string again', 17, swap('data-act="${uiTxt(act)}"', 'onclick="${uiTxt(act)}()"')],
   ['a new onclick string interpolates a value', 18, swap('onclick="event.stopPropagation();hideFertileCard()"', 'onclick="event.stopPropagation();hideFertileCard(\'${b.id}\')"')],

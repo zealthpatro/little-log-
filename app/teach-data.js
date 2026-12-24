@@ -822,7 +822,7 @@
       one: 'The invite was sent to a different address than the one you signed in with. Fixable, not a dead end.',
       who: { stage: null } },
 
-    /* ---- Memories and keepsakes (17) ---- */
+    /* ---- Memories and keepsakes (18) ---- */
     openAddMoment: { label: 'Add a moment', fn: 'openAddMoment()', domain: 'memories', depth: 'chapter',
       one: 'A memory worth keeping, with the day attached.',
       who: { stage: null },
@@ -878,6 +878,12 @@
       earn: { on: 'photos-10' },
       what: 'Two photos of the same little person, months apart, side by side.',
       get: 'The one that makes people stop scrolling, including you.'
+    },
+    openGrowVideo: { label: 'Watch them grow', fn: 'openGrowVideo()', domain: 'memories', depth: 'chapter',
+      one: 'Your monthly photos, made into a short video on your phone.',
+      who: { stage: null },
+      what: 'Each monthly photo in turn, with their age on it, from newborn to now.',
+      get: 'A few seconds to share or keep. It is made on your phone and goes nowhere unless you send it.'
     },
     /* The loss-holding door reads "What you kept" when there are no photos, and the sheet heading
        follows it, so the info dot has to resolve from that wording too. */
@@ -1017,9 +1023,11 @@
     openAddBabyFirstRun: 'The first-run form of Add a baby. Reached only from the stage picker; the capability is openAddBaby.',
     openFirstLogStep: 'The "What just happened?" step, shown once, straight after the first baby is added. A step, not a capability.',
     openRemindCustom: 'The Custom gap stepper inside the Reminders sheet, under Feeds or Pumping. A step inside openReminders, which is taught, and the stepper explains itself on screen.',
+    openWidgetWhoFor: 'The "Who is this for?" picker a home-screen widget or long-press link opens when it does not name one baby (twins). A step inside that link, never a place a parent navigates to: one title and the babies\' names, nothing to teach.',
     openVisitDone: 'Records a whole vaccine visit from its card. The capability, recording a vaccine, is taught on openVaccine.',
     /* Plumbing, not capability */
     openDateTimePicker: 'The shared date and time picker. One component, reused everywhere, by design.',
+    showOtherWays: 'Opens the "Other ways to sign in" fold on the sign-in screen of the iPhone home-screen app, after an email could not be delivered. A step inside showSignIn, which is taught, never a place a parent navigates to.',
     openTimePicker: 'Time half of the same component.',
     openWhenPicker: 'The \'when did this happen\' control inside log sheets.',
     openFeverSymptomNudge: 'The answer to logging Fever without a number. Like openBPConcern it is a consequence of saving something, never a place a parent navigates to, and it says everything it has to say on screen.',
@@ -1028,6 +1036,7 @@
     openBPConcern: 'The answer to a raised or severe blood-pressure reading. It is a consequence of saving one, never something a mother navigates to, and it explains itself in full on screen. Teaching it as a capability would file "your reading was high" under things to go and look at.',
     showConnTrouble: 'A connection-trouble card shown during sign-in. It is an error state, not a capability, and it explains itself on screen.',
     showStatus: 'Inline status text during sign-in.',
+    showPremiseCover: 'A cover shown while Cubby checks a refusal against her own unsent change. A waiting state, not a capability, and it explains itself on screen.',
     showCodeBox: 'Reveals the six-digit box and wires it. One control, one implementation, so the sign-in routes cannot drift apart. Plumbing inside a flow, and the panel that calls it does the explaining.',
     showEmailSent: 'The second panel of email sign-in: confirms the email went out and offers the six-digit box, drawn from what the sender said that email contains. A step inside one flow, and it explains itself on screen.',
     openSheet: 'The sheet primitive itself. 131 call sites because it is the frame, not a feature.',

@@ -53,6 +53,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const { closeServer } = require('./close_server');   // close() + closeAllConnections(), bounded
 
 const ROOT = path.join(__dirname, '..');
 const ARGS = process.argv.slice(2);
@@ -711,7 +712,7 @@ async function runSession(actions, opts) {
       (s.unh || []).filter((u) => !(P.removed || P.gone)).forEach((u) => violate('unhandled', w + ': ' + u, label));
       const legit = P.member && !P.removed && !P.gone;
       if (legit) P.denied.splice(0).forEach((d) => violate('legit-denied', w + ': ' + d, label)); else P.denied.length = 0;
-      if (legit && (s.toasts || []).some((t) => /wasn’t allowed to save/.test(t))) { violate('legit-denied', w + ' was told "Cubby wasn’t allowed to save that"', label); await P.page.evaluate(() => { window.__toasts = []; }); }
+      if (legit && (s.toasts || []).some((t) => /didn’t save\. If|wasn’t allowed to save/.test(t))) { violate('legit-denied', w + ' was told "Cubby wasn’t allowed to save that"', label); await P.page.evaluate(() => { window.__toasts = []; }); }
       if (s.loader && s.loader.worst > 12000) { violate('loader', w + ': the loading overlay stayed up ' + Math.round(s.loader.worst / 1000) + ' s online', label); await P.page.evaluate(() => { window.__loader.worst = 0; }); }
       if (s.loader && s.loader.since && P.online && legit) {
         const upFor = await P.page.evaluate(() => performance.now() - window.__loader.since);
@@ -1134,7 +1135,7 @@ const PLANT = {
   } finally {
     console.warn = quiet;
     try { if (browser) await browser.close(); } catch (e) {}
-    web.close();
+    await closeServer(web);
   }
   process.exit(code);
 })().catch((e) => { console.error(e); process.exit(2); });

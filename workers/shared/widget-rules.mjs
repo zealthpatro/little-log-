@@ -5,6 +5,7 @@ export const RULES = {
   "byMax": 12,
   "dayRuleMs": 72000000,
   "futureStartMs": 300000,
+  "glassWaitMs": 3000,
   "healthReturnMs": 1209600000,
   "lineMs": 900000,
   "nameMax": 20,
@@ -14,7 +15,7 @@ export const RULES = {
   "pullEveryMs": 3600000,
   "pullMinMs": 600000,
   "restampMs": 600000,
-  "shortcutsMax": 4,
+  "shortcutsMax": 3,
   "staleMs": 21600000,
   "twinsToleranceMs": 86400000,
   "undoMs": 10000

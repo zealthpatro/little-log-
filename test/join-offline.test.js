@@ -142,8 +142,9 @@ async function until(fn, ms) {
       const ov = document.getElementById('llAuthOv');
       const card = ov && ov.querySelector('.conn-card');
       if (card && !window.__cardSeen.length) window.__cardSeen.push(Date.now());
-      const msg = document.getElementById('llAuthMsg');
-      if (msg) { const t = msg.textContent; if (window.__loaderLines[window.__loaderLines.length - 1] !== t) window.__loaderLines.push(t); }
+      // The waiting is the splash's now (app/index.html #cubbySplash): its line is the loader line.
+      const msg = window.cubbyBootSplash && window.cubbyBootSplash.isUp() && document.querySelector('#cubbySplash .sp-line');
+      if (msg && msg.textContent) { const t = msg.textContent; if (window.__loaderLines[window.__loaderLines.length - 1] !== t) window.__loaderLines.push(t); }
     }).observe(document, { subtree: true, childList: true, characterData: true });
   };
   const person = async (email, viewport) => {
@@ -181,7 +182,7 @@ async function until(fn, ms) {
   const screen = (page) => page.evaluate(() => {
     const ov = document.getElementById('llAuthOv');
     const card = ov && ov.querySelector('.conn-card');
-    return { overlay: !!ov, loader: !!document.getElementById('llAuthMsg'), loaderText: (document.getElementById('llAuthMsg') || {}).textContent || '',
+    return { overlay: !!ov, loader: !!(window.cubbyBootSplash && window.cubbyBootSplash.isUp()), loaderText: (document.querySelector('#cubbySplash .sp-line') || {}).textContent || '',
       card: !!card, title: card ? (card.querySelector('p') || {}).textContent : '', body: card ? (card.querySelector('span') || {}).textContent : '',
       button: card ? ((card.querySelector('.es-cta') || {}).textContent || '') : '', online: navigator.onLine };
   });

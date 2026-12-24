@@ -11,6 +11,8 @@
  *   3  the next boot puts back only what has not moved: never a write Firestore kept, never a change
  *      made elsewhere since; an edit and a delete that never landed are put back
  *   4  a second write of one entry takes the acknowledged first as its base; visible again clears it
+ *   4b a correction to an entry the server has not answered yet is put back over her own first save, which the
+ *      phone kept, and never over anyone else's change (T120)
  *   5  the outbox empties as the writes land (2b), and nothing is stored when nothing is owed
  *
  *   node test/quick-close.test.js
@@ -55,7 +57,7 @@ function phone(opts) {
   const pending = (rec) => new Promise((res, rej) => { rec.land = res; rec.refuse = rej; writes.push(rec); });
   const ctx = {
     state: clone(opts.state || { events: [], meds: [], babies: [], settings: {} }),
-    knownEvents: clone(opts.knownEvents || {}), serverAuthor: {}, unackedEv: {}, blobOut: 0, outboxSaved: false, replayEv: null, replayHold: null,
+    knownEvents: clone(opts.knownEvents || {}), serverAuthor: {}, unackedEv: {}, blobOut: 0, outboxSaved: false, replayEv: null, replayHold: null, replayLater: null,
     blobBase: opts.blobBase === undefined ? null : clone(opts.blobBase),
     pushTimer: null, pushWhenHydrated: false, hhHydrated: opts.hydrated !== false, lastHhSig: null, pregOwner: null,
     auth: { currentUser: { uid: 'olive' } },
@@ -105,7 +107,8 @@ console.log('\n1. the wiring');
   ok('the first household snapshot holds the blob edits BEFORE the server\'s copy is applied, like any pending edit', hold > 0 && merged > hold && merged < apply, { hold, merged, apply });
   const pn = lift(STORE, 'pushNow');
   ok('pushNow notes each entry write before issuing it and settles it when the server answers', /noteEvWrite\(id, knownEvents\[id\]\)[\s\S]*?settleEvWrite\(id, n, ser\)/.test(pn) && /noteEvWrite\(id, oldSer\)[\s\S]*?settleEvWrite\(id, n, undefined\)/.test(pn));
-  ok('sign-out clears it (teardown)', /dropOutbox\(auth\.currentUser\.uid, hhRef\.id\)/.test(lift(STORE, 'teardown') || ''));
+  /* T101: only the LEAVING account's outbox; on a switch currentUser is already the arriving one. */
+  ok('sign-out clears it (teardown), the leaving account\'s only', /auth\.currentUser\.uid === leftUid\) dropOutbox\(leftUid, hhRef\.id\)/.test(lift(STORE, 'teardown') || ''));
 }
 
 console.log('\n2. she logs an entry and adds a medicine, and the page is torn down before the push');
@@ -187,6 +190,45 @@ console.log('\n4. a second write of the same entry, and visible again');
   const first = p.writes.filter((w) => w.kind === 'set')[0]; if (first) first.land(); await settle();
   const b = p.outbox() && p.outbox().events.e0 && p.outbox().events.e0.baseSer;
   ok('once the first is acknowledged, the server holds 70, and that is the second write\'s base', !!b && JSON.parse(b).amount === 70, b);
+}
+
+console.log('\n4b. she corrects an entry the server has not answered yet, and the page is torn down (T120)');
+{
+  // She saves each version in turn, none answered, and the page goes away: what the outbox then holds. `back` is the next boot, with `here` as the copy the phone kept.
+  const leave = async (server, edits, before) => {
+    const p = phone({ state: { events: server ? [clone(server)] : [], meds: [], babies: [], settings: {} }, knownEvents: server ? { eC: S(server) } : {} });
+    p.ctx.blobBase = base(p);
+    for (const v of edits) {
+      p.ctx.state.events = v ? [clone(v)] : [];
+      p.ctx.pushNow(); if (before) await before(p);
+    }
+    p.pagehide();
+    return p.outbox();
+  };
+  const back = (ob, here) => { const p = phone({ knownEvents: here ? { eC: S(here) } : {}, state: { events: here ? [clone(here)] : [], meds: [], babies: [], settings: {} } });
+    p.ctx.replayOutboxEvents(clone((ob && ob.events) || {})); return p.ctx.state.events.find((e) => e.id === 'eC') || null; };
+  const V = (n, x) => Object.assign({ id: 'eC', type: 'feed', time: 5000, amount: n }, x || {});
+  const amt = (e) => (e ? e.amount : null);
+
+  const ob = await leave(null, [V(90), V(120)]);
+  ok('the phone kept her first save (90): the correction (120) is put back over it', amt(back(ob, V(90))) === 120, back(ob, V(90)));
+  ok('it kept neither: the correction is put back', amt(back(ob, null)) === 120, back(ob, null));
+  ok('it kept both: nothing to put back', amt(back(ob, V(120))) === 120, back(ob, V(120)));
+  ok('someone else\'s change has arrived (150): it stays', amt(back(ob, V(150, { notes: 'her partner' }))) === 150, back(ob, V(150, { notes: 'her partner' })));
+  const three = await leave(V(60), [V(90), V(110), V(120)]);
+  ok('three saves of an entry the server had as 60: put back over 60, 90 or 110, whichever the phone kept', [60, 90, 110].every((n) => amt(back(three, V(n))) === 120), [60, 90, 110].map((n) => amt(back(three, V(n)))));
+  ok('and not over someone else\'s 150', amt(back(three, V(150))) === 150, back(three, V(150)));
+  const gone = await leave(null, [V(90), null]);
+  ok('logged, then removed for good: it does not come back', !!gone && !!gone.events.eC && back(gone, V(90)) === null, { gone: gone && gone.events, back: back(gone, V(90)) });
+  // A refused save is sent again (pushNow forgets it had been sent). That is no version of hers for "not there" to match.
+  const again = await leave(V(60), [V(90), V(120)], async (p) => { p.writes.filter((w) => w.kind === 'set').forEach((w) => w.refuse({ code: 'unavailable' })); await settle(); });
+  ok('(a refused save, sent again: the outbox still holds it, on the server\'s 60)', !!again && !!again.events.eC && JSON.parse(again.events.eC.baseSer).amount === 60, again && again.events);
+  ok('an entry someone else has removed meanwhile is not brought back by it', back(again, null) === null, back(again, null));
+  // Many quick edits of one long note, none answered: the outbox lives in localStorage, and must not grow with each.
+  const many = []; for (let i = 0; i < 60; i++) many.push(V(i, { notes: 'n'.repeat(2000) + i }));
+  const long = await leave(null, many);
+  ok('sixty unanswered edits of one long note keep the outbox small', !!long && S(long).length < 20000, long && S(long).length);
+  ok('and the last is still put back over the one before it', amt(back(long, many[58])) === 59, amt(back(long, many[58])));
 }
 
 console.log('\n5. nothing owed, nothing stored');
