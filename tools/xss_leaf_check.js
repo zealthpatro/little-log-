@@ -102,7 +102,7 @@ const KNOWN = {
     ret: 2,               // a literal ';window.openFamily(...)' or ''
     action: 1,            // checklist rows: literal handler names
     mv: 1,                // monthiversary(): a month count computed from b.birth
-    onclick: 1,           // actBtn(): every caller passes a literal, or code built with hArg
+    onclick: 2,           // actBtn() and the studio's chip(): a literal, code built with hArg, or a sticker size from a literal list
     openIt: 2, stopFn: 2, correctFn: 1, forgetFn: 1,   // the timer banner: built from hArg pieces
     "voluntary?`openTimerControl('feed','${hArg(babyId)}')`:'closeSheet()'": 1,
     m: 1,                 // [5,10,15,20,30,45]
