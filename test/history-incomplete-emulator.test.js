@@ -13,6 +13,10 @@
  *   R  she comes back online and the read is tried again and answers: peanut appears with its own date, once, the
  *      food sheet she has open redraws itself, and only foods truly not in the logs are listed as not recorded
  *   C  on a third phone only the cache answers the read: the same as D
+ *   W  two tabs of one browser: the second one's full read is answered by the server too, whether the first has long
+ *      finished its own or both are reading at once (a second tab can be left with cached answers for good:
+ *      docs/postmortems/2026-12-23-second-tab-health-never-loads.md). How often a read that never completes is tried
+ *      again is counted in history-failsafe, on a clock.
  * (A read that lands after a family change is next-account-cache-emu's H2 and H3.)
  *
  * --self-test serves MUTANTS (below), each one guard out of the served app; the rows named must go red.
@@ -55,12 +59,13 @@ const get = (url) => new Promise((res) => {
 
 const MUTANTS = [
   { id: 'M1', what: 'a failed full read counts as all of history', sections: ['F'], file: 'store', red: ['F peanut is never listed as not recorded'],
-    edits: [["      }).catch(function (e) { console.warn('events hydrate', e); historyIncomplete(histRef);", "      }).catch(function (e) { console.warn('events hydrate', e); historyState('complete');"]] },
+    edits: [["histOut = false; historyIncomplete(histRef);", "histOut = false; historyState('complete');"]] },
   { id: 'M2', what: 'a read the cache answered counts as all of history', sections: ['C'], file: 'store', red: ['C peanut is never listed as not recorded'],
     edits: [["        if (snap.metadata && snap.metadata.fromCache) { historyIncomplete(histRef); if (booted) rerender(); return; }\n", '']] },
   { id: 'M3', what: 'nothing tries the read again', sections: ['F'], file: 'store', red: ['R peanut appears, with its own date, once'],
-    edits: [["      histRetryT = setTimeout(function () { histRetryT = null; if (histRef === eventsRef) hydrateFullHistory(true); }, wait);", "      histRetryT = 1;"],
-      ["        if (histRef !== eventsRef || window.cubbyHistoryState !== 'partial') return;", "        return;"]] },
+    edits: [["      histTry++;\n      hydrateFullHistory(true);\n", "      histTry++;\n"]] },
+  { id: 'M5', what: 'the full read never leaves this phone', sections: ['W'], file: 'store', red: ['W her second tab has all of history', 'W and both tabs do when they read at once'],
+    edits: [["      histRef.get().then(function (snap) {", "      histRef.get({ source: 'cache' }).then(function (snap) {"]] },
   { id: 'M4', what: 'the visit summary prints first dates while history is incomplete', sections: ['F'], file: 'index', red: ['F the copied summary gives no first date'],
     edits: [["      L.push(`Allergens in your logs so far: ${_introduced.join(', ')}`);", "      L.push(_line(_introduced));"]] }
 ];
@@ -181,8 +186,8 @@ const FAULTS = `(() => {
 
   const run = async (sections, served) => {
     const want = (s) => sections.indexOf(s) >= 0;
-    const openPhone = async (pre) => {
-      const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const openPhone = async (pre, sameBrowser) => {
+      const ctx = sameBrowser || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
       const page = await ctx.newPage();
       await page.setBypassServiceWorker(true);
       if (served.store || served.index) {
@@ -286,10 +291,30 @@ const FAULTS = `(() => {
       incomplete('C', await read(C));
       await C.browserContext().close();
     }
+
+    if (want('W')) {
+      console.log('\nW  two tabs of one browser');
+      const whole = (P) => P.evaluate(() => window.cubbyHistoryState === 'complete' && (state.events || []).filter((e) => e.notes === 'Peanut butter').length === 1);
+      const T1 = await openPhone();
+      await signIn(T1);
+      ok('(her family boots in the first tab)', await booted(T1));
+      await until(() => whole(T1), 20000);
+      await sleep(3000); // the first tab's own read is long over
+      const T2 = await openPhone(null, T1.browserContext());
+      ok('(and in the second)', await booted(T2));
+      ok('W her second tab has all of history', !!(await until(() => whole(T2), 30000)), await T2.evaluate(() => ({ st: window.cubbyHistoryState, reads: window.__fullReads })));
+      await T2.close();
+      // Both held at their full read, then let go together: two tabs asking the same question at the same moment.
+      const T3 = await openPhone({ __histMode: 'hold' }, T1.browserContext()), T4 = await openPhone({ __histMode: 'hold' }, T1.browserContext());
+      ok('(two more tabs, both about to read)', (await booted(T3)) && (await booted(T4)) && !!(await until(async () => (await T3.evaluate(() => (window.__heldReads || []).length)) && (await T4.evaluate(() => (window.__heldReads || []).length)), 20000)));
+      await Promise.all([T3, T4].map((P) => P.evaluate(() => { window.__histMode = ''; window.__histRelease('server'); })));
+      ok('W and both tabs do when they read at once', !!(await until(async () => (await whole(T3)) && (await whole(T4)), 45000)), await Promise.all([T3, T4].map((P) => P.evaluate(() => ({ st: window.cubbyHistoryState, reads: window.__fullReads })))));
+      await T1.browserContext().close();
+    }
   };
 
   let code = 0;
-  await run(['D', 'F', 'C'], { tag: 'base' });
+  await run((process.env.HIST_ONLY || 'D,F,C,W').split(','), { tag: 'base' });
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail) code = 1;
   if (SELF_TEST && !fail) {

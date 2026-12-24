@@ -67,7 +67,7 @@
      from the cache; retrying) or 'complete' (the server's answer). cubbyHistoryPending is true until 'complete',
      for every surface that must not say "never"; window.cubbyHistoryComplete() is the same check for export. A
      change is announced as a 'cubby-history' event, so an open sheet can redraw itself. */
-  var histRetryT = null, retryHistoryNow = null;
+  var histRetryT = null, retryHistoryNow = null, histTry = 0, histAt = 0, histOut = false; // see historyAgain
   function historyState(st) {
     var was = window.cubbyHistoryState;
     window.cubbyHistoryState = st;
@@ -76,6 +76,7 @@
   }
   window.cubbyHistoryComplete = function () { return window.cubbyHistoryState === 'complete' || (!window.cubbyHistoryState && !window.cubbyHistoryPending); };
   window.addEventListener('online', function () { if (retryHistoryNow) retryHistoryNow(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && retryHistoryNow) retryHistoryNow(); });
   var booted = false;
   var hhBootSeq = 0;         // household boots on this page; LL.hhBooted takes each new value (plan 1 Task 8)
   window.LL.hhBooted = 0;    // 0, not undefined, until the first household boot (the export and the wipe read it)
@@ -4219,21 +4220,26 @@
     // here, cleared the moment the full read lands or fails; a local-only account never sets it.
     window.cubbyHistoryPending = true;
     /* 07: only the SERVER's answer to the full read certifies all-time history. A read that fails, or one the phone's
-       cache answers, leaves history incomplete ('partial'): "never" stays unsaid, and the read is tried again, with
-       backoff and whenever the phone comes back online, for as long as this family is attached. */
+       cache answers, leaves history incomplete ('partial'): "never" stays unsaid, and the read is tried again.
+       EACH TRY READS HER WHOLE HISTORY (thousands of entries), so tries are few: five on a timer (4 s doubling to
+       60 s), none while offline, and after those only when the phone comes back online or Cubby comes back into
+       view, five minutes apart at least. One read is out at a time; one with no answer in a minute no longer
+       counts as out. */
     historyState('loading');
-    var histTry = 0;
+    histTry = 0; histAt = 0; histOut = false;
+    function historyAgain(histRef) {
+      if (histRef !== eventsRef || window.cubbyHistoryState === 'complete' || navigator.onLine === false) return;
+      if (histOut && Date.now() - histAt < 60000) return;
+      if (histTry >= 5 && Date.now() - histAt < 300000) return;
+      if (histRetryT) { clearTimeout(histRetryT); histRetryT = null; }
+      histTry++;
+      hydrateFullHistory(true);
+    }
     function historyIncomplete(histRef) {
       if (histRef !== eventsRef) return;
       historyState('partial');
-      if (histRetryT) return;
-      var wait = Math.min(60000, 4000 * Math.pow(2, histTry++));
-      histRetryT = setTimeout(function () { histRetryT = null; if (histRef === eventsRef) hydrateFullHistory(true); }, wait);
-      retryHistoryNow = function () {
-        if (histRef !== eventsRef || window.cubbyHistoryState !== 'partial') return;
-        if (histRetryT) { clearTimeout(histRetryT); histRetryT = null; }
-        hydrateFullHistory(true);
-      };
+      if (histRetryT || histTry >= 5 || navigator.onLine === false) return;
+      histRetryT = setTimeout(function () { histRetryT = null; historyAgain(histRef); }, Math.min(60000, 4000 * Math.pow(2, histTry)));
     }
     function hydrateFullHistory(retry) {
       if (hydratedHistory && !retry) return; hydratedHistory = true;
@@ -4243,8 +4249,11 @@
          phone's record, and its failure says nothing about the next family's history, whose pending flag is its
          own (docs/postmortems/2026-11-19-pre-sign-in-data-reaches-next-account.md, case H). */
       var histRef = eventsRef;
+      histAt = Date.now(); histOut = true;
+      retryHistoryNow = function () { historyAgain(histRef); };
       histRef.get().then(function (snap) {
         if (histRef !== eventsRef) return;
+        histOut = false;
         applyingRemote = true; var added = 0;
         snap.forEach(function (doc) {
           var eid = ingestId(doc.id);
@@ -4260,7 +4269,7 @@
         if (replayLater) { var rl = replayLater; replayLater = null; try { if (replayOutboxEvents(rl)) scheduledPush(); } catch (x) { console.warn('outbox replay', x); } outboxBack(); }
         if (gotApp && hhRef && hhRef.id === hid) letGoOfHeldHere(snap); // all of this family is known now: what the server holds leaves the phone's record
         if (booted) rerender(); // even with nothing added: surfaces that were waiting can now answer
-      }).catch(function (e) { console.warn('events hydrate', e); historyIncomplete(histRef); if (histRef === eventsRef && booted) rerender(); });
+      }).catch(function (e) { console.warn('events hydrate', e); if (histRef === eventsRef) histOut = false; historyIncomplete(histRef); if (histRef === eventsRef && booted) rerender(); });
     }
     function subscribeEvents(query, isFallback) {
       return query.onSnapshot(function (snap) {
