@@ -62,6 +62,8 @@ const CASES = [
   await cdp.send('Network.setBypassServiceWorker', { bypass: true });
   const boot = async (w, h, theme, state) => {
     await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    // the Mac may be in dark mode: light means light, not just a missing night attribute
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme === 'night' ? 'dark' : 'light' }]);
     if (state) {
       await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
       await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('cubby-quick-uid', 'local'); localStorage.setItem('little-log-v1', JSON.stringify(s)); }, state);

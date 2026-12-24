@@ -37,6 +37,8 @@ const UNDO = ['Nappy logged', 'Moved to recently deleted', 'Hidden from home', '
   await cdp.send('Network.setBypassServiceWorker', { bypass: true });
   const boot = async (w, h, theme) => {
     await p.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    // the Mac may be in dark mode: light means light, not just a missing night attribute
+    await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme === 'night' ? 'dark' : 'light' }]);
     await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
     await p.evaluate((s) => { localStorage.clear(); localStorage.setItem('cubby-quick-uid', 'local'); localStorage.setItem('little-log-v1', JSON.stringify(s)); }, seed);
     await p.reload({ waitUntil: 'networkidle2', timeout: 40000 }); await sleep(1000);
