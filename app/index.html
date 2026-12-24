@@ -3807,6 +3807,8 @@ function _renderView(){
      which meant a surviving twin silently ended the quiet state on the very next paint and dropped a
      bereaved mother onto "A fresh day with Aria 🌿". Quiet ends when she says so, never because the
      app noticed a baby. The takeover below is still gated on having none. */
+  // Nobody knows yet whether somebody here shares a pregnancy: say so, instead of a screen that reads as if there were none.
+  if(state.babies.length===0){ const w=window.LL&&window.LL.familyWait&&window.LL.familyWait(); if(w){ renderFamilyWait(w); return; } }
   // A caregiver in a family that has no baby yet (expecting, or the pregnancy is owner-private and not
   // shared with them) must NOT see the owner's "Where are you on the journey?" stage picker — tapping
   // it would start a SECOND pregnancy inside the family they joined. Only owners set up a stage.
@@ -11039,6 +11041,16 @@ function renderCaregiverWaiting(){
       <div class="logo">Cubby</div>
       <div class="tag" style="font-size:21px;color:var(--ink);font-weight:600;margin:2px 0 6px">You're in. Nothing for you to set up</div>
       <div class="tag">${fam?`You've joined ${escapeHtml(fam)}'s Cubby.`:`You've joined the family's Cubby.`} The moment anything is logged, the last feed, sleep and nappy show up here for you too. Anything you log shows up for them the same way, with your name on it.</div>
+      <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
+    </div>
+  </div>`;
+}
+/* The family's answer has not come (LL.familyWait): Cubby's own words for it, with Settings and Log out in reach. */
+function renderFamilyWait(w={}){
+  dropShellCache(); app().innerHTML=`<div class="ob-wrap">
+    <div class="onboard ob-card fade-in">
+      <div class="logo">Cubby</div>
+      ${w.checking?`<div class="tag" role="status">Checking your Cubby…</div>`:window.cubbyConnCard(w)}
       <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
     </div>
   </div>`;

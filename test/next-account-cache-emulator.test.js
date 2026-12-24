@@ -701,7 +701,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     /* Keys naming her uid that the deletion promise covers too (2026-11-19 action 8): an outbox for a FORMER family
        of hers (a switch saves what she still owed there, saveOwedFor), and her seen and teaching marks. Another
        account's outbox stays. */
-    const fernKeys = (u) => ['cubby-outbox:' + u + ':former-family', 'cubby-seen-' + u, 'cubby-teach:' + u, 'cubby-teach-since-' + u];
+    const fernKeys = (u) => ['cubby-outbox:' + u + ':former-family', 'cubby-may-see:' + u, 'cubby-seen-' + u, 'cubby-teach:' + u, 'cubby-teach-since-' + u];
     await P.evaluate((ks) => ks.forEach((k) => localStorage.setItem(k, k.indexOf('cubby-outbox:') === 0 ? JSON.stringify({ ev: { efern: { id: 'efern', notes: 'Fern-owed' } } }) : '1')), fernKeys(fernUid));
     await P.evaluate(() => localStorage.setItem('cubby-outbox:someone-else:their-family', JSON.stringify({ ev: { x: { id: 'x' } } })));
     const r0 = await rawOf(P);

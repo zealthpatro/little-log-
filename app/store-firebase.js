@@ -1459,6 +1459,7 @@
     window.LL.hhBooted = 0; window.LL.hhUid = null; window.LL.live = false; window.LL.liveAt = 0; hhFromCache = true;
     var leftUid = syncUid;
     syncUid = null;
+    if (leftUid) { try { localStorage.removeItem(MAY_SEE + leftUid); } catch (e) {} }
     /* Sign-out flushed and waited for the push; nothing of this person's is left in the outbox. Only the LEAVING
        account's: on a switch currentUser is already the arriving one, whose unsent entries are its own (T101). */
     if (auth.currentUser && hhRef && auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id);
@@ -2579,6 +2580,48 @@
     var d = doc.data() || {};
     return stableStringify([d.data || {}, d.sharedWith || [], (d.updatedAt && d.updatedAt.toMillis) ? d.updatedAt.toMillis() : null]);
   }
+  /* What the server last let this account see of another member: her 'journey', or a section of her health (T133). The copy
+     saved on this phone is shown only where that was a yes. Goes at sign-out (teardown) and with her account. */
+  var MAY_SEE = 'cubby-may-see:';
+  function maySee(me, hid, m, part, says) {
+    var all = {}, at = hid + ':' + m, mine;
+    try { all = JSON.parse(localStorage.getItem(MAY_SEE + me)) || {}; } catch (e) {}
+    mine = Array.isArray(all[at]) ? all[at] : [];
+    var said = mine.indexOf(part) >= 0;
+    if (says === undefined || says === said) return said;
+    if (says) all[at] = mine.concat(part);
+    else if (part === 'journey') delete all[at]; // her health is only ever shown inside her journey
+    else all[at] = mine.filter(function (x) { return x !== part; });
+    // Removed first: a phone with no room left to write remembers no yes, never an old one.
+    try { localStorage.removeItem(MAY_SEE + me); localStorage.setItem(MAY_SEE + me, JSON.stringify(all)); } catch (e) {}
+    return says;
+  }
+  /* Is there something to show in this answer? The server's own is remembered. A saved copy needs its yes, and one that
+     is missing says nothing. What was shown already is not drawn again for a change in metadata alone. */
+  function mayShow(doc, q) {
+    var saved = !!(doc.metadata && doc.metadata.fromCache);
+    if (!saved) maySee(q.me, q.hid, q.m, q.part, doc.exists);
+    else if (!doc.exists) return false;
+    else if (!maySee(q.me, q.hid, q.m, q.part)) { q.kept = doc; return false; }
+    var copy = serverCopy(doc), was = q.held;
+    q.held = copy;
+    return copy !== was;
+  }
+  /* A second tab hears nothing but its saved copy (askTheServer): held back with no yes on record, it would wait there for
+     good. So the server is asked itself, and where it answers with that same copy, the copy is shown. */
+  function askForKept(q, ref, show) {
+    askTheServer(function () { return !q.over && q.held === null && hhRef && hhRef.id === q.hid && !!auth.currentUser && auth.currentUser.uid === q.me; },
+      [ref], function (snaps) { return !!q.kept && serverCopy(q.kept) === serverCopy(snaps[0]); },
+      function () { maySee(q.me, q.hid, q.m, q.part, true); q.held = serverCopy(q.kept); show(q.kept); });
+  }
+  // A section of another member's health that is no longer shared goes from the screen, and from this page's memory.
+  function sectionGone(owner, cat) {
+    if (!(cat in matShared)) return; // it was never here
+    delete matShared[cat]; delete knownMat[cat]; delete matSeen[cat];
+    var p = state.pregnancy;
+    if (p && p.ownerUid === owner) MAT_CATS[cat].forEach(function (k) { delete p[k]; });
+    if (booted) rerender();
+  }
   // Listen to the owner's category docs we're permitted to read (own collection, or specific shared docs).
   function ensureMaternalListeners(uidNow) {
     var p = state.pregnancy;
@@ -2640,14 +2683,30 @@
         syncMaternal(uidNow);
       });
     } else {
-      // A non-owner: try each shareable category; ones not shared with us fail permission and are ignored.
+      /* A non-owner: try each shareable category. One the server refuses, or no longer has, is not shared with us (any
+         more). Any other error says nothing about that, and takes nothing away. */
+      var hid = hhRef.id;
       Object.keys(MAT_CATS).forEach(function (cat) {
         if (cat === 'mood') return; // never shared
-        matUnsub.push(base.doc(cat).onSnapshot(function (doc) {
-          if (!doc.exists) return;
+        var q = { me: uidNow, hid: hid, m: owner, part: cat, held: null };
+        /* Waiting for the server's yes, metadata is asked for too: where its copy is the saved one, that is all that
+           changes, and the listener would not speak again. */
+        function show(doc) {
           applyingRemote = true; applyMatDoc(cat, doc.data()); applyingRemote = false;
           if (booted) rerender();
-        }, function (e) { /* permission-denied = not shared with me; ignore */ }));
+        }
+        matUnsub.push(function () { q.over = true; });
+        askForKept(q, base.doc(cat), show);
+        matUnsub.push(base.doc(cat).onSnapshot({ includeMetadataChanges: !maySee(uidNow, hid, owner, cat) }, function (doc) {
+          if (!mayShow(doc, q)) return;
+          // A belt: today's rules refuse a deleted record instead.
+          if (!doc.exists) { sectionGone(owner, cat); return; }
+          show(doc);
+        }, function (e) {
+          q.over = true;
+          if (!e || e.code !== 'permission-denied') return;
+          maySee(uidNow, hid, owner, cat, false); sectionGone(owner, cat);
+        }));
       });
     }
   }
@@ -2893,7 +2952,8 @@
         applyingRemote = false;
         answered(doc);
         maybeMigratePregPhotoBytes(); // my journey metadata just (re)arrived: relocate any circle-visible bytes
-        if (booted) rerender();
+        pregHeardFor = ownRef;
+        if (booted) rerender(); else if (ensurePregListeners._heard) ensurePregListeners._heard();
       }, refused));
       askTheServer(function () { return ensurePregListeners._gen === gen && !dead && pregAnsweredFor !== ownRef && hhRef === ownRef && !!auth.currentUser && auth.currentUser.uid === uidNow; },
         [base.doc(uidNow)], function (snaps) { return journeyHeld === serverCopy(snaps[0]); }, function () {
@@ -2904,6 +2964,7 @@
     listenOwn();
     // A non-owner: try every other member's journey doc. Not shared with us -> permission-denied, ignored.
     Object.keys(window.LL.members || {}).forEach(function (m) { if (m !== uidNow) listenOther(m, uidNow); });
+    pregAskedAt = Date.now(); pregWaits = stillAsking(); setTimeout(drawWait, JOIN_WAIT_MS + 50);
   }
   // Somebody joined, left or changed role. Whoever is still here keeps her listener, and what it has shown stays. Her own
   // two stay as they are: refused, they ask again by themselves (listenOwn).
@@ -2917,6 +2978,7 @@
       if (pregOwner === m) { pregOwner = null; pregShared = []; knownPregJourney = null; knownPrecon = null; }
       if (it.at !== 'waiting') letGoOfOther(m);
     });
+    if (pregWaits) pregWaits = stillAsking();
     // A new member is asked for. So is one who was refused: her journey may have been shared since.
     Object.keys(now).forEach(function (m) {
       if (m !== uidNow && (!pregOthers[m] || pregOthers[m].at === 'refused')) listenOther(m, uidNow);
@@ -2926,22 +2988,42 @@
     var it = pregOthers[m]; delete pregOthers[m];
     try { it.stop(); } catch (e) {}
   }
+  /* Until the server has answered for every member, a family with nothing to show yet says it is waiting, never that there
+     is nothing here (index.html renderFamilyWait, T133). The same words for everyone in it. Null: answered. */
+  var pregHeardFor = null; // the family for which her own journey's listener has said its first word: a saved copy, or that there is none
+  var pregAskedAt = 0, pregWaits = false; // pregWaits: from the start until all have answered once, never again for a later joiner
+  function stillAsking() { return Object.keys(pregOthers).some(function (m) { return !pregOthers[m].said && !pregOthers[m].gone; }); }
+  window.LL.familyWait = function () {
+    if (!hhRef || !pregWaits) return null;
+    if (navigator.onLine === false) return joinWaitCard('premise');
+    return Date.now() - pregAskedAt < JOIN_WAIT_MS ? { checking: true } : {}; // {}: the connectivity card's own words
+  };
+  function drawWait() { if (booted && window.LL.familyWait()) rerender(); }
+  window.addEventListener('online', drawWait); window.addEventListener('offline', drawWait);
   function listenOther(m, uidNow) {
-    var it = pregOthers[m] = { at: 'waiting', gone: false, last: null, show: show, stop: null };
+    var it = pregOthers[m] = { at: 'waiting', gone: false, last: null, show: show, stop: null, said: false }; // said: the server has said yes or no
+    var q = { me: uidNow, hid: hhRef.id, m: m, part: 'journey', held: null };
+    function answered(at) { it.at = at; it.said = true; if (pregWaits && !stillAsking()) { pregWaits = false; if (booted) rerender(); } }
     function show(doc) {
+      // A belt, as in her health: today's rules refuse a deleted record instead.
       if (!doc.exists) { if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); } return; }
       applyingRemote = true; pregOwner = m; applyPregJourney(m, doc.data()); applyingRemote = false;
       ensureMaternalListeners(uidNow);
       ensureOtherPregPhotoListener(m); // her doc is readable -> her photo bytes are too
       if (booted) rerender();
     }
-    it.stop = hhRef.collection('pregnancy').doc(m).onSnapshot(function (doc) {
+    var ref = hhRef.collection('pregnancy').doc(m);
+    askForKept(q, ref, function (doc) { if (pregOthers[m] !== it || it.gone) return; answered('open'); it.last = doc; show(doc); });
+    it.stop = ref.onSnapshot({ includeMetadataChanges: !maySee(q.me, q.hid, m, 'journey') }, function (doc) {
+      if (!(doc.metadata && doc.metadata.fromCache)) answered('open');
+      if (it.gone && it.at === 'open') { letGoOfOther(m); return; }
+      if (!mayShow(doc, q)) return;
       it.last = doc;
-      if (!(doc.metadata && doc.metadata.fromCache)) it.at = 'open';
       if (!it.gone) show(doc);
-      else if (it.at === 'open') letGoOfOther(m);
     }, function (e) {
+      q.over = true;
       it.at = 'refused';
+      if (e && e.code === 'permission-denied') { maySee(q.me, q.hid, m, 'journey', false); answered('refused'); } // any other error answers nothing
       if (it.gone) { letGoOfOther(m); return; }
       // We WERE reading this member's journey and now can't: she removed us from sharedWith. Losing
       // read access has to clear the pregnancy we were rendering — otherwise the week hero and the
@@ -4198,6 +4280,8 @@
       // after it, it hid the sign-in screen and marked the app booted, so her next sign-in on this page
       // never drew her family and the loader turned for good (tools/usage_tracker_check.js S21 part c).
       if (booted || !gotApp || (!gotEvents && !force) || hhRef !== attached) return;
+      // No baby yet: her own pregnancy may be on this phone. The opening picture stays until its listener has spoken, 1 s at most (T133).
+      if (!force && !state.babies.length && pregHeardFor !== attached) { ensurePregListeners._heard = maybeBoot; setTimeout(maybeBoot, 1000, true); return; }
       if (!state.timers) state.timers = {}; // timers come from the cloud app blob
       if (prefs.theme) state.settings.theme = prefs.theme;
       state.activeBabyId = prefs.activeBabyId || (state.babies[0] && state.babies[0].id) || null;
@@ -5410,7 +5494,7 @@
         var hers = [];
         for (var i = 0; i < localStorage.length; i++) {
           var k = localStorage.key(i) || '';
-          if (k.indexOf('cubby-outbox:' + u.uid + ':') === 0 || k === 'cubby-seen-' + u.uid || k === 'cubby-teach:' + u.uid || k === 'cubby-teach-since-' + u.uid) hers.push(k);
+          if (k.indexOf('cubby-outbox:' + u.uid + ':') === 0 || k === MAY_SEE + u.uid || k === 'cubby-seen-' + u.uid || k === 'cubby-teach:' + u.uid || k === 'cubby-teach-since-' + u.uid) hers.push(k);
         }
         hers.forEach(function (k) { try { localStorage.removeItem(k); } catch (e2) {} });
         ['cubby-member', 'cubby-acq', 'cubby-ref',

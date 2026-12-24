@@ -3,11 +3,12 @@
  * App Store Guideline 5.1.1(v): an app that supports account creation must let the person delete
  * their account from inside the app. Not by email, not by asking someone else.
  *
- * Cubby has three screens that replace the WHOLE app shell, nav included:
+ * Cubby has four screens that replace the WHOLE app shell, nav included:
  *   renderOnboard           - the stage picker, where a brand-new account lands
  *   renderCaregiverWaiting  - an invited caregiver whose family has nothing to show yet
+ *   renderFamilyWait        - the same family, until the server has answered
  *   renderLossHolding       - a parent after a loss
- * All three shipped with exactly one control, "Log out". So the single most likely reviewer path
+ * The first two and the last shipped with exactly one control, "Log out". So the single most likely reviewer path
  * (make a fresh test account, look for delete) landed on the stage picker and found no way to
  * delete. That is a rejection, and for the caregiver it is worse than a rejection: her ability to
  * delete her own account depended on another person inviting her into a family with data in it.
@@ -28,7 +29,7 @@ const SEED = {
   timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, illnesses: [], pregnancy: null, notes: []
 };
 
-const SCREENS = ['renderOnboard', 'renderCaregiverWaiting', 'renderLossHolding'];
+const SCREENS = ['renderOnboard', 'renderCaregiverWaiting', 'renderLossHolding', 'renderFamilyWait'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fails = [];
 function check(ok, label, detail) {
@@ -53,13 +54,13 @@ function check(ok, label, detail) {
 
   console.log('\nharness');
   const boot = await page.evaluate(() => ({
-    fns: ['renderOnboard', 'renderCaregiverWaiting', 'renderLossHolding', 'openSettings', 'openDeleteAccount']
+    fns: ['renderOnboard', 'renderCaregiverWaiting', 'renderLossHolding', 'renderFamilyWait', 'openSettings', 'openDeleteAccount']
       .filter((n) => { try { return typeof eval(n) === 'function'; } catch (e) { return false; } }),
     // #sheet must be a SIBLING of #app: these screens overwrite app().innerHTML, so a sheet host
     // living inside it would be destroyed and every Settings tap would silently do nothing.
     sheetOutsideApp: !!(document.getElementById('sheet') && !document.getElementById('app').contains(document.getElementById('sheet'))),
   }));
-  check(boot.fns.length === 5, 'all five functions exist', boot.fns.join(','));
+  check(boot.fns.length === 6, 'all six functions exist', boot.fns.join(','));
   check(boot.sheetOutsideApp, 'the sheet host survives a full-shell repaint (#sheet is not inside #app)');
 
   for (const screen of SCREENS) {
