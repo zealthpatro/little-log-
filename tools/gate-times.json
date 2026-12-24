@@ -51,6 +51,8 @@
     "ci-tier": 0.2,
     "circle-manage": 69.9,
     "claim-rules": 6,
+    "name-twice": 1,
+    "name-twice-red": 3,
     "claims-truth": 2,
     "claims-truth-red": 0,
     "claude-md": 0,
