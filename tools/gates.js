@@ -321,6 +321,11 @@ const TREE = [
      on four breaks: the fonts put in ASSETS, no time limit, a cached fonts.css trusted, a 500 kept. Its own
      servers; 'url' only marks it as a Chrome gate. */
   { name: 'offline-fonts',  cmd: ['node', 'test/offline-fonts.test.js', 'url'] },
+  /* A link into Cubby (each home-screen shortcut, an invite, a sign-in link) opens the saved app with no signal and
+     when our server answers 5xx, on a server that redirects /app/index.html as production does: that redirect broke
+     it on the live site only. A 404 stays a 404 and no error is saved. Its own servers. */
+  { name: 'sw-saved-app',   cmd: ['node', 'test/sw-saved-app.test.js', 'url'] },
+  { name: 'sw-saved-app-mut', cmd: ['node', 'test/sw-saved-app.test.js', 'url', '--self-test'], mut: mutOf('test/sw-saved-app.test.js', MUT_APP), mutOnly: true },
   /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
      blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
      false, a safety hide at 8 s, and a NATIVE one in native-ios/App/CubbyLaunch.swift that gives touches
@@ -650,6 +655,9 @@ const LIVE_GATES = [
   /* The sign-in link and a shared game link, asked the way a BROWSER asks (a navigation): from 8 Jul to
      17 Nov 2026 both got the 404 page in every browser while every script still reached the Worker. */
   { name: 'nav-links(live)',  cmd: ['node', 'tools/live_nav_check.js'] },
+  /* The deployed worker with the signal really gone, on a shortcut's link. Local servers said this worked for
+     months while the live site could not do it (test/sw-saved-app.test.js). */
+  { name: 'no-signal(live)',  cmd: ['node', 'test/sw-saved-app.test.js', '--live'] },
 ];
 /* These need a real Firestore emulator, so they cannot run in the tree tier. loss-archive and
    push-query drive the app or the Worker's query against it rather than testing rules, which is
