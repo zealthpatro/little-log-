@@ -5129,10 +5129,14 @@
      any already on their way (owedSettled) before it reads what to remove. Refused as a retry, never dropped: a
      deletion that stops partway leaves her edits owed. */
   var owedInFlight = [];
+  var DELETING_SAYS = 'her account is being deleted: nothing of hers is written';
   function owedRun(fn) {
     var p = db.runTransaction(function (tx) {
-      if (deletingAccount || window.__cubbyDeleting) throw new Error('her account is being deleted: nothing of hers is written');
-      return fn(tx);
+      if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS);
+      return Promise.resolve(fn(tx)).then(function (r) {
+        if (deletingHere(auth.currentUser) || window.__cubbyDeleting) throw new Error(DELETING_SAYS); // and once more before it commits
+        return r;
+      });
     });
     owedInFlight.push(p);
     var done = function () { var i = owedInFlight.indexOf(p); if (i >= 0) owedInFlight.splice(i, 1); };

@@ -677,42 +677,42 @@ const NET = `(() => {
     }
 
     if (want('T')) {
-      /* Her other tab, still signed in, owes a part of her health when she deletes her account in this one. The
-         deletion is held after it has removed her private records and before it leaves her family; then her other
-         tab's signal returns. Nothing of hers may be written there while the deletion runs, nor be there after it. */
-      console.log('\nT  her other tab owes her health while she deletes her account in this one');
+      /* Her other tab, still open on her pregnancy, saves her first midwife while she deletes her account in this one.
+         The deletion is held once her health is gone and before her journey is: after that the other tab hears her
+         journey go and lets go of everything itself. A part the server held something in is refused as cleared; one
+         that was still empty (no care team yet) has nothing to say so, and only the guard on her writes stops it.
+         Nothing of hers may be written there while the deletion runs, nor be there after it. */
+      console.log('\nT  she saves her midwife in her other tab while she deletes her account in this one');
       const tia = await mother('tia');
+      const carePath = tia.matPath.replace(/health$/, 'careteam');
+      const care = (d) => (jdata(d).careTeam || []).map((c) => c.id);
       ok('(her health has been read from the server)', !!(await until(() => tia.P.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
+      ok('(her care team is on the server, empty)', !!(await until(async () => { const d = await adminGet(carePath); return d && !care(d).length; }, 20000)), await adminGet(carePath));
       const B = await openPhone(tia.P.browserContext());
       ok('(her other tab opens signed in)', await booted(B));
-      ok('(and has read her health)', !!(await until(() => B.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 20000)));
-      await offline(B, true);
-      await B.evaluate(() => { const p = state.pregnancy; p.weights = (p.weights || []).concat([{ id: 'w-tab', at: Date.now(), kg: 61.3, unit: 'kg' }]); persist(); });
-      ok('(her other tab owes the weight)', !!(await until(async () => Object.values(await owedKeys(B)).some((v) => v.indexOf('w-tab') >= 0), 15000)), Object.keys(await owedKeys(B)));
-      // This tab holds the deletion at its leave (the read of her family's document), after her private records went.
-      await tia.P.evaluate((hid) => {
-        const F = firebase.firestore, tget = F.Transaction.prototype.get;
-        window.__leaveHeld = 0; let rel; window.__leaveGate = new Promise((r) => { rel = r; }); window.__releaseLeave = () => rel();
-        F.Transaction.prototype.get = function (ref) {
-          if (window.__holdLeave && String(ref && ref.path) === 'households/' + hid) { window.__leaveHeld++; const self = this, a = arguments; return window.__leaveGate.then(() => tget.apply(self, a)); }
-          return tget.apply(this, arguments);
+      ok('(and has read her health)', !!(await until(() => B.evaluate(() => typeof pregHealthReady === 'function' && pregHealthReady()), 30000)));
+      await tia.P.evaluate((jPath) => {
+        const D = firebase.firestore.DocumentReference, del = D.prototype.delete;
+        window.__delHeld = 0; let rel; const gate = new Promise((r) => { rel = r; }); window.__releaseDel = () => rel();
+        D.prototype.delete = function () {
+          if (String(this.path) === jPath) { window.__delHeld++; const self = this, a = arguments; return gate.then(() => del.apply(self, a)); }
+          return del.apply(this, arguments);
         };
-        window.__holdLeave = true;
         window.__del = window.LL.deleteAccount().then(() => 'ok', (e) => (e && (e.code || e.message)) || String(e));
-        setTimeout(() => window.__releaseLeave(), 60000);
-      }, tia.hid);
-      ok('(precondition: the deletion has removed her private records and waits at its leave)', !!(await until(() => tia.P.evaluate(() => window.__leaveHeld > 0), 45000)));
-      ok('(precondition: her health is gone from the server)', !(jdata(await adminGet(tia.matPath)).weights || []).length || (await adminGet(tia.matPath)) === null, await adminGet(tia.matPath));
-      ok('(precondition: her other tab can see the deletion running)', await B.evaluate((u) => { const at = Number(localStorage.getItem('cubby-deleting:' + u)) || 0; return at > 0 && Date.now() - at < 15000; }, tia.uid));
-      await offline(B, false); // her other tab's signal returns mid-deletion: what it owes is tried now
-      const wrote = await until(async () => ((jdata(await adminGet(tia.matPath)).weights) || []).some((w) => w.id === 'w-tab'), 12000);
-      ok('T her other tab writes nothing of hers while the deletion runs', !wrote, await adminGet(tia.matPath));
-      await tia.P.evaluate(() => window.__releaseLeave());
+        setTimeout(() => window.__releaseDel(), 60000);
+      }, tia.jPath);
+      ok('(precondition: the deletion has removed her health and waits at her journey)', !!(await until(() => tia.P.evaluate(() => window.__delHeld > 0), 45000)));
+      ok('(precondition: her care team is gone from the server)', (await adminGet(carePath)) === null, await adminGet(carePath));
+      ok('(precondition: her other tab can see the deletion running, and still holds her pregnancy)', await B.evaluate((u) => { const at = Number(localStorage.getItem('cubby-deleting:' + u)) || 0; return at > 0 && Date.now() - at < 15000 && !!state.pregnancy; }, tia.uid));
+      await B.evaluate(() => { const p = state.pregnancy; p.careTeam = (p.careTeam || []).concat([{ id: 'ct-tab', name: 'Asha', role: 'Midwife' }]); persist(); });
+      ok('(precondition: her other tab owes her midwife)', !!(await until(async () => Object.values(await owedKeys(B)).some((v) => v.indexOf('ct-tab') >= 0), 5000)), Object.keys(await owedKeys(B)));
+      const wrote = await until(async () => care(await adminGet(carePath)).includes('ct-tab'), 12000);
+      ok('T her other tab writes nothing of hers while the deletion runs', !wrote, await adminGet(carePath));
+      await tia.P.evaluate(() => window.__releaseDel());
       const del = await Promise.race([tia.P.evaluate(() => window.__del), sleep(90000).then(() => 'timed out')]).catch((e) => 'threw ' + e.message);
       ok('T her account deletion finishes', del === 'ok', del);
       await sleep(5000);
-      const left = await adminGet(tia.matPath);
-      ok('T nothing of her health is there once her account is deleted', !((left && jdata(left).weights) || []).some((w) => w.id === 'w-tab'), left);
+      ok('T nothing of her health is there once her account is deleted', (await adminGet(carePath)) === null, await adminGet(carePath));
       await tia.P.browserContext().close();
     }
 
