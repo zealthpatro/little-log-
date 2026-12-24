@@ -322,6 +322,8 @@ const TREE = [
   { name: 'push-reminder-cats', cmd: ['node', 'test/push-reminder-cats.test.js'] },
   { name: 'signin-canary',  cmd: ['node', 'test/signin-canary.test.js'] },
   /* The funnel: derivation, Worker, client, and the plan they all answer to. Each proven red. */
+  { name: 'prelaunch', cmd: ['node', 'test/prelaunch.test.mjs'] },
+  { name: 'handover-pilot', cmd: ['node', 'tools/handover_pilot.mjs', '--self-test'] },
   { name: 'funnel-core',    cmd: ['node', 'test/funnel-core.test.js'] },
   { name: 'funnel-worker',  cmd: ['node', 'test/funnel-worker.test.js'] },
   /* The native wrapper routes each link once per open (getLaunchUrl answers with the process's LAST link on
@@ -370,6 +372,11 @@ const TREE = [
      three setItem rows and one closed fold, no emoji, a short sub; the privacy line on the baby and feed sheets;
      the greeting by first name; "Bo is all set up". Seen red on main 0ad138a3 (38 failed). */
   { name: 'onboarding-calm', cmd: ['node', 'test/onboarding-calm.test.js', 'url'] },
+  /* Font-harness findings (17 Dec 2026): at 320px the first-run chooser's top (the "Cubby" wordmark) sat above
+     scrollTop 0, and the running-timer banner pushed Stop past its edge; and a cold load fetched the same
+     variable-font bytes once per weight. Seen red on main 94a92a31 (v506): 28 failed. --self-test stages each
+     failure on the fixed tree (the old centring, a too-wide Stop, two weights on two identical files). */
+  { name: 'narrow-fonts',   cmd: ['node', 'test/narrow-and-fonts.test.js', 'url', '--self-test'] },
   /* A link invite is signed with the sender's first name, the way the email invite is (inviterName), not the
      bear label. Static; --self-test stages the old nameForUid expression and requires it red. */
   { name: 'inviter-name',   cmd: ['node', 'test/inviter-name.test.js', '--self-test'] },
@@ -451,6 +458,9 @@ const TREE = [
      Offline: a TestFlight text log and a simulator .ips of one crash share a signature, known/new/regressed
      follow the build numerically, each alert fires once, and no tester address reaches a report. */
   { name: 'crash-watch',    cmd: ['node', 'tools/crash_watch.js', '--self-test'] },
+  /* daily-watch: is the app up, does sign-in pass, are the numbers written (tools/daily_watch.js, launchd
+     com.cubby.daily-watch). Offline: every verdict from fixtures, and a known problem is not news twice. */
+  { name: 'daily-watch',    cmd: ['node', 'tools/daily_watch.js', '--self-test'] },
   /* No "Continue with Apple" on Android (founder A-9, 27 Nov): appleBtnHtml lifted into a vm with Capacitor
      stubbed as android, ios and absent. Watched red on the parent and on a mutant that hides it on iOS too. */
   { name: 'apple-button-android', cmd: ['node', 'test/apple-button-android.test.js'] },
