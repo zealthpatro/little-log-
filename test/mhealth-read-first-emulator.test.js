@@ -358,7 +358,7 @@ const FAULTS = `(() => {
         const held = Object.create(tx);
         held.get = (ref) => {
           const p = String((ref && ref.path) || '');
-          const no = (window.__holdMat && /\\/mhealth\\/[^/]+\\/cat\\//.test(p)) || (window.__holdJourney && isJourney(ref));
+          const no = (window.__holdMat && /\\/mhealth\\/[^/]+\\/cat\\//.test(p)) || ((window.__holdJourney || window.__muteAnswer) && isJourney(ref));
           if (no) { window.__asksHeld = (window.__asksHeld || 0) + 1; return Promise.reject(Object.assign(new Error('staged: no answer yet'), { code: 'unavailable' })); }
           return tx.get(ref);
         };
