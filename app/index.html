@@ -835,6 +835,8 @@ body{
 .home-today .since-row{gap:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:16px 0;box-shadow:none;}
 .home-today .since-card{min-width:0;background:none;border-radius:0;padding:0 12px;box-shadow:none;}
 .home-today .since-card + .since-card{border-left:1px solid var(--line);}
+/* Here the three cells are one card: Night's tile hairline (the outline rule near the top) drew a box inside it. */
+[data-theme="night"] .home-today .since-card{outline:none;}
 .home-today .since-card .k{font-size:var(--fs-small);text-transform:none;letter-spacing:0;color:var(--ink-soft);}
 .home-today .since-card .v{font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;line-height:1.4;margin-top:5px;}
 .home-today .since-card .w{font-size:var(--fs-small);color:var(--ink-soft);margin-top:4px;}
