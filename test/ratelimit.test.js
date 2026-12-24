@@ -55,6 +55,7 @@ const ROUTES = [
   { tag: 'invite_send', binding: 'SIGNIN_RATE_LIMITER', req: () => new Request(HOST + '/api/send-invite', { method: 'POST', headers: same, body: '{}' }) },
   { tag: 'newsletter', binding: 'NEWSLETTER_RATE_LIMITER', req: () => new Request(HOST + '/api/newsletter', { method: 'POST', headers: same, body: '{}' }) },
   { tag: 'step', binding: 'STEP_RATE_LIMITER', req: () => new Request(HOST + '/api/step', { method: 'POST', headers: same, body: '{}' }) },
+  { tag: 'health', binding: 'STEP_RATE_LIMITER', req: () => new Request(HOST + '/api/health', { headers: { 'CF-Connecting-IP': IP } }) },
   { tag: 'dose', binding: 'DOSE_RATE_LIMITER', req: () => new Request(HOST + '/api/dose', { method: 'POST', headers: same, body: '{"n":"v1.not.real"}' }) },
   { tag: 'game_gcreate', binding: 'GAMES_RATE_LIMITER', db: true, req: () => new Request(HOST + '/api/game/create', { method: 'POST', headers: same, body: '{}' }) },
   { tag: 'game_guess', binding: 'GAMES_RATE_LIMITER', db: true, req: () => new Request(HOST + '/api/game/abcd1234/guess', { method: 'POST', headers: same, body: '{}' }) },

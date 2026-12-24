@@ -175,7 +175,7 @@ the measured numbers, so it fails on a regression in kind (full-shell rebuild, u
 per-second document sweep), not on laptop noise.
 
 ## If a push breaks prod — rollback
-- **Site/app (Cloudflare):** the dashboard keeps every deployment → Deployments → **Rollback** to the last good one (instant). Or `git revert` + push.
+- **Site/app (Cloudflare):** the dashboard keeps every deployment → Deployments → **Rollback** to the last good one. This is the instant path. Then `git revert` on a branch and merge it by PR: main takes nothing else, and CI has to pass first.
 - **Service worker stuck:** bump `app/sw.js` CACHE and redeploy; the SW is network-first for HTML/JS so a bump clears stale assets.
 - **Firestore rules:** the pre-hardening rules are the parent of commit `c2e3389` in git history — paste that back into the Firebase console (rules deploy is NOT via git push).
 

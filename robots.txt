@@ -1,3 +1,4 @@
+# Copying, scraping for reuse and AI training are not allowed: https://little-cubby.com/terms/
 User-agent: *
 Allow: /
 

@@ -15,8 +15,13 @@ compatibility_date = "2025-06-01"
 [triggers]
 crons = ["*/15 * * * *", "7 * * * *"]
 
+# What ships is BUILT: tools/build_site.js copies the tracked files .assetsignore does not exclude into
+# .site-build/ and takes our comments out on the way. wrangler runs it before every deploy and version upload.
+[build]
+command = "node tools/build_site.js"
+
 [assets]
-directory = "./"
+directory = "./.site-build"
 binding = "ASSETS"
 # Serve the branded /404.html (with a real 404 status) for any unmatched path,
 # instead of an empty-body 404.

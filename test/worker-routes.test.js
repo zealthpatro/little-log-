@@ -45,6 +45,9 @@ function idToken(uid, email) {
   return head + '.' + body + '.' + nodeCrypto.sign('RSA-SHA256', Buffer.from(head + '.' + body), idPair.privateKey).toString('base64url');
 }
 
+/* /api/game/create is signed in only (Dec 2026); the rest of the guessing game stays open to guests. */
+const hostHeaders = (h) => Object.assign({ Origin: HOST, authorization: 'Bearer ' + idToken('game-host-uid') }, h);
+
 /* A D1-shaped shim over real SQLite. `log` records every statement run; throwOn makes matching SQL
    fail when it runs, the way a D1 error surfaces. */
 function makeD1(opts) {
@@ -245,7 +248,7 @@ const newToken = () => 'tok' + String(++tokSerial).padStart(5, '0') + 'abcdefghi
     let refuse = /^greveal:/;
     const keys = [];
     const env = Object.assign({ GAMES_DB: d1, GAMES_RATE_LIMITER: { async limit(o) { keys.push(o.key); return { success: !refuse.test(o.key) }; } } }, BASE_ENV);
-    const made = await call(w, 'POST', '/api/game/create', { title: 'Bump' }, env);
+    const made = await call(w, 'POST', '/api/game/create', { title: 'Bump' }, env, hostHeaders());
     ok('a game is created', made.status === 200 && made.body && !!made.body.hostKey, made);
     const r = await call(w, 'POST', '/api/game/' + made.body.code + '/reveal', { hostKey: made.body.hostKey, result: 'F' }, env);
     ok('a refused reveal is a 429', r.status === 429, r);
@@ -261,7 +264,7 @@ const newToken = () => 'tok' + String(++tokSerial).padStart(5, '0') + 'abcdefghi
     const w = await isolate();
     const d1 = makeD1();
     const env = Object.assign({ GAMES_DB: d1 }, BASE_ENV);
-    const made = await call(w, 'POST', '/api/game/create', { title: 'Bump' }, env);
+    const made = await call(w, 'POST', '/api/game/create', { title: 'Bump' }, env, hostHeaders());
     const code = made.body.code, hostKey = made.body.hostKey;
     d1.raw.exec("CREATE TABLE IF NOT EXISTS hubs (code TEXT PRIMARY KEY, owner_uid TEXT, title TEXT, created_at INTEGER); CREATE TABLE IF NOT EXISTS hub_games (id TEXT PRIMARY KEY, hub_code TEXT, type TEXT, prompt TEXT, status TEXT DEFAULT 'open', result TEXT DEFAULT '', created_at INTEGER); CREATE TABLE IF NOT EXISTS hub_guesses (id TEXT PRIMARY KEY, game_id TEXT, hub_code TEXT, nickname TEXT, guess TEXT, note TEXT, relation TEXT, created_at INTEGER); INSERT INTO hubs VALUES ('hubx1234','u','Our baby',1); INSERT INTO hub_games VALUES ('gm1','hubx1234','sex','Boy or girl?','open','',1)");
     const writes = () => d1.raw.prepare('SELECT (SELECT COUNT(*) FROM games) + (SELECT COUNT(*) FROM guesses) + (SELECT COUNT(*) FROM hub_guesses) AS n').get().n;
@@ -279,7 +282,15 @@ const newToken = () => 'tok' + String(++tokSerial).padStart(5, '0') + 'abcdefghi
       ok(name + ': no Origin or Referer is refused', none.status === 403, none);
       ok(name + ': another site is refused', evil.status === 403 && evilRef.status === 403, [evil.status, evilRef.status]);
       ok(name + ': and nothing was written', writes() === n0 && d1.raw.prepare('SELECT result FROM games WHERE code = ?').get(code).result === r0, [writes(), n0]);
-      const mine = await call(w, 'POST', p, b, env, { Referer: HOST + '/g/' + code });
+      const own = { Referer: HOST + '/g/' + code };
+      if (name === 'create') {
+        const anon = await call(w, 'POST', p, b, env, own);
+        const junk = await call(w, 'POST', p, b, env, Object.assign({ authorization: 'Bearer not.a.token' }, own));
+        ok('create: our own page with no sign-in, or a made-up one, is refused and writes nothing',
+          anon.status === 401 && junk.status === 401 && writes() === n0, [anon.status, junk.status, writes(), n0]);
+        own.authorization = 'Bearer ' + idToken('game-host-uid');
+      }
+      const mine = await call(w, 'POST', p, b, env, own);
       ok(name + ': the companion: our own page goes through', mine.status === 200, mine);
     }
     const read = await call(w, 'GET', '/api/game/' + code, undefined, env, {});
@@ -292,7 +303,7 @@ const newToken = () => 'tok' + String(++tokSerial).padStart(5, '0') + 'abcdefghi
     const d1 = makeD1();
     const env = Object.assign({ GAMES_DB: d1, GAMES_DAILY_CAP: '5' }, BASE_ENV);
     d1.raw.exec("CREATE TABLE IF NOT EXISTS hubs (code TEXT PRIMARY KEY, owner_uid TEXT, title TEXT, created_at INTEGER); CREATE TABLE IF NOT EXISTS hub_games (id TEXT PRIMARY KEY, hub_code TEXT, type TEXT, prompt TEXT, status TEXT DEFAULT 'open', result TEXT DEFAULT '', created_at INTEGER); CREATE TABLE IF NOT EXISTS hub_guesses (id TEXT PRIMARY KEY, game_id TEXT, hub_code TEXT, nickname TEXT, guess TEXT, note TEXT, relation TEXT, created_at INTEGER); INSERT INTO hubs VALUES ('hubx1234','u','Our baby',1); INSERT INTO hub_games VALUES ('gm1','hubx1234','sex','Boy or girl?','open','',1)");
-    const made = await call(w, 'POST', '/api/game/create', {}, env);
+    const made = await call(w, 'POST', '/api/game/create', {}, env, hostHeaders());
     const code = made.body && made.body.code;
     const st = [made.status];
     st.push((await call(w, 'POST', '/api/game/' + code + '/guess', { nickname: 'A', guess: 'F' }, env)).status);
@@ -319,18 +330,18 @@ const newToken = () => 'tok' + String(++tokSerial).padStart(5, '0') + 'abcdefghi
     const wc = await isolate();
     const dc = makeD1();
     const envc = Object.assign({ GAMES_DB: dc, GAMES_DAILY_CAP: '5' }, BASE_ENV);
-    const g = await call(wc, 'POST', '/api/game/create', {}, envc);
+    const g = await call(wc, 'POST', '/api/game/create', {}, envc, hostHeaders());
     const many = await Promise.all(Array.from({ length: 40 }, (_, i) => call(wc, 'POST', '/api/game/' + g.body.code + '/guess', { nickname: 'n' + i, guess: 'M' }, envc)));
     const rows = dc.raw.prepare('SELECT COUNT(*) n FROM guesses').get().n;
     ok('forty at once with a ceiling of five: four guesses stored after the create, no more', rows === 4 && many.filter((r) => r.status === 200).length === 4, [rows, many.map((r) => r.status).join('')]);
 
     const wd = await isolate();
     const dd = makeD1({ throwOn: /games_writes_total/ });
-    const ge = await call(wd, 'POST', '/api/game/create', {}, Object.assign({ GAMES_DB: dd }, BASE_ENV));
+    const ge = await call(wd, 'POST', '/api/game/create', {}, Object.assign({ GAMES_DB: dd }, BASE_ENV), hostHeaders());
     ok('a D1 error on the ceiling itself answers 500, never escapes the handler', !ge.threw && ge.status === 500 && ge.body && ge.body.error === 'db_error', ge);
     const wz = await isolate();
     const dz = makeD1();
-    const gz = await call(wz, 'POST', '/api/game/create', {}, Object.assign({ GAMES_DB: dz }, BASE_ENV));
+    const gz = await call(wz, 'POST', '/api/game/create', {}, Object.assign({ GAMES_DB: dz }, BASE_ENV), hostHeaders());
     ok('with no GAMES_DAILY_CAP set, the default ceiling (5000) lets a write through', gz.status === 200, gz);
   }
 
@@ -387,6 +398,37 @@ const newToken = () => 'tok' + String(++tokSerial).padStart(5, '0') + 'abcdefghi
     ok('the companion: a numeric code is still read as digits (too short here: invalid_code, as before)', numCode.status === 400 && numCode.body && numCode.body.error === 'invalid_code', numCode);
     const poisonEmail = await call(w, 'POST', '/api/signin-code', { email: { toString: 1 } }, env);
     ok('and an email object built to break String() is bad_request on the email routes too', poisonEmail.status === 400 && poisonEmail.body && poisonEmail.body.error === 'bad_request', poisonEmail);
+  }
+
+  console.log('\n10. one body cap on every API route, and a public health answer with no usage numbers in it');
+  {
+    const w = await isolate();
+    const env = Object.assign({ GAMES_DB: makeD1(), NEWSLETTER_DB: makeD1() }, BASE_ENV);
+    const src = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+    const listed = [...src.matchAll(/url\.pathname === '(\/api\/[a-z/-]+)'\) \{\s*(?:\/\*[\s\S]*?\*\/\s*)?if \(request\.method !== 'POST'\)/g)].map((m) => m[1]);
+    ok('the POST routes are read from worker.js itself, so a new one is covered the day it appears', listed.length >= 9 && listed.includes('/api/dose') && listed.includes('/api/signin-code'), listed);
+    const big = JSON.stringify({ email: 'a@example.com', x: 'y'.repeat(17 * 1024) });
+    const posts = listed.filter((p) => p !== '/api/usage').concat(['/api/game/create', '/api/game/abcd1234/guess', '/api/game/abcd1234/reveal', '/api/hub/create', '/api/hub/abcd1234/guess']);
+    for (const p of posts) {
+      const r = await call(w, 'POST', p, big, env);
+      ok(p + ': a 17 KB body is 413 too_large', !r.threw && r.status === 413 && r.body && r.body.error === 'too_large', r);
+    }
+    let pulled = 0;
+    const endless = new ReadableStream({ pull(c) { pulled++; if (pulled > 2000) c.close(); else c.enqueue(new Uint8Array(1024).fill(97)); } });
+    const s = await w.fetch(new Request(HOST + '/api/signin-code', { method: 'POST', duplex: 'half', body: endless, headers: { Origin: HOST } }), env, ctx);
+    ok('a body that never states its length is dropped at the cap, not read to the end', s.status === 413 && pulled < 40, [s.status, pulled]);
+    const fits = await call(w, 'POST', '/api/signin-code', { email: 'not-an-address', x: 'y'.repeat(15 * 1024) }, env);
+    ok('the companion: 15 KB still reaches the route, headers and all', fits.status === 400 && fits.body && fits.body.error === 'invalid_email', fits);
+
+    const d1 = makeD1();
+    d1.raw.exec("CREATE TABLE ops_state (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)");
+    d1.raw.prepare('INSERT INTO ops_state VALUES (?,?,?)').run('push_last_run', JSON.stringify({ due: 41, sent: 37, failed: 0, userErrors: 3 }), Date.now() - 120000);
+    const h = await call(w, 'GET', '/api/health', undefined, Object.assign({ GAMES_DB: d1 }, BASE_ENV), {});
+    ok('/api/health says reminders are running and how long ago', h.status === 200 && h.body.cronHealthy === true && h.body.cron.ageMin === 2, h);
+    ok('and never how many were due or sent', JSON.stringify(Object.keys(h.body.cron)) === '["ageMin"]' && !/41|37/.test(JSON.stringify(Object.assign({}, h.body, { time: 0 }))), h.body);
+    d1.raw.prepare('UPDATE ops_state SET value = ?').run(JSON.stringify({ due: 41, sent: 0, failed: 41 }));
+    const sick = await call(w, 'GET', '/api/health', undefined, Object.assign({ GAMES_DB: d1 }, BASE_ENV), {});
+    ok('the companion: a run that delivered nothing still reads unhealthy', sick.body.cronHealthy === false && sick.body.cronDelivering === false, sick.body);
   }
 
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}

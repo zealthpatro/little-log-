@@ -2628,7 +2628,7 @@ function gameCode(n) {
 async function gameState(code, env) {
   const g = await env.GAMES_DB.prepare('SELECT title,result,status FROM games WHERE code=?').bind(code).first();
   if (!g) return json({ error: 'not_found' }, 404);
-  const rows = ((await env.GAMES_DB.prepare('SELECT nickname,guess,note FROM guesses WHERE code=? ORDER BY created_at').bind(code).all()).results) || [];
+  const rows = ((await env.GAMES_DB.prepare('SELECT nickname,guess,note FROM guesses WHERE code=? ORDER BY created_at LIMIT 300').bind(code).all()).results) || [];
   const tally = { F: rows.filter(r => r.guess === 'F').length, M: rows.filter(r => r.guess === 'M').length };
   return json({ title: g.title, status: g.status, result: g.result || '', tally, guesses: rows });
 }
@@ -2691,6 +2691,9 @@ async function gameRoute(request, env, url) {
   if (method === 'POST' && !sameOriginWrite(request)) return json({ error: 'forbidden' }, 403);
   if (parts.length === 3 && parts[2] === 'create' && method === 'POST') {
     if (gamesDayFull() || await gameRateLimited(request, env, 'gcreate')) return json({ error: 'rate_limited' }, 429);
+    /* Signed in only. The app has made hubs (/api/hub/create) since June 2026 and never calls this one; left
+       open, it was the one route where a stranger could create something of their own. */
+    try { await verifyFirebaseToken(bearer(request)); } catch (e) { return json({ error: 'unauthorized' }, 401); }
     await ensureGamesSchema(env);
     const b = await request.json().catch(() => ({}));
     const title = (b.title || 'Our baby').toString().trim().slice(0, 40) || 'Our baby';
@@ -2914,7 +2917,7 @@ async function hubState(code, env) {
   const games = ((await env.GAMES_DB.prepare('SELECT id,type,prompt,status,result FROM hub_games WHERE hub_code=? ORDER BY created_at').bind(code).all()).results) || [];
   const out = [];
   for (const g of games) {
-    const rows = ((await env.GAMES_DB.prepare('SELECT nickname,guess,note,relation FROM hub_guesses WHERE game_id=? ORDER BY created_at').bind(g.id).all()).results) || [];
+    const rows = ((await env.GAMES_DB.prepare('SELECT nickname,guess,note,relation FROM hub_guesses WHERE game_id=? ORDER BY created_at LIMIT 300').bind(g.id).all()).results) || [];
     out.push({ id: g.id, type: g.type, prompt: g.prompt || '', status: g.status, result: g.result || '', count: rows.length, guesses: rows });
   }
   // owner_uid is intentionally NOT returned: guests must never see who owns the hub.
@@ -3621,6 +3624,7 @@ const usageIsolate = usageNewIsolate();
 /* The body, read as a stream and stopped as soon as it passes maxBytes, whether or not the request states
    its length, so a chunked upload of many megabytes is never buffered. Bytes are counted, not UTF-16
    units. Returns the text, or null when it is too large. */
+const API_BODY_MAX = 16 * 1024;
 async function usageReadCapped(request, maxBytes) {
   if (Number(request.headers.get('content-length') || 0) > maxBytes) return null;
   if (!request.body) return '';
@@ -3836,6 +3840,16 @@ export default {
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    /* ONE BODY CAP FOR EVERY API ROUTE, here so that a new route cannot forget it. Thirteen routes read
+       request.json() with no limit, so one caller could make the Worker buffer and parse megabytes. The
+       largest honest body is an ID token and an address, about 2 KB. /api/usage and /api/step keep their own
+       smaller caps, and answer some requests before reading a body at all. A GET or HEAD is passed through as it
+       came: no route reads its body, and a Request cannot be rebuilt with one (the constructor throws). */
+    if (url.pathname.startsWith('/api/') && request.body && request.method !== 'GET' && request.method !== 'HEAD' && url.pathname !== '/api/usage' && url.pathname !== '/api/step') {
+      let raw; try { raw = await usageReadCapped(request, API_BODY_MAX); } catch (e) { return json({ error: 'bad_request' }, 400); }
+      if (raw === null) return json({ error: 'too_large' }, 413);
+      request = new Request(request.url, { method: request.method, headers: request.headers, body: raw });
+    }
     // Apple universal links. When Cubby is installed, iOS opens the APP (not Safari) for these paths —
     // so an email sign-in link taps straight into the wrapper (finishing in the webview's own storage
     // instead of Safari's, which is the whole reason email couldn't complete in the app), and a
@@ -4015,6 +4029,8 @@ export default {
     }
 
     if (url.pathname === '/api/health') {
+      // Each call reads D1, whose daily allowance the games and account deletion share.
+      if (await rateLimited(env.STEP_RATE_LIMITER, 'health:' + clientIpKey(request), 'health')) return json({ error: 'rate' }, 429);
       const now = Date.now();
       let cron = null;
       if (env.GAMES_DB) {
@@ -4037,7 +4053,9 @@ export default {
          it keeps the old meaning rather than reading as a new failure. */
       const cronDelivering = cron ? !(cron.failed > 0 && cron.sent === 0) : true;
       const cronHealthy = cron ? !!(cronFresh && !cron.queryError && cron.fallback !== 'failed' && cronDelivering) : null;
-      return json({ ok: true, time: now, cron, cronHealthy, cronFresh, cronDelivering });
+      /* Public, so it says whether reminders are running and how long ago, never how many were sent: that is
+         a usage number. The counts are in the push_run log line and in ops_state. */
+      return json({ ok: true, time: now, cron: cron && { ageMin: cron.ageMin }, cronHealthy, cronFresh, cronDelivering });
     }
     // Account deletion reaches into D1, which Firestore rules cannot govern: the guessing-game hubs
     // are keyed by Firebase uid. The client calls this while still signed in; we verify the token

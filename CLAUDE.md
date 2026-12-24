@@ -2,9 +2,9 @@
 
 One calm, private place for a parent to track pregnancy and baby life. PWA at app/
 (entry URL /app/), marketing site at the repo root, one Cloudflare Worker (worker.js)
-for sign-in mail, push crons and the tiny APIs. Deploy = push to main; Cloudflare
-serves this whole directory, and .assetsignore (*.md) is why root docs like this one
-never reach production.
+for sign-in mail, push crons and the tiny APIs. Deploy = push to main; tools/build_site.js
+builds what ships (tracked files, comments out), and .assetsignore (*.md) is why root docs
+like this one never reach production.
 
 ## Verify against THIS tree, then ship
 - `node tools/gates.js` runs every gate against this checkout on a port it picks

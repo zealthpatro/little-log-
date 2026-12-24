@@ -22,7 +22,7 @@ const MAX_LINES = 60;
 const EXT = /\.(md|js|py|rules|toml|css|html|sh|json|xml|txt)$/;
 // Gitignored by design and absent in fresh worktrees and CI checkouts, but still worth naming
 // in CLAUDE.md (the symlink instruction is the whole point of mentioning it).
-const SKIP = new Set(['tools/node_modules']);
+const SKIP = new Set(['tools/node_modules', '.site-build']);
 /* In a git worktree .git is a FILE that points at the main repository, so ".git/hooks" never exists under
    ROOT there, and this gate went red in EVERY worktree over a doc that was correct: a permanently red gate
    in exactly the place parallel work happens. .git paths resolve against git's COMMON dir, which is the

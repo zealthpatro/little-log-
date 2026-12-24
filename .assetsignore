@@ -24,6 +24,8 @@ worker.js
 .github
 test
 firebase.json
+.firebaserc
+capacitor.config.json
 ios
 android
 native-ios
@@ -53,3 +55,7 @@ storage.rules
 # Chaos and fuzz output (gitignored too): open bugs with repro steps, never published.
 chaos-failures
 reports-dryrun
+
+# The built site (tools/build_site.js). It is what ships; it is never shipped inside itself.
+.site-build
+.site-build.new
