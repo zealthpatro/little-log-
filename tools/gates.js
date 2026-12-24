@@ -687,6 +687,8 @@ const EMU_GATES = [
   { name: 'signout-offline-owner-emu', self: ['node', 'test/signout-offline-owner-emulator.test.js'] }, // an offline Log out keeps her journey tick and BP reading saved just before (T95; real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
   { name: 'removed-records-ui', self: ['node', 'test/removed-records-ui.test.js'] }, // ...from the note, and from account deletion
+  { name: 'member-list-emu', self: ['node', 'test/member-list-emulator.test.js'] }, // someone joins, leaves or changes role while her phone is closed: Firestore lives at the next launch (real library, the server's bytes late on the wire)
+  { name: 'member-list-mut', self: ['node', 'test/member-list-emulator.test.js', '--self-test'], mut: mutOf('test/member-list-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
   { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry, and after correcting an unanswered one keeps the correction (real rules, real IndexedDB)

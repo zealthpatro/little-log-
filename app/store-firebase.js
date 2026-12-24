@@ -218,6 +218,12 @@
      journey payload, so they are not duplicated into `data`. */
   var PREG_META_KEYS = ['ownerUid', 'id']; // routing, not journey payload
   var pregUnsub = [];     // pregnancy-journey doc listeners
+  /* The listeners on the other members' journeys, one per member, kept when the member list changes (v524).
+     `at` is 'waiting' until the server has answered, then 'open' or 'refused'. A waiting one is never let go or asked
+     again: Firestore 10.12.2 loses count of a listener that is dropped and started again with its refusal still on the
+     way, and is dead until the page is opened again (docs/postmortems/2026-12-24-member-list-change-kills-firestore.md,
+     test/member-list-emulator.test.js). `gone`: she has left the family, so nothing it says is shown. */
+  var pregOthers = {}, pregFor = null; // pregFor: the family and person they were started for
   var pregOwner = null;   // uid whose journey we are currently listening to
   var pregBack = false;   // her own listener has had her journey from the server, not only her own write's echo
   var pregShared = [];    // sharedWith[] for the journey (last seen, so a data write keeps consent)
@@ -2825,9 +2831,15 @@
   // Listen to the journey doc we're permitted to read: the owner reads her own;
   // a non-owner tries each member's doc (ones not shared with us fail permission and are ignored).
   function ensurePregListeners(uidNow) {
+    if (pregFor && pregFor.ref === hhRef && pregFor.uid === uidNow) { followMemberList(uidNow); return; }
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub = []; pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null;
     if (!hhRef || !uidNow) return;
+    pregFor = { ref: hhRef, uid: uidNow };
+    pregUnsub.push(function () {
+      Object.keys(pregOthers).forEach(function (m) { try { pregOthers[m].stop(); } catch (e) {} });
+      pregOthers = {}; pregFor = null;
+    });
     var base = hhRef.collection('pregnancy');
     /* Her own journey doc, read by two listeners: the journey's, and one asking for metadata so the server's
        answer is seen even when it brings nothing new (pregAnsweredFor: her doors wait for it). Either one's
@@ -2891,23 +2903,52 @@
     }
     listenOwn();
     // A non-owner: try every other member's journey doc. Not shared with us -> permission-denied, ignored.
-    var members = (window.LL.members && Object.keys(window.LL.members)) || [];
-    members.forEach(function (m) {
-      if (m === uidNow) return;
-      pregUnsub.push(base.doc(m).onSnapshot(function (doc) {
-        if (!doc.exists) { if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); } return; }
-        applyingRemote = true; pregOwner = m; applyPregJourney(m, doc.data()); applyingRemote = false;
-        ensureMaternalListeners(uidNow);
-        ensureOtherPregPhotoListener(m); // her doc is readable -> her photo bytes are too
-        if (booted) rerender();
-      }, function (e) {
-        // We WERE reading this member's journey and now can't: she removed us from sharedWith. Losing
-        // read access has to clear the pregnancy we were rendering — otherwise the week hero and the
-        // size-of-a-fruit line keep updating forever on a journey we are no longer permitted to see,
-        // and after a loss that is the exact thing the charter forbids. Distinct from the ordinary
-        // "never shared with us" error, where pregOwner !== m and there is correctly nothing to clear.
-        if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); }
-      }));
+    Object.keys(window.LL.members || {}).forEach(function (m) { if (m !== uidNow) listenOther(m, uidNow); });
+  }
+  // Somebody joined, left or changed role. Whoever is still here keeps her listener, and what it has shown stays. Her own
+  // two stay as they are: refused, they ask again by themselves (listenOwn).
+  function followMemberList(uidNow) {
+    var now = window.LL.members || {};
+    Object.keys(pregOthers).forEach(function (m) {
+      var it = pregOthers[m], back = it.gone && m in now;
+      it.gone = !(m in now);
+      if (back && it.last) it.show(it.last);
+      if (!it.gone) return;
+      if (pregOwner === m) { pregOwner = null; pregShared = []; knownPregJourney = null; knownPrecon = null; }
+      if (it.at !== 'waiting') letGoOfOther(m);
+    });
+    // A new member is asked for. So is one who was refused: her journey may have been shared since.
+    Object.keys(now).forEach(function (m) {
+      if (m !== uidNow && (!pregOthers[m] || pregOthers[m].at === 'refused')) listenOther(m, uidNow);
+    });
+  }
+  function letGoOfOther(m) {
+    var it = pregOthers[m]; delete pregOthers[m];
+    try { it.stop(); } catch (e) {}
+  }
+  function listenOther(m, uidNow) {
+    var it = pregOthers[m] = { at: 'waiting', gone: false, last: null, show: show, stop: null };
+    function show(doc) {
+      if (!doc.exists) { if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); } return; }
+      applyingRemote = true; pregOwner = m; applyPregJourney(m, doc.data()); applyingRemote = false;
+      ensureMaternalListeners(uidNow);
+      ensureOtherPregPhotoListener(m); // her doc is readable -> her photo bytes are too
+      if (booted) rerender();
+    }
+    it.stop = hhRef.collection('pregnancy').doc(m).onSnapshot(function (doc) {
+      it.last = doc;
+      if (!(doc.metadata && doc.metadata.fromCache)) it.at = 'open';
+      if (!it.gone) show(doc);
+      else if (it.at === 'open') letGoOfOther(m);
+    }, function (e) {
+      it.at = 'refused';
+      if (it.gone) { letGoOfOther(m); return; }
+      // We WERE reading this member's journey and now can't: she removed us from sharedWith. Losing
+      // read access has to clear the pregnancy we were rendering — otherwise the week hero and the
+      // size-of-a-fruit line keep updating forever on a journey we are no longer permitted to see,
+      // and after a loss that is the exact thing the charter forbids. Distinct from the ordinary
+      // "never shared with us" error, where pregOwner !== m and there is correctly nothing to clear.
+      if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); }
     });
   }
   /* ---------- the shared preparation checklist (precon), the one field a partner writes ----------
@@ -4140,7 +4181,7 @@
 
     var prefs = loadPrefs();
     var gotApp = false, gotEvents = false;
-    var lastMembersSig = null; // resubscribe journey listeners only when membership changes
+    var lastMembersSig = null; // look at the journey listeners again only when membership changes
     // What a quick close left unsent (see flushPendingPush). Each half is put back by the first snapshot
     // it belongs to; the stored copy goes once both are back in memory, where the next hide saves them again.
     var outbox = readOutbox(user.uid, hid);
@@ -4201,7 +4242,7 @@
         try { if (window.cubbyClaimAvatar) window.cubbyClaimAvatar(); } catch (e) {}
       }, 2000);
       // Pregnancy-journey listeners depend on the member set (a non-owner tries each member's
-      // doc). (Re)subscribe whenever membership changes, including the very first snapshot.
+      // doc). The very first snapshot starts them; a later change of the list only adds and lets go.
       var membersSig = stableStringify(d.members || {});
       if (membersSig !== lastMembersSig) { lastMembersSig = membersSig; ensurePregListeners(user.uid); }
       // PRIV-2: only owners sync the memberEmails subcollection (rules deny it to everyone
