@@ -1131,6 +1131,15 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ww-line .ww-s{font-size:var(--fs-body);font-weight:600;line-height:1.45;color:var(--ink-soft);margin-top:4px;}
 .ww-line .ww-x{position:absolute;top:6px;right:6px;width:28px;height:28px;border:none;background:none;
   color:var(--ink-faint);font-size:var(--fs-lead);line-height:1;cursor:pointer;font-family:var(--font-body);border-radius:50%;}
+/* Hand over: one quiet row under the three answers, free for good. A row, not a card, so it never
+   competes with them; it opens the note sheet, which is where the words are. */
+.ho-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface);
+  border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;margin:-4px 0 16px;cursor:pointer;
+  font-family:var(--font-body);color:var(--ink);}
+.ho-row svg{width:20px;height:20px;flex-shrink:0;color:var(--ink-soft);}
+.ho-row .ho-t{font-size:var(--fs-base);font-weight:800;line-height:1.3;}
+.ho-row .ho-s{font-size:var(--fs-body);font-weight:600;line-height:1.4;color:var(--ink-soft);margin-top:2px;}
+.ho-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);margin:-4px 0 14px;}
 /* On the Log surface the same line sits under a button rather than under the three answers, so it
    keeps the block rhythm instead of the -4px tuck that pulls it up against the since-row. */
 .ww-line.ww-log{margin-top:0;}
@@ -2448,6 +2457,8 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 <script src="milestone-data.js"></script>
 <!-- Ages and month days, shared with the widgets: the first render reads it. -->
 <script src="since-rules.js"></script>
+<!-- Today's rhythm: pure maths and the hand-over note (logs in, words out). The first render reads it. -->
+<script src="rhythm.js"></script>
 <script defer src="journey-catalogue.js"></script>
 <script>
 /* ============================================================
@@ -5419,6 +5430,7 @@ function renderHome(){
   const sinceNappy = sinceCard('diaper','Last nappy', lastDiaper);
   const firstLine = firstEntryLine();
   const wwLine = wakeWindowLine();
+  const hoRow = handoverRow();
   const w = {};
   w.coach = (gsCard || homeHidden('coach')) ? '' : coachMark('home','Last feed, last sleep, last nappy, right where you look first 👋','Log below, and the tabs hold your Log, Album and Health.');
   w.consent = consentBanners();
@@ -5485,6 +5497,7 @@ function renderHome(){
     </div>
     ${firstLine}
     ${wwLine}
+    ${hoRow}
     ${surfaceUp ? surfaceCard : ''}
     ${slot('top')}
     ${quickBlock}
@@ -5676,6 +5689,54 @@ function wakeWindowRecap(){
     <button class="ww-x" onclick="hideWwLog()" aria-label="Hide this note from your timeline">×</button>
   </div>`;
 }
+/* ---- Hand over: a short note for whoever takes over (Today's rhythm, commit 1, free for good) ----
+   The words come from app/rhythm.js (CubbyRhythm.note), which reads only feeds, sleeps and nappies, so no
+   medicine, health entry, pregnancy or mood can reach a note that leaves Cubby. She reads it, may add one
+   line of her own, then shares or copies it. Nothing is sent unless she taps. With two or more babies in the
+   baby years (twins), one note carries each of them. */
+function handoverBabies(){
+  const b=activeBaby(); if(!b) return [];
+  const young=state.babies.filter(x=>x && stageOf(x)==='baby');
+  return (stageOf(b)==='baby' && young.length>1) ? young : [b];
+}
+function handoverInput(own){
+  const bs=handoverBabies();
+  return { now: now(), events: state.events, own: own,
+    babies: bs.map(x=>{ const t=timersFor(x.id).sleep; return { id:x.id, name:x.name, asleepSince: t&&t.start||null }; }) };
+}
+function handoverRow(){
+  if(myLossHolding() || !window.CubbyRhythm) return '';
+  const bs=handoverBabies(); if(!bs.length) return '';
+  const week=now()-7*86400000, ids={}; bs.forEach(x=>{ ids[x.id]=1; });
+  if(!state.events.some(e=>ids[e.babyId] && !e.deleted && CubbyRhythm.NOTE_TYPES[e.type] && e.time>=week)) return '';
+  const who=bs.length>1?'the babies':escapeHtml(bs[0].name||'your baby');
+  return `<button class="ho-row" type="button" onclick="openHandover()">${I.upload}<span><span class="ho-t">Hand over</span><span class="ho-s" style="display:block">A short note for whoever is with ${who}.</span></span></button>`;
+}
+/* "Read it, then share it" holds only if what goes out is what she read. So the note is fixed when the sheet
+   opens (its clock and the entries as they were), her own line is the one thing that changes it, and Copy and
+   Share send the text on the screen, never a fresh one: a feed someone logs meanwhile, or the minute turning
+   over, waits for the next note. */
+var _hoBase=null;
+function handoverText(){ const el=document.getElementById('hoOwn'); return _hoBase ? CubbyRhythm.note(Object.assign({}, _hoBase, {own: el?el.value:''})) : ''; }
+function hoShown(){ const p=document.getElementById('hoNote'); return p ? p.textContent : ''; }
+function openHandover(){
+  const bs=handoverBabies(); if(!bs.length||!window.CubbyRhythm) return;
+  const who=bs.length>1?'the babies':escapeHtml(bs[0].name||'your baby');
+  _hoBase=handoverInput(''); _hoBase.events=state.events.slice();
+  openSheet(`<h2>Hand over</h2><div class="sub">A short note for whoever is with ${who}. Read it, then share it.</div>
+    <pre class="visit-sum" id="hoNote">${escapeHtml(CubbyRhythm.note(_hoBase))}</pre>
+    <div class="field"><label for="hoOwn">Add a line of your own</label><input id="hoOwn" maxlength="${CubbyRhythm.OWN_LINE_MAX}" placeholder="For example: milk in the fridge" oninput="refreshHandover()"></div>
+    <div class="ho-hint">Nothing else from Cubby is added.</div>
+    <div class="row2"><button class="btn-ghost" style="border:1.5px solid var(--line);border-radius:14px;margin-top:0" onclick="copyHandover()">Copy</button><button class="btn-primary btn-calm" style="margin-top:0" onclick="shareHandover()">Share</button></div>`);
+}
+function refreshHandover(){ const p=document.getElementById('hoNote'); if(p) p.textContent=handoverText(); }
+function rhythmCount(outcome){ try{ if(window.cubbyTrack) window.cubbyTrack('rhythm.card',{outcome:outcome}); }catch(_ut){} }
+function copyHandover(){
+  const t=hoShown(); if(!t) return; rhythmCount('note_copied');
+  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(()=>toast('Note copied')).catch(()=>toast('Could not copy')); }
+  else toast('Copy not supported here');
+}
+function shareHandover(){ const t=hoShown(); if(!t) return; rhythmCount('note_shared'); shareTextOut('Hand over',t,'Note copied'); }
 function renderHero(){
   const ph=heroPhotos();
   if(!ph.length){
