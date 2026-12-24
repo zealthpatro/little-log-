@@ -295,7 +295,7 @@ function partD() {
 
   // The list of failures, run: this exact file, compiled.
   const d = tmp('javac');
-  fs.writeFileSync(path.join(d, 'Main.java'), 'package com.littlecubby.app; public class Main { public static void main(String[] a) { for (int c = -16; c <= 0; c++) System.out.print(CubbyLoadFailure.showsScreen(c) ? "" + c + "," : ""); System.out.println(); for (int s : new int[]{200,404,429,499,500,502,522}) System.out.print(CubbyLoadFailure.showsScreenForStatus(s) ? s + "," : ""); System.out.println(); for (String u : new String[]{"https://little-cubby.com/__/auth/action?x=1", "https://little-cubby.com.evil.example/", "http://little-cubby.com/app/", null}) System.out.println(CubbyLoadFailure.retryUrl(u, "https://little-cubby.com/app/")); } }');
+  fs.writeFileSync(path.join(d, 'Main.java'), 'package com.littlecubby.app; public class Main { public static void main(String[] a) { for (int c = -16; c <= 0; c++) System.out.print(CubbyLoadFailure.showsScreen(c) ? "" + c + "," : ""); System.out.println(); for (int s : new int[]{200,404,429,499,500,502,522}) System.out.print(CubbyLoadFailure.showsScreenForStatus(s) ? s + "," : ""); System.out.println(); for (String u : new String[]{"https://little-cubby.com/__/auth/action?x=1", "https://little-cubby.com.evil.example/", "http://little-cubby.com/app/", null, "https://little-cubby.com/app/?join=TESTCODE#from=notification"}) System.out.println(CubbyLoadFailure.retryUrl(u, "https://little-cubby.com/app/")); } }');
   const c = spawnSync('javac', ['-d', d, path.join(d, 'Main.java'), path.join(SRC, J + 'CubbyLoadFailure.java')], { encoding: 'utf8' });
   if (c.error || (c.status !== 0 && /Unable to locate a Java|No Java runtime/i.test(c.stderr))) { console.log('  --   no javac here: the failure list was read by the build, not run'); return; }
   const out = spawnSync('java', ['-cp', d, 'com.littlecubby.app.Main'], { encoding: 'utf8' }).stdout.split('\n');
@@ -303,6 +303,8 @@ function partD() {
   ok('a server error shows it; a missing page does not', out[1] === '500,502,522,', out[1]);
   const APP = 'https://little-cubby.com/app/';
   ok('"Try again" reopens our own failed link, and only ours', out[2] === 'https://little-cubby.com/__/auth/action?x=1' && out[3] === APP && out[4] === APP && out[5] === APP, out.slice(2));
+  // On a page that already has this address, one with a # in it only jumps inside that page: the server is never asked.
+  ok('and without its # part, so the server is really asked again', out[6] === APP + '?join=TESTCODE', out[6]);
 }
 try { main(); } finally {
   for (const d of TMPS) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* a leftover temp dir is not a verdict */ } }

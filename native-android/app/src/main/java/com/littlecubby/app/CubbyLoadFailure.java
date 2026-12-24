@@ -39,9 +39,13 @@ final class CubbyLoadFailure {
         return status >= 500;
     }
 
-    /** What "Try again" opens: the link that failed when it is on the app's own site (a sign-in link), else the app. */
+    /**
+     * What "Try again" opens: the link that failed when it is on the app's own site (a sign-in link), else the app.
+     * Never its # part: on a page that already has this address that is only a jump inside the page, and the
+     * server is not asked again. All Cubby puts there is a notification's marker for the usage count.
+     */
     static String retryUrl(String failed, String app) {
         final String site = app.substring(0, app.indexOf('/', app.indexOf("//") + 2) + 1);
-        return failed != null && failed.startsWith(site) ? failed : app;
+        return failed != null && failed.startsWith(site) ? failed.split("#", 2)[0] : app;
     }
 }
