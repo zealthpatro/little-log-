@@ -114,8 +114,9 @@ const TREE = [
   /* What the summary prints of a failing gate: every FAIL line and the 3 after it survive the elision. */
   { name: 'failure-excerpt', cmd: ['node', 'tools/gates.js', '--self-test-excerpt'] },
   /* A page error in a test with the real Firestore client says where it happened and what the server had just sent,
-     never what was in it (24 Dec 2026). --self-test breaks the helper seven ways first. */
-  { name: 'crash-report', cmd: ['node', 'test/crash-report.test.js', '--self-test'] },
+     never what was in it (24 Dec 2026). --self-test breaks the helper seven ways first.
+     'url' because it opens Chrome: it serves its own page and ignores the address. */
+  { name: 'crash-report', cmd: ['node', 'test/crash-report.test.js', '--self-test', 'url'] },
   /* Every gate has a time limit (run() below): a gate that never ends, and what it started, are killed, its FAIL line
      names the limit and its last line, the next gate runs; each signal the runner ends on takes the running gate
      with it; the header names the gates with no recorded time. Against a real runner in a temp tree, with thirteen

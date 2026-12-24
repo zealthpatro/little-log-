@@ -10,6 +10,8 @@
  * Every line it prints starts with CRASH, which tools/gates.js never leaves out of a failing gate's excerpt.
  * It prints the KIND of a reply (a target added or removed and its number, a document changed, an error's code),
  * never what was in one: no path, no name, no token. Addresses in the stack lose their query.
+ * Limit: an error thrown by code a test itself put in the page (page.evaluate) shows only as "Script error.", with no
+ * stack: Chrome hides it. That is not an empty report, and the client's own failures are not affected.
  * It only looks on: each piece of a reply is read after the client's own read() has been given it, and nothing is
  * held back, copied or asked for. test/crash-report.test.js.
  */
