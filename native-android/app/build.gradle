@@ -90,13 +90,14 @@ kotlin {
     }
 }
 
-// Packaging a release needs a version and the upload key. Anything else (tests, debug) does not.
+// Packaging a release needs a version, the upload key and a commit that holds the whole source. Anything else (tests, debug) does not.
 gradle.taskGraph.whenReady { graph ->
     if (graph.hasTask(":app:bundleRelease") || graph.hasTask(":app:assembleRelease")) {
         def missing = []
         if (!cubbyVersionCode) missing << "-PcubbyVersionCode"
         if (!cubbyVersionName) missing << "-PcubbyVersionName"
         if (!cubbyKeystoreFile.exists()) missing << "keystore.properties in the keys folder"
+        if (!(cubbyBuiltFrom ==~ /[0-9a-f]{8,40}/)) missing << "every Android source committed (this one is " + cubbyBuiltFrom + ")"
         if (!missing.isEmpty()) {
             throw new GradleException("A release build needs " + missing.join(", ") + ". Missing, so nothing was packaged.")
         }

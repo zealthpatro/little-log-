@@ -173,6 +173,7 @@ if (missingFiles.length === 0) {
   ok('app/build.gradle applies Android, Kotlin and the Compose plugin', /'com\.android\.application'/.test(app) && /'org\.jetbrains\.kotlin\.android'/.test(app) && /'org\.jetbrains\.kotlin\.plugin\.compose'/.test(app));
   ok('app/build.gradle applies google-services unconditionally (no try, no servicesJSON.text) and last', !/\btry\b/.test(app) && !/servicesJSON/.test(app) && /apply plugin: 'com\.google\.gms\.google-services'\s*$/.test(app.trim()));
   ok('versionCode and versionName come from cubbyVersionCode and cubbyVersionName, with debug defaults', /cubbyVersionCode/.test(app) && /cubbyVersionName/.test(app) && /0\.0\.0-dev/.test(app));
+  ok('and unless every Android source is in the commit it names: neither "+edited" nor "unknown" is a plain commit', /^        if \(!\(cubbyBuiltFrom ==~ \/\[0-9a-f\]\{8,40\}\/\)\) missing << /m.test(app));
   ok('release packaging is refused without the version properties or keystore.properties', /bundleRelease/.test(app) && /assembleRelease/.test(app) && /GradleException/.test(app) && /keystore\.properties/.test(app));
   ok('signing reads ~/.android-keys, never a path in the repo, and the config is assigned only when the file exists', /user\.home/.test(app) && /\.android-keys/.test(app) && /signingConfig signingConfigs\.release/.test(app) && /keystoreFile\.exists\(\)/.test(app.replace(/cubbyKeystoreFile/g, 'keystoreFile')));
   ok('the keys folder honours CUBBY_ANDROID_KEYS, as configure does', /System\.getenv\("CUBBY_ANDROID_KEYS"\)/.test(app));
