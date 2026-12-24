@@ -23,6 +23,19 @@ if (cubbyKeystoreFile.exists()) {
 def cubbyVersionCode = project.findProperty("cubbyVersionCode")
 def cubbyVersionName = project.findProperty("cubbyVersionName")
 
+// The commit this app is made from, written into it: aapt2 dump resources app.apk | grep -A1 cubby_built_from
+// "+edited" says the Android sources had changes no commit holds. GIT_* goes: inside a hook it names another checkout.
+def cubbyGit = { String... args ->
+    def b = new ProcessBuilder(["git", "-C", rootDir.parent] + (args as List))
+    b.environment().keySet().removeAll { it.startsWith("GIT_") }
+    def p = b.redirectError(ProcessBuilder.Redirect.DISCARD).start()
+    def out = p.inputStream.getText("UTF-8").trim()
+    p.waitFor() == 0 ? out : null
+}
+def cubbyCommit = cubbyGit("rev-parse", "--short=8", "HEAD")
+def cubbyEdits = cubbyGit("status", "--porcelain", "--", "native-android", "tools/cap_android_configure.js", "capacitor.config.json")
+def cubbyBuiltFrom = cubbyCommit == null || cubbyEdits == null ? "unknown" : cubbyCommit + (cubbyEdits.isEmpty() ? "" : "+edited")
+
 android {
     signingConfigs {
         release {
@@ -44,6 +57,7 @@ android {
         versionCode cubbyVersionCode ? cubbyVersionCode.toString().toInteger() : 1
         versionName cubbyVersionName ? cubbyVersionName.toString() : "0.0.0-dev"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        resValue "string", "cubby_built_from", cubbyBuiltFrom
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -106,6 +120,24 @@ tasks.register("refuseStockArt") {
     }
 }
 preBuild.dependsOn("refuseStockArt")
+
+// Gradle builds android/, a copy. No build packs a copy that is not the source: on 24 December 2026 one held the code
+// of hours before, and every check that followed graded the old app under the new commit's name.
+tasks.register("refuseStaleCopy") {
+    def copy = rootDir.toPath()
+    def source = copy.resolveSibling("native-android")
+    outputs.upToDateWhen { false }
+    doLast {
+        def list = { root -> fileTree(root.toFile()).files.findAll { it.name != ".DS_Store" }.collect { root.relativize(it.toPath()).toString() } }
+        def ours = list(source)
+        if (!ours.contains("app/build.gradle")) throw new GradleException("no native-android/ beside android/ to compare it with.")
+        def stale = ours.findAll { !copy.resolve(it).toFile().exists() || java.nio.file.Files.mismatch(source.resolve(it), copy.resolve(it)) != -1L }
+        // a class we removed stays behind in the copy, and would still be built
+        stale += list(copy.resolve("app/src/main/java")).collect { "app/src/main/java/" + it }.findAll { !ours.contains(it) }
+        if (!stale.isEmpty()) throw new GradleException("android/ is not a copy of native-android/: " + stale.sort().join(", ") + ". Run node tools/cap_android_configure.js; a file only android/ has must go by hand.")
+    }
+}
+preBuild.dependsOn("refuseStaleCopy")
 
 repositories {
     flatDir{

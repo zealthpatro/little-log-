@@ -246,6 +246,12 @@ function partC() {
   const gradle = rd(path.join(SRC, 'app/build.gradle'));
   const guarded = (g) => /^preBuild\.dependsOn\("refuseStockArt"\)/m.test(g) && /^    def list = file\("stock-art\.sha256"\)/m.test(g) && /^            throw new GradleException\("Capacitor's stock icon/m.test(g);
   ok('every build runs refuseStockArt first (preBuild depends on it) against the same list, and it throws', guarded(gradle));
+  // 24 December 2026: a build packed android/ as it was hours before, and a whole round of checks graded the old app under
+  // the new commit's name. The rule runs inside Gradle; here only that every build meets it (seen red in a real build too).
+  const fresh = (g) => /^preBuild\.dependsOn\("refuseStaleCopy"\)/m.test(g) && /outputs\.upToDateWhen \{ false \}/.test(g) && /^        if \(!stale\.isEmpty\(\)\) throw new GradleException\(/m.test(g);
+  ok('every build runs refuseStaleCopy first: android/ must be native-android/, byte for byte', fresh(gradle));
+  ok('and that line can fail: a build that does not depend on it', !fresh(gradle.replace('preBuild.dependsOn("refuseStaleCopy")', '')));
+  ok('every build says which commit it was made from', /^        resValue "string", "cubby_built_from", cubbyBuiltFrom$/m.test(gradle) && /rev-parse/.test(gradle));
   ok('the same check goes red when that line, or the refusal, is commented out', !guarded(gradle.replace('preBuild.dependsOn("refuse', '// preBuild.dependsOn("refuse')) && !guarded(gradle.replace('throw new GradleException("Capacitor\'s stock', '// throw new GradleException("Capacitor\'s stock')));
 
   // The real drawing: every stock file has a drawn one in its place, and none of them is stock.
