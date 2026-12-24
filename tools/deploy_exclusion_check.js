@@ -47,6 +47,8 @@ const INTERNAL = ['.git', '.claude', '.githooks', '.github', 'tools', 'test', 'w
   /* The admin Worker (Cubby Ops). Already inside `workers`; named on its own as well so that removing
      the broad line one day cannot put the admin's code on the public site (admin spec §4.1, S35). */
   'workers/admin',
+  /* The Paddle billing Worker, on its own line for the same reason (Paddle plan PR1). */
+  'workers/pro-billing',
   /* Local working folders (WORK_DIRS below): wrangler's cache and state, and screenshot proof sets. */
   '.wrangler', 'proof'];
 /* One concrete public URL per excluded class, asked of production. */
@@ -57,6 +59,8 @@ const MUST_404 = ['.githooks/pre-push', '.githooks/pre-commit', '.github/workflo
   'design/audit', 'design/firestore.published.rules', 'storage.rules',
   // The admin Worker's entry file and config (admin spec S35): production must 404 both.
   'workers/admin/src/index.mjs', 'workers/admin/wrangler.toml',
+  // The Paddle billing Worker's rules module (Paddle plan PR1).
+  'workers/pro-billing/paddle-core.js',
   // The widgets' generated native files (plan 1 Task 6): committed, so a deploy of the folder would serve them.
   'native-ios/CubbyWidget/Generated.swift', 'native-android/app/src/main/res/values/widget_strings.xml'];
 const MUST_200 = ['/', '/app/'];
@@ -193,50 +197,62 @@ function checkWork(assetsText, gitText, root, label) {
   return served.length + tracked.length;
 }
 
-/* The admin Worker (admin spec §4.1, S5, S35). Three things, each able to go red:
-   1. every TRACKED file under workers/admin/ is kept off the main site by .assetsignore, as git's
+/* A Worker of its own under workers/ (the admin Worker: admin spec §4.1, S5, S35; the Paddle billing Worker:
+   Paddle plan PR1, held to the same bar). Three things, each able to go red:
+   1. every TRACKED file under its directory is kept off the main site by .assetsignore, as git's
       check-ignore reads it (the same rules wrangler applies), and still is with the broad `workers`
-      line removed, so the explicit `workers/admin` line carries it on its own;
-   2. no key-shaped file exists under workers/admin/ AT ALL, fenced or not: its secrets live only in
+      line removed, so its own explicit line carries it;
+   2. no key-shaped file exists under its directory AT ALL, fenced or not: its secrets live only in
       Worker secrets (wrangler secret put);
    3. its wrangler file has no second front door: workers_dev = false, preview_urls = false, and no
-      [assets] directory unless run_worker_first = true; and no secret is written into [vars]. */
+      [assets] directory unless run_worker_first = true; no secret name is assigned anywhere in it; and,
+      where it has one yet, the route is its own host. The billing Worker gets its route with the pay
+      page (PR1b), so until then it has no door at all. */
 const ADMIN_SECRETS = ['ACCESS_AUD', 'ACCESS_TEAM_DOMAIN', 'ADMIN_PEOPLE', 'FIREBASE_READER_SA', 'INTERNAL_UIDS'];
-function adminFiles(root) {
-  const r = spawnSync('git', ['-C', root, 'ls-files', '-z', 'workers/admin'], { env: cleanGitEnv() });
+const BILLING_SECRETS = ['PADDLE_API_KEY', 'PADDLE_WEBHOOK_SECRET', 'FIREBASE_SA_KEY', 'BILLING_BIND_SECRET',
+  'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'LEMONSQUEEZY_API_KEY', 'LS_WEBHOOK_SECRET'];
+const ADMIN_W = { name: 'the admin Worker', dir: 'workers/admin', secrets: ADMIN_SECRETS,
+  route: { re: /^\s*routes\s*=.*admin\.little-cubby\.com/m, says: 'the route is not admin.little-cubby.com' } };
+const BILLING_W = { name: 'the Paddle billing Worker', dir: 'workers/pro-billing', secrets: BILLING_SECRETS, route: null };
+function trackedUnder(root, dir) {
+  const r = spawnSync('git', ['-C', root, 'ls-files', '-z', dir], { env: cleanGitEnv() });
   return r.status === 0 ? r.stdout.toString().split('\0').filter(Boolean) : [];
 }
-function checkAdminWrangler(text, label) {
+function adminFiles(root) { return trackedUnder(root, ADMIN_W.dir); }
+function checkDoors(text, label, w) {
   const code = text.split('\n').map((l) => l.replace(/#.*$/, '')).join('\n');
   const bad = [];
   if (!/^\s*workers_dev\s*=\s*false\s*$/m.test(code)) bad.push('workers_dev = false is missing');
   if (!/^\s*preview_urls\s*=\s*false\s*$/m.test(code)) bad.push('preview_urls = false is missing');
   const assets = /^\s*\[assets\]\s*$([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(code);
   if (assets && !/^\s*run_worker_first\s*=\s*true\s*$/m.test(assets[1])) bad.push('[assets] without run_worker_first = true');
-  for (const n of ADMIN_SECRETS) if (new RegExp('^\\s*' + n + '\\s*=', 'm').test(code)) bad.push(n + ' is written into the file');
-  if (!/^\s*routes\s*=.*admin\.little-cubby\.com/m.test(code)) bad.push('the route is not admin.little-cubby.com');
+  for (const n of w.secrets) if (new RegExp('^\\s*' + n + '\\s*=', 'm').test(code)) bad.push(n + ' is written into the file');
+  if (w.route && !w.route.re.test(code)) bad.push(w.route.says);
   ok(label + ': no second front door, no [assets] before the check, no secret in the file', bad.length === 0, bad.join('; '));
   return bad;
 }
-function checkAdmin(ignoreText, root, label, files) {
+function checkAdminWrangler(text, label) { return checkDoors(text, label, ADMIN_W); }
+function checkWorkerDir(ignoreText, root, label, files, w) {
   console.log('\n' + label);
-  files = files || adminFiles(root);
-  ok('the admin Worker has tracked files to check (' + files.length + ')', files.length > 0);
+  files = files || trackedUnder(root, w.dir);
+  ok(w.name + ' has tracked files to check (' + files.length + ')', files.length > 0);
   const cov = coverage(ignoreText, files);
   const open = files.filter((f) => !cov.get(f));
-  ok('every tracked file under workers/admin/ is kept off the main site', open.length === 0, 'served: ' + open.slice(0, 5).join(', '));
+  ok('every tracked file under ' + w.dir + '/ is kept off the main site', open.length === 0, 'served: ' + open.slice(0, 5).join(', '));
   const narrow = ignoreText.split('\n').filter((l) => l.trim() !== 'workers').join('\n');
   const cov2 = coverage(narrow, files);
   const open2 = files.filter((f) => !cov2.get(f));
-  ok('and still is with the broad `workers` line gone (the explicit workers/admin line holds)', open2.length === 0, 'served: ' + open2.slice(0, 5).join(', '));
-  const { hits } = walk(path.join(root, 'workers', 'admin'));
-  ok('no key-shaped file exists under workers/admin/ at all', hits.length === 0, hits.map((h) => h.rel + ' (' + h.why + ')').join(', '));
+  ok('and still is with the broad `workers` line gone (the explicit ' + w.dir + ' line holds)', open2.length === 0, 'served: ' + open2.slice(0, 5).join(', '));
+  const { hits } = walk(path.join(root, ...w.dir.split('/')));
+  ok('no key-shaped file exists under ' + w.dir + '/ at all', hits.length === 0, hits.map((h) => h.rel + ' (' + h.why + ')').join(', '));
   let toml = '';
-  try { toml = fs.readFileSync(path.join(root, 'workers', 'admin', 'wrangler.toml'), 'utf8'); } catch (e) {}
-  ok('workers/admin/wrangler.toml exists', !!toml);
-  checkAdminWrangler(toml, 'workers/admin/wrangler.toml');
+  try { toml = fs.readFileSync(path.join(root, ...w.dir.split('/'), 'wrangler.toml'), 'utf8'); } catch (e) {}
+  ok(w.dir + '/wrangler.toml exists', !!toml);
+  checkDoors(toml, w.dir + '/wrangler.toml', w);
   return open.length + open2.length + hits.length;
 }
+function checkAdmin(ignoreText, root, label, files) { return checkWorkerDir(ignoreText, root, label, files, ADMIN_W); }
+function checkBilling(ignoreText, root, label, files) { return checkWorkerDir(ignoreText, root, label, files, BILLING_W); }
 
 (async () => {
   console.log('\ndeploy exclusion: the repo is the deploy, so what is the deny-list missing?');
@@ -252,6 +268,8 @@ function checkAdmin(ignoreText, root, label, files) {
 
   try { checkAdmin(real, path.resolve(ROOT), 'the admin Worker, workers/admin/'); }
   catch (e) { ok('the admin check ran', false, e.message); }
+  try { checkBilling(real, path.resolve(ROOT), 'the Paddle billing Worker, workers/pro-billing/'); }
+  catch (e) { ok('the billing check ran', false, e.message); }
 
   if (BASE) {
     console.log('\nlive, ' + BASE);
@@ -370,6 +388,42 @@ function checkAdmin(ignoreText, root, label, files) {
     }
     t = adminTree({}, goodToml + '\n[assets]\ndirectory = "./public"\nrun_worker_first = true\n');
     ok('[assets] WITH run_worker_first = true is allowed (spec §4.1, builder\'s call)', reds(() => checkAdmin(real, t.d, 'scratch', t.files)) === 0);
+
+    /* The Paddle billing Worker, staged the same way (Paddle plan PR1). Secret names are built by
+       concatenation here, so this file assigns none. */
+    const billingTree = (extra, toml) => {
+      const files = Object.assign({ '.assetsignore': real, 'workers/pro-billing/paddle-core.js': 'export const x = 1;', 'workers/pro-billing/wrangler.toml': toml }, extra || {});
+      return { d: scratch(files), files: Object.keys(files).filter((f) => f.startsWith('workers/pro-billing/')) };
+    };
+    const billToml = fs.readFileSync(path.join(ROOT, 'workers', 'pro-billing', 'wrangler.toml'), 'utf8');
+    let b = billingTree({}, billToml);
+    ok('billing: the real wrangler file and .assetsignore, staged, are clean', reds(() => checkBilling(real, b.d, 'scratch', b.files)) === 0);
+    const noBill = real.split('\n').filter((l) => l.trim() !== 'workers' && l.trim() !== 'workers/pro-billing').join('\n');
+    ok('billing: with both `workers` and `workers/pro-billing` gone from .assetsignore, its files go RED', reds(() => checkBilling(noBill, b.d, 'scratch', b.files)) >= 2);
+    const billBroadOnly = real.split('\n').filter((l) => l.trim() !== 'workers/pro-billing').join('\n');
+    ok('billing: with only the broad line left, the "explicit line holds" check goes RED', reds(() => checkBilling(billBroadOnly, b.d, 'scratch', b.files)) >= 1);
+    const billNoLine = real.split('\n').filter((l) => l.trim() !== 'workers/pro-billing').join('\n');
+    const stagedStatic = (() => { const bf = fail; console.log = () => {}; checkStatic(billNoLine, 'scratch'); console.log = quiet; const n = fail - bf; fail = bf; return n; })();
+    ok('billing: a deny-list without the workers/pro-billing line goes RED in the static half too', stagedStatic >= 1, stagedStatic);
+    b = billingTree({ 'workers/pro-billing/keys/billing.json': '{"type": "service_account", "private' + '_key": "' + PK + '"}' }, billToml);
+    ok('billing: a service-account key planted under workers/pro-billing/ goes RED, though .assetsignore fences it', reds(() => checkBilling(real, b.d, 'scratch', b.files)) >= 1);
+    const SECRET_LINE = (n) => '\n' + n + ' = "x"\n';
+    for (const [label, toml] of [
+      ['workers_dev = true', billToml.replace(/^workers_dev = false$/m, 'workers_dev = true')],
+      ['no preview_urls line', billToml.replace(/^preview_urls = false$/m, '')],
+      ['an [assets] directory with no run_worker_first', billToml + '\n[assets]\ndirectory = "./public"\n'],
+      ['the Paddle API key name assigned in [vars]', billToml.replace('[vars]\n', '[vars]' + SECRET_LINE('PADDLE_' + 'API_KEY'))],
+      ['the webhook secret name assigned', billToml + SECRET_LINE('PADDLE_' + 'WEBHOOK_SECRET')],
+      ['the service-account name assigned', billToml + SECRET_LINE('FIREBASE_' + 'SA_KEY')],
+      ['the retired bind secret assigned', billToml + SECRET_LINE('BILLING_' + 'BIND_SECRET')],
+    ]) {
+      b = billingTree({}, toml);
+      ok('billing: a wrangler file with ' + label + ' goes RED', reds(() => checkBilling(real, b.d, 'scratch', b.files)) >= 1);
+    }
+    b = billingTree({}, billToml + '\n[assets]\ndirectory = "./public"\nrun_worker_first = true\n');
+    ok('billing: [assets] WITH run_worker_first = true is allowed', reds(() => checkBilling(real, b.d, 'scratch', b.files)) === 0);
+    b = billingTree({}, billToml.replace(/^(#.*)$/m, '$1\n# PADDLE_' + 'API_KEY = "a comment names it, which is fine"'));
+    ok('billing: a secret name inside a comment is not an assignment', reds(() => checkBilling(real, b.d, 'scratch', b.files)) === 0);
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

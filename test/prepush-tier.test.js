@@ -7,9 +7,11 @@
  * stdin: a push to main is refused before anything else runs (GitHub refuses it anyway: main needs passing
  * status checks, so the old hook spent 104-140 min of suite on a push that could not land); a branch push
  * runs NO gates (CI runs them on the PR); and a push that changes product code without a test is stopped
- * (tools/change_test_check.js). Each is only worth something if it is made from what git really hands the
- * hook, so this builds a throwaway repo in os.tmpdir(), copies in the REAL hook and the REAL
- * change_test_check.js, stands a stub in for tools/gates.js that records any call, and drives the hook two
+ * (tools/change_test_check.js). Since Dec 2026 a fourth: a push whose range holds a secret anywhere in its
+ * history is stopped (tools/secret_shape_check.js --stdin; section 7). Each is only worth something if it is
+ * made from what git really hands the hook, so this builds a throwaway repo in os.tmpdir(), copies in the REAL
+ * hook, the REAL change_test_check.js and secret_shape_check.js, stands a stub in for tools/gates.js that
+ * records any call, and drives the hook two
  * ways: with git's stdin lines written by hand, and through a real `git push` to a bare repo next to it.
  * Nothing outside the temp dir is touched; nothing is pushed anywhere real.
  *
@@ -60,6 +62,7 @@ git(['config', 'user.email', 'prepush@example.test']); git(['config', 'user.name
 w('.githooks/pre-push', fs.readFileSync(process.env.PREPUSH_HOOK || path.join(ROOT, '.githooks', 'pre-push'), 'utf8'));
 fs.chmodSync(path.join(W, '.githooks', 'pre-push'), 0o755);
 w('tools/change_test_check.js', fs.readFileSync(path.join(ROOT, 'tools', 'change_test_check.js'), 'utf8'));
+w('tools/secret_shape_check.js', fs.readFileSync(path.join(ROOT, 'tools', 'secret_shape_check.js'), 'utf8'));
 /* The stub: records its arguments, and fails when the test asks it to. */
 w('tools/gates.js', "require('fs').appendFileSync(" + JSON.stringify(CALLS) + ", JSON.stringify(process.argv.slice(2)) + '\\n');\n" +
   "process.exit(process.env.STUB_GATES_FAIL ? 1 : 0);\n");
@@ -162,6 +165,30 @@ const push3 = spawnSync('git', ['push', 'origin', 'feature:main'], { cwd: W, enc
 ok('6. and a real `git push origin feature:main` is refused up front', push3.status !== 0 && MAIN_MSG.test(push3.stdout + push3.stderr) && calls().length === 0, push3.stdout + push3.stderr);
 ok('6. so the bare origin\'s main is still the root commit, and its feature the rules commit',
   git(['rev-parse', 'main'], BARE) === root && git(['rev-parse', 'refs/heads/feature'], BARE) === rules && onTop !== rules, git(['rev-parse', 'main'], BARE));
+
+/* 7. A secret anywhere in the pushed range stops the push: added and then taken out again is still published.
+   The key is built here by concatenation, so this file never holds one. */
+const KEY = 'pdl_' + 'live_apikey_' + 'a1'.repeat(13) + '_' + 'Bc3'.repeat(7) + 'D' + '_' + 'e4F';
+const noKey = (out) => !out.includes(KEY) && !out.includes(KEY.slice(16));
+git(['checkout', '-q', '-b', 'leak', root]);
+const leak = commit({ 'workers/pro-billing/vars.toml': 'PADDLE_API_KEY = "' + KEY + '"\n', 'test/vars.test.js': 'x\n' }, 'config, with its test');
+r = hook(BRANCH(leak, 'leak'));
+ok('7. a branch push whose range adds a Paddle API key is refused, and no gate runs', r.code === 1 && /Push stopped: a secret is in the pushed range/.test(r.out) && r.calls.length === 0, r.out);
+ok('7. naming the file and what it holds, never the value', /workers\/pro-billing\/vars\.toml/.test(r.out) && /a Paddle API key/.test(r.out) && noKey(r.out), r.out);
+ok('7. and before change_test_check is asked', !/change needs test/.test(r.out), r.out);
+const unleak = commit({ 'workers/pro-billing/vars.toml': 'PADDLE_API_KEY is a Worker secret\n' }, 'take it out');
+r = hook(BRANCH(unleak, 'leak'));
+ok('7. the same key added and then removed in the range is still refused (both commits are published)', r.code === 1 && /a Paddle API key/.test(r.out) && noKey(r.out), r.out);
+git(['checkout', '-q', '-b', 'token', root]);
+const token = commit({ 'workers/pro-billing/vars.toml': 'PADDLE_CLIENT_TOKEN = "live_' + 'f6'.repeat(13) + 'g"\n', 'test/vars.test.js': 'y\n' }, 'the public client token, with its test');
+r = hook(BRANCH(token, 'token'));
+ok('7. companion: the public client-side token passes the same way in', r.code === 0 && !/secret/i.test(r.out.replace(/no gates run here/, '')), r.out);
+ok('7. companion: and that push reaches change_test_check, so the matcher above can see it when it runs', /change needs test/.test(r.out), r.out);
+git(['checkout', '-q', 'leak']);
+const push4 = spawnSync('git', ['push', 'origin', 'leak'], { cwd: W, encoding: 'utf8' });
+ok('7. a real `git push` of that range is refused by it, and the bare origin never gets the branch',
+  push4.status !== 0 && /a Paddle API key/.test(push4.stdout + push4.stderr) && noKey(push4.stdout + push4.stderr) &&
+  spawnSync('git', ['rev-parse', '--verify', '-q', 'refs/heads/leak'], { cwd: BARE, encoding: 'utf8' }).status !== 0, push4.stdout + push4.stderr);
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 console.log('PREPUSH-TIER: ' + (fail ? 'FAIL' : 'PASS'));

@@ -17,8 +17,10 @@
 #    passing status checks), so it used to fail only after the full suite had run here for 104-140 min.
 #    The way in is a PR: the daily train is `node tools/train.js --go`, which pushes train/<stamp> and
 #    opens its PR.
-# 2. tools/change_test_check.js reads the ranges: product code changed with no test or gate changed,
-#    and no "Test-exempt: <reason>" trailer, stops the push. It runs WITHOUT the machine push lock (below).
+# 2. tools/secret_shape_check.js --stdin reads every new object in the ranges: a Paddle key, a notification
+#    secret, a private key or a service-account key anywhere in them stops the push (the repo is public).
+# 3. tools/change_test_check.js reads the ranges: product code changed with no test or gate changed,
+#    and no "Test-exempt: <reason>" trailer, stops the push. Both run WITHOUT the machine push lock (below).
 # That is all. A branch push runs NO gates here: CI runs them on the PR (.github/workflows/gates.yml), and a
 # red PR cannot merge. The 23-minute Chrome-free run this hook used to make was the very command CI's `gates`
 # job runs again on the same tree minutes later.
@@ -33,6 +35,17 @@ if printf '%s\n' "$RANGES" | awk '$3 == "refs/heads/main" { found = 1 } END { ex
   echo "✋ This push targets main. main requires passing status checks, so GitHub refuses a direct push:"
   echo "   open a PR instead. Push your branch (git push origin HEAD:<your-branch>) and run"
   echo "   gh pr create --base main. The daily train does both: node tools/train.js --go"
+  exit 1
+fi
+
+# The secret scan of everything this push would publish: every new commit, file and message in the pushed range,
+# not only the tip, because a key added in one commit and removed in the next is still in the public history.
+# Read-only (git rev-list and cat-file), no ports, so like the check below it runs without the machine push lock.
+# It also catches a commit that skipped pre-commit with --no-verify.
+if ! printf '%s\n' "$RANGES" | node "$ROOT/tools/secret_shape_check.js" --stdin --quiet; then
+  echo ""
+  echo "Push stopped: a secret is in the pushed range. Take it out of the history (a new commit is not enough),"
+  echo "   and rotate it if it was ever pushed anywhere."
   exit 1
 fi
 
