@@ -416,6 +416,9 @@ async function until(fn, ms) {
   const beaLink = await P.evaluate(() => window.LL.createInviteLink({ relationship: 'Friend' }).then((r) => (r ? 'made' : null), (e) => 'threw: ' + e.message));
   await sleep(500);
   ok('G3 nothing on the page tried a write naming Ann\'s family since she left (feedback, the link Bea asked for)', (await writesNaming(P, hidA)).length === 0, { beaLink, writes: await writesNaming(P, hidA) });
+  // Before Bea's own first screen, whatever is drawn is swept (app/index.html cubbyEmptyPage). The sheet's words are what
+  // this row reads, so the page is hers a moment early.
+  await P.evaluate(() => window.cubbyPageOpen());
   const gapSheet = await familySheetText(P);
   ok('G4 the family sheet renders in the gap', gapSheet.includes('Family & sharing'), gapSheet.slice(0, 200));
   ok('G4 and shows none of Ann\'s roster, invites or links', namesIn(gapSheet, mk).length === 0, { names: namesIn(gapSheet, mk), text: gapSheet.slice(0, 300) });
