@@ -221,6 +221,12 @@ to a band. The CLI is `test/node_modules/.bin/firebase`, so nothing is fetched a
 emulator suite needs `JAVA_HOME` (or java on PATH) and `test/node_modules`. The tree server takes its
 port from the top of the same band when one is set.
 
+**The Firebase CLI's usage stats are off in every gate.** The runner gives each gate a config folder of its own
+(`XDG_CONFIG_HOME`) that says so, and links the rest of yours through; your own CLI setting is never read or
+written. With them on, a slow answer from Google turned four green emulator suites red (23 Dec 2026). The CLI's
+exit code still counts. `cli-stats` stages it: a stats host that never answers, a suite that fails, an emulator that
+cannot start.
+
 **The tree tier needs no java.** A gate that starts a Firestore emulator belongs in the emulator tier,
 however it starts it. The usage tracker is split that way: `usage-tracker` (tree tier, S0-S19 with S8b,
 and their mutants) needs only Chrome (its mutants run in two gates, `usage-tracker` with the plain suite and `usage-tracker-mut2`, by `--part=k/n`), and `usage-tracker-emu` (`tools/usage_tracker_check.js <url> --emulator
