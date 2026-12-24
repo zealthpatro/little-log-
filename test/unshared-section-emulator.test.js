@@ -112,7 +112,7 @@ const reader = (down) => {
     try { p = state.pregnancy; } catch (e) {}
     try { map = PhotoStore.map; } catch (e) {}
     const box = document.getElementById('scroll'), text = box ? box.textContent : '';
-    s.drawn = [document.querySelector('.week-hero') && 'week', /Zebra scan/.test(text) && 'visit', /BP reading/.test(text) && 'health', box && box.querySelector('.moment-card img') && 'photo'].filter(Boolean).join('+');
+    s.drawn = [document.querySelector('.week-hero') && 'week', /Zebra scan/.test(text) && 'visit', /BP reading/.test(text) && 'health', box && box.querySelector('.moment-card img:not(.mc-fruit)') && 'photo'].filter(Boolean).join('+');
     s.held = [p && 'week', p && (p.appts || []).some((a) => a.title === 'Zebra scan') && 'visit', p && (p.bp || []).some((b) => b.sys === 141) && 'health', map['ph-zebra'] && 'photo'].filter(Boolean).join('+');
     s.over = over();
     const whole = (document.getElementById('app') || {}).textContent || ''; // what his screen says where nothing is shown
@@ -237,7 +237,7 @@ const reader = (down) => {
   const tabs = async (page) => page.evaluate(async () => { // at rest: what his own taps show
     const out = {}, was = (() => { try { return pregView; } catch (e) { return ''; } })();
     let p = null; try { p = state.pregnancy; } catch (e) {} if (!p) return { pregnancy: 'none' };
-    for (const v of ['care', 'moments']) { pregGo(v); await new Promise((r) => setTimeout(r, 300)); const b = document.getElementById('scroll'); out[v] = { reading: /141\s*\/\s*91/.test(b.textContent), photos: b.querySelectorAll('.moment-card img').length }; }
+    for (const v of ['care', 'moments']) { pregGo(v); await new Promise((r) => setTimeout(r, 300)); const b = document.getElementById('scroll'); out[v] = { reading: /141\s*\/\s*91/.test(b.textContent), photos: b.querySelectorAll('.moment-card img:not(.mc-fruit)').length }; }
     pregGo(was || 'week'); return out;
   });
   const again = async (ctx, tag, held, may, report) => {
