@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copied into android/ by tools/cap_android_configure.js from native-android/. Edit it there. -->
+<!-- The iPhone's cap-web/error.html, as a view: same words, sizes, colours and picture. It scrolls, so large
+     text on a small phone never pushes "Try again" out of reach. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/cubby_cant_open_bg"
+    android:clickable="true"
+    android:focusable="true">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="24dp">
+
+            <ImageView
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_marginBottom="20dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/cubby_logo" />
+
+            <TextView
+                android:id="@+id/cubby_cant_open_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:accessibilityHeading="true"
+                android:gravity="center"
+                android:maxWidth="360dp"
+                android:text="@string/cubby_cant_open_title"
+                android:textColor="@color/cubby_cant_open_ink"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.2"
+                android:maxWidth="360dp"
+                android:text="@string/cubby_cant_open_body"
+                android:textColor="@color/cubby_cant_open_soft"
+                android:textSize="16sp" />
+
+            <!-- 360dp, or the screen when that is narrower. match_parent would ignore maxWidth. -->
+            <Button
+                android:id="@+id/cubby_cant_open_retry"
+                style="@style/Widget.AppCompat.Button.Borderless"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:background="@drawable/cubby_cant_open_button"
+                android:maxWidth="360dp"
+                android:minWidth="360dp"
+                android:minHeight="52dp"
+                android:text="@string/cubby_cant_open_retry"
+                android:textAllCaps="false"
+                android:textColor="@color/cubby_cant_open_on_button"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/cubby_cant_open_note"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.2"
+                android:maxWidth="360dp"
+                android:textColor="@color/cubby_cant_open_soft"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

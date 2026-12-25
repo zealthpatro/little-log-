@@ -131,7 +131,7 @@ function checkTestExit(text) {
 
 /* Run a TEMP COPY of the script, sandboxed: an empty HOME, every build tool and every `bash tools/<x>.sh` the
    script runs stubbed (logging to reached.log, exiting stubExit), and every /tmp/ path pointed into the temp dir. */
-function runCopy(text, tag, argv, stubExit) {
+function runCopy(text, tag, argv, stubExit, opt = {}) {
   const t = tmp(tag);
   const home = path.join(t, 'home'); fs.mkdirSync(home);
   const stubs = path.join(t, 'stubs'); fs.mkdirSync(stubs);
@@ -139,12 +139,25 @@ function runCopy(text, tag, argv, stubExit) {
   const log = path.join(t, 'reached.log');
   const stub = (p, name) => { fs.writeFileSync(p, '#!/bin/sh\necho "' + name + ' $*" >> "' + log + '"\nexit ' + stubExit + '\n'); fs.chmodSync(p, 0o755); };
   for (const s of STUBBED) stub(path.join(stubs, s), s);
+  /* python3 answers the preflight's `import numpy` with exit 1 when this run is the numpy-less one */
+  if (opt.noNumpy) { fs.writeFileSync(path.join(stubs, 'python3'), '#!/bin/sh\necho "python3 $*" >> "' + log + '"\nexit 1\n'); fs.chmodSync(path.join(stubs, 'python3'), 0o755); }
   fs.mkdirSync(path.join(t, 'tools'));
   for (const m of text.matchAll(/^\s*bash\s+tools\/([\w.-]+\.sh)\b/gm)) stub(path.join(t, 'tools', m[1]), 'tools/' + m[1]);
   /* the offline-fallback compare reads these; identical, so a --test run gets as far as it would on a good tree */
   for (const d of ['cap-web', 'ios/App/App/public']) {
     fs.mkdirSync(path.join(t, d), { recursive: true });
     for (const f of ['index.html', 'error.html', 'logo.png']) fs.writeFileSync(path.join(t, d, f), 'same');
+  }
+  /* what the build needs from outside git (the preflight): a complete folder unless a run leaves some out */
+  const omit = opt.omit || [];
+  const have = (n) => !omit.includes(n);
+  if (have('node_modules')) fs.mkdirSync(path.join(t, 'node_modules', '@capacitor', 'cli'), { recursive: true });
+  if (have('package.json')) fs.writeFileSync(path.join(t, 'package.json'), '{}');
+  if (have('ios')) fs.mkdirSync(path.join(t, 'ios', 'App', 'App.xcodeproj'), { recursive: true });
+  else fs.rmSync(path.join(t, 'ios'), { recursive: true, force: true });
+  if (have('native-build')) {
+    fs.mkdirSync(path.join(t, 'native-build'));
+    for (const f of ['GoogleService-Info.plist', 'ExportOptions.plist']) fs.writeFileSync(path.join(t, 'native-build', f), 'x');
   }
   const sandboxed = text.split('/tmp/').join(sbx + '/');
   /* refuse to run a copy whose build paths would still land outside the temp dir */
@@ -322,7 +335,7 @@ function judge(text) {
   return CHECKS.map(([name, fn]) => {
     let r;
     try { r = fn(text); } catch (e) { r = { ok: false, detail: 'threw: ' + e.message }; }
-    return { id: name.slice(0, 3), name, ok: r.ok, detail: r.detail };
+    return { id: name.match(/^\([^)]+\)/)[0], name, ok: r.ok, detail: r.detail };
   });
 }
 
@@ -373,6 +386,50 @@ PLANTS.push(
     L.splice(g + 1, 0, line); return L.join('\n'); } },
 );
 /* <<< widgets-native */
+
+/* >>> preflight: a folder that is missing what lives outside git is named in ONE line before the first build step. */
+const PRE_START = '# >>> preflight';
+const PRE_END = '# <<< preflight';
+const onlyPython = (x) => x.reached.filter((l) => !l.startsWith('python3 '));
+function checkPreflight(text) {
+  const bare = runCopy(text, 'pre-bare', ['--test'], 0, { omit: ['node_modules', 'package.json', 'ios', 'native-build'] });
+  if (bare.refused) return { ok: false, detail: bare.refused };
+  if (bare.r.status !== 1) return { ok: false, detail: 'a bare folder run as --test exited ' + bare.r.status + ', not 1: ' + lastLine(bare) };
+  if (onlyPython(bare).length) return { ok: false, detail: 'a bare folder reached ' + onlyPython(bare)[0] + ' before the preflight stopped it' };
+  if (bare.out.split('\n').length !== 1) return { ok: false, detail: 'the stop is not one plain line: ' + bare.out };
+  for (const w of ['node_modules', 'package.json', 'ios/', 'GoogleService-Info.plist'])
+    if (!bare.out.includes(w)) return { ok: false, detail: 'a bare folder: the line does not name ' + w + ': ' + bare.out };
+  if (/ExportOptions|App Store key/.test(bare.out)) return { ok: false, detail: '--test named the upload-only files: ' + bare.out };
+
+  const py = runCopy(text, 'pre-numpy', ['--test'], 0, { noNumpy: true });
+  if (py.r.status !== 1 || onlyPython(py).length) return { ok: false, detail: 'a python3 without numpy: exit ' + py.r.status + ', reached ' + (onlyPython(py)[0] || 'nothing else') };
+  if (!/numpy/.test(py.out) || !/PATH="\/usr\/bin:/.test(py.out)) return { ok: false, detail: 'the numpy stop does not say what to do: ' + py.out };
+
+  const up = runCopy(text, 'pre-upload', [], 0, { omit: ['native-build'] });
+  if (up.r.status !== 1 || onlyPython(up).length) return { ok: false, detail: 'an upload run without native-build: exit ' + up.r.status + ', reached ' + (onlyPython(up)[0] || 'nothing else') };
+  for (const w of ['GoogleService-Info.plist', 'ExportOptions.plist', 'App Store key'])
+    if (!up.out.includes(w)) return { ok: false, detail: 'an upload run: the line does not name ' + w + ': ' + up.out };
+  if (/node_modules|package\.json|ios\//.test(up.out)) return { ok: false, detail: 'the line names what is present: ' + up.out };
+
+  const lines = text.split('\n');
+  const a = lines.findIndex((l) => l.startsWith(PRE_START)), b = lines.findIndex((l) => l.startsWith(PRE_END));
+  const firstStep = lines.findIndex((l, i) => !/^\s*#/.test(l) && /^\s*npx\s/.test(l));
+  if (a < 0 || b < a) return { ok: false, detail: 'no `# >>> preflight` ... `# <<< preflight` block' };
+  if (firstStep >= 0 && firstStep < b) return { ok: false, detail: 'a build step (line ' + (firstStep + 1) + ') comes before the preflight ends' };
+  return { ok: true };
+}
+CHECKS.push(['(10) a folder missing what lives outside git (node_modules, ios/, package.json, native-build, numpy, key) stops in one named line before any build step', checkPreflight]);
+const dropPreflight = (s) => { const L = s.split('\n'); const a = L.findIndex((l) => l.startsWith(PRE_START)), b = L.findIndex((l) => l.startsWith(PRE_END)); if (a < 0 || b < 0) return s; L.splice(a, b - a + 1); return L.join('\n'); };
+PLANTS.push(
+  { name: 'the preflight removed', expect: ['(10)'], apply: dropPreflight },
+  { name: 'the numpy check removed', expect: ['(10)'], apply: (s) => s.replace(/\{ \[ -n "\$PY" \][^\n]*\n[^\n]*need "numpy[^\n]*\n/, '') },
+  { name: 'ExportOptions.plist not checked', expect: ['(10)'], apply: (s) => s.split('\n').filter((l) => !/need "native-build\/ExportOptions\.plist"/.test(l)).join('\n') },
+  { name: 'the preflight moved below the first build step', expect: ['(10)'], apply: (s) => {
+    const L = s.split('\n'); const a = L.findIndex((l) => l.startsWith(PRE_START)), b = L.findIndex((l) => l.startsWith(PRE_END)); if (a < 0 || b < 0) return s;
+    const block = L.splice(a, b - a + 1); const n = L.findIndex((l) => /^\s*npx --no-install cap copy ios/.test(l)); if (n < 0) return s;
+    L.splice(n + 1, 0, ...block); return L.join('\n'); } },
+);
+/* <<< preflight */
 
 let fail = 0;
 const ok = (name, cond, detail) => {
