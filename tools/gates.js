@@ -219,6 +219,7 @@ const TREE = [
   { name: 'design-doc',      cmd: ['node', 'tools/design_doc_check.js', 'url'] },
   { name: 'component-dupe',  cmd: ['node', 'tools/component_dupe_check.js', 'url'] },
   { name: 'csub',           cmd: ['node', 'tools/csub_check.js', 'url'] },
+  { name: 'header-long-name', cmd: ['node', 'test/header-long-name.test.js', 'url', '--self-test'], mut: mutOf('test/header-long-name.test.js', MUT_APP) }, // a long baby name gives way, the light and settings buttons keep their place
   { name: 'touch-target',    cmd: ['node', 'tools/touch_target_check.js', 'url'] },
   { name: 'ipad-duo-polish', cmd: ['node', 'test/ipad-duo-polish.test.js', 'url'] },
   { name: 't88-ios-email-first', cmd: ['node', 'test/t88-ios-homescreen-email-first.test.js', 'url'] },
