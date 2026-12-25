@@ -173,6 +173,7 @@
   var matUnsub = [];      // mhealth doc listeners
   var matOwner = null;    // uid we are currently listening to
   var matShared = {};     // category -> sharedWith[] (last seen, so a data write keeps consent)
+  var matStarted = null;  // the pregnancy started here whose health lists are in matShared, empty until she says who
   var knownMat = {};      // category -> sig of last-synced {data, sharedWith} (diffing)
   /* What this phone last sent, or last took in, for each category and for her journey: { p: the pregnancy it went
      into, sig }. The server's answer to a save of hers reads as a change (updatedAt gets its real time), and folding
@@ -217,6 +218,15 @@
      in mhealth and is NEVER swept into the journey. ownerUid + id are routing metadata, not
      journey payload, so they are not duplicated into `data`. */
   var PREG_META_KEYS = ['ownerUid', 'id']; // routing, not journey payload
+  /* Is this the same pregnancy? By the moment it was started: every pregnancy has it, it is saved, and nothing changes
+     it. Its id is NOT saved (above), so comparing ids never told two apart. 'unknown' when only one side has one, or is
+     there at all: nothing of hers is dropped, refused or deleted on an 'unknown'. */
+  function samePreg(a, b) {
+    if (!a || !b) return 'unknown';
+    if (!a.createdAt && !b.createdAt) return 'same';
+    if (!a.createdAt || !b.createdAt) return 'unknown';
+    return String(a.createdAt) === String(b.createdAt) ? 'same' : 'other';
+  }
   var pregUnsub = [];     // pregnancy-journey doc listeners
   /* The listeners on the other members' journeys, one per member, kept when the member list changes (v524).
      `at` is 'waiting' until the server has answered, then 'open' or 'refused'. A waiting one is never let go or asked
@@ -227,6 +237,7 @@
   var pregOwner = null;   // uid whose journey we are currently listening to
   var pregBack = false;   // her own listener has had her journey from the server, not only her own write's echo
   var pregShared = [];    // sharedWith[] for the journey (last seen, so a data write keeps consent)
+  var pregSharedFor = null; // the pregnancy on the screen that list came with: another one starts shared with nobody
   var knownPregJourney = null; // sig of last-synced {data, sharedWith} (diffing)
   /* The preparation checklist gets its OWN last-synced signature, and it has to.
      knownPregJourney is a whole-document signature, and every device latches permanently
@@ -1492,8 +1503,8 @@
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
-    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
-    pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
+    matOwner = null; matShared = {}; matStarted = null; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
+    pregOwner = null; pregBack = false; pregShared = []; pregSharedFor = null; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
     pregPhotoOtherOwner = null; circlePhotoIds = {}; circlePhotoAuthor = {}; pregBytesMigrating = false;
@@ -2728,6 +2739,7 @@
   async function syncMaternal(uidNow) {
     var p = state.pregnancy;
     if (!hhRef || !p || !p.ownerUid || p.ownerUid !== uidNow) return; // only the owner writes her own health
+    matListsFor(p);
     if (!matLoaded || matOwner !== uidNow) return; // her own read has not been answered by the server: see matLoaded
     var base = hhRef.collection('mhealth').doc(uidNow).collection('cat');
     var writes = [];
@@ -2796,7 +2808,7 @@
     if (keepPrecon) p.precon = keepPrecon;
     else { try { knownPrecon = stableStringify(data.precon || []); } catch (e) {} }
     p.ownerUid = owner; // routing meta lives on the doc, not in data
-    state.pregnancy = p;
+    state.pregnancy = pregSharedFor = p;
     // Her pregnancy has come onto a phone that held none, after her health's answer: that answer is its health.
     if (matBare && !had && owner === matOwner) Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });
     matBare = null;
@@ -2805,6 +2817,26 @@
     // unconditionally is what cancelled the write.
     if (!unsaved) knownPregJourney = sig;
     pregSeen = { p: p, sig: sig };
+  }
+  // Who may see this pregnancy. She says it for each one: a list that came with another is not this one's.
+  function pregListOf(p) { return samePreg(pregSharedFor, p) === 'same' ? pregShared : []; }
+  // The same for each section of her health. The sections do not say which pregnancy they are of, but one whose own list
+  // came with it is known here; one started here has only the lists she has made for it.
+  function matListsAre(p) { return matStarted === p || samePreg(pregSharedFor, p) === 'same'; }
+  function matListOf(p, cat) { return (matListsAre(p) && matShared[cat]) || []; }
+  function matListsFor(p) {
+    if (matListsAre(p)) return;
+    matShared = {}; matStarted = p;
+    /* Her own health may not be read here yet (matLoaded): another member's pregnancy was on this screen. Then the lists
+       are said by themselves, and her readings stay as they are. Sent like any write, so it holds after Cubby is closed
+       and on her other devices, and whom she ticks later, here or there, comes after it. */
+    var u = auth.currentUser;
+    if (!hhRef || !u || p.ownerUid !== u.uid || (matLoaded && matOwner === u.uid)) return;
+    var base = hhRef.collection('mhealth').doc(u.uid).collection('cat');
+    Object.keys(MAT_CATS).forEach(function (cat) {
+      base.doc(cat).update({ sharedWith: [], updatedAt: window.LL.serverTimestamp() })
+        .catch(function (e) { if (!e || e.code !== 'not-found') console.warn('mhealth lists', e && e.code); });
+    });
   }
   // Clear the in-memory journey when the doc is gone / never readable (so a non-permitted
   // member never even learns a pregnancy exists, and an owner who ended it sees it cleared).
@@ -3092,7 +3124,7 @@
     if (!hhRef || !p || !p.ownerUid) return;
     if (p.ownerUid !== uidNow) { syncSharedPrecon(uidNow); return; }
     var data = pregJourneyData(p);
-    var shared = pregShared || [];
+    var shared = pregListOf(p);
     var sig = stableStringify([data, shared]);
     if (knownPregJourney === sig) return;
     knownPregJourney = sig;
@@ -3249,7 +3281,7 @@
       // Preserve existing visibility: share the journey with the current circle (everyone who could
       // already see it via the blob). The owner can trim this later in the privacy sheet.
       if (journeyOwed) pregShared = ((window.LL.members && Object.keys(window.LL.members)) || []).filter(function (m) { return m !== uidNow; });
-      if (journeyOwed) knownPregJourney = null; // force the journey to be written
+      if (journeyOwed) { knownPregJourney = null; pregSharedFor = p; } // force the journey to be written
       catsOwed.forEach(function (c) { delete knownMat[c]; });
       // Both started in THIS tick, as pushNow does: once the journey doc lands, its own listener folds
       // that doc into state.pregnancy, and nothing may be read from state after that point.
@@ -5061,7 +5093,7 @@
     }
     return window.LL.role === 'owner'; // unassigned/legacy: only the household owner may see it
   };
-  window.LL.matShared = function (cat) { return (matShared[cat] || []).slice(); };
+  window.LL.matShared = function (cat) { return state.pregnancy ? matListOf(state.pregnancy, cat).slice() : []; };
   // Owner sets who may see a category. `mood` can never be shared (also enforced in rules).
   // Claiming an unassigned pregnancy is role-gated (household owner only), mirroring pushNow — a
   // caregiver toggling a share can never become the owner as a side-effect.
@@ -5076,7 +5108,7 @@
     // Her record not answered by the server yet (see matLoaded): this whole write would replace it. A claim just
     // made starts her own read here, and the next tap is answered.
     if (!matLoaded || matOwner !== u.uid) { ensureMaternalListeners(u.uid); return false; }
-    matShared[cat] = (uids || []).slice();
+    matListsFor(p); matShared[cat] = (uids || []).slice();
     var data = {}; MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) data[k] = p[k]; });
     matSent(cat, p, data, matShared[cat]);
     try {
@@ -5104,7 +5136,7 @@
     if (p.ownerUid && p.ownerUid !== 'local') return p.ownerUid === u.uid;
     return window.LL.role === 'owner';
   };
-  window.LL.pregJourneyShared = function () { return (pregShared || []).slice(); };
+  window.LL.pregJourneyShared = function () { return state.pregnancy ? pregListOf(state.pregnancy).slice() : []; };
   /* Can this person tick the shared preparation checklist? True for the owner, true for anyone the
      journey is shared with until a write is actually refused, and true with no cloud at all (solo
      on one device). index.html renders the list read-only whenever this is false, so a partner is
@@ -5125,7 +5157,8 @@
     if (owned && p.ownerUid !== u.uid) return false;        // someone else owns it
     if (!owned && window.LL.role !== 'owner') return false; // unassigned: only the household owner may claim
     if (!owned) { p.ownerUid = u.uid; pregOwner = u.uid; }   // claim (household owner only)
-    pregShared = (uids || []).slice();
+    matListsFor(p); // before the next line makes it known
+    pregShared = (uids || []).slice(); pregSharedFor = p;
     var data = pregJourneyData(p);
     knownPregJourney = stableStringify([data, pregShared]);
     pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(data)), pregShared]) };
