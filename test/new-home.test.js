@@ -6,6 +6,7 @@
  *   doors    Log is gone from the bar and whole behind Today; Bo's picture opens what the gear did
  *   side     a feed opens on the other side and says why; water and solids wait before six months
  *   nap      one tap starts it, a real finger on Undo takes it back, the two corrections; links and twins still ask
+ *   scene    a small painting beside the greeting, mornings and evenings only; never over a timer, a loss, or a gap where it did not load
  *   fit      320 and 390, light and Night, large text: nothing runs off the side, every new button is a finger wide
  *
  *   node test/new-home.test.js [<base url of this tree's server>] [--self-test]     ONLY=side,nap
@@ -53,21 +54,21 @@ function runner(browser, broken) {
     p.on('pageerror', (e) => ok('no error on the page', false, e.message)); await p.setBypassServiceWorker(true);
     await p.setViewport({ width: o.width || 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: o.night ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
-    if (broken) { await p.setRequestInterception(true); p.on('request', (r) => { const u = new URL(r.url()).pathname, f = u === '/app/' ? 'app/index.html' : u.slice(1);
-      if (f === broken.file) r.respond({ status: 200, contentType: f.endsWith('.js') ? 'text/javascript' : 'text/html', body: broken.body }); else r.continue(); }); }
+    if (broken || o.block) { await p.setRequestInterception(true); p.on('request', (r) => { const u = new URL(r.url()).pathname, f = u === '/app/' ? 'app/index.html' : u.slice(1);
+      if (o.block && u.includes(o.block)) r.abort(); else if (broken && f === broken.file) r.respond({ status: 200, contentType: f.endsWith('.js') ? 'text/javascript' : 'text/html', body: broken.body }); else r.continue(); }); }
     // seeded before the app boots; the clock runs from 14:13
     await p.evaluateOnNewDocument((s, shift, cfg) => {
       const R = Date; function F(...a) { return a.length ? new R(...a) : new R(R.now() + shift); } F.prototype = R.prototype; F.now = () => R.now() + shift; F.parse = R.parse; F.UTC = R.UTC; window.Date = F;
       if (sessionStorage.getItem('t-seeded')) return; sessionStorage.setItem('t-seeded', '1');
       localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local');
       localStorage.setItem('cubby-seen-local', JSON.stringify({ tip_getstarted: 1, tip_logguide: 1, home: 1, log: 1, album: 1 }));
-    }, o.state || family(), NOW - Date.now());
+    }, o.state || family(), (o.at || NOW) - Date.now());
     await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'domcontentloaded', timeout: 60000 });
     await p.waitForFunction(() => document.querySelector('.topbar') && typeof state !== 'undefined' && !document.querySelector('.boot'), { timeout: 20000 });
     await p.evaluate((cfg, away, one) => {
       window.LL = window.LL || {}; LL.members = one ? { local: 'owner' } : { local: 'owner', uidSam: 'caregiver' }; LL.memberInfo = { uidSam: { name: 'Sam' }, local: { name: 'Maya' } };
       if (cfg) cubbyApplyConfig({ rollout: cfg }, true); _awaySince = away; closeSheet(); render();
-    }, o.off ? null : (o.rollout || ON), NOW - 3 * H, !!o.one);
+    }, o.off ? null : (o.rollout || ON), (o.at || NOW) - 3 * H, !!o.one);
     await sleep(250); p.done = () => ctx.close(); return p;
   };
   const text = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.innerText.replace(/\s+/g, ' ').trim()).join(' | '), sel);
@@ -167,6 +168,26 @@ function runner(browser, broken) {
       const t = await open({ state: family({ babies: [family().babies[0], ada] }) }); await tile(t); s = await st(t); ok('twins: it asks, because she has to say who', !s.run && /^Sleep/.test(s.sheet), s); await t.done();
       const o = await open({ rollout: Object.assign({ oneTapNap: 'off' }, ON) }); await tile(o); s = await st(o); ok('the nap can be switched off alone', !s.run && /^Sleep/.test(s.sheet) && (await o.evaluate(() => logRemembersOn())), s); await o.done();
     },
+    async scene() {
+      const early = (x) => family(Object.assign({ events: [nurse(at(4, 10), 'left'), nap(at(1), at(4))] }, x)); // nothing later than the earliest hour looked at
+      const see = async (o) => { const p = await open(Object.assign({ state: early() }, o)); await sleep(300); const r = await p.evaluate(() => { const i = document.querySelectorAll('.td-scene'), g = document.querySelector('.td-greet'), t = document.querySelector('.td-top');
+        const b = (e) => { const x = e.getBoundingClientRect(); return { l: x.left, r: x.right, t: x.top, h: Math.round(x.height), w: x.width }; };
+        return { n: i.length, pic: i[0] ? i[0].getAttribute('src').split('/').pop() : '', drawn: !!i[0] && i[0].complete && i[0].naturalWidth > 0, alt: i[0] ? i[0].getAttribute('alt') : null, dim: i[0] ? getComputedStyle(i[0]).filter : '',
+          at: i[0] ? b(i[0]) : null, greet: g ? Object.assign(b(g), { size: parseFloat(getComputedStyle(g).fontSize) }) : null, top: t ? b(t).h : 0, wide: t ? t.scrollWidth - t.clientWidth : 0, any: document.querySelectorAll('img[src*="onboard-art"]').length }; }); await p.done(); return r; };
+      const am = await see({ at: at(8, 20) }), pm = await see({ at: at(19, 20) });
+      ok('scene: at 8:20 the window stands beside the greeting, drawn', am.n === 1 && am.pic === 'bg-morning.webp' && am.drawn && am.at.l >= am.greet.r, am);
+      ok('scene: at 19:20 it is the moon', pm.n === 1 && pm.pic === 'bg-night.webp' && pm.drawn, pm);
+      ok('scene: it is small, and a screen reader is told nothing about it', am.at.h <= 130 && am.at.w <= 180 && am.alt === '', am);
+      const hours = {}; for (const [h, m] of [[4, 20], [4, 59], [5, 0], [9, 59], [10, 0], [14, 13], [17, 59], [18, 0], [22, 59], [23, 0]]) { const r = await see({ at: at(h, m) }); hours[h + ':' + m] = r.pic.replace(/^bg-|\.webp$/g, '') || '-'; if (h === 14) ok('scene: by day the greeting is the quiet line it was', r.n === 0 && r.greet.size < am.greet.size && r.top < 40, r); }
+      const want = { '4:20': '-', '4:59': '-', '5:0': 'morning', '9:59': 'morning', '10:0': '-', '14:13': '-', '17:59': '-', '18:0': 'night', '22:59': 'night', '23:0': '-' };
+      ok('scene: from 5 to 10 and from 18 to the night home, and no other hour', JSON.stringify(hours) === JSON.stringify(want), hours);
+      let r = await see({ at: at(8, 20), state: early({ timers: { b1: { sleep: { start: at(8) } } } }) }); ok('scene: while a nap runs there is none, the timer is first', r.n === 0 && !!r.greet, r);
+      r = await see({ at: at(8, 20), state: early({ lossHolding: { at: at(8, 20) - D, by: 'local' } }) }); ok('scene: none after a loss', r.any === 0, r);
+      r = await see({ at: at(8, 20), state: expecting() }); ok('scene: none on the home of a pregnancy', r.any === 0, r);
+      r = await see({ at: at(8, 20), off: true }); ok('scene: none with the switch off', r.any === 0, r);
+      r = await see({ at: at(8, 20), block: '/onboard-art/' }); ok('scene: a picture that does not load leaves no gap', r.n === 0 && r.top < 40, r);
+      r = await see({ at: at(19, 20), width: 320, night: true }); ok('scene: at 320 in Night it fits beside the greeting and is dimmed', r.n === 1 && r.at.r <= 320 && r.at.l >= r.greet.r && r.wide <= 0 && /brightness/.test(r.dim), r);
+    },
     async fit() {
       const year = []; for (let d = 0; d < 365; d++) for (const h of [2, 6, 9, 11, 12, 13]) year.push(nappy(at(h, d % 50, d), 'wet'));
       for (const [k, o] of [['320', { width: 320 }], ['320 in Night, large text', { width: 320, night: true, big: true }], ['390, large text', { big: true }]]) {
@@ -229,6 +250,11 @@ const COPIES = [
   ['a quick log\'s word breaks in two', I, '.home-answer .action{flex:1 1 calc(50% - 5px);min-width:min-content;grid-template-columns:36px minmax(min-content,1fr);}', '.home-answer .action{flex:1 1 calc(50% - 5px);min-width:0;}.home-answer .action .label{overflow-wrap:anywhere !important;font-size:var(--fs-input) !important;}', 'fit'],
   ['the dot starts a line of its own', I, '.home-answer .active-banner .tb-tap{font-size:0;}', '', 'fit'],
   ['the last sleep is not told', T, 'f.asleepSince?null:f.sleptRow', 'null', 'today'],
+  ['the scene stands there all day', T, "(h>=SCENE_EVENING_FROM ? 'night' : '')", "'night'", 'scene'],
+  ['the evening has the morning\'s window', T, "(h>=SCENE_EVENING_FROM ? 'night' : '')", "(h>=SCENE_EVENING_FROM ? 'morning' : '')", 'scene'],
+  ['the scene is there on the night home', T, 'if(busy || isNightHome()) return', 'if(busy) return', 'scene'],
+  ['the scene is there while a nap runs', T, 'if(busy || isNightHome()) return', 'if(isNightHome()) return', 'scene'],
+  ['a picture that did not load keeps its place', T, ' onerror="this.remove()"', '', 'scene'],
   ['the same for both is said twice', T, 'said.length>1 && said.every(s=>s===said[0])', 'false', 'who'],
   ['a row runs off the side', I, '.td-what{min-width:0;', '.td-what{min-width:300px;', 'fit'],
 ];

@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **342** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **343** times and as a literal **0** times. Across the other
 ten, **338** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**691** distinct class names carry a rule across the eleven stylesheets, **466** of them in the main
+**693** distinct class names carry a rule across the eleven stylesheets, **468** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -612,4 +612,4 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-12-12 | The splash says who it is (claude/splash-tagline-progress): the name, the tagline and a three-step progress strip under the bear add `.sp-words`, `.sp-name`, `.sp-tag`, `.sp-prog` and its segment states, and the broken-boot fit adds `.sp-failed` and `.sp-tight`. Class names rose 611 to 619 (386 to 394 in the main sheet). Two new transitions, both on `--mo-*` tokens (56 to 58, tokenised 21 to 23, literals unchanged at 33). `--f`, the strip's part-fill, is declared on the segment and set at runtime, so `var()` properties rose 119 to 120. |
 | 2026-12-24 | Undo in a toast takes a real tap (fix/undo-tap, T124): `.toast.show .toast-act` and `.toast.show.tappable` replace `.toast.tappable`, and `.toast-act::after` is a 44 x 44 touch area. No new class, but `.tappable` is counted now (619 to 620, 394 to 395 in the main sheet): in `.toast.tappable{` the counter's match for `.toast.` used up the dot, which `.toast.show.tappable` leaves to it. |
 | 2026-12-25 | The Album build (claude/album-s2-top5): Photos by age, the one-tool-at-a-time studio and Keepsakes add their own components, so class names rose 622 to 651 (397 to 426 in the main sheet) and font-size token uses 295 to 314. The old editor's markup left with two literal transitions (58 to 56 declarations, 37 to 35 literal durations). The new controls set the 44px floor themselves, so `min-height:44px` rules rose 7 to 14. |
-| 2026-12-25 | The new Today, its bar and today's rhythm (claude/new-home), behind switches that are off: the answer, Bo's day, the doors behind the picture and the rhythm card add their own components, so class names rose 651 to 691 (426 to 466 in the main sheet), font-size token uses 314 to 342 with no new literal, and `min-height:44px` rules 14 to 17. |
+| 2026-12-25 | The new Today, its bar and today's rhythm (claude/new-home), behind switches that are off: the answer, a small painting beside the greeting mornings and evenings, Bo's day, the doors behind the picture and the rhythm card add their own components, so class names rose 651 to 693 (426 to 468 in the main sheet), font-size token uses 314 to 343 with no new literal, and `min-height:44px` rules 14 to 17. |

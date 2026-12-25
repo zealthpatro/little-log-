@@ -1145,6 +1145,13 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ho-row .ho-s{font-size:var(--fs-body);font-weight:600;line-height:1.4;color:var(--ink-soft);margin-top:2px;}
 .ho-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);margin:-4px 0 14px;}
 /* Today (app/today.js): one answer in words, the last entries under it, then the quick logs. */
+/* The painted scene stands beside the greeting, which grows to meet it; without one the greeting is the quiet line it was. */
+.td-top{display:flex;align-items:center;gap:16px;}
+.td-top .td-greet{flex:1;min-width:0;}
+.td-top:has(.td-scene){margin:4px 0 18px;}
+.td-top:has(.td-scene) .td-greet{margin:0;font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;line-height:1.25;color:var(--ink);overflow-wrap:break-word;}
+.td-scene{flex:none;width:42%;max-width:180px;height:auto;aspect-ratio:6/5;object-fit:cover;object-position:50% 1%;border-radius:var(--r-card);}
+[data-theme="night"] .td-scene{filter:brightness(.72) saturate(.9);}
 .td-greet{font-size:var(--fs-base);font-weight:700;color:var(--ink-soft);margin:2px 0 12px;}
 .td-handoff{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:none;border-radius:var(--r-card);background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 12px;font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;line-height:1.4;cursor:pointer;}
 .td-handoff svg{width:18px;height:18px;flex-shrink:0;color:var(--pump);}

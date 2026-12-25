@@ -130,10 +130,20 @@ function allDaysBack(){ return `<button class="td-back" type="button" onclick="g
 
 /* Same pieces as today's home, in the new order. p holds the strings renderHome already built, so no widget is built
    twice and none spends its one showing on a screen that does not draw it. */
+/* The small painted scene, at the day's two turns only: a window from 5 to 10, the moon from 6 in the evening until the
+   night home. Not while something runs (the timer comes first), never on the quiet home, and no words on the picture.
+   A picture that does not load leaves no gap. The files are the welcome screens' own. */
+const SCENE_MORNING=[5,10], SCENE_EVENING_FROM=18;
+function todayScene(busy){
+  if(busy || isNightHome()) return '';
+  const h=new Date(now()).getHours();
+  const pic=(h>=SCENE_MORNING[0] && h<SCENE_MORNING[1]) ? 'morning' : (h>=SCENE_EVENING_FROM ? 'night' : '');
+  return pic ? `<img class="td-scene td-scene-${pic}" src="/app/onboard-art/bg-${pic}.webp" alt="" width="780" height="1688" decoding="async" onerror="this.remove()">` : '';
+}
 function todayHome(p){
   const b=activeBaby();
   return `<div class="fade-in home-today home-answer">
-    <div class="td-greet">${isNightHome()?`${p.greet} · the 3am club`:p.greet}</div>
+    <div class="td-top"><div class="td-greet">${isNightHome()?`${p.greet} · the 3am club`:p.greet}</div>${todayScene(p.timers)}</div>
     ${p.timers}
     ${p.handoff}
     ${todayAnswer(b)}

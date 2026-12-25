@@ -486,6 +486,14 @@
    }
   },
   {
+   "name": "Welcome paintings on Home",
+   "provenance": "ChatGPT painted art: two backgrounds of the full-screen welcome (claude/onboarding-fullscreen-build), approved by the founder on the Design canvas on 24 December 2026, the same files byte for byte. Home shows the top of each beside the greeting (todayScene in app/today.js), mornings and evenings only.",
+   "files": {
+    "app/onboard-art/bg-morning.webp": "1dde0e4437cc68fec4e297b09deea94aee81b3eb0de6159012a0a8d6cf2bef70",
+    "app/onboard-art/bg-night.webp": "c90db9393db6cbaa8838e492f1d53d2b16bc39cbf78f43ede66ed77b346ba639"
+   }
+  },
+  {
    "name": "Week's fruit paintings",
    "provenance": "ChatGPT painted art: gpt-image-2 paintings of the week's fruit and vegetables (founder, 28 Nov 2026: \"it should be vibrant and better than the emojis\"; samples approved on the Design canvas, the rest anchored to the approved pumpkin; PR #18, 5e97e046). tools/fruit_art.py bakes art-src/fruit/*.png (gitignored) into these 320 px WebPs: it cuts the white ground and makes the contact shadow translucent, nothing is drawn. Shown by pregFruitImg() beside \"about the size of a ...\"; tools/preg_fruit_check.js holds the set.",
    "files": {
