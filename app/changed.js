@@ -159,8 +159,11 @@
     });
     out = compare(ev, b.id, start, thenTo, nowFrom, now + 1);
     if (!out) return null;                                // a week that cannot be compared has no card
+    // The year view (names the year) once 12 months have gone by, or as soon as the last column is the same calendar
+    // month as the first: 22 Oct 2026 seen on 10 Oct 2027 is 11 months, and two bare "Oct"s would read as one.
+    var yearView = months >= 12 || (kN > k0 && kN % 12 === k0 % 12);
     return Object.assign(base, out, {
-      kind: 'months', months: months, now: nowDays ? 'week' : 'month', thenLabel: partOf(start, months >= 12), otherYear: months >= 12,
+      kind: 'months', months: months, now: nowDays ? 'week' : 'month', thenLabel: partOf(start, yearView), otherYear: yearView,
       columns: columns, firsts: firsts(ev, input.milestones, b.id, start, now)
     });
   }
@@ -203,25 +206,16 @@
     });
     return 'usually ' + (parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + ', ' + parts[parts.length - 1]);
   }
-  /* Weeks: "usually 5 in the week of 24 October, 4 since". The same runs as months, over the columns shown. */
+  /* Weeks, kept short for a tired parent; the columns show the rest (CEO). With no week left out and one count for
+     every week after the first: "usually 5 in the week of 24 October, 4 since", or all the same "usually 4 since the
+     week of 22 October". Otherwise only the two ends: "usually 4 in the week of 22 October, 3 this week". */
   function weekNapsLine(columns, thenLabel) {
-    var runs = [];
-    columns.forEach(function (c, i) {
-      if (c.naps == null) return;
-      var last = runs[runs.length - 1];
-      if (last && last.naps === c.naps && last.to === i - 1 && last.cols[last.cols.length - 1].k === c.k - 1) { last.to = i; last.cols.push(c); }
-      else runs.push({ naps: c.naps, from: i, to: i, cols: [c] });
-    });
-    if (!runs.length) return null;
-    var lastIdx = columns.length - 1, wkOf = function (c) { return c.first ? thenLabel : 'the week of ' + new Date(c.from).getDate() + ' ' + MONTHS[new Date(c.from).getMonth()]; };
-    var parts = runs.map(function (r, j) {
-      var c0 = r.cols[0];
-      if (r.to === lastIdx && r.cols.length === 1 && !c0.first) return r.naps + ' this week';
-      if (r.to === lastIdx) return r.naps + ' since' + (j === 1 && runs[0].cols[0].first && runs[0].to === r.from - 1 ? '' : ' ' + wkOf(c0));
-      if (r.cols.length === 1) return r.naps + ' in ' + wkOf(c0);
-      return r.naps + ' from ' + wkOf(c0) + ' to ' + wkOf(r.cols[r.cols.length - 1]);
-    });
-    return 'usually ' + parts.join(', ');
+    var f = columns[0], l = columns[columns.length - 1];
+    if (!f || f.naps == null || !l || l === f || l.naps == null) return null;
+    var rest = columns.slice(1), whole = rest.every(function (c, i) { return c.k === columns[i].k + 1; });
+    var one = rest.every(function (c) { return c.naps === l.naps; });
+    if (whole && one) return l.naps === f.naps ? 'usually ' + f.naps + ' since ' + thenLabel : 'usually ' + f.naps + ' in ' + thenLabel + ', ' + l.naps + ' since';
+    return 'usually ' + f.naps + ' in ' + thenLabel + ', ' + l.naps + ' this week';
   }
   function title(s, name) {
     if (s.kind === 'weeks') return WORDS[s.weeks] + ' weeks of ' + name + '\'s days';

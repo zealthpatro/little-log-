@@ -82,7 +82,7 @@ function logic(C, quiet) {
   ok('a change after her first week reads as the board: "usually 5 in the week of 24 October, 4 since"', C.napsLine([{ k: 0, first: true, naps: 5, from: 0 }, { k: 1, naps: 4, from: 0 }, { k: 2, naps: 4, from: 0 }, { k: 3, naps: 4, from: 0 }], 'the week of 24 October', true) === 'usually 5 in the week of 24 October, 4 since');
   const w7 = sum(C, at(2026, 12, 10, 8, 40));
   ok('seven weeks: four columns, her first week then the last three, with weeks left out between', w7 && C.title(w7, 'Bo') === 'Seven weeks of Bo\'s days' && w7.columns.map(c => c.k).join() === '0,4,5,6', w7 && w7.columns.map(c => c.k));
-  ok('the naps line speaks only of the columns shown', w7 && C.napsLine(w7.columns, w7.thenLabel, true) === 'usually 4 in the week of 22 October, 4 from the week of 19 November to the week of 26 November, 3 this week', w7 && C.napsLine(w7.columns, w7.thenLabel, true));
+  ok('with weeks left out, the naps line says only the two ends: "usually 4 in the week of 22 October, 3 this week"', w7 && C.napsLine(w7.columns, w7.thenLabel, true) === 'usually 4 in the week of 22 October, 3 this week', w7 && C.napsLine(w7.columns, w7.thenLabel, true));
   const eve = sum(C, at(2026, 12, 21, 8, 40)), two = sum(C, at(2026, 12, 22, 8, 40));
   ok('the day before two whole months is still weeks', eve && eve.kind === 'weeks' && C.title(eve, 'Bo') === 'Eight weeks of Bo\'s days', eve && C.title(eve, 'Bo'));
   ok('two months exactly is months: "Two months of Bo\'s days" is the first months title', two && two.kind === 'months' && C.title(two, 'Bo') === 'Two months of Bo\'s days', two && C.title(two, 'Bo'));
@@ -111,6 +111,9 @@ function logic(C, quiet) {
   ok('"then" names its year: "October 2026"', y && y.thenLabel === 'October 2026' && y.otherYear === true, y && y.thenLabel);
   ok('seven columns: her first month, then the last six, and the naps line reads only those', y && y.columns.length === 7 && y.columns[0].k === 2026 * 12 + 9 && y.columns[1].k === 2027 * 12 + 4 && /^usually 4 in October 2026, /.test(C.napsLine(y.columns, y.thenLabel)) && C.napsLine(y.columns, y.thenLabel).indexOf('November') < 0, y && C.napsLine(y.columns, y.thenLabel));
   ok('six months stays "late October" (board Changed-6-months), only a year names the year', b && b.thenLabel === 'late October' && b.otherYear === false && C.shortDate(y.start, y.otherYear) === '22 Oct 2026');
+  ok('no week left out but counts that differ after the first: only the two ends', C.napsLine([{ k: 0, first: true, naps: 5 }, { k: 1, naps: 4 }, { k: 2, naps: 4 }, { k: 3, naps: 3 }], 'the week of 24 October', true) === 'usually 5 in the week of 24 October, 3 this week');
+  const ny = sum(C, at(2027, 10, 10, 8, 40)), nyt = ny && C.napsLine(ny.columns, ny.thenLabel);
+  ok('11 months, 22 Oct 2026 seen on 10 Oct 2027: the last column is October again, so the year view (title, then, columns, since)', ny && ny.months === 11 && C.title(ny, 'Bo') === 'Eleven months of Bo\'s days' && ny.otherYear === true && ny.thenLabel === 'October 2026' && ny.columns[0].month === 9 && ny.columns[6].month === 9 && C.shortDate(ny.start, ny.otherYear) === '22 Oct 2026' && /^usually 4 in October 2026, /.test(nyt), ny && [ny.months, ny.otherYear, ny.thenLabel, nyt]);
   if (!quiet) console.log('\n4. what it may never say');
   const planted = family(T2M).concat([
     { id: 'm1', type: 'medicine', babyId: 'b1', authorId: 'u_doc', name: 'Calpol', dose: '2.5ml', time: at(2026, 12, 3, 9) },
@@ -202,6 +205,9 @@ function cardChecks(html, quiet, changedSrc) {
   k = cardEnv(html, changedSrc); k.env.clock = at(2026, 11, 19, 8, 40); k.env.events = family(k.env.clock);
   const wc = text(k.card());
   ok('four weeks on the card: week-start dates under the columns, "This week" last, then named "the week of 22 October"', /22 Oct 29 Oct 5 Nov This week/.test(wc) && /In the week of 22 October, Bo was usually awake [^.]+\. This week it's been/.test(wc), wc.slice(0, 260));
+  k = cardEnv(html, changedSrc); k.env.clock = at(2027, 10, 14, 8, 40); k.env.events = family(k.env.clock);
+  const oc = k.card(), oct = text(oc);
+  ok('11 months on the card (Thursday 14 Oct 2027): "In October 2026", "Oct 2026" and "Oct now" under the columns, "since 22 Oct 2026"', /Eleven months of Bo's days/.test(oct) && /In October 2026, Bo was usually awake/.test(oct) && /Oct<small class="ch-sub">2026<\/small>/.test(oc) && /Oct<small class="ch-sub">now<\/small>/.test(oc) && /since 22 Oct 2026/.test(oct) && !/late October/.test(oct), oct.slice(0, 260));
   if (!quiet) console.log('\n6. what it says');
   ok('never better or worse, no advice, no countdown: none of those words', !/\b(better|worse|more than|less than|should|try|improv\w*|progress|behind|ahead|normal|well done|great|only)\b/i.test(t), (t.match(/\b(better|worse|more than|less than|should|try|improv\w*|progress|behind|ahead|normal|well done|great|only)\b/i) || [])[0]);
   ok('no arrows anywhere in the card', !/[→←↑↓⬆⬇➜▲▼]|&rarr;|&uarr;|&darr;/.test(c));
@@ -232,7 +238,9 @@ const LOGIC_MUTANTS = [
   ['months by the calendar page', "var months = monthsBetween(start, now), columns", "var months = monthKey(now) - monthKey(start), columns"],
   ['the chart grows a column a month for ever', "if (keys.length > 7) keys = [k0].concat(keys.slice(-6));", ''],
   ['"then" past a year loses its year', "if (withYear) return MONTHS[d.getMonth()] + ' ' + d.getFullYear();", ''],
-  ['six months names the year', "thenLabel: partOf(start, months >= 12), otherYear: months >= 12,", "thenLabel: partOf(start, true), otherYear: true,"],
+  ['two bare "Oct"s just before a year', "var yearView = months >= 12 || (kN > k0 && kN % 12 === k0 % 12);", "var yearView = months >= 12;"],
+  ['weeks list every run again', "if (whole && one) return", "if (false) return"],
+  ['six months names the year', "thenLabel: partOf(start, yearView), otherYear: yearView,", "thenLabel: partOf(start, true), otherYear: true,"],
   ['weeks run on past two months', "if (months < 2) {", "if (months < 3) {"],
   ['a part week counts as this week', "var W = Math.floor(days / 7),", "var W = Math.ceil((now - s0) / DAY / 7),"],
   ['weeks grow a column a week', "if (idx.length > 4) idx = [0].concat(idx.slice(-3));", ''],
