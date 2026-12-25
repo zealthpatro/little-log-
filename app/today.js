@@ -167,11 +167,11 @@ function todayHome(p){
 }
 
 /* The gear went behind the picture, except on the two pages this change leaves as they were: expecting, and the quiet
-   home after a loss. Said once, to somebody who has logged something, and gone the first time she
-   opens the door by herself. */
+   home after a loss. Said once, to somebody who has logged something, and gone the first time she opens the door by
+   herself. Its "Got it" stands at the left, where the round + button never is. */
 function movedLine(busy){
   if(busy || hasSeen('tip_picturedoor') || !babyEvents().length) return '';
-  return `<div class="ww-line" data-tip="picturedoor"><div class="ww-t">Settings and your circle now open from ${todayName(activeBaby())}'s picture, at the top.</div><button class="ww-x" type="button" onclick="dismissTip('picturedoor')" aria-label="Hide this">×</button></div>`;
+  return `<div class="ww-line" data-tip="picturedoor"><div class="ww-t">Settings and your circle now open from ${todayName(activeBaby())}'s picture, at the top.</div><button class="sec-act" type="button" onclick="dismissTip('picturedoor')">Got it</button></div>`;
 }
 function openPictureDoor(){
   if(!hasSeen('tip_picturedoor')){ markSeen('tip_picturedoor'); render(); }

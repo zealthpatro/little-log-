@@ -181,12 +181,18 @@ function runner(browser, broken) {
         await p.done(); }
       for (const k of Object.keys(STAGE)) ok(`${k}: on today's Home, and on the new Today`, seen[k].old && seen[k].neu, seen[k]);
       /* And the ones a parent taps every day lead to the same place, by finger. */
-      const TAPS = [['Add a photo', '.hero-invite'], ['Vaccine schedule', '[data-t]', 'Show me'], ['Ask a question', '.ask-entry .preg-card'], ['Leave a note', '.ds-add'], ['Full log', '.ds-more'], ['the day before, in Notes', '.ds-arrow'], ['While you were away', '.away-card,.td-handoff'], ['Choose', '.sec-act']];
+      const TAPS = [['Add a photo', '.hero-invite'], ['Vaccine schedule', '[data-t]', 'Show me'], ['Ask a question', '.ask-entry .preg-card'], ['Leave a note', '.ds-add'], ['Full log', '.ds-more'], ['the day before, in Notes', '.ds-arrow'], ['While you were away', '.away-card,.td-handoff'], ['Choose', '.sec-title .sec-act']];
       for (const [name, sel, word] of TAPS) { const got = []; for (const off of [true, false]) { const p = await open({ off });
         const there = await p.evaluate((sel, word) => { const e = word ? [...document.querySelectorAll('#scroll button,#scroll [onclick],#scroll a')].filter((x) => x.innerText.trim().startsWith(word)).pop() : document.querySelector('#scroll ' + sel.split(',').join(',#scroll ')); if (!e) return false; e.setAttribute('data-hit', ''); e.scrollIntoView({ block: 'center' }); return true; }, sel, word);
         await sleep(200); const hit = there && await tapEl(p, '#scroll [data-hit]'); await sleep(450);
         got.push(there && hit && hit.own ? await p.evaluate(() => [view, view === 'log' ? logTab : view === 'health' ? healthTab : '', (document.querySelector('#sheet.show h2') || {}).innerText || '', (document.querySelector('.ds-day') || {}).innerText || '', (document.querySelector('.lg-body') || {}).innerText || ''].map((x) => x.slice(0, 80).replace(/\s+/g, ' ')).join('/')) : 'not there'); await p.done(); }
         ok(`${name}: the same place from both`, got[0] === got[1] && got[0] !== 'not there' && !/^home\/\/\/Today\/$/.test(got[0]), got); }
+      for (const width of [390, 320]) { const p = await open({ width, state: family({ babies: [family().babies[0], ada], timers: { b2: { sleep: { start: at(13, 20) } } } }) });
+        // the line is brought to the height of the + button, the worst place there is, and then she taps it
+        const g = await p.evaluate(() => { const L = '[data-tip="picturedoor"]', q = (s) => document.querySelector(s).getBoundingClientRect(), plus = document.querySelector('.qadd'), sc = document.querySelector('#scroll'), f = plus.getBoundingClientRect();
+          sc.scrollTop += q(L + ' button').top + q(L + ' button').height / 2 - (f.top + f.height / 2); const b = q(L + ' button'); return { level: Math.abs(b.top + b.height / 2 - f.top - f.height / 2) < 30, apart: Math.round(f.left - b.right), tall: Math.round(b.height), wide: Math.round(b.width) }; });
+        await sleep(150); const hit = await tapEl(p, '[data-tip="picturedoor"] button'); await sleep(250);
+        ok(`${width}: beside the + button, "Got it" is free of it, a finger tall, and closes the line`, g.level && g.apart > 8 && g.tall >= 44 && hit && hit.own && !(await p.$('[data-tip="picturedoor"]')), { g, hit }); await p.done(); }
       const p = await open({}); const o = await p.evaluate(() => { const y = (s) => { const e = document.querySelector(s); return e ? Math.round(e.getBoundingClientRect().top + document.querySelector('#scroll').scrollTop) : -1; }; return { line: y('[data-tip="picturedoor"]'), quick: y('.actions') }; });
       ok('the line about Settings stands above the quick logs', o.line > 0 && o.line < o.quick, o);
       await run(p, `state.photos=[{id:'p1',photoId:'x1',babyId:'b1',createdAt:now()}];photoSrc=()=>'/app/icons/icon-192.png';render()`); ok('with a photo, the slideshow', !!(await p.$('.home-answer .hero .hero-slide'))); await p.done();
@@ -305,6 +311,7 @@ const COPIES = [
   ['a row in the picture\'s menu does nothing', I, '  openAddEntry:()=>openAddEntry(),\n', '', 'settings'],
   ['Settings in the picture\'s menu does nothing', I, '  openSettings:()=>openSettings(),\n', '', 'settings'],
   ['the gear is gone after a loss', I, "td&&!myLossHolding()?'':", "td?'':", 'settings'],
+  ['the line closes at the right again, under the + button', T, '<button class="sec-act" type="button" onclick="dismissTip(\'picturedoor\')">Got it</button>', '<button class="ww-x" type="button" onclick="dismissTip(\'picturedoor\')">×</button>', 'kept'],
   ['the cards under her day are dropped', T, "    ${p.feed}\n", '', 'kept'],
   ['the consent and the coach mark are dropped', T, "    ${p.top}\n", '', 'kept'],
   ['the alerts are dropped', T, "    ${p.alerts}\n", '', 'kept'],
