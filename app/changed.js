@@ -15,7 +15,7 @@
   var R = root.CubbyRhythm || (typeof require === 'function' ? require('./rhythm.js') : null);
   var DAY = 86400000;
   var THEN_DAYS = 14;              // "late October": her first fortnight of logs
-  var FIRST_PAGES_DAYS = 28;       // under four weeks there is nothing to compare: "Bo's first pages"
+  var MIN_DAYS = 28;               // under four weeks of logs there is no card: Today's rhythm keeps the slot
   var LOG_TYPES = { feed: 1, sleep: 1, diaper: 1 };
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var WORDS = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
@@ -28,14 +28,32 @@
     var s = list.slice().sort(function (a, b) { return a - b; });
     return s[Math.floor((s.length - 1) / 2)];
   }
-  function logs(events, babyId) {
+  /* Her logs of this baby. One mistyped year must never become "then": an entry dated before the birth day or after
+     now is not a log of these months, so it sets neither the start, nor the count, nor "since". */
+  function logs(events, babyId, birth, now) {
+    var from = birth ? day0(+birth) : -Infinity;
     return (events || []).filter(function (e) {
-      return e && LOG_TYPES[e.type] === 1 && !e.deleted && e.babyId === babyId && isFinite(+e.time);
+      return e && LOG_TYPES[e.type] === 1 && !e.deleted && e.babyId === babyId && isFinite(+e.time) && +e.time >= from && +e.time <= now;
     });
   }
+  // When her logs of this baby begin: the day the card's week turns on. null with none.
+  function startOf(events, babyId, birth, now) {
+    var t = Infinity;
+    logs(events, babyId, birth, now).forEach(function (e) { if (+e.time < t) t = +e.time; });
+    return t === Infinity ? null : t;
+  }
+  // Whole calendar months, the way every "N months" in the app is counted (CubbySince.monthsOld).
+  function monthsBetween(a, b) {
+    var S = root.CubbySince;
+    if (S && S.monthsOld) return S.monthsOld(a, b);
+    var x = new Date(a), y = new Date(b), m = (y.getFullYear() - x.getFullYear()) * 12 + (y.getMonth() - x.getMonth());
+    return new Date(x.getFullYear(), x.getMonth() + m, x.getDate()).getTime() <= b ? m : m - 1;
+  }
   // "late October", "mid November", "early December": where in its month a day falls.
-  function partOf(ts) {
+  // "late October"; "October 2026" once a year has gone by (board Changed-12-months; six months stays "late October").
+  function partOf(ts, withYear) {
     var d = new Date(ts), n = d.getDate();
+    if (withYear) return MONTHS[d.getMonth()] + ' ' + d.getFullYear();
     return (n <= 10 ? 'early ' : n <= 20 ? 'mid ' : 'late ') + MONTHS[d.getMonth()];
   }
 
@@ -103,63 +121,74 @@
   /* Everything the card can say about one baby, or null when there is nothing to compare.
      input = { events, milestones, baby: { id, name }, now, me, names: { uid: display name the viewer may see } } */
   function summary(input) {
-    var b = input.baby, now = +input.now, list = logs(input.events, b.id);
+    var b = input.baby, now = +input.now, list = logs(input.events, b.id, b.birth, now);
     if (!list.length) return null;
     var start = Math.min.apply(null, list.map(function (e) { return +e.time; }));
-    var age = now - start, ev = input.events;
+    var ev = input.events, s0 = day0(start), days = Math.round((day0(now) - s0) / DAY);
     var base = { start: start, logs: list.length, by: authors(list, input.me, input.names || {}) };
-    if (age < 7 * DAY) return null;                       // not one whole week yet: nothing to keep side by side
+    if (days < MIN_DAYS) return null;                     // under four weeks: Today's rhythm keeps the slot
+    var months = monthsBetween(start, now), columns, out;
 
-    if (age < FIRST_PAGES_DAYS * DAY) {
-      // Bo's first pages: this week, kept as it was. Weeks count from her first log.
-      var week = Math.floor(age / (7 * DAY)) + 1, weekStart = start + (week - 1) * 7 * DAY;
-      var w = wake(ev, b.id, weekStart, now), nt = nightOf(ev, b.id, weekStart, now), fd = median(feedsPerDay(ev, b.id, weekStart, now));
-      if (!w && !nt && fd == null) return null;
-      return Object.assign(base, { kind: 'first', week: week, wake: w, night: nt, feedsADay: fd });
+    if (months < 2) {
+      /* Weeks (board Changed-4-weeks), from 28 days until two whole months. A week is 7 days from her first log's
+         day, and the card comes on that weekday, so "this week" is the 7 whole days just finished, never a part
+         week. "Then" is her first week. Four columns at most: her first week, then the last three. */
+      var W = Math.floor(days / 7), wk = function (i) { return { from: addDays(s0, 7 * i), to: addDays(s0, 7 * (i + 1)) }; };
+      var first = wk(0), last = wk(W - 1), idx = [];
+      for (var w = 0; w < W; w++) idx.push(w);
+      if (idx.length > 4) idx = [0].concat(idx.slice(-3));
+      columns = idx.map(function (w) { var x = wk(w); return { k: w, from: x.from, first: w === 0, naps: median(napsPerDay(ev, b.id, x.from, x.to)) }; });
+      out = compare(ev, b.id, first.from, first.to, last.from, last.to);
+      if (!out) return null;                              // a week that cannot be compared has no card
+      return Object.assign(base, out, { kind: 'weeks', weeks: W, now: 'week', thenLabel: 'the week of ' + new Date(s0).getDate() + ' ' + MONTHS[new Date(s0).getMonth()],
+        otherYear: false, columns: columns, firsts: firsts(ev, input.milestones, b.id, start, now) });
     }
 
-    var months = monthKey(now) - monthKey(start);
-    if (months < 1) months = 1;
     var thenTo = Math.min(start + THEN_DAYS * DAY, now);
     var nowDays = months < 3 ? 7 : 0;                     // under three months, this week; after, this month
     var nowFrom = nowDays ? now - nowDays * DAY : new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1).getTime();
     if (now - nowFrom < 7 * DAY) nowFrom = now - 7 * DAY; // the first days of a month are still "this month", from its last week
-    var thenWake = wake(ev, b.id, start, thenTo), nowWake = wake(ev, b.id, nowFrom, now);
-    if (thenWake && nowWake && thenWake.kind !== nowWake.kind) {
-      // Compare like with like: both "between naps" when only one side has enough first naps.
-      var tg = R.napGaps(ev, b.id, thenTo, THEN_DAYS), ng = R.napGaps(ev, b.id, now, Math.round((now - nowFrom) / DAY));
-      var ta = R.range(tg.first.concat(tg.later)), na = R.range(ng.first.concat(ng.later));
-      thenWake = R.said(ta) ? { kind: 'between', lo: ta.lo, hi: ta.hi, n: ta.n } : null;
-      nowWake = R.said(na) ? { kind: 'between', lo: na.lo, hi: na.hi, n: na.n } : null;
-    }
-    var columns = [];
-    for (var k = monthKey(start); k <= monthKey(now); k++) {
+    // Seven columns at most: her first month, then the last six. The naps line reads only these, so it never grows.
+    var keys = [], k0 = monthKey(start), kN = monthKey(now);
+    for (var k = k0; k <= kN; k++) keys.push(k);
+    if (keys.length > 7) keys = [k0].concat(keys.slice(-6));
+    columns = keys.map(function (k) {
       var y = Math.floor(k / 12), m = k % 12;
       var from = Math.max(new Date(y, m, 1).getTime(), start), to = Math.min(new Date(y, m + 1, 1).getTime(), now + 1);
-      columns.push({ month: m, year: y, first: k === monthKey(start), naps: median(napsPerDay(ev, b.id, from, to)) });
-    }
-    var thenNight = nightOf(ev, b.id, start, thenTo), nowNight = nightOf(ev, b.id, nowFrom, now + 1);
-    var thenFeeds = median(feedsPerDay(ev, b.id, start, thenTo)), nowFeeds = median(feedsPerDay(ev, b.id, nowFrom, now + 1));
-    var compared = !!(thenWake && nowWake) || !!(thenNight && nowNight) || (thenFeeds != null && nowFeeds != null);
-    if (!compared) return null;                           // a week that cannot be compared has no card
-    return Object.assign(base, {
-      kind: 'months', months: months, now: nowDays ? 'week' : 'month', thenLabel: partOf(start),
-      wake: thenWake && nowWake ? { then: thenWake, now: nowWake } : null,
-      columns: columns,
-      night: thenNight && nowNight ? { then: thenNight.ms, now: nowNight.ms } : null,
-      feedsADay: thenFeeds != null && nowFeeds != null ? { then: thenFeeds, now: nowFeeds } : null,
-      firsts: firsts(ev, input.milestones, b.id, start, now)
+      return { k: k, month: m, year: y, first: k === k0, naps: median(napsPerDay(ev, b.id, from, to)) };
     });
+    out = compare(ev, b.id, start, thenTo, nowFrom, now + 1);
+    if (!out) return null;                                // a week that cannot be compared has no card
+    return Object.assign(base, out, {
+      kind: 'months', months: months, now: nowDays ? 'week' : 'month', thenLabel: partOf(start, months >= 12), otherYear: months >= 12,
+      columns: columns, firsts: firsts(ev, input.milestones, b.id, start, now)
+    });
+  }
+  /* Then against now, each line only where both sides have enough to say it; null when no line has. */
+  function compare(ev, id, a0, a1, b0, b1) {
+    var t = wake(ev, id, a0, a1), n = wake(ev, id, b0, b1);
+    if (t && n && t.kind !== n.kind) {
+      // Compare like with like: both "between naps" when only one side has enough first naps.
+      var both = function (f, to) { var g = R.napGaps(ev, id, to, Math.max(1, Math.round((to - f) / DAY))), r = R.range(g.first.concat(g.later));
+        return R.said(r) ? { kind: 'between', lo: r.lo, hi: r.hi, n: r.n } : null; };
+      t = both(a0, a1); n = both(b0, b1);
+    }
+    var tn = nightOf(ev, id, a0, a1), nn = nightOf(ev, id, b0, b1);
+    var tf = median(feedsPerDay(ev, id, a0, a1)), nf = median(feedsPerDay(ev, id, b0, b1));
+    var o = { wake: t && n ? { then: t, now: n } : null, night: tn && nn ? { then: tn.ms, now: nn.ms } : null,
+      feedsADay: tf != null && nf != null ? { then: tf, now: nf } : null };
+    return (o.wake || o.night || o.feedsADay) ? o : null;
   }
 
   /* "usually 4 in late October and November, 3 in December, 2 since February": months with the same count run
      together; a run that reaches this month says "since", unless it is this month alone. */
-  function napsLine(columns, thenLabel) {
+  function napsLine(columns, thenLabel, weeks) {
+    if (weeks) return weekNapsLine(columns, thenLabel);
     var runs = [];
     columns.forEach(function (c, i) {
       if (c.naps == null) return;
       var last = runs[runs.length - 1];
-      if (last && last.naps === c.naps && last.to === i - 1) { last.to = i; last.cols.push(c); }
+      if (last && last.naps === c.naps && last.to === i - 1 && (c.k == null || last.cols[last.cols.length - 1].k === c.k - 1)) { last.to = i; last.cols.push(c); }
       else runs.push({ naps: c.naps, from: i, to: i, cols: [c] });
     });
     if (!runs.length) return null;
@@ -174,8 +203,28 @@
     });
     return 'usually ' + (parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + ', ' + parts[parts.length - 1]);
   }
+  /* Weeks: "usually 5 in the week of 24 October, 4 since". The same runs as months, over the columns shown. */
+  function weekNapsLine(columns, thenLabel) {
+    var runs = [];
+    columns.forEach(function (c, i) {
+      if (c.naps == null) return;
+      var last = runs[runs.length - 1];
+      if (last && last.naps === c.naps && last.to === i - 1 && last.cols[last.cols.length - 1].k === c.k - 1) { last.to = i; last.cols.push(c); }
+      else runs.push({ naps: c.naps, from: i, to: i, cols: [c] });
+    });
+    if (!runs.length) return null;
+    var lastIdx = columns.length - 1, wkOf = function (c) { return c.first ? thenLabel : 'the week of ' + new Date(c.from).getDate() + ' ' + MONTHS[new Date(c.from).getMonth()]; };
+    var parts = runs.map(function (r, j) {
+      var c0 = r.cols[0];
+      if (r.to === lastIdx && r.cols.length === 1 && !c0.first) return r.naps + ' this week';
+      if (r.to === lastIdx) return r.naps + ' since' + (j === 1 && runs[0].cols[0].first && runs[0].to === r.from - 1 ? '' : ' ' + wkOf(c0));
+      if (r.cols.length === 1) return r.naps + ' in ' + wkOf(c0);
+      return r.naps + ' from ' + wkOf(c0) + ' to ' + wkOf(r.cols[r.cols.length - 1]);
+    });
+    return 'usually ' + parts.join(', ');
+  }
   function title(s, name) {
-    if (s.kind === 'first') return name + '\'s first pages';
+    if (s.kind === 'weeks') return WORDS[s.weeks] + ' weeks of ' + name + '\'s days';
     var n = s.months <= 12 ? WORDS[s.months] : String(s.months);
     return n + ' month' + (s.months === 1 ? '' : 's') + ' of ' + name + '\'s days';
   }
@@ -184,10 +233,11 @@
     if (by.length <= 3) return by.length === 1 ? by[0] : by.slice(0, -1).join(', ') + ' and ' + by[by.length - 1];
     return by.slice(0, 2).join(', ') + ' and ' + (by.length - 2) + ' others';
   }
-  function shortDate(ts) { var d = new Date(ts); return d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3); }
+  // "22 Oct", or "22 Oct 2026" in the year view.
+  function shortDate(ts, withYear) { var d = new Date(ts); return d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) + (withYear ? ' ' + d.getFullYear() : ''); }
 
-  var api = { summary: summary, napsLine: napsLine, title: title, byLine: byLine, shortDate: shortDate, partOf: partOf,
-    napsPerDay: napsPerDay, feedsPerDay: feedsPerDay, MONTHS: MONTHS, THEN_DAYS: THEN_DAYS, FIRST_PAGES_DAYS: FIRST_PAGES_DAYS };
+  var api = { summary: summary, startOf: startOf, napsLine: napsLine, title: title, byLine: byLine, shortDate: shortDate, partOf: partOf,
+    napsPerDay: napsPerDay, feedsPerDay: feedsPerDay, MONTHS: MONTHS, THEN_DAYS: THEN_DAYS, MIN_DAYS: MIN_DAYS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CubbyChanged = api;
 })(typeof window !== 'undefined' ? window : this);
