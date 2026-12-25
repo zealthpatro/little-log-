@@ -310,7 +310,7 @@ function resolveRef(file, raw, root) {
 }
 
 /* The logo's soft shadow (founder, 2026-11-15: "on the website a soft drop shadow under the logo on the cream
-   header"). Each rule must carry a filter: drop-shadow(...), which follows the tile's rounded corners. */
+   header"). Each rule must carry a filter: drop-shadow(...), which follows the tile's rounded corners, or a box-shadow with border-radius:24% (the art's own corner, measured from icons/logo-512.png's transparent corners): on the app's landing, WebKit paints a faint square behind the tile when a drop-shadow filter sits on a gradient page, so those rules use the box-shadow form. */
 const SHADOW_RULES = [['site.css', '.nav-brand img', false], ['vax.css', '.site-head img', false], ['app/landing.js', '.lp-nav-brand img', false],
   ['app/landing.js', '.lp-logo img', false], ['app/landing.js', '.lp-nav-brand img', true], ['app/landing.js', '.lp-logo img', true]];
 function logoShadows(root) {
@@ -323,7 +323,7 @@ function logoShadows(root) {
       const before = src.slice(Math.max(0, m.index - 24), m.index + m[1].length);
       if (/data-theme="night"\]\s*$/.test(before) === night) { body = m[2]; break; }
     }
-    return { file, sel: (night ? '[data-theme="night"] ' : '') + sel, ok: body !== null && /filter\s*:\s*drop-shadow\(/.test(body), why: body === null ? 'no such rule' : body };
+    return { file, sel: (night ? '[data-theme="night"] ' : '') + sel, ok: body !== null && (/filter\s*:\s*drop-shadow\(/.test(body) || (/box-shadow\s*:/.test(body) && (night || /border-radius\s*:\s*24%/.test(body)))), why: body === null ? 'no such rule' : body };
   });
 }
 
@@ -673,7 +673,7 @@ function staticSelfTest() {
     + '<script>var planted = \'/icons/logo-512.png?v=' + URL_VERSION + '0\';</script>\n');
   ['site.css', 'vax.css', 'app/landing.js'].forEach(copy);
   fs.writeFileSync(path.join(tmp, 'site.css'), fs.readFileSync(path.join(tmp, 'site.css'), 'utf8').replace(/(\.nav-brand img\{[^}]*?);?filter:drop-shadow\([^;}]*\)/, '$1'));
-  fs.writeFileSync(path.join(tmp, 'app/landing.js'), fs.readFileSync(path.join(tmp, 'app/landing.js'), 'utf8').replace(/(\[data-theme="night"\] \.lp-logo img\{)filter:drop-shadow/, '$1outline:drop-shadow'));
+  fs.writeFileSync(path.join(tmp, 'app/landing.js'), fs.readFileSync(path.join(tmp, 'app/landing.js'), 'utf8').replace(/(\[data-theme="night"\] \.lp-logo img\{)box-shadow/, '$1outline'));
   const R = staticScan(tmp);
   ok('catches the planted 🐻', R.bears.some((b) => /app\/index\.html:\d+ .*planted/.test(b)), R.bears);
   ok('catches the planted teddy spelled \\u{1F9F8} (mutant B)', R.bears.some((b) => /app\/milestone-data\.js:\d+ .*planted-teddy/.test(b)), R.bears);
@@ -811,7 +811,7 @@ const COLLECT = () => {
   const shadows = {};
   ['.nav-brand img', '.site-head img', '.lp-nav-brand img', '.lp-logo img'].forEach((sel) => {
     const el = [...document.querySelectorAll(sel)].find(vis);
-    if (el) shadows[sel] = getComputedStyle(el).filter;
+    if (el) shadows[sel] = getComputedStyle(el).filter + ' | ' + getComputedStyle(el).boxShadow;
   });
   return { urls, svgs, bears, shadows };
 };
@@ -1028,7 +1028,7 @@ function gradeRuntime(R, label) {
   ok('no emoji bear in any visible text', R.bears.length === 0, R.bears.slice(0, 10).join('\n         '));
   ok('no image was fetched from another host', R.blocked.length === 0, R.blocked.slice(0, 5));
   const sh = (n) => (R.report.find((s) => s.screen === n) || {}).shadows || {};
-  const drop = (f, colour) => typeof f === 'string' && /drop-shadow\(/.test(f) && f.indexOf(colour) >= 0;
+  const drop = (f, colour) => typeof f === 'string' && (/drop-shadow\(/.test(f) || /\) \d+px \d+px \d+px/.test(f)) && f.indexOf(colour) >= 0;
   const want = [['website home', '.nav-brand img', 'rgba(60, 40, 25, 0.18)'], ['landing (signed out)', '.lp-nav-brand img', 'rgba(60, 40, 25, 0.18)'],
     ['landing (signed out)', '.lp-logo img', 'rgba(60, 40, 25, 0.2)'], ['landing (signed out, Night)', '.lp-nav-brand img', 'rgba(0, 0, 0, 0.45)'],
     ['landing (signed out, Night)', '.lp-logo img', 'rgba(0, 0, 0, 0.45)']];
