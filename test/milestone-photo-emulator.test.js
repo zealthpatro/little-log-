@@ -9,6 +9,7 @@
  *   Q  a photo too big to store: nothing on the server, no moment, the screen says why
  *   O  no connection: Save is not dead; the moment is kept with its photo and the screen says it was saved; the page
  *      is closed and opened again online, and the photo and moment arrive on the server once
+ *   L  the phone thinks it is online and nothing gets through: Save answers within its limit, the photo arrives later
  *
  * --self-test then serves MUTANTS (below), each one guard out of the served app; the rows named must go red.
  *
@@ -52,7 +53,7 @@ const get = (url) => new Promise((res) => {
 const MUTANTS = [
   { id: 'M1', what: 'the moment is saved whatever the photo store said', sections: ['F'], file: 'index', red: ['F no moment was saved'],
     edits: [["  if(r.status!=='saved' && r.status!=='pending'){\n    const t='That photo didn’t save. Mind trying again?';", "  if(false){\n    const t='That photo didn’t save. Mind trying again?';"]] },
-  { id: 'M2', what: 'the store waits for the server with no bound', sections: ['O'], file: 'store', red: ['O Save is not dead: the sheet closes and the moment is kept'],
+  { id: 'M2', what: 'the store waits for the server with no bound', sections: ['L'], file: 'store', red: ['L Save is not dead: the sheet closes and the moment is kept'],
     edits: [['  var PHOTO_WAIT_MS = 8000;', '  var PHOTO_WAIT_MS = 600000;']] },
   { id: 'M3', what: 'a photo too big to store is linked anyway', sections: ['Q'], file: 'index', red: ['Q no moment names a photo the server does not have'],
     edits: [["  if(r.status!=='saved' && r.status!=='pending'){\n    const t='That photo didn’t save. Mind trying again?';", "  if(r.status!=='saved' && r.status!=='pending' && r.reason!=='too-large'){\n    const t='That photo didn’t save. Mind trying again?';"]] }
@@ -304,9 +305,22 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       ok('O and the moment with it, once', !!(await until(async () => { const s = await serverMs(oli); return s.length === 1 && s[0].photoId === pid; }, 20000)), await serverMs(oli));
       await ctx.close();
     }
+
+    if (want('L')) {
+      console.log('\nL  the phone thinks it is online, and nothing gets through');
+      const lee = await parent('lee');
+      lee.P.__net.offline = true;
+      const t1 = Date.now();
+      const tapped = await Promise.race([saveCustom(lee.P, 'First tooth', PNG), sleep(20000).then(() => 'still waiting')]);
+      const took = Date.now() - t1, v = await view(lee.P);
+      ok('L Save is not dead: the sheet closes and the moment is kept', tapped === 'tapped' && !v.sheetUp && v.ms.length === 1 && !!v.ms[0].photoId, { tapped, took, v });
+      lee.P.__net.offline = false;
+      ok('L the photo arrives once the connection does', !!(await until(async () => ((await adminGet(lee.circle + v.ms[0].photoId)) || {}).data === PNG, 40000)));
+      await lee.P.browserContext().close();
+    }
   };
 
-  const ALL = ['F', 'Q', 'O'];
+  const ALL = ['F', 'Q', 'O', 'L'];
   let code = 0;
   await run(ALL, { tag: 'base' });
   const realMs = Date.now() - t0;

@@ -199,6 +199,23 @@ const seed = () => ({ babies: [{ id: 'b1', name: 'Wren', birth: Date.now() - 200
     await unstage();
   }
 
+  console.log('\n9. while the save is out');
+  {
+    const button = (fn) => page.evaluate((f) => { const b = document.querySelector('#sheet.show [onclick="' + f + '()"]'), g = document.querySelector('#sheet.show .btn-ghost'); return b ? { text: b.textContent, off: b.disabled, photoOff: g.disabled } : null; }, fn);
+    for (const [fn, open] of [['saveCustomMilestone', () => custom('First hop')], ['saveMilestone', () => page.evaluate(() => openMilestone(MILESTONES[0].key))]]) {
+      await load(); await stage('slow'); await open(); await pick();
+      const was = await button(fn);
+      await tapSave(fn);
+      const b = await button(fn);
+      ok('9 ' + fn + ': the button says it is saving and the photo cannot be changed', b && b.text === 'Saving…' && b.off && b.photoOff && !was.off, { was, b });
+      await settle(); await sleep(800);
+      await load(); await stage('fail-once'); await open(); await pick(); await tapSave(fn); await settle(); await sleep(800);
+      const c = await button(fn);
+      ok('9 ' + fn + ': after one that did not save, the button is back', c && c.text === was.text && !c.off && !c.photoOff, c);
+      await page.evaluate(() => closeSheet()); await unstage();
+    }
+  }
+
   ok('no page errors throughout', errs.length === 0, errs);
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

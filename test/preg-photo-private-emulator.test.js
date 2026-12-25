@@ -19,8 +19,13 @@
  *   M  a photo an older build left in the circle's photos: moved only once the server shows the private copy, byte
  *      for byte; one the family's shared record also uses stays where it is and is named for review
  *   B  an ordinary baby photo still goes to the circle's photos, as it should
- *   X  his phone holds her moments in its archive (a born pregnancy copies them there, with her as owner) and a
- *      loss's kept memories (no owner): his phone moves neither, so she never loses them; his own still moves
+ *   X  a phone holds someone else's moments in its archive (a born pregnancy copies them there, with her as owner):
+ *      it does not move them, so she never loses them; its own still move. A loss's kept memories name no owner: the
+ *      photos this person added move, a moment's and a card's; the ones someone else added stay
+ *   P  another pregnancy is up by the time the save answers, on a phone that loaded it (no id is saved): nothing is
+ *      linked into it, she is told, and the sheet keeps her words and photo. The same one, loaded again: it links
+ *   W  while a save is out the sheet's button says so and nothing on it can be changed; a late answer closes only
+ *      its own sheet; after a refused one, Back brings the sheet with a button that works
  *
  * --self-test then serves MUTANTS (below), each one guard out of the served app; the rows named must go red.
  *
@@ -74,8 +79,20 @@ const MUTANTS = [
     edits: [["          if (usedOutsidePregnancy(id)) { review[id] = 'used-outside-pregnancy'; continue; }\n", '']] },
   { id: 'M5', what: 'the moment is linked before the save has answered', sections: ['S'], file: 'index', red: ['S the late answer links nothing into her journey'],
     edits: [["  const r=await savePregPhotoDraft(d);\n  if(r.status==='stale'", "  state.pregnancy.moments.push({id:uid(), photoId:(d.photoId=d.photoId||uid()), week, note:'', at:now()}); persist();\n  const r=await savePregPhotoDraft(d);\n  if(r.status==='stale'"]] },
-  { id: 'M7', what: 'the migration moves photos of entries that are not this person\'s', sections: ['X'], file: 'store', red: ['X her moments in his archive stay in the circle\'s photos', 'X a loss\'s kept memories stay in the circle\'s photos'],
-    edits: [["    if (uidNow && p.ownerUid === uidNow) {\n", "    if (true) {\n"], ["      if (!uidNow || !a || a.ownerUid !== uidNow) return;\n", ''], ["return a && a.ownerUid === uidNow && (a.moments || []).length;", "return (a.moments || []).length;"]] },
+  { id: 'M7', what: 'the migration moves photos of entries that are someone else\'s', sections: ['X'], file: 'store', red: ['X her moments in his archive stay in the circle\'s photos'],
+    edits: [["(a.ownerUid && a.ownerUid !== uidNow)", "false"]] },
+  { id: 'M8', what: 'a loss\'s photos move whoever added them', sections: ['X'], file: 'store', red: ['X a kept memory someone else added stays in the circle\'s photos'],
+    edits: [["(a.ownerUid || circlePhotoAuthor[m.photoId] === uidNow)", "true"]] },
+  { id: 'M9', what: 'pregnancies are told apart by an id that is not saved', sections: ['P'], file: 'index', red: ['P nothing is linked into the other pregnancy'],
+    edits: [["return p?[p.ownerUid,p.createdAt].join():null;", "return p?String(p.id):null;"]] },
+  { id: 'M10', what: 'another pregnancy is up and nothing is said', sections: ['P'], file: 'index', red: ['P she is told it did not save'],
+    edits: [["{ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // another account or journey is up now", "return;"]] },
+  { id: 'M11', what: 'no connection waits as long as a slow one', sections: ['T'], file: 'store', red: ['T it answers at once'],
+    edits: [["if (navigator.onLine === false && window.LL.fsPersist) ref.get(", "if (false) ref.get("]] },
+  { id: 'M12', what: 'a late answer closes whatever is on screen', sections: ['W'], file: 'index', red: ['W the sheet she opened since is still up'],
+    edits: [["const up=momentDraft===d&&saveSheetIsUp('saveMoment()');", "const up=true;"]] },
+  { id: 'M13', what: 'the sheet does not show a save is out', sections: ['W'], file: 'index', red: ['W while it is out the button says so', 'W and the photo cannot be changed'],
+    edits: [["if(on===b.disabled) return;", "return;"]] },
   { id: 'M6', what: 'a photo too big to store is linked anyway', sections: ['O'], file: 'index', red: ['O nothing was linked'],
     edits: [["  if(!pregPhotoSaved(r)){ const t=pregPhotoSaveToast(r); if(t) toast(t); return; }\n  state.pregnancy.moments.push(", "  state.pregnancy.moments.push("]] }
 ];
@@ -152,7 +169,7 @@ async function until(fn, ms) {
 
 /* Staged faults, installed before any script runs. They change only what one kind of write or read answers:
    __refusePriv refuses every write to a pregnancy photos path as the rules would (permission-denied); __holdPriv
-   holds each one until the test releases it; __privReadBackMissing makes a read of one look empty. */
+   holds each one until the test releases it (__refuseHeld: refused then); __privReadBackMissing makes a read of one look empty. */
 const FAULTS = `(() => {
   try {
     const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
@@ -170,7 +187,7 @@ const FAULTS = `(() => {
       if (isPriv(this)) {
         window.__privWrites = (window.__privWrites || 0) + 1;
         if (window.__refusePriv) return Promise.reject(Object.assign(new Error('staged: permission-denied'), { code: 'permission-denied' }));
-        if (window.__holdPriv) return new Promise((res, rej) => { (window.__heldPriv = window.__heldPriv || []).push(() => set0.apply(self, a).then(res, rej)); });
+        if (window.__holdPriv) return new Promise((res, rej) => { (window.__heldPriv = window.__heldPriv || []).push(() => (window.__refuseHeld ? Promise.reject(Object.assign(new Error('staged: permission-denied'), { code: 'permission-denied' })) : set0.apply(self, a)).then(res, rej)); });
       }
       return set0.apply(this, arguments);
     };
@@ -379,7 +396,10 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       dee.P.__net.offline = true;
       await dee.P.evaluate(() => { window.__netDown = true; window.dispatchEvent(new Event('offline')); });
       await quietToast(dee.P);
+      const t0 = Date.now();
       ok('T (the sheet saved)', (await addMoment(dee.P, PNG, 'offline scan')) === 'tapped');
+      const took = Date.now() - t0;
+      ok('T it answers at once', took < 4000, took);
       const v = await view(dee.P);
       const pid = (v.moments[0] || {}).photoId;
       ok('T the moment is kept on the phone, linked', v.moments.length === 1 && !!pid, v);
@@ -418,6 +438,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
         bytes: Object.keys(PhotoStore.map || {}).filter((k) => PhotoStore.map[k] && PhotoStore.map[k].indexOf('iVBOR') >= 0).length
       }));
       ok('S nothing of Eve\'s reached Fay\'s screen', !left.preg && left.bytes === 0, left);
+      ok('S nor is Fay told about a photo that is not hers', !/photo didn/.test((await view(eve.P)).toast), (await view(eve.P)).toast);
       ok('(her journey is still on the server, so the next row reads something)', !!(await adminGet(eve.jPath)));
       const em = await serverMoments(eve);
       const evePriv = await adminIds(eve.privPath);
@@ -462,12 +483,15 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       console.log('\nX  photos in his records that are not his');
       const hal = await mother('hal');
       const circle = 'households/' + hal.hid + '/photos/';
-      ok('(her picture, his own, and a loss keepsake, in the circle)', (await adminPut(circle + 'xo-hers', { data: PNG, authorId: 'u-her' })) && (await adminPut(circle + 'xo-loss', { data: PNG2, authorId: 'u-her' })) && (await adminPut(circle + 'xo-his', { data: PNG, authorId: hal.uid })));
-      ok('(this phone sees them)', !!(await until(() => hal.P.evaluate(() => !!(PhotoStore.map['xo-hers'] && PhotoStore.map['xo-loss'] && PhotoStore.map['xo-his'])), 10000)));
+      const put = (id, data, by) => adminPut(circle + id, { data, authorId: by });
+      ok('(her picture, his own, and a loss\'s kept photos, in the circle)', (await put('xo-hers', PNG, 'u-her')) && (await put('xo-loss', PNG2, 'u-her')) && (await put('xo-his', PNG, hal.uid))
+        && (await put('xo-kept', PNG2, hal.uid)) && (await put('xo-card', PNG, hal.uid)));
+      ok('(this phone sees them)', !!(await until(() => hal.P.evaluate(() => ['xo-hers', 'xo-loss', 'xo-his', 'xo-kept', 'xo-card'].every((k) => PhotoStore.map[k])), 10000)));
       await hal.P.evaluate((me) => {
         state.pregnancyArchive = [
           { id: 'a-hers', ownerUid: 'u-her', bornBabyId: 'b1', endedAt: Date.now() - 86400000, dueDate: Date.now() - 2 * 86400000, moments: [{ id: 'hm1', photoId: 'xo-hers', week: 20, note: '', at: Date.now() - 9e7 }] },
-          { id: 'a-loss', loss: true, endedAt: Date.now() - 86400000, moments: [{ id: 'lm1', photoId: 'xo-loss', week: 9, note: '', at: Date.now() - 9e7 }] }
+          { id: 'a-loss', loss: true, endedAt: Date.now() - 86400000, moments: [{ id: 'lm1', photoId: 'xo-loss', week: 9, note: '', at: Date.now() - 9e7 }, { id: 'lm2', photoId: 'xo-kept', week: 10, note: '', at: Date.now() - 9e7 }],
+            journey: { 'c-1': { photoId: 'xo-card', note: 'a card', at: Date.now() - 9e7 } } }
         ];
         state.pregnancy.moments.push({ id: 'mx', photoId: 'xo-his', week: 14, note: '', at: Date.now() });
         persist();
@@ -475,12 +499,80 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       ok('X his own moment\'s photo moves (the pass ran)', !!(await until(async () => !(await adminGet(circle + 'xo-his')) && ((await adminGet(hal.privPath + '/xo-his')) || {}).data === PNG, 15000)));
       await sleep(1500);
       ok('X her moments in his archive stay in the circle\'s photos', !!(await adminGet(circle + 'xo-hers')) && !(await adminGet(hal.privPath + '/xo-hers')));
-      ok('X a loss\'s kept memories stay in the circle\'s photos', !!(await adminGet(circle + 'xo-loss')) && !(await adminGet(hal.privPath + '/xo-loss')));
+      ok('X a kept memory someone else added stays in the circle\'s photos', !!(await adminGet(circle + 'xo-loss')) && !(await adminGet(hal.privPath + '/xo-loss')));
+      const movedTo = (id, data) => until(async () => !(await adminGet(circle + id)) && ((await adminGet(hal.privPath + '/' + id)) || {}).data === data, 10000);
+      ok('X the kept photos this person added move, byte for byte: a moment\'s and a card\'s', !!(await movedTo('xo-kept', PNG2)) && !!(await movedTo('xo-card', PNG)));
+      ok('X and are still on the phone, still named by the kept memories', await hal.P.evaluate(() => !!(PhotoStore.map['xo-kept'] && PhotoStore.map['xo-card']) && JSON.stringify(state.pregnancyArchive).indexOf('xo-kept') > 0));
       await hal.P.browserContext().close();
+    }
+
+    /* A save held on its way out: tapped from the sheet, its write waiting for release() (or refused by it). */
+    const hold = async (P, data, note) => {
+      await P.evaluate(() => { window.__holdPriv = true; });
+      const settled = addMoment(P, data, note);
+      ok('(her private write is out)', !!(await until(() => P.evaluate(() => (window.__heldPriv || []).length === 1), 8000)));
+      return async (refuse) => {
+        await P.evaluate((no) => { window.__holdPriv = false; if (no) window.__refuseHeld = true; (window.__heldPriv || []).splice(0).forEach((f) => f()); }, !!refuse);
+        await Promise.race([settled, sleep(12000)]);
+        await sleep(300);
+      };
+    };
+    const button = (P) => P.evaluate(() => {
+      const b = document.querySelector('#sheet.show button[onclick="saveMoment()"]'), rm = document.querySelector('#sheet.show .rm');
+      return b ? { text: b.textContent, off: b.disabled, rmOff: !!(rm && rm.disabled), title: (document.querySelector('#sheet h2') || {}).textContent } : { title: (document.querySelector('#sheet.show h2') || {}).textContent || '' };
+    });
+
+    if (want('P')) {
+      console.log('\nP  another pregnancy is up when the save answers');
+      const ivy = await mother('ivy');
+      // As a phone that loaded it holds it: the saved record has no id.
+      await ivy.P.evaluate(() => { delete state.pregnancy.id; });
+      await quietToast(ivy.P);
+      let release = await hold(ivy.P, PNG, 'the first one');
+      await ivy.P.evaluate((D) => { window.__was = state.pregnancy; state.pregnancy = Object.assign({}, state.pregnancy, { createdAt: state.pregnancy.createdAt + D, moments: [] }); }, DAY);
+      await release();
+      let v = await view(ivy.P);
+      ok('P nothing is linked into the other pregnancy', v.moments.length === 0, v);
+      ok('P she is told it did not save', /didn.t save/.test(v.toast), v.toast);
+      ok('P the sheet keeps her words and photo', v.sheetUp && v.draft && (await ivy.P.evaluate(() => (document.getElementById('momNote') || {}).value)) === 'the first one', v);
+      // The same pregnancy, only loaded again meanwhile: it is hers, and it links.
+      await ivy.P.evaluate(() => { state.pregnancy = window.__was; state.pregnancy.id = 'j-here'; });
+      release = await hold(ivy.P, PNG2, 'the same one');
+      await ivy.P.evaluate(() => { state.pregnancy = JSON.parse(JSON.stringify(state.pregnancy)); delete state.pregnancy.id; });
+      await release();
+      v = await view(ivy.P);
+      ok('P the same pregnancy, loaded again meanwhile, gets its moment', v.moments.length === 1 && v.moments[0].note === 'the same one' && /Moment saved/.test(v.toast), v);
+      await ivy.P.browserContext().close();
+    }
+
+    if (want('W')) {
+      console.log('\nW  while the save is out');
+      const jo = await mother('jo');
+      let release = await hold(jo.P, PNG, 'slow');
+      const b = await button(jo.P);
+      ok('W while it is out the button says so', b.text === 'Saving…' && b.off === true, b);
+      ok('W and the photo cannot be changed', b.rmOff === true, b);
+      await jo.P.evaluate(() => { closeSheet(); openSheet('<h2>Something else</h2><div class="sub">open since</div>'); window.__viewWas = view; });
+      await release();
+      const v = await view(jo.P), b2 = await button(jo.P);
+      ok('W the sheet she opened since is still up', b2.title === 'Something else', b2);
+      ok('W the moment is linked, and she is told', v.moments.length === 1 && /Moment saved/.test(v.toast), v);
+      ok('W and she has not been moved', await jo.P.evaluate(() => view === window.__viewWas));
+      // Refused while another sheet lies on top of it: Back brings hers, ready for another try.
+      await jo.P.evaluate(() => { closeSheet(); });
+      release = await hold(jo.P, PNG2, 'again');
+      await jo.P.evaluate(() => { openSheet('<h2>On top</h2>'); });
+      await release(true);
+      await jo.P.evaluate(() => { sheetBack(); });
+      const b3 = await button(jo.P);
+      ok('W after a refused one, Back brings the sheet with a button that works', b3.text === 'Save moment' && b3.off === false && b3.rmOff === false, b3);
+      await jo.P.evaluate(async () => { window.__refuseHeld = false; await saveMoment(); });
+      ok('W and the next tap saves it, once', (await view(jo.P)).moments.length === 2, await view(jo.P));
+      await jo.P.browserContext().close();
     }
   };
 
-  const ALL = ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X'];
+  const ALL = process.env.PREG_PHOTO_ONLY ? process.env.PREG_PHOTO_ONLY.split(',') : ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X', 'P', 'W'];
   let code = 0;
   await run(ALL, { tag: 'base' });
   console.log(`\n${pass} passed, ${fail} failed`);
