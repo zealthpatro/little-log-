@@ -10,15 +10,17 @@ name: Gates
 # Cloudflare has deployed it, so re-running gates there gated nothing (38 runner-minutes a merge, until
 # 28 Nov 2026). tools/ci_tier_check.js (the ci-tier gate) holds this file, seo.yml and teach.yml to that.
 #
-# THE SPLIT (test-speed plan items 4-7, 28 Nov 2026). The whole tree tier, browser gates included, runs here
-# as 8 shards side by side (`tree`, gates.js --shard=i/8, about 13 min each by tools/gate-times.json), and the
-# emulator tier as 4 (`emulator-shard`). `tree-complete` and `emulator` aggregate them: each passes only if every
+# THE SPLIT (test-speed plan items 4-7, 28 Nov 2026). The Chrome-free tier runs here as 3 parts (`gates-part`,
+# gates.js --no-browser --shard=i/3, 24 Dec 2026), and `gates` aggregates them as `emulator` does, below. As one job
+# it took 22-36 min while every other leg ended at about 18, so each merge waited on it. The whole tree tier, browser gates included, runs here
+# as 8 shards side by side (`tree`, gates.js --shard=i/8, about 17 min each by tools/gate-times.json), and the
+# emulator tier as 6 (`emulator-shard`). `tree-complete` and `emulator` aggregate them: each passes only if every
 # leg passed, every shard left its results file, and the union of what the shards ran is exactly
 # `gates.js --list` with the same flags, each gate once (tools/shard.js --complete). A gate that falls out of
 # every shard turns them red, not green.
 # Branch protection requires gates, emulator, seo-guard and teach-guard. `emulator` IS the shard aggregator now
 # (28 Nov 2026): the single serial job of that name, which ran all 34 suites again in one sequence, is gone, and
-# protection did not change, because the context name did not. `gates` stays the Chrome-free tier, required;
+# protection did not change, because the context name did not. `gates` is likewise the parts' aggregator, required;
 # tree-complete is not required yet (the command is in docs/TESTING.md), so until then the browser tier also
 # still runs in the train's full local run (docs/RELEASE-TRAIN.md).
 #
@@ -40,24 +42,45 @@ on:
     branches: [main]
   pull_request:
 
-# A new push to a PR cancels that PR's older run (15 jobs a run, about 20 the Free plan runs at once). A push to
+# A new push to a PR cancels that PR's older run (20 jobs a run, 22 with seo-guard and teach-guard on a PR; 19 of
+# them start at once, the three aggregators wait for their legs; about 20 is what the Free plan runs at once, so a
+# fourth gates part would queue). A push to
 # main is its own group (its sha), so a deploy's live check is never cancelled by the next merge.
 concurrency:
   group: gates-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
-  gates:
+  # The Chrome-free gates in 3 parts (gates.js --no-browser --shard=i/3: longest first by tools/gate-times.json,
+  # the same split on every leg). One job until 24 Dec 2026, 22.0-35.5 min of gates in four PR runs that day, about
+  # 25 of them four gates: admin-access-log, admin-screens, brand-py and usage-erasure-mut. Those runs' times put
+  # each part at 6.9-12.5 min; 2 parts would have reached 18.3. No gate is over 10 min. 45 minutes, as the tree
+  # legs: a part plans 14.9 min (tools/shard.js), and one gate run out to its limit (brand-py to 1200 s) with 60 s
+  # of setup ends under 36. fail-fast off: a red leg must not cancel the others before they record what they held.
+  gates-part:
+    name: gates (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       # Depth 2: the PR's merge commit and main under it (what --changed=HEAD^1 will read once item 14 is on).
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # Every setup-node step in these workflows names node-version '26': .nvmrc's major, and the Mac's (Homebrew
+      # node 26). CI ran '22' until Dec 2026, and on 22 server.close() waits for the idle socket Chrome leaves open: a
+      # tree shard hung its whole 45 minutes on PR #90 while every gate passed on the Mac. node-parity
+      # (tools/node_parity_check.js) fails any step that names another major than .nvmrc, names none, or reads a file
+      # instead of naming it. .nvmrc also sets the PRODUCTION build: Cloudflare Workers Builds (merge to main = deploy)
+      # reads a root .nvmrc instead of its preinstalled Node 24.22.1. So bumping it changes CI, the Mac's gate and the
+      # deploy build at once; the PR's "Workers Builds: cubby" check is the proof the build still works on the new major.
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       # 3.12, not '3.x': the pinned Pillow and numpy (tools/requirements-brand.txt) ship wheels for it, so CI
       # gets the same compiled image code as the Mac instead of the newest release.
       - uses: actions/setup-python@v5
@@ -79,8 +102,37 @@ jobs:
       - name: A Downloads folder, so the downloads guard is on
         run: mkdir -p ~/Downloads
       # Every mutation pass, as nightly (item 14 held: see the top of this file).
-      - name: Gates (no browser)
-        run: node tools/gates.js --no-browser --mutants
+      - name: Gates (no browser), one part of 3
+        run: node tools/gates.js --no-browser --mutants --shard=${{ matrix.shard }}/3 --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-3.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gates-part-${{ matrix.shard }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The required `gates` check: the aggregator of the 3 parts, built as `emulator` is (always(), the legs' result,
+  # the same flags), so a part that is red, cancelled, skipped or missing turns it red. Its job id IS the context
+  # branch protection requires, so it carries no name: of its own.
+  gates:
+    runs-on: ubuntu-latest
+    if: always() && github.event_name == 'pull_request'
+    needs: gates-part
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gates-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/results
+      - name: Every part ran and passed, and each gate ran in exactly one
+        run: node tools/shard.js --complete=${{ runner.temp }}/results --of=3 --legs=${{ needs.gates-part.result }} -- --no-browser --mutants
 
   # The whole tree tier in 8 shards (gates.js --shard=i/8: longest first by tools/gate-times.json, the same
   # split on every leg). Linux, so: Chrome named in CHROME_PATH (tools/chrome_path_check.js holds every gate to
@@ -105,7 +157,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -123,7 +175,9 @@ jobs:
       # Without these steps all four failed at the door on PR #16's first run (ENOENT, Cannot find module), never
       # on what they test. Installed with npm ci from test/package-lock.json, the Mac's own tree committed (721
       # packages, each the version installed there), and cached by that lockfile: a cache miss installs exactly
-      # those versions, never a newer one in range. The emulator is Java, and its jar is cached beside it.
+      # those versions, never a newer one in range. The key also hashes .nvmrc: re2 builds a native addon for the
+      # Node that installed it, so a tree from another major must not be restored. The emulator is Java, and its jar
+      # is cached beside it.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -133,7 +187,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: test/node_modules
-          key: test-deps-${{ runner.os }}-node22-${{ hashFiles('test/package-lock.json') }}
+          key: test-deps-${{ runner.os }}-node-${{ hashFiles('.nvmrc') }}-${{ hashFiles('test/package-lock.json') }}
       - name: Install firebase-tools, the rules-testing SDK and puppeteer-core (test/package-lock.json)
         if: steps.test-deps.outputs.cache-hit != 'true'
         run: npm ci --prefix test --no-audit --no-fund
@@ -167,7 +221,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: actions/download-artifact@v4
         with:
           pattern: tree-shard-*
@@ -181,20 +235,30 @@ jobs:
   # --emulator-only gives each suite its own free ports (never the 8080 default) and uses test/node_modules' own
   # firebase-tools. The self-hosting suites drive the app in Chrome, named in CHROME_PATH.
   #
-  # In 4 shards, on 4 machines (one VM each, never suites side by side on one). Measured serially it is about
-  # 38 min (the founder's Mac, 16 Nov 2026, slowest runs of the day: usage-tracker-emu 645 s, chaos 327 s, usage-d1
-  # 195 s, invite-family 185 s, blob-sync 139 s; tools/gate-times.json takes those four from here); split by tools/gate-times.json each shard is about 10-11 min, the floor being usage-tracker-emu
-  # alone. The Firestore jar is fetched up front: usage-tracker-emu starts it from firebase-tools' cache, which
-  # `rules` used to fill first, and a shard need not hold `rules`.
+  # In 6 shards, on 6 machines (one VM each, never suites side by side on one). 4 ran out of room on PR #92 (Dec
+  # 2026): its next-account-cache passes (four of 18-22 min each on CI) put emulator 1/4 and 4/4 past GitHub's 45
+  # minutes (run 50185281613), and with the split balanced on CI's own times every leg still took 38.5-42.5 min
+  # (run 50236588422). By tools/shard.js on #92's CI times (48 suites, 151 min serially) a shard plans 38.7 min in 4,
+  # 31.2 in 5 and 26.1 in 6, with 60 s of setup. With the suites coming next (the Paddle passes, the rules ceiling,
+  # the deletion watchdog's member recheck: 59 suites, about 198 min) 5 plan 40.6 min, 4.4 under the limit, and 6
+  # plan 34.0, 11 under, IF each lands with its CI time in tools/gate-times.json (at Mac times or untimed, 6 plan
+  # 38-42 min). One suite run out to the time limit PR #100 gives it (4x its time, 180-1200 s, never under 1.5x; chaos at
+  # 1200 s for its 302) adds up to 15 min: at 6 shards that is 41.0 min with #92's suites and 49.0 with the coming
+  # ones. So this job gets 60 minutes (11 to spare there): a suite added later cannot tip a leg into a silent cancel,
+  # and #100's per-gate limit names any hang well before then (CEO, 19 Dec 2026).
+  # tools/gate-times.json holds CI's longest time in ten PR runs of 15 Dec 2026 (PR #100), so the split is balanced on
+  # CI's own times. The Firestore jar is fetched up front:
+  # usage-tracker-emu starts it from firebase-tools' cache, which `rules` used to fill first, and a shard need
+  # not hold `rules`.
   emulator-shard:
-    name: emulator (${{ matrix.shard }}/4)
+    name: emulator (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       CHROME_PATH: /usr/bin/google-chrome
     steps:
@@ -206,7 +270,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -225,8 +289,8 @@ jobs:
         run: test/node_modules/.bin/firebase setup:emulators:firestore
       - name: A Downloads folder, so the downloads guard is on
         run: mkdir -p ~/Downloads
-      - name: Firestore emulator tier, one shard of 4
-        run: node tools/gates.js --emulator-only --shard=${{ matrix.shard }}/4 --mutants --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-4.json
+      - name: Firestore emulator tier, one shard of 6
+        run: node tools/gates.js --emulator-only --shard=${{ matrix.shard }}/6 --mutants --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-6.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -235,7 +299,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The required `emulator` check: the aggregator of the 4 shards, built as tree-complete is (always(), the legs'
+  # The required `emulator` check: the aggregator of the 6 shards, built as tree-complete is (always(), the legs'
   # result, the same flags). Its job id IS the context branch protection requires (`emulator`), so it carries no
   # name: of its own; a name would report another context, and protection would wait for `emulator` forever.
   # It replaced the single serial `emulator` job (28 Nov 2026), which ran every suite again on one machine.
@@ -249,14 +313,14 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: actions/download-artifact@v4
         with:
           pattern: emulator-shard-*
           merge-multiple: true
           path: ${{ runner.temp }}/results
       - name: Every emulator shard ran and passed, and each suite ran in exactly one
-        run: node tools/shard.js --complete=${{ runner.temp }}/results --of=4 --legs=${{ needs.emulator-shard.result }} -- --emulator-only --mutants
+        run: node tools/shard.js --complete=${{ runner.temp }}/results --of=6 --legs=${{ needs.emulator-shard.result }} -- --emulator-only --mutants
 
   # Production is a separate job on purpose, and it BLOCKS.
   #
@@ -276,7 +340,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       # tools/node_modules is gitignored, so a fresh runner has no puppeteer-core and this job
       # failed on MODULE_NOT_FOUND every run, never once reaching the assertion it exists to make.
       # A blocking job that cannot pass is worse than no job: it trains everyone to ignore red.

@@ -199,33 +199,33 @@
         "mode": "full",
         "rows": [
           {
-            "a11y": "Robin's last feed, not logged",
+            "a11y": "No feed yet for Robin",
             "agoAt": null,
             "baby": null,
             "by": null,
             "day": null,
             "label": "Last feed",
-            "value": "not logged",
+            "value": "No feed yet",
             "whose": null
           },
           {
-            "a11y": "Robin's last sleep, not logged",
+            "a11y": "No sleep yet for Robin",
             "agoAt": null,
             "baby": null,
             "by": null,
             "day": null,
             "label": "Last sleep",
-            "value": "not logged",
+            "value": "No sleep yet",
             "whose": null
           },
           {
-            "a11y": "Robin's last nappy, not logged",
+            "a11y": "No nappy yet for Robin",
             "agoAt": null,
             "baby": null,
             "by": null,
             "day": null,
             "label": "Last nappy",
-            "value": "not logged",
+            "value": "No nappy yet",
             "whose": null
           }
         ],
@@ -285,6 +285,88 @@
         "token": false
       },
       "name": "medium-a-notyet"
+    },
+    {
+      "expect": {
+        "buttons": [],
+        "header": {
+          "age": null,
+          "ask": null,
+          "fresh": null,
+          "moment": null,
+          "name": null
+        },
+        "line": null,
+        "message": null,
+        "mode": "full",
+        "rows": [
+          {
+            "a11y": "No feed yet for Robin",
+            "agoAt": null,
+            "baby": null,
+            "by": null,
+            "day": null,
+            "label": "No feed yet",
+            "value": null,
+            "whose": null
+          }
+        ],
+        "url": "https://little-cubby.com/app/?baby=b1&from=widget"
+      },
+      "input": {
+        "app": {
+          "activeBabyId": "b1",
+          "at": 1794885240000,
+          "babies": [
+            {
+              "age": {
+                "n": 2,
+                "unit": "month"
+              },
+              "by": {
+                "feed": null,
+                "nappy": null,
+                "sleep": null
+              },
+              "healthOpen": false,
+              "id": "b1",
+              "last": {
+                "feed": null,
+                "nappy": null,
+                "sleep": null
+              },
+              "moments": [],
+              "name": "Robin",
+              "nap": null
+            }
+          ],
+          "lockScreen": {
+            "hide": false
+          },
+          "pregnancy": null,
+          "shortcuts": [
+            "feed",
+            "sleep",
+            "diaper",
+            "activity"
+          ],
+          "state": "ok",
+          "twins": false,
+          "v": 1
+        },
+        "cellWidth": 87.5,
+        "config": {
+          "baby": "b1"
+        },
+        "family": "lockRect",
+        "nap": null,
+        "now": 1794885240000,
+        "phase": "A",
+        "platform": "ios",
+        "pull": null,
+        "token": false
+      },
+      "name": "lockrect-no-feed"
     },
     {
       "expect": {
@@ -6221,7 +6303,7 @@
             "baby": null,
             "by": null,
             "day": null,
-            "label": "Robin · asleep since 2:40 AM",
+            "label": "Asleep since 2:40 AM",
             "value": null,
             "whose": null
           }
@@ -6561,7 +6643,7 @@
             "baby": null,
             "by": null,
             "day": null,
-            "label": "Robin · asleep since 7:10 PM",
+            "label": "Asleep since 7:10 PM",
             "value": null,
             "whose": null
           }
@@ -13398,13 +13480,13 @@
         "mode": "full",
         "rows": [
           {
-            "a11y": "Robin and Wren's last feed, not logged",
+            "a11y": "No feed yet for Robin and Wren",
             "agoAt": null,
             "baby": "Robin and Wren",
             "by": null,
             "day": null,
             "label": null,
-            "value": "not logged",
+            "value": "No feed yet",
             "whose": null
           }
         ],
@@ -13618,6 +13700,6 @@
     }
   ],
   "napCases": [],
-  "source": "25b9671be9d59361d281301d919dd138554703b8c950837a4626305219537a23",
+  "source": "8b93e1fd32a721512e0bd36afd33facb5ed4999d7d0ad4260ddb21eb7c42180c",
   "tz": "UTC"
 }

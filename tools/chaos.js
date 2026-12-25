@@ -53,6 +53,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const { closeServer } = require('./close_server');   // close() + closeAllConnections(), bounded
 
 const ROOT = path.join(__dirname, '..');
 const ARGS = process.argv.slice(2);
@@ -1134,7 +1135,7 @@ const PLANT = {
   } finally {
     console.warn = quiet;
     try { if (browser) await browser.close(); } catch (e) {}
-    web.close();
+    await closeServer(web);
   }
   process.exit(code);
 })().catch((e) => { console.error(e); process.exit(2); });

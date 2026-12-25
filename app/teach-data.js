@@ -717,7 +717,26 @@
       get: 'The appointment starts from a record, which is usually what makes it a shorter conversation.'
     },
 
-    /* ---- Circle, sharing and privacy (12) ---- */
+    /* ---- Circle, sharing and privacy (13) ---- */
+    openHandover: { label: 'Hand over', fn: 'openHandover()', domain: 'circle', depth: 'page',
+      one: 'A short note for whoever has the baby next: last feed, sleep and nappy, and a line of your own.',
+      who: { stage: ['baby'] },
+      earn: { on: 'logs-10' },
+      why: 'The person taking over asks the same three things every time. This answers them in one message, from what you already logged, so you are not working it out at the door.',
+      matters: [
+        ['Only the three things they ask for', 'The last feed, sleep and nappy, each with its time and kind. Nothing else from Cubby goes into the note.'],
+        ['A line of your own', 'Add the one thing only you know, like where the spare clothes are. It sits just above the sign off.'],
+        ['What you read is what you send', 'The note is fixed when you open it. Copy or Share sends the words on your screen, nothing newer.'],
+        ['Free, and for anyone', 'They do not need Cubby to read it. It works in any messaging app, and it costs nothing.']
+      ],
+      how: [
+        'Tap Hand over on your home screen.',
+        'Read the note, and add a line of your own if you want to.',
+        'Copy it, or Share it straight to a message.',
+        'With twins, one note carries each baby.'
+      ],
+      payoff: 'Whoever has the baby next starts with the answers, not the questions.'
+    },
     openAddSomeone: { label: 'Add someone special', fn: 'openAddSomeone()', domain: 'circle', depth: 'chapter',
       one: 'Invite a partner, a grandparent, a nanny. What they log appears on your phone straight away.',
       who: { stage: null },

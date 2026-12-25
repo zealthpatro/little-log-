@@ -124,7 +124,7 @@ Prior art this builds on, read before planning:
 | `wrangler.toml`, `.assetsignore`, `tools/deploy_exclusion_check.js` | The whole repo root is served as public static assets; `.assetsignore` is the only fence. `workers` is already fenced. |
 | `privacy/index.html` | The policy gains "What our team can see" (§15.4). |
 | `docs/plans/2026-08-04-app-store-listing.md` §4 and its "PRIVACY" review note, `docs/plans/2026-08-15-submit-runbook.md` §3 | The submission package says "usage data: not collected" and "no user id". Both become untrue in this build (§15.1). |
-| `test/funnel-worker.test.js`, `test/worker-routes.test.js` | The test pattern to copy: D1 is real SQLite (`node:sqlite` `DatabaseSync`, line 11; CI runs Node 22), and Firestore is a recorder that logs every URL it was asked for, so a test proves what was fetched rather than what the code appears to do. |
+| `test/funnel-worker.test.js`, `test/worker-routes.test.js` | The test pattern to copy: D1 is real SQLite (`node:sqlite` `DatabaseSync`, line 11; CI runs the Node major in `.nvmrc`, 26 since Dec 2026, as the Mac does), and Firestore is a recorder that logs every URL it was asked for, so a test proves what was fetched rather than what the code appears to do. |
 
 ---
 
