@@ -5613,7 +5613,6 @@
   var PHOTO_WAIT_MS = 8000;
   PhotoStore.set = async function (id, dataUrl, opts) {
     var preg = !!(opts && opts.preg);
-    var quiet = preg || !!(opts && opts.quiet); // the caller says what happened itself
     var uidNow = (auth.currentUser && auth.currentUser.uid) || null;
     if (!photosRef || !hhRef) {
       PhotoStore.map[id] = dataUrl;
@@ -5624,9 +5623,6 @@
     // the UI showed success. Pre-check and say so.
     if (dataUrl && dataUrl.length > 990000) {
       console.warn('photo too large to sync', id, dataUrl.length);
-      if (quiet) return { status: 'failed', reason: 'too-large' };
-      PhotoStore.map[id] = dataUrl;
-      try { window.toast && window.toast('That photo is too big to sync — it stays on this device.'); } catch (e) {}
       return { status: 'failed', reason: 'too-large' };
     }
     var famAt = hhRef.path;
@@ -5674,7 +5670,6 @@
       return how2 === 'unconfirmed' ? { status: 'failed', reason: 'unconfirmed' } : { status: how2 };
     } catch (e) {
       console.warn('photo set', e);
-      if (!quiet) { try { window.toast && window.toast('That photo didn’t sync just now — it’s safe on this device.'); } catch (e2) {} }
       return stale() ? { status: 'stale' } : { status: 'failed', reason: (e && e.code) || 'error', code: (e && e.code) || '' };
     }
   };

@@ -3124,8 +3124,8 @@ function firstEntryLine(){
     <button class="ww-x" onclick="dismissFirstEntryLine()" aria-label="Hide this">×</button>
   </div>`;
 }
-function commitEvent(payload){
-  const targets=targetsResolved();
+function commitEvent(payload,targets){
+  targets=targets||targetsResolved();
   /* notes is part of the shape: two wet nappies half a second apart with the same words is still a
      slip, but one with "streak of blood" and one without is two different things a parent said, and
      dropping the second silently while the toast reads "note saved" loses the words that mattered.
@@ -7024,7 +7024,7 @@ function openSheet(html,accent){
 function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; markSaving(); refreshTickTargets(); }
 /* A sheet whose photo is still being saved shows it: its Save button says so, and nothing on it can be changed until
    the answer is in. Drawn again after every redraw and on Back, so a sheet never comes back stuck. */
-const SAVE_BUTTONS={ 'saveMoment()':()=>momentDraft, 'saveJourneyMoment()':()=>glDraft, 'saveMilestone()':()=>msDraft, 'saveCustomMilestone()':()=>msDraft, 'saveRelMoment()':()=>relDraft };
+const SAVE_BUTTONS={ 'saveMoment()':()=>momentDraft, 'saveJourneyMoment()':()=>glDraft, 'saveMilestone()':()=>msDraft, 'saveCustomMilestone()':()=>msDraft, 'saveRelMoment()':()=>relDraft, 'saveSolids()':()=>feedDraft, 'saveActivity()':()=>activityDraft };
 function markSaving(){
   Object.keys(SAVE_BUTTONS).forEach(k=>{
     const b=document.querySelector('#sheet [onclick="'+k+'"]'); if(!b) return;
@@ -7607,6 +7607,7 @@ function loadFoodPhoto(input){
 }
 function clearFoodPhoto(){ feedDraft.photoData=null; renderFeedSheet(); }
 async function saveSolids(){
+  if(feedDraft.saving) return;
   const extra=$('#solidNote')?$('#solidNote').value.trim():'';
   const foods=(feedDraft.foods||[]).slice();
   if(extra) foods.push(extra);
@@ -7620,9 +7621,7 @@ async function saveSolids(){
      a food Cubby knows: Cubby does not guess what is in a sentence somebody wrote. */
   payload.foods=notesToFoods(notes);
   if(!isNaN(amt)&&amt>0){ payload.amount=amt; payload.unit=feedDraft.solidUnit||'tbsp'; }
-  if(feedDraft.photoData){ const pid=uid(); if(!await putPhoto(pid,feedDraft.photoData)) return; payload.photoId=pid; }
-  commitEvent(payload);
-  closeSheet(); render(); toast('Solids logged');
+  return saveEntry('saveSolids()',payload,'Solids logged');
 }
 // A photoId can be referenced from events, the gallery, milestones, journey moments (baby AND
 // owner-private pregnancy), relationship photos… A serialized-state scan catches every reference
@@ -8048,15 +8047,14 @@ function renderActivitySheet(){
     <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent))" onclick="saveActivity()">Log it</button>`,'note');
 }
 async function saveActivity(){
+  if(activityDraft.saving) return;
   const name=$('#actName')?$('#actName').value.trim():'';
   const act=name||activityDraft.activity||'';
   const mins=parseInt($('#actMins')?$('#actMins').value:'',10);
   const notes=$('#actNote')?$('#actNote').value.trim():'';
   if(!act && !notes && !activityDraft.photoData){ toast('Add a tag, a note or a photo'); return; }
   const payload={type:'activity',activity:act||null,mins:(mins>0?mins:null),notes,time:getWhen('when')};
-  if(activityDraft.photoData){ const pid=uid(); if(!await putPhoto(pid,activityDraft.photoData)) return; payload.photoId=pid; }
-  commitEvent(payload);
-  closeSheet(); render(); toast((act||'Moment')+' logged');
+  return saveEntry('saveActivity()',payload,(act||'Moment')+' logged');
 }
 /* legacy free-text note still supported for old entries */
 
@@ -8762,7 +8760,7 @@ function loadRelPhoto(input){ const f=input.files[0]; if(!f)return; input.value=
 async function saveRelMoment(){
   const b=activeBaby(), d=relDraft; if(!b||!d||d.saving) return;
   if(!d.photoData){ toast('Choose a photo first'); return; }
-  const me=myUid(), r=await savePregPhotoDraft(d,{quiet:true}), photoId=d.photoId;
+  const me=myUid(), r=await savePregPhotoDraft(d,{preg:false}), photoId=d.photoId;
   if(r.status==='stale'){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // another account or family is up now: nothing of this one is written into it
   // Not saved: the entry keeps the photo it has ("New photo together" replaces one), and the sheet is there for another try.
   if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }
@@ -13311,12 +13309,30 @@ async function savePregPhotoDraft(d,opts){
   if(!d.photoId) d.photoId=uid();
   return saveDraftPhoto(d, d.photoId, opts||{preg:true});
 }
-/* For a photo that goes with an entry or into the album: false when another account or family is up by the time it
-   answers, and the caller stops there, so nothing of this one is written into that one. */
+/* An entry that may have a photo. The entry is logged whatever becomes of the photo, for the children chosen at the tap:
+   it names the photo only when that is saved, and else the toast says so (an entry cannot take one later). When another
+   account or family is up by the time it answers, nothing of this one is written into it. test/entry-photo-save.test.js */
+async function saveEntry(k,payload,said){
+  const d=SAVE_BUTTONS[k](), targets=targetsResolved().slice(), me=myUid();
+  if(d.photoData){
+    const pid=uid(), r=await saveDraftPhoto(d,pid);
+    if(r.status==='stale'){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // the entry stops here
+    if(pregPhotoSaved(r)) payload.photoId=pid; else said='Logged. The photo didn’t save.';
+  }
+  commitEvent(payload,targets);
+  if(SAVE_BUTTONS[k]()===d&&saveSheetIsUp(k)) closeSheet();
+  render(); toast(said);
+}
+/* A photo for the album, where the photo is the whole thing: true once it is saved, and only then does the caller write
+   its record. Else it says so and the caller stops, its screen as it was. The loader is up meanwhile, so nothing under it
+   can be tapped a second time. */
 async function putPhoto(id,data){
-  const r=await PhotoStore.set(id,data);
-  if(r&&r.status==='stale'){ hideLoader(); return false; }
-  return true;
+  const me=myUid(); let r; showLoader(['Tucking it into the album']);
+  try{ r=await PhotoStore.set(id,data); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
+  hideLoader();
+  if(pregPhotoSaved(r)) return true;
+  if(r.status!=='stale'||myUid()===me) toast(pregPhotoSaveToast(r));
+  return false;
 }
 async function saveDraftPhoto(d,id,opts){
   let r; d.saving=true; markSaving();
@@ -19666,7 +19682,7 @@ async function saveJourneyMoment(){
   if(d.photoData){
     if(d.saving) return;
     const preg=pregNow(), me=myUid();
-    photoSave=await savePregPhotoDraft(d,isPreg?{preg:true}:{quiet:true}); photoId=d.photoId; // pregnancy-card bytes stay owner-gated (05)
+    photoSave=await savePregPhotoDraft(d,{preg:isPreg}); photoId=d.photoId; // pregnancy-card bytes stay owner-gated (05)
     // another account or journey is up now: nothing of this one is written into it
     if(photoSave.status==='stale' || (isPreg && pregNow()!==preg)){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; }
     // Not saved: the card stays as it was, its old photo with it, and the sheet is still there for another try.
@@ -19819,7 +19835,7 @@ async function saveMsDraftPhoto(d){
   if(!d.photoData) return d.photoId||null;
   if(!d.newPhotoId) d.newPhotoId=uid();
   const fam=(window.LL&&window.LL.householdId)||null, me=myUid();
-  const r=await saveDraftPhoto(d,d.newPhotoId,{quiet:true});
+  const r=await saveDraftPhoto(d,d.newPhotoId);
   if(r.status==='stale' || ((window.LL&&window.LL.householdId)||null)!==fam){ if(myUid()===me) toast(pregPhotoSaveToast({})); return false; } // another family is up now: nothing of this one is written into it
   if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return false; }
   return d.newPhotoId;
@@ -21271,11 +21287,11 @@ async function shareComposed(){
   saveFile(tmp.toDataURL('image/jpeg',0.92), name, 'Saved the image, share it anywhere');
 }
 async function savePhoto(){
-  const tmp=document.createElement('canvas'); composeAny(tmp,900);
+  const baby=state.activeBabyId, tmp=document.createElement('canvas'); composeAny(tmp,900);
   const data=tmp.toDataURL('image/jpeg',0.7);
   const pid=uid(); if(!await putPhoto(pid,data)) return;
-  state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:photoEditor.captionText||'',createdAt:getWhen('when')});
-  await persist(); photoEditor=null; render(); toast('Saved to gallery');
+  state.photos.push({id:uid(),babyId:baby,photoId:pid,caption:photoEditor.captionText||'',createdAt:getWhen('when')});
+  photoEditor=null; await persist(); render(); toast('Saved to gallery');
   const b=activeBaby();
   if(b && !b.avatarPhotoId){ askAvatarFromPhoto(b.id, pid); }
 }
@@ -21381,7 +21397,7 @@ function deletePhoto(id){
 const MONTH_SLOTS=[0,1,2,3,4,5,6,7,8,9,10,11,12,15,18,24];
 function slotLabel(i){ return i===0?'Newborn':(i<12?i+' month'+(i>1?'s':''):(i===12?'1 year':(i%12===0?(i/12)+' years':i+' months'))); }
 function slotShort(i){ return i===0?'NB':(i<12?i+'mo':(i%12===0?(i/12)+'y':i+'mo')); }
-function monthlyMap(){ const m={}; (state.photos||[]).filter(p=>p.babyId===state.activeBabyId&&p.slot!==undefined&&!p.deleted).forEach(p=>m[p.slot]=p); return m; }
+function monthlyMap(baby){ const m={}; (state.photos||[]).filter(p=>p.babyId===(baby||state.activeBabyId)&&p.slot!==undefined&&!p.deleted).forEach(p=>m[p.slot]=p); return m; }
 
 function monthWindow(i){ const b=activeBaby(); const birth=b.birth||now(); return [window.CubbySince.monthMark(birth,i), window.CubbySince.monthMark(birth,i+1)]; }
 /* The birthday card's month: whole calendar months, unlike babyMonths(), whose fraction the guides read. */
@@ -21646,16 +21662,18 @@ function growEntry(mm){
 let pendingMonth=null;
 function pickMonthly(i){ pendingMonth=i; const el=$('#monthInput'); el.value=''; el.click(); }
 function handleMonthly(input){
-  const f=input.files[0]; if(!f)return; const i=pendingMonth; input.value='';
+  const f=input.files[0]; if(!f)return; const i=pendingMonth; input.value=''; frameMonthly(f,i,state.activeBabyId);
+}
+function frameMonthly(f,i,baby){
   // NON-DESTRUCTIVE since v168: store the CLEAN framed photo (1440px, print-worthy); the month
   // stamp is composed at view/download time. Old entries (pre-v168) keep their baked pixels.
   // Parent frames it through the same prep step as every other upload.
   openPhotoPrep(f,{aspect:1,maxDim:1440,q:0.8},async(data)=>{
-    const pid=uid(); if(!await putPhoto(pid,data)) return;
-    const mm=monthlyMap();
+    const pid=uid(); if(!await putPhoto(pid,data)){ frameMonthly(f,i,baby); return; } // the same photo, ready for another try
+    const mm=monthlyMap(baby);
     if(mm[i]){ mm[i].deleted=true; mm[i].deletedBy=myUid(); mm[i].deletedAt=now(); } // the replaced photo waits in Recently deleted, not gone
-    state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,slot:i,clean:true,caption:slotLabel(i),createdAt:now()});
-    await persist(); render(); toast(slotLabel(i)+' photo added');
+    state.photos.push({id:uid(),babyId:baby,photoId:pid,slot:i,clean:true,caption:slotLabel(i),createdAt:now()});
+    closeSheet(); await persist(); render(); toast(slotLabel(i)+' photo added');
   },()=>{});
 }
 function composeMonthly(canvas,img,i){
@@ -21878,7 +21896,7 @@ async function genCard(){
 }
 function dlCard(){ saveFile(window._lastCard, (activeBaby().name||'baby')+'-'+slotShort(cardDraft.month)+'-card.jpg', isNativeApp()?'Saved':'Downloaded'); }
 async function saveCardImg(){
-  showLoader(['Tucking it into the album']);
+  const baby=state.activeBabyId; showLoader(['Tucking it into the album']);
   const small=document.createElement('canvas'); composeMemoryCard(small,cardDraft.month,cardDraft.photoData);
   // store a downscaled version
   const tmp=new Image();
@@ -21886,8 +21904,8 @@ async function saveCardImg(){
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
     const pid=uid(); if(!await putPhoto(pid, sc.toDataURL('image/jpeg',0.6))) return;
-    state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:slotLabel(cardDraft.month)+' card',createdAt:now()});
-    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to gallery');
+    state.photos.push({id:uid(),babyId:baby,photoId:pid,caption:slotLabel(cardDraft.month)+' card',createdAt:now()});
+    closeSheet(); await persist(); albumTab='photos'; render(); toast('Saved to gallery');
   };
   tmp.src=window._lastCard;
 }
@@ -22375,14 +22393,14 @@ async function genPoster(){
     <button class="btn-ghost" onclick="shareLastCard('birth-poster')">↗ Share</button>`,'star');
 }
 async function savePosterImg(){
-  showLoader(['Tucking it into the album']);
+  const baby=state.activeBabyId; showLoader(['Tucking it into the album']);
   const tmp=new Image();
   tmp.onload=async()=>{
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
     const pid=uid(); if(!await putPhoto(pid, sc.toDataURL('image/jpeg',0.6))) return;
-    state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:'Birth poster',createdAt:now()});
-    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to gallery');
+    state.photos.push({id:uid(),babyId:baby,photoId:pid,caption:'Birth poster',createdAt:now()});
+    closeSheet(); await persist(); albumTab='photos'; render(); toast('Saved to gallery');
   };
   tmp.src=window._lastCard;
 }

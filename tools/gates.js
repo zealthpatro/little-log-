@@ -216,6 +216,7 @@ const TREE = [
   { name: 'design-doc',      cmd: ['node', 'tools/design_doc_check.js', 'url'] },
   { name: 'component-dupe',  cmd: ['node', 'tools/component_dupe_check.js', 'url'] },
   { name: 'csub',           cmd: ['node', 'tools/csub_check.js', 'url'] },
+  { name: 'entry-photo-save', cmd: ['node', 'test/entry-photo-save.test.js', 'url', '--self-test'], mut: mutOf('test/entry-photo-save.test.js', MUT_APP) }, // an entry is logged once, for its own child, with or without its photo; the album takes only a photo that is saved
   { name: 'touch-target',    cmd: ['node', 'tools/touch_target_check.js', 'url'] },
   { name: 'ipad-duo-polish', cmd: ['node', 'test/ipad-duo-polish.test.js', 'url'] },
   { name: 't88-ios-email-first', cmd: ['node', 'test/t88-ios-homescreen-email-first.test.js', 'url'] },

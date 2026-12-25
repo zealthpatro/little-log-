@@ -32,6 +32,8 @@
  *   G  "New photo together" on a keepsake that has a photo, and the new one is refused: the same as C
  *   K  a photo for an entry is still out when she signs out and someone else signs in: nothing of it is written into
  *      that family (and every photo save in the app goes through one of the two helpers that stop there)
+ *   E  the server refuses an entry's photo: the entry is logged and on the server, names no photo, and one line says so;
+ *      a photo for the album refused or too big says it did not save, and nothing about this device
  *
  * --self-test then serves MUTANTS (below), each one guard out of the served app; the rows named must go red.
  * --part=1/3 takes every third of them.
@@ -99,7 +101,9 @@ const MUTANTS = [
   { id: 'M20', what: 'a keepsake takes the new photo whatever the save said', sections: ['G'], file: 'index', red: ['G the keepsake still names its old photo', 'G and the old photo is still on the server'],
     edits: [["  // Not saved: the entry keeps the photo it has (\"New photo together\" replaces one), and the sheet is there for another try.\n  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }", ""]] },
   { id: 'M18', what: 'a photo save carries on into the next family', sections: ['K'], file: 'index', red: ['K nothing of Kit\'s is written into Lou\'s family'],
-    edits: [["if(r&&r.status==='stale'){ hideLoader(); return false; }", ""]] },
+    edits: [["if(r.status==='stale'){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // the entry stops here", ""]] },
+  { id: 'M21', what: 'the photo store says something of its own', sections: ['E'], file: 'store', red: ['E one line says so, and nothing about this device'],
+    edits: [["      console.warn('photo set', e);\n", "      console.warn('photo set', e); window.toast('That photo is on this device.');\n"]] },
   { id: 'M19', what: 'an old born record without an owner counts as a loss\'s', sections: ['X'], file: 'store', red: ['X a photo of an old record that names no owner stays'],
     edits: [["(a.loss && circlePhotoAuthor[m.photoId] === uidNow)", "circlePhotoAuthor[m.photoId] === uidNow"]] },
   { id: 'M8', what: 'a loss\'s photos move whoever added them', sections: ['X'], file: 'store', red: ['X a kept memory someone else added stays in the circle\'s photos'],
@@ -660,6 +664,26 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       await kit.P.browserContext().close();
     }
 
+    if (want('E')) {
+      console.log('\nE  an entry\'s photo is refused by the server');
+      const eve = await mother('eve');
+      await eve.P.evaluate((d) => {
+        state.babies = [{ id: 'b1', name: 'Wren', birth: Date.now() - 200 * 864e5, sex: 'F', routines: [], allergies: [] }]; state.activeBabyId = 'b1';
+        window.__says = []; const real = window.toast; window.toast = function (m) { window.__says.push(String(m)); return real.apply(this, arguments); };
+        window.__refuseCircle = true; openActivity(); activityDraft.activity = 'Eve-Swim'; activityDraft.photoData = d; renderActivitySheet();
+      }, PNG);
+      await eve.P.evaluate(() => saveActivity());
+      const entry = () => eve.P.evaluate(() => state.events.filter((e) => e.activity === 'Eve-Swim').map((e) => e.photoId || null));
+      ok('E the entry is logged, and names no photo', JSON.stringify(await entry()) === '[null]', await entry());
+      const says = await eve.P.evaluate(() => window.__says);
+      ok('E one line says so, and nothing about this device', says.length === 1 && says[0] === 'Logged. The photo didn’t save.', says);
+      ok('E and the entry is on the server', !!(await until(async () => JSON.stringify(await adminGet('households/' + eve.hid)).indexOf('Eve-Swim') > 0, 10000)));
+      ok('E a photo for the album is refused the same way: not saved, one line, nothing about this device', await eve.P.evaluate(async (d) => { window.__says = []; const r = await putPhoto('eve-1', d); return r === false && window.__says.length === 1 && !/device/i.test(window.__says[0]); }, PNG), await eve.P.evaluate(() => window.__says));
+      ok('E and one that is too big', await eve.P.evaluate(async () => { window.__refuseCircle = false; window.__says = []; const r = await putPhoto('eve-2', 'data:image/jpeg;base64,' + 'A'.repeat(995000)); return r === false && window.__says.length === 1 && /too big/.test(window.__says[0]) && !/device/i.test(window.__says[0]); }), await eve.P.evaluate(() => window.__says));
+      ok('E once it is allowed the photo is on the server', await eve.P.evaluate((d) => putPhoto('eve-3', d), PNG) && ((await adminGet('households/' + eve.hid + '/photos/eve-3')) || {}).data === PNG);
+      await eve.P.browserContext().close();
+    }
+
     /* A save held on its way out: tapped from the sheet, its write waiting for release() (or refused by it). */
     const hold = async (P, data, note) => {
       await P.evaluate(() => { window.__holdPriv = true; });
@@ -730,7 +754,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
     }
   };
 
-  const ALL = process.env.PREG_PHOTO_ONLY ? process.env.PREG_PHOTO_ONLY.split(',') : ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X', 'P', 'W', 'C', 'G', 'K'];
+  const ALL = process.env.PREG_PHOTO_ONLY ? process.env.PREG_PHOTO_ONLY.split(',') : ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X', 'P', 'W', 'C', 'G', 'K', 'E'];
   let code = 0;
   const [part, parts] = (process.argv.find((a) => a.startsWith('--part=')) || '--part=1/1').slice(7).split('/').map(Number);
   const mine = MUTANTS.filter((m, i) => i % parts === part - 1);
