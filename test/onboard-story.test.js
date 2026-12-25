@@ -818,6 +818,22 @@ const DASH = /[\u2013\u2014]/;
       ok('R7 alone, trying, to the end: a repaint at every step keeps her there, typed fields kept', all && errs.length === e0, trail);
       await p.close();
     }
+    // R8 twins made in the welcome leave with two different bears, stored, in the very first save (makeBabyRecord gives
+    // each its bear before it joins the list: cubby-extras.js cubbyKeepBears). Without them the first save sends the
+    // children unbeared, and a later save (a bear picked for one) sends the whole list again with whatever that phone drew.
+    {
+      const p = await page();
+      await tap(p, '[data-obs-act="stage:baby"]'); await tap(p, '[data-obs-act="twins"]');
+      await type(p, '#obsName0', 'Ada'); await type(p, '#obsName1', 'Ben'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+      await tap(p, '[data-obs-act="primary"]');   // who: names only
+      await p.evaluate(() => { const real = window.persist; window.__firstSave = null;
+        window.persist = function () { if (!window.__firstSave && state.babies.length) window.__firstSave = JSON.parse(JSON.stringify(state.babies.map((b) => ({ name: b.name, avatar: b.avatar || null })))); return real.apply(this, arguments); }; });
+      await tap(p, '[data-obs-act="primary"]');   // feeding: both are made here, and saved
+      const first = await p.evaluate(() => window.__firstSave);
+      const arts = (first || []).map((b) => b.avatar && b.avatar.art);
+      ok('R8 twins made in the welcome leave with two different bears in the first save', !!first && first.length === 2 && arts.every(Boolean) && arts[0] !== arts[1], first);
+      await p.close();
+    }
     // R4 a born pregnancy with no baby left still lands on the story: five repaints keep her step and her typed name
     {
       const born = { babies: [], events: [], settings: {}, pregnancy: { id: 'kept', ownerUid: 'local', stage: 'expecting', dueDate: CLOCK - 40 * 864e5, lmp: null, country: 'us', appts: [], bornBabyId: 'b-removed', createdAt: CLOCK - 300 * 864e5 } };
