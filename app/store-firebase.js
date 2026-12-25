@@ -2358,6 +2358,14 @@
       lossHolding: state.lossHolding || null   // per-uid map {uid:{at}} of the calm holding state after a loss: a reload restores it for the SAME person, but it never broadcasts the bereavement screen to other members, and one member clearing their own never clears another's (see myLossHolding/clearMyLossHolding in index.html)
     };
   }
+  /* Which child this phone shows is its own choice, never sent. It is settled after every answer, not only when Cubby
+     opens: the first baby can arrive from another phone while this one is open, and no screen can be drawn for nobody.
+     A choice still in the list stays. It runs once what was added here and not sent yet is back in the list: any earlier,
+     and a child added a moment ago would lose its place to a sibling. */
+  function settleActiveBaby() {
+    if (state.babies.some(function (b) { return b.id === state.activeBabyId; })) return;
+    state.activeBabyId = (state.babies[0] && state.babies[0].id) || null;
+  }
   function applyAppBlob(app) {
     if (!app) return;
     ing().blob(app); // ids and colours another member wrote, made safe before they reach state
@@ -4397,6 +4405,7 @@
       if (replayHold) { held = Object.assign({}, replayHold, held || {}); replayHold = null; pushWhenHydrated = true; } // a quick close's unsent blob edits
       applyingRemote = true; applyAppBlob(d.app); applyingRemote = false;
       var keptBase = held ? reapplyPendingBlobEdits(held) : null;
+      settleActiveBaby();
       ensureMaternalListeners(user.uid); // (re)subscribe once we know whose pregnancy it is
       migrateHandoffToNote(); // role + handoff are now known; fold any legacy shared note in once
       gotApp = true;
