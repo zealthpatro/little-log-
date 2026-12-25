@@ -349,6 +349,7 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
       grow: /Watch Bo grow/.test(s.innerText) };
   });
   ok('one thing is ready: this month\'s card', kp.heroes.length === 1 && /Bo's 7-month card/.test(kp.heroes[0]) && /Make it/.test(kp.heroes[0]), kp.heroes);
+  ok('it says what goes on the card: photos and moments, not her notes', /Ready from this month's photos and moments\./.test(kp.heroes[0] || ''), kp.heroes);
   ok('monthly photos: the filled months and this month only', kp.months.join() === 'Newborn,2 mo,6 mo,7 mo', kp.months);
   ok('the birth poster is listed once', kp.posters === 1, kp.posters);
   ok('Make something lists the card, the poster, then and now, and the collage',

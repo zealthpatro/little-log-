@@ -21532,7 +21532,7 @@ function keepsakeReady(){
   const m=cardMonths();
   if(m>=1 && !memDismissed('m'+m)){
     const x=albumItems().find(i=>i.age===m&&photoSrc(i.photoId));
-    return {key:'m'+m, photoId:memCandPhoto(m)||(x&&x.photoId)||'', title:b.name+"'s "+cardName(m), sub:"Ready from this month's photos and notes.", act:uiAct('openMemoryCard',[m])};
+    return {key:'m'+m, photoId:memCandPhoto(m)||(x&&x.photoId)||'', title:b.name+"'s "+cardName(m), sub:"Ready from this month's photos and moments.", act:uiAct('openMemoryCard',[m])};
   }
   var hasBump=(state.pregnancy&&(state.pregnancy.moments||[]).some(function(o){return o.photoId;})) || ((state.pregnancyArchive||[]).some(function(a){return !a.loss && (a.moments||[]).some(function(o){return o.photoId;});}));
   var x=albumItems().find(i=>photoSrc(i.photoId));
