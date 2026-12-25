@@ -160,7 +160,8 @@ function todayHome(p){
   </div>`;
 }
 
-/* The gear went behind the picture. Said once, to somebody who has logged something, and gone the first time she
+/* The gear went behind the picture, except on the two pages this change leaves as they were: expecting, and the quiet
+   home after a loss. Said once, to somebody who has logged something, and gone the first time she
    opens the door by herself. */
 function movedLine(busy){
   if(busy || hasSeen('tip_picturedoor') || !babyEvents().length) return '';
@@ -182,7 +183,7 @@ function openPictureDoor(){
     ${pregArchiveList().length?setItem({act:'openPregArchive', tint:'preg', glyph:'🤍', title:pregArchiveList().length>1?'Your earlier pregnancies':'Your earlier pregnancy', sub:'Kept, and still yours', chev:true}):''}
     ${FEATURES.den?setItem({act:'openDen', tint:'star', glyph:'🏡', title:'Our Den', sub:'Chores, shopping, meals, staff, expenses', chev:true}):''}
     ${setItem({act:'openTrash', tint:'sleep', icon:'trash', title:'Recently deleted', sub:trashCount()?trashCount()+' waiting':'Deleted things wait here for 30 days', chev:true})}
-    ${setItem({act:'openSettings', tint:'note', icon:'settings', title:'Settings', sub:'Appearance, reminders, your data', chev:true})}`,'diaper');
+    ${setItem({act:'openSettings', tint:'note', icon:'settings', title:'Settings', sub:'Night, reminders, your data, log out', chev:true})}`,'diaper');
 }
 
 /* ---- logging that remembers ---- */

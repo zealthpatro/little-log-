@@ -3,6 +3,8 @@
  *   off      the switches as the code has them: nothing of today.js runs on any screen, the old bar and the gear are there
  *   today    the answer, who logged, the hand-off line, Bo's day, and no medicine in any of them
  *   who      a newborn, twins, a toddler, a loss with a child at home, a pregnancy
+ *   rhythm   the rhythm card and the wake-window line under the answer: how long the baby has been awake is said once
+ *   settings from the picture to Night and to Log out, by finger; the two pages left as they were keep their gear
  *   doors    Log is gone from the bar and whole behind Today; Bo's picture opens what the gear did
  *   side     a feed opens on the other side and says why; water and solids wait before six months
  *   nap      one tap starts it, a real finger on Undo takes it back, the two corrections; links and twins still ask
@@ -124,6 +126,41 @@ function runner(browser, broken) {
       r = await look({ state: expecting() }); ok('a pregnancy: its own home, unchanged, with Today, Moments, Care', r.bar === 'Today | Moments | Care' && /Week 24/.test(r.home) && !r.a, r.bar);
       await tapEl(r.p, '.preg-pill'); await sleep(300); const s = await text(r.p, '#sheet.show'); ok('a pregnancy: the picture opens circle and settings', /Your pregnancy/.test(s) && /Your circle/.test(s) && /Settings/.test(s), s); await r.p.done();
     },
+    async rhythm() {
+      const naps = (b, hi) => { const o = []; for (let d = 1; d < 13; d++) [8, 11, 15].forEach((h) => o.push(nap(at(h, 40 + d % (hi || 9), d), at(h + 1, 20, d), { babyId: b }))); return o; };
+      const two = (x) => family(Object.assign({ babies: [family().babies[0], ada], events: day().concat(naps('b1'), naps('b2'), [nap(at(11, 30), at(12, 50), { babyId: 'b2' })]) }, x));
+      const now1 = (s) => (s.replace(/usually been awake \d/g, '').match(/\bawake (since )?\d|\basleep since \d/gi) || []).length;
+      const all = async (p) => ({ ans: await text(p, '.td-answer'), card: await text(p, '.rh-card'), ww: await text(p, '.ww-line:not([data-tip])'), row: await text(p, '.ho-row') });
+      let p = await open({ state: family({ events: day().concat(naps('b1')) }) }), r = await all(p);
+      ok('the answer says since when Bo is awake', /^Bo has been awake since 12:35 PM\./.test(r.ans), r.ans);
+      ok('the rhythm card is there, headed by whose it is, with what usually happens', /Bo's rhythm/.test(r.card) && /has usually been awake|has usually slept again/.test(r.card), r.card);
+      ok('and says nothing of how long Bo is awake now', now1(r.card) === 0, r.card);
+      ok('one place to hand over, and no second line about waking', /Hand over/.test(r.card) && !r.row && !r.ww, r);
+      await run(p, 'hideRhythm()'); r = await all(p); ok('the card hidden: its line and the row are back, still without the time awake', !r.card && /^During the day, Bo has usually slept again/.test(r.ww) && now1(r.ww) === 0 && /Hand over/.test(r.row), r); await p.done();
+      p = await open({ off: true, state: family({ events: day().concat(naps('b1')) }) }); r = await all(p); ok('(the old home: its card does say it, the same matcher finding it)', now1(r.card) === 1, r.card);
+      await run(p, 'hideRhythm()'); r = await all(p); ok('(and so does its line)', /^Awake 1h 38m\. During the day/.test(r.ww) && now1(r.ww) === 1, r.ww); await p.done();
+      p = await open({ state: two() }); r = await all(p); ok('two children: each is said once in the answer, and not again in the card', now1(r.ans) === 2 && /Bo/.test(r.card) && /Ada/.test(r.card) && now1(r.card) === 0, r); await p.done();
+      p = await open({ off: true, state: two() }); r = await all(p); ok('(two children on the old home: the card says both)', now1(r.card) === 2, r.card); await p.done();
+    },
+    async settings() {
+      const row = async (p, name) => { const i = await p.evaluate((n) => { const a = [...document.querySelectorAll('#sheet .set-item')], k = a.findIndex((e) => e.querySelector('.si-body .a').innerText.trim().startsWith(n)); a.forEach((e, j) => e.toggleAttribute('data-t', j === k)); if (k >= 0) a[k].scrollIntoView({ block: 'center' }); return k; }, name); if (i < 0) return false; await sleep(150); await tapEl(p, '#sheet [data-t]'); await sleep(350); return true; };
+      for (const width of [320, 390]) {
+        const p = await open({ width }); ok(`${width}: Night stays at the top, one tap`, !!(await p.$('.topbar [aria-label*="ight"], .topbar [onclick*="heme"]')));
+        await tapEl(p, '.baby-pill'); await sleep(350); const door = await p.evaluate(() => { const e = [...document.querySelectorAll('#sheet .set-item')].find((x) => /^Settings/.test(x.innerText.trim())); return e ? { t: e.innerText.replace(/\s+/g, ' ').trim(), wide: document.querySelector('#sheet').scrollWidth - document.querySelector('#sheet').clientWidth } : null; });
+        ok(`${width}: the row names what is behind it, Night and log out too`, !!door && /Night/.test(door.t) && /log out/.test(door.t) && door.wide <= 0, door);
+        ok(`${width}: it opens Settings`, (await row(p, 'Settings')) && /^Settings/.test(await text(p, '#sheet.show h2')), await text(p, '#sheet.show h2'));
+        ok(`${width}: Appearance opens light, night and the phone's own`, (await row(p, 'Appearance')) && /Night/.test(await text(p, '#sheet.show')) && /Light/.test(await text(p, '#sheet.show')), (await text(p, '#sheet.show')).slice(0, 200));
+        await run(p, 'closeSheet()'); await sleep(200); await tapEl(p, '.baby-pill'); await sleep(350); await row(p, 'Settings');
+        ok(`${width}: Log out asks first`, (await row(p, 'Log out')) && /^Log out\?/.test(await text(p, '#sheet.show h2')), await text(p, '#sheet.show h2')); await p.done();
+      }
+      const p = await open({}); await run(p, 'window.openFamily=()=>openSheet("<h2>Your circle</h2>")'); const says = async () => (await text(p, '#sheet.show')).slice(0, 60), names = await p.evaluate(() => { openPictureDoor(); return [...document.querySelectorAll('#sheet .set-item .si-body .a')].map((e) => e.innerText.trim()); });
+      for (const n of names) { await run(p, 'openPictureDoor()'); await sleep(200); const was = await says(); await row(p, n); const is = await says(); ok(`${n}: a tap opens it`, !!is && is !== was, { was, is }); }
+      ok('(five rows were tapped)', names.length === 5, names); await p.done();
+      for (const [k, st] of [['after a loss', family({ lossHolding: { at: NOW - D, by: 'local' } })], ['expecting', expecting()]]) {
+        const p = await open({ state: st }), g = !!(await p.$('.topbar [aria-label="settings"]')); if (g) { await tapEl(p, '.topbar [aria-label="settings"]'); await sleep(350); }
+        ok(`${k}: the gear is where it was`, g && /^Settings/.test(await text(p, '#sheet.show h2')), g); await p.done();
+      }
+    },
     async doors() {
       const p = await open({}); ok('the bar: Today, Moments, Health, and no gear', (await bar(p)) === 'Today | Moments | Health' && !(await p.$('.topbar [aria-label="settings"]')), await bar(p));
       const lit = () => text(p, '.nav-btn.active');
@@ -230,9 +267,17 @@ const COPIES = [
   ['a loss has no way to every day', I, "(todayOn()&&myLossHolding()?todayDoors():'')", "''", 'who'],
   ['the twin\'s line is about the one on the screen', T, 'function todayOther(b){\n  const f=todayFacts(b)', 'function todayOther(b){\n  const f=todayFacts(activeBaby())', 'who'],
   ['a toddler is shown feeds nobody logs', T, "stageOf(b)!=='child' || ", "true || ", 'who'],
+  ['the rhythm card says the time awake again', I, "  if(todayOn()) return '';\n  const t=timersFor(b.id).sleep; if(t&&t.start)", "  const t=timersFor(b.id).sleep; if(t&&t.start)", 'rhythm'],
+  ['the wake-window line says the time awake again', I, "${todayOn()?'':`Awake ${fmtDur(awake)}. `}", "Awake ${fmtDur(awake)}. ", 'rhythm'],
+  ['hand over stands there twice', I, "const hoRow = rhCard ? '' : handoverRow();", 'const hoRow = handoverRow();', 'rhythm'],
+  ['the row does not name log out', T, 'Night, reminders, your data, log out', 'Appearance, reminders, your data', 'settings'],
+  ['the picture has no way to Settings', T, "setItem({act:'openSettings'", "false&&setItem({act:'openSettings'", 'settings'],
+  ['a row in the picture\'s menu does nothing', I, '  openAddEntry:()=>openAddEntry(),\n', '', 'settings'],
+  ['Settings in the picture\'s menu does nothing', I, '  openSettings:()=>openSettings(),\n', '', 'settings'],
+  ['the gear is gone after a loss', I, "td&&!myLossHolding()?'':", "td?'':", 'settings'],
   ['Today is not lit on its own pages', I, "||(td&&view==='log')", '', 'doors'],
   ['there is no way back from All days', I, "${todayOn()?allDaysBack():''}", '', 'doors'],
-  ['the picture opens only the children', I, "td?'openPictureDoor()':'openBabySheet()'", "'openBabySheet()'", 'doors'],
+  ['the picture opens only the children', I, 'if(todayOn()) return openPictureDoor();', '', 'doors'],
   ['a name inside Moments takes two lines', I, "['milestones','Moments']", "['milestones','Little moments']", 'doors'],
   ['the feed opens on the same side again', T, "last.side==='left'?'right':last.side==='right'?'left':'both'", 'last.side', 'side'],
   ['the twin gets the other one\'s side', T, 'todayEvents(ids[0]).find', 'todayEvents(state.activeBabyId).find', 'side'],

@@ -4052,7 +4052,7 @@ function _renderView(){
   const albumAdd = view==='album'?`<button class="icon-btn" onclick="openAlbumAdd()" aria-label="Add a photo or moment">${I.camera}</button>`:'';
   paintShell('baby:'+view+':'+b.id, `
     <div class="topbar">
-      <div class="baby-pill" onclick="${td?'openPictureDoor()':'openBabySheet()'}">
+      <div class="baby-pill" onclick="tapPicture()">
         ${babyAvatarBox(b,'avatar')}
         <div class="baby-meta">
           <h1>${escapeHtml(b.name)}</h1>
@@ -4062,7 +4062,7 @@ function _renderView(){
       ${FEATURES.den?`<button class="icon-btn ${view==='den'?'icon-on':''}" onclick="goDen()" aria-label="our den" style="font-size:17px">🧺</button>`:''}
       ${albumAdd}
       <button class="icon-btn" data-themebtn onclick="toggleTheme()" aria-label="${themeResolved()==='night'?'switch to light':'switch to night'}" title="Appearance: ${themeModeLabel()}">${themeResolved()==='night'?I.sun:I.moon}</button>
-      ${td?'':`<button class="icon-btn" onclick="openSettings()" aria-label="settings">${I.settings}</button>`}
+      ${td&&!myLossHolding()?'':`<button class="icon-btn" onclick="openSettings()" aria-label="settings">${I.settings}</button>`}
     </div>
     <div class="scroll${fab?' has-fab':''}" id="scroll">${main}</div>
     ${fab}
@@ -4324,6 +4324,9 @@ const UI_ACTIONS={
   openTrash:()=>openTrash(),
   openDataSheet:()=>openDataSheet(),
   confirmLogout:()=>confirmLogout(),
+  // The menu behind the baby's picture (openPictureDoor, app/today.js).
+  openSettings:()=>openSettings(),
+  openAddEntry:()=>openAddEntry(),
   requestExport:()=>requestExport(),
   openImport:()=>openImport(),
   openDeleteRequest:()=>openDeleteRequest(),
@@ -10581,6 +10584,12 @@ async function syncReminderIndex(){
       nextAt: slice.length ? slice[0].at : firebase.firestore.FieldValue.delete()}},{merge:true});
   }catch(e){}
 }
+/* The picture at the top left. On the new Today it opens the family and what the gear held (app/today.js); without it,
+   what it always opened: the babies, or Care while expecting. */
+function tapPicture(){
+  if(todayOn()) return openPictureDoor();
+  return document.querySelector('.topbar .preg-pill') ? pregGo('care') : openBabySheet();
+}
 function openSettings(){
   const s=state.settings;
   openSheet(`<h2>Settings</h2><div class="sub">Cubby preferences.</div>
@@ -13969,14 +13978,14 @@ function renderPregShell(){
   const td=todayOn();
   paintShell('preg:'+pregView, `
     <div class="topbar">
-      <div class="preg-pill" onclick="${td?'openPictureDoor()':"pregGo('care')"}">
+      <div class="preg-pill" onclick="tapPicture()">
         <div class="pp-orb">🤰</div>
         <div><h1>Cubby</h1><span>${pregNoNumbers()?triName(tri):('Week '+wk+' · '+triName(tri))}</span></div>
       </div>
       ${state.babies.length?`<button class="icon-btn" onclick="openBabySheet()" aria-label="switch to baby" style="font-size:17px">👶</button>`:''}
       ${FEATURES.den?`<button class="icon-btn ${pregView==='den'?'icon-on':''}" onclick="goDen()" aria-label="our den" style="font-size:17px">🧺</button>`:''}
       <button class="icon-btn" data-themebtn onclick="toggleTheme()" aria-label="${themeResolved()==='night'?'switch to light':'switch to night'}" title="Appearance: ${themeModeLabel()}">${themeResolved()==='night'?I.sun:I.moon}</button>
-      ${td?'':`<button class="icon-btn" onclick="openSettings()" aria-label="settings">${I.settings}</button>`}
+      <button class="icon-btn" onclick="openSettings()" aria-label="settings">${I.settings}</button>
     </div>
     <div class="scroll${fab?' has-fab':''}" id="scroll">${main}</div>
     ${fab}
