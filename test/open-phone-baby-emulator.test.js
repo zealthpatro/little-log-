@@ -86,6 +86,7 @@ const ONLY = (process.env.OPEN_ONLY || '').split(',').filter(Boolean);
       const P = await ctx.newPage(); P.__down = false; P.__wire = []; P.__errs = [];
       P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
       await P.setRequestInterception(true);
+      await P.setBypassServiceWorker(true);   // a second open would be answered from the app's cache, not with the copy a row hands it
       P.on('request', (rq) => {
         const u = rq.url(), db = u.indexOf(':' + FS_PORT + '/') >= 0;
         if (P.__down && (db || u.indexOf(':' + AUTH_PORT + '/') >= 0)) return rq.abort('internetdisconnected');
