@@ -10,10 +10,12 @@
  *   day     an ordinary day: edited, closed, opened, edited at once, the list changed on the tablet: whoever could see it still can
  *   slow    opened from the phone's own copy and edited before the server has said anything: 2 s away, and with no signal
  *   health  the sections of her health: the next pregnancy's start with nobody, and an ordinary day leaves them as they are
- *   both    Mia's is on Pat's screen, so Pat's own health is not read there, when Pat starts the next one
- *   shut    the same with the server 2 s away, and Cubby is closed before Pat's health is answered
+ *   both    Mia's is on Pat's screen, so Pat's own health is not read there, when Pat starts the next one. The server is 2 s away:
+ *           with a near one the health is sometimes answered before the first save is sent, and that is another road
+ *   shut    the same, and Cubby is closed before Pat's health is answered
  *   old     a family from before the journey had a record of its own, and a record without the moment it was started
- *   ONLY=born,day  STORE_FROM=<file>  MUT=<words of one broken copy>     --self-test: each broken copy turns its own rows red
+ *   ONLY=born,day  STORE_FROM=<file>  MUT=<words of one broken copy>  SLOWER=4 (the phones' processor)
+ *   --self-test: each broken copy turns its own rows red. A row looks once what was sent has arrived, never after a pause alone.
  * The REAL page, store, library and rules on the Firestore + Auth emulators. The app's own screens make every record; the
  * two old shapes are one it saved in this run, with less in it. The cases share nothing, so three run at a time.
  */
@@ -26,7 +28,7 @@ const P = (n, d) => Number(process.env[n]) || d;
 const FS_PORT = P('FS_PORT', 27831), AUTH_PORT = P('AUTH_PORT', 27832), WEB_PORT = P('WEB_PORT', 27833), HUB_PORT = P('HUB_PORT', 27834), LOG_PORT = P('LOG_PORT', 27835), WS_PORT = P('WS_PORT', 27836), SLOW_PORT = P('SLOW_PORT', 27837);
 const EXEC_PROJECT = 'demo-cubby-new', PAGE_PROJECT = 'little-log-a9caa'; // the page's own id; emulator only
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const PW = 'emulator-only-pw-new', SELF_TEST = process.argv.includes('--self-test'), AT_ONCE = P('AT_ONCE', 3);
+const PW = 'emulator-only-pw-new', SELF_TEST = process.argv.includes('--self-test'), AT_ONCE = P('AT_ONCE', 3), SLOWER = P('SLOWER', 1);
 
 const LIST = "  function pregListOf(p) { return samePreg(pregSharedFor, p) === 'same' ? pregShared : []; }";
 const MUTANTS = [ // what is broken, the cases that have to see it, the rows that all have to turn red, the edits of the store
@@ -44,7 +46,8 @@ const MUTANTS = [ // what is broken, the cases that have to see it, the rows tha
   ['whom she ticks for the next one is not known as the next one\'s', ['one', 'trying'], ['one: and after an edit: Sam only', 'trying: and after an edit: only Nan'], [['.slice(); pregSharedFor = p;\n', '.slice(); pregSharedFor = pregSharedFor || p;\n']]],
   ['her health goes on with the last lists', ['health'], ['health: the next one: nobody sees her readings', 'health: she ticks Sam for the pregnancy: her readings stay hers'],
     [['    matShared = {}; matStarted = p;\n    /* Her own health', '    matStarted = p;\n    /* Her own health']]],
-  ['started while her health is not read here, the lists wait for the answer', ['both'], ['both: her own next one, started from Mia\'s: nobody sees her readings', 'both: and after a reading: nobody'],
+  ['started while her health is not read here, the lists wait for the answer', ['both', 'shut'], ['both: her own next one, started from Mia\'s: nobody sees her readings', 'both: and after a reading: nobody',
+    'shut: opened again: nobody sees her readings', 'shut: and after a reading: nobody', 'shut: Sam\'s phone is given none of them'],
     [["    if (!hhRef || !u || p.ownerUid !== u.uid || (matLoaded && matOwner === u.uid)) return;\n", '    return;\n']]],
   ['the lists are only emptied once her health is answered', ['shut'], ['shut: opened again: nobody sees her readings', 'shut: and after a reading: nobody', 'shut: Sam\'s phone is given none of them'],
     [['    matListsFor(p);\n    if (!matLoaded || matOwner !== uidNow) return;', '    if (!matLoaded || matOwner !== uidNow) return;'], ['    var writes = [];\n    Object.keys(MAT_CATS)', '    var writes = []; matListsFor(p);\n    Object.keys(MAT_CATS)']]],
@@ -116,7 +119,7 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
     return F;
   };
   const tab = async (F, ctx, line) => { // line: 'slow', or 'none' for no signal
-    const page = await ctx.newPage(); await page.setBypassServiceWorker(true); await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage(); await page.setBypassServiceWorker(true); if (SLOWER > 1) await page.emulateCPUThrottling(SLOWER); await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     if (line === 'none') await page.evaluateOnNewDocument(() => Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return false; } }));
     if (F.store || line === 'none') {
       await page.setRequestInterception(true);
@@ -135,9 +138,12 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
   // The moment the one on this screen was started; what is on this phone of the one started at `day`, in memory or a tap away.
   const day = (page) => page.evaluate(() => (state.pregnancy && state.pregnancy.createdAt) || null);
   const has = (page, d) => page.evaluate((x) => { const p = state.pregnancy, held = !!(p && p.createdAt === x); if (!held) return { held, drawn: false }; closeSheet(); viewingPreg = true; render(); return { held, drawn: !!document.querySelector('.week-hero') }; }, d);
+  const sent = (page) => page.evaluate(() => firebase.firestore().waitForPendingWrites()); // everything this phone has written is on the server
+  // What the server itself answers when this phone asks for a record: 200, or 403 where the rules say no.
+  const asks = async (page, at) => { const t = await page.evaluate(() => window.LL.auth.currentUser.getIdToken()); return (await fetch(DOCS + at, { headers: { authorization: 'Bearer ' + t } })).status; };
   const saved = async (F, page, was) => { // the one on her screen, another than `was`, has reached the server, and whatever follows a save has had its time
     const d = await until(async () => { const x = await day(page), j = await read(F.at); return x && x !== was && j && j.data.createdAt === x && x; }, 12000);
-    if (!d) throw new Error('the new one never reached the server'); await sleep(1500); return d;
+    if (!d) throw new Error('the new one never reached the server'); await sent(page); await sleep(1500); return d;
   };
   const opens = async (page, fn, field) => { if (!(await until(() => page.evaluate((f, x) => { if (document.querySelector(x)) return true; viewingPreg = true; window[f](); return !!document.querySelector(x); }, fn, field), 15000))) throw new Error(fn + ' did not open'); };
   const expecting = async (page) => { await opens(page, 'openStartPregnancy', '#pgDate'); return page.evaluate(() => { document.querySelector('#pgDate').value = new Date(Date.now() + 150 * 86400000).toISOString().slice(0, 10); savePregnancy(); return window.LL.pregJourneyShared(); }); };
@@ -169,21 +175,27 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
   };
 
   // Pat's last one is born, Pat's health is shared with Sam, and Mia's pregnancy, shared with Pat, is on Pat's screen.
-  const onMias = async (F, line) => {
+  const onMias = async (F) => { // the server is 2 s away from here on
     const { bp, reads, shares } = her(F); let page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam]); await bp(page, 118); await shares(page); await reads('(Pat\'s health is shared with Sam)', 118, ['sam']); await born(page);
-    const mia = await phone(F, 'mia'); await until(async () => !(await day(mia)), 5000); await expecting(mia); const hers = await until(() => day(mia), 5000); await tells(mia, [F.pat]); await sleep(800); page = await again(F, page, line);
+    const mia = await phone(F, 'mia'); await until(async () => !(await day(mia)), 5000); await expecting(mia); const hers = await until(() => day(mia), 5000); await tells(mia, [F.pat]); await sleep(800); page = await again(F, page, 'slow');
     if (!(await until(async () => (await day(page)) === hers, 30000))) throw new Error('Mia\'s never came to Pat\'s screen');
     return { page, hers, mia };
+  };
+  // Pat starts the next one, and in that same moment Mia's is on the screen. Then it is kept on the phone: both the pregnancy and the lists.
+  const startsFromMias = async (F, page, hers) => {
+    await opens(page, 'openStartPregnancy', '#pgDate');
+    if (!(await until(() => page.evaluate((h) => { if (!state.pregnancy || state.pregnancy.createdAt !== h) return false; document.querySelector('#pgDate').value = new Date(Date.now() + 150 * 86400000).toISOString().slice(0, 10); savePregnancy(); return true; }, hers), 12000))) throw new Error('Mia\'s was not on the screen when Pat started');
+    if (!(await until(() => page.evaluate((at) => firebase.firestore().doc(at).get({ source: 'cache' }).then((d) => d.data().data.createdAt === state.pregnancy.createdAt), F.at), 8000))) throw new Error('the new one was not kept on the phone');
   };
 
   const CASES = {
     born: async (F) => {
       const { page, sam, was } = await after(F, true); const own = await expecting(page), d = await saved(F, page, was);
-      await F.list('born: saved, the sheet still open: nobody', []); const s = await has(sam, d); F.ok('born: and Sam\'s phone has nothing of it', !s.held && !s.drawn, s);
+      await F.list('born: saved, the sheet still open: nobody', []); const s = await has(sam, d); s.asks = await asks(sam, F.at); F.ok('born: and Sam\'s phone has nothing of it', !s.held && !s.drawn && s.asks === 403, s);
       F.ok('born: and her own sheet says nobody, from the moment she saves', !own.length, own);
       await edit(F, page, 'Otter plan'); await F.list('born: closed without an answer, and edited: nobody', []);
       const p = await again(F, page); await until(async () => (await day(p)) === d, 12000); await edit(F, p, 'Heron plan'); await F.list('born: opened again, and edited: nobody', []);
-      const t = await has(sam, d); F.ok('born: and still nothing on Sam\'s phone', !t.held && !t.drawn, t);
+      const t = await has(sam, d); t.asks = await asks(sam, F.at); F.ok('born: and still nothing on Sam\'s phone', !t.held && !t.drawn && t.asks === 403, t);
     },
     alone: async (F) => {
       const { page, was } = await after(F); await expecting(page); await asked(page); await page.evaluate(() => confirmPregnancyAuditNone()); await saved(F, page, was); await F.list('alone: kept to herself: nobody', []);
@@ -236,7 +248,7 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
     slow: async (F) => {
       let page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam, F.nan]); await edit(F, page, 'Otter plan');
       const { cat, bp, reads, shares, answered } = her(F); await bp(page, 118); await shares(page); await reads('(her health is shared with Sam)', 118, ['sam']);
-      const still = async (n) => { if (!(await until(() => answered(page), 20000))) throw new Error('her health was never answered'); await sleep(1200); const l = ((await read(cat)) || {}).sharedWith; F.ok(n, JSON.stringify(l) === JSON.stringify([F.sam]), l); };
+      const still = async (n) => { if (!(await until(() => answered(page), 20000))) throw new Error('her health was never answered'); await sent(page); await sleep(1200); const l = ((await read(cat)) || {}).sharedWith; F.ok(n, JSON.stringify(l) === JSON.stringify([F.sam]), l); };
       const there = () => page.waitForFunction(() => !!state.pregnancy, { timeout: 15000, polling: 20 }), arrives = async (text) => { const x = await until(async () => (await read(F.at)).data.birthPlan === text, 40000); await sleep(1500); return !!x; };
       page = await again(F, page, 'none'); await there(); await writes(page, 'Heron plan'); await sleep(2500);
       const own = await page.evaluate(() => window.LL.pregJourneyShared().length); F.ok('slow: with no signal, her own sheet still says who sees it', own === 2, own);
@@ -261,16 +273,16 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
     },
     both: async (F) => {
       const { cat, bp, reads, shares, answered } = her(F), { page, hers } = await onMias(F);
-      await expecting(page); await saved(F, page, hers); if (!(await until(() => answered(page), 12000))) throw new Error('her health was never answered'); await sleep(1200);
+      await startsFromMias(F, page, hers); F.ok('(both: it is kept on the phone before her health is answered)', !(await answered(page))); await saved(F, page, hers); if (!(await until(() => answered(page), 12000))) throw new Error('her health was never answered'); await sent(page); await sleep(1200);
       const l = ((await read(cat)) || {}).sharedWith; F.ok('both: her own next one, started from Mia\'s: nobody sees her readings', l && !l.length, l);
       await bp(page, 124); await reads('both: and after a reading: nobody', 124, []); await shares(page); await bp(page, 127); await reads('both: then shared with Sam, and another reading: Sam', 127, ['sam']);
     },
     shut: async (F) => {
-      const { cat, bp, reads, answered } = her(F), { page, hers, mia } = await onMias(F, 'slow'), ctx = page.ctx, sam = await phone(F, 'sam');
+      const { cat, bp, reads, answered } = her(F), { page, hers, mia } = await onMias(F), ctx = page.ctx, sam = await phone(F, 'sam');
       const gets = (q) => q.evaluate((x) => firebase.firestore().doc(x).get({ source: 'server' }).then((d) => ((d.data() || { data: {} }).data.bp || []).length, (e) => e.code), cat); // how many of her readings this phone is given
       const before = await gets(sam); F.ok('(Sam\'s phone is given her reading before)', before === 1, before);
-      await expecting(page); await sleep(900); F.ok('(her health was not answered when she closed Cubby)', !(await answered(page))); await page.close();
-      const p = await tab(F, ctx); await booted(p); p.ctx = ctx; await saved(F, p, hers); if (!(await until(() => answered(p), 12000))) throw new Error('her health was never answered'); await sleep(1200);
+      await startsFromMias(F, page, hers); F.ok('(her health was not answered when she closed Cubby)', !(await answered(page))); await page.close();
+      const p = await tab(F, ctx); await booted(p); p.ctx = ctx; await saved(F, p, hers); if (!(await until(() => answered(p), 12000))) throw new Error('her health was never answered'); await sent(p); await sleep(1200);
       const l = {}; for (const c of ['health', 'careteam', 'conditions', 'mood']) l[c] = ((await read(cat.replace(/health$/, c))) || {}).sharedWith;
       F.ok('shut: opened again: nobody sees her readings', Object.values(l).every((x) => x && !x.length), l); await bp(p, 124); await reads('shut: and after a reading: nobody', 124, []);
       const s = await gets(sam), m = await gets(mia); F.ok('shut: Sam\'s phone is given none of them', s === 'permission-denied', s); F.ok('shut: and Mia\'s phone neither', m === 'permission-denied', m);
@@ -283,7 +295,7 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
       F.ok('(the record still has no such moment)', !(await read(F.at)).data.createdAt); await F.list('old: without the moment it was started, edited: it stands', ['sam']); await page.close();
       // Before the journey had a record of its own it stood in the family's, where everybody in the family read it.
       const G = await house(F.store); F.ctxs = F.ctxs.concat(G.ctxs); G.rows = F.rows; G.ctxs = F.ctxs; await G.write({ pregnancy: Object.assign({ id: 'p-old', ownerUid: G.pat }, j.data) });
-      page = await phone(G, 'pat'); await until(() => read(G.at), 20000); await sleep(1500); await G.list('old: moved to a record of its own: whoever could see it still can', ['sam', 'nan', 'mia']);
+      page = await phone(G, 'pat'); await until(() => read(G.at), 20000); await sent(page); await sleep(1500); await G.list('old: moved to a record of its own: whoever could see it still can', ['sam', 'nan', 'mia']);
       await edit(G, page, 'Heron plan'); await G.list('old: and after an edit', ['sam', 'nan', 'mia']);
     }
   };
