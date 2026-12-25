@@ -205,9 +205,11 @@
     /* The honest setting-up screen. When the server has not answered, it says so instead (board E1). */
     settingup: {
       art: function () { return ctx.offline ? 'who' : 'morning'; }, seg: false, optional: true, back: false,
-      title: function () { return ctx.offline ? "You're offline" : words('settingup', 'title', 'Setting up ' + babyName() + "'s Cubby"); },
-      sub: function () { return ctx.offline ? BabyName() + "'s details are saved on this phone and will sync when you're back." : words('settingup', 'sub', "Each one ticks in when it's really done, not before."); },
-      body: function () { return ctx.offline ? '<div class="obs-card obs-li-wrap">' + li(IC.moon, 'sleep', "We'll keep trying quietly in the background.") + '</div>' : setupBody(); },
+      /* A long wait says only what is true: 'phone' is offline with the phone's own store on (LL.fsPersist), so
+         the details really are on this phone; 'slow' is anything else (online and slow, or no store). */
+      title: function () { return ctx.offline === 'phone' ? "You're offline" : ctx.offline ? 'Still saving' : words('settingup', 'title', 'Setting up ' + babyName() + "'s Cubby"); },
+      sub: function () { return ctx.offline === 'phone' ? BabyName() + "'s details are saved on this phone and will sync when you're back." : ctx.offline ? 'This is taking a little longer than usual. Keep Cubby open and it will carry on.' : words('settingup', 'sub', "Each one ticks in when it's really done, not before."); },
+      body: function () { return ctx.offline === 'phone' ? '<div class="obs-card obs-li-wrap">' + li(IC.moon, 'sleep', "We'll keep trying quietly in the background.") + '</div>' : ctx.offline ? '' : setupBody(); },
       enter: function () { runSetup(); },
       privacy: function () { return PRIV_SHORT; },
       primary: function () { return ctx.offline ? 'Keep going' : 'Continue'; },
@@ -504,7 +506,10 @@
         var b = (state.babies || []).find(function (x) { return x.id === id; }); if (!b) return;
         if (names[i]) b.name = names[i];
         b.birth = new Date(bd + 'T08:00').getTime();
-        if (d.country) b.country = d.country;
+        // a new country remakes the stored vaccine plan (marks carried over), not only the name on it
+        if (d.country && b.country !== d.country) {
+          if (typeof applyScheduleCountry === 'function') applyScheduleCountry(id, d.country); else b.country = d.country;
+        }
         if (d.feed) b.feedType = d.feed; else delete b.feedType;
       });
       // a twin added on the way back is a new record; a name taken away keeps its record (nothing is deleted here)
@@ -627,7 +632,7 @@
       var it = items[i]; if (!it) return;
       if (it.ok) { if (it.ok()) tick(it.k); i++; setTimeout(stepOn, 260); return; }
       var settle = (window.LL && typeof window.LL.waitSaved === 'function') ? window.LL.waitSaved() : Promise.resolve();
-      var off = setTimeout(function () { if (ctx && ctx.run === run && !(ctx.done || {}).saved) { ctx.offline = true; paint(0); } }, navigator.onLine === false ? 600 : 8000);
+      var off = setTimeout(function () { if (ctx && ctx.run === run && !(ctx.done || {}).saved) { ctx.offline = (navigator.onLine === false && window.LL && window.LL.fsPersist === true) ? 'phone' : 'slow'; paint(0); } }, navigator.onLine === false ? 600 : 8000);
       Promise.resolve(settle).then(function () {
         clearTimeout(off); if (!ctx || ctx.run !== run) return;
         if (ctx.offline) { ctx.offline = false; ctx.done = ctx.done || {}; ctx.done.saved = true; paint(0); return; }

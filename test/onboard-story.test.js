@@ -426,7 +426,7 @@ const DASH = /[\u2013\u2014]/;
     await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="log:none"]');
     await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="Mum"]');
     await p.setOfflineMode(true);
-    await p.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await p.evaluate(() => { window.LL.fsPersist = true; window.dispatchEvent(new Event('offline')); });   // the phone's own store is on
     await tap(p, '[data-obs-act="primary"]'); await sleep(1400);
     const a = await at(p);
     allText.push(a.h1 + '\n' + a.text);
@@ -681,6 +681,54 @@ const DASH = /[\u2013\u2014]/;
     const a = await at(p);
     ok('P9 trying: a partner does not see your dates, symptoms or tests unless you share them, said once and the same way', a.step === 'private' && !/never see|never your cycle/i.test(a.text) && /unless you share them/.test(a.text), a.text);
     await p.close();
+  }
+
+
+  /* ---------------- Q. the review of 25 Dec 2026, second pass ---------------- */
+  // Q1 a country changed on the way back rebuilds the stored vaccine plan, for both twins, not only the name on it
+  {
+    const p = await page();
+    await tap(p, '[data-obs-act="stage:baby"]'); await tap(p, '[data-obs-act="twins"]');
+    await type(p, '#obsName0', 'Bo'); await type(p, '#obsName1', 'Mo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(400);   // saved on leaving feeding
+    const pre = await p.evaluate(() => state.babies.map((b) => { state.activeBabyId = b.id; return vaccinePlan().length; }));
+    await tap(p, '[data-obs-act="back"]'); await tap(p, '[data-obs-act="back"]');
+    await tap(p, '[data-obs-act="country"]'); await sleep(300);
+    const picked = await p.evaluate(() => { const o = [...document.querySelectorAll('.picker-ov .country-opt')].find((e) => e.getAttribute('data-code') === 'de'); if (!o) return false; o.click(); return true; });
+    await sleep(300);
+    await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(300);
+    const r = await p.evaluate(() => state.babies.map((b) => {
+      const want = scheduleFor({ country: 'de' }).map(([n, g, m]) => n + '@' + m).join('|');
+      const got = ((state.vaccines || {})[b.id] || []).map((v) => v.name + '@' + v.dueMonths).join('|');
+      const us = scheduleFor({ country: 'us' }).map(([n, g, m]) => n + '@' + m).join('|');
+      return { name: b.name, cc: b.country, same: got === want, differs: want !== us, n: ((state.vaccines || {})[b.id] || []).length };
+    }));
+    ok('Q1 Germany picked on the way back: both twins\' stored vaccine plans are Germany\'s doses', picked && pre.length === 2 && pre.every((n) => n > 0) && r.length === 2 && r.every((x) => x.cc === 'de' && x.same && x.differs), { picked, pre, r });
+    await p.close();
+  }
+  // Q2 the long-wait screen says only what is true: offline with the store, offline without it, online and slow
+  {
+    const reach = async (online, store) => {
+      const p = await page();
+      await p.evaluate(() => { window.LL.waitSaved = () => new Promise(() => {}); });   // the server never answers
+      await tap(p, '[data-obs-act="stage:baby"]'); await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+      await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="log:none"]');
+      await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="Mum"]');
+      if (!online) await p.setOfflineMode(true);
+      await p.evaluate((online, store) => { window.LL.fsPersist = store; if (!online) window.dispatchEvent(new Event('offline')); }, online, store);
+      await tap(p, '[data-obs-act="primary"]'); await sleep(online ? 9200 : 1400);
+      const a = await at(p);
+      if (!online) await p.setOfflineMode(false);
+      await p.close();
+      return a;
+    };
+    const both = (a) => /Keep going/.test(a.text) && /Try again now/.test(a.text);
+    const a = await reach(false, true);
+    ok('Q2 offline, with the phone\'s own store: "You\'re offline", saved on this phone', a.h1 === "You're offline" && /saved on this phone/.test(a.text) && both(a), a);
+    const b2 = await reach(false, false);
+    ok('Q2 offline, without the store: "Still saving", nothing about this phone', b2.h1 === 'Still saving' && /taking a little longer than usual\. Keep Cubby open and it will carry on\./.test(b2.text) && !/on this phone/.test(b2.text) && both(b2), b2);
+    const c = await reach(true, true);
+    ok('Q2 online and slow: "Still saving", never "offline"', c.h1 === 'Still saving' && !/offline|on this phone/i.test(c.text) && both(c), c);
   }
 
   ok('M no page errors', errs.length === 0, errs);
