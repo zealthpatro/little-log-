@@ -27,7 +27,13 @@
  *   W  while a save is out the sheet's button says so and nothing on it can be changed; a late answer closes only
  *      its own sheet; after a refused one, Back brings the sheet with a button that works
  *
+ *   C  a scrapbook card that has a photo, and the new one is refused: the card, its old photo and its words stay, the
+ *      sheet is still there and nothing says saved; the next tap saves the new one and only then does the old one go
+ *   K  a photo for a keepsake is still out when she signs out and someone else signs in: nothing of it is written into
+ *      that family (and every photo save in the app goes through one of the two helpers that stop there)
+ *
  * --self-test then serves MUTANTS (below), each one guard out of the served app; the rows named must go red.
+ * --part=1/3 takes every third of them.
  *
  *   node test/preg-photo-private-emulator.test.js [--self-test]
  *
@@ -72,7 +78,7 @@ const MUTANTS = [
     edits: [["        if (stale()) return { status: 'stale' };\n        console.warn('preg photo set', e);",
       "        if (e && e.code === 'permission-denied') { try { await photosRef.doc(String(id)).set({ data: dataUrl, authorId: uidNow }); return { status: 'saved' }; } catch (e3) {} }\n        if (stale()) return { status: 'stale' };\n        console.warn('preg photo set', e);"]] },
   { id: 'M2', what: 'the moment is linked whatever the save said', sections: ['R'], file: 'index', red: ['R no moment was linked to a photo that did not save'],
-    edits: [["  if(!pregPhotoSaved(r)){ const t=pregPhotoSaveToast(r); if(t) toast(t); return; }\n  state.pregnancy.moments.push(", "  state.pregnancy.moments.push("]] },
+    edits: [["  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }\n  state.pregnancy.moments.push(", "  state.pregnancy.moments.push("]] },
   { id: 'M3', what: 'the migration retires the circle copy without reading the private one back', sections: ['M'], file: 'store', red: ['M an unconfirmed private copy leaves the circle copy in place'],
     edits: [["          if (!back.exists || back.get('data') !== bytes) { console.warn('preg photo migrate: private copy not confirmed', id); continue; }\n", '']] },
   { id: 'M4', what: 'the migration moves a photo the shared record also uses', sections: ['M'], file: 'store', red: ['M a photo the shared record also uses stays in the circle\'s photos'],
@@ -82,9 +88,19 @@ const MUTANTS = [
   { id: 'M7', what: 'the migration moves photos of entries that are someone else\'s', sections: ['X'], file: 'store', red: ['X her moments in his archive stay in the circle\'s photos'],
     edits: [["(a.ownerUid && a.ownerUid !== uidNow)", "false"]] },
   { id: 'M14', what: 'the move does not wait for older entries', sections: ['M'], file: 'store', red: ['M while older entries are still loading nothing moves'],
-    edits: [["if (!booted || window.cubbyHistoryPending) return;", ""]] },
+    edits: [["if (!booted || window.cubbyHistoryPending || hhFromCache) return;", "if (!booted || hhFromCache) return;"]] },
+  { id: 'M15', what: 'a scrapbook card takes the new photo whatever the save said', sections: ['C'], file: 'index', red: ['C the card still names its old photo', 'C and the old photo is still on the server'],
+    edits: [["    if(!pregPhotoSaved(photoSave)){", "    if(isPreg && !pregPhotoSaved(photoSave)){"]] },
+  { id: 'M16', what: 'the move trusts the phone\'s own copy of the record', sections: ['M'], file: 'store', red: ['M while the record is only this phone\'s copy nothing moves'],
+    edits: [["window.cubbyHistoryPending || hhFromCache) return;", "window.cubbyHistoryPending) return;"], ["circle !== photosRef || hhFromCache", "circle !== photosRef"]] },
+  { id: 'M17', what: 'a refused one is tried again and again', sections: ['M'], file: 'store', red: ['M a refused one is tried once'],
+    edits: [["if (e && e.code === 'permission-denied') review[id] = 'refused';", ""]] },
+  { id: 'M18', what: 'a photo save carries on into the next family', sections: ['K'], file: 'index', red: ['K nothing of Kit\'s is written into Lou\'s family'],
+    edits: [["if(r&&r.status==='stale'){ hideLoader(); return false; }", ""]] },
+  { id: 'M19', what: 'an old born record without an owner counts as a loss\'s', sections: ['X'], file: 'store', red: ['X a photo of an old record that names no owner stays'],
+    edits: [["(a.loss && circlePhotoAuthor[m.photoId] === uidNow)", "circlePhotoAuthor[m.photoId] === uidNow"]] },
   { id: 'M8', what: 'a loss\'s photos move whoever added them', sections: ['X'], file: 'store', red: ['X a kept memory someone else added stays in the circle\'s photos'],
-    edits: [["(a.ownerUid || circlePhotoAuthor[m.photoId] === uidNow)", "true"]] },
+    edits: [["(a.ownerUid || (a.loss && circlePhotoAuthor[m.photoId] === uidNow))", "true"]] },
   { id: 'M9', what: 'pregnancies are told apart by an id that is not saved', sections: ['P'], file: 'index', red: ['P nothing is linked into the other pregnancy'],
     edits: [["return p?[p.ownerUid,p.createdAt].join():null;", "return p?String(p.id):null;"]] },
   { id: 'M10', what: 'another pregnancy is up and nothing is said', sections: ['P'], file: 'index', red: ['P she is told it did not save'],
@@ -96,7 +112,7 @@ const MUTANTS = [
   { id: 'M13', what: 'the sheet does not show a save is out', sections: ['W'], file: 'index', red: ['W while it is out the button says so', 'W and the photo cannot be changed'],
     edits: [["if(on===b.disabled) return;", "return;"]] },
   { id: 'M6', what: 'a photo too big to store is linked anyway', sections: ['O'], file: 'index', red: ['O nothing was linked'],
-    edits: [["  if(!pregPhotoSaved(r)){ const t=pregPhotoSaveToast(r); if(t) toast(t); return; }\n  state.pregnancy.moments.push(", "  state.pregnancy.moments.push("]] }
+    edits: [["  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }\n  state.pregnancy.moments.push(", "  state.pregnancy.moments.push("]] }
 ];
 
 /* ---------- outer phase: both emulators up, then re-run ourselves inside them ---------- */
@@ -115,7 +131,7 @@ if (!process.env.PREG_PHOTO_INNER) {
     execFileSync(firebaseBin, [
       'emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT,
       '--config', path.join(scratch, 'firebase.json'),
-      `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test' : ''}`
+      `node ${JSON.stringify(__filename)}${process.argv.slice(2).map((a) => ' ' + a).join('')}`
     ], { cwd: scratch, env, stdio: 'inherit' });
   } catch (e) { process.exitCode = e.status || 1; }
   try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
@@ -183,6 +199,21 @@ const FAULTS = `(() => {
     if (done || !F || !F.DocumentReference) return;
     done = true; clearInterval(tick);
     const isPriv = (r) => /\\/pregnancy\\/[^/]+\\/photos\\/[^/]+$/.test(String((r && r.path) || ''));
+    const isCircle = (r) => /^households\\/[^/]+\\/photos\\/[^/]+$/.test(String((r && r.path) || ''));
+    const denied = () => Object.assign(new Error('staged: permission-denied'), { code: 'permission-denied' });
+    const del0 = F.DocumentReference.prototype.delete;
+    F.DocumentReference.prototype.delete = function () {
+      if (isCircle(this) && window.__refuseCircleDel) { window.__circleDels = (window.__circleDels || 0) + 1; return Promise.reject(denied()); }
+      return del0.apply(this, arguments);
+    };
+    // The household listeners that watch where a copy came from: __hhSay(true) tells them it is only the phone's own.
+    const watchers = [], snap0 = F.DocumentReference.prototype.onSnapshot;
+    F.DocumentReference.prototype.onSnapshot = function (o, next, err) {
+      if (!/^households\\/[^/]+$/.test(this.path) || !o || !o.includeMetadataChanges) return snap0.apply(this, arguments);
+      const w = { next, last: null }; watchers.push(w);
+      return snap0.call(this, o, (s) => { w.last = s; w.say(); }, err, w.say = () => { const s = w.last; if (s) next(window.__hhCached ? new Proxy(s, { get: (t, k) => k === 'metadata' ? { fromCache: true, hasPendingWrites: false } : typeof t[k] === 'function' ? t[k].bind(t) : t[k] }) : s); });
+    };
+    window.__hhSay = (cached) => { window.__hhCached = cached; watchers.forEach((w) => w.say()); };
     const set0 = F.DocumentReference.prototype.set;
     F.DocumentReference.prototype.set = function () {
       const self = this, a = arguments;
@@ -190,6 +221,10 @@ const FAULTS = `(() => {
         window.__privWrites = (window.__privWrites || 0) + 1;
         if (window.__refusePriv) return Promise.reject(Object.assign(new Error('staged: permission-denied'), { code: 'permission-denied' }));
         if (window.__holdPriv) return new Promise((res, rej) => { (window.__heldPriv = window.__heldPriv || []).push(() => (window.__refuseHeld ? Promise.reject(Object.assign(new Error('staged: permission-denied'), { code: 'permission-denied' })) : set0.apply(self, a)).then(res, rej)); });
+      }
+      if (isCircle(this)) {
+        if (window.__refuseCircle) return Promise.reject(denied());
+        if (window.__holdCircle) return new Promise((res, rej) => { (window.__heldCircle = window.__heldCircle || []).push(() => set0.apply(self, a).then(res, rej)); });
       }
       return set0.apply(this, arguments);
     };
@@ -483,6 +518,21 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
         window.cubbyHistoryPending = false; window.dispatchEvent(new CustomEvent('cubby-history', { detail: { state: 'complete' } }));
       });
       ok('M then it runs by itself, sees the photo is used, and leaves it', !!(await until(() => gia.P.evaluate(() => (window.LL.pregPhotoReview || {}).leg4 === 'used-outside-pregnancy'), 5000)) && !!(await adminGet(circle + 'leg4')));
+      // The family's record is only this phone's own copy for now: another phone may have put the photo to use.
+      await gia.P.evaluate(() => { window.__privWrites = 0; window.__hhSay(true); });
+      ok('(leg5 in the circle)', await adminPut(circle + 'leg5', { data: PNG, authorId: gia.uid }));
+      ok('(this phone sees it)', !!(await until(() => gia.P.evaluate(() => !!PhotoStore.map.leg5), 10000)));
+      await gia.P.evaluate(() => { state.pregnancy.moments.push({ id: 'm5', photoId: 'leg5', week: 13, note: '', at: Date.now() }); persist(); });
+      ok('(her journey with it reached the server)', !!(await until(async () => (await serverMoments(gia)).some((m) => m.photoId === 'leg5'), 15000)));
+      ok('(and another photo came in)', await adminPut(circle + 'nudge2', { data: PNG2, authorId: gia.uid }));
+      await sleep(2000);
+      ok('M while the record is only this phone\'s copy nothing moves', !!(await adminGet(circle + 'leg5')) && (await gia.P.evaluate(() => window.__privWrites)) === 0);
+      // The server's copy comes; the circle's copy is not this person's to delete.
+      await gia.P.evaluate(() => { window.__refuseCircleDel = true; window.__circleDels = 0; window.__hhSay(false); });
+      ok('M then it runs by itself', !!(await until(async () => ((await adminGet(gia.privPath + '/leg5')) || {}).data === PNG, 10000)));
+      for (const k of ['nudge3', 'nudge4', 'nudge5']) { await adminPut(circle + k, { data: PNG2, authorId: gia.uid }); await sleep(700); }
+      ok('M a refused one is tried once', (await gia.P.evaluate(() => window.__circleDels)) === 1 && !!(await adminGet(circle + 'leg5')), await gia.P.evaluate(() => window.__circleDels));
+      await gia.P.evaluate(() => { window.__refuseCircleDel = false; });
       await gia.P.evaluate(() => {
         state.photos = (state.photos || []).concat([{ id: 'g-shared', babyId: 'none', photoId: 'leg2', at: Date.now() }]);
         state.pregnancy.moments.push({ id: 'm1', photoId: 'leg1', week: 10, note: '', at: Date.now() }, { id: 'm2', photoId: 'leg2', week: 11, note: '', at: Date.now() });
@@ -505,11 +555,12 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       const circle = 'households/' + hal.hid + '/photos/';
       const put = (id, data, by) => adminPut(circle + id, { data, authorId: by });
       ok('(her picture, his own, and a loss\'s kept photos, in the circle)', (await put('xo-hers', PNG, 'u-her')) && (await put('xo-loss', PNG2, 'u-her')) && (await put('xo-his', PNG, hal.uid))
-        && (await put('xo-kept', PNG2, hal.uid)) && (await put('xo-card', PNG, hal.uid)));
-      ok('(this phone sees them)', !!(await until(() => hal.P.evaluate(() => ['xo-hers', 'xo-loss', 'xo-his', 'xo-kept', 'xo-card'].every((k) => PhotoStore.map[k])), 10000)));
+        && (await put('xo-kept', PNG2, hal.uid)) && (await put('xo-card', PNG, hal.uid)) && (await put('xo-old', PNG2, hal.uid)));
+      ok('(this phone sees them)', !!(await until(() => hal.P.evaluate(() => ['xo-hers', 'xo-loss', 'xo-his', 'xo-kept', 'xo-card', 'xo-old'].every((k) => PhotoStore.map[k])), 10000)));
       await hal.P.evaluate((me) => {
         state.pregnancyArchive = [
           { id: 'a-hers', ownerUid: 'u-her', bornBabyId: 'b1', endedAt: Date.now() - 86400000, dueDate: Date.now() - 2 * 86400000, moments: [{ id: 'hm1', photoId: 'xo-hers', week: 20, note: '', at: Date.now() - 9e7 }] },
+          { id: 'a-old', bornBabyId: 'b0', endedAt: Date.now() - 4e10, moments: [{ id: 'om1', photoId: 'xo-old', week: 30, note: '', at: Date.now() - 4e10 }] },
           { id: 'a-loss', loss: true, endedAt: Date.now() - 86400000, moments: [{ id: 'lm1', photoId: 'xo-loss', week: 9, note: '', at: Date.now() - 9e7 }, { id: 'lm2', photoId: 'xo-kept', week: 10, note: '', at: Date.now() - 9e7 }],
             journey: { 'c-1': { photoId: 'xo-card', note: 'a card', at: Date.now() - 9e7 } } }
         ];
@@ -520,10 +571,60 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       await sleep(1500);
       ok('X her moments in his archive stay in the circle\'s photos', !!(await adminGet(circle + 'xo-hers')) && !(await adminGet(hal.privPath + '/xo-hers')));
       ok('X a kept memory someone else added stays in the circle\'s photos', !!(await adminGet(circle + 'xo-loss')) && !(await adminGet(hal.privPath + '/xo-loss')));
+      ok('X a photo of an old record that names no owner stays', !!(await adminGet(circle + 'xo-old')) && !(await adminGet(hal.privPath + '/xo-old')));
       const movedTo = (id, data) => until(async () => !(await adminGet(circle + id)) && ((await adminGet(hal.privPath + '/' + id)) || {}).data === data, 10000);
       ok('X the kept photos this person added move, byte for byte: a moment\'s and a card\'s', !!(await movedTo('xo-kept', PNG2)) && !!(await movedTo('xo-card', PNG)));
       ok('X and are still on the phone, still named by the kept memories', await hal.P.evaluate(() => !!(PhotoStore.map['xo-kept'] && PhotoStore.map['xo-card']) && JSON.stringify(state.pregnancyArchive).indexOf('xo-kept') > 0));
       await hal.P.browserContext().close();
+    }
+
+    if (want('C')) {
+      console.log('\nC  a scrapbook card whose new photo is refused');
+      const kay = await mother('kay');
+      const circle = 'households/' + kay.hid + '/photos/';
+      const card = () => kay.P.evaluate(() => { const r = ((state.journey.saved || {}).b1 || {})['c-old'] || {}; return { photoId: r.photoId, note: r.note, up: !!document.querySelector('#sheet.show [onclick="saveJourneyMoment()"]'), draft: !!(glDraft && glDraft.photoData), toast: ((document.getElementById('toast') || {}).textContent || '').trim() }; });
+      const tap = async (d) => { await quietToast(kay.P); await kay.P.evaluate(async (data) => { if (data) { const j = journeyState(); glDraft = { cardId: 'c-old', card: { id: 'c-old', custom: true, cap: 'At the beach' }, title: 'At the beach', photoData: data, note: 'new words' }; renderMomentDetail(); } await saveJourneyMoment(); }, d); };
+      await kay.P.evaluate(async (d) => {
+        state.babies = [{ id: 'b1', name: 'Wren', birth: Date.now() - 200 * 864e5, sex: 'F', routines: [], allergies: [] }]; state.activeBabyId = 'b1';
+        await PhotoStore.set('ph-old', d);
+        const j = journeyState(); j.saved = j.saved || {}; j.saved.b1 = { 'c-old': { photoId: 'ph-old', note: 'old words', date: '2026-10-01', at: 1, custom: true, title: 'At the beach' } }; persist();
+      }, PNG);
+      ok('(the old photo is on the server)', !!(await adminGet(circle + 'ph-old')));
+      await kay.P.evaluate(() => { window.__refuseCircle = true; });
+      await tap(PNG2);
+      let c = await card();
+      await sleep(1000);
+      ok('C the card still names its old photo', c.photoId === 'ph-old' && c.note === 'old words', c);
+      ok('C and the old photo is still on the server', !!(await adminGet(circle + 'ph-old')));
+      ok('C the sheet and the new photo are still there, and nothing says saved', c.up && c.draft && !/saved/i.test(c.toast) && /didn.t save|permission|allowed/i.test(c.toast), c);
+      await kay.P.evaluate(() => { window.__refuseCircle = false; });
+      await tap(null);
+      c = await card();
+      ok('C the next tap saves the new one', c.photoId && c.photoId !== 'ph-old' && ((await adminGet(circle + c.photoId)) || {}).data === PNG2, c);
+      ok('C and only then does the old one go', !!(await until(async () => !(await adminGet(circle + 'ph-old')), 8000)));
+      await kay.P.browserContext().close();
+    }
+
+    if (want('K')) {
+      console.log('\nK  a keepsake photo still out when someone else signs in');
+      ok('K every photo save in the app goes through one of two helpers', ((served.index || REAL_INDEX).match(/PhotoStore\.set\(/g) || []).length === 2);
+      const kit = await mother('kit');
+      const lou = await makeAccount('lou');
+      await kit.P.evaluate((d) => {
+        state.babies = [{ id: 'b1', name: 'Wren', birth: Date.now() - 200 * 864e5, sex: 'F', routines: [], allergies: [] }]; state.activeBabyId = 'b1';
+        window.__holdCircle = true; relDraft = { relation: 'grandma', label: 'Kit-Grandma', photoData: d }; window.__rel = saveRelMoment();
+      }, PNG);
+      ok('(her photo is out)', !!(await until(() => kit.P.evaluate(() => (window.__heldCircle || []).length === 1), 8000)));
+      await kit.P.evaluate(() => window.LL.signOut());
+      ok('(she is signed out)', !!(await until(() => kit.P.evaluate(() => !window.LL.auth.currentUser), 15000)));
+      await signIn(kit.P, lou.email);
+      ok('(Lou\'s own family boots on that page)', await booted(kit.P, kit.hid));
+      const louHid = await kit.P.evaluate(() => window.LL.householdId);
+      await kit.P.evaluate(() => { window.__holdCircle = false; (window.__heldCircle || []).splice(0).forEach((f) => f()); });
+      await kit.P.evaluate(() => Promise.race([window.__rel.catch(() => {}), new Promise((r) => setTimeout(r, 12000))]));
+      await sleep(1500);
+      ok('K nothing of Kit\'s is written into Lou\'s family', await kit.P.evaluate(() => JSON.stringify(state).indexOf('Kit-Grandma') < 0) && JSON.stringify(await adminGet('households/' + louHid)).indexOf('Kit-Grandma') < 0);
+      await kit.P.browserContext().close();
     }
 
     /* A save held on its way out: tapped from the sheet, its write waiting for release() (or refused by it). */
@@ -549,14 +650,18 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       await ivy.P.evaluate(() => { delete state.pregnancy.id; });
       await quietToast(ivy.P);
       let release = await hold(ivy.P, PNG, 'the first one');
-      await ivy.P.evaluate((D) => { window.__was = state.pregnancy; state.pregnancy = Object.assign({}, state.pregnancy, { createdAt: state.pregnancy.createdAt + D, moments: [] }); }, DAY);
+      await ivy.P.evaluate((D) => { window.__was = state.pregnancy; state.pregnancy = Object.assign({}, state.pregnancy, { createdAt: state.pregnancy.createdAt + D, moments: [] }); persist(); }, DAY);
+      const other = () => ivy.P.evaluate(() => state.pregnancy.createdAt !== window.__was.createdAt);
+      ok('(the other one is on the server too)', !!(await until(async () => { const d = ((await adminGet(ivy.jPath)) || {}).data; return (typeof d === 'string' ? JSON.parse(d) : d || {}).createdAt === (await ivy.P.evaluate(() => state.pregnancy.createdAt)) && other(); }, 10000)));
       await release();
+      ok('(and was up when the save answered)', await other());
       let v = await view(ivy.P);
       ok('P nothing is linked into the other pregnancy', v.moments.length === 0, v);
       ok('P she is told it did not save', /didn.t save/.test(v.toast), v.toast);
       ok('P the sheet keeps her words and photo', v.sheetUp && v.draft && (await ivy.P.evaluate(() => (document.getElementById('momNote') || {}).value)) === 'the first one', v);
       // The same pregnancy, only loaded again meanwhile: it is hers, and it links.
-      await ivy.P.evaluate(() => { state.pregnancy = window.__was; state.pregnancy.id = 'j-here'; });
+      await ivy.P.evaluate(() => { state.pregnancy = window.__was; state.pregnancy.id = 'j-here'; persist(); });
+      await sleep(1500);
       release = await hold(ivy.P, PNG2, 'the same one');
       await ivy.P.evaluate(() => { state.pregnancy = JSON.parse(JSON.stringify(state.pregnancy)); delete state.pregnancy.id; });
       await release();
@@ -592,15 +697,17 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
     }
   };
 
-  const ALL = process.env.PREG_PHOTO_ONLY ? process.env.PREG_PHOTO_ONLY.split(',') : ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X', 'P', 'W'];
+  const ALL = process.env.PREG_PHOTO_ONLY ? process.env.PREG_PHOTO_ONLY.split(',') : ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X', 'P', 'W', 'C', 'K'];
   let code = 0;
-  await run(ALL, { tag: 'base' });
+  const [part, parts] = (process.argv.find((a) => a.startsWith('--part=')) || '--part=1/1').slice(7).split('/').map(Number);
+  const mine = MUTANTS.filter((m, i) => i % parts === part - 1);
+  await run(SELF_TEST ? ALL.filter((x) => mine.some((m) => m.sections.indexOf(x) >= 0)) : ALL, { tag: 'base' });
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail) code = 1;
   if (SELF_TEST && !fail) {
     console.log('\nself-test: each mutant must turn its rows red');
     let caught = 0;
-    for (const m of MUTANTS) {
+    for (const m of mine) {
       const base = m.file === 'store' ? REAL_STORE : REAL_INDEX;
       let src = base, applies = true;
       for (const [a, b] of m.edits) { if (src.indexOf(a) < 0) applies = false; src = src.replace(a, b); }
@@ -614,7 +721,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       console.log(`  ${red ? 'ok  ' : 'FAIL'} ${m.id} ${m.what}${red ? '' : '  (red: ' + JSON.stringify(failed) + ')'}`);
       if (red) caught++; else code = 1;
     }
-    console.log(`\nself-test: ${caught} of ${MUTANTS.length} mutants caught`);
+    console.log(`\nself-test: ${caught} of ${mine.length} mutants caught`);
   }
   watching = false;
   await browser.close();

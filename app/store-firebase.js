@@ -2859,7 +2859,8 @@
   /* 05: only the photos of journeys and archive entries that are THIS person's. A partner's phone can hold her
      moments in its own archive (archiveBornPregnancy copies them there, with her ownerUid); moving those into his
      private photos and deleting the circle copy would take them from her. A loss's kept memories name no owner: those
-     move when the photo itself says this person added it, and the rest stay. */
+     move when the photo itself says this person added it, and the rest stay. A partner's own copy of a born pregnancy
+     shows the photos moved here only while she shares her journey, as its moments already do: her choice rules. */
   function pregReferencedPhotoIds(uidNow) {
     var ids = {};
     var p = state.pregnancy || {};
@@ -2872,15 +2873,15 @@
       if (!uidNow || !a || (a.ownerUid && a.ownerUid !== uidNow)) return;
       var cards = a.journey || {};
       (a.moments || []).concat(Object.keys(cards).map(function (k) { return cards[k]; })).forEach(function (m) {
-        if (m && m.photoId && (a.ownerUid || circlePhotoAuthor[m.photoId] === uidNow)) ids[m.photoId] = 1;
+        if (m && m.photoId && (a.ownerUid || (a.loss && circlePhotoAuthor[m.photoId] === uidNow))) ids[m.photoId] = 1;
       });
     });
     return Object.keys(ids);
   }
   function maybeMigratePregPhotoBytes() {
     if (pregBytesMigrating || !hhRef || !photosRef) return;
-    // Not until the family's record and all its older entries are in: a photo one of them uses must be seen to be used.
-    if (!booted || window.cubbyHistoryPending) return;
+    // Not until the server's copy of the family's record and all its older entries are in: a photo one of them uses must be seen to be used.
+    if (!booted || window.cubbyHistoryPending || hhFromCache) return;
     var uidNow = auth.currentUser && auth.currentUser.uid; if (!uidNow) return;
     var p = state.pregnancy;
     var ownsJourney = !!(p && p.ownerUid && p.ownerUid !== 'local' && p.ownerUid === uidNow);
@@ -2902,9 +2903,12 @@
           var back = await priv.doc(docKey(id)).get({ source: 'server' });
           if (!back.exists || back.get('data') !== bytes) { console.warn('preg photo migrate: private copy not confirmed', id); continue; }
           PhotoStore.privIds[id] = 1; ownPregPhotoIds[id] = 1;
-          if (circle !== photosRef) break; // the family changed under the pass: nothing of the next one is touched
+          if (circle !== photosRef || hhFromCache) break; // the family changed under the pass, or its record is only this phone's copy now
           await circle.doc(docKey(id)).delete();
-        } catch (e) { console.warn('preg photo migrate', e); }
+        } catch (e) {
+          if (e && e.code === 'permission-denied') review[id] = 'refused'; // not this person's to retire: once is enough this session
+          console.warn('preg photo migrate', e);
+        }
       }
     })().then(function () { pregBytesMigrating = false; }, function () { pregBytesMigrating = false; });
   }
@@ -4446,6 +4450,7 @@
       if (hhRef !== attached || !snap || !snap.metadata) return;
       var fromCache = !!snap.metadata.fromCache;
       hhFromCache = fromCache;
+      if (!fromCache) maybeMigratePregPhotoBytes(); // it waits for the server's copy
       letGoOfServerApp(snap);   // T101: what the server's household holds leaves the phone's record
       window.LL.live = !fromCache && navigator.onLine !== false;
       if (!fromCache) window.LL.liveAt = Date.now();
@@ -5608,6 +5613,7 @@
   var PHOTO_WAIT_MS = 8000;
   PhotoStore.set = async function (id, dataUrl, opts) {
     var preg = !!(opts && opts.preg);
+    var quiet = preg || !!(opts && opts.quiet); // the caller says what happened itself
     var uidNow = (auth.currentUser && auth.currentUser.uid) || null;
     if (!photosRef || !hhRef) {
       PhotoStore.map[id] = dataUrl;
@@ -5617,10 +5623,7 @@
     // the UI showed success. Pre-check and say so.
     if (dataUrl && dataUrl.length > 990000) {
       console.warn('photo too large to sync', id, dataUrl.length);
-      if (preg) {
-        try { window.toast && window.toast('That photo is too big to save. Try a smaller one.'); } catch (e) {}
-        return { status: 'failed', reason: 'too-large' };
-      }
+      if (quiet) return { status: 'failed', reason: 'too-large' };
       PhotoStore.map[id] = dataUrl;
       try { window.toast && window.toast('That photo is too big to sync — it stays on this device.'); } catch (e) {}
       return { status: 'failed', reason: 'too-large' };
@@ -5670,7 +5673,7 @@
       return how2 === 'unconfirmed' ? { status: 'failed', reason: 'unconfirmed' } : { status: how2 };
     } catch (e) {
       console.warn('photo set', e);
-      try { window.toast && window.toast('That photo didn’t sync just now — it’s safe on this device.'); } catch (e2) {}
+      if (!quiet) { try { window.toast && window.toast('That photo didn’t sync just now — it’s safe on this device.'); } catch (e2) {} }
       return stale() ? { status: 'stale' } : { status: 'failed', reason: (e && e.code) || 'error', code: (e && e.code) || '' };
     }
   };
