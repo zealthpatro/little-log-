@@ -413,12 +413,12 @@
     + '.lp-nav-brand{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:var(--ink-soft,#6E635B);text-decoration:none;}'
     /* The logo's soft shadow, warm on cream and deeper in Night (the Night block below), so the framed tile
        stands off the page: founder, 2026-11-15. drop-shadow follows the tile's own rounded corners. */
-    + '.lp-nav-brand img{width:22px;height:22px;border-radius:7px;filter:drop-shadow(0 1px 4px rgba(60,40,25,.18));}'
+    + '.lp-nav-brand img{width:22px;height:22px;border-radius:24%;box-shadow:0 1px 4px rgba(60,40,25,.18);}'
     + '.lp-nav-links{display:flex;gap:2px;}'
     + '.lp-nav-links a{font-size:13px;font-weight:700;color:var(--ink-soft,#6E635B);text-decoration:none;padding:6px 8px;border-radius:8px;}'
     + '.lp-nav-links a:hover{background:var(--surface-2,#FBF7EF);color:var(--ink,#2C2521);}'
     + '.lp-hero{text-align:center;padding:40px 0 28px;}'
-    + '.lp-logo img{width:88px;height:88px;border-radius:22px;filter:drop-shadow(0 6px 16px rgba(60,40,25,.20));display:block;margin:0 auto;}'
+    + '.lp-logo img{width:88px;height:88px;border-radius:24%;box-shadow:0 6px 16px rgba(60,40,25,.20);display:block;margin:0 auto;}'
     + '.lp-name{font-family:"Fraunces",Georgia,serif;font-size:40px;margin:14px 0 6px;color:var(--ink,#2C2521);}'
     + '.lp-tag{font-size:17px;line-height:1.5;color:var(--ink-soft,#6E635B);max-width:440px;margin:0 auto 22px;font-weight:600;}'
     /* Google's sign-in branding guidelines, followed: their light-theme surface (#FFFFFF), their border
@@ -559,7 +559,7 @@
     + '[data-theme="night"] .lp-trust,[data-theme="night"] .lp-pwa,'
     + '[data-theme="night"] .lp-foot{color:var(--ink-faint) !important;}'
     + '[data-theme="night"] .lp-msg,[data-theme="night"] .lp-foot a{color:var(--preg);}'
-    + '[data-theme="night"] .lp-nav-brand img{filter:drop-shadow(0 1px 4px rgba(0,0,0,.45));}'
-    + '[data-theme="night"] .lp-logo img{filter:drop-shadow(0 6px 16px rgba(0,0,0,.45));}';
+    + '[data-theme="night"] .lp-nav-brand img{box-shadow:0 1px 4px rgba(0,0,0,.45);}'
+    + '[data-theme="night"] .lp-logo img{box-shadow:0 6px 16px rgba(0,0,0,.45);}';
   document.head.appendChild(st);
 })();
