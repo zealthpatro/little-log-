@@ -5617,6 +5617,7 @@
     var uidNow = (auth.currentUser && auth.currentUser.uid) || null;
     if (!photosRef || !hhRef) {
       PhotoStore.map[id] = dataUrl;
+      // No sheet can be waiting on this: a baby comes into memory only with an attached family's record, and a sign-out empties both.
       return localE2E ? { status: 'saved' } : { status: 'failed', reason: 'no-family' };
     }
     // Firestore rejects docs over 1 MiB; that write used to fail with only a console.warn while
