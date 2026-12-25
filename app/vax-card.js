@@ -189,7 +189,8 @@
   function close() {
     var o = node(); if (o) o.remove();
     document.removeEventListener('keydown', onKey);
-    st = null;
+    if (st && st.reading && window.hideLoader) window.hideLoader();
+    st = null;   // a photo still being read finds its card gone, and stops there (begin)
   }
   function onKey(e) { if (e && (e.key === 'Escape' || e.key === 'Esc')) close(); }
 
@@ -259,7 +260,7 @@
 
   function begin(withPhoto) {
     var c = ctxFn(); if (!c) { if (window.toast) window.toast('Add your baby first'); return; }
-    st = { shot: '', rows: c.rows, guesses: {}, values: {}, read: false };
+    var mine = st = { shot: '', rows: c.rows, guesses: {}, values: {}, read: false, reading: false };
     c.rows.forEach(function (r) { if (r.given && r.givenAt) st.values[r.i] = ymd(r.givenAt); });
     if (!withPhoto) { screenConfirm(); return; }
 
@@ -269,19 +270,24 @@
     inp.onchange = function () {
       var f = inp.files && inp.files[0];
       inp.remove();
-      if (!f) return;
+      if (!f || st !== mine) return;
+      st.reading = true;
       if (window.showLoader) window.showLoader('Reading the card');
       readImage(f).then(function (dataUrl) {
-        if (!dataUrl) { if (window.hideLoader) window.hideLoader(); if (window.toast) window.toast('Could not open that photo'); return; }
+        if (st !== mine) return;
+        if (!dataUrl) { st.reading = false; if (window.hideLoader) window.hideLoader(); if (window.toast) window.toast('Could not open that photo'); return; }
         st.shot = dataUrl;
         return detectLines(dataUrl).then(function (lines) {
-          st.read = true;
+          if (st !== mine) return;
+          st.read = true; st.reading = false;
           if (lines.length) st.guesses = matchRows(lines, st.rows, c.birth);
           Object.keys(st.guesses).forEach(function (i) { st.values[i] = ymd(st.guesses[i]); });
           if (window.hideLoader) window.hideLoader();
           screenConfirm();
         });
       }).catch(function () {
+        if (st !== mine) return;
+        st.reading = false;
         if (window.hideLoader) window.hideLoader();
         // A failed read is not an error state: the card is still the source, so go to the table.
         st.read = true; screenConfirm();
@@ -338,6 +344,7 @@
   }
 
   window.CubbyVaxCard = { open: open, close: close, begin: begin, save: save, setDate: setDate,
+    forget: close,   // someone has left the page (app/index.html cubbyEmptyPage)
     // for tools/vaxcard_test.js
     _matchRows: matchRows, _dateCandidates: dateCandidates };
   window.cubbyOpenVaxCard = open;

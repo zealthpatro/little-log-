@@ -260,8 +260,8 @@ async function until(fn, ms) {
     persist(); viewingPreg = true; pregView = 'care'; render();
   }, who);
 
-  const ONLY = process.env.SIGNOUT_ONLY || '';   // SIGNOUT_ONLY=W runs that section by itself
-  if (ONLY !== 'W') {
+  const ONLY = process.env.SIGNOUT_ONLY || '';   // SIGNOUT_ONLY=W (or X) runs that section by itself
+  if (!ONLY) {
   /* ================================================================================================ */
   console.log('A. Ann logs out from her baby\'s Health tab, then from her Album');
   const annUid = await makeAccount('ann@signoutpage.test'), beaUid = await makeAccount('bea@signoutpage.test');
@@ -657,6 +657,7 @@ async function until(fn, ms) {
   // Her count and her timer as the server has them, wherever in her record they live.
   const onServer = async () => { const d = ((await adminGet('households/' + await hidOf(unaUid) + '/pregnancy/' + unaUid)) || {}).data || {};
     return !!(hers && d.kickOpen && d.kickOpen.count === 3 && d.kickOpen.start === hers.kickAt && d.contractionOpen && d.contractionOpen.start === hers.timerAt); };
+  if (ONLY !== 'X') {
   if (await una()) {
     const mine = await R.evaluate(async () => {
       tapKick(); tapKick(); tapKick(); closeSheet();
@@ -767,6 +768,69 @@ async function until(fn, ms) {
     await leaves();
   }
 
+  }
+
+  if (ONLY !== 'W') {
+  /* ================================================================================================ */
+  console.log('X. The vaccine card, the microphone and the hints, each kept in a file of its own');
+  // The phone's own reading of a photo and of her voice, answering when a row says so.
+  await R.evaluate(() => {
+    window.__cards = []; window.__mics = [];
+    window.TextDetector = function () { this.detect = () => new Promise((res) => window.__cards.push(() => res([{ rawValue: 'Quillon' }]))); };
+    window.SpeechRecognition = function () { const m = this; m.on = false; m.start = () => { m.on = true; }; m.stop = m.abort = () => { m.on = false; }; window.__mics.push(m); };
+    const click = HTMLInputElement.prototype.click;
+    HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return click.call(this); window.__photo().then((f) => { const d = new DataTransfer(); d.items.add(f); this.files = d.files; this.dispatchEvent(new Event('change')); }); };
+    window.__up = () => { const s = document.getElementById('sheet'); return { card: !!document.getElementById('vaxCard'), sheet: s.classList.contains('show') ? s.textContent.trim().slice(0, 90) : '' }; };
+  });
+  const reading = () => R.evaluate(async () => { cubbyOpenVaxCard(); CubbyVaxCard.begin(true); for (let i = 0; i < 40 && !window.__cards.length; i++) await new Promise((r) => setTimeout(r, 50)); return window.__cards.length; });
+  const read = () => R.evaluate(async () => { const n = window.__cards.length; window.__cards.splice(0).forEach((f) => f()); await new Promise((r) => setTimeout(r, 300)); return Object.assign({ n }, window.__up()); });
+  const talking = () => R.evaluate(() => { window.__mics = []; openVoiceLog(); voiceListenToggle(); const m = window.__mics[0]; m.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'fed Quillon 120 ml' }], { isFinal: true })] }); return m.on && /Quillon/.test(document.getElementById('sheet').textContent); });
+  const heard = () => R.evaluate(async () => { const m = window.__mics[0]; try { m.onresult && m.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'Quillon again' }], { isFinal: true })] }); } catch (e) { return { threw: e.message }; } try { m.onend && m.onend(); } catch (e) { return { threw: e.message }; } await new Promise((r) => setTimeout(r, 200)); return window.__up(); });
+  const nothingUp = (x) => !x.card && !x.sheet && !x.threw;
+
+  if (await una()) {
+    ok('(her card is being read)', await reading() === 1);
+    await R.keyboard.press('Escape');
+    const shut = await read(); ok('X a card she closes while it is read stays closed', shut.n === 1 && nothingUp(shut), shut);
+    await leaves();
+  }
+  for (const when of ['once Vic is in', 'once she is back herself']) {
+    if (!(await una())) break;
+    ok('(her card is being read, and she is talking, when Una goes)', await reading() === 1 && await talking());
+    await leaves();
+    ok('X the microphone is off once she has left', await R.evaluate(() => !window.__mics[0].on));
+    if (!(await (when === 'once Vic is in' ? vic : una)())) break;
+    const card = await read(); ok('X her card, read ' + when + ', opens nothing by itself', card.n === 1 && nothingUp(card), card);
+    const said = await heard(); ok('X what she said, heard ' + when + ', opens nothing by itself', nothingUp(said), said);
+    await R.evaluate(() => { try { CubbyVaxCard.close(); closeSheet(); } catch (e) {} });
+    await leaves();
+  }
+  // A new portrait is put up at the latest six seconds after Save, however slow the signal: here that moment comes when the row says so.
+  if (await una()) {
+    ok('(Una is saving a portrait, and no answer comes)', await R.evaluate((u) => {
+      const D = Object.getPrototypeOf(window.LL.db.collection('households').doc('x')), up = D.update, real = window.setTimeout;
+      openBearPicker('member', u); const b = document.getElementById('cuSave'); if (!b) return 'no picker';
+      D.update = () => new Promise(() => {}); window.setTimeout = (f, ms) => (ms === 6000 ? (window.__sixth = f, 0) : real(f, ms));
+      try { b.click(); } finally { D.update = up; window.setTimeout = real; }
+      return typeof window.__sixth === 'function'; }, unaUid) === true);
+    await leaves();
+    if (await vic()) {
+      const put = await R.evaluate(async (u) => { hideToast(); window.__sixth(); await new Promise((r) => setTimeout(r, 200)); const t = document.getElementById('toast'); return { toast: t.classList.contains('show') ? t.textContent.trim() : '', hersInHisCircle: !!(window.LL.memberInfo || {})[u] }; }, unaUid);
+      ok('X her new portrait is not put up in his Cubby', !put.toast && !put.hersInHisCircle, put); await leaves();
+    }
+  }
+  // A hint is earned by what someone did. Each of them has earned one, and not the same one.
+  const earn = (uid, what) => R.evaluate((u, w) => { sessionStorage.removeItem('cubby-teach-session'); localStorage.setItem('cubby-teach:' + u, JSON.stringify({ seen: {}, fired: { [w]: Date.now() }, day: '', spent: 0, last: 0 })); }, uid, what);
+  const hint = () => R.evaluate(() => { const d = document.createElement('div'); d.innerHTML = CubbyTeachUI.homeCue(); return ((d.querySelector('.cm-t') || {}).textContent || '').trim(); });
+  await earn(unaUid, 'fever');
+  if (await una()) {
+    const hersIs = await hint(); ok('(Una is shown a hint)', !!hersIs, hersIs);
+    await R.evaluate((u) => { const mark = sessionStorage.getItem('cubby-teach-session'); localStorage.setItem('cubby-teach:' + u, JSON.stringify({ seen: {}, fired: { 'second-caregiver': Date.now() }, day: '', spent: 0, last: 0 })); return mark; }, vicUid);
+    await leaves();
+    if (await vic()) { const his = await hint(); ok('X Vic is shown the hint he has earned, not hers', !!his && his !== hersIs, { hers: hersIs, his }); await leaves(); }
+  }
+
+  }
   ok('no page errors', errs.length === 0, errs);
   console.log(`\n${fail ? 'FAIL' : 'PASS'} — ${pass} passed, ${fail} failed`);
   await browser.close(); try { serveProc.kill(); } catch (e) {}

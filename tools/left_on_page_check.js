@@ -7,11 +7,15 @@
  *
  * Where the line is: only names that are written again after their declaration (assigned, counted up, or changed in
  * place, as with push, delete or x.y=). A const that is never changed holds the app's own words and numbers, not hers.
- * What it cannot see: whether a reason on the list is still true, and what other files keep (store-firebase.js has
- * its own teardown). test/signout-page-emulator.test.js section W asks the page itself.
+ * What it cannot see: whether a reason on the list is still true, and an answer that comes late (stillHere, or the file's
+ * own guard). test/signout-page-emulator.test.js sections W and X ask the page itself.
+ *
+ * Every other file the page loads (app/*.js) is read the same way. Each keeps its names inside its own closure, out of
+ * the page's sight, so it clears them in its own forget(), which cubbyEmptyPage calls, or has them on FILES with the
+ * reason. app/store-firebase.js has its own way out: teardown and what it calls. A new file is read from its first day.
  *
  *   node tools/left_on_page_check.js               (tools/gates.js: left-on-page)
- *   node tools/left_on_page_check.js --self-test   stages a made-up draft, a lost clearing line and a stale reason
+ *   node tools/left_on_page_check.js --self-test   stages a made-up draft, a lost clearing line, a stale reason and an uncalled forget()
  *   node tools/left_on_page_check.js --list        prints every name it finds, with its line
  *
  * The parser is acorn, the copy inside Node itself, as in tools/name_twice_check.js.
@@ -25,6 +29,7 @@ if (!process.execArgv.includes('--expose-internals')) {
 let acorn = null;
 try { acorn = require('internal/deps/acorn/acorn/dist/acorn'); } catch (e) { console.log('  FAIL no parser: Node ' + process.version + ' has no acorn where this looks for it'); process.exit(1); }
 const PAGE = path.join(__dirname, '..', 'app', 'index.html');
+const APP = path.dirname(PAGE);
 
 /* name: why it may stay. One reason for a group of names. */
 const STAYS = {};
@@ -47,13 +52,61 @@ reason('about the phone or this visit to the page, not about a person', `_gestur
   _remSync _remSig _medWaitT _medAlertFloorAt window.__cubbyStepTest window._bip`);
 reason('the home-screen widget keeps its own rules for who it shows (widgetWipe)', '_wsBlocked _wsTimer _wsLastJson _wsLastAt _wsBlockAt _wsGlassKnown _wsDue _widgetLossOn');
 
+/* The other files: { file: { name: why it may stay } }. */
+const FILES = {};
+const stays = (file, why, names) => names.trim().split(/\s+/).forEach((n) => { (FILES[file] = FILES[file] || {})[n] = why; });
+stays('cubby-extras.js', 'the app\'s own art and styles, the same for everyone', 'ADULT_ART ART_SET st');
+stays('cubby-extras.js', 'kept under an account id: whose bear is being given just now', 'claiming');
+stays('landing.js', 'the sign-in screen\'s own styles and its moving words', 'st acTimer');
+stays('teach-ui.js', 'the app\'s own words for each hint, the same for everyone', '_labelMap _akaList');
+stays('voice-log.js', 'the parser, handed out once for the tests', 'window.__parseVoice');
+stays('firebase-init.js', 'Firebase\'s own sign-in object', 'auth');
+stays('native-bridge.js', 'about the phone and the app it runs in, not about a person', 'window._dlRan window.__cubbyHasWidgets window.__cubbyWidgetBinary window.__cubbyNative window.__cubbyPushToken');
+stays('cubby-track.js', 'which account it counts for, changed with every sign-in, when the token of the one before goes', 'curUid token tokenUid authSeen');
+stays('cubby-track.js', 'the counting of this visit to the page, no names and no entries in it', 'ls appVersion visit lastScreen timer sending firstFrom visitAt lastInput coldUsed painted');
+const STORE = 'store-firebase.js';
+stays(STORE, 'Firebase\'s own objects, and the sign-in screen\'s styles, timers and words', 'auth st _statusRot _signInTimer signInNote');
+stays(STORE, 'kept under an account, an address, a family or an entry id, so it answers only for that one', '_signinTries rawDocId deletionReached inviteGone inviteCancelled inviteSeq quietAt recordGen pregHeardFor pregFor pregOthers deferFor deferTimer lastHhSig');
+stays(STORE, 'started afresh when the next family is attached', 'histTry histAt histOut legacyBlobPresent pregAskedAt pregWaits preconDenied');
+stays(STORE, 'set anew each time its own screen opens, and put back when that screen goes', 'inviteMismatchShown familyMode');
+stays(STORE, 'true only while one step runs, and put back at its end', 'applyingRemote ownerLinksTidyBusy lostPremise relistenHold deletingAccount beatTimer');
+stays(STORE, 'put back when the note that she is no longer in the family is closed, by any way of signing out', 'accessLostShown');
+stays(STORE, 'about this phone\'s visit, not about a person: a count that only rises, when it last asked, whether the page was put away', 'hhBootSeq memberCheckAt outboxSaved');
+stays(STORE, 'set to nobody by teardown through householdSeen(\'\')', 'window.__cubbyHouseholdSeen');
+/* Workers are not the page: nobody signs in there. */
+const WORKERS = ['sw.js', 'firebase-messaging-sw.js'];
+const STORE_LEAVES = ['teardown', 'leaveFamily', 'dropFamilyFromMemory', 'cancelRelisten'];
+
 const CHANGES = /^(push|pop|shift|unshift|splice|sort|reverse|fill|set|add|delete|clear)$/;
 /* Every changed top-level name of a page: { name: { line, cleared } }. */
 function read(html) {
-  const found = new Map(), cleared = new Set();
-  let clears = 0;
   const trees = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter((m) => !/\bsrc\s*=|ld\+json/i.test(m[1]))
     .map((m) => ({ above: html.slice(0, m.index + m[0].indexOf('>') + 1).split('\n').length - 1, tree: acorn.parse(m[2], { ecmaVersion: 'latest', locations: true }) }));
+  return scan(trees, (x) => x.type === 'AssignmentExpression' && x.left.type === 'MemberExpression' && x.left.property.name === 'cubbyEmptyPage' && x.right);
+}
+/* A file's own names: those of the file itself and of the (function () { ... })() around it, cleared in its forget(). */
+function readFile(js, leaves) {
+  const tree = acorn.parse(js, { ecmaVersion: 'latest', locations: true }), bodies = [tree];
+  for (const d of tree.body) { let e = d.type === 'ExpressionStatement' && d.expression; if (e && e.type === 'UnaryExpression') e = e.argument;
+    if (e && e.type === 'CallExpression') [e.callee.type === 'MemberExpression' ? e.callee.object : e.callee, ...e.arguments].forEach((f) => { if (/Function/.test(f.type) && f.body.body) bodies.push(f.body); }); }
+  const fns = new Map(); bodies.forEach((b) => b.body.forEach((d) => { if (d.type === 'FunctionDeclaration') fns.set(d.id.name, d); }));
+  // forget: function () {...}, or forget: close, which names one of the file's own.
+  let named = leaves || [];
+  const look = (x) => { if (!x || typeof x !== 'object') return; if (Array.isArray(x)) return x.forEach(look);
+    if (!leaves && x.type === 'Property' && !x.computed && x.key.name === 'forget' && x.value.type === 'Identifier') named = [x.value.name];
+    for (const k of Object.keys(x)) if (k !== 'loc') look(x[k]); };
+  look(tree);
+  const emptier = (x) => (x.type === 'FunctionDeclaration' && named.includes(x.id.name) && fns.get(x.id.name) === x && x) || (!leaves && x.type === 'Property' && !x.computed && x.key.name === 'forget' && /Function/.test(x.value.type) && x.value);
+  const out = { found: new Map(), cleared: new Set(), clears: 0 };
+  // The file's own body is read without the closures in it, which are read by themselves.
+  const inner = new Set(bodies.slice(1));
+  bodies.forEach((b, i) => { const r = scan([{ above: 0, tree: i ? b : { body: tree.body.filter((d) => !JSON.stringify(d, (k, v) => (inner.has(v) ? '<own>' : k === 'loc' ? undefined : typeof v === 'bigint' ? String(v) : v)).includes('<own>')) } }], emptier);
+    r.found.forEach((l, n) => out.found.set(n, l)); r.cleared.forEach((n) => out.cleared.add(n)); out.clears += r.clears; });
+  return out;
+}
+function scan(trees, emptier) {
+  const found = new Map(), cleared = new Set();
+  let clears = 0;
   const names = (p, out) => {
     if (!p) return out;
     if (p.type === 'Identifier') out.push(p.name);
@@ -93,8 +146,9 @@ function read(html) {
       if (x.type === 'AssignmentExpression') {
         const line = x.loc.start.line;
         if (/Pattern$/.test(x.left.type)) names(x.left, []).forEach((n) => hit({ type: 'Identifier', name: n }, scopes, line, true)); else hit(x.left, scopes, line, x.operator === '=');
-        if (x.left.type === 'MemberExpression' && x.left.property.name === 'cubbyEmptyPage') { clears++; const s = scopes.concat([own(x.right)]); s.empties = true; walk(x.right.body, s); return; }
       }
+      const em = emptier(x);
+      if (em) { clears++; const s = scopes.concat([own(em)]); s.empties = true; walk(em.body, s); return; }
       if (x.type === 'UpdateExpression') hit(x.argument, scopes, x.loc.start.line);
       if (x.type === 'UnaryExpression' && x.operator === 'delete') hit(x.argument, scopes, x.loc.start.line);
       if (x.type === 'CallExpression' && x.callee.type === 'MemberExpression' && !x.callee.computed && CHANGES.test(x.callee.property.name)) hit(x.callee.object, scopes, x.loc.start.line);
@@ -106,17 +160,29 @@ function read(html) {
   }
   return { found, cleared, clears };
 }
-/* What is wrong with a page: [] when every changed name is cleared or has its reason. */
-function judge(html, list) {
-  const { found, cleared, clears } = read(html), bad = [];
-  if (clears !== 1) bad.push('cubbyEmptyPage is assigned ' + clears + ' times, so what it clears cannot be read');
-  for (const [n, line] of found) if (!cleared.has(n) && !list[n]) bad.push(n + ' (line ' + line + ') is kept for the next person: clear it in cubbyEmptyPage, or put it on the list here with the reason');
-  for (const n of Object.keys(list)) { if (!found.has(n)) bad.push(n + ' is on the list, but the page has no such variable any more'); else if (cleared.has(n)) bad.push(n + ' is cleared and on the list: one of the two'); }
-  return { bad, found, cleared };
+/* What is wrong with a page or a file: [] when every changed name is cleared or has its reason. */
+function judge(text, list, file) {
+  const own = file === STORE, { found, cleared, clears } = file ? readFile(text, own ? STORE_LEAVES : null) : read(text), bad = [];
+  const where = own ? 'teardown' : file ? 'its forget()' : 'cubbyEmptyPage', at = file ? 'app/' + file + ': ' : '';
+  if (own ? clears !== STORE_LEAVES.length : file ? clears > 1 : clears !== 1) bad.push(at + where + ' is written ' + clears + ' times, so what it clears cannot be read');
+  for (const [n, line] of found) if (!cleared.has(n) && !list[n]) bad.push(at + n + ' (line ' + line + ') is kept for the next person: clear it in ' + where + ', or put it on the list here with the reason');
+  for (const n of Object.keys(list)) { if (!found.has(n)) bad.push(at + n + ' is on the list, but there is no such variable any more'); else if (cleared.has(n)) bad.push(at + n + ' is cleared and on the list: one of the two'); }
+  return { bad, found, cleared, clears };
 }
-
+/* A forget() nobody calls clears nothing: cubbyEmptyPage calls the forget() of every file that has one. */
+function uncalled(page, file, js) {
+  const m = page.match(/window\.cubbyEmptyPage=function\(\)\{([\s\S]*?)\n\};/);
+  const by = [...js.matchAll(/window\.(\w+) = \{(?:(?!\n  \};?\n)[\s\S])*?\bforget:/g)].map((x) => x[1]);
+  if (!by.length) return ['app/' + file + ': its forget() is on nothing the page can call'];
+  return by.filter((o) => !m || m[1].indexOf('window.' + o + '.forget()') < 0).map((o) => 'app/' + file + ': cubbyEmptyPage does not call ' + o + '.forget()');
+}
 const html = fs.readFileSync(PAGE, 'utf8'), args = process.argv.slice(2);
-if (args.includes('--list')) { const r = judge(html, STAYS); for (const [n, l] of [...r.found].sort((a, b) => a[1] - b[1])) console.log(String(l).padStart(6), n, r.cleared.has(n) ? '(cleared)' : ''); process.exit(0); }
+const files = {}; fs.readdirSync(APP).filter((f) => f.endsWith('.js') && !WORKERS.includes(f)).forEach((f) => { files[f] = fs.readFileSync(path.join(APP, f), 'utf8'); });
+const judgeFile = (f, js, page) => { const r = judge(js, FILES[f] || {}, f); if (f !== STORE && r.clears) r.bad.push(...uncalled(page || html, f, js)); return r; };
+if (args.includes('--list')) {
+  const say = (r, at) => { for (const [n, l] of [...r.found].sort((a, b) => a[1] - b[1])) console.log((at + String(l)).padStart(26), n, r.cleared.has(n) ? '(cleared)' : ''); };
+  say(judge(html, STAYS), ''); Object.keys(files).forEach((f) => say(judgeFile(f, files[f]), f + ':')); process.exit(0);
+}
 
 let fails = 0;
 const ok = (n, c, x) => { if (!c) fails++; console.log((c ? '  ok   ' : '  FAIL ') + n + (c || x === undefined ? '' : '  ' + JSON.stringify(x).slice(0, 400))); };
@@ -125,6 +191,11 @@ if (!args.includes('--self-test')) {
   ok('the page was read: ' + r.found.size + ' names it changes, ' + r.cleared.size + ' of them cleared when someone leaves', r.found.size > 100 && r.cleared.size > 8);
   r.bad.forEach((b) => ok(b, false));
   if (!r.bad.length) ok('each of the others is on the list with its reason', true);
+  const all = Object.keys(files).map((f) => judgeFile(f, files[f])), sum = (k) => all.reduce((n, x) => n + x[k].size, 0), bad = [].concat(...all.map((x) => x.bad));
+  ok('the ' + all.length + ' other files were read: ' + sum('found') + ' names they change, ' + sum('cleared') + ' of them cleared when someone leaves', all.length > 15 && sum('found') > 100 && sum('cleared') > 60);
+  Object.keys(FILES).filter((f) => !files[f]).forEach((f) => bad.push('app/' + f + ' is on the list, but there is no such file any more'));
+  bad.forEach((b) => ok(b, false));
+  if (!bad.length) ok('each of their others is on its list with its reason, and every forget() is called', true);
 } else {
   const last = html.lastIndexOf('<script>') + 8, add = (js) => html.slice(0, last) + '\n' + js + '\n' + html.slice(last);
   const says = (page, list, re) => judge(page, list).bad.filter((b) => re.test(b)).length;
@@ -137,5 +208,18 @@ if (!args.includes('--self-test')) {
   const lost = html.replace('photoEditor=null; prepState=null; kickSession=null;', 'prepState=null; kickSession=null;');
   ok('a clearing line that goes missing turns it red', lost !== html && says(lost, STAYS, /^photoEditor /) === 1);
   ok('a reason for something that is gone does too', says(html, Object.assign({ goneDraft: 'x' }, STAYS), /^goneDraft /) === 1);
+  const told = (f, js, re, page) => judgeFile(f, js, page).bad.filter((b) => re.test(b)).length;
+  const cut = (f, a, b) => { const t = files[f].replace(a, b); return t === files[f] ? '' : t; };
+  const against = [].concat(...Object.keys(files).map((f) => judgeFile(f, files[f]).bad));
+  ok('(the other files as they are have nothing against them)', !against.length, against);
+  ok('a made-up name in a file, kept past its forget(), turns it red', told('voice-log.js', cut('voice-log.js', '  var _rec = null;\n', '  var _rec = null, madeUpWords = \'\';\n  function madeUpSay(v) { madeUpWords = v; }\n'), /madeUpWords /) === 1);
+  ok('so does one in a file that has no forget()', told('rhythm.js', files['rhythm.js'] + '\n(function () { var madeUp = null; window.madeUpSet = function (v) { madeUp = v; }; })();\n', /madeUp /) === 1);
+  ok('a new file is read too', told('made-up.js', '(function () { var hers = null; window.madeUp = { open: function (x) { hers = x; } }; })();', /hers /) === 1);
+  ok('a forget() that no longer clears what was said turns it red', told('voice-log.js', cut('voice-log.js', 'var r = _rec; _rec = null; vs = null;', 'var r = _rec; _rec = null;'), /: vs /) === 1);
+  ok('so does the store, when its way out leaves something', told(STORE, cut(STORE, /    signedInAs = '';\n/, ''), /signedInAs /) === 1);
+  Object.keys(files).filter((f) => f !== STORE && judgeFile(f, files[f]).clears).forEach((f) => {
+    const o = files[f].match(/window\.(\w+) = \{(?:(?!\n  \};?\n)[\s\S])*?\bforget:/)[1], page = html.replace('window.' + o + '.forget();', '');
+    ok('and a page that stops calling ' + o + '.forget()', page !== html && told(f, files[f], /does not call/, page) === 1);
+  });
 }
 console.log('LEFT-ON-PAGE: ' + (fails ? 'FAIL' : 'PASS')); process.exit(fails ? 1 : 0);

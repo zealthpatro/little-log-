@@ -3397,6 +3397,12 @@ window.cubbyEmptyPage=function(){
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
   _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
   photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft='';
+  // And what the other files keep: each has its own forget().
+  try{ window.CubbyVaxCard.forget(); }catch(e){}
+  try{ window.CubbyVoice.forget(); }catch(e){}
+  try{ window.CubbyTeachUI.forget(); }catch(e){}
+  try{ window.CubbyTeach.forget(); }catch(e){}
+  try{ window.CubbyExtras.forget(); }catch(e){}
   try{ hideToast(); }catch(e){}
   try{ hideLoader(); }catch(e){}
   sweepPage(false);
