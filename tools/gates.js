@@ -273,7 +273,8 @@ const TREE = [
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
   { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url'] },
   /* Today's rhythm (spec 2026-12-24): the hand-over note is an allowlist, planted medicine, mood and pregnancy entries
-     never reach it; midnight, a clock change and twins. Pure node, and the sheet's own code from index.html run in node: Share and Copy send the note she read. 13 broken copies seen red. */
+     never reach it; midnight, a clock change and twins. Pure node, plus the sheet's and the card's own code from index.html
+     run in node. Every broken copy listed in the file seen red. */
   { name: 'rhythm',          cmd: ['node', 'tools/rhythm_check.js', '--self-test'], mut: mutOf('tools/rhythm_check.js', 'app/rhythm.js', 'app/index.html', 'app/sw.js') },
   { name: 'fever-net',       cmd: ['node', 'tools/fever_safety_net_check.js', 'url'] },
   { name: 'family-entry',    cmd: ['node', 'tools/family_entry_mode_check.js', 'url'] },
