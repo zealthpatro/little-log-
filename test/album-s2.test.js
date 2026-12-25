@@ -291,6 +291,25 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   await sleep(700);
   const stats = await page.evaluate(() => { if (!photoEditor) return []; window.__drawn = []; photoEditor.template = 'stats'; photoEditor.frame = 'card'; drawPhoto(); return window.__drawn.slice(); });
   ok('the stats style prints no averages either', stats.length > 0 && !stats.some((t) => /\/ day|per day/i.test(t)), stats);
+  /* An Undo pop-up left over from a log takes taps, so it comes down when the studio or an Album sheet opens. */
+  const leftover = (where) => page.evaluate((v) => { closeSheet(); photoEditor = null; albumTab = 'photos'; go(v); loggedToast('Feed logged', ['no-such-entry'], 'feed'); }, where || 'album');
+  const undoUp = () => page.evaluate(() => { const t = document.getElementById('toast'); return t.classList.contains('show') && !!t.querySelector('.toast-act'); });
+  await leftover();
+  ok('companion: the Undo pop-up is up after a log', await undoUp());
+  await page.evaluate(() => openAlbumAdd()); await sleep(200);
+  ok('opening the camera sheet takes the Undo pop-up down', !(await undoUp()));
+  await leftover();
+  await page.evaluate(async () => { const file = await (await fetch(PhotoStore.map.ph_studio)).blob(); loadPhoto({ files: [file] }); });
+  await page.waitForFunction(() => !!document.getElementById('photoCanvas'), { timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  ok('so does the studio, reached the way a chosen photo reaches it', !(await undoUp()) && await page.evaluate(() => !!document.getElementById('photoCanvas')));
+  await page.evaluate(() => { closeSheet(); photoEditor = null; render(); toast('Saved'); openAlbumAdd(); });
+  ok('a plain confirmation is left alone', await page.evaluate(() => document.getElementById('toast').classList.contains('show')));
+  await leftover('home');
+  await page.evaluate(() => openSheet('<h2>Any sheet</h2>'));
+  ok('outside the Album the Undo pop-up stays', await undoUp());
+  await page.evaluate(() => { closeSheet(); hideToast(); });
+
   await openTab('photos');
   await page.evaluate(() => deletePhoto('p_oct'));
   await sleep(300);
