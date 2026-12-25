@@ -1148,8 +1148,9 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .td-greet{font-size:var(--fs-base);font-weight:700;color:var(--ink-soft);margin:2px 0 12px;}
 .td-handoff{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:none;border-radius:var(--r-card);background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 12px;font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;line-height:1.4;cursor:pointer;}
 .td-handoff svg{width:18px;height:18px;flex-shrink:0;color:var(--pump);}
-.td-answer{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:18px 16px 8px;margin:0 0 var(--stack);}
-.td-answer h2{font-family:var(--font-display);font-size:var(--fs-stat);font-weight:600;line-height:1.25;margin:0 0 10px;text-wrap:balance;}
+/* The answer is written on the page, not in a box: it is the one thing here that is read, not opened. */
+.td-answer{padding:4px 0 0;margin:0 0 var(--stack);}
+.td-answer h2{font-family:var(--font-display);font-size:var(--fs-display);font-weight:600;line-height:1.2;margin:0 0 14px;text-wrap:balance;}
 .td-answer p{font-size:var(--fs-lead);font-weight:600;color:var(--ink-soft);margin:-4px 0 10px;}
 .td-row,.td-other{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 0;border:none;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font-family:var(--font-body);font-size:var(--fs-base);cursor:pointer;}
 .td-ico{width:34px;height:34px;border-radius:var(--r-ctl);display:grid;place-items:center;flex-shrink:0;}
@@ -1168,6 +1169,22 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .td-day .day-sum{font-size:var(--fs-small);font-weight:700;color:var(--ink-soft);}
 .td-none{font-size:var(--fs-base);font-weight:600;color:var(--ink-soft);margin:0 0 12px;}
 .td-more{margin:0 0 8px;}
+/* Two tiles a row while their words fit; a tile whose longest word would break takes the row for itself (large text). */
+.home-answer .actions{display:flex;flex-wrap:wrap;}
+.home-answer .action{flex:1 1 calc(50% - 5px);min-width:min-content;grid-template-columns:36px minmax(min-content,1fr);}
+.home-answer .action.wide{flex-basis:100%;}
+.home-answer .action .label{overflow-wrap:break-word;}
+@media(max-width:350px){
+  .home-answer .action{column-gap:8px;grid-template-columns:32px minmax(min-content,1fr);}
+  .home-answer .action .ico{width:32px;height:32px;}
+  .home-answer .action .label{font-size:var(--fs-base);}
+}
+/* "change" wraps under the time on a small phone or with large text, and the dot between them then started a line. */
+.home-answer .active-banner .tb-when{margin-right:6px;}
+.home-answer .active-banner .tb-tap{font-size:0;}
+.home-answer .active-banner .tb-edit{font-size:var(--fs-body);}
+.td-else{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin:10px 0 18px;border:1px solid var(--line);border-radius:var(--r-ctl);background:none;color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;cursor:pointer;}
+.td-else svg{width:16px;height:16px;color:var(--ink-soft);}
 .td-doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:4px 0 var(--stack);}
 .td-doors button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:72px;padding:10px 4px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;cursor:pointer;}
 .td-doors svg{width:20px;height:20px;color:var(--ink-soft);}

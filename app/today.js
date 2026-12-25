@@ -31,6 +31,7 @@ function todayFacts(b){
     asleepSince: run.sleep&&run.sleep.start||0,
     feeding: !!(run.feed&&run.feed.start),
     slept: slept,
+    sleptRow: recent(slept),
     awakeSince: slept && t-slept.end<=TODAY_AWAKE_MAX ? slept.end : 0,
     feed: recent(evs.find(e=>e.type==='feed')),
     nappy: recent(evs.find(e=>e.type==='diaper')),
@@ -46,7 +47,7 @@ function todayWho(e){
 function todaySays(e){
   const amt=e.amount?`${e.amount}\u00a0${e.unit||'ml'}`:'';
   const bits = e.type==='feed' ? (e.method==='breast' ? ['Nursed', e.side, e.dur?fmtDur(e.dur):''] : [eventTitle({type:'feed',method:e.method}), amt])
-    : e.type==='diaper' ? ['Nappy', e.kind] : ['Slept', eventDetail(e)];
+    : e.type==='diaper' ? ['Nappy', e.kind] : ['Slept', fmtDur(netSleepMs(e))];
   return bits.filter(Boolean).join(', ');
 }
 function todayRow(e){
@@ -59,9 +60,8 @@ function todayRow(e){
 }
 function todayAnswer(b){
   const f=todayFacts(b), nm=todayName(b), child=stageOf(b)==='child';
-  const rows=[f.feed, f.nappy].filter(Boolean).sort((x,y)=>sinceAnchor(y.type,y)-sinceAnchor(x.type,x));
-  // A sleep earns a row only when the sentence is not already about it.
-  if(f.slept && !f.awakeSince && !child) rows.push(f.slept);
+  // The last three. While a nap runs, the sleep before it is no news: the timer and the sentence are about this one.
+  const rows=[f.feed, f.nappy, f.asleepSince?null:f.sleptRow].filter(Boolean).sort((x,y)=>sinceAnchor(y.type,y)-sinceAnchor(x.type,x));
   const say = f.asleepSince ? `${nm} is asleep.`
     : f.feeding ? `${nm} is feeding.`
     : f.awakeSince ? `${nm} has been awake since ${fmtClock(f.awakeSince)}.`
@@ -75,10 +75,10 @@ function todayAnswer(b){
   return `<section class="td-answer" aria-label="How ${nm} is"><h2>${say}</h2>${start}${rows.map(todayRow).join('')}${side}${others}</section>`;
 }
 function todayOther(b){
-  const f=todayFacts(b), bits=[];
-  if(f.feed) bits.push('fed '+fmtClock(sinceAnchor('feed',f.feed)));
-  if(f.asleepSince) bits.push('asleep since '+fmtClock(f.asleepSince));
-  else if(f.awakeSince) bits.push('awake since '+fmtClock(f.awakeSince));
+  const f=todayFacts(b), bits=[], at=t=>fmtClock(t).replace(/ /g,'\u00a0');   // a time never breaks over two lines
+  if(f.feed) bits.push('fed '+at(sinceAnchor('feed',f.feed)));
+  if(f.asleepSince) bits.push('asleep since '+at(f.asleepSince));
+  else if(f.awakeSince) bits.push('awake since '+at(f.awakeSince));
   return `<button class="td-other" type="button" onclick="switchBaby('${hArg(b.id)}')"><b>${todayName(b)}</b><span>${bits.join(', ')||'nothing logged yet'}</span><span class="chev">${I.chev}</span></button>`;
 }
 
@@ -97,7 +97,8 @@ function handoffLine(){
   const theirs=state.babies.map(b=>({b:b, evs:todayEvents(b.id).filter(e=>e.time>=from && e.authorId && e.authorId!==me && !e.imported && (e.type!=='sleep'||e.end))})).filter(x=>x.evs.length);
   if(!theirs.length) return '';
   const names=[...new Set([].concat(...theirs.map(x=>x.evs.map(e=>loggerName(e.authorId)||'your circle'))))];
-  const what=state.babies.length>1 ? theirs.map(x=>todayCounted(x.evs)+' for '+(x.b.name||'your baby')).join(', and ') : todayCounted(theirs[0].evs);
+  const name=x=>x.b.name||'your baby', said=theirs.map(x=>todayCounted(x.evs)), even=said.length>1 && said.every(s=>s===said[0]);
+  const what=state.babies.length<2 ? said[0] : even ? said[0]+' each for '+todayJoin(theirs.map(name)) : theirs.map((x,i)=>said[i]+' for '+name(x)).join(', and ');
   return `<button class="td-handoff" type="button" onclick="openDayRecap()">${I.heart}<span>${seen?'While you were away':'Today'}, ${escapeHtml(todayJoin(names)+' logged '+what)}.</span></button>`;
 }
 
@@ -157,7 +158,7 @@ function movedLine(busy){
 function openPictureDoor(){
   if(!hasSeen('tip_picturedoor')){ markSeen('tip_picturedoor'); render(); }
   const b=activeBaby(), p=state.pregnancy, born=!!(p&&p.bornBabyId);
-  const row=(on,open,pic,title,sub)=>`<button class="baby-item td-kid" type="button" onclick="${open}">${pic}<span class="td-kt"><b>${title}</b><span>${sub}</span></span>${on?'<span class="td-on">Open now</span>':''}</button>`;
+  const row=(on,open,pic,title,sub)=>`<button class="baby-item td-kid" type="button" onclick="${open}">${pic}<span class="td-kt"><b>${title}</b><span>${sub}</span></span>${on?'<span class="td-on">Showing</span>':''}</button>`;
   const orb=g=>`<span class="td-orb">${g}</span>`;
   const inPreg=!!p && (viewingPreg || (!born && !state.babies.length));
   const kids=state.babies.map(x=>row(!inPreg&&x.id===state.activeBabyId, `switchBaby('${hArg(x.id)}')`, babyAvatarBox(x,'avatar','width:38px;height:38px;font-size:16px'), escapeHtml(x.name||'Baby'), ageString(x.birth))).join('');
@@ -191,7 +192,7 @@ function rememberSide(d){
 // Before solids, water and solids wait behind one button, unless that is what this sheet opened on.
 function feedChoices(order, solidsStage, d){
   if(solidsStage || d.more || d.method==='water' || d.method==='solids') return {order:order, more:''};
-  return {order:order.filter(m=>m==='breast'||m==='bottle'), more:`<button class="btn-ghost" type="button" onclick="feedDraft.more=true;renderFeedSheet()">Something else</button>`};
+  return {order:order.filter(m=>m==='breast'||m==='bottle'), more:`<button class="td-else" type="button" onclick="feedDraft.more=true;renderFeedSheet()">${I.plus}Something else</button>`};
 }
 /* One tap, one baby. A link from a widget or a shortcut still opens the sheet: only a finger on this tile starts it. */
 function tapSleep(){

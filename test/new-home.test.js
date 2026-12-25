@@ -93,6 +93,7 @@ function runner(browser, broken) {
       ok('the answer: awake since her last sleep ended', /^Bo has been awake since 12:35 PM\./.test(a), a);
       ok('under it the last feed and the last nappy, how long ago, when, and who', /Bottle, 110 ml 1h 8m ago 1:05 PM · Sam/.test(a) && /Nappy, wet 1h 33m ago 12:40 PM · Sam/.test(a), a);
       ok('and the side she last nursed on, when the last feed was a bottle', /Last nursed on the left, 10:40 AM/.test(a), a);
+      ok('and the last sleep, how long it was', /Slept, 1h 25m 1h 38m ago 12:35 PM · you/.test(a), a);
       const h = await text(p, '.td-handoff'); ok('the hand-off line: what Sam logged, in words, and only feeds, sleeps and nappies', h === 'While you were away, Sam logged a feed and a nappy.', h);
       const home = await p.evaluate(() => { const c = document.querySelector('.home-answer').cloneNode(true); const due = [...c.querySelectorAll('.alert-pill,.pill,[class*="alert"]')].filter((e) => /due/.test(e.textContent)); due.forEach((e) => e.remove()); return { due: due.length, rest: c.textContent }; });
       ok('(a dose is due, and its card is still on Home)', home.due > 0, home.due); ok('apart from that card no medicine is named on Home', !/Vitamin|drops/i.test(home.rest), (home.rest.match(/[\s\S]{0,60}(Vitamin|drops)[\s\S]{0,30}/i) || [])[0]);
@@ -113,9 +114,10 @@ function runner(browser, broken) {
       let r = await look({ state: family({ events: [] }) }); ok('a newborn before the first log: one line, and her quick logs under it', r.a === 'Nothing logged yet. Start with whatever just happened.' && /Quick log/.test(r.home) && !/not yet/i.test(r.home.replace('Nothing logged yet.', '')), r.a); await r.p.done();
       r = await look({ state: family({ babies: [family().babies[0], ada], events: day().concat(bottle(at(12, 50), 90, Object.assign({ babyId: 'b2' }, SAM))), timers: { b2: { sleep: { start: at(13, 20) } } } }) });
       ok('twins: the one on the screen in full, the other in a line', /^Bo has been awake/.test(r.a) && /Ada fed 12:50 PM, asleep since 1:20 PM/.test(r.a), r.a); ok('twins: the hand-off line says what was whose', r.h === 'While you were away, Sam logged a feed and a nappy for Bo, and a feed for Ada.', r.h);
+      await run(r.p, `state.events.push({id:'x1',type:'diaper',kind:'wet',babyId:'b2',time:now()-3600000,authorId:'uidSam'});render()`); const even = await text(r.p, '.td-handoff'); ok('twins: the same for both is said once', even === 'While you were away, Sam logged a feed and a nappy each for Bo and Ada.', even);
       await tapEl(r.p, '.td-other'); await sleep(300); const t = await text(r.p, '.td-answer h2'); ok('twins: a tap turns to the other', t === 'Ada is asleep.', t); await r.p.done();
       r = await look({ state: family({ babies: [Object.assign({}, family().babies[0], { birth: NOW - 800 * D })], events: [nap(at(11), at(12, 35)), nurse(NOW - 60 * D, 'left'), nappy(NOW - 5 * D, 'wet')] }) });
-      ok('a toddler: the nap, and no feeds or nappies nobody logs any more', r.a === 'Bo has been awake since 12:35 PM.' && !/not yet/i.test(r.home), r.a); await r.p.done();
+      ok('a toddler: the last nap, and no feeds or nappies nobody logs any more', r.a === 'Bo has been awake since 12:35 PM. Slept, 1h 35m 1h 38m ago 12:35 PM · you' && !/not yet/i.test(r.home), r.a); await r.p.done();
       r = await look({ state: family({ lossHolding: { at: NOW - D, by: 'local' } }) }); ok('a loss: today\'s quiet home, none of the new answer', !r.a && !r.h && /Cubby is keeping things quiet for you/.test(r.home) && /Last feed/.test(r.home), { a: r.a, h: r.h });
       ok('a loss: with the new bar, and the way to every day', r.bar === 'Today | Moments | Health' && /All days/.test(r.home), r.bar); await r.p.done();
       r = await look({ state: expecting() }); ok('a pregnancy: its own home, unchanged, with Today, Moments, Care', r.bar === 'Today | Moments | Care' && /Week 24/.test(r.home) && !r.a, r.bar);
@@ -143,7 +145,7 @@ function runner(browser, broken) {
       q = await sheet({ state: family({ babies: [family().babies[0], ada], events: day().concat(nurse(at(12), 'right', { babyId: 'b2' })) }) }); await run(q.p, `targetSetOne('b2');renderFeedSheet()`);
       ok('turned to the twin: the twin\'s own other side', (await q.on()) === 'left' && (await q.why()) === 'Right last time, 12:00 PM', [await q.on(), await q.why()]); await run(q.p, `targetSetAll();renderFeedSheet()`); ok('for both babies it says nothing about a last side', (await q.why()) === '', await q.why()); await q.p.done();
       const p = await open({}); await run(p, 'openFeed()'); const opts = () => text(p, '.opt-grid .opt'); ok('before six months: breast and bottle', /Breast/.test(await opts()) && /Bottle/.test(await opts()) && !/Water|Solids/.test(await opts()), await opts());
-      await run(p, `[...document.querySelectorAll('#sheet button')].find((b)=>b.textContent==='Something else').click()`); ok('something else: water and solids', /Water/.test(await opts()) && /Solids/.test(await opts()), await opts()); await p.done();
+      await run(p, `[...document.querySelectorAll('#sheet button')].find((b)=>b.textContent.trim()==='Something else').click()`); ok('something else: water and solids', /Water/.test(await opts()) && /Solids/.test(await opts()), await opts()); await p.done();
       const z = await open({ rollout: { homeAnswer: 'all' } }); await run(z, 'openFeed()'); ok('Today on, remembering off: the feed sheet as it is today', (await z.evaluate(() => feedDraft.side)) === 'left' && /Water/.test(await text(z, '.opt-grid .opt')) && !(await text(z, '.td-why'))); await z.done();
     },
     async nap() {
@@ -166,6 +168,9 @@ function runner(browser, broken) {
         const p = await open(Object.assign({ state: family({ timers: { b1: { sleep: { start: NOW - 2 * M } } } }) }, o)); if (o.big) { // the app's sizes are in px, so a bigger root font changes nothing; this is the phone's own setting
           const tall = () => p.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.td-answer h2')); return r.getBoundingClientRect().height; }), h0 = await tall();
           await p.evaluate(() => { document.documentElement.style.setProperty('-webkit-text-size-adjust', '135%'); }); await sleep(150); const h1 = await tall(); ok(`(${k}: the text really is larger)`, h1 > h0 * 1.2, [h0, h1]); }
+        const cut = await p.evaluate(() => { const bad = []; document.querySelectorAll('.home-answer .action .label').forEach((l) => { const t = l.firstChild; if (!t || t.nodeType !== 3) return; for (const w of t.data.matchAll(/\S+/g)) { const r = document.createRange(); r.setStart(t, w.index); r.setEnd(t, w.index + w[0].length); if (new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size > 1) bad.push(w[0]); } });
+          const e = document.querySelector('.home-answer .tb-tap'), c = e.querySelector('.tb-edit'); return { bad, labels: document.querySelectorAll('.home-answer .action .label').length, says: c.textContent, shown: c.getBoundingClientRect().height > 10, dot: getComputedStyle(e).fontSize !== '0px' }; });
+        ok(`${k}: no quick log's word is broken in two`, cut.labels > 3 && !cut.bad.length, cut); ok(`${k}: "change" is there, and no dot can start its line`, cut.says === 'change' && cut.shown && !cut.dot, cut);
         for (const [w, js] of [['Today', `go('home')`], ['the picture\'s door', 'openPictureDoor()'], ['All days', `closeSheet();openAllDays('log')`]]) {
           await run(p, js); await sleep(150); const r = await p.evaluate(() => { const W = innerWidth, sc = document.querySelector('#sheet.show') || document.getElementById('scroll'); const mine = [...document.querySelectorAll('.td-row,.td-other,.td-handoff,.td-doors button,.td-back,.td-nap button,.td-kid,.nav-btn')].filter((e) => e.offsetWidth);
             return { wide: sc.scrollWidth - sc.clientWidth, out: mine.filter((e) => { const b = e.getBoundingClientRect(); return b.left < -1 || b.right > W + 1 || e.scrollWidth > e.clientWidth + 1; }).map((e) => e.className + ' ' + e.innerText.slice(0, 20)), small: mine.filter((e) => e.offsetHeight < 44).map((e) => e.className), n: mine.length }; });
@@ -207,6 +212,10 @@ const COPIES = [
   ['saving "Already finished" leaves it running', T, 'logTimes.over=bid;', '', 'nap'],
   ['twins are not asked who sleeps', T, "state.babies.length!==1 || runningNap()", 'runningNap()', 'nap'],
   ['the nap cannot be switched off alone', T, "if(!rolloutOn('oneTapNap') || state.babies.length!==1 || runningNap())", 'if(state.babies.length!==1 || runningNap())', 'nap'],
+  ['a quick log\'s word breaks in two', I, '.home-answer .action{flex:1 1 calc(50% - 5px);min-width:min-content;grid-template-columns:36px minmax(min-content,1fr);}', '.home-answer .action{flex:1 1 calc(50% - 5px);min-width:0;}.home-answer .action .label{overflow-wrap:anywhere !important;font-size:var(--fs-input) !important;}', 'fit'],
+  ['the dot starts a line of its own', I, '.home-answer .active-banner .tb-tap{font-size:0;}', '', 'fit'],
+  ['the last sleep is not told', T, 'f.asleepSince?null:f.sleptRow', 'null', 'today'],
+  ['the same for both is said twice', T, 'said.length>1 && said.every(s=>s===said[0])', 'false', 'who'],
   ['a row runs off the side', I, '.td-what{flex:1;min-width:0;', '.td-what{flex:0 0 300px;', 'fit'],
 ];
 
