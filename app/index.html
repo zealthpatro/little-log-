@@ -1155,10 +1155,13 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .td-row,.td-other{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 0;border:none;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font-family:var(--font-body);font-size:var(--fs-base);cursor:pointer;}
 .td-ico{width:34px;height:34px;border-radius:var(--r-ctl);display:grid;place-items:center;flex-shrink:0;}
 .td-ico svg{width:18px;height:18px;}
-.td-what{flex:1;min-width:0;font-weight:700;line-height:1.35;overflow-wrap:anywhere;}
-.td-when{flex-shrink:0;max-width:46%;text-align:right;line-height:1.35;font-variant-numeric:tabular-nums;}
-.td-when b{display:block;font-weight:800;}
-.td-when span{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft);}
+/* What and how long ago share a line; when and who have the next one to themselves, so a long name or large text has room. */
+.td-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:0 12px;}
+.td-row .td-ico{grid-row:1 / span 2;}
+.td-what{min-width:0;font-weight:700;line-height:1.35;overflow-wrap:break-word;}
+.td-when{display:contents;}
+.td-when b{font-weight:800;line-height:1.35;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.td-when span{grid-column:2 / -1;min-width:0;font-size:var(--fs-small);line-height:1.35;font-weight:600;color:var(--ink-soft);overflow-wrap:break-word;}
 .td-side,.td-why{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);}
 .td-side{border-top:1px solid var(--line);padding:10px 0;}
 .td-why{margin-top:8px;}
@@ -8061,7 +8064,7 @@ function savePastSleep(){
   // Both strips are one tap from any time now, so "woke up" landing before "fell asleep" is an
   // ordinary slip; rolling it forward regardless booked a silent 23 hour nap and said well done.
   if(e<=s){ const roll=e+86400000; if(roll-s<=12*3600000){ e=roll; } else { toast('Woke up is before fell asleep. Have another look at the times?'); return; } }
-  if(logTimes.over){ delete timersFor(logTimes.over).sleep; logTimes.over=''; }   // the nap she started by one tap was this one
+  if(logTimes.over){ endNapSaid(logTimes.over); logTimes.over=null; }   // the nap she started by one tap was this one (app/today.js)
   commitEvent({type:'sleep',time:s,end:e});
   closeSheet(); render(); toast('Nap logged · '+fmtDur(e-s));
 }

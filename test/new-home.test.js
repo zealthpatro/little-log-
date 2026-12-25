@@ -157,7 +157,10 @@ function runner(browser, broken) {
       await run(p, `timersFor('b1').sleep.start=now();render()`); ok('while it is new it offers the two answers the question used to ask for', (await text(p, '.td-nap')) === 'Fell asleep earlier Already finished', await text(p, '.td-nap'));
       await run(p, `napAlreadyOver('b1')`); await run(p, 'closeSheet()'); s = await st(p); ok('already finished, then closed: the nap still runs', !!s.run && s.naps === 2, s);
       await run(p, `napAlreadyOver('b1');savePastSleep()`); s = await st(p); ok('already finished, saved: one nap written, none running', !s.run && s.naps === 3, s);
-      await run(p, `timersFor('b1').sleep={start:now()-660000};render()`); ok('after ten minutes the two answers are gone', !(await text(p, '.td-nap'))); await sleep(1000); await run(p, `openPastSleep(true);savePastSleep()`); s = await st(p); ok('an ordinary finished nap leaves a running one alone', !!s.run && s.naps === 4, s); await p.done();
+      await sleep(1000); await run(p, `timersFor('b1').sleep={start:now()-120000};napAlreadyOver('b1');timersFor('b1').sleep={start:now()-5000};savePastSleep()`); s = await st(p); ok('somebody started the next nap while the sheet was open: that one runs on', !!s.run && s.naps === 4, s);
+      await run(p, `timersFor('b1').sleep={start:now()-660000};render()`); ok('after ten minutes the two answers are gone', !(await text(p, '.td-nap'))); await sleep(1000); await run(p, `openPastSleep(true);savePastSleep()`); s = await st(p); ok('an ordinary finished nap leaves a running one alone', !!s.run && s.naps === 5, s); await p.done();
+      const f = await open({ state: family({ events: [] }) }); await f.evaluate(() => { window.__after = 0; window.obAfterFirstLog = () => { window.__after++; }; (0, eval)('obAwaitFirstLog=true'); }); await sleep(800); const before = await f.evaluate(() => window.__after); await tile(f); await sleep(900);
+      const ob = await f.evaluate(() => ({ after: window.__after, waits: (0, eval)('obAwaitFirstLog') })); ok('a first log by one tap: the first-run steps carry on, once', before === 0 && ob.after === 1 && !ob.waits, { before, ob }); await f.done();
       const l = await open({}); await run(l, 'openSleep()'); s = await st(l); ok('from a link or a guide the sheet still asks', !s.run && /^Sleep/.test(s.sheet), s); await l.done();
       const t = await open({ state: family({ babies: [family().babies[0], ada] }) }); await tile(t); s = await st(t); ok('twins: it asks, because she has to say who', !s.run && /^Sleep/.test(s.sheet), s); await t.done();
       const o = await open({ rollout: Object.assign({ oneTapNap: 'off' }, ON) }); await tile(o); s = await st(o); ok('the nap can be switched off alone', !s.run && /^Sleep/.test(s.sheet) && (await o.evaluate(() => logRemembersOn())), s); await o.done();
@@ -171,6 +174,8 @@ function runner(browser, broken) {
         const cut = await p.evaluate(() => { const bad = []; document.querySelectorAll('.home-answer .action .label').forEach((l) => { const t = l.firstChild; if (!t || t.nodeType !== 3) return; for (const w of t.data.matchAll(/\S+/g)) { const r = document.createRange(); r.setStart(t, w.index); r.setEnd(t, w.index + w[0].length); if (new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size > 1) bad.push(w[0]); } });
           const e = document.querySelector('.home-answer .tb-tap'), c = e.querySelector('.tb-edit'); return { bad, labels: document.querySelectorAll('.home-answer .action .label').length, says: c.textContent, shown: c.getBoundingClientRect().height > 10, dot: getComputedStyle(e).fontSize !== '0px' }; });
         ok(`${k}: no quick log's word is broken in two`, cut.labels > 3 && !cut.bad.length, cut); ok(`${k}: "change" is there, and no dot can start its line`, cut.says === 'change' && cut.shown && !cut.dot, cut);
+        const rowsAt = await p.evaluate(() => { LL.memberInfo.uidSam = { name: 'Sam Okafor', relationship: 'Papa Bear' }; render(); return [...document.querySelectorAll('.td-row .td-when span')].map((e) => ({ t: e.innerText, lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) })); });
+        ok(`${k}: "1:05 PM · Papa Bear" stands on one line`, rowsAt.some((r) => /Papa Bear/.test(r.t)) && rowsAt.every((r) => r.lines === 1), rowsAt);
         for (const [w, js] of [['Today', `go('home')`], ['the picture\'s door', 'openPictureDoor()'], ['All days', `closeSheet();openAllDays('log')`]]) {
           await run(p, js); await sleep(150); const r = await p.evaluate(() => { const W = innerWidth, sc = document.querySelector('#sheet.show') || document.getElementById('scroll'); const mine = [...document.querySelectorAll('.td-row,.td-other,.td-handoff,.td-doors button,.td-back,.td-nap button,.td-kid,.nav-btn')].filter((e) => e.offsetWidth);
             return { wide: sc.scrollWidth - sc.clientWidth, out: mine.filter((e) => { const b = e.getBoundingClientRect(); return b.left < -1 || b.right > W + 1 || e.scrollWidth > e.clientWidth + 1; }).map((e) => e.className + ' ' + e.innerText.slice(0, 20)), small: mine.filter((e) => e.offsetHeight < 44).map((e) => e.className), n: mine.length }; });
@@ -208,15 +213,18 @@ const COPIES = [
   ['her own pick is turned back', T, "if(d.sideFor===key) return d.sideWhy||'';", '', 'side'],
   ['Undo leaves the nap running', T, "  delete tt.sleep; persist(); render(); toast('Undone'", "  persist(); render(); toast('Undone'", 'nap'],
   ['Undo takes back a nap that was changed since', T, '!tt.sleep || tt.sleep.start!==at', '!tt.sleep', 'nap'],
-  ['closing "Already finished" loses the nap', T, 'openPastSleep(true); logTimes.over=bid;', 'delete timersFor(bid).sleep; openPastSleep(true); logTimes.over=bid;', 'nap'],
-  ['saving "Already finished" leaves it running', T, 'logTimes.over=bid;', '', 'nap'],
+  ['closing "Already finished" loses the nap', T, 'openPastSleep(true); logTimes.over=t?', 'delete timersFor(bid).sleep; openPastSleep(true); logTimes.over=t?', 'nap'],
+  ['saving "Already finished" leaves it running', T, 'logTimes.over=t?{baby:bid, start:t.start}:null;', '', 'nap'],
+  ['saving "Already finished" ends whatever nap runs by then', T, 'tt.sleep && tt.sleep.start===o.start', 'tt.sleep', 'nap'],
+  ['a one-tap nap swallows the first-run steps', T, 'timersFor(b.id).sleep={start:at};', 'obAwaitFirstLog=false; timersFor(b.id).sleep={start:at};', 'nap'],   // closeSheet() and render() each carry them on by themselves
   ['twins are not asked who sleeps', T, "state.babies.length!==1 || runningNap()", 'runningNap()', 'nap'],
   ['the nap cannot be switched off alone', T, "if(!rolloutOn('oneTapNap') || state.babies.length!==1 || runningNap())", 'if(state.babies.length!==1 || runningNap())', 'nap'],
+  ['when and who are squeezed beside the rest again', I, '.td-when span{grid-column:2 / -1;', '.td-when span{', 'fit'],
   ['a quick log\'s word breaks in two', I, '.home-answer .action{flex:1 1 calc(50% - 5px);min-width:min-content;grid-template-columns:36px minmax(min-content,1fr);}', '.home-answer .action{flex:1 1 calc(50% - 5px);min-width:0;}.home-answer .action .label{overflow-wrap:anywhere !important;font-size:var(--fs-input) !important;}', 'fit'],
   ['the dot starts a line of its own', I, '.home-answer .active-banner .tb-tap{font-size:0;}', '', 'fit'],
   ['the last sleep is not told', T, 'f.asleepSince?null:f.sleptRow', 'null', 'today'],
   ['the same for both is said twice', T, 'said.length>1 && said.every(s=>s===said[0])', 'false', 'who'],
-  ['a row runs off the side', I, '.td-what{flex:1;min-width:0;', '.td-what{flex:0 0 300px;', 'fit'],
+  ['a row runs off the side', I, '.td-what{min-width:0;', '.td-what{min-width:300px;', 'fit'],
 ];
 
 (async () => {

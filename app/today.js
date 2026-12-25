@@ -213,4 +213,6 @@ function napCorrections(bid, t){
   return `<div class="td-nap"><button type="button" onclick="openTimerControl('sleep','${hArg(bid)}')">Fell asleep earlier</button><button type="button" onclick="napAlreadyOver('${hArg(bid)}')">Already finished</button></div>`;
 }
 // The running nap goes only when the finished one is saved (savePastSleep reads logTimes.over), so closing the sheet loses nothing.
-function napAlreadyOver(bid){ openPastSleep(true); logTimes.over=bid; }
+// By baby AND start: while the sheet is open somebody else may have stopped that nap and started the next one.
+function napAlreadyOver(bid){ const t=timersFor(bid).sleep; openPastSleep(true); logTimes.over=t?{baby:bid, start:t.start}:null; }
+function endNapSaid(o){ const tt=timersFor(o.baby); if(tt.sleep && tt.sleep.start===o.start) delete tt.sleep; }
