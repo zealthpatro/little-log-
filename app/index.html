@@ -10180,6 +10180,9 @@ function medFireTimes(m,fromTs,toTs){
   }
   return out;
 }
+/* What a medicine reminder says on the lock screen: its name and dose, so she can act on it at once (founder,
+   7 Dec 2026). The first open's reminder primer (app/onboard-story.js) says the same, and its gate reads this. */
+function medReminderBody(m, when){ return 'Time for '+(m.name||'medicine')+(m.dose?(' '+m.dose+(m.unit||'')):'')+' at '+when; }
 async function syncReminderIndex(){
   try{
     if(!(window.LL&&LL.db&&myUid())) return;
@@ -10201,7 +10204,7 @@ async function syncReminderIndex(){
            notification must land in that twin's record, the same invariant commitDose keeps.
            The digest below deliberately gets none of this. It names several medicines and has no
            medId, so there is nothing to log and it must never carry a button. */
-        due.push({at:fireAt, due:at, cat:'critical', title:(m.name||'Medicine')+' soon', body:'Time for '+(m.name||'medicine')+(m.dose?(' '+m.dose+(m.unit||'')):'')+' at '+clock(at), tag:'med-'+m.id+'-'+at,
+        due.push({at:fireAt, due:at, cat:'critical', title:(m.name||'Medicine')+' soon', body:medReminderBody(m, clock(at)), tag:'med-'+m.id+'-'+at,
           medId:m.id, babyId:(m.babyId||state.activeBabyId), medName:(m.name||'Medicine'),
           dose:String(m.dose||''), unit:(m.unit||''), iv:medIntervalMs(m)});
       });

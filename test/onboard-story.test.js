@@ -56,7 +56,7 @@ const DASH = /[\u2013\u2014]/;
       try { if (cfg) localStorage.setItem('cubby-config-v1', JSON.stringify(cfg)); else localStorage.removeItem('cubby-config-v1'); } catch (e) {}
     }, CLOCK - Date.now(), opts.cfg || null);
     await p.setViewport({ width: opts.w || 390, height: opts.h || 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-    const media = [{ name: 'prefers-color-scheme', value: 'light' }];
+    const media = [{ name: 'prefers-color-scheme', value: opts.dark ? 'dark' : 'light' }];
     if (opts.reduce) media.push({ name: 'prefers-reduced-motion', value: 'reduce' });
     await p.emulateMediaFeatures(media);
     const url = BASE + '/app/?e2e=1' + (opts.cfg ? '&cfgcache=1' : '');
@@ -385,8 +385,10 @@ const DASH = /[\u2013\u2014]/;
     await sleep(600);
     const a = await at(p);
     allText.push(a.h1 + '\n' + a.text);
-    ok('I1 the primer opens, with a sample reminder', a.step === 'primer' && /A reminder for you/.test(a.text), a);
-    ok('I2 R1/C7: no medicine, no dose, nothing that is due', !/medicine is due|dose|\bmg\b|\bml\b|paracetamol|ibuprofen|calpol|tablet|syrup|antibiotic|vitamin d/i.test(a.text.replace(/never name a medicine or say what is due/i, '')), a.text);
+    ok('I1 the primer opens, with a sample reminder', a.step === 'primer' && /A reminder you chose/.test(a.text), a);
+    // the sample notification only: the words around it now say what a real medicine reminder shows (P1)
+    const sample = await p.evaluate(() => (document.querySelector('#obStory .obs-notif') || {}).innerText || '');
+    ok('I2 R1/C7: the sample names no medicine, no dose, nothing that is due', !!sample && !/medicine|due|dose|\bmg\b|\bml\b|paracetamol|ibuprofen|calpol|tablet|syrup|antibiotic|vitamin d/i.test(sample), sample);
     await tap(p, '[data-obs-act="sec:later"]');
     ok('I3 Not now asks the phone nothing and closes', await p.evaluate(() => window.__asked === 0 && !document.getElementById('obStory')));
     await p.evaluate(() => obStory.primer(() => { window.__asked++; })); await sleep(500);
@@ -481,6 +483,203 @@ const DASH = /[\u2013\u2014]/;
     ok('N3 and the title starts on screen', g.every((x) => x.h1), g.filter((x) => !x.h1).map((x) => x.step));
     const me = await records(p);
     ok('N4 "Something else" keeps the words they typed', me.me && me.me.relationship === 'Aunt', me.me);
+    await p.close();
+  }
+
+
+  /* ---------------- P. the review of 25 Dec 2026: each row seen red on d5de57c6 ---------------- */
+  // P1 the primer's words against the real reminder: what the lock screen shows for a medicine, and quiet hours
+  {
+    const p = await page({ seed: WITH_BO });
+    await p.evaluate(() => obStory.primer(() => {})); await sleep(600);
+    const a = await at(p);
+    const real = await p.evaluate(() => {
+      const body = (typeof medReminderBody === 'function') ? medReminderBody({ name: 'Calpol', dose: '5', unit: 'ml' }, '9:00am') : null;
+      const q = quietCfg(); return { body, critical: !!(q.allow && q.allow.critical) };
+    });
+    const showsName = !!real.body && /Calpol/.test(real.body) && /5ml/.test(real.body);
+    const saysShows = /medicine reminder shows its name and dose/i.test(a.text);
+    const saysNever = /never name a medicine|never.*dose/i.test(a.text);
+    ok('P1 the primer says what a medicine reminder really shows on the lock screen', showsName && saysShows && !saysNever, { real: real.body, text: a.text });
+    const notif = await p.evaluate(() => (document.querySelector('#obStory .obs-notif') || {}).innerText || '');
+    ok('P1 and its sample stays neutral: no medicine, no dose', !!notif && !/medicine|dose|\bmg\b|\bml\b|calpol/i.test(notif), notif);
+    const quiet = /Quiet hours[^.]*\./.exec(a.text);
+    ok('P1 quiet hours are described as they work: medicine still comes through when that is on', real.critical ? /[Mm]edicine reminders still come through/.test(a.text) : /every reminder/.test(a.text), { critical: real.critical, quiet: quiet && quiet[0] });
+    await p.close();
+  }
+  // P2 a skippable step, left out by config, loses nothing: each alone, then all five together
+  {
+    const run = async (skip, path) => {
+      const p = await page({ cfg: { layout: { v: 1, onboarding: { skip } } } });
+      const seen = [];
+      await tap(p, '[data-obs-act="stage:' + path + '"]');
+      if (path === 'baby') { await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]'); }
+      if (path === 'expecting') await setDate(p, 'pgDate', ymd(CLOCK + 130 * DAY));
+      if (path === 'planning') await setDate(p, 'plLmp', ymd(CLOCK - 12 * DAY));
+      for (let i = 0; i < 12; i++) {
+        const a = await at(p); if (!a) break; seen.push(a.step);
+        if (a.step === 'feeding') await tap(p, '[data-obs-pick="feed"][data-v="breast"]');
+        if (a.step === 'firstlog') { await tap(p, '[data-obs-act="log:diaper"]'); await tap(p, '[data-obs-pick="nappy"][data-v="wet"]'); await sleep(500); continue; }
+        if (a.step === 'you') { await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="Mum"]'); }
+        if (a.step === 'settingup') await sleep(2200);
+        if (a.step === 'invite' || a.step === 'install') { await tap(p, '[data-obs-act="sec:later"]'); await sleep(500); continue; }
+        await tap(p, '[data-obs-act="primary"]'); await sleep(path === 'baby' ? 300 : 900);
+      }
+      const r = await records(p); await p.close();
+      return { seen, r };
+    };
+    for (const id of ['feeding', 'settingup', 'install']) {
+      const { seen, r } = await run([id], 'baby');
+      ok('P2 skip ' + id + ' alone: the baby, the nappy and who you are are all saved', !seen.includes(id) && r.babies.length === 1 && r.babies[0].name === 'Bo' && r.ev.join() === 'diaper:wet' && r.me && r.me.name === 'Maya', { seen, babies: r.babies, ev: r.ev, me: r.me });
+    }
+    { const { seen, r } = await run(['plan'], 'expecting');
+      ok('P2 skip plan alone: the pregnancy is saved', !seen.includes('plan') && r.preg && r.preg.stage === 'expecting' && r.preg.due, { seen, preg: r.preg }); }
+    { const { seen, r } = await run(['private'], 'planning');
+      ok('P2 skip private alone: the trying record is saved', !seen.includes('private') && r.preg && r.preg.stage === 'planning' && r.preg.periods === 1, { seen, preg: r.preg }); }
+    const all = ['feeding', 'settingup', 'install', 'plan', 'private'];
+    const b = await run(all, 'baby'), x = await run(all, 'expecting'), t = await run(all, 'planning');
+    ok('P2 all five skipped: the baby path still saves the baby, the nappy and who you are', b.r.babies.length === 1 && b.r.ev.join() === 'diaper:wet' && b.r.me && b.r.me.name === 'Maya', { seen: b.seen, babies: b.r.babies });
+    ok('P2 all five skipped: expecting and trying still save their record', x.r.preg && x.r.preg.stage === 'expecting' && t.r.preg && t.r.preg.stage === 'planning', { x: x.seen, t: t.seen });
+  }
+  // P3 every line of soft text on the scene reads at 4.5:1, measured on the rendered pixels behind it, Night and light
+  {
+    const measure = async (p) => {
+      const n = await p.evaluate(() => {
+        const pn = document.querySelector('#obStory .obs-panel:not(.gone)'); if (!pn) return 0;
+        const card = '.obs-card,.obs-choice,.obs-row,.obs-tile,.obs-chip,.obs-in,.obs-pri,.obs-rep,.obs-notif,.obs-tri';
+        const els = [...pn.querySelectorAll('h1,.obs-sub,.obs-lbl,.obs-note,.obs-lock span,.obs-q,.obs-foot button,.obs-big')].filter((e) => !e.closest(card) && e.getClientRects().length && e.textContent.trim());
+        els.forEach((e, i) => { e.setAttribute('data-cx', i); const c = getComputedStyle(e).color; e.setAttribute('data-cx-color', c); });
+        const st = document.createElement('style'); st.id = 'cxHide'; st.textContent = '[data-cx],[data-cx] *{color:transparent!important;text-shadow:none!important;-webkit-text-fill-color:transparent!important}'; document.head.appendChild(st);
+        return els.length;
+      });
+      await sleep(80);
+      const shot = await p.screenshot({ encoding: 'base64' });
+      return p.evaluate(async (shot) => {
+        const img = new Image(); img.src = 'data:image/png;base64,' + shot; await img.decode();
+        const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height; const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+        const lum = (r, gg, b) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b); };
+        const out = [];
+        document.querySelectorAll('[data-cx]').forEach((e) => {
+          const m = /rgba?\(([\d.]+), ([\d.]+), ([\d.]+)/.exec(e.getAttribute('data-cx-color')); const lt = lum(+m[1], +m[2], +m[3]);
+          // only the part of the line that is on screen: the scroll area clips it, and its last 16px fade out (mask)
+          const r = e.getBoundingClientRect(), sc = e.closest('.obs-scroll'), v = sc ? sc.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+          const top = Math.max(r.top, v.top), bot = Math.min(r.bottom, v.bottom - (sc ? 16 : 0));
+          const x0 = Math.max(0, Math.floor(r.left)), y0 = Math.max(0, Math.floor(top)), w = Math.min(cv.width - x0, Math.ceil(r.width)), h = Math.min(cv.height - y0, Math.ceil(bot - top));
+          if (w < 1 || h < 1) return;
+          const d = g.getImageData(x0, y0, w, h).data, cs = [];
+          for (let i = 0; i < d.length; i += 4) { const lb = lum(d[i], d[i + 1], d[i + 2]); cs.push((Math.max(lt, lb) + 0.05) / (Math.min(lt, lb) + 0.05)); }
+          cs.sort((a, b) => a - b);
+          out.push({ t: e.textContent.trim().slice(0, 28), c: Math.round(cs[Math.floor(cs.length * 0.02)] * 100) / 100 });
+        });
+        document.getElementById('cxHide').remove(); document.querySelectorAll('[data-cx]').forEach((e) => e.removeAttribute('data-cx'));
+        return out;
+      }, shot);
+    };
+    for (const [dark, w, h] of [[true, 390, 844], [false, 390, 844], [true, 320, 640], [false, 320, 640]]) {
+      const p = await page({ dark, w, h });
+      const got = [];
+      let here = 'stage';
+      const look = async () => { await sleep(900); (await measure(p)).forEach((x) => got.push(Object.assign({ s: here }, x))); };
+      await look();
+      await tap(p, '[data-obs-act="stage:baby"]'); here = 'who'; await look();
+      await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]'); await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]');
+      await tap(p, '[data-obs-act="log:none"]'); here = 'you'; await look();
+      await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="Mum"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(2400);
+      await tap(p, '[data-obs-act="primary"]'); here = 'invite'; await look();
+      await p.close();
+      const q = await page({ dark, w, h });
+      await tap(q, '[data-obs-act="stage:else"]'); await tap(q, '[data-obs-act="else:looking"]'); await sleep(900);
+      (await measure(q)).forEach((x) => got.push(Object.assign({ s: 'looking' }, x)));
+      await q.close();
+      const low = got.filter((x) => x.c < 4.5);
+      ok('P3 ' + (dark ? 'Night' : 'light') + ' at ' + w + ': every line of text on the scene is 4.5:1 or more on its own pixels (' + got.length + ' measured)', got.length >= 12 && !low.length, low.slice(0, 6));
+    }
+  }
+  // P4 the invite step has no button that does nothing
+  {
+    const q = await page();
+    await tap(q, '[data-obs-act="stage:baby"]'); await type(q, '#obsName0', 'Bo'); await tap(q, '[data-obs-pick="born"][data-v="0"]');
+    await tap(q, '[data-obs-act="primary"]'); await tap(q, '[data-obs-act="primary"]'); await tap(q, '[data-obs-act="log:none"]');
+    await type(q, '#obsMe', 'Maya'); await tap(q, '[data-obs-pick="rel"][data-v="Mum"]'); await tap(q, '[data-obs-act="primary"]'); await sleep(2400);
+    await tap(q, '[data-obs-act="primary"]');
+    const v = await q.evaluate(() => { const pn = document.querySelector('#obStory .obs-panel:not(.gone)'); const row = [...pn.querySelectorAll('*')].find((e) => /^Vaccine plan/.test(e.textContent.trim()) && e.children.length <= 3 && /obs-row/.test(e.className)); return { step: pn.getAttribute('data-step'), has: !!row, button: !!row && (row.tagName === 'BUTTON' || row.hasAttribute('data-obs-act')) }; });
+    ok('P4 the vaccine plan on the invite step is said, not a button that does nothing', v.step === 'invite' && v.has && !v.button, v);
+    await q.close();
+  }
+  // P5 the privacy line keeps every field: due date and care country, cycle date, names, born date
+  {
+    const p = await page();
+    await tap(p, '[data-obs-act="stage:expecting"]');
+    await setDate(p, 'pgDate', '2027-05-04');
+    await p.evaluate(() => { const h = document.getElementById('pgCountry'); if (h) h.value = 'uk'; });
+    await tap(p, '[data-obs-act="privacy"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(500);
+    const due = await p.evaluate(() => ({ step: document.querySelector('#obStory .obs-panel:not(.gone)').getAttribute('data-step'), date: (document.getElementById('pgDate') || {}).value, cc: (document.getElementById('pgCountry') || {}).value }));
+    ok('P5 due: after the privacy line, the date and the care country are still there', due.step === 'due' && due.date === '2027-05-04' && due.cc === 'uk', due);
+    await p.close();
+    const q = await page();
+    await tap(q, '[data-obs-act="stage:planning"]'); await setDate(q, 'plLmp', ymd(CLOCK - 12 * DAY));
+    await tap(q, '[data-obs-act="privacy"]'); await tap(q, '[data-obs-act="primary"]'); await sleep(500);
+    const cy = await q.evaluate(() => (document.getElementById('plLmp') || {}).value);
+    ok('P5 cycle: the date is still there', cy === ymd(CLOCK - 12 * DAY), cy);
+    await q.close();
+    const r = await page();
+    await tap(r, '[data-obs-act="stage:baby"]'); await tap(r, '[data-obs-act="twins"]'); await type(r, '#obsName0', 'Bo'); await type(r, '#obsName1', 'Mo');
+    await tap(r, '[data-obs-pick="born"][data-v="x"]'); await setDate(r, 'obsBorn', ymd(CLOCK - 9 * DAY));
+    await tap(r, '[data-obs-act="privacy"]'); await tap(r, '[data-obs-act="primary"]'); await sleep(500);
+    const who = await r.evaluate(() => ({ a: (document.getElementById('obsName0') || {}).value, b: (document.getElementById('obsName1') || {}).value, born: (document.getElementById('obsBorn') || {}).value }));
+    ok('P5 who: both names and the born date are still there', who.a === 'Bo' && who.b === 'Mo' && who.born === ymd(CLOCK - 9 * DAY), who);
+    await r.close();
+  }
+  // P6 closing the privacy line repaints the step; it never runs the step's start again
+  {
+    const p = await page();
+    await tap(p, '[data-obs-act="stage:baby"]'); await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]');
+    await tap(p, '[data-obs-act="privacy"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(400);
+    const n = (await records(p)).steps.filter((x) => /^first_log_offered/.test(x)).length;
+    ok('P6 first_log_offered is counted once, not again on closing privacy', n === 1, (await records(p)).steps);
+    await tap(p, '[data-obs-act="log:none"]'); await type(p, '#obsMe', 'Maya'); await tap(p, '[data-obs-pick="rel"][data-v="Mum"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(2600);
+    const before = await p.evaluate(() => ({ run: obStory._ctx().run, done: Object.keys(obStory._ctx().done || {}).length }));
+    await tap(p, '[data-obs-act="privacy"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(300);
+    const after = await p.evaluate(() => ({ run: obStory._ctx().run, done: Object.keys(obStory._ctx().done || {}).length, ticks: document.querySelectorAll('#obStory .obs-panel:not(.gone) .obs-su.on').length }));
+    ok('P6 setting up does not start again: the same run, every tick still there', after.run === before.run && after.done === before.done && after.ticks === before.done, { before, after });
+    await p.close();
+  }
+  // P7 a country changed after going back, by real clicks in the picker, reaches the saved baby
+  {
+    const p = await page();
+    await tap(p, '[data-obs-act="stage:baby"]'); await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]');   // saved on leaving feeding
+    await tap(p, '[data-obs-act="back"]'); await tap(p, '[data-obs-act="back"]');
+    await tap(p, '[data-obs-act="country"]'); await sleep(300);
+    const picked = await p.evaluate(() => { const o = [...document.querySelectorAll('.picker-ov .country-opt')].find((e) => e.getAttribute('data-code') === 'de'); if (!o) return false; o.click(); return true; });
+    await sleep(300);
+    await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(300);
+    const cc = await p.evaluate(() => state.babies.map((b) => b.country));
+    ok('P7 Germany picked on the way back is the saved baby\'s country', picked && cc.length === 1 && cc[0] === 'de', { picked, cc });
+    await p.close();
+  }
+  // P8 at 320 by 640 the scene's faces sit below the progress strip
+  {
+    const p = await page({ w: 320, h: 640 });
+    const face = () => p.evaluate(() => {
+      const f = document.querySelector('#obStory .obs-frame'), bgs = f.querySelectorAll('.obs-bg'), bg = bgs[bgs.length - 1].getBoundingClientRect();
+      const bar = document.querySelector('#obStory .obs-panel:not(.gone) .obs-bar'); const b = bar ? bar.getBoundingClientRect().bottom : 0;
+      return { step: document.querySelector('#obStory .obs-panel:not(.gone)').getAttribute('data-step'), faceTop: Math.round(bg.top + 0.12 * bg.height), barBottom: Math.round(b) };
+    });
+    const g = [];
+    await tap(p, '[data-obs-act="stage:baby"]'); await sleep(500); g.push(await face());
+    await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]'); await tap(p, '[data-obs-act="primary"]'); await tap(p, '[data-obs-act="primary"]');
+    await tap(p, '[data-obs-act="log:none"]'); await sleep(500); g.push(await face());
+    ok('P8 at 320 the faces clear the progress strip (who, you)', g.every((x) => x.faceTop >= x.barBottom + 8), g);
+    await p.close();
+  }
+  // P9 trying: one true line about what a partner sees
+  {
+    const p = await page();
+    await tap(p, '[data-obs-act="stage:planning"]'); await setDate(p, 'plLmp', ymd(CLOCK - 12 * DAY)); await tap(p, '[data-obs-act="primary"]'); await sleep(900);
+    const a = await at(p);
+    ok('P9 trying: a partner does not see your dates, symptoms or tests unless you share them, said once and the same way', a.step === 'private' && !/never see|never your cycle/i.test(a.text) && /unless you share them/.test(a.text), a.text);
     await p.close();
   }
 

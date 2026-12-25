@@ -95,7 +95,7 @@ input role, and the quick-log sheet uses a 24px title with a 15px subtitle.
 ## 2. Token groups, and which are authoritative
 
 **98** custom properties are declared in `:root`. **54** of them are given a different value under
-`[data-theme="night"]`. **123** distinct properties are referenced with `var()` across the app.
+`[data-theme="night"]`. **124** distinct properties are referenced with `var()` across the app.
 
 ### Authoritative
 
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**674** distinct class names carry a rule across the twelve stylesheets, **397** of them in the main
+**676** distinct class names carry a rule across the twelve stylesheets, **397** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -612,3 +612,4 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-12-12 | The splash says who it is (claude/splash-tagline-progress): the name, the tagline and a three-step progress strip under the bear add `.sp-words`, `.sp-name`, `.sp-tag`, `.sp-prog` and its segment states, and the broken-boot fit adds `.sp-failed` and `.sp-tight`. Class names rose 611 to 619 (386 to 394 in the main sheet). Two new transitions, both on `--mo-*` tokens (56 to 58, tokenised 21 to 23, literals unchanged at 33). `--f`, the strip's part-fill, is declared on the segment and set at runtime, so `var()` properties rose 119 to 120. |
 | 2026-12-24 | Undo in a toast takes a real tap (fix/undo-tap, T124): `.toast.show .toast-act` and `.toast.show.tappable` replace `.toast.tappable`, and `.toast-act::after` is a 44 x 44 touch area. No new class, but `.tappable` is counted now (619 to 620, 394 to 395 in the main sheet): in `.toast.tappable{` the counter's match for `.toast.` used up the dot, which `.toast.show.tappable` leaves to it. |
 | 2026-12-24 | The first open, full screen (claude/onboarding-fullscreen-build): `app/onboard-story.js` injects the eighth runtime stylesheet, so stylesheets rose 11 to 12 and class names 622 to 674 (the main sheet unchanged at 397). Every `font-size` in it is a `--fs-*` token and every duration a `--mo-*` token: three new transitions, all tokenised (58 to 61, tokenised 23 to 26, literals unchanged at 33), and two `prefers-reduced-motion` blocks (15 to 17). Its reduced-motion fade is `--mo-tap`'s first use, so dead `:root` tokens fell 5 to 4, and `var()` properties rose 120 to 123. |
+| 2026-12-25 | The first open, after review (claude/onboarding-fullscreen-build): the invite step's vaccine plan is said, not a button (`.obs-info`), and Night fades the lower scene into `--bg` (`.obs-veil`), so class names rose 674 to 676; `--obs-up`, how far the scene rises on a short screen, takes `var()` properties 123 to 124. |

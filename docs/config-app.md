@@ -75,7 +75,7 @@ spaces at either end.
 | `.stages` | who sees it | optional, `["baby"]`, `["child"]` or both |
 | `.from`, `.until` | when | optional dates, `YYYY-MM-DD`, inclusive, on the phone's own calendar |
 | `layout.onboarding.steps.<id>` | the words of one step of the full-screen first open (`app/onboard-story.js`) | `title` up to 80, `sub` up to 240, `titleLmp` (the due step's last-period wording) up to 80; `{baby}` becomes the baby's name. Ids: stage, who, feeding, firstlog, you, settingup, invite, install, due, plan, cycle, private. A word over its cap is dropped and the shipped wording stays |
-| `layout.onboarding.skip` | steps to leave out | only feeding, settingup, install, plan and private, which save nothing of their own. A skip of any other step is dropped: who, the first log, you and invite are the five decisions |
+| `layout.onboarding.skip` | steps to leave out | only feeding, settingup, install, plan and private. Leaving any of them out loses nothing: without feeding, the babies are saved on leaving who. A skip of any other step is dropped: who, the first log, you and invite are the five decisions |
 
 The card never shows during loss holding or after a pregnancy loss, and nothing in this document can
 put anything above the three answers, the quick log or a due dose.

@@ -99,6 +99,9 @@
   function rowBtn(act, icon, tint, title, sub) {
     return '<button type="button" class="obs-row" data-obs-act="' + act + '"><span class="obs-ic" style="background:var(--' + tint + '-soft);color:var(--' + tint + ')">' + icon + '</span><span class="obs-rt"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></span></button>';
   }
+  function rowInfo(icon, tint, title, sub) {
+    return '<div class="obs-row obs-info"><span class="obs-ic" style="background:var(--' + tint + '-soft);color:var(--' + tint + ')">' + icon + '</span><span class="obs-rt"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></span></div>';
+  }
   function li(icon, tint, text) {
     return '<div class="obs-li"><span style="background:var(--' + tint + '-soft);color:var(--' + tint + ')">' + icon + '</span><span>' + esc(text) + '</span></div>';
   }
@@ -152,6 +155,8 @@
         readNames();
         if (!d.babies[0] || !d.babies[0].trim()) return say('Give them a name first');
         if (!bornValue()) return say('When were they born?');
+        // feeding left out by config/app: who is the last of the two, so the babies are saved here
+        if (steps().indexOf('feeding') < 0) return commitBabies();
         return true;
       }
     },
@@ -219,7 +224,7 @@
       },
       sub: function () {
         if (ctx.path === 'expecting') return words('invite', 'sub', "Want your partner along for the weeks and the appointments? Invite them when you're ready.");
-        if (ctx.path === 'trying') return words('invite', 'sub', 'Invite your partner and Cubby gives them small ways to help. Your cycle details stay with you.');
+        if (ctx.path === 'trying') return words('invite', 'sub', "Invite your partner and Cubby gives them small ways to help. They don't see your cycle details unless you share them.");
         var many = (state.babies || []).length > 1;
         return words('invite', 'sub', 'Invite whoever else has ' + (many ? 'them' : babyName()) + ', and what they log shows up here with their name on it.');
       },
@@ -230,7 +235,7 @@
         var poster = (ctx.mode === 'live' && typeof posterOfferRow === 'function') ? posterOfferRow() : '';
         if (poster || ctx.mode === 'replay') h += rowBtn('poster', IC.heart, 'star', BabyName() + "'s birth poster", 'Made from ' + babyName() + "'s name and birthday");
         var vs = (typeof vaxPlanSub === 'function' && activeOrFirst()) ? vaxPlanSub(activeOrFirst()) : '';
-        if (vs) h += rowBtn('vaccines', IC.shield, 'sleep', 'Vaccine plan', vs);
+        if (vs) h += rowInfo(IC.shield, 'sleep', 'Vaccine plan', vs + '. It waits for you in Health.');
         return h ? '<div class="obs-stack obs-rows">' + h + '</div>' : '';
       },
       privacy: function () { return ctx.path === 'trying' ? 'Private to you. No ads, and we never sell your data.' : PRIV_SHORT; },
@@ -332,8 +337,8 @@
     private: {
       art: 'trying', seg: true, optional: true,
       title: function () { return words('private', 'title', 'Your cycle stays yours'); },
-      sub: function () { return words('private', 'sub', 'If you invite a partner, they get ways to help, never your cycle details.'); },
-      body: function () { return '<div class="obs-card obs-li-wrap">' + li(IC.heart, 'preg', 'Your partner gets small, kind ways to help.') + li(IC.eye, 'sleep', 'They never see your dates, symptoms or tests.') + li(IC.shield, 'diaper', "You choose what's shared, and can change it any time.") + '</div>'; },
+      sub: function () { return words('private', 'sub', "If you invite a partner, they get ways to help. They don't see your cycle details unless you share them."); },
+      body: function () { return '<div class="obs-card obs-li-wrap">' + li(IC.heart, 'preg', 'Your partner gets small, kind ways to help.') + li(IC.eye, 'sleep', "They don't see your dates, symptoms or tests unless you share them.") + li(IC.shield, 'diaper', 'You choose what to share, and can change it any time.') + '</div>'; },
       privacy: function () { return PRIV_YOU; },
       primary: function () { return 'Continue'; },
       go: function () { return true; }
@@ -435,13 +440,16 @@
       art: 'night', seg: false, back: false, close: true,
       title: function () { return 'Want a gentle reminder?'; },
       lead: function () {
-        return '<div class="obs-notif" aria-label="A sample reminder"><span class="obs-nic">' + IC.bell + '</span><span class="obs-nt"><b>Cubby</b><span>A reminder for you. Open Cubby to see it.</span></span><span class="obs-nnow">now</span></div>';
+        return '<div class="obs-notif" aria-label="A sample reminder"><span class="obs-nic">' + IC.bell + '</span><span class="obs-nt"><b>Cubby</b><span>A reminder you chose, at the time you chose.</span></span><span class="obs-nnow">now</span></div>';
       },
-      sub: function () { return 'Reminders never name a medicine or say what is due on your lock screen. You see the details when you open Cubby.'; },
+      sub: function () { return 'A medicine reminder shows its name and dose on your lock screen, so you can act on it quickly.'; },
       body: function () {
-        var q = (typeof quietCfg === 'function') ? quietCfg() : { qs: 21, qe: 7 };
+        var q = (typeof quietCfg === 'function') ? quietCfg() : { qs: 21, qe: 7, allow: { critical: true } };
         var hh = function (h) { return String(h).padStart(2, '0') + ':00'; };
-        return '<div class="obs-card obs-li-wrap">' + li(IC.moon, 'sleep', 'Quiet hours, ' + hh(q.qs) + ' to ' + hh(q.qe) + '. Change any time.') + li(IC.bell, 'star', 'Only the ones you turn on. Nothing else unless you ask.') + '</div>';
+        // Medicine comes through quiet hours unless she turns that off (quietAllow.critical): said as it works.
+        var crit = !q.allow || q.allow.critical !== false;
+        var quiet = 'Quiet hours, ' + hh(q.qs) + ' to ' + hh(q.qe) + (crit ? '. Medicine reminders still come through. Change it any time.' : ', for every reminder. Change it any time.');
+        return '<div class="obs-card obs-li-wrap">' + li(IC.moon, 'sleep', quiet) + li(IC.bell, 'star', 'Only the ones you turn on. Nothing else unless you ask.') + '</div>';
       },
       privacy: function () { return null; },
       primary: function () { return 'Turn on reminders'; },
@@ -496,6 +504,7 @@
         var b = (state.babies || []).find(function (x) { return x.id === id; }); if (!b) return;
         if (names[i]) b.name = names[i];
         b.birth = new Date(bd + 'T08:00').getTime();
+        if (d.country) b.country = d.country;
         if (d.feed) b.feedType = d.feed; else delete b.feedType;
       });
       // a twin added on the way back is a new record; a name taken away keeps its record (nothing is deleted here)
@@ -633,8 +642,14 @@
     + '#obStory{position:fixed;inset:0;z-index:45;background:var(--bg);color:var(--ink);font-family:var(--font-body);display:flex;justify-content:center;overflow:hidden;--obs-w:min(100vw,480px);--obs-sp:clamp(64px,calc(65.7vh - 270px),304px);}'
     + '@supports (height:100dvh){#obStory{--obs-sp:clamp(64px,calc(65.7dvh - 270px),304px);}}'
     + '#obStory .obs-frame{position:relative;width:var(--obs-w);height:100%;overflow:hidden;isolation:isolate;}'
-    + '#obStory .obs-bg{position:absolute;left:0;width:100%;top:min(0px,calc(var(--obs-sp) - var(--obs-w)*0.728));height:auto;aspect-ratio:780/1688;min-height:calc(100% - min(0px,calc(var(--obs-sp) - var(--obs-w)*0.728)));object-fit:cover;object-position:top center;z-index:-1;transition:opacity var(--mo-settle) var(--ease-out);pointer-events:none;}'
-    + '[data-theme="night"] #obStory .obs-bg{filter:brightness(.42) saturate(.85);}'
+    + '#obStory .obs-frame{--obs-up:max(calc(var(--obs-w)*-0.07),min(0px,calc(var(--obs-sp) - var(--obs-w)*0.728)));}'
+    /* --obs-up: how far the scene rises on a short screen. Never more than 7% of its width, so the faces (from 12% of
+       its height down) stay below the progress strip at 320 by 640. */
+    + '#obStory .obs-bg{position:absolute;left:0;width:100%;top:var(--obs-up);height:auto;aspect-ratio:780/1688;min-height:calc(100% - var(--obs-up));object-fit:cover;object-position:top center;z-index:-1;transition:opacity var(--mo-settle) var(--ease-out);pointer-events:none;}'
+    + '[data-theme="night"] #obStory .obs-bg{filter:brightness(.62) saturate(.9);}'
+    /* The scene stays to look at, and below it the page is the app's own paper (light) or Night, so the words read at
+       4.5:1 or more on every screen size: at 320 by 640 the scene runs on behind the words without it. */
+    + '#obStory .obs-veil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,transparent 0,transparent calc(var(--obs-sp) - 30px),var(--bg) calc(var(--obs-sp) + 50px),var(--bg) 100%);}'
     + '#obStory .obs-bg.out{opacity:0;}'
     + '#obStory .obs-panel{position:absolute;inset:0;display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top)) 22px calc(18px + env(safe-area-inset-bottom));box-sizing:border-box;}'
     + '#obStory .obs-panel.in-r{animation:obsInR var(--mo-settle) var(--ease-out) both;}#obStory .obs-panel.in-l{animation:obsInL var(--mo-settle) var(--ease-out) both;}'
@@ -657,7 +672,7 @@
     + '#obStory .obs-in:focus{outline:2px solid var(--ink);outline-offset:1px;}'
     + '#obStory .obs-stack{display:flex;flex-direction:column;gap:10px;}'
     + '#obStory .obs-choice,#obStory .obs-row{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:14px;background:var(--surface);border-radius:20px;padding:16px 18px;cursor:pointer;box-shadow:0 1px 8px rgba(60,40,20,.06);min-height:44px;color:var(--ink);}'
-    + '#obStory .obs-row{border-radius:18px;padding:12px 14px;}'
+    + '#obStory .obs-row{border-radius:18px;padding:12px 14px;}#obStory .obs-info{cursor:default;box-shadow:none;}'
     + '#obStory .obs-dot{width:14px;height:14px;border-radius:50%;flex:none;}'
     + '#obStory .obs-rt{display:flex;flex-direction:column;gap:2px;min-width:0;}#obStory .obs-rt b{font-size:var(--fs-input);}#obStory .obs-rt span{font-size:var(--fs-base);line-height:1.4;color:var(--ink-soft);}'
     + '#obStory .obs-ic{width:42px;height:42px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;}'
@@ -702,7 +717,7 @@
     if (!root) {
       root = document.createElement('div'); root.id = 'obStory';
       root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Welcome to Cubby');
-      root.innerHTML = '<div class="obs-frame"></div>';
+      root.innerHTML = '<div class="obs-frame"><div class="obs-veil" aria-hidden="true"></div></div>';
       document.body.appendChild(root);
       root.addEventListener('click', onClick);
       root.addEventListener('input', function (e) { if (e.target && e.target.hasAttribute('data-obs-name')) ctx.d.babies[+e.target.getAttribute('data-obs-name')] = e.target.value; if (e.target && e.target.id === 'obsMe') ctx.d.me = e.target.value; if (e.target && e.target.id === 'obsRelOther') ctx.d.relText = e.target.value; });
@@ -815,7 +830,6 @@
     if (a === 'addbaby') { readNames(); if (ctx.d.babies.length < 4) ctx.d.babies.push(''); paint(0); return; }
     if (a === 'country') { var cc = root.querySelector('.obs-cc'), pk = root.querySelector('.obs-cc-pick'); if (cc) cc.hidden = true; if (pk) { pk.hidden = false; try { openPickerOverlay('obsCountry'); } catch (er) {} } return; }
     if (a === 'poster') { try { openBirthPoster(); } catch (er) {} return; }
-    if (a === 'vaccines') { return; }
     if (a.indexOf('sec:') === 0) {
       var k = a.slice(4);
       if (k === 'later') { if (ctx.moment) { closeMoment(); return; } next(); return; }
@@ -865,8 +879,20 @@
   }
 
   /* ---------- moments: privacy and the reminder primer open over whatever is there ---------- */
+  /* What is typed or picked on the step, into ctx.d, so a repaint (a moment over it, then back) shows it again. */
+  function capture() {
+    if (!ctx || !root || ctx.mode !== 'live') return;
+    readNames();
+    var v = function (id) { var e = document.getElementById(id); return e ? e.value : null; };
+    var dv = v('pgDate'); if (dv !== null) ctx.d.dueDate = dv;
+    var pc = v('pgCountry'); if (pc) ctx.d.pcountry = pc;
+    var lm = v('plLmp'); if (lm !== null && !ctx.d.lmpUnsure) ctx.d.lmp = lm;
+    var me = v('obsMe'); if (me !== null) ctx.d.me = me;
+    var ro = v('obsRelOther'); if (ro !== null) ctx.d.relText = ro;
+  }
   function moment(id, onYes) {
     var startMoment = !ctx;
+    capture();
     if (startMoment) { ctx = fresh('live', 'start'); ctx.solo = true; mount(); root.style.zIndex = '1100'; }   // over any sheet it was opened from
     ctx.saved = { path: ctx.path, extra: ctx.extra, i: ctx.i };
     ctx.moment = id; ctx.onYes = onYes || null;
@@ -878,7 +904,8 @@
   function closeMoment() {
     if (!ctx) return;
     if (ctx.solo) { finish(); return; }
-    var sv = ctx.saved || {}; ctx.moment = null; ctx.onYes = null; ctx.path = sv.path; ctx.extra = sv.extra; ctx.i = sv.i; enter(-1);
+    var sv = ctx.saved || {}; ctx.moment = null; ctx.onYes = null; ctx.path = sv.path; ctx.extra = sv.extra; ctx.i = sv.i;
+    paint(-1);   // a repaint only: the step's start (a count, setting up) has already run once
   }
 
   /* ---------- a run ---------- */
