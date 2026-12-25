@@ -593,6 +593,7 @@ TREE.push(
   { name: 'family-portrait', cmd: ['node', 'tools/family_portrait_check.js', 'url'] },
   { name: 'household-name', cmd: ['node', 'tools/household_name_check.js', 'url'] },
   { name: 'invite-arrival', cmd: ['node', 'tools/invite_arrival_check.js', 'url'] },
+  { name: 'invite-while-open', cmd: ['node', 'test/invite-while-open.test.js', 'url', '--self-test'] },   // T139: an invite link into the open, signed-out app
   { name: 'mkt-type',       cmd: ['node', 'tools/marketing_type_check.js', 'url'] },
   { name: 'rerender',       cmd: ['node', 'tools/rerender_gate.js', 'url'] },
   { name: 'avatar',         cmd: ['node', 'tools/avatar_test.js', 'url'] },

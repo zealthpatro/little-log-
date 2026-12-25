@@ -30,6 +30,8 @@
            owner's link sat unclaimed. Token-shaped values only: this lands in a document path. */
         try { sessionStorage.setItem('cubby-join', obj.join); } catch (e) {}
       }
+      // The signed-out welcome may already be on the screen: let it say she is invited (T139).
+      if (obj.join && window.LL && typeof window.LL.inviteArrived === 'function') window.LL.inviteArrived();
       /* baby, from and m (home-screen widgets and long-press shortcuts) through index.html's own rules, dlBaby,
          dlFrom and dlM, so each rule has one copy (the inline script defines them before this deferred file runs).
          A page without them drops all three: the link still opens its screen, just for the active baby. */
