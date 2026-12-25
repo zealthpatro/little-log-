@@ -1146,6 +1146,20 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
    (web and Android, while Pro is a waitlist) one quiet line saying it will be part of Pro. */
 .rh-card{position:relative;background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-card);padding:18px 16px 16px;margin:0 0 16px;}
 .rh-head{display:flex;align-items:center;gap:14px;padding-right:28px;}
+.rh-ht{min-width:0;}
+
+/* How Bo has changed: naps a day as moons, month by month. */
+.ch-chart{display:flex;align-items:flex-end;justify-content:space-around;gap:4px;background:var(--sleep-soft);border-radius:var(--r-card);padding:24px 8px 14px;margin-top:16px;min-height:120px;}
+.ch-col{display:flex;flex-direction:column;align-items:center;gap:8px;flex:1 1 0;min-width:0;font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);}
+.ch-col.now{color:var(--ink);}
+.ch-col span{white-space:nowrap;text-align:center;line-height:1.2;}
+.ch-sub{display:block;font-size:var(--fs-small);font-weight:700;}
+.ch-col.cut{flex:0 0 auto;padding-right:8px;border-right:1.5px dashed var(--sleep);align-self:stretch;justify-content:flex-end;}
+.ch-chart.many{gap:2px;padding-left:4px;padding-right:4px;}
+@container (max-width:237px){ .ch-chart.many{gap:0;padding-left:2px;padding-right:2px;} .ch-chart.many .ch-col{font-size:var(--fs-small);letter-spacing:-.02em;} .ch-col.cut{padding-right:6px;} }
+.ch-moons{display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--sleep);}
+.ch-moons i{display:block;width:16px;height:16px;}
+.ch-moons svg{width:16px;height:16px;fill:currentColor;stroke:none;}
 .rh-art{position:relative;width:72px;height:72px;border-radius:50%;flex-shrink:0;overflow:hidden;background:var(--spot-paper);}
 /* The cub fills its circle: a crop of the same 512px painting, in CSS, so no second file. Each crop is the board's
    (Design Guy, 25 Dec), in the painting's own pixels: rituals 250px from 126,170; stats 260px from 130,150. Percent
@@ -1157,7 +1171,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
    circle takes the raised surface instead, a soft step on the card. */
 [data-theme="night"] .rh-art{background:var(--surface-4);}
 @media (max-width:359px){ .rh-art{width:56px;height:56px;} }
-.rh-k{font-size:var(--fs-small);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);}
+.rh-k{font-size:var(--fs-small);font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);}
 .rh-h{font-family:var(--font-display);font-size:var(--fs-head);font-weight:600;line-height:1.15;overflow-wrap:anywhere;color:var(--ink);margin-top:2px;}
 .rh-x{position:absolute;top:2px;right:2px;width:44px;height:44px;border:none;background:none;color:var(--ink-faint);font-size:var(--fs-lead);line-height:1;cursor:pointer;font-family:var(--font-body);border-radius:50%;}
 .rh-main{font-size:var(--fs-base);font-weight:700;line-height:1.45;color:var(--ink);margin-top:14px;}
@@ -1178,6 +1192,16 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .rh-card .btn-primary{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:10px;}
 .rh-card .btn-primary svg{width:18px;height:18px;}
 .rh-pro{display:block;width:100%;border:none;border-top:1.5px solid var(--line);background:none;padding:12px 0 0;min-height:44px;margin:16px 0 0;font-family:var(--font-body);font-size:var(--fs-small);font-weight:600;line-height:1.5;color:var(--ink-soft);text-align:left;cursor:pointer;}
+/* One head for both cards. When the text beside the cub would be under 140px (cub 56 + gap 14 + room for the × 28
+   + 140 = 238), the cub goes above the kicker and the title takes the whole width. Measured on the card, not the
+   screen, so large text on a wide phone stacks too. Approved board: Head-stacked-320-125. */
+.rh-card{container-type:inline-size;}
+@container (max-width:237px){
+  .rh-head{flex-direction:column;align-items:flex-start;gap:12px;padding-right:0;}
+  .rh-art{width:56px;height:56px;}
+  .rh-ht{width:100%;}
+  .rh-h{overflow-wrap:break-word;}
+}
 .rh-link{display:block;width:100%;border:none;background:none;padding:12px 0 0;font-family:var(--font-body);font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
 /* On the Log surface the same line sits under a button rather than under the three answers, so it
    keeps the block rhythm instead of the -4px tuck that pulls it up against the since-row. */
@@ -2498,6 +2522,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 <script src="since-rules.js"></script>
 <!-- Today's rhythm: pure maths and the hand-over note (logs in, words out). The first render reads it. -->
 <script src="rhythm.js"></script>
+<script src="changed.js"></script>
 <script defer src="journey-catalogue.js"></script>
 <script>
 /* ============================================================
@@ -5476,8 +5501,9 @@ function renderHome(){
   const firstLine = firstEntryLine();
   /* Today's rhythm takes the place of the wake-window line and the hand-over row when it is up: it says the same
      thing better and carries the button. Down (hidden, or nothing true to say), both come back as they were. */
-  const rhCard = rhythmCard();
-  const wwLine = rhCard ? '' : wakeWindowLine();
+  const chCard = changedCard();
+  const rhCard = chCard ? '' : rhythmCard();
+  const wwLine = rhCard ? '' : wakeWindowLine();   // a free line stays where it is on the days How Bo has changed is up
   const hoRow = rhCard ? '' : handoverRow();
   const w = {};
   w.coach = (gsCard || homeHidden('coach')) ? '' : coachMark('home','Last feed, last sleep, last nappy, right where you look first 👋','Log below, and the tabs hold your Log, Album and Health.');
@@ -5545,7 +5571,7 @@ function renderHome(){
     </div>
     ${firstLine}
     ${wwLine}
-    ${rhCard}
+    ${chCard}${rhCard}
     ${hoRow}
     ${surfaceUp ? surfaceCard : ''}
     ${slot('top')}
@@ -5765,6 +5791,83 @@ function handoverRow(){
   const who=bs.length>1?'the babies':escapeHtml(bs[0].name||'your baby');
   return `<button class="ho-row" type="button" onclick="openHandover()">${I.upload}<span><span class="ho-t">Hand over</span><span class="ho-s" style="display:block">A short note for whoever is with ${who}.</span></span></button>`;
 }
+/* One head for both cards (Today's rhythm and How Bo has changed): the kicker, the cub filling its circle, the
+   title. Where the column is too narrow for the title beside the cub (320px at large text), the cub goes above it. */
+function cardHead(kicker, art, h){
+  return `<div class="rh-head"><span class="rh-art"><img class="rh-cub rh-c-${art.split('_')[0]}" src="/app/spot-art/${art}.webp" alt="" width="72" height="72" loading="lazy"></span><div class="rh-ht"><div class="rh-k">${kicker}</div><div class="rh-h">${h}</div></div></div>`;
+}
+/* ---- How Bo has changed ----
+   Then and now, side by side, from her own logs (numbers from app/changed.js, built on the card's own ranges).
+   Never better or worse, no arrows, no advice. Today's rhythm is the daily card; this one takes its slot once a
+   week, on the weekday of her first log with Cubby (her own day, so no locale decides which day starts a week).
+   The month card comes first: if it is up that day, this one moves once, to the next day, then waits a week.
+   Its × puts it away until tomorrow. Silent after a loss, and silent while older entries are still loading:
+   half her history would make a six-month family read "nothing to compare yet". */
+/* The one Pro line both cards carry: never in the iPhone app (App Store 3.1.1), nor once she has joined the waitlist. */
+/* Two literal buttons, not one handler string with the function passed in: a handler built from a value is a
+   lever (tools/xss_leaf_static_check.js), and their number may only fall (tools/alert_pill_check.js). */
+function cardProLine(card){ if(proHidden() || proWaitlistJoined()) return '';
+  const words="This will be part of Cubby Pro. It's free until Pro opens.";
+  return card==='changed' ? `<button class="rh-pro" type="button" onclick="changedPro()">${words}</button>` : `<button class="rh-pro" type="button" onclick="rhythmPro()">${words}</button>`; }
+function changedKey(k){ return 'cubby-changed-'+k+'-'+quickUid(); }
+function changedDue(startTs){
+  const t=now(), d=new Date(t), today=dayKey(t);
+  try{ if(localStorage.getItem(changedKey('hidden'))===today) return false; }catch(e){}
+  let moved=null; try{ moved=localStorage.getItem(changedKey('moved')); }catch(e){}
+  const due=d.getDay()===new Date(startTs).getDay();
+  if(!due) return moved===today;
+  const mv=monthiversary(), clash=!!(mv && !homeHidden('month') && !hasSeen('tip_bday'+mv));
+  if(clash){ try{ const n=new Date(t); n.setDate(n.getDate()+1); localStorage.setItem(changedKey('moved'), dayKey(n.getTime())); }catch(e){} return false; }
+  return true;
+}
+function hideChanged(){ try{ localStorage.setItem(changedKey('hidden'), dayKey(now())); }catch(e){} render(); }
+// Only the people the viewer may see in the circle today; somebody who has left is not named.
+function changedNames(){ const info=(window.LL&&window.LL.memberInfo)||{}, out={};
+  Object.keys(info).forEach(u=>{ const m=info[u]||{}, n=m.relationship||((m.name||'').split(' ')[0]); if(n) out[u]=n; }); return out; }
+function changedCard(){
+  if(myLossHolding() || !window.CubbyChanged || !rhythmOpen() || historyPending()) return '';
+  const b=activeBaby(); if(!b || stageOf(b)!=='baby') return '';
+  const start=CubbyChanged.startOf(state.events, b.id, b.birth, now());
+  if(start==null || !changedDue(start)) return '';
+  const s=CubbyChanged.summary({ events: state.events, milestones: state.milestones, baby: b, now: now(), me: quickUid(), names: changedNames() });
+  if(!s) return '';
+  const nm=escapeHtml(b.name||'your baby'), R=CubbyRhythm;
+  const r5=ms=>R.dur(Math.round(ms/300000)*300000);   // a night to the nearest 5 minutes, as the board writes it
+  const x=`<button class="rh-x" type="button" onclick="hideChanged()" aria-label="Put How ${nm} has changed away for today">×</button>`;
+  const li=(c,t)=>`<div class="rh-li"><span class="rh-dot" style="background:var(--${c})"></span><span>${t}</span></div>`;
+  const proLine=cardProLine('changed');
+  const kicker=`How ${nm} has changed`;
+  const span=s.now==='week'?'this week':'this month', cap=s.now==='week'?'This week':'This month';
+  const main=s.wake?`<div class="rh-main">In ${s.thenLabel}, ${nm} was usually awake ${R.span(s.wake.then)} ${s.wake.then.kind==='first'?'before the first nap':'between naps'}. ${cap} it's been ${R.span(s.wake.now)}.</div>`:'';
+  const few=s.columns.length<=4, M3=m=>CubbyChanged.MONTHS[m].slice(0,3);
+  // Seven columns at most (app/changed.js keeps her first month, then the last six). Past a year the first says its year.
+  const shown=s.columns;
+  // Past a year (board Changed-12-months): the first column says its year, a dashed line marks the months left out,
+  // and the last says "now".
+  const cut=shown.length>1 && shown[1].k!==shown[0].k+1;
+  const W=s.kind==='weeks', D=c=>{ const d=new Date(c.from); return d.getDate()+' '+M3(d.getMonth()); };
+  const lab=(c,i)=>W ? (i===shown.length-1 ? 'This week' : D(c)) : c.first&&s.otherYear ? `${M3(c.month)}<small class="ch-sub">${c.year}</small>` : i===shown.length-1&&s.otherYear ? `${M3(c.month)}<small class="ch-sub">now</small>` : c.first&&few ? s.thenLabel.split(' ')[0].replace(/^./,ch=>ch.toUpperCase())+' '+M3(c.month) : M3(c.month);
+  const cols=shown.map((c,i)=>`<div class="ch-col${i===shown.length-1?' now':''}${i===0&&cut?' cut':''}">${c.naps?`<div class="ch-moons" aria-hidden="true">${Array.from({length:Math.min(c.naps,6)},()=>`<i>${I.moon}</i>`).join('')}</div>`:''}<span>${lab(c,i)}</span></div>`).join('');
+  const nl=CubbyChanged.napsLine(s.columns, (W||few||s.otherYear)?s.thenLabel:s.thenLabel.split(' ').slice(1).join(' '), W);
+  const L=[];
+  if(s.night) L.push(li('sleep',`Longest night stretch: about ${r5(s.night.then)} in ${s.thenLabel}, ${r5(s.night.now)} ${span}.`));
+  if(s.firsts.length) L.push(li('diaper',`Firsts in your logs: ${s.firsts.map(f=>f.what+' '+CubbyChanged.shortDate(f.at, s.otherYear && new Date(f.at).getFullYear()!==new Date(now()).getFullYear())).join(', ')}.`));
+  else if(s.feedsADay) L.push(li('feed',`Daytime feeds: usually ${s.feedsADay.then} a day in ${s.thenLabel}, ${s.feedsADay.now} a day ${span}.`));
+  const by=CubbyChanged.byLine(s.by);
+  changedSeen('compared');
+  return `<div class="rh-card">${x}${cardHead(kicker,'stats_cub',CubbyChanged.title(s,nm))}
+    ${main}
+    <div class="ch-chart${shown.length>6?' many':''}" role="img" aria-label="Naps a day, ${W?'week':'month'} by ${W?'week':'month'}">${cols}</div>
+    ${nl?`<div class="rh-main ch-naps">Naps a day: ${nl}.</div>`:''}
+    ${L.length?`<div class="rh-list">${L.join('')}</div>`:''}
+    <div class="rh-src">From ${s.logs.toLocaleString('en-GB')} logs since ${CubbyChanged.shortDate(s.start, s.otherYear)}${by?', by '+escapeHtml(by):''}. Just what happened.</div>${proLine}</div>`;
+}
+function changedPro(){ changedCount('pro_tapped'); openPro(null,false,'changed'); }
+function changedCount(outcome){ try{ if(window.cubbyTrack) window.cubbyTrack('changed.card',{outcome:outcome}); }catch(_ut){} }
+function changedSeen(outcome){
+  try{ const k=changedKey('seen-'+outcome), v=dayKey(now()); if(localStorage.getItem(k)===v) return; localStorage.setItem(k,v); }catch(e){ return; }
+  changedCount(outcome);
+}
 /* ---- Today's rhythm: the card (commit 2) ----
    THE ONE PLACE THAT DECIDES whether the ranges are shown. Today it says yes to everyone: Pro is a waitlist, and a
    clock that ends in nothing to buy only takes a feature away (founder, 24 Dec). A gate, when there is one, goes
@@ -5844,10 +5947,10 @@ function rhythmCard(){
   if(!evs.some(e=>bs.some(b=>b.id===e.babyId) && e.type==='sleep' && e.end && !e.deleted && e.time>=since)) return '';
   const twins=bs.length>1, many=bs.length>2;
   const rs=bs.map(b=>CubbyRhythm.rhythm(evs, b.id, now()));
-  const proLine=(!proHidden() && !proWaitlistJoined()) ? `<button class="rh-pro" type="button" onclick="rhythmPro()">This will be part of Cubby Pro. It's free until Pro opens.</button>` : '';
+  const proLine=cardProLine('rhythm');
   const btn=`<button class="btn-primary btn-calm" type="button" onclick="openHandover()">${I.upload}${many?'Hand over, the babies':twins?'Hand over, both babies':'Hand over'}</button>`;
   const x=`<button class="rh-x" type="button" onclick="hideRhythm()" aria-label="Hide Today's rhythm from home">×</button>`;
-  const head=(art,h)=>`<div class="rh-head"><span class="rh-art"><img class="rh-cub rh-c-${art.split('_')[0]}" src="/app/spot-art/${art}.webp" alt="" width="72" height="72" loading="lazy"></span><div style="min-width:0"><div class="rh-k">Today's rhythm</div><div class="rh-h">${h}</div></div></div>`;
+  const head=(art,h)=>cardHead("Today's rhythm",art,h);
   const li=(c,t)=>`<div class="rh-li"><span class="rh-dot" style="background:var(--${c})"></span><span>${t}</span></div>`;
   /* Not ready yet: one baby whose naps are still too few for either range, and no free line to say either. The bar
      counts the range that is furthest along, never the two added up: 4 and 4 is not "5 of 5" while the card
