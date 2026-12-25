@@ -335,7 +335,7 @@ function judge(text) {
   return CHECKS.map(([name, fn]) => {
     let r;
     try { r = fn(text); } catch (e) { r = { ok: false, detail: 'threw: ' + e.message }; }
-    return { id: name.match(/^\(\d+\)/)[0], name, ok: r.ok, detail: r.detail };
+    return { id: name.match(/^\([^)]+\)/)[0], name, ok: r.ok, detail: r.detail };
   });
 }
 
