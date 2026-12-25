@@ -46,6 +46,8 @@
     "carrier-view": 10.3,
     "change-test": 0.8,
     "chaos": 312.5,
+    "children-list-emu": 524.0,
+    "children-list-mut": 369.0,
     "chip": 1.0,
     "chip-taps": 10.0,
     "chrome-path": 0.1,

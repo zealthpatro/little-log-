@@ -8823,6 +8823,7 @@ function saveBaby(){
   const b={id:uid(),name,color:newBabyColor,birth:bd?new Date(bd+'T08:00').getTime():null,country:(cc||'who')};
   const sx=($('#bSex')&&$('#bSex').value)||''; if(sx) b.sex=sx;
   const bw=readBirthWeight('bWt','bWtU');
+  if(window.cubbyKeepBears) cubbyKeepBears(b);
   state.babies.push(b); state.activeBabyId=b.id; lastBabyBirth=bd;
   if(bw) setBirthWeight(b, bw);
   persist();
@@ -16514,6 +16515,7 @@ function welcomeBaby(){
      is wrong for the mother who welcomes her baby a fortnight late from the wrong date, so if she
      never touched either box we re-derive it here against the birth she actually picked. */
   const ga=gestUntouched('wbGw') ? gestFromDue(p.dueDate, birth) : readGestAge('wbGw','wbGd');
+  if(window.cubbyKeepBears) cubbyKeepBears(b);
   state.babies.push(b); state.activeBabyId=b.id;
   if(bw) setBirthWeight(b, bw);
   setGestAge(b, ga);
