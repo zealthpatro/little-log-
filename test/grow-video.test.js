@@ -2,7 +2,7 @@
  * photos into a short video: each photo in turn under a big age stamp, a gentle cross-fade, made on the
  * phone and never uploaded. This holds the parts a parent would feel if they broke.
  *
- *   A. the Memories card "Watch Bo grow" shows with 4 monthly photos; with 1 it offers no video (a calm
+ *   A. the Keepsakes card "Watch Bo grow" shows with 4 monthly photos; with 1 it offers no video (a calm
  *      line at most); under loss holding it is not there at all, and its action opens nothing
  *   B. the frame plan, through the pure growPlan(): slot order, age labels, the caption line
  *   C. recording gives a non-empty Blob of a video type, lasting about frames x the per-frame time
@@ -55,7 +55,7 @@ const STAGE = (slots, loss) => `(()=>{
     state.photos.push({id:'p_'+s,babyId:'b1',photoId:'gv_'+s,slot:s,caption:'',createdAt:Date.now()-(30-i)*86400000});
   });
   albumTab='memories'; go('album'); render();
-  return document.querySelectorAll('.month-slot.filled').length;
+  return document.querySelectorAll('.kp-m.filled').length;
 })()`;
 
 (async () => {
@@ -165,6 +165,8 @@ const STAGE = (slots, loss) => `(()=>{
 
   console.log('D. the sheet');
   await page.evaluate(STAGE([0, 1, 2, 6]));
+  // The card sits under the Make something list (board 4A): bring it clear of the tab bar first.
+  await page.evaluate(() => document.querySelector('[data-act="openGrowVideo"]').scrollIntoView({ block: 'center' }));
   await page.click('[data-act="openGrowVideo"]').catch((e) => errs.push('click: ' + e.message));
   await sleep(400);
   const sh = await page.evaluate(() => {
@@ -317,6 +319,7 @@ const STAGE = (slots, loss) => `(()=>{
   ok('companion: named, the video draws the name, so the matcher can see it', unnamed.namedVideo.includes('BO'), unnamed.namedVideo.slice(0, 12));
   await sleep(500);
   await page.evaluate(STAGE([0, 1, 2, 6]));
+  await page.evaluate(() => document.querySelector('[data-act="openGrowVideo"]').scrollIntoView({ block: 'center' }));
   await page.click('[data-act="openGrowVideo"]').catch((e) => errs.push('click: ' + e.message));
   await sleep(300);
 
