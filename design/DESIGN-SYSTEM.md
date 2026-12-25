@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **12** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 8 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **292** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **295** times and as a literal **0** times. Across the other
 eleven, **338** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**671** distinct class names carry a rule across the twelve stylesheets, **394** of them in the main
+**674** distinct class names carry a rule across the twelve stylesheets, **397** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -410,7 +410,7 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **174**, `.btn-primary` **150**,
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **175**, `.btn-primary` **151**,
 `.chip` **66**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
 2026; the component's own template is one of the 41; one primary is the ask card's button, which the server card
 and the install card share since 6 December 2026; `.chip` was 75 until the Health log sheets' rails moved onto
@@ -610,4 +610,5 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-11-29 | Week detail (sourced lines in the week sheets): `.pd-list` and `.pd-src`, 541 to 543 class names, 323 to 325 in the main sheet; `.pd-src` sets its size with the `--fs-small` token, 269 to 270 token uses. |
 | 2026-12-05 | Calm first run (claude/onboarding-calm): the last onboarding sheet's seven centred emoji ghost buttons became one primary, "Maybe later" and `setItem` rows, so `.btn-ghost` fell 190 to 172 and the ghost-to-primary ratio 1.28 to 1.15. `.ob-later`, `.ob-rows` and `.priv-note` (the lock line on the baby and feed sheets) add class names 582 to 586 (364 to 368 in the main sheet); the fold's chevron turns on a `--mo-quick` token, so transitions rose 51 to 52, all of it tokenised (17 to 18), literals unchanged at 33. `.set-item .chev` now shares the `.prof-card .chev` rule: setItem had always drawn the chevron span, but nothing sized its svg, so every `chev:true` row rendered it 0px wide. |
 | 2026-12-12 | The splash says who it is (claude/splash-tagline-progress): the name, the tagline and a three-step progress strip under the bear add `.sp-words`, `.sp-name`, `.sp-tag`, `.sp-prog` and its segment states, and the broken-boot fit adds `.sp-failed` and `.sp-tight`. Class names rose 611 to 619 (386 to 394 in the main sheet). Two new transitions, both on `--mo-*` tokens (56 to 58, tokenised 21 to 23, literals unchanged at 33). `--f`, the strip's part-fill, is declared on the segment and set at runtime, so `var()` properties rose 119 to 120. |
-| 2026-12-24 | The first open, full screen (claude/onboarding-fullscreen-build): `app/onboard-story.js` injects the eighth runtime stylesheet, so stylesheets rose 11 to 12 and class names 619 to 671 (the main sheet unchanged at 394). Every `font-size` in it is a `--fs-*` token and every duration a `--mo-*` token: three new transitions, all tokenised (58 to 61, tokenised 23 to 26, literals unchanged at 33), and two `prefers-reduced-motion` blocks (15 to 17). Its reduced-motion fade is `--mo-tap`'s first use, so dead `:root` tokens fell 5 to 4, and `var()` properties rose 120 to 123. |
+| 2026-12-24 | Undo in a toast takes a real tap (fix/undo-tap, T124): `.toast.show .toast-act` and `.toast.show.tappable` replace `.toast.tappable`, and `.toast-act::after` is a 44 x 44 touch area. No new class, but `.tappable` is counted now (619 to 620, 394 to 395 in the main sheet): in `.toast.tappable{` the counter's match for `.toast.` used up the dot, which `.toast.show.tappable` leaves to it. |
+| 2026-12-24 | The first open, full screen (claude/onboarding-fullscreen-build): `app/onboard-story.js` injects the eighth runtime stylesheet, so stylesheets rose 11 to 12 and class names 622 to 674 (the main sheet unchanged at 397). Every `font-size` in it is a `--fs-*` token and every duration a `--mo-*` token: three new transitions, all tokenised (58 to 61, tokenised 23 to 26, literals unchanged at 33), and two `prefers-reduced-motion` blocks (15 to 17). Its reduced-motion fade is `--mo-tap`'s first use, so dead `:root` tokens fell 5 to 4, and `var()` properties rose 120 to 123. |

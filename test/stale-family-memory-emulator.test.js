@@ -50,6 +50,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { reportCrash } = require('./helpers/crash-report.js');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
@@ -330,6 +331,7 @@ async function until(fn, ms) {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push(e.message));
+    await reportCrash(page, 'the phone');
     page.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(m.text().slice(0, 300)); });
     page.on('response', (rs) => { try { const h = new URL(rs.url()).hostname; if (h && h !== 'localhost' && h !== '127.0.0.1') offHostAnswered.push(h); } catch (e) {} });
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -416,6 +418,9 @@ async function until(fn, ms) {
   const beaLink = await P.evaluate(() => window.LL.createInviteLink({ relationship: 'Friend' }).then((r) => (r ? 'made' : null), (e) => 'threw: ' + e.message));
   await sleep(500);
   ok('G3 nothing on the page tried a write naming Ann\'s family since she left (feedback, the link Bea asked for)', (await writesNaming(P, hidA)).length === 0, { beaLink, writes: await writesNaming(P, hidA) });
+  // Before Bea's own first screen, whatever is drawn is swept (app/index.html cubbyEmptyPage). The sheet's words are what
+  // this row reads, so the page is hers a moment early.
+  await P.evaluate(() => window.cubbyPageOpen());
   const gapSheet = await familySheetText(P);
   ok('G4 the family sheet renders in the gap', gapSheet.includes('Family & sharing'), gapSheet.slice(0, 200));
   ok('G4 and shows none of Ann\'s roster, invites or links', namesIn(gapSheet, mk).length === 0, { names: namesIn(gapSheet, mk), text: gapSheet.slice(0, 300) });

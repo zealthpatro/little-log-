@@ -216,6 +216,76 @@ async function until(fn, ms) {
   ok('the story is gone and he sees Bo\'s day, the nappy in it', !!sh);
   await shot(S.page, 'emu-4-home');
 
+  /* ================================================================================================ */
+  /* T140 on the story's path: the story makes pregnancies too. Wren tries for a baby, shares it with Jo, and
+     stops tracking it on her tablet. Her phone, which never ran the close itself, is back on the story; the
+     pregnancy she starts there goes to the server shared with nobody, and Jo's phone never gets it. */
+  console.log('\nD. a new pregnancy from the story starts shared with nobody (T140)');
+  const finish = async (page) => {
+    for (let i = 0; i < 12; i++) {
+      const x = await step(page); if (!x) return true;
+      if (x.step === 'you' && await page.$('#obsMe')) { await type(page, '#obsMe', 'Wren'); await tap(page, '[data-obs-pick="rel"][data-v="Mum"]'); }
+      if (x.step === 'settingup') await until(async () => { const y = await step(page); return y && /Saved for your family\s*Done/.test(y.text) ? y : null; }, 20000);
+      if (x.step === 'invite' || x.step === 'install') await tap(page, '[data-obs-act="sec:later"]');
+      else await tap(page, '[data-obs-act="primary"]');
+      await sleep(500);
+    }
+    return !(await step(page));
+  };
+  const ymdIn = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+  const W = await person('wren@obstory.test');
+  s = await waitStep(W.page, 'stage', 40000);
+  const wUid = await uidOf(W.page), wHid = await W.page.evaluate(() => window.LL.householdId);
+  await tap(W.page, '[data-obs-act="stage:planning"]');
+  await W.page.evaluate((v) => { const e = document.getElementById('plLmp'); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, ymdIn(-12));
+  await tap(W.page, '[data-obs-act="primary"]'); await sleep(900);
+  ok('D wren: trying, from the story, to Home', await finish(W.page) && await W.page.evaluate(() => !!(state.pregnancy && state.pregnancy.stage === 'planning')));
+  const jinv = await W.page.evaluate((email) => {
+    const u = window.LL.auth.currentUser;
+    return Promise.all([
+      window.LL.db.collection('invites').doc(email).set({ householdId: window.LL.householdId, role: 'caregiver', relationship: 'Partner', name: '',
+        invitedBy: u.uid, status: 'pending', fromEmail: u.email.toLowerCase(), invitedByName: 'Wren' }),
+      window.LL.db.doc('households/' + window.LL.householdId).update(new firebase.firestore.FieldPath('pendingInvites', email), { name: '', relationship: 'Partner', role: 'caregiver', at: Date.now() }),
+    ]).then(() => 'ok', (e) => e && e.code);
+  }, 'jo@obstory.test');
+  const J = await person('jo@obstory.test');
+  await until(async () => J.page.evaluate(() => { const s = document.getElementById('sheet'); return !!(s && s.classList.contains('show') && /invited/i.test(s.innerText)); }) || null, 30000);
+  await J.page.evaluate(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent.trim() === 'Join the family'); if (b) b.click(); });
+  if ((await waitStep(J.page, 'join1', 40000) || {}).step === 'join1') {
+    await tap(J.page, '[data-obs-act="primary"]'); await waitStep(J.page, 'join2');
+    await type(J.page, '#obsMe', 'Jo'); await tap(J.page, '[data-obs-act="primary"]');
+  }
+  const jUid = await uidOf(J.page);
+  const inFam = await until(async () => { const h = await adminGet('households/' + wHid); return h && h.members && h.members[jUid] ? h : null; }, 15000);
+  ok('D jo joins Wren\'s family', jinv === 'ok' && !!inFam, { jinv, members: inFam && inFam.members });
+  await until(async () => W.page.evaluate((j) => !!(window.LL.members && window.LL.members[j]), jUid), 15000);
+  const set = await W.page.evaluate((j) => window.LL.pregSetShared([j]).then((r) => r, (e) => 'threw ' + (e && e.code)), jUid);
+  const shared1 = await until(async () => { const d = await adminGet('households/' + wHid + '/pregnancy/' + wUid); return d && (d.sharedWith || []).join() === jUid ? d : null; }, 15000);
+  ok('D she shares her trying with Jo: on the server', !!shared1, { set, doc: shared1 && shared1.sharedWith });
+  const jSees = await until(async () => J.page.evaluate(() => !!(state.pregnancy && state.pregnancy.stage === 'planning')) || null, 20000);
+  ok('D and Jo\'s phone has it', !!jSees);
+  // the tablet: she stops tracking there; her phone never runs the close itself
+  const T = await person('wren@obstory.test');
+  const tReady = await until(async () => T.page.evaluate(() => !!(state.pregnancy && state.pregnancy.stage === 'planning' && typeof pregSwapReady === 'function' && pregSwapReady())) || null, 40000);
+  if (tReady) await T.page.evaluate(() => endPregnancy(false));
+  const gone = await until(async () => (await adminGet('households/' + wHid + '/pregnancy/' + wUid)) ? null : true, 15000);
+  ok('D stopped on her tablet: the record is gone from the server', !!tReady && !!gone, { tReady, gone });
+  await T.ctx.close();
+  s = await waitStep(W.page, 'stage', 30000);
+  ok('D her phone is back on the story\'s first step', s && s.step === 'stage', s);
+  await tap(W.page, '[data-obs-act="stage:expecting"]');
+  await W.page.evaluate((v) => { const e = document.getElementById('pgDate'); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, ymdIn(130));
+  await tap(W.page, '[data-obs-act="primary"]'); await sleep(900);
+  const toHome = await finish(W.page);
+  const exp = await until(async () => { const d = await adminGet('households/' + wHid + '/pregnancy/' + wUid); return d && d.data && d.data.stage === 'expecting' ? d : null; }, 15000);
+  ok('D the new pregnancy, from the story, is on the server', toHome && !!exp, { toHome, exp: exp && exp.data && exp.data.stage });
+  ok('D shared with nobody', !!exp && (exp.sharedWith || []).length === 0, exp && exp.sharedWith);
+  ok('D her own phone says nobody too', (await W.page.evaluate(() => window.LL.pregJourneyShared())).length === 0);
+  await sleep(2500);
+  const jHas = await J.page.evaluate(() => state.pregnancy ? state.pregnancy.stage : null);
+  ok('D and Jo\'s phone does not have it', !jHas, jHas);
+  await W.ctx.close(); await J.ctx.close();
+
   ok('no page errors on any phone', errs.length === 0, errs.slice(0, 4));
   await browser.close();
   serveProc.kill();

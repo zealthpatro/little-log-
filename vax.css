@@ -99,3 +99,5 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
 .crumbs a:hover{color:var(--ink,#2C2521);text-decoration:underline}
 .crumbs .sep{color:var(--line,#E7DECF);font-weight:600}
 .crumbs .cur{color:var(--ink,#2C2521);font-weight:800}
+/* the trail is the first thing under the header, and .wrap has no top padding */
+main.wrap>.crumbs:first-child{margin-top:18px}

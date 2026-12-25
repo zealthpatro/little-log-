@@ -19,6 +19,9 @@
  *   D  nothing is left behind: once everything has landed, no outbox is stored on the phone
  *   E  the control: an entry with time for its push (a reload 900 ms later) reaches the server, so
  *      the lookups above can see an entry when it is there
+ *   F  T120: a feed the server has not answered yet, corrected, then a reload 40 ms later: the phone kept the first
+ *      save and not the correction, and the correction must still win, on her phone and on the server
+ *   G  its companion: the same stored outbox, but her partner's change has really arrived meanwhile. It stays
  *
  * Each timing case first asserts its own window: the page went away within 100 ms of her edit, inside
  * the 350 ms debounce, or the case proves nothing.
@@ -132,6 +135,14 @@ async function until(fn, ms) {
   /* Before any of the page's own scripts: when did this document start going away? */
   const PROBES = () => {
     addEventListener('pagehide', () => { try { sessionStorage.setItem('qc-hide', String(Date.now())); } catch (e) {} });
+    // What the page before this one left in the outbox, seen before the app reads it (F). G puts one back the same way:
+    // from the page itself it would not last, because leaving a page rewrites the outbox.
+    try {
+      const put = sessionStorage.getItem('qc-put');
+      if (put) { sessionStorage.removeItem('qc-put'); const [k, v] = JSON.parse(put); localStorage.setItem(k, v); }
+      const k = Object.keys(localStorage).find((x) => x.indexOf('cubby-outbox') === 0);
+      sessionStorage.setItem('qc-left', k ? JSON.stringify([k, localStorage.getItem(k)]) : '');
+    } catch (e) {}
   };
   const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
   const openPhone = async () => {
@@ -258,6 +269,40 @@ async function until(fn, ms) {
   ok('(the page went away ' + E.gone + ' ms after her edit, after the ' + DEBOUNCE + ' ms debounce)', E.gone > DEBOUNCE, E);
   ok('the entry reached the server', !!(await until(() => serverEvent(hid, E.out), 10000)), E.out);
   ok('and is on her phone', !!(await until(() => phoneEvent(O, E.out), 5000)));
+
+  /* ================================================================================================ */
+  console.log('\nF. she logs a feed the server has not answered, corrects it, and the app reloads 40 ms later (T120)');
+  await sleep(1500);
+  const fId = await O.evaluate(async () => {
+    await window.LL.db.disableNetwork();   // the server answers nothing from here; the reload starts with the network on
+    return addEvent({ type: 'feed', method: 'bottle', amount: 90, time: Date.now(), notes: 'quick close F' });
+  });
+  await sleep(1500);
+  const first = await O.evaluate((h, i) => window.LL.db.doc('households/' + h + '/events/' + i).get({ source: 'cache' })
+    .then((d) => ({ amount: d.exists ? d.data().amount : null, waiting: d.metadata.hasPendingWrites })), hid, fId);
+  ok('(her first save, 90, is on her phone and still waiting to be sent)', first.amount === 90 && first.waiting === true && !(await serverEvent(hid, fId)), first);
+  const F = await editThenReload(O, 40, new Function('return () => { const e = state.events.find((x) => x.id === ' + JSON.stringify(fId) + '); e.amount = 120; persist(); return e.id; }')());
+  ok('(the window was hit: the page went away ' + F.gone + ' ms after her correction, within ' + QUICK + ' ms)', F.gone >= 0 && F.gone < QUICK, F);
+  const left = await O.evaluate(() => sessionStorage.getItem('qc-left'));
+  const leftEv = left ? (JSON.parse(JSON.parse(left)[1]).events || {})[fId] : null;
+  ok('(and the outbox it left holds the correction, 120)', !!leftEv && !!leftEv.evData && leftEv.evData.amount === 120, left);
+  ok('her phone comes back after the reload', F.back);
+  await sleep(3000);   // both saves have had their time to go
+  ok('the correction is on her phone: 120, not 90', ((await phoneEvent(O, fId)) || {}).amount === 120, await phoneEvent(O, fId));
+  ok('and on the server', !!(await until(async () => ((await serverEvent(hid, fId)) || {}).amount === 120, 10000)), await serverEvent(hid, fId));
+  ok('and nothing is left owed', !!(await until(async () => (await outboxes(O)).length === 0, 8000)), await outboxes(O));
+
+  /* ================================================================================================ */
+  console.log('\nG. the same outbox, but her partner\'s change to that feed has really arrived: it stays');
+  const docUrl = FS_DOCS + 'households/' + hid + '/events/' + fId + '?updateMask.fieldPaths=amount&updateMask.fieldPaths=notes';
+  await fetch(docUrl, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: { amount: { integerValue: '150' }, notes: { stringValue: 'her partner' } } }) });
+  ok('(her partner\'s 150 reaches her phone)', !!(await until(async () => ((await phoneEvent(O, fId)) || {}).amount === 150, 10000)), await phoneEvent(O, fId));
+  await O.evaluate((v) => sessionStorage.setItem('qc-put', v), left || '["none","none"]');
+  await O.reload({ waitUntil: 'networkidle2', timeout: 45000 });
+  ok('her phone comes back, with the outbox from F stored again', await booted(O, 45000) && (await O.evaluate(() => sessionStorage.getItem('qc-left'))) === left);
+  await sleep(3000);
+  ok('her partner\'s change is still on her phone', ((await phoneEvent(O, fId)) || {}).amount === 150, await phoneEvent(O, fId));
+  ok('and on the server', ((await serverEvent(hid, fId)) || {}).amount === 150, await serverEvent(hid, fId));
 
   /* ================================================================================================ */
   ok('no page errors', errs.length === 0, errs.slice(0, 4));

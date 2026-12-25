@@ -104,7 +104,7 @@
       if (terms) {
         if (/Cubby Pro \(subscriptions/.test(v)) t.nodeValue = v.replace(/Cubby Pro \(subscriptions[^)]*\)/, 'Paid plans');
         else if (/Lemon Squeezy for payments,\s*/.test(v)) t.nodeValue = v.replace(/Lemon Squeezy for payments,\s*/, '');
-        if (PAID.test(v)) hide(p.closest('li,p') || p);
+        if (PAID.test(v) || /\bPro\b/.test(t.nodeValue)) hide(p.closest('li,p') || p);
         return;
       }
       if (!PRO.test(v)) return;
@@ -179,7 +179,7 @@
 {"@type":"SoftwareApplication","name":"Cubby","applicationCategory":"HealthApplication","operatingSystem":"Web, iOS, Android","description":"Baby tracker with vaccine schedules, multi-caregiver real-time sync, growth charts and keepsakes.","url":"https://little-cubby.com/","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Cubby","url":"https://little-cubby.com/"}},
 {"@type":"Organization","name":"Cubby","url":"https://little-cubby.com/","logo":"https://little-cubby.com/icons/logo-512.png?v=09cba32f"},
 {"@type":"FAQPage","mainEntity":[
-{"@type":"Question","name":"Is Cubby free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Logging feeds, sleep, nappies and pumping, plus sharing with caregivers, is free. Pro adds extras like insights and exports."}},
+{"@type":"Question","name":"Is Cubby free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Logging feeds, sleep, nappies and pumping, plus sharing with caregivers, is free. Pro adds extras like doctor PDF reports and keepsake tools."}},
 {"@type":"Question","name":"Can both parents and a nanny use the same baby?","acceptedAnswer":{"@type":"Answer","text":"Yes. Cubby syncs in real time across every caregiver, parents, grandparents, the nanny or daycare, with shared handoff notes."}},
 {"@type":"Question","name":"Does Cubby track vaccines?","acceptedAnswer":{"@type":"Answer","text":"Yes. Cubby includes an editable childhood vaccine schedule with due dates, which you can adapt to your country's schedule. It does not send vaccine reminders, but you can add upcoming visits to your phone's calendar."}},
 {"@type":"Question","name":"Is my baby's data private?","acceptedAnswer":{"@type":"Answer","text":"Yes. No ads, no third-party trackers, and we never sell your data. Cubby talks only to its own secure backend."}}
@@ -764,7 +764,10 @@ body{
 .since-card .v{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums;}
 .since-card .v.empty{color:var(--ink-faint);font-size:var(--fs-lead);}
 .since-card .w{font-size:var(--fs-small);color:var(--ink-faint);font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;}
-.toast-act{background:none;border:none;color:#F5C77E;font:inherit;font-weight:800;padding:0 2px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
+.toast-act{background:none;border:none;color:#F5C77E;font:inherit;font-weight:800;padding:0 2px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;position:relative;}
+/* A 44 x 44 touch area around Undo that adds nothing to the toast's height (T124). The area is part of
+   the button, so a touch on it is a touch on Undo. */
+.toast-act::after{content:'';position:absolute;left:50%;top:50%;width:max(calc(100% + 16px),44px);height:44px;transform:translate(-50%,-50%);}
 
 /* ============ SECTION TITLE ============ */
 .sec-title{
@@ -832,6 +835,8 @@ body{
 .home-today .since-row{gap:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:16px 0;box-shadow:none;}
 .home-today .since-card{min-width:0;background:none;border-radius:0;padding:0 12px;box-shadow:none;}
 .home-today .since-card + .since-card{border-left:1px solid var(--line);}
+/* Here the three cells are one card: Night's tile hairline (the outline rule near the top) drew a box inside it. */
+[data-theme="night"] .home-today .since-card{outline:none;}
 .home-today .since-card .k{font-size:var(--fs-small);text-transform:none;letter-spacing:0;color:var(--ink-soft);}
 .home-today .since-card .v{font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;line-height:1.4;margin-top:5px;}
 .home-today .since-card .w{font-size:var(--fs-small);color:var(--ink-soft);margin-top:4px;}
@@ -1128,6 +1133,15 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ww-line .ww-s{font-size:var(--fs-body);font-weight:600;line-height:1.45;color:var(--ink-soft);margin-top:4px;}
 .ww-line .ww-x{position:absolute;top:6px;right:6px;width:28px;height:28px;border:none;background:none;
   color:var(--ink-faint);font-size:var(--fs-lead);line-height:1;cursor:pointer;font-family:var(--font-body);border-radius:50%;}
+/* Hand over: one quiet row under the three answers, free for good. A row, not a card, so it never
+   competes with them; it opens the note sheet, which is where the words are. */
+.ho-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface);
+  border:1.5px solid var(--line);border-radius:var(--r-card);padding:12px 14px;margin:0 0 16px;cursor:pointer;
+  font-family:var(--font-body);color:var(--ink);}
+.ho-row svg{width:20px;height:20px;flex-shrink:0;color:var(--ink-soft);}
+.ho-row .ho-t{font-size:var(--fs-base);font-weight:800;line-height:1.3;}
+.ho-row .ho-s{font-size:var(--fs-body);font-weight:600;line-height:1.4;color:var(--ink-soft);margin-top:2px;}
+.ho-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);margin:-4px 0 14px;}
 /* On the Log surface the same line sits under a button rather than under the three answers, so it
    keeps the block rhythm instead of the -4px tuck that pulls it up against the since-row. */
 .ww-line.ww-log{margin-top:0;}
@@ -1289,11 +1303,22 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .stagger>*:nth-child(5){animation-delay:.18s;}
 .stagger>*:nth-child(6){animation-delay:.22s;}
 
-.toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
+/* width:max-content: a fixed pill at left:50% shrink-wraps to half the screen, so every Undo toast broke
+   onto two or three lines. It sizes to its words now and wraps only when they do not fit;
+   overflow-wrap:anywhere breaks one very long name rather than run it past the pill's edge (T126). */
+.toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;overflow-wrap:anywhere;transform:translateX(-50%) translateY(20px);background:var(--toast-bg);color:var(--toast-ink);padding:13px 22px;border-radius:var(--r-pill);font-weight:800;font-size:var(--fs-base);z-index:60;opacity:0;transition:all .3s;pointer-events:none;box-shadow:var(--elev-float);}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
-/* A toast is normally click-through so it can never swallow a tap. An alert the app raised on its
-   own is the exception: the parent must be able to end it with one tap, so that one becomes real. */
-.toast.tappable{pointer-events:auto;cursor:pointer;}
+/* Where the round + is on the page (.qadd: 56px tall, 86px up), a toast sits 8px above it, so neither the
+   pill nor Undo's touch area ever lies over it: a parent logging twice in a row would tap Undo (T126).
+   Pages without the + keep the toast low. */
+:root:has(.qadd) .toast{bottom:calc(150px + env(safe-area-inset-bottom));}
+/* A toast is normally click-through so it can never swallow a tap. Two things on it are real, and only
+   while it is showing: its one action (Undo), and an alert the app raised on its own, which the parent
+   must be able to end with one tap. pointer-events is inherited, so Undo inside a click-through toast
+   was itself click-through, and a finger landed on the page underneath (T124: the tests fired it with a
+   scripted click, which skips hit-testing). Gated on .show, so a faded toast catches nothing (it used to, for a tappable one). */
+.toast.show .toast-act{pointer-events:auto;}
+.toast.show.tappable{pointer-events:auto;cursor:pointer;}
 
 /* ---- extra accents ---- */
 :root{--med:#D2654E;--med-soft:#F7E0D9;--star:#D9A21B;--star-soft:#F6ECCB;
@@ -2042,7 +2067,9 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
   #app{height:calc(100dvh - 56px);border-radius:34px;border:1px solid var(--line);box-shadow:var(--elev-modal);overflow:hidden;}
   .sheet{bottom:28px;border-radius:var(--r-xl);transform:translate(-50%,calc(100% + 28px));}
   /* The toast is anchored to the window but the dock is lifted by the same 28px as the sheet above: 96 + 28. */
-  .toast{bottom:calc(124px + env(safe-area-inset-bottom));}
+  /* ...and no wider than the 480px app frame, less its 16px margins: a long toast ran past the frame (T126). */
+  .toast{bottom:calc(124px + env(safe-area-inset-bottom));max-width:448px;}
+  :root:has(.qadd) .toast{bottom:calc(178px + env(safe-area-inset-bottom));}
 }
 
 /* The doctor reports (#reportOv, built by openTtcDoctorReport and openPregDoctorReport) are
@@ -2432,6 +2459,8 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 <script src="milestone-data.js"></script>
 <!-- Ages and month days, shared with the widgets: the first render reads it. -->
 <script src="since-rules.js"></script>
+<!-- Today's rhythm: pure maths and the hand-over note (logs in, words out). The first render reads it. -->
+<script src="rhythm.js"></script>
 <script defer src="journey-catalogue.js"></script>
 <script>
 /* ============================================================
@@ -2665,6 +2694,8 @@ function cubbyApplyConfig(raw, fromCache){
 }
 window.cubbyApplyConfig = cubbyApplyConfig;
 function proLaunch(){ return ('launch' in CFG.pro) ? CFG.pro.launch : PRO_LAUNCH; }
+/* "planned for March 2027" when there is a date, "on the way" when there is none: never a sentence with a gap. */
+function proWhen(){ const w=proLaunch(); return w ? 'planned for '+w : 'on the way'; }
 function proCfg(k){
   if(!PRO_SELLING && (k==='checkoutUrl' || k==='portalUrl')) return '';   // selling is a code switch (see PRO_SELLING)
   return (k in CFG.pro) ? CFG.pro[k] : PRO_CFG[k];
@@ -2941,11 +2972,20 @@ function toast(msg,opts){
     a.onclick=function(ev){ ev.stopPropagation(); clearTimeout(t._tm); t.classList.remove('show');
       try{ opts.action.fn(); }catch(e){} };
     t.appendChild(a);
+    /* Its clock stops while a finger is on Undo, so a one-handed reach never races it (T126). Let go
+       without tapping and the rest of the time runs on. */
+    const hold=function(){ if(t._end){ t._left=Math.max(1500,t._end-Date.now()); clearTimeout(t._tm); t._end=0; } };
+    const lift=function(){ if(!t._end && t._left && t.classList.contains('show')){ const ms=t._left; t._left=0; t._end=Date.now()+ms; clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove('show'),ms); } };
+    a.addEventListener('pointerdown',hold); a.addEventListener('pointerup',lift); a.addEventListener('pointercancel',lift);
+    /* A mouse is not captured by the button: let go elsewhere and only pointerleave tells Undo (T126). */
+    a.addEventListener('pointerleave',lift);
   } else { t.textContent=msg; }
   t.classList.toggle('tappable',!!opts.tapToDismiss);
   t.onclick=opts.tapToDismiss?function(){ clearTimeout(t._tm); t.classList.remove('show'); }:null;
   t.classList.add('show');
-  clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove('show'),opts.ms||(opts.action?5000:1900));
+  /* An Undo toast stays 8 s, long enough to reach one-handed (T126); every other toast 1.9 s. */
+  const life=opts.ms||(opts.action?8000:1900);
+  clearTimeout(t._tm); t._left=0; t._end=opts.action?Date.now()+life:0; t._tm=setTimeout(()=>t.classList.remove('show'),life);
   // No-op on the web (see native-bridge.js). opts.haptic is the named exception documented above;
   // every other toast gets one light tap, and only when a hand caused it.
   try{
@@ -3295,6 +3335,42 @@ function paintShell(sig, html){
 /* Every other screen that paints over #app — onboarding, the loss holding screen, the pregnancy
    shells — has to say so, or the next shell paint would diff against markup that left the page. */
 function dropShellCache(){ _shellSig=null; _shellHtml=''; }
+/* She has left (signed out here or elsewhere, taken out of the family, account deleted), and the page does not
+   reload: whatever was drawn last would stay in the document, under the sign-in screen for a screen reader and in
+   front of the next person who signs in on this phone. So everything goes. This is a sweep, not a list: a layer
+   added tomorrow is covered without anyone thinking of it, and only the screens that speak to someone who has left
+   are named here. A frame with no words around it is the sign-in's own (Firebase puts one on the body).
+   Called from store-firebase.js: teardown, when someone had been signed in, and showAccessLost.
+   test/signout-page-emulator.test.js. */
+const LEFT_SCREENS=['llAuthOv','cubbySplash','ll-access-lost','ll-invite-mismatch','cb-del-goodbye'];
+function sweepPage(late){
+  [].slice.call(document.body.children).forEach(function(el){
+    if(/^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE|IFRAME)$/.test(el.tagName) || LEFT_SCREENS.indexOf(el.id)>=0) return;
+    if(el.id==='app' || el.id==='sheet' || el.id==='toast'){ if(el.firstChild) el.textContent=''; el.classList.remove('show'); if(el.id==='sheet') el.removeAttribute('style'); return; }
+    if(el.id==='scrim'){ el.classList.remove('show'); el.style.zIndex=''; return; }
+    var bare=!el.textContent.trim();
+    if(bare && (el.querySelector('iframe') || (late && !el.matches('img,canvas,video') && !el.querySelector('img,canvas,video')))) return;
+    el.remove();
+  });
+}
+/* Something of hers can still be on its way when she goes: a timer, a photo, a toast after a save. Until the next
+   person's own first screen (cubbyPageOpen, from store-firebase.js hideOverlay, which every one of those passes
+   through), whatever is drawn is swept again, before the browser paints it. */
+let leftWatch=null;
+window.cubbyEmptyPage=function(){
+  _sheetStack=[]; __confirmCb=null; __confirmNo=null; obStepOpen=false; obAwaitFirstLog=false; _undo=null;   // no question, step or undo of hers is left to answer
+  try{ hideToast(); }catch(e){}
+  try{ hideLoader(); }catch(e){}
+  sweepPage(false);
+  dropShellCache(); refreshTickTargets();
+  if(leftWatch) return;
+  leftWatch=new MutationObserver(function(){
+    var drawn=['app','sheet','toast'].some(function(id){ var el=document.getElementById(id); return !!(el&&el.firstChild); });
+    sweepPage(true); if(drawn) dropShellCache();
+  });
+  leftWatch.observe(document.body,{childList:true,subtree:true});
+};
+window.cubbyPageOpen=function(){ if(leftWatch){ leftWatch.disconnect(); leftWatch=null; } };
 
 /* ---- The timeline gets patched, not rebuilt ------------------------------------------------
    The Log timeline is the one list with no ceiling: scroll back far enough and it is every day
@@ -3372,6 +3448,7 @@ function refreshTickTargets(){
 }
 
 function render(){
+  if(document.getElementById('ll-access-lost')) return;   // this family is no longer hers to see: nothing of it is drawn behind the note
   try{ if(obAwaitFirstLog) obFirstLogDone(); }catch(e){}   // the first-run log step carries on after any save (board 5A)
   // Scroll position: paintShell keeps the #scroll node alive, so the browser holds the offset for
   // us. Only a real rebuild (a different shell shape, or another screen having painted over #app)
@@ -3791,6 +3868,8 @@ function _renderView(){
      which meant a surviving twin silently ended the quiet state on the very next paint and dropped a
      bereaved mother onto "A fresh day with Aria 🌿". Quiet ends when she says so, never because the
      app noticed a baby. The takeover below is still gated on having none. */
+  // Nobody knows yet whether somebody here shares a pregnancy: say so, instead of a screen that reads as if there were none.
+  if(state.babies.length===0){ const w=window.LL&&window.LL.familyWait&&window.LL.familyWait(); if(w){ renderFamilyWait(w); return; } }
   // A caregiver in a family that has no baby yet (expecting, or the pregnancy is owner-private and not
   // shared with them) must NOT see the owner's "Where are you on the journey?" stage picker — tapping
   // it would start a SECOND pregnancy inside the family they joined. Only owners set up a stage.
@@ -4666,7 +4745,7 @@ function dayRecapText(){
   const feeds=evs.filter(e=>e.type==='feed');
   const nursing=feeds.filter(e=>e.method==='breast').length;
   const bottles=feeds.filter(e=>e.method==='bottle');
-  const bottleVol=bottles.reduce((a,e)=>a+(+e.amount||0),0);
+  const bottleVol=volSum(bottles);
   const solids=feeds.filter(e=>e.method==='solids');
   const foods=[...new Set(solids.map(e=>e.notes).filter(Boolean))];
   const water=feeds.filter(e=>e.method==='water').length;
@@ -4686,7 +4765,7 @@ function dayRecapText(){
   L.push('');
   let fl=`Feeds: ${feeds.length}`; const sub=[];
   if(nursing) sub.push(`nursing ${nursing}`);
-  if(bottles.length) sub.push(`bottle ${bottles.length}${bottleVol?` ~${Math.round(bottleVol)}${bottles[0].unit||'ml'}`:''}`);
+  if(bottles.length) sub.push(`bottle ${bottles.length}${bottleVol.ml?` ~${fmtVol(bottleVol.ml,volReaderUnit())}`:''}${volUnknownNote(bottleVol.unknown)}`);
   if(water) sub.push(`water ${water}`);
   if(sub.length) fl+=` (${sub.join(', ')})`;
   L.push(fl);
@@ -5243,12 +5322,14 @@ function renderHome(){
   // compact, contextual alerts (only appear when relevant). One slot per widget in the 'alerts'
   // anchor; homeOrder('alerts') puts them back together below.
   const al={dose:'',vaccine:'',illness:'',fever:'',visit:'',month:'',poster:'',child:'','preg-weeks':'',install:''};
+  _medShown='';
   alertMeds().forEach(x=>{
     const m=x.m, due=medNextDue(m);
     // Three honest ways out, in the order a parent actually wants them: give it, give it shortly,
     // or skip this one. Before any of them existed the alternatives were logging a dose you didn't
     // give (falsifying a health record) or deleting the medicine.
     if(due!==null && now()>=due && !medDismissed(m,due) && !medSnoozed(m,due)){
+      if(m.remind) _medShown+=medDueKey(m,due)+' ';
       // Names the child only when it is NOT the one on screen. For a single baby this line is
       // byte-identical to before; for twins it is the difference between a dose and the wrong dose.
       const who = x.other ? (x.baby.name||'')+' · ' : '';
@@ -5382,6 +5463,7 @@ function renderHome(){
   const sinceNappy = sinceCard('diaper','Last nappy', lastDiaper);
   const firstLine = firstEntryLine();
   const wwLine = wakeWindowLine();
+  const hoRow = handoverRow();
   const w = {};
   w.coach = (gsCard || homeHidden('coach')) ? '' : coachMark('home','Last feed, last sleep, last nappy, right where you look first 👋','Log below, and the tabs hold your Log, Album and Health.');
   w.consent = consentBanners();
@@ -5448,6 +5530,7 @@ function renderHome(){
     </div>
     ${firstLine}
     ${wwLine}
+    ${hoRow}
     ${surfaceUp ? surfaceCard : ''}
     ${slot('top')}
     ${quickBlock}
@@ -5639,6 +5722,54 @@ function wakeWindowRecap(){
     <button class="ww-x" onclick="hideWwLog()" aria-label="Hide this note from your timeline">×</button>
   </div>`;
 }
+/* ---- Hand over: a short note for whoever takes over (Today's rhythm, commit 1, free for good) ----
+   The words come from app/rhythm.js (CubbyRhythm.note), which reads only feeds, sleeps and nappies, so no
+   medicine, health entry, pregnancy or mood can reach a note that leaves Cubby. She reads it, may add one
+   line of her own, then shares or copies it. Nothing is sent unless she taps. With two or more babies in the
+   baby years (twins), one note carries each of them. */
+function handoverBabies(){
+  const b=activeBaby(); if(!b) return [];
+  const young=state.babies.filter(x=>x && stageOf(x)==='baby');
+  return (stageOf(b)==='baby' && young.length>1) ? young : [b];
+}
+function handoverInput(own){
+  const bs=handoverBabies();
+  return { now: now(), events: state.events, own: own,
+    babies: bs.map(x=>{ const t=timersFor(x.id).sleep; return { id:x.id, name:x.name, asleepSince: t&&t.start||null }; }) };
+}
+function handoverRow(){
+  if(myLossHolding() || !window.CubbyRhythm) return '';
+  const bs=handoverBabies(); if(!bs.length) return '';
+  const week=now()-7*86400000, ids={}; bs.forEach(x=>{ ids[x.id]=1; });
+  if(!state.events.some(e=>ids[e.babyId] && !e.deleted && CubbyRhythm.NOTE_TYPES[e.type] && e.time>=week)) return '';
+  const who=bs.length>1?'the babies':escapeHtml(bs[0].name||'your baby');
+  return `<button class="ho-row" type="button" onclick="openHandover()">${I.upload}<span><span class="ho-t">Hand over</span><span class="ho-s" style="display:block">A short note for whoever is with ${who}.</span></span></button>`;
+}
+/* "Read it, then share it" holds only if what goes out is what she read. So the note is fixed when the sheet
+   opens (its clock and the entries as they were), her own line is the one thing that changes it, and Copy and
+   Share send the text on the screen, never a fresh one: a feed someone logs meanwhile, or the minute turning
+   over, waits for the next note. */
+var _hoBase=null;
+function handoverText(){ const el=document.getElementById('hoOwn'); return _hoBase ? CubbyRhythm.note(Object.assign({}, _hoBase, {own: el?el.value:''})) : ''; }
+function hoShown(){ const p=document.getElementById('hoNote'); return p ? p.textContent : ''; }
+function openHandover(){
+  const bs=handoverBabies(); if(!bs.length||!window.CubbyRhythm) return;
+  const who=bs.length>1?'the babies':escapeHtml(bs[0].name||'your baby');
+  _hoBase=handoverInput(''); _hoBase.events=state.events.slice();
+  openSheet(`<h2>Hand over</h2><div class="sub">A short note for whoever is with ${who}. Read it, then share it.</div>
+    <pre class="visit-sum" id="hoNote">${escapeHtml(CubbyRhythm.note(_hoBase))}</pre>
+    <div class="field"><label for="hoOwn">Add a line of your own</label><input id="hoOwn" maxlength="${CubbyRhythm.OWN_LINE_MAX}" placeholder="For example: milk in the fridge" oninput="refreshHandover()"></div>
+    <div class="ho-hint">Nothing else from Cubby is added.</div>
+    <div class="row2"><button class="btn-ghost" style="border:1.5px solid var(--line);border-radius:var(--r-lg);margin-top:0" onclick="copyHandover()">Copy</button><button class="btn-primary btn-calm" style="margin-top:0" onclick="shareHandover()">Share</button></div>`);
+}
+function refreshHandover(){ const p=document.getElementById('hoNote'); if(p) p.textContent=handoverText(); }
+function rhythmCount(outcome){ try{ if(window.cubbyTrack) window.cubbyTrack('rhythm.card',{outcome:outcome}); }catch(_ut){} }
+function copyHandover(){
+  const t=hoShown(); if(!t) return; rhythmCount('note_copied');
+  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(()=>toast('Note copied')).catch(()=>toast('Could not copy')); }
+  else toast('Copy not supported here');
+}
+function shareHandover(){ const t=hoShown(); if(!t) return; rhythmCount('note_shared'); shareTextOut('Hand over',t,'Note copied'); }
 function renderHero(){
   const ph=heroPhotos();
   if(!ph.length){
@@ -7044,7 +7175,8 @@ function openFeed(){
   const lastWater=feeds.find(e=>e.method==='water');
   const unit=(lastBottle&&lastBottle.unit)||state.settings.unit||'ml';
   const amount=(lastBottle&&lastBottle.amount)||(unit==='oz'?4:120);
-  const wAmount=(lastWater&&lastWater.amount)||(unit==='oz'?1:30);
+  const wUnit=(lastWater&&(lastWater.unit==='oz'||lastWater.unit==='ml')&&lastWater.unit)||unit;
+  const wAmount=(lastWater&&lastWater.amount)||(wUnit==='oz'?1:30);
   const def = (feeds[0]&&feeds[0].method) || (solidsStage ? 'solids' : (ft==='formula' ? 'bottle' : 'breast'));
   const content=(lastBottle&&lastBottle.content)||(ft==='formula'?'formula':'breastmilk');
   /* Carry the last side forward, the way this function already does for method, amount, unit and
@@ -7052,12 +7184,24 @@ function openFeed(){
      half the time and cost a correcting tap at the worst hour. openPump has done this correctly
      for a while. */
   const lastBreast=feeds.find(e=>e.method==='breast'&&e.side);
-  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
+  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
   initTargets();
   initLogWhen();
   renderFeedSheet();
 }
 function setFeedMethod(m){ feedDraft.method=m; renderFeedSheet(); }
+/* The unit buttons convert what is in the box instead of relabelling it (01: the 120 ml default could be saved
+   as 120 oz). Each conversion starts from the amount as it was last entered, so toggling back and forth never
+   drifts, and the bottle and the water each keep their own unit. */
+function feedAmt(kind){ return kind==='water'?{a:'wAmount',u:'wUnit',o:'wOrig'}:{a:'amount',u:'unit',o:'orig'}; }
+function setFeedAmount(kind,v){ const k=feedAmt(kind); v=Math.max(0,+v||0); feedDraft[k.a]=v; feedDraft[k.o]={v:v,u:feedDraft[k.u]}; }
+function stepFeedAmount(kind,dir){ const k=feedAmt(kind); setFeedAmount(kind, Math.round(((+feedDraft[k.a]||0)+dir*(feedDraft[k.u]==='oz'?0.5:10))*10)/10); renderFeedSheet(); }
+function setFeedUnit(kind,u){
+  const k=feedAmt(kind), was=feedDraft[k.u]||'ml'; if(u===was) return;
+  const o=feedDraft[k.o]||{v:+feedDraft[k.a]||0,u:was};
+  feedDraft[k.a]=o.u===u?o.v:(u==='oz'?Math.round(o.v/ML_PER_OZ*10)/10:Math.round(o.v*ML_PER_OZ));
+  feedDraft[k.u]=u; feedDraft[k.o]=o; renderFeedSheet();
+}
 function renderFeedSheet(){
   const d=feedDraft;
   const b=activeBaby();
@@ -7096,26 +7240,26 @@ function renderFeedSheet(){
       </div></div>
       <div class="field"><label>Amount</label>
       <div class="stepper">
-        <button onclick="feedDraft.amount=Math.max(0,feedDraft.amount-(feedDraft.unit==='oz'?0.5:10));renderFeedSheet()">−</button>
-        <input type="number" value="${escapeHtml(String(d.amount))}" oninput="feedDraft.amount=+this.value">
-        <button onclick="feedDraft.amount+=(feedDraft.unit==='oz'?0.5:10);renderFeedSheet()">+</button>
+        <button onclick="stepFeedAmount('bottle',-1)">−</button>
+        <input type="number" value="${escapeHtml(String(d.amount))}" oninput="setFeedAmount('bottle',this.value)">
+        <button onclick="stepFeedAmount('bottle',1)">+</button>
       </div></div>
       <div class="field"><label>Unit</label><div class="unit-toggle">
-        <button class="${d.unit==='ml'?'on':''}" onclick="feedDraft.unit='ml';renderFeedSheet()">ml</button>
-        <button class="${d.unit==='oz'?'on':''}" onclick="feedDraft.unit='oz';renderFeedSheet()">oz</button>
+        <button class="${d.unit==='ml'?'on':''}" onclick="setFeedUnit('bottle','ml')">ml</button>
+        <button class="${d.unit==='oz'?'on':''}" onclick="setFeedUnit('bottle','oz')">oz</button>
       </div></div>
       ${timeStrip('when','Time')}
       <button class="btn-primary" onclick="saveBottle()">Log bottle feed</button>`;
   } else if(d.method==='water'){
     body+=`<div class="field"><label>Amount (optional)</label>
       <div class="stepper">
-        <button onclick="feedDraft.wAmount=Math.max(0,feedDraft.wAmount-(feedDraft.unit==='oz'?0.5:10));renderFeedSheet()">−</button>
-        <input type="number" value="${escapeHtml(String(d.wAmount))}" oninput="feedDraft.wAmount=+this.value">
-        <button onclick="feedDraft.wAmount+=(feedDraft.unit==='oz'?0.5:10);renderFeedSheet()">+</button>
+        <button onclick="stepFeedAmount('water',-1)">−</button>
+        <input type="number" value="${escapeHtml(String(d.wAmount))}" oninput="setFeedAmount('water',this.value)">
+        <button onclick="stepFeedAmount('water',1)">+</button>
       </div></div>
       <div class="field"><label>Unit</label><div class="unit-toggle">
-        <button class="${d.unit==='ml'?'on':''}" onclick="feedDraft.unit='ml';renderFeedSheet()">ml</button>
-        <button class="${d.unit==='oz'?'on':''}" onclick="feedDraft.unit='oz';renderFeedSheet()">oz</button>
+        <button class="${(d.wUnit||d.unit)==='ml'?'on':''}" onclick="setFeedUnit('water','ml')">ml</button>
+        <button class="${(d.wUnit||d.unit)==='oz'?'on':''}" onclick="setFeedUnit('water','oz')">oz</button>
       </div></div>
       ${months<6?`<div class="csub" style="margin:-4px 0 12px">Most babies don't need water before about 6 months. Worth a quick check with your pediatrician.</div>`:''}
       ${timeStrip('when','Time')}
@@ -7313,8 +7457,8 @@ function saveBottle(){
   state.settings.unit=feedDraft.unit; persist(); closeSheet(); render(); loggedToast('Bottle logged · '+feedDraft.amount+feedDraft.unit, _ids, 'feed');
 }
 function saveWater(){
-  commitEvent({type:'feed',method:'water',amount:feedDraft.wAmount||0,unit:feedDraft.unit,time:getWhen('when')});
-  state.settings.unit=feedDraft.unit; persist(); closeSheet(); render(); toast('Water logged');
+  commitEvent({type:'feed',method:'water',amount:feedDraft.wAmount||0,unit:feedDraft.wUnit||feedDraft.unit,time:getWhen('when')});
+  persist(); closeSheet(); render(); toast('Water logged');
 }
 const SOLID_FOODS=[
   {n:'Banana'},{n:'Avocado'},{n:'Sweet potato'},{n:'Oats',a:'gluten'},{n:'Apple'},{n:'Pear'},
@@ -7427,6 +7571,17 @@ function firstTasteDate(t,alwaysYear){
    a peanut given at seven months is exactly the entry that is still missing. So while history is
    incomplete neither surface claims anything was never tried. */
 function historyPending(){ return !!window.cubbyHistoryPending; }
+/* 07: when the rest of history lands (or a retry finally brings it), a sheet built while it was incomplete is built
+   again, so the food sheet and the visit summary (and what Copy takes from it) never keep the partial answer. */
+window.addEventListener('cubby-history', function(ev){
+  if(!(ev&&ev.detail&&ev.detail.state==='complete')) return;
+  /* Only a sheet that is open now: a closed one leaves its markup behind, and the day recap shares the summary's
+     look, so each is known by its own mark on the sheet that is showing. */
+  try{
+    if(document.querySelector('#sheet.show #firstTastes')) openFoodPrefs();
+    else if(document.querySelector('#sheet.show .visit-sum[data-sheet="visit"]')) openVisitSummary();
+  }catch(e){}
+});
 /* And a message that never resolves while she is looking at it is barely better than the wrong
    answer, because the sheet is built once and nothing rebuilds it. So while she has it open, the
    panel redraws itself the moment the rest of history lands. Stops the instant she closes the
@@ -7436,7 +7591,7 @@ function ftWaitForHistory(){
   if(_ftWait) return;
   const until=Date.now()+60000;
   _ftWait=setInterval(()=>{
-    const open=!!document.querySelector('#firstTastes');
+    const open=!!document.querySelector('#sheet.show #firstTastes');
     if(open && historyPending() && Date.now()<until) return;
     clearInterval(_ftWait); _ftWait=null;
     if(open && !historyPending()) openFoodPrefs();
@@ -7487,13 +7642,24 @@ async function saveSolids(){
 // site, current and future, so a delete can never orphan a live pointer. Conservative: keeps the
 // photo on any doubt.
 function photoInUse(pid){ if(!pid) return true; try{ return JSON.stringify(state).indexOf(JSON.stringify(String(pid)))>=0; }catch(e){ return true; } }
-async function maybeDelPhoto(pid){
-  if(!pid)return;
-  if(!photoInUse(pid)) await PhotoStore.del(pid);
+/* A photo this phone may not delete (someone else added it) stays listed as deleted, for the adder's or owner's
+   phone to clear. Only a circle photo known to be another's, so a private one is never
+   written into the shared record. `how` is what its entry in Recently deleted says. */
+function keepForOwner(pid,how){
+  if(!(PhotoStore.someoneElses&&PhotoStore.someoneElses(pid)))return false;
+  (state.photos||(state.photos=[])).push(Object.assign({id:uid(),photoId:pid,deleted:true},how));
+  return true;
+}
+/* Swapped or taken off by someone who may not delete it: an ordinary entry in Recently deleted, under the baby
+   it hung on, with 30 days to bring it back. */
+async function maybeDelPhoto(pid,from){
+  if(!pid||photoInUse(pid))return;
+  if(keepForOwner(pid,Object.assign({babyId:state.activeBabyId,createdAt:now(),deletedBy:myUid(),deletedAt:now()},from))){ persist(); return; }
+  await PhotoStore.del(pid);
 }
 async function removeEventPhoto(id){
   const e=state.events.find(x=>x.id===id); if(!e)return;
-  const pid=e.photoId; delete e.photoId; persist(); await maybeDelPhoto(pid); openEdit(id);
+  const pid=e.photoId; delete e.photoId; persist(); await maybeDelPhoto(pid,{babyId:e.babyId,createdAt:e.time}); openEdit(id);
 }
 
 /* ---------- SLEEP ---------- */
@@ -7789,6 +7955,18 @@ function openPaleNappyNudge(){
    count that Cubby keeps up to date, not Cubby's arithmetic she has to trust. */
 const ML_PER_OZ=29.5735;
 function fmtPumpAmount(v,unit){ return (unit==='oz'?(Math.round(v*10)/10):Math.round(v))+' '+(unit||'ml'); }
+/* One conversion for every milk volume (01). 120 ml then 4 oz used to add as 124 of whichever unit came first.
+   Each amount goes to ml at full precision, totals and averages are worked in ml, and the result is turned into
+   the reader's unit once, at the end. Entries keep the amount and unit they were logged in. An entry with no
+   unit is from before units were saved and reads in the household's unit, as pumpSummary has long done; one
+   whose unit is neither is counted as unknown and left out of the total, and the line says so. */
+function volUnitOf(e){ const u=e&&e.unit; if(u==null||u==='') return state.settings.unit==='oz'?'oz':'ml'; return (u==='ml'||u==='oz')?u:null; }
+function volToMl(a,unit){ a=+a; if(!(a>0)||!isFinite(a)) return 0; return unit==='oz'?a*ML_PER_OZ:a; }
+function mlToUnit(ml,unit){ return unit==='oz'?ml/ML_PER_OZ:ml; }
+function fmtVol(ml,unit){ return fmtPumpAmount(mlToUnit(ml,unit),unit); }
+function volReaderUnit(){ return state.settings.unit==='oz'?'oz':'ml'; }
+function volSum(evs){ let ml=0, unknown=0; (evs||[]).forEach(e=>{ if(!(+e.amount>0)) return; const u=volUnitOf(e); if(!u){ unknown++; return; } ml+=volToMl(e.amount,u); }); return {ml, unknown}; }
+function volUnknownNote(n){ return n?(n===1?', 1 bottle has no unit, so it isn’t counted':`, ${n} bottles have no unit, so they aren’t counted`):''; }
 /* One reading of a set of events, in the unit of the most recent session, so a fortnight that mixes
    ml and oz still adds to one number instead of a nonsense sum of two scales. The latest session is
    found by time rather than by list position, because not every caller hands this newest-first. */
@@ -7801,7 +7979,7 @@ function pumpSummary(evs){
      0.1 oz, which is a wrong number on the one screen that must only ever be a record. */
   const dflt=state.settings.unit||'ml';
   const unit=latest.unit||dflt;
-  const inUnit=(e)=>{ const a=+e.amount||0; const u=e.unit||dflt; if(u===unit) return a; return unit==='oz'?a/ML_PER_OZ:a*ML_PER_OZ; };
+  const inUnit=(e)=>{ const u=e.unit||dflt; return mlToUnit(volToMl(e.amount,u==='oz'?'oz':'ml'),unit); };
   const total=pumps.reduce((a,e)=>a+inUnit(e),0);
   return { sessions:pumps.length, total:total, unit:unit, amount:fmtPumpAmount(total,unit) };
 }
@@ -8110,7 +8288,7 @@ function recoverEvent(id){
    Soft-deleted things wait here for 30 days, then the lazy purge on boot clears them for good
    (there is no server cron; the honest mechanism is the purge below, run on load). While a photo
    sits here its bytes are kept, so a restore brings the photo itself back, not just its place. */
-function babyDeletedPhotos(){ return (state.photos||[]).filter(p=>p.babyId===state.activeBabyId && p.deleted).sort((a,b)=>(b.deletedAt||0)-(a.deletedAt||0)); }
+function babyDeletedPhotos(){ return (state.photos||[]).filter(p=>p.babyId===state.activeBabyId && p.deleted && !p.unlisted).sort((a,b)=>(b.deletedAt||0)-(a.deletedAt||0)); }
 function myDeletedNotes(){ const me=myUid(); return (state.notes||[]).filter(n=>n && n.deleted && n.createdBy===me).sort((a,b)=>(b.deletedAt||0)-(a.deletedAt||0)); }
 function trashCount(){ return babyDeletedEvents().length + babyDeletedPhotos().length + myDeletedNotes().length; }
 function restorePhoto(id){
@@ -8153,13 +8331,15 @@ function purgeRecentlyDeleted(){
   const orphaned=[];
   // Legacy soft-deletes without a timestamp: start their 30 days now rather than guessing.
   (state.events||[]).concat(state.photos||[]).forEach(x=>{ if(x&&x.deleted&&!x.deletedAt){ x.deletedAt=now(); changed=true; } });
+  // A photo cleared from here takes its stored picture with it, so one this phone may not delete stays listed.
+  const mayDrop=pid=>!pid||!PhotoStore.mayDelete||PhotoStore.mayDelete(pid);
   const keptEvents=(state.events||[]).filter(e=>{
-    if(e.deleted && (e.deletedAt||0)<cutoff && canEditEvent(e)){ changed=true; if(e.photoId) orphaned.push(e.photoId); return false; }
+    if(e.deleted && (e.deletedAt||0)<cutoff && canEditEvent(e) && mayDrop(e.photoId)){ changed=true; if(e.photoId) orphaned.push(e.photoId); return false; }
     return true;
   });
   if(keptEvents.length!==(state.events||[]).length) state.events=keptEvents;
   const keptPhotos=(state.photos||[]).filter(p=>{
-    if(p.deleted && (p.deletedAt||0)<cutoff){ changed=true; orphaned.push(p.photoId); return false; }
+    if(p.deleted && (p.deletedAt||0)<cutoff && mayDrop(p.photoId)){ changed=true; orphaned.push(p.photoId); return false; }
     return true;
   });
   if(keptPhotos.length!==(state.photos||[]).length) state.photos=keptPhotos;
@@ -8665,12 +8845,13 @@ const PRO_CFG = {
   // same release; until both, the sheet falls back to the waitlist.
   checkoutUrl: '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/checkout'
   portalUrl:   '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/portal'
-  priceLine:   'Cubby Pro · $9/month, or $90/year (save 17%) · 7-day free trial'
+  priceLine:   ''   // Pro is a waitlist: no price or trial is named before it goes on sale (founder, 24 Dec 2026)
 };
-/* Pre-launch: payments aren't open yet, so the Pro sheet collects registrations
-   and shows the target launch window. Change this one string when the date moves;
-   PRO_SELLING plus a checkoutUrl (see workers/pro-billing) flip the sheet to selling. */
-const PRO_LAUNCH = 'January 2027';
+/* Pro is a waitlist: payments aren't open, and no date, price or trial is named (founder, 24 Dec 2026).
+   PRO_LAUNCH is the one place for a date: empty means none, and proWhen() words every sentence either way.
+   config/app pro.launch overrides it. PRO_SELLING plus a checkoutUrl (see workers/pro-billing) flip the sheet to selling.
+   PROMISE TO KEEP: anyone who joined the waitlist up to now was told they get a 7-day free trial at launch. */
+const PRO_LAUNCH = '';
 /* The Pro sheet's feature rows as the app ships them. config/app (layout.proSheet.features) may
    replace the whole list, never part of it. Glyphs are named; LAYOUT_GLYPHS draws them. */
 const PRO_FEATURES = [
@@ -8733,7 +8914,7 @@ function openPro(lockedFeature, tastedOut, entry){
      app the day config switches selling on. */
   const canBuy = !!proCfg('checkoutUrl') && !isNativeApp();
   /* Once selling is open on the web, the app says so plainly, with no button and no link (the founder's
-     choice, 28 Nov 2026): the waitlist words ("arrives in January", "we'll email you the moment it
+     choice, 28 Nov 2026): the waitlist words ("on the way", "we'll email you the moment it
      opens") would no longer be true. These words are compiled, not a layout slot, on purpose: plain text
      from config/app could name an outside checkout inside the app, which 3.1.1 rules out. */
   const sellingElsewhere = !!proCfg('checkoutUrl') && isNativeApp();
@@ -8757,9 +8938,9 @@ function openPro(lockedFeature, tastedOut, entry){
       : sellingElsewhere
       ? `<div class="sub pro-here" style="text-align:center;margin-top:4px">Cubby Pro is here. It isn't sold inside the app yet, and everything you use today stays free.</div>`
       : (joined
-        ? `<div class="pro-joined">✅ You're registered for Pro. We'll email you the moment it opens, ${escapeHtml(proLaunch())}</div>`
+        ? `<div class="pro-joined">✅ You're registered for Pro. We'll email you the moment it opens.</div>`
         : `<button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="joinProWaitlist()">${uiTxt(L.register||'Register for Pro')}</button>
-           <div class="csub" style="text-align:center;margin-top:8px">Cubby Pro arrives ${escapeHtml(proLaunch())}. Register now to claim your 7-day free trial at launch, ${escapeHtml(proCfg('priceLine'))}. No charge today.</div>`)}`,'star');
+           <div class="csub" style="text-align:center;margin-top:8px">Cubby Pro is ${escapeHtml(proWhen())}. Register and we'll email you when it opens. Nothing is charged.</div>`)}`,'star');
 }
 /* `plan` is required: the billing Worker picks the variant with
    `plan === 'monthly' ? LS_VARIANT_MONTHLY : LS_VARIANT_ANNUAL`, so omitting it silently sold
@@ -8924,7 +9105,17 @@ function firstTastesPanel(b){
   const line=(txt)=>`<div id="firstTastes"><div class="ft-empty csub" style="margin:-2px 0 0">${txt}</div></div>`;
   /* Nine rows of "not yet" while the download is still catching up is a wrong answer to the one
      question this panel exists for, and it does not correct itself while she is looking at it. */
-  if(historyPending()){ ftWaitForHistory(); return wrap(line('Still catching up on older entries.')); }
+  /* While history is incomplete only what IS in the logs is shown, with no first dates (an earlier one may be
+     missing) and no "not yet" (07). */
+  if(historyPending()){
+    ftWaitForHistory();
+    const seen=ALLERGENS.filter(a=>first[a.toLowerCase()]!=null);
+    if(!seen.length) return wrap(line('Still catching up on older entries.'));
+    return wrap(`<div class="csub" style="margin:-2px 0 4px">Some older entries haven’t loaded yet.</div>
+    <div id="firstTastes">${seen.map(a=>`<div class="ft-row" style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)">
+      <span class="ft-name" style="font-weight:700">${a}</span>
+      <span class="ft-when" style="color:var(--ink-soft);font-weight:600;font-size:var(--fs-base);text-align:right">Tried</span></div>`).join('')}</div>`);
+  }
   /* Nothing logged is not nine things outstanding. A wall of "not yet" directly under the line about
      following your pediatrician's guidance reads as a scorecard she is losing, so before anything is
      recorded there are no rows at all, just what the panel will hold. */
@@ -10053,7 +10244,7 @@ function openSettings(){
     ${pregArchiveList().length?setItem({act:'openPregArchive', tint:'preg', glyph:'🤍', title:pregArchiveList().length>1?'Your earlier pregnancies':'Your earlier pregnancy', sub:'Kept, and still yours', chev:true}):''}
     ${activeBaby()?setItem({act:'openBabyProfile', tint:'star', icon:'star', title:`${activeBaby().name||''}'s profile`, sub:'Birth details, food & allergies'}):''}
     ${setItem({act:'openFamily', tint:'feed', glyph:'👨‍👩‍👧', title:'Your profile & family', teach:{id:'openFamily', label:'your circle', guide:'sharing'}, sub:'Your name & relationship, invite people, your bear'})}
-    ${proHidden()?'':setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · launching ${proLaunch()}`})}
+    ${proHidden()?'':setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · ${proWhen()}`})}
     ${setItem({act:'shareCubby', tint:'pump', icon:'heart', title:'Share Cubby with a friend', sub:'Know another tired parent? Send them your link', chev:true})}
     ${setItem({act:'openFeedback', tint:'note', glyph:'💬', title:'Tell us how it feels', sub:'Two minutes of your thoughts makes Cubby better for every family.', chev:true})}
     ${/* This row used to promise "gentle nudges for medicine, vaccines & rituals" and two of those
@@ -10873,8 +11064,9 @@ function executeScopedDelete(scope){
     state.milestones=[]; state.vaccines={}; state.meds=[]; state.illnesses=[];
   }
   if(scope.photos){
-    try{ (state.photos||[]).forEach(p=>{ if(window.PhotoStore&&PhotoStore.del) PhotoStore.del(p.photoId); }); }catch(e){}
-    state.photos=[];
+    // Others' are "unlisted": the family agreed to delete them now, so they show nowhere and go on the owner's next visit.
+    const had=state.photos||[]; state.photos=[];
+    had.forEach(p=>{ try{ if(window.PhotoStore&&PhotoStore.del&&!keepForOwner(p.photoId,{unlisted:true,deletedAt:1})) PhotoStore.del(p.photoId); }catch(e){} });
     state.babies.forEach(b=>{ delete b.avatarPhotoId; });
   }
   if(scope.pregnancy){
@@ -11023,6 +11215,16 @@ function renderCaregiverWaiting(){
       <div class="logo">Cubby</div>
       <div class="tag" style="font-size:21px;color:var(--ink);font-weight:600;margin:2px 0 6px">You're in. Nothing for you to set up</div>
       <div class="tag">${fam?`You've joined ${escapeHtml(fam)}'s Cubby.`:`You've joined the family's Cubby.`} The moment anything is logged, the last feed, sleep and nappy show up here for you too. Anything you log shows up for them the same way, with your name on it.</div>
+      <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
+    </div>
+  </div>`;
+}
+/* The family's answer has not come (LL.familyWait): Cubby's own words for it, with Settings and Log out in reach. */
+function renderFamilyWait(w={}){
+  dropShellCache(); app().innerHTML=`<div class="ob-wrap">
+    <div class="onboard ob-card fade-in">
+      <div class="logo">Cubby</div>
+      ${w.checking?`<div class="tag" role="status">Checking your Cubby…</div>`:window.cubbyConnCard(w)}
       <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
     </div>
   </div>`;
@@ -16552,27 +16754,50 @@ function lastDose(medId){
    It is also the honest scope: "I have been told" and "I waved this off" are facts about a person on
    a phone, not about the household, so the other caregiver still gets their own single nudge. Same
    rule as every other per-person preference — localStorage, keyed by uid. */
-var _medLedger=null,_medLedgerKey='';
+/* Every tab of this browser shares it (T131, 24 Dec 2026). Each tab used to read it once and then trust its own
+   copy, so two open tabs each alerted for one dose, and the last to save wiped a "Not now" pressed in the other.
+   Now storage is looked at before every check and every save, and the two copies are MERGED: every field is a time
+   and only moves forward, so the later one is right whichever tab wrote it. Memory is kept throughout, so storage
+   that cannot be read or written still never means a second alert in the same tab. */
+var _medLedger=null,_medLedgerKey='',_medLedgerRaw=null;
+/* An alert given before the snooze that followed it belongs to the round before: it no longer counts. */
+function medRowMerge(x,y){
+  const f=k=>Math.max(+(x&&x[k])||0,+(y&&y[k])||0), a=f('a'), n=f('n'), s=f('s');
+  return {a:a>=s?a:0,n:n>=s?n:0,d:f('d'),s:s};
+}
 function medLedger(){
   const k='cubby-med-alerts:'+myUid();
-  if(_medLedger&&_medLedgerKey===k) return _medLedger;
-  _medLedgerKey=k; _medLedger={};
-  try{ _medLedger=JSON.parse(localStorage.getItem(k)||'{}')||{}; }catch(e){ _medLedger={}; }
+  if(!_medLedger||_medLedgerKey!==k){ _medLedger={}; _medLedgerKey=k; _medLedgerRaw=null; }
+  let raw=null, got={}, lost=false;
+  try{ raw=localStorage.getItem(k); }catch(e){ return _medLedger; }
+  if(raw===_medLedgerRaw) return _medLedger;
+  _medLedgerRaw=raw;
+  try{ got=JSON.parse(raw||'{}')||{}; }catch(e){}
+  Object.keys(got).forEach(id=>{ _medLedger[id]=medRowMerge(_medLedger[id],got[id]); });
+  // An older version of Cubby in another tab still saves its own copy over this one: put back what it dropped.
+  // Not when the whole entry is gone, because that was cleared on purpose.
+  if(raw!==null) Object.keys(_medLedger).forEach(id=>{ const r=_medLedger[id], g=got[id]||{}; if(r.d>(g.d||0)||r.s>(g.s||0)||r.n>(g.n||0)) lost=true; });
+  if(lost) medLedgerSave();
   return _medLedger;
 }
 function medLedgerSave(){
-  const l=_medLedger||{},cut=now()-7*86400000;
+  const l=medLedger(),cut=now()-7*86400000;
   // A dose is answered within hours, so a week-old entry is dead weight. Keeps this bounded forever.
   // `s` MUST be in this max: a snooze clears `a` and writes a FUTURE timestamp, so scoring the row on
   // a and d alone made every fresh snooze look like a 1970 entry and deleted it on this very save.
   Object.keys(l).forEach(k=>{ const r=l[k]||{}; if(Math.max(r.a||0,r.d||0,r.s||0)<cut) delete l[k]; });
-  try{ localStorage.setItem(_medLedgerKey,JSON.stringify(l)); }catch(e){}
+  try{ const out=JSON.stringify(l); localStorage.setItem(_medLedgerKey,out); _medLedgerRaw=out; }catch(e){}
 }
 function medDueKey(m,due){ return m.id+'@'+due; }
 /* `a` = already said out loud FOR THE CURRENT SNOOZE GENERATION, not "said at some point ever".
    That distinction is the whole mechanism: a snooze clears `a`, which is what earns the one further
    alert when the snooze runs out, and setting `a` again is what stops it at exactly one. */
-function medAlerted(m,due){ const r=medLedger()[medDueKey(m,due)]; return !!(r&&r.a); }
+/* `n` = said by a version that lets the tab in front speak first (see checkMedReminders). An `a` alone came from
+   an older tab, perhaps one nobody was looking at: for a tab in front it counts once that wait is over. */
+function medAlerted(m,due){
+  const r=medLedger()[medDueKey(m,due)];
+  return !!(r&&(r.n||(r.a&&(document.hidden||now()-r.a>MED_HIDDEN_WAIT_MS))));
+}
 function medDismissed(m,due){ const r=medLedger()[medDueKey(m,due)]; return !!(r&&r.d); }
 /* Snoozed = "not now, but come back". `s` is the wall-clock moment the alert may return, so it needs
    no timer of its own (the 1s tick simply stops seeing a reason to stay quiet) and it survives a
@@ -16580,7 +16805,7 @@ function medDismissed(m,due){ const r=medLedger()[medDueKey(m,due)]; return !!(r
 function medSnoozedUntil(m,due){ const r=medLedger()[medDueKey(m,due)]; return (r&&r.s)||0; }
 function medSnoozed(m,due){ return medSnoozedUntil(m,due)>now(); }
 function medLedgerMark(m,due,field){
-  const l=medLedger(),k=medDueKey(m,due); (l[k]||(l[k]={}))[field]=now(); medLedgerSave();
+  const l=medLedger(),k=medDueKey(m,due),r=l[k]||(l[k]={}); r[field]=now(); if(field==='a') r.n=r.a; medLedgerSave();
 }
 /* The global off switch, reachable from Settings -> Reminders. Per device, because that is where
    the alert happens. Turning it off must not need the parent to delete a medicine. */
@@ -16609,7 +16834,7 @@ function dismissMedAlert(id,due){
 function snoozeMedAlert(id,due){
   const m=medById(id); if(!m) return;
   const back=now()+MED_SNOOZE_MS, l=medLedger(), r=(l[medDueKey(m,+due)]||(l[medDueKey(m,+due)]={}));
-  r.s=back; r.a=0;   // clearing `a` is what buys the one further alert when the window runs out
+  r.s=back; r.a=0; r.n=0;   // clearing `a` is what buys the one further alert when the window runs out
   medLedgerSave(); render();
   // Says the time back, so this is never a promise the parent has to take on faith.
   toast('Okay. Back at '+fmtClock(back)+'.');
@@ -17031,20 +17256,36 @@ function medAlertHaptic(){
     return (qs<qe ? (h>=qs&&h<qe) : (h>=qs||h<qe)) ? 'light' : 'medium';
   }catch(e){ return 'medium'; }
 }
-var _medAlertFloorAt=0;
+/* ONE alert per dose for the whole browser means a tab nobody is looking at could use it up, and the parent
+   reading the other tab would be told nothing. So a hidden tab waits this long after the dose is due (longer than
+   the 60 s floor plus one look, so a tab in front always gets there first) and then speaks if nobody has. It is a
+   wait and never a lock: no other tab has to answer for the reminder to come. */
+var MED_HIDDEN_WAIT_MS=70000;
+var _medAlertFloorAt=0,_medWaitT=0;
+var _medShown='';   // the due doses home was last drawn with (renderHome)
 function checkMedReminders(){
   if(medAlertsMuted()) return;
   const ready=[];
+  let wait=false, shown='';
   alertMeds().filter(x=>x.m.remind).forEach(x=>{
     const m=x.m, due=medNextDue(m);
     if(due===null||!(now()>=due)) return;
     if(medDismissed(m,due)) return;
     if(medSnoozed(m,due)) return;   // "In 15 min": held until a stated time, not silenced
+    shown+=medDueKey(m,due)+' ';
     if(medAlerted(m,due)) return;
+    if(document.hidden && now()-Math.max(due,medSnoozedUntil(m,due))<MED_HIDDEN_WAIT_MS){ wait=true; return; }
     ready.push({m:m,due:due,baby:x.baby});
   });
-  if(!ready.length) return;
-  if(now()-_medAlertFloorAt<60000) return;
+  /* Home shows what is due, whichever tab said it or was told "Not now": a snooze that has run out puts the pill
+     back, and the 1s tick never re-renders on its own. Home only, only when the doses changed, and never under an
+     open sheet: rebuilding the view beneath a parent who is mid sheet would be its own small betrayal. Always the
+     last thing done, so a view that fails to draw can never cost her the reminder. And one change is one redraw,
+     whatever is on screen: `view` is 'home' behind the pregnancy and loss screens too, which never reach renderHome. */
+  const redraw=()=>{ const sh=document.getElementById('sheet'); if(view==='home' && shown!==_medShown && !(sh&&sh.classList.contains('show'))) try{ render(); }finally{ _medShown=shown; } };
+  // Its own timer, because a browser slows a hidden tab's 1 s tick to once a minute.
+  if(wait && !_medWaitT) _medWaitT=setTimeout(()=>{ _medWaitT=0; checkMedReminders(); },MED_HIDDEN_WAIT_MS);
+  if(!ready.length || now()-_medAlertFloorAt<60000) return redraw();
   _medAlertFloorAt=now();
   ready.forEach(x=>medLedgerMark(x.m,x.due,'a'));
   const one=ready[0].m, oneBaby=ready[0].baby;
@@ -17066,10 +17307,7 @@ function checkMedReminders(){
   // slower, because a health alert the parent cannot read in 1.9s or clear on purpose is not an
   // alert, it's an interruption.
   toast('⏰ '+msg,{haptic:medAlertHaptic(),tapToDismiss:true,ms:6000});
-  // A snooze that has just run out has to put the pill back, and the 1s tick never re-renders on its
-  // own. Home only, and never under an open sheet: rebuilding the view beneath a parent who is mid
-  // sheet would be its own small betrayal. Reached at most once per due event, same as the buzz.
-  if(view==='home'){ const sh=document.getElementById('sheet'); if(!(sh&&sh.classList.contains('show'))) render(); }
+  redraw();
 }
 
 /* ============================================================
@@ -17640,7 +17878,7 @@ function visitSummary(days,opts){
   const bottles=feeds.filter(e=>e.method==='bottle');
   const solids=feeds.filter(e=>e.method==='solids').length;
   const water=feeds.filter(e=>e.method==='water').length;
-  const bottleVol=bottles.reduce((a,e)=>a+(+e.amount||0),0);
+  const bottleVol=volSum(bottles), vu=volReaderUnit();
   const sleeps=evs.filter(e=>e.type==='sleep'&&e.end);
   const sleepMs=sleeps.reduce((a,e)=>a+netSleepMs(e),0);
   const diapers=evs.filter(e=>e.type==='diaper');
@@ -17744,7 +17982,7 @@ function visitSummary(days,opts){
        carried the right treatment all along; feeds and nappies now say the same true thing. */
     L.push(!feeds.length?'Feeds: none logged':`Feeds: ${feeds.length} total${rate(feeds.length)}`);
     if(nursing) L.push(`  • Nursing: ${nursing}`);
-    if(bottles.length) L.push(`  • Bottles: ${bottles.length}${(bottleVol&&canRate)?` (~${Math.round(perDay(bottleVol))} ${bottles[0].unit||'ml'}/day)`:(bottleVol?` (${bottleVol} ${bottles[0].unit||'ml'} total)`:'')}`);
+    if(bottles.length) L.push(`  • Bottles: ${bottles.length}${(bottleVol.ml&&canRate)?` (~${fmtVol(perDay(bottleVol.ml),vu)}/day)`:(bottleVol.ml?` (${fmtVol(bottleVol.ml,vu)} total)`:'')}${volUnknownNote(bottleVol.unknown)}`);
     if(solids) L.push(`  • Solids: ${solids}`);
     if(water) L.push(`  • Water: ${water}`);
     /* Expressed milk is its own top-level line, not a bullet under Feeds, because it is not a feed
@@ -17849,10 +18087,13 @@ function visitSummary(days,opts){
   const _firstTried=allergenFirstTried();
   const _introduced=ALLERGENS.filter(a=>_firstTried[a.toLowerCase()]!=null);
   const _line=(list)=>`Allergens introduced (all time): ${list.length?list.map(a=>`${a} (${firstTasteDate(_firstTried[a.toLowerCase()],true)})`).join(', '):'none recorded yet'}`;
-  if(historyPending() && babyEvents().some(e=>e.type==='feed'&&e.method==='solids')){
-    // The "not recorded" list is the half that would be wrong, so it is the half that waits.
-    L.push(_line(_introduced));
-    L.push('  Still loading older entries, so this list may be incomplete.');
+  if(historyPending()){
+    /* 07: while history is incomplete (still loading, or a full read failed and is being retried) the "not
+       recorded" list and the first dates are the parts that would be wrong, so only what the logs show is printed. */
+    if(_introduced.length){
+      L.push(`Allergens in your logs so far: ${_introduced.join(', ')}`);
+      L.push('  Some older entries haven’t loaded yet.');
+    }
   } else if(_introduced.length){
     L.push(_line(_introduced));
     /* A food the family has declared an allergy to is not an outstanding item, and it is already
@@ -17868,7 +18109,7 @@ function openVisitSummary(){
   const b=activeBaby(); if(!b) return;
   const text=visitSummary(7);
   openSheet(`<h2>Visit summary</h2><div class="sub">A snapshot of ${escapeHtml(b.name)}'s last 7 days for your appointment.</div>
-    <pre class="visit-sum">${escapeHtml(text)}</pre>
+    <pre class="visit-sum" data-sheet="visit">${escapeHtml(text)}</pre>
     <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="copyVisitSummary()">${I.list||''} Copy summary</button>
     <button class="btn-ghost" onclick="openDoctorReport()">📄 Doctor PDF report ${isPro()?'':(tasteLeft('pdf')>0?'· ✨ try one free':'· Pro ✨')}</button>
     <button class="btn-ghost" onclick="closeSheet()">Close</button>`,'sleep');

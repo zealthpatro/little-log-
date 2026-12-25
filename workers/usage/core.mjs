@@ -71,6 +71,8 @@ export const USAGE_EVENTS = {
   'prompt.shown': { anon: false, props: { prompt: e(...PROMPTS) } },
   'prompt.acted': { anon: false, props: { prompt: e(...PROMPTS), action: e('primary', 'secondary', 'not_now') } },
   'home_card.prompted': { anon: false, props: { outcome: e('shown', 'tapped', 'dismissed'), action: e('pro_open', 'open_view', 'open_read') } },
+  // Today's rhythm (spec 2026-12-24): what the card and its hand-over note did, never what the note said.
+  'rhythm.card': { anon: false, props: { outcome: e('note_shared', 'note_copied') } },
 };
 
 export const FORMATS = {
