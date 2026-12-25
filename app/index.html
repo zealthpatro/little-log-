@@ -7607,7 +7607,7 @@ async function saveSolids(){
      a food Cubby knows: Cubby does not guess what is in a sentence somebody wrote. */
   payload.foods=notesToFoods(notes);
   if(!isNaN(amt)&&amt>0){ payload.amount=amt; payload.unit=feedDraft.solidUnit||'tbsp'; }
-  if(feedDraft.photoData){ const pid=uid(); await PhotoStore.set(pid,feedDraft.photoData); payload.photoId=pid; }
+  if(feedDraft.photoData){ const pid=uid(); if(!await putPhoto(pid,feedDraft.photoData)) return; payload.photoId=pid; }
   commitEvent(payload);
   closeSheet(); render(); toast('Solids logged');
 }
@@ -8029,7 +8029,7 @@ async function saveActivity(){
   const notes=$('#actNote')?$('#actNote').value.trim():'';
   if(!act && !notes && !activityDraft.photoData){ toast('Add a tag, a note or a photo'); return; }
   const payload={type:'activity',activity:act||null,mins:(mins>0?mins:null),notes,time:getWhen('when')};
-  if(activityDraft.photoData){ const pid=uid(); await PhotoStore.set(pid,activityDraft.photoData); payload.photoId=pid; }
+  if(activityDraft.photoData){ const pid=uid(); if(!await putPhoto(pid,activityDraft.photoData)) return; payload.photoId=pid; }
   commitEvent(payload);
   closeSheet(); render(); toast((act||'Moment')+' logged');
 }
@@ -8737,7 +8737,7 @@ function loadRelPhoto(input){ const f=input.files[0]; if(!f)return; input.value=
 async function saveRelMoment(){
   const b=activeBaby(); if(!b||!relDraft) return;
   const d=relDraft; if(!d.photoData){ toast('Choose a photo first'); return; }
-  let photoId=uid(); await PhotoStore.set(photoId,d.photoData);
+  let photoId=uid(); if(!await putPhoto(photoId,d.photoData)) return;
   const arr=journeyRel(b.id);
   let oldPid=null;
   if(d.pendingId){ const e=arr.find(r=>r.id===d.pendingId); if(e){ oldPid=e.photoId||null; e.photoId=photoId; e.at=now(); } }
@@ -13278,9 +13278,16 @@ function loadMomentPhoto(input){ const f=input.files[0]; if(!f)return; input.val
    this phone's queue that survives a reload. Anything else keeps the sheet and its draft for another try, and the
    draft keeps one photo id, so a retry writes the same image rather than a second one. The bytes go to her gated
    journey subcollection and nowhere else, whatever happens to that write. */
-async function savePregPhotoDraft(d){
+async function savePregPhotoDraft(d,opts){
   if(!d.photoId) d.photoId=uid();
-  return saveDraftPhoto(d, d.photoId, {preg:true});
+  return saveDraftPhoto(d, d.photoId, opts||{preg:true});
+}
+/* For a photo that goes with an entry or into the album: false when another account or family is up by the time it
+   answers, and the caller stops there, so nothing of this one is written into that one. */
+async function putPhoto(id,data){
+  const r=await PhotoStore.set(id,data);
+  if(r&&r.status==='stale'){ hideLoader(); return false; }
+  return true;
 }
 async function saveDraftPhoto(d,id,opts){
   let r; d.saving=true; showSaving();
@@ -13293,7 +13300,7 @@ function pregNow(){ const p=state.pregnancy; return p?[p.ownerUid,p.createdAt].j
 function pregPhotoSaved(r){ return r.status==='saved'||r.status==='pending'; }
 function pregPhotoSaveToast(r){
   if(r.status==='pending') return 'You look offline. Cubby will pick this up when you’re back.';
-  if(r.reason==='too-large') return ''; // the store has already said so
+  if(r.reason==='too-large') return 'That photo is too big to save. Try a smaller one.';
   return window.cubbyErrText ? window.cubbyErrText({code:r.code||''}, 'That photo didn’t save. Mind trying again?') : 'That photo didn’t save. Mind trying again?';
 }
 async function saveMoment(){
@@ -13305,7 +13312,7 @@ async function saveMoment(){
   const preg=pregNow(), me=myUid();
   const r=await savePregPhotoDraft(d);
   if(r.status==='stale' || pregNow()!==preg){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // another account or journey is up now
-  if(!pregPhotoSaved(r)){ const t=pregPhotoSaveToast(r); if(t) toast(t); return; }
+  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }
   state.pregnancy.moments.push({id:uid(), photoId:d.photoId, week, note:(d.note||'').trim(), at:now()});
   const up=momentDraft===d&&saveSheetIsUp('saveMoment()'); if(momentDraft===d) momentDraft=null;
   persist(); if(up){ closeSheet(); pregGo('moments'); } else render(); toast(r.status==='pending'?pregPhotoSaveToast(r):'Moment saved 🤍');
@@ -19630,11 +19637,11 @@ async function saveJourneyMoment(){
   if(d.photoData){
     if(d.saving) return;
     const preg=pregNow(), me=myUid();
-    if(isPreg){ photoSave=await savePregPhotoDraft(d); photoId=d.photoId; } // pregnancy-card bytes stay owner-gated (05)
-    else { photoId=uid(); photoSave=await saveDraftPhoto(d,photoId,null); }
+    photoSave=await savePregPhotoDraft(d,isPreg?{preg:true}:{quiet:true}); photoId=d.photoId; // pregnancy-card bytes stay owner-gated (05)
     // another account or journey is up now: nothing of this one is written into it
     if(photoSave.status==='stale' || (isPreg && pregNow()!==preg)){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; }
-    if(isPreg && !pregPhotoSaved(photoSave)){ const t=pregPhotoSaveToast(photoSave); if(t) toast(t); return; }
+    // Not saved: the card stays as it was, its old photo with it, and the sheet is still there for another try.
+    if(!pregPhotoSaved(photoSave)){ toast(pregPhotoSaveToast(photoSave)); return; }
   }
   if(!photoId && !note && !(d.card.custom&&title)){ toast('Add a photo or a note'); return; }
   const rec={ photoId:photoId, note:note, date:date, who:d.who||'', at:saved.at||now(), updated:now() };
@@ -19785,11 +19792,7 @@ async function saveMsDraftPhoto(d){
   const fam=(window.LL&&window.LL.householdId)||null, me=myUid();
   const r=await saveDraftPhoto(d,d.newPhotoId,{quiet:true});
   if(r.status==='stale' || ((window.LL&&window.LL.householdId)||null)!==fam){ if(myUid()===me) toast(pregPhotoSaveToast({})); return false; } // another family is up now: nothing of this one is written into it
-  if(r.status!=='saved' && r.status!=='pending'){
-    const t='That photo didn’t save. Mind trying again?';
-    toast(r.reason==='too-large' ? 'That photo is too big to save. Try a smaller one.' : (window.cubbyErrText ? window.cubbyErrText({code:r.code||''}, t) : t));
-    return false;
-  }
+  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return false; }
   return d.newPhotoId;
 }
 async function saveMilestone(){
@@ -21241,7 +21244,7 @@ async function shareComposed(){
 async function savePhoto(){
   const tmp=document.createElement('canvas'); composeAny(tmp,900);
   const data=tmp.toDataURL('image/jpeg',0.7);
-  const pid=uid(); await PhotoStore.set(pid,data);
+  const pid=uid(); if(!await putPhoto(pid,data)) return;
   state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:photoEditor.captionText||'',createdAt:getWhen('when')});
   await persist(); photoEditor=null; render(); toast('Saved to gallery');
   const b=activeBaby();
@@ -21619,9 +21622,9 @@ function handleMonthly(input){
   // stamp is composed at view/download time. Old entries (pre-v168) keep their baked pixels.
   // Parent frames it through the same prep step as every other upload.
   openPhotoPrep(f,{aspect:1,maxDim:1440,q:0.8},async(data)=>{
+    const pid=uid(); if(!await putPhoto(pid,data)) return;
     const mm=monthlyMap();
     if(mm[i]){ mm[i].deleted=true; mm[i].deletedBy=myUid(); mm[i].deletedAt=now(); } // the replaced photo waits in Recently deleted, not gone
-    const pid=uid(); await PhotoStore.set(pid,data);
     state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,slot:i,clean:true,caption:slotLabel(i),createdAt:now()});
     await persist(); render(); toast(slotLabel(i)+' photo added');
   },()=>{});
@@ -21853,7 +21856,7 @@ async function saveCardImg(){
   tmp.onload=async()=>{
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
-    const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
+    const pid=uid(); if(!await putPhoto(pid, sc.toDataURL('image/jpeg',0.6))) return;
     state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:slotLabel(cardDraft.month)+' card',createdAt:now()});
     await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to gallery');
   };
@@ -22348,7 +22351,7 @@ async function savePosterImg(){
   tmp.onload=async()=>{
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
-    const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
+    const pid=uid(); if(!await putPhoto(pid, sc.toDataURL('image/jpeg',0.6))) return;
     state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:'Birth poster',createdAt:now()});
     await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to gallery');
   };

@@ -52,11 +52,11 @@ const get = (url) => new Promise((res) => {
 /* MUTANTS (--self-test). Each takes one guard out of the app the browser is served; each row in `red` must FAIL. */
 const MUTANTS = [
   { id: 'M1', what: 'the moment is saved whatever the photo store said', sections: ['F'], file: 'index', red: ['F no moment was saved'],
-    edits: [["  if(r.status!=='saved' && r.status!=='pending'){\n    const t='That photo didn’t save. Mind trying again?';", "  if(false){\n    const t='That photo didn’t save. Mind trying again?';"]] },
+    edits: [["  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return false; }", ""]] },
   { id: 'M2', what: 'the store waits for the server with no bound', sections: ['L'], file: 'store', red: ['L Save is not dead: the sheet closes and the moment is kept'],
     edits: [['  var PHOTO_WAIT_MS = 8000;', '  var PHOTO_WAIT_MS = 600000;']] },
   { id: 'M3', what: 'a photo too big to store is linked anyway', sections: ['Q'], file: 'index', red: ['Q no moment names a photo the server does not have'],
-    edits: [["  if(r.status!=='saved' && r.status!=='pending'){\n    const t='That photo didn’t save. Mind trying again?';", "  if(r.status!=='saved' && r.status!=='pending' && r.reason!=='too-large'){\n    const t='That photo didn’t save. Mind trying again?';"]] }
+    edits: [["  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return false; }", "  if(!pregPhotoSaved(r) && r.reason!=='too-large'){ toast(pregPhotoSaveToast(r)); return false; }"]] }
 ];
 
 /* ---------- outer phase: both emulators up, then re-run ourselves inside them ---------- */
