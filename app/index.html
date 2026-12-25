@@ -3104,6 +3104,8 @@ function toast(msg,opts){
    confirm that destroys something, and a success pill left over from the previous action lands
    across the button that does the destroying. */
 function hideToast(){ const t=$('#toast'); if(t){ clearTimeout(t._tm); t.classList.remove('show'); } }
+/* An Undo pop-up takes taps, so a leftover one comes down when the studio or an Album sheet opens. */
+function dropUndo(){ if(document.querySelector('#toast .toast-act')) hideToast(); }
 let _loaderTimer=null;
 function showLoader(msgs){
   hideLoader();
@@ -7310,6 +7312,7 @@ var WWA={
   "mat.bp":"Logging blood pressure keeps your home and clinic readings together for your care team. It's part of your private health logs, and you choose who can see that category."
 };
 function openSheet(html,accent){
+  if(view==='album') dropUndo();
   const s=$('#sheet');
   // Step navigation: if a DIFFERENT sheet is open, remember it so this one can go back to it.
   // Same-title re-renders (toggling a unit, adding a row) replace in place, no phantom back step.
@@ -20499,16 +20502,17 @@ function lookThumb(k){
   return ed._thumbs[k];
 }
 function renderStudio(){
+  dropUndo();
   const ed=photoEditor, a=ed.adj;
   const tool=ed.tool||'Look';
   const fmt=ed.format||'orig', isCard=fmt!=='orig';
-  const stChip=(sel,label,act,args)=>`<div class="chip ${sel?'sel':''}"${uiAct(act,args)}>${label}</div>`;
+  const stChip=(sel,label,tap)=>`<div class="chip ${sel?'sel':''}"${tap}>${label}</div>`;   // `tap` is uiAct(…), named at the call
   const row=h=>`<div class="chip-row">${h}</div>`;
   const sec=(t,h)=>`<div class="sec-title">${t}</div>${row(h)}`;
   let panel='';
   if(tool==='Look'){
     panel=`<div class="st-row"><b>Look</b><span><button class="st-link" onclick="autoEnhance()">Auto-enhance${proTag('enhance')}</button><button class="st-link" onclick="cutoutBackground()">Cut out${proTag('cutout')}</button></span></div>
-      ${ed.cutImg?row(stChip(ed.cutout,'Cutout','setCutout',[true])+stChip(!ed.cutout,'Original','setCutout',[false])):''}
+      ${ed.cutImg?row(stChip(ed.cutout,'Cutout',uiAct('setCutout',[true]))+stChip(!ed.cutout,'Original',uiAct('setCutout',[false]))):''}
       <div class="st-looks">${Object.keys(PRESETS).map(k=>`<button class="st-look ${ed.preset===k?'sel':''}"${uiAct('applyPreset',[k])}><img src="${lookThumb(k)}" alt=""><span>${k==='Mono'?'Gentle B&amp;W':k}</span></button>`).join('')}</div>`;
   } else if(tool==='Adjust'){
     panel=slider('Brightness','bright',80,120,a.bright)+slider('Warmth','warm',0,100,a.warm)+slider('Contrast','contrast',80,130,a.contrast)
@@ -20519,11 +20523,11 @@ function renderStudio(){
     if(isCard){
       panel+=sec('Style',MOMENT_TEMPLATES.map(([k,l])=>{const lk=proLocked('templates',k);return `<div class="chip ${(ed.template||'classic')===k?'sel':''}${lk?' lk':''}" onclick="setTemplate('${hArg(k)}')">${lk?'✨ ':''}${l}</div>`;}).join(''))
         +sec('Colour',Object.keys(MOMENT_PALETTES).map(k=>{const q=MOMENT_PALETTES[k];const lk=proLocked('palettes',k);return `<div class="chip ${(ed.palette||'Cream')===k?'sel':''}${lk?' lk':''}" onclick="setPalette('${hArg(k)}')"><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:linear-gradient(135deg,${q.bg1},${q.accent});margin-right:6px;vertical-align:-1px"></span>${lk?'✨ ':''}${k}</div>`;}).join(''))
-        +sec('Decorations',[['none','None'],['balloons','🎈 Balloons'],['confetti','🎉 Confetti'],['stars','✨ Stars']].map(([k,l])=>stChip((ed.decor||'none')===k,l,'setDecor',[k])).join(''));
-      if(ed.decor&&ed.decor!=='none') panel+=row([['low','Calm'],['med','More']].map(([k,l])=>stChip((ed.decorDensity||'low')===k,l,'setDecorDensity',[k])).join('')+stChip(ed.anim,ed.anim?'❚❚ Stop':'▶ Animate','toggleAnim'));
+        +sec('Decorations',[['none','None'],['balloons','🎈 Balloons'],['confetti','🎉 Confetti'],['stars','✨ Stars']].map(([k,l])=>stChip((ed.decor||'none')===k,l,uiAct('setDecor',[k]))).join(''));
+      if(ed.decor&&ed.decor!=='none') panel+=row([['low','Calm'],['med','More']].map(([k,l])=>stChip((ed.decorDensity||'low')===k,l,uiAct('setDecorDensity',[k]))).join('')+stChip(ed.anim,ed.anim?'❚❚ Stop':'▶ Animate',uiAct('toggleAnim')));
       if(canRecordVideo()) panel+=`<button class="btn-ghost" onclick="recordVideo()">Save as video ✨</button>`;
     } else {
-      panel+=sec('Frame',['None','Cream','Polaroid','Rounded'].map(f=>stChip(ed.frame===f,f,'setFrame',[f])).join(''));
+      panel+=sec('Frame',['None','Cream','Polaroid','Rounded'].map(f=>stChip(ed.frame===f,f,uiAct('setFrame',[f]))).join(''));
     }
   } else if(tool==='Words'){
     panel=`<input class="cap-input" id="phCap" placeholder="${isCard?'Caption e.g. First smile':'Milestone label (optional) e.g. First smile'}" value="${escapeHtml(ed.captionText||'')}" oninput="photoEditor.captionText=this.value;drawPhoto()">
@@ -20532,15 +20536,15 @@ function renderStudio(){
       panel+=sec('Font',MOMENT_FONTS.map(([k,l])=>{const lk=proLocked('fonts',k);return `<div class="chip ${(ed.font||'Fraunces')===k?'sel':''}${lk?' lk':''}" onclick="setMomentFont('${jArg(k)}')" style="font-family:${cssFont(k)}">${lk?'✨ ':''}${l}</div>`;}).join(''));
     } else {
       const STAMPS=[['none','None'],['minimal','Minimal'],['corner','Corner'],['badge','Badge'],['ribbon','Ribbon'],['arc','Card'],['month','Big month']];
-      panel+=sec('Keepsake stamp',STAMPS.map(([k,l])=>stChip(ed.stamp===k,l,'setStamp',[k])).join(''));
-      if(ed.stamp!=='none') panel+=sec('Stamp tone',[['light','Light'],['dark','Dark'],['cream','Cream']].map(([k,l])=>stChip(ed.stampTone===k,l,'setStampTone',[k])).join(''));
-      if(!['none','ribbon','month'].includes(ed.stamp)) panel+=sec('Position',[['tl','Top L'],['tr','Top R'],['bl','Bottom L'],['br','Bottom R'],['center','Center']].map(([k,l])=>stChip(ed.stampPos===k,l,'setStampPos',[k])).join(''));
+      panel+=sec('Keepsake stamp',STAMPS.map(([k,l])=>stChip(ed.stamp===k,l,uiAct('setStamp',[k]))).join(''));
+      if(ed.stamp!=='none') panel+=sec('Stamp tone',[['light','Light'],['dark','Dark'],['cream','Cream']].map(([k,l])=>stChip(ed.stampTone===k,l,uiAct('setStampTone',[k]))).join(''));
+      if(!['none','ribbon','month'].includes(ed.stamp)) panel+=sec('Position',[['tl','Top L'],['tr','Top R'],['bl','Bottom L'],['br','Bottom R'],['center','Center']].map(([k,l])=>stChip(ed.stampPos===k,l,uiAct('setStampPos',[k]))).join(''));
     }
   } else {
     const ssz=ed.stickerSize||0.13, nSt=(ed.stickers||[]).length;
     panel=sec('Stickers'+(ed.activeSticker?' · tap the photo to place':''),STICKERS.map(e=>{const lk=proLocked('stickers',e);return `<div class="chip ${ed.activeSticker===e?'sel':''}${lk?' lk':''}" onclick="selectSticker('${hArg(e)}')" style="font-size:18px;padding:6px 11px">${e}</div>`;}).join(''))
-      +row([['S',0.09],['M',0.13],['L',0.2]].map(([l,v])=>stChip(Math.abs(ssz-v)<0.001,l,'setStickerSize',[v])).join('')+(nSt?`<div class="chip" onclick="undoSticker()">↶ Undo</div><div class="chip" onclick="clearStickers()">Clear (${nSt})</div>`:''));
-    if(isCard) panel+=sec('Bear art',stChip(ed.character,`${escapeHtml((activeBaby()||{}).name||'Baby')}&rsquo;s bear`,'setChar')+CHAR_ART.map(c=>stChip(ed.charArt===c[0],c[1],'setCharArt',[c[0]])).join(''));
+      +row([['S',0.09],['M',0.13],['L',0.2]].map(([l,v])=>stChip(Math.abs(ssz-v)<0.001,l,uiAct('setStickerSize',[v]))).join('')+(nSt?`<div class="chip" onclick="undoSticker()">↶ Undo</div><div class="chip" onclick="clearStickers()">Clear (${nSt})</div>`:''));
+    if(isCard) panel+=sec('Bear art',stChip(ed.character,`${escapeHtml((activeBaby()||{}).name||'Baby')}&rsquo;s bear`,uiAct('setChar'))+CHAR_ART.map(c=>stChip(ed.charArt===c[0],c[1],uiAct('setCharArt',[c[0]]))).join(''));
   }
   const pill=(!isPro()&&usesProStyles())?`<div class="st-pill">✨ ${ed._styleCharged?'Pro styles unlocked for this card, share away':`Pro styles on this card · ${tasteLeft('styles')} free share${tasteLeft('styles')===1?'':'s'} left`}</div>`:'';
   return `<div class="st-top"><button class="st-cancel" onclick="discardPhoto()">Cancel</button><button class="st-done" onclick="savePhoto()">Done</button></div>

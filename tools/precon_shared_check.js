@@ -425,6 +425,8 @@ const seed = (over) => Object.assign({
       syncSharedPrecon: fnSrc(storeSrc, 'async function syncSharedPrecon(uidNow)'),
       syncPregJourney: fnSrc(storeSrc, 'async function syncPregJourney(uidNow)'),
       plainCopy: fnSrc(storeSrc, 'function plainCopy(x)'),
+      samePreg: fnSrc(storeSrc, 'function samePreg(a, b)'),
+      pregListOf: fnSrc(storeSrc, 'function pregListOf(p)'),
       ensurePregFields: fnSrc(idxSrc, 'function ensurePregFields(p)'),
       /* applyPregJourney runs every snapshot through ing().blob(), store-firebase's handle on
          window.cubbyIngest. Both come in verbatim too, so this run grades the ingest the real
@@ -467,7 +469,7 @@ const seed = (over) => Object.assign({
         };
         const DEVICE = `
           var state = { pregnancy: null };
-          var pregShared = [], pregOwner = null;
+          var pregShared = [], pregSharedFor = null, pregOwner = null;
           var knownPregJourney = null, knownPrecon = null, preconDenied = false, booted = false;
           var matBare = null, matOwner = null; // applyPregJourney folds a health answer kept aside (store-firebase.js)
           var pregSeen = null, auth = { currentUser: { uid: uid } }; // and leaves the page alone on an answer that brings nothing new
@@ -486,6 +488,8 @@ const seed = (over) => Object.assign({
           ${need.stableStringify}
           ${need.pregJourneyData}
           ${need.plainCopy}
+          ${need.samePreg}
+          ${need.pregListOf}
           ${need.applyPregJourney}
           ${need.syncSharedPrecon}
           ${need.syncPregJourney}
