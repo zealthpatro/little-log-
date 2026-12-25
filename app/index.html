@@ -687,6 +687,8 @@ body{
 }
 .icon-btn:active{transform:scale(.92);}
 .icon-btn svg{width:20px;height:20px;}
+/* 320px with three header buttons (the Album's camera): her age stays on one line. */
+@media (max-width:359px){ .topbar{gap:6px;} .baby-pill{padding:6px 0;gap:8px;} }
 
 /* ============ SCROLL AREA ============ */
 .scroll{flex:1;overflow-y:auto;padding:4px var(--gutter) 110px;-webkit-overflow-scrolling:touch;}
@@ -1416,7 +1418,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ring{position:relative;width:74px;height:74px;flex-shrink:0;}
 .ring svg{transform:rotate(-90deg);}
 .ring .rt{font-family:var(--font-display);font-weight:600;font-size:var(--fs-head);position:absolute;inset:0;display:grid;place-items:center;}
-.ms-hero .mh-body .a,.hub-ill-t{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;}
+.ms-hero .mh-body .a,.hub-ill-t,.al-head h3{font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;}
 .ms-hero .mh-body .b{font-size:var(--fs-body);color:var(--ink-soft);font-weight:600;margin-top:3px;}
 .ms-row{display:flex;align-items:center;gap:13px;background:var(--surface);border-radius:var(--r-card);padding:12px 14px;margin-bottom:var(--row);box-shadow:var(--elev-card);cursor:pointer;transition:transform .12s;}
 .ms-row:active{transform:scale(.985);}
@@ -1493,14 +1495,6 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .gl-empty{padding:26px 16px;text-align:center;color:var(--ink-soft);font-weight:700;font-size:var(--fs-base);}
 .rel-chip.on{border-color:var(--star);background:var(--star-soft);color:var(--ink);}
 
-/* ---- photo studio ---- */
-.ph-drop{border:2.5px dashed var(--line);border-radius:var(--r-card);padding:40px 24px;text-align:center;background:var(--surface);cursor:pointer;margin-bottom:20px;transition:border-color .2s;}
-.ph-drop:active{border-color:var(--feed);}
-.ph-drop .pd-ico{width:56px;height:56px;border-radius:var(--r-lg);background:var(--feed-soft);color:var(--feed);display:grid;place-items:center;margin:0 auto 14px;}
-.ph-drop .pd-ico svg{width:28px;height:28px;}
-.ph-drop p{font-weight:800;font-size:var(--fs-input);}
-.ph-drop span{font-size:var(--fs-body);color:var(--ink-soft);font-weight:600;}
-.canvas-wrap{border-radius:var(--r-card);overflow:hidden;background:var(--surface-2);margin-bottom:16px;display:flex;justify-content:center;box-shadow:var(--elev-float);}
 #photoCanvas{max-width:100%;height:auto;display:block;}
 .chip-row{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;-webkit-overflow-scrolling:touch;}
 .chip-row::-webkit-scrollbar{height:0;}
@@ -1527,7 +1521,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ps-up svg{width:18px;height:18px;}
 .av-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 16px;}
 .av-opt{aspect-ratio:1;border-radius:14px;overflow:hidden;border:3px solid transparent;cursor:pointer;}
-.av-opt img{width:100%;height:100%;object-fit:cover;display:block;}
+.av-opt img,.al-item img{width:100%;height:100%;object-fit:cover;display:block;}
 .av-opt.sel{border-color:var(--star);}
 .loader-ov{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:rgba(58,47,40,.34);backdrop-filter:blur(3px);animation:rise .22s ease;}
 .loader-card{background:var(--surface);border-radius:22px;padding:26px 30px;display:flex;flex-direction:column;align-items:center;gap:15px;box-shadow:var(--elev-over);max-width:74%;}
@@ -1606,10 +1600,81 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .sw.on{background:var(--feed);}
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--knob);transition:transform .2s;box-shadow:var(--elev-chip);}
 .sw.on::after{transform:translateX(20px);}
-.gallery{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
-.gal-item{position:relative;border-radius:var(--r-card);overflow:hidden;box-shadow:var(--elev-lift);cursor:pointer;aspect-ratio:1;background:var(--surface-2);}
-.gal-item img{width:100%;height:100%;object-fit:cover;display:block;}
-.gal-item .cap{position:absolute;bottom:0;left:0;right:0;padding:18px 10px 8px;background:linear-gradient(transparent,rgba(0,0,0,.55));color:#fff;font-size:var(--fs-caption);font-weight:800;}
+
+/* ---- album: stream, moments, keepsakes, studio ---- */
+.add-opt{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-card);padding:13px 15px;margin-bottom:9px;cursor:pointer;font-family:var(--font-body);color:var(--ink);min-height:44px;}
+.add-opt b{font-size:var(--fs-base);font-weight:800;}
+.add-opt span{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft);}
+.al-chips{margin-bottom:6px;}
+.al-chips .chip{min-height:44px;}
+.al-group{margin-bottom:var(--stack);}
+.al-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:6px 2px 9px;}
+.al-sub{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft);}
+.al-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;border-radius:var(--r-card);overflow:hidden;}
+.al-item{border:none;padding:0;aspect-ratio:1;background:var(--surface-2);cursor:pointer;}
+.al-after{text-align:right;}
+.al-cardlink{border:none;background:none;min-height:44px;padding:8px 2px;cursor:pointer;font-family:var(--font-body);font-weight:800;font-size:var(--fs-body);color:var(--ink);text-decoration:underline;text-underline-offset:3px;}
+.mo-next{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:var(--stack);}
+.mo-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:none;background:var(--surface);box-shadow:var(--elev-card);border-radius:var(--r-card);padding:14px;cursor:pointer;font-family:var(--font-body);color:var(--ink);min-width:0;}
+.mo-card img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r-xs);margin-bottom:4px;}
+.mo-card b{font-size:var(--fs-base);font-weight:800;line-height:1.25;}
+.mo-card span{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft);}
+.mo-journal{margin-bottom:var(--stack);}
+.mo-row{display:flex;align-items:center;gap:13px;width:100%;text-align:left;border:none;background:none;padding:7px 0;cursor:pointer;font-family:var(--font-body);color:var(--ink);}
+.mo-row img,.mo-row i{width:64px;height:64px;flex:none;border-radius:var(--r-ctl);object-fit:cover;background:var(--surface-2);display:grid;place-items:center;color:var(--ink-faint);}
+.mo-row i svg{width:24px;height:24px;}
+.mo-row>span,.kp-row>span{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.mo-row b{font-size:var(--fs-base);font-weight:800;overflow-wrap:anywhere;}
+.mo-row span span{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft);overflow-wrap:anywhere;}
+.mo-browse{margin-bottom:var(--stack);}
+.mo-browse>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:2px;background:var(--surface);box-shadow:var(--elev-card);border-radius:var(--r-card);padding:14px 40px 14px 16px;position:relative;margin-bottom:10px;}
+.mo-browse>summary::-webkit-details-marker{display:none;}
+.mo-browse>summary::after{content:'›';position:absolute;right:16px;top:50%;transform:translateY(-50%);font-size:var(--fs-title);color:var(--ink-faint);}
+.mo-browse[open]>summary::after{transform:translateY(-50%) rotate(90deg);}
+.mo-browse>summary b{font-size:var(--fs-base);font-weight:800;}
+.mo-browse>summary span{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft);}
+.kp-hero.mem-ready{display:flex;gap:14px;align-items:center;flex:none;cursor:default;padding:14px;margin-bottom:var(--stack);}
+.kp-hero.mem-ready:active{transform:none;}
+.kp-hero>img,.kp-hero>.kp-ph{width:92px;height:116px;flex:none;border-radius:var(--r-ctl);object-fit:cover;background:var(--surface-2);display:grid;place-items:center;color:var(--ink-faint);margin:0;}
+.kp-ph svg{width:28px;height:28px;}
+.kp-htext{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;}
+.kp-hero .mr-t{font-family:var(--font-display);font-weight:600;font-size:var(--fs-title);line-height:1.15;padding-right:26px;overflow-wrap:anywhere;}
+.kp-btn{border:none;cursor:pointer;background:var(--ink);color:var(--bg);font-family:var(--font-body);font-weight:800;font-size:var(--fs-base);padding:10px 18px;min-height:44px;border-radius:var(--r-ctl);}
+.kp-months{display:flex;gap:10px;overflow-x:auto;padding:2px 0 8px;margin-bottom:var(--stack);-webkit-overflow-scrolling:touch;}
+.kp-m{flex:none;display:flex;flex-direction:column;align-items:center;gap:5px;border:none;background:none;padding:0;cursor:pointer;font-family:var(--font-body);color:var(--ink-soft);font-size:var(--fs-caption);font-weight:800;}
+.kp-m img,.kp-m i{width:58px;height:58px;border-radius:var(--r-ctl);object-fit:cover;display:grid;place-items:center;}
+.kp-m i{border:2px dashed var(--line);font-style:normal;font-size:var(--fs-title);box-sizing:border-box;}
+.kp-m:not(.filled){color:var(--ink);}
+.kp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;border:none;background:none;padding:13px 16px;min-height:56px;cursor:pointer;font-family:var(--font-body);color:var(--ink);}
+.kp-row+.kp-row{border-top:1px solid var(--line);}
+.kp-row b{font-size:var(--fs-base);font-weight:800;}
+.kp-row span span{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft);}
+.kp-row i{font-style:normal;font-size:var(--fs-title);color:var(--ink-faint);}
+/* Studio: full screen. The photo keeps whatever height is left, so it is always all on screen. */
+.scroll.st-scroll{display:flex;flex-direction:column;overflow:hidden;padding:0;}
+.st-scroll>.active-banner{margin:6px 14px;flex:none;}
+.st-top{flex:none;display:flex;align-items:center;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top)) 16px 8px;}
+.st-cancel{border:none;background:none;min-height:44px;padding:8px 4px;cursor:pointer;font-family:var(--font-body);font-weight:700;font-size:var(--fs-base);color:var(--ink);}
+.st-done{border:none;min-height:44px;padding:9px 20px;border-radius:var(--r-pill);cursor:pointer;background:var(--ink);color:var(--bg);font-family:var(--font-body);font-weight:800;font-size:var(--fs-base);}
+.st-stage{flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center;padding:4px 16px;}
+.st-stage #photoCanvas{max-width:100%;max-height:100%;width:auto;height:auto;border-radius:var(--r-lg);box-shadow:var(--elev-float);}
+.st-pill{flex:none;text-align:center;font-size:var(--fs-small);font-weight:700;color:var(--ink-soft);padding:4px 16px 0;}
+.st-panel{flex:none;height:min(226px,29vh);overflow-y:auto;overflow-x:hidden;padding:8px 16px 4px;}
+.st-panel .sec-title{margin:6px 0 6px;}
+.st-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;}
+.st-row b{font-size:var(--fs-base);font-weight:800;}
+.kp-how{margin:calc(2px - var(--stack)) 0 var(--stack);}
+@media (max-width:359px){ .st-row{justify-content:flex-end;} .st-row b{display:none;} }
+.st-link{border:none;background:none;min-height:44px;padding:8px 6px;cursor:pointer;font-family:var(--font-body);font-weight:800;font-size:var(--fs-body);color:var(--note-ink);}
+.st-looks{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch;}
+.st-look{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;border:none;background:none;padding:0;cursor:pointer;font-family:var(--font-body);font-size:var(--fs-caption);font-weight:700;color:var(--ink-soft);}
+.st-look img{width:62px;height:62px;border-radius:var(--r-ctl);object-fit:cover;border:2.5px solid transparent;box-sizing:border-box;}
+.st-look.sel{color:var(--ink);font-weight:800;}
+.st-look.sel img{border-color:var(--ink);}
+.st-tools{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--surface);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));}
+.st-tools button{display:flex;flex-direction:column;align-items:center;gap:3px;min-height:52px;justify-content:center;border:none;background:none;cursor:pointer;font-family:var(--font-body);font-size:var(--fs-caption);font-weight:700;color:var(--ink-soft);border-radius:var(--r-ctl);}
+.st-tools button.on{color:var(--ink);background:var(--surface-2);}
+.st-tools svg{width:22px;height:22px;}
 
 /* ---- memories ---- */
 /* 18 was the last hand-set block gap in the shell, and it set the rhythm under the tab switcher on
@@ -1618,8 +1683,6 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .seg-full button{flex:1;padding:11px;font-size:var(--fs-base);}
 .mem-actions{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-bottom:var(--stack);}
 .mem-card{border:none;cursor:pointer;border-radius:var(--r-card);padding:18px;text-align:left;display:flex;flex-direction:column;gap:12px;background:var(--surface);box-shadow:var(--elev-lift);font-family:var(--font-body);color:var(--ink);transition:transform .14s;}
-/* Auto-magic memories: a "ready for you" rail of finished cards */
-.mem-rail{display:flex;gap:10px;overflow-x:auto;padding:2px 0 8px;margin-bottom:var(--stack);-webkit-overflow-scrolling:touch;}
 .mem-ready{position:relative;flex:0 0 150px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:14px;box-shadow:var(--elev-card);cursor:pointer;transition:transform .14s;}
 .jr-wrap{margin:6px 0 16px}
 .jr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
@@ -1650,13 +1713,10 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .mem-ready .mr-s{font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;margin-top:2px;line-height:1.3;}
 .mem-x{position:absolute;top:5px;right:7px;border:none;background:none;color:var(--ink-faint);font-size:var(--fs-title);line-height:1;cursor:pointer;opacity:.55;font-family:inherit;padding:2px;}
 .mem-card:active{transform:scale(.96);}
-.mem-card.hero{grid-column:span 2;flex-direction:row;align-items:center;gap:16px;background:linear-gradient(120deg,var(--feed),var(--pump));color:var(--on-accent);}
 .mem-card .mi{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:var(--feed-soft);color:var(--feed);flex-shrink:0;}
-.mem-card.hero .mi{background:rgba(255,255,255,.22);color:var(--on-accent);}
 .mem-card .mi svg{width:24px;height:24px;}
 .mem-card .mt{font-weight:800;font-size:var(--fs-lead);}
 .mem-card .mh{font-size:var(--fs-small);font-weight:600;opacity:.8;margin-top:2px;}
-.mem-card.hero .mbody{flex:1;}
 /* Watch them grow: the Memories card and its preview. The recorded video draws this same layout on a
    canvas (growDrawFrame); reduced motion is handled in openGrowVideo, which then never advances. */
 .mem-card.gv-entry{grid-column:span 2;flex-direction:row;align-items:center;gap:14px;}
@@ -1678,14 +1738,6 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .gv-cap{text-align:center;font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);margin-bottom:6px;}
 .gv-status{text-align:center;font-size:var(--fs-small);font-weight:600;color:var(--ink-faint);margin-top:8px;}
 .gv-act:disabled{opacity:.4;cursor:default;}
-.month-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
-.month-slot{aspect-ratio:1;border-radius:var(--r-card);overflow:hidden;position:relative;cursor:pointer;background:var(--surface-2);border:2px dashed var(--line);display:grid;place-items:center;transition:transform .12s;}
-.month-slot:active{transform:scale(.95);}
-.month-slot.filled{border:none;box-shadow:var(--elev-lift);}
-.month-slot img{width:100%;height:100%;object-fit:cover;}
-.month-slot .ml{position:absolute;bottom:0;left:0;right:0;padding:14px 6px 5px;background:linear-gradient(transparent,rgba(0,0,0,.6));color:#fff;font-size:var(--fs-caption);font-weight:800;text-align:center;}
-.month-slot .me{font-family:var(--font-display);font-size:var(--fs-lead);font-weight:600;color:var(--ink-faint);}
-.month-slot .me small{display:block;font-family:var(--font-body);font-size:var(--fs-micro);font-weight:800;letter-spacing:.04em;margin-top:2px;}
 .card-prev{width:100%;border-radius:var(--r-card);display:block;margin-bottom:16px;box-shadow:var(--elev-over);}
 .pick-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;}
 .pick-item{aspect-ratio:1;border-radius:var(--r-ctl);overflow:hidden;position:relative;cursor:pointer;border:3px solid transparent;}
@@ -1752,7 +1804,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .hub-row .a{font-weight:700;}
 .hub-row .b{font-size:var(--fs-small);color:var(--ink-soft);margin-top:2px;}
 .hub-list .hub-row{margin-bottom:0;border-radius:0;box-shadow:none;border-bottom:1px solid var(--line);}
-.hub-list{background:var(--surface);border-radius:var(--r-card);overflow:hidden;box-shadow:var(--elev-card);margin-bottom:var(--stack);}
+.hub-list,.kp-list{background:var(--surface);border-radius:var(--r-card);overflow:hidden;box-shadow:var(--elev-card);margin-bottom:var(--stack);}
 .hub-list .hub-row:last-child{border-bottom:none;}
 .hub-ill{background:var(--pump-soft);border-radius:var(--r-card);padding:14px 16px;margin-bottom:var(--row);cursor:pointer;}
 .hub-ill-s{font-size:var(--fs-small);color:var(--ink-soft);margin:2px 0 10px;}
@@ -3031,6 +3083,8 @@ function toast(msg,opts){
    confirm that destroys something, and a success pill left over from the previous action lands
    across the button that does the destroying. */
 function hideToast(){ const t=$('#toast'); if(t){ clearTimeout(t._tm); t.classList.remove('show'); } }
+/* An Undo pop-up takes taps, so a leftover one comes down when the studio or an Album sheet opens. */
+function dropUndo(){ if(document.querySelector('#toast .toast-act')) hideToast(); }
 let _loaderTimer=null;
 function showLoader(msgs){
   hideLoader();
@@ -3397,6 +3451,7 @@ window.cubbyEmptyPage=function(){
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
   _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
   photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft='';
+  momentsBrowseOpen=false; albumFilter='all'; _doneShot=null;   // her Album as she left it, and the photo she just finished
   try{ hideToast(); }catch(e){}
   try{ hideLoader(); }catch(e){}
   sweepPage(false);
@@ -3920,6 +3975,7 @@ function _renderView(){
   if(state.babies.length===0){ renderOnboard(); return; }
   const b = activeBaby();
   let main = '';
+  if(view==='album'&&photoEditor){ paintStudio(b); startTick(); if(heroTimer){ clearInterval(heroTimer); heroTimer=null; } return; }
   if(view==='home') main = renderHome();
   else if(view==='log') main = renderLogTab();
   else if(view==='album') main = renderAlbum();
@@ -3933,6 +3989,7 @@ function _renderView(){
   if(view!=='home') main = timerBanners() + main;
 
   const fab = quickFab(); // computed once: the scroll area pads for the button only when it shows
+  const albumAdd = view==='album'?`<button class="icon-btn" onclick="openAlbumAdd()" aria-label="Add a photo or moment">${I.camera}</button>`:'';
   paintShell('baby:'+view+':'+b.id, `
     <div class="topbar">
       <div class="baby-pill" onclick="openBabySheet()">
@@ -3943,6 +4000,7 @@ function _renderView(){
         </div>
       </div>
       ${FEATURES.den?`<button class="icon-btn ${view==='den'?'icon-on':''}" onclick="goDen()" aria-label="our den" style="font-size:17px">🧺</button>`:''}
+      ${albumAdd}
       <button class="icon-btn" data-themebtn onclick="toggleTheme()" aria-label="${themeResolved()==='night'?'switch to light':'switch to night'}" title="Appearance: ${themeModeLabel()}">${themeResolved()==='night'?I.sun:I.moon}</button>
       <button class="icon-btn" onclick="openSettings()" aria-label="settings">${I.settings}</button>
     </div>
@@ -4210,6 +4268,44 @@ const UI_ACTIONS={
   openDeleteRequest:()=>openDeleteRequest(),
   openGuardians:()=>openGuardians(),
   openDeleteAccount:()=>openDeleteAccount(),
+  // Album: the stream, the Add sheet, Moments, Keepsakes and the studio
+  setAlbumFilter:(k)=>setAlbumFilter(k),
+  openAlbumPhoto:(id)=>openAlbumPhoto(id),
+  editInStudio:(id)=>editInStudio(id),
+  makeCardFrom:(id)=>makeCardFrom(id),
+  shareAlbumPhoto:(id)=>shareAlbumPhoto(id),
+  addAlbumPhoto:()=>addAlbumPhoto(),
+  openAddMonthly:()=>openAddMonthly(),
+  openAlbumMomentAdd:()=>openAlbumMomentAdd(),
+  openAlbumAdd:()=>openAlbumAdd(),
+  addMonthlyPhoto:(i)=>{ closeSheet(); pickMonthly(i); },
+  browseMoments:()=>browseMoments(),
+  openCreateMoment:()=>openCreateMoment(),
+  openMomentDetail:(id)=>openMomentDetail(id),
+  openMilestone:(key)=>openMilestone(key),
+  openRelView:(id)=>openRelView(id),
+  openMemoryCard:(month)=>openMemoryCard(month),
+  openMemoryCardChooser:()=>openMemoryCardChooser(),
+  openThenNow:()=>openThenNow(),
+  makeCollage:()=>makeCollage(),
+  memDismiss:(key)=>memDismiss(key),
+  viewMonthly:(i)=>viewMonthly(i),
+  pickMonthly:(i)=>pickMonthly(i),
+  applyPreset:(k)=>applyPreset(k),
+  setStudioTool:(t)=>setStudioTool(t),
+  // The studio's chips (stChip): one setter each, the value passed as a value.
+  setCutout:(v)=>setCutout(v),
+  setDecor:(k)=>setDecor(k),
+  setDecorDensity:(d)=>setDecorDensity(d),
+  toggleAnim:()=>toggleAnim(),
+  setFrame:(f)=>setFrame(f),
+  setStamp:(s)=>setStamp(s),
+  setStampTone:(t)=>setStampTone(t),
+  setStampPos:(p)=>setStampPos(p),
+  setStickerSize:(s)=>setStickerSize(s),
+  setChar:()=>setChar(),
+  setCharArt:(s)=>setCharArt(s),
+  // Watch them grow (the Keepsakes card and its sheet)
   // The ask cards (askCard): the first-open coach marks and the install card say Got it or Not now.
   dismissCoach:(tab)=>dismissCoach(tab),
   dismissTip:(key)=>dismissTip(key),
@@ -7279,6 +7375,7 @@ var WWA={
   "mat.bp":"Logging blood pressure keeps your home and clinic readings together for your care team. It's part of your private health logs, and you choose who can see that category."
 };
 function openSheet(html,accent){
+  if(view==='album') dropUndo();
   const s=$('#sheet');
   // Step navigation: if a DIFFERENT sheet is open, remember it so this one can go back to it.
   // Same-title re-renders (toggling a unit, adding a row) replace in place, no phantom back step.
@@ -7344,7 +7441,8 @@ function confirmSheet(opts){
         +'<span style="flex:0 0 auto;color:var(--ink-soft,#6E635B)">'+escapeHtml(f&&f.label)+'</span>'
         +'<b style="color:var(--ink,#2C2521);overflow-wrap:anywhere;min-width:0">'+escapeHtml(f&&f.value)+'</b></div>'; }).join('')
       +'</div>'):'';
-  var bg=opts.danger?'var(--diaper)':'var(--feed)';
+  // On the red fill the ink is the page colour: cream in Day, deep in Night. --on-accent is dark in both.
+  var bg=opts.danger?'var(--danger-ink);--accent-ink:var(--bg)':'var(--feed)';
   openSheet('<h2>'+escapeHtml(opts.title||'Are you sure?')+'</h2>'+lead+facts+body
     +'<button class="btn-primary" style="background:'+bg+'" onclick="__confirmYes()">'+escapeHtml(opts.confirmLabel||'Confirm')+'</button>'
     +'<button class="btn-ghost" onclick="__confirmCancel()">'+escapeHtml(opts.cancelLabel||'Cancel')+'</button>','note');
@@ -8725,6 +8823,7 @@ function saveBaby(){
   const b={id:uid(),name,color:newBabyColor,birth:bd?new Date(bd+'T08:00').getTime():null,country:(cc||'who')};
   const sx=($('#bSex')&&$('#bSex').value)||''; if(sx) b.sex=sx;
   const bw=readBirthWeight('bWt','bWtU');
+  if(window.cubbyKeepBears) cubbyKeepBears(b);
   state.babies.push(b); state.activeBabyId=b.id; lastBabyBirth=bd;
   if(bw) setBirthWeight(b, bw);
   persist();
@@ -9012,7 +9111,7 @@ function journeyPromptsPreg(){
   return out.filter(x=>!x.done && !jDismissed(x.key,'pregnancy'));  // a done prompt never nags
 }
 // (The old baby prompt-rail generator was retired with the cutover to the gentle
-//  library; age-aware suggestions now come from glSuggested() over the catalogue.)
+//  library; age-aware suggestions now come from glNextUp() over the catalogue.)
 /* ---------- Journey: a photo with someone (relationship captures) ---------- */
 var relDraft=null;
 // relation: 'uid:<uid>' for a circle member, else a RELATION_BEAR key ('nana','grandpa',...). label: display text. pendingId: id of a pending journeyRel entry being fulfilled (or null).
@@ -13761,7 +13860,7 @@ function savePregnancy(){
      and appointment history, and synced the loss to everyone. No confirm, no undo. The trigger is
      the single most likely next event in this family's life.
      Archive it first. The shape is the one endPregnancy already writes, with loss:false — the
-     branch memoryCandidates has always read for and nothing ever wrote. */
+     branch keepsakeReady reads for and nothing ever wrote. */
   const prev=state.pregnancy;
   /* Her wellbeing notes are HERS, not the pregnancy's. They live in mhealth/{owner}/cat/mood — one
      document per woman, across every pregnancy — and syncMaternal writes that whole category with
@@ -16416,6 +16515,7 @@ function welcomeBaby(){
      is wrong for the mother who welcomes her baby a fortnight late from the wrong date, so if she
      never touched either box we re-derive it here against the birth she actually picked. */
   const ga=gestUntouched('wbGw') ? gestFromDue(p.dueDate, birth) : readGestAge('wbGw','wbGd');
+  if(window.cubbyKeepBears) cubbyKeepBears(b);
   state.babies.push(b); state.activeBabyId=b.id;
   if(bw) setBirthWeight(b, bw);
   setGestAge(b, ga);
@@ -19614,8 +19714,9 @@ var GL_WORDNUM={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,t
 function cardAgeBand(t){
   t=(t||'').trim(); const low=t.toLowerCase();
   if(!t||low==='anytime'||low==='any month'||low==='festival'||low.indexOf('birth/anytime')>=0) return null;
+  if(/^week [1-9]$/.test(low)) return [0,1.5];   // a baby's first weeks; only baby cards are asked for a band
   if(/week|trimester|due date|final (week|month|day)|approx week/i.test(low)) return null;   // pregnancy timings
-  if(/newborn|birth day|hospital discharge|^day \d|^week [1-9]$/i.test(low)) return [0,1.5];
+  if(/newborn|birth day|hospital discharge|^day \d/i.test(low)) return [0,1.5];
   let m=low.match(/^month (\d+)$/); if(m){ const n=+m[1]; return [n-1,n+1]; }
   m=low.match(/^(\d+)\s*-\s*(\d+)\s*months?$/); if(m) return [+m[1]-1,+m[2]];
   m=low.match(/^(\d+)\s*months?$/); if(m){ const n=+m[1]; return [n-1,n+2]; }
@@ -19623,16 +19724,33 @@ function cardAgeBand(t){
   m=low.match(/^([a-z-]+)\s+years? old$/); if(m&&GL_WORDNUM[m[1]]!=null){ const n=GL_WORDNUM[m[1]]*12; return [n-1,n+3]; }
   return null;
 }
-function glSuggested(b){
-  const mo=babyMonths(); const saved=journeySaved();
-  const cards=glCat().filter(c=>c.stage==='Baby' && !saved[c.id] && c.t!==3 && c.section!=='Custom moments');
-  const scored=[];
-  cards.forEach(c=>{ const band=cardAgeBand(c.timing); if(band && mo>=band[0]-0.5 && mo<=band[1]+0.5) scored.push({c:c, w:band[1]-band[0]}); });
-  scored.sort((a,b)=>a.w-b.w);                       // narrower band = more specific to right now
-  let pick=scored.slice(0,5).map(x=>x.c);
-  if(pick.length<3){ const extra=cards.filter(c=>(c.section==='Firsts'||c.section==='About me') && !cardAgeBand(c.timing) && pick.indexOf(c)<0).slice(0,3-pick.length); pick=pick.concat(extra); }
-  return pick;
+/* Nothing past his age: an idea is offered once his age reaches its band. What she saved always shows. */
+function glInAge(c){ const band=cardAgeBand(c.timing); return !band||band[0]<=cardMonths(); }
+/* The month an "N months old" card is for, or null. */
+function glMonthOf(c){ const m=String(c.timing||'').toLowerCase().match(/^([a-z-]+)\s+(months?|years?) old$/); return (m&&GL_WORDNUM[m[1]]!=null)?GL_WORDNUM[m[1]]*(m[2].charAt(0)==='y'?12:1):null; }
+/* A first she has already marked, as a milestone or in her own words, is not offered back to her. */
+const GL_MS_CARDS={smile:['LC-124'],laugh:['LC-125'],roll:['LC-126'],headup:['LC-127'],sit:['LC-128'],crawl:['LC-129'],pull:['LC-130'],
+  stand:['LC-131'],walk:['LC-132','LC-133'],run:['LC-134'],climb:['LC-135'],wave:['LC-136'],clap:['LC-137'],point:['LC-138'],
+  firstword:['LC-139'],tooth:['LC-142'],sleepnight:['LC-144'],solids:['LC-145'],spoon:['LC-148'],dance:['LC-150']};
+function glMarked(){
+  const saved=journeySaved(), ms=babyMilestones(), out=new Set();
+  const names=new Set(Object.keys(saved).map(id=>saved[id]&&saved[id].title).concat(ms.map(m=>m.title)).filter(Boolean).map(t=>t.trim().toLowerCase()));
+  ms.forEach(m=>(GL_MS_CARDS[m.key]||[]).forEach(id=>out.add(id)));
+  glCat().forEach(c=>{ if(c.stage==='Baby'&&names.has((c.cap||'').trim().toLowerCase())) (Object.values(GL_MS_CARDS).find(g=>g.indexOf(c.id)>=0)||[c.id]).forEach(id=>out.add(id)); });
+  return out;
 }
+/* Two ideas, not five: this month's card, and one first that fits now. */
+function glNextUp(b){
+  const saved=journeySaved(), cm=cardMonths(), marked=glMarked();
+  const open=glCat().filter(c=>c.stage==='Baby'&&!saved[c.id]&&!marked.has(c.id)&&c.t!==3&&c.section!=='Custom moments'&&glInAge(c));
+  const fits=c=>{ const band=cardAgeBand(c.timing); return !band||band[1]>=cm; };
+  const monthly=open.find(c=>glMonthOf(c)===cm);
+  const first=open.find(c=>c!==monthly&&c.section==='Firsts'&&cardAgeBand(c.timing)&&fits(c))||open.find(c=>c!==monthly&&c.section==='Firsts'&&fits(c));
+  const out=[monthly,first].filter(Boolean);
+  for(const c of open){ if(out.length>=2) break; if(out.indexOf(c)<0&&glMonthOf(c)===null&&fits(c)) out.push(c); }   // another month's card is not next
+  return out;
+}
+function momentWhen(c){ return glMonthOf(c)!=null?'This month · add a photo':'Whenever it comes'; }
 function glDateLabel(d){ if(!d) return 'Saved'; var dt=(typeof d==='number')?new Date(d):new Date(String(d)+'T08:00'); if(isNaN(dt.getTime())) dt=new Date(); return dt.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}); }
 function glCardHtml(card, opts){
   opts=opts||{}; const saved=glGetSaved(card.id);
@@ -19651,7 +19769,7 @@ function glGroupHtml(section, open){
   const saved=journeySaved();
   // filler (tier 3) stays hidden unless already saved; the catalogue "Custom moments" prompt
   // cards are collapsed into the Create-your-own button (less-is-more), saved ones still show.
-  let cards=glCat().filter(c=>c.stage==='Baby' && c.section===section && (saved[c.id]||c.t!==3));
+  let cards=glCat().filter(c=>c.stage==='Baby' && c.section===section && (saved[c.id]||(c.t!==3&&glInAge(c))));
   if(section==='Custom moments'){ const cust=Object.keys(saved).filter(id=>saved[id]&&saved[id].custom).map(id=>glCard(id)).filter(Boolean); cards=cust.concat(cards.filter(c=>saved[c.id])); }
   if(!cards.length) return '';
   const savedN=cards.filter(c=>saved[c.id]).length, ideasN=cards.length;
@@ -19659,41 +19777,52 @@ function glGroupHtml(section, open){
   return `<details class="gl-group" ${open?'open':''} data-sec="${escapeHtml(section)}"><summary><span class="gt">${escapeHtml(section)}</span><span class="gc">${count}</span></summary><div class="gl-grid">${cards.map(c=>glCardHtml(c)).join('')}</div></details>`;
 }
 function glOpenSection(suggested, order){ for(var i=0;i<suggested.length;i++){ if(order.indexOf(suggested[i].section)>=0) return suggested[i].section; } return order.indexOf('Firsts')>=0?'Firsts':order[0]; }
-// Existing logged milestones stay viewable here (gentle, no ring / no "N of M") so the
-// full cutover from the old milestones surface loses no data.
-function glMarkedList(b){
-  const done=(typeof babyMilestones==='function')?babyMilestones():[];
-  if(!done.length) return '';
-  const rows=done.slice().sort((a,b)=>b.achievedAt-a.achievedAt).map(m=>`<div class="ms-row done" onclick="openMilestone('${hArg(m.key)}')"><div class="ms-check">${I.check}</div>${m.photoId?`<img class="ms-thumb" src="${photoSrc(m.photoId)}">`:''}<div class="ms-body"><div class="a">${escapeHtml(m.title)}</div><div class="b">${new Date(m.achievedAt).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}</div></div></div>`).join('');
-  return `<details class="gl-group" style="margin-top:14px"><summary><span class="gt">Milestones you’ve marked</span><span class="gc">${done.length} saved</span></summary><div style="padding:11px 13px">${rows}</div></details>`;
+/* His moments, newest first: saved ideas, marked milestones (kept from the old milestones list, so nothing
+   is lost) and photos with someone. A journal, not a checklist. */
+function momentTime(s){ if(s.date){ const t=new Date(String(s.date)+'T09:00').getTime(); if(!isNaN(t)) return t; } return s.at||s.updated||0; }
+function momentsJournal(){
+  const b=activeBaby(); if(!b) return [];
+  const out=[], saved=journeySaved();
+  Object.keys(saved).forEach(id=>{ const s=saved[id]; if(!s) return; const c=glCard(id);
+    out.push({t:momentTime(s), title:(c&&c.cap)||s.title||'A moment', note:s.note||'', detail:s.note||((c&&c.section!=='Custom moments')?c.section:''),
+      img:s.photoId?photoSrc(s.photoId):((c&&c.art)?'journey-art/'+c.art:''), act:uiAct('openMomentDetail',[id])}); });
+  babyMilestones().forEach(m=>out.push({t:m.achievedAt, title:m.title, note:m.note||'', detail:m.note||'Firsts', img:m.photoId?photoSrc(m.photoId):'', act:uiAct('openMilestone',[m.key])}));
+  journeyRel(b.id).forEach(r=>{ if(r.photoId) out.push({t:r.at, title:'With '+r.label, note:'', detail:'Together', img:photoSrc(r.photoId), act:uiAct('openRelView',[r.id])}); });
+  return out.sort((x,y)=>y.t-x.t);
 }
+let momentsBrowseOpen=false;
 function renderJourneyLibrary(){
   const b=activeBaby();
   if(!b) return `<div class="gl-empty">Add your baby to start saving moments.</div>`;
   const name=escapeHtml(b.name||'Baby');
   const loss=!!myLossHolding();                    // loss-safe: no guided prompts while holding
   const order=(window.JOURNEY_CAT?window.JOURNEY_CAT.order:[]).filter(s=>s!=='Before you arrived');
-  const suggested=loss?[]:glSuggested(b);
-  const openSec=glOpenSection(suggested, order);
+  const next=loss?[]:glNextUp(b);
+  const openSec=glOpenSection(next, order);
   const groups=order.map(s=>glGroupHtml(s, s===openSec)).join('');
-  const relAll=journeyRel(b.id);
-  const relGrid=relAll.length?`<div class="sec-title" style="margin-top:8px">Together</div><div class="rel-grid">${relAll.map(r=> r.photoId
-    ?`<div class="rel-done" onclick="openRelView('${hArg(r.id)}')"><img src="${photoSrc(r.photoId)}" alt="${escapeHtml(r.label)}"><div class="rel-cap">${escapeHtml(r.label)}</div></div>`
-    :`<div class="rel-done rel-pending" onclick="openRelCapture('${jArg(r.relation)}','${jArg(r.label)}','${hArg(r.id)}')"><div class="rel-ph">${I.camera}</div><div class="rel-cap">${escapeHtml(r.label)}</div></div>`).join('')}</div>`:'';
+  const nextHtml=next.length?`<div class="sec-title" style="margin-top:0">Next up for ${name}</div><div class="mo-next">${next.map(c=>`<button class="mo-card"${uiAct('openMomentDetail',[c.id])}>${c.art?`<img src="journey-art/${escapeHtml(c.art)}" alt="" loading="lazy">`:''}<b>${escapeHtml(c.cap||'A moment')}</b><span>${momentWhen(c)}</span></button>`).join('')}</div>`:'';
+  const rows=momentsJournal();
+  const journal=rows.length
+    ?`<div class="mo-journal">${rows.map(r=>`<button class="mo-row"${r.act}>${r.img?`<img src="${escapeHtml(r.img)}" alt="" loading="lazy">`:`<i>${I.star}</i>`}<span><b>${escapeHtml(r.title)}</b><span>${new Date(r.t).toLocaleDateString(undefined,{day:'numeric',month:'short'})}${r.detail?' · '+escapeHtml(r.detail):''}</span></span></button>`).join('')}</div>`
+    :`<div class="csub" style="margin:0 0 14px">Save the first one whenever you like.</div>`;
+  const waiting=journeyRel(b.id).filter(r=>!r.photoId);
+  const relGrid=waiting.length?`<div class="rel-grid">${waiting.map(r=>`<div class="rel-done rel-pending" onclick="openRelCapture('${jArg(r.relation)}','${jArg(r.label)}','${hArg(r.id)}')"><div class="rel-ph">${I.camera}</div><div class="rel-cap">${escapeHtml(r.label)}</div></div>`).join('')}</div>`:'';
   const addSomeone=loss?'':`<div class="add-row" onclick="openAddSomeone()">${I.plus} Add someone special</div>`;
   const petRow=(b.hasPet)
     ? `<div class="ms-petbar">🐾 <b>${escapeHtml(b.petName||'Your pet')}&rsquo;s</b> firsts are on<button class="ms-petedit" onclick="openPetSetup()">edit</button></div>`
     : (loss?'':`<button class="ms-petadd" onclick="openPetSetup()">🐾 Have a pet? Add their firsts together</button>`);
   return `<div class="fade-in" id="glRoot">
-    <div class="gl-head"><div class="a">${name}’s moments</div><div class="b">Capture the little things, in your own time.</div></div>
-    <div class="field gl-search"><input id="glSearch" placeholder="Search moments, firsts, family…" autocomplete="off" oninput="glFilter(this.value)"></div>
-    ${suggested.length?`<div class="gl-suggest"><div class="gl-st"><span class="t">Suggested for ${name} right now</span><span class="m">optional</span></div><div class="gl-rail">${suggested.map(c=>glCardHtml(c,{suggested:true})).join('')}</div></div>`:''}
-    ${loss?'':`<button class="gl-create" onclick="openCreateMoment()"><span class="ic">${I.plus}</span>Create your own moment</button>`}
-    <div id="glGroups">${groups}</div>
+    ${nextHtml}
+    <div class="sec-title"${next.length?'':' style="margin-top:0"'}>${name}’s moments</div>
+    ${journal}
+    <details class="mo-browse" ${momentsBrowseOpen?'open':''} ontoggle="momentsBrowseOpen=this.open"><summary><b>Browse all ideas</b><span>Newborn days, firsts, family, special days</span></summary>
+      <div class="field gl-search"><input id="glSearch" placeholder="Search moments, firsts, family…" autocomplete="off" oninput="glFilter(this.value)"></div>
+      ${loss?'':`<button class="gl-create" onclick="openCreateMoment()"><span class="ic">${I.plus}</span>Create your own moment</button>`}
+      <div id="glGroups">${groups}</div>
+    </details>
     ${relGrid}
     ${addSomeone}
     ${petRow}
-    ${glMarkedList(b)}
   </div>`;
 }
 function glFilter(q){
@@ -20125,7 +20254,7 @@ const PRESETS={
 /* ---- Shareable moment cards: Instagram-native formats, fonts, palettes ---- */
 const MOMENT_FORMATS=[['orig','Original'],['square','Square'],['portrait','Portrait'],['story','Story · Insta']];
 const MOMENT_FONTS=[['Fraunces','Fraunces'],['Playfair Display','Playfair'],['Poppins','Poppins'],['Caveat','Handwritten']];
-const MOMENT_TEMPLATES=[['classic','Classic'],['big','Big milestone'],['birthday','🎂 Birthday'],['stats','Monthly stats']];
+const MOMENT_TEMPLATES=[['classic','Classic'],['big','Big milestone'],['birthday','🎂 Birthday'],['stats','This month']];
 /* What Base/Pro unlocks in the studio (see PAYWALL.md). Free keeps a real, generous
    taster: Original+Square, the Fraunces font, two palettes, the Classic template and
    six stickers. Premium styles render as golden ✨ chips, apply freely on the canvas,
@@ -20250,6 +20379,52 @@ function drawCubbyFooter(ctx,cx,y,fontPx,color,alpha){
   ctx.fillText(txt,x0+markW+gap,y);
   ctx.restore();
 }
+/* Words on a picture are placed by their own ink, so a name never lands on the date under it.
+   rows: {t, size, font(px), color, lines: wrap limit, gap: extra space above} or {rule:{h,draw(y)}}.
+   A two-line row (her title) gives up size first. Anchored to the top, middle or bottom of [top, bottom]. */
+function drawRows(ctx, rows, x, top, bottom, maxW, anchor, space, dry){
+  rows=rows.filter(r=>r.rule||r.t);
+  const base=rows.map(r=>r.size);
+  let total=0;
+  ctx.textBaseline='alphabetic';
+  for(let pass=0;pass<80;pass++){
+    total=0;
+    rows.forEach((r,i)=>{
+      if(r.rule) r.h=r.rule.h;
+      else{
+        ctx.font=r.font(r.size);
+        r.out=wrapLines(ctx,r.t,maxW,r.lines||1);
+        const m=r.out.map(l=>ctx.measureText(l));
+        r.m=m.map(k=>[k.actualBoundingBoxAscent,k.actualBoundingBoxDescent]);
+        r.h=r.m.reduce((n,[a,d])=>n+a+d,0)+space*0.9*(r.out.length-1);
+        r.wide=m.some(k=>k.width>maxW);
+      }
+      total+=r.h+(i?space+(r.gap||0):0);
+    });
+    const tall=total>bottom-top;
+    if(!tall&&!rows.some(r=>r.wide)) break;
+    rows.forEach((r,i)=>{ if(!r.rule&&(r.wide||(tall&&(pass>12||(r.lines>1&&r.size>base[i]*0.6))))) r.size*=0.94; });
+  }
+  if(dry) return total;
+  let y=anchor==='top'?top:anchor==='bottom'?bottom-total:top+(bottom-top-total)/2;
+  rows.forEach((r,i)=>{
+    if(i) y+=space+(r.gap||0);
+    if(r.rule){ r.rule.draw(y); y+=r.h; return; }
+    ctx.font=r.font(r.size); ctx.fillStyle=r.color;
+    r.out.forEach((l,j)=>{ if(j) y+=space*0.9; y+=r.m[j][0]; ctx.fillText(l,x,y); y+=r.m[j][1]; });
+  });
+}
+/* Up to two lines, split where the longer of the two is shortest. */
+function wrapLines(ctx, text, maxW, max){
+  if(max<2||ctx.measureText(text).width<=maxW) return [text];
+  const w=String(text).split(' '); let best=[text], least=Infinity;
+  for(let i=1;i<w.length;i++){
+    const a=w.slice(0,i).join(' '), b=w.slice(i).join(' '), n=Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
+    if(n<least){ least=n; best=[a,b]; }
+  }
+  return best;
+}
+const fontAt=(weight,fam)=>(px)=>`${weight} ${Math.max(1,Math.round(px))}px ${fam}`;
 function composeShareCard(canvas,maxW){
   const ed=photoEditor, cut=!!(ed.cutout&&ed.cutImg), img=cut?ed.cutImg:ed.img, a=ed.adj;
   const pal=MOMENT_PALETTES[ed.palette||'Cream'];
@@ -20270,7 +20445,45 @@ function composeShareCard(canvas,maxW){
   let capFrac = ed.format==='story'?0.24 : ed.format==='portrait'?0.20 : 0.17;
   if(tpl==='big'||tpl==='birthday') capFrac += 0.12;
   if(tpl==='stats') capFrac += 0.09;
-  const capH=Math.round(H*capFrac);
+  // caption block (template-aware)
+  const cx=W/2;
+  const fam=cssFont(ed.font||'Fraunces');
+  const NUN='"Nunito Sans",sans-serif';
+  const space=W*0.011;
+  ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  const cb=Math.round(H*capFrac);   // the strip the sizes are drawn from
+  let rows;
+  if(tpl==='big'||tpl==='birthday'){
+    const bday = tpl==='birthday';
+    const hero = ed.captionText || (bday ? 'Happy Birthday' : (age.big||''));
+    const heroUnit = ed.captionText ? '' : (bday ? b.name.toUpperCase() : (age.unit||''));
+    rows=[
+      {t:bday?'🎂':b.name.toUpperCase(), size:cb*0.12, font:fontAt(800,NUN), color:pal.sub},
+      {t:hero, size:ed.captionText?cb*0.32:cb*0.50, font:fontAt(700,fam), color:pal.ink, lines:2},
+      {t:heroUnit, size:cb*0.13, font:fontAt(800,NUN), color:pal.accent},
+      {t:dateStr, size:cb*0.095, font:fontAt(700,NUN), color:pal.sub}
+    ];
+  } else if(tpl==='stats'){
+    const i=b.birth?Math.max(0,window.CubbySince.monthsOld(b.birth, getWhen('when')||now())):0;
+    // Her moments and photo count, never averages.
+    const lines=cardLines(i);
+    rows=[
+      {t:ed.captionText||b.name, size:ed.font==='Caveat'?W*0.085:W*0.06, font:fontAt(700,fam), color:pal.ink, lines:2},
+      {t:ageLabel(i).toUpperCase()+'  ·  '+dateStr, size:W*0.028, font:fontAt(800,NUN), color:pal.sub},
+      ...(lines.length?lines:['Every quiet day counts too.']).map((l,j)=>({t:l.length>44?l.slice(0,43)+'…':l, size:W*0.032, font:fontAt(600,fam), color:pal.ink, gap:j?0:space}))
+    ];
+  } else {
+    // classic
+    rows=[
+      {t:'♡', size:W*0.03, font:fontAt(700,NUN), color:pal.accent},
+      {t:ed.captionText||b.name, size:ed.font==='Caveat'?W*0.105:W*0.078, font:fontAt(700,fam), color:pal.ink, lines:2},
+      {t:(age.full?age.full+'   ·   ':'')+dateStr, size:W*0.032, font:fontAt(700,NUN), color:pal.sub}
+    ];
+  }
+  // The strip is as tall as its words need; the photo gives up the height, so no line is squeezed.
+  const footH=Math.round(H*0.018)+(isPro()?0:Math.round(W*0.022)*1.15);
+  const need=drawRows(ctx,rows,cx,0,1e9,innerW,'top',space,true)+W*0.016+footH;
+  const capH=Math.min(Math.max(cb,Math.ceil(need)), Math.round(H*0.42));
   const photoX=margin, photoY=margin, photoW=innerW, photoH=H-margin*2-capH;
   const rad=Math.round(W*0.05);
   // photo card with soft shadow (skip the white card when using a cutout, so the baby sits on the palette)
@@ -20285,63 +20498,9 @@ function composeShareCard(canvas,maxW){
   } else {
     paintImage(ctx,img,photoX,photoY,photoW,photoH,a,false);
   }
-  // caption block (template-aware)
   const cTop=photoY+photoH;
-  const cx=W/2;
-  const fam=cssFont(ed.font||'Fraunces');
-  const NUN='"Nunito Sans",sans-serif';
-  ctx.textAlign='center'; ctx.textBaseline='alphabetic';
-
-  if(tpl==='big'||tpl==='birthday'){
-    const cb=capH;
-    const bday = tpl==='birthday';
-    const hero = ed.captionText || (bday ? 'Happy Birthday' : (age.big||''));
-    const heroUnit = ed.captionText ? '' : (bday ? b.name.toUpperCase() : (age.unit||''));
-    ctx.fillStyle=pal.sub; ctx.font=`800 ${Math.round(cb*0.12)}px ${NUN}`;
-    ctx.fillText(bday?'🎂':b.name.toUpperCase(), cx, cTop+cb*0.18);
-    ctx.fillStyle=pal.ink;
-    const hs = ed.captionText ? cb*0.32 : cb*0.50;
-    ctx.font=`700 ${Math.round(hs)}px ${fam}`;
-    ctx.fillText(hero, cx, cTop+cb*0.56);
-    if(heroUnit){ ctx.fillStyle=pal.accent; ctx.font=`800 ${Math.round(cb*0.13)}px ${NUN}`; ctx.fillText(heroUnit, cx, cTop+cb*0.72); }
-    ctx.fillStyle=pal.sub; ctx.font=`700 ${Math.round(cb*0.095)}px ${NUN}`;
-    ctx.fillText(dateStr, cx, cTop+cb*0.85);
-  } else if(tpl==='stats'){
-    const i=b.birth?Math.max(0,window.CubbySince.monthsOld(b.birth, getWhen('when')||now())):0;
-    let st; try{ st=monthStats(i); }catch(e){ st={feedsPerDay:'0',sleepPerDay:'0',diapers:0,milestones:[]}; }
-    ctx.fillStyle=pal.ink; ctx.font=`700 ${Math.round(ed.font==='Caveat'?W*0.085:W*0.06)}px ${fam}`;
-    ctx.fillText(ed.captionText||b.name, cx, cTop+capH*0.18);
-    ctx.fillStyle=pal.sub; ctx.font=`800 ${Math.round(W*0.028)}px ${NUN}`;
-    ctx.fillText(slotLabel(i).toUpperCase()+'  ·  '+dateStr, cx, cTop+capH*0.30);
-    // Only logged numbers make the keepsake; an unlogged month shows a soft line, never "0.0".
-    const cols=[[st.feedsPerDay,'feeds / day',+st.feedsPerDay>0],[st.sleepPerDay+'h','sleep / day',+st.sleepPerDay>0],[String(st.diapers),st.diapers===1?'nappy':'nappies',st.diapers>0]].filter(c2=>c2[2]);
-    if(cols.length){
-      const xs=cols.map((c2,j)=>W*(0.5+(j-(cols.length-1)/2)*0.23));
-      cols.forEach((c2,j)=>{
-        ctx.fillStyle=pal.accent; ctx.font=`700 ${Math.round(W*0.072)}px ${fam}`;
-        ctx.fillText(c2[0], xs[j], cTop+capH*0.58);
-        ctx.fillStyle=pal.sub; ctx.font=`800 ${Math.round(W*0.022)}px ${NUN}`;
-        ctx.fillText(c2[1].toUpperCase(), xs[j], cTop+capH*0.70);
-      });
-    } else {
-      ctx.fillStyle=pal.sub; ctx.font=`600 italic ${Math.round(W*0.032)}px ${fam}`;
-      ctx.fillText('Not logged this month, and that is fine.', cx, cTop+capH*0.62);
-    }
-    if(st.milestones&&st.milestones.length){
-      ctx.fillStyle=pal.ink; ctx.font=`600 ${Math.round(W*0.03)}px ${fam}`;
-      ctx.fillText('🌟 '+st.milestones.map(m=>m.title).slice(0,2).join(' · '), cx, cTop+capH*0.85);
-    }
-  } else {
-    // classic
-    ctx.fillStyle=pal.accent; ctx.font=`700 ${Math.round(W*0.03)}px ${NUN}`;
-    ctx.fillText('♡', cx, cTop+capH*0.26);
-    ctx.fillStyle=pal.ink;
-    const nameSize = ed.font==='Caveat'? W*0.105 : W*0.078;
-    ctx.font=`700 ${Math.round(nameSize)}px ${fam}`;
-    ctx.fillText(ed.captionText||b.name, cx, cTop+capH*0.52);
-    ctx.fillStyle=pal.sub; ctx.font=`700 ${Math.round(W*0.032)}px ${NUN}`;
-    ctx.fillText((age.full?age.full+'   ·   ':'')+dateStr, cx, cTop+capH*0.70);
-  }
+  // The words sit between the photo and the footer mark.
+  drawRows(ctx,rows,cx,cTop+W*0.008,cTop+capH-footH,innerW,'middle',space);
   // tiny Cubby footer mark (free shares; Pro is watermark-free)
   if(!isPro()){
     drawCubbyFooter(ctx, cx, photoY+photoH+capH-Math.round(H*0.018), Math.round(W*0.022), pal.sub, 0.6);
@@ -20354,12 +20513,185 @@ function composeShareCard(canvas,maxW){
 function composeAny(canvas,maxW){ if(photoEditor&&photoEditor.format&&photoEditor.format!=='orig') composeShareCard(canvas,maxW); else composePhoto(canvas,maxW); }
 let photoEditor=null, noiseTile=null, albumTab='photos';
 function setAlbumTab(t){ albumTab=t; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
+/* Album = Photos / Moments / Keepsakes (structure S2 and boards 1A to 5A, founder 24 Dec 2026). The tab keys
+   stay 'photos', 'milestones' and 'memories'; only the words changed. Add lives in the header on all three. */
 function renderAlbum(){
-  if(photoEditor) return renderPhotos(); // editor takes over the whole tab
-  const seg=segRow([['photos','Photos'],['memories','Memories'],['milestones','Moments']].map(([t,l])=>({label:l, on:albumTab===t, act:'setAlbumTab', args:[t]})),{full:true});
+  if(photoEditor) return renderStudio(); // the studio takes over the whole screen
+  const seg=segRow([['photos','Photos'],['milestones','Moments'],['memories','Keepsakes']].map(([t,l])=>({label:l, on:albumTab===t, act:'setAlbumTab', args:[t]})),{full:true});
   const body = albumTab==='memories'?renderMemories() : albumTab==='milestones'?renderJourneyLibrary() : renderPhotos();
   const info=(window.CubbyGuide&&CubbyGuide.info)?`<div style="text-align:right;margin-bottom:var(--stack)">${(window.CubbyTeachUI)?CubbyTeachUI.dot('openMemoryCard','keepsakes'):CubbyGuide.info('album')}</div>`:'';
-  return `<div class="fade-in">${coachMark('album','This is your Album','Photos, keepsake cards (birth poster, monthly cards) and milestones, all here. Tap a milestone to mark it: teeth, first steps, the fun stuff.')}${seg}${info}${body}</div>`;
+  return `<div class="fade-in">${coachMark('album','This is your Album','Photos by age, moments and keepsakes. Tap the camera at the top to add one.')}${seg}${info}${body}
+    <input type="file" id="phInput" accept="image/*" style="display:none" onchange="loadPhoto(this)">
+    <input type="file" id="monthInput" accept="image/*" style="display:none" onchange="handleMonthly(this)"></div>`;
+}
+/* ---- Add, from the camera button in the Album header ---- */
+function addOpt(title,line,act){ return `<button class="add-opt"${act}><b>${title}</b><span>${line}</span></button>`; }
+function openAlbumAdd(){
+  const b=activeBaby(); if(!b) return;
+  openSheet(`<h2>Add to ${escapeHtml(b.name)}'s album</h2>
+    ${addOpt('Photo','Choose one and make it yours',uiAct('addAlbumPhoto'))}
+    ${addOpt('Monthly photo','One for each month, stamped for you',uiAct('openAddMonthly'))}
+    ${addOpt('Moment','A first or a little milestone',uiAct('openAlbumMomentAdd'))}`,'feed');
+}
+function addAlbumPhoto(){ closeSheet(); const el=$('#phInput'); if(el){ el.value=''; el.click(); } }
+function openAddMonthly(){
+  const mm=monthlyMap(), cm=cardMonths();
+  openSheet(`<h2>Monthly photo</h2><div class="sub">Which month is it for?</div>${chipRow(MONTH_SLOTS.filter(i=>i<=cm).map(i=>({label:slotLabel(i)+(mm[i]?' · replace':''), sel:!!mm[i], act:'addMonthlyPhoto', args:[i]})),{wrap:true})}`,'feed');
+}
+function openAlbumMomentAdd(){
+  const b=activeBaby(); if(!b) return;
+  const loss=!!myLossHolding();
+  const ideas=loss?[]:glNextUp(b);
+  openSheet(`<h2>Add a moment</h2>
+    ${ideas.map(c=>addOpt(escapeHtml(c.cap||'A moment'),momentWhen(c),uiAct('openMomentDetail',[c.id]))).join('')}
+    ${loss?'':addOpt('Create your own moment','Anything you want to remember',uiAct('openCreateMoment'))}
+    ${addOpt('Browse all ideas','Newborn days, firsts, family, special days',uiAct('browseMoments'))}`,'star');
+}
+function browseMoments(){ closeSheet(); momentsBrowseOpen=true; setAlbumTab('milestones'); }
+
+/* ---- Photos: one stream, by age ---- */
+/* Log photos the album may show. An allowlist on purpose: a health photo (symptom, temperature, medicine,
+   illness) must never reach the album, and a new event type has to ask to get in. */
+const ALBUM_LOG_TYPES={feed:1,activity:1,sleep:1};
+function albumAge(t){ const b=activeBaby(); if(!b||!b.birth||t<b.birth) return -1; return Math.max(0,window.CubbySince.monthsOld(b.birth,t)); }
+function ageLabel(i){ return i<0?'Before birth':(i===0?'Newborn':slotLabel(i)); }
+/* Every photo of this baby once, newest age first. When two places hold the same photo the more
+   particular one wins: monthly, then a moment, then a log, then the studio. */
+function albumItems(){
+  const b=activeBaby(); if(!b) return [];
+  const out=[], seen=new Set();
+  // A record counts whether or not its picture has reached this phone yet (slow line, new phone): the
+  // tile waits quietly. Whatever needs the picture itself asks photoHere.
+  const add=(kind,photoId,t,extra)=>{ if(!photoId||seen.has(photoId)) return; seen.add(photoId); out.push(Object.assign({kind,photoId,t:t||0,age:albumAge(t||0)},extra||{})); };
+  const mm=monthlyMap();
+  Object.keys(mm).forEach(k=>add('monthly',mm[k].photoId,mm[k].createdAt,{age:+k,slot:+k,title:''}));
+  const js=journeySaved();
+  Object.keys(js).forEach(id=>{ const s=js[id]; if(!s) return; const c=glCard(id); add('moments',s.photoId,momentTime(s),{card:id,title:(c&&c.cap)||s.title||'A moment'}); });
+  babyMilestones().forEach(m=>add('moments',m.photoId,m.achievedAt,{ms:m.key,title:m.title}));
+  journeyRel(b.id).forEach(r=>add('moments',r.photoId,r.at,{rel:r.id,title:'With '+r.label}));
+  babyEvents().forEach(e=>{ if(ALBUM_LOG_TYPES[e.type]) add('logs',e.photoId,e.time,{ev:e.id,title:eventTitle(e)}); });
+  (state.photos||[]).forEach(p=>{ if(p.babyId===state.activeBabyId && p.slot===undefined && !p.deleted) add('made',p.photoId,p.createdAt,{pid:p.id,title:p.caption||''}); });
+  return out.sort((x,y)=>(y.age-x.age)||(y.t-x.t));
+}
+let albumFilter='all';
+const ALBUM_KINDS=[['monthly','Monthly'],['moments','Moments'],['logs','From your logs'],['made','Made by you']];
+function setAlbumFilter(k){ albumFilter=k; render(); }
+function cardName(m){ return m===0?'newborn card':((m>=12&&m%12===0)?(m/12)+'-year card':m+'-month card'); }
+function renderPhotos(){
+  const b=activeBaby(); const all=albumItems();
+  if(!all.length) return `<div class="empty-state"><img class="es-bear" src="/app/spot-art/moments_cub.webp" alt="" loading="lazy"><p>No photos yet</p><span>${escapeHtml(b.name)}'s photos gather here, by age.</span><br><button class="es-cta" onclick="document.getElementById('phInput').click()">Add a photo</button></div>`;
+  const kinds=ALBUM_KINDS.filter(k=>all.some(x=>x.kind===k[0]));
+  const filter=(kinds.length>1&&kinds.some(k=>k[0]===albumFilter))?albumFilter:'all';
+  const chips=kinds.length>1?`<div class="al-chips">${chipRow([['all','All']].concat(kinds).map(([k,l])=>({label:l, sel:filter===k, act:'setAlbumFilter', args:[k]})),{wrap:true})}</div>`:'';
+  const groups=[];
+  all.filter(x=>filter==='all'||x.kind===filter).forEach(x=>{ let g=groups[groups.length-1]; if(!g||g.age!==x.age) groups.push(g={age:x.age,items:[]}); g.items.push(x); });
+  const cm=cardMonths(), loss=!!myLossHolding();
+  return chips+groups.map(g=>{
+    const month=(g.age>=0&&b.birth)?new Date(window.CubbySince.monthMark(b.birth,g.age)).toLocaleDateString(undefined,{month:'long'}):'';
+    const sub=[month, g.items.length+(g.items.length===1?' photo':' photos')].filter(Boolean).join(' · ');
+    const link=(!loss&&g.age===cm&&cm>=1)?`<div class="al-after"><button class="al-cardlink"${uiAct('openMemoryCard',[g.age])}>Make ${escapeHtml(b.name)}'s ${cardName(g.age)}</button></div>`:'';
+    return `<section class="al-group"><div class="al-head"><h3>${ageLabel(g.age)}</h3><span class="al-sub">${escapeHtml(sub)}</span></div>
+      <div class="al-grid">${g.items.map(x=>`<button class="al-item" data-photo="${escapeHtml(x.photoId)}"${uiAct('openAlbumPhoto',[x.photoId])} aria-label="${escapeHtml(x.title||ageLabel(x.age))}">${photoSrc(x.photoId)?`<img src="${photoSrc(x.photoId)}" loading="lazy" decoding="async" alt="">`:''}</button>`).join('')}</div>${link}</section>`;
+  }).join('');
+}
+function albumItem(photoId){ return albumItems().find(x=>x.photoId===photoId)||null; }
+function openAlbumPhoto(photoId){
+  const x=albumItem(photoId); if(!x) return;
+  if(x.kind==='monthly') return viewMonthly(x.slot);
+  if(x.kind==='made') return viewPhoto(x.pid);
+  if(x.kind==='logs') return openActivityPhoto(x.ev);
+  const open=x.card?uiAct('openMomentDetail',[x.card]):(x.ms?uiAct('openMilestone',[x.ms]):uiAct('openRelView',[x.rel]));
+  openSheet(`<h2>${escapeHtml(x.title)}</h2><div class="sub">${glDateLabel(x.t)}</div>
+    ${photoSrc(x.photoId)?`<img src="${photoSrc(x.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">`:''}
+    ${albumActions(x.photoId)}
+    <button class="btn-ghost"${uiAct('shareAlbumPhoto',[x.photoId])}>${shareVerb()}</button>
+    <button class="btn-ghost"${open}>Open this moment</button>`,'star');
+}
+function albumActions(photoId){
+  return `<button class="btn-primary"${uiAct('editInStudio',[photoId])}>Edit in studio</button>
+    <button class="btn-ghost"${uiAct('makeCardFrom',[photoId])}>Make a card</button>`;
+}
+function editInStudio(photoId){
+  const x=albumItem(photoId), src=photoHere(photoId); if(!src) return;
+  closeSheet(); makeMomentFromPhoto(src, (x&&x.title)||'', x&&x.t);
+}
+function makeCardFrom(photoId){ const x=albumItem(photoId); if(!photoHere(photoId)) return; closeSheet(); openMemoryCard(x&&x.age>=0?x.age:0, photoId); }
+function shareAlbumPhoto(photoId){ const src=photoHere(photoId); if(!src) return; window._lastCard=src; shareLastCard('photo'); }
+function photoHere(photoId){ const src=photoSrc(photoId); if(!src) toast('Still on its way. Try again in a moment.'); return src; }
+
+/* ---- Studio: one tool at a time, the photo stays on screen (board 2A) ---- */
+const STUDIO_TOOLS=[['Look','<circle cx="12" cy="12" r="8"/><path d="M12 4v16"/><path d="M12 8h6M12 12h8M12 16h6"/>'],
+  ['Adjust','<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'],
+  ['Frame','<rect x="4" y="4" width="16" height="16" rx="3"/><rect x="8" y="8" width="8" height="8" rx="1"/>'],
+  ['Words','<path d="M5 7V5h14v2M12 5v14M9 19h6"/>'],
+  ['Stickers','<path d="M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4L4.2 9.700l5.4-.8z"/>']];
+function setStudioTool(t){ if(!photoEditor) return; photoEditor.tool=t; render(); }
+function lookThumb(k){
+  const ed=photoEditor; ed._thumbs=ed._thumbs||{};
+  if(!ed._thumbs[k]){ const c=document.createElement('canvas'); c.width=c.height=124; paintImage(c.getContext('2d'),ed.img,0,0,124,124,PRESETS[k],true); ed._thumbs[k]=c.toDataURL('image/jpeg',0.7); }
+  return ed._thumbs[k];
+}
+function renderStudio(){
+  dropUndo();
+  const ed=photoEditor, a=ed.adj;
+  const tool=ed.tool||'Look';
+  const fmt=ed.format||'orig', isCard=fmt!=='orig';
+  const stChip=(sel,label,tap)=>`<div class="chip ${sel?'sel':''}"${tap}>${label}</div>`;   // `tap` is uiAct(…), named at the call
+  const row=h=>`<div class="chip-row">${h}</div>`;
+  const sec=(t,h)=>`<div class="sec-title">${t}</div>${row(h)}`;
+  let panel='';
+  if(tool==='Look'){
+    panel=`<div class="st-row"><b>Look</b><span><button class="st-link" onclick="autoEnhance()">Auto-enhance${proTag('enhance')}</button><button class="st-link" onclick="cutoutBackground()">Cut out${proTag('cutout')}</button></span></div>
+      ${ed.cutImg?row(stChip(ed.cutout,'Cutout',uiAct('setCutout',[true]))+stChip(!ed.cutout,'Original',uiAct('setCutout',[false]))):''}
+      <div class="st-looks">${Object.keys(PRESETS).map(k=>`<button class="st-look ${ed.preset===k?'sel':''}"${uiAct('applyPreset',[k])}><img src="${lookThumb(k)}" alt=""><span>${k==='Mono'?'Gentle B&amp;W':k}</span></button>`).join('')}</div>`;
+  } else if(tool==='Adjust'){
+    panel=slider('Brightness','bright',80,120,a.bright)+slider('Warmth','warm',0,100,a.warm)+slider('Contrast','contrast',80,130,a.contrast)
+      +slider('Saturation','sat',0,160,a.sat)+slider('Vignette','vignette',0,60,a.vignette)+slider('Grain','grain',0,40,a.grain);
+  } else if(tool==='Frame'){
+    const fmtChips=MOMENT_FORMATS.map(([k,l])=>{const lk=proLocked('formats',k);return `<div class="chip ${fmt===k?'sel':''}${lk?' lk':''}" onclick="setFormat('${hArg(k)}')">${lk?'✨ ':''}${l}</div>`;}).join('');
+    panel=sec('Format'+(isCard?' · ready to share':''),fmtChips);
+    if(isCard){
+      panel+=sec('Style',MOMENT_TEMPLATES.map(([k,l])=>{const lk=proLocked('templates',k);return `<div class="chip ${(ed.template||'classic')===k?'sel':''}${lk?' lk':''}" onclick="setTemplate('${hArg(k)}')">${lk?'✨ ':''}${l}</div>`;}).join(''))
+        +sec('Colour',Object.keys(MOMENT_PALETTES).map(k=>{const q=MOMENT_PALETTES[k];const lk=proLocked('palettes',k);return `<div class="chip ${(ed.palette||'Cream')===k?'sel':''}${lk?' lk':''}" onclick="setPalette('${hArg(k)}')"><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:linear-gradient(135deg,${q.bg1},${q.accent});margin-right:6px;vertical-align:-1px"></span>${lk?'✨ ':''}${k}</div>`;}).join(''))
+        +sec('Decorations',[['none','None'],['balloons','🎈 Balloons'],['confetti','🎉 Confetti'],['stars','✨ Stars']].map(([k,l])=>stChip((ed.decor||'none')===k,l,uiAct('setDecor',[k]))).join(''));
+      if(ed.decor&&ed.decor!=='none') panel+=row([['low','Calm'],['med','More']].map(([k,l])=>stChip((ed.decorDensity||'low')===k,l,uiAct('setDecorDensity',[k]))).join('')+stChip(ed.anim,ed.anim?'❚❚ Stop':'▶ Animate',uiAct('toggleAnim')));
+      if(canRecordVideo()) panel+=`<button class="btn-ghost" onclick="recordVideo()">Save as video ✨</button>`;
+    } else {
+      panel+=sec('Frame',['None','Cream','Polaroid','Rounded'].map(f=>stChip(ed.frame===f,f,uiAct('setFrame',[f]))).join(''));
+    }
+  } else if(tool==='Words'){
+    panel=`<input class="cap-input" id="phCap" placeholder="${isCard?'Caption e.g. First smile':'Milestone label (optional) e.g. First smile'}" value="${escapeHtml(ed.captionText||'')}" oninput="photoEditor.captionText=this.value;drawPhoto()">
+      ${timeStrip('when','Photo date')}`;
+    if(isCard){
+      panel+=sec('Font',MOMENT_FONTS.map(([k,l])=>{const lk=proLocked('fonts',k);return `<div class="chip ${(ed.font||'Fraunces')===k?'sel':''}${lk?' lk':''}" onclick="setMomentFont('${jArg(k)}')" style="font-family:${cssFont(k)}">${lk?'✨ ':''}${l}</div>`;}).join(''));
+    } else {
+      const STAMPS=[['none','None'],['minimal','Minimal'],['corner','Corner'],['badge','Badge'],['ribbon','Ribbon'],['arc','Card'],['month','Big month']];
+      panel+=sec('Keepsake stamp',STAMPS.map(([k,l])=>stChip(ed.stamp===k,l,uiAct('setStamp',[k]))).join(''));
+      if(ed.stamp!=='none') panel+=sec('Stamp tone',[['light','Light'],['dark','Dark'],['cream','Cream']].map(([k,l])=>stChip(ed.stampTone===k,l,uiAct('setStampTone',[k]))).join(''));
+      if(!['none','ribbon','month'].includes(ed.stamp)) panel+=sec('Position',[['tl','Top L'],['tr','Top R'],['bl','Bottom L'],['br','Bottom R'],['center','Center']].map(([k,l])=>stChip(ed.stampPos===k,l,uiAct('setStampPos',[k]))).join(''));
+    }
+  } else {
+    const ssz=ed.stickerSize||0.13, nSt=(ed.stickers||[]).length;
+    panel=sec('Stickers'+(ed.activeSticker?' · tap the photo to place':''),STICKERS.map(e=>{const lk=proLocked('stickers',e);return `<div class="chip ${ed.activeSticker===e?'sel':''}${lk?' lk':''}" onclick="selectSticker('${hArg(e)}')" style="font-size:18px;padding:6px 11px">${e}</div>`;}).join(''))
+      +row([['S',0.09],['M',0.13],['L',0.2]].map(([l,v])=>stChip(Math.abs(ssz-v)<0.001,l,uiAct('setStickerSize',[v]))).join('')+(nSt?`<div class="chip" onclick="undoSticker()">↶ Undo</div><div class="chip" onclick="clearStickers()">Clear (${nSt})</div>`:''));
+    if(isCard) panel+=sec('Bear art',stChip(ed.character,`${escapeHtml((activeBaby()||{}).name||'Baby')}&rsquo;s bear`,uiAct('setChar'))+CHAR_ART.map(c=>stChip(ed.charArt===c[0],c[1],uiAct('setCharArt',[c[0]]))).join(''));
+  }
+  const pill=(!isPro()&&usesProStyles())?`<div class="st-pill">✨ ${ed._styleCharged?'Pro styles unlocked for this card, share away':`Pro styles on this card · ${tasteLeft('styles')} free share${tasteLeft('styles')===1?'':'s'} left`}</div>`:'';
+  return `<div class="st-top"><button class="st-cancel" onclick="discardPhoto()">Cancel</button><button class="st-done" onclick="savePhoto()">Done</button></div>
+    <div class="st-stage"><canvas id="photoCanvas" onclick="placeSticker(event)" style="${ed.activeSticker?'cursor:crosshair':''}"></canvas></div>
+    ${pill}
+    <div class="st-panel" data-panel="${tool}">${panel}</div>
+    <div class="st-tools">${STUDIO_TOOLS.map(([n,icon])=>`<button class="${tool===n?'on':''}" aria-pressed="${tool===n}"${uiAct('setStudioTool',[n])}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>${n}</button>`).join('')}</div>`;
+}
+/* The studio is its own shell: no header, tab bar or quick log. A repaint must not throw away how far
+   the open tool was scrolled. */
+function paintStudio(b){
+  const old=document.querySelector('.st-panel');
+  const keep=(old&&old.getAttribute('data-panel')===(photoEditor.tool||'Look'))?{top:old.scrollTop,x:[...old.querySelectorAll('.chip-row,.st-looks')].map(e=>e.scrollLeft)}:null;
+  paintShell('studio:'+b.id, `<div class="scroll st-scroll" id="scroll">${timerBanners()}${renderStudio()}</div>`);
+  const now2=document.querySelector('.st-panel');
+  if(keep&&now2){ now2.scrollTop=keep.top; [...now2.querySelectorAll('.chip-row,.st-looks')].forEach((e,i)=>{ e.scrollLeft=keep.x[i]||0; }); }
+  drawPhoto();
 }
 let logTab='log';
 function setLogTab(t){ if(t!==logTab) tlResetReveal(); logTab=t; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
@@ -20893,92 +21225,6 @@ function renderLogTab(){
   return `<div class="fade-in">${coachMark('log','Log, Rituals & Stats','Everything you log lands in this timeline. Flip to Rituals for your gentle daily rhythm, or Stats for charts and growth curves.')}${seg}${body}</div>`;
 }
 
-function renderPhotos(){
-  const gal=(state.photos||[]).filter(p=>p.babyId===state.activeBabyId && p.slot===undefined && !p.deleted).slice().reverse();   // newest first — a fresh keepsake used to land invisibly at the bottom
-  // lazy + async decode: the album can hold a hundred photos, and every one of them is an inline
-  // data URL. Decoding them all on the main thread on the way in is what made the album stutter.
-  let galleryHtml = gal.length ? `<div class="sec-title">Saved keepsakes</div><div class="gallery">${gal.map(p=>`<div class="gal-item" onclick="viewPhoto('${hArg(p.id)}')"><img src="${photoSrc(p.photoId)}" loading="lazy" decoding="async" alt="">${p.caption?`<div class="cap">${escapeHtml(p.caption)}</div>`:''}</div>`).join('')}</div>` : '';
-  const evPhotos=babyEvents().filter(e=>e.photoId&&photoSrc(e.photoId));
-  let momentsHtml = evPhotos.length ? `<div class="sec-title">Moments from the day</div><div class="csub" style="margin:-6px 0 10px">Photos tagged to feeds, play, sun time and more. Tap one to turn it into a shareable card.</div><div class="gallery">${evPhotos.map(e=>`<div class="gal-item" onclick="openActivityPhoto('${hArg(e.id)}')"><img src="${photoSrc(e.photoId)}" loading="lazy" decoding="async" alt=""><div class="cap">${escapeHtml(eventTitle(e))}</div></div>`).join('')}</div>` : '';
-
-  if(!photoEditor){
-    const empty = !galleryHtml && !momentsHtml;
-    return `<div>
-      <div class="ph-drop" onclick="document.getElementById('phInput').click()">
-        <div class="pd-ico">${I.camera}</div>
-        <p>Add a photo</p><span>Upload, beautify with stamps, filters & frames, then save or download.</span>
-      </div>
-      <input type="file" id="phInput" accept="image/*" style="display:none" onchange="loadPhoto(this)">
-      ${empty?`<div class="empty-state"><img class="es-bear" src="/app/spot-art/moments_cub.webp" alt="" loading="lazy"><p>No photos yet</p><span>Add a photo here, or snap one on any activity (play, sun time, a cuddle) and it appears as a moment.</span><br><button class="es-cta" onclick="document.getElementById('phInput').click()">Add a photo</button></div>`:galleryHtml+momentsHtml}
-    </div>`;
-  }
-  // editor
-  const a=photoEditor.adj;
-  const chips=Object.keys(PRESETS).map(k=>`<div class="chip ${photoEditor.preset===k?'sel':''}" onclick="applyPreset('${hArg(k)}')">${k}</div>`).join('');
-  const frames=['None','Cream','Polaroid','Rounded'].map(f=>`<div class="chip ${photoEditor.frame===f?'sel':''}" onclick="setFrame('${hArg(f)}')">${f}</div>`).join('');
-  const STAMPS=[['none','None'],['minimal','Minimal'],['corner','Corner'],['badge','Badge'],['ribbon','Ribbon'],['arc','Card'],['month','Big month']];
-  const stampChips=STAMPS.map(([k,l])=>`<div class="chip ${photoEditor.stamp===k?'sel':''}" onclick="setStamp('${hArg(k)}')">${l}</div>`).join('');
-  const POS=[['tl','Top L'],['tr','Top R'],['bl','Bottom L'],['br','Bottom R'],['center','Center']];
-  const posChips=POS.map(([k,l])=>`<div class="chip ${photoEditor.stampPos===k?'sel':''}" onclick="setStampPos('${hArg(k)}')">${l}</div>`).join('');
-  const TONES=[['light','Light'],['dark','Dark'],['cream','Cream']];
-  const toneChips=TONES.map(([k,l])=>`<div class="chip ${photoEditor.stampTone===k?'sel':''}" onclick="setStampTone('${hArg(k)}')">${l}</div>`).join('');
-  const posMatters=!['none','ribbon','month'].includes(photoEditor.stamp);
-  const fmt=photoEditor.format||'orig';
-  const isCard=fmt!=='orig';
-  const fmtChips=MOMENT_FORMATS.map(([k,l])=>{const lk=proLocked('formats',k);return `<div class="chip ${fmt===k?'sel':''}${lk?' lk':''}" onclick="setFormat('${hArg(k)}')">${lk?'✨ ':''}${l}</div>`;}).join('');
-  const fontChips=MOMENT_FONTS.map(([k,l])=>{const lk=proLocked('fonts',k);return `<div class="chip ${(photoEditor.font||'Fraunces')===k?'sel':''}${lk?' lk':''}" onclick="setMomentFont('${jArg(k)}')" style="font-family:${cssFont(k)}">${lk?'✨ ':''}${l}</div>`;}).join('');
-  const palChips=Object.keys(MOMENT_PALETTES).map(k=>{const p=MOMENT_PALETTES[k];const lk=proLocked('palettes',k);return `<div class="chip ${(photoEditor.palette||'Cream')===k?'sel':''}${lk?' lk':''}" onclick="setPalette('${hArg(k)}')"><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:linear-gradient(135deg,${p.bg1},${p.accent});margin-right:6px;vertical-align:-1px"></span>${lk?'✨ ':''}${k}</div>`;}).join('');
-  const tplChips=MOMENT_TEMPLATES.map(([k,l])=>{const lk=proLocked('templates',k);return `<div class="chip ${(photoEditor.template||'classic')===k?'sel':''}${lk?' lk':''}" onclick="setTemplate('${hArg(k)}')">${lk?'✨ ':''}${l}</div>`;}).join('');
-  const stickerChips=STICKERS.map(e=>{const lk=proLocked('stickers',e);return `<div class="chip ${photoEditor.activeSticker===e?'sel':''}${lk?' lk':''}" onclick="selectSticker('${hArg(e)}')" style="font-size:18px;padding:6px 11px">${e}</div>`;}).join('');
-  const ssz=photoEditor.stickerSize||0.13;
-  const sizeChips=[['S',0.09],['M',0.13],['L',0.2]].map(([l,v])=>`<div class="chip ${Math.abs(ssz-v)<0.001?'sel':''}" onclick="setStickerSize(${v})">${l}</div>`).join('');
-  const DECORS=[['none','None'],['balloons','🎈 Balloons'],['confetti','🎉 Confetti'],['stars','✨ Stars']];
-  const decorChips=DECORS.map(([k,l])=>`<div class="chip ${(photoEditor.decor||'none')===k?'sel':''}" onclick="setDecor('${hArg(k)}')">${l}</div>`).join('');
-  const densChips=[['low','Calm'],['med','More']].map(([k,l])=>`<div class="chip ${(photoEditor.decorDensity||'low')===k?'sel':''}" onclick="setDecorDensity('${hArg(k)}')">${l}</div>`).join('');
-  const nSt=(photoEditor.stickers||[]).length;
-  return `<div class="fade-in">
-    <div class="canvas-wrap"><canvas id="photoCanvas" onclick="placeSticker(event)" style="${photoEditor.activeSticker?'cursor:crosshair':''}"></canvas></div>
-    <div class="row2" style="margin:0 0 12px">
-      <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="autoEnhance()">✨ Auto-enhance${proTag('enhance')}</button>
-      <button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent))" onclick="cutoutBackground()">✂️ Cut out${proTag('cutout')}</button>
-    </div>
-    ${photoEditor.cutImg?`<div class="chip-row" style="margin:-4px 0 12px"><div class="chip ${photoEditor.cutout?'sel':''}" onclick="photoEditor.cutout=true;render();drawPhoto()">Cutout</div><div class="chip ${!photoEditor.cutout?'sel':''}" onclick="photoEditor.cutout=false;render();drawPhoto()">Original</div></div>`:''}
-    <div class="sec-title">Stickers ${photoEditor.activeSticker?'· tap the photo to place':''}</div>
-    <div class="chip-row">${stickerChips}</div>
-    <div class="chip-row" style="margin-top:6px">${sizeChips}${nSt?`<div class="chip" onclick="undoSticker()">↶ Undo</div><div class="chip" onclick="clearStickers()">Clear (${nSt})</div>`:''}</div>
-    <div class="sec-title">Format ${isCard?'· ready to share':''}</div><div class="chip-row">${fmtChips}</div>
-    <input class="cap-input" id="phCap" placeholder="${isCard?'Caption e.g. First smile':'Milestone label (optional) e.g. First smile'}" value="${escapeHtml(photoEditor.captionText||'')}" oninput="photoEditor.captionText=this.value;drawPhoto()">
-    ${timeStrip('when','Photo date')}
-    ${isCard?`<div class="sec-title">Style</div><div class="chip-row">${tplChips}</div>
-    <div class="sec-title">Font</div><div class="chip-row">${fontChips}</div>
-    <div class="sec-title">Colour</div><div class="chip-row">${palChips}</div>
-    <div class="sec-title">Decorations</div><div class="chip-row">${decorChips}</div>
-    ${(photoEditor.decor&&photoEditor.decor!=='none')?`<div class="chip-row" style="margin-top:6px">${densChips}<div class="chip ${photoEditor.anim?'sel':''}" onclick="toggleAnim()">${photoEditor.anim?'❚❚ Stop':'▶ Animate'}</div></div>`:''}
-    <div class="sec-title">Bear art</div><div class="chip-row"><div class="chip ${photoEditor.character?'sel':''}" onclick="setChar()">${escapeHtml((activeBaby()||{}).name||'Baby')}&rsquo;s bear</div>${CHAR_ART.map(a=>`<div class="chip ${photoEditor.charArt===a[0]?'sel':''}" onclick="setCharArt('${hArg(a[0])}')">${a[1]}</div>`).join('')}</div>`
-    :`<div class="sec-title">Keepsake stamp</div><div class="chip-row">${stampChips}</div>
-    ${photoEditor.stamp!=='none'?`<div class="sec-title">Stamp tone</div><div class="chip-row">${toneChips}</div>`:''}
-    ${posMatters?`<div class="sec-title">Position</div><div class="chip-row">${posChips}</div>`:''}
-    <div class="sec-title">Frame</div><div class="chip-row">${frames}</div>`}
-    <div class="sec-title">Filter</div><div class="chip-row">${chips}</div>
-    <div class="sec-title">Adjust</div>
-    ${slider('Brightness','bright',80,120,a.bright)}
-    ${slider('Warmth','warm',0,100,a.warm)}
-    ${slider('Contrast','contrast',80,130,a.contrast)}
-    ${slider('Saturation','sat',0,160,a.sat)}
-    ${slider('Vignette','vignette',0,60,a.vignette)}
-    ${slider('Grain','grain',0,40,a.grain)}
-    ${(!isPro()&&usesProStyles())?`<div class="pro-pill">✨ ${photoEditor._styleCharged?'Pro styles unlocked for this card, share away':`Pro styles on this card · ${tasteLeft('styles')} free share${tasteLeft('styles')===1?'':'s'} left`}</div>`:''}
-    <div class="row2">
-      <button class="btn-primary" onclick="savePhoto()">${I.check} Save</button>
-      <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="downloadPhoto()">${I.download} Download</button>
-    </div>
-    <button class="btn-primary" style="background:var(--pump);--accent-ink:var(--on-pump,var(--on-accent))" onclick="shareComposed()">📤 ${shareVerb()} · Instagram-ready</button>
-    ${(isCard&&canRecordVideo())?`<button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="recordVideo()">🎬 Save as video ✨</button>`:''}
-    ${(!isPro()&&isCard)?`<div class="csub" style="text-align:center;margin:6px 0 10px">Free shares carry a small "made with Cubby" mark · Pro shares are clean ✨</div>`:''}
-    <button class="btn-ghost" onclick="discardPhoto()">Discard & start over</button>
-    ${galleryHtml}
-  </div>`;
-}
 function slider(label,key,min,max,val){
   return `<div class="slider"><div class="sl-head"><span>${label}</span><span class="val" id="v_${key}">${val}</span></div>
     <input type="range" min="${min}" max="${max}" value="${escapeHtml(String(val))}" oninput="photoEditor.adj.${key}=+this.value;document.getElementById('v_${hArg(key)}').textContent=this.value;photoEditor.preset='';drawPhoto()"></div>`;
@@ -20992,7 +21238,7 @@ function loadPhoto(input){
       format:'orig',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13,decor:'none',decorDensity:'low',decorSeed:7,anim:false};
     initLogWhen();
-    render(); drawPhoto();
+    render();
     if(document.fonts&&document.fonts.ready) document.fonts.ready.then(drawPhoto);
   });
   img.src=URL.createObjectURL(f);
@@ -21073,6 +21319,7 @@ function autoEnhance(){
   photoEditor.preset='Auto';
   render(); drawPhoto(); toast('✨ Auto-enhanced');
 }
+function setCutout(v){ if(!photoEditor)return; photoEditor.cutout=v; render(); }
 function setFrame(f){ photoEditor.frame=f; render(); drawPhoto(); }
 function setStamp(s){ photoEditor.stamp=s; render(); drawPhoto(); }
 function setStampPos(p){ photoEditor.stampPos=p; render(); drawPhoto(); }
@@ -21163,10 +21410,10 @@ function composePhoto(canvas,maxW){
   const dateStr=new Date().toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'});
   if(frame==='Polaroid'){
     ctx.textAlign='center';
-    ctx.fillStyle='#3a2f28'; ctx.font=`600 ${Math.round(iw*0.058)}px Fraunces, serif`;
-    ctx.fillText(ed.captionText||b.name, W/2, iy+ih+bottom*0.46);
-    ctx.fillStyle='#8a7d72'; ctx.font=`700 ${Math.round(iw*0.03)}px "Nunito Sans",sans-serif`;
-    ctx.fillText((ed.captionText? b.name+' · ':'')+(age.full||'')+' · '+dateStr, W/2, iy+ih+bottom*0.76);
+    drawRows(ctx,[
+      {t:ed.captionText||b.name, size:iw*0.058, font:fontAt(600,'Fraunces, serif'), color:'#3a2f28', lines:2},
+      {t:(ed.captionText? b.name+' · ':'')+(age.full||'')+' · '+dateStr, size:iw*0.03, font:fontAt(700,'"Nunito Sans",sans-serif'), color:'#8a7d72'}
+    ], W/2, iy+ih+bottom*0.1, iy+ih+bottom*0.95, iw*0.94, 'middle', iw*0.011);
   } else if(ed.stamp!=='none'){
     drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr);
   }
@@ -21194,17 +21441,20 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
 
   // RIBBON: full-width soft band across the bottom
   if(s==='ribbon'){
-    const bh=Math.round(ih*0.16);
+    const bh=Math.round(Math.max(ih*0.16, iw*0.14));
     ctx.fillStyle = c.panel!=='rgba(0,0,0,0.0)' ? c.panel : 'rgba(0,0,0,0.34)';
     ctx.fillRect(ix, iy+ih-bh, iw, bh);
     const fg = c.panel!=='rgba(0,0,0,0.0)' ? c.fg : '#fff';
     const sub= c.panel!=='rgba(0,0,0,0.0)' ? c.sub : 'rgba(255,255,255,0.85)';
     const cy=iy+ih-bh/2;
-    ctx.textAlign='left'; ctx.textBaseline='middle';
-    ctx.fillStyle=fg; ctx.font=F(0.07); ctx.fillText(name, ix+iw*0.06, cy-bh*0.04);
-    ctx.fillStyle=sub; ctx.font=N(0.03,800);
-    ctx.fillText((label?label+'  ·  ':'')+(age.full||''), ix+iw*0.06, cy+bh*0.27);
-    ctx.textAlign='right'; ctx.fillStyle=sub; ctx.font=N(0.028,700);
+    ctx.font=N(0.028,700);
+    const dateW=ctx.measureText(dateStr).width;
+    ctx.textAlign='left';
+    drawRows(ctx,[
+      {t:name, size:iw*0.07, font:fontAt(400,'Fraunces, serif'), color:fg},
+      {t:(label?label+'  ·  ':'')+(age.full||''), size:iw*0.03, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub, lines:2}
+    ], ix+iw*0.06, iy+ih-bh+bh*0.08, iy+ih-bh*0.08, iw*0.84-dateW, 'middle', iw*0.01);
+    ctx.textAlign='right'; ctx.textBaseline='middle'; ctx.fillStyle=sub; ctx.font=N(0.028,700);
     ctx.fillText(dateStr, ix+iw-iw*0.06, cy);
     ctx.textAlign='left'; ctx.textBaseline='alphabetic'; return;
   }
@@ -21232,29 +21482,22 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
   // MINIMAL: single elegant line, no panel
   if(s==='minimal'){
     setShadow(true);
-    ctx.fillStyle = c.shadow? '#fff' : c.fg;
-    ctx.font=N(0.038,800);
     const txt=(label?label.toLowerCase()+'  ·  ':'')+name.toLowerCase()+'  ·  '+(age.full||'');
-    const y = va==='top' ? ay+iw*0.04 : ay;
-    ctx.fillText(txt, ax, y);
+    drawRows(ctx,[{t:txt, size:iw*0.038, font:fontAt(800,'"Nunito Sans", sans-serif'), color:c.shadow?'#fff':c.fg, lines:2}],
+      ax, iy+m, iy+ih-m, iw-m*2, va, iw*0.012);
     setShadow(false); ctx.textAlign='left'; return;
   }
 
   // CORNER: stacked serif name / big age / date (shadow only)
   if(s==='corner'){
-    const lines=[];
-    const dir = va==='top' ? 1 : -1;
     setShadow(true);
     const fg = c.shadow? '#fff' : c.fg;
     const sub= c.shadow? 'rgba(255,255,255,0.85)' : c.sub;
-    // layout top-to-bottom anchored
-    let y = va==='top' ? ay+iw*0.05 : ay - iw*0.18;
-    ctx.fillStyle=sub; ctx.font=N(0.032,800);
-    ctx.fillText((label||name).toUpperCase(), ax, y);
-    ctx.fillStyle=fg; ctx.font=`600 ${Math.round(iw*0.11)}px Fraunces, serif`;
-    ctx.fillText((age.big||'')+(age.big?' ':'')+ (age.unit? age.unit.toLowerCase():''), ax, y+iw*0.115);
-    ctx.fillStyle=sub; ctx.font=N(0.028,700);
-    ctx.fillText(dateStr, ax, y+iw*0.155);
+    drawRows(ctx,[
+      {t:(label||name).toUpperCase(), size:iw*0.032, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub, lines:2},
+      {t:(age.big||'')+(age.big?' ':'')+(age.unit?age.unit.toLowerCase():''), size:iw*0.11, font:fontAt(600,'Fraunces, serif'), color:fg},
+      {t:dateStr, size:iw*0.028, font:fontAt(700,'"Nunito Sans", sans-serif'), color:sub}
+    ], ax, iy+m, iy+ih-m, iw-m*2, va, iw*0.014);
     setShadow(false); ctx.textAlign='left'; return;
   }
 
@@ -21262,7 +21505,10 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
   if(s==='badge'){
     const pad=iw*0.045;
     ctx.font=`600 ${Math.round(iw*0.14)}px Fraunces, serif`;
-    const bw=Math.max(ctx.measureText(age.big||'•').width, iw*0.16)+pad*2;
+    const bigW=ctx.measureText(age.big||'•').width;
+    const tag=(label||name).toUpperCase();
+    ctx.font=N(0.026,800);
+    const bw=Math.max(bigW, iw*0.16, Math.min(ctx.measureText(tag).width, iw*0.46))+pad*2;
     const bh=iw*0.26;
     let bx = ha==='right'? ax-bw : (ha==='center'? ax-bw/2 : ax);
     let by = va==='bottom'? ay-bh : (va==='middle'? ay-bh/2 : ay);
@@ -21270,13 +21516,12 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
     const fg = c.panel!=='rgba(0,0,0,0.0)' ? c.fg : '#fff';
     const sub= c.panel!=='rgba(0,0,0,0.0)' ? c.sub : 'rgba(255,255,255,0.85)';
     ctx.fillStyle=panel; roundRect(ctx,bx,by,bw,bh,bh*0.18); ctx.fill();
-    ctx.textAlign='center'; ctx.fillStyle=fg;
-    ctx.font=`600 ${Math.round(iw*0.13)}px Fraunces, serif`;
-    ctx.fillText(age.big||'•', bx+bw/2, by+bh*0.5);
-    ctx.fillStyle=sub; ctx.font=N(0.03,800);
-    ctx.fillText(age.unit||'', bx+bw/2, by+bh*0.74);
-    ctx.fillStyle=sub; ctx.font=N(0.026,800);
-    ctx.fillText((label||name).toUpperCase(), bx+bw/2, by+bh*0.2);
+    ctx.textAlign='center';
+    drawRows(ctx,[
+      {t:tag, size:iw*0.026, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub, lines:2},
+      {t:age.big||'•', size:iw*0.13, font:fontAt(600,'Fraunces, serif'), color:fg},
+      {t:age.unit||'', size:iw*0.03, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub}
+    ], bx+bw/2, by+bh*0.08, by+bh*0.92, bw-pad, 'middle', iw*0.012);
     ctx.textAlign='left'; return;
   }
 
@@ -21286,14 +21531,13 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
     const cx=ix+iw/2, baseY=iy+ih*0.86;
     const fg=c.shadow?'#fff':c.fg, sub=c.shadow?'rgba(255,255,255,0.9)':c.sub, rule=c.shadow?'rgba(255,255,255,0.7)':c.rule;
     ctx.textAlign='center';
-    ctx.fillStyle=fg; ctx.font=`600 ${Math.round(iw*0.085)}px Fraunces, serif`;
-    ctx.fillText(label||name, cx, baseY);
-    setShadow(false);
-    ctx.strokeStyle=rule; ctx.lineWidth=Math.max(1,iw*0.0025);
-    ctx.beginPath(); ctx.moveTo(cx-iw*0.12, baseY+iw*0.03); ctx.lineTo(cx+iw*0.12, baseY+iw*0.03); ctx.stroke();
-    setShadow(true);
-    ctx.fillStyle=sub; ctx.font=N(0.032,800);
-    ctx.fillText((age.full||'')+'  ·  '+dateStr, cx, baseY+iw*0.075);
+    const rule_={h:Math.max(1,iw*0.0025), draw:(y)=>{ setShadow(false); ctx.strokeStyle=rule; ctx.lineWidth=Math.max(1,iw*0.0025);
+      ctx.beginPath(); ctx.moveTo(cx-iw*0.12, y); ctx.lineTo(cx+iw*0.12, y); ctx.stroke(); setShadow(true); }};
+    drawRows(ctx,[
+      {t:label||name, size:iw*0.085, font:fontAt(600,'Fraunces, serif'), color:fg, lines:2},
+      {rule:rule_},
+      {t:(age.full||'')+'  ·  '+dateStr, size:iw*0.032, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub}
+    ], cx, iy+m, baseY+iw*0.085, iw-m*2, 'bottom', iw*0.012);
     setShadow(false); ctx.textAlign='left'; return;
   }
 }
@@ -21457,35 +21701,61 @@ function exportGate(){
   if(!useTaste('styles','Premium styles')) return false;
   photoEditor._styleCharged=true; render(); return true;
 }
-function downloadPhoto(){
-  if(!exportGate()) return;
-  const tmp=document.createElement('canvas'); composeAny(tmp,1600);
-  saveFile(tmp.toDataURL('image/jpeg',0.92), (activeBaby().name||'baby')+'-moment.jpg', isNativeApp()?'Saved':'Downloaded');
+/* Done keeps the card in the album, then offers one thing to do with it (board 2A). The full-size copy is
+   held for Share and Save to your phone, which still cost the one Pro-style taste they always did. */
+let _doneShot=null;
+async function savePhoto(){
+  const ed=photoEditor; if(!ed||ed._saving) return; ed._saving=true;
+  let b, at, pid, rec;
+  try{
+    const small=document.createElement('canvas'); composeAny(small,900);
+    const big=document.createElement('canvas'); composeAny(big,1600);
+    b=activeBaby(); at=getWhen('when'); pid=uid();
+    _doneShot={data:big.toDataURL('image/jpeg',0.92), pid, babyId:b.id, pro:usesProStyles(), charged:!!ed._styleCharged, card:!!ed.format&&ed.format!=='orig'};
+    await PhotoStore.set(pid,small.toDataURL('image/jpeg',0.7));
+    rec={id:uid(),babyId:b.id,photoId:pid,caption:ed.captionText||'',createdAt:at};
+    state.photos.push(rec);
+    await persist();
+  }catch(e){
+    console.error(e);
+    if(rec) state.photos=state.photos.filter(p=>p.id!==rec.id);
+    ed._saving=false;
+    toast("That didn't save. Your photo is still here, tap Done to try again.");
+    return;
+  }
+  photoEditor=null; albumTab='photos'; render();
+  openSheet(`<h2>Saved to ${escapeHtml(b.name)}'s album</h2><div class="sub">You'll find it under ${ageLabel(albumAge(at))} in Photos.</div>
+    <img src="${photoSrc(pid)}" style="display:block;max-width:100%;max-height:36vh;margin:0 auto 16px;border-radius:16px">
+    <button class="btn-primary" onclick="doneShare()">${shareVerb()}</button>
+    <button class="btn-ghost" onclick="doneKeep()">Save to your phone</button>
+    <button class="btn-ghost" onclick="doneBack()">Back to the album</button>
+    ${(!isPro()&&_doneShot.card)?`<div class="csub" style="text-align:center;margin-top:8px">Free shares carry a small "made with Cubby" mark · Pro shares are clean ✨</div>`:''}`,'star');
 }
+function doneGate(){
+  if(!_doneShot) return false;
+  if(isPro()||!_doneShot.pro||_doneShot.charged) return true;
+  if(!useTaste('styles','Premium styles')) return false;
+  _doneShot.charged=true; return true;
+}
+function doneName(){ return ((activeBaby()||{}).name||'baby')+'-moment.jpg'; }
+function doneKeep(){ if(!doneGate()) return; saveFile(_doneShot.data, doneName(), isNativeApp()?'Saved':'Downloaded'); }
 /* Share straight to the OS share sheet (Instagram, WhatsApp, anywhere) as a real
    image file; falls back to a download where file-sharing isn't supported. */
-async function shareComposed(){
-  if(!photoEditor) return;
-  if(!exportGate()) return;
-  const tmp=document.createElement('canvas'); composeAny(tmp,1600);
-  const name=(activeBaby().name||'baby')+'-moment.jpg';
+async function doneShare(){
+  if(!doneGate()) return;
   try{
-    const blob=await new Promise(r=>tmp.toBlob(r,'image/jpeg',0.92));
-    const file=new File([blob],name,{type:'image/jpeg'});
+    const blob=await (await fetch(_doneShot.data)).blob();
+    const file=new File([blob],doneName(),{type:'image/jpeg'});
     if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:'Cubby moment'}); return; }
   }catch(e){ if(e&&e.name==='AbortError') return; }
   // In the wrapper this lands on the native share sheet, which is the same ending the Web Share API
   // gives in Safari — navigator.share just doesn't exist inside WKWebView to get us there.
-  saveFile(tmp.toDataURL('image/jpeg',0.92), name, 'Saved the image, share it anywhere');
+  saveFile(_doneShot.data, doneName(), 'Saved the image, share it anywhere');
 }
-async function savePhoto(){
-  const tmp=document.createElement('canvas'); composeAny(tmp,900);
-  const data=tmp.toDataURL('image/jpeg',0.7);
-  const pid=uid(); await PhotoStore.set(pid,data);
-  state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:photoEditor.captionText||'',createdAt:getWhen('when')});
-  await persist(); photoEditor=null; render(); toast('Saved to gallery');
-  const b=activeBaby();
-  if(b && !b.avatarPhotoId){ askAvatarFromPhoto(b.id, pid); }
+function doneBack(){
+  const d=_doneShot; closeSheet();
+  const b=d&&(state.babies||[]).find(x=>x.id===d.babyId);
+  if(b && !b.avatarPhotoId) askAvatarFromPhoto(b.id, d.pid);
 }
 function askAvatarFromPhoto(babyId, photoId){
   const b=(state.babies||[]).find(x=>x.id===babyId); if(!b)return;
@@ -21500,7 +21770,8 @@ function viewPhoto(id){
   const p=(state.photos||[]).find(x=>x.id===id); if(!p)return;
   openSheet(`<h2>Photo</h2><div class="sub">${p.caption?escapeHtml(p.caption)+' · ':''}${new Date(p.createdAt).toLocaleDateString()}</div>
     <img src="${photoSrc(p.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">
-    <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="setAvatarFromView('${hArg(id)}')">${I.star} Set as profile photo</button>
+    ${albumActions(p.photoId)}
+    <button class="btn-ghost" onclick="setAvatarFromView('${hArg(id)}')">${I.star} Set as profile photo</button>
     <button class="btn-ghost" onclick="editPhotoCaption('${hArg(id)}')">${I.note} Edit caption</button>
     <button class="btn-ghost" onclick="sharePhoto('${hArg(id)}')">${shareVerb()}</button>
     <button class="btn-ghost" onclick="downloadSaved('${hArg(id)}')">${I.download} Download</button>
@@ -21525,14 +21796,9 @@ function openActivityPhoto(id){
   const by=authorTag(e);
   openSheet(`<h2>${escapeHtml(eventTitle(e))}</h2><div class="sub">${escapeHtml(when)}${by?' · logged by '+escapeHtml(by):''}</div>
     <img src="${photoSrc(e.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">
-    <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="makeMomentFromEvent('${hArg(id)}')">✨ Make a shareable moment</button>
+    ${albumActions(e.photoId)}
     <button class="btn-ghost" onclick="shareEventPhoto('${hArg(id)}')">${shareVerb()} photo</button>
     <button class="btn-ghost" onclick="openEdit('${hArg(id)}')">Edit this log</button>`,'star');
-}
-function makeMomentFromEvent(id){
-  const e=babyEvents().find(x=>x.id===id); if(!e||!e.photoId)return;
-  closeSheet();
-  makeMomentFromPhoto(photoSrc(e.photoId), eventTitle(e), e.time);
 }
 function makeMomentFromPhoto(dataUrl, caption, when){
   const img=new Image();
@@ -21541,9 +21807,9 @@ function makeMomentFromPhoto(dataUrl, caption, when){
       captionText:caption||'',format:'square',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13};
     initLogWhen(); if(when){ setWhen('when', when); }
-    albumTab='photos'; go('album'); drawPhoto();
+    albumTab='photos'; go('album'); render();
     if(document.fonts&&document.fonts.ready) document.fonts.ready.then(drawPhoto);
-    toast('Make it yours, then save or share');
+    toast('Make it yours, then tap Done');
   });
   img.src=dataUrl;
 }
@@ -21594,18 +21860,6 @@ function monthlyMap(){ const m={}; (state.photos||[]).filter(p=>p.babyId===state
 function monthWindow(i){ const b=activeBaby(); const birth=b.birth||now(); return [window.CubbySince.monthMark(birth,i), window.CubbySince.monthMark(birth,i+1)]; }
 /* The birthday card's month: whole calendar months, unlike babyMonths(), whose fraction the guides read. */
 function cardMonths(){ const b=activeBaby(); return b&&b.birth?Math.max(0,window.CubbySince.monthsOld(b.birth, now())):0; }
-function monthStats(i){
-  const [s,e]=monthWindow(i);
-  const evs=babyEvents().filter(x=>x.time>=s&&x.time<e);
-  const span=Math.max(1,(Math.min(e,now())-s)/86400000);
-  const feeds=evs.filter(x=>x.type==='feed').length;
-  const sleepMs=evs.filter(x=>x.type==='sleep'&&x.end).reduce((a,x)=>a+netSleepMs(x),0);
-  const diapers=evs.filter(x=>x.type==='diaper').length;
-  const ms=babyMilestones().filter(m=>m.achievedAt>=s&&m.achievedAt<e);
-  return { feedsPerDay:(feeds/span).toFixed(1), sleepPerDay:(sleepMs/3600000/span).toFixed(1), diapers, milestones:ms,
-           range:new Date(s).toLocaleDateString(undefined,{month:'short',day:'numeric'})+' – '+new Date(Math.min(e,now())).toLocaleDateString(undefined,{month:'short',day:'numeric'}) };
-}
-
 /* ---- Auto-magic memories: hand the parent a finished card built from data already logged.
    Pure + cheap (runs on render); a card is only composed on tap. Dismissals persist via seen. ---- */
 function memCandPhoto(month){
@@ -21616,49 +21870,51 @@ function memCandPhoto(month){
 }
 function memDismissed(k){ return hasSeen('mem_'+k); }
 function memDismiss(k){ markSeen('mem_'+k); render(); }
-function memoryCandidates(){
-  var b=activeBaby(); if(!b) return [];
-  var out=[], months=cardMonths();
-  if(months>=1 && !memDismissed('m'+months)){
-    out.push({key:'m'+months, icon:'🗓️', title:slotLabel(months)+' recap', sub:'This month’s moments, ready to share', onclick:"openMemoryCard("+hNum(months)+",'"+hArg(memCandPhoto(months))+"')"});
+/* One thing ready at a time, never the poster (it has its own row below), nothing while she holds a loss. */
+function keepsakeReady(){
+  const b=activeBaby(); if(!b||myLossHolding()) return null;
+  const m=cardMonths();
+  if(m>=1 && !memDismissed('m'+m)){
+    const x=albumItems().find(i=>i.age===m&&photoSrc(i.photoId));
+    // It says only what this month holds: a new family has nothing to make a card from yet.
+    const w=monthWindow(m), pics=!!memCandPhoto(m)||albumItems().some(i=>i.age===m), told=momentsJournal().some(j=>j.t>=w[0]&&j.t<w[1]);
+    const held=[pics&&'photos',told&&'moments'].filter(Boolean).join(' and ');
+    return {key:'m'+m, photoId:memCandPhoto(m)||(x&&x.photoId)||'', title:b.name+"'s "+cardName(m),
+      sub:held?`Ready from this month's ${held}.`:"Add a photo from this month and it's ready to make.",
+      btn:held?'Make it':'Add a photo', act:held?uiAct('openMemoryCard',[m]):uiAct('openAlbumAdd')};
   }
-  var hasBump=(state.pregnancy&&(state.pregnancy.moments||[]).some(function(m){return m.photoId;})) || ((state.pregnancyArchive||[]).some(function(a){return !a.loss && (a.moments||[]).some(function(m){return m.photoId;});}));
-  var hasBabyPhoto=(state.photos||[]).some(function(p){return p.babyId===b.id&&p.photoId&&!p.deleted;});
-  if(hasBump && hasBabyPhoto && !memDismissed('thennow')){
-    out.push({key:'thennow', icon:'🤍', title:'Bump to baby', sub:'A then & now from your journey', onclick:'openThenNow()'});
-  }
-  if((b.fullName||b.birth) && !memDismissed('poster')){
-    out.push({key:'poster', icon:'🎀', title:'Birth poster', sub:'A printable keepsake from the day', onclick:'openBirthPoster()'});
-  }
-  return out.slice(0,3);
+  var hasBump=(state.pregnancy&&(state.pregnancy.moments||[]).some(function(o){return o.photoId;})) || ((state.pregnancyArchive||[]).some(function(a){return !a.loss && (a.moments||[]).some(function(o){return o.photoId;});}));
+  var x=albumItems().find(i=>photoSrc(i.photoId));
+  if(hasBump && x && !memDismissed('thennow')) return {key:'thennow', photoId:x.photoId, title:'Bump to baby', sub:'A then and now from your journey.', act:uiAct('openThenNow')};
+  return null;
 }
+function monthShort(i){ return i===0?'Newborn':(i<12?i+' mo':(i%12===0?(i/12)+' yr':i+' mo')); }
+function makeRow(title,line,act){ return `<button class="kp-row"${act}><span><b>${title}</b><span>${line}</span></span><i aria-hidden="true">›</i></button>`; }
 function renderMemories(){
   const mm=monthlyMap();
-  const filled=MONTH_SLOTS.filter(i=>mm[i]).length;
-  const cands=memoryCandidates();
-  const rail = cands.length ? `<div class="sec-title" style="margin-top:0">Ready for you</div><div class="mem-rail">${cands.map(c=>`<div class="mem-ready" onclick="${c.onclick}"><button class="mem-x" onclick="event.stopPropagation();memDismiss('${hArg(c.key)}')" aria-label="Not now">×</button><div class="mr-ic">${c.icon}</div><div class="mr-t">${escapeHtml(c.title)}</div><div class="mr-s">${escapeHtml(c.sub)}</div></div>`).join('')}</div>` : '';
-  const grid=MONTH_SLOTS.map(i=>{
-    const p=mm[i];
-    return p
-      ? `<div class="month-slot filled" onclick="viewMonthly(${i})"><img src="${photoSrc(p.photoId)}"><div class="ml">${slotShort(i)}</div></div>`
-      : `<div class="month-slot" onclick="pickMonthly(${i})"><div class="me">+<small>${slotShort(i)}</small></div></div>`;
-  }).join('');
+  const cm=cardMonths();
+  const current=MONTH_SLOTS.filter(i=>i<=cm).pop();
+  const r=keepsakeReady();
+  const hero = r ? `<div class="kp-hero mem-ready"><button class="mem-x"${uiAct('memDismiss',[r.key])} aria-label="Not now">×</button>${r.photoId&&photoSrc(r.photoId)?`<img class="mr-ic" src="${photoSrc(r.photoId)}" alt="">`:`<div class="kp-ph mr-ic">${I.star}</div>`}<div class="kp-htext"><div class="mr-t">${escapeHtml(r.title)}</div><div class="mr-s">${escapeHtml(r.sub)}</div><button class="kp-btn"${r.act}>${r.btn||'Make it'}</button></div></div>` : '';
+  const months=MONTH_SLOTS.filter(i=>mm[i]||i===current).map(i=>mm[i]
+    ?`<button class="kp-m filled"${uiAct('viewMonthly',[i])}><img src="${photoSrc(mm[i].photoId)}" alt=""><span>${monthShort(i)}</span></button>`
+    :`<button class="kp-m"${uiAct('pickMonthly',[i])} aria-label="Add the ${slotLabel(i)} photo"><i>+</i><span>${monthShort(i)}</span></button>`).join('');
+  const grow=growEntry(mm);
+  const missed=MONTH_SLOTS.some(i=>i<current&&!mm[i]);
+  const how=myLossHolding()?'':(missed?'Missed a month? Tap the camera at the top, then Monthly photo.':(MONTH_SLOTS.some(i=>mm[i])?'':'One photo a month is all it takes. Tap the plus to start.'));
   return `
-    ${rail}
-    <div class="mem-actions">
-      <button class="mem-card hero" onclick="openBirthPoster()">
-        <div class="mi">${I.flag}</div>
-        <div class="mbody"><div class="mt">Birth announcement poster</div><div class="mh">Name, born-on, weight, length, place & star sign, printable</div></div>
-      </button>
-      ${growEntry(mm)}
-      <button class="mem-card" onclick="openMemoryCard()"><div class="mi" style="background:var(--star-soft);color:var(--star)">${I.star}</div><div class="mt">Memory card</div><div class="mh">A month's real stats</div></button>
-      <button class="mem-card" onclick="openThenNow()"><div class="mi" style="background:var(--sleep-soft);color:var(--sleep)">${I.camera}</div><div class="mt">Then vs Now</div><div class="mh">Side by side${proTag('thennow')}</div></button>
-      <button class="mem-card" onclick="makeCollage()"><div class="mi" style="background:var(--diaper-soft);color:var(--diaper)">${I.list}</div><div class="mt">Growth collage</div><div class="mh">${filled} photo${filled===1?'':'s'}</div></button>
+    ${hero}
+    <div class="sec-title"${hero?'':' style="margin-top:0"'}>Monthly photos</div>
+    <div class="kp-months">${months}</div>
+    ${how?`<p class="csub kp-how">${how}</p>`:''}
+    <div class="sec-title">Make something</div>
+    <div class="kp-list">
+      ${makeRow('Monthly card','Any month so far',uiAct('openMemoryCardChooser'))}
+      ${makeRow('Birth poster','Name, date and time, printable',uiAct('openBirthPoster'))}
+      ${makeRow('Then and now','Newborn next to today'+proTag('thennow'),uiAct('openThenNow'))}
+      ${makeRow('Growth collage','Every month in one picture',uiAct('makeCollage'))}
     </div>
-    <div class="sec-title">Monthly photos</div>
-    <div class="month-grid">${grid}</div>
-    <input type="file" id="monthInput" accept="image/*" style="display:none" onchange="handleMonthly(this)">
-    <p style="font-size:12px;color:var(--ink-faint);font-weight:600;text-align:center;margin-top:2px">Tap a month to add a photo. It's stamped automatically.</p>`;
+    ${grow?`<div class="mem-actions">${grow}</div>`:''}`;
 }
 
 /* ---- Watch them grow (6A, founder-approved 29 Nov 2026): the monthly photos as a short video, each under
@@ -21892,7 +22148,9 @@ function viewMonthly(i){
     // pre-v168 entry: the stamp is baked into the stored pixels
     openSheet(`<h2>${slotLabel(i)}</h2><div class="sub">${new Date(p.createdAt).toLocaleDateString()}</div>
       <img src="${photoSrc(p.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">
-      <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="downloadSaved('${hArg(p.id)}')">${I.download} Download</button>
+      ${albumActions(p.photoId)}
+      <button class="btn-ghost" onclick="sharePhoto('${hArg(p.id)}')">${shareVerb()}</button>
+      <button class="btn-ghost" onclick="downloadSaved('${hArg(p.id)}')">${I.download} Download</button>
       <button class="btn-ghost" onclick="pickMonthly(${i});closeSheet()">Replace photo</button>
       <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(p.id)}')">${I.trash} Remove</button>`,'feed');
     return;
@@ -21904,8 +22162,9 @@ function viewMonthly(i){
     const data=c.toDataURL('image/jpeg',0.88); window._lastCard=data;
     openSheet(`<h2>${slotLabel(i)}</h2><div class="sub">${new Date(p.createdAt).toLocaleDateString()}</div>
       <img src="${escapeHtml(data)}" style="width:100%;border-radius:16px;margin-bottom:16px">
-      <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="dlNamed('${hArg(slotShort(i))}-month')">${I.download} Download</button>
+      ${albumActions(p.photoId)}
       <button class="btn-ghost" onclick="shareLastCard('${hArg(slotShort(i))}-month')">↗ Share</button>
+      <button class="btn-ghost" onclick="dlNamed('${hArg(slotShort(i))}-month')">${I.download} Download</button>
       <button class="btn-ghost" onclick="pickMonthly(${i});closeSheet()">Replace photo</button>
       <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(p.id)}')">${I.trash} Remove</button>`,'feed');
   });
@@ -21952,21 +22211,28 @@ function loadKsArt(){ return new Promise(res=>{ if(_ksArtImg){res(_ksArtImg);ret
 let cardDraft=null;
 function openMemoryCard(month, photoId){
   loadKsArt().then(()=>{ try{ drawCardPreview(); }catch(e){} });
-  const months=cardMonths();
-  cardDraft={month:(typeof month==='number'?month:months),photo:null,photoData:null};
-  if(photoId){ const src=photoSrc(photoId); if(src){ cardDraft.photoId=photoId; const img=new Image(); img.onload=ifStillHere(function(){ cardDraft.photoData=img; renderMemoryCardSheet(); }); img.src=src; } }
+  if(view!=='album'){ albumTab='memories'; go('album'); }   // Home points in: the card opens on Keepsakes
+  const m=(typeof month==='number'?month:cardMonths());
+  const pid=photoId||memCandPhoto(m)||((albumItems().find(x=>x.age===m&&photoSrc(x.photoId))||{}).photoId)||'';
+  cardDraft={month:m,photo:null,photoData:null,photoId:pid};
+  const src=pid?photoSrc(pid):'';
+  if(!src){ genCard(); return; }
+  const img=new Image(); img.onload=ifStillHere(()=>{ cardDraft.photoData=img; genCard(); }); img.onerror=ifStillHere(()=>genCard()); img.src=src;
+}
+function openMemoryCardChooser(){
+  loadKsArt().then(ifStillHere(()=>{ try{ drawCardPreview(); }catch(e){} }));
+  cardDraft={month:cardMonths(),photo:null,photoData:null};
   renderMemoryCardSheet();
 }
 function renderMemoryCardSheet(){
-  const opts=MONTH_SLOTS.filter(i=>i<=cardMonths()+2);
-  const chips=(opts.length?opts:[0]).map(i=>`<div class="chip ${cardDraft.month===i?'sel':''}" onclick="cardDraft.month=${i};renderMemoryCardSheet()">${slotShort(i)}</div>`).join('');
-  openSheet(`<h2>Memory card</h2><div class="sub">Pick a month. It fills in ${escapeHtml(activeBaby().name)}'s real numbers automatically.</div>
+  const chips=MONTH_SLOTS.filter(i=>i<=cardMonths()).map(i=>`<div class="chip ${cardDraft.month===i?'sel':''}" onclick="cardDraft.month=${i};renderMemoryCardSheet()">${slotShort(i)}</div>`).join('');
+  openSheet(`<h2>Monthly card</h2><div class="sub">Pick a month and a photo.</div>
     <div class="sec-title" style="margin-left:0">Month</div><div class="chip-row">${chips}</div>
     <div id="cardPrevSlot"></div>
     <div class="sec-title" style="margin-left:0">Photo (optional)</div>
     ${albumStrip(cardDraft.photoId,'cardPhotoFromId',"document.getElementById('cardPhotoInput').click()")}
     <input type="file" id="cardPhotoInput" accept="image/*" style="display:none" onchange="cardPhoto(this)">
-    <button class="btn-primary" onclick="genCard()">${I.star} Generate card</button>`,'feed');
+    <button class="btn-primary" onclick="genCard()">Make the card</button>`,'feed');
   drawCardPreview();
 }
 function albumStrip(selId,pickFn,uploadOnclick){
@@ -21991,10 +22257,19 @@ function drawCardPreview(){
   draw(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(ifStillHere(()=>{ draw(); slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im); }));
   slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im);
 }
+/* Up to three lines for a month's card: two of its moments, then how many photos it holds. */
+function cardLines(month){
+  const w=monthWindow(month);
+  const titles=momentsJournal().filter(m=>m.t>=w[0]&&m.t<w[1]).map(m=>m.title);   // never her notes: this card gets shared
+  const out=Array.from(new Set(titles)).slice(0,2);
+  const n=albumItems().filter(x=>x.age===month).length;
+  if(n) out.push(n+(n===1?' photo':' photos')+' this month');
+  return out;
+}
 function composeMemoryCard(canvas,month,img){
   const W=1080, H=1500; canvas.width=W; canvas.height=H;
   const ctx=canvas.getContext('2d');
-  const b=activeBaby(), st=monthStats(month);
+  const b=activeBaby();
   // background
   ctx.fillStyle='#FBF5E9'; ctx.fillRect(0,0,W,H);
   const photoH=820, pad=60;
@@ -22018,50 +22293,30 @@ function composeMemoryCard(canvas,month,img){
     ctx.fillText(month===0?'NB':String(month), W/2, pad+(photoH-pad)/2+30);
     ctx.textAlign='left';
   }
-  // header
-  let y=photoH+90;
+  // name, age and month
+  let y=photoH+100;
   ctx.textAlign='center';
-  ctx.fillStyle='#C97FA0'; ctx.font=`800 30px "Nunito Sans", sans-serif`;
-  ctx.fillText((month===0?'NEWBORN':slotLabel(month).toUpperCase()), W/2, y);
-  ctx.fillStyle='#3a2f28'; ctx.font=`600 64px Fraunces, serif`;
-  ctx.fillText(b.name, W/2, y+72);
-  ctx.fillStyle='#8a7d72'; ctx.font=`700 26px "Nunito Sans", sans-serif`;
-  ctx.fillText(st.range, W/2, y+118);
-  // stat tiles: only the numbers that were actually logged. A keepsake must never
-  // read as a report card of failure, so all-zero months skip the tiles entirely.
-  y+=190;
-  const tiles=[['Avg sleep', st.sleepPerDay+'h', 'per day', '#5E6AA8', +st.sleepPerDay>0],
-               ['Feeds', st.feedsPerDay, 'per day', '#E29A3B', +st.feedsPerDay>0],
-               [st.diapers===1?'Nappy':'Nappies', String(st.diapers), 'this month', '#56A08E', st.diapers>0]].filter(t=>t[4]);
-  if(tiles.length){
-    const tw=(W-pad*2-20*(tiles.length-1))/tiles.length;
-    tiles.forEach((t,i)=>{
-      const x=pad+i*(tw+20);
-      ctx.fillStyle='#fff'; roundRect(ctx,x,y,tw,180,22); ctx.fill();
-      ctx.textAlign='center';
-      ctx.fillStyle=t[3]; ctx.font=`600 52px Fraunces, serif`; ctx.fillText(t[1], x+tw/2, y+78);
-      ctx.fillStyle='#3a2f28'; ctx.font=`800 22px "Nunito Sans", sans-serif`; ctx.fillText(t[0], x+tw/2, y+118);
-      ctx.fillStyle='#a89c90'; ctx.font=`700 19px "Nunito Sans", sans-serif`; ctx.fillText(t[2], x+tw/2, y+148);
+  ctx.fillStyle='#3a2f28'; ctx.font=`600 72px Fraunces, serif`;
+  ctx.fillText(b.name, W/2, y);
+  ctx.fillStyle='#8a7d72'; ctx.font=`700 30px "Nunito Sans", sans-serif`;
+  const monthName=new Date(monthWindow(month)[0]).toLocaleDateString(undefined,{month:'long'});
+  ctx.fillText(ageLabel(month)+'  ·  '+monthName, W/2, y+52);
+  // what happened, in her words. Never averages: a lightly logged month must not read as a report card.
+  const lines=cardLines(month);
+  y+=150;
+  if(lines.length){
+    ctx.font=`700 30px "Nunito Sans", sans-serif`;
+    lines.forEach(line=>{
+      let t=line; while(t.length>3 && ctx.measureText(t).width>W-pad*2-110) t=t.slice(0,-2).trimEnd()+'…';
+      const tw=ctx.measureText(t).width+92, x=(W-tw)/2;
+      ctx.fillStyle='#fff'; roundRect(ctx,x,y-42,tw,64,32); ctx.fill();
+      ctx.fillStyle='#D9A21B'; ctx.beginPath(); ctx.arc(x+34,y-10,9,0,Math.PI*2); ctx.fill();
+      ctx.textAlign='left'; ctx.fillStyle='#3a2f28'; ctx.fillText(t,x+58,y);
+      y+=82;
     });
   } else {
-    ctx.textAlign='center';
     ctx.fillStyle='#a89c90'; ctx.font=`600 italic 30px "Nunito Sans", sans-serif`;
-    ctx.fillText('A month of moments, not numbers.', W/2, y+90);
-  }
-  // milestones
-  y+=230;
-  ctx.textAlign='left';
-  if(st.milestones.length){
-    ctx.fillStyle='#8a7d72'; ctx.font=`800 24px "Nunito Sans", sans-serif`; ctx.fillText('MILESTONES THIS MONTH', pad, y);
-    y+=44;
-    st.milestones.slice(0,3).forEach(m=>{
-      ctx.fillStyle='#D9A21B'; ctx.font=`800 30px "Nunito Sans", sans-serif`; ctx.fillText('★', pad, y);
-      ctx.fillStyle='#3a2f28'; ctx.font=`700 30px "Nunito Sans", sans-serif`; ctx.fillText(m.title, pad+48, y);
-      y+=50;
-    });
-  } else {
-    ctx.fillStyle='#a89c90'; ctx.font=`600 italic 26px "Nunito Sans", sans-serif`;
-    ctx.fillText('Every quiet day counts too.', pad, y+10);
+    ctx.fillText('Every quiet day counts too.', W/2, y+20);
   }
   // footer: free shares carry the small Cubby mark, Pro shares are clean
   if(!isPro()){
@@ -22071,7 +22326,7 @@ function composeMemoryCard(canvas,month,img){
 }
 async function genCard(){
   const still=stillHere();
-  showLoader(['Gathering this month\'s moments','Mixing in the real numbers','Adding a little sparkle']);
+  showLoader(['Gathering this month\'s moments','Adding a little sparkle']);
   await paintYield();
   await loadKsArt();
   await loadPosterArt();
@@ -22079,11 +22334,14 @@ async function genCard(){
   const c=document.createElement('canvas'); composeMemoryCard(c,cardDraft.month,cardDraft.photoData);
   const data=c.toDataURL('image/jpeg',0.92);
   hideLoader();
-  openSheet(`<h2>${slotLabel(cardDraft.month)}</h2><div class="sub">${escapeHtml(activeBaby().name)}'s memory card</div>
+  const name=escapeHtml(activeBaby().name);
+  openSheet(`<h2>${ageLabel(cardDraft.month)}</h2><div class="sub">${name}'s monthly card</div>
     <img src="${escapeHtml(data)}" class="card-prev">
-    <button class="btn-primary" onclick="saveCardImg()">${I.check} Save to gallery</button>
-    <button class="btn-primary" style="background:var(--pump);--accent-ink:var(--on-pump,var(--on-accent))" onclick="shareLastCard('memory-card')">📤 ${shareVerb()} · Instagram-ready</button>
-    <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="dlCard()">${I.download} Download</button>`,'feed');
+    <button class="btn-primary" onclick="saveCardImg()">${I.check} Save to ${name}'s album</button>
+    <button class="btn-ghost" onclick="shareLastCard('memory-card')">${shareVerb()}</button>
+    <button class="btn-ghost" onclick="dlCard()">Save to your phone</button>
+    <button class="btn-ghost" onclick="renderMemoryCardSheet()">Change photo or month</button>
+    <button class="btn-ghost" onclick="closeSheet()">Close</button>`,'feed');
   window._lastCard=data;
 }
 function dlCard(){ saveFile(window._lastCard, (activeBaby().name||'baby')+'-'+slotShort(cardDraft.month)+'-card.jpg', isNativeApp()?'Saved':'Downloaded'); }
@@ -22097,7 +22355,7 @@ async function saveCardImg(){
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
     const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
     state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:slotLabel(cardDraft.month)+' card',createdAt:now()});
-    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to gallery');
+    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to '+activeBaby().name+"'s album");
   });
   tmp.src=window._lastCard;
 }
@@ -22164,7 +22422,7 @@ function drawThenNow(objs){
   openSheet(`<h2>Then vs Now</h2><div class="sub">${escapeHtml(b.name)}, growing up.</div>
     <img src="${escapeHtml(data)}" class="card-prev">
     <button class="btn-primary" onclick="shareLastCard('thenvsnow')">📤 ${shareVerb()} · Instagram-ready</button>
-    <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="dlNamed('thenvsnow')">${I.download} Download</button>
+    <button class="btn-ghost" onclick="dlNamed('thenvsnow')">${I.download} Download</button>
     ${isPro()?'':'<div class="csub" style="text-align:center;margin-top:8px">Pro shares come without the Cubby mark ✨</div>'}`,'sleep');
 }
 function dlNamed(n){ saveFile(window._lastCard, (activeBaby().name||'baby')+'-'+n+'.jpg', isNativeApp()?'Saved':'Downloaded'); }
@@ -22260,7 +22518,7 @@ function posterOfferDue(){
 }
 // Both ways out retire the offer, because taking it is an answer just as much as declining it is,
 // and a parent who has been handed the poster once should not be handed it again tomorrow.
-function openPosterOffer(){ const b=activeBaby(); if(b) markSeen(posterOfferKey(b)); openBirthPoster(); }
+function openPosterOffer(){ const b=activeBaby(); if(b) markSeen(posterOfferKey(b)); if(view!=='album'){ albumTab='memories'; go('album'); } openBirthPoster(); }
 function dismissPosterOffer(){ const b=activeBaby(); if(b) markSeen(posterOfferKey(b)); render(); }
 /* The first-session row. Not gated on the seen flag: this is a menu she opened, not a nudge that
    arrived, so it stays offered for as long as the setup sheet is the screen she is standing on.
@@ -22583,7 +22841,7 @@ async function genPoster(){
   openSheet(`<h2>${escapeHtml(activeBaby().name)}'s poster</h2><div class="sub">Ready to print, crisp up to 40×60 cm.</div>
     <img src="${escapeHtml(data)}" class="card-prev">
     <button class="btn-primary" onclick="savePosterImg()">${I.check} Save to gallery</button>
-    <button class="btn-primary" style="background:var(--sleep);--accent-ink:var(--on-sleep,var(--on-accent))" onclick="dlNamed('birth-poster')">${I.download} Download</button>
+    <button class="btn-ghost" onclick="dlNamed('birth-poster')">${I.download} Download</button>
     <button class="btn-ghost" onclick="shareLastCard('birth-poster')">↗ Share</button>`,'star');
 }
 async function savePosterImg(){
@@ -22594,7 +22852,7 @@ async function savePosterImg(){
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
     const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
     state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:'Birth poster',createdAt:now()});
-    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to gallery');
+    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to '+activeBaby().name+"'s album");
   });
   tmp.src=window._lastCard;
 }

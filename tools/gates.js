@@ -184,7 +184,7 @@ const TREE = [
   /* The fourth component, the chip rail (chip, chipRow): the Health log sheets' rails, one of which carried a
      doctor's id, written by any member of the circle, inside an onclick string. Escaping, actions as values,
      the class, the icon, the rail, two goldens, purity, the four sheets, exact ratchets on the hand-written
-     chips and rails left (32 and 26), registry acts and raw text at every call, and exactly five call sites.
+     chips and rails left (20 and 12), registry acts and raw text at every call, and exactly seven call sites.
      Seen red on ff530a4c, the tree before it: 12 of 12 checks. */
   { name: 'chip',           cmd: ['node', 'tools/chip_check.js', '--self-test'] },
   /* The fifth component, the segmented control (segRow): 17 strips were hand-written, 16 of them with onclick
@@ -277,6 +277,8 @@ const TREE = [
   { name: 'poster-layout',   cmd: ['node', 'tools/poster_layout_check.js', 'url'] },
   { name: 'album-copy',      cmd: ['node', 'tools/album_copy_check.js', '--self-test'] },   // Album copy (T51): no em dash, possessive inside the bold name; seen red on 4db9d98e
   { name: 'grow-video',      cmd: ['node', 'test/grow-video.test.js', 'url'] },   // Watch them grow (6A): seen red on 6731b9de before the feature, 16 of 25 failing
+  { name: 'album-s2',        cmd: ['node', 'test/album-s2.test.js', 'url'] },   // Album S2 + boards 1A-5A (founder 24 Dec 2026); seen red on 34f1d47a, 54 of 64 failing
+  { name: 'card-text',       cmd: ['node', 'test/card-text.test.js', 'url'] },   // words drawn on a photo never touch; seen red on 0023ee72
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
   { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url', '--self-test'] },
@@ -750,6 +752,8 @@ const EMU_GATES = [
   { name: 'mhealth-read-first-emu', self: ['node', 'test/mhealth-read-first-emulator.test.js'] }, // no phone of hers writes her health before the server answers her read (a first sign-in, an older cached copy, a relaunch with no connection, a refused listen), every health input waits until it does, her whole record (every list, not only weights) is what the server held after each, and a "not there" on the echo of her own first journey write does not take her journey away, and starting or closing a pregnancy waits for the same answer, so a new one never takes on the last one's health and a close keeps her mood notes; a phone holding no pregnancy waits for her journey's answer too, and each door and act waits on its own; a refused journey listen listens again (real client, real rules; eighteen mutants)
   { name: 'open-phone-baby-emu', self: ['node', 'test/open-phone-baby-emulator.test.js'] }, // a phone that is open when the first baby arrives from another one shows that baby; a choice still in the list stays (real client, real rules)
   { name: 'open-phone-baby-mut', self: ['node', 'test/open-phone-baby-emulator.test.js', '--self-test'], mut: mutOf('test/open-phone-baby-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'children-list-emu', self: ['node', 'test/children-list-emulator.test.js'] }, // two phones open: a change to the children list stays, with and without signal, and no phone sends the list by itself; every child keeps its bear (real client, real rules)
+  { name: 'children-list-mut', self: ['node', 'test/children-list-emulator.test.js', '--self-test'], mut: mutOf('test/children-list-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
   { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'second-tab-emu', self: ['node', 'test/second-tab-emulator.test.js'] }, // her health and her journey open in a second Cubby tab, and stay shut there on a copy older than the server's (real SDK, real rules, real tabs)

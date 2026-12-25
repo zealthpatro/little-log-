@@ -19,7 +19,7 @@
  *   - drawing a rail decides nothing: no handler runs, nothing renders
  *   - in app/index.html: the four Health sheets hold no hand-written chip or rail, the hand-written chips
  *     and rails left elsewhere only fall, every call names registry acts and is handed raw text, and
- *     exactly the five call sites
+ *     exactly the seven call sites
  * The registry and the dispatcher belong to tools/alert_pill_check.js, which reads chipRow calls too, and
  * tools/jaundice_symptom_check.js taps the symptom chips in a real browser.
  *
@@ -41,13 +41,14 @@ const ROOT = path.join(__dirname, '..');
 const SELF_TEST = process.argv.includes('--self-test');
 
 /* THE SPEC. Written here, not derived from the code it checks. */
-// The Health log sheets: symptom, doctor type, visit reason, visit doctor, today I noticed.
-const EXPECTED_CALLS = 5;
+// The Health log sheets: symptom, doctor type, visit reason, visit doctor, today I noticed. And the Album's two
+// (S2): the month chooser for a monthly photo, and the filter over the photo stream.
+const EXPECTED_CALLS = 7;
 const SHEETS = ['renderSymptomSheet', 'renderDoctorEdit', 'renderVisitSheet', 'renderObsSheet'];
 // Ratchets: they may fall and may not rise. Lower them when a migration takes more; never raise one to go green.
 // Hand-written class="chip" and class="chip-row" in app/index.html, outside chip and chipRow.
-const CHIP_CEILING = 32;
-const ROW_CEILING = 26;
+const CHIP_CEILING = 20;
+const ROW_CEILING = 12;
 const ICONS = { plus: '<svg data-i="plus"></svg>', star: '<svg data-i="star"></svg>' };
 const OWN_TAGS = ['div', 'svg'];
 const OWN_ATTRS = ['class', 'data-act', 'data-args', 'data-i', 'style'];
@@ -415,12 +416,12 @@ const MUTATIONS = [
   ['a call names an act the registry lacks', 11, swap("act:'pickVisitReason', args:[r]", "act:'pickVisitReasonX', args:[r]")],
   ['a call is handed escaped text', 11, swap("label:dc.name||dc.role||'Doctor'", "label:escapeHtml(dc.name||dc.role||'Doctor')")],
   ['a call is handed an entity', 11, swap("{icon:'plus', label:'New doctor'", "{icon:'plus', label:'New &amp; doctor'")],
-  ['a sixth call site', 12, swap('/* ---------- HOME ---------- */', "const extraRail = () => chipRow([{label:'x', act:'pickSymptom', args:['x']}]);\n/* ---------- HOME ---------- */")],
-  ['a rail after an accept="image/*" (the old scanner could not see it)', 12, swap('  // editor\n', "  // editor\n  const extraRail = chipRow([{label:'x', act:'pickSymptom', args:['x']}]);\n")],
+  ['an eighth call site', 12, swap('/* ---------- HOME ---------- */', "const extraRail = () => chipRow([{label:'x', act:'pickSymptom', args:['x']}]);\n/* ---------- HOME ---------- */")],
+  ['a rail after an accept="image/*" (the old scanner could not see it)', 12, swap('function makeKeepsakeFromMoment(', "  const extraRail = chipRow([{label:'x', act:'pickSymptom', args:['x']}]);\nfunction makeKeepsakeFromMoment(")],
   ['a rail with a space before its bracket', 12, swap('/* ---------- HOME ---------- */', "const extraRail = () => chipRow ([{label:'x', act:'pickSymptom', args:['x']}]);\n/* ---------- HOME ---------- */")],
   ['chipRow under another name', 12, swap('/* ---------- HOME ---------- */', 'const rail2 = chipRow;\n/* ---------- HOME ---------- */')],
   ['a lone chip drawn outside a rail', 12, swap('/* ---------- HOME ---------- */', "const oneChip = () => chip({label:'x', act:'pickSymptom', args:['x']});\n/* ---------- HOME ---------- */")],
-  ['a hand-written chip retired and the ceiling left high', 10, swap('class="chip ${photoEditor.cutout?', 'class="chap ${photoEditor.cutout?')],
+  ['a hand-written chip retired and the ceiling left high', 10, swap('class="chip ${cardDraft.month===i?', 'class="chap ${cardDraft.month===i?')],
   ['a rail that no longer wraps', 12, swap("act:'pickSymptom', args:[s]})),{wrap:true});", "act:'pickSymptom', args:[s]})));")],
   ['a call site removed', 12, swap("  const chips=chipRow(OBS_CHIPS.map((c,i)=>({label:c, sel:obsDraft.tags.indexOf(c)>=0, act:'toggleObsChip', args:[i]})),{wrap:true});", "  const chips='';")]
 ];
