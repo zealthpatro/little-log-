@@ -11,6 +11,7 @@
  *   slow    opened from the phone's own copy and edited before the server has said anything: 2 s away, and with no signal
  *   health  the sections of her health: the next pregnancy's start with nobody, and an ordinary day leaves them as they are
  *   both    Mia's is on Pat's screen, so Pat's own health is not read there, when Pat starts the next one
+ *   shut    the same with the server 2 s away, and Cubby is closed before Pat's health is answered
  *   old     a family from before the journey had a record of its own, and a record without the moment it was started
  *   ONLY=born,day  STORE_FROM=<file>  MUT=<words of one broken copy>     --self-test: each broken copy turns its own rows red
  * The REAL page, store, library and rules on the Firestore + Auth emulators. The app's own screens make every record; the
@@ -45,7 +46,7 @@ const MUTANTS = [ // what is broken, the cases that have to see it, the rows tha
     [['    matShared = {}; matStarted = p;\n    /* Her own health', '    matStarted = p;\n    /* Her own health']]],
   ['started while her health is not read here, the lists wait for the answer', ['both'], ['both: her own next one, started from Mia\'s: nobody sees her readings', 'both: and after a reading: nobody'],
     [["    if (!hhRef || !u || p.ownerUid !== u.uid || (matLoaded && matOwner === u.uid)) return;\n", '    return;\n']]],
-  ['the lists are only emptied once her health is answered', ['both'], ['both: her own next one, started from Mia\'s: nobody sees her readings', 'both: and after a reading: nobody'],
+  ['the lists are only emptied once her health is answered', ['shut'], ['shut: opened again: nobody sees her readings', 'shut: and after a reading: nobody', 'shut: Sam\'s phone is given none of them'],
     [['    matListsFor(p);\n    if (!matLoaded || matOwner !== uidNow) return;', '    if (!matLoaded || matOwner !== uidNow) return;'], ['    var writes = [];\n    Object.keys(MAT_CATS)', '    var writes = []; matListsFor(p);\n    Object.keys(MAT_CATS)']]],
   ['ticking who may see the pregnancy brings the last health lists back', ['health'], ['health: she ticks Sam for the pregnancy: her readings stay hers'], [['    matListsFor(p); // before the next line makes it known\n', ''], ['    matListsFor(p);\n    if (!matLoaded', '    if (!matLoaded']]],
   ['her health sheet starts from the last list', ['health'], ['health: and her own sheet says nobody'], [['return state.pregnancy ? matListOf(state.pregnancy, cat).slice() : [];', 'return (matShared[cat] || []).slice();'], ['    matListsFor(p);\n    if (!matLoaded', '    if (!matLoaded']]],
@@ -167,6 +168,14 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
       return { cat, bp, reads, shares, answered: (page) => page.evaluate(() => window.LL.matReady()) };
   };
 
+  // Pat's last one is born, Pat's health is shared with Sam, and Mia's pregnancy, shared with Pat, is on Pat's screen.
+  const onMias = async (F, line) => {
+    const { bp, reads, shares } = her(F); let page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam]); await bp(page, 118); await shares(page); await reads('(Pat\'s health is shared with Sam)', 118, ['sam']); await born(page);
+    const mia = await phone(F, 'mia'); await until(async () => !(await day(mia)), 5000); await expecting(mia); const hers = await until(() => day(mia), 5000); await tells(mia, [F.pat]); await sleep(800); page = await again(F, page, line);
+    if (!(await until(async () => (await day(page)) === hers, 30000))) throw new Error('Mia\'s never came to Pat\'s screen');
+    return { page, hers, mia };
+  };
+
   const CASES = {
     born: async (F) => {
       const { page, sam, was } = await after(F, true); const own = await expecting(page), d = await saved(F, page, was);
@@ -251,12 +260,20 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
       await reads('health: she shares her readings before she says who sees the pregnancy: Sam, after an edit too', 131, ['sam']); await F.list('health: and the pregnancy itself: nobody', []);
     },
     both: async (F) => {
-      const { cat, bp, reads, shares, answered } = her(F); let page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam]); await bp(page, 118); await shares(page); await reads('(Pat\'s health is shared with Sam)', 118, ['sam']); await born(page);
-      const mia = await phone(F, 'mia'); await until(async () => !(await day(mia)), 5000); await expecting(mia); const hers = await until(() => day(mia), 5000); await tells(mia, [F.pat]); await sleep(800); page = await again(F, page);
-      if (!(await until(async () => (await day(page)) === hers, 12000))) throw new Error('Mia\'s never came to Pat\'s screen');
+      const { cat, bp, reads, shares, answered } = her(F), { page, hers } = await onMias(F);
       await expecting(page); await saved(F, page, hers); if (!(await until(() => answered(page), 12000))) throw new Error('her health was never answered'); await sleep(1200);
       const l = ((await read(cat)) || {}).sharedWith; F.ok('both: her own next one, started from Mia\'s: nobody sees her readings', l && !l.length, l);
       await bp(page, 124); await reads('both: and after a reading: nobody', 124, []); await shares(page); await bp(page, 127); await reads('both: then shared with Sam, and another reading: Sam', 127, ['sam']);
+    },
+    shut: async (F) => {
+      const { cat, bp, reads, answered } = her(F), { page, hers, mia } = await onMias(F, 'slow'), ctx = page.ctx, sam = await phone(F, 'sam');
+      const gets = (q) => q.evaluate((x) => firebase.firestore().doc(x).get({ source: 'server' }).then((d) => ((d.data() || { data: {} }).data.bp || []).length, (e) => e.code), cat); // how many of her readings this phone is given
+      const before = await gets(sam); F.ok('(Sam\'s phone is given her reading before)', before === 1, before);
+      await expecting(page); await sleep(900); F.ok('(her health was not answered when she closed Cubby)', !(await answered(page))); await page.close();
+      const p = await tab(F, ctx); await booted(p); p.ctx = ctx; await saved(F, p, hers); if (!(await until(() => answered(p), 12000))) throw new Error('her health was never answered'); await sleep(1200);
+      const l = {}; for (const c of ['health', 'careteam', 'conditions', 'mood']) l[c] = ((await read(cat.replace(/health$/, c))) || {}).sharedWith;
+      F.ok('shut: opened again: nobody sees her readings', Object.values(l).every((x) => x && !x.length), l); await bp(p, 124); await reads('shut: and after a reading: nobody', 124, []);
+      const s = await gets(sam), m = await gets(mia); F.ok('shut: Sam\'s phone is given none of them', s === 'permission-denied', s); F.ok('shut: and Mia\'s phone neither', m === 'permission-denied', m);
     },
     old: async (F) => {
       let page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam]); await page.close();
