@@ -19,6 +19,8 @@
 #    opens its PR.
 # 2. tools/change_test_check.js reads the ranges: product code changed with no test or gate changed,
 #    and no "Test-exempt: <reason>" trailer, stops the push. It runs WITHOUT the machine push lock (below).
+# 3. tools/launch_smoke_record.js gate: a push of train/* that changes what the native app is built from
+#    needs a launch-smoke pass on that tree (below). Also read-only, also no lock.
 # That is all. A branch push runs NO gates here: CI runs them on the PR (.github/workflows/gates.yml), and a
 # red PR cannot merge. The 23-minute Chrome-free run this hook used to make was the very command CI's `gates`
 # job runs again on the same tree minutes later.
@@ -80,6 +82,19 @@ if ! printf '%s\n' "$RANGES" | node "$ROOT/tools/change_test_check.js" --stdin; 
   echo "Push stopped: product code changed and no test did. Add the test that proves it, or put"
   echo "   Test-exempt: <why no test can see this>"
   echo "on one of the commits, or push with --no-verify if you have decided that is acceptable."
+  exit 1
+fi
+
+# The native launch gate (tools/launch_smoke_record.js gate). Every release lands as a push of train/<stamp>
+# (tools/train.js --go), then its PR is merged into main on GitHub, where no hook runs. So a push to train/*
+# whose range changes what the native app is built from (capacitor.config.json, cap-web/, native-ios/,
+# tools/cap_ios_configure.rb, tools/cap_ios_build.sh, package*.json) is refused unless tools/ios_launch_smoke.sh
+# passed on that tree with this Xcode and the newest iOS runtime. A read-only check of records in the git dir:
+# no ports, so like change_test_check it never takes the machine push lock. The 2026.46.1 beta crashed at
+# launch on every iPhone because nothing had opened it there. test/prepush-tier.test.js drives it.
+if ! printf '%s\n' "$RANGES" | node "$ROOT/tools/launch_smoke_record.js" gate; then
+  echo ""
+  echo "Push stopped: run the launch smoke on this tree first (above), then push again."
   exit 1
 fi
 

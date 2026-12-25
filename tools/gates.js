@@ -107,6 +107,11 @@ const TREE = [
      (docs/clinical-review/approved.json; reviewer details stay private in $CUBBY_SIGNOFFS) or a 14-day
      safety fix (docs/clinical-review/safety-fixes.json); other pages hold at tools/clinical-lock-baseline.json. */
   { name: 'clinical-lock',  cmd: ['node', 'tools/clinical_lock_check.js', '--self-test'] },
+  /* One-command rollback (OPERATIONS.md, "If the app crashes after a release"): a temp origin and clone, the
+     revert is right, CACHE moves forward past main and live, a dry run changes nothing, refusals refuse. */
+  { name: 'rollback',       cmd: ['node', 'tools/rollback.js', '--self-test'] },
+  /* The iOS launch smoke grades the NEWEST installed iOS runtime, never an older one with an iPhone on it. */
+  { name: 'ios-sim-pick',   cmd: ['node', 'tools/ios_sim_pick.js', '--self-test'] },
   { name: 'deploy-excl',    cmd: ['node', 'tools/deploy_exclusion_check.js', '--self-test'] },
   /* The guard that keeps gates out of ~/Downloads, and the helper that sends their files elsewhere. */
   { name: 'downloads-guard', cmd: ['node', 'tools/gates.js', '--self-test-downloads'] },
@@ -153,6 +158,10 @@ const TREE = [
   /* nav-links(live)'s matcher, held red against this repo's own 404 page, and its live half held to node:https
      (fetch() sends no navigation header, so it passed against the broken production). */
   { name: 'nav-links',      cmd: ['node', 'tools/live_nav_check.js', '--self-test'] },
+  /* The post-deploy boot check's rules held red without a browser: an uncaught error, a first screen never
+     reached, a missing engine, a CACHE behind the checkout, health or AASA not 200 (each against a staged
+     server), and the wiring: nav-links(live) runs it and .github/workflows/live-boot.yml retries and files prod-down. */
+  { name: 'live-boot',      cmd: ['node', 'tools/live_boot_check.js', '--self-test'] },
   /* The alert pills are one component now, and their buttons are named actions run by one listener.
      The contract (escaped text, ids as data, a closed registry) is held statically here... */
   { name: 'alert-pill',     cmd: ['node', 'tools/alert_pill_check.js', '--self-test'] },
@@ -190,6 +199,8 @@ const TREE = [
      dose pill, not any pill: the month card sits beside it 89 days a year. It cannot judge a missed
      "set times" slot in the four minutes around midnight, and fails there rather than guess. */
   { name: 'medalarm',       cmd: ['node', 'tools/medalarm_test.js', 'url'] },
+  /* One dose, one alert, however many tabs are open; and a tab nobody is looking at never uses the alert up. */
+  { name: 'medalarm-tabs',  cmd: ['node', 'tools/medalarm_two_tabs_test.js', 'url', '--self-test'], mut: mutOf('tools/medalarm_two_tabs_test.js', MUT_APP, 'tools/gate_downloads.js') },
   { name: 'grid',           cmd: ['node', 'tools/grid_check.js'] },
   { name: 'type-scale',     cmd: ['node', 'tools/type_scale_check.js'] },
   /* design-doc checks design/DESIGN-SYSTEM.md against the code in both directions, which is the
@@ -213,6 +224,8 @@ const TREE = [
   /* Every tab, Settings, a sheet and each toast state: a visible control a touch cannot reach (pointer-events:none),
      or an invisible layer that catches one, is red. Red on main for both T124 faults; --self-test plants one of each. */
   { name: 'tap-reach', cmd: ['node', 'test/tap-reach.test.js', 'url'] },
+  // T126: Undo toasts one line at 390 and never cut at 320; Undo stays 8 s and its clock stops under a finger
+  { name: 'toast-fit', cmd: ['node', 'test/toast-fit.test.js', 'url'] },
   { name: 'tap-reach-self', cmd: ['node', 'test/tap-reach.test.js', 'url', '--self-test'] },
   { name: 'contrast',        cmd: ['node', 'tools/contrast_check.js', 'url'] },
   { name: 'motion',          cmd: ['node', 'tools/motion_check.js', 'url'] },
@@ -321,6 +334,11 @@ const TREE = [
      on four breaks: the fonts put in ASSETS, no time limit, a cached fonts.css trusted, a 500 kept. Its own
      servers; 'url' only marks it as a Chrome gate. */
   { name: 'offline-fonts',  cmd: ['node', 'test/offline-fonts.test.js', 'url'] },
+  /* A link into Cubby (each home-screen shortcut, an invite, a sign-in link) opens the saved app with no signal and
+     when our server answers 5xx, on a server that redirects /app/index.html as production does: that redirect broke
+     it on the live site only. A 404 stays a 404 and no error is saved. Its own servers. */
+  { name: 'sw-saved-app',   cmd: ['node', 'test/sw-saved-app.test.js', 'url'] },
+  { name: 'sw-saved-app-mut', cmd: ['node', 'test/sw-saved-app.test.js', 'url', '--self-test'], mut: mutOf('test/sw-saved-app.test.js', MUT_APP), mutOnly: true },
   /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
      blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
      false, a safety hide at 8 s, and a NATIVE one in native-ios/App/CubbyLaunch.swift that gives touches
@@ -354,6 +372,7 @@ const TREE = [
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
+  { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
   { name: 'boot-one-account', cmd: ['node', 'test/boot-one-account.test.js'] }, // a boot answers only the account it started for (red on main 0ad138a3)
@@ -649,7 +668,14 @@ const LIVE_GATES = [
   { name: 'admin(live)',      cmd: ['node', 'tools/admin_live_check.js'] },
   /* The sign-in link and a shared game link, asked the way a BROWSER asks (a navigation): from 8 Jul to
      17 Nov 2026 both got the 404 page in every browser while every script still reached the Worker. */
+  /* ...and, since 28 Nov 2026, the app itself opened in Chromium and WebKit at 390 and 320 px (tools/live_boot_check.js). */
   { name: 'nav-links(live)',  cmd: ['node', 'tools/live_nav_check.js'] },
+  /* The browser half of that check held red on THIS tree in a staged production: a throw at boot, an unhandled
+     rejection, a page whose scripts never ran. Needs Playwright with WebKit in tools/node_modules; red until then. */
+  { name: 'live-boot-browser(live)', cmd: ['node', 'tools/live_boot_check.js', '--self-test-browser'] },
+  /* The deployed worker with the signal really gone, on a shortcut's link. Local servers said this worked for
+     months while the live site could not do it (test/sw-saved-app.test.js). */
+  { name: 'no-signal(live)',  cmd: ['node', 'test/sw-saved-app.test.js', '--live'] },
 ];
 /* These need a real Firestore emulator, so they cannot run in the tree tier. loss-archive and
    push-query drive the app or the Worker's query against it rather than testing rules, which is
@@ -687,6 +713,12 @@ const EMU_GATES = [
   { name: 'signout-offline-owner-emu', self: ['node', 'test/signout-offline-owner-emulator.test.js'] }, // an offline Log out keeps her journey tick and BP reading saved just before (T95; real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
   { name: 'removed-records-ui', self: ['node', 'test/removed-records-ui.test.js'] }, // ...from the note, and from account deletion
+  { name: 'member-list-emu', self: ['node', 'test/member-list-emulator.test.js'] }, // someone joins, leaves or changes role while her phone is closed: Firestore lives at the next launch (real library, the server's bytes late on the wire)
+  { name: 'member-list-mut', self: ['node', 'test/member-list-emulator.test.js', '--self-test'], mut: mutOf('test/member-list-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-emu', self: ['node', 'test/unshared-section-emulator.test.js'] }, // a section that is no longer shared goes from the screen and stays gone; what is still shared stays, with no signal too
+  { name: 'unshared-section-mut1', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=1/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-mut2', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=2/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-mut3', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=3/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
   { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry, and after correcting an unanswered one keeps the correction (real rules, real IndexedDB)
