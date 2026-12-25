@@ -127,7 +127,10 @@
     var body = '<div class="lg-h">' + esc(r.label) + '</div>'
       + '<div class="tp-why">' + esc(r.why) + '</div>'
       + '<div class="tp-lab">What matters</div>'
-      + (r.matters || []).map(function (m) {
+      + (r.matters || []).filter(function (m) {
+          // A pair marked 'pro' names Cubby Pro, and the iPhone app shows no Pro word (App Store 3.1.1).
+          return !(m[2] === 'pro' && typeof window.proHidden === 'function' && window.proHidden());
+        }).map(function (m) {
           return '<div class="tp-m"><div class="tp-mh">' + esc(m[0]) + '</div>'
             + '<div class="tp-mb">' + esc(m[1]) + '</div></div>';
         }).join('')
