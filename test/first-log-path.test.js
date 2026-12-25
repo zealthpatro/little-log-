@@ -21,6 +21,8 @@
 'use strict';
 const puppeteer = require('puppeteer-core');
 const { downloadBehavior } = require('../tools/gate_downloads.js');
+// the sheet first run: still the rollout-off path; the story's own path is test/onboard-story.test.js
+const { sheetsFirstRun, SHEETS } = require('./helpers/story-off.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv[2] || 'http://localhost:8080';
 let pass = 0, fail = 0;
@@ -32,10 +34,11 @@ const EMPTY = { babies: [], activeBabyId: null, events: [], settings: { unit: 'm
 (async () => {
   const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'], downloadBehavior: downloadBehavior() });
   const p = await b.newPage();
+  await sheetsFirstRun(p);
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
-  await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
+  await p.goto(BASE + '/app/?e2e=1' + SHEETS, { waitUntil: 'networkidle2', timeout: 60000 });
   const fresh = async () => {
     await p.evaluate((s) => { localStorage.clear(); localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local'); }, EMPTY);
     await p.reload({ waitUntil: 'networkidle2' });
