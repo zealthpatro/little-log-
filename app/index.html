@@ -7018,14 +7018,14 @@ function openSheet(html,accent){
      sheets are left exactly as they were. */
   var _h=(window.CubbyTeachUI&&CubbyTeachUI.sheetDot)?CubbyTeachUI.sheetDot(html):html;
   s.innerHTML='<div class="grab"></div>'+back+'<button class="sheet-x" type="button" onclick="closeSheet()" aria-label="Close">×</button>'+_h;
-  $('#scrim').classList.add('show'); s.classList.add('show'); showSaving();
+  $('#scrim').classList.add('show'); s.classList.add('show'); markSaving();
   refreshTickTargets();   // a sheet can hold a running timer, and the tick works off this list now
 }
-function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; showSaving(); refreshTickTargets(); }
+function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; markSaving(); refreshTickTargets(); }
 /* A sheet whose photo is still being saved shows it: its Save button says so, and nothing on it can be changed until
    the answer is in. Drawn again after every redraw and on Back, so a sheet never comes back stuck. */
 const SAVE_BUTTONS={ 'saveMoment()':()=>momentDraft, 'saveJourneyMoment()':()=>glDraft, 'saveMilestone()':()=>msDraft, 'saveCustomMilestone()':()=>msDraft, 'saveRelMoment()':()=>relDraft };
-function showSaving(){
+function markSaving(){
   Object.keys(SAVE_BUTTONS).forEach(k=>{
     const b=document.querySelector('#sheet [onclick="'+k+'"]'); if(!b) return;
     const on=!!(SAVE_BUTTONS[k]()||{}).saving; if(on===b.disabled) return;
@@ -13319,9 +13319,9 @@ async function putPhoto(id,data){
   return true;
 }
 async function saveDraftPhoto(d,id,opts){
-  let r; d.saving=true; showSaving();
+  let r; d.saving=true; markSaving();
   try{ r=await PhotoStore.set(id, d.photoData, opts); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
-  d.saving=false; showSaving();
+  d.saving=false; markSaving();
   return r||{status:'saved'};
 }
 /* Which pregnancy is up: whose, and when it was started. Its id is not saved, so a phone that loaded it has none. */
