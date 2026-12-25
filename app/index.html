@@ -10368,7 +10368,7 @@ function exportData(){
   saveFile(url, 'cubby-export.json');
   setTimeout(()=>{ try{ URL.revokeObjectURL(url); }catch(e){} }, 4000);
   const all=nPhotos+missing.length;
-  toast('Exported'+(all?(' · '+(missing.length?nPhotos+' of ':'')+all+' photo'+(all===1?'':'s')+' included'):'')+(early?'. Some older entries haven’t loaded yet.':''));
+  toast('Exported'+(all?(' · '+(missing.length?nPhotos+' of ':'')+all+' photo'+(all===1?'':'s')+' included'):'')+(early?'. Some older entries haven’t loaded yet.':''), early?{ms:5000}:undefined);
 }
 
 /* ---------- BRING IN OLD LOGS (CSV import) ----------------------------------------------------
