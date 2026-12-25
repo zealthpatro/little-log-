@@ -179,6 +179,12 @@ const WATCH = () => {
       if (F.words === null && spVis) {
         const nm = document.querySelector('#cubbySplash .sp-name'), tg = document.querySelector('#cubbySplash .sp-tag');
         F.words = { name: vis(nm) ? nm.textContent : null, tag: vis(tg) ? tg.textContent : null, t: Math.round(performance.now()) };
+        /* SEEN ONCE, NOT EXPLAINED: red in CI on 24 Dec 2026 (#112, Chrome 159), and in none of 149 opens on a Mac
+           (160), slowed or busy. A red now says what was in the splash. If it comes back, read that; do not just rerun. */
+        if (!F.words.name || !F.words.tag) {
+          const sp = document.getElementById('cubbySplash'), css = (e) => { if (!e) return 'not in the page'; const c = getComputedStyle(e), r = e.getBoundingClientRect(); return [c.display, c.visibility, 'opacity ' + opacity(e), Math.round(r.width) + 'x' + Math.round(r.height)].join(' '); };
+          F.words.why = { name: css(nm), tag: css(tg), splash: css(sp), cls: sp.className, inside: sp.querySelectorAll('*').length, whole: !!sp.nextSibling, page: document.readyState, chrome: (/Chrome\/([\d.]+)/.exec(navigator.userAgent) || [])[1] };
+        }
       }
       const pg = document.querySelector('#cubbySplash .sp-prog');
       if (pg && spVis) {
