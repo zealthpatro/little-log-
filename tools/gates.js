@@ -100,6 +100,9 @@ const TREE = [
   /* The daily merge train (docs/RELEASE-TRAIN.md): green PRs only, CACHE-only sw.js conflicts settled,
      real conflicts skipped and aborted, CACHE ends above production. Real git in a temp repo. */
   { name: 'train',          cmd: ['node', 'tools/train.js', '--self-test'] },
+  /* Two functions of one name in one scope: the later one wins and nothing says so. Read with Node's own acorn. */
+  { name: 'name-twice',     cmd: ['node', 'tools/name_twice_check.js'] },
+  { name: 'name-twice-red', cmd: ['node', 'tools/name_twice_check.js', '--self-test'] },
   /* Claims the app does not keep (item-by-item sharing, 170 countries, export for everyone). */
   { name: 'claims-truth',   cmd: ['python3', 'tools/claims_truth_check.py'] },
   { name: 'claims-truth-red', cmd: ['python3', 'tools/claims_truth_check.py', '--self-test'] },
@@ -107,6 +110,11 @@ const TREE = [
      (docs/clinical-review/approved.json; reviewer details stay private in $CUBBY_SIGNOFFS) or a 14-day
      safety fix (docs/clinical-review/safety-fixes.json); other pages hold at tools/clinical-lock-baseline.json. */
   { name: 'clinical-lock',  cmd: ['node', 'tools/clinical_lock_check.js', '--self-test'] },
+  /* One-command rollback (OPERATIONS.md, "If the app crashes after a release"): a temp origin and clone, the
+     revert is right, CACHE moves forward past main and live, a dry run changes nothing, refusals refuse. */
+  { name: 'rollback',       cmd: ['node', 'tools/rollback.js', '--self-test'] },
+  /* The iOS launch smoke grades the NEWEST installed iOS runtime, never an older one with an iPhone on it. */
+  { name: 'ios-sim-pick',   cmd: ['node', 'tools/ios_sim_pick.js', '--self-test'] },
   { name: 'deploy-excl',    cmd: ['node', 'tools/deploy_exclusion_check.js', '--self-test'] },
   /* The guard that keeps gates out of ~/Downloads, and the helper that sends their files elsewhere. */
   { name: 'downloads-guard', cmd: ['node', 'tools/gates.js', '--self-test-downloads'] },
@@ -153,6 +161,10 @@ const TREE = [
   /* nav-links(live)'s matcher, held red against this repo's own 404 page, and its live half held to node:https
      (fetch() sends no navigation header, so it passed against the broken production). */
   { name: 'nav-links',      cmd: ['node', 'tools/live_nav_check.js', '--self-test'] },
+  /* The post-deploy boot check's rules held red without a browser: an uncaught error, a first screen never
+     reached, a missing engine, a CACHE behind the checkout, health or AASA not 200 (each against a staged
+     server), and the wiring: nav-links(live) runs it and .github/workflows/live-boot.yml retries and files prod-down. */
+  { name: 'live-boot',      cmd: ['node', 'tools/live_boot_check.js', '--self-test'] },
   /* The alert pills are one component now, and their buttons are named actions run by one listener.
      The contract (escaped text, ids as data, a closed registry) is held statically here... */
   { name: 'alert-pill',     cmd: ['node', 'tools/alert_pill_check.js', '--self-test'] },
@@ -240,6 +252,7 @@ const TREE = [
   { name: 'perf',           cmd: ['node', 'tools/perf_check.js', 'url'] },
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
+  { name: 'bottle-units',   cmd: ['node', 'tools/bottle_units_check.js', 'url'] }, // 01: bottle totals are one physical amount whatever the unit or order: day recap, copied week, printed report, the unit toggle
   { name: 'info-dot',       cmd: ['node', 'tools/info_dot_check.js', 'url'] },
   { name: 'flow-walk',      cmd: ['node', 'tools/flow_walk.js', 'url'] },
   { name: 'sleep-timer',    cmd: ['node', 'tools/sleep_timer_check.js', 'url'] },
@@ -257,6 +270,9 @@ const TREE = [
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
   { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url'] },
+  /* Today's rhythm (spec 2026-12-24): the hand-over note is an allowlist, planted medicine, mood and pregnancy entries
+     never reach it; midnight, a clock change and twins. Pure node, and the sheet's own code from index.html run in node: Share and Copy send the note she read. 13 broken copies seen red. */
+  { name: 'rhythm',          cmd: ['node', 'tools/rhythm_check.js', '--self-test'], mut: mutOf('tools/rhythm_check.js', 'app/rhythm.js', 'app/index.html', 'app/sw.js') },
   { name: 'fever-net',       cmd: ['node', 'tools/fever_safety_net_check.js', 'url'] },
   { name: 'family-entry',    cmd: ['node', 'tools/family_entry_mode_check.js', 'url'] },
   { name: 'first-entry',     cmd: ['node', 'tools/first_entry_line_check.js', 'url'] },
@@ -659,7 +675,11 @@ const LIVE_GATES = [
   { name: 'admin(live)',      cmd: ['node', 'tools/admin_live_check.js'] },
   /* The sign-in link and a shared game link, asked the way a BROWSER asks (a navigation): from 8 Jul to
      17 Nov 2026 both got the 404 page in every browser while every script still reached the Worker. */
+  /* ...and, since 28 Nov 2026, the app itself opened in Chromium and WebKit at 390 and 320 px (tools/live_boot_check.js). */
   { name: 'nav-links(live)',  cmd: ['node', 'tools/live_nav_check.js'] },
+  /* The browser half of that check held red on THIS tree in a staged production: a throw at boot, an unhandled
+     rejection, a page whose scripts never ran. Needs Playwright with WebKit in tools/node_modules; red until then. */
+  { name: 'live-boot-browser(live)', cmd: ['node', 'tools/live_boot_check.js', '--self-test-browser'] },
   /* The deployed worker with the signal really gone, on a shortcut's link. Local servers said this worked for
      months while the live site could not do it (test/sw-saved-app.test.js). */
   { name: 'no-signal(live)',  cmd: ['node', 'test/sw-saved-app.test.js', '--live'] },
