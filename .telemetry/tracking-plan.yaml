@@ -302,7 +302,7 @@ events:
       redrawing itself (after registering, or when checkout is closed) is not a view and is not counted.
     properties:
       - { name: stage, type: string, enum: [trying, pregnancy, baby, none], required: true }
-      - { name: entry_point, type: string, enum: [settings, feature_gate, other], required: true }
+      - { name: entry_point, type: string, enum: [settings, feature_gate, rhythm, other], required: true }
     expected_frequency: low
 
   - name: app.opened
@@ -645,10 +645,10 @@ linked_usage:
     - name: rhythm.card
       source: new
       before_sign_in: false
-      fires_when: She taps Share or Copy on the Hand over note (Today's rhythm).
-      how: "rhythmCount() in app/index.html, on the tap itself. Never the note's words, the baby or the times: only which button."
+      fires_when: "Today's rhythm: the card is seen ready or not ready yet (once a day on a phone for each), or she taps Share or Copy on the Hand over note, or the line that says it will be part of Pro."
+      how: "rhythmSeen() and rhythmCount() in app/index.html. Never the note's words, the baby, the ranges or the times: only which."
       properties:
-        - { name: outcome, type: string, enum: [note_shared, note_copied] }
+        - { name: outcome, type: string, enum: [ready, not_ready, note_shared, note_copied, pro_tapped] }
 
 # ── Monitoring ────────────────────────────────────────────────────────────────────────────────────
 snapshot_sync:

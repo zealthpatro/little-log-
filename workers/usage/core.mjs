@@ -72,7 +72,7 @@ export const USAGE_EVENTS = {
   'prompt.acted': { anon: false, props: { prompt: e(...PROMPTS), action: e('primary', 'secondary', 'not_now') } },
   'home_card.prompted': { anon: false, props: { outcome: e('shown', 'tapped', 'dismissed'), action: e('pro_open', 'open_view', 'open_read') } },
   // Today's rhythm (spec 2026-12-24): what the card and its hand-over note did, never what the note said.
-  'rhythm.card': { anon: false, props: { outcome: e('note_shared', 'note_copied') } },
+  'rhythm.card': { anon: false, props: { outcome: e('ready', 'not_ready', 'note_shared', 'note_copied', 'pro_tapped') } },
 };
 
 export const FORMATS = {

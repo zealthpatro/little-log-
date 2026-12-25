@@ -113,7 +113,144 @@
     return L.join('\n');
   }
 
-  var api = { note: note, lastLines: lastLines, ownLine: ownLine, clock: clock, when: when, NOTE_TYPES: NOTE_TYPES, OWN_LINE_MAX: OWN_LINE_MAX };
+  /* ================= What usually happens (Pro, while there is only a waitlist: open to everyone) =================
+     A range from this baby's own fortnight, never a clock time, a countdown, "due" or "should". The same rules as
+     the free wake-window line (wakeWindow() in index.html, left exactly as it is): 14 days, at least 5 gaps, gaps
+     from 20 minutes to 6 hours, daytime 6am to 8pm, the middle half (25th to 75th percentile), and silent when the
+     range is wider than 2 hours, because a range that wide is noise dressed as insight. */
+  var DAY = 86400000, MIN = 60000, HOUR = 3600000;
+  var WINDOW_DAYS = 14, MIN_GAPS = 5, MAX_WIDTH = 2 * HOUR;
+  var NAP_MIN = 20 * MIN, NAP_MAX = 6 * HOUR, NIGHT_MIN = 4 * HOUR;   // an evening sleep this long is bedtime, not a catnap
+  var FEED_MIN = 30 * MIN, FEED_MAX = 6 * HOUR, SAME_FEED = 10 * MIN;
+  var DAY_FROM = 6, DAY_TO = 20;          // daytime, as the free line has it
+  var NIGHT_FROM = 18, NIGHT_TO = 6;      // a sleep that starts in here is a night sleep (a 7pm bedtime included)
+  var MIN_NIGHTS = 3;                     // fewer logged nights than this and "longest" means nothing
+
+  function hourOf(ts) { return new Date(ts).getHours(); }
+  function isDaytime(ts) { var h = hourOf(ts); return h >= DAY_FROM && h < DAY_TO; }
+  function isNightStart(ts) { var h = hourOf(ts); return h >= NIGHT_FROM || h < NIGHT_TO; }
+  function q(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * p)))]; }
+  function range(gaps, extra) {
+    var out = { n: gaps.length, need: MIN_GAPS, days: WINDOW_DAYS };
+    if (extra) Object.keys(extra).forEach(function (k) { out[k] = extra[k]; });
+    if (gaps.length < MIN_GAPS) { out.enough = false; return out; }
+    var g = gaps.slice().sort(function (a, b) { return a - b; });
+    out.lo = q(g, 0.25); out.hi = q(g, 0.75);
+    out.enough = true;
+    out.tight = (out.hi - out.lo) <= MAX_WIDTH;   // wider than this, the card says nothing about it
+    return out;
+  }
+  function mine(events, babyId, type, since, until) {
+    return (events || []).filter(function (e) {
+      return e && e.type === type && !e.deleted && e.babyId === babyId && isFinite(+e.time)
+        && +e.time >= since && (until == null || +e.time < until);
+    }).sort(function (a, b) { return a.time - b.time; });
+  }
+  /* Sleeps, with two people's logs of the same sleep made one: any sleep that starts before the one before it has
+     ended is the same sleep, so they merge into one stretch. A sleep with no end is kept, with end null: the gap
+     BEFORE it is real (she was awake until it began), the gap after it is unknown and never counted. Leaving it
+     out instead would join the gap before it to the gap after it and count one long false wake. */
+  function sleeps(events, babyId, since, until) {
+    var out = [];
+    mine(events, babyId, 'sleep', since, until).forEach(function (e) {
+      var w = e.wakings, woke = !!(w && ((+w.mins > 0) || (+w.n > 0) || (+w.count > 0)));
+      var s = { start: +e.time, end: (e.end && +e.end > +e.time) ? +e.end : null, woke: woke };
+      var last = out[out.length - 1];
+      if (last && last.end != null && s.start < last.end) { if (s.end != null && s.end > last.end) last.end = s.end; last.woke = last.woke || woke; return; }
+      if (last && last.end == null && s.start - last.start < SAME_FEED) { if (s.end != null) last.end = s.end; return; }
+      out.push(s);
+    });
+    return out;
+  }
+  /* Awake gaps by day. The first nap's gap runs from the morning wake to the next daytime sleep: a morning wake is
+     the end, before noon, of a sleep that began in the night (6pm to 6am, so a 7pm bedtime counts and a 6:30pm
+     catnap ending at 7:10pm does not). Every other daytime gap is "between naps". */
+  function napGaps(events, babyId, now) {
+    var since = now - WINDOW_DAYS * DAY, list = sleeps(events, babyId, since - DAY, now + 1);
+    var first = [], later = [];
+    for (var i = 1; i < list.length; i++) {
+      var prev = list[i - 1], cur = list[i];
+      if (prev.end == null || prev.end < since) continue;
+      var g = cur.start - prev.end;
+      if (g < NAP_MIN || g > NAP_MAX) continue;
+      if (!isDaytime(prev.end) || !isDaytime(cur.start)) continue;   // a night waking is not the question
+      // The wake before bedtime is not a gap between naps: a sleep that starts in the evening and runs on (or is still
+      // running) is the night. DAY_TO is 8pm, so without this a 7:30pm bedtime made every evening a "later nap" gap.
+      if (isNightStart(cur.start) && (cur.end == null || cur.end - cur.start >= NIGHT_MIN)) continue;
+      if (isNightStart(prev.start) && hourOf(prev.end) < 12) first.push(g);
+      else later.push(g);
+    }
+    return { first: first, later: later };
+  }
+  /* Daytime milk feeds, start to start. A feed logged by two people (a different person, within 10 minutes) is one
+     feed here; both entries stay in the log untouched. Water and solids are not milk feeds, so they are not gaps. */
+  function feedGapsOf(events, babyId, now) {
+    var since = now - WINDOW_DAYS * DAY, feeds = [];
+    mine(events, babyId, 'feed', since, now + 1).forEach(function (e) {
+      if (e.method === 'water' || e.method === 'solids') return;
+      var last = feeds[feeds.length - 1];
+      if (last && +e.time - last.time <= SAME_FEED && e.authorId && last.authorId && e.authorId !== last.authorId) return;
+      feeds.push({ time: +e.time, authorId: e.authorId || null });
+    });
+    var gaps = [];
+    for (var i = 1; i < feeds.length; i++) {
+      var a = feeds[i - 1].time, b = feeds[i].time, g = b - a;
+      if (g < FEED_MIN || g > FEED_MAX) continue;
+      if (!isDaytime(a) || !isDaytime(b)) continue;
+      gaps.push(g);
+    }
+    return { gaps: gaps, feeds: feeds.filter(function (f) { return isDaytime(f.time); }).length };
+  }
+  // The longest unbroken night sleep in a window, or null with too few nights to mean anything. A sleep with
+  // wakings logged inside it is a night, but not a stretch: where in it the longest unbroken piece fell is not
+  // known, and a guess would be a number Cubby made up.
+  function longestNight(events, babyId, from, to) {
+    var best = 0, nights = 0;
+    sleeps(events, babyId, from, to).forEach(function (s) {
+      if (s.end == null || !isNightStart(s.start)) return;
+      nights++;
+      if (!s.woke && s.end - s.start > best) best = s.end - s.start;
+    });
+    return (nights >= MIN_NIGHTS && best > 0) ? best : null;
+  }
+
+  /* Everything the card can say about one baby, as numbers. The words are in usualLines() and in index.html. */
+  function rhythm(events, babyId, now) {
+    var naps = napGaps(events, babyId, now), fd = feedGapsOf(events, babyId, now);
+    var recent = longestNight(events, babyId, now - WINDOW_DAYS * DAY, now + 1);
+    var before = recent == null ? null : longestNight(events, babyId, now - 2 * WINDOW_DAYS * DAY, now - WINDOW_DAYS * DAY);
+    return {
+      firstNap: range(naps.first),
+      laterNaps: range(naps.later),
+      allNaps: naps.first.length + naps.later.length,
+      feeds: range(fd.gaps, { count: fd.feeds }),
+      night: recent == null ? null : { recent: recent, before: before }
+    };
+  }
+  function dur(ms) {
+    var s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    if (h > 0) return m ? h + 'h ' + m + 'm' : h + 'h';
+    return m + 'm';
+  }
+  function said(r) { return !!(r && r.enough && r.tight); }
+  /* A range in words. Rounded outward to 5 minutes (the low end down, the high end up), so "2h 13m" never reads like
+     a stopwatch and the words never claim a tighter range than the logs show. One value when both ends meet. */
+  function span(r) {
+    var F = 5 * MIN, lo = Math.floor(r.lo / F) * F, hi = Math.ceil(r.hi / F) * F;
+    return lo === hi ? 'about ' + dur(lo) : dur(lo) + ' to ' + dur(hi);
+  }
+  // The short lines the hand-over note carries, only for what the card would say.
+  function usualLines(r) {
+    var out = [];
+    if (said(r.firstNap)) out.push('Awake ' + span(r.firstNap) + ' before the first nap.');
+    if (said(r.laterNaps)) out.push('Awake ' + span(r.laterNaps) + ' between later naps.');
+    if (said(r.feeds)) out.push('Daytime feeds ' + span(r.feeds) + ' apart.');
+    return out;
+  }
+
+  var api = { note: note, lastLines: lastLines, ownLine: ownLine, clock: clock, when: when, NOTE_TYPES: NOTE_TYPES, OWN_LINE_MAX: OWN_LINE_MAX,
+    rhythm: rhythm, usualLines: usualLines, said: said, dur: dur, span: span, sleeps: sleeps, isDaytime: isDaytime, napGaps: napGaps, feedGapsOf: feedGapsOf,
+    MIN_GAPS: MIN_GAPS, WINDOW_DAYS: WINDOW_DAYS, MAX_WIDTH: MAX_WIDTH };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CubbyRhythm = api;
 })(typeof window !== 'undefined' ? window : this);
