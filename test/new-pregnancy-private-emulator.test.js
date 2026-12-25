@@ -1,0 +1,235 @@
+/* A new pregnancy starts shared with nobody. She says who may see it, for each one.
+ *
+ * Pat has a pregnancy that Sam and Nan may see. Graded: who is on the record on the SERVER, and what is on Sam's phone.
+ *   born    the baby is born, "We're expecting" again: the sheet still open, closed without an answer, edited, opened again
+ *   alone   the same, and "Keep it just to me";  one  the same, and only Sam is ticked
+ *   trying  the same, by "We're trying", and then somebody added from Care
+ *   tablet  the last one was closed on another device, the next is started here
+ *   other   Mia's, shared with Pat, was on the screen when Pat started one
+ *   test    trying, set up again, then "I got a positive test": it is the same one, and whoever could see it still can
+ *   day     an ordinary day: edited, closed, opened, edited at once, the list changed on the tablet: whoever could see it still can
+ *   old     a family from before the journey had a record of its own, and a record without the moment it was started
+ *   ONLY=born,day  STORE_FROM=<file>  MUT=<words of one broken copy>     --self-test: each broken copy turns its own rows red
+ * The REAL page, store, library and rules on the Firestore + Auth emulators. The app's own screens make every record; the
+ * two old shapes are one it saved in this run, with less in it. The cases share nothing, so three run at a time.
+ */
+'use strict';
+const fs = require('fs'), os = require('os'), path = require('path');
+const { execFileSync, spawn } = require('child_process');
+const { plain, differences } = require('./helpers/app-record');
+const ROOT = path.join(__dirname, '..');
+const P = (n, d) => Number(process.env[n]) || d;
+const FS_PORT = P('FS_PORT', 27831), AUTH_PORT = P('AUTH_PORT', 27832), WEB_PORT = P('WEB_PORT', 27833), HUB_PORT = P('HUB_PORT', 27834), LOG_PORT = P('LOG_PORT', 27835), WS_PORT = P('WS_PORT', 27836);
+const EXEC_PROJECT = 'demo-cubby-new', PAGE_PROJECT = 'little-log-a9caa'; // the page's own id; emulator only
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const PW = 'emulator-only-pw-new', SELF_TEST = process.argv.includes('--self-test'), AT_ONCE = P('AT_ONCE', 3);
+
+const LIST = "  function pregListOf(p) { return samePreg(pregSharedFor, p) === 'same' ? pregShared : []; }";
+const MUTANTS = [ // what is broken, the cases that have to see it, the rows that all have to turn red, the edits of the store
+  ['the last list goes with every pregnancy', ['born', 'alone', 'trying', 'tablet', 'other'], ['born: saved, the sheet still open: nobody', 'born: and Sam\'s phone has nothing of it',
+    'born: closed without an answer, and edited: nobody', 'alone: kept to herself: nobody', 'trying: nobody', 'tablet: the next one: nobody', 'other: her own: nobody'], [[LIST, '  function pregListOf(p) { return pregShared || []; }']]],
+  ['it is saved with the last list, the sheet says nobody', ['born'], ['born: saved, the sheet still open: nobody'], [['    var shared = pregListOf(p);\n', '    var shared = pregShared || [];\n']]],
+  ['her sheet starts from the last list', ['born', 'trying'], ['born: and her own sheet says nobody', 'trying: Nan added from Care: only Nan'],
+    [['return state.pregnancy ? pregListOf(state.pregnancy).slice() : [];', 'return (pregShared || []).slice();']]],
+  ['the list that comes with the record is not known as its own', ['day', 'test'], ['day: opened again, and edited at once: it stands', 'day: Nan taken off on the tablet, edited here: it stands'],
+    [['    state.pregnancy = pregSharedFor = p;\n', '    state.pregnancy = p;\n']]],
+  ['whom she has just ticked is not known as this one\'s', ['one', 'test'], ['one: and after an edit: Sam only', 'test: a positive test: it stands'], [['.slice(); pregSharedFor = p;\n', '.slice();\n']]],
+  ['an old family\'s record moves without its list', ['old'], ['old: moved to a record of its own: whoever could see it still can'], [['{ knownPregJourney = null; pregSharedFor = p; }', '{ knownPregJourney = null; }']]],
+  ['two without the moment they were started are never the same', ['old'], ['old: without the moment it was started, edited: it stands'], [["if (!a.createdAt && !b.createdAt) return 'same';", "if (!a.createdAt && !b.createdAt) return 'unknown';"]]]
+];
+
+if (!process.env.NEW_INNER) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-new-'));
+  fs.copyFileSync(path.join(ROOT, 'firestore.rules'), path.join(scratch, 'firestore.rules'));
+  fs.writeFileSync(path.join(scratch, 'firebase.json'), JSON.stringify({ firestore: { rules: 'firestore.rules' },
+    emulators: { firestore: { port: FS_PORT, websocketPort: WS_PORT }, auth: { port: AUTH_PORT }, hub: { port: HUB_PORT }, logging: { port: LOG_PORT }, ui: { enabled: false } } }));
+  const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '/opt/homebrew/opt/openjdk/bin';
+  try {
+    execFileSync(path.join(__dirname, 'node_modules', '.bin', 'firebase'), ['emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT, '--config', path.join(scratch, 'firebase.json'), `node ${[__filename, ...process.argv.slice(2)].map((a) => JSON.stringify(a)).join(' ')}`],
+      { cwd: scratch, env: Object.assign({}, process.env, { NEW_INNER: '1', PATH: javaBin + ':' + process.env.PATH }), stdio: 'inherit' });
+  } catch (e) { process.exitCode = e.status || 1; }
+  try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
+  return;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms) => { const stop = Date.now() + ms; for (;;) { const v = await Promise.resolve().then(fn).catch(() => null); if (v || Date.now() > stop) return v || null; await sleep(150); } };
+const DOCS = `http://localhost:${FS_PORT}/v1/projects/${PAGE_PROJECT}/databases/(default)/documents/`;
+const ADMIN = { 'content-type': 'application/json', authorization: 'Bearer owner' };
+const toValue = (x) => x === null || x === undefined ? { nullValue: null } : x instanceof Date ? { timestampValue: x.toISOString() } : typeof x === 'string' ? { stringValue: x } : typeof x === 'boolean' ? { booleanValue: x }
+  : typeof x === 'number' ? (Number.isInteger(x) ? { integerValue: String(x) } : { doubleValue: x }) : Array.isArray(x) ? { arrayValue: { values: x.map(toValue) } }
+    : { mapValue: { fields: Object.fromEntries(Object.entries(x).map(([k, y]) => [k, toValue(y)])) } };
+const write = async (p, o) => { const r = await fetch(DOCS + p, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: toValue(o).mapValue.fields }) }); if (!r.ok) throw new Error('admin write ' + r.status + ' ' + p); };
+const read = async (p) => { const r = await fetch(DOCS + p, { headers: ADMIN }); if (r.status === 404) return null; if (!r.ok) throw new Error('admin read ' + r.status); return plain((await r.json()).fields); };
+
+(async () => {
+  const version = (/little-log-v\d+/.exec(fs.readFileSync(path.join(ROOT, 'app', 'sw.js'), 'utf8')) || ['?'])[0], t0 = Date.now();
+  console.log('\na new pregnancy starts shared with nobody (' + version + '); real client, real rules');
+  const serve = spawn('node', [path.join(ROOT, 'tools', 'serve.js')], { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(WEB_PORT) }) });
+  process.on('exit', () => { try { serve.kill(); } catch (e) {} });
+  const STORE = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8'), GIVEN = process.env.STORE_FROM ? fs.readFileSync(process.env.STORE_FROM, 'utf8') : null;
+  if (!(await until(async () => (await (await fetch(`http://localhost:${WEB_PORT}/app/store-firebase.js`)).text()) === STORE, 10000))) { console.log('  FAIL the server does not serve THIS tree'); process.exit(1); }
+  const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
+  const browser = await require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core')).launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(), protocolTimeout: 120000,
+    args: ['--no-sandbox', '--disable-gpu', '--disable-features=LocalNetworkAccessChecks', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1'] });
+  let seq = 0;
+
+  /* One family. `store` is the copy of the store its phones run, or null for the served one. */
+  const house = async (store) => {
+    const k = ++seq, H = 'households/NP' + k, F = { H, store, ctxs: [], rows: [] };
+    const roles = {}, info = {};
+    for (const n of ['pat', 'sam', 'nan', 'mia']) {
+      F[n] = 'u-' + n + k; roles[F[n]] = n === 'pat' ? 'owner' : 'caregiver'; info[F[n]] = { name: n, role: roles[F[n]], relationship: n === 'sam' ? 'Papa Bear' : 'Mama Bear', setupDone: true };
+      const r = await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${process.env.GCLOUD_PROJECT || EXEC_PROJECT}/accounts`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ localId: F[n], email: F[n] + '@new.test', password: PW, emailVerified: true }) });
+      if (!r.ok) throw new Error('no emulator account ' + r.status);
+      await write('users/' + F[n], { householdId: 'NP' + k });
+    }
+    F.write = (app) => write(H, { ownerId: F.pat, members: roles, memberInfo: info, app: Object.assign({ babies: [] }, app) });
+    await F.write(); F.at = H + '/pregnancy/' + F.pat;
+    F.ok = (n, c, extra) => { F.rows.push([n, !!c, extra]); return !!c; };
+    F.list = async (n, wants, extra) => { const j = await read(F.at), l = (j && j.sharedWith) || null; return F.ok(n, l && JSON.stringify(l.slice().sort()) === JSON.stringify(wants.map((w) => F[w]).sort()), Object.assign({ list: l }, extra)); };
+    return F;
+  };
+  const tab = async (F, ctx) => {
+    const page = await ctx.newPage(); await page.setBypassServiceWorker(true); await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    if (F.store) {
+      await page.setRequestInterception(true);
+      page.on('request', (rq) => { if (/\/app\/store-firebase\.js(\?|$)/.test(rq.url())) rq.respond({ status: 200, contentType: 'application/javascript', body: F.store + '\n;window.__storeCopy = "given";' }); else rq.continue(); });
+    }
+    await page.goto(`http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    if (F.store) await page.waitForFunction(() => window.__storeCopy === 'given', { timeout: 20000 }); // or the row grades another store
+    return page;
+  };
+  const booted = (page) => page.waitForFunction(() => { try { return !!(window.LL && window.LL.householdId && state && !document.getElementById('llAuthOv')); } catch (e) { return false; } }, { timeout: 40000 });
+  const phone = async (F, who) => {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() }); F.ctxs.push(ctx);
+    const page = await tab(F, ctx); await page.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 20000 });
+    await page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), F[who] + '@new.test', PW); await booted(page); page.ctx = ctx; return page;
+  };
+  // The moment the one on this screen was started; what is on this phone of the one started at `day`, in memory or a tap away.
+  const day = (page) => page.evaluate(() => (state.pregnancy && state.pregnancy.createdAt) || null);
+  const has = (page, d) => page.evaluate((x) => { const p = state.pregnancy, held = !!(p && p.createdAt === x); if (!held) return { held, drawn: false }; closeSheet(); viewingPreg = true; render(); return { held, drawn: !!document.querySelector('.week-hero') }; }, d);
+  const saved = async (F, page, was) => { // the one on her screen, another than `was`, has reached the server, and whatever follows a save has had its time
+    const d = await until(async () => { const x = await day(page), j = await read(F.at); return x && x !== was && j && j.data.createdAt === x && x; }, 12000);
+    if (!d) throw new Error('the new one never reached the server'); await sleep(1500); return d;
+  };
+  const opens = async (page, fn, field) => { if (!(await until(() => page.evaluate((f, x) => { if (document.querySelector(x)) return true; viewingPreg = true; window[f](); return !!document.querySelector(x); }, fn, field), 15000))) throw new Error(fn + ' did not open'); };
+  const expecting = async (page) => { await opens(page, 'openStartPregnancy', '#pgDate'); await page.evaluate(() => { document.querySelector('#pgDate').value = new Date(Date.now() + 150 * 86400000).toISOString().slice(0, 10); savePregnancy(); }); };
+  const trying = async (page) => { await opens(page, 'openPlanningSetup', '#plLmp'); await page.evaluate(() => { document.querySelector('#plLmp').value = new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10); savePlanning(); }); };
+  const asked = async (page) => { if (!(await until(() => page.evaluate(() => { const s = document.getElementById('sheet'); return s.classList.contains('show') && /Who are you ready to tell/.test(s.innerText); }), 8000))) throw new Error('nobody asked who may know'); };
+  const tells = async (page, us) => { await asked(page); await page.evaluate((xs) => { xs.forEach((x) => togglePregAudit(x)); return confirmPregnancyAudit(); }, us); await sleep(600); };
+  const edit = async (F, page, text) => { // something she writes, and it is on the server
+    await page.evaluate((t) => { closeSheet(); state.pregnancy.birthPlan = t; persist(); }, text);
+    if (!(await until(async () => ((await read(F.at)) || { data: {} }).data.birthPlan === text, 12000))) throw new Error('the edit never reached the server: ' + text); await sleep(800);
+  };
+  const born = async (page) => { await page.evaluate(() => { openWelcomeBaby(); document.querySelector('#wbName').value = 'Lark'; welcomeBaby(); }); await sleep(2000); };
+  // Pat has had one that Sam and Nan may see, the baby is born, and Sam's phone is open.
+  const after = async (F, watch) => {
+    const page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam, F.nan]); await born(page); const was = await day(page);
+    const j = await read(F.at); if (!j || j.sharedWith.length !== 2 || !j.data.bornBabyId) throw new Error('the last one is not born and shared');
+    const sam = watch ? await phone(F, 'sam') : null; if (sam && !(await until(async () => (await day(sam)) === was, 12000))) throw new Error('Sam never saw the last one');
+    return { page, sam, was };
+  };
+  const again = async (F, page) => { const p = await tab(F, page.ctx); await page.close(); await booted(p); p.ctx = page.ctx; return p; };
+
+  const CASES = {
+    born: async (F) => {
+      const { page, sam, was } = await after(F, true); await expecting(page); const d = await saved(F, page, was);
+      await F.list('born: saved, the sheet still open: nobody', []); const s = await has(sam, d); F.ok('born: and Sam\'s phone has nothing of it', !s.held && !s.drawn, s);
+      const own = await page.evaluate(() => window.LL.pregJourneyShared()); F.ok('born: and her own sheet says nobody', !own.length, own);
+      await edit(F, page, 'Otter plan'); await F.list('born: closed without an answer, and edited: nobody', []);
+      const p = await again(F, page); await until(async () => (await day(p)) === d, 12000); await edit(F, p, 'Heron plan'); await F.list('born: opened again, and edited: nobody', []);
+      const t = await has(sam, d); F.ok('born: and still nothing on Sam\'s phone', !t.held && !t.drawn, t);
+    },
+    alone: async (F) => {
+      const { page, was } = await after(F); await expecting(page); await asked(page); await page.evaluate(() => confirmPregnancyAuditNone()); await saved(F, page, was); await F.list('alone: kept to herself: nobody', []);
+      await edit(F, page, 'Otter plan'); await F.list('alone: and after an edit: nobody', []);
+    },
+    one: async (F) => {
+      const { page, sam, was } = await after(F, true); await expecting(page); await tells(page, [F.sam]); const d = await saved(F, page, was); await F.list('one: Sam is ticked: Sam only', ['sam']);
+      await edit(F, page, 'Otter plan'); await F.list('one: and after an edit: Sam only', ['sam']);
+      F.ok('one: and it is on Sam\'s phone', !!(await until(async () => { const s = await has(sam, d); return s.held && s.drawn; }, 10000)), await has(sam, d));
+    },
+    trying: async (F) => {
+      const { page, was } = await after(F); await trying(page); await saved(F, page, was); await F.list('trying: nobody', []);
+      await page.evaluate((u) => { closeSheet(); return togglePregVisibility(u); }, F.nan); await sleep(1500); await F.list('trying: Nan added from Care: only Nan', ['nan']);
+      await edit(F, page, 'Otter plan'); await F.list('trying: and after an edit: only Nan', ['nan']);
+    },
+    tablet: async (F) => {
+      const page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam, F.nan]); const was = await day(page);
+      const tablet = await phone(F, 'pat'); if (!(await until(async () => (await day(tablet)) === was, 12000))) throw new Error('it never came to the tablet');
+      if (!(await until(() => tablet.evaluate(() => { if (state.pregnancy) endPregnancy(false); return !state.pregnancy; }), 12000))) throw new Error('the tablet could not close it');
+      if (!(await until(async () => !(await read(F.at)) && !(await day(page)), 12000))) throw new Error('it was not closed here');
+      await expecting(page); await saved(F, page, was); await F.list('tablet: the next one: nobody', []);
+      await edit(F, page, 'Otter plan'); await F.list('tablet: and after an edit: nobody', []);
+    },
+    other: async (F) => {
+      const mia = await phone(F, 'mia'); await expecting(mia); const d = await until(() => day(mia), 5000); await tells(mia, [F.pat, F.sam]);
+      const page = await phone(F, 'pat'); if (!(await until(async () => (await day(page)) === d, 12000))) throw new Error('Mia\'s never came');
+      await expecting(page); await saved(F, page, d); await F.list('other: her own: nobody', []);
+    },
+    test: async (F) => {
+      const page = await phone(F, 'pat'); await trying(page); const d = await saved(F, page, null); await tells(page, [F.sam]); const sam = await phone(F, 'sam');
+      await page.evaluate(() => { closeSheet(); openPlanningSetup(); document.querySelector('#plCycle').value = '31'; savePlanning(); }); await until(async () => (await read(F.at)).data.cycleLen === 31, 10000); await sleep(800);
+      F.ok('(the setup is saved)', (await read(F.at)).data.cycleLen === 31); await F.list('test: trying set up again: it stands', ['sam']);
+      await page.evaluate(() => { openPositiveTest(); confirmPositiveTest(); }); await until(async () => (await read(F.at)).data.stage === 'expecting', 10000); await sleep(1000);
+      const j = await read(F.at); F.ok('test: a positive test: the same one, expecting', j.data.stage === 'expecting' && j.data.createdAt === d, { stage: j.data.stage }); await F.list('test: a positive test: it stands', ['sam']);
+      F.ok('test: and Sam\'s phone shows her week', !!(await until(async () => { const s = await has(sam, d); return s.held && s.drawn; }, 10000)), await has(sam, d));
+    },
+    day: async (F) => {
+      let page = await phone(F, 'pat'); await expecting(page); const d = await saved(F, page, null); await tells(page, [F.sam, F.nan]); const sam = await phone(F, 'sam');
+      await page.evaluate(() => { closeSheet(); toggleAppt(state.pregnancy.appts[0].id); openLogBP(); document.getElementById('bpS').value = 118; document.getElementById('bpD').value = 76; saveBP(); });
+      F.ok('(a visit and a reading are saved)', !!(await until(async () => (await read(F.at)).data.appts[0].done, 10000))); await sleep(800); await F.list('day: a visit ticked, a reading entered: it stands', ['sam', 'nan']);
+      await edit(F, page, 'Otter plan'); await F.list('day: edited: it stands', ['sam', 'nan']);
+      for (const n of [1, 2]) { page = await again(F, page); await page.waitForFunction(() => !!state.pregnancy, { timeout: 15000, polling: 20 }); await edit(F, page, 'Heron plan ' + n); await F.list('day: opened again, and edited at once: it stands' + (n > 1 ? ', the next time too' : ''), ['sam', 'nan']); }
+      const tablet = await phone(F, 'pat'); if (!(await until(async () => (await day(tablet)) === d, 12000))) throw new Error('it never came to the tablet');
+      await tablet.evaluate((u) => togglePregVisibility(u), F.nan); await until(async () => (await read(F.at)).sharedWith.length === 1, 8000); await sleep(1500);
+      await edit(F, page, 'Crane plan'); await F.list('day: Nan taken off on the tablet, edited here: it stands', ['sam']);
+      await edit(F, tablet, 'Wren plan'); await F.list('day: and edited on the tablet: it stands', ['sam']);
+      const s = await until(async () => { const x = await has(sam, d); return x.held && x.drawn && x; }, 10000); F.ok('day: and it is on Sam\'s phone all along', !!s, await has(sam, d));
+      await born(page); await F.list('day: the baby is born: it stands', ['sam']);
+    },
+    old: async (F) => {
+      let page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam]); await page.close();
+      const j = await read(F.at), less = structuredClone(j); delete less.data.createdAt; // what a record from before June looks like
+      if (JSON.stringify(differences(less, j)) !== '["data.createdAt: the app saves this, it is missing here"]') throw new Error('not the shape it stands for');
+      await write(F.at, less); page = await phone(F, 'pat'); await until(() => page.evaluate(() => !!state.pregnancy), 12000); await edit(F, page, 'Otter plan');
+      F.ok('(the record still has no such moment)', !(await read(F.at)).data.createdAt); await F.list('old: without the moment it was started, edited: it stands', ['sam']); await page.close();
+      // Before the journey had a record of its own it stood in the family's, where everybody in the family read it.
+      const G = await house(F.store); F.ctxs = F.ctxs.concat(G.ctxs); G.rows = F.rows; G.ctxs = F.ctxs; await G.write({ pregnancy: Object.assign({ id: 'p-old', ownerUid: G.pat }, j.data) });
+      page = await phone(G, 'pat'); await until(() => read(G.at), 20000); await sleep(1500); await G.list('old: moved to a record of its own: whoever could see it still can', ['sam', 'nan', 'mia']);
+      await edit(G, page, 'Heron plan'); await G.list('old: and after an edit', ['sam', 'nan', 'mia']);
+    }
+  };
+
+  const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(CASES), jobs = [];
+  if (!SELF_TEST) ONLY.forEach((c) => jobs.push({ c, store: GIVEN }));
+  let misfit = 0, copies = 0;
+  if (SELF_TEST) for (const m of MUTANTS) {
+    if (process.env.MUT && !m[0].includes(process.env.MUT)) continue;
+    const broken = m[3].reduce((x, [a, b]) => x === null || x.split(a).length !== 2 ? null : x.replace(a, () => b), GIVEN || STORE);
+    if (broken === null) { console.log('  FAIL the edit no longer fits: ' + m[0]); misfit++; continue; }
+    copies++; m[1].forEach((c) => jobs.push({ c, store: broken, m }));
+  }
+  const queue = jobs.slice();
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    for (let j; (j = queue.shift());) {
+      const F = await house(j.store), from = Date.now(); j.rows = F.rows;
+      try { await CASES[j.c](F); } catch (e) { j.threw = String(e && e.message || e).slice(0, 200); }
+      for (const c of F.ctxs) await c.close().catch(() => {});
+      if (!SELF_TEST) { console.log(`\n== ${j.c} (${Math.round((Date.now() - from) / 1000)} s)`); F.rows.forEach(([n, good, x]) => console.log((good ? '  ok   ' : '  FAIL ') + n + (good || x === undefined ? '' : '  ' + JSON.stringify(x).slice(0, 300)))); if (j.threw) console.log('  FAIL ' + j.c + ' ended early: ' + j.threw); }
+    }
+  }));
+  await browser.close(); serve.kill();
+  if (!SELF_TEST) {
+    const rows = jobs.flatMap((j) => j.rows), bad = rows.filter((r) => !r[1]).length + jobs.filter((j) => j.threw).length;
+    console.log(`\nNEW PREGNANCY ${version}: ${rows.length - rows.filter((r) => !r[1]).length} passed, ${bad} failed (${Math.round((Date.now() - t0) / 1000)} s)`); process.exit(bad || !rows.length ? 1 : 0);
+  }
+  let missed = misfit;
+  for (const m of MUTANTS) { // only a red ROW counts: a case that ended early has shown nothing
+    const mine = jobs.filter((j) => j.m === m); if (!mine.length) continue;
+    const red = mine.flatMap((j) => j.rows.filter((r) => !r[1]).map((r) => r[0])), green = m[2].filter((w) => !red.includes(w)), early = mine.filter((j) => j.threw).map((j) => j.c + ': ' + j.threw); if (green.length) missed++;
+    console.log((green.length ? '  NOT CAUGHT ' : '  CAUGHT ') + m[0] + (green.length ? '; still green or never reached: ' + JSON.stringify(green) : ` (${red.length} red)`) + (early.length ? '  ended early: ' + JSON.stringify(early) : ''));
+  }
+  console.log(`\nNEW PREGNANCY ${version}: ${copies} broken copies, ${missed} not caught (${Math.round((Date.now() - t0) / 1000)} s)`); process.exit(missed || !copies ? 1 : 0);
+})().catch((e) => { console.error('THREW', e); process.exit(2); });
