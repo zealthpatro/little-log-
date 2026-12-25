@@ -414,6 +414,10 @@ async function until(fn, ms) {
      story's own ctx and root live in app/onboard-story.js: unless they are forgotten too, the next person's start()
      sees a story already running, mounts nothing, and the old names wait in ctx.d. */
   console.log('\nG. somebody leaves with the story open; the next person on this tab starts clean');
+  /* OBS_G_ONLY=G5 runs one row alone, so a row can be proven red on its own (each earlier row leaves its story
+     behind on a build without forget, and a later row would then fail for the earlier row's reason). */
+  const G_ONLY = process.env.OBS_G_ONLY || '';
+  const gRow = (id) => !G_ONLY || G_ONLY === id;
   {
     const G = await person('ivy@obstory.test'); const P = G.page;
     const atDoor = () => P.waitForFunction(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).then(() => true, () => false);
@@ -428,13 +432,16 @@ async function until(fn, ms) {
     };
     const halOut = async () => { await P.evaluate(() => window.LL.signOut()); await atDoor(); await sleep(600); };
     // G1 Ivy, new, types her baby's name on "who" and her session ends elsewhere
+    if (gRow('G1')) {
     ok('(G1 Ivy is on the first step)', !!(await waitStep(P, 'stage', 40000)));
     await tap(P, '[data-obs-act="stage:baby"]'); await type(P, '#obsName0', 'Ivybelle');
     ok('(G1 her name is typed on "who")', ((await step(P)) || {}).step === 'who');
     await P.evaluate(() => { window.LL.auth.signOut(); }); ok('(G1 she is at the door)', await atDoor()); await sleep(600);
     await swapIn('hal@obstory.test'); await clean('G1 a name typed on "who"', /Ivybelle/);
     await halOut();
+    } else { await P.evaluate(() => window.LL.signOut()); await atDoor(); await sleep(600); }
     // G2 Jo, new, reaches "you" with Jorunn saved; her name is on its way to the server when she goes. It arrives once Hal is in.
+    if (gRow('G2')) {
     await swapIn('jorunn.mum@obstory.test'); ok('(G2 Jo is on the first step)', !!(await waitStep(P, 'stage', 40000)));
     await tap(P, '[data-obs-act="stage:baby"]'); await type(P, '#obsName0', 'Jorunn'); await tap(P, '[data-obs-pick="born"][data-v="0"]');
     await tap(P, '[data-obs-act="primary"]'); await tap(P, '[data-obs-act="primary"]'); await tap(P, '[data-obs-act="log:none"]');
@@ -445,15 +452,17 @@ async function until(fn, ms) {
     await P.evaluate(() => { window.LL.auth.signOut(); }); ok('(G2 she is at the door)', await atDoor()); await sleep(600);
     await P.evaluate(() => { window.LL.saveIdentity = window.__realSave; });
     await swapIn('hal@obstory.test'); await clean('G2 her own run past the save, a write on its way', /Jorunn/);
-    await P.evaluate(() => window.__letJo()); await sleep(900);
+    await P.evaluate(() => window.__letJo && window.__letJo()); await sleep(900);   // (on a build without forget her run never got this far)
     await clean('G2 and when her late answer lands, it moves nothing of his', /Jorunn/);
     await halOut();
+    }
     // G3-G5 Olive, with Bo: a look back, a staged join path, and the reminder primer, each open when her session ends elsewhere
     const OLIVE = /\b(Bo|Olive)\b/;
     for (const [row, open] of [
       ['G3 a look back open', () => window.cubbyWelcomeAgain()],
       ['G4 the joining steps open', () => window.obStory.join({ inviter: 'Olive', baby: 'Bo', me: 'Olive' }, () => {})],
-      ['G5 the reminder primer open', () => window.obStory.primer(() => {})]]) {
+      ['G5 the reminder primer open (start() already mounted over a primer before forget: this row guards it, it does not prove the cure)', () => window.obStory.primer(() => {})]]) {
+      if (!gRow(row.slice(0, 2))) continue;
       await swapIn('olive@obstory.test');
       await until(async () => P.evaluate(() => !!window.LL.householdId && state.babies.length === 1 && !document.getElementById('llAuthOv')), 30000);
       const up = await P.evaluate((src) => { (0, eval)('(' + src + ')')(); const r = document.getElementById('obStory'); return !!r && !!window.obStory._ctx(); }, open.toString());
