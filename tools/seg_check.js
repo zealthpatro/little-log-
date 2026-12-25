@@ -54,7 +54,7 @@ const SELF_TEST = process.argv.includes('--self-test');
 // Log and Album's tabs, the stage sheet, the sex control, setItem's own strip, the feed reminder's mode,
 // medicine alerts, push categories, push itself, guardians, the guess game (three), gentle mode (two),
 // conditions, glucose timing, nausea.
-const EXPECTED_CALLS = 18;
+const EXPECTED_CALLS = 19;
 // Hand-written class="seg" and class="seg-full" outside segRow. Exact: every strip is on the component.
 const SEG_CEILING = 0;
 const FULL_CEILING = 0;
@@ -67,7 +67,7 @@ const RECORDERS = ['render', 'openSheet', 'setLogTab', 'setAlbumTab', 'setStageO
 const ONOFF = { On: true, Yes: true, Off: false, No: false };
 // A value strip's labels and the value each one sends. A new label is added here in the same commit.
 const LABEL_VALUE = {
-  Log: 'log', Rituals: 'rituals', Stats: 'stats',                          // Log's tabs
+  Log: 'log', 'All days': 'log', Rituals: 'rituals', Stats: 'stats',                          // Log's tabs
   Photos: 'photos', Moments: 'milestones', Keepsakes: 'memories',          // Album's tabs
   Baby: 'baby', Child: 'child', Auto: 'auto',                              // the stage sheet
   'After the last feed': 'after', 'At set times': 'times',                 // the feed reminder's mode

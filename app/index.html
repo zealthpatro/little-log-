@@ -5674,7 +5674,8 @@ function renderHome(){
   const wwLine = rhCard ? '' : wakeWindowLine();
   const hoRow = rhCard ? '' : handoverRow();
   const w = {};
-  w.coach = (gsCard || homeHidden('coach')) ? '' : coachMark('home',td?`How ${escapeHtml((activeBaby()||{}).name||'your baby')} is, right where you look first 👋`:'Last feed, last sleep, last nappy, right where you look first 👋', td?'Log right below. Earlier days, rituals and stats open from the end of the day.':'Log below, and the tabs hold your Log, Album and Health.');
+  w.coach = (gsCard || homeHidden('coach')) ? '' : td ? coachMark('home','How your baby is, right where you look first 👋','Log right below. Earlier days, rituals and stats open from the end of the day.')
+    : coachMark('home','Last feed, last sleep, last nappy, right where you look first 👋','Log below, and the tabs hold your Log, Album and Health.');
   w.consent = consentBanners();
   w.away = away;
   w.hero = homeHidden('hero') ? '' : renderHero();
@@ -21207,12 +21208,13 @@ function yesterdayCard(){
   </div>`;
 }
 function renderLogTab(){
-  const seg=segRow([['log',todayOn()?'All days':'Log'],['rituals','Rituals'],['stats','Stats']].map(([t,l])=>({label:l, on:logTab===t, act:'setLogTab', args:[t]})),{full:true});
+  const seg=segRow([['log','Log'],['rituals','Rituals'],['stats','Stats']].map(([t,l])=>({label:l, on:logTab===t, act:'setLogTab', args:[t]})),{full:true});
+  const allDays=segRow([['log','All days'],['rituals','Rituals'],['stats','Stats']].map(([t,name])=>({label:name, on:t===logTab, act:'setLogTab', args:[t]})),{full:true});   // the new Today opens this page as All days
   let body;
   if(logTab==='stats') body=renderStats();
   else if(logTab==='rituals') body=renderRitualsView();
   else body=yesterdayCard()+`<button class="btn-ghost" style="margin-bottom:var(--stack)" onclick="openDayRecap()">Today's recap</button>`+wakeWindowRecap()+tipLine('heat','These strips show your week at a glance, tap Week or Month to switch.')+renderHeatmap()+renderTimeline();
-  return `<div class="fade-in">${todayOn()?allDaysBack():''}${coachMark('log','Log, Rituals & Stats','Everything you log lands in this timeline. Flip to Rituals for your gentle daily rhythm, or Stats for charts and growth curves.')}${seg}${body}</div>`;
+  return `<div class="fade-in">${todayOn()?allDaysBack():''}${coachMark('log','Log, Rituals & Stats','Everything you log lands in this timeline. Flip to Rituals for your gentle daily rhythm, or Stats for charts and growth curves.')}${todayOn()?allDays:seg}${body}</div>`;
 }
 
 function slider(label,key,min,max,val){
