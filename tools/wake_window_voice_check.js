@@ -128,12 +128,17 @@ function probes(page) {
   /* keepPrefs is the whole point of the dismissal tests: the ledgers and the hide flags live in
      localStorage and a reload must not be what clears them. Every other load starts clean, because
      a test that inherits the previous test's dismissal is measuring the previous test. */
-  const load = async (s, keepPrefs) => {
-    await page.evaluate((x, keep) => {
+  const load = async (s, keepPrefs, cardUp) => {
+    await page.evaluate((x, keep, cardUp) => {
       localStorage.setItem('little-log-v1', JSON.stringify(x));
       /* Back to the owner every time. Section 14 signs in as the partner, and without this every
          later section reads keys under the wrong person and quietly measures nothing. */
       localStorage.setItem('cubby-quick-uid', 'local');
+      /* Today's rhythm takes this line's place on home whenever the card is up (it says the same thing better),
+         so every section 1 to 17 is about the line in the one state where it still lives: the card put away,
+         for both people this file signs in as. Section 18 puts the card up and holds the two together. */
+      const v = cardUp ? '0' : '1';
+      localStorage.setItem('cubby-rhythm-hidden-local', v); localStorage.setItem('cubby-rhythm-hidden-partner', v);
       /* Item 34's first-entry line shares .ww-line and DEFERS this one, on purpose: a baby's first
          nap is usually also her first entry, and two dismissible explainers stacked on one home
          screen is the opposite of calm. Every section below is about the wake-window line on its
@@ -143,7 +148,7 @@ function probes(page) {
         m.tip_firstentry = 1; localStorage.setItem('cubby-seen-local', JSON.stringify(m)); } catch (e) {} }
       if (!keep) Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-ww-') === 0) localStorage.removeItem(k); });
       Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-theme') === 0) localStorage.removeItem(k); });
-    }, s, !!keepPrefs);
+    }, s, !!keepPrefs, !!cardUp);
     await page.reload({ waitUntil: 'networkidle2' });
     await sleep(1200);
   };
@@ -193,13 +198,18 @@ function probes(page) {
   const clickX = (sel) => page.evaluate((s) => { const x = document.querySelector(s); if (!x) return false; x.click(); return true; }, sel);
   const toLog = async () => { await page.evaluate(() => { go('log'); setLogTab('log'); }); await sleep(400); };
   const toHome = async () => { await page.evaluate(() => go('home')); await sleep(300); };
-  return { load, lines, stopANap, clickX, toLog, toHome, knowsHome };
+  // Today's rhythm on home: how many cards, and what the first one says.
+  const card = () => page.evaluate(() => {
+    const els = Array.from(document.querySelectorAll('.rh-card'));
+    return { n: els.length, txt: els.map((e) => (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200)) };
+  });
+  return { load, lines, stopANap, clickX, toLog, toHome, knowsHome, card };
 }
 
 (async () => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
   const page = await pinnedPage(browser, 13, 0);
-  const { load, lines, stopANap, clickX, toLog, toHome, knowsHome } = probes(page);
+  const { load, lines, stopANap, clickX, toLog, toHome, knowsHome, card } = probes(page);
 
   console.log('\n1. the first nap of a baby\'s life gets an answer instead of an empty slot');
   {
@@ -630,6 +640,63 @@ function probes(page) {
     ok('and only then is a turn spent', r2.spent === 1, r2);
   }
 
+  console.log('\n18. with Today\'s rhythm up, home has one voice about naps: the card, never the line too');
+  {
+    /* The card replaced this line on home from the first nap on (v540). The line's promise is not lost: it is
+       not spent while the card stands in for it, and it comes back whole if she puts the card away. */
+    await load(seed(), false, true);
+    await stopANap(45);
+    const c1 = await card(), l1 = await lines();
+    ok('after her first nap the card is up', c1.n === 1, c1);
+    ok('and the line is not painted beside it: one voice about naps on home', l1.n === 0 && c1.n + l1.n === 1, { card: c1.n, line: l1.n, txt: l1.txt });
+    ok('and no turn of the promise is spent on a line nobody saw', l1.spent === 0, l1);
+    await stopANap(50);
+    const l2 = await lines();
+    ok('a second nap with the card up spends nothing either', l2.n === 0 && l2.spent === 0, l2);
+    const put = await clickX('.rh-card .rh-x');
+    await sleep(400);
+    const l3 = await lines(), c3 = await card();
+    ok('putting the card away brings the line back for the nap she just had', put && c3.n === 0 && l3.n === 1 && /usually stays awake/.test(l3.txt[0] || ''), { put, card: c3.n, l3 });
+    ok('and only then is a turn spent: her two turns were kept whole', l3.spent === 1, l3);
+
+    // Enough logs for a real range, and she is awake now: the card carries it, the line does not repeat it.
+    await load(seed({ events: ENOUGH_AWAKE }), false, true);
+    const c4 = await card(), l4 = await lines();
+    ok('with a real range the card carries it', c4.n === 1 && /Awake/.test(c4.txt[0] || ''), c4);
+    ok('and home paints no wake-window line beside it', l4.n === 0, l4);
+    await load(seed({ events: ENOUGH_AWAKE }));
+    const l4b = await lines(), c4b = await card();
+    ok('companion: the same logs with the card away do paint the line, so the matcher can see one', c4b.n === 0 && l4b.n === 1, { card: c4b.n, line: l4b.n });
+
+    // Log is not home: the card never touches the Log line.
+    await load(seed({ events: ENOUGH }), false, true);
+    await toLog();
+    const lu = (await lines()).txt;
+    await load(seed({ events: ENOUGH }));
+    await toLog();
+    const la = (await lines()).txt;
+    ok('Log carries the same line with the card up as with it away', lu.length === 1 && JSON.stringify(lu) === JSON.stringify(la), { up: lu, away: la });
+    await toHome();
+
+    // A brand new household: the first-entry line still speaks, beside the card, and the promise is not made.
+    await load(seed(), false, true);
+    await page.evaluate(() => { try { const m = JSON.parse(localStorage.getItem('cubby-seen-local') || '{}');
+      delete m.tip_firstentry; localStorage.setItem('cubby-seen-local', JSON.stringify(m)); } catch (e) {} });
+    await page.reload({ waitUntil: 'networkidle2' }); await sleep(1200);
+    await stopANap(45);
+    const f = await lines(), fc = await card();
+    ok('the first-entry line still speaks once, with the card up', f.n === 1 && /top of your home screen/.test(f.txt[0] || '') && fc.n === 1, { line: f.txt, card: fc.n });
+    ok('and the wake-window promise is neither painted nor spent', !f.txt.some((t) => /usually stays awake/.test(t)) && f.spent === 0, f);
+
+    // Holding a loss: neither the card nor the line.
+    await load(seed({ events: ENOUGH_AWAKE }), false, true);
+    await page.evaluate(() => { window.myLossHolding = function () { return true; }; render(); });
+    await sleep(300);
+    const lc = await card(), ll = await lines();
+    ok('holding a loss silences both, the card and the line', lc.n === 0 && ll.n === 0, { card: lc.n, line: ll.n });
+    await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
+  }
+
   ok('no page errors throughout', errs.length === 0, errs.slice(0, 3));
 
   /* ---- --self-test: put the pre-fix behaviour back in a live page and require the probe to flip ----
@@ -689,11 +756,26 @@ function probes(page) {
     await sleep(300);
     const shared = await lines();
     chk('with one shared key the Log × writes the home flag, so section 9 can fail', shared.hidden === '1', shared.hidden);
+
+    // (e) the card and the line painted together: two voices about naps on home.
+    await load(seed(), false, true);
+    await page.evaluate(() => { const orig = window.rhythmCard; window.rhythmCard = function () { const c = orig(); return c ? c + wakeWindowLine() : c; }; });
+    await stopANap(45);
+    const both = await lines(), bothC = await card();
+    chk('with the line painted beside the card home has two voices, so section 18 can fail', both.n === 1 && bothC.n === 1, { line: both.n, card: bothC.n });
+
+    // (f) the line asked behind the card: a turn spent on a line nobody saw.
+    await load(seed(), false, true);
+    await page.evaluate(() => { const orig = window.rhythmCard; window.rhythmCard = function () { const c = orig(); if (c) wakeWindowLine(); return c; }; });
+    await stopANap(45);
+    const hid = await lines();
+    chk('with the line asked behind the card a turn is spent unseen, so section 18 can fail', hid.n === 0 && hid.spent === 1, hid);
+    await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
   }
 
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
-  if (SELF_TEST) console.log('self-test: ' + (selfBad ? selfBad + ' probe(s) could not go red' : 'all four rules proved failable'));
+  if (SELF_TEST) console.log('self-test: ' + (selfBad ? selfBad + ' probe(s) could not go red' : 'all six rules proved failable'));
   console.log((fail || selfBad) ? 'WAKE-WINDOW-VOICE: FAIL' : 'WAKE-WINDOW-VOICE: PASS');
   process.exit((fail || selfBad) ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });
