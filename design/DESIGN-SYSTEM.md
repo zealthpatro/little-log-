@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **11** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 7 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **305** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **306** times and as a literal **0** times. Across the other
 ten, **338** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**637** distinct class names carry a rule across the eleven stylesheets, **412** of them in the main
+**638** distinct class names carry a rule across the eleven stylesheets, **413** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).

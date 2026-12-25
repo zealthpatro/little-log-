@@ -1155,7 +1155,9 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .rh-li{display:flex;gap:10px;font-size:var(--fs-base);font-weight:700;line-height:1.45;color:var(--ink);margin-top:6px;}
 .rh-li .rh-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;margin-top:8px;}
 .rh-src{font-size:var(--fs-body);font-weight:600;line-height:1.45;color:var(--ink-soft);margin-top:12px;}
-.rh-baby{font-family:var(--font-display);font-size:var(--fs-base);font-weight:700;color:var(--ink);margin-top:14px;}
+.rh-baby{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-size:var(--fs-base);font-weight:700;color:var(--ink);margin-top:14px;}
+.rh-av{width:32px;height:32px;border-radius:var(--r-pill);flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#fff;font-size:var(--fs-body);}
+.rh-av svg{width:100%;height:100%;}
 .rh-baby+.rh-main{margin-top:4px;}
 .rh-sep{border-top:1.5px solid var(--line);margin-top:14px;}
 .rh-bar{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:var(--fs-body);font-weight:800;color:var(--ink-soft);}
@@ -1164,7 +1166,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .rh-bar span{margin-left:6px;}
 .rh-card .btn-primary{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:10px;}
 .rh-card .btn-primary svg{width:18px;height:18px;}
-.rh-pro{display:block;width:100%;border:none;background:none;padding:12px 0 0;margin:0;font-family:var(--font-body);font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);text-align:center;text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
+.rh-pro{display:block;width:100%;border:none;border-top:1.5px solid var(--line);background:none;padding:12px 0 0;margin:16px 0 0;font-family:var(--font-body);font-size:var(--fs-small);font-weight:600;line-height:1.5;color:var(--ink-soft);text-align:left;cursor:pointer;}
 .rh-link{display:block;width:100%;border:none;background:none;padding:12px 0 0;font-family:var(--font-body);font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
 /* On the Log surface the same line sits under a button rather than under the three answers, so it
    keeps the block rhythm instead of the -4px tuck that pulls it up against the since-row. */
@@ -5811,7 +5813,7 @@ function rhythmLines(b, r, nm, evs){
   if(!timersFor(b.id).sleep && CubbyRhythm.isDaytime(now())){
     const napped=rhythmNappedToday(b, evs);
     if(!napped && CubbyRhythm.said(r.firstNap)){ out.main=`Before the first nap, ${nm} has usually been awake ${CubbyRhythm.span(r.firstNap)}.`; out.gaps=r.firstNap.n; }
-    else if(napped && CubbyRhythm.said(r.laterNaps)){ out.main=`Between later naps, ${nm} has usually been awake ${CubbyRhythm.span(r.laterNaps)}.`; out.gaps=r.laterNaps.n; }
+    else if(napped && CubbyRhythm.said(r.laterNaps)){ out.main=`Before later naps, ${nm} has usually been awake ${CubbyRhythm.span(r.laterNaps)}.`; out.gaps=r.laterNaps.n; }
   }
   if(!out.main){ const fl=rhythmFreeLine(b); if(fl){ out.main=fl.main; out.gaps=fl.n; } }
   if(CubbyRhythm.said(r.feeds)) out.list.push(['feed',`Daytime feeds have usually been ${CubbyRhythm.span(r.feeds)} apart.`]);
@@ -5848,12 +5850,11 @@ function rhythmCard(){
       <div class="rh-main">Hand over works already, and it's free</div>
       <div class="rh-src" style="margin-top:4px">Last feed, sleep and nappy in a short note for whoever is with ${nm}.</div>
       ${btn}
-      <button class="rh-link" type="button" onclick="openImport()">Coming from another app? Bring your logs in</button>
-      ${proLine}</div>`;
+      <button class="rh-link" type="button" onclick="openImport()">Coming from another app? Bring your logs in</button></div>`;
   }
   if(twins){
     const blocks=bs.map((b,i)=>{ const nm=escapeHtml(b.name||'Baby'), L=rhythmLines(b, rs[i], nm, evs), now1=rhythmNow(b, evs);
-      return `<div class="rh-baby">${nm}${now1?` · ${now1}`:''}</div>${L.main?`<div class="rh-main">${L.main}</div>`:''}${L.list.filter(l=>l[0]==='feed').map(l=>li(l[0],l[1])).join('')}`; }).join('<div class="rh-sep"></div>');
+      return `<div class="rh-baby">${babyAvatarBox(b,'rh-av')}<span>${nm}${now1?` · ${now1}`:''}</span></div>${L.main?`<div class="rh-main">${L.main}</div>`:''}${L.list.filter(l=>l[0]==='feed').map(l=>li(l[0],l[1])).join('')}`; }).join('<div class="rh-sep"></div>');
     if(!/rh-main|rh-li/.test(blocks)) return '';   // nothing tight enough for either twin: the row comes back
     rhythmSeen('ready');
     return `<div class="rh-card">${x}${head('caughtup_cub.webp',many?'The babies':'Both babies')}${blocks}

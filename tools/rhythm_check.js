@@ -282,6 +282,7 @@ function homeBox(html, o) {
     shareTextOut: (title, t) => { out.shared = t; },
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
     proHidden: () => !!o.iphone, openPro: (...a) => { out.pro = a; }, openImport: () => {},
+    babyAvatarBox: (bb, cls) => '<div class="' + cls + '" data-av="' + bb.id + '"></div>',
   };
   ctx.window = ctx;
   ctx.cubbyTrack = (n, p) => out.counted.push(n + ':' + p.outcome);
@@ -350,12 +351,15 @@ function cardChecks(html, quiet) {
   ok('the Pro line never shows in the iPhone app, nor once she has joined', /const proLine=\(!proHidden\(\) && !proWaitlistJoined\(\)\)/.test(blk));
   ok('the Pro line opens the sheet that exists, counted as the rhythm entry', /function rhythmPro\(\)\{ rhythmCount\('pro_tapped'\); openPro\(null,false,'rhythm'\); \}/.test(blk));
   ok('silent after a loss, and when she hid it', /if\(myLossHolding\(\) \|\| rhythmHidden\(\)/.test(blk));
+  // The final board (Enough-afternoon): "Before later naps", the same word as the first nap's line.
+  ok('later naps read "Before later naps", as the board says', /`Before later naps, \$\{nm\} has usually been awake/.test(blk) && !/Between later naps/.test(blk));
   return { fail, failed };
 }
 const CARD_MUTANTS = [
   ['the Pro line shows in the iPhone app', 'const proLine=(!proHidden() && !proWaitlistJoined())', 'const proLine=(!proWaitlistJoined())'],
   ['a "should" in the card', 'has usually been awake ${CubbyRhythm.span(r.firstNap)}.`', 'should be awake ${CubbyRhythm.span(r.firstNap)}.`'],
   ['the card speaks after a loss', 'if(myLossHolding() || rhythmHidden()', 'if(rhythmHidden()'],
+  ['later naps back to "Between"', 'out.main=`Before later naps, ${nm}', 'out.main=`Between later naps, ${nm}'],
   ['a second gate appears', "function rhythmOpen(){ return true; }", "function rhythmOpen(){ return true; }\nfunction rhythmGate(){ return rhythmOpen() && rhythmOpen(); }"],
 ];
 
@@ -374,11 +378,13 @@ function cardFlowChecks(html, quiet) {
   try { box = homeBox(html, { now: at(2026, 12, 23, 7, 10), state: st(fam.slice()) }); } catch (e) { ok('the card\'s code runs: ' + e.message, false); return { fail, failed }; }
   const early = box.ctx.rhythmCard();
   ok('4 first-nap gaps and 4 later ones are "4 of 5", never "5 of 5"', /taking shape/.test(early) && />4 of 5</.test(early) && !/5 of 5/.test(early), (early.match(/\d of \d/g) || []).join());
+  ok('the too-few-days card carries no Pro line (board Few)', !/Cubby Pro/.test(early) && /Bring your logs in/.test(early), early.slice(-500));
   const b2 = homeBox(html, { now: at(2026, 12, 23, 8, 0), state: st(fam.slice()) });
   const free = b2.ctx.wakeWindowLine(), card = b2.ctx.rhythmCard();
   const said = (/has usually slept again between [^.]+ after waking\./.exec(free) || [''])[0];
   ok('where the free line has a range, the card says that same sentence, not "taking shape"', !!said && card.indexOf(said) > 0 && !/taking shape/.test(card), [said, card.slice(0, 400)]);
   ok('and counts it by the gaps it came from', /From 8 nap gaps/.test(card), (/From [^.]+\./.exec(card) || [''])[0]);
+  ok('the ready card does carry the Pro line, the same matcher finding it', /class="rh-pro"/.test(card) && /Cubby Pro/.test(card), card.slice(-300));
   // A seeded sweep of made-up families: whatever today's line says, the card says or still stands beside it.
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   let checked = 0, lost = [];
@@ -422,6 +428,7 @@ function cardFlowChecks(html, quiet) {
   const b5 = homeBox(html, { now: at(2026, 12, 23, 8, 0), state: st(trio, [{ id: 'b1', name: 'Bo' }, { id: 'b2', name: 'Robin' }, { id: 'b3', name: 'Wren' }]) });
   const c5 = b5.ctx.rhythmCard();
   ok('three babies on the card: "The babies" and "Hand over, the babies", never "both"', /The babies/.test(c5) && /Hand over, the babies/.test(c5) && !/both/i.test(c5), c5.slice(0, 300));
+  ok('each baby has their own picture before their name (board Twins)', ['b1', 'b2', 'b3'].every((id) => new RegExp('<div class="rh-baby"><div class="rh-av" data-av="' + id + '">').test(c5)), c5.slice(0, 600));
   // A family that closed the old wake-window line with × starts with the card hidden, the free row in its place.
   const b6 = homeBox(html, { now: at(2026, 12, 23, 8, 0), state: st(fx.slice()) });
   b6.store['cubby-ww-hidden-u_sam'] = '1';
@@ -440,6 +447,8 @@ function cardFlowChecks(html, quiet) {
   ok('switching between ready and not ready counts each once a day', b4.out.counted.join() === 'rhythm.card:not_ready,rhythm.card:ready', b4.out.counted);
   const css = (/\.rh-x\{[^}]*\}/.exec(html) || [''])[0];
   ok('the × is 44 to touch', /width:44px/.test(css) && /height:44px/.test(css), css);
+  const pcss = (/\.rh-pro\{[^}]*\}/.exec(html) || [''])[0];
+  ok('the Pro line is quiet small text under a divider, not a link (board)', /border-top:1\.5px solid var\(--line\)/.test(pcss) && !/underline/.test(pcss) && /text-align:left/.test(pcss) && /var\(--fs-small\)/.test(pcss), pcss);
   return { fail, failed };
 }
 const FLOW_MUTANTS = [
@@ -454,6 +463,9 @@ const FLOW_MUTANTS = [
   ['one seen key for every outcome', "const k='cubby-rhythm-seen-'+outcome+'-'+quickUid(), v=dayKey(now());", "const k='cubby-rhythm-seen-'+quickUid(), v=dayKey(now())+'|'+outcome;"],
   ['three babies are "both" on the card', "${many?'Hand over, the babies':twins?", "${many?'Hand over, both babies':twins?"],
   ['the × back to 32', '.rh-x{position:absolute;top:2px;right:2px;width:44px;height:44px;', '.rh-x{position:absolute;top:8px;right:8px;width:32px;height:32px;'],
+  ['the Pro line back on the too-few-days card', 'Bring your logs in</button></div>`;', 'Bring your logs in</button>${proLine}</div>`;'],
+  ['the twins lose their pictures', "<div class=\"rh-baby\">${babyAvatarBox(b,'rh-av')}<span>", '<div class="rh-baby"><span>'],
+  ['the Pro line underlined again', 'line-height:1.5;color:var(--ink-soft);text-align:left;cursor:pointer;}', 'line-height:1.5;color:var(--ink-soft);text-align:left;text-decoration:underline;cursor:pointer;}'],
 ];
 
 /* The page and the service worker load it the way the card needs: before the first render, and offline. */
