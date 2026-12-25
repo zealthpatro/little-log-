@@ -352,7 +352,7 @@
       + '<li>A few free tastes of every treat</li>'
       + '</ul></div>'
       + '</div>'
-      + '<p class="lp-pro-note">Cubby Pro launches January 2027. Free shares carry a small "made with Cubby · little-cubby.com" mark; Pro shares are clean. Rituals, push reminders &amp; insights are on the Pro roadmap for later. Sign in, then register for Pro from Settings, Cubby Pro, to claim your free trial at launch.</p></section>')
+      + '<p class="lp-pro-note">Cubby Pro is on the way. Free shares carry a small "made with Cubby · little-cubby.com" mark; Pro shares are clean. Rituals, push reminders &amp; insights are on the Pro roadmap for later. Sign in, then register for Pro from Settings, Cubby Pro.</p></section>')
       + '<section class="lp-final"><h2>Everyone caring for your baby, in sync.</h2>' + cta + '<div class="lp-trust">Free · Private · No ads</div>'
       /* Not on iOS, until sign-in survives the home screen. On iOS an installed PWA gets its OWN
          storage container and the OAuth handler is cross-origin, so sign-in completes in Safari and
@@ -413,12 +413,12 @@
     + '.lp-nav-brand{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:var(--ink-soft,#6E635B);text-decoration:none;}'
     /* The logo's soft shadow, warm on cream and deeper in Night (the Night block below), so the framed tile
        stands off the page: founder, 2026-11-15. drop-shadow follows the tile's own rounded corners. */
-    + '.lp-nav-brand img{width:22px;height:22px;border-radius:7px;filter:drop-shadow(0 1px 4px rgba(60,40,25,.18));}'
+    + '.lp-nav-brand img{width:22px;height:22px;border-radius:24%;box-shadow:0 1px 4px rgba(60,40,25,.18);}'
     + '.lp-nav-links{display:flex;gap:2px;}'
     + '.lp-nav-links a{font-size:13px;font-weight:700;color:var(--ink-soft,#6E635B);text-decoration:none;padding:6px 8px;border-radius:8px;}'
     + '.lp-nav-links a:hover{background:var(--surface-2,#FBF7EF);color:var(--ink,#2C2521);}'
     + '.lp-hero{text-align:center;padding:40px 0 28px;}'
-    + '.lp-logo img{width:88px;height:88px;border-radius:22px;filter:drop-shadow(0 6px 16px rgba(60,40,25,.20));display:block;margin:0 auto;}'
+    + '.lp-logo img{width:88px;height:88px;border-radius:24%;box-shadow:0 6px 16px rgba(60,40,25,.20);display:block;margin:0 auto;}'
     + '.lp-name{font-family:"Fraunces",Georgia,serif;font-size:40px;margin:14px 0 6px;color:var(--ink,#2C2521);}'
     + '.lp-tag{font-size:17px;line-height:1.5;color:var(--ink-soft,#6E635B);max-width:440px;margin:0 auto 22px;font-weight:600;}'
     /* Google's sign-in branding guidelines, followed: their light-theme surface (#FFFFFF), their border
@@ -453,8 +453,9 @@
     + '.lp-help-link:focus-visible{outline:2px solid var(--ink-soft,#6E635B);outline-offset:3px;border-radius:3px;}'
     // The invitee's one instruction. Sits where the feature carousel goes on the acquisition screen:
     // they were sold by the person who invited them, so this space is for getting the address right.
-    + '.lp-inv{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;min-height:0;'
-    + 'background:rgba(255,255,255,.62);border:1px solid #ECE0D2;border-radius:20px;padding:18px 18px;margin:8px 0;text-align:left;}'
+    // As tall as its words, and centred in the space the carousel would have filled.
+    + '.lp-inv{flex:0 0 auto;margin:auto 0;'
+    + 'background:rgba(255,255,255,.62);border:1px solid #ECE0D2;border-radius:20px;padding:18px 18px;text-align:left;}'
     + '.lp-inv-t{font-weight:800;font-size:16px;color:var(--ink,#2C2521);line-height:1.35;}'
     + '.lp-inv-s{font-size:14px;color:#6B5D50;font-weight:600;line-height:1.5;margin-top:7px;}'
     + '.lp-why{text-align:center;padding:24px 6px 6px;}'
@@ -559,7 +560,7 @@
     + '[data-theme="night"] .lp-trust,[data-theme="night"] .lp-pwa,'
     + '[data-theme="night"] .lp-foot{color:var(--ink-faint) !important;}'
     + '[data-theme="night"] .lp-msg,[data-theme="night"] .lp-foot a{color:var(--preg);}'
-    + '[data-theme="night"] .lp-nav-brand img{filter:drop-shadow(0 1px 4px rgba(0,0,0,.45));}'
-    + '[data-theme="night"] .lp-logo img{filter:drop-shadow(0 6px 16px rgba(0,0,0,.45));}';
+    + '[data-theme="night"] .lp-nav-brand img{box-shadow:0 1px 4px rgba(0,0,0,.45);}'
+    + '[data-theme="night"] .lp-logo img{box-shadow:0 6px 16px rgba(0,0,0,.45);}';
   document.head.appendChild(st);
 })();

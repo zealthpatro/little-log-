@@ -216,6 +216,25 @@
       one: 'They drifted off a while ago. Set when it actually started.',
       who: { stage: ['baby','child'] },
       earn: { on: 'sleep-logged-3' } },
+    showRhythm: { label: 'Today\'s rhythm', fn: 'showRhythm()', domain: 'log', depth: 'page',
+      one: 'How long your baby usually stays awake between naps, from your own logs of the last 14 days.',
+      who: { stage: ['baby'] },
+      earn: { on: 'sleep-logged-3' },
+      why: 'Whether a nap is coming is easier to judge when you can see what usually happens. This card reads it from your own logs, so it fits your baby and nobody else.',
+      matters: [
+        ['From your own logs, not a chart', 'It counts the gaps between naps you logged in the last 14 days. What it shows is what happened, never a forecast.'],
+        ['It waits until it has enough', 'Until there are 5 nap gaps, the card shows how many it has so far. A nap counts once its start and end are both logged.'],
+        ['Yours to hide, and bring back', 'Tap the cross to hide it from home. The switch in What you log brings it back, and so does this page.'],
+        ['Free until Pro opens', 'This will be part of Cubby Pro. It\'s free until Pro opens.', 'pro']
+      ],
+      how: [
+        'Log naps with a start and an end, and the card fills in by itself.',
+        'Read it on your home screen, under the last feed, sleep and nappy.',
+        'With twins, each baby gets their own lines.',
+        'Tap Hand over on the card to send the latest to whoever is with your baby.'
+      ],
+      payoff: 'You see what usually happens next, from your own days.'
+    },
     openEdit: { label: 'Fix an entry', fn: 'openEdit()', domain: 'log', depth: 'page',
       one: 'Wrong day, wrong time, a nap\'s wake time. Mistakes are meant to be fixable.',
       who: { stage: ['baby','child'] },
@@ -1008,10 +1027,10 @@
       get: 'It is always yours to do and never needs anyone else to agree. The shared log stays with the circle, with your name taken off it.'
     },
     openPro: { label: 'Cubby Pro', fn: 'openPro()', domain: 'account', depth: 'chapter',
-      one: 'What Pro adds. You can register now, and it opens in January 2027.',
+      one: 'What Pro adds. You can register now, and we\'ll email you when it opens.',
       who: { stage: null, needs: 'pro' },
       what: 'What Pro adds, and how to register your interest in it.',
-      get: 'You can register now. Nothing is charged, and Pro does not go on sale until January 2027.'
+      get: 'You can register now. Nothing is charged, and Pro is not on sale yet.'
     },
     openProPortal: { label: 'Manage Pro', fn: 'openProPortal()', domain: 'account', depth: 'one',
       one: 'Your subscription, when there is one to manage.',

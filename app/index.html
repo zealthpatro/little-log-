@@ -104,7 +104,7 @@
       if (terms) {
         if (/Cubby Pro \(subscriptions/.test(v)) t.nodeValue = v.replace(/Cubby Pro \(subscriptions[^)]*\)/, 'Paid plans');
         else if (/Lemon Squeezy for payments,\s*/.test(v)) t.nodeValue = v.replace(/Lemon Squeezy for payments,\s*/, '');
-        if (PAID.test(v)) hide(p.closest('li,p') || p);
+        if (PAID.test(v) || /\bPro\b/.test(t.nodeValue)) hide(p.closest('li,p') || p);
         return;
       }
       if (!PRO.test(v)) return;
@@ -179,7 +179,7 @@
 {"@type":"SoftwareApplication","name":"Cubby","applicationCategory":"HealthApplication","operatingSystem":"Web, iOS, Android","description":"Baby tracker with vaccine schedules, multi-caregiver real-time sync, growth charts and keepsakes.","url":"https://little-cubby.com/","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Cubby","url":"https://little-cubby.com/"}},
 {"@type":"Organization","name":"Cubby","url":"https://little-cubby.com/","logo":"https://little-cubby.com/icons/logo-512.png?v=09cba32f"},
 {"@type":"FAQPage","mainEntity":[
-{"@type":"Question","name":"Is Cubby free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Logging feeds, sleep, nappies and pumping, plus sharing with caregivers, is free. Pro adds extras like insights and exports."}},
+{"@type":"Question","name":"Is Cubby free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Logging feeds, sleep, nappies and pumping, plus sharing with caregivers, is free. Pro adds extras like doctor PDF reports and keepsake tools."}},
 {"@type":"Question","name":"Can both parents and a nanny use the same baby?","acceptedAnswer":{"@type":"Answer","text":"Yes. Cubby syncs in real time across every caregiver, parents, grandparents, the nanny or daycare, with shared handoff notes."}},
 {"@type":"Question","name":"Does Cubby track vaccines?","acceptedAnswer":{"@type":"Answer","text":"Yes. Cubby includes an editable childhood vaccine schedule with due dates, which you can adapt to your country's schedule. It does not send vaccine reminders, but you can add upcoming visits to your phone's calendar."}},
 {"@type":"Question","name":"Is my baby's data private?","acceptedAnswer":{"@type":"Answer","text":"Yes. No ads, no third-party trackers, and we never sell your data. Cubby talks only to its own secure backend."}}
@@ -1142,6 +1142,43 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ho-row .ho-t{font-size:var(--fs-base);font-weight:800;line-height:1.3;}
 .ho-row .ho-s{font-size:var(--fs-body);font-weight:600;line-height:1.4;color:var(--ink-soft);margin-top:2px;}
 .ho-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);margin:-4px 0 14px;}
+/* Today's rhythm: the one card under the three answers. Ranges from her own fortnight, the hand-over button, and
+   (web and Android, while Pro is a waitlist) one quiet line saying it will be part of Pro. */
+.rh-card{position:relative;background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-card);padding:18px 16px 16px;margin:0 0 16px;}
+.rh-head{display:flex;align-items:center;gap:14px;padding-right:28px;}
+.rh-art{position:relative;width:72px;height:72px;border-radius:50%;flex-shrink:0;overflow:hidden;background:var(--spot-paper);}
+/* The cub fills its circle: a crop of the same 512px painting, in CSS, so no second file. Each crop is the board's
+   (Design Guy, 25 Dec), in the painting's own pixels: rituals 250px from 126,170; stats 260px from 130,150. Percent
+   offsets are of the circle, so the crop holds at 72px and at 56px. */
+.rh-cub{position:absolute;max-width:none;}
+.rh-c-rituals{width:204.8%;height:204.8%;left:-50.4%;top:-68%;}
+.rh-c-stats{width:196.92%;height:196.92%;left:-50%;top:-57.69%;}
+/* At Night the paper is cut away (see the spot-art note above) so the cub never sits on a cream headlight; the
+   circle takes the raised surface instead, a soft step on the card. */
+[data-theme="night"] .rh-art{background:var(--surface-4);}
+@media (max-width:359px){ .rh-art{width:56px;height:56px;} }
+.rh-k{font-size:var(--fs-small);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);}
+.rh-h{font-family:var(--font-display);font-size:var(--fs-head);font-weight:600;line-height:1.15;overflow-wrap:anywhere;color:var(--ink);margin-top:2px;}
+.rh-x{position:absolute;top:2px;right:2px;width:44px;height:44px;border:none;background:none;color:var(--ink-faint);font-size:var(--fs-lead);line-height:1;cursor:pointer;font-family:var(--font-body);border-radius:50%;}
+.rh-main{font-size:var(--fs-base);font-weight:700;line-height:1.45;color:var(--ink);margin-top:14px;}
+.rh-list{border-top:1.5px solid var(--line);margin-top:14px;padding-top:10px;}
+.rh-li{display:flex;gap:10px;font-size:var(--fs-base);font-weight:700;line-height:1.45;color:var(--ink);margin-top:6px;}
+.rh-li .rh-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;margin-top:8px;}
+.rh-src{font-size:var(--fs-body);font-weight:600;line-height:1.45;color:var(--ink-soft);margin-top:12px;}
+.rh-baby{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;line-height:1.2;color:var(--ink);margin-top:14px;}
+.rh-baby>span{min-width:0;overflow-wrap:anywhere;}
+.rh-av{width:32px;height:32px;border-radius:var(--r-pill);flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#fff;font-size:var(--fs-body);}
+.rh-av svg{width:100%;height:100%;}
+.rh-baby+.rh-main{margin-top:4px;}
+.rh-sep{border-top:1.5px solid var(--line);margin-top:14px;}
+.rh-bar{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:var(--fs-body);font-weight:800;color:var(--ink-soft);}
+.rh-bar i{display:block;width:26px;height:8px;border-radius:var(--r-pill);background:var(--line);}
+.rh-bar i.on{background:var(--sleep);}
+.rh-bar span{margin-left:6px;white-space:nowrap;}
+.rh-card .btn-primary{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:10px;}
+.rh-card .btn-primary svg{width:18px;height:18px;}
+.rh-pro{display:block;width:100%;border:none;border-top:1.5px solid var(--line);background:none;padding:12px 0 0;min-height:44px;margin:16px 0 0;font-family:var(--font-body);font-size:var(--fs-small);font-weight:600;line-height:1.5;color:var(--ink-soft);text-align:left;cursor:pointer;}
+.rh-link{display:block;width:100%;border:none;background:none;padding:12px 0 0;font-family:var(--font-body);font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
 /* On the Log surface the same line sits under a button rather than under the three answers, so it
    keeps the block rhythm instead of the -4px tuck that pulls it up against the since-row. */
 .ww-line.ww-log{margin-top:0;}
@@ -2666,6 +2703,8 @@ function cubbyApplyConfig(raw, fromCache){
 }
 window.cubbyApplyConfig = cubbyApplyConfig;
 function proLaunch(){ return ('launch' in CFG.pro) ? CFG.pro.launch : PRO_LAUNCH; }
+/* "planned for March 2027" when there is a date, "on the way" when there is none: never a sentence with a gap. */
+function proWhen(){ const w=proLaunch(); return w ? 'planned for '+w : 'on the way'; }
 function proCfg(k){
   if(!PRO_SELLING && (k==='checkoutUrl' || k==='portalUrl')) return '';   // selling is a code switch (see PRO_SELLING)
   return (k in CFG.pro) ? CFG.pro[k] : PRO_CFG[k];
@@ -5345,8 +5384,12 @@ function renderHome(){
       sub:`${uv.name||''} · ${new Date(uv.t).toLocaleDateString(undefined,{month:'short',day:'numeric'})}`,
       acts:[{label:'Summary', act:'openVisitSummary'}]});
   }
+  /* While Cubby keeps things quiet for her, Home congratulates nobody and offers nothing: no month card, no keepsake,
+     no "growing up", no nudge, no good read. They come back with the everyday view. Everything about care above
+     (a dose, a vaccine, an illness, a fever, a visit) does not ask this. test/quiet-home.test.js */
+  const quietLoss=!!myLossHolding();
   const mv=monthiversary();
-  if(mv && !homeHidden('month') && !hasSeen('tip_bday'+mv)){
+  if(mv && !quietLoss && !homeHidden('month') && !hasSeen('tip_bday'+mv)){
     al.month += alertPill({edge:'star', glyph:'🎉', title:`${(activeBaby()||{}).name||'Baby'} is ${mv} month${mv>1?'s':''} 🎉`,
       sub:`Their ${mv}-month card is waiting`, acts:[{label:'See it', act:'openMonthCard', args:[mv, memCandPhoto(mv)]}]});
   }
@@ -5369,7 +5412,7 @@ function renderHome(){
       acts:[{label:'See it', act:'openPosterOffer'}, {label:'Not now', act:'dismissPosterOffer', kind:'quiet'}]});
   }
   const _cab=activeBaby();
-  if(_cab && !homeHidden('child') && stageOf(_cab)==='child' && !_cab.childAck){
+  if(_cab && !quietLoss && !homeHidden('child') && stageOf(_cab)==='child' && !_cab.childAck){
     al.child += alertPill({edge:'star', glyph:'🌱', title:`${_cab.name||''} is growing up`,
       sub:'Cubby is growing with them. Quick log now leads with the toddler years; the early logs are under More.',
       acts:[{label:'Lovely', act:'ackChild'}]});
@@ -5431,8 +5474,11 @@ function renderHome(){
   const sinceSleep = sinceCard('sleep','Last sleep', lastSleep, ts?'Asleep now':'');
   const sinceNappy = sinceCard('diaper','Last nappy', lastDiaper);
   const firstLine = firstEntryLine();
-  const wwLine = wakeWindowLine();
-  const hoRow = handoverRow();
+  /* Today's rhythm takes the place of the wake-window line and the hand-over row when it is up: it says the same
+     thing better and carries the button. Down (hidden, or nothing true to say), both come back as they were. */
+  const rhCard = rhythmCard();
+  const wwLine = rhCard ? '' : wakeWindowLine();
+  const hoRow = rhCard ? '' : handoverRow();
   const w = {};
   w.coach = (gsCard || homeHidden('coach')) ? '' : coachMark('home','Last feed, last sleep, last nappy, right where you look first 👋','Log below, and the tabs hold your Log, Album and Health.');
   w.consent = consentBanners();
@@ -5446,8 +5492,8 @@ function renderHome(){
   const quiet = inQuietHours();   // her quiet hours: suggestions wait for the morning, nothing is spent
   const promptCard = (quiet || gsCard || guideCard || homeHidden('teach')) ? '' : homePromptCard();
   w.teach = promptCard || ((quiet || gsCard || guideCard || homeHidden('teach')) ? '' : teachCue());
-  w.nudge = (gsCard || homeHidden('nudge')) ? '' : renderNudge();
-  w['good-read'] = homeHidden('good-read') ? '' : goodReadCard('baby');
+  w.nudge = (quietLoss || gsCard || homeHidden('nudge')) ? '' : renderNudge();
+  w['good-read'] = (quietLoss || homeHidden('good-read')) ? '' : goodReadCard('baby');
   /* One card at a time (board 6): the first of these that has something shows, the rest wait. A prompt or
      an earned teach cue first, then the Get started list, then the gentle celebrations, then the rest. */
   const homeWait={};
@@ -5499,6 +5545,7 @@ function renderHome(){
     </div>
     ${firstLine}
     ${wwLine}
+    ${rhCard}
     ${hoRow}
     ${surfaceUp ? surfaceCard : ''}
     ${slot('top')}
@@ -5704,7 +5751,11 @@ function handoverBabies(){
 function handoverInput(own){
   const bs=handoverBabies();
   return { now: now(), events: state.events, own: own,
-    babies: bs.map(x=>{ const t=timersFor(x.id).sleep; return { id:x.id, name:x.name, asleepSince: t&&t.start||null }; }) };
+    babies: bs.map(x=>{ const t=timersFor(x.id).sleep;
+      // What usually happens rides along only where the card itself would say it (rhythmOpen decides, once).
+      // A hidden card says nothing here either: she put it away, so the note does not bring it back.
+      const usual = (rhythmOpen() && !rhythmHidden()) ? CubbyRhythm.usualLines(CubbyRhythm.rhythm(rhythmEvents(), x.id, now())) : [];
+      return { id:x.id, name:x.name, asleepSince: t&&t.start||null, usual: usual }; }) };
 }
 function handoverRow(){
   if(myLossHolding() || !window.CubbyRhythm) return '';
@@ -5713,6 +5764,129 @@ function handoverRow(){
   if(!state.events.some(e=>ids[e.babyId] && !e.deleted && CubbyRhythm.NOTE_TYPES[e.type] && e.time>=week)) return '';
   const who=bs.length>1?'the babies':escapeHtml(bs[0].name||'your baby');
   return `<button class="ho-row" type="button" onclick="openHandover()">${I.upload}<span><span class="ho-t">Hand over</span><span class="ho-s" style="display:block">A short note for whoever is with ${who}.</span></span></button>`;
+}
+/* ---- Today's rhythm: the card (commit 2) ----
+   THE ONE PLACE THAT DECIDES whether the ranges are shown. Today it says yes to everyone: Pro is a waitlist, and a
+   clock that ends in nothing to buy only takes a feature away (founder, 24 Dec). A gate, when there is one, goes
+   here and nowhere else. The hand-over note itself is free for good and never asks this. */
+function rhythmOpen(){ return true; }
+function rhythmHiddenKey(){ return 'cubby-rhythm-hidden-'+quickUid(); }
+/* '1' hidden, '0' shown, nothing yet: her choice on the old wake-window line stands. A family that closed that
+   line with × said "not this on home", so the bigger card about the same thing starts hidden for them, with the
+   Hand over row in its place; the switch in What you log writes '0' and from then on her own choice counts. */
+function rhythmHidden(){ try{ const v=localStorage.getItem(rhythmHiddenKey()); return v==null ? wwHidden() : v==='1'; }catch(e){ return false; } }
+// The × is not the only way back: What you log (Settings) carries the same switch, so a hide is never for good.
+function hideRhythm(){ try{ localStorage.setItem(rhythmHiddenKey(),'1'); }catch(e){} render();
+  toast('Hidden. Bring it back any time in What you log', {action:{label:'Undo', fn:showRhythm}}); }
+function showRhythm(){ try{ localStorage.setItem(rhythmHiddenKey(),'0'); }catch(e){} if(view!=='home') go('home'); else render(); }
+function toggleRhythmHome(){
+  const was=rhythmHidden();
+  try{ localStorage.setItem(rhythmHiddenKey(), was?'0':'1'); }catch(e){}
+  const sw=document.querySelector('#sheet .sw[aria-label="Show Today\'s rhythm on home"]');
+  if(sw){ sw.classList.toggle('on',was); sw.setAttribute('aria-checked',was?'true':'false'); }
+  render();
+}
+// Counted once a day on this phone for each state it was seen in, each with its own key, so a family with two
+// children who differ is counted once a day for each, not every time she switches. Never which baby or what it said.
+function rhythmSeen(outcome){
+  try{ const k='cubby-rhythm-seen-'+outcome+'-'+quickUid(), v=dayKey(now()); if(localStorage.getItem(k)===v) return; localStorage.setItem(k,v); }catch(e){ return; }
+  rhythmCount(outcome);
+}
+// The card reads four weeks and a day (this fortnight, the one before, and the night before that), cut once a paint.
+function rhythmEvents(){ const from=now()-29*86400000; return state.events.filter(e=>e && +e.time>=from); }
+/* The free wake-window line's own sentence, exactly when that line would say it (wakeWindowLine's real branch, its
+   gates restated, wakeWindow() itself untouched). The card replaces that line, so wherever the card's own two
+   ranges have nothing to say, this is said instead: an update may never take away a range she sees today. */
+function rhythmFreeLine(b){
+  if(!b || b.id!==state.activeBabyId || wwHidden()) return null;
+  if(timersFor(b.id).sleep) return null;
+  const last=babyEvents().find(e=>e.type==='sleep'&&e.end); if(!last) return null;
+  const awake=now()-last.end;
+  if(!wwIsDaytime(now())) return null;
+  if(awake<WW_MIN_GAP||awake>WW_MAX_GAP) return null;
+  const w=wakeWindow(); if(!w||!w.enough) return null;
+  if(w.hi-w.lo>2*3600000) return null;
+  return {main:`During the day, ${escapeHtml(b.name)} has usually slept again between ${fmtDur(w.lo)} and ${fmtDur(w.hi)} after waking.`, n:w.n};
+}
+function proWaitlistJoined(){ try{ return localStorage.getItem('cubby-pro-waitlist')==='1'; }catch(e){ return false; } }
+function rhythmPro(){ rhythmCount('pro_tapped'); openPro(null,false,'rhythm'); }
+// One baby's headline: what is true right now, never what comes next.
+function rhythmNow(b, evs){
+  const t=timersFor(b.id).sleep; if(t&&t.start) return 'asleep since '+fmtClock(t.start);
+  const last=evs.filter(e=>e.babyId===b.id&&e.type==='sleep'&&e.end&&!e.deleted).sort((a,c)=>c.end-a.end)[0];
+  if(!last) return '';
+  const awake=now()-last.end; if(awake<0||awake>12*3600000) return '';
+  return 'awake '+fmtDur(Math.max(60000,awake));
+}
+// Has this baby napped since she woke this morning? Then the question is the next nap, not the first.
+function rhythmNappedToday(b, evs){
+  const day0=new Date(now()); day0.setHours(0,0,0,0);
+  return evs.some(e=>e.babyId===b.id&&e.type==='sleep'&&!e.deleted&&e.time>=day0.getTime()&&e.time<now()&&CubbyRhythm.isDaytime(e.time));
+}
+function rhythmLines(b, r, nm, evs){
+  const out={main:'', list:[], gaps:0};
+  if(!timersFor(b.id).sleep && CubbyRhythm.isDaytime(now())){
+    const napped=rhythmNappedToday(b, evs);
+    if(!napped && CubbyRhythm.said(r.firstNap)){ out.main=`Before the first nap, ${nm} has usually been awake ${CubbyRhythm.span(r.firstNap)}.`; out.gaps=r.firstNap.n; }
+    else if(napped && CubbyRhythm.said(r.laterNaps)){ out.main=`Before later naps, ${nm} has usually been awake ${CubbyRhythm.span(r.laterNaps)}.`; out.gaps=r.laterNaps.n; }
+  }
+  if(!out.main){ const fl=rhythmFreeLine(b); if(fl){ out.main=fl.main; out.gaps=fl.n; } }
+  if(CubbyRhythm.said(r.feeds)) out.list.push(['feed',`Daytime feeds have usually been ${CubbyRhythm.span(r.feeds)} apart.`]);
+  if(r.night) out.list.push(['sleep', r.night.before!=null
+    ? `Longest night stretch: ${fmtDur(r.night.recent)} in the last 14 days, ${fmtDur(r.night.before)} in the 14 before.`
+    : `Longest night stretch: ${fmtDur(r.night.recent)} in the last 14 days.`]);
+  return out;
+}
+function rhythmCard(){
+  if(myLossHolding() || rhythmHidden() || !window.CubbyRhythm || !rhythmOpen()) return '';
+  const bs=handoverBabies(); if(!bs.length || stageOf(bs[0])!=='baby') return '';
+  const evs=rhythmEvents(), since=now()-14*86400000;
+  if(!evs.some(e=>bs.some(b=>b.id===e.babyId) && e.type==='sleep' && e.end && !e.deleted && e.time>=since)) return '';
+  const twins=bs.length>1, many=bs.length>2;
+  const rs=bs.map(b=>CubbyRhythm.rhythm(evs, b.id, now()));
+  const proLine=(!proHidden() && !proWaitlistJoined()) ? `<button class="rh-pro" type="button" onclick="rhythmPro()">This will be part of Cubby Pro. It's free until Pro opens.</button>` : '';
+  const btn=`<button class="btn-primary btn-calm" type="button" onclick="openHandover()">${I.upload}${many?'Hand over, the babies':twins?'Hand over, both babies':'Hand over'}</button>`;
+  const x=`<button class="rh-x" type="button" onclick="hideRhythm()" aria-label="Hide Today's rhythm from home">×</button>`;
+  const head=(art,h)=>`<div class="rh-head"><span class="rh-art"><img class="rh-cub rh-c-${art.split('_')[0]}" src="/app/spot-art/${art}.webp" alt="" width="72" height="72" loading="lazy"></span><div style="min-width:0"><div class="rh-k">Today's rhythm</div><div class="rh-h">${h}</div></div></div>`;
+  const li=(c,t)=>`<div class="rh-li"><span class="rh-dot" style="background:var(--${c})"></span><span>${t}</span></div>`;
+  /* Not ready yet: one baby whose naps are still too few for either range, and no free line to say either. The bar
+     counts the range that is furthest along, never the two added up: 4 and 4 is not "5 of 5" while the card
+     says it is not ready. */
+  const need=CubbyRhythm.MIN_GAPS;
+  if(!twins && !rs[0].firstNap.enough && !rs[0].laterNaps.enough && !rhythmFreeLine(bs[0])){
+    rhythmSeen('not_ready');
+    const nm=escapeHtml(bs[0].name||'your baby'), have=Math.min(Math.max(rs[0].firstNap.n, rs[0].laterNaps.n), need);
+    const bar=Array.from({length:need},(_,i)=>`<i class="${i<have?'on':''}"></i>`).join('');
+    return `<div class="rh-card">${x}${head('stats_cub',`${nm}'s rhythm is taking shape`)}
+      <div class="rh-main">This card shows how long ${nm} usually stays awake between naps, from your own logs. It needs ${need} nap gaps in 14 days. ${have===1?'There is 1 so far.':`There are ${have} so far.`}</div>
+      <div class="rh-bar" aria-label="${have} of ${need}">${bar}<span>${have} of ${need}</span></div>
+      <div class="rh-src">A nap counts once its start and end are both logged.</div>
+      <div class="rh-sep"></div>
+      <div class="rh-main">Hand over works already, and it's free</div>
+      <div class="rh-src" style="margin-top:4px">Last feed, sleep and nappy in a short note for whoever is with ${nm}.</div>
+      ${btn}
+      <button class="rh-link" type="button" onclick="openImport()">Coming from another app? Bring your logs in</button></div>`;
+  }
+  if(twins){
+    const blocks=bs.map((b,i)=>{ const nm=escapeHtml(b.name||'Baby'), L=rhythmLines(b, rs[i], nm, evs), now1=rhythmNow(b, evs);
+      return `<div class="rh-baby">${babyAvatarBox(b,'rh-av')}<span>${nm}${now1?` · ${now1}`:''}</span></div>${L.main?`<div class="rh-main">${L.main}</div>`:''}${L.list.filter(l=>l[0]==='feed').map(l=>li(l[0],l[1])).join('')}`; }).join('<div class="rh-sep"></div>');
+    if(!/rh-main|rh-li/.test(blocks)) return '';   // nothing tight enough for either twin: the row comes back
+    rhythmSeen('ready');
+    return `<div class="rh-card">${x}${head('rituals_cub',many?'The babies':'Both babies')}${blocks}
+      <div class="rh-src">From each baby's own logs in the last 14 days. Just what happened, not a forecast.</div>${btn}${proLine}</div>`;
+  }
+  const b=bs[0], r=rs[0], nm=escapeHtml(b.name||'your baby'), L=rhythmLines(b, r, nm, evs), now1=rhythmNow(b, evs);
+  if(!L.main && !L.list.length) return '';   // ready, but nothing tight enough to say: the row and the line come back
+  rhythmSeen('ready');
+  const bits=[];
+  if(L.main){ const g=L.gaps; bits.push(`${g} nap gap${g===1?'':'s'}`); }
+  if(CubbyRhythm.said(r.feeds)) bits.push(`${r.feeds.count} daytime feed${r.feeds.count===1?'':'s'}`);
+  const src=bits.length?`From ${bits.join(' and ')} in your family's last 14 days. Just what happened, not a forecast.`:`From your family's last 14 days. Just what happened, not a forecast.`;
+  const h=now1?now1.charAt(0).toUpperCase()+now1.slice(1):`${nm}'s rhythm`;
+  return `<div class="rh-card">${x}${head('rituals_cub',h)}
+    ${L.main?`<div class="rh-main">${L.main}</div>`:''}
+    ${L.list.length?`<div class="rh-list">${L.list.map(l=>li(l[0],l[1])).join('')}</div>`:''}
+    <div class="rh-src">${src}</div>${btn}${proLine}</div>`;
 }
 /* "Read it, then share it" holds only if what goes out is what she read. So the note is fixed when the sheet
    opens (its clock and the entries as they were), her own line is the one thing that changes it, and Copy and
@@ -5732,6 +5906,7 @@ function openHandover(){
     <div class="row2"><button class="btn-ghost" style="border:1.5px solid var(--line);border-radius:var(--r-lg);margin-top:0" onclick="copyHandover()">Copy</button><button class="btn-primary btn-calm" style="margin-top:0" onclick="shareHandover()">Share</button></div>`);
 }
 function refreshHandover(){ const p=document.getElementById('hoNote'); if(p) p.textContent=handoverText(); }
+// Which of ready, not_ready, note_shared, note_copied or pro_tapped happened: never what the card or the note said.
 function rhythmCount(outcome){ try{ if(window.cubbyTrack) window.cubbyTrack('rhythm.card',{outcome:outcome}); }catch(_ut){} }
 function copyHandover(){
   const t=hoShown(); if(!t) return; rhythmCount('note_copied');
@@ -8803,12 +8978,13 @@ const PRO_CFG = {
   // same release; until both, the sheet falls back to the waitlist.
   checkoutUrl: '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/checkout'
   portalUrl:   '',   // e.g. 'https://cubby-billing.<acct>.workers.dev/portal'
-  priceLine:   'Cubby Pro · $9/month, or $90/year (save 17%) · 7-day free trial'
+  priceLine:   ''   // Pro is a waitlist: no price or trial is named before it goes on sale (founder, 24 Dec 2026)
 };
-/* Pre-launch: payments aren't open yet, so the Pro sheet collects registrations
-   and shows the target launch window. Change this one string when the date moves;
-   PRO_SELLING plus a checkoutUrl (see workers/pro-billing) flip the sheet to selling. */
-const PRO_LAUNCH = 'January 2027';
+/* Pro is a waitlist: payments aren't open, and no date, price or trial is named (founder, 24 Dec 2026).
+   PRO_LAUNCH is the one place for a date: empty means none, and proWhen() words every sentence either way.
+   config/app pro.launch overrides it. PRO_SELLING plus a checkoutUrl (see workers/pro-billing) flip the sheet to selling.
+   PROMISE TO KEEP: anyone who joined the waitlist up to now was told they get a 7-day free trial at launch. */
+const PRO_LAUNCH = '';
 /* The Pro sheet's feature rows as the app ships them. config/app (layout.proSheet.features) may
    replace the whole list, never part of it. Glyphs are named; LAYOUT_GLYPHS draws them. */
 const PRO_FEATURES = [
@@ -8816,7 +8992,8 @@ const PRO_FEATURES = [
   {icon:'report', title:'Doctor visit report (PDF)', sub:'A clean summary to bring to every appointment: recent days, growth, vaccines, medicines, and your pregnancy health log.'},
   {icon:'frames', title:'Then & Now + watermark-free', sub:'Side-by-side keepsakes, and your shares without the "made with Cubby" mark.'},
   {icon:'palette', title:'The full keepsake studio', sub:'Every template, font and palette, portrait and story formats, the whole sticker set.'},
-  {icon:'sparkle', title:'Auto-enhance & background cutout', sub:'One-tap polish and sticker-style cutouts, all on your device.'}
+  {icon:'sparkle', title:'Auto-enhance & background cutout', sub:'One-tap polish and sticker-style cutouts, all on your device.'},
+  {icon:'moon', title:"Today's rhythm", sub:'How long your baby usually stays awake before a nap, how far apart daytime feeds are, and the longest night stretch, from your own logs.'}
 ];
 /* iPhone 1.0 (founder, 4 Dec 2026): Pro goes on sale after the user beta, so inside the iPhone app every
    extra is free and nothing mentions Pro: no Pro sheet, no price, no lock, no taster count, no Cubby mark
@@ -8871,7 +9048,7 @@ function openPro(lockedFeature, tastedOut, entry){
      app the day config switches selling on. */
   const canBuy = !!proCfg('checkoutUrl') && !isNativeApp();
   /* Once selling is open on the web, the app says so plainly, with no button and no link (the founder's
-     choice, 28 Nov 2026): the waitlist words ("arrives in January", "we'll email you the moment it
+     choice, 28 Nov 2026): the waitlist words ("on the way", "we'll email you the moment it
      opens") would no longer be true. These words are compiled, not a layout slot, on purpose: plain text
      from config/app could name an outside checkout inside the app, which 3.1.1 rules out. */
   const sellingElsewhere = !!proCfg('checkoutUrl') && isNativeApp();
@@ -8895,9 +9072,9 @@ function openPro(lockedFeature, tastedOut, entry){
       : sellingElsewhere
       ? `<div class="sub pro-here" style="text-align:center;margin-top:4px">Cubby Pro is here. It isn't sold inside the app yet, and everything you use today stays free.</div>`
       : (joined
-        ? `<div class="pro-joined">✅ You're registered for Pro. We'll email you the moment it opens, ${escapeHtml(proLaunch())}</div>`
+        ? `<div class="pro-joined">✅ You're registered for Pro. We'll email you the moment it opens.</div>`
         : `<button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="joinProWaitlist()">${uiTxt(L.register||'Register for Pro')}</button>
-           <div class="csub" style="text-align:center;margin-top:8px">Cubby Pro arrives ${escapeHtml(proLaunch())}. Register now to claim your 7-day free trial at launch, ${escapeHtml(proCfg('priceLine'))}. No charge today.</div>`)}`,'star');
+           <div class="csub" style="text-align:center;margin-top:8px">Cubby Pro is ${escapeHtml(proWhen())}. Register and we'll email you when it opens. Nothing is charged.</div>`)}`,'star');
 }
 /* `plan` is required: the billing Worker picks the variant with
    `plan === 'monthly' ? LS_VARIANT_MONTHLY : LS_VARIANT_ANNUAL`, so omitting it silently sold
@@ -10201,7 +10378,7 @@ function openSettings(){
     ${pregArchiveList().length?setItem({act:'openPregArchive', tint:'preg', glyph:'🤍', title:pregArchiveList().length>1?'Your earlier pregnancies':'Your earlier pregnancy', sub:'Kept, and still yours', chev:true}):''}
     ${activeBaby()?setItem({act:'openBabyProfile', tint:'star', icon:'star', title:`${activeBaby().name||''}'s profile`, sub:'Birth details, food & allergies'}):''}
     ${setItem({act:'openFamily', tint:'feed', glyph:'👨‍👩‍👧', title:'Your profile & family', teach:{id:'openFamily', label:'your circle', guide:'sharing'}, sub:'Your name & relationship, invite people, your bear'})}
-    ${proHidden()?'':setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · launching ${proLaunch()}`})}
+    ${proHidden()?'':setItem({act:'openProSettings', tint:'star', glyph:'✨', title:'Cubby Pro', sub:isPro()?'Active · thank you':`Doctor reports, keepsake studio & more · ${proWhen()}`})}
     ${setItem({act:'shareCubby', tint:'pump', icon:'heart', title:'Share Cubby with a friend', sub:'Know another tired parent? Send them your link', chev:true})}
     ${setItem({act:'openFeedback', tint:'note', glyph:'💬', title:'Tell us how it feels', sub:'Two minutes of your thoughts makes Cubby better for every family.', chev:true})}
     ${/* This row used to promise "gentle nudges for medicine, vaccines & rituals" and two of those
@@ -10278,6 +10455,8 @@ function openQuickSettings(){
     <button class="btn-ghost" onclick="resetQuickActions()">Reset to the usual set</button>
     <div class="toggle-row" style="margin-top:16px"><div><div class="tr-a">Show the round button</div><div class="tr-b">Above the tabs on every screen, so logging is always one tap away</div></div>
       <div class="sw ${p.on?'on':''}" onclick="toggleQuickFab()"></div></div>
+    ${stage==='baby'?`<div class="toggle-row" style="margin-top:12px"><div><div class="tr-a">Show Today's rhythm on home</div><div class="tr-b">How long your baby usually stays awake, feed gaps and night stretches, from your own logs</div></div>
+      <div class="sw ${rhythmHidden()?'':'on'}" role="switch" aria-checked="${rhythmHidden()?'false':'true'}" aria-label="Show Today's rhythm on home" onclick="toggleRhythmHome()"></div></div>`:''}
     <button class="btn-ghost" onclick="openSettings()">Back to settings</button>`,'feed');
 }
 function toggleQuickFab(){
@@ -10363,6 +10542,14 @@ function openDataSheet(){
     ${recent?`<div class="set-label">Recent decisions</div>${recent}`:''}
     <button class="btn-ghost" onclick="openSettings()">Back to settings</button>`,'sleep');
 }
+/* Every photo the family's record names, wherever it is named (gallery, avatars, entries, milestones, scrapbook and
+   relationship pictures, and whatever comes next). Pregnancy photos have their own home and are not part of this copy. */
+function familyPhotoIds(){
+  const ids=new Set();
+  const walk=v=>{ if(v&&typeof v==='object') Object.keys(v).forEach(k=>{ if(/photoId$/i.test(k)&&typeof v[k]==='string'&&v[k]) ids.add(v[k]); else walk(v[k]); }); };
+  Object.keys(state).forEach(k=>{ if(k!=='pregnancy'&&k!=='pregnancyArchive') walk(state[k]); });
+  return ids;
+}
 function exportData(){
   /* The gate is HERE and not only on the row, because the row is one door: requestExport, the
      approved-consent path and any deep link all arrive at this function, and a control hidden on
@@ -10370,22 +10557,22 @@ function exportData(){
      photo byte is the act this stops; a guardian taking their own family's copy is untouched. */
   if(!isGuardian()){ toast('A copy of the family record stays with '+householdGuardians().map(guardianName).join(' and ')); return; }
   // "Export everything" must include the photo bytes, not just metadata — PhotoStore.map is already
-  // fully in memory, so embed every referenced image (feeds/activities, the gallery, baby avatars).
-  const out=Object.assign({}, state);
+  // fully in memory, so embed every image the family's record names.
+  // The copy is never refused (it is theirs at any time): what this phone does not hold yet is named, in the file and here.
+  const out=Object.assign({}, state), missing=[], early=historyPending();
   try{
-    const ids=new Set();
-    (state.photos||[]).forEach(p=>{ if(p&&p.photoId) ids.add(p.photoId); });
-    (state.events||[]).forEach(e=>{ if(e&&e.photoId) ids.add(e.photoId); });
-    (state.babies||[]).forEach(b=>{ if(b&&b.avatarPhotoId) ids.add(b.avatarPhotoId); });
-    const photoData={}; ids.forEach(id=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; });
+    const photoData={}; familyPhotoIds().forEach(id=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; else missing.push(id); });
     out.photoData=photoData;
+    if(missing.length) out.photoMissing=missing;
+    if(early) out.olderEntriesMissing=true;
   }catch(e){}
   const nPhotos=Object.keys(out.photoData||{}).length;
   const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   saveFile(url, 'cubby-export.json');
   setTimeout(()=>{ try{ URL.revokeObjectURL(url); }catch(e){} }, 4000);
-  toast('Exported'+(nPhotos?(' · '+nPhotos+' photo'+(nPhotos===1?'':'s')+' included'):''));
+  const all=nPhotos+missing.length;
+  toast('Exported'+(all?(' · '+(missing.length?nPhotos+' of ':'')+all+' photo'+(all===1?'':'s')+' included'):'')+(early?'. Some older entries haven’t loaded yet.':''), early?{ms:5000}:undefined);
 }
 
 /* ---------- BRING IN OLD LOGS (CSV import) ----------------------------------------------------

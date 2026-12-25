@@ -99,12 +99,133 @@ function suite(R, quiet) {
   ok('an empty line adds nothing', R.note({ babies: [BO], events: base, now: NOW, own: '   ' }) === n1);
   ok('no baby, no note', R.note({ babies: [], events: base, now: NOW }) === '');
 
+  /* ---------------- the ranges ---------------- */
+  // The spec's percentile, restated rather than imported: the middle half, rounded to the nearest sample.
+  const pct = (xs, p) => { const g = xs.slice().sort((a, b) => a - b); return g[Math.min(g.length - 1, Math.max(0, Math.round((g.length - 1) * p)))]; };
+  const M = (n) => n * MIN;
+  // Fourteen ordinary days for one baby ending the morning of 24 Dec: bed 7:30pm, up 6:30am, a first nap after
+  // FIRST[i] minutes awake, a second nap 2h 30m after the first ends, milk feeds three hours apart from 7am.
+  const FIRST = [110, 115, 120, 125, 130, 135, 140, 110, 120, 130, 140, 115, 125, 135];
+  function fortnight(babyId, opts) {
+    opts = opts || {};
+    const out = [];
+    for (let i = 0; i < 14; i++) {
+      const d = 23 - (13 - i);                                   // 10 .. 23 December
+      const wake = at(2026, 12, d, 6, 30);
+      out.push(ev({ babyId, type: 'sleep', time: at(2026, 12, d - 1, 19, 30), end: wake }));
+      const n1 = wake + M(FIRST[i]), n1e = n1 + HOUR;
+      out.push(ev({ babyId, type: 'sleep', time: n1, end: n1e }));
+      out.push(ev({ babyId, type: 'sleep', time: n1e + M(150), end: n1e + M(150) + M(45) }));
+      [7, 10, 13, 16, 19].forEach((h, k) => out.push(ev({ babyId, type: 'feed', method: 'bottle', time: at(2026, 12, d, h, k * 5) })));
+    }
+    // this morning: up at 6:30 after a 7:30pm bedtime
+    out.push(ev({ babyId, type: 'sleep', time: at(2026, 12, 23, 19, 30), end: at(2026, 12, 24, 6, 30) }));
+    return out;
+  }
+  const NOW2 = at(2026, 12, 24, 8, 40);
+
+  log('\n6. the first nap and later naps, from her own fortnight');
+  const fx = fortnight('b1');
+  const r6 = R.rhythm(fx, 'b1', NOW2);
+  // 10 December's morning wake (6:30am) is before the window opens (8:40am that day), so 13 count, not 14.
+  const IN = FIRST.slice(1);
+  ok('thirteen first-nap gaps: the day that left the window is out', r6.firstNap.n === 13, r6.firstNap);
+  ok('first-nap range is the middle half of them', r6.firstNap.lo === M(pct(IN, 0.25)) && r6.firstNap.hi === M(pct(IN, 0.75)), [r6.firstNap.lo / MIN, r6.firstNap.hi / MIN]);
+  ok('between later naps: 2h 30m every day (10 December\'s is after the window opens)', r6.laterNaps.n === 14 && r6.laterNaps.lo === M(150) && r6.laterNaps.hi === M(150), r6.laterNaps);
+  ok('the 7:30pm bedtime is not a nap: no gap runs into it', R.napGaps(fx, 'b1', NOW2).later.every((g) => g === M(150)), R.napGaps(fx, 'b1', NOW2).later.map((g) => g / MIN));
+  const lines6 = R.usualLines(r6);
+  ok('the note\'s lines are ranges in words', lines6[0] === 'Awake ' + R.dur(M(pct(IN, 0.25))) + ' to ' + R.dur(M(pct(IN, 0.75))) + ' before the first nap.', lines6);
+  // The note says what the card says (CEO, 25 Dec): "before later naps", as the card's "Before later naps".
+  ok('one value when both ends meet, "before later naps" as on the card', lines6[1] === 'Awake about 2h 30m before later naps.', lines6);
+  ok('rounded outward to 5 minutes, never tighter than the logs', R.span({ lo: M(133), hi: M(167) }) === '2h 10m to 2h 50m', R.span({ lo: M(133), hi: M(167) }));
+  ok('no clock time, no countdown, no "should", "due" or "will"', lines6.every((l) => !/\b(AM|PM|should|due|will|next|in \d)/i.test(l)), lines6);
+
+  log('\n7. the floor and the ceiling');
+  // Naps logged only on 10 to 13 December: three of those mornings are inside the window.
+  const four = fx.filter((e) => !(e.type === 'sleep' && +e.end - +e.time <= HOUR && new Date(+e.time).getDate() > 13));
+  const r7 = R.rhythm(four, 'b1', NOW2);
+  ok('fewer than 5 first-nap gaps: not enough, and says how many', !r7.firstNap.enough && r7.firstNap.n === 3 && r7.firstNap.need === 5, r7.firstNap);
+  ok('not enough is never said', !R.said(r7.firstNap) && R.usualLines(r7).every((l) => l.indexOf('first nap') < 0));
+  const WIDE = [40, 60, 300, 320, 330, 340, 60, 50, 310, 45, 335, 55, 300, 50];
+  // rebuild with wide first-nap gaps
+  const wideFx = []; { const keep = FIRST.slice(); FIRST.splice(0, 14, ...WIDE); fortnight('b1').forEach((e) => wideFx.push(e)); FIRST.splice(0, 14, ...keep); }
+  const r7b = R.rhythm(wideFx, 'b1', NOW2);
+  ok('a range wider than 2 hours is enough but never said', r7b.firstNap.enough && !r7b.firstNap.tight && !R.said(r7b.firstNap), [r7b.firstNap.lo / MIN, r7b.firstNap.hi / MIN]);
+  const exact = []; { const keep = FIRST.slice(); FIRST.splice(0, 14, 60, 60, 60, 60, 180, 180, 180, 180, 180, 60, 60, 120, 120, 120); fortnight('b1').forEach((e) => exact.push(e)); FIRST.splice(0, 14, ...keep); }
+  const r7c = R.rhythm(exact, 'b1', NOW2);
+  const over = []; { const keep = FIRST.slice(); FIRST.splice(0, 14, 60, 60, 60, 60, 210, 210, 210, 210, 210, 60, 60, 120, 120, 120); fortnight('b1').forEach((e) => over.push(e)); FIRST.splice(0, 14, ...keep); }
+  const r7d = R.rhythm(over, 'b1', NOW2);
+  ok('2 hours 30 wide is not said', r7d.firstNap.enough && r7d.firstNap.hi - r7d.firstNap.lo === M(150) && !R.said(r7d.firstNap), [r7d.firstNap.lo / MIN, r7d.firstNap.hi / MIN]);
+  ok('exactly 2 hours wide is still said', r7c.firstNap.hi - r7c.firstNap.lo === 2 * HOUR && R.said(r7c.firstNap), [r7c.firstNap.lo / MIN, r7c.firstNap.hi / MIN]);
+  const stale = fx.map((e) => Object.assign({}, e, { time: +e.time - 20 * 86400000, end: e.end ? +e.end - 20 * 86400000 : e.end }));
+  ok('a fortnight that ended weeks ago says nothing', !R.rhythm(stale, "b1", NOW2).firstNap.enough);
+
+  log('\n8. a nap without an end, and a sleep logged twice');
+  const day = (h, m) => at(2026, 12, 20, h, m);
+  const gapFx = [
+    ev({ type: 'sleep', time: at(2026, 12, 19, 19, 30), end: day(6, 30) }),
+    ev({ type: 'sleep', time: day(9, 0), end: day(10, 0) }),
+    ev({ type: 'sleep', time: day(12, 0) }),                       // no end: the timer was never stopped
+    ev({ type: 'sleep', time: day(15, 0), end: day(15, 45) }),
+  ];
+  const g8 = R.napGaps(gapFx, 'b1', NOW2);
+  ok('the gap before it counts (10am to noon)', g8.later.indexOf(2 * HOUR) >= 0, g8.later.map((g) => g / MIN));
+  ok('no false 5-hour wake from 10am to 3pm', g8.later.indexOf(5 * HOUR) < 0 && g8.later.length === 1, g8.later.map((g) => g / MIN));
+  // Alex logged the same nap and stopped his timer ten minutes early: it is one nap, and it ended at 10:00.
+  const dup = gapFx.concat([ev({ authorId: 'u_alex', type: 'sleep', time: day(9, 4), end: day(9, 50) })]);
+  const g8b = R.napGaps(dup, 'b1', NOW2);
+  ok('two people logging one nap is one nap, ending when the later log ends', g8b.first.length === 1 && g8b.first[0] === M(150) && g8b.later.length === 1 && g8b.later[0] === M(120), [g8b.first.map((g) => g / MIN), g8b.later.map((g) => g / MIN)]);
+  const gone = gapFx.concat([ev({ type: 'sleep', time: day(11, 0), end: day(11, 20), deleted: true })]);
+  ok('a deleted nap is not a nap', JSON.stringify(R.napGaps(gone, 'b1', NOW2)) === JSON.stringify(g8), R.napGaps(gone, 'b1', NOW2));
+  const cat = [ev({ type: 'sleep', time: at(2026, 12, 20, 18, 30), end: at(2026, 12, 20, 19, 10) }), ev({ type: 'sleep', time: at(2026, 12, 20, 19, 40), end: at(2026, 12, 21, 6, 30) })];
+  ok('a 6:30pm catnap is not a night, so the half hour before bed is not a "first nap" gap', R.napGaps(cat, 'b1', NOW2).first.length === 0, R.napGaps(cat, 'b1', NOW2));
+  // Bedtime is skipped now, so the line above cannot tell a catnap from a night on its own: a second short evening
+  // sleep after the catnap can. The half hour between them is a later gap, never a first-nap one.
+  const cat2 = [cat[0], ev({ type: 'sleep', time: at(2026, 12, 20, 19, 40), end: at(2026, 12, 20, 20, 10) })];
+  ok('after a catnap, the next short sleep starts a later gap, not a "first nap" one', R.napGaps(cat2, 'b1', NOW2).first.length === 0 && R.napGaps(cat2, 'b1', NOW2).later.length === 1, R.napGaps(cat2, 'b1', NOW2));
+  // A last nap that ends at 1:45pm leaves 5h 45m to a 7:30pm bedtime: under the 6-hour cap, so only the bedtime rule keeps it out.
+  const bed = [ev({ type: 'sleep', time: at(2026, 12, 19, 19, 30), end: day(7, 0) }), ev({ type: 'sleep', time: day(9, 0), end: day(10, 0) }),
+    ev({ type: 'sleep', time: day(12, 30), end: day(13, 45) }), ev({ type: 'sleep', time: day(19, 30), end: at(2026, 12, 21, 6, 30) })];
+  ok('a bedtime is not a nap, even after a late last nap: the 5h 45m before it is no "later nap" gap', JSON.stringify(R.napGaps(bed, 'b1', NOW2).later) === JSON.stringify([M(150)]), R.napGaps(bed, 'b1', NOW2).later.map((g) => g / MIN));
+  const bedNow = bed.slice(0, 3).concat([ev({ type: 'sleep', time: day(19, 30) })]);   // she is asleep now, timer running
+  ok('nor while the bedtime timer is still running', JSON.stringify(R.napGaps(bedNow, 'b1', NOW2).later) === JSON.stringify([M(150)]), R.napGaps(bedNow, 'b1', NOW2).later.map((g) => g / MIN));
+  // The companion: an evening catnap is still a nap, so the gap that runs into it still counts.
+  const catNap = [ev({ type: 'sleep', time: day(15, 0), end: day(15, 45) })].concat(cat);
+  ok('and a 6:30pm catnap is still a nap: the 2h 45m before it counts', R.napGaps(catNap, 'b1', NOW2).later.indexOf(M(165)) >= 0, R.napGaps(catNap, 'b1', NOW2).later.map((g) => g / MIN));
+
+  log('\n9. feeds: two people, one feed; water and solids are not feeds');
+  const feedDay = (h, m, o) => ev(Object.assign({ type: 'feed', method: 'bottle', time: at(2026, 12, 20, h, m) }, o || {}));
+  const ff = [feedDay(7, 0), feedDay(7, 4, { authorId: 'u_alex' }), feedDay(10, 0), feedDay(10, 30, { method: 'water' }), feedDay(11, 0, { method: 'solids' }), feedDay(13, 0), feedDay(16, 0), feedDay(19, 0), feedDay(22, 0)];
+  const before = JSON.stringify(ff);
+  const f9 = R.feedGapsOf(ff, 'b1', NOW2);
+  ok('the 7:00 and 7:04 by two people count once, from 7:00', f9.gaps.length === 4 && f9.gaps.every((g) => g === 3 * HOUR), f9.gaps.map((g) => g / MIN));
+  ok('both entries stay in the log, untouched', JSON.stringify(ff) === before && ff.length === 9);
+  ok('the same person logging twice is not merged away', R.feedGapsOf([feedDay(7, 0), feedDay(7, 40), feedDay(10, 40)], 'b1', NOW2).gaps.length === 2);
+  ok('daytime feeds are counted once each, water and solids not at all', f9.feeds === 5, f9.feeds);
+  const r9 = R.rhythm(fx, 'b1', NOW2);
+  ok('a fortnight of 3-hourly feeds: about 3 hours apart', R.said(r9.feeds) && Math.abs(r9.feeds.lo - 3 * HOUR) <= 5 * MIN && Math.abs(r9.feeds.hi - 3 * HOUR) <= 5 * MIN, [r9.feeds.lo / MIN, r9.feeds.hi / MIN]);
+
+  log('\n10. the longest night stretch, the clock change and twins');
+  ok('eleven hours every night, this fortnight; nothing before it', r6.night && r6.night.recent === 11 * HOUR && r6.night.before === null, r6.night);
+  const woke = fx.map((e) => (e.type === 'sleep' && +e.end - +e.time === 11 * HOUR && new Date(+e.time).getDate() === 21) ? Object.assign({}, e, { time: +e.time - HOUR, wakings: { n: 2, mins: 20 } }) : e);
+  ok('a night with wakings logged inside it is not the longest stretch', R.rhythm(woke, 'b1', NOW2).night.recent === 11 * HOUR);
+  const two = [ev({ type: 'sleep', time: at(2026, 12, 20, 19, 0), end: at(2026, 12, 21, 6, 0) }), ev({ type: 'sleep', time: at(2026, 12, 21, 19, 0), end: at(2026, 12, 22, 6, 0) })];
+  ok('fewer than 3 nights: nothing to say', R.rhythm(two, 'b1', NOW2).night === null);
+  // 28 to 29 March 2026: clocks go forward an hour at 1am. 7:30pm to 6:30am on the wall is 10 hours of sleep.
+  const spring = [26, 27, 28].map((d) => ev({ type: 'sleep', time: at(2026, 3, d, 19, 30), end: at(2026, 3, d + 1, 6, 30) }));
+  const rs = R.rhythm(spring, 'b1', at(2026, 3, 29, 9, 0));
+  ok('across the clock change the night is 10 hours, not 11', rs.night && rs.night.recent === 11 * HOUR && R.sleeps(spring, 'b1', 0, Infinity)[2].end - R.sleeps(spring, 'b1', 0, Infinity)[2].start === 10 * HOUR, rs.night);
+  const twins = fx.concat(fortnight('b2').map((e) => (e.type === 'sleep' && +e.end - +e.time === HOUR) ? Object.assign({}, e, { time: +e.time + M(40), end: +e.end + M(40) }) : e));
+  const rb = R.rhythm(twins, 'b2', NOW2), ra = R.rhythm(twins, 'b1', NOW2);
+  ok('each twin from her own logs', ra.firstNap.lo === r6.firstNap.lo && rb.firstNap.lo === r6.firstNap.lo + M(40), [ra.firstNap.lo / MIN, rb.firstNap.lo / MIN]);
+
   return { pass, fail, failed };
 }
 
 /* Broken copies. Each one is a plausible later edit, and each must turn the suite red. */
 const MUTANTS = [
-  ['deleted entries come back', "!e.deleted && ", ''],
+  ['deleted entries come back to the note', "return e && NOTE_TYPES[e.type] === 1 && !e.deleted &&", "return e && NOTE_TYPES[e.type] === 1 &&"],
+  ['deleted entries come back to the ranges', "return e && e.type === type && !e.deleted &&", "return e && e.type === type &&"],
   ['the other twin\'s entries come in', "(babyId == null || e.babyId === babyId)", 'true'],
   ['a solids note rides along', "out.push('Last feed: ' + when(feedAt(feed), now) + (fw ? ', ' + fw : ''));",
     "out.push('Last feed: ' + when(feedAt(feed), now) + (fw ? ', ' + fw : '') + (feed.notes ? ' (' + feed.notes + ')' : ''));"],
@@ -112,6 +233,19 @@ const MUTANTS = [
   ['"yesterday" by 24 hours, not by calendar day', "if (sameDay(ts, now)) return clock(ts);", "if (now - ts < 86400000) return clock(ts);"],
   ['a feed is last at its start', "return (+e.dur > 0) ? (+e.time + +e.dur) : +e.time;", "return +e.time;"],
   ['her line keeps its line breaks', ".replace(/\\s+/g, ' ')", ".replace(/ +/g, ' ')"],
+  ['3 gaps are enough', 'MIN_GAPS = 5,', 'MIN_GAPS = 3,'],
+  ['a 3-hour range is said', 'MAX_WIDTH = 2 * HOUR;', 'MAX_WIDTH = 3 * HOUR;'],
+  ['the edges, not the middle half', 'out.lo = q(g, 0.25); out.hi = q(g, 0.75);', 'out.lo = q(g, 0.1); out.hi = q(g, 0.9);'],
+  ['two people\'s feed counts twice', "if (last && +e.time - last.time <= SAME_FEED && e.authorId && last.authorId && e.authorId !== last.authorId) return;", ''],
+  ['a nap without an end is dropped', "      var w = e.wakings,", "      if (!e.end) return;\n      var w = e.wakings,"],
+  ['two logs of one nap stay two', "if (last && last.end != null && s.start < last.end) {", "if (false) {"],
+  ['the evening counts as daytime', 'var DAY_FROM = 6, DAY_TO = 20;', 'var DAY_FROM = 6, DAY_TO = 24;'],
+  ['the wake before bedtime is a nap gap', "if (isNightStart(cur.start) && (cur.end == null || cur.end - cur.start >= NIGHT_MIN)) continue;", ''],
+  ['every evening sleep is bedtime, catnaps too', "(cur.end == null || cur.end - cur.start >= NIGHT_MIN)", 'true'],
+  ['any wake is a morning wake', "if (isNightStart(prev.start) && hourOf(prev.end) < 12) first.push(g);", "if (isNightStart(prev.start)) first.push(g);"],
+  ['wakings ignored', "if (!s.woke && s.end - s.start > best)", "if (s.end - s.start > best)"],
+  ['water is a feed', "if (e.method === 'water' || e.method === 'solids') return;", ''],
+  ['a clock time in the note', "out.push('Awake ' + span(r.firstNap) + ' before the first nap.');", "out.push('Awake ' + span(r.firstNap) + ' before the first nap, so about ' + clock(r.firstNap.hi) + '.');"],
   ['a medicine is read as a feed', [["NOTE_TYPES[e.type] === 1 && ", ''], ["if (!feed && e.type === 'feed')", "if (!feed && (e.type === 'feed' || e.type === 'medicine'))"]]],
 ];
 
@@ -133,7 +267,7 @@ function homeBox(html, o) {
   const store = {};
   const ctx = {
     console, Math, Date, JSON, Object, Array, String, Number, isFinite, setTimeout,
-    state: o.state, now: () => clock.t, myLossHolding: () => !!o.loss, quickUid: () => 'u_sam', render: () => {},
+    state: o.state, now: () => clock.t, myLossHolding: () => !!o.loss, quickUid: () => 'u_sam', render: () => {}, view: 'home', go: (v) => { ctx.view = v; out.went = v; },
     toast: (t) => out.toasts.push(t), escapeHtml: (x) => (x ? String(x) : '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     fmtDur: (ms) => { const s2 = Math.floor(ms / 1000), h = Math.floor(s2 / 3600), m = Math.floor((s2 % 3600) / 60), sec = s2 % 60; return h > 0 ? (m ? h + 'h ' + m + 'm' : h + 'h') : (m > 0 ? m + 'm' : sec + 's'); },
     fmtClock: null, dayKey: (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); },
@@ -144,11 +278,12 @@ function homeBox(html, o) {
     openSheet: (h) => { out.sheet = h; const m = /<pre class="visit-sum" id="hoNote">([\s\S]*?)<\/pre>/.exec(h);
       els.hoNote = { textContent: m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&') : '' };
       els.hoOwn = { value: '' }; },
-    document: { getElementById: (id) => els[id] || null, documentElement: { classList: { contains: () => false } } },
+    document: { getElementById: (id) => els[id] || null, querySelector: () => null, documentElement: { classList: { contains: () => false } } },
     navigator: { clipboard: { writeText: (t) => { out.copied = t; return Promise.resolve(); } } },
     shareTextOut: (title, t) => { out.shared = t; },
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
     proHidden: () => !!o.iphone, openPro: (...a) => { out.pro = a; }, openImport: () => {},
+    babyAvatarBox: (bb, cls) => '<div class="' + cls + '" data-av="' + bb.id + '"></div>',
   };
   ctx.window = ctx;
   ctx.cubbyTrack = (n, p) => out.counted.push(n + ':' + p.outcome);
@@ -199,6 +334,152 @@ const SHEET_MUTANTS = [
   ['the note is not fixed when the sheet opens', "_hoBase=handoverInput(''); _hoBase.events=state.events.slice();", "_hoBase=handoverInput('');"],
   ['three babies are "both"', "  const who=bs.length>1?'the babies':escapeHtml(bs[0].name||'your baby');\n  return `<button class=\"ho-row\"", "  const who=bs.length>1?'both babies':escapeHtml(bs[0].name||'your baby');\n  return `<button class=\"ho-row\""],
 ];
+/* The card's own block in index.html, comments taken out, so its words can be read on their own. */
+function cardBlock(html) {
+  const a = html.indexOf("/* ---- Today's rhythm: the card"), b = html.indexOf('function handoverText(){', a);
+  if (a < 0 || b < 0) return '';
+  return html.slice(a, b).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+function cardChecks(html, quiet) {
+  let fail = 0; const failed = [];
+  const ok = (n, c) => { if (!quiet) console.log((c ? '  ok   ' : '  FAIL ') + n); if (!c) { fail++; failed.push(n); } };
+  const blk = cardBlock(html);
+  const words = (blk.match(/`[^`]*`|'[^'\n]*'|"[^"\n]*"/g) || []).join(' ').replace("This will be part of Cubby Pro. It's free until Pro opens.", '');
+  ok('the card\'s block is found', blk.length > 1000);
+  ok('no "should", "due", "soon", "will" or countdown in the card\'s words', !/\b(should|due|soon|will|countdown|in \d+ ?m)\b/i.test(words));
+  ok('no em dash in the card\'s words', words.indexOf('\u2014') < 0);
+  ok('one function decides, and it says yes today', /function rhythmOpen\(\)\{ return true; \}/.test(html) && (html.match(/rhythmOpen\(\)/g) || []).length === 3);
+  ok('the Pro line never shows in the iPhone app, nor once she has joined', /const proLine=\(!proHidden\(\) && !proWaitlistJoined\(\)\)/.test(blk));
+  ok('the Pro line opens the sheet that exists, counted as the rhythm entry', /function rhythmPro\(\)\{ rhythmCount\('pro_tapped'\); openPro\(null,false,'rhythm'\); \}/.test(blk));
+  ok('silent after a loss, and when she hid it', /if\(myLossHolding\(\) \|\| rhythmHidden\(\)/.test(blk));
+  // The final board (Enough-afternoon): "Before later naps", the same word as the first nap's line.
+  ok('later naps read "Before later naps", as the board says', /`Before later naps, \$\{nm\} has usually been awake/.test(blk) && !/Between later naps/.test(blk));
+  return { fail, failed };
+}
+const CARD_MUTANTS = [
+  ['the Pro line shows in the iPhone app', 'const proLine=(!proHidden() && !proWaitlistJoined())', 'const proLine=(!proWaitlistJoined())'],
+  ['a "should" in the card', 'has usually been awake ${CubbyRhythm.span(r.firstNap)}.`', 'should be awake ${CubbyRhythm.span(r.firstNap)}.`'],
+  ['the card speaks after a loss', 'if(myLossHolding() || rhythmHidden()', 'if(rhythmHidden()'],
+  ['later naps back to "Between"', 'out.main=`Before later naps, ${nm}', 'out.main=`Between later naps, ${nm}'],
+  ['a second gate appears', "function rhythmOpen(){ return true; }", "function rhythmOpen(){ return true; }\nfunction rhythmGate(){ return rhythmOpen() && rhythmOpen(); }"],
+];
+
+/* The card on home, run as index.html's own code: the free line it replaces may never get worse, the bar counts
+   the range that is furthest along, the × has a way back, and a hidden card adds nothing to the note. */
+function cardFlowChecks(html, quiet) {
+  let fail = 0; const failed = [];
+  const ok = (n, c, x) => { if (!quiet) console.log((c ? '  ok   ' : '  FAIL ') + n + (!c && x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); if (!c) { fail++; failed.push(n); } };
+  const st = (events, babies) => ({ activeBabyId: 'b1', timers: {}, babies: babies || [{ id: 'b1', name: 'Bo' }], events });
+  let n = 0; const sl = (a, b, o) => Object.assign({ id: 'e' + (n++), babyId: 'b1', authorId: 'u_sam', type: 'sleep', time: a, end: b }, o || {});
+  // The CEO's family: four days, night sleep to 7, naps 8:30 to 9:30 and 11:30 to 12:30. 4 first-nap gaps, 4 later.
+  const fam = [];
+  for (let d = 19; d <= 22; d++) { fam.push(sl(at(2026, 12, d - 1, 19, 0), at(2026, 12, d, 7, 0)), sl(at(2026, 12, d, 8, 30), at(2026, 12, d, 9, 30)), sl(at(2026, 12, d, 11, 30), at(2026, 12, d, 12, 30))); }
+  fam.push(sl(at(2026, 12, 22, 19, 0), at(2026, 12, 23, 7, 0)));
+  let box;
+  try { box = homeBox(html, { now: at(2026, 12, 23, 7, 10), state: st(fam.slice()) }); } catch (e) { ok('the card\'s code runs: ' + e.message, false); return { fail, failed }; }
+  const early = box.ctx.rhythmCard();
+  ok('4 first-nap gaps and 4 later ones are "4 of 5", never "5 of 5"', /taking shape/.test(early) && />4 of 5</.test(early) && !/5 of 5/.test(early), (early.match(/\d of \d/g) || []).join());
+  ok('the too-few-days card carries no Pro line (board Few)', !/Cubby Pro/.test(early) && /Bring your logs in/.test(early), early.slice(-500));
+  const b2 = homeBox(html, { now: at(2026, 12, 23, 8, 0), state: st(fam.slice()) });
+  const free = b2.ctx.wakeWindowLine(), card = b2.ctx.rhythmCard();
+  const said = (/has usually slept again between [^.]+ after waking\./.exec(free) || [''])[0];
+  ok('where the free line has a range, the card says that same sentence, not "taking shape"', !!said && card.indexOf(said) > 0 && !/taking shape/.test(card), [said, card.slice(0, 400)]);
+  ok('and counts it by the gaps it came from', /From 8 nap gaps/.test(card), (/From [^.]+\./.exec(card) || [''])[0]);
+  ok('the ready card does carry the Pro line, the same matcher finding it', /class="rh-pro"/.test(card) && /Cubby Pro/.test(card), card.slice(-300));
+  // A seeded sweep of made-up families: whatever today's line says, the card says or still stands beside it.
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let checked = 0, lost = [];
+  for (let f = 0; f < 300; f++) {
+    n = 0; const evs = [], days = 2 + Math.floor(rnd() * 13), naps = 1 + Math.floor(rnd() * 3);
+    const wake = 5 + rnd() * 3, nap1 = 0.6 + rnd() * 2.5, len = 0.4 + rnd() * 1.5, gap = 1 + rnd() * 2.5;
+    for (let i = days; i >= 1; i--) {
+      if (rnd() < 0.15) continue;                    // a day nothing was logged
+      const d0 = at(2026, 12, 24 - i, 0, 0), j = () => (rnd() - 0.5) * 40 * MIN;
+      evs.push(sl(d0 - 5 * HOUR + j(), d0 + wake * HOUR + j()));
+      let t = d0 + (wake + nap1) * HOUR + j();
+      for (let k = 0; k < naps; k++) { const e = t + len * HOUR + j(); evs.push(sl(t, e)); t = e + gap * HOUR + j(); }
+    }
+    const d0 = at(2026, 12, 24, 0, 0);
+    evs.push(sl(d0 - 5 * HOUR, d0 + wake * HOUR));
+    if (rnd() < 0.5) evs.push(sl(d0 + (wake + nap1) * HOUR, d0 + (wake + nap1 + len) * HOUR));
+    const nowT = d0 + (6 + rnd() * 14) * HOUR;
+    const live = evs.filter((e) => e.time < nowT && e.end <= nowT);
+    const a1 = homeBox(html, { now: nowT, state: st(live.slice()) }), a2 = homeBox(html, { now: nowT, state: st(live.slice()) });
+    const line = a1.ctx.wakeWindowLine(), c = a2.ctx.rhythmCard();
+    const s1 = (/has usually slept again between [^.]+ after waking\./.exec(line) || [''])[0];
+    if (!s1) continue;
+    checked++;
+    if (c && c.indexOf(s1) < 0 && !/has usually been awake/.test(c)) lost.push(f);
+  }
+  ok('300 made-up families: wherever today\'s line gives a range, the card gives one too (' + checked + ' had one)', checked >= 30 && lost.length === 0, { checked, lost: lost.slice(0, 5) });
+  // The × hides it; What you log brings it back; a hidden card adds nothing to the note.
+  const fx = [];   // ten days of the same family, so the note does have usual lines to leave out
+  for (let d = 13; d <= 22; d++) { fx.push(sl(at(2026, 12, d - 1, 19, 0), at(2026, 12, d, 7, 0)), sl(at(2026, 12, d, 8, 30), at(2026, 12, d, 9, 30)), sl(at(2026, 12, d, 11, 30), at(2026, 12, d, 12, 30))); }
+  fx.push(sl(at(2026, 12, 22, 19, 0), at(2026, 12, 23, 7, 0)));
+  const b3 = homeBox(html, { now: at(2026, 12, 23, 8, 0), state: st(fx) });
+  b3.ctx.openHandover(); const shown = b3.els.hoNote.textContent;
+  b3.ctx.hideRhythm();
+  ok('the × hides the card and says where to bring it back', b3.ctx.rhythmCard() === '' && /What you log/.test(b3.out.toasts.join()), b3.out.toasts);
+  b3.ctx.openHandover(); const hidden = b3.els.hoNote.textContent;
+  ok('with the card hidden, the note has no "What usually happens"', /What usually happens/.test(shown) && !/What usually happens/.test(hidden), [shown, hidden]);
+  b3.ctx.toggleRhythmHome();
+  ok('the switch in What you log brings the card back', b3.ctx.rhythmCard() !== '' && !b3.ctx.rhythmHidden());
+  ok('What you log carries the switch', /aria-label="Show Today's rhythm on home" onclick="toggleRhythmHome\(\)"/.test(html.slice(html.indexOf('function openQuickSettings'), html.indexOf('function openQuickSettings') + 12000)));
+  const trio = fx.concat(fx.map((e) => Object.assign({}, e, { id: e.id + 'r', babyId: 'b2' })), fx.map((e) => Object.assign({}, e, { id: e.id + 'w', babyId: 'b3' })));
+  const b5 = homeBox(html, { now: at(2026, 12, 23, 8, 0), state: st(trio, [{ id: 'b1', name: 'Bo' }, { id: 'b2', name: 'Robin' }, { id: 'b3', name: 'Wren' }]) });
+  const c5 = b5.ctx.rhythmCard();
+  ok('three babies on the card: "The babies" and "Hand over, the babies", never "both"', /The babies/.test(c5) && /Hand over, the babies/.test(c5) && !/both/i.test(c5), c5.slice(0, 300));
+  ok('each baby has their own picture before their name (board Twins)', ['b1', 'b2', 'b3'].every((id) => new RegExp('<div class="rh-baby"><div class="rh-av" data-av="' + id + '">').test(c5)), c5.slice(0, 600));
+  // A family that closed the old wake-window line with × starts with the card hidden, the free row in its place.
+  const b6 = homeBox(html, { now: at(2026, 12, 23, 8, 0), state: st(fx.slice()) });
+  b6.store['cubby-ww-hidden-u_sam'] = '1';
+  ok('whoever hid the old line starts with the card hidden, and the Hand over row instead', b6.ctx.rhythmCard() === '' && /ho-row/.test(b6.ctx.handoverRow()) && b6.ctx.wakeWindowLine() === '');
+  b6.ctx.openHandover();
+  ok('and the note adds no "What usually happens" for them', !/What usually happens/.test(b6.els.hoNote.textContent));
+  b6.ctx.toggleRhythmHome();
+  ok('the switch in What you log turns it on, and it stays on', b6.ctx.rhythmCard() !== '' && b6.store['cubby-rhythm-hidden-u_sam'] === '0' && !b6.ctx.rhythmHidden());
+  b6.ctx.toggleRhythmHome();
+  ok('and off again is her own choice too', b6.ctx.rhythmCard() === '' && b6.store['cubby-rhythm-hidden-u_sam'] === '1');
+  b6.ctx.showRhythm();
+  ok('Undo after the × brings it back for her as well', b6.ctx.rhythmCard() !== '');
+  // Seen: once a day for each outcome, each with its own key.
+  const b4 = homeBox(html, { now: at(2026, 12, 23, 7, 10), state: st(fam.slice()) });
+  b4.ctx.rhythmCard(); b4.clock.t = at(2026, 12, 23, 8, 0); b4.ctx.rhythmCard(); b4.clock.t = at(2026, 12, 23, 7, 12); b4.ctx.rhythmCard(); b4.clock.t = at(2026, 12, 23, 8, 2); b4.ctx.rhythmCard();
+  ok('switching between ready and not ready counts each once a day', b4.out.counted.join() === 'rhythm.card:not_ready,rhythm.card:ready', b4.out.counted);
+  const css = (/\.rh-x\{[^}]*\}/.exec(html) || [''])[0];
+  ok('the × is 44 to touch', /width:44px/.test(css) && /height:44px/.test(css), css);
+  const pcss = (/\.rh-pro\{[^}]*\}/.exec(html) || [''])[0];
+  ok('the Pro line is quiet small text under a divider, not a link (board)', /border-top:1\.5px solid var\(--line\)/.test(pcss) && !/underline/.test(pcss) && /text-align:left/.test(pcss) && /var\(--fs-small\)/.test(pcss), pcss);
+  ok('it still opens the sheet, so it stays 44 to touch', /min-height:44px/.test(pcss), pcss);
+  // Board sizes (CEO + Design Guy, 25 Dec): the title about 21px, the twins' names about 17.5px.
+  const hcss = (/\.rh-h\{[^}]*\}/.exec(html) || [''])[0], bcss = (/\.rh-baby\{[^}]*\}/.exec(html) || [''])[0];
+  const wcss = (/\.rh-baby>span\{[^}]*\}/.exec(html) || [''])[0];
+  ok('the title is --fs-head and the twins\' names --fs-title, as the board measures, and a long name wraps', /font-size:var\(--fs-head\)/.test(hcss) && /font-size:var\(--fs-title\)/.test(bcss) && /overflow-wrap:anywhere/.test(hcss) && /min-width:0/.test(wcss) && /overflow-wrap:anywhere/.test(wcss), [hcss, bcss, wcss]);
+  // The board's cub: rituals_cub, cropped in to fill its circle, on the warm ground (a darker tile at Night, never cream).
+  const acss = (/\.rh-art\{[^}]*\}/.exec(html) || [''])[0];
+  ok('the ready card shows the board\'s curled cub, filling its circle on a warm ground', /head\('rituals_cub'/.test(html) && !/caughtup_cub/.test(cardBlock(html)) && /background:var\(--spot-paper\)/.test(acss) && /overflow:hidden/.test(acss) && /\[data-theme="night"\] \.rh-art\{background:var\(--surface-4\);\}/.test(html), acss);
+  return { fail, failed };
+}
+const FLOW_MUTANTS = [
+  ['the bar adds the two ranges', 'have=Math.min(Math.max(rs[0].firstNap.n, rs[0].laterNaps.n), need)', 'have=Math.min(rs[0].firstNap.n+rs[0].laterNaps.n, need)'],
+  ['the free line is dropped by the card', "  if(!out.main){ const fl=rhythmFreeLine(b); if(fl){ out.main=fl.main; out.gaps=fl.n; } }\n", ''],
+  ['"taking shape" while the free line has a range', ' && !rhythmFreeLine(bs[0])){', '){'],
+  ['a hidden card still speaks in the note', '(rhythmOpen() && !rhythmHidden()) ?', 'rhythmOpen() ?'],
+  ['the switch does nothing', "  try{ localStorage.setItem(rhythmHiddenKey(), was?'0':'1'); }catch(e){}\n", ''],
+  ['Undo hands her back to the old line\'s ×', "function showRhythm(){ try{ localStorage.setItem(rhythmHiddenKey(),'0'); }", "function showRhythm(){ try{ localStorage.removeItem(rhythmHiddenKey()); }"],
+  ['the old line\'s × is forgotten', "return v==null ? wwHidden() : v==='1';", "return v==='1';"],
+  ['turning it on does not stick for a family that hid the old line', "localStorage.setItem(rhythmHiddenKey(), was?'0':'1');", "if(was) localStorage.removeItem(rhythmHiddenKey()); else localStorage.setItem(rhythmHiddenKey(),'1');"],
+  ['one seen key for every outcome', "const k='cubby-rhythm-seen-'+outcome+'-'+quickUid(), v=dayKey(now());", "const k='cubby-rhythm-seen-'+quickUid(), v=dayKey(now())+'|'+outcome;"],
+  ['three babies are "both" on the card', "${many?'Hand over, the babies':twins?", "${many?'Hand over, both babies':twins?"],
+  ['the × back to 32', '.rh-x{position:absolute;top:2px;right:2px;width:44px;height:44px;', '.rh-x{position:absolute;top:8px;right:8px;width:32px;height:32px;'],
+  ['the Pro line back on the too-few-days card', 'Bring your logs in</button></div>`;', 'Bring your logs in</button>${proLine}</div>`;'],
+  ['the twins lose their pictures', "<div class=\"rh-baby\">${babyAvatarBox(b,'rh-av')}<span>", '<div class="rh-baby"><span>'],
+  ['the Pro line too small to touch', 'min-height:44px;margin:16px 0 0;', 'margin:16px 0 0;'],
+  ['a long twin name runs off the card', '.rh-baby>span{min-width:0;overflow-wrap:anywhere;}', ''],
+  ['the title back to 15px', '.rh-h{font-family:var(--font-display);font-size:var(--fs-head);', '.rh-h{font-family:var(--font-display);font-size:var(--fs-lead);'],
+  ['the cream tile back at Night', '[data-theme="night"] .rh-art{background:var(--surface-4);}', '[data-theme="night"] .rh-art{background:var(--spot-paper);}'],
+  ['the Pro line underlined again', 'line-height:1.5;color:var(--ink-soft);text-align:left;cursor:pointer;}', 'line-height:1.5;color:var(--ink-soft);text-align:left;text-decoration:underline;cursor:pointer;}'],
+];
 
 /* The page and the service worker load it the way the card needs: before the first render, and offline. */
 function wiring() {
@@ -220,6 +501,11 @@ console.log('\n0. wiring');
 let bad = wiring();
 console.log('\n12. the sheet sends what she read (index.html\'s own code, in node)');
 bad += sheetChecks(fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8'), false).fail;
+console.log('\n11. the card\'s words and its one gate (index.html)');
+const HTML = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
+bad += cardChecks(HTML, false).fail;
+console.log('\n13. the card on home: never worse than the free line (index.html\'s own code, in node)');
+bad += cardFlowChecks(HTML, false).fail;
 const r = suite(real, false);
 bad += r.fail;
 if (process.argv.includes('--self-test')) {
@@ -238,6 +524,18 @@ if (process.argv.includes('--self-test')) {
   SHEET_MUTANTS.forEach(([name, from, to]) => {
     if (PAGE.split(from).length !== 2) { bad++; console.log('  FAIL mutant "' + name + '" no longer matches index.html exactly once'); return; }
     const m = sheetChecks(PAGE.replace(from, to), true);
+    if (m.fail > 0) console.log('  ok   red: ' + name + ' (' + m.failed[0] + ')');
+    else { bad++; console.log('  FAIL survived: ' + name); }
+  });
+  FLOW_MUTANTS.forEach(([name, from, to]) => {
+    if (HTML.split(from).length !== 2) { bad++; console.log('  FAIL mutant "' + name + '" no longer matches index.html exactly once'); return; }
+    let m; try { m = cardFlowChecks(HTML.replace(from, to), true); } catch (e) { m = { fail: 1, failed: ['threw ' + e.message] }; }
+    if (m.fail > 0) console.log('  ok   red: ' + name + ' (' + m.failed[0] + ')');
+    else { bad++; console.log('  FAIL survived: ' + name); }
+  });
+  CARD_MUTANTS.forEach(([name, from, to]) => {
+    if (HTML.split(from).length !== 2) { bad++; console.log('  FAIL mutant "' + name + '" no longer matches index.html exactly once'); return; }
+    const m = cardChecks(HTML.replace(from, to), true);
     if (m.fail > 0) console.log('  ok   red: ' + name + ' (' + m.failed[0] + ')');
     else { bad++; console.log('  FAIL survived: ' + name); }
   });

@@ -16,6 +16,8 @@
  *      companion for each, and no door may throw. Android goes through each door too and keeps the toast and
  *      the Pro rows; its sign-in card leaves the marketing link out as the iPhone's does, because landing.js,
  *      which that card stands in for, leaves it out of both native apps (the wrapper has no way back from it).
+ *   D4. The Today's rhythm guide page (25 Dec 2026): its Pro pair is dropped on the iPhone and kept on the web and
+ *      Android, and its Try it brings the hidden card back and goes home.
  *   M. Offers push (CEO, 5 Dec 2026): a phone that said yes to offers on an older build (v402) writes no
  *      on its next launch, and the switch cannot say yes again. The web writes the same staged yes
  *      (its companion). The Worker sends offers to every token on the account, so this write is the guard.
@@ -263,6 +265,28 @@ const hit = (t0) => { const t = (t0 || '').replace(/🔒\s*Private/g, 'Private')
     ok('web: the same fallback lists "Cubby Pro", and the matcher sees it (the companion)', /Cubby Pro/.test(web.text) && !!hit(web.text), hit(web.text) || web.text.slice(0, 120));
     ok('Android app: the same fallback lists "Cubby Pro" (Android keeps Pro)', android.teach === 'undefined' && /Cubby Pro/.test(android.text), android.teach + ' ' + android.text.slice(0, 120));
     ok('D3: no page errors on any', !ios.perr.length && !web.perr.length && !android.perr.length, { ios: ios.perr, web: web.perr, android: android.perr }); }
+
+  { // D4. The guide page for Today's rhythm: its one Pro pair (marked 'pro' in teach-data.js) is dropped on the iPhone.
+    // Its Try it is the way back after a hide, so it must bring the card back AND go home, from any tab.
+    const read = async (platform) => {
+      const wait = (ms) => new Promise((x) => setTimeout(x, ms));
+      if (platform !== 'web') window.Capacitor = { isNativePlatform: () => true, getPlatform: () => platform, isPluginAvailable: () => false, Plugins: {} };
+      CubbyTeachUI.page('showRhythm'); await wait(500);
+      const g = document.getElementById('logGuide'), text = g ? g.textContent : '';
+      CubbyGuide.close(); await wait(200);
+      localStorage.setItem(rhythmHiddenKey(), '1'); go('log'); await wait(300);
+      CubbyTeachUI.go('showRhythm'); await wait(400);
+      return { text, back: localStorage.getItem(rhythmHiddenKey()), view };
+    };
+    const ios = await door('ios', { seed: true, path: '/app/?e2e=1', read }), web = await door('web', { seed: true, path: '/app/?e2e=1', read });
+    const android = await door('android', { seed: true, path: '/app/?e2e=1', read });
+    ok('the Today\'s rhythm guide page draws on all three (its other three pairs are there)', [ios, web, android].every((r) => /Today's rhythm/.test(r.text) && /From your own logs, not a chart/.test(r.text) && /Yours to hide, and bring back/.test(r.text)),
+      { ios: ios.text.slice(0, 100), web: web.text.slice(0, 100), android: android.text.slice(0, 100) });
+    ok('iPhone app: the Today\'s rhythm page says nothing about Pro', !hit(ios.text), hit(ios.text));
+    ok('web: the same page carries the agreed Pro line, and the matcher sees it (the companion)', /This will be part of Cubby Pro\. It's free until Pro opens\./.test(web.text) && !!hit(web.text), hit(web.text) || web.text.slice(0, 120));
+    ok('Android app: the same page carries the Pro line (Android keeps Pro)', /This will be part of Cubby Pro\./.test(android.text), android.text.slice(0, 120));
+    ok('its Try it, from the Log tab, brings the card back and goes home, on all three', [ios, web, android].every((r) => r.back === '0' && r.view === 'home'), { ios: [ios.back, ios.view], web: [web.back, web.view], android: [android.back, android.view] });
+    ok('D4: no page errors on any', !ios.perr.length && !web.perr.length && !android.perr.length, { ios: ios.perr, web: web.perr, android: android.perr }); }
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3));
   await b.close();
