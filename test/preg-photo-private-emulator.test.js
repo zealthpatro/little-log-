@@ -31,12 +31,14 @@
  *      sheet is still there and nothing says saved; the next tap saves the new one and only then does the old one go
  *   G  "New photo together" on a keepsake that has a photo, and the new one is refused: the same as C
  *   K  a photo for an entry is still out when she signs out and someone else signs in: nothing of it is written into
- *      that family (and every photo save in the app goes through one of the two helpers that stop there)
+ *      that family (and every photo save in the app goes through one of the two helpers that stop there); the same
+ *      for a monthly photo, a photo, a card and a poster on their way to the album: no sheet or editor of hers is up
+ *      for the next person, before the save has answered or after
  *   E  the server refuses an entry's photo: the entry is logged and on the server, names no photo, and one line says so;
  *      a photo for the album refused or too big says it did not save, and nothing about this device
  *
  * --self-test then serves MUTANTS (below), each one guard out of the served app; the rows named must go red.
- * --part=1/3 takes every third of them.
+ * --part=1/3 takes every third of them; MUT=M9,M18 only those.
  *
  *   node test/preg-photo-private-emulator.test.js [--self-test]
  *
@@ -102,6 +104,10 @@ const MUTANTS = [
     edits: [["  // Not saved: the entry keeps the photo it has (\"New photo together\" replaces one), and the sheet is there for another try.\n  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }", ""]] },
   { id: 'M18', what: 'a photo save carries on into the next family', sections: ['K'], file: 'index', red: ['K nothing of Kit\'s is written into Lou\'s family'],
     edits: [["if(r.status==='stale'){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // the entry stops here", ""]] },
+  { id: 'M22', what: 'a monthly photo that did not save comes back whoever is up', sections: ['K'], file: 'index', red: ['K a monthly photo: nor after its save has answered'],
+    edits: [["if(myUid()===me&&(state.babies||[]).some(b=>b.id===baby)) frameMonthly(", "frameMonthly("]] },
+  { id: 'M23', what: 'the album\'s editor stays open for the next person', sections: ['K'], file: 'index', red: ['K a photo: nothing of hers is up once the next one is in'],
+    edits: [["  photoEditor=null; prepState=null;", "  prepState=null;"]] },
   { id: 'M21', what: 'the photo store says something of its own', sections: ['E'], file: 'store', red: ['E one line says so, and nothing about this device'],
     edits: [["      console.warn('photo set', e);\n", "      console.warn('photo set', e); window.toast('That photo is on this device.');\n"]] },
   { id: 'M19', what: 'an old born record without an owner counts as a loss\'s', sections: ['X'], file: 'store', red: ['X a photo of an old record that names no owner stays'],
@@ -325,6 +331,9 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
     const tokenOf = async (email) => (await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=emulator`,
       { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PW, returnSecureToken: true }) }).then((r) => r.json())).idToken;
     const readAs = async (email, p) => (await fetch(FS_DOCS + p, { headers: { authorization: 'Bearer ' + (await tokenOf(email)) } })).status;
+
+    /* Entries have documents of their own, beside the family's record. */
+    const entriesOf = async (hid) => JSON.stringify(await Promise.all((await adminIds('households/' + hid + '/events')).map((id) => adminGet('households/' + hid + '/events/' + id))));
 
     /* She signs in, her family boots, and she is expecting: a journey of her own the server has seen. */
     const mother = async (who) => {
@@ -660,8 +669,38 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       await kit.P.evaluate(() => { window.__holdCircle = false; (window.__heldCircle || []).splice(0).forEach((f) => f()); });
       await kit.P.evaluate(() => Promise.race([window.__rel.catch(() => {}), new Promise((r) => setTimeout(r, 12000))]));
       await sleep(1500);
-      ok('K nothing of Kit\'s is written into Lou\'s family', await kit.P.evaluate(() => JSON.stringify(state).indexOf('Kit-Grandma') < 0) && JSON.stringify(await adminGet('households/' + louHid)).indexOf('Kit-Grandma') < 0);
+      ok('K nothing of Kit\'s is written into Lou\'s family', await kit.P.evaluate(() => JSON.stringify(state).indexOf('Kit-Grandma') < 0) && (JSON.stringify(await adminGet('households/' + louHid)) + await entriesOf(louHid)).indexOf('Kit-Grandma') < 0);
       await kit.P.browserContext().close();
+
+      /* The four that go into the album, each out when she signs out and someone else signs in on that page. */
+      const START = {
+        'a monthly photo': () => { go('album'); pendingMonth = 3; const f = new File([Uint8Array.from(atob(window.__big.split(',')[1]), (c) => c.charCodeAt(0))], 'a.jpg', { type: 'image/jpeg' }); handleMonthly({ files: [f], value: '' }); },
+        'a photo': () => { go('album'); makeMomentFromPhoto(window.__big, 'Ada-By-the-sea', Date.now()); },
+        'a card': () => { const im = new Image(); im.src = window.__big; cardDraft = { month: 3, photoData: im }; window._lastCard = window.__big; openSheet('<h2>Ada-Card</h2><button onclick="saveCardImg()">Save</button>', 'star'); },
+        'a poster': () => { window._lastCard = window.__big; openSheet('<h2>Ada-Poster</h2><button onclick="savePosterImg()">Save</button>', 'star'); },
+      };
+      const SAVE = { 'a monthly photo': () => prepConfirm(), 'a photo': () => { savePhoto(); }, 'a card': () => { saveCardImg(); }, 'a poster': () => { savePosterImg(); } };
+      for (const what of Object.keys(START).filter((w) => !process.env.K_ONLY || process.env.K_ONLY === w)) {
+        const ada = await mother('ada'), P = ada.P, next = await makeAccount('ben');
+        await P.evaluate(() => {
+          const c = document.createElement('canvas'); c.width = c.height = 600; const x = c.getContext('2d'); x.fillStyle = '#c96'; x.fillRect(0, 0, 600, 600); window.__big = c.toDataURL('image/jpeg', 0.7);
+          state.babies = [{ id: 'b1', name: 'Wren', birth: Date.now() - 200 * 864e5, sex: 'F', routines: [], allergies: [], avatarPhotoId: 'av' }]; state.activeBabyId = 'b1'; window.__holdCircle = true;
+        });
+        await P.evaluate(START[what]); await sleep(900); await P.evaluate(SAVE[what]);
+        ok(`(${what} is out)`, !!(await until(() => P.evaluate(() => (window.__heldCircle || []).length === 1), 8000)));
+        await P.evaluate(() => window.LL.signOut());
+        ok('(she is signed out)', !!(await until(() => P.evaluate(() => !window.LL.auth.currentUser), 15000)));
+        await signIn(P, next.email);
+        ok('(the next one\'s own family boots on that page)', await booted(P, ada.hid));
+        const up = () => P.evaluate(() => ({ sheet: (document.querySelector('#sheet.show h2') || {}).textContent || '', editor: !!photoEditor, framing: !!prepState, loader: !!document.getElementById('loaderOv'), kept: _sheetStack.some((e) => /Ada-|Make it just right/.test(e.html)), ada: JSON.stringify(state).indexOf('Ada-') >= 0 || (state.photos || []).length > 0 }));
+        const before = await up();
+        await P.evaluate(() => { window.__holdCircle = false; (window.__heldCircle || []).splice(0).forEach((f) => f()); });
+        await sleep(2000);
+        const after = await up(), clean = (v) => !/Ada-|Make it just right/.test(v.sheet) && !v.editor && !v.framing && !v.kept && !v.ada;
+        ok(`K ${what}: nothing of hers is up once the next one is in`, clean(before), before);
+        ok(`K ${what}: nor after its save has answered`, clean(after) && !after.loader, after);
+        await P.browserContext().close();
+      }
     }
 
     if (want('E')) {
@@ -677,7 +716,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       ok('E the entry is logged, and names no photo', JSON.stringify(await entry()) === '[null]', await entry());
       const says = await eve.P.evaluate(() => window.__says);
       ok('E one line says so, and nothing about this device', says.length === 1 && says[0] === 'Logged. The photo didn’t save.', says);
-      ok('E and the entry is on the server', !!(await until(async () => JSON.stringify(await adminGet('households/' + eve.hid)).indexOf('Eve-Swim') > 0, 10000)));
+      ok('E and the entry is on the server', !!(await until(async () => (await entriesOf(eve.hid)).indexOf('Eve-Swim') > 0, 10000)));
       ok('E a photo for the album is refused the same way: not saved, one line, nothing about this device', await eve.P.evaluate(async (d) => { window.__says = []; const r = await putPhoto('eve-1', d); return r === false && window.__says.length === 1 && !/device/i.test(window.__says[0]); }, PNG), await eve.P.evaluate(() => window.__says));
       ok('E and one that is too big', await eve.P.evaluate(async () => { window.__refuseCircle = false; window.__says = []; const r = await putPhoto('eve-2', 'data:image/jpeg;base64,' + 'A'.repeat(995000)); return r === false && window.__says.length === 1 && /too big/.test(window.__says[0]) && !/device/i.test(window.__says[0]); }), await eve.P.evaluate(() => window.__says));
       ok('E once it is allowed the photo is on the server', await eve.P.evaluate((d) => putPhoto('eve-3', d), PNG) && ((await adminGet('households/' + eve.hid + '/photos/eve-3')) || {}).data === PNG);
@@ -707,9 +746,12 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       await ivy.P.evaluate(() => { delete state.pregnancy.id; });
       await quietToast(ivy.P);
       let release = await hold(ivy.P, PNG, 'the first one');
-      await ivy.P.evaluate((D) => { window.__was = state.pregnancy; state.pregnancy = Object.assign({}, state.pregnancy, { createdAt: state.pregnancy.createdAt + D, moments: [] }); persist(); }, DAY);
-      const other = () => ivy.P.evaluate(() => state.pregnancy.createdAt !== window.__was.createdAt);
-      ok('(the other one is on the server too)', !!(await until(async () => { const d = ((await adminGet(ivy.jPath)) || {}).data; return (typeof d === 'string' ? JSON.parse(d) : d || {}).createdAt === (await ivy.P.evaluate(() => state.pregnancy.createdAt)) && other(); }, 10000)));
+      /* A server answer that lands in the third of a second before the other one is sent puts the first one back
+         on the screen (the app as it is, not this save): then it is started again, until the server has it. */
+      const start = () => ivy.P.evaluate((D) => { window.__was = window.__was || state.pregnancy; state.pregnancy = Object.assign({}, window.__was, { createdAt: window.__at = window.__at || window.__was.createdAt + D, moments: [] }); persist(); }, DAY);
+      await start();
+      const other = () => ivy.P.evaluate(() => state.pregnancy.createdAt === window.__at);
+      ok('(the other one is on the server too)', !!(await until(async () => { if (!(await other())) await start(); const d = ((await adminGet(ivy.jPath)) || {}).data; return (typeof d === 'string' ? JSON.parse(d) : d || {}).createdAt === (await ivy.P.evaluate(() => state.pregnancy.createdAt)) && other(); }, 10000)));
       await release();
       ok('(and was up when the save answered)', await other());
       let v = await view(ivy.P);
@@ -757,7 +799,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
   const ALL = process.env.PREG_PHOTO_ONLY ? process.env.PREG_PHOTO_ONLY.split(',') : ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X', 'P', 'W', 'C', 'G', 'K', 'E'];
   let code = 0;
   const [part, parts] = (process.argv.find((a) => a.startsWith('--part=')) || '--part=1/1').slice(7).split('/').map(Number);
-  const mine = MUTANTS.filter((m, i) => i % parts === part - 1);
+  const some = (process.env.MUT || '').split(',').filter(Boolean), mine = MUTANTS.filter((m, i) => i % parts === part - 1 && (!some.length || some.includes(m.id)));
   await run(SELF_TEST ? ALL.filter((x) => mine.some((m) => m.sections.indexOf(x) >= 0)) : ALL, { tag: 'base' });
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail) code = 1;

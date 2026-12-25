@@ -3329,6 +3329,7 @@ function sweepPage(late){
 let leftWatch=null;
 window.cubbyEmptyPage=function(){
   _sheetStack=[]; __confirmCb=null; __confirmNo=null; obStepOpen=false; obAwaitFirstLog=false; _undo=null;   // no question, step or undo of hers is left to answer
+  photoEditor=null; prepState=null;   // nor a photo of hers in the album's editor, which the next person's Album would open on
   try{ hideToast(); }catch(e){}
   try{ hideLoader(); }catch(e){}
   sweepPage(false);
@@ -21669,7 +21670,8 @@ function frameMonthly(f,i,baby){
   // stamp is composed at view/download time. Old entries (pre-v168) keep their baked pixels.
   // Parent frames it through the same prep step as every other upload.
   openPhotoPrep(f,{aspect:1,maxDim:1440,q:0.8},async(data)=>{
-    const pid=uid(); if(!await putPhoto(pid,data)){ frameMonthly(f,i,baby); return; } // the same photo, ready for another try
+    const pid=uid(), me=myUid();
+    if(!await putPhoto(pid,data)){ if(myUid()===me&&(state.babies||[]).some(b=>b.id===baby)) frameMonthly(f,i,baby); return; } // the same photo, ready for another try, for the same person and child only
     const mm=monthlyMap(baby);
     if(mm[i]){ mm[i].deleted=true; mm[i].deletedBy=myUid(); mm[i].deletedAt=now(); } // the replaced photo waits in Recently deleted, not gone
     state.photos.push({id:uid(),babyId:baby,photoId:pid,slot:i,clean:true,caption:slotLabel(i),createdAt:now()});

@@ -125,7 +125,7 @@ const COPIES = [
   ['a poster goes to the child up now', "babyId:baby,photoId:pid,caption:'Birth poster'", "babyId:state.activeBabyId,photoId:pid,caption:'Birth poster'", 'album-a poster', 'under its own child'],
   ['a monthly photo goes to the child up now', "babyId:baby,photoId:pid,slot:i,", "babyId:state.activeBabyId,photoId:pid,slot:i,", 'album-a monthly photo', 'under its own child'],
   ['a monthly photo replaces the one of the child up now', 'monthlyMap(baby);', 'monthlyMap();', 'album-a monthly photo', 'under its own child'],
-  ['a monthly photo that did not save is gone', '{ frameMonthly(f,i,baby); return; }', 'return;', 'album-a monthly photo', 'the next try'],
+  ['a monthly photo that did not save is gone', 'if(myUid()===me&&(state.babies||[]).some(b=>b.id===baby)) frameMonthly(f,i,baby); return;', 'return;', 'album-a monthly photo', 'the next try'],
   ['its sheet stays after it saved', "closeSheet(); await persist(); render(); toast(slotLabel(i)+' photo added');", "await persist(); render(); toast(slotLabel(i)+' photo added');", 'album-a monthly photo', 'its screen closes'],
 ];
 
