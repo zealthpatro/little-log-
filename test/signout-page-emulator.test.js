@@ -638,7 +638,7 @@ async function until(fn, ms) {
     window.__photo = () => { const c = document.createElement('canvas'); c.width = c.height = 60; const g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 60, 60);
       return new Promise((res) => c.toBlob((b) => res(new File([b], 'una.png', { type: 'image/png' })))); };
     window.__screen = () => { const s = document.getElementById('sheet'), app = document.getElementById('app');
-      return { sheet: s.classList.contains('show') ? s.textContent.trim().slice(0, 70) : '', canvas: app.querySelectorAll('canvas').length, tabs: /Photos\s*Memories\s*Moments/.test(app.textContent) }; };
+      return { sheet: s.classList.contains('show') ? s.textContent.trim().slice(0, 70) : '', canvas: app.querySelectorAll('canvas').length, tabs: /Photos\s*Moments\s*Keepsakes/.test(app.textContent) }; };
   });
   let unaHas = false;
   const una = async () => {

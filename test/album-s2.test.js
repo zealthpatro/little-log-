@@ -33,6 +33,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixture');   // shared with tools/album_shots.js
 
+/* Runs in the page: a browser with the share sheet, or one without it. */
+function STAGE_SHARE(on) {
+  Object.defineProperty(navigator, 'share', { configurable: true, value: on ? async () => {} : undefined });
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: on ? () => true : undefined });
+}
+
 (async () => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'],
     downloadBehavior: dl.downloadBehavior() });
@@ -41,6 +47,8 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   page.on('pageerror', (e) => errs.push(e.message));
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await page.evaluateOnNewDocument(CLOCK, NOW);
+  // Whether a browser can share decides the word on the button, and a Linux runner cannot: stage it, never inherit it.
+  await page.evaluateOnNewDocument(STAGE_SHARE, true);
   /* The theme follows the system, so pin it: a Mac in dark mode graded this file in Night while CI graded it in Day. */
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
@@ -207,6 +215,19 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   ok('it says "Saved to Bo\'s album" and where to find it', /Saved to Bo's album/.test(sh.text) && /under 7 months in Photos/.test(sh.text), sh.text);
   ok('one primary action, Share', sh.primary.length === 1 && /^Share/.test(sh.primary[0]), sh.primary);
   ok('then Save to your phone and Back to the album', sh.buttons.includes('Save to your phone') && sh.buttons.includes('Back to the album'), sh.buttons);
+  await page.evaluate(STAGE_SHARE, false);
+  await page.evaluate(() => { closeSheet(); window.__saved = []; window.__save = window.saveFile; window.saveFile = (d) => { window.__saved.push(String(d).slice(0, 22)); }; });
+  await studioAt(390, 844);
+  await clickText('button', /^Done$/);
+  await sleep(900);
+  sh = await sheet();
+  ok('without share: the one primary action says "Save"', sh.primary.length === 1 && sh.primary[0] === 'Save', sh.primary);
+  await clickText('#sheet .btn-primary', /^Save$/);
+  await sleep(500);
+  const kept = await page.evaluate(() => window.__saved.slice());
+  ok('without share: "Save" saves the picture', kept.length === 1 && kept[0] === 'data:image/jpeg;base64', kept);
+  await page.evaluate(() => { window.saveFile = window.__save; });
+  await page.evaluate(STAGE_SHARE, true);
   await page.evaluate(() => { state.photos = state.photos.filter((p) => !String(p.caption).startsWith('Morning') || p.id === 'p_studio'); closeSheet(); });
 
   /* A save that throws once must not leave Done dead with her card behind it. */
@@ -417,6 +438,15 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   ok('one primary action: save to his album', sh.primary.length === 1 && /Save to Bo's album/.test(sh.primary[0]), sh.primary);
   ok('share, save to your phone and another month or photo are still there',
     sh.buttons.some((b) => /^Share/.test(b)) && sh.buttons.includes('Save to your phone') && sh.buttons.some((b) => /Change photo or month/.test(b)), sh.buttons);
+  await page.evaluate(STAGE_SHARE, false);
+  await page.evaluate(async () => { closeSheet(); window.__saved = []; window.__save = window.saveFile; window.saveFile = (d) => { window.__saved.push(String(d).slice(0, 22)); }; await genCard(); });
+  sh = await sheet();
+  ok('without share: the card says "Save", never "Share"', sh.buttons.includes('Save') && sh.buttons.includes('Save to your phone') && !sh.buttons.some((b) => /^Share/.test(b)), sh.buttons);
+  await clickText('#sheet button', /^Save$/);
+  await sleep(500);
+  const cardKept = await page.evaluate(() => { const k = window.__saved.slice(); window.saveFile = window.__save; return k; });
+  ok('without share: the card can still be saved', cardKept.length === 1 && cardKept[0] === 'data:image/jpeg;base64', cardKept);
+  await page.evaluate(STAGE_SHARE, true);
   const priv = await page.evaluate(() => {
     const keep = JSON.parse(JSON.stringify(state.journey));
     journeySaved().c_note = { custom: true, title: 'Bath time', note: 'PRIVATE-NOTE cried all evening', section: 'Firsts', date: '2026-11-20', photoId: null, at: Date.now() - 86400000 };
