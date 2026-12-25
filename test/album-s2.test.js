@@ -196,6 +196,8 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
     const got = await page.evaluate((key) => (photoEditor ? photoEditor[key] : undefined), key);
     chipTaps.push(Object.assign({ tool, label, got, want }, r));
   };
+  // It opens as a card; the plain frames and the stamps belong to the photo as it was taken.
+  await page.evaluate(() => { photoEditor.format = 'orig'; render(); drawPhoto(); });
   await tapChip('Frame', 'Polaroid', 'frame', 'Polaroid');
   await tapChip('Words', 'Badge', 'stamp', 'badge');
   await tapChip('Words', 'Dark', 'stampTone', 'dark');
