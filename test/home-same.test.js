@@ -87,6 +87,7 @@ const vm = require('vm');
 const { spawn } = require('child_process');
 const puppeteer = require('puppeteer-core');
 const { downloadBehavior } = require('../tools/gate_downloads.js');
+const { closeServer } = require('../tools/close_server.js');   // every server here closes through the one helper
 
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -226,7 +227,9 @@ const EXPECTED = {
   H8: { l1: {"top":["consent"],"feed":["hero","alerts","ask"],"alerts":["dose","vaccine","illness","fever","visit","install"]},
       l2: {"offered":["install","nudge","tips","good-read"],"kept":"install","quiet":false},
       n: {"alerts:dose":1,"alerts:fever":1,"alerts:illness":1,"alerts:install":1,"alerts:vaccine":1,"alerts:visit":1,"feed:alerts":6,"feed:ask":1,"feed:hero":1,"top:consent":1},
-      s: {"alerts:dose":13,"alerts:fever":13,"alerts:illness":8,"alerts:install":12,"alerts:vaccine":9,"alerts:visit":11,"feed:alerts":66,"feed:ask":9,"feed:hero":8,"top:consent":6},
+      // install 12 -> 11 and alerts 66 -> 65 (askCard, 13 Dec): the install card's empty, hidden #homeInstallMsg is gone.
+      // Nothing ever wrote it (addToHomeScreen ignores its argument and opens the install flow), so no parent saw it.
+      s: {"alerts:dose":13,"alerts:fever":13,"alerts:illness":8,"alerts:install":11,"alerts:vaccine":9,"alerts:visit":11,"feed:alerts":65,"feed:ask":9,"feed:hero":8,"top:consent":6},
       skipped: [] },
   // H9: weeks still in her calendar after the birth: the locked preg-weeks pill, the nudge holds the place
   H9: { l1: {"top":[],"feed":["hero","nudge","alerts","ask"],"alerts":["preg-weeks"]},
@@ -1016,7 +1019,7 @@ async function printMode(browser) {
  * real copy so it serves THAT folder), and an unmutated copy is graded first as the control.
  * ---------------------------------------------------------------------------------------------- */
 const PORT_HOSTS = [undefined, '0.0.0.0', '127.0.0.1', '::1'];
-function portFreeOn(p, host) { return new Promise((res) => { const s = net.createServer(); s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')); s.listen(host === undefined ? { port: p } : { port: p, host }, () => s.close(() => res(true))); }); }
+function portFreeOn(p, host) { return new Promise((res) => { const s = net.createServer(); s.once('error', (e) => res(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')); s.listen(host === undefined ? { port: p } : { port: p, host }, () => closeServer(s).then(() => res(true))); }); }
 async function portFree(p) { for (const h of PORT_HOSTS) if (!(await portFreeOn(p, h))) return false; return true; }
 async function pickPort() {   // 20000-32000, outside every ephemeral range (tools/gates.js's rule), free at every address
   for (let i = 0; i < 200; i++) { const p = 20000 + Math.floor(Math.random() * 12000); if (await portFree(p)) return p; }

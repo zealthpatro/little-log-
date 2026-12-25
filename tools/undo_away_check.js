@@ -14,6 +14,7 @@
  *   node tools/undo_away_check.js http://localhost:8123
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { tapEl } = require('../test/helpers/real-tap.js');   // Undo is tapped where a finger would (T124), never .click()
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv[2] || 'http://localhost:8123';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,7 +45,7 @@ const seed = (over) => Object.assign({
     D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
     window.Date = D;
   }, OFFSET);
-  await page.setViewport({ width: 390, height: 844 });
+  await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
   const load = async (s, extra) => {
@@ -78,8 +79,11 @@ const seed = (over) => Object.assign({
     ok('the nappy is written', r.n === 1, r);
     ok('the toast offers Undo', r.hasUndo === true, r);
     ok('and it is labelled Undo', /undo/i.test(r.label || ''), r);
+    await sleep(350);
+    const tapped = await tapEl(page, '#toast .toast-act');
+    ok('Undo is really under a finger there', !!tapped && tapped.own, tapped);
+    await sleep(150);
     const r2 = await page.evaluate(() => {
-      document.querySelector('#toast .toast-act').click();
       return { n: state.events.filter((e) => e.type === 'diaper').length,
         deleted: state.events.filter((e) => e.deleted).length };
     });

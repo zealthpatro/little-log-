@@ -111,7 +111,10 @@ async function sectionA12(win, idx) {
      Her chosen fourth waits for the UXR study. */
   const COPY = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'widgets', 'widget-copy.json'), 'utf8'));
   const LABELLED = Object.keys(COPY.strings || {}).filter((k) => /^shortcut\./.test(k) && typeof COPY.strings[k].text === 'string' && COPY.strings[k].text.trim()).map((k) => k.slice('shortcut.'.length)).sort();
-  ok('A12 the copy file approves exactly feed, sleep and diaper as long labels', same(LABELLED, ['diaper', 'feed', 'sleep']), LABELLED);
+  // Add a note and Add a health log are labelled too, but the iPhone app sets them itself (copy.menu.base): the web list
+  // below stays feed, sleep and diaper.
+  const APP_OWN = COPY.menu.base.map((r) => r.key);
+  ok('A12 the copy file approves exactly feed, sleep and diaper as long labels for the web list', same(LABELLED.filter((k) => APP_OWN.indexOf(k) < 0), ['diaper', 'feed', 'sleep']), LABELLED);
   ok('A12 the browser copy carries those approved keys (CubbySince.SHORTCUT_KEYS, generated)', same(win.CubbySince.SHORTCUT_KEYS, LABELLED), win.CubbySince.SHORTCUT_KEYS);
   const THREE = ['feed', 'sleep', 'diaper'];
   const ROWS = [
@@ -632,17 +635,17 @@ async function sectionE() {
 
   console.log('copies');
   ok('the browser copy defines every function, the constants and the copy map',
-     ['sinceAnchor', 'babyAnchors', 'healthOpen', 'isTwins', 'ageOf', 'monthMoments', 'sleepEventId', 'snapshotBaby', 'RULES', 'DEFAULTS', 'SNAPSHOT_VERSIONS']
+     ['sinceAnchor', 'babyAnchors', 'healthOpen', 'isTwins', 'monthMark', 'monthsOld', 'ageOf', 'monthMoments', 'sleepEventId', 'snapshotBaby', 'RULES', 'DEFAULTS', 'SNAPSHOT_VERSIONS']
        .every((k) => k in win.CubbySince) && typeof win.CubbyWidgetCopy === 'object');
 
   // The app's own functions, lifted.
   const home = vm.runInNewContext('(' + lift(idx, 'sinceAnchor') + ')');
-  const homeAge = vm.runInNewContext('const now=()=>' + NOW + ';(' + lift(idx, 'ageString') + ')');
+  const homeAge = vm.runInNewContext('const now=()=>' + NOW + ';(' + lift(idx, 'ageString') + ')', { window: win });
   const appMv = (birth, at) => {
     const R = Date;
     function D(...a) { return a.length === 0 ? new R(at) : new R(...a); }
     D.prototype = R.prototype; D.now = () => at; D.parse = R.parse; D.UTC = R.UTC;
-    return vm.runInNewContext('(' + lift(idx, 'monthiversary') + ')', { activeBaby: () => ({ birth }), Date: D })();
+    return vm.runInNewContext('(' + lift(idx, 'monthiversary') + ')', { activeBaby: () => ({ birth }), Date: D, window: win })();
   };
 
   console.log('A1 sinceAnchor');
@@ -707,6 +710,72 @@ async function sectionE() {
   both('A5 ageOf at days 0,1,13,14,59,60,729,730 reads as ageString does', (m) => words.every((w) => w.ours(m) === w.home));
   both('A5 no birth or a birth in the future: null', (m) => m.ageOf(null, NOW) === null && m.ageOf(undefined, NOW) === null && m.ageOf(NOW + 2 * DAY, NOW) === null);
 
+  console.log('A12 calendar months: a month turns on the birth date, or on the month\'s last day');
+  {
+    const L = (y, m, d, h = 9, mi = 0) => new Date(y, m, d, h, mi).getTime();
+    const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
+    const age = (m, b, at) => { const a = m.ageOf(b, at); return a && a.n + ' ' + a.unit; };
+    const homeAt = (b, at) => vm.runInNewContext('const now=()=>' + at + ';(' + lift(idx, 'ageString') + ')', { window: win })(b);
+    const row = (name, birth, at, want) => {
+      const [n, unit] = want.split(' ');
+      both('A12 ' + name + ': ' + want, (m) => age(m, birth(), at()) === want);
+      let said; try { said = homeAt(birth(), at()); } catch (e) { said = e.message; }
+      ok('A12 ' + name + ': Home says the same', said === n + ' ' + unit + (n === '1' ? '' : 's') + ' old', said);
+    };
+    const at = (...a) => () => L(...a);
+    row('the 3-month day, 91 days in, early in the day', at(2026, 8, 21, 14, 36), at(2026, 11, 21, 0, 5), '3 month');
+    row('the night before it', at(2026, 8, 21, 14, 36), at(2026, 11, 20, 23, 55), '2 month');
+    row('31 Jan birth, 30 Mar', at(2027, 0, 31), at(2027, 2, 30), '8 week');
+    row('31 Jan birth, 31 Mar (59 days)', at(2027, 0, 31), at(2027, 2, 31), '2 month');
+    row('31 Jan birth, 29 Apr', at(2027, 0, 31), at(2027, 3, 29), '2 month');
+    row('31 Jan birth, 30 Apr', at(2027, 0, 31), at(2027, 3, 30), '3 month');
+    row('29 Feb birth, 27 Feb a year on', at(2028, 1, 29), at(2029, 1, 27), '11 month');
+    row('29 Feb birth, 28 Feb a year on', at(2028, 1, 29), at(2029, 1, 28), '12 month');
+    row('29 Feb birth, the day before two', at(2028, 1, 29), at(2030, 1, 27), '23 month');
+    row('29 Feb birth, 28 Feb two years on', at(2028, 1, 29), at(2030, 1, 28), '2 year');
+    both('A12 a 31 Jan birth in a leap year turns one month on 29 Feb', (m) => m.monthsOld(L(2028, 0, 31), L(2028, 1, 29, 0, 5)) === 1 && m.monthsOld(L(2028, 0, 31), L(2028, 1, 28, 23, 55)) === 0);
+    both('A12 a 29 Feb birth is one year old, as a moment, on 28 Feb', (m) => same(m.monthMoments(L(2028, 1, 29), L(2029, 1, 28), 1), [{ at: L(2029, 1, 28, 0, 0), unit: 'year', n: 1 }]));
+
+    process.env.TZ = 'Europe/London';
+    try {
+      ok('A12 the DST zone is really on (28 Mar 2027 is 23 hours long)', L(2027, 2, 29, 0, 0) - L(2027, 2, 28, 0, 0) === 23 * 3600000);
+      row('spring forward, the night before', at(2026, 11, 28, 14, 0), at(2027, 2, 27, 23, 30), '2 month');
+      row('spring forward, the month day', at(2026, 11, 28, 14, 0), at(2027, 2, 28, 0, 30), '3 month');
+      row('fall back, the night before', at(2027, 6, 31, 14, 0), at(2027, 9, 30, 23, 30), '2 month');
+      row('fall back, the month day', at(2027, 6, 31, 14, 0), at(2027, 9, 31, 0, 30), '3 month');
+      both('A12 the moment on the DST day starts at local midnight', (m) => m.monthMoments(L(2026, 11, 28, 14, 0), L(2027, 2, 28, 12, 0), 1)[0].at === L(2027, 2, 28, 0, 0));
+    } finally { process.env.TZ = 'UTC'; }
+
+    const births = [L(2027, 0, 31), L(2028, 1, 29), L(2027, 7, 30), L(2026, 8, 21, 14, 36)];
+    both('A12 every month day for two years, the header says the moment\'s number', (m) => births.every((b) => {
+      let seen = 0;
+      for (let i = 1; i <= 800; i++) {
+        const d = new Date(b); const now = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i, 12, 0).getTime();
+        const x = m.monthMoments(b, now, 1)[0];
+        if (!x || x.at !== midnight(now)) continue;
+        seen++;
+        const months = x.unit === 'year' ? x.n * 12 : x.n;
+        if (months === 1) continue;                     // still counted in weeks
+        if (age(m, b, now) !== (months < 24 ? months + ' month' : months / 12 + ' year')) return false;
+      }
+      return seen === 24;
+    }));
+
+    const BIRTH = L(2026, 8, 21, 14, 36);
+    const fn = (name, extra) => vm.runInNewContext('(' + lift(idx, name) + ')', Object.assign({ window: win, activeBaby: () => ({ birth: BIRTH }) }, extra));
+    const tried = (name, test) => { let r; try { r = !!test(); } catch (e) { r = false; } ok(name, r); };
+    tried('A12 the 3-month card covers from the 3-month day to the 4-month day', () => same(fn('monthWindow', { now: () => L(2026, 11, 21) })(3), [L(2026, 11, 21, 0, 0), L(2027, 0, 21, 0, 0)]));
+    tried('A12 the keepsake age says 3 months on the day, and 3 months 1w a week later', () => fn('preciseAge')(BIRTH, L(2026, 11, 21, 0, 5)).full === '3 months'
+      && fn('preciseAge')(BIRTH, L(2026, 11, 28)).full === '3 months 1w');
+    tried('A12 the poster nudge stops on the day monthiversary starts (31 Jan birth)', () => {
+      const due = (now) => { const R = Date; function D(...a) { return a.length === 0 ? new R(now) : new R(...a); }
+        return fn('posterOfferDue', { posterOfferable: () => ({ birth: L(2026, 0, 31) }), hasSeen: () => false, posterOfferKey: () => 'k', now: () => now, Date: D })(); };
+      return !!due(L(2026, 1, 27, 23, 55)) && due(L(2026, 1, 28, 0, 5)) === null;
+    });
+    const tag = idx.indexOf('<script src="since-rules.js"></script>');
+    ok('A12 since-rules.js loads before the app\'s own script, so the first render has it', tag > 0 && tag < idx.indexOf('function ageString('));
+  }
+
   console.log('A6 snapshotBaby');
   const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
   const sb = (m, baby, extra) => m.snapshotBaby({ baby, events: [], illnesses: [], nap: null, now: NOW, label: () => null, ...extra });
@@ -750,10 +819,10 @@ async function sectionE() {
        (m) => same(MM(m, ROBIN, U(2026, 10, 16, 23, 59, 59, 999)), [mo(2026, 10, 17, 'month', 3), mo(2026, 11, 17, 'month', 4)]));
   both('A10 the day after: month 3 is gone, months 4 and 5',
        (m) => same(MM(m, ROBIN, U(2026, 10, 18, 0, 0)), [mo(2026, 11, 17, 'month', 4), mo(2027, 0, 17, 'month', 5)]));
-  both('A10 a birth on 31 Jan: month 1 is 3 Mar (setMonth overflow), month 2 is 31 Mar',
-       (m) => same(MM(m, U(2026, 0, 31, 9, 0), U(2026, 2, 1, 12, 0)), [mo(2026, 2, 3, 'month', 1), mo(2026, 2, 31, 'month', 2)]));
-  ok('A10 a birth on 31 Jan matches the app: monthiversary() says 1 on 3 Mar and null on 2 Mar',
-     appMv(U(2026, 0, 31, 9, 0), U(2026, 2, 3, 12, 0)) === 1 && appMv(U(2026, 0, 31, 9, 0), U(2026, 2, 2, 12, 0)) === null);
+  both('A10 a birth on 31 Jan: month 1 is 28 Feb (the month\'s last day), month 2 is 31 Mar',
+       (m) => same(MM(m, U(2026, 0, 31, 9, 0), U(2026, 1, 1, 12, 0)), [mo(2026, 1, 28, 'month', 1), mo(2026, 2, 31, 'month', 2)]));
+  ok('A10 a birth on 31 Jan matches the app: monthiversary() says 1 on 28 Feb and null on 27 Feb',
+     appMv(U(2026, 0, 31, 9, 0), U(2026, 1, 28, 0, 5)) === 1 && appMv(U(2026, 0, 31, 9, 0), U(2026, 1, 27, 23, 55)) === null);
   both('A10 month 12 reads as 1 year, then month 13',
        (m) => same(MM(m, U(2025, 10, 17, 9, 0)), [mo(2026, 10, 17, 'year', 1), mo(2026, 11, 17, 'month', 13)]));
   both('A10 month 23, then month 24 as 2 years',
@@ -780,7 +849,7 @@ async function sectionE() {
   ok('A11 every generated file on disk is what the generator writes now',
      Object.keys(gen).every((p) => read(p) === gen[p]), Object.keys(gen).filter((p) => read(p) !== gen[p]).join(', '));
   ok('A11 index.html loads since-rules.js before native-bridge.js; the service worker precaches it',
-     idx.indexOf('<script defer src="since-rules.js"></script>') > 0 && idx.indexOf('since-rules.js') < idx.indexOf('<script defer src="native-bridge.js">')
+     idx.indexOf('<script src="since-rules.js"></script>') > 0 && idx.indexOf('<script src="since-rules.js">') < idx.indexOf('<script defer src="native-bridge.js">')
      && read('app/sw.js').includes("'/app/since-rules.js',"));
 
   try { await sectionA12(win, idx); } catch (e) { ok('A12 ran to its end', false, e && e.stack); }

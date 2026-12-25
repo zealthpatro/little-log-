@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Which of these staged files does the service worker PRECACHE?
  *
- * Reads staged paths on stdin, prints the ones listed in app/sw.js's ASSETS, exits 0 either way.
+ * Reads staged paths on stdin, prints the ones listed in app/sw.js's ASSETS or FONTS, exits 0 either way.
  * .githooks/pre-commit uses it to decide whether a CACHE bump is required.
  *
  * It replaces a hand-written `^app/.*\.(js|html|css)$`, which was not wrong so much as unable to
@@ -23,9 +23,9 @@ const ROOT = path.join(__dirname, '..');
 
 function precached() {
   const sw = fs.readFileSync(path.join(ROOT, 'app/sw.js'), 'utf8');
-  const m = /const ASSETS = \[([\s\S]*?)\n\];/.exec(sw);
-  if (!m) return null;                                   // shape changed: say so rather than pass silently
-  const body = m[1]
+  const lists = ['ASSETS', 'FONTS'].map((n) => new RegExp('const ' + n + ' = \\[([\\s\\S]*?)\\n\\];').exec(sw));
+  if (!lists[0] || !lists[1]) return null;               // shape changed: say so rather than pass silently
+  const body = (lists[0][1] + '\n' + lists[1][1])
     .replace(/\/\*[\s\S]*?\*\//g, '')                    // block comments, which contain apostrophes
     .split('\n').map((l) => l.split('//')[0]).join('\n'); // line comments, same
   return new Set(
@@ -39,7 +39,7 @@ function precached() {
 }
 
 const set = precached();
-if (!set) { console.error('sw_cache_guard: could not read ASSETS out of app/sw.js'); process.exit(2); }
+if (!set) { console.error('sw_cache_guard: could not read ASSETS and FONTS out of app/sw.js'); process.exit(2); }
 
 let input = '';
 process.stdin.on('data', (d) => { input += d; });

@@ -28,6 +28,7 @@ const path = require('path');
 const http = require('http');
 const puppeteer = require('puppeteer-core');
 const dl = require('./gate_downloads');
+const { closeServer } = require('./close_server');   // close() + closeAllConnections(), bounded
 
 const ROOT = path.join(__dirname, '..');
 const BASE = (process.argv[2] || 'http://localhost:8080').replace(/\/$/, '');
@@ -116,6 +117,8 @@ async function visitor(browser, mutant, opts) {
       if (nameLost) Object.defineProperty(window, 'name', { configurable: true, get() { return ''; }, set() {} });
     }, o.storageThrows === true ? 'get' : (o.storageThrows || ''), !!o.nameLost);
   }
+  // The app's service worker would install from the live site and answer the next /app/ with production's files, not this tree's.
+  await page.setBypassServiceWorker(true);
   await page.setRequestInterception(true);
   page.on('request', async (req) => {
     try {
@@ -340,7 +343,7 @@ async function slowVia(browser, m) {
         ck(!bad.length && n > 20, p + ' on a slow link (' + n + ' samples) never has Pro or a price on screen', bad.length ? bad.slice(0, 2).join(' | ') : 'too few samples: ' + n);
       } catch (e) { ck(false, p + ' slow load ran', e.message); } finally { await ctx.close(); }
     }
-  } finally { srv.close(); }
+  } finally { await closeServer(srv); }
 }
 
 async function control(browser) {

@@ -25,6 +25,7 @@
  *   node tools/first_entry_line_check.js http://localhost:9758
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { tapEl } = require('../test/helpers/real-tap.js');   // Undo is tapped where a finger would (T124), never .click()
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 /* No default. A fallback port grades whatever happens to be listening on it, which in this repo is
    usually another checkout: the reviewer of this very change lost two minutes to a serve.js that had
@@ -60,7 +61,7 @@ const seed = (over) => Object.assign({
     D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
     window.Date = D;
   }, OFFSET);
-  await page.setViewport({ width: 390, height: 844 });
+  await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
 
@@ -246,7 +247,8 @@ const seed = (over) => Object.assign({
     await page.evaluate(() => { saveDiaper('wet'); });
     await sleep(120);
     ok('there', (await homeLine()) !== null);
-    await page.evaluate(() => document.querySelector('#toast .toast-act').click());
+    await sleep(250);
+    ok('Undo is really under a finger there', !!(await tapEl(page, '#toast .toast-act') || {}).own);
     await sleep(150);
     const cells = await sinceCells();
     ok('the entry is gone', (await page.evaluate(() => state.events.length)) === 0);

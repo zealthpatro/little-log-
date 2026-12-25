@@ -389,6 +389,37 @@ const newToken = () => 'tok' + String(++tokSerial).padStart(5, '0') + 'abcdefghi
     ok('and an email object built to break String() is bad_request on the email routes too', poisonEmail.status === 400 && poisonEmail.body && poisonEmail.body.error === 'bad_request', poisonEmail);
   }
 
+  /* 10. Android App Links (24 Dec 2026): the shell declares autoVerify for /app/ and the emailed sign-in link, and
+     production answered 404 for the file Android checks, so every Cubby link would open the browser. */
+  console.log('\n10. /.well-known/assetlinks.json lets the Android app open Cubby links, for the real signing certificates only');
+  {
+    const w = await isolate(), P = '/.well-known/assetlinks.json';
+    const FP1 = Array(32).fill('AB').join(':'), FP2 = Array(32).fill('0F').join(':');
+    const expected = (fps) => [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.littlecubby.app', sha256_cert_fingerprints: fps } }];
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const ask = async (v, method) => {
+      const r = await w.fetch(new Request(HOST + P, { method: method || 'GET' }), Object.assign({}, BASE_ENV, { ASSETS: { fetch: async () => new Response('the 404 page', { status: 404 }) } }, v === undefined ? {} : { ANDROID_CERT_SHA256: v }), { waitUntil() {} });
+      const t = await r.text(); let body = null; try { body = JSON.parse(t); } catch (e) {}
+      return { status: r.status, type: r.headers.get('content-type') || '', cache: r.headers.get('cache-control') || '', body };
+    };
+    const one = await ask(FP1), two = await ask(FP1 + ', ' + FP2);
+    ok('one fingerprint: 200, JSON, exactly the shape Android reads', one.status === 200 && /^application\/json/.test(one.type) && same(one.body, expected([FP1])), one);
+    ok('two (upload key, then the Play signing key): both, in order', two.status === 200 && same(two.body, expected([FP1, FP2])), two);
+    const refused = { unset: await ask(undefined), empty: await ask(''), lowercase: await ask(FP1.toLowerCase()), short: await ask(FP1.slice(3)), 'one good, one bad': await ask(FP1 + ',nope') };
+    for (const k of Object.keys(refused)) ok(k + ': 404 and no list, never an empty or half-right file', refused[k].status === 404 && !Array.isArray(refused[k].body), refused[k]);
+    const post = await ask(FP1, 'POST');
+    ok('a POST is refused with 405', post.status === 405, post);
+    // What ships: the value committed in wrangler.toml, through the same route.
+    const toml = fs.readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
+    const set = (/^ANDROID_CERT_SHA256\s*=\s*"([^"]*)"/m.exec(toml) || [])[1];
+    const live = await ask(set);
+    ok('the value committed in wrangler.toml is served', !!set && live.status === 200 && live.body[0].target.sha256_cert_fingerprints.length >= 1, { set, status: live.status });
+    const gradle = fs.readFileSync(path.join(__dirname, '..', 'native-android', 'app', 'build.gradle'), 'utf8');
+    ok('for the package the Android shell is built as', live.body && gradle.includes('applicationId "' + live.body[0].target.package_name + '"'), live.body);
+    const aasa = await call(w, 'GET', '/.well-known/apple-app-site-association', undefined, BASE_ENV);
+    ok('the companion: the iPhone file still answers with its links', aasa.status === 200 && !!(aasa.body && aasa.body.applinks), aasa.status);
+  }
+
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   console.log(fail ? 'WORKER-ROUTES: FAIL' : 'WORKER-ROUTES: PASS');

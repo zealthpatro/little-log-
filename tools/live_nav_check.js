@@ -12,7 +12,8 @@
  * the sign-in link, and every guest opening a game, saw "That page moved or never existed" (found
  * 17 Nov 2026). wrangler.toml's run_worker_first now lists both paths.
  *
- * This asks production the way a browser does and fails unless each link gets its real page.
+ * This asks production the way a browser does and fails unless each link gets its real page, then opens
+ * the app itself in Chromium and WebKit (tools/live_boot_check.js) and fails unless it boots clean.
  *   node tools/live_nav_check.js               production (CUBBY_LIVE_URL to point it elsewhere)
  *   node tools/live_nav_check.js --self-test   the matcher, against this repo's own 404 page
  * It reads HTML only and runs no script, so the made-up oobCode and game code are never acted on.
@@ -75,7 +76,14 @@ async function live() {
     else console.log('  ok   ' + link.name + ' (' + link.path.split('?')[0] + ') gets its own page');
   }
   console.log('\nNAV-LINKS(live): ' + (fail ? 'FAIL' : 'PASS') + ', ' + (LINKS.length - fail) + ' of ' + LINKS.length);
-  return fail;
+  /* And the app itself must OPEN: /app/ in Chromium and WebKit at 390 and 320 px with no uncaught error, the
+     served sw.js CACHE equal to this checkout's, /api/health and both AASA paths 200 (tools/live_boot_check.js,
+     which .github/workflows/live-boot.yml also runs after every push to main, with retries). One pass here. */
+  const boot = require('./live_boot_check');
+  const b = await boot.checkOnce(BASE);
+  boot.print(BASE, b.result, b.why);
+  console.log('\nLIVE-BOOT(live): ' + (b.why.length ? 'FAIL, ' + b.why.length + ' problem(s)' : 'PASS'));
+  return fail + b.why.length;
 }
 
 function selfTest() {

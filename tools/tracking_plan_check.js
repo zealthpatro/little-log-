@@ -221,8 +221,9 @@ async function judge() {
   const worker = read('worker.js');
   /* From the FIRST reader helper, not from funnelInput. When the pregnancy read moved into its own
      helper above funnelInput, a span starting at funnelInput stopped covering it, and an mhealth read
-     added there would have passed this gate. funnelPage is the first function every read goes through. */
-  const start = worker.indexOf('async function funnelPage(');
+     added there would have passed this gate. The span starts at FUNNEL_EVENTS_INDEX, the first line of the
+     reader (Dec 2026: one query per collection), so the pregnancy field list below it is covered too. */
+  const start = worker.indexOf('const FUNNEL_EVENTS_INDEX');
   const end = worker.indexOf('async function funnelStepTotals(');
   ok('the funnel reader is found in worker.js', start > 0 && end > start, { start, end });
   /* CODE, not prose. The comments here document the prohibition ("mhealth is never read"), and a raw text
@@ -232,7 +233,9 @@ async function judge() {
   for (const [what, why] of [['mhealth', 'her private health'], ['pregnancyArchive', 'her kept-after-loss record'], ['memberInfo', 'where names live']]) {
     ok('the reader never names ' + what + ' (' + why + ')', reader.indexOf(what) < 0);
   }
-  ok('care logs are read with a field mask', /'\/events',\s*\['time',\s*'authorId',\s*'type'\]/.test(reader));
+  /* The events query itself, from its call to its close, so a mask elsewhere cannot answer for it. */
+  const evQuery = (reader.match(/q\('events',\s*\{[\s\S]*?\n\s*\}\);/) || [''])[0];
+  ok('care logs are read with a field mask', /select:\s*sel\(\['time',\s*'authorId',\s*'type'\]\)/.test(evQuery), { found: evQuery.length > 0 });
 
   console.log('\n4. a loss is not an event, anywhere');
   /* By NAME. The first version also read descriptions and excused any that said "never", which let
@@ -554,7 +557,7 @@ const STAGES = [
   ['the plan\'s pattern drifts', 'the plan\'s never-instrumented pattern is core.mjs\'s', [[P, "|blood|archive|private'", "|blood|archive'"]]],
   ['an event named mood.logged', 'no linked event name matches the never-instrumented pattern', [[C, "  'install.prompted': {", "  'mood.logged': { anon: false, props: { action: e('logged') } },\n  'install.prompted': {"],
     [P, '    - name: install.prompted\n', '    - name: mood.logged\n      source: new\n      before_sign_in: false\n      properties:\n        - { name: action, type: string, enum: [logged] }\n\n    - name: install.prompted\n'],
-    [P, '18 of the 23 linked', '19 of the 24 linked']]],
+    [P, '19 of the 24 linked', '20 of the 25 linked']]],
   ['a push kind named mood', 'no linked property value matches the never-instrumented pattern', [[C, "'team_note', 'other'];", "'team_note', 'mood', 'other'];"],
     [P, 'enum: [medicine, feed, pump, sleep, appointment, vaccine, feature, marketing, team_note, other]', 'enum: [medicine, feed, pump, sleep, appointment, vaccine, feature, marketing, team_note, mood, other]']]],
   // 4. loss
@@ -579,11 +582,13 @@ const STAGES = [
   ['rule 1 stops saying families are not measured', 'while families are not measured, the plan says so', [[P, '#      FAMILIES ARE NOT MEASURED until the last step of phase 3', '#      Families are measured from phase 2']]],
   ['the privacy label goes back to Not Linked', 'the plan\'s privacy_label declares Usage Data linked', [[P, '{ data: "Usage Data: Product Interaction", linked: true,', '{ data: "Usage Data: Product Interaction", linked: false,']]],
   // 5. counts
-  ['the linked count is wrong', 'its header states the true linked counts', [[P, '18 of the 23 linked', '18 of the 22 linked']]],
+  ['the linked count is wrong', 'its header states the true linked counts', [[P, '19 of the 24 linked', '19 of the 23 linked']]],
   ['the household count is wrong', 'its header states the true derived and total counts', [[P, '13 of the 19 events here are', '12 of the 19 events here are']]],
   // 1 and 3, kept from version 1
   ['the funnel allowlist gains a value', 'onboarding.step_reached.step: same values in plan and allowlist', [[F, "step: ['stage_chosen', 'details_entered', 'first_log_offered', 'invite_offered'],", "step: ['stage_chosen', 'details_entered', 'first_log_offered', 'invite_offered', 'x_step'],"]]],
   ['the funnel reader reads mhealth', 'the reader never names mhealth', [[W, 'async function funnelStepTotals(', "const readsHer = 'mhealth';\nasync function funnelStepTotals("]]],
+  ['the pregnancy field list reads mhealth', 'the reader never names mhealth', [[W, "const FUNNEL_PREG_FIELDS = ['data.stage',", "const FUNNEL_PREG_FIELDS = ['mhealth', 'data.stage',"]]],
+  ['the care-log query reads the notes too', 'care logs are read with a field mask', [[W, "select: sel(['time', 'authorId', 'type']),", "select: sel(['time', 'authorId', 'type', 'notes']),"]]],
   // 12. the store answers
   ['§4 answers No to usage data again', 'store: the listing §4 never says usage data, diagnostics or a device id is not collected', [[L, 'financial info, sensitive info categories', 'financial info, usage data (no analytics SDK), sensitive info categories']]],
   ['§4 calls declaring usage data over-declaring', 'store: the listing §4 never says usage data, diagnostics or a device id is not collected', [[L, '(for example claiming we collect location)', '(for example claiming we collect location or usage data)']]],

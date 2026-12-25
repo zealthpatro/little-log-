@@ -13,6 +13,7 @@
    Vars (wrangler.toml): MAIL_FROM - the verified Resend sender, e.g. "Cubby <noreply@mail.little-cubby.com>"
 */
 
+import { impact as prelaunchImpact, lines as impactLines, health as impactHealth, READ_LIMIT } from './workers/funnel/prelaunch.mjs';
 import { snapshot as funnelSnapshotOf, activity as funnelActivityOf, stepKey, dayKey as funnelDay } from './workers/funnel/core.mjs';
 import { ingest as usageIngest, newIsolate as usageNewIsolate, modeOf as usageModeOf, LIMITS as USAGE_LIMITS, runRetention as usageRunRetention, eraseUid as usageEraseUid, eraseHid as usageEraseHid, orphanSweep as usageOrphanSweep, markHidErase as usageMarkHidErase, erasePending as usageErasePending, internalSet as usageInternalSet, ceilingsOf as usageCeilingsOf, takeSlots as usageTakeSlots, retentionSpent as usageRetentionSpent, ceilingKey as usageCeilingKey, MEMBERSHIP_TTL_MS as USAGE_MEMBERSHIP_TTL_MS, PENDING_UID as USAGE_PENDING_UID, ERASE_STEPS_PER_TICK as USAGE_ERASE_STEPS, RETENTION_DAY_EXTRA as USAGE_RETENTION_DAY_EXTRA } from './workers/usage/core.mjs';
 
@@ -3031,10 +3032,21 @@ async function hubRoute(request, env, url) {
    worse than none.
 
    THE SNAPSHOT IS A ROLLING COHORT, NOT A SCAN OF HISTORY. It reads households created in the last
-   FUNNEL_COHORT_DAYS and their logs, so its cost grows with new sign-ups rather than with every entry
-   ever written, and it stops at FUNNEL_READ_BUDGET and records that it stopped, rather than spending
-   the quota the product lives on. A full-history scan would have a hard ceiling around 40,000 total
-   care entries, past which the analytics job alone would take the app down.
+   FUNNEL_COHORT_DAYS, and care logs from the last FUNNEL_LOG_WINDOW_DAYS only, so its cost grows with
+   recent activity rather than with every entry ever written, and it stops at FUNNEL_READ_BUDGET and
+   records that it stopped, rather than spending the quota the product lives on. A full-history scan
+   would have a hard ceiling around 40,000 total care entries, past which the analytics job alone would
+   take the app down.
+
+   ONE QUERY PER COLLECTION, NEVER ONE PER HOUSEHOLD (Dec 2026). Workers Free allows 50 subrequests per
+   invocation, fetches and D1 calls together, shared by every job in the cron tick. The first reader asked
+   Firestore for each household's logs and pregnancy record and each new owner's user doc, about two a
+   household, and from 21 Nov 2026, at 20 households, every snapshot died on "Too many subrequests by
+   single Worker invocation" while nothing local could see it. Now the logs and the pregnancy records are
+   each one collection-group query across every family, the owners one batchGet, so the job makes about
+   ten fetches whatever the number of families, and it runs on a cron of its own (FUNNEL_CRON), so no other
+   job spends its 50. test/funnel-snapshot-workerd.test.js counts them on workerd at 25, 50 and 2,000
+   households, and counts each cron in wrangler.toml, one invocation each, against the 50.
 
    WHAT IT READS, AND WHAT IT REFUSES TO. Care logs with a field mask of time, authorId and type, so
    no note or value is ever downloaded. The shared pregnancy journey (stage, birth, and the timing of
@@ -3043,7 +3055,10 @@ async function hubRoute(request, env, url) {
    live; that is why member join TIMING is not computed. app.babies is read to count babies; the names
    in it exist in memory for the length of the job and are never stored or output. */
 const FUNNEL_COHORT_DAYS = 30;
-const FUNNEL_READ_BUDGET = 15000;
+/* The snapshot's own cron, as wrangler.toml spells it: hourly at :07, a minute the 15-minute tick never
+   fires on. The first run of a UTC day writes it; a failure retries at the next hour, three times a day. */
+const FUNNEL_CRON = '7 * * * *';
+const FUNNEL_READ_BUDGET = READ_LIMIT;
 const FUNNEL_MAX_ATTEMPTS = 3;
 const FUNNEL_DAY_MS = 86400000;
 /* Readiness is per DATABASE, not per isolate. A module-wide flag would, once any database was set up,
@@ -3098,39 +3113,90 @@ function entryTime(e) {
   return 0;
 }
 
-/* Page one collection with a multi-field mask. Counts every document against the budget. */
-async function funnelPage(base, token, path, fields, spend) {
-  const out = []; let pageToken = '';
-  const mask = fields.map((f) => 'mask.fieldPaths=' + encodeURIComponent(f)).join('&');
-  do {
-    const r = await fetch(base + '/' + path + '?pageSize=300&' + mask
-      + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''), { headers: { authorization: 'Bearer ' + token } });
-    if (r.status === 404) return out;
-    if (!r.ok) throw new Error('page ' + path.split('/')[0] + ' ' + r.status);
-    const j = await r.json();
-    const docs = j.documents || [];
-    spend(Math.max(1, docs.length));
-    for (const d of docs) out.push(d);
-    pageToken = j.nextPageToken || '';
-  } while (pageToken);
-  return out;
+/* The care-log query needs one index Firestore does not make by itself: events.time, ascending, at
+   collection-group scope (single-field indexes are made at collection scope only). Without it Firestore
+   answers 400 FAILED_PRECONDITION and the snapshot records that, by name, as its reason. */
+const FUNNEL_EVENTS_INDEX = 'collection-group index on events.time, ascending';
+/* How far back care logs are read: the cohort's FUNNEL_COHORT_DAYS and 7 before them, for entries a parent
+   kept on the phone before signing in (they are uploaded with their own times). One query cannot ask for
+   "every log of these households", so a cohort household's entries from before that are not counted; the
+   second scope needs only the last 7 days. Every log in the window is a read, so this stays short. */
+const FUNNEL_LOG_WINDOW_DAYS = FUNNEL_COHORT_DAYS + 7;
+const FUNNEL_PREG_FIELDS = ['data.stage', 'data.bornBabyId', 'data.birthAt', 'data.kicks', 'data.contractions', 'data.observations', 'data.periods'];
+
+/* One query, ONE subrequest, however many families it spans. Its limit is what is left of the read budget
+   plus one, so it can never read far past the budget, and an answer over it abandons the snapshot. */
+async function funnelQuery(base, token, what, structuredQuery, spend, left) {
+  const r = await fetch(base + ':runQuery', {
+    method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ structuredQuery: Object.assign({}, structuredQuery, { limit: Math.max(0, left()) + 1 }) }),
+  });
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    throw new Error(what + ' query ' + r.status + (/FAILED_PRECONDITION/.test(t) ? ': needs an index' + (what === 'events' ? ', the ' + FUNNEL_EVENTS_INDEX : '') : ''));
+  }
+  const docs = funnelRows(await r.json(), what).map((e) => e && e.document).filter(Boolean);
+  spend(Math.max(1, docs.length));
+  return docs;
+}
+
+/* runQuery and batchGet answer a STREAM: an error that comes after the first result arrives as the last
+   element of a 200, { error }, and dropping it would store partial counts as a good day. Only its status is
+   kept; its message can name the project and an index link. */
+function funnelRows(rows, what) {
+  if (!Array.isArray(rows)) throw new Error(what + ' query: not a list');
+  const bad = rows.find((e) => e && e.error);
+  if (bad) throw new Error(what + ' query failed mid-answer: ' + String(bad.error.status || bad.error.code || 'error').slice(0, 40));
+  return rows;
+}
+
+/* A document directly under households/{hid}/{coll}: its household, or null. A collection-group query
+   finds every collection of that name, and 'events' or 'pregnancy' is a plain word another place could use. */
+function funnelUnder(doc, coll) {
+  const m = /\/documents\/households\/([^/]+)\/([^/]+)\/[^/]+$/.exec((doc && doc.name) || '');
+  return m && m[2] === coll ? m[1] : null;
+}
+
+/* The cohort's owners, for attribution, masked to acq and referredBy: one batchGet per 300. Each document
+   asked for is a read whether it exists or not, so the budget is spent before asking. Only plain ids are
+   asked for: an owner may set ownerId to anything, and one name with a slash in it would fail the whole
+   batch, every day, for everyone (the admin reader's DOC_ID, workers/shared/fs-read.mjs). */
+const FUNNEL_UID = /^[A-Za-z0-9_-]{1,128}$/;
+async function funnelOwners(base, token, uids, spend) {
+  const users = {}, root = base.slice(base.indexOf('projects/'));
+  uids = uids.filter((u) => FUNNEL_UID.test(u));
+  for (let i = 0; i < uids.length; i += 300) {
+    const part = uids.slice(i, i + 300);
+    spend(part.length);
+    const r = await fetch(base + ':batchGet', {
+      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ documents: part.map((u) => root + '/users/' + u), mask: { fieldPaths: ['acq', 'referredBy'] } }),
+    });
+    if (!r.ok) throw new Error('owners batchGet ' + r.status);
+    for (const row of funnelRows(await r.json(), 'owners')) {
+      const d = row && row.found;
+      const uid = d && (d.name || '').split('/documents/users/')[1];
+      if (uid) users[uid] = { acq: fsField(d, 'acq'), referredBy: fsField(d, 'referredBy') };
+    }
+  }
+  return users;
 }
 
 /* Each family's own email invites, invites/{email}/from/{hid} (one invite per family per address).
    Their parent document usually does not exist, so the list of /invites above never sees them: one
    collection-group query, masked to householdId, and only the ones that really sit under /invites,
    because 'from' is a plain word another collection could use one day. */
-async function funnelFamilyInvites(base, token, spend) {
+async function funnelFamilyInvites(base, token, spend, left) {
   const r = await fetch(base + ':runQuery', {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     body: JSON.stringify({ structuredQuery: {
       from: [{ collectionId: 'from', allDescendants: true }],
       select: { fields: [{ fieldPath: 'householdId' }] },
-      limit: 5000,
+      limit: left ? Math.max(0, left()) + 1 : 5000,
     } }),
   });
   if (!r.ok) throw new Error('family invites query ' + r.status);
-  const docs = ((await r.json()) || []).map((e) => e && e.document).filter(Boolean)
+  const docs = funnelRows(await r.json(), 'family invites').map((e) => e && e.document).filter(Boolean)
     .filter((d) => /\/documents\/invites\/[^/]+\/from\/[^/]+$/.test(d.name || ''));
   spend(Math.max(1, docs.length));
   return docs;
@@ -3141,10 +3207,9 @@ export const __funnelInvites = { funnelFamilyInvites };
 
 /* The shared pregnancy journey, masked to stage, birth and the TIMING of the logs that live there.
    households/{hid}/pregnancy/{owner} is a subcollection; the first audit had it at the top level, which
-   would have counted zero pregnancies. Maternal-private health is in mhealth and is never read. */
-async function funnelReadPreg(base, token, id, ownerId, spend) {
-  const pgDocs = await funnelPage(base, token, 'households/' + id + '/pregnancy',
-    ['data.stage', 'data.bornBabyId', 'data.birthAt', 'data.kicks', 'data.contractions', 'data.observations', 'data.periods'], spend);
+   would have counted zero pregnancies. Maternal-private health is in mhealth and is never read. Given one
+   household's pregnancy documents (in name order): the owner's, or the only one there is. */
+function funnelPregOf(pgDocs, ownerId) {
   let preg = null;
   for (const pd of pgDocs) {
     if ((pd.name || '').split('/pregnancy/')[1] !== ownerId && pgDocs.length > 1) continue;
@@ -3165,92 +3230,84 @@ async function funnelInput(env, now) {
   const token = await getAccessToken(sa, 'https://www.googleapis.com/auth/datastore');
   const base = 'https://firestore.googleapis.com/v1/projects/' + FS_PROJECT + '/databases/(default)/documents';
   let reads = 0;
-  const spend = (n) => { reads += n; if (reads > FUNNEL_READ_BUDGET) throw new Error('read budget of ' + FUNNEL_READ_BUDGET + ' reached; snapshot abandoned rather than spending the product quota'); };
+  const spend = (n) => { reads += n; if (reads > FUNNEL_READ_BUDGET) throw Object.assign(new Error('read budget of ' + FUNNEL_READ_BUDGET + ' reached; snapshot abandoned rather than spending the product quota'), { budget: true }); };
+  const q = (what, sq) => funnelQuery(base, token, what, sq, spend, () => FUNNEL_READ_BUDGET - reads);
+  const sel = (fields) => ({ fields: fields.map((f) => ({ fieldPath: f })) });
+  const idOf = (d) => (d.name || '').split('/documents/households/')[1];
   const internal = new Set(String(env.INTERNAL_UIDS || '').split(',').map((x) => x.trim()).filter(Boolean));
+  const membersOf = (d) => {
+    const roles = fsField(d, 'members') || {}, members = {};
+    for (const uid of Object.keys(roles)) members[uid] = { role: roles[uid] === 'owner' ? 'owner' : 'caregiver', joinedAt: 0 };
+    return members;
+  };
 
   // The cohort. households.createdAt is a server timestamp, so the filter is a timestampValue.
-  const r = await fetch(base + ':runQuery', {
-    method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-    body: JSON.stringify({ structuredQuery: {
-      from: [{ collectionId: 'households' }],
-      where: { fieldFilter: { field: { fieldPath: 'createdAt' }, op: 'GREATER_THAN_OR_EQUAL',
-        value: { timestampValue: new Date(now - FUNNEL_COHORT_DAYS * FUNNEL_DAY_MS).toISOString() } } },
-      select: { fields: ['createdAt', 'ownerId', 'members', 'app.babies'].map((f) => ({ fieldPath: f })) },
-      limit: 2000,
-    } }),
+  const hhDocs = await q('cohort', {
+    from: [{ collectionId: 'households' }],
+    where: { fieldFilter: { field: { fieldPath: 'createdAt' }, op: 'GREATER_THAN_OR_EQUAL',
+      value: { timestampValue: new Date(now - FUNNEL_COHORT_DAYS * FUNNEL_DAY_MS).toISOString() } } },
+    select: sel(['createdAt', 'ownerId', 'members', 'app.babies']),
   });
-  if (!r.ok) throw new Error('cohort query ' + r.status);
-  const hhDocs = ((await r.json()) || []).map((e) => e && e.document).filter(Boolean);
-  spend(Math.max(1, hhDocs.length));
+  /* Every family's care logs from the window, in ONE collection-group query, masked to time, authorId, type. */
+  const evDocs = await q('events', {
+    from: [{ collectionId: 'events', allDescendants: true }],
+    where: { fieldFilter: { field: { fieldPath: 'time' }, op: 'GREATER_THAN_OR_EQUAL',
+      value: { integerValue: String(now - FUNNEL_LOG_WINDOW_DAYS * FUNNEL_DAY_MS) } } },
+    select: sel(['time', 'authorId', 'type']),
+  });
+  const entriesOf = new Map();
+  for (const e of evDocs) {
+    const hid = funnelUnder(e, 'events'); if (!hid) continue;
+    if (!entriesOf.has(hid)) entriesOf.set(hid, []);
+    entriesOf.get(hid).push({ time: Number(fsField(e, 'time')) || 0, authorId: fsField(e, 'authorId') || '', type: fsField(e, 'type') || '' });
+  }
+  /* Every family's shared pregnancy record, in ONE collection-group query, masked as above. */
+  const pgDocs = await q('pregnancy', { from: [{ collectionId: 'pregnancy', allDescendants: true }], select: sel(FUNNEL_PREG_FIELDS) });
+  const pregDocsOf = new Map();
+  for (const pd of pgDocs) {
+    const hid = funnelUnder(pd, 'pregnancy'); if (!hid) continue;
+    if (!pregDocsOf.has(hid)) pregDocsOf.set(hid, []);
+    pregDocsOf.get(hid).push(pd);
+  }
+  const pregOf = (id, ownerId) => funnelPregOf(pregDocsOf.get(id) || [], ownerId);
 
-  const households = [], users = {};
+  const households = [];
   for (const d of hhDocs) {
-    const id = d.name.split('/documents/households/')[1];
+    const id = idOf(d);
     if (!id) continue;
     const ownerId = fsField(d, 'ownerId') || '';
-    const roles = fsField(d, 'members') || {};
-    const members = {};
-    for (const uid of Object.keys(roles)) members[uid] = { role: roles[uid] === 'owner' ? 'owner' : 'caregiver', joinedAt: 0 };
     const babies = fsField(d, 'app.babies');
-
-    const evDocs = await funnelPage(base, token, 'households/' + id + '/events', ['time', 'authorId', 'type'], spend);
-    const entries = evDocs.map((e) => ({ time: Number(fsField(e, 'time')) || 0, authorId: fsField(e, 'authorId') || '', type: fsField(e, 'type') || '' }));
-
-    const preg = await funnelReadPreg(base, token, id, ownerId, spend);
-
     households.push({
       id, ownerId, createdAt: Number(fsField(d, 'createdAt')) || 0,
       isInternal: internal.has(ownerId),
-      members, babyCount: Array.isArray(babies) ? babies.length : 0, entries, preg,
+      members: membersOf(d), babyCount: Array.isArray(babies) ? babies.length : 0,
+      entries: entriesOf.get(id) || [], preg: pregOf(id, ownerId),
     });
-
-    if (ownerId && !users[ownerId]) {
-      const u = await fetch(base + '/users/' + encodeURIComponent(ownerId) + '?mask.fieldPaths=acq&mask.fieldPaths=referredBy',
-        { headers: { authorization: 'Bearer ' + token } });
-      spend(1);
-      if (u.ok) { const ud = await u.json(); users[ownerId] = { acq: fsField(ud, 'acq'), referredBy: fsField(ud, 'referredBy') }; }
-    }
   }
+  const users = await funnelOwners(base, token, [...new Set(households.map((h) => h.ownerId).filter(Boolean))], spend);
 
   const cohort = new Set(households.map((h) => h.id));
-  const inv = await funnelPage(base, token, 'invites', ['householdId'], spend);
-  const famInv = await funnelFamilyInvites(base, token, spend);
-  const links = await funnelPage(base, token, 'inviteLinks', ['householdId', 'hid'], spend);
+  const inv = await q('invites', { from: [{ collectionId: 'invites' }], select: sel(['householdId']) });
+  const famInv = await funnelFamilyInvites(base, token, spend, () => FUNNEL_READ_BUDGET - reads);
+  const links = await q('inviteLinks', { from: [{ collectionId: 'inviteLinks' }], select: sel(['householdId', 'hid']) });
   const invitedHouseholdIds = inv.concat(famInv, links).map((x) => fsField(x, 'householdId') || fsField(x, 'hid')).filter((h) => h && cohort.has(h));
-  const wl = await funnelPage(base, token, 'waitlist', ['uid'], spend);
+  const wl = await q('waitlist', { from: [{ collectionId: 'waitlist' }], select: sel(['uid']) });
   const waitlistUids = wl.map((x) => fsField(x, 'uid') || (x.name || '').split('/waitlist/')[1]).filter(Boolean);
 
   /* The second scope: EVERY household's last 7 days. The cohort alone went blind on its first live run,
-     when nobody had signed up for 36 days and twelve existing households were invisible. Households
-     already in the cohort reuse the logs read above; every other one gets a query for entries from the
-     last 7 days only, with the same field mask, so the cost follows this week's activity, not history.
+     when nobody had signed up for 36 days and twelve existing households were invisible. The logs and the
+     pregnancy records read above cover every family already; activity() keeps only the last 7 days.
      At a much larger base a count aggregation (one read per thousand entries) is the next step. */
-  const since = now - 7 * FUNNEL_DAY_MS;
-  const all = await funnelPage(base, token, 'households', ['ownerId', 'members'], spend);
+  const all = await q('households', { from: [{ collectionId: 'households' }], select: sel(['ownerId', 'members']) });
   const byId = new Map(households.map((h) => [h.id, h]));
   const activityHouseholds = [];
   for (const d of all) {
-    const id = d.name.split('/documents/households/')[1];
+    const id = idOf(d);
     if (!id) continue;
     if (byId.has(id)) { activityHouseholds.push(byId.get(id)); continue; }
     const ownerId = fsField(d, 'ownerId') || '';
-    const roles = fsField(d, 'members') || {};
-    const members = {};
-    for (const uid of Object.keys(roles)) members[uid] = { role: roles[uid] === 'owner' ? 'owner' : 'caregiver', joinedAt: 0 };
-    const q = await fetch(base + '/households/' + id + ':runQuery', {
-      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify({ structuredQuery: {
-        from: [{ collectionId: 'events' }],
-        where: { fieldFilter: { field: { fieldPath: 'time' }, op: 'GREATER_THAN_OR_EQUAL', value: { integerValue: String(since) } } },
-        select: { fields: ['time', 'authorId', 'type'].map((f) => ({ fieldPath: f })) },
-      } }),
-    });
-    if (!q.ok) throw new Error('recent events ' + q.status);
-    const rows = ((await q.json()) || []).map((e) => e && e.document).filter(Boolean);
-    spend(Math.max(1, rows.length));
-    activityHouseholds.push({ id, ownerId, isInternal: internal.has(ownerId), members,
-      preg: await funnelReadPreg(base, token, id, ownerId, spend),
-      entries: rows.map((e) => ({ time: Number(fsField(e, 'time')) || 0, authorId: fsField(e, 'authorId') || '', type: fsField(e, 'type') || '' })) });
+    activityHouseholds.push({ id, ownerId, isInternal: internal.has(ownerId), members: membersOf(d),
+      preg: pregOf(id, ownerId), entries: entriesOf.get(id) || [] });
   }
 
   return { input: { now, households, users, invitedHouseholdIds, waitlistUids }, activityInput: { now, households: activityHouseholds }, reads };
@@ -3272,12 +3329,21 @@ async function runFunnelSnapshot(env, nowMs) {
   const now = nowMs || Date.now(), day = funnelDay(now);
   const prev = await db.prepare('SELECT ok, attempts FROM funnel_snapshots WHERE day = ?').bind(day).first();
   if (prev && (prev.ok === 1 || prev.attempts >= FUNNEL_MAX_ATTEMPTS)) return;
-  const attempts = (prev ? prev.attempts : 0) + 1;
+  let attempts = (prev ? prev.attempts : 0) + 1;
+  const save = (ok, reason, reads, body) => db.prepare('INSERT INTO funnel_snapshots (day, ok, reason, reads, attempts, body, at) VALUES (?, ?, ?, ?, ?, ?, ?) '
+    + 'ON CONFLICT(day) DO UPDATE SET ok = excluded.ok, reason = excluded.reason, reads = excluded.reads, '
+    + 'attempts = excluded.attempts, body = excluded.body, at = excluded.at')
+    .bind(day, ok, reason, reads, attempts, body, now).run();
+  /* The attempt is counted BEFORE the reads. A run the platform stops (CPU, memory, the subrequest cap)
+     never reaches the catch below; without this row it would retry every hour, spending reads each time,
+     and Monday's digest, which waits for today's row, would never go. */
+  await save(0, 'started, never finished: the run was stopped (CPU, memory or the subrequest cap)', 0, null);
   let ok = 0, reason = '', reads = 0, body = null;
   try {
     const built = await funnelInput(env, now);
     reads = built.reads;
     const snap = funnelSnapshotOf(built.input);
+    snap.impact = prelaunchImpact(built.input, String(env.INTERNAL_UIDS || '').split(',').some(x => x.trim()));
     snap.activity = funnelActivityOf(built.activityInput);
     snap.cohort_days = FUNNEL_COHORT_DAYS;
     snap.reads = reads;
@@ -3286,12 +3352,12 @@ async function runFunnelSnapshot(env, nowMs) {
     ok = 1;
   } catch (e) {
     reason = String((e && e.message) || e).slice(0, 300);
+    /* Over budget is the same answer all day (the data only grows), so it is not tried again today: two
+       more tries would spend up to 30,000 more of the product's 50,000 daily reads to learn nothing. */
+    if (e && e.budget) attempts = FUNNEL_MAX_ATTEMPTS;
     console.error('funnel_snapshot_fail', reason);
   }
-  await db.prepare('INSERT INTO funnel_snapshots (day, ok, reason, reads, attempts, body, at) VALUES (?, ?, ?, ?, ?, ?, ?) '
-    + 'ON CONFLICT(day) DO UPDATE SET ok = excluded.ok, reason = excluded.reason, reads = excluded.reads, '
-    + 'attempts = excluded.attempts, body = excluded.body, at = excluded.at')
-    .bind(day, ok, reason, reads, attempts, body, now).run();
+  await save(ok, reason, reads, body);
 }
 
 /* POST /api/step {event, props}. Anonymous by construction: no uid, no household, no cookie, no IP
@@ -3366,7 +3432,7 @@ async function maybeSendFunnelDigest(env, nowMs) {
   const week = funnelDay(now.getTime());
   const sent = await db.prepare("SELECT value FROM funnel_meta WHERE key = 'digest_last'").first();
   if (sent && sent.value === week) return;
-  const rows = ((await db.prepare('SELECT day, ok, reason, body FROM funnel_snapshots ORDER BY day DESC LIMIT 7').all()).results) || [];
+  const rows = ((await db.prepare('SELECT day, ok, reason, reads, body FROM funnel_snapshots ORDER BY day DESC LIMIT 7').all()).results) || [];
   if (!rows.length || rows[0].day !== week) return;     // wait for today's snapshot
   const html = funnelDigestHtml(rows) + await adminChainSummary(env, now.getTime());
   const r = await fetch('https://api.resend.com/emails', {
@@ -3411,13 +3477,17 @@ function funnelDigestHtml(rows) {
   const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const failed = rows.filter((r) => !r.ok);
   let h = '<h2>Cubby this week</h2>';
+  const warnings = impactHealth(rows, rows[0].day);
+  if (warnings.length) h += '<p><b>Measurement incomplete</b> ' + warnings.map(esc).join(', ') + '</p>';
   h += failed.length
     ? '<p><b>The snapshot job failed on ' + failed.length + ' of the last ' + rows.length + ' days.</b> '
       + failed.map((r) => esc(r.day) + ': ' + esc(r.reason || 'no reason')).join('; ') + '</p>'
-    : '<p>Snapshot job healthy: ' + rows.length + ' of ' + rows.length + ' days written.</p>';
+    : warnings.length ? '' : '<p>Snapshot job healthy: ' + rows.length + ' of ' + rows.length + ' days written.</p>';
   const s = rows.find((r) => r.ok);
   if (!s) return h;
-  const snap = JSON.parse(s.body);
+  let snap;
+  try { snap = JSON.parse(s.body); } catch { return h + '<p>Unreadable snapshot</p>'; }
+  h += '<h3>Prelaunch | ' + esc(s.day) + '</h3><p>' + impactLines(snap.impact).map(esc).join('<br>') + '</p>';
   const stages = ['trying', 'pregnancy', 'baby', 'none'];
   const cols = ['created', 'activated', 'returned', 'retained', 'member_joined', 'shared_logging', 'shared_logging_within_7d', 'invite_sent', 'pro_waitlisted'];
   h += '<table border="1" cellpadding="4" style="border-collapse:collapse"><tr><th>stage</th>' + cols.map((c) => '<th>' + esc(c) + '</th>').join('') + '</tr>';
@@ -3749,19 +3819,36 @@ async function deleteFeedbackOf(env, uid) {
   }
 }
 
+/* The certificates Android trusts to open Cubby links in the app: ANDROID_CERT_SHA256 (wrangler.toml), public
+   SHA-256 fingerprints separated by commas. One bad entry refuses the whole file: Android caches this answer, so a
+   404 is better than a list that quietly leaves out the key an install was signed with. */
+function assetLinks(env) {
+  const fps = String(env.ANDROID_CERT_SHA256 || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!fps.length || !fps.every((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x))) return new Response('not found', { status: 404 });
+  return new Response(JSON.stringify([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: 'com.littlecubby.app', sha256_cert_fingerprints: fps },
+  }]), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } });
+}
+
 export default {
   async scheduled(event, env) {
+    /* The funnel has a cron of its own (wrangler.toml), so its subrequests are never shared: Workers Free
+       allows 50 per invocation, and on the 15-minute tick the canary, push and purge already spend about 26
+       before anything else runs. Nothing else runs on this one. */
+    if (event && event.cron === FUNNEL_CRON) {
+      try { await runFunnelSnapshot(env); } catch (e) { console.error('funnel_snapshot_throw', (e && e.message) || String(e)); }
+      try { await maybeSendFunnelDigest(env); } catch (e) { console.error('funnel_digest_throw', (e && e.message) || String(e)); }
+      return;
+    }
     try { await sendPushReminders(env); } catch (e) { console.error('push_cron_fail', (e && e.message) || String(e)); }
     // Independent of push: a failure to send a reminder must never postpone an erasure someone asked
     // for, and vice versa.
     try { await purgeDeletedHouseholds(env); } catch (e) { console.error('purge_cron_fail', (e && e.message) || String(e)); }
     /* Third and independent: whether a parent can actually get a sign-in code right now. */
     try { await signinCanary(env); } catch (e) { console.error('signin_canary_fail', (e && e.message) || String(e)); }
-    /* Fourth and independent: the daily funnel snapshot, then Monday's digest. Last on purpose, so
-       nothing a parent depends on waits behind analytics. */
-    try { await runFunnelSnapshot(env); } catch (e) { console.error('funnel_snapshot_throw', (e && e.message) || String(e)); }
-    try { await maybeSendFunnelDigest(env); } catch (e) { console.error('funnel_digest_throw', (e && e.message) || String(e)); }
-    /* Fifth and independent: pending household usage erasures and retention, every tick until the
+    /* The daily funnel snapshot and Monday's digest run on FUNNEL_CRON, above, not here.
+       Fourth and independent: pending household usage erasures and retention, every tick until the
        day's retention is done (usageMaintenance), and the orphan sweep on Sundays. */
     try { await usageMaintenance(env); } catch (e) { console.error('usage_maintenance_throw'); }
   },
@@ -3786,6 +3873,11 @@ export default {
           }]
         }
       }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } });
+    }
+    // Android App Links: the same job for the Android app (its manifest claims /app/ and /__/auth/action).
+    if (url.pathname === '/.well-known/assetlinks.json') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
+      return assetLinks(env);
     }
     if (url.pathname === '/api/invite-peek') {
       if (request.method !== 'GET') return new Response('method not allowed', { status: 405 });
