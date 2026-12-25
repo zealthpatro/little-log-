@@ -5801,10 +5801,14 @@ function cardHead(kicker, art, h){
    Never better or worse, no arrows, no advice. Today's rhythm is the daily card; this one takes its slot once a
    week, on the weekday of her first log with Cubby (her own day, so no locale decides which day starts a week).
    The month card comes first: if it is up that day, this one moves once, to the next day, then waits a week.
-   Its × puts it away for the day only. Silent after a loss, and silent while older entries are still loading:
+   Its × puts it away until tomorrow. Silent after a loss, and silent while older entries are still loading:
    half her history would make a six-month family read "nothing to compare yet". */
 /* The one Pro line both cards carry: never in the iPhone app (App Store 3.1.1), nor once she has joined the waitlist. */
-function cardProLine(fn){ return (!proHidden() && !proWaitlistJoined()) ? `<button class="rh-pro" type="button" onclick="${fn}">This will be part of Cubby Pro. It's free until Pro opens.</button>` : ''; }
+/* Two literal buttons, not one handler string with the function passed in: a handler built from a value is a
+   lever (tools/xss_leaf_static_check.js), and their number may only fall (tools/alert_pill_check.js). */
+function cardProLine(card){ if(proHidden() || proWaitlistJoined()) return '';
+  const words="This will be part of Cubby Pro. It's free until Pro opens.";
+  return card==='changed' ? `<button class="rh-pro" type="button" onclick="changedPro()">${words}</button>` : `<button class="rh-pro" type="button" onclick="rhythmPro()">${words}</button>`; }
 function changedKey(k){ return 'cubby-changed-'+k+'-'+quickUid(); }
 function changedDue(startTs){
   const t=now(), d=new Date(t), today=dayKey(t);
@@ -5831,7 +5835,7 @@ function changedCard(){
   const r5=ms=>R.dur(Math.round(ms/300000)*300000);   // a night to the nearest 5 minutes, as the board writes it
   const x=`<button class="rh-x" type="button" onclick="hideChanged()" aria-label="Put How ${nm} has changed away for today">×</button>`;
   const li=(c,t)=>`<div class="rh-li"><span class="rh-dot" style="background:var(--${c})"></span><span>${t}</span></div>`;
-  const proLine=cardProLine('changedPro()');
+  const proLine=cardProLine('changed');
   const kicker=`How ${nm} has changed`;
   const span=s.now==='week'?'this week':'this month', cap=s.now==='week'?'This week':'This month';
   const main=s.wake?`<div class="rh-main">In ${s.thenLabel}, ${nm} was usually awake ${R.span(s.wake.then)} ${s.wake.then.kind==='first'?'before the first nap':'between naps'}. ${cap} it's been ${R.span(s.wake.now)}.</div>`:'';
@@ -5943,7 +5947,7 @@ function rhythmCard(){
   if(!evs.some(e=>bs.some(b=>b.id===e.babyId) && e.type==='sleep' && e.end && !e.deleted && e.time>=since)) return '';
   const twins=bs.length>1, many=bs.length>2;
   const rs=bs.map(b=>CubbyRhythm.rhythm(evs, b.id, now()));
-  const proLine=cardProLine('rhythmPro()');
+  const proLine=cardProLine('rhythm');
   const btn=`<button class="btn-primary btn-calm" type="button" onclick="openHandover()">${I.upload}${many?'Hand over, the babies':twins?'Hand over, both babies':'Hand over'}</button>`;
   const x=`<button class="rh-x" type="button" onclick="hideRhythm()" aria-label="Hide Today's rhythm from home">×</button>`;
   const head=(art,h)=>cardHead("Today's rhythm",art,h);
