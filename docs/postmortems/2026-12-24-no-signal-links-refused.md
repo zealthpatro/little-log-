@@ -2,8 +2,8 @@
 
 - **Date:** 2026-12-24
 - **Severity:** P1 (Cubby promises to work without a signal, and these ways in did not)
-- **Duration:** the fallback has named `/app/index.html` since 9 Jun 2026 (71bb4c25); the home-screen shortcuts since 26 Sep 2026 (4d0b09d9) → not yet live
-- **Status:** FIXED on this branch, not yet live
+- **Duration:** the fallback has named `/app/index.html` since 9 Jun 2026 (71bb4c25); the home-screen shortcuts since 26 Sep 2026 (4d0b09d9) → 25 Dec 2026, 01:59 (+0530)
+- **Status:** RESOLVED: live in v529 (2dc0a5e0), 25 Dec 2026, 01:59 (+0530)
 - **Author:** SDUI layer 2 session
 
 > Policy: **every breakage gets a documented, blameless 5-Whys post-mortem.** If a "why" is inferred rather than
@@ -24,7 +24,7 @@ addresses showed that bare error. The cure was to be the no-signal fallback, so 
   link stays in the address until the sign-in service answers.
 - **How many:** not known. A page that never opens cannot report itself, and nobody has written to us about it.
 - **How sure:** seen in a real Chrome with v524's own worker, on a server that redirects as production does. Production's
-  redirect was read with curl. Not yet seen on the live site itself.
+  redirect was read with curl. The fault was never staged on the live site; the cure was tried there (action 3).
 
 ## Root cause
 The worker answers a page open it cannot fetch with its saved copy of `/app/index.html`. Production does not serve that
@@ -55,9 +55,9 @@ redirected response for a page open. The saved `/app/`, in the same list, carrie
 ## Corrective actions
 | # | Action | Type (Fix/Prevent/Process/Doc) | Status |
 |---|--------|--------------------------------|--------|
-| 1 | Fall back on the saved `/app/`, with no signal and on a 5xx | Fix | On this branch |
-| 2 | `test/sw-saved-app.test.js`: an invite, each shortcut to its own sheet, a failing server, on a server that redirects; broken copies turn their own rows red | Prevent | On this branch |
-| 3 | `no-signal(live)`: a fresh profile on the live site, the connection really cut, a shortcut's link. Part of the check after each release | Prevent | On this branch; first run with the release |
+| 1 | Fall back on the saved `/app/`, with no signal and on a 5xx | Fix | Live in v529 |
+| 2 | `test/sw-saved-app.test.js`: an invite, each shortcut to its own sheet, a failing server, on a server that redirects; broken copies turn their own rows red | Prevent | Done, in `tools/gates.js` |
+| 3 | `no-signal(live)`: a fresh profile on the live site, the connection really cut, a shortcut's link. Part of the check after each release | Prevent | Done. First run on the live site 25 Dec, 02:01 (+0530), the Feed shortcut on v529: the first screen appears |
 | 4 | `tools/serve.js` redirects as production does, and a table asks both the same 14 addresses | Prevent | Own branch; needs the whole suite |
 
 ## Left as it is
