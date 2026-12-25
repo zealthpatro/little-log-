@@ -77,6 +77,10 @@ const TODAY_BLOCK = [
   "  }",
 ].join('\n') + '\n';
 const TODAY_PRINTS = ['timers', 'handoff', 'top', 'quick', 'alerts', 'feed'];   // each printed bare, once: no condition may hold back a pill or a running nap
+/* What today's home prints and the new Today says in its own way: the line under the greeting, and the three tiles that its
+   answer replaces. Anything else today's home prints has to be handed to todayHome and printed there, so a card that is
+   added to one home and forgotten on the other turns this red. */
+const TODAY_REPLACES = ['subLine', 'sinceFeed', 'sinceSleep', 'sinceNappy'];
 const withoutToday = (src) => (src.split(TODAY_BLOCK).length === 2 ? src.replace(TODAY_BLOCK, () => TODAY_BLOCK.replace(/[^\n]/g, ' ')) : src);
 /* The lines between the queue and the screen, written once each, exactly so. A filter, a cap or a condition
    added to any of them changes what she sees after the queue has decided, so it edits the spec too. */
@@ -496,6 +500,11 @@ const CHECKS = [
     if (raw.split('const td = todayOn() && !myLossHolding();').length !== 2) wrong.push('a loss is not asked before the new Today');
     const fn = slice(today, 'function todayHome(p){', '\n}\n', 'todayHome');
     TODAY_PRINTS.forEach((k) => { if (fn.split('\n    ${p.' + k + '}\n').length !== 2) wrong.push(`todayHome does not print p.${k} bare, once`); });
+    const old = slice(raw, '  return `<div class="fade-in home-today">', '</div>`;\n}', "today's home"), block = slice(raw, '    return todayHome({', '});', 'the call of todayHome');
+    const printed = [...new Set([...old.matchAll(/\$\{\s*([A-Za-z_]\w*)(\('\w+'\))?/g)].map((m) => m[1] + (m[2] || '')))].concat('surfaceCard');
+    if (printed.length < 15) wrong.push(`only ${printed.length} pieces read off today's home`);
+    printed.filter((n) => !TODAY_REPLACES.includes(n)).forEach((n) => { if (!new RegExp('(?<![\\w$])' + n.replace(/[()]/g, '\\$&') + (n.endsWith(')') ? '' : '(?![\\w$])')).test(block.replace(/(\w+):/g, ' '))) wrong.push(`today's home prints ${n}, and the new Today is not given it`); });
+    [...block.matchAll(/(?<=[{,]\s*)(\w+):/g)].forEach((m) => { if (!new RegExp('\\bp\\.' + m[1] + '\\b').test(today)) wrong.push(`todayHome is given ${m[1]} and prints it nowhere`); });
     return wrong.length ? wrong : true;
   }],
 
@@ -701,6 +710,7 @@ const MUTATIONS = [
   ['an early return at night skips the pills', 'fixed lines', (s) => once(s, "  const al={dose:''", "  if(isNightHome()) return '';\n  const al={dose:''")],
   ['the new Today holds the pills back at night', 'the new Today', (s) => once(s, '      alerts:pills,', "      alerts:isNightHome()?'':pills,")],
   ['the new Today is drawn after a loss', 'the new Today', (s) => once(s, 'const td = todayOn() && !myLossHolding();', 'const td = todayOn();')],
+  ['a card is added to today\'s home only', 'the new Today', (s) => once(s, '    ${hoRow}\n', '    ${hoRow}\n    ${newCard}\n')],
   ['the new Today is on in the code', 'the new Today', (s) => once(s, "'homeAnswer': 'off'", "'homeAnswer': 'all'")],
   ['Quick log hidden at night', 'fixed lines', (s) => once(s, 'const quickBlock = `', "const quickBlock = isNightHome() ? '' : `")],
   ['a visit waits while Get started shows', 'locked pills', (s) => once(s, 'if(uv){', 'if(uv && !gsCard){')],
