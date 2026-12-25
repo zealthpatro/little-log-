@@ -27,6 +27,8 @@
  *   S  Someone signs in over someone else, with no sign-in screen in between: her page is drawn and stays.
  *   W  Una leaves with a kick count, a contraction timer, a typed word and a photo under way, or with a photo or a file still
  *      loading: the next person starts with none of it, and she finds her count and timer again.
+ *   X  The same for what app/vax-card.js, voice-log.js, teach.js, teach-ui.js and cubby-extras.js keep: a vaccine card being
+ *      read, a dictation, a hint, a portrait being saved.
  *   O  Someone who is only offline, or whose sign-in is being renewed, keeps her page: emptying it is never called.
  *
  * What the page holds is asked three ways, each of which first finds the name while she is signed in: the text of
@@ -34,6 +36,7 @@
  * the screen's own points.
  *
  *   node test/signout-page-emulator.test.js        (SHOTS=<folder> also saves screenshots)
+ *   node test/signout-page-emulator.test.js --self-test    section X on broken copies of those files, each red in its own row
  *
  * Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT, WS_PORT.
  */
@@ -67,6 +70,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const get = (url) => new Promise((res) => {
   http.get(url, (r) => { r.resume(); res({ status: r.statusCode }); }).on('error', () => res({ status: 0 }));
 });
+
+/* ---------- broken copies for section X: the page is handed one, and its own row must turn red, no other ---------- */
+const BREAKS = {
+  'a card still being read goes on after its card is gone': { file: 'vax-card.js', cut: /^ *if \(st !== mine\) return;\n/gm, times: 3, red: /^X his own card, open when hers is read, stays as he left it/, also: /^no page errors/ },
+  'the microphone is let go but not switched off': { file: 'voice-log.js', cut: /^ *if \(r\) \{ try \{ if \(r\.abort\).*\n/gm, times: 1, red: /^X the microphone is off once she has left/ },
+  'one hint a visit is counted for the phone, not the person': { file: 'teach.js', cut: / try \{ sessionStorage\.removeItem\('cubby-teach-session'\); \} catch \(e\) \{\}/g, times: 1, red: /^X Vic is shown the hint he has earned, not hers/ }
+};
+const brokenCopy = (name) => { const b = BREAKS[name], js = fs.readFileSync(path.join(ROOT, 'app', b.file), 'utf8');
+  if ((js.match(b.cut) || []).length !== b.times) throw new Error('nothing to break: ' + name); return js.replace(b.cut, '') + '\nwindow.__brokenCopy = ' + JSON.stringify(name) + ';\n'; };
+const BREAK = process.env.SIGNOUT_BREAK || '';
+if (process.argv.includes('--self-test')) {
+  let bad = 0;
+  for (const name of Object.keys(BREAKS)) {
+    const b = BREAKS[name], r = require('child_process').spawnSync(process.execPath, [__filename], { env: Object.assign({}, process.env, { SIGNOUT_ONLY: 'X', SIGNOUT_BREAK: name }), encoding: 'utf8', maxBuffer: 1 << 26 });
+    const out = String(r.stdout), red = (out.match(/^  FAIL .*$/gm) || []).map((l) => l.slice(7)), other = red.filter((l) => !b.red.test(l) && !(b.also && b.also.test(l)));
+    const good = red.some((l) => b.red.test(l)) && !other.length && /^  ok   \(the broken copy is the one that runs\)$/m.test(out) && /passed, \d+ failed/.test(out);
+    if (!good) bad++;
+    console.log((good ? '  ok   ' : '  FAIL ') + 'broken copy, ' + name + ': ' + (red.map((l) => l.slice(0, 90)).join(' | ') || 'nothing red'));
+    if (!good) console.log(out.split('\n').slice(-25).join('\n'));
+  }
+  console.log('SIGNOUT-PAGE SELF-TEST: ' + (bad ? 'FAIL' : 'PASS, ' + Object.keys(BREAKS).length + ' breaks each went red')); process.exit(bad ? 1 : 0);
+}
 
 /* ---------- outer phase: both emulators up, then re-run ourselves inside them ---------- */
 if (!process.env.SIGNOUT_PAGE_INNER) {
@@ -195,6 +220,11 @@ async function until(fn, ms) {
     page.on('pageerror', (e) => errs.push(e.message + ' ' + String(e.stack || '').split('\n').slice(1, 3).map((l) => l.trim().slice(0, 60)).join(' < ')));
     await reportCrash(page, 'page ' + (++pages));
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    if (BREAK) {
+      await page.setBypassServiceWorker(true); await page.setRequestInterception(true);
+      const body = brokenCopy(BREAK), at = '/app/' + BREAKS[BREAK].file;
+      page.on('request', (rq) => (new URL(rq.url()).pathname === at ? rq.respond({ status: 200, contentType: 'application/javascript', body }) : rq.continue()));
+    }
     await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
     await ready(page);
     return page;
@@ -773,6 +803,7 @@ async function until(fn, ms) {
   if (ONLY !== 'W') {
   /* ================================================================================================ */
   console.log('X. The vaccine card, the microphone and the hints, each kept in a file of its own');
+  if (BREAK) ok('(the broken copy is the one that runs)', await R.evaluate(() => window.__brokenCopy) === BREAK);
   // The phone's own reading of a photo and of her voice, answering when a row says so.
   await R.evaluate(() => {
     window.__cards = []; window.__mics = [];
@@ -782,8 +813,8 @@ async function until(fn, ms) {
     HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return click.call(this); window.__photo().then((f) => { const d = new DataTransfer(); d.items.add(f); this.files = d.files; this.dispatchEvent(new Event('change')); }); };
     window.__up = () => { const s = document.getElementById('sheet'); return { card: !!document.getElementById('vaxCard'), sheet: s.classList.contains('show') ? s.textContent.trim().slice(0, 90) : '' }; };
   });
-  const reading = () => R.evaluate(async () => { cubbyOpenVaxCard(); CubbyVaxCard.begin(true); for (let i = 0; i < 40 && !window.__cards.length; i++) await new Promise((r) => setTimeout(r, 50)); return window.__cards.length; });
-  const read = () => R.evaluate(async () => { const n = window.__cards.length; window.__cards.splice(0).forEach((f) => f()); await new Promise((r) => setTimeout(r, 300)); return Object.assign({ n }, window.__up()); });
+  const reading = () => R.evaluate(async () => { const had = window.__cards.length; cubbyOpenVaxCard(); CubbyVaxCard.begin(true); for (let i = 0; i < 40 && window.__cards.length === had; i++) await new Promise((r) => setTimeout(r, 50)); return window.__cards.length; });
+  const read = () => R.evaluate(async () => { const n = window.__cards.length; window.__cards.splice(0, 1).forEach((f) => f()); await new Promise((r) => setTimeout(r, 300)); return Object.assign({ n }, window.__up()); });
   const talking = () => R.evaluate(() => { window.__mics = []; openVoiceLog(); voiceListenToggle(); const m = window.__mics[0]; m.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'fed Quillon 120 ml' }], { isFinal: true })] }); return m.on && /Quillon/.test(document.getElementById('sheet').textContent); });
   const heard = () => R.evaluate(async () => { const m = window.__mics[0]; try { m.onresult && m.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'Quillon again' }], { isFinal: true })] }); } catch (e) { return { threw: e.message }; } try { m.onend && m.onend(); } catch (e) { return { threw: e.message }; } await new Promise((r) => setTimeout(r, 200)); return window.__up(); });
   const nothingUp = (x) => !x.card && !x.sheet && !x.threw;
@@ -796,11 +827,18 @@ async function until(fn, ms) {
   }
   for (const when of ['once Vic is in', 'once she is back herself']) {
     if (!(await una())) break;
-    ok('(her card is being read, and she is talking, when Una goes)', await reading() === 1 && await talking());
+    ok('(her card is being read, twice over, and she is talking, when Una goes)', await reading() === 1 && await reading() === 2 && await talking());
     await leaves();
     ok('X the microphone is off once she has left', await R.evaluate(() => !window.__mics[0].on));
     if (!(await (when === 'once Vic is in' ? vic : una)())) break;
-    const card = await read(); ok('X her card, read ' + when + ', opens nothing by itself', card.n === 1 && nothingUp(card), card);
+    const card = await read(); ok('X her card, read ' + when + ', opens nothing by itself', card.n === 2 && nothingUp(card), card);
+    if (when === 'once Vic is in') {
+      const table = () => R.evaluate(() => { const v = document.getElementById('vaxCard'); return v ? v.innerHTML : ''; });
+      await R.evaluate(() => { try { closeSheet(); } catch (e) {} cubbyOpenVaxCard(); CubbyVaxCard.begin(false); });
+      const was = await table(), late = await read(), is = await table();
+      ok('X his own card, open when hers is read, stays as he left it', late.n === 1 && /Check these against the card/.test(was) && is === was, { n: late.n, was: was.length, is: is.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 260) });
+      await R.evaluate(() => CubbyVaxCard.close());
+    } else await read();
     const said = await heard(); ok('X what she said, heard ' + when + ', opens nothing by itself', nothingUp(said), said);
     await R.evaluate(() => { try { CubbyVaxCard.close(); closeSheet(); } catch (e) {} });
     await leaves();
