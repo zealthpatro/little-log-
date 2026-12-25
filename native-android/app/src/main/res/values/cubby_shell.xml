@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copied into android/ by tools/cap_android_configure.js from native-android/. Edit it there. -->
+<resources>
+    <!-- Cubby's two grounds: app/index.html, its first ground colour and its night theme-color. -->
+    <color name="cubby_cream">#F7F2E8</color>
+    <color name="cubby_night">#1A1614</color>
+
+    <!-- The "can't open" screen, in the colours and words of the iPhone's (cap-web/error.html). -->
+    <color name="cubby_cant_open_bg">#F7F2E8</color>
+    <color name="cubby_cant_open_ink">#2C2521</color>
+    <color name="cubby_cant_open_soft">#6E635B</color>
+    <color name="cubby_cant_open_button">#E29A3B</color>
+    <color name="cubby_cant_open_on_button">#1A1614</color>
+    <string name="cubby_cant_open_title">Cubby can\'t open just now</string>
+    <string name="cubby_cant_open_body">Check your connection, then try again.</string>
+    <string name="cubby_cant_open_retry">Try again</string>
+    <string name="cubby_cant_open_opening">Opening Cubby</string>
+    <string name="cubby_cant_open_offline">Your phone looks offline. When it\'s back online, we\'ll try again for you.</string>
+
+    <!-- The launch screen: the bear on cream, light and dark, because the page's own opening picture that
+         takes over from it is cream in both inside the app (app/index.html, html[data-native] #cubbySplash). -->
+    <!-- cubby_launch is app/splash-face.webp on a clear square, drawn by tools/cap_android_configure.js. -->
+    <style name="CubbyLaunch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/cubby_cream</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/cubby_launch</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
