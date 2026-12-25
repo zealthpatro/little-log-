@@ -4716,7 +4716,7 @@ function dayRecapText(){
   const feeds=evs.filter(e=>e.type==='feed');
   const nursing=feeds.filter(e=>e.method==='breast').length;
   const bottles=feeds.filter(e=>e.method==='bottle');
-  const bottleVol=bottles.reduce((a,e)=>a+(+e.amount||0),0);
+  const bottleVol=volSum(bottles);
   const solids=feeds.filter(e=>e.method==='solids');
   const foods=[...new Set(solids.map(e=>e.notes).filter(Boolean))];
   const water=feeds.filter(e=>e.method==='water').length;
@@ -4736,7 +4736,7 @@ function dayRecapText(){
   L.push('');
   let fl=`Feeds: ${feeds.length}`; const sub=[];
   if(nursing) sub.push(`nursing ${nursing}`);
-  if(bottles.length) sub.push(`bottle ${bottles.length}${bottleVol?` ~${Math.round(bottleVol)}${bottles[0].unit||'ml'}`:''}`);
+  if(bottles.length) sub.push(`bottle ${bottles.length}${bottleVol.ml?` ~${fmtVol(bottleVol.ml,volReaderUnit())}`:''}${volUnknownNote(bottleVol.unknown)}`);
   if(water) sub.push(`water ${water}`);
   if(sub.length) fl+=` (${sub.join(', ')})`;
   L.push(fl);
@@ -7146,7 +7146,8 @@ function openFeed(){
   const lastWater=feeds.find(e=>e.method==='water');
   const unit=(lastBottle&&lastBottle.unit)||state.settings.unit||'ml';
   const amount=(lastBottle&&lastBottle.amount)||(unit==='oz'?4:120);
-  const wAmount=(lastWater&&lastWater.amount)||(unit==='oz'?1:30);
+  const wUnit=(lastWater&&(lastWater.unit==='oz'||lastWater.unit==='ml')&&lastWater.unit)||unit;
+  const wAmount=(lastWater&&lastWater.amount)||(wUnit==='oz'?1:30);
   const def = (feeds[0]&&feeds[0].method) || (solidsStage ? 'solids' : (ft==='formula' ? 'bottle' : 'breast'));
   const content=(lastBottle&&lastBottle.content)||(ft==='formula'?'formula':'breastmilk');
   /* Carry the last side forward, the way this function already does for method, amount, unit and
@@ -7154,12 +7155,24 @@ function openFeed(){
      half the time and cost a correcting tap at the worst hour. openPump has done this correctly
      for a while. */
   const lastBreast=feeds.find(e=>e.method==='breast'&&e.side);
-  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
+  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
   initTargets();
   initLogWhen();
   renderFeedSheet();
 }
 function setFeedMethod(m){ feedDraft.method=m; renderFeedSheet(); }
+/* The unit buttons convert what is in the box instead of relabelling it (01: the 120 ml default could be saved
+   as 120 oz). Each conversion starts from the amount as it was last entered, so toggling back and forth never
+   drifts, and the bottle and the water each keep their own unit. */
+function feedAmt(kind){ return kind==='water'?{a:'wAmount',u:'wUnit',o:'wOrig'}:{a:'amount',u:'unit',o:'orig'}; }
+function setFeedAmount(kind,v){ const k=feedAmt(kind); v=Math.max(0,+v||0); feedDraft[k.a]=v; feedDraft[k.o]={v:v,u:feedDraft[k.u]}; }
+function stepFeedAmount(kind,dir){ const k=feedAmt(kind); setFeedAmount(kind, Math.round(((+feedDraft[k.a]||0)+dir*(feedDraft[k.u]==='oz'?0.5:10))*10)/10); renderFeedSheet(); }
+function setFeedUnit(kind,u){
+  const k=feedAmt(kind), was=feedDraft[k.u]||'ml'; if(u===was) return;
+  const o=feedDraft[k.o]||{v:+feedDraft[k.a]||0,u:was};
+  feedDraft[k.a]=o.u===u?o.v:(u==='oz'?Math.round(o.v/ML_PER_OZ*10)/10:Math.round(o.v*ML_PER_OZ));
+  feedDraft[k.u]=u; feedDraft[k.o]=o; renderFeedSheet();
+}
 function renderFeedSheet(){
   const d=feedDraft;
   const b=activeBaby();
@@ -7198,26 +7211,26 @@ function renderFeedSheet(){
       </div></div>
       <div class="field"><label>Amount</label>
       <div class="stepper">
-        <button onclick="feedDraft.amount=Math.max(0,feedDraft.amount-(feedDraft.unit==='oz'?0.5:10));renderFeedSheet()">−</button>
-        <input type="number" value="${escapeHtml(String(d.amount))}" oninput="feedDraft.amount=+this.value">
-        <button onclick="feedDraft.amount+=(feedDraft.unit==='oz'?0.5:10);renderFeedSheet()">+</button>
+        <button onclick="stepFeedAmount('bottle',-1)">−</button>
+        <input type="number" value="${escapeHtml(String(d.amount))}" oninput="setFeedAmount('bottle',this.value)">
+        <button onclick="stepFeedAmount('bottle',1)">+</button>
       </div></div>
       <div class="field"><label>Unit</label><div class="unit-toggle">
-        <button class="${d.unit==='ml'?'on':''}" onclick="feedDraft.unit='ml';renderFeedSheet()">ml</button>
-        <button class="${d.unit==='oz'?'on':''}" onclick="feedDraft.unit='oz';renderFeedSheet()">oz</button>
+        <button class="${d.unit==='ml'?'on':''}" onclick="setFeedUnit('bottle','ml')">ml</button>
+        <button class="${d.unit==='oz'?'on':''}" onclick="setFeedUnit('bottle','oz')">oz</button>
       </div></div>
       ${timeStrip('when','Time')}
       <button class="btn-primary" onclick="saveBottle()">Log bottle feed</button>`;
   } else if(d.method==='water'){
     body+=`<div class="field"><label>Amount (optional)</label>
       <div class="stepper">
-        <button onclick="feedDraft.wAmount=Math.max(0,feedDraft.wAmount-(feedDraft.unit==='oz'?0.5:10));renderFeedSheet()">−</button>
-        <input type="number" value="${escapeHtml(String(d.wAmount))}" oninput="feedDraft.wAmount=+this.value">
-        <button onclick="feedDraft.wAmount+=(feedDraft.unit==='oz'?0.5:10);renderFeedSheet()">+</button>
+        <button onclick="stepFeedAmount('water',-1)">−</button>
+        <input type="number" value="${escapeHtml(String(d.wAmount))}" oninput="setFeedAmount('water',this.value)">
+        <button onclick="stepFeedAmount('water',1)">+</button>
       </div></div>
       <div class="field"><label>Unit</label><div class="unit-toggle">
-        <button class="${d.unit==='ml'?'on':''}" onclick="feedDraft.unit='ml';renderFeedSheet()">ml</button>
-        <button class="${d.unit==='oz'?'on':''}" onclick="feedDraft.unit='oz';renderFeedSheet()">oz</button>
+        <button class="${(d.wUnit||d.unit)==='ml'?'on':''}" onclick="setFeedUnit('water','ml')">ml</button>
+        <button class="${(d.wUnit||d.unit)==='oz'?'on':''}" onclick="setFeedUnit('water','oz')">oz</button>
       </div></div>
       ${months<6?`<div class="csub" style="margin:-4px 0 12px">Most babies don't need water before about 6 months. Worth a quick check with your pediatrician.</div>`:''}
       ${timeStrip('when','Time')}
@@ -7415,8 +7428,8 @@ function saveBottle(){
   state.settings.unit=feedDraft.unit; persist(); closeSheet(); render(); loggedToast('Bottle logged · '+feedDraft.amount+feedDraft.unit, _ids, 'feed');
 }
 function saveWater(){
-  commitEvent({type:'feed',method:'water',amount:feedDraft.wAmount||0,unit:feedDraft.unit,time:getWhen('when')});
-  state.settings.unit=feedDraft.unit; persist(); closeSheet(); render(); toast('Water logged');
+  commitEvent({type:'feed',method:'water',amount:feedDraft.wAmount||0,unit:feedDraft.wUnit||feedDraft.unit,time:getWhen('when')});
+  persist(); closeSheet(); render(); toast('Water logged');
 }
 const SOLID_FOODS=[
   {n:'Banana'},{n:'Avocado'},{n:'Sweet potato'},{n:'Oats',a:'gluten'},{n:'Apple'},{n:'Pear'},
@@ -7913,6 +7926,18 @@ function openPaleNappyNudge(){
    count that Cubby keeps up to date, not Cubby's arithmetic she has to trust. */
 const ML_PER_OZ=29.5735;
 function fmtPumpAmount(v,unit){ return (unit==='oz'?(Math.round(v*10)/10):Math.round(v))+' '+(unit||'ml'); }
+/* One conversion for every milk volume (01). 120 ml then 4 oz used to add as 124 of whichever unit came first.
+   Each amount goes to ml at full precision, totals and averages are worked in ml, and the result is turned into
+   the reader's unit once, at the end. Entries keep the amount and unit they were logged in. An entry with no
+   unit is from before units were saved and reads in the household's unit, as pumpSummary has long done; one
+   whose unit is neither is counted as unknown and left out of the total, and the line says so. */
+function volUnitOf(e){ const u=e&&e.unit; if(u==null||u==='') return state.settings.unit==='oz'?'oz':'ml'; return (u==='ml'||u==='oz')?u:null; }
+function volToMl(a,unit){ a=+a; if(!(a>0)||!isFinite(a)) return 0; return unit==='oz'?a*ML_PER_OZ:a; }
+function mlToUnit(ml,unit){ return unit==='oz'?ml/ML_PER_OZ:ml; }
+function fmtVol(ml,unit){ return fmtPumpAmount(mlToUnit(ml,unit),unit); }
+function volReaderUnit(){ return state.settings.unit==='oz'?'oz':'ml'; }
+function volSum(evs){ let ml=0, unknown=0; (evs||[]).forEach(e=>{ if(!(+e.amount>0)) return; const u=volUnitOf(e); if(!u){ unknown++; return; } ml+=volToMl(e.amount,u); }); return {ml, unknown}; }
+function volUnknownNote(n){ return n?(n===1?', 1 bottle has no unit, so it isn’t counted':`, ${n} bottles have no unit, so they aren’t counted`):''; }
 /* One reading of a set of events, in the unit of the most recent session, so a fortnight that mixes
    ml and oz still adds to one number instead of a nonsense sum of two scales. The latest session is
    found by time rather than by list position, because not every caller hands this newest-first. */
@@ -7925,7 +7950,7 @@ function pumpSummary(evs){
      0.1 oz, which is a wrong number on the one screen that must only ever be a record. */
   const dflt=state.settings.unit||'ml';
   const unit=latest.unit||dflt;
-  const inUnit=(e)=>{ const a=+e.amount||0; const u=e.unit||dflt; if(u===unit) return a; return unit==='oz'?a/ML_PER_OZ:a*ML_PER_OZ; };
+  const inUnit=(e)=>{ const u=e.unit||dflt; return mlToUnit(volToMl(e.amount,u==='oz'?'oz':'ml'),unit); };
   const total=pumps.reduce((a,e)=>a+inUnit(e),0);
   return { sessions:pumps.length, total:total, unit:unit, amount:fmtPumpAmount(total,unit) };
 }
@@ -17793,7 +17818,7 @@ function visitSummary(days,opts){
   const bottles=feeds.filter(e=>e.method==='bottle');
   const solids=feeds.filter(e=>e.method==='solids').length;
   const water=feeds.filter(e=>e.method==='water').length;
-  const bottleVol=bottles.reduce((a,e)=>a+(+e.amount||0),0);
+  const bottleVol=volSum(bottles), vu=volReaderUnit();
   const sleeps=evs.filter(e=>e.type==='sleep'&&e.end);
   const sleepMs=sleeps.reduce((a,e)=>a+netSleepMs(e),0);
   const diapers=evs.filter(e=>e.type==='diaper');
@@ -17897,7 +17922,7 @@ function visitSummary(days,opts){
        carried the right treatment all along; feeds and nappies now say the same true thing. */
     L.push(!feeds.length?'Feeds: none logged':`Feeds: ${feeds.length} total${rate(feeds.length)}`);
     if(nursing) L.push(`  • Nursing: ${nursing}`);
-    if(bottles.length) L.push(`  • Bottles: ${bottles.length}${(bottleVol&&canRate)?` (~${Math.round(perDay(bottleVol))} ${bottles[0].unit||'ml'}/day)`:(bottleVol?` (${bottleVol} ${bottles[0].unit||'ml'} total)`:'')}`);
+    if(bottles.length) L.push(`  • Bottles: ${bottles.length}${(bottleVol.ml&&canRate)?` (~${fmtVol(perDay(bottleVol.ml),vu)}/day)`:(bottleVol.ml?` (${fmtVol(bottleVol.ml,vu)} total)`:'')}${volUnknownNote(bottleVol.unknown)}`);
     if(solids) L.push(`  • Solids: ${solids}`);
     if(water) L.push(`  • Water: ${water}`);
     /* Expressed milk is its own top-level line, not a bullet under Feeds, because it is not a feed
