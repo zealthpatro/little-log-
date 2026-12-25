@@ -1064,6 +1064,11 @@
     openRemindCustom: 'The Custom gap stepper inside the Reminders sheet, under Feeds or Pumping. A step inside openReminders, which is taught, and the stepper explains itself on screen.',
     openWidgetWhoFor: 'The "Who is this for?" picker a home-screen widget or long-press link opens when it does not name one baby (twins). A step inside that link, never a place a parent navigates to: one title and the babies\' names, nothing to teach.',
     openVisitDone: 'Records a whole vaccine visit from its card. The capability, recording a vaccine, is taught on openVaccine.',
+    openAlbumAdd: 'The camera button in the Album header. Labelled, and the Album tab tip says where it is. A menu of three taught things: a photo, a monthly photo, a moment.',
+    openAddMonthly: 'The month picker behind "Monthly photo" in the Add sheet. A step inside it.',
+    openAlbumMomentAdd: 'The idea picker behind "Moment" in the Add sheet. The capabilities are openMomentDetail and openCreateMoment, both taught.',
+    openAlbumPhoto: 'A tap on a photo in the Album. Opens that photo\'s own sheet; nothing to discover.',
+    openMemoryCardChooser: 'The month and photo picker for the monthly card. The capability is openMemoryCard, which is taught.',
     /* Plumbing, not capability */
     openDateTimePicker: 'The shared date and time picker. One component, reused everywhere, by design.',
     showOtherWays: 'Opens the "Other ways to sign in" fold on the sign-in screen of the iPhone home-screen app, after an email could not be delivered. A step inside showSignIn, which is taught, never a place a parent navigates to.',

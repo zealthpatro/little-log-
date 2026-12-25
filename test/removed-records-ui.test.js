@@ -489,7 +489,7 @@ async function llCall(page, call, fn, ...args) {
     await ok('saying what goes, and that it cannot be undone', st.includes('This removes your journey, health notes and pregnancy photos from that family’s Cubby. It can’t be undone.'), st);
     const del = await centre(M, '#sheet button', 'Delete'), keep = await centre(M, '#sheet button', 'Keep');
     await ok('"Delete" and "Keep" are drawn ON TOP of the note, where her finger is', !!del && del.onTop && !!keep && keep.onTop, { del, keep });
-    await ok('"Delete" is the danger colour', await M.evaluate(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent.trim() === 'Delete'); return !!b && /var\(--diaper\)/.test(b.getAttribute('style') || ''); }));
+    await ok('"Delete" is the danger colour', await M.evaluate(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent.trim() === 'Delete'); return !!b && /var\(--danger-ink\)/.test(b.getAttribute('style') || ''); }));
     await shot(M, 'removed-confirm-390');
     await realTap(M, '#sheet button', 'Keep');
     await sleep(700);
