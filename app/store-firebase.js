@@ -173,6 +173,7 @@
   var matUnsub = [];      // mhealth doc listeners
   var matOwner = null;    // uid we are currently listening to
   var matShared = {};     // category -> sharedWith[] (last seen, so a data write keeps consent)
+  var matStarted = null;  // the pregnancy started here whose health lists are in matShared, empty until she says who
   var knownMat = {};      // category -> sig of last-synced {data, sharedWith} (diffing)
   /* What this phone last sent, or last took in, for each category and for her journey: { p: the pregnancy it went
      into, sig }. The server's answer to a save of hers reads as a change (updatedAt gets its real time), and folding
@@ -1489,7 +1490,7 @@
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
-    matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
+    matOwner = null; matShared = {}; matStarted = null; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
     pregOwner = null; pregBack = false; pregShared = []; pregSharedFor = null; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
@@ -2725,6 +2726,7 @@
   async function syncMaternal(uidNow) {
     var p = state.pregnancy;
     if (!hhRef || !p || !p.ownerUid || p.ownerUid !== uidNow) return; // only the owner writes her own health
+    matListsFor(p);
     if (!matLoaded || matOwner !== uidNow) return; // her own read has not been answered by the server: see matLoaded
     var base = hhRef.collection('mhealth').doc(uidNow).collection('cat');
     var writes = [];
@@ -2805,6 +2807,24 @@
   }
   // Who may see this pregnancy. She says it for each one: a list that came with another is not this one's.
   function pregListOf(p) { return samePreg(pregSharedFor, p) === 'same' ? pregShared : []; }
+  // The same for each section of her health. The sections do not say which pregnancy they are of, but one whose own list
+  // came with it is known here; one started here has only the lists she has made for it.
+  function matListsAre(p) { return matStarted === p || samePreg(pregSharedFor, p) === 'same'; }
+  function matListOf(p, cat) { return (matListsAre(p) && matShared[cat]) || []; }
+  function matListsFor(p) {
+    if (matListsAre(p)) return;
+    matShared = {}; matStarted = p;
+    /* Her own health may not be read here yet (matLoaded): another member's pregnancy was on this screen. Then the lists
+       are said by themselves, and her readings stay as they are. Sent like any write, so it holds after Cubby is closed
+       and on her other devices, and whom she ticks later, here or there, comes after it. */
+    var u = auth.currentUser;
+    if (!hhRef || !u || p.ownerUid !== u.uid || (matLoaded && matOwner === u.uid)) return;
+    var base = hhRef.collection('mhealth').doc(u.uid).collection('cat');
+    Object.keys(MAT_CATS).forEach(function (cat) {
+      base.doc(cat).update({ sharedWith: [], updatedAt: window.LL.serverTimestamp() })
+        .catch(function (e) { if (!e || e.code !== 'not-found') console.warn('mhealth lists', e && e.code); });
+    });
+  }
   // Clear the in-memory journey when the doc is gone / never readable (so a non-permitted
   // member never even learns a pregnancy exists, and an owner who ended it sees it cleared).
   function clearPregJourneyState() {
@@ -5060,7 +5080,7 @@
     }
     return window.LL.role === 'owner'; // unassigned/legacy: only the household owner may see it
   };
-  window.LL.matShared = function (cat) { return (matShared[cat] || []).slice(); };
+  window.LL.matShared = function (cat) { return state.pregnancy ? matListOf(state.pregnancy, cat).slice() : []; };
   // Owner sets who may see a category. `mood` can never be shared (also enforced in rules).
   // Claiming an unassigned pregnancy is role-gated (household owner only), mirroring pushNow — a
   // caregiver toggling a share can never become the owner as a side-effect.
@@ -5075,7 +5095,7 @@
     // Her record not answered by the server yet (see matLoaded): this whole write would replace it. A claim just
     // made starts her own read here, and the next tap is answered.
     if (!matLoaded || matOwner !== u.uid) { ensureMaternalListeners(u.uid); return false; }
-    matShared[cat] = (uids || []).slice();
+    matListsFor(p); matShared[cat] = (uids || []).slice();
     var data = {}; MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) data[k] = p[k]; });
     matSent(cat, p, data, matShared[cat]);
     try {
@@ -5124,6 +5144,7 @@
     if (owned && p.ownerUid !== u.uid) return false;        // someone else owns it
     if (!owned && window.LL.role !== 'owner') return false; // unassigned: only the household owner may claim
     if (!owned) { p.ownerUid = u.uid; pregOwner = u.uid; }   // claim (household owner only)
+    matListsFor(p); // before the next line makes it known
     pregShared = (uids || []).slice(); pregSharedFor = p;
     var data = pregJourneyData(p);
     knownPregJourney = stableStringify([data, pregShared]);

@@ -9,6 +9,8 @@
  *   test    trying, set up again, then "I got a positive test": it is the same one, and whoever could see it still can
  *   day     an ordinary day: edited, closed, opened, edited at once, the list changed on the tablet: whoever could see it still can
  *   slow    opened from the phone's own copy and edited before the server has said anything: 2 s away, and with no signal
+ *   health  the sections of her health: the next pregnancy's start with nobody, and an ordinary day leaves them as they are
+ *   both    Mia's is on Pat's screen, so Pat's own health is not read there, when Pat starts the next one
  *   old     a family from before the journey had a record of its own, and a record without the moment it was started
  *   ONLY=born,day  STORE_FROM=<file>  MUT=<words of one broken copy>     --self-test: each broken copy turns its own rows red
  * The REAL page, store, library and rules on the Firestore + Auth emulators. The app's own screens make every record; the
@@ -34,9 +36,20 @@ const MUTANTS = [ // what is broken, the cases that have to see it, the rows tha
     [['return state.pregnancy ? pregListOf(state.pregnancy).slice() : [];', 'return (pregShared || []).slice();']]],
   ['the list that comes with the record is not known as its own', ['day', 'slow'], ['day: opened again, and edited at once: it stands', 'slow: edited before a slow server had answered: it stands', 'slow: edited with no signal, sent the next time: it stands', 'day: Nan taken off on the tablet, edited here: it stands'],
     [['    state.pregnancy = pregSharedFor = p;\n', '    state.pregnancy = p;\n']]],
+  ['the list in the phone\'s own copy is not known as its own', ['slow'], ['slow: edited with no signal, sent the next time: Sam still sees her readings', 'slow: edited before a slow server had answered: Sam still sees her readings'],
+    [['pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);', 'pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); if (doc.metadata.fromCache) pregSharedFor = null; ensureMaternalListeners(uidNow);']]],
   ['"keep it just to me" is taken for no answer', ['alone'], ['alone: kept to herself: nobody'], [['    pregShared = (uids || []).slice(); pregSharedFor = p;\n', '    if (uids && uids.length) pregShared = uids.slice(); pregSharedFor = p;\n']]],
   ['whom she has just ticked is not known as this one\'s', ['test'], ['test: trying set up again: it stands', 'test: a positive test: it stands'], [['.slice(); pregSharedFor = p;\n', '.slice();\n']]],
   ['whom she ticks for the next one is not known as the next one\'s', ['one', 'trying'], ['one: and after an edit: Sam only', 'trying: and after an edit: only Nan'], [['.slice(); pregSharedFor = p;\n', '.slice(); pregSharedFor = pregSharedFor || p;\n']]],
+  ['her health goes on with the last lists', ['health'], ['health: the next one: nobody sees her readings', 'health: she ticks Sam for the pregnancy: her readings stay hers'],
+    [['    matShared = {}; matStarted = p;\n    /* Her own health', '    matStarted = p;\n    /* Her own health']]],
+  ['started while her health is not read here, the lists wait for the answer', ['both'], ['both: her own next one, started from Mia\'s: nobody sees her readings', 'both: and after a reading: nobody'],
+    [["    if (!hhRef || !u || p.ownerUid !== u.uid || (matLoaded && matOwner === u.uid)) return;\n", '    return;\n']]],
+  ['the lists are only emptied once her health is answered', ['both'], ['both: her own next one, started from Mia\'s: nobody sees her readings', 'both: and after a reading: nobody'],
+    [['    matListsFor(p);\n    if (!matLoaded || matOwner !== uidNow) return;', '    if (!matLoaded || matOwner !== uidNow) return;'], ['    var writes = [];\n    Object.keys(MAT_CATS)', '    var writes = []; matListsFor(p);\n    Object.keys(MAT_CATS)']]],
+  ['ticking who may see the pregnancy brings the last health lists back', ['health'], ['health: she ticks Sam for the pregnancy: her readings stay hers'], [['    matListsFor(p); // before the next line makes it known\n', ''], ['    matListsFor(p);\n    if (!matLoaded', '    if (!matLoaded']]],
+  ['her health sheet starts from the last list', ['health'], ['health: and her own sheet says nobody'], [['return state.pregnancy ? matListOf(state.pregnancy, cat).slice() : [];', 'return (matShared[cat] || []).slice();'], ['    matListsFor(p);\n    if (!matLoaded', '    if (!matLoaded']]],
+  ['what she has just shared of her health is taken back', ['health'], ['health: she shares her readings before she says who sees the pregnancy: Sam, after an edit too'], [["return matStarted === p || samePreg(", "return samePreg("]]],
   ['an old family\'s record moves without its list', ['old'], ['old: moved to a record of its own: whoever could see it still can'], [['{ knownPregJourney = null; pregSharedFor = p; }', '{ knownPregJourney = null; }']]],
   ['two without the moment they were started are never the same', ['old'], ['old: without the moment it was started, edited: it stands'], [["if (!a.createdAt && !b.createdAt) return 'same';", "if (!a.createdAt && !b.createdAt) return 'unknown';"]]]
 ];
@@ -145,6 +158,15 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
   };
   const again = async (F, page, line) => { const p = await tab(F, page.ctx, line); await page.close(); await booted(p); p.ctx = page.ctx; return p; };
 
+  // Her readings: entered on her own screen, and who may see them on the server.
+  const her = (F) => {
+      const cat = F.H + '/mhealth/' + F.pat + '/cat/health', bp = async (page, sys) => { await page.waitForFunction(() => window.LL.matReady(), { timeout: 20000 }); await page.evaluate((x) => { closeSheet(); openLogBP(); document.getElementById('bpS').value = x; document.getElementById('bpD').value = 76; saveBP(); }, sys); };
+      const has118 = (j, sys) => !!j && (j.data.bp || []).some((b) => b.sys === sys), reads = async (n, sys, wants) => {
+        const j = await until(async () => { const x = await read(cat); return has118(x, sys) && x; }, 12000); await sleep(1200); const l = ((await read(cat)) || {}).sharedWith; return F.ok(n, j && JSON.stringify(l) === JSON.stringify(wants.map((w) => F[w])), { list: l, there: !!j }); };
+      const shares = async (page) => { if (!(await until(() => page.evaluate((u) => window.LL.matSetShared('health', [u]), F.sam), 12000))) throw new Error('her health could not be shared'); await sleep(800); };
+      return { cat, bp, reads, shares, answered: (page) => page.evaluate(() => window.LL.matReady()) };
+  };
+
   const CASES = {
     born: async (F) => {
       const { page, sam, was } = await after(F, true); const own = await expecting(page), d = await saved(F, page, was);
@@ -204,13 +226,37 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
     },
     slow: async (F) => {
       let page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam, F.nan]); await edit(F, page, 'Otter plan');
+      const { cat, bp, reads, shares, answered } = her(F); await bp(page, 118); await shares(page); await reads('(her health is shared with Sam)', 118, ['sam']);
+      const still = async (n) => { if (!(await until(() => answered(page), 20000))) throw new Error('her health was never answered'); await sleep(1200); const l = ((await read(cat)) || {}).sharedWith; F.ok(n, JSON.stringify(l) === JSON.stringify([F.sam]), l); };
       const there = () => page.waitForFunction(() => !!state.pregnancy, { timeout: 15000, polling: 20 }), arrives = async (text) => { const x = await until(async () => (await read(F.at)).data.birthPlan === text, 40000); await sleep(1500); return !!x; };
       page = await again(F, page, 'none'); await there(); await writes(page, 'Heron plan'); await sleep(2500);
       const own = await page.evaluate(() => window.LL.pregJourneyShared().length); F.ok('slow: with no signal, her own sheet still says who sees it', own === 2, own);
       F.ok('(it has not reached the server yet)', (await read(F.at)).data.birthPlan === 'Otter plan');
-      page = await again(F, page); F.ok('(it is sent the next time)', await arrives('Heron plan')); await F.list('slow: edited with no signal, sent the next time: it stands', ['sam', 'nan']);
+      page = await again(F, page); F.ok('(it is sent the next time)', await arrives('Heron plan')); await F.list('slow: edited with no signal, sent the next time: it stands', ['sam', 'nan']); await still('slow: edited with no signal, sent the next time: Sam still sees her readings');
       slow.said = 0; const p = await tab(F, page.ctx, 'slow'); await page.close(); page = Object.assign(p, { ctx: page.ctx }); await there(); await writes(page, 'Crane plan'); const said = slow.said;
-      F.ok('(the server had said nothing when she wrote)', said === 0, said); F.ok('(it arrives)', await arrives('Crane plan')); await F.list('slow: edited before a slow server had answered: it stands', ['sam', 'nan']);
+      F.ok('(the server had said nothing when she wrote)', said === 0, said); F.ok('(it arrives)', await arrives('Crane plan')); await F.list('slow: edited before a slow server had answered: it stands', ['sam', 'nan']); await still('slow: edited before a slow server had answered: Sam still sees her readings');
+    },
+    health: async (F) => {
+      const { cat, bp, reads, shares } = her(F);
+      let page = await phone(F, 'pat'); await expecting(page); let was = await saved(F, page, null); await tells(page, [F.sam]); await bp(page, 118); await shares(page);
+      await reads('health: shared with Sam', 118, ['sam']); page = await again(F, page); await until(async () => (await day(page)) === was, 12000); await until(() => page.evaluate(() => (state.pregnancy.bp || []).length > 0), 12000); await bp(page, 121);
+      await reads('health: opened again, another reading: it stands', 121, ['sam']);
+      await born(page); await expecting(page); let d = await saved(F, page, was); const own = await page.evaluate(() => window.LL.matShared('health'));
+      let l = ((await read(cat)) || {}).sharedWith; F.ok('health: the next one: nobody sees her readings', !(l || []).length, l); F.ok('health: and her own sheet says nobody', !own.length, own);
+      await tells(page, [F.sam]); await bp(page, 124); await reads('health: she ticks Sam for the pregnancy: her readings stay hers', 124, []);
+      const tablet = await phone(F, 'pat'); if (!(await until(async () => (await day(tablet)) === d, 12000))) throw new Error('it never came to the tablet');
+      await shares(tablet); await bp(page, 127); await reads('health: shared with Sam on the tablet, another reading here: Sam', 127, ['sam']); await tablet.close();
+      // Another one, and this time her health is shared while nobody has been told of the pregnancy.
+      await born(page); was = d; await expecting(page); d = await saved(F, page, was); await shares(page); await bp(page, 131);
+      await reads('health: she shares her readings before she says who sees the pregnancy: Sam, after an edit too', 131, ['sam']); await F.list('health: and the pregnancy itself: nobody', []);
+    },
+    both: async (F) => {
+      const { cat, bp, reads, shares, answered } = her(F); let page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam]); await bp(page, 118); await shares(page); await reads('(Pat\'s health is shared with Sam)', 118, ['sam']); await born(page);
+      const mia = await phone(F, 'mia'); await until(async () => !(await day(mia)), 5000); await expecting(mia); const hers = await until(() => day(mia), 5000); await tells(mia, [F.pat]); await sleep(800); page = await again(F, page);
+      if (!(await until(async () => (await day(page)) === hers, 12000))) throw new Error('Mia\'s never came to Pat\'s screen');
+      await expecting(page); await saved(F, page, hers); if (!(await until(() => answered(page), 12000))) throw new Error('her health was never answered'); await sleep(1200);
+      const l = ((await read(cat)) || {}).sharedWith; F.ok('both: her own next one, started from Mia\'s: nobody sees her readings', l && !l.length, l);
+      await bp(page, 124); await reads('both: and after a reading: nobody', 124, []); await shares(page); await bp(page, 127); await reads('both: then shared with Sam, and another reading: Sam', 127, ['sam']);
     },
     old: async (F) => {
       let page = await phone(F, 'pat'); await expecting(page); await saved(F, page, null); await tells(page, [F.sam]); await page.close();
