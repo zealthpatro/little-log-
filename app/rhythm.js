@@ -165,8 +165,8 @@
   /* Awake gaps by day. The first nap's gap runs from the morning wake to the next daytime sleep: a morning wake is
      the end, before noon, of a sleep that began in the night (6pm to 6am, so a 7pm bedtime counts and a 6:30pm
      catnap ending at 7:10pm does not). Every other daytime gap is "between naps". */
-  function napGaps(events, babyId, now) {
-    var since = now - WINDOW_DAYS * DAY, list = sleeps(events, babyId, since - DAY, now + 1);
+  function napGaps(events, babyId, now, days) {
+    var since = now - (days || WINDOW_DAYS) * DAY, list = sleeps(events, babyId, since - DAY, now + 1);
     var first = [], later = [];
     for (var i = 1; i < list.length; i++) {
       var prev = list[i - 1], cur = list[i];
@@ -184,8 +184,8 @@
   }
   /* Daytime milk feeds, start to start. A feed logged by two people (a different person, within 10 minutes) is one
      feed here; both entries stay in the log untouched. Water and solids are not milk feeds, so they are not gaps. */
-  function feedGapsOf(events, babyId, now) {
-    var since = now - WINDOW_DAYS * DAY, feeds = [];
+  function feedGapsOf(events, babyId, now, days) {
+    var since = now - (days || WINDOW_DAYS) * DAY, feeds = [];
     mine(events, babyId, 'feed', since, now + 1).forEach(function (e) {
       if (e.method === 'water' || e.method === 'solids') return;
       var last = feeds[feeds.length - 1];
@@ -250,6 +250,7 @@
 
   var api = { note: note, lastLines: lastLines, ownLine: ownLine, clock: clock, when: when, NOTE_TYPES: NOTE_TYPES, OWN_LINE_MAX: OWN_LINE_MAX,
     rhythm: rhythm, usualLines: usualLines, said: said, dur: dur, span: span, sleeps: sleeps, isDaytime: isDaytime, napGaps: napGaps, feedGapsOf: feedGapsOf,
+    range: range, longestNight: longestNight, isNightStart: isNightStart, NAP_MIN: NAP_MIN, NIGHT_MIN: NIGHT_MIN,
     MIN_GAPS: MIN_GAPS, WINDOW_DAYS: WINDOW_DAYS, MAX_WIDTH: MAX_WIDTH };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CubbyRhythm = api;

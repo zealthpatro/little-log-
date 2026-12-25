@@ -25,6 +25,8 @@
  *   T  Things of hers still on their way when she signs out (a toast, a sheet, a redraw, a photo) are never painted.
  *   K  The next person signs in and opens every one of those layers: each works, with no error.
  *   S  Someone signs in over someone else, with no sign-in screen in between: her page is drawn and stays.
+ *   W  Una leaves with a kick count, a contraction timer, a typed word and a photo under way, or with a photo or a file still
+ *      loading: the next person starts with none of it, and she finds her count and timer again.
  *   O  Someone who is only offline, or whose sign-in is being renewed, keeps her page: emptying it is never called.
  *
  * What the page holds is asked three ways, each of which first finds the name while she is signed in: the text of
@@ -190,7 +192,7 @@ async function until(fn, ms) {
   const newTab = async () => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => errs.push(e.message));
+    page.on('pageerror', (e) => errs.push(e.message + ' ' + String(e.stack || '').split('\n').slice(1, 3).map((l) => l.trim().slice(0, 60)).join(' < ')));
     await reportCrash(page, 'page ' + (++pages));
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
@@ -258,6 +260,8 @@ async function until(fn, ms) {
     persist(); viewingPreg = true; pregView = 'care'; render();
   }, who);
 
+  const ONLY = process.env.SIGNOUT_ONLY || '';   // SIGNOUT_ONLY=W runs that section by itself
+  if (ONLY !== 'W') {
   /* ================================================================================================ */
   console.log('A. Ann logs out from her baby\'s Health tab, then from her Album');
   const annUid = await makeAccount('ann@signoutpage.test'), beaUid = await makeAccount('bea@signoutpage.test');
@@ -613,6 +617,155 @@ async function until(fn, ms) {
   const h2out = await until(async () => { const w = await where(H2, 'Quillon'); return gone(w) ? w : null; }, 45000);
   ok('H and the second tab empties by itself', !!h2out, await where(H2, 'Quillon'));
   await shot(H2, 'H-second-tab');
+  }
+
+  /* ================================================================================================ */
+  console.log('W. Una leaves with things under way, and Vic starts with a page of his own');
+  const unaUid = await makeAccount('una@signoutpage.test'), vicUid = await makeAccount('vic@signoutpage.test');
+  const R = await newTab();
+  await R.evaluate(() => {
+    // Photos and files can be made to take as long as a row needs: held, they load when it says so.
+    window.__held = []; window.__hold = false;
+    const Real = window.Image;
+    window.Image = function (w, h) {
+      const i = new Real(w, h);
+      if (window.__hold) Object.defineProperty(i, 'src', { configurable: true, get() { return ''; }, set(v) { window.__held.push({ what: window.__what, go: () => { delete i.src; i.src = v; } }); } });
+      return i;
+    };
+    const read = FileReader.prototype.readAsText;
+    FileReader.prototype.readAsText = function () { const a = arguments; if (window.__hold) window.__held.push({ what: window.__what, go: () => read.apply(this, a) }); else read.apply(this, a); };
+    window.__letGo = (what) => { window.__hold = false; const those = window.__held.filter((h) => !what || h.what === what); window.__held = window.__held.filter((h) => !those.includes(h)); those.forEach((h) => h.go()); return those.length; };
+    window.__photo = () => { const c = document.createElement('canvas'); c.width = c.height = 60; const g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 60, 60);
+      return new Promise((res) => c.toBlob((b) => res(new File([b], 'una.png', { type: 'image/png' })))); };
+    window.__screen = () => { const s = document.getElementById('sheet'), app = document.getElementById('app');
+      return { sheet: s.classList.contains('show') ? s.textContent.trim().slice(0, 70) : '', canvas: app.querySelectorAll('canvas').length, tabs: /Photos\s*Memories\s*Moments/.test(app.textContent) }; };
+  });
+  let unaHas = false;
+  const una = async () => {
+    await signIn(R, 'una@signoutpage.test'); if (!ok('(Una is in)', await booted(R, unaUid))) return false;
+    await quiet(R);
+    if (unaHas) return !!(await until(() => R.evaluate(() => !!(state.babies.length && state.pregnancy && (state.pregnancy.careTeam || []).length)), 10000));
+    await giveBaby(R, 'Quillon'); await givePregnancy(R, 'Xanthe Vole'); await sleep(900); return unaHas = true;
+  };
+  const vic = async () => {
+    await signIn(R, 'vic@signoutpage.test'); if (!ok('(Vic is in)', await booted(R, vicUid))) return false;
+    await quiet(R); await giveBaby(R, 'Bramwell'); await givePregnancy(R, 'Ysolde Finch'); await sleep(900); return true;
+  };
+  const leaves = async () => { await R.evaluate(() => { try { closeSheet(); } catch (e) {} window.LL.signOut(); }); ok('(she logs out)', await atDoor(R)); await sleep(600); };
+
+  let hers = null;
+  // Her count and her timer as the server has them, wherever in her record they live.
+  const onServer = async () => { const d = ((await adminGet('households/' + await hidOf(unaUid) + '/pregnancy/' + unaUid)) || {}).data || {};
+    return !!(hers && d.kickOpen && d.kickOpen.count === 3 && d.kickOpen.start === hers.kickAt && d.contractionOpen && d.contractionOpen.start === hers.timerAt); };
+  if (await una()) {
+    const mine = await R.evaluate(async () => {
+      tapKick(); tapKick(); tapKick(); closeSheet();
+      toggleContraction(); closeSheet();
+      openFoodPrefs(); const a = document.getElementById('customAllergy'); a.value = 'sesame'; a.dispatchEvent(new Event('input', { bubbles: true })); closeSheet();
+      loadPhoto({ files: [await window.__photo()] }); await new Promise((r) => setTimeout(r, 400)); viewingPreg = false; go('album');
+      surfaceDayTs = Date.now() - 3 * 86400000; surfacePicked = true;   // she is looking at an earlier day
+      return { kicks: (state.pregnancy.kickOpen || {}).count, timing: !!state.pregnancy.contractionOpen, screen: window.__screen(), kickAt: state.pregnancy.kickOpen.start, timerAt: state.pregnancy.contractionOpen.start };
+    });
+    hers = mine;
+    ok('(Una has counted 3 kicks, is timing a contraction, has typed an allergy, and has a photo open in her Album)', mine.kicks === 3 && mine.timing && mine.screen.canvas > 0 && !mine.screen.tabs, mine);
+    ok('(her count and her timer are on the server)', await until(onServer, 10000)); await leaves(); await sleep(1500);
+    ok('W leaving wrote nothing over them', await onServer());
+  }
+  if (await vic()) {
+    const his = await R.evaluate(async () => {
+      const out = { today: dayKey(surfaceDay()) === dayKey(Date.now()) };
+      viewingPreg = false; go('album'); await new Promise((r) => setTimeout(r, 200)); out.album = window.__screen();
+      openFoodPrefs(); out.allergy = document.getElementById('customAllergy').value; closeSheet();
+      const t0 = Date.now();
+      tapKick(); out.kicks = (state.pregnancy.kickOpen || {}).count; out.ownKicks = (state.pregnancy.kickOpen || {}).start >= t0; closeSheet();
+      toggleContraction(); out.filed = (state.pregnancy.contractions || []).length; out.ownTimer = !!(state.pregnancy.contractionOpen && state.pregnancy.contractionOpen.start >= t0); closeSheet();
+      return out;
+    });
+    await shot(R, 'W-album');
+    ok('W his Album opens on his own photos', his.album.canvas === 0 && his.album.tabs, his.album);
+    ok('W he is shown today', his.today, his.today);
+    ok('W his allergy box is empty', his.allergy === '', his.allergy);
+    ok('W his first kick is his first kick', his.kicks === 1 && his.ownKicks, his);
+    ok('W his contraction timer starts with his own', his.filed === 0 && his.ownTimer, his);
+    await leaves();
+  }
+  if (await una()) {
+    const back = await R.evaluate(() => { const k = kickResume(), c = contractionResume(); return { kicks: k && k.count, kickAt: k && k.start, timerAt: c && c.start }; });
+    ok('W and Una finds her own count and timer where she left them, on the server too', back.kicks === 3 && back.kickAt === hers.kickAt && back.timerAt === hers.timerAt && await onServer(), { back, hers });
+  }
+
+  // Each of these is chosen by Una and still loading when she goes.
+  const LOADS = {
+    'a photo for her Album': (f) => loadPhoto({ files: [f] }),
+    'a keepsake made from an entry': () => makeMomentFromPhoto(document.createElement('canvas').toDataURL(), 'Quillon', Date.now()),
+    'a monthly photo': (f) => { pendingMonth = 0; handleMonthly({ files: [f], value: '' }); },
+    'a photo of a meal': (f) => { openFeed(); loadFoodPhoto({ files: [f] }); },
+    'a photo of an activity': (f) => { openActivity(); loadActivityPhoto({ files: [f] }); },
+    'a photo for a memory card': (f) => { openMemoryCard(); cardPhoto({ files: [f] }); },
+    'a photo for the birth poster': (f) => { openBirthPoster(); posterPhoto({ files: [f] }, 0); },
+    'a file of older entries': () => importChoose({ files: [new File(['Quillon,feed'], 'una.csv', { type: 'text/csv' })] }),
+    'a finished memory card': () => { openMemoryCard(); genCard(); },
+    'a finished birth poster': () => { openBirthPoster(); genPoster(); },
+    'then and now': () => { pickSel = ['up0', 'up1']; genThenNow(); },
+    'the first year on one page': () => makeCollage(),
+    'a monthly photo she looks at': () => viewMonthly(0),
+    'a memory card going into her album': () => { cardDraft = { month: 0, photoData: null }; saveCardImg(); },
+    'a poster going into her album': () => savePosterImg()
+  };
+  const ALL = Object.keys(LOADS), FIRST = ALL[0];
+  const start = (what) => R.evaluate(async (name, src) => { try { viewingPreg = false; const f = await window.__photo(); window.__what = name;
+    // Two monthly photos of hers, a card she has made, and artwork this phone has not loaded yet.
+    const d = document.createElement('canvas'); d.width = d.height = 60; const u = window._lastCard = d.toDataURL('image/png');
+    state.photos = [0, 1].map((n) => ({ id: 'up' + n, babyId: state.activeBabyId, photoId: 'upp' + n, slot: n, clean: true, caption: 'Quillon', createdAt: Date.now() - n * 1000 }));
+    PhotoStore.map.upp0 = PhotoStore.map.upp1 = u; _ksArtImg = null; _posterArtP = null; window.useTaste = () => true;
+    window.__hold = true; (0, eval)('(' + src + ')')(f); await new Promise((r) => setTimeout(r, 250)); return window.__held.some((h) => h.what === name) ? '' : 'nothing is loading'; } catch (e) { return String(e && e.message || e); } }, what, LOADS[what].toString());
+  const album = () => R.evaluate(async () => { const now = window.__screen(); now.photos = state.photos.length; try { closeSheet(); } catch (e) {} viewingPreg = false; go('album'); await new Promise((r) => setTimeout(r, 200)); const a = window.__screen(); photoEditor = null; prepState = null; state.photos = []; go('home'); return { now, album: a }; });
+  const nothing = (x) => !x.now.photos && !x.now.sheet && !x.now.canvas && x.album.tabs && !x.album.canvas;
+  for (const when of ['just as she goes', 'once she is back herself', 'at the door', 'once Vic is in']) {
+    if (!(await una())) break;
+    const these = /she/.test(when) ? [FIRST] : ALL, bad = {};
+    for (const what of these) { const e = await start(what); if (e) bad[what] = e; }
+    ok('(' + (these.length > 1 ? 'all ' + these.length + ' things of hers are' : FIRST + ' is') + ' still loading when Una goes)', !Object.keys(bad).length, bad);
+    // The page is emptied a moment before the sign-out itself is through: let it finish loading in between.
+    if (when === 'just as she goes') await R.evaluate(() => { const A = window.LL.auth, real = A.signOut; A.signOut = async function () { delete A.signOut; if (A.signOut !== real) A.signOut = real; window.__between = window.__letGo(); await new Promise((r) => setTimeout(r, 500)); return real.call(A); }; });
+    await leaves();
+    if (when === 'just as she goes') ok('(it loaded in between)', await R.evaluate(() => window.__between > 0));
+    if (when === 'at the door') { ok('(they load at the door)', await R.evaluate(() => window.__letGo()) >= ALL.length); await sleep(700); }
+    if (!(await (when === 'once she is back herself' ? una : vic)())) break;
+    if (!/^once/.test(when)) { const seen = await album(); ok('W what finishes loading ' + when + ' opens nothing by itself', nothing(seen), seen); }
+    else for (const what of these) {
+      await R.evaluate((name) => { viewingPreg = false; go('home'); window.__letGo(name); }, what); await sleep(600);
+      const seen = await album(); ok('W ' + what + ' that finishes loading ' + when + ' opens nothing by itself', nothing(seen), seen);
+    }
+    await leaves();
+  }
+
+  // The other ways to leave: her session ends elsewhere (a second tab, a refused token), or someone signs in over her.
+  for (const how of ['her session ends elsewhere', 'Vic signs in over her']) {
+    if (!(await una())) break;
+    ok('(a photo is open in her Album again)', await R.evaluate(async () => { viewingPreg = false; loadPhoto({ files: [await window.__photo()] }); await new Promise((r) => setTimeout(r, 400)); go('album'); return window.__screen().canvas > 0; }));
+    if (how === 'her session ends elsewhere') { await R.evaluate(() => { window.LL.auth.signOut(); }); ok('(she is at the door)', await atDoor(R)); await sleep(600); }
+    if (!(await vic())) break;
+    const seen = await R.evaluate(async () => { viewingPreg = false; go('album'); await new Promise((r) => setTimeout(r, 200)); return window.__screen(); });
+    ok('W ' + how + ': his Album opens on his own photos', !seen.canvas && seen.tabs, seen);
+    await leaves();
+  }
+  // Work on a photo that takes a few seconds: a video being recorded, a background being cut out.
+  const WORK = {
+    'a video': () => { window.__given = 0; window.saveFile = () => { window.__given++; }; navigator.canShare = () => false; recordVideo(); return _recording; },
+    'a cut-out': () => { window.__given = 0; window.refundTaste = () => { window.__given++; }; window.useTaste = () => true; window.getSegmenter = () => new Promise((res, rej) => setTimeout(() => rej(new Error('late')), 9000)); cutoutBackground(); return true; }
+  };
+  for (const what of Object.keys(WORK)) {
+    if (!(await una())) break;
+    const began = await R.evaluate(async (src) => { viewingPreg = false; loadPhoto({ files: [await window.__photo()] }); await new Promise((r) => setTimeout(r, 400)); go('album'); window.__t = Date.now(); return (0, eval)('(' + src + ')')(); }, WORK[what].toString());
+    ok('(' + what + ' is being made when Una goes)', began === true);
+    await leaves();
+    if (!(await vic())) break;
+    await until(() => R.evaluate(() => Date.now() - window.__t > 10500), 12000);
+    const end = await R.evaluate(() => ({ given: window.__given, toast: document.getElementById('toast').classList.contains('show') ? document.getElementById('toast').textContent.trim() : '', busy: _recording }));
+    ok('W ' + what + ' of hers is not handed to him, nor anything said about it', !end.given && !/video|cutout/i.test(end.toast) && !end.busy, end);
+    await leaves();
+  }
 
   ok('no page errors', errs.length === 0, errs);
   console.log(`\n${fail ? 'FAIL' : 'PASS'} — ${pass} passed, ${fail} failed`);

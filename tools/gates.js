@@ -106,6 +106,8 @@ const TREE = [
   /* Two functions of one name in one scope: the later one wins and nothing says so. Read with Node's own acorn. */
   { name: 'name-twice',     cmd: ['node', 'tools/name_twice_check.js'] },
   { name: 'name-twice-red', cmd: ['node', 'tools/name_twice_check.js', '--self-test'] },
+  { name: 'left-on-page',   cmd: ['node', 'tools/left_on_page_check.js'] }, // every variable the page changes is cleared when someone leaves, or is on the list with its reason
+  { name: 'left-on-page-red', cmd: ['node', 'tools/left_on_page_check.js', '--self-test'] },
   /* Claims the app does not keep (item-by-item sharing, 170 countries, export for everyone). */
   { name: 'claims-truth',   cmd: ['python3', 'tools/claims_truth_check.py'] },
   { name: 'claims-truth-red', cmd: ['python3', 'tools/claims_truth_check.py', '--self-test'] },
@@ -282,6 +284,7 @@ const TREE = [
      never reach it; midnight, a clock change and twins. Pure node, plus the sheet's and the card's own code from index.html
      run in node. Every broken copy listed in the file seen red. */
   { name: 'rhythm',          cmd: ['node', 'tools/rhythm_check.js', '--self-test'], mut: mutOf('tools/rhythm_check.js', 'app/rhythm.js', 'app/index.html', 'app/sw.js') },
+  { name: 'changed',         cmd: ['node', 'tools/changed_check.js', '--self-test'], mut: mutOf('tools/changed_check.js', 'app/changed.js', 'app/rhythm.js', 'app/since-rules.js', 'app/usage-allowlist.js', 'app/index.html') },
   { name: 'fever-net',       cmd: ['node', 'tools/fever_safety_net_check.js', 'url'] },
   { name: 'family-entry',    cmd: ['node', 'tools/family_entry_mode_check.js', 'url'] },
   { name: 'first-entry',     cmd: ['node', 'tools/first_entry_line_check.js', 'url'] },
