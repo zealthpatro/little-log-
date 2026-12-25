@@ -266,7 +266,7 @@ function homeBox(html, o) {
   const store = {};
   const ctx = {
     console, Math, Date, JSON, Object, Array, String, Number, isFinite, setTimeout,
-    state: o.state, now: () => clock.t, myLossHolding: () => !!o.loss, quickUid: () => 'u_sam', render: () => {}, view: 'home', go: (v) => { ctx.view = v; out.went = v; },
+    state: o.state, now: () => clock.t, myLossHolding: () => !!o.loss, todayOn: () => !!o.newHome, quickUid: () => 'u_sam', render: () => {}, view: 'home', go: (v) => { ctx.view = v; out.went = v; },
     toast: (t) => out.toasts.push(t), escapeHtml: (x) => (x ? String(x) : '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     fmtDur: (ms) => { const s2 = Math.floor(ms / 1000), h = Math.floor(s2 / 3600), m = Math.floor((s2 % 3600) / 60), sec = s2 % 60; return h > 0 ? (m ? h + 'h ' + m + 'm' : h + 'h') : (m > 0 ? m + 'm' : sec + 's'); },
     fmtClock: null, dayKey: (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); },
@@ -378,6 +378,9 @@ function cardFlowChecks(html, quiet) {
   const free = b2.ctx.wakeWindowLine(), card = b2.ctx.rhythmCard();
   const said = (/has usually slept again between [^.]+ after waking\./.exec(free) || [''])[0];
   ok('where the free line has a range, the card says that same sentence, not "taking shape"', !!said && card.indexOf(said) > 0 && !/taking shape/.test(card), [said, card.slice(0, 400)]);
+  // The new Today says how long the baby has been awake in its first line, so there the card is headed by whose it is.
+  const heading = (c) => (/class="rh-h">([^<]*)</.exec(c) || ['', c.slice(0, 300)])[1], fresh = homeBox(html, { now: at(2026, 12, 23, 8, 0), state: st(fam.slice()), newHome: true }).ctx.rhythmCard();
+  ok('the card is headed by the time awake, and on the new Today by whose rhythm it is', /awake/i.test(heading(card)) && heading(fresh) === "Bo's rhythm", [heading(card), heading(fresh)]);
   ok('and counts it by the gaps it came from', /From 8 nap gaps/.test(card), (/From [^.]+\./.exec(card) || [''])[0]);
   // A seeded sweep of made-up families: whatever today's line says, the card says or still stands beside it.
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -446,6 +449,7 @@ const FLOW_MUTANTS = [
   ['the bar adds the two ranges', 'have=Math.min(Math.max(rs[0].firstNap.n, rs[0].laterNaps.n), need)', 'have=Math.min(rs[0].firstNap.n+rs[0].laterNaps.n, need)'],
   ['the free line is dropped by the card', "  if(!out.main){ const fl=rhythmFreeLine(b); if(fl){ out.main=fl.main; out.gaps=fl.n; } }\n", ''],
   ['"taking shape" while the free line has a range', ' && !rhythmFreeLine(bs[0])){', '){'],
+  ['the new Today says the time awake twice', '(now1&&!todayOn())', '(now1)'],
   ['a hidden card still speaks in the note', '(rhythmOpen() && !rhythmHidden()) ?', 'rhythmOpen() ?'],
   ['the switch does nothing', "  try{ localStorage.setItem(rhythmHiddenKey(), was?'0':'1'); }catch(e){}\n", ''],
   ['Undo hands her back to the old line\'s ×', "function showRhythm(){ try{ localStorage.setItem(rhythmHiddenKey(),'0'); }", "function showRhythm(){ try{ localStorage.removeItem(rhythmHiddenKey()); }"],
