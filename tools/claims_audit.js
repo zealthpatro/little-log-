@@ -69,8 +69,8 @@ async function shoot(page, file, height) {
   await page.reload({ waitUntil: 'networkidle2' });
   await sleep(1800);
 
-  // ---- CLAIM 1: account deletion is reachable from all three full-shell screens (5.1.1(v)) ------
-  for (const screen of ['renderOnboard', 'renderCaregiverWaiting', 'renderLossHolding']) {
+  // ---- CLAIM 1: account deletion is reachable from all four full-shell screens (5.1.1(v)) ------
+  for (const screen of ['renderOnboard', 'renderCaregiverWaiting', 'renderLossHolding', 'renderFamilyWait']) {
     await page.evaluate((fn) => { try { document.getElementById('sheet').classList.remove('show'); } catch (e) {} eval(fn + '()'); }, screen);
     await sleep(400);
     const c = await page.evaluate(() => {

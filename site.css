@@ -497,3 +497,26 @@ html:has(.homex) body{background:#FDFBF6;}
   .homex .hx-why-i b{font-size:17px;}
   .homex .hx-why-i span{font-size:15px;}
 }
+
+/* Tap targets on touch screens: every control reaches 44px (Apple HIG, WCAG 2.5.5), the same floor the app holds
+   (tools/touch_target_check.js). Boxes keep the size they are drawn at, because growing a nav link or a footer link
+   moves type on every page; a transparent ::after carries the hit area instead, centred and exactly 44px tall. */
+@media(pointer:coarse),(max-width:640px){
+  .nav-brand,.nav-tabs a,.nav-about summary,.nav-cta,.nav-install,.nav-menu a,.crumbs a,.foot .fl a,footer.src a{position:relative}
+  .nav-brand::after,.nav-tabs a::after,.nav-about summary::after,.nav-cta::after,.nav-install::after,.nav-menu a::after,.crumbs a::after,.foot .fl a::after,footer.src a::after{
+    content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+  /* the About caret already uses summary::after, so the hit area for that one rides on summary::before */
+  .nav-about summary::after{content:"▾";position:static;width:auto;height:auto;transform:none;display:inline-block}
+  .nav-about summary::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+  .nav-tabs a,.nav-about summary{padding-top:10px;padding-bottom:10px}
+  .nav-tabs{row-gap:4px}
+  .install-cta{min-height:44px}
+  /* footer links wrap in rows only 34px apart, so a pseudo-element would overlap its neighbours: the boxes grow instead */
+  .foot .fl{gap:0 18px}
+  .foot .fl a{display:inline-flex;align-items:center;min-height:44px}
+}
+
+/* Section headings and intros keep the page's side margin on phones; a .wrap section already has one. */
+@media(max-width:640px){.section:not(.wrap)>h2,.section:not(.wrap)>.lead2,.section:not(.wrap)>.trust{padding-left:20px;padding-right:20px}.section:not(.wrap)>.pricebox{margin-left:20px;margin-right:20px}}
+/* The line under a hero button clears the button's shadow. */
+.homex .hx-copy div+p.hx-fineprint{margin-top:18px}

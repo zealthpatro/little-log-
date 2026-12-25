@@ -62,6 +62,8 @@ const CASES = [
   await cdp.send('Network.setBypassServiceWorker', { bypass: true });
   const boot = async (w, h, theme, state) => {
     await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    // the Mac may be in dark mode: light means light, not just a missing night attribute
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme === 'night' ? 'dark' : 'light' }]);
     if (state) {
       await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
       await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('cubby-quick-uid', 'local'); localStorage.setItem('little-log-v1', JSON.stringify(s)); }, state);
@@ -128,14 +130,14 @@ const CASES = [
       const t = document.getElementById('toast'); new MutationObserver(() => { if (!t.classList.contains('show') && !window.__t1) window.__t1 = performance.now(); }).observe(t, { attributes: true }); });
     await sleep(300);
     const u = await placeOf(page, '#toast .toast-act');
-    await sleep(5600);
+    await sleep(8600);   // an Undo toast stays 8 s (T126)
     const gone = await page.evaluate(() => ({ show: document.getElementById('toast').classList.contains('show'), ms: window.__t1 ? Math.round(window.__t1 - window.__t0) : null }));
     visibleMs = gone.ms;
     ok(at + ' Undo left alone goes by itself', !gone.show, gone);
     if (u) ok(at + ' and leaves nothing catching taps where Undo was', !(await hitAt(page, u.x, u.y, '#toast')).inside);
   }
 
-  console.log('\nREPORT (not graded): Undo stays up ' + visibleMs + ' ms when left alone (opts.ms default 5000).');
+  console.log('\nREPORT (not graded): Undo stays up ' + visibleMs + ' ms when left alone (the Undo default, 8 s).');
   ok('no page errors', errs.length === 0, errs.slice(0, 3));
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
