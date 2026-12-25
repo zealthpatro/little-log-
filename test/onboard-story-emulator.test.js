@@ -10,6 +10,11 @@
  *   C. Olive invites Sam by email. Sam signs in, is asked first, joins, and gets the two joining steps:
  *      "You're in", Olive named, Bo named. He says who he is. On the server his memberInfo entry holds it,
  *      written by field path: Olive's entry, Bo and the nappy are untouched (the whole-field overwrite rule).
+ *   D. A pregnancy started from the story after the last one was closed on another device is shared with nobody (T140).
+ *   E. Dee has the iPhone app open, signed out, when Olive's invite link arrives (T139): the welcome turns into
+ *      the invite, she signs in and joins, and still gets the two joining steps, never the owner's first open.
+ *   F. Two phones on one family, both on the first step: one sets up Robin, the other steps aside for Robin's home by
+ *      itself, and the family holds one baby. F2: the same with a pregnancy.
  *
  *   node test/onboard-story-emulator.test.js               (rules = ./firestore.rules)
  *   SHOT_DIR=/abs/dir node test/onboard-story-emulator.test.js    also save screenshots
@@ -302,6 +307,100 @@ async function until(fn, ms) {
   const jNow = await joRead();
   ok('D and Jo may not read it', jNow === 'permission-denied', jNow);
   await W.ctx.close(); await J.ctx.close();
+
+  /* ================================================================================================ */
+  /* The invite that arrives while the app is already open (T139, v539): Dee has Cubby open on its signed-out
+     welcome in the iPhone app when Olive's invite link brings it forward. The link goes through the real
+     appUrlOpen listener app/native-bridge.js registers (the Capacitor object the wrapper injects is stood in,
+     as test/invite-while-open.test.js does). The welcome turns into the invite, she signs in, is asked, joins,
+     and still gets the story's two joining steps, never the owner's first open. */
+  console.log('\nE. an invite accepted while the app is already open still shows the two joining steps');
+  const einv = await A.page.evaluate((email) => {
+    const u = window.LL.auth.currentUser;
+    return Promise.all([
+      window.LL.db.collection('invites').doc(email).set({ householdId: window.LL.householdId, role: 'caregiver', relationship: 'Grandma', name: '',
+        invitedBy: u.uid, status: 'pending', fromEmail: u.email.toLowerCase(), invitedByName: 'Olive' }),
+      window.LL.db.doc('households/' + window.LL.householdId).update(new firebase.firestore.FieldPath('pendingInvites', email), { name: '', relationship: 'Grandma', role: 'caregiver', at: Date.now() }),
+    ]).then(() => 'ok', (e) => e && e.code);
+  }, 'dee@obstory.test');
+  ok('E Olive invites Dee', einv === 'ok', einv);
+  const dctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+  const D = await dctx.newPage();
+  D.on('pageerror', (e) => errs.push('dee@obstory.test: ' + e.message));
+  await D.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await D.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+  await D.evaluateOnNewDocument(() => {
+    window.__open = [];
+    window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios', Plugins: { App: {
+      addListener: (n, cb) => { if (n === 'appUrlOpen') window.__open.push(cb); return { remove() {} }; },
+      getLaunchUrl: () => Promise.resolve({}) } } };
+  });
+  await D.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
+  await D.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 20000 });
+  const welcome = await until(async () => D.evaluate(() => { const ov = document.getElementById('llAuthOv'); return ov && ov.querySelector('.ll-email-row') ? { inv: !!ov.querySelector('.lp-inv'), listening: window.__open.length } : null; }), 20000);
+  ok('E the app is open on its ordinary signed-out welcome, the link listener registered', !!welcome && !welcome.inv && welcome.listening > 0, welcome);
+  await D.evaluate(() => window.__open.forEach((cb) => cb({ url: 'https://little-cubby.com/app/?join=1' })));
+  const invited = await until(async () => D.evaluate(() => { const ov = document.getElementById('llAuthOv'); return ov && ov.querySelector('.lp-inv') && /invited/i.test(ov.innerText) ? true : null; }), 10000);
+  ok('E the link turns the open welcome into "You\'re invited"', !!invited);
+  await shot(D, 'emu-5-invited-open');
+  await makeAccount('dee@obstory.test');
+  await D.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), 'dee@obstory.test', PW);
+  const dAsked = await until(async () => D.evaluate(() => { const s = document.getElementById('sheet'); return !!(s && s.classList.contains('show') && /invited/i.test(s.innerText)); }) || null, 30000);
+  ok('E signed in, Dee is asked first', !!dAsked);
+  const dBefore = await adminGet('households/' + hid);
+  await D.evaluate(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent.trim() === 'Join the family'); if (b) b.click(); });
+  s = await waitStep(D, 'join1', 40000);
+  ok('E she gets the first joining step, not the owner\'s first open', s && s.step === 'join1', s);
+  ok('E it names who added her and to whose Cubby', s && /Olive added you to Bo's Cubby/.test(s.text), s && s.text);
+  await shot(D, 'emu-6-join1-open');
+  await tap(D, '[data-obs-act="primary"]');
+  s = await waitStep(D, 'join2');
+  ok('E then who she is to Bo', s && s.h1 === 'Who are you to Bo?', s);
+  await type(D, '#obsMe', 'Dee'); await tap(D, '[data-obs-act="primary"]');
+  const dUid = await uidOf(D);
+  const dAfter = await until(async () => { const h = await adminGet('households/' + hid); return h && h.memberInfo && h.memberInfo[dUid] && h.memberInfo[dUid].name === 'Dee' ? h : null; }, 15000);
+  ok('E her name is on the server, setup done, by field path', !!dAfter && dAfter.memberInfo[dUid].setupDone === true && JSON.stringify(dAfter.memberInfo[oUid]) === JSON.stringify(dBefore.memberInfo[oUid]), dAfter && dAfter.memberInfo);
+  const dHome = await until(async () => (await D.evaluate(() => !document.getElementById('obStory') && state.babies.length === 1 && state.babies[0].name === 'Bo')) || null, 10000);
+  ok('E the story is gone and she sees Bo\'s day', !!dHome);
+  await dctx.close();
+
+  /* ================================================================================================ */
+  /* Two phones on one family, both on the story's first step (CI on 28abd39b: sw-idle-reload, signout-page-emu). The
+     story lives on document.body, so a paint no longer replaces it: when the family is set up on one phone, the other
+     must step aside for what arrived, or its welcome stays over Robin's home and a second "We have a baby" makes a
+     second baby. */
+  console.log('\nF. set up on one phone, the other steps aside for it');
+  const twoPhones = async (email) => {
+    const P1 = await person(email); const s1 = await waitStep(P1.page, 'stage', 40000);
+    const P2 = await person(email); const s2 = await waitStep(P2.page, 'stage', 40000);
+    return { P1, P2, both: !!s1 && s1.step === 'stage' && !!s2 && s2.step === 'stage', hid: await P1.page.evaluate(() => window.LL.householdId) };
+  };
+  {
+    const { P1, P2, both, hid: kHid } = await twoPhones('kit@obstory.test');
+    ok('F both phones open on the story\'s first step', both);
+    await tap(P1.page, '[data-obs-act="stage:baby"]');
+    await type(P1.page, '#obsName0', 'Robin'); await tap(P1.page, '[data-obs-pick="born"][data-v="0"]');
+    await tap(P1.page, '[data-obs-act="primary"]');
+    const onServer = await until(async () => { const h = await adminGet('households/' + kHid); const app = h && h.app; return app && (app.babies || []).length ? app : null; }, 20000);
+    const p2 = await until(async () => P2.page.evaluate(() => (!document.getElementById('obStory') && state.babies.length === 1 && /Robin/.test((document.getElementById('app') || {}).innerText || '')) ? true : null), 20000);
+    ok('F the other phone shows Robin\'s home by itself, the story gone', !!p2, await P2.page.evaluate(() => ({ story: !!document.getElementById('obStory'), babies: state.babies.map((x) => x.name), active: state.activeBabyId })));
+    const later = await adminGet('households/' + kHid);
+    ok('F and the family holds one baby', !!onServer && ((later.app || {}).babies || []).length === 1, later && later.app && later.app.babies);
+    ok('F the phone that set it up is still on its own run', ((await step(P1.page)) || {}).step === 'feeding', await step(P1.page));
+    await P1.ctx.close(); await P2.ctx.close();
+  }
+  {
+    const { P1, P2, both, hid: lHid } = await twoPhones('lee@obstory.test');
+    ok('F2 both phones open on the story\'s first step', both);
+    await tap(P1.page, '[data-obs-act="stage:expecting"]');
+    await P1.page.evaluate((v) => { const e = document.getElementById('pgDate'); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, ymdIn(140));
+    await tap(P1.page, '[data-obs-act="primary"]');
+    const lUid = await uidOf(P1.page);
+    const pg = await until(async () => { const d = await adminGet('households/' + lHid + '/pregnancy/' + lUid); return d && d.data && d.data.stage === 'expecting' ? d : null; }, 20000);
+    const p2 = await until(async () => P2.page.evaluate(() => (!document.getElementById('obStory') && !!state.pregnancy && state.pregnancy.stage === 'expecting') ? true : null), 20000);
+    ok('F2 a pregnancy set up on one phone: the other steps aside for it', !!pg && !!p2, await P2.page.evaluate(() => ({ story: !!document.getElementById('obStory'), preg: !!state.pregnancy })));
+    await P1.ctx.close(); await P2.ctx.close();
+  }
 
   ok('no page errors on any phone', errs.length === 0, errs.slice(0, 4));
   await browser.close();

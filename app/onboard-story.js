@@ -547,7 +547,10 @@
     }
     try { pregDraft.mode = ctx.d.dueMode; pregDraft.date = dv; pregDraft.country = cc; } catch (e) {}
     ctx.waiting = 'pregnancy';
-    try { obFunnel = true; savePregnancy(); } catch (e) { ctx.waiting = null; return say('Something went wrong. Try again in a moment.'); }
+    var was = p && p.id;
+    ctx.saving = true;   // her own door is running: it may paint the pregnancy before saved() comes back (yieldToFamily)
+    try { obFunnel = true; savePregnancy(); } catch (e) { if (ctx) { ctx.saving = false; ctx.waiting = null; } return say('Something went wrong. Try again in a moment.'); }
+    madeBy(was);
     return false;   // savePregnancy calls saved('pregnancy') once its records are ready
   }
   function commitTrying() {
@@ -562,8 +565,20 @@
     }
     if (ctx.d.lmpUnsure) { var el = document.getElementById('plLmp'); if (el) el.value = ''; }
     ctx.waiting = 'trying';
-    try { obFunnel = true; savePlanning(); } catch (e) { ctx.waiting = null; return say('Something went wrong. Try again in a moment.'); }
+    var was = p && p.id;
+    ctx.saving = true;   // her own door is running: it may paint the pregnancy before saved() comes back (yieldToFamily)
+    try { obFunnel = true; savePlanning(); } catch (e) { if (ctx) { ctx.saving = false; ctx.waiting = null; } return say('Something went wrong. Try again in a moment.'); }
+    madeBy(was);
     return false;
+  }
+  /* After a save door returns: a new record means this run made it (kept by id, so a server copy of the same record
+     is still hers); none means the door refused (not ready yet, or a date it would not take) and nothing is waiting. */
+  function madeBy(was) {
+    if (!ctx) return;
+    ctx.saving = false;
+    var now = state.pregnancy && state.pregnancy.id;
+    if (now && now !== was) ctx.d.pregId = now;
+    else if (ctx.waiting === 'pregnancy' || ctx.waiting === 'trying') ctx.waiting = null;
   }
   function youBody(rels) {
     var rep = ctx.mode === 'replay', d = ctx.d;
@@ -668,8 +683,7 @@
     + '#obStory .obs-rep{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:4px 10px;font-size:var(--fs-small);font-weight:700;color:var(--ink-soft);}'
     + '#obStory .obs-sp{height:var(--obs-sp);flex:none;}'
     + '#obStory .obs-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;margin:0 -22px;padding:0 22px 8px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent);}'
-    + '#obStory h1{font-family:var(--font-display);font-size:var(--fs-display);line-height:1.12;font-weight:600;margin:16px 0 8px;letter-spacing:-.01em;outline:none;}'
-    + '#obStory h1:focus,#obStory h1:focus-visible{outline:none;box-shadow:none;}'
+    + '#obStory h1{font-family:var(--font-display);font-size:var(--fs-display);line-height:1.12;font-weight:600;margin:16px 0 8px;letter-spacing:-.01em;}'
     + '#obStory .obs-sub{margin:0 0 18px;font-size:var(--fs-input);line-height:1.45;color:var(--ink-soft);}'
     + '#obStory .obs-big{font-family:var(--font-display);font-size:var(--fs-stat);font-weight:600;margin:0 0 6px;}'
     + '#obStory .obs-lbl{display:block;font-size:var(--fs-body);font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);margin:0 0 8px;}'
@@ -782,7 +796,10 @@
     if (old && dir) { old.classList.add('gone'); setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 200); }
     else if (old) { old.parentNode.removeChild(old); }
     f.appendChild(p);
-    var h1 = p.querySelector('h1'); if (h1 && dir) { try { h1.focus({ preventScroll: true }); } catch (e) {} }
+    /* Inline, on this one title, not a stylesheet rule: the title takes focus only so VoiceOver reads the new
+       screen, and a 2px ring with the global halo (index.html :focus-visible) round it looks like a mistake.
+       Every button, chip, row and field keeps its ring. */
+    var h1 = p.querySelector('h1'); if (h1 && dir) { h1.style.outline = 'none'; h1.style.boxShadow = 'none'; try { h1.focus({ preventScroll: true }); } catch (e) {} }
     root.setAttribute('data-step', id);
   }
   function paintBody() { var p = root && root.querySelector('.obs-panel:not(.gone) .obs-body'); var s = curStep(); if (p && s.body) p.innerHTML = s.body(); }
@@ -918,7 +935,7 @@
     var cc = 'who'; try { cc = (state.pregnancy && state.pregnancy.country) || detectCountry(); } catch (e) {}
     return { mode: mode, path: path, i: 0, extra: [], j: {},
       d: { babies: [''], born: '', bornDate: '', country: cc, feed: '', feedPicked: false, babyIds: [], me: '', rel: '', relOther: false, relText: '', logged: '', invited: false,
-        dueMode: 'due', dueDate: '', pcountry: '', pregDone: false, lmp: '', lmpUnsure: false, tryDone: false } };
+        dueMode: 'due', dueDate: '', pcountry: '', pregDone: false, pregId: '', lmp: '', lmpUnsure: false, tryDone: false } };
   }
   function finish() {
     var wasLive = ctx && ctx.mode === 'live';
@@ -974,6 +991,18 @@
       return api.on();
     },
     /* The reminder primer, before the phone's own permission prompt. onYes asks the phone. */
+    /* Called by _renderView just before it paints another page (Home, or the pregnancy): the family was set up
+       somewhere else while her first open was on the screen, by another phone on the same family. The story lived in #app once, and any paint replaced it;
+       on document.body it has to step aside itself, or the welcome stays over the home that arrived and a second
+       tap of "We have a baby" makes a second baby. Never while her own run has made something (committed, or the
+       pregnancy her save just made while its "ready to tell" sheet is open), never while one of its save doors is
+       running (saving: with nobody to tell, the door paints the pregnancy before it calls saved()), and never on the
+       join path, a replay or a solo moment. */
+    yieldToFamily: function () {
+      if (!ctx || ctx.solo || ctx.mode !== 'live' || ctx.path === 'join' || ctx.saving || committed()) return false;
+      if (ctx.d.pregId && state.pregnancy && state.pregnancy.id === ctx.d.pregId) return false;   // her own, its sheet still open
+      api.leave(); return true;
+    },
     /* Another full-shell screen took #app (loss holding, a caregiver waiting): the story must never sit over it,
        or its Settings route is hidden. A quiet close: nothing written, the identity prompt left as it was. */
     leave: function () {

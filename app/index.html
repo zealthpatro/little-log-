@@ -3900,18 +3900,22 @@ function _renderView(){
      second arrived. Nothing on the holding screen starts a new journey, so this cannot hide one she
      chose (tools/preg_fruit_check.js stages the race). */
   if(state.babies.length===0 && myLossHolding()){ renderLossHolding(); return; }
-  if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))){ renderPregShell(); return; }
+  /* Another page is about to be painted over a first open that is still up: a family set up meanwhile on another
+     phone. The story steps aside for it here, where the page is decided, never before renderOnboard (a born
+     pregnancy with no baby left still lands there, and the story is the right page). obStory.yieldToFamily says when. */
+  if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))){ if(window.obStory) window.obStory.yieldToFamily(); renderPregShell(); return; }
   /* No passive clear. This used to read `if(myLossHolding() && state.babies.length) clearMyLossHolding()`,
      which meant a surviving twin silently ended the quiet state on the very next paint and dropped a
      bereaved mother onto "A fresh day with Aria 🌿". Quiet ends when she says so, never because the
      app noticed a baby. The takeover below is still gated on having none. */
   // Nobody knows yet whether somebody here shares a pregnancy: say so, instead of a screen that reads as if there were none.
-  if(state.babies.length===0){ const w=window.LL&&window.LL.familyWait&&window.LL.familyWait(); if(w){ renderFamilyWait(w); return; } }
+  if(state.babies.length===0){ const w=window.LL&&window.LL.familyWait&&window.LL.familyWait(); if(w){ if(window.obStory) window.obStory.yieldToFamily(); renderFamilyWait(w); return; } }
   // A caregiver in a family that has no baby yet (expecting, or the pregnancy is owner-private and not
   // shared with them) must NOT see the owner's "Where are you on the journey?" stage picker — tapping
   // it would start a SECOND pregnancy inside the family they joined. Only owners set up a stage.
   if(state.babies.length===0 && window.LL && window.LL.role==='caregiver'){ renderCaregiverWaiting(); return; }
   if(state.babies.length===0){ renderOnboard(); return; }
+  if(window.obStory) window.obStory.yieldToFamily();
   const b = activeBaby();
   let main = '';
   if(view==='home') main = renderHome();

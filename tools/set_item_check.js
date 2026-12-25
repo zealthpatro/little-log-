@@ -53,7 +53,9 @@ const SELF_TEST = process.argv.includes('--self-test');
 // 2 Dec 2026 onboarding-calm: +9, the last onboarding sheet's rows (openOnboardInvite): invite someone, the birth
 // poster (posterOfferRow), the vaccine plan, the vaccine calendar, add another little one, add to home screen,
 // show me what to log, the appointment plan and the appointment calendar.
-const EXPECTED_CALLS = 36;
+// 25 Dec 2026 onboarding full screen: +1, "See the welcome again" in openSettings (openWelcomeAgain), the
+// founder's way back to the first open's screens, a look only.
+const EXPECTED_CALLS = 37;
 // Hand-written class="set-item" rows in app/index.html outside function setItem. 63 before the SetItemRow
 // migration, 40 after it (the 23 rows above). A ratchet, not a target: it may fall and may not rise. Lower
 // it when a migration takes more, never raise it to make a run go green.

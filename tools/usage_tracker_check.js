@@ -398,9 +398,11 @@ const emuWait = () => STRESS.emuMs + (STRESS.jitter ? Math.floor(Math.random() *
    does when its rules refuse it, ctl.delay(url, method) holds one back that many ms, ctl.hook(request) takes a
    request over entirely when it returns true (S24), and local lists every request this page made to this
    machine. */
-async function openApp(browser, base, cfg, ctxIn) {
+async function openApp(browser, base, cfg, ctxIn, cachedConfig) {
   const ctx = ctxIn || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
   const page = await ctx.newPage();
+  // A config/app copy as a parent's phone would hold it (test/helpers/story-off.js), read by the boot when the URL says cfgcache=1.
+  if (cachedConfig) await page.evaluateOnNewDocument((c) => { try { localStorage.setItem('cubby-config-v1', c); } catch (e) {} }, JSON.stringify(cachedConfig));
   if (STRESS.cpu > 1) await page.emulateCPUThrottling(STRESS.cpu);
   const errs = [], usageReqs = [], foreign = [], local = [], ctl = { refuse: null, delay: null, hook: null };
   page.on('pageerror', (e) => errs.push(String(e.message || e)));
@@ -859,11 +861,17 @@ SECTIONS.S12 = async (b, base, R) => {
       window.remindersLive = () => true;
       Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'default' });
       Notification.requestPermission = () => Promise.resolve('denied');
-      requestNotif();
+      requestNotif();                                              // a medicine save: the sample comes first (the reminder primer)
     });
+    const asks = async () => { const e = await allEvents(page); return { asked: named(e, 'push.permission', { state: 'asked' }).length, denied: named(e, 'push.permission', { state: 'denied' }).length }; };
+    const primerUp = () => page.evaluate(() => !!document.querySelector('#obStory .obs-panel:not(.gone) .obs-notif'));
+    await sleep(500); await settle(page);
+    const atSample = { up: await primerUp(), ...(await asks()) };
+    R.ok('S12.sample', 'a medicine save shows the sample first, and nothing is asked or recorded until she taps', atSample.up && atSample.asked === 0 && atSample.denied === 0, atSample);
+    await page.evaluate(() => { const b = document.querySelector('#obStory .obs-panel:not(.gone) [data-obs-act="primary"]'); if (b) b.click(); });   // "Turn on reminders"
+    await sleep(500);
     await page.evaluate(() => enablePush());                       // Settings: the Reminders switch on the web
     await settle(page);
-    const asks = async () => { const e = await allEvents(page); return { asked: named(e, 'push.permission', { state: 'asked' }).length, denied: named(e, 'push.permission', { state: 'denied' }).length }; };
     const before = await asks();
     await page.evaluate(() => { Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'denied' }); });
     await page.evaluate(() => enablePush());                       // already decided: the browser shows nothing
@@ -886,6 +894,47 @@ SECTIONS.S12 = async (b, base, R) => {
     R.ok('S12.ios', 'install.prompted {shown, ios_instructions} for the iPhone sheet', named(ev, 'install.prompted', { outcome: 'shown', prompt: 'ios_instructions' }).length === 1,
       ev.filter((e) => e.name === 'install.prompted').map((e) => e.props));
   } finally { await ctx.close(); }
+  /* "Not now" on the sample asks nothing and records nothing, and a later save in the same visit asks nothing either
+     (requestNotif._primed: once a visit, never the phone's prompt cold). */
+  {
+    const { ctx: c2, page: p2 } = await openApp(b, base, {});
+    try {
+      await p2.evaluate(() => {
+        window.remindersLive = () => true;
+        Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'default' });
+        window.__osAsked = 0; Notification.requestPermission = () => { window.__osAsked++; return Promise.resolve('denied'); };
+        requestNotif();
+      });
+      await sleep(500);
+      const up = await p2.evaluate(() => !!document.querySelector('#obStory .obs-panel:not(.gone) .obs-notif'));
+      await p2.evaluate(() => { const b = document.querySelector('#obStory .obs-panel:not(.gone) [data-obs-act="sec:later"]'); if (b) b.click(); });   // "Not now"
+      await sleep(500);
+      await p2.evaluate(() => requestNotif());                     // a second medicine saved in the same visit
+      await sleep(500); await settle(p2);
+      const e2 = await allEvents(p2);
+      const r = { up, again: await p2.evaluate(() => !!document.querySelector('#obStory .obs-panel:not(.gone) .obs-notif')), os: await p2.evaluate(() => window.__osAsked),
+        recorded: named(e2, 'push.permission', {}).length };
+      R.ok('S12.notnow', '"Not now" asks nothing and records nothing, and a later save in the same visit asks nothing either', r.up && !r.again && r.os === 0 && r.recorded === 0, r);
+    } finally { await c2.close(); }
+  }
+  /* With the story switched off (config/app rollout.onboardingStory = 'off'), a save asks at once, as before the primer:
+     the switch really brings the old way back. */
+  {
+    const { ctx: c3, page: p3 } = await openApp(b, base, { query: '&cfgcache=1' }, null, { rollout: { onboardingStory: 'off' } });
+    try {
+      await p3.evaluate(() => {
+        window.remindersLive = () => true;
+        Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'default' });
+        Notification.requestPermission = () => Promise.resolve('denied');
+        requestNotif();
+      });
+      await sleep(500); await settle(p3);
+      const e3 = await allEvents(p3);
+      const r = { off: await p3.evaluate(() => !!(window.obStory && !window.obStory.on())), sample: await p3.evaluate(() => !!document.querySelector('#obStory .obs-notif')),
+        asked: named(e3, 'push.permission', { state: 'asked' }).length, denied: named(e3, 'push.permission', { state: 'denied' }).length };
+      R.ok('S12.storyoff', 'with the story switched off, a save asks at once and shows no sample', r.off && !r.sample && r.asked === 1 && r.denied === 1, r);
+    } finally { await c3.close(); }
+  }
 };
 
 SECTIONS.S13 = async (b, base, R) => {
@@ -2085,6 +2134,12 @@ const ALL_MUTANTS = [
       [/\{ const u = new URL\(target, self\.location\.origin\);.*?return self\.clients\.openWindow\(u\.href\); \}/, 'return self.clients.openWindow(target);']] },
   { id: 'sw-marker-in-query', file: 'app/sw.js', want: ['S15.instant'], sections: ['S15'],
     edits: [["u.hash = (u.hash.length > 1 ? u.hash.slice(1) + '&' : '') + 'from=notification&nk=' + nk;", "u.searchParams.set('from', 'notification'); u.searchParams.set('nk', nk);"]] },
+  { id: 'ask-behind-sample', file: 'app/index.html', want: ['S12.sample'], sections: ['S12'],
+    edits: [['window.obStory.primer(requestNotifNow); }', 'window.obStory.primer(requestNotifNow); requestNotifNow(); }']] },
+  { id: 'sample-every-save', file: 'app/index.html', want: ['S12.notnow'], sections: ['S12'],
+    edits: [['if(!requestNotif._primed){', 'if(true){']] },
+  { id: 'sample-with-story-off', file: 'app/index.html', want: ['S12.storyoff'], sections: ['S12'],
+    edits: [["Notification.permission==='default' && window.obStory && window.obStory.on()){", "Notification.permission==='default' && window.obStory){"]] },
   { id: 'web-ask-always', file: 'app/index.html', want: ['S12.decided'], sections: ['S12'],
     edits: [["_utAsk=Notification.permission==='default';", '_utAsk=true;']] },
   { id: 'native-hooks-gone', file: 'app/native-bridge.js', want: ['S13.listening', 'S13.permission'], sections: ['S13'],
