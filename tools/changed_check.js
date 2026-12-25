@@ -158,6 +158,9 @@ function cardChecks(html, quiet, changedSrc) {
   ok('it is a baby card: nothing in pregnancy', k.card() === '');
 
   ok('it takes the rhythm card\'s slot: one card, and the free wake line steps aside too (board)', /const rhCard = chCard \? '' : rhythmCard\(\);/.test(html) && /const wwLine = \(rhCard \|\| chCard\) \? '' : wakeWindowLine\(\);/.test(html));
+  k = cardEnv(html, changedSrc); k.env.clock = at(2027, 10, 24, 8, 40); k.env.events = family(k.env.clock);
+  const yr = k.card();
+  ok('a year in, the chart keeps seven columns (her first month, then the last six) and the naps line reads every month', (yr.match(/class="ch-col/g) || []).length === 7 && /ch-chart many/.test(yr), (yr.match(/class="ch-col/g) || []).length);
   if (!quiet) console.log('\n6. what it says');
   ok('never better or worse, no advice, no countdown: none of those words', !/\b(better|worse|more than|less than|should|try|improv\w*|progress|behind|ahead|normal|well done|great|only)\b/i.test(t), (t.match(/\b(better|worse|more than|less than|should|try|improv\w*|progress|behind|ahead|normal|well done|great|only)\b/i) || [])[0]);
   ok('no arrows anywhere in the card', !/[→←↑↓⬆⬇➜▲▼]|&rarr;|&uarr;|&darr;/.test(c));
@@ -197,6 +200,7 @@ const CARD_MUTANTS = [
   ['it shows every day', "if(!due) return moved===today;", ''],
   ['both cards on one home', "const rhCard = chCard ? '' : rhythmCard();", 'const rhCard = rhythmCard();'],
   ['the free wake line stacked above it', "const wwLine = (rhCard || chCard) ? '' : wakeWindowLine();", "const wwLine = rhCard ? '' : wakeWindowLine();"],
+  ['the chart grows a column a month for ever', "const shown=s.columns.length>7 ? [s.columns[0]].concat(s.columns.slice(-6)) : s.columns;", 'const shown=s.columns;'],
   ['it shows in pregnancy', "if(!b || stageOf(b)!=='baby') return '';", "if(!b) return '';"]
 ];
 

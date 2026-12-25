@@ -1151,6 +1151,9 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ch-chart{display:flex;align-items:flex-end;justify-content:space-around;gap:4px;background:var(--sleep-soft);border-radius:var(--r-card);padding:24px 8px 14px;margin-top:16px;min-height:120px;}
 .ch-col{display:flex;flex-direction:column;align-items:center;gap:8px;flex:1 1 0;min-width:0;font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);}
 .ch-col.now{color:var(--ink);}
+.ch-col span{white-space:nowrap;}
+.ch-chart.many{gap:2px;padding-left:4px;padding-right:4px;}
+.ch-chart.many .ch-col{font-size:var(--fs-small);}
 .ch-moons{display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--sleep);}
 .ch-moons i{display:block;width:16px;height:16px;}
 .ch-moons svg{width:16px;height:16px;fill:currentColor;stroke:none;}
@@ -5831,7 +5834,9 @@ function changedCard(){
   const span=s.now==='week'?'this week':'this month', cap=s.now==='week'?'This week':'This month';
   const main=s.wake?`<div class="rh-main">In ${s.thenLabel}, ${nm} was usually awake ${R.span(s.wake.then)} ${s.wake.then.kind==='first'?'before the first nap':'between naps'}. ${cap} it's been ${R.span(s.wake.now)}.</div>`:'';
   const few=s.columns.length<=4, M3=m=>CubbyChanged.MONTHS[m].slice(0,3);
-  const cols=s.columns.map((c,i)=>`<div class="ch-col${i===s.columns.length-1?' now':''}">${c.naps?`<div class="ch-moons" aria-hidden="true">${Array.from({length:Math.min(c.naps,6)},()=>`<i>${I.moon}</i>`).join('')}</div>`:''}<span>${c.first&&few?(s.thenLabel.split(' ')[0].replace(/^./,ch=>ch.toUpperCase())+' '+M3(c.month)):M3(c.month)}</span></div>`).join('');
+  // Seven columns at most: her first month, then the last six. The naps line below still reads every month.
+  const shown=s.columns.length>7 ? [s.columns[0]].concat(s.columns.slice(-6)) : s.columns;
+  const cols=shown.map((c,i)=>`<div class="ch-col${i===shown.length-1?' now':''}">${c.naps?`<div class="ch-moons" aria-hidden="true">${Array.from({length:Math.min(c.naps,6)},()=>`<i>${I.moon}</i>`).join('')}</div>`:''}<span>${c.first&&few?(s.thenLabel.split(' ')[0].replace(/^./,ch=>ch.toUpperCase())+' '+M3(c.month)):M3(c.month)}</span></div>`).join('');
   const nl=CubbyChanged.napsLine(s.columns, few?s.thenLabel:s.thenLabel.split(' ').slice(1).join(' '));
   const L=[];
   if(s.night) L.push(li('sleep',`Longest night stretch: about ${r5(s.night.then)} in ${s.thenLabel}, ${r5(s.night.now)} ${span}.`));
@@ -5841,7 +5846,7 @@ function changedCard(){
   changedSeen('months');
   return `<div class="rh-card">${x}${cardHead(kicker,'stats_cub',CubbyChanged.title(s,nm))}
     ${main}
-    <div class="ch-chart" role="img" aria-label="Naps a day, month by month">${cols}</div>
+    <div class="ch-chart${shown.length>6?' many':''}" role="img" aria-label="Naps a day, month by month">${cols}</div>
     ${nl?`<div class="rh-main ch-naps">Naps a day: ${nl}.</div>`:''}
     ${L.length?`<div class="rh-list">${L.join('')}</div>`:''}
     <div class="rh-src">From ${s.logs.toLocaleString('en-GB')} logs since ${CubbyChanged.shortDate(s.start)}${by?', by '+escapeHtml(by):''}. Just what happened.</div>${proLine}</div>`;
