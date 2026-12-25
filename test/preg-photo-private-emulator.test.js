@@ -617,6 +617,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       ok('(her photo is out)', !!(await until(() => kit.P.evaluate(() => (window.__heldCircle || []).length === 1), 8000)));
       await kit.P.evaluate(() => window.LL.signOut());
       ok('(she is signed out)', !!(await until(() => kit.P.evaluate(() => !window.LL.auth.currentUser), 15000)));
+      ok('K with no family up there is no child to save a photo for', await kit.P.evaluate(() => !window.LL.householdId && !activeBaby() && !(state.babies || []).length));
       await signIn(kit.P, lou.email);
       ok('(Lou\'s own family boots on that page)', await booted(kit.P, kit.hid));
       const louHid = await kit.P.evaluate(() => window.LL.householdId);
