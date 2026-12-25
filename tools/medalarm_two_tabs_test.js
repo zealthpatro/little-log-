@@ -102,6 +102,16 @@ async function run(browser, rows, mutant, quiet) {
   const alerts = (p) => p.evaluate(() => window.__alerts.length);
   const total = async (...tabs) => (await Promise.all(tabs.map(alerts))).reduce((a, b) => a + b, 0);
   const stored = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}'), LEDGER);
+  /* Each tab is a process of its own: what one writes, the other reads a moment later. A row that goes on before that
+     grades the browser's delay and not the app (CI, 24 Dec 2026: row 7). So: wait until both read the same. */
+  const settled = async (...tabs) => {
+    const raw = () => Promise.all(tabs.map((p) => p.evaluate((k) => localStorage.getItem(k), LEDGER)));
+    for (const end = Date.now() + 10000; ; await sleep(25)) {
+      const got = await raw();
+      if (got.every((x) => x === got[0])) return;
+      if (Date.now() > end) throw new Error('the tabs never read the same ledger: ' + JSON.stringify(got));
+    }
+  };
   const press = (p, fn, at) => p.evaluate((f, t) => window[f]('cal', t), fn, at);
   const stopTick = (...tabs) => Promise.all(tabs.map((p) => p.evaluate(() => clearInterval(tickInterval))));
 
@@ -117,7 +127,7 @@ async function run(browser, rows, mutant, quiet) {
       const A = await tab(ctx, true), B = await tab(ctx); await stopTick(A, B);
       await A.evaluate(() => window.__hide(true));
       await due(Date.now() - 1000, A, B);
-      await look(A); await look(B); await look(A);
+      await look(A); await settled(A, B); await look(B); await settled(A, B); await look(A);
       ok('the tab in front is the one that says it', (await alerts(B)) === 1, await alerts(B));
       ok('and the hidden one stays quiet', (await alerts(A)) === 0, await alerts(A));
     }],
@@ -133,26 +143,27 @@ async function run(browser, rows, mutant, quiet) {
     4: ['"Not now" in one tab holds in the other', async (ctx, ok) => {
       const A = await tab(ctx, true), B = await tab(ctx); await stopTick(A, B);
       const at = Date.now() - 1000; await due(at, A, B);
-      await press(A, 'dismissMedAlert', at);
+      await press(A, 'dismissMedAlert', at); await settled(A, B);
       await look(B);
       ok('the other tab does not alert', (await alerts(B)) === 0, await alerts(B));
       ok('nor show the dose as due', await B.evaluate(() => { render(); return !document.querySelector('.alert-pill:has([data-act="logDose"])'); }));
       await B.evaluate((t) => medLedgerMark({ id: 'other' }, t, 'a'), at);   // B saves something of its own
+      await settled(A, B);
       const row = (await stored(A))['cal@' + at];
       ok('and a save there keeps it', !!(row && row.d), await stored(A));
     }],
     5: ['"In 15 min" in one tab holds in the other, and comes back once', async (ctx, ok) => {
       const A = await tab(ctx, true), B = await tab(ctx); await stopTick(A, B);
       const at = Date.now() - 1000; await due(at, A, B);
-      await look(B); await look(A);
+      await look(B); await settled(A, B); await look(A); await settled(A, B);
       const before = await total(A, B);
       ok('(the dose has been said)', before >= 1, before);
-      await A.evaluate(() => { window.MED_SNOOZE_MS = 4000; }); await press(A, 'snoozeMedAlert', at);
-      await B.evaluate((t) => medLedgerMark({ id: 'other' }, t, 'a'), at);
+      await A.evaluate(() => { window.MED_SNOOZE_MS = 4000; }); await press(A, 'snoozeMedAlert', at); await settled(A, B);
+      await B.evaluate((t) => medLedgerMark({ id: 'other' }, t, 'a'), at); await settled(A, B);
       ok('a save in the other tab keeps the snooze', ((await stored(A))['cal@' + at] || {}).s > Date.now(), await stored(A));
-      await look(B); await look(A);
+      await look(B); await settled(A, B); await look(A); await settled(A, B);
       ok('both are quiet until then', (await total(A, B)) === before, (await total(A, B)) - before);
-      await sleep(4300); await look(B); await look(A); await look(B); await look(A);
+      await sleep(4300); for (const p of [B, A, B, A]) { await look(p); await settled(A, B); }
       ok('then it comes back once in all', (await total(A, B)) - before === 1, (await total(A, B)) - before);
     }],
     6: ['storage that cannot be used never means a second alert in the same tab', async (ctx, ok) => {
@@ -172,11 +183,12 @@ async function run(browser, rows, mutant, quiet) {
       const N = await tab(ctx, true), O = await tab(ctx); await stopTick(N, O);
       await O.evaluate(OLD_LEDGER); await O.evaluate(() => window.__hide(true));
       const at = Date.now() - 1000; await due(at, N, O);
-      await look(O); await look(N); await look(N); await look(N);
+      await look(O); await settled(N, O); await look(N); await look(N); await look(N);
       ok('(the older tab, hidden, has used up the alert)', (await alerts(O)) === 1, await alerts(O));
       ok('the tab in front still says it, once', (await alerts(N)) === 1, await alerts(N));
-      await press(N, 'dismissMedAlert', at);
+      await press(N, 'dismissMedAlert', at); await settled(N, O);
       await O.evaluate((t) => medLedgerMark({ id: 'other' }, t, 'a'), at);   // the older tab saves its own copy over it
+      await settled(N, O);
       ok('(the older tab wiped the "Not now" from storage)', !((await stored(N))['cal@' + at] || {}).d, await stored(N));
       await look(N);
       ok('"Not now" still holds in the newer tab', (await alerts(N)) === 1, await alerts(N));
@@ -185,9 +197,9 @@ async function run(browser, rows, mutant, quiet) {
     8: ['the weekly clean-up leaves the other tab\'s answers alone', async (ctx, ok) => {
       const A = await tab(ctx, true), B = await tab(ctx); await stopTick(A, B);
       const at = Date.now() - 1000;
-      await A.evaluate((k) => { var l = JSON.parse(localStorage.getItem(k)); l['ancient@1'] = { a: Date.now() - 8 * 864e5 }; localStorage.setItem(k, JSON.stringify(l)); }, LEDGER);
-      await due(at, A, B); await press(A, 'dismissMedAlert', at);
-      await B.evaluate((t) => medLedgerMark({ id: 'other' }, t, 'a'), at);
+      await A.evaluate((k) => { var l = JSON.parse(localStorage.getItem(k)); l['ancient@1'] = { a: Date.now() - 8 * 864e5 }; localStorage.setItem(k, JSON.stringify(l)); }, LEDGER); await settled(A, B);
+      await due(at, A, B); await press(A, 'dismissMedAlert', at); await settled(A, B);
+      await B.evaluate((t) => medLedgerMark({ id: 'other' }, t, 'a'), at); await settled(A, B);
       const s = await stored(A);
       ok('what she just answered is kept', !!(s['cal@' + at] || {}).d, s);
       ok('and an entry older than a week goes', !s['ancient@1'], s);
@@ -197,13 +209,13 @@ async function run(browser, rows, mutant, quiet) {
       const pill = (p) => p.evaluate(() => !!document.querySelector('.alert-pill:has([data-act="logDose"])'));
       const at = Date.now() - 1000; await due(at, A, B);
       ok('(it is not on home yet)', !(await pill(B)));
-      await look(A);
+      await look(A); await settled(A, B);
       await B.evaluate(() => { document.getElementById('sheet').classList.add('show'); }); await look(B);
       ok('nothing is redrawn under an open sheet', !(await pill(B)));
       await B.evaluate(() => { document.getElementById('sheet').classList.remove('show'); }); await look(B);
       ok('once it is closed the dose is on home', await pill(B));
       ok('without a second alert', (await total(A, B)) === 1, await total(A, B));
-      await press(A, 'dismissMedAlert', at); await look(B);
+      await press(A, 'dismissMedAlert', at); await settled(A, B); await look(B);
       ok('and "Not now" in the first tab takes it away here', !(await pill(B)));
       const said = await A.evaluate(() => { var r = window.render; state.events = state.events.filter((e) => e.id !== 'e1').concat({ id: 'e2', type: 'medicine', medId: 'cal', babyId: 'b1', time: Date.now() - 6 * 3600000 - 500 }); window.render = function () { throw new Error('staged'); }; window._medAlertFloorAt = 0; var n = window.__alerts.length; try { checkMedReminders(); } catch (e) {} window.render = r; return window.__alerts.length - n; });
       ok('and a home that fails to draw never costs her the reminder', said === 1, said);
