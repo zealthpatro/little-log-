@@ -25,6 +25,7 @@
  *   node test/t87-undo-firstrun-meds.test.js http://localhost:9548
  */
 const puppeteer = require(__dirname + '/../tools/node_modules/puppeteer-core');
+const { tapEl } = require('./helpers/real-tap.js');   // Undo is tapped where a finger would (T124), never .click()
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv[2] || 'http://localhost:9548';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,7 +53,7 @@ const seed = (over) => Object.assign({
     D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
     window.Date = D;
   }, OFFSET);
-  await page.setViewport({ width: 390, height: 844 });
+  await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
   const cdp = await page.createCDPSession();
   await cdp.send('Network.setBypassServiceWorker', { bypass: true });
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
@@ -82,7 +83,8 @@ const seed = (over) => Object.assign({
     const a = t && t.querySelector('.toast-act');
     return { txt: t ? (t.textContent || '').trim() : '', undo: !!(a && /undo/i.test(a.textContent || '')) };
   });
-  const tapUndo = () => page.evaluate(() => { const a = document.querySelector('#toast .toast-act'); if (a) a.click(); return !!a; });
+  // a real touch at Undo's own place, once the pill has risen into it
+  const tapUndo = async () => { await sleep(350); const p = await tapEl(page, '#toast .toast-act'); return !!p && p.own; };
   const liveEvents = () => page.evaluate(() => (state.events || []).filter((e) => !e.deleted).length);
 
   console.log('\n3. closing the first-log step carries the wizard on');

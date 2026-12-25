@@ -3,9 +3,12 @@
 *.py
 *.md
 firestore.rules
+firestore.indexes.json
 wrangler.toml
 .assetsignore
 .gitignore
+# The Node major for CI, the Mac and the Workers Builds deploy build (tools/node_parity_check.js); not a page.
+.nvmrc
 tools
 workers
 # The admin Worker (Cubby Ops) on its own line too: `workers` above already covers it, and this keeps it

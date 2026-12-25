@@ -61,6 +61,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { reportCrash } = require('./helpers/crash-report.js');
 const http = require('http');
 const { spawn, spawnSync } = require('child_process');
 
@@ -96,7 +97,10 @@ const MUTANTS = [
   { id: 'M2', what: 'a new family is given the record', sections: ['R'], red: ['R no family Bea owns holds Ann\'s baby'],
     edits: [['    var m = newFamilyPayload();', '    var m = recordPayload();']] },
   { id: 'M3', what: 'the record is let go of by a read from the cache', sections: ['P'], red: ['P offline: her entry stays in the record'],
-    edits: [['  function letGoOfHeldHere(snap) {\n    if (!snap || !snap.metadata || snap.metadata.fromCache) return;', '  function letGoOfHeldHere(snap) {\n    if (!snap) return;']] },
+    /* Two guards stand here: a cache answer never completes history (07), and the let-go itself refuses one. Both
+       are taken out, so the row is shown able to go red. */
+    edits: [['  function letGoOfHeldHere(snap) {\n    if (!snap || !snap.metadata || snap.metadata.fromCache) return;', '  function letGoOfHeldHere(snap) {\n    if (!snap) return;'],
+      ['        if (snap.metadata && snap.metadata.fromCache) { historyIncomplete(histRef); if (booted) rerender(); return; }\n', '']] },
   { id: 'M4', what: 'a blob part goes whatever it holds', sections: ['P'], red: ['P the part that differs from her family\'s stays'],
     edits: [['if (held.blob && held.blob[k] !== undefined && stableStringify(app[k]) === held.blob[k]) delete s[k];', 'if (held.blob && held.blob[k] !== undefined) delete s[k];']] },
   { id: 'M5', what: 'the record is never tidied', sections: ['B'], red: ['B an older record keeps only an older build\'s parts'],
@@ -274,10 +278,12 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
   const ready = (page) => page.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 20000 });
   /* One browser context per phone: its own localStorage and IndexedDB, like a separate device. Two
      people on ONE phone share that context, which is the whole point here. */
+  let phoneCount = 0;
   const openPhone = async (opts) => {
     opts = opts || {};
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
+    await reportCrash(page, 'phone ' + (++phoneCount));
     if (MUT_STORE || opts.blockable) {
       // The app's service worker would serve the real store first: every request goes to the network here.
       await page.setBypassServiceWorker(true);
@@ -618,8 +624,9 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     // With the server out of reach: every boot read comes from this phone's copy.
     P.__fsBlocked = true;
     await P.reload({ waitUntil: 'networkidle2', timeout: 45000 }); await ready(P);
-    const offDone = await until(() => P.evaluate(() => window.cubbyHistoryPending === false && !!window.LL.householdId), 40000);
-    ok('(offline, her boot read its history from the phone\'s copy)', !!offDone, await P.evaluate(() => ({ pending: window.cubbyHistoryPending, hid: window.LL.householdId || null })));
+    // A read answered from the phone's copy leaves history 'partial' (07: never certified complete from a cache).
+    const offDone = await until(() => P.evaluate(() => window.cubbyHistoryState === 'partial' && !!window.LL.householdId), 40000);
+    ok('(offline, her boot read its history from the phone\'s copy)', !!offDone, await P.evaluate(() => ({ state: window.cubbyHistoryState, hid: window.LL.householdId || null })));
     await sleep(2000);
     const off = await cacheOf(P);
     ok('P offline: her entry stays in the record', off.events.some((e) => e.id === mk.eventIds[0]), off);
@@ -694,7 +701,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     /* Keys naming her uid that the deletion promise covers too (2026-11-19 action 8): an outbox for a FORMER family
        of hers (a switch saves what she still owed there, saveOwedFor), and her seen and teaching marks. Another
        account's outbox stays. */
-    const fernKeys = (u) => ['cubby-outbox:' + u + ':former-family', 'cubby-seen-' + u, 'cubby-teach:' + u, 'cubby-teach-since-' + u];
+    const fernKeys = (u) => ['cubby-outbox:' + u + ':former-family', 'cubby-may-see:' + u, 'cubby-seen-' + u, 'cubby-teach:' + u, 'cubby-teach-since-' + u];
     await P.evaluate((ks) => ks.forEach((k) => localStorage.setItem(k, k.indexOf('cubby-outbox:') === 0 ? JSON.stringify({ ev: { efern: { id: 'efern', notes: 'Fern-owed' } } }) : '1')), fernKeys(fernUid));
     await P.evaluate(() => localStorage.setItem('cubby-outbox:someone-else:their-family', JSON.stringify({ ev: { x: { id: 'x' } } })));
     const r0 = await rawOf(P);

@@ -45,7 +45,11 @@ stranger reads or writes the household.
   export JAVA_HOME="$(find /tmp/jre -maxdepth 3 -name Home -type d | head -1)"
   export PATH="$JAVA_HOME/bin:$PATH"
   ```
-- Node 18+.
+- Node 26, the major in the repo's `.nvmrc` (`brew install node@26`, or `nvm use`). CI names the same major, and
+  the `node-parity` gate fails on any other major: Node 24 and older keep a server open on Chrome's idle socket.
+  The same file sets the production build too: Cloudflare Workers Builds (merge to main = deploy) reads a root
+  `.nvmrc` in place of its preinstalled Node 24.22.1. Bumping `.nvmrc` changes CI, this gate and the deploy build at
+  once, and the PR's "Workers Builds: cubby" check is the proof the build still works on the new major.
 - **Port 8080 must be free.** `tools/serve.js` uses the same port, so stop it first
   (`pkill -f "node serve.js"`) or the emulator refuses to start.
 

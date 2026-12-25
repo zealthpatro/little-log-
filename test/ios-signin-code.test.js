@@ -89,6 +89,7 @@ const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
+const { closeServer } = require(path.join(ROOT, 'tools', 'close_server.js'));   // close() + closeAllConnections(), bounded
 const FS_PORT = Number(process.env.FS_PORT) || 8783;
 const AUTH_PORT = Number(process.env.AUTH_PORT) || 9783;
 const WEB_PORT = Number(process.env.WEB_PORT) || 8786;          // our little front server: app + the two stood-in endpoints
@@ -1718,7 +1719,7 @@ const sentAt = {};                         // when the stood-in sender answered 
 
   console.log('\n' + (fail ? 'FAIL' : ONLY.length ? 'PARTIAL' : 'PASS') + ' — ' + pass + ' passed, ' + fail + ' failed');
   await browser.close();
-  front.close();
+  await closeServer(front);
   staticProc.kill();
   process.exit(fail ? 1 : ONLY.length ? 3 : 0);
 })().catch((e) => { console.error(e); try { if (staticKid) staticKid.kill(); } catch (x) {} process.exit(1); });

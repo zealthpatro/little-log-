@@ -927,7 +927,8 @@ async function runtime(base) {
         + '<img src="https://example.invalid/planted.png" width="40" height="40">'
         // and the hand-coded bear the avatars used to fall back to, drawn by the app's own cubbyBear()
         + (typeof window.cubbyBear === 'function' ? '<span style="display:inline-block;width:40px;height:40px">' + window.cubbyBear({ size: 40 }) + '</span>' : '');
-      document.body.appendChild(d);
+      // On the note itself: while it is up the app empties the page behind it, and sweeps anything added there.
+      (document.getElementById('ll-access-lost') || document.body).appendChild(d);
     }, PLANT_RETIRED, PLANT_OTHER, PLANT_BARE);
     await sleep(600);
   };
