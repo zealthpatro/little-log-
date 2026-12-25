@@ -10363,6 +10363,14 @@ function openDataSheet(){
     ${recent?`<div class="set-label">Recent decisions</div>${recent}`:''}
     <button class="btn-ghost" onclick="openSettings()">Back to settings</button>`,'sleep');
 }
+/* Every photo the family's record names, wherever it is named (gallery, avatars, entries, milestones, scrapbook and
+   relationship pictures, and whatever comes next). Pregnancy photos have their own home and are not part of this copy. */
+function familyPhotoIds(){
+  const ids=new Set();
+  const walk=v=>{ if(v&&typeof v==='object') Object.keys(v).forEach(k=>{ if(/photoId$/i.test(k)&&typeof v[k]==='string'&&v[k]) ids.add(v[k]); else walk(v[k]); }); };
+  Object.keys(state).forEach(k=>{ if(k!=='pregnancy'&&k!=='pregnancyArchive') walk(state[k]); });
+  return ids;
+}
 function exportData(){
   /* The gate is HERE and not only on the row, because the row is one door: requestExport, the
      approved-consent path and any deep link all arrive at this function, and a control hidden on
@@ -10370,22 +10378,22 @@ function exportData(){
      photo byte is the act this stops; a guardian taking their own family's copy is untouched. */
   if(!isGuardian()){ toast('A copy of the family record stays with '+householdGuardians().map(guardianName).join(' and ')); return; }
   // "Export everything" must include the photo bytes, not just metadata — PhotoStore.map is already
-  // fully in memory, so embed every referenced image (feeds/activities, the gallery, baby avatars).
-  const out=Object.assign({}, state);
+  // fully in memory, so embed every image the family's record names.
+  // The copy is never refused (it is theirs at any time): what this phone does not hold yet is named, in the file and here.
+  const out=Object.assign({}, state), missing=[], early=historyPending();
   try{
-    const ids=new Set();
-    (state.photos||[]).forEach(p=>{ if(p&&p.photoId) ids.add(p.photoId); });
-    (state.events||[]).forEach(e=>{ if(e&&e.photoId) ids.add(e.photoId); });
-    (state.babies||[]).forEach(b=>{ if(b&&b.avatarPhotoId) ids.add(b.avatarPhotoId); });
-    const photoData={}; ids.forEach(id=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; });
+    const photoData={}; familyPhotoIds().forEach(id=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; else missing.push(id); });
     out.photoData=photoData;
+    if(missing.length) out.photoMissing=missing;
+    if(early) out.olderEntriesMissing=true;
   }catch(e){}
   const nPhotos=Object.keys(out.photoData||{}).length;
   const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   saveFile(url, 'cubby-export.json');
   setTimeout(()=>{ try{ URL.revokeObjectURL(url); }catch(e){} }, 4000);
-  toast('Exported'+(nPhotos?(' · '+nPhotos+' photo'+(nPhotos===1?'':'s')+' included'):''));
+  const all=nPhotos+missing.length;
+  toast('Exported'+(all?(' · '+(missing.length?nPhotos+' of ':'')+all+' photo'+(all===1?'':'s')+' included'):'')+(early?'. Some older entries haven’t loaded yet.':''), early?{ms:5000}:undefined);
 }
 
 /* ---------- BRING IN OLD LOGS (CSV import) ----------------------------------------------------
