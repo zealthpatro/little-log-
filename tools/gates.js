@@ -91,6 +91,7 @@ const TREE = [
   { name: 'reminder-claims', cmd: ['python3', 'tools/reminder_claims_check.py', '--self-test'] },
   { name: 'claude-md',      cmd: ['node', 'tools/claudemd_check.js', '--self-test'] },
   { name: 'hooks',          cmd: ['node', 'tools/hooks_check.js', '--self-test'] },
+  { name: 'window-const',   cmd: ['node', 'tools/window_const_check.js', '--self-test'] }, // a window.X read of a top-level const/let/class is always undefined
   /* One Node major everywhere, .nvmrc's: every setup-node step reads it and this node runs it (CI on 22 hid a hang the Mac's 26 never had, PR #90). */
   { name: 'node-parity',    cmd: ['node', 'tools/node_parity_check.js', '--self-test'] },
   /* Every route worker.js serves is in run_worker_first; an unlisted one is answered by the asset layer
@@ -221,6 +222,9 @@ const TREE = [
   { name: 'touch-target',    cmd: ['node', 'tools/touch_target_check.js', 'url'] },
   { name: 'ipad-duo-polish', cmd: ['node', 'test/ipad-duo-polish.test.js', 'url'] },
   { name: 't88-ios-email-first', cmd: ['node', 'test/t88-ios-homescreen-email-first.test.js', 'url'] },
+  /* While Cubby keeps things quiet for one parent, her Home congratulates nobody and offers nothing; a dose, a vaccine,
+     an illness, a fever and a visit still show. --self-test: 11 broken copies, each turns its own row red. */
+  { name: 'quiet-home',      cmd: ['node', 'test/quiet-home.test.js', 'url', '--self-test'], mut: mutOf('test/quiet-home.test.js', MUT_APP) },
   { name: 't86-loss-notes', cmd: ['node', 'test/t86-loss-notes.test.js', 'url'] },
   { name: 't87-undo-firstrun-meds', cmd: ['node', 'test/t87-undo-firstrun-meds.test.js', 'url'] },
   /* T124: Undo and the reminder, tapped with page.touchscreen at their own place, never .click(); the five
@@ -255,6 +259,8 @@ const TREE = [
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
   { name: 'bottle-units',   cmd: ['node', 'tools/bottle_units_check.js', 'url'] }, // 01: bottle totals are one physical amount whatever the unit or order: day recap, copied week, printed report, the unit toggle
+  { name: 'voice-nap',      cmd: ['node', 'tools/voice_nap_check.js', 'url'] }, // "she is awake" ends a running nap; a spoken unit leaves the household's unit
+  { name: 'photo-export',   cmd: ['node', 'tools/photo_export_check.js', 'url', '--self-test'], mut: mutOf('tools/photo_export_check.js', MUT_APP) }, // the copy a family downloads holds every photo their record names, and says what this phone does not hold yet
   { name: 'info-dot',       cmd: ['node', 'tools/info_dot_check.js', 'url'] },
   { name: 'flow-walk',      cmd: ['node', 'tools/flow_walk.js', 'url'] },
   { name: 'sleep-timer',    cmd: ['node', 'tools/sleep_timer_check.js', 'url'] },
@@ -271,7 +277,7 @@ const TREE = [
   { name: 'grow-video',      cmd: ['node', 'test/grow-video.test.js', 'url'] },   // Watch them grow (6A): seen red on 6731b9de before the feature, 16 of 25 failing
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
-  { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url'] },
+  { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url', '--self-test'] },
   /* Today's rhythm (spec 2026-12-24): the hand-over note is an allowlist, planted medicine, mood and pregnancy entries
      never reach it; midnight, a clock change and twins. Pure node, plus the sheet's and the card's own code from index.html
      run in node. Every broken copy listed in the file seen red. */
@@ -598,6 +604,7 @@ TREE.push(
   { name: 'family-portrait', cmd: ['node', 'tools/family_portrait_check.js', 'url'] },
   { name: 'household-name', cmd: ['node', 'tools/household_name_check.js', 'url'] },
   { name: 'invite-arrival', cmd: ['node', 'tools/invite_arrival_check.js', 'url'] },
+  { name: 'invite-while-open', cmd: ['node', 'test/invite-while-open.test.js', 'url', '--self-test'] },   // T139: an invite link into the open, signed-out app
   { name: 'mkt-type',       cmd: ['node', 'tools/marketing_type_check.js', 'url'] },
   { name: 'rerender',       cmd: ['node', 'tools/rerender_gate.js', 'url'] },
   { name: 'avatar',         cmd: ['node', 'tools/avatar_test.js', 'url'] },
