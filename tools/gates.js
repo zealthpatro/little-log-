@@ -473,7 +473,7 @@ const TREE = [
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
   /* The new Today, its bar and logging that remembers, behind two switches that are off in the code: off means nothing of
-     app/today.js runs on any screen. --self-test: 34 broken copies, each has to turn its own rows red. */
+     app/today.js runs on any screen. --self-test: 35 broken copies, each has to turn its own rows red. */
   { name: 'new-home',       cmd: ['node', 'test/new-home.test.js', 'url', '--self-test'], mut: mutOf('test/new-home.test.js', MUT_APP) },
   /* "The default config renders the same home as before, and a locked widget survives any config" (ADR-001 item 5,
      step C; steps A and B are tools/config_check.js and the markers in renderHome). 16 fictional households boot in a

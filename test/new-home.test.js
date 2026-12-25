@@ -175,6 +175,8 @@ function runner(browser, broken) {
           const e = document.querySelector('.home-answer .tb-tap'), c = e.querySelector('.tb-edit'); return { bad, labels: document.querySelectorAll('.home-answer .action .label').length, says: c.textContent, shown: c.getBoundingClientRect().height > 10, dot: getComputedStyle(e).fontSize !== '0px' }; });
         ok(`${k}: no quick log's word is broken in two`, cut.labels > 3 && !cut.bad.length, cut); ok(`${k}: "change" is there, and no dot can start its line`, cut.says === 'change' && cut.shown && !cut.dot, cut);
         const rowsAt = await p.evaluate(() => { LL.memberInfo.uidSam = { name: 'Sam Okafor', relationship: 'Papa Bear' }; render(); return [...document.querySelectorAll('.td-row .td-when span')].map((e) => ({ t: e.innerText, lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) })); });
+        const split = await p.evaluate(() => { const out = [], nap = state.timers.b1; state.timers.b1 = {}; render(); document.querySelectorAll('.td-row .td-what').forEach((l) => { const t = l.firstChild; for (const w of t.data.matchAll(/\d+h\s\d+m|\d+\sml/g)) { const r = document.createRange(); r.setStart(t, w.index); r.setEnd(t, w.index + w[0].length); out.push([w[0], new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size]); } }); state.timers.b1 = nap; render(); return out; });
+        ok(`${k}: no amount or duration is split over two lines`, split.length > 1 && split.every((x) => x[1] === 1), split);
         ok(`${k}: "1:05 PM · Papa Bear" stands on one line`, rowsAt.some((r) => /Papa Bear/.test(r.t)) && rowsAt.every((r) => r.lines === 1), rowsAt);
         for (const [w, js] of [['Today', `go('home')`], ['the picture\'s door', 'openPictureDoor()'], ['All days', `closeSheet();openAllDays('log')`]]) {
           await run(p, js); await sleep(150); const r = await p.evaluate(() => { const W = innerWidth, sc = document.querySelector('#sheet.show') || document.getElementById('scroll'); const mine = [...document.querySelectorAll('.td-row,.td-other,.td-handoff,.td-doors button,.td-back,.td-nap button,.td-kid,.nav-btn')].filter((e) => e.offsetWidth);
@@ -220,6 +222,7 @@ const COPIES = [
   ['twins are not asked who sleeps', T, "state.babies.length!==1 || runningNap()", 'runningNap()', 'nap'],
   ['the nap cannot be switched off alone', T, "if(!rolloutOn('oneTapNap') || state.babies.length!==1 || runningNap())", 'if(state.babies.length!==1 || runningNap())', 'nap'],
   ['when and who are squeezed beside the rest again', I, '.td-when span{grid-column:2 / -1;', '.td-when span{', 'fit'],
+  ['a duration splits over two lines', T, "fmtDur(ms).replace(/ /g,'\\u00a0')", 'fmtDur(ms)', 'fit'],
   ['a quick log\'s word breaks in two', I, '.home-answer .action{flex:1 1 calc(50% - 5px);min-width:min-content;grid-template-columns:36px minmax(min-content,1fr);}', '.home-answer .action{flex:1 1 calc(50% - 5px);min-width:0;}.home-answer .action .label{overflow-wrap:anywhere !important;font-size:var(--fs-input) !important;}', 'fit'],
   ['the dot starts a line of its own', I, '.home-answer .active-banner .tb-tap{font-size:0;}', '', 'fit'],
   ['the last sleep is not told', T, 'f.asleepSince?null:f.sleptRow', 'null', 'today'],

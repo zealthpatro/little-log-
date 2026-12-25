@@ -45,9 +45,10 @@ function todayWho(e){
 }
 // One short line: "Bottle, 110 ml", "Nursed, left, 16m", "Nappy, wet". What was in the bottle is in the day below.
 function todaySays(e){
+  const long=ms=>fmtDur(ms).replace(/ /g,'\u00a0');   // "1h 25m" and "110 ml" never break over two lines
   const amt=e.amount?`${e.amount}\u00a0${e.unit||'ml'}`:'';
-  const bits = e.type==='feed' ? (e.method==='breast' ? ['Nursed', e.side, e.dur?fmtDur(e.dur):''] : [eventTitle({type:'feed',method:e.method}), amt])
-    : e.type==='diaper' ? ['Nappy', e.kind] : ['Slept', fmtDur(netSleepMs(e))];
+  const bits = e.type==='feed' ? (e.method==='breast' ? ['Nursed', e.side, e.dur?long(e.dur):''] : [eventTitle({type:'feed',method:e.method}), amt])
+    : e.type==='diaper' ? ['Nappy', e.kind] : ['Slept', long(netSleepMs(e))];
   return bits.filter(Boolean).join(', ');
 }
 function todayRow(e){
