@@ -63,7 +63,7 @@ const DEFAULT_HOME = {
    collapsed and ${/* note *\/''} comments dropped. A card added, moved or made conditional here is a
    product change, so it edits these in the same commit. */
 const FRAME_HEAD = '<div class="fade-in home-today"> <div class="greeting">${greet}</div> ${subLine} ${timers} '
-  + '<div class="since-row stagger"> ${sinceFeed} ${sinceSleep} ${sinceNappy} </div> ${firstLine} ${wwLine} ${hoRow} '
+  + '<div class="since-row stagger"> ${sinceFeed} ${sinceSleep} ${sinceNappy} </div> ${firstLine} ${wwLine} ${rhCard} ${hoRow} '
   + "${surfaceUp ? surfaceCard : ''} ${slot('top')} ${quickBlock} ${slot('feed')} <div class=\"today-strip\">";
 const FRAME_TAIL = " ${surfaceUp ? '' : surfaceCard} </div>";
 /* The lines between the queue and the screen, written once each, exactly so. A filter, a cap or a condition
