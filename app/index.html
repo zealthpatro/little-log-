@@ -1145,8 +1145,8 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 /* Today's rhythm: the one card under the three answers. Ranges from her own fortnight, the hand-over button, and
    (web and Android, while Pro is a waitlist) one quiet line saying it will be part of Pro. */
 .rh-card{position:relative;background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-card);padding:18px 16px 16px;margin:0 0 16px;}
-.rh-head{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding-right:28px;}
-.rh-ht{flex:1 1 140px;min-width:0;}
+.rh-head{display:flex;align-items:center;gap:14px;padding-right:28px;}
+.rh-ht{min-width:0;}
 /* How Bo has changed: naps a day as moons, month by month, and the first month's four weeks. */
 .ch-chart{display:flex;align-items:flex-end;justify-content:space-around;gap:4px;background:var(--sleep-soft);border-radius:var(--r-card);padding:24px 8px 14px;margin-top:16px;min-height:120px;}
 .ch-col{display:flex;flex-direction:column;align-items:center;gap:8px;flex:1 1 0;min-width:0;font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);}
@@ -5488,7 +5488,7 @@ function renderHome(){
      thing better and carries the button. Down (hidden, or nothing true to say), both come back as they were. */
   const chCard = changedCard();
   const rhCard = chCard ? '' : rhythmCard();
-  const wwLine = rhCard ? '' : wakeWindowLine();
+  const wwLine = (rhCard || chCard) ? '' : wakeWindowLine();
   const hoRow = rhCard ? '' : handoverRow();
   const w = {};
   w.coach = (gsCard || homeHidden('coach')) ? '' : coachMark('home','Last feed, last sleep, last nappy, right where you look first 👋','Log below, and the tabs hold your Log, Album and Health.');
@@ -5809,6 +5809,7 @@ function changedCard(){
   const s=CubbyChanged.summary({ events: state.events, milestones: state.milestones, baby: b, now: now(), me: quickUid(), names: changedNames() });
   if(!s) return '';
   const nm=escapeHtml(b.name||'your baby'), R=CubbyRhythm;
+  const r5=ms=>R.dur(Math.round(ms/300000)*300000);   // a night to the nearest 5 minutes, as the board writes it
   const x=`<button class="rh-x" type="button" onclick="hideChanged()" aria-label="Put How ${nm} has changed away for today">×</button>`;
   const li=(c,t)=>`<div class="rh-li"><span class="rh-dot" style="background:var(--${c})"></span><span>${t}</span></div>`;
   const proLine=cardProLine('changedPro()');
@@ -5817,7 +5818,7 @@ function changedCard(){
     const tiles=[1,2,3,4].map(i=>`<div class="ch-wk"><i class="${i<s.week?'on':i===s.week?'now':''}"></i><span>${i===s.week?'This week':'Week '+i}</span></div>`).join('');
     const L=[];
     if(s.wake) L.push(li('sleep',`This week ${nm} has usually been awake ${R.span(s.wake)} ${s.wake.kind==='first'?'before the first nap':'between naps'}.`));
-    if(s.night) L.push(li('sleep',`Longest night stretch: ${R.dur(s.night.ms)}, on ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(s.night.start).getDay()]} night.`));
+    if(s.night) L.push(li('sleep',`Longest night stretch: about ${r5(s.night.ms)}, on ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(s.night.start).getDay()]} night.`));
     if(s.feedsADay!=null) L.push(li('feed',`Daytime feeds: usually ${s.feedsADay} a day.`));
     changedSeen('first');
     return `<div class="rh-card">${x}${cardHead(kicker,'stats_cub',CubbyChanged.title(s,nm))}
@@ -5833,7 +5834,7 @@ function changedCard(){
   const cols=s.columns.map((c,i)=>`<div class="ch-col${i===s.columns.length-1?' now':''}">${c.naps?`<div class="ch-moons" aria-hidden="true">${Array.from({length:Math.min(c.naps,6)},()=>`<i>${I.moon}</i>`).join('')}</div>`:''}<span>${c.first&&few?(s.thenLabel.split(' ')[0].replace(/^./,ch=>ch.toUpperCase())+' '+M3(c.month)):M3(c.month)}</span></div>`).join('');
   const nl=CubbyChanged.napsLine(s.columns, few?s.thenLabel:s.thenLabel.split(' ').slice(1).join(' '));
   const L=[];
-  if(s.night) L.push(li('sleep',`Longest night stretch: about ${R.dur(s.night.then)} in ${s.thenLabel}, ${R.dur(s.night.now)} ${span}.`));
+  if(s.night) L.push(li('sleep',`Longest night stretch: about ${r5(s.night.then)} in ${s.thenLabel}, ${r5(s.night.now)} ${span}.`));
   if(s.firsts.length) L.push(li('diaper',`Firsts in your logs: ${s.firsts.map(f=>f.what+' '+CubbyChanged.shortDate(f.at)).join(', ')}.`));
   else if(s.feedsADay) L.push(li('feed',`Daytime feeds: usually ${s.feedsADay.then} a day in ${s.thenLabel}, ${s.feedsADay.now} a day ${span}.`));
   const by=CubbyChanged.byLine(s.by);

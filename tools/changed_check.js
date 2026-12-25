@@ -157,6 +157,7 @@ function cardChecks(html, quiet, changedSrc) {
   k = cardEnv(html, changedSrc); k.env.clock = SUN; k.env.events = family(SUN); k.env.stage = 'pregnancy';
   ok('it is a baby card: nothing in pregnancy', k.card() === '');
 
+  ok('it takes the rhythm card\'s slot: one card, and the free wake line steps aside too (board)', /const rhCard = chCard \? '' : rhythmCard\(\);/.test(html) && /const wwLine = \(rhCard \|\| chCard\) \? '' : wakeWindowLine\(\);/.test(html));
   if (!quiet) console.log('\n6. what it says');
   ok('never better or worse, no advice, no countdown: none of those words', !/\b(better|worse|more than|less than|should|try|improv\w*|progress|behind|ahead|normal|well done|great|only)\b/i.test(t), (t.match(/\b(better|worse|more than|less than|should|try|improv\w*|progress|behind|ahead|normal|well done|great|only)\b/i) || [])[0]);
   ok('no arrows anywhere in the card', !/[→←↑↓⬆⬇➜▲▼]|&rarr;|&uarr;|&darr;/.test(c));
@@ -194,6 +195,8 @@ const CARD_MUTANTS = [
   ['an arrow between then and now', "${cap} it's been", "→ ${cap} it's been"],
   ['a verdict word', "${cap} it's been", "${cap} it's been better at"],
   ['it shows every day', "if(!due) return moved===today;", ''],
+  ['both cards on one home', "const rhCard = chCard ? '' : rhythmCard();", 'const rhCard = rhythmCard();'],
+  ['the free wake line stacked above it', "const wwLine = (rhCard || chCard) ? '' : wakeWindowLine();", "const wwLine = rhCard ? '' : wakeWindowLine();"],
   ['it shows in pregnancy', "if(!b || stageOf(b)!=='baby') return '';", "if(!b) return '';"]
 ];
 
