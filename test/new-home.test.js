@@ -1,0 +1,231 @@
+/* The new Today, its bar, and logging that remembers (app/today.js), behind two switches that are off in the code.
+ *
+ *   off      the switches as the code has them: nothing of today.js runs on any screen, the old bar and the gear are there
+ *   today    the answer, who logged, the hand-off line, Bo's day, and no medicine in any of them
+ *   who      a newborn, twins, a toddler, a loss with a child at home, a pregnancy
+ *   doors    Log is gone from the bar and whole behind Today; Bo's picture opens what the gear did
+ *   side     a feed opens on the other side and says why; water and solids wait before six months
+ *   nap      one tap starts it, a real finger on Undo takes it back, the two corrections; links and twins still ask
+ *   fit      320 and 390, light and Night, large text: nothing runs off the side, every new button is a finger wide
+ *
+ *   node test/new-home.test.js [<base url of this tree's server>] [--self-test]     ONLY=side,nap
+ *   --self-test: each broken copy of the app turns its own rows red
+ * Fictional family (Bo, Ada, Maya, Sam). The clock stands at 14:13, so no row depends on the hour it runs.
+ */
+'use strict';
+const fs = require('fs'), path = require('path');
+const puppeteer = require('puppeteer-core');
+const { downloadBehavior } = require('../tools/gate_downloads.js');
+const { tapEl } = require('./helpers/real-tap.js');
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BASE = process.argv.slice(2).find((a) => /^http/.test(a)) || 'http://localhost:8080';
+const SELF_TEST = process.argv.includes('--self-test'), ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
+const H = 3600000, D = 86400000, M = 60000, ROOT = path.join(__dirname, '..');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const at = (h, m, d) => { const x = new Date(); x.setHours(h, m || 0, 0, 0); return x.getTime() - (d || 0) * D; };
+const NOW = at(14, 13), ON = { homeAnswer: 'all', logRemembers: 'all' };
+
+/* What today.js may still be asked while it is off: the switches themselves. */
+const SWITCHES = ['todayOn', 'logRemembersOn'];
+const TODAY_FNS = [...fs.readFileSync(path.join(ROOT, 'app/today.js'), 'utf8').matchAll(/^function (\w+)\(/gm)].map((m) => m[1]).filter((f) => !SWITCHES.includes(f));
+
+let n = 0;
+const ev = (type, time, x) => Object.assign({ id: 'e' + (n++), type, babyId: 'b1', time, authorId: 'local' }, x);
+const bottle = (t, a, x) => ev('feed', t, Object.assign({ method: 'bottle', amount: a, unit: 'ml', content: 'breastmilk' }, x));
+const nurse = (t, side, x) => ev('feed', t, Object.assign({ method: 'breast', side, dur: 15 * M }, x));
+const nap = (a, b, x) => ev('sleep', a, Object.assign({ end: b }, x));
+const nappy = (t, kind, x) => ev('diaper', t, Object.assign({ kind }, x));
+const SAM = { authorId: 'uidSam' };
+const day = () => [bottle(at(13, 5), 110, SAM), nappy(at(12, 40), 'wet', SAM), ev('medicine', at(12, 50), Object.assign({ medName: 'Vitamin D drops', dose: 1, unit: 'drop' }, SAM)),
+  nap(at(11, 10), at(12, 35)), nurse(at(10, 40), 'left'), nappy(at(9, 50), 'both'), nap(at(8, 55), at(9, 45)), nurse(at(7, 20), 'right'), nappy(at(7, 5), 'wet'), nurse(at(3, 5), 'left'), nurse(at(20, 0, 1), 'right')];
+const family = (x) => Object.assign({
+  babies: [{ id: 'b1', name: 'Bo', birth: NOW - 96 * D, sex: 'M', routines: [], allergies: [], country: 'us', feedType: 'combo' }], activeBabyId: 'b1', events: day(),
+  settings: { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', country: 'us' }, meds: [], timers: {}, milestones: [], photos: [], vaccines: {}, illnesses: [], notes: [], pregnancy: null }, x);
+const ada = { id: 'b2', name: 'Ada', birth: NOW - 96 * D, sex: 'F', routines: [], allergies: [], country: 'us', feedType: 'combo' };
+const DUE = { id: 'm1', babyId: 'b1', name: 'Vitamin D drops', dose: '1', unit: 'drop', pattern: { type: 'daily', times: ['13:40'] }, remind: true, active: true, createdAt: NOW - 3 * D };
+const expecting = () => family({ babies: [], activeBabyId: null, events: [], pregnancy: { createdAt: NOW - 100 * D, lmp: NOW - 168 * D, dueDate: NOW + 112 * D, stage: 'pregnant' } });
+
+function runner(browser, broken) {
+  const out = { pass: 0, fail: 0, red: [], lines: [] };
+  const ok = (name, c, x) => { if (c) { out.pass++; out.lines.push('  ok   ' + name); } else { out.fail++; out.red.push(name); out.lines.push('  FAIL ' + name + (x !== undefined ? '  ' + JSON.stringify(x).slice(0, 400) : '')); } };
+  const open = async (o) => {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: downloadBehavior() }), p = await ctx.newPage();
+    p.on('pageerror', (e) => ok('no error on the page', false, e.message)); await p.setBypassServiceWorker(true);
+    await p.setViewport({ width: o.width || 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: o.night ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
+    if (broken) { await p.setRequestInterception(true); p.on('request', (r) => { const u = new URL(r.url()).pathname, f = u === '/app/' ? 'app/index.html' : u.slice(1);
+      if (f === broken.file) r.respond({ status: 200, contentType: f.endsWith('.js') ? 'text/javascript' : 'text/html', body: broken.body }); else r.continue(); }); }
+    // seeded before the app boots; the clock runs from 14:13
+    await p.evaluateOnNewDocument((s, shift, cfg) => {
+      const R = Date; function F(...a) { return a.length ? new R(...a) : new R(R.now() + shift); } F.prototype = R.prototype; F.now = () => R.now() + shift; F.parse = R.parse; F.UTC = R.UTC; window.Date = F;
+      if (sessionStorage.getItem('t-seeded')) return; sessionStorage.setItem('t-seeded', '1');
+      localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local');
+      localStorage.setItem('cubby-seen-local', JSON.stringify({ tip_getstarted: 1, tip_logguide: 1, home: 1, log: 1, album: 1 }));
+    }, o.state || family(), NOW - Date.now());
+    await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p.waitForFunction(() => document.querySelector('.topbar') && typeof state !== 'undefined' && !document.querySelector('.boot'), { timeout: 20000 });
+    await p.evaluate((cfg, away, one) => {
+      window.LL = window.LL || {}; LL.members = one ? { local: 'owner' } : { local: 'owner', uidSam: 'caregiver' }; LL.memberInfo = { uidSam: { name: 'Sam' }, local: { name: 'Maya' } };
+      if (cfg) cubbyApplyConfig({ rollout: cfg }, true); _awaySince = away; closeSheet(); render();
+    }, o.off ? null : (o.rollout || ON), NOW - 3 * H, !!o.one);
+    await sleep(250); p.done = () => ctx.close(); return p;
+  };
+  const text = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.innerText.replace(/\s+/g, ' ').trim()).join(' | '), sel);
+  const run = (p, js) => p.evaluate((j) => { (0, eval)(j); }, js);
+  const bar = (p) => text(p, '.nav-btn');
+  const S = {
+    async off() {
+      const walk = async (p, doors) => { const r = await p.evaluate((fns, doors) => { // every function of today.js trips a wire
+        const hit = new Set(); fns.forEach((f) => { const real = window[f]; window[f] = function () { hit.add(f); return real.apply(this, arguments); }; });
+        doors.forEach((d) => { if (/^(go|preg|setLog)/.test(d)) closeSheet(); (0, eval)(d); render(); });
+        return { hit: [...hit], td: document.querySelectorAll('[class^="td-"],[class*=" td-"],.home-answer').length };
+      }, TODAY_FNS, doors); return r; };
+      const DOORS = ["go('home')", "go('log')", "setLogTab('rituals')", "setLogTab('stats')", "go('album')", "go('health')", 'openBabySheet()', 'openFeed()', 'openSleep()', 'openQuickLog()', 'openPastSleep(true)', "go('home')"];
+      for (const [k, st, doors, nav] of [['a full day', family({ timers: { b1: { sleep: { start: NOW - 3 * M } } } }), DOORS, 'Home | Log | Album | Health'], ['a loss', family({ lossHolding: { at: NOW - D, by: 'local' } }), DOORS, 'Home | Log | Album | Health'],
+        ['a pregnancy', expecting(), ["pregGo('week')", "pregGo('moments')", "pregGo('care')"], 'Home | Moments | Care']]) {
+        const p = await open({ off: true, state: st }), b = await bar(p), gear = await p.evaluate(() => !!document.querySelector('.topbar [aria-label="settings"]')), r = await walk(p, doors);
+        ok(`off, ${k}: the bar is ${nav}, with the gear`, b === nav && gear, { b, gear }); ok(`off, ${k}: nothing of the new screens runs`, !r.hit.length && !r.td, r); await p.done();
+      }
+      const p = await open({}), r = await walk(p, DOORS); ok('(the same wires do trip when the switches are on)', r.hit.includes('todayHome') && r.hit.includes('rememberSide') && r.td > 0, r); await p.done();
+    },
+    async today() {
+      const p = await open({ state: family({ meds: [DUE] }) }), a = await text(p, '.td-answer');
+      ok('the answer: awake since her last sleep ended', /^Bo has been awake since 12:35 PM\./.test(a), a);
+      ok('under it the last feed and the last nappy, how long ago, when, and who', /Bottle, 110 ml 1h 8m ago 1:05 PM · Sam/.test(a) && /Nappy, wet 1h 33m ago 12:40 PM · Sam/.test(a), a);
+      ok('and the side she last nursed on, when the last feed was a bottle', /Last nursed on the left, 10:40 AM/.test(a), a);
+      const h = await text(p, '.td-handoff'); ok('the hand-off line: what Sam logged, in words, and only feeds, sleeps and nappies', h === 'While you were away, Sam logged a feed and a nappy.', h);
+      const home = await p.evaluate(() => { const c = document.querySelector('.home-answer').cloneNode(true); const due = [...c.querySelectorAll('.alert-pill,.pill,[class*="alert"]')].filter((e) => /due/.test(e.textContent)); due.forEach((e) => e.remove()); return { due: due.length, rest: c.textContent }; });
+      ok('(a dose is due, and its card is still on Home)', home.due > 0, home.due); ok('apart from that card no medicine is named on Home', !/Vitamin|drops/i.test(home.rest), (home.rest.match(/[\s\S]{0,60}(Vitamin|drops)[\s\S]{0,30}/i) || [])[0]);
+      const order = await p.evaluate(() => { const y = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect().top : -1; }; return [y('.td-handoff'), y('.td-answer'), y('.actions'), y('.tl-item'), y('.td-doors')]; });
+      ok('in this order: hand-off, answer, quick logs, her day, the doors', order.every((v, i) => v > 0 && (!i || v > order[i - 1])), order);
+      const tot = await text(p, '.td-day .day-sum'); ok('the totals of today stand beside her day', tot === '4 feeds · 2h 15m sleep · 3 nappies', tot);
+      const rows = () => p.evaluate(() => document.querySelectorAll('.home-answer .tl-item').length); ok('her day opens on five entries', (await rows()) === 5, await rows());
+      await tapEl(p, '.td-more').catch(() => 0); await run(p, 'todayMore()'); const all = await rows(); ok('and shows the whole day, without the medicine', all === 9, all); ok('and says where the rest is', /The rest of today is in All days\./.test(await text(p, '.td-none')), await text(p, '.td-none'));
+      await p.done();
+      const q = await open({ one: true }), w = await text(q, '.td-when'); ok('alone in her circle, no row says "you"', w.includes('ago') && !/you/.test(w), w); await q.done();
+      const m = await open({ state: family({ events: [ev('medicine', at(12, 50), Object.assign({ medName: 'Vitamin D drops', dose: 1, unit: 'drop' }, SAM))] }) }), ml = await text(m, '.td-handoff'), ma = await text(m, '.td-answer');
+      ok('Sam gave only a medicine: neither the line nor the answer says anything of it', !ml && /^Nothing logged yet\./.test(ma), { ml, ma }); await m.done();
+      const o = await open({ state: family({ events: [nappy(at(13, 30), 'wet'), nappy(at(12, 40), 'wet', SAM)] }) }), ol = await text(o, '.td-handoff'); ok('her own entries are no news to her', ol === 'While you were away, Sam logged a nappy.', ol); await o.done();
+      const g = await open({ state: family({ events: [nappy(NOW - 2 * H, 'wet'), nap(NOW - 30 * H, NOW - 20 * H)] }) }), t = await text(g, '.td-answer h2'); ok('a sleep that ended yesterday is not counted on as awake', t === 'The last things logged for Bo.', t); await g.done();
+    },
+    async who() {
+      const look = async (o) => { const p = await open(o), r = { a: await text(p, '.td-answer'), home: await text(p, '#scroll'), bar: await bar(p), h: await text(p, '.td-handoff') }; r.p = p; return r; };
+      let r = await look({ state: family({ events: [] }) }); ok('a newborn before the first log: one line, and her quick logs under it', r.a === 'Nothing logged yet. Start with whatever just happened.' && /Quick log/.test(r.home) && !/not yet/i.test(r.home.replace('Nothing logged yet.', '')), r.a); await r.p.done();
+      r = await look({ state: family({ babies: [family().babies[0], ada], events: day().concat(bottle(at(12, 50), 90, Object.assign({ babyId: 'b2' }, SAM))), timers: { b2: { sleep: { start: at(13, 20) } } } }) });
+      ok('twins: the one on the screen in full, the other in a line', /^Bo has been awake/.test(r.a) && /Ada fed 12:50 PM, asleep since 1:20 PM/.test(r.a), r.a); ok('twins: the hand-off line says what was whose', r.h === 'While you were away, Sam logged a feed and a nappy for Bo, and a feed for Ada.', r.h);
+      await tapEl(r.p, '.td-other'); await sleep(300); const t = await text(r.p, '.td-answer h2'); ok('twins: a tap turns to the other', t === 'Ada is asleep.', t); await r.p.done();
+      r = await look({ state: family({ babies: [Object.assign({}, family().babies[0], { birth: NOW - 800 * D })], events: [nap(at(11), at(12, 35)), nurse(NOW - 60 * D, 'left'), nappy(NOW - 5 * D, 'wet')] }) });
+      ok('a toddler: the nap, and no feeds or nappies nobody logs any more', r.a === 'Bo has been awake since 12:35 PM.' && !/not yet/i.test(r.home), r.a); await r.p.done();
+      r = await look({ state: family({ lossHolding: { at: NOW - D, by: 'local' } }) }); ok('a loss: today\'s quiet home, none of the new answer', !r.a && !r.h && /Cubby is keeping things quiet for you/.test(r.home) && /Last feed/.test(r.home), { a: r.a, h: r.h });
+      ok('a loss: with the new bar, and the way to every day', r.bar === 'Today | Moments | Health' && /All days/.test(r.home), r.bar); await r.p.done();
+      r = await look({ state: expecting() }); ok('a pregnancy: its own home, unchanged, with Today, Moments, Care', r.bar === 'Today | Moments | Care' && /Week 24/.test(r.home) && !r.a, r.bar);
+      await tapEl(r.p, '.preg-pill'); await sleep(300); const s = await text(r.p, '#sheet.show'); ok('a pregnancy: the picture opens circle and settings', /Your pregnancy/.test(s) && /Your circle/.test(s) && /Settings/.test(s), s); await r.p.done();
+    },
+    async doors() {
+      const p = await open({}); ok('the bar: Today, Moments, Health, and no gear', (await bar(p)) === 'Today | Moments | Health' && !(await p.$('.topbar [aria-label="settings"]')), await bar(p));
+      const lit = () => text(p, '.nav-btn.active');
+      for (const [i, name, has] of [[1, 'All days', /Vitamin D drops/], [2, 'Rituals', /Rituals/], [3, 'Stats', /Avg feeds/i]]) {
+        await run(p, `go('home')`); await p.evaluate((i) => document.querySelector(`.td-doors button:nth-child(${i})`).scrollIntoView({ block: 'center' }), i); await sleep(150); await tapEl(p, `.td-doors button:nth-child(${i})`); await sleep(300);
+        const s = await text(p, '#scroll'); ok(`${name}: the whole page, Today stays lit, and there is a way back`, has.test(s) && (await lit()) === 'Today' && /‹ Today/.test(s), { s: s.slice(0, 160), lit: await lit() });
+      }
+      await tapEl(p, '.td-back'); await sleep(300); ok('back is Today', !!(await p.$('.home-answer')));
+      await run(p, `openDayLog(Date.now()-3*86400000)`); ok('an old way in to the Log page still opens it', !!(await p.$('.td-back')) && !!(await p.$('#tlList')));
+      await run(p, `go('home')`); ok('one line says where the settings went', /open from Bo's picture/.test(await text(p, '.ww-line')), await text(p, '.ww-line'));
+      await tapEl(p, '.baby-pill'); await sleep(300); const s = await text(p, '#sheet.show'); ok('Bo\'s picture: profile, circle, adding, what was deleted, settings', ['Bo\'s profile', 'Your circle', 'Add to Cubby', 'Recently deleted', 'Settings'].every((x) => s.includes(x)), s);
+      await run(p, `closeSheet();go('home')`); ok('and the line does not come back', !/open from Bo's picture/.test(await text(p, '.home-answer')));
+      await run(p, `go('album')`); const seg = await text(p, '#scroll'); ok('inside Moments the middle part is Little moments', /Photos/.test(seg) && /Little moments/.test(seg) && /Keepsakes/.test(seg), seg.slice(0, 120)); await p.done();
+    },
+    async side() {
+      const sheet = async (o) => { const p = await open(o); await run(p, 'openFeed();setFeedMethod("breast")'); return { p, on: () => p.evaluate(() => feedDraft.side), why: () => text(p, '.td-why') }; };
+      let q = await sheet({}); ok('left last time: it opens on the right, and says why', (await q.on()) === 'right' && (await q.why()) === 'Left last time, 10:40 AM', [await q.on(), await q.why()]);
+      await run(q.p, `feedDraft.side='left';renderFeedSheet()`); ok('what she picks herself stays picked', (await q.on()) === 'left'); await q.p.done();
+      q = await sheet({ state: family({ events: [nurse(at(22, 5, 1), 'both')] }) }); ok('both last time: both again, and it says it was yesterday', (await q.on()) === 'both' && (await q.why()) === 'Both sides last time, yesterday, 10:05 PM', await q.why()); await q.p.done();
+      q = await sheet({ state: family({ babies: [family().babies[0], ada], events: day().concat(nurse(at(12), 'right', { babyId: 'b2' })) }) }); await run(q.p, `targetSetOne('b2');renderFeedSheet()`);
+      ok('turned to the twin: the twin\'s own other side', (await q.on()) === 'left' && (await q.why()) === 'Right last time, 12:00 PM', [await q.on(), await q.why()]); await run(q.p, `targetSetAll();renderFeedSheet()`); ok('for both babies it says nothing about a last side', (await q.why()) === '', await q.why()); await q.p.done();
+      const p = await open({}); await run(p, 'openFeed()'); const opts = () => text(p, '.opt-grid .opt'); ok('before six months: breast and bottle', /Breast/.test(await opts()) && /Bottle/.test(await opts()) && !/Water|Solids/.test(await opts()), await opts());
+      await run(p, `[...document.querySelectorAll('#sheet button')].find((b)=>b.textContent==='Something else').click()`); ok('something else: water and solids', /Water/.test(await opts()) && /Solids/.test(await opts()), await opts()); await p.done();
+      const z = await open({ rollout: { homeAnswer: 'all' } }); await run(z, 'openFeed()'); ok('Today on, remembering off: the feed sheet as it is today', (await z.evaluate(() => feedDraft.side)) === 'left' && /Water/.test(await text(z, '.opt-grid .opt')) && !(await text(z, '.td-why'))); await z.done();
+    },
+    async nap() {
+      const tile = async (p) => { await p.evaluate(() => { const b = [...document.querySelectorAll('.home-answer .action')].find((x) => /^Sleep/.test(x.innerText.trim())); b.id = 't-nap'; b.scrollIntoView({ block: 'center' }); }); await sleep(120); await tapEl(p, '#t-nap'); await sleep(350); };
+      const st = (p) => p.evaluate(() => ({ run: (state.timers.b1 || {}).sleep || null, naps: state.events.filter((e) => e.type === 'sleep').length, toast: (document.querySelector('#toast.show') || { innerText: '' }).innerText.replace(/\s+/g, ' '), sheet: (document.querySelector('#sheet.show h2') || { innerText: '' }).innerText.trim() }));
+      const p = await open({}); await tile(p); let s = await st(p); ok('one tap: Bo is asleep, and it says since when', !!s.run && !s.sheet && /^Bo is asleep since 2:13 PM/.test(s.toast), s);
+      const u = await tapEl(p, '#toast .toast-act'); await sleep(300); s = await st(p); ok('a finger on Undo takes it back, with nothing written', !!u && u.own && !s.run && s.naps === 2, { u, s });
+      await tile(p); await run(p, `timersFor('b1').sleep.start-=300000;undoNap('b1',now())`); s = await st(p); ok('an Undo for a nap that was changed since leaves it alone', !!s.run, s);
+      await run(p, `timersFor('b1').sleep.start=now();render()`); ok('while it is new it offers the two answers the question used to ask for', (await text(p, '.td-nap')) === 'Fell asleep earlier Already finished', await text(p, '.td-nap'));
+      await run(p, `napAlreadyOver('b1')`); await run(p, 'closeSheet()'); s = await st(p); ok('already finished, then closed: the nap still runs', !!s.run && s.naps === 2, s);
+      await run(p, `napAlreadyOver('b1');savePastSleep()`); s = await st(p); ok('already finished, saved: one nap written, none running', !s.run && s.naps === 3, s);
+      await run(p, `timersFor('b1').sleep={start:now()-660000};render()`); ok('after ten minutes the two answers are gone', !(await text(p, '.td-nap'))); await sleep(1000); await run(p, `openPastSleep(true);savePastSleep()`); s = await st(p); ok('an ordinary finished nap leaves a running one alone', !!s.run && s.naps === 4, s); await p.done();
+      const l = await open({}); await run(l, 'openSleep()'); s = await st(l); ok('from a link or a guide the sheet still asks', !s.run && /^Sleep/.test(s.sheet), s); await l.done();
+      const t = await open({ state: family({ babies: [family().babies[0], ada] }) }); await tile(t); s = await st(t); ok('twins: it asks, because she has to say who', !s.run && /^Sleep/.test(s.sheet), s); await t.done();
+      const o = await open({ rollout: Object.assign({ oneTapNap: 'off' }, ON) }); await tile(o); s = await st(o); ok('the nap can be switched off alone', !s.run && /^Sleep/.test(s.sheet) && (await o.evaluate(() => logRemembersOn())), s); await o.done();
+    },
+    async fit() {
+      const year = []; for (let d = 0; d < 365; d++) for (const h of [2, 6, 9, 11, 12, 13]) year.push(nappy(at(h, d % 50, d), 'wet'));
+      for (const [k, o] of [['320', { width: 320 }], ['320 in Night, large text', { width: 320, night: true, big: true }], ['390, large text', { big: true }]]) {
+        const p = await open(Object.assign({ state: family({ timers: { b1: { sleep: { start: NOW - 2 * M } } } }) }, o)); if (o.big) { await p.evaluate(() => { document.documentElement.style.setProperty('-webkit-text-size-adjust', '135%'); document.documentElement.style.textSizeAdjust = '135%'; }); await sleep(150); }
+        for (const [w, js] of [['Today', `go('home')`], ['the picture\'s door', 'openPictureDoor()'], ['All days', `closeSheet();openAllDays('log')`]]) {
+          await run(p, js); await sleep(150); const r = await p.evaluate(() => { const W = innerWidth, sc = document.querySelector('#sheet.show') || document.getElementById('scroll'); const mine = [...document.querySelectorAll('.td-row,.td-other,.td-handoff,.td-doors button,.td-back,.td-nap button,.td-kid,.nav-btn')].filter((e) => e.offsetWidth);
+            return { wide: sc.scrollWidth - sc.clientWidth, out: mine.filter((e) => { const b = e.getBoundingClientRect(); return b.left < -1 || b.right > W + 1 || e.scrollWidth > e.clientWidth + 1; }).map((e) => e.className + ' ' + e.innerText.slice(0, 20)), small: mine.filter((e) => e.offsetHeight < 44).map((e) => e.className), n: mine.length }; });
+          ok(`${k}, ${w}: nothing runs off the side, every new button is 44 high`, r.wide <= 0 && !r.out.length && !r.small.length && r.n > 2, r);
+        } await p.done();
+      }
+      const p = await open({ state: family({ events: year }) }), r = await p.evaluate(() => { const t = performance.now(); for (let i = 0; i < 10; i++) render(); return { ms: (performance.now() - t) / 10, rows: document.querySelectorAll('.home-answer .tl-item').length }; }); ok('a year of entries: five rows, and it draws at once', r.rows === 5 && r.ms < 120, r); await p.done();
+    }
+  };
+  return { out, S };
+}
+
+/* [what is broken, file, from, to, the section that has to see it] */
+const T = 'app/today.js', I = 'app/index.html';
+const COPIES = [
+  ['the home switch is on in the code', I, "'homeAnswer': 'off'", "'homeAnswer': 'all'", 'off'],
+  ['the logging switch is on in the code', I, "'logRemembers': 'off'", "'logRemembers': 'all'", 'off'],
+  ['the new bar comes without its switch', I, "${td?'':`<button class=\"nav-btn ${view==='log'", "${true?'':`<button class=\"nav-btn ${view==='log'", 'off'],
+  ['a gap in the record is counted on as awake', T, 't-slept.end<=TODAY_AWAKE_MAX', 'true', 'today'],
+  ['the hand-off line and the answer count every kind of entry', T, 'TODAY_TYPES[e.type] &&', '', 'today'],
+  ['the hand-off line counts her own entries', T, 'e.authorId!==me && ', '', 'today'],
+  ['a medicine stands in her day', T, 'const TODAY_NOT_HERE={medicine:1,vaccine:1};', 'const TODAY_NOT_HERE={};', 'today'],
+  ['nobody is told where the rest of the day is', T, 'all.length>evs.length?', 'false?', 'today'],
+  ['the totals forget the sleep', T, "p.sleepMs?fmtDur(p.sleepMs):'0m'", "'0m'", 'today'],
+  ['the due dose leaves Home', I, "alerts:pills", "alerts:''", 'today'],
+  ['a loss gets the new answer', I, 'todayOn() && !myLossHolding();', 'todayOn();', 'who'],
+  ['a loss has no way to every day', I, "(todayOn()&&myLossHolding()?todayDoors():'')", "''", 'who'],
+  ['the twin\'s line is about the one on the screen', T, 'function todayOther(b){\n  const f=todayFacts(b)', 'function todayOther(b){\n  const f=todayFacts(activeBaby())', 'who'],
+  ['a toddler is shown feeds nobody logs', T, "stageOf(b)!=='child' || ", "true || ", 'who'],
+  ['Today is not lit on its own pages', I, "||(td&&view==='log')", '', 'doors'],
+  ['there is no way back from All days', I, "${todayOn()?allDaysBack():''}", '', 'doors'],
+  ['the picture opens only the children', I, "td?'openPictureDoor()':'openBabySheet()'", "'openBabySheet()'", 'doors'],
+  ['the feed opens on the same side again', T, "last.side==='left'?'right':last.side==='right'?'left':'both'", 'last.side', 'side'],
+  ['the twin gets the other one\'s side', T, 'todayEvents(ids[0]).find', 'todayEvents(state.activeBabyId).find', 'side'],
+  ['her own pick is turned back', T, "if(d.sideFor===key) return d.sideWhy||'';", '', 'side'],
+  ['Undo leaves the nap running', T, "  delete tt.sleep; persist(); render(); toast('Undone'", "  persist(); render(); toast('Undone'", 'nap'],
+  ['Undo takes back a nap that was changed since', T, '!tt.sleep || tt.sleep.start!==at', '!tt.sleep', 'nap'],
+  ['closing "Already finished" loses the nap', T, 'openPastSleep(true); logTimes.over=bid;', 'delete timersFor(bid).sleep; openPastSleep(true); logTimes.over=bid;', 'nap'],
+  ['saving "Already finished" leaves it running', T, 'logTimes.over=bid;', '', 'nap'],
+  ['twins are not asked who sleeps', T, "state.babies.length!==1 || runningNap()", 'runningNap()', 'nap'],
+  ['the nap cannot be switched off alone', T, "if(!rolloutOn('oneTapNap') || state.babies.length!==1 || runningNap())", 'if(state.babies.length!==1 || runningNap())', 'nap'],
+  ['a row runs off the side', I, '.td-what{flex:1;min-width:0;', '.td-what{flex:0 0 300px;', 'fit'],
+];
+
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'], downloadBehavior: downloadBehavior() });
+  let bad = 0; const t0 = Date.now();
+  try {
+    const { out, S } = runner(browser), names = Object.keys(S).filter((k) => !ONLY.length || ONLY.includes(k));
+    const pool = async (jobs, k) => { const q = jobs.slice(); await Promise.all(Array.from({ length: k }, async () => { while (q.length) await q.shift()(); })); };
+    await pool(names.map((k) => async () => { try { await S[k](); } catch (e) { out.fail++; out.lines.push(`  FAIL ${k} stopped: ${e.message}`); } }), 3);
+    out.lines.sort((a, b) => a.startsWith('  FAIL') - b.startsWith('  FAIL')).forEach((l) => console.log(l)); bad = out.fail;
+    console.log(`NEW HOME: ${out.pass} passed, ${out.fail} failed (${Math.round((Date.now() - t0) / 1000)} s)`);
+    if (SELF_TEST && !bad) {
+      const lines = []; let missed = 0;
+      await pool(COPIES.filter((c) => !ONLY.length || ONLY.includes(c[4])).map(([what, file, from, to, sec]) => async () => {
+        const src = fs.readFileSync(path.join(ROOT, file), 'utf8'); if (src.split(from).length !== 2) { missed++; lines.push(`  NOT CAUGHT ${what}: its line is not there exactly once`); return; }
+        const r = runner(browser, { file, body: src.replace(from, () => to) }); let stopped = ''; try { await r.S[sec](); } catch (e) { stopped = e.message; }
+        if (!r.out.red.length) { missed++; lines.push(`  NOT CAUGHT ${what} (${sec})${stopped ? ': the section stopped, which proves nothing: ' + stopped : ''}`); } else lines.push(`  CAUGHT ${what} (${r.out.red.length} red: ${r.out.red[0]})`);
+      }), 4);
+      lines.sort().forEach((l) => console.log(l)); console.log(`NEW HOME: ${lines.length} broken copies, ${missed} not caught (${Math.round((Date.now() - t0) / 1000)} s)`); bad += missed;
+    }
+  } finally { await Promise.race([browser.close(), sleep(4000)]); }
+  process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
