@@ -29,7 +29,8 @@
  *
  *   C  a scrapbook card that has a photo, and the new one is refused: the card, its old photo and its words stay, the
  *      sheet is still there and nothing says saved; the next tap saves the new one and only then does the old one go
- *   K  a photo for a keepsake is still out when she signs out and someone else signs in: nothing of it is written into
+ *   G  "New photo together" on a keepsake that has a photo, and the new one is refused: the same as C
+ *   K  a photo for an entry is still out when she signs out and someone else signs in: nothing of it is written into
  *      that family (and every photo save in the app goes through one of the two helpers that stop there)
  *
  * --self-test then serves MUTANTS (below), each one guard out of the served app; the rows named must go red.
@@ -95,6 +96,8 @@ const MUTANTS = [
     edits: [["window.cubbyHistoryPending || hhFromCache) return;", "window.cubbyHistoryPending) return;"], ["circle !== photosRef || hhFromCache", "circle !== photosRef"]] },
   { id: 'M17', what: 'a refused one is tried again and again', sections: ['M'], file: 'store', red: ['M a refused one is tried once'],
     edits: [["if (e && e.code === 'permission-denied') review[id] = 'refused';", ""]] },
+  { id: 'M20', what: 'a keepsake takes the new photo whatever the save said', sections: ['G'], file: 'index', red: ['G the keepsake still names its old photo', 'G and the old photo is still on the server'],
+    edits: [["  // Not saved: the entry keeps the photo it has (\"New photo together\" replaces one), and the sheet is there for another try.\n  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }", ""]] },
   { id: 'M18', what: 'a photo save carries on into the next family', sections: ['K'], file: 'index', red: ['K nothing of Kit\'s is written into Lou\'s family'],
     edits: [["if(r&&r.status==='stale'){ hideLoader(); return false; }", ""]] },
   { id: 'M19', what: 'an old born record without an owner counts as a loss\'s', sections: ['X'], file: 'store', red: ['X a photo of an old record that names no owner stays'],
@@ -605,14 +608,44 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       await kay.P.browserContext().close();
     }
 
+    if (want('G')) {
+      console.log('\nG  a new photo together, refused');
+      const una = await mother('una');
+      const circle = 'households/' + una.hid + '/photos/';
+      const tile = () => una.P.evaluate(() => ({ photoId: (journeyRel('b1').find((r) => r.id === 'r-old') || {}).photoId, n: journeyRel('b1').length, up: !!document.querySelector('#sheet.show [onclick="saveRelMoment()"]'), draft: !!(relDraft && relDraft.photoData), toast: ((document.getElementById('toast') || {}).textContent || '').trim() }));
+      await una.P.evaluate(async (d) => {
+        state.babies = [{ id: 'b1', name: 'Wren', birth: Date.now() - 200 * 864e5, sex: 'F', routines: [], allergies: [] }]; state.activeBabyId = 'b1';
+        await PhotoStore.set('rel-old', d);
+        journeyRel('b1').push({ id: 'r-old', relation: 'nana', label: 'Nana', photoId: 'rel-old', at: 1 }); persist();
+      }, PNG);
+      ok('(the old photo is on the server)', !!(await adminGet(circle + 'rel-old')));
+      // Her own taps: the tile, "New photo together", Save.
+      await una.P.evaluate(() => { openRelView('r-old'); });
+      await una.P.evaluate(() => { [...document.querySelectorAll('#sheet button')].find((b) => /New photo together/.test(b.textContent)).click(); });
+      await una.P.evaluate((d) => { relDraft.photoData = d; renderRelCapture(); window.__refuseCircle = true; }, PNG2);
+      const tap = async () => { await quietToast(una.P); await una.P.evaluate(() => { const real = saveRelMoment; saveRelMoment = () => { window.__saving = real(); return window.__saving; }; document.querySelector('#sheet [onclick="saveRelMoment()"]').click(); saveRelMoment = real; return window.__saving; }); };
+      await tap();
+      let t = await tile();
+      await sleep(1000);
+      ok('G the keepsake still names its old photo', t.photoId === 'rel-old', t);
+      ok('G and the old photo is still on the server', !!(await adminGet(circle + 'rel-old')));
+      ok('G the sheet and the new photo are still there, and nothing says saved', t.up && t.draft && !/saved/i.test(t.toast) && /didn.t save|permission|allowed/i.test(t.toast), t);
+      await una.P.evaluate(() => { window.__refuseCircle = false; });
+      if (t.up) await tap();
+      t = await tile();
+      ok('G the next tap saves the new one, in the same keepsake', t.n === 1 && !t.up && t.photoId !== 'rel-old' && ((await adminGet(circle + t.photoId)) || {}).data === PNG2, t);
+      ok('G and only then does the old one go', !!(await until(async () => !(await adminGet(circle + 'rel-old')), 8000)));
+      await una.P.browserContext().close();
+    }
+
     if (want('K')) {
-      console.log('\nK  a keepsake photo still out when someone else signs in');
+      console.log('\nK  an entry\'s photo still out when someone else signs in');
       ok('K every photo save in the app goes through one of two helpers', ((served.index || REAL_INDEX).match(/PhotoStore\.set\(/g) || []).length === 2);
       const kit = await mother('kit');
       const lou = await makeAccount('lou');
       await kit.P.evaluate((d) => {
         state.babies = [{ id: 'b1', name: 'Wren', birth: Date.now() - 200 * 864e5, sex: 'F', routines: [], allergies: [] }]; state.activeBabyId = 'b1';
-        window.__holdCircle = true; relDraft = { relation: 'grandma', label: 'Kit-Grandma', photoData: d }; window.__rel = saveRelMoment();
+        window.__holdCircle = true; activityDraft = { activity: 'Kit-Grandma', photoData: d }; window.__rel = saveActivity();
       }, PNG);
       ok('(her photo is out)', !!(await until(() => kit.P.evaluate(() => (window.__heldCircle || []).length === 1), 8000)));
       await kit.P.evaluate(() => window.LL.signOut());
@@ -698,7 +731,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
     }
   };
 
-  const ALL = process.env.PREG_PHOTO_ONLY ? process.env.PREG_PHOTO_ONLY.split(',') : ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X', 'P', 'W', 'C', 'K'];
+  const ALL = process.env.PREG_PHOTO_ONLY ? process.env.PREG_PHOTO_ONLY.split(',') : ['N', 'B', 'R', 'O', 'T', 'S', 'M', 'X', 'P', 'W', 'C', 'G', 'K'];
   let code = 0;
   const [part, parts] = (process.argv.find((a) => a.startsWith('--part=')) || '--part=1/1').slice(7).split('/').map(Number);
   const mine = MUTANTS.filter((m, i) => i % parts === part - 1);

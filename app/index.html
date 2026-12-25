@@ -7024,7 +7024,7 @@ function openSheet(html,accent){
 function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; showSaving(); refreshTickTargets(); }
 /* A sheet whose photo is still being saved shows it: its Save button says so, and nothing on it can be changed until
    the answer is in. Drawn again after every redraw and on Back, so a sheet never comes back stuck. */
-const SAVE_BUTTONS={ 'saveMoment()':()=>momentDraft, 'saveJourneyMoment()':()=>glDraft, 'saveMilestone()':()=>msDraft, 'saveCustomMilestone()':()=>msDraft };
+const SAVE_BUTTONS={ 'saveMoment()':()=>momentDraft, 'saveJourneyMoment()':()=>glDraft, 'saveMilestone()':()=>msDraft, 'saveCustomMilestone()':()=>msDraft, 'saveRelMoment()':()=>relDraft };
 function showSaving(){
   Object.keys(SAVE_BUTTONS).forEach(k=>{
     const b=document.querySelector('#sheet [onclick="'+k+'"]'); if(!b) return;
@@ -8735,14 +8735,18 @@ function renderRelCapture(){
 }
 function loadRelPhoto(input){ const f=input.files[0]; if(!f)return; input.value=''; openPhotoPrep(f,{aspect:0.8,maxDim:1200,q:0.8},(data)=>{ relDraft.photoData=data; renderRelCapture(); },()=>{ renderRelCapture(); }); }
 async function saveRelMoment(){
-  const b=activeBaby(); if(!b||!relDraft) return;
-  const d=relDraft; if(!d.photoData){ toast('Choose a photo first'); return; }
-  let photoId=uid(); if(!await putPhoto(photoId,d.photoData)) return;
+  const b=activeBaby(), d=relDraft; if(!b||!d||d.saving) return;
+  if(!d.photoData){ toast('Choose a photo first'); return; }
+  const me=myUid(), r=await savePregPhotoDraft(d,{quiet:true}), photoId=d.photoId;
+  if(r.status==='stale'){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // another account or family is up now: nothing of this one is written into it
+  // Not saved: the entry keeps the photo it has ("New photo together" replaces one), and the sheet is there for another try.
+  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }
   const arr=journeyRel(b.id);
   let oldPid=null;
   if(d.pendingId){ const e=arr.find(r=>r.id===d.pendingId); if(e){ oldPid=e.photoId||null; e.photoId=photoId; e.at=now(); } }
   else { arr.push({id:uid(), relation:d.relation, label:d.label, photoId:photoId, at:now()}); }
-  relDraft=null; persist(); closeSheet(); render(); toast('Saved to the journey 🤍');
+  const up=relDraft===d&&saveSheetIsUp('saveRelMoment()'); if(relDraft===d) relDraft=null;
+  persist(); if(up) closeSheet(); render(); toast(r.status==='pending'?pregPhotoSaveToast(r):'Saved to the journey 🤍');
   if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid);
 }
 // Tap a Together tile: view it, refresh the photo, make a keepsake, or remove it.
