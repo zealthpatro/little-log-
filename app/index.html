@@ -3420,6 +3420,7 @@ function sweepPage(late){
    through), whatever is drawn is swept again, before the browser paints it. */
 let leftWatch=null;
 window.cubbyEmptyPage=function(){
+  try{ if(window.obStory) window.obStory.forget(); }catch(e){}   // the first open's own run lives in onboard-story.js, not on the page
   _sheetStack=[]; __confirmCb=null; __confirmNo=null; obStepOpen=false; obAwaitFirstLog=false; _undo=null;   // no question, step or undo of hers is left to answer
   // Nor anything under way that a screen would go on with. Her count and her timer are on her record (kickOpen, contractionOpen);
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
@@ -8964,7 +8965,7 @@ function obFirstLogDone(){
   const b=activeBaby(); if(!b) return;
   const t=timersFor(b.id)||{};
   if(!(babyEvents().some(e=>/^(feed|sleep|diaper|pump)$/.test(e.type)) || t.sleep || t.feed)) return;
-  obAwaitFirstLog=false; setTimeout(obAfterFirstLog,650);
+  obAwaitFirstLog=false; setTimeout(ifStillHere(obAfterFirstLog),650);   // hers only: 650 ms is time enough to leave, and the next person's story must not take her log
 }
 function obAfterFirstLog(){
   // The story's first-log step is waiting on this log: it carries on there, never into the sheets.

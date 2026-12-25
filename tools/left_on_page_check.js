@@ -10,6 +10,11 @@
  * What it cannot see: whether a reason on the list is still true, and what other files keep (store-firebase.js has
  * its own teardown). test/signout-page-emulator.test.js section W asks the page itself.
  *
+ * app/onboard-story.js is read the same way: the first open keeps its run (ctx, root, busy) inside its own closure,
+ * out of the page's sight, and v542's sweep took #obStory off the page while ctx lived on, so the next person's
+ * start() mounted nothing. Its changed names must be cleared in obStory.forget(), or be on STORY_STAYS with the
+ * reason, and cubbyEmptyPage must call forget(). test/onboard-story-emulator.test.js section G asks the page itself.
+ *
  *   node tools/left_on_page_check.js               (tools/gates.js: left-on-page)
  *   node tools/left_on_page_check.js --self-test   stages a made-up draft, a lost clearing line and a stale reason
  *   node tools/left_on_page_check.js --list        prints every name it finds, with its line
@@ -25,6 +30,7 @@ if (!process.execArgv.includes('--expose-internals')) {
 let acorn = null;
 try { acorn = require('internal/deps/acorn/acorn/dist/acorn'); } catch (e) { console.log('  FAIL no parser: Node ' + process.version + ' has no acorn where this looks for it'); process.exit(1); }
 const PAGE = path.join(__dirname, '..', 'app', 'index.html');
+const STORY = path.join(__dirname, '..', 'app', 'onboard-story.js');
 
 /* name: why it may stay. One reason for a group of names. */
 const STAYS = {};
@@ -47,13 +53,27 @@ reason('about the phone or this visit to the page, not about a person', `_gestur
   _remSync _remSig _medWaitT _medAlertFloorAt window.__cubbyStepTest window._bip`);
 reason('the home-screen widget keeps its own rules for who it shows (widgetWipe)', '_wsBlocked _wsTimer _wsLastJson _wsLastAt _wsBlockAt _wsGlassKnown _wsDue _widgetLossOn');
 
+/* app/onboard-story.js: name: why it may stay. */
+const STORY_STAYS = {};
+STORY_STAYS.PATHS = 'the app\'s own step lists, the same for everyone; a moment rewrites only its own empty slot (PATHS.moment = [])';
+
 const CHANGES = /^(push|pop|shift|unshift|splice|sort|reverse|fill|set|add|delete|clear)$/;
 /* Every changed top-level name of a page: { name: { line, cleared } }. */
 function read(html) {
-  const found = new Map(), cleared = new Set();
-  let clears = 0;
   const trees = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter((m) => !/\bsrc\s*=|ld\+json/i.test(m[1]))
     .map((m) => ({ above: html.slice(0, m.index + m[0].indexOf('>') + 1).split('\n').length - 1, tree: acorn.parse(m[2], { ecmaVersion: 'latest', locations: true }) }));
+  return scan(trees, (x) => x.type === 'AssignmentExpression' && x.left.type === 'MemberExpression' && x.left.property.name === 'cubbyEmptyPage' && x.right);
+}
+/* The story's own closure: the body of the (function () { ... })() that wraps the file, and its forget(). */
+function readStory(js) {
+  const tree = acorn.parse(js, { ecmaVersion: 'latest', locations: true });
+  const wrap = tree.body.find((d) => d.type === 'ExpressionStatement' && d.expression.type === 'CallExpression' && /Function/.test(d.expression.callee.type));
+  if (!wrap) return { found: new Map(), cleared: new Set(), clears: 0 };
+  return scan([{ above: 0, tree: wrap.expression.callee.body }], (x) => x.type === 'Property' && !x.computed && x.key.name === 'forget' && /Function/.test(x.value.type) && x.value);
+}
+function scan(trees, emptier) {
+  const found = new Map(), cleared = new Set();
+  let clears = 0;
   const names = (p, out) => {
     if (!p) return out;
     if (p.type === 'Identifier') out.push(p.name);
@@ -93,8 +113,9 @@ function read(html) {
       if (x.type === 'AssignmentExpression') {
         const line = x.loc.start.line;
         if (/Pattern$/.test(x.left.type)) names(x.left, []).forEach((n) => hit({ type: 'Identifier', name: n }, scopes, line, true)); else hit(x.left, scopes, line, x.operator === '=');
-        if (x.left.type === 'MemberExpression' && x.left.property.name === 'cubbyEmptyPage') { clears++; const s = scopes.concat([own(x.right)]); s.empties = true; walk(x.right.body, s); return; }
       }
+      const em = emptier(x);
+      if (em) { clears++; const s = scopes.concat([own(em)]); s.empties = true; walk(em.body, s); return; }
       if (x.type === 'UpdateExpression') hit(x.argument, scopes, x.loc.start.line);
       if (x.type === 'UnaryExpression' && x.operator === 'delete') hit(x.argument, scopes, x.loc.start.line);
       if (x.type === 'CallExpression' && x.callee.type === 'MemberExpression' && !x.callee.computed && CHANGES.test(x.callee.property.name)) hit(x.callee.object, scopes, x.loc.start.line);
@@ -107,15 +128,21 @@ function read(html) {
   return { found, cleared, clears };
 }
 /* What is wrong with a page: [] when every changed name is cleared or has its reason. */
-function judge(html, list) {
-  const { found, cleared, clears } = read(html), bad = [];
-  if (clears !== 1) bad.push('cubbyEmptyPage is assigned ' + clears + ' times, so what it clears cannot be read');
-  for (const [n, line] of found) if (!cleared.has(n) && !list[n]) bad.push(n + ' (line ' + line + ') is kept for the next person: clear it in cubbyEmptyPage, or put it on the list here with the reason');
+function judge(html, list, story) {
+  const { found, cleared, clears } = story ? readStory(html) : read(html), bad = [];
+  const where = story ? 'obStory.forget() in app/onboard-story.js' : 'cubbyEmptyPage';
+  if (clears !== 1) bad.push(where + ' is written ' + clears + ' times, so what it clears cannot be read');
+  for (const [n, line] of found) if (!cleared.has(n) && !list[n]) bad.push(n + ' (line ' + line + ') is kept for the next person: clear it in ' + where + ', or put it on the list here with the reason');
   for (const n of Object.keys(list)) { if (!found.has(n)) bad.push(n + ' is on the list, but the page has no such variable any more'); else if (cleared.has(n)) bad.push(n + ' is cleared and on the list: one of the two'); }
   return { bad, found, cleared };
 }
 
-const html = fs.readFileSync(PAGE, 'utf8'), args = process.argv.slice(2);
+/* cubbyEmptyPage must hand the story its forget(): the story's names are cleared only if it is called. */
+function callsForget(html) {
+  const m = html.match(/window\.cubbyEmptyPage=function\(\)\{([\s\S]*?)\n\};/);
+  return !!m && /\bobStory\.forget\(\)/.test(m[1]);
+}
+const html = fs.readFileSync(PAGE, 'utf8'), story = fs.readFileSync(STORY, 'utf8'), args = process.argv.slice(2);
 if (args.includes('--list')) { const r = judge(html, STAYS); for (const [n, l] of [...r.found].sort((a, b) => a[1] - b[1])) console.log(String(l).padStart(6), n, r.cleared.has(n) ? '(cleared)' : ''); process.exit(0); }
 
 let fails = 0;
@@ -125,6 +152,11 @@ if (!args.includes('--self-test')) {
   ok('the page was read: ' + r.found.size + ' names it changes, ' + r.cleared.size + ' of them cleared when someone leaves', r.found.size > 100 && r.cleared.size > 8);
   r.bad.forEach((b) => ok(b, false));
   if (!r.bad.length) ok('each of the others is on the list with its reason', true);
+  const q = judge(story, STORY_STAYS, true);
+  ok('app/onboard-story.js was read: ' + q.found.size + ' names its closure changes, ' + q.cleared.size + ' of them cleared in forget()', q.found.size >= 3 && q.cleared.size >= 3);
+  q.bad.forEach((b) => ok(b, false));
+  if (!q.bad.length) ok('each of its others is on its list with its reason', true);
+  ok('cubbyEmptyPage calls obStory.forget()', callsForget(html));
 } else {
   const last = html.lastIndexOf('<script>') + 8, add = (js) => html.slice(0, last) + '\n' + js + '\n' + html.slice(last);
   const says = (page, list, re) => judge(page, list).bad.filter((b) => re.test(b)).length;
@@ -137,5 +169,15 @@ if (!args.includes('--self-test')) {
   const lost = html.replace('photoEditor=null; prepState=null; kickSession=null;', 'prepState=null; kickSession=null;');
   ok('a clearing line that goes missing turns it red', lost !== html && says(lost, STAYS, /^photoEditor /) === 1);
   ok('a reason for something that is gone does too', says(html, Object.assign({ goneDraft: 'x' }, STAYS), /^goneDraft /) === 1);
+  const told = (js, list, re) => judge(js, list, true).bad.filter((b) => re.test(b)).length;
+  ok('(the story as it is has nothing against it)', !judge(story, STORY_STAYS, true).bad.length, judge(story, STORY_STAYS, true).bad);
+  const madeUp = story.replace('var ctx = null, root = null, busy = false;', 'var ctx = null, root = null, busy = false, madeUpName = \'\';\n  function madeUpType(v) { madeUpName = v; }');
+  ok('a made-up name in the story, kept past forget(), turns it red', madeUp !== story && told(madeUp, STORY_STAYS, /^madeUpName /) === 1);
+  const noRoot = story.replace("    forget: function () {\n      ctx = null; busy = false;\n      var r = root; root = null;", "    forget: function () {\n      ctx = null; busy = false;\n      var r = root;");
+  ok('forget() that no longer clears root turns it red', noRoot !== story && told(noRoot, STORY_STAYS, /^root /) === 1);
+  const noForget = story.replace(/    forget: function \(\) \{[\s\S]*?\n    \},\n/, '');
+  ok('and a story with no forget() at all', noForget !== story && told(noForget, STORY_STAYS, /written 0 times/) === 1);
+  const unCalled = html.replace('try{ if(window.obStory) window.obStory.forget(); }catch(e){}', '');
+  ok('cubbyEmptyPage that stops calling forget() turns it red', unCalled !== html && callsForget(html) && !callsForget(unCalled));
 }
 console.log('LEFT-ON-PAGE: ' + (fails ? 'FAIL' : 'PASS')); process.exit(fails ? 1 : 0);

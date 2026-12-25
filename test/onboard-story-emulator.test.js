@@ -15,6 +15,9 @@
  *      the invite, she signs in and joins, and still gets the two joining steps, never the owner's first open.
  *   F. Two phones on one family, both on the first step: one sets up Robin, the other steps aside for Robin's home by
  *      itself, and the family holds one baby. F2: the same with a pregnancy.
+ *   G. One tab, no reload: somebody leaves with the story open (a name typed on "who", her own run with a write on its way,
+ *      a look back, the joining steps, the reminder primer) and the next person gets its first step, empty, nothing of hers,
+ *      and her late answer moves nothing of his.
  *
  *   node test/onboard-story-emulator.test.js               (rules = ./firestore.rules)
  *   SHOT_DIR=/abs/dir node test/onboard-story-emulator.test.js    also save screenshots
@@ -404,6 +407,62 @@ async function until(fn, ms) {
     const p2 = await until(async () => P2.page.evaluate(() => (!document.getElementById('obStory') && !!state.pregnancy && state.pregnancy.stage === 'expecting') ? true : null), 20000);
     ok('F2 a pregnancy set up on one phone: the other steps aside for it', !!pg && !!p2, await P2.page.evaluate(() => ({ story: !!document.getElementById('obStory'), preg: !!state.pregnancy })));
     await P1.ctx.close(); await P2.ctx.close();
+  }
+
+  /* ================================================================================================ */
+  /* One tab, two people, no reload. v542's cubbyEmptyPage sweeps #obStory off the page when somebody leaves, but the
+     story's own ctx and root live in app/onboard-story.js: unless they are forgotten too, the next person's start()
+     sees a story already running, mounts nothing, and the old names wait in ctx.d. */
+  console.log('\nG. somebody leaves with the story open; the next person on this tab starts clean');
+  {
+    const G = await person('ivy@obstory.test'); const P = G.page;
+    const atDoor = () => P.waitForFunction(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).then(() => true, () => false);
+    const swapIn = async (email) => { await makeAccount(email); await P.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW); };
+    const clean = async (row, hers) => {
+      const s = await waitStep(P, 'stage', 30000);
+      const c = await P.evaluate(() => { const x = window.obStory._ctx(); return x && { mode: x.mode, path: x.path, solo: !!x.solo, babies: x.d.babies.join(''), ids: x.d.babyIds.length, me: x.d.me, pregId: x.d.pregId }; });
+      const text = await P.evaluate(() => document.body.innerText);
+      ok('G ' + row + ': the next person gets the welcome\'s first step, empty, nothing of hers',
+        !!s && s.step === 'stage' && !!c && c.mode === 'live' && c.path === 'start' && !c.solo && c.babies === '' && !c.ids && !c.me && !c.pregId && !hers.test(text),
+        { step: s && s.step, ctx: c, hers: (text.match(hers) || [])[0] || null });
+    };
+    const halOut = async () => { await P.evaluate(() => window.LL.signOut()); await atDoor(); await sleep(600); };
+    // G1 Ivy, new, types her baby's name on "who" and her session ends elsewhere
+    ok('(G1 Ivy is on the first step)', !!(await waitStep(P, 'stage', 40000)));
+    await tap(P, '[data-obs-act="stage:baby"]'); await type(P, '#obsName0', 'Ivybelle');
+    ok('(G1 her name is typed on "who")', ((await step(P)) || {}).step === 'who');
+    await P.evaluate(() => { window.LL.auth.signOut(); }); ok('(G1 she is at the door)', await atDoor()); await sleep(600);
+    await swapIn('hal@obstory.test'); await clean('G1 a name typed on "who"', /Ivybelle/);
+    await halOut();
+    // G2 Jo, new, reaches "you" with Jorunn saved; her name is on its way to the server when she goes. It arrives once Hal is in.
+    await swapIn('jorunn.mum@obstory.test'); ok('(G2 Jo is on the first step)', !!(await waitStep(P, 'stage', 40000)));
+    await tap(P, '[data-obs-act="stage:baby"]'); await type(P, '#obsName0', 'Jorunn'); await tap(P, '[data-obs-pick="born"][data-v="0"]');
+    await tap(P, '[data-obs-act="primary"]'); await tap(P, '[data-obs-act="primary"]'); await tap(P, '[data-obs-act="log:none"]');
+    await type(P, '#obsMe', 'Jo'); await tap(P, '[data-obs-pick="rel"][data-v="Mum"]');
+    await P.evaluate(() => { window.__realSave = window.LL.saveIdentity; window.LL.saveIdentity = () => new Promise((r) => { window.__letJo = r; }); });
+    await tap(P, '[data-obs-act="primary"]');
+    ok('(G2 her name is on its way)', await P.evaluate(() => typeof window.__letJo === 'function' && document.querySelector('#obStory .obs-pri[aria-busy="true"]') !== null));
+    await P.evaluate(() => { window.LL.auth.signOut(); }); ok('(G2 she is at the door)', await atDoor()); await sleep(600);
+    await P.evaluate(() => { window.LL.saveIdentity = window.__realSave; });
+    await swapIn('hal@obstory.test'); await clean('G2 her own run past the save, a write on its way', /Jorunn/);
+    await P.evaluate(() => window.__letJo()); await sleep(900);
+    await clean('G2 and when her late answer lands, it moves nothing of his', /Jorunn/);
+    await halOut();
+    // G3-G5 Olive, with Bo: a look back, a staged join path, and the reminder primer, each open when her session ends elsewhere
+    const OLIVE = /\b(Bo|Olive)\b/;
+    for (const [row, open] of [
+      ['G3 a look back open', () => window.cubbyWelcomeAgain()],
+      ['G4 the joining steps open', () => window.obStory.join({ inviter: 'Olive', baby: 'Bo', me: 'Olive' }, () => {})],
+      ['G5 the reminder primer open', () => window.obStory.primer(() => {})]]) {
+      await swapIn('olive@obstory.test');
+      await until(async () => P.evaluate(() => !!window.LL.householdId && state.babies.length === 1 && !document.getElementById('llAuthOv')), 30000);
+      const up = await P.evaluate((src) => { (0, eval)('(' + src + ')')(); const r = document.getElementById('obStory'); return !!r && !!window.obStory._ctx(); }, open.toString());
+      ok('(' + row + ': it is up)', up);
+      await P.evaluate(() => { window.LL.auth.signOut(); }); ok('(' + row + ': she is at the door)', await atDoor()); await sleep(600);
+      await swapIn('hal@obstory.test'); await clean(row, OLIVE);
+      await halOut();
+    }
+    await G.ctx.close();
   }
 
   ok('no page errors on any phone', errs.length === 0, errs.slice(0, 4));

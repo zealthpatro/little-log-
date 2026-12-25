@@ -600,9 +600,12 @@
     var rel = d.relOther ? (d.relText || '').slice(0, 24) : (d.rel || '');
     if (!window.LL || typeof window.LL.saveIdentity !== 'function') return true;
     busy = true; setBusy(true);
+    var mine = ctx;   // her answer can land after she has left and someone else's story is up: it goes on only with hers
     window.LL.saveIdentity(d.me, rel).then(function () {
+      if (ctx !== mine) return;
       busy = false; setBusy(false); next();
     }, function () {
+      if (ctx !== mine) return;
       busy = false; setBusy(false); say('Could not save just now. Check your connection and try again.');
     });
     return false;
@@ -637,19 +640,19 @@
   }
   function runSetup() {
     var items = ctx.setup = setupItems(); ctx.done = {};
-    var run = ctx.run = (ctx.run || 0) + 1;
+    var run = ctx.run = (ctx.run || 0) + 1, mine = ctx;   // a run belongs to this story, not to whichever is up when a timer fires
     paintBody();
     var i = 0;
     /* Each line ticks when its own check passes, read from the records, one after another so each can be
        read. Nothing is drawn as done that is not; the last line waits for the server's own answer. */
     var stepOn = function () {
-      if (!ctx || ctx.run !== run) return;
+      if (ctx !== mine || ctx.run !== run) return;
       var it = items[i]; if (!it) return;
       if (it.ok) { if (it.ok()) tick(it.k); i++; setTimeout(stepOn, 260); return; }
       var settle = (window.LL && typeof window.LL.waitSaved === 'function') ? window.LL.waitSaved() : Promise.resolve();
-      var off = setTimeout(function () { if (ctx && ctx.run === run && !(ctx.done || {}).saved) { ctx.offline = (navigator.onLine === false && window.LL && window.LL.fsPersist === true) ? 'phone' : 'slow'; paint(0); } }, navigator.onLine === false ? 600 : 8000);
+      var off = setTimeout(function () { if (ctx === mine && ctx.run === run && !(ctx.done || {}).saved) { ctx.offline = (navigator.onLine === false && window.LL && window.LL.fsPersist === true) ? 'phone' : 'slow'; paint(0); } }, navigator.onLine === false ? 600 : 8000);
       Promise.resolve(settle).then(function () {
-        clearTimeout(off); if (!ctx || ctx.run !== run) return;
+        clearTimeout(off); if (ctx !== mine || ctx.run !== run) return;
         if (ctx.offline) { ctx.offline = false; ctx.done = ctx.done || {}; ctx.done.saved = true; paint(0); return; }
         tick(it.k);
       }, function () {});
@@ -1010,6 +1013,15 @@
       ctx = null; busy = false;
       var r = root; root = null;
       if (r && r.parentNode) r.parentNode.removeChild(r);
+    },
+    /* Somebody has left this page (index.html cubbyEmptyPage: a log out, a session ended elsewhere, taken out of the
+       family). Whatever was up, in any mode, is forgotten: nothing written, no onDone, no repaint, so the next person's
+       start() mounts a story of their own. Answers of hers still on their way find a different ctx and stop. */
+    forget: function () {
+      ctx = null; busy = false;
+      var r = root; root = null;
+      if (r && r.parentNode) r.parentNode.removeChild(r);
+      var left = document.getElementById('obStory'); if (left && left.parentNode) left.parentNode.removeChild(left);
     },
     primer: function (onYes) { moment('primer', onYes); },
     privacy: function () { moment('privacyinfo'); },
