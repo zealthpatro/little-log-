@@ -243,7 +243,7 @@
   function usualLines(r) {
     var out = [];
     if (said(r.firstNap)) out.push('Awake ' + span(r.firstNap) + ' before the first nap.');
-    if (said(r.laterNaps)) out.push('Awake ' + span(r.laterNaps) + ' between later naps.');
+    if (said(r.laterNaps)) out.push('Awake ' + span(r.laterNaps) + ' before later naps.');
     if (said(r.feeds)) out.push('Daytime feeds ' + span(r.feeds) + ' apart.');
     return out;
   }

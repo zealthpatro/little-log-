@@ -221,7 +221,7 @@ Measured live at 390px, in both themes:
 | `.chip` | 67.5 x 44 | was 40, and it is the picker a worried parent taps at 3am |
 | `.lg-i` | 20 x 20 | **drawn** at 20 and **hit** at 44. See below |
 
-The main stylesheet carries **7** `min-height:44px` rules. Count of `.chip` buttons in the symptom
+The main stylesheet carries **8** `min-height:44px` rules. Count of `.chip` buttons in the symptom
 sheet: **15**, and every one of them now clears the floor.
 
 **The floor is a hit area, not a box.** `tools/touch_target_check.js` walks outward from each
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**638** distinct class names carry a rule across the eleven stylesheets, **413** of them in the main
+**641** distinct class names carry a rule across the eleven stylesheets, **416** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).

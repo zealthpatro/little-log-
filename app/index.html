@@ -1146,16 +1146,27 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
    (web and Android, while Pro is a waitlist) one quiet line saying it will be part of Pro. */
 .rh-card{position:relative;background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-card);padding:18px 16px 16px;margin:0 0 16px;}
 .rh-head{display:flex;align-items:center;gap:14px;padding-right:28px;}
-.rh-art{width:72px;height:72px;border-radius:50%;flex-shrink:0;object-fit:cover;background:var(--bg);}
+.rh-art{position:relative;width:72px;height:72px;border-radius:50%;flex-shrink:0;overflow:hidden;background:var(--spot-paper);}
+/* The cub fills its circle: a crop of the same 512px painting, in CSS, so no second file. Each crop is the board's
+   (Design Guy, 25 Dec), in the painting's own pixels: rituals 250px from 126,170; stats 260px from 130,150. Percent
+   offsets are of the circle, so the crop holds at 72px and at 56px. */
+.rh-cub{position:absolute;max-width:none;}
+.rh-c-rituals{width:204.8%;height:204.8%;left:-50.4%;top:-68%;}
+.rh-c-stats{width:196.92%;height:196.92%;left:-50%;top:-57.69%;}
+/* At Night the paper is cut away (see the spot-art note above) so the cub never sits on a cream headlight; the
+   circle takes the raised surface instead, a soft step on the card. */
+[data-theme="night"] .rh-art{background:var(--surface-4);}
+@media (max-width:359px){ .rh-art{width:56px;height:56px;} }
 .rh-k{font-size:var(--fs-small);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);}
-.rh-h{font-family:var(--font-display);font-size:var(--fs-lead);font-weight:700;line-height:1.2;color:var(--ink);margin-top:2px;}
+.rh-h{font-family:var(--font-display);font-size:var(--fs-head);font-weight:600;line-height:1.15;overflow-wrap:anywhere;color:var(--ink);margin-top:2px;}
 .rh-x{position:absolute;top:2px;right:2px;width:44px;height:44px;border:none;background:none;color:var(--ink-faint);font-size:var(--fs-lead);line-height:1;cursor:pointer;font-family:var(--font-body);border-radius:50%;}
 .rh-main{font-size:var(--fs-base);font-weight:700;line-height:1.45;color:var(--ink);margin-top:14px;}
 .rh-list{border-top:1.5px solid var(--line);margin-top:14px;padding-top:10px;}
 .rh-li{display:flex;gap:10px;font-size:var(--fs-base);font-weight:700;line-height:1.45;color:var(--ink);margin-top:6px;}
 .rh-li .rh-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;margin-top:8px;}
 .rh-src{font-size:var(--fs-body);font-weight:600;line-height:1.45;color:var(--ink-soft);margin-top:12px;}
-.rh-baby{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-size:var(--fs-base);font-weight:700;color:var(--ink);margin-top:14px;}
+.rh-baby{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;line-height:1.2;color:var(--ink);margin-top:14px;}
+.rh-baby>span{min-width:0;overflow-wrap:anywhere;}
 .rh-av{width:32px;height:32px;border-radius:var(--r-pill);flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#fff;font-size:var(--fs-body);}
 .rh-av svg{width:100%;height:100%;}
 .rh-baby+.rh-main{margin-top:4px;}
@@ -1163,10 +1174,10 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .rh-bar{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:var(--fs-body);font-weight:800;color:var(--ink-soft);}
 .rh-bar i{display:block;width:26px;height:8px;border-radius:var(--r-pill);background:var(--line);}
 .rh-bar i.on{background:var(--sleep);}
-.rh-bar span{margin-left:6px;}
+.rh-bar span{margin-left:6px;white-space:nowrap;}
 .rh-card .btn-primary{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:10px;}
 .rh-card .btn-primary svg{width:18px;height:18px;}
-.rh-pro{display:block;width:100%;border:none;border-top:1.5px solid var(--line);background:none;padding:12px 0 0;margin:16px 0 0;font-family:var(--font-body);font-size:var(--fs-small);font-weight:600;line-height:1.5;color:var(--ink-soft);text-align:left;cursor:pointer;}
+.rh-pro{display:block;width:100%;border:none;border-top:1.5px solid var(--line);background:none;padding:12px 0 0;min-height:44px;margin:16px 0 0;font-family:var(--font-body);font-size:var(--fs-small);font-weight:600;line-height:1.5;color:var(--ink-soft);text-align:left;cursor:pointer;}
 .rh-link{display:block;width:100%;border:none;background:none;padding:12px 0 0;font-family:var(--font-body);font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
 /* On the Log surface the same line sits under a button rather than under the three answers, so it
    keeps the block rhythm instead of the -4px tuck that pulls it up against the since-row. */
@@ -5832,7 +5843,7 @@ function rhythmCard(){
   const proLine=(!proHidden() && !proWaitlistJoined()) ? `<button class="rh-pro" type="button" onclick="rhythmPro()">This will be part of Cubby Pro. It's free until Pro opens.</button>` : '';
   const btn=`<button class="btn-primary btn-calm" type="button" onclick="openHandover()">${I.upload}${many?'Hand over, the babies':twins?'Hand over, both babies':'Hand over'}</button>`;
   const x=`<button class="rh-x" type="button" onclick="hideRhythm()" aria-label="Hide Today's rhythm from home">×</button>`;
-  const head=(art,h)=>`<div class="rh-head"><img class="rh-art" src="/app/spot-art/${art}" alt="" width="72" height="72" loading="lazy"><div><div class="rh-k">Today's rhythm</div><div class="rh-h">${h}</div></div></div>`;
+  const head=(art,h)=>`<div class="rh-head"><span class="rh-art"><img class="rh-cub rh-c-${art.split('_')[0]}" src="/app/spot-art/${art}.webp" alt="" width="72" height="72" loading="lazy"></span><div style="min-width:0"><div class="rh-k">Today's rhythm</div><div class="rh-h">${h}</div></div></div>`;
   const li=(c,t)=>`<div class="rh-li"><span class="rh-dot" style="background:var(--${c})"></span><span>${t}</span></div>`;
   /* Not ready yet: one baby whose naps are still too few for either range, and no free line to say either. The bar
      counts the range that is furthest along, never the two added up: 4 and 4 is not "5 of 5" while the card
@@ -5842,7 +5853,7 @@ function rhythmCard(){
     rhythmSeen('not_ready');
     const nm=escapeHtml(bs[0].name||'your baby'), have=Math.min(Math.max(rs[0].firstNap.n, rs[0].laterNaps.n), need);
     const bar=Array.from({length:need},(_,i)=>`<i class="${i<have?'on':''}"></i>`).join('');
-    return `<div class="rh-card">${x}${head('stats_cub.webp',`${nm}'s rhythm is taking shape`)}
+    return `<div class="rh-card">${x}${head('stats_cub',`${nm}'s rhythm is taking shape`)}
       <div class="rh-main">This card shows how long ${nm} usually stays awake between naps, from your own logs. It needs ${need} nap gaps in 14 days. ${have===1?'There is 1 so far.':`There are ${have} so far.`}</div>
       <div class="rh-bar" aria-label="${have} of ${need}">${bar}<span>${have} of ${need}</span></div>
       <div class="rh-src">A nap counts once its start and end are both logged.</div>
@@ -5857,7 +5868,7 @@ function rhythmCard(){
       return `<div class="rh-baby">${babyAvatarBox(b,'rh-av')}<span>${nm}${now1?` · ${now1}`:''}</span></div>${L.main?`<div class="rh-main">${L.main}</div>`:''}${L.list.filter(l=>l[0]==='feed').map(l=>li(l[0],l[1])).join('')}`; }).join('<div class="rh-sep"></div>');
     if(!/rh-main|rh-li/.test(blocks)) return '';   // nothing tight enough for either twin: the row comes back
     rhythmSeen('ready');
-    return `<div class="rh-card">${x}${head('caughtup_cub.webp',many?'The babies':'Both babies')}${blocks}
+    return `<div class="rh-card">${x}${head('rituals_cub',many?'The babies':'Both babies')}${blocks}
       <div class="rh-src">From each baby's own logs in the last 14 days. Just what happened, not a forecast.</div>${btn}${proLine}</div>`;
   }
   const b=bs[0], r=rs[0], nm=escapeHtml(b.name||'your baby'), L=rhythmLines(b, r, nm, evs), now1=rhythmNow(b, evs);
@@ -5868,7 +5879,7 @@ function rhythmCard(){
   if(CubbyRhythm.said(r.feeds)) bits.push(`${r.feeds.count} daytime feed${r.feeds.count===1?'':'s'}`);
   const src=bits.length?`From ${bits.join(' and ')} in your family's last 14 days. Just what happened, not a forecast.`:`From your family's last 14 days. Just what happened, not a forecast.`;
   const h=now1?now1.charAt(0).toUpperCase()+now1.slice(1):`${nm}'s rhythm`;
-  return `<div class="rh-card">${x}${head('caughtup_cub.webp',h)}
+  return `<div class="rh-card">${x}${head('rituals_cub',h)}
     ${L.main?`<div class="rh-main">${L.main}</div>`:''}
     ${L.list.length?`<div class="rh-list">${L.list.map(l=>li(l[0],l[1])).join('')}</div>`:''}
     <div class="rh-src">${src}</div>${btn}${proLine}</div>`;

@@ -135,7 +135,8 @@ function suite(R, quiet) {
   ok('the 7:30pm bedtime is not a nap: no gap runs into it', R.napGaps(fx, 'b1', NOW2).later.every((g) => g === M(150)), R.napGaps(fx, 'b1', NOW2).later.map((g) => g / MIN));
   const lines6 = R.usualLines(r6);
   ok('the note\'s lines are ranges in words', lines6[0] === 'Awake ' + R.dur(M(pct(IN, 0.25))) + ' to ' + R.dur(M(pct(IN, 0.75))) + ' before the first nap.', lines6);
-  ok('one value when both ends meet', lines6[1] === 'Awake about 2h 30m between later naps.', lines6);
+  // The note says what the card says (CEO, 25 Dec): "before later naps", as the card's "Before later naps".
+  ok('one value when both ends meet, "before later naps" as on the card', lines6[1] === 'Awake about 2h 30m before later naps.', lines6);
   ok('rounded outward to 5 minutes, never tighter than the logs', R.span({ lo: M(133), hi: M(167) }) === '2h 10m to 2h 50m', R.span({ lo: M(133), hi: M(167) }));
   ok('no clock time, no countdown, no "should", "due" or "will"', lines6.every((l) => !/\b(AM|PM|should|due|will|next|in \d)/i.test(l)), lines6);
 
@@ -449,6 +450,14 @@ function cardFlowChecks(html, quiet) {
   ok('the × is 44 to touch', /width:44px/.test(css) && /height:44px/.test(css), css);
   const pcss = (/\.rh-pro\{[^}]*\}/.exec(html) || [''])[0];
   ok('the Pro line is quiet small text under a divider, not a link (board)', /border-top:1\.5px solid var\(--line\)/.test(pcss) && !/underline/.test(pcss) && /text-align:left/.test(pcss) && /var\(--fs-small\)/.test(pcss), pcss);
+  ok('it still opens the sheet, so it stays 44 to touch', /min-height:44px/.test(pcss), pcss);
+  // Board sizes (CEO + Design Guy, 25 Dec): the title about 21px, the twins' names about 17.5px.
+  const hcss = (/\.rh-h\{[^}]*\}/.exec(html) || [''])[0], bcss = (/\.rh-baby\{[^}]*\}/.exec(html) || [''])[0];
+  const wcss = (/\.rh-baby>span\{[^}]*\}/.exec(html) || [''])[0];
+  ok('the title is --fs-head and the twins\' names --fs-title, as the board measures, and a long name wraps', /font-size:var\(--fs-head\)/.test(hcss) && /font-size:var\(--fs-title\)/.test(bcss) && /overflow-wrap:anywhere/.test(hcss) && /min-width:0/.test(wcss) && /overflow-wrap:anywhere/.test(wcss), [hcss, bcss, wcss]);
+  // The board's cub: rituals_cub, cropped in to fill its circle, on the warm ground (a darker tile at Night, never cream).
+  const acss = (/\.rh-art\{[^}]*\}/.exec(html) || [''])[0];
+  ok('the ready card shows the board\'s curled cub, filling its circle on a warm ground', /head\('rituals_cub'/.test(html) && !/caughtup_cub/.test(cardBlock(html)) && /background:var\(--spot-paper\)/.test(acss) && /overflow:hidden/.test(acss) && /\[data-theme="night"\] \.rh-art\{background:var\(--surface-4\);\}/.test(html), acss);
   return { fail, failed };
 }
 const FLOW_MUTANTS = [
@@ -465,6 +474,10 @@ const FLOW_MUTANTS = [
   ['the × back to 32', '.rh-x{position:absolute;top:2px;right:2px;width:44px;height:44px;', '.rh-x{position:absolute;top:8px;right:8px;width:32px;height:32px;'],
   ['the Pro line back on the too-few-days card', 'Bring your logs in</button></div>`;', 'Bring your logs in</button>${proLine}</div>`;'],
   ['the twins lose their pictures', "<div class=\"rh-baby\">${babyAvatarBox(b,'rh-av')}<span>", '<div class="rh-baby"><span>'],
+  ['the Pro line too small to touch', 'min-height:44px;margin:16px 0 0;', 'margin:16px 0 0;'],
+  ['a long twin name runs off the card', '.rh-baby>span{min-width:0;overflow-wrap:anywhere;}', ''],
+  ['the title back to 15px', '.rh-h{font-family:var(--font-display);font-size:var(--fs-head);', '.rh-h{font-family:var(--font-display);font-size:var(--fs-lead);'],
+  ['the cream tile back at Night', '[data-theme="night"] .rh-art{background:var(--surface-4);}', '[data-theme="night"] .rh-art{background:var(--spot-paper);}'],
   ['the Pro line underlined again', 'line-height:1.5;color:var(--ink-soft);text-align:left;cursor:pointer;}', 'line-height:1.5;color:var(--ink-soft);text-align:left;text-decoration:underline;cursor:pointer;}'],
 ];
 
