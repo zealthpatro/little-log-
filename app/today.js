@@ -96,12 +96,18 @@ function todayCounted(evs){
 function handoffLine(){
   const me=quickUid(), seen=awaySince(), t=now(), from=seen?Math.max(seen,t-86400000):dayStartMs(t);
   const theirs=state.babies.map(b=>({b:b, evs:todayEvents(b.id).filter(e=>e.time>=from && e.authorId && e.authorId!==me && !e.imported && (e.type!=='sleep'||e.end))})).filter(x=>x.evs.length);
-  if(!theirs.length) return '';
+  if(!theirs.length){   // something else was logged (a temperature, a walk, a dose): that it was, never what
+    const other=state.babies.map(b=>({b:b, evs:state.events.filter(e=>e && !e.deleted && e.babyId===b.id && e.time>=from && e.time<=t && e.authorId && e.authorId!==me && !e.imported && !TODAY_TYPES[e.type])})).filter(x=>x.evs.length);
+    if(!other.length) return '';
+    const who=[...new Set([].concat(...other.map(x=>x.evs.map(e=>loggerName(e.authorId)||'your circle'))))];
+    return handoffRow(seen, todayJoin(who)+' logged something for '+todayJoin(other.map(x=>x.b.name||'your baby')));
+  }
   const names=[...new Set([].concat(...theirs.map(x=>x.evs.map(e=>loggerName(e.authorId)||'your circle'))))];
   const name=x=>x.b.name||'your baby', said=theirs.map(x=>todayCounted(x.evs)), even=said.length>1 && said.every(s=>s===said[0]);
   const what=state.babies.length<2 ? said[0] : even ? said[0]+' each for '+todayJoin(theirs.map(name)) : theirs.map((x,i)=>said[i]+' for '+name(x)).join(', and ');
-  return `<button class="td-handoff" type="button" onclick="openDayRecap()">${I.heart}<span>${seen?'While you were away':'Today'}, ${escapeHtml(todayJoin(names)+' logged '+what)}.</span></button>`;
+  return handoffRow(seen, todayJoin(names)+' logged '+what);
 }
+function handoffRow(seen, said){ return `<button class="td-handoff" type="button" onclick="openDayRecap()">${I.heart}<span>${seen?'While you were away':'Today'}, ${escapeHtml(said)}.</span></button>`; }
 
 /* Today's entries with the rows the Log page has, then the three doors to the Log page itself. Medicines and
    vaccines are not on Home; the line says where the rest is, so nobody takes a missing row for a missing entry. */
@@ -150,9 +156,9 @@ function todayHome(p){
     ${p.firstLine}
     ${p.surfaceUp?p.surfaceCard:''}
     ${p.top}
+    ${movedLine(p.firstLine)}
     ${p.quick}
     ${p.alerts}
-    ${movedLine(p.firstLine)}
     ${p.rhythm||p.wake+p.handover}
     ${bosDay(b, p)}
     ${p.feed}

@@ -4,6 +4,7 @@
  *   today    the answer, who logged, the hand-off line, Bo's day, and no medicine in any of them
  *   who      a newborn, twins, a toddler, a loss with a child at home, a pregnancy
  *   rhythm   the rhythm card and the wake-window line under the answer: how long the baby has been awake is said once
+ *   kept     everything today's Home can draw is on the new Today, and what she taps leads to the same place
  *   settings from the picture to Night and to Log out, by finger; the two pages left as they were keep their gear
  *   doors    Log is gone from the bar and whole behind Today; Bo's picture opens what the gear did
  *   side     a feed opens on the other side and says why; water and solids wait before six months
@@ -108,7 +109,7 @@ function runner(browser, broken) {
       await p.done();
       const q = await open({ one: true }), w = await text(q, '.td-when'); ok('alone in her circle, no row says "you"', w.includes('ago') && !/you/.test(w), w); await q.done();
       const m = await open({ state: family({ events: [ev('medicine', at(12, 50), Object.assign({ medName: 'Vitamin D drops', dose: 1, unit: 'drop' }, SAM))] }) }), ml = await text(m, '.td-handoff'), ma = await text(m, '.td-answer');
-      ok('Sam gave only a medicine: neither the line nor the answer says anything of it', !ml && /^Nothing logged yet\./.test(ma), { ml, ma }); await m.done();
+      ok('Sam gave only a medicine: the line says that something was logged, never what, and the answer nothing', ml === 'While you were away, Sam logged something for Bo.' && /^Nothing logged yet\./.test(ma), { ml, ma }); await m.done();
       const o = await open({ state: family({ events: [nappy(at(13, 30), 'wet'), nappy(at(12, 40), 'wet', SAM)] }) }), ol = await text(o, '.td-handoff'); ok('her own entries are no news to her', ol === 'While you were away, Sam logged a nappy.', ol); await o.done();
       const g = await open({ state: family({ events: [nappy(NOW - 2 * H, 'wet'), nap(NOW - 30 * H, NOW - 20 * H)] }) }), t = await text(g, '.td-answer h2'); ok('a sleep that ended yesterday is not counted on as awake', t === 'The last things logged for Bo.', t); await g.done();
     },
@@ -160,6 +161,35 @@ function runner(browser, broken) {
         const p = await open({ state: st }), g = !!(await p.$('.topbar [aria-label="settings"]')); if (g) { await tapEl(p, '.topbar [aria-label="settings"]'); await sleep(350); }
         ok(`${k}: the gear is where it was`, g && /^Settings/.test(await text(p, '#sheet.show h2')), g); await p.done();
       }
+    },
+    async kept() {
+      /* Everything today's Home can draw, one thing at a time, on both homes: what stands on the old one stands on the
+         new one. The markers in the page name each widget (HOME_WIDGETS), so a card nobody listed here is caught too. */
+      const ids = (p) => p.evaluate(() => { const w = document.createTreeWalker(document.querySelector('#scroll'), NodeFilter.SHOW_COMMENT), o = []; while (w.nextNode()) { const m = /^w:(.+)$/.exec(w.currentNode.data); if (m) o.push(m[1]); } return o; });
+      const card = (k) => `()=>'<div class="t-${k}">${k} is here</div>'`;
+      const quiet = 'homePromptCard=teachCue=renderNudge=tipsTicker=coachMark=renderGetStarted=askBoxRow=goodReadCard=serverCard=renderHero=()=>"";canShowInstall=()=>false;markSeen("tip_bday3");';
+      const STAGE = {
+        coach: `coachMark=${card('coach')}`, consent: `consentBanners=${card('consent')}`, hero: `renderHero=${card('hero')}`, tips: `state.events=[];tipsTicker=${card('tips')}`, 'get-started': `renderGetStarted=${card('get-started')}`,
+        guide: `window.CubbyGuide.homeCard=${card('guide')}`, teach: `homePromptCard=${card('teach')}`, nudge: `renderNudge=${card('nudge')}`, server: `serverCard=${card('server')}`, ask: `askBoxRow=${card('ask')}`, 'good-read': `goodReadCard=${card('good-read')}`,
+        dose: `state.meds=[${JSON.stringify(DUE)}]`, vaccine: `vaccineOverdue=()=>({name:'MMR',_due:now()-9*86400000})`, illness: `activeIllness=()=>({id:'i1',name:'Cold',startedAt:now()-86400000})`,
+        fever: `lastFeverEvent=()=>({temp:38.6,unit:'C',time:now()-3600000})`, visit: `upcomingVisit=()=>({name:'Dr Rivera',t:now()+86400000})`, month: `state.babies[0].birth=new Date(new Date(now()).getFullYear(),new Date(now()).getMonth()-5,new Date(now()).getDate(),9).getTime()`,
+        poster: `posterOfferDue=()=>({name:'Bo'})`, child: `state.babies[0].birth=now()-800*86400000;for(let i=20;i<30;i++)markSeen('tip_bday'+i)`, 'preg-weeks': `pregWeeksLeftAlert=()=>'<div>weeks</div>'`, install: `canShowInstall=()=>true;CubbyTeach.askMark=()=>true`, away: '0' };
+      const listed = await (async () => { const p = await open({}); const r = await p.evaluate(() => Object.values(HOME_WIDGETS).flat().map((w) => w[0]).filter((k) => k !== 'alerts')); await p.done(); return r; })();
+      ok('every widget Home knows is staged here', listed.every((k) => k in STAGE), listed.filter((k) => !(k in STAGE)));
+      const seen = {}; for (const off of [true, false]) { const p = await open({ off }); await p.evaluate(() => { window.__clean = JSON.stringify(state); window.__fns = {}; ['homePromptCard', 'teachCue', 'renderNudge', 'tipsTicker', 'coachMark', 'renderGetStarted', 'askBoxRow', 'goodReadCard', 'serverCard', 'renderHero', 'consentBanners', 'vaccineOverdue', 'activeIllness', 'lastFeverEvent', 'upcomingVisit', 'posterOfferDue', 'pregWeeksLeftAlert', 'canShowInstall'].forEach((f) => { __fns[f] = window[f]; }); __fns.homeCard = CubbyGuide.homeCard; });
+        for (const k of Object.keys(STAGE)) { await run(p, `Object.keys(__fns).forEach((f)=>{ if(f!=='homeCard') window[f]=__fns[f]; }); CubbyGuide.homeCard=__fns.homeCard; { const c=JSON.parse(__clean); state.babies=c.babies; state.meds=c.meds; state.events=c.events; } ${quiet}${STAGE[k]};render()`); const on = await ids(p); (seen[k] = seen[k] || {})[off ? 'old' : 'neu'] = k === 'away' ? (off ? on.includes('away') : !!(await p.$('.td-handoff'))) : on.includes(k); }
+        await p.done(); }
+      for (const k of Object.keys(STAGE)) ok(`${k}: on today's Home, and on the new Today`, seen[k].old && seen[k].neu, seen[k]);
+      /* And the ones a parent taps every day lead to the same place, by finger. */
+      const TAPS = [['Add a photo', '.hero-invite'], ['Vaccine schedule', '[data-t]', 'Show me'], ['Ask a question', '.ask-entry .preg-card'], ['Leave a note', '.ds-add'], ['Full log', '.ds-more'], ['the day before, in Notes', '.ds-arrow'], ['While you were away', '.away-card,.td-handoff'], ['Choose', '.sec-act']];
+      for (const [name, sel, word] of TAPS) { const got = []; for (const off of [true, false]) { const p = await open({ off });
+        const there = await p.evaluate((sel, word) => { const e = word ? [...document.querySelectorAll('#scroll button,#scroll [onclick],#scroll a')].filter((x) => x.innerText.trim().startsWith(word)).pop() : document.querySelector('#scroll ' + sel.split(',').join(',#scroll ')); if (!e) return false; e.setAttribute('data-hit', ''); e.scrollIntoView({ block: 'center' }); return true; }, sel, word);
+        await sleep(200); const hit = there && await tapEl(p, '#scroll [data-hit]'); await sleep(450);
+        got.push(there && hit && hit.own ? await p.evaluate(() => [view, view === 'log' ? logTab : view === 'health' ? healthTab : '', (document.querySelector('#sheet.show h2') || {}).innerText || '', (document.querySelector('.ds-day') || {}).innerText || '', (document.querySelector('.lg-body') || {}).innerText || ''].map((x) => x.slice(0, 80).replace(/\s+/g, ' ')).join('/')) : 'not there'); await p.done(); }
+        ok(`${name}: the same place from both`, got[0] === got[1] && got[0] !== 'not there' && !/^home\/\/\/Today\/$/.test(got[0]), got); }
+      const p = await open({}); const o = await p.evaluate(() => { const y = (s) => { const e = document.querySelector(s); return e ? Math.round(e.getBoundingClientRect().top + document.querySelector('#scroll').scrollTop) : -1; }; return { line: y('[data-tip="picturedoor"]'), quick: y('.actions') }; });
+      ok('the line about Settings stands above the quick logs', o.line > 0 && o.line < o.quick, o);
+      await run(p, `state.photos=[{id:'p1',photoId:'x1',babyId:'b1',createdAt:now()}];photoSrc=()=>'/app/icons/icon-192.png';render()`); ok('with a photo, the slideshow', !!(await p.$('.home-answer .hero .hero-slide'))); await p.done();
     },
     async doors() {
       const p = await open({}); ok('the bar: Today, Moments, Health, and no gear', (await bar(p)) === 'Today | Moments | Health' && !(await p.$('.topbar [aria-label="settings"]')), await bar(p));
@@ -275,6 +305,12 @@ const COPIES = [
   ['a row in the picture\'s menu does nothing', I, '  openAddEntry:()=>openAddEntry(),\n', '', 'settings'],
   ['Settings in the picture\'s menu does nothing', I, '  openSettings:()=>openSettings(),\n', '', 'settings'],
   ['the gear is gone after a loss', I, "td&&!myLossHolding()?'':", "td?'':", 'settings'],
+  ['the cards under her day are dropped', T, "    ${p.feed}\n", '', 'kept'],
+  ['the consent and the coach mark are dropped', T, "    ${p.top}\n", '', 'kept'],
+  ['the alerts are dropped', T, "    ${p.alerts}\n", '', 'kept'],
+  ['notes are only there while one is unread', T, "    ${p.surfaceUp?'':p.surfaceCard}\n", '', 'kept'],
+  ['the line about Settings is under the quick logs', T, "    ${movedLine(p.firstLine)}\n    ${p.quick}\n", "    ${p.quick}\n    ${movedLine(p.firstLine)}\n", 'kept'],
+  ['what else was logged goes unsaid', T, "if(!other.length) return '';", "return '';", 'today'],
   ['Today is not lit on its own pages', I, "||(td&&view==='log')", '', 'doors'],
   ['there is no way back from All days', I, "${todayOn()?allDaysBack():''}", '', 'doors'],
   ['the picture opens only the children', I, 'if(todayOn()) return openPictureDoor();', '', 'doors'],
