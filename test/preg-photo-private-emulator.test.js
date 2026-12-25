@@ -81,6 +81,8 @@ const MUTANTS = [
     edits: [["  const r=await savePregPhotoDraft(d);\n  if(r.status==='stale'", "  state.pregnancy.moments.push({id:uid(), photoId:(d.photoId=d.photoId||uid()), week, note:'', at:now()}); persist();\n  const r=await savePregPhotoDraft(d);\n  if(r.status==='stale'"]] },
   { id: 'M7', what: 'the migration moves photos of entries that are someone else\'s', sections: ['X'], file: 'store', red: ['X her moments in his archive stay in the circle\'s photos'],
     edits: [["(a.ownerUid && a.ownerUid !== uidNow)", "false"]] },
+  { id: 'M14', what: 'the move does not wait for older entries', sections: ['M'], file: 'store', red: ['M while older entries are still loading nothing moves'],
+    edits: [["if (!booted || window.cubbyHistoryPending) return;", ""]] },
   { id: 'M8', what: 'a loss\'s photos move whoever added them', sections: ['X'], file: 'store', red: ['X a kept memory someone else added stays in the circle\'s photos'],
     edits: [["(a.ownerUid || circlePhotoAuthor[m.photoId] === uidNow)", "true"]] },
   { id: 'M9', what: 'pregnancies are told apart by an id that is not saved', sections: ['P'], file: 'index', red: ['P nothing is linked into the other pregnancy'],
@@ -463,6 +465,24 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       // Two more: one hers alone, one the family's shared record also uses.
       ok('(leg1 and leg2 in the circle)', (await adminPut(circle + 'leg1', { data: PNG, authorId: gia.uid })) && (await adminPut(circle + 'leg2', { data: PNG2, authorId: gia.uid })));
       ok('(this phone sees them)', !!(await until(() => gia.P.evaluate(() => !!(PhotoStore.map.leg1 && PhotoStore.map.leg2)), 10000)));
+      // While older entries are still on their way, a photo one of them uses would look unused: nothing moves yet.
+      ok('(leg4, which an older entry uses too, in the circle)', await adminPut(circle + 'leg4', { data: PNG, authorId: gia.uid }));
+      ok('(this phone sees it)', !!(await until(() => gia.P.evaluate(() => !!PhotoStore.map.leg4), 10000)));
+      ok('(all of history is in)', !!(await until(() => gia.P.evaluate(() => window.cubbyHistoryState === 'complete'), 20000)));
+      await gia.P.evaluate(() => {
+        window.__privWrites = 0; window.cubbyHistoryPending = true;
+        state.pregnancy.moments.push({ id: 'm4', photoId: 'leg4', week: 12, note: '', at: Date.now() }); persist();
+      });
+      ok('(her journey with it reached the server)', !!(await until(async () => (await serverMoments(gia)).some((m) => m.photoId === 'leg4'), 15000)));
+      ok('(and another photo came in)', await adminPut(circle + 'nudge1', { data: PNG2, authorId: gia.uid }));
+      await sleep(2000);
+      ok('M while older entries are still loading nothing moves', !!(await adminGet(circle + 'leg4')) && (await gia.P.evaluate(() => window.__privWrites)) === 0);
+      // They arrive, one of them with that photo, and Cubby says so the way it does.
+      await gia.P.evaluate(() => {
+        state.events.push({ id: 'old-1', type: 'feed', method: 'solids', babyId: 'b1', time: Date.now() - 200 * 864e5, photoId: 'leg4' });
+        window.cubbyHistoryPending = false; window.dispatchEvent(new CustomEvent('cubby-history', { detail: { state: 'complete' } }));
+      });
+      ok('M then it runs by itself, sees the photo is used, and leaves it', !!(await until(() => gia.P.evaluate(() => (window.LL.pregPhotoReview || {}).leg4 === 'used-outside-pregnancy'), 5000)) && !!(await adminGet(circle + 'leg4')));
       await gia.P.evaluate(() => {
         state.photos = (state.photos || []).concat([{ id: 'g-shared', babyId: 'none', photoId: 'leg2', at: Date.now() }]);
         state.pregnancy.moments.push({ id: 'm1', photoId: 'leg1', week: 10, note: '', at: Date.now() }, { id: 'm2', photoId: 'leg2', week: 11, note: '', at: Date.now() });

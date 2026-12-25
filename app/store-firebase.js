@@ -2879,6 +2879,8 @@
   }
   function maybeMigratePregPhotoBytes() {
     if (pregBytesMigrating || !hhRef || !photosRef) return;
+    // Not until the family's record and all its older entries are in: a photo one of them uses must be seen to be used.
+    if (!booted || window.cubbyHistoryPending) return;
     var uidNow = auth.currentUser && auth.currentUser.uid; if (!uidNow) return;
     var p = state.pregnancy;
     var ownsJourney = !!(p && p.ownerUid && p.ownerUid !== 'local' && p.ownerUid === uidNow);
@@ -2906,6 +2908,7 @@
       }
     })().then(function () { pregBytesMigrating = false; }, function () { pregBytesMigrating = false; });
   }
+  window.addEventListener('cubby-history', maybeMigratePregPhotoBytes);
   // Is this photo id used anywhere in the family's shared record, outside her pregnancy and its kept archive?
   function usedOutsidePregnancy(id) {
     try {
@@ -4321,6 +4324,7 @@
       // mhealth), then strips it from the shared blob. Done once, by the phone whose move it is
       // (legacyJourneyMovedHere).
       maybeMigrateLegacyJourney();
+      maybeMigratePregPhotoBytes(); // it waited for this
       hideOverlay();
       render();
       try { if (typeof window.cubbyAppOpened === 'function') window.cubbyAppOpened(); } catch (e) {}
