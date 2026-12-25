@@ -20390,7 +20390,7 @@ function setAlbumTab(t){ albumTab=t; render(); $('#scroll')&&$('#scroll').scroll
    stay 'photos', 'milestones' and 'memories'; only the words changed. Add lives in the header on all three. */
 function renderAlbum(){
   if(photoEditor) return renderStudio(); // the studio takes over the whole screen
-  const seg=segRow([['photos','Photos'],['milestones',todayOn()?'Little moments':'Moments'],['memories','Keepsakes']].map(([t,l])=>({label:l, on:albumTab===t, act:'setAlbumTab', args:[t]})),{full:true});
+  const seg=segRow([['photos','Photos'],['milestones','Moments'],['memories','Keepsakes']].map(([t,l])=>({label:l, on:albumTab===t, act:'setAlbumTab', args:[t]})),{full:true});
   const body = albumTab==='memories'?renderMemories() : albumTab==='milestones'?renderJourneyLibrary() : renderPhotos();
   const info=(window.CubbyGuide&&CubbyGuide.info)?`<div style="text-align:right;margin-bottom:var(--stack)">${(window.CubbyTeachUI)?CubbyTeachUI.dot('openMemoryCard','keepsakes'):CubbyGuide.info('album')}</div>`:'';
   return `<div class="fade-in">${coachMark('album','This is your Album','Photos by age, moments and keepsakes. Tap the camera at the top to add one.')}${seg}${info}${body}

@@ -135,7 +135,9 @@ function runner(browser, broken) {
       await run(p, `go('home')`); ok('one line says where the settings went', /open from Bo's picture/.test(await text(p, '.ww-line')), await text(p, '.ww-line'));
       await tapEl(p, '.baby-pill'); await sleep(300); const s = await text(p, '#sheet.show'); ok('Bo\'s picture: profile, circle, adding, what was deleted, settings', ['Bo\'s profile', 'Your circle', 'Add to Cubby', 'Recently deleted', 'Settings'].every((x) => s.includes(x)), s);
       await run(p, `closeSheet();go('home')`); ok('and the line does not come back', !/open from Bo's picture/.test(await text(p, '.home-answer')));
-      await run(p, `go('album')`); const seg = await text(p, '#scroll'); ok('inside Moments the middle part is Little moments', /Photos/.test(seg) && /Little moments/.test(seg) && /Keepsakes/.test(seg), seg.slice(0, 120)); await p.done();
+      await run(p, `go('album')`); await p.setViewport({ width: 320, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true }); await sleep(300);
+      const seg = await p.evaluate(() => [...document.querySelectorAll('#scroll .seg-full')[0].querySelectorAll('button')].map((b) => { const g = document.createRange(); g.selectNodeContents(b); return [b.textContent, new Set([...g.getClientRects()].map((c) => Math.round(c.top))).size]; }));
+      ok('inside Moments: Photos, Moments, Keepsakes, each on one line at 320', JSON.stringify(seg) === '[["Photos",1],["Moments",1],["Keepsakes",1]]', seg); await p.done();
     },
     async side() {
       const sheet = async (o) => { const p = await open(o); await run(p, 'openFeed();setFeedMethod("breast")'); return { p, on: () => p.evaluate(() => feedDraft.side), why: () => text(p, '.td-why') }; };
@@ -210,6 +212,7 @@ const COPIES = [
   ['Today is not lit on its own pages', I, "||(td&&view==='log')", '', 'doors'],
   ['there is no way back from All days', I, "${todayOn()?allDaysBack():''}", '', 'doors'],
   ['the picture opens only the children', I, "td?'openPictureDoor()':'openBabySheet()'", "'openBabySheet()'", 'doors'],
+  ['a name inside Moments takes two lines', I, "['milestones','Moments']", "['milestones','Little moments']", 'doors'],
   ['the feed opens on the same side again', T, "last.side==='left'?'right':last.side==='right'?'left':'both'", 'last.side', 'side'],
   ['the twin gets the other one\'s side', T, 'todayEvents(ids[0]).find', 'todayEvents(state.activeBabyId).find', 'side'],
   ['her own pick is turned back', T, "if(d.sideFor===key) return d.sideWhy||'';", '', 'side'],
