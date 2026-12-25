@@ -221,9 +221,12 @@ async function until(fn, ms) {
      stops tracking it on her tablet. Her phone, which never ran the close itself, is back on the story; the
      pregnancy she starts there goes to the server shared with nobody, and Jo's phone never gets it. */
   console.log('\nD. a new pregnancy from the story starts shared with nobody (T140)');
+  const trail = [];
   const finish = async (page) => {
+    trail.length = 0;
     for (let i = 0; i < 12; i++) {
       const x = await step(page); if (!x) return true;
+      trail.push(x.step + (await page.evaluate(() => { const m = document.querySelector('#obStory .obs-moment:not(.gone), #obStory [data-moment]'); return m ? '+moment' : ''; })));
       if (x.step === 'you' && await page.$('#obsMe')) { await type(page, '#obsMe', 'Wren'); await tap(page, '[data-obs-pick="rel"][data-v="Mum"]'); }
       if (x.step === 'settingup') await until(async () => { const y = await step(page); return y && /Saved for your family\s*Done/.test(y.text) ? y : null; }, 20000);
       if (x.step === 'invite' || x.step === 'install') await tap(page, '[data-obs-act="sec:later"]');
@@ -239,7 +242,7 @@ async function until(fn, ms) {
   await tap(W.page, '[data-obs-act="stage:planning"]');
   await W.page.evaluate((v) => { const e = document.getElementById('plLmp'); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, ymdIn(-12));
   await tap(W.page, '[data-obs-act="primary"]'); await sleep(900);
-  ok('D wren: trying, from the story, to Home', await finish(W.page) && await W.page.evaluate(() => !!(state.pregnancy && state.pregnancy.stage === 'planning')));
+  ok('D wren: trying, from the story, to Home', await finish(W.page) && await W.page.evaluate(() => !!(state.pregnancy && state.pregnancy.stage === 'planning')), trail.slice());
   const jinv = await W.page.evaluate((email) => {
     const u = window.LL.auth.currentUser;
     return Promise.all([
@@ -262,8 +265,9 @@ async function until(fn, ms) {
   const set = await W.page.evaluate((j) => window.LL.pregSetShared([j]).then((r) => r, (e) => 'threw ' + (e && e.code)), jUid);
   const shared1 = await until(async () => { const d = await adminGet('households/' + wHid + '/pregnancy/' + wUid); return d && (d.sharedWith || []).join() === jUid ? d : null; }, 15000);
   ok('D she shares her trying with Jo: on the server', !!shared1, { set, doc: shared1 && shared1.sharedWith });
-  const jSees = await until(async () => J.page.evaluate(() => !!(state.pregnancy && state.pregnancy.stage === 'planning')) || null, 20000);
-  ok('D and Jo\'s phone has it', !!jSees);
+  const joRead = () => J.page.evaluate((path) => window.LL.db.doc(path).get({ source: 'server' }).then((d) => (d.exists ? 'read' : 'none'), (e) => e && e.code), 'households/' + wHid + '/pregnancy/' + wUid);
+  const jSees = await until(async () => ((await joRead()) === 'read') || null, 20000);
+  ok('D and Jo may read it (the rules, from his phone)', !!jSees, await joRead());
   // the tablet: she stops tracking there; her phone never runs the close itself
   const T = await person('wren@obstory.test');
   const tReady = await until(async () => T.page.evaluate(() => !!(state.pregnancy && state.pregnancy.stage === 'planning' && typeof pregSwapReady === 'function' && pregSwapReady())) || null, 40000);
@@ -275,15 +279,28 @@ async function until(fn, ms) {
   ok('D her phone is back on the story\'s first step', s && s.step === 'stage', s);
   await tap(W.page, '[data-obs-act="stage:expecting"]');
   await W.page.evaluate((v) => { const e = document.getElementById('pgDate'); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, ymdIn(130));
-  await tap(W.page, '[data-obs-act="primary"]'); await sleep(900);
+  await tap(W.page, '[data-obs-act="primary"]');
+  // Jo is in the family, so the app asks who she is ready to tell, over the story
+  const audit = await until(async () => W.page.evaluate(() => {
+    const sh = document.getElementById('sheet'); if (!(sh && sh.classList.contains('show') && /ready to tell/.test(sh.innerText))) return null;
+    const b = [...sh.querySelectorAll('button')].find((x) => /just to me/.test(x.textContent)); if (!b) return null;
+    const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { onTop: !!top && (top === b || b.contains(top)) };
+  }), 15000);
+  ok('D "Who are you ready to tell?" comes up over the story, its buttons on top', !!audit && audit.onTop, audit);
+  const open = await until(async () => { const d = await adminGet('households/' + wHid + '/pregnancy/' + wUid); return d && d.data && d.data.stage === 'expecting' ? d : null; }, 15000);
+  ok('D saved, the sheet still open: on the server, shared with nobody', !!open && (open.sharedWith || []).length === 0, open && open.sharedWith);
+  ok('D and her own phone says nobody', (await W.page.evaluate(() => window.LL.pregJourneyShared())).length === 0);
+  ok('D and Jo may not read it yet', (await joRead()) === 'permission-denied');
+  await W.page.evaluate(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => /just to me/.test(x.textContent)); if (b) b.click(); });
+  await sleep(900);
   const toHome = await finish(W.page);
   const exp = await until(async () => { const d = await adminGet('households/' + wHid + '/pregnancy/' + wUid); return d && d.data && d.data.stage === 'expecting' ? d : null; }, 15000);
-  ok('D the new pregnancy, from the story, is on the server', toHome && !!exp, { toHome, exp: exp && exp.data && exp.data.stage });
+  ok('D "Keep it just to me", and the story carries on to Home', toHome && !!exp, { toHome, trail, exp: exp && exp.data && exp.data.stage });
   ok('D shared with nobody', !!exp && (exp.sharedWith || []).length === 0, exp && exp.sharedWith);
-  ok('D her own phone says nobody too', (await W.page.evaluate(() => window.LL.pregJourneyShared())).length === 0);
-  await sleep(2500);
-  const jHas = await J.page.evaluate(() => state.pregnancy ? state.pregnancy.stage : null);
-  ok('D and Jo\'s phone does not have it', !jHas, jHas);
+  await sleep(1500);
+  const jNow = await joRead();
+  ok('D and Jo may not read it', jNow === 'permission-denied', jNow);
   await W.ctx.close(); await J.ctx.close();
 
   ok('no page errors on any phone', errs.length === 0, errs.slice(0, 4));
