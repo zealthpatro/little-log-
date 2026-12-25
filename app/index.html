@@ -3447,6 +3447,10 @@ function sweepPage(late){
 let leftWatch=null;
 window.cubbyEmptyPage=function(){
   _sheetStack=[]; __confirmCb=null; __confirmNo=null; obStepOpen=false; obAwaitFirstLog=false; _undo=null;   // no question, step or undo of hers is left to answer
+  // Nor anything under way that a screen would go on with. Her count and her timer are on her record (kickOpen, contractionOpen);
+  // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
+  _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
+  photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft='';
   try{ hideToast(); }catch(e){}
   try{ hideLoader(); }catch(e){}
   sweepPage(false);
@@ -3458,6 +3462,11 @@ window.cubbyEmptyPage=function(){
   });
   leftWatch.observe(document.body,{childList:true,subtree:true});
 };
+/* A photo, a file or a recording takes a moment. When it is ready it goes on only if nobody has left the page since,
+   not even the same person who is back by now: nothing half done opens a screen by itself. */
+let _visit=0;
+function stillHere(){ const n=_visit, me=myUid(); return function(){ return n===_visit && me===myUid(); }; }
+function ifStillHere(f){ const still=stillHere(); return function(){ if(still()) return f.apply(this,arguments); }; }
 window.cubbyPageOpen=function(){ if(leftWatch){ leftWatch.disconnect(); leftWatch=null; } };
 
 /* ---- The timeline gets patched, not rebuilt ------------------------------------------------
@@ -11059,8 +11068,8 @@ function importChoose(inp){
   const f=inp&&inp.files&&inp.files[0]; if(!f) return;
   if(f.size>4194304){ toast('That file is too big for Cubby to read'); return; }
   const r=new FileReader();
-  r.onerror=function(){ toast('Cubby could not read that file'); };
-  r.onload=function(){ try{ importShowPlan(String(r.result||''),f.name); }catch(err){ toast('Cubby could not read that file'); } };
+  r.onerror=ifStillHere(function(){ toast('Cubby could not read that file'); });
+  r.onload=ifStillHere(function(){ try{ importShowPlan(String(r.result||''),f.name); }catch(err){ toast('Cubby could not read that file'); } });
   r.readAsText(f);
 }
 /* The preview is the whole promise: a plain count of what is coming and a plain count of what is
@@ -19840,11 +19849,11 @@ function openPhotoPrep(file, opts, onDone, onCancel){
   opts=opts||{};
   const url=URL.createObjectURL(file);
   const img=new Image();
-  img.onerror=function(){ try{URL.revokeObjectURL(url);}catch(e){} toast('That photo didn’t open — try a different one.'); if(onCancel)onCancel(); };
-  img.onload=function(){
+  img.onerror=ifStillHere(function(){ try{URL.revokeObjectURL(url);}catch(e){} toast('That photo didn’t open — try a different one.'); if(onCancel)onCancel(); });
+  img.onload=ifStillHere(function(){
     prepState={img:img,url:url,aspect:opts.aspect||0.8,maxDim:opts.maxDim||1200,q:opts.q||0.8,preset:0,x:0,y:0,k:1,minK:1,done:onDone,cancel:onCancel};
     renderPhotoPrep();
-  };
+  });
   img.src=url;
 }
 function renderPhotoPrep(){
@@ -20218,14 +20227,14 @@ function photoSrc(id){ const v=PhotoStore.map[id]; if(!v) return ''; if(_photoOk
 
 function downscaleToData(file,maxDim,q,cb){
   const img=new Image();
-  img.onload=()=>{
+  img.onload=ifStillHere(()=>{
     let{width:w,height:h}=img;
     if(w>h&&w>maxDim){ h=h*maxDim/w; w=maxDim; }
     else if(h>maxDim){ w=w*maxDim/h; h=maxDim; }
     const c=document.createElement('canvas'); c.width=w; c.height=h;
     c.getContext('2d').drawImage(img,0,0,w,h);
     cb(c.toDataURL('image/jpeg',q));
-  };
+  });
   img.src=URL.createObjectURL(file);
 }
 
@@ -21220,7 +21229,7 @@ function slider(label,key,min,max,val){
 function loadPhoto(input){
   const f=input.files[0]; if(!f)return;
   const img=new Image();
-  img.onload=()=>{
+  img.onload=ifStillHere(()=>{
     photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',
       stamp:'corner',stampPos:'bl',stampTone:'light',captionText:'',
       format:'orig',font:'Fraunces',palette:'Cream',template:'classic',
@@ -21228,7 +21237,7 @@ function loadPhoto(input){
     initLogWhen();
     render();
     if(document.fonts&&document.fonts.ready) document.fonts.ready.then(drawPhoto);
-  };
+  });
   img.src=URL.createObjectURL(f);
 }
 function applyPreset(k){ photoEditor.adj={...PRESETS[k]}; photoEditor.preset=k; render(); drawPhoto(); }
@@ -21262,8 +21271,9 @@ async function cutoutBackground(){
   if(photoEditor.cutImg){ photoEditor.cutout=true; render(); drawPhoto(); return; }
   if(!useTaste('cutout','Background cutout')) return;
   showLoader(['Finding your little one','Cutting out the background']);
+  const still=stillHere();
   try{
-    const seg=await getSegmenter();
+    const seg=await getSegmenter(); if(!still()) return;
     const img=photoEditor.img, W=img.naturalWidth, H=img.naturalHeight;
     const base=document.createElement('canvas'); base.width=W; base.height=H; base.getContext('2d').drawImage(img,0,0);
     const res=seg.segment(base);
@@ -21287,9 +21297,9 @@ async function cutoutBackground(){
     octx.putImageData(idata,0,0);
     try{ res.close&&res.close(); }catch(e){}
     const url=out.toDataURL('image/png');
-    await new Promise(r=>{ const im=new Image(); im.onload=()=>{ photoEditor.cutImg=im; photoEditor.cutout=true; r(); }; im.src=url; });
+    await new Promise(r=>{ const im=new Image(); im.onload=()=>{ if(!still()) return; photoEditor.cutImg=im; photoEditor.cutout=true; r(); }; im.src=url; });
     hideLoader(); render(); drawPhoto(); toast('✂️ Background removed');
-  }catch(e){ hideLoader(); refundTaste('cutout'); toast('Cutout unavailable here, try again on a stronger connection'); }
+  }catch(e){ if(!still()) return; hideLoader(); refundTaste('cutout'); toast('Cutout unavailable here, try again on a stronger connection'); }
 }
 function autoEnhance(){
   if(!photoEditor) return;
@@ -21665,7 +21675,7 @@ function recordVideo(){
   try{ rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000}); }
   catch(e){ try{ rec=new MediaRecorder(stream); mime=rec.mimeType||'video/webm'; }catch(e2){ _recording=false; photoEditor._recRes=0; toast('Could not record on this device'); return; } }
   rec.ondataavailable=function(e){ if(e.data&&e.data.size) chunks.push(e.data); };
-  rec.onstop=function(){
+  rec.onstop=ifStillHere(function(){
     _recording=false; photoEditor._recRes=0;
     if(!wasAnim){ photoEditor.anim=false; stopAnim(); drawPhoto(); }
     var ext=(mime.indexOf('mp4')>=0)?'mp4':'webm';
@@ -21673,7 +21683,7 @@ function recordVideo(){
     var fname='cubby-'+(((activeBaby()||{}).name||'moment').toLowerCase().replace(/[^a-z0-9]/g,''))+'.'+ext;
     try{ var file=new File([blob],fname,{type:mime}); if(navigator.canShare&&navigator.canShare({files:[file]})){ navigator.share({files:[file]}).catch(function(){}); toast('Video ready'); return; } }catch(e){}
     var url=URL.createObjectURL(blob); saveFile(url, fname, 'Video saved'); setTimeout(function(){URL.revokeObjectURL(url);},6000);
-  };
+  });
   toast('Recording a few seconds…');
   try{ rec.start(); }catch(e){ _recording=false; photoEditor._recRes=0; if(!wasAnim){photoEditor.anim=false;stopAnim();} toast('Could not record on this device'); return; }
   setTimeout(function(){ try{ rec.stop(); }catch(e){} }, 5000);
@@ -21789,7 +21799,7 @@ function openActivityPhoto(id){
 }
 function makeMomentFromPhoto(dataUrl, caption, when){
   const img=new Image();
-  img.onload=()=>{
+  img.onload=ifStillHere(()=>{
     photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',stamp:'corner',stampPos:'bl',stampTone:'light',
       captionText:caption||'',format:'square',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13};
@@ -21797,7 +21807,7 @@ function makeMomentFromPhoto(dataUrl, caption, when){
     albumTab='photos'; go('album'); render();
     if(document.fonts&&document.fonts.ready) document.fonts.ready.then(drawPhoto);
     toast('Make it yours, then tap Done');
-  };
+  });
   img.src=dataUrl;
 }
 async function shareEventPhoto(id){
@@ -22144,7 +22154,7 @@ function viewMonthly(i){
   }
   // clean entry: compose the stamped keepsake on the fly (the stored photo stays pristine)
   const img=new Image();
-  img.onload=()=>{
+  img.onload=ifStillHere(()=>{
     const c=document.createElement('canvas'); composeMonthly(c,img,i);
     const data=c.toDataURL('image/jpeg',0.88); window._lastCard=data;
     openSheet(`<h2>${slotLabel(i)}</h2><div class="sub">${new Date(p.createdAt).toLocaleDateString()}</div>
@@ -22154,7 +22164,7 @@ function viewMonthly(i){
       <button class="btn-ghost" onclick="dlNamed('${hArg(slotShort(i))}-month')">${I.download} Download</button>
       <button class="btn-ghost" onclick="pickMonthly(${i});closeSheet()">Replace photo</button>
       <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(p.id)}')">${I.trash} Remove</button>`,'feed');
-  };
+  });
   img.src=photoSrc(p.photoId);
 }
 
@@ -22204,10 +22214,10 @@ function openMemoryCard(month, photoId){
   cardDraft={month:m,photo:null,photoData:null,photoId:pid};
   const src=pid?photoSrc(pid):'';
   if(!src){ genCard(); return; }
-  const img=new Image(); img.onload=()=>{ cardDraft.photoData=img; genCard(); }; img.onerror=()=>genCard(); img.src=src;
+  const img=new Image(); img.onload=ifStillHere(()=>{ cardDraft.photoData=img; genCard(); }); img.onerror=ifStillHere(()=>genCard()); img.src=src;
 }
 function openMemoryCardChooser(){
-  loadKsArt().then(()=>{ try{ drawCardPreview(); }catch(e){} });
+  loadKsArt().then(ifStillHere(()=>{ try{ drawCardPreview(); }catch(e){} }));
   cardDraft={month:cardMonths(),photo:null,photoData:null};
   renderMemoryCardSheet();
 }
@@ -22232,16 +22242,16 @@ function albumStrip(selId,pickFn,uploadOnclick){
   const thumbs=gal.map(p=>`<div class="ps-opt ${selId&&selId===p.photoId?'sel':''}" onclick="${pickFn}('${hArg(p.photoId)}')"><img src="${photoSrc(p.photoId)}"></div>`).join('');
   return `<div class="ps-strip">${up}${thumbs}</div>${gal.length?'':'<div class="csub" style="margin-top:2px">No saved photos yet. Upload one, or add photos in the Album.</div>'}`;
 }
-function cardPhotoFromId(pid){ const src=photoSrc(pid); if(!src)return; const img=new Image(); img.onload=()=>{ cardDraft.photoData=img; cardDraft.photoId=pid; renderMemoryCardSheet(); }; img.src=src; }
+function cardPhotoFromId(pid){ const src=photoSrc(pid); if(!src)return; const img=new Image(); img.onload=ifStillHere(()=>{ cardDraft.photoData=img; cardDraft.photoId=pid; renderMemoryCardSheet(); }); img.src=src; }
 function cardPhoto(input){
   const f=input.files[0]; if(!f)return;
-  const img=new Image(); img.onload=()=>{ cardDraft.photoData=img; cardDraft.photoId=null; renderMemoryCardSheet(); }; img.src=URL.createObjectURL(f);
+  const img=new Image(); img.onload=ifStillHere(()=>{ cardDraft.photoData=img; cardDraft.photoId=null; renderMemoryCardSheet(); }); img.src=URL.createObjectURL(f);
 }
 function drawCardPreview(){
   const slot=$('#cardPrevSlot'); if(!slot)return;
   const c=document.createElement('canvas');
   const draw=()=>composeMemoryCard(c,cardDraft.month,cardDraft.photoData);
-  draw(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ draw(); slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im); });
+  draw(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(ifStillHere(()=>{ draw(); slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im); }));
   slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im);
 }
 /* Up to three lines for a month's card: two of its moments, then how many photos it holds. */
@@ -22312,10 +22322,12 @@ function composeMemoryCard(canvas,month,img){
   }
 }
 async function genCard(){
+  const still=stillHere();
   showLoader(['Gathering this month\'s moments','Adding a little sparkle']);
   await paintYield();
   await loadKsArt();
   await loadPosterArt();
+  if(!still()) return;
   const c=document.createElement('canvas'); composeMemoryCard(c,cardDraft.month,cardDraft.photoData);
   const data=c.toDataURL('image/jpeg',0.92);
   hideLoader();
@@ -22335,13 +22347,13 @@ async function saveCardImg(){
   const small=document.createElement('canvas'); composeMemoryCard(small,cardDraft.month,cardDraft.photoData);
   // store a downscaled version
   const tmp=new Image();
-  tmp.onload=async()=>{
+  tmp.onload=ifStillHere(async()=>{
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
     const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
     state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:slotLabel(cardDraft.month)+' card',createdAt:now()});
     await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to '+activeBaby().name+"'s album");
-  };
+  });
   tmp.src=window._lastCard;
 }
 
@@ -22370,10 +22382,10 @@ function genThenNow(){
   const imgs=pickSel.map(id=>{ const p=(state.photos||[]).find(x=>x.id===id); return {p,data:photoSrc(p.photoId)}; });
   // A photo that fails to load must never leave the loader up with the free try spent:
   // dismiss, give the taste back, and say so calmly.
-  let loaded=0, failed=false; const objs=[];
+  let loaded=0, failed=false; const objs=[], still=stillHere();
   imgs.forEach((it,idx)=>{ const im=new Image();
-    im.onload=()=>{ if(failed) return; objs[idx]={img:im,createdAt:it.p.createdAt}; if(++loaded===2) drawThenNow(objs); };
-    im.onerror=()=>{ if(failed) return; failed=true; hideLoader(); refundTaste('thennow'); toast('One of those photos would not load. Nothing was used, please try again.'); };
+    im.onload=()=>{ if(failed||!still()) return; objs[idx]={img:im,createdAt:it.p.createdAt}; if(++loaded===2) drawThenNow(objs); };
+    im.onerror=()=>{ if(failed||!still()) return; failed=true; hideLoader(); refundTaste('thennow'); toast('One of those photos would not load. Nothing was used, please try again.'); };
     im.src=it.data; });
 }
 function drawThenNow(objs){
@@ -22427,10 +22439,10 @@ function makeCollage(){
   if(slots.length<2){ toast('Add at least 2 monthly photos first'); return; }
   const items=slots.map(i=>({i,data:photoSrc(mm[i].photoId)}));
   // Same rule as Then & Now: a broken photo says so instead of silently doing nothing.
-  let loaded=0, failed=false; const objs=[];
+  let loaded=0, failed=false; const objs=[], still=stillHere();
   items.forEach((it,idx)=>{ const im=new Image();
-    im.onload=()=>{ if(failed) return; objs[idx]={img:im,i:it.i}; if(++loaded===items.length) drawCollage(objs.filter(Boolean)); };
-    im.onerror=()=>{ if(failed) return; failed=true; toast('One of those photos would not load, please try again.'); };
+    im.onload=()=>{ if(failed||!still()) return; objs[idx]={img:im,i:it.i}; if(++loaded===items.length) drawCollage(objs.filter(Boolean)); };
+    im.onerror=()=>{ if(failed||!still()) return; failed=true; toast('One of those photos would not load, please try again.'); };
     im.src=it.data; });
 }
 function drawCollage(objs){
@@ -22553,12 +22565,12 @@ function togglePosterPhoto(hd){
 }
 function posterPhoto(input,hd){
   const f=input.files[0]; if(!f){ renderPosterSheet(hd); return; }
-  const img=new Image(); img.onload=()=>{ posterDraft.img=img; posterDraft.photoId=null; posterDraft.withPhoto=true; renderPosterSheet(hd); drawPosterPrev(); }; img.src=URL.createObjectURL(f);
+  const img=new Image(); img.onload=ifStillHere(()=>{ posterDraft.img=img; posterDraft.photoId=null; posterDraft.withPhoto=true; renderPosterSheet(hd); drawPosterPrev(); }); img.src=URL.createObjectURL(f);
 }
 function posterPhotoFromId(pid){
   const b=activeBaby(); const hd=b.place||b.birthWeight||b.parents||b.birthLength||b.town||b.headCirc;
   const src=photoSrc(pid); if(!src)return;
-  const img=new Image(); img.onload=()=>{ posterDraft.img=img; posterDraft.photoId=pid; posterDraft.withPhoto=true; renderPosterSheet(hd); drawPosterPrev(); }; img.src=src;
+  const img=new Image(); img.onload=ifStillHere(()=>{ posterDraft.img=img; posterDraft.photoId=pid; posterDraft.withPhoto=true; renderPosterSheet(hd); drawPosterPrev(); }); img.src=src;
 }
 function drawPosterPrev(){
   const slot=$('#posterPrevSlot'); if(!slot)return;
@@ -22566,8 +22578,8 @@ function drawPosterPrev(){
   const draw=()=>composePoster(c,0.5,true);   // preview only: placeholders never reach a saved file
   draw();
   const put=()=>{ slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im); };
-  put(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ draw(); put(); });
-  loadPosterArt().then(()=>{ draw(); put(); });   // furniture lands late on a cold cache; repaint when it does
+  put(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(ifStillHere(()=>{ draw(); put(); }));
+  loadPosterArt().then(ifStillHere(()=>{ draw(); put(); }));   // furniture lands late on a cold cache; repaint when it does
 }
 // decorative motifs
 function pStar(ctx,x,y,r,col){ ctx.fillStyle=col; ctx.beginPath(); for(let i=0;i<10;i++){ const ang=Math.PI/5*i-Math.PI/2, rad=i%2?r*0.45:r; ctx[i?'lineTo':'moveTo'](x+Math.cos(ang)*rad,y+Math.sin(ang)*rad); } ctx.closePath(); ctx.fill(); }
@@ -22810,9 +22822,11 @@ function composePoster(canvas,scale,preview){
   ctx.textAlign='left';
 }
 async function genPoster(){
+  const still=stillHere();
   showLoader(['Setting the stage','Placing every detail','Framing the announcement']);
   await paintYield();
   await loadKsArt();
+  if(!still()) return;
   // scale 2.8 = 3360x4704 (~213 DPI at 40x60cm, real print quality) while staying under iOS's
   // hard 16.7M-pixel canvas cap; fall back to the old size if a low-memory device balks.
   const c=document.createElement('canvas');
@@ -22830,13 +22844,13 @@ async function genPoster(){
 async function savePosterImg(){
   showLoader(['Tucking it into the album']);
   const tmp=new Image();
-  tmp.onload=async()=>{
+  tmp.onload=ifStillHere(async()=>{
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
     const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
     state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:'Birth poster',createdAt:now()});
     await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to '+activeBaby().name+"'s album");
-  };
+  });
   tmp.src=window._lastCard;
 }
 
