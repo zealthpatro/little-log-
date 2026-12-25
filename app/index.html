@@ -20264,6 +20264,52 @@ function drawCubbyFooter(ctx,cx,y,fontPx,color,alpha){
   ctx.fillText(txt,x0+markW+gap,y);
   ctx.restore();
 }
+/* Words on a picture are placed by their own ink, so a name never lands on the date under it.
+   rows: {t, size, font(px), color, lines: wrap limit, gap: extra space above} or {rule:{h,draw(y)}}.
+   A two-line row (her title) gives up size first. Anchored to the top, middle or bottom of [top, bottom]. */
+function drawRows(ctx, rows, x, top, bottom, maxW, anchor, space, dry){
+  rows=rows.filter(r=>r.rule||r.t);
+  const base=rows.map(r=>r.size);
+  let total=0;
+  ctx.textBaseline='alphabetic';
+  for(let pass=0;pass<80;pass++){
+    total=0;
+    rows.forEach((r,i)=>{
+      if(r.rule) r.h=r.rule.h;
+      else{
+        ctx.font=r.font(r.size);
+        r.out=wrapLines(ctx,r.t,maxW,r.lines||1);
+        const m=r.out.map(l=>ctx.measureText(l));
+        r.m=m.map(k=>[k.actualBoundingBoxAscent,k.actualBoundingBoxDescent]);
+        r.h=r.m.reduce((n,[a,d])=>n+a+d,0)+space*0.9*(r.out.length-1);
+        r.wide=m.some(k=>k.width>maxW);
+      }
+      total+=r.h+(i?space+(r.gap||0):0);
+    });
+    const tall=total>bottom-top;
+    if(!tall&&!rows.some(r=>r.wide)) break;
+    rows.forEach((r,i)=>{ if(!r.rule&&(r.wide||(tall&&(pass>12||(r.lines>1&&r.size>base[i]*0.6))))) r.size*=0.94; });
+  }
+  if(dry) return total;
+  let y=anchor==='top'?top:anchor==='bottom'?bottom-total:top+(bottom-top-total)/2;
+  rows.forEach((r,i)=>{
+    if(i) y+=space+(r.gap||0);
+    if(r.rule){ r.rule.draw(y); y+=r.h; return; }
+    ctx.font=r.font(r.size); ctx.fillStyle=r.color;
+    r.out.forEach((l,j)=>{ if(j) y+=space*0.9; y+=r.m[j][0]; ctx.fillText(l,x,y); y+=r.m[j][1]; });
+  });
+}
+/* Up to two lines, split where the longer of the two is shortest. */
+function wrapLines(ctx, text, maxW, max){
+  if(max<2||ctx.measureText(text).width<=maxW) return [text];
+  const w=String(text).split(' '); let best=[text], least=Infinity;
+  for(let i=1;i<w.length;i++){
+    const a=w.slice(0,i).join(' '), b=w.slice(i).join(' '), n=Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
+    if(n<least){ least=n; best=[a,b]; }
+  }
+  return best;
+}
+const fontAt=(weight,fam)=>(px)=>`${weight} ${Math.max(1,Math.round(px))}px ${fam}`;
 function composeShareCard(canvas,maxW){
   const ed=photoEditor, cut=!!(ed.cutout&&ed.cutImg), img=cut?ed.cutImg:ed.img, a=ed.adj;
   const pal=MOMENT_PALETTES[ed.palette||'Cream'];
@@ -20284,7 +20330,45 @@ function composeShareCard(canvas,maxW){
   let capFrac = ed.format==='story'?0.24 : ed.format==='portrait'?0.20 : 0.17;
   if(tpl==='big'||tpl==='birthday') capFrac += 0.12;
   if(tpl==='stats') capFrac += 0.09;
-  const capH=Math.round(H*capFrac);
+  // caption block (template-aware)
+  const cx=W/2;
+  const fam=cssFont(ed.font||'Fraunces');
+  const NUN='"Nunito Sans",sans-serif';
+  const space=W*0.011;
+  ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  const cb=Math.round(H*capFrac);   // the strip the sizes are drawn from
+  let rows;
+  if(tpl==='big'||tpl==='birthday'){
+    const bday = tpl==='birthday';
+    const hero = ed.captionText || (bday ? 'Happy Birthday' : (age.big||''));
+    const heroUnit = ed.captionText ? '' : (bday ? b.name.toUpperCase() : (age.unit||''));
+    rows=[
+      {t:bday?'🎂':b.name.toUpperCase(), size:cb*0.12, font:fontAt(800,NUN), color:pal.sub},
+      {t:hero, size:ed.captionText?cb*0.32:cb*0.50, font:fontAt(700,fam), color:pal.ink, lines:2},
+      {t:heroUnit, size:cb*0.13, font:fontAt(800,NUN), color:pal.accent},
+      {t:dateStr, size:cb*0.095, font:fontAt(700,NUN), color:pal.sub}
+    ];
+  } else if(tpl==='stats'){
+    const i=b.birth?Math.max(0,window.CubbySince.monthsOld(b.birth, getWhen('when')||now())):0;
+    // Her moments and photo count, never averages.
+    const lines=cardLines(i);
+    rows=[
+      {t:ed.captionText||b.name, size:ed.font==='Caveat'?W*0.085:W*0.06, font:fontAt(700,fam), color:pal.ink, lines:2},
+      {t:ageLabel(i).toUpperCase()+'  ·  '+dateStr, size:W*0.028, font:fontAt(800,NUN), color:pal.sub},
+      ...(lines.length?lines:['Every quiet day counts too.']).map((l,j)=>({t:l.length>44?l.slice(0,43)+'…':l, size:W*0.032, font:fontAt(600,fam), color:pal.ink, gap:j?0:space}))
+    ];
+  } else {
+    // classic
+    rows=[
+      {t:'♡', size:W*0.03, font:fontAt(700,NUN), color:pal.accent},
+      {t:ed.captionText||b.name, size:ed.font==='Caveat'?W*0.105:W*0.078, font:fontAt(700,fam), color:pal.ink, lines:2},
+      {t:(age.full?age.full+'   ·   ':'')+dateStr, size:W*0.032, font:fontAt(700,NUN), color:pal.sub}
+    ];
+  }
+  // The strip is as tall as its words need; the photo gives up the height, so no line is squeezed.
+  const footH=Math.round(H*0.018)+(isPro()?0:Math.round(W*0.022)*1.15);
+  const need=drawRows(ctx,rows,cx,0,1e9,innerW,'top',space,true)+W*0.016+footH;
+  const capH=Math.min(Math.max(cb,Math.ceil(need)), Math.round(H*0.42));
   const photoX=margin, photoY=margin, photoW=innerW, photoH=H-margin*2-capH;
   const rad=Math.round(W*0.05);
   // photo card with soft shadow (skip the white card when using a cutout, so the baby sits on the palette)
@@ -20299,48 +20383,9 @@ function composeShareCard(canvas,maxW){
   } else {
     paintImage(ctx,img,photoX,photoY,photoW,photoH,a,false);
   }
-  // caption block (template-aware)
   const cTop=photoY+photoH;
-  const cx=W/2;
-  const fam=cssFont(ed.font||'Fraunces');
-  const NUN='"Nunito Sans",sans-serif';
-  ctx.textAlign='center'; ctx.textBaseline='alphabetic';
-
-  if(tpl==='big'||tpl==='birthday'){
-    const cb=capH;
-    const bday = tpl==='birthday';
-    const hero = ed.captionText || (bday ? 'Happy Birthday' : (age.big||''));
-    const heroUnit = ed.captionText ? '' : (bday ? b.name.toUpperCase() : (age.unit||''));
-    ctx.fillStyle=pal.sub; ctx.font=`800 ${Math.round(cb*0.12)}px ${NUN}`;
-    ctx.fillText(bday?'🎂':b.name.toUpperCase(), cx, cTop+cb*0.18);
-    ctx.fillStyle=pal.ink;
-    const hs = ed.captionText ? cb*0.32 : cb*0.50;
-    ctx.font=`700 ${Math.round(hs)}px ${fam}`;
-    ctx.fillText(hero, cx, cTop+cb*0.56);
-    if(heroUnit){ ctx.fillStyle=pal.accent; ctx.font=`800 ${Math.round(cb*0.13)}px ${NUN}`; ctx.fillText(heroUnit, cx, cTop+cb*0.72); }
-    ctx.fillStyle=pal.sub; ctx.font=`700 ${Math.round(cb*0.095)}px ${NUN}`;
-    ctx.fillText(dateStr, cx, cTop+cb*0.85);
-  } else if(tpl==='stats'){
-    const i=b.birth?Math.max(0,window.CubbySince.monthsOld(b.birth, getWhen('when')||now())):0;
-    ctx.fillStyle=pal.ink; ctx.font=`700 ${Math.round(ed.font==='Caveat'?W*0.085:W*0.06)}px ${fam}`;
-    ctx.fillText(ed.captionText||b.name, cx, cTop+capH*0.18);
-    ctx.fillStyle=pal.sub; ctx.font=`800 ${Math.round(W*0.028)}px ${NUN}`;
-    ctx.fillText(ageLabel(i).toUpperCase()+'  ·  '+dateStr, cx, cTop+capH*0.30);
-    // Her moments and photo count, never averages.
-    const lines=cardLines(i);
-    ctx.fillStyle=pal.ink; ctx.font=`600 ${Math.round(W*0.032)}px ${fam}`;
-    (lines.length?lines:['Every quiet day counts too.']).forEach((l,j)=>ctx.fillText(l.length>44?l.slice(0,43)+'…':l, cx, cTop+capH*(0.49+j*0.16)));
-  } else {
-    // classic
-    ctx.fillStyle=pal.accent; ctx.font=`700 ${Math.round(W*0.03)}px ${NUN}`;
-    ctx.fillText('♡', cx, cTop+capH*0.26);
-    ctx.fillStyle=pal.ink;
-    const nameSize = ed.font==='Caveat'? W*0.105 : W*0.078;
-    ctx.font=`700 ${Math.round(nameSize)}px ${fam}`;
-    ctx.fillText(ed.captionText||b.name, cx, cTop+capH*0.52);
-    ctx.fillStyle=pal.sub; ctx.font=`700 ${Math.round(W*0.032)}px ${NUN}`;
-    ctx.fillText((age.full?age.full+'   ·   ':'')+dateStr, cx, cTop+capH*0.70);
-  }
+  // The words sit between the photo and the footer mark.
+  drawRows(ctx,rows,cx,cTop+W*0.008,cTop+capH-footH,innerW,'middle',space);
   // tiny Cubby footer mark (free shares; Pro is watermark-free)
   if(!isPro()){
     drawCubbyFooter(ctx, cx, photoY+photoH+capH-Math.round(H*0.018), Math.round(W*0.022), pal.sub, 0.6);
@@ -21249,10 +21294,10 @@ function composePhoto(canvas,maxW){
   const dateStr=new Date().toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'});
   if(frame==='Polaroid'){
     ctx.textAlign='center';
-    ctx.fillStyle='#3a2f28'; ctx.font=`600 ${Math.round(iw*0.058)}px Fraunces, serif`;
-    ctx.fillText(ed.captionText||b.name, W/2, iy+ih+bottom*0.46);
-    ctx.fillStyle='#8a7d72'; ctx.font=`700 ${Math.round(iw*0.03)}px "Nunito Sans",sans-serif`;
-    ctx.fillText((ed.captionText? b.name+' · ':'')+(age.full||'')+' · '+dateStr, W/2, iy+ih+bottom*0.76);
+    drawRows(ctx,[
+      {t:ed.captionText||b.name, size:iw*0.058, font:fontAt(600,'Fraunces, serif'), color:'#3a2f28', lines:2},
+      {t:(ed.captionText? b.name+' · ':'')+(age.full||'')+' · '+dateStr, size:iw*0.03, font:fontAt(700,'"Nunito Sans",sans-serif'), color:'#8a7d72'}
+    ], W/2, iy+ih+bottom*0.1, iy+ih+bottom*0.95, iw*0.94, 'middle', iw*0.011);
   } else if(ed.stamp!=='none'){
     drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr);
   }
@@ -21280,17 +21325,20 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
 
   // RIBBON: full-width soft band across the bottom
   if(s==='ribbon'){
-    const bh=Math.round(ih*0.16);
+    const bh=Math.round(Math.max(ih*0.16, iw*0.14));
     ctx.fillStyle = c.panel!=='rgba(0,0,0,0.0)' ? c.panel : 'rgba(0,0,0,0.34)';
     ctx.fillRect(ix, iy+ih-bh, iw, bh);
     const fg = c.panel!=='rgba(0,0,0,0.0)' ? c.fg : '#fff';
     const sub= c.panel!=='rgba(0,0,0,0.0)' ? c.sub : 'rgba(255,255,255,0.85)';
     const cy=iy+ih-bh/2;
-    ctx.textAlign='left'; ctx.textBaseline='middle';
-    ctx.fillStyle=fg; ctx.font=F(0.07); ctx.fillText(name, ix+iw*0.06, cy-bh*0.04);
-    ctx.fillStyle=sub; ctx.font=N(0.03,800);
-    ctx.fillText((label?label+'  ·  ':'')+(age.full||''), ix+iw*0.06, cy+bh*0.27);
-    ctx.textAlign='right'; ctx.fillStyle=sub; ctx.font=N(0.028,700);
+    ctx.font=N(0.028,700);
+    const dateW=ctx.measureText(dateStr).width;
+    ctx.textAlign='left';
+    drawRows(ctx,[
+      {t:name, size:iw*0.07, font:fontAt(400,'Fraunces, serif'), color:fg},
+      {t:(label?label+'  ·  ':'')+(age.full||''), size:iw*0.03, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub, lines:2}
+    ], ix+iw*0.06, iy+ih-bh+bh*0.08, iy+ih-bh*0.08, iw*0.84-dateW, 'middle', iw*0.01);
+    ctx.textAlign='right'; ctx.textBaseline='middle'; ctx.fillStyle=sub; ctx.font=N(0.028,700);
     ctx.fillText(dateStr, ix+iw-iw*0.06, cy);
     ctx.textAlign='left'; ctx.textBaseline='alphabetic'; return;
   }
@@ -21318,29 +21366,22 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
   // MINIMAL: single elegant line, no panel
   if(s==='minimal'){
     setShadow(true);
-    ctx.fillStyle = c.shadow? '#fff' : c.fg;
-    ctx.font=N(0.038,800);
     const txt=(label?label.toLowerCase()+'  ·  ':'')+name.toLowerCase()+'  ·  '+(age.full||'');
-    const y = va==='top' ? ay+iw*0.04 : ay;
-    ctx.fillText(txt, ax, y);
+    drawRows(ctx,[{t:txt, size:iw*0.038, font:fontAt(800,'"Nunito Sans", sans-serif'), color:c.shadow?'#fff':c.fg, lines:2}],
+      ax, iy+m, iy+ih-m, iw-m*2, va, iw*0.012);
     setShadow(false); ctx.textAlign='left'; return;
   }
 
   // CORNER: stacked serif name / big age / date (shadow only)
   if(s==='corner'){
-    const lines=[];
-    const dir = va==='top' ? 1 : -1;
     setShadow(true);
     const fg = c.shadow? '#fff' : c.fg;
     const sub= c.shadow? 'rgba(255,255,255,0.85)' : c.sub;
-    // layout top-to-bottom anchored
-    let y = va==='top' ? ay+iw*0.05 : ay - iw*0.18;
-    ctx.fillStyle=sub; ctx.font=N(0.032,800);
-    ctx.fillText((label||name).toUpperCase(), ax, y);
-    ctx.fillStyle=fg; ctx.font=`600 ${Math.round(iw*0.11)}px Fraunces, serif`;
-    ctx.fillText((age.big||'')+(age.big?' ':'')+ (age.unit? age.unit.toLowerCase():''), ax, y+iw*0.115);
-    ctx.fillStyle=sub; ctx.font=N(0.028,700);
-    ctx.fillText(dateStr, ax, y+iw*0.155);
+    drawRows(ctx,[
+      {t:(label||name).toUpperCase(), size:iw*0.032, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub, lines:2},
+      {t:(age.big||'')+(age.big?' ':'')+(age.unit?age.unit.toLowerCase():''), size:iw*0.11, font:fontAt(600,'Fraunces, serif'), color:fg},
+      {t:dateStr, size:iw*0.028, font:fontAt(700,'"Nunito Sans", sans-serif'), color:sub}
+    ], ax, iy+m, iy+ih-m, iw-m*2, va, iw*0.014);
     setShadow(false); ctx.textAlign='left'; return;
   }
 
@@ -21348,7 +21389,10 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
   if(s==='badge'){
     const pad=iw*0.045;
     ctx.font=`600 ${Math.round(iw*0.14)}px Fraunces, serif`;
-    const bw=Math.max(ctx.measureText(age.big||'•').width, iw*0.16)+pad*2;
+    const bigW=ctx.measureText(age.big||'•').width;
+    const tag=(label||name).toUpperCase();
+    ctx.font=N(0.026,800);
+    const bw=Math.max(bigW, iw*0.16, Math.min(ctx.measureText(tag).width, iw*0.46))+pad*2;
     const bh=iw*0.26;
     let bx = ha==='right'? ax-bw : (ha==='center'? ax-bw/2 : ax);
     let by = va==='bottom'? ay-bh : (va==='middle'? ay-bh/2 : ay);
@@ -21356,13 +21400,12 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
     const fg = c.panel!=='rgba(0,0,0,0.0)' ? c.fg : '#fff';
     const sub= c.panel!=='rgba(0,0,0,0.0)' ? c.sub : 'rgba(255,255,255,0.85)';
     ctx.fillStyle=panel; roundRect(ctx,bx,by,bw,bh,bh*0.18); ctx.fill();
-    ctx.textAlign='center'; ctx.fillStyle=fg;
-    ctx.font=`600 ${Math.round(iw*0.13)}px Fraunces, serif`;
-    ctx.fillText(age.big||'•', bx+bw/2, by+bh*0.5);
-    ctx.fillStyle=sub; ctx.font=N(0.03,800);
-    ctx.fillText(age.unit||'', bx+bw/2, by+bh*0.74);
-    ctx.fillStyle=sub; ctx.font=N(0.026,800);
-    ctx.fillText((label||name).toUpperCase(), bx+bw/2, by+bh*0.2);
+    ctx.textAlign='center';
+    drawRows(ctx,[
+      {t:tag, size:iw*0.026, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub, lines:2},
+      {t:age.big||'•', size:iw*0.13, font:fontAt(600,'Fraunces, serif'), color:fg},
+      {t:age.unit||'', size:iw*0.03, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub}
+    ], bx+bw/2, by+bh*0.08, by+bh*0.92, bw-pad, 'middle', iw*0.012);
     ctx.textAlign='left'; return;
   }
 
@@ -21372,14 +21415,13 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
     const cx=ix+iw/2, baseY=iy+ih*0.86;
     const fg=c.shadow?'#fff':c.fg, sub=c.shadow?'rgba(255,255,255,0.9)':c.sub, rule=c.shadow?'rgba(255,255,255,0.7)':c.rule;
     ctx.textAlign='center';
-    ctx.fillStyle=fg; ctx.font=`600 ${Math.round(iw*0.085)}px Fraunces, serif`;
-    ctx.fillText(label||name, cx, baseY);
-    setShadow(false);
-    ctx.strokeStyle=rule; ctx.lineWidth=Math.max(1,iw*0.0025);
-    ctx.beginPath(); ctx.moveTo(cx-iw*0.12, baseY+iw*0.03); ctx.lineTo(cx+iw*0.12, baseY+iw*0.03); ctx.stroke();
-    setShadow(true);
-    ctx.fillStyle=sub; ctx.font=N(0.032,800);
-    ctx.fillText((age.full||'')+'  ·  '+dateStr, cx, baseY+iw*0.075);
+    const rule_={h:Math.max(1,iw*0.0025), draw:(y)=>{ setShadow(false); ctx.strokeStyle=rule; ctx.lineWidth=Math.max(1,iw*0.0025);
+      ctx.beginPath(); ctx.moveTo(cx-iw*0.12, y); ctx.lineTo(cx+iw*0.12, y); ctx.stroke(); setShadow(true); }};
+    drawRows(ctx,[
+      {t:label||name, size:iw*0.085, font:fontAt(600,'Fraunces, serif'), color:fg, lines:2},
+      {rule:rule_},
+      {t:(age.full||'')+'  ·  '+dateStr, size:iw*0.032, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub}
+    ], cx, iy+m, baseY+iw*0.085, iw-m*2, 'bottom', iw*0.012);
     setShadow(false); ctx.textAlign='left'; return;
   }
 }
