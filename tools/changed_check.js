@@ -109,7 +109,7 @@ function logic(C, quiet) {
   if (!quiet) console.log('\n3b. past a year (board Changed-12-months)');
   const y = sum(C, TYEAR);
   ok('"then" names its year: "October 2026"', y && y.thenLabel === 'October 2026' && y.otherYear === true, y && y.thenLabel);
-  ok('seven columns: her first month, then the last six, and the naps line reads only those', y && y.columns.length === 7 && y.columns[0].k === 2026 * 12 + 9 && y.columns[1].k === 2027 * 12 + 4 && /^usually 4 in October 2026, /.test(C.napsLine(y.columns, y.thenLabel)) && C.napsLine(y.columns, y.thenLabel).indexOf('November') < 0, y && C.napsLine(y.columns, y.thenLabel));
+  ok('seven columns: her first month, then the last six; with months left out the naps line says only the two ends ("2 this month", never "2 since May")', y && y.columns.length === 7 && y.columns[0].k === 2026 * 12 + 9 && y.columns[1].k === 2027 * 12 + 4 && C.napsLine(y.columns, y.thenLabel) === 'usually 4 in October 2026, 2 this month', y && C.napsLine(y.columns, y.thenLabel));
   ok('six months stays "late October" (board Changed-6-months), only a year names the year', b && b.thenLabel === 'late October' && b.otherYear === false && C.shortDate(y.start, y.otherYear) === '22 Oct 2026');
   ok('no week left out but counts that differ after the first: only the two ends', C.napsLine([{ k: 0, first: true, naps: 5 }, { k: 1, naps: 4 }, { k: 2, naps: 4 }, { k: 3, naps: 3 }], 'the week of 24 October', true) === 'usually 5 in the week of 24 October, 3 this week');
   const ny = sum(C, at(2027, 10, 10, 8, 40)), nyt = ny && C.napsLine(ny.columns, ny.thenLabel);
@@ -238,6 +238,7 @@ const LOGIC_MUTANTS = [
   ['months by the calendar page', "var months = monthsBetween(start, now), columns", "var months = monthKey(now) - monthKey(start), columns"],
   ['the chart grows a column a month for ever', "if (keys.length > 7) keys = [k0].concat(keys.slice(-6));", ''],
   ['"then" past a year loses its year', "if (withYear) return MONTHS[d.getMonth()] + ' ' + d.getFullYear();", ''],
+  ['months left out read as a change', "if (columns.length > 1 && columns[1].k != null && columns[1].k !== columns[0].k + 1) {", "if (false) {"],
   ['two bare "Oct"s just before a year', "var yearView = months >= 12 || (kN > k0 && kN % 12 === k0 % 12);", "var yearView = months >= 12;"],
   ['weeks list every run again', "if (whole && one) return", "if (false) return"],
   ['six months names the year', "thenLabel: partOf(start, yearView), otherYear: yearView,", "thenLabel: partOf(start, true), otherYear: true,"],

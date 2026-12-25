@@ -187,6 +187,12 @@
      together; a run that reaches this month says "since", unless it is this month alone. */
   function napsLine(columns, thenLabel, weeks) {
     if (weeks) return weekNapsLine(columns, thenLabel);
+    // Months left out between the columns (the year view): only the two ends, or "2 since May" would read as if it
+    // changed in May. "usually 4 in October 2026, 2 this month".
+    if (columns.length > 1 && columns[1].k != null && columns[1].k !== columns[0].k + 1) {
+      var f = columns[0], l = columns[columns.length - 1];
+      return (f.naps == null || l.naps == null) ? null : 'usually ' + f.naps + ' in ' + thenLabel + ', ' + l.naps + ' this month';
+    }
     var runs = [];
     columns.forEach(function (c, i) {
       if (c.naps == null) return;
