@@ -411,8 +411,11 @@ window.CUBBY_USAGE_ALLOWLIST = {
    "props": {
     "outcome": {
      "enum": [
+      "ready",
+      "not_ready",
       "note_shared",
-      "note_copied"
+      "note_copied",
+      "pro_tapped"
      ]
     }
    }
