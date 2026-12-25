@@ -100,6 +100,9 @@ const TREE = [
   /* The daily merge train (docs/RELEASE-TRAIN.md): green PRs only, CACHE-only sw.js conflicts settled,
      real conflicts skipped and aborted, CACHE ends above production. Real git in a temp repo. */
   { name: 'train',          cmd: ['node', 'tools/train.js', '--self-test'] },
+  /* Two functions of one name in one scope: the later one wins and nothing says so. Read with Node's own acorn. */
+  { name: 'name-twice',     cmd: ['node', 'tools/name_twice_check.js'] },
+  { name: 'name-twice-red', cmd: ['node', 'tools/name_twice_check.js', '--self-test'] },
   /* Claims the app does not keep (item-by-item sharing, 170 countries, export for everyone). */
   { name: 'claims-truth',   cmd: ['python3', 'tools/claims_truth_check.py'] },
   { name: 'claims-truth-red', cmd: ['python3', 'tools/claims_truth_check.py', '--self-test'] },
@@ -266,6 +269,9 @@ const TREE = [
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
   { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url'] },
+  /* Today's rhythm (spec 2026-12-24): the hand-over note is an allowlist, planted medicine, mood and pregnancy entries
+     never reach it; midnight, a clock change and twins. Pure node, and the sheet's own code from index.html run in node: Share and Copy send the note she read. 13 broken copies seen red. */
+  { name: 'rhythm',          cmd: ['node', 'tools/rhythm_check.js', '--self-test'], mut: mutOf('tools/rhythm_check.js', 'app/rhythm.js', 'app/index.html', 'app/sw.js') },
   { name: 'fever-net',       cmd: ['node', 'tools/fever_safety_net_check.js', 'url'] },
   { name: 'family-entry',    cmd: ['node', 'tools/family_entry_mode_check.js', 'url'] },
   { name: 'first-entry',     cmd: ['node', 'tools/first_entry_line_check.js', 'url'] },

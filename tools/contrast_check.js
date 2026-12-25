@@ -220,6 +220,12 @@ const SURFACES = [['home', null], ['log', "go('log')"], ['health', "go('health')
     await sleep(1500);
 
     const R = { text: [], focus: [], raw: 0, tokens: null, themeAttr: null, sheetAccent: null, selection: null, caret: null };
+    /* The three answers on home are one card split by two dividers. Each cell is a .since-card, which in Night also
+       carries the stand-alone tile's hairline outline, so the first cell drew a box inside the card (Dec 2026). */
+    R.cells = await page.evaluate(() => Array.from(document.querySelectorAll('#scroll .home-today .since-row .since-card')).map((c) => {
+      const cs = getComputedStyle(c), line = (side) => parseFloat(cs['border' + side + 'Width']) > 0 && cs['border' + side + 'Style'] !== 'none';
+      return { outline: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0, top: line('Top'), left: line('Left'), bottom: line('Bottom'), right: line('Right') };
+    }));
     for (const [name, fn] of SURFACES) {
       if (fn) { try { await page.evaluate((f) => eval(f), fn); } catch (e) {} await sleep(900); }
       /* Only what is in the viewport can be measured for contrast, because only that has a resolved
@@ -290,6 +296,10 @@ const SURFACES = [['home', null], ['log', "go('log')"], ['health', "go('health')
        the run never exercised. */
     const bgs = new Set(R.text.map((t) => t.bg.join(',')));
     ok('the resolved backgrounds are plural, so the resolver is doing work', bgs.size >= 4, bgs.size + ' distinct backgrounds');
+
+    const C = R.cells || [];
+    ok('the three answers are one card: three cells, no box round the first, the two dividers kept',
+      C.length === 3 && C.every((c) => !c.outline && !c.top && !c.bottom && !c.right) && !C[0].left && C[1].left && C[2].left, C);
 
     console.log('\n' + (theme === 'light' ? '2' : '6') + '. body text clears its WCAG floor');
     const bad = R.text.filter((t) => t.r < t.floor);
