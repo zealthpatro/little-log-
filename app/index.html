@@ -6222,7 +6222,9 @@ function migrateSeenOnce(){
    through to saveFile(), and in the wrapper saveFile() routes to the real iOS share sheet via the
    native bridge. So the button is always shown now, and named for what it will actually do, rather
    than promising "Share" to a desktop browser that can only download. */
-function shareVerb(){ return (navigator.share||window.cubbyNativeSaveFile)?'Share':'Save'; }
+function hasShare(){ return !!(navigator.share||window.cubbyNativeSaveFile); }
+/* Where nothing can share, a sheet with its own save button shows that one alone, never a second "Save". */
+function shareVerb(){ return hasShare()?'Share':'Save'; }
 
 /* ---- coach marks (one-time hints) & contextual nudges ---- */
 /* A tab introducing itself, once. It now asks the teaching ledger first, which is what stops four
@@ -21724,8 +21726,8 @@ async function savePhoto(){
   photoEditor=null; albumTab='photos'; render();
   openSheet(`<h2>Saved to ${escapeHtml(b.name)}'s album</h2><div class="sub">You'll find it under ${ageLabel(albumAge(at))} in Photos.</div>
     <img src="${photoSrc(pid)}" style="display:block;max-width:100%;max-height:36vh;margin:0 auto 16px;border-radius:16px">
-    <button class="btn-primary" onclick="doneShare()">${shareVerb()}</button>
-    <button class="btn-ghost" onclick="doneKeep()">Save to your phone</button>
+    ${hasShare()?`<button class="btn-primary" onclick="doneShare()">${shareVerb()}</button>`:''}
+    <button class="${hasShare()?'btn-ghost':'btn-primary'}" onclick="doneKeep()">Save to your phone</button>
     <button class="btn-ghost" onclick="doneBack()">Back to the album</button>
     ${(!isPro()&&_doneShot.card)?`<div class="csub" style="text-align:center;margin-top:8px">Free shares carry a small "made with Cubby" mark · Pro shares are clean ✨</div>`:''}`,'star');
 }
@@ -21771,7 +21773,7 @@ function viewPhoto(id){
     ${albumActions(p.photoId)}
     <button class="btn-ghost" onclick="setAvatarFromView('${hArg(id)}')">${I.star} Set as profile photo</button>
     <button class="btn-ghost" onclick="editPhotoCaption('${hArg(id)}')">${I.note} Edit caption</button>
-    <button class="btn-ghost" onclick="sharePhoto('${hArg(id)}')">${shareVerb()}</button>
+    ${hasShare()?`<button class="btn-ghost" onclick="sharePhoto('${hArg(id)}')">${shareVerb()}</button>`:''}
     <button class="btn-ghost" onclick="downloadSaved('${hArg(id)}')">${I.download} Download</button>
     <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(id)}')">${I.trash} Delete photo</button>`,'feed');
 }
@@ -22147,7 +22149,7 @@ function viewMonthly(i){
     openSheet(`<h2>${slotLabel(i)}</h2><div class="sub">${new Date(p.createdAt).toLocaleDateString()}</div>
       <img src="${photoSrc(p.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">
       ${albumActions(p.photoId)}
-      <button class="btn-ghost" onclick="sharePhoto('${hArg(p.id)}')">${shareVerb()}</button>
+      ${hasShare()?`<button class="btn-ghost" onclick="sharePhoto('${hArg(p.id)}')">${shareVerb()}</button>`:''}
       <button class="btn-ghost" onclick="downloadSaved('${hArg(p.id)}')">${I.download} Download</button>
       <button class="btn-ghost" onclick="pickMonthly(${i});closeSheet()">Replace photo</button>
       <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(p.id)}')">${I.trash} Remove</button>`,'feed');
@@ -22336,7 +22338,7 @@ async function genCard(){
   openSheet(`<h2>${ageLabel(cardDraft.month)}</h2><div class="sub">${name}'s monthly card</div>
     <img src="${escapeHtml(data)}" class="card-prev">
     <button class="btn-primary" onclick="saveCardImg()">${I.check} Save to ${name}'s album</button>
-    <button class="btn-ghost" onclick="shareLastCard('memory-card')">${shareVerb()}</button>
+    ${hasShare()?`<button class="btn-ghost" onclick="shareLastCard('memory-card')">${shareVerb()}</button>`:''}
     <button class="btn-ghost" onclick="dlCard()">Save to your phone</button>
     <button class="btn-ghost" onclick="renderMemoryCardSheet()">Change photo or month</button>
     <button class="btn-ghost" onclick="closeSheet()">Close</button>`,'feed');
@@ -22419,8 +22421,8 @@ function drawThenNow(objs){
   hideLoader();
   openSheet(`<h2>Then vs Now</h2><div class="sub">${escapeHtml(b.name)}, growing up.</div>
     <img src="${escapeHtml(data)}" class="card-prev">
-    <button class="btn-primary" onclick="shareLastCard('thenvsnow')">📤 ${shareVerb()} · Instagram-ready</button>
-    <button class="btn-ghost" onclick="dlNamed('thenvsnow')">${I.download} Download</button>
+    ${hasShare()?`<button class="btn-primary" onclick="shareLastCard('thenvsnow')">📤 ${shareVerb()} · Instagram-ready</button>`:''}
+    <button class="${hasShare()?'btn-ghost':'btn-primary'}" onclick="dlNamed('thenvsnow')">${I.download} Download</button>
     ${isPro()?'':'<div class="csub" style="text-align:center;margin-top:8px">Pro shares come without the Cubby mark ✨</div>'}`,'sleep');
 }
 function dlNamed(n){ saveFile(window._lastCard, (activeBaby().name||'baby')+'-'+n+'.jpg', isNativeApp()?'Saved':'Downloaded'); }

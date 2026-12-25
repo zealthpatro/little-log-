@@ -221,11 +221,11 @@ function STAGE_SHARE(on) {
   await clickText('button', /^Done$/);
   await sleep(900);
   sh = await sheet();
-  ok('without share: the one primary action says "Save"', sh.primary.length === 1 && sh.primary[0] === 'Save', sh.primary);
-  await clickText('#sheet .btn-primary', /^Save$/);
+  ok('without share: one way to keep it, "Save to your phone", and it is the primary', sh.primary.join() === 'Save to your phone' && !sh.buttons.some((b) => /^(Share|Save)$/.test(b)), sh.buttons);
+  await clickText('#sheet .btn-primary', /^Save to your phone$/);
   await sleep(500);
   const kept = await page.evaluate(() => window.__saved.slice());
-  ok('without share: "Save" saves the picture', kept.length === 1 && kept[0] === 'data:image/jpeg;base64', kept);
+  ok('without share: "Save to your phone" saves the picture', kept.length === 1 && kept[0] === 'data:image/jpeg;base64', kept);
   await page.evaluate(() => { window.saveFile = window.__save; });
   await page.evaluate(STAGE_SHARE, true);
   await page.evaluate(() => { state.photos = state.photos.filter((p) => !String(p.caption).startsWith('Morning') || p.id === 'p_studio'); closeSheet(); });
@@ -441,8 +441,8 @@ function STAGE_SHARE(on) {
   await page.evaluate(STAGE_SHARE, false);
   await page.evaluate(async () => { closeSheet(); window.__saved = []; window.__save = window.saveFile; window.saveFile = (d) => { window.__saved.push(String(d).slice(0, 22)); }; await genCard(); });
   sh = await sheet();
-  ok('without share: the card says "Save", never "Share"', sh.buttons.includes('Save') && sh.buttons.includes('Save to your phone') && !sh.buttons.some((b) => /^Share/.test(b)), sh.buttons);
-  await clickText('#sheet button', /^Save$/);
+  ok('without share: the card offers "Save to your phone" and no second save beside it', sh.buttons.includes('Save to your phone') && !sh.buttons.some((b) => /^(Share|Save)$/.test(b)), sh.buttons);
+  await clickText('#sheet button', /^Save to your phone$/);
   await sleep(500);
   const cardKept = await page.evaluate(() => { const k = window.__saved.slice(); window.saveFile = window.__save; return k; });
   ok('without share: the card can still be saved', cardKept.length === 1 && cardKept[0] === 'data:image/jpeg;base64', cardKept);
@@ -497,6 +497,44 @@ function STAGE_SHARE(on) {
     ok('and its label is readable on it, ' + theme, !!red && red.ratio >= 4.5, red);
   }
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+
+  /* A photo, a monthly photo and Then & Now each have their own save button. A browser that cannot
+     share must not show a second "Save" beside it; one that can still offers Share. */
+  for (const on of [false, true]) {
+    await page.evaluate(STAGE_SHARE, on);
+    for (const [name, open] of [
+      ['a photo', () => viewPhoto(state.photos.filter((p) => p.babyId === state.activeBabyId && !p.deleted).pop().id)],
+      ['a monthly photo', () => viewMonthly(6)],
+      ['Then & Now', () => { window.__pro = window.isPro; window.isPro = () => true; openThenNow(); state.photos.filter((p) => p.babyId === state.activeBabyId && !p.deleted).slice(-2).forEach((p) => togglePick(p.id)); genThenNow(); }],
+    ]) {
+      await page.evaluate(() => closeSheet());
+      await page.evaluate(open);
+      await sleep(900);
+      sh = await sheet();
+      const ways = sh.buttons.filter((b) => /(^|\s)(Share|Save|Download)($|\s)/.test(b) && !/photo$/.test(b));
+      if (on) ok(name + ', with share: Share and Download', ways.length === 2 && /Share/.test(ways[0]) && ways[1] === 'Download', sh.buttons);
+      else ok(name + ', without share: Download alone', ways.join() === 'Download', sh.buttons);
+      await page.evaluate(() => { if (window.__pro) { window.isPro = window.__pro; delete window.__pro; } closeSheet(); });
+    }
+  }
+
+  /* A cut-out bear has no plate behind it at Night, so whatever it paints on its own edge shows.
+     The two sign-in tiles are meant to be painted to the edge. */
+  const edges = await page.evaluate(async (files) => {
+    const out = {};
+    for (const f of files) {
+      const im = new Image(); im.src = '/app/spot-art/' + f; await im.decode();
+      const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let y = 0; y < c.height; y++) for (let i = 0; i < c.width; i++) {
+        if ((i < 4 || y < 4 || i >= c.width - 4 || y >= c.height - 4) && d[(y * c.width + i) * 4 + 3] > 8) n++;
+      }
+      out[f] = n;
+    }
+    return out;
+  }, require('fs').readdirSync(path.join(__dirname, '..', 'app', 'spot-art')).filter((f) => f.endsWith('.webp') && !/^(welcome_cub|invite_bears)\./.test(f)));
+  ok('no cut-out bear paints a line along its own edge', Object.keys(edges).length > 5 && Object.values(edges).every((n) => n === 0), Object.entries(edges).filter(([, n]) => n));
 
   console.log('G. after a loss');
   await page.evaluate(() => { closeSheet(); state.lossHolding = { local: { at: Date.now() } }; });
