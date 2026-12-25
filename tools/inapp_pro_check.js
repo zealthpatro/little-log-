@@ -269,9 +269,9 @@ const CHECKS = {
     const { ctx, page } = await visitor(browser, m);
     try {
       const s = await seen(page, '/terms/?in=app');
-      ck(!/\$\s?\d|free trial|Lemon Squeezy/i.test(s.text) && /Paid plans are described on our website/.test(s.text) && /Limitation|liabilit/i.test(s.text),
-        '/terms/ in the sheet: no prices, trial or payment provider, says "Paid plans are described on our website", legal text kept',
-        (s.text.match(/.{0,60}(\$\s?\d|free trial|Lemon Squeezy).{0,40}/i) || ['no "Paid plans are described" line'])[0]);
+      ck(!/\$\s?\d|free trial|Lemon Squeezy/i.test(s.text) && !/\bPro\b/.test(s.text) && /Paid plans are described on our website/.test(s.text) && /Limitation|liabilit/i.test(s.text),
+        '/terms/ in the sheet: no Pro, prices, trial or payment provider, says "Paid plans are described on our website", legal text kept',
+        (s.text.match(/.{0,60}(\$\s?\d|free trial|Lemon Squeezy|\bPro\b).{0,40}/) || ['no "Paid plans are described" line'])[0]);
     } catch (e) { ck(false, '/terms/ loaded', e.message); } finally { await ctx.close(); }
   },
   async app(browser, m) {
@@ -350,15 +350,15 @@ async function control(browser) {
   console.log('\n0. control: on the web, without the mark, the same pages DO show Pricing or Pro (else the checks prove nothing)\n');
   for (const p of PAGES.concat(['/terms/'])) {
     const { ctx, page } = await visitor(browser, null);
-    try { const s = await seen(page, p); ck(shown(s).length > 0 && (p !== '/terms/' || /\$\s?\d/.test(s.text)), p + ' without the mark shows Pricing or Pro', s.text.slice(0, 120)); }
+    try { const s = await seen(page, p); ck(shown(s).length > 0 && (p !== '/terms/' || /\bPro\b/.test(s.text)), p + ' without the mark shows Pricing or Pro', s.text.slice(0, 120)); }
     catch (e) { ck(false, p + ' without the mark loaded', e.message); } finally { await ctx.close(); }
   }
-  // the search step's matcher, on the web: typing "9" in /faq/ search DOES find a price there
+  // the search step's matcher, on the web: typing "pro" in /faq/ search DOES find Pro there
   const { ctx, page } = await visitor(browser, null);
   try {
-    await seen(page, '/faq/'); await page.type('#faqQ', '9'); await new Promise((r) => setTimeout(r, 120));
+    await seen(page, '/faq/'); await page.type('#faqQ', 'pro'); await new Promise((r) => setTimeout(r, 120));
     const s = await read(page);
-    ck(/\$\s?9\b/.test(s.text), '/faq/ on the web: typing "9" in the search box finds the price', s.text.slice(0, 120));
+    ck(/\bPro\b/.test(s.text), '/faq/ on the web: typing "pro" in the search box finds Pro', s.text.slice(0, 120));
   } catch (e) { ck(false, '/faq/ web search ran', e.message); } finally { await ctx.close(); }
 }
 
