@@ -380,13 +380,17 @@ async function until(fn, ms) {
     ok('F both phones open on the story\'s first step', both);
     await tap(P1.page, '[data-obs-act="stage:baby"]');
     await type(P1.page, '#obsName0', 'Robin'); await tap(P1.page, '[data-obs-pick="born"][data-v="0"]');
-    await tap(P1.page, '[data-obs-act="primary"]');
+    await tap(P1.page, '[data-obs-act="primary"]');   // who: names only, nothing saved yet
+    await tap(P1.page, '[data-obs-act="primary"]');   // feeding: commitBabies() makes Robin here
     const onServer = await until(async () => { const h = await adminGet('households/' + kHid); const app = h && h.app; return app && (app.babies || []).length ? app : null; }, 20000);
+    ok('F (Robin reaches the server from phone 1)', !!onServer, onServer);
     const p2 = await until(async () => P2.page.evaluate(() => (!document.getElementById('obStory') && state.babies.length === 1 && /Robin/.test((document.getElementById('app') || {}).innerText || '')) ? true : null), 20000);
     ok('F the other phone shows Robin\'s home by itself, the story gone', !!p2, await P2.page.evaluate(() => ({ story: !!document.getElementById('obStory'), babies: state.babies.map((x) => x.name), active: state.activeBabyId })));
+    await sleep(1500);
     const later = await adminGet('households/' + kHid);
-    ok('F and the family holds one baby', !!onServer && ((later.app || {}).babies || []).length === 1, later && later.app && later.app.babies);
-    ok('F the phone that set it up is still on its own run', ((await step(P1.page)) || {}).step === 'feeding', await step(P1.page));
+    const ones = { server: ((later && later.app && later.app.babies) || []).map((x) => x.name), p1: await P1.page.evaluate(() => state.babies.map((x) => x.name)), p2: await P2.page.evaluate(() => state.babies.map((x) => x.name)) };
+    ok('F and one baby, Robin, on the server and on each phone', ones.server.join() === 'Robin' && ones.p1.join() === 'Robin' && ones.p2.join() === 'Robin', ones);
+    ok('F the phone that set it up is still on its own run, at the first log', ((await step(P1.page)) || {}).step === 'firstlog', await step(P1.page));
     await P1.ctx.close(); await P2.ctx.close();
   }
   {
