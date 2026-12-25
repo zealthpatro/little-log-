@@ -27,6 +27,9 @@
    clashes with site.css; chrome (nav/footer) keeps the shared classes. */
 .whyx{--w-accent:#96496C;--w-ink:#2C2521;--w-soft:#5C544A;--w-faint:#6B6157;--w-line:#EADFC8;--w-cream:#FBF7EF;--w-card:#fff;--w-rose:#8E4F60;--w-rose-bg:#F3E6EA;--w-green:#356E4E;--w-green-bg:#E4F0E8;--w-blue-bg:#DCEAF2;font-size:17px;line-height:1.6;color:var(--w-ink)}
 .whyx .wrap{max-width:760px;margin:0 auto;padding:0 26px}
+/* the line above also wins over .w-hero and .w-story, so their top and bottom space is restated at its weight */
+.whyx .w-hero.wrap{padding-top:52px;padding-bottom:30px}
+.whyx .w-story.wrap{padding-top:8px;padding-bottom:6px}
 .whyx .wide{max-width:1040px;margin:0 auto;padding:0 26px}
 .whyx h1,.whyx h2,.whyx h3{font-family:var(--serif,Fraunces,Georgia,serif);font-weight:600;line-height:1.12;letter-spacing:-.4px;color:var(--w-ink)}
 .w-hero{padding:64px 0 46px;text-align:center}
