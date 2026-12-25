@@ -178,6 +178,10 @@ async function adminAddMember(hid, uid, role) {
     body: JSON.stringify({ fields: { members: { mapValue: { fields: { [uid]: { stringValue: role } } } } } }) });
   return r.ok;
 }
+/* A row that says something does NOT happen looks for it all the while, `ms` long. A broken copy that has to turn that
+   very row red gets 15 s: on a slow machine the wrong thing comes later, and the row must not be over before it. */
+let aimed = [];
+const never = async (row, wrong, ms, extra) => ok(row, !(await until(wrong, aimed.indexOf(row) >= 0 ? 15000 : ms)), extra && await extra());
 async function until(fn, ms) {
   const stop = Date.now() + (ms || 10000);
   let v;
@@ -497,8 +501,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       ok('(this phone sees it)', !!(await until(() => gia.P.evaluate(() => !!PhotoStore.map.leg3), 10000)));
       await gia.P.evaluate(() => { state.pregnancy.moments.push({ id: 'm3', photoId: 'leg3', week: 9, note: '', at: Date.now() }); persist(); });
       ok('(the migration tried leg3)', !!(await until(() => gia.P.evaluate(() => (window.__privWrites || 0) >= 1), 10000)));
-      await sleep(2000);
-      ok('M an unconfirmed private copy leaves the circle copy in place', !!(await adminGet(circle + 'leg3')));
+      await never('M an unconfirmed private copy leaves the circle copy in place', async () => !(await adminGet(circle + 'leg3')), 2000);
       await gia.P.evaluate(() => { window.__privReadBackMissing = false; });
       // Two more: one hers alone, one the family's shared record also uses.
       ok('(leg1 and leg2 in the circle)', (await adminPut(circle + 'leg1', { data: PNG, authorId: gia.uid })) && (await adminPut(circle + 'leg2', { data: PNG2, authorId: gia.uid })));
@@ -513,8 +516,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       });
       ok('(her journey with it reached the server)', !!(await until(async () => (await serverMoments(gia)).some((m) => m.photoId === 'leg4'), 15000)));
       ok('(and another photo came in)', await adminPut(circle + 'nudge1', { data: PNG2, authorId: gia.uid }));
-      await sleep(2000);
-      ok('M while older entries are still loading nothing moves', !!(await adminGet(circle + 'leg4')) && (await gia.P.evaluate(() => window.__privWrites)) === 0);
+      await never('M while older entries are still loading nothing moves', async () => (await gia.P.evaluate(() => window.__privWrites)) > 0 || !(await adminGet(circle + 'leg4')), 2000);
       // They arrive, one of them with that photo, and Cubby says so the way it does.
       await gia.P.evaluate(() => {
         state.events.push({ id: 'old-1', type: 'feed', method: 'solids', babyId: 'b1', time: Date.now() - 200 * 864e5, photoId: 'leg4' });
@@ -528,13 +530,13 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       await gia.P.evaluate(() => { state.pregnancy.moments.push({ id: 'm5', photoId: 'leg5', week: 13, note: '', at: Date.now() }); persist(); });
       ok('(her journey with it reached the server)', !!(await until(async () => (await serverMoments(gia)).some((m) => m.photoId === 'leg5'), 15000)));
       ok('(and another photo came in)', await adminPut(circle + 'nudge2', { data: PNG2, authorId: gia.uid }));
-      await sleep(2000);
-      ok('M while the record is only this phone\'s copy nothing moves', !!(await adminGet(circle + 'leg5')) && (await gia.P.evaluate(() => window.__privWrites)) === 0);
+      await never('M while the record is only this phone\'s copy nothing moves', async () => (await gia.P.evaluate(() => window.__privWrites)) > 0 || !(await adminGet(circle + 'leg5')), 2000);
       // The server's copy comes; the circle's copy is not this person's to delete.
       await gia.P.evaluate(() => { window.__refuseCircleDel = true; window.__circleDels = 0; window.__hhSay(false); });
       ok('M then it runs by itself', !!(await until(async () => ((await adminGet(gia.privPath + '/leg5')) || {}).data === PNG, 10000)));
       for (const k of ['nudge3', 'nudge4', 'nudge5']) { await adminPut(circle + k, { data: PNG2, authorId: gia.uid }); await sleep(700); }
-      ok('M a refused one is tried once', (await gia.P.evaluate(() => window.__circleDels)) === 1 && !!(await adminGet(circle + 'leg5')), await gia.P.evaluate(() => window.__circleDels));
+      ok('(it was tried)', (await gia.P.evaluate(() => window.__circleDels)) >= 1);
+      await never('M a refused one is tried once', async () => (await gia.P.evaluate(() => window.__circleDels)) > 1 || !(await adminGet(circle + 'leg5')), 300, () => gia.P.evaluate(() => window.__circleDels));
       await gia.P.evaluate(() => { window.__refuseCircleDel = false; });
       await gia.P.evaluate(() => {
         state.photos = (state.photos || []).concat([{ id: 'g-shared', babyId: 'none', photoId: 'leg2', at: Date.now() }]);
@@ -544,8 +546,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       ok('M her own photo moves: the private copy, byte for byte', !!(await until(async () => ((await adminGet(gia.privPath + '/leg1')) || {}).data === PNG, 15000)));
       ok('M and then the circle copy goes', !!(await until(async () => !(await adminGet(circle + 'leg1')), 15000)));
       ok('M the unconfirmed one is tried again and moves too', !!(await until(async () => !(await adminGet(circle + 'leg3')) && ((await adminGet(gia.privPath + '/leg3')) || {}).data === PNG, 15000)));
-      await sleep(1500);
-      ok('M a photo the shared record also uses stays in the circle\'s photos', !!(await adminGet(circle + 'leg2')));
+      await never('M a photo the shared record also uses stays in the circle\'s photos', async () => !(await adminGet(circle + 'leg2')), 1500);
       ok('M and is named for review, without its bytes', await gia.P.evaluate(() => {
         const r = window.LL.pregPhotoReview || {};
         return r.leg2 === 'used-outside-pregnancy' && JSON.stringify(r).indexOf('base64') < 0;
@@ -571,10 +572,10 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
         persist();
       }, hal.uid);
       ok('X his own moment\'s photo moves (the pass ran)', !!(await until(async () => !(await adminGet(circle + 'xo-his')) && ((await adminGet(hal.privPath + '/xo-his')) || {}).data === PNG, 15000)));
-      await sleep(1500);
-      ok('X her moments in his archive stay in the circle\'s photos', !!(await adminGet(circle + 'xo-hers')) && !(await adminGet(hal.privPath + '/xo-hers')));
-      ok('X a kept memory someone else added stays in the circle\'s photos', !!(await adminGet(circle + 'xo-loss')) && !(await adminGet(hal.privPath + '/xo-loss')));
-      ok('X a photo of an old record that names no owner stays', !!(await adminGet(circle + 'xo-old')) && !(await adminGet(hal.privPath + '/xo-old')));
+      const moved = (id) => async () => !(await adminGet(circle + id)) || !!(await adminGet(hal.privPath + '/' + id));
+      await never('X her moments in his archive stay in the circle\'s photos', moved('xo-hers'), 1500);
+      await never('X a kept memory someone else added stays in the circle\'s photos', moved('xo-loss'), 500);
+      await never('X a photo of an old record that names no owner stays', moved('xo-old'), 500);
       const movedTo = (id, data) => until(async () => !(await adminGet(circle + id)) && ((await adminGet(hal.privPath + '/' + id)) || {}).data === data, 10000);
       ok('X the kept photos this person added move, byte for byte: a moment\'s and a card\'s', !!(await movedTo('xo-kept', PNG2)) && !!(await movedTo('xo-card', PNG)));
       ok('X and are still on the phone, still named by the kept memories', await hal.P.evaluate(() => !!(PhotoStore.map['xo-kept'] && PhotoStore.map['xo-card']) && JSON.stringify(state.pregnancyArchive).indexOf('xo-kept') > 0));
@@ -596,9 +597,8 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       await kay.P.evaluate(() => { window.__refuseCircle = true; });
       await tap(PNG2);
       let c = await card();
-      await sleep(1000);
       ok('C the card still names its old photo', c.photoId === 'ph-old' && c.note === 'old words', c);
-      ok('C and the old photo is still on the server', !!(await adminGet(circle + 'ph-old')));
+      await never('C and the old photo is still on the server', async () => !(await adminGet(circle + 'ph-old')), 1000);
       ok('C the sheet and the new photo are still there, and nothing says saved', c.up && c.draft && !/saved/i.test(c.toast) && /didn.t save|permission|allowed/i.test(c.toast), c);
       await kay.P.evaluate(() => { window.__refuseCircle = false; });
       await tap(null);
@@ -626,9 +626,8 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       const tap = async () => { await quietToast(una.P); await una.P.evaluate(() => { const real = saveRelMoment; saveRelMoment = () => { window.__saving = real(); return window.__saving; }; document.querySelector('#sheet [onclick="saveRelMoment()"]').click(); saveRelMoment = real; return window.__saving; }); };
       await tap();
       let t = await tile();
-      await sleep(1000);
       ok('G the keepsake still names its old photo', t.photoId === 'rel-old', t);
-      ok('G and the old photo is still on the server', !!(await adminGet(circle + 'rel-old')));
+      await never('G and the old photo is still on the server', async () => !(await adminGet(circle + 'rel-old')), 1000);
       ok('G the sheet and the new photo are still there, and nothing says saved', t.up && t.draft && !/saved/i.test(t.toast) && /didn.t save|permission|allowed/i.test(t.toast), t);
       await una.P.evaluate(() => { window.__refuseCircle = false; });
       if (t.up) await tap();
@@ -746,7 +745,7 @@ const HUGE = 'data:image/jpeg;base64,' + '/9j/'.padEnd(1000000, 'A');
       let src = base, applies = true;
       for (const [a, b] of m.edits) { if (src.indexOf(a) < 0) applies = false; src = src.replace(a, b); }
       if (!applies) { console.log(`  FAIL ${m.id} (${m.what}): its edit no longer applies`); code = 1; continue; }
-      pass = 0; fail = 0; failed.length = 0;
+      pass = 0; fail = 0; failed.length = 0; aimed = m.red;
       const save = console.log; console.log = () => {};
       try { await run(m.sections, Object.assign({ tag: m.id.toLowerCase() }, m.file === 'store' ? { store: src } : { index: src })); }
       catch (e) { failed.push('threw: ' + e.message); }
