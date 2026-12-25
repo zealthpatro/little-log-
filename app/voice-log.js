@@ -12,11 +12,10 @@
   'use strict';
 
   function vCap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
-  function unitPref() { return ((window.state && state.settings && state.settings.unit) || 'ml'); }
 
   /* ---------- pure parser (unit-testable, no DOM) ---------- */
   // Returns an intent {kind,label,fields} or null (→ offer as a free note).
-  function parseVoice(raw, nowMs) {
+  function parseVoice(raw, nowMs, homeUnit) {
     var t = ' ' + String(raw || '').toLowerCase().replace(/[^\w\s.]/g, ' ').replace(/\s+/g, ' ') + ' ';
     if (!t.trim()) return null;
 
@@ -35,7 +34,8 @@
       }
       return ms;
     }
-    var unit = has('oz', 'ounce', 'ounces') ? 'oz' : 'ml';
+    // A unit said aloud wins; an amount said bare is in the household's unit ("bottle 4" in an oz home is 4 oz).
+    var unit = has('oz', 'ounce', 'ounces') ? 'oz' : has('ml', 'mls', 'millilitre', 'millilitres', 'milliliter', 'milliliters') ? 'ml' : (homeUnit === 'oz' ? 'oz' : 'ml');
     var side = has('left') ? 'left' : has('right') ? 'right' : (has('both side', 'both breast') ? 'both' : null);
 
     // 1) PUMP — distinct verbs, check before feed so "pumped 60ml" isn't a bottle.
@@ -117,15 +117,39 @@
       case 'sleepStop':
         // stopSleep early-returns when no timer exists; without this check the sheet closed
         // with nothing logged and nothing said — the worst failure class in a shared log.
-        if (!napTimerRunning()) { done('No nap timer is running. Try saying "napped 2 hours".'); break; }
-        if (typeof stopSleep === 'function' && window.state) { stopSleep(state.activeBabyId); }
-        closeSheet(); if (typeof render === 'function') render(); break;
+        if (!napTimerRunning(f.babyId)) { done('No nap timer is running. Try saying "napped 2 hours".'); break; }
+        var mark = document.getElementById('vcSheet');
+        if (typeof stopSleep === 'function') { stopSleep(f.babyId); }
+        // Past a day stopSleep asks when the nap really ended, in its own sheet: that question stays up.
+        if (mark && document.getElementById('vcSheet') === mark) closeSheet();
+        if (typeof render === 'function') render(); break;
     }
   }
-  function napTimerRunning() {
-    try { return !!(typeof timersFor === 'function' && window.state && timersFor(state.activeBabyId).sleep); } catch (e) { return false; }
+  function napTimerRunning(babyId) {
+    try { return !!(babyId && typeof timersFor === 'function' && hasState() && timersFor(babyId).sleep); } catch (e) { return false; }
   }
-  function saveUnit(u) { try { if (window.state && state.settings) { state.settings.unit = u; if (typeof persist === 'function') persist(); } } catch (e) {} }
+  /* The children whose nap timer is running, the one on screen first. "She's awake" ends the nap of the child it
+     names in the preview; with two naps running it asks whose. */
+  function napsRunning() {
+    if (!hasState() || typeof timersFor !== 'function') return [];
+    var kids = (state.babies || []).slice().sort(function (a, b) { return (b.id === state.activeBabyId) - (a.id === state.activeBabyId); });
+    return kids.filter(function (b) { try { return !!timersFor(b.id).sleep; } catch (e) { return false; } });
+  }
+  function possessive(name) { return name ? name + '’s' : 'the'; }
+  function aimSleepStop(intent) {
+    var naps = napsRunning();
+    intent.fields.choices = null;
+    if (naps.length === 1) { intent.fields.babyId = naps[0].id; intent.label = 'End ' + possessive(naps[0].name) + ' nap · now'; }
+    else if (naps.length > 1) { intent.fields.babyId = null; intent.fields.choices = naps.map(function (b) { return { id: b.id, name: b.name || 'Baby' }; }); intent.label = 'Whose nap is ending?'; }
+    else intent.fields.babyId = null;
+  }
+  /* `state` is a top-level let of app/index.html: a global binding, never a property of window, so the old
+     `window.state` test was always false and "she's awake" never ended a running nap. tools/window_const_check.js
+     now fails any such read. */
+  function hasState() { return typeof state !== 'undefined' && !!state; }
+  /* Kept a no-op on purpose: it never ran (the same window.state test), so a spoken unit has never changed the
+     household's unit, and the bottle sheet is where that is chosen. */
+  function saveUnit(u) {}
   function done(msg) { closeSheet(); if (typeof render === 'function') render(); if (typeof toast === 'function') toast(msg); }
 
   /* ---------- Web Speech ASR ---------- */
@@ -182,7 +206,8 @@
   function toPreview() {
     var text = (vs.text || '').trim();
     if (!text) { renderVoiceSheet(); return; }
-    var intent = parseVoice(text, (typeof now === 'function' ? now() : Date.now()));
+    var intent = parseVoice(text, (typeof now === 'function' ? now() : Date.now()), hasState() && state.settings ? state.settings.unit : 'ml');
+    if (intent && intent.kind === 'sleepStop') aimSleepStop(intent);
     vs.intent = intent;
     vs.mode = intent ? 'preview' : 'note';
     renderVoiceSheet();
@@ -203,12 +228,21 @@
     if (!vs.intent) return;
     // "End the nap" with no running timer: be honest before the Pro gate, so the tap never
     // silently no-ops and never spends a taste on nothing.
-    if (vs.intent.kind === 'sleepStop' && !napTimerRunning()) { done('No nap timer is running. Try saying "napped 2 hours".'); return; }
+    if (vs.intent.kind === 'sleepStop' && !napTimerRunning(vs.intent.fields.babyId)) {
+      if (vs.intent.fields.choices) return; // whose nap is chosen by the buttons
+      done('No nap timer is running. Try saying "napped 2 hours".'); return;
+    }
     // Smart structured parse = Pro (free taste). Note path stays free.
     if (typeof isPro === 'function' && !isPro() && typeof useTaste === 'function') {
       if (!useTaste('voice', 'Voice logging')) { return; } // tasted out → useTaste opens Pro
     }
     execVoiceIntent(vs.intent);
+  };
+
+  window.voiceEndNapFor = function (babyId) {
+    if (!vs.intent || vs.intent.kind !== 'sleepStop') return;
+    vs.intent.fields.babyId = babyId; vs.intent.fields.choices = null;
+    window.voiceSaveStructured();
   };
 
   window.voiceSaveNote = function () {
@@ -266,7 +300,9 @@
       body = '<h2>Ready to save?</h2>'
         + '<div class="sub">You said: “' + escapeHtml(vs.text) + '”</div>'
         + '<div class="opt" style="pointer-events:none;justify-content:center;font-weight:800;font-size:16px">🎙️ ' + escapeHtml(vs.intent.label) + '</div>'
-        + '<button class="btn-primary" style="background:var(--feed)" onclick="voiceSaveStructured()">Save this</button>'
+        + (vs.intent.fields && vs.intent.fields.choices
+          ? vs.intent.fields.choices.map(function (c) { return '<button class="btn-primary" style="background:var(--sleep)" data-baby="' + escapeHtml(c.id) + '" onclick="voiceEndNapFor(this.dataset.baby)">' + escapeHtml(c.name) + '</button>'; }).join('')
+          : '<button class="btn-primary" style="background:var(--feed)" onclick="voiceSaveStructured()">Save this</button>')
         + '<div style="display:flex;gap:8px;margin-top:8px">'
         + '<button class="btn-ghost" style="flex:1;margin:0" onclick="voiceEditManually()">Not right? Edit</button>'
         + '<button class="btn-ghost" style="flex:1;margin:0" onclick="voiceRetry()">Try again</button>'
@@ -299,7 +335,7 @@
         + '<button class="btn-primary" style="background:var(--feed)" onclick="voiceParseTyped()">Continue</button>'
         + '<div class="csub" style="text-align:center;margin-top:10px">' + PRIVACY + '</div>';
     }
-    openSheet(body, 'feed');
+    openSheet('<i id="vcSheet" hidden></i>' + body, 'feed'); // the mark says the voice sheet is still the one up
   }
 
   // one-time styles
