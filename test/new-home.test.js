@@ -111,6 +111,7 @@ function runner(browser, broken) {
       const m = await open({ state: family({ events: [ev('medicine', at(12, 50), Object.assign({ medName: 'Vitamin D drops', dose: 1, unit: 'drop' }, SAM))] }) }), ml = await text(m, '.td-handoff'), ma = await text(m, '.td-answer');
       ok('Sam gave only a medicine: the line says that something was logged, never what, and the answer nothing', ml === 'While you were away, Sam logged something for Bo.' && /^Nothing logged yet\./.test(ma), { ml, ma }); await m.done();
       const o = await open({ state: family({ events: [nappy(at(13, 30), 'wet'), nappy(at(12, 40), 'wet', SAM)] }) }), ol = await text(o, '.td-handoff'); ok('her own entries are no news to her', ol === 'While you were away, Sam logged a nappy.', ol); await o.done();
+      const d1 = await open({ state: family({ events: [ev('medicine', at(12, 50), { medName: 'Vitamin D drops', dose: 1, unit: 'drop' })] }) }); ok('a dose she gave herself is no news to her either', !(await d1.$('.td-handoff')), await text(d1, '.td-handoff')); await d1.done();
       const g = await open({ state: family({ events: [nappy(NOW - 2 * H, 'wet'), nap(NOW - 30 * H, NOW - 20 * H)] }) }), t = await text(g, '.td-answer h2'); ok('a sleep that ended yesterday is not counted on as awake', t === 'The last things logged for Bo.', t); await g.done();
     },
     async who() {
@@ -136,8 +137,9 @@ function runner(browser, broken) {
       ok('the answer says since when Bo is awake', /^Bo has been awake since 12:35 PM\./.test(r.ans), r.ans);
       ok('the rhythm card is there, headed by whose it is, with what usually happens', /Bo's rhythm/.test(r.card) && /has usually been awake|has usually slept again/.test(r.card), r.card);
       ok('and says nothing of how long Bo is awake now', now1(r.card) === 0, r.card);
-      ok('one place to hand over, and no second line about waking', /Hand over/.test(r.card) && !r.row && !r.ww, r);
-      await run(p, 'hideRhythm()'); r = await all(p); ok('the card hidden: its line and the row are back, still without the time awake', !r.card && /^During the day, Bo has usually slept again/.test(r.ww) && now1(r.ww) === 0 && /Hand over/.test(r.row), r); await p.done();
+      const hands = () => p.evaluate(() => [...document.querySelectorAll('#scroll button')].filter((b) => /^Hand over/.test(b.innerText.trim()) && b.getClientRects().length).length);
+      ok('one button to hand over on the whole page, and no second line about waking', (await hands()) === 1 && !r.ww, { hands: await hands(), ww: r.ww });
+      await run(p, 'hideRhythm()'); r = await all(p); ok('the card hidden: its line and the row are back, still without the time awake', !r.card && /^During the day, Bo has usually slept again/.test(r.ww) && now1(r.ww) === 0 && /Hand over/.test(r.row) && (await hands()) === 1, r); await p.done();
       p = await open({ off: true, state: family({ events: day().concat(naps('b1')) }) }); r = await all(p); ok('(the old home: its card does say it, the same matcher finding it)', now1(r.card) === 1, r.card);
       await run(p, 'hideRhythm()'); r = await all(p); ok('(and so does its line)', /^Awake 1h 38m\. During the day/.test(r.ww) && now1(r.ww) === 1, r.ww); await p.done();
       p = await open({ state: two() }); r = await all(p); ok('two children: each is said once in the answer, and not again in the card', now1(r.ans) === 2 && /Bo/.test(r.card) && /Ada/.test(r.card) && now1(r.card) === 0, r); await p.done();
@@ -294,7 +296,9 @@ const COPIES = [
   ['the new bar comes without its switch', I, "${td?'':`<button class=\"nav-btn ${view==='log'", "${true?'':`<button class=\"nav-btn ${view==='log'", 'off'],
   ['a gap in the record is counted on as awake', T, 't-slept.end<=TODAY_AWAKE_MAX', 'true', 'today'],
   ['the hand-off line and the answer count every kind of entry', T, 'TODAY_TYPES[e.type] &&', '', 'today'],
-  ['the hand-off line counts her own entries', T, 'e.authorId!==me && ', '', 'today'],
+  ['the hand-off line counts her own entries', T, 'todayEvents(b.id).filter(e=>e.time>=from && e.authorId && e.authorId!==me && ', 'todayEvents(b.id).filter(e=>e.time>=from && e.authorId && ', 'today'],
+  ['her own dose is told to her as news', T, 'e.time<=t && e.authorId && e.authorId!==me && ', 'e.time<=t && e.authorId && ', 'today'],
+  ['the wake-window line stands beside the rhythm card', I, "const wwLine = rhCard ? '' : wakeWindowLine();", 'const wwLine = wakeWindowLine();', 'rhythm'],
   ['a medicine stands in her day', T, 'const TODAY_NOT_HERE={medicine:1,vaccine:1};', 'const TODAY_NOT_HERE={};', 'today'],
   ['nobody is told where the rest of the day is', T, 'all.length>evs.length?', 'false?', 'today'],
   ['the totals forget the sleep', T, "p.sleepMs?fmtDur(p.sleepMs):'0m'", "'0m'", 'today'],
