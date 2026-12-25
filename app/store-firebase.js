@@ -4372,8 +4372,8 @@
       // A bear that is only ever computed would change every time the circle grows, so the first
       // time one is assigned we write it down (cubby-extras.js, cubbyClaimAvatar: our own uid only,
       // never over an existing avatar). Re-armed on every household snapshot and run once things
-      // settle, because the claim has to see the WHOLE roster -- and, for a baby, the applied app
-      // blob -- or it books a bear someone else is already wearing.
+      // settle, because the claim has to see the WHOLE roster, or it books a bear someone else is
+      // already wearing. A child's bear is never saved from here (cubbyKeepBears).
       if (avatarClaimT) clearTimeout(avatarClaimT);
       avatarClaimT = setTimeout(function () {
         avatarClaimT = null;
