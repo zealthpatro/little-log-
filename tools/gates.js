@@ -282,6 +282,7 @@ const TREE = [
      never reach it; midnight, a clock change and twins. Pure node, plus the sheet's and the card's own code from index.html
      run in node. Every broken copy listed in the file seen red. */
   { name: 'rhythm',          cmd: ['node', 'tools/rhythm_check.js', '--self-test'], mut: mutOf('tools/rhythm_check.js', 'app/rhythm.js', 'app/index.html', 'app/sw.js') },
+  { name: 'changed',         cmd: ['node', 'tools/changed_check.js', '--self-test'], mut: mutOf('tools/changed_check.js', 'app/changed.js', 'app/rhythm.js', 'app/since-rules.js', 'app/usage-allowlist.js', 'app/index.html') },
   { name: 'fever-net',       cmd: ['node', 'tools/fever_safety_net_check.js', 'url'] },
   { name: 'family-entry',    cmd: ['node', 'tools/family_entry_mode_check.js', 'url'] },
   { name: 'first-entry',     cmd: ['node', 'tools/first_entry_line_check.js', 'url'] },
