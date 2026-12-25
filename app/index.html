@@ -19413,8 +19413,9 @@ var GL_WORDNUM={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,t
 function cardAgeBand(t){
   t=(t||'').trim(); const low=t.toLowerCase();
   if(!t||low==='anytime'||low==='any month'||low==='festival'||low.indexOf('birth/anytime')>=0) return null;
+  if(/^week [1-9]$/.test(low)) return [0,1.5];   // a baby's first weeks; only baby cards are asked for a band
   if(/week|trimester|due date|final (week|month|day)|approx week/i.test(low)) return null;   // pregnancy timings
-  if(/newborn|birth day|hospital discharge|^day \d|^week [1-9]$/i.test(low)) return [0,1.5];
+  if(/newborn|birth day|hospital discharge|^day \d/i.test(low)) return [0,1.5];
   let m=low.match(/^month (\d+)$/); if(m){ const n=+m[1]; return [n-1,n+1]; }
   m=low.match(/^(\d+)\s*-\s*(\d+)\s*months?$/); if(m) return [+m[1]-1,+m[2]];
   m=low.match(/^(\d+)\s*months?$/); if(m){ const n=+m[1]; return [n-1,n+2]; }
@@ -19426,10 +19427,21 @@ function cardAgeBand(t){
 function glInAge(c){ const band=cardAgeBand(c.timing); return !band||band[0]<=cardMonths(); }
 /* The month an "N months old" card is for, or null. */
 function glMonthOf(c){ const m=String(c.timing||'').toLowerCase().match(/^([a-z-]+)\s+(months?|years?) old$/); return (m&&GL_WORDNUM[m[1]]!=null)?GL_WORDNUM[m[1]]*(m[2].charAt(0)==='y'?12:1):null; }
+/* A first she has already marked, as a milestone or in her own words, is not offered back to her. */
+const GL_MS_CARDS={smile:['LC-124'],laugh:['LC-125'],roll:['LC-126'],headup:['LC-127'],sit:['LC-128'],crawl:['LC-129'],pull:['LC-130'],
+  stand:['LC-131'],walk:['LC-132','LC-133'],run:['LC-134'],climb:['LC-135'],wave:['LC-136'],clap:['LC-137'],point:['LC-138'],
+  firstword:['LC-139'],tooth:['LC-142'],sleepnight:['LC-144'],solids:['LC-145'],spoon:['LC-148'],dance:['LC-150']};
+function glMarked(){
+  const saved=journeySaved(), ms=babyMilestones(), out=new Set();
+  const names=new Set(Object.keys(saved).map(id=>saved[id]&&saved[id].title).concat(ms.map(m=>m.title)).filter(Boolean).map(t=>t.trim().toLowerCase()));
+  ms.forEach(m=>(GL_MS_CARDS[m.key]||[]).forEach(id=>out.add(id)));
+  glCat().forEach(c=>{ if(c.stage==='Baby'&&names.has((c.cap||'').trim().toLowerCase())) (Object.values(GL_MS_CARDS).find(g=>g.indexOf(c.id)>=0)||[c.id]).forEach(id=>out.add(id)); });
+  return out;
+}
 /* Two ideas, not five: this month's card, and one first that fits now. */
 function glNextUp(b){
-  const saved=journeySaved(), cm=cardMonths();
-  const open=glCat().filter(c=>c.stage==='Baby'&&!saved[c.id]&&c.t!==3&&c.section!=='Custom moments'&&glInAge(c));
+  const saved=journeySaved(), cm=cardMonths(), marked=glMarked();
+  const open=glCat().filter(c=>c.stage==='Baby'&&!saved[c.id]&&!marked.has(c.id)&&c.t!==3&&c.section!=='Custom moments'&&glInAge(c));
   const fits=c=>{ const band=cardAgeBand(c.timing); return !band||band[1]>=cm; };
   const monthly=open.find(c=>glMonthOf(c)===cm);
   const first=open.find(c=>c!==monthly&&c.section==='Firsts'&&cardAgeBand(c.timing)&&fits(c))||open.find(c=>c!==monthly&&c.section==='Firsts'&&fits(c));
@@ -20202,7 +20214,9 @@ function ageLabel(i){ return i<0?'Before birth':(i===0?'Newborn':slotLabel(i)); 
 function albumItems(){
   const b=activeBaby(); if(!b) return [];
   const out=[], seen=new Set();
-  const add=(kind,photoId,t,extra)=>{ if(!photoId||seen.has(photoId)||!photoSrc(photoId)) return; seen.add(photoId); out.push(Object.assign({kind,photoId,t:t||0,age:albumAge(t||0)},extra||{})); };
+  // A record counts whether or not its picture has reached this phone yet (slow line, new phone): the
+  // tile waits quietly. Whatever needs the picture itself asks photoHere.
+  const add=(kind,photoId,t,extra)=>{ if(!photoId||seen.has(photoId)) return; seen.add(photoId); out.push(Object.assign({kind,photoId,t:t||0,age:albumAge(t||0)},extra||{})); };
   const mm=monthlyMap();
   Object.keys(mm).forEach(k=>add('monthly',mm[k].photoId,mm[k].createdAt,{age:+k,slot:+k,title:''}));
   const js=journeySaved();
@@ -20231,7 +20245,7 @@ function renderPhotos(){
     const sub=[month, g.items.length+(g.items.length===1?' photo':' photos')].filter(Boolean).join(' · ');
     const link=(!loss&&g.age===cm&&cm>=1)?`<div class="al-after"><button class="al-cardlink"${uiAct('openMemoryCard',[g.age])}>Make ${escapeHtml(b.name)}'s ${cardName(g.age)}</button></div>`:'';
     return `<section class="al-group"><div class="al-head"><h3>${ageLabel(g.age)}</h3><span class="al-sub">${escapeHtml(sub)}</span></div>
-      <div class="al-grid">${g.items.map(x=>`<button class="al-item" data-photo="${escapeHtml(x.photoId)}"${uiAct('openAlbumPhoto',[x.photoId])} aria-label="${escapeHtml(x.title||ageLabel(x.age))}"><img src="${photoSrc(x.photoId)}" loading="lazy" decoding="async" alt=""></button>`).join('')}</div>${link}</section>`;
+      <div class="al-grid">${g.items.map(x=>`<button class="al-item" data-photo="${escapeHtml(x.photoId)}"${uiAct('openAlbumPhoto',[x.photoId])} aria-label="${escapeHtml(x.title||ageLabel(x.age))}">${photoSrc(x.photoId)?`<img src="${photoSrc(x.photoId)}" loading="lazy" decoding="async" alt="">`:''}</button>`).join('')}</div>${link}</section>`;
   }).join('');
 }
 function albumItem(photoId){ return albumItems().find(x=>x.photoId===photoId)||null; }
@@ -20242,7 +20256,7 @@ function openAlbumPhoto(photoId){
   if(x.kind==='logs') return openActivityPhoto(x.ev);
   const open=x.card?uiAct('openMomentDetail',[x.card]):(x.ms?uiAct('openMilestone',[x.ms]):uiAct('openRelView',[x.rel]));
   openSheet(`<h2>${escapeHtml(x.title)}</h2><div class="sub">${glDateLabel(x.t)}</div>
-    <img src="${photoSrc(x.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">
+    ${photoSrc(x.photoId)?`<img src="${photoSrc(x.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">`:''}
     ${albumActions(x.photoId)}
     <button class="btn-ghost"${uiAct('shareAlbumPhoto',[x.photoId])}>${shareVerb()}</button>
     <button class="btn-ghost"${open}>Open this moment</button>`,'star');
@@ -20252,11 +20266,12 @@ function albumActions(photoId){
     <button class="btn-ghost"${uiAct('makeCardFrom',[photoId])}>Make a card</button>`;
 }
 function editInStudio(photoId){
-  const x=albumItem(photoId), src=photoSrc(photoId); if(!src) return;
+  const x=albumItem(photoId), src=photoHere(photoId); if(!src) return;
   closeSheet(); makeMomentFromPhoto(src, (x&&x.title)||'', x&&x.t);
 }
-function makeCardFrom(photoId){ const x=albumItem(photoId); closeSheet(); openMemoryCard(x&&x.age>=0?x.age:0, photoId); }
-function shareAlbumPhoto(photoId){ window._lastCard=photoSrc(photoId); shareLastCard('photo'); }
+function makeCardFrom(photoId){ const x=albumItem(photoId); if(!photoHere(photoId)) return; closeSheet(); openMemoryCard(x&&x.age>=0?x.age:0, photoId); }
+function shareAlbumPhoto(photoId){ const src=photoHere(photoId); if(!src) return; window._lastCard=src; shareLastCard('photo'); }
+function photoHere(photoId){ const src=photoSrc(photoId); if(!src) toast('Still on its way. Try again in a moment.'); return src; }
 
 /* ---- Studio: one tool at a time, the photo stays on screen (board 2A) ---- */
 const STUDIO_TOOLS=[['Look','<circle cx="12" cy="12" r="8"/><path d="M12 4v16"/><path d="M12 8h6M12 12h8M12 16h6"/>'],
@@ -21347,13 +21362,24 @@ function exportGate(){
 let _doneShot=null;
 async function savePhoto(){
   const ed=photoEditor; if(!ed||ed._saving) return; ed._saving=true;
-  const small=document.createElement('canvas'); composeAny(small,900);
-  const big=document.createElement('canvas'); composeAny(big,1600);
-  const b=activeBaby(), at=getWhen('when'), pid=uid();
-  _doneShot={data:big.toDataURL('image/jpeg',0.92), pid, babyId:b.id, pro:usesProStyles(), charged:!!ed._styleCharged, card:!!ed.format&&ed.format!=='orig'};
-  await PhotoStore.set(pid,small.toDataURL('image/jpeg',0.7));
-  state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:ed.captionText||'',createdAt:at});
-  await persist(); photoEditor=null; albumTab='photos'; render();
+  let b, at, pid, rec;
+  try{
+    const small=document.createElement('canvas'); composeAny(small,900);
+    const big=document.createElement('canvas'); composeAny(big,1600);
+    b=activeBaby(); at=getWhen('when'); pid=uid();
+    _doneShot={data:big.toDataURL('image/jpeg',0.92), pid, babyId:b.id, pro:usesProStyles(), charged:!!ed._styleCharged, card:!!ed.format&&ed.format!=='orig'};
+    await PhotoStore.set(pid,small.toDataURL('image/jpeg',0.7));
+    rec={id:uid(),babyId:b.id,photoId:pid,caption:ed.captionText||'',createdAt:at};
+    state.photos.push(rec);
+    await persist();
+  }catch(e){
+    console.error(e);
+    if(rec) state.photos=state.photos.filter(p=>p.id!==rec.id);
+    ed._saving=false;
+    toast("That didn't save. Your photo is still here, tap Done to try again.");
+    return;
+  }
+  photoEditor=null; albumTab='photos'; render();
   openSheet(`<h2>Saved to ${escapeHtml(b.name)}'s album</h2><div class="sub">You'll find it under ${ageLabel(albumAge(at))} in Photos.</div>
     <img src="${photoSrc(pid)}" style="display:block;max-width:100%;max-height:36vh;margin:0 auto 16px;border-radius:16px">
     <button class="btn-primary" onclick="doneShare()">${shareVerb()}</button>
@@ -21505,11 +21531,11 @@ function keepsakeReady(){
   const b=activeBaby(); if(!b||myLossHolding()) return null;
   const m=cardMonths();
   if(m>=1 && !memDismissed('m'+m)){
-    const x=albumItems().find(i=>i.age===m);
+    const x=albumItems().find(i=>i.age===m&&photoSrc(i.photoId));
     return {key:'m'+m, photoId:memCandPhoto(m)||(x&&x.photoId)||'', title:b.name+"'s "+cardName(m), sub:"Ready from this month's photos and notes.", act:uiAct('openMemoryCard',[m])};
   }
   var hasBump=(state.pregnancy&&(state.pregnancy.moments||[]).some(function(o){return o.photoId;})) || ((state.pregnancyArchive||[]).some(function(a){return !a.loss && (a.moments||[]).some(function(o){return o.photoId;});}));
-  var x=albumItems()[0];
+  var x=albumItems().find(i=>photoSrc(i.photoId));
   if(hasBump && x && !memDismissed('thennow')) return {key:'thennow', photoId:x.photoId, title:'Bump to baby', sub:'A then and now from your journey.', act:uiAct('openThenNow')};
   return null;
 }
@@ -21838,7 +21864,7 @@ function openMemoryCard(month, photoId){
   loadKsArt().then(()=>{ try{ drawCardPreview(); }catch(e){} });
   if(view!=='album'){ albumTab='memories'; go('album'); }   // Home points in: the card opens on Keepsakes
   const m=(typeof month==='number'?month:cardMonths());
-  const pid=photoId||memCandPhoto(m)||((albumItems().find(x=>x.age===m)||{}).photoId)||'';
+  const pid=photoId||memCandPhoto(m)||((albumItems().find(x=>x.age===m&&photoSrc(x.photoId))||{}).photoId)||'';
   cardDraft={month:m,photo:null,photoData:null,photoId:pid};
   const src=pid?photoSrc(pid):'';
   if(!src){ genCard(); return; }
@@ -21885,7 +21911,7 @@ function drawCardPreview(){
 /* Up to three lines for a month's card: two of its moments, then how many photos it holds. */
 function cardLines(month){
   const w=monthWindow(month);
-  const titles=momentsJournal().filter(m=>m.t>=w[0]&&m.t<w[1]).map(m=>m.note||m.title);
+  const titles=momentsJournal().filter(m=>m.t>=w[0]&&m.t<w[1]).map(m=>m.title);   // never her notes: this card gets shared
   const out=Array.from(new Set(titles)).slice(0,2);
   const n=albumItems().filter(x=>x.age===month).length;
   if(n) out.push(n+(n===1?' photo':' photos')+' this month');

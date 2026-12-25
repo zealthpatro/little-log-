@@ -127,6 +127,37 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
     ok(id + ': tap offers edit in studio, make a card and share', sh.open && /Edit in studio/i.test(sh.text) && /Make a card/i.test(sh.text) && /Share/i.test(sh.text), sh.buttons);
   }
 
+  console.log('B2. records there, pictures not here yet');
+  const shape = () => page.evaluate(() => ({ empty: /No photos yet/.test(document.getElementById('scroll').innerText),
+    groups: [...document.querySelectorAll('#scroll .al-group')].map((g) => (g.querySelector('h3') || {}).textContent + ' | ' + (g.querySelector('.al-sub') || {}).textContent),
+    ids: [...document.querySelectorAll('#scroll .al-item')].map((i) => i.getAttribute('data-photo')),
+    pics: document.querySelectorAll('#scroll .al-item img[src^="data:"]').length,
+    broken: document.querySelectorAll('#scroll .al-item img[src=""]').length }));
+  await openTab('photos');
+  const here = await shape();
+  await page.evaluate(() => { window.__bytes = PhotoStore.map; PhotoStore.map = {}; render(); });
+  await sleep(250);
+  const away = await shape();
+  ok('no "No photos yet" while the records are there', here.ids.length > 5 && !away.empty, away);
+  ok('every photo still counts, in the same groups and places', away.ids.join() === here.ids.join() && away.groups.join() === here.groups.join(), { here, away });
+  ok('a quiet tile stands in, with no empty picture in it', away.pics === 0 && away.broken === 0, away);
+  await page.evaluate(() => { const el = document.querySelector('#scroll .al-item[data-photo="ph_sit"]'); if (el) el.click(); });
+  await sleep(300);
+  await page.evaluate(() => { window.__said = ''; const t = window.toast; window.toast = (...a) => { window.__said = String(a[0]); return t(...a); }; });
+  await clickText('#sheet button', /^Edit in studio/);
+  await sleep(300);
+  const early = await page.evaluate(() => ({ said: window.__said, studio: !!document.getElementById('photoCanvas') }));
+  ok('asking to edit it before it arrives says so, rather than nothing', !early.studio && /still on its way/i.test(early.said), early);
+  await page.evaluate(() => { closeSheet(); PhotoStore.map = window.__bytes; render(); });
+  await sleep(250);
+  const back = await shape();
+  ok('when the pictures arrive they land in the same places', back.ids.join() === here.ids.join() && back.pics === back.ids.length, { here, back });
+  await page.evaluate(() => { window.__keep = { photos: state.photos, events: state.events, milestones: state.milestones, journey: state.journey };
+    state.photos = []; state.events = []; state.milestones = []; state.journey = { saved: {} }; render(); });
+  await sleep(200);
+  ok('no record at all is the one empty album', (await shape()).empty);
+  await page.evaluate(() => { Object.assign(state, window.__keep); render(); });
+
   console.log('C. the studio');
   await openTab('photos');
   const studioAt = async (w, h) => {
@@ -175,6 +206,35 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   ok('one primary action, Share', sh.primary.length === 1 && /^Share/.test(sh.primary[0]), sh.primary);
   ok('then Save to your phone and Back to the album', sh.buttons.includes('Save to your phone') && sh.buttons.includes('Back to the album'), sh.buttons);
   await page.evaluate(() => { state.photos = state.photos.filter((p) => !String(p.caption).startsWith('Morning') || p.id === 'p_studio'); closeSheet(); });
+
+  /* A save that throws once must not leave Done dead with her card behind it. */
+  await page.evaluate(() => { closeSheet(); photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, 'Retry', Date.now()); });
+  await page.waitForFunction(() => !!document.getElementById('photoCanvas'), { timeout: 5000 }).catch(() => {});
+  await sleep(400);
+  const n0 = await page.evaluate(() => { window.__persist = persist; persist = async () => { persist = window.__persist; throw new Error('storage full'); }; window.__said = ''; return state.photos.length; });
+  await clickText('button', /^Done$/);
+  await sleep(700);
+  const failed = await page.evaluate(() => ({ n: state.photos.length, studio: !!document.getElementById('photoCanvas'), saving: !!(photoEditor && photoEditor._saving) }));
+  ok('a failed save keeps the studio open, adds nothing and frees Done', failed.studio && !failed.saving && failed.n === n0, { n0, failed });
+  await clickText('button', /^Done$/);
+  await sleep(900);
+  const again = await page.evaluate(() => ({ n: state.photos.length, studio: !!document.getElementById('photoCanvas') }));
+  ok('and Done works the next time, once', again.n === n0 + 1 && !again.studio, { n0, again });
+  /* The record belongs to the child the card was made for, even if the active one changes while it saves. */
+  await page.evaluate(() => { closeSheet(); photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, 'Whose', Date.now()); });
+  await page.waitForFunction(() => !!document.getElementById('photoCanvas'), { timeout: 5000 }).catch(() => {});
+  await sleep(400);
+  const whose = await page.evaluate(async () => {
+    state.babies.push({ id: 'b2', name: 'Ada', birth: Date.now() - 40 * 86400000, sex: 'F', routines: [], allergies: [], country: 'gb' });
+    const set = PhotoStore.set;
+    PhotoStore.set = async function (id, data) { PhotoStore.set = set; await set.call(PhotoStore, id, data); state.activeBabyId = 'b2'; };
+    await savePhoto();
+    const rec = state.photos.filter((p) => p.caption === 'Whose').map((p) => p.babyId);
+    state.activeBabyId = 'b1'; state.babies = state.babies.filter((b) => b.id !== 'b2'); state.photos = state.photos.filter((p) => p.caption !== 'Whose' && p.caption !== 'Retry');
+    closeSheet(); render();
+    return rec;
+  });
+  ok('the photo is filed under the child it was made for', whose.join() === 'b1', whose);
 
   /* The studio's own chips reach their setter through the app's delegated handler, never an inline string:
      a chip built as onclick="${...}" is one more place a value could be read as code (xss-sink). */
@@ -245,6 +305,41 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   ok('it stays open across a redraw', await page.evaluate(() => !!(document.querySelector('#scroll details.mo-browse') || {}).open));
   ok('Together keeps add someone', await page.evaluate(() => /Add someone/i.test(document.getElementById('scroll').innerText)));
 
+  console.log('D2. Next up at fourteen months');
+  await page.evaluate(() => {
+    window.__keep = { birth: activeBaby().birth, milestones: state.milestones.slice(), journey: JSON.parse(JSON.stringify(state.journey)) };
+    const d = new Date(); d.setMonth(d.getMonth() - 14); d.setDate(d.getDate() - 3); activeBaby().birth = d.getTime();
+  });
+  const offered = async () => {
+    await openTab('milestones');
+    const next = await page.evaluate(() => [...document.querySelectorAll('#scroll .mo-next .mo-card')].map((c) => c.innerText.replace(/\n/g, ' | ')));
+    await page.evaluate(() => openAlbumMomentAdd());
+    await sleep(250);
+    const add = await page.evaluate(() => [...document.querySelectorAll('#sheet button')].map((b) => b.innerText.replace(/\n/g, ' | ')));
+    await page.evaluate(() => closeSheet());
+    return { next, add };
+  };
+  // Every Firsts card he could be offered: mark them one at a time so the walk card surfaces.
+  const walkOnly = () => page.evaluate(() => {
+    const cm = cardMonths(), saved = journeySaved();
+    glCat().filter((c) => c.stage === 'Baby' && c.section === 'Firsts' && !['LC-132', 'LC-133'].includes(c.id) && glInAge(c))
+      .forEach((c) => { saved[c.id] = { date: '2026-01-01', note: '' }; });
+  });
+  await walkOnly();
+  let o = await offered();
+  ok('with nothing about walking yet, First steps is offered (the control)', o.next.some((t) => /First steps|I walked/.test(t)), o.next);
+  ok('nothing from the first weeks or days at 14 months', !o.next.concat(o.add).some((t) => /(one|two|three|four) weeks? old|\bweek [1-4]\b|\bday [1-6]\b/i.test(t)), o);
+  const weeks = await page.evaluate(() => glCat().filter((c) => c.stage === 'Baby' && /^week \d/i.test(c.timing || '')).map((c) => ({ t: c.timing, band: cardAgeBand(c.timing) })));
+  ok('the week cards are for the first weeks', weeks.length === 4 && weeks.every((w) => w.band && w.band[1] <= 1.5), weeks);
+  await page.evaluate(() => { state.milestones.push({ id: 'ms_walk', babyId: 'b1', key: 'walk', title: 'First steps / walks', cat: 'Movement', achievedAt: Date.now() - 86400000, note: '', photoId: null }); });
+  o = await offered();
+  ok('a first marked as a milestone is not offered again, on Moments or in Add', o.add.length > 0 && !o.next.concat(o.add).some((t) => /First steps|I walked/.test(t)), o);
+  await page.evaluate(() => { state.milestones = state.milestones.filter((m) => m.id !== 'ms_walk');
+    journeySaved().c_own = { custom: true, title: 'First steps', section: 'Firsts', date: '2026-11-01', note: '', photoId: null }; });
+  o = await offered();
+  ok('nor one she wrote in herself', !o.next.concat(o.add).some((t) => /First steps|I walked/.test(t)), o);
+  await page.evaluate(() => { activeBaby().birth = window.__keep.birth; state.milestones = window.__keep.milestones; state.journey = window.__keep.journey; render(); });
+
   console.log('E. Keepsakes');
   await openTab('memories');
   const kp = await page.evaluate(() => {
@@ -286,6 +381,14 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   ok('one primary action: save to his album', sh.primary.length === 1 && /Save to Bo's album/.test(sh.primary[0]), sh.primary);
   ok('share, save to your phone and another month or photo are still there',
     sh.buttons.some((b) => /^Share/.test(b)) && sh.buttons.includes('Save to your phone') && sh.buttons.some((b) => /Change photo or month/.test(b)), sh.buttons);
+  const priv = await page.evaluate(() => {
+    const keep = JSON.parse(JSON.stringify(state.journey));
+    journeySaved().c_note = { custom: true, title: 'Bath time', note: 'PRIVATE-NOTE cried all evening', section: 'Firsts', date: '2026-11-20', photoId: null, at: Date.now() - 86400000 };
+    const lines = cardLines(cardMonths());
+    state.journey = keep;
+    return lines;
+  });
+  ok('the card lists titles, never what she wrote in a note', priv.includes('Bath time') && !priv.join(' ').includes('PRIVATE-NOTE'), priv);
   await page.evaluate(() => {
     closeSheet(); window.__drawn = [];
     photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, '', Date.now());
