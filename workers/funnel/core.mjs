@@ -249,7 +249,7 @@ export const STEP_EVENTS = {
   },
   'pro.sheet_viewed': {
     stage: ['trying', 'pregnancy', 'baby', 'none'],
-    entry_point: ['settings', 'feature_gate', 'other'],
+    entry_point: ['settings', 'feature_gate', 'rhythm', 'other'],
   },
   /* Cubby opened by a signed-in family, once per device per day. The only "was it used today" signal
      there is: Cloudflare serves /app/ without the Worker, so nothing else ever sees a visit. A date, a
