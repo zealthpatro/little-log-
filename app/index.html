@@ -1173,7 +1173,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 /* Health actions are routine, not alarms (Experience Charter: red is earned). --med is the same hex as
    --danger, so a Health button filled with it read as a warning on every tap. Red stays on the reading. */
 .btn-primary.btn-calm{background:var(--ink);--accent-ink:var(--bg);}
-.btn-primary:disabled{opacity:.4;}
+.btn-primary:disabled,.btn-ghost:disabled{opacity:.4;}
 .btn-ghost{width:100%;border:none;background:none;padding:14px;font-family:var(--font-body);font-weight:800;font-size:var(--fs-base);color:var(--ink-soft);cursor:pointer;margin-top:6px;display:flex;align-items:center;justify-content:center;gap:8px;}
 .btn-primary svg,.btn-ghost svg,.dose-btn svg{width:18px;height:18px;flex-shrink:0;}
 .btn-danger{color:var(--danger-ink);}
@@ -7018,10 +7018,28 @@ function openSheet(html,accent){
      sheets are left exactly as they were. */
   var _h=(window.CubbyTeachUI&&CubbyTeachUI.sheetDot)?CubbyTeachUI.sheetDot(html):html;
   s.innerHTML='<div class="grab"></div>'+back+'<button class="sheet-x" type="button" onclick="closeSheet()" aria-label="Close">×</button>'+_h;
-  $('#scrim').classList.add('show'); s.classList.add('show');
+  $('#scrim').classList.add('show'); s.classList.add('show'); showSaving();
   refreshTickTargets();   // a sheet can hold a running timer, and the tick works off this list now
 }
-function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; refreshTickTargets(); }
+function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; showSaving(); refreshTickTargets(); }
+/* A sheet whose photo is still being saved shows it: its Save button says so, and nothing on it can be changed until
+   the answer is in. Drawn again after every redraw and on Back, so a sheet never comes back stuck. */
+const SAVE_BUTTONS={ 'saveMoment()':()=>momentDraft, 'saveJourneyMoment()':()=>glDraft };
+function showSaving(){
+  Object.keys(SAVE_BUTTONS).forEach(k=>{
+    const b=document.querySelector('#sheet [onclick="'+k+'"]'); if(!b) return;
+    const on=!!(SAVE_BUTTONS[k]()||{}).saving; if(on===b.disabled) return;
+    if(on) b.dataset.label=b.textContent;
+    b.textContent=on?'Saving…':b.dataset.label;
+    document.querySelectorAll('#sheet .rm,#sheet .btn-ghost,#sheet .btn-primary').forEach(x=>{ x.disabled=on; });
+  });
+}
+/* Is the sheet this save came from still the one on screen? A late answer closes only that one; one waiting behind
+   another sheet is let go, so Back does not lead to a moment that is already saved. */
+function saveSheetIsUp(k){
+  if(document.querySelector('#sheet.show [onclick="'+k+'"]')) return true;
+  _sheetStack=_sheetStack.filter(e=>e.html.indexOf('onclick="'+k+'"')<0); return false;
+}
 /* The first-run step opened Feed or Sleep and she closed it without logging: carry the wizard on now (who she
    is, then the invite), rather than leaving it to pop up over whatever she logs next. A save also closes the
    sheet, but render() has already cleared the flag by the time this looks. */
@@ -13262,11 +13280,16 @@ function loadMomentPhoto(input){ const f=input.files[0]; if(!f)return; input.val
    journey subcollection and nowhere else, whatever happens to that write. */
 async function savePregPhotoDraft(d){
   if(!d.photoId) d.photoId=uid();
-  let r; d.saving=true;
-  try{ r=await PhotoStore.set(d.photoId, d.photoData, {preg:true}); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
-  d.saving=false;
+  return saveDraftPhoto(d, d.photoId, {preg:true});
+}
+async function saveDraftPhoto(d,id,opts){
+  let r; d.saving=true; showSaving();
+  try{ r=await PhotoStore.set(id, d.photoData, opts); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
+  d.saving=false; showSaving();
   return r||{status:'saved'};
 }
+/* Which pregnancy is up: whose, and when it was started. Its id is not saved, so a phone that loaded it has none. */
+function pregNow(){ const p=state.pregnancy; return p?[p.ownerUid,p.createdAt].join():null; }
 function pregPhotoSaved(r){ return r.status==='saved'||r.status==='pending'; }
 function pregPhotoSaveToast(r){
   if(r.status==='pending') return 'You look offline. Cubby will pick this up when you’re back.';
@@ -13279,13 +13302,13 @@ async function saveMoment(){
   if(!d.photoData){ toast('Choose a photo first'); return; }
   if(!pregJourneyCanWrite()) return;
   const week=Math.max(1,Math.min(42,parseInt(d.week)||pregWeek()));
-  const pregId=state.pregnancy.id;
+  const preg=pregNow(), me=myUid();
   const r=await savePregPhotoDraft(d);
-  if(r.status==='stale' || !state.pregnancy || state.pregnancy.id!==pregId) return; // another account or journey is up now
+  if(r.status==='stale' || pregNow()!==preg){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // another account or journey is up now
   if(!pregPhotoSaved(r)){ const t=pregPhotoSaveToast(r); if(t) toast(t); return; }
   state.pregnancy.moments.push({id:uid(), photoId:d.photoId, week, note:(d.note||'').trim(), at:now()});
-  if(momentDraft===d) momentDraft=null;
-  persist(); closeSheet(); pregGo('moments'); toast(r.status==='pending'?pregPhotoSaveToast(r):'Moment saved 🤍');
+  const up=momentDraft===d&&saveSheetIsUp('saveMoment()'); if(momentDraft===d) momentDraft=null;
+  persist(); if(up){ closeSheet(); pregGo('moments'); } else render(); toast(r.status==='pending'?pregPhotoSaveToast(r):'Moment saved 🤍');
 }
 /* Two things were wrong with one bin. It was drawn for everybody, and it fired on the first tap.
    A scan photo is not a log line: there is one of it, the bytes go with it, and the day it was
@@ -19606,11 +19629,11 @@ async function saveJourneyMoment(){
   let photoSave=null;
   if(d.photoData){
     if(d.saving) return;
-    const pregId=isPreg?state.pregnancy.id:null;
+    const preg=pregNow(), me=myUid();
     if(isPreg){ photoSave=await savePregPhotoDraft(d); photoId=d.photoId; } // pregnancy-card bytes stay owner-gated (05)
-    else { photoId=uid(); photoSave=(await PhotoStore.set(photoId,d.photoData,null))||{status:'saved'}; }
-    if(photoSave.status==='stale') return; // another account is up now: nothing of this one is written into it
-    if(isPreg && (!state.pregnancy || state.pregnancy.id!==pregId)) return;
+    else { photoId=uid(); photoSave=await saveDraftPhoto(d,photoId,null); }
+    // another account or journey is up now: nothing of this one is written into it
+    if(photoSave.status==='stale' || (isPreg && pregNow()!==preg)){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; }
     if(isPreg && !pregPhotoSaved(photoSave)){ const t=pregPhotoSaveToast(photoSave); if(t) toast(t); return; }
   }
   if(!photoId && !note && !(d.card.custom&&title)){ toast('Add a photo or a note'); return; }
@@ -19621,8 +19644,8 @@ async function saveJourneyMoment(){
   if(isPreg) pregJSaved()[d.cardId]=rec;
   else { const j=journeyState(); if(!j.saved) j.saved={}; if(!j.saved[b.id]) j.saved[b.id]={}; j.saved[b.id][d.cardId]=rec; }
   const cap=d.card.custom?(rec.title||'A moment'):(d.card.cap||'A moment');
-  const ours=glDraft===d; // is its sheet still the one on screen?
-  if(ours) glDraft=null;
+  const ours=glDraft===d&&saveSheetIsUp('saveJourneyMoment()'); // is its sheet still the one on screen?
+  if(glDraft===d) glDraft=null;
   persist(); if(!ours){ render(); toast(isPreg?'Saved to your pregnancy journey 🤍':'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍'); if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid); return; }
   closeSheet(); render();
   // The capture->keepsake bridge lives at the moment of peak emotion, not buried behind a re-open.

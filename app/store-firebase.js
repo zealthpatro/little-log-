@@ -2858,8 +2858,8 @@
   // the old copy for the next pass.
   /* 05: only the photos of journeys and archive entries that are THIS person's. A partner's phone can hold her
      moments in its own archive (archiveBornPregnancy copies them there, with her ownerUid); moving those into his
-     private photos and deleting the circle copy would take them from her. An entry with no owner (a loss keeps
-     memories only, without one) is not moved by anyone's phone. */
+     private photos and deleting the circle copy would take them from her. A loss's kept memories name no owner: those
+     move when the photo itself says this person added it, and the rest stay. */
   function pregReferencedPhotoIds(uidNow) {
     var ids = {};
     var p = state.pregnancy || {};
@@ -2869,8 +2869,11 @@
       Object.keys(saved).forEach(function (k) { var r = saved[k]; if (r && r.photoId) ids[r.photoId] = 1; });
     }
     (state.pregnancyArchive || []).forEach(function (a) {
-      if (!uidNow || !a || a.ownerUid !== uidNow) return;
-      (a.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
+      if (!uidNow || !a || (a.ownerUid && a.ownerUid !== uidNow)) return;
+      var cards = a.journey || {};
+      (a.moments || []).concat(Object.keys(cards).map(function (k) { return cards[k]; })).forEach(function (m) {
+        if (m && m.photoId && (a.ownerUid || circlePhotoAuthor[m.photoId] === uidNow)) ids[m.photoId] = 1;
+      });
     });
     return Object.keys(ids);
   }
@@ -2879,8 +2882,7 @@
     var uidNow = auth.currentUser && auth.currentUser.uid; if (!uidNow) return;
     var p = state.pregnancy;
     var ownsJourney = !!(p && p.ownerUid && p.ownerUid !== 'local' && p.ownerUid === uidNow);
-    var hasKept = (state.pregnancyArchive || []).some(function (a) { return a && a.ownerUid === uidNow && (a.moments || []).length; });
-    if (!ownsJourney && !hasKept) return; // nothing here is ours to relocate
+    if (!ownsJourney && !(state.pregnancyArchive || []).length) return; // nothing here is ours to relocate
     var review = window.LL.pregPhotoReview = window.LL.pregPhotoReview || {};
     var pending = pregReferencedPhotoIds(uidNow).filter(function (id) { return circlePhotoIds[id] && PhotoStore.map[id] && !review[id]; });
     if (!pending.length) return;
@@ -5621,8 +5623,9 @@
     }
     var famAt = hhRef.path;
     var stale = function () { return !hhRef || hhRef.path !== famAt || ((auth.currentUser && auth.currentUser.uid) || null) !== uidNow; };
-    // Resolves 'saved' when the server has it, 'pending' when it is still queued after PHOTO_WAIT_MS on a phone
-    // whose queue survives a reload; a refusal rejects.
+    // Resolves 'saved' when the server has it, 'pending' when it is queued on a phone whose queue survives a reload:
+    // with no connection as soon as the phone's own store gives it back (it is written down, so Cubby may close),
+    // else after PHOTO_WAIT_MS. A refusal rejects.
     var write = function (ref, doc) {
       return new Promise(function (resolve, reject) {
         var done = false;
@@ -5632,6 +5635,9 @@
         }, PHOTO_WAIT_MS);
         ref.set(doc).then(function () { if (done) return; done = true; clearTimeout(t); resolve('saved'); },
           function (e) { if (done) { console.warn('photo set (late)', e); return; } done = true; clearTimeout(t); reject(e); });
+        if (navigator.onLine === false && window.LL.fsPersist) ref.get({ source: 'cache' }).then(function (s) {
+          if (done || !s.exists) return; done = true; clearTimeout(t); resolve('pending');
+        }, function () {});
       });
     };
     // Pregnancy-private bytes (bump photos, scan moments, journey cards) NEVER go to the
