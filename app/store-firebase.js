@@ -1158,6 +1158,19 @@
     if (llAppleBtn) llAppleBtn.onclick = signInApple;
     wireEmailRow(ov); wireInstall(ov);
   }
+  /* An invite link that brought the open app forward (app/native-bridge.js routeDeepLink has just kept it). The
+     ordinary welcome was already up and stayed up, so she never read "You're invited", nor which address to
+     sign in with (T139, 25 Dec 2026). Drawn again, the same screen is the invite (landing.js joinIntent).
+     Left alone, and the invite still kept: someone signed in; a sign-in under way (backing out redraws it);
+     an address typed or a code being waited for; and an invite already on the screen. */
+  window.LL.inviteArrived = function () {
+    var ov = document.getElementById('llAuthOv');
+    if (!ov || !ov.querySelector('.lp-app .ll-email-row') || auth.currentUser || !joinIntent()) return;
+    if (_signInTimer || ov.querySelector('.lp-inv')) return;
+    if (ov.querySelector('.ll-code-form').style.display !== 'none' || ov.querySelector('.ll-email-form').querySelector('input').value) return;
+    showSignIn('');
+    ov.scrollTop = 0;
+  };
   /* Waiting is the splash's job now (app/index.html #cubbySplash): one picture from the first frame to
      the first screen, with the gentle lines under it. The boot loader card that used to come up here,
      several seconds after a blank screen, is gone. #llAuthOv stays as boot's blank cover so everything

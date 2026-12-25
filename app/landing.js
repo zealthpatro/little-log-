@@ -453,8 +453,9 @@
     + '.lp-help-link:focus-visible{outline:2px solid var(--ink-soft,#6E635B);outline-offset:3px;border-radius:3px;}'
     // The invitee's one instruction. Sits where the feature carousel goes on the acquisition screen:
     // they were sold by the person who invited them, so this space is for getting the address right.
-    + '.lp-inv{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;min-height:0;'
-    + 'background:rgba(255,255,255,.62);border:1px solid #ECE0D2;border-radius:20px;padding:18px 18px;margin:8px 0;text-align:left;}'
+    // As tall as its words, and centred in the space the carousel would have filled.
+    + '.lp-inv{flex:0 0 auto;margin:auto 0;'
+    + 'background:rgba(255,255,255,.62);border:1px solid #ECE0D2;border-radius:20px;padding:18px 18px;text-align:left;}'
     + '.lp-inv-t{font-weight:800;font-size:16px;color:var(--ink,#2C2521);line-height:1.35;}'
     + '.lp-inv-s{font-size:14px;color:#6B5D50;font-weight:600;line-height:1.5;margin-top:7px;}'
     + '.lp-why{text-align:center;padding:24px 6px 6px;}'
