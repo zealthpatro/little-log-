@@ -517,6 +517,6 @@ html:has(.homex) body{background:#FDFBF6;}
 }
 
 /* Section headings and intros keep the page's side margin on phones; a .wrap section already has one. */
-@media(max-width:640px){.section:not(.wrap)>h2,.section:not(.wrap)>.lead2,.section:not(.wrap)>.trust{padding-left:20px;padding-right:20px}}
+@media(max-width:640px){.section:not(.wrap)>h2,.section:not(.wrap)>.lead2,.section:not(.wrap)>.trust{padding-left:20px;padding-right:20px}.section:not(.wrap)>.pricebox{margin-left:20px;margin-right:20px}}
 /* The line under a hero button clears the button's shadow. */
 .homex .hx-copy div+p.hx-fineprint{margin-top:18px}
