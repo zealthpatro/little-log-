@@ -5347,8 +5347,12 @@ function renderHome(){
       sub:`${uv.name||''} · ${new Date(uv.t).toLocaleDateString(undefined,{month:'short',day:'numeric'})}`,
       acts:[{label:'Summary', act:'openVisitSummary'}]});
   }
+  /* While Cubby keeps things quiet for her, Home congratulates nobody and offers nothing: no month card, no keepsake,
+     no "growing up", no nudge, no good read. They come back with the everyday view. Everything about care above
+     (a dose, a vaccine, an illness, a fever, a visit) does not ask this. test/quiet-home.test.js */
+  const quietLoss=!!myLossHolding();
   const mv=monthiversary();
-  if(mv && !homeHidden('month') && !hasSeen('tip_bday'+mv)){
+  if(mv && !quietLoss && !homeHidden('month') && !hasSeen('tip_bday'+mv)){
     al.month += alertPill({edge:'star', glyph:'🎉', title:`${(activeBaby()||{}).name||'Baby'} is ${mv} month${mv>1?'s':''} 🎉`,
       sub:`Their ${mv}-month card is waiting`, acts:[{label:'See it', act:'openMonthCard', args:[mv, memCandPhoto(mv)]}]});
   }
@@ -5371,7 +5375,7 @@ function renderHome(){
       acts:[{label:'See it', act:'openPosterOffer'}, {label:'Not now', act:'dismissPosterOffer', kind:'quiet'}]});
   }
   const _cab=activeBaby();
-  if(_cab && !homeHidden('child') && stageOf(_cab)==='child' && !_cab.childAck){
+  if(_cab && !quietLoss && !homeHidden('child') && stageOf(_cab)==='child' && !_cab.childAck){
     al.child += alertPill({edge:'star', glyph:'🌱', title:`${_cab.name||''} is growing up`,
       sub:'Cubby is growing with them. Quick log now leads with the toddler years; the early logs are under More.',
       acts:[{label:'Lovely', act:'ackChild'}]});
@@ -5448,8 +5452,8 @@ function renderHome(){
   const quiet = inQuietHours();   // her quiet hours: suggestions wait for the morning, nothing is spent
   const promptCard = (quiet || gsCard || guideCard || homeHidden('teach')) ? '' : homePromptCard();
   w.teach = promptCard || ((quiet || gsCard || guideCard || homeHidden('teach')) ? '' : teachCue());
-  w.nudge = (gsCard || homeHidden('nudge')) ? '' : renderNudge();
-  w['good-read'] = homeHidden('good-read') ? '' : goodReadCard('baby');
+  w.nudge = (quietLoss || gsCard || homeHidden('nudge')) ? '' : renderNudge();
+  w['good-read'] = (quietLoss || homeHidden('good-read')) ? '' : goodReadCard('baby');
   /* One card at a time (board 6): the first of these that has something shows, the rest wait. A prompt or
      an earned teach cue first, then the Get started list, then the gentle celebrations, then the rest. */
   const homeWait={};
