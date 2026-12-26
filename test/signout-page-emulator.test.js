@@ -35,6 +35,7 @@
  *
  *   node test/signout-page-emulator.test.js        (SHOTS=<folder> also saves screenshots)
  *
+ *   SIGNOUT_LATE_EVENTS_MS=3000 lets every page's entries reach the app that much after its children (they come by two listeners).
  * Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT, WS_PORT.
  */
 'use strict';
@@ -188,6 +189,22 @@ async function until(fn, ms) {
 
 
   const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + '.png') }); };
+  const LATE = Number(process.env.SIGNOUT_LATE_EVENTS_MS || 0);
+  const lateEvents = (page) => LATE && page.evaluateOnNewDocument((ms) => {   // in the order they came, and nothing after the app has stopped listening, as the real one does
+    const t = setInterval(() => {
+      const Q = window.firebase && window.firebase.firestore && window.firebase.firestore.Query; if (!Q) return; clearInterval(t);
+      const on = Q.prototype.onSnapshot, get = Q.prototype.get, entries = (snap) => !!(snap.docs && snap.docs[0] && snap.docs[0].ref.parent.id === 'events');
+      // Entries reach the app two ways: its listener, and one reading of everything older.
+      Q.prototype.get = function (...a) { return get.apply(this, a).then((snap) => (entries(snap) ? new Promise((r) => { window.__lateEvents = true; setTimeout(() => r(snap), ms); }) : snap)); };
+      Q.prototype.onSnapshot = function (...a) {
+        let off = false, waiting = 0; const first = a.findIndex((x) => typeof x === 'function');
+        const stop = on.apply(this, a.map((f, i) => (i !== first ? f : (snap) => {
+          if (!waiting && !entries(snap)) return f(snap);
+          window.__lateEvents = true; waiting++; setTimeout(() => { waiting--; if (!off) f(snap); }, ms); })));
+        return () => { off = true; stop(); };
+      };
+    }, 1);
+  }, LATE);
   let pages = 0;
   const newTab = async () => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
@@ -195,6 +212,7 @@ async function until(fn, ms) {
     page.on('pageerror', (e) => errs.push(e.message + ' ' + String(e.stack || '').split('\n').slice(1, 3).map((l) => l.trim().slice(0, 60)).join(' < ')));
     await reportCrash(page, 'page ' + (++pages));
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await lateEvents(page);
     await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
     await ready(page);
     return page;
@@ -244,6 +262,9 @@ async function until(fn, ms) {
   const watched = (page) => page.evaluate(() => { window.__watching = false; return window.__held; });
   // The first-run question comes up a moment after a boot, over the page these checks look at.
   const quiet = async (page) => { await sleep(1500); await page.evaluate(() => { try { closeSheet(); } catch (e) {} window.LL.needsIdentity = false; const m = document.getElementById('llModalOv'); if (m) m.remove(); }); };
+  // Her baby, her entries and her pregnancy come by listeners of their own, in no fixed order: a row that reads one waits for that one.
+  const has = (page, what) => until(() => page.evaluate((w) => (!w.baby || state.babies.some((b) => b.name === w.baby)) && (!w.entry || state.events.some((e) => e.id === w.entry))
+    && (!w.midwife || !!(state.pregnancy && (state.pregnancy.careTeam || []).some((c) => c.name === w.midwife))), what), 10000);
   const giveBaby = (page, name) => page.evaluate((n) => {
     try { closeSheet(); } catch (e) {}
     const now = Date.now();
@@ -273,7 +294,7 @@ async function until(fn, ms) {
   await quiet(P); await giveBaby(P, 'Quillon');
   await until(async () => JSON.stringify(await adminGet('households/' + hidA) || {}).includes('Quillon'), 10000);
   for (const tab of ['health', 'album']) {
-    if (tab === 'album') { await signIn(P, 'ann@signoutpage.test'); ok('Ann is back in', await booted(P, annUid)); await quiet(P); await P.evaluate(() => go('album')); }
+    if (tab === 'album') { await signIn(P, 'ann@signoutpage.test'); ok('Ann is back in', await booted(P, annUid)); await quiet(P); await has(P, { baby: 'Quillon' }); await P.evaluate(() => go('album')); }
     await sleep(500);
     const w = await where(P, 'Quillon');
     ok('(all three matchers find her baby on the ' + tab + ' tab while she is in)', w.holds.includes('app') && w.read.length > 0 && w.top.includes('app'), w);
@@ -370,7 +391,7 @@ async function until(fn, ms) {
   const E = await newTab();
   await signIn(E, 'evan@signoutpage.test');
   ok('Evan boots into Ann\'s family', await booted(E, evanUid));
-  await quiet(E); await E.evaluate(() => go('health')); await sleep(500);
+  await quiet(E); await has(E, { baby: 'Quillon' }); await E.evaluate(() => go('health')); await sleep(500);
   const eIn = await where(E, 'Quillon');
   ok('(he sees the baby)', eIn.holds.includes('app') && eIn.read.length > 0, eIn);
   await adminPatch('households/' + hidA, { members: hh.members, memberInfo: hh.memberInfo });
@@ -461,6 +482,8 @@ async function until(fn, ms) {
   console.log('G. Ann signs back in, and everything draws again');
   await signIn(P, 'ann@signoutpage.test');
   ok('Ann boots', await booted(P, annUid)); await quiet(P);
+  if (LATE) { const at = await P.evaluate(() => ({ late: window.__lateEvents === true, babies: state.babies.length, events: state.events.length })); ok('(staged: her baby is there before her entry)', at.late && at.babies === 1 && !at.events, at); }
+  await has(P, { baby: 'Quillon', entry: 'evq1' });
   for (const tab of ['home', 'log', 'album', 'health']) {
     await P.evaluate((t) => go(t), tab); await sleep(250);
     ok('G her ' + tab + ' tab is drawn, with her baby and the bar below', await P.evaluate(() => { const a = document.getElementById('app'); return a.textContent.includes('Quillon') && !!a.querySelector('#scroll') && a.querySelector('#scroll').children.length > 0 && !!a.querySelector('.nav'); }));
@@ -584,7 +607,7 @@ async function until(fn, ms) {
   await P.evaluate(() => { state.babies[0].name = 'Bramwell'; persist(); viewingPreg = false; go('home'); }); await sleep(900);
   ok('(Bea\'s page is drawn)', (await where(P, 'Bramwell')).holds.includes('app'));
   await watchFor(P, 'Bramwell');
-  await signIn(P, 'ann@signoutpage.test'); ok('Ann boots', await booted(P, annUid)); await quiet(P);
+  await signIn(P, 'ann@signoutpage.test'); ok('Ann boots', await booted(P, annUid)); await quiet(P); await has(P, { baby: 'Quillon', midwife: 'Xanthe Vole' });
   await sleep(2500);
   const sw = await P.evaluate(() => ({ text: document.getElementById('app').textContent.includes('Quillon') || document.getElementById('app').textContent.includes('Xanthe'), nav: !!document.querySelector('#app .nav'), scroll: (document.getElementById('scroll') || { children: [] }).children.length }));
   ok('S her page is drawn, and still there after', sw.text && sw.nav && sw.scroll > 0, sw);
@@ -604,8 +627,9 @@ async function until(fn, ms) {
   H2.on('pageerror', (e) => errs.push(e.message));
   await reportCrash(H2, 'his second tab');
   await H2.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await lateEvents(H2);
   await H2.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 }); await ready(H2);
-  ok('(his second tab opens on the same Cubby)', await booted(H2, gilUid)); await quiet(H2);
+  ok('(his second tab opens on the same Cubby)', await booted(H2, gilUid)); await quiet(H2); await has(H2, { baby: 'Quillon' });
   await H2.evaluate(() => go('health')); await sleep(400);
   const h2in = await where(H2, 'Quillon'); ok('(and shows the baby)', h2in.holds.includes('app'), h2in);
   await H1.bringToFront();
@@ -690,6 +714,7 @@ async function until(fn, ms) {
     await leaves();
   }
   if (await una()) {
+    await until(() => R.evaluate(() => !!(state.pregnancy.kickOpen && state.pregnancy.contractionOpen)), 10000);
     const back = await R.evaluate(() => { const k = kickResume(), c = contractionResume(); return { kicks: k && k.count, kickAt: k && k.start, timerAt: c && c.start }; });
     ok('W and Una finds her own count and timer where she left them, on the server too', back.kicks === 3 && back.kickAt === hers.kickAt && back.timerAt === hers.timerAt && await onServer(), { back, hers });
   }

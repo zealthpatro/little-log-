@@ -124,7 +124,7 @@ const MUTANTS = [
   { id: 'M14', what: 'every save writes the record, family attached or not', sections: ['B'], red: ['B her returning boot writes nothing of her loss archive'],
     edits: [['  if (!localE2E) Store.save = async function () {};\n', ''], ['    if (!hhRef && localE2E) {', '    if (true) {']] },
   { id: 'M8', what: 'a switch drops the arriving account\'s outbox', sections: ['W'], red: ['W Yara\'s own unsent entries for that family are still on the phone'],
-    edits: [['if (auth.currentUser && hhRef && auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id);', 'if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id);']] },
+    edits: [['if (auth.currentUser && hhRef && auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id, outboxAt);', 'if (auth.currentUser && hhRef) dropOutbox(auth.currentUser.uid, hhRef.id, outboxAt);']] },
 ];
 function mutantStore(id) {
   const m = MUTANTS.find((x) => x.id === id);

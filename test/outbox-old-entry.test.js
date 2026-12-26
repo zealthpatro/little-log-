@@ -52,7 +52,7 @@ function phone(outbox, opts) {
     gotApp: true, gotEvents: false, booted: false, boots: 0, hydratedHistory: false, hid: 'H1', hhRef: { id: 'H1' },
     histRetryT: null, retryHistoryNow: null, histTry: 0, histAt: 0, histOut: false, navigator: { onLine: true }, setTimeout, clearTimeout, CustomEvent: function () {},
     replayEv: outbox, replayHold: null, replayLater: null, unsub: [], eventsRef, pushes: 0, dropped: false,
-    unackedEv: {}, blobBase: null, pushTimer: null, pushWhenHydrated: false, blobOut: 0, Date,
+    unackedEv: {}, blobBase: null, pushTimer: null, pushWhenHydrated: false, blobOut: 0, blobHeld: 0, leavingNow: false, eventsIn: false, Date,
     ing: () => ({ event: (d, id) => Object.assign({}, d, { id }) }), ingestId: (x) => x,
     stripMeta: (x) => x, noteServerAuthor() {}, letGoOfHeldHere() {}, rerender() {},
     scheduledPush() { ctx.pushes++; },
