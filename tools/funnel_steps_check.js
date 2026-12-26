@@ -16,6 +16,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         ' + JSON.stringify(x).slice(0, 300) : '')); } };
 
+// the sheet first run: still the rollout-off path; the story's funnel steps are test/onboard-story.test.js A10 and D4
+const { sheetsFirstRun, SHEETS } = require('../test/helpers/story-off.js');
 (async () => {
   const core = await import('file://' + path.join(__dirname, '..', 'workers', 'funnel', 'core.mjs'));
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
@@ -27,7 +29,8 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { 
   const errors = []; page.on('pageerror', (e) => errors.push(String(e.message || e)));
   const stepRequests = []; page.on('request', (r) => { if (r.url().indexOf('/api/step') >= 0) stepRequests.push(r.url()); });
   await page.evaluateOnNewDocument(() => { window.__cubbyStepTest = []; });
-  await page.goto(BASE + '/app/?e2e=onboard', { waitUntil: 'networkidle2', timeout: 40000 });
+  await sheetsFirstRun(page);
+  await page.goto(BASE + '/app/?e2e=onboard' + SHEETS, { waitUntil: 'networkidle2', timeout: 40000 });
   await sleep(800);
   const steps = () => page.evaluate(() => window.__cubbyStepTest.slice());
   const last = async () => { const s = await steps(); return s[s.length - 1]; };
@@ -130,8 +133,9 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { 
 
   console.log('\n5. off the production host, nothing leaves the device');
   const plain = await browser.newPage();
+  await sheetsFirstRun(plain);
   const leaks = []; plain.on('request', (r) => { if (r.url().indexOf('/api/step') >= 0) leaks.push(r.url()); });
-  await plain.goto(BASE + '/app/?e2e=onboard', { waitUntil: 'networkidle2', timeout: 40000 });
+  await plain.goto(BASE + '/app/?e2e=onboard' + SHEETS, { waitUntil: 'networkidle2', timeout: 40000 });
   await sleep(600);
   await plain.evaluate(() => { obStage('baby'); try { closeSheet(); } catch (e) {} openPro(undefined, undefined, 'settings'); });
   await sleep(600);

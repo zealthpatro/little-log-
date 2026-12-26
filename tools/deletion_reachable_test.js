@@ -69,7 +69,8 @@ function check(ok, label, detail) {
       try { document.getElementById('sheet').classList.remove('show'); } catch (e) {}
       // eslint-disable-next-line no-eval
       eval(fn + '()');
-      const app = document.getElementById('app');
+      // the first open is the full-screen story (#obStory) over #app; its first step carries Settings and Log out
+      const app = document.getElementById('obStory') || document.getElementById('app');
       const btns = [].slice.call(app.querySelectorAll('button,a[href],[onclick]'))
         .map((b) => (b.textContent || '').trim()).filter(Boolean);
       return { controls: btns };
@@ -78,7 +79,8 @@ function check(ok, label, detail) {
 
     // 1. A route off this screen that is not just "Log out".
     const hasSettings = await page.evaluate(() => {
-      const app = document.getElementById('app');
+      // the first open is the full-screen story (#obStory) over #app; its first step carries Settings and Log out
+      const app = document.getElementById('obStory') || document.getElementById('app');
       const el = [].slice.call(app.querySelectorAll('button,[onclick]'))
         .filter((b) => /settings/i.test(b.textContent || ''))[0];
       if (!el) return false;
