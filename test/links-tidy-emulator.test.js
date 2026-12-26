@@ -181,7 +181,8 @@ const ONLY = (process.env.LINKS_ONLY || '').split(',').filter(Boolean);
       await log(P); await correct(P, ada.id, 'Ada Rose'); ok(R + ' what she logs and corrects is on the server while Cubby is still open', !!(await until(async () => both(await there(F)), 10000)), await there(F));
       if (R !== 'QC') ok(R + ' and the link still waits', String(await links(F)) === '1,1', await links(F));
       const keep = await ctx.newPage(); if (R !== 'QK') { await P.goto('about:blank').catch(() => {}); await sleep(500); } await P.close();
-      const N = await page(ctx, false, false); ok('(' + R + ': she opens it once more)', await booted(N)); await sleep(2500); const then = await onPhone(N); ok(R + ' and both are there when she opens Cubby again', then.feeds === 1 && then.name === 'Ada Rose', then);
+      const N = await page(ctx, false, false); ok('(' + R + ': she opens it once more)', await booted(N)); await sleep(2500); await until(async () => { const t = await onPhone(N); return t.feeds === 1 && t.name === 'Ada Rose'; }, 10000); const then = await onPhone(N);   // children and entries come by two listeners, in either order
+      ok(R + ' and both are there when she opens Cubby again', then.feeds === 1 && then.name === 'Ada Rose', then);
       ok('(' + R + ': no error on the page)', !P.__errs.length && !N.__errs.length, P.__errs.concat(N.__errs)); await keep.close(); await ctx.close();
     }
     if (want('QT')) {

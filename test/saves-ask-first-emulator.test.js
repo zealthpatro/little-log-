@@ -199,6 +199,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       P.__wire.length = Q.__wire.length = 0; P.__asks = Q.__asks = 0; return { F, P, Q };
     };
     const verdict = async (R, F, P, Q, his, hers, judged) => {
+      if (judged) await until(async () => [await there(F), await here(P), await here(Q)].every((a) => his(a) && hers(a)), 10000);   // each phone hears of the last save in its own time
       const at = { server: await there(F), mia: await here(P), dan: await here(Q) };
       for (const k of Object.keys(at)) { const got = { his: his(at[k]), hers: hers(at[k]) }; if (judged) ok(R + ' both changes are there: ' + k, got.his && got.hers, got); else console.log('     OPEN, not judged, ' + k + ': ' + JSON.stringify(got) + (got.his && got.hers ? '' : '  <- one of the two is gone')); }
       console.log('     Dan sent ' + JSON.stringify(sent(Q)) + ', asked ' + Q.__asks + '; Mia sent ' + JSON.stringify(sent(P)) + ', asked ' + P.__asks);
@@ -247,7 +248,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     const again = async (ctx, down) => { const P = await page(ctx, false, false, down); P.__ok = await booted(P); await sleep(2500); return P; };
     const kept = async (R, F, N, is) => {
       const h = await here(N); ok(R + ' the change is there when he opens Cubby again', is(h), { ada: dose(h, ada.id, 0), robin: dose(h, rob.id, 0) });
-      ok(R + ' and it reaches the server', !!(await until(async () => is(await there(F)), 45000)), sent(N)); await quiet(N, 3000); ok(R + ' and stays there, on both', is(await there(F)) && is(await here(N)));
+      ok(R + ' and it reaches the server', !!(await until(async () => is(await there(F)), 45000)), sent(N)); await quiet(N, 3000); ok(R + ' and stays there, on both', is(await there(F)) && !!(await until(async () => is(await here(N)), 8000)));
       ok('(' + R + ': no error on the page)', !N.__errs.length, N.__errs); await N.browserContext().close();
     };
     if (want('K')) {
@@ -272,7 +273,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     if (want('B')) {
       console.log('\nB. no signal, he marks a dose and closes Cubby, opens it again without signal, and the page dies');
       const { F, Q } = await ready('B', true), ctx = Q.browserContext(); await signal(Q, false, true); await ROBIN[0](Q); await sleep(1500); await leave(Q, false);
-      const N = await again(ctx, true); ok('(B: Cubby opens without signal)', N.__ok); ok('B the change is on his screen without signal', ROBIN[1](await here(N))); await sleep(1500); await leave(N, true); await kept('B', F, await again(ctx), ROBIN[1]);
+      const N = await again(ctx, true); ok('(B: Cubby opens without signal)', N.__ok); ok('B the change is on his screen without signal', !!(await until(async () => ROBIN[1](await here(N)), 8000))); await sleep(1500); await leave(N, true); await kept('B', F, await again(ctx), ROBIN[1]);
     }
     // Fills the page's small storage to the last letter, then gives `room` letters back; says how much a next note may take.
     const fill = (P, room) => P.evaluate((r) => {
@@ -301,7 +302,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       console.log('\nT1. an earlier change of his own is still on its way when he makes the next');
       const { F, Q } = await ready('T1', true), is = (a) => NOTE[1](a) && ROBIN[1](a); Q.__hold = true; await NOTE[0](Q); ok('(T1: the first is on its way)', !!(await until(() => Q.__held.length, 8000)));
       await ROBIN[0](Q); await sleep(2500); ok('(T1: neither is on the server)', !NOTE[1](await there(F)) && !ROBIN[1](await there(F))); await letGo(Q);
-      ok('T1 both of his changes reach the server', !!(await until(async () => is(await there(F)), 45000))); await quiet(Q, 3000); ok('T1 and stay there, on both', is(await there(F)) && is(await here(Q)), [dose(await there(F), ada.id, 0), dose(await there(F), rob.id, 0)]);
+      ok('T1 both of his changes reach the server', !!(await until(async () => is(await there(F)), 45000))); await quiet(Q, 3000); ok('T1 and stay there, on both', is(await there(F)) && !!(await until(async () => is(await here(Q)), 8000)), [dose(await there(F), ada.id, 0), dose(await there(F), rob.id, 0)]);
       ok('(T1: no error on the page)', !Q.__errs.length, Q.__errs); await Q.browserContext().close();
     }
     if (want('TA')) {
@@ -376,7 +377,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       console.log('\n' + R + '. Dan stops the nap and locks his phone, and the page lives half a second more; his phone may have ' + (many ? 'several requests' : 'one request') + ' of its saves on the way');
       MANY = many; const { F, P, Q } = await ready(R); MANY = false; await nap(Q, ada.id); ok('(' + R + ': the nap runs, on both phones)', !!(await until(() => both(F, P, Q, (t) => runs(t, ada.id)), 12000))); await quiet(Q, 2500); await far(Q, 300);
       const n = sent(Q).length, w = Q.__wire.length, at = Date.now(); await wake(Q, ada.id); await lock(Q, at, 500); await sleep(1500); console.log('     requests on the save road, ms after the tap: ' + JSON.stringify(Q.__t.filter((x) => x[0] === 'write' && x[1] >= at).map((x) => x[1] - at)) + ', with ' + JSON.stringify(Q.__wire.slice(w).map((b) => [/\/events\//.test(b) ? 'the sleep' : '', /app\.timers/.test(b) ? 'the nap\'s end' : ''].filter(Boolean).join(' and '))));
-      ok(R + ' the finished sleep is on the server', (await slept(F)).length === 1); const over1 = !runs(await timers(F), ada.id), hers1 = !!(await until(async () => !runs(await mineT(P), ada.id), 5000));
+      ok(R + ' the finished sleep is on the server', !!(await until(async () => (await slept(F)).length === 1, 8000))); const over1 = !!(await until(async () => !runs(await timers(F), ada.id), 5000)), hers1 = !!(await until(async () => !runs(await mineT(P), ada.id), 5000));
       if (many) { ok(R + ' and there the nap is over', over1, await timers(F)); ok(R + ' on her phone too', hers1, await mineT(P)); } else console.log('     OPEN, as today, not judged: there the nap is over: ' + over1 + ', on her phone too: ' + hers1 + ' (the second request waits for the answer to the first)');
       await Promise.race([Q.browserContext().close().catch(() => {}), sleep(3000)]); await P.browserContext().close();
     }
@@ -430,14 +431,14 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       console.log('\n' + R + '. Dan marks a dose and at once starts a nap; the nap takes three seconds to get out' + (dies ? ', and the page dies meanwhile' : ''));
       const { F, P, Q } = await ready(R), ctx = Q.browserContext(); Q.__hold = NAP; await ROBIN[0](Q); await nap(Q, ada.id); ok('(' + R + ': the nap is on its way)', !!(await until(() => Q.__held.length, 3000))); await sleep(3000); ok(R + ' meanwhile the dose waits: not sent, not asked about', !Q.__asks && !parts(Q).some((x) => /vaccines/.test(x)), [Q.__asks, sent(Q)]);
       const box = await boxes(Q); ok(R + ' and it is on his phone', box.length === 1 && box[0].areas.includes('vaccines'), box.map((b) => b.areas)); let N = Q;
-      if (dies) { await leave(Q, true); N = await again(ctx); ok('ND it is there when he opens Cubby again', ROBIN[1](await here(N))); } else await letGo(Q);
+      if (dies) { await leave(Q, true); N = await again(ctx); ok('ND it is there when he opens Cubby again', !!(await until(async () => ROBIN[1](await here(N)), 8000))); } else await letGo(Q);
       ok(R + ' then both are on the server', !!(await until(async () => ROBIN[1](await there(F)) && runs(await timers(F), ada.id), 30000)), [await there(F).then(ROBIN[1]), await timers(F)]); await settle(P, N); ok(R + ' the dose went out once' + (dies ? '' : ', after one question'), parts(N).filter((x) => /vaccines/.test(x)).length === 1 && (dies || N.__asks === 1), [sent(N), N.__asks]);
-      ok(R + ' and both are on both phones', ROBIN[1](await here(P)) && ROBIN[1](await here(N)) && await both(F, P, N, (t) => runs(t, ada.id)), await show(F, P, N)); await over(R, P, N);
+      ok(R + ' and both are on both phones', !!(await until(async () => ROBIN[1](await here(P)) && ROBIN[1](await here(N)) && await both(F, P, N, (t) => runs(t, ada.id)), 10000)), await show(F, P, N)); await over(R, P, N);
     }
     if (want('N9')) {
       console.log('\nN9. Dan has marked a dose and his phone is asking; the server has answered, but he starts a nap before that answer is in, and Mia marks another dose');
       const { F, P, Q } = await ready('N9'); Q.__oldAnswer = true; await NOTE[0](Q); ok('(N9: the server has answered, his phone does not know yet)', !!(await until(() => Q.__old, 8000))); const old = await Q.__old; await nap(Q, ada.id); ok('N9 the nap does not wait for it', !!(await until(async () => runs(await timers(F), ada.id), 5000)) && !parts(Q).some((x) => /vaccines/.test(x)), sent(Q));
-      Q.__deaf = true; await SECOND[0](P); ok('(N9: hers is on the server)', !!(await until(async () => SECOND[1](await there(F)), 12000))); Q.__deaf = false; await old.rq.respond({ status: old.status, headers: old.headers, body: old.body }); ok('N9 that answer is thrown away and the server asked again', !!(await until(() => Q.__asks === 2, 8000)), Q.__asks); await settle(P, Q); ok('N9 and the nap still runs', await both(F, P, Q, (t) => runs(t, ada.id)), await show(F, P, Q)); await verdict('N9', F, P, Q, NOTE[1], SECOND[1], true);
+      Q.__deaf = true; await SECOND[0](P); ok('(N9: hers is on the server)', !!(await until(async () => SECOND[1](await there(F)), 12000))); Q.__deaf = false; await old.rq.respond({ status: old.status, headers: old.headers, body: old.body }); ok('N9 that answer is thrown away and the server asked again', !!(await until(() => Q.__asks === 2, 8000)), Q.__asks); await settle(P, Q); ok('N9 and the nap still runs', !!(await until(() => both(F, P, Q, (t) => runs(t, ada.id)), 10000)), await show(F, P, Q)); await verdict('N9', F, P, Q, NOTE[1], SECOND[1], true);
     }
     if (want('NA')) {
       console.log('\nNA. a child whose id has a dot in it');
