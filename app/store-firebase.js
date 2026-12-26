@@ -1673,7 +1673,9 @@
      It runs once per session, then again whenever there is an old-shape row or an orphan copy, or
      the members or the rows have changed since it last ran (ownerLinksSig): an older build's join
      uses a link without clearing its row, and the row would otherwise say "Link waiting" until a
-     relaunch. A change that lands while it runs is judged straight after. */
+     relaunch. A change that lands while it runs is judged straight after.
+     It writes only when there is something to put right: with nothing to do it reads and stops before
+     the commit. And it lets what she has just logged go first (tidyLater). */
   function maybeTidyOwnerLinks() {
     if (ownerLinksTidyBusy || !ownerLinksLoaded || ownerLinksDenied || deletingAccount || !hhRef) return;
     if ((window.LL.role || '') !== 'owner') return;
@@ -1689,9 +1691,14 @@
       tidyOwnerLinks(ref).then(function () {
         ownerLinksTidiedOnce = true; ownerLinksTidySig = sig; ownerLinksTidyBusy = false;
         if (ref === hhRef && ownerLinksSig() !== sig) maybeTidyOwnerLinks();
-      }, function (e) { console.warn('tidy links', e && e.code); ownerLinksTidyBusy = false; });
+      }, function (e) {
+        ownerLinksTidyBusy = false;
+        if (e === tidyLater) { setTimeout(function () { if (ref === hhRef) maybeTidyOwnerLinks(); }, 5000); return; }
+        console.warn('tidy links', e && e.code);
+      });
     }, 1200);
   }
+  var tidyNothing = new Error('no link to tidy'), tidyLater = new Error('a save goes first');
   function tidyOwnerLinks(ref) {
     if (!ref || ref !== hhRef || deletingAccount) return Promise.resolve();
     var FP = firebase.firestore.FieldPath, DEL = firebase.firestore.FieldValue.delete();
@@ -1717,26 +1724,33 @@
         var ls = await tx.get(db.collection('inviteLinks').doc(tokens[keys[i]]));
         links[keys[i]] = ls.exists ? (ls.data() || {}) : null;
       }
-      var hhArgs = [];
+      var hhArgs = [], todo = [];
       keys.forEach(function (k) {
         var l = links[k];
         var live = !!l && !(l.usedBy || l.consumed) && l.householdId === ref.id;
         if (!isLinkRowId(k)) {
           if (!live) { hhArgs.push(new FP('pendingLinks', k), DEL); return; }
           var nid = newLinkRowId(), r = rows[k] || {};
-          tx.set(ref.collection('ownerLinks').doc(nid), { token: k, at: r.at || Date.now(), expiresAt: r.expiresAt || 0 });
-          tx.update(db.collection('inviteLinks').doc(k), { rowId: nid });
+          todo.push(function () {
+            tx.set(ref.collection('ownerLinks').doc(nid), { token: k, at: r.at || Date.now(), expiresAt: r.expiresAt || 0 });
+            tx.update(db.collection('inviteLinks').doc(k), { rowId: nid });
+          });
           hhArgs.push(new FP('pendingLinks', k), DEL, new FP('pendingLinks', nid), r);
         } else if (has(k)) {
-          if (!live) { hhArgs.push(new FP('pendingLinks', k), DEL); tx.delete(ref.collection('ownerLinks').doc(k)); }
+          if (!live) { hhArgs.push(new FP('pendingLinks', k), DEL); todo.push(function () { tx.delete(ref.collection('ownerLinks').doc(k)); }); }
         } else {
-          if (live) tx.delete(db.collection('inviteLinks').doc(tokens[k]));
-          tx.delete(ref.collection('ownerLinks').doc(k));
+          todo.push(function () {
+            if (live) tx.delete(db.collection('inviteLinks').doc(tokens[k]));
+            tx.delete(ref.collection('ownerLinks').doc(k));
+          });
         }
       });
+      if (!todo.length && !hhArgs.length) throw tidyNothing;
+      if (window.LL.unsaved && window.LL.unsaved()) throw tidyLater;
+      todo.forEach(function (write) { write(); });
       // Field paths, never the whole map: a row someone else adds meanwhile is left as it is.
       if (hhArgs.length) { var txUpdate = tx.update; txUpdate.apply(tx, [ref].concat(hhArgs)); }
-    });
+    }).catch(function (e) { if (e !== tidyNothing) throw e; });
   }
   function membersMap(uid, r) { var m = {}; m[uid] = r; return m; }
   // PRIV-2: memberInfo (the circle-shared blob) no longer carries email addresses. A member's
