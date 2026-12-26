@@ -100,7 +100,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     const want = (R) => (!only || only.includes(R)) && (!ONLY.length || ONLY.includes(R));
     const page = async (ctx, older, hold, down, hers) => {
       ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
-      const P = await ctx.newPage(); P.__down = !!down; P.__deaf = false; P.__hold = !!hold; P.on('error', () => {}); P.__held = []; P.__holdAsk = false; P.__oldAnswer = false; P.__noAsk = false; P.__asks = 0; P.__t = []; P.__commits = 0; P.__lag = 0; P.__said = []; P.__sdk = []; P.__wire = []; P.__errs = [];
+      const P = await ctx.newPage(); P.__down = !!down; P.__deaf = false; P.__mute = false; P.__words = []; P.__hold = !!hold; P.on('error', () => {}); P.__held = []; P.__holdAsk = false; P.__oldAnswer = false; P.__noAsk = false; P.__asks = 0; P.__t = []; P.__commits = 0; P.__lag = 0; P.__said = []; P.__sdk = []; P.__wire = []; P.__errs = [];
       // What the app says in the console; Firestore's own lines about a lost connection are not the app's.
       P.on('console', (m) => { if (/^(warn|error)/.test(m.type())) (/@firebase|Failed to load resource|net::|WebChannel/.test(m.text()) ? P.__sdk : P.__said).push(m.text().slice(0, 260)); });
       P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
@@ -110,6 +110,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
         const u = rq.url(), db = u.indexOf(':' + FS_PORT + '/') >= 0;
         if (P.__down && (db || u.indexOf(':' + AUTH_PORT + '/') >= 0)) return rq.abort('internetdisconnected');
         if (P.__deaf && db && /\/Listen\/channel/.test(u)) return rq.abort('internetdisconnected');
+        if (P.__mute && db && /\/Listen\/channel/.test(u)) { P.__words.push(rq); return; } // the listener's words wait, until speak()
         if (db && rq.method() === 'POST' && /\/Write\/channel/.test(u)) {
           const b = decodeURIComponent((rq.postData() || '').replace(/\+/g, ' ').replace(/%(?![0-9A-Fa-f]{2})/g, '%25')); P.__wire.push(b); P.__t.push(['write', Date.now()]);
           if (P.__hold && (P.__hold === true ? /app\.vaccines/ : P.__hold).test(b)) { P.__held.push(rq); return; }
@@ -175,6 +176,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     const far = async (P, ms) => { P.__lag = ms; const c = await P.createCDPSession(); await c.send('Network.enable'); c.on('Network.requestWillBeSent', (e) => { if (e.type === 'Preflight') P.__t.push(['permission ' + e.request.url.replace(/^.*[/:]/, '').slice(0, 24), Date.now()]); }); c.on('Network.responseReceived', (e) => { if (/documents:batchGet/.test(e.response.url) && e.type !== 'Preflight') P.__t.push(['answer', Date.now()]); }); await c.send('Network.emulateNetworkConditions', { offline: false, latency: ms, downloadThroughput: -1, uploadThroughput: -1 }); };
     // As the phone tells the page: it is in front, or it is not.
     const seen = (P, v) => P.evaluate((x) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); }, v);
+    const speak = async (P) => { P.__mute = false; for (const rq of P.__words.splice(0)) await rq.continue().catch(() => {}); };
     const letGo = async (P) => { P.__hold = P.__holdAsk = false; for (const rq of P.__held.splice(0)) await rq.continue().catch(() => {}); };
     const settle = async (P, Q) => { await quiet(Q, 3500); await quiet(P, 3500); await quiet(Q, 500); await sleep(300); };
     const there = async (F) => { const a = (await read('households/' + F.HH)).app; return Object.fromEntries(AREAS.map((k) => [k, a[k] || (k === 'vaccines' ? {} : [])])); };
@@ -324,9 +326,14 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     if (want('ST')) {
       console.log('\nST. a tap falls into the very moment the answer is taken in');
       const { F, P, Q } = await ready('ST'); await signal(Q, false, true); await NOTE[0](Q); await sleep(2000); await SECOND[0](P); ok('(ST: hers is on the server)', !!(await until(async () => SECOND[1](await there(F)), 12000)));
-      await on(Q, rob.id, () => { let v = state.vaccines, done = false; window.__tapped = 0; const k = vaccinePlan()[0].id; Object.defineProperty(state, 'vaccines', { configurable: true, enumerable: true, get() { return v; }, set(x) { v = x; if (!done && x && Object.values(x).some((l) => (l || []).filter((d) => d.given).length > 1)) { done = true; Promise.resolve().then(() => { window.__tapped++; markVaccine(k); }); } } }); });
-      await sleep(1500); await signal(Q, true, true); ok('(ST: the tap fell there)', !!(await until(() => Q.evaluate(() => window.__tapped === 1), 30000))); await until(() => parts(Q).length, 15000);
-      ok('ST the tap is asked for by itself', !!(await until(() => Q.__asks >= 2, 15000)), Q.__asks); await settle(P, Q); await verdict('ST', F, P, Q, (a) => NOTE[1](a) && ROBIN[1](a), SECOND[1], true);
+      await on(Q, rob.id, () => { let v = state.vaccines, done = false; window.__tapped = 0; const k = vaccinePlan()[0].id; Object.defineProperty(state, 'vaccines', { configurable: true, enumerable: true, get() { return v; }, set(x) { v = x; if (!done && x && Object.values(x).some((l) => (l || []).filter((d) => d.given).length > 1)) { done = true; Promise.resolve().then(() => { window.__tapped = performance.now(); markVaccine(k); }); } } });
+        // The page itself writes down when it asks, by the same clock as the tap.
+        window.__asked = []; const X = XMLHttpRequest.prototype, open = X.open, send = X.send; X.open = function (m, u) { this.__to = String(u); return open.apply(this, arguments); }; X.send = function (b) { if (/\/documents:batchGet/.test(this.__to) && /\/households\/[^\/"]+"/.test(String(b))) window.__asked.push(performance.now()); return send.apply(this, arguments); }; });
+      // The listener's words wait until his first save is out: a word in between makes the app ask once more, and the row would take that for the tap's own question.
+      const asked = () => Q.evaluate(() => window.__asked.map((x) => Math.round(x - window.__tapped)));
+      await sleep(1500); Q.__mute = true; await signal(Q, true, true); ok('(ST: the tap fell there)', !!(await until(() => Q.evaluate(() => window.__tapped > 0), 30000))); ok('(ST: into the answer to a question the page wrote down)', (await asked()).some((x) => x < 0), await asked());
+      ok('(ST: a save is out, and no word from the listener yet)', !!(await until(() => parts(Q).length, 15000)) && Q.__words.length > 0, [parts(Q), Q.__words.length]); await sleep(1500); await speak(Q);
+      ok('ST the tap is asked for by itself', !!(await until(async () => (await asked()).some((x) => x > 0), 15000)), await asked()); console.log('     his questions, ms from the tap: ' + (await asked()).join(', ')); await settle(P, Q); await verdict('ST', F, P, Q, (a) => NOTE[1](a) && ROBIN[1](a), SECOND[1], true);
     }
     if (want('F')) {
       console.log('\nF. his phone hears the server, but no ask ever comes back');
@@ -408,8 +415,10 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       if (!want(R)) continue;
       console.log('\n' + R + '. Dan has no signal and starts Robin\'s nap; Mia has removed Robin; he has signal again, and ' + first);
       ECHO = true; const { F, P, Q } = await ready(R); ECHO = false; await signal(Q, false, true); await nap(Q, rob.id); await sleep(1200); const now = await there(F), t = await timers(F); delete t[rob.id]; await patch('households/' + F.HH, 'babies', now.babies.filter((b) => b.id !== rob.id)); await patch('households/' + F.HH, 'timers', t); await sleep(1500);
-      const gone = async () => !(await here(Q)).babies.some((b) => b.id === rob.id), heard = () => Q.evaluate(() => (window.__echo || []).length); if (R === 'N5A') Q.__deaf = true; else Q.__holdAsk = true; const before = await heard(); await signal(Q, true, true);
-      ok('(' + R + ': his phone knows that Robin is gone)', !!(await until(gone, 60000))); const n = await heard(); console.log('     ' + (n - before) + ' words from the listener by then, ' + Q.__asks + ' asked, ' + Q.__held.length + ' of them still open'); ok('(' + R + ': and it knows it from ' + (R === 'N5A' ? 'the answer' : 'the listener') + ')', R === 'N5A' ? n === before && Q.__asks > 0 : n > before && Q.__held.length > 0, [before, n, Q.__asks, Q.__held.length]);
+      // His phone writes down itself when Robin goes from it: on a broken copy the child is back within milliseconds.
+      await Q.evaluate((id) => { let v = state.babies; window.__gone = null; Object.defineProperty(state, 'babies', { configurable: true, enumerable: true, get() { return v; }, set(x) { v = x; if (!window.__gone && !(x || []).some((b) => b.id === id)) window.__gone = { who: id, at: performance.now(), heard: (window.__echo || []).length }; } }); }, rob.id);
+      const gone = () => Q.evaluate(() => window.__gone), heard = () => Q.evaluate(() => (window.__echo || []).length), from = await Q.evaluate(() => performance.now()); if (R === 'N5A') Q.__deaf = true; else Q.__holdAsk = true; const before = await heard(); await signal(Q, true, true);
+      ok('(' + R + ': his phone knows that Robin is gone)', ((await until(gone, 60000)) || {}).who === rob.id, await gone()); const note = (await gone()) || { heard: -1 }, n = note.heard; console.log('     Robin went ' + Math.round(note.at - from) + ' ms after he had signal again; ' + (n - before) + ' words from the listener by then, ' + Q.__asks + ' asked, ' + Q.__held.length + ' of them still open'); ok('(' + R + ': and it knows it from ' + (R === 'N5A' ? 'the answer' : 'the listener') + ')', R === 'N5A' ? n === before && Q.__asks > 0 : n > before && Q.__held.length > 0, [before, n, Q.__asks, Q.__held.length]);
       await sleep(2500); if (R === 'N5A') { Q.__deaf = false; await Q.setOfflineMode(true); await sleep(500); await Q.setOfflineMode(false); } else await letGo(Q); await settle(P, Q); const after = await timers(F); console.log('     sent: ' + JSON.stringify(sent(Q)));
       ok(R + ' and brings back neither the child nor a nap of that child', !runs(after, rob.id) && !(await there(F)).babies.some((b) => b.id === rob.id), after); ok(R + ' with nothing left owed', !(await Q.evaluate(() => window.LL.unsaved()))); await over(R, P, Q);
     }
