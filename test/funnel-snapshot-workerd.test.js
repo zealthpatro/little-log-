@@ -72,7 +72,11 @@ net.Socket.prototype.connect = function connect(...args) {
 };
 
 /* ---- the seeded world: a model the expected snapshot is derived from, and the same model in the emulator ---- */
-const NOW = Math.floor(Date.now() / 60000) * 60000;   // relative, not pinned: every time below is NOW plus or minus
+/* FUNNEL_STAGE_NOW_BACK_MS stages a run that read NOW before a UTC midnight and reaches the last part after it: NOW's day
+   is then not the Worker's day. The Worker's cron reads its own clock (scheduled() ignores scheduledTime), so the last
+   part can never be pinned to NOW, only kept clear of the days the sizes write. */
+const STAGE_BACK = Number(process.env.FUNNEL_STAGE_NOW_BACK_MS || 0);
+const NOW = Math.floor((Date.now() - STAGE_BACK) / 60000) * 60000;   // relative, not pinned: every time below is NOW plus or minus
 const INTERNAL = 'own0';
 function family(i) {
   const id = 'hh' + String(i).padStart(5, '0'), owner = 'own' + i, care = i % 3 === 0 ? 'care' + i : null;
@@ -281,7 +285,9 @@ function modulesOf(file) {
     let seeded = 0;
     for (const [k, n] of SIZES.entries()) {
       await seed(seeded, n); seeded = n;
-      const at = NOW + (k + 1) * DAY;          // a new UTC day each time, so each run is the day's first
+      // A new UTC day each time, so each run is the day's first; and from NOW + 2 days, so none is a day the last part's
+      // crons can reach (NOW's day, or the next if the run passes a midnight), whose row would then already be there.
+      const at = NOW + (k + 2) * DAY;
       console.log((k + 1) + '. ' + n + ' households: the snapshot alone, one invocation');
       const m = await invoke('funnel-only', at);
       measured[n] = m;
@@ -322,16 +328,17 @@ function modulesOf(file) {
     console.log('\n' + (SIZES.length + 2) + '. every cron in wrangler.toml (' + crons.join(' | ') + '), one invocation each, at ' + SIZES[0] + ' households');
     await fetch('http://' + EMU + '/emulator/v1/projects/' + PROJECT + '/databases/(default)/documents', { method: 'DELETE' });
     await seed(0, SIZES[0]);
-    const today = new Date().toISOString().slice(0, 10);
-    const todayRow = () => games.prepare('SELECT ok, reason FROM funnel_snapshots WHERE day = ?').bind(today).first();
+    // The cron that writes is the one whose invocation adds a row, on whatever day the Worker's own clock says.
+    const rowsNow = async () => ((await games.prepare('SELECT day, ok, reason FROM funnel_snapshots').all()).results || []);
     const shape = (c) => c.host + ' ' + c.path.replace(/\?.*$/, '').replace(/projects\/[^/]+\/databases\/\(default\)\/documents/, '…').replace(/(households|users|signinCodes)\/[^/:]+/g, '$1/{id}') + (c.body ? ' ' + ((/"collectionId":"([^"]+)"/.exec(c.body) || [])[1] || '') : '');
     const writers = [];
     for (const cron of crons) {
-      const before = await todayRow();
+      const had = new Set((await rowsNow()).map((r) => r.day));
       const tick = await invoke(cron, Date.now());
-      const after = await todayRow();
-      if (!before && after) writers.push({ cron, total: tick.total, ok: after.ok, reason: after.reason });
-      console.log('       "' + cron + '": ' + tick.fetches + ' fetches ' + JSON.stringify(byHost(tick.calls)) + ' + ' + tick.d1 + ' D1 calls = ' + tick.total + ' subrequests' + (!before && after ? ', wrote the snapshot' : ''));
+      const added = (await rowsNow()).filter((r) => !had.has(r.day));
+      const after = added[0] || null;
+      for (const r of added) writers.push({ cron, day: r.day, total: tick.total, ok: r.ok, reason: r.reason });
+      console.log('       "' + cron + '": ' + tick.fetches + ' fetches ' + JSON.stringify(byHost(tick.calls)) + ' + ' + tick.d1 + ' D1 calls = ' + tick.total + ' subrequests' + (after ? ', wrote the snapshot (' + after.day + ')' : ''));
       const paths = {}; for (const c of tick.calls) paths[shape(c)] = (paths[shape(c)] || 0) + 1;
       ok('"' + cron + '" stays at or under ' + TICK_CAP + ' subrequests (Workers Free: 50)', tick.total <= TICK_CAP, { total: tick.total, d1: tick.d1, fetches: paths });
     }
