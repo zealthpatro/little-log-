@@ -4830,10 +4830,13 @@
     pushTimer = setTimeout(pushNow, 350);
     saveOutbox();   // the changed areas are on this phone from the tap on, whatever becomes of the page
   }
-  /* `go`: nothing (the timer) lets a changed area out only by way of askFamily. A map (askFamily's answer) names the areas that
-     may go, each as it was merged. true hands over everything at once, as a sign-out does. */
+  /* Who sends what. A running nap or feed goes with every send. The timer and a page that hides (`go` is nothing) send the entries
+     and her own documents; a changed area leaves only by way of askFamily. askFamily (`go` is a map) sends the areas it names, each as it
+     was merged or handed over, and leaves the rest to the timer. So her journey goes out at the timer's pace and no faster: its listener
+     knows only the last one sent (pregSeen). A sign-out (`go` is true) sends everything, at once. */
   async function pushNow(go) {
-    if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; }
+    var areasOnly = !!go && go !== true;
+    if (pushTimer && !areasOnly) { clearTimeout(pushTimer); pushTimer = null; }
     if (!hhRef) return;
     /* Never write the shared record before we have read it. Without this a phone that signed in
        and pushed before its first household snapshot landed replaced the family's whole blob with
@@ -4844,7 +4847,7 @@
     var uidNow = auth.currentUser && auth.currentUser.uid;
     // Assign/repair ownership: the household owner on this device owns the pregnancy she holds.
     // (Maternal data is only ever written by its owner; this claims a new or legacy/offline one.)
-    if (state.pregnancy && (!state.pregnancy.ownerUid || state.pregnancy.ownerUid === 'local') && uidNow && window.LL.role === 'owner') {
+    if (!areasOnly && state.pregnancy && (!state.pregnancy.ownerUid || state.pregnancy.ownerUid === 'local') && uidNow && window.LL.role === 'owner') {
       state.pregnancy.ownerUid = uidNow;
       pregOwner = uidNow;
       ensureMaternalListeners(uidNow);
@@ -4854,7 +4857,7 @@
     // A rejected write (e.g. rules denial) un-marks its doc so the next push retries it, instead of
     // the old behaviour where the entry was marked synced up-front and a rejection was lost forever.
     // Offline is unaffected: pending promises never reject, and the SDK queue delivers them later.
-    Object.keys(cur).forEach(function (id) {
+    Object.keys(areasOnly ? {} : cur).forEach(function (id) {
       var ser = JSON.stringify(stripMeta(cur[id]));
       if (knownEvents[id] !== ser) {
         var n = noteEvWrite(id, knownEvents[id]);
@@ -4864,7 +4867,7 @@
           .catch(function (e) { if (knownEvents[id] === ser) delete knownEvents[id]; throw e; }));
       }
     });
-    Object.keys(knownEvents).forEach(function (id) {
+    Object.keys(areasOnly ? {} : knownEvents).forEach(function (id) {
       if (!cur[id]) {
         var oldSer = knownEvents[id], n = noteEvWrite(id, oldSer); delete knownEvents[id];
         writes.push(eventsRef.doc(docKey(id)).delete()
@@ -4931,10 +4934,13 @@
     /* Her own documents are queued now, beside the family's writes, not after the server has answered them (T95).
        Offline that answer never comes: a Log out stops waiting after 3 s and teardown forgets the family, so a
        journey tick or a reading saved with a family edit was never queued at all. Queued here, each sits in her
-       mutation queue on this phone and lands when she is next online and signed in. Each skips what it already sent. */
-    syncPregJourney(uidNow); // owner-only; writes the journey to the owner-owned pregnancy doc (Item 7)
-    syncMaternal(uidNow); // owner-only; writes her private categories to the protected mhealth docs
-    syncPregArchive(uidNow); // kept-after-loss memories -> her self-only users/{uid} doc
+       mutation queue on this phone and lands when she is next online and signed in. Each skips what it already sent.
+       The timer, a page that hides and a sign-out send them; askFamily's own sends do not (see above pushNow). */
+    if (!areasOnly) {
+      syncPregJourney(uidNow); // owner-only; writes the journey to the owner-owned pregnancy doc (Item 7)
+      syncMaternal(uidNow); // owner-only; writes her private categories to the protected mhealth docs
+      syncPregArchive(uidNow); // kept-after-loss memories -> her self-only users/{uid} doc
+    }
     try {
       await Promise.all(writes);
       pushNow._retryDelay = 0; pushNow._fails = 0;
@@ -5016,6 +5022,7 @@
      - No answer: again after 2, 4, 8 up to 30 s, and at once when something suggests a connection.
      - Never stuck: refused, or three asks without an answer over a minute while the listener does hear the server, and it
        is handed to Firestore's own queue. With no connection at all it waits: that queue would not get it out either. */
+  function handOver() { pushNow(snapshotBlobBase()); }   // every area that waits, as it is now
   function askLater(ms) { clearTimeout(askTimer); askTimer = setTimeout(askFamily, ms); }
   function askFamily() {
     if (!blobHeld || asking || !hhRef || !hhHydrated) return;
@@ -5029,12 +5036,12 @@
       over = true; clearTimeout(limit);
       if (turn !== askTurn || ref !== hhRef) return; // handed over or signed out meanwhile
       asking = false;
-      if ((snap && !snap.exists) || (!snap && e && e.code === 'permission-denied')) { pushNow(true); return; }
+      if ((snap && !snap.exists) || (!snap && e && e.code === 'permission-denied')) { handOver(); return; }
       if (!snap) {
         askFails++;
         if (askFails < 3 || Date.now() - blobHeld < 60000 || hhFromCache || navigator.onLine === false) { askLater(Math.min(30000, 1000 * Math.pow(2, askFails))); return; }
         try { if (window.cubbyTrack) window.cubbyTrack('save.failed', { error: 'deadline', retries: Math.min(50, askFails), offline: 'no' }); } catch (x) {}
-        pushNow(true); return;
+        handOver(); return;
       }
       askFails = 0;
       if (seen !== hhSeen || blobOut || hhOwnPending) { askFamily(); return; }
