@@ -326,6 +326,18 @@
     "close-offline": 75,
     "close-offline-mut": 150,
     "second-tab-emu": 46,
-    "second-tab-mut": 150
+    "second-tab-mut": 150,
+    "saves-ask-first-emu": 440,
+    "saves-ask-first-emu2": 440,
+    "saves-ask-first-emu3": 440,
+    "saves-ask-first-emu4": 440,
+    "saves-ask-first-emu5": 440,
+    "saves-ask-first-mut1": 440,
+    "saves-ask-first-mut2": 440,
+    "saves-ask-first-mut3": 440,
+    "saves-ask-first-mut4": 440,
+    "saves-ask-first-mut5": 440,
+    "signout-page-emu": 297,
+    "open-phone-baby-emu": 33
   }
 }
