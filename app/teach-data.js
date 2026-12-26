@@ -216,6 +216,25 @@
       one: 'They drifted off a while ago. Set when it actually started.',
       who: { stage: ['baby','child'] },
       earn: { on: 'sleep-logged-3' } },
+    showRhythm: { label: 'Today\'s rhythm', fn: 'showRhythm()', domain: 'log', depth: 'page',
+      one: 'How long your baby usually stays awake between naps, from your own logs of the last 14 days.',
+      who: { stage: ['baby'] },
+      earn: { on: 'sleep-logged-3' },
+      why: 'Whether a nap is coming is easier to judge when you can see what usually happens. This card reads it from your own logs, so it fits your baby and nobody else.',
+      matters: [
+        ['From your own logs, not a chart', 'It counts the gaps between naps you logged in the last 14 days. What it shows is what happened, never a forecast.'],
+        ['It waits until it has enough', 'Until there are 5 nap gaps, the card shows how many it has so far. A nap counts once its start and end are both logged.'],
+        ['Yours to hide, and bring back', 'Tap the cross to hide it from home. The switch in What you log brings it back, and so does this page.'],
+        ['Free until Pro opens', 'This will be part of Cubby Pro. It\'s free until Pro opens.', 'pro']
+      ],
+      how: [
+        'Log naps with a start and an end, and the card fills in by itself.',
+        'Read it on your home screen, under the last feed, sleep and nappy.',
+        'With twins, each baby gets their own lines.',
+        'Tap Hand over on the card to send the latest to whoever is with your baby.'
+      ],
+      payoff: 'You see what usually happens next, from your own days.'
+    },
     openEdit: { label: 'Fix an entry', fn: 'openEdit()', domain: 'log', depth: 'page',
       one: 'Wrong day, wrong time, a nap\'s wake time. Mistakes are meant to be fixable.',
       who: { stage: ['baby','child'] },
@@ -717,7 +736,26 @@
       get: 'The appointment starts from a record, which is usually what makes it a shorter conversation.'
     },
 
-    /* ---- Circle, sharing and privacy (12) ---- */
+    /* ---- Circle, sharing and privacy (13) ---- */
+    openHandover: { label: 'Hand over', fn: 'openHandover()', domain: 'circle', depth: 'page',
+      one: 'A short note for whoever has the baby next: last feed, sleep and nappy, and a line of your own.',
+      who: { stage: ['baby'] },
+      earn: { on: 'logs-10' },
+      why: 'The person taking over asks the same three things every time. This answers them in one message, from what you already logged, so you are not working it out at the door.',
+      matters: [
+        ['Only the three things they ask for', 'The last feed, sleep and nappy, each with its time and kind. Nothing else from Cubby goes into the note.'],
+        ['A line of your own', 'Add the one thing only you know, like where the spare clothes are. It sits just above the sign off.'],
+        ['What you read is what you send', 'The note is fixed when you open it. Copy or Share sends the words on your screen, nothing newer.'],
+        ['Free, and for anyone', 'They do not need Cubby to read it. It works in any messaging app, and it costs nothing.']
+      ],
+      how: [
+        'Tap Hand over on your home screen.',
+        'Read the note, and add a line of your own if you want to.',
+        'Copy it, or Share it straight to a message.',
+        'With twins, one note carries each baby.'
+      ],
+      payoff: 'Whoever has the baby next starts with the answers, not the questions.'
+    },
     openAddSomeone: { label: 'Add someone special', fn: 'openAddSomeone()', domain: 'circle', depth: 'chapter',
       one: 'Invite a partner, a grandparent, a nanny. What they log appears on your phone straight away.',
       who: { stage: null },
@@ -989,10 +1027,10 @@
       get: 'It is always yours to do and never needs anyone else to agree. The shared log stays with the circle, with your name taken off it.'
     },
     openPro: { label: 'Cubby Pro', fn: 'openPro()', domain: 'account', depth: 'chapter',
-      one: 'What Pro adds. You can register now, and it opens in January 2027.',
+      one: 'What Pro adds. You can register now, and we\'ll email you when it opens.',
       who: { stage: null, needs: 'pro' },
       what: 'What Pro adds, and how to register your interest in it.',
-      get: 'You can register now. Nothing is charged, and Pro does not go on sale until January 2027.'
+      get: 'You can register now. Nothing is charged, and Pro is not on sale yet.'
     },
     openProPortal: { label: 'Manage Pro', fn: 'openProPortal()', domain: 'account', depth: 'one',
       one: 'Your subscription, when there is one to manage.',
@@ -1022,9 +1060,15 @@
     /* First-run steps and one-sheet shortcuts (27 Nov 2026): reached only from the flow they belong to */
     openAddBabyFirstRun: 'The first-run form of Add a baby. Reached only from the stage picker; the capability is openAddBaby.',
     openFirstLogStep: 'The "What just happened?" step, shown once, straight after the first baby is added. A step, not a capability.',
+    openStoryJoin: 'The two full-screen welcome steps a partner sees once, straight after accepting an invite (app/onboard-story.js). The same job as openFirstRun, which is taught; a step, never a place a parent navigates to.',
     openRemindCustom: 'The Custom gap stepper inside the Reminders sheet, under Feeds or Pumping. A step inside openReminders, which is taught, and the stepper explains itself on screen.',
     openWidgetWhoFor: 'The "Who is this for?" picker a home-screen widget or long-press link opens when it does not name one baby (twins). A step inside that link, never a place a parent navigates to: one title and the babies\' names, nothing to teach.',
     openVisitDone: 'Records a whole vaccine visit from its card. The capability, recording a vaccine, is taught on openVaccine.',
+    openAlbumAdd: 'The camera button in the Album header. Labelled, and the Album tab tip says where it is. A menu of three taught things: a photo, a monthly photo, a moment.',
+    openAddMonthly: 'The month picker behind "Monthly photo" in the Add sheet. A step inside it.',
+    openAlbumMomentAdd: 'The idea picker behind "Moment" in the Add sheet. The capabilities are openMomentDetail and openCreateMoment, both taught.',
+    openAlbumPhoto: 'A tap on a photo in the Album. Opens that photo\'s own sheet; nothing to discover.',
+    openMemoryCardChooser: 'The month and photo picker for the monthly card. The capability is openMemoryCard, which is taught.',
     /* Plumbing, not capability */
     openDateTimePicker: 'The shared date and time picker. One component, reused everywhere, by design.',
     showOtherWays: 'Opens the "Other ways to sign in" fold on the sign-in screen of the iPhone home-screen app, after an email could not be delivered. A step inside showSignIn, which is taught, never a place a parent navigates to.',

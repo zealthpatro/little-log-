@@ -105,8 +105,38 @@ node tools/funnel_report.js
 ```
 
 It prints whether the snapshot job is alive BEFORE any number, because the report this replaced died
-silently for three weeks. The Worker writes one snapshot a day from its existing cron into D1 (`cubby-games`
-`funnel_snapshots`), and on Mondays mails the week to `ALERT_EMAIL`.
+silently for three weeks. The Worker writes one snapshot a day into D1 (`cubby-games` `funnel_snapshots`)
+from a cron of its own, hourly at :07 (`wrangler.toml`; the first run of a UTC day writes it, a failure retries
+the next hour, three tries a day), and on Mondays mails the week to `ALERT_EMAIL`. It has its own cron
+because Workers Free allows 50 subrequests per invocation: from 21 Nov to 20 Dec 2026 every snapshot died on
+that cap. It now asks Firestore one query per collection, about ten requests whatever the number of families
+(`test/funnel-snapshot-workerd.test.js` counts them).
+
+**One index makes it run at all. Created 21 Dec 2026:** the care-log read is one
+collection-group query on `events` filtered by `time`, and Firestore only builds that index at collection
+scope by itself. Without it every snapshot fails with the reason "events query 400: needs an index, the
+collection-group index on events.time, ascending". The emulator never enforces indexes, so no emulator gate
+can see this. It is tracked in `firestore.indexes.json` (wired in `firebase.json`), which mirrors production
+exactly: no composite indexes, and one field override on `events.time` that keeps the three automatic
+collection indexes (ascending, descending, array-contains) and adds the collection-group ascending one. An
+override REPLACES a field's automatic indexes, so never drop those three: the app's own time-ordered reads of
+a household's events use them (`test/funnel-worker.test.js` fails if one goes). To create it again (a new
+project, or after a reset), from the main checkout, logged in to the Firebase CLI as a project owner:
+
+```bash
+npx firebase-tools deploy --only firestore:indexes --project little-log-a9caa
+```
+
+Without `--force` it never deletes an index it does not know. Or in the console: Firestore, Indexes, Single
+field, Add exemption: collection ID `events`, field `time`, keep the three collection-scope boxes, tick
+"Collection group" Ascending. The tools service account cannot do it (403). Then, once it shows Enabled:
+
+```bash
+node tools/funnel_index_probe.js
+```
+
+It must print `HTTP 200 OK` and `FUNNEL-INDEX: PASS`. On 21 Dec 2026 it answered 400 FAILED_PRECONDITION
+before the index was created and 200 after.
 
 **Two secrets make it honest. Neither is set yet:**
 
@@ -144,8 +174,53 @@ every event ever logged into the Log tab, which is ~500ms of frozen phone per re
 the measured numbers, so it fails on a regression in kind (full-shell rebuild, unwindowed list,
 per-second document sweep), not on laptop noise.
 
-## If a push breaks prod — rollback
-- **Site/app (Cloudflare):** the dashboard keeps every deployment → Deployments → **Rollback** to the last good one (instant). Or `git revert` + push.
+## If the app crashes after a release
+
+A merge to main is a deploy, so a bad release reaches families within minutes. Work these five in order; each one
+names the tool that does it.
+
+1. **See it.**
+   - **The live-boot issue.** `.github/workflows/live-boot.yml` runs after every push to main (and by hand:
+     Actions > Live boot > Run workflow). It opens `/app/` on little-cubby.com in headless Chromium and WebKit
+     (WebKit is the engine inside iPhone Safari and the native app's WKWebView) at 390 and 320 px and fails
+     on any uncaught error or unhandled rejection, a first screen that never draws, a served `sw.js` CACHE
+     that is not main's, or `/api/health` or either apple-app-site-association path not answering 200. It
+     retries for 5 minutes while Cloudflare propagates, then opens an issue labelled `prod-down`, assigned
+     to the owner, so GitHub mails it. A second failure comments on the open issue instead of opening another.
+   - **The web crash report.** That issue's body and the run's log are it: each failure names the engine,
+     the width and the error with its first stack line. The app has no field crash reporter (never a
+     third-party SDK; a first-party one is not built yet), so reproduce with
+     `node tools/live_boot_check.js --engines=webkit` (Playwright: see the file's header), then
+     `node tools/gates.js --live`, which runs the same check once inside `nav-links(live)`.
+   - **iOS native crashes.** `node tools/crash_watch.js` (hourly on the ops clone) sorts TestFlight crash
+     reports into `~/cubby-reports/CRASHES.md`, one row per signature, with a brief per new crash in
+     `~/cubby-reports/crashes/`. Reproduce with `bash tools/ios_launch_smoke.sh`, which now launches on the
+     NEWEST installed iOS runtime by default and creates an iPhone on it if there is none.
+2. **Stop it (seconds, no git).** Cloudflare dashboard > Workers & Pages > `cubby` > Deployments > the last
+   good deployment > Rollback. `node tools/rollback.js` (a dry run, changes nothing) prints which commit
+   that is, as its step 0. The native apps load the live site, so this fixes them too, unless the crash is
+   in the native shell itself (a CRASHES.md row on a fresh build): no web rollback fixes that, so stop that
+   build's rollout in App Store Connect (the founder's call) and ship a fixed build.
+   The dashboard rollback leaves main holding the bad release, and the next push ships it again. Step 3
+   is not optional.
+3. **Make main match.** In a clean checkout: `node tools/rollback.js` to read the plan, then
+   `node tools/rollback.js --go`. It makes `hotfix/rollback-<stamp>` from main with the release merge
+   reverted (the tree is simulated first, so a revert that would conflict is refused before any branch
+   exists) and the service-worker CACHE bumped FORWARD past main's and production's, pushes it and opens a PR titled "Rollback: ...". `--bad=<sha>` rolls
+   back an older release and keeps everything merged after it. Merge the PR once its checks are green (CI on
+   the PR takes a while, which is why step 2 comes first); the
+   Live boot run on that merge must go green, with the served CACHE equal to main's.
+   Why forward: a phone that already took the bad build compares CACHE names; an old name would never make
+   it refetch. See "Rolling back the root service worker" below.
+4. **Fix.** From the rolled-back main, a `hotfix/<name>` branch that re-lands the release with the fix and
+   a test that goes red on the bad version, by PR like every change. If it changes what the native app is
+   built from (capacitor config, cap-web/, native-ios/, the cap_ios_* tools, package*.json), the pre-push hook
+   refuses its train push until `bash tools/ios_launch_smoke.sh` has passed on that tree.
+5. **Postmortem.** A blameless 5-whys in `docs/postmortems/` (template there), timeline dated from
+   `git log` before the whys, and the finding codified twice: a doc and a gate seen red. Close the
+   `prod-down` issue with its link.
+
+Also:
 - **Service worker stuck:** bump `app/sw.js` CACHE and redeploy; the SW is network-first for HTML/JS so a bump clears stale assets.
 - **Firestore rules:** the pre-hardening rules are the parent of commit `c2e3389` in git history — paste that back into the Firebase console (rules deploy is NOT via git push).
 
@@ -168,6 +243,9 @@ keeps a future backend swap (e.g. to Cloudflare D1) a contained job rather than 
 - `tools/serve.js` — local static server (:8080)
 - `tools/shot.js` — headless screenshots (the mcp preview tool is broken here; uses the system Chrome)
 - `tools/smoke.js` — app load smoke test
+- `tools/live_boot_check.js` — production boot in Chromium and WebKit at 390/320 px, signed out and in the signed-in shell (production's files through a local mirror, `?e2e=1`), live CACHE, every precached url 2xx and the worker really installed, health, AASA (the Live boot workflow, and `nav-links(live)`); a browser that cannot start is reported as the runner's problem, never as prod-down
+- `tools/rollback.js` — dry-run rollback plan; `--go` opens the rollback PR (see "If the app crashes after a release")
+- `tools/ios_sim_pick.js`, `tools/launch_smoke_record.js` — the iOS launch smoke's newest-runtime pick, and its per-tree, per-toolchain pass record that the pre-push launch gate and `tools/train.js --go` require
 - `tools/validate.js` — marketing static validation
 - `tools/uitest.js` — authed-UI harness: dead taps + WCAG contrast in both themes (`?e2e=1`)
 - `tools/perf_check.js` — jitter gate: render/tick budgets on a seeded 4-month history (`?e2e=1`)

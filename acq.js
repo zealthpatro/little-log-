@@ -85,7 +85,7 @@
       if (terms) {
         if (/Cubby Pro \(subscriptions/.test(v)) t.nodeValue = v.replace(/Cubby Pro \(subscriptions[^)]*\)/, 'Paid plans');
         else if (/Lemon Squeezy for payments,\s*/.test(v)) t.nodeValue = v.replace(/Lemon Squeezy for payments,\s*/, '');
-        if (PAID.test(v)) hide(p.closest('li,p') || p);
+        if (PAID.test(v) || /\bPro\b/.test(t.nodeValue)) hide(p.closest('li,p') || p);
         return;
       }
       if (!PRO.test(v)) return;

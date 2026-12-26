@@ -91,6 +91,7 @@ const TREE = [
   { name: 'reminder-claims', cmd: ['python3', 'tools/reminder_claims_check.py', '--self-test'] },
   { name: 'claude-md',      cmd: ['node', 'tools/claudemd_check.js', '--self-test'] },
   { name: 'hooks',          cmd: ['node', 'tools/hooks_check.js', '--self-test'] },
+  { name: 'window-const',   cmd: ['node', 'tools/window_const_check.js', '--self-test'] }, // a window.X read of a top-level const/let/class is always undefined
   /* One Node major everywhere, .nvmrc's: every setup-node step reads it and this node runs it (CI on 22 hid a hang the Mac's 26 never had, PR #90). */
   { name: 'node-parity',    cmd: ['node', 'tools/node_parity_check.js', '--self-test'] },
   /* Every route worker.js serves is in run_worker_first; an unlisted one is answered by the asset layer
@@ -100,6 +101,13 @@ const TREE = [
   /* The daily merge train (docs/RELEASE-TRAIN.md): green PRs only, CACHE-only sw.js conflicts settled,
      real conflicts skipped and aborted, CACHE ends above production. Real git in a temp repo. */
   { name: 'train',          cmd: ['node', 'tools/train.js', '--self-test'] },
+  /* test/helpers/app-record.js, which holds a test's hand-written record against one the app saved in the same run. */
+  { name: 'app-record',     cmd: ['node', 'test/helpers/app-record.js', '--self-test'] },
+  /* Two functions of one name in one scope: the later one wins and nothing says so. Read with Node's own acorn. */
+  { name: 'name-twice',     cmd: ['node', 'tools/name_twice_check.js'] },
+  { name: 'name-twice-red', cmd: ['node', 'tools/name_twice_check.js', '--self-test'] },
+  { name: 'left-on-page',   cmd: ['node', 'tools/left_on_page_check.js'] }, // every variable the page changes is cleared when someone leaves, or is on the list with its reason
+  { name: 'left-on-page-red', cmd: ['node', 'tools/left_on_page_check.js', '--self-test'] },
   /* Claims the app does not keep (item-by-item sharing, 170 countries, export for everyone). */
   { name: 'claims-truth',   cmd: ['python3', 'tools/claims_truth_check.py'] },
   { name: 'claims-truth-red', cmd: ['python3', 'tools/claims_truth_check.py', '--self-test'] },
@@ -107,12 +115,21 @@ const TREE = [
      (docs/clinical-review/approved.json; reviewer details stay private in $CUBBY_SIGNOFFS) or a 14-day
      safety fix (docs/clinical-review/safety-fixes.json); other pages hold at tools/clinical-lock-baseline.json. */
   { name: 'clinical-lock',  cmd: ['node', 'tools/clinical_lock_check.js', '--self-test'] },
+  /* One-command rollback (OPERATIONS.md, "If the app crashes after a release"): a temp origin and clone, the
+     revert is right, CACHE moves forward past main and live, a dry run changes nothing, refusals refuse. */
+  { name: 'rollback',       cmd: ['node', 'tools/rollback.js', '--self-test'] },
+  /* The iOS launch smoke grades the NEWEST installed iOS runtime, never an older one with an iPhone on it. */
+  { name: 'ios-sim-pick',   cmd: ['node', 'tools/ios_sim_pick.js', '--self-test'] },
   { name: 'deploy-excl',    cmd: ['node', 'tools/deploy_exclusion_check.js', '--self-test'] },
   /* The guard that keeps gates out of ~/Downloads, and the helper that sends their files elsewhere. */
   { name: 'downloads-guard', cmd: ['node', 'tools/gates.js', '--self-test-downloads'] },
   { name: 'gate-downloads',  cmd: ['node', 'tools/gate_downloads.js', '--self-test', 'url'] },
   /* What the summary prints of a failing gate: every FAIL line and the 3 after it survive the elision. */
   { name: 'failure-excerpt', cmd: ['node', 'tools/gates.js', '--self-test-excerpt'] },
+  /* A page error in a test with the real Firestore client says where it happened and what the server had just sent,
+     never what was in it (24 Dec 2026). --self-test breaks the helper seven ways first.
+     'url' because it opens Chrome: it serves its own page and ignores the address. */
+  { name: 'crash-report', cmd: ['node', 'test/crash-report.test.js', '--self-test', 'url'] },
   /* Every gate has a time limit (run() below): a gate that never ends, and what it started, are killed, its FAIL line
      names the limit and its last line, the next gate runs; each signal the runner ends on takes the running gate
      with it; the header names the gates with no recorded time. Against a real runner in a temp tree, with thirteen
@@ -135,7 +152,9 @@ const TREE = [
      and tools/web_shots.js; other servers still close their own, and nothing checks adoption. Real sockets. */
   { name: 'close-server',    cmd: ['node', 'tools/close_server.js', '--self-test'] },
   { name: 'preg-tick-race', cmd: ['node', 'test/preg-tick-race.test.js', 'url'] },
+  { name: 'quick-saves',    cmd: ['node', 'test/quick-saves.test.js', 'url'] }, // the server's answer to one save never takes away the next, not yet sent
   { name: 'two-caregivers', cmd: ['node', 'test/two-caregiver-journey.test.js', 'url'] },
+  { name: 'wide-sheet',     cmd: ['node', 'test/wide-sheet.test.js', 'url'] },   // a closed sheet never peeks under the framed wide layout (iPad, desktop)
   { name: 'mkt-contrast',   cmd: ['node', 'tools/marketing_contrast_check.js', 'url'] },
   { name: 'type',           cmd: ['node', 'tools/type_check.js', 'url'] },
   /* config/app reaches every phone with no deploy and no review, so the validator in front of it is
@@ -147,12 +166,35 @@ const TREE = [
   /* nav-links(live)'s matcher, held red against this repo's own 404 page, and its live half held to node:https
      (fetch() sends no navigation header, so it passed against the broken production). */
   { name: 'nav-links',      cmd: ['node', 'tools/live_nav_check.js', '--self-test'] },
+  /* The post-deploy boot check's rules held red without a browser: an uncaught error, a first screen never
+     reached, a missing engine, a CACHE behind the checkout, health or AASA not 200 (each against a staged
+     server), and the wiring: nav-links(live) runs it and .github/workflows/live-boot.yml retries and files prod-down. */
+  { name: 'live-boot',      cmd: ['node', 'tools/live_boot_check.js', '--self-test'] },
   /* The alert pills are one component now, and their buttons are named actions run by one listener.
      The contract (escaped text, ids as data, a closed registry) is held statically here... */
   { name: 'alert-pill',     cmd: ['node', 'tools/alert_pill_check.js', '--self-test'] },
   /* The second component, the icon-title-subtitle row, held the same way; it also ratchets the
      hand-written .set-item rows that are left, so they can only move onto it. */
   { name: 'set-item',       cmd: ['node', 'tools/set_item_check.js', '--self-test'] },
+  /* The third, the card that asks her one thing (coach marks, the install card, the team's card from
+     config). Seen red on a5d014c8, the tree before it: 11 of 13 checks. Its calls come from tools/js_scan.js,
+     which lexes the scripts, and check 13 runs the real call sites. It ratchets the cards the modules
+     still write themselves and the other ask looks, so none can grow. */
+  { name: 'ask-card',       cmd: ['node', 'tools/ask_card_check.js', '--self-test'] },
+  /* The fourth component, the chip rail (chip, chipRow): the Health log sheets' rails, one of which carried a
+     doctor's id, written by any member of the circle, inside an onclick string. Escaping, actions as values,
+     the class, the icon, the rail, two goldens, purity, the four sheets, exact ratchets on the hand-written
+     chips and rails left (20 and 12), registry acts and raw text at every call, and exactly seven call sites.
+     Seen red on ff530a4c, the tree before it: 12 of 12 checks. */
+  { name: 'chip',           cmd: ['node', 'tools/chip_check.js', '--self-test'] },
+  /* The fifth component, the segmented control (segRow): 17 strips were hand-written, 16 of them with onclick
+     strings (a guardian's uid, which a member of the circle writes, among their values), plus setItem's own.
+     Escaping, actions as values, the classes, ids and group label, the strip, three goldens, purity, an
+     exact ratchet at 0 on hand-written .seg and .seg-full however the class is built (a ternary, a
+     concatenation, className, classList), registry acts and raw text at every call (setItem's strips too),
+     exactly 18 call sites with no other use, and every option's label matching the value it sends (On sends
+     true, Boy sends M, by a table in the gate). Seen red on 3e11a036, the tree before it: 12 of 12. */
+  { name: 'seg',            cmd: ['node', 'tools/seg_check.js', '--self-test'] },
   /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
      contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
   { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },
@@ -165,6 +207,8 @@ const TREE = [
      dose pill, not any pill: the month card sits beside it 89 days a year. It cannot judge a missed
      "set times" slot in the four minutes around midnight, and fails there rather than guess. */
   { name: 'medalarm',       cmd: ['node', 'tools/medalarm_test.js', 'url'] },
+  /* One dose, one alert, however many tabs are open; and a tab nobody is looking at never uses the alert up. */
+  { name: 'medalarm-tabs',  cmd: ['node', 'tools/medalarm_two_tabs_test.js', 'url', '--self-test'], mut: mutOf('tools/medalarm_two_tabs_test.js', MUT_APP, 'tools/gate_downloads.js') },
   { name: 'grid',           cmd: ['node', 'tools/grid_check.js'] },
   { name: 'type-scale',     cmd: ['node', 'tools/type_scale_check.js'] },
   /* design-doc checks design/DESIGN-SYSTEM.md against the code in both directions, which is the
@@ -180,8 +224,20 @@ const TREE = [
   { name: 'touch-target',    cmd: ['node', 'tools/touch_target_check.js', 'url'] },
   { name: 'ipad-duo-polish', cmd: ['node', 'test/ipad-duo-polish.test.js', 'url'] },
   { name: 't88-ios-email-first', cmd: ['node', 'test/t88-ios-homescreen-email-first.test.js', 'url'] },
+  /* While Cubby keeps things quiet for one parent, her Home congratulates nobody and offers nothing; a dose, a vaccine,
+     an illness, a fever and a visit still show. --self-test: 11 broken copies, each turns its own row red. */
+  { name: 'quiet-home',      cmd: ['node', 'test/quiet-home.test.js', 'url', '--self-test'], mut: mutOf('test/quiet-home.test.js', MUT_APP) },
   { name: 't86-loss-notes', cmd: ['node', 'test/t86-loss-notes.test.js', 'url'] },
   { name: 't87-undo-firstrun-meds', cmd: ['node', 'test/t87-undo-firstrun-meds.test.js', 'url'] },
+  /* T124: Undo and the reminder, tapped with page.touchscreen at their own place, never .click(); the five
+     Undo toasts at 390 and 320, light and night. Red on main: Undo inherited .toast's pointer-events:none. */
+  { name: 'toast-tap', cmd: ['node', 'test/toast-tap.test.js', 'url'] },
+  /* Every tab, Settings, a sheet and each toast state: a visible control a touch cannot reach (pointer-events:none),
+     or an invisible layer that catches one, is red. Red on main for both T124 faults; --self-test plants one of each. */
+  { name: 'tap-reach', cmd: ['node', 'test/tap-reach.test.js', 'url'] },
+  // T126: Undo toasts one line at 390 and never cut at 320; Undo stays 8 s and its clock stops under a finger
+  { name: 'toast-fit', cmd: ['node', 'test/toast-fit.test.js', 'url'] },
+  { name: 'tap-reach-self', cmd: ['node', 'test/tap-reach.test.js', 'url', '--self-test'] },
   { name: 'contrast',        cmd: ['node', 'tools/contrast_check.js', 'url'] },
   { name: 'motion',          cmd: ['node', 'tools/motion_check.js', 'url'] },
   { name: 'surface-token',   cmd: ['node', 'tools/surface_token_check.js', 'url'] },
@@ -204,6 +260,9 @@ const TREE = [
   { name: 'perf',           cmd: ['node', 'tools/perf_check.js', 'url'] },
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
+  { name: 'bottle-units',   cmd: ['node', 'tools/bottle_units_check.js', 'url'] }, // 01: bottle totals are one physical amount whatever the unit or order: day recap, copied week, printed report, the unit toggle
+  { name: 'voice-nap',      cmd: ['node', 'tools/voice_nap_check.js', 'url'] }, // "she is awake" ends a running nap; a spoken unit leaves the household's unit
+  { name: 'photo-export',   cmd: ['node', 'tools/photo_export_check.js', 'url', '--self-test'], mut: mutOf('tools/photo_export_check.js', MUT_APP) }, // the copy a family downloads holds every photo their record names, and says what this phone does not hold yet
   { name: 'info-dot',       cmd: ['node', 'tools/info_dot_check.js', 'url'] },
   { name: 'flow-walk',      cmd: ['node', 'tools/flow_walk.js', 'url'] },
   { name: 'sleep-timer',    cmd: ['node', 'tools/sleep_timer_check.js', 'url'] },
@@ -218,9 +277,16 @@ const TREE = [
   { name: 'poster-layout',   cmd: ['node', 'tools/poster_layout_check.js', 'url'] },
   { name: 'album-copy',      cmd: ['node', 'tools/album_copy_check.js', '--self-test'] },   // Album copy (T51): no em dash, possessive inside the bold name; seen red on 4db9d98e
   { name: 'grow-video',      cmd: ['node', 'test/grow-video.test.js', 'url'] },   // Watch them grow (6A): seen red on 6731b9de before the feature, 16 of 25 failing
+  { name: 'album-s2',        cmd: ['node', 'test/album-s2.test.js', 'url'] },   // Album S2 + boards 1A-5A (founder 24 Dec 2026); seen red on 34f1d47a, 54 of 64 failing
+  { name: 'card-text',       cmd: ['node', 'test/card-text.test.js', 'url'] },   // words drawn on a photo never touch; seen red on 0023ee72
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
-  { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url'] },
+  { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url', '--self-test'] },
+  /* Today's rhythm (spec 2026-12-24): the hand-over note is an allowlist, planted medicine, mood and pregnancy entries
+     never reach it; midnight, a clock change and twins. Pure node, plus the sheet's and the card's own code from index.html
+     run in node. Every broken copy listed in the file seen red. */
+  { name: 'rhythm',          cmd: ['node', 'tools/rhythm_check.js', '--self-test'], mut: mutOf('tools/rhythm_check.js', 'app/rhythm.js', 'app/index.html', 'app/sw.js') },
+  { name: 'changed',         cmd: ['node', 'tools/changed_check.js', '--self-test'], mut: mutOf('tools/changed_check.js', 'app/changed.js', 'app/rhythm.js', 'app/since-rules.js', 'app/usage-allowlist.js', 'app/index.html') },
   { name: 'fever-net',       cmd: ['node', 'tools/fever_safety_net_check.js', 'url'] },
   { name: 'family-entry',    cmd: ['node', 'tools/family_entry_mode_check.js', 'url'] },
   { name: 'first-entry',     cmd: ['node', 'tools/first_entry_line_check.js', 'url'] },
@@ -236,6 +302,20 @@ const TREE = [
   { name: 'week-detail',     cmd: ['node', 'tools/week_detail_check.js', 'url'] },   // every week-detail line sourced and text-locked; partner heading; nothing after a loss
   { name: 'timer-banner',    cmd: ['node', 'tools/timer_banner_tap_check.js', 'url'] },
   { name: 'jaundice',        cmd: ['node', 'tools/jaundice_symptom_check.js', 'url'] },
+  /* The ask card, tapped for real: a coach mark's Got it and the install card's Not now remember what they
+     should, and Add to home screen reaches the guided install. The static ask-card gate holds the markup.
+     Seen red on a copy whose Got it, Not now and Add to home screen each carried the wrong action or value. */
+  { name: 'ask-card-taps',   cmd: ['node', 'tools/ask_card_taps_check.js', 'url'] },
+  /* The chip rail, tapped for real in the four Health sheets: each tap lands in the draft the sheet saves, a
+     doctor is chosen and let go by the id the household wrote, and an id with quotes, brackets and an
+     ampersand arrives exactly. Seen red on a copy whose doctor chip dropped its id. */
+  { name: 'chip-taps',       cmd: ['node', 'tools/chip_taps_check.js', 'url'] },
+  /* The segmented controls, tapped for real at 320px: every button of every strip, each as a round trip with
+     the state read before and after (Log and Album's tabs, the stage sheet, the sex control in four sheets,
+     reminders, news and Offers, quiet hours, guardians with a uid carrying quotes and brackets, the guess
+     game and every reveal, gentle mode, every condition, glucose timing, nausea). After each tap the strip
+     shows its options and marks what the state says. Seen red on 42 copies, each breaking one button. */
+  { name: 'seg-taps',        cmd: ['node', 'tools/seg_taps_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },
@@ -270,6 +350,16 @@ const TREE = [
   { name: 'vax-calendar',   cmd: ['node', 'tools/vax_calendar_check.js', 'url'] },
   { name: 'homelogs',       cmd: ['node', 'tools/homelogs_gate.js', 'url'] },
   { name: 'offline',        cmd: ['node', 'tools/offline_gate.js', 'url'] },
+  /* Nunito Sans and Fraunces are kept from the first open and after every release, in a real Chrome with the server
+     gone; a font answering 500 or never answering does not hold up a new version. Seen red on bd7284b3 (#130), and
+     on four breaks: the fonts put in ASSETS, no time limit, a cached fonts.css trusted, a 500 kept. Its own
+     servers; 'url' only marks it as a Chrome gate. */
+  { name: 'offline-fonts',  cmd: ['node', 'test/offline-fonts.test.js', 'url'] },
+  /* A link into Cubby (each home-screen shortcut, an invite, a sign-in link) opens the saved app with no signal and
+     when our server answers 5xx, on a server that redirects /app/index.html as production does: that redirect broke
+     it on the live site only. A 404 stays a 404 and no error is saved. Its own servers. */
+  { name: 'sw-saved-app',   cmd: ['node', 'test/sw-saved-app.test.js', 'url'] },
+  { name: 'sw-saved-app-mut', cmd: ['node', 'test/sw-saved-app.test.js', 'url', '--self-test'], mut: mutOf('test/sw-saved-app.test.js', MUT_APP), mutOnly: true },
   /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
      blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
      false, a safety hide at 8 s, and a NATIVE one in native-ios/App/CubbyLaunch.swift that gives touches
@@ -280,6 +370,11 @@ const TREE = [
      from the app's real safe areas (a Face ID iPad was 20 pt off), the lines restart after the fail card.
      Seen red on 91eda505. */
   { name: 'splash-unit',    cmd: ['node', 'test/splash-unit.test.js'] },
+  /* The native launch screen as the system is handed it: no launch image over 1024 px (a 2732 px one drew
+     every cold start BLACK until 2026-12-17), every image and colour the storyboard names exists, also in the
+     compiled Assets.car, cream in dark mode too, and the bear's size and place are the web splash's. Goes red
+     on purpose five or six ways each run (the plants). Seen red on 75551407, the 49.1 build. */
+  { name: 'launch-screen',  cmd: ['node', 'tools/launch_screen_check.js'] },
   /* A boot script lost or broken (store-firebase.js, firebase-init.js) gives a calm card and "Try again",
      never a blank screen with nothing to tap. Seen red on gh/main 747bfdfe (body '' for 12 s). */
   { name: 'boot-lost-script', cmd: ['node', 'test/boot-lost-script.test.js', 'url'] },
@@ -298,10 +393,11 @@ const TREE = [
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
+  { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
   { name: 'boot-one-account', cmd: ['node', 'test/boot-one-account.test.js'] }, // a boot answers only the account it started for (red on main 0ad138a3)
-  { name: 'quick-close',    cmd: ['node', 'test/quick-close.test.js'] },    // an entry logged just before a reload or close is kept: flush on hide, outbox, guarded replay
+  { name: 'quick-close',    cmd: ['node', 'test/quick-close.test.js'] },    // an entry logged just before a reload or close is kept: flush on hide, outbox, guarded replay, her own unanswered save is never someone else's change (T120)
   { name: 'history-failsafe', cmd: ['node', 'test/history-after-failsafe.test.js'] }, // a failsafe boot still reads the whole history (red on gh/main 747bfdfe)
   { name: 'outbox-boot',    cmd: ['node', 'test/outbox-old-entry.test.js'] },  // a stored outbox never stops the boot; an old entry's edit is kept (red on gh/main 747bfdfe)
   { name: 'refused-save',   cmd: ['node', 'test/refused-save-toast.test.js'] }, // a refused save is said once, in DESIGN.md §A7 voice (red on gh/main 747bfdfe)
@@ -321,12 +417,20 @@ const TREE = [
   { name: 'push-reminder-cats', cmd: ['node', 'test/push-reminder-cats.test.js'] },
   { name: 'signin-canary',  cmd: ['node', 'test/signin-canary.test.js'] },
   /* The funnel: derivation, Worker, client, and the plan they all answer to. Each proven red. */
+  { name: 'prelaunch', cmd: ['node', 'test/prelaunch.test.mjs'] },
+  { name: 'handover-pilot', cmd: ['node', 'tools/handover_pilot.mjs', '--self-test'] },
   { name: 'funnel-core',    cmd: ['node', 'test/funnel-core.test.js'] },
   { name: 'funnel-worker',  cmd: ['node', 'test/funnel-worker.test.js'] },
   /* The native wrapper routes each link once per open (getLaunchUrl answers with the process's LAST link on
      every page load; a sign-in link looped on it, 16 Nov 2026) and keeps a token invite link. --self-test
      first turns every rule red on a mutated copy of app/native-bridge.js. */
   { name: 'native-deeplink', cmd: ['node', 'test/native-deeplink.test.js', '--self-test'] },
+  /* Apple's privacy manifest: parses, tracking false, no tracking domains, and bundled by cap_ios_configure.rb.
+     Tracked files only, never the local ios/ project. --self-test stages nine failures first. */
+  { name: 'privacy-manifest', cmd: ['node', 'tools/privacy_manifest_check.js', '--self-test'] },
+  /* The native error page shows only for a real failure (offline, site unreachable), never for a cancelled load
+     (-999) that is a sign-in or invite link arriving. Compiles native-ios/CubbyLoadFailure.swift on a Mac. */
+  { name: 'native-error-page', cmd: ['node', 'tools/native_error_page_check.js', '--self-test'] },
   { name: 'sender-name', cmd: ['node', 'test/sender-name.test.js'] },   // a sender's own name never reads as an address or a claim
   { name: 'funnel-steps',   cmd: ['node', 'tools/funnel_steps_check.js', 'url'] },
   /* The plan, both allowlists and the App Store answers agree (admin spec §14 tracking-plan, extended).
@@ -369,6 +473,19 @@ const TREE = [
      three setItem rows and one closed fold, no emoji, a short sub; the privacy line on the baby and feed sheets;
      the greeting by first name; "Bo is all set up". Seen red on main 0ad138a3 (38 failed). */
   { name: 'onboarding-calm', cmd: ['node', 'test/onboarding-calm.test.js', 'url'] },
+  /* The full-screen first open (app/onboard-story.js, founder 24 Dec 2026): every path by real clicks and the
+     records it leaves, no auto-advance and no tap zones, back edits rather than duplicates, the joining partner,
+     See the welcome again writes nothing, config words, skips and rollout off, the R1/C7 primer, offline, copy,
+     reduced motion, 320 by 640, the reminder ask. Seen red on 14 mutated trees, each on its own line: auto-advance (B1), a dropped
+     privacy line (A5), a second baby on back (C2), a dose in the primer (I2), an em dash (K1), no reduced-motion
+     fade (L1), a skip of who (H4), replay that persists (G4), replay that counts (G4), replay choices live (G2),
+     a too-wide title (N1), the button pushed off screen (N2), the story left over a caregiver screen (E4), the phone asked cold after Not now (I5). */
+  { name: 'onboard-story',   cmd: ['node', 'test/onboard-story.test.js', 'url'] },
+  /* Font-harness findings (17 Dec 2026): at 320px the first-run chooser's top (the "Cubby" wordmark) sat above
+     scrollTop 0, and the running-timer banner pushed Stop past its edge; and a cold load fetched the same
+     variable-font bytes once per weight. Seen red on main 94a92a31 (v506): 28 failed. --self-test stages each
+     failure on the fixed tree (the old centring, a too-wide Stop, two weights on two identical files). */
+  { name: 'narrow-fonts',   cmd: ['node', 'test/narrow-and-fonts.test.js', 'url', '--self-test'] },
   /* A link invite is signed with the sender's first name, the way the email invite is (inviterName), not the
      bear label. Static; --self-test stages the old nameForUid expression and requires it red. */
   { name: 'inviter-name',   cmd: ['node', 'test/inviter-name.test.js', '--self-test'] },
@@ -450,6 +567,9 @@ const TREE = [
      Offline: a TestFlight text log and a simulator .ips of one crash share a signature, known/new/regressed
      follow the build numerically, each alert fires once, and no tester address reaches a report. */
   { name: 'crash-watch',    cmd: ['node', 'tools/crash_watch.js', '--self-test'] },
+  /* daily-watch: is the app up, does sign-in pass, are the numbers written (tools/daily_watch.js, launchd
+     com.cubby.daily-watch). Offline: every verdict from fixtures, and a known problem is not news twice. */
+  { name: 'daily-watch',    cmd: ['node', 'tools/daily_watch.js', '--self-test'] },
   /* No "Continue with Apple" on Android (founder A-9, 27 Nov): appleBtnHtml lifted into a vm with Capacitor
      stubbed as android, ios and absent. Watched red on the parent and on a mutant that hides it on iOS too. */
   { name: 'apple-button-android', cmd: ['node', 'test/apple-button-android.test.js'] },
@@ -463,6 +583,7 @@ TREE.push(
      naming its path, the backup posture (A-14) run on flipped copies. */
   { name: 'android-configure', cmd: ['node', 'test/android-configure.test.js'] },
   { name: 'test-wiring',    cmd: ['node', 'tools/test_wiring_check.js', '--self-test'] },
+  { name: 'swapped-copy',   cmd: ['node', 'tools/swapped_copy_check.js', '--self-test'] }, // a test that serves its own copy of an app file bypasses the service worker, or it may run the real one
   /* The pre-push refusal of product code with no test, proven in a throwaway repo. */
   { name: 'change-test',    cmd: ['node', 'tools/change_test_check.js', '--self-test'] },
   /* The real .githooks/pre-push, fed git's stdin: main refused up front, no gates on a branch push, and the
@@ -495,6 +616,7 @@ TREE.push(
   { name: 'family-portrait', cmd: ['node', 'tools/family_portrait_check.js', 'url'] },
   { name: 'household-name', cmd: ['node', 'tools/household_name_check.js', 'url'] },
   { name: 'invite-arrival', cmd: ['node', 'tools/invite_arrival_check.js', 'url'] },
+  { name: 'invite-while-open', cmd: ['node', 'test/invite-while-open.test.js', 'url', '--self-test'] },   // T139: an invite link into the open, signed-out app
   { name: 'mkt-type',       cmd: ['node', 'tools/marketing_type_check.js', 'url'] },
   { name: 'rerender',       cmd: ['node', 'tools/rerender_gate.js', 'url'] },
   { name: 'avatar',         cmd: ['node', 'tools/avatar_test.js', 'url'] },
@@ -522,6 +644,7 @@ TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal
   { name: 'widget-native-contract', cmd: ['node', 'test/widget-native-contract.test.js'] },   // the exact payload the web sends passes the binary's acceptance rules (owner tag, version, keys, plugin args), read from the Swift when present (T98)
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
+  { name: 'widget-fonts',  cmd: ['node', 'tools/woff2_to_ttf.js', '--self-test'] },   // the widget's TTFs come from app/fonts through this converter
   { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
   { name: 'sw-idle-reload', cmd: ['node', 'test/sw-idle-reload.test.js', 'url'] },   // a new build reaches an open app, never over a sheet, a field, an unsent write or a sign-in ('url' marks it as needing Chrome; it serves itself)
   { name: 'widget-deeplink', cmd: ['node', 'test/widget-deeplink.test.js', 'url'] },   // widget and shortcut links: the right sheet, the right baby, once per launch, never Pro
@@ -575,7 +698,14 @@ const LIVE_GATES = [
   { name: 'admin(live)',      cmd: ['node', 'tools/admin_live_check.js'] },
   /* The sign-in link and a shared game link, asked the way a BROWSER asks (a navigation): from 8 Jul to
      17 Nov 2026 both got the 404 page in every browser while every script still reached the Worker. */
+  /* ...and, since 28 Nov 2026, the app itself opened in Chromium and WebKit at 390 and 320 px (tools/live_boot_check.js). */
   { name: 'nav-links(live)',  cmd: ['node', 'tools/live_nav_check.js'] },
+  /* The browser half of that check held red on THIS tree in a staged production: a throw at boot, an unhandled
+     rejection, a page whose scripts never ran. Needs Playwright with WebKit in tools/node_modules; red until then. */
+  { name: 'live-boot-browser(live)', cmd: ['node', 'tools/live_boot_check.js', '--self-test-browser'] },
+  /* The deployed worker with the signal really gone, on a shortcut's link. Local servers said this worked for
+     months while the live site could not do it (test/sw-saved-app.test.js). */
+  { name: 'no-signal(live)',  cmd: ['node', 'test/sw-saved-app.test.js', '--live'] },
 ];
 /* These need a real Firestore emulator, so they cannot run in the tree tier. loss-archive and
    push-query drive the app or the Worker's query against it rather than testing rules, which is
@@ -608,15 +738,47 @@ const EMU_GATES = [
   { name: 'next-account-cache-mut', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true }, // T101: each guard taken out of the served store turns its own rows red
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
+  { name: 'signout-page-emu', self: ['node', 'test/signout-page-emulator.test.js'] }, // once she has left, the page holds none of her Cubby: under the sign-in screen, for a screen reader, or for the next person (real client, real rules)
   { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
   { name: 'signout-offline-owner-emu', self: ['node', 'test/signout-offline-owner-emulator.test.js'] }, // an offline Log out keeps her journey tick and BP reading saved just before (T95; real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
   { name: 'removed-records-ui', self: ['node', 'test/removed-records-ui.test.js'] }, // ...from the note, and from account deletion
+  { name: 'member-list-emu', self: ['node', 'test/member-list-emulator.test.js'] }, // someone joins, leaves or changes role while her phone is closed: Firestore lives at the next launch (real library, the server's bytes late on the wire)
+  { name: 'member-list-mut', self: ['node', 'test/member-list-emulator.test.js', '--self-test'], mut: mutOf('test/member-list-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'new-pregnancy-emu', self: ['node', 'test/new-pregnancy-private-emulator.test.js'] }, // a new pregnancy starts shared with nobody, and an ordinary day changes nobody's view of one (real client, real rules)
+  { name: 'new-pregnancy-mut', self: ['node', 'test/new-pregnancy-private-emulator.test.js', '--self-test'], mut: mutOf('test/new-pregnancy-private-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-emu', self: ['node', 'test/unshared-section-emulator.test.js'] }, // a section that is no longer shared goes from the screen and stays gone; what is still shared stays, with no signal too
+  { name: 'unshared-section-mut1', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=1/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-mut2', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=2/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-mut3', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=3/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
+  { name: 'onboard-story-emu', self: ['node', 'test/onboard-story-emulator.test.js'] },   // the first open signed in for real: sign-in, first log, invite join by field path (seen red on a whole-field memberInfo overwrite)
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
-  { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry (real rules, real IndexedDB)
+  { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry, and after correcting an unanswered one keeps the correction (real rules, real IndexedDB)
   { name: 'local-author-sync-emu', self: ['node', 'test/local-author-sync-emulator.test.js'] }, // an entry authored local still syncs; an owner's edit keeps the caregiver as author (real rules)
+  { name: 'history-incomplete-emu', self: ['node', 'test/history-incomplete-emulator.test.js'] }, // 07: while older entries have not been read (still out, failed, or answered only by the cache) no surface lists a food as never tried or gives a first date, each says older entries may be missing, and a retry brings the rest in once and redraws the open sheet (real client, real rules)
+  { name: 'history-incomplete-mut', self: ['node', 'test/history-incomplete-emulator.test.js', '--self-test'], mut: mutOf('test/history-incomplete-emulator.test.js', MUT_APP), mutOnly: true }, // 07: each guard taken out of the served app turns its own rows red (four mutants)
   { name: 'mhealth-read-first-emu', self: ['node', 'test/mhealth-read-first-emulator.test.js'] }, // no phone of hers writes her health before the server answers her read (a first sign-in, an older cached copy, a relaunch with no connection, a refused listen), every health input waits until it does, her whole record (every list, not only weights) is what the server held after each, and a "not there" on the echo of her own first journey write does not take her journey away, and starting or closing a pregnancy waits for the same answer, so a new one never takes on the last one's health and a close keeps her mood notes; a phone holding no pregnancy waits for her journey's answer too, and each door and act waits on its own; a refused journey listen listens again (real client, real rules; eighteen mutants)
+  { name: 'open-phone-baby-emu', self: ['node', 'test/open-phone-baby-emulator.test.js'] }, // a phone that is open when the first baby arrives from another one shows that baby; a choice still in the list stays (real client, real rules)
+  { name: 'open-phone-baby-mut', self: ['node', 'test/open-phone-baby-emulator.test.js', '--self-test'], mut: mutOf('test/open-phone-baby-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'children-list-emu', self: ['node', 'test/children-list-emulator.test.js'] }, // two phones open: a change to the children list stays, with and without signal, and no phone sends the list by itself; every child keeps its bear (real client, real rules)
+  { name: 'children-list-mut', self: ['node', 'test/children-list-emulator.test.js', '--self-test'], mut: mutOf('test/children-list-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=1/5'] }, // two phones change the same part of the family's record: both changes stay, with and without signal, with a second tab, and when the page dies (real client, real rules)
+  { name: 'saves-ask-first-emu2', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=2/5'] },
+  { name: 'saves-ask-first-emu3', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=3/5'] },
+  { name: 'saves-ask-first-emu4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=4/5'] },
+  { name: 'saves-ask-first-emu5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=5/5'] },
+  { name: 'saves-ask-first-mut1', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=1/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut2', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=2/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut3', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=3/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=4/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=5/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'links-tidy-emu', self: ['node', 'test/links-tidy-emulator.test.js'] }, // tidying her invite links holds nothing up, and a used link is still tidied away (real client, real rules)
+  { name: 'links-tidy-mut', self: ['node', 'test/links-tidy-emulator.test.js', '--self-test'], mut: mutOf('test/links-tidy-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
+  { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'second-tab-emu', self: ['node', 'test/second-tab-emulator.test.js'] }, // her health and her journey open in a second Cubby tab, and stay shut there on a copy older than the server's (real SDK, real rules, real tabs)
+  { name: 'second-tab-mut', self: ['node', 'test/second-tab-emulator.test.js', '--self-test'], mut: mutOf('test/second-tab-emulator.test.js', MUT_APP), mutOnly: true },
   /* Lane B (Nov 2026 review D1, D4, P4): no caregiver can read a live link token; two deletions at
      once never leave a ghost owner or an empty family nobody purges; a removal closes her other invites. */
   { name: 'links-leave-rules', emu: 'node links-leave-rules.test.js' },
@@ -626,6 +788,10 @@ const EMU_GATES = [
      about switching for good. */
   { name: 'invite-family-rules', emu: 'node invite-family-rules.test.js' },  // invites/{email}/from/{hid}: who reads, writes, joins, spends
   { name: 'invite-households', emu: 'node invite-households.test.js' },      // the founder's reports and the Worker's funnel query count both kinds of email invite
+  /* The daily funnel snapshot on workerd (Miniflare, offline) with Firestore answered by this emulator: its
+     subrequests (fetch + D1) per invocation at 25, 50 and 2,000 households, and one whole cron tick against
+     Workers Free's 50. It failed every day from 21 Nov 2026 on that cap, which nothing local could see. */
+  { name: 'funnel-snapshot-workerd', emu: 'node funnel-snapshot-workerd.test.js' },
   { name: 'ops-admin', emu: 'node ops-admin.test.js' },                      // Cubby Ops serves /api/data from a real Firestore on firebase-admin 14
   { name: 'invite-family', self: ['node', 'test/invite-family.test.js'] },   // several families, "Not joined yet", the empty-Cubby question
   /* The admin Worker's masked reads, Auth listing and refresh on the REAL Firestore and Auth emulators:
@@ -776,6 +942,11 @@ EMU_GATES.push(
 EMU_GATES.push(
   { name: 'signin-delivery-workerd', self: ['node', 'test/signin-delivery-workerd.test.js'] },
 );
+/* A gate's Firebase CLI sends no usage stats, so a slow network cannot turn a green suite red, and a suite or an
+   emulator that really fails is still red (cliConfigDir, below). Starts the real CLI with the auth emulator only. */
+EMU_GATES.push(
+  { name: 'cli-stats', self: ['node', 'test/cli-stats.test.js', '--self-test'], mut: mutOf('test/cli-stats.test.js', 'tools/gates.js', 'test/package-lock.json', 'firebase.json') },
+);
 
 /* The tree server's port. Inside EMU_PORT_RANGE when one is set, so a session that agreed a band stays in
    it for every port this runner binds, taken from the TOP of the band so the emulator picks (which start
@@ -886,9 +1057,31 @@ function startTreeServer(root, port, track) {
    test/prepush-worktree.test.js pushes from a real linked worktree and cuts the scrub line out to watch it go red. */
 const GIT_REPO_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX'];
+/* No gate's Firebase CLI sends usage stats (23 Dec 2026). When a Mac's CLI has them on, it posts to Google
+   Analytics after the emulators stop and gives up after 5 s with an error, so on a slow network a suite that had
+   printed PASS and exited 0 came back red (invite-family, admin-read-emu, fuzz-rules and chaos in one run). The CLI
+   has no switch for it in the environment: it reads `usage` from $XDG_CONFIG_HOME/configstore/firebase-tools.json,
+   or ~/.config without one. So every gate gets a config folder of this run's own with usage off, and the person's
+   own file is never written. Everything else in their folder (git's global ignore) is linked through. Every gate, not
+   only the emulator tier: preg-tick-race, quick-saves and two-caregivers start the CLI from the tree tier. Its exit code still
+   counts, so an emulator that breaks is still red (test/cli-stats.test.js). CI never had the setting. */
+let cliConfig = null;
+function cliConfigDir() {
+  if (cliConfig) return cliConfig;
+  const own = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-cli-config-'));
+  let names = [];
+  try { names = fs.readdirSync(own); } catch (e) { /* no config folder: nothing to link */ }
+  for (const n of names) if (n !== 'configstore') fs.symlinkSync(path.join(own, n), path.join(dir, n));
+  fs.mkdirSync(path.join(dir, 'configstore'));
+  fs.writeFileSync(path.join(dir, 'configstore', 'firebase-tools.json'), JSON.stringify({ usage: false }));
+  process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* best effort */ } });
+  return (cliConfig = dir);
+}
 function childEnv(env) {
   const e = Object.assign({}, env || process.env);
   for (const k of GIT_REPO_ENV) delete e[k];
+  e.XDG_CONFIG_HOME = cliConfigDir();
   return e;
 }
 /* ---- Every gate has a time limit (Dec 2026). ----
@@ -925,8 +1118,8 @@ function childEnv(env) {
        emulator shard 28.7, chaos at 1200 s for its 313, of its 60 minutes), 12 before GitHub's kill, room for the
        summary and the artifact upload. usage-tracker-emu took
        872.8 s on the Mac on 29 Nov (0.73 of the cap); without the cap its limit would be 50 min, past the job. The
-       `gates` job (the Chrome-free gates, one after another) plans 36.4 min (its slowest of the ten runs took 34.5)
-       and 52.2 with brand-py run out to its limit, so its timeout-minutes is 60, not 45 (.github/workflows/gates.yml).
+       Chrome-free gates run in 3 parts (`gates-part`, 24 Dec 2026), each planning 14.9 min; brand-py run out to its
+       limit ends its part under 36 of the 45 (.github/workflows/gates.yml).
        gate-limit's own 600 s (its limitS, until CI has timed it) run out adds 9.2 min to a job; brand-py's adds 14.6.
      5 s grace: puppeteer's own SIGTERM handler closes Chrome, and firebase-tools' stops its Java. Both run in
        process groups of their own, which the group kill misses, so they are reached as processes under the gate:
@@ -1009,14 +1202,20 @@ function outOfTimeLine(over) {
 /* The gate running now, so this runner can take it (its group and every process under it) along as it exits:
    killRunningGate, below. */
 let runningGate = null;
+const STOP_SETTLE_MS = 2000;
 function run(cmd, cwd, env, limitS) {
   limitS = limitS || LIMIT_UNKNOWN_S;
   return new Promise((res) => {
-    const t0 = Date.now();
+    /* Timed on the clock the limit's timer runs on (performance.now(): libuv's, which stops while the Mac sleeps),
+       not the wall clock, which does not. A run that crossed a night (20 Dec 2026) printed thirdparty(live) at
+       1633 s and claims(live) at 2120 s against their 600 s limit: the kill was on time, the printed time counted
+       the sleep, and a time like that read into gate-times.json would set the next limit at 1.5 times it. The
+       sleep is said apart (asleepMs, over a minute only). */
+    const t0 = performance.now(), w0 = Date.now();
     /* detached: its own process group (and session), so the limit reaches all it started. */
     const p = spawn(cmd[0], cmd.slice(1), { cwd: cwd || ROOT, env: childEnv(env), detached: true });
     runningGate = p;
-    let out = '', over = null, exited = null, closed = false, code = null, killed = false, settled = false;
+    let out = '', over = null, exited = null, closed = false, code = null, killed = false, settled = false, t1 = null, w1 = null;
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { out += d; });
     const finish = (c) => {
@@ -1025,7 +1224,8 @@ function run(cmd, cwd, env, limitS) {
       clearTimeout(timer);
       if (runningGate === p) runningGate = null;
       /* A gate that ran out FAILS, even one that caught the SIGTERM and exited 0 (124, as timeout(1) exits). */
-      res({ code: over ? 124 : c, out, ms: Date.now() - t0, over });
+      const ms = Math.round((t1 === null ? performance.now() : t1) - t0), asleep = (w1 === null ? Date.now() : w1) - w0 - ms;
+      res({ code: over ? 124 : c, out, ms, over, asleepMs: asleep > 60000 ? asleep : 0 });
     };
     const outOfTime = () => {
       over = { limitS, last: lastLine(out), exited };
@@ -1042,7 +1242,18 @@ function run(cmd, cwd, env, limitS) {
     p.on('exit', (c, s) => { exited = s ? 'on ' + s : 'with code ' + c; });
     /* After a limit the SIGKILL is sent whatever happened in the grace: a child that ignored the SIGTERM and
        holds no pipe would otherwise outlive a gate that obeyed it. */
-    p.on('close', (c) => { closed = true; code = c; if (!over || killed) finish(c); });
+    /* A gate that FAILs on its own is held STOP_SETTLE_MS before the run goes on (20 Dec 2026). A person stopping a
+       run sends SIGTERM to the runner and everything under it at once; the gate can die of it first, and its FAIL,
+       read at once, started the next gate before the runner's own SIGTERM was handled. In the hold that SIGTERM
+       lands, and the run ends with nothing new started. Its time is taken at the close, not after the hold. */
+    p.on('close', (c) => {
+      closed = true; code = c;
+      if (over && !killed) return;
+      if (over || c === 0) return finish(c);
+      t1 = performance.now(); w1 = Date.now();
+      clearTimeout(timer);
+      setTimeout(() => finish(c), STOP_SETTLE_MS);
+    });
     p.on('error', (e) => { if (p.pid) out += '\n' + e.message; else { out = String(e.message); finish(127); } });   // no pid: it never started
   });
 }
@@ -1086,7 +1297,8 @@ function gist(out, okRun) {
 /* A gate's summary line after its name and time: its limit first (gist would pick some earlier line), then the
    downloads guard, then gist. */
 function summaryOf(r, okRun) {
-  return r.over ? outOfTimeLine(r.over) : r.downloads ? r.downloads.split('\n')[0] : gist(r.out, okRun);
+  return (r.over ? outOfTimeLine(r.over) : r.downloads ? r.downloads.split('\n')[0] : gist(r.out, okRun))
+    + (r.asleepMs ? '  (and ' + Math.round(r.asleepMs / 1000) + ' s with the Mac asleep, not counted)' : '');
 }
 /* A gate's result line, written in two parts: its name as it starts, its verdict and time as it ends, then its
    summary. The name is padded to 18, so a name of 18 or more meets its verdict ("next-account-cache-mutok"):
@@ -1102,14 +1314,14 @@ const verdictCell = (pass, ms) => (pass ? 'ok  ' : 'FAIL') + '  ' + String((ms /
 const EXCERPT_HEAD = 10, EXCERPT_TAIL = 25;
 /* And every FAIL line, with the 3 after it (a check's got: detail is the line after), wherever it falls: a
    long gate's failure sits in its middle, and S21.again-flows failed on CI three times in Nov 2026 with its
-   detail among the elided lines. */
+   detail among the elided lines. So is every CRASH line: where a page error happened (test/helpers/crash-report.js). */
 const EXCERPT_AFTER = 3;
 function excerpt(out) {
   const lines = String(out).split('\n');
   const HEAD = EXCERPT_HEAD, TAIL = EXCERPT_TAIL;
   if (lines.length <= HEAD + TAIL) return lines.join('\n');
   const keep = lines.map((l, i) => i < HEAD || i >= lines.length - TAIL);
-  lines.forEach((l, i) => { if (/\bFAIL\b/.test(l)) for (let j = i; j <= i + EXCERPT_AFTER && j < lines.length; j++) keep[j] = true; });
+  lines.forEach((l, i) => { if (/^\s*CRASH\b/.test(l)) keep[i] = true; if (/\bFAIL\b/.test(l)) for (let j = i; j <= i + EXCERPT_AFTER && j < lines.length; j++) keep[j] = true; });
   const shown = [];
   for (let i = 0; i < lines.length;) {
     if (keep[i]) { shown.push(lines[i]); i++; continue; }
@@ -1135,7 +1347,7 @@ function selfTestExcerpt() {
       '  ok   S21.next one',
       '  ok   S21.and the next',
       '  ok   S21.fourth after: may go',
-    ], pad('S22', 40), [
+    ], pad('S22', 20), ['CRASH Mona: the Firestore client failed, thrown +1.200s after it opened', 'CRASH   at a.b (x.js:1:2)', 'CRASH     +1.100s Listen 4: target REMOVE [2] cause 7'], pad('S22', 40), [
       '  FAIL S23.second a second failure',
       '         got: {"second":true}',
     ], pad('S24', 40), ['self-test: 26 of 26 mutants caught', 'USAGE-TRACKER SELF-TEST: PASS']).join('\n');
@@ -1144,6 +1356,7 @@ function selfTestExcerpt() {
   ok('with its got: detail', /got: \{"oldHid":"h1","back":"h2","seen":"zz-del-late","sent":\[\]\}/.test(got), got);
   ok('and the two lines after that', gl.includes('  ok   S21.next one') && gl.includes('  ok   S21.and the next'), got);
   ok('a second FAIL and its detail too', gl.includes('  FAIL S23.second a second failure') && gl.includes('         got: {"second":true}'), got);
+  ok('where a page crashed is printed whole, from the middle of the output', gl.filter((l) => /^CRASH/.test(l)).length === 3, got);
   ok('the head is kept (the run names what it graded)', gl[0] === 'usage-tracker (emulator tier): http://127.0.0.1:1  sections S21', gl[0]);
   ok('the tail is kept', gl[gl.length - 1] === 'USAGE-TRACKER SELF-TEST: PASS', gl[gl.length - 1]);
   ok('the rest is still elided, and says how much', /lines elided/.test(got) && gl.length < out.split('\n').length && !gl.includes('  ok   S22.20 a check that passed'), gl.length);
@@ -1311,7 +1524,7 @@ async function selfTestTreeServer() {
   const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(50); } return !!(await fn()); };
   const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   const listening = (port) => new Promise((res) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); });
-  const childrenOf = (pid) => { const r = spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }); return String(r.stdout || '').split('\n').map(Number).filter(Boolean); };
+  const childrenOf = (pid) => { const r = require('child_process').spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }); return String(r.stdout || '').split('\n').map(Number).filter(Boolean); };
   const holdPid = (t) => { try { return Number(fs.readFileSync(path.join(t, 'hold.pid'), 'utf8')); } catch (e) { return 0; } };
   const refusedFirst = (r) => r.code === 2 && !/serving THIS tree/.test(r.out) && !/GATES: PASS/.test(r.out);
   /* The picker 72d7c68f had (127.0.0.1 alone), so the checks after it can be staged on their own. It replaces the
@@ -1583,7 +1796,8 @@ async function selfTestTreeServer() {
    no time beside the tree gate (the temp tree's `self` suite runs with no firebase). And the port picker these runs
    share (freeRun), in a band: the pick after an 8-port run whose top port alone is bound skips the whole run.
    GATES_SELF_TEST_SOURCE=<a gates.js> runs these against that runner alone. Without it they run against this
-   runner, then against thirteen mutants of it, each of which must turn its own check red. */
+   runner, then against twenty-one mutants of it, each of which must turn its own check red (the three stall
+   mutants on macOS only, where that stall happens; elsewhere each prints a skip). */
 async function selfTestGateLimit() {
   let pass = 0, fail = 0;
   const ok = (n, c, x) => {
@@ -1603,7 +1817,7 @@ async function selfTestGateLimit() {
   const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(50); } return !!(await fn()); };
   const pidsIn = (t, f) => { try { return fs.readFileSync(path.join(t, f), 'utf8').trim().split(' ').map(Number); } catch (e) { return []; } };
-  const PID_FILES = ['stuck.pids', 'grand.pid', 'sig.pids', 'held.pid', 'term0.pid'];
+  const PID_FILES = ['stuck.pids', 'grand.pid', 'sig.pids', 'held.pid', 'term0.pid', 'soon.pid'];
   /* Whatever a red run (or this self-test stopped by its own limit) left behind: every process it wrote down. */
   const cleanup = () => {
     const left = [].concat(...made.map((t) => [].concat(...PID_FILES.map((f) => pidsIn(t, f))))).filter(alive);
@@ -1638,10 +1852,25 @@ async function selfTestGateLimit() {
     + 'const kid = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"], { stdio: "ignore" });\n'
     + 'fs.writeFileSync(p.join(__dirname, "sig.pids"), process.pid + " " + kid.pid);\n'
     + 'setInterval(() => {}, 1e9);\n';
+  /* A gate that ends by itself, 1.5 s after it starts, having closed its output at once: its pipes are read shut
+     before term-stall stops the runner, so on resume its exit and the runner's SIGTERM are all that wait, in that
+     order. (With output still open the order turns on which descriptor the kernel lists first.) */
+  const SOON = 'const fs = require("fs");\n'
+    + 'fs.writeFileSync(require("path").join(__dirname, "soon.pid"), String(process.pid));\n'
+    + 'fs.closeSync(1); fs.closeSync(2);\n'
+    + 'setTimeout(() => process.exit(0), 1500);\n';
   const TERM0 = 'process.on("SIGTERM", () => process.stdout.write(' + JSON.stringify(TERM0_SAID + '\n') + ', () => process.exit(0)));\n'
     + 'require("fs").writeFileSync(require("path").join(__dirname, "term0.pid"), String(process.pid));\n'
     + 'console.log("waiting, as a gate that never ends does");\n'
     + 'setInterval(() => {}, 1e9);\n';
+  /* A night's sleep, staged: the runner's wall clock (Date.now) jumps 1000 s once zz-limit-asleep has started, and
+     its timer clock does not, as on a Mac that sleeps through a gate. Loaded into the runner alone (NODE_OPTIONS). */
+  const JUMP = 'if (/gates\\.js$/.test(process.argv[1] || "")) {\n'
+    + '  const fs = require("fs"), flag = require("path").join(process.cwd(), "jump.now"), real = Date.now;\n'
+    + '  let off = 0;\n'
+    + '  Date.now = () => real() + off;\n'
+    + '  setInterval(() => { if (!off && fs.existsSync(flag)) off = 1000e3; }, 20).unref();\n'
+    + '}\n';
   const HELD = 'const { spawn } = require("child_process"), fs = require("fs"), p = require("path");\n'
     + 'const k = spawn(process.execPath, [p.join(__dirname, "hang.js")], { detached: true, stdio: "inherit" });\n'
     + 'fs.writeFileSync(p.join(__dirname, "held.pid"), String(k.pid));\n'
@@ -1670,8 +1899,11 @@ async function selfTestGateLimit() {
       { name: 'zz-limit-after', cmd: [process.execPath, '-e', 'require("fs").writeFileSync(' + JSON.stringify(path.join(t, 'after.ran')) + ', "1"); console.log("the gate after it: PASS")'] },
       { name: 'zz-limit-quick', cmd: [process.execPath, '-e', 'setTimeout(() => console.log("inside its limit: PASS"), 1000)'], limitS: LIMIT },
       { name: 'zz-limit-sig', cmd: [process.execPath, path.join(t, 'sig.js')], limitS: 60 },
+      { name: 'zz-stop-soon', cmd: [process.execPath, path.join(t, 'soon.js')], limitS: LIMIT },
+      { name: 'zz-stop-next', cmd: [process.execPath, '-e', 'require("fs").writeFileSync(' + JSON.stringify(path.join(t, 'next.ran')) + ', "1"); console.log("the gate after it: PASS")'], limitS: LIMIT },
       { name: 'zz-limit-term0', cmd: [process.execPath, path.join(t, 'term0.js')], limitS: LIMIT },
       { name: 'zz-limit-held', cmd: [process.execPath, path.join(t, 'held.js')], limitS: LIMIT },
+      { name: 'zz-limit-asleep', cmd: [process.execPath, '-e', 'require("fs").writeFileSync(' + JSON.stringify(path.join(t, 'jump.now')) + ', "1"); setTimeout(() => console.log("asleep and back: PASS"), 1000)'], limitS: LIMIT },
     ];
     let out = src.slice(0, at + 11) + gates.map((g) => '  ' + JSON.stringify(g) + ',\n').join('') + src.slice(at + 11);
     /* And an emulator suite with no recorded time: a `self` one, so it runs with no firebase (only an `emu` suite
@@ -1679,11 +1911,21 @@ async function selfTestGateLimit() {
     const ea = out.indexOf('const EMU_GATES = [\n');
     if (ea < 0) throw new Error('the runner under test has no "const EMU_GATES = [" line to add the staged suite to');
     const emu = { name: 'zz-limit-emu', self: [process.execPath, '-e', 'console.log("an emulator suite with no recorded time: PASS")'] };
-    out = out.slice(0, ea + 20) + '  ' + JSON.stringify(emu) + ',\n' + out.slice(ea + 20);
+    /* Mutation passes (mutOnly, --self-test), as the stopped run of 20 Dec was an --emulator --mutants one. */
+    const emuSig = { name: 'zz-stopemu-sig-mut', self: [process.execPath, path.join(t, 'sig.js'), '--self-test'], mut: ['app/'], mutOnly: true, limitS: 60 };
+    const emuSoon = { name: 'zz-stopemu-soon-mut', self: [process.execPath, path.join(t, 'soon.js'), '--self-test'], mut: ['app/'], mutOnly: true, limitS: LIMIT };
+    const emuAfter = { name: 'zz-stopemu-next', self: [process.execPath, '-e', 'require("fs").writeFileSync(' + JSON.stringify(path.join(t, 'next.ran')) + ', "1"); console.log("the suite after it: PASS")'], limitS: LIMIT };
+    out = out.slice(0, ea + 20) + [emu, emuSig, emuSoon, emuAfter].map((g) => '  ' + JSON.stringify(g) + ',\n').join('') + out.slice(ea + 20);
+    /* And two production checks: one that fails and one that passes, run only with --live. */
+    const la = out.indexOf('const LIVE_GATES = [\n');
+    if (la < 0) throw new Error('the runner under test has no "const LIVE_GATES = [" line to add the staged checks to');
+    const live = [{ name: 'zz-prod(live)', cmd: [process.execPath, '-e', 'console.log("FAIL production does not match the repo"); process.exit(1)'] },
+      { name: 'zz-prodok(live)', cmd: [process.execPath, '-e', 'console.log("production matches: PASS")'] }];
+    out = out.slice(0, la + 21) + live.map((g) => '  ' + JSON.stringify(g) + ',\n').join('') + out.slice(la + 21);
     fs.writeFileSync(path.join(t, 'tools', 'gates.js'), out);
     fs.copyFileSync(path.join(__dirname, 'gate_downloads.js'), path.join(t, 'tools', 'gate_downloads.js'));
     fs.copyFileSync(path.join(__dirname, 'serve.js'), path.join(t, 'tools', 'serve.js'));
-    const scripts = { 'hang.js': HANG, 'kid.js': KID, 'stuck.js': STUCK, 'sig.js': SIG, 'term0.js': TERM0, 'held.js': HELD };
+    const scripts = { 'hang.js': HANG, 'kid.js': KID, 'stuck.js': STUCK, 'sig.js': SIG, 'term0.js': TERM0, 'held.js': HELD, 'jump.js': JUMP, 'soon.js': SOON };
     for (const f of Object.keys(scripts)) fs.writeFileSync(path.join(t, f), scripts[f]);
     return t;
   }
@@ -1695,13 +1937,13 @@ async function selfTestGateLimit() {
   let queue = Promise.resolve();
   const handed = [];
   const giveBack = (p) => { const i = handed.findIndex(([a]) => a === p); if (i >= 0) handed.splice(i, 1); };
-  const start = (t, args, n) => { const next = queue.then(() => startNow(t, args, n || 1)); queue = next.catch(() => {}); return next; };
+  const start = (t, args, n, env) => { const next = queue.then(() => startNow(t, args, n || 1, env)); queue = next.catch(() => {}); return next; };
   /* n ports in a row for a stage's own use, picked in turn with the runs and held from them until giveBack. */
   const hold = (n) => { const next = queue.then(() => freeRun(n, handed)); queue = next.catch(() => {}); return next; };
-  async function startNow(t, args, n) {
+  async function startNow(t, args, n, env) {
     const p = await freeRun(n, handed);
     const proc = spawn(process.execPath, [path.join(t, 'tools', 'gates.js')].concat(args),
-      { cwd: t, env: Object.assign(childEnv(), { EMU_PORT_RANGE: p + '-' + (p + n - 1) }) });
+      { cwd: t, env: Object.assign(childEnv(), { EMU_PORT_RANGE: p + '-' + (p + n - 1) }, env || {}) });
     const c = { t, proc, out: '', t0: Date.now(), cut: false };
     proc.stdout.on('data', (d) => { c.out += d; });
     proc.stderr.on('data', (d) => { c.out += d; });
@@ -1830,6 +2072,24 @@ async function selfTestGateLimit() {
           got.run === lo && got.bare === lo, got);
       } finally { giveBack(lo); }
     })());
+    if (want.asleep) jobs.push((async () => {
+      const t = tempTree(src);
+      const rec = path.join(t, 'rec.json');
+      const r = await (await start(t, ['--only=zz-limit-asleep', '--record-times=' + rec], 1, { NODE_OPTIONS: '--require ' + path.join(t, 'jump.js') })).done;
+      const line = lineOf(r.out, 'zz-limit-asleep'), got = recOf(rec, 'zz-limit-asleep');
+      const secs = Number((/\s(\d+\.\d)s\s/.exec(line) || [])[1]);
+      put('asleep', 'a gate the Mac slept through (the runner\'s wall clock 1000 s on, its timer\'s not) prints and records the time it ran (under its ' + LIMIT + ' s limit), and says the sleep apart',
+        /^\s+zz-limit-asleep\s+ok\s/.test(line) && secs < LIMIT && /\(and 10\d\d s with the Mac asleep, not counted\)/.test(line) && got && got.ms < LIMIT * 1000, { line: line || r.out, got });
+    })());
+    if (want.live) jobs.push((async () => {
+      const t = tempTree(src);
+      const r = await (await start(t, ['--live', '--only=zz-prod(live)'])).done;
+      put('live-fail', 'a --live run whose only FAIL is a production check FAILS: exit 1, GATES: FAIL (production only), and says nothing is wrong with the code',
+        !r.cut && r.code === 1 && /^\s+zz-prod\(live\)\s+FAIL\s/m.test(r.out) && /Only production checks failed/.test(r.out) && /\nGATES: FAIL \(production only\)\s*$/.test(r.out), r.out);
+      const t2 = tempTree(src);
+      const r2 = await (await start(t2, ['--live', '--only=zz-prodok(live)'])).done;
+      put('live-pass', 'companion: a --live run whose production check passes, passes', !r2.cut && r2.code === 0 && /\nGATES: PASS\s*$/.test(r2.out), r2.out);
+    })());
     if (want.quick) jobs.push((async () => {
       const t = tempTree(src);
       const r = await (await start(t, ['--only=zz-limit-quick'])).done;
@@ -1848,6 +2108,58 @@ async function selfTestGateLimit() {
       const gone = running && await until(() => !alive(gate) && !alive(kid), 3000);
       put('sig-' + sig, 'a ' + sig + ' to the runner alone while a gate runs: it exits ' + code + ', the gate and its child are gone',
         running && r.code === code && gone, { running, code: r.code, signal: r.signal, gateAlive: alive(gate), kidAlive: alive(kid), out: r.out.slice(-400) });
+    })());
+    /* The stop a person sends (20 Dec 2026): SIGTERM to the runner and to everything under it at once, while a gate
+       runs and another waits. The gate dies of it at once, so its exit can reach the runner before the runner's own
+       SIGTERM does; read as a FAIL, it once moved the runner on to start the next gate, which a SIGKILL then had to
+       end. A TERM'd runner starts nothing new. */
+    /* Stopping a run (20 Dec 2026), each in a plain run and in an --emulator --mutants one (a mutation pass):
+       all:   SIGTERM to everything under the runner, then the runner, as one kill(1) of a list sends them.
+       late:  the gate first; 300 ms later the rest and the runner. Read at once, the gate's FAIL started the next
+              gate before the runner's SIGTERM came; held STOP_SETTLE_MS, the SIGTERM lands in the hold.
+       under: the gate first; 300 ms later the rest but never the runner (a stop sent to a wrapper's pid). The hold
+              lets the run see its tree server go.
+       stall: the runner stopped (SIGSTOP: a process not scheduled, as under load 277 after a hibernate) while its
+              gate ends by itself and its SIGTERM arrives, then resumed. Both are read in one pass, the exit first;
+              without a turn of the loop before the next gate, that gate started before the handler ran.
+       In every one the run starts nothing new. */
+    const KILLS = [['all', 'zz-limit-sig', 'zz-stopemu-sig'], ['late', 'zz-limit-sig', 'zz-stopemu-sig'],
+      ['under', 'zz-limit-sig', 'zz-stopemu-sig'], ['stall', 'zz-stop-soon', 'zz-stopemu-soon']];
+    if (want.termAll) for (const [mode, treeGate, emuGate] of KILLS) for (const emu of [false, true]) jobs.push((async () => {
+      const key = 'term-' + mode + (emu ? '-emu' : '');
+      const args = emu ? ['--emulator', '--mutants', '--only=' + emuGate + ',zz-stopemu-next'] : ['--only=' + treeGate + ',zz-stop-next'];
+      const label = emu ? 'an --emulator --mutants run (a mutation pass)' : 'a plain run';
+      const t = tempTree(src);
+      const c = await start(t, args, emu ? 8 : undefined);
+      const term = (x) => { try { process.kill(x, 'SIGTERM'); } catch (e) { /* gone */ } };
+      const under = (pid) => { const r = require('child_process').spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }); return String(r.stdout || '').split(/\s+/).filter(Boolean).map(Number); };
+      const all = [];
+      const walk = (pid) => { for (const x of under(pid)) { all.push(x); walk(x); } };
+      let running;
+      if (mode === 'stall') {
+        running = await until(() => fs.existsSync(path.join(t, 'soon.pid')), 20000);
+        await sleep(400);   // the runner reads its pipes shut first
+        try { process.kill(c.proc.pid, 'SIGSTOP'); } catch (e) { /* gone */ }
+        await sleep(2500);   // the gate ends by itself (1.5 s) while the runner cannot run
+        term(c.proc.pid);
+        try { process.kill(c.proc.pid, 'SIGCONT'); } catch (e) { /* gone */ }
+      } else {
+        running = await until(() => pidsIn(t, 'sig.pids').length === 2, 20000);
+        const [gate, kid] = pidsIn(t, 'sig.pids');
+        walk(c.proc.pid);
+        if (mode === 'all') all.concat([c.proc.pid]).forEach(term);
+        else { [kid, gate].forEach(term); await sleep(300); all.concat(mode === 'late' ? [c.proc.pid] : []).forEach(term); }
+      }
+      const r = await c.done;
+      await sleep(500);
+      const next = fs.existsSync(path.join(t, 'next.ran')) || /^\s+zz-stop(emu)?-next\b/m.test(r.out);
+      const ended = mode === 'under' ? (r.code !== 0 && /serve\.js \(pid \d+\) exited during the run/.test(r.out)) : r.code === 143;
+      const how = { all: 'a SIGTERM to everything under the runner, then the runner',
+        late: 'a SIGTERM to the gate, and 300 ms later to the rest and the runner',
+        under: 'a SIGTERM to the gate, and 300 ms later to the rest but not the runner',
+        stall: 'the runner stalled while its gate ends and its SIGTERM arrives, then resumed' }[mode];
+      put(key, how + ', in ' + label + ': ' + (mode === 'under' ? 'the run fails naming its tree server' : 'it exits 143') + ' and starts nothing new',
+        running && !r.cut && ended && !next, { running, code: r.code, signal: r.signal, cut: r.cut, next, under: all.length, out: r.out.slice(-700) });
     })());
     let k = 0;
     await Promise.all(jobs.map((j) => j.catch((e) => put('threw-' + (++k), 'the stage ran to its end', false, e && e.stack || e))));
@@ -1869,24 +2181,39 @@ async function selfTestGateLimit() {
     ['a header that ignores the recorded times (names every gate without a limitS)', /^  const none = gates\.filter\(\(g\) => !\(Number\(g\.limitS\) > 0\) && !Number\.isFinite\(recordedTime\(g, times\)\)\)\.map\(\(g\) => g\.name\);$/m, '  const none = gates.filter((g) => !(Number(g.limitS) > 0)).map((g) => g.name);', { pure: true }, 'untimed-pure'],
     ['a header of the tree gates alone (the emulator suites left out)', /^  console\.log\(untimedNote\(list\.concat\(emuList\)\) \+ '\\n'\);$/m, "  console.log(untimedNote(list) + '\\n');", { emu: true }, 'untimed-header-emu'],
     ['a band pick that hands out a port of a run already handed out (the picker before 17 Dec)', /^  const all = async \(p\) => \{ for \(let k = 0; k < n; k\+\+\) if \(out\(p \+ k\) \|\| !\(await portIsFree\(p \+ k\)\)\) return false; return true; \};$/m, '  const all = async (p) => { for (let k = 0; k < n; k++) if (!(await portIsFree(p + k))) return false; return true; };', { band: true }, 'band-skip'],
+    ['a gate timed on the wall clock (a night\'s sleep printed and recorded as its time)', /^      const ms = Math\.round\(\(t1 === null \? performance\.now\(\) : t1\) - t0\), asleep = \(w1 === null \? Date\.now\(\) : w1\) - w0 - ms;$/m, '      const ms = (w1 === null ? Date.now() : w1) - w0, asleep = 0;', { asleep: true }, 'asleep'],
+    ['a production FAIL that passes the run (the --live verdict before 20 Dec)', /^  const blocking = failed;$/m, '  const blocking = failed.filter((r) => !r.live);', { live: true }, 'live-fail'],
+    ['a FAIL that starts the next gate at once (a stopped run went on, 20 Dec)', /^      setTimeout\(\(\) => finish\(c\), STOP_SETTLE_MS\);$/m, '      finish(c);', { termAll: true }, 'term-late'],
+    ['a next gate started inside the pass that read the last one\'s exit (no turn of the loop between)', /^    await settle\(\);$/m, '    ;', { termAll: true }, 'term-stall'],
+    ['one setImmediate (the end of this pass only, no poll after it)', /^  const settle = \(\) => new Promise\(\(r\) => setImmediate\(\(\) => setImmediate\(r\)\)\);$/m, '  const settle = () => new Promise((r) => setImmediate(r));', { termAll: true }, 'term-stall'],
+    ['the same in the emulator loop', /^      await settle\(\);$/m, '      ;', { termAll: true }, 'term-stall-emu'],
+    ['a runner that does not stop on SIGTERM', /^  process\.on\('SIGTERM', \(\) => onSignal\(15\)\);$/m, "  process.on('SIGTERM', () => {});", { termAll: true }, 'term-all'],
     ['a pick that does not write down the run it hands out', /^  const take = \(p\) => \{ if \(handed\) handed\.push\(\[p, p \+ n - 1\]\); return p; \};$/m, '  const take = (p) => p;', { band: true }, 'band-skip'],
   ];
   let left = [];
   try {
-    const real = await stage(RUNNER, { main: true, emu: true, term0: true, held: true, pure: true, band: true, quick: true, sigs: SIGS.map(([s]) => s) });
-    const order = ['bounded', 'fail-line', 'fail-line-last', 'record', 'child-gone', 'orphan-gone', 'detached-gone', 'after-ran', 'untimed-header', 'untimed-header-emu', 'emu-ran', 'term0', 'held', 'held-staged', 'limit-formula', 'untimed-pure', 'band-skip', 'band-staged', 'quick', 'timed-header']
+    const real = await stage(RUNNER, { main: true, emu: true, term0: true, held: true, pure: true, band: true, quick: true, asleep: true, live: true, termAll: true, sigs: SIGS.map(([s]) => s) });
+    const order = ['bounded', 'fail-line', 'fail-line-last', 'record', 'child-gone', 'orphan-gone', 'detached-gone', 'after-ran', 'untimed-header', 'untimed-header-emu', 'emu-ran', 'term0', 'held', 'held-staged', 'limit-formula', 'untimed-pure', 'band-skip', 'band-staged', 'quick', 'timed-header', 'asleep', 'live-fail', 'live-pass'].concat(...['all', 'late', 'under', 'stall'].map((m) => ['term-' + m, 'term-' + m + '-emu']))
       .concat(SIGS.map(([s]) => 'sig-' + s));
     for (const id of order.filter((x) => real[x]).concat(Object.keys(real).filter((x) => !order.includes(x)))) ok(real[id][1], real[id][0], real[id][2]);
     ok('(every stage reported: ' + order.length + ' checks)', order.every((x) => real[x]), order.filter((x) => !real[x]));
     if (SRC === __filename) {
       console.log('\n  mutants of this runner, each must turn its own check red:');
+      /* The stall the settle guards against is a macOS one: there libuv learns of a child's exit through kqueue
+         (EVFILT_PROC), apart from its signal pipe, so a resumed runner can read the exit and start a gate before
+         its SIGTERM. On Linux the exit arrives another way, and CI's runners left these mutants green on one run
+         and red on the next (#115, 20 Dec). So off macOS their anchors are still checked and term-stall itself
+         must still pass (the real runner, above); only the "goes red" is not asked, and the skip is printed. */
+      const MAC_ONLY = new Set(['term-stall', 'term-stall-emu']);
       const runs = MUTANTS.map(async ([name, re, to, want, id]) => {
         const n = (RUNNER.match(new RegExp(re.source, 'gm')) || []).length;
         if (n !== 1) return [name, id, null, 'its line is in the runner ' + n + ' times, not once'];
+        if (MAC_ONLY.has(id) && process.platform !== 'darwin') return [name, id, 'skip'];
         const got = await stage(RUNNER.replace(re, to), want);
         return [name, id, got[id], got];
       });
       for (const [name, id, c, x] of await Promise.all(runs)) {
+        if (c === 'skip') { console.log('  skip mutant "' + name + '": "' + id + '" (macOS only; this is ' + process.platform + ')'); continue; }
         ok('mutant "' + name + '": "' + id + '" goes red', !!c && c[0] === false, c ? (c[0] ? 'still green: ' + c[1] : '') : x);
       }
     }
@@ -1903,9 +2230,9 @@ async function selfTestGateLimit() {
 }
 
 /* require('./gates.js') gives the lists (tools/mut_select.js checks the mut inputs against them), gateLimit,
-   untimedNote and freeRun (the gate-limit self-test checks them), and the result line's two cells (tools/shard.js's
-   self-test builds a CI log with them), and runs nothing. */
-if (require.main !== module) module.exports = { TREE, EMU_GATES, LIVE_GATES, gateLimit, untimedNote, freeRun, nameCell, verdictCell };
+   untimedNote and freeRun (the gate-limit self-test checks them), the result line's two cells (tools/shard.js's
+   self-test builds a CI log with them), and runGate and firebaseCli (test/cli-stats.test.js), and runs nothing. */
+if (require.main !== module) module.exports = { TREE, EMU_GATES, LIVE_GATES, gateLimit, untimedNote, freeRun, nameCell, verdictCell, runGate, firebaseCli };
 else (async () => {
   if (ARGS.includes('--self-test-downloads')) process.exit(await selfTestDownloads());
   if (ARGS.includes('--self-test-excerpt')) process.exit(selfTestExcerpt());
@@ -2034,7 +2361,15 @@ else (async () => {
     : '(no ~/Downloads on this machine, so the downloads guard has nothing to watch.)\n');
 
   const results = [];
+  /* One turn of the event loop before each gate (20 Dec 2026). A runner that stalls (load 277 after a hibernate)
+     while its gate exits and its own SIGTERM arrives reads both in one pass: the gate's exit first, and its await
+     resumed inside that callback, so the next gate started before the SIGTERM handler ran. On macOS the exit can
+     come back from one poll and the signal's pipe only from the next, so a single setImmediate (the end of THIS
+     pass) is not enough: the nested one runs after the next poll, by which a signal already delivered has ended
+     the run. term-stall stages it with SIGSTOP; one setImmediate alone stays red there. */
+  const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
   for (const g of list) {
+    await settle();
     if (tree.gone) break;   // no gate after the tree server has gone: it would grade another server, or none
     const cmd = g.cmd.map((a) => (a === 'url' ? base : a === 'liveurl' ? LIVE_URL : a));
     process.stdout.write(nameCell(g.name));
@@ -2047,6 +2382,7 @@ else (async () => {
   if (EMU) {
     console.log('\n  firestore emulator (each suite on its own free ports, never the 8080 default)');
     for (const g of emuList) {
+      await settle();
       if (tree.gone) break;
       process.stdout.write(nameCell(g.name));
       /* Free ports for THIS run (see emuPorts below). A self-hosting suite starts its own emulator and
@@ -2080,7 +2416,11 @@ else (async () => {
     console.log('  ' + 'served-tree'.padEnd(18) + 'FAIL  ' + out.slice(0, 160));
   }
   const failed = results.filter((r) => !r.ok);
-  const blocking = failed.filter((r) => !r.live);
+  /* A production check that fails fails the run (20 Dec 2026). `gates.js --live` green is how docs/RELEASE-TRAIN.md
+     confirms a train is live and tools/weekly_health.sh reads its exit, and until then a run whose only FAILs were
+     production printed GATES: PASS and exited 0. The live gates run only with --live, so a run without it is as it was. */
+  const blocking = failed;
+  const prodOnly = failed.length > 0 && failed.every((r) => r.live);
   /* What ran, for tree-complete (it must find every shard's file and every gate once) and for gate-times.json.
      Written however the gates went; a run refused before its first gate writes none, and that is caught too. */
   if (RECORD) {
@@ -2101,13 +2441,13 @@ else (async () => {
       console.log(excerpt(f.out)); // head, tail, and every FAIL with its detail (excerpt, above)
     });
   }
-  if (failed.some((r) => r.live) && !blocking.length) {
+  if (prodOnly) {
     console.log('\nOnly production checks failed. Nothing is wrong with this code: something that is');
     console.log('already deployed, or a dashboard setting, does not match what the repo promises.');
   }
   if (!LIVE) console.log('\n(production not checked. `node tools/gates.js --live` also audits what is deployed.)');
   if (!EMU) console.log('(firestore rules not checked. add --emulator for those.)');
 
-  console.log(blocking.length ? '\nGATES: FAIL' : '\nGATES: PASS');
+  console.log(blocking.length ? '\nGATES: FAIL' + (prodOnly ? ' (production only)' : '') : '\nGATES: PASS');
   process.exit(blocking.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

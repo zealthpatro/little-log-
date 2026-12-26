@@ -52,55 +52,66 @@ const hhDoc = (id, owner, members, babies) => ({
     app: { mapValue: { fields: { babies: { arrayValue: { values: babies.map(() => ({ mapValue: { fields: { name: str('Bo') } } })) } } } } },
   },
 });
-const evDoc = (t, author, type) => ({ name: 'x/events/e' + t, fields: { time: int(t), authorId: str(author), type: str(type) } });
+const evDoc = (hid, t, author, type) => ({ name: 'projects/p/databases/(default)/documents/households/' + hid + '/events/e' + t, fields: { time: int(t), authorId: str(author), type: str(type) } });
 
-/* The Firestore recorder. */
+/* The Firestore recorder. Since Dec 2026 the reader asks one query per collection, never one per household,
+   so this answers by the query's collection (and honours its limit, as Firestore does), and keeps every
+   query it was sent in `queries`. */
 function firestore(opts) {
   opts = opts || {};
-  const seen = [], bodies = {};
+  const seen = [], bodies = [], queries = [];
+  let spent = 0;   // reads the Worker has been billed so far, to know what limit each query must carry
   const fetchImpl = async (url, init) => {
     url = String(url); seen.push(url);
-    if (init && init.body && url.endsWith(':runQuery')) bodies[url] = String(init.body);
+    const body = init && init.body ? String(init.body) : '';
+    if (body && /:(runQuery|batchGet)$/.test(url)) bodies.push(body);
     const j = (o, status) => ({ ok: (status || 200) < 300, status: status || 200, json: async () => o, text: async () => JSON.stringify(o) });
     if (url.indexOf('oauth2.googleapis.com') >= 0) return j({ access_token: 'tok' });
     if (url.indexOf('api.resend.com') >= 0) { (opts.mail || []).push(JSON.parse(init.body)); return j({ id: 'm' }); }
     if (opts.failAll) return j({ error: 'down' }, 503);
-    /* The second scope: one time-bounded query per household outside the cohort. */
-    if (url.indexOf('/documents/households/') >= 0 && url.endsWith(':runQuery')) {
-      const id = url.split('/documents/households/')[1].split(':runQuery')[0];
-      if (id === OLD) return j([{ document: evDoc(NOW - DAY, OLDO, 'feed') }, { document: evDoc(NOW - DAY + 60000, OLDC, 'diaper') }]);
-      return j([]);
+    if (url.endsWith(':batchGet')) {
+      const b = JSON.parse(body); queries.push({ batchGet: b }); spent += b.documents.length;
+      /* As Firestore does: one name that is not a document path fails the whole batch. */
+      if (b.documents.some((name) => name.split('/documents/users/')[1].indexOf('/') >= 0)) return j({ error: { code: 400, status: 'INVALID_ARGUMENT' } }, 400);
+      return j(b.documents.map((name) => ({ found: { name, fields: { acq: { mapValue: { fields: { source: str('instagram') } } } } } })));
     }
-    if (url.indexOf('/documents/households?') >= 0) {
-      return j({ documents: [hhDoc(HH, OWNER, { [OWNER]: 'owner', [CARE]: 'caregiver' }, [1]), hhDoc(HH2, FOUNDER, { [FOUNDER]: 'owner' }, [1, 2]),
-        { name: 'projects/p/databases/(default)/documents/households/' + OLD, fields: { ownerId: str(OLDO),
-          members: { mapValue: { fields: { [OLDO]: str('owner'), [OLDC]: str('caregiver') } } } } }] });
+    if (!url.endsWith(':runQuery')) return j({}, 404);
+    const sq = JSON.parse(body).structuredQuery; queries.push(Object.assign({ wantLimit: 15000 - spent + 1 }, sq));
+    if (opts.onQuery) opts.onQuery(sq);
+    const from = sq.from[0], coll = from.collectionId, group = !!from.allDescendants;
+    const answer = (docs) => { const out = docs.slice(0, sq.limit); spent += Math.max(1, out.length); return j(out.map((d) => ({ document: d }))); };
+    const cohort = [hhDoc(HH, OWNER, { [OWNER]: 'owner', [CARE]: 'caregiver' }, [1]), hhDoc(HH2, FOUNDER, { [FOUNDER]: 'owner' }, [1, 2])]
+      .concat(opts.badOwner ? [hhDoc('HHID_bad_q9', 'x/y', { 'x/y': 'owner' }, [])] : []);
+    if (coll === 'households' && !group) {
+      if (sq.where) return answer(cohort);
+      return answer(cohort.concat([{ name: 'projects/p/databases/(default)/documents/households/' + OLD, fields: { ownerId: str(OLDO),
+        members: { mapValue: { fields: { [OLDO]: str('owner'), [OLDC]: str('caregiver') } } } } }]));
+    }
+    if (coll === 'events' && group) {
+      if (opts.noIndex) return j([{ error: { code: 400, status: 'FAILED_PRECONDITION', message: 'The query requires a COLLECTION_GROUP_ASC index for collection events and field time.' } }], 400);
+      /* A failure after the answer has begun: a 200 whose last element is the error. */
+      if (opts.streamError) return j([{ document: evDoc(HH, NOW - 4 * DAY, OWNER, 'feed') }, { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded for projects/little-log-a9caa' } }]);
+      const many = opts.manyEvents ? Array.from({ length: opts.manyEvents }, (_, i) => evDoc(HH, NOW - 4 * DAY + i + 1, OWNER, 'feed')) : [];
+      return answer([evDoc(HH, NOW - 4 * DAY, OWNER, 'feed'), evDoc(HH, NOW - 4 * DAY + 3600000, CARE, 'diaper'), evDoc(HH2, NOW - DAY, FOUNDER, 'feed'),
+        evDoc(OLD, NOW - DAY, OLDO, 'feed'), evDoc(OLD, NOW - DAY + 60000, OLDC, 'diaper'),
+        /* 'events' collections that are not a family's logs: a collection-group query finds them too, one of
+           them nested deeper inside a family, where a parse that takes the first id after /households/ counts it. */
+        { name: 'projects/p/databases/(default)/documents/users/' + OWNER + '/events/stray', fields: { time: int(NOW - DAY), authorId: str(OWNER), type: str('feed') } },
+        { name: 'projects/p/databases/(default)/documents/households/' + HH + '/archive/a1/events/stray', fields: { time: int(NOW - DAY), authorId: str(OWNER), type: str('feed') } }].concat(many));
+    }
+    if (coll === 'pregnancy' && group) {
+      return answer([{ name: 'projects/p/databases/(default)/documents/households/' + OLD + '/pregnancy/' + OLDO, fields: { data: { mapValue: { fields: {
+        stage: str('expecting'), kicks: { arrayValue: { values: [{ mapValue: { fields: { at: int(NOW - 2 * DAY) } } }] } } } } } } }]);
     }
     /* Each family's own invites: the collection-group query over 'from'. familyInvites lists the docs
        it answers with (by name); by default there are none, as before that path existed. */
-    if (url.endsWith(':runQuery') && /"collectionId":"from"/.test(String((init && init.body) || ''))) {
-      return j((opts.familyInvites || []).map((d) => ({ document: d })));
-    }
-    if (url.endsWith(':runQuery')) {
-      return j([hhDoc(HH, OWNER, { [OWNER]: 'owner', [CARE]: 'caregiver' }, [1]), hhDoc(HH2, FOUNDER, { [FOUNDER]: 'owner' }, [1, 2])].map((d) => ({ document: d })));
-    }
-    if (url.indexOf('/households/' + HH + '/events') >= 0) {
-      const many = opts.manyEvents ? Array.from({ length: opts.manyEvents }, (_, i) => evDoc(NOW - 4 * DAY + i, OWNER, 'feed')) : [];
-      return j({ documents: [evDoc(NOW - 4 * DAY, OWNER, 'feed'), evDoc(NOW - 4 * DAY + 3600000, CARE, 'diaper')].concat(many) });
-    }
-    if (url.indexOf('/households/' + HH2 + '/events') >= 0) return j({ documents: [evDoc(NOW - DAY, FOUNDER, 'feed')] });
-    if (url.indexOf('/households/' + OLD + '/pregnancy') >= 0) {
-      return j({ documents: [{ name: 'x/households/' + OLD + '/pregnancy/' + OLDO, fields: { data: { mapValue: { fields: {
-        stage: str('expecting'), kicks: { arrayValue: { values: [{ mapValue: { fields: { at: int(NOW - 2 * DAY) } } }] } } } } } } }] });
-    }
-    if (url.indexOf('/pregnancy') >= 0) return j({});
-    if (url.indexOf('/users/') >= 0) return j({ fields: { acq: { mapValue: { fields: { source: str('instagram') } } } } });
-    if (url.indexOf('/invites?') >= 0) return j(opts.noLegacyInvites ? {} : { documents: [{ name: 'x/invites/a', fields: { householdId: str(HH) } }] });
-    if (url.indexOf('/inviteLinks?') >= 0) return j({});
-    if (url.indexOf('/waitlist?') >= 0) return j({ documents: [{ name: 'x/waitlist/' + OWNER, fields: { uid: str(OWNER) } }] });
+    if (coll === 'from' && group) return answer(opts.familyInvites || []);
+    if (coll === 'invites') return answer(opts.noLegacyInvites ? [] : [{ name: 'x/invites/a', fields: { householdId: str(HH) } }]);
+    if (coll === 'inviteLinks') return answer([]);
+    if (coll === 'waitlist') return answer([{ name: 'x/waitlist/' + OWNER, fields: { uid: str(OWNER) } }]);
     return j({}, 404);
   };
-  return { fetchImpl, seen, bodies };
+  return { fetchImpl, seen, bodies, queries };
 }
 
 (async () => {
@@ -160,21 +171,53 @@ function firestore(opts) {
   await withFetch(fs.fetchImpl, () => F.runFunnelSnapshot(env, NOW));
   let snap = Object.assign({}, d1.raw.prepare('SELECT * FROM funnel_snapshots').get());
   ok('a snapshot row is written and marked ok', snap.ok === 1, snap);
-  const urls = fs.seen.join('\n');
+  const urls = fs.seen.join('\n') + '\n' + fs.bodies.join('\n');
   ok('it never requested her private health (mhealth)', urls.indexOf('mhealth') < 0);
   ok('it never requested her loss archive (pregnancyArchive)', urls.indexOf('pregnancyArchive') < 0);
   ok('it never requested memberInfo, where names live', urls.indexOf('memberInfo') < 0);
-  const evUrl = fs.seen.find((u) => u.indexOf('/events?') >= 0) || '';
-  ok('care logs are read with a mask of exactly time, authorId, type',
-     /mask\.fieldPaths=time/.test(evUrl) && /mask\.fieldPaths=authorId/.test(evUrl) && /mask\.fieldPaths=type/.test(evUrl)
-     && (evUrl.match(/mask\.fieldPaths=/g) || []).length === 3, evUrl);
-  const userUrl = fs.seen.find((u) => u.indexOf('/users/') >= 0) || '';
-  ok('the user doc is read for attribution only', /mask\.fieldPaths=acq/.test(userUrl) && (userUrl.match(/mask\.fieldPaths=/g) || []).length === 2, userUrl);
-  /* Paired with the three "never requested" lines: they must not pass because nothing was fetched. */
+  const qOf = (coll, group) => fs.queries.find((x) => x.from && x.from[0].collectionId === coll && !!x.from[0].allDescendants === group) || null;
+  const selected = (x) => ((x && x.select && x.select.fields) || []).map((f) => f.fieldPath).join(',');
+  const evQ = qOf('events', true);
+  ok('care logs are ONE collection-group query masked to exactly time, authorId, type', !!evQ && selected(evQ) === 'time,authorId,type', evQ);
+  ok('bounded to the last ' + (30 + 7) + ' days (the cohort\'s 30 and 7 before)',
+     !!evQ && evQ.where.fieldFilter.field.fieldPath === 'time' && evQ.where.fieldFilter.op === 'GREATER_THAN_OR_EQUAL'
+     && evQ.where.fieldFilter.value.integerValue === String(NOW - 37 * DAY), evQ && evQ.where);
+  const bg = (fs.queries.find((x) => x.batchGet) || {}).batchGet;
+  ok('the cohort\'s two owners are read in one batchGet, for attribution only', !!bg && bg.mask.fieldPaths.join(',') === 'acq,referredBy'
+     && bg.documents.map((d) => d.split('/documents/users/')[1]).sort().join(',') === [FOUNDER, OWNER].sort().join(','), bg);
+  ok('no request is made per household: no URL names one', ![HH, HH2, OLD].some((id) => fs.seen.some((u) => u.indexOf(id) >= 0)), fs.seen);
+  const runQueries = fs.queries.filter((x) => x.from);
+  ok('every query, the family invites too, is limited to what is left of the read budget, plus one',
+     runQueries.length >= 7 && runQueries.every((x) => x.limit === x.wantLimit), runQueries.map((x) => [x.from[0].collectionId, x.limit, x.wantLimit]));
+  /* Paired with the "never requested" lines: they must not pass because nothing was fetched. */
   ok('and it did read the cohort, logs and invites, so those lines are not passing on silence',
-     fs.seen.some((u) => u.endsWith(':runQuery')) && !!evUrl && fs.seen.some((u) => u.indexOf('/invites?') >= 0));
+     !!(qOf('households', false) && evQ && qOf('invites', false)));
+
+  /* The emulator never enforces indexes, so a filtered collection-group query that production cannot
+     answer passes every emulator gate (it did: production said 400 FAILED_PRECONDITION). Every filtered
+     collection-group query the snapshot SENT must have its index in the tracked firestore.indexes.json,
+     and that file is the one firebase.json deploys. tools/funnel_index_probe.js asks production itself. */
+  const IX = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'firestore.indexes.json'), 'utf8'));
+  const FB = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 'firebase.json'), 'utf8'));
+  ok('firebase.json deploys firestore.indexes.json', FB.firestore && FB.firestore.indexes === 'firestore.indexes.json', FB.firestore);
+  const overrideOf = (coll, field) => (IX.fieldOverrides || []).find((o) => o.collectionGroup === coll && o.fieldPath === field) || null;
+  const grouped = fs.queries.filter((x) => x.from && x.from[0].allDescendants && x.where && x.where.fieldFilter);
+  const missing = grouped.filter((x) => {
+    const field = x.where.fieldFilter.field.fieldPath;
+    const dir = (x.orderBy && x.orderBy[0] && x.orderBy[0].direction) || 'ASCENDING';
+    const o = overrideOf(x.from[0].collectionId, field);
+    return !(o && o.indexes.some((i) => i.queryScope === 'COLLECTION_GROUP' && i.order === dir));
+  }).map((x) => x.from[0].collectionId + '.' + x.where.fieldFilter.field.fieldPath);
+  ok('every filtered collection-group query it sent has its index in firestore.indexes.json', grouped.length > 0 && missing.length === 0, { grouped: grouped.length, missing });
+  /* An override REPLACES the field's automatic indexes. Leaving one out removes it in production, and the
+     app's own queries on a household's events, ordered by time, would lose theirs. */
+  const evTime = overrideOf('events', 'time');
+  const kept = ['COLLECTION/ASCENDING', 'COLLECTION/DESCENDING', 'COLLECTION/CONTAINS'];
+  ok('the events.time override keeps the three automatic collection indexes', !!evTime
+     && kept.every((k) => evTime.indexes.some((i) => i.queryScope + '/' + (i.order || i.arrayConfig) === k)), evTime);
 
   const body = JSON.parse(snap.body);
+  ok('prelaunch counts are stored with founder filtering', body.impact?.version === 1 && body.impact.filterConfigured === true);
   ok('the stored snapshot carries no household id or uid', [HH, HH2, OWNER, CARE, FOUNDER].every((id) => snap.body.indexOf(id) < 0));
   ok('the founder\'s household is excluded by INTERNAL_UIDS', body.households.internal_excluded === 1 && body.households.total === 1, body.households);
   ok('two authors on one day reach the wedge', body.funnel.baby.shared_logging === 1, body.funnel.baby);
@@ -204,14 +247,10 @@ function firestore(opts) {
   ok('an old household outside the cohort is seen as active this week', body.activity && body.activity.active_households === 2, body.activity);
   ok('its two people logging this week are counted', body.activity.households_two_loggers === 2, body.activity);
   ok('the old household\'s kick this week is counted as a pregnancy log', body.activity.care_entries.by_type.pregnancy_log === 1, body.activity.care_entries.by_type);
-  const pgUrl = fs.seen.find((u) => u.indexOf('/households/' + OLD + '/pregnancy') >= 0) || '';
-  ok('its pregnancy record is read with a mask, never whole', /mask\.fieldPaths=data\.kicks/.test(pgUrl) && !/mhealth/.test(pgUrl), pgUrl.slice(0, 160));
+  const pgQ = qOf('pregnancy', true);
+  ok('pregnancy records are ONE collection-group query, masked, never whole', !!pgQ && selected(pgQ) === 'data.stage,data.bornBabyId,data.birthAt,data.kicks,data.contractions,data.observations,data.periods', pgQ);
   ok('the founder is excluded from activity too', body.activity.internal_excluded === 1, body.activity);
-  ok('the old household\'s FULL history is never fetched, only its week',
-     !fs.seen.some((u) => u.indexOf('/households/' + OLD + '/events') >= 0), fs.seen.filter((u) => u.indexOf(OLD) >= 0));
-  const oq = fs.bodies[Object.keys(fs.bodies).find((u) => u.indexOf('/households/' + OLD + ':runQuery') >= 0)] || '';
-  ok('its query is bounded to the last 7 days', /"fieldPath":"time"/.test(oq) && /GREATER_THAN_OR_EQUAL/.test(oq) && oq.indexOf(String(NOW - 7 * DAY)) >= 0, oq.slice(0, 200));
-  ok('and masked to time, authorId, type', /"select":\{"fields":\[\{"fieldPath":"time"\},\{"fieldPath":"authorId"\},\{"fieldPath":"type"\}\]\}/.test(oq), oq.slice(0, 260));
+  ok('a log under any other \'events\' collection is not counted (5 entries, not 6 or 7)', body.activity.care_entries.total === 5, body.activity.care_entries);
   ok('the old household\'s ids never reach the snapshot', [OLD, OLDO, OLDC].every((id) => snap.body.indexOf(id) < 0));
 
   console.log('\n4. once a day, and a failure is recorded, never swallowed');
@@ -232,10 +271,45 @@ function firestore(opts) {
      snap.attempts === 3 && fs.seen.filter((u) => u.indexOf('firestore') >= 0).length === 0, snap.attempts);
 
   d1 = makeD1(); env = { GAMES_DB: d1, FIREBASE_SERVICE_ACCOUNT: JSON.stringify(SA) };
+  await withFetch(firestore({ noIndex: true }).fetchImpl, () => F.runFunnelSnapshot(env, NOW));
+  snap = Object.assign({}, d1.raw.prepare('SELECT * FROM funnel_snapshots').get());
+  ok('with no collection-group index on events.time it is recorded as ok = 0, and the reason names the index',
+     snap.ok === 0 && /needs an index, the collection-group index on events\.time/.test(snap.reason || ''), snap.reason);
+
+  d1 = makeD1(); env = { GAMES_DB: d1, FIREBASE_SERVICE_ACCOUNT: JSON.stringify(SA) };
   await withFetch(firestore({ manyEvents: 16000 }).fetchImpl, () => F.runFunnelSnapshot(env, NOW));
   snap = Object.assign({}, d1.raw.prepare('SELECT * FROM funnel_snapshots').get());
   ok('past the read budget it ABANDONS and says why, rather than spending the product\'s quota',
      snap.ok === 0 && /budget/.test(snap.reason || ''), snap.reason);
+  ok('and does not try again that day: the answer would be the same, and two more tries cost 30,000 reads',
+     snap.attempts === 3, snap.attempts);
+  fs = firestore({ manyEvents: 16000 });
+  await withFetch(fs.fetchImpl, () => F.runFunnelSnapshot(env, NOW + 3600000));
+  ok('(so the next hour reads nothing)', fs.seen.filter((u) => u.indexOf('firestore') >= 0).length === 0, fs.seen.length);
+
+  d1 = makeD1(); env = { GAMES_DB: d1, FIREBASE_SERVICE_ACCOUNT: JSON.stringify(SA) };
+  await withFetch(firestore({ streamError: true }).fetchImpl, () => F.runFunnelSnapshot(env, NOW));
+  snap = Object.assign({}, d1.raw.prepare('SELECT * FROM funnel_snapshots').get());
+  ok('an error at the END of a 200 answer fails the day, it is not stored as partial counts',
+     snap.ok === 0 && /failed mid-answer: RESOURCE_EXHAUSTED/.test(snap.reason || ''), snap);
+  ok('and its reason keeps the status, never the message (it names the project)', !/little-log|Quota/.test(snap.reason || ''), snap.reason);
+
+  d1 = makeD1(); env = { GAMES_DB: d1, FIREBASE_SERVICE_ACCOUNT: JSON.stringify(SA) };
+  let during = null;
+  await withFetch(firestore({ onQuery: () => { if (!during) during = Object.assign({}, d1.raw.prepare('SELECT ok, attempts, reason FROM funnel_snapshots').get() || {}); } }).fetchImpl,
+    () => F.runFunnelSnapshot(env, NOW));
+  ok('the attempt is on record BEFORE Firestore is read, so a run the platform stops still counts as one',
+     !!during && during.ok === 0 && during.attempts === 1 && /never finished/.test(during.reason || ''), during);
+  snap = Object.assign({}, d1.raw.prepare('SELECT * FROM funnel_snapshots').get());
+  ok('(and a run that finishes overwrites it: ok, attempt 1)', snap.ok === 1 && snap.attempts === 1 && snap.reason === '', snap.reason);
+
+  d1 = makeD1(); env = { GAMES_DB: d1, FIREBASE_SERVICE_ACCOUNT: JSON.stringify(SA) };
+  fs = firestore({ badOwner: true });
+  await withFetch(fs.fetchImpl, () => F.runFunnelSnapshot(env, NOW));
+  snap = Object.assign({}, d1.raw.prepare('SELECT * FROM funnel_snapshots').get());
+  ok('an ownerId that is not a plain id (x/y) is skipped, and does not fail every family\'s day', snap.ok === 1, snap.reason);
+  const bgBad = (fs.queries.find((x) => x.batchGet) || {}).batchGet;
+  ok('(companion) the batch asked for the two real owners and not x/y', !!bgBad && bgBad.documents.length === 2 && !bgBad.documents.some((d) => /x\/y/.test(d)), bgBad);
 
   console.log('\n5. erasure is counted, because it leaves nothing else behind');
   d1 = makeD1();
@@ -249,7 +323,9 @@ function firestore(opts) {
   await withFetch(firestore({ mail }).fetchImpl, async () => { await F.runFunnelSnapshot(env, NOW); await F.maybeSendFunnelDigest(env, NOW); });
   ok('on a Monday, with a snapshot, one digest goes to ALERT_EMAIL', mail.length === 1 && mail[0].to === 'founder@example.com', mail.length);
   ok('its subject leads with the wedge', /two people logging/.test((mail[0] || {}).subject || ''), (mail[0] || {}).subject);
-  ok('and it reports the snapshot job\'s own health first', /Snapshot job healthy/.test((mail[0] || {}).html || ''));
+  const html = mail[0]?.html || '';
+  ok('a single snapshot cannot establish a healthy week', html.includes('Measurement incomplete') && !html.includes('Snapshot job healthy'));
+  ok('health precedes prelaunch activity in the digest', html.includes('Week 1 routine') && html.indexOf('Measurement incomplete') < html.indexOf('Week 1 routine'));
   await withFetch(firestore({ mail }).fetchImpl, () => F.maybeSendFunnelDigest(env, NOW + 3600000));
   ok('a second tick that Monday does not send it again', mail.length === 1, mail.length);
   const mail2 = [];

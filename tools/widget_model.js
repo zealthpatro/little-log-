@@ -234,11 +234,16 @@ function createModel(copy, actions) {
       const d = dayOf(ts), c = clock(ts);
       return { value: c, day: d ? d.text : null, agoAt: ios && !d ? ts : null, said: d ? d.text + ' ' + c : c, clock: c };
     }
+    /* Nothing logged yet says which thing: No feed yet, No sleep yet, No nappy yet (founder, 14 Dec 2026). */
+    const hasFeed = (m) => m.last.feed !== null && m.last.feed !== undefined;
+    function feedSaid(m, time) {
+      return hasFeed(m) ? txt('a11y.lastFeed', { name: m.name, time }) : txt('a11y.noFeed', { names: m.name });
+    }
     function feedRow(m, label, withBy, who) {
       const p = timeParts(m.last.feed);
       return {
         baby: who, label, by: withBy && m.last.feed !== null ? m.by.feed : null,
-        value: p.value, agoAt: p.agoAt, day: p.day, a11y: txt('a11y.lastFeed', { name: m.name, time: p.said }),
+        value: hasFeed(m) ? p.value : txt('status.noFeed'), agoAt: p.agoAt, day: p.day, a11y: feedSaid(m, p.said),
       };
     }
     function runningRow(m, label, who, value, dayText) {
@@ -250,14 +255,14 @@ function createModel(copy, actions) {
       if (lock) {
         const m = shown[0], p = timeParts(m.last.feed);
         rows.push({
-          baby: null, label: txt('lock.lastFeed', { time: p.said }), by: null, value: null, agoAt: p.agoAt, day: null,
-          a11y: txt('a11y.lastFeed', { name: m.name, time: p.said }),
+          baby: null, label: hasFeed(m) ? txt('lock.lastFeed', { time: p.said }) : txt('status.noFeed'), by: null, value: null, agoAt: p.agoAt, day: null,
+          a11y: feedSaid(m, p.said),
         });
         if (family === 'lockRect') {
           if (m.nap) {
             const c = clock(m.nap.start);
             rows.push({
-              baby: null, label: m.name + txt('sep.dot') + txt('lock.asleepSince', { time: c }), by: null, value: null, agoAt: null, day: null,
+              baby: null, label: txt('lock.asleepSince', { time: c }), by: null, value: null, agoAt: null, day: null,
               a11y: txt('a11y.asleepSince', { name: m.name, time: c }),
             });
           } else if (m.last.sleep !== null) {
@@ -272,7 +277,10 @@ function createModel(copy, actions) {
         if (twinsSmall) {
           const r = feedRow(shown[0], null, false, txt('small.twinsLabel', { names: names(merged) }));
           r.whose = twinsFeedTie ? null : shown[0].name;
-          if (twinsFeedTie) r.a11y = txt('a11y.lastFeedBoth', { names: names(merged), time: timeParts(shown[0].last.feed).said });
+          if (twinsFeedTie) {
+            r.a11y = hasFeed(shown[0]) ? txt('a11y.lastFeedBoth', { names: names(merged), time: timeParts(shown[0].last.feed).said })
+              : txt('a11y.noFeed', { names: names(merged) });
+          }
           rows.push(r);
         } else rows.push(feedRow(shown[0], txt('small.lastFeed'), true, shown[0].name));
       } else if (twinsLayout) {
@@ -289,15 +297,17 @@ function createModel(copy, actions) {
             txt('status.since', { time: clock(m.nap.start) })));
         } else {
           const p = timeParts(m.last.sleep);
+          const none = m.last.sleep === null || m.last.sleep === undefined;
           rows.push({
-            baby: null, label: txt('status.lastSleep'), by: m.last.sleep !== null ? m.by.sleep : null, value: p.value, agoAt: p.agoAt, day: p.day,
-            a11y: txt('a11y.lastSleep', { name: m.name, time: p.said }),
+            baby: null, label: txt('status.lastSleep'), by: none ? null : m.by.sleep, value: none ? txt('status.noSleep') : p.value, agoAt: p.agoAt, day: p.day,
+            a11y: none ? txt('a11y.noSleep', { names: m.name }) : txt('a11y.lastSleep', { name: m.name, time: p.said }),
           });
         }
         const p = timeParts(m.last.nappy);
+        const none = m.last.nappy === null || m.last.nappy === undefined;
         rows.push({
-          baby: null, label: txt('status.lastNappy'), by: m.last.nappy !== null ? m.by.nappy : null, value: p.value, agoAt: p.agoAt, day: p.day,
-          a11y: txt('a11y.lastNappy', { name: m.name, time: p.said }),
+          baby: null, label: txt('status.lastNappy'), by: none ? null : m.by.nappy, value: none ? txt('status.noNappy') : p.value, agoAt: p.agoAt, day: p.day,
+          a11y: none ? txt('a11y.noNappy', { names: m.name }) : txt('a11y.lastNappy', { name: m.name, time: p.said }),
         });
       }
     }

@@ -362,7 +362,7 @@ function matHarness() {
   const missing = Object.keys(need).filter((k) => !need[k]);
   if (missing.length) return { missing };
   const cats = new Function(need.cats + '\nreturn MAT_CATS;')();
-  const src = 'var matShared = {}, knownMat = {};\n' + need.pass + '\n' + need.ing + '\n' + need.cats + '\n' + need.stableStringify + '\n'
+  const src = 'var matShared = {}, knownMat = {}, matSeen = {};\n' + need.pass + '\n' + need.ing + '\n' + need.cats + '\n' + need.stableStringify + '\n'
     + need.applyMatDoc + '\nreturn { apply: applyMatDoc, cats: MAT_CATS, known: function () { return knownMat; } };';
   return { src, cats, missing };
 }

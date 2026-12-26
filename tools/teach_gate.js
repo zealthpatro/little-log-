@@ -125,6 +125,18 @@ rowIds.forEach(id => {
   Object.keys(r).forEach(k => check(ROW_KEYS.indexOf(k) !== -1,
     id + ' has only known keys', 'unexpected: ' + k));
   check(['one', 'chapter', 'page'].indexOf(r.depth) !== -1, id + ' has a valid depth');
+  /* The iPhone app shows no Pro word (App Store 3.1.1). A row behind the pro door (who.needs 'pro') is left out
+     there whole; any other row may name Pro only in a matters pair marked 'pro', which the guide drops there. */
+  if (!(r.who && r.who.needs === 'pro')) {
+    const PRO = /\bPro\b/;
+    ['label', 'aka', 'one', 'what', 'get', 'why', 'payoff'].forEach(k => {
+      const v = r[k]; const t = Array.isArray(v) ? v.join(' ') : (typeof v === 'string' ? v : '');
+      check(!PRO.test(t), id + '.' + k + ' names no Pro outside the pro door', t);
+    });
+    (r.how || []).forEach((h, i) => check(!PRO.test(h), id + '.how[' + i + '] names no Pro outside the pro door', h));
+    (r.matters || []).forEach((m, i) => check(!Array.isArray(m) || m[2] === 'pro' || !PRO.test(m[0] + ' ' + m[1]),
+      id + '.matters[' + i + '] names Pro only when marked \'pro\'', m && m[0]));
+  }
   /* A chapter PROMISES two more fields. Declaring the depth and then not carrying the content is
      the failure mode this whole registry exists to prevent: a dot that opens a screen with a
      heading and nothing under it is worse than no dot. If it has no what and get, it is a
@@ -140,14 +152,15 @@ rowIds.forEach(id => {
   // the button, so it has to actually carry the benefit rather than just more words.
   if (r.depth === 'page') {
     check(!!r.why, id + ' page states why it is worth doing');
-    check(Array.isArray(r.matters) && r.matters.length >= 3,
-      id + ' page has at least three things that matter');
+    check(Array.isArray(r.matters) && r.matters.filter(m => !(Array.isArray(m) && m[2] === 'pro')).length >= 3,
+      id + ' page has at least three things that matter, even where the Pro pair is not shown');
     check(Array.isArray(r.how) && r.how.length >= 3, id + ' page explains how it works');
     check(!!r.payoff, id + ' page ends on the payoff');
     if (r.why) voiceCheck(id, 'why', r.why);
     if (r.payoff) voiceCheck(id, 'payoff', r.payoff);
     (r.matters || []).forEach((m, i) => {
-      check(Array.isArray(m) && m.length === 2, id + '.matters[' + i + '] is a heading and a body');
+      check(Array.isArray(m) && (m.length === 2 || (m.length === 3 && m[2] === 'pro')),
+        id + '.matters[' + i + '] is a heading and a body (and at most a \'pro\' mark)');
       if (Array.isArray(m) && m.length === 2) {
         check(m[0].length <= 46, id + '.matters[' + i + '] heading is short', m[0]);
         check(!/[.]$/.test(m[0]), id + '.matters[' + i + '] heading is not a sentence', m[0]);
