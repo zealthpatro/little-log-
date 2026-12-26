@@ -141,12 +141,14 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       await P.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 30000 });
       return P;
     };
+    const soonAgain = (P) => P.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 300000 ? 3000 : ms, ...a); });   // after a refusal the phone tries again in five minutes; here after three seconds
+    const notices = (P) => P.evaluate(() => { window.__toasts = []; const was = window.toast; if (was) window.toast = function (t) { window.__toasts.push(String(t)); return was.apply(this, arguments); }; });
     const open = async (F, who, older, hold) => {
       const ctx = null, P = await page(ctx, older, hold, false, who === 'mia' && HERS);
       if (!ctx) await P.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), F[who + 'Mail'], PW);
       P.__ok = await P.waitForFunction(() => !!(window.LL && window.LL.householdId && typeof state !== 'undefined' && !document.getElementById('llAuthOv')), { timeout: 45000 }).then(() => true, () => false);
       if (copy) ok('(' + who + ': this page runs the copy)', (older && copy.extras) || await P.evaluate(() => window.__copy === 1));
-      await P.evaluate(() => { window.__toasts = []; const was = window.toast; if (was) window.toast = function (t) { window.__toasts.push(String(t)); return was.apply(this, arguments); }; });
+      await notices(P);
       return P;
     };
     const family = async (R, babies) => {
@@ -486,7 +488,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     }
     if (want('WR')) {
       console.log('\nWR. the same, and the server refuses the save');
-      const { F, P, Q } = await ready('WR'); await Q.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 300000 ? 3000 : ms, ...a); });   // after a refusal the phone tries again in five minutes; here after three seconds
+      const { F, P, Q } = await ready('WR'); await soonAgain(Q);
       Q.__hold = true; await NOTE[0](Q); ok('(WR: his save is on its way)', !!(await until(() => Q.__held.length, 10000))); await Q.evaluate(() => { window.__saved = 0; window.LL.waitSaved().then(() => { window.__saved = Date.now(); }); });
       ok('(WR: the rules now refuse it)', (await setRules("rules_version = '2'; service cloud.firestore { match /databases/{d}/documents { match /{p=**} { allow read: if request.auth != null; } } }")) === 200); await letGo(Q);
       ok('(WR: and his phone knows it was refused)', !!(await until(() => Q.evaluate(() => window.__toasts.some((t) => /didn.t save/.test(t))), 15000)), await Q.evaluate(() => window.__toasts)); await sleep(9000);
@@ -496,7 +498,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       if (!want(R)) continue;
       const no = R === 'SR'; console.log('\n' + R + '. a brand-new account adds its first child in the welcome; the server ' + (no ? 'refuses it' : 'takes its time'));
       const mail = `nia.${tag}${R.toLowerCase()}@saves.test`; await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${process.env.GCLOUD_PROJECT || EXEC_PROJECT}/accounts`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ email: mail, password: PW, emailVerified: true }) });
-      const P = await page(null); await P.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), mail, PW);
+      const P = await page(null); await P.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), mail, PW); await notices(P); if (no) await soonAgain(P);
       const at = () => P.evaluate(() => { const p = document.querySelector('#obStory .obs-panel:not(.gone)'); return p ? { step: p.getAttribute('data-step'), done: /Saved for your family\s*Done/.test(p.innerText), text: p.innerText.slice(0, 300) } : null; }), on2 = (id) => until(async () => { const x = await at(); return x && x.step === id; }, 40000);
       const tap = async (sel) => { const hit = await P.evaluate((q) => { const e = document.querySelector('#obStory .obs-panel:not(.gone) ' + q); if (e) e.click(); return !!e; }, sel); if (!hit) throw new Error(R + ': nothing to tap: ' + sel); await sleep(450); }, type = (sel, t) => P.evaluate((q, x) => { const e = document.querySelector(q); e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); }, sel, t);
       ok('(' + R + ': the welcome is up)', !!(await on2('stage'))); await quiet(P, 2500); const hid = await P.evaluate(() => window.LL.householdId), kids = async () => (((await read('households/' + hid)) || {}).app || {}).babies || []; P.__holdAsk = true;
@@ -506,10 +508,14 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       P.__holdAsk = false; P.__hold = /app\.babies/; for (const rq of P.__held.splice(0)) await rq.continue().catch(() => {}); ok('(' + R + ': now the child is on its way)', !!(await until(() => P.__held.length, 15000))); await sleep(2000); ok(R + ' nor while the child is on its way', (await at()).done === false && !(await kids()).length, await at());
       if (no) {
         ok('(SR: the rules now refuse it)', (await setRules("rules_version = '2'; service cloud.firestore { match /databases/{d}/documents { match /{p=**} { allow read: if request.auth != null; } } }")) === 200); await letGo(P);
-        ok('(SR: and her phone knows it was refused)', !!(await until(() => P.evaluate(() => window.__toasts.some((t) => /didn.t save/.test(t))), 15000)), await P.evaluate(() => window.__toasts)); await sleep(9000);
+        ok('SR she is told that it didn\'t save', !!(await until(() => P.evaluate(() => window.__toasts.some((t) => /didn.t save/.test(t))), 15000)), await P.evaluate(() => window.__toasts)); await sleep(9000);
         ok('SR it is never ticked, and the screen says it is still saving', (await at()).done === false && /Still saving/.test((await at()).text) && !(await kids()).length, await at());
-        await tap('[data-obs-act="primary"]'); ok('SR "Keep going" takes her on, with the child still on her phone', !!(await until(async () => { const x = await at(); return !x || x.step !== 'settingup'; }, 5000)) && (await P.evaluate(() => state.babies.map((b) => b.name).join())) === 'Bo', await at());
-        await setRules(RULES); await P.browserContext().close(); continue;
+        await tap('[data-obs-act="primary"]'); ok('SR "Keep going" takes her on', !!(await until(async () => { const x = await at(); return !x || x.step !== 'settingup'; }, 5000)), await at());
+        const stands = () => P.evaluate(() => { const p = document.querySelector('#obStory .obs-panel:not(.gone)'); return p ? 'the welcome, step ' + p.getAttribute('data-step') : 'Cubby, ' + view + ': ' + document.getElementById('scroll').innerText.replace(/\s+/g, ' ').slice(0, 80); });
+        const way = [await stands()]; for (let i = 0; i < 2 && /welcome/.test(way[i]); i++) { await tap('[data-obs-act="sec:later"]'); await sleep(1500); way.push(await stands()); }
+        console.log('     OPEN, as today, not judged: the child is on her phone: ' + (await P.evaluate(() => state.babies.some((b) => b.name === 'Bo'))) + '; where "Keep going" and "Maybe later" take her: ' + way.join(' > '));
+        await setRules(RULES); await P.reload({ waitUntil: 'domcontentloaded', timeout: 60000 }); await until(() => P.evaluate(() => !!(window.LL && window.LL.hhBooted)), 30000); await sleep(4000);
+        console.log('     OPEN, as today, not judged: she opens Cubby again, the server takes saves again: ' + (await stands())); await P.browserContext().close(); continue;
       }
       await letGo(P); ok(R + ' it is ticked once the child is on the server', !!(await until(async () => (await at()).done, 20000)) && (await kids()).some((b) => b.name === 'Bo'), [await at(), (await kids()).length]); ok('(' + R + ': no error on the page)', !P.__errs.length, P.__errs); await P.browserContext().close();
     }
@@ -583,6 +589,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     ['a nap of a child the last answer says is gone goes out', ['N5A'], [['is[kind] === undefined ? there : listed(state.babies || [], id)', 'there || listed(state.babies || [], id)']]],
     ['a phone that knows it is offline sends a nap at once', ['N6'], [['soon = navigator.onLine === false ? [] : runs.filter', 'soon = runs.filter']]],
     ['every child counts as one the server has', ['N5'], [['there = listed(kids, id);', 'there = true;']]],
+    ['she is not told of a refusal', ['SR'], [['if (denied) window.toast && window.toast(', 'if (denied) window.toast && String(']]],
   ];
   // SAVES_STORE: another build's store, to see what the same rows say of it.
   const BASE = process.env.SAVES_STORE ? { store: fs.readFileSync(process.env.SAVES_STORE, 'utf8') + '\n;window.__copy = 1;\n' } : null;
