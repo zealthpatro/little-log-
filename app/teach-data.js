@@ -1060,6 +1060,7 @@
     /* First-run steps and one-sheet shortcuts (27 Nov 2026): reached only from the flow they belong to */
     openAddBabyFirstRun: 'The first-run form of Add a baby. Reached only from the stage picker; the capability is openAddBaby.',
     openFirstLogStep: 'The "What just happened?" step, shown once, straight after the first baby is added. A step, not a capability.',
+    openStoryJoin: 'The two full-screen welcome steps a partner sees once, straight after accepting an invite (app/onboard-story.js). The same job as openFirstRun, which is taught; a step, never a place a parent navigates to.',
     openRemindCustom: 'The Custom gap stepper inside the Reminders sheet, under Feeds or Pumping. A step inside openReminders, which is taught, and the stepper explains itself on screen.',
     openWidgetWhoFor: 'The "Who is this for?" picker a home-screen widget or long-press link opens when it does not name one baby (twins). A step inside that link, never a place a parent navigates to: one title and the babies\' names, nothing to teach.',
     openVisitDone: 'Records a whole vaccine visit from its card. The capability, recording a vaccine, is taught on openVaccine.',

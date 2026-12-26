@@ -524,6 +524,23 @@
     "app/fruit-art/sesame-seed.webp": "4c957e78c7aa443c35578b05f8d90780b7201c1269e10fc752123e5e3e7ab6cc",
     "app/fruit-art/small-watermelon.webp": "29355d0b861761a783002bc31bfcd46637148f85ae9b447614470845eb0c8743"
    }
+  },
+  {
+   "name": "First open scenes",
+   "provenance": "Painted scenes from the first open's Design canvas (Edy9HK43yZpaVPz4FG1Ejn; the pictures were uploaded there on 6 Dec 2026), approved by the founder with the full-screen first open on 24 Dec 2026. Each file is its canvas picture converted to WebP at 780 x 1688 and nothing else: checked 25 Dec 2026, every one within 1/255 of its canvas picture, pixel for pixel, against 6 or more for any other. Added in 6e85a672 and unchanged since. The loss scene is a single leaf, with no cub. app/onboard-story.js draws them behind the steps.",
+   "files": {
+    "app/onboard-art/bg-expecting.webp": "84538be635d3ff60c00993b2cef4b7f616f0611185e5f8f15eaa64ee90ae4cb2",
+    "app/onboard-art/bg-firstlog.webp": "5a2dd10f1d84bacafb6b0a12d47d6e1056603e130b18f2d061cd154ba8926bd0",
+    "app/onboard-art/bg-invite.webp": "ab3e2a99bf296a7ddbd548d38990d452eca77cf4b056acf7fb3ef01bb4395dad",
+    "app/onboard-art/bg-loss.webp": "b1d078a9990761a8966f46f6c0021802e2a58bc2dbc480ac198e7090e1fde4d3",
+    "app/onboard-art/bg-morning.webp": "1dde0e4437cc68fec4e297b09deea94aee81b3eb0de6159012a0a8d6cf2bef70",
+    "app/onboard-art/bg-night.webp": "c90db9393db6cbaa8838e492f1d53d2b16bc39cbf78f43ede66ed77b346ba639",
+    "app/onboard-art/bg-privacy.webp": "7d4da1a51c3a1e9e95fb792e9fd3fa465bcbf4e00d52b059e4f389a495e113fe",
+    "app/onboard-art/bg-trying.webp": "cc76f70b1e3fafeecbb4687b3043968ffbeeedc4019ec3e17993b516693d8c9d",
+    "app/onboard-art/bg-welcome.webp": "a017a9a52dfd91194872f73fe0a5de7c498d15c937ca1a8276e58253f3365f76",
+    "app/onboard-art/bg-who.webp": "ce1b4df4b37ad078f720ad16819c24fa178f1b05ed3f1a89e2b3e0b516307703",
+    "app/onboard-art/bg-you.webp": "996182639bb5c758f7b73934058242a5605dd88327ad7d825ef9c13c66d9c64a"
+   }
   }
  ],
  "inline": [

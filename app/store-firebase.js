@@ -6251,7 +6251,11 @@
     // family with no baby VISIBLE TO THEM — e.g. an expecting family whose pregnancy is owner-private —
     // had hasData=false and fell through to needsIdentity, then renderOnboard, i.e. the owner wizard,
     // where tapping "We're expecting" created their own pregnancy inside the family they just joined.
-    if (window.LL.justJoined) { openFirstRun(user); return; }
+    if (window.LL.justJoined) {
+      // The story's two joining steps (app/onboard-story.js), unless config/app switched the story off.
+      if (window.obStory && window.obStory.on()) { openStoryJoin(user); return; }
+      openFirstRun(user); return;
+    }
     // Brand-new owner with no baby and no pregnancy lands on the onboarding wizard (renderOnboard).
     // Collect identity as a STEP inside that wizard (after stage + details), not as a locked modal
     // popped over the stage picker. Caregivers / anyone with existing data get the identity sheet now.
@@ -6357,6 +6361,42 @@
         });
     };
   }
+  /* The joining partner's welcome as two story screens: who asked them in, what they will and will not
+     see, then who they are. Same facts inviteeIntro states, and the pregnancy is never named here. */
+  function openStoryJoin(user) {
+    var jj = window.LL.justJoined || {}, mi = window.LL.memberInfo || {};
+    var inviter = '';
+    if (jj.invitedBy && mi[jj.invitedBy]) { var m = mi[jj.invitedBy]; inviter = (m.name ? String(m.name).split(' ')[0] : '') || m.relationship || ''; }
+    var baby = '';
+    try { baby = (state.babies && state.babies[0] && state.babies[0].name) || ''; } catch (e) {}
+    var me = (user && user.displayName) ? String(user.displayName) : '';
+    window.obStory.join({ inviter: inviter, baby: baby, me: me }, function () { try { if (typeof render === 'function') render(); } catch (e) {} });
+  }
+  /* Who you are, from the story's step: the same memberInfo field paths openFirstRun writes (a field-path
+     update, never a whole-field overwrite), and its never-hang rule: the write is in the local cache at
+     once, so after 6 s the story carries on and the write syncs when it can. A real refusal rejects. */
+  window.LL.saveIdentity = function (name, rel) {
+    name = String(name || '').trim().slice(0, 40); rel = String(rel || '').trim().slice(0, 24);   // the caps the profile sheet keeps
+    var uid = (auth.currentUser && auth.currentUser.uid) || 'local';
+    var u = {}; u['memberInfo.' + uid + '.setupDone'] = true; u['memberInfo.' + uid + '.name'] = name; if (rel) u['memberInfo.' + uid + '.relationship'] = rel;
+    firstRunShown = true;
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var ok = function () {
+        if (done) return; done = true; window.LL.needsIdentity = false;
+        try { var all = window.LL.memberInfo = window.LL.memberInfo || {}; var mine = all[uid] = all[uid] || {}; mine.setupDone = true; mine.name = name; if (rel) mine.relationship = rel; } catch (e) {}
+        resolve();
+      };
+      var t = setTimeout(ok, 6000);
+      var w = (hhRef && hhRef.update) ? hhRef.update(u) : Promise.resolve();
+      w.then(function () { clearTimeout(t); ok(); }, function (e) { if (done) return; done = true; clearTimeout(t); reject(e); });
+    });
+  };
+  /* Resolves once every write this page made has been answered by the server: the setting-up screen's last
+     line ticks on this and nothing else. Offline it waits, and the screen says so. */
+  window.LL.waitSaved = function () {
+    try { return (db && typeof db.waitForPendingWrites === 'function' && hhRef) ? db.waitForPendingWrites() : Promise.resolve(); } catch (e) { return Promise.resolve(); }
+  };
   // Identity collection as a forward wizard step (used by the onboarding flow AFTER stage + details).
   window.LL.collectIdentity = function (stage, onDone) {
     // In prod currentUser is always set (this only runs post-auth); the fallback is for local e2e.

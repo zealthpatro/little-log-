@@ -177,8 +177,12 @@
 
   // Offline support: cache Firestore data so the app works without a connection
   // and syncs when it returns. Falls back gracefully if the browser blocks it.
+  // LL.fsPersist says whether that store is really on: true only once it is, so nothing tells a parent her
+  // details are "saved on this phone" when the browser refused it (the first open's long-wait screen reads it).
+  window.LL = window.LL || {};
+  window.LL.fsPersist = false;
   try {
-    db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
+    db.enablePersistence({ synchronizeTabs: true }).then(function () { window.LL.fsPersist = true; }, function () { window.LL.fsPersist = false; });
   } catch (e) {}
 
   // Expose for the app's sync layer.

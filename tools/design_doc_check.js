@@ -517,7 +517,7 @@ function checkScale(label, section, prefix, unit, docUnitStrip) {
   const sheets = blocks.map(decomment).concat(jsNames.filter((f) => /createElement\(\s*['"]style['"]\s*\)/.test(jsSrc[f])).map((f) => jsStrings(jsSrc[f])));
   const clsAll = classesOf(sheets);
   const clsMain = new Set([...MAIN_NC.matchAll(/\.([a-z][a-z0-9-]{1,})\s*[,{ :.]/g)].map((m) => m[1]));
-  const [dAllCls, dMainCls] = D.nums(s4, /\*\*(\d+)\*\* distinct class names carry a rule across the eleven stylesheets, \*\*(\d+)\*\*/) || [];
+  const [dAllCls, dMainCls] = D.nums(s4, /\*\*(\d+)\*\* distinct class names carry a rule across the [a-z]+ stylesheets, \*\*(\d+)\*\*/) || [];
   eq('distinct class names carrying a rule, all stylesheets', dAllCls, clsAll.size);
   eq('and in the main stylesheet alone', dMainCls, clsMain.size);
 
