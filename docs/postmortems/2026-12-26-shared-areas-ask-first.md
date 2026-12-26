@@ -2,8 +2,8 @@
 
 - **Date:** 2026-12-26
 - **Severity:** P1 proposed (a change could be replaced without a word; no family is known to have reported it)
-- **Duration:** the children list 7 Aug 2026 (3e6be37a) to 25 Dec 2026, v544 (be94fc7d); the other parts from the start to v547 (`claude/saves-ask-first`)
-- **Status:** RESOLVED in v547 (`claude/saves-ask-first`)
+- **Duration:** the children list 7 Aug 2026 (3e6be37a) to 25 Dec 2026, v544 (be94fc7d); the other parts from the start to v548 (`claude/saves-ask-first`)
+- **Status:** RESOLVED in v548 (`claude/saves-ask-first`)
 - **Author:** SDUI lane
 
 ## What happened
@@ -29,7 +29,7 @@ A save trusted the phone's own picture of the family's record, and nothing asked
 
 ## What fixed it
 - v544 (be94fc7d): no phone saves the children list by itself. Only a person's own change does.
-- v547: a changed part is kept on the phone from the tap on, the server is asked for its copy, the two are merged, and the result goes out in that same turn.
+- v548: a changed part is kept on the phone from the tap on, the server is asked for its copy, the two are merged, and the result goes out in that same turn.
 - A running nap or feed goes out at once, and carries nothing else with it.
 - "Saved for your family" waits for all of it.
 
@@ -41,9 +41,9 @@ A save trusted the phone's own picture of the family's record, and nothing asked
 | # | Action | Type | Status |
 |---|--------|------|--------|
 | 1 | No phone saves the children list by itself | Fix | live, v544 |
-| 2 | A changed part is built on what the server holds | Fix | Done, v547 |
+| 2 | A changed part is built on what the server holds | Fix | Done, v548 |
 | 3 | `children-list-emu`, `saves-ask-first-emu`: two phones on real rules, each half of the cure taken out once | Prevent | Done |
-| 4 | Tidying invite links saves only when there is something to write | Fix | Done, v547 |
+| 4 | Tidying invite links saves only when there is something to write | Fix | Done, v548 |
 
 ## Lessons
 - "Two people at the same moment" is rare. "A phone that has not heard yet" is not.

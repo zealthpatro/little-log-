@@ -487,6 +487,23 @@ const DASH = /[\u2013\u2014]/;
   }
 
 
+  /* ---------------- N5. the first step on real phones: "Something else" is there to see without scrolling ----------------
+     It is the only way in for someone the three cards are not for. Seen on an iPhone on 26 Dec 2026, wholly below the edge:
+     the scene took no notice of the home bar. [name, width, height of the page, status bar, home bar] */
+  for (const [name, w, h, it, ib] of [['iPhone app', 402, 812, 0, 34], ['iPhone home screen', 402, 874, 62, 34], ['smaller iPhone app', 390, 797, 0, 34],
+    ['iPhone Safari', 390, 664, 0, 0], ['large iPhone app', 440, 894, 0, 34], ['iPhone SE app', 375, 647, 0, 0], ['Android', 360, 740, 0, 0], ['320 by 640', 320, 640, 0, 0]]) {
+    const p = await page({ w, h });
+    await p.addStyleTag({ content: `#obStory{--obs-it:${it}px !important;--obs-ib:${ib}px !important}` }); await sleep(300);
+    const g = await p.evaluate(() => {
+      const pn = document.querySelector('#obStory .obs-panel[data-step="stage"]'), e = pn && pn.querySelector('[data-obs-act="stage:else"]'); if (!e) return null;
+      const t = document.createRange(); t.selectNodeContents(e); const r = t.getBoundingClientRect(), v = pn.querySelector('.obs-scroll').getBoundingClientRect(), foot = pn.querySelector('.obs-foot').getBoundingClientRect();
+      return { clear: Math.round(v.bottom - 16 - r.bottom), top: r.top > v.top, foot: Math.round(innerHeight - foot.bottom), scrolled: pn.querySelector('.obs-scroll').scrollTop };   // its last 16px fade out
+    });
+    ok(`N5 ${name}, ${w} by ${h}: "Something else" is wholly on screen before any scroll`, !!g && g.clear >= 0 && g.top && g.scrolled === 0, g);
+    ok(`N5 ${name}: Settings and Log out stay above the home bar`, !!g && g.foot >= ib, g);
+    await p.close();
+  }
+
   /* ---------------- P. the review of 25 Dec 2026: each row seen red on d5de57c6 ---------------- */
   // P1 the primer's words against the real reminder: what the lock screen shows for a medicine, and quiet hours
   {

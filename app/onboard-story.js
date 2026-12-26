@@ -662,8 +662,10 @@
 
   /* ---------- CSS: tokens from the app, so night follows the app ---------- */
   var CSS = ''
-    + '#obStory{position:fixed;inset:0;z-index:45;background:var(--bg);color:var(--ink);font-family:var(--font-body);display:flex;justify-content:center;overflow:hidden;--obs-w:min(100vw,480px);--obs-sp:clamp(64px,calc(65.7vh - 270px),304px);}'
-    + '@supports (height:100dvh){#obStory{--obs-sp:clamp(64px,calc(65.7dvh - 270px),304px);}}'
+    + '#obStory{position:fixed;inset:0;z-index:45;background:var(--bg);color:var(--ink);font-family:var(--font-body);display:flex;justify-content:center;overflow:hidden;--obs-w:min(100vw,480px);--obs-it:env(safe-area-inset-top,0px);--obs-ib:env(safe-area-inset-bottom,0px);--obs-sp:clamp(64px,calc(65.7vh - 270px - var(--obs-it) - var(--obs-ib)),304px);}'
+    + '@supports (height:100dvh){#obStory{--obs-sp:clamp(64px,calc(65.7dvh - 270px - var(--obs-it) - var(--obs-ib)),304px);}}'
+    /* The status bar and the home bar take from the scene, not from the words: without that, "Something else" on the first
+       step lay wholly below the edge on every iPhone with a home bar. That step has the most to say, so its scene gives a little more. */
     + '#obStory .obs-frame{position:relative;width:var(--obs-w);height:100%;overflow:hidden;isolation:isolate;}'
     + '#obStory .obs-frame{--obs-up:max(calc(var(--obs-w)*-0.07),min(0px,calc(var(--obs-sp) - var(--obs-w)*0.728)));}'
     /* --obs-up: how far the scene rises on a short screen. Never more than 7% of its width, so the faces (from 12% of
@@ -674,7 +676,7 @@
        4.5:1 or more on every screen size: at 320 by 640 the scene runs on behind the words without it. */
     + '#obStory .obs-veil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,transparent 0,transparent calc(var(--obs-sp) - 30px),var(--bg) calc(var(--obs-sp) + 50px),var(--bg) 100%);}'
     + '#obStory .obs-bg.out{opacity:0;}'
-    + '#obStory .obs-panel{position:absolute;inset:0;display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top)) 22px calc(18px + env(safe-area-inset-bottom));box-sizing:border-box;}'
+    + '#obStory .obs-panel{position:absolute;inset:0;display:flex;flex-direction:column;padding:calc(14px + var(--obs-it)) 22px calc(18px + var(--obs-ib));box-sizing:border-box;}'
     + '#obStory .obs-panel.in-r{animation:obsInR var(--mo-settle) var(--ease-out) both;}#obStory .obs-panel.in-l{animation:obsInL var(--mo-settle) var(--ease-out) both;}'
     + '#obStory .obs-panel.gone{animation:obsOut var(--mo-quick) var(--ease-out) both;pointer-events:none;}'
     + '@keyframes obsInR{from{transform:translateX(28%);opacity:0}to{transform:none;opacity:1}}@keyframes obsInL{from{transform:translateX(-28%);opacity:0}to{transform:none;opacity:1}}@keyframes obsOut{from{opacity:1}to{opacity:0}}@keyframes obsFade{from{opacity:0}to{opacity:1}}'
@@ -684,7 +686,7 @@
     + '#obStory .obs-x{margin:-11px -11px -11px -6px;}'
     + '#obStory .obs-bar{flex:1;display:grid;gap:5px;}#obStory .obs-bar i{height:4px;border-radius:2px;background:var(--line);transition:background var(--mo-settle) var(--ease-out);}#obStory .obs-bar i.d{background:var(--ink);}'
     + '#obStory .obs-rep{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:4px 10px;font-size:var(--fs-small);font-weight:700;color:var(--ink-soft);}'
-    + '#obStory .obs-sp{height:var(--obs-sp);flex:none;}'
+    + '#obStory .obs-sp{height:var(--obs-sp);flex:none;}#obStory .obs-panel[data-step="stage"] .obs-sp{height:calc(var(--obs-sp) - 28px);}'
     + '#obStory .obs-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;margin:0 -22px;padding:0 22px 8px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent);}'
     + '#obStory h1{font-family:var(--font-display);font-size:var(--fs-display);line-height:1.12;font-weight:600;margin:16px 0 8px;letter-spacing:-.01em;}'
     + '#obStory .obs-sub{margin:0 0 18px;font-size:var(--fs-input);line-height:1.45;color:var(--ink-soft);}'
