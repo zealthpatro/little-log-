@@ -6,6 +6,7 @@
  *   W   he has signal, but his phone has not heard from the server yet (just opened again).
  *   K   he has signal, marks a dose, and the page dies at once; KA before the server's answer; KS before the save gets out.
  *   TA  a second change while his phone is asking about the first. LA the answer is older than what his phone has heard meanwhile.
+ *   HJ HK  she writes on in her pregnancy and logs a nappy while an answer comes in, or a refusal: they go by their own timer.
  *   ST  a tap in the very moment the answer is taken in. F his phone hears the server, but no ask comes back. S2 a closed tab's change.
  *  What must never get worse: K2 no signal and the page dies; B Cubby opened again without signal; V the phone is almost full; T1 an
  *  earlier change of his own is still on its way; RB what a closed page left a week ago is taken in; S two tabs; L log out without
@@ -317,6 +318,41 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       await SECOND[0](P); ok('(TA: meanwhile she marks one too)', !!(await until(async () => SECOND[1](await there(F)), 12000))); await letGo(Q); ok('(TA: his are sent)', !!(await until(() => parts(Q).length, 15000)));
       await settle(P, Q); await verdict('TA', F, P, Q, (a) => NOTE[1](a) && ROBIN[1](a), SECOND[1], true);
     }
+    for (const R of ['HJ', 'HK']) {
+      if (!want(R)) continue;
+      console.log('\n' + R + '. she writes on in her birth plan and logs a nappy, and ' + (R === 'HJ' ? 'the answer about a dose comes in' : 'the question about a dose is refused'));
+      const { F, P, Q } = await ready(R), wet = async () => ((await fetch(DOCS + 'households/' + F.HH + '/events?pageSize=100', { headers: ADMIN }).then((r) => r.json())).documents || []).map((d) => fields(d.fields)).filter((e) => e.type === 'diaper').length;
+      await P.evaluate(() => { try { closeSheet(); } catch (e) {} viewingPreg = true; openStartPregnancy(); document.getElementById('pgDate').value = new Date(Date.now() + 150 * 864e5).toISOString().slice(0, 10); savePregnancy(); });
+      ok('(' + R + ': her pregnancy is on the server)', !!(await until(F.journey, 12000))); await sleep(1500); await P.evaluate(() => { closeSheet(); viewingPreg = false; render(); }); await quiet(P, 3000);
+      // The page itself writes down what leaves when, by one clock. Her last letter falls into the moment the answer reaches the page; after it she writes nothing.
+      await P.evaluate(() => {
+        const X = XMLHttpRequest.prototype, open = X.open, send = X.send; window.__left = []; window.__last = 0; X.open = function (m, u) { this.__to = String(u); return open.apply(this, arguments); };
+        X.send = function (b) {
+          if (/\/documents:batchGet/.test(this.__to) && /\/households\/[^\/"]+"/.test(String(b))) { window.__left.push(['ask', performance.now()]); this.addEventListener('readystatechange', () => { if (this.readyState === 2 && window.__answered) window.__answered(); }); }
+          return send.apply(this, arguments);
+        };
+        // Firestore asks by XMLHttpRequest and saves by fetch.
+        const was = window.fetch; window.fetch = function (r, o) {
+          const at = performance.now(), u = String((r && r.url) || r);
+          if (/\/Write\/channel/.test(u)) (r && r.clone ? r.clone().text() : Promise.resolve(String((o && o.body) || ''))).then((b) => { const s = decodeURIComponent(b.replace(/\+/g, ' ').replace(/%(?![0-9A-Fa-f]{2})/g, '%25')); for (const [k, x] of [['dose', /app\.vaccines/], ['journey', /\/pregnancy\//], ['nappy', /\/events\//]]) if (x.test(s)) window.__left.push([k, at]); });
+          return was.apply(this, arguments);
+        };
+      });
+      P.__holdAsk = true; await NOTE[0](P); ok('(' + R + ': her phone is asking)', !!(await until(() => P.__held.length, 8000)));
+      await P.evaluate(() => { let n = 0; const write = () => { state.pregnancy.birthPlan = 'Otter ' + 'x'.repeat(++n); persist(); }; openDiaper(); saveDiaper('wet'); write(); const on = setInterval(write, 100); window.__answered = () => { window.__answered = null; clearInterval(on); write(); window.__last = performance.now(); window.__text = state.pregnancy.birthPlan; }; });
+      await sleep(1200); if (R === 'HJ') await letGo(P);
+      else { // the server's own refusal: the same question, asked by nobody
+        const rq = P.__held.splice(0)[0], h = Object.assign({ origin: `http://localhost:${WEB_PORT}` }, rq.headers()); delete h.authorization; P.__holdAsk = false; const no = await fetch(rq.url(), { method: 'POST', headers: h, body: rq.postData() }), body = await no.text();
+        ok('(HK: the server refuses)', no.status === 403 && /PERMISSION_DENIED/.test(body), [no.status, body.slice(0, 120)]); await rq.respond({ status: no.status, headers: Object.fromEntries([...no.headers].filter(([k]) => !/^content-(encoding|length)$|^transfer-encoding$/.test(k))), body });
+      }
+      ok('(' + R + ': the answer has come, and her last letter with it)', !!(await until(() => P.evaluate(() => window.__last > 0), 10000)));
+      const text = await P.evaluate(() => window.__text), left = () => P.evaluate(() => window.__left.map(([k, t]) => [k, Math.round(t - window.__last)])), at = async (k) => (await left()).filter((x) => x[0] === k).map((x) => x[1]);
+      ok('(' + R + ': the dose leaves with that answer, and nothing is asked in between)', !!(await until(async () => { const d = (await at('dose')).find((x) => x >= 0 && x < 300); return d !== undefined && !(await at('ask')).some((x) => x >= 0 && x <= d); }, 8000)), await left());
+      const all = !!(await until(async () => ((await F.journey()) || {}).birthPlan === text && (await wet()) === 1, 12000)); console.log('     what left, ms from her last letter: ' + JSON.stringify(await left()));
+      ok('(' + R + ': the page wrote down that all three left)', copy || (await at('journey')).length && (await at('nappy')).length, await left());
+      ok(R + ' what she writes goes by its own timer, not with the answer', !(await at('journey')).some((x) => x < 300), await left()); ok(R + ' and so does the nappy', !(await at('nappy')).some((x) => x < 300), await left());
+      ok(R + ' and all of it is on the server', all, [((await F.journey()) || {}).birthPlan === text, await wet()]); await settle(P, Q); ok(R + ' and on her phone', await P.evaluate((x) => state.pregnancy.birthPlan === x, text)); await verdict(R, F, P, Q, NOTE[1], () => true, true);
+    }
     if (want('LA')) {
       console.log('\nLA. the answer is older than what his phone has heard in the meantime');
       const { F, P, Q } = await ready('LA'); Q.__oldAnswer = true; await NOTE[0](Q); ok('(LA: the server has answered, his phone does not know yet)', !!(await until(() => Q.__old, 8000))); const old = await Q.__old; ok('(LA: and hers is not in that answer)', old.status === 200 && !/left leg/.test(old.body), old.status);
@@ -599,6 +635,10 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     ['a phone that knows it is offline sends a nap at once', ['N6'], [['soon = navigator.onLine === false ? [] : runs.filter', 'soon = runs.filter']]],
     ['every child counts as one the server has', ['N5'], [['there = listed(kids, id);', 'there = true;']]],
     ['she is not told of a refusal', ['SR'], [['if (denied) window.toast && window.toast(', 'if (denied) window.toast && String(']]],
+    ['her own documents go with the answer', ['HJ'], [['    if (!areasOnly) {\n      syncPregJourney(uidNow);', '    if (true) {\n      syncPregJourney(uidNow);']]],
+    ['the entries go with the answer', ['HJ'], [['Object.keys(areasOnly ? {} : cur)', 'Object.keys(cur)'], ['Object.keys(areasOnly ? {} : knownEvents)', 'Object.keys(knownEvents)']]],
+    ['the answer takes the timer of what she wrote', ['HJ'], [['if (pushTimer && !areasOnly)', 'if (pushTimer)']]],
+    ['a refused question sends everything', ['HK'], [['function handOver() { pushNow(snapshotBlobBase()); }', 'function handOver() { pushNow(true); }']]],
   ];
   // SAVES_STORE: another build's store, to see what the same rows say of it.
   const BASE = process.env.SAVES_STORE ? { store: fs.readFileSync(process.env.SAVES_STORE, 'utf8') + '\n;window.__copy = 1;\n' } : null;
@@ -615,7 +655,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     await browser.close(); console.log('\n' + pass + ' passed, ' + fail + ' failed\n' + (fail ? 'SAVES-ASK-FIRST SELF-TEST: FAIL' : 'SAVES-ASK-FIRST SELF-TEST: PASS')); process.exit(fail ? 1 : 0);
   }
   // Each row by itself: one that cannot be staged says so, and the others still speak.
-  const ROWS = ['P1', 'P2', 'P3', 'P4', 'E', 'O', 'M', 'MS', 'W', 'X', 'Z', 'K', 'KA', 'KS', 'K2', 'B', 'V', 'VF', 'T1', 'TA', 'LA', 'ST', 'F', 'RB', 'S', 'S2', 'L', 'LO', 'LF', 'LN', 'FR', 'NR', 'NF', 'H', 'N1', 'N1H', 'N2', 'N3', 'N4', 'N5', 'N5A', 'N5L', 'N6', 'N7', 'N7L', 'N8', 'ND', 'N9', 'NA', 'KD', 'N11', 'NU', 'N12', 'N13', 'N14', 'N15', 'WS', 'WR', 'SF', 'SR'];
+  const ROWS = ['P1', 'P2', 'P3', 'P4', 'E', 'O', 'M', 'MS', 'W', 'X', 'Z', 'K', 'KA', 'KS', 'K2', 'B', 'V', 'VF', 'T1', 'TA', 'LA', 'ST', 'F', 'RB', 'S', 'S2', 'L', 'LO', 'LF', 'LN', 'FR', 'NR', 'NF', 'H', 'N1', 'N1H', 'N2', 'N3', 'N4', 'N5', 'N5A', 'N5L', 'N6', 'N7', 'N7L', 'N8', 'ND', 'N9', 'NA', 'KD', 'N11', 'NU', 'N12', 'N13', 'N14', 'N15', 'WS', 'WR', 'SF', 'SR', 'HJ', 'HK'];
   for (const R of ONLY) if (!ROWS.includes(R)) ok('SAVES_ONLY names a row that exists: ' + R, false);
   for (const [i, R] of ROWS.entries()) if (mine(i) && (!ONLY.length || ONLY.includes(R))) {
     const at = Date.now(); try { await run('base', BASE, [R]); } catch (e) { inCopy = false; ok('(' + R + ': the row finished without throwing)', false, String(e && e.stack).slice(0, 500)); }

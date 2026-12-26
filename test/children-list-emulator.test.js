@@ -184,7 +184,7 @@ const ONLY = (process.env.LIST_ONLY || '').split(',').filter(Boolean);
       const id = fresh ? await add(P, 'Robbin') : (await bare(F, 'Robbin'))[0];
       ok('(' + R + ': the child is on his phone, and on hers)', !!(await until(async () => (await held(Q)).some((b) => b.id === id) && (await held(P)).some((b) => b.id === id), 10000)));
       if (K === 'O') await signal(Q, false, R !== 'O3');
-      if (K === 'Z') { if (fresh) { await quiet(P, 1500); P.__wire.length = 0; } await sleep(10000); ok(R + ' ten quiet seconds: no save and no request about the family, from either phone', !sent(P).length && !sent(Q).length && !P.__asks && !Q.__asks, [sent(P), sent(Q), P.__asks, Q.__asks]); }
+      if (K === 'Z') { if (fresh) { await quiet(P, 1500); P.__wire.length = 0; P.__asks = 0; } await sleep(10000); ok(R + ' ten quiet seconds: no save and no request about the family, from either phone', !sent(P).length && !sent(Q).length && !P.__asks && !Q.__asks, [sent(P), sent(Q), P.__asks, Q.__asks]); }
       else await sleep(4000); // past the moment in which an older build's phone looks for children without one
       let twin = '';
       if (K === 'N' || K === 'O') { await correct(P, id, 'Robin'); ok('(' + R + ': the server has the corrected name)', !!(await onServer(F, (l) => l.some((b) => b.id === id && b.fullName === 'Robin'))), brief(await list(F))); }
