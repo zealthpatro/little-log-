@@ -62,8 +62,8 @@ const MUTANTS = [
   ['the wait stands above her own pregnancy', ['own'], 'own: her own week is on her screen', null, 'pregnancy'],
   ['the wait stands above her quiet screen', ['own'], 'own: her quiet screen is what she sees', null, 'quiet']
 ];
-const WAIT_LINE = "  if(state.babies.length===0){ const w=window.LL&&window.LL.familyWait&&window.LL.familyWait(); if(w){ renderFamilyWait(w); return; } }\n";
-const ABOVE = { pregnancy: '  if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))){ renderPregShell(); return; }\n',
+const WAIT_LINE = "  if(state.babies.length===0){ const w=window.LL&&window.LL.familyWait&&window.LL.familyWait(); if(w){ if(window.obStory) window.obStory.yieldToFamily(); renderFamilyWait(w); return; } }\n";
+const ABOVE = { pregnancy: '  if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))){ if(window.obStory) window.obStory.yieldToFamily(); renderPregShell(); return; }\n',
   quiet: '  if(state.babies.length===0 && myLossHolding()){ renderLossHolding(); return; }\n' };
 
 if (!process.env.UNSHARED_INNER) {

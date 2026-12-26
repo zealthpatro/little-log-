@@ -291,14 +291,17 @@ const ONLY = (process.env.LIST_ONLY || '').split(',').filter(Boolean);
       console.log('\nbroken copies: each must turn its own row red');
       const cut = (src, a, b) => { if (src.split(a).length !== 2) throw new Error('without throwing: not found once: ' + a.slice(0, 60)); return src.replace(a, () => b); };
       const KEEP = '  if(window.cubbyKeepBears) cubbyKeepBears(b);\n', PUSH = '  state.babies.push(b); state.activeBabyId=b.id;';
+      // "Add a baby" (saveBaby) and the first open both make their child in makeBabyRecord, whose bear line is right before its push.
+      const MKEEP = '  if(window.cubbyKeepBears) cubbyKeepBears(b);   // each child keeps the bear it is drawn with before a sibling joins (cubby-extras.js); twins one by one, so the second sees the first\n';
+      const MPUSH = '  state.babies.push(b);\n', MNEXT = '  if(!o.color)';
       // The claim that asks for the record and writes one child's bear into it, all inside a transaction.
       const ASKS = "  var asking = false;\n  function claimBabies() {\n    var none = ((state && state.babies) || []).some(function (b) { return !b.avatar; }); if (!none || asking) return; asking = true;\n    var ref = window.LL.db.collection('households').doc(window.LL.householdId);\n    window.LL.db.runTransaction(function (tx) { return tx.get(ref).then(function (s) { tx.update(ref, { 'app.babies': s.data().app.babies.map(function (b) { return b.avatar ? b : Object.assign({}, b, { avatar: { art: autoSlug('baby', b.id), fur: TONE_FUR.cream, acc: 'none', auto: true } }); }) }); }); }).catch(function () {}).then(function () { asking = false; });\n  }\n";
       const COPIES = [
-        ['"Add a baby" saves a child without a bear', { page: cut(PAGE, KEEP + PUSH + ' lastBabyBirth=bd;', PUSH + ' lastBabyBirth=bd;') }, ['S1', 'X1']],
+        ['"Add a baby" saves a child without a bear', { page: cut(PAGE, MKEEP + MPUSH + MNEXT, MPUSH + MNEXT) }, ['S1', 'X1']],
         ['"Welcome our baby" does', { page: cut(PAGE, KEEP + PUSH + '\n', PUSH + '\n') }, ['S2']],
         ['a phone puts a bear on its own list, and saves it', { extras: claims(EXTRAS, CLAIM) }, ['Z2', 'N2', 'T2', 'G2', 'O2', 'F']],
         ['a phone asks for the record to write one', { extras: claims(EXTRAS, ASKS) }, ['Z2', 'E']],
-        ['the new child gets its bear first', { page: cut(PAGE, KEEP + PUSH + ' lastBabyBirth=bd;', PUSH + ' if(window.cubbyKeepBears) cubbyKeepBears(b); lastBabyBirth=bd;'), extras: cut(EXTRAS, 'bs.concat(child || []).forEach(', '[].concat(child || [], bs).forEach(') }, ['K1']],
+        ['the new child gets its bear first', { page: cut(PAGE, MKEEP + MPUSH + MNEXT, MPUSH + MKEEP + MNEXT), extras: cut(EXTRAS, 'bs.concat(child || []).forEach(', '[].concat(child || [], bs).forEach(') }, ['K1']],
         ['the others are not looked at when a bear is picked', { extras: cut(EXTRAS, 'window.cubbyKeepBears(); b.avatar = avatar;', 'b.avatar = avatar;') }, ['K2']],
         ['a stored bear this build does not know is replaced', { extras: cut(EXTRAS, 'return !!(b.avatar && (b.avatar.art || b.avatar.fur));', "return !!storedSlug('baby', b.id, b.avatar);") }, ['K1']]
       ];

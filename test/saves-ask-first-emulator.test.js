@@ -94,7 +94,8 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
 
   // For the rows about a change taken back: the listener says of each snapshot whether it took it in or passed over it. Nothing else changes.
-  let ECHO = false, MANY = false; const heard = (st) => { const a = /if \(booted && ([^;]*)\) return; \/\/ our own write echo/; if (!a.test(st)) throw new Error('the listener\'s line was not found'); return st.replace(a, (m, c) => `{ const own = !!doc.metadata.hasPendingWrites, over = booted && (${c}); (window.__echo = window.__echo || []).push([over ? 'passed over' : 'taken in', own ? 'own' : 'server', Date.now()]); if (over) return; } // our own write echo`); };
+  const { sheetsFirstRun, SHEETS } = require(path.join(ROOT, 'test', 'helpers', 'story-off.js'));   // NR and NF add a child by its sheet; what a new account sees first is row SF's
+  let ECHO = false, MANY = false, OLDSHEETS = false; const heard = (st) => { const a = /if \(booted && ([^;]*)\) return; \/\/ our own write echo/; if (!a.test(st)) throw new Error('the listener\'s line was not found'); return st.replace(a, (m, c) => `{ const own = !!doc.metadata.hasPendingWrites, over = booted && (${c}); (window.__echo = window.__echo || []).push([over ? 'passed over' : 'taken in', own ? 'own' : 'server', Date.now()]); if (over) return; } // our own write echo`); };
   const run = async (tag, copy, only) => {
     const want = (R) => (!only || only.includes(R)) && (!ONLY.length || ONLY.includes(R));
     const page = async (ctx, older, hold, down, hers) => {
@@ -131,11 +132,12 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
         rq.continue();
       });
       await P.evaluateOnNewDocument(() => { const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine'); Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return window.__netDown ? false : d.get.call(this); } }); });
+      if (OLDSHEETS) await sheetsFirstRun(P);
       if (down) await P.evaluateOnNewDocument(() => { window.__netDown = true; });
       // Firestore sends one request of a phone's saves at a time, and several at once only when the page came over HTTP/2 (or the server allows it). The emulator speaks HTTP/1.1: with MANY the page says HTTP/2.
       if (MANY) await P.evaluateOnNewDocument(() => { Object.defineProperty(PerformanceResourceTiming.prototype, 'nextHopProtocol', { configurable: true, get: () => 'h2' }); });
       await P.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-      await P.goto(`http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await P.goto(`http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}${OLDSHEETS ? SHEETS : ''}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await P.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 30000 });
       return P;
     };
@@ -474,6 +476,42 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       else ok(R + ' without another tap it is as he left it: server, his phone, hers', end3.every(Boolean), [end3, await show(F, P, Q)]);
       ok(R + ' with nothing left owed', !(await Q.evaluate(() => window.LL.unsaved()))); await over(R, P, Q);
     }
+    if (want('WS')) {
+      console.log('\nWS. "is it saved?" waits for what the phone still holds, and for what is on its way');
+      const { F, P, Q } = await ready('WS'); Q.__holdAsk = true; await NOTE[0](Q); ok('(WS: his phone is asking)', !!(await until(() => Q.__held.length, 8000))); await Q.evaluate(() => { window.__saved = 0; window.LL.waitSaved().then(() => { window.__saved = Date.now(); }); });
+      const said = () => Q.evaluate(() => window.__saved); await sleep(2500); ok('WS not said while the server is still being asked', !(await said()) && !NOTE[1](await there(F)));
+      Q.__holdAsk = false; Q.__hold = true; for (const rq of Q.__held.splice(0)) await rq.continue().catch(() => {}); ok('(WS: now the save itself is on its way)', !!(await until(() => Q.__held.length, 10000))); await sleep(2000); ok('WS nor while the save is on its way', !(await said()) && !NOTE[1](await there(F)));
+      await letGo(Q); ok('WS then it is said, and it is true', !!(await until(said, 10000)) && NOTE[1](await there(F))); await over('WS', P, Q);
+    }
+    if (want('WR')) {
+      console.log('\nWR. the same, and the server refuses the save');
+      const { F, P, Q } = await ready('WR'); await Q.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 300000 ? 3000 : ms, ...a); });   // after a refusal the phone tries again in five minutes; here after three seconds
+      Q.__hold = true; await NOTE[0](Q); ok('(WR: his save is on its way)', !!(await until(() => Q.__held.length, 10000))); await Q.evaluate(() => { window.__saved = 0; window.LL.waitSaved().then(() => { window.__saved = Date.now(); }); });
+      ok('(WR: the rules now refuse it)', (await setRules("rules_version = '2'; service cloud.firestore { match /databases/{d}/documents { match /{p=**} { allow read: if request.auth != null; } } }")) === 200); await letGo(Q);
+      ok('(WR: and his phone knows it was refused)', !!(await until(() => Q.evaluate(() => window.__toasts.some((t) => /didn.t save/.test(t))), 15000)), await Q.evaluate(() => window.__toasts)); await sleep(9000);
+      ok('WR it is never said to be saved, not after the next try either', !(await Q.evaluate(() => window.__saved)) && !NOTE[1](await there(F)), await Q.evaluate(() => window.__saved)); await setRules(RULES); await over('WR', P, Q);
+    }
+    for (const R of ['SF', 'SR']) {
+      if (!want(R)) continue;
+      const no = R === 'SR'; console.log('\n' + R + '. a brand-new account adds its first child in the welcome; the server ' + (no ? 'refuses it' : 'takes its time'));
+      const mail = `nia.${tag}${R.toLowerCase()}@saves.test`; await fetch(`http://localhost:${AUTH_PORT}/identitytoolkit.googleapis.com/v1/projects/${process.env.GCLOUD_PROJECT || EXEC_PROJECT}/accounts`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ email: mail, password: PW, emailVerified: true }) });
+      const P = await page(null); await P.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), mail, PW);
+      const at = () => P.evaluate(() => { const p = document.querySelector('#obStory .obs-panel:not(.gone)'); return p ? { step: p.getAttribute('data-step'), done: /Saved for your family\s*Done/.test(p.innerText), text: p.innerText.slice(0, 300) } : null; }), on2 = (id) => until(async () => { const x = await at(); return x && x.step === id; }, 40000);
+      const tap = async (sel) => { const hit = await P.evaluate((q) => { const e = document.querySelector('#obStory .obs-panel:not(.gone) ' + q); if (e) e.click(); return !!e; }, sel); if (!hit) throw new Error(R + ': nothing to tap: ' + sel); await sleep(450); }, type = (sel, t) => P.evaluate((q, x) => { const e = document.querySelector(q); e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); }, sel, t);
+      ok('(' + R + ': the welcome is up)', !!(await on2('stage'))); await quiet(P, 2500); const hid = await P.evaluate(() => window.LL.householdId), kids = async () => (((await read('households/' + hid)) || {}).app || {}).babies || []; P.__holdAsk = true;
+      await tap('[data-obs-act="stage:baby"]'); await type('#obsName0', 'Bo'); await tap('[data-obs-pick="born"][data-v="0"]'); await tap('[data-obs-act="primary"]'); await tap('[data-obs-pick="feed"][data-v="breast"]'); await tap('[data-obs-act="primary"]'); ok('(' + R + ': on to the first log)', !!(await on2('firstlog')));
+      await tap('[data-obs-act="log:diaper"]'); await tap('[data-obs-pick="nappy"][data-v="wet"]'); ok('(' + R + ': on to who she is)', !!(await on2('you'))); await type('#obsMe', 'Nia'); await tap('[data-obs-pick="rel"][data-v="Mum"]'); await tap('[data-obs-act="primary"]'); ok('(' + R + ': the last screen is up)', !!(await on2('settingup')));
+      await sleep(4000); ok('(' + R + ': the server is being asked and has no child yet)', P.__held.length > 0 && !(await kids()).length, [P.__held.length, (await kids()).length]); ok(R + ' "Saved for your family" is not ticked', (await at()).done === false, await at()); ok(R + ' after a while the screen says it is still saving', !!(await until(async () => /Still saving/.test((await at()).text), 9000)) && P.__held.length > 0, await at());
+      P.__holdAsk = false; P.__hold = /app\.babies/; for (const rq of P.__held.splice(0)) await rq.continue().catch(() => {}); ok('(' + R + ': now the child is on its way)', !!(await until(() => P.__held.length, 15000))); await sleep(2000); ok(R + ' nor while the child is on its way', (await at()).done === false && !(await kids()).length, await at());
+      if (no) {
+        ok('(SR: the rules now refuse it)', (await setRules("rules_version = '2'; service cloud.firestore { match /databases/{d}/documents { match /{p=**} { allow read: if request.auth != null; } } }")) === 200); await letGo(P);
+        ok('(SR: and her phone knows it was refused)', !!(await until(() => P.evaluate(() => window.__toasts.some((t) => /didn.t save/.test(t))), 15000)), await P.evaluate(() => window.__toasts)); await sleep(9000);
+        ok('SR it is never ticked, and the screen says it is still saving', (await at()).done === false && /Still saving/.test((await at()).text) && !(await kids()).length, await at());
+        await tap('[data-obs-act="primary"]'); ok('SR "Keep going" takes her on, with the child still on her phone', !!(await until(async () => { const x = await at(); return !x || x.step !== 'settingup'; }, 5000)) && (await P.evaluate(() => state.babies.map((b) => b.name).join())) === 'Bo', await at());
+        await setRules(RULES); await P.browserContext().close(); continue;
+      }
+      await letGo(P); ok(R + ' it is ticked once the child is on the server', !!(await until(async () => (await at()).done, 20000)) && (await kids()).some((b) => b.name === 'Bo'), [await at(), (await kids()).length]); ok('(' + R + ': no error on the page)', !P.__errs.length, P.__errs); await P.browserContext().close();
+    }
     if (want('FR')) {
       console.log('\nFR. he locks his phone while it is asking, and that answer never comes; he opens it again');
       const { F, P, Q } = await ready('FR'); Q.__holdAsk = true; await NOTE[0](Q); ok('(FR: his phone is asking)', !!(await until(() => Q.__held.length === 1, 8000))); await seen(Q, 'hidden'); await sleep(1500); ok('(FR: and still waits for that answer)', Q.__asks === 1 && !parts(Q).length, Q.__asks);
@@ -482,11 +520,11 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     }
     // NR as a family is made today: its own units and nothing else (newFamilyPayload). NF: a family without any record of its own.
     for (const R of ['NR', 'NF']) {
-      if (!want(R)) continue;
+      if (!want(R)) continue; OLDSHEETS = true;
       const bare = R === 'NF', OZ = { unit: 'oz', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C' };
       console.log('\n' + R + '. a brand-new family ' + (bare ? 'without any record' : 'as it is made today') + ': Mia adds the first child, Dan has Cubby open');
       const F = await family(R, bare ? null : []); if (!bare) await write('households/' + F.HH, Object.assign({}, await read('households/' + F.HH), { app: { babies: [], settings: OZ, milestones: [], meds: [], vaccines: {}, illnesses: [], photos: [] } }));
-      const born = await read('households/' + F.HH); ok('(' + R + ': the server holds ' + (bare ? 'no record' : 'only her units') + ')', bare ? !('app' in born) : born.app.settings.unit === 'oz' && !born.app.babies.length); const Q = await open(F, 'dan'), P = await page(null, false, false);
+      const born = await read('households/' + F.HH); ok('(' + R + ': the server holds ' + (bare ? 'no record' : 'only her units') + ')', bare ? !('app' in born) : born.app.settings.unit === 'oz' && !born.app.babies.length); const Q = await open(F, 'dan'), P = await page(null, false, false); OLDSHEETS = false;
       await P.evaluate(() => { state.settings = Object.assign({}, state.settings, { unit: 'oz' }); }); await P.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), F.miaMail, PW);
       ok('(' + R + ': both are open)', Q.__ok && await P.waitForFunction(() => !!(window.LL && window.LL.householdId && !document.getElementById('llAuthOv')), { timeout: 45000 }).then(() => true, () => false)); await quiet(P, 3000); await quiet(Q, 1500);
       ok('(' + R + ': she measures in ounces)', await P.evaluate(() => state.settings.unit === 'oz') && (!bare || !((await read('households/' + F.HH)).app || {}).settings), (await read('households/' + F.HH)).app);
@@ -536,6 +574,9 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     ['a log-out clears the other tab\'s place too', ['LF'], [['auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id, outboxAt);', 'auth.currentUser.uid === leftUid) outboxPlaces(outboxKey(leftUid, hhRef.id)).forEach(function (k) { localStorage.removeItem(k); });']]],
     ['an ask from before he left is waited for', ['FR'], [['        if (asking) { askTurn++; asking = false; }\n', '']]],
     ['a nap asks first like the rest', ['H'], [["if (k === 'timers' && (runs = timerMoves(appBlob.timers)))", 'if (false)']]],
+    ['"is it saved?" looks only at what Firestore has', ['WS', 'SF'], [['if (pushTimer || pushWhenHydrated || blobHeld) { setTimeout(look, 200); return; }', '']]],
+    ['"is it saved?" does not look again a moment later', ['WR', 'SR'], [['setTimeout(function () { look(true); }, 0);', 'look(true);']]],
+    ['"is it saved?" forgets a refusal', ['WR', 'SR'], [['if (ref !== hhRef || pushNow._fails) return;', 'if (ref !== hhRef) return;']]],
     ['the phone passes over its own echo', ['N11', 'N13'], [['if (booted && sig === lastHhSig) return; // our own write echo', 'if (booted && (sig === lastHhSig || doc.metadata.hasPendingWrites)) return; // our own write echo']]],
     ['a nap takes the whole of its area along', ['N2', 'N3'], [['hhRef.update.apply(hhRef, timerPaths(upd, soon))', "hhRef.update(Object.assign(upd, { 'app.timers': appBlob.timers }))"]]],
     ['a nap of a child the last answer says is gone goes out', ['N5A'], [['is[kind] === undefined ? there : listed(state.babies || [], id)', 'there || listed(state.babies || [], id)']]],
@@ -557,7 +598,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     await browser.close(); console.log('\n' + pass + ' passed, ' + fail + ' failed\n' + (fail ? 'SAVES-ASK-FIRST SELF-TEST: FAIL' : 'SAVES-ASK-FIRST SELF-TEST: PASS')); process.exit(fail ? 1 : 0);
   }
   // Each row by itself: one that cannot be staged says so, and the others still speak.
-  const ROWS = ['P1', 'P2', 'P3', 'P4', 'E', 'O', 'M', 'MS', 'W', 'X', 'Z', 'K', 'KA', 'KS', 'K2', 'B', 'V', 'VF', 'T1', 'TA', 'LA', 'ST', 'F', 'RB', 'S', 'S2', 'L', 'LO', 'LF', 'LN', 'FR', 'NR', 'NF', 'H', 'N1', 'N1H', 'N2', 'N3', 'N4', 'N5', 'N5A', 'N5L', 'N6', 'N7', 'N7L', 'N8', 'ND', 'N9', 'NA', 'KD', 'N11', 'NU', 'N12', 'N13', 'N14', 'N15'];
+  const ROWS = ['P1', 'P2', 'P3', 'P4', 'E', 'O', 'M', 'MS', 'W', 'X', 'Z', 'K', 'KA', 'KS', 'K2', 'B', 'V', 'VF', 'T1', 'TA', 'LA', 'ST', 'F', 'RB', 'S', 'S2', 'L', 'LO', 'LF', 'LN', 'FR', 'NR', 'NF', 'H', 'N1', 'N1H', 'N2', 'N3', 'N4', 'N5', 'N5A', 'N5L', 'N6', 'N7', 'N7L', 'N8', 'ND', 'N9', 'NA', 'KD', 'N11', 'NU', 'N12', 'N13', 'N14', 'N15', 'WS', 'WR', 'SF', 'SR'];
   for (const R of ONLY) if (!ROWS.includes(R)) ok('SAVES_ONLY names a row that exists: ' + R, false);
   for (const [i, R] of ROWS.entries()) if (mine(i) && (!ONLY.length || ONLY.includes(R))) {
     const at = Date.now(); try { await run('base', BASE, [R]); } catch (e) { inCopy = false; ok('(' + R + ': the row finished without throwing)', false, String(e && e.stack).slice(0, 500)); }
