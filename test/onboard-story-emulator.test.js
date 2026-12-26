@@ -124,9 +124,19 @@ async function until(fn, ms) {
     return (made[email] = j.localId);
   };
   const appUrl = () => `http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`;
-  const person = async (email) => {
+  const person = async (email, late) => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });   // nothing on this phone yet
     const page = await ctx.newPage();
+    if (late) await page.evaluateOnNewDocument((ms) => {   // OBS_LATE_EVENTS_MS: this phone's entries reach the app that much later than its children
+      const t = setInterval(() => {
+        const Q = window.firebase && window.firebase.firestore && window.firebase.firestore.Query; if (!Q) return; clearInterval(t);
+        const on = Q.prototype.onSnapshot;
+        Q.prototype.onSnapshot = function (...a) {
+          return on.apply(this, a.map((f, i) => (typeof f !== 'function' || a.findIndex((x) => typeof x === 'function') !== i ? f
+            : (snap) => { if (snap.docs && snap.docs[0] && snap.docs[0].ref.parent.id === 'events') { window.__lateEvents = true; setTimeout(() => f(snap), ms); } else f(snap); })));
+        };
+      }, 1);
+    }, late);
     page.on('pageerror', (e) => errs.push(email + ': ' + e.message));
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
@@ -179,12 +189,19 @@ async function until(fn, ms) {
 
   /* ================================================================================================ */
   console.log('\nB. a fresh phone: what came back from the server');
-  const A2 = await person('olive@obstory.test');
+  /* Children and entries come by two listeners, in either order, so the nappy is waited for by itself: read in the moment
+     Bo arrived it was sometimes not there yet (GitHub, shard 2). OBS_LATE_EVENTS_MS=3000 stages that order. */
+  const evOnServer = await until(async () => { const j = await fetch(FS_DOCS + 'households/' + hid + '/events', { headers: ADMIN }).then((r) => r.json()); const l = (j.documents || []).map((d) => fromValue({ mapValue: { fields: d.fields || {} } })); return l.length ? l.map((e) => e.type + ':' + (e.kind || '')) : null; }, 10000);
+  ok('(the wet nappy is on the server, once)', !!evOnServer && evOnServer.join() === 'diaper:wet', evOnServer);
+  const LATE = Number(process.env.OBS_LATE_EVENTS_MS || 0);
+  const A2 = await person('olive@obstory.test', LATE);
   const back = await until(async () => A2.page.evaluate(() => (window.LL && window.LL.householdId && typeof state !== 'undefined' && state.babies.length) ? {
     babies: state.babies.map((b) => b.name + ':' + (b.feedType || '')), ev: state.events.map((e) => e.type + ':' + (e.kind || '')),
     story: !!document.getElementById('obStory'), needs: !!window.LL.needsIdentity } : null), 40000);
   ok('Bo, fed at the breast, came back', back && back.babies.join() === 'Bo:breast', back);
-  ok('the wet nappy came back', back && back.ev.join() === 'diaper:wet', back);
+  const nappy = await until(async () => A2.page.evaluate(() => (state.events.length ? state.events.map((e) => e.type + ':' + (e.kind || '')) : null)), 20000);
+  ok('the wet nappy came back', !!nappy && nappy.join() === 'diaper:wet', { atFirst: back && back.ev, now: nappy });
+  if (LATE) ok('(staged: the children were there before the entries)', await A2.page.evaluate(() => window.__lateEvents === true) && !!back && back.ev.length === 0, back);
   await sleep(1500);
   const again = await A2.page.evaluate(() => ({ story: !!document.getElementById('obStory'), needs: !!window.LL.needsIdentity }));
   ok('the story does not open a second time, and nobody is asked who they are again', !again.story && !again.needs, again);
