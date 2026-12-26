@@ -785,6 +785,16 @@ const EMU_GATES = [
   /* The admin Worker's masked reads, Auth listing and refresh on the REAL Firestore and Auth emulators:
      every mask honoured by the server, nothing planted reaches D1 or a page, a real 404 reads as held. */
   { name: 'admin-read-emu', self: ['node', 'test/admin-read-emulator.test.js'] },
+  /* The rules ceiling (18 Dec 2026): every legitimate household write's headroom under the 1000-expression limit,
+     measured on the real emulator with this tree's rules and pinned. Red when a path falls more than 3 filler terms
+     below its pin, or under the hard floor (1.5x). Prints each margin every run; counted per write, see its header. */
+  { name: 'rules-ceiling', self: ['node', 'test/rules-ceiling-emulator.test.js'] },
+  { name: 'rules-ceiling-mut', self: ['node', 'test/rules-ceiling-emulator.test.js', '--self-test'], mut: mutOf('test/rules-ceiling-emulator.test.js', 'firestore.rules'), mutOnly: true }, // calibration, refused, unsound edge, ratchet alone, floor alone, both, stays-refused (save, spent link), family size, raise the pin, per-commit anchor, pins = paths: each its own mutant
+  /* Rules equivalence (19 Dec 2026): do two rules files answer every rules suite row and a differential fuzz of household
+     writes the same? Built to prove the join-door reorder changed no answer; `--old=<ref>` proves the next such change.
+     The gate is its self-test: this tree's rules against themselves (zero differences), then a staged copy with one join
+     condition dropped, which the suites and the fuzz must each see. */
+  { name: 'rules-equivalence-mut', self: ['node', 'test/rules-equivalence-emulator.test.js', '--self-test'], mut: mutOf('test/rules-equivalence-emulator.test.js', 'test/helpers/', 'tools/fuzz_rules.js', 'tools/gates.js', 'firestore.rules', ['rules-test.js', 'household-guard.test.js', 'invite-family-rules.test.js', 'links-leave-rules.test.js', 'invite-link.test.js', 'invite-join.test.js', 'signin-claim-rules.test.js', 'removed-records.test.js', 'consent-blast.test.js', 'loss-leak.test.js'].map((f) => 'test/' + f)), mutOnly: true }, // the suites it runs are inputs too: a suite that stops reading its rules the usual way is red here
 ];
 
 /* ---- The emulator tier on FREE ports (Nov 2026, the pre-push emulator lane). ----

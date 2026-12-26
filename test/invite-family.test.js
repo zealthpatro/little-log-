@@ -30,6 +30,8 @@
  *       undone when the answer came: the invite was written after it, and under the older rules, or
  *       on a phone with no answer, the invitee could join. The answer now finds the Cancel and writes
  *       nothing; "Invite again" says nothing is ready. 3f runs under both rule sets.
+ * 19 Dec 2026: (3e2) a co-owner invite, nothing withdrawn, joins as an owner through the app itself, since
+ *   the join doors were reordered. Seen red on rules whose family door admits only caregivers.
  *
  * Same harness as test/invite-consent.test.js: the real Firebase Auth SDK against the Auth emulator,
  * so every write carries a real (emulator) ID token and the Firestore emulator enforces the rules.
@@ -597,6 +599,20 @@ async function until(fn, ms) {
     ok('both of Olive\'s invites to him were spent by the join',
       (await adminGet('invites/rio@fam.test/from/' + a.hid)) === null && (await adminGet('invites/rio@fam.test')) === null);
     await rio.page.browserContext().close();
+
+    /* ---- 3e2. a co-owner invite, nothing withdrawn: he joins as an owner ---- */
+    /* The join doors were reordered on 19 Dec 2026 (cheap questions first). The rules suites ask this
+       of a batch shaped like the app's; this asks it of the app itself, from the form to the join. */
+    console.log('\n3e2. Olive invites Teo as a co-owner and nothing changes; he joins as one');
+    ok('Olive invites Teo as a co-owner', /Invite ready/.test(await uiInvite(A, 'teo@fam.test', 'Teo', true)));
+    ok('(her family\'s own invite, role owner)', ((await until(() => adminGet('invites/teo@fam.test/from/' + a.hid), 6000)) || {}).role === 'owner');
+    const teo = await signInAndJoin('teo@fam.test');
+    ok('Teo is asked', teo.asked);
+    const teoRole = ((((await adminGet('households/' + a.hid)) || {}).members) || {})[teo.me.uid];
+    ok('he joins Olive\'s family as a co-owner', teo.me.hid === a.hid && teoRole === 'owner' && teo.me.role === 'owner', { me: teo.me, teoRole });
+    ok('his invite and its row were spent by the join', (await adminGet('invites/teo@fam.test/from/' + a.hid)) === null &&
+      !(((await adminGet('households/' + a.hid)) || {}).pendingInvites || {})['teo@fam.test']);
+    await teo.page.browserContext().close();
   }
 
   /* ---- 3f. N2: a Cancel made while Cubby is still asking which invite to write ---- */
