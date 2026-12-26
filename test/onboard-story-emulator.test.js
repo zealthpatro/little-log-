@@ -17,7 +17,8 @@
  *      itself, and the family holds one baby. F2: the same with a pregnancy.
  *   G. One tab, no reload: somebody leaves with the story open (a name typed on "who", her own run with a write on its way,
  *      a look back, the joining steps, the reminder primer) and the next person gets its first step, empty, nothing of hers,
- *      and her late answer moves nothing of his.
+ *      and her late answer moves nothing of his. G6: a render of hers still on its way lands at the door, its welcome is
+ *      swept off the page, and the next person still gets a welcome of their own.
  *
  *   node test/onboard-story-emulator.test.js               (rules = ./firestore.rules)
  *   SHOT_DIR=/abs/dir node test/onboard-story-emulator.test.js    also save screenshots
@@ -469,6 +470,20 @@ async function until(fn, ms) {
       ok('(' + row + ': it is up)', up);
       await P.evaluate(() => { window.LL.auth.signOut(); }); ok('(' + row + ': she is at the door)', await atDoor()); await sleep(600);
       await swapIn('hal@obstory.test'); await clean(row, OLIVE);
+      await halOut();
+    }
+    // G6 a render still on its way when she goes lands at the door, before the next person's first screen. Staged, not
+    // raced: the page is emptied (cubbyEmptyPage) and still sweeping (no cubbyPageOpen yet) when render() runs, so the
+    // welcome that render() starts is swept off the page. The next person must still get a welcome of their own.
+    if (gRow('G6')) {
+      await swapIn('olive@obstory.test');
+      await until(async () => P.evaluate(() => !!window.LL.householdId && state.babies.length === 1 && !document.getElementById('llAuthOv')), 30000);
+      await P.evaluate(() => { window.LL.auth.signOut(); }); ok('(G6 she is at the door)', await atDoor()); await sleep(600);
+      const door = await P.evaluate(() => { const st = window.obStory.start; let n = 0; window.obStory.start = function () { n++; return st.apply(this, arguments); };
+        try { render(); } finally { window.obStory.start = st; }
+        return new Promise((r) => setTimeout(() => r({ starts: n, up: !!document.getElementById('obStory') }), 50)); });
+      ok('(G6 the render at the door started a welcome and the sweep took it off the page)', door.starts >= 1 && door.up === false, door);
+      await swapIn('hal@obstory.test'); await clean('G6 a render of hers at the door, before his first screen', OLIVE);
       await halOut();
     }
     await G.ctx.close();

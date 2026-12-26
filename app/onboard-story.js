@@ -916,7 +916,7 @@
     var ro = v('obsRelOther'); if (ro !== null) ctx.d.relText = ro;
   }
   function moment(id, onYes) {
-    var startMoment = !ctx;
+    var startMoment = !onPage();
     capture();
     if (startMoment) { ctx = fresh('live', 'start'); ctx.solo = true; mount(); root.style.zIndex = '1100'; }   // over any sheet it was opened from
     ctx.saved = { path: ctx.path, extra: ctx.extra, i: ctx.i };
@@ -934,6 +934,15 @@
   }
 
   /* ---------- a run ---------- */
+  /* A run is up only while its screen is on the page. The page can take the screen away without asking: after somebody
+     leaves, index.html sweeps everything drawn until the next person's own first screen (cubbyEmptyPage, leftWatch), and a
+     render still on its way from the one who left can call start() into that sweep. Its run, with no screen, would then
+     answer start() for the next person, who would see nothing. So a run whose screen is gone is forgotten here, before
+     anything reads it. test/onboard-story-emulator.test.js G6. */
+  function onPage() {
+    if (ctx && !(root && root.isConnected)) { ctx = null; root = null; busy = false; }
+    return !!ctx;
+  }
   function fresh(mode, path) {
     var cc = 'who'; try { cc = (state.pregnancy && state.pregnancy.country) || detectCountry(); } catch (e) {}
     return { mode: mode, path: path, i: 0, extra: [], j: {},
@@ -960,12 +969,12 @@
   var api = {
     /* Live, unless config/app says rollout.onboardingStory is off: then the sheets run the first open. */
     on: function () { try { return typeof rolloutOn !== 'function' || rolloutOn('onboardingStory'); } catch (e) { return true; } },
-    active: function () { return !!ctx && !ctx.solo; },
-    live: function () { return !!ctx && ctx.mode === 'live' && !ctx.solo; },
-    replaying: function () { return !!ctx && ctx.mode === 'replay'; },
+    active: function () { return onPage() && !ctx.solo; },
+    live: function () { return onPage() && ctx.mode === 'live' && !ctx.solo; },
+    replaying: function () { return onPage() && ctx.mode === 'replay'; },
     /* renderOnboard: the stage screen. Idempotent: a re-render while the story is up changes nothing. */
     start: function () {
-      if (ctx && !ctx.solo) return true;
+      if (onPage() && !ctx.solo) return true;
       ctx = fresh('live', 'start'); mount(); enter(0); return true;
     },
     /* A partner who has just accepted an invite. onDone runs once they have said who they are. */
@@ -1002,7 +1011,7 @@
        running (saving: with nobody to tell, the door paints the pregnancy before it calls saved()), and never on the
        join path, a replay or a solo moment. */
     yieldToFamily: function () {
-      if (!ctx || ctx.solo || ctx.mode !== 'live' || ctx.path === 'join' || ctx.saving || committed()) return false;
+      if (!onPage() || ctx.solo || ctx.mode !== 'live' || ctx.path === 'join' || ctx.saving || committed()) return false;
       if (ctx.d.pregId && state.pregnancy && state.pregnancy.id === ctx.d.pregId) return false;   // her own, its sheet still open
       api.leave(); return true;
     },
@@ -1027,14 +1036,14 @@
     privacy: function () { moment('privacyinfo'); },
     /* The save doors call back here once their records are ready. */
     saved: function (kind) {
-      if (!ctx || ctx.waiting !== kind) return;
+      if (!onPage() || ctx.waiting !== kind) return;
       ctx.waiting = null;
       if (kind === 'pregnancy') ctx.d.pregDone = true;
       if (kind === 'trying') ctx.d.tryDone = true;
       next();
     },
     firstLogged: function () {
-      if (!ctx || ctx.waiting !== 'firstlog') return false;
+      if (!onPage() || ctx.waiting !== 'firstlog') return false;
       ctx.waiting = null;
       var e = (typeof babyEvents === 'function') ? babyEvents()[0] : null;
       ctx.d.logged = e ? (e.type === 'feed' ? 'Feed logged' : (e.type === 'sleep' ? 'Sleep logged' : 'Logged')) + ', just now' : 'Timer started';
