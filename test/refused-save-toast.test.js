@@ -26,7 +26,7 @@ function lift(src, name) {
   }
   return null;
 }
-const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow',
+const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow', 'saveFailed',
   'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'saveOutbox', 'dropOutbox', 'errText'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);

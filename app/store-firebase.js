@@ -3189,6 +3189,14 @@
     pregArchiveLoaded = true;
     savePregArchiveCache(uidNow);
   }
+  // A save that failed, counted like any other: why, how many times, and whether there was a signal. Never what it was.
+  function saveFailed(e, retries) {
+    try {
+      var code = String((e && e.code) || '');
+      if (window.cubbyTrack) window.cubbyTrack('save.failed', { error: code === 'permission-denied' ? 'permission_denied' : /unavailable/.test(code) ? 'unavailable' : /deadline/.test(code) ? 'deadline'
+        : /resource-exhausted/.test(code) ? 'quota' : /too large|exceeds/i.test(String(e && e.message)) ? 'too_large' : 'other', retries: Math.min(50, retries), offline: navigator.onLine === false ? 'yes' : 'no' });
+    } catch (e3) {}
+  }
   // The archive's share of persist(): only she can write her own users doc (rules), and merge
   // keeps householdId / push tokens / acq intact. Mirrors the events retry pattern — a failed
   // write goes back to dirty so the next push tries again, instead of being lost forever.
@@ -3200,10 +3208,14 @@
     if (knownPregArchive === sig) return;
     knownPregArchive = sig;
     try {
-      await db.collection('users').doc(uidNow).set({ pregnancyArchive: arr, pregnancyArchiveAt: pregArchiveStamp || Date.now() }, { merge: true });
+      // A clean copy: Firestore refuses all of it for one value that is `undefined`, a field somebody left open.
+      await db.collection('users').doc(uidNow).set({ pregnancyArchive: plainCopy(arr), pregnancyArchiveAt: pregArchiveStamp || Date.now() }, { merge: true });
+      syncPregArchive._fails = 0;
     } catch (e) {
       if (knownPregArchive === sig) knownPregArchive = null;
       console.warn('pregnancy archive push', e);
+      var n = syncPregArchive._fails = (syncPregArchive._fails || 0) + 1, at = Date.now();
+      if (!syncPregArchive._saidAt || at - syncPregArchive._saidAt > 120000) { syncPregArchive._saidAt = at; saveFailed(e, n - 1); } // as often as pushNow says it
     }
   }
   // One-time migration: relocate a legacy in-blob journey to the owner-owned doc, then strip the
@@ -4871,10 +4883,12 @@
     /* Her own documents are queued now, beside the family's writes, not after the server has answered them (T95).
        Offline that answer never comes: a Log out stops waiting after 3 s and teardown forgets the family, so a
        journey tick or a reading saved with a family edit was never queued at all. Queued here, each sits in her
-       mutation queue on this phone and lands when she is next online and signed in. Each skips what it already sent. */
+       mutation queue on this phone and lands when she is next online and signed in. Each skips what it already sent.
+       What she keeps goes first: the queue keeps its order, and a new pregnancy's empty health records replace the
+       ones it was copied from. */
+    syncPregArchive(uidNow); // kept memories and kept pregnancies -> her self-only users/{uid} doc
     syncPregJourney(uidNow); // owner-only; writes the journey to the owner-owned pregnancy doc (Item 7)
     syncMaternal(uidNow); // owner-only; writes her private categories to the protected mhealth docs
-    syncPregArchive(uidNow); // kept-after-loss memories -> her self-only users/{uid} doc
     try {
       await Promise.all(writes);
       pushNow._retryDelay = 0; pushNow._fails = 0;
@@ -4887,11 +4901,7 @@
       pushNow._fails = (pushNow._fails || 0) + 1;
       if (!pushNow._warnedAt || nowMs - pushNow._warnedAt > 120000) { // gentle: at most one toast per 2 min
         pushNow._warnedAt = nowMs;
-        try {
-          var code = String((e && e.code) || '');
-          if (window.cubbyTrack) window.cubbyTrack('save.failed', { error: denied ? 'permission_denied' : /unavailable/.test(code) ? 'unavailable' : /deadline/.test(code) ? 'deadline'
-            : /resource-exhausted/.test(code) ? 'quota' : /too large|exceeds/i.test(String(e && e.message)) ? 'too_large' : 'other', retries: Math.min(50, pushNow._fails - 1), offline: navigator.onLine === false ? 'yes' : 'no' });
-        } catch (e3) {}
+        saveFailed(e, pushNow._fails - 1);
         try {
           /* DESIGN.md §A7: the plain fact first, then the one thing that helps, to her, in her words.
              "Cubby wasn’t allowed to save that" spoke about Cubby in a rules engine's terms. */

@@ -13159,7 +13159,9 @@ function ttcCarrierName(){
     return (me&&me.name)?String(me.name).split(' ')[0]:''; }catch(e){ return ''; }
 }
 function ttcVisitSummary(rec){
-  const p=rec||state.pregnancy; if(!p) return '';
+  /* A kept pregnancy holds her whole record. This page may be handed to someone, so of a kept one it reads only what she
+     noted while trying: no condition, no medicine, no date of the pregnancy itself. */
+  const p=(rec&&rec!==state.pregnancy)?tryingRecord(rec):state.pregnancy; if(!p) return '';
   const fd=t=>new Date(t).toLocaleDateString();
   const L=[];
   const ts=p.tryingSince;
@@ -13699,6 +13701,15 @@ function resetVisitQsDone(){ if(!pregJourneyCanWrite())return; const p=state.pre
    from it ("We're trying, not pregnant yet"). Each archives the born one first, through this one
    function. The trying door archived nothing, under the line "Your earlier pregnancy stays saved.", so
    her moments, cards, care team, birth plan and blood group went with it (T93). */
+/* What a kept pregnancy goes without, each for its reason. All else on her record goes with it, a field Cubby gets later
+   too: a list of what to keep misses whatever is added after it was written. */
+const KEPT_WITHOUT={
+  moodLog:'hers across pregnancies: it goes on in the next one',
+  gentle:'how the screens speak to her, nothing she wrote',
+  hubCode:'the link of a game that is over', hubGames:'the same link',
+  kickOpen:'a count still running', contractionOpen:'a timer still running'
+};
+const KEPT_ROOM=1000000;   // bytes as text, for all of them; see the end of archiveBornPregnancy
 function archiveBornPregnancy(prev){
   if(!(prev && prev.bornBabyId)) return;
   state.pregnancyArchive=state.pregnancyArchive||[];
@@ -13722,7 +13733,7 @@ function archiveBornPregnancy(prev){
   const bornAt=prev.birthAt||null;
   const gestDays=(bornAt&&prev.dueDate)?(280-((prev.dueDate-bornAt)/86400000)):0;
   const wksAtBirth=gestDays?Math.max(20,Math.min(43,Math.floor(gestDays/7))):40;
-  state.pregnancyArchive.unshift(Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
+  const entry=Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
     endedAt:bornAt||now(), weeks:wksAtBirth, loss:false,
     bornBabyId:prev.bornBabyId, moments:(prev.moments||[]).slice(),
     journey:Object.assign({}, (prev.journey&&prev.journey.saved)||{}) },
@@ -13735,7 +13746,17 @@ function archiveBornPregnancy(prev){
     /* The same hole as the loss path, through the other door. A second-time mother's first
        pregnancy took her whole trying record with it here, because this assignment replaces
        state.pregnancy wholesale and periods/observations/tryingSince lived nowhere else. */
-    mine?tryingRecord(prev):{}));
+    mine?tryingRecord(prev):{});
+  const more=mine?Object.keys(prev).filter(k=>!(k in entry)&&!(k in KEPT_WITHOUT)&&prev[k]!==undefined):[];
+  more.forEach(k=>{ entry[k]=prev[k]; });
+  /* They all live in her one users record, and the server takes 1 MiB of it at most: over that it saves nothing, and this
+     pregnancy would be on no server while the new one is already up. What is kept is always smaller there than as text, so
+     KEPT_ROOM leaves room for the rest of that record. Too much, and the longest of what was added here stays out, never an
+     older entry and never what the page above shows, and the entry says which. */
+  const len=v=>new Blob([JSON.stringify(v)]).size, before=len(state.pregnancyArchive);
+  more.sort((a,b)=>len(entry[b])-len(entry[a])).forEach(k=>{
+    if(before+len(entry)>KEPT_ROOM){ delete entry[k]; entry.leftOut=(entry.leftOut||[]).concat(k); } });
+  state.pregnancyArchive.unshift(entry);
 }
 function savePregnancy(){
   if(!pregSwapReady()) return;
