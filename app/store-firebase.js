@@ -1701,6 +1701,7 @@
   var tidyNothing = new Error('no link to tidy'), tidyLater = new Error('a save goes first');
   function tidyOwnerLinks(ref) {
     if (!ref || ref !== hhRef || deletingAccount) return Promise.resolve();
+    if (window.LL.unsaved && window.LL.unsaved()) return Promise.reject(tidyLater);   // before the first read: waiting for a save reads nothing
     var FP = firebase.firestore.FieldPath, DEL = firebase.firestore.FieldValue.delete();
     var known = Object.keys(window.LL.ownerLinks || {});
     return db.runTransaction(async function (tx) {
@@ -1746,7 +1747,7 @@
         }
       });
       if (!todo.length && !hhArgs.length) throw tidyNothing;
-      if (window.LL.unsaved && window.LL.unsaved()) throw tidyLater;
+      if (window.LL.unsaved && window.LL.unsaved()) throw tidyLater;   // and again: she may have logged something while it read
       todo.forEach(function (write) { write(); });
       // Field paths, never the whole map: a row someone else adds meanwhile is left as it is.
       if (hhArgs.length) { var txUpdate = tx.update; txUpdate.apply(tx, [ref].concat(hhArgs)); }

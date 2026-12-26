@@ -3,7 +3,8 @@
  *   QL  she has a link that still waits: Cubby starts without a commit, and what she logs reaches the server at once.
  *   QK  the same, and the page is killed right after.
  *   QT  a link that was used is still tidied away: its row, and the copy only she can read.
- *   QW  a save of hers is on its way: the tidying waits for it, and then runs.
+ *   QW  a save of hers is on its way for a while: the tidying waits for it, reads nothing meanwhile, and then runs once.
+ *   QB  the tidying is reading when she saves something: it lets that go first, and runs afterwards.
  *
  *   node links-tidy-emulator.test.js     LINKS_ONLY=QL for some rows
  *   --self-test: the store with one half taken out at a time; the row for that half must turn red.
@@ -86,7 +87,7 @@ const ONLY = (process.env.LINKS_ONLY || '').split(',').filter(Boolean);
     const want = (R) => (!only || only.includes(R)) && (!ONLY.length || ONLY.includes(R));
     const page = async (ctx, older, hold) => {
       ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
-      const P = await ctx.newPage(); P.__down = false; P.__hold = hold === true; P.__held = []; P.__holdAsk = hold === 'ask'; P.__asks = 0; P.__put = []; P.__said = []; P.__sdk = []; P.__wire = []; P.__errs = [];
+      const P = await ctx.newPage(); P.__down = false; P.__hold = hold === true; P.__held = []; P.__holdAsk = hold === 'ask'; P.__asks = 0; P.__reads = []; P.__holdRead = null; P.__heldRead = []; P.__put = []; P.__said = []; P.__sdk = []; P.__wire = []; P.__errs = [];
       // What the app says in the console; Firestore's own lines about a lost connection are not the app's.
       P.on('console', (m) => { if (/^(warn|error)/.test(m.type())) (/@firebase|Failed to load resource|net::|WebChannel/.test(m.text()) ? P.__sdk : P.__said).push(m.text().slice(0, 160)); });
       P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
@@ -98,6 +99,9 @@ const ONLY = (process.env.LINKS_ONLY || '').split(',').filter(Boolean);
         if (db && rq.method() === 'POST' && /\/Write\/channel/.test(u)) {
           const b = decodeURIComponent((rq.postData() || '').replace(/\+/g, ' ').replace(/%(?![0-9A-Fa-f]{2})/g, '%25')); P.__wire.push(b);
           if (P.__hold && /app\.babies/.test(b)) { P.__held.push(rq); return; }
+        }
+        if (db && rq.method() === 'POST' && /\/documents:batchGet/.test(u)) {   // what a transaction reads, by name
+          const b = rq.postData() || ''; P.__reads.push(b); if (P.__holdRead && P.__holdRead.test(b)) { P.__heldRead.push(rq); return; }
         }
         if (db && rq.method() === 'POST' && /\/documents:commit/.test(u)) { P.__asks++; P.__put.push(/"update":/.test(rq.postData() || '')); if (P.__holdAsk) { P.__held.push(rq); return; } }
         const extras = older ? OLDER : copy && copy.extras;
@@ -192,12 +196,20 @@ const ONLY = (process.env.LINKS_ONLY || '').split(',').filter(Boolean);
     if (want('QW')) {
       console.log('\nQW. a save of hers is on its way when there is something to tidy'); const F = await family('QW', [ada]), P = await open(F, 'mia', false, true); ok('(QW: Cubby is open and quiet)', P.__ok && await quiet(P, 4000));
       const n = P.__asks; await correct(P, ada.id, 'Ada Rose'); ok('(QW: her save is on its way)', !!(await until(() => P.__held.length, 10000)) && await P.evaluate(() => window.LL.unsaved())); await link('QW', F, true); ok('(QW: her phone knows the link)', !!(await until(() => P.evaluate((r) => !!((window.LL.ownerLinks || {})[r]), row), 15000)));
-      await sleep(8000); ok('QW no commit goes out in front of it', P.__asks === n, [n, P.__asks]); ok('QW and nothing is tidied before it', String(await links(F)) === '1,1', await links(F)); await letGo(P);
-      ok('QW her save reaches the server', !!(await until(async () => (await there(F))[1] === 'Ada Rose', 15000)), await there(F)); ok('QW and then the link is tidied away', !!(await until(async () => String(await links(F)) === '0,0', 25000)), await links(F)); ok('(QW: no error on the page)', !P.__errs.length, P.__errs); await P.browserContext().close();
+      const seen = P.__reads.length; await sleep(20000); const read2 = P.__reads.slice(seen).filter((b) => /inviteLinks|ownerLinks/.test(b)).length; ok('(QW: her save has waited all that time)', P.__held.length > 0 && await P.evaluate(() => window.LL.unsaved()));
+      ok('QW nothing about her links is read meanwhile', read2 === 0, read2); ok('QW no commit goes out in front of it', P.__asks === n, [n, P.__asks]); ok('QW and nothing is tidied before it', String(await links(F)) === '1,1', await links(F)); await letGo(P);
+      ok('QW her save reaches the server', !!(await until(async () => (await there(F))[1] === 'Ada Rose', 15000)), await there(F)); ok('QW and then the link is tidied away', !!(await until(async () => String(await links(F)) === '0,0', 25000)), await links(F)); await sleep(8000); ok('QW once', P.__asks === n + 1, [n, P.__asks]); ok('(QW: no error on the page)', !P.__errs.length, P.__errs); await P.browserContext().close();
+    }
+    if (want('QB')) {
+      console.log('\nQB. she saves something while the tidying is reading'); const F = await family('QB', [ada]), P = await open(F, 'mia', false); ok('(QB: Cubby is open and quiet)', P.__ok && await quiet(P, 4000));
+      const n = P.__asks; P.__holdRead = /inviteLinks/; await link('QB', F, true); ok('(QB: it is reading the link)', !!(await until(() => P.__heldRead.length, 15000)) && P.__asks === n); P.__hold = true; await correct(P, ada.id, 'Ada Rose'); ok('(QB: now her save is on its way)', !!(await until(() => P.__held.length, 10000)) && await P.evaluate(() => window.LL.unsaved()));
+      P.__holdRead = null; for (const rq of P.__heldRead.splice(0)) await rq.continue().catch(() => {}); await sleep(6000); ok('QB no commit goes out in front of it', P.__asks === n && String(await links(F)) === '1,1', [n, P.__asks, await links(F)]); await letGo(P);
+      ok('QB her save reaches the server', !!(await until(async () => (await there(F))[1] === 'Ada Rose', 15000)), await there(F)); ok('QB and then the link is tidied away', !!(await until(async () => String(await links(F)) === '0,0', 25000)), await links(F)); ok('(QB: no error on the page)', !P.__errs.length, P.__errs); await P.browserContext().close();
     }
   };
 
-  const COPIES = [['it commits with nothing to write', 'QL', 'if (!todo.length && !hhArgs.length) throw tidyNothing;'], ['it does not wait for her save', 'QW', 'if (window.LL.unsaved && window.LL.unsaved()) throw tidyLater;']];
+  const COPIES = [['it commits with nothing to write', 'QL', 'if (!todo.length && !hhArgs.length) throw tidyNothing;'], ['it reads while her save waits', 'QW', 'if (window.LL.unsaved && window.LL.unsaved()) return Promise.reject(tidyLater);'],
+    ['it does not look again before it writes', 'QB', 'if (window.LL.unsaved && window.LL.unsaved()) throw tidyLater;']];
   try {
     if (!SELF_TEST) await run('base');
     else for (let i = 0; i < COPIES.length; i++) {
