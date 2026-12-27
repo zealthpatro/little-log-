@@ -10247,7 +10247,15 @@ window.cubbyAdoptRemindPrefs=function(sp){
     return changed;
   }catch(e){ return false; }
 };
+/* Another account is just signing in over this page: Firebase already names the new person, and the page is still the one
+   before's (LL.holder, store-firebase.js). Reminder settings are written only for the person whose page it is, so the four
+   writers below ask this first. Nothing is parked for later: once the page has changed hands reminders are off on this phone
+   (releaseDevicePushNoWrite) until someone turns them on, which writes its key, and the app hands its key over at every launch
+   (native-bridge.js). Known limit: Off tapped in that very moment is off on this phone, not in the record.
+   No LL.holder (a store-firebase.js older than this file, or none): false, and the four write as they did before v551. */
+function pageTaken(){ const u=window.LL&&LL.auth&&LL.auth.currentUser; return !!(u&&LL.holder&&LL.holder()!==u.uid); }
 async function pushSyncPrefs(){
+  if(pageTaken()) return false;
   const cfg=pushCfg();
   const uid=(window.LL&&LL.auth&&LL.auth.currentUser&&LL.auth.currentUser.uid)||null;
   if(!(window.LL&&LL.db&&uid)) return false;
@@ -10349,7 +10357,7 @@ function openReminders(){
 var _pendingPushTok=null;
 const PUSH_TOKEN_KEY='cubby-push-token';   // the last token THIS device stored, device-scoped (see cubbyReleaseDevicePush)
 async function storePushToken(tok, explicit){
-  if(!tok) return false;
+  if(!tok||pageTaken()) return false;
   const cfg=pushCfg();
   if(explicit) cfg.enabled=true;
   else if(!cfg.enabled) return false;   // silent refresh, and the parent hasn't opted in: store nothing
@@ -10414,7 +10422,7 @@ function disablePush(){
   const cfg=pushCfg(); cfg.enabled=false;
   _pendingPushTok=null;                                   // don't let a parked token re-enable it
   const uid=(window.LL&&LL.auth&&LL.auth.currentUser&&LL.auth.currentUser.uid)||null;
-  if(window.LL&&LL.db&&uid){
+  if(window.LL&&LL.db&&uid&&!pageTaken()){
     /* `tokens:{}` under merge:true merges NOTHING, so every token survived an opt-out and the cron
        could still deliver to this device. An opt-out that leaves a live token is not an opt-out,
        under 4.5.4 or under any honest reading. Delete the map outright, and hand the web token back
@@ -10588,7 +10596,7 @@ function medFireTimes(m,fromTs,toTs){
 function medReminderBody(m, when){ return 'Time for '+(m.name||'medicine')+(m.dose?(' '+m.dose+(m.unit||'')):'')+' at '+when; }
 async function syncReminderIndex(){
   try{
-    if(!(window.LL&&LL.db&&myUid())) return;
+    if(!(window.LL&&LL.db&&myUid())||pageTaken()) return;
     var cfg=state.settings.push; if(!cfg||!cfg.enabled) return;
     // Medicine is the only CRITICAL push, in two kinds:
     //  (1) a per-medicine reminder ~30 min before each due dose, and
