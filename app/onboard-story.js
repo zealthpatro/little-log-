@@ -745,14 +745,17 @@
   /* window.innerHeight is no reference: when iOS scrolls the page to a field low on the step it shrinks innerHeight
      by the scroll (778 -> 465 on "who are you", seen in the wrapper), and the keyboard then looked 49px tall. The
      reference is the visual viewport as it was the last time no field of the story had focus: the page with no
-     keyboard, however tall Safari's own bars make it just then. It stands still while a field has focus. */
+     keyboard, however tall Safari's own bars make it just then. It stands still while a field has focus, and it
+     ignores a size more than 120px short of it with no field focused (a keyboard on its way down, caught half way;
+     a page truly that much shorter makes the story follow the visual viewport, which is right too). */
   var kbFull = 0, kbW = 0, kbWatching = false;
   function kbApply() {
     var r = document.getElementById('obStory'), vv = window.visualViewport; if (!r || !vv) return;
     var cur = vv.height * (vv.scale || 1);   // pinch-zoom shrinks the height too: times the zoom it is the page again
     var a = document.activeElement, typing = !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && r.contains(a));
     if (window.innerWidth !== kbW) { kbW = window.innerWidth; kbFull = 0; }
-    if (!typing || !kbFull) kbFull = Math.max(cur, kbFull ? 0 : window.innerHeight);
+    if (!kbFull) kbFull = Math.max(cur, window.innerHeight);
+    else if (!typing && cur > kbFull - 120) kbFull = cur;   // not while a keyboard is still leaving: no browser bar is 120px tall
     var k = kbInset(kbFull, cur);
     if (k) { r.style.setProperty('--obs-top', Math.round(vv.offsetTop) + 'px'); r.style.setProperty('--obs-h', Math.round(vv.height) + 'px'); }
     else { r.style.removeProperty('--obs-top'); r.style.removeProperty('--obs-h'); }

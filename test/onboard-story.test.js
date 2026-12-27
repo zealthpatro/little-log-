@@ -921,6 +921,35 @@ const DASH = /[\u2013\u2014]/;
     await p.close();
   }
 
+  /* K8/K9 (CEO, 27 Dec): the reference must not take a keyboard that is still leaving. K8: blur, an in-between size
+     (500 of 844) while the keyboard goes down, then straight back into the field with the keyboard up again: Continue
+     is still above it. K9: a page truly 200px shorter with no field focused (split screen): the story follows it and
+     Continue is on screen, nothing cut off. */
+  {
+    const p = await page({ vv: true });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    const geo = () => p.evaluate(() => {
+      const r = document.getElementById('obStory'), b = r.getBoundingClientRect(), pri = r.querySelector('.obs-panel:not(.gone) .obs-pri').getBoundingClientRect();
+      return { cls: r.classList.contains('kb'), top: Math.round(b.top), h: Math.round(b.height), priTop: Math.round(pri.top), priBottom: Math.round(pri.bottom), ih: window.innerHeight };
+    });
+    const vvSet = async (h) => { await p.evaluate((h) => { window.__vv.height = window.innerHeight - h; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); }, h); await sleep(250); };
+    await p.evaluate(() => document.getElementById('obsName0').focus()); await vvSet(336);
+    await p.evaluate(() => document.activeElement.blur()); await vvSet(344);   // the keyboard on its way down, caught at 500 of 844
+    await p.evaluate(() => document.getElementById('obsName0').focus()); await vvSet(336);
+    const g8 = await geo();
+    ok('K8 blur, an in-between size, straight back into the field: Continue is still above the keyboard', g8.cls && g8.h === g8.ih - 336 && g8.priBottom <= g8.ih - 336, g8);
+    await p.close();
+    const q = await page({ vv: true });
+    await tap(q, '[data-obs-act="stage:baby"]');
+    await q.evaluate(() => { window.__vv.height = window.innerHeight - 200; window.__vv.dispatchEvent(new Event('resize')); }); await sleep(250);
+    const g9 = await q.evaluate(() => {
+      const r = document.getElementById('obStory'), b = r.getBoundingClientRect(), pri = r.querySelector('.obs-panel:not(.gone) .obs-pri').getBoundingClientRect();
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), priTop: Math.round(pri.top), priBottom: Math.round(pri.bottom), ih: window.innerHeight };
+    });
+    ok('K9 a page truly 200px shorter, no field focused: the story follows it and Continue is on screen', g9.bottom <= g9.ih - 200 && g9.priBottom <= g9.bottom && g9.priTop >= 0, g9);
+    await q.close();
+  }
+
   /* K5/K6 a small phone (320x568) with a 300px keyboard: the field being typed in and Continue are both on screen,
      Continue above the keyboard, with one name field and with the SECOND of twins focused (26-27 Dec 2026). */
   {
