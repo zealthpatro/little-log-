@@ -37,23 +37,24 @@ const server = http.createServer((req, res) => {
   res.end(body);
 });
 
-/* window.LL.unsaved from app/store-firebase.js, run over made-up values of the four things it reads. */
+/* window.LL.unsaved from app/store-firebase.js, run over made-up values of the five things it reads. */
 function unsavedRule() {
   const src = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
   const m = /window\.LL\.unsaved = function \(\) \{([^\n]*)\};/.exec(src);
   if (!m) return null;
-  return new Function('pushTimer', 'pushWhenHydrated', 'blobOut', 'unackedEv', m[1]);
+  return new Function('pushTimer', 'pushWhenHydrated', 'blobHeld', 'blobOut', 'unackedEv', m[1]);
 }
 
 (async () => {
   const rule = unsavedRule();
   ok('the store says whether something is still unsent (window.LL.unsaved)', !!rule);
   if (rule) {
-    ok('nothing pending reads as saved', rule(null, false, 0, {}) === false);
-    ok('a debounced write counts as unsent', rule(7, false, 0, {}) === true);
-    ok('a write held for the first snapshot counts as unsent', rule(null, true, 0, {}) === true);
-    ok('a family write in flight counts as unsent', rule(null, false, 1, {}) === true);
-    ok('an entry the server has not acknowledged counts as unsent', rule(null, false, 0, { e1: {} }) === true);
+    ok('nothing pending reads as saved', rule(null, false, 0, 0, {}) === false);
+    ok('a debounced write counts as unsent', rule(7, false, 0, 0, {}) === true);
+    ok('a write held for the first snapshot counts as unsent', rule(null, true, 0, 0, {}) === true);
+    ok('a family change that waits for the server\'s answer counts as unsent', rule(null, false, 1, 0, {}) === true);
+    ok('a family write in flight counts as unsent', rule(null, false, 0, 1, {}) === true);
+    ok('an entry the server has not acknowledged counts as unsent', rule(null, false, 0, 0, { e1: {} }) === true);
   }
 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

@@ -53,15 +53,15 @@
    "files": {
     "app/spot-art/bell_cub.webp": "37a5eb48eb102a067201f2999a51599249c864182c46cb94dd5a45f72786f967",
     "app/spot-art/care_mama.webp": "a6395b6386cd81612df3d392b9cf477328a380d0d93df9915985cc1f1801dfb2",
-    "app/spot-art/caughtup_cub.webp": "54f090d325082a87441d8f15c6350d250ac36734b1372720c717407b842f97f9",
+    "app/spot-art/caughtup_cub.webp": "abb52eb57009d1b73ea460b885d51854a4b88607f8196abfb4e5d99a7091f05f",
     "app/spot-art/error_cub.webp": "075f25c5a6a1976a3d3da842163ae710ff0c02b5f391a7d430a02c4ec2a181ef",
     "app/spot-art/film_cub.webp": "5c58870c6eef1beb4a9845af51d606c413ce8bc6e26921d71e01ccb48b96635c",
     "app/spot-art/invite_bears.webp": "3af6d5fb6a3a8c2e84bfd749859f66d91dc94198a9154cf00d4704765a3e4f17",
-    "app/spot-art/moments_cub.webp": "7d5688313fdb4348496e30198c2f39aa17ab58b12605f6d5ec00dcb28f8d2a2d",
+    "app/spot-art/moments_cub.webp": "e5e9df7cea320f66aeae747d894d4eaaf36098e471369a6d07ad8c9e3e28ec68",
     "app/spot-art/notes_cub.webp": "1408a9fd63e5771091f32882d3f2cf5dc16fef4a6522639a3a4098686f6182b7",
     "app/spot-art/offline_balloon.webp": "4cb2f93d2ca11d8197c04067814a5b0f56821d7a1b283b5177befaed81895847",
     "app/spot-art/offline_cub.webp": "ba17e26c2eec5fdc6902207fbeb0867f382888a6a9e094410a39e871a8455ed2",
-    "app/spot-art/reading_cub.webp": "40d95f3680707023a8a9ae58de1fdfe2e0f13866f3ddb420360633dff37e96ee",
+    "app/spot-art/reading_cub.webp": "2624ebedc03141a1799c6d4a301e24f160cdfda44567031794dc62711cafa90b",
     "app/spot-art/rituals_cub.webp": "fd795ba4be2d12efa23a797b55fee7da0d0d8e29fd0190eb20b37a2b7e339d25",
     "app/spot-art/stats_cub.webp": "a996bb01702efe6c697416d4b06220e48998f7381cbde67f23a2f056c2d1329b",
     "app/spot-art/welcome_cub.webp": "45aa27f107a42193893d2190fe32fb52be1264050a23e94e8c54682f5e29c0de"
@@ -523,6 +523,23 @@
     "app/fruit-art/raspberry.webp": "a2ae184f7fada14de0964fdf0c93ee38a7706431237ee9aa90bc9cb7ee6bc322",
     "app/fruit-art/sesame-seed.webp": "4c957e78c7aa443c35578b05f8d90780b7201c1269e10fc752123e5e3e7ab6cc",
     "app/fruit-art/small-watermelon.webp": "29355d0b861761a783002bc31bfcd46637148f85ae9b447614470845eb0c8743"
+   }
+  },
+  {
+   "name": "First open scenes",
+   "provenance": "Painted scenes from the first open's Design canvas (Edy9HK43yZpaVPz4FG1Ejn; the pictures were uploaded there on 6 Dec 2026), approved by the founder with the full-screen first open on 24 Dec 2026. Each file is its canvas picture converted to WebP at 780 x 1688 and nothing else: checked 25 Dec 2026, every one within 1/255 of its canvas picture, pixel for pixel, against 6 or more for any other. Added in 6e85a672 and unchanged since. The loss scene is a single leaf, with no cub. app/onboard-story.js draws them behind the steps.",
+   "files": {
+    "app/onboard-art/bg-expecting.webp": "84538be635d3ff60c00993b2cef4b7f616f0611185e5f8f15eaa64ee90ae4cb2",
+    "app/onboard-art/bg-firstlog.webp": "5a2dd10f1d84bacafb6b0a12d47d6e1056603e130b18f2d061cd154ba8926bd0",
+    "app/onboard-art/bg-invite.webp": "ab3e2a99bf296a7ddbd548d38990d452eca77cf4b056acf7fb3ef01bb4395dad",
+    "app/onboard-art/bg-loss.webp": "b1d078a9990761a8966f46f6c0021802e2a58bc2dbc480ac198e7090e1fde4d3",
+    "app/onboard-art/bg-morning.webp": "1dde0e4437cc68fec4e297b09deea94aee81b3eb0de6159012a0a8d6cf2bef70",
+    "app/onboard-art/bg-night.webp": "c90db9393db6cbaa8838e492f1d53d2b16bc39cbf78f43ede66ed77b346ba639",
+    "app/onboard-art/bg-privacy.webp": "7d4da1a51c3a1e9e95fb792e9fd3fa465bcbf4e00d52b059e4f389a495e113fe",
+    "app/onboard-art/bg-trying.webp": "cc76f70b1e3fafeecbb4687b3043968ffbeeedc4019ec3e17993b516693d8c9d",
+    "app/onboard-art/bg-welcome.webp": "a017a9a52dfd91194872f73fe0a5de7c498d15c937ca1a8276e58253f3365f76",
+    "app/onboard-art/bg-who.webp": "ce1b4df4b37ad078f720ad16819c24fa178f1b05ed3f1a89e2b3e0b516307703",
+    "app/onboard-art/bg-you.webp": "996182639bb5c758f7b73934058242a5605dd88327ad7d825ef9c13c66d9c64a"
    }
   }
  ],

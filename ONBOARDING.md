@@ -102,6 +102,14 @@ under `lossHolding` and two cues cannot fire in one session.
 ## Explicitly NOT building (avoid over-commitment)
 - Multi-screen carousel tour / video walkthrough — meaning one that is **pushed**: auto-opened,
   blocking, or standing between a parent and the thing they came to do.
+  **Amended 2026-12-24 (founder-approved, Design canvas Edy9HK43yZpaVPz4FG1Ejn).** The first open is
+  now full screen and story-shaped (`app/onboard-story.js`), and it is still not the tour ruled out
+  here: it asks the same five decisions the sheets did (stage, baby, first log, who you are, invite),
+  one per screen, and each screen does real setup work. The parent sets the pace: no auto-advance and
+  no tap zones, a back arrow on every step, a privacy line on every step. Everyday logging keeps the
+  sheets. Settings > "See the welcome again" replays the screens with every choice inert and nothing
+  written. `rollout.onboardingStory = off` in config/app returns the first open to the sheets.
+  Gate: `test/onboard-story.test.js`.
   **Amended 2026-08-08**, after a real user reported that the Notes card on the home screen did
   nothing for them and asked instead for something they could go back to that explained what each
   log is for. A user-initiated reference guide is now in scope and shipped

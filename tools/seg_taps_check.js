@@ -197,11 +197,11 @@ const SEX_ON = (id) => `[{"":"Prefer not to say",F:"Girl",M:"Boy"}[document.getE
     console.log('\nB. Album\'s tabs');
     {
       await p.evaluate(() => go('album')); await sleep(400);
-      const S = { scope: '#scroll', css: '.seg.seg-full' }, ALL = ['Photos', 'Memories', 'Moments'];
-      const ON = '[{photos:"Photos",memories:"Memories",milestones:"Moments"}[albumTab]]';
+      const S = { scope: '#scroll', css: '.seg.seg-full' }, ALL = ['Photos', 'Moments', 'Keepsakes'];
+      const ON = '[{photos:"Photos",milestones:"Moments",memories:"Keepsakes"}[albumTab]]';
       await agrees(S, ALL, ON, 'as it opens');
       ok('before: Photos', (await val('albumTab')) === 'photos', await val('albumTab'));
-      for (const [t, l] of [['memories', 'Memories'], ['milestones', 'Moments'], ['photos', 'Photos']]) {
+      for (const [t, l] of [['milestones', 'Moments'], ['memories', 'Keepsakes'], ['photos', 'Photos']]) {
         ok(`"${l}" is tapped`, (await tap(S, l)) === true);
         ok(`  the tab is ${t}`, (await val('albumTab')) === t, await val('albumTab'));
         await agrees(S, ALL, ON, l + ' tapped');
