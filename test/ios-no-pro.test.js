@@ -174,6 +174,7 @@ const hit = (t0) => { const t = (t0 || '').replace(/🔒\s*Private/g, 'Private')
       const writes = [], doc = { set: (d) => { writes.push(JSON.parse(JSON.stringify(d))); return Promise.resolve(); } };
       window.LL.db = { collection: () => ({ doc: () => doc }) };
       window.LL.auth = { currentUser: { uid: 'u-robin-parent' } };
+      window.LL.holder = () => 'u-robin-parent';   // and the page is Robin's: reminder settings are written only for the person whose page it is
       const before = state.settings.push.allow.marketing;
       const launch = await storePushToken('tok-staged', false);   // the silent token refresh every launch makes
       setPushAllow('marketing', true);                             // the switch, if anything ever reached it
