@@ -260,6 +260,8 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
       await P.evaluate(() => window.LL.signOut()).catch(() => {}); await until(() => P.evaluate(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv')), 15000);
       await start(P, F.ann); say('Ann\'s page is up again', !!(await inAs(P, F.ann, F.hid))); await until(async () => (await entries()).length, 15000); await sleep(1500);
       const e = await entries(), ids = await P.evaluate(() => Object.keys(PhotoStore.map));
+      // Printed, not judged: that entry is not kept yet. The change that logs an entry the moment Save is tapped has to turn these numbers.
+      if (late) console.log('     |  ' + F.hid + ' ' + R + ' READ OUT (known limit): the entry kept as Ann\'s ' + e.filter((x) => x.authorId === F.ann).length + ' times, under Bea\'s name in Ann\'s family ' + e.filter((x) => x.authorId === F.bea).length + ', in Bea\'s family ' + under.length + '; photos stored ' + (await photos()).length);
       if (!late) ok(R + ' at her next start the entry arrives once, with her as its author', e.length === 1 && e[0].authorId === F.ann, e);
       if (!late) ok(R + (when === 'in' ? ' and names no photo' : ' and names its photo, which is there'), e.length === 1 && (when === 'in' ? !e[0].photoId : ids.includes(e[0].photoId)), { e, ids });
       if (TIMES) { const by = (await photos()).map((x) => String(x.authorId).slice(0, 3)).join() || 'none', bump = [F.ann, F.bea].map((u) => 'households/' + F.hid + '/pregnancy/' + u + '/photos'); tries.push({ R, came: m.came, ms: m.ms, before: m.logged, ans, entry: e.length, inBeas: under.length, by: e.map((x) => String(x.authorId).slice(0, 3)).join(), names: !!(e[0] && e[0].photoId), there: !!(e[0] && ids.includes(e[0].photoId)), photos: by, bump: [(await readAll(bump[0])).length, (await readAll(bump[1])).length].join() }); console.log('     |  TRY ' + JSON.stringify(tries[tries.length - 1])); }
@@ -270,12 +272,23 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
       const F = await people({}), say = (n, c, x) => ok('(T: ' + n + ')', c, x), P = await open(), ctx = P.browserContext(); await start(P, F.ann); say('Ann\'s page is up', !!(await inAs(P, F.ann, F.hid)));
       const Q = await open(ctx); say('and in a second tab', !!(await inAs(Q, F.ann, F.hid))); await sleep(SETTLE); await hold(P, HOLD);
       await P.evaluate(() => { window.__who = []; window.LL.auth.onAuthStateChanged((u) => window.__who.push(u ? u.uid : '')); });
-      const cdp = await P.createCDPSession(); await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });   // the first tab sleeps, as a phone lets it
+      /* The first tab sleeps, as a phone lets it. Chrome puts no tab to sleep that keeps another one from the phone's store; this
+         command does, at once, also in the middle of a write. So the second tab tries every store, and if it has to wait, the first is woken
+         and put to sleep again. SWITCH_MIDWRITE=1 stages a write that never ends: T has to end as "not staged". */
+      if (process.env.SWITCH_MIDWRITE) await P.evaluate(async () => { const n = (await indexedDB.databases()).map((d) => d.name).find((x) => /^firestore\//.test(x)), db = await new Promise((r) => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result); });
+        const s = db.transaction(['owner'], 'readwrite').objectStore('owner'); await new Promise((r) => { const go = () => { s.count().onsuccess = () => { r(); go(); }; }; go(); }); });
+      const free = () => Q.evaluate(async () => { let all = true; for (const d of await indexedDB.databases()) { const db = await new Promise((r) => { const q = indexedDB.open(d.name); q.onsuccess = () => r(q.result); q.onerror = q.onblocked = () => r(null); }); if (!db) { all = false; continue; }
+        const names = [...db.objectStoreNames]; if (names.length) all = await new Promise((r) => { const x = db.transaction(names, 'readwrite'); x.objectStore(names[0]).count(); x.oncomplete = () => r(true); x.onabort = () => r(false); setTimeout(() => r(false), 2000); }) && all; db.close(); } return all; });
+      const cdp = await P.createCDPSession(), life = (state) => cdp.send('Page.setWebLifecycleState', { state }); let asleep = false, naps = 0;
+      while (!asleep && naps < 5) { naps++; await life('frozen'); asleep = await free(); if (!asleep) { await life('active'); await sleep(300); } }
+      say('the first tab sleeps, with no write of its own under way', asleep, naps + ' times put to sleep'); if (!asleep) { console.log('     |  T NOT STAGED, nothing judged'); await ctx.close(); return; }
       await Q.evaluate(() => { window.LL.signOut(); }); say('Ann logged out in the second tab', !!(await until(() => Q.evaluate(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv')), 20000)));
-      await start(Q, F.bea); say('and Bea signed in there', !!(await inAs(Q, F.bea, F.hid))); await sleep(1500);
+      const t0 = Date.now(); await start(Q, F.bea); const there = !!(await inAs(Q, F.bea, F.hid)); say('and Bea signed in there', there, await where(Q)); console.log('     |  T: Bea\'s page took ' + (Date.now() - t0) + ' ms, the first tab was put to sleep ' + naps + ' time(s)');
+      if (!there) { console.log('     |  T NOT STAGED, nothing judged'); await ctx.close(); return; }
+      await sleep(1500);
       Q.__held = []; await Q.evaluate(() => { state.meds = (state.meds || []).concat({ id: 'med-bea', name: 'med-bea', dose: '1', unit: 'ml', babyId: state.activeBabyId }); persist(); });
       say('Bea\'s save is on its way, and kept', !!(await until(() => Q.__held.length, 10000)) && /med-bea/.test((await onPhone(Q, F.beaPlace)) || ''), await onPhone(Q, F.beaPlace));
-      await cdp.send('Page.setWebLifecycleState', { state: 'active' }); const m = await moment(P, F, F.bea, 'area'), who = await P.evaluate(() => window.__who); await hold(P, 0);
+      await life('active'); const m = await moment(P, F, F.bea, 'area'), who = await P.evaluate(() => window.__who); await hold(P, 0);
       say('the save fell into that moment, and it lasted', m.came && (m.still || HOLD < 800), m); say('the tab that slept went from Ann straight to Bea', who.join() === F.ann, who);
       ok('T what Bea\'s own tab has not sent yet is as it was', /med-bea/.test(m.bea || '') && !/changed-by-ann/.test(m.bea || ''), m.bea); ok('T nothing of Ann\'s is sent in that moment', m.came && !ofAnn(m, F).length, m.sent);
       ok('T the area is in Ann\'s place', /changed-by-ann/.test(m.ann || ''), m.ann);
