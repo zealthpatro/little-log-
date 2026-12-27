@@ -40,6 +40,20 @@ const WITH_BO = Object.assign({}, EMPTY, { babies: [BO], activeBabyId: 'b1',
   events: [{ id: 'd1', type: 'diaper', kind: 'wet', babyId: 'b1', time: CLOCK - 3600000, authorId: 'local' }] });
 const DASH = /[\u2013\u2014]/;
 
+// a pixel of an 8-bit non-interlaced PNG (what puppeteer saves): inflate the scanlines, undo the filters
+const zlib = require('zlib');
+function pngPixel(buf, px, py) {
+  let o = 8, w = 0, h = 0, ct = 0; const idat = [];
+  while (o < buf.length) { const len = buf.readUInt32BE(o), type = buf.toString('latin1', o + 4, o + 8), d = buf.subarray(o + 8, o + 8 + len);
+    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); ct = d[9]; } else if (type === 'IDAT') idat.push(d); o += 12 + len; }
+  const bpp = ct === 6 ? 4 : 3, raw = zlib.inflateSync(Buffer.concat(idat)), stride = w * bpp; let prev = Buffer.alloc(stride); const rows = [];
+  for (let y = 0; y < h; y++) { const f = raw[y * (stride + 1)], line = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+    for (let i = 0; i < stride; i++) { const a = i >= bpp ? line[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+      line[i] = (line[i] + (f === 0 ? 0 : f === 1 ? a : f === 2 ? b : f === 3 ? ((a + b) >> 1) : (() => { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; })())) & 255; }
+    rows.push(line); prev = line; }
+  const r = rows[py]; return [r[px * bpp], r[px * bpp + 1], r[px * bpp + 2]];
+}
+
 (async () => {
   const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'], downloadBehavior: downloadBehavior() });
   const errs = [];
@@ -887,14 +901,14 @@ const DASH = /[\u2013\u2014]/;
     await tap(p, '[data-obs-act="stage:baby"]');
     const geo = () => p.evaluate(() => {
       const r = document.getElementById('obStory'), pri = r.querySelector('.obs-panel:not(.gone) .obs-pri');
-      const b = r.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), cls: r.classList.contains('kb'), priBottom: pri ? Math.round(pri.getBoundingClientRect().bottom) : null, ih: window.innerHeight, shadow: getComputedStyle(r).boxShadow };
+      const b = r.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), cls: r.classList.contains('kb'), priBottom: pri ? Math.round(pri.getBoundingClientRect().bottom) : null, ih: window.innerHeight, cover: getComputedStyle(r, '::before').content };
     });
     await p.evaluate(() => document.getElementById('obsName0').focus());   // a keyboard is only ever up for a focused field
     const g0 = await geo();
     await p.evaluate(() => { window.__vv.height = window.innerHeight - 336; window.__vv.offsetTop = 120; window.__vv.dispatchEvent(new Event('resize')); });
     await sleep(200);
     const g1 = await geo();
-    ok('K1 a keyboard 336px tall, page scrolled 120px: the story is the visual viewport (and paints past its edges, so the page behind never shows) and Continue sits above the keyboard', g1.cls && g1.top === 120 && g1.h === g1.ih - 336 && g1.shadow !== 'none' && g1.priBottom !== null && g1.priBottom <= 120 + g1.ih - 336, { g0, g1 });
+    ok('K1 a keyboard 336px tall, page scrolled 120px: the story is the visual viewport (and paints past its edges, so the page behind never shows) and Continue sits above the keyboard', g1.cls && g1.top === 120 && g1.h === g1.ih - 336 && g1.cover !== 'none' && g1.cover !== 'normal' && g1.priBottom !== null && g1.priBottom <= 120 + g1.ih - 336, { g0, g1 });
     await p.evaluate(() => { window.__vv.height = window.innerHeight - 40; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); });
     await sleep(200);
     const g2 = await geo();
@@ -948,6 +962,25 @@ const DASH = /[\u2013\u2014]/;
     });
     ok('K9 a page truly 200px shorter, no field focused: the story follows it and Continue is on screen', g9.bottom <= g9.ih - 200 && g9.priBottom <= g9.bottom && g9.priTop >= 0, g9);
     await q.close();
+  }
+
+  /* K10 (CEO, 27 Dec): the cover. A small phone (320x568), a 300px keyboard, the visual viewport 60px down: just above and
+     just below the story is page colour, and a tap there lands on the story, not on the home underneath. */
+  {
+    const p = await page({ vv: true, w: 320, h: 568 });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    await p.evaluate(() => { document.getElementById('obsName0').focus(); window.__vv.height = window.innerHeight - 300; window.__vv.offsetTop = 60; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(400);
+    const info = await p.evaluate(() => {
+      const r = document.getElementById('obStory'), b = r.getBoundingClientRect(), at = (y) => { const e = document.elementFromPoint(160, y); return !!(e && e.closest('#obStory')); };
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), bg: getComputedStyle(r).backgroundColor, aboveHit: at(b.top - 20), belowHit: at(b.bottom + 12), kb: r.classList.contains('kb') };
+    });
+    const shot = Buffer.from(await p.screenshot({ type: 'png' }));
+    const rgb = (info.bg.match(/\d+/g) || []).slice(0, 3).map(Number), near = (c) => c.every((v, i) => Math.abs(v - rgb[i]) <= 2);
+    const above = pngPixel(shot, 160, info.top - 20), below = pngPixel(shot, 160, info.bottom + 12);
+    ok('K10a 320x568, 300px keyboard: just above and just below the story are page colour', info.kb && info.top === 60 && info.bottom === 328 && near(above) && near(below), { info, above, below, rgb });
+    ok('K10b a tap just above or below the story lands on the story, not the home underneath', info.aboveHit && info.belowHit, info);
+    await p.close();
   }
 
   /* K5/K6 a small phone (320x568) with a 300px keyboard: the field being typed in and Continue are both on screen,

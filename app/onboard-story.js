@@ -663,7 +663,8 @@
   /* ---------- CSS: tokens from the app, so night follows the app ---------- */
   var CSS = ''
     + '#obStory{position:fixed;inset:0;z-index:45;background:var(--bg);color:var(--ink);font-family:var(--font-body);display:flex;justify-content:center;overflow:hidden;--obs-w:min(100vw,480px);--obs-it:env(safe-area-inset-top,0px);--obs-ib:env(safe-area-inset-bottom,0px);--obs-sp:clamp(64px,calc(65.7vh - 270px - var(--obs-it) - var(--obs-ib)),304px);}'
-    + '#obStory.kb{inset:auto 0 auto 0;top:var(--obs-top,0px);height:var(--obs-h,100%);--obs-ib:0px;--obs-sp:12px;box-shadow:0 -400px 0 var(--bg),0 400px 0 var(--bg);}'
+    + '#obStory.kb{inset:auto 0 auto 0;top:var(--obs-top,0px);height:var(--obs-h,100%);--obs-ib:0px;--obs-sp:12px;overflow:visible;}'
+    + '#obStory.kb::before{content:"";position:absolute;inset:-100vh -100vw;background:var(--bg);z-index:-1;}'
     + '@supports (height:100dvh){#obStory{--obs-sp:clamp(64px,calc(65.7dvh - 270px - var(--obs-it) - var(--obs-ib)),304px);}}'
     /* The status bar and the home bar take from the scene, not from the words: without that, "Something else" on the first
        step lay wholly below the edge on every iPhone with a home bar. That step has the most to say, so its scene gives a little more. */
