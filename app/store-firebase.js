@@ -5915,8 +5915,9 @@
       // No sheet can be waiting on this: a baby comes into memory only with an attached family's record, and a sign-out empties both.
       return localE2E ? { status: 'saved' } : { status: 'failed', reason: 'no-family' };
     }
-    // Another account has just signed in over this one, and nothing is sent in its name. Said at once, so what goes with the photo is still kept as hers.
-    if (auth.currentUser && auth.currentUser.uid !== uidNow) return { status: 'failed', reason: 'signed-in-over' };
+    // Another account has just signed in over this one, or she has just been signed out in another tab, and this page has not
+    // let go yet. Nothing is sent in another's name or in nobody's. Said at once, so what goes with the photo is still kept as hers.
+    if (!auth.currentUser || auth.currentUser.uid !== uidNow) return { status: 'failed', reason: 'signed-in-over' };
     // Firestore rejects docs over 1 MiB; that write used to fail with only a console.warn while
     // the UI showed success. Pre-check and say so.
     if (dataUrl && dataUrl.length > 990000) {
