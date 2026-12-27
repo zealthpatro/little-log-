@@ -1483,6 +1483,7 @@
      this one, Firebase says the new one there first, keeps it on the phone (some 50 ms), and only then tells this page, whose
      teardown lets go of the one before. '' with nobody signed in. */
   function holder() { var u = auth.currentUser; return u ? signedInAs || u.uid : ''; }
+  window.LL.holder = holder;   // app/index.html pageTaken asks it before it writes to a person's own record
   // Everything drawn for the person who has left goes from the page (app/index.html cubbyEmptyPage says why).
   function emptyPage() { try { if (typeof window.cubbyEmptyPage === 'function') window.cubbyEmptyPage(); } catch (e) { console.warn('empty page', e); } }
   function teardown() {
