@@ -10864,6 +10864,12 @@ function exportData(){
   // fully in memory, so embed every image the family's record names.
   // The copy is never refused (it is theirs at any time): what this phone does not hold yet is named, in the file and here.
   const out=Object.assign({}, state), missing=[], early=historyPending();
+  /* What a person keeps to themselves goes only into their own copy: a private mark (myLossHolding), the cycle details behind a journey they
+     share, a note they have deleted. The record itself is not touched. */
+  const mark=myLossHolding(); delete out.lossHolding;
+  if(mark) out.lossHolding=mark===state.lossHolding?{at:mark.at}:{[myUid()]:mark};
+  if(out.pregnancy&&!viewerIsCarrier()){ out.pregnancy=Object.assign({}, out.pregnancy); ['periods','observations','tryingSince','lmp','cycleLen'].forEach(k=>{ delete out.pregnancy[k]; }); }
+  if(out.notes) out.notes=out.notes.filter(n=>!(n&&n.deleted&&n.createdBy!==myUid()));
   try{
     const photoData={}; familyPhotoIds().forEach(id=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; else missing.push(id); });
     out.photoData=photoData;
