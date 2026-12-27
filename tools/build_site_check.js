@@ -257,6 +257,15 @@ async function browserHalf(out, files) {
   } finally { await browser.close(); await closeServer(srcS); await closeServer(outS); }
 }
 
+/* One owner, one name: every copyright line we write by hand names B.OWNER, or the answer to "who says I may not
+   copy this?" depends on the page. */
+function ownerProblems(read) {
+  return [['LICENSE.md', 2], ['terms/index.html', 1]].filter(([f, n]) => {
+    const lines = read(f).split('\n').filter((l) => /(?:©|&copy;) \d{4} |permission from /.test(l));
+    return lines.length !== n || lines.some((l) => !l.includes(B.OWNER));
+  }).map(([f]) => f + ' does not name ' + B.OWNER + ' on each copyright line');
+}
+
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-build-'));
   try {
@@ -266,7 +275,15 @@ async function browserHalf(out, files) {
     ok(r.files.length + ' files: all git says should ship, scripts and styles token for token, the rest byte for byte, no notes, one copyright line each, nothing internal, no map, log, key or AI call', bad.length === 0, bad.slice(0, 6).join(' | '));
     ok('the build made it smaller', r.after < r.before * 0.97, [r.before, r.after]);
     ok('wrangler.toml builds before it deploys, and deploys the build', deployUsesBuild(fs.readFileSync(path.join(ROOT, 'wrangler.toml'), 'utf8')));
-    if (ARGS.includes('--self-test')) selfTest(tmp);
+    const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8'), owner = ownerProblems(read);
+    ok('LICENSE.md and the terms name the owner the build names', owner.length === 0, owner);
+    if (ARGS.includes('--self-test')) {
+      selfTest(tmp);
+      for (const f of ['LICENSE.md', 'terms/index.html']) {
+        ok('RED: another owner in ' + f, ownerProblems((x) => (x === f ? read(x).replace(B.OWNER, 'Somebody Else') : read(x))).length === 1);
+        ok('RED: no copyright line in ' + f, ownerProblems((x) => (x === f ? '' : read(x))).length === 1);
+      }
+    }
     if (ARGS.includes('--browser')) await browserHalf(out, r.files);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   console.log('\n' + pass + ' passed, ' + fail + ' failed\nBUILD-SITE-CHECK: ' + (fail ? 'FAIL' : 'PASS'));

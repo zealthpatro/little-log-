@@ -32,7 +32,9 @@ const acorn = require('./vendor/acorn.js');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = '.site-build';
-const NOTICE = '© 2026 RAS Inc. (Cubby). All rights reserved. Copying, scraping or republishing is not allowed: https://little-cubby.com/terms/';
+/* The owner's name, in one place. LICENSE.md and the terms must say the same (tools/build_site_check.js). */
+const OWNER = 'RAS Inc.';
+const NOTICE = '© 2026 ' + OWNER + ' (Cubby). All rights reserved. Copying, scraping or republishing is not allowed: https://little-cubby.com/terms/';
 const VENDOR = /^app\/(?:vendor|fonts)\//;
 const JS_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'module']);
 
@@ -190,7 +192,7 @@ function build(root, out) {
   return { files, problems, before, after };
 }
 
-module.exports = { build, servedFiles, transform, stripJs, stripCss, stripHtml, tokensOf, NOTICE, OUT };
+module.exports = { build, servedFiles, transform, stripJs, stripCss, stripHtml, tokensOf, OWNER, NOTICE, OUT };
 
 if (require.main === module) {
   const arg = (process.argv.find((a) => a.startsWith('--out=')) || '').slice(6);

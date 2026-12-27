@@ -20,7 +20,7 @@ webhook / portal.
 create the Lemon Squeezy product/variants ($9/mo, $90/yr), deploy the Worker, set its secrets, add the
 Lemon Squeezy webhook, **publish the updated `firestore.rules` in the Firebase console**, then set
 `PRO_CFG.checkoutUrl/portalUrl` in `app/index.html` and bump the SW cache. Test in Lemon Squeezy
-test mode before flipping live keys. Dev preview of Pro, on localhost only:
+test mode before flipping live keys. Dev preview of Pro:
 `localStorage['cubby-pro-dev']='1'`.
 
 ## Positioning

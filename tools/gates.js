@@ -355,6 +355,7 @@ const TREE = [
   { name: 'offline',        cmd: ['node', 'tools/offline_gate.js', 'url'] },
   /* The built copy (what ships) in Chrome: every page the same document as its source, and the app boots the same.
      It serves both trees itself, so it ignores the url, which marks it as a browser gate. */
+  { name: 'built-file',     cmd: ['node', 'tools/built_file.js', '--self-test'] },   // "is this commit live?" asks what it serves, on both sides of the built deploy
   { name: 'built-app',      cmd: ['node', 'tools/build_site_check.js', '--browser', 'url'] },
   /* Nunito Sans and Fraunces are kept from the first open and after every release, in a real Chrome with the server
      gone; a font answering 500 or never answering does not hold up a new version. Seen red on bd7284b3 (#130), and
