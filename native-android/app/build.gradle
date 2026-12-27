@@ -23,6 +23,19 @@ if (cubbyKeystoreFile.exists()) {
 def cubbyVersionCode = project.findProperty("cubbyVersionCode")
 def cubbyVersionName = project.findProperty("cubbyVersionName")
 
+// The commit this app is made from, written into it: aapt2 dump resources app.apk | grep -A1 cubby_built_from
+// "+edited" says the Android sources had changes no commit holds. GIT_* goes: inside a hook it names another checkout.
+def cubbyGit = { String... args ->
+    def b = new ProcessBuilder(["git", "-C", rootDir.parent] + (args as List))
+    b.environment().keySet().removeAll { it.startsWith("GIT_") }
+    def p = b.redirectError(ProcessBuilder.Redirect.DISCARD).start()
+    def out = p.inputStream.getText("UTF-8").trim()
+    p.waitFor() == 0 ? out : null
+}
+def cubbyCommit = cubbyGit("rev-parse", "--short=8", "HEAD")
+def cubbyEdits = cubbyGit("status", "--porcelain", "--", "native-android", "tools/cap_android_configure.js", "capacitor.config.json")
+def cubbyBuiltFrom = cubbyCommit == null || cubbyEdits == null ? "unknown" : cubbyCommit + (cubbyEdits.isEmpty() ? "" : "+edited")
+
 android {
     signingConfigs {
         release {
@@ -44,6 +57,7 @@ android {
         versionCode cubbyVersionCode ? cubbyVersionCode.toString().toInteger() : 1
         versionName cubbyVersionName ? cubbyVersionName.toString() : "0.0.0-dev"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        resValue "string", "cubby_built_from", cubbyBuiltFrom
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -76,18 +90,63 @@ kotlin {
     }
 }
 
-// Packaging a release needs a version and the upload key. Anything else (tests, debug) does not.
+// A test build may point its copy of capacitor.config.json at this machine. A release never carries that.
+def cubbyConfigIsOurs = {
+    def read = { new groovy.json.JsonSlurper().parse(it) }
+    def copy = file("src/main/assets/capacitor.config.json")
+    copy.exists() && read(copy) == read(new File(rootDir.parentFile, "capacitor.config.json"))
+}
+
+// Packaging a release needs a version, the upload key and a commit that holds the whole source. Anything else (tests, debug) does not.
 gradle.taskGraph.whenReady { graph ->
     if (graph.hasTask(":app:bundleRelease") || graph.hasTask(":app:assembleRelease")) {
         def missing = []
         if (!cubbyVersionCode) missing << "-PcubbyVersionCode"
         if (!cubbyVersionName) missing << "-PcubbyVersionName"
         if (!cubbyKeystoreFile.exists()) missing << "keystore.properties in the keys folder"
+        if (!cubbyConfigIsOurs()) missing << "the web address of capacitor.config.json (this copy has another: run npx --no-install cap sync android)"
+        if (!(cubbyBuiltFrom ==~ /[0-9a-f]{8,40}/)) missing << "every Android source committed (this one is " + cubbyBuiltFrom + ")"
         if (!missing.isEmpty()) {
             throw new GradleException("A release build needs " + missing.join(", ") + ". Missing, so nothing was packaged.")
         }
     }
 }
+
+// No build of any kind carries Capacitor's stock icon or splash: the 24 December 2026 test build opened on its
+// blue logo, and no check had said so. The list is every such file in the template (stock-art.sha256).
+tasks.register("refuseStockArt") {
+    def list = file("stock-art.sha256")
+    def art = fileTree("src") { include "*/res/**/*.png", "*/res/**/*.webp", "*/res/**/*.xml" }
+    inputs.file(list)
+    inputs.files(art)
+    doLast {
+        def stock = list.readLines().findAll { it ==~ /[0-9a-f]{64}  .+/ }.collect { it.substring(0, 64) } as Set
+        if (stock.isEmpty()) throw new GradleException("stock-art.sha256 lists nothing, so it can find nothing.")
+        def bad = art.files.findAll { stock.contains(java.security.MessageDigest.getInstance("SHA-256").digest(it.bytes).encodeHex().toString()) }
+        if (!bad.isEmpty()) {
+            throw new GradleException("Capacitor's stock icon or splash is still in this build: " + bad.collect { it.parentFile.name + "/" + it.name }.sort().join(", ") + ". Run node tools/cap_android_configure.js.")
+        }
+    }
+}
+preBuild.dependsOn("refuseStockArt")
+
+// Gradle builds android/, a copy. No build packs a copy that is not the source: on 24 December 2026 one held the code
+// of hours before, and every check that followed graded the old app under the new commit's name.
+tasks.register("refuseStaleCopy") {
+    def copy = rootDir.toPath()
+    def source = copy.resolveSibling("native-android")
+    outputs.upToDateWhen { false }
+    doLast {
+        def list = { root -> fileTree(root.toFile()).files.findAll { it.name != ".DS_Store" }.collect { root.relativize(it.toPath()).toString() } }
+        def ours = list(source)
+        if (!ours.contains("app/build.gradle")) throw new GradleException("no native-android/ beside android/ to compare it with.")
+        def stale = ours.findAll { !copy.resolve(it).toFile().exists() || java.nio.file.Files.mismatch(source.resolve(it), copy.resolve(it)) != -1L }
+        // a class we removed stays behind in the copy, and would still be built
+        stale += list(copy.resolve("app/src/main/java")).collect { "app/src/main/java/" + it }.findAll { !ours.contains(it) }
+        if (!stale.isEmpty()) throw new GradleException("android/ is not a copy of native-android/: " + stale.sort().join(", ") + ". Run node tools/cap_android_configure.js; a file only android/ has must go by hand.")
+    }
+}
+preBuild.dependsOn("refuseStaleCopy")
 
 repositories {
     flatDir{

@@ -3,7 +3,8 @@
  *
  * test/archive-whole-record-emulator.test.js proves the same on the real client and the real server (rows B to H there).
  * This is the fast half, for the orders of events that cannot be staged there: an answer that comes while somebody else is
- * signed in, the first of two saves refused, a waiting save that was read back and then refused.
+ * signed in, the first of two saves refused, a waiting save that was read back and then refused, and an older Cubby that
+ * opens what this one saved.
  *
  *   node test/kept-list.test.js [store-firebase.js]     every row, then every broken copy, each of which must turn a row red
  */
@@ -13,8 +14,9 @@ const path = require('path');
 const vm = require('vm');
 
 const STORE = fs.readFileSync(process.argv[2] || path.join(__dirname, '..', 'app', 'store-firebase.js'), 'utf8');
-const NAMES = ['stableStringify', 'plainCopy', 'pregArchCacheKey', 'pregArchList', 'pregArchFull', 'pregArchNot', 'pregArchDiff', 'pregArchPut', 'pregArchShown', 'pregArchUnsent',
+const NAMES = ['stableStringify', 'plainCopy', 'pregArchNow', 'pregArchCacheKey', 'pregArchList', 'pregArchFull', 'pregArchNot', 'pregArchDiff', 'pregArchPut', 'pregArchShown', 'pregArchUnsent',
   'savePregArchiveCache', 'applyPregArchive', 'syncPregArchive'];
+const EARLIER = '\n' + fs.readFileSync(path.join(__dirname, 'helpers', 'kept-list-v553.js'), 'utf8');
 const VARS = 'knownPregArchive = null; pregArchiveLoaded = false; pregArchiveStamp = 0; pregArchCacheSig = null; pregArchOn = []; pregArchSent = []; pregArchGone = []; pregArchCh = null; pregArchFor = null; deletingAccount = false;';
 function lift(src, name) {
   const m = new RegExp('\\n {2}(?:async )?function ' + name + '\\s*\\(').exec(src);
@@ -29,6 +31,7 @@ const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
 
 async function rows(src) {
   const code = NAMES.map((n) => lift(src, n)).join('\n'), red = [], all = [];
+  const earlier = code + '\n' + ['savePregArchiveCache', 'applyPregArchive', 'syncPregArchive'].map((n) => lift(EARLIER, n)).join('\n');   // the later one of a name counts
   const row = (n, got, want) => { all.push(n); if (got !== want) red.push(n + ': ' + got + '   should be ' + want); };
   let clock = 1000, server = {};
   // What Firestore does with a union, a removal and a plain value, in the order the steps stand in the write.
@@ -40,18 +43,18 @@ async function rows(src) {
       d[k] = v.how === 'out' ? was.filter((x) => !v.list.some((e) => same(e, x))) : was.concat(copy(v.list).filter((e) => !was.some((x) => same(x, e))));
     });
   });
-  const device = (behind) => {
-    const kept = {}, waiting = [], D = { waiting, kept, answers: 'at once' };
+  const device = (behind, older) => {
+    const kept = older ? older.kept : {}, waiting = [], D = { waiting, kept, answers: 'at once' };
     const send = (steps) => {
       if (D.answers === 'at once') { land(server, steps); return Promise.resolve(); }
       if (D.answers === 'no') return Promise.reject(Object.assign(new Error('refused'), { code: 'permission-denied' }));
       return new Promise((yes, no) => waiting.push({ steps, take: () => { land(server, steps); yes(); }, refuse: () => no(Object.assign(new Error('refused'), { code: 'permission-denied' })) }));
     };
-    const c = D.c = { console: { warn() {} }, state: { pregnancyArchive: [] }, Date: { now: () => clock - (behind || 0) }, saveFailed() {},
+    const c = D.c = { console: { warn() {} }, navigator: { onLine: true }, window: {}, state: { pregnancyArchive: [] }, Date: { now: () => clock - (behind || 0) }, saveFailed() {},
       localStorage: { getItem: (k) => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = String(v); } },
       firebase: { firestore: { FieldValue: { arrayUnion: (...list) => ({ how: 'in', list }), arrayRemove: (...list) => ({ how: 'out', list }) } } },
-      db: { collection: () => ({ doc: (uid) => uid }), batch: () => { const steps = []; return { set: (uid, o) => steps.push([uid, o]), commit: () => send(steps) }; } } };
-    vm.createContext(c); vm.runInContext('var ' + VARS.replace(/; (?=\w)/g, ', ') + '\n' + code, c);
+      db: { collection: () => ({ doc: (uid) => (older ? { set: (o) => send([[uid, o]]) } : uid) }), batch: () => { const steps = []; return { set: (uid, o) => steps.push([uid, o]), commit: () => send(steps) }; } } };
+    vm.createContext(c); vm.runInContext('var ' + VARS.replace(/; (?=\w)/g, ', ') + '\n' + (older ? earlier : code), c);
     D.open = (uid, seen) => { D.uid = uid || 'mia'; c.state.pregnancyArchive = []; vm.runInContext(VARS, c); c.applyPregArchive(D.uid, copy((seen || server)[D.uid] || {})); };
     D.save = async () => { c.savePregArchiveCache(D.uid); c.syncPregArchive(D.uid); await settle(); };
     D.put = (id) => { clock += 1000; c.state.pregnancyArchive.unshift(entry(id, { endedAt: clock })); };
@@ -102,6 +105,22 @@ async function rows(src) {
     P.open('dan'); row('sees theirs alone (' + answer + ')', P.shows(), 'his, theirs'); P.open(); await P.save(); row('and hers is hers (' + answer + ')', P.shows() + ' | ' + there(), 'first, second | first, second');
     row('nothing of one is kept for the other (' + answer + ')', ['mia', 'dan'].map((u) => names((JSON.parse(P.kept['cubby-pregarch-' + u] || '{}')).arr)).join(' | '), 'first, second | his, theirs');
   }
+  // Back again before the first save is answered: the same page holds her list a second time.
+  for (const [answer, want] of [['take', 'first, second, third'], ['refuse', 'first, second, third']]) {
+    [P] = start([entry('first')], 1); server.dan = { pregnancyArchive: [entry('his')], pregnancyArchiveAt: 1 }; P.answers = 'later'; await P.keep('second'); P.answers = 'at once';
+    P.open('dan'); P.open(); P.answers = 'later'; await P.save(); P.waiting[0][answer](); await settle(); P.waiting.slice(1).forEach((w) => w[answer]()); await settle(); P.answers = 'at once'; await P.keep('third');
+    row('the next person and back, her save answered only then (' + answer + ')', P.shows() + ' | ' + there(), want + ' | ' + want); row('theirs is untouched (' + answer + ')', there('dan'), 'his');
+    P.open(); row('and opened again (' + answer + ')', P.shows(), want);
+  }
+  // The way back: v553 on the same phone, with the record and the copy this one left there.
+  const back = (D) => { const O = device(0, D); O.open(); return O; };
+  let O; [P] = start([], 1); await P.keep('first'); await P.keep('second'); O = back(P); row('an older Cubby opens it', O.shows(), 'first, second'); await O.save(); await O.keep('third'); row('and keeps one more', there(), 'first, second, third'); P.open(); row('and this one after it', P.shows(), 'first, second, third');
+  [P] = start([entry('first')], 1); P.answers = 'later'; await P.keep('second'); O = back(P); row('an older Cubby, with one not sent yet', O.shows(), 'first, second'); await O.save(); row('sends it', there(), 'first, second');
+  [P] = start([entry('first'), entry('second')], 1); await P.change((a) => a.id !== 'first'); O = back(P); await O.save(); row('an older Cubby, one removed before', O.shows() + ' | ' + there(), 'second | second'); await O.change(() => false); P.open(); await P.save(); row('and one removed there', (P.shows() || 'none') + ' | ' + (there() || 'none'), 'none | none');
+  for (const behind of [0, 60000]) {
+    [P, T] = start([], 2, behind); await P.keep('first'); T.open(); await T.keep('second'); O = back(P); await O.save();
+    row('a second device keeps one, ' + (behind ? 'its clock behind' : 'its clock right') + ', and an older Cubby opens on the first', O.shows() + ' | ' + there(), 'first, second | first, second');
+  }
   // Her account is being deleted while a save is still to be answered.
   [P] = start([], 1); P.answers = 'later'; await P.keep('first'); P.c.deletingAccount = true; delete P.kept['cubby-pregarch-mia']; P.waiting[0].take(); await settle(); row('an answer during a deletion leaves nothing on the device', String(P.kept['cubby-pregarch-mia']), 'undefined');
   return { red, all };
@@ -124,6 +143,7 @@ async function rows(src) {
     ['one copy on the device, whoever is signed in', "return 'cubby-pregarch-' + uidNow;", "return 'cubby-pregarch-mia';"],
     ['an answer counts for whoever is signed in', 'mine = function () { return pregArchFor === uidNow; }', 'mine = function () { return true; }'],
     ['what is still to be sent is worked out once', 'if (!pregArchCh || pregArchCh.sig !== sig || pregArchCh.on !== pregArchOn)', 'if (!pregArchCh)'],
+    ['the time beside the list can go back', 'return Math.max(Date.now(), pregArchiveStamp + 1);', 'return Date.now();'],
     ['an answer during a deletion is kept', 'if (mine() && !deletingAccount)', 'if (mine())']
   ];
   for (const [n, a, b] of COPIES) {

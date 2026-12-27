@@ -257,24 +257,25 @@
      rewrite anyone else's bear even if a future caller got this wrong.
 
      A baby has no uid and no device of its own, so its bear lives on the baby object in the
-     shared app blob, exactly where the picker already puts it.
-
-     Never over an existing avatar, so an explicit pick always wins. */
+     shared app blob, exactly where the picker puts it, and nothing here saves that list on its
+     own: it goes out whole, and with it would go this phone's idea of every child in it. A child
+     without a stored bear is only drawn, the same on every phone that has the same list. What can
+     change a drawn one is a new sibling, or a bear picked for one, and both are saved by a person:
+     so each child keeps the bear it is drawn with right before that (cubbyKeepBears). */
   var claiming = {};
-  function claimBabies() {
-    var bs;
-    try { bs = (state && state.babies) || []; } catch (e) { return; }
-    if (!bs.length) return;
-    var changed = false;
-    for (var i = 0; i < bs.length; i++) {
-      var b = bs[i], id = b.id || b.name || 'baby';
-      if (storedSlug('baby', id, b.avatar)) continue;
-      var slug = autoSlug('baby', id);
+  function hasBear(b) { return !!(b.avatar && (b.avatar.art || b.avatar.fur)); }
+  /* In list order, first the children on the list, then `child`, who is about to join it. Only a
+     child with nothing stored is given one; a stored bear stays, also one this build doesn't know.
+     The caller saves. */
+  window.cubbyKeepBears = function (child) {
+    var bs = [];
+    try { bs = (state && state.babies) || []; } catch (e) {}
+    bs.concat(child || []).forEach(function (b) {
+      if (!b || hasBear(b)) return;
+      var slug = autoSlug('baby', b.id || b.name || 'baby');
       b.avatar = { art: slug, fur: TONE_FUR[toneOf(slug)] || TONE_FUR.cream, acc: 'none', auto: true };
-      changed = true;
-    }
-    if (changed) { try { persist(); } catch (e) {} }
-  }
+    });
+  };
   window.cubbyClaimAvatar = function () {
     try {
       var LL = window.LL || {};
@@ -295,7 +296,6 @@
           .catch(function () { claiming[uid] = 0; });
       }
     } catch (e) {}
-    claimBabies();
   };
 
   function artImg(slug, size) {
@@ -365,6 +365,8 @@
     return artFor('baby', id, b && b.avatar);
   }
 
+  window.CubbyExtras = { forget: function () { pickState = null; } };   // someone has left the page (app/index.html cubbyEmptyPage)
+
   window.openBearPicker = function (kind, id) {
     pickState = { kind: kind, id: id, art: currentArt(kind, id) };
     renderPicker();
@@ -396,10 +398,12 @@
 
   function savePick() {
     var p = pickState; if (!p) return;
+    var still = window.stillHere ? window.stillHere() : function () { return true; };   // nobody has left the page since she tapped Save
     // fur and acc are written alongside art, not instead of it: the service worker can serve
     // the previous build for one launch after a deploy, and that client still reads fur.
     var avatar = { art: p.art, fur: TONE_FUR[toneOf(p.art)] || TONE_FUR.cream, acc: 'none' };
     function finish() {
+      if (!still()) return;
       cuClose();
       // The first-run identity sheet keeps its own bear preview (#llFrBear) open under this
       // picker; refresh it (and the local memberInfo it reads from) so the new bear shows at once
@@ -420,6 +424,7 @@
       if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
       var done = false;
       function fail(e) {
+        if (!still()) return;
         if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
         if (typeof toast === 'function') toast(window.cubbyErrText ? window.cubbyErrText(e, 'Could not save your bear just now. Mind trying again?', true) : 'Could not save your bear just now. Mind trying again?');
       }
@@ -438,7 +443,7 @@
       }
     } else {
       var b = (state.babies || []).filter(function (x) { return x.id === p.id; })[0];
-      if (b) { b.avatar = avatar; persist(); }
+      if (b) { window.cubbyKeepBears(); b.avatar = avatar; persist(); }
       // The keepsake editor caches the rasterised bear; drop it so a new pick is picked up.
       // (photoEditor is a top-level `let` in index.html: shared global lexical scope, not a
       // property of window, so it is reached bare. try/catch covers the load-order TDZ.)

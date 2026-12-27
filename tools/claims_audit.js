@@ -74,7 +74,8 @@ async function shoot(page, file, height) {
     await page.evaluate((fn) => { try { document.getElementById('sheet').classList.remove('show'); } catch (e) {} eval(fn + '()'); }, screen);
     await sleep(400);
     const c = await page.evaluate(() => {
-      const app = document.getElementById('app');
+      // the first open is the full-screen story (#obStory) over #app; its first step carries Settings and Log out
+      const app = document.getElementById('obStory') || document.getElementById('app');
       const labels = [].slice.call(app.querySelectorAll('button,[onclick]')).map((b) => (b.textContent || '').trim()).filter(Boolean);
       return { labels, hasSettings: labels.some((t) => /^Settings$/i.test(t)), hasLogout: labels.some((t) => /log out/i.test(t)) };
     });

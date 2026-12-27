@@ -68,7 +68,7 @@ const ONOFF = { On: true, Yes: true, Off: false, No: false };
 // A value strip's labels and the value each one sends. A new label is added here in the same commit.
 const LABEL_VALUE = {
   Log: 'log', Rituals: 'rituals', Stats: 'stats',                          // Log's tabs
-  Photos: 'photos', Memories: 'memories', Moments: 'milestones',           // Album's tabs
+  Photos: 'photos', Moments: 'milestones', Keepsakes: 'memories',          // Album's tabs
   Baby: 'baby', Child: 'child', Auto: 'auto',                              // the stage sheet
   'After the last feed': 'after', 'At set times': 'times',                 // the feed reminder's mode
   '🎀 Girl': 'F', '💙 Boy': 'M',                                           // the guess game and the reveal
@@ -545,7 +545,7 @@ const CHECKS = [
 
   ['a strip holds exactly its buttons in order, nothing between them; none is an empty strip', (src) => {
     const { api } = load(src); const wrong = [];
-    const labels = ['Photos', 'Memories', 'Moments'];
+    const labels = ['Photos', 'Moments', 'Keepsakes'];
     const s = stripOf(api.segRow(labels.map((l) => ({ label: l, act: 'setAlbumTab', args: [l] }))));
     if (!same(elKids(s).map((b) => raw(b)), labels)) wrong.push('a strip of three printed ' + JSON.stringify(elKids(s).map((b) => raw(b))));
     if (elKids(s).some((b) => b.tag !== 'button')) wrong.push('a strip holds something that is not a button');
@@ -777,7 +777,7 @@ const MUTATIONS = [
     swap("const q=!!cfg.quietAllow[k];", "const q=!!cfg.quietAllow[k]; const segK=[{label:'On', on:q, act:'setQuietAllow', args:[k,true]}, {label:'Off', on:!q, act:'setQuietAllow', args:[k,false]}];"),
     swap("seg:[{label:'On', on:q, act:'setQuietAllow', args:[k,true]}, {label:'Off', on:!q, act:'setQuietAllow', args:[k,false]}]}", "seg:segK}"))],
   ['a nineteenth call site', 11, swap('/* ---------- HOME ---------- */', "const extraSeg = () => segRow([{label:'x', act:'setLogTab', args:['x']}]);\n/* ---------- HOME ---------- */")],
-  ['a strip after an accept="image/*"', 11, swap('  // editor\n', "  // editor\n  const extraSeg = segRow([{label:'x', act:'setLogTab', args:['x']}]);\n")],
+  ['a strip after an accept="image/*"', 11, swap('function makeKeepsakeFromMoment(', "  const extraSeg = segRow([{label:'x', act:'setLogTab', args:['x']}]);\nfunction makeKeepsakeFromMoment(")],
   ['a strip with a space before its bracket', 11, swap('/* ---------- HOME ---------- */', "const extraSeg = () => segRow ([{label:'x', act:'setLogTab', args:['x']}]);\n/* ---------- HOME ---------- */")],
   ['segRow under another name', 11, swap('/* ---------- HOME ---------- */', 'const strip2 = segRow;\n/* ---------- HOME ---------- */')],
   ['a call site removed', 11, swap("${segRow([['1','1 hour'],['2','2 hours']].map(([v,l])=>({label:l, on:tm===v, act:'setGlucoseTiming', args:[v]})))}", "")],

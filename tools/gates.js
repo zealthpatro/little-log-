@@ -103,6 +103,8 @@ const TREE = [
   { name: 'train',          cmd: ['node', 'tools/train.js', '--self-test'] },
   /* test/helpers/app-record.js, which holds a test's hand-written record against one the app saved in the same run. */
   { name: 'app-record',     cmd: ['node', 'test/helpers/app-record.js', '--self-test'] },
+  /* test/helpers/served-file.js, with which a test asks whether a server hands out this checkout's file: read whole, though a character falls across two pieces. */
+  { name: 'served-file',    cmd: ['node', 'test/helpers/served-file.js', '--self-test'] },
   /* Two functions of one name in one scope: the later one wins and nothing says so. Read with Node's own acorn. */
   { name: 'name-twice',     cmd: ['node', 'tools/name_twice_check.js'] },
   { name: 'name-twice-red', cmd: ['node', 'tools/name_twice_check.js', '--self-test'] },
@@ -184,7 +186,7 @@ const TREE = [
   /* The fourth component, the chip rail (chip, chipRow): the Health log sheets' rails, one of which carried a
      doctor's id, written by any member of the circle, inside an onclick string. Escaping, actions as values,
      the class, the icon, the rail, two goldens, purity, the four sheets, exact ratchets on the hand-written
-     chips and rails left (32 and 26), registry acts and raw text at every call, and exactly five call sites.
+     chips and rails left (20 and 12), registry acts and raw text at every call, and exactly seven call sites.
      Seen red on ff530a4c, the tree before it: 12 of 12 checks. */
   { name: 'chip',           cmd: ['node', 'tools/chip_check.js', '--self-test'] },
   /* The fifth component, the segmented control (segRow): 17 strips were hand-written, 16 of them with onclick
@@ -221,6 +223,8 @@ const TREE = [
   { name: 'design-doc',      cmd: ['node', 'tools/design_doc_check.js', 'url'] },
   { name: 'component-dupe',  cmd: ['node', 'tools/component_dupe_check.js', 'url'] },
   { name: 'csub',           cmd: ['node', 'tools/csub_check.js', 'url'] },
+  { name: 'entry-photo-save', cmd: ['node', 'test/entry-photo-save.test.js', 'url', '--self-test'], mut: mutOf('test/entry-photo-save.test.js', MUT_APP) }, // an entry is logged once, for its own child, with or without its photo; the album takes only a photo that is saved
+  { name: 'header-long-name', cmd: ['node', 'test/header-long-name.test.js', 'url', '--self-test'], mut: mutOf('test/header-long-name.test.js', MUT_APP) }, // a long baby name gives way, the light and settings buttons keep their place
   { name: 'touch-target',    cmd: ['node', 'tools/touch_target_check.js', 'url'] },
   { name: 'ipad-duo-polish', cmd: ['node', 'test/ipad-duo-polish.test.js', 'url'] },
   { name: 't88-ios-email-first', cmd: ['node', 'test/t88-ios-homescreen-email-first.test.js', 'url'] },
@@ -263,6 +267,8 @@ const TREE = [
   { name: 'bottle-units',   cmd: ['node', 'tools/bottle_units_check.js', 'url'] }, // 01: bottle totals are one physical amount whatever the unit or order: day recap, copied week, printed report, the unit toggle
   { name: 'voice-nap',      cmd: ['node', 'tools/voice_nap_check.js', 'url'] }, // "she is awake" ends a running nap; a spoken unit leaves the household's unit
   { name: 'photo-export',   cmd: ['node', 'tools/photo_export_check.js', 'url', '--self-test'], mut: mutOf('tools/photo_export_check.js', MUT_APP) }, // the copy a family downloads holds every photo their record names, and says what this phone does not hold yet
+  { name: 'milestone-photo', cmd: ['node', 'tools/milestone_photo_check.js', 'url'] }, // 08: the photo picked in either milestone editor is the photo the milestone keeps; a failed, doubled or overtaken save stores nothing wrong
+  { name: 'journey-late-save', cmd: ['node', 'tools/journey_late_save_check.js', 'url'] }, // 05: a scrapbook moment whose photo answers late is kept on its own card and child
   { name: 'info-dot',       cmd: ['node', 'tools/info_dot_check.js', 'url'] },
   { name: 'flow-walk',      cmd: ['node', 'tools/flow_walk.js', 'url'] },
   { name: 'sleep-timer',    cmd: ['node', 'tools/sleep_timer_check.js', 'url'] },
@@ -277,6 +283,8 @@ const TREE = [
   { name: 'poster-layout',   cmd: ['node', 'tools/poster_layout_check.js', 'url'] },
   { name: 'album-copy',      cmd: ['node', 'tools/album_copy_check.js', '--self-test'] },   // Album copy (T51): no em dash, possessive inside the bold name; seen red on 4db9d98e
   { name: 'grow-video',      cmd: ['node', 'test/grow-video.test.js', 'url'] },   // Watch them grow (6A): seen red on 6731b9de before the feature, 16 of 25 failing
+  { name: 'album-s2',        cmd: ['node', 'test/album-s2.test.js', 'url'] },   // Album S2 + boards 1A-5A (founder 24 Dec 2026); seen red on 34f1d47a, 54 of 64 failing
+  { name: 'card-text',       cmd: ['node', 'test/card-text.test.js', 'url'] },   // words drawn on a photo never touch; seen red on 0023ee72
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
   { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url', '--self-test'] },
@@ -472,6 +480,14 @@ const TREE = [
      three setItem rows and one closed fold, no emoji, a short sub; the privacy line on the baby and feed sheets;
      the greeting by first name; "Bo is all set up". Seen red on main 0ad138a3 (38 failed). */
   { name: 'onboarding-calm', cmd: ['node', 'test/onboarding-calm.test.js', 'url'] },
+  /* The full-screen first open (app/onboard-story.js, founder 24 Dec 2026): every path by real clicks and the
+     records it leaves, no auto-advance and no tap zones, back edits rather than duplicates, the joining partner,
+     See the welcome again writes nothing, config words, skips and rollout off, the R1/C7 primer, offline, copy,
+     reduced motion, 320 by 640, the reminder ask. Seen red on 14 mutated trees, each on its own line: auto-advance (B1), a dropped
+     privacy line (A5), a second baby on back (C2), a dose in the primer (I2), an em dash (K1), no reduced-motion
+     fade (L1), a skip of who (H4), replay that persists (G4), replay that counts (G4), replay choices live (G2),
+     a too-wide title (N1), the button pushed off screen (N2), the story left over a caregiver screen (E4), the phone asked cold after Not now (I5). */
+  { name: 'onboard-story',   cmd: ['node', 'test/onboard-story.test.js', 'url'] },
   /* Font-harness findings (17 Dec 2026): at 320px the first-run chooser's top (the "Cubby" wordmark) sat above
      scrollTop 0, and the running-timer banner pushed Stop past its edge; and a cold load fetched the same
      variable-font bytes once per weight. Seen red on main 94a92a31 (v506): 28 failed. --self-test stages each
@@ -730,6 +746,7 @@ const EMU_GATES = [
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
   { name: 'signout-page-emu', self: ['node', 'test/signout-page-emulator.test.js'] }, // once she has left, the page holds none of her Cubby: under the sign-in screen, for a screen reader, or for the next person (real client, real rules)
+  { name: 'signout-page-mut', self: ['node', 'test/signout-page-emulator.test.js', '--self-test'], mut: mutOf('test/signout-page-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
   { name: 'signout-offline-owner-emu', self: ['node', 'test/signout-offline-owner-emulator.test.js'] }, // an offline Log out keeps her journey tick and BP reading saved just before (T95; real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
@@ -743,16 +760,40 @@ const EMU_GATES = [
   { name: 'unshared-section-mut2', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=2/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'unshared-section-mut3', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=3/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
+  { name: 'onboard-story-emu', self: ['node', 'test/onboard-story-emulator.test.js'] },   // the first open signed in for real: sign-in, first log, invite join by field path (seen red on a whole-field memberInfo overwrite)
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
   { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry, and after correcting an unanswered one keeps the correction (real rules, real IndexedDB)
   { name: 'local-author-sync-emu', self: ['node', 'test/local-author-sync-emulator.test.js'] }, // an entry authored local still syncs; an owner's edit keeps the caregiver as author (real rules)
+  { name: 'preg-photo-private-emu', self: ['node', 'test/preg-photo-private-emulator.test.js'] }, // 05: a pregnancy photo is saved privately or not at all: a refused write, a photo too big, no connection then a reload, an account switch mid-save, and an older build's circle copy each leave nothing in the circle's photos at any moment, link nothing that did not save, and keep the draft (real client, real rules)
+  { name: 'preg-photo-private-mut1', self: ['node', 'test/preg-photo-private-emulator.test.js', '--self-test', '--part=1/3'], mut: mutOf('test/preg-photo-private-emulator.test.js', MUT_APP), mutOnly: true }, // 05: each guard taken out of the served app turns its own rows red (twenty mutants)
+  { name: 'preg-photo-private-mut2', self: ['node', 'test/preg-photo-private-emulator.test.js', '--self-test', '--part=2/3'], mut: mutOf('test/preg-photo-private-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'preg-photo-private-mut3', self: ['node', 'test/preg-photo-private-emulator.test.js', '--self-test', '--part=3/3'], mut: mutOf('test/preg-photo-private-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'milestone-photo-emu', self: ['node', 'test/milestone-photo-emulator.test.js'] }, // 08: a moment's photo through the real photo store: a refused write, a photo too big, no connection then a reload
+  { name: 'milestone-photo-mut', self: ['node', 'test/milestone-photo-emulator.test.js', '--self-test'], mut: mutOf('test/milestone-photo-emulator.test.js', MUT_APP), mutOnly: true }, // 08: saving whatever the store said, an unbounded wait, a too-big photo linked: each turns its row red
   { name: 'history-incomplete-emu', self: ['node', 'test/history-incomplete-emulator.test.js'] }, // 07: while older entries have not been read (still out, failed, or answered only by the cache) no surface lists a food as never tried or gives a first date, each says older entries may be missing, and a retry brings the rest in once and redraws the open sheet (real client, real rules)
   { name: 'history-incomplete-mut', self: ['node', 'test/history-incomplete-emulator.test.js', '--self-test'], mut: mutOf('test/history-incomplete-emulator.test.js', MUT_APP), mutOnly: true }, // 07: each guard taken out of the served app turns its own rows red (four mutants)
   { name: 'mhealth-read-first-emu', self: ['node', 'test/mhealth-read-first-emulator.test.js'] }, // no phone of hers writes her health before the server answers her read (a first sign-in, an older cached copy, a relaunch with no connection, a refused listen), every health input waits until it does, her whole record (every list, not only weights) is what the server held after each, and a "not there" on the echo of her own first journey write does not take her journey away, and starting or closing a pregnancy waits for the same answer, so a new one never takes on the last one's health and a close keeps her mood notes; a phone holding no pregnancy waits for her journey's answer too, and each door and act waits on its own; a refused journey listen listens again (real client, real rules; eighteen mutants)
+  { name: 'account-switch-save-emu', self: ['node', 'test/account-switch-save-emulator.test.js'] }, // what a page saves goes to the account whose page it is, also in the moment another one signs in (real client, real rules)
+  { name: 'account-switch-save-mut', self: ['node', 'test/account-switch-save-emulator.test.js', '--self-test', '--part=saves'], mut: mutOf('test/account-switch-save-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'account-switch-access-mut', self: ['node', 'test/account-switch-save-emulator.test.js', '--self-test', '--part=access'], mut: mutOf('test/account-switch-save-emulator.test.js', MUT_APP), mutOnly: true }, // an answer about one person's access is used on that person's page only: the G rows
   { name: 'open-phone-baby-emu', self: ['node', 'test/open-phone-baby-emulator.test.js'] }, // a phone that is open when the first baby arrives from another one shows that baby; a choice still in the list stays (real client, real rules)
   { name: 'open-phone-baby-mut', self: ['node', 'test/open-phone-baby-emulator.test.js', '--self-test'], mut: mutOf('test/open-phone-baby-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'archive-whole-record-emu', self: ['node', 'test/archive-whole-record-emulator.test.js'] }, // a pregnancy that ended in a birth is kept whole when the next one starts, on the server and on her phone (real client, real rules)
   { name: 'archive-whole-record-mut', self: ['node', 'test/archive-whole-record-emulator.test.js', '--self-test'], mut: mutOf('test/archive-whole-record-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'children-list-emu', self: ['node', 'test/children-list-emulator.test.js'] }, // two phones open: a change to the children list stays, with and without signal, and no phone sends the list by itself; every child keeps its bear (real client, real rules)
+  { name: 'children-list-mut', self: ['node', 'test/children-list-emulator.test.js', '--self-test'], mut: mutOf('test/children-list-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=1/5'] }, // two phones change the same part of the family's record: both changes stay, with and without signal, with a second tab, and when the page dies (real client, real rules)
+  { name: 'saves-ask-first-emu2', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=2/5'] },
+  { name: 'saves-ask-first-emu3', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=3/5'] },
+  { name: 'saves-ask-first-emu4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=4/5'] },
+  { name: 'saves-ask-first-emu5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=5/5'] },
+  { name: 'saves-ask-first-mut1', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=1/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut2', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=2/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut3', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=3/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=4/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=5/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'links-tidy-emu', self: ['node', 'test/links-tidy-emulator.test.js'] }, // tidying her invite links holds nothing up, and a used link is still tidied away (real client, real rules)
+  { name: 'links-tidy-mut', self: ['node', 'test/links-tidy-emulator.test.js', '--self-test'], mut: mutOf('test/links-tidy-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
   { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'second-tab-emu', self: ['node', 'test/second-tab-emulator.test.js'] }, // her health and her journey open in a second Cubby tab, and stay shut there on a copy older than the server's (real SDK, real rules, real tabs)

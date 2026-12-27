@@ -53,6 +53,29 @@ MODE=${1:-}
 case "$MODE" in ''|--local|--test) ;; *) echo "✖ Unknown argument '$MODE' (use --local or --test)"; exit 2 ;; esac
 LOCAL=$MODE
 
+# >>> preflight
+# What a build needs from OUTSIDE git, named before anything is built. node_modules, ios/, package.json and
+# native-build/ are all gitignored, so a fresh worktree has a clean `git status` and none of them; the
+# build then died one step at a time (cap copy, then configure, then numpy), twice in one evening.
+# And `python3` in a plain shell is Homebrew's, which has no numpy; the icon and splash steps need
+# /usr/bin's. One plain line, every gap at once, before the first build step. (tools/native_build_scripts_check.js
+# runs this block on a bare folder.)
+PY=$(command -v python3 || true)
+MISSING=""
+need() { MISSING="${MISSING:+$MISSING; }$1"; }
+[ -d node_modules/@capacitor/cli ] || need "node_modules (link the main checkout's: ln -s <main>/node_modules node_modules)"
+[ -f package.json ] || need "package.json"
+[ -d ios/App/App.xcodeproj ] || need "ios/ (copy a built tree's ios/, or run npx cap add ios)"
+[ -f native-build/GoogleService-Info.plist ] || need "native-build/GoogleService-Info.plist"
+if [ "$MODE" != "--test" ]; then
+  [ -f native-build/ExportOptions.plist ] || need "native-build/ExportOptions.plist"
+  [ -s "$KEY_PATH" ] || need "the App Store key $KEY_PATH"
+fi
+{ [ -n "$PY" ] && "$PY" -c 'import numpy' >/dev/null 2>&1; } \
+  || need "numpy in python3 (${PY:-no python3 found}): start with PATH=\"/usr/bin:\$PATH\""
+[ -z "$MISSING" ] || { echo "✖ This folder cannot build yet. Missing: $MISSING"; exit 1; }
+# <<< preflight
+
 # --test stops before anything that signs or uploads, so it needs no App Store key.
 if [ "$MODE" != "--test" ]; then
   [ -f "$KEY_PATH" ] || { echo "✖ No API key at $KEY_PATH"; exit 1; }

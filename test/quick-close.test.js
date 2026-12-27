@@ -5,9 +5,9 @@
  * This is the tree-tier half. It lifts the functions out of app/store-firebase.js by name (no mirror that
  * can drift), runs them in a sandbox with Firestore stubbed, and checks:
  *   1  the wiring: pagehide (before Firestore's own handler) and visibilitychange send the waiting push
- *      and store the outbox; visible again clears it; the boot reads it back; sign-out clears it
- *   2  a page torn down inside the 350 ms debounce: the real pushNow issues the writes AND the outbox
- *      holds every entry write not yet acknowledged and every blob key whose push has not landed
+ *      and store the outbox; visible again leaves in it only an area still owed; the boot reads it back; sign-out clears it
+ *   2  a page torn down inside the 350 ms debounce: the real pushNow issues the entry writes, asks the server before a
+ *      changed area goes out, AND the outbox holds every entry write not yet acknowledged and every blob key not landed
  *   3  the next boot puts back only what has not moved: never a write Firestore kept, never a change
  *      made elsewhere since; an edit and a delete that never landed are put back
  *   4  a second write of one entry takes the acknowledged first as its base; visible again clears it
@@ -39,8 +39,8 @@ function lift(src, name) {
   return null;
 }
 const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow', 'saveFailed',
-  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'saveOutbox', 'dropOutbox', 'readOutbox',
-  'replayOutboxEvents', 'flushPendingPush', 'flushOnPageHide'];
+  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'holder', 'saveOutbox', 'noteOwed', 'dropOutbox', 'outboxPlaces', 'readOutbox', 'parseOutbox', 'scheduledPush', 'claimOutbox', 'claimAgain', 'takeUpOutbox', 'mergeBlobValue', 'mergeIdList', 'idListOf', 'plainObj', 'ser3', 'reapplyPendingBlobEdits',
+  'replayOutboxEvents', 'flushPendingPush', 'flushOnPageHide', 'timerMoves', 'timerPaths', 'timersLanded', 'plainCopy'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);
 ok('app/store-firebase.js has every function this judges', !missing.length, missing);
@@ -58,16 +58,22 @@ function phone(opts) {
   const ctx = {
     state: clone(opts.state || { events: [], meds: [], babies: [], settings: {} }),
     knownEvents: clone(opts.knownEvents || {}), serverAuthor: {}, unackedEv: {}, blobOut: 0, outboxSaved: false, replayEv: null, replayHold: null, replayLater: null,
+    // This tab has the first place; asking the server is stubbed: `asked` counts, and answer() is its answer with nothing new in it.
+    blobHeld: 0, askTurn: 0, asking: false, askFails: 0, askTimer: null, leavingNow: false, outboxAt: '', letGoOutbox: null, asked: 0, askFamily() { ctx.asked++; }, deletingHere: () => false,
+    savePrefs() {}, pregArchiveLoaded: false, applyingRemote: false, syncUid: 'olive', eventsIn: true, booted: true, rerender() {},
     blobBase: opts.blobBase === undefined ? null : clone(opts.blobBase),
     pushTimer: null, pushWhenHydrated: false, hhHydrated: opts.hydrated !== false, lastHhSig: null, pregOwner: null,
-    auth: { currentUser: { uid: 'olive' } },
+    auth: { currentUser: { uid: 'olive' } }, signedInAs: opts.first ? '' : 'olive',
     window: { LL: { role: 'owner', members: { olive: 'owner' }, memberInfo: {}, serverTimestamp: () => 'TS' }, toast() {} },
     navigator: { onLine: true },
-    hhRef: { id: 'h1', update: (upd) => pending({ kind: 'blob', upd }) },
+    // update(object) as before, or update(name or path, value, ...): a path is kept as its parts, so a dot in one of them cannot hide.
+    hhRef: { id: 'h1', update: (...a) => pending(a.length === 1 ? { kind: 'blob', upd: a[0] } : { kind: 'blob', upd: Object.fromEntries(a.map((x, i) => [x, a[i + 1]]).filter((x, i) => i % 2 === 0 && typeof x[0] === 'string')), paths: a.map((x, i) => [x, a[i + 1]]).filter((x, i) => i % 2 === 0 && typeof x[0] !== 'string').map((x) => [x[0].parts, x[1]]) }) },
+    firebase: { firestore: { FieldPath: function (...parts) { this.parts = parts; }, FieldValue: { delete: () => 'DELETE' } } }, hhAppSer: opts.app ? JSON.stringify(opts.app) : null,
     eventsRef: { doc: (id) => ({ set: (d) => pending({ kind: 'set', id, d }), delete: () => pending({ kind: 'delete', id }) }) },
     docKey: (id) => String(id),
     localStorage: {
-      getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); },
+      getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { if (opts.full) throw new Error('QuotaExceededError'); store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); },
+      key: (i) => [...store.keys()][i], get length() { return store.size; },
     },
     ensureMaternalListeners() {}, syncPregJourney: () => Promise.resolve(), syncMaternal: () => Promise.resolve(), syncPregArchive: () => Promise.resolve(),
     setTimeout: () => 99, clearTimeout() {}, console: { warn() {}, log() {} }, Promise, JSON, Object, Date, Math, String,
@@ -82,7 +88,10 @@ function phone(opts) {
     ctx, writes, store, listeners, doc,
     pagehide: () => fire('window', 'pagehide'),
     hide: () => { doc.visibilityState = 'hidden'; fire('document', 'visibilitychange'); },
+    pageshow: (persisted) => listeners.filter((l) => l.on === 'window' && l.t === 'pageshow').forEach((l) => l.fn({ type: 'pageshow', persisted })),
+    locks: (taken) => { ctx.navigator.locks = { request: (k, o, fn) => Promise.resolve().then(() => fn(taken[k] ? null : { name: k })) }; },
     show: () => { doc.visibilityState = 'visible'; fire('document', 'visibilitychange'); },
+    answer: () => { const b = ctx.appBlobFromState(), go = {}; Object.keys(b).forEach((k) => { go[k] = ctx.stableStringify(b[k]); }); ctx.pushNow(go); },
     outbox: () => { const v = store.get('cubby-outbox:olive:h1'); return v ? JSON.parse(v) : null; },
   };
 }
@@ -96,7 +105,8 @@ console.log('\n1. the wiring');
 {
   const p = phone();
   const ph = p.listeners.filter((l) => l.on === 'window' && l.t === 'pagehide');
-  ok('pagehide sends the waiting push', ph.length === 1 && ph[0].fn === p.ctx.flushPendingPush, ph.length);
+  let freed = 0; p.ctx.letGoOutbox = () => { freed++; }; p.ctx.pushTimer = 7; p.pagehide();
+  ok('pagehide sends the waiting push, and frees this tab\'s place for another', ph.length === 1 && p.ctx.pushTimer === null && freed === 1, { n: ph.length, timer: p.ctx.pushTimer, freed });
   ok('in the capture phase, so it runs before Firestore\'s own pagehide handler queues its shutdown', ph.length === 1 && ph[0].cap, ph.map((l) => l.cap));
   ok('visibilitychange is listened to as well', p.listeners.some((l) => l.on === 'document' && l.t === 'visibilitychange'));
   ok('and the page is wired at load: flushOnPageHide(window, document)', /\n\s*flushOnPageHide\(window, document\);/.test(STORE));
@@ -108,7 +118,16 @@ console.log('\n1. the wiring');
   const pn = lift(STORE, 'pushNow');
   ok('pushNow notes each entry write before issuing it and settles it when the server answers', /noteEvWrite\(id, knownEvents\[id\]\)[\s\S]*?settleEvWrite\(id, n, ser\)/.test(pn) && /noteEvWrite\(id, oldSer\)[\s\S]*?settleEvWrite\(id, n, undefined\)/.test(pn));
   /* T101: only the LEAVING account's outbox; on a switch currentUser is already the arriving one. */
-  ok('sign-out clears it (teardown), the leaving account\'s only', /auth\.currentUser\.uid === leftUid\) dropOutbox\(leftUid, hhRef\.id\)/.test(lift(STORE, 'teardown') || ''));
+  ok('sign-out clears it (teardown), the leaving account\'s only', /auth\.currentUser\.uid === leftUid\) dropOutbox\(leftUid, hhRef\.id, outboxAt\)/.test(lift(STORE, 'teardown') || ''));
+}
+
+{
+  const ev = { id: 'eA', type: 'diaper', kind: 'wet', time: 5000, authorId: 'olive' }, st = { events: [ev], meds: [], babies: [], settings: {} };
+  // The page has not been told of a sign-in yet, and there was nobody before her: whoever is signed in is whose page it is.
+  const p = phone({ state: st, first: true }); p.ctx.pushTimer = 7; p.pagehide();
+  ok('the first sign-in on a page: her entry goes out, and is kept under her own name', p.writes.some((w) => w.id === 'eA') && !!(p.outbox() || { events: {} }).events.eA, { writes: p.writes.length, keys: [...p.store.keys()] });
+  const q = phone({ state: st }); q.ctx.pushTimer = 7; q.ctx.auth.currentUser = { uid: 'bea' }; q.pagehide();
+  ok('another account over hers, the page not told yet: nothing goes out, and the entry is kept under her name only', !q.writes.length && q.ctx.pushTimer === 7 && !!(q.outbox() || { events: {} }).events.eA && [...q.store.keys()].every((k) => /olive/.test(k)), { writes: q.writes.length, keys: [...q.store.keys()] });
 }
 
 console.log('\n2. she logs an entry and adds a medicine, and the page is torn down before the push');
@@ -122,7 +141,7 @@ let saved;
   const held = p.ctx.holdPendingBlobEdits(); // what a snapshot would hold right now
   p.pagehide();
   ok('the waiting push goes now: the entry write is issued', p.writes.some((w) => w.kind === 'set' && w.id === 'eA'), p.writes.map((w) => w.kind + ':' + (w.id || '')));
-  ok('and the blob write with the medicine', p.writes.some((w) => w.kind === 'blob' && S((w.upd['app.meds'] || []).map((m) => m.id)) === '["mA"]'));
+  ok('the medicine does not go out unasked: the server is asked first', !p.writes.some((w) => w.kind === 'blob') && p.ctx.asked > 0, { asked: p.ctx.asked, writes: p.writes.map((w) => w.kind) });
   ok('and the timer is spent', p.ctx.pushTimer === null);
   saved = p.outbox();
   ok('an outbox is stored, for this person and this household', !!saved && saved.v === 1, [...p.store.keys()]);
@@ -135,6 +154,9 @@ let saved;
   const land = (w) => { if (w) w.land(); };
   land(p.writes.find((w) => w.kind === 'set' && w.id === 'eA')); await settle();
   ok('the entry is acknowledged: it leaves the outbox, the medicine stays', !!p.outbox() && !p.outbox().events.eA && !!p.outbox().blob.meds, p.outbox());
+  p.answer();
+  ok('the answer is there: the medicine goes out in that same turn', p.writes.some((w) => w.kind === 'blob' && S((w.upd['app.meds'] || []).map((m) => m.id)) === '["mA"]'));
+  ok('and stays in the outbox until it has landed', !!p.outbox() && !!p.outbox().blob.meds, p.outbox());
   land(p.writes.find((w) => w.kind === 'blob')); await settle();
   ok('the medicine lands too: nothing is stored any more', p.outbox() === null, p.outbox());
 }
@@ -229,6 +251,80 @@ console.log('\n4b. she corrects an entry the server has not answered yet, and th
   const long = await leave(null, many);
   ok('sixty unanswered edits of one long note keep the outbox small', !!long && S(long).length < 20000, long && S(long).length);
   ok('and the last is still put back over the one before it', amt(back(long, many[58])) === 59, amt(back(long, many[58])));
+}
+
+console.log('\n4c. a changed area is on the phone from the tap on, and until the server has it');
+{
+  const p = phone(); p.ctx.blobBase = base(p);
+  p.ctx.state.meds.push(clone(MED)); p.ctx.scheduledPush();
+  ok('from the tap on, before anything is sent', !!p.outbox() && !!p.outbox().blob.meds && !p.writes.length, p.outbox());
+  p.ctx.pushNow(); p.hide(); p.show();
+  ok('she switches away and back, and it is still owed: it stays', !!p.outbox() && !!p.outbox().blob.meds, p.outbox());
+  p.ctx.state.meds.push(Object.assign(clone(MED), { id: 'mB' })); const n = p.ctx.asked, go = {}; // the answer covers what was asked, not a medicine added since
+  go.meds = p.ctx.stableStringify([MED]); p.ctx.pushNow(go);
+  ok('changed again while the server was asked: that answer sends nothing, and it is asked again', !p.writes.length && p.ctx.asked === n + 1 && p.outbox().blob.meds.local.length === 2, { writes: p.writes.length, asked: p.ctx.asked - n });
+  p.ctx.pushNow(true);
+  ok('a sign-out hands over everything at once', p.writes.length === 1 && p.writes[0].upd['app.meds'].length === 2 && p.ctx.blobHeld === 0);
+  const f = phone({ full: true }); f.ctx.blobBase = base(f); f.ctx.state.meds.push(clone(MED)); f.ctx.scheduledPush(); f.ctx.pushNow();
+  ok('a phone with no room for a copy hands over at once and does not wait', f.writes.length === 1 && !!f.writes[0].upd['app.meds'] && f.ctx.asked === 0, { writes: f.writes.length, asked: f.ctx.asked });
+  const t = phone({ storage: [['cubby-outbox:olive:h1', '{"v":1}'], ['cubby-outbox:olive:h1:2', '{"v":1}'], ['cubby-outbox:olive:h10', '{"v":1}'], ['cubby-outbox:nina:h1', '{"v":1}']] });
+  t.ctx.dropOutbox('olive', 'h1', '');
+  ok('at sign-out this tab\'s place goes; another open tab\'s, another family\'s and another person\'s stay', S([...t.store.keys()]) === '["cubby-outbox:olive:h1:2","cubby-outbox:olive:h10","cubby-outbox:nina:h1"]', [...t.store.keys()]);
+}
+
+console.log('\n4e. a running nap or feed goes out at once, by its own path');
+{
+  const kid = (id) => ({ id, name: id }), APP = { babies: [kid('ada'), kid('r.b')], timers: {} };
+  const fresh = (app, timers, online) => { const p = phone({ app, state: { events: [], meds: [], babies: clone(app.babies), settings: {}, timers: clone(app.timers) } }); p.ctx.blobBase = base(p); p.ctx.navigator.onLine = online !== false; Object.assign(p.ctx.state.timers, timers); return p; };
+  const P = (w) => (w ? S(w.paths) : null), areas = (w) => Object.keys(w.upd).filter((k) => k !== 'updatedAt').join();
+  let p = fresh(APP, { ada: { sleep: { start: 5 } } }); p.ctx.scheduledPush(); ok('it is on this phone from the tap on', !!p.outbox() && !!p.outbox().blob.timers); p.ctx.pushNow();
+  ok('a nap: its own path and nothing else of the family\'s, unasked', p.writes.length === 1 && P(p.writes[0]) === S([[['app', 'timers', 'ada', 'sleep'], { start: 5 }]]) && !areas(p.writes[0]) && p.ctx.asked === 0 && p.ctx.blobOut === 1, p.writes[0]);
+  ok('still on this phone while it is on its way', !!p.outbox() && !!p.outbox().blob.timers); p.writes[0].land(); await settle(); ok('and no longer once it has landed', !p.outbox() && p.ctx.blobOut === 0);
+  delete p.ctx.state.timers.ada.sleep; p.ctx.pushNow(); ok('stopped: that path is deleted', p.writes.length === 2 && P(p.writes[1]) === S([[['app', 'timers', 'ada', 'sleep'], 'DELETE']]), p.writes[1]); p.writes[1].land(); await settle();
+  p.ctx.state.timers.ada.feed = { start: 9, side: 'left' }; p.ctx.pushNow(); ok('and the next one goes by path again', p.writes.length === 3 && P(p.writes[2]) === S([[['app', 'timers', 'ada', 'feed'], { start: 9, side: 'left' }]]), p.writes[2]);
+  p = fresh(APP, { 'r.b': { sleep: { start: 5 } } }); p.ctx.pushNow(); ok('a dot in a child\'s id stays inside the one part it belongs to', p.writes.length === 1 && P(p.writes[0]) === S([[['app', 'timers', 'r.b', 'sleep'], { start: 5 }]]), p.writes[0]);
+  p = fresh(APP, { ada: {}, 'r.b': {} }); p.ctx.pushNow(); ok('the empty entries drawing the screen leaves are not sent and not asked about', !p.writes.length && p.ctx.asked === 0);
+  // Two changes in the same area, and only one of them may go: the other is still owed, whatever becomes of the first.
+  for (const [what, end] of [['lands', 'land'], ['is refused', 'refuse']]) {
+    p = fresh(APP, { ada: { sleep: { start: 5 } }, neu: { sleep: { start: 6 } } }); p.ctx.state.babies.push(kid('neu')); p.ctx.scheduledPush(); p.ctx.pushNow();
+    ok('a child added a moment ago: her nap waits with her, the other\'s goes', p.writes.length === 1 && P(p.writes[0]) === S([[['app', 'timers', 'ada', 'sleep'], { start: 5 }]]) && !areas(p.writes[0]) && p.ctx.asked === 1 && p.ctx.blobHeld > 0, p.writes[0]);
+    p.writes[0][end](end === 'refuse' ? { code: 'permission-denied' } : undefined); await settle();
+    ok('it ' + what + ': of the server\'s copy only that nap has moved, if it landed', p.ctx.blobBase.timers === (end === 'land' ? S({ ada: { sleep: { start: 5 } } }) : S({})), p.ctx.blobBase.timers); const left = p.outbox(); ok('and hers is still on this phone', !!left && left.blob.timers.local.neu.sleep.start === 6 && !!left.blob.babies, left);
+    if (end === 'land') { p.answer(); ok('answered: the child and her nap leave together', p.writes.length === 2 && areas(p.writes[1]) === 'app.babies' && P(p.writes[1]) === S([[['app', 'timers', 'neu', 'sleep'], { start: 6 }]]), p.writes[1]); }
+  }
+  p = fresh(APP, { ada: { sleep: { start: 5 } } }, false); p.ctx.scheduledPush(); p.ctx.pushNow(); ok('known to be offline: it waits on this phone and is asked about', !p.writes.length && p.ctx.asked === 1 && !!p.outbox().blob.timers); p.answer(); ok('and leaves by its path once there is an answer', p.writes.length === 1 && P(p.writes[0]) === S([[['app', 'timers', 'ada', 'sleep'], { start: 5 }]]) && !areas(p.writes[0]), p.writes[0]);
+  p = fresh(APP, { gone: { sleep: { start: 5 } } }); p.ctx.pushNow(); ok('a child nobody has any more gets no nap', !p.writes.length && p.ctx.asked === 0, p.writes);
+  p = fresh(APP, { ada: { sleep: { start: 5 } } }); p.ctx.state.babies = [kid('r.b')]; p.ctx.blobBase.babies = S(p.ctx.state.babies); p.ctx.pushNow(); ok('nor one the last answer said is gone, while the listener has not said so yet', !p.writes.length && p.ctx.asked === 0, p.writes);
+  p = fresh({ babies: APP.babies, timers: { ada: { sleep: { start: 5 } } } }, {}); p.ctx.state.babies = [kid('r.b')]; p.ctx.blobBase.babies = S(p.ctx.state.babies); delete p.ctx.state.timers.ada; p.ctx.pushNow(); ok('but a running one that went with its child is taken away', p.writes.length === 1 && P(p.writes[0]) === S([[['app', 'timers', 'ada', 'sleep'], 'DELETE']]), p.writes[0]);
+  p = fresh({ babies: [kid('a b')], timers: {} }, { xhash: { sleep: { start: 5 } } }); p.ctx.state.babies = [kid('xhash')]; p.ctx.blobBase.babies = S(p.ctx.state.babies); p.ctx.pushNow(); ok('an id made safe on the way in: the server knows the child by another, so it is asked about', !p.writes.length && p.ctx.asked === 1); p.answer(); ok('and the whole area goes', p.writes.length === 1 && areas(p.writes[0]) === 'app.timers' && !p.writes[0].paths, p.writes[0]);
+  p = fresh({ babies: [kid('ada')], timers: { sleep: { start: 1 } } }, { ada: { sleep: { start: 1 } } }); delete p.ctx.state.timers.sleep; p.ctx.pushNow(); ok('the older shape without a child: asked about, whole', !p.writes.length && p.ctx.asked === 1);
+  p = fresh(APP, { ada: { sleep: { start: 5 } } }); p.ctx.pushNow(); p.ctx.blobBase.timers = S({ ada: { sleep: { start: 7 } } }); p.ctx.state.timers.ada.sleep = { start: 7 }; p.writes[0].land(); await settle(); ok('she has moved it since: landing does not put the older one back into the server\'s copy', p.ctx.blobBase.timers === S({ ada: { sleep: { start: 7 } } }), p.ctx.blobBase.timers);
+}
+
+console.log('\n4f. a family that holds nothing yet, asked about: what this phone has is not taken for the server\'s');
+{
+  const p = phone({ state: { events: [], meds: [], babies: [], settings: { unit: 'oz' }, timers: {} } }), ctx = p.ctx;
+  Object.assign(ctx, { hhSeen: 1, askTimer: null, blobHeld: 1, hhOwnPending: false, hhFromCache: false, hhAppSer: 'null', legacyBlobPreg: null, legacyBlobPresent: [], LEGACY_BLOB_KEYS: [], ing: () => ({ blob: (a) => a }), normalizeLoadedState() {}, settleActiveBaby() {}, Error,
+    db: { runTransaction: (fn) => Promise.resolve().then(() => fn({ get: () => Promise.resolve({ exists: true, data: () => ({ members: {} }) }) })) } });
+  vm.runInContext(['askFamily', 'askLater', 'takeAnswer', 'snapshotBlobBase', 'applyAppBlob'].map((n) => lift(STORE, n)).join('\n'), ctx); ctx.blobBase = ctx.snapshotBlobBase();
+  ctx.state.babies.push({ id: 'pip', name: 'Pip' }); ctx.askFamily(); await settle();
+  ok('the child goes out', p.writes.length === 1 && !!p.writes[0].upd['app.babies'], p.writes[0]); ok('and she still measures in ounces', ctx.state.settings.unit === 'oz', ctx.state.settings);
+}
+
+console.log('\n4d. the page comes back: from a freeze, and from the browser\'s own keeping');
+{
+  const p = phone(); p.ctx.blobBase = base(p); p.ctx.state.meds.push(clone(MED)); p.ctx.scheduledPush(); p.hide();
+  p.ctx.asking = true; const turn = p.ctx.askTurn, n = p.ctx.asked; p.show();
+  ok('an ask from before she left is not waited for: that one no longer counts, and a new one goes', p.ctx.asking === false && p.ctx.askTurn === turn + 1 && p.ctx.asked === n + 1, { asking: p.ctx.asking, turn: p.ctx.askTurn - turn, asked: p.ctx.asked - n });
+  // Kept by the browser: her place went to another tab at pagehide, which holds it now, and at the next free one a closed tab's medicine lies.
+  p.pagehide(); const other = { v: 1, at: 1, events: {}, blob: { meds: { base: '[]', local: [Object.assign(clone(MED), { id: 'mC' })], blobValue: [Object.assign(clone(MED), { id: 'mC' })] } } };
+  p.store.set('cubby-outbox:olive:h1', '{"v":1,"events":{},"blob":{}}'); p.store.set('cubby-outbox:olive:h1:2', JSON.stringify(other)); p.taken = { 'cubby-outbox:olive:h1': true };
+  p.locks(p.taken); p.pageshow(false); await settle(); ok('(an ordinary pageshow claims nothing)', p.ctx.outboxAt === '', p.ctx.outboxAt);
+  p.pageshow(true); await settle();
+  ok('brought back, it claims the next free place, not the one it gave away', p.ctx.outboxAt === ':2', p.ctx.outboxAt);
+  ok('and takes up what lies there, beside its own change', S(p.ctx.state.meds.map((m) => m.id).sort()) === '["mA","mC"]', p.ctx.state.meds.map((m) => m.id));
+  ok('the other tab\'s place is left as it is', p.store.get('cubby-outbox:olive:h1') === '{"v":1,"events":{},"blob":{}}');
+  const at2 = JSON.parse(p.store.get('cubby-outbox:olive:h1:2')); ok('its own now holds both', !!at2.blob.meds && at2.blob.meds.local.length === 2, at2.blob);
 }
 
 console.log('\n5. nothing owed, nothing stored');

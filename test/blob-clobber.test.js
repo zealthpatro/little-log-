@@ -118,11 +118,11 @@ console.log('\n5. app/store-firebase.js really works this way');
   ok('and is re-armed once the snapshot lands', src.includes('if (pushWhenHydrated) { pushWhenHydrated = false; scheduledPush(); }'));
   ok('the baseline is taken AFTER applying the remote blob', src.includes('blobBase = snapshotBlobBase();'));
   ok('the write uses app.<key> field paths, not a whole-field replace',
-     src.includes("upd['app.' + k] = appBlob[k];"));
+     src.includes("dirty.forEach(function (p) { upd['app.' + p[0]] = appBlob[p[0]]; });"));
   ok('the old whole-blob replace is gone', !/update\(\{\s*app:\s*appBlob/.test(src));
   ok('the baseline only advances after the write RESOLVES',
      src.includes('if (blobBase) dirty.forEach(function (p) { blobBase[p[0]] = p[1]; });'));
-  ok('nothing is written when nothing changed', src.includes('if (dirty.length) {'));
+  ok('nothing is written when nothing changed', src.includes('if (dirty.length || soon.length) {'));
   ok('signing out clears hydration and the baseline',
      src.includes('hhHydrated = false; pushWhenHydrated = false; blobBase = null;'));
 }
