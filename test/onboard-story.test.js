@@ -910,6 +910,27 @@ const DASH = /[\u2013\u2014]/;
     await p.close();
   }
 
+  /* K5/K6 a small phone (320x568) with a 300px keyboard: the field being typed in and Continue are both on screen,
+     Continue above the keyboard, with one name field and with the SECOND of twins focused (26-27 Dec 2026). */
+  {
+    const p = await page({ vv: true, w: 320, h: 568 });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    const look = (id) => p.evaluate((id) => {
+      const r = document.getElementById('obStory'), rb = r.getBoundingClientRect(), f = document.getElementById(id), fb = f.getBoundingClientRect(),
+        pri = r.querySelector('.obs-panel:not(.gone) .obs-pri').getBoundingClientRect(), sc = r.querySelector('.obs-panel:not(.gone) .obs-scroll').getBoundingClientRect();
+      return { field: [Math.round(fb.top), Math.round(fb.bottom)], pri: [Math.round(pri.top), Math.round(pri.bottom)], scroll: [Math.round(sc.top), Math.round(sc.bottom)], root: [Math.round(rb.top), Math.round(rb.bottom)] };
+    }, id);
+    const keyboard = async (h) => { await p.evaluate((h) => { window.__vv.height = window.innerHeight - h; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); }, h); await sleep(400); };
+    await p.evaluate(() => document.getElementById('obsName0').focus()); await keyboard(300);
+    const k5 = await look('obsName0');
+    ok('K5 320x568, 300px keyboard, one name field: the field and Continue are on screen, Continue above the keyboard', k5.field[0] >= k5.scroll[0] && k5.field[1] <= k5.scroll[1] && k5.pri[1] <= 568 - 300 && k5.pri[0] >= k5.scroll[1] - 1, k5);
+    await keyboard(0);
+    await tap(p, '[data-obs-act="twins"]'); await p.evaluate(() => document.getElementById('obsName1').focus()); await keyboard(300);
+    const k6 = await look('obsName1');
+    ok('K6 the same with twins, the second field focused', k6.field[0] >= k6.scroll[0] && k6.field[1] <= k6.scroll[1] && k6.pri[1] <= 568 - 300 && k6.pri[0] >= k6.scroll[1] - 1, k6);
+    await p.close();
+  }
+
   ok('M no page errors', errs.length === 0, errs);
   await b.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
