@@ -413,7 +413,8 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       P = await again(F, P); const here = await shown(P);
       ok('M it shows once, as she left it, and the other one is there', here === 'first bare, other', here);
       // The server's answer comes after this opening has sent what waited, so what is left over goes with the next save.
-      await P.evaluate(() => persist()); g = await onServer(F, 'first bare, other');
+      g = names(await F.kept()); console.log('       on the server before the save: ' + g); ok('(M: until then the extra copy stands there)', g === 'first bare, firstb, other', g);
+      await P.evaluate(() => persist()); g = await onServer(F, 'first bare, other'); console.log('       and after it: ' + g);
       ok('M and with the next save so it is on the server', g === 'first bare, other', g);
       await P.browserContext().close();
     }
@@ -427,7 +428,8 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       await signal(T, true); g = await onServer(F, 'firstc, other bare, otherc'); ok('(Q: then the other device\'s change arrives)', /firstc/.test(g) && /otherc/.test(g), g);
       P = await again(F, P); T = await again(F, T); const a = await shown(P), b = await shown(T);
       ok('Q it stays removed on the one', a === 'otherc bare', a); ok('Q and on the other', b === 'otherc bare', b);
-      P = await again(F, P); g = await onServer(F, 'otherc bare'); // or with the next opening, nothing tapped
+      g = names(await F.kept()); console.log('       on the server before the next opening: ' + g); ok('(Q: until then what arrived late stands there)', g === 'firstc, other bare, otherc', g);
+      P = await again(F, P); g = await onServer(F, 'otherc bare'); console.log('       and after it: ' + g); // nothing tapped
       ok('Q and on the server, once she opens Cubby again', g === 'otherc bare', g);
       await P.browserContext().close(); await T.browserContext().close();
     }
@@ -497,6 +499,7 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
         ['an entry without an id is passed over', inStore('return !x.a.id || (last[x.a.id] === x.i && !no[x.a.id]);', 'return last[x.a.id] === x.i && !no[x.a.id];'), ['I']],
         ['two with one id both show', inStore('(last[x.a.id] === x.i && !no[x.a.id])', '!no[x.a.id]'), ['I', 'M']],
         ['what was removed is not remembered', inStore('    gone.forEach(function (g) { no[g] = 1; });', '    '), ['Q']],
+        ['what is left over is never cleared', inStore('knownPregArchive = left.out.length || left.add.length ? null : pregArchCacheSig;', 'knownPregArchive = pregArchCacheSig;'), ['M', 'Q']],
         ['what was read counts as sent', inStore('plainCopy(pregArchPut(list, pregArchList(ch.add), pregArchList(ch.out)))', 'plainCopy(list)'), ['W']],
         ['one copy on the device, whoever is signed in', inStore("return 'cubby-pregarch-' + uidNow;", "return 'cubby-pregarch-';"), ['H']]
       ];
