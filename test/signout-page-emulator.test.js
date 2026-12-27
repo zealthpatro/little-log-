@@ -202,17 +202,21 @@ async function until(fn, ms) {
     return made.localId;
   };
   const signIn = (page, email) => page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW);
-  const atDoor = (page) => page.waitForFunction(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).then(() => true, () => false);
+  const atDoor = (page) => page.waitForFunction(() => !!(window.LL && window.LL.auth) && !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).then(() => true, () => false);
   const hidOf = async (uid) => ((await adminGet('users/' + uid)) || {}).householdId || null; // the server's word, never the page's
   /* Booted AS this account into the family its own users doc names (checked against the server). */
+  /* The app loads its page afresh when the server names another family than the one it opened, so a look can fall between two
+     pages: it says "loading" and is taken again. Anything else that goes wrong, a lost page above all, still throws. */
+  const look = (page) => page.evaluate(() => window.LL && window.LL.auth ? { uid: window.LL.auth.currentUser && window.LL.auth.currentUser.uid, hid: window.LL.householdId || null, door: !!document.getElementById('llAuthOv') } : { loading: true })
+    .catch((e) => { if (/Execution context was destroyed|Cannot find context/.test(String(e && e.message))) return { loading: true }; throw e; });
   const booted = async (page, uid, ms) => {
     const stop = Date.now() + (ms || 45000);
     while (Date.now() < stop) {
-      const on = await page.evaluate(() => ({ uid: window.LL.auth.currentUser && window.LL.auth.currentUser.uid, hid: window.LL.householdId || null, door: !!document.getElementById('llAuthOv') }));
+      const on = await look(page);
       if (on.uid === uid && on.hid && !on.door && on.hid === await hidOf(uid)) return true;
       await sleep(200);
     }
-    console.log('    (not booted as ' + uid + ': ' + JSON.stringify(await page.evaluate(() => ({ uid: window.LL.auth.currentUser && window.LL.auth.currentUser.uid, hid: window.LL.householdId || null }))) + ')');
+    console.log('    (not booted as ' + uid + ': ' + JSON.stringify(await look(page)) + ')');
     return false;
   };
 
