@@ -78,6 +78,7 @@ const LOCKSTEP = [
   'when-to-call-ambulance-baby', 'postnatal-psychosis-signs-and-emergency-response', 'head-injury-babies',
   'febrile-seizures-babies', 'safe-sleep-italy-iss', 'is-this-normal-newborn',
   'cubby-temperature-tracker', 'baby-medication-guide', 'emergency-numbers-uae', 'sids-red-nose-australia',
+  'miscarriage-early-pregnancy-loss',
 ].map((s) => 'articles/' + s + '/index.html');
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘',
