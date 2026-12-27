@@ -18,6 +18,8 @@
  *       in there. When it wakes it goes from Ann straight to Bea. What Bea's own open tab has not sent yet stays as it was
  *   F   a full phone: Firebase cannot keep the new sign-in, so the page is never told. Nothing goes out in Bea's name, what Ann's page
  *       saves is kept in her place, and the next start sends it
+ *   P   Ann logs an entry with a photo in that moment: the photo is not sent in Bea's name, and the entry is kept as Ann's, without it
+ *   Q   her photo was already on its way, and the server's answer to it arrives in that moment: the entry and its photo are hers, together
  *   N   signed in with no family yet: that list is kept on the phone under her own name, as before
  *   O   signed out in another tab: what she has just saved reaches the server under her name, once, and lies in nobody else's place, as before
  *
@@ -84,7 +86,7 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
   const browser = await require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core')).launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(), protocolTimeout: 120000,
     args: ['--no-sandbox', '--disable-gpu', '--disable-features=LocalNetworkAccessChecks', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1',
       '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
-  let seq = 0;
+  let seq = 0, PAGE = null;   // PAGE: a broken copy of app/index.html, in place of this checkout's
 
   // Bea is in the family as well, and the page gives each person a bear once (cubbyClaimAvatar): hers, under her own name. Not a thing of Ann's.
   const ofAnn = (m, F) => m.sent.filter((x) => x !== 'update households/' + F.hid + ' memberInfo.' + F.bea + '.avatar');
@@ -118,6 +120,7 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
       ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
       const P = await ctx.newPage(); await reportCrash(P, 'phone'); await P.setBypassServiceWorker(true); await P.setRequestInterception(true);
       P.on('request', (rq) => { if (/\/app\/store-firebase\.js(\?|$)/.test(rq.url())) { const body = store || STORE; ran.add(blob(body)); rq.respond({ status: 200, contentType: 'application/javascript', body }); }
+        else if (PAGE && new URL(rq.url()).pathname === '/app/') rq.respond({ status: 200, contentType: 'text/html', body: PAGE });
         else if (P.__held && /\/Write\/channel/.test(rq.url())) P.__held.push(rq); else rq.continue(); }); // held: her saves stay on the wire
       P.__errs = []; P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
       // Firebase's own write (or removal) of who is signed in is answered __slow ms later.
@@ -144,7 +147,8 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
         state.settings.householdName = 'changed-by-ann'; state.events.push({ id: 'late-ann', type: 'diaper', kind: 'wet', time: Date.now() - 1000, notes: 'late-ann', authorId: F.ann, babyId: state.activeBabyId });
       }
       if (act === 'nothing') window.cubbyClaimAvatar();   // the page gives Bea her bear in that very moment (it does so by itself 2 s after a family is on the page)
-      if (act !== 'answer') persist();
+      if (act === 'photo') window.__tap('late-ann');
+      if (act !== 'answer' && act !== 'photo') persist();
       if (act === 'hidden') { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); }
       await new Promise((r) => setTimeout(r, 700));
       const got = { came: true, still: still(), sent: sent.slice(), unsaved: window.LL.unsaved(), ann: localStorage.getItem(F.place), bea: localStorage.getItem(F.beaPlace) };
@@ -190,6 +194,33 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
       const m = await going; await hold(P, 0); say('that moment lasted', m.came && m.still, m); say('the server has Ann\'s save, and its answer came in that moment', (await F.name()) === 'changed-by-ann' && m.unsaved === false, { name: await F.name(), m });
       ok('A what Bea has not sent yet is as it was', m.bea === kept, m.bea); ok('A Ann\'s place is empty: the server has it', !m.ann, m.ann); say('no error on the page', !P.__errs.length, P.__errs);
       await P.browserContext().close();
+    };
+    // An entry with a photo, by the app's own sheet: `in` that moment, or `before` it with the answer to its photo coming in it.
+    const photo = async (R, when) => {
+      if (!want(R)) return;
+      const F = await people({}), say = (n, c, x) => ok('(' + R + ': ' + n + ')', c, x), P = await open(); await start(P, F.ann); say('Ann\'s page is up', !!(await inAs(P, F.ann, F.hid))); await sleep(1500);
+      await P.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 300; c.getContext('2d').fillRect(0, 0, 300, 300); const pic = c.toDataURL('image/jpeg', 0.7);
+        window.__tap = (words) => { openActivity(); activityDraft.activity = words; activityDraft.photoData = pic; renderActivitySheet(); saveActivity(); }; });
+      const photos = () => readAll('households/' + F.hid + '/photos'), entries = async () => (await readAll('households/' + F.hid + '/events')).filter((e) => e.activity === 'late-ann');
+      let m;
+      if (when === 'in') { await hold(P, 1500); await start(P, F.bea); m = await moment(P, F, F.bea, 'photo'); }
+      else {
+        P.__held = []; await P.evaluate(() => window.__tap('late-ann')); say('her photo is on its way', !!(await until(() => P.__held.length, 10000)) && !(await P.evaluate(() => state.events.length)));
+        await hold(P, 1500); await start(P, F.bea); const going = moment(P, F, F.bea, 'answer');
+        await until(() => P.evaluate((a, b) => (window.LL.auth.currentUser || {}).uid === b && window.LL.hhUid === a, F.ann, F.bea), 15000); const wire = P.__held; P.__held = null; wire.forEach((r) => r.continue()); m = await going;
+      }
+      await hold(P, 0); say('it fell into that moment, and the moment lasted', m.came && m.still, m);
+      ok(R + ' nothing of Ann\'s is sent in that moment', m.came && !ofAnn(m, F).length, m.sent);
+      say('Bea\'s page is up', !!(await inAs(P, F.bea, F.hid))); await sleep(1500);
+      const early = { photos: (await photos()).map((x) => x.authorId), entries: await entries() };
+      ok(R + (when === 'in' ? ' no photo is stored in Bea\'s name' : ' the photo is stored once, as Ann\'s'), early.photos.join() === (when === 'in' ? '' : F.ann), early.photos); ok(R + ' the entry waits for her', !early.entries.length, early.entries);
+      ok(R + ' and is not on Bea\'s screen', await P.evaluate(() => !state.events.some((e) => e.activity === 'late-ann')));
+      await P.evaluate(() => window.LL.signOut()).catch(() => {}); await until(() => P.evaluate(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv')), 15000);
+      await start(P, F.ann); say('Ann\'s page is up again', !!(await inAs(P, F.ann, F.hid))); await until(async () => (await entries()).length, 15000); await sleep(1500);
+      const e = await entries(), ids = await P.evaluate(() => Object.keys(PhotoStore.map));
+      ok(R + ' at her next start the entry arrives once, with her as its author', e.length === 1 && e[0].authorId === F.ann, e);
+      ok(R + (when === 'in' ? ' and names no photo' : ' and names its photo, which is there'), e.length === 1 && (when === 'in' ? !e[0].photoId : ids.includes(e[0].photoId)), { e, ids });
+      say('no error on the page', !P.__errs.length, P.__errs); await P.browserContext().close();
     };
     const T = async () => {
       if (!want('T')) return;
@@ -293,7 +324,7 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
       const e = await until(() => F.event('late-ann'), 15000); await sleep(3000); ok('O and after her next start still once, and still hers', !!e && (await once()), { events: await all(), name: await F.name() });
       await ctx.close();
     };
-    const lanes = [[() => together('E', 'nothing'), () => together('C', 'area')], [() => together('H', 'hidden'), N, A], [() => keeps('K1'), () => keeps('K2', 'kept-by-bea'), Full], [O, T]];
+    const lanes = [[() => together('E', 'nothing'), () => together('C', 'area')], [() => together('H', 'hidden'), N, A, () => photo('P', 'in')], [() => keeps('K1'), () => keeps('K2', 'kept-by-bea'), Full], [O, T], [() => photo('Q', 'before')]];
     await Promise.all(lanes.map(async (l) => { for (const f of l) { try { await f(); } catch (e) { ok('a row finished without throwing', false, String(e && e.stack).slice(0, 500)); } } }));
   };
 
@@ -301,16 +332,20 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
     await run(OTHER ? GRADED : null);
     ok('(every page ran the store under test, ' + blob(GRADED) + ')', ran.size === 1 && ran.has(blob(GRADED)), [...ran]);
     if (SELF_TEST) {
-      const cut = (a, b) => { if (STORE.split(a).length !== 2) throw new Error('a broken copy no longer finds its line: ' + a.slice(0, 80)); return STORE.replace(a, () => b); };
+      const INDEX = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
+      const cut = (a, b, file) => { file = file || STORE; if (file.split(a).length !== 2) throw new Error('a broken copy no longer finds its line: ' + a.slice(0, 80)); return file.replace(a, () => b); };
       const COPIES = [
         ['the place for what waits, without holder()', cut('    var uid = holder();\n', "    var uid = (auth.currentUser || {}).uid || '';\n"), ['E', 'C', 'A', 'T']],
         ['the place for her own list, without holder()', cut('savePregArchiveCache(holder());', "savePregArchiveCache((auth.currentUser || {}).uid || '');"), ['K1', 'K2']],
         ['pushNow, without its look at whose page it is', cut('    if (auth.currentUser && auth.currentUser.uid !== holder()) return;\n', ''), ['C', 'F']],
         ['a page going to the background, without that look', cut('if (pushTimer && auth.currentUser && auth.currentUser.uid !== holder()) noteOwed();', 'if (false) noteOwed();'), ['H']],
+        ['a photo save, without that look', cut("    if (auth.currentUser && auth.currentUser.uid !== uidNow) return { status: 'failed', reason: 'signed-in-over' };\n", ''), ['P']],
+        ['a photo\'s answer, judged by who is signed in', cut('(holder() || null) !== uidNow; };', '((auth.currentUser || {}).uid || null) !== uidNow; };'), ['Q']],
+        ['an entry\'s author, by who is signed in', null, ['P', 'Q'], cut('(L.hhUid||(L.auth', '((L.auth', INDEX)],
       ];
-      for (const [n, store, rows] of COPIES) {
+      for (const [n, store, rows, page] of COPIES) {
         if (ONLY.length && !rows.some((r) => ONLY.includes(r))) continue;
-        const p0 = pass, f0 = fail; inCopy = true; red = []; await run(store, rows); inCopy = false; pass = p0; fail = f0;
+        const p0 = pass, f0 = fail; inCopy = true; red = []; PAGE = page || null; await run(store, rows); PAGE = null; inCopy = false; pass = p0; fail = f0;
         ok('broken copy, ' + n + ': ' + rows.join(' and ') + ' red', rows.every((r) => red.some((x) => x.startsWith(r + ' '))) && !red.some((r) => r[0] === '(' || /without throwing/.test(r)), red);
       }
     }
