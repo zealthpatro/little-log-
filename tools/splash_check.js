@@ -154,8 +154,17 @@ ok(splashAt > bodyAt && splashAt - bodyAt < 40, 'the splash is the first thing i
 /* First in <body> is not enough: the parser can pause between <body> and the splash and paint an empty
    frame (5 in 36 throttled cold boots, and once in CI on 12 Dec 2026). rel=expect holds the first paint
    until the splash is parsed. It must sit in <head>, before any <style>, to count. */
-const expectAt = html.search(/<link rel="expect" href="#cubbySplash" blocking="render"\s*\/?>/);
+const expectAt = html.search(/<link rel="expect" href="#[\w-]+" blocking="render"\s*\/?>/);
 ok(expectAt > 0 && expectAt < html.indexOf('<style') && expectAt < bodyAt, 'no first paint until the splash is parsed (rel=expect, early in <head>)', expectAt);
+/* Chrome 152 lets go as soon as it reaches the OPENING tag of what it waits for (160 waits for the end). Waiting
+   for #cubbySplash itself therefore painted the name and tagline with no quote on a slow link, and once neither
+   (CI, 24 and 26 Dec 2026). So it waits for an empty marker that begins only after the whole splash. */
+ok(/<link rel="expect" href="#sp-end" blocking="render"\s*\/?>/.test(html) && /<\/script><\/div><\/div>\n<i id="sp-end" hidden><\/i>/.test(html),
+  'and what it waits for starts only after the whole splash, quote script and all (#sp-end)');
+/* A page that stops inside the splash and never goes on would otherwise stay blank for as long as it hangs.
+   So the hold has a limit, counted from the end of <head>, which is when the splash starts to arrive. */
+ok(/<script>setTimeout\(function\(\)\{var h=document\.querySelector\('link\[rel=expect\]'\);if\(h\)h\.remove\(\);?\},1000\)<\/script>\n<\/head>\n<body>/.test(html),
+  'and the hold lets go 1 s after the head at the latest, so a page that hangs is not blank for good');
 /* screenUp() is "#app has an element child and #seo-fallback does not exist yet". While the HTML streams in,
    any element in #app before #seo-fallback is a window where a half-parsed page reads as a real screen: the
    splash fades and the page goes blank. The hide rule sat there until 6 Dec 2026, and 6 KB added to <head>
@@ -289,6 +298,7 @@ const WATCH = () => {
       if (F.words === null && spVis) {
         const nm = document.querySelector('#cubbySplash .sp-name'), tg = document.querySelector('#cubbySplash .sp-tag');
         F.words = { name: vis(nm) ? nm.textContent : null, tag: vis(tg) ? tg.textContent : null, t: Math.round(performance.now()) };
+        F.words.tagH = tg ? tg.offsetHeight : 0;
         const by = quote && quote.querySelector('cite');
         F.words.quote = quote ? { text: quote.firstChild.textContent, by: by ? by.textContent : '', opacity: opacity(quote), byFont: by ? getComputedStyle(by).fontFamily : '', byWeight: by ? getComputedStyle(by).fontWeight : '' } : null;
         /* SEEN ONCE, NOT EXPLAINED: red in CI on 24 Dec 2026 (#112, Chrome 159), and in none of 149 opens on a Mac
@@ -357,6 +367,7 @@ function judge(name, F, S, opts) {
   if (opts.fast) ok(up && up[0] < 1100 ? !st.some((r) => r[2]) : true, name + ': a boot over before 1.2 s shows no strip either', { up: up && up[0], st });
   if (opts.slow) ok(st.some((r) => r[2]) && st.some((r) => r[1] >= 2 && r[2]), name + ': a slow boot shows the strip, and it moves with the boot', st);
   if (opts.slow) ok(new Set(st.filter((r) => r[1] === 0 && r[2] && r[5] > 0 && r[5] < 0.9).map((r) => r[5])).size >= 2, name + ': while the app\'s files download, the shown strip fills part-way, in more than one move', st);
+  if (opts.phoneFont) ok(!!F.words && F.words.tagH > 0 && F.words.tagH < 30, name + ': (staged) on the first frame the tagline is one line, as in a phone\'s own font', F.words && F.words.tagH);
   if (opts.slow) ok(!!up && up[0] > 1500, name + ': (staged) the slow boot was slow', up && up[0]);
 }
 
@@ -402,6 +413,16 @@ const CONFIG_ONLY = process.argv.includes('--config');
     if (o.ring) await page.evaluateOnNewDocument((r) => { if (!localStorage.getItem('cubby-quotes')) localStorage.setItem('cubby-quotes', JSON.stringify(r)); }, o.ring);
     if (o.seed) await page.evaluateOnNewDocument((s) => { if (!localStorage.getItem('little-log-v1')) { localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local'); } }, o.seed);
     if (o.warmFirst) { await page.goto(url, { waitUntil: 'load', timeout: 60000 }); await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, { timeout: 30000 }).catch(() => {}); }
+    /* A phone's own font (Android, iPhone) sets the tagline on one line before Nunito Sans lands. A CI runner's
+       DejaVu is far wider, takes two, and everything under it then moves up 22 px. So the slow run stages a
+       fallback of a phone's width. */
+    if (o.phoneFont) await page.evaluateOnNewDocument(() => new MutationObserver((l, m) => {
+      if (!document.head) return;
+      const st = document.createElement('style');
+      st.textContent = "@font-face{font-family:'Phone width';src:local('DejaVu Sans'),local('Verdana'),local('Arial');size-adjust:79%}"
+        + "#cubbySplash .sp-tag{font-family:'Cubby Boot Sans','Phone width',system-ui!important}";
+      document.head.appendChild(st); m.disconnect();
+    }).observe(document, { childList: true, subtree: true }));
     await page.evaluateOnNewDocument(WATCH);
     const cdp = await page.createCDPSession();
     if (o.slow) {
@@ -421,10 +442,51 @@ const CONFIG_ONLY = process.argv.includes('--config');
   };
   console.log('2. every frame of the boot');
   try {
-    await run('signed out, cold, slow connection', BASE + '/app/', { slow: true, first: true });
+    await run('signed out, cold, slow connection', BASE + '/app/', { slow: true, first: true, phoneFont: true });
     await run('signed out, warm', BASE + '/app/', { warmFirst: true, fast: true });
     await run('signed in (?e2e=1)', BASE + '/app/?e2e=1&splashfade=1', { seed: SEED, noAuth: true, ring: QUOTES.slice(0, 8) });
   } catch (e) { ok(false, 'the browser runs finished', String(e && e.stack || e)); }
+  console.log('2b. the page stops inside the splash: nothing is painted until the quote is in, for 1 s at most');
+  {
+    // This checkout's page, sent in two parts with a pause between them; everything else comes from BASE.
+    const page0 = Buffer.from(html), from = page0.indexOf('<div id="cubbySplash"');
+    const after = (mark, start) => page0.indexOf(mark, start) + Buffer.byteLength(mark);
+    const script = page0.indexOf('<script>', from), CUTS = {
+      'after the tagline': after('your family.</p>', from),
+      'before the quote\'s script': script,
+      'in the middle of the quote\'s script': page0.indexOf('line.say=function', script),
+    };
+    let cut = 0, pause = 700;   // under the limit; null is a page that never goes on
+    const server = require('http').createServer((q, r) => {
+      if (q.url.split('?')[0] !== '/app/') {
+        return void require('http').get(BASE + q.url, (u) => { r.writeHead(u.statusCode, u.headers); u.pipe(r); }).on('error', () => { r.writeHead(502); r.end(); });
+      }
+      r.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      r.write(page0.subarray(0, cut));
+      if (pause !== null) setTimeout(() => r.end(page0.subarray(cut)), pause);
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const stopped = async (where, at, wait, judgeIt) => {
+      cut = at; pause = wait;
+      const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+      const page = await ctx.newPage();
+      try {
+        await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+        await page.setBypassServiceWorker(true);
+        page.goto('http://127.0.0.1:' + server.address().port + '/app/', { timeout: 60000 }).catch(() => {});
+        await page.waitForFunction(() => location.pathname === '/app/' && performance.getEntriesByName('first-contentful-paint').length > 0, { timeout: 8000, polling: 100 });
+        judgeIt(await page.evaluate(() => ({ fcp: Math.round(performance.getEntriesByName('first-contentful-paint')[0].startTime),
+          tagline: !!document.querySelector('#cubbySplash .sp-tag') })));
+      } catch (e) { ok(false, where + ': something is painted', String(e && e.message || e)); }
+      await ctx.close();
+    };
+    for (const [where, at] of Object.entries(CUTS)) {
+      await stopped(where, at, 700, (P) => ok(P.fcp >= 650, where + ': nothing is painted during a 0.7 s stop, so never a splash without its quote', P));
+    }
+    await stopped('a page that hangs before the quote\'s script', CUTS['before the quote\'s script'], null,
+      (P) => ok(P.fcp >= 650 && P.fcp <= 3000 && P.tagline, 'a page that hangs before the quote\'s script: the splash is painted by itself after about 1 s', P));
+    server.closeAllConnections(); server.close();
+  }
   console.log('3. nothing put in front of her before the first screen is under the splash');
   for (const [name, put] of FRONTS) {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
@@ -502,7 +564,8 @@ const CONFIG_ONLY = process.argv.includes('--config');
   console.log('5. every quote fits, and the face stays where it was');
   // The splash is held up by never answering store-firebase.js; each quote is then put in the line as say() puts it.
   for (const [w, h, scheme, motion] of [[320, 568, 'light'], [320, 568, 'dark'], [390, 844, 'light'], [390, 844, 'dark'], [375, 553, 'light'],
-    [360, 640, 'light'], [667, 375, 'light'], [844, 390, 'light'], [568, 320, 'light'], [800, 360, 'light'], [390, 844, 'light', 'reduce']]) {
+    [360, 640, 'light'], [667, 375, 'light'], [844, 390, 'light'], [568, 320, 'light'], [800, 360, 'light'], [390, 844, 'light', 'reduce'],
+    [320, 693, 'light'], [360, 800, 'light']]) {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
     const name = w + 'x' + h + (scheme === 'dark' ? ' night' : '') + (motion ? ' reduced motion' : '');
@@ -527,8 +590,8 @@ const CONFIG_ONLY = process.argv.includes('--config');
           if (b.bottom > innerHeight || b.left < 0 || b.right > innerWidth || line.scrollWidth > line.clientWidth) cut.push(q.slice(0, 40));
         }
         line.className = 'sp-line on q'; line.textContent = 'x'; const c = document.createElement('cite'); c.textContent = 'y'; line.appendChild(c);
-        const f = sp.querySelector('.sp-face').getBoundingClientRect();
-        return { booted, cut, hidden, least, face: [f.x + f.width / 2, f.y + f.height / 2], ink: getComputedStyle(line).color, soft: getComputedStyle(c).color, fade: getComputedStyle(line).transitionDuration };
+        const f = sp.querySelector('.sp-face').getBoundingClientRect(), tag = sp.querySelector('.sp-tag'), shown = getComputedStyle(tag).display !== 'none';
+        return { tagLines: shown ? Math.round(tag.offsetHeight / parseFloat(getComputedStyle(tag).lineHeight)) : 0, booted, cut, hidden, least, face: [f.x + f.width / 2, f.y + f.height / 2], ink: getComputedStyle(line).color, soft: getComputedStyle(c).color, fade: getComputedStyle(line).transitionDuration };
       }, QUOTES);
       const low = h < 500, long = QUOTES.filter((p) => p[0].length > 60).length;
       /* Design keeps 16 px clear under it sideways (24 upright). These two screens have 1 px and 9 px, so they open
@@ -541,6 +604,8 @@ const CONFIG_ONLY = process.argv.includes('--config');
       ok(Math.abs(r.face[0] - want[0]) <= 1 && Math.abs(r.face[1] - want[1]) <= 1, name + ': the face is centred where it was', { face: r.face, want });
       const col = scheme === 'dark' ? ['rgb(242, 234, 224)', 'rgb(196, 184, 171)'] : ['rgb(44, 37, 33)', 'rgb(110, 99, 91)'];
       ok(r.ink === col[0] && r.soft === col[1], name + ': the quote in ink, the writer softer', [r.ink, r.soft]);
+      // Android's and iPhone's own fonts are narrower than ours, so if ours fits on one line nothing moves when it lands.
+      if (r.tagLines) ok(r.tagLines === 1, name + ': the tagline is one line in its own font', r.tagLines);
       if (motion) ok(r.fade === '0s', name + ': nothing fades', r.fade);
     } catch (e) { ok(false, name + ': the run finished', String(e && e.message || e)); }
     await ctx.close();

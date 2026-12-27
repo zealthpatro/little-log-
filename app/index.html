@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <!-- No first paint until the splash is parsed. The head is long, so the parser can pause right after
      <body> and a frame would paint an empty page (5 in 36 throttled cold boots). Browsers without
-     rel=expect ignore it. tools/splash_check.js keeps it here. -->
-<link rel="expect" href="#cubbySplash" blocking="render" />
+     rel=expect ignore it. It waits for #sp-end, after the splash: Chrome 152 lets go at the opening tag of
+     what it waits for. The script at the end of <head> lets go after 1 s, so a page that hangs is not blank
+     for good. tools/splash_check.js keeps both. -->
+<link rel="expect" href="#sp-end" blocking="render" />
 <!-- Boot, in the first bytes. The splash art and every script the first screen waits on are named here,
      so the browser starts fetching them while it is still reading this 1.5MB page. Before this the
      scripts at the very end of the page were found only once the whole document had arrived: on a
@@ -2255,9 +2257,10 @@ html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
   display:flex;flex-direction:column;align-items:center;text-align:center;}
 #cubbySplash .sp-name{margin:0;font:600 34px/1.1 var(--font-display);letter-spacing:-.01em;color:#2C2521;}
 /* The tagline and the writer's name draw from the Nunito Sans file <head> already preloads (one variable font),
-   under its own name, so no second download arrives late and reflows them on a cold open. */
+   under its own name, so no second download arrives late and reflows them on a cold open. The 4px each side
+   keeps the tagline on one line at 320px in this font too, so nothing moves when it lands. */
 @font-face{font-family:'Cubby Boot Sans';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/nunitosans-400-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+FEFF,U+FFFD;}
-#cubbySplash .sp-tag{margin:8px 0 0;max-width:340px;font:600 16px/1.4 "Cubby Boot Sans","Nunito Sans",system-ui,-apple-system,sans-serif;
+#cubbySplash .sp-tag{margin:8px -4px 0;max-width:340px;font:600 16px/1.4 "Cubby Boot Sans","Nunito Sans",system-ui,-apple-system,sans-serif;
   color:#6E635B;text-wrap:balance;}
 #cubbySplash .sp-prog{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;width:120px;margin-top:34px;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
@@ -2302,6 +2305,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   #cubbySplash.sp-live .sp-face,#cubbySplash.sp-in{animation:none!important;}
 }
 </style>
+<script>setTimeout(function(){var h=document.querySelector('link[rel=expect]');if(h)h.remove()},1000)</script>
 </head>
 <body>
 <div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><div class="sp-words"><p class="sp-name" aria-hidden="true">Cubby</p><p class="sp-tag">The calm, private place for your family.</p><div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i></i><i></i><i></i></div><p class="sp-line" aria-live="polite"></p><script>
@@ -2349,6 +2353,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   requestAnimationFrame(function(){ requestAnimationFrame(line.keep); });
 })();
 </script></div></div>
+<i id="sp-end" hidden></i>
 <script>
 /* The splash, until the first real screen (tools/splash_check.js). store-firebase.js drives window.cubbyBootSplash
    (window.cubbySplash is the element).
