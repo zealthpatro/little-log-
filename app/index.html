@@ -672,8 +672,6 @@ body{
    and a 20-letter name put settings off a 320px screen. A name of several words still wraps at its spaces; one word that
    is too long ends in an ellipsis, and the sheet a tap opens has it whole. test/header-long-name.test.js */
 .baby-pill,.baby-meta{min-width:0;}
-/* Below 360px the gaps tighten, so an 11-letter name still stands there whole. */
-@media (max-width:359px){.topbar{gap:8px;}}
 .avatar{
   width:42px;height:42px;border-radius:50%;flex-shrink:0;
   display:grid;place-items:center;font-family:var(--font-display);
@@ -694,7 +692,7 @@ body{
 }
 .icon-btn:active{transform:scale(.92);}
 .icon-btn svg{width:20px;height:20px;}
-/* 320px with three header buttons (the Album's camera): her age stays on one line. */
+/* 320px with three header buttons (the Album's camera): her age stays on one line, and an 11-letter name stands there whole. */
 @media (max-width:359px){ .topbar{gap:6px;} .baby-pill{padding:6px 0;gap:8px;} }
 
 /* ============ SCROLL AREA ============ */

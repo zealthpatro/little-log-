@@ -48,7 +48,7 @@ async function suite(browser, body) {
     const whole = (b) => b.l >= 0 && b.r <= width && b.w >= 44 && b.h >= 44 && b.tap;
     ok(`${at}: the settings button is whole and can be tapped`, whole(m.gear), m.gear);
     ok(`${at}: so is the light button`, whole(m.theme), m.theme);
-    ok(`${at}: both stand where they always stand`, Math.abs(m.gear.r - (width - 20)) < 1 && Math.abs(m.gear.l - m.theme.r - (width < 360 ? 8 : 12)) < 1, [m.theme.r, m.gear.l, m.gear.r]);
+    ok(`${at}: both stand where they always stand`, Math.abs(m.gear.r - (width - 20)) < 1 && Math.abs(m.gear.l - m.theme.r - (width < 360 ? 6 : 12)) < 1, [m.theme.r, m.gear.l, m.gear.r]);
     ok(`${at}: the name ends before them`, m.ends <= m.theme.l, [m.ends, m.theme.l]);
     ok(`${at}: no letter is cut off below`, !m.clips || m.below <= 0, m.below);
     if (kind !== 'one long word') ok(`${at}: every word of it can be read`, !m.cut, m);
@@ -65,7 +65,7 @@ const COPIES = [
   ['the name may push the buttons', '.baby-pill,.baby-meta{min-width:0;}', '', /320 px, light, one long word: the settings button/],
   ['a long word runs on under the buttons', 'overflow:hidden;text-overflow:ellipsis;padding-bottom:.2em;margin-bottom:-.2em;', '', /one long word: the name ends before them|one long word: so is the light button/],
   ['the letters are cut off below', 'padding-bottom:.2em;margin-bottom:-.2em;', '', /no letter is cut off below/],
-  ['the gaps stay wide on a narrow phone', '@media (max-width:359px){.topbar{gap:8px;}}', '', /320 px, light, several words: every word of it/],
+  ['the gaps stay wide on a narrow phone', '@media (max-width:359px){ .topbar{gap:6px;} .baby-pill{padding:6px 0;gap:8px;} }', '', /320 px, light, several words: every word of it/],
   ['a name of several words is held to one line', 'overflow:hidden;text-overflow:ellipsis;padding-bottom', 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-bottom', /several words: every word of it/],
 ];
 

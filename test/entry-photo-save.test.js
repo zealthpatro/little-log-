@@ -100,7 +100,8 @@ function runner(browser, body) {
     ok(`${what}: the toast says it did not save, and nothing about this device`, /didn.t save|allowed|permission/i.test(n.toast) && !/device|saved to|added/i.test(n.toast), n.toast);
     if (old(n)) ok(`${what}: the one it was to replace is still in its place`, !old(n).deleted, n.pics);
     await p.tapOn(btn); ok(`(${what}: the next try is out)`, await p.held(1)); await p.answer({ status: 'saved' }); n = await p.now(); ok(`${what}: the next try saves it, once, and its screen closes`, mine(n).length === 1 && !n.loader && !there(n), n); await p.done();
-    const q = await go1(); await sleep(200); await q.tapOn(btn); if (what === 'a photo') await q.evaluate(() => { savePhoto(); }); await sleep(200); await q.evaluate(() => { state.activeBabyId = 'b2'; });   // tapped, and called past the button await q.answer({ status: 'saved' }); n = await q.now();
+    const q = await go1(); await sleep(200); const again = await q.tapOn(btn); if (what === 'a photo') await q.evaluate(() => { savePhoto(); }); await sleep(200); await q.evaluate(() => { state.activeBabyId = 'b2'; }); await q.answer({ status: 'saved' }); n = await q.now();
+    ok(`${what}: while it is out its button cannot be tapped`, again !== true, again);
     ok(`${what}: two taps put it in the album once`, mine(n).length === 1, n.pics); ok(`${what}: under its own child, whoever is up now`, mine(n).every((x) => x.on === 'b1') && (!old(n) || old(n).deleted), n.pics);
     if (what !== 'a monthly photo') ok(`${what}: and it says whose album`, (n.toast + n.sheet).includes('Saved to Mae\'s album'), n); await q.done();
   };
@@ -120,7 +121,7 @@ const COPIES = [
   ['one queued on the phone counts as lost', "if(pregPhotoSaved(r)) payload.photoId=pid; else", "if(r.status==='saved') payload.photoId=pid; else", 'yes-solids', 'pending, the entry has its photo'],
   ['the album takes a photo that did not save', '  if(pregPhotoSaved(r)) return true;\n', '  return true;\n', 'album-a card', 'no record in the album'],
   ['the loader stays up', "  if(here()) hideLoader();", '', 'album-a poster', 'free to use'],
-  ['the screen can be tapped again meanwhile', "let r; showLoader(['Tucking it into the album']);", 'let r;', 'album-a monthly photo', 'two taps put it in the album once'],
+  ['the screen can be tapped again meanwhile', "let r; showLoader(['Tucking it into the album']);", 'let r;', 'album-a photo', 'its button cannot be tapped'],
   ['Done can be tapped again meanwhile', "if(!ed||ed._saving) return;", 'if(!ed) return;', 'album-a photo', 'two taps put it in the album once'],
   ['a photo goes to the child up now', "rec={id:uid(),babyId:b.id,photoId:pid,caption:ed.captionText", "rec={id:uid(),babyId:state.activeBabyId,photoId:pid,caption:ed.captionText", 'album-a photo', 'under its own child'],
   ['a card goes to the child up now', "babyId:b.id,photoId:pid,caption:slotLabel(month)", "babyId:state.activeBabyId,photoId:pid,caption:slotLabel(month)", 'album-a card', 'under its own child'],
