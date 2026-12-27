@@ -940,7 +940,11 @@ async function until(fn, ms) {
     ok('(' + what + ' is on its way to the server, and no answer yet)', n.length === 1, n); return n[0];
   };
   const open = () => R.evaluate(() => window.__out.length === 1 && window.__settled === false);
-  const answers = async () => { const n = await open(); await R.evaluate(() => window.__out.splice(0).forEach((x) => x.answer())); await sleep(1500); return n && await R.evaluate(() => window.__settled === true); };   // a save goes out a third of a second after it is made
+  /* The answer has to reach the page before anything is judged: a busy machine once took longer than the 1.5 s this waited.
+     Up to 15 s for that, then the same 1.5 s as before for what the page does with it: a save goes out a third of a second later. */
+  const answers = async () => { const n = await open(); await R.evaluate(() => window.__out.splice(0).forEach((x) => x.answer()));
+    for (let i = 0; i < 60 && !(await R.evaluate(() => window.__settled === true)); i++) await sleep(250);
+    await sleep(1500); return n && await R.evaluate(() => window.__settled === true); };
 
   for (const what of Object.keys(SAVES)) {
     if (!(await una())) break;
@@ -950,7 +954,7 @@ async function until(fn, ms) {
     // His baby is his own, and the picture did reach the family it was taken for.
     await R.evaluate(() => { state.babies[0].id = 'bv1'; state.activeBabyId = 'bv1'; state.events.forEach((e) => { e.babyId = 'bv1'; }); persist(); viewingPreg = false; go('album'); }); await sleep(900);
     const before = await onPhone(id);
-    ok('(' + what + ': no answer when she left, nor now that he is in; it comes now)', atLeaving && await answers());
+    ok('(' + what + ': no answer when she left, nor now that he is in; it comes now)', atLeaving && await answers(), { atLeaving, page: await R.evaluate(() => ({ out: window.__out.length, settled: window.__settled })) });
     const his = await onPhone(id), server = await onServerFor(vicUid, id);
     ok('Y ' + what + ' of hers is not on his phone', !his.rows && !his.picture, his);
     ok('Y ' + what + ' of hers is not in his family\'s record', !server.rows && !server.picture, server);
@@ -975,7 +979,7 @@ async function until(fn, ms) {
     const id = await starts(what); if (!id) break;
     await leaves(); const atLeaving = await open();
     if (!(await una())) break;
-    ok('(' + what + ': no answer when she left, nor now that she is back; it comes now)', atLeaving && await answers()); await R.evaluate(() => { try { closeSheet(); hideToast(); } catch (e) {} });
+    ok('(' + what + ': no answer when she left, nor now that she is back; it comes now)', atLeaving && await answers(), { atLeaving, page: await R.evaluate(() => ({ out: window.__out.length, settled: window.__settled })) }); await R.evaluate(() => { try { closeSheet(); hideToast(); } catch (e) {} });
     const inBoth = async () => (await onPhone(id)).rows > 0 && (await onServerFor(unaUid, id)).rows > 0;
     await until(inBoth, 10000); await sleep(700);   // once, and still once a moment later
     const phone = await onPhone(id), server = await onServerFor(unaUid, id);
