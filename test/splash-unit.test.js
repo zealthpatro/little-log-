@@ -427,7 +427,8 @@ function boot(o) {
     ok('the ring is whole: all different lines, turned once', r.length === before.length && new Set(r.map((p) => p[0])).size === r.length && r[0][0] === (before[1] || [])[0], r.map((p) => p[0].slice(0, 10)));
     for (const P of [A, B]) { P.front.add('#llModalOv'); await P.mutate(); await P.advance(500); }
     r = ringOf(ph);
-    ok('and after both load the list: still whole, exactly one new line in the line-up', lineUp(r).length === 8 && new Set(r.map((p) => p[0])).size === r.length && lineUp(r).filter((p) => !before.some((b) => b[0] === p[0])).length === 1, r.map((p) => p[0].slice(0, 10)));
+    const was = lineUp(before).map((p) => p[0]), now = lineUp(r).map((p) => p[0]);
+    ok('and after both load the list: still whole, and only the line shown has left the line-up', lineUp(r).length === 8 && new Set(r.map((p) => p[0])).size === r.length && was.filter((q) => !now.includes(q)).join() === A.shown().q, { left: was.filter((q) => !now.includes(q)), shown: A.shown().q });
   }
   {
     // A later release changed the list: some of what this phone holds is gone from it.
