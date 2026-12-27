@@ -499,6 +499,9 @@ const TREE = [
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
+  /* "We've updated our terms": once, for whoever was here before; and the note's date is the date on terms/. */
+  { name: 'terms-note',     cmd: ['node', 'test/terms-note.test.js', 'url'] },
+  { name: 'terms-note-mut', cmd: ['node', 'test/terms-note.test.js', 'url', '--self-test'], mut: mutOf('test/terms-note.test.js', MUT_APP, 'terms/index.html'), mutOnly: true },
   /* "The default config renders the same home as before, and a locked widget survives any config" (ADR-001 item 5,
      step C; steps A and B are tools/config_check.js and the markers in renderHome). 16 fictional households boot in a
      real browser under every document (none, the compiled defaults, broken, refused noise including own "__proto__"
@@ -786,6 +789,8 @@ const EMU_GATES = [
   { name: 'links-tidy-mut', self: ['node', 'test/links-tidy-emulator.test.js', '--self-test'], mut: mutOf('test/links-tidy-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
   { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'terms-note-emu', self: ['node', 'test/terms-note-emulator.test.js'] }, // closed on one phone, the word about our terms is not said on her other one (real SDK, real rules, real sign-up dates)
+  { name: 'terms-note-emu-mut', self: ['node', 'test/terms-note-emulator.test.js', '--self-test'], mut: mutOf('test/terms-note-emulator.test.js', MUT_APP, 'terms/index.html'), mutOnly: true },
   { name: 'second-tab-emu', self: ['node', 'test/second-tab-emulator.test.js'] }, // her health and her journey open in a second Cubby tab, and stay shut there on a copy older than the server's (real SDK, real rules, real tabs)
   { name: 'second-tab-mut', self: ['node', 'test/second-tab-emulator.test.js', '--self-test'], mut: mutOf('test/second-tab-emulator.test.js', MUT_APP), mutOnly: true },
   /* Lane B (Nov 2026 review D1, D4, P4): no caregiver can read a live link token; two deletions at

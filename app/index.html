@@ -2770,7 +2770,7 @@ function cubbyLayoutClean(raw){
    'feed', so the alert pills move as a group unless their own anchor is reordered. */
 const HOME_WIDGETS = {
   top:    [['coach',0],['consent',1]],
-  feed:   [['away',0],['hero',0],['tips',0],['get-started',0],['guide',0],['teach',0],['nudge',0],['alerts',1],['server',0],['ask',0],['good-read',0]],
+  feed:   [['away',0],['hero',0],['tips',0],['get-started',0],['guide',0],['teach',0],['nudge',0],['alerts',1],['server',0],['terms',0],['ask',0],['good-read',0]],
   alerts: [['dose',1],['vaccine',1],['illness',1],['fever',1],['visit',1],['month',0],['poster',0],['child',0],['preg-weeks',1],['install',0]]
 };
 function cubbyConfigClean(raw){
@@ -3480,7 +3480,7 @@ window.cubbyEmptyPage=function(){
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
   _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
   photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft='';
-  momentsBrowseOpen=false; albumFilter='all'; _doneShot=null;   // her Album as she left it, and the photo she just finished
+  _termsAsk=null; momentsBrowseOpen=false; albumFilter='all'; _doneShot=null;   // her Album as she left it, and the photo she just finished
   try{ hideToast(); }catch(e){}
   try{ hideLoader(); }catch(e){}
   sweepPage(false);
@@ -4343,6 +4343,8 @@ const UI_ACTIONS={
   // The ask cards (askCard): the first-open coach marks and the install card say Got it or Not now.
   dismissCoach:(tab)=>dismissCoach(tab),
   dismissTip:(key)=>dismissTip(key),
+  termsRead:()=>termsRead(),
+  termsClose:()=>termsClose(),
   // The Health log sheets' chips (chipRow): symptom, doctor type, visit reason and doctor, today I noticed.
   pickSymptom:(s)=>pickSymptom(s),
   pickDocRole:(r)=>pickDocRole(r),
@@ -5671,6 +5673,10 @@ function renderHome(){
     if(waits('get-started', w['get-started'])) homeWait['get-started']=1;
     gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });
     if(waits('guide', w.guide)) homeWait.guide=1;
+    // The word about our terms, before the team's card; not while a pill or a request is already up.
+    const pillUp = !!(w.consent || homeOrder('alerts').some(id=>al[id]));
+    w.terms = (!kept && !quiet && !pillUp && !homeHidden('terms')) ? termsNote() : '';
+    waits('terms', w.terms);
     // The team's card (config/app layout.homeCard) ranks after Get started, the celebrations and the guide
     // (20 Nov review: the January Pro card stacked under onboarding) and before the nudge, coach mark, tips
     // and good read. serverCard() spends the session's one ask, so it is built only while nothing holds the
@@ -6278,6 +6284,41 @@ function tipLine(key,text){
   return `<div class="tip-line"><span>💡 ${text}</span><button onclick="dismissTip('${hArg(key)}')">Got it</button></div>`;
 }
 function dismissTip(key){ markSeen('tip_'+key); render(); }
+/* "We've updated our terms", once per person (terms/ section 12 promises a word about a material change).
+   For every account made up to the end (UTC) of the day the terms are dated, because one made earlier that day
+   agreed to the old ones; whoever signs up later agrees to these. An account with no date to read is told.
+   Closing it is kept on her own users doc (termsSeen, read on the boot's one read of it), so her other phone
+   does not say it again. It waits for the server's answer: this phone's copy may not know she closed it there.
+   A quiet strip that asks nothing and blocks nothing, the same words in every stage, a loss included.
+   For the next material change, move TERMS_EDITION with the date on terms/: test/terms-note.test.js fails until
+   the two are the same day. */
+const TERMS_EDITION='2026-12-27';
+let _termsAsk=null;   // the uid the server says has not seen this edition
+window.cubbyTermsSeen=function(uid,seen,sure){
+  if(typeof seen==='string' && seen>=TERMS_EDITION){ if(_termsAsk===uid) _termsAsk=null; }
+  else if(sure) _termsAsk=uid;
+  else return;
+  if(window.LL && window.LL.hhBooted) render();   // the server's answer can land after the first paint
+};
+function termsNote(){
+  let u=null; try{ u=window.LL.auth.currentUser; }catch(e){}
+  if(!u || _termsAsk!==u.uid || hasSeen('terms_'+TERMS_EDITION)) return '';
+  if(Date.parse((u.metadata&&u.metadata.creationTime)||'')>=Date.parse(TERMS_EDITION)+86400000) return '';   // new here
+  return alertPill({edge:'note', glyph:'📄', ink:false, small:true, title:'We’ve updated our terms',
+    sub:'Your family’s records are still yours.',
+    acts:[{label:'Read them', act:'termsRead', kind:'soft'},{label:'Close', act:'termsClose', kind:'quiet'}]});
+}
+function termsClose(){
+  markSeen('terms_'+TERMS_EDITION);
+  try{ if(window.LL.saveTermsSeen) window.LL.saveTermsSeen(TERMS_EDITION); }catch(e){}
+  render();
+}
+function termsRead(){
+  // The way goodReadCard opens a page: the iPhone and Android apps take target=_blank into their own browser.
+  const a=document.createElement('a'); a.href='/terms/'; a.target='_blank'; a.rel='noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  termsClose();
+}
 /* ---- Child stage: the home grows up with the baby. Quick log reshapes by age (feed/nappy/pump
    recede behind "More" once they are a toddler); reversible per baby. ---- */
 function actBtn(onclick,bg,c,ico,label,hint){ return `<button class="action" onclick="${onclick}"><div class="ico" style="background:${bg};color:${c}">${ico}</div><div class="label">${label}</div><div class="hint">${hint}</div></button>`; }
@@ -11677,6 +11718,7 @@ function renderLossHolding(){
         <a class="prof-card" href="/articles/miscarriage-early-pregnancy-loss/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span class="lead" style="background:var(--feed-soft);font-size:20px">🫂</span><div class="cflex"><div class="a">If you need support</div><div class="b">Gentle reading, and helplines that are there day or night</div></div><span class="chev">${I.chev}</span></a>
       </div>
       <button class="btn-ghost" onclick="endLossHolding()" style="color:var(--ink-soft);margin-top:10px">When you're ready, move on from this screen</button>
+      <div style="width:100%;text-align:left">${termsNote()}</div>
       <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
     </div>
   </div>`;
@@ -13579,7 +13621,7 @@ function renderPlanningPartnerHome(p){
   return `<div class="fade-in">
     <div class="greeting">Getting ready, together 🌱</div>
     <div class="greeting-sub">You're on this journey too. Here's the preparation you share, and a few ways to help.</div>
-    ${consentBanners()}
+    ${consentBanners()||termsNote()}
     <div class="preg-card"><div class="pc-ico">🤍</div><div><div class="pc-t">What stays private</div><div class="pc-b">Cycle details stay with ${name?escapeHtml(name):'her'} unless she shares them. What you see here is the preparation you share, never her private record.</div></div></div>
     <div class="sec-title">Getting ready together</div>
     <div class="greeting-sub" style="margin-bottom:10px">${listSub}</div>
@@ -13643,7 +13685,7 @@ function renderPlanningHome(){
   return `<div class="fade-in">
     <div class="greeting">Getting ready 🌱</div>
     <div class="greeting-sub">No pressure, no countdowns. Just gentle preparation for when your little one decides it's time.</div>
-    ${consentBanners()}
+    ${consentBanners()||termsNote()}
     ${feCard}${twwCard}
     <button class="btn-ghost" onclick="openPeriodUpdate()" style="margin-top:2px">🗓️ My period started</button>
     <button class="btn-ghost" onclick="openPlanningSetup()" style="margin-top:2px;color:var(--ink-soft)">Cycle details</button>
@@ -14734,7 +14776,7 @@ function renderPregHome(){
   const homeDev=det?(det.dev[1]||det.dev[0]).t:(data&&data.baby), homeFeel=det?det.feel[0].t:(data&&data.mum);
   return `<div class="fade-in">
     <div class="greeting">${pregGreeting()}</div>
-    ${consentBanners()}
+    ${consentBanners()||termsNote()}
     ${al?`<div class="preg-card" style="border-left:4px solid var(--preg)"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">One day at a time</div><div class="pc-b">However this week feels is okay. We'll go gently, and there's a private place for anything on your mind.</div></div></div>`:''}
     <div class="week-hero">
       <div class="wh-top"><div class="wh-week">${nn?triName(tri):('Week '+wk)}</div><div class="wh-tri">${nn?'':triName(tri)}</div></div>
