@@ -37,6 +37,8 @@ random, seeded, realistic trouble at the real app.
 
 ## The gate runner: tools/gates.js
 
+**GitHub's Chrome is older than the Mac's** (159 against 160 on 27 Dec 2026, from the runner image's readme), and they differ: 160 holds `rel=expect` until the waited element ends, 152 lets go at its opening tag, and CI's 159 failed the way 152 does. To run a browser gate on an older one, set `CHROME_PATH`.
+
 | command | runs |
 |---|---|
 | `node tools/gates.js` | the tree tier: every gate that can judge this checkout (it serves THIS tree on its own port) |

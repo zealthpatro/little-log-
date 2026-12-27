@@ -61,7 +61,10 @@ reason('the home-screen widget keeps its own rules for who it shows (widgetWipe)
 /* The page's own closures: { name: why it may stay }. */
 const CLOSED = {};
 const closed = (why, names) => names.trim().split(/\s+/).forEach((n) => { CLOSED[n] = why; });
-closed('the splash: the app\'s own picture, words and steps, the same for everyone', 'native geo geoWait reduce S idx lead line want wantN po gotN stepN prog rot linesT sp mo gone failed words');
+closed('the splash: the app\'s own picture, words and steps, the same for everyone', 'native geo geoWait reduce S line want wantN po gotN stepN stripT asked prog sp mo gone failed words');
+closed('the opening screen\'s quote: lines from books and Cubby\'s own, about nobody', 'was r turned Q');
+/* The splash's two scripts hold the same two things under one name: its element and its line. A third holder is red. */
+const SHARED = ['sp', 'line'];
 closed('about the phone: whether this page was opened from the iPhone app', 'mark named kept d');
 closed('where a finger is, while it is on the screen', 'active x0 y0 dragging armed startY curY');
 
@@ -111,7 +114,7 @@ function readClosures(html) {
   return { found, twice, n };
 }
 function judgeClosures(html, list) {
-  const { found, twice, n } = readClosures(html), bad = twice.map((k) => k + ' is kept by two closures of the page: give one another name, so that each has its own reason');
+  const { found, twice, n } = readClosures(html), spare = new Set(SHARED), bad = twice.filter((k) => !spare.delete(k)).map((k) => k + ' is kept by two closures of the page: give one another name, so that each has its own reason');
   for (const [k, l] of found) if (!list[k]) bad.push(k + ' (line ' + l + ') is kept by a closure of the page, where cubbyEmptyPage cannot reach it: move it out and clear it, or put it on CLOSED with the reason');
   for (const k of Object.keys(list)) if (!found.has(k)) bad.push(k + ' is on CLOSED, but no closure of the page keeps it any more');
   return { bad, found, n };
@@ -250,6 +253,7 @@ if (!args.includes('--self-test')) {
   ok('(the page\'s own closures as they are have nothing against them)', !judgeClosures(html, CLOSED).bad.length, judgeClosures(html, CLOSED).bad);
   ok('a made-up draft inside a closure of the page turns it red', shut(add('(function(){ var madeUpDraft=""; window.madeUp=function(v){ madeUpDraft=v; }; })();'), CLOSED, /^madeUpDraft /) === 1);
   ok('so does one that borrows a name with a reason', shut(add('(function(){ var active=""; window.madeUp=function(v){ active=v; }; })();'), CLOSED, /^active is kept by two/) === 1);
+  ok('and a third closure holding one of the splash\'s two shared names turns it red', shut(add('(function(){ var line=""; window.madeUp=function(v){ line=v; }; })();'), CLOSED, /^line is kept by two/) === 1);
   ok('and a reason for something no closure keeps', shut(html, Object.assign({ goneDraft: 'x' }, CLOSED), /^goneDraft /) === 1);
   const told = (f, js, re, page) => judgeFile(f, js, page).bad.filter((b) => re.test(b)).length;
   const cut = (f, a, b) => { const t = files[f].replace(a, b); return t === files[f] ? '' : t; };
