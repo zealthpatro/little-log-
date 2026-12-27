@@ -55,6 +55,8 @@ reason('the home-screen widget keeps its own rules for who it shows (widgetWipe)
 
 /* app/onboard-story.js: name: why it may stay. */
 const STORY_STAYS = {};
+STORY_STAYS.kbFull = 'about the phone\'s screen (the tallest the page has been at this width), not a person';
+STORY_STAYS.kbW = 'about the phone\'s width, not a person';
 STORY_STAYS.kbWatching = 'about the phone\'s keyboard, not a person: whether the visual-viewport listeners are on, and they act on whichever story is mounted';
 STORY_STAYS.PATHS = 'the app\'s own step lists, the same for everyone; a moment rewrites only its own empty slot (PATHS.moment = [])';
 

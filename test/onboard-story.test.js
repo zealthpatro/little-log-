@@ -52,7 +52,7 @@ const DASH = /[\u2013\u2014]/;
       function D(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
       D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
       window.Date = D;
-      if (vvFake) { const vv = new EventTarget(); vv.width = innerWidth; vv.offsetTop = 0; Object.defineProperty(vv, 'height', { value: innerHeight, writable: true });
+      if (vvFake) { const vv = new EventTarget(); vv.width = innerWidth; vv.offsetTop = 0; let hh; Object.defineProperty(vv, 'height', { get: () => (hh === undefined ? window.innerHeight : hh), set: (v) => { hh = v; } });   // live like the real one until a test sets it
         Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true }); window.__vv = vv; }
       // a config document planted BEFORE boot, read by the boot's own cache read (?cfgcache=1)
       try { if (cfg) localStorage.setItem('cubby-config-v1', JSON.stringify(cfg)); else localStorage.removeItem('cubby-config-v1'); } catch (e) {}
@@ -889,6 +889,7 @@ const DASH = /[\u2013\u2014]/;
       const r = document.getElementById('obStory'), pri = r.querySelector('.obs-panel:not(.gone) .obs-pri');
       const b = r.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), cls: r.classList.contains('kb'), priBottom: pri ? Math.round(pri.getBoundingClientRect().bottom) : null, ih: window.innerHeight };
     });
+    await p.evaluate(() => document.getElementById('obsName0').focus());   // a keyboard is only ever up for a focused field
     const g0 = await geo();
     await p.evaluate(() => { window.__vv.height = window.innerHeight - 336; window.__vv.offsetTop = 120; window.__vv.dispatchEvent(new Event('resize')); });
     await sleep(200);
@@ -902,6 +903,16 @@ const DASH = /[\u2013\u2014]/;
     await sleep(200);
     const g3 = await geo();
     ok('K3 the keyboard closing puts Continue back where it was', !g3.cls && g3.top === 0 && g3.priBottom === g0.priBottom, { g0, g3 });
+    // K7 iOS shrinks window.innerHeight itself when it scrolls the page for a focused field (real wrapper, 'who are you'
+    // step: innerHeight 778 -> 465 with the keyboard up, visual viewport 416 high at offset 313): still a keyboard
+    await p.evaluate(() => { window.__vv.scale = 1; window.__vv.offsetTop = 0; window.__vv.height = window.innerHeight; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(150);
+    await p.evaluate(() => { const full = window.innerHeight; window.__full = full; window.__ihd = Object.getOwnPropertyDescriptor(window, 'innerHeight'); window.__vv.height = full - 362; window.__vv.offsetTop = 313; Object.defineProperty(window, 'innerHeight', { get: () => full - 313, configurable: true }); window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(250);
+    const g7 = await p.evaluate(() => { const r = document.getElementById('obStory'), b = r.getBoundingClientRect(); return { cls: r.classList.contains('kb'), top: Math.round(b.top), h: Math.round(b.height), full: window.__full }; });
+    ok('K7 innerHeight shrunk by the page scroll (iOS) with a keyboard up: still the visual viewport', g7.cls && g7.top === 313 && g7.h === g7.full - 362, g7);
+    await p.evaluate(() => { Object.defineProperty(window, 'innerHeight', window.__ihd); window.__vv.height = window.innerHeight; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(150);
     // K4 zoom: pinch-zoomed pages shrink visualViewport.height by the zoom (scale 2, half the height) with no keyboard at all
     await p.evaluate(() => { window.__vv.scale = 2; window.__vv.height = window.innerHeight / 2; window.__vv.offsetTop = 200; window.__vv.dispatchEvent(new Event('resize')); });
     await sleep(200);

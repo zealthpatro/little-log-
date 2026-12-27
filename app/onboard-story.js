@@ -741,16 +741,24 @@
      follows the VISUAL viewport while a keyboard is up: top at its offset, as tall as it is, so its own bottom
      (the Continue) rides on top of the keyboard however the page was scrolled. Under 80px short is browser
      chrome, not a keyboard, and a zoomed-in page (height times scale) is not one either. */
-  function kbInset(innerH, vvH) { var k = Math.round(innerH - vvH); return k >= 80 ? k : 0; }
-  var kbWatching = false;
+  function kbInset(fullH, vvH) { var k = Math.round(fullH - vvH); return k >= 80 ? k : 0; }
+  /* window.innerHeight is no reference: when iOS scrolls the page to a field low on the step it shrinks innerHeight
+     by the scroll (778 -> 465 on "who are you", seen in the wrapper), and the keyboard then looked 49px tall. The
+     reference is the visual viewport as it was the last time no field of the story had focus: the page with no
+     keyboard, however tall Safari's own bars make it just then. It stands still while a field has focus. */
+  var kbFull = 0, kbW = 0, kbWatching = false;
   function kbApply() {
     var r = document.getElementById('obStory'), vv = window.visualViewport; if (!r || !vv) return;
-    var k = kbInset(window.innerHeight, vv.height * (vv.scale || 1));   // pinch-zoom shrinks the height too: times the zoom it is the page again
+    var cur = vv.height * (vv.scale || 1);   // pinch-zoom shrinks the height too: times the zoom it is the page again
+    var a = document.activeElement, typing = !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && r.contains(a));
+    if (window.innerWidth !== kbW) { kbW = window.innerWidth; kbFull = 0; }
+    if (!typing || !kbFull) kbFull = Math.max(cur, kbFull ? 0 : window.innerHeight);
+    var k = kbInset(kbFull, cur);
     if (k) { r.style.setProperty('--obs-top', Math.round(vv.offsetTop) + 'px'); r.style.setProperty('--obs-h', Math.round(vv.height) + 'px'); }
     else { r.style.removeProperty('--obs-top'); r.style.removeProperty('--obs-h'); }
     r.classList.toggle('kb', k > 0);
     /* the picture's room above the heading is given up while the keyboard is up, and the field being typed in is kept in view */
-    var a = document.activeElement, sc = r.querySelector('.obs-panel:not(.gone) .obs-scroll');
+    var sc = r.querySelector('.obs-panel:not(.gone) .obs-scroll');
     if (k && a && sc && sc.contains(a)) setTimeout(function () {
       var ar = a.getBoundingClientRect(), cr = sc.getBoundingClientRect();
       if (ar.top < cr.top + 8) sc.scrollTop += ar.top - cr.top - 24; else if (ar.bottom > cr.bottom - 8) sc.scrollTop += ar.bottom - cr.bottom + 24;
