@@ -280,7 +280,7 @@ function ownerProblems(read) {
     if (ARGS.includes('--self-test')) {
       selfTest(tmp);
       for (const f of ['LICENSE.md', 'terms/index.html']) {
-        ok('RED: another owner in ' + f, ownerProblems((x) => (x === f ? read(x).replace(B.OWNER, 'Somebody Else') : read(x))).length === 1);
+        ok('RED: another owner in ' + f, ownerProblems((x) => (x === f ? read(x).replaceAll(B.OWNER, 'Somebody Else') : read(x))).length === 1);
         ok('RED: no copyright line in ' + f, ownerProblems((x) => (x === f ? '' : read(x))).length === 1);
       }
     }
