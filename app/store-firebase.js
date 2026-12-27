@@ -1479,6 +1479,10 @@
   };
 
   var signedInAs = '';   // T101: who signed in on this page, family attached or not
+  /* Whose page this is: what is saved on this phone, or sent, is theirs. Not auth.currentUser: when another account signs in over
+     this one, Firebase says the new one there first, keeps it on the phone (some 50 ms), and only then tells this page, whose
+     teardown lets go of the one before. '' with nobody signed in. */
+  function holder() { var u = auth.currentUser; return u ? signedInAs || u.uid : ''; }
   // Everything drawn for the person who has left goes from the page (app/index.html cubbyEmptyPage says why).
   function emptyPage() { try { if (typeof window.cubbyEmptyPage === 'function') window.cubbyEmptyPage(); } catch (e) { console.warn('empty page', e); } }
   function teardown() {
@@ -4824,7 +4828,7 @@
     // Kept-after-loss memories hit the local cache SYNCHRONOUSLY (the cloud write below is
     // debounced 350 ms, and "Keep my memories" followed by an immediate tab close must stick).
     // Guarded on the boot read so a pre-load persist can't stomp a cache we haven't applied yet.
-    if (pregArchiveLoaded) { var au = auth.currentUser; if (au) savePregArchiveCache(au.uid); }
+    if (pregArchiveLoaded) savePregArchiveCache(holder());
     if (applyingRemote) return; // don't echo remote-applied changes back
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 350);
@@ -4836,6 +4840,8 @@
      knows only the last one sent (pregSeen). A sign-out (`go` is true) sends everything, at once. */
   async function pushNow(go) {
     var areasOnly = !!go && go !== true;
+    // Another account has just signed in over this one: nothing goes out in its name. It all still waits, so teardown keeps it (leaveFamily).
+    if (auth.currentUser && auth.currentUser.uid !== holder()) return;
     if (pushTimer && !areasOnly) { clearTimeout(pushTimer); pushTimer = null; }
     if (!hhRef) return;
     /* Never write the shared record before we have read it. Without this a phone that signed in
@@ -5138,10 +5144,10 @@
   }
   // True: all that is owed is on this phone. False: it is not, and whoever counts on it must send at once.
   function saveOutbox() {
-    var u = auth.currentUser;
-    if (!u || !hhRef || !hhHydrated || outboxAt === null || deletingHere(u)) return false;
+    var uid = holder();
+    if (!uid || !hhRef || !hhHydrated || outboxAt === null || deletingHere({ uid: uid })) return false;
     try {
-      var ob = buildOutbox(), key = outboxKey(u.uid, hhRef.id) + outboxAt;
+      var ob = buildOutbox(), key = outboxKey(uid, hhRef.id) + outboxAt;
       if (ob) localStorage.setItem(key, JSON.stringify(ob)); else localStorage.removeItem(key);
       outboxSaved = !!ob;
       return true;
@@ -5237,7 +5243,8 @@
   }
   function flushPendingPush() {
     leavingNow = true;
-    if (pushTimer) {
+    if (pushTimer && auth.currentUser && auth.currentUser.uid !== holder()) noteOwed(); // pushNow sends nothing just now: it is all kept, and goes on waiting
+    else if (pushTimer) {
       clearTimeout(pushTimer); pushTimer = null;
       // Issues every entry and blob write, and her journey, health and kept memories, before its first await (T95),
       // so all of them in this tick.
@@ -5524,13 +5531,16 @@
     if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; }
     try { dropFamilyFromMemory(); } catch (e) {}
   }
-  // The entries pushNow would have written (its own diff), marked owed so buildOutbox carries them, then saved.
+  // The entries pushNow would have written (its own diff), marked owed so buildOutbox carries them.
+  function noteOwed() {
+    var cur = {};
+    (state.events || []).forEach(function (e) { cur[e.id] = e; });
+    Object.keys(cur).forEach(function (id) { if (knownEvents[id] !== JSON.stringify(stripMeta(cur[id]))) noteEvWrite(id, knownEvents[id]); });
+    Object.keys(knownEvents).forEach(function (id) { if (!cur[id]) noteEvWrite(id, knownEvents[id]); });
+  }
   function saveOwedFor(uid) {
     try {
-      var cur = {};
-      (state.events || []).forEach(function (e) { cur[e.id] = e; });
-      Object.keys(cur).forEach(function (id) { if (knownEvents[id] !== JSON.stringify(stripMeta(cur[id]))) noteEvWrite(id, knownEvents[id]); });
-      Object.keys(knownEvents).forEach(function (id) { if (!cur[id]) noteEvWrite(id, knownEvents[id]); });
+      noteOwed();
       leavingNow = true;
       var ob = buildOutbox();
       if (ob) localStorage.setItem(outboxKey(uid, hhRef.id) + (outboxAt || ''), JSON.stringify(ob));

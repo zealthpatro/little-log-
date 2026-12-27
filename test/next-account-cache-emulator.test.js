@@ -810,7 +810,7 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     /* Unsent entries Yara owes that same family, from an earlier visit here: the switch drops only the leaving
        account's outbox, never the arriving one's (CEO round-2 review of #86, finding 1). */
     const yaraOutbox = 'cubby-outbox:' + yaraUid + ':' + hidW;
-    await P.evaluate((k) => localStorage.setItem(k, JSON.stringify({ v: 1, at: Date.now(), events: { 'yara-unsent': { baseSer: null, evData: null } }, blob: {} })), yaraOutbox);
+    const yaraKept = await P.evaluate((k) => { const v = JSON.stringify({ v: 1, at: Date.now(), events: { 'yara-unsent': { baseSer: null, evData: null } }, blob: {} }); localStorage.setItem(k, v); return v; }, yaraOutbox);
     await signIn(P, 'yara@nextaccount.test');
     ok('Yara signs in over her and boots into a family of her own', await booted(P, yaraUid));
     const hidY = await hidOf(yaraUid);
@@ -825,7 +825,8 @@ const marksOnScreen = (page, mk) => page.evaluate((k) => ({
     ok('W no family Yara owns holds Wren\'s baby or entry', inY.babies.length + inY.events.length === 0, inY);
     const back = await marksIn(hidW, mkW);
     ok('W everything of Wren\'s is still in her family', back.babies.length === 1 && back.events.length === 1, back);
-    ok('W Yara\'s own unsent entries for that family are still on the phone', !!(await P.evaluate((k) => localStorage.getItem(k), yaraOutbox)));
+    const yaraNow = await P.evaluate((k) => localStorage.getItem(k), yaraOutbox);
+    ok('W Yara\'s own unsent entries for that family are still on the phone', yaraNow === yaraKept, { is: yaraNow }); // the very same: gone and written over are both a loss
     await P.browserContext().close();
   }
   }

@@ -39,7 +39,7 @@ function lift(src, name) {
   return null;
 }
 const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow',
-  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'saveOutbox', 'dropOutbox', 'outboxPlaces', 'readOutbox', 'parseOutbox', 'scheduledPush', 'claimOutbox', 'claimAgain', 'takeUpOutbox', 'mergeBlobValue', 'mergeIdList', 'idListOf', 'plainObj', 'ser3', 'reapplyPendingBlobEdits',
+  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'holder', 'saveOutbox', 'noteOwed', 'dropOutbox', 'outboxPlaces', 'readOutbox', 'parseOutbox', 'scheduledPush', 'claimOutbox', 'claimAgain', 'takeUpOutbox', 'mergeBlobValue', 'mergeIdList', 'idListOf', 'plainObj', 'ser3', 'reapplyPendingBlobEdits',
   'replayOutboxEvents', 'flushPendingPush', 'flushOnPageHide', 'timerMoves', 'timerPaths', 'timersLanded', 'plainCopy'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);
@@ -63,7 +63,7 @@ function phone(opts) {
     savePrefs() {}, pregArchiveLoaded: false, applyingRemote: false, syncUid: 'olive', eventsIn: true, booted: true, rerender() {},
     blobBase: opts.blobBase === undefined ? null : clone(opts.blobBase),
     pushTimer: null, pushWhenHydrated: false, hhHydrated: opts.hydrated !== false, lastHhSig: null, pregOwner: null,
-    auth: { currentUser: { uid: 'olive' } },
+    auth: { currentUser: { uid: 'olive' } }, signedInAs: opts.first ? '' : 'olive',
     window: { LL: { role: 'owner', members: { olive: 'owner' }, memberInfo: {}, serverTimestamp: () => 'TS' }, toast() {} },
     navigator: { onLine: true },
     // update(object) as before, or update(name or path, value, ...): a path is kept as its parts, so a dot in one of them cannot hide.
@@ -119,6 +119,15 @@ console.log('\n1. the wiring');
   ok('pushNow notes each entry write before issuing it and settles it when the server answers', /noteEvWrite\(id, knownEvents\[id\]\)[\s\S]*?settleEvWrite\(id, n, ser\)/.test(pn) && /noteEvWrite\(id, oldSer\)[\s\S]*?settleEvWrite\(id, n, undefined\)/.test(pn));
   /* T101: only the LEAVING account's outbox; on a switch currentUser is already the arriving one. */
   ok('sign-out clears it (teardown), the leaving account\'s only', /auth\.currentUser\.uid === leftUid\) dropOutbox\(leftUid, hhRef\.id, outboxAt\)/.test(lift(STORE, 'teardown') || ''));
+}
+
+{
+  const ev = { id: 'eA', type: 'diaper', kind: 'wet', time: 5000, authorId: 'olive' }, st = { events: [ev], meds: [], babies: [], settings: {} };
+  // The page has not been told of a sign-in yet, and there was nobody before her: whoever is signed in is whose page it is.
+  const p = phone({ state: st, first: true }); p.ctx.pushTimer = 7; p.pagehide();
+  ok('the first sign-in on a page: her entry goes out, and is kept under her own name', p.writes.some((w) => w.id === 'eA') && !!(p.outbox() || { events: {} }).events.eA, { writes: p.writes.length, keys: [...p.store.keys()] });
+  const q = phone({ state: st }); q.ctx.pushTimer = 7; q.ctx.auth.currentUser = { uid: 'bea' }; q.pagehide();
+  ok('another account over hers, the page not told yet: nothing goes out, and the entry is kept under her name only', !q.writes.length && q.ctx.pushTimer === 7 && !!(q.outbox() || { events: {} }).events.eA && [...q.store.keys()].every((k) => /olive/.test(k)), { writes: q.writes.length, keys: [...q.store.keys()] });
 }
 
 console.log('\n2. she logs an entry and adds a medicine, and the page is torn down before the push');
