@@ -19,7 +19,8 @@
  *   W  kept with no signal, Cubby closed, then refused: still hers, and it goes up with a later save.
  *   H  someone else signs in on this device while a save of hers waits: each has her own.
  *
- *   node test/archive-whole-record-emulator.test.js [--self-test]     KEPT_ONLY=A,S for some rows
+ *   node test/archive-whole-record-emulator.test.js [--self-test [--part=1/2]]     KEPT_ONLY=A,S for some rows
+ *   --part=1/2: with --self-test, every second broken copy; the rows themselves run with the first part only.
  */
 'use strict';
 const fs = require('fs');
@@ -35,6 +36,7 @@ const PAGE_PROJECT = 'little-log-a9caa'; // the id app/firebase-init.js gives th
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const PW = 'emulator-only-pw-kept';
 const SELF_TEST = process.argv.includes('--self-test');
+const PART = process.argv.find((a) => /^--part=\d+\/\d+$/.test(a)) || '--part=1/1', [part, parts] = PART.slice(7).split('/').map(Number);
 const RULES = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
 
 if (!process.env.KEPT_INNER) {
@@ -48,7 +50,7 @@ if (!process.env.KEPT_INNER) {
   const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '/opt/homebrew/opt/openjdk/bin';
   try {
     execFileSync(path.join(__dirname, 'node_modules', '.bin', 'firebase'), ['emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT,
-      '--config', path.join(scratch, 'firebase.json'), `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test' : ''}`],
+      '--config', path.join(scratch, 'firebase.json'), `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test ' + PART : ''}`],
     { cwd: scratch, env: Object.assign({}, process.env, { KEPT_INNER: '1', PATH: javaBin + ':' + process.env.PATH }), stdio: 'inherit' });
   } catch (e) { process.exitCode = e.status || 1; }
   return;
@@ -469,7 +471,7 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
   };
 
   try {
-    await run('base');
+    if (part === 1) await run('base');
     if (SELF_TEST) {
       console.log('\nbroken copies: each must turn its own row red');
       const cut = (src, a, b) => { if (src.split(a).length !== 2) throw new Error('without throwing: not found once: ' + a.slice(0, 60)); return src.replace(a, () => b); };
@@ -505,7 +507,7 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       ];
       const marked = (c) => Object.assign({}, c, c.store ? { store: 'window.__copy = 1;\n' + c.store } : {}, c.page ? { page: c.page.replace('<head>', '<head><script>window.__copy = 1;</script>') } : {});
       for (let i = 0; i < COPIES.length; i++) {
-        const [n, copy, rows] = COPIES[i], p0 = pass, f0 = fail; if (ONLY.length && !rows.some((r) => ONLY.includes(r))) continue;
+        const [n, copy, rows] = COPIES[i], p0 = pass, f0 = fail; if (i % parts !== part - 1 || (ONLY.length && !rows.some((r) => ONLY.includes(r)))) continue;
         inCopy = true; red = []; await run('m' + i, marked(copy), rows); inCopy = false; pass = p0; fail = f0;
         const staged = red.filter((r) => r[0] === '('), hit = rows.filter((r) => red.some((x) => x.startsWith(r + ' ')));
         ok('broken copy, ' + n + ': ' + rows.join(' and ') + ' red', hit.length === rows.length && !staged.length, red);
