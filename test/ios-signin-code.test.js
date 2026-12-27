@@ -116,12 +116,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
    emulator or endpoint, UI for the app's 60 ms keyboard timer. */
 const { waitFor } = require('./helpers/wait-for');
 const BOOT = 30000, NET = 30000, UI = 10000;
-function get(url) {
-  return new Promise((resolve) => {
-    http.get(url, (res) => { let b = ''; res.setEncoding('utf8'); res.on('data', (d) => { b += d; }); res.on('end', () => resolve({ status: res.statusCode, body: b })); })
-      .on('error', () => resolve({ status: 0, body: '' }));
-  });
-}
+const { getText: get, servedFile } = require('./helpers/served-file');
 
 /* ---------- outer phase: stand the emulators up, then re-run ourselves inside ---------- */
 if (!process.env.IOS_SIGNIN_INNER) {
@@ -253,8 +248,8 @@ const sentAt = {};                         // when the stood-in sender answered 
   staticKid = staticProc;   // the lane's catch stops it too
   for (let i = 0; i < 40 && (await get(`http://localhost:${STATIC_PORT}/app/`)).status !== 200; i++) await sleep(250);
   // The served client must be THIS checkout's, byte for byte, or every verdict below is about another tree.
-  const servedStore = (await get(`http://localhost:${STATIC_PORT}/app/store-firebase.js`)).body;
-  ok('the static server is serving this checkout', servedStore === fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8'));
+  const served = await servedFile(`http://localhost:${STATIC_PORT}/app/store-firebase.js`, path.join(ROOT, 'app', 'store-firebase.js'));
+  ok('the static server is serving this checkout', served.same, served.why);
 
   const front = http.createServer((req, res) => {
     const json = (o, s) => { res.writeHead(s || 200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
