@@ -42,6 +42,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { reportCrash } = require('./helpers/crash-report.js');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
@@ -176,6 +177,7 @@ async function until(fn, ms) {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
     const rec = { label, errs: [], asserts: [], warns: [], page };
+    await reportCrash(page, label);
     page.on('pageerror', (e) => { rec.errs.push(e.message); if (/INTERNAL ASSERTION FAILED/.test(e.message)) rec.asserts.push(e.message.slice(0, 200)); });
     page.on('console', (m) => {
       const t = m.text();
@@ -403,6 +405,7 @@ async function until(fn, ms) {
     /* Her second tab: the same browser context (one IndexedDB, one sign-in). */
     const T2 = { label: 'cara-tab2', errs: [], asserts: [], warns: [] };
     T2.page = await C.page.browserContext().newPage();
+    await reportCrash(T2.page, T2.label);
     T2.page.on('pageerror', (e) => { T2.errs.push(e.message); if (/INTERNAL ASSERTION FAILED/.test(e.message)) T2.asserts.push(e.message.slice(0, 200)); });
     T2.page.on('console', (m) => { const t = m.text(); if (/INTERNAL ASSERTION FAILED/.test(t)) T2.asserts.push(t.slice(0, 200)); if (m.type() === 'warning' || m.type() === 'warn') T2.warns.push(t.slice(0, 200)); });
     if (SDK_DIR) {
@@ -575,6 +578,7 @@ async function until(fn, ms) {
     const foreign = stranger ? await adminPatch('households/' + made.hid, { ownerId: 'someoneElse', members: { someoneElse: 'owner' } }) : true;
     const page = await ctx.newPage();
     const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+    await reportCrash(page, tag);
     await page.evaluateOnNewDocument(() => { setInterval(() => { if (document.getElementById('ll-access-lost')) window.__sawLost = true; }, 30); });
     await stubWidget(page); await holdOn(h)(page);
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -710,6 +714,7 @@ async function until(fn, ms) {
   const secondTab = async (P, label) => {
     const T = { label, errs: [], asserts: [], warns: [], log: [], loads: 0 };
     T.page = await P.page.browserContext().newPage();
+    await reportCrash(T.page, label);
     T.page.on('pageerror', (e) => { T.errs.push(e.message); T.log.push('pageerror ' + e.message.slice(0, 200)); });
     T.page.on('console', (m) => T.log.push(m.type() + ' ' + m.text().slice(0, 200)));
     T.page.on('framenavigated', (f) => { if (f === T.page.mainFrame() && /^http/.test(f.url())) T.loads++; });

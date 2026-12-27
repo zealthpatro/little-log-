@@ -6,7 +6,7 @@
  *   NAPPIES. The monthly memory card, and the Stats tab, said "Diapers" in an app that says nappy.
  *   GUESSES. The family games page said "1 guesses".
  *   ONES.    Found while fixing those: the "At a glance" strips said "1 feeds" and "1 nappies", and
- *            the monthly stats poster painted "1 NAPPIES".
+ *            the monthly stats poster painted "1 NAPPIES" (that style now counts photos, not nappies).
  *
  * Each is read off the real surface: the rendered screen, the calendar file's own bytes, the words
  * drawn onto the card's and the poster's canvas, and the games page answering a stubbed /api/hub.
@@ -178,19 +178,21 @@ const withBaby = () => {
     ok('app/index.html has no hand-built size sentence', src.length > 100000 && lines.length === 0, { lines: lines, bytes: src.length });
   });
 
-  await section('7. the memory card and Stats say nappy', async () => {
+  await section('7. the monthly card and Stats never say diaper', async () => {
     await load(withBaby());
     const card = async (month) => {
       await page.evaluate((m) => { window.__drawn = []; openMemoryCard(m); }, month);
       await sleep(900);
       return page.evaluate(() => window.__drawn.slice());
     };
+    /* Board 5A (founder, 24 Dec 2026): the card no longer tallies feeds, sleep or nappies. It must still be
+       painted, and must still never say diaper. */
     const two = await card(1);
-    ok('the card was painted and its tiles were read', two.includes('Feeds') && two.includes('this month') && two.includes('2'), two);
-    ok('two nappies: the tile says "Nappies"', two.includes('Nappies'), two);
+    ok('the card was painted', two.some((t) => /^1 month\b/.test(t)), two);
+    ok('it tallies no feeds or nappies', !two.some((t) => /feeds|napp(y|ies)|per day|avg/i.test(t)), two);
     ok('and nothing on the card says diaper', !two.some((t) => /diaper/i.test(t)), two.filter((t) => /diaper/i.test(t)));
     const one = await card(0);
-    ok('one nappy: the tile says "Nappy"', one.includes('Nappy') && !one.includes('Nappies') && one.includes('1'), one);
+    ok('the newborn card was painted', one.some((t) => /^Newborn\b/.test(t)), one);
     ok('and nothing on that card says diaper', !one.some((t) => /diaper/i.test(t)), one.filter((t) => /diaper/i.test(t)));
 
     const heads = await textIn('renderStats()', '.stat-card h3');
@@ -257,16 +259,20 @@ const withBaby = () => {
     });
     is('the "At a glance" strips', cells.join(' | '), '1 feed | 1 nappy | 2 feeds | 2 nappies');
 
-    // The poster, through the real way into the editor, with its Monthly stats template.
+    // The poster, through the real way into the editor, with its "This month" style. Board 5A: it counts
+    // the month's photos and tallies nothing, so the singular to hold is the photo's.
     await load(withBaby());
-    const poster = async (day) => {
-      await page.evaluate((when) => new Promise((done) => {
+    const poster = async (day, photos) => {
+      await page.evaluate((when, n) => new Promise((done) => {
         const c = document.createElement('canvas'); c.width = 40; c.height = 40;
+        state.photos = [];
+        for (let i = 0; i < n; i++) { const d = document.createElement('canvas'); d.width = d.height = 40; const x = d.getContext('2d'); x.fillStyle = 'hsl(' + i * 90 + ',50%,60%)'; x.fillRect(0, 0, 40, 40);
+          PhotoStore.map['w' + i] = d.toDataURL('image/png'); state.photos.push({ id: 'w' + i, babyId: 'b1', photoId: 'w' + i, caption: '', createdAt: when - i * 1000 }); }
         photoEditor = null;
         makeMomentFromPhoto(c.toDataURL('image/png'), 'Robin', when);
         const wait = () => (photoEditor ? done() : setTimeout(wait, 50));
         wait();
-      }), CLOCK - 70 * DAY + day * DAY);
+      }), CLOCK - 70 * DAY + day * DAY, photos);
       await sleep(300);
       return page.evaluate(() => {
         photoEditor.template = 'stats'; window.__drawn = [];
@@ -274,11 +280,10 @@ const withBaby = () => {
         return window.__drawn.slice();
       });
     };
-    const first = await poster(10);
-    ok('the stats poster was painted', first.includes('FEEDS / DAY') && first.includes('1'), first);
-    ok('one nappy: the poster says "NAPPY"', first.includes('NAPPY') && !first.includes('NAPPIES'), first);
-    const second = await poster(40);
-    ok('two nappies: the poster says "NAPPIES"', second.includes('NAPPIES') && second.includes('2') && !second.includes('NAPPY'), second);
+    const first = await poster(10, 1);
+    ok('one photo: the poster says "1 photo this month"', first.includes('1 photo this month'), first);
+    const second = await poster(40, 2);
+    ok('two photos: the poster says "2 photos this month"', second.includes('2 photos this month'), second);
   });
 
   ok('no page errors', errs.length === 0, errs);

@@ -69,12 +69,13 @@ async function shoot(page, file, height) {
   await page.reload({ waitUntil: 'networkidle2' });
   await sleep(1800);
 
-  // ---- CLAIM 1: account deletion is reachable from all three full-shell screens (5.1.1(v)) ------
-  for (const screen of ['renderOnboard', 'renderCaregiverWaiting', 'renderLossHolding']) {
+  // ---- CLAIM 1: account deletion is reachable from all four full-shell screens (5.1.1(v)) ------
+  for (const screen of ['renderOnboard', 'renderCaregiverWaiting', 'renderLossHolding', 'renderFamilyWait']) {
     await page.evaluate((fn) => { try { document.getElementById('sheet').classList.remove('show'); } catch (e) {} eval(fn + '()'); }, screen);
     await sleep(400);
     const c = await page.evaluate(() => {
-      const app = document.getElementById('app');
+      // the first open is the full-screen story (#obStory) over #app; its first step carries Settings and Log out
+      const app = document.getElementById('obStory') || document.getElementById('app');
       const labels = [].slice.call(app.querySelectorAll('button,[onclick]')).map((b) => (b.textContent || '').trim()).filter(Boolean);
       return { labels, hasSettings: labels.some((t) => /^Settings$/i.test(t)), hasLogout: labels.some((t) => /log out/i.test(t)) };
     });

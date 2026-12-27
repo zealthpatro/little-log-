@@ -27,6 +27,9 @@
    clashes with site.css; chrome (nav/footer) keeps the shared classes. */
 .whyx{--w-accent:#96496C;--w-ink:#2C2521;--w-soft:#5C544A;--w-faint:#6B6157;--w-line:#EADFC8;--w-cream:#FBF7EF;--w-card:#fff;--w-rose:#8E4F60;--w-rose-bg:#F3E6EA;--w-green:#356E4E;--w-green-bg:#E4F0E8;--w-blue-bg:#DCEAF2;font-size:17px;line-height:1.6;color:var(--w-ink)}
 .whyx .wrap{max-width:760px;margin:0 auto;padding:0 26px}
+/* the line above also wins over .w-hero and .w-story, so their top and bottom space is restated at its weight */
+.whyx .w-hero.wrap{padding-top:52px;padding-bottom:30px}
+.whyx .w-story.wrap{padding-top:8px;padding-bottom:6px}
 .whyx .wide{max-width:1040px;margin:0 auto;padding:0 26px}
 .whyx h1,.whyx h2,.whyx h3{font-family:var(--serif,Fraunces,Georgia,serif);font-weight:600;line-height:1.12;letter-spacing:-.4px;color:var(--w-ink)}
 .w-hero{padding:64px 0 46px;text-align:center}
@@ -124,7 +127,7 @@
 
 <section class="w-story wrap">
   <p class="w-pull">Shared with your circle.<br>And yet, where it matters, <em>yours alone.</em></p>
-  <p>Here's the line we refuse to blur. The baby's day belongs to the whole care circle, partner, grandparents, the nanny, so no one is left guessing. But <strong>a mother's own body is not a family feed.</strong> Your weight, your blood pressure, your glucose, your pregnancy, those live in your space, shared only with the people you choose. And your mood notes can never be shared with anyone, ever. Not by us, not by a setting we could silently flip later. It's built into the lock.</p>
+  <p>We keep one line clear. The baby's day belongs to the whole care circle (partner, grandparents, the nanny), so no one is left guessing. But <strong>a mother's own body is not a family feed.</strong> Your weight, your blood pressure, your glucose, your pregnancy: those live in your space, shared only with the people you choose. And your mood notes can never be shared with anyone, ever. Not by us, not by a setting we could silently flip later. It's built into the lock.</p>
 </section>
 
 <div class="wrap">
@@ -138,9 +141,9 @@
 
 <section class="wide">
   <div class="w-manifesto">
-    <div class="w-eyebrow">Our promises, enforced in the product, not just on this page</div>
+    <div class="w-eyebrow">Our promises, built into the app</div>
     <h2>What Cubby will never do</h2>
-    <p class="sub">A safe place is only safe if some doors are bolted shut. These aren't preferences. They're vows, written into how the app is built.</p>
+    <p class="sub">Some things are not up for negotiation, so we built them into the app itself.</p>
     <div class="w-vow"><div class="x">✕</div><div><div class="b">Never sell or rent your family's data.</div><div class="s">Not to advertisers, not to data brokers, not "anonymised", not ever. Cubby earns from Cubby Pro, from you choosing it, never from you being the product.</div></div></div>
     <div class="w-vow"><div class="x">✕</div><div><div class="b">Never show you ads or load third-party trackers.</div><div class="s">No pixels watching a new parent at their most vulnerable. Your log is encrypted in transit and at rest, and locked to the people you invite by server-side rules, privacy you can verify, not just trust.</div></div></div>
     <div class="w-vow"><div class="x">✕</div><div><div class="b">Never paywall logging or caregiver sharing.</div><div class="s">The core, tracking your baby's day and sharing it with the people who help, stays free, forever. Pro is a little extra delight, never a wall around the basics.</div></div></div>
@@ -156,7 +159,7 @@
     <div class="w-pcard"><div class="k">🤍 Yours, never sold</div><p>No ads, no trackers, never sold. Parents can export the family record as a file anytime.</p><a class="pf" href="/faq/">Your data, your control →</a></div>
     <div class="w-pcard"><div class="k">🤝 Shared by consent</div><p>Nothing is shared until you say so, and you choose with whom. Mood notes can never be shared with anyone.</p><a class="pf" href="/pregnancy/">See the pregnancy space →</a></div>
     <div class="w-pcard"><div class="k">🎁 Free for what matters</div><p>Logging, sharing, your country's vaccine schedule, growth and health, free, always.</p><a class="pf" href="/pricing/">See pricing →</a></div>
-    <div class="w-pcard full"><div class="k">📚 Built on official guidance, and honest about our limits</div><p>Our schedules and articles come from official sources, fetched fresh and verified at the URL. We tell you plainly what we don't yet have, including that we're still appointing a named clinical reviewer.</p><a class="pf" href="/editorial/">Read our editorial process →</a></div>
+    <div class="w-pcard full"><div class="k">📚 Built on official guidance, and honest about our limits</div><p>Our schedules and articles come from official sources, checked against the source pages when written. We tell you plainly what we don't yet have, including that we're still appointing a named clinical reviewer.</p><a class="pf" href="/editorial/">Read our editorial process →</a></div>
   </div>
 </section>
 
@@ -165,7 +168,7 @@
     <div class="w-eyebrow">A note from us</div>
     <p>We didn't set out to build an app. We set out to stop drowning.</p>
     <p>We were two parents with a new baby, a nanny during the day, grandparents who wanted to help, and absolutely no shared idea of what had happened in the last six hours. The feeds lived in one person's head. The worry lived in another's. The photos were scattered across four phones. We tried the existing trackers and they felt like spreadsheets built by people who'd never been awake at 3am: loud, lonely, and a little judgmental.</p>
-    <p>So we built the thing we needed: one calm place, shared with everyone who loved her, private where it counted, ours to keep. The day she arrived, there was no new app to download, the pregnancy simply became her first chapter. That's the whole idea. One story, from two lines to a big kid, that never restarts.</p>
+    <p>So we built the thing we needed: one calm place, shared with everyone who loved her, private where it counted, ours to keep. The day she arrived, there was no new app to download: the pregnancy simply became her first chapter. That's the whole idea. One story, from two lines to a big kid, that never restarts.</p>
     <p>It's still early, and it's still shaped by real families. Every note you send in the app is read by a person, and it changes what we build next. If Cubby makes one 3am feel a little less lonely, it has done its job.</p>
     <div class="sig">The Cubby family<small>Made by parents · shaped by the families using it</small></div>
   </div>

@@ -503,18 +503,21 @@ function checkScale(label, section, prefix, unit, docUnitStrip) {
     while ((m = re.exec(src))) { if (m[0][0] !== '/') out.push(m[0].slice(1, -1)); }
     return out.join('\n;\n');   // ';' between strings: no string's last selector may run on into the next string
   };
-  const classesOf = (texts) => { const set = new Set(); texts.forEach((t) => [...t.matchAll(SEL)].forEach((m) => set.add(m[1]))); return set; };
+  // Nor is a tap handler written into a script's HTML: onclick="f(this.dataset.baby)" is code, not a class.
+  const classesOf = (texts) => { const set = new Set(); texts.forEach((t) => [...t.replace(/\son[a-z]+="[^"]*"/g, '').matchAll(SEL)].forEach((m) => set.add(m[1]))); return set; };
   const planted = "var r = el.getBoundingClientRect(); if (r.bottom > 1) x = a.closest ? a.closest('.row') : null;\n"
-    + "st.textContent = '.planted-cls{color:red} .planted-two:hover{opacity:1}'; // .not-css, in a comment\n";
+    + "st.textContent = '.planted-cls{color:red} .planted-two:hover{opacity:1}'; // .not-css, in a comment\n"
+    + "el.innerHTML = '<button data-x=\"1\" onclick=\"go(this.handled.x)\">Go</button>';\n";
   const pc = classesOf([jsStrings(planted)]);
   ok('a script\'s CSS strings are read: both planted classes counted', pc.has('planted-cls') && pc.has('planted-two'), [...pc]);
   ok('and a lone selector string (a querySelector argument) is not a rule, nor does it eat the next string\'s class', !pc.has('row'), [...pc]);
   ok('and its code is not: `r.bottom >`, `a.closest ?` and a comment add no class', !pc.has('bottom') && !pc.has('closest') && !pc.has('not-css'), [...pc]);
+  ok('nor does a tap handler in its HTML: `this.handled.x`', !pc.has('handled'), [...pc]);
   ok('companion: read whole, the same script would have added bottom and closest', classesOf([planted]).has('bottom') && classesOf([planted]).has('closest'));
   const sheets = blocks.map(decomment).concat(jsNames.filter((f) => /createElement\(\s*['"]style['"]\s*\)/.test(jsSrc[f])).map((f) => jsStrings(jsSrc[f])));
   const clsAll = classesOf(sheets);
   const clsMain = new Set([...MAIN_NC.matchAll(/\.([a-z][a-z0-9-]{1,})\s*[,{ :.]/g)].map((m) => m[1]));
-  const [dAllCls, dMainCls] = D.nums(s4, /\*\*(\d+)\*\* distinct class names carry a rule across the eleven stylesheets, \*\*(\d+)\*\*/) || [];
+  const [dAllCls, dMainCls] = D.nums(s4, /\*\*(\d+)\*\* distinct class names carry a rule across the [a-z]+ stylesheets, \*\*(\d+)\*\*/) || [];
   eq('distinct class names carrying a rule, all stylesheets', dAllCls, clsAll.size);
   eq('and in the main stylesheet alone', dMainCls, clsMain.size);
 

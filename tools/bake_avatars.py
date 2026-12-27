@@ -78,7 +78,9 @@ def cut_paper(im, tol=7, win=11, feather=1.8, despeckle=0.00008):
     lab, _ = ndimage.label(near)
     ids = np.unique(lab[border & near])
     ids = ids[ids > 0]
-    filled = ndimage.binary_erosion(np.isin(lab, ids), iterations=win // 2)
+    # border_value=1: the paper runs on past the frame. Left at 0, the erosion ate the paper along the
+    # edge and every cut-out kept a thin cream ring, which Night showed as four arcs around the cub.
+    filled = ndimage.binary_erosion(np.isin(lab, ids), iterations=win // 2, border_value=1)
 
     keep = ~filled
     # Paper grain occasionally spikes past the threshold and survives as confetti.

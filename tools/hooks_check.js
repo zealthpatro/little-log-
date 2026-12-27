@@ -184,10 +184,11 @@ if (SELF_TEST) {
      everything would pass the line above just as well as one that answers "no" to everything. */
   const askGuard = (paths) => execSync('node ' + JSON.stringify(root + '/tools/sw_cache_guard.js'),
     { input: paths.join('\n'), encoding: 'utf8' }).trim().split('\n').filter(Boolean);
-  const flagged = askGuard(['app/manifest.webmanifest', 'app/index.html', 'icons/icon-192.png']);
+  const flagged = askGuard(['app/manifest.webmanifest', 'app/index.html', 'icons/icon-192.png', 'app/fonts/fonts.css']);
   const ignored = askGuard(['README.md', 'icons/screenshots/01-two-names.png', 'tools/gates.js', 'app/sw.js']);
   ok('the cache guard flags a precached file the old pattern missed',
     flagged.indexOf('app/manifest.webmanifest') >= 0 && flagged.indexOf('icons/icon-192.png') >= 0, flagged);
+  ok('and the fonts it keeps outside ASSETS (FONTS)', flagged.indexOf('app/fonts/fonts.css') >= 0, flagged);
   ok('and it stays quiet on files the service worker does not precache',
     ignored.length === 0, ignored);
 }

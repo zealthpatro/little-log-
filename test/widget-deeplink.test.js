@@ -307,6 +307,12 @@ const LANDS = {
   activity: { sheet: 'Add to the day' }, milestone: { sheet: 'New moment' }, voice: { sheet: '🎙️ Say it' }, health: { view: 'health' }, sleepfix: { sheet: 'Sleep' },
 };
 
+/* A month link lands on that month's finished card (board E1): the title is the month, the words name whose card it is. */
+const MONTH_NAME = { 1: '1 month', 3: '3 months', 12: '1 year', 24: '2 years' };
+const CHILD = { b1: 'Robin', b2: 'Wren' };
+const isMonthCard = (r, m, baby) => r.sheet === MONTH_NAME[m] && r.month === m && r.text.indexOf(CHILD[baby] + "'s monthly card") >= 0
+  && !new RegExp('\\b' + CHILD[baby === 'b1' ? 'b2' : 'b1'] + '\\b').test(r.text);
+
 async function sectionB() {
   console.log('\nB. the browser: every target, the right baby, never Pro');
   const src = await fetchText(BASE + '/app/index.html');
@@ -390,6 +396,8 @@ async function sectionB() {
       await page.evaluate(() => { cardDraft = null; });
       await page.evaluate((u) => window.__zz.L.appUrlOpen({ url: u }), APP + q);
       await page.waitForFunction(() => !sessionStorage.getItem('cubby-dl'), { timeout: 8000 }).catch(() => {});
+      // The card is drawn after its art loads: wait for the picture, not for a number of milliseconds.
+      if (q.indexOf('go=monthcard') >= 0) await page.waitForFunction(() => !cardDraft || !!document.querySelector('#sheet.show img.card-prev'), { timeout: 8000 }).catch(() => {});
       await sleep(600);
       const r = await read();
       if (!keep) await closeHome();
@@ -416,7 +424,7 @@ async function sectionB() {
       const r = await open(u.search);
       let good;
       if (q.get('go') === 'sleep') good = r.sheet === 'Sleep' && (baby === 'both' ? same(r.targets, ['b1', 'b2']) : r.active === baby && same(r.targets, [baby]));
-      else if (q.get('go') === 'monthcard') good = r.sheet === 'Memory card' && r.active === baby && r.month === Number(q.get('m'));
+      else if (q.get('go') === 'monthcard') good = r.active === baby && isMonthCard(r, Number(q.get('m')), baby);
       else good = r.view === 'home' && r.sheet === null && r.active === (baby || 'b1');
       ok(url.replace(APP, '/app/') + ' lands as M12 means it', good, { sheet: r.sheet, view: r.view, active: r.active, targets: r.targets, month: r.month });
       if (/\bPro\b/.test(r.text) || r.proPill) proText.push(url);
@@ -569,8 +577,8 @@ async function sectionB() {
     const pc11 = await proCalls();
     // The card is drawn for the baby that is active when it opens (its name, its numbers, memCandPhoto's photo), so the
     // baby must be applied BEFORE it opens: the sheet's own words name her.
-    ok('B11 monthcard opens Wren\'s month 3 card, as Home\'s "See it" does', mc.sheet === 'Memory card' && mc.active === 'b2' && mc.month === 3 && /\bWren's\b/.test(mc.text) && !/\bRobin's\b/.test(mc.text), mc);
-    ok('B11 m=12 opens the 1-year card, the month kept as a number', my.sheet === 'Memory card' && my.month === 12 && /\bRobin's\b/.test(my.text), my);
+    ok('B11 monthcard opens Wren\'s month 3 card, as Home\'s "See it" does', mc.active === 'b2' && isMonthCard(mc, 3, 'b2'), mc);
+    ok('B11 m=12 opens the 1-year card, the month kept as a number', my.active === 'b1' && isMonthCard(my, 12, 'b1'), my);
     ok('B11 the month card shows no Pro mark and never calls openPro', !/\bPro\b/.test(mc.text) && !mc.proPill && !/\bPro\b/.test(my.text) && !my.proPill && pc11 === 0, { proPill: mc.proPill, pc11, text: mc.text.slice(0, 200) });
     ok('B11 m outside 1..600: Home, nothing opened, the active baby unchanged', mx.sheet === null && mx.view === 'home' && mx.active === 'b1', mx);
     ok('B11 no m: Home, nothing opened, the active baby unchanged', mn.sheet === null && mn.view === 'home' && mn.active === 'b1', mn);

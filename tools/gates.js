@@ -91,6 +91,7 @@ const TREE = [
   { name: 'reminder-claims', cmd: ['python3', 'tools/reminder_claims_check.py', '--self-test'] },
   { name: 'claude-md',      cmd: ['node', 'tools/claudemd_check.js', '--self-test'] },
   { name: 'hooks',          cmd: ['node', 'tools/hooks_check.js', '--self-test'] },
+  { name: 'window-const',   cmd: ['node', 'tools/window_const_check.js', '--self-test'] }, // a window.X read of a top-level const/let/class is always undefined
   /* One Node major everywhere, .nvmrc's: every setup-node step reads it and this node runs it (CI on 22 hid a hang the Mac's 26 never had, PR #90). */
   { name: 'node-parity',    cmd: ['node', 'tools/node_parity_check.js', '--self-test'] },
   /* Every route worker.js serves is in run_worker_first; an unlisted one is answered by the asset layer
@@ -100,6 +101,13 @@ const TREE = [
   /* The daily merge train (docs/RELEASE-TRAIN.md): green PRs only, CACHE-only sw.js conflicts settled,
      real conflicts skipped and aborted, CACHE ends above production. Real git in a temp repo. */
   { name: 'train',          cmd: ['node', 'tools/train.js', '--self-test'] },
+  /* test/helpers/app-record.js, which holds a test's hand-written record against one the app saved in the same run. */
+  { name: 'app-record',     cmd: ['node', 'test/helpers/app-record.js', '--self-test'] },
+  /* Two functions of one name in one scope: the later one wins and nothing says so. Read with Node's own acorn. */
+  { name: 'name-twice',     cmd: ['node', 'tools/name_twice_check.js'] },
+  { name: 'name-twice-red', cmd: ['node', 'tools/name_twice_check.js', '--self-test'] },
+  { name: 'left-on-page',   cmd: ['node', 'tools/left_on_page_check.js'] }, // every variable the page changes is cleared when someone leaves, or is on the list with its reason
+  { name: 'left-on-page-red', cmd: ['node', 'tools/left_on_page_check.js', '--self-test'] },
   /* Claims the app does not keep (item-by-item sharing, 170 countries, export for everyone). */
   { name: 'claims-truth',   cmd: ['python3', 'tools/claims_truth_check.py'] },
   { name: 'claims-truth-red', cmd: ['python3', 'tools/claims_truth_check.py', '--self-test'] },
@@ -107,6 +115,11 @@ const TREE = [
      (docs/clinical-review/approved.json; reviewer details stay private in $CUBBY_SIGNOFFS) or a 14-day
      safety fix (docs/clinical-review/safety-fixes.json); other pages hold at tools/clinical-lock-baseline.json. */
   { name: 'clinical-lock',  cmd: ['node', 'tools/clinical_lock_check.js', '--self-test'] },
+  /* One-command rollback (OPERATIONS.md, "If the app crashes after a release"): a temp origin and clone, the
+     revert is right, CACHE moves forward past main and live, a dry run changes nothing, refusals refuse. */
+  { name: 'rollback',       cmd: ['node', 'tools/rollback.js', '--self-test'] },
+  /* The iOS launch smoke grades the NEWEST installed iOS runtime, never an older one with an iPhone on it. */
+  { name: 'ios-sim-pick',   cmd: ['node', 'tools/ios_sim_pick.js', '--self-test'] },
   { name: 'deploy-excl',    cmd: ['node', 'tools/deploy_exclusion_check.js', '--self-test'] },
   /* What ships is a built copy of this tree (tools/build_site.js): our comments out, nothing else changed. Every
      other gate grades the source, so this one holds the two together. */
@@ -116,6 +129,10 @@ const TREE = [
   { name: 'gate-downloads',  cmd: ['node', 'tools/gate_downloads.js', '--self-test', 'url'] },
   /* What the summary prints of a failing gate: every FAIL line and the 3 after it survive the elision. */
   { name: 'failure-excerpt', cmd: ['node', 'tools/gates.js', '--self-test-excerpt'] },
+  /* A page error in a test with the real Firestore client says where it happened and what the server had just sent,
+     never what was in it (24 Dec 2026). --self-test breaks the helper seven ways first.
+     'url' because it opens Chrome: it serves its own page and ignores the address. */
+  { name: 'crash-report', cmd: ['node', 'test/crash-report.test.js', '--self-test', 'url'] },
   /* Every gate has a time limit (run() below): a gate that never ends, and what it started, are killed, its FAIL line
      names the limit and its last line, the next gate runs; each signal the runner ends on takes the running gate
      with it; the header names the gates with no recorded time. Against a real runner in a temp tree, with thirteen
@@ -138,7 +155,9 @@ const TREE = [
      and tools/web_shots.js; other servers still close their own, and nothing checks adoption. Real sockets. */
   { name: 'close-server',    cmd: ['node', 'tools/close_server.js', '--self-test'] },
   { name: 'preg-tick-race', cmd: ['node', 'test/preg-tick-race.test.js', 'url'] },
+  { name: 'quick-saves',    cmd: ['node', 'test/quick-saves.test.js', 'url'] }, // the server's answer to one save never takes away the next, not yet sent
   { name: 'two-caregivers', cmd: ['node', 'test/two-caregiver-journey.test.js', 'url'] },
+  { name: 'wide-sheet',     cmd: ['node', 'test/wide-sheet.test.js', 'url'] },   // a closed sheet never peeks under the framed wide layout (iPad, desktop)
   { name: 'mkt-contrast',   cmd: ['node', 'tools/marketing_contrast_check.js', 'url'] },
   { name: 'type',           cmd: ['node', 'tools/type_check.js', 'url'] },
   /* config/app reaches every phone with no deploy and no review, so the validator in front of it is
@@ -150,12 +169,35 @@ const TREE = [
   /* nav-links(live)'s matcher, held red against this repo's own 404 page, and its live half held to node:https
      (fetch() sends no navigation header, so it passed against the broken production). */
   { name: 'nav-links',      cmd: ['node', 'tools/live_nav_check.js', '--self-test'] },
+  /* The post-deploy boot check's rules held red without a browser: an uncaught error, a first screen never
+     reached, a missing engine, a CACHE behind the checkout, health or AASA not 200 (each against a staged
+     server), and the wiring: nav-links(live) runs it and .github/workflows/live-boot.yml retries and files prod-down. */
+  { name: 'live-boot',      cmd: ['node', 'tools/live_boot_check.js', '--self-test'] },
   /* The alert pills are one component now, and their buttons are named actions run by one listener.
      The contract (escaped text, ids as data, a closed registry) is held statically here... */
   { name: 'alert-pill',     cmd: ['node', 'tools/alert_pill_check.js', '--self-test'] },
   /* The second component, the icon-title-subtitle row, held the same way; it also ratchets the
      hand-written .set-item rows that are left, so they can only move onto it. */
   { name: 'set-item',       cmd: ['node', 'tools/set_item_check.js', '--self-test'] },
+  /* The third, the card that asks her one thing (coach marks, the install card, the team's card from
+     config). Seen red on a5d014c8, the tree before it: 11 of 13 checks. Its calls come from tools/js_scan.js,
+     which lexes the scripts, and check 13 runs the real call sites. It ratchets the cards the modules
+     still write themselves and the other ask looks, so none can grow. */
+  { name: 'ask-card',       cmd: ['node', 'tools/ask_card_check.js', '--self-test'] },
+  /* The fourth component, the chip rail (chip, chipRow): the Health log sheets' rails, one of which carried a
+     doctor's id, written by any member of the circle, inside an onclick string. Escaping, actions as values,
+     the class, the icon, the rail, two goldens, purity, the four sheets, exact ratchets on the hand-written
+     chips and rails left (20 and 12), registry acts and raw text at every call, and exactly seven call sites.
+     Seen red on ff530a4c, the tree before it: 12 of 12 checks. */
+  { name: 'chip',           cmd: ['node', 'tools/chip_check.js', '--self-test'] },
+  /* The fifth component, the segmented control (segRow): 17 strips were hand-written, 16 of them with onclick
+     strings (a guardian's uid, which a member of the circle writes, among their values), plus setItem's own.
+     Escaping, actions as values, the classes, ids and group label, the strip, three goldens, purity, an
+     exact ratchet at 0 on hand-written .seg and .seg-full however the class is built (a ternary, a
+     concatenation, className, classList), registry acts and raw text at every call (setItem's strips too),
+     exactly 18 call sites with no other use, and every option's label matching the value it sends (On sends
+     true, Boy sends M, by a table in the gate). Seen red on 3e11a036, the tree before it: 12 of 12. */
+  { name: 'seg',            cmd: ['node', 'tools/seg_check.js', '--self-test'] },
   /* Layer 2: the words of the Pro sheet and one home card can come from config/app. Held to a written
      contract: today's sheet with no layout, closed lists, the card after the alerts and never in loss. */
   { name: 'sdui-layout',    cmd: ['node', 'tools/sdui_layout_check.js', '--self-test'] },
@@ -168,6 +210,8 @@ const TREE = [
      dose pill, not any pill: the month card sits beside it 89 days a year. It cannot judge a missed
      "set times" slot in the four minutes around midnight, and fails there rather than guess. */
   { name: 'medalarm',       cmd: ['node', 'tools/medalarm_test.js', 'url'] },
+  /* One dose, one alert, however many tabs are open; and a tab nobody is looking at never uses the alert up. */
+  { name: 'medalarm-tabs',  cmd: ['node', 'tools/medalarm_two_tabs_test.js', 'url', '--self-test'], mut: mutOf('tools/medalarm_two_tabs_test.js', MUT_APP, 'tools/gate_downloads.js') },
   { name: 'grid',           cmd: ['node', 'tools/grid_check.js'] },
   { name: 'type-scale',     cmd: ['node', 'tools/type_scale_check.js'] },
   /* design-doc checks design/DESIGN-SYSTEM.md against the code in both directions, which is the
@@ -183,8 +227,20 @@ const TREE = [
   { name: 'touch-target',    cmd: ['node', 'tools/touch_target_check.js', 'url'] },
   { name: 'ipad-duo-polish', cmd: ['node', 'test/ipad-duo-polish.test.js', 'url'] },
   { name: 't88-ios-email-first', cmd: ['node', 'test/t88-ios-homescreen-email-first.test.js', 'url'] },
+  /* While Cubby keeps things quiet for one parent, her Home congratulates nobody and offers nothing; a dose, a vaccine,
+     an illness, a fever and a visit still show. --self-test: 11 broken copies, each turns its own row red. */
+  { name: 'quiet-home',      cmd: ['node', 'test/quiet-home.test.js', 'url', '--self-test'], mut: mutOf('test/quiet-home.test.js', MUT_APP) },
   { name: 't86-loss-notes', cmd: ['node', 'test/t86-loss-notes.test.js', 'url'] },
   { name: 't87-undo-firstrun-meds', cmd: ['node', 'test/t87-undo-firstrun-meds.test.js', 'url'] },
+  /* T124: Undo and the reminder, tapped with page.touchscreen at their own place, never .click(); the five
+     Undo toasts at 390 and 320, light and night. Red on main: Undo inherited .toast's pointer-events:none. */
+  { name: 'toast-tap', cmd: ['node', 'test/toast-tap.test.js', 'url'] },
+  /* Every tab, Settings, a sheet and each toast state: a visible control a touch cannot reach (pointer-events:none),
+     or an invisible layer that catches one, is red. Red on main for both T124 faults; --self-test plants one of each. */
+  { name: 'tap-reach', cmd: ['node', 'test/tap-reach.test.js', 'url'] },
+  // T126: Undo toasts one line at 390 and never cut at 320; Undo stays 8 s and its clock stops under a finger
+  { name: 'toast-fit', cmd: ['node', 'test/toast-fit.test.js', 'url'] },
+  { name: 'tap-reach-self', cmd: ['node', 'test/tap-reach.test.js', 'url', '--self-test'] },
   { name: 'contrast',        cmd: ['node', 'tools/contrast_check.js', 'url'] },
   { name: 'motion',          cmd: ['node', 'tools/motion_check.js', 'url'] },
   { name: 'surface-token',   cmd: ['node', 'tools/surface_token_check.js', 'url'] },
@@ -207,6 +263,9 @@ const TREE = [
   { name: 'perf',           cmd: ['node', 'tools/perf_check.js', 'url'] },
   { name: 'home-truth',     cmd: ['node', 'tools/home_truth_check.js', 'url'] },
   { name: 'report-truth',   cmd: ['node', 'tools/report_truth_check.js', 'url'] },
+  { name: 'bottle-units',   cmd: ['node', 'tools/bottle_units_check.js', 'url'] }, // 01: bottle totals are one physical amount whatever the unit or order: day recap, copied week, printed report, the unit toggle
+  { name: 'voice-nap',      cmd: ['node', 'tools/voice_nap_check.js', 'url'] }, // "she is awake" ends a running nap; a spoken unit leaves the household's unit
+  { name: 'photo-export',   cmd: ['node', 'tools/photo_export_check.js', 'url', '--self-test'], mut: mutOf('tools/photo_export_check.js', MUT_APP) }, // the copy a family downloads holds every photo their record names, and says what this phone does not hold yet
   { name: 'info-dot',       cmd: ['node', 'tools/info_dot_check.js', 'url'] },
   { name: 'flow-walk',      cmd: ['node', 'tools/flow_walk.js', 'url'] },
   { name: 'sleep-timer',    cmd: ['node', 'tools/sleep_timer_check.js', 'url'] },
@@ -221,9 +280,16 @@ const TREE = [
   { name: 'poster-layout',   cmd: ['node', 'tools/poster_layout_check.js', 'url'] },
   { name: 'album-copy',      cmd: ['node', 'tools/album_copy_check.js', '--self-test'] },   // Album copy (T51): no em dash, possessive inside the bold name; seen red on 4db9d98e
   { name: 'grow-video',      cmd: ['node', 'test/grow-video.test.js', 'url'] },   // Watch them grow (6A): seen red on 6731b9de before the feature, 16 of 25 failing
+  { name: 'album-s2',        cmd: ['node', 'test/album-s2.test.js', 'url'] },   // Album S2 + boards 1A-5A (founder 24 Dec 2026); seen red on 34f1d47a, 54 of 64 failing
+  { name: 'card-text',       cmd: ['node', 'test/card-text.test.js', 'url'] },   // words drawn on a photo never touch; seen red on 0023ee72
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
-  { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url'] },
+  { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url', '--self-test'] },
+  /* Today's rhythm (spec 2026-12-24): the hand-over note is an allowlist, planted medicine, mood and pregnancy entries
+     never reach it; midnight, a clock change and twins. Pure node, plus the sheet's and the card's own code from index.html
+     run in node. Every broken copy listed in the file seen red. */
+  { name: 'rhythm',          cmd: ['node', 'tools/rhythm_check.js', '--self-test'], mut: mutOf('tools/rhythm_check.js', 'app/rhythm.js', 'app/index.html', 'app/sw.js') },
+  { name: 'changed',         cmd: ['node', 'tools/changed_check.js', '--self-test'], mut: mutOf('tools/changed_check.js', 'app/changed.js', 'app/rhythm.js', 'app/since-rules.js', 'app/usage-allowlist.js', 'app/index.html') },
   { name: 'fever-net',       cmd: ['node', 'tools/fever_safety_net_check.js', 'url'] },
   { name: 'family-entry',    cmd: ['node', 'tools/family_entry_mode_check.js', 'url'] },
   { name: 'first-entry',     cmd: ['node', 'tools/first_entry_line_check.js', 'url'] },
@@ -239,6 +305,20 @@ const TREE = [
   { name: 'week-detail',     cmd: ['node', 'tools/week_detail_check.js', 'url'] },   // every week-detail line sourced and text-locked; partner heading; nothing after a loss
   { name: 'timer-banner',    cmd: ['node', 'tools/timer_banner_tap_check.js', 'url'] },
   { name: 'jaundice',        cmd: ['node', 'tools/jaundice_symptom_check.js', 'url'] },
+  /* The ask card, tapped for real: a coach mark's Got it and the install card's Not now remember what they
+     should, and Add to home screen reaches the guided install. The static ask-card gate holds the markup.
+     Seen red on a copy whose Got it, Not now and Add to home screen each carried the wrong action or value. */
+  { name: 'ask-card-taps',   cmd: ['node', 'tools/ask_card_taps_check.js', 'url'] },
+  /* The chip rail, tapped for real in the four Health sheets: each tap lands in the draft the sheet saves, a
+     doctor is chosen and let go by the id the household wrote, and an id with quotes, brackets and an
+     ampersand arrives exactly. Seen red on a copy whose doctor chip dropped its id. */
+  { name: 'chip-taps',       cmd: ['node', 'tools/chip_taps_check.js', 'url'] },
+  /* The segmented controls, tapped for real at 320px: every button of every strip, each as a round trip with
+     the state read before and after (Log and Album's tabs, the stage sheet, the sex control in four sheets,
+     reminders, news and Offers, quiet hours, guardians with a uid carrying quotes and brackets, the guess
+     game and every reveal, gentle mode, every condition, glucose timing, nausea). After each tap the strip
+     shows its options and marks what the state says. Seen red on 42 copies, each breaking one button. */
+  { name: 'seg-taps',        cmd: ['node', 'tools/seg_taps_check.js', 'url'] },
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },
@@ -276,6 +356,16 @@ const TREE = [
   /* The built copy (what ships) in Chrome: every page the same document as its source, and the app boots the same.
      It serves both trees itself, so it ignores the url, which marks it as a browser gate. */
   { name: 'built-app',      cmd: ['node', 'tools/build_site_check.js', '--browser', 'url'] },
+  /* Nunito Sans and Fraunces are kept from the first open and after every release, in a real Chrome with the server
+     gone; a font answering 500 or never answering does not hold up a new version. Seen red on bd7284b3 (#130), and
+     on four breaks: the fonts put in ASSETS, no time limit, a cached fonts.css trusted, a 500 kept. Its own
+     servers; 'url' only marks it as a Chrome gate. */
+  { name: 'offline-fonts',  cmd: ['node', 'test/offline-fonts.test.js', 'url'] },
+  /* A link into Cubby (each home-screen shortcut, an invite, a sign-in link) opens the saved app with no signal and
+     when our server answers 5xx, on a server that redirects /app/index.html as production does: that redirect broke
+     it on the live site only. A 404 stays a 404 and no error is saved. Its own servers. */
+  { name: 'sw-saved-app',   cmd: ['node', 'test/sw-saved-app.test.js', 'url'] },
+  { name: 'sw-saved-app-mut', cmd: ['node', 'test/sw-saved-app.test.js', 'url', '--self-test'], mut: mutOf('test/sw-saved-app.test.js', MUT_APP), mutOnly: true },
   /* The one splash, frame by frame from the first paint: never a loader, never two splashes, never a
      blank frame, gone once the first screen is up; and the iOS launch screen waits for it (launchAutoHide
      false, a safety hide at 8 s, and a NATIVE one in native-ios/App/CubbyLaunch.swift that gives touches
@@ -286,6 +376,11 @@ const TREE = [
      from the app's real safe areas (a Face ID iPad was 20 pt off), the lines restart after the fail card.
      Seen red on 91eda505. */
   { name: 'splash-unit',    cmd: ['node', 'test/splash-unit.test.js'] },
+  /* The native launch screen as the system is handed it: no launch image over 1024 px (a 2732 px one drew
+     every cold start BLACK until 2026-12-17), every image and colour the storyboard names exists, also in the
+     compiled Assets.car, cream in dark mode too, and the bear's size and place are the web splash's. Goes red
+     on purpose five or six ways each run (the plants). Seen red on 75551407, the 49.1 build. */
+  { name: 'launch-screen',  cmd: ['node', 'tools/launch_screen_check.js'] },
   /* A boot script lost or broken (store-firebase.js, firebase-init.js) gives a calm card and "Try again",
      never a blank screen with nothing to tap. Seen red on gh/main 747bfdfe (body '' for 12 s). */
   { name: 'boot-lost-script', cmd: ['node', 'test/boot-lost-script.test.js', 'url'] },
@@ -304,10 +399,11 @@ const TREE = [
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
+  { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
   { name: 'boot-one-account', cmd: ['node', 'test/boot-one-account.test.js'] }, // a boot answers only the account it started for (red on main 0ad138a3)
-  { name: 'quick-close',    cmd: ['node', 'test/quick-close.test.js'] },    // an entry logged just before a reload or close is kept: flush on hide, outbox, guarded replay
+  { name: 'quick-close',    cmd: ['node', 'test/quick-close.test.js'] },    // an entry logged just before a reload or close is kept: flush on hide, outbox, guarded replay, her own unanswered save is never someone else's change (T120)
   { name: 'history-failsafe', cmd: ['node', 'test/history-after-failsafe.test.js'] }, // a failsafe boot still reads the whole history (red on gh/main 747bfdfe)
   { name: 'outbox-boot',    cmd: ['node', 'test/outbox-old-entry.test.js'] },  // a stored outbox never stops the boot; an old entry's edit is kept (red on gh/main 747bfdfe)
   { name: 'refused-save',   cmd: ['node', 'test/refused-save-toast.test.js'] }, // a refused save is said once, in DESIGN.md §A7 voice (red on gh/main 747bfdfe)
@@ -335,6 +431,12 @@ const TREE = [
      every page load; a sign-in link looped on it, 16 Nov 2026) and keeps a token invite link. --self-test
      first turns every rule red on a mutated copy of app/native-bridge.js. */
   { name: 'native-deeplink', cmd: ['node', 'test/native-deeplink.test.js', '--self-test'] },
+  /* Apple's privacy manifest: parses, tracking false, no tracking domains, and bundled by cap_ios_configure.rb.
+     Tracked files only, never the local ios/ project. --self-test stages nine failures first. */
+  { name: 'privacy-manifest', cmd: ['node', 'tools/privacy_manifest_check.js', '--self-test'] },
+  /* The native error page shows only for a real failure (offline, site unreachable), never for a cancelled load
+     (-999) that is a sign-in or invite link arriving. Compiles native-ios/CubbyLoadFailure.swift on a Mac. */
+  { name: 'native-error-page', cmd: ['node', 'tools/native_error_page_check.js', '--self-test'] },
   { name: 'sender-name', cmd: ['node', 'test/sender-name.test.js'] },   // a sender's own name never reads as an address or a claim
   { name: 'funnel-steps',   cmd: ['node', 'tools/funnel_steps_check.js', 'url'] },
   /* The plan, both allowlists and the App Store answers agree (admin spec §14 tracking-plan, extended).
@@ -377,6 +479,14 @@ const TREE = [
      three setItem rows and one closed fold, no emoji, a short sub; the privacy line on the baby and feed sheets;
      the greeting by first name; "Bo is all set up". Seen red on main 0ad138a3 (38 failed). */
   { name: 'onboarding-calm', cmd: ['node', 'test/onboarding-calm.test.js', 'url'] },
+  /* The full-screen first open (app/onboard-story.js, founder 24 Dec 2026): every path by real clicks and the
+     records it leaves, no auto-advance and no tap zones, back edits rather than duplicates, the joining partner,
+     See the welcome again writes nothing, config words, skips and rollout off, the R1/C7 primer, offline, copy,
+     reduced motion, 320 by 640, the reminder ask. Seen red on 14 mutated trees, each on its own line: auto-advance (B1), a dropped
+     privacy line (A5), a second baby on back (C2), a dose in the primer (I2), an em dash (K1), no reduced-motion
+     fade (L1), a skip of who (H4), replay that persists (G4), replay that counts (G4), replay choices live (G2),
+     a too-wide title (N1), the button pushed off screen (N2), the story left over a caregiver screen (E4), the phone asked cold after Not now (I5). */
+  { name: 'onboard-story',   cmd: ['node', 'test/onboard-story.test.js', 'url'] },
   /* Font-harness findings (17 Dec 2026): at 320px the first-run chooser's top (the "Cubby" wordmark) sat above
      scrollTop 0, and the running-timer banner pushed Stop past its edge; and a cold load fetched the same
      variable-font bytes once per weight. Seen red on main 94a92a31 (v506): 28 failed. --self-test stages each
@@ -479,6 +589,7 @@ TREE.push(
      naming its path, the backup posture (A-14) run on flipped copies. */
   { name: 'android-configure', cmd: ['node', 'test/android-configure.test.js'] },
   { name: 'test-wiring',    cmd: ['node', 'tools/test_wiring_check.js', '--self-test'] },
+  { name: 'swapped-copy',   cmd: ['node', 'tools/swapped_copy_check.js', '--self-test'] }, // a test that serves its own copy of an app file bypasses the service worker, or it may run the real one
   /* The pre-push refusal of product code with no test, proven in a throwaway repo. */
   { name: 'change-test',    cmd: ['node', 'tools/change_test_check.js', '--self-test'] },
   /* The real .githooks/pre-push, fed git's stdin: main refused up front, no gates on a branch push, and the
@@ -511,6 +622,7 @@ TREE.push(
   { name: 'family-portrait', cmd: ['node', 'tools/family_portrait_check.js', 'url'] },
   { name: 'household-name', cmd: ['node', 'tools/household_name_check.js', 'url'] },
   { name: 'invite-arrival', cmd: ['node', 'tools/invite_arrival_check.js', 'url'] },
+  { name: 'invite-while-open', cmd: ['node', 'test/invite-while-open.test.js', 'url', '--self-test'] },   // T139: an invite link into the open, signed-out app
   { name: 'mkt-type',       cmd: ['node', 'tools/marketing_type_check.js', 'url'] },
   { name: 'rerender',       cmd: ['node', 'tools/rerender_gate.js', 'url'] },
   { name: 'avatar',         cmd: ['node', 'tools/avatar_test.js', 'url'] },
@@ -538,6 +650,7 @@ TREE.push(
   { name: 'widget-snapshot', cmd: ['node', 'test/widget-snapshot.test.js', 'url'] },   // the shared since-rules, both copies, held equal
   { name: 'widget-native-contract', cmd: ['node', 'test/widget-native-contract.test.js'] },   // the exact payload the web sends passes the binary's acceptance rules (owner tag, version, keys, plugin args), read from the Swift when present (T98)
   { name: 'widget-parity', cmd: ['node', 'tools/widget_parity_check.js', '--self-test'] },   // the widget copy rules, the Quick-action fields and the generated files
+  { name: 'widget-fonts',  cmd: ['node', 'tools/woff2_to_ttf.js', '--self-test'] },   // the widget's TTFs come from app/fonts through this converter
   { name: 'widget-logger', cmd: ['node', 'test/widget-logger.test.js', 'url'] },   // every new log carries its author (nine doors), and today's sync author rule is pinned
   { name: 'sw-idle-reload', cmd: ['node', 'test/sw-idle-reload.test.js', 'url'] },   // a new build reaches an open app, never over a sheet, a field, an unsent write or a sign-in ('url' marks it as needing Chrome; it serves itself)
   { name: 'widget-deeplink', cmd: ['node', 'test/widget-deeplink.test.js', 'url'] },   // widget and shortcut links: the right sheet, the right baby, once per launch, never Pro
@@ -591,7 +704,14 @@ const LIVE_GATES = [
   { name: 'admin(live)',      cmd: ['node', 'tools/admin_live_check.js'] },
   /* The sign-in link and a shared game link, asked the way a BROWSER asks (a navigation): from 8 Jul to
      17 Nov 2026 both got the 404 page in every browser while every script still reached the Worker. */
+  /* ...and, since 28 Nov 2026, the app itself opened in Chromium and WebKit at 390 and 320 px (tools/live_boot_check.js). */
   { name: 'nav-links(live)',  cmd: ['node', 'tools/live_nav_check.js'] },
+  /* The browser half of that check held red on THIS tree in a staged production: a throw at boot, an unhandled
+     rejection, a page whose scripts never ran. Needs Playwright with WebKit in tools/node_modules; red until then. */
+  { name: 'live-boot-browser(live)', cmd: ['node', 'tools/live_boot_check.js', '--self-test-browser'] },
+  /* The deployed worker with the signal really gone, on a shortcut's link. Local servers said this worked for
+     months while the live site could not do it (test/sw-saved-app.test.js). */
+  { name: 'no-signal(live)',  cmd: ['node', 'test/sw-saved-app.test.js', '--live'] },
 ];
 /* These need a real Firestore emulator, so they cannot run in the tree tier. loss-archive and
    push-query drive the app or the Worker's query against it rather than testing rules, which is
@@ -624,15 +744,45 @@ const EMU_GATES = [
   { name: 'next-account-cache-mut', self: ['node', 'test/next-account-cache-emulator.test.js', '--self-test'], mut: mutOf('test/next-account-cache-emulator.test.js', MUT_APP), mutOnly: true }, // T101: each guard taken out of the served store turns its own rows red
   { name: 'stale-family-emu', self: ['node', 'test/stale-family-memory-emulator.test.js'] }, // after a sign-out nothing on the page still names the family left: no stale id on feedback, roster or Pro (real client, real rules)
   { name: 'access-lost-emu', self: ['node', 'test/access-lost-emulator.test.js'] }, // a caregiver removed while her page listens reaches the note: owner and admin removals, writes in flight, two tabs, and a listener error that never arrives (real SDK, real rules)
+  { name: 'signout-page-emu', self: ['node', 'test/signout-page-emulator.test.js'] }, // once she has left, the page holds none of her Cubby: under the sign-in screen, for a screen reader, or for the next person (real client, real rules)
   { name: 'signout-push-emu', self: ['node', 'test/signout-push-token-emulator.test.js'] }, // Log out takes this device's push token out of her map, only that one, offline too; the next account inherits no opt-in (real client, real rules)
   { name: 'signout-offline-owner-emu', self: ['node', 'test/signout-offline-owner-emulator.test.js'] }, // an offline Log out keeps her journey tick and BP reading saved just before (T95; real client, real rules)
   { name: 'removed-records', emu: 'node removed-records.test.js' },                  // a removed mother lists and deletes her own records; nobody else gains anything
   { name: 'removed-records-ui', self: ['node', 'test/removed-records-ui.test.js'] }, // ...from the note, and from account deletion
+  { name: 'member-list-emu', self: ['node', 'test/member-list-emulator.test.js'] }, // someone joins, leaves or changes role while her phone is closed: Firestore lives at the next launch (real library, the server's bytes late on the wire)
+  { name: 'member-list-mut', self: ['node', 'test/member-list-emulator.test.js', '--self-test'], mut: mutOf('test/member-list-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'new-pregnancy-emu', self: ['node', 'test/new-pregnancy-private-emulator.test.js'] }, // a new pregnancy starts shared with nobody, and an ordinary day changes nobody's view of one (real client, real rules)
+  { name: 'new-pregnancy-mut', self: ['node', 'test/new-pregnancy-private-emulator.test.js', '--self-test'], mut: mutOf('test/new-pregnancy-private-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-emu', self: ['node', 'test/unshared-section-emulator.test.js'] }, // a section that is no longer shared goes from the screen and stays gone; what is still shared stays, with no signal too
+  { name: 'unshared-section-mut1', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=1/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-mut2', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=2/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'unshared-section-mut3', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=3/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
+  { name: 'onboard-story-emu', self: ['node', 'test/onboard-story-emulator.test.js'] },   // the first open signed in for real: sign-in, first log, invite join by field path (seen red on a whole-field memberInfo overwrite)
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
-  { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry (real rules, real IndexedDB)
+  { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry, and after correcting an unanswered one keeps the correction (real rules, real IndexedDB)
   { name: 'local-author-sync-emu', self: ['node', 'test/local-author-sync-emulator.test.js'] }, // an entry authored local still syncs; an owner's edit keeps the caregiver as author (real rules)
+  { name: 'history-incomplete-emu', self: ['node', 'test/history-incomplete-emulator.test.js'] }, // 07: while older entries have not been read (still out, failed, or answered only by the cache) no surface lists a food as never tried or gives a first date, each says older entries may be missing, and a retry brings the rest in once and redraws the open sheet (real client, real rules)
+  { name: 'history-incomplete-mut', self: ['node', 'test/history-incomplete-emulator.test.js', '--self-test'], mut: mutOf('test/history-incomplete-emulator.test.js', MUT_APP), mutOnly: true }, // 07: each guard taken out of the served app turns its own rows red (four mutants)
   { name: 'mhealth-read-first-emu', self: ['node', 'test/mhealth-read-first-emulator.test.js'] }, // no phone of hers writes her health before the server answers her read (a first sign-in, an older cached copy, a relaunch with no connection, a refused listen), every health input waits until it does, her whole record (every list, not only weights) is what the server held after each, and a "not there" on the echo of her own first journey write does not take her journey away, and starting or closing a pregnancy waits for the same answer, so a new one never takes on the last one's health and a close keeps her mood notes; a phone holding no pregnancy waits for her journey's answer too, and each door and act waits on its own; a refused journey listen listens again (real client, real rules; eighteen mutants)
+  { name: 'account-switch-save-emu', self: ['node', 'test/account-switch-save-emulator.test.js'] }, // what a page saves goes to the account whose page it is, also in the moment another one signs in (real client, real rules)
+  { name: 'account-switch-save-mut', self: ['node', 'test/account-switch-save-emulator.test.js', '--self-test'], mut: mutOf('test/account-switch-save-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'open-phone-baby-emu', self: ['node', 'test/open-phone-baby-emulator.test.js'] }, // a phone that is open when the first baby arrives from another one shows that baby; a choice still in the list stays (real client, real rules)
+  { name: 'open-phone-baby-mut', self: ['node', 'test/open-phone-baby-emulator.test.js', '--self-test'], mut: mutOf('test/open-phone-baby-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'children-list-emu', self: ['node', 'test/children-list-emulator.test.js'] }, // two phones open: a change to the children list stays, with and without signal, and no phone sends the list by itself; every child keeps its bear (real client, real rules)
+  { name: 'children-list-mut', self: ['node', 'test/children-list-emulator.test.js', '--self-test'], mut: mutOf('test/children-list-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=1/5'] }, // two phones change the same part of the family's record: both changes stay, with and without signal, with a second tab, and when the page dies (real client, real rules)
+  { name: 'saves-ask-first-emu2', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=2/5'] },
+  { name: 'saves-ask-first-emu3', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=3/5'] },
+  { name: 'saves-ask-first-emu4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=4/5'] },
+  { name: 'saves-ask-first-emu5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=5/5'] },
+  { name: 'saves-ask-first-mut1', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=1/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut2', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=2/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut3', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=3/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=4/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'saves-ask-first-mut5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=5/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'links-tidy-emu', self: ['node', 'test/links-tidy-emulator.test.js'] }, // tidying her invite links holds nothing up, and a used link is still tidied away (real client, real rules)
+  { name: 'links-tidy-mut', self: ['node', 'test/links-tidy-emulator.test.js', '--self-test'], mut: mutOf('test/links-tidy-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
   { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'second-tab-emu', self: ['node', 'test/second-tab-emulator.test.js'] }, // her health and her journey open in a second Cubby tab, and stay shut there on a copy older than the server's (real SDK, real rules, real tabs)
@@ -911,7 +1061,7 @@ const GIT_REPO_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_
    has no switch for it in the environment: it reads `usage` from $XDG_CONFIG_HOME/configstore/firebase-tools.json,
    or ~/.config without one. So every gate gets a config folder of this run's own with usage off, and the person's
    own file is never written. Everything else in their folder (git's global ignore) is linked through. Every gate, not
-   only the emulator tier: preg-tick-race and two-caregivers start the CLI from the tree tier. Its exit code still
+   only the emulator tier: preg-tick-race, quick-saves and two-caregivers start the CLI from the tree tier. Its exit code still
    counts, so an emulator that breaks is still red (test/cli-stats.test.js). CI never had the setting. */
 let cliConfig = null;
 function cliConfigDir() {
@@ -966,8 +1116,8 @@ function childEnv(env) {
        emulator shard 28.7, chaos at 1200 s for its 313, of its 60 minutes), 12 before GitHub's kill, room for the
        summary and the artifact upload. usage-tracker-emu took
        872.8 s on the Mac on 29 Nov (0.73 of the cap); without the cap its limit would be 50 min, past the job. The
-       `gates` job (the Chrome-free gates, one after another) plans 36.4 min (its slowest of the ten runs took 34.5)
-       and 52.2 with brand-py run out to its limit, so its timeout-minutes is 60, not 45 (.github/workflows/gates.yml).
+       Chrome-free gates run in 3 parts (`gates-part`, 24 Dec 2026), each planning 14.9 min; brand-py run out to its
+       limit ends its part under 36 of the 45 (.github/workflows/gates.yml).
        gate-limit's own 600 s (its limitS, until CI has timed it) run out adds 9.2 min to a job; brand-py's adds 14.6.
      5 s grace: puppeteer's own SIGTERM handler closes Chrome, and firebase-tools' stops its Java. Both run in
        process groups of their own, which the group kill misses, so they are reached as processes under the gate:
@@ -1162,14 +1312,14 @@ const verdictCell = (pass, ms) => (pass ? 'ok  ' : 'FAIL') + '  ' + String((ms /
 const EXCERPT_HEAD = 10, EXCERPT_TAIL = 25;
 /* And every FAIL line, with the 3 after it (a check's got: detail is the line after), wherever it falls: a
    long gate's failure sits in its middle, and S21.again-flows failed on CI three times in Nov 2026 with its
-   detail among the elided lines. */
+   detail among the elided lines. So is every CRASH line: where a page error happened (test/helpers/crash-report.js). */
 const EXCERPT_AFTER = 3;
 function excerpt(out) {
   const lines = String(out).split('\n');
   const HEAD = EXCERPT_HEAD, TAIL = EXCERPT_TAIL;
   if (lines.length <= HEAD + TAIL) return lines.join('\n');
   const keep = lines.map((l, i) => i < HEAD || i >= lines.length - TAIL);
-  lines.forEach((l, i) => { if (/\bFAIL\b/.test(l)) for (let j = i; j <= i + EXCERPT_AFTER && j < lines.length; j++) keep[j] = true; });
+  lines.forEach((l, i) => { if (/^\s*CRASH\b/.test(l)) keep[i] = true; if (/\bFAIL\b/.test(l)) for (let j = i; j <= i + EXCERPT_AFTER && j < lines.length; j++) keep[j] = true; });
   const shown = [];
   for (let i = 0; i < lines.length;) {
     if (keep[i]) { shown.push(lines[i]); i++; continue; }
@@ -1195,7 +1345,7 @@ function selfTestExcerpt() {
       '  ok   S21.next one',
       '  ok   S21.and the next',
       '  ok   S21.fourth after: may go',
-    ], pad('S22', 40), [
+    ], pad('S22', 20), ['CRASH Mona: the Firestore client failed, thrown +1.200s after it opened', 'CRASH   at a.b (x.js:1:2)', 'CRASH     +1.100s Listen 4: target REMOVE [2] cause 7'], pad('S22', 40), [
       '  FAIL S23.second a second failure',
       '         got: {"second":true}',
     ], pad('S24', 40), ['self-test: 26 of 26 mutants caught', 'USAGE-TRACKER SELF-TEST: PASS']).join('\n');
@@ -1204,6 +1354,7 @@ function selfTestExcerpt() {
   ok('with its got: detail', /got: \{"oldHid":"h1","back":"h2","seen":"zz-del-late","sent":\[\]\}/.test(got), got);
   ok('and the two lines after that', gl.includes('  ok   S21.next one') && gl.includes('  ok   S21.and the next'), got);
   ok('a second FAIL and its detail too', gl.includes('  FAIL S23.second a second failure') && gl.includes('         got: {"second":true}'), got);
+  ok('where a page crashed is printed whole, from the middle of the output', gl.filter((l) => /^CRASH/.test(l)).length === 3, got);
   ok('the head is kept (the run names what it graded)', gl[0] === 'usage-tracker (emulator tier): http://127.0.0.1:1  sections S21', gl[0]);
   ok('the tail is kept', gl[gl.length - 1] === 'USAGE-TRACKER SELF-TEST: PASS', gl[gl.length - 1]);
   ok('the rest is still elided, and says how much', /lines elided/.test(got) && gl.length < out.split('\n').length && !gl.includes('  ok   S22.20 a check that passed'), gl.length);

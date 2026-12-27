@@ -175,7 +175,8 @@ const MEMX = () => {
   const noPseudo = await page.evaluate(MEMX);
   await unplant();
   ok('COMPANION: the same matcher finds the unexpanded x (the old 15x22)', noPseudo && (noPseudo.hitW < 44 || noPseudo.hitH < 44), noPseudo);
-  await plant('.mem-x::after{width:120px!important;height:120px!important}');
+  // Big enough to reach the title of the wide Keepsakes card, whose x sits far from it.
+  await plant('.mem-x::after{width:700px!important;height:700px!important}');
   const greedy = await page.evaluate(MEMX);
   await unplant();
   ok('COMPANION: and an over-grown x that swallows the card\'s title is caught as stealing', greedy && !greedy.titleIsCards, greedy);

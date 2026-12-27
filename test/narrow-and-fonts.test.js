@@ -24,6 +24,8 @@ const path = require('path');
 const crypto = require('crypto');
 const puppeteer = require(path.join(__dirname, '..', 'tools', 'node_modules', 'puppeteer-core'));
 const { downloadBehavior } = require('../tools/gate_downloads.js');
+// A grades the sheet first run, still the rollout-off path; the story at 320px is test/onboard-story.test.js
+const { sheetsFirstRun, SHEETS } = require('./helpers/story-off.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = (process.argv[2] || '').replace(/\/$/, '');
 const SELF = process.argv.includes('--self-test');
@@ -79,7 +81,8 @@ async function boot(p, s) {
       if (s) { localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local'); localStorage.setItem('cubby-seen-local', JSON.stringify(s.settings.seen)); }
     } catch (e) {}
   }, s || null);
-  await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
+  await sheetsFirstRun(p);   // after the clear above, so it survives it
+  await p.goto(BASE + '/app/?e2e=1' + SHEETS, { waitUntil: 'networkidle2', timeout: 60000 });
   await p.evaluate(() => (document.fonts ? document.fonts.ready.then(() => 1) : 1));
   await sleep(900);
 }

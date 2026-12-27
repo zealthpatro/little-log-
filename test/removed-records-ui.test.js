@@ -36,6 +36,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { reportCrash } = require('./helpers/crash-report.js');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
@@ -296,6 +297,7 @@ async function llCall(page, call, fn, ...args) {
   const open = async (ctx, who) => {
     const page = await ctx.newPage();
     wire(page, who);
+    await reportCrash(page, who);
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     // Light unless a check says otherwise: the Mac running this may be in dark mode, and "system" follows it.
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
@@ -487,7 +489,7 @@ async function llCall(page, call, fn, ...args) {
     await ok('saying what goes, and that it cannot be undone', st.includes('This removes your journey, health notes and pregnancy photos from that family’s Cubby. It can’t be undone.'), st);
     const del = await centre(M, '#sheet button', 'Delete'), keep = await centre(M, '#sheet button', 'Keep');
     await ok('"Delete" and "Keep" are drawn ON TOP of the note, where her finger is', !!del && del.onTop && !!keep && keep.onTop, { del, keep });
-    await ok('"Delete" is the danger colour', await M.evaluate(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent.trim() === 'Delete'); return !!b && /var\(--diaper\)/.test(b.getAttribute('style') || ''); }));
+    await ok('"Delete" is the danger colour', await M.evaluate(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent.trim() === 'Delete'); return !!b && /var\(--danger-ink\)/.test(b.getAttribute('style') || ''); }));
     await shot(M, 'removed-confirm-390');
     await realTap(M, '#sheet button', 'Keep');
     await sleep(700);

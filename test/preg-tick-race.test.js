@@ -52,6 +52,7 @@ const ok = (n, c, extra) => {
   else { fail++; console.log('  FAIL ' + n + (extra !== undefined ? ('  ' + JSON.stringify(extra)) : '')); }
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SLOW = Number(process.env.PREG_TICK_SLOW_MS) || 80; // how late the older copy is written; any value must pass
 
 function req(method, url, body) {
   return new Promise((resolve) => {
@@ -126,6 +127,20 @@ const APP_URL = `${process.env.TICK_RACE_BASE}/app/?fsemu=${EMU_PORT}&fsuid=${UI
   await page.setViewport({ width: 390, height: 900 });
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
+  /* THE ORDER IS HELD, NOT RACED (24 Dec 2026). The older copy has to land while her tick is still waiting to be
+     sent. It used to be written 80 ms after the tap and trusted to beat the 350 ms save; on a busy machine it landed
+     after the save, which is a different thing (two phones, the last one wins) and failed a correct app. So the save's
+     own timer waits here until the older copy is on her page. clearTimeout clears an interval too, so the app can
+     still cancel it. */
+  await page.evaluateOnNewDocument(() => {
+    const real = window.setTimeout;
+    window.setTimeout = function (fn, ms) {
+      if (!window.__holdSave || ms !== 350 || typeof fn !== 'function') return real.apply(window, arguments);
+      window.__savesHeld = (window.__savesHeld || 0) + 1;
+      const id = setInterval(() => { if (!window.__holdSave) { clearInterval(id); fn(); } }, 10);
+      return id;
+    };
+  });
   await page.goto(APP_URL, { waitUntil: 'networkidle2', timeout: 45000 });
 
   let hid = null;
@@ -161,11 +176,13 @@ const APP_URL = `${process.env.TICK_RACE_BASE}/app/?fsemu=${EMU_PORT}&fsuid=${UI
      mutation. Then, inside the push debounce, write the PRE-TICK document back from outside — which is
      precisely the shape of a snapshot carrying another member's slightly older view. */
   await page.evaluate(() => {
+    window.__holdSave = true;
     const a = state.pregnancy.appts[0];
     if (typeof toggleAppt === 'function') toggleAppt(a.id);
     else { a.done = true; a.at = Date.now(); persist(); }
   });
-  await sleep(80);
+  await sleep(SLOW);
+  ok('(her save is waiting to go out)', await page.evaluate(() => window.__savesHeld > 0));
   /* The echo must be a GENUINE change to the document, or Firestore stores an identical value, fires
      no snapshot, and this whole test passes while exercising nothing — which is exactly what the first
      draft did, and it stayed green with the fix reverted. So carry the PRE-TICK appts (the stale part,
@@ -185,6 +202,12 @@ const APP_URL = `${process.env.TICK_RACE_BASE}/app/?fsemu=${EMU_PORT}&fsuid=${UI
   const echoed = await get(pregUrl);
   ok('and it really changed the document, so a snapshot fires',
     echoed.status === 200 && echoed.body.indexOf('bp1') > -1, { changed: echoed.body.indexOf('bp1') > -1 });
+
+  // The older copy is on her page (the reading it carries is there) while the database still has no tick: only then may her save go.
+  let landed = false;
+  for (let i = 0; i < 200 && !landed; i++) { landed = await page.evaluate(() => (state.pregnancy.bp || []).some((b) => b.id === 'bp1')); if (!landed) await sleep(50); }
+  ok('and it is on her page before her save goes out', landed && !/"done":\s*\{\s*"booleanValue":\s*true/.test((await get(pregUrl)).body));
+  await page.evaluate(() => { window.__holdSave = false; });
 
   await sleep(3000);
 

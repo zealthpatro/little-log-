@@ -257,24 +257,25 @@
      rewrite anyone else's bear even if a future caller got this wrong.
 
      A baby has no uid and no device of its own, so its bear lives on the baby object in the
-     shared app blob, exactly where the picker already puts it.
-
-     Never over an existing avatar, so an explicit pick always wins. */
+     shared app blob, exactly where the picker puts it, and nothing here saves that list on its
+     own: it goes out whole, and with it would go this phone's idea of every child in it. A child
+     without a stored bear is only drawn, the same on every phone that has the same list. What can
+     change a drawn one is a new sibling, or a bear picked for one, and both are saved by a person:
+     so each child keeps the bear it is drawn with right before that (cubbyKeepBears). */
   var claiming = {};
-  function claimBabies() {
-    var bs;
-    try { bs = (state && state.babies) || []; } catch (e) { return; }
-    if (!bs.length) return;
-    var changed = false;
-    for (var i = 0; i < bs.length; i++) {
-      var b = bs[i], id = b.id || b.name || 'baby';
-      if (storedSlug('baby', id, b.avatar)) continue;
-      var slug = autoSlug('baby', id);
+  function hasBear(b) { return !!(b.avatar && (b.avatar.art || b.avatar.fur)); }
+  /* In list order, first the children on the list, then `child`, who is about to join it. Only a
+     child with nothing stored is given one; a stored bear stays, also one this build doesn't know.
+     The caller saves. */
+  window.cubbyKeepBears = function (child) {
+    var bs = [];
+    try { bs = (state && state.babies) || []; } catch (e) {}
+    bs.concat(child || []).forEach(function (b) {
+      if (!b || hasBear(b)) return;
+      var slug = autoSlug('baby', b.id || b.name || 'baby');
       b.avatar = { art: slug, fur: TONE_FUR[toneOf(slug)] || TONE_FUR.cream, acc: 'none', auto: true };
-      changed = true;
-    }
-    if (changed) { try { persist(); } catch (e) {} }
-  }
+    });
+  };
   window.cubbyClaimAvatar = function () {
     try {
       var LL = window.LL || {};
@@ -295,7 +296,6 @@
           .catch(function () { claiming[uid] = 0; });
       }
     } catch (e) {}
-    claimBabies();
   };
 
   function artImg(slug, size) {
@@ -438,7 +438,7 @@
       }
     } else {
       var b = (state.babies || []).filter(function (x) { return x.id === p.id; })[0];
-      if (b) { b.avatar = avatar; persist(); }
+      if (b) { window.cubbyKeepBears(); b.avatar = avatar; persist(); }
       // The keepsake editor caches the rasterised bear; drop it so a new pick is picked up.
       // (photoEditor is a top-level `let` in index.html: shared global lexical scope, not a
       // property of window, so it is reached bare. try/catch covers the load-order TDZ.)

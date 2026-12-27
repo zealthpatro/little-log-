@@ -385,12 +385,12 @@ scene({
   },
 });
 
-/* ---- memories ---- */
+/* ---- keepsakes ---- */
 scene({
   name: 'album-memories',
-  why: 'Album, Memories tab',
+  why: 'Album, Keepsakes tab',
   seed: family({ photos: [photo(0, 'phNB', 0, 'Newborn', 68, 'local'), photo(1, 'ph01', 1, '1 month', 38, 'local'), photo(2, 'ph02', 2, '2 months', 7, 'uidPapa')] }),
-  must: ['Monthly photos', 'Memory card', 'Then vs Now', 'Growth collage', '3 photos', 'NB', '1mo', '2mo'],
+  must: ['Monthly photos', 'Monthly card', 'Then and now', 'Growth collage', 'Newborn', '1 mo', '2 mo'],
   mustNot: ['This is your Album', 'Add your baby'],
   go: async (page, sleep) => {
     await loadArt(page);
@@ -400,7 +400,7 @@ scene({
     await sleep(900);
     await decodeImages(page);
     await page.evaluate(() => {
-      const sc = document.getElementById('scroll'), hero = document.querySelector('.mem-card.hero');
+      const sc = document.getElementById('scroll'), hero = document.querySelector('.kp-hero');
       if (sc && hero) sc.scrollTop += hero.getBoundingClientRect().bottom - sc.getBoundingClientRect().top + 4;
     });
     await sleep(500);

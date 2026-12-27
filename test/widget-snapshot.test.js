@@ -111,7 +111,10 @@ async function sectionA12(win, idx) {
      Her chosen fourth waits for the UXR study. */
   const COPY = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'widgets', 'widget-copy.json'), 'utf8'));
   const LABELLED = Object.keys(COPY.strings || {}).filter((k) => /^shortcut\./.test(k) && typeof COPY.strings[k].text === 'string' && COPY.strings[k].text.trim()).map((k) => k.slice('shortcut.'.length)).sort();
-  ok('A12 the copy file approves exactly feed, sleep and diaper as long labels', same(LABELLED, ['diaper', 'feed', 'sleep']), LABELLED);
+  // Add a note and Add a health log are labelled too, but the iPhone app sets them itself (copy.menu.base): the web list
+  // below stays feed, sleep and diaper.
+  const APP_OWN = COPY.menu.base.map((r) => r.key);
+  ok('A12 the copy file approves exactly feed, sleep and diaper as long labels for the web list', same(LABELLED.filter((k) => APP_OWN.indexOf(k) < 0), ['diaper', 'feed', 'sleep']), LABELLED);
   ok('A12 the browser copy carries those approved keys (CubbySince.SHORTCUT_KEYS, generated)', same(win.CubbySince.SHORTCUT_KEYS, LABELLED), win.CubbySince.SHORTCUT_KEYS);
   const THREE = ['feed', 'sleep', 'diaper'];
   const ROWS = [

@@ -405,6 +405,31 @@ window.CUBBY_USAGE_ALLOWLIST = {
      ]
     }
    }
+  },
+  "rhythm.card": {
+   "anon": false,
+   "props": {
+    "outcome": {
+     "enum": [
+      "ready",
+      "not_ready",
+      "note_shared",
+      "note_copied",
+      "pro_tapped"
+     ]
+    }
+   }
+  },
+  "changed.card": {
+   "anon": false,
+   "props": {
+    "outcome": {
+     "enum": [
+      "compared",
+      "pro_tapped"
+     ]
+    }
+   }
   }
  },
  "formats": {
