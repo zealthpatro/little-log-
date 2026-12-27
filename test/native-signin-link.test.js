@@ -41,6 +41,7 @@ const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
+const { servedFile } = require('./helpers/served-file');
 const { closeServer } = require(path.join(ROOT, 'tools', 'close_server.js'));   // close() + closeAllConnections(), bounded
 const FS_PORT = Number(process.env.FS_PORT) || 8813;
 const AUTH_PORT = Number(process.env.AUTH_PORT) || 9813;
@@ -64,7 +65,7 @@ function req(method, url, body) {
   return new Promise((resolve) => {
     const u = new URL(url);
     const r = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, headers: body ? { 'content-type': 'application/json' } : {} }, (res) => {
-      let b = ''; res.on('data', (d) => { b += d; }); res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch (e) {} resolve({ status: res.statusCode, body: b, json: j }); });
+      let b = ''; res.setEncoding('utf8'); res.on('data', (d) => { b += d; }); res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch (e) {} resolve({ status: res.statusCode, body: b, json: j }); });
     });
     r.on('error', () => resolve({ status: 0, body: '', json: null }));
     if (body) r.write(JSON.stringify(body));
@@ -118,8 +119,8 @@ async function mintLink(email) {
     { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(STATIC_PORT) }) });
   for (let i = 0; i < 40 && (await req('GET', `http://127.0.0.1:${STATIC_PORT}/app/`)).status !== 200; i++) await sleep(250);
   for (const f of ['app/store-firebase.js', 'app/native-bridge.js', 'app/firebase-init.js']) {
-    const served = (await req('GET', `http://127.0.0.1:${STATIC_PORT}/${f}`)).body;
-    ok('the static server is serving this checkout\'s ' + f, served === fs.readFileSync(path.join(ROOT, f), 'utf8'));
+    const served = await servedFile(`http://127.0.0.1:${STATIC_PORT}/${f}`, path.join(ROOT, f));
+    ok('the static server is serving this checkout\'s ' + f, served.same, served.why);
   }
 
   /* /api/signin-code, stood in. Answers whatever the section sets; it records what it was asked. */
