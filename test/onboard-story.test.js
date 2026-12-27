@@ -887,14 +887,14 @@ const DASH = /[\u2013\u2014]/;
     await tap(p, '[data-obs-act="stage:baby"]');
     const geo = () => p.evaluate(() => {
       const r = document.getElementById('obStory'), pri = r.querySelector('.obs-panel:not(.gone) .obs-pri');
-      const b = r.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), cls: r.classList.contains('kb'), priBottom: pri ? Math.round(pri.getBoundingClientRect().bottom) : null, ih: window.innerHeight };
+      const b = r.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), cls: r.classList.contains('kb'), priBottom: pri ? Math.round(pri.getBoundingClientRect().bottom) : null, ih: window.innerHeight, shadow: getComputedStyle(r).boxShadow };
     });
     await p.evaluate(() => document.getElementById('obsName0').focus());   // a keyboard is only ever up for a focused field
     const g0 = await geo();
     await p.evaluate(() => { window.__vv.height = window.innerHeight - 336; window.__vv.offsetTop = 120; window.__vv.dispatchEvent(new Event('resize')); });
     await sleep(200);
     const g1 = await geo();
-    ok('K1 a keyboard 336px tall, page scrolled 120px: the story is the visual viewport and Continue sits above the keyboard', g1.cls && g1.top === 120 && g1.h === g1.ih - 336 && g1.priBottom !== null && g1.priBottom <= 120 + g1.ih - 336, { g0, g1 });
+    ok('K1 a keyboard 336px tall, page scrolled 120px: the story is the visual viewport (and paints past its edges, so the page behind never shows) and Continue sits above the keyboard', g1.cls && g1.top === 120 && g1.h === g1.ih - 336 && g1.shadow !== 'none' && g1.priBottom !== null && g1.priBottom <= 120 + g1.ih - 336, { g0, g1 });
     await p.evaluate(() => { window.__vv.height = window.innerHeight - 40; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); });
     await sleep(200);
     const g2 = await geo();
