@@ -15843,7 +15843,9 @@ function pregVisitSummary(){
   const bp=seeHealth?(p.bp||[]).slice().sort((a,b)=>b.at-a.at):[];
   if(bp.length){ L.push(''); L.push('Blood pressure ('+nRead(bp.length)+'): latest '+bp[0].sys+'/'+bp[0].dia+' on '+fd(bp[0].at)); bp.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+r.sys+'/'+r.dia)); }
   const gl=seeHealth?(p.glucose||[]).slice().sort((a,b)=>b.at-a.at):[];
-  if(gl.length){ L.push(''); L.push('Glucose ('+nRead(gl.length)+', '+(p.glucoseUnit||'mmol')+'): latest '+gl[0].val+' on '+fd(gl[0].at)); gl.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+r.val+(r.context?' ('+r.context+')':''))); }
+  /* Each reading with the unit it was taken in: p.glucoseUnit is only what the next one will be typed in, and it can be switched. */
+  const glv=r=>r.val+' '+glucoseUnitLabel(r.unit||p.glucoseUnit||'mmol');
+  if(gl.length){ L.push(''); L.push('Glucose ('+nRead(gl.length)+'): latest '+glv(gl[0])+' on '+fd(gl[0].at)); gl.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+glv(r)+(r.context?' ('+r.context+')':''))); }
   const wts=seeHealth?(p.weights||[]).slice().sort((a,b)=>b.at-a.at):[];
   if(wts.length){ L.push(''); L.push('Weight: latest '+wts[0].kg+' '+(wts[0].unit||'kg')+' on '+fd(wts[0].at)); }
   const sy=seeHealth?(p.symptoms||[]).slice().sort((a,b)=>b.at-a.at).slice(0,10):[];
@@ -16907,7 +16909,7 @@ function glucoseTarget(context,unit){ const cfg=condCfg('gdm'); const t=cfg&&cfg
 function glucoseOver(val,context,unit){ const t=glucoseTarget(context,unit); return t?(val>t.max):false; }
 function openGlucoseLog(){ if(!pregHealthCanWrite())return; ensurePregFields(state.pregnancy); glucoseDraft={context:'fasting',timing:'1'}; initLogWhen(); renderGlucoseLog(); }
 function renderGlucoseLog(){
-  const p=state.pregnancy; const unit=p.glucoseUnit, ul=glucoseUnitLabel(unit);
+  const p=state.pregnancy; const unit=glucoseDraft.unit=p.glucoseUnit, ul=glucoseUnitLabel(unit);   // the unit on the label is the one she types in
   const tm=glucoseDraft.timing||'1';
   const ctxs=[['fasting','Fasting'],['post'+tm+'-breakfast','After breakfast'],['post'+tm+'-lunch','After lunch'],['post'+tm+'-dinner','After dinner'],['other','Other']];
   const chips=ctxs.map(([k,l])=>`<button class="tgt ${glucoseDraft.context===k?'on':''}" onclick="setGlucoseCtx('${hArg(k)}')">${l}</button>`).join('');
@@ -16924,8 +16926,9 @@ function renderGlucoseLog(){
 }
 function toggleGlucoseUnit(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; p.glucoseUnit=(p.glucoseUnit==='mmol')?'mgdl':'mmol'; persist(); renderGlucoseLog(); }
 function saveGlucose(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; const v=parseFloat(($('#glVal')||{}).value); if(!v){toast('Enter a number');return;}
-  p.glucose.push({id:uid(),at:getWhen('when'),val:v,unit:p.glucoseUnit,context:glucoseDraft.context}); persist(); closeSheet(); render();
-  toast(glucoseOver(v,glucoseDraft.context,p.glucoseUnit)?'Saved. This looks above the common target, worth noting for your team.':'Saved'); }
+  const unit=glucoseDraft.unit||p.glucoseUnit;   // not p.glucoseUnit: her other phone may have switched it since the sheet was drawn
+  p.glucose.push({id:uid(),at:getWhen('when'),val:v,unit,context:glucoseDraft.context}); persist(); closeSheet(); render();
+  toast(glucoseOver(v,glucoseDraft.context,unit)?'Saved. This looks above the common target, worth noting for your team.':'Saved'); }
 function deleteGlucose(id){ if(!pregHealthCanWrite())return; state.pregnancy.glucose=(state.pregnancy.glucose||[]).filter(g=>g.id!==id); persist(); openGlucoseTracker(); }
 function openGlucoseTracker(){
   ensurePregFields(state.pregnancy);
@@ -16942,7 +16945,7 @@ function openGlucoseTracker(){
   const rows=list.length?list.map(g=>{ const over=glucoseOver(g.val,g.context,g.unit);
     return `<div class="log-list-item"><div class="lli-ico" style="${over?'background:var(--med-soft)':''}">🩸</div><div class="lli-body"><div class="lli-t">${escapeHtml(String(g.val))} ${glucoseUnitLabel(g.unit)}${over?' · above target':''}</div><div class="lli-s">${glucoseCtxLabel(g.context)} · ${dayLabel(g.at)} ${fmtClock(g.at)}</div></div>${mine?`<button class="lli-x" onclick="deleteGlucose('${hArg(g.id)}')">${I.trash}</button>`:''}</div>`; }).join(''):'<div class="csub">No readings yet.</div>';
   const t=(condCfg('gdm')||{}).targets&&condCfg('gdm').targets[unit];
-  openSheet(`<h2>Gestational diabetes</h2><div class="sub">Your blood glucose readings, in ${ul}.</div>
+  openSheet(`<h2>Gestational diabetes</h2><div class="sub">Your blood glucose readings${all.every(g=>g.unit===unit)?', in '+ul:''}.</div>
     ${pctIn!=null?`<div class="tool-stat"><div class="ts-cell"><div class="ts-big">${pctIn}%</div><div class="ts-cap">In target</div></div><div class="ts-cell"><div class="ts-big">${rated.length}</div><div class="ts-cap">Readings</div></div></div>`:''}
     ${t?`<div class="preg-card"><div class="pc-ico">🎯</div><div><div class="pc-t">Common targets (${ul})</div><div class="pc-b">Fasting under ${t.fasting}, one hour after meals under ${t.post1}${t.post2!=null?', two hours under '+t.post2:''}. Your own targets may differ, confirm with your team.</div></div></div>`:''}
     ${mine?`<button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent));margin-top:6px" onclick="openGlucoseLog()">🩸 Log a reading</button>`:`<div class="preg-disclaim">${own?pregHealthWaitLine():pregHealthReadOnlyLine()}</div>`}
