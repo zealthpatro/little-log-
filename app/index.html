@@ -668,6 +668,12 @@ body{
   transition:background var(--mo-settle);
 }
 .baby-pill:active{background:var(--surface-2);}
+/* A long name gives way, the buttons beside it never do: left at its default a flex item is as wide as its longest word,
+   and a 20-letter name put settings off a 320px screen. A name of several words still wraps at its spaces; one word that
+   is too long ends in an ellipsis, and the sheet a tap opens has it whole. test/header-long-name.test.js */
+.baby-pill,.baby-meta{min-width:0;}
+/* Below 360px the gaps tighten, so an 11-letter name still stands there whole. */
+@media (max-width:359px){.topbar{gap:8px;}}
 .avatar{
   width:42px;height:42px;border-radius:50%;flex-shrink:0;
   display:grid;place-items:center;font-family:var(--font-display);
@@ -677,6 +683,7 @@ body{
 .baby-meta h1{
   font-family:var(--font-display);font-weight:600;font-size:var(--fs-title);
   line-height:1.1;letter-spacing:-.01em;
+  overflow:hidden;text-overflow:ellipsis;padding-bottom:.2em;margin-bottom:-.2em;
 }
 .baby-meta span{font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;}
 .icon-btn{
