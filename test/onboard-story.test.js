@@ -47,14 +47,16 @@ const DASH = /[\u2013\u2014]/;
     opts = opts || {};
     const p = await b.newPage();
     p.on('pageerror', (e) => errs.push(e.message));
-    await p.evaluateOnNewDocument((shift, cfg) => {
+    await p.evaluateOnNewDocument((shift, cfg, vvFake) => {
       const R = Date;
       function D(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
       D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
       window.Date = D;
+      if (vvFake) { const vv = new EventTarget(); vv.width = innerWidth; vv.offsetTop = 0; Object.defineProperty(vv, 'height', { value: innerHeight, writable: true });
+        Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true }); window.__vv = vv; }
       // a config document planted BEFORE boot, read by the boot's own cache read (?cfgcache=1)
       try { if (cfg) localStorage.setItem('cubby-config-v1', JSON.stringify(cfg)); else localStorage.removeItem('cubby-config-v1'); } catch (e) {}
-    }, CLOCK - Date.now(), opts.cfg || null);
+    }, CLOCK - Date.now(), opts.cfg || null, !!opts.vv);
     await p.setViewport({ width: opts.w || 390, height: opts.h || 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     const media = [{ name: 'prefers-color-scheme', value: opts.dark ? 'dark' : 'light' }];
     if (opts.reduce) media.push({ name: 'prefers-reduced-motion', value: 'reduce' });
@@ -875,6 +877,37 @@ const DASH = /[\u2013\u2014]/;
       ok('R5 a refused save makes nothing and waits for nothing: Robin arriving afterwards still moves the story aside', !!stayed && stayed.step === 'due' && !made && await gone(p), { stayed: stayed && stayed.step, made, gone: await gone(p) });
       await p.close();
     }
+  }
+
+  /* K the keyboard (26 Dec 2026, real first open in the wrapper): iOS lays the keyboard over the page without
+     resizing it, so Continue under one name field sat beneath it. visualViewport is faked here (headless Chrome has
+     no keyboard): a shorter visual viewport must lift the story's bottom, and with it Continue, clear of the keyboard. */
+  {
+    const p = await page({ vv: true });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    const geo = () => p.evaluate(() => {
+      const r = document.getElementById('obStory'), pri = r.querySelector('.obs-panel:not(.gone) .obs-pri');
+      const b = r.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), cls: r.classList.contains('kb'), priBottom: pri ? Math.round(pri.getBoundingClientRect().bottom) : null, ih: window.innerHeight };
+    });
+    const g0 = await geo();
+    await p.evaluate(() => { window.__vv.height = window.innerHeight - 336; window.__vv.offsetTop = 120; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(200);
+    const g1 = await geo();
+    ok('K1 a keyboard 336px tall, page scrolled 120px: the story is the visual viewport and Continue sits above the keyboard', g1.cls && g1.top === 120 && g1.h === g1.ih - 336 && g1.priBottom !== null && g1.priBottom <= 120 + g1.ih - 336, { g0, g1 });
+    await p.evaluate(() => { window.__vv.height = window.innerHeight - 40; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(200);
+    const g2 = await geo();
+    ok('K2 browser chrome (40px) is not a keyboard: nothing moves', !g2.cls && g2.top === 0 && g2.h === g2.ih, g2);
+    await p.evaluate(() => { window.__vv.height = window.innerHeight; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(200);
+    const g3 = await geo();
+    ok('K3 the keyboard closing puts Continue back where it was', !g3.cls && g3.top === 0 && g3.priBottom === g0.priBottom, { g0, g3 });
+    // K4 zoom: pinch-zoomed pages shrink visualViewport.height by the zoom (scale 2, half the height) with no keyboard at all
+    await p.evaluate(() => { window.__vv.scale = 2; window.__vv.height = window.innerHeight / 2; window.__vv.offsetTop = 200; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(200);
+    const g4 = await geo();
+    ok('K4 a zoomed page (scale 2, half height) is not a keyboard: nothing moves', !g4.cls && g4.top === 0 && g4.h === g4.ih, g4);
+    await p.close();
   }
 
   ok('M no page errors', errs.length === 0, errs);
