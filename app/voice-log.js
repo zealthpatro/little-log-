@@ -176,6 +176,12 @@
     try { r.start(); } catch (err) { onError('start'); }
   }
   function stopDictation() { if (_rec) { try { _rec.stop(); } catch (e) {} } }
+  // Someone has left the page (app/index.html cubbyEmptyPage): the microphone goes off, and what it still says finds no sheet to say it to (beginListen).
+  function forget() {
+    var r = _rec; _rec = null; vs = null;
+    if (r) { try { if (r.abort) r.abort(); else r.stop(); } catch (e) {} }
+  }
+  window.CubbyVoice = { forget: forget };
 
   /* ---------- sheet ---------- */
   var vs = null; // {mode:'listen'|'preview'|'note', text, intent, listening, err}
@@ -193,13 +199,14 @@
   }
 
   function beginListen() {
+    var mine = vs;
     vs.listening = true; vs.err = ''; renderVoiceSheet();
     // Guard every callback on mode==='input': a late onend/onerror must never yank the
     // user back once they've already advanced to the preview/note step (or typed + continued).
     startDictation(
-      function (txt) { if (vs.mode !== 'input') return; vs.text = txt; renderVoiceSheet(true); },
-      function (finalTxt) { vs.listening = false; if (vs.mode !== 'input') return; vs.text = finalTxt || vs.text; toPreview(); },
-      function (err) { vs.listening = false; if (vs.mode !== 'input') return; vs.err = (err === 'not-allowed' || err === 'service-not-allowed') ? 'mic-denied' : err; renderVoiceSheet(); }
+      function (txt) { if (vs !== mine || vs.mode !== 'input') return; vs.text = txt; renderVoiceSheet(true); },
+      function (finalTxt) { if (vs !== mine) return; vs.listening = false; if (vs.mode !== 'input') return; vs.text = finalTxt || vs.text; toPreview(); },
+      function (err) { if (vs !== mine) return; vs.listening = false; if (vs.mode !== 'input') return; vs.err = (err === 'not-allowed' || err === 'service-not-allowed') ? 'mic-denied' : err; renderVoiceSheet(); }
     );
   }
 

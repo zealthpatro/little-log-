@@ -2115,7 +2115,9 @@ const ALL_MUTANTS = [
     edits: [["ov.setAttribute('style','position:fixed;inset:0;z-index:100003;", "ov.setAttribute('style','position:fixed;inset:0;z-index:4000;"]] },
   { id: 'recheck-after-signout', file: 'app/store-firebase.js', want: ['S23b.fast-signin-stays'], sections: ['S23b'],
     edits: [['if (accessLostShown || !refAtLoss || refAtLoss !== hhRef) return;', 'if (accessLostShown || !refAtLoss) return;'],
-      ["if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost();", "if (err && err.code === 'permission-denied') confirmAccessLost();"]] },
+      ["if (err && err.code === 'permission-denied' && refAtLoss === hhRef) confirmAccessLost();", "if (err && err.code === 'permission-denied') confirmAccessLost();"],
+      // The note itself looks at whose page it is as well (theirPage): this copy is without both.
+      ['    if (!u || !ref) return;\n', '    if (!u || !ref) return showAccessLost(u, ref);\n'], ['    if (!theirPage(u, ref)) return;   // here, so that it holds for everyone who asks for the note\n', '']] },
   { id: 'note-not-on-signin', file: 'app/index.html', want: ['S8b.login-signed-out', 'S22.late-says', 'S23.stopped-says'], sections: ['S8b', 'S22', 'S23'],
     edits: [["if(signedOut&&typeof window.LL.signInNote==='function') window.LL.signInNote(", 'if(false) window.LL.signInNote(']] },
   { id: 'stage-forgotten', file: 'app/store-firebase.js', want: ['S23.door-again-says'], sections: ['S23'],

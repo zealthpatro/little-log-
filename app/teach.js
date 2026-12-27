@@ -231,6 +231,8 @@
      runs many times, so a second ask for the SAME mark has to return the same answer or the mark
      would appear and then vanish mid-session. */
   var _markGranted = null;
+  // Someone has left the page: one hint a visit is counted anew for the next person. The day's allowance is kept per person (key).
+  function forget() { _markGranted = null; try { sessionStorage.removeItem('cubby-teach-session'); } catch (e) {} }
   function askMark(id) {
     if (_markGranted === id) return true;
     if (_markGranted) return false;                 // one mark per session, whichever got there first
@@ -357,7 +359,7 @@
   window.CubbyTeach = {
     ask: ask, askMark: askMark, fire: fire, markSeen: markSeen, hasSeen: hasSeen,
     eligible: eligible, explain: explain, visible: visible,
-    unmet: unmet, doorDue: doorDue, markDoor: markDoor,
+    unmet: unmet, doorDue: doorDue, markDoor: markDoor, forget: forget,
     // exposed for tools/teach_gate.js
     _allowanceFor: allowanceFor, _value: value, _dayNumber: dayNumber, _now: null
   };

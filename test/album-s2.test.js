@@ -243,6 +243,18 @@ function STAGE_SHARE(on) {
   await sleep(900);
   const again = await page.evaluate(() => ({ n: state.photos.length, studio: !!document.getElementById('photoCanvas') }));
   ok('and Done works the next time, once', again.n === n0 + 1 && !again.studio, { n0, again });
+  /* The photo's own save never throws, it answers: one that did not get there is not in the album either. */
+  await page.evaluate(() => { closeSheet(); photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, 'Refused', Date.now()); });
+  await page.waitForFunction(() => !!document.getElementById('photoCanvas'), { timeout: 5000 }).catch(() => {});
+  await sleep(400);
+  const refused = await page.evaluate(async () => {
+    const set = PhotoStore.set, n = state.photos.length; window.__said = '';
+    PhotoStore.set = async () => { PhotoStore.set = set; return { status: 'failed', reason: 'permission-denied', code: 'permission-denied' }; };
+    await savePhoto();
+    const o = { added: state.photos.length - n, studio: !!document.getElementById('photoCanvas'), saving: !!(photoEditor && photoEditor._saving), sheet: document.getElementById('sheet').classList.contains('show'), shot: !!_doneShot, toast: document.getElementById('toast').textContent };
+    photoEditor = null; render(); return o;
+  });
+  ok('a photo the family\'s record did not take is not called saved: the studio stays, Done is free, and it says so', refused.added === 0 && refused.studio && !refused.saving && !refused.sheet && !refused.shot && /didn.t save/i.test(refused.toast), refused);
   /* The record belongs to the child the card was made for, even if the active one changes while it saves. */
   await page.evaluate(() => { closeSheet(); photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, 'Whose', Date.now()); });
   await page.waitForFunction(() => !!document.getElementById('photoCanvas'), { timeout: 5000 }).catch(() => {});
@@ -250,7 +262,7 @@ function STAGE_SHARE(on) {
   const whose = await page.evaluate(async () => {
     state.babies.push({ id: 'b2', name: 'Ada', birth: Date.now() - 40 * 86400000, sex: 'F', routines: [], allergies: [], country: 'gb' });
     const set = PhotoStore.set;
-    PhotoStore.set = async function (id, data) { PhotoStore.set = set; await set.call(PhotoStore, id, data); state.activeBabyId = 'b2'; };
+    PhotoStore.set = async function (id, data) { PhotoStore.set = set; const r = await set.call(PhotoStore, id, data); state.activeBabyId = 'b2'; return r; };
     await savePhoto();
     const rec = state.photos.filter((p) => p.caption === 'Whose').map((p) => p.babyId);
     state.activeBabyId = 'b1'; state.babies = state.babies.filter((b) => b.id !== 'b2'); state.photos = state.photos.filter((p) => p.caption !== 'Whose' && p.caption !== 'Retry');
