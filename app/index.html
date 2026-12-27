@@ -2085,6 +2085,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
    looked empty or writable. This says what would go here, in plain words, before the quote. */
 .note-empty .qod-none{font-size:var(--fs-base);font-weight:800;color:var(--ink);}
 .note-empty .qod-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);line-height:1.45;max-width:44ch;margin:4px 0 14px;}
+.note-empty .qod-hint:last-child{margin-bottom:0;}
 /* And the quote has to keep LOOKING like a quote. It was still carrying both of the signals the comment
    above calls the original bug: the display face, and a Caveat byline — the same handwriting `.nt-by`
    uses for the person who actually wrote a note. At 17px it was also the largest text in the card, above
@@ -5275,8 +5276,8 @@ function daySurface(){
     notesLane = `<div class="note-empty">
       <div class="qod-none">${isToday?'Nothing yet today.':'Nothing was left on this day.'}</div>
       <div class="qod-hint">${solo?'Leave a word for yourself, or for whoever you invite later.':'Leave a word for whoever has baby next, like "slight cold today, extra cuddles, last fed 8am".'}</div>
-      <div class="qod">${escapeHtml(quoteOfDay(ts))}</div>
-      <div class="qod-by">Cubby · ${escapeHtml(dayLabel(ts))}</div>
+      ${myLossHolding()?'':/* the daily line stays away while Cubby keeps things quiet, on every day */`<div class="qod">${escapeHtml(quoteOfDay(ts))}</div>
+      <div class="qod-by">Cubby · ${escapeHtml(dayLabel(ts))}</div>`}
     </div>`;
   } else {
     /* One list newest-first, not pins then last night then today. Drawn as three groups, the
