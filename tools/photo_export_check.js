@@ -8,6 +8,8 @@
  *      and counted on screen; pregnancy photos, now or archived, are not part of the copy
  *   2  while older entries are still loading the file is made, and both it and the screen say so; once they are in,
  *      neither does
+ *   3  what a person keeps to themselves (a private mark, cycle details, a deleted note) goes only into their own copy, and making
+ *      a copy changes nothing in the record
  *
  *   PORT=8123 node tools/serve.js &
  *   node tools/photo_export_check.js http://localhost:8123 [--self-test]   (each planted mutant turns its rows red)
@@ -22,7 +24,15 @@ const MUTANTS = {
   'gallery-only': { from: "Object.keys(state).forEach(k=>{ if(k!=='pregnancy'&&k!=='pregnancyArchive') walk(state[k]); });", to: 'walk(state.photos);', red: ['1a'] },
   'pregnancy-walked': { from: "if(k!=='pregnancy'&&k!=='pregnancyArchive') walk(state[k]);", to: 'walk(state[k]);', red: ['1d'] },
   'missing-not-named': { from: 'if(missing.length) out.photoMissing=missing;', to: '', red: ['1c'] },
-  'early-not-said': { from: 'early=historyPending();', to: 'early=false;', red: ['2b', '2c'] }
+  'early-not-said': { from: 'early=historyPending();', to: 'early=false;', red: ['2b', '2c'] },
+  'every-mark': { from: 'const mark=myLossHolding(); delete out.lossHolding;', to: 'const mark=myLossHolding();', red: ['3a', '3d'] },
+  'old-mark-whole': { from: 'out.lossHolding=mark===state.lossHolding?{at:mark.at}:', to: 'out.lossHolding=mark===state.lossHolding?mark:', red: ['3e'] },
+  'cycle-of-another': { from: 'if(out.pregnancy&&!viewerIsCarrier()){', to: 'if(false){', red: ['3g'] },
+  'own-cycle-too': { from: 'if(out.pregnancy&&!viewerIsCarrier()){', to: 'if(out.pregnancy){', red: ['3h'] },
+  'journey-in-place': { from: 'out.pregnancy=Object.assign({}, out.pregnancy); ', to: '', red: ['3f'] },
+  'deleted-notes': { from: '!(n&&n.deleted&&n.createdBy!==myUid())', to: 'true', red: ['3i'] },
+  'own-deleted-too': { from: 'n.deleted&&n.createdBy!==myUid()', to: 'n.deleted', red: ['3j'] },
+  'record-touched': { from: 'const mark=myLossHolding(); delete out.lossHolding;', to: 'const mark=myLossHolding(); delete out.lossHolding; if(!mark) state.lossHolding=null;', red: ['3f'] }
 };
 const MUT = process.env.PHOTO_EXPORT_MUT || '';
 if (process.argv.indexOf('--self-test') >= 0) {
@@ -129,6 +139,43 @@ const PREG = ['ph-preg-scan', 'ph-preg-old'], MISSING = 'ph-no-bytes';
     await page.evaluate(() => { window.cubbyHistoryPending = false; });
     const g = await exported();
     ok('2d once they are in, neither does', !!g && !('olderEntriesMissing' in JSON.parse(g.text)) && !/older entries/.test(g.toast), g && g.toast);
+  }
+
+  console.log('\n3. what a person keeps to themselves');
+  {
+    const T = Date.now() - 5 * DAY, MINE = T + 1111, THEIRS = T + 2222; let touched = [];
+    // The record as the family has it, then the copy this person makes. `role` is this person's in the family.
+    const copyOf = async (marks, role) => {
+      await load(); await page.evaluate((m, role) => { state.lossHolding = m; state.guardians = ['local', 'uidPapa']; window.LL = window.LL || {}; window.LL.members = { local: role, uidPapa: 'owner' }; }, marks, role || 'owner');
+      const f = await exported(), after = await page.evaluate(() => JSON.stringify(state.lossHolding)); if (after !== JSON.stringify(marks)) touched.push([marks, after]);
+      return { made: !!f, marks: f ? JSON.parse(f.text).lossHolding : null, theirs: !!f && f.text.includes(String(THEIRS)), mine: !!f && f.text.includes(String(MINE)) };
+    };
+    let c = await copyOf({ uidPapa: { at: THEIRS } });
+    ok('3a another person\'s mark is not in it: no key, no time', c.made && c.marks === undefined && !c.theirs, c);
+    c = await copyOf({ local: { at: MINE }, uidPapa: { at: THEIRS } });
+    ok('3b her own is, and only that', c.made && JSON.stringify(c.marks) === JSON.stringify({ local: { at: MINE } }) && !c.theirs, c);
+    c = await copyOf({ at: MINE });
+    ok('3c the older shape, which names nobody, is the owner\'s: in the owner\'s copy', c.made && JSON.stringify(c.marks) === JSON.stringify({ at: MINE }), c);
+    c = await copyOf({ at: THEIRS }, 'caregiver');
+    ok('3d and in nobody else\'s', c.made && c.marks === undefined && !c.theirs, c);
+    c = await copyOf({ at: MINE, uidPapa: { at: THEIRS } });
+    ok('3e nor does it bring another\'s along', c.made && JSON.stringify(c.marks) === JSON.stringify({ at: MINE }) && !c.theirs, c);
+    // A journey, with cycle details, and four notes: whose they are, and who makes the copy.
+    const copyFor = async (carrier) => {
+      await load(); const before = await page.evaluate((carrier, D) => { const now = Date.now(), n = (id, by, x) => Object.assign({ id, createdBy: by, audience: 'circle', text: 'text of ' + id, at: now - D, day: '2026-1-1' }, x);
+        state.guardians = ['local', 'uidPapa']; state.lossHolding = null; Object.assign(state.pregnancy, { ownerUid: carrier, periods: [{ start: '2026-01-04' }], observations: [{ id: 'o1', at: now - 300 * D, note: 'text of o1' }], tryingSince: '2025-08', lmp: now - 180 * D, cycleLen: 31 });
+        state.notes = [n('hers', 'local'), n('hers-gone', 'local', { deleted: true, deletedAt: now }), n('theirs', 'uidPapa'), n('theirs-gone', 'uidPapa', { deleted: true, deletedAt: now })];
+        window.LL = window.LL || {}; window.LL.members = { local: 'owner', uidPapa: 'owner' }; window.LL.matIsOwner = window.LL.pregIsOwner = () => state.pregnancy.ownerUid === myUid(); return JSON.stringify([state.pregnancy, state.notes]); }, carrier, DAY);
+      const f = await exported(), after = await page.evaluate(() => JSON.stringify([state.pregnancy, state.notes])); if (after !== before) touched.push([before, after]);
+      const j = f ? JSON.parse(f.text) : {}, p = j.pregnancy || {}; return { made: !!f, cycle: ['periods', 'observations', 'tryingSince', 'lmp', 'cycleLen'].filter((k) => k in p), due: !!p.dueDate, moments: (p.moments || []).length, words: !!f && f.text.includes('text of o1'), notes: (j.notes || []).map((n) => n.id).join() };
+    };
+    c = await copyFor('uidPapa');
+    ok('3g a journey another person shares is in it, without their cycle details', c.made && c.due && c.moments === 1 && !c.cycle.length && !c.words, c);
+    ok('3i nor is a note they have deleted', c.made && !/theirs-gone/.test(c.notes) && /theirs/.test(c.notes), c);
+    ok('3j a note this person has deleted is in it, and every other', c.notes === 'hers,hers-gone,theirs', c);
+    c = await copyFor('local');
+    ok('3h this person\'s own journey is in it with its cycle details', c.made && c.cycle.length === 5 && c.words && c.moments === 1, c);
+    ok('3f the record is as it was after each of them', !touched.length, touched);
   }
 
   ok('no page errors throughout', errs.length === 0, errs);

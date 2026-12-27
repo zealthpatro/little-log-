@@ -83,6 +83,7 @@ const TREE = [
   /* Health copy: no reviewer notes in a served page or its JSON-LD, no other country's crisis line on a
      country's page, and the rewritten health FAQs held in lockstep with their JSON-LD. Each staged red first. */
   { name: 'health-copy',    cmd: ['node', 'tools/health_copy_check.js', '--self-test'] },
+  { name: 'support-words',  cmd: ['node', 'tools/support_words_check.js', '--self-test'] },
   /* Health caution: every MEDICAL article carries the one caution under its title and links an official
      source in its sources list (docs/HEALTH-COPY-RULES.md); NON-MEDICAL ones carry the general line. */
   { name: 'health-caution', cmd: ['node', 'tools/health_caution_check.js', '--self-test'] },
@@ -103,6 +104,8 @@ const TREE = [
   { name: 'train',          cmd: ['node', 'tools/train.js', '--self-test'] },
   /* test/helpers/app-record.js, which holds a test's hand-written record against one the app saved in the same run. */
   { name: 'app-record',     cmd: ['node', 'test/helpers/app-record.js', '--self-test'] },
+  /* test/helpers/served-file.js, with which a test asks whether a server hands out this checkout's file: read whole, though a character falls across two pieces. */
+  { name: 'served-file',    cmd: ['node', 'test/helpers/served-file.js', '--self-test'] },
   /* Two functions of one name in one scope: the later one wins and nothing says so. Read with Node's own acorn. */
   { name: 'name-twice',     cmd: ['node', 'tools/name_twice_check.js'] },
   { name: 'name-twice-red', cmd: ['node', 'tools/name_twice_check.js', '--self-test'] },
@@ -781,7 +784,8 @@ const EMU_GATES = [
   { name: 'history-incomplete-mut', self: ['node', 'test/history-incomplete-emulator.test.js', '--self-test'], mut: mutOf('test/history-incomplete-emulator.test.js', MUT_APP), mutOnly: true }, // 07: each guard taken out of the served app turns its own rows red (four mutants)
   { name: 'mhealth-read-first-emu', self: ['node', 'test/mhealth-read-first-emulator.test.js'] }, // no phone of hers writes her health before the server answers her read (a first sign-in, an older cached copy, a relaunch with no connection, a refused listen), every health input waits until it does, her whole record (every list, not only weights) is what the server held after each, and a "not there" on the echo of her own first journey write does not take her journey away, and starting or closing a pregnancy waits for the same answer, so a new one never takes on the last one's health and a close keeps her mood notes; a phone holding no pregnancy waits for her journey's answer too, and each door and act waits on its own; a refused journey listen listens again (real client, real rules; eighteen mutants)
   { name: 'account-switch-save-emu', self: ['node', 'test/account-switch-save-emulator.test.js'] }, // what a page saves goes to the account whose page it is, also in the moment another one signs in (real client, real rules)
-  { name: 'account-switch-save-mut', self: ['node', 'test/account-switch-save-emulator.test.js', '--self-test'], mut: mutOf('test/account-switch-save-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'account-switch-save-mut', self: ['node', 'test/account-switch-save-emulator.test.js', '--self-test', '--part=saves'], mut: mutOf('test/account-switch-save-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'account-switch-access-mut', self: ['node', 'test/account-switch-save-emulator.test.js', '--self-test', '--part=access'], mut: mutOf('test/account-switch-save-emulator.test.js', MUT_APP), mutOnly: true }, // an answer about one person's access is used on that person's page only: the G rows
   { name: 'open-phone-baby-emu', self: ['node', 'test/open-phone-baby-emulator.test.js'] }, // a phone that is open when the first baby arrives from another one shows that baby; a choice still in the list stays (real client, real rules)
   { name: 'open-phone-baby-mut', self: ['node', 'test/open-phone-baby-emulator.test.js', '--self-test'], mut: mutOf('test/open-phone-baby-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'children-list-emu', self: ['node', 'test/children-list-emulator.test.js'] }, // two phones open: a change to the children list stays, with and without signal, and no phone sends the list by itself; every child keeps its bear (real client, real rules)

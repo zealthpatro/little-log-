@@ -2085,6 +2085,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
    looked empty or writable. This says what would go here, in plain words, before the quote. */
 .note-empty .qod-none{font-size:var(--fs-base);font-weight:800;color:var(--ink);}
 .note-empty .qod-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);line-height:1.45;max-width:44ch;margin:4px 0 14px;}
+.note-empty .qod-hint:last-child{margin-bottom:0;}
 /* And the quote has to keep LOOKING like a quote. It was still carrying both of the signals the comment
    above calls the original bug: the display face, and a Caveat byline — the same handwriting `.nt-by`
    uses for the person who actually wrote a note. At 17px it was also the largest text in the card, above
@@ -5277,8 +5278,8 @@ function daySurface(){
     notesLane = `<div class="note-empty">
       <div class="qod-none">${isToday?'Nothing yet today.':'Nothing was left on this day.'}</div>
       <div class="qod-hint">${solo?'Leave a word for yourself, or for whoever you invite later.':'Leave a word for whoever has baby next, like "slight cold today, extra cuddles, last fed 8am".'}</div>
-      <div class="qod">${escapeHtml(quoteOfDay(ts))}</div>
-      <div class="qod-by">Cubby · ${escapeHtml(dayLabel(ts))}</div>
+      ${myLossHolding()?'':/* the daily line stays away while Cubby keeps things quiet, on every day */`<div class="qod">${escapeHtml(quoteOfDay(ts))}</div>
+      <div class="qod-by">Cubby · ${escapeHtml(dayLabel(ts))}</div>`}
     </div>`;
   } else {
     /* One list newest-first, not pins then last night then today. Drawn as three groups, the
@@ -10910,6 +10911,12 @@ function exportData(){
   // fully in memory, so embed every image the family's record names.
   // The copy is never refused (it is theirs at any time): what this phone does not hold yet is named, in the file and here.
   const out=Object.assign({}, state), missing=[], early=historyPending();
+  /* What a person keeps to themselves goes only into their own copy: a private mark (myLossHolding), the cycle details behind a journey they
+     share, a note they have deleted. The record itself is not touched. */
+  const mark=myLossHolding(); delete out.lossHolding;
+  if(mark) out.lossHolding=mark===state.lossHolding?{at:mark.at}:{[myUid()]:mark};
+  if(out.pregnancy&&!viewerIsCarrier()){ out.pregnancy=Object.assign({}, out.pregnancy); ['periods','observations','tryingSince','lmp','cycleLen'].forEach(k=>{ delete out.pregnancy[k]; }); }
+  if(out.notes) out.notes=out.notes.filter(n=>!(n&&n.deleted&&n.createdBy!==myUid()));
   try{
     const photoData={}; familyPhotoIds().forEach(id=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; else missing.push(id); });
     out.photoData=photoData;
@@ -11761,7 +11768,7 @@ function renderLossHolding(){
         ${hasMem?`<div class="prof-card" onclick="openKeptMemories()"><span class="lead" style="background:var(--preg-soft);font-size:20px">🤍</span><div class="cflex"><div class="a">${hasPhotos?'Your kept memories':'What you kept'}</div><div class="b">Yours to revisit, privately, whenever you like</div></div><span class="chev">${I.chev}</span></div>`:''}
         ${hasWeekIcs?`<div class="prof-card" onclick="openWeeksTakeBack()"><span class="lead" style="background:var(--preg-soft);font-size:20px">📅</span><div class="cflex"><div class="a">${pregStrandedTitle()}</div><div class="b">Take them off, whenever you want to</div></div><span class="chev">${I.chev}</span></div>`:''}
         ${hasApptIcs?`<div class="prof-card" onclick="openApptTakeBack()"><span class="lead" style="background:var(--preg-soft);font-size:20px">📅</span><div class="cflex"><div class="a">Appointments in your calendar</div><div class="b">Take them off, whenever you want to</div></div><span class="chev">${I.chev}</span></div>`:''}
-        <a class="prof-card" href="/articles/miscarriage-early-pregnancy-loss/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span class="lead" style="background:var(--feed-soft);font-size:20px">🫂</span><div class="cflex"><div class="a">If you need support</div><div class="b">Gentle reading, and helplines that are there day or night</div></div><span class="chev">${I.chev}</span></a>
+        <a class="prof-card" href="/articles/miscarriage-early-pregnancy-loss/#who-you-can-talk-to" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span class="lead" style="background:var(--feed-soft);font-size:20px">🫂</span><div class="cflex"><div class="a">If you need support</div><div class="b">Gentle reading, and who you can talk to</div></div><span class="chev">${I.chev}</span></a>
       </div>
       <button class="btn-ghost" onclick="endLossHolding()" style="color:var(--ink-soft);margin-top:10px">When you're ready, move on from this screen</button>
       <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
@@ -15324,7 +15331,7 @@ function openMoodNote(){
     ${timeStrip('when','When')}
     <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent));margin-top:8px" onclick="saveMoodNote()">Save privately</button>
     ${list}
-    <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor can help, and a perinatal mental-health line is there day or night.</div>`,'preg');
+    <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor can help. If you ever feel unsafe, call your local emergency number.</div>`,'preg');
 }
 function pickMood(el,s){ document.querySelectorAll('#moodChips .tgt').forEach(b=>b.classList.remove('on')); el.classList.add('on'); window._moodSel=s; }
 function saveMoodNote(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; ensurePregFields(p); const mood=window._moodSel||''; const note=(($('#moodNote')||{}).value||'').trim(); if(!mood&&!note){ toast('Add a word or a note'); return; } p.moodLog.push({id:uid(),at:getWhen('when'),mood:mood,note:note}); window._moodSel=''; persist(); closeSheet(); render(); toast('Kept private 🤍'); }
@@ -16325,7 +16332,7 @@ function confirmEndPregnancy(){
     ${keepable?'':`<div class="sub" style="font-size:12px;color:var(--ink-faint);margin:2px 2px 6px">Closing clears everything you logged for this pregnancy. This can't be undone.</div>`}
     <button class="${keepable?'btn-ghost':'btn-primary'}" style="${keepable?'color:var(--ink-soft)':'background:var(--preg)'}" onclick="endPregnancy(false)">Close and clear everything</button>
     <button class="btn-ghost" onclick="closeSheet()">Not now</button>
-    <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor, or a pregnancy loss support line, can help, day or night. Informational only, not medical advice.</div>`,'preg');
+    <div class="preg-disclaim">If you're struggling, you're not alone. Your doctor, midwife or hospital can help. If you ever feel unsafe, call your local emergency number. Informational only, not medical advice.</div>`,'preg');
 }
 function endPregnancy(keep){
   const p=state.pregnancy; if(!p){ closeSheet(); return; }

@@ -3,6 +3,7 @@
  *   quiet   each celebrating or offering card is staged: another parent's Home offers it, hers does not
  *           (the month card, "growing up", the day-one keepsake, a new milestone, add a photo, what babies are
  *           working on, the good read). Install, the coach mark and the cues are refused by app/teach.js (its own gate)
+ *   line    the daily line under an empty Notes card stays away, today and on a day gone back to, and leaves no rule or gap behind
  *   care    a dose due, a vaccine to catch up, an illness, a fever and a visit all stand on her Home
  *   back    with the everyday view they return, and nobody else's Home ever changed
  *
@@ -72,6 +73,23 @@ function runner(browser, body) {
         await a.done(); await her.done();
       }
     },
+    async line() {
+      // Read on the whole page: on today (2 Dec), a day back, and on 28 Nov, whose line is "Today you grew a person a little more". Gone back to with the card's own arrow.
+      const st = family(80), a = await open(st), her = await open(Object.assign({}, st, HELD));
+      const read = (p, back) => p.evaluate(async (back) => { for (let i = 0; i < (back || 0); i++) { document.querySelector('#daySurface .ds-arrow').click(); await new Promise((r) => setTimeout(r, 300)); }
+        const all = document.body.innerText.replace(/\s+/g, ' ').toLowerCase(), card = document.querySelector('#daySurface .note-empty'), last = card && card.lastElementChild, box = card && card.getBoundingClientRect();
+        return { day: document.querySelector('#daySurface .ds-day').innerText, lines: DAY_QUOTES.filter((q) => all.includes(q.toLowerCase())), of: quoteOfDay(surfaceDay()), text: card ? card.innerText.replace(/\s+/g, ' ') : null, add: !!document.querySelector('#daySurface .ds-add'),
+          rules: card ? [...card.querySelectorAll('*')].filter((e) => parseFloat(getComputedStyle(e).borderTopWidth) > 0).length : null, below: last ? Math.round(box.bottom - last.getBoundingClientRect().bottom - parseFloat(getComputedStyle(card).paddingBottom)) : null }; }, back);
+      for (const back of [0, 1, 3]) {
+        const x = await read(a, back), y = await read(her, back), on = 'on ' + y.day;
+        ok(`(another parent reads that day's line ${on})`, x.lines.length === 1 && x.lines[0] === x.of && x.rules === 1 && x.day === y.day, x);
+        ok(`hers has none of the daily lines ${on}`, !y.lines.length && !/Cubby ·/i.test(y.text || ''), y);
+        ok(`and no rule or gap where it was ${on}`, y.rules === 0 && y.below === 0, y);
+        ok(`the card still says so, and offers a note ${on}`, /Nothing (yet today|was left on this day)\./.test(y.text || '') && y.add, y);
+      }
+      ok('(the last of those days is the one meant)', (await read(a)).of === 'Today you grew a person a little more. Quietly. Beautifully.');
+      await her.home('clearMyLossHolding()'); const e = await read(her); ok('with the everyday view the line is back', e.lines.length === 1, e); await a.done(); await her.done();
+    },
     async care() {
       const pills = ['dose', 'vaccine', 'illness', 'fever', 'visit'], says = ['Vitamin D drops due', 'A vaccine to catch up', 'Cold · day', 'Fever logged', 'Appointment soon'];
       const a = await open(CARE), her = await open(Object.assign({}, CARE, HELD)), x = await a.home(), y = await her.home();
@@ -94,6 +112,8 @@ const COPIES = [
   ['the keepsake from the day of birth speaks again', 'function posterOfferable(){\n  if(myLossHolding()) return null;', 'function posterOfferable(){\n', 'quiet'],
   ['the nudges speak again', 'w.nudge = (quietLoss || ', 'w.nudge = (', 'quiet'],
   ['the good read speaks again', "w['good-read'] = (quietLoss || ", "w['good-read'] = (", 'quiet'],
+  ['the daily line speaks again', "${myLossHolding()?'':/* the daily line", "${false?'':/* the daily line", 'line'],
+  ['a gap stays where it was', '.note-empty .qod-hint:last-child{margin-bottom:0;}\n', '', 'line'],
   ['a dose waits too', '  alertMeds().forEach(x=>{', '  (myLossHolding()?[]:alertMeds()).forEach(x=>{', 'care'],
   ['a vaccine waits too', 'const odv=vaccineOverdue();', 'const odv=myLossHolding()?null:vaccineOverdue();', 'care'],
   ['an illness waits too', 'al.illness += alertPill(', 'if(!myLossHolding()) al.illness += alertPill(', 'care'],
