@@ -983,6 +983,35 @@ function pngPixel(buf, px, py) {
     await p.close();
   }
 
+  /* K11 (CEO, 27 Dec): a step sliding in while the keyboard is up stays inside the story's frame. The root gives up its own
+     clip while the keyboard is up (it carries the cover), so the frame's overflow is the only thing holding the slide: on a page
+     wider than the frame, pause the entering panel a fifth of the way in, check it really reaches past the frame, and look at the
+     pixels just outside the frame. The panel leaving only fades: it must sit inside the frame. */
+  {
+    const p = await page({ vv: true, w: 700, h: 844 });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await p.evaluate(() => { document.getElementById('obsName0').focus(); window.__vv.height = window.innerHeight - 336; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(300);
+    await p.evaluate(() => { document.querySelector('#obStory .obs-panel:not(.gone) .obs-pri').click(); });
+    await p.waitForFunction(() => document.getAnimations().some((a) => a.effect && a.effect.target && a.effect.target.classList && a.effect.target.classList.contains('obs-panel')), { timeout: 3000 });
+    const k11 = await p.evaluate(() => {
+      document.getAnimations().forEach((a) => { const t = a.effect && a.effect.target; if (!t || !t.classList || !t.classList.contains('obs-panel')) return; a.pause(); const tm = a.effect.getTiming(); a.currentTime = (+tm.delay || 0) + tm.duration * 0.2; });
+      const f = document.querySelector('#obStory .obs-frame').getBoundingClientRect(), r = document.getElementById('obStory');
+      const live = document.querySelector('#obStory .obs-panel:not(.gone)'), pri = live.querySelector('.obs-pri').getBoundingClientRect();
+      const gone = [].map.call(document.querySelectorAll('#obStory .obs-panel.gone'), (g) => { const b = g.getBoundingClientRect(); return b.left >= f.left - 1 && b.right <= f.right + 1; });
+      return { kb: r.classList.contains('kb'), fl: Math.round(f.left), fr: Math.round(f.right), priRight: Math.round(pri.right), priMid: Math.round((pri.top + pri.bottom) / 2), goneInside: gone, bg: getComputedStyle(r).backgroundColor };
+    });
+    await sleep(60);
+    const shot = Buffer.from(await p.screenshot({ type: 'png' }));
+    const rgb = (k11.bg.match(/\d+/g) || []).slice(0, 3).map(Number), near = (c) => c.every((v, i) => Math.abs(v - rgb[i]) <= 3);
+    const outside = pngPixel(shot, k11.fr + 3, k11.priMid);
+    ok('K11a the entering step really reaches past the frame (so the test can see a leak), keyboard up', k11.kb && k11.priRight > k11.fr + 10, k11);
+    ok('K11b the step sliding in stays inside the frame: just outside it is page colour', near(outside), { outside, rgb, k11 });
+    ok('K11c the step leaving stays inside the frame', k11.goneInside.every(Boolean), k11);
+    await p.close();
+  }
+
   /* K5/K6 a small phone (320x568) with a 300px keyboard: the field being typed in and Continue are both on screen,
      Continue above the keyboard, with one name field and with the SECOND of twins focused (26-27 Dec 2026). */
   {
