@@ -266,6 +266,20 @@ function ownerProblems(read) {
   }).map(([f]) => f + ' does not name ' + B.OWNER + ' on each copyright line');
 }
 
+/* The opening screen: <link rel="expect" blocking="render"> in <head> holds the first paint until the element it
+   names has been read. Lose either half, or let the two names drift, and a family sees an unfinished page first. The
+   name is read from the link, so a new one needs no edit here. Comments are taken out before looking. */
+function holdProblems(html) {
+  const de = html.replace(/<!--[\s\S]*?-->/g, ''), end = de.indexOf('</head>'), links = de.match(/<link\b[^>]*\brel="?expect\b[^>]*>/g) || [];
+  if (links.length !== 1) return ['app/ has ' + links.length + ' first-paint holds, not one'];
+  const id = (links[0].match(/\bhref="?#([\w-]+)/) || [])[1], out = [];
+  if (end < 0 || de.indexOf(links[0]) > end) out.push('the hold is not in <head>');
+  if (!/\bblocking="?render\b/.test(links[0])) out.push('the hold does not block the first paint');
+  const n = de.slice(end).split(/(?=<)/).filter((t) => id && new RegExp('^<[a-z][^>]*\\sid="?' + id + '["\\s>]').test(t)).length;
+  if (n !== 1) out.push('#' + id + ', which the hold names, is in the page ' + n + ' times, not once');
+  return out;
+}
+
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-build-'));
   try {
@@ -277,8 +291,18 @@ function ownerProblems(read) {
     ok('wrangler.toml builds before it deploys, and deploys the build', deployUsesBuild(fs.readFileSync(path.join(ROOT, 'wrangler.toml'), 'utf8')));
     const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8'), owner = ownerProblems(read);
     ok('LICENSE.md and the terms name the owner the build names', owner.length === 0, owner);
+    const appHtml = fs.readFileSync(path.join(out, 'app/index.html'), 'utf8'), held = holdProblems(appHtml);
+    ok('the built app still holds its first paint, for an element that is there', held.length === 0, held);
     if (ARGS.includes('--self-test')) {
       selfTest(tmp);
+      const link = (appHtml.match(/<link\b[^>]*rel="?expect\b[^>]*>/) || [''])[0], id = (link.match(/#([\w-]+)/) || [])[1];
+      for (const [name, from, to] of [['the hold is gone', link, ''], ['the hold is only a comment', link, '<!--' + link + '-->'],
+        ['the hold lets the page paint', ' blocking="render"', ''], ['the element it names is gone', 'id="' + id + '"', 'id="else"'],
+        ['the hold names something else', 'href="#' + id + '"', 'href="#else"']]) {
+        const broken = appHtml.replace(from, () => to); ok('RED: ' + name, broken !== appHtml && holdProblems(broken).length > 0);
+      }
+      const other = appHtml.replace('href="#' + id + '"', 'href="#sp-end"').replace('</body>', '<div id="sp-end"></div></body>');
+      ok('and a hold on another element that is there passes', other !== appHtml && !holdProblems(other).length, holdProblems(other));
       for (const f of ['LICENSE.md', 'terms/index.html']) {
         ok('RED: another owner in ' + f, ownerProblems((x) => (x === f ? read(x).replaceAll(B.OWNER, 'Somebody Else') : read(x))).length === 1);
         ok('RED: no copyright line in ' + f, ownerProblems((x) => (x === f ? '' : read(x))).length === 1);
