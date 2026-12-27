@@ -127,6 +127,12 @@ function boot(o) {
   if (o.safeArea) win.__cubbySafeArea = o.safeArea;
   if (o.phone) win.localStorage = o.phone;
   win.window = win;
+  /* What the screen has room for: o.over says which text runs off the bottom, with the tagline or without it.
+     As the CSS does, a long line is not shown at all on a screen 500 px tall or less. */
+  const heard = {};
+  win.addEventListener = (n, f) => { (heard[n] = heard[n] || []).push(f); };
+  win.getComputedStyle = () => ({ display: line.classList.contains('long') && win.innerHeight <= 500 ? 'none' : 'block' });
+  line.getBoundingClientRect = () => ({ bottom: o.over && line.textContent && o.over({ snug: sp.classList.contains('sp-snug'), text: line.own, h: win.innerHeight }) ? win.innerHeight + 40 : 100 });
   vm.createContext(win);
   // A script the splash asks for: the quote list runs in this same page, unless this open's list is to fail.
   const qsrc = o.qsrc || QSRC;
@@ -134,6 +140,7 @@ function boot(o) {
   vm.runInContext(SRC, win);
   return {
     win, sp, line, hid, advance, front, ov, asked,
+    turn: (w, h) => { win.innerWidth = w; win.innerHeight = h; (heard.resize || []).forEach((f) => f()); },
     shown: () => { const c = line.children[0]; return { q: line.own, by: c ? c.textContent : '' }; },
     mutate: async () => { observers.filter((m) => m.on).forEach((m) => m.cb([])); await flush(); },
     cy: () => parseFloat(sp.props['--sp-cy']), S: () => parseFloat(sp.props['--sp-s']),
@@ -326,14 +333,64 @@ function boot(o) {
   }
   {
     const ph = phone(); await visit(ph);
-    const P = boot({ phone: ph });
-    P.win.cubbyBootSplash.show('Setting things up…');
-    ok('a status message wins at once, with no quote or writer beside it', P.line.textContent === 'Setting things up…' && !P.line.children.length && !P.line.classList.contains('q') && P.line.classList.contains('on'), { s: P.shown(), cls: [...P.line.classList.s] });
+    const P = boot({ phone: ph }), q0 = P.shown();
+    P.win.cubbyBootSplash.show('Setting things up…');          // store-firebase.js, as soon as sign-in has answered
+    await P.advance(2000);
+    ok('up since the page opened: the quote stays for the whole wait, whatever the boot says', !!q0.by && P.shown().q === q0.q && P.shown().by === q0.by && P.line.classList.contains('q'), { q0, now: P.shown() });
     await P.advance(31000);
     ok('the failed card hides the line', !!P.sp.querySelector('.sp-fail') && P.line.style.display === 'none');
     P.win.cubbyBootSplash.done(); await P.advance(1000);
     P.win.cubbyBootSplash.show('Loading…');
     ok('back up later with nothing to say: this open\'s quote again, with its writer', P.line.style.display === '' && P.line.classList.contains('q') && !!P.shown().by && P.shown().q !== 'Setting things up…', P.shown());
+  }
+  {
+    const ph = phone(); await visit(ph);
+    const P = boot({ phone: ph });
+    P.win.cubbyBootSplash.done(); await P.advance(1000);
+    P.win.cubbyBootSplash.show('Setting things up…');          // back after the door, a join, an answered sheet
+    ok('when the splash comes back: the status, with no quote or writer beside it', P.line.textContent === 'Setting things up…' && !P.line.children.length && !P.line.classList.contains('q') && P.line.classList.contains('on'), { s: P.shown(), cls: [...P.line.classList.s] });
+    const F = boot({ phone: ph });
+    await F.advance(31000);
+    F.win.cubbyBootSplash.show('Setting things up…');
+    ok('after the "needs a moment" card: the status', F.line.textContent === 'Setting things up…' && !F.line.children.length && F.line.style.display === '', F.shown());
+  }
+  {
+    // What the screen has room for, measured before the first paint: never a cut line.
+    const LONG = 'A long made line, number one, that runs on past what a small screen with large text has room for.';
+    const ring = () => [[LONG, 'Writer'], ['A short one.', 'Writer'], ['Another short one.', 'Writer'], ['A third short one.', 'Writer']];
+    const open = (over, extra) => { const ph = phone({ [K]: JSON.stringify(ring()) }); return { ph, P: boot(Object.assign({ phone: ph, over, list: 'fails' }, extra || {})) }; };
+    const front = (ph) => ringOf(ph)[0], back = (ph) => ringOf(ph)[ringOf(ph).length - 1];
+    let { ph, P } = open(() => false); await P.advance(100);
+    ok('room for it: the line as it is, the tagline stays', P.shown().q === LONG && !P.sp.classList.contains('sp-snug'), P.shown());
+    ({ ph, P } = open((v) => v.text === LONG && !v.snug)); await P.advance(100);
+    ok('step 1, no room with the tagline: the tagline goes, same line', P.shown().q === LONG && P.sp.classList.contains('sp-snug') && back(ph)[0] === LONG, { s: P.shown(), snug: P.sp.classList.contains('sp-snug') });
+    ({ ph, P } = open((v) => v.text === LONG)); await P.advance(100);
+    ok('step 2, still no room: a short one from the ring, with its writer', P.shown().q === 'A short one.' && P.shown().by === 'Writer' && P.sp.classList.contains('sp-snug'), P.shown());
+    ok('step 2: the short one is the one marked as shown; the long one keeps its place', back(ph)[0] === 'A short one.' && back(ph)[2] === 1 && front(ph)[0] === LONG && !front(ph)[2] && P.win.__cubbySplash.quote[0] === 'A short one.', ringOf(ph));
+    ({ ph, P } = open((v) => v.text === LONG || v.text === 'A short one.')); await P.advance(100);
+    ok('step 2: a short one that does not fit either is passed over for the next', P.shown().q === 'Another short one.', P.shown());
+    ({ ph, P } = open(() => true)); await P.advance(100);
+    ok('step 3, nothing fits: no line and no writer, just the strip', P.line.textContent === '' && !P.line.children.length && !P.line.classList.contains('on'), { s: P.shown(), cls: [...P.line.classList.s] });
+    ok('step 3: nothing counts as shown', JSON.stringify(ringOf(ph)) === JSON.stringify(ring()) && !P.win.__cubbySplash.quote, ringOf(ph));
+    // Turned while it is still up.
+    ({ ph, P } = open(() => false)); await P.advance(100);
+    P.turn(844, 390);
+    ok('turned sideways mid-open: the long line gives way to a short one', P.shown().q === 'A short one.' && !P.line.classList.contains('long') && P.win.__cubbySplash.quote[0] === 'A short one.', P.shown());
+    P.turn(390, 844);
+    ok('and turned back: the line she is reading stays', P.shown().q === 'A short one.' && !P.sp.classList.contains('sp-snug'), P.shown());
+    ({ ph, P } = open((v) => v.h < 400)); await P.advance(100);
+    P.turn(844, 390);
+    const none = P.line.textContent;
+    P.turn(390, 844);
+    ok('turned to where nothing fits, then back: no line, then the line again', none === '' && P.shown().q === LONG && !!P.shown().by, { none, now: P.shown() });
+    ({ ph, P } = open(() => true)); await P.advance(100);
+    P.win.cubbyBootSplash.done(); await P.advance(1000);
+    P.win.cubbyBootSplash.show('Setting things up…'); P.turn(844, 390);
+    ok('a status is not measured away', P.line.textContent === 'Setting things up…' && P.line.classList.contains('on'), P.shown());
+    // Large text for good, and the list file failing: the short ones still go round.
+    const big = phone({ [K]: JSON.stringify(Array.from({ length: 16 }, (_, i) => [i % 2 ? 'Short made line ' + i + '.' : LONG + i, 'Writer'])) }), seen = [];
+    for (let i = 0; i < 24; i++) { const v = await visit(big, { over: (x) => x.text.length > 60, list: 'fails' }); seen.push(v.q); }
+    ok('large text, the list failing: always a short line, never the same within the last 5', seen.every((q) => q && q.length <= 60) && gap(seen) > 5, { worst: gap(seen) });
   }
   {
     const ph = phone(); await visit(ph);
@@ -398,7 +455,7 @@ function boot(o) {
     ok('upright: the front one, long as it is', U.shown().q === long[0][0], U.shown().q.slice(0, 30));
     const only = JSON.stringify([long[0], long[1]]), ph3 = phone({ [K]: only }), Q = boot(Object.assign({ phone: ph3 }, side));
     await Q.advance(60);
-    ok('nothing short in the ring: marked long (the style hides it on a low screen) and not used up', Q.line.classList.contains('long') && ph3.m.get(K) === only, { cls: [...Q.line.classList.s], ring: ph3.m.get(K) === only });
+    ok('sideways with nothing short in the ring: no quote, and none used up', Q.line.textContent === '' && !Q.line.classList.contains('on') && ph3.m.get(K) === only, { shown: Q.shown(), ring: ph3.m.get(K) === only });
   }
 
   {
@@ -436,6 +493,19 @@ function boot(o) {
     const ph = phone(), seen = [];
     for (let i = 0; i < third.length; i++) seen.push((await visit(ph, { qsrc: withList(third) })).q);
     ok('upright, a third short: every line once before any comes back', new Set(seen).size === third.length, { distinct: new Set(seen).size, of: third.length });
+  }
+  {
+    // Pass after pass, not only the first: nobody's line waits much longer than two passes to come round.
+    const n = 90, qsrc = withList(made(0, n)), ph = phone(), at = new Map(); let longest = 0;
+    for (let i = 0; i < n * 10; i++) { const q = (await visit(ph, { qsrc })).q; if (at.has(q)) longest = Math.max(longest, i - at.get(q)); at.set(q, i); }
+    at.delete(BEGIN);   // the built-in first line is not on this made list
+    const waiting = at.size === n ? Math.max(...[...at.values()].map((i) => n * 10 - i)) : n * 10;
+    ok('every pass is a whole one: no line waits more than two passes to come round again', Math.max(longest, waiting) <= 2 * n + 16, { longest, waiting, limit: 2 * n + 16 });
+  }
+  {
+    const qsrc = withList(made(0, 60)), ph = phone(); let prev = 0, after = null;
+    for (let i = 0; i < 150 && after === null; i++) { await visit(ph, { qsrc }); const u = JSON.parse(ph.m.get(DK)).u.length; if (u < prev) after = u; prev = u; }
+    ok('a new pass starts with every line still to come, the ones waiting in the ring too', after !== null && after <= 2, { usedAtRestart: after });
   }
   {
     // 365 lines, the size it may grow to.

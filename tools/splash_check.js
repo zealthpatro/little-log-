@@ -27,6 +27,8 @@
  *      never covers it. Seen red on 91eda505: the tap landed on the splash and it never left.
  *   5  every quote in app/quotes.js, on nine screens: nothing cut off (a phone held sideways shows only the short
  *      ones), light and night, and the face stays where the launch screen has it.
+ *   6  larger system text on two small phones: the longest quote never runs off the bottom. It says which step it
+ *      took (nothing, tagline away, a short one, none) and what the measuring cost before the first paint.
  *
  *   node tools/splash_check.js <url> --config   only section 1 (no browser)
  *   node tools/serve.js & node tools/splash_check.js http://localhost:8080
@@ -195,7 +197,7 @@ const WATCH = () => {
         const nm = document.querySelector('#cubbySplash .sp-name'), tg = document.querySelector('#cubbySplash .sp-tag');
         F.words = { name: vis(nm) ? nm.textContent : null, tag: vis(tg) ? tg.textContent : null, t: Math.round(performance.now()) };
         const by = quote && quote.querySelector('cite');
-        F.words.quote = quote ? { text: quote.firstChild.textContent, by: by ? by.textContent : '', opacity: opacity(quote) } : null;
+        F.words.quote = quote ? { text: quote.firstChild.textContent, by: by ? by.textContent : '', opacity: opacity(quote), byFont: by ? getComputedStyle(by).fontFamily : '', byWeight: by ? getComputedStyle(by).fontWeight : '' } : null;
         /* SEEN ONCE, NOT EXPLAINED: red in CI on 24 Dec 2026 (#112, Chrome 159), and in none of 149 opens on a Mac
            (160), slowed or busy. A red now says what was in the splash. If it comes back, read that; do not just rerun. */
         if (!F.words.name || !F.words.tag) {
@@ -240,6 +242,7 @@ function judge(name, F, S, opts) {
   ok(!!gone && S && S.goneAt > 0 && gone[0] - up[0] <= 1500, name + ': the splash is gone within 1.5 s of the first screen', { up: up && up[0], gone: gone && gone[0], S });
   ok(!rows.some((r) => r[4] > 1), name + ': at most one line at a time');
   const q = F.words && F.words.quote;
+  if (q) ok(/^"?Cubby Boot Sans/.test(q.byFont) && q.byWeight === '600', name + ': the writer\'s name is in the boot\'s own font file from the first frame, so no late reflow', [q.byFont, q.byWeight]);
   ok(!!q && !!q.text && !!q.by && q.opacity > 0.99, name + ': a quote and its writer are on the first frame with the splash', F.words);
   if (opts.first) ok(!!q && q.text === 'Begin at the beginning.' && q.by === 'Lewis Carroll', name + ': the very first open says "Begin at the beginning."', q);
   ok(F.quotes.length === 1, name + ': one quote for the whole wait', F.quotes);
@@ -441,6 +444,51 @@ const CONFIG_ONLY = process.argv.includes('--config');
       const col = scheme === 'dark' ? ['rgb(242, 234, 224)', 'rgb(196, 184, 171)'] : ['rgb(44, 37, 33)', 'rgb(110, 99, 91)'];
       ok(r.ink === col[0] && r.soft === col[1], name + ': the quote in ink, the writer softer', [r.ink, r.soft]);
       if (motion) ok(r.fade === '0s', name + ': nothing fades', r.fade);
+    } catch (e) { ok(false, name + ': the run finished', String(e && e.message || e)); }
+    await ctx.close();
+  }
+  console.log('6. larger system text: never a cut line');
+  /* What a system text size does where the engine honours it (Android): font sizes grow, the layout's pixels do not.
+     Set before the page's own scripts, so the first measurement sees it. */
+  const LONGEST = QUOTES.slice().sort((a, b) => b[0].length - a[0].length)[0];
+  const SHORTS = QUOTES.filter((p) => p[0].length <= 60).slice(0, 8);
+  const MIDDLE = QUOTES.filter((p) => p[0].length <= 60).sort((a, b) => b[0].length - a[0].length)[0];
+  for (const [w, h] of [[360, 640], [320, 568]]) for (const size of [1.3, 2]) for (const [which, WANT] of [['longest line', LONGEST], ['60-character line', MIDDLE]]) {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const page = await ctx.newPage();
+    const name = w + 'x' + h + ', text ' + size + 'x, ' + which;
+    try {
+      await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await page.setRequestInterception(true);
+      page.on('request', (r) => { const u = new URL(r.url()); if (/store-firebase\.js$/.test(u.pathname)) return; if (/apis\.google\.com|gstatic|googleapis/.test(u.hostname)) r.abort(); else r.continue(); });
+      await page.evaluateOnNewDocument((ring, k) => {
+        localStorage.setItem('cubby-quotes', JSON.stringify(ring));
+        const px = (n) => n * k + 'px !important';
+        const css = '#cubbySplash .sp-name{font-size:' + px(34) + '}#cubbySplash .sp-tag{font-size:' + px(16) + '}#cubbySplash .sp-line.q{font-size:' + px(18) + '}@media(max-height:600px){#cubbySplash .sp-line.q{font-size:' + px(16) + '}}#cubbySplash .sp-line cite{font-size:' + px(13) + '}';
+        const put = () => { if (!document.documentElement) return false; const st = document.createElement('style'); st.textContent = css; document.documentElement.appendChild(st); return true; };
+        if (!put()) new MutationObserver((m, o) => { if (put()) o.disconnect(); }).observe(document, { childList: true });
+        // What the measuring itself costs before the first paint.
+        window.__fit = { ms: 0, n: 0 };
+        const rect = Element.prototype.getBoundingClientRect;
+        Element.prototype.getBoundingClientRect = function () { if (!this.classList.contains('sp-line')) return rect.call(this); const a = performance.now(), b = rect.call(this); window.__fit.ms += performance.now() - a; window.__fit.n++; return b; };
+        requestAnimationFrame(() => { window.__fit.boot = { ms: window.__fit.ms, n: window.__fit.n }; });   // up to the first frame
+      }, [WANT].concat(SHORTS), size);
+      page.goto(BASE + '/app/', { timeout: 90000 }).catch(() => {});
+      await page.waitForSelector('#cubbySplash .sp-line', { timeout: 30000 });
+      const r = await page.evaluate(async () => {
+        await document.fonts.ready; await new Promise((res) => setTimeout(res, 1500));
+        const sp = document.getElementById('cubbySplash'), line = sp.querySelector('.sp-line'), b = line.getBoundingClientRect(), face = sp.querySelector('.sp-face');
+        face.style.animation = 'none';   // her breathing moves the box by a pixel or two
+        const f = face.getBoundingClientRect();
+        return { snug: sp.classList.contains('sp-snug'), text: line.firstChild ? line.firstChild.textContent : '', bottom: Math.round(b.bottom), room: Math.round(innerHeight - b.bottom), face: [f.x + f.width / 2, f.y + f.height / 2], fit: window.__fit, tagFont: parseFloat(getComputedStyle(sp.querySelector('.sp-tag')).fontSize) };
+      });
+      const step = !r.text ? 'no quote' : r.text !== WANT[0] ? 'a short one (tagline away)' : r.snug ? 'tagline away' : 'nothing';
+      console.log('       ' + name + ': needs: ' + step + (r.text ? ', ' + r.room + ' px to spare' : '') + '; measuring before the first frame: ' + (r.fit.boot ? r.fit.boot.n + ' times, ' + r.fit.boot.ms.toFixed(1) + ' ms' : 'not seen'));
+      ok(!!r.fit.boot && r.fit.boot.n >= 1, name + ': the line was measured before the first frame', r.fit.boot);
+      ok(r.tagFont === 16 * size, name + ': (staged) the larger text is in force', r.tagFont);
+      ok(r.room >= 0, name + ': nothing is cut off', { bottom: r.bottom, step });
+      const S = Math.min(Math.max(w, h), 1000), want = [w / 2, h / 2 - 0.04 * S];
+      ok(Math.abs(r.face[0] - want[0]) <= 1 && Math.abs(r.face[1] - want[1]) <= 1, name + ': the face is centred where it was', { face: r.face, want });
     } catch (e) { ok(false, name + ': the run finished', String(e && e.message || e)); }
     await ctx.close();
   }

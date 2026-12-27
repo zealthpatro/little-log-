@@ -370,6 +370,9 @@ const TREE = [
      from the app's real safe areas (a Face ID iPad was 20 pt off), the lines restart after the fail card.
      Seen red on 91eda505. */
   { name: 'splash-unit',    cmd: ['node', 'test/splash-unit.test.js'] },
+  /* The same on the real Auth and Firestore emulators: the quote stays on a signed-in open, cold and warm, and the
+     status is only for a splash that comes back (seen red with "Setting things up…" written over the quote). */
+  { name: 'splash-signed-in-emu', self: ['node', 'test/splash-signed-in-emulator.test.js'] },
   /* The native launch screen as the system is handed it: no launch image over 1024 px (a 2732 px one drew
      every cold start BLACK until 2026-12-17), every image and colour the storyboard names exists, also in the
      compiled Assets.car, cream in dark mode too, and the bear's size and place are the web splash's. Goes red

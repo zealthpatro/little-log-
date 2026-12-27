@@ -393,7 +393,7 @@
     var free = function (h) { return !has(line, h) && !has(last, h); };
     while (line.length < KEEP) {
       var from = all.filter(function (h) { return free(h) && !has(used, h); });
-      if (!from.length) { used = line.slice(); from = all.filter(free); }          // every line has had its turn
+      if (!from.length) { used = []; from = all.filter(free); }          // every line has had its turn
       if (!from.length) from = all.filter(function (h) { return !has(line, h); }); // a very short list
       if (!from.length) break;
       var next = pick(from);
