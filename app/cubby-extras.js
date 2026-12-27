@@ -365,6 +365,8 @@
     return artFor('baby', id, b && b.avatar);
   }
 
+  window.CubbyExtras = { forget: function () { pickState = null; } };   // someone has left the page (app/index.html cubbyEmptyPage)
+
   window.openBearPicker = function (kind, id) {
     pickState = { kind: kind, id: id, art: currentArt(kind, id) };
     renderPicker();
@@ -396,10 +398,12 @@
 
   function savePick() {
     var p = pickState; if (!p) return;
+    var still = window.stillHere ? window.stillHere() : function () { return true; };   // nobody has left the page since she tapped Save
     // fur and acc are written alongside art, not instead of it: the service worker can serve
     // the previous build for one launch after a deploy, and that client still reads fur.
     var avatar = { art: p.art, fur: TONE_FUR[toneOf(p.art)] || TONE_FUR.cream, acc: 'none' };
     function finish() {
+      if (!still()) return;
       cuClose();
       // The first-run identity sheet keeps its own bear preview (#llFrBear) open under this
       // picker; refresh it (and the local memberInfo it reads from) so the new bear shows at once
@@ -420,6 +424,7 @@
       if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
       var done = false;
       function fail(e) {
+        if (!still()) return;
         if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
         if (typeof toast === 'function') toast(window.cubbyErrText ? window.cubbyErrText(e, 'Could not save your bear just now. Mind trying again?', true) : 'Could not save your bear just now. Mind trying again?');
       }

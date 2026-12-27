@@ -217,6 +217,7 @@
      let two renders in one frame pick two different cues and flicker between them, and would burn
      the day's allowance on a paint the parent never saw. */
   var _chosen = null, _decided = false, _door = false;
+  function forget() { _chosen = null; _decided = false; _door = false; }   // someone has left the page: the next person's hint is chosen for them
   function homeCue() {
     if (!window.CubbyTeach) return '';
     if (!_decided) {
@@ -523,7 +524,7 @@
     cueCard: cueCard, homeCue: homeCue, dismiss: dismiss,
     howto: howto, settingsRow: settingsRow,
     howtoFilter: howtoFilter, howtoClear: howtoClear,
-    door: door, doorCard: doorCard, dismissDoor: dismissDoor,
+    door: door, doorCard: doorCard, dismissDoor: dismissDoor, forget: forget,
     _shortVersion: shortVersion, _haystack: haystack
   };
 })();
