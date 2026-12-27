@@ -31,9 +31,17 @@
  *   R2  the same in one family
  *   R3  so are this device's key, the reminder choices, and Off
  *   O   signed out in another tab: what she has just saved reaches the server under her name, once, and lies in nobody else's place, as before
+ *   G   the server's answer about Ann's access to a family arrives when the page is Bea's: it is not used there. Bea's page, her record
+ *       and what she keeps stay as they were, and Ann is told at her next start. G1: it arrives when Bea is signed in and no family is open yet. G2: in that moment, after a quiet minute.
+ *       G4: a change to Ann's own record was still on its way when it was asked, so that Cubby would wait: nor is Bea's page covered then
+ *   G3  the right person is told as ever: the note, her record lets go of the family, both buttons are there and do what they say.
+ *       G3O: offline at first. G3C: the family was closed
+ *   G5  Ann's note is up, and its second button is tapped in that moment: nothing is asked, nothing is deleted, the note goes.
+ *       G6: the question was already open, and Delete is tapped in it. G7: Back to sign in is tapped in it: Bea stays signed in.
+ *       G8: Ann tapped Delete, and its answer comes when the page is Bea's: nothing is said there, and what Bea keeps stays
  *
  *   node test/account-switch-save-emulator.test.js              (starts both emulators itself)
- *   node test/account-switch-save-emulator.test.js --self-test  (broken copies, each red on its own rows)
+ *   node test/account-switch-save-emulator.test.js --self-test  (broken copies, each red on its own rows; in two halves for time: --part=access has the G rows, --part=saves the others)
  *   SWITCH_ONLY=C,H some rows. SWITCH_QUIET=1 nothing saved for 70 s before each switch. SWITCH_STORE=<file> grades another commit's store, and the log says so.
  */
 'use strict';
@@ -48,7 +56,9 @@ const FS_PORT = Number(process.env.FS_PORT) || 8837, AUTH_PORT = Number(process.
 const HUB_PORT = Number(process.env.HUB_PORT) || 0, LOG_PORT = Number(process.env.LOG_PORT) || 0, WS_PORT = Number(process.env.WS_PORT) || 0;
 const EXEC_PROJECT = 'demo-cubby-switch', PAGE_PROJECT = 'little-log-a9caa'; // the second is what app/firebase-init.js gives the SDK; emulator only
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const SELF_TEST = process.argv.includes('--self-test'), ONLY = (process.env.SWITCH_ONLY || '').split(',').filter(Boolean), PW = 'emulator-only-pw-switch';
+const SELF_TEST = process.argv.includes('--self-test'), ONLY = (process.env.SWITCH_ONLY || '').split(',').filter(Boolean), PART = (process.argv.find((a) => /^--part=/.test(a)) || '').slice(7), PW = 'emulator-only-pw-switch';
+if (PART && !['access', 'saves'].includes(PART)) { console.error('--part=access or --part=saves'); process.exit(2); }
+const inPart = (R) => (!ONLY.length || ONLY.includes(R)) && (!PART || (R[0] === 'G') === (PART === 'access'));   // is this row, or a copy red on it, part of this run
 /* Firebase closes the line a page's saves go out on after 60 s without one, and the next save opens a new one. So a page that has
    just saved and a page that has been quiet for a minute are two cases: C, R1 and R2 are always the second, and SWITCH_QUIET=1 makes it so for every row. */
 const QUIET = !!process.env.SWITCH_QUIET, SETTLE = QUIET ? 70000 : 1500;
@@ -66,7 +76,7 @@ if (!process.env.SWITCH_INNER) {
   const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '/opt/homebrew/opt/openjdk/bin';
   try {
     execFileSync(path.join(__dirname, 'node_modules', '.bin', 'firebase'), ['emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT, '--config', path.join(scratch, 'firebase.json'),
-      `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test' : ''}`], { cwd: scratch, env: Object.assign({}, process.env, { SWITCH_INNER: '1', PATH: javaBin + ':' + process.env.PATH }), stdio: 'inherit' });
+      `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test' : ''}${PART ? ' --part=' + PART : ''}`], { cwd: scratch, env: Object.assign({}, process.env, { SWITCH_INNER: '1', PATH: javaBin + ':' + process.env.PATH }), stdio: 'inherit' });
   } catch (e) { process.exitCode = e.status || 1; if (e.code) console.log('ACCOUNT-SWITCH-SAVE: FAIL, the emulators did not start: ' + e.code + ' ' + (e.path || '')); } // no status: nothing was run, nothing was graded
   try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
   return;
@@ -110,7 +120,7 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
   { const F = { hid: 'H', bea: 'b' }, bear = 'update households/H memberInfo.b.avatar'; ok('(the matcher lets Bea\'s own bear pass, and nothing beside it)', !ofAnn({ sent: [bear] }, F).length && [bear + ',app.settings', 'update households/H memberInfo.a.avatar', 'set households/H/events/x'].every((x) => ofAnn({ sent: [x] }, F).length === 1)); }
 
   const run = async (store, only, html) => {
-    const want = (R) => (!only || only.includes(R)) && (!ONLY.length || ONLY.includes(R));
+    const want = (R) => (!only || only.includes(R)) && inPart(R);
     // Ann and Bea: in one family, or (apart) each in one of her own. `kept`: what each keeps for herself.
     const people = async (o) => {
       const k = ++seq, F = { baby: 'baby' + k, ann: 'ann-' + k, bea: 'bea-' + k, hid: 'SW' + k, beaHid: o.apart ? 'SWB' + k : 'SW' + k };
@@ -420,7 +430,91 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
       ok('R3 and Ann\'s are as they were', ann.enabled === true && Object.keys(ann.tokens || {}).join() === 'key-of-ann', ann);
       await P.browserContext().close();
     };
-    const lanes = [[() => together('E', 'nothing'), () => together('C', 'area')], [() => together('H', 'hidden'), N, A, () => photo('P', 'in')], [() => keeps('K1'), () => keeps('K2', 'kept-by-bea'), Full], [O, T], [() => photo('Q', 'before')], [() => photo('P2', 'in', { quiet: true })], [() => photo('Q2', 'before', { quiet: true })], [() => photo('S', 'in', { quiet: true, out: true, lag: 200 })], [() => photo('Q3', 'late'), () => photo('Q4', 'late', { apart: true })], [() => reminds('R1', true)], [() => reminds('R2', false), R3]];
+    /* An answer about one person's access. Ann is in Cy's family (F.hid) until `out`; Bea has one of her own. What is asked on the page
+       about it is answered only when let go (`free`), so that the page can change hands meanwhile. */
+    const access = async (R) => {
+      const F = await people({ apart: true }), say = (n, c, x) => ok('(' + R + ': ' + n + ')', c, x), P = await open(), cy = 'cy-' + F.hid, fam = await read('households/' + F.hid), at = 'households/' + F.hid;
+      const cys = (withAnn) => write(at, Object.assign({}, fam, { ownerId: cy, members: Object.assign({ [cy]: 'owner' }, withAnn ? { [F.ann]: 'caregiver' } : {}), memberInfo: Object.assign({ [cy]: { name: 'Cy', relationship: 'Papa Bear', setupDone: true } }, withAnn ? fam.memberInfo : {}) }));
+      const keeps = (hid, u) => Promise.all(['health', 'mood'].map((c) => write('households/' + hid + '/mhealth/' + u + '/cat/' + c, { ownerUid: u, category: c, data: { note: c + '-of-' + u }, sharedWith: [] })));
+      const kept = async (hid, u) => (await readAll('households/' + hid + '/mhealth/' + u + '/cat')).map((d) => (d.data || {}).note).sort().join();
+      await cys(true); await keeps(F.hid, F.ann); await keeps(F.beaHid, F.bea); await start(P, F.ann); say('Ann\'s page is up, in Cy\'s family', !!(await inAs(P, F.ann, F.hid))); await sleep(1500);
+      // 'phone': what confirmAccessLost asks the phone about her own record. 'server': the family's own second answer, a refusal.
+      const holdAnswer = (which) => P.evaluate((which, u, at) => { const D = firebase.firestore.DocumentReference.prototype, was = D.get; window.__asked = [];
+        // Whether the note came up at all, for however short a time: signed in as somebody else, it takes itself down again, but the page behind it is emptied by then.
+        window.__noted = []; new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => { if (n.id === 'll-access-lost') window.__noted.push('the note'); }))).observe(document.body, { childList: true });
+        const wipe = window.widgetWipe; if (wipe) window.widgetWipe = function (why) { if (why === 'accessLost') window.__noted.push('the widget emptied'); return wipe.apply(this, arguments); };
+        window.__let = () => { const l = window.__asked.splice(0); l.forEach((f) => f()); return l.length; };
+        D.get = function (o) { const r = was.apply(this, arguments);
+          if (which === 'phone' && this.path === 'users/' + u && o && o.source === 'cache' && /confirmAccessLost/.test(new Error().stack)) return new Promise((yes, no) => window.__asked.push(() => r.then(yes, no)));
+          if (which === 'server' && this.path === at && !o) return new Promise((yes, no) => r.then(yes, (e) => window.__asked.push(() => no(e))));
+          return r; };
+        const Q = firebase.firestore.Query.prototype, list = Q.get;   // 'list': the server's list of Ann's own records, asked for before they are deleted
+        if (which === 'list') Q.get = function (o) { const r = list.apply(this, arguments);
+          return this.path === at + '/mhealth/' + u + '/cat' && o && o.source === 'server' ? new Promise((yes, no) => window.__asked.push(() => r.then(yes, no))) : r; }; }, which, F.ann, at);
+      const asked = () => until(() => P.evaluate(() => window.__asked.length), 30000);
+      const points = async (u) => { const r = (await read('users/' + u)) || {}; return { householdId: r.householdId || null, former: r.formerHouseholdIds || [] }; };
+      const note = () => P.evaluate(() => { const o = document.getElementById('ll-access-lost'), row = document.getElementById('ll-al-rec-row'); return o ? { says: o.innerText.slice(0, 60), second: !!row && !row.hidden } : null; });
+      const sheet = () => P.evaluate(() => { const s = document.getElementById('sheet'); return s && s.classList.contains('show') ? s.innerText.slice(0, 80) : ''; });
+      const tap = (what) => P.evaluate((what) => { const b = what === 'yes' ? document.querySelector('#sheet.show .btn-primary') : document.getElementById(what); if (b) b.click(); return !!b; }, what);
+      // Done in the moment when Bea is the one signed in and the page is still Ann's.
+      const inIt = (act) => P.evaluate(async (F, act) => { const now = () => (window.LL.auth.currentUser || {}).uid === F.bea && window.LL.hhUid === F.ann, stop = Date.now() + 15000; while (!now() && Date.now() < stop) await new Promise((r) => setTimeout(r, 2));
+        if (!now()) return { came: false }; let done; if (act === 'let') done = window.__let(); else { const b = act === 'yes' ? document.querySelector('#sheet.show .btn-primary') : document.getElementById(act); done = !!b; if (b) b.click(); }
+        const t0 = performance.now(), asks = () => { const s = document.getElementById('sheet'); return !!s && s.classList.contains('show') && /pregnancy records/.test(s.innerText); }; await new Promise((r) => setTimeout(r, 300));
+        const got = { came: true, done, asks: asks(), note: !!document.getElementById('ll-access-lost'), still: now() }; while (now() && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 5)); got.ms = Math.round(performance.now() - t0); return got; }, { ann: F.ann, bea: F.bea }, act);
+      return { F, say, P, cy, at, cys, kept, holdAnswer, asked, points, note, sheet, tap, inIt };
+    };
+    const late = async (R) => { // G, G1, G2, G4
+      if (!want(R)) return;
+      const { F, say, P, cys, kept, holdAnswer, asked, points, note, tap, inIt } = await access(R), before = await points(F.bea), hers = await kept(F.beaHid, F.bea); say('Bea\'s record names her own family', before.householdId === F.beaHid && !before.former.length && !!hers, { before, hers });
+      if (R === 'G4') { P.__held = []; await P.evaluate((u) => { window.LL.db.collection('users').doc(u).update({ staged: 'on-its-way' }).catch(() => {}); }, F.ann); say('a change to Ann\'s record is on its way', !!(await until(() => P.__held.length, 10000))); }
+      await holdAnswer(R === 'G2' ? 'server' : 'phone'); await cys(false); say('Ann is no longer in that family, and it is asked about', !!(await asked()));
+      if (R === 'G4') { const l = P.__held; P.__held = null; l.forEach((rq) => rq.continue()); say('that change arrives', !!(await until(async () => ((await read('users/' + F.ann)) || {}).staged, 15000))); }
+      const up = () => until(() => P.evaluate((u) => window.LL.hhUid === u && !document.getElementById('llAuthOv'), F.bea), 20000);
+      if (R === 'G2') { await sleep(inCopy ? 1500 : 70000); await hold(P, HOLD); await start(P, F.bea); const m = await inIt('let'); await hold(P, 0); say('the answer came in that moment, and it lasted', m.came && m.done === 1 && (m.still || HOLD < 800), m); await up(); }
+      else if (R === 'G1') { await start(P, F.bea); const m = await P.evaluate(async (F) => { const now = () => (window.LL.auth.currentUser || {}).uid === F.bea && !window.LL.hhUid, stop = Date.now() + 15000; while (!now() && Date.now() < stop) await new Promise((r) => setTimeout(r, 1)); return { came: now(), hid: window.LL.householdId || null, done: window.__let() }; }, { bea: F.bea });
+        say('the answer came with Bea signed in and no family open yet', m.came && !m.hid && m.done === 1, m); await up(); }
+      else { await start(P, F.bea); say('Bea\'s page is up, in her own family', !!(await inAs(P, F.bea, F.beaHid))); await sleep(1500); say('and only now does the answer come', (await P.evaluate(() => window.__let())) === 1); }
+      await sleep(4000); const n = await note(); ok(R + ' nothing about Ann\'s family is said on Bea\'s page', !n, n);
+      const noted = await P.evaluate(() => window.__noted); ok(R + ' not even for a moment', !!noted && !noted.length, noted);
+      ok(R + ' nor is it covered', await P.evaluate(() => !document.getElementById('llAuthOv')), await P.evaluate(() => (document.getElementById('llAuthOv') || {}).innerText));
+      if (n && n.second) { await tap('ll-al-rec'); await sleep(600); await tap('yes'); await sleep(2500); }   // whatever that page offers her is tapped
+      ok(R + ' what Bea keeps in her own family is all there', (await kept(F.beaHid, F.bea)) === hers, await kept(F.beaHid, F.bea));
+      const after = await points(F.bea); ok(R + ' Bea\'s record is as it was', JSON.stringify(after) === JSON.stringify(before), after);
+      await P.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }); ok(R + ' at her next start her own family opens', !!(await inAs(P, F.bea, F.beaHid)), await where(P));
+      if (inCopy || OTHER) return P.browserContext().close();
+      await P.evaluate(() => { window.LL.signOut(); }); say('she logs out', !!(await until(() => P.evaluate(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv')), 25000)));
+      await start(P, F.ann); ok(R + ' and Ann is told at hers', !!(await until(async () => /no longer in this family/.test(((await note()) || {}).says || ''), 30000)), await where(P));
+      const own = await until(async () => { const r = await points(F.ann); return r.householdId === null && r.former.join() === F.hid ? r : null; }, 10000); ok(R + ' and her record lets go of that family', !!own, await points(F.ann));
+      say('no error on the page', !P.__errs.length, P.__errs); await P.browserContext().close();
+    };
+    const told = async (R) => { // G3, G3O, G3C: nobody else signs in
+      if (!want(R)) return;
+      const { F, say, P, at, cys, kept, points, note, sheet, tap } = await access(R), gone = async () => { if (R === 'G3C') { const r = await fetch(DOCS + at, { method: 'DELETE', headers: ADMIN }); if (!r.ok) throw new Error('admin delete ' + r.status); } else await cys(false); };
+      if (R === 'G3O') { await P.setOfflineMode(true); await sleep(1000); await gone(); await sleep(6000); say('nothing is said while she is offline', !(await note())); await P.setOfflineMode(false); } else await gone();
+      ok(R + ' she is told', !!(await until(async () => /no longer in this family/.test(((await note()) || {}).says || ''), 90000)), await where(P));
+      const own = await until(async () => { const r = await points(F.ann); return r.householdId === null && r.former.join() === F.hid ? r : null; }, 15000); ok(R + ' her record lets go of the family, and remembers it', !!own, await points(F.ann));
+      if (!own) return P.browserContext().close();
+      if (R === 'G3') { ok('G3 the second button is there', !!(await until(async () => ((await note()) || {}).second, 10000)), await note()); await tap('ll-al-rec'); ok('G3 it asks first', !!(await until(async () => /Delete your pregnancy records/.test(await sheet()), 5000)), await sheet());
+        await tap('yes'); ok('G3 and then her own records there are gone', !!(await until(async () => (await kept(F.hid, F.ann)) === '', 10000)), await kept(F.hid, F.ann)); }
+      await tap('ll-al-btn'); ok(R + ' Back to sign in signs her out, and the note goes', !!(await until(() => P.evaluate(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv') && !document.getElementById('ll-access-lost')), 25000)), await where(P));
+      say('no error on the page', !P.__errs.length, P.__errs); await P.browserContext().close();
+    };
+    const taps = async (R) => { // G5, G6, G7, G8
+      if (!want(R)) return;
+      const { F, say, P, cys, kept, holdAnswer, asked, note, sheet, tap, inIt } = await access(R), hers = await kept(F.hid, F.ann), beas = await kept(F.beaHid, F.bea); await cys(false);
+      say('Ann\'s own note is up, with both buttons', !!(await until(async () => ((await note()) || {}).second, 40000)), await note()); await sleep(1500);
+      if (R === 'G6' || R === 'G8') { if (R === 'G8') await holdAnswer('list'); await tap('ll-al-rec'); say('and its question is open', !!(await until(async () => /Delete your pregnancy records/.test(await sheet()), 5000)), await sheet()); }
+      if (R === 'G8') { await tap('yes'); say('Ann taps Delete, and its answer is on its way', !!(await asked())); await start(P, F.bea); ok('G8 Bea is signed in, and her page comes up', !!(await inAs(P, F.bea, F.beaHid)), await where(P)); await sleep(1500);
+        const said = await P.evaluate(async () => { const seen = [], t = () => { const e = document.getElementById('toast'); return e && e.classList.contains('show') ? e.innerText.trim() : ''; }, was = t(), n = window.__let(), stop = Date.now() + 4000; while (Date.now() < stop) { const x = t(); if (x && x !== was && !seen.includes(x)) seen.push(x); await new Promise((r) => setTimeout(r, 20)); } return { n, was, seen }; });
+        say('and only now does it come', said.n === 1, said); ok('G8 nothing is said about it on Bea\'s page', !said.seen.length, said); ok('G8 what Bea keeps in her own family is all there', !!beas && (await kept(F.beaHid, F.bea)) === beas, await kept(F.beaHid, F.bea));
+        say('no error on the page', !P.__errs.length, P.__errs); return P.browserContext().close(); }
+      await hold(P, HOLD); await start(P, F.bea); const m = await inIt({ G5: 'll-al-rec', G6: 'yes', G7: 'll-al-btn' }[R]); await hold(P, 0); say('the tap fell into that moment, and it lasted', m.came && m.done && (R === 'G7' || m.still || HOLD < 800), m);
+      if (R === 'G5') ok('G5 nothing is asked', !m.asks, m); ok(R + ' the note goes', !m.note, m);
+      ok(R + ' Bea is signed in, and her page comes up', !!(await inAs(P, F.bea, F.beaHid)), await where(P)); await sleep(2000);
+      ok(R + ' nothing of Ann\'s is deleted', !!hers && (await kept(F.hid, F.ann)) === hers, await kept(F.hid, F.ann)); ok(R + ' and nothing is said on Bea\'s page', !(await note()) && !(await sheet()), { note: await note(), sheet: await sheet() });
+      say('no error on the page', !P.__errs.length, P.__errs); await P.browserContext().close();
+    };
+    const lanes = [[() => late('G'), () => late('G1'), () => told('G3'), () => told('G3C')], [() => late('G2')], [() => late('G4'), () => taps('G5'), () => taps('G6')], [() => told('G3O'), () => taps('G7'), () => taps('G8')], [() => together('E', 'nothing'), () => together('C', 'area')], [() => together('H', 'hidden'), N, A, () => photo('P', 'in')], [() => keeps('K1'), () => keeps('K2', 'kept-by-bea'), Full], [O, T], [() => photo('Q', 'before')], [() => photo('P2', 'in', { quiet: true })], [() => photo('Q2', 'before', { quiet: true })], [() => photo('S', 'in', { quiet: true, out: true, lag: 200 })], [() => photo('Q3', 'late'), () => photo('Q4', 'late', { apart: true })], [() => reminds('R1', true)], [() => reminds('R2', false), R3]];
     if (TIMES) { // begun 4 s apart, so that no two switches fall together
       for (const f of [() => reminds('R1', true), () => reminds('R2', false), O, () => photo('P2', 'in', { quiet: true }), () => photo('Q2', 'before', { quiet: true }), () => photo('Q3', 'late'), () => photo('Q4', 'late', { apart: true }), () => photo('S', 'in', { quiet: true, out: true, lag: 200 })]) await Promise.all(Array.from({ length: TIMES }, async (x, i) => { await sleep(i * 4000); try { await f(); } catch (e) { ok('a row finished without throwing', false, String(e && e.stack).slice(0, 500)); } }));
       for (const R of ['P2', 'Q2', 'Q3', 'Q4', 'S']) { const l = tries.filter((x) => x.R === R), n = (g) => l.filter(g).length + ' of ' + l.length; if (l.length) console.log('  ' + R + ' MEASURED, lag ' + (LAG === null ? 'its own' : LAG) + ' ms: in the moment ' + n((x) => x.came) + '; entry kept once as Ann\'s ' + n((x) => x.entry === 1 && x.by === 'ann') + '; photo kept and named by it ' + n((x) => x.there) + '; an entry of hers in Bea\'s family ' + n((x) => x.inBeas > 0) + '; a photo in Bea\'s name ' + n((x) => /bea/.test(R === 'P2' ? x.photos.replace('bea', '') : x.photos)) + '; moment, ms: ' + l.map((x) => x.ms).join(' ')); }
@@ -447,13 +541,21 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
         ['a photo\'s answer, judged by who is signed in', cut('(holder() || null) !== uidNow; };', '((auth.currentUser || {}).uid || null) !== uidNow; };'), ['Q']],
         ['an entry\'s author, by who is signed in', null, ['P', 'Q'], cut('(L.hhUid||(L.auth', '((L.auth', INDEX)],
       ];
+      COPIES.push(['the note, without its look at whose page it is', cut('    if (!theirPage(u, ref)) return;   // here, so that it holds for everyone who asks for the note\n', ''), ['G', 'G1', 'G2']],
+        ['that look, by who is signed in alone', cut('ref === hhRef && sameAccount(u) && holder() === u.uid; }', 'ref === hhRef && sameAccount(u); }'), ['G2']],
+        ['the wait for an answer, without that look', cut('        if (!theirPage(u, ref)) return;   // nor is anybody else\'s page covered while the answer is waited for\n', ''), ['G4']],
+        ['the note, for nobody', cut('function theirPage(u, ref) { return ', 'function theirPage(u, ref) { return false && '), ['G3', 'G3O', 'G3C']],
+        ['its second button, without that look', cut('        if (!theirPage(u, ref)) return away();   // the note was', '        // the note was'), ['G5']],
+        ['the answer to its question, without that look', cut('            if (!theirPage(u, ref)) return away();   // and at the answer\n', ''), ['G6']],
+        ['what is said after the deletion, without its look', cut('              if (!theirPage(u, ref)) return;   // the page is somebody else\'s by now: nothing is said there\n', '', cut('              if (!theirPage(u, ref)) return;   // nor that it did not work\n', '')), ['G8']],
+        ['Back to sign in, without its look', cut('if (u && auth.currentUser && !sameAccount(u)) return endNote(null);', ''), ['G7']]);
       COPIES.push(['the page is not told whose it is', cut('  window.LL.holder = holder;', '  '), ['R1', 'R2', 'R3']],
         ['the reminder list, without pageTaken()', STORE, ['R1', 'R2'], cut("if(!(window.LL&&LL.db&&myUid())||pageTaken()) return;", "if(!(window.LL&&LL.db&&myUid())) return;", INDEX)],
         ['this device\'s key, without pageTaken()', STORE, ['R3'], cut("if(!tok||pageTaken()) return false;", "if(!tok) return false;", INDEX)],
         ['the choices, without pageTaken()', STORE, ['R3'], cut("  if(pageTaken()) return false;\n", "", INDEX)],
         ['Off, without pageTaken()', STORE, ['R3'], cut("if(window.LL&&LL.db&&uid&&!pageTaken()){", "if(window.LL&&LL.db&&uid){", INDEX)]);
       for (const [n, store, rows, html] of COPIES) {
-        if (ONLY.length && !rows.some((r) => ONLY.includes(r))) continue;
+        if (!rows.some(inPart)) continue;
         const p0 = pass, f0 = fail; inCopy = true; red = []; await run(store, rows, html); inCopy = false; pass = p0; fail = f0;
         ok('broken copy, ' + n + ': ' + rows.join(' and ') + ' red', rows.every((r) => red.some((x) => x.startsWith(r + ' '))) && !red.some((r) => r[0] === '(' || /without throwing/.test(r)), red);
       }

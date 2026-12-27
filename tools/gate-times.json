@@ -352,6 +352,7 @@
     "open-phone-baby-emu": 37.8,
     "account-switch-save-emu": 115,
     "account-switch-save-mut": 265,
+    "account-switch-access-mut": 480,
     "links-tidy-emu": 108.9,
     "links-tidy-mut": 82.2,
     "history-incomplete-emu": 26.5,

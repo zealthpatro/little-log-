@@ -3995,11 +3995,14 @@
      refusal after that is a removal (showAccessLost). Still a member, or no answer: the page opens again, since its
      listener has died. */
   var lostPremise = null;
+  /* An answer about one person's access is used only on that person's page, while the family it is about is the one open there. The
+     answer can take a while, and the account signed in can change meanwhile; for a moment (holder) before the page lets go. */
+  function theirPage(u, ref) { return !!ref && ref === hhRef && sameAccount(u) && holder() === u.uid; }
   function confirmAccessLost() {
     if (accessLostShown || lostPremise || deletingAccount) return;   // a deletion owns the screen until it ends
     if (deletingElsewhere(auth.currentUser)) return deferAccessCheck(auth.currentUser);   // and in her other tabs, while it beats (T106)
     var u = auth.currentUser, ref = hhRef;
-    if (!u || !ref) return showAccessLost();
+    if (!u || !ref) return;
     /* A family she made that has not reached the server yet (its born marker names it, unacknowledged): nobody else
        can be in it, so a refusal is never a removal. The family stays shown from the phone, her writes keep
        queuing, nothing is covered, wiped, said or written. Once her pointer is answered the page opens again,
@@ -4008,7 +4011,8 @@
     lostPremise = db.collection('users').doc(u.uid).get({ source: 'cache' })
       .then(function (s) { return s.metadata.hasPendingWrites; }, function () { return false; })
       .then(function (pending) {
-        if (!pending) return showAccessLost();
+        if (!pending) return showAccessLost(u, ref);
+        if (!theirPage(u, ref)) return;   // nor is anybody else's page covered while the answer is waited for
         /* Until it is answered, the family that refused her is not shown and the widget forgets it: anything
            logged into it would be refused, and the glass would keep a baby she may have lost. Her pointer and the
            note wait. If she is in the family after all, the reload boots it again and the widget exports it. */
@@ -4032,12 +4036,14 @@
             if (d && d.householdId === ref.id) return 'hers';
             return d && !d.householdId && (d.formerHouseholdIds || []).indexOf(ref.id) >= 0 ? 'lost' : '';
           }, function () { return 'hers'; }).then(function (stillHers) {
+            if (!theirPage(u, ref)) return;   // a page that is somebody else's by now is not opened again under them
             if (!stillHers) { location.reload(); return; }
           // Refused again: she is out. Let in: she is in. No answer at all (offline, a blip): open the page again,
           // whose boot asks the whole question afresh now that nothing of hers is on its way. Unless the pointer
           // already says she lost it (T106): only the note writes that, so with no answer she is told, not reloaded.
-            return ref.get({ source: 'server' }).then(function () { location.reload(); },
-              function (e) { if ((e && e.code === 'permission-denied') || stillHers === 'lost') { if (ref === hhRef) showAccessLost(); } else location.reload(); });
+            return ref.get({ source: 'server' }).then(function () { if (theirPage(u, ref)) location.reload(); },
+              function (e) { if (!theirPage(u, ref)) return;   // nor after the server's answer
+                if ((e && e.code === 'permission-denied') || stillHers === 'lost') { showAccessLost(u, ref); } else location.reload(); });
           });
         });
       })
@@ -4112,8 +4118,10 @@
     location.reload();
   }
   document.addEventListener('visibilitychange', function () { if (relistenDue && document.visibilityState === 'hidden') tryRelisten(); });
-  function showAccessLost() {
+  // `u` was refused by the family `ref`.
+  function showAccessLost(u, ref) {
     if (accessLostShown) return;
+    if (!theirPage(u, ref)) return;   // here, so that it holds for everyone who asks for the note
     // Deleting your own account also drops you from members, which fires this same snapshot. Telling
     // someone "you're no longer in this family" mid-deletion would be both alarming and wrong, so the
     // deletion flow owns the screen until it finishes.
@@ -4136,7 +4144,7 @@
        her out of the family, and its merge used to write the record back, under an account that no longer
        exists, where nothing ever removed it (Nov 2026). The rules allow both (users/{uid}: her own write).
        tools/chaos.js --self-test drives both on the real SDK: Olive deleting on one of two phones, and a removal. */
-    var lostRef = hhRef, u = auth.currentUser;
+    var lostRef = ref;
     try {
       if (u) {
         var pointer = { householdId: null };
@@ -4175,20 +4183,23 @@
       if (watchDone) stopWatch();
     } catch (e) {}
     var btn = document.getElementById('ll-al-btn');
-    if (btn) btn.onclick = function () { if (window.LL && typeof window.LL.signOut === 'function') window.LL.signOut(); else { try { location.reload(); } catch (e) {} } };
-    if (lostRef && u) offerOwnRecordDeletion(lostRef, u.uid);
+    if (btn) btn.onclick = function () { if (u && auth.currentUser && !sameAccount(u)) return endNote(null);   // somebody else is signed in: not theirs to sign out
+      if (window.LL && typeof window.LL.signOut === 'function') window.LL.signOut(); else { try { location.reload(); } catch (e) {} } };
+    if (lostRef && u) offerOwnRecordDeletion(lostRef, u, function () { endNote(null); });
   }
   /* The quiet second button on the note above. Shown only when she has records in that family and the
      rules let her reach them, so under the older rules it simply never appears. One confirm, the app's
      own, lifted over the note (it is 3000, the sheet 51); closeSheet() puts it back. */
-  function offerOwnRecordDeletion(ref, uid) {
+  function offerOwnRecordDeletion(ref, u, away) {
+    var uid = u.uid;
     hasOwnRecords(ref, uid).then(function (has) {
       var rec = document.getElementById('ll-al-rec'), row = document.getElementById('ll-al-rec-row');
-      if (has !== true || !rec || !row || typeof window.confirmSheet !== 'function') return;
+      if (has !== true || !rec || !row || typeof window.confirmSheet !== 'function' || !theirPage(u, ref)) return;
       row.removeAttribute('hidden');
       var busy = false;
       rec.onclick = function () {
         if (busy) return;
+        if (!theirPage(u, ref)) return away();   // the note was made for one person and one family: so is this button, at the tap
         // The question and the word after it are drawn on the page this note emptied, so her tap opens it again.
         // Nothing of the family comes back with it: render() draws nothing while this note is up.
         try { if (window.cubbyPageOpen) window.cubbyPageOpen(); } catch (e) {}
@@ -4199,14 +4210,17 @@
           cancelLabel: 'Keep',
           danger: true,
           onConfirm: function () {
+            if (!theirPage(u, ref)) return away();   // and at the answer
             busy = true;
             deleteOwnRecords(ref, uid).then(function () {
+              if (!theirPage(u, ref)) return;   // the page is somebody else's by now: nothing is said there
               row.setAttribute('hidden', '');
               noteOverNote('Your pregnancy records are deleted.');
               // Nothing left there for account deletion to find.
               try { db.collection('users').doc(uid).set({ formerHouseholdIds: firebase.firestore.FieldValue.arrayRemove(ref.id) }, { merge: true }); } catch (e) {}
             }, function (e) {
               console.warn('delete own records', e && e.code);
+              if (!theirPage(u, ref)) return;   // nor that it did not work
               noteOverNote(errText(e));
             }).then(function () { busy = false; });
           }
