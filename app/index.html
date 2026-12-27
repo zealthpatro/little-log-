@@ -20759,7 +20759,15 @@ function composeShareCard(canvas,maxW){
   drawDecor(ctx, W, H, (photoEditor&&photoEditor._t)||0);
   drawCharacter(ctx, W, H, photoX, photoY, photoW, photoH);
 }
-function composeAny(canvas,maxW){ if(photoEditor&&photoEditor.format&&photoEditor.format!=='orig') composeShareCard(canvas,maxW); else composePhoto(canvas,maxW); }
+/* The studio's photo belongs to the child it was opened for. A widget tap for another child makes that one
+   active underneath it without a reload, so the studio asks draftBaby(), and draws with that child in place:
+   the stamp, the card and the lines it counts all read the active one. */
+function draftBaby(){ return (photoEditor&&(state.babies||[]).find(b=>b.id===photoEditor.babyId))||activeBaby(); }
+function composeAny(canvas,maxW){
+  const was=state.activeBabyId, b=draftBaby(); if(b) state.activeBabyId=b.id;
+  try{ if(photoEditor&&photoEditor.format&&photoEditor.format!=='orig') composeShareCard(canvas,maxW); else composePhoto(canvas,maxW); }
+  finally{ state.activeBabyId=was; }
+}
 let photoEditor=null, noiseTile=null, albumTab='photos';
 function setAlbumTab(t){ albumTab=t; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
 /* Album = Photos / Moments / Keepsakes (structure S2 and boards 1A to 5A, founder 24 Dec 2026). The tab keys
@@ -20923,7 +20931,7 @@ function renderStudio(){
     const ssz=ed.stickerSize||0.13, nSt=(ed.stickers||[]).length;
     panel=sec('Stickers'+(ed.activeSticker?' · tap the photo to place':''),STICKERS.map(e=>{const lk=proLocked('stickers',e);return `<div class="chip ${ed.activeSticker===e?'sel':''}${lk?' lk':''}" onclick="selectSticker('${hArg(e)}')" style="font-size:18px;padding:6px 11px">${e}</div>`;}).join(''))
       +row([['S',0.09],['M',0.13],['L',0.2]].map(([l,v])=>stChip(Math.abs(ssz-v)<0.001,l,uiAct('setStickerSize',[v]))).join('')+(nSt?`<div class="chip" onclick="undoSticker()">↶ Undo</div><div class="chip" onclick="clearStickers()">Clear (${nSt})</div>`:''));
-    if(isCard) panel+=sec('Bear art',stChip(ed.character,`${escapeHtml((activeBaby()||{}).name||'Baby')}&rsquo;s bear`,uiAct('setChar'))+CHAR_ART.map(c=>stChip(ed.charArt===c[0],c[1],uiAct('setCharArt',[c[0]]))).join(''));
+    if(isCard) panel+=sec('Bear art',stChip(ed.character,`${escapeHtml((draftBaby()||{}).name||'Baby')}&rsquo;s bear`,uiAct('setChar'))+CHAR_ART.map(c=>stChip(ed.charArt===c[0],c[1],uiAct('setCharArt',[c[0]]))).join(''));
   }
   const pill=(!isPro()&&usesProStyles())?`<div class="st-pill">✨ ${ed._styleCharged?'Pro styles unlocked for this card, share away':`Pro styles on this card · ${tasteLeft('styles')} free share${tasteLeft('styles')===1?'':'s'} left`}</div>`:'';
   return `<div class="st-top"><button class="st-cancel" onclick="discardPhoto()">Cancel</button><button class="st-done" onclick="savePhoto()">Done</button></div>
@@ -21480,9 +21488,9 @@ function slider(label,key,min,max,val){
 }
 function loadPhoto(input){
   const f=input.files[0]; if(!f)return;
-  const img=new Image();
+  const img=new Image(), babyId=state.activeBabyId;
   img.onload=ifStillHere(()=>{
-    photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',
+    photoEditor={img,babyId,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',
       stamp:'corner',stampPos:'bl',stampTone:'light',captionText:'',
       format:'orig',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13,decor:'none',decorDensity:'low',decorSeed:7,anim:false};
@@ -21850,7 +21858,7 @@ function toggleAnim(){ if(!photoEditor)return; photoEditor.anim=!photoEditor.ani
    keepsake download stops working with no error anyone would see. ---- */
 function ensureCharImg(){
   var ed=photoEditor; if(!ed||ed._charImg||ed._charLoading) return;
-  var b=activeBaby(); if(!b||typeof window.cubbyBabyArtSrc!=='function') return;
+  var b=draftBaby(); if(!b||typeof window.cubbyBabyArtSrc!=='function') return;
   var src; try{ src=window.cubbyBabyArtSrc(b); }catch(e){ return; } if(!src) return;
   ed._charLoading=true;
   var im=new Image();
@@ -21932,7 +21940,7 @@ function recordVideo(){
     if(!wasAnim){ photoEditor.anim=false; stopAnim(); drawPhoto(); }
     var ext=(mime.indexOf('mp4')>=0)?'mp4':'webm';
     var blob=new Blob(chunks,{type:mime});
-    var fname='cubby-'+(((activeBaby()||{}).name||'moment').toLowerCase().replace(/[^a-z0-9]/g,''))+'.'+ext;
+    var fname='cubby-'+(((draftBaby()||{}).name||'moment').toLowerCase().replace(/[^a-z0-9]/g,''))+'.'+ext;
     try{ var file=new File([blob],fname,{type:mime}); if(navigator.canShare&&navigator.canShare({files:[file]})){ navigator.share({files:[file]}).catch(function(){}); toast('Video ready'); return; } }catch(e){}
     var url=URL.createObjectURL(blob); saveFile(url, fname, 'Video saved'); setTimeout(function(){URL.revokeObjectURL(url);},6000);
   });
@@ -21954,12 +21962,14 @@ function exportGate(){
    held for Share and Save to your phone, which still cost the one Pro-style taste they always did. */
 let _doneShot=null;
 async function savePhoto(){
-  const ed=photoEditor; if(!ed||ed._saving) return; ed._saving=true;
+  const ed=photoEditor; if(!ed||ed._saving) return;
+  if(ed.babyId&&!(state.babies||[]).some(x=>x.id===ed.babyId)){ toast("That profile was removed, so this photo wasn't saved."); return; }
+  ed._saving=true;
   let b, at, pid, rec, shot;
   try{
     const small=document.createElement('canvas'); composeAny(small,900);
     const big=document.createElement('canvas'); composeAny(big,1600);
-    b=activeBaby(); at=getWhen('when'); pid=uid();
+    b=draftBaby(); at=getWhen('when'); pid=uid();
     shot=_doneShot={data:big.toDataURL('image/jpeg',0.92), pid, babyId:b.id, pro:usesProStyles(), charged:!!ed._styleCharged, card:!!ed.format&&ed.format!=='orig'};
     if(!await putPhoto(pid,small.toDataURL('image/jpeg',0.7))){ ed._saving=false; if(_doneShot===shot) _doneShot=null; return; }   // it has said so
     rec={id:uid(),babyId:b.id,photoId:pid,caption:ed.captionText||'',createdAt:at};
@@ -21973,6 +21983,7 @@ async function savePhoto(){
     return;
   }
   if(_doneShot!==shot){ render(); return; }   // she left meanwhile and is back: it is in her album, and no sheet opens by itself
+  if(state.activeBabyId!==b.id){ state.activeBabyId=b.id; persist(); }   // the album behind the sheet is the one that has it
   photoEditor=null; albumTab='photos'; render();
   openSheet(`<h2>Saved to ${escapeHtml(b.name)}'s album</h2><div class="sub">You'll find it under ${ageLabel(albumAge(at))} in Photos.</div>
     <img src="${photoSrc(pid)}" style="display:block;max-width:100%;max-height:36vh;margin:0 auto 16px;border-radius:16px">
@@ -21987,7 +21998,7 @@ function doneGate(){
   if(!useTaste('styles','Premium styles')) return false;
   _doneShot.charged=true; return true;
 }
-function doneName(){ return ((activeBaby()||{}).name||'baby')+'-moment.jpg'; }
+function doneName(){ const b=(state.babies||[]).find(x=>x.id===(_doneShot||{}).babyId)||activeBaby(); return ((b||{}).name||'baby')+'-moment.jpg'; }
 function doneKeep(){ if(!doneGate()) return; saveFile(_doneShot.data, doneName(), isNativeApp()?'Saved':'Downloaded'); }
 /* Share straight to the OS share sheet (Instagram, WhatsApp, anywhere) as a real
    image file; falls back to a download where file-sharing isn't supported. */
@@ -22051,9 +22062,9 @@ function openActivityPhoto(id){
     <button class="btn-ghost" onclick="openEdit('${hArg(id)}')">Edit this log</button>`,'star');
 }
 function makeMomentFromPhoto(dataUrl, caption, when){
-  const img=new Image();
+  const img=new Image(), babyId=state.activeBabyId;
   img.onload=ifStillHere(()=>{
-    photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',stamp:'corner',stampPos:'bl',stampTone:'light',
+    photoEditor={img,babyId,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',stamp:'corner',stampPos:'bl',stampTone:'light',
       captionText:caption||'',format:'square',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13};
     initLogWhen(); if(when){ setWhen('when', when); }
