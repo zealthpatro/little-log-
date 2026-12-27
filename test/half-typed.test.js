@@ -7,8 +7,7 @@
  * is kept apart, and coming back to the first child still finds it.
  *
  * 2. A due date. Two of the four doors into that form ("Already expecting?" on the trying form, and the link that opens
- * it) did not start it afresh: a date typed earlier was filled in again, after a pregnancy had been closed, or for the
- * next account on the same phone. Every door starts it empty now.
+ * it) did not start it afresh: a date typed earlier was filled in again. Every door starts it empty now.
  *
  * Judged on the real functions, lifted out of app/index.html by name and run in a sandbox. The sheet's own input is
  * read out of the markup, and what it does as she types is its own oninput, run as written.
