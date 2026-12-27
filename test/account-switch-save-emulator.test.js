@@ -151,6 +151,11 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
     };
     const start = (P, u) => P.evaluate((e, p) => { window.__in = window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true, (x) => String(x && x.code)); }, u + '@switch.test', PW);
     const inAs = (P, u, hid) => until(() => P.evaluate((u, hid) => window.LL.hhUid === u && window.LL.householdId === hid && window.LL.live === true && window.cubbyHistoryPending === false && !document.getElementById('llAuthOv'), u, hid), 45000);
+    /* A SECOND tab, while the first one is awake: never "live". One tab of a browser listens for all of them, and another may go on hearing "from
+       the cache" as long as that one is open (askTheServer, store-firebase.js); seen with 11 pages at once on v551 and v552 alike.
+       O and S only sign out there; T saves there, so it waits for all her entries (`all`). */
+    const inSecond = (P, u, hid, all) => until(() => P.evaluate((u, hid, all) => window.LL.hhUid === u && window.LL.householdId === hid && (!all || window.cubbyHistoryPending === false) && !document.getElementById('llAuthOv'), u, hid, !!all), 45000);
+    const flags = (P) => P.evaluate(() => ({ page: window.LL.hhUid, family: window.LL.householdId, live: window.LL.live, pending: window.cubbyHistoryPending, babies: (state.babies || []).length, door: !!document.getElementById('llAuthOv') }));
     const onPhone = (P, k) => P.evaluate((k) => localStorage.getItem(k), k);
     /* The moment: `next` is signed in ('' for nobody), and the page has not let go yet. `act` is done in it, then 700 ms pass in it. */
     const moment = (P, F, next, act) => P.evaluate(async (F, next, act) => {
@@ -218,7 +223,7 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
       if (!want(R)) return;
       o = o || {}; const next = o.out ? '' : 'bea', ms = o.out ? 0 : HOLD, held = when === 'before' && HOLD, late = when === 'late', lag = LAG === null ? o.lag || 0 : LAG;
       const F = await people({ apart: o.apart }), say = (n, c, x) => ok('(' + R + ': ' + n + ')', c, x), P = await open(), ctx = P.browserContext(); await start(P, F.ann); say('Ann\'s page is up', !!(await inAs(P, F.ann, F.hid)));
-      const O2 = o.out ? await open(ctx) : null; if (O2) say('and in a second tab', !!(await inAs(O2, F.ann, F.hid)));
+      const O2 = o.out ? await open(ctx) : null; if (O2) say('and in a second tab', !!(await inSecond(O2, F.ann, F.hid)), await flags(O2));
       const goes = () => o.out ? O2.evaluate(() => { window.LL.auth.signOut(); }) : start(P, F.bea);
       if (lag) await P.emulateNetworkConditions({ download: -1, upload: -1, latency: lag });
       await sleep(o.quiet && !inCopy ? 70000 : SETTLE);
@@ -270,7 +275,7 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
     const T = async () => {
       if (!want('T')) return;
       const F = await people({}), say = (n, c, x) => ok('(T: ' + n + ')', c, x), P = await open(), ctx = P.browserContext(); await start(P, F.ann); say('Ann\'s page is up', !!(await inAs(P, F.ann, F.hid)));
-      const Q = await open(ctx); say('and in a second tab', !!(await inAs(Q, F.ann, F.hid))); await sleep(SETTLE); await hold(P, HOLD);
+      const Q = await open(ctx); say('and in a second tab', !!(await inSecond(Q, F.ann, F.hid, true)), await flags(Q)); await sleep(SETTLE); await hold(P, HOLD);
       await P.evaluate(() => { window.__who = []; window.LL.auth.onAuthStateChanged((u) => window.__who.push(u ? u.uid : '')); });
       /* The first tab sleeps, as a phone lets it. Chrome puts no tab to sleep that keeps another one from the phone's store; this
          command does, at once, also in the middle of a write. So the second tab tries every store, and if it has to wait, the first is woken
@@ -368,7 +373,7 @@ const readAll = async (p) => ((await (await fetch(DOCS + p + '?pageSize=100', { 
     const O = async () => {
       if (!want('O')) return;
       const F = await people({}), say = (n, c, x) => ok('(O: ' + n + ')', c, x), P = await open(), ctx = P.browserContext(); await start(P, F.ann); say('Ann\'s page is up', !!(await inAs(P, F.ann, F.hid)));
-      const Q = await open(ctx); say('and in a second tab', !!(await inAs(Q, F.ann, F.hid))); await sleep(SETTLE);
+      const Q = await open(ctx); say('and in a second tab', !!(await inSecond(Q, F.ann, F.hid)), await flags(Q)); await sleep(SETTLE);
       await hold(P, HOLD); const going = moment(P, F, '', 'area'); await Q.evaluate(() => { window.LL.auth.signOut(); }); const m = await going; await hold(P, 0);
       say('the save fell into that moment, and it lasted', m.came && (m.still || HOLD < 800), m);
       await until(() => P.evaluate(() => !window.LL.hhUid && !!document.getElementById('llAuthOv')), 15000); await Q.close();
