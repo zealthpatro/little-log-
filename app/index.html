@@ -3506,7 +3506,7 @@ window.cubbyEmptyPage=function(){
   // Nor anything under way that a screen would go on with. Her count and her timer are on her record (kickOpen, contractionOpen);
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
   _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
-  photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft='';
+  photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft={};
   momentsBrowseOpen=false; albumFilter='all'; _doneShot=null;   // her Album as she left it, and the photo she just finished
   // And what the other files keep: each has its own forget().
   try{ window.CubbyVaxCard.forget(); }catch(e){}
@@ -3851,7 +3851,7 @@ function runDeepLink(dl){ try{
       else if(!hasPreg && !hasBaby){ var p2=_fn('openPlanningSetup'); if(p2) p2(); }
       // a baby at home (with or without a kept pregnancy): "we're trying 🌱" is the wrong door, swallow it
     }
-    else if(dl.stage==='expecting'){ if(hasPreg){ var g=_fn('pregGo'); if(g) g('week'); } else { var e=_fn('openExpectingSetup'); if(e) e('due'); } }
+    else if(dl.stage==='expecting'){ if(hasPreg){ var g=_fn('pregGo'); if(g) g('week'); } else { var e=_fn('openStartPregnancy'); if(e) e(); } }
     else if(dl.stage==='baby'){ var ab=_fn('openAddBaby'); if(ab) ab({onboarding:!hasBaby}); }
     return;
   }
@@ -9503,7 +9503,7 @@ function openBirthDetails(){
     <div class="field"><label>Proud parents</label><input id="dParents" value="${escapeHtml(b.parents||'')}" placeholder="e.g. Aaron & Olivia"></div>
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="saveBabyDetails('${hArg(b.id)}')">Save details</button>`,'star');
 }
-let customAllergyDraft='';
+let customAllergyDraft={};   // what is half typed, by child: one child's allergy never waits in another's box
 function openFoodPrefs(){
   const b=activeBaby(); if(!b)return;
   openSheet(`${babyIdentity(b)}<div class="sub" style="margin:-8px 0 14px">How ${escapeHtml(b.name)} feeds, and anything to watch for.</div>
@@ -9529,7 +9529,7 @@ function openFoodPrefs(){
       <div class="chip-row" style="flex-wrap:wrap;gap:8px">${ALLERGENS.map(a=>{const t=a.toLowerCase();const on=(b.allergies||[]).includes(t);return `<div class="chip ${on?'sel':''}" onclick="toggleAllergy('${hArg(b.id)}','${hArg(t)}')">${a}</div>`;}).join('')}</div>
       ${(b.allergies||[]).filter(t=>!ALLERGENS.map(x=>x.toLowerCase()).includes(t)).map(t=>`<div class="chip sel" style="margin-top:8px" onclick="toggleAllergy('${hArg(b.id)}','${hArg(t)}')">${escapeHtml(capWord(t))} ✕</div>`).join('')}
       <div style="display:flex;gap:10px;margin-top:8px">
-        <input id="customAllergy" placeholder="Add another allergy" value="${escapeHtml(customAllergyDraft||'')}" oninput="customAllergyDraft=this.value" style="flex:1;border:2px solid var(--line);background:var(--surface-2);border-radius:14px;padding:12px 14px;font-weight:600;font-size:16px;font-family:var(--font-body);color:var(--ink)">
+        <input id="customAllergy" placeholder="Add another allergy" value="${escapeHtml(customAllergyDraft[b.id]||'')}" data-child="${escapeHtml(b.id)}" oninput="customAllergyDraft[this.dataset.child]=this.value" style="flex:1;border:2px solid var(--line);background:var(--surface-2);border-radius:14px;padding:12px 14px;font-weight:600;font-size:16px;font-family:var(--font-body);color:var(--ink)">
         <button class="btn-ghost" style="width:auto;padding:0 18px" onclick="addCustomAllergy('${hArg(b.id)}')">Add</button>
       </div>
       <div class="csub" style="margin-top:6px">So everyone caring for your baby can see what to watch for. Always follow your pediatrician's guidance on introducing allergens.</div>
@@ -9583,7 +9583,7 @@ function setFeedType(id,ft){ const b=state.babies.find(x=>x.id===id); if(b){ b.f
 function setSolids(id,on){ const b=state.babies.find(x=>x.id===id); if(b){ b.solidsStarted=!!on; persist(); } openFoodPrefs(); }
 function setDiet(id,d){ const b=state.babies.find(x=>x.id===id); if(b){ b.diet=d; persist(); } openFoodPrefs(); }
 function toggleAllergy(id,t){ const b=state.babies.find(x=>x.id===id); if(b){ if(!b.allergies)b.allergies=[]; const i=b.allergies.indexOf(t); if(i>=0)b.allergies.splice(i,1); else b.allergies.push(t); persist(); } openFoodPrefs(); }
-function addCustomAllergy(id){ const b=state.babies.find(x=>x.id===id); const v=$('#customAllergy')?$('#customAllergy').value.trim().toLowerCase():''; if(b&&v){ if(!b.allergies)b.allergies=[]; if(!b.allergies.includes(v))b.allergies.push(v); persist(); } customAllergyDraft=''; openFoodPrefs(); }
+function addCustomAllergy(id){ const b=state.babies.find(x=>x.id===id); const v=$('#customAllergy')?$('#customAllergy').value.trim().toLowerCase():''; if(b&&v){ if(!b.allergies)b.allergies=[]; if(!b.allergies.includes(v))b.allergies.push(v); persist(); } delete customAllergyDraft[id]; openFoodPrefs(); }
 
 /* ---- doctor & visits ---- */
 const VISIT_REASONS=['Checkup','Vaccination','Sick visit','Follow-up','Dentist'];
@@ -13170,7 +13170,7 @@ function openPlanningSetup(){
     <div class="toggle-row"><div style="padding-right:10px"><div class="tr-a">Show the rough fertile window</div><div class="tr-b">A wide range on your home, just for you. Even careful estimates pick the wrong day most of the time.</div></div>
       <div class="sw ${fertileCardHidden()?'':'on'}" role="switch" aria-checked="${fertileCardHidden()?'false':'true'}" aria-label="Show the rough fertile window" onclick="toggleFertileCard()"></div></div>`:''}
     <button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent))" onclick="savePlanning()">${ex?'Save':'Start'}</button>
-    ${ex?'':`<button class="btn-ghost" onclick="openExpectingSetup('due')">Already expecting? Set your due date →</button>
+    ${ex?'':`<button class="btn-ghost" onclick="openStartPregnancy()">Already expecting? Set your due date →</button>
     <button class="btn-ghost" onclick="openStartPregnancy()">Back</button>`}
     <div class="preg-disclaim">Fertile-window estimates are rough guides, every body is different. This is informational only, not fertility advice.</div>`,'diaper');
 }
