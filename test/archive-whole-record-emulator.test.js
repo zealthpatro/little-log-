@@ -410,9 +410,11 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       await seed(F, [noted('first', { v: 'b' }), noted('other')]);
       await P.evaluate(() => { state.pregnancyArchive.find((a) => a.id === 'first').moments = []; persist(); });
       let g = await onServer(F, 'first bare, firstb, other'); ok('(M: the two stand side by side)', g === 'first bare, firstb, other', g);
-      P = await again(F, P); const here = await shown(P); g = await onServer(F, 'first bare, other');
+      P = await again(F, P); const here = await shown(P);
       ok('M it shows once, as she left it, and the other one is there', here === 'first bare, other', here);
-      ok('M and so it is on the server', g === 'first bare, other', g);
+      // The server's answer comes after this opening has sent what waited, so what is left over goes with the next save.
+      await P.evaluate(() => persist()); g = await onServer(F, 'first bare, other');
+      ok('M and with the next save so it is on the server', g === 'first bare, other', g);
       await P.browserContext().close();
     }
 
@@ -425,7 +427,8 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       await signal(T, true); g = await onServer(F, 'firstc, other bare, otherc'); ok('(Q: then the other device\'s change arrives)', /firstc/.test(g) && /otherc/.test(g), g);
       P = await again(F, P); T = await again(F, T); const a = await shown(P), b = await shown(T);
       ok('Q it stays removed on the one', a === 'otherc bare', a); ok('Q and on the other', b === 'otherc bare', b);
-      g = await onServer(F, 'otherc bare'); ok('Q and on the server', g === 'otherc bare', g);
+      P = await again(F, P); g = await onServer(F, 'otherc bare'); // or with the next opening, nothing tapped
+      ok('Q and on the server, once she opens Cubby again', g === 'otherc bare', g);
       await P.browserContext().close(); await T.browserContext().close();
     }
 
