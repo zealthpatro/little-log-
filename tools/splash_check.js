@@ -33,6 +33,99 @@
  *   node tools/splash_check.js <url> --config   only section 1 (no browser)
  *   node tools/serve.js & node tools/splash_check.js http://localhost:8080
  */
+/* WHY THE SPLASH IS BUILT AS IT IS. The long comments that stood in app/index.html until the inline part had to
+ * shrink (every byte there is parsed before the first paint). Old wording, kept so nobody has to learn these again.
+ * Where they speak of turning lines, it is one quote for the whole wait now. */
+
+// == The launch screen and the hand-over
+//    The one splash (#cubbySplash, controller at the top of <body>) ----
+//    The iOS launch screen cannot move, so it only stays up until this page has painted the SAME picture:
+//    the painted face on Cubby cream, long side 22% of the longer screen side, centred 46% of the way down
+//    that side's square (tools/gen_splash.py FACE_FRAC and CENTRE_Y, which also build the native splash).
+//    Then the native one is hidden over this one, which cannot be seen, and this one carries the waiting:
+//    a slow breath on the face, and after 1.2 s the gentle lines, one at a time. It leaves with one fade
+//    into the first real screen. On the web there is no native splash, so it follows the night theme and
+//    its size is capped on a wide screen.
+//    Under the face: the name and the tagline from the first frame (on iOS the launch screen's own 200 ms fade
+//    brings them in), then, with the lines, a three-step strip that moves only on a real step (step(): the app's
+//    code is running, the first sign-in answer, the first screen). Never on a timer, so it never sits at 90%.
+
+// == The tagline's and writer's font
+//    The tagline's 600 weight from the file <head> already preloads: Nunito Sans is one variable font saved
+//    under every weight's name, so the 600 name would be a second download of the same bytes, arriving late
+//    and reflowing the line on a cold open. Same URL, same request; the variable axis draws the 600.
+
+// == The broken-boot card
+//    A broken boot: the card's own title says who it is, so the name and tagline step aside, and on a screen too short
+//    for it the card moves up (and the face goes) so "Try again" is always on screen: the splash cannot scroll.
+
+// == Native: hiding the iOS launch screen
+//    The one splash: the only thing on screen from the first frame until the first real screen (the
+//    sign-in door, a card that explains itself, or her Cubby). store-firebase.js drives it through
+//    window.cubbyBootSplash (show, from showStatus; not window.cubbySplash, which is the element itself by id; it leaves on its own once a real screen is painted).
+//    There is no other loader at boot. tools/splash_check.js watches it frame by frame in a real browser.
+//    
+//    NATIVE: capacitor.config.json has launchAutoHide false, so the iOS launch screen stays until this
+//    says so, and this says so once the face has decoded and two frames have painted it: the two
+//    pictures are identical, so the hand-over cannot be seen. hide() is a no-op once hidden, so it is also
+//    asked again a little later (the plugin ignores a hide that lands before its own fade-in finished),
+//    and native-bridge.js asks at 8 s whatever happens here. A page that never runs at all (offline first
+//    launch, a captive portal) is covered natively: native-ios/App/CubbyLaunch.swift hides the launch
+//    screen at 8 s and gives touches back, whatever the web does.
+
+// == Native geometry
+//    NATIVE geometry. The web view sits inside the safe areas (ios.contentInset "always") while the launch
+//    screen fills the whole window, so the face is placed in WINDOW points less the web view's top and
+//    left insets. Those come from the app itself: native-ios/App/CubbyLaunch.swift hands over the window's
+//    size and real safeAreaInsets as window.__cubbySafeArea (and again through cubbyBootSplash.inset, for
+//    a page that was already parsing). Only without them is the split guessed from the screen: a
+//    home-indicator phone loses 34 pt at the bottom, a Face ID iPad 20, a landscape phone all of it.
+
+// == The strip
+//    The strip: a segment fills only when its step has really happened, and never goes back. Before step 1
+//    the first segment fills part-way, never past 90%, as the boot's own scripts (every one <head> names,
+//    known before this runs) finish downloading: on a slow cold open that is most of the wait.
+
+// == The hand-over wait
+//    The hand-over waits for the real geometry, briefly: a face placed on a guess and then moved would be
+//    the one jump this is here to hide. 600 ms at most, then the guess it is.
+
+// == What a real screen is
+//    A real screen is up: the door or a card in #llAuthOv, or the app itself with no overlay. Boot's own
+//    cover (#llAuthOv.ll-booting, kept so everything that asks "is the overlay still up?" still can)
+//    is not a screen. Watching for it, rather than trusting every path to call us, is what makes a
+//    forgotten path a slower fade instead of a splash that never leaves.
+
+// == Things put in front of her
+//    Anything that asks her something or tells her something before the first screen is a screen too,
+//    even with the boot cover gone and #app still the static page under it: the invite question (#sheet,
+//    outside #app), the invite notes, the access-lost note, a store sheet, the goodbye. Each used to sit
+//    under the splash, which then never left (store-firebase.js hideOverlay() also calls done()).
+
+// == The half-parsed page
+//    #app's static markup starts with the seo-fallback's style and noscript tags, about 1.7 KB before
+//    its main element: a slow download can stop the parser between them, and that half page is not a
+//    screen (it once sent the splash away at 2 s on a slow cold boot; tools/splash_check.js).
+
+// == The settle time
+//    One fade, after the first screen has settled: its first renders come in a burst (four or five in
+//    300 ms after a signed-in boot), so wait for 150 ms without a change, never more than 800 ms.
+
+// == Boot broke
+//    The boot itself broke: a script never arrived, or never ran. Say so where she is already looking,
+//    in the connectivity card's own words (app/firebase-init.js), and give her the one thing that helps.
+
+// == Keeping the card on screen
+//    The card must stay on screen: lift the words above the bottom edge, and hide the face if it would sit
+//    under them. Measured from scratch each time, so turning the phone after the card is up refits it.
+
+// == When the card shows
+//    Every boot script has run by DOMContentLoaded. If by then nothing has taken the screen, not even the
+//    boot's own cover, store-firebase.js never got going (lost, or it threw), and nothing else would ever
+//    say so. Any boot that has not put a screen up by 30 s gets the same card, including one stalled under
+//    its own cover (#llAuthOv.ll-booting: signed in, then the household never answered), which used to be
+//    exempt and turned the lines for good. If the page finishes after all, the first screen or showStatus()
+//    takes the card down again.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -409,7 +502,7 @@ const CONFIG_ONLY = process.argv.includes('--config');
   console.log('5. every quote fits, and the face stays where it was');
   // The splash is held up by never answering store-firebase.js; each quote is then put in the line as say() puts it.
   for (const [w, h, scheme, motion] of [[320, 568, 'light'], [320, 568, 'dark'], [390, 844, 'light'], [390, 844, 'dark'], [375, 553, 'light'],
-    [360, 640, 'light'], [667, 375, 'light'], [844, 390, 'light'], [568, 320, 'light'], [390, 844, 'light', 'reduce']]) {
+    [360, 640, 'light'], [667, 375, 'light'], [844, 390, 'light'], [568, 320, 'light'], [800, 360, 'light'], [390, 844, 'light', 'reduce']]) {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
     const name = w + 'x' + h + (scheme === 'dark' ? ' night' : '') + (motion ? ' reduced motion' : '');
@@ -419,10 +512,11 @@ const CONFIG_ONLY = process.argv.includes('--config');
       await page.setRequestInterception(true);
       page.on('request', (r) => { const u = new URL(r.url()); if (/store-firebase\.js$/.test(u.pathname)) return; if (/apis\.google\.com|gstatic|googleapis/.test(u.hostname)) r.abort(); else r.continue(); });
       page.goto(BASE + '/app/', { timeout: 90000 }).catch(() => {});
-      await page.waitForSelector('#cubbySplash .sp-line.q cite', { timeout: 30000 });
+      await page.waitForFunction(() => window.__cubbySplash && document.querySelector('#cubbySplash .sp-line'), { timeout: 30000 });
       const r = await page.evaluate(async (list) => {
         await document.fonts.ready;
         const sp = document.getElementById('cubbySplash'), line = sp.querySelector('.sp-line');
+        const booted = !!line.querySelector('cite');   // what this open itself put up
         const cut = [], hidden = []; let least = Infinity;
         for (const [q, by] of list) {
           line.textContent = q; const c = document.createElement('cite'); c.textContent = by; line.appendChild(c);
@@ -434,9 +528,13 @@ const CONFIG_ONLY = process.argv.includes('--config');
         }
         line.className = 'sp-line on q'; line.textContent = 'x'; const c = document.createElement('cite'); c.textContent = 'y'; line.appendChild(c);
         const f = sp.querySelector('.sp-face').getBoundingClientRect();
-        return { cut, hidden, least, face: [f.x + f.width / 2, f.y + f.height / 2], ink: getComputedStyle(line).color, soft: getComputedStyle(c).color, fade: getComputedStyle(line).transitionDuration };
+        return { booted, cut, hidden, least, face: [f.x + f.width / 2, f.y + f.height / 2], ink: getComputedStyle(line).color, soft: getComputedStyle(c).color, fade: getComputedStyle(line).transitionDuration };
       }, QUOTES);
       const low = h < 500, long = QUOTES.filter((p) => p[0].length > 60).length;
+      /* Design keeps 16 px clear under it sideways (24 upright). These two screens have 1 px and 9 px, so they open
+         with no quote; if that changes, this row says so. */
+      const bare = (w === 568 && h === 320) || (w === 800 && h === 360);
+      ok(r.booted === !bare, name + (bare ? ': no room for a quote with the clear space, so none' : ': it opens with a quote'), { booted: r.booted, least: r.least });
       ok(!r.cut.length && QUOTES.length > 0, name + ': no quote that shows is cut off (least room under one: ' + r.least + ' px)', r.cut.slice(0, 4));
       ok(r.hidden.length === (low ? long : 0), name + (low ? ': sideways shows only the short ones' : ': every one shows'), { hidden: r.hidden.length, long });
       const S = Math.min(Math.max(w, h), 1000), want = [w / 2, h / 2 - 0.04 * S];
@@ -486,7 +584,7 @@ const CONFIG_ONLY = process.argv.includes('--config');
       console.log('       ' + name + ': needs: ' + step + (r.text ? ', ' + r.room + ' px to spare' : '') + '; measuring before the first frame: ' + (r.fit.boot ? r.fit.boot.n + ' times, ' + r.fit.boot.ms.toFixed(1) + ' ms' : 'not seen'));
       ok(!!r.fit.boot && r.fit.boot.n >= 1, name + ': the line was measured before the first frame', r.fit.boot);
       ok(r.tagFont === 16 * size, name + ': (staged) the larger text is in force', r.tagFont);
-      ok(r.room >= 0, name + ': nothing is cut off', { bottom: r.bottom, step });
+      ok(!r.text || r.room >= 24, name + ': nothing is cut off, and 24 px stay clear under it', { bottom: r.bottom, step });
       const S = Math.min(Math.max(w, h), 1000), want = [w / 2, h / 2 - 0.04 * S];
       ok(Math.abs(r.face[0] - want[0]) <= 1 && Math.abs(r.face[1] - want[1]) <= 1, name + ': the face is centred where it was', { face: r.face, want });
     } catch (e) { ok(false, name + ': the run finished', String(e && e.message || e)); }

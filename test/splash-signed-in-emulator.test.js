@@ -98,6 +98,7 @@ const WATCH = () => {
     const open = async (cold) => {
       const page = await ctx.newPage();
       await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]); // the Mac may be in dark mode
       await page.evaluateOnNewDocument(WATCH);
       if (cold) { await page.setCacheEnabled(false); const c = await page.createCDPSession(); await c.send('Network.enable'); await c.send('Network.setBypassServiceWorker', { bypass: true }); }
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });

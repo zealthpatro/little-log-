@@ -370,9 +370,6 @@ const TREE = [
      from the app's real safe areas (a Face ID iPad was 20 pt off), the lines restart after the fail card.
      Seen red on 91eda505. */
   { name: 'splash-unit',    cmd: ['node', 'test/splash-unit.test.js'] },
-  /* The same on the real Auth and Firestore emulators: the quote stays on a signed-in open, cold and warm, and the
-     status is only for a splash that comes back (seen red with "Setting things up…" written over the quote). */
-  { name: 'splash-signed-in-emu', self: ['node', 'test/splash-signed-in-emulator.test.js'] },
   /* The native launch screen as the system is handed it: no launch image over 1024 px (a 2732 px one drew
      every cold start BLACK until 2026-12-17), every image and colour the storyboard names exists, also in the
      compiled Assets.car, cream in dark mode too, and the bear's size and place are the web splash's. Goes red
@@ -754,6 +751,9 @@ const EMU_GATES = [
   { name: 'unshared-section-mut1', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=1/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'unshared-section-mut2', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=2/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'unshared-section-mut3', self: ['node', 'test/unshared-section-emulator.test.js', '--self-test', '--part=3/3'], mut: mutOf('test/unshared-section-emulator.test.js', MUT_APP), mutOnly: true },
+  /* The same on the real Auth and Firestore emulators: the quote stays on a signed-in open, cold and warm, and the
+     status is only for a splash that comes back (seen red with "Setting things up…" written over the quote). */
+  { name: 'splash-signed-in-emu', self: ['node', 'test/splash-signed-in-emulator.test.js'] },
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
   { name: 'onboard-story-emu', self: ['node', 'test/onboard-story-emulator.test.js'] },   // the first open signed in for real: sign-in, first log, invite join by field path (seen red on a whole-field memberInfo overwrite)
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)

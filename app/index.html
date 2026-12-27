@@ -2321,7 +2321,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     line.textContent=q[0]; var c=d.createElement('cite'); c.textContent=q[1]; line.appendChild(c);  // as text
     line.className='sp-line on'+(q[0].length>60?' q long':' q');
   }
-  line.cut=function(){ return getComputedStyle(line).display=='none' || line.getBoundingClientRect().bottom>innerHeight; };
+  line.cut=function(){ return getComputedStyle(line).display=='none' || line.getBoundingClientRect().bottom>innerHeight-(innerWidth>innerHeight?16:24); };
   // A status, or the quote: as it is, else no tagline, else a short one, else none. Never cut (or hidden).
   line.say=function(msg){
     line.msg=msg; sp.classList.remove('sp-snug');
@@ -2377,6 +2377,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
       sp.style.setProperty('--sp-s', S+'px');
       sp.style.setProperty('--sp-cy', (h/2 - .04*S - top)+'px');
       sp.style.setProperty('--sp-cx', (w/2 - left)+'px');
+      if(line.cut()) again();  // the words have just moved
     }catch(e){}
   }
   if(native){ try{ if(geoOk(window.__cubbySafeArea)) geo=window.__cubbySafeArea; }catch(e){} place(); }
@@ -2508,7 +2509,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     }catch(e){}
   }
   // Measured again on a turn, or if its font arrives and it no longer fits.
-  function again(){ if(!gone && !failed && !line.msg){ line.say(); S.quote=line.quote||S.quote; } }
+  function again(){ if(!gone && !failed && !line.msg){ line.say(); if(S) S.quote=line.quote||S.quote; } }
   if(d.fonts && d.fonts.ready) d.fonts.ready.then(function(){ if(line.cut()) again(); });
   if(window.addEventListener){ window.addEventListener('resize', fit); window.addEventListener('resize', again); window.addEventListener('orientationchange', function(){ requestAnimationFrame(fit); }); }
   function unfail(){ var f=sp.querySelector('.sp-fail'); if(f) f.remove(); line.style.display=''; if(prog) prog.style.display=''; sp.classList.remove('sp-failed','sp-tight'); if(words) words.style.top=''; }

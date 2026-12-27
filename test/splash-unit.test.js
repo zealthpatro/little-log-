@@ -132,7 +132,11 @@ function boot(o) {
   const heard = {};
   win.addEventListener = (n, f) => { (heard[n] = heard[n] || []).push(f); };
   win.getComputedStyle = () => ({ display: line.classList.contains('long') && win.innerHeight <= 500 ? 'none' : 'block' });
-  line.getBoundingClientRect = () => ({ bottom: o.over && line.textContent && o.over({ snug: sp.classList.contains('sp-snug'), text: line.own, h: win.innerHeight }) ? win.innerHeight + 40 : 100 });
+  // o.over may answer with a number: the px of clear space left under the line.
+  line.getBoundingClientRect = () => {
+    const v = o.over && line.textContent ? o.over({ snug: sp.classList.contains('sp-snug'), text: line.own, h: win.innerHeight, placed: !!sp.props['--sp-cy'] }) : false;
+    return { bottom: typeof v === 'number' ? win.innerHeight - v : v ? win.innerHeight + 40 : 100 };
+  };
   vm.createContext(win);
   // A script the splash asks for: the quote list runs in this same page, unless this open's list is to fail.
   const qsrc = o.qsrc || QSRC;
@@ -251,6 +255,12 @@ function boot(o) {
   ok('(app/quotes.js holds a list of [quote, writer] pairs, longer than the ring and the guard together)', N > 8 + 20 && LIST.every((p) => p.length === 2 && p[0] && p[1]) && new Set(LIST.map((p) => p[0])).size === N, N);
   ok('(a test list can be put in its place)', withList(made(0, 3)) !== QSRC);
   ok('the built-in line is one of the list\'s own', listed([BEGIN, 'Lewis Carroll']));
+  // The founder said "yes use these 80" (27 Dec 2026). test/opening-quotes-approved.json is a byte copy of the list
+  // approved, so a changed word, a dropped line or an added one means asking again, then a new copy and a new pin.
+  const APPROVED = fs.readFileSync(path.join(__dirname, 'opening-quotes-approved.json'));
+  ok('the approved copy is the founder\'s file, byte for byte', require('crypto').createHash('sha1').update(APPROVED).digest('hex') === '45ccab28da6bab68aef124bbe5ea6753b5f7313c', APPROVED.length);
+  const approved = JSON.parse(APPROVED), key = (p) => p.join(" | "), have = new Set(LIST.map(key)), wanted = new Set(approved.map(key));
+  ok('app/quotes.js holds exactly the ' + approved.length + ' approved lines, word for word and in order', JSON.stringify(LIST) === JSON.stringify(approved), { missing: approved.filter((p) => !have.has(key(p))).slice(0, 3), extra: LIST.filter((p) => !wanted.has(key(p))).slice(0, 3), n: LIST.length });
   // What the screen has room for (CEO, 27 Dec 2026). The app itself only refuses 160 and more.
   const shortN = LIST.filter((p) => p[0].length <= 60).length;
   ok('list: no line longer than 110 characters (the smallest screens)', N > 0 && LIST.every((p) => p[0].length <= 110), LIST.filter((p) => p[0].length > 110).map((p) => p[0].length + ' ' + p[0].slice(0, 30)));
@@ -387,6 +397,22 @@ function boot(o) {
     P.win.cubbyBootSplash.done(); await P.advance(1000);
     P.win.cubbyBootSplash.show('Setting things up…'); P.turn(844, 390);
     ok('a status is not measured away', P.line.textContent === 'Setting things up…' && P.line.classList.contains('on'), P.shown());
+    // Clear space under the line: 24 px upright, 16 sideways (Design). Every step uses it.
+    const spare = async (px, extra) => { const o = open((v) => v.text === LONG && px, extra); await o.P.advance(100); return o.P.shown().q === LONG; };
+    const SIDE = { screen: { width: 1180, height: 820 }, innerWidth: 1180, innerHeight: 820 };
+    ok('upright: a line ending 23 px above the bottom is too close, 24 px will do', !(await spare(23)) && (await spare(24)), {});
+    ok('sideways: 15 px is too close, 16 px will do', !(await spare(15, SIDE)) && (await spare(16, SIDE)), {});
+    ({ ph, P } = open((v) => (v.text === LONG || v.text === 'A short one.' ? 10 : 30))); await P.advance(100);
+    ok('a short one that ends too close to the bottom is passed over like a cut one', P.shown().q === 'Another short one.', P.shown());
+    // In the app the words are placed by the safe areas, which can be after the line was first measured.
+    const APP = { native: true, screen: { width: 320, height: 568 }, innerWidth: 320, innerHeight: 548 };
+    ({ ph, P } = open((v) => v.placed && v.text === LONG, Object.assign({ safeArea: { w: 320, h: 568, top: 20, bottom: 0, left: 0, right: 0 } }, APP))); await P.advance(100);
+    ok('the app knows its safe areas at once, and they push the longest line over the edge: measured again, a short one', P.shown().q === 'A short one.' && P.win.__cubbySplash.quote[0] === 'A short one.', P.shown());
+    let pushed = false;
+    ({ ph, P } = open((v) => pushed && v.text === LONG, APP)); await P.advance(100);
+    const first = P.shown().q;
+    pushed = true; P.win.cubbyBootSplash.inset({ w: 320, h: 568, top: 0, bottom: 20, left: 0, right: 0 });
+    ok('the insets arrive later and push the longest line over the edge: measured again, a short one', first === LONG && P.shown().q === 'A short one.' && P.win.__cubbySplash.quote[0] === 'A short one.', { first, now: P.shown() });
     // Large text for good, and the list file failing: the short ones still go round.
     const big = phone({ [K]: JSON.stringify(Array.from({ length: 16 }, (_, i) => [i % 2 ? 'Short made line ' + i + '.' : LONG + i, 'Writer'])) }), seen = [];
     for (let i = 0; i < 24; i++) { const v = await visit(big, { over: (x) => x.text.length > 60, list: 'fails' }); seen.push(v.q); }
