@@ -15,16 +15,18 @@
  *        - never more than one splash, and the splash is shown once
  *        - never a blank frame: the splash or a real screen is always up
  *        - the splash is gone soon after the first real screen is painted
- *        - a boot that is over before 1.2 s shows only the art, no line; a slower one shows its lines
- *          one at a time
+ *        - one quote and its writer are there from the first frame, one for the whole wait, and it does not move
+ *          when the strip comes in; the stored ring turns only after that first frame
  *        - the name and the tagline are up from the first frame with the splash in it
- *        - the progress strip comes in with the lines, only ever moves forward, and moves only on a real
+ *        - the progress strip comes in after 1.2 s, only ever moves forward, and moves only on a real
  *          step: it never passes step 1 before the first sign-in answer (window.LL.authNull) has come,
  *          and on a slow download its first segment fills part-way as the boot's own files arrive
  *      for a cold signed-out boot on a slow connection, a warm one, and a signed-in boot (?e2e=1).
  *   3  anything put in front of her before the first screen (the invite question, the invite notes, the
  *      access-lost note, a store sheet) is what a tap at its button reaches, within 1.5 s: the splash
  *      never covers it. Seen red on 91eda505: the tap landed on the splash and it never left.
+ *   5  every quote in app/quotes.js, on nine screens: nothing cut off (a phone held sideways shows only the short
+ *      ones), light and night, and the face stays where the launch screen has it.
  *
  *   node tools/splash_check.js <url> --config   only section 1 (no browser)
  *   node tools/serve.js & node tools/splash_check.js http://localhost:8080
@@ -32,6 +34,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const puppeteer = require('puppeteer-core');
 const dl = require('./gate_downloads.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -90,6 +93,7 @@ ok(/LAUNCH_SRC = File\.join\(ROOT, 'native-ios', 'App', 'CubbyLaunch\.swift'\)/.
   'tools/cap_ios_configure.rb copies it, compiles it into the App target, and the scene delegate arms it');
 const sw = fs.readFileSync(path.join(ROOT, 'app', 'sw.js'), 'utf8');
 ok(/'\/app\/splash-face\.webp'/.test(sw), 'the face is in the service worker precache, so an offline launch has it');
+ok(/'\/app\/quotes\.js'/.test(sw), 'and so is the quote list');
 
 /* The splash says who it is and that it is working (founder, 7 Dec 2026: "no loading progress or any engaging
    element"). Its tagline is loss-safe like the lines: no baby, since a parent who is trying, or who has lost a
@@ -98,8 +102,10 @@ const TAGLINE = 'The calm, private place for your family.';
 const spMarkup = (/<div id="cubbySplash"[^]*?<\/div><\/div>/.exec(html) || [''])[0];
 ok(/<p class="sp-name"[^>]*>Cubby<\/p>/.test(spMarkup) && spMarkup.includes('<p class="sp-tag">' + TAGLINE + '</p>'), 'the splash carries the name and the tagline in its own markup', spMarkup.slice(0, 400));
 ok(!/baby/i.test(TAGLINE), 'the tagline is loss-safe: no baby in it');
-const linesSrc = (/var LINES=\[([^\]]*)\]/.exec(html) || [])[1] || '';
-ok(!!linesSrc && !/private/i.test(linesSrc), 'no gentle line repeats "private" under the tagline', linesSrc.slice(0, 80));
+const qsrc = fs.existsSync(path.join(ROOT, 'app', 'quotes.js')) ? fs.readFileSync(path.join(ROOT, 'app', 'quotes.js'), 'utf8') : '';
+const QUOTES = (() => { try { const w = { localStorage: { getItem: () => null, setItem() {} }, Math, JSON }; w.window = w; vm.createContext(w); vm.runInContext(qsrc, w); return w.cubbyQuotes || []; } catch (e) { return []; } })();
+ok(QUOTES.length >= 80 && !QUOTES.some((p) => /private/i.test(p[0])), 'the quote list is there, and no quote repeats "private" under the tagline', QUOTES.length);
+ok(!/<script[^>]*src="quotes\.js"/.test(html), 'the list is not a script tag in the page: only the splash asks for it, after the first screen');
 ok(/<div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i><\/i><i><\/i><i><\/i><\/div>/.test(spMarkup), 'a three-step progress strip, announced as a progress bar, out of the tree until it shows', spMarkup.slice(0, 600));
 /* The tagline must draw from a font file <head> preloads, or it reflows when a late font arrives on a cold open
    (review, 13 Dec 2026: its 600 weight was a second, unpreloaded download of the same variable font). */
@@ -150,7 +156,9 @@ ok(!!oldPainted && oldPainted !== paintedSrc && halfStates(oldPainted).some((v) 
 // Installed before the page's own scripts. One row per change of what is on screen, with the time.
 const WATCH = () => {
   const LOADER = '.loader-ov,#loaderOv,.ll-boot,.ll-spin,#llAuthMsg,.loader-spin';
-  const F = window.__F = { rows: [], lines: [], maxSplash: 0, firstBody: null, words: null, steps: [] };
+  const F = window.__F = { rows: [], lines: [], maxSplash: 0, firstBody: null, words: null, steps: [], quotes: [], qtop: [], frames: 0, splashAt: null, turn: null };
+  const set = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (k, v) { if (k === 'cubby-quotes' && !F.turn) F.turn = { at: Math.round(performance.now()), frames: F.frames }; return set.call(this, k, v); };
   const opacity = (el) => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity); return o; };
   const vis = (el) => {
     if (!el || !el.isConnected) return false;
@@ -175,10 +183,18 @@ const WATCH = () => {
       const on = [...document.querySelectorAll('#cubbySplash .sp-line.on')].filter(vis);
       const txt = on.map((e) => e.textContent).join(' | ');
       if (txt && F.lines[F.lines.length - 1] !== txt) F.lines.push(txt);
+      const quote = on.find((e) => e.classList.contains('q'));
+      if (spVis) { F.frames++; if (F.splashAt === null) F.splashAt = Math.round(performance.now()); }
+      if (quote) {
+        if (F.quotes[F.quotes.length - 1] !== quote.textContent) F.quotes.push(quote.textContent);
+        const top = Math.round(quote.getBoundingClientRect().top); if (!F.qtop.includes(top)) F.qtop.push(top);
+      }
       // The first frame with the splash visible: are the name and the tagline on it?
       if (F.words === null && spVis) {
         const nm = document.querySelector('#cubbySplash .sp-name'), tg = document.querySelector('#cubbySplash .sp-tag');
         F.words = { name: vis(nm) ? nm.textContent : null, tag: vis(tg) ? tg.textContent : null, t: Math.round(performance.now()) };
+        const by = quote && quote.querySelector('cite');
+        F.words.quote = quote ? { text: quote.firstChild.textContent, by: by ? by.textContent : '', opacity: opacity(quote) } : null;
         /* SEEN ONCE, NOT EXPLAINED: red in CI on 24 Dec 2026 (#112, Chrome 159), and in none of 149 opens on a Mac
            (160), slowed or busy. A red now says what was in the splash. If it comes back, read that; do not just rerun. */
         if (!F.words.name || !F.words.tag) {
@@ -222,6 +238,16 @@ function judge(name, F, S, opts) {
   const gone = rows.find((r) => up && r[0] >= up[0] && !r[1]);
   ok(!!gone && S && S.goneAt > 0 && gone[0] - up[0] <= 1500, name + ': the splash is gone within 1.5 s of the first screen', { up: up && up[0], gone: gone && gone[0], S });
   ok(!rows.some((r) => r[4] > 1), name + ': at most one line at a time');
+  const q = F.words && F.words.quote;
+  ok(!!q && !!q.text && !!q.by && q.opacity > 0.99, name + ': a quote and its writer are on the first frame with the splash', F.words);
+  if (opts.first) ok(!!q && q.text === 'Begin at the beginning.' && q.by === 'Lewis Carroll', name + ': the very first open says "Begin at the beginning."', q);
+  ok(F.quotes.length === 1, name + ': one quote for the whole wait', F.quotes);
+  ok(F.qtop.length === 1, name + ': the quote does not move when the strip comes in', F.qtop);
+  if (opts.ring) {
+    ok(!!q && q.text === opts.ring[0][0] && q.by === opts.ring[0][1], name + ': it is the front of the stored ring', q);
+    ok(!!F.turn && F.turn.frames >= 1, name + ': the ring turns only after the first frame with the splash', F.turn);
+    if (F.turn) console.log('       the ring turned ' + (F.turn.at - F.splashAt) + ' ms after the first frame with the splash: leave sooner than that and the same quote shows again');
+  }
   ok(!!F.words && F.words.name === 'Cubby' && F.words.tag === TAGLINE, name + ': the name and the tagline are on the first frame with the splash', F.words);
   const st = F.steps;
   ok(st.every((r, i) => !i || r[1] >= st[i - 1][1]), name + ': the strip only ever moves forward', st);
@@ -234,8 +260,7 @@ function judge(name, F, S, opts) {
   if (opts.fast) ok(up && up[0] < 1100 ? !st.some((r) => r[2]) : true, name + ': a boot over before 1.2 s shows no strip either', { up: up && up[0], st });
   if (opts.slow) ok(st.some((r) => r[2]) && st.some((r) => r[1] >= 2 && r[2]), name + ': a slow boot shows the strip, and it moves with the boot', st);
   if (opts.slow) ok(new Set(st.filter((r) => r[1] === 0 && r[2] && r[5] > 0 && r[5] < 0.9).map((r) => r[5])).size >= 2, name + ': while the app\'s files download, the shown strip fills part-way, in more than one move', st);
-  if (opts.fast) ok(up && up[0] < 1100 ? !F.lines.length : true, name + ': a boot over before 1.2 s shows only the art', { up: up && up[0], lines: F.lines });
-  if (opts.slow) ok(F.lines.length >= 1 && up && up[0] > 1500, name + ': a slow boot shows its gentle lines', { up: up && up[0], lines: F.lines });
+  if (opts.slow) ok(!!up && up[0] > 1500, name + ': (staged) the slow boot was slow', up && up[0]);
 }
 
 /* ---- 3. nothing before the first screen is ever under the splash ---- */
@@ -277,6 +302,7 @@ const CONFIG_ONLY = process.argv.includes('--config');
     // Google's sign-in helper is not part of what is judged here, and the gate must not depend on it.
     await page.setRequestInterception(true);
     page.on('request', (r) => { const h = new URL(r.url()).hostname; if (/apis\.google\.com|gstatic|googleapis/.test(h)) r.abort(); else r.continue(); });
+    if (o.ring) await page.evaluateOnNewDocument((r) => { if (!localStorage.getItem('cubby-quotes')) localStorage.setItem('cubby-quotes', JSON.stringify(r)); }, o.ring);
     if (o.seed) await page.evaluateOnNewDocument((s) => { if (!localStorage.getItem('little-log-v1')) { localStorage.setItem('little-log-v1', JSON.stringify(s)); localStorage.setItem('cubby-quick-uid', 'local'); } }, o.seed);
     if (o.warmFirst) { await page.goto(url, { waitUntil: 'load', timeout: 60000 }); await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, { timeout: 30000 }).catch(() => {}); }
     await page.evaluateOnNewDocument(WATCH);
@@ -298,9 +324,9 @@ const CONFIG_ONLY = process.argv.includes('--config');
   };
   console.log('2. every frame of the boot');
   try {
-    await run('signed out, cold, slow connection', BASE + '/app/', { slow: true });
+    await run('signed out, cold, slow connection', BASE + '/app/', { slow: true, first: true });
     await run('signed out, warm', BASE + '/app/', { warmFirst: true, fast: true });
-    await run('signed in (?e2e=1)', BASE + '/app/?e2e=1&splashfade=1', { seed: SEED, noAuth: true });
+    await run('signed in (?e2e=1)', BASE + '/app/?e2e=1&splashfade=1', { seed: SEED, noAuth: true, ring: QUOTES.slice(0, 8) });
   } catch (e) { ok(false, 'the browser runs finished', String(e && e.stack || e)); }
   console.log('3. nothing put in front of her before the first screen is under the splash');
   for (const [name, put] of FRONTS) {
@@ -374,6 +400,46 @@ const CONFIG_ONLY = process.argv.includes('--config');
       const r = await tryAgain(page);
       ok(onScreen(r), w + 'x' + h + ' turned to ' + h + 'x' + w + ' with the card up: "Try again" is still wholly on screen', r);
     } catch (e) { ok(false, w + 'x' + h + ' turned: the run finished', String(e && e.stack || e)); }
+    await ctx.close();
+  }
+  console.log('5. every quote fits, and the face stays where it was');
+  // The splash is held up by never answering store-firebase.js; each quote is then put in the line as say() puts it.
+  for (const [w, h, scheme] of [[320, 568, 'light'], [320, 568, 'dark'], [390, 844, 'light'], [390, 844, 'dark'], [375, 553, 'light'],
+    [360, 640, 'light'], [667, 375, 'light'], [844, 390, 'light'], [568, 320, 'light']]) {
+    const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+    const page = await ctx.newPage();
+    const name = w + 'x' + h + (scheme === 'dark' ? ' night' : '');
+    try {
+      await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+      await page.setRequestInterception(true);
+      page.on('request', (r) => { const u = new URL(r.url()); if (/store-firebase\.js$/.test(u.pathname)) return; if (/apis\.google\.com|gstatic|googleapis/.test(u.hostname)) r.abort(); else r.continue(); });
+      page.goto(BASE + '/app/', { timeout: 90000 }).catch(() => {});
+      await page.waitForSelector('#cubbySplash .sp-line.q cite', { timeout: 30000 });
+      const r = await page.evaluate(async (list) => {
+        await document.fonts.ready;
+        const sp = document.getElementById('cubbySplash'), line = sp.querySelector('.sp-line');
+        const cut = [], hidden = []; let least = Infinity;
+        for (const [q, by] of list) {
+          line.textContent = q; const c = document.createElement('cite'); c.textContent = by; line.appendChild(c);
+          line.className = 'sp-line on' + (q.length > 60 ? ' q long' : ' q');
+          if (getComputedStyle(line).display === 'none') { hidden.push(q.length); continue; }
+          const b = line.getBoundingClientRect();
+          least = Math.min(least, Math.round(innerHeight - b.bottom));
+          if (b.bottom > innerHeight || b.left < 0 || b.right > innerWidth || line.scrollWidth > line.clientWidth) cut.push(q.slice(0, 40));
+        }
+        line.className = 'sp-line on q'; line.textContent = 'x'; const c = document.createElement('cite'); c.textContent = 'y'; line.appendChild(c);
+        const f = sp.querySelector('.sp-face').getBoundingClientRect();
+        return { cut, hidden, least, face: [f.x + f.width / 2, f.y + f.height / 2], ink: getComputedStyle(line).color, soft: getComputedStyle(c).color };
+      }, QUOTES);
+      const low = h < 500, long = QUOTES.filter((p) => p[0].length > 60).length;
+      ok(!r.cut.length && QUOTES.length > 0, name + ': no quote that shows is cut off (least room under one: ' + r.least + ' px)', r.cut.slice(0, 4));
+      ok(r.hidden.length === (low ? long : 0), name + (low ? ': sideways shows only the short ones' : ': every one shows'), { hidden: r.hidden.length, long });
+      const S = Math.min(Math.max(w, h), 1000), want = [w / 2, h / 2 - 0.04 * S];
+      ok(Math.abs(r.face[0] - want[0]) <= 1 && Math.abs(r.face[1] - want[1]) <= 1, name + ': the face is centred where it was', { face: r.face, want });
+      const col = scheme === 'dark' ? ['rgb(242, 234, 224)', 'rgb(196, 184, 171)'] : ['rgb(44, 37, 33)', 'rgb(110, 99, 91)'];
+      ok(r.ink === col[0] && r.soft === col[1], name + ': the quote in ink, the writer softer', [r.ink, r.soft]);
+    } catch (e) { ok(false, name + ': the run finished', String(e && e.message || e)); }
     await ctx.close();
   }
   await browser.close();
