@@ -394,6 +394,7 @@ const TREE = [
   { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
+  { name: 'kept-list',      cmd: ['node', 'test/kept-list.test.js'] },      // what she keeps after a pregnancy, on more than one device: each sends its own changes, entry by entry (with its broken copies)
   { name: 'boot-one-account', cmd: ['node', 'test/boot-one-account.test.js'] }, // a boot answers only the account it started for (red on main 0ad138a3)
   { name: 'quick-close',    cmd: ['node', 'test/quick-close.test.js'] },    // an entry logged just before a reload or close is kept: flush on hide, outbox, guarded replay, her own unanswered save is never someone else's change (T120)
   { name: 'history-failsafe', cmd: ['node', 'test/history-after-failsafe.test.js'] }, // a failsafe boot still reads the whole history (red on gh/main 747bfdfe)

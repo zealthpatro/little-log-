@@ -11,6 +11,13 @@
  *   O  no signal, and Cubby closed: all of it arrives, and it goes out ahead of the new, empty health records.
  *   F  the server refuses it: that is counted like any failed save, it stays on her phone, and goes up with a later one.
  *   D  deleting her account takes it along, on the server and on the phone.
+ *   B  she uses Cubby on two devices: what each of them keeps is there, whichever saved last, with or without a signal.
+ *   G  a copy an earlier Cubby left on this device goes on top of what the server has.
+ *   I  an entry without an id stays; two with one id show once, the one that arrived last.
+ *   M  an entry stands on the server a little differently from here: nothing of it goes missing, and it shows once.
+ *   Q  removed on one device while the other had a change waiting for the same entries: it stays removed.
+ *   W  kept with no signal, Cubby closed, then refused: still hers, and it goes up with a later save.
+ *   H  someone else signs in on this device while a save of hers waits: each has her own.
  *
  *   node test/archive-whole-record-emulator.test.js [--self-test]     KEPT_ONLY=A,S for some rows
  */
@@ -71,6 +78,12 @@ const size = (v) => v === null || typeof v === 'boolean' ? 1 : typeof v === 'num
   : Array.isArray(v) ? v.reduce((a, x) => a + size(x), 0) : Object.entries(v).reduce((a, [k, x]) => a + Buffer.byteLength(k) + 1 + size(x), 0);
 const same = (a, b) => { const sort = (v) => Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])])) : v; return JSON.stringify(sort(a)) === JSON.stringify(sort(b)); };
 
+// The app's own rules, but for what is kept: that is refused.
+const SHUT = (() => {
+  const mine = "allow read, write: if request.auth != null && request.auth.uid == uid;", at = RULES.indexOf(mine, RULES.indexOf('match /users/{uid}'));
+  return at < 0 ? RULES : RULES.slice(0, at) + "allow read: if request.auth != null && request.auth.uid == uid; allow write: if request.auth != null && request.auth.uid == uid && !('pregnancyArchive' in request.resource.data);" + RULES.slice(at + mine.length);
+})();
+
 /* What a kept pregnancy is not asked to hold, each for its reason. Written here by hand on purpose: the app's own list can
    not excuse a field by naming it. */
 const NOT_KEPT = {
@@ -105,7 +118,7 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
 
   const run = async (tag, copy, only) => {
     const want = (R) => (!only || only.includes(R)) && (!ONLY.length || ONLY.includes(R));
-    const page = async (ctx) => {
+    const page = async (ctx, pre) => {
       ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
       const P = await ctx.newPage(); P.__down = false; P.__wire = []; P.__errs = []; P.__refused = 0;
       P.on('console', (m) => { if (/pregnancy archive push/.test(m.text())) P.__refused++; }); // the server's no, as the page heard it
@@ -114,20 +127,21 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       await P.setBypassServiceWorker(true); // or a second open is answered from the app's own cache, and a copy never runs
       P.on('request', (rq) => {
         const u = rq.url(), db = u.indexOf(':' + FS_PORT + '/') >= 0;
-        if (P.__down && (db || u.indexOf(':' + AUTH_PORT + '/') >= 0)) return rq.abort('internetdisconnected');
+        if ((P.__down && (db || u.indexOf(':' + AUTH_PORT + '/') >= 0)) || (P.__held && db)) return rq.abort('internetdisconnected');
         if (db && rq.method() === 'POST' && /\/Write\/channel/.test(u)) P.__wire.push(decodeURIComponent((rq.postData() || '').replace(/\+/g, ' ').replace(/%(?![0-9A-Fa-f]{2})/g, '%25')));
         if (copy && copy.page && /\/app\/(index\.html)?(\?|$)/.test(u)) return rq.respond({ status: 200, contentType: 'text/html; charset=utf-8', body: copy.page });
         if (copy && copy.store && /\/app\/store-firebase\.js(\?|$)/.test(u)) return rq.respond({ status: 200, contentType: 'application/javascript', body: copy.store });
         rq.continue();
       });
       await P.evaluateOnNewDocument(() => { const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine'); Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return window.__netDown ? false : d.get.call(this); } }); });
+      if (pre) await P.evaluateOnNewDocument((k, v) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, pre[0], JSON.stringify(pre[1]));
       await P.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
       await P.goto(`http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await P.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 30000 });
       return P;
     };
-    const open = async (F, who, ctx) => {
-      const P = await page(ctx);
+    const open = async (F, who, ctx, pre) => {
+      const P = await page(ctx, pre);
       if (!ctx) await P.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), F[who + 'Mail'], PW);
       P.__ok = await P.waitForFunction(() => !!(window.LL && window.LL.householdId && typeof state !== 'undefined' && !document.getElementById('llAuthOv')), { timeout: 45000 }).then(() => true, () => false);
       if (copy) ok('(' + who + ': this page runs the copy)', await P.evaluate(() => window.__copy === 1));
@@ -145,7 +159,8 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       await write('households/' + HH, { ownerId: F.mia, members: { [F.mia]: 'owner', [F.dan]: 'caregiver' }, memberInfo: { [F.mia]: { name: 'Mia', relationship: 'Mother', role: 'owner' }, [F.dan]: { name: 'Dan', relationship: 'Father', role: 'caregiver' } }, app: { babies: [] } });
       F.journey = async () => ((await read(`households/${HH}/pregnancy/${F.mia}`)) || {}).data || null;
       F.health = async () => ((await read(`households/${HH}/mhealth/${F.mia}/cat/health`)) || {}).data || null;
-      F.kept = async (w) => ((await read('users/' + F[w || 'mia'])) || {}).pregnancyArchive || [];
+      // Newest first, as every screen shows them; on the server they stand in the order they arrived.
+      F.kept = async (w) => (((await read('users/' + F[w || 'mia'])) || {}).pregnancyArchive || []).sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
       return F;
     };
     /* The two real screens, by their own buttons, then "Keep it just to me for now". Her record is read at the last moment
@@ -301,9 +316,7 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
     if (want('F')) {
       console.log('\nF. the server refuses what is kept');
       const F = await family('F'), P = await open(F, 'mia'); await born('F', F, P);
-      const mine = "allow read, write: if request.auth != null && request.auth.uid == uid;", at = RULES.indexOf(mine, RULES.indexOf('match /users/{uid}'));
-      const shut = RULES.slice(0, at) + "allow read: if request.auth != null && request.auth.uid == uid; allow write: if request.auth != null && request.auth.uid == uid && !('pregnancyArchive' in request.resource.data);" + RULES.slice(at + mine.length);
-      ok('(F: the server will take anything of hers but that)', at > 0 && (await setRules(shut)) === 200);
+      ok('(F: the server will take anything of hers but that)', SHUT !== RULES && (await setRules(SHUT)) === 200);
       await P.evaluate(() => { const was = window.cubbyTrack; window.__said = []; window.cubbyTrack = function (n, p) { window.__said.push([n, p]); return was && was.apply(this, arguments); }; });
       const had = await start(P);
       ok('F the new one is on the server all the same', !!(await until(async () => String(((await F.journey()) || {}).createdAt) === had.now, 15000)));
@@ -337,6 +350,117 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       ok('D and from her phone', (await P.evaluate((k) => localStorage.getItem(k), key)) === null);
       await P.browserContext().close();
     }
+
+    /* The same list on more than one device. An entry is put on it the way every screen does it, then persist(); it is taken
+       off by the button she has for it. */
+    const entry = (id, o) => Object.assign({ id, endedAt: 1700000000000, weeks: 9, loss: true, moments: [{ id: 'm-' + id, week: 9, at: 1700000000000, note: id }], journey: {} }, o);
+    const noted = (id, o) => entry(id, Object.assign({ moodLog: [{ id: 'n-' + id, at: 1700000000000, note: 'hers' }] }, o));   // more than keepsakes: it stays when they go
+    const names = (l) => (l || []).map((a) => (a.id || 'no id') + (a.v || '') + ((a.moments || []).length ? '' : ' bare')).sort().join(', ');
+    const shown = async (P) => names(await P.evaluate(() => JSON.parse(JSON.stringify(state.pregnancyArchive || []))));
+    const onServer = async (F, want, who) => { let g = ''; await until(async () => (g = names(await F.kept(who))) === want, 30000); return g; };
+    const seed = (F, list, who) => write('users/' + F[who || 'mia'], { householdId: F.HH, pregnancyArchive: list, pregnancyArchiveAt: 1700000000000 });
+    const keep = (P, id) => P.evaluate((a) => { state.pregnancyArchive.unshift(Object.assign(a, { endedAt: Date.now() })); persist(); }, entry(id));
+    const signal = async (P, on) => { P.__down = !on; await P.evaluate((up) => { window.__netDown = !up; window.dispatchEvent(new Event(up ? 'online' : 'offline')); }, on); await sleep(300); };
+    const again = async (F, P, pre) => { const ctx = P.browserContext(); await P.close(); const Q = await open(F, 'mia', ctx, pre); await sleep(1500); return Q; };
+    const remove = async (P) => { await P.evaluate(() => { removeKeptMemories(); [...document.querySelectorAll('#sheet button')].find((b) => /Remove them/.test(b.textContent)).click(); }); };
+
+    if (want('B')) {
+      console.log('\nB. two devices, open side by side');
+      const F = await family('B'); await seed(F, [entry('first')]);
+      let P = await open(F, 'mia'); const T = await open(F, 'mia');
+      ok('(B: both show what is there)', (await shown(P)) === 'first' && (await shown(T)) === 'first', [await shown(P), await shown(T)]);
+      await keep(P, 'second'); ok('(B: the first device\'s is on the server)', (await onServer(F, 'first, second')) === 'first, second');
+      ok('(B: the second device has not heard of it)', (await shown(T)) === 'first');
+      await keep(T, 'third'); let g = await onServer(F, 'first, second, third');
+      ok('B the second device keeps one: all three are on the server', g === 'first, second, third', g);
+      await signal(P, false); await keep(P, 'fourth'); await sleep(800);
+      ok('(B: that one waits for a signal)', !/fourth/.test(names(await F.kept())));
+      await keep(T, 'fifth'); await onServer(F, 'fifth, first, second, third'); await signal(P, true);
+      g = await onServer(F, 'fifth, first, fourth, second, third'); ok('B and with no signal on one of them: all five', g === 'fifth, first, fourth, second, third', g);
+      P = await again(F, P); const order = await P.evaluate(() => state.pregnancyArchive.map((a) => a.id).join());
+      ok('B opened again, they show the newest first', order === 'fifth,fourth,third,second,first', order);
+      await P.browserContext().close(); await T.browserContext().close();
+    }
+
+    if (want('G')) {
+      console.log('\nG. a copy from an earlier Cubby on this device');
+      const F = await family('G'); await seed(F, [entry('first')]);
+      const P = await open(F, 'mia', null, ['cubby-pregarch-' + F.mia, { at: Date.now(), arr: [entry('old')] }]);
+      const here = await shown(P), g = await onServer(F, 'first, old');
+      ok('G both show', here === 'first, old', here);
+      ok('G and both are on the server, with nothing tapped', g === 'first, old', g);
+      await P.browserContext().close();
+    }
+
+    if (want('I')) {
+      console.log('\nI. an entry without an id, and two with one id');
+      const bare = entry('x'); delete bare.id;
+      const F = await family('I'); await seed(F, [bare, entry('first', { v: 1 }), entry('other'), entry('first', { v: 2 })]);
+      const P = await open(F, 'mia'), here = await shown(P);
+      ok('I each shows once, of the two the one that arrived last', here === 'first2, no id, other', here);
+      await keep(P, 'second'); const g = await onServer(F, 'first2, no id, other, second');
+      ok('I and after the next save the server has the same', g === 'first2, no id, other, second', g);
+      await P.browserContext().close();
+    }
+
+    if (want('M')) {
+      console.log('\nM. it stands on the server a little differently from here');
+      const F = await family('M'); await seed(F, [noted('first'), noted('other')]);
+      let P = await open(F, 'mia'); ok('(M: both show)', (await shown(P)) === 'first, other', await shown(P));
+      await seed(F, [noted('first', { v: 'b' }), noted('other')]);
+      await P.evaluate(() => { state.pregnancyArchive.find((a) => a.id === 'first').moments = []; persist(); });
+      let g = await onServer(F, 'first bare, firstb, other'); ok('(M: the two stand side by side)', g === 'first bare, firstb, other', g);
+      P = await again(F, P); const here = await shown(P); g = await onServer(F, 'first bare, other');
+      ok('M it shows once, as she left it, and the other one is there', here === 'first bare, other', here);
+      ok('M and so it is on the server', g === 'first bare, other', g);
+      await P.browserContext().close();
+    }
+
+    if (want('Q')) {
+      console.log('\nQ. removed on one device, a change waiting on the other');
+      const F = await family('Q'); await seed(F, [entry('first'), noted('other')]);
+      let P = await open(F, 'mia'), T = await open(F, 'mia'); await signal(T, false);
+      await T.evaluate(() => { state.pregnancyArchive.forEach((a) => { a.v = 'c'; }); persist(); }); await sleep(800);
+      await remove(P); let g = await onServer(F, 'other bare'); ok('(Q: removed, on the server too)', g === 'other bare', g);
+      await signal(T, true); g = await onServer(F, 'firstc, other bare, otherc'); ok('(Q: then the other device\'s change arrives)', /firstc/.test(g) && /otherc/.test(g), g);
+      P = await again(F, P); T = await again(F, T); const a = await shown(P), b = await shown(T);
+      ok('Q it stays removed on the one', a === 'otherc bare', a); ok('Q and on the other', b === 'otherc bare', b);
+      g = await onServer(F, 'otherc bare'); ok('Q and on the server', g === 'otherc bare', g);
+      await P.browserContext().close(); await T.browserContext().close();
+    }
+
+    if (want('W')) {
+      console.log('\nW. kept with no signal, Cubby closed, then refused');
+      const F = await family('W'); await seed(F, [entry('first')]);
+      let P = await open(F, 'mia'); await signal(P, false); await keep(P, 'second'); await sleep(1000);
+      ok('(W: it has not left the device, and the server will refuse it)', names(await F.kept()) === 'first' && SHUT !== RULES && (await setRules(SHUT)) === 200);
+      P = await again(F, P); let here = await shown(P); ok('W it shows when she opens Cubby again', here === 'first, second', here);
+      await until(() => P.__refused > 0, 15000); await sleep(1500);
+      ok('(W: refused)', names(await F.kept()) === 'first');
+      P = await again(F, P); here = await shown(P); ok('W and the time after that', here === 'first, second', here);
+      ok('(W: taken again)', (await setRules(RULES)) === 200); await P.evaluate(() => persist());
+      const g = await onServer(F, 'first, second'); ok('W and it goes up with a later save', g === 'first, second', g);
+      await setRules(RULES); await P.browserContext().close();
+    }
+
+    if (want('H')) {
+      console.log('\nH. someone else signs in on this device while a save waits');
+      const F = await family('H'); await seed(F, [entry('first')]); await seed(F, [entry('his')], 'dan');
+      const P = await open(F, 'mia'); P.__held = true; await keep(P, 'second'); await sleep(1000);
+      ok('(H: hers has not arrived)', names(await F.kept()) === 'first');
+      const swap = async (who) => {
+        await P.evaluate(() => window.LL.auth.signOut()); await sleep(800); P.__held = false;
+        await P.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), F[who + 'Mail'], PW);
+        const there = await until(() => P.evaluate((u) => !!(window.LL && window.LL.householdId && window.LL.auth.currentUser && window.LL.auth.currentUser.uid === u && !document.getElementById('llAuthOv')), F[who]), 45000); await sleep(1500);
+        ok('(H: ' + who + ' is in)', !!there);
+      };
+      await swap('dan'); let here = await shown(P); ok('H the next person sees their own, and nothing of hers', here === 'his', here);
+      await keep(P, 'theirs'); let g = await onServer(F, 'his, theirs', 'dan'); ok('H and what they keep goes to their record alone', g === 'his, theirs' && !/his/.test(names(await F.kept())), [g, names(await F.kept())]);
+      await swap('mia'); here = await shown(P); ok('H back again, she sees hers, the one that waited too', here === 'first, second', here);
+      g = await onServer(F, 'first, second'); ok('H and it is on the server', g === 'first, second', g);
+      g = names(await F.kept('dan')); ok('H and theirs is as they left it', g === 'his, theirs', g);
+      await P.browserContext().close();
+    }
   };
 
   try {
@@ -350,7 +474,7 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
         ['only the old list of fields is kept', inPage("  more.forEach(k=>{ entry[k]=prev[k]; });\n", ''), ['A', 'T']],
         ['one field more is left out, with a reason of the app\'s own', inPage("  moodLog:'hers across", "  kicks:'counted', moodLog:'hers across"), ['A', 'T']],
         ['her notes on how she feels are kept there too', inPage("  moodLog:'hers across pregnancies: it goes on in the next one',\n", ''), ['A', 'T']],
-        ['a half-finished reading goes out as it is', inStore('pregnancyArchive: plainCopy(arr)', 'pregnancyArchive: arr'), ['A', 'T', 'L']],
+        ['a half-finished reading goes out as it is', inStore('var is = plainCopy(arr);', 'var is = arr;'), ['A', 'T', 'L']],
         ['a refusal is not counted', inStore('syncPregArchive._saidAt = at; saveFailed(e, n - 1);', 'syncPregArchive._saidAt = at;'), ['F']],
         ['a refusal is counted every time', inStore('if (!syncPregArchive._saidAt || at - syncPregArchive._saidAt > 120000)', 'if (n)'), ['F']],
         ['the trying screen keeps nothing', inPage('  archiveBornPregnancy(state.pregnancy); // the same archive the expecting door writes\n', ''), ['T']],
@@ -361,9 +485,17 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
         ['what found no room is not named', inPage(' entry.leftOut=(entry.leftOut||[]).concat(k);', ''), ['S']],
         ['the older ones make room', inPage('  state.pregnancyArchive.unshift(entry);\n', '  state.pregnancyArchive=[entry];\n'), ['S']],
         ['what is kept goes out last', { store: cut(cut(STORE, ARCHIVE, ''), HEALTH_OUT, HEALTH_OUT + ARCHIVE) }, ['O']],
-        ['nothing is kept on the phone', inStore("      localStorage.setItem(pregArchCacheKey(uidNow), JSON.stringify({ at: pregArchiveStamp, arr: arr }));\n", ''), ['F']],
-        ['once refused, it is not sent again', inStore('      if (knownPregArchive === sig) knownPregArchive = null;\n', ''), ['F']],
-        ['the copy on her phone outlives her account', inStore('      try { localStorage.removeItem(pregArchCacheKey(uid)); } catch (e) {}\n', ''), ['D']]
+        ['nothing is kept on the phone', inStore('      localStorage.setItem(pregArchCacheKey(uidNow), JSON.stringify({ at: pregArchiveStamp, arr: arr, ch: pregArchUnsent(sig, arr) }));\n', ''), ['F']],
+        ['once refused, it is not sent again', inStore('      pregArchSent = pregArchPut(pregArchSent, ch.add, ch.out); knownPregArchive = null; // it goes out again with the next save\n', ''), ['F']],
+        ['the copy on her phone outlives her account', inStore('      try { localStorage.removeItem(pregArchCacheKey(uid)); } catch (e) {}\n', ''), ['D']],
+        ['a device sends all it has', inStore('{ pregnancyArchive: F.arrayUnion.apply(F, ch.add), pregnancyArchiveAt: at1 }', '{ pregnancyArchive: is, pregnancyArchiveAt: at1 }'), ['B']],
+        ['they show in the order they arrived', inStore('.sort(function (x, y) { return (y.a.endedAt || 0) - (x.a.endedAt || 0) || x.i - y.i; })', ''), ['B']],
+        ['the copy on the device takes the place of the server\'s', inStore('pregArchShown(pregArchPut(list, pregArchList(ch.out), pregArchList(ch.add)), pregArchGone)', 'pregArchShown(cache && (cache.at || 0) > cloudAt ? cache.arr : list, pregArchGone)'), ['G']],
+        ['an entry without an id is passed over', inStore('return !x.a.id || (last[x.a.id] === x.i && !no[x.a.id]);', 'return last[x.a.id] === x.i && !no[x.a.id];'), ['I']],
+        ['two with one id both show', inStore('(last[x.a.id] === x.i && !no[x.a.id])', '!no[x.a.id]'), ['I', 'M']],
+        ['what was removed is not remembered', inStore('    gone.forEach(function (g) { no[g] = 1; });', '    '), ['Q']],
+        ['what was read counts as sent', inStore('plainCopy(pregArchPut(list, pregArchList(ch.add), pregArchList(ch.out)))', 'plainCopy(list)'), ['W']],
+        ['one copy on the device, whoever is signed in', inStore("return 'cubby-pregarch-' + uidNow;", "return 'cubby-pregarch-';"), ['H']]
       ];
       const marked = (c) => Object.assign({}, c, c.store ? { store: 'window.__copy = 1;\n' + c.store } : {}, c.page ? { page: c.page.replace('<head>', '<head><script>window.__copy = 1;</script>') } : {});
       for (let i = 0; i < COPIES.length; i++) {

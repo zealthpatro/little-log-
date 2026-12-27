@@ -30,7 +30,7 @@ function lift(src, name) {
   return null;
 }
 // resolveHousehold is the subject; the two helpers exist only once the change is in, so they are optional.
-const SRC = ['sameAccount', 'resolveHousehold', 'readUserDoc', 'lookForOffers'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
+const SRC = ['sameAccount', 'resolveHousehold', 'readUserDoc', 'lookForOffers', 'stableStringify'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
 ok('app/store-firebase.js has resolveHousehold', /function resolveHousehold/.test(SRC));
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 const within = (p, ms) => Promise.race([p.then((v) => ({ v })), new Promise((r) => setTimeout(() => r(null), ms))]);
@@ -400,9 +400,18 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
   {
     const P = phone({ cached: { householdId: 'H1' } });
     await within(P.ctx.resolveHousehold(USER), 300);
-    P.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9 })); await settle();
+    P.server.open(snap({ householdId: 'H9', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 9 })); await settle();
     ok('the app opens again on it', P.calls.reload === 1, P.calls.reload);
     ok('and the newer archive is applied', P.calls.preg.indexOf(9) >= 0, P.calls.preg);
+    // What she kept is compared, never the clock beside it: another device's clock can be behind this one's.
+    for (const [n, there, want] of [['one more kept, by a device whose clock is behind', { pregnancyArchive: [{ id: 'kept' }, { id: 'more' }], pregnancyArchiveAt: 4 }, true],
+      ['one removed for good', { pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveGone: ['more'], pregnancyArchiveAt: 4 }, true],
+      ['the same list: not a second time', { pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 4 }, false]]) {
+      const K = phone({ cached: { householdId: 'H1', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 5 } });
+      await within(K.ctx.resolveHousehold(USER), 300);
+      K.server.open(snap(Object.assign({ householdId: 'H1' }, there))); await settle();
+      ok('the server\'s answer differs or not, ' + n, (K.calls.preg.indexOf(4) >= 0) === want && K.calls.preg[0] === 5, K.calls.preg);
+    }
     const Q = phone({ cached: { householdId: 'H1' } });
     Q.ctx.sessionStorage.setItem('cubby-hid-moved:olive', 'H9');
     await within(Q.ctx.resolveHousehold(USER), 300);
@@ -451,20 +460,20 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     await within(P.ctx.resolveHousehold(USER), 300);
     const before = { preg: P.calls.preg.length, adopt: P.calls.adopt.length };
     P.ctx.auth.currentUser = { uid: 'bea' };                     // Olive signed out, Bea signed in
-    P.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
+    P.server.open(snap({ householdId: 'H9', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
     ok('her newer archive is not applied to the next account', P.calls.preg.length === before.preg, P.calls.preg);
     ok('nor her reminder choices', P.calls.adopt.length === before.adopt, P.calls.adopt);
     ok('nor does it reload the next account\'s app', P.calls.reload === 0, P.calls.reload);
     const Q = phone({ cached: { householdId: 'H1' } });
     await within(Q.ctx.resolveHousehold(USER), 300);
     Q.ctx.auth.currentUser = null;                               // signed out, nobody in yet
-    Q.server.open(snap({ householdId: 'H1', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
+    Q.server.open(snap({ householdId: 'H1', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
     ok('signed out: nothing of it is used', Q.calls.preg.indexOf(9) < 0 && Q.calls.adopt.indexOf('olive-server') < 0, Q.calls);
     // Nothing on this phone yet: the boot waits for the server, and the account can change meanwhile.
     const N = phone({ cached: null });
     const nr = N.ctx.resolveHousehold(USER);
     N.ctx.auth.currentUser = { uid: 'bea' };
-    N.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } }));
+    N.server.open(snap({ householdId: 'H9', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 9, push: { tag: 'olive-server' } }));
     const nv = await within(nr, 300);
     ok('no copy here: her server answer is not used for the next account either', N.calls.preg.length === 0 && N.calls.adopt.length === 0 && !!nv && nv.v === null, { calls: N.calls, nv });
   }

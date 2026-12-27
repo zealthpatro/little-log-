@@ -1542,6 +1542,7 @@
     state.pregnancy = null;
     state.pregnancyArchive = [];
     knownPregArchive = null; pregArchiveLoaded = false; pregArchiveStamp = 0; pregArchCacheSig = null;
+    pregArchOn = []; pregArchSent = []; pregArchGone = []; pregArchCh = null; pregArchFor = null;
     state.handoff = null;
     handoffMigrated = false;
     if (someoneLeft) emptyPage();
@@ -2038,7 +2039,7 @@
       // someone else signed in on this phone, and her archive or reminder choices must never reach them.
       if (!sameAccount(user)) return;
       var d = (fresh.exists && fresh.data()) || {}, c = cached.data() || {};
-      if ((d.pregnancyArchiveAt || 0) > (c.pregnancyArchiveAt || 0)) applyPregArchive(user.uid, d);
+      if (stableStringify([d.pregnancyArchive || [], d.pregnancyArchiveGone || []]) !== stableStringify([c.pregnancyArchive || [], c.pregnancyArchiveGone || []])) applyPregArchive(user.uid, d);
       // The server's reminder answer too (a device choice still wins; cubbyAdoptRemindPrefs is idempotent).
       try { if (window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(d.push || null); } catch (e) {}
       /* The server names another family, or none at all (her pointer was cleared when she lost access,
@@ -3146,46 +3147,75 @@
   }
 
   /* ---------- kept-after-loss archive sync (owner-private, users/{uid}) ---------- */
-  // A per-uid localStorage cache {at, arr}, written synchronously on every persist() (see
-  // scheduledPush): a tab closed inside the 350 ms push debounce, right after she chose "Keep
-  // my memories", must still not lose them. Keyed by uid so one account's loss is never
-  // another's to read. `at` moves ONLY when the archive itself changes, so at boot the fresher
-  // of cache vs cloud wins — a crash-cached keep beats an old cloud [], while a remove done on
-  // another device is never resurrected by this device's stale cache.
-  var pregArchiveStamp = 0;   // when the adopted archive last changed (ms)
+  /* The kept list is one field, and each of her devices holds all of it. So a device never sends the list: it sends what was
+     changed on it, entry by entry (pregArchDiff), and every reading starts from the server's list as it stands there, with
+     this device's unsent changes on top (applyPregArchive).
+       pregArchOn     the entries the server has, for all this device has HEARD: read, or sent and answered
+       pregArchSent   the same with what is on its way
+       pregArchGone   what she has removed for good, on any device: an entry's id, or its id + '/memories' when the entry stays
+                      without its photos and cards. A device that comes late with that entry doesn't bring it back.
+     A per-uid localStorage copy {at, arr, ch} is written synchronously on every persist() (see scheduledPush): a tab closed
+     inside the 350 ms push debounce, right after she chose "Keep my memories", must still not lose them. `ch` is what of it
+     the server has not answered yet. Keyed by uid, so one account's record is never another's to read. */
+  var pregArchiveStamp = 0;   // when the list last changed here or there (ms)
   var pregArchCacheSig = null; // sig behind the stamp (advance `at` only on real change)
+  var pregArchOn = [], pregArchSent = [], pregArchGone = [], pregArchCh = null, pregArchFor = null; // pregArchFor: whose they are
   function pregArchCacheKey(uidNow) { return 'cubby-pregarch-' + uidNow; }
+  function pregArchList(v) { return (Array.isArray(v) ? v : []).filter(function (a) { return !!a && typeof a === 'object'; }); }
+  function pregArchFull(a) { return !!((a.moments || []).length || Object.keys(a.journey || {}).length); }
+  function pregArchNot(list) { var has = {}; list.forEach(function (a) { has[stableStringify(a)] = 1; }); return function (a) { return !has[stableStringify(a)]; }; }
+  // From one list to the other: the entries to take out, each as it stands there, the ones to put in, and what is removed for good.
+  function pregArchDiff(from, to) {
+    var by = {}, gone = [];
+    to.forEach(function (a) { if (a.id) by[a.id] = a; });
+    from.forEach(function (a) {
+      var b = a.id && by[a.id];
+      if (a.id && !b) gone.push(String(a.id)); else if (b && pregArchFull(a) && !pregArchFull(b)) gone.push(a.id + '/memories');
+    });
+    return { out: from.filter(pregArchNot(to)), add: to.filter(pregArchNot(from)), gone: gone };
+  }
+  function pregArchPut(list, out, add) { return list.filter(pregArchNot(out.concat(add))).concat(add); }
+  // The list as she sees it: nothing she removed, one entry for each id (the one that arrived last), the newest first.
+  function pregArchShown(list, gone) {
+    var last = {}, no = {};
+    gone.forEach(function (g) { no[g] = 1; }); list.forEach(function (a, i) { if (a.id) last[a.id] = i; });
+    return list.map(function (a, i) { return { a: a.id && no[a.id + '/memories'] && pregArchFull(a) ? Object.assign({}, a, { moments: [], journey: {} }) : a, i: i }; })
+      .filter(function (x) { return !x.a.id || (last[x.a.id] === x.i && !no[x.a.id]); })
+      .sort(function (x, y) { return (y.a.endedAt || 0) - (x.a.endedAt || 0) || x.i - y.i; }).map(function (x) { return x.a; });
+  }
+  // What the server has not answered yet, worked out again only when one side changed: every persist() asks.
+  function pregArchUnsent(sig, arr) {
+    if (!pregArchCh || pregArchCh.sig !== sig || pregArchCh.on !== pregArchOn) pregArchCh = { sig: sig, on: pregArchOn, ch: pregArchDiff(pregArchOn, plainCopy(arr)) };
+    return pregArchCh.ch;
+  }
   function savePregArchiveCache(uidNow) {
     if (!uidNow) return;
     try {
       var arr = state.pregnancyArchive || [];
       var sig = stableStringify(arr);
       if (sig !== pregArchCacheSig) { pregArchCacheSig = sig; pregArchiveStamp = Date.now(); }
-      localStorage.setItem(pregArchCacheKey(uidNow), JSON.stringify({ at: pregArchiveStamp, arr: arr }));
+      localStorage.setItem(pregArchCacheKey(uidNow), JSON.stringify({ at: pregArchiveStamp, arr: arr, ch: pregArchUnsent(sig, arr) }));
     } catch (e) {}
   }
-  // Fold the users/{uid} doc into state at boot. Whichever side changed most recently wins;
-  // adopting the cache leaves the sync dirty (knownPregArchive=null) so the next push writes it
-  // up. Nothing here ever deletes anything.
+  // Fold the users/{uid} doc into state at boot. A copy without `ch` is from an app that sent the list whole: newer than the
+  // server's, its entries go on top; nothing of the server's is taken out for it.
   function applyPregArchive(uidNow, d) {
-    var cloudArr = (d && Array.isArray(d.pregnancyArchive)) ? d.pregnancyArchive : null;
-    var cloudAt = (d && typeof d.pregnancyArchiveAt === 'number') ? d.pregnancyArchiveAt : 0;
+    var list = pregArchList(d && d.pregnancyArchive), cloudAt = (d && typeof d.pregnancyArchiveAt === 'number') ? d.pregnancyArchiveAt : 0;
     var cache = null;
     try {
       var raw = localStorage.getItem(pregArchCacheKey(uidNow));
       if (raw) { cache = JSON.parse(raw); if (Array.isArray(cache)) cache = { at: 0, arr: cache }; }
     } catch (e) { cache = null; }
-    if (cache && Array.isArray(cache.arr) && (cache.at || 0) > cloudAt) {
-      // The cache is fresher: a crash (or a failed push) beat the cloud. Restore, and push up.
-      state.pregnancyArchive = cache.arr;
-      pregArchiveStamp = cache.at || 0;
-      knownPregArchive = null;
-    } else {
-      state.pregnancyArchive = cloudArr || [];
-      pregArchiveStamp = cloudAt;
-      knownPregArchive = stableStringify(state.pregnancyArchive);
-    }
+    var ch = (cache && cache.ch) || { add: cache && (cache.at || 0) > cloudAt ? cache.arr : [] };
+    /* Read here, a record can already carry this device's own waiting saves, and the server may still say no to them: what is
+       in `ch` counts as not sent until it is answered. Sent twice, it is there once. */
+    pregArchFor = uidNow; pregArchOn = plainCopy(pregArchPut(list, pregArchList(ch.add), pregArchList(ch.out))); pregArchSent = pregArchOn;
+    pregArchGone = ((d && Array.isArray(d.pregnancyArchiveGone)) ? d.pregnancyArchiveGone : []).concat(ch.gone || []);
+    state.pregnancyArchive = plainCopy(pregArchShown(pregArchPut(list, pregArchList(ch.out), pregArchList(ch.add)), pregArchGone));
+    pregArchiveStamp = Math.max(cloudAt, (cache && cache.at) || 0);
     pregArchCacheSig = stableStringify(state.pregnancyArchive);
+    var left = pregArchDiff(pregArchOn, state.pregnancyArchive);
+    knownPregArchive = left.out.length || left.add.length ? null : pregArchCacheSig; // null: something is still to go out
     pregArchiveLoaded = true;
     savePregArchiveCache(uidNow);
   }
@@ -3207,12 +3237,24 @@
     if (sig !== pregArchCacheSig) { pregArchCacheSig = sig; pregArchiveStamp = Date.now(); } // changed outside persist()
     if (knownPregArchive === sig) return;
     knownPregArchive = sig;
+    var ch = { out: [], add: [], gone: [] }, mine = function () { return pregArchFor === uidNow; };
     try {
       // A clean copy: Firestore refuses all of it for one value that is `undefined`, a field somebody left open.
-      await db.collection('users').doc(uidNow).set({ pregnancyArchive: plainCopy(arr), pregnancyArchiveAt: pregArchiveStamp || Date.now() }, { merge: true });
+      var is = plainCopy(arr);
+      ch = pregArchDiff(pregArchSent, is);
+      if (!ch.out.length && !ch.add.length) return;
+      /* One write in two steps, all of it or nothing, in the queue like any other: it needs no signal, and keeps its place
+         ahead of the records an entry was copied from. */
+      var step = db.batch(), her = db.collection('users').doc(uidNow), F = firebase.firestore.FieldValue, at1 = pregArchiveStamp || Date.now();
+      if (ch.out.length) step.set(her, Object.assign({ pregnancyArchive: F.arrayRemove.apply(F, ch.out), pregnancyArchiveAt: at1 }, ch.gone.length ? { pregnancyArchiveGone: F.arrayUnion.apply(F, ch.gone) } : {}), { merge: true });
+      if (ch.add.length) step.set(her, { pregnancyArchive: F.arrayUnion.apply(F, ch.add), pregnancyArchiveAt: at1 }, { merge: true });
+      pregArchSent = pregArchPut(pregArchSent, ch.out, ch.add); pregArchGone = pregArchGone.concat(ch.gone);
+      await step.commit();
       syncPregArchive._fails = 0;
+      if (mine() && !deletingAccount) { pregArchOn = pregArchPut(pregArchOn, ch.out, ch.add); savePregArchiveCache(uidNow); }
     } catch (e) {
-      if (knownPregArchive === sig) knownPregArchive = null;
+      if (!mine()) return; // somebody else's list is on this page now
+      pregArchSent = pregArchPut(pregArchSent, ch.add, ch.out); knownPregArchive = null; // it goes out again with the next save
       console.warn('pregnancy archive push', e);
       var n = syncPregArchive._fails = (syncPregArchive._fails || 0) + 1, at = Date.now();
       if (!syncPregArchive._saidAt || at - syncPregArchive._saidAt > 120000) { syncPregArchive._saidAt = at; saveFailed(e, n - 1); } // as often as pushNow says it
