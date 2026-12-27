@@ -2,15 +2,18 @@
  * to it. It keeps the next few on this phone, so the next open has its line before any file has arrived.
  *
  * Kept on the phone, and about nobody:
- *   cubby-quotes      the ring: [quote, writer] pairs. The splash shows the front one and, after the first paint, moves
- *                     it to the back marked as shown. So if this file never runs, they go round: never the same
- *                     within the last few.
- *   cubby-quote-deck  { v: which list, d: still to come in this pass, l: the last 20 shown }, as positions in QUOTES.
- * Here: shown ones are swapped for fresh ones. Every line once before any comes back, and after a new shuffle the
- * last 20 stay away from the front. A line no longer in the list leaves the ring.
+ *   cubby-quotes      the ring: [quote, writer] pairs, first the line-up of the next few, then spare short ones
+ *                     (marked 2) for a phone held sideways, which has room for short lines only. The splash shows one
+ *                     and, after the first paint, moves it to the back marked as shown (1). So if this file never
+ *                     runs, they go round: never the same within the last few.
+ *   cubby-quote-deck  { u: used in this pass, l: the last 20 shown }, one number for each line, made from its words,
+ *                     so both still mean something after the list changes.
+ * Here: shown ones are swapped for fresh ones. Every line once before any comes back, the last 20 shown stay out,
+ * and a line no longer in the list leaves the ring.
  *
  * Every line is checked word for word against its book before it goes in. Add only what is safe to read on a hard
- * day: the screen shows before Cubby knows what kind of day it is. */
+ * day: the screen shows before Cubby knows what kind of day it is. At most 110 characters, a third of them (and at
+ * least 40) 60 or fewer, a writer's name at most 26: test/splash-unit.test.js holds the list to that. */
 (function () {
   var QUOTES = [
     ["There is nothing like staying at home for real comfort.", "Jane Austen"],
@@ -100,56 +103,59 @@
     ["The mist, like love, plays upon the heart of the hills and brings out surprises of beauty.", "Rabindranath Tagore"]
   ];
   window.cubbyQuotes = QUOTES;
-  var RING = 'cubby-quotes', DECK = 'cubby-quote-deck', KEEP = 8, APART = 20;
+  var RING = 'cubby-quotes', DECK = 'cubby-quote-deck', KEEP = 8, SHORT = 60, APART = 20;
 
   function read(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
-  function at(pair) {
-    for (var i = 0; pair && i < QUOTES.length; i++) if (QUOTES[i][0] === pair[0] && QUOTES[i][1] === pair[1]) return i;
-    return -1;
+  function id(pair) {
+    var s = pair[0] + '|' + pair[1], h = 0;
+    for (var c = 0; c < s.length; c++) h = (h * 31 + s.charCodeAt(c)) | 0;
+    return h;
   }
-  function shuffle(a) {
-    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; }
-    return a;
-  }
+  function has(a, x) { return a.indexOf(x) >= 0; }
+  function moveToEnd(a, x) { if (has(a, x)) a.splice(a.indexOf(x), 1); a.push(x); }
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 
   try {
-    // Which list this is: a changed list starts a new pass, since the old positions mean nothing in it.
-    var v = 0, text = JSON.stringify(QUOTES);
-    for (var c = 0; c < text.length; c++) v = (v * 31 + text.charCodeAt(c)) | 0;
-    var all = QUOTES.map(function (q, i) { return i; });
-    var positions = function (a) { return Array.isArray(a) ? a.filter(function (x) { return all.indexOf(x) >= 0; }) : []; };
-    var kept = read(DECK), deck = kept && kept.v === v ? { d: positions(kept.d), l: positions(kept.l) } : null;
-
+    var byId = {};
+    var all = QUOTES.map(function (q) { var h = id(q); byId[h] = q; return h; });
+    var listed = function (h) { return Object.prototype.hasOwnProperty.call(byId, h); };
+    var short = function (h) { return byId[h][0].length <= SHORT; };
+    var kept = read(DECK) || {};
+    var used = Array.isArray(kept.u) ? kept.u.filter(listed) : [], last = Array.isArray(kept.l) ? kept.l.filter(listed) : [];
     var ring = read(RING);
-    ring = (Array.isArray(ring) ? ring : []).filter(function (p) { return at(p) >= 0; });
+    ring = (Array.isArray(ring) ? ring : []).filter(function (p) { return p && listed(id(p)); });
 
-    var seen = function (i) {
-      deck.l = deck.l.filter(function (x) { return x !== i; });
-      deck.l.push(i);
-      if (deck.l.length > APART) deck.l.shift();
-    };
-    var newPass = function () {
-      var order = shuffle(all.slice());
-      var head = order.filter(function (i) { return deck.l.indexOf(i) < 0; }).slice(0, APART);
-      deck.d = head.concat(shuffle(order.filter(function (i) { return head.indexOf(i) < 0; })));
-    };
-    if (!deck) { deck = { d: [], l: [] }; newPass(); }
-    // What this open showed, and whatever the ring holds, has had its turn in this pass.
-    var shown = window.__cubbySplash && window.__cubbySplash.quote;
-    [shown].concat(ring).forEach(function (p) {
-      var i = at(p), n = deck.d.indexOf(i);
-      if (n >= 0) { deck.d.splice(n, 1); seen(i); }
-    });
+    // What was shown since the last time, the one on this open last, has had its turn.
+    var open = window.__cubbySplash && window.__cubbySplash.quote, now = open && listed(id(open)) ? id(open) : null;
+    var seen = ring.filter(function (p) { return p[2] === 1; }).map(id);
+    if (now !== null) seen.push(now);
+    seen.forEach(function (h) { moveToEnd(used, h); moveToEnd(last, h); });
+    last = last.slice(-APART);
 
-    var next = ring.filter(function (p) { return !p[2]; });
-    while (next.length < KEEP && next.length < QUOTES.length) {
-      if (!deck.d.length) newPass();
-      var i = deck.d.shift();
-      seen(i);
-      if (!next.some(function (p) { return at(p) === i; })) next.push(QUOTES[i].slice());
+    var line = [], spare = [];
+    ring.forEach(function (p) { if (p[2] !== 1 && id(p) !== now) (p[2] === 2 ? spare : line).push(id(p)); });
+
+    var free = function (h) { return !has(line, h) && !has(last, h); };
+    while (line.length < KEEP) {
+      var from = all.filter(function (h) { return free(h) && !has(used, h); });
+      if (!from.length) { used = line.slice(); from = all.filter(free); }          // every line has had its turn
+      if (!from.length) from = all.filter(function (h) { return !has(line, h); }); // a very short list
+      if (!from.length) break;
+      var next = pick(from);
+      line.push(next); used.push(next);
+      if (has(spare, next)) spare.splice(spare.indexOf(next), 1);
+    }
+    // Enough short ones that a phone held sideways does not repeat itself either. Spares have not had their turn.
+    while (line.filter(short).length + spare.length < KEEP) {
+      var shorts = all.filter(function (h) { return short(h) && !has(line, h) && !has(spare, h); });
+      var fresh = shorts.filter(function (h) { return !has(last, h); });
+      var unused = fresh.filter(function (h) { return !has(used, h); });
+      if (!shorts.length) break;
+      spare.push(pick(unused.length ? unused : fresh.length ? fresh : shorts));
     }
 
-    localStorage.setItem(DECK, JSON.stringify({ v: v, d: deck.d, l: deck.l }));
-    localStorage.setItem(RING, JSON.stringify(next));
+    localStorage.setItem(DECK, JSON.stringify({ u: used, l: last }));
+    localStorage.setItem(RING, JSON.stringify(line.map(function (h) { return byId[h]; })
+      .concat(spare.map(function (h) { return byId[h].concat(2); }))));
   } catch (e) { /* storage blocked or full: the splash keeps what it has */ }
 })();

@@ -2310,7 +2310,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     was=localStorage.getItem(RING);
     var r=JSON.parse(was)||[];
     if(r.length && r.every(function(p){ return str(p[0]) && str(p[1]); })){
-      var i=0; if(innerHeight<500) while(i<r.length && r[i][0].length>60) i++;
+      var i=0, low=innerHeight<500; while(i<r.length && (low ? r[i][0].length>60 : r[i][2]==2)) i++;  // 2: spare, sideways only
       if(i<r.length){ Q=r.splice(i,1)[0]; Q[2]=1; r.push(Q); turned=JSON.stringify(r); } else { Q=r[0]; turned=was; }
     }
   }catch(e){}

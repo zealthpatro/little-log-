@@ -104,7 +104,8 @@ ok(/<p class="sp-name"[^>]*>Cubby<\/p>/.test(spMarkup) && spMarkup.includes('<p 
 ok(!/baby/i.test(TAGLINE), 'the tagline is loss-safe: no baby in it');
 const qsrc = fs.existsSync(path.join(ROOT, 'app', 'quotes.js')) ? fs.readFileSync(path.join(ROOT, 'app', 'quotes.js'), 'utf8') : '';
 const QUOTES = (() => { try { const w = { localStorage: { getItem: () => null, setItem() {} }, Math, JSON }; w.window = w; vm.createContext(w); vm.runInContext(qsrc, w); return w.cubbyQuotes || []; } catch (e) { return []; } })();
-ok(QUOTES.length >= 80 && !QUOTES.some((p) => /private/i.test(p[0])), 'the quote list is there, and no quote repeats "private" under the tagline', QUOTES.length);
+ok(QUOTES.length > 0 && !QUOTES.some((p) => /private/i.test(p[0])), 'the quote list is there, and no quote repeats "private" under the tagline', QUOTES.length);
+ok(QUOTES.every((p) => p[0].length < 160 && p[1].length < 160), 'every line is short enough for the splash to take it from the ring', QUOTES.filter((p) => p[0].length >= 160).slice(0, 2));
 ok(!/<script[^>]*src="quotes\.js"/.test(html), 'the list is not a script tag in the page: only the splash asks for it, after the first screen');
 ok(/<div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i><\/i><i><\/i><i><\/i><\/div>/.test(spMarkup), 'a three-step progress strip, announced as a progress bar, out of the tree until it shows', spMarkup.slice(0, 600));
 /* The tagline must draw from a font file <head> preloads, or it reflows when a late font arrives on a cold open
@@ -404,14 +405,14 @@ const CONFIG_ONLY = process.argv.includes('--config');
   }
   console.log('5. every quote fits, and the face stays where it was');
   // The splash is held up by never answering store-firebase.js; each quote is then put in the line as say() puts it.
-  for (const [w, h, scheme] of [[320, 568, 'light'], [320, 568, 'dark'], [390, 844, 'light'], [390, 844, 'dark'], [375, 553, 'light'],
-    [360, 640, 'light'], [667, 375, 'light'], [844, 390, 'light'], [568, 320, 'light']]) {
+  for (const [w, h, scheme, motion] of [[320, 568, 'light'], [320, 568, 'dark'], [390, 844, 'light'], [390, 844, 'dark'], [375, 553, 'light'],
+    [360, 640, 'light'], [667, 375, 'light'], [844, 390, 'light'], [568, 320, 'light'], [390, 844, 'light', 'reduce']]) {
     const ctx = await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
     const page = await ctx.newPage();
-    const name = w + 'x' + h + (scheme === 'dark' ? ' night' : '');
+    const name = w + 'x' + h + (scheme === 'dark' ? ' night' : '') + (motion ? ' reduced motion' : '');
     try {
       await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-      await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+      await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: motion || 'no-preference' }]);
       await page.setRequestInterception(true);
       page.on('request', (r) => { const u = new URL(r.url()); if (/store-firebase\.js$/.test(u.pathname)) return; if (/apis\.google\.com|gstatic|googleapis/.test(u.hostname)) r.abort(); else r.continue(); });
       page.goto(BASE + '/app/', { timeout: 90000 }).catch(() => {});
@@ -430,7 +431,7 @@ const CONFIG_ONLY = process.argv.includes('--config');
         }
         line.className = 'sp-line on q'; line.textContent = 'x'; const c = document.createElement('cite'); c.textContent = 'y'; line.appendChild(c);
         const f = sp.querySelector('.sp-face').getBoundingClientRect();
-        return { cut, hidden, least, face: [f.x + f.width / 2, f.y + f.height / 2], ink: getComputedStyle(line).color, soft: getComputedStyle(c).color };
+        return { cut, hidden, least, face: [f.x + f.width / 2, f.y + f.height / 2], ink: getComputedStyle(line).color, soft: getComputedStyle(c).color, fade: getComputedStyle(line).transitionDuration };
       }, QUOTES);
       const low = h < 500, long = QUOTES.filter((p) => p[0].length > 60).length;
       ok(!r.cut.length && QUOTES.length > 0, name + ': no quote that shows is cut off (least room under one: ' + r.least + ' px)', r.cut.slice(0, 4));
@@ -439,6 +440,7 @@ const CONFIG_ONLY = process.argv.includes('--config');
       ok(Math.abs(r.face[0] - want[0]) <= 1 && Math.abs(r.face[1] - want[1]) <= 1, name + ': the face is centred where it was', { face: r.face, want });
       const col = scheme === 'dark' ? ['rgb(242, 234, 224)', 'rgb(196, 184, 171)'] : ['rgb(44, 37, 33)', 'rgb(110, 99, 91)'];
       ok(r.ink === col[0] && r.soft === col[1], name + ': the quote in ink, the writer softer', [r.ink, r.soft]);
+      if (motion) ok(r.fade === '0s', name + ': nothing fades', r.fade);
     } catch (e) { ok(false, name + ': the run finished', String(e && e.message || e)); }
     await ctx.close();
   }

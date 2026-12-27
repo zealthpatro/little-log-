@@ -129,7 +129,8 @@ function boot(o) {
   win.window = win;
   vm.createContext(win);
   // A script the splash asks for: the quote list runs in this same page, unless this open's list is to fail.
-  head.appendChild = (c) => { asked.push(c.src); if (c.src === 'quotes.js' && o.list !== 'fails' && QSRC) setT(() => vm.runInContext(QSRC, win), 30); return c; };
+  const qsrc = o.qsrc || QSRC;
+  head.appendChild = (c) => { asked.push(c.src); if (c.src === 'quotes.js' && o.list !== 'fails' && qsrc) setT(() => vm.runInContext(qsrc, win), 30); return c; };
   vm.runInContext(SRC, win);
   return {
     win, sp, line, hid, advance, front, ov, asked,
@@ -235,9 +236,19 @@ function boot(o) {
   try { const w = { localStorage: phone(), Math, JSON }; w.window = w; vm.createContext(w); vm.runInContext(QSRC, w); LIST = w.cubbyQuotes || []; } catch (e) {}
   const N = LIST.length, BEGIN = 'Begin at the beginning.';
   const listed = (p) => LIST.some((x) => x[0] === p[0] && x[1] === p[1]);
+  const lineUp = (r) => r.filter((p) => p[2] !== 2);
   const ringOf = (ph) => { try { return JSON.parse(ph.m.get(K) || '[]'); } catch (e) { return ['unreadable']; } };
-  ok('(app/quotes.js holds a list of [quote, writer] pairs)', N >= 80 && LIST.every((p) => p.length === 2 && p[0] && p[1]) && new Set(LIST.map((p) => p[0])).size === N, N);
+  // The list grows and changes: nothing here writes down how long it is.
+  const withList = (list) => QSRC.replace(/var QUOTES = \[[\s\S]*?\n  \];/, () => 'var QUOTES = ' + JSON.stringify(list) + ';');
+  const made = (from, n) => Array.from({ length: n }, (_, i) => ['Test line number ' + (from + i) + ', no two alike.', 'Writer ' + ((from + i) % 7)]);
+  ok('(app/quotes.js holds a list of [quote, writer] pairs, longer than the ring and the guard together)', N > 8 + 20 && LIST.every((p) => p.length === 2 && p[0] && p[1]) && new Set(LIST.map((p) => p[0])).size === N, N);
+  ok('(a test list can be put in its place)', withList(made(0, 3)) !== QSRC);
   ok('the built-in line is one of the list\'s own', listed([BEGIN, 'Lewis Carroll']));
+  // What the screen has room for (CEO, 27 Dec 2026). The app itself only refuses 160 and more.
+  const shortN = LIST.filter((p) => p[0].length <= 60).length;
+  ok('list: no line longer than 110 characters (the smallest screens)', N > 0 && LIST.every((p) => p[0].length <= 110), LIST.filter((p) => p[0].length > 110).map((p) => p[0].length + ' ' + p[0].slice(0, 30)));
+  ok('list: at least a third, and at least 40, of 60 or fewer (a phone held sideways)', shortN >= 40 && shortN * 3 >= N, { short: shortN, of: N });
+  ok('list: no writer\'s name longer than 26', N > 0 && LIST.every((p) => p[1].length <= 26), LIST.filter((p) => p[1].length > 26).map((p) => p[1]));
 
   // One open: the splash, its first frames, then (unless she leaves first) the first real screen and the list.
   async function visit(ph, o) {
@@ -253,13 +264,13 @@ function boot(o) {
   {
     const ph = phone(), P = boot({ phone: ph });
     ok('the very first open: "Begin at the beginning.", its writer, on the first words', P.shown().q === BEGIN && P.shown().by === 'Lewis Carroll' && P.line.classList.contains('on') && P.line.classList.contains('q'), { s: P.shown(), cls: [...P.line.classList.s] });
-    ok('the list is not asked for on the way to the first screen', P.asked.length === 0, P.asked);
     await P.advance(5000);
     ok('one quote for the whole wait', P.shown().q === BEGIN, P.shown());
+    ok('the list is not asked for on the way to the first screen, however long that takes', P.asked.length === 0, P.asked);
     P.front.add('#llModalOv'); await P.mutate(); await P.advance(500);
     ok('after the first real screen the list is loaded, once', P.asked.join() === 'quotes.js', P.asked);
     const r = ringOf(ph);
-    ok('and leaves 8 fresh ones for the next opens, none of them the one just read', r.length === 8 && r.every((p) => listed(p) && p[0] !== BEGIN) && new Set(r.map((p) => p[0])).size === 8, r);
+    ok('and leaves 8 fresh ones for the next opens, none of them the one just read', lineUp(r).length === 8 && r.every((p) => listed(p) && p[0] !== BEGIN) && new Set(r.map((p) => p[0])).size === r.length, r);
   }
   {
     const ph = phone(); await visit(ph);
@@ -268,8 +279,8 @@ function boot(o) {
     await P.advance(16);
     ok('nothing is written before the first frame is painted', ph.m.get(K) === before);
     await P.advance(40);
-    const r = ringOf(ph);
-    ok('then it goes to the back of the ring', r.length === 8 && r[7][0] === r0[0] && r[0][0] !== r0[0], r.map((p) => p[0].slice(0, 12)));
+    const r = ringOf(ph), was = JSON.parse(before || '[]');
+    ok('then it goes to the back of the ring', r.length === was.length && r.length >= 8 && r[r.length - 1][0] === r0[0] && r[0][0] !== r0[0], r.map((p) => p[0].slice(0, 12)));
   }
   for (const [name, o] of [['12 opens that each leave before the first real screen', { leaves: true }], ['12 opens with the list failing to load', { list: 'fails' }]]) {
     const ph = phone(); await visit(ph);
@@ -278,7 +289,7 @@ function boot(o) {
     ok(name + ': never the same within the last 5, never the built-in', gap(seen) > 5 && !seen.includes(BEGIN) && seen.every(Boolean), { gap: gap(seen), seen: seen.map((q) => q.slice(0, 10)) });
     await visit(ph);
     const r = ringOf(ph);
-    ok(name + ': once the list loads, everything shown is swapped for fresh', r.length === 8 && r.every((p) => listed(p) && !seen.includes(p[0])), r.map((p) => p[0].slice(0, 10)));
+    ok(name + ': once the list loads, everything shown is swapped for fresh', lineUp(r).length === 8 && r.every((p) => listed(p) && !seen.includes(p[0])), r.map((p) => p[0].slice(0, 10)));
   }
   {
     let worst = Infinity, short = [];
@@ -302,7 +313,7 @@ function boot(o) {
         await P.advance(60);
         if (ph.m.has(K)) wrong.push([v.slice(0, 20), 'kept']);
         P.front.add('#llModalOv'); await P.mutate(); await P.advance(500);
-        if (ringOf(ph).length !== 8) wrong.push([v.slice(0, 20), 'not refilled']);
+        if (lineUp(ringOf(ph)).length !== 8) wrong.push([v.slice(0, 20), 'not refilled']);
       } catch (e) { wrong.push([v.slice(0, 20), String(e.message)]); }
     }
     ok('a damaged ring: the built-in line, the ring thrown away, a fresh one later', !wrong.length, wrong);
@@ -330,10 +341,10 @@ function boot(o) {
     ok('two tabs opening at once show the same quote', A.shown().q === B.shown().q && A.shown().q === (before[0] || [])[0], [A.shown().q, B.shown().q]);
     await A.advance(60); await B.advance(60);
     let r = ringOf(ph);
-    ok('the ring is whole: 8 different lines, turned once', r.length === 8 && new Set(r.map((p) => p[0])).size === 8 && r[0][0] === (before[1] || [])[0], r.map((p) => p[0].slice(0, 10)));
+    ok('the ring is whole: all different lines, turned once', r.length === before.length && new Set(r.map((p) => p[0])).size === r.length && r[0][0] === (before[1] || [])[0], r.map((p) => p[0].slice(0, 10)));
     for (const P of [A, B]) { P.front.add('#llModalOv'); await P.mutate(); await P.advance(500); }
     r = ringOf(ph);
-    ok('and after both load the list: still whole, exactly one new line in it', r.length === 8 && new Set(r.map((p) => p[0])).size === 8 && r.filter((p) => !before.some((b) => b[0] === p[0])).length === 1, r.map((p) => p[0].slice(0, 10)));
+    ok('and after both load the list: still whole, exactly one new line in the line-up', lineUp(r).length === 8 && new Set(r.map((p) => p[0])).size === r.length && lineUp(r).filter((p) => !before.some((b) => b[0] === p[0])).length === 1, r.map((p) => p[0].slice(0, 10)));
   }
   {
     // A later release changed the list: some of what this phone holds is gone from it.
@@ -346,15 +357,15 @@ function boot(o) {
       after = ringOf(ph);
       for (let i = 0; i < 40; i++) seen.push((await visit(ph)).q);
     } catch (e) { err = e.message; }
-    ok('a phone holding lines the new list no longer has: nothing breaks, the ring holds only listed lines', !err && after.length === 8 && after.every(listed), { err, after: after.map((p) => p[0]) });
+    ok('a phone holding lines the new list no longer has: nothing breaks, the ring holds only listed lines', !err && lineUp(after).length === 8 && after.every(listed), { err, after: after.map((p) => p[0]) });
     ok('what was still listed stays in line', kept.every((p, i) => after[i] && after[i][0] === p[0]), after.map((p) => p[0].slice(0, 10)));
     ok('and a line we took out is not shown again once the new list has loaded', seen.length === 40 && !seen.some((q) => gone.some((g) => g[0] === q)), seen.filter((q) => gone.some((g) => g[0] === q)));
   }
   {
-    const ph = phone({ [DK]: '{"v":1,"d":"nonsense"}' });
+    const ph = phone({ [DK]: '{"u":"nonsense","l":{}}' });
     let err = null;
     try { for (let i = 0; i < 3; i++) await visit(ph); } catch (e) { err = e.message; }
-    ok('a damaged deck is started again, nothing thrown', !err && ringOf(ph).length === 8, { err });
+    ok('a damaged deck is started again, nothing thrown', !err && lineUp(ringOf(ph)).length === 8, { err });
   }
   {
     const ph = phone({ [K]: JSON.stringify([['<img src=x onerror=alert(1)>', '<b>x</b>']]) }), P = boot({ phone: ph });
@@ -375,11 +386,12 @@ function boot(o) {
 
   {
     // A phone held sideways has room for a short line only. The long ones wait their turn for an upright screen.
-    const long = LIST.filter((p) => p[0].length > 90).slice(0, 3), short = LIST.filter((p) => p[0].length <= 60 && p[0] !== BEGIN).slice(0, 2);
+    const long = [1, 2, 3].map((i) => ['A long made line, number ' + i + ', that runs on past what a sideways phone has room for.', 'Writer']);
+    const short = [['A short one.', 'Writer'], ['Another short one.', 'Writer']];
     const ring = JSON.stringify([long[0], long[1], short[0], long[2], short[1]]);
     const side = { innerWidth: 844, innerHeight: 390, screen: { width: 844, height: 390 } };
     const ph = phone({ [K]: ring }), P = boot(Object.assign({ phone: ph }, side));
-    ok('sideways: the first short one in the ring, not the long one in front of it', long.length === 3 && short.length === 2 && P.shown().q === short[0][0] && !P.line.classList.contains('long'), { s: P.shown().q });
+    ok('sideways: the first short one in the ring, not the long one in front of it', P.shown().q === short[0][0] && !P.line.classList.contains('long'), { s: P.shown().q });
     await P.advance(60);
     ok('it goes to the back; the long ones keep their place', ringOf(ph).map((p) => p[0]).join('|') === [long[0], long[1], long[2], short[1], short[0]].map((p) => p[0]).join('|'), ringOf(ph).map((p) => p[0].slice(0, 10)));
     const ph2 = phone({ [K]: ring }), U = boot({ phone: ph2 });
@@ -387,6 +399,78 @@ function boot(o) {
     const only = JSON.stringify([long[0], long[1]]), ph3 = phone({ [K]: only }), Q = boot(Object.assign({ phone: ph3 }, side));
     await Q.advance(60);
     ok('nothing short in the ring: marked long (the style hides it on a low screen) and not used up', Q.line.classList.contains('long') && ph3.m.get(K) === only, { cls: [...Q.line.classList.s], ring: ph3.m.get(K) === only });
+  }
+
+  {
+    // Sideways only short lines fit, so the ring has to hold enough of them. Tried on today's list and on one
+    // where short lines are only a third (the least the list may hold).
+    const third = Array.from({ length: 150 }, (_, i) => (i % 3 ? ['A long made line number ' + i + ' that keeps going well past the sixty letters it may.', 'Writer'] : ['Short made line ' + i + '.', 'Writer']));
+    const SIDE = { innerWidth: 844, innerHeight: 390, screen: { width: 844, height: 390 } };
+    for (const [list, qsrc] of [['today\'s list', undefined], ['a third short', withList(third)]]) {
+      for (const [how, extra] of [['the list loading', {}], ['the list failing', { list: 'fails' }]]) {
+        const turns = [['12 opens in a row sideways', () => true], ['turning the phone between opens', (i) => i % 2 === 0]];
+        for (const [name, isSide] of turns) {
+          let worst = Infinity, hidden = 0, err = null;
+          for (let trial = 0; trial < 6 && !err; trial++) {
+            const ph = phone(), seen = [];
+            try {
+              for (let i = 0; i < 5 + trial * 3; i++) await visit(ph, { qsrc });
+              const n = name.startsWith('12') ? 12 : 40;
+              for (let i = 0; i < n; i++) {
+                const v = await visit(ph, Object.assign({ qsrc }, extra, isSide(i) ? SIDE : {}));
+                if (isSide(i) && v.P.line.classList.contains('long')) hidden++;
+                seen.push(v.q);
+              }
+            } catch (e) { err = e.message; }
+            worst = Math.min(worst, gap(seen));
+          }
+          ok(list + ', ' + how + ': ' + name + ': always a line that fits, never the same within the last 5', !err && !hidden && worst > 5, { err, hidden, worst });
+        }
+      }
+      // A phone only ever held sideways, for a long while.
+      const ph = phone(), seen = []; let hidden = 0;
+      for (let i = 0; i < 150; i++) { const v = await visit(ph, Object.assign({ qsrc }, SIDE)); if (v.P.line.classList.contains('long')) hidden++; seen.push(v.q); }
+      ok(list + ': a phone only ever sideways still has a line every time', !hidden && gap(seen) > 5, { hidden, worst: gap(seen) });
+    }
+    // Upright, the spare short ones must not be held back from their turn.
+    const ph = phone(), seen = [];
+    for (let i = 0; i < third.length; i++) seen.push((await visit(ph, { qsrc: withList(third) })).q);
+    ok('upright, a third short: every line once before any comes back', new Set(seen).size === third.length, { distinct: new Set(seen).size, of: third.length });
+  }
+  {
+    // 365 lines, the size it may grow to.
+    const big = made(0, 365), qsrc = withList(big), ph = phone(), seen = [];
+    let err = null;
+    try { for (let i = 0; i < 365 * 2 + 40; i++) seen.push((await visit(ph, { qsrc })).q); } catch (e) { err = e.message; }
+    ok('365 lines: every one once before any comes back', !err && new Set(seen.slice(0, 365)).size === 365, { err, distinct: new Set(seen.slice(0, 365)).size });
+    ok('365 lines: and never within 20 opens after', gap(seen) > 20, gap(seen));
+  }
+  for (const [name, after] of [['40 lines taken out and 100 put in', (l) => l.slice(40).concat(made(1000, 100))], ['every line replaced', () => made(2000, 90)]]) {
+    // A later release changes the list while the phone goes on being used.
+    let worst = Infinity, ghosts = [], err = null;
+    for (let trial = 0; trial < 25 && !err; trial++) {
+      const before = made(0, 90), next = after(before), ph = phone(), seen = [];
+      const gone = before.filter((p) => !next.some((n) => n[0] === p[0])).map((p) => p[0]);
+      try {
+        for (let i = 0; i < 30; i++) seen.push((await visit(ph, { qsrc: withList(before) })).q);
+        for (let i = 0; i < 30; i++) seen.push((await visit(ph, { qsrc: withList(next) })).q);
+      } catch (e) { err = e.message; break; }
+      worst = Math.min(worst, gap(seen));
+      // The first open of the new release still shows from the old ring: the list has not loaded yet.
+      ghosts = ghosts.concat(seen.slice(31).filter((q) => gone.includes(q)));
+    }
+    ok(name + ': no line taken out shows once the new list has loaded', !err && !ghosts.length, { err, ghosts: ghosts.slice(0, 3) });
+    ok(name + ': and nothing comes back within 20 opens across the change', !err && worst > 20, { err, worst });
+  }
+  {
+    // The list file run by itself, as a page without this splash would run it (old and new builds mixed by a
+    // service worker): no splash, nothing painted. It must still fill the ring and throw nothing.
+    let err = null; const ph = phone();
+    try { for (const extra of [{}, { __cubbySplash: { shows: 1 } }]) { const w = Object.assign({ localStorage: ph, Math, JSON }, extra); w.window = w; vm.createContext(w); vm.runInContext(QSRC, w); } } catch (e) { err = e.message; }
+    ok('the list file alone does no harm and keeps a full ring', !err && lineUp(ringOf(ph)).length === 8, { err, n: ringOf(ph).length });
+    const ph2 = phone(); await visit(ph2);
+    const P = boot({ phone: ph2, reduce: true });
+    ok('reduced motion: the quote is there from the first words, the same way', !!P.shown().by && P.line.classList.contains('on'), P.shown());
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed\nSPLASH-UNIT: ' + (fail ? 'FAIL' : 'PASS'));
