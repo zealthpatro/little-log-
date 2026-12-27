@@ -64,7 +64,8 @@ function req(method, url, body) {
   return new Promise((resolve) => {
     const u = new URL(url);
     const r = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, headers: body ? { 'content-type': 'application/json' } : {} }, (res) => {
-      let b = ''; res.on('data', (d) => { b += d; }); res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch (e) {} resolve({ status: res.statusCode, body: b, json: j }); });
+      let b = ''; res.setEncoding('utf8');   // a character of more than one byte can arrive in two pieces
+      res.on('data', (d) => { b += d; }); res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch (e) {} resolve({ status: res.statusCode, body: b, json: j }); });
     });
     r.on('error', () => resolve({ status: 0, body: '', json: null }));
     if (body) r.write(JSON.stringify(body));

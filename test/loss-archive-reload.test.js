@@ -68,7 +68,7 @@ function get(url) {
   return new Promise((resolve) => {
     http.get(url, (res) => {
       let b = '';
-      res.on('data', (d) => { b += d; });
+      res.setEncoding('utf8'); res.on('data', (d) => { b += d; });
       res.on('end', () => resolve({ status: res.statusCode, body: b }));
     }).on('error', () => resolve({ status: 0, body: '' }));
   });
