@@ -5,11 +5,14 @@
  * test/terms-note-emulator.test.js).
  *
  *   T  the note's edition is the date on terms/, and section 12 still makes the promise
- *   A  someone who was here before sees it, once on the screen, in every stage, a loss included, and at 320px it fits;
+ *   A  someone who was here before sees it, once on the screen, in every stage, and at 320px it fits;
  *      up to the last second of the day the terms are dated, and when there is no sign-up date to read
  *   B  someone new never does; nor anyone whose answer from the server is not here yet
  *   C  Close: gone, told to her account, and still gone after a restart
  *   D  closed on her other phone: not said here
+ *   G  not while she is held after a loss, and not spent there: it comes once she has moved on
+ *   P  it arrives below what she came for: a late answer moves nothing above it
+ *   U  Close answers only for the person it was said to
  *   E  it waits: quiet hours, a dose that is due, a request that needs an answer
  *   F  Read them opens /terms/ the way our other pages open (in the iPhone app: its own browser, marked in=app)
  *
@@ -81,7 +84,7 @@ async function run(browser, page, say, only) {
       await sleep(500);
       await p.evaluate((made, ans, copy, dose, ask) => {
         window.LL.members = { local: 'owner', uidSam: 'caregiver' }; window.__saved = [];
-        const real = window.LL.saveTermsSeen; window.LL.saveTermsSeen = real && ((e) => window.__saved.push(e));
+        const real = window.LL.saveTermsSeen; window.LL.saveTermsSeen = real && ((u, e) => window.__saved.push(e));
         Object.defineProperty(window.LL.auth, 'currentUser', { configurable: true, get: () => ({ uid: 'local', email: 'bo@example.test', metadata: made ? { creationTime: made } : {} }) });
         state.babies.forEach(() => { vaccinePlan().forEach((v) => { v.given = true; v.givenAt = activeBaby().birth; }); });
         const b = state.babies[0]; if (b) markSeen(posterOfferKey(b));
@@ -112,11 +115,11 @@ async function run(browser, page, say, only) {
       ok('T the edition is the very date on terms/', !!EDITION && t === Date.parse(EDITION), { on, EDITION });
       ok('T section 12 still promises a word in the app or by email', /for material\s+changes, notify you in the app or by email/.test(TERMS));
     }],
-    ...['baby', 'pregnancy', 'trying', 'loss', 'baby, after a loss'].map((stage) => ['A', async () => {
+    ...['baby', 'pregnancy', 'trying'].map((stage) => ['A', async () => {
       const p = await phone({ stage }); const s = await p.see();
       ok('A ' + stage + ': said once, in the same words', s.n === 1 && s.text === WORDS, s); await p.done();
     }]),
-    ...[[320, false], [320, true], [390, false], [390, true]].flatMap(([width, dark]) => ['baby', 'pregnancy', 'loss'].map((stage) => ['W', async () => {
+    ...[[320, false], [320, true], [390, false], [390, true]].flatMap(([width, dark]) => ['baby', 'pregnancy'].map((stage) => ['W', async () => {
       if (!SHOTS && (dark || width === 390)) return;
       const p = await phone({ stage, width, dark }); const s = await p.see();
       ok('A at ' + width + (dark ? ' at night' : '') + ', ' + stage + ': inside the screen, nothing cut', s.n === 1 && s.left >= 0 && s.right <= s.w && s.wide <= s.w && !s.cut && s.tall >= 32, s);
@@ -129,6 +132,25 @@ async function run(browser, page, say, only) {
     ...[['no sign-up date', null], ['a sign-up date nobody can read', 'soon']].map(([n, made]) => ['A', async () => {
       const p = await phone({ made }); const s = await p.see(); ok('A ' + n + ': said once', s.n === 1, s); await p.done();
     }]),
+    ...['loss', 'baby, after a loss'].map((stage) => ['G', async () => {
+      const p = await phone({ stage }); const s = await p.see(), left = await p.evaluate(() => ({ held: !!myLossHolding(), seen: hasSeen('terms_' + TERMS_EDITION), saved: window.__saved.length }));
+      ok('G ' + stage + ': nothing is said while she is held', left.held && s.n === 0 && !left.seen && !left.saved, { s, left });
+      // moved on: her own baby's Home, or (nobody there yet) a new pregnancy
+      await p.evaluate(() => { state.lossHolding = null; if (!state.babies.length) state.pregnancy = { stage: 'pregnant', dueDate: Date.now() + 120 * 86400000, bornBabyId: null, createdAt: Date.now() }; go('home'); }); await sleep(300);
+      ok('G ' + stage + ': it comes once she has moved on', (await p.see()).n === 1, await p.see()); await p.done();
+    }]),
+    ...[['pregnancy', '.week-hero, .preg-cards'], ['trying', '.preg-card, .btn-ghost'], ['baby', '.since-row, .actions']].map(([stage, sel]) => ['P', async () => {
+      const p = await phone({ stage, answer: null }); const tops = () => p.evaluate((q) => [...document.querySelectorAll('#scroll ' + q.split(', ').join(', #scroll '))].map((e) => Math.round(e.getBoundingClientRect().top)).slice(0, 4), sel);
+      const was = await tops(), none = (await p.see()).n; await p.evaluate(() => { window.cubbyTermsSeen('local', '', true); render(); }); await sleep(300); const is = await tops();
+      ok('P ' + stage + ': a late answer moves nothing above it', none === 0 && (await p.see()).n === 1 && was.length > 1 && JSON.stringify(was) === JSON.stringify(is), { none, was, is }); await p.done();
+    }]),
+    ['U', async () => {
+      const p = await phone({}); const got = await p.evaluate(() => {
+        const close = [...document.querySelectorAll('.alert-pill button')].find((x) => x.textContent === 'Close');
+        Object.defineProperty(window.LL.auth, 'currentUser', { configurable: true, get: () => ({ uid: 'sam', metadata: {} }) });
+        if (close) close.click(); return { close: !!close, saved: window.__saved.length, seen: Object.keys(localStorage).filter((k) => /^cubby-seen-/.test(k) && /terms_/.test(localStorage.getItem(k))) }; });
+      ok('U closed after someone else signed in: nobody is marked, no account is written', got.close && !got.saved && !got.seen.length, got); await p.done();
+    }],
     ['C', async () => {
       const p = await phone({}); const tapped = await p.tap('Close'); await sleep(200); const s = await p.see(), saved = await p.evaluate(() => window.__saved);
       ok('C Close takes it away', tapped && s.n === 0, s);
@@ -167,12 +189,15 @@ const MUTANTS = [
   ['the day of the change is left out', '>=Date.parse(TERMS_EDITION)+86400000)', '>=Date.parse(TERMS_EDITION))', /^A baby/],
   ['no sign-up date means nothing is said', "if(Date.parse((u.metadata", "if(!(u.metadata&&Date.parse(u.metadata.creationTime))) return '';\n  if(Date.parse((u.metadata", /^A no sign-up/],
   ['this phone\'s copy counts as the server\'s answer', '  else if(sure) _termsAsk=uid;', '  else if(true) _termsAsk=uid;', /^B only this/],
-  ['closing is not kept on the phone', "function termsClose(){\n  markSeen('terms_'+TERMS_EDITION);", 'function termsClose(){', /^C and it is still/],
-  ['her account is never told', "try{ if(window.LL.saveTermsSeen) window.LL.saveTermsSeen(TERMS_EDITION); }catch(e){}", '', /^C and her account/],
+  ['closing is not kept on the phone', "    markSeen('terms_'+TERMS_EDITION);\n", '', /^C and it is still/],
+  ['her account is never told', "try{ if(window.LL.saveTermsSeen) window.LL.saveTermsSeen(u.uid,TERMS_EDITION); }catch(e){}", '', /^C and her account/],
   ['her other phone is not believed', "{ if(_termsAsk===uid) _termsAsk=null; }", '{ _termsAsk=uid; }', /^D closed/],
   ['it does not wait for a pill', '!quiet && !pillUp && ', '!quiet && ', /^E with a dose/],
   ['it does not wait for the morning', 'const quiet = inQuietHours();', 'const quiet = false;', /^E in quiet/],
-  ['the loss screen has none', '<div style="width:100%;text-align:left">${termsNote()}</div>', '', /^A loss/],
+  ['it is said while she is held after a loss', " || myLossHolding()) return '';", ") return '';", /^G baby, after a loss: nothing/],
+  ['it is spent while she is held', " || myLossHolding()) return '';", ") return ''; if(myLossHolding()){ markSeen('terms_'+TERMS_EDITION); return ''; }", /^G baby, after a loss: it comes/],
+  ['it stands above the week', '<div class="greeting">${pregGreeting()}</div>', '<div class="greeting">${pregGreeting()}</div>${termsNote()}', /^P pregnancy/],
+  ['Close answers for whoever is signed in', 'if(u && _termsAsk===u.uid){', 'if(u){', /^U closed/],
   ['the link opens over the app', "a.href='/terms/'; a.target='_blank';", "a.href='/terms/';", /^F Read them/]
 ];
 

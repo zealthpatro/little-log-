@@ -2063,8 +2063,8 @@
     } catch (e) {}
   }
   // update, never set: a doc that has gone (a deleted account) is not made again by it.
-  window.LL.saveTermsSeen = function (edition) {
-    var u = auth.currentUser; if (!u) return;
+  window.LL.saveTermsSeen = function (uid, edition) {
+    var u = auth.currentUser; if (!u || u.uid !== uid) return;
     db.collection('users').doc(u.uid).update({ termsSeen: edition }).catch(function (e) { console.warn('terms seen', e && e.code); });
   };
 

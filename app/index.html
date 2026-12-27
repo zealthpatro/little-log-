@@ -6289,7 +6289,9 @@ function dismissTip(key){ markSeen('tip_'+key); render(); }
    agreed to the old ones; whoever signs up later agrees to these. An account with no date to read is told.
    Closing it is kept on her own users doc (termsSeen, read on the boot's one read of it), so her other phone
    does not say it again. It waits for the server's answer: this phone's copy may not know she closed it there.
-   A quiet strip that asks nothing and blocks nothing, the same words in every stage, a loss included.
+   A quiet strip that blocks nothing, the same words in every stage, placed below what she came for because it
+   arrives late. Never while she is held after a loss: that screen says there is nothing she needs to do. It is
+   not spent there either, so it comes once she has moved on.
    For the next material change, move TERMS_EDITION with the date on terms/: test/terms-note.test.js fails until
    the two are the same day. */
 const TERMS_EDITION='2026-12-27';
@@ -6302,15 +6304,19 @@ window.cubbyTermsSeen=function(uid,seen,sure){
 };
 function termsNote(){
   let u=null; try{ u=window.LL.auth.currentUser; }catch(e){}
-  if(!u || _termsAsk!==u.uid || hasSeen('terms_'+TERMS_EDITION)) return '';
+  if(!u || _termsAsk!==u.uid || hasSeen('terms_'+TERMS_EDITION) || myLossHolding()) return '';
   if(Date.parse((u.metadata&&u.metadata.creationTime)||'')>=Date.parse(TERMS_EDITION)+86400000) return '';   // new here
   return alertPill({edge:'note', glyph:'📄', ink:false, small:true, title:'We’ve updated our terms',
     sub:'Your family’s records are still yours.',
     acts:[{label:'Read them', act:'termsRead', kind:'soft'},{label:'Close', act:'termsClose', kind:'quiet'}]});
 }
 function termsClose(){
-  markSeen('terms_'+TERMS_EDITION);
-  try{ if(window.LL.saveTermsSeen) window.LL.saveTermsSeen(TERMS_EDITION); }catch(e){}
+  // Only the person it was said to: a strip left on the page never answers for whoever signs in next.
+  let u=null; try{ u=window.LL.auth.currentUser; }catch(e){}
+  if(u && _termsAsk===u.uid){
+    markSeen('terms_'+TERMS_EDITION);
+    try{ if(window.LL.saveTermsSeen) window.LL.saveTermsSeen(u.uid,TERMS_EDITION); }catch(e){}
+  }
   render();
 }
 function termsRead(){
@@ -11718,7 +11724,6 @@ function renderLossHolding(){
         <a class="prof-card" href="/articles/miscarriage-early-pregnancy-loss/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span class="lead" style="background:var(--feed-soft);font-size:20px">🫂</span><div class="cflex"><div class="a">If you need support</div><div class="b">Gentle reading, and helplines that are there day or night</div></div><span class="chev">${I.chev}</span></a>
       </div>
       <button class="btn-ghost" onclick="endLossHolding()" style="color:var(--ink-soft);margin-top:10px">When you're ready, move on from this screen</button>
-      <div style="width:100%;text-align:left">${termsNote()}</div>
       <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
     </div>
   </div>`;
@@ -13621,12 +13626,13 @@ function renderPlanningPartnerHome(p){
   return `<div class="fade-in">
     <div class="greeting">Getting ready, together 🌱</div>
     <div class="greeting-sub">You're on this journey too. Here's the preparation you share, and a few ways to help.</div>
-    ${consentBanners()||termsNote()}
+    ${consentBanners()}
     <div class="preg-card"><div class="pc-ico">🤍</div><div><div class="pc-t">What stays private</div><div class="pc-b">Cycle details stay with ${name?escapeHtml(name):'her'} unless she shares them. What you see here is the preparation you share, never her private record.</div></div></div>
     <div class="sec-title">Getting ready together</div>
     <div class="greeting-sub" style="margin-bottom:10px">${listSub}</div>
     ${rows}
     ${canWrite?`<div class="field" style="margin-top:10px"><label>Add your own</label><input id="pcNew" placeholder="e.g. Dentist check" onkeydown="if(event.key==='Enter')addPrecon()"></div>`:''}
+    ${consentBanners()?'':termsNote()}
     ${readCards?`<div class="sec-title" style="margin-top:18px">Ways to support</div>${readCards}`:''}
     ${goodReadCard('planning')}
     <div class="preg-disclaim">Informational only, not medical or fertility advice.</div>
@@ -13685,11 +13691,12 @@ function renderPlanningHome(){
   return `<div class="fade-in">
     <div class="greeting">Getting ready 🌱</div>
     <div class="greeting-sub">No pressure, no countdowns. Just gentle preparation for when your little one decides it's time.</div>
-    ${consentBanners()||termsNote()}
+    ${consentBanners()}
     ${feCard}${twwCard}
     <button class="btn-ghost" onclick="openPeriodUpdate()" style="margin-top:2px">🗓️ My period started</button>
     <button class="btn-ghost" onclick="openPlanningSetup()" style="margin-top:2px;color:var(--ink-soft)">Cycle details</button>
     ${lookBackCard+rangeCard+doctorCard+obsBlock+reportCard}
+    ${consentBanners()?'':termsNote()}
     ${goodReadCard('planning')}
     ${(window.CubbyGuide&&CubbyGuide.homeCard)?CubbyGuide.homeCard(false):''}
     <div class="sec-title">Getting your body ready</div>
@@ -14776,7 +14783,7 @@ function renderPregHome(){
   const homeDev=det?(det.dev[1]||det.dev[0]).t:(data&&data.baby), homeFeel=det?det.feel[0].t:(data&&data.mum);
   return `<div class="fade-in">
     <div class="greeting">${pregGreeting()}</div>
-    ${consentBanners()||termsNote()}
+    ${consentBanners()}
     ${al?`<div class="preg-card" style="border-left:4px solid var(--preg)"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">One day at a time</div><div class="pc-b">However this week feels is okay. We'll go gently, and there's a private place for anything on your mind.</div></div></div>`:''}
     <div class="week-hero">
       <div class="wh-top"><div class="wh-week">${nn?triName(tri):('Week '+wk)}</div><div class="wh-tri">${nn?'':triName(tri)}</div></div>
@@ -14787,6 +14794,7 @@ function renderPregHome(){
       <div class="preg-card" onclick="openWeekDetail('baby')" style="cursor:pointer"><div class="pc-ico">👶</div><div style="flex:1;min-width:0"><div class="pc-t">Baby this week</div><div class="pc-b">${escapeHtml(homeDev)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>
       ${carrier?`<div class="preg-card" onclick="openWeekDetail('you')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">You this week</div><div class="pc-b">${escapeHtml(homeFeel)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`:''}
     </div>`:`<div class="preg-card" onclick="openWeekDetail('early')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">Early days</div><div class="pc-b">Week-by-week guidance appears from week 4. Tap for more.</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`}
+    ${consentBanners()?'':termsNote()}
     ${pregWeeksCalendarRow()}
     ${na?`<div class="next-appt" onclick="openVisitPrep('${hArg(na.id)}')">
       <div class="pc-ico" style="background:var(--preg-soft)">📅</div>
