@@ -392,15 +392,31 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       await NOTE[0](Q); await sleep(1500); await ROBIN[0](T); await sleep(2500); console.log('     the second tab knew of the first one\'s change: ' + NOTE[1](await here(T))); await leave(Q, false); await leave(T, false);
       const N = await again(ctx); await until(() => parts(N).length, 20000); await settle(P, N); await verdict('S', F, P, N, NOTE[1], ROBIN[1], true);
     }
-    if (want('S2')) {
-      console.log('\nS2. three tabs of his; one makes a change without signal and is closed, the others stay open');
-      const { F, P, Q } = await ready('S2'), ctx = Q.browserContext(), T = await again(ctx), U = await again(ctx); ok('(S2: all three are open)', T.__ok && U.__ok && await quiet(U, 2000)); await signal(T, false, true); await ROBIN[0](T); await sleep(2500);
-      const box = await boxes(T); console.log('     kept at: ' + JSON.stringify(box.map((b) => [b.at, b.areas]))); ok('(S2: the server does not have it)', !ROBIN[1](await there(F))); const n = [Q, U].map((x) => parts(x).length), w = [Q, U].map((x) => x.__wire.length), from = Date.now(); await leave(T, false);
-      ok('S2 it goes out without anyone opening Cubby again', !!(await until(async () => ROBIN[1](await there(F)), 30000))); await quiet(Q, 3000); await quiet(U, 3000);
+    // S2B: the closing page has a quarter of a second more to do after it gave its place away. S2A: one of the two hears a moment late that the other has taken the copy away.
+    for (const [R, what] of [['S2', ''], ['S2B', '; the closing page is slow'], ['S2A', '; one hears late that the other took it']]) {
+      if (!want(R)) continue;
+      console.log('\n' + R + '. three tabs of his; one makes a change without signal and is closed, the others stay open' + what);
+      const { F, P, Q } = await ready(R), ctx = Q.browserContext(), T = await again(ctx), U = await again(ctx); ok('(' + R + ': all three are open)', T.__ok && U.__ok && await quiet(U, 2000)); await signal(T, false, true); await ROBIN[0](T); await sleep(2500);
+      const box = await boxes(T); console.log('     kept at: ' + JSON.stringify(box.map((b) => [b.at, b.areas]))); ok('(' + R + ': the server does not have it)', !ROBIN[1](await there(F))); const n = [Q, U].map((x) => parts(x).length), w = [Q, U].map((x) => x.__wire.length), from = Date.now();
+      // What the closing page does with its place, in its own order; kept beside, for nobody can ask it afterwards.
+      await T.evaluate((slow) => { const set = Storage.prototype.setItem, say = (w) => set.call(localStorage, 'zz-closing', (localStorage.getItem('zz-closing') || '') + w + '@' + Date.now() + ' ');
+        Storage.prototype.setItem = function (k, v) { const r = set.call(this, k, v); if (/^cubby-outbox:/.test(k)) say('saved'); return r; };
+        window.addEventListener('pagehide', () => say('pagehide'), true); document.addEventListener('visibilitychange', () => say(document.visibilityState), true);
+        if (slow) window.addEventListener('pagehide', () => { const t = Date.now(); while (Date.now() - t < 250); }); }, R === 'S2B');
+      for (const x of [Q, U]) await x.evaluate((late) => { const get = Storage.prototype.getItem, del = Storage.prototype.removeItem, box = (k) => /^cubby-outbox:/.test(k || ''), had = {}, done = {}; window.__took = []; window.__old = 0;
+        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (box(k)) had[k] = get.call(localStorage, k); } window.addEventListener('storage', (e) => { if (box(e.key) && e.newValue) had[e.key] = e.newValue; });
+        Storage.prototype.removeItem = function (k) { if (had[k]) { window.__took.push(Date.now()); done[k] = 1; } return del.call(this, k); };
+        if (late) Storage.prototype.getItem = function (k) { const r = get.call(this, k); if (r !== null || !had[k] || done[k]) return r; done[k] = 1; window.__old++; return had[k]; }; }, R === 'S2A');
+      await leave(T, false);
+      ok(R + ' it goes out without anyone opening Cubby again', !!(await until(async () => ROBIN[1](await there(F)), 30000))); await quiet(Q, 3000); await quiet(U, 3000);
       const sentBy = [Q, U].map((x, i) => parts(x).length - n[i]);
       // One tab carries what all of them send, but each asks for itself: two that asked are two that took it up. And what each send held, with a mark that is the same for the same contents.
+      const closing = (await Q.evaluate(() => localStorage.getItem('zz-closing') || '')).trim().split(' ').map((e) => e.split('@')).map(([w, at]) => [w, at - from]), took = await Promise.all([Q, U].map((x) => x.evaluate((f) => window.__took.map((t) => t - f), from))), old = await Promise.all([Q, U].map((x) => x.evaluate(() => window.__old)));
+      console.log('     the closing page: ' + JSON.stringify(closing) + '; the copy was taken by the first and the third at: ' + JSON.stringify(took));
+      if (R === 'S2B') { const h = closing.findIndex((e) => e[0] === 'pagehide'); ok('(S2B: it saved once more after it gave its place away, and after the copy had been taken)', h >= 0 && closing.slice(h).some((e) => e[0] === 'saved' && took.flat().some((t) => t < e[1])), closing); }
+      if (R === 'S2A') ok('(S2A: one of the two read a copy that was gone)', old[0] + old[1] === 1, old);
       const tale = [Q, U].map((x, i) => { const at = x.__t.filter((e) => e[0] === 'write').slice(-x.__wire.length); return { asked: x.__t.filter((e) => e[0] === 'ask' && e[1] >= from).map((e) => e[1] - from), sent: x.__wire.map((b, j) => [j, b]).filter(([j, b]) => j >= w[i] && /"fieldPaths":\[[^\]]*app\./.test(b)).map(([j, b]) => { const held = b.slice(b.indexOf('"fields"'), b.indexOf('"updateMask"')); return [at[j][1] - from, (/"fieldPaths":\[([^\]]*)\]/.exec(b) || [])[1], (held.match(/"given":\{"booleanValue":true\}/g) || []).length + ' given', require('crypto').createHash('md5').update(held.split(/[{},\[\]]/).sort().join()).digest('hex').slice(0, 6)]; }) }; });
-      console.log('     ms after he closed it, the first tab and the third: ' + JSON.stringify(tale)); ok('S2 once, by one of the two', sentBy[0] + sentBy[1] === 1, { sentBy, tale }); const left = await boxes(Q); ok('S2 and nothing is left lying about', !left.length, left.map((b) => [b.at, b.areas])); await U.close(); await verdict('S2', F, P, Q, ROBIN[1], () => true, true);
+      console.log('     ms after he closed it, the first tab and the third: ' + JSON.stringify(tale)); ok(R + ' once, by one of the two', sentBy[0] + sentBy[1] === 1, { sentBy, tale }); const left = await boxes(Q); ok(R + ' and nothing is left lying about', !left.length, left.map((b) => [b.at, b.areas])); await U.close(); await verdict(R, F, P, Q, ROBIN[1], () => true, true);
     }
     if (want('H')) {
       console.log('\nH. Dan starts a nap and locks his phone 100 ms later, and the page lives half a second more; 300 ms to the server and 300 ms back');
@@ -660,10 +676,12 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     await browser.close(); console.log('\n' + pass + ' passed, ' + fail + ' failed\n' + (fail ? 'SAVES-ASK-FIRST SELF-TEST: FAIL' : 'SAVES-ASK-FIRST SELF-TEST: PASS')); process.exit(fail ? 1 : 0);
   }
   // Each row by itself: one that cannot be staged says so, and the others still speak.
-  const ROWS = ['P1', 'P2', 'P3', 'P4', 'E', 'O', 'M', 'MS', 'W', 'X', 'Z', 'K', 'KA', 'KS', 'K2', 'B', 'V', 'VF', 'T1', 'TA', 'LA', 'ST', 'F', 'RB', 'S', 'S2', 'L', 'LO', 'LF', 'LN', 'FR', 'NR', 'NF', 'H', 'N1', 'N1H', 'N2', 'N3', 'N4', 'N5', 'N5A', 'N5L', 'N6', 'N7', 'N7L', 'N8', 'ND', 'N9', 'NA', 'KD', 'N11', 'NU', 'N12', 'N13', 'N14', 'N15', 'WS', 'WR', 'SF', 'SR', 'HJ', 'HK'];
+  const ROWS = ['P1', 'P2', 'P3', 'P4', 'E', 'O', 'M', 'MS', 'W', 'X', 'Z', 'K', 'KA', 'KS', 'K2', 'B', 'V', 'VF', 'T1', 'TA', 'LA', 'ST', 'F', 'RB', 'S', 'S2', 'L', 'LO', 'LF', 'LN', 'FR', 'NR', 'NF', 'H', 'N1', 'N1H', 'N2', 'N3', 'N4', 'N5', 'N5A', 'N5L', 'N6', 'N7', 'N7L', 'N8', 'ND', 'N9', 'NA', 'KD', 'N11', 'NU', 'N12', 'N13', 'N14', 'N15', 'WS', 'WR', 'SF', 'SR', 'HJ', 'HK', 'S2B', 'S2A'];
   for (const R of ONLY) if (!ROWS.includes(R)) ok('SAVES_ONLY names a row that exists: ' + R, false);
-  for (const [i, R] of ROWS.entries()) if (mine(i) && (!ONLY.length || ONLY.includes(R))) {
-    const at = Date.now(); try { await run('base', BASE, [R]); } catch (e) { inCopy = false; ok('(' + R + ': the row finished without throwing)', false, String(e && e.stack).slice(0, 500)); }
+  console.log('the app under test: ' + (/little-log-v\d+/.exec(fs.readFileSync(path.join(__dirname, '..', 'app', 'sw.js'), 'utf8')) || [])[0]);
+  const TIMES = Number(process.env.SAVES_TIMES) || 1;   // the same rows several times over, each with a family of its own
+  for (let time = 1; time <= TIMES; time++) for (const [i, R] of ROWS.entries()) if (mine(i) && (!ONLY.length || ONLY.includes(R))) {
+    const at = Date.now(); try { await run('base' + (time > 1 ? time : ''), BASE, [R]); } catch (e) { inCopy = false; ok('(' + R + ': the row finished without throwing)', false, String(e && e.stack).slice(0, 500)); }
     console.log('     ' + R + ' took ' + Math.round((Date.now() - at) / 1000) + ' s');
   }
   await browser.close();
