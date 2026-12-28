@@ -2,6 +2,7 @@
  *
  *   off      the switches as the code has them: nothing of today.js runs on any screen, the old bar and the gear are there
  *   today    the answer, who logged, the hand-off line, Bo's day, and no medicine in any of them
+ *   greet    the greeting, and no line under it: the count of feeds stays on today's Home only
  *   who      a newborn, twins, a toddler, a loss with a child at home, a pregnancy
  *   rhythm   the rhythm card and the wake-window line under the answer: how long the baby has been awake is said once
  *   kept     everything today's Home can draw is on the new Today, and what she taps leads to the same place
@@ -115,6 +116,18 @@ function runner(browser, broken) {
       const d1 = await open({ state: family({ events: [ev('medicine', at(12, 50), { medName: 'Vitamin D drops', dose: 1, unit: 'drop' })] }) }); ok('a dose she gave herself is no news to her either', !(await d1.$('.td-handoff')), await text(d1, '.td-handoff')); await d1.done();
       const g = await open({ state: family({ events: [nappy(NOW - 2 * H, 'wet'), nap(NOW - 30 * H, NOW - 20 * H)] }) }), t = await text(g, '.td-answer h2'); ok('a sleep that ended yesterday is not counted on as awake', t === 'The last things logged for Bo.', t); await g.done();
     },
+    async greet() {
+      // Founder, 26 Dec: the new Today keeps the greeting and drops the small line under it; its numbers are in Bo's day and in the answer.
+      // Nothing was logged since she last looked, because an away sentence would hide that line on both homes and the row would prove nothing.
+      const look = async (o) => { const p = await open(o); await run(p, '_awaySince=now();render()'); await sleep(200);
+        const r = await p.evaluate(() => { const t = (q) => { const e = document.querySelector(q); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; };
+          return { greet: t('.td-greet') || t('.greeting'), sub: t('.greeting-sub'), away: t('.td-handoff') + t('.away-card'), home: t('#scroll') }; }); await p.done(); return r; };
+      const off = await look({ off: true }), on = await look({}), LINE = /logged today|slept ~|A fresh day with|you've got this/;
+      ok('(nobody logged since she last looked, so no away sentence stands in the line\'s place)', !off.away && !on.away, { off: off.away, on: on.away });
+      ok('today\'s Home counts the feeds under the greeting', /^4 feeds logged today/.test(off.sub), off.sub);
+      ok('the new Today says the same greeting', /^Good afternoon/.test(on.greet) && on.greet === off.greet, { on: on.greet, off: off.greet });
+      ok('and no line under it: no count, no "slept recently", no "fresh day"', !on.sub && !LINE.test(on.home), on.sub || (on.home.match(/.{0,40}(logged today|slept ~|A fresh day with|you've got this).{0,20}/) || [])[0]);
+    },
     async who() {
       const look = async (o) => { const p = await open(o), r = { a: await text(p, '.td-answer'), home: await text(p, '#scroll'), bar: await bar(p), h: await text(p, '.td-handoff') }; r.p = p; return r; };
       let r = await look({ state: family({ events: [] }) }); ok('a newborn before the first log: one line, and her quick logs under it', r.a === 'Nothing logged yet. Start with whatever just happened.' && /Quick log/.test(r.home) && !/not yet/i.test(r.home.replace('Nothing logged yet.', '')), r.a); await r.p.done();
@@ -125,7 +138,14 @@ function runner(browser, broken) {
       r = await look({ state: family({ babies: [Object.assign({}, family().babies[0], { birth: NOW - 800 * D })], events: [nap(at(11), at(12, 35)), nurse(NOW - 60 * D, 'left'), nappy(NOW - 5 * D, 'wet')] }) });
       ok('a toddler: the last nap, and no feeds or nappies nobody logs any more', r.a === 'Bo has been awake since 12:35 PM. Slept, 1h 35m 1h 38m ago 12:35 PM · you' && !/not yet/i.test(r.home), r.a); await r.p.done();
       r = await look({ state: family({ lossHolding: { at: NOW - D, by: 'local' } }) }); ok('a loss: today\'s quiet home, none of the new answer', !r.a && !r.h && /Cubby is keeping things quiet for you/.test(r.home) && /Last feed/.test(r.home), { a: r.a, h: r.h });
-      ok('a loss: with the new bar, and the way to every day', r.bar === 'Today | Moments | Health' && /All days/.test(r.home), r.bar); await r.p.done();
+      ok('a loss: with the new bar, and the way to every day', r.bar === 'Today | Moments | Health' && /All days/.test(r.home), r.bar);
+      const lane = await r.p.evaluate(() => ({ empty: !!document.querySelector('#scroll .note-empty'), line: (document.querySelector('#scroll .note-empty .qod') || {}).innerText || '' }));
+      ok('(a loss: the Notes card is empty, which is where the daily line would stand)', lane.empty, lane); ok('a loss: the daily line stays away from her quiet home', !lane.line, lane.line); await r.p.done();
+      // The quiet state is kept for one parent at a time (lossHolding by uid): hers is the quiet home, the other parent's Today is whole.
+      r = await look({ state: family({ lossHolding: { local: { at: NOW - D } } }) }); const gear = !!(await r.p.$('.topbar [aria-label="settings"]'));
+      ok('a loss, kept quiet for her alone: the same quiet home, the new bar, the way to every day, and the gear', !r.a && !r.h && /Cubby is keeping things quiet for you/.test(r.home) && r.bar === 'Today | Moments | Health' && /All days/.test(r.home) && gear, { a: r.a, h: r.h, bar: r.bar, gear }); await r.p.done();
+      r = await look({ state: family({ lossHolding: { uidSam: { at: NOW - D } } }) });
+      ok('a loss kept quiet for the other parent: her own Today is the new one, whole', /^Bo has been awake since 12:35 PM\./.test(r.a) && !/keeping things quiet/.test(r.home) && r.bar === 'Today | Moments | Health', { a: r.a, bar: r.bar }); await r.p.done();
       r = await look({ state: expecting() }); ok('a pregnancy: its own home, unchanged, with Today, Moments, Care', r.bar === 'Today | Moments | Care' && /Week 24/.test(r.home) && !r.a, r.bar);
       await tapEl(r.p, '.preg-pill'); await sleep(300); const s = await text(r.p, '#sheet.show'); ok('a pregnancy: the picture opens circle and settings', /Your pregnancy/.test(s) && /Your circle/.test(s) && /Settings/.test(s), s); await r.p.done();
     },
@@ -325,8 +345,10 @@ const COPIES = [
   ['nobody is told where the rest of the day is', T, 'all.length>evs.length?', 'false?', 'today'],
   ['the totals forget the sleep', T, "p.sleepMs?fmtDur(p.sleepMs):'0m'", "'0m'", 'today'],
   ['the due dose leaves Home', I, "alerts:pills", "alerts:''", 'today'],
+  ['the count line is back under the greeting', T, '${todayScene(p.timers)}</div>\n    ${p.timers}\n', '${todayScene(p.timers)}</div>\n    <div class="greeting-sub">${homeNudgeLine()}</div>\n    ${p.timers}\n', 'greet'],
   ['a loss gets the new answer', I, 'todayOn() && !myLossHolding();', 'todayOn();', 'who'],
   ['a loss has no way to every day', I, "(todayOn()&&myLossHolding()?todayDoors():'')", "''", 'who'],
+  ['the daily line is back in her quiet home', I, "${myLossHolding()?'':/* the daily line stays away", "${false?'':/* the daily line stays away", 'who'],
   ['the twin\'s line is about the one on the screen', T, 'function todayOther(b){\n  const f=todayFacts(b)', 'function todayOther(b){\n  const f=todayFacts(activeBaby())', 'who'],
   ['a toddler is shown feeds nobody logs', T, "stageOf(b)!=='child' || ", "true || ", 'who'],
   ['the rhythm card says the time awake again', I, "  if(todayOn()) return '';\n  const t=timersFor(b.id).sleep; if(t&&t.start)", "  const t=timersFor(b.id).sleep; if(t&&t.start)", 'rhythm'],

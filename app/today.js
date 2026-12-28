@@ -16,6 +16,8 @@ const TODAY_AWAKE_MAX=12*3600000;      // past this the record has a gap in it, 
 const TODAY_CHILD_ROW_MAX=48*3600000;  // a toddler's feeds and nappies show only while somebody still logs them
 const TODAY_DAY_ROWS=5;
 var _todayAllRows=false;
+/* Someone has left the page (app/index.html cubbyEmptyPage): her day opens on its first rows again for whoever is next. */
+window.CubbyToday = { forget: function () { _todayAllRows = false; } };
 
 function todayName(b){ return escapeHtml((b&&b.name)||'Your baby'); }
 function todayEvents(babyId){
