@@ -129,19 +129,25 @@ const seed = (over) => {
     await el.type(text);
     return true;
   };
-  const saveSheet = () => page.evaluate(() => {
-    const b = [...document.querySelectorAll('button')].find((x) => /save measurement/i.test(x.textContent));
-    if (b) b.click();
-    return !!b;
-  });
+  // No button is a red row: "nothing was written" would otherwise pass because nothing was ever pressed.
+  const saveSheet = async () => {
+    const pressed = await page.evaluate(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => /save measurement/i.test(x.textContent));
+      if (b) b.click();
+      return !!b;
+    });
+    if (!pressed) ok('the sheet has its save button', false, pressed);
+  };
 
-  // Walk there the way a parent does: the Log tab, then the Stats segment.
+  // To the Log page, then the Stats segment, tapped. The segment has the same name on both homes.
   const openStats = async () => {
-    await page.evaluate(() => {
+    const got = await page.evaluate(() => {
       go('log');
       const seg = [...document.querySelectorAll('.seg button')].find((b) => b.textContent.trim() === 'Stats');
       if (seg) seg.click();
+      return { button: !!seg, logTab };
     });
+    if (!got.button || got.logTab !== 'stats') ok('the Stats segment is there and opens Stats', false, got);
     await sleep(400);
   };
 
@@ -316,14 +322,24 @@ const seed = (over) => {
     const evs = await growthEventsOf();
     ok('all three landed on one entry', evs.length === 1 && evs[0].w === 6.2 && evs[0].h === 62.4 && evs[0].hc === 41.8, evs);
 
-    await page.evaluate(() => { go('log'); const s = [...document.querySelectorAll('.seg button')].find((b) => b.textContent.trim() === 'Log'); if (s) s.click(); });
+    /* The timeline row is the same code on both homes, so this runs once, on Today (the app as the code has
+       it). The tab is opened by state because its name differs: "All days" on Today, "Log" before. */
+    await page.evaluate(() => { go('log'); setLogTab('log'); });
     await sleep(500);
+    const up = await page.evaluate(() => ({
+      bar: [...document.querySelectorAll('.nav .nav-btn')].map((n) => n.innerText.trim()).join(' | '),
+      logTab,
+      on: [...document.querySelectorAll('#scroll .seg.seg-full button.on')].map((b) => b.textContent.trim()),
+      rows: [...document.querySelectorAll('#scroll .tl-item .t1')].map((x) => x.textContent.trim()),
+    }));
+    ok('this run is on Today: the bar says so', up.bar === 'Today | Moments | Health', up.bar);
+    ok('the timeline tab is the one that is up', up.logTab === 'log' && up.on.join() === 'All days', up);
     const row = await page.evaluate(() => {
-      const it = [...document.querySelectorAll('.tl-item')].find((x) => /Measured/.test((x.querySelector('.t1') || {}).textContent || ''));
+      const it = [...document.querySelectorAll('#scroll .tl-item')].find((x) => /Measured/.test((x.querySelector('.t1') || {}).textContent || ''));
       if (!it) return null;
       return { t1: it.querySelector('.t1').textContent.trim(), t2: ((it.querySelector('.t2') || {}).textContent || '').trim() };
     });
-    ok('the measurement row is on the timeline', !!row, row);
+    ok('the measurement row is on the timeline', !!row, row || up);
     ok('the detail line has three parts', !!row && row.t2.split(' · ').length === 3, row);
     ok('weight first', !!row && row.t2.split(' · ')[0] === '6.2 kg', row);
     ok('height second', !!row && row.t2.split(' · ')[1] === '62.4 cm', row);

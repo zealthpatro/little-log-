@@ -27,7 +27,8 @@
  * the phone had said yes, a second member of the circle, the cleared guesses between Girl and Boy, the
  * reveal undone between reveals (hideReveal), and the glucose reading's meal (J).
  *
- *   A. Log's tabs, B. Album's tabs: each tab tapped, the tab and the strip follow.
+ *   A. Log's tabs, on Today (All days, Rituals, Stats) and on the Home from before (Log, Rituals, Stats),
+ *      B. Album's tabs: each tab tapped, the tab and the strip follow.
  *   C. The stage sheet: Child, Auto and Baby, each saved on the baby and shown chosen.
  *   D. The sex control, in birth details, Add a baby, and the first-run sheet (behind "More details",
  *      opened by a tap): every option sets the hidden field and moves the mark without redrawing the form
@@ -181,19 +182,31 @@ const SEX_ON = (id) => `[{"":"Prefer not to say",F:"Girl",M:"Boy"}[document.getE
 
   try {
     await boot(BABY);
-    console.log('\nA. Log\'s tabs');
-    {
+    /* Both homes draw these tabs, and the first one is named for the way in: "All days" from Today, "Log" on
+       the Home from before. Each run starts from a fresh page, turns the switch there if it has to (a reload
+       forgets the turn), and says which bar it is on before it reads a tab. */
+    for (const H of [
+      { home: 'Today', off: false, bar: 'Today | Moments | Health', first: 'All days' },
+      { home: 'the Home from before', off: true, bar: 'Home | Log | Album | Health', first: 'Log' },
+    ]) {
+      console.log(`\nA. Log's tabs, on ${H.home}`);
+      await boot(BABY);
+      if (H.off) await p.evaluate(() => { cubbyApplyConfig({ rollout: { homeAnswer: 'off' } }, true); go('home'); });
       await p.evaluate(() => go('log')); await sleep(400);
-      const S = { scope: '#scroll', css: '.seg.seg-full' }, ALL = ['Log', 'Rituals', 'Stats'];
-      const ON = '[{log:"Log",rituals:"Rituals",stats:"Stats"}[logTab]]';
+      const bar = await p.evaluate(() => [...document.querySelectorAll('.nav .nav-btn')].map((n) => n.innerText.trim()).join(' | '));
+      ok(`this run is on ${H.home}: the bar says ${H.bar}`, bar === H.bar, bar);
+      const S = { scope: '#scroll', css: '.seg.seg-full' }, ALL = [H.first, 'Rituals', 'Stats'];
+      const ON = `[{log:${JSON.stringify(H.first)},rituals:"Rituals",stats:"Stats"}[logTab]]`;
       await agrees(S, ALL, ON, 'as it opens');
-      ok('before: the Log tab', (await val('logTab')) === 'log', await val('logTab'));
-      for (const [t, l] of [['stats', 'Stats'], ['rituals', 'Rituals'], ['log', 'Log']]) {
+      ok(`before: the ${H.first} tab`, (await val('logTab')) === 'log', await val('logTab'));
+      for (const [t, l] of [['stats', 'Stats'], ['rituals', 'Rituals'], ['log', H.first]]) {
         ok(`"${l}" is tapped`, (await tap(S, l)) === true);
         ok(`  the tab is ${t}`, (await val('logTab')) === t, await val('logTab'));
         await agrees(S, ALL, ON, l + ' tapped');
       }
     }
+    // The sections below are the same code on both homes, so they run once, on the app as the code has it.
+    await boot(BABY);
     console.log('\nB. Album\'s tabs');
     {
       await p.evaluate(() => go('album')); await sleep(400);

@@ -554,8 +554,13 @@ const HUGE = put('huge.csv', ['Type,Start,Notes'].concat(
     await load(seed({ events: mkImported() }));
     // The away window is anchored on a per-uid stamp that earlier sections in this run have already
     // moved. Reset it, or the card is empty for a reason that has nothing to do with imports.
+    /* "While you were away" is drawn two ways: the card on the Home from before (awayRecap) and one
+       sentence on Today (handoffLine, app/today.js). Both are asked at the function. */
     const surfaces = () => page.evaluate(() => { _awaySince = 0;
-      return { day: daySurfaceRecap(now()), txt: dayRecapText(), away: awayRecap() }; });
+      return { day: daySurfaceRecap(now()), txt: dayRecapText(), away: awayRecap(),
+        line: handoffLine().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() }; });
+    const home = await page.evaluate(() => ({ today: todayOn(), bar: [...document.querySelectorAll('.nav .nav-btn')].map((b) => b.innerText.trim()).join(' | ') }));
+    ok('(on Today)', home.today === true && home.bar === 'Today | Moments | Health', home);
     const r = await surfaces();
     ok('the day card counts them but credits nobody', /feed/i.test(r.day) && !/logged by/i.test(r.day), r.day);
     ok('and says where they came from instead', /brought in from another app/i.test(r.day), r.day);
@@ -564,6 +569,7 @@ const HUGE = put('huge.csv', ['Type,Start,Notes'].concat(
     ok('it says they were brought in', /brought in from another app/i.test(r.txt), r.txt.slice(0, 400));
     ok('and it still carries the real counts', /feeds: 2/i.test(r.txt) && /nappies: 1/i.test(r.txt), r.txt.slice(0, 400));
     ok('"while you were away" does not report an import as somebody logging', r.away === '', r.away.slice(0, 200));
+    ok('Today: nor does the sentence', r.line === '', r.line);
 
     // The control: a real entry by a real person must still say his name on all three.
     await load(seed({ events: mkImported().concat([
@@ -577,6 +583,9 @@ const HUGE = put('huge.csv', ['Type,Start,Notes'].concat(
        only what somebody actually logged while she was out; the day card is where imports are told. */
     ok('the away card counts only what Papa really logged, not the brought-in nappy as well',
       /\b1 nappy change\b/i.test(r2.away) && !/2 nappy changes/i.test(r2.away), r2.away.slice(0, 300));
+    ok('Today: the sentence comes back for it, with his name', /Papa logged /.test(r2.line), r2.line);
+    // The whole sentence: one nappy, and neither the brought-in feeds, sleep nor nappy.
+    ok('Today: and counts only what Papa really logged', r2.line === 'Today, Papa logged a nappy.', r2.line);
   }
 
   console.log('\n23. the chapter that explains this sheet is actually reachable from it');

@@ -10,6 +10,12 @@
  * at 6am saw nothing about the 2am bottle her partner gave: 2am is filed under yesterday, and the
  * night shift is exactly the shift a second person covers.
  *
+ * BOTH HOMES. Undo runs on Today and again on the Home from before. What "you were away" says is drawn
+ * twice over: the Home from before has the card (awayRecap), Today has one sentence (handoffLine, in
+ * app/today.js). Both are asked at the function, so every card row has its sentence twin beside it.
+ * The sentence counts feeds, sleeps and nappies and names who, and never gives a clock time or a length
+ * of window, so where the card does, the twin says what the sentence says instead.
+ *
  *   PORT=8123 node tools/serve.js &
  *   node tools/undo_away_check.js http://localhost:8123
  */
@@ -48,7 +54,7 @@ const seed = (over) => Object.assign({
   await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
-  const load = async (s, extra) => {
+  const load = async (s, extra, today) => {
     await page.evaluate((x, ex) => {
       localStorage.setItem('little-log-v1', JSON.stringify(x));
       Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-theme') === 0) localStorage.removeItem(k); });
@@ -62,72 +68,90 @@ const seed = (over) => Object.assign({
       if (ex && ex.lastOpen) localStorage.setItem('cubby-last-open:local', String(ex.lastOpen));
       else localStorage.removeItem('cubby-last-open:local');
       try { initAwayAnchor(); } catch (e) {}
+      // Today holds the time she arrived; she arrives again, so the sentence reads the anchor set here.
+      window.CubbyToday.land();
     }, extra || {});
+    // A reload boots as the code has it (Today). Turned before anything is logged: go() drops an undo.
+    if (today === false) await page.evaluate(() => { cubbyApplyConfig({ rollout: { homeAnswer: 'off' } }, true); go('home'); });
     await sleep(200);
   };
+  const whichHome = () => page.evaluate(() => ({ today: todayOn(), bar: [...document.querySelectorAll('.nav .nav-btn')].map((b) => b.innerText.trim()).join(' | ') }));
+  const onHome = async (today) => {
+    const w = await whichHome();
+    ok('(on ' + (today ? 'Today' : 'the Home from before') + ')', w.today === today && w.bar === (today ? 'Today | Moments | Health' : 'Home | Log | Album | Health'), w);
+  };
+  // Today's sentence as words. Called inside the page, after the same setup the card was given.
+  const SAID = "handoffLine().replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim()";
+  const said = () => page.evaluate(SAID);
 
-  console.log('\n1. a mis-tapped nappy can be taken straight back');
-  {
-    await load(seed());
-    const r = await page.evaluate(() => {
-      saveDiaper('wet');
-      const t = document.getElementById('toast');
-      const act = t.querySelector('.toast-act');
-      return { n: state.events.filter((e) => e.type === 'diaper').length,
-        toast: (t.textContent || '').replace(/\s+/g, ' ').trim(), hasUndo: !!act, label: act ? act.textContent : null };
-    });
-    ok('the nappy is written', r.n === 1, r);
-    ok('the toast offers Undo', r.hasUndo === true, r);
-    ok('and it is labelled Undo', /undo/i.test(r.label || ''), r);
-    await sleep(350);
-    const tapped = await tapEl(page, '#toast .toast-act');
-    ok('Undo is really under a finger there', !!tapped && tapped.own, tapped);
-    await sleep(150);
-    const r2 = await page.evaluate(() => {
-      return { n: state.events.filter((e) => e.type === 'diaper').length,
-        deleted: state.events.filter((e) => e.deleted).length };
-    });
-    ok('tapping it removes the entry', r2.n === 0, r2);
-    ok('and leaves NOTHING in Recently deleted, because a slip is not a decision', r2.deleted === 0, r2);
+  for (const today of [true, false]) {
+    const where = today ? ' (Today)' : ' (the Home from before)';
+    console.log('\n1. a mis-tapped nappy can be taken straight back' + where);
+    {
+      await load(seed(), null, today);
+      await onHome(today);
+      const r = await page.evaluate(() => {
+        saveDiaper('wet');
+        const t = document.getElementById('toast');
+        const act = t.querySelector('.toast-act');
+        return { n: state.events.filter((e) => e.type === 'diaper').length,
+          toast: (t.textContent || '').replace(/\s+/g, ' ').trim(), hasUndo: !!act, label: act ? act.textContent : null };
+      });
+      ok('the nappy is written', r.n === 1, r);
+      ok('the toast offers Undo', r.hasUndo === true, r);
+      ok('and it is labelled Undo', /undo/i.test(r.label || ''), r);
+      await sleep(350);
+      const tapped = await tapEl(page, '#toast .toast-act');
+      ok('Undo is really under a finger there', !!tapped && tapped.own, tapped);
+      await sleep(150);
+      const r2 = await page.evaluate(() => {
+        return { n: state.events.filter((e) => e.type === 'diaper').length,
+          deleted: state.events.filter((e) => e.deleted).length };
+      });
+      ok('tapping it removes the entry', r2.n === 0, r2);
+      ok('and leaves NOTHING in Recently deleted, because a slip is not a decision', r2.deleted === 0, r2);
+    }
+
+    console.log('\n2. undo never reaches back past where she moved on' + where);
+    {
+      await load(seed(), null, today);
+      const r = await page.evaluate(() => {
+        saveDiaper('wet');
+        go('log');                       // she moved on
+        undoLast();
+        return state.events.filter((e) => e.type === 'diaper').length;
+      });
+      ok('a tab change clears it', r === 1, r);
+
+      /* Its own load, because the block above already logged a wet nappy milliseconds ago in this
+         same page and the double-tap guard would correctly suppress a repeat. Two evaluate calls are
+         not two taps by a parent, and a test that ignores that measures the guard rather than undo. */
+      await load(seed(), null, today);
+      const r2 = await page.evaluate(() => {
+        saveDiaper('wet');
+        saveDiaper('dirty');             // a second, genuinely different write
+        undoLast();
+        return state.events.filter((e) => e.type === 'diaper').map((e) => e.kind);
+      });
+      ok('undo only ever takes back the LAST write', r2.length === 1 && r2[0] === 'wet', r2);
+    }
+
+    console.log('\n3. stopping a timer can be undone too' + where);
+    {
+      await load(seed({ timers: { b1: { sleep: { start: now - 40 * 60000 } } } }), null, today);
+      const r = await page.evaluate(() => {
+        stopSleep('b1');
+        const had = state.events.filter((e) => e.type === 'sleep').length;
+        undoLast();
+        return { had, now: state.events.filter((e) => e.type === 'sleep').length };
+      });
+      ok('the nap is written on stop', r.had === 1, r);
+      ok('and undo takes it back', r.now === 0, r);
+    }
   }
 
-  console.log('\n2. undo never reaches back past where she moved on');
-  {
-    await load(seed());
-    const r = await page.evaluate(() => {
-      saveDiaper('wet');
-      go('log');                       // she moved on
-      undoLast();
-      return state.events.filter((e) => e.type === 'diaper').length;
-    });
-    ok('a tab change clears it', r === 1, r);
-
-    /* Its own load, because the block above already logged a wet nappy milliseconds ago in this
-       same page and the double-tap guard would correctly suppress a repeat. Two evaluate calls are
-       not two taps by a parent, and a test that ignores that measures the guard rather than undo. */
-    await load(seed());
-    const r2 = await page.evaluate(() => {
-      saveDiaper('wet');
-      saveDiaper('dirty');             // a second, genuinely different write
-      undoLast();
-      return state.events.filter((e) => e.type === 'diaper').map((e) => e.kind);
-    });
-    ok('undo only ever takes back the LAST write', r2.length === 1 && r2[0] === 'wet', r2);
-  }
-
-  console.log('\n3. stopping a timer can be undone too');
-  {
-    await load(seed({ timers: { b1: { sleep: { start: now - 40 * 60000 } } } }));
-    const r = await page.evaluate(() => {
-      stopSleep('b1');
-      const had = state.events.filter((e) => e.type === 'sleep').length;
-      undoLast();
-      return { had, now: state.events.filter((e) => e.type === 'sleep').length };
-    });
-    ok('the nap is written on stop', r.had === 1, r);
-    ok('and undo takes it back', r.now === 0, r);
-  }
-
+  /* From here the card rows (awayRecap) are the Home from before, graded at the function; each has its
+     twin on Today's sentence (handoffLine), graded at the function too. */
   console.log('\n4. the away recap sees the night shift');
   {
     // It is 06:00. Papa gave a bottle at 02:00, which is YESTERDAY by calendar day.
@@ -136,6 +160,7 @@ const seed = (over) => Object.assign({
       { id: 'd1', type: 'diaper', babyId: 'b1', kind: 'wet', time: now - 3.5 * HOUR, authorId: 'uidPapa' },
     ];
     await load(seed({ events: evs }), { lastOpen: now - 8 * HOUR });
+    await onHome(true);
     const r = await page.evaluate(() => {
       window.LL = window.LL || {};
       window.LL.auth = { currentUser: { uid: 'local' } };
@@ -149,6 +174,13 @@ const seed = (over) => Object.assign({
     ok('it is headed as time away, not as today', /while you were away/i.test(r.txt), r.txt);
     ok('it names who did it', /Sam|Papa/.test(r.txt), r.txt);
     ok('and it says what window it is talking about', /last \d+ hours|last day/i.test(r.txt), r.txt);
+    const t = await said();
+    ok('Today: the sentence appears at all', t.length > 0, t);
+    ok('Today: it counts the 2am bottle', /\ba feed\b/.test(t), t);
+    ok('Today: it is said as time away, not as today', /^While you were away, /.test(t), t);
+    ok('Today: it names who did it', /Papa Bear logged/.test(t), t);
+    // The card names its window ("the last 8 hours"). The sentence never does: this is all of it.
+    ok('Today: and this is the whole sentence, with no window length', t === 'While you were away, Papa Bear logged a feed and a nappy.', t);
   }
 
   console.log('\n5. it stays silent when there is nothing of somebody else\'s');
@@ -160,6 +192,8 @@ const seed = (over) => Object.assign({
       return awayRecap();
     });
     ok('my own logs do not get recapped back to me', r === '', r.slice(0, 120));
+    const t = await said();
+    ok('Today: my own logs are not said back to me either', t === '', t);
   }
 
   console.log('\n6. a week away does not produce a wall');
@@ -174,6 +208,10 @@ const seed = (over) => Object.assign({
     });
     ok('it caps at a day rather than recapping the week', /1 feed\b/.test(r), r);
     ok('and says so', /last day/i.test(r), r);
+    const t = await said();
+    ok('Today: it caps at a day too, one feed and not seven', /\ba feed\b/.test(t) && !/\d feeds/.test(t), t);
+    // The card says "the last day". The sentence does not say how far back it looked.
+    ok('Today: and this is the whole sentence', t === 'While you were away, Sam logged a feed.', t);
   }
 
   console.log('\n7. it never credits my own entry to somebody else');
@@ -205,6 +243,13 @@ const seed = (over) => Object.assign({
       !/last feed/.test(r.txt), r);
     ok('her own nappy is not counted as something he did', !/nappy/.test(r.txt), r.txt);
     ok('and she is not named as somebody who logged while she was away', !/Mama Bear/.test(r.txt), r.txt);
+    const t = await said();
+    ok('Today: the sentence still appears, because Papa logged something', /^While you were away, /.test(t), t);
+    ok('Today: and it is his name on it', /Papa Bear logged/.test(t), t);
+    ok('Today: it counts his one feed, not hers as well', /\ba feed\b/.test(t) && !/\d feeds/.test(t), t);
+    ok('Today: it gives no last feed and no clock time', !/last feed/i.test(t) && !/\d:\d\d/.test(t), t);
+    ok('Today: her own nappy is not counted as something he did', !/napp/.test(t), t);
+    ok('Today: and she is not named', !/Mama Bear/.test(t), t);
   }
 
   console.log('\n7b. when his IS the newest feed, the card says when it was');
@@ -222,6 +267,9 @@ const seed = (over) => Object.assign({
     }, now - 1 * HOUR);
     ok('it reports his feed as the last one (' + r.papaClock + ')', r.txt.indexOf('last feed ' + r.papaClock) >= 0, r);
     ok('still counting only his', /\b1 feed\b/.test(r.txt) && !/2 feeds/.test(r.txt), r.txt);
+    const t = await said();
+    // The one difference: the card gives the time of his feed, the sentence never gives a time.
+    ok('Today: it says he logged a feed, with no time in the sentence', t === 'While you were away, Papa Bear logged a feed.', t);
   }
 
   console.log('\n8. with no currentUser yet, she is still herself');
@@ -240,13 +288,18 @@ const seed = (over) => Object.assign({
       window.LL = { members: { uidMaya: 'owner', uidPapa: 'caregiver' },
         memberInfo: { uidMaya: { name: 'Maya', relationship: 'Mama Bear' }, uidPapa: { name: 'Sam', relationship: 'Papa Bear' } } };
       const txt = awayRecap().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const line = handoffLine().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();   // while she is still uidMaya
       localStorage.setItem('cubby-quick-uid', 'local');
-      return txt;
+      return { txt, line };
     });
     // Positive first, so an empty card cannot pass the absences.
-    ok('the card appears for Papa\'s feed', /while you were away/i.test(r) && /Papa Bear/.test(r), r);
-    ok('it counts his one feed, not hers as well', /\b1 feed\b/.test(r) && !/2 feeds/.test(r), r);
-    ok('and her own feed is not credited back to her as somebody else\'s', !/Mama Bear/.test(r), r);
+    ok('the card appears for Papa\'s feed', /while you were away/i.test(r.txt) && /Papa Bear/.test(r.txt), r.txt);
+    ok('it counts his one feed, not hers as well', /\b1 feed\b/.test(r.txt) && !/2 feeds/.test(r.txt), r.txt);
+    ok('and her own feed is not credited back to her as somebody else\'s', !/Mama Bear/.test(r.txt), r.txt);
+    const t = r.line;
+    ok('Today: the sentence appears for Papa\'s feed', /^While you were away, Papa Bear logged /.test(t), t);
+    ok('Today: it counts his one feed, not hers as well', /\ba feed\b/.test(t) && !/\d feeds/.test(t), t);
+    ok('Today: and her own feed is not credited back to her', !/Mama Bear/.test(t), t);
   }
 
   console.log('\n9. the first open says whose entries it is counting');
@@ -263,6 +316,10 @@ const seed = (over) => Object.assign({
     });
     ok('the card appears, credited to Papa', /Papa Bear/.test(r) && /\b1 feed\b/.test(r), r);
     ok('and its heading does not promise the whole day', /from your circle/i.test(r) && !/today so far/i.test(r), r);
+    const t = await said();
+    ok('Today: the sentence appears, credited to Papa', /Papa Bear logged a feed\b/.test(t), t);
+    // No "from your circle" here: the sentence says whose by name, straight after "Today".
+    ok('Today: and it does not promise the whole day', t === 'Today, Papa Bear logged a feed.', t);
   }
 
   ok('no page errors throughout', errs.length === 0, errs.slice(0, 3));
