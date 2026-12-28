@@ -27,6 +27,11 @@
  *   S  Someone signs in over someone else, with no sign-in screen in between: her page is drawn and stays.
  *   W  Una leaves with a kick count, a contraction timer, a typed word and a photo under way, or with a photo or a file still
  *      loading: the next person starts with none of it, and she finds her count and timer again.
+ *   X  The same for what app/vax-card.js, voice-log.js, teach.js, teach-ui.js and cubby-extras.js keep: a vaccine card being
+ *      read, a dictation, a hint, a portrait being saved.
+ *   Y  Una saves a photo and leaves before the server has answered: nothing of it reaches the next person, on his screen, his
+ *      phone or his family's record. If she is back herself by then, it is in her own album, once; if she has moved to
+ *      another family, or opened another child, it stays with the child it was taken for.
  *   O  Someone who is only offline, or whose sign-in is being renewed, keeps her page: emptying it is never called.
  *
  * What the page holds is asked three ways, each of which first finds the name while she is signed in: the text of
@@ -34,6 +39,7 @@
  * the screen's own points.
  *
  *   node test/signout-page-emulator.test.js        (SHOTS=<folder> also saves screenshots)
+ *   node test/signout-page-emulator.test.js --self-test    section X on broken copies of those files, each red in its own row
  *
  *   SIGNOUT_LATE_EVENTS_MS=3000 lets every page's entries reach the app that much after its children (they come by two listeners).
  * Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT, WS_PORT.
@@ -68,6 +74,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const get = (url) => new Promise((res) => {
   http.get(url, (r) => { r.resume(); res({ status: r.statusCode }); }).on('error', () => res({ status: 0 }));
 });
+
+/* ---------- broken copies for sections X and Y: the page is handed one, and its own row must turn red, no other ---------- */
+const BREAKS = {
+  'a card still being read goes on after its card is gone': { file: 'vax-card.js', cut: /^ *if \(st !== mine\) return;\n/gm, times: 3, red: /^X his own card, open when hers is read, stays as he left it/, also: /^no page errors/ },
+  'the microphone is let go but not switched off': { file: 'voice-log.js', cut: /^ *if \(r\) \{ try \{ if \(r\.abort\).*\n/gm, times: 1, red: /^X the microphone is off once she has left/ },
+  'one hint a visit is counted for the phone, not the person': { file: 'teach.js', cut: / try \{ sessionStorage\.removeItem\('cubby-teach-session'\); \} catch \(e\) \{\}/g, times: 1, red: /^X Vic is shown the hint he has earned, not hers/ },
+  'an answer about a photo is taken whoever is there by then': { only: 'Y', file: 'store-firebase.js', cut: /^ *if \(stale\(\)\) return \{ status: 'stale' \};\n/gm, times: 3, red: /^Y .* of hers is not on his phone/, also: /^Y .*(is not in his family's record|he is told nothing about it)/ }
+};
+const brokenCopy = (name) => { const b = BREAKS[name], js = fs.readFileSync(path.join(ROOT, 'app', b.file), 'utf8');
+  if ((js.match(b.cut) || []).length !== b.times) throw new Error('nothing to break: ' + name); return js.replace(b.cut, '') + '\nwindow.__brokenCopy = ' + JSON.stringify(name) + ';\n'; };
+const BREAK = process.env.SIGNOUT_BREAK || '';
+if (process.argv.includes('--self-test')) {
+  let bad = 0;
+  for (const name of Object.keys(BREAKS)) {
+    const b = BREAKS[name], r = require('child_process').spawnSync(process.execPath, [__filename], { env: Object.assign({}, process.env, { SIGNOUT_ONLY: b.only || 'X', SIGNOUT_BREAK: name }), encoding: 'utf8', maxBuffer: 1 << 26 });
+    const out = String(r.stdout), red = (out.match(/^  FAIL .*$/gm) || []).map((l) => l.slice(7)), other = red.filter((l) => !b.red.test(l) && !(b.also && b.also.test(l)));
+    const good = red.some((l) => b.red.test(l)) && !other.length && /^  ok   \(the broken copy is the one that runs\)$/m.test(out) && /passed, \d+ failed/.test(out);
+    if (!good) bad++;
+    console.log((good ? '  ok   ' : '  FAIL ') + 'broken copy, ' + name + ': ' + (red.map((l) => l.slice(0, 90)).join(' | ') || 'nothing red'));
+    if (!good) console.log(out.split('\n').slice(-25).join('\n'));
+  }
+  console.log('SIGNOUT-PAGE SELF-TEST: ' + (bad ? 'FAIL' : 'PASS, ' + Object.keys(BREAKS).length + ' breaks each went red')); process.exit(bad ? 1 : 0);
+}
 
 /* ---------- outer phase: both emulators up, then re-run ourselves inside them ---------- */
 if (!process.env.SIGNOUT_PAGE_INNER) {
@@ -173,17 +202,21 @@ async function until(fn, ms) {
     return made.localId;
   };
   const signIn = (page, email) => page.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), email, PW);
-  const atDoor = (page) => page.waitForFunction(() => !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).then(() => true, () => false);
+  const atDoor = (page) => page.waitForFunction(() => !!(window.LL && window.LL.auth) && !window.LL.auth.currentUser && !!document.getElementById('llAuthOv'), { timeout: 15000 }).then(() => true, () => false);
   const hidOf = async (uid) => ((await adminGet('users/' + uid)) || {}).householdId || null; // the server's word, never the page's
   /* Booted AS this account into the family its own users doc names (checked against the server). */
+  /* The app loads its page afresh when the server names another family than the one it opened, so a look can fall between two
+     pages: it says "loading" and is taken again. Anything else that goes wrong, a lost page above all, still throws. */
+  const look = (page) => page.evaluate(() => window.LL && window.LL.auth ? { uid: window.LL.auth.currentUser && window.LL.auth.currentUser.uid, hid: window.LL.householdId || null, door: !!document.getElementById('llAuthOv') } : { loading: true })
+    .catch((e) => { if (/Execution context was destroyed|Cannot find context/.test(String(e && e.message))) return { loading: true }; throw e; });
   const booted = async (page, uid, ms) => {
     const stop = Date.now() + (ms || 45000);
     while (Date.now() < stop) {
-      const on = await page.evaluate(() => ({ uid: window.LL.auth.currentUser && window.LL.auth.currentUser.uid, hid: window.LL.householdId || null, door: !!document.getElementById('llAuthOv') }));
+      const on = await look(page);
       if (on.uid === uid && on.hid && !on.door && on.hid === await hidOf(uid)) return true;
       await sleep(200);
     }
-    console.log('    (not booted as ' + uid + ': ' + JSON.stringify(await page.evaluate(() => ({ uid: window.LL.auth.currentUser && window.LL.auth.currentUser.uid, hid: window.LL.householdId || null }))) + ')');
+    console.log('    (not booted as ' + uid + ': ' + JSON.stringify(await look(page)) + ')');
     return false;
   };
 
@@ -213,6 +246,11 @@ async function until(fn, ms) {
     await reportCrash(page, 'page ' + (++pages));
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await lateEvents(page);
+    if (BREAK) {
+      await page.setBypassServiceWorker(true); await page.setRequestInterception(true);
+      const body = brokenCopy(BREAK), at = '/app/' + BREAKS[BREAK].file;
+      page.on('request', (rq) => (new URL(rq.url()).pathname === at ? rq.respond({ status: 200, contentType: 'application/javascript', body }) : rq.continue()));
+    }
     await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 });
     await ready(page);
     return page;
@@ -281,8 +319,8 @@ async function until(fn, ms) {
     persist(); viewingPreg = true; pregView = 'care'; render();
   }, who);
 
-  const ONLY = process.env.SIGNOUT_ONLY || '';   // SIGNOUT_ONLY=W runs that section by itself
-  if (ONLY !== 'W') {
+  const ONLY = process.env.SIGNOUT_ONLY || '';   // SIGNOUT_ONLY=W (or X, Y) runs that section by itself
+  if (!ONLY) {
   /* ================================================================================================ */
   console.log('A. Ann logs out from her baby\'s Health tab, then from her Album');
   const annUid = await makeAccount('ann@signoutpage.test'), beaUid = await makeAccount('bea@signoutpage.test');
@@ -681,6 +719,7 @@ async function until(fn, ms) {
   // Her count and her timer as the server has them, wherever in her record they live.
   const onServer = async () => { const d = ((await adminGet('households/' + await hidOf(unaUid) + '/pregnancy/' + unaUid)) || {}).data || {};
     return !!(hers && d.kickOpen && d.kickOpen.count === 3 && d.kickOpen.start === hers.kickAt && d.contractionOpen && d.contractionOpen.start === hers.timerAt); };
+  if (!ONLY || ONLY === 'W') {
   if (await una()) {
     const mine = await R.evaluate(async () => {
       tapKick(); tapKick(); tapKick(); closeSheet();
@@ -792,6 +831,201 @@ async function until(fn, ms) {
     await leaves();
   }
 
+  }
+
+  if (!ONLY || ONLY === 'X') {
+  /* ================================================================================================ */
+  console.log('X. The vaccine card, the microphone and the hints, each kept in a file of its own');
+  if (BREAK) ok('(the broken copy is the one that runs)', await R.evaluate(() => window.__brokenCopy) === BREAK);
+  // The phone's own reading of a photo and of her voice, answering when a row says so.
+  await R.evaluate(() => {
+    window.__cards = []; window.__mics = [];
+    window.TextDetector = function () { this.detect = () => new Promise((res) => window.__cards.push(() => res([{ rawValue: 'Quillon' }]))); };
+    window.SpeechRecognition = function () { const m = this; m.on = false; m.start = () => { m.on = true; }; m.stop = m.abort = () => { m.on = false; }; window.__mics.push(m); };
+    const click = HTMLInputElement.prototype.click;
+    HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return click.call(this); window.__photo().then((f) => { const d = new DataTransfer(); d.items.add(f); this.files = d.files; this.dispatchEvent(new Event('change')); }); };
+    window.__up = () => { const s = document.getElementById('sheet'); return { card: !!document.getElementById('vaxCard'), sheet: s.classList.contains('show') ? s.textContent.trim().slice(0, 90) : '' }; };
+  });
+  const reading = () => R.evaluate(async () => { const had = window.__cards.length; cubbyOpenVaxCard(); CubbyVaxCard.begin(true); for (let i = 0; i < 40 && window.__cards.length === had; i++) await new Promise((r) => setTimeout(r, 50)); return window.__cards.length; });
+  const read = () => R.evaluate(async () => { const n = window.__cards.length; window.__cards.splice(0, 1).forEach((f) => f()); await new Promise((r) => setTimeout(r, 300)); return Object.assign({ n }, window.__up()); });
+  const talking = () => R.evaluate(() => { window.__mics = []; openVoiceLog(); voiceListenToggle(); const m = window.__mics[0]; m.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'fed Quillon 120 ml' }], { isFinal: true })] }); return m.on && /Quillon/.test(document.getElementById('sheet').textContent); });
+  const heard = () => R.evaluate(async () => { const m = window.__mics[0]; try { m.onresult && m.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'Quillon again' }], { isFinal: true })] }); } catch (e) { return { threw: e.message }; } try { m.onend && m.onend(); } catch (e) { return { threw: e.message }; } await new Promise((r) => setTimeout(r, 200)); return window.__up(); });
+  const nothingUp = (x) => !x.card && !x.sheet && !x.threw;
+
+  if (await una()) {
+    ok('(her card is being read)', await reading() === 1);
+    await R.keyboard.press('Escape');
+    const shut = await read(); ok('X a card she closes while it is read stays closed', shut.n === 1 && nothingUp(shut), shut);
+    await leaves();
+  }
+  for (const when of ['once Vic is in', 'once she is back herself']) {
+    if (!(await una())) break;
+    ok('(her card is being read, twice over, and she is talking, when Una goes)', await reading() === 1 && await reading() === 2 && await talking());
+    await leaves();
+    ok('X the microphone is off once she has left', await R.evaluate(() => !window.__mics[0].on));
+    if (!(await (when === 'once Vic is in' ? vic : una)())) break;
+    const card = await read(); ok('X her card, read ' + when + ', opens nothing by itself', card.n === 2 && nothingUp(card), card);
+    if (when === 'once Vic is in') {
+      const table = () => R.evaluate(() => { const v = document.getElementById('vaxCard'); return v ? v.innerHTML : ''; });
+      await R.evaluate(() => { try { closeSheet(); } catch (e) {} cubbyOpenVaxCard(); CubbyVaxCard.begin(false); });
+      const was = await table(), late = await read(), is = await table();
+      ok('X his own card, open when hers is read, stays as he left it', late.n === 1 && /Check these against the card/.test(was) && is === was, { n: late.n, was: was.length, is: is.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 260) });
+      await R.evaluate(() => CubbyVaxCard.close());
+    } else await read();
+    const said = await heard(); ok('X what she said, heard ' + when + ', opens nothing by itself', nothingUp(said), said);
+    await R.evaluate(() => { try { CubbyVaxCard.close(); closeSheet(); } catch (e) {} });
+    await leaves();
+  }
+  // A new portrait is put up at the latest six seconds after Save, however slow the signal: here that moment comes when the row says so.
+  if (await una()) {
+    ok('(Una is saving a portrait, and no answer comes)', await R.evaluate((u) => {
+      const D = Object.getPrototypeOf(window.LL.db.collection('households').doc('x')), up = D.update, real = window.setTimeout;
+      openBearPicker('member', u); const b = document.getElementById('cuSave'); if (!b) return 'no picker';
+      D.update = () => new Promise(() => {}); window.setTimeout = (f, ms) => (ms === 6000 ? (window.__sixth = f, 0) : real(f, ms));
+      try { b.click(); } finally { D.update = up; window.setTimeout = real; }
+      return typeof window.__sixth === 'function'; }, unaUid) === true);
+    await leaves();
+    if (await vic()) {
+      const put = await R.evaluate(async (u) => { hideToast(); window.__sixth(); await new Promise((r) => setTimeout(r, 200)); const t = document.getElementById('toast'); return { toast: t.classList.contains('show') ? t.textContent.trim() : '', hersInHisCircle: !!(window.LL.memberInfo || {})[u] }; }, unaUid);
+      ok('X her new portrait is not put up in his Cubby', !put.toast && !put.hersInHisCircle, put); await leaves();
+    }
+  }
+  // A hint is earned by what someone did. Each of them has earned one, and not the same one.
+  const earn = (uid, what) => R.evaluate((u, w) => { sessionStorage.removeItem('cubby-teach-session'); localStorage.setItem('cubby-teach:' + u, JSON.stringify({ seen: {}, fired: { [w]: Date.now() }, day: '', spent: 0, last: 0 })); }, uid, what);
+  const hint = () => R.evaluate(() => { const d = document.createElement('div'); d.innerHTML = CubbyTeachUI.homeCue(); return ((d.querySelector('.cm-t') || {}).textContent || '').trim(); });
+  await earn(unaUid, 'fever');
+  if (await una()) {
+    const hersIs = await hint(); ok('(Una is shown a hint)', !!hersIs, hersIs);
+    await R.evaluate((u) => { const mark = sessionStorage.getItem('cubby-teach-session'); localStorage.setItem('cubby-teach:' + u, JSON.stringify({ seen: {}, fired: { 'second-caregiver': Date.now() }, day: '', spent: 0, last: 0 })); return mark; }, vicUid);
+    await leaves();
+    if (await vic()) { const his = await hint(); ok('X Vic is shown the hint he has earned, not hers', !!his && his !== hersIs, { hers: hersIs, his }); await leaves(); }
+  }
+
+  }
+  if (!ONLY || ONLY === 'Y') {
+  /* ================================================================================================ */
+  console.log('Y. A photo of hers is still being saved when she leaves');
+  if (BREAK) ok('(the broken copy is the one that runs)', await R.evaluate(() => window.__brokenCopy) === BREAK);
+  // A save has one wait, the server's answer to the photo: writing its entry down afterwards answers at once.
+  // The photo itself goes to the server as always; only that answer waits until a row says so, and the app's own limit on
+  // how long it waits is held too, so that nothing goes on before the answer.
+  await R.evaluate(() => {
+    window.__out = []; window.__settled = null;
+    const put = PhotoStore.set, later = window.setTimeout;
+    PhotoStore.set = function () { window.__settled = false; const done = () => { window.__settled = true; };
+      window.setTimeout = function (f, ms) { return ms === 8000 ? 0 : later.apply(window, arguments); };
+      try { const p = put.apply(this, arguments); Promise.resolve(p).then(done, done); return p; } finally { window.setTimeout = later; } };
+    const D = Object.getPrototypeOf(window.LL.db.collection('households').doc('x')), set = D.set;
+    D.set = function () { const real = set.apply(this, arguments), at = String(this.path || '').split('/');
+      if (at.length !== 4 || at[2] !== 'photos') return real;
+      return new Promise((yes, no) => { window.__out.push({ id: at[3], answer: () => real.then(yes, no) }); }); };
+    window.__pic = () => { const c = document.createElement('canvas'); c.width = c.height = 600; const g = c.getContext('2d'); g.fillStyle = '#c96'; g.fillRect(0, 0, 600, 600); return c.toDataURL('image/jpeg', 0.7); };
+  });
+  const SAVES = {
+    'a photo': async () => { loadPhoto({ files: [await window.__photo()] }); await new Promise((r) => setTimeout(r, 400)); savePhoto(); },
+    'a monthly photo': async () => { pendingMonth = 1; handleMonthly({ files: [await window.__photo()], value: '' }); for (let i = 0; i < 40 && !prepState; i++) await new Promise((r) => setTimeout(r, 50)); prepUseAsIs(); },
+    'a card': async () => { openMemoryCard(1); await new Promise((r) => setTimeout(r, 600)); window._lastCard = window.__pic(); saveCardImg(); },
+    'a poster': async () => { window._lastCard = window.__pic(); savePosterImg(); },
+    'an entry with a photo': async () => { openActivity(); activityDraft.activity = 'Quillon swims'; activityDraft.photoData = window.__pic(); renderActivitySheet(); saveActivity(); }
+  };
+  // Where one photo is named: this phone's memory and screen, and one family's record and photos on the server.
+  const onPhone = (id) => R.evaluate((id) => { const s = document.getElementById('sheet'), t = document.getElementById('toast'), n = (l) => (l || []).filter((x) => x && x.photoId === id).length;
+    return { rows: n(state.photos) + n(state.events), picture: !!(PhotoStore.map || {})[id], editor: !!photoEditor, sheet: s.classList.contains('show') ? s.textContent.trim().slice(0, 80) : '', toast: t.classList.contains('show') ? t.textContent.trim() : '',
+      name: [].some.call(document.body.children, (e) => !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(e.tagName) && e.textContent.includes('Quillon')) }; }, id);
+  const onServerFor = async (uid, id) => { const hid = await hidOf(uid), doc = [await adminGet('households/' + hid), await adminList('households/' + hid + '/events')];   // the album in the record, an entry in its own document
+    return { rows: JSON.stringify(doc).split(JSON.stringify(id)).length - 1, picture: !!(await adminGet('households/' + hid + '/photos/' + id)) }; };
+  const starts = async (what) => {
+    const n = await R.evaluate(async (src) => { try { closeSheet(); hideToast(); } catch (e) {} window.__out = []; window.__settled = null; viewingPreg = false; go('album'); await (0, eval)('(' + src + ')')();
+      for (let i = 0; i < 60 && !window.__out.length; i++) await new Promise((r) => setTimeout(r, 50)); return window.__out.map((o) => o.id); }, SAVES[what].toString());
+    ok('(' + what + ' is on its way to the server, and no answer yet)', n.length === 1, n); return n[0];
+  };
+  const open = () => R.evaluate(() => window.__out.length === 1 && window.__settled === false);
+  /* The answer has to reach the page before anything is judged: a busy machine once took longer than the 1.5 s this waited.
+     Up to 15 s for that, then the same 1.5 s as before for what the page does with it: a save goes out a third of a second later. */
+  const answers = async () => { const n = await open(); await R.evaluate(() => window.__out.splice(0).forEach((x) => x.answer()));
+    for (let i = 0; i < 60 && !(await R.evaluate(() => window.__settled === true)); i++) await sleep(250);
+    await sleep(1500); return n && await R.evaluate(() => window.__settled === true); };
+
+  for (const what of Object.keys(SAVES)) {
+    if (!(await una())) break;
+    const id = await starts(what); if (!id) break;
+    await leaves(); const atLeaving = await open();
+    if (!(await vic())) break;
+    // His baby is his own, and the picture did reach the family it was taken for.
+    await R.evaluate(() => { state.babies[0].id = 'bv1'; state.activeBabyId = 'bv1'; state.events.forEach((e) => { e.babyId = 'bv1'; }); persist(); viewingPreg = false; go('album'); }); await sleep(900);
+    const before = await onPhone(id);
+    ok('(' + what + ': no answer when she left, nor now that he is in; it comes now)', atLeaving && await answers(), { atLeaving, page: await R.evaluate(() => ({ out: window.__out.length, settled: window.__settled })) });
+    const his = await onPhone(id), server = await onServerFor(vicUid, id);
+    ok('Y ' + what + ' of hers is not on his phone', !his.rows && !his.picture, his);
+    ok('Y ' + what + ' of hers is not in his family\'s record', !server.rows && !server.picture, server);
+    ok('Y ' + what + ': he is told nothing about it, and nothing opens', !his.sheet && !his.toast && !his.name && !his.editor, { before, his });
+    const hers1 = await onServerFor(unaUid, id);
+    ok('Y ' + what + ': her own family\'s record names no picture it does not hold', !hers1.rows || hers1.picture, hers1);
+    console.log('       (shown, not judged: her own family has ' + (hers1.picture ? 'the picture' : 'no picture') + (hers1.rows ? ' and its entry)' : ' and no entry for it)'));
+    if (what === 'a photo' || what === 'an entry with a photo') {
+      const O = await newTab(); await signIn(O, 'una@signoutpage.test');
+      if (ok('(Una is in on another phone)', await booted(O, unaUid))) {
+        await quiet(O); await sleep(1500);
+        const there = await O.evaluate((id) => { const n = (l) => (l || []).filter((x) => x && x.photoId === id).length; return { inAlbum: n(state.photos), entries: n(state.events), picture: !!(PhotoStore.map || {})[id] }; }, id);
+        console.log('       (shown, not judged: on another phone she has ' + JSON.stringify(there) + ')');
+      }
+      await O.browserContext().close();
+    }
+    await leaves();
+  }
+  // Back herself before the answer: it is her photo, and it goes where she put it.
+  for (const what of ['a photo', 'an entry with a photo']) {
+    if (!(await una())) break;
+    const id = await starts(what); if (!id) break;
+    await leaves(); const atLeaving = await open();
+    if (!(await una())) break;
+    ok('(' + what + ': no answer when she left, nor now that she is back; it comes now)', atLeaving && await answers(), { atLeaving, page: await R.evaluate(() => ({ out: window.__out.length, settled: window.__settled })) }); await R.evaluate(() => { try { closeSheet(); hideToast(); } catch (e) {} });
+    const inBoth = async () => (await onPhone(id)).rows > 0 && (await onServerFor(unaUid, id)).rows > 0;
+    await until(inBoth, 10000); await sleep(700);   // once, and still once a moment later
+    const phone = await onPhone(id), server = await onServerFor(unaUid, id);
+    ok('Y ' + what + ', answered once she is back herself, is in her own record once', phone.rows === 1 && server.rows === 1 && server.picture, { phone, server });
+    await leaves();
+  }
+  // Another child is opened during the wait: the photo is the first child's.
+  if (await una()) {
+    await R.evaluate(() => { if (!state.babies.some((b) => b.id === 'bq2')) state.babies.push({ id: 'bq2', name: 'Linnet', dob: Date.now() - 800 * 86400000, color: '#7FA0C9' }); persist(); }); await sleep(900);
+    for (const what of Object.keys(SAVES)) {
+      await R.evaluate(() => switchBaby('bq1')); const id = await starts(what); if (!id) break;
+      // An entry shows "Saving…" on its own button; for a picture by itself the loader lies over everything meanwhile.
+      if (what !== 'an entry with a photo') { const through = await R.evaluate(() => { const o = []; for (let x = 15; x < innerWidth; x += 40) for (let y = 15; y < innerHeight; y += 40) { const e = document.elementFromPoint(x, y); if (!e || !e.closest('#loaderOv')) o.push((e && (e.id || e.className || e.tagName)) || 'nothing'); } return [...new Set(o.map(String))].slice(0, 5); });
+        ok('Y ' + what + ' being saved: no tap goes through the loader to another child', !through.length, through); }
+      await R.evaluate(() => switchBaby('bq2'));
+      ok('(' + what + ': no answer when she opened Linnet; it comes now)', await answers());
+      const on = await R.evaluate((id) => state.photos.concat(state.events).filter((x) => x.photoId === id).map((x) => x.babyId), id);
+      ok('Y ' + what + ' saved while another child is opened stays with the child it was taken for', on.join() === 'bq1', on);
+      await R.evaluate(() => { try { closeSheet(); hideToast(); discardPhoto(); } catch (e) {} });
+    }
+    await leaves();
+  }
+  // She has moved to another family by the time she is back: here, to Vic's. The app loads its page afresh for that, so the
+  // answer has nobody left to come to. (Last here: what this section put into the page is gone with it.)
+  for (const what of ['a photo']) {
+    if (!(await una())) break;
+    const hid = await hidOf(unaUid), hid2 = await hidOf(vicUid), id = await starts(what); if (!id) break;
+    await leaves(); const atLeaving = await open(), theirs = await adminGet('households/' + hid2), her = await adminGet('users/' + unaUid);
+    await adminPatch('households/' + hid2, { members: Object.assign({}, theirs.members, { [unaUid]: 'caregiver' }), memberInfo: Object.assign({}, theirs.memberInfo, { [unaUid]: { name: 'Una', relationship: 'Auntie', role: 'caregiver' } }) });
+    await adminPatch('users/' + unaUid, { householdId: hid2 });
+    await signIn(R, 'una@signoutpage.test');
+    const moved = ok('(Una is in, in the other family)', await booted(R, unaUid) && hid2 !== hid); await quiet(R); await sleep(1500);
+    if (moved) {
+      const afresh = await R.evaluate(() => !window.__out); if (!afresh) await answers();
+      ok('(' + what + ': no answer when she left; ' + (afresh ? 'the page has been loaded afresh since' : 'it comes now') + ')', atLeaving);
+      const phone = await onPhone(id), server = await onServerFor(vicUid, id);
+      ok('Y ' + what + ' for the first family is not put in the other one', !phone.rows && !server.rows && !server.picture, { phone, server });
+      const first = JSON.stringify([await adminGet('households/' + hid), await adminList('households/' + hid + '/events')]).includes(id), pic = !!(await adminGet('households/' + hid + '/photos/' + id));
+      console.log('       (shown, not judged: the first family has ' + (pic ? 'the picture' : 'no picture') + (first ? ' and its entry)' : ' and no entry for it)'));
+    }
+    await adminPatch('users/' + unaUid, { householdId: her.householdId });
+    await adminPatch('households/' + hid2, { members: theirs.members, memberInfo: theirs.memberInfo });
+    await leaves();
+  }
+
+  }
   ok('no page errors', errs.length === 0, errs);
   console.log(`\n${fail ? 'FAIL' : 'PASS'} — ${pass} passed, ${fail} failed`);
   await browser.close(); try { serveProc.kill(); } catch (e) {}

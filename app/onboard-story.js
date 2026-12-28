@@ -360,7 +360,7 @@
       art: 'loss', seg: false,
       title: function () { return "We're so sorry."; },
       sub: function () { return 'Take all the time you need. Here is only what might help.'; },
-      body: function () { return '<div class="obs-card obs-li-wrap">' + li(IC.leaf, 'diaper', 'A quiet page, just for you, with nothing to log') + li(IC.heart, 'preg', 'Support, when you want it, from people who understand') + '</div><p class="obs-note">Nothing else unless you ask. No reminders, and no prompts to log.</p>'; },
+      body: function () { return '<div class="obs-card obs-li-wrap">' + li(IC.leaf, 'diaper', 'A quiet page, just for you, with nothing to log') + li(IC.heart, 'preg', 'Who you can talk to, when you want it') + '</div><p class="obs-note">Nothing else unless you ask. No reminders, and no prompts to log.</p>'; },
       privacy: function () { return 'Private to you. Nobody else sees this space.'; },
       primary: function () { return 'Go to my quiet page'; },
       second: function () { return [['support', 'Read about support']]; },
@@ -900,7 +900,7 @@
       var k = a.slice(4);
       if (k === 'later') { if (ctx.moment) { closeMoment(); return; } next(); return; }
       if (k === 'retry') { ctx.offline = false; enter(0); return; }
-      if (k === 'support') { try { window.open('/articles/miscarriage-early-pregnancy-loss/', '_blank', 'noopener'); } catch (er) {} return; }
+      if (k === 'support') { try { window.open('/articles/miscarriage-early-pregnancy-loss/#who-you-can-talk-to', '_blank', 'noopener'); } catch (er) {} return; }
       if (k === 'tostage') { ctx.extra = []; ctx.path = 'start'; ctx.i = 0; enter(-1); return; }
     }
   }

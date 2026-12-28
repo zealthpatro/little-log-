@@ -30,7 +30,7 @@ function lift(src, name) {
   return null;
 }
 // resolveHousehold is the subject; the two helpers exist only once the change is in, so they are optional.
-const SRC = ['sameAccount', 'resolveHousehold', 'readUserDoc', 'lookForOffers'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
+const SRC = ['sameAccount', 'resolveHousehold', 'readUserDoc', 'lookForOffers', 'stableStringify'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
 ok('app/store-firebase.js has resolveHousehold', /function resolveHousehold/.test(SRC));
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 const within = (p, ms) => Promise.race([p.then((v) => ({ v })), new Promise((r) => setTimeout(() => r(null), ms))]);
@@ -150,26 +150,44 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
   }
   console.log('1e. the note that clears her pointer proves its premise first (T92 round 5; T94)');
   {
-    const SAL = lift(STORE, 'confirmAccessLost');
+    const SAL = lift(STORE, 'confirmAccessLost'), LOOK = lift(STORE, 'theirPage') || '';
     const run = (o) => {
-      const c = { now: 0, reload: 0, serverGets: 0, wipes: [], covers: 0, card: [], done: 0, relisten: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
+      const c = { now: 0, reload: 0, serverGets: 0, phoneGets: 0, wipes: [], covers: 0, card: [], done: 0, relisten: 0 }, ptr = held(), ref = { id: 'H1', get() { c.serverGets++; return o.server(); } };
       const userDoc = () => ({ exists: true, metadata: { hasPendingWrites: o.pending }, data: () => ({ householdId: o.cachePtr === undefined ? 'H1' : o.cachePtr }) });
       const cx = { console: { warn() {} }, Promise, accessLostShown: false, lostPremise: null, hhRef: ref, deletingAccount: !!o.deleting, premiseCover: false,
-        auth: { currentUser: { uid: 'olive' } }, sameAccount: () => true, pointerSettled: () => ptr,
+        auth: { currentUser: { uid: 'olive' } }, sameAccount: (u) => u.uid === cx.auth.currentUser.uid, holder: () => cx.page, page: 'olive', pointerSettled: () => ptr,
         // T106's cross-tab deletion marker: no other tab of hers is deleting here (access-lost-emu R5c-R5g drive it).
         deletingElsewhere: () => false, deletingHere: () => !!o.deleting, deferAccessCheck() { c.deferred = (c.deferred || 0) + 1; },
         bornHere: () => !!o.born, relistenWhenSettled() { c.relisten++; },
-        showAccessLost() { c.now++; }, location: { reload() { c.reload++; } },
+        showAccessLost(u, r) { c.now++; c.about = [u && u.uid, r && r.id].join(); }, location: { reload() { c.reload++; } },
         window: { widgetWipe(r) { c.wipes.push(r); } }, showPremiseCover() { c.covers++; cx.premiseCover = true; },
         watchJoinWait(k) { c.card.push(k); return () => { c.done++; }; },
-        db: { collection: () => ({ doc: () => ({ get: () => Promise.resolve(userDoc()) }) }) } };
-      vm.createContext(cx); vm.runInContext(SAL || '', cx);
+        db: { collection: () => ({ doc: () => ({ get: () => (++c.phoneGets === 2 && o.second ? o.second.then(userDoc) : Promise.resolve(userDoc())) }) }) } };   // `second`: the phone's own answer after the wait, held
+      vm.createContext(cx); vm.runInContext((SAL || '') + '\n' + LOOK, cx);
       if (SAL) cx.confirmAccessLost();
+      if (o.then) o.then(cx);   // before the phone has answered
       return { c, ptr, cx };
     };
     let R = run({ pending: false });
     await settle();
     ok('with nothing of hers on its way, a refusal is a removal', R.c.now === 1 && !R.c.wipes.length, R.c);
+    ok('and the note is asked for with who was refused, and by which family', R.c.about === 'olive,H1', R.c.about);
+    for (const [who, then] of [['somebody else has signed in', (cx) => { cx.auth.currentUser = { uid: 'mia' }; cx.page = 'mia'; }], ['somebody else is signing in, and the page has not let go yet', (cx) => { cx.auth.currentUser = { uid: 'mia' }; }],
+      ['another family is open', (cx) => { cx.hhRef = { id: 'H2' }; }]]) {
+      R = run({ pending: true, then, server: () => Promise.reject({ code: 'permission-denied' }) }); await settle(); R.ptr.open(); await settle();
+      ok('when ' + who + ' by the time the phone answers: no cover, no wipe, no note, no reload', !R.c.covers && !R.c.wipes.length && !R.c.now && !R.c.reload, R.c);
+    }
+    // The same page, changed hands later: while the phone is asked again, and while the server is. A reload would take what the next person is typing.
+    const mia = (cx) => { cx.auth.currentUser = { uid: 'mia' }; cx.page = 'mia'; };
+    for (const [what, o] of [['the phone no longer names that family', { cachePtr: null, second: 1 }], ['the server lets her in', { server: 1, ends: 'in' }], ['the server refuses her', { server: 1, ends: 'permission-denied' }], ['the server gives no answer', { server: 1, ends: 'unavailable' }]]) {
+      for (const changed of [false, true]) {
+        const wait = held(), answer = wait.then(() => (!o.ends || o.ends === 'in' ? {} : Promise.reject({ code: o.ends })));
+        answer.catch(() => {});
+        R = run({ pending: true, cachePtr: o.cachePtr, second: o.second ? answer : null, server: () => (o.server ? answer : Promise.resolve({})) }); R.ptr.open(); await settle();
+        const asked = o.second ? R.c.phoneGets === 2 : R.c.serverGets === 1, before = R.c.reload + R.c.now; if (changed) mia(R.cx); wait.open(); await settle();
+        ok((changed ? 'on somebody else\'s page by then, nothing opens again and nothing is said: ' : '(on her own page it is acted on: ') + what + (changed ? '' : ')'), asked && !before && R.c.reload + R.c.now === (changed ? 0 : 1), R.c);
+      }
+    }
     R = run({ pending: true, server: () => Promise.reject({ code: 'permission-denied' }) });
     await settle();
     ok('with her own write on its way, nothing is said and her pointer is not written yet', R.c.now === 0 && R.c.serverGets === 0, R.c);
@@ -383,7 +401,7 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
   {
     // Every refusal goes through the premise check: the note itself is put up only from inside confirmAccessLost.
     const body = lift(STORE, 'confirmAccessLost') || '';
-    const callsOf = (src, name) => (src.match(new RegExp('(?<!function )(?<![\\w.])' + name + '\\(\\)', 'g')) || []).length;
+    const callsOf = (src, name) => (src.match(new RegExp('(?<!function )(?<![\\w.])' + name + '\\(', 'g')) || []).length;
     const calls = callsOf(STORE, 'showAccessLost'), inside = callsOf(body, 'showAccessLost'), checks = callsOf(STORE, 'confirmAccessLost');
     ok('no refusal puts up the note without the premise check (every other call goes through confirmAccessLost)', !!body && calls === inside && checks >= 2, { calls, inside, checks });
   }
@@ -400,9 +418,18 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
   {
     const P = phone({ cached: { householdId: 'H1' } });
     await within(P.ctx.resolveHousehold(USER), 300);
-    P.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9 })); await settle();
+    P.server.open(snap({ householdId: 'H9', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 9 })); await settle();
     ok('the app opens again on it', P.calls.reload === 1, P.calls.reload);
     ok('and the newer archive is applied', P.calls.preg.indexOf(9) >= 0, P.calls.preg);
+    // What she kept is compared, never the clock beside it: another device's clock can be behind this one's.
+    for (const [n, there, want] of [['one more kept, by a device whose clock is behind', { pregnancyArchive: [{ id: 'kept' }, { id: 'more' }], pregnancyArchiveAt: 4 }, true],
+      ['one removed for good', { pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveGone: ['more'], pregnancyArchiveAt: 4 }, true],
+      ['the same list: not a second time', { pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 4 }, false]]) {
+      const K = phone({ cached: { householdId: 'H1', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 5 } });
+      await within(K.ctx.resolveHousehold(USER), 300);
+      K.server.open(snap(Object.assign({ householdId: 'H1' }, there))); await settle();
+      ok('the server\'s answer differs or not, ' + n, (K.calls.preg.indexOf(4) >= 0) === want && K.calls.preg[0] === 5, K.calls.preg);
+    }
     const Q = phone({ cached: { householdId: 'H1' } });
     Q.ctx.sessionStorage.setItem('cubby-hid-moved:olive', 'H9');
     await within(Q.ctx.resolveHousehold(USER), 300);
@@ -451,20 +478,20 @@ const USER = { uid: 'olive', email: 'olive@example.test' };
     await within(P.ctx.resolveHousehold(USER), 300);
     const before = { preg: P.calls.preg.length, adopt: P.calls.adopt.length };
     P.ctx.auth.currentUser = { uid: 'bea' };                     // Olive signed out, Bea signed in
-    P.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
+    P.server.open(snap({ householdId: 'H9', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
     ok('her newer archive is not applied to the next account', P.calls.preg.length === before.preg, P.calls.preg);
     ok('nor her reminder choices', P.calls.adopt.length === before.adopt, P.calls.adopt);
     ok('nor does it reload the next account\'s app', P.calls.reload === 0, P.calls.reload);
     const Q = phone({ cached: { householdId: 'H1' } });
     await within(Q.ctx.resolveHousehold(USER), 300);
     Q.ctx.auth.currentUser = null;                               // signed out, nobody in yet
-    Q.server.open(snap({ householdId: 'H1', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
+    Q.server.open(snap({ householdId: 'H1', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 9, push: { tag: 'olive-server' } })); await settle();
     ok('signed out: nothing of it is used', Q.calls.preg.indexOf(9) < 0 && Q.calls.adopt.indexOf('olive-server') < 0, Q.calls);
     // Nothing on this phone yet: the boot waits for the server, and the account can change meanwhile.
     const N = phone({ cached: null });
     const nr = N.ctx.resolveHousehold(USER);
     N.ctx.auth.currentUser = { uid: 'bea' };
-    N.server.open(snap({ householdId: 'H9', pregnancyArchiveAt: 9, push: { tag: 'olive-server' } }));
+    N.server.open(snap({ householdId: 'H9', pregnancyArchive: [{ id: 'kept' }], pregnancyArchiveAt: 9, push: { tag: 'olive-server' } }));
     const nv = await within(nr, 300);
     ok('no copy here: her server answer is not used for the next account either', N.calls.preg.length === 0 && N.calls.adopt.length === 0 && !!nv && nv.v === null, { calls: N.calls, nv });
   }

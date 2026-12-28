@@ -284,6 +284,8 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     const fill = (P, room) => P.evaluate((r) => {
       const fits = (n) => { try { localStorage.setItem('zz-try', 'x'.repeat(n)); localStorage.removeItem('zz-try'); return true; } catch (e) { return false; } };
       let n = 0; for (const size of [1048576, 65536, 4096, 256, 16, 1]) for (;;) { try { localStorage.setItem('zz-full-' + n, 'x'.repeat(size)); n++; } catch (e) { break; } }
+      // The last one grows letter by letter: a new one needs room for its name too, and would leave a few letters free.
+      const last = 'zz-full-' + (n - 1); for (let v = localStorage.getItem(last); ;) { try { localStorage.setItem(last, v += 'x'); } catch (e) { break; } }
       if (r) { const k = Object.keys(localStorage).find((x) => /^zz-full-/.test(x) && localStorage.getItem(x).length === r); if (k) localStorage.removeItem(k); }
       return { filled: n, one: fits(1), some: fits(1500), copy: fits(JSON.stringify(state.vaccines).length) };
     }, room);
@@ -299,7 +301,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     if (want('VF')) {
       console.log('\nVF. the same with no room at all, not for one letter');
       const { F, Q } = await ready('VF', true), ctx = Q.browserContext(); await signal(Q, false, true); await sleep(1500);
-      const room = await fill(Q, 0); ok('(VF: nothing more fits)', room.filled > 0 && !room.one, room); await ROBIN[0](Q); await sleep(2500);
+      const room = await fill(Q, 0); console.log('     filled: ' + JSON.stringify(room)); ok('(VF: nothing more fits)', room.filled > 0 && !room.one, room); await ROBIN[0](Q); await sleep(2500);
       console.log('     waiting in the library\'s queue: ' + await waiting(Q) + '; the library gave up: ' + JSON.stringify(died(Q)) + '; the app said: ' + JSON.stringify(Q.__said.slice(-3)) + '; he was told: ' + JSON.stringify(await Q.evaluate(() => window.__toasts)));
       await leave(Q, false); const N = await again(ctx), h = await here(N); await sleep(4000); console.log('     OPEN, not judged: on his phone ' + ROBIN[1](h) + ', on the server ' + ROBIN[1](await there(F))); await N.browserContext().close();
     }
@@ -393,9 +395,12 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     if (want('S2')) {
       console.log('\nS2. three tabs of his; one makes a change without signal and is closed, the others stay open');
       const { F, P, Q } = await ready('S2'), ctx = Q.browserContext(), T = await again(ctx), U = await again(ctx); ok('(S2: all three are open)', T.__ok && U.__ok && await quiet(U, 2000)); await signal(T, false, true); await ROBIN[0](T); await sleep(2500);
-      const box = await boxes(T); console.log('     kept at: ' + JSON.stringify(box.map((b) => [b.at, b.areas]))); ok('(S2: the server does not have it)', !ROBIN[1](await there(F))); const n = [Q, U].map((x) => parts(x).length); await leave(T, false);
+      const box = await boxes(T); console.log('     kept at: ' + JSON.stringify(box.map((b) => [b.at, b.areas]))); ok('(S2: the server does not have it)', !ROBIN[1](await there(F))); const n = [Q, U].map((x) => parts(x).length), w = [Q, U].map((x) => x.__wire.length), from = Date.now(); await leave(T, false);
       ok('S2 it goes out without anyone opening Cubby again', !!(await until(async () => ROBIN[1](await there(F)), 30000))); await quiet(Q, 3000); await quiet(U, 3000);
-      const sentBy = [Q, U].map((x, i) => parts(x).length - n[i]); ok('S2 once, by one of the two', sentBy[0] + sentBy[1] === 1, sentBy); const left = await boxes(Q); ok('S2 and nothing is left lying about', !left.length, left.map((b) => [b.at, b.areas])); await U.close(); await verdict('S2', F, P, Q, ROBIN[1], () => true, true);
+      const sentBy = [Q, U].map((x, i) => parts(x).length - n[i]);
+      // One tab carries what all of them send, but each asks for itself: two that asked are two that took it up. And what each send held, with a mark that is the same for the same contents.
+      const tale = [Q, U].map((x, i) => { const at = x.__t.filter((e) => e[0] === 'write').slice(-x.__wire.length); return { asked: x.__t.filter((e) => e[0] === 'ask' && e[1] >= from).map((e) => e[1] - from), sent: x.__wire.map((b, j) => [j, b]).filter(([j, b]) => j >= w[i] && /"fieldPaths":\[[^\]]*app\./.test(b)).map(([j, b]) => { const held = b.slice(b.indexOf('"fields"'), b.indexOf('"updateMask"')); return [at[j][1] - from, (/"fieldPaths":\[([^\]]*)\]/.exec(b) || [])[1], (held.match(/"given":\{"booleanValue":true\}/g) || []).length + ' given', require('crypto').createHash('md5').update(held.split(/[{},\[\]]/).sort().join()).digest('hex').slice(0, 6)]; }) }; });
+      console.log('     ms after he closed it, the first tab and the third: ' + JSON.stringify(tale)); ok('S2 once, by one of the two', sentBy[0] + sentBy[1] === 1, { sentBy, tale }); const left = await boxes(Q); ok('S2 and nothing is left lying about', !left.length, left.map((b) => [b.at, b.areas])); await U.close(); await verdict('S2', F, P, Q, ROBIN[1], () => true, true);
     }
     if (want('H')) {
       console.log('\nH. Dan starts a nap and locks his phone 100 ms later, and the page lives half a second more; 300 ms to the server and 300 ms back');
@@ -635,7 +640,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     ['a phone that knows it is offline sends a nap at once', ['N6'], [['soon = navigator.onLine === false ? [] : runs.filter', 'soon = runs.filter']]],
     ['every child counts as one the server has', ['N5'], [['there = listed(kids, id);', 'there = true;']]],
     ['she is not told of a refusal', ['SR'], [['if (denied) window.toast && window.toast(', 'if (denied) window.toast && String(']]],
-    ['her own documents go with the answer', ['HJ'], [['    if (!areasOnly) {\n      syncPregJourney(uidNow);', '    if (true) {\n      syncPregJourney(uidNow);']]],
+    ['her own documents go with the answer', ['HJ'], [['    if (!areasOnly) {\n      syncPregArchive(uidNow);', '    if (true) {\n      syncPregArchive(uidNow);']]],
     ['the entries go with the answer', ['HJ'], [['Object.keys(areasOnly ? {} : cur)', 'Object.keys(cur)'], ['Object.keys(areasOnly ? {} : knownEvents)', 'Object.keys(knownEvents)']]],
     ['the answer takes the timer of what she wrote', ['HJ'], [['if (pushTimer && !areasOnly)', 'if (pushTimer)']]],
     ['a refused question sends everything', ['HK'], [['function handOver() { pushNow(snapshotBlobBase()); }', 'function handOver() { pushNow(true); }']]],
