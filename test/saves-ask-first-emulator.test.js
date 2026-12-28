@@ -403,11 +403,11 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     // The browser would not clear a copy away, the first time it is asked to.
     const STUCK = () => { const del = Storage.prototype.removeItem, set = Storage.prototype.setItem; window.__took = []; Storage.prototype.removeItem = function (k) { if (/^cubby-outbox:.*:2$/.test(k) && localStorage.getItem(k)) { window.__took.push(Date.now()); if (!localStorage.getItem('zz-stuck')) { set.call(localStorage, 'zz-stuck', '1'); return undefined; } } return del.call(this, k); }; };
     // What the closing page does with its place, in its own order; kept beside, for nobody can ask it afterwards.
-    const TELL = () => { const set = Storage.prototype.setItem, real = LockManager.prototype.request, say = (w) => set.call(localStorage, 'zz-closing', (localStorage.getItem('zz-closing') || '') + w + ' ');
+    const TELL = () => { if (!window.LockManager) return; const set = Storage.prototype.setItem, real = LockManager.prototype.request, say = (w) => set.call(localStorage, 'zz-closing', (localStorage.getItem('zz-closing') || '') + w + ' ');
       LockManager.prototype.request = function (name, ...a) { const f = a.pop(); return real.call(this, name, ...a, (l) => { const r = f(l); if (l && /^cubby-outbox:/.test(name) && r && r.then) r.then(() => say('place-free')); return r; }); };
       Storage.prototype.setItem = function (k, v) { const r = set.call(this, k, v); if (/^cubby-outbox:/.test(k)) say('saved'); return r; };
       window.addEventListener('pagehide', () => say('pagehide'), true); document.addEventListener('visibilitychange', () => say(document.visibilityState), true); };
-    const NOLOCK = () => { const real = LockManager.prototype.request; LockManager.prototype.request = function (name, ...a) { return /^cubby-taken:/.test(name) ? new Promise(() => {}) : real.call(this, name, ...a); }; };
+    const NOLOCK = () => { if (!window.LockManager) return; const real = LockManager.prototype.request; LockManager.prototype.request = function (name, ...a) { return /^cubby-taken:/.test(name) ? new Promise(() => {}) : real.call(this, name, ...a); }; };
     const raw = (P) => P.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => /^cubby-outbox:/.test(k)).map((k) => [k, localStorage.getItem(k)])));
     for (const [R, what] of [['S2', ''], ['S2A', '; the others read a moment late'], ['S2V', '; he changes one thing more just before he closes it, and the others read a moment late'], ['S2B', '; it is the one in front'],
       ['S2L', '; the browser does not clear the copy away'], ['S2E', '; the one that took it up dies before it has sent it'], ['S2H', '; the browser never answers for the second lock']]) {
