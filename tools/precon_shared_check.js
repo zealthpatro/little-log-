@@ -427,6 +427,9 @@ const seed = (over) => Object.assign({
       plainCopy: fnSrc(storeSrc, 'function plainCopy(x)'),
       samePreg: fnSrc(storeSrc, 'function samePreg(a, b)'),
       pregListOf: fnSrc(storeSrc, 'function pregListOf(p)'),
+      owes: fnSrc(storeSrc, 'function owes(p, part)'),
+      justBegun: fnSrc(storeSrc, 'function justBegun(p)'),
+      madeWhole: fnSrc(storeSrc, 'function madeWhole(part, sent)'),
       ensurePregFields: fnSrc(idxSrc, 'function ensurePregFields(p)'),
       /* applyPregJourney runs every snapshot through ing().blob(), store-firebase's handle on
          window.cubbyIngest. Both come in verbatim too, so this run grades the ingest the real
@@ -459,6 +462,7 @@ const seed = (over) => Object.assign({
               || (cloud.allowShared && cloud.doc.sharedWith.indexOf(from) >= 0 && scoped);
             if (!may) { const e = new Error('denied'); e.code = 'permission-denied'; throw e; }
             if (o['data.precon']) cloud.doc.data.precon = clone(o['data.precon']);
+            if (o.data) cloud.doc.data = clone(o.data); // what she logs: the data alone, never who may see it
             cloud.writes.push(from + ':update');
           },
           set: async (from, o) => {
@@ -471,6 +475,7 @@ const seed = (over) => Object.assign({
           var state = { pregnancy: null };
           var pregShared = [], pregSharedFor = null, pregOwner = null;
           var knownPregJourney = null, knownPrecon = null, preconDenied = false, booted = false;
+          var hers = { ref: null, p: null, here: false, owed: {} };
           var matBare = null, matOwner = null; // applyPregJourney folds a health answer kept aside (store-firebase.js)
           var pregSeen = null, auth = { currentUser: { uid: uid } }; // and leaves the page alone on an answer that brings nothing new
           var toasts = [];
@@ -490,6 +495,9 @@ const seed = (over) => Object.assign({
           ${need.plainCopy}
           ${need.samePreg}
           ${need.pregListOf}
+          ${need.owes}
+          ${need.justBegun}
+          ${need.madeWhole}
           ${need.applyPregJourney}
           ${need.syncSharedPrecon}
           ${need.syncPregJourney}

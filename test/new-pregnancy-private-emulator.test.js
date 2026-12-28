@@ -42,8 +42,8 @@ const MUTANTS = [ // what is broken, the cases that have to see it, the rows tha
   ['the list in the phone\'s own copy is not known as its own', ['slow'], ['slow: edited with no signal, sent the next time: Sam still sees her readings', 'slow: edited before a slow server had answered: Sam still sees her readings'],
     [['pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);', 'pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); if (doc.metadata.fromCache) pregSharedFor = null; ensureMaternalListeners(uidNow);']]],
   ['"keep it just to me" is taken for no answer', ['alone'], ['alone: kept to herself: nobody'], [['    pregShared = next; pregSharedFor = p;\n', '    if (next.length) pregShared = next; pregSharedFor = p;\n']]],
-  ['whom she has just ticked is not known as this one\'s', ['test'], ['test: Sam ticked, and not answered yet: Sam; and so says her own sheet', 'test: Nan ticked in that moment: both; and so says her own sheet'], [['    pregShared = next; pregSharedFor = p;\n', '    pregShared = next;\n']]],
-  ['whom she ticks for the next one is not known as the next one\'s', ['trying'], ['trying: Nan added from Care: only Nan; and so says her own sheet'], [['    pregShared = next; pregSharedFor = p;\n', '    pregShared = next; pregSharedFor = pregSharedFor || p;\n']]],
+  ['whom she has just ticked is not known as this one\'s', ['test'], ['test: Sam ticked at once: Sam; and so says her own sheet', 'test: Nan ticked right after: both; and so says her own sheet', 'test: ticked at once, and then on the server: both'], [['    pregShared = next; pregSharedFor = p;\n', '    pregShared = next;\n']]],
+  ['whom she ticks for the next one is not known as the next one\'s', ['health'], ['health: Sam ticked for the next one at once: Sam; and so says her own sheet', 'health: Sam ticked for the next one at once: Sam'], [['    pregShared = next; pregSharedFor = p;\n', '    pregShared = next; pregSharedFor = pregSharedFor || p;\n']]],
   ['her health goes on with the last lists', ['health'], ['health: the next one: nobody sees her readings', 'health: she ticks Sam for the pregnancy: her readings stay hers'],
     [['    matShared = {}; matStarted = p;\n    /* Her own health', '    matStarted = p;\n    /* Her own health']]],
   ['started while her health is not read here, the lists wait for the answer', ['both', 'shut'], ['both: her own next one, started from Mia\'s: nobody sees her readings', 'both: and after a reading: nobody',
@@ -117,6 +117,7 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
     F.ok = (n, c, extra) => { F.rows.push([n, !!c, extra]); return !!c; };
     // An entry never says who may see it, so a list this phone holds wrongly shows on her own sheet, and nowhere else.
     F.sheet = async (n, page, wants, cat) => { const l = await page.evaluate((c) => c ? window.LL.matShared(c) : window.LL.pregJourneyShared(), cat || ''); return F.ok(n + '; and so says her own sheet', JSON.stringify(l.slice().sort()) === JSON.stringify(wants.map((w) => F[w]).sort()), { sheet: l }); };
+    F.said = (n, l, wants) => F.ok(n + '; and so says her own sheet', JSON.stringify((l || []).slice().sort()) === JSON.stringify(wants.map((w) => F[w]).sort()), { sheet: l });
     F.list = async (n, wants, extra) => { const j = await read(F.at), l = (j && j.sharedWith) || null; return F.ok(n, l && JSON.stringify(l.slice().sort()) === JSON.stringify(wants.map((w) => F[w]).sort()), Object.assign({ list: l }, extra)); };
     return F;
   };
@@ -227,14 +228,11 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
       await expecting(page); await saved(F, page, d); await F.list('other: her own: nobody', []);
     },
     test: async (F) => {
-      const page = await phone(F, 'pat'); await trying(page); const d = await saved(F, page, null); await asked(page);
-      // Ticked while nothing can be answered, and a second person in that same moment: the first one stays on.
-      await page.setOfflineMode(true); await page.evaluate((u) => { togglePregAudit(u); confirmPregnancyAudit(); }, F.sam); await sleep(700);
-      await F.sheet('test: Sam ticked, and not answered yet: Sam', page, ['sam']);
-      await page.evaluate((u) => { togglePregVisibility(u); }, F.nan); await sleep(700); await F.sheet('test: Nan ticked in that moment: both', page, ['sam', 'nan']);
-      const heard = (await read(F.at)).sharedWith; F.ok('(the server had heard of neither)', !(heard || []).length, heard);
-      await page.setOfflineMode(false); await page.evaluate(() => { window.dispatchEvent(new Event('online')); }); await until(async () => (await read(F.at)).sharedWith.length === 2, 40000); await F.list('test: and then on the server: both', ['sam', 'nan']);
-      await page.evaluate((u) => { togglePregVisibility(u); }, F.nan); await until(async () => (await read(F.at)).sharedWith.length === 1, 12000); await F.list('test: Nan taken off again: Sam only', ['sam']); const sam = await phone(F, 'sam');
+      const page = await phone(F, 'pat'); await opens(page, 'openPlanningSetup', '#plLmp');
+      // Ticked in the step she starts it in, and a second person right after: nothing has answered, and the first one stays on.
+      const said = await page.evaluate((a, b) => { document.querySelector('#plLmp').value = new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10); savePlanning(); const L = window.LL; L.pregSetShared([a]); const one = L.pregJourneyShared(); togglePregVisibility(b); return [one, L.pregJourneyShared()]; }, F.sam, F.nan);
+      F.said('test: Sam ticked at once: Sam', said[0], ['sam']); F.said('test: Nan ticked right after: both', said[1], ['sam', 'nan']); const d = await saved(F, page, null); await F.list('test: ticked at once, and then on the server: both', ['sam', 'nan']);
+      await page.evaluate((u) => { closeSheet(); togglePregVisibility(u); }, F.nan); await until(async () => (await read(F.at)).sharedWith.length === 1, 12000); await F.list('test: Nan taken off again: Sam only', ['sam']); const sam = await phone(F, 'sam');
       await page.evaluate(() => { closeSheet(); openPlanningSetup(); document.querySelector('#plCycle').value = '31'; savePlanning(); }); await until(async () => (await read(F.at)).data.cycleLen === 31, 10000); await sleep(800);
       F.ok('(the setup is saved)', (await read(F.at)).data.cycleLen === 31); await F.list('test: trying set up again: it stands', ['sam']); await F.sheet('test: trying set up again: it stands', page, ['sam']);
       await page.evaluate(() => { openPositiveTest(); confirmPositiveTest(); }); await until(async () => (await read(F.at)).data.stage === 'expecting', 10000); await sleep(1000);
@@ -281,8 +279,8 @@ const slow = { said: 0 }, proxy = net.createServer((page) => {
       await reads('health: she shares her readings before she says who sees the pregnancy: Sam, after an edit too', 131, ['sam']); await F.sheet('health: she shares her readings before she says who sees the pregnancy: Sam, after an edit too', page, ['sam'], 'health'); await F.list('health: and the pregnancy itself: nobody', []);
       // And one more: she ticks Sam for it at once, before anything of it is on its way.
       await born(page); was = d; await opens(page, 'openStartPregnancy', '#pgDate');
-      await page.evaluate((u) => { document.querySelector('#pgDate').value = new Date(Date.now() + 150 * 86400000).toISOString().slice(0, 10); savePregnancy(); window.LL.pregSetShared([u]); }, F.sam);
-      await F.sheet('health: Sam ticked for the next one at once: her readings are hers', page, [], 'health'); await saved(F, page, was); await F.list('(health: he may see that one)', ['sam']);
+      const atOnce = await page.evaluate((u) => { document.querySelector('#pgDate').value = new Date(Date.now() + 150 * 86400000).toISOString().slice(0, 10); savePregnancy(); window.LL.pregSetShared([u]); return [window.LL.pregJourneyShared(), window.LL.matShared('health')]; }, F.sam);
+      F.said('health: Sam ticked for the next one at once: Sam', atOnce[0], ['sam']); F.said('health: Sam ticked for the next one at once: her readings are hers', atOnce[1], []); await saved(F, page, was); await F.list('health: Sam ticked for the next one at once: Sam', ['sam']);
       await bp(page, 133); await reads('health: Sam ticked for the next one at once: her readings are hers', 133, []);
     },
     both: async (F) => {

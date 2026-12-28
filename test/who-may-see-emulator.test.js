@@ -95,18 +95,19 @@ const HERS = ['journey', 'health', 'careteam', 'conditions', 'mood'], SHOWN = HE
 const ONLY = (process.env.SEEN_ONLY || '').split(',').filter(Boolean), MINE = process.env.SEEN_STORE && fs.readFileSync(process.env.SEEN_STORE, 'utf8');
 
 // The app's own lines, broken one at a time, and the rows each must turn red.
-const PARTS = { 1: ['OFF', 'ON', 'END', 'DAY'], 2: ['COLD', 'ADD', 'TAP', 'LINE1', 'LINE2', 'BACK'], 3: ['NEW', 'GONE', 'HELD', 'NEXT', 'START', 'MOVE', 'AGAIN'] };
+const PARTS = { 1: ['OFF', 'ON', 'END', 'DAY'], 2: ['COLD1', 'COLD2', 'ADD', 'TAP', 'LINE1', 'LINE2', 'BACK'], 3: ['NEW', 'GONE', 'HELD', 'NEXT1', 'NEXT2', 'START', 'MOVE', 'AGAIN'] };
 const PART = PARTS[(process.argv.find((a) => a.startsWith('--part=')) || '').slice(7)] || null;
 const OWN = [
   ['every entry is taken for a start', ['OFF'], [['    return !!hers.owed[part];', '    return true;']]],
-  ['a page that opens takes its first entry for a start', ['COLD'], [['      else hers = { ref: hhRef, p: p, here: false, owed: {} };', '      else hers = { ref: null, p: null, here: false, owed: {} };']]],
-  ['an entry still waiting keeps a closed one on the screen', ['COLD'], [['(pregBack || closed) && ', 'pregBack && ']]],
+  // COLD1 alone: this copy sends a whole record, which this phone then shows as there, so it never hears the "gone" that COLD2 is about.
+  ['a page that opens takes its first entry for a start', ['COLD1'], [['      else hers = { ref: hhRef, p: p, here: false, owed: {} };', '      else hers = { ref: null, p: null, here: false, owed: {} };']]],
+  ['an entry still waiting keeps a closed one on the screen', ['COLD2'], [['(pregBack || closed) && ', 'pregBack && ']]],
   ['"not there" is believed before the server has said it', ['HELD'], [[' && !(doc.metadata && doc.metadata.fromCache);', ';']]],
   ['a save still on its way brings a closed one back', ['LINE1'], [["samePreg(pregEnded, (doc.data() || {}).data) === 'same';", "false;"]]],
   ['a listener that starts again has forgotten that it is closed', ['LINE2'], [['        pregBack = false; // the server shows her journey again', '        pregBack = false; pregEnded = null; // the server shows her journey again']]],
   ['a closed one is never taken in again, whoever brings it back', ['BACK'], [['doc.exists && !servers && samePreg(', 'doc.exists && samePreg(']]],
-  ['the last one\'s end closes the new one too', ['NEXT'], [['(pregBack || closed) && !justBegun(state.pregnancy)) {', '(pregBack || closed)) {']]],
-  ['what is opened again is not known as hers', ['START'], [['      else hers = { ref: hhRef, p: p, here: false, owed: {} };', '      else { hers = { ref: hhRef, p: p, here: false, owed: {} }; pregShared = []; owes({ createdAt: 0 }, "journey"); hers.p = p; }']]],
+  ['the last one\'s end closes the new one too', ['NEXT2'], [['(pregBack || closed) && !justBegun(state.pregnancy)) {', '(pregBack || closed)) {']]],
+  ['what is opened again is not known as hers', ['START'], [['      else hers = { ref: hhRef, p: p, here: false, owed: {} };', '      else { hers = { ref: null, p: null, here: false, owed: {} }; pregSharedFor = null; }']]],
   ['a move makes the journey again, for everybody', ['MOVE'], [['      if (journeyOwed) pregShared = ', '      if (true) pregShared = '], ['      if (journeyOwed) { pregSharedFor = p; hers', '      if (true) { pregSharedFor = p; hers']]],
   ['a refused entry is sent again as a whole record', ['END'], [['else if (had) writes.push(base.doc(cat).update({ data: data, updatedAt: window.LL.serverTimestamp() }));',
     'else if (had) writes.push(base.doc(cat).update({ data: data, updatedAt: window.LL.serverTimestamp() }).catch(function () { return base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared }); }));']]],
@@ -287,8 +288,8 @@ const bend = (how) => {
       ok('(DAY: she takes him off, on the same phone)', await tap(F, A, false)); await log(A, 'after'); await saved(A); await sleep(1500);
       ok('DAY then nothing, though she logs on', !!(await until(async () => (await has(F, 'after')).length === HERS.length, 15000)) && !(await his(F, D)).given.length, await his(F, D)); await bye(A, B, D);
     }
-    if (want('COLD')) for (const end of [false, true]) {
-      const R = 'COLD' + (++n), say = 'COLD phone A is opened without a signal; ' + (end ? 'she closed it on phone B: ' : 'she took him off on phone B: '); console.log('\n' + R + '. ' + say);
+    for (const end of [false, true]) if (want(end ? 'COLD2' : 'COLD1')) {
+      const R = 'COLD' + (end ? 2 : 1), say = R + ' phone A is opened without a signal; ' + (end ? 'she closed it on phone B: ' : 'she took him off on phone B: '); console.log('\n' + R + '. ' + say);
       const F = await family(R), { A, B, D } = await three(R, F, true), ctx = A.browserContext(); await down(A, true); await sleep(400); await A.evaluate(() => { state.pregnancy.bag.push({ id: 'wait', text: 'Socks', done: false }); persist(); }); await sleep(1500); await A.close(); F.down = true; const Q = await open(F, 'mia', ctx); F.down = false;
       ok('(' + R + ': it opens from what the phone holds)', Q.__ok && !!(await until(() => Q.evaluate(() => !!state.pregnancy), 15000)));
       await Q.evaluate(() => { ensurePregFields(state.pregnancy); state.pregnancy.bag.push({ id: 'cold', text: 'Slippers', done: false }); persist(); }); await sleep(1500);
@@ -371,14 +372,14 @@ const bend = (how) => {
       const say = 'BACK closed on phone B, then put back whole from another phone: '; console.log('\nBACK. ' + say); const F = await family('BACK'), { A, B, D } = await three('BACK', F, false), kept = {};
       for (const c of HERS) { kept[c] = await read(F.at(c)); delete kept[c].updatedAt; } const born = await A.evaluate(() => state.pregnancy.createdAt); await B.evaluate(() => { endPregnancy(true); });
       ok('(BACK: it is closed, and phone A shows none)', !!(await until(async () => !(await there(F)).length, 20000)) && !!(await none(A)), await there(F));
-      const no = await together(HERS.map((c) => [F.at(c), kept[c]])); ok('(BACK: it is there again, all of it)', !no && (await there(F)).length === HERS.length, no); ok(say + 'phone A holds it again', !!(await until(() => A.evaluate((b) => (state.pregnancy || {}).createdAt === b, born), 15000)));
+      const no = await together(HERS.map((c) => [F.at(c), kept[c]])); ok('(BACK: it is there again, all of it)', !no && (await there(F)).length === HERS.length, no); const held = !!(await until(() => A.evaluate((b) => (state.pregnancy || {}).createdAt === b, born), 15000)); ok(say + 'phone A holds it again', held); if (!held) return bye(A, B, D);
       await ready(A); await sleep(1500); await log(A, 'then'); ok(say + 'and what she logs there arrives, in every part', !!(await until(async () => (await has(F, 'then')).length === HERS.length, 15000)), { there: await has(F, 'then'), mood: ((await read(F.at('mood'))) || {}).data, here: await A.evaluate(() => state.pregnancy.moodLog) }); ok(say + 'and stays on her screen', await A.evaluate(() => (state.pregnancy.bag || []).some((x) => x.id === 'then'))); await bye(A, B, D);
     }
-    if (want('NEXT')) {
-      const say = 'NEXT the last one was closed on phone B: '; console.log('\nNEXT. ' + say); const F = await family('NEXT'), { A, B, D } = await three('NEXT', F, true), ctx = A.browserContext();
-      await down(A, true); await sleep(400); await A.evaluate(() => { state.pregnancy.bag.push({ id: 'wait', text: 'Socks', done: false }); persist(); }); await sleep(1500); await A.close(); F.down = true; const Q = await open(F, 'mia', ctx); F.down = false;
-      ok('(NEXT: the last one is on her screen, from what the phone holds)', !!(await until(() => Q.evaluate(() => !!state.pregnancy), 15000)));
-      await B.evaluate(() => { endPregnancy(false); }); ok('(NEXT: it is closed)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F));
+    for (const waits of [true, false]) if (want(waits ? 'NEXT1' : 'NEXT2')) { // with an entry of the last one still waiting here, and with none
+      const R = 'NEXT' + (waits ? 1 : 2), say = R + ' the last one was closed on phone B' + (waits ? ', an entry of it still waiting here: ' : ': '); console.log('\n' + R + '. ' + say); const F = await family(R), { A, B, D } = await three(R, F, true), ctx = A.browserContext();
+      await down(A, true); await sleep(400); if (waits) await A.evaluate(() => { state.pregnancy.bag.push({ id: 'wait', text: 'Socks', done: false }); persist(); }); await sleep(1500); await A.close(); F.down = true; const Q = await open(F, 'mia', ctx); F.down = false;
+      ok('(' + R + ': the last one is on her screen, from what the phone holds)', !!(await until(() => Q.evaluate(() => !!state.pregnancy), 15000)));
+      await B.evaluate(() => { endPregnancy(false); }); ok('(' + R + ': it is closed)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F));
       await Q.evaluate(() => { const at = Date.now(); state.pregnancy = { id: 'next', ownerUid: window.LL.auth.currentUser.uid, stage: 'expecting', lmp: at - 60 * 864e5, dueDate: at + 220 * 864e5, createdAt: at, appts: [], bag: [], kicks: [], contractions: [], moments: [], precon: [], birthPlan: '', careTeam: [], symptoms: [], weights: [], bp: [], conditions: {}, glucose: [], urine: [], supplements: [], supplementLog: [], nausea: [], moodLog: [], bornBabyId: null }; });
       await down(Q, false); await sleep(6000); ok(say + 'the new one stays on the screen', await Q.evaluate(() => (state.pregnancy || {}).id === 'next'));
       await Q.evaluate(() => { persist(); }); ok(say + 'and every record of it is made', !!(await until(async () => (await there(F)).length === HERS.length, 20000)), await there(F)); ok(say + 'for nobody else to see', !(await listed(F)).length && !(await his(F, D)).given.length, await listed(F)); await bye(Q, B, D);
@@ -422,7 +423,7 @@ const bend = (how) => {
     if (SELF_TEST) for (const [i, [say, rows, cuts]] of OWN.entries()) {
       if ((PART && !PART.includes(rows[0])) || (process.env.SEEN_COPIES && !process.env.SEEN_COPIES.split(',').includes(String(i + 1)))) continue;
       const missing = cuts.filter(([a]) => STORE.split(a).length !== 2).map(([a]) => a.slice(0, 80)); if (missing.length) { ok('broken copy ' + (i + 1) + ', ' + say + ': its lines are found once', false, missing); continue; }
-      const p0 = pass, f0 = fail, was = SERVED, name = 'own' + (i + 1); SERVED = cuts.reduce((t, [a, b]) => t.replace(a, () => b), STORE) + '\n;window.__copy=' + JSON.stringify(name) + ';'; inCopy = true; red = []; await run(name, null, rows, name); inCopy = false; pass = p0; fail = f0; SERVED = was;
+      const p0 = pass, f0 = fail, was = SERVED, name = 'own' + (i + 1); SERVED = cuts.reduce((t, [a, b]) => t.replace(a, () => b), STORE) + '\n;window.__copy=' + JSON.stringify(name) + ';'; inCopy = true; red = []; try { await run(name, null, rows, name); } catch (e) { red.push('(it threw: ' + String(e && e.message).slice(0, 200)); } inCopy = false; pass = p0; fail = f0; SERVED = was;
       const staged = red.filter((r) => r[0] === '('); ok('broken copy ' + (i + 1) + ', ' + say + ': ' + rows.join(' and ') + ' red', rows.every((r) => red.some((x) => x.startsWith(r + ' '))) && !staged.length, red); }
   } catch (e) { inCopy = false; ok('the run finished without throwing', false, String(e && e.stack).slice(0, 500)); }
   await browser.close();

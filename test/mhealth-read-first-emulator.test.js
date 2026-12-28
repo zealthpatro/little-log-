@@ -59,7 +59,7 @@
  *   6.0 is the companion to 6.2 and 6.3, which can only report an absence: the same check finds the last
  *   pregnancy's whole health on her phone and on the server.
  *
- * MUTANTS, every run: M1 the sync guard taken out (1.1 red), M2 the sharing guard taken out (1.2 red), M3 the
+ * MUTANTS, every run: M1 the sync guard taken out (1.1 red: a reading already on the phone goes out), M2 the sharing guard taken out (1.2 red), M3 the
  * read counted as answered on the cached copy (3.1 red), M4 the inputs never waiting (1.3 and 4.1 red), M5 no
  * listening again (5.1 red), M6 any "not there" taking her journey away, even on the echo of her own first
  * write (0.1 red), M7 starting or closing a pregnancy never waiting for her record (6.1 and 7.1 red; index.html).
@@ -559,6 +559,8 @@ const FAULTS = `(() => {
     ok('(her second phone boots)', await booted(P2));
     ok('(her journey is on it)', !!(await until(() => P2.evaluate(() => !!(state.pregnancy && state.pregnancy.stage === 'planning')), 15000)));
     ok('(precondition: the server\'s answer to her own read is held)', !!(await serverAnswerHeld(P2)));
+    // A reading already on this phone, put there past the inputs (they wait, see 1.3): with nothing on it there is nothing to send.
+    await P2.evaluate(() => { const p = state.pregnancy; p.weights = (p.weights || []).concat({ id: 'early', at: Date.now(), kg: 71.3, unit: 'kg' }); persist(); });
     ok('(precondition: her tick really went out from this phone meanwhile)', await tickFrom(P2));
     await sleep(2500); // the push debounce, the write and its echo, several times over
     const after = await recordOf();
