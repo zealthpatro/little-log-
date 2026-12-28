@@ -22,6 +22,8 @@
  *   node test/shared-pictures-emulator.test.js [--self-test [--part=1/2]]
  *
  * --self-test then serves broken copies of the app, each of which must turn its own rows red (--part takes every second one).
+ * SLOWER=6 slows Pat's phone that many times. TIMES=5 tells the story that often, and each broken copy too; COPY=<n> takes only
+ * the n-th copy, from 0.
  * STORE_JS=<file> serves that store in place of this checkout's, for the rows on an app without the fix.
  *
  * Ports: FS_PORT, AUTH_PORT, WEB_PORT, HUB_PORT, LOG_PORT, WS_PORT.
@@ -45,6 +47,7 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const PW = 'emulator-only-pw-sharedpics';
 
 const SELF_TEST = process.argv.includes('--self-test');
+const SLOWER = Number(process.env.SLOWER) || 1, TIMES = Number(process.env.TIMES) || 1, COPY = process.env.COPY;
 const [PART, PARTS] = (process.argv.find((a) => a.startsWith('--part=')) || '--part=1/1').slice(7).split('/').map(Number);
 
 let pass = 0, fail = 0, inCopy = false, red = [];
@@ -198,6 +201,28 @@ async function until(fn, ms) {
   };
   const quiet = async (page) => { await sleep(1500); await page.evaluate(() => { try { closeSheet(); } catch (e) {} window.LL.needsIdentity = false; const m = document.getElementById('llModalOv'); if (m) m.remove(); }); };
   const reopen = async (page) => { await page.goto(appUrl(), { waitUntil: 'networkidle2', timeout: 45000 }); await ready(page); };
+  /* His phone opens on its own copy of his record and asks the server for the newer one. Here that answer waits, in hand, until the
+     page has everything her pregnancy brings from the server: what comes after it is let go is his record's doing alone. */
+  const reopenHeld = async (page, owner) => {
+    const s = await page.evaluateOnNewDocument((me) => {
+      window.__answers = [];
+      const tick = setInterval(() => {
+        const D = window.firebase && window.firebase.firestore && window.firebase.firestore.DocumentReference; if (!D) return;
+        clearInterval(tick); const get0 = D.prototype.get;
+        D.prototype.get = function (o) {
+          const asked = get0.apply(this, arguments); if (this.path !== 'users/' + me || (o && o.source === 'cache')) return asked;
+          return asked.then((d) => (window.__letGo ? d : new Promise((go) => window.__answers.push({ server: !d.metadata.fromCache, go: () => go(d) }))));
+        };
+      }, 5);
+    }, pat);
+    await reopen(page); await page.removeScriptToEvaluateOnNewDocument(s.identifier);
+    const up = await booted(page, pat);
+    const inHand = await until(() => page.evaluate(() => window.__answers.length > 0 && window.__answers.every((a) => a.server)), 20000);
+    const hers = await page.evaluate((o) => firebase.firestore().collection('households').doc(window.LL.householdId).collection('pregnancy').doc(o).get({ source: 'server' }).then((d) => d.exists && !d.metadata.fromCache, () => false), owner);
+    const pic = await until(async () => has(await onPhone(page, owner), 'nextScan'), 20000); await sleep(1500);
+    return { up, inHand: !!inHand, hers, pic: !!pic };
+  };
+  const letGo = (page) => page.evaluate(() => { window.__letGo = true; window.__answers.splice(0).forEach((a) => a.go()); });
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const newPregnancy = (page, id) => page.evaluate((pid) => {
     const now = Date.now();
@@ -260,6 +285,7 @@ async function until(fn, ms) {
   ok('(all five pictures sit at the one address)', atAddress.join() === 'bornScan,lossCard,lossScan,nowCard,nowScan', atAddress);
 
   const T = await newTab();
+  if (SLOWER > 1) await T.emulateCPUThrottling(SLOWER);
   await signIn(T, PAT);
   ok('Pat boots into the same family', await booted(T, pat) && (await hidOf(pat)) === hid);
   await quiet(T);
@@ -289,8 +315,8 @@ async function until(fn, ms) {
   await addPicture(M, 'nowLater');
   ok('B a picture she adds comes to Pat', !!(await until(async () => has(await onPhone(T, mia), 'nowLater'), 15000)), await onPhone(T, mia));
   await M.evaluate(() => { state.pregnancy.moments.push({ id: 'm-nowSlow', photoId: 'nowSlow', week: 21, note: '', at: Date.now() }); persist(); render(); });
-  await journeyNames('nowSlow'); await sleep(1500);
-  ok('(the entry is on Pat\'s phone before its picture)', await T.evaluate(() => state.pregnancy.moments.some((m) => m.photoId === 'nowSlow') && !PhotoStore.map.nowSlow));
+  await journeyNames('nowSlow');
+  ok('(the entry is on Pat\'s phone before its picture)', !!(await until(() => T.evaluate(() => state.pregnancy.moments.some((m) => m.photoId === 'nowSlow') && !PhotoStore.map.nowSlow), 15000)));
   await M.evaluate((png) => PhotoStore.set('nowSlow', png, { preg: true }), PNG);
   ok('B one that arrives after the entry that names it comes too', !!(await until(async () => has(await onPhone(T, mia), 'nowSlow'), 15000)), await onPhone(T, mia));
   await M.evaluate(() => { state.pregnancy.moments = state.pregnancy.moments.filter((m) => m.photoId !== 'nowLater'); PhotoStore.del('nowLater'); persist(); render(); });
@@ -372,12 +398,16 @@ async function until(fn, ms) {
   ok('D nor does a keepsake of someone else\'s pregnancy', never(h, 'bornLate'), h);
   ok('D nor one that nothing names any more, though she still has it', never(h, 'nowLoose'), h);
   // The phone he already had opens on its own copy of his record, and the newer one follows.
-  await reopen(T); await booted(T, pat);
+  let held = await reopenHeld(T, mia); h = await onPhone(T, mia);
+  ok('(his newer record waits; her pregnancy has come with its picture, and the one only the newer record names is not here)', held.up && held.inHand && held.hers && held.pic && never(h, 'bornScan') && HIS.every((id) => h.app.includes(id)), { held, h });
+  await letGo(T);
   ok('D on the phone he had, a keepsake that arrives after the page opened brings its pictures', !!(await until(async () => has(await onPhone(T, mia), 'bornScan'), 15000)), await onPhone(T, mia));
   await T2.evaluate(() => { state.pregnancyArchive = state.pregnancyArchive.filter((a) => a.bornBabyId !== 'b2'); persist(); });
   ok('D when he removes his keepsake, its pictures go from the app', !!(await until(async () => { const x = await onPhone(T2, mia); return HIS.every((id) => !x.app.includes(id)) && x.app.includes('nextScan'); }, 8000)), await onPhone(T2, mia));
   await until(async () => !((await adminGet('users/' + pat)).pregnancyArchive || []).some((a) => a.bornBabyId === 'b2'), 15000);
-  await reopen(T); await booted(T, pat);
+  held = await reopenHeld(T, mia); h = await onPhone(T, mia);
+  ok('(his newer record waits, and until it comes his keepsake\'s pictures are still on that phone)', held.up && held.inHand && held.hers && held.pic && HIS.every((id) => h.app.includes(id)), { held, h });
+  await letGo(T);
   ok('D and from his other phone, once Cubby opens there', !!(await until(async () => { const x = await onPhone(T, mia); return HIS.every((id) => !x.app.includes(id)) && x.app.includes('nextScan'); }, 15000)), await onPhone(T, mia));
   await share(M, []);
   ok('D when she stops sharing, the app holds none of hers', !!(await until(async () => !(await onPhone(T2, mia)).app.length, 15000)), await onPhone(T2, mia));
@@ -386,24 +416,25 @@ async function until(fn, ms) {
   await done();
   };
 
-  await run('', process.env.STORE_JS ? fs.readFileSync(process.env.STORE_JS, 'utf8') : null);
+  for (let t = 0; t < TIMES; t++) await run(t ? '-t' + t : '', process.env.STORE_JS ? fs.readFileSync(process.env.STORE_JS, 'utf8') : null);
   if (SELF_TEST) {
     console.log('\nbroken copies: each must turn its own rows red');
     const COPIES = [
       ['it listens to the whole address', "    var at = hhRef.collection('pregnancy').doc(owner).collection('photos');\n", "    var at = hhRef.collection('pregnancy').doc(owner).collection('photos'); at.onSnapshot(function (s) { handlePregPhotoSnap(s, otherPregPhotoIds); }, function () {});\n", 'A', ['A and what she kept after the loss', 'A nor what she kept after the birth', 'A and on a phone that already had them']],
       ['an entry need not be a birth', 'if (a && a.bornBabyId && (', 'if (a && (', 'D', ['D a loss never brings']],
       ['the cards are passed over', 'add(data.moments, data.journey && data.journey.saved);', 'add(data.moments);', 'A', ['A once she shares it']],
-      ['his record comes and nothing follows', '    savePregArchiveCache(uidNow);\n    keptPregPhotosChanged();\n', '    savePregArchiveCache(uidNow);\n', 'D', ['D on the phone he had']],
+      ['his record comes and nothing follows', '    savePregArchiveCache(uidNow);\n    keptPregPhotosChanged();\n', '    savePregArchiveCache(uidNow);\n', 'D', ['D on the phone he had', 'D and from his other phone']],
       ['one no longer named is still listened to', 'if (same && names[raw]) return;', 'if (same) return;', 'B', ['B one her pregnancy stops naming']],
       ['he changes it here and nothing follows', 'savePregArchiveCache(holder()); keptPregPhotosChanged();', 'savePregArchiveCache(holder());', 'D', ['D when he removes his keepsake']],
       ['what is let go stays in the app', '      dropOtherPregPhoto(ingestId(raw));\n', '', 'B', ['B when she stops sharing']]
     ];
-    for (let i = 0; i < COPIES.length; i++) {
-      if (i % PARTS !== PART - 1) continue;
+    for (let k = 0; k < COPIES.length * TIMES; k++) {
+      const i = Math.floor(k / TIMES);
+      if (COPY ? i !== Number(COPY) : i % PARTS !== PART - 1) continue;
       const [n, a, b, last, rows] = COPIES[i];
       if (STORE.split(a).length !== 2) { ok('broken copy, ' + n + ': its line is found once', false); continue; }
       const p0 = pass, f0 = fail; inCopy = true; red = []; let threw = '';
-      try { await run('-c' + i, STORE.replace(a, () => b), last); } catch (e) { threw = String(e && e.message); }
+      try { await run('-c' + k, STORE.replace(a, () => b), last); } catch (e) { threw = String(e && e.message); }
       inCopy = false; pass = p0; fail = f0;
       const staged = red.filter((r) => r[0] === '(');
       ok('broken copy, ' + n + ': its own rows red', !threw && !staged.length && rows.every((r) => red.some((x) => x.startsWith(r))), { threw, red });
