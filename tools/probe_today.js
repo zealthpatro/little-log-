@@ -73,15 +73,16 @@ const TICK = (mins) => {
     await page.setViewport({ width: o.w || 390, height: o.h || 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const url = BASE + '/app/?e2e=1' + (o.before ? BEFORE : '');
     await page.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
-    await page.evaluate((s, seen, bytes) => {
+    await page.evaluate((s, seen, bytes, calm) => {
       localStorage.setItem('cubby-quick-uid', 'local');
       localStorage.setItem('little-log-v1', JSON.stringify(s));
       localStorage.setItem('little-log-photos-v1', JSON.stringify(bytes));
       localStorage.setItem('cubby-seen-local', JSON.stringify(seen));
       localStorage.setItem('cubby-prompts:local', JSON.stringify({ first_log_invite: { done: 1, day: 'answered' } }));
       Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-theme') === 0) localStorage.removeItem(k); });
+      if (calm) localStorage.setItem('cubby-rhythm-hidden-local', '1');   // the rhythm card closed, as most of a day has it
     }, fam(T, o), Object.assign({ tip_getstarted: 1, tip_logguide: 1, home: 1, log: 1, album: 1, health: 1, welcome: 1, install: 1, leftnote: 1, gs: 1 }, o.note ? {} : { tip_picturedoor: 1 }),
-      { p0: PX, p1: PX, p2: PX });
+      { p0: PX, p1: PX, p2: PX }, !!o.calm);
     await page.reload({ waitUntil: 'networkidle2' });
     await sleep(900);
     await page.evaluate((sam, away) => {
@@ -101,10 +102,6 @@ const TICK = (mins) => {
       page = await open(o);
       const r = Object.assign({ name: o.name }, await read(page));
       if (shot) await page.screenshot({ path: path.join(OUT, o.name.replace(/[^a-z0-9]+/gi, '-') + '.png') });
-      if (o.tighter) {   // what six pixels inside the contract would win: no box above the headline, a heading gap under it
-        await page.addStyleTag({ content: '.td-answer{padding-top:0!important}.td-answer h2{margin-bottom:12px!important}' });
-        await sleep(200); r.tighter = (await page.evaluate(READ)).tiles;
-      }
       if (o.scrolled) {   // one swipe of a screen: where the photo is then
         await page.evaluate(() => { const s = document.getElementById('scroll'); s.scrollTo(0, s.clientHeight); }); await sleep(300);
         const h = await page.evaluate(READ); r.afterOneScreen = { hero: h.hero, navTop: h.navTop, view: h.view };
@@ -117,12 +114,20 @@ const TICK = (mins) => {
 
   const VPS = [[390, 844], [375, 667], [320, 568]], HOURS = [['night', 3, 12], ['morning', 8, 0], ['day', 14, 13], ['evening', 20, 0]];
   for (const [w, h] of VPS) for (const [part, hh, mm] of HOURS) for (const note of [true, false]) {
-    await one({ name: `${w}x${h} ${part} ${note ? 'note' : 'plain'}`, T: clock(hh, mm), w, h, note, tighter: part === 'night', scrolled: part === 'night' && !note }, part === 'night' || (w === 390 && !note));
+    await one({ name: `${w}x${h} ${part} ${note ? 'note' : 'plain'}`, T: clock(hh, mm), w, h, note, scrolled: part === 'night' && !note }, part === 'night' || (w === 390 && !note));
   }
   for (const [w, h] of VPS) await one({ name: `${w}x${h} night before`, T: clock(3, 12), w, h, before: true }, true);
+  // like for like: the rhythm card closed on both homes (on the Home from before it stands above the quick log)
+  for (const [w, h] of VPS) { await one({ name: `${w}x${h} night before calm`, T: clock(3, 12), w, h, before: true, calm: true }, true); await one({ name: `${w}x${h} night calm`, T: clock(3, 12), w, h, calm: true }, false); }
+  // the small phones with something to hand over, with a nap running, and both
+  for (const [w, h] of [[375, 667], [320, 568]]) for (const [part, hh, mm] of [['night', 3, 12], ['day', 14, 13]]) {
+    await one({ name: `${w}x${h} ${part} sam`, T: clock(hh, mm), w, h, sam: true }, true);
+    await one({ name: `${w}x${h} ${part} timer`, T: clock(hh, mm), w, h, timer: true }, part === 'night');
+    await one({ name: `${w}x${h} ${part} sam note`, T: clock(hh, mm), w, h, sam: true, note: true }, false);
+  }
   for (const [w, h] of VPS) await one({ name: `${w}x${h} night one row note`, T: clock(3, 12), w, h, note: true, one: true }, false);
   for (const [part, hh, mm] of [['day', 14, 13], ['night', 3, 12], ['evening', 20, 0]]) {
-    for (const st of ['sam', 'empty', 'more', 'rest', 'timer']) await one(Object.assign({ name: `390x844 ${part} ${st}`, T: clock(hh, mm) }, { [st]: true }), part === 'day');
+    for (const st of ['sam', 'empty', 'more', 'rest', 'timer']) await one(Object.assign({ name: `390x844 ${part} ${st}`, T: clock(hh, mm) }, { [st]: true }), part !== 'evening' || st === 'sam');
     await one({ name: `390x844 ${part} sam note`, T: clock(hh, mm), sam: true, note: true }, false);
   }
 
