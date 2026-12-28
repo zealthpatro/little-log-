@@ -37,6 +37,7 @@ const SELF_TEST = process.argv.includes('--self-test');
 const RULES = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
 
 if (!process.env.SAVES_INNER) {
+  for (const a of process.argv.slice(2)) if (!/^--(self-test|part=(\d+\/\d+|closed))$/.test(a)) { console.error('not an argument of this test: ' + a); process.exit(2); }
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-saves-'));
   fs.writeFileSync(path.join(scratch, 'firestore.rules'), RULES);
   fs.writeFileSync(path.join(scratch, 'firebase.json'), JSON.stringify({
@@ -47,7 +48,7 @@ if (!process.env.SAVES_INNER) {
   const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '/opt/homebrew/opt/openjdk/bin';
   try {
     execFileSync(path.join(__dirname, 'node_modules', '.bin', 'firebase'), ['emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT,
-      '--config', path.join(scratch, 'firebase.json'), `node ${JSON.stringify(__filename)}${process.argv.slice(2).filter((x) => /^--(self-test|part=\d+\/\d+)$/.test(x)).map((x) => ' ' + x).join('')}`],
+      '--config', path.join(scratch, 'firebase.json'), `node ${JSON.stringify(__filename)}${process.argv.slice(2).filter((x) => /^--(self-test|part=(\d+\/\d+|closed))$/.test(x)).map((x) => ' ' + x).join('')}`],
     { cwd: scratch, env: Object.assign({}, process.env, { SAVES_INNER: '1', PATH: javaBin + ':' + process.env.PATH }), stdio: 'inherit' });
   } catch (e) { process.exitCode = e.status || 1; }
   return;
