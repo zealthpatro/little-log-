@@ -25,6 +25,9 @@ const SET = { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', seen: { home:
 const baby = { id: 'b1', name: 'Ivy', birth: now - 35 * DAY, feedType: 'breast' };
 const withFeeds = (events) => ({ babies: [baby], activeBabyId: 'b1', events, settings: SET,
   timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, illnesses: [], notes: [], pregnancy: null });
+/* A broken copy: put an old line back into the page's own function and run the same row against it.
+   Throws if the line to replace is not there, so a later edit cannot leave the copy unbroken and still "red". */
+const BRK = "(name, from, to) => { const s = window[name].toString(); if (s.split(from).length !== 2) throw new Error('broken copy: line not found once in ' + name); window[name] = (0, eval)('(' + s.replace(from, () => to) + ')'); }";
 const nursed = (side, hoursAgo) => ({ id: 'f' + side + hoursAgo, babyId: 'b1', type: 'feed', method: 'breast', side, time: now - hoursAgo * HOUR, dur: 10 * 60000 });
 (async () => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
@@ -80,6 +83,14 @@ const nursed = (side, hoursAgo) => ({ id: 'f' + side + hoursAgo, babyId: 'b1', t
   ok('1g a nursing dated ahead is not "Last time": the line says left side, 3h ago', /^Last time: left side, .*ago$/.test(lg || ''), lg);
   ok('1g the pick this replaced (newest nursing, ahead or not) would have said right, so this row can go red', ahead.oldPick === 'right' && ahead.oldIsAhead, ahead);
   ok('1g which side is lit is unchanged (still the newest entry, right)', ahead.lit === 'right', ahead);
+  // Broken copies of 1g and 1f: the old line back in the page's own function, the same row read again.
+  await page.evaluate((B) => { (0, eval)(B)('openFeed', "&&!(e.time>now())", ''); openFeed(); }, BRK); await sleep(400);
+  const lgOld = await sideLine();
+  ok('1g broken copy (any nursing, ahead or not): the line says right side, so 1g goes red', /^Last time: right side/.test(lgOld || ''), lgOld);
+  await load(withFeeds([nursed('right', 30)]));
+  await page.evaluate((B) => { (0, eval)(B)('feedLastSideLine', " || now()-d.lastSideAt>86400000", ''); openFeed(); }, BRK); await sleep(400);
+  const lfOld = await sideLine();
+  ok('1f broken copy (no 24-hour limit): the line is back after 30 hours, so 1f goes red', /^Last time: right side/.test(lfOld || ''), lfOld);
   await load(withFeeds([{ id: 'x', babyId: 'b1', type: 'feed', method: 'bottle', amount: 90, unit: 'ml', time: now - HOUR }]));
   const bottle = await feedCard();
   await page.evaluate(() => { openFeed(); feedDraft.method = 'breast'; renderFeedSheet(); }); await sleep(400);

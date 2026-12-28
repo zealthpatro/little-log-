@@ -92,6 +92,9 @@
  * Pass an explicit base URL. The default is deliberately NOT 8080: a stale server from another
  * checkout on a shared port grades that tree and reports PASS on work you never wrote.
  */
+/* A broken copy: put an old line back into the page's own function and run the same row against it.
+   Throws if the line to replace is not there, so a later edit cannot leave the copy unbroken and still "red". */
+const BRK = "(name, from, to) => { const s = window[name].toString(); if (s.split(from).length !== 2) throw new Error('broken copy: line not found once in ' + name); window[name] = (0, eval)('(' + s.replace(from, () => to) + ')'); }";
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv[2] || 'http://localhost:19437';
@@ -469,9 +472,10 @@ const contractions = (n, gapMin, durSec) => {
        hours; across a clock change that is an hour off her time of day, and typed within an hour of midnight it
        fell onto the next or the previous day, so the calendar count gave back 21w6d. Both dates are now put at
        08:00 on whole calendar days, like a picked date. Winter and summer, 23:30 and 00:30, in two zones. */
-    const typed = async (tz) => {
+    const typed = async (tz, broken) => {
       await zone(tz);
-      return page.evaluate(() => {
+      return page.evaluate((B, broken) => {
+        if (broken) (0, eval)(B)('savePregnancy', 'lmp=pregDayAt8(now(), -(w*7+dd)); dueDate=pregDayAt8(now(), 280-(w*7+dd));', 'lmp=now()-(w*7+dd)*86400000; dueDate=lmp+PREG_TERM;');
         const L = (y, mo, d, h, mi) => new Date(y, mo, d, h, mi, 0, 0).getTime();
         const out = [];
         for (const [name, t] of [['January 23:30', L(2027, 0, 15, 23, 30)], ['January 00:30', L(2027, 0, 15, 0, 30)], ['July 23:30', L(2027, 6, 15, 23, 30)], ['July 00:30', L(2027, 6, 15, 0, 30)]]) {
@@ -486,10 +490,12 @@ const contractions = (n, gapMin, durSec) => {
           } finally { window.__clockPin = null; }
         }
         return out;
-      });
+      }, BRK, !!broken);
     };
     for (const tz of ['Europe/London', 'America/New_York']) {
       const rows = await typed(tz);
+      const old = await typed(tz, true);
+      ok(tz + ': broken copy (savePregnancy with the old 24-hour line back): saved, and no longer 22w0d every time, so the row above goes red', old.length === 4 && old.every((x) => x.saved) && old.some((x) => x.done !== 154), old.map((x) => [x.name, x.done]));
       ok(tz + ': all four saves happened (not passing on nothing)', rows.length === 4 && rows.every((x) => x.saved), rows);
       ok(tz + ': 22 weeks 0 days typed at 23:30 or 00:30, winter or summer, comes back as 22w0d, both dates at 08:00', rows.every((x) => x.done === 154 && x.wk === 22 && x.dueHour === 8 && x.lmpHour === 8), rows);
       ok(tz + ': the old line (24-hour steps from now) gives a day short in at least one of them, so these rows can go red', rows.some((x) => x.oldDone !== 154), rows.map((x) => [x.name, x.oldDone]));
@@ -498,7 +504,8 @@ const contractions = (n, gapMin, durSec) => {
     /* Born at 02:00 on the day she reaches 37 weeks. Her screen said 37 from midnight; the keepsake counted
        elapsed hours from the 08:00 due date and kept "36 weeks", the preterm side of the line. */
     await zone('Europe/London');
-    const born = await page.evaluate(() => {
+    const bornRow = (broken) => page.evaluate((B, broken) => {
+      if (broken) (0, eval)(B)('archiveBornPregnancy', '280-pregCalDays(bornAt, prev.dueDate)', '280-((prev.dueDate-bornAt)/86400000)');
       const L = (y, mo, d, h) => new Date(y, mo, d, h, 0, 0, 0).getTime();
       const due = L(2027, 5, 22, 8), at = (birthAt) => { state.pregnancyArchive = [];
         archiveBornPregnancy({ id: 'pA', ownerUid: 'local', bornBabyId: 'b1', dueDate: due, birthAt: birthAt, moments: [] });
@@ -506,15 +513,20 @@ const contractions = (n, gapMin, durSec) => {
       const screen = (t) => { window.__clockPin = t; try { state.pregnancy = { id: 'pA', ownerUid: 'local', stage: 'expecting', dueDate: due, lmp: null, appts: [], moments: [] }; return pregWeek(); } finally { window.__clockPin = null; } };
       const t0200 = L(2027, 5, 1, 2), eve = L(2027, 4, 31, 23);
       return { at0200: at(t0200), screen0200: screen(t0200), eve: at(eve), screenEve: screen(eve), oldLine: Math.floor((280 - ((due - t0200) / 86400000)) / 7) };
-    });
+    }, BRK, !!broken);
+    const born = await bornRow(false);
     ok('born at 02:00 on her 37-week day: kept as 37 weeks, as her screen said', born.at0200 === 37 && born.screen0200 === 37, born);
     ok('born at 23:00 the night before: 36 weeks, on screen and kept', born.eve === 36 && born.screenEve === 36, born);
     ok('the old line (elapsed hours from 08:00) kept 36 for the 02:00 birth, so this row can go red', born.oldLine === 36, born);
 
     /* Cairo: clocks go forward at midnight on the last Friday of April, so 30 April 2027 has no 00:00; its day
        begins at 01:00. A due date on that day must not drag every other week's start to 01:00 with it. */
+    const bornOld = await bornRow(true);
+    ok('broken copy (the archive with the old elapsed-hours line back): keeps 36 for the 02:00 birth, so the row goes red', bornOld.at0200 === 36 && bornOld.screen0200 === 37, bornOld);
+
     await zone('Africa/Cairo');
-    const cairo = await page.evaluate(() => {
+    const cairoRow = (broken) => page.evaluate((B, broken) => {
+      if (broken) (0, eval)(B)('pregDayShift', 'return dayStartMs(d.getTime());', 'return d.getTime();');
       const L = (y, mo, d, h, mi) => new Date(y, mo, d, h || 0, mi || 0, 0, 0).getTime();
       const p = state.pregnancy; p.lmp = null; p.dueDate = L(2027, 3, 30, 8, 0);
       const noMidnight = new Date(2027, 3, 30, 0, 30, 0, 0).getHours() === 1;
@@ -522,11 +534,14 @@ const contractions = (n, gapMin, durSec) => {
       for (let n = 5; n <= 39; n++) { const s = pregWeekStart(n); if (s !== L(2027, 3, 30 - (40 - n) * 7) || new Date(s).getHours() !== 0) bad.push({ n: n, hour: new Date(s).getHours() }); }
       window.__clockPin = pregWeekStart(40); const at40 = pregWeek(); window.__clockPin = pregWeekStart(40) - 1; const before40 = pregWeek(); window.__clockPin = null;
       return { noMidnight: noMidnight, bad: bad.slice(0, 4), nBad: bad.length, start40Hour: new Date(pregWeekStart(40)).getHours(), at40: at40, before40: before40 };
-    });
+    }, BRK, !!broken);
+    const cairo = await cairoRow(false);
     ok('the page really is on Cairo time, and 30 April 2027 has no midnight there', cairo.noMidnight, cairo);
     ok('weeks 5 to 39 each begin at 00:00 of their own day (35 checked), not at 01:00', cairo.nBad === 0, cairo);
     ok('week 40 begins when that day does (01:00), and the week turns there', cairo.start40Hour === 1 && cairo.at40 === 40 && cairo.before40 === 39, cairo);
 
+    const cairoOld = await cairoRow(true);
+    ok('broken copy (pregDayShift without the last dayStartMs): all 35 other weeks start at 01:00, so the row goes red', cairoOld.nBad === 35 && cairoOld.bad.every((b) => b.hour === 1), cairoOld);
     await page.emulateTimezone(null);
     await load(seed(preg(20, 0)));
   }
