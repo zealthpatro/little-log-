@@ -33,7 +33,7 @@ const CARDS = [
   ['"growing up"', 'child', family(815), 'Bo is growing up'],
   ['the keepsake from the day of birth', 'poster', family(10), 'A keepsake from the day Bo arrived'],
   ['a new milestone and its keepsake', 'nudge', family(80, { milestones: [{ id: 'm1', babyId: 'b1', title: 'First smile', achievedAt: NOW - D }] }), 'Bo just reached'],
-  ['add a photo', 'nudge', family(80), 'Add a photo in Album'],
+  ['add a photo', 'nudge', family(80), 'Add a photo in Moments'],   // the bar says Moments now (app/today.js); her quiet Home would say so too
   ['what babies are working on', 'nudge', family(80, { photos: [{ id: 'p1', babyId: 'b1', photoId: 'x', createdAt: NOW - 3 * D }] }), 'lots of babies are working on'],
   ['the good read', 'good-read', family(80), 'A good read for you'],
 ];
