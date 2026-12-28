@@ -274,8 +274,8 @@ function runner(browser, broken) {
       // whether a hint is drawn today is the teaching ledger's own question (app/teach.js), not this one.
       const read = async (o) => { const p = await open(o);
         const sheet = async (js) => { await run(p, js); await sleep(250); const t = await text(p, '#sheet.show'); await run(p, 'closeSheet()'); await sleep(150); return t; };
-        const r = { activity: await sheet('openActivity()'), picker: await sheet('openAvatarPicker()'), card: await sheet('openMemoryCard()') };
-        await run(p, "CubbyGuide.chapter('activity')"); await sleep(300); r.guide = await text(p, '.lg-get'); await run(p, 'CubbyGuide.close()'); await sleep(150);
+        const r = { activity: await sheet('openActivity()'), picker: await sheet('openAvatarPicker()'), card: await sheet('openMemoryCardChooser()') };
+        await run(p, "CubbyGuide.open();CubbyGuide.chapter('activity')"); await sleep(300); r.guide = await text(p, '.lg-get'); await run(p, 'CubbyGuide.close()'); await sleep(150);
         r.marks = await p.evaluate(() => { const real = window.coachMark, got = {}; window.coachMark = function (tab, title) { got[tab] = title; return ''; };
           try { go('album'); render(); go('log'); render(); } finally { window.coachMark = real; } go('home'); return got; });
         await p.done(); return r; };
