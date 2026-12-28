@@ -18,6 +18,8 @@
  *
  *   node saves-ask-first-emulator.test.js     SAVES_ONLY=P1,E for some rows
  *   --self-test: the app with one half taken out at a time; the row for that half must turn red. SAVES_COPIES=1,4 for some.
+ *   A copy whose row could not be staged is staged again, three times at most, each printed; the app's own rows are not.
+ *   SAVES_SLOW=6: every page has a sixth of the machine.
  *   --part=1/5: every fifth row, or with --self-test every fifth copy.
  */
 'use strict';
@@ -54,11 +56,11 @@ if (!process.env.SAVES_INNER) {
   return;
 }
 
-let pass = 0, fail = 0, inCopy = false, red = [];
+let pass = 0, fail = 0, inCopy = false, red = [], missed = ''; // missed: the first staging that did not come about, and what was found instead
 const ok = (n, c, extra) => {
   const at = inCopy ? '     |  ' : '  ';
   if (c) { pass++; if (!inCopy) console.log(at + 'ok   ' + n); return; }
-  fail++; red.push(n); console.log(at + (inCopy ? 'red  ' : 'FAIL ') + n + (extra === undefined ? '' : '\n' + at + '     got: ' + JSON.stringify(extra).slice(0, 700)));
+  fail++; red.push(n); if (n.startsWith('(')) missed = missed || n + (extra === undefined ? '' : ' ' + JSON.stringify(extra).slice(0, 500)); console.log(at + (inCopy ? 'red  ' : 'FAIL ') + n + (extra === undefined ? '' : '\n' + at + '     got: ' + JSON.stringify(extra).slice(0, 700)));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms) => { const stop = Date.now() + ms; for (;;) { const v = await Promise.resolve(fn()).catch(() => null); if (v || Date.now() > stop) return v || null; await sleep(150); } };
@@ -78,6 +80,7 @@ const write = async (p, o) => { const r = await fetch(DOCS + p, { method: 'PATCH
 
 // SAVES_HERS: Mia's phone runs another build's store (an older version beside this one).
 const HERS = process.env.SAVES_HERS ? fs.readFileSync(process.env.SAVES_HERS, 'utf8') : null;
+const SLOW = Number(process.env.SAVES_SLOW) || 1;
 const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
 
 (async () => {
@@ -106,6 +109,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       // What the app says in the console; Firestore's own lines about a lost connection are not the app's.
       P.on('console', (m) => { if (/^(warn|error)/.test(m.type())) (/@firebase|Failed to load resource|net::|WebChannel/.test(m.text()) ? P.__sdk : P.__said).push(m.text().slice(0, 260)); });
       P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
+      if (SLOW > 1) await P.emulateCPUThrottling(SLOW);
       await P.setRequestInterception(true);
       await P.setBypassServiceWorker(true); // or a second open is answered from the app's own cache
       P.on('request', (rq) => {
@@ -395,13 +399,15 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       const N = await again(ctx); await until(() => parts(N).length, 20000); await settle(P, N); await verdict('S', F, P, N, NOTE[1], ROBIN[1], true);
     }
     /* What a closed tab left, taken up by one of the others. What one tab writes or clears away reaches another through the browser, in its own time; the locks do not wait for it.
-       LATE stages that: for the first 300 ms after it first looks, a tab reads the copy as it was some time before. */
-    const LATE = (had) => { const get = Storage.prototype.getItem, del = Storage.prototype.removeItem, first = {}, done = {}; window.__took = []; window.__gone = 0; window.__older = 0;
+       LATE stages that: for the first 300 ms after it first looks, a tab reads the copy as it was some time before. The browser
+       can hand out a late read by itself as well, before the staged one is due: then a tab was given the copy after another
+       had cleared it away, and that is the same thing. Both clocks are the machine's, so the two tabs' times compare. */
+    const LATE = (had) => { const get = Storage.prototype.getItem, del = Storage.prototype.removeItem, first = {}, done = {}; window.__took = []; window.__gone = 0; window.__older = 0; window.__cleared = {}; window.__given = {}; const clock = () => performance.timeOrigin + performance.now();
       if (!had) { had = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^cubby-outbox:/.test(k)) had[k] = get.call(localStorage, k); } }
-      Storage.prototype.removeItem = function (k) { if (had[k]) { window.__took.push(Date.now()); done[k] = 1; } return del.call(this, k); };
-      Storage.prototype.getItem = function (k) { const r = get.call(this, k); if (!had[k] || done[k]) return r; first[k] = first[k] || Date.now(); if (Date.now() - first[k] > 300 || r === had[k]) return r; if (r === null) window.__gone++; else window.__older++; return had[k]; }; };
-    // The browser would not clear a copy away, the first time it is asked to.
-    const STUCK = () => { const del = Storage.prototype.removeItem, set = Storage.prototype.setItem; window.__took = []; Storage.prototype.removeItem = function (k) { if (/^cubby-outbox:.*:2$/.test(k) && localStorage.getItem(k)) { window.__took.push(Date.now()); if (!localStorage.getItem('zz-stuck')) { set.call(localStorage, 'zz-stuck', '1'); return undefined; } } return del.call(this, k); }; };
+      Storage.prototype.removeItem = function (k) { if (had[k]) { window.__took.push(Date.now()); done[k] = 1; const r = del.call(this, k); window.__cleared[k] = clock(); return r; } return del.call(this, k); };
+      Storage.prototype.getItem = function (k) { const r = get.call(this, k); if (!had[k] || done[k]) return r; first[k] = first[k] || Date.now(); if (r === had[k]) window.__given[k] = clock(); if (Date.now() - first[k] > 300 || r === had[k]) return r; if (r === null) window.__gone++; else window.__older++; return had[k]; }; };
+    // The browser would not clear a copy away for the tab that asks first, however often that one asks.
+    const STUCK = () => { const del = Storage.prototype.removeItem, set = Storage.prototype.setItem, me = Math.random().toString(36).slice(2); window.__took = []; Storage.prototype.removeItem = function (k) { if (/^cubby-outbox:.*:2$/.test(k) && localStorage.getItem(k)) { window.__took.push(Date.now()); const who = localStorage.getItem('zz-stuck'); if (!who || who === me) { set.call(localStorage, 'zz-stuck', me); return undefined; } } return del.call(this, k); }; };
     // What the closing page does with its place, in its own order; kept beside, for nobody can ask it afterwards.
     const TELL = () => { if (!window.LockManager) return; const set = Storage.prototype.setItem, real = LockManager.prototype.request, say = (w) => set.call(localStorage, 'zz-closing', (localStorage.getItem('zz-closing') || '') + w + ' ');
       LockManager.prototype.request = function (name, ...a) { const f = a.pop(); return real.call(this, name, ...a, (l) => { const r = f(l); if (l && /^cubby-outbox:/.test(name) && r && r.then) r.then(() => say('place-free')); return r; }); };
@@ -432,10 +438,11 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       // One tab carries what all of them send, but each asks for itself: two that asked are two that took it up. And what each send held, with a mark that is the same for the same contents.
       const tale = [Q, U].map((x, i) => { const at = x.__t.filter((e) => e[0] === 'write').slice(-x.__wire.length); return { asked: x.__t.filter((e) => e[0] === 'ask' && e[1] >= from).map((e) => e[1] - from), sent: x.__wire.map((b, j) => [j, b]).filter(([j, b]) => j >= w[i] && /"fieldPaths":\[[^\]]*app\./.test(b)).map(([j, b]) => { const held = b.slice(b.indexOf('"fields"'), b.indexOf('"updateMask"')); return [at[j][1] - from, (/"fieldPaths":\[([^\]]*)\]/.exec(b) || [])[1], (held.match(/"given":\{"booleanValue":true\}/g) || []).length + ' given', require('crypto').createHash('md5').update(held.split(/[{},\[\]]/).sort().join()).digest('hex').slice(0, 6)]; }) }; });
       console.log('     ms after he closed it, the first tab and the third: ' + JSON.stringify(tale)); if (R !== 'S2V') ok(R + ' once, by one of the two', sentBy[0] + sentBy[1] === 1, { sentBy, tale });
-      if (R === 'S2A') { const g = await Promise.all(left.map((x) => x.evaluate(() => [window.__gone, window.__older]))); ok('(S2A: one of the two read a copy that was gone)', g[0][0] + g[1][0] > 0, g); }
+      if (R === 'S2A') { const g = await Promise.all(left.map((x) => x.evaluate(() => ({ gone: window.__gone, given: window.__given, cleared: window.__cleared })))), late = (x, y) => Object.keys(x.given).some((k) => y.cleared[k] && x.given[k] > y.cleared[k]);
+        ok('(S2A: one of the two read a copy that was gone)', g[0].gone + g[1].gone > 0 || late(g[0], g[1]) || late(g[1], g[0]), g); }
       if (R === 'S2V') { const g = await Promise.all(left.map((x) => x.evaluate(() => [window.__gone, window.__older]))); ok('(S2V: the one that took it read it without his last change)', g[0][1] + g[1][1] > 0, g); }
       if (R === 'S2B') { const c = (await Q.evaluate(() => localStorage.getItem('zz-closing') || '')).trim().split(' '), at = c.lastIndexOf('pagehide'), free = c.indexOf('place-free', at - 1); console.log('     the closing page: ' + c.slice(-8).join(', ')); ok('(S2B: it heard that it goes, and then that it is hidden)', at >= 0 && c.indexOf('hidden', at) > at, c); ok('S2B it saves nothing once its place is free', free >= 0 && !c.slice(free).includes('saved'), c.slice(-8)); }
-      if (R === 'S2L') { const took = await Promise.all(left.map((x) => x.evaluate(() => window.__took.length))), X = took[0] ? Q : U; left = took[0] ? [U] : [Q]; ok('(S2L: one of them could not clear it away, and it lies there still)', took[0] + took[1] === 1 && Object.keys(await raw(X)).some((k) => /:2$/.test(k)), took); await leave(X, false); await until(async () => !(await boxes(left[0])).length, 6000); }
+      if (R === 'S2L') { const took = await Promise.all(left.map((x) => x.evaluate((t) => window.__took.map((y) => y - t), from))), X = took[0].length ? Q : U; left = took[0].length ? [U] : [Q]; const lie = Object.keys(await raw(X)).map((k) => k.split(':').slice(3).join(':')); ok('(S2L: one of them could not clear it away, and it lies there still)', !took[0].length !== !took[1].length && lie.includes('2'), { 'asked to clear it, ms after he closed it': took, 'lying there': lie }); await leave(X, false); await until(async () => !(await boxes(left[0])).length, 6000); }
       const lies = await boxes(left[0]); ok(R + ' and nothing is left lying about', !lies.length, lies.map((b) => [b.at, b.areas])); if (left.length > 1) await left.pop().close(); await verdict(R, F, P, left[0], ROBIN[1], R === 'S2V' ? NOTE[1] : () => true, true);
     }
     if (want('S2W')) {
@@ -725,8 +732,13 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     for (let i = 0; i < COPIES.length; i++) {
       if (!mine(i) || (MUT.length && !MUT.includes(i + 1)) || (ask && closed !== COPIES[i][1].every((R) => CLOSED.includes(R)))) continue;
       const [name, rows, pairs] = COPIES[i], before = [pass, fail]; console.log('\nCOPY ' + (i + 1) + '. ' + name + ' (' + rows.join(', ') + ' must turn red)');
-      let whole = '', caught = []; inCopy = true;
-      for (const R of rows) { red = []; try { await run('c' + (i + 1), { store: swap(STORE, pairs) + '\n;window.__copy = 1;\n' }, [R]); } catch (e) { whole = String(e && e.message).slice(0, 200); } const real = red.filter((x) => !x.startsWith('(')); if (red.some((x) => x.startsWith('('))) whole = whole || red.find((x) => x.startsWith('(')); if (real.length) caught.push(R); }
+      let whole = '', caught = []; inCopy = true; let store = ''; try { store = swap(STORE, pairs) + '\n;window.__copy = 1;\n'; } catch (e) { whole = String(e && e.message).slice(0, 200); }
+      // A row that was not staged says nothing about the copy, red or green: it is staged again. Three misses stay red.
+      for (const R of store ? rows : []) for (let go = 1; ; go++) {
+        red = []; missed = ''; try { await run('c' + (i + 1) + (go > 1 ? 'x' + go : ''), { store }, [R]); } catch (e) { missed = missed || 'it threw: ' + String(e && e.message).slice(0, 200); }
+        if (!missed) { if (red.length) caught.push(R); break; }
+        console.log('     NOT STAGED, time ' + go + ' of 3: ' + missed); if (go === 3) { whole = whole || missed; break; }
+      }
       inCopy = false; [pass, fail] = before; ok('caught: ' + name, caught.length === rows.length && !whole, { red: caught, not_staged: whole });
     }
     await browser.close(); console.log('\n' + pass + ' passed, ' + fail + ' failed\n' + (fail ? 'SAVES-ASK-FIRST SELF-TEST: FAIL' : 'SAVES-ASK-FIRST SELF-TEST: PASS')); process.exit(fail ? 1 : 0);
