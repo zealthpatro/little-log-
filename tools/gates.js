@@ -403,6 +403,7 @@ const TREE = [
   { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
   { name: 'glucose-unit',   cmd: ['node', 'test/glucose-unit.test.js', '--self-test'] }, // a glucose reading keeps the unit it was taken in: the visit report, the list of readings, and as it is saved
+  { name: 'end-sheet',      cmd: ['node', 'test/end-sheet.test.js', '--self-test'] }, // the closing sheet closes the pregnancy it was opened on, never one that took its place while it was up
   { name: 'half-typed',     cmd: ['node', 'test/half-typed.test.js', '--self-test'] }, // an allergy half typed for one child is never in another child's box, nor a due date typed earlier in a form opened now
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
   { name: 'kept-list',      cmd: ['node', 'test/kept-list.test.js'] },      // what she keeps after a pregnancy, on more than one device: each sends its own changes, entry by entry (with its broken copies)

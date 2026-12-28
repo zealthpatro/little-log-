@@ -3507,7 +3507,7 @@ window.cubbyEmptyPage=function(){
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
   _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
   photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft={};
-  momentsBrowseOpen=false; albumFilter='all'; _doneShot=null;   // her Album as she left it, and the photo she just finished
+  momentsBrowseOpen=false; albumFilter='all'; _doneShot=null; endSheetFor=null;   // her Album as she left it, and the photo she just finished
   // And what the other files keep: each has its own forget().
   try{ window.CubbyVaxCard.forget(); }catch(e){}
   try{ window.CubbyVoice.forget(); }catch(e){}
@@ -16255,6 +16255,10 @@ function saveEditPregnancy(){
   }
   persist(); closeSheet(); render(); toast('Updated');
 }
+/* The closing sheet is for the pregnancy it was opened on, as it stood then: not one started since on her other phone, nor
+   the same one once a test was positive or the baby was born there. This phone takes that in while the sheet is up. */
+let endSheetFor=null;
+function endSheetOf(p){ return [p.createdAt,p.stage,p.bornBabyId].join(); }
 function confirmEndPregnancy(){
   const p=state.pregnancy; if(!p){ closeSheet(); return; }
   // Owner-only, and gated HERE rather than only inside endPregnancy(). This sheet is written for
@@ -16263,6 +16267,7 @@ function confirmEndPregnancy(){
   // that is fine. The buttons are hidden for non-owners now; this stops a stale render reaching it.
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
   if(!pregSwapReady()) return;
+  endSheetFor=endSheetOf(p);
   if(p.stage==='planning'){
     /* "your planning checklist and notes" undersold this button by a mile: it also deletes every
        period start date and every observation she has kept, sometimes a year of them, and the
@@ -16333,6 +16338,7 @@ function endPregnancy(keep){
   // their local state while the cloud delete silently no-op'd, leaving them confused).
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
   if(!pregSwapReady()){ closeSheet(); return; }
+  if(endSheetFor!==null && endSheetFor!==endSheetOf(p)){ closeSheet(); render(); return; }   // nothing is cleared or kept: she sees what is there now
   widgetWipe('endPregnancy');   // the press-and-hold menu and the widget empty before anything else happens
   // Capture who was sharing this journey BEFORE pregClear() wipes the sharing state. They are the
   // people whose home was showing the cheerful week hero; each must land on the calm holding screen,
