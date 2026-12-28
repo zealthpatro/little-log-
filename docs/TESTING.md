@@ -86,6 +86,10 @@ the full suite, the train's push ran `--no-browser` again, and the push to `main
   (each 6.9-12.5 min on the times of four PR runs that day; 2 parts would have reached 18.3), and `gates`, the
   required context, is their aggregator, held by `ci-tier` to the same rules as `emulator`. No gate was
   removed, shortened or given a longer limit. No gate in the tier needs another to have run first.
+- **A gate that would wait its turn on the Mac can run on GitHub instead** (Dec 2026). Push the branch to
+  `try/<name>` with `Gates: name,name` in the tip's commit message: `.github/workflows/try.yml` runs those gates, on up
+  to five machines (`tools/try_gates.js`). It is not a required check and lets nothing merge. The repository is
+  public: work that must not be read before it ships stays on the Mac.
 - **The browser tier runs on CI, not yet as a required check** (test-speed plan items 4-7, 28 Nov 2026).
   The `tree` matrix runs the whole tree tier in 8 shards on Linux (`CHROME_PATH=/usr/bin/google-chrome`,
   `TZ=Asia/Dubai`, puppeteer-core@25.2.1, a `~/Downloads` so the downloads guard is on), and the emulator
