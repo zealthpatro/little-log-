@@ -94,6 +94,8 @@
   var outboxSaved = false;   // an outbox for this page is in localStorage now
   var leavingNow = false;    // the page is hidden or going away: its outbox holds the entries too, not only the areas
   var outboxAt = null, letGoOutbox = null; // this tab's own place for it: '' for the first open tab, ':2', ':3' for more; null: none yet
+  var outboxFrom = '', placeGone = false;  // a name for this stay in that place, new each time one is claimed; given away, though the page may live on
+  var takenFrom = {}, lastLooks = {};      // the stays whose copies this page took up: it holds a lock for each; and the copies it has yet to clear away
   var outboxWatch = {};      // the places of other tabs this one waits in line for
   /* An area of the family's record this phone changed goes out only after the server has been asked (askFamily, below). */
   var blobHeld = 0;          // since when a changed area waits for that answer; 0: none does
@@ -1515,7 +1517,7 @@
     unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null; replayLater = null;
     blobHeld = 0; askTurn++; asking = false; askFails = 0; clearTimeout(askTimer); askTimer = null;
     hhOwnPending = true; hhAppSer = null; eventsIn = false; leavingNow = false;
-    outboxAt = null; outboxWatch = {}; if (letGoOutbox) { letGoOutbox(); letGoOutbox = null; }
+    outboxAt = null; outboxWatch = {}; letGoPlace(); placeGone = false;
     unsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
@@ -4454,7 +4456,7 @@
     // it belongs to; the stored copy goes once both are back in memory, where the next hide saves them again.
     // From then on it holds only what is still owed, and stays until the server has it.
     var outbox = null, watching = false;
-    claimOutbox(outboxKey(user.uid, hid), function () { outbox = readOutbox(user.uid, hid); takeUpOutbox(outbox); outboxBack(); });
+    claimOutbox(outboxKey(user.uid, hid), function (ob) { outbox = ob; takeUpOutbox(ob); outboxBack(); });
     function outboxBack() {
       if (outboxAt === null || replayEv || replayHold || !hhHydrated || !eventsIn) return;
       if (outbox && !replayLater) { outbox = null; saveOutbox(); }
@@ -4937,7 +4939,8 @@
     if (applyingRemote) return; // don't echo remote-applied changes back
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 350);
-    saveOutbox();   // the changed areas are on this phone from the tap on, whatever becomes of the page
+    if (placeGone && hhRef && syncUid) claimAgain();   // the page went, and lives on: a change made now needs a place of its own again, and is kept there
+    else saveOutbox();   // the changed areas are on this phone from the tap on, whatever becomes of the page
   }
   /* Who sends what. A running nap or feed goes with every send. The timer and a page that hides (`go` is nothing) send the entries
      and her own documents; a changed area leaves only by way of askFamily. askFamily (`go` is a map) sends the areas it names, each as it
@@ -5249,9 +5252,10 @@
   function saveOutbox() {
     var uid = holder();
     if (!uid || !hhRef || !hhHydrated || outboxAt === null || deletingHere({ uid: uid })) return false;
+    if (placeGone) return true;   // kept with the page's last word, in a place that may be another tab's by now
     try {
       var ob = buildOutbox(), key = outboxKey(uid, hhRef.id) + outboxAt;
-      if (ob) localStorage.setItem(key, JSON.stringify(ob)); else localStorage.removeItem(key);
+      if (ob) { ob.from = outboxFrom; localStorage.setItem(key, JSON.stringify(ob)); } else localStorage.removeItem(key);
       outboxSaved = !!ob;
       return true;
     } catch (e) { return false; }
@@ -5266,34 +5270,66 @@
     try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i) || ''; if (k === key || k.indexOf(key + ':') === 0) all.push(k); } } catch (e) {}
     return all;
   }
-  function readOutbox(uidNow, hid) { return parseOutbox(outboxKey(uidNow, hid) + (outboxAt || '')); }
   function parseOutbox(key) {
     var ob = null;
     try { ob = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
     return ob && typeof ob === 'object' && ob.v === 1 ? ob : null;
   }
-  // The first free place is this tab's, for as long as it lives. A browser without locks, or one that does not answer, has one place.
+  // The first free place is this tab's, for as long as it lives; `done` gets what lies there to take up. A browser without locks, or one that does not answer, has one place.
   function claimOutbox(key, done) {
     var fam = hhRef, n = 1, settled = false;
-    function mine(at) {
+    function mine(at, ob) {
       if (settled || hhRef !== fam) return false;
-      settled = true; outboxAt = at; done();
+      settled = true; outboxAt = at; outboxFrom = Math.random().toString(36).slice(2) + Date.now().toString(36); done(ob);
       return true;
     }
-    if (!navigator.locks || !navigator.locks.request) { mine(''); return; }
-    setTimeout(function () { mine(''); }, 1000);
+    function alone() { mine('', parseOutbox(key)); }
+    if (!navigator.locks || !navigator.locks.request) { alone(); return; }
+    setTimeout(alone, 1000);
     (function next() {
       var at = n === 1 ? '' : ':' + n;
       navigator.locks.request(key + at, { ifAvailable: true }, function (lock) {
         if (!lock) { n++; next(); return undefined; }
-        return mine(at) ? new Promise(function (r) { letGoOutbox = r; }) : undefined;
-      }).catch(function () { mine(''); });
+        return new Promise(function (r) {
+          takeOnce(parseOutbox(key + at), key + at, function (yes) { if (mine(at, yes ? parseOutbox(key + at) : null)) letGoOutbox = r; else r(); });
+        });
+      }).catch(alone);
     })();
   }
-  // A page the browser kept and brings back gave its place away when it went: it claims one like a new tab, and takes up what lies there.
+  // A page the browser kept and brings back gave its place away when it went, and so did one that went and lives on: it claims one like a new tab, and takes up what lies there.
   function claimAgain() {
-    var uidNow = syncUid, hid = hhRef.id;
-    claimOutbox(outboxKey(uidNow, hid), function () { takeUpOutbox(readOutbox(uidNow, hid)); saveOutbox(); });
+    placeGone = false; letGoPlace(); outboxAt = null;
+    claimOutbox(outboxKey(syncUid, hhRef.id), function (ob) { takeUpOutbox(ob); saveOutbox(); });
+  }
+  function letGoPlace() {
+    Object.keys(lastLooks).forEach(function (k) { lastLooks[k](); });
+    if (letGoOutbox) { letGoOutbox(); letGoOutbox = null; }
+    Object.keys(takenFrom).forEach(function (from) { takenFrom[from](); }); takenFrom = {};
+  }
+  /* A copy is taken up by one tab. What one tab writes or clears away another can read a moment late, so a copy that can be read may have
+     been taken already, and nothing written beside it would be seen any sooner. The locks come in one order for all tabs: whoever takes a copy
+     up holds one named after the stay that left it, for as long as this page has its place. Held by another: the copy is left, and looked at
+     once more when that one lets go. No name (an older build's copy), no locks, no answer: it is taken up. Better sent twice than lost. */
+  function takeOnce(ob, k, done) {
+    var from = ob && ob.from, fam = hhRef, settled = false;
+    function end(yes) { if (!settled) { settled = true; done(yes && hhRef === fam); } }
+    if (!from || takenFrom[from] || !navigator.locks || !navigator.locks.request) { end(true); return; }
+    setTimeout(function () { end(true); }, 500);
+    navigator.locks.request('cubby-taken:' + from, { ifAvailable: true }, function (lock) {
+      if (!lock && !settled) lookAgain(k, from);
+      var held = lock && hhRef === fam ? new Promise(function (r) { takenFrom[from] = r; }) : undefined;
+      end(!!lock);
+      return held;
+    }).catch(function () { end(true); });
+  }
+  function lookAgain(k, from) {
+    var fam = hhRef;
+    navigator.locks.request('cubby-taken:' + from, {}, function () {
+      if (hhRef !== fam) return;
+      if (k !== outboxKey(syncUid, fam.id) + outboxAt) { watchOutbox(k); return; }
+      var ob = parseOutbox(k);   // its own place by now, and nothing of its own saved there yet
+      if (ob && ob.from === from) { takeUpOutbox(ob); saveOutbox(); }
+    }).catch(function () {});
   }
   /* Puts back what an outbox holds: by its first snapshots at the start, at once when they have been. Then the baselines
      reapplyPendingBlobEdits returns are not needed: nothing new came from the server, so this tab's own stand. */
@@ -5309,13 +5345,26 @@
     var fam = hhRef;
     if (!navigator.locks || !navigator.locks.request || outboxWatch[k] || k === outboxKey(syncUid, fam.id) + outboxAt) return;
     outboxWatch[k] = true;
-    navigator.locks.request(k, function () {
+    navigator.locks.request(k, {}, function () {
       delete outboxWatch[k];
-      if (hhRef !== fam || !hhHydrated || !eventsIn) return;
-      var ob = parseOutbox(k);
-      if (!ob) return;
-      try { localStorage.removeItem(k); } catch (e) {}
-      takeUpOutbox(ob); saveOutbox();
+      var ob = hhRef === fam && hhHydrated && eventsIn ? parseOutbox(k) : null;
+      if (!ob) return undefined;
+      return new Promise(function (r) {
+        takeOnce(ob, k, function (yes) {
+          if (!yes) { r(); return; }
+          takeUpOutbox(ob); saveOutbox();
+          // Cleared away a second later, or when this page goes: what was read may be a version older than the last, and clearing it now would lose that one unread.
+          var t = setTimeout(look, 1000);
+          function look() {
+            clearTimeout(t); delete lastLooks[k];
+            var last = parseOutbox(k), more = !!last && JSON.stringify(last) !== JSON.stringify(ob), here = hhRef === fam && outboxAt !== null;
+            if (more && here) { takeUpOutbox(last); saveOutbox(); }
+            if (!more || here) { try { localStorage.removeItem(k); } catch (e) {} }   // signed out meanwhile: what nobody has read stays
+            r();
+          }
+          lastLooks[k] = look;
+        });
+      });
     }).catch(function () { delete outboxWatch[k]; });
   }
   window.addEventListener('storage', function (e) {
@@ -5357,11 +5406,16 @@
     saveOutbox();
   }
   function flushOnPageHide(win, doc) {
+    /* A page that goes hears two things, pagehide and hidden, in an order that depends on the browser (one that was hidden already hears only the
+       first), and saves at each. Its place is free for another tab, even if the browser keeps this page, but only after the last of the two:
+       what it saved later would lie in a place that is not its own any more. */
+    var going = false;
+    function gone() { var had = !!letGoOutbox; letGoPlace(); placeGone = placeGone || had; }
     // Capture, so it runs before Firestore's own pagehide handler queues its shutdown behind these writes.
-    win.addEventListener('pagehide', function () { flushPendingPush(); if (letGoOutbox) letGoOutbox(); }, true);   // its place is free for another tab, even if the browser keeps this page
-    win.addEventListener('pageshow', function (e) { if (e.persisted && hhRef && syncUid && outboxAt !== null) claimAgain(); });
+    win.addEventListener('pagehide', function () { going = true; flushPendingPush(); if (doc.visibilityState === 'hidden') gone(); }, true);
+    win.addEventListener('pageshow', function (e) { going = false; if (e.persisted && hhRef && syncUid && outboxAt !== null) claimAgain(); });
     doc.addEventListener('visibilitychange', function () {
-      if (doc.visibilityState === 'hidden') flushPendingPush();
+      if (doc.visibilityState === 'hidden') { flushPendingPush(); if (going) gone(); }
       else { // alive again: only an area still owed stays in it, and an ask the freeze may have cut off is not waited for
         leavingNow = false; if (outboxSaved) saveOutbox();
         if (asking) { askTurn++; asking = false; }

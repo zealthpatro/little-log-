@@ -96,7 +96,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
 
   // For the rows about a change taken back: the listener says of each snapshot whether it took it in or passed over it. Nothing else changes.
   const { sheetsFirstRun, SHEETS } = require(path.join(ROOT, 'test', 'helpers', 'story-off.js'));   // NR and NF add a child by its sheet; what a new account sees first is row SF's
-  let ECHO = false, MANY = false, OLDSHEETS = false; const heard = (st) => { const a = /if \(booted && ([^;]*)\) return; \/\/ our own write echo/; if (!a.test(st)) throw new Error('the listener\'s line was not found'); return st.replace(a, (m, c) => `{ const own = !!doc.metadata.hasPendingWrites, over = booted && (${c}); (window.__echo = window.__echo || []).push([over ? 'passed over' : 'taken in', own ? 'own' : 'server', Date.now()]); if (over) return; } // our own write echo`); };
+  let ECHO = false, MANY = false, OLDSHEETS = false, EARLY = null; const heard = (st) => { const a = /if \(booted && ([^;]*)\) return; \/\/ our own write echo/; if (!a.test(st)) throw new Error('the listener\'s line was not found'); return st.replace(a, (m, c) => `{ const own = !!doc.metadata.hasPendingWrites, over = booted && (${c}); (window.__echo = window.__echo || []).push([over ? 'passed over' : 'taken in', own ? 'own' : 'server', Date.now()]); if (over) return; } // our own write echo`); };
   const run = async (tag, copy, only) => {
     const want = (R) => (!only || only.includes(R)) && (!ONLY.length || ONLY.includes(R));
     const page = async (ctx, older, hold, down, hers) => {
@@ -135,6 +135,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       });
       await P.evaluateOnNewDocument(() => { const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine'); Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return window.__netDown ? false : d.get.call(this); } }); });
       if (OLDSHEETS) await sheetsFirstRun(P);
+      if (EARLY) await P.evaluateOnNewDocument(...EARLY);
       if (down) await P.evaluateOnNewDocument(() => { window.__netDown = true; });
       // Firestore sends one request of a phone's saves at a time, and several at once only when the page came over HTTP/2 (or the server allows it). The emulator speaks HTTP/1.1: with MANY the page says HTTP/2.
       if (MANY) await P.evaluateOnNewDocument(() => { Object.defineProperty(PerformanceResourceTiming.prototype, 'nextHopProtocol', { configurable: true, get: () => 'h2' }); });
@@ -392,31 +393,69 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       await NOTE[0](Q); await sleep(1500); await ROBIN[0](T); await sleep(2500); console.log('     the second tab knew of the first one\'s change: ' + NOTE[1](await here(T))); await leave(Q, false); await leave(T, false);
       const N = await again(ctx); await until(() => parts(N).length, 20000); await settle(P, N); await verdict('S', F, P, N, NOTE[1], ROBIN[1], true);
     }
-    // S2B: the closing page has a quarter of a second more to do after it gave its place away. S2A: one of the two hears a moment late that the other has taken the copy away.
-    for (const [R, what] of [['S2', ''], ['S2B', '; the closing page is slow'], ['S2A', '; one hears late that the other took it']]) {
+    /* What a closed tab left, taken up by one of the others. What one tab writes or clears away reaches another through the browser, in its own time; the locks do not wait for it.
+       LATE stages that: for the first 300 ms after it first looks, a tab reads the copy as it was some time before. */
+    const LATE = (had) => { const get = Storage.prototype.getItem, del = Storage.prototype.removeItem, first = {}, done = {}; window.__took = []; window.__gone = 0; window.__older = 0;
+      if (!had) { had = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^cubby-outbox:/.test(k)) had[k] = get.call(localStorage, k); } }
+      Storage.prototype.removeItem = function (k) { if (had[k]) { window.__took.push(Date.now()); done[k] = 1; } return del.call(this, k); };
+      Storage.prototype.getItem = function (k) { const r = get.call(this, k); if (!had[k] || done[k]) return r; first[k] = first[k] || Date.now(); if (Date.now() - first[k] > 300 || r === had[k]) return r; if (r === null) window.__gone++; else window.__older++; return had[k]; }; };
+    // The browser would not clear a copy away, the first time it is asked to.
+    const STUCK = () => { const del = Storage.prototype.removeItem, set = Storage.prototype.setItem; window.__took = []; Storage.prototype.removeItem = function (k) { if (/^cubby-outbox:.*:2$/.test(k) && localStorage.getItem(k)) { window.__took.push(Date.now()); if (!localStorage.getItem('zz-stuck')) { set.call(localStorage, 'zz-stuck', '1'); return undefined; } } return del.call(this, k); }; };
+    // What the closing page does with its place, in its own order; kept beside, for nobody can ask it afterwards.
+    const TELL = () => { const set = Storage.prototype.setItem, real = LockManager.prototype.request, say = (w) => set.call(localStorage, 'zz-closing', (localStorage.getItem('zz-closing') || '') + w + ' ');
+      LockManager.prototype.request = function (name, ...a) { const f = a.pop(); return real.call(this, name, ...a, (l) => { const r = f(l); if (l && /^cubby-outbox:/.test(name) && r && r.then) r.then(() => say('place-free')); return r; }); };
+      Storage.prototype.setItem = function (k, v) { const r = set.call(this, k, v); if (/^cubby-outbox:/.test(k)) say('saved'); return r; };
+      window.addEventListener('pagehide', () => say('pagehide'), true); document.addEventListener('visibilitychange', () => say(document.visibilityState), true); };
+    const NOLOCK = () => { const real = LockManager.prototype.request; LockManager.prototype.request = function (name, ...a) { return /^cubby-taken:/.test(name) ? new Promise(() => {}) : real.call(this, name, ...a); }; };
+    const raw = (P) => P.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => /^cubby-outbox:/.test(k)).map((k) => [k, localStorage.getItem(k)])));
+    for (const [R, what] of [['S2', ''], ['S2A', '; the others read a moment late'], ['S2V', '; he changes one thing more just before he closes it, and the others read a moment late'], ['S2B', '; it is the one in front'],
+      ['S2L', '; the browser does not clear the copy away'], ['S2E', '; the one that took it up dies before it has sent it'], ['S2H', '; the browser never answers for the second lock']]) {
       if (!want(R)) continue;
       console.log('\n' + R + '. three tabs of his; one makes a change without signal and is closed, the others stay open' + what);
-      const { F, P, Q } = await ready(R), ctx = Q.browserContext(), T = await again(ctx), U = await again(ctx); ok('(' + R + ': all three are open)', T.__ok && U.__ok && await quiet(U, 2000)); await signal(T, false, true); await ROBIN[0](T); await sleep(2500);
+      if (R === 'S2H') EARLY = [NOLOCK]; const { F, P, Q } = await ready(R), ctx = Q.browserContext(); if (R === 'S2B') EARLY = [TELL]; const T = await again(ctx); if (R === 'S2B') EARLY = null; const U = await again(ctx); EARLY = null;
+      ok('(' + R + ': all three are open)', T.__ok && U.__ok && await quiet(U, 2000)); await signal(T, false, true); await ROBIN[0](T); await sleep(2500);
       const box = await boxes(T); console.log('     kept at: ' + JSON.stringify(box.map((b) => [b.at, b.areas]))); ok('(' + R + ': the server does not have it)', !ROBIN[1](await there(F))); const n = [Q, U].map((x) => parts(x).length), w = [Q, U].map((x) => x.__wire.length), from = Date.now();
-      // What the closing page does with its place, in its own order; kept beside, for nobody can ask it afterwards.
-      await T.evaluate((slow) => { const set = Storage.prototype.setItem, say = (w) => set.call(localStorage, 'zz-closing', (localStorage.getItem('zz-closing') || '') + w + '@' + Date.now() + ' ');
-        Storage.prototype.setItem = function (k, v) { const r = set.call(this, k, v); if (/^cubby-outbox:/.test(k)) say('saved'); return r; };
-        window.addEventListener('pagehide', () => say('pagehide'), true); document.addEventListener('visibilitychange', () => say(document.visibilityState), true);
-        if (slow) window.addEventListener('pagehide', () => { const t = Date.now(); while (Date.now() - t < 250); }); }, R === 'S2B');
-      for (const x of [Q, U]) await x.evaluate((late) => { const get = Storage.prototype.getItem, del = Storage.prototype.removeItem, box = (k) => /^cubby-outbox:/.test(k || ''), had = {}, done = {}; window.__took = []; window.__old = 0;
-        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (box(k)) had[k] = get.call(localStorage, k); } window.addEventListener('storage', (e) => { if (box(e.key) && e.newValue) had[e.key] = e.newValue; });
-        Storage.prototype.removeItem = function (k) { if (had[k]) { window.__took.push(Date.now()); done[k] = 1; } return del.call(this, k); };
-        if (late) Storage.prototype.getItem = function (k) { const r = get.call(this, k); if (r !== null || !had[k] || done[k]) return r; done[k] = 1; window.__old++; return had[k]; }; }, R === 'S2A');
+      if (R === 'S2A' || R === 'S2V') for (const x of [Q, U]) await x.evaluate(LATE);
+      if (R === 'S2L') for (const x of [Q, U]) await x.evaluate(STUCK);
+      if (R === 'S2E') Q.__holdAsk = U.__holdAsk = true;
+      if (R === 'S2B') await T.bringToFront();   // the one he looks at is the one he closes: only that page hears that it is hidden now
+      if (R === 'S2V') { await NOTE[0](T); ok('(S2V: his last change is in the copy)', /left leg/.test(JSON.stringify(await raw(T)))); }
       await leave(T, false);
-      ok(R + ' it goes out without anyone opening Cubby again', !!(await until(async () => ROBIN[1](await there(F)), 30000))); await quiet(Q, 3000); await quiet(U, 3000);
+      let left = [Q, U];
+      if (R === 'S2E') { await until(() => Q.__held.length || U.__held.length, 8000); const [X, Y] = Q.__held.length ? [Q, U] : [U, Q]; ok('(S2E: one of them has it, and has asked)', X.__held.length === 1 && !Y.__held.length, [Q.__held.length, U.__held.length]); console.log('     when it dies, kept: ' + JSON.stringify(Object.keys(await raw(X)).map((k) => k.split(':').slice(3).join(':')))); await leave(X, true); left = [Y]; await letGo(Y); }
+      ok(R + ' it goes out without anyone opening Cubby again', !!(await until(async () => ROBIN[1](await there(F)), 30000))); if (R === 'S2V') ok('S2V and his last change with it', !!(await until(async () => NOTE[1](await there(F)), 8000)), dose(await there(F), ada.id, 0));
+      for (const x of left) await quiet(x, 3000);
       const sentBy = [Q, U].map((x, i) => parts(x).length - n[i]);
       // One tab carries what all of them send, but each asks for itself: two that asked are two that took it up. And what each send held, with a mark that is the same for the same contents.
-      const closing = (await Q.evaluate(() => localStorage.getItem('zz-closing') || '')).trim().split(' ').map((e) => e.split('@')).map(([w, at]) => [w, at - from]), took = await Promise.all([Q, U].map((x) => x.evaluate((f) => window.__took.map((t) => t - f), from))), old = await Promise.all([Q, U].map((x) => x.evaluate(() => window.__old)));
-      console.log('     the closing page: ' + JSON.stringify(closing) + '; the copy was taken by the first and the third at: ' + JSON.stringify(took));
-      if (R === 'S2B') { const h = closing.findIndex((e) => e[0] === 'pagehide'); ok('(S2B: it saved once more after it gave its place away, and after the copy had been taken)', h >= 0 && closing.slice(h).some((e) => e[0] === 'saved' && took.flat().some((t) => t < e[1])), closing); }
-      if (R === 'S2A') ok('(S2A: one of the two read a copy that was gone)', old[0] + old[1] === 1, old);
       const tale = [Q, U].map((x, i) => { const at = x.__t.filter((e) => e[0] === 'write').slice(-x.__wire.length); return { asked: x.__t.filter((e) => e[0] === 'ask' && e[1] >= from).map((e) => e[1] - from), sent: x.__wire.map((b, j) => [j, b]).filter(([j, b]) => j >= w[i] && /"fieldPaths":\[[^\]]*app\./.test(b)).map(([j, b]) => { const held = b.slice(b.indexOf('"fields"'), b.indexOf('"updateMask"')); return [at[j][1] - from, (/"fieldPaths":\[([^\]]*)\]/.exec(b) || [])[1], (held.match(/"given":\{"booleanValue":true\}/g) || []).length + ' given', require('crypto').createHash('md5').update(held.split(/[{},\[\]]/).sort().join()).digest('hex').slice(0, 6)]; }) }; });
-      console.log('     ms after he closed it, the first tab and the third: ' + JSON.stringify(tale)); ok(R + ' once, by one of the two', sentBy[0] + sentBy[1] === 1, { sentBy, tale }); const left = await boxes(Q); ok(R + ' and nothing is left lying about', !left.length, left.map((b) => [b.at, b.areas])); await U.close(); await verdict(R, F, P, Q, ROBIN[1], () => true, true);
+      console.log('     ms after he closed it, the first tab and the third: ' + JSON.stringify(tale)); if (R !== 'S2V') ok(R + ' once, by one of the two', sentBy[0] + sentBy[1] === 1, { sentBy, tale });
+      if (R === 'S2A') { const g = await Promise.all(left.map((x) => x.evaluate(() => [window.__gone, window.__older]))); ok('(S2A: one of the two read a copy that was gone)', g[0][0] + g[1][0] > 0, g); }
+      if (R === 'S2V') { const g = await Promise.all(left.map((x) => x.evaluate(() => [window.__gone, window.__older]))); ok('(S2V: the one that took it read it without his last change)', g[0][1] + g[1][1] > 0, g); }
+      if (R === 'S2B') { const c = (await Q.evaluate(() => localStorage.getItem('zz-closing') || '')).trim().split(' '), at = c.lastIndexOf('pagehide'), free = c.indexOf('place-free', at - 1); console.log('     the closing page: ' + c.slice(-8).join(', ')); ok('(S2B: it heard that it goes, and then that it is hidden)', at >= 0 && c.indexOf('hidden', at) > at, c); ok('S2B it saves nothing once its place is free', free >= 0 && !c.slice(free).includes('saved'), c.slice(-8)); }
+      if (R === 'S2L') { const took = await Promise.all(left.map((x) => x.evaluate(() => window.__took.length))), X = took[0] ? Q : U; left = took[0] ? [U] : [Q]; ok('(S2L: one of them could not clear it away, and it lies there still)', took[0] + took[1] === 1 && Object.keys(await raw(X)).some((k) => /:2$/.test(k)), took); await leave(X, false); await until(async () => !(await boxes(left[0])).length, 6000); }
+      const lies = await boxes(left[0]); ok(R + ' and nothing is left lying about', !lies.length, lies.map((b) => [b.at, b.areas])); if (left.length > 1) await left.pop().close(); await verdict(R, F, P, left[0], ROBIN[1], R === 'S2V' ? NOTE[1] : () => true, true);
+    }
+    if (want('S2W')) {
+      console.log('\nS2W. the copy a closed tab left shows up once more after it was taken, with a change nobody has read');
+      const { F, P, Q } = await ready('S2W'), ctx = Q.browserContext(), T = await again(ctx); await signal(T, false, true); await ROBIN[0](T); await sleep(1500); await NOTE[0](T); await sleep(1500); const all = await raw(T), k = Object.keys(all).find((x) => /:2$/.test(x)); ok('(S2W: both changes are in his second tab\'s place)', !!k && /left leg/.test(all[k]));
+      // The one before the last: without the note.
+      const older = JSON.parse(all[k]); for (const b of [older.blob.vaccines.local, older.blob.vaccines.blobValue]) delete b[ada.id][0].note; await T.evaluate((x, v) => { const set = Storage.prototype.setItem; set.call(localStorage, x, v); Storage.prototype.setItem = function (a, b) { return /^cubby-outbox:/.test(a) ? undefined : set.call(this, a, b); }; }, k, JSON.stringify(older)); await leave(T, true);
+      ok('(S2W: the first is on the server, without the other)', !!(await until(async () => ROBIN[1](await there(F)), 20000)) && !NOTE[1](await there(F))); await quiet(Q, 3000);
+      const S = await ctx.newPage(); await S.goto(`http://localhost:${WEB_PORT}/robots.txt`).catch(() => {}); await S.evaluate((x, v) => localStorage.setItem(x, v), k, all[k]); ok('S2W the tab that took the first takes this one too', !!(await until(async () => NOTE[1](await there(F)), 15000)), dose(await there(F), ada.id, 0)); await S.close();
+      ok('S2W and nothing is left lying about', !!(await until(async () => !(await boxes(Q)).length, 6000)), (await boxes(Q)).map((b) => [b.at, b.areas])); await settle(P, Q); await verdict('S2W', F, P, Q, NOTE[1], ROBIN[1], true);
+    }
+    if (want('S2P')) {
+      console.log('\nS2P. a page hears that it goes, and lives on; he makes another change in it, and then it dies');
+      const { F, P, Q } = await ready('S2P'), ctx = Q.browserContext(), T = await again(ctx); ok('(S2P: the second tab is open)', T.__ok && await quiet(T, 2000)); await signal(T, false, true); await ROBIN[0](T); await sleep(1500); const name = async (X) => JSON.parse(Object.values(await raw(X))[0] || '{}').from, first = await name(T);
+      await T.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })); }); await seen(T, 'hidden'); ok('(S2P: the other tab takes up the first change, and it is on the server)', !!(await until(async () => ROBIN[1](await there(F)), 20000))); await quiet(Q, 3000);
+      await seen(T, 'visible'); Q.__holdAsk = true; await NOTE[0](T); await sleep(300); const now = Object.values(await raw(T)).filter((x) => /left leg/.test(x)).map((x) => JSON.parse(x).from); ok('S2P the second is on this phone, kept under another name', now.length > 0 && now.every((x) => x && x !== first), { first, now });
+      await leave(T, true); await letGo(Q); ok('S2P and reaches the server after the page has died', !!(await until(async () => NOTE[1](await there(F)), 20000)), dose(await there(F), ada.id, 0)); await sleep(1500); const lies = await boxes(Q); ok('S2P and nothing is left lying about', !lies.length, lies.map((b) => [b.at, b.areas])); await settle(P, Q); await verdict('S2P', F, P, Q, NOTE[1], ROBIN[1], true);
+    }
+    if (want('S2C')) {
+      console.log('\nS2C. what a closed tab left has been sent, and Mia has taken that mark back; he opens a tab that reads the copy a moment late');
+      const { F, P, Q } = await ready('S2C'), ctx = Q.browserContext(), T = await again(ctx); ok('(S2C: the second tab is open)', T.__ok && await quiet(T, 2000)); await signal(T, false, true); await ROBIN[0](T); await sleep(2500); const had = await raw(T); await leave(T, false);
+      ok('(S2C: it is on the server, and on her phone)', !!(await until(async () => ROBIN[1](await there(F)) && ROBIN[1](await here(P)), 30000))); await quiet(Q, 3000); await vax(rob.id, 0, 'unmarkVaccine')(P); ok('(S2C: she has taken it back)', !!(await until(async () => !ROBIN[1](await there(F)) && !ROBIN[1](await here(Q)), 20000))); await quiet(P, 2500);
+      EARLY = [LATE, had]; const N = await again(ctx); EARLY = null; await quiet(N, 4000); ok('(S2C: the new tab read a copy that was gone)', N.__ok && await N.evaluate(() => window.__gone > 0)); ok('S2C her change stands', !ROBIN[1](await there(F)), dose(await there(F), rob.id, 0)); await N.close(); await verdict('S2C', F, P, Q, (a) => !ROBIN[1](a), () => true, true);
     }
     if (want('H')) {
       console.log('\nH. Dan starts a nap and locks his phone 100 ms later, and the page lives half a second more; 300 ms to the server and 300 ms back');
@@ -637,11 +676,11 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     ['an answer older than what the phone has heard is used', ['LA'], [['if (seen !== hhSeen || blobOut', 'if (blobOut']]],
     ['a running ask covers what is changed after it began', ['TA'], [[GO, 'go[k] = merged[k];']]],
     ['time passes between the answer and the send, and nobody looks again', ['ST'], [[SEND, '    setTimeout(function () { pushNow(go); }, 300);\n    if (booted'], ['return go[p[0]] === p[1];', 'return p[0] in go;']]],
-    ['nothing is kept at the tap', ['K'], [['    saveOutbox();   // the changed areas are on this phone from the tap on', '    // the changed areas are on this phone from the tap on']]],
+    ['nothing is kept at the tap', ['K'], [['    else saveOutbox();   // the changed areas are on this phone from the tap on', '    // the changed areas are on this phone from the tap on']]],
     ['a copy that did not fit counts as kept', ['V'], [['var kept = owed.length ? saveOutbox() : false;', 'saveOutbox(); var kept = owed.length > 0;']]],
-    ['one place for every tab', ['S'], [["if (!navigator.locks || !navigator.locks.request) { mine(''); return; }", "mine(''); return;"]]],
+    ['one place for every tab', ['S'], [["if (!navigator.locks || !navigator.locks.request) { alone(); return; }", "alone(); return;"]]],
     ['what a closed tab left stays where it is', ['S', 'S2'], [['  function watchOutbox(k) {\n', '  function watchOutbox(k) {\n    if (k) return;\n']]],
-    ['what a closed tab left is not cleared when it is taken up', ['S2'], [['      try { localStorage.removeItem(k); } catch (e) {}\n      takeUpOutbox(ob);', '      takeUpOutbox(ob);']]],
+    ['what a closed tab left is not cleared when it is taken up', ['S2'], [['if (!more || here) { try', 'if (false) { try']]],
     ['no way out when no ask comes back', ['F'], [['if (askFails < 3 || ', 'if (askFails > 0 || ']]],
     ['a sign-out leaves the outbox', ['L'], [['auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id, outboxAt);', 'auth.currentUser.uid === leftUid) outboxSaved = false;']]],
     ['a log-out clears the other tab\'s place too', ['LF'], [['auth.currentUser.uid === leftUid) dropOutbox(leftUid, hhRef.id, outboxAt);', 'auth.currentUser.uid === leftUid) outboxPlaces(outboxKey(leftUid, hhRef.id)).forEach(function (k) { localStorage.removeItem(k); });']]],
@@ -660,14 +699,26 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     ['the entries go with the answer', ['HJ'], [['Object.keys(areasOnly ? {} : cur)', 'Object.keys(cur)'], ['Object.keys(areasOnly ? {} : knownEvents)', 'Object.keys(knownEvents)']]],
     ['the answer takes the timer of what she wrote', ['HJ'], [['if (pushTimer && !areasOnly)', 'if (pushTimer)']]],
     ['a refused question sends everything', ['HK'], [['function handOver() { pushNow(snapshotBlobBase()); }', 'function handOver() { pushNow(true); }']]],
+    // What a closed tab left (--part=closed).
+    ['one that was waiting takes up what another has taken', ['S2A'], [['        takeOnce(ob, k, function (yes) {', '        (function (a, b, f) { f(true); })(ob, k, function (yes) {']]],
+    ['and so does a tab that opens', ['S2C'], [['takeOnce(parseOutbox(key + at), key + at, function (yes)', '(function (a, b, f) { f(true); })(0, 0, function (yes)']]],
+    ['a copy is cleared away without a look at what it holds by then', ['S2V'], [['more = !!last && JSON.stringify(last) !== JSON.stringify(ob)', 'more = false']]],
+    ['what another has is left for good', ['S2L'], [['      if (!lock && !settled) lookAgain(k, from);\n', '']]],
+    ['the place is free at the first word', ['S2B'], [['function gone() { var had = !!letGoOutbox; letGoPlace(); placeGone = placeGone || had; }', 'function gone() { letGoPlace(); }'], ["if (doc.visibilityState === 'hidden') gone(); }, true);", 'gone(); }, true);']]],
+    ['a page that went and lives on keeps nothing more', ['S2P'], [['    if (placeGone && hhRef && syncUid) claimAgain();', '    if (placeGone && hhRef && syncUid) { }']]],
+    ['one name for as long as the tab lives', ['S2P'], [['outboxFrom = Math.random()', 'outboxFrom = outboxFrom || Math.random()']]],
+    ['the tab that took one does not take again', ['S2W'], [['if (!from || takenFrom[from] || !navigator.locks', 'if (!from || !navigator.locks']]],
+    ['an answer about the second lock is waited for for good', ['S2H'], [['    setTimeout(function () { end(true); }, 500);\n', '']]],
   ];
   // SAVES_STORE: another build's store, to see what the same rows say of it.
   const BASE = process.env.SAVES_STORE ? { store: fs.readFileSync(process.env.SAVES_STORE, 'utf8') + '\n;window.__copy = 1;\n' } : null;
-  const [part, parts] = ((process.argv.find((a) => a.startsWith('--part=')) || '--part=1/1').slice(7)).split('/').map(Number); const mine = (i) => i % parts === part - 1;
+  // --part=closed: the rows about what a closed tab left, and their copies. --part=1/5 to 5/5: the others. Neither: all of them.
+  const CLOSED = ['S2A', 'S2V', 'S2B', 'S2L', 'S2E', 'S2H', 'S2W', 'S2P', 'S2C'], ask = (process.argv.find((a) => a.startsWith('--part=')) || '').slice(7), closed = ask === 'closed';
+  const [part, parts] = (closed || !ask ? '1/1' : ask).split('/').map(Number); const mine = (i) => i % parts === part - 1;
   const MUT = (process.env.SAVES_COPIES || '').split(',').filter(Boolean).map(Number);
   if (SELF_TEST) {
     for (let i = 0; i < COPIES.length; i++) {
-      if (!mine(i) || (MUT.length && !MUT.includes(i + 1))) continue;
+      if (!mine(i) || (MUT.length && !MUT.includes(i + 1)) || (ask && closed !== COPIES[i][1].every((R) => CLOSED.includes(R)))) continue;
       const [name, rows, pairs] = COPIES[i], before = [pass, fail]; console.log('\nCOPY ' + (i + 1) + '. ' + name + ' (' + rows.join(', ') + ' must turn red)');
       let whole = '', caught = []; inCopy = true;
       for (const R of rows) { red = []; try { await run('c' + (i + 1), { store: swap(STORE, pairs) + '\n;window.__copy = 1;\n' }, [R]); } catch (e) { whole = String(e && e.message).slice(0, 200); } const real = red.filter((x) => !x.startsWith('(')); if (red.some((x) => x.startsWith('('))) whole = whole || red.find((x) => x.startsWith('(')); if (real.length) caught.push(R); }
@@ -676,11 +727,12 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     await browser.close(); console.log('\n' + pass + ' passed, ' + fail + ' failed\n' + (fail ? 'SAVES-ASK-FIRST SELF-TEST: FAIL' : 'SAVES-ASK-FIRST SELF-TEST: PASS')); process.exit(fail ? 1 : 0);
   }
   // Each row by itself: one that cannot be staged says so, and the others still speak.
-  const ROWS = ['P1', 'P2', 'P3', 'P4', 'E', 'O', 'M', 'MS', 'W', 'X', 'Z', 'K', 'KA', 'KS', 'K2', 'B', 'V', 'VF', 'T1', 'TA', 'LA', 'ST', 'F', 'RB', 'S', 'S2', 'L', 'LO', 'LF', 'LN', 'FR', 'NR', 'NF', 'H', 'N1', 'N1H', 'N2', 'N3', 'N4', 'N5', 'N5A', 'N5L', 'N6', 'N7', 'N7L', 'N8', 'ND', 'N9', 'NA', 'KD', 'N11', 'NU', 'N12', 'N13', 'N14', 'N15', 'WS', 'WR', 'SF', 'SR', 'HJ', 'HK', 'S2B', 'S2A'];
-  for (const R of ONLY) if (!ROWS.includes(R)) ok('SAVES_ONLY names a row that exists: ' + R, false);
+  const ROWS = ['P1', 'P2', 'P3', 'P4', 'E', 'O', 'M', 'MS', 'W', 'X', 'Z', 'K', 'KA', 'KS', 'K2', 'B', 'V', 'VF', 'T1', 'TA', 'LA', 'ST', 'F', 'RB', 'S', 'S2', 'L', 'LO', 'LF', 'LN', 'FR', 'NR', 'NF', 'H', 'N1', 'N1H', 'N2', 'N3', 'N4', 'N5', 'N5A', 'N5L', 'N6', 'N7', 'N7L', 'N8', 'ND', 'N9', 'NA', 'KD', 'N11', 'NU', 'N12', 'N13', 'N14', 'N15', 'WS', 'WR', 'SF', 'SR', 'HJ', 'HK'];
+  const LIST = closed ? CLOSED : ask ? ROWS : ROWS.concat(CLOSED);
+  for (const R of ONLY) if (!LIST.includes(R)) ok('SAVES_ONLY names a row that exists: ' + R, false);
   console.log('the app under test: ' + (/little-log-v\d+/.exec(fs.readFileSync(path.join(__dirname, '..', 'app', 'sw.js'), 'utf8')) || [])[0]);
   const TIMES = Number(process.env.SAVES_TIMES) || 1;   // the same rows several times over, each with a family of its own
-  for (let time = 1; time <= TIMES; time++) for (const [i, R] of ROWS.entries()) if (mine(i) && (!ONLY.length || ONLY.includes(R))) {
+  for (let time = 1; time <= TIMES; time++) for (const [i, R] of LIST.entries()) if (mine(i) && (!ONLY.length || ONLY.includes(R))) {
     const at = Date.now(); try { await run('base' + (time > 1 ? time : ''), BASE, [R]); } catch (e) { inCopy = false; ok('(' + R + ': the row finished without throwing)', false, String(e && e.stack).slice(0, 500)); }
     console.log('     ' + R + ' took ' + Math.round((Date.now() - at) / 1000) + ' s');
   }
