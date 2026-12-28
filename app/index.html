@@ -1153,14 +1153,17 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ho-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);margin:-4px 0 14px;}
 /* Today (app/today.js): one answer in words, the last entries under it, then the quick logs. */
 /* The painted scene stands beside the greeting, which grows to meet it; without one the greeting is the quiet line it was. */
-.td-top{display:flex;align-items:center;gap:16px;}
+/* The gaps of this page are the stack contract's four (DESIGN.md A3.2, tools/stack_check.js): the greeting labels the
+   screen, so 12 to what it introduces, and with the scene the top is a block, so 16. The margin is the wrapper's and not
+   the greeting's, or the gap is inside the box and nothing outside can measure it. */
+.td-top{display:flex;align-items:center;gap:16px;margin:2px 0 12px;}
 .td-top .td-greet{flex:1;min-width:0;}
-.td-top:has(.td-scene){margin:4px 0 18px;}
+.td-top:has(.td-scene){margin:4px 0 var(--stack);}
 .td-top:has(.td-scene) .td-greet{margin:0;font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;line-height:1.25;color:var(--ink);overflow-wrap:break-word;}
 .td-scene{flex:none;width:42%;max-width:180px;height:auto;aspect-ratio:6/5;object-fit:cover;object-position:50% 1%;border-radius:var(--r-card);}
 [data-theme="night"] .td-scene{filter:brightness(.72) saturate(.9);}
-.td-greet{font-size:var(--fs-base);font-weight:700;color:var(--ink-soft);margin:2px 0 12px;}
-.td-handoff{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:none;border-radius:var(--r-card);background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 12px;font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;line-height:1.4;cursor:pointer;}
+.td-greet{font-size:var(--fs-base);font-weight:700;color:var(--ink-soft);margin:0;}
+.td-handoff{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:none;border-radius:var(--r-card);background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 var(--stack);font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;line-height:1.4;cursor:pointer;}
 .td-handoff svg{width:18px;height:18px;flex-shrink:0;color:var(--pump);}
 /* The answer is written on the page, not in a box: it is the one thing here that is read, not opened. */
 .td-answer{padding:4px 0 0;margin:0 0 var(--stack);}
@@ -1184,8 +1187,12 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .td-day{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;margin:6px 0 12px;}
 .td-day .sec-title{margin:0;}
 .td-day .day-sum{font-size:var(--fs-small);font-weight:700;color:var(--ink-soft);}
-.td-none{font-size:var(--fs-base);font-weight:600;color:var(--ink-soft);margin:0 0 12px;}
-.td-more{margin:0 0 8px;}
+/* Under the day's title its rows keep the list's own rhythm, "Show more" being the last of them; whatever comes after
+   the list is the next block. A note on this page has no since-row above it to tuck under, so it starts at its own edge. */
+.td-none{font-size:var(--fs-base);font-weight:600;color:var(--ink-soft);margin:0 0 var(--stack);}
+.tl-item + .td-none{margin-top:var(--stack);}
+.td-more{margin:0 0 var(--stack);}
+.home-answer > .ww-line{margin-top:0;}
 /* Two tiles a row while their words fit; a tile whose longest word would break takes the row for itself (large text). */
 .home-answer .actions{display:flex;flex-wrap:wrap;}
 .home-answer .action{flex:1 1 calc(50% - 5px);min-width:min-content;grid-template-columns:36px minmax(min-content,1fr);}
@@ -1202,7 +1209,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .home-answer .active-banner .tb-edit{font-size:var(--fs-body);}
 .td-else{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin:10px 0 18px;border:1px solid var(--line);border-radius:var(--r-ctl);background:none;color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;cursor:pointer;}
 .td-else svg{width:16px;height:16px;color:var(--ink-soft);}
-.td-doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:4px 0 var(--stack);}
+.td-doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:var(--stack) 0 var(--stack);}
 .td-doors button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:72px;padding:10px 4px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;cursor:pointer;}
 .td-doors svg{width:20px;height:20px;color:var(--ink-soft);}
 .td-back{border:none;background:none;min-height:44px;padding:0 12px 0 0;margin:0 0 4px;font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;color:var(--ink-soft);cursor:pointer;}
