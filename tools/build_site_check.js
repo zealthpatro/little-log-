@@ -301,7 +301,7 @@ function holdProblems(html) {
         ['the hold names something else', 'href="#' + id + '"', 'href="#else"']]) {
         const broken = appHtml.replace(from, () => to); ok('RED: ' + name, broken !== appHtml && holdProblems(broken).length > 0);
       }
-      const other = appHtml.replace('href="#' + id + '"', 'href="#sp-end"').replace('</body>', '<div id="sp-end"></div></body>');
+      const other = appHtml.replace('href="#' + id + '"', 'href="#other-' + id + '"').replace('</body>', '<div id="other-' + id + '"></div></body>');
       ok('and a hold on another element that is there passes', other !== appHtml && !holdProblems(other).length, holdProblems(other));
       for (const f of ['LICENSE.md', 'terms/index.html']) {
         ok('RED: another owner in ' + f, ownerProblems((x) => (x === f ? read(x).replaceAll(B.OWNER, 'Somebody Else') : read(x))).length === 1);
