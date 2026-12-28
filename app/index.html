@@ -9,28 +9,11 @@
      what it waits for. The script at the end of <head> lets go after 1 s, so a page that hangs is not blank
      for good. tools/splash_check.js keeps both. -->
 <link rel="expect" href="#sp-end" blocking="render" />
-<!-- Boot, in the first bytes. The splash art and every script the first screen waits on are named here,
-     so the browser starts fetching them while it is still reading this 1.5MB page. Before this the
-     scripts at the very end of the page were found only once the whole document had arrived: on a
-     cold launch over a slow connection that was 5.8 s of nothing on screen and the scripts not yet
-     asked for. Preloading only starts the download early; each script still runs where its tag is. -->
+<!-- Boot, in the first bytes: the splash art is named here, so it is asked for at once. The scripts and
+     the two fonts the first screens wait on are named right after the splash (below #sp-end): named up
+     here they took the line from the page itself, and on a slow connection the splash, which needs only
+     the page up to there, came seconds later for it. -->
 <link rel="preload" as="image" href="splash-face.webp" fetchpriority="high">
-<link rel="preload" as="script" href="landing.js">
-<link rel="preload" as="script" href="log-guide.js">
-<link rel="preload" as="script" href="teach-data.js">
-<link rel="preload" as="script" href="teach.js">
-<link rel="preload" as="script" href="teach-ui.js">
-<link rel="preload" as="script" href="vax-card.js">
-<link rel="preload" as="script" href="store-firebase.js">
-<link rel="preload" as="script" href="usage-allowlist.js">
-<link rel="preload" as="script" href="cubby-track.js">
-<link rel="preload" as="script" href="voice-log.js">
-<link rel="preload" as="script" href="cubby-extras.js">
-<link rel="preload" as="script" href="growth-data.js">
-<link rel="preload" as="script" href="pregnancy-data.js">
-<link rel="preload" as="script" href="reads-data.js">
-<link rel="preload" as="script" href="since-rules.js">
-<link rel="preload" as="script" href="native-bridge.js">
 <!-- Campaign attribution: this is /acq.js inlined, so opening the app costs no extra request.
      Change both together: tools/acq_check.js fails when they differ. -->
 <script>
@@ -196,10 +179,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Cubby">
 <!-- Self-hosted fonts: no request leaves for a third-party CDN (privacy promise). Both are variable
-     fonts declared once in fonts.css; these URLs must be the ones fonts.css names, or the preload is a
-     second download of the same bytes. -->
-<link rel="preload" as="font" type="font/woff2" href="fonts/nunitosans-400-latin.woff2" crossorigin>
-<link rel="preload" as="font" type="font/woff2" href="fonts/fraunces-400-latin.woff2" crossorigin>
+     fonts declared once in fonts.css; their preloads are after the splash, below #sp-end. -->
 <link rel="stylesheet" href="fonts/fonts.css">
 <!-- Firebase (cloud sync + sharing). DEFERRED so ~537KB of SDK no longer blocks first paint:
      the shell renders, then these run in document order before DOMContentLoaded. Safe because the
@@ -2354,6 +2334,29 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 })();
 </script></div></div>
 <i id="sp-end" hidden></i>
+<!-- The splash is parsed: now ask for every script the first screen waits on, while the rest of this long
+     page is still arriving (the scripts at the very end were once found only when all of it had: 5.8 s of
+     nothing on a cold launch). Preloading only starts the download early; each script still runs where its
+     tag is. The splash's strip counts them. Then the two fonts; these URLs must be the ones fonts.css names,
+     or the preload is a second download of the same bytes. tools/splash_check.js keeps them here. -->
+<link rel="preload" as="script" href="landing.js">
+<link rel="preload" as="script" href="log-guide.js">
+<link rel="preload" as="script" href="teach-data.js">
+<link rel="preload" as="script" href="teach.js">
+<link rel="preload" as="script" href="teach-ui.js">
+<link rel="preload" as="script" href="vax-card.js">
+<link rel="preload" as="script" href="store-firebase.js">
+<link rel="preload" as="script" href="usage-allowlist.js">
+<link rel="preload" as="script" href="cubby-track.js">
+<link rel="preload" as="script" href="voice-log.js">
+<link rel="preload" as="script" href="cubby-extras.js">
+<link rel="preload" as="script" href="growth-data.js">
+<link rel="preload" as="script" href="pregnancy-data.js">
+<link rel="preload" as="script" href="reads-data.js">
+<link rel="preload" as="script" href="since-rules.js">
+<link rel="preload" as="script" href="native-bridge.js">
+<link rel="preload" as="font" type="font/woff2" href="fonts/nunitosans-400-latin.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/fraunces-400-latin.woff2" crossorigin>
 <script>
 /* The splash, until the first real screen (tools/splash_check.js). store-firebase.js drives window.cubbyBootSplash
    (window.cubbySplash is the element).
@@ -2406,12 +2409,12 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     if(!native) return;
     try{ var P=cap.Plugins && cap.Plugins.SplashScreen; if(P && P.hide){ P.hide({fadeOutDuration:200}); S.nativeHid.push(now()); } }catch(e){}
   }
-  /* A strip segment fills only when its step has happened. Before step 1 it fills to at most 90% as <head>'s
-     scripts arrive: on a slow cold open that is most of the wait. */
+  /* A strip segment fills only when its step has happened. Before step 1 it fills to at most 90% as the boot's
+     scripts arrive (<head>'s own, and the ones preloaded above): on a slow cold open that is most of the wait. */
   var want={}, wantN=0, gotN=0, po=null;
   // For a screen reader; the strip is aria-hidden until it shows.
   var STEPS=['Starting','Loading','Almost ready','Ready'];
-  try{ [].forEach.call(d.querySelectorAll('head link[rel="preload"][as="script"],head script[src]'), function(el){ var u=el.href||el.src; if(u && !want[u]){ want[u]=1; wantN++; } }); }catch(e){}
+  try{ [].forEach.call(d.querySelectorAll('link[rel="preload"][as="script"],head script[src]'), function(el){ var u=el.href||el.src; if(u && !want[u]){ want[u]=1; wantN++; } }); }catch(e){}
   function paintStep(){
     if(!prog) return;
     for(var k=0;k<prog.children.length;k++){
