@@ -5408,7 +5408,8 @@
   function flushOnPageHide(win, doc) {
     /* A page that goes hears two things, pagehide and hidden, in an order that depends on the browser (one that was hidden already hears only the
        first), and saves at each. Its place is free for another tab, even if the browser keeps this page, but only after the last of the two:
-       what it saved later would lie in a place that is not its own any more. */
+       what it saved later would lie in a place that is not its own any more. A browser that kept the page and never said hidden would keep its
+       place taken too: every Safari that has locks (15.4 on) says it on leaving, and so does Chrome. */
     var going = false;
     function gone() { var had = !!letGoOutbox; letGoPlace(); placeGone = placeGone || had; }
     // Capture, so it runs before Firestore's own pagehide handler queues its shutdown behind these writes.
