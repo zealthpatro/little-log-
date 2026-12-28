@@ -1019,7 +1019,7 @@ const FAULTS = `(() => {
       onCachedCopy: mutate("        var first = !matLoaded && !(snap.metadata && snap.metadata.fromCache);", "        var first = !matLoaded;"),
       noWait: mutate("    return matLoaded && matOwner === u.uid;\n  };", "    return true;\n  };"),
       noRetry: mutate("        if (matOwner !== uidNow || hhRef !== ref) return;\n        matOwner = null;", "        if (matOwner !== uidNow || hhRef !== ref) return;\n        return;"),
-      goneOnEcho: mutate("if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }", "if (pregOwner === uidNow) { pregOwner = null; clearPregJourneyState(); }"),
+      goneOnEcho: mutate("if (pregOwner === uidNow && (pregBack || closed) && ", "if (pregOwner === uidNow && "),
       noNullWait: mutate("    if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor\n", ''),
       noBareListen: mutate("    if (!owner) owner = uidNow;                  // none here, or none owned yet: her own (see pregAnsweredFor)\n", ''),
       noBareFold: mutate("    if (matBare && !had && owner === matOwner) Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });\n", ''),
