@@ -109,7 +109,14 @@ function runner(browser, broken) {
       const p = await open({ state: family({ meds: [DUE] }) }), a = await text(p, '.td-answer');
       ok('the answer: awake since her last sleep ended', /^Bo has been awake since 12:35 PM\./.test(a), a);
       ok('under it the last feed and the last nappy, how long ago, when, and who', /Bottle, 110 ml 1h 8m ago 1:05 PM · Sam/.test(a) && /Nappy, wet 1h 33m ago 12:40 PM · Sam/.test(a), a);
-      ok('and the side she last nursed on, when the last feed was a bottle', /Last nursed on the left, 10:40 AM/.test(a), a);
+      ok('and the side she last nursed on, when the last feed was a bottle, at the time she came off (10:40 and 15 minutes)', /Last nursed on the left, 10:55 AM/.test(a), a);
+      // The same feed while it was the last one: its own row gave that time. And a day is counted from then, not from when she began.
+      const own = await open({ state: family({ events: day().filter((e) => e.method !== 'bottle') }) }), qa = await text(own, '.td-answer'); await own.done();
+      ok('the time that feed\'s own row gave while it was the last one, with no line under it', /Nursed, left, 15m 3h 18m ago 10:55 AM/.test(qa) && !/Last nursed/.test(qa), qa);
+      const dayOn = async (min) => { const r = await open({ state: family({ events: [bottle(at(13, 5), 110), nurse(NOW - D - min * M, 'right')] }) }), t = await text(r, '.td-answer'); await r.done(); return t; };
+      const within = await dayOn(13), past = await dayOn(20);
+      ok('23h 58m after she came off (24h 13m after she began) the line is there', /Last nursed on the right, 2:15 PM/.test(within), within);
+      ok('and 24h 5m after, it is gone', /Bottle, 110 ml/.test(past) && !/Last nursed/.test(past), past);
       ok('and the last sleep, how long it was', /Slept, 1h 25m 1h 38m ago 12:35 PM · you/.test(a), a);
       const h = await text(p, '.td-handoff'); ok('the hand-off line: what Sam logged, in words, and only feeds, sleeps and nappies', h === 'While you were away, Sam logged a feed and a nappy.', h);
       const home = await p.evaluate(() => { const c = document.querySelector('.home-answer').cloneNode(true); const due = [...c.querySelectorAll('.alert-pill,.pill,[class*="alert"]')].filter((e) => /due/.test(e.textContent)); due.forEach((e) => e.remove()); return { due: due.length, rest: c.textContent }; });
@@ -411,6 +418,8 @@ const COPIES = [
   ['Moments introduces itself as the Album', I, "coachMark('album','This is Moments',", "coachMark('album','This is your Album',", 'words'],
   ['All days introduces itself as Log', I, "coachMark('log','All days, Rituals & Stats',", "coachMark('log','Log, Rituals & Stats',", 'words'],
   ['the bar from before is told about Moments', I, "function albumPlace(){ return todayOn() ? 'Moments' : 'the Album'; }", "function albumPlace(){ return 'Moments'; }", 'words'],
+  ['the last-nursed line says when she began', T, "${fmtClock(nursedAt)}</div>", "${fmtClock(f.breast.time)}</div>", 'today'],
+  ['a day is counted from when she began', T, "!(now()-nursedAt>86400000)", "now()-f.breast.time<86400000", 'today'],
   ['the feed opens on the same side again', T, "last.side==='left'?'right':last.side==='right'?'left':'both'", 'last.side', 'side'],
   ['the twin gets the other one\'s side', T, 'todayEvents(ids[0]).find', 'todayEvents(state.activeBabyId).find', 'side'],
   ['her own pick is turned back', T, "if(d.sideFor===key) return d.sideWhy||'';", '', 'side'],
