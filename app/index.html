@@ -5667,7 +5667,7 @@ function renderHome(){
   /* Everything the old template called inline, called here in the same order (rule 2 above). */
   const greet = meGreeting();
   const subLine = myLossHolding() ? quietLossLine() : (away ? '' : `<div class="greeting-sub">${homeNudgeLine()}</div>`);
-  const sinceFeed = sinceCard('feed','Last feed', lastFeed);
+  const sinceFeed = sinceCard('feed','Last feed', lastFeed, '', feedSideWord(lastFeed));
   const sinceSleep = sinceCard('sleep','Last sleep', lastSleep, ts?'Asleep now':'');
   const sinceNappy = sinceCard('diaper','Last nappy', lastDiaper);
   const firstLine = firstEntryLine();
@@ -6978,7 +6978,7 @@ function sinceAnchor(type, ev){
   if(type==='feed' && ev.dur>0) return ev.time + ev.dur;
   return ev.time;
 }
-function sinceCard(type,label,ev,nowText){
+function sinceCard(type,label,ev,nowText,extra){
   const m=TYPE_META[type];
   const at = sinceAnchor(type, ev);
   const since = nowText || (at ? fmtSince(at) : null);
@@ -6991,7 +6991,7 @@ function sinceCard(type,label,ev,nowText){
     <div class="dot" style="background:var(--${m.c})"></div>
     <div class="k">${label}</div>
     <div class="v ${since?'':'empty'}" ${live?`data-since="${at}"`:''}>${since||'not yet'}</div>
-    ${clock?`<div class="w">${clock}</div>`:''}
+    ${clock?`<div class="w">${clock}${extra?' · '+escapeHtml(extra):''}</div>`:''}
   </div>`;
 }
 /* ---------- TIMELINE ---------- */
@@ -7625,7 +7625,7 @@ function openFeed(){
      half the time and cost a correcting tap at the worst hour. openPump has done this correctly
      for a while. */
   const lastBreast=feeds.find(e=>e.method==='breast'&&e.side);
-  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
+  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', lastSide:(lastBreast&&lastBreast.side)||'', lastSideAt:lastBreast?sinceAnchor('feed',lastBreast):0, amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
   initTargets();
   initLogWhen();
   renderFeedSheet();
@@ -7642,6 +7642,16 @@ function setFeedUnit(kind,u){
   const o=feedDraft[k.o]||{v:+feedDraft[k.a]||0,u:was};
   feedDraft[k.a]=o.u===u?o.v:(u==='oz'?Math.round(o.v/ML_PER_OZ*10)/10:Math.round(o.v*ML_PER_OZ));
   feedDraft[k.u]=u; feedDraft[k.o]=o; renderFeedSheet();
+}
+/* The side buttons open on the side she used last (openFeed), and until now nothing said so. A
+   customer test (29 Dec 2026) read the lit button as "this side next", which for a mother who
+   alternates is the wrong one every time. Say what the highlight means and leave the choice hers:
+   a fact about the last feed, never advice about this one. */
+function feedSideWord(e){ return (e&&e.method==='breast'&&e.side)?(e.side==='both'?'both':e.side):''; }
+function feedLastSideLine(){
+  const d=feedDraft; if(!d||!d.lastSide) return '';
+  const w=d.lastSide==='both'?'both sides':escapeHtml(d.lastSide)+' side';
+  return `<div class="feed-last-side" id="feedLastSide" style="font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;margin-top:8px">Last time: ${w}${d.lastSideAt?', '+escapeHtml(fmtSince(d.lastSideAt)):''}</div>`;
 }
 function renderFeedSheet(){
   const d=feedDraft;
@@ -7671,7 +7681,7 @@ function renderFeedSheet(){
       <button class="${d.side==='left'?'on':''}" onclick="feedDraft.side='left';renderFeedSheet()">Left</button>
       <button class="${d.side==='right'?'on':''}" onclick="feedDraft.side='right';renderFeedSheet()">Right</button>
       <button class="${d.side==='both'?'on':''}" onclick="feedDraft.side='both';renderFeedSheet()">Both</button>
-    </div></div>
+    </div>${feedLastSideLine()}</div>
     <button class="btn-primary" onclick="startFeedTimer()">Start nursing timer</button>
     <button class="btn-ghost" onclick="openPastFeed()">Or log a past feed</button>`;
   } else if(d.method==='bottle'){
@@ -7871,7 +7881,7 @@ function openPastFeed(){
       <button class="${feedDraft.side==='left'?'on':''}" onclick="feedDraft.side='left';openPastFeed()">Left</button>
       <button class="${feedDraft.side==='right'?'on':''}" onclick="feedDraft.side='right';openPastFeed()">Right</button>
       <button class="${feedDraft.side==='both'?'on':''}" onclick="feedDraft.side='both';openPastFeed()">Both</button>
-    </div></div>
+    </div>${feedLastSideLine()}</div>
     ${timeStrip('when','Time')}
     <div class="field"><label>How long?</label>
       <div class="chip-row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
@@ -13176,7 +13186,11 @@ function openPlanningSetup(){
 }
 function savePlanning(){
   const dv=($('#plLmp')||{}).value;
-  const cyc=Math.max(21,Math.min(40,parseInt(($('#plCycle')||{}).value)||28));
+  /* A typed length outside 21 to 40 used to be saved as 21 or 40 without a word, and her likely days
+     moved with it (customer test, 29 Dec 2026: a slip of 229 became 40). Say so and change nothing. */
+  const cycRaw=String((($('#plCycle')||{}).value)||'').trim(), cycN=parseInt(cycRaw,10);
+  if(cycRaw && !(cycN>=21&&cycN<=40)){ toast('Cubby can use a cycle length from 21 to 40 days. Nothing was changed.'); const el=$('#plCycle'); if(el&&el.focus) el.focus(); return; }
+  const cyc=cycRaw?cycN:28;
   const since=(($('#plSince')||{}).value)||null;
   const lmpMs=dv?new Date(dv+'T08:00').getTime():null;
   const ex=state.pregnancy;
