@@ -20,10 +20,10 @@ var _todayAllRows=false;
    scene, the 3am line, how far back the hand-off line looks) is read at this time and not again, so a repaint never
    moves the tiles under her thumb. Arriving does: from another tab, or back after twenty minutes away (go and the
    visibility listener in index.html). What the answer says of the baby is not held: it is true by the clock or it goes. */
-var _todayAt=0;
+var _todayAt=0, _todayNote=0;   // the note about the picture, on this arrival: 0 not decided yet, 1 up, 2 stepped aside
 function todayAt(){ return _todayAt || (_todayAt=now()); }
 /* Someone has left the page (app/index.html cubbyEmptyPage): her day opens on its first rows again for whoever is next. */
-window.CubbyToday = { forget: function () { _todayAllRows = false; _todayAt = 0; }, land: function () { _todayAt = 0; } };
+window.CubbyToday = { forget: function () { _todayAllRows = false; _todayAt = 0; _todayNote = 0; }, land: function () { _todayAt = 0; _todayNote = 0; } };
 
 function todayName(b){ return escapeHtml((b&&b.name)||'Your baby'); }
 function todayEvents(babyId){
@@ -167,7 +167,7 @@ function todayHome(p){
     ${p.firstLine}
     ${p.surfaceUp?p.surfaceCard:''}
     ${p.top}
-    ${movedLine(p.firstLine)}
+    ${movedLine(p.firstLine || p.wake)}
     ${p.quick}
     ${p.alerts}
     ${p.wake}${p.changed}${p.rhythm}${p.handover}
@@ -179,9 +179,17 @@ function todayHome(p){
 
 /* The gear went behind the picture, except on the two pages this change leaves as they were: expecting, and the quiet
    home after a loss. Said once, to somebody who has logged something, and gone the first time she opens the door by
-   herself. Its "Got it" stands at the left, where the round + button never is. */
+   herself. Its "Got it" stands at the left, where the round + button never is.
+   One note on a home at a time: while the first-entry line or the wake-window line is up, this one steps aside, and it
+   stays aside until she arrives again, so it never comes back above the tiles under her thumb. Stepping aside is not
+   being seen: it is there on a later arrival, until she answers it. And while it is up, a wake-window line that only
+   the clock would bring waits for her next arrival (todayNoteHolds, asked by renderHome). */
+function todayNoteHolds(){ return _todayNote===1 && !hasSeen('tip_picturedoor') && babyEvents().length>0; }
 function movedLine(busy){
-  if(busy || hasSeen('tip_picturedoor') || !babyEvents().length) return '';
+  if(hasSeen('tip_picturedoor') || !babyEvents().length) return '';
+  if(busy) _todayNote=2;
+  if(_todayNote===2) return '';
+  _todayNote=1;
   return `<div class="ww-line" data-tip="picturedoor"><div class="ww-t">Settings and your circle now open from ${todayName(activeBaby())}'s picture, at the top.</div><button class="sec-act" type="button" onclick="dismissTip('picturedoor')">Got it</button></div>`;
 }
 function openPictureDoor(){

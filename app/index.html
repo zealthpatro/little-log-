@@ -5754,7 +5754,7 @@ function renderHome(){
      thing better and carries the button. Down (hidden, or nothing true to say), both come back as they were. */
   const chCard = changedCard();
   const rhCard = chCard ? '' : rhythmCard();
-  const wwLine = rhCard ? '' : wakeWindowLine();   // a free line stays where it is on the days How Bo has changed is up
+  const wwLine = rhCard ? '' : wakeWindowLine(td && todayNoteHolds());   // a free line stays where it is on the days How Bo has changed is up
   const hoRow = rhCard ? '' : handoverRow();
   const w = {};
   w.coach = (gsCard || homeHidden('coach')) ? '' : td ? coachMark('home','How your baby is, right where you look first 👋','Log right below. Earlier days, rituals and stats open from the end of the day.')
@@ -5961,7 +5961,7 @@ function showWwNotYet(){ const l=wwNotYetLedger(); delete l.off; wwNotYetSave(l)
 /* One quiet line under the three answers, and only when it can say something true and useful:
    she is awake now, it is daytime, there is enough of her own history, and the range is tight
    enough to mean anything. A range two hours wide is noise dressed as insight, so it stays quiet. */
-function wakeWindowLine(){
+function wakeWindowLine(noteUp){   // noteUp: Today's note about the picture is on the screen (todayNoteHolds, app/today.js)
   if(myLossHolding()||wwHidden()) return '';
   const b=activeBaby(); if(!b) return '';
   if(timersFor(state.activeBabyId).sleep) return '';        // asleep right now: nothing to say
@@ -5994,6 +5994,9 @@ function wakeWindowLine(){
       </div>`;
     }
   }
+  /* One note on a home at a time. The promise above is hers (she has just stopped a nap) and the note steps aside for
+     it. This line the clock brings by itself, so it waits for her next arrival, when the note steps aside for it too. */
+  if(noteUp) return '';
   if(!wwIsDaytime(now())) return '';
   if(awake<WW_MIN_GAP||awake>WW_MAX_GAP) return '';
   const w=wakeWindow(); if(!w||!w.enough) return '';

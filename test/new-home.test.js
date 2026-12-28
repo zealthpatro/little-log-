@@ -405,7 +405,7 @@ const COPIES = [
   ['the consent and the coach mark are dropped', T, "    ${p.top}\n", '', 'kept'],
   ['the alerts are dropped', T, "    ${p.alerts}\n", '', 'kept'],
   ['notes are only there while one is unread', T, "    ${p.surfaceUp?'':p.surfaceCard}\n", '', 'kept'],
-  ['the line about Settings is under the quick logs', T, "    ${movedLine(p.firstLine)}\n    ${p.quick}\n", "    ${p.quick}\n    ${movedLine(p.firstLine)}\n", 'kept'],
+  ['the line about Settings is under the quick logs', T, "    ${movedLine(p.firstLine || p.wake)}\n    ${p.quick}\n", "    ${p.quick}\n    ${movedLine(p.firstLine || p.wake)}\n", 'kept'],
   ['what else was logged goes unsaid', T, "if(!other.length) return '';", "return '';", 'today'],
   ['Today is not lit on its own pages', I, "||(td&&view==='log')", '', 'doors'],
   ['there is no way back from All days', I, "${todayOn()?allDaysBack():''}", '', 'doors'],
