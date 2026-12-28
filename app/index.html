@@ -5948,7 +5948,7 @@ function handoverBabies(){
 }
 function handoverInput(own){
   const bs=handoverBabies();
-  return { now: now(), events: state.events, own: own,
+  return { now: now(), events: state.events, own: own, historyPending: historyPending(),
     babies: bs.map(x=>{ const t=timersFor(x.id).sleep;
       // What usually happens rides along only where the card itself would say it (rhythmOpen decides, once).
       // A hidden card says nothing here either: she put it away, so the note does not bring it back.
@@ -7650,6 +7650,7 @@ function setFeedUnit(kind,u){
 function feedSideWord(e){ return (e&&e.method==='breast'&&e.side)?(e.side==='both'?'both':e.side):''; }
 function feedLastSideLine(){
   const d=feedDraft; if(!d||!d.lastSide) return '';
+  if(!(d.lastSideAt>0) || now()-d.lastSideAt>86400000) return '';   // a day on it is no help with this feed
   const w=d.lastSide==='both'?'both sides':escapeHtml(d.lastSide)+' side';
   return `<div class="feed-last-side" id="feedLastSide" style="font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;margin-top:8px">Last time: ${w}${d.lastSideAt?', '+escapeHtml(fmtSince(d.lastSideAt)):''}</div>`;
 }
@@ -13186,11 +13187,7 @@ function openPlanningSetup(){
 }
 function savePlanning(){
   const dv=($('#plLmp')||{}).value;
-  /* A typed length outside 21 to 40 used to be saved as 21 or 40 without a word, and her likely days
-     moved with it (customer test, 29 Dec 2026: a slip of 229 became 40). Say so and change nothing. */
-  const cycRaw=String((($('#plCycle')||{}).value)||'').trim(), cycN=parseInt(cycRaw,10);
-  if(cycRaw && !(cycN>=21&&cycN<=40)){ toast('Cubby can use a cycle length from 21 to 40 days. Nothing was changed.'); const el=$('#plCycle'); if(el&&el.focus) el.focus(); return; }
-  const cyc=cycRaw?cycN:28;
+  const cyc=Math.max(21,Math.min(40,parseInt(($('#plCycle')||{}).value)||28));
   const since=(($('#plSince')||{}).value)||null;
   const lmpMs=dv?new Date(dv+'T08:00').getTime():null;
   const ex=state.pregnancy;

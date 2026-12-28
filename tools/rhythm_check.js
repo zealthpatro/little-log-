@@ -85,6 +85,8 @@ function suite(R, quiet) {
   const fresh = R.note({ babies: [BO], events: [ev({ type: 'feed', method: 'bottle', time: at(2026, 12, 24, 8, 30) })], now: NOW });
   ok('a family that has never logged a sleep or nappy is not told "none this week"', has(fresh, 'Last sleep: nothing logged yet') && has(fresh, 'Last nappy: nothing logged yet') && fresh.indexOf('none logged this week') < 0, fresh);
   ok('an old nappy is still "none this week", not "nothing yet"', has(R.note({ babies: [BO], events: [ev({ type: 'diaper', kind: 'wet', time: at(2026, 12, 10, 9, 0) })], now: NOW }), 'Last nappy: none logged this week'));
+  const loading = R.note({ babies: [BO], events: [ev({ type: 'feed', method: 'bottle', time: at(2026, 12, 24, 8, 30) })], now: NOW, historyPending: true });
+  ok('while older entries are still arriving, nobody is told "nothing logged yet"', loading.indexOf('nothing logged yet') < 0 && has(loading, 'Last nappy: none logged this week'), loading);
   // Sunday 29 March 2026: clocks go forward at 01:00 GMT. 00:30 GMT and 02:30 BST are one hour apart, same day.
   const dst = [ev({ type: 'feed', method: 'bottle', time: at(2026, 3, 29, 0, 30) })];
   ok('across the clock change, the same day and the wall-clock time', has(R.note({ babies: [BO], events: dst, now: at(2026, 3, 29, 2, 30) }), 'Last feed: 12:30 AM, bottle'));
@@ -227,8 +229,9 @@ function suite(R, quiet) {
 
 /* Broken copies. Each one is a plausible later edit, and each must turn the suite red. */
 const MUTANTS = [
-  ['a brand-new family is told "none this week" again', "nappy ? 'Last nappy: none logged this week' : 'Last nappy: nothing logged yet'", "'Last nappy: none logged this week'"],
-  ['an old feed reads as never logged', "feed ? 'Last feed: none logged this week' : 'Last feed: nothing logged yet'", "'Last feed: nothing logged yet'"],
+  ['"nothing logged yet" is said while history is still loading', "(nappy || pending) ? 'Last nappy: none logged this week'", "nappy ? 'Last nappy: none logged this week'"],
+  ['a brand-new family is told "none this week" again', "(nappy || pending) ? 'Last nappy: none logged this week' : 'Last nappy: nothing logged yet'", "'Last nappy: none logged this week'"],
+  ['an old feed reads as never logged', "(feed || pending) ? 'Last feed: none logged this week' : 'Last feed: nothing logged yet'", "'Last feed: nothing logged yet'"],
   ['deleted entries come back to the note', "return e && NOTE_TYPES[e.type] === 1 && !e.deleted &&", "return e && NOTE_TYPES[e.type] === 1 &&"],
   ['deleted entries come back to the ranges', "return e && e.type === type && !e.deleted &&", "return e && e.type === type &&"],
   ['the other twin\'s entries come in', "(babyId == null || e.babyId === babyId)", 'true'],
@@ -276,7 +279,7 @@ function homeBox(html, o) {
     toast: (t) => out.toasts.push(t), escapeHtml: (x) => (x ? String(x) : '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     fmtDur: (ms) => { const s2 = Math.floor(ms / 1000), h = Math.floor(s2 / 3600), m = Math.floor((s2 % 3600) / 60), sec = s2 % 60; return h > 0 ? (m ? h + 'h ' + m + 'm' : h + 'h') : (m > 0 ? m + 'm' : sec + 's'); },
     fmtClock: null, dayKey: (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); },
-    stageOf: () => 'baby', I: { upload: '<svg></svg>' }, _firstLineOnScreen: false,
+    stageOf: () => 'baby', historyPending: () => !!o.pending, I: { upload: '<svg></svg>' }, _firstLineOnScreen: false,
     activeBaby: () => o.state.babies.find((x) => x.id === o.state.activeBabyId),
     babyEvents: () => o.state.events.filter((e) => e.babyId === o.state.activeBabyId && !e.deleted).sort((x, y) => y.time - x.time),
     timersFor: (id) => { if (!o.state.timers[id]) o.state.timers[id] = {}; return o.state.timers[id]; },
@@ -327,6 +330,9 @@ function sheetChecks(html, quiet) {
   ctx.copyHandover();
   ok('Copy sends the text on the screen, even a keystroke ahead of it', out.copied === after, out.copied);
   ok('each tap is counted as which button, nothing else', out.counted.join() === 'rhythm.card:note_shared,rhythm.card:note_copied', out.counted);
+  // A new family's sheet says "nothing logged yet"; the same sheet while older entries are still arriving does not.
+  const bare = (pending) => { const s = mk([{ id: 'b1', name: 'Bo' }]); s.events = s.events.slice(0, 1); const bx = homeBox(html, { now: NOW, state: s, pending }); bx.ctx.openHandover(); return bx.els.hoNote.textContent; };
+  ok('the sheet tells the note when history is still loading', bare(false).indexOf('Last nappy: nothing logged yet') > 0 && bare(true).indexOf('nothing logged yet') < 0, [bare(false), bare(true)]);
   const three = homeBox(html, { now: NOW, state: mk([{ id: 'b1', name: 'Bo' }, { id: 'b2', name: 'Robin' }, { id: 'b3', name: 'Wren' }]) });
   three.ctx.openHandover();
   ok('three babies: "the babies", never "both"', /whoever is with the babies\./.test(three.out.sheet) && /whoever is with the babies\./.test(three.ctx.handoverRow()) && !/both/i.test(three.out.sheet + three.ctx.handoverRow()), three.ctx.handoverRow());
@@ -334,6 +340,7 @@ function sheetChecks(html, quiet) {
   return { fail, failed };
 }
 const SHEET_MUTANTS = [
+  ['the sheet forgets that history is still loading', "own: own, historyPending: historyPending(),", "own: own,"],
   ['Share builds a fresh note', "function shareHandover(){ const t=hoShown();", "function shareHandover(){ const t=CubbyRhythm.note(handoverInput(''));"],
   ['Copy builds a fresh note', "  const t=hoShown(); if(!t) return; rhythmCount('note_copied');", "  const t=handoverText(); if(!t) return; rhythmCount('note_copied');"],
   ['the note is not fixed when the sheet opens', "_hoBase=handoverInput(''); _hoBase.events=state.events.slice();", "_hoBase=handoverInput('');"],
