@@ -71,6 +71,15 @@ const nursed = (side, hoursAgo) => ({ id: 'f' + side + hoursAgo, babyId: 'b1', t
   await load(withFeeds([nursed('right', 30)]));
   await page.evaluate(() => openFeed()); await sleep(400);
   ok('1f a nursed feed more than a day ago: no line (no help with this feed), the side still lit', (await sideLine()) === null && await page.evaluate(() => feedDraft.side === 'right'));
+  // An entry dated ahead has not happened: the line names the last nursing that is not after now.
+  await load(withFeeds([nursed('right', -2), nursed('left', 3)]));
+  await page.evaluate(() => openFeed()); await sleep(400);
+  const ahead = await page.evaluate(() => { const f = babyEvents().filter((e) => e.type === 'feed').find((e) => e.method === 'breast' && e.side);
+    return { oldPick: f && f.side, oldIsAhead: !!f && f.time > Date.now(), lit: feedDraft.side }; });
+  const lg = await sideLine();
+  ok('1g a nursing dated ahead is not "Last time": the line says left side, 3h ago', /^Last time: left side, .*ago$/.test(lg || ''), lg);
+  ok('1g the pick this replaced (newest nursing, ahead or not) would have said right, so this row can go red', ahead.oldPick === 'right' && ahead.oldIsAhead, ahead);
+  ok('1g which side is lit is unchanged (still the newest entry, right)', ahead.lit === 'right', ahead);
   await load(withFeeds([{ id: 'x', babyId: 'b1', type: 'feed', method: 'bottle', amount: 90, unit: 'ml', time: now - HOUR }]));
   const bottle = await feedCard();
   await page.evaluate(() => { openFeed(); feedDraft.method = 'breast'; renderFeedSheet(); }); await sleep(400);

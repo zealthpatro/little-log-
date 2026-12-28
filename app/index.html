@@ -7625,7 +7625,10 @@ function openFeed(){
      half the time and cost a correcting tap at the worst hour. openPump has done this correctly
      for a while. */
   const lastBreast=feeds.find(e=>e.method==='breast'&&e.side);
-  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', lastSide:(lastBreast&&lastBreast.side)||'', lastSideAt:lastBreast?sinceAnchor('feed',lastBreast):0, amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
+  // The "Last time" line names the last nursing that is not after now: an entry dated ahead has not happened yet.
+  // Which side is lit is unchanged (lastBreast).
+  const lastDone=feeds.find(e=>e.method==='breast'&&e.side&&!(e.time>now()));
+  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', lastSide:(lastDone&&lastDone.side)||'', lastSideAt:lastDone?sinceAnchor('feed',lastDone):0, amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
   initTargets();
   initLogWhen();
   renderFeedSheet();
