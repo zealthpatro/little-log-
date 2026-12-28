@@ -105,4 +105,4 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/results
       - name: Every gate named ran once, and passed
-        run: node tools/shard.js --complete=${{ runner.temp }}/results --of=${{ needs.plan.outputs.of }} --legs=${{ needs.leg.result }} -- --emulator --mutants --only=${{ needs.plan.outputs.only }}
+        run: node tools/try_gates.js --complete=${{ runner.temp }}/results --only=${{ needs.plan.outputs.only }} --of=${{ needs.plan.outputs.of }} --legs=${{ needs.leg.result }}
