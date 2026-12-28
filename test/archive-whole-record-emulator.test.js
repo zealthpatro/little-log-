@@ -122,7 +122,7 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
     const want = (R) => (!only || only.includes(R)) && (!ONLY.length || ONLY.includes(R));
     const page = async (ctx, pre) => {
       ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
-      const P = await ctx.newPage(); P.__down = false; P.__wire = []; P.__errs = []; P.__refused = 0;
+      const P = await ctx.newPage(); P.__down = false; P.__stay = false; P.__stuck = []; P.__wire = []; P.__errs = []; P.__refused = 0;
       P.on('console', (m) => { if (/pregnancy archive push/.test(m.text())) P.__refused++; }); // the server's no, as the page heard it
       P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
       await P.setRequestInterception(true);
@@ -130,7 +130,11 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       P.on('request', (rq) => {
         const u = rq.url(), db = u.indexOf(':' + FS_PORT + '/') >= 0;
         if ((P.__down && (db || u.indexOf(':' + AUTH_PORT + '/') >= 0)) || (P.__held && db)) return rq.abort('internetdisconnected');
-        if (db && rq.method() === 'POST' && /\/Write\/channel/.test(u)) P.__wire.push(decodeURIComponent((rq.postData() || '').replace(/\+/g, ' ').replace(/%(?![0-9A-Fa-f]{2})/g, '%25')));
+        if (db && rq.method() === 'POST' && /\/Write\/channel/.test(u)) {
+          const b = decodeURIComponent((rq.postData() || '').replace(/\+/g, ' ').replace(/%(?![0-9A-Fa-f]{2})/g, '%25'));
+          if (P.__stay) return void P.__stuck.push(b); // on its way, and it never gets there
+          P.__wire.push(b);
+        }
         if (copy && copy.page && /\/app\/(index\.html)?(\?|$)/.test(u)) return rq.respond({ status: 200, contentType: 'text/html; charset=utf-8', body: copy.page });
         if (copy && copy.store && /\/app\/store-firebase\.js(\?|$)/.test(u)) return rq.respond({ status: 200, contentType: 'application/javascript', body: copy.store });
         rq.continue();
@@ -215,9 +219,24 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
     };
     const missing = (was, entry) => Object.keys(was).filter((k) => !(k in NOT_KEPT) && !(entry && (k === 'journey' ? same(entry.journey, was.journey.saved) : same(entry[k], was[k]))));
     const whole = (F, was, ms) => until(async () => { const e = (await F.kept())[0]; return e && e.bornBabyId && !missing(was, e).length && e; }, ms || 15000);
-    // Where a word first goes out over the wire: the message, then the place in it.
-    const first = (P, word) => { const i = P.__wire.findIndex((b) => b.includes(word)); return i < 0 ? null : [i, P.__wire[i].indexOf(word)]; };
-    const ahead = (P) => { const a = first(P, 'pregnancyArchiveAt'), h = first(P, '/mhealth/'); return { kept: a, health: h, ok: !!(a && h && (a[0] < h[0] || (a[0] === h[0] && a[1] < h[1]))) }; };
+    /* What went out over the wire, write by write, in order: `kept` her kept list; a part of her health by its name, and
+       `emptied` before it where something she had logged there (`was`) is gone. An older save of hers, all still in it, can
+       wait at the front of the queue. A part this list does not know reads as `unread`: then it is to be added here. */
+    const PARTS = { health: ['weights', 'bp', 'glucose', 'glucoseUnit', 'urine', 'nausea', 'symptoms', 'supplements', 'supplementLog'], careteam: ['careTeam'], conditions: ['conditions'], mood: ['moodLog'] };
+    const none = (v) => v == null || v === '' || (typeof v === 'object' && !Object.keys(v).length);
+    const sent = (P, was) => P.__wire.flatMap((b) => b.split(/(?:^|&)req\d+___data__=/).slice(1)).flatMap((m) => { try { return JSON.parse(m).writes || []; } catch (e) { return [{ unread: m.slice(0, 200) }]; } }).map((w) => {
+      const at = ((w.update || w.transform || {}).name || w.delete || '').split('/documents/').pop(), part = (/\/mhealth\/[^/]+\/cat\/([^/]+)$/.exec(at) || [])[1];
+      if (w.unread) return 'unread ' + w.unread;
+      if (/^users\//.test(at) && JSON.stringify(w).includes('pregnancyArchive')) return 'kept';
+      if (!part) return /\/mhealth\//.test(at) ? 'unread ' + at : at.split('/')[0] + (at.includes('/pregnancy/') ? ', her journey' : '');
+      if (!PARTS[part]) return 'unread ' + at;
+      const data = w.delete ? {} : fields((w.update || {}).fields).data; // none: only who may see it
+      return !data ? part + ', who sees it' : PARTS[part].some((k) => !none(was[k]) && none(data[k])) ? 'emptied ' + part : part;
+    });
+    const ahead = (P, was) => {
+      const went = sent(P, was), k = went.indexOf('kept'), gone = went.filter((w) => /^emptied /.test(w));
+      return { went, gone: [...new Set(gone)].sort().join(), ok: k >= 0 && !!gone.length && k < went.indexOf(gone[0]) && !went.some((w) => /^unread/.test(w)) };
+    };
 
     for (const [R, how] of [['A', 'expecting'], ['T', 'trying']]) {
       if (!want(R) && !(R === 'A' && want('R'))) continue;
@@ -304,6 +323,9 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
     if (want('O')) {
       console.log('\nO. she starts it with no signal, and closes Cubby');
       const F = await family('O'), P = await open(F, 'mia'); await born('O', F, P);
+      // A reading she logs as the signal goes: sent, never answered. So it stands first in the queue, ahead of all that follows.
+      P.__stay = true; await P.evaluate(() => { state.pregnancy.bp.push({ id: 'bp-last', at: Date.now(), sys: 121, dia: 77 }); persist(); });
+      ok('(O: a reading of hers is on its way when the signal goes)', !!(await until(() => P.__stuck.some((b) => b.includes('bp-last')), 10000)));
       P.__down = true; await P.evaluate(() => { window.__netDown = true; window.dispatchEvent(new Event('offline')); }); await sleep(400);
       const had = await start(P); await sleep(1500);
       ok('(O: nothing has left her phone)', !(await F.kept()).length && String(((await F.journey()) || {}).createdAt) === String(had.was.createdAt) && ((await F.health()).nausea || []).length === 2);
@@ -311,7 +333,12 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
       const Q = await open(F, 'mia', ctx), e = await whole(F, had.was, 25000);
       ok('O back online, every field she had is in what is kept', !!e, { missing: missing(had.was, (await F.kept())[0]) });
       ok('O the new one is there, its health records empty', !!(await until(async () => String(((await F.journey()) || {}).createdAt) === had.now && !((await F.health()) || {}).nausea.length, 15000)));
-      ok('O and what is kept went out ahead of the empty health records', ahead(Q).ok, ahead(Q));
+      await until(() => ahead(Q, had.was).gone.split(',').length >= 3, 10000);
+      const out = ahead(Q, had.was);
+      ok('(O: that reading went out first, with all she had logged)', out.went[0] === 'health', out);
+      // Her notes on how she feels are hers across pregnancies: never emptied.
+      ok('(O: her readings, her care team and her conditions were each emptied, and nothing else of hers)', out.gone === 'emptied careteam,emptied conditions,emptied health', out);
+      ok('O and what is kept went out ahead of every one of them', out.ok, out);
       await ctx.close();
     }
 
@@ -503,7 +530,8 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean);
         ['what was removed is not remembered', inStore('    gone.forEach(function (g) { no[g] = 1; });', '    '), ['Q']],
         ['what is left over is never cleared', inStore('knownPregArchive = left.out.length || left.add.length ? null : pregArchCacheSig;', 'knownPregArchive = pregArchCacheSig;'), ['M', 'Q']],
         ['what was read counts as sent', inStore('plainCopy(pregArchPut(list, pregArchList(ch.add), pregArchList(ch.out)))', 'plainCopy(list)'), ['W']],
-        ['one copy on the device, whoever is signed in', inStore("return 'cubby-pregarch-' + uidNow;", "return 'cubby-pregarch-';"), ['H']]
+        ['one copy on the device, whoever is signed in', inStore("return 'cubby-pregarch-' + uidNow;", "return 'cubby-pregarch-';"), ['H']],
+        ['her care team alone is emptied ahead of it', inStore(ARCHIVE, "    if ((state.pregnancyArchive || []).length && !((state.pregnancy || {}).careTeam || []).length) hhRef.collection('mhealth').doc(uidNow).collection('cat').doc('careteam').set({ ownerUid: uidNow, category: 'careteam', data: { careTeam: [] }, sharedWith: [], updatedAt: window.LL.serverTimestamp() });\n" + ARCHIVE), ['O']]
       ];
       const marked = (c) => Object.assign({}, c, c.store ? { store: 'window.__copy = 1;\n' + c.store } : {}, c.page ? { page: c.page.replace('<head>', '<head><script>window.__copy = 1;</script>') } : {});
       for (let i = 0; i < COPIES.length; i++) {
