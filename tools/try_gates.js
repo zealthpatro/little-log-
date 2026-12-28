@@ -5,6 +5,7 @@
  *       Gates: who-may-see-mut,precon-shared       names or parts of names, as gates.js --only takes them
  *       Set: SEEN_SLOW=6 SEEN_ONLY=END             optional: the settings a test reads (SETTINGS below)
  *   node tools/try_gates.js --plan                 what the workflow asks first: reads TRY_MESSAGE, prints the plan
+ *   node tools/try_gates.js --complete=<dir> --only=<list> --of=<n> --legs=<result>   what it asks last
  *   node tools/try_gates.js --self-test
  *
  * This decides nothing about a merge: a PR's own run is the full set, and only that is required. It is for a gate
@@ -13,9 +14,10 @@
  * Every part of the list must match a gate. A misspelt one stops the plan: a run that left it out would be green.
  */
 'use strict';
-const { spawnSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const shard = require('./shard.js');
 
 const MAX_LEGS = 5; // the Free plan runs about 20 jobs at once, and one PR's run takes 19
 const SETTINGS = ['SEEN_SLOW', 'SEEN_ONLY', 'SEEN_TIMES', 'SEEN_COPIES', 'SAVES_SLOW', 'SAVES_ONLY'];
@@ -41,11 +43,11 @@ function plan(only, gates) {
   const of = Math.min(MAX_LEGS, gates.length);
   return { of, shards: Array.from({ length: of }, (_, i) => i + 1) };
 }
-function listed(only) {
-  const r = spawnSync(process.execPath, [path.join(__dirname, 'gates.js'), '--emulator', '--mutants', '--only=' + only, '--list'], { encoding: 'utf8' });
-  const end = /# end of list: (\d+) gates/.exec(r.stdout || ''), names = (r.stdout || '').split('\n').map((l) => l.trim()).filter((l) => l && l[0] !== '#');
-  return r.status === 0 && end && Number(end[1]) === names.length ? names : null;
-}
+const flagsFor = (only) => ['--emulator', '--mutants', '--only=' + only];
+function listed(only) { const l = shard.runnerList(flagsFor(only)); return l.code === 0 ? l.names : null; }
+/* Every gate of the list ran once and passed: tools/shard.js's own judgement. Its floor of 20 gates is for a tier; here a
+   list of one is a real list, and an empty one is still a problem. */
+const judge = (dir, only, of, legs, names) => shard.complete({ dir, of: Number(of), legs: legs || 'missing', flags: flagsFor(only), expected: names || [], min: 1 });
 
 function selfTest() {
   let pass = 0, fail = 0;
@@ -63,11 +65,20 @@ function selfTest() {
   ok('a misspelt name beside a right one is named, and nothing runs', /who-may-sea/.test(r.problem || ''), r);
   ok('and a list that finds nothing is stopped', !!plan('zz', []).problem);
   ok('the runner\'s own list is read: a gate that exists is found, one that does not is not', (listed('try-gates') || []).includes('try-gates') && (listed('no-gate-has-this-name') || ['x']).length === 0, [listed('try-gates'), listed('no-gate-has-this-name')]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'try-gates-')), two = ['precon-shared', 'who-may-see-mut'];
+  const leg = (i, names, good) => fs.writeFileSync(path.join(dir, 'shard-' + i + '-of-2.json'), JSON.stringify({ shard: i + '/2', args: flagsFor('x').concat('--shard=' + i + '/2'), results: names.map((name) => ({ name, ok: good })) }));
+  leg(1, [two[0]], true); leg(2, [two[1]], true);
+  ok('two gates, each run once and green: complete', judge(dir, 'x', 2, 'success', two).length === 0, judge(dir, 'x', 2, 'success', two));
+  ok('a leg that did not succeed: stopped', judge(dir, 'x', 2, 'failure', two).length > 0 && judge(dir, 'x', 2, '', two).length > 0);
+  ok('no list, or an empty one: stopped', judge(dir, 'x', 2, 'success', null).length > 0 && judge(dir, 'x', 2, 'success', []).length > 0);
+  leg(2, [two[1]], false); ok('a red gate: stopped, by name', judge(dir, 'x', 2, 'success', two).some((x) => x.startsWith(two[1])));
+  leg(2, [], true); ok('a gate that ran nowhere: stopped, by name', judge(dir, 'x', 2, 'success', two).some((x) => x.startsWith(two[1])));
+  fs.rmSync(dir, { recursive: true, force: true });
   const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'try.yml'), 'utf8').replace(/^\s*#.*$/gm, '');
   ok('try.yml runs for try/ branches and for nothing else', /^on:\n  push:\n    branches: \['try\/\*\*'\]\n\s*\npermissions:/m.test(wf) && !/pull_request|workflow_dispatch|schedule/.test(wf));
   ok('it may only read the repository, and holds no secret', /^permissions:\n  contents: read\n/m.test(wf) && !/secrets\./.test(wf));
   ok('the message reaches a shell only as a variable', (wf.match(/head_commit\.message/g) || []).length === 1 && /TRY_MESSAGE: \$\{\{ github\.event\.head_commit\.message \}\}/.test(wf));
-  ok('the last job checks that every gate ran', /^  all:\n    needs: \[plan, leg\]\n    if: always\(\)\n/m.test(wf) && /tools\/shard\.js --complete=/.test(wf) && /--legs=\$\{\{ needs\.leg\.result \}\}/.test(wf));
+  ok('the last job checks that every gate ran', /^  all:\n    needs: \[plan, leg\]\n    if: always\(\)\n/m.test(wf) && /tools\/try_gates\.js --complete=/.test(wf) && /--legs=\$\{\{ needs\.leg\.result \}\}/.test(wf));
   console.log('\nTRY-GATES: ' + (fail ? 'FAIL' : 'PASS') + ' (' + pass + ' ok, ' + fail + ' failed)');
   return fail ? 1 : 0;
 }
@@ -81,4 +92,10 @@ else if (process.argv.includes('--plan')) {
     console.log(names.join('\n') + '\n' + names.length + ' gates on ' + p.of + ' machines' + (Object.keys(said.set).length ? ', with ' + JSON.stringify(said.set) : ''));
     if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'only=' + said.only + '\nof=' + p.of + '\nshards=' + JSON.stringify(p.shards) + '\nset=' + Object.entries(said.set).map(([k, v]) => k + '=' + v).join(' ') + '\n');
   }
-} else { console.error('node tools/try_gates.js --plan | --self-test'); process.exitCode = 2; }
+} else if (process.argv.some((a) => a.startsWith('--complete='))) {
+  const val = (k) => (process.argv.find((a) => a.startsWith(k + '=')) || '').slice(k.length + 1), names = listed(val('--only'));
+  const p = judge(val('--complete'), val('--only'), val('--of'), val('--legs'), names);
+  for (const x of p) console.log('  FAIL ' + x);
+  console.log(p.length ? 'TRY-GATES: INCOMPLETE' : 'TRY-GATES: all ' + names.length + ' ran once and passed');
+  process.exitCode = p.length ? 1 : 0;
+} else { console.error('node tools/try_gates.js --plan | --complete=<dir> ... | --self-test'); process.exitCode = 2; }
