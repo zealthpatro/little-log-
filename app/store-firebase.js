@@ -285,8 +285,9 @@
      read. So the bytes now live in households/{hid}/pregnancy/{owner}/photos/{photoId}, where
      rules apply the exact gate the metadata already has (owner, or her sharedWith list). */
   var pregPhotoUnsubOwn = null;     // my own journey-photos listener (always on: kept keepsakes survive pregClear)
-  var pregPhotoUnsubOther = null;   // one foreign journey's photos (when her doc is shared with me)
+  var pregPhotoUnsubOther = {};     // one foreign journey's photos (when her doc is shared with me): picture id -> its listener
   var pregPhotoOtherOwner = null;   // whose foreign photos we listen to
+  var pregPhotoOtherDoc = null;     // and her journey as it last arrived, for when my own keepsakes change
   var circlePhotoIds = {};          // ids currently present in the circle-visible /photos collection
   var circlePhotoAuthor = {};       // who added each of those records: who else may delete it (PhotoStore.mayDelete)
   var pregBytesMigrating = false;   // one in-flight migration pass at a time
@@ -1526,8 +1527,8 @@
     matOwner = null; matShared = {}; matStarted = null; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
     pregOwner = null; pregBack = false; pregShared = []; pregSharedFor = null; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
-    if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
-    pregPhotoOtherOwner = null; circlePhotoIds = {}; circlePhotoAuthor = {}; pregBytesMigrating = false;
+    ensureOtherPregPhotoListener(null); pregPhotoUnsubOther = {}; pregPhotoOtherOwner = null; pregPhotoOtherDoc = null;
+    circlePhotoIds = {}; circlePhotoAuthor = {}; pregBytesMigrating = false;
     ownPregPhotoIds = {}; otherPregPhotoIds = {};
     PhotoStore.privIds = {}; PhotoStore.map = {}; // one account's photo bytes never survive into the next session
     window.LL.pregPhotoReview = {};
@@ -2895,8 +2896,8 @@
   /* ---------- pregnancy photo BYTES (owner-gated subcollection) ---------- */
   // Bytes live in households/{hid}/pregnancy/{owner}/photos/{photoId} = {data, authorId}.
   // Two listeners can feed PhotoStore.map: my OWN subcollection (always attached — rules always
-  // allow it, and after a kept loss these are the kept keepsakes) and at most ONE foreign
-  // journey's (attached only once her doc is readable, i.e. she shared with me).
+  // allow it, and after a kept loss these are the kept keepsakes) and the pictures at most ONE
+  // foreign journey names (attached only once her doc is readable, i.e. she shared with me).
   var ownPregPhotoIds = {}, otherPregPhotoIds = {};
   function handlePregPhotoSnap(snap, bag) {
     snap.docChanges().forEach(function (ch) {
@@ -2919,21 +2920,47 @@
       .onSnapshot(function (snap) { handlePregPhotoSnap(snap, ownPregPhotoIds); },
         function (e) { /* nothing readable yet; ignore */ });
   }
-  function ensureOtherPregPhotoListener(owner) {
-    if (owner === pregPhotoOtherOwner) return;
-    if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
-    // Drop the old journey's bytes from the map: losing read access (unshared, or a loss she
-    // chose not to broadcast) must also stop these photos rendering on this device.
-    Object.keys(otherPregPhotoIds).forEach(function (id) {
-      delete PhotoStore.privIds[id];
-      if (!circlePhotoIds[id]) delete PhotoStore.map[id];
+  /* The pictures a journey shared with me names, its moments and its cards, and those my own keepsakes of that birth
+     name (archiveBornPregnancy). Only a birth writes bornBabyId. A keepsake from before 23 Aug 2026 does not say whose
+     it was, so it is asked for too. */
+  function pregPhotoNames(owner, d) {
+    var data = (d && d.data) || {}, rows = [], ids = {};
+    var add = function (moments, cards) { rows = rows.concat(Array.isArray(moments) ? moments : [], Object.keys(cards || {}).map(function (k) { return cards[k]; })); };
+    add(data.moments, data.journey && data.journey.saved);
+    (state.pregnancyArchive || []).forEach(function (a) { if (a && a.bornBabyId && (!a.ownerUid || a.ownerUid === owner)) add(a.moments, a.journey); });
+    rows.forEach(function (r) { var id = String((r && r.photoId) || ''); if (id && !/\/|^\.\.?$|^__.*__$/.test(id)) ids[id] = 1; }); // only what can be a document's name
+    return ids;
+  }
+  /* A journey shared with me: the pictures it names, asked for one by one as they are named and let go as they are not.
+     Never the collection. */
+  function ensureOtherPregPhotoListener(owner, d) {
+    var names = owner ? pregPhotoNames(owner, d) : {}, same = owner === pregPhotoOtherOwner;
+    // No longer named, or no longer readable: it stops rendering here.
+    Object.keys(pregPhotoUnsubOther).forEach(function (raw) {
+      if (same && names[raw]) return;
+      try { pregPhotoUnsubOther[raw](); } catch (e) {}
+      delete pregPhotoUnsubOther[raw];
+      dropOtherPregPhoto(ingestId(raw));
     });
-    otherPregPhotoIds = {};
-    pregPhotoOtherOwner = owner;
+    pregPhotoOtherOwner = owner; pregPhotoOtherDoc = owner ? d : null;
     if (!owner || !hhRef) return;
-    pregPhotoUnsubOther = hhRef.collection('pregnancy').doc(owner).collection('photos')
-      .onSnapshot(function (snap) { handlePregPhotoSnap(snap, otherPregPhotoIds); },
-        function (e) { if (pregPhotoOtherOwner === owner) ensureOtherPregPhotoListener(null); });
+    var at = hhRef.collection('pregnancy').doc(owner).collection('photos');
+    Object.keys(names).forEach(function (raw) {
+      if (pregPhotoUnsubOther[raw]) return;
+      pregPhotoUnsubOther[raw] = at.doc(raw).onSnapshot(function (doc) {
+        var id = ingestId(raw), bytes = doc.exists ? ing().photo(doc.data().data) : '';
+        if (!bytes) dropOtherPregPhoto(id);
+        else { otherPregPhotoIds[id] = 1; PhotoStore.privIds[id] = 1; PhotoStore.map[id] = bytes; }
+        if (booted) rerender();
+      }, function (e) { if (pregPhotoOtherOwner === owner) ensureOtherPregPhotoListener(null); });
+    });
+  }
+  // My keepsakes changed (read from my own record, kept, or removed): ask for what they name now.
+  function keptPregPhotosChanged() { if (pregPhotoOtherOwner) ensureOtherPregPhotoListener(pregPhotoOtherOwner, pregPhotoOtherDoc); }
+  function dropOtherPregPhoto(id) {
+    if (!otherPregPhotoIds[id]) return;
+    delete otherPregPhotoIds[id]; delete PhotoStore.privIds[id];
+    if (!circlePhotoIds[id]) delete PhotoStore.map[id];
   }
 
   // LAZY MIGRATION (PRIV: pregnancy bytes). Before this build the bytes of every pregnancy
@@ -3128,7 +3155,7 @@
       if (!doc.exists) { if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); } return; }
       applyingRemote = true; pregOwner = m; applyPregJourney(m, doc.data()); applyingRemote = false;
       ensureMaternalListeners(uidNow);
-      ensureOtherPregPhotoListener(m); // her doc is readable -> her photo bytes are too
+      ensureOtherPregPhotoListener(m, doc.data()); // her doc is readable -> so are the pictures it names
       if (booted) rerender();
     }
     var ref = hhRef.collection('pregnancy').doc(m);
@@ -3284,6 +3311,7 @@
     knownPregArchive = left.out.length || left.add.length ? null : pregArchCacheSig; // null: something is still to go out
     pregArchiveLoaded = true;
     savePregArchiveCache(uidNow);
+    keptPregPhotosChanged();
   }
   // A save that failed, counted like any other: why, how many times, and whether there was a signal. Never what it was.
   function saveFailed(e, retries) {
@@ -4935,7 +4963,7 @@
     // Kept-after-loss memories hit the local cache SYNCHRONOUSLY (the cloud write below is
     // debounced 350 ms, and "Keep my memories" followed by an immediate tab close must stick).
     // Guarded on the boot read so a pre-load persist can't stomp a cache we haven't applied yet.
-    if (pregArchiveLoaded) savePregArchiveCache(holder());
+    if (pregArchiveLoaded) { savePregArchiveCache(holder()); keptPregPhotosChanged(); }
     if (applyingRemote) return; // don't echo remote-applied changes back
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 350);

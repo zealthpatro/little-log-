@@ -50,7 +50,7 @@ async function rows(src) {
       if (D.answers === 'no') return Promise.reject(Object.assign(new Error('refused'), { code: 'permission-denied' }));
       return new Promise((yes, no) => waiting.push({ steps, take: () => { land(server, steps); yes(); }, refuse: () => no(Object.assign(new Error('refused'), { code: 'permission-denied' })) }));
     };
-    const c = D.c = { console: { warn() {} }, navigator: { onLine: true }, window: {}, state: { pregnancyArchive: [] }, Date: { now: () => clock - (behind || 0) }, saveFailed() {},
+    const c = D.c = { console: { warn() {} }, navigator: { onLine: true }, window: {}, state: { pregnancyArchive: [] }, Date: { now: () => clock - (behind || 0) }, saveFailed() {}, keptPregPhotosChanged() {},
       localStorage: { getItem: (k) => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = String(v); } },
       firebase: { firestore: { FieldValue: { arrayUnion: (...list) => ({ how: 'in', list }), arrayRemove: (...list) => ({ how: 'out', list }) } } },
       db: { collection: () => ({ doc: (uid) => (older ? { set: (o) => send([[uid, o]]) } : uid) }), batch: () => { const steps = []; return { set: (uid, o) => steps.push([uid, o]), commit: () => send(steps) }; } } };

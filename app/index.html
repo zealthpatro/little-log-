@@ -3506,7 +3506,7 @@ window.cubbyEmptyPage=function(){
   // Nor anything under way that a screen would go on with. Her count and her timer are on her record (kickOpen, contractionOpen);
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
   _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
-  photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft='';
+  photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft={};
   momentsBrowseOpen=false; albumFilter='all'; _doneShot=null;   // her Album as she left it, and the photo she just finished
   // And what the other files keep: each has its own forget().
   try{ window.CubbyVaxCard.forget(); }catch(e){}
@@ -3851,7 +3851,7 @@ function runDeepLink(dl){ try{
       else if(!hasPreg && !hasBaby){ var p2=_fn('openPlanningSetup'); if(p2) p2(); }
       // a baby at home (with or without a kept pregnancy): "we're trying 🌱" is the wrong door, swallow it
     }
-    else if(dl.stage==='expecting'){ if(hasPreg){ var g=_fn('pregGo'); if(g) g('week'); } else { var e=_fn('openExpectingSetup'); if(e) e('due'); } }
+    else if(dl.stage==='expecting'){ if(hasPreg){ var g=_fn('pregGo'); if(g) g('week'); } else { var e=_fn('openStartPregnancy'); if(e) e(); } }
     else if(dl.stage==='baby'){ var ab=_fn('openAddBaby'); if(ab) ab({onboarding:!hasBaby}); }
     return;
   }
@@ -9503,7 +9503,7 @@ function openBirthDetails(){
     <div class="field"><label>Proud parents</label><input id="dParents" value="${escapeHtml(b.parents||'')}" placeholder="e.g. Aaron & Olivia"></div>
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="saveBabyDetails('${hArg(b.id)}')">Save details</button>`,'star');
 }
-let customAllergyDraft='';
+let customAllergyDraft={};   // what is half typed, by child: one child's allergy never waits in another's box
 function openFoodPrefs(){
   const b=activeBaby(); if(!b)return;
   openSheet(`${babyIdentity(b)}<div class="sub" style="margin:-8px 0 14px">How ${escapeHtml(b.name)} feeds, and anything to watch for.</div>
@@ -9529,7 +9529,7 @@ function openFoodPrefs(){
       <div class="chip-row" style="flex-wrap:wrap;gap:8px">${ALLERGENS.map(a=>{const t=a.toLowerCase();const on=(b.allergies||[]).includes(t);return `<div class="chip ${on?'sel':''}" onclick="toggleAllergy('${hArg(b.id)}','${hArg(t)}')">${a}</div>`;}).join('')}</div>
       ${(b.allergies||[]).filter(t=>!ALLERGENS.map(x=>x.toLowerCase()).includes(t)).map(t=>`<div class="chip sel" style="margin-top:8px" onclick="toggleAllergy('${hArg(b.id)}','${hArg(t)}')">${escapeHtml(capWord(t))} ✕</div>`).join('')}
       <div style="display:flex;gap:10px;margin-top:8px">
-        <input id="customAllergy" placeholder="Add another allergy" value="${escapeHtml(customAllergyDraft||'')}" oninput="customAllergyDraft=this.value" style="flex:1;border:2px solid var(--line);background:var(--surface-2);border-radius:14px;padding:12px 14px;font-weight:600;font-size:16px;font-family:var(--font-body);color:var(--ink)">
+        <input id="customAllergy" placeholder="Add another allergy" value="${escapeHtml(customAllergyDraft[b.id]||'')}" data-child="${escapeHtml(b.id)}" oninput="customAllergyDraft[this.dataset.child]=this.value" style="flex:1;border:2px solid var(--line);background:var(--surface-2);border-radius:14px;padding:12px 14px;font-weight:600;font-size:16px;font-family:var(--font-body);color:var(--ink)">
         <button class="btn-ghost" style="width:auto;padding:0 18px" onclick="addCustomAllergy('${hArg(b.id)}')">Add</button>
       </div>
       <div class="csub" style="margin-top:6px">So everyone caring for your baby can see what to watch for. Always follow your pediatrician's guidance on introducing allergens.</div>
@@ -9583,7 +9583,7 @@ function setFeedType(id,ft){ const b=state.babies.find(x=>x.id===id); if(b){ b.f
 function setSolids(id,on){ const b=state.babies.find(x=>x.id===id); if(b){ b.solidsStarted=!!on; persist(); } openFoodPrefs(); }
 function setDiet(id,d){ const b=state.babies.find(x=>x.id===id); if(b){ b.diet=d; persist(); } openFoodPrefs(); }
 function toggleAllergy(id,t){ const b=state.babies.find(x=>x.id===id); if(b){ if(!b.allergies)b.allergies=[]; const i=b.allergies.indexOf(t); if(i>=0)b.allergies.splice(i,1); else b.allergies.push(t); persist(); } openFoodPrefs(); }
-function addCustomAllergy(id){ const b=state.babies.find(x=>x.id===id); const v=$('#customAllergy')?$('#customAllergy').value.trim().toLowerCase():''; if(b&&v){ if(!b.allergies)b.allergies=[]; if(!b.allergies.includes(v))b.allergies.push(v); persist(); } customAllergyDraft=''; openFoodPrefs(); }
+function addCustomAllergy(id){ const b=state.babies.find(x=>x.id===id); const v=$('#customAllergy')?$('#customAllergy').value.trim().toLowerCase():''; if(b&&v){ if(!b.allergies)b.allergies=[]; if(!b.allergies.includes(v))b.allergies.push(v); persist(); } delete customAllergyDraft[id]; openFoodPrefs(); }
 
 /* ---- doctor & visits ---- */
 const VISIT_REASONS=['Checkup','Vaccination','Sick visit','Follow-up','Dentist'];
@@ -13170,7 +13170,7 @@ function openPlanningSetup(){
     <div class="toggle-row"><div style="padding-right:10px"><div class="tr-a">Show the rough fertile window</div><div class="tr-b">A wide range on your home, just for you. Even careful estimates pick the wrong day most of the time.</div></div>
       <div class="sw ${fertileCardHidden()?'':'on'}" role="switch" aria-checked="${fertileCardHidden()?'false':'true'}" aria-label="Show the rough fertile window" onclick="toggleFertileCard()"></div></div>`:''}
     <button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent))" onclick="savePlanning()">${ex?'Save':'Start'}</button>
-    ${ex?'':`<button class="btn-ghost" onclick="openExpectingSetup('due')">Already expecting? Set your due date →</button>
+    ${ex?'':`<button class="btn-ghost" onclick="openStartPregnancy()">Already expecting? Set your due date →</button>
     <button class="btn-ghost" onclick="openStartPregnancy()">Back</button>`}
     <div class="preg-disclaim">Fertile-window estimates are rough guides, every body is different. This is informational only, not fertility advice.</div>`,'diaper');
 }
@@ -15843,7 +15843,9 @@ function pregVisitSummary(){
   const bp=seeHealth?(p.bp||[]).slice().sort((a,b)=>b.at-a.at):[];
   if(bp.length){ L.push(''); L.push('Blood pressure ('+nRead(bp.length)+'): latest '+bp[0].sys+'/'+bp[0].dia+' on '+fd(bp[0].at)); bp.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+r.sys+'/'+r.dia)); }
   const gl=seeHealth?(p.glucose||[]).slice().sort((a,b)=>b.at-a.at):[];
-  if(gl.length){ L.push(''); L.push('Glucose ('+nRead(gl.length)+', '+(p.glucoseUnit||'mmol')+'): latest '+gl[0].val+' on '+fd(gl[0].at)); gl.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+r.val+(r.context?' ('+r.context+')':''))); }
+  /* Each reading with the unit it was taken in: p.glucoseUnit is only what the next one will be typed in, and it can be switched. */
+  const glv=r=>r.val+' '+glucoseUnitLabel(r.unit||p.glucoseUnit||'mmol');
+  if(gl.length){ L.push(''); L.push('Glucose ('+nRead(gl.length)+'): latest '+glv(gl[0])+' on '+fd(gl[0].at)); gl.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+glv(r)+(r.context?' ('+r.context+')':''))); }
   const wts=seeHealth?(p.weights||[]).slice().sort((a,b)=>b.at-a.at):[];
   if(wts.length){ L.push(''); L.push('Weight: latest '+wts[0].kg+' '+(wts[0].unit||'kg')+' on '+fd(wts[0].at)); }
   const sy=seeHealth?(p.symptoms||[]).slice().sort((a,b)=>b.at-a.at).slice(0,10):[];
@@ -16907,7 +16909,7 @@ function glucoseTarget(context,unit){ const cfg=condCfg('gdm'); const t=cfg&&cfg
 function glucoseOver(val,context,unit){ const t=glucoseTarget(context,unit); return t?(val>t.max):false; }
 function openGlucoseLog(){ if(!pregHealthCanWrite())return; ensurePregFields(state.pregnancy); glucoseDraft={context:'fasting',timing:'1'}; initLogWhen(); renderGlucoseLog(); }
 function renderGlucoseLog(){
-  const p=state.pregnancy; const unit=p.glucoseUnit, ul=glucoseUnitLabel(unit);
+  const p=state.pregnancy; const unit=glucoseDraft.unit=p.glucoseUnit, ul=glucoseUnitLabel(unit);   // the unit on the label is the one she types in
   const tm=glucoseDraft.timing||'1';
   const ctxs=[['fasting','Fasting'],['post'+tm+'-breakfast','After breakfast'],['post'+tm+'-lunch','After lunch'],['post'+tm+'-dinner','After dinner'],['other','Other']];
   const chips=ctxs.map(([k,l])=>`<button class="tgt ${glucoseDraft.context===k?'on':''}" onclick="setGlucoseCtx('${hArg(k)}')">${l}</button>`).join('');
@@ -16924,8 +16926,9 @@ function renderGlucoseLog(){
 }
 function toggleGlucoseUnit(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; p.glucoseUnit=(p.glucoseUnit==='mmol')?'mgdl':'mmol'; persist(); renderGlucoseLog(); }
 function saveGlucose(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; const v=parseFloat(($('#glVal')||{}).value); if(!v){toast('Enter a number');return;}
-  p.glucose.push({id:uid(),at:getWhen('when'),val:v,unit:p.glucoseUnit,context:glucoseDraft.context}); persist(); closeSheet(); render();
-  toast(glucoseOver(v,glucoseDraft.context,p.glucoseUnit)?'Saved. This looks above the common target, worth noting for your team.':'Saved'); }
+  const unit=glucoseDraft.unit||p.glucoseUnit;   // not p.glucoseUnit: her other phone may have switched it since the sheet was drawn
+  p.glucose.push({id:uid(),at:getWhen('when'),val:v,unit,context:glucoseDraft.context}); persist(); closeSheet(); render();
+  toast(glucoseOver(v,glucoseDraft.context,unit)?'Saved. This looks above the common target, worth noting for your team.':'Saved'); }
 function deleteGlucose(id){ if(!pregHealthCanWrite())return; state.pregnancy.glucose=(state.pregnancy.glucose||[]).filter(g=>g.id!==id); persist(); openGlucoseTracker(); }
 function openGlucoseTracker(){
   ensurePregFields(state.pregnancy);
@@ -16942,7 +16945,7 @@ function openGlucoseTracker(){
   const rows=list.length?list.map(g=>{ const over=glucoseOver(g.val,g.context,g.unit);
     return `<div class="log-list-item"><div class="lli-ico" style="${over?'background:var(--med-soft)':''}">🩸</div><div class="lli-body"><div class="lli-t">${escapeHtml(String(g.val))} ${glucoseUnitLabel(g.unit)}${over?' · above target':''}</div><div class="lli-s">${glucoseCtxLabel(g.context)} · ${dayLabel(g.at)} ${fmtClock(g.at)}</div></div>${mine?`<button class="lli-x" onclick="deleteGlucose('${hArg(g.id)}')">${I.trash}</button>`:''}</div>`; }).join(''):'<div class="csub">No readings yet.</div>';
   const t=(condCfg('gdm')||{}).targets&&condCfg('gdm').targets[unit];
-  openSheet(`<h2>Gestational diabetes</h2><div class="sub">Your blood glucose readings, in ${ul}.</div>
+  openSheet(`<h2>Gestational diabetes</h2><div class="sub">Your blood glucose readings${all.every(g=>g.unit===unit)?', in '+ul:''}.</div>
     ${pctIn!=null?`<div class="tool-stat"><div class="ts-cell"><div class="ts-big">${pctIn}%</div><div class="ts-cap">In target</div></div><div class="ts-cell"><div class="ts-big">${rated.length}</div><div class="ts-cap">Readings</div></div></div>`:''}
     ${t?`<div class="preg-card"><div class="pc-ico">🎯</div><div><div class="pc-t">Common targets (${ul})</div><div class="pc-b">Fasting under ${t.fasting}, one hour after meals under ${t.post1}${t.post2!=null?', two hours under '+t.post2:''}. Your own targets may differ, confirm with your team.</div></div></div>`:''}
     ${mine?`<button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent));margin-top:6px" onclick="openGlucoseLog()">🩸 Log a reading</button>`:`<div class="preg-disclaim">${own?pregHealthWaitLine():pregHealthReadOnlyLine()}</div>`}
