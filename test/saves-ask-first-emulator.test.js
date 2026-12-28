@@ -418,11 +418,13 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
       const box = await boxes(T); console.log('     kept at: ' + JSON.stringify(box.map((b) => [b.at, b.areas]))); ok('(' + R + ': the server does not have it)', !ROBIN[1](await there(F))); const n = [Q, U].map((x) => parts(x).length), w = [Q, U].map((x) => x.__wire.length), from = Date.now();
       if (R === 'S2A' || R === 'S2V') for (const x of [Q, U]) await x.evaluate(LATE);
       if (R === 'S2L') for (const x of [Q, U]) await x.evaluate(STUCK);
-      if (R === 'S2E') Q.__holdAsk = U.__holdAsk = true;
+      if (R === 'S2E' || R === 'S2A') Q.__holdAsk = U.__holdAsk = true;
       if (R === 'S2B') await T.bringToFront();   // the one he looks at is the one he closes: only that page hears that it is hidden now
       if (R === 'S2V') { await NOTE[0](T); ok('(S2V: his last change is in the copy)', /left leg/.test(JSON.stringify(await raw(T)))); }
       await leave(T, false);
       let left = [Q, U];
+      // The server takes its time: longer than the taker keeps the closed tab's place, so the other one has its turn before anything has landed.
+      if (R === 'S2A') { await until(() => Q.__held.length && U.__held.length, 4000); const asked = [Q, U].filter((x) => x.__held.length).length; ok('S2A only one of the two asks, however long the answer takes', asked === 1, asked); await letGo(Q); await letGo(U); }
       if (R === 'S2E') { await until(() => Q.__held.length || U.__held.length, 8000); const [X, Y] = Q.__held.length ? [Q, U] : [U, Q]; ok('(S2E: one of them has it, and has asked)', X.__held.length === 1 && !Y.__held.length, [Q.__held.length, U.__held.length]); console.log('     when it dies, kept: ' + JSON.stringify(Object.keys(await raw(X)).map((k) => k.split(':').slice(3).join(':')))); await leave(X, true); left = [Y]; await letGo(Y); }
       ok(R + ' it goes out without anyone opening Cubby again', !!(await until(async () => ROBIN[1](await there(F)), 30000))); if (R === 'S2V') ok('S2V and his last change with it', !!(await until(async () => NOTE[1](await there(F)), 8000)), dose(await there(F), ada.id, 0));
       for (const x of left) await quiet(x, 3000);
