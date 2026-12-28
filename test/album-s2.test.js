@@ -33,6 +33,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixture');   // shared with tools/album_shots.js
 
+/* Runs in the page: a browser with the share sheet, or one without it. */
+function STAGE_SHARE(on) {
+  Object.defineProperty(navigator, 'share', { configurable: true, value: on ? async () => {} : undefined });
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: on ? () => true : undefined });
+}
+
 (async () => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'],
     downloadBehavior: dl.downloadBehavior() });
@@ -41,6 +47,10 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   page.on('pageerror', (e) => errs.push(e.message));
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await page.evaluateOnNewDocument(CLOCK, NOW);
+  // Whether a browser can share decides the word on the button, and a Linux runner cannot: stage it, never inherit it.
+  await page.evaluateOnNewDocument(STAGE_SHARE, true);
+  /* The theme follows the system, so pin it: a Mac in dark mode graded this file in Night while CI graded it in Day. */
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 60000 });
   await page.evaluate((s, seen) => {
     localStorage.clear();
@@ -205,6 +215,19 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   ok('it says "Saved to Bo\'s album" and where to find it', /Saved to Bo's album/.test(sh.text) && /under 7 months in Photos/.test(sh.text), sh.text);
   ok('one primary action, Share', sh.primary.length === 1 && /^Share/.test(sh.primary[0]), sh.primary);
   ok('then Save to your phone and Back to the album', sh.buttons.includes('Save to your phone') && sh.buttons.includes('Back to the album'), sh.buttons);
+  await page.evaluate(STAGE_SHARE, false);
+  await page.evaluate(() => { closeSheet(); window.__saved = []; window.__save = window.saveFile; window.saveFile = (d) => { window.__saved.push(String(d).slice(0, 22)); }; });
+  await studioAt(390, 844);
+  await clickText('button', /^Done$/);
+  await sleep(900);
+  sh = await sheet();
+  ok('without share: one way to keep it, "Save to your phone", and it is the primary', sh.primary.join() === 'Save to your phone' && !sh.buttons.some((b) => /^(Share|Save)$/.test(b)), sh.buttons);
+  await clickText('#sheet .btn-primary', /^Save to your phone$/);
+  await sleep(500);
+  const kept = await page.evaluate(() => window.__saved.slice());
+  ok('without share: "Save to your phone" saves the picture', kept.length === 1 && kept[0] === 'data:image/jpeg;base64', kept);
+  await page.evaluate(() => { window.saveFile = window.__save; });
+  await page.evaluate(STAGE_SHARE, true);
   await page.evaluate(() => { state.photos = state.photos.filter((p) => !String(p.caption).startsWith('Morning') || p.id === 'p_studio'); closeSheet(); });
 
   /* A save that throws once must not leave Done dead with her card behind it. */
@@ -220,6 +243,18 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   await sleep(900);
   const again = await page.evaluate(() => ({ n: state.photos.length, studio: !!document.getElementById('photoCanvas') }));
   ok('and Done works the next time, once', again.n === n0 + 1 && !again.studio, { n0, again });
+  /* The photo's own save never throws, it answers: one that did not get there is not in the album either. */
+  await page.evaluate(() => { closeSheet(); photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, 'Refused', Date.now()); });
+  await page.waitForFunction(() => !!document.getElementById('photoCanvas'), { timeout: 5000 }).catch(() => {});
+  await sleep(400);
+  const refused = await page.evaluate(async () => {
+    const set = PhotoStore.set, n = state.photos.length; window.__said = '';
+    PhotoStore.set = async () => { PhotoStore.set = set; return { status: 'failed', reason: 'permission-denied', code: 'permission-denied' }; };
+    await savePhoto();
+    const o = { added: state.photos.length - n, studio: !!document.getElementById('photoCanvas'), saving: !!(photoEditor && photoEditor._saving), sheet: document.getElementById('sheet').classList.contains('show'), shot: !!_doneShot, toast: document.getElementById('toast').textContent };
+    photoEditor = null; render(); return o;
+  });
+  ok('a photo the family\'s record did not take is not called saved: the studio stays, Done is free, and it says so', refused.added === 0 && refused.studio && !refused.saving && !refused.sheet && !refused.shot && /didn.t save/i.test(refused.toast), refused);
   /* The record belongs to the child the card was made for, even if the active one changes while it saves. */
   await page.evaluate(() => { closeSheet(); photoEditor = null; makeMomentFromPhoto(PhotoStore.map.ph_studio, 'Whose', Date.now()); });
   await page.waitForFunction(() => !!document.getElementById('photoCanvas'), { timeout: 5000 }).catch(() => {});
@@ -227,7 +262,7 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   const whose = await page.evaluate(async () => {
     state.babies.push({ id: 'b2', name: 'Ada', birth: Date.now() - 40 * 86400000, sex: 'F', routines: [], allergies: [], country: 'gb' });
     const set = PhotoStore.set;
-    PhotoStore.set = async function (id, data) { PhotoStore.set = set; await set.call(PhotoStore, id, data); state.activeBabyId = 'b2'; };
+    PhotoStore.set = async function (id, data) { PhotoStore.set = set; const r = await set.call(PhotoStore, id, data); state.activeBabyId = 'b2'; return r; };
     await savePhoto();
     const rec = state.photos.filter((p) => p.caption === 'Whose').map((p) => p.babyId);
     state.activeBabyId = 'b1'; state.babies = state.babies.filter((b) => b.id !== 'b2'); state.photos = state.photos.filter((p) => p.caption !== 'Whose' && p.caption !== 'Retry');
@@ -338,6 +373,14 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
     journeySaved().c_own = { custom: true, title: 'First steps', section: 'Firsts', date: '2026-11-01', note: '', photoId: null }; });
   o = await offered();
   ok('nor one she wrote in herself', !o.next.concat(o.add).some((t) => /First steps|I walked/.test(t)), o);
+  /* This month's card already saved: an older month's card must not take its place under "This month". */
+  await page.evaluate(() => { state.journey = { saved: {} }; const c = glCat().find((x) => x.stage === 'Baby' && glMonthOf(x) === cardMonths());
+    journeySaved()[c.id] = { date: '2026-11-20', note: '' }; });
+  await walkOnly();
+  await page.evaluate(() => { const c = glCat().find((x) => x.stage === 'Baby' && glMonthOf(x) === cardMonths()); journeySaved()[c.id] = { date: '2026-11-20', note: '' }; });
+  o = await offered();
+  const past = await page.evaluate(() => glNextUp(activeBaby()).filter((c) => glMonthOf(c) !== null && glMonthOf(c) !== cardMonths()).map((c) => c.cap));
+  ok('no past month is offered as this month', past.length === 0 && !o.next.concat(o.add).some((t) => /This month/.test(t)), { past, next: o.next });
   await page.evaluate(() => { activeBaby().birth = window.__keep.birth; state.milestones = window.__keep.milestones; state.journey = window.__keep.journey; render(); });
 
   console.log('E. Keepsakes');
@@ -349,7 +392,7 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
       grow: /Watch Bo grow/.test(s.innerText) };
   });
   ok('one thing is ready: this month\'s card', kp.heroes.length === 1 && /Bo's 7-month card/.test(kp.heroes[0]) && /Make it/.test(kp.heroes[0]), kp.heroes);
-  ok('it says what goes on the card: photos and moments, not her notes', /Ready from this month's photos and moments\./.test(kp.heroes[0] || ''), kp.heroes);
+  ok('it says what goes on the card, never her notes: this month holds photos only', /Ready from this month's photos\./.test(kp.heroes[0] || ''), kp.heroes);
   ok('monthly photos: the filled months and this month only', kp.months.join() === 'Newborn,2 mo,6 mo,7 mo', kp.months);
   ok('the birth poster is listed once', kp.posters === 1, kp.posters);
   ok('Make something lists the card, the poster, then and now, and the collage',
@@ -364,6 +407,31 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   const full = await page.evaluate(() => { const b = activeBaby(), was = b.birth; b.birth = now() - 5 * 86400000; render();
     const n = document.querySelectorAll('#scroll .kp-how').length; b.birth = was; render(); return n; });
   ok('nothing missed and a photo saved: no line', full === 0, full);
+
+  /* The ready card says only what this month really holds: photos, moments, both, or nothing yet. */
+  const readyWith = (what) => page.evaluate((what) => {
+    closeSheet();
+    window.__ready = window.__ready || { photos: state.photos, events: state.events, milestones: state.milestones, journey: state.journey };
+    state.photos = (what === 'photo' || what === 'both') ? [{ id: 'p_one', babyId: 'b1', photoId: 'ph_studio', caption: '', createdAt: Date.now() - 3600000 }] : [];
+    state.events = []; state.journey = { saved: {} };
+    state.milestones = (what === 'moment' || what === 'both') ? [{ id: 'ms_one', babyId: 'b1', key: 'custom_one', title: 'First wave', cat: 'Custom', achievedAt: Date.now() - 3600000, note: '', photoId: null }] : [];
+    albumTab = 'memories'; render();
+    const h = document.querySelector('#scroll .kp-hero');
+    return h ? { line: (h.querySelector('.mr-s') || {}).textContent, button: (h.querySelector('.kp-btn') || {}).textContent } : null;
+  }, what);
+  let ready = await readyWith('nothing');
+  ok('with nothing this month the card does not claim to be ready', !!ready && ready.line === "Add a photo from this month and it's ready to make." && ready.button === 'Add a photo', ready);
+  await clickText('#scroll .kp-hero .kp-btn', /./);
+  await sleep(300);
+  sh = await sheet();
+  ok('and its button opens the Add sheet', sh.open && /Add to Bo's album/.test(sh.text) && sh.buttons.some((b) => /^Photo/.test(b)), sh.buttons);
+  ready = await readyWith('photo');
+  ok("a photo only: this month's photos", !!ready && ready.line === "Ready from this month's photos." && ready.button === 'Make it', ready);
+  ready = await readyWith('moment');
+  ok("a moment only: this month's moments", !!ready && ready.line === "Ready from this month's moments." && ready.button === 'Make it', ready);
+  ready = await readyWith('both');
+  ok("both: this month's photos and moments", !!ready && ready.line === "Ready from this month's photos and moments." && ready.button === 'Make it', ready);
+  await page.evaluate(() => { closeSheet(); Object.assign(state, window.__ready); render(); });
 
   console.log('F. cards');
   await page.evaluate(() => {
@@ -382,6 +450,15 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   ok('one primary action: save to his album', sh.primary.length === 1 && /Save to Bo's album/.test(sh.primary[0]), sh.primary);
   ok('share, save to your phone and another month or photo are still there',
     sh.buttons.some((b) => /^Share/.test(b)) && sh.buttons.includes('Save to your phone') && sh.buttons.some((b) => /Change photo or month/.test(b)), sh.buttons);
+  await page.evaluate(STAGE_SHARE, false);
+  await page.evaluate(async () => { closeSheet(); window.__saved = []; window.__save = window.saveFile; window.saveFile = (d) => { window.__saved.push(String(d).slice(0, 22)); }; await genCard(); });
+  sh = await sheet();
+  ok('without share: the card offers "Save to your phone" and no second save beside it', sh.buttons.includes('Save to your phone') && !sh.buttons.some((b) => /^(Share|Save)$/.test(b)), sh.buttons);
+  await clickText('#sheet button', /^Save to your phone$/);
+  await sleep(500);
+  const cardKept = await page.evaluate(() => { const k = window.__saved.slice(); window.saveFile = window.__save; return k; });
+  ok('without share: the card can still be saved', cardKept.length === 1 && cardKept[0] === 'data:image/jpeg;base64', cardKept);
+  await page.evaluate(STAGE_SHARE, true);
   const priv = await page.evaluate(() => {
     const keep = JSON.parse(JSON.stringify(state.journey));
     journeySaved().c_note = { custom: true, title: 'Bath time', note: 'PRIVATE-NOTE cried all evening', section: 'Firsts', date: '2026-11-20', photoId: null, at: Date.now() - 86400000 };
@@ -419,15 +496,57 @@ const { at, NOW, SEED, SEEN, PHOTO_IDS, CLOCK } = require('../tools/album_fixtur
   await openTab('photos');
   await page.evaluate(() => deletePhoto('p_oct'));
   await sleep(300);
-  const red = await page.evaluate(() => {
-    const b = document.querySelector('#sheet .btn-primary'); if (!b) return null;
-    const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
-    const lum = (c) => { const f = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
-    const cs = getComputedStyle(b), bg = rgb(cs.backgroundColor), fg = rgb(cs.color), a = lum(bg), c = lum(fg);
-    return { bg, fg, ratio: (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05) };
-  });
-  ok('the delete confirm is red', !!red && red.bg[0] > red.bg[1] + 30 && red.bg[0] > red.bg[2] + 30, red);
-  ok('and its label is readable on it', !!red && red.ratio >= 4.5, red);
+  for (const theme of ['light', 'night']) {
+    const red = await page.evaluate((theme) => {
+      document.documentElement.setAttribute('data-theme', theme);
+      const b = document.querySelector('#sheet .btn-primary'); if (!b) return null;
+      const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+      const lum = (c) => { const f = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+      const cs = getComputedStyle(b), bg = rgb(cs.backgroundColor), fg = rgb(cs.color), a = lum(bg), c = lum(fg);
+      return { bg, fg, ratio: (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05) };
+    }, theme);
+    ok('the delete confirm is red, ' + theme, !!red && red.bg[0] > red.bg[1] + 30 && red.bg[0] > red.bg[2] + 30, red);
+    ok('and its label is readable on it, ' + theme, !!red && red.ratio >= 4.5, red);
+  }
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+
+  /* A photo, a monthly photo and Then & Now each have their own save button. A browser that cannot
+     share must not show a second "Save" beside it; one that can still offers Share. */
+  for (const on of [false, true]) {
+    await page.evaluate(STAGE_SHARE, on);
+    for (const [name, open] of [
+      ['a photo', () => viewPhoto(state.photos.filter((p) => p.babyId === state.activeBabyId && !p.deleted).pop().id)],
+      ['a monthly photo', () => viewMonthly(6)],
+      ['Then & Now', () => { window.__pro = window.isPro; window.isPro = () => true; openThenNow(); state.photos.filter((p) => p.babyId === state.activeBabyId && !p.deleted).slice(-2).forEach((p) => togglePick(p.id)); genThenNow(); }],
+    ]) {
+      await page.evaluate(() => closeSheet());
+      await page.evaluate(open);
+      await sleep(900);
+      sh = await sheet();
+      const ways = sh.buttons.filter((b) => /(^|\s)(Share|Save|Download)($|\s)/.test(b) && !/photo$/.test(b));
+      if (on) ok(name + ', with share: Share and Download', ways.length === 2 && /Share/.test(ways[0]) && ways[1] === 'Download', sh.buttons);
+      else ok(name + ', without share: Download alone', ways.join() === 'Download', sh.buttons);
+      await page.evaluate(() => { if (window.__pro) { window.isPro = window.__pro; delete window.__pro; } closeSheet(); });
+    }
+  }
+
+  /* A cut-out bear has no plate behind it at Night, so whatever it paints on its own edge shows.
+     The two sign-in tiles are meant to be painted to the edge. */
+  const edges = await page.evaluate(async (files) => {
+    const out = {};
+    for (const f of files) {
+      const im = new Image(); im.src = '/app/spot-art/' + f; await im.decode();
+      const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let y = 0; y < c.height; y++) for (let i = 0; i < c.width; i++) {
+        if ((i < 4 || y < 4 || i >= c.width - 4 || y >= c.height - 4) && d[(y * c.width + i) * 4 + 3] > 8) n++;
+      }
+      out[f] = n;
+    }
+    return out;
+  }, require('fs').readdirSync(path.join(__dirname, '..', 'app', 'spot-art')).filter((f) => f.endsWith('.webp') && !/^(welcome_cub|invite_bears)\./.test(f)));
+  ok('no cut-out bear paints a line along its own edge', Object.keys(edges).length > 5 && Object.values(edges).every((n) => n === 0), Object.entries(edges).filter(([, n]) => n));
 
   console.log('G. after a loss');
   await page.evaluate(() => { closeSheet(); state.lossHolding = { local: { at: Date.now() } }; });

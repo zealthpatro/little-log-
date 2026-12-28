@@ -1,11 +1,13 @@
 /* Cubby service worker.
    Bump CACHE on every deploy so old assets are cleared. */
-const CACHE = 'little-log-v998-home15';
+const CACHE = 'little-log-v998';
 const ASSETS = [
   '/app/',
   '/app/index.html',
   '/app/firebase-init.js',
   '/app/store-firebase.js',
+  // The opening screen's quotes: the splash asks for them after the first real screen.
+  '/app/quotes.js',
   // The boot chain's hardest dependency. Precached with everything else so `addAll` is atomic: an
   // offline launch either has the whole build or none of it, never a shell whose SDK is missing.
   '/app/vendor/firebase/10.12.2/firebase-app-compat.js',
@@ -30,6 +32,7 @@ const ASSETS = [
   '/app/since-rules.js',
   '/app/rhythm.js',
   '/app/today.js',
+  '/app/changed.js',
   '/app/widget-snapshot.js',
   // Cubby's own usage events: the allowlist (generated from workers/usage/core.mjs) and the tracker.
   '/app/usage-allowlist.js',

@@ -57,7 +57,7 @@ ok('app/store-firebase.js has every function this judges', !missing.length, miss
 if (missing.length) { console.log('\n' + pass + ' passed, ' + fail + ' failed\nBLOB-MERGE: FAIL'); process.exit(1); }
 
 const sb = {
-  state: {}, blobBase: null, pushTimer: null, pushWhenHydrated: false,
+  state: {}, blobBase: null, pushTimer: null, pushWhenHydrated: false, blobHeld: 0,
   legacyBlobPreg: null, legacyBlobPresent: [], LEGACY_BLOB_KEYS: ['pregnancy', 'mhealth', 'maternalHealth'],
   ing: () => ({ blob: (a) => a }), applyTheme: () => {}, uid: () => 'u' + Math.random().toString(36).slice(2, 8),
 };
@@ -208,7 +208,7 @@ console.log('\n5. app/store-firebase.js is wired that way');
   ok('and put back right after it', r > a && r - a < 200, { a, r });
   ok('held keys take the server\'s copy as their baseline, AFTER the baseline is taken', s > r && k > s, { r, s, k });
   ok('the timers-only special case is gone', !/if \(!pushTimer\) state\.timers/.test(STORE));
-  ok('a synchronous throw from update() becomes a rejected write', /try \{ hhWrite = hhRef\.update\(upd\); \} catch \(e\) \{ hhWrite = Promise\.reject\(e\); \}/.test(STORE));
+  ok('a synchronous throw from update() becomes a rejected write', /try \{ hhWrite = soon\.length \? hhRef\.update\.apply\(hhRef, timerPaths\(upd, soon\)\) : hhRef\.update\(upd\); \} catch \(e\) \{ hhWrite = Promise\.reject\(e\); \}/.test(STORE));
   const mig = lift(STORE, 'maybeMigrateLegacyJourney') || '';
   ok('the legacy journey move deletes every legacy key still present', /legacyBlobPresent\.slice\(\)/.test(mig) && /FieldValue\.delete\(\)/.test(mig));
   ok('and only after her journey is confirmed on the server', mig.indexOf("get({ source: 'server' })") > 0 && mig.indexOf("get({ source: 'server' })") < mig.indexOf('FieldValue.delete()'));

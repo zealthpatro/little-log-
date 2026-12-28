@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copied into android/ by tools/cap_android_configure.js from native-android/. Edit it there. -->
+<resources>
+    <color name="cubby_cant_open_bg">#1A1614</color>
+    <color name="cubby_cant_open_ink">#F2EADF</color>
+    <color name="cubby_cant_open_soft">#C4B8AB</color>
+    <color name="cubby_cant_open_button">#E0A655</color>
+</resources>

@@ -63,7 +63,7 @@ const DEFAULT_HOME = {
    collapsed and ${/* note *\/''} comments dropped. A card added, moved or made conditional here is a
    product change, so it edits these in the same commit. */
 const FRAME_HEAD = '<div class="fade-in home-today"> <div class="greeting">${greet}</div> ${subLine} ${timers} '
-  + '<div class="since-row stagger"> ${sinceFeed} ${sinceSleep} ${sinceNappy} </div> ${firstLine} ${wwLine} ${rhCard} ${hoRow} '
+  + '<div class="since-row stagger"> ${sinceFeed} ${sinceSleep} ${sinceNappy} </div> ${firstLine} ${wwLine} ${chCard}${rhCard} ${hoRow} '
   + "${surfaceUp ? surfaceCard : ''} ${slot('top')} ${quickBlock} ${slot('feed')} <div class=\"today-strip\">";
 const FRAME_TAIL = " ${surfaceUp ? '' : surfaceCard} </div>";
 /* The new Today (switch homeAnswer) is a second layout of the same pieces: one block in renderHome, whole and exactly so,
@@ -73,7 +73,7 @@ const TODAY_BLOCK = [
   "  if(td){   // Today: the same pieces in a new order (app/today.js). The pills stand directly under the quick logs, above the day.",
   "    const pills=w.alerts; w.alerts=''; w.away='';",
   "    return todayHome({greet:greet, timers:timers, handoff:away, firstLine:firstLine, surfaceUp:surfaceUp, surfaceCard:surfaceCard, top:slot('top'), quick:quickBlock,",
-  "      alerts:pills, rhythm:rhCard, wake:wwLine, handover:hoRow, feed:slot('feed'), feeds:feedCount, sleepMs:sleepMs, napNow:napNow, napStart:napNow?ts.start:0, nappies:diaperCount});",
+  "      alerts:pills, changed:chCard, rhythm:rhCard, wake:wwLine, handover:hoRow, feed:slot('feed'), feeds:feedCount, sleepMs:sleepMs, napNow:napNow, napStart:napNow?ts.start:0, nappies:diaperCount});",
   "  }",
 ].join('\n') + '\n';
 const TODAY_PRINTS = ['timers', 'handoff', 'top', 'quick', 'alerts', 'feed'];   // each printed bare, once: no condition may hold back a pill or a running nap

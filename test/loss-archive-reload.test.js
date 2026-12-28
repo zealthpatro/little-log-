@@ -35,7 +35,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -64,15 +63,7 @@ const ok = (n, c, extra) => {
 const KNOWN_RACE = /holding screen/;
 const FLAKE = 'measured: 6 of 18 runs in the verification pass of 13-14 Nov (3/8 on 866851ac, 3/10 on q-gates-chaos, app/ identical), then 39 of 40 on 14 Nov 01:00-01:45 +04 at load average 9-30 (19/20 plain, and 20/20 with the browser forced light or dark, UTC or Dubai time: neither colour scheme nor time zone is the cause), then 9 of 10 on 14 Nov 05:12-05:16 +04 at load average 7-12. 54 of 68 runs in all; then 0 of 6 after the blob-sync fix, in the release integration of 14 Nov';
 
-function get(url) {
-  return new Promise((resolve) => {
-    http.get(url, (res) => {
-      let b = '';
-      res.on('data', (d) => { b += d; });
-      res.on('end', () => resolve({ status: res.statusCode, body: b }));
-    }).on('error', () => resolve({ status: 0, body: '' }));
-  });
-}
+const { getText: get, servedFile } = require('./helpers/served-file');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const userDocUrl = `http://localhost:${EMU_PORT}/v1/projects/${PROJECT}/databases/(default)/documents/users/${UID}`;
 async function cloudArchive() {
@@ -120,14 +111,12 @@ if (!process.env.LOSS_ARCH_INNER) {
   /* It used to reuse whatever answered on :8080, and on a shared Mac that is usually another
      session's tree: every verdict below would have been about somebody else's code (Nov 2026). */
   let serveProc = null;
-  const mine = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
   if ((await get(`http://localhost:${WEB_PORT}/app/`)).status !== 200) {
     serveProc = spawn('node', [path.join(ROOT, 'tools', 'serve.js')], { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(WEB_PORT) }) });
     for (let i = 0; i < 40 && (await get(`http://localhost:${WEB_PORT}/app/`)).status !== 200; i++) await sleep(250);
   }
-  const served = (await get(`http://localhost:${WEB_PORT}/app/store-firebase.js`)).body;
-  const servesMine = served === mine;   // ok() returns nothing, so the verdict is kept here
-  ok('the web server on ' + WEB_PORT + ' serves THIS checkout (set WEB_PORT to a free port otherwise)', servesMine);
+  const served = await servedFile(`http://localhost:${WEB_PORT}/app/store-firebase.js`, path.join(ROOT, 'app', 'store-firebase.js')), servesMine = served.same;
+  ok('the web server on ' + WEB_PORT + ' serves THIS checkout (set WEB_PORT to a free port otherwise)', servesMine, served.why);
   if (!servesMine) {
     if (serveProc) serveProc.kill();
     process.exit(1);

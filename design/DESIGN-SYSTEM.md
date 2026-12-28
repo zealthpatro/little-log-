@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **12** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 8 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **344** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **348** times and as a literal **0** times. Across the other
 eleven, **338** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
@@ -95,7 +95,7 @@ input role, and the quick-log sheet uses a 24px title with a 15px subtitle.
 ## 2. Token groups, and which are authoritative
 
 **98** custom properties are declared in `:root`. **54** of them are given a different value under
-`[data-theme="night"]`. **124** distinct properties are referenced with `var()` across the app.
+`[data-theme="night"]`. **126** distinct properties are referenced with `var()` across the app.
 
 ### Authoritative
 
@@ -362,7 +362,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**751** distinct class names carry a rule across the twelve stylesheets, **472** of them in the main
+**757** distinct class names carry a rule across the twelve stylesheets, **478** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -410,12 +410,13 @@ screen, two answers to "this one". Screenshot it and you cannot unsee it.
 | non-canonical spellings of "selected" | 12 | `.on` x9, `.active` x2, `.icon-on` x1 |
 | components whose selected state hardcodes a hue instead of `--accent` | 1 | `.chip.sel` |
 
-Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **140**,
+Counted as `class="…"` occurrences in `app/index.html`: `.btn-ghost` **190**, `.btn-primary` **142**,
 `.chip` **40**, `.set-item` **41** (63 until the Settings and Data sheets moved onto `setItem` on 27 October
 2026; the component's own template is one of the 41; one primary is the ask card's button, which the server card
-and the install card share since 6 December 2026; `.chip` was 75 until the Health log sheets' rails moved onto
+and the install card share since 6 December 2026; two save buttons count as both, ghost and primary, since 27 December
+2026, because they turn primary where a browser cannot share; `.chip` was 75 until the Health log sheets' rails moved onto
 `chipRow` on 6 December 2026 and 66 until the Album's studio and filter chips did on 25 December 2026, and this count takes `.chip-row` with it). The app's most-used button is the one with no visual chrome, and
-it outnumbers the primary 1.36 to 1. That is not automatically wrong, but only 23 of those ghosts are
+it outnumbers the primary 1.34 to 1. That is not automatically wrong, but only 23 of those ghosts are
 a bare `closeSheet()`. The rest carry forward actions, so "ghost means cancel" is not a rule you can
 rely on when you are reading a screen you did not write.
 
@@ -549,7 +550,7 @@ as evidence of anything.
 | 48dp targets | Material Design | **Rejected.** 48 would push `.icon-btn` and the whole topbar into a redesign for 4px. 44 matches the platform we actually ship on. |
 | "Spend your boldness in one place" | `frontend-design` skill | Adopted. `--fs-burst` at 54px is the whole budget, and it is spent on exactly two moments: the kick count and the welcome burst. |
 | "Take one real aesthetic risk" | `frontend-design` skill | **Diverged.** That advice is written for a portfolio page a person visits once. This is a utility a frightened person opens at 3am on the worst night of her month. Our charter test is whether a screen makes that person feel worse, and a surprise is a way to fail it. Our risk budget goes into the keepsake surfaces, which she chooses to open, and nowhere near the logging path. |
-| Serif display faces read as an AI default | `frontend-design` skill | **Diverged, deliberately.** Fraunces is the keepsake brand serif. It is the face on the birth poster and the memory card, and the app uses it so that the thing she prints and the thing she logs in are recognisably the same product. That is a considered choice with a job attached, not a default reached for. The check is discipline: Fraunces appears at **53** references across the app against **10** for `Caveat` and body-face everything else. If it starts showing up on labels and buttons, it has stopped being a signal. |
+| Serif display faces read as an AI default | `frontend-design` skill | **Diverged, deliberately.** Fraunces is the keepsake brand serif. It is the face on the birth poster and the memory card, and the app uses it so that the thing she prints and the thing she logs in are recognisably the same product. That is a considered choice with a job attached, not a default reached for. The check is discipline: Fraunces appears at **54** references across the app against **10** for `Caveat` and body-face everything else. If it starts showing up on labels and buttons, it has stopped being a signal. |
 | Three faces mean three speakers | ours, from `DESIGN.md` §A3.1 | `Caveat` means a **person** wrote this. Cubby's own words never use it. Enforced by `tools/type_check.js`. |
 | Flat page base under tinted bands | `design/MARKETING-SYSTEM.md` §2 | Site only. The app has no bands. |
 
@@ -614,5 +615,5 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-12-24 | The first open, full screen (claude/onboarding-fullscreen-build): `app/onboard-story.js` injects the eighth runtime stylesheet, so stylesheets rose 11 to 12 and class names 622 to 674 (the main sheet unchanged at 397). Every `font-size` in it is a `--fs-*` token and every duration a `--mo-*` token: three new transitions, all tokenised (58 to 61, tokenised 23 to 26, literals unchanged at 33), and two `prefers-reduced-motion` blocks (15 to 17). Its reduced-motion fade is `--mo-tap`'s first use, so dead `:root` tokens fell 5 to 4, and `var()` properties rose 120 to 123. |
 | 2026-12-25 | The first open, after review (claude/onboarding-fullscreen-build): the invite step's vaccine plan is said, not a button (`.obs-info`), and Night fades the lower scene into `--bg` (`.obs-veil`), so class names rose 674 to 676; `--obs-up`, how far the scene rises on a short screen, takes `var()` properties 123 to 124. |
 | 2026-12-25 | The Album build (claude/album-s2-top5): Photos by age, the one-tool-at-a-time studio and Keepsakes add their own components, so class names rose 622 to 651 (397 to 426 in the main sheet) and font-size token uses 295 to 314. The old editor's markup left with two literal transitions (58 to 56 declarations, 37 to 35 literal durations). The new controls set the 44px floor themselves, so `min-height:44px` rules rose 7 to 14. |
-| 2026-12-25 | The Album build merged on top of the first open (v541): totals recounted from the merged tree. Class names 724 (445 in the main sheet), font-size token uses 325, transitions 59 with 26 on a token. |
-| 2026-12-25 | The new Today and its bar (claude/new-home), behind switches that are off, merged on top of the Album build and v541: the answer, a small painting beside the greeting mornings and evenings, Bo's day and the doors behind the picture add their own components, so class names rose 724 to 751 (445 to 472 in the main sheet), font-size token uses 325 to 344 with no new literal, and `min-height:44px` rules 15 to 18. |
+| 2026-12-26 | The welcome on phones with a home bar (claude/welcome-last-choice): the scene now gives way to the status bar and the home bar (`--obs-it`, `--obs-ib`, both set in `app/onboard-story.js`), so "Something else" on the first step is on screen without a scroll. Distinct properties read with `var()` rose 124 to 126. |
+| 2026-12-29 | The new Today and its bar (claude/new-home-live), merged on top of v557: the answer, a small painting beside the greeting mornings and evenings, Bo's day and the doors behind the picture add their own components, so class names rose 730 to 757 (451 to 478 in the main sheet), font-size token uses 329 to 348 with no new literal, and `min-height:44px` rules 15 to 18. |

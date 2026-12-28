@@ -487,6 +487,23 @@ const DASH = /[\u2013\u2014]/;
   }
 
 
+  /* ---------------- N5. the first step on real phones: "Something else" is there to see without scrolling ----------------
+     It is the only way in for someone the three cards are not for. Seen on an iPhone on 26 Dec 2026, wholly below the edge:
+     the scene took no notice of the home bar. [name, width, height of the page, status bar, home bar] */
+  for (const [name, w, h, it, ib] of [['iPhone app', 402, 812, 0, 34], ['iPhone home screen', 402, 874, 62, 34], ['smaller iPhone app', 390, 797, 0, 34],
+    ['iPhone Safari', 390, 664, 0, 0], ['large iPhone app', 440, 894, 0, 34], ['iPhone SE app', 375, 647, 0, 0], ['Android', 360, 740, 0, 0], ['320 by 640', 320, 640, 0, 0]]) {
+    const p = await page({ w, h });
+    await p.addStyleTag({ content: `#obStory{--obs-it:${it}px !important;--obs-ib:${ib}px !important}` }); await sleep(300);
+    const g = await p.evaluate(() => {
+      const pn = document.querySelector('#obStory .obs-panel[data-step="stage"]'), e = pn && pn.querySelector('[data-obs-act="stage:else"]'); if (!e) return null;
+      const t = document.createRange(); t.selectNodeContents(e); const r = t.getBoundingClientRect(), v = pn.querySelector('.obs-scroll').getBoundingClientRect(), foot = pn.querySelector('.obs-foot').getBoundingClientRect();
+      return { clear: Math.round(v.bottom - 16 - r.bottom), top: r.top > v.top, foot: Math.round(innerHeight - foot.bottom), scrolled: pn.querySelector('.obs-scroll').scrollTop };   // its last 16px fade out
+    });
+    ok(`N5 ${name}, ${w} by ${h}: "Something else" is wholly on screen before any scroll`, !!g && g.clear >= 0 && g.top && g.scrolled === 0, g);
+    ok(`N5 ${name}: Settings and Log out stay above the home bar`, !!g && g.foot >= ib, g);
+    await p.close();
+  }
+
   /* ---------------- P. the review of 25 Dec 2026: each row seen red on d5de57c6 ---------------- */
   // P1 the primer's words against the real reminder: what the lock screen shows for a medicine, and quiet hours
   {
@@ -729,6 +746,135 @@ const DASH = /[\u2013\u2014]/;
     ok('Q2 offline, without the store: "Still saving", nothing about this phone', b2.h1 === 'Still saving' && /taking a little longer than usual\. Keep Cubby open and it will carry on\./.test(b2.text) && !/on this phone/.test(b2.text) && both(b2), b2);
     const c = await reach(true, true);
     ok('Q2 online and slow: "Still saving", never "offline"', c.h1 === 'Still saving' && !/offline|on this phone/i.test(c.text) && both(c), c);
+  }
+
+  // R the story steps aside for a family set up elsewhere, and only then (CI on 28abd39b: sw-idle-reload, signout-page-emu)
+  {
+    const repaint = (p, n) => p.evaluate((n) => { for (let i = 0; i < n; i++) render(); }, n || 3);
+    const arrive = (p, kind) => p.evaluate((kind) => {   // what a snapshot from another phone does: the record lands, the page repaints
+      // activeBabyId as store-firebase settleActiveBaby sets it on a real snapshot (this row skips the store; onboard-story-emu
+      // F grades the real arrival on two phones)
+      if (kind === 'baby') { state.babies.push({ id: 'robin-from-elsewhere', name: 'Robin', color: '#C9A27E', birth: Date.now() - 864e5, country: 'us' }); if (!state.activeBabyId) state.activeBabyId = 'robin-from-elsewhere'; }
+      else state.pregnancy = { id: 'preg-from-elsewhere', ownerUid: 'local', stage: 'expecting', dueDate: Date.now() + 120 * 864e5, lmp: null, country: 'us', appts: [], bornBabyId: null, createdAt: Date.now() };
+      render();
+    }, kind);
+    const gone = (p) => p.evaluate(() => !document.getElementById('obStory'));
+    // R1 a baby set up elsewhere while she is on "who" with a name half typed: the story goes and Home shows Robin
+    {
+      const p = await page();
+      await tap(p, '[data-obs-act="stage:baby"]'); await type(p, '#obsName0', 'Ro');
+      await arrive(p, 'baby'); await sleep(300);
+      const r = { gone: await gone(p), home: await p.evaluate(() => (document.getElementById('app') || {}).innerText || ''), babies: await p.evaluate(() => state.babies.map((x) => x.name)) };
+      ok('R1 a baby set up elsewhere: the story steps aside, Home shows Robin, and nothing she typed was saved', r.gone && /Robin/.test(r.home) && r.babies.join() === 'Robin', { gone: r.gone, babies: r.babies, home: r.home.slice(0, 120) });
+      await p.close();
+    }
+    // R2 a pregnancy set up elsewhere while she is on the first step: the story goes and the pregnancy shows
+    {
+      const p = await page();
+      await arrive(p, 'pregnancy'); await sleep(300);
+      ok('R2 a pregnancy set up elsewhere: the story steps aside for the pregnancy', await gone(p) && await p.evaluate(() => !!document.querySelector('#app') && !!state.pregnancy && typeof viewingPreg !== 'undefined'), await at(p));
+      await p.close();
+    }
+    // R3 her own run is never cut short: a repaint at every step keeps her there, typed fields and all
+    {
+      const p = await page(); const trail = [];
+      const hold = async (want, field, val) => { await repaint(p); const a = await at(p); const v = field ? await p.evaluate((f) => (document.getElementById(f) || {}).value, field) : val;
+        trail.push((a && a.step) + (field ? '=' + v : '')); return !!a && a.step === want && v === val; };
+      let all = await hold('stage');
+      await tap(p, '[data-obs-act="stage:baby"]'); await type(p, '#obsName0', 'Bo'); all = await hold('who', 'obsName0', 'Bo') && all;
+      await tap(p, '[data-obs-pick="born"][data-v="0"]'); await tap(p, '[data-obs-act="primary"]'); all = await hold('feeding') && all;
+      await tap(p, '[data-obs-act="primary"]'); all = await hold('firstlog') && all;
+      await tap(p, '[data-obs-act="log:none"]'); await type(p, '#obsMe', 'Maya'); all = await hold('you', 'obsMe', 'Maya') && all;
+      await arrive(p, 'baby'); all = await hold('you', 'obsMe', 'Maya') && all;   // a second baby from elsewhere does not end HER run
+      ok('R3 the baby path: a repaint at every step keeps her there, typed fields kept, even when another baby lands', all, trail);
+      await p.close();
+      const q = await page(); const t2 = [];
+      await tap(q, '[data-obs-act="stage:expecting"]'); await setDate(q, 'pgDate', new Date(CLOCK + 130 * 864e5).toISOString().slice(0, 10));
+      await repaint(q); t2.push((await at(q) || {}).step);
+      await q.evaluate(() => { window.LL.members = { local: 'owner', sam: 'caregiver' }; window.LL.memberInfo = Object.assign({}, window.LL.memberInfo, { sam: { name: 'Sam' } }); });
+      await tap(q, '[data-obs-act="primary"]'); await sleep(500);
+      const sheet = await q.evaluate(() => { const s = document.getElementById('sheet'); return !!(s && s.classList.contains('show') && /ready to tell/.test(s.innerText)); });
+      await repaint(q, 5); const mid = await at(q);
+      t2.push('sheet:' + sheet + ':' + (mid && mid.step));
+      ok('R3 the expecting path: with her "ready to tell" sheet open, five repaints leave the story on her step', sheet && !!mid && mid.step === 'due', t2);
+      await q.close();
+    }
+    // R6, R7 nobody else in the family: the save door paints the pregnancy before it calls saved(), in the same tick. Her own
+    // run goes on (a yield there once closed her story and threw on a null ctx). Then the rest of each path, alone, with a
+    // repaint at every step, as R3 walks the baby path.
+    {
+      const p = await page(); const trail = []; const e0 = errs.length;
+      const hold = async (want, field, val) => { await repaint(p); const a = await at(p); const v = field ? await p.evaluate((f) => (document.getElementById(f) || {}).value, field) : val;
+        trail.push((a && a.step) + (field ? '=' + v : '')); return !!a && a.step === want && v === val; };
+      await tap(p, '[data-obs-act="stage:expecting"]'); await setDate(p, 'pgDate', ymd(CLOCK + 130 * DAY));
+      let all = await hold('due');
+      await tap(p, '[data-obs-act="primary"]'); await sleep(900);
+      const wk = await at(p);
+      ok('R6 alone, expecting: Continue leads to the week step, no page error', !!wk && wk.step === 'week' && /^Due /.test(wk.h1) && errs.length === e0, { at: wk, errs: errs.slice(e0) });
+      all = await hold('week') && all;
+      await tap(p, '[data-obs-act="primary"]'); all = await hold('plan') && all;
+      await tap(p, '[data-obs-act="primary"]'); await type(p, '#obsMe', 'Maya'); all = await hold('you', 'obsMe', 'Maya') && all;
+      await tap(p, '[data-obs-pick="rel"][data-v="Mum"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(700); all = await hold('invite') && all;
+      ok('R6 alone, expecting, to the end: a repaint at every step keeps her there, typed fields kept', all && errs.length === e0, trail);
+      await p.close();
+    }
+    {
+      const p = await page(); const trail = []; const e0 = errs.length;
+      const hold = async (want, field, val) => { await repaint(p); const a = await at(p); const v = field ? await p.evaluate((f) => (document.getElementById(f) || {}).value, field) : val;
+        trail.push((a && a.step) + (field ? '=' + v : '')); return !!a && a.step === want && v === val; };
+      await tap(p, '[data-obs-act="stage:planning"]'); await setDate(p, 'plLmp', ymd(CLOCK - 12 * DAY));
+      let all = await hold('cycle');
+      await tap(p, '[data-obs-act="primary"]'); await sleep(900);
+      const pv = await at(p);
+      ok('R7 alone, trying: Continue leads to "Your cycle stays yours", no page error', !!pv && pv.step === 'private' && pv.h1 === 'Your cycle stays yours' && errs.length === e0, { at: pv, errs: errs.slice(e0) });
+      all = await hold('private') && all;
+      await tap(p, '[data-obs-act="primary"]'); await type(p, '#obsMe', 'Maya'); all = await hold('you', 'obsMe', 'Maya') && all;
+      await tap(p, '[data-obs-pick="rel"][data-v="Mum"]'); await tap(p, '[data-obs-act="primary"]'); await sleep(700);
+      const end = await at(p); await repaint(p); const end2 = await at(p); trail.push('after you: ' + (end && end.step) + ' then ' + (end2 && end2.step));
+      all = all && (end ? !!end2 && end2.step === end.step : !end2);
+      ok('R7 alone, trying, to the end: a repaint at every step keeps her there, typed fields kept', all && errs.length === e0, trail);
+      await p.close();
+    }
+    // R8 twins made in the welcome leave with two different bears, stored, in the very first save (makeBabyRecord gives
+    // each its bear before it joins the list: cubby-extras.js cubbyKeepBears). Without them the first save sends the
+    // children unbeared, and a later save (a bear picked for one) sends the whole list again with whatever that phone drew.
+    {
+      const p = await page();
+      await tap(p, '[data-obs-act="stage:baby"]'); await tap(p, '[data-obs-act="twins"]');
+      await type(p, '#obsName0', 'Ada'); await type(p, '#obsName1', 'Ben'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+      await tap(p, '[data-obs-act="primary"]');   // who: names only
+      await p.evaluate(() => { const real = window.persist; window.__firstSave = null;
+        window.persist = function () { if (!window.__firstSave && state.babies.length) window.__firstSave = JSON.parse(JSON.stringify(state.babies.map((b) => ({ name: b.name, avatar: b.avatar || null })))); return real.apply(this, arguments); }; });
+      await tap(p, '[data-obs-act="primary"]');   // feeding: both are made here, and saved
+      const first = await p.evaluate(() => window.__firstSave);
+      const arts = (first || []).map((b) => b.avatar && b.avatar.art);
+      ok('R8 twins made in the welcome leave with two different bears in the first save', !!first && first.length === 2 && arts.every(Boolean) && arts[0] !== arts[1], first);
+      await p.close();
+    }
+    // R4 a born pregnancy with no baby left still lands on the story: five repaints keep her step and her typed name
+    {
+      const born = { babies: [], events: [], settings: {}, pregnancy: { id: 'kept', ownerUid: 'local', stage: 'expecting', dueDate: CLOCK - 40 * 864e5, lmp: null, country: 'us', appts: [], bornBabyId: 'b-removed', createdAt: CLOCK - 300 * 864e5 } };
+      const p = await page({ seed: born });
+      await p.evaluate(() => { window.LL = window.LL || {}; window.LL.needsIdentity = true; });
+      const first = await at(p);
+      await tap(p, '[data-obs-act="stage:baby"]'); await type(p, '#obsName0', 'Wren');
+      await repaint(p, 5);
+      const a = await at(p), v = await p.evaluate(() => (document.getElementById('obsName0') || {}).value);
+      ok('R4 a born pregnancy, its baby removed: the story stays on "who" with "Wren" through five repaints', !!first && !!a && a.step === 'who' && v === 'Wren', { first: first && first.step, now: a && a.step, v });
+      await p.close();
+    }
+    // R5 a save door that refuses leaves nothing waiting: a baby set up elsewhere afterwards still moves the story aside
+    {
+      const p = await page();
+      await tap(p, '[data-obs-act="stage:expecting"]'); await setDate(p, 'pgDate', new Date(CLOCK + 130 * 864e5).toISOString().slice(0, 10));
+      await p.evaluate(() => { window.__realSwap = window.pregSwapReady; window.pregSwapReady = () => false; });   // the door refuses, as before her family has loaded
+      await tap(p, '[data-obs-act="primary"]'); await sleep(300);
+      const stayed = await at(p), made = await p.evaluate(() => !!state.pregnancy);
+      await p.evaluate(() => { window.pregSwapReady = window.__realSwap; });
+      await arrive(p, 'baby'); await sleep(300);
+      ok('R5 a refused save makes nothing and waits for nothing: Robin arriving afterwards still moves the story aside', !!stayed && stayed.step === 'due' && !made && await gone(p), { stayed: stayed && stayed.step, made, gone: await gone(p) });
+      await p.close();
+    }
   }
 
   ok('M no page errors', errs.length === 0, errs);

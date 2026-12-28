@@ -26,8 +26,8 @@ function lift(src, name) {
   }
   return null;
 }
-const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow',
-  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'saveOutbox', 'dropOutbox', 'errText'];
+const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow', 'saveFailed',
+  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'holder', 'saveOutbox', 'dropOutbox', 'errText', 'timerMoves'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);
 ok('app/store-firebase.js has the functions this judges', !missing.length, missing);
@@ -40,8 +40,9 @@ function phone() {
   const ctx = {
     state: { events: [{ id: 'eA', type: 'diaper', kind: 'wet', time: 5000, authorId: 'olive' }], meds: [], babies: [], settings: {} },
     knownEvents: {}, serverAuthor: {}, unackedEv: {}, blobOut: 0, outboxSaved: false, replayEv: null, replayHold: null, blobBase: null,
+    replayLater: null, blobHeld: 0, askTurn: 0, asking: false, askFails: 0, askTimer: null, leavingNow: false, outboxAt: '', hhAppSer: null, askFamily() {}, deletingHere: () => false,
     pushTimer: null, pushWhenHydrated: false, hhHydrated: true, lastHhSig: null, pregOwner: null,
-    auth: { currentUser: { uid: 'olive' } },
+    auth: { currentUser: { uid: 'olive' } }, signedInAs: 'olive',
     window: { LL: { role: 'caregiver', members: { olive: 'caregiver' }, memberInfo: {}, serverTimestamp: () => 'TS' }, toast: (m) => toasts.push(m) },
     navigator: { onLine: true },
     hhRef: { id: 'h1', update: (upd) => pending({ kind: 'blob', upd }) },

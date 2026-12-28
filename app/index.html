@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <!-- No first paint until the splash is parsed. The head is long, so the parser can pause right after
      <body> and a frame would paint an empty page (5 in 36 throttled cold boots). Browsers without
-     rel=expect ignore it. tools/splash_check.js keeps it here. -->
-<link rel="expect" href="#cubbySplash" blocking="render" />
+     rel=expect ignore it. It waits for #sp-end, after the splash: Chrome 152 lets go at the opening tag of
+     what it waits for. The script at the end of <head> lets go after 1 s, so a page that hangs is not blank
+     for good. tools/splash_check.js keeps both. -->
+<link rel="expect" href="#sp-end" blocking="render" />
 <!-- Boot, in the first bytes. The splash art and every script the first screen waits on are named here,
      so the browser starts fetching them while it is still reading this 1.5MB page. Before this the
      scripts at the very end of the page were found only once the whole document had arrived: on a
@@ -668,6 +670,10 @@ body{
   transition:background var(--mo-settle);
 }
 .baby-pill:active{background:var(--surface-2);}
+/* A long name gives way, the buttons beside it never do: left at its default a flex item is as wide as its longest word,
+   and a 20-letter name put settings off a 320px screen. A name of several words still wraps at its spaces; one word that
+   is too long ends in an ellipsis, and the sheet a tap opens has it whole. test/header-long-name.test.js */
+.baby-pill,.baby-meta{min-width:0;}
 .avatar{
   width:42px;height:42px;border-radius:50%;flex-shrink:0;
   display:grid;place-items:center;font-family:var(--font-display);
@@ -677,6 +683,7 @@ body{
 .baby-meta h1{
   font-family:var(--font-display);font-weight:600;font-size:var(--fs-title);
   line-height:1.1;letter-spacing:-.01em;
+  overflow:hidden;text-overflow:ellipsis;padding-bottom:.2em;margin-bottom:-.2em;
 }
 .baby-meta span{font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;}
 .icon-btn{
@@ -687,7 +694,7 @@ body{
 }
 .icon-btn:active{transform:scale(.92);}
 .icon-btn svg{width:20px;height:20px;}
-/* 320px with three header buttons (the Album's camera): her age stays on one line. */
+/* 320px with three header buttons (the Album's camera): her age stays on one line, and an 11-letter name stands there whole. */
 @media (max-width:359px){ .topbar{gap:6px;} .baby-pill{padding:6px 0;gap:8px;} }
 
 /* ============ SCROLL AREA ============ */
@@ -1211,6 +1218,20 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
    (web and Android, while Pro is a waitlist) one quiet line saying it will be part of Pro. */
 .rh-card{position:relative;background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-card);padding:18px 16px 16px;margin:0 0 16px;}
 .rh-head{display:flex;align-items:center;gap:14px;padding-right:28px;}
+.rh-ht{min-width:0;}
+
+/* How Bo has changed: naps a day as moons, month by month. */
+.ch-chart{display:flex;align-items:flex-end;justify-content:space-around;gap:4px;background:var(--sleep-soft);border-radius:var(--r-card);padding:24px 8px 14px;margin-top:16px;min-height:120px;}
+.ch-col{display:flex;flex-direction:column;align-items:center;gap:8px;flex:1 1 0;min-width:0;font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);}
+.ch-col.now{color:var(--ink);}
+.ch-col span{white-space:nowrap;text-align:center;line-height:1.2;}
+.ch-sub{display:block;font-size:var(--fs-small);font-weight:700;}
+.ch-col.cut{flex:0 0 auto;padding-right:8px;border-right:1.5px dashed var(--sleep);align-self:stretch;justify-content:flex-end;}
+.ch-chart.many{gap:2px;padding-left:4px;padding-right:4px;}
+@container (max-width:237px){ .ch-chart.many{gap:0;padding-left:2px;padding-right:2px;} .ch-chart.many .ch-col{font-size:var(--fs-small);letter-spacing:-.02em;} .ch-col.cut{padding-right:6px;} }
+.ch-moons{display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--sleep);}
+.ch-moons i{display:block;width:16px;height:16px;}
+.ch-moons svg{width:16px;height:16px;fill:currentColor;stroke:none;}
 .rh-art{position:relative;width:72px;height:72px;border-radius:50%;flex-shrink:0;overflow:hidden;background:var(--spot-paper);}
 /* The cub fills its circle: a crop of the same 512px painting, in CSS, so no second file. Each crop is the board's
    (Design Guy, 25 Dec), in the painting's own pixels: rituals 250px from 126,170; stats 260px from 130,150. Percent
@@ -1222,7 +1243,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
    circle takes the raised surface instead, a soft step on the card. */
 [data-theme="night"] .rh-art{background:var(--surface-4);}
 @media (max-width:359px){ .rh-art{width:56px;height:56px;} }
-.rh-k{font-size:var(--fs-small);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);}
+.rh-k{font-size:var(--fs-small);font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);}
 .rh-h{font-family:var(--font-display);font-size:var(--fs-head);font-weight:600;line-height:1.15;overflow-wrap:anywhere;color:var(--ink);margin-top:2px;}
 .rh-x{position:absolute;top:2px;right:2px;width:44px;height:44px;border:none;background:none;color:var(--ink-faint);font-size:var(--fs-lead);line-height:1;cursor:pointer;font-family:var(--font-body);border-radius:50%;}
 .rh-main{font-size:var(--fs-base);font-weight:700;line-height:1.45;color:var(--ink);margin-top:14px;}
@@ -1243,6 +1264,16 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .rh-card .btn-primary{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:10px;}
 .rh-card .btn-primary svg{width:18px;height:18px;}
 .rh-pro{display:block;width:100%;border:none;border-top:1.5px solid var(--line);background:none;padding:12px 0 0;min-height:44px;margin:16px 0 0;font-family:var(--font-body);font-size:var(--fs-small);font-weight:600;line-height:1.5;color:var(--ink-soft);text-align:left;cursor:pointer;}
+/* One head for both cards. When the text beside the cub would be under 140px (cub 56 + gap 14 + room for the × 28
+   + 140 = 238), the cub goes above the kicker and the title takes the whole width. Measured on the card, not the
+   screen, so large text on a wide phone stacks too. Approved board: Head-stacked-320-125. */
+.rh-card{container-type:inline-size;}
+@container (max-width:237px){
+  .rh-head{flex-direction:column;align-items:flex-start;gap:12px;padding-right:0;}
+  .rh-art{width:56px;height:56px;}
+  .rh-ht{width:100%;}
+  .rh-h{overflow-wrap:break-word;}
+}
 .rh-link{display:block;width:100%;border:none;background:none;padding:12px 0 0;font-family:var(--font-body);font-size:var(--fs-body);font-weight:700;color:var(--ink-soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
 /* On the Log surface the same line sits under a button rather than under the three answers, so it
    keeps the block rhythm instead of the -4px tuck that pulls it up against the since-row. */
@@ -1275,7 +1306,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 /* Health actions are routine, not alarms (Experience Charter: red is earned). --med is the same hex as
    --danger, so a Health button filled with it read as a warning on every tap. Red stays on the reading. */
 .btn-primary.btn-calm{background:var(--ink);--accent-ink:var(--bg);}
-.btn-primary:disabled{opacity:.4;}
+.btn-primary:disabled,.btn-ghost:disabled{opacity:.4;}
 .btn-ghost{width:100%;border:none;background:none;padding:14px;font-family:var(--font-body);font-weight:800;font-size:var(--fs-base);color:var(--ink-soft);cursor:pointer;margin-top:6px;display:flex;align-items:center;justify-content:center;gap:8px;}
 .btn-primary svg,.btn-ghost svg,.dose-btn svg{width:18px;height:18px;flex-shrink:0;}
 .btn-danger{color:var(--danger-ink);}
@@ -2119,6 +2150,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
    looked empty or writable. This says what would go here, in plain words, before the quote. */
 .note-empty .qod-none{font-size:var(--fs-base);font-weight:800;color:var(--ink);}
 .note-empty .qod-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);line-height:1.45;max-width:44ch;margin:4px 0 14px;}
+.note-empty .qod-hint:last-child{margin-bottom:0;}
 /* And the quote has to keep LOOKING like a quote. It was still carrying both of the signals the comment
    above calls the original bug: the display face, and a Caveat byline — the same handwriting `.nt-by`
    uses for the person who actually wrote a note. At 17px it was also the largest text in the card, above
@@ -2271,17 +2303,10 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
   .ticker .roll{animation:none!important;}
   .loader-spin{animation:spin .8s linear infinite!important;}
 }
-/* ---- The one splash (#cubbySplash, controller at the top of <body>) ----
-   The iOS launch screen cannot move, so it only stays up until this page has painted the SAME picture:
-   the painted face on Cubby cream, long side 22% of the longer screen side, centred 46% of the way down
-   that side's square (tools/gen_splash.py FACE_FRAC and CENTRE_Y, which also build the native splash).
-   Then the native one is hidden over this one, which cannot be seen, and this one carries the waiting:
-   a slow breath on the face, and after 1.2 s the gentle lines, one at a time. It leaves with one fade
-   into the first real screen. On the web there is no native splash, so it follows the night theme and
-   its size is capped on a wide screen.
-   Under the face: the name and the tagline from the first frame (on iOS the launch screen's own 200 ms fade
-   brings them in), then, with the lines, a three-step strip that moves only on a real step (step(): the app's
-   code is running, the first sign-in answer, the first screen). Never on a timer, so it never sits at 90%. */
+/* ---- #cubbySplash ----
+   The iOS launch screen stays until this page has painted the SAME picture: the face on cream, long side 22% of the
+   longer screen side, centred 46% down that square (tools/gen_splash.py). Then this one carries the wait; its strip
+   moves only on a real step. */
 #cubbySplash{position:fixed;inset:0;z-index:2147483600;background:#F7F2E8;overflow:hidden;
   --sp-cx:50%;--sp-s:min(max(100vw,100vh),1000px);--sp-cy:calc(50vh - .04 * var(--sp-s));
   transition:opacity var(--mo-enter) var(--ease-fade);}
@@ -2294,11 +2319,11 @@ html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
 #cubbySplash .sp-words{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 20px);padding:0 20px;
   display:flex;flex-direction:column;align-items:center;text-align:center;}
 #cubbySplash .sp-name{margin:0;font:600 34px/1.1 var(--font-display);letter-spacing:-.01em;color:#2C2521;}
-/* The tagline's 600 weight from the file <head> already preloads: Nunito Sans is one variable font saved
-   under every weight's name, so the 600 name would be a second download of the same bytes, arriving late
-   and reflowing the line on a cold open. Same URL, same request; the variable axis draws the 600. */
+/* The tagline and the writer's name draw from the Nunito Sans file <head> already preloads (one variable font),
+   under its own name, so no second download arrives late and reflows them on a cold open. The 4px each side
+   keeps the tagline on one line at 320px in this font too, so nothing moves when it lands. */
 @font-face{font-family:'Cubby Boot Sans';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/nunitosans-400-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+FEFF,U+FFFD;}
-#cubbySplash .sp-tag{margin:8px 0 0;max-width:340px;font:600 16px/1.4 "Cubby Boot Sans","Nunito Sans",system-ui,-apple-system,sans-serif;
+#cubbySplash .sp-tag{margin:8px -4px 0;max-width:340px;font:600 16px/1.4 "Cubby Boot Sans","Nunito Sans",system-ui,-apple-system,sans-serif;
   color:#6E635B;text-wrap:balance;}
 #cubbySplash .sp-prog{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;width:120px;margin-top:34px;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
@@ -2311,14 +2336,20 @@ html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
 #cubbySplash .sp-line{margin:12px 0 0;text-align:center;font:700 17px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;color:#6E635B;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
 #cubbySplash .sp-line.on{opacity:1;}
-@media(max-height:500px){#cubbySplash .sp-tag{display:none;}#cubbySplash .sp-prog{margin-top:18px;}}
-/* A broken boot: the card's own title says who it is, so the name and tagline step aside, and on a screen too short
-   for it the card moves up (and the face goes) so "Try again" is always on screen: the splash cannot scroll. */
+/* The quote. A status message is the same line without .q. */
+#cubbySplash .sp-line.q{margin-top:26px;max-width:330px;font:600 18px/1.4 var(--font-display);color:#2C2521;text-wrap:balance;}
+#cubbySplash .sp-line cite{display:block;margin-top:8px;font:600 13px/1.4 "Cubby Boot Sans","Nunito Sans",system-ui,sans-serif;color:#6E635B;}
+#cubbySplash.sp-snug .sp-tag{display:none;}
+@media(min-height:501px){#cubbySplash.sp-snug .sp-prog,#cubbySplash.sp-snug .sp-line.q{margin-top:18px;}}
+@media(max-height:600px){#cubbySplash .sp-tag{display:none;}#cubbySplash .sp-prog{margin-top:18px;}#cubbySplash .sp-line.q{margin-top:18px;font-size:var(--fs-input);line-height:1.35;}}
+@media(max-height:500px){#cubbySplash .sp-line.q{max-width:640px;margin-top:6px;}#cubbySplash .sp-line cite{margin-top:2px;}#cubbySplash .sp-line.long{display:none;}}
+/* Failed boot: the card replaces name and tagline, and moves up (face hidden) if the screen is too short. */
 #cubbySplash.sp-failed .sp-name,#cubbySplash.sp-failed .sp-tag{display:none;}
 #cubbySplash.sp-failed .sp-fail{margin-top:0;}
 #cubbySplash.sp-tight .sp-face{visibility:hidden;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-name{color:#F2EAE0;}
-html[data-theme="night"]:not([data-native]) #cubbySplash .sp-tag,html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-tag,html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line,html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line cite{color:#C4B8AB;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line.q{color:#F2EAE0;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i{background:#3A322D;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i::before{background:#E3A6C0;}
 #cubbySplash.sp-out{opacity:0;pointer-events:none;}
@@ -2337,22 +2368,60 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   #cubbySplash.sp-live .sp-face,#cubbySplash.sp-in{animation:none!important;}
 }
 </style>
+<script>setTimeout(function(){var h=document.querySelector('link[rel=expect]');if(h)h.remove()},1000)</script>
 </head>
 <body>
-<div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><div class="sp-words"><p class="sp-name" aria-hidden="true">Cubby</p><p class="sp-tag">The calm, private place for your family.</p><div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i></i><i></i><i></i></div><p class="sp-line" aria-live="polite"></p></div></div>
+<div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><div class="sp-words"><p class="sp-name" aria-hidden="true">Cubby</p><p class="sp-tag">The calm, private place for your family.</p><div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i></i><i></i><i></i></div><p class="sp-line" aria-live="polite"></p><script>
+/* This open's quote (app/quotes.js left it). Inside #cubbySplash, so no frame is without it. Stored after paint. */
+(function(){
+  var d=document, sp=d.getElementById('cubbySplash'), line=sp.querySelector('.sp-line');
+  var Q=['Begin at the beginning.','Lewis Carroll'], RING='cubby-quotes', was=null, turned='', r=null;
+  var str=function(s){ return typeof s=='string' && s.length>0 && s.length<160; };
+  try{
+    was=localStorage.getItem(RING);
+    var p=JSON.parse(was)||[];
+    if(p.length && p.every(function(x){ return str(x[0]) && str(x[1]); })){
+      r=p; turned=was;
+      Q=r[0];
+    }
+  }catch(e){}
+  line.keep=function(){
+    if(was===false) return;
+    try{ if(localStorage.getItem(RING)===was){ if(turned) localStorage.setItem(RING,turned); else localStorage.removeItem(RING); } }catch(e){}
+    was=false;
+  };
+  function put(q){
+    line.textContent=q[0]; var c=d.createElement('cite'); c.textContent=q[1]; line.appendChild(c);  // as text
+    line.className='sp-line on'+(q[0].length>60?' q long':' q');
+  }
+  line.cut=function(){ return getComputedStyle(line).display=='none' || line.getBoundingClientRect().bottom>innerHeight-(innerWidth>innerHeight?16:24); };
+  // A status, or the quote: as it is, else no tagline, else a short one, else none. Never cut (or hidden).
+  line.say=function(msg){
+    line.msg=msg; sp.classList.remove('sp-snug');
+    if(msg){ line.textContent=msg; line.className='sp-line on'; return; }
+    var q=line.quote||Q; put(q);
+    if(line.cut()){
+      sp.classList.add('sp-snug');
+      if(line.cut()){
+        var short=(r||[]).filter(function(x){ return x[0].length<=60; });
+        for(q=null; !q && short.length;){ put(short[0]); if(line.cut()) short.shift(); else q=short[0]; }
+        if(!q){ line.textContent=''; line.className='sp-line'; }
+      }
+    }
+    line.quote=q;
+  };
+  line.say();
+  var k=r && line.quote ? r.indexOf(line.quote) : -1;
+  if(k>=0){ r.splice(k,1); line.quote[2]=1; r.push(line.quote); turned=JSON.stringify(r); }
+  requestAnimationFrame(function(){ requestAnimationFrame(line.keep); });
+})();
+</script></div></div>
+<i id="sp-end" hidden></i>
 <script>
-/* The one splash: the only thing on screen from the first frame until the first real screen (the
-   sign-in door, a card that explains itself, or her Cubby). store-firebase.js drives it through
-   window.cubbyBootSplash (show, from showStatus; not window.cubbySplash, which is the element itself by id; it leaves on its own once a real screen is painted).
-   There is no other loader at boot. tools/splash_check.js watches it frame by frame in a real browser.
-
-   NATIVE: capacitor.config.json has launchAutoHide false, so the iOS launch screen stays until this
-   says so, and this says so once the face has decoded and two frames have painted it: the two
-   pictures are identical, so the hand-over cannot be seen. hide() is a no-op once hidden, so it is also
-   asked again a little later (the plugin ignores a hide that lands before its own fade-in finished),
-   and native-bridge.js asks at 8 s whatever happens here. A page that never runs at all (offline first
-   launch, a captive portal) is covered natively: native-ios/App/CubbyLaunch.swift hides the launch
-   screen at 8 s and gives touches back, whatever the web does. */
+/* The splash, until the first real screen (tools/splash_check.js). store-firebase.js drives window.cubbyBootSplash
+   (window.cubbySplash is the element).
+   NATIVE: launchAutoHide is false; hide() is asked once the face is painted, and again (one that lands before the
+   plugin's fade-in ends is ignored). native-bridge.js and CubbyLaunch.swift give up on it at 8 s. */
 (function(){
   var d=document, de=d.documentElement, sp=d.getElementById('cubbySplash');
   if(!sp) return;
@@ -2362,12 +2431,9 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   if(native){
     try{ de.setAttribute('data-native', (cap.getPlatform && cap.getPlatform()) || 'native'); }catch(e){}
   }
-  /* NATIVE geometry. The web view sits inside the safe areas (ios.contentInset "always") while the launch
-     screen fills the whole window, so the face is placed in WINDOW points less the web view's top and
-     left insets. Those come from the app itself: native-ios/App/CubbyLaunch.swift hands over the window's
-     size and real safeAreaInsets as window.__cubbySafeArea (and again through cubbyBootSplash.inset, for
-     a page that was already parsing). Only without them is the split guessed from the screen: a
-     home-indicator phone loses 34 pt at the bottom, a Face ID iPad 20, a landscape phone all of it. */
+  /* NATIVE geometry: the web view is inside the safe areas, the launch screen fills the window, so the face is placed
+     less the top and left insets (CubbyLaunch.swift: __cubbySafeArea, or inset()). Guessed without them: bottom 34 pt
+     on a home-indicator phone, 20 on a Face ID iPad, all of it on a sideways phone. */
   var geo=null, geoWait=null;
   function geoOk(g){ return !!(g && g.w>0 && g.h>0 && g.top>=0); }
   function place(){
@@ -2385,6 +2451,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
       sp.style.setProperty('--sp-s', S+'px');
       sp.style.setProperty('--sp-cy', (h/2 - .04*S - top)+'px');
       sp.style.setProperty('--sp-cx', (w/2 - left)+'px');
+      if(line.cut()) again();  // the words have just moved
     }catch(e){}
   }
   if(native){ try{ if(geoOk(window.__cubbySafeArea)) geo=window.__cubbySafeArea; }catch(e){} place(); }
@@ -2393,31 +2460,19 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     if(native) place();
     if(geoWait){ var f=geoWait; geoWait=null; requestAnimationFrame(function(){ requestAnimationFrame(f); }); }
   }
-  // Loss-safe on purpose: the home, the parent and the small chaos, never the baby's body.
-  var LINES=['Putting the kettle on…','Finding the other sock…','Folding the tiny washing…','Brewing you a fresh coffee…',
-    'Smoothing out the day…','Gathering your little moments…','Plumping the cushions…','Tidying the nook…',
-    'Letting the quiet settle…','Dusting off the memories…','Untangling the muslins…',
-    'Lining up the good bits…','Taking a deep breath…','Almost there…'];
   var reduce=false; try{ reduce=matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
-  var now=function(){ return Math.round(performance.now()); }, S=window.__cubbySplash={shownAt:0, nativeHid:[], fadeAt:0, goneAt:0, shows:1, fails:0, steps:[]};
-  var stepN=0, gone=false, failed=false, lead=null, idx=Math.floor(Math.random()*LINES.length), rot=null, linesT=null, mo=null;
+  var now=function(){ return Math.round(performance.now()); }, S=window.__cubbySplash={shownAt:0, nativeHid:[], fadeAt:0, goneAt:0, shows:1, fails:0, steps:[], quote:line.quote};
+  var stepN=0, gone=false, failed=false, stripT=null, asked=false, mo=null;
   var test=/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&](e2e|fsemu)=/.test(location.search) && !/[?&]splashfade=1/.test(location.search);
 
   function hideNative(){
     if(!native) return;
     try{ var P=cap.Plugins && cap.Plugins.SplashScreen; if(P && P.hide){ P.hide({fadeOutDuration:200}); S.nativeHid.push(now()); } }catch(e){}
   }
-  function nextLine(){
-    var txt=lead || LINES[idx=(idx+1)%LINES.length]; lead=null;
-    if(reduce){ line.textContent=txt; line.classList.add('on'); return; }
-    line.classList.remove('on');
-    setTimeout(function(){ if(gone||failed) return; line.textContent=txt; line.classList.add('on'); }, line.textContent ? 420 : 0);
-  }
-  /* The strip: a segment fills only when its step has really happened, and never goes back. Before step 1
-     the first segment fills part-way, never past 90%, as the boot's own scripts (every one <head> names,
-     known before this runs) finish downloading: on a slow cold open that is most of the wait. */
+  /* A strip segment fills only when its step has happened. Before step 1 it fills to at most 90% as <head>'s
+     scripts arrive: on a slow cold open that is most of the wait. */
   var want={}, wantN=0, gotN=0, po=null;
-  // What a screen reader hears for each step. The strip stays out of the tree (aria-hidden) until it shows.
+  // For a screen reader; the strip is aria-hidden until it shows.
   var STEPS=['Starting','Loading','Almost ready','Ready'];
   try{ [].forEach.call(d.querySelectorAll('head link[rel="preload"][as="script"],head script[src]'), function(el){ var u=el.href||el.src; if(u && !want[u]){ want[u]=1; wantN++; } }); }catch(e){}
   function paintStep(){
@@ -2433,12 +2488,15 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     po.observe({type:'resource', buffered:true});
   }catch(e){ po=null; } }
   function step(n){ n=Math.min(3, +n||0); if(n<=stepN) return; stepN=n; S.steps.push([now(), n]); if(po){ po.disconnect(); po=null; } paintStep(); }
-  function startLines(){ if(rot||gone||failed) return; if(prog){ prog.classList.add('show'); prog.removeAttribute('aria-hidden'); } nextLine(); rot=setInterval(nextLine, 2600); }
-  function stopLines(){ clearTimeout(linesT); linesT=null; clearInterval(rot); rot=null; }
-  function armLines(){ stopLines(); linesT=setTimeout(startLines, 1200); }
+  // The strip's room is there from the first frame, so the quote never moves for it.
+  function armStrip(){ clearTimeout(stripT); stripT=setTimeout(function(){ if(!gone && !failed && prog){ prog.classList.add('show'); prog.removeAttribute('aria-hidden'); } }, 1200); }
+  // The list, only after a real screen: it swaps shown quotes for fresh ones.
+  function more(){
+    if(asked) return; asked=true;
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ line.keep(); var s=d.createElement('script'); s.src='quotes.js'; d.head.appendChild(s); }); });
+  }
   function handOff(){ hideNative(); setTimeout(hideNative, 1000); setTimeout(hideNative, 3000); }
-  /* The hand-over waits for the real geometry, briefly: a face placed on a guess and then moved would be
-     the one jump this is here to hide. 600 ms at most, then the guess it is. */
+  /* Hand-over waits for real geometry, 600 ms at most: a guessed face that then moved would be a visible jump. */
   function live(){ requestAnimationFrame(function(){ requestAnimationFrame(function(){
     if(!S.shownAt) S.shownAt=now();
     sp.classList.add('sp-live');
@@ -2448,24 +2506,19 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   }); }); }
   function arrived(){ if(img.decode) img.decode().then(live, live); else live(); }
   if(img.complete && img.naturalWidth) arrived(); else { img.addEventListener('load', arrived); img.addEventListener('error', live); }
-  paintStep(); armLines();
+  paintStep(); armStrip();
 
-  /* A real screen is up: the door or a card in #llAuthOv, or the app itself with no overlay. Boot's own
-     cover (#llAuthOv.ll-booting, kept so everything that asks "is the overlay still up?" still can)
-     is not a screen. Watching for it, rather than trusting every path to call us, is what makes a
-     forgotten path a slower fade instead of a splash that never leaves. */
-  /* Anything that asks her something or tells her something before the first screen is a screen too,
-     even with the boot cover gone and #app still the static page under it: the invite question (#sheet,
-     outside #app), the invite notes, the access-lost note, a store sheet, the goodbye. Each used to sit
-     under the splash, which then never left (store-firebase.js hideOverlay() also calls done()). */
+  /* A real screen: the door or a card in #llAuthOv (not boot's .ll-booting cover), or the app. Watched, so a path
+     that forgets to call done() only fades later. */
+  /* A question or note before the first screen is a screen too (store-firebase.js hideOverlay() also calls
+     done()): each once sat under a splash that never left. */
   var FRONT='#sheet.show,#ll-invite-mismatch,#ll-access-lost,#llModalOv,#cb-del-goodbye';
   function painted(){
     if(d.querySelector(FRONT)) return true;
     var ov=d.getElementById('llAuthOv');
     if(ov) return !ov.classList.contains('ll-booting') && !!ov.firstElementChild;
-    /* #app's static markup starts with the seo-fallback's style and noscript tags, about 1.7 KB before
-       its main element: a slow download can stop the parser between them, and that half page is not a
-       screen (it once sent the splash away at 2 s on a slow cold boot; tools/splash_check.js). */
+    /* #app's static markup opens with 1.7 KB of seo-fallback style and noscript before its main: a slow parse can
+       stop there, and that is not a screen (tools/splash_check.js). */
     var app=d.getElementById('app');
     var first=app&&app.firstElementChild;
     return !!(first && first.tagName!=='STYLE' && first.tagName!=='NOSCRIPT' && !d.getElementById('seo-fallback'));
@@ -2475,11 +2528,10 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   watch();
 
   function remove(){ if(!gone) return; S.goneAt=now(); if(sp.parentNode) sp.parentNode.removeChild(sp); sp.classList.remove('sp-out','sp-live','sp-in'); }
-  /* One fade, after the first screen has settled: its first renders come in a burst (four or five in
-     300 ms after a signed-in boot), so wait for 150 ms without a change, never more than 800 ms. */
+  /* One fade, once the first screen settles (150 ms without a change, 800 ms at most). */
   function done(){
-    if(gone) return; step(3); gone=true; stopLines(); unwatch(); hideNative();
-    // A card from fail() goes with the splash, so a later show() never brings it back without its lines.
+    if(gone) return; step(3); gone=true; clearTimeout(stripT); unwatch(); hideNative(); more();
+    // A card from fail() goes with the splash, so a later show() never brings it back without its line.
     if(failed){ failed=false; unfail(); }
     if(test){ remove(); return; }
     sp.style.pointerEvents='none';
@@ -2489,10 +2541,9 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     q.observe(d.body,{childList:true,subtree:true,attributes:true});
     quietT=setTimeout(fade,150); capT=setTimeout(fade,800);
   }
-  /* Back up after boot ("Setting things up…" while a join lands). Same splash, same lines. */
+  /* Back up after boot ("Setting things up…" while a join lands). Same splash, same quote. */
   function show(msg){
     var meaningful=msg && msg!=='Loading…' && msg!=='Loading...';
-    if(meaningful) lead=msg;
     var wasFailed=failed;
     if(failed){ failed=false; unfail(); }
     if(gone){
@@ -2500,16 +2551,17 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
       gone=false; S.shows++; sp.style.pointerEvents=''; sp.classList.remove('sp-out');
       stepN=1; paintStep(); if(prog){ prog.classList.remove('show'); prog.setAttribute('aria-hidden','true'); }
       if(!sp.parentNode){ d.body.appendChild(sp); sp.classList.add('sp-in','sp-live'); }
-      line.textContent=''; line.classList.remove('on');
-      armLines();
-    } else if(wasFailed){ line.textContent=''; line.classList.remove('on'); armLines(); }   // fail() stopped them
-    else if(meaningful && rot){ nextLine(); }
+      line.say(meaningful?msg:''); armStrip();
+    } else {
+      // Up since the page opened, the quote stays; a status is for a splash that came back, or after the card.
+      if(meaningful && (wasFailed || S.shows>1)) line.say(msg); else if(wasFailed) line.say();
+      if(wasFailed) armStrip();   // fail() stopped it
+    }
     watch();
   }
-  /* The boot itself broke: a script never arrived, or never ran. Say so where she is already looking,
-     in the connectivity card's own words (app/firebase-init.js), and give her the one thing that helps. */
+  /* Boot broke: say so here, in the connectivity card's words (app/firebase-init.js). */
   function fail(){
-    if(gone || failed) return; failed=true; S.fails++; stopLines(); hideNative();
+    if(gone || failed) return; failed=true; S.fails++; clearTimeout(stripT); hideNative();
     line.style.display='none'; if(prog) prog.style.display='none';
     var f=d.createElement('div'); f.className='sp-fail';
     f.innerHTML='<p>Cubby needs a moment</p><span>We could not finish loading. Check your connection, then try again.</span><button type="button">Try again</button>';
@@ -2518,8 +2570,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     sp.classList.add('sp-failed');
     fit();
   }
-  /* The card must stay on screen: lift the words above the bottom edge, and hide the face if it would sit
-     under them. Measured from scratch each time, so turning the phone after the card is up refits it. */
+  /* Keep the card on screen: lift it, hide the face if under it; re-run on a turn. */
   function fit(){
     if(!failed || !words) return;
     try{
@@ -2531,16 +2582,15 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
       }
     }catch(e){}
   }
-  if(window.addEventListener){ window.addEventListener('resize', fit); window.addEventListener('orientationchange', function(){ requestAnimationFrame(fit); }); }
+  // Measured again on a turn, or if its font arrives and it no longer fits.
+  function again(){ if(!gone && !failed && !line.msg){ line.say(); if(S) S.quote=line.quote||S.quote; } }
+  if(d.fonts && d.fonts.ready) d.fonts.ready.then(function(){ if(line.cut()) again(); });
+  if(window.addEventListener){ window.addEventListener('resize', fit); window.addEventListener('resize', again); window.addEventListener('orientationchange', function(){ requestAnimationFrame(fit); }); }
   function unfail(){ var f=sp.querySelector('.sp-fail'); if(f) f.remove(); line.style.display=''; if(prog) prog.style.display=''; sp.classList.remove('sp-failed','sp-tight'); if(words) words.style.top=''; }
   window.cubbyBootSplash={show:show, done:done, fail:fail, step:step, inset:inset, isUp:function(){ return !gone; }};
   window.cubbyBootFail=function(){ if(!gone) fail(); };
-  /* Every boot script has run by DOMContentLoaded. If by then nothing has taken the screen, not even the
-     boot's own cover, store-firebase.js never got going (lost, or it threw), and nothing else would ever
-     say so. Any boot that has not put a screen up by 30 s gets the same card, including one stalled under
-     its own cover (#llAuthOv.ll-booting: signed in, then the household never answered), which used to be
-     exempt and turned the lines for good. If the page finishes after all, the first screen or showStatus()
-     takes the card down again. */
+  /* No screen and no boot cover soon after DOMContentLoaded (store-firebase.js never ran), or no screen by 30 s:
+     the card. A screen that does arrive takes it down. */
   d.addEventListener('DOMContentLoaded', function(){ setTimeout(function(){
     if(!gone && !d.getElementById('llAuthOv') && !painted()) fail();
   }, 2500); });
@@ -2614,6 +2664,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 <!-- Today's rhythm: pure maths and the hand-over note (logs in, words out). The first render reads it. -->
 <script src="rhythm.js"></script>
 <script src="today.js"></script>
+<script src="changed.js"></script>
 <script defer src="journey-catalogue.js"></script>
 <script>
 /* ============================================================
@@ -3175,7 +3226,8 @@ async function persist(){ await Store.save(state); try{ maybeSyncReminders(); }c
    at all: never 'local' (the rules refuse it, and myUid() says 'local' before auth restores); a stray 'local' is replaced. An author the
    entry already has is kept. Never throws: a door that logs must not fail over a label. */
 function stampAuthor(ev){
-  try{ const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; if(u&&u.uid&&ev&&(!ev.authorId||ev.authorId==='local')) ev.authorId=u.uid; }catch(_){}
+  // Whose page it is (LL.hhUid), before who is signed in: while another account signs in over this one, those are two people.
+  try{ const L=window.LL, u=L&&(L.hhUid||(L.auth&&L.auth.currentUser&&L.auth.currentUser.uid)); if(u&&ev&&(!ev.authorId||ev.authorId==='local')) ev.authorId=u; }catch(_){}
   return ev;
 }
 function addEvent(ev){
@@ -3311,8 +3363,8 @@ function firstEntryLine(){
     <button class="ww-x" onclick="dismissFirstEntryLine()" aria-label="Hide this">×</button>
   </div>`;
 }
-function commitEvent(payload){
-  const targets=targetsResolved();
+function commitEvent(payload,targets){
+  targets=targets||targetsResolved();
   /* notes is part of the shape: two wet nappies half a second apart with the same words is still a
      slip, but one with "streak of blood" and one without is two different things a parent said, and
      dropping the second silently while the toast reads "note saved" loses the words that mattered.
@@ -3515,7 +3567,19 @@ function sweepPage(late){
    through), whatever is drawn is swept again, before the browser paints it. */
 let leftWatch=null;
 window.cubbyEmptyPage=function(){
+  try{ if(window.obStory) window.obStory.forget(); }catch(e){}   // the first open's own run lives in onboard-story.js, not on the page
   _sheetStack=[]; __confirmCb=null; __confirmNo=null; obStepOpen=false; obAwaitFirstLog=false; _undo=null;   // no question, step or undo of hers is left to answer
+  // Nor anything under way that a screen would go on with. Her count and her timer are on her record (kickOpen, contractionOpen);
+  // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
+  _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
+  photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft={};
+  momentsBrowseOpen=false; albumFilter='all'; _doneShot=null;   // her Album as she left it, and the photo she just finished
+  // And what the other files keep: each has its own forget().
+  try{ window.CubbyVaxCard.forget(); }catch(e){}
+  try{ window.CubbyVoice.forget(); }catch(e){}
+  try{ window.CubbyTeachUI.forget(); }catch(e){}
+  try{ window.CubbyTeach.forget(); }catch(e){}
+  try{ window.CubbyExtras.forget(); }catch(e){}
   try{ hideToast(); }catch(e){}
   try{ hideLoader(); }catch(e){}
   sweepPage(false);
@@ -3527,6 +3591,11 @@ window.cubbyEmptyPage=function(){
   });
   leftWatch.observe(document.body,{childList:true,subtree:true});
 };
+/* A photo, a file or a recording takes a moment. When it is ready it goes on only if nobody has left the page since,
+   not even the same person who is back by now: nothing half done opens a screen by itself. */
+let _visit=0;
+function stillHere(){ const n=_visit, me=myUid(); return function(){ return n===_visit && me===myUid(); }; }
+function ifStillHere(f){ const still=stillHere(); return function(){ if(still()) return f.apply(this,arguments); }; }
 window.cubbyPageOpen=function(){ if(leftWatch){ leftWatch.disconnect(); leftWatch=null; } };
 
 /* ---- The timeline gets patched, not rebuilt ------------------------------------------------
@@ -3848,7 +3917,7 @@ function runDeepLink(dl){ try{
       else if(!hasPreg && !hasBaby){ var p2=_fn('openPlanningSetup'); if(p2) p2(); }
       // a baby at home (with or without a kept pregnancy): "we're trying 🌱" is the wrong door, swallow it
     }
-    else if(dl.stage==='expecting'){ if(hasPreg){ var g=_fn('pregGo'); if(g) g('week'); } else { var e=_fn('openExpectingSetup'); if(e) e('due'); } }
+    else if(dl.stage==='expecting'){ if(hasPreg){ var g=_fn('pregGo'); if(g) g('week'); } else { var e=_fn('openStartPregnancy'); if(e) e(); } }
     else if(dl.stage==='baby'){ var ab=_fn('openAddBaby'); if(ab) ab({onboarding:!hasBaby}); }
     return;
   }
@@ -4020,18 +4089,22 @@ function _renderView(){
      second arrived. Nothing on the holding screen starts a new journey, so this cannot hide one she
      chose (tools/preg_fruit_check.js stages the race). */
   if(state.babies.length===0 && myLossHolding()){ renderLossHolding(); return; }
-  if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))){ renderPregShell(); return; }
+  /* Another page is about to be painted over a first open that is still up: a family set up meanwhile on another
+     phone. The story steps aside for it here, where the page is decided, never before renderOnboard (a born
+     pregnancy with no baby left still lands there, and the story is the right page). obStory.yieldToFamily says when. */
+  if(state.pregnancy && (viewingPreg || (!state.pregnancy.bornBabyId && state.babies.length===0))){ if(window.obStory) window.obStory.yieldToFamily(); renderPregShell(); return; }
   /* No passive clear. This used to read `if(myLossHolding() && state.babies.length) clearMyLossHolding()`,
      which meant a surviving twin silently ended the quiet state on the very next paint and dropped a
      bereaved mother onto "A fresh day with Aria 🌿". Quiet ends when she says so, never because the
      app noticed a baby. The takeover below is still gated on having none. */
   // Nobody knows yet whether somebody here shares a pregnancy: say so, instead of a screen that reads as if there were none.
-  if(state.babies.length===0){ const w=window.LL&&window.LL.familyWait&&window.LL.familyWait(); if(w){ renderFamilyWait(w); return; } }
+  if(state.babies.length===0){ const w=window.LL&&window.LL.familyWait&&window.LL.familyWait(); if(w){ if(window.obStory) window.obStory.yieldToFamily(); renderFamilyWait(w); return; } }
   // A caregiver in a family that has no baby yet (expecting, or the pregnancy is owner-private and not
   // shared with them) must NOT see the owner's "Where are you on the journey?" stage picker — tapping
   // it would start a SECOND pregnancy inside the family they joined. Only owners set up a stage.
   if(state.babies.length===0 && window.LL && window.LL.role==='caregiver'){ renderCaregiverWaiting(); return; }
   if(state.babies.length===0){ renderOnboard(); return; }
+  if(window.obStory) window.obStory.yieldToFamily();
   const b = activeBaby();
   let main = '';
   if(view==='album'&&photoEditor){ paintStudio(b); startTick(); if(heroTimer){ clearInterval(heroTimer); heroTimer=null; } return; }
@@ -4341,6 +4414,7 @@ const UI_ACTIONS={
   addAlbumPhoto:()=>addAlbumPhoto(),
   openAddMonthly:()=>openAddMonthly(),
   openAlbumMomentAdd:()=>openAlbumMomentAdd(),
+  openAlbumAdd:()=>openAlbumAdd(),
   addMonthlyPhoto:(i)=>{ closeSheet(); pickMonthly(i); },
   browseMoments:()=>browseMoments(),
   openCreateMoment:()=>openCreateMoment(),
@@ -5292,8 +5366,8 @@ function daySurface(){
     notesLane = `<div class="note-empty">
       <div class="qod-none">${isToday?'Nothing yet today.':'Nothing was left on this day.'}</div>
       <div class="qod-hint">${solo?'Leave a word for yourself, or for whoever you invite later.':'Leave a word for whoever has baby next, like "slight cold today, extra cuddles, last fed 8am".'}</div>
-      <div class="qod">${escapeHtml(quoteOfDay(ts))}</div>
-      <div class="qod-by">Cubby · ${escapeHtml(dayLabel(ts))}</div>
+      ${myLossHolding()?'':/* the daily line stays away while Cubby keeps things quiet, on every day */`<div class="qod">${escapeHtml(quoteOfDay(ts))}</div>
+      <div class="qod-by">Cubby · ${escapeHtml(dayLabel(ts))}</div>`}
     </div>`;
   } else {
     /* One list newest-first, not pins then last night then today. Drawn as three groups, the
@@ -5670,8 +5744,9 @@ function renderHome(){
   const firstLine = firstEntryLine();
   /* Today's rhythm takes the place of the wake-window line and the hand-over row when it is up: it says the same
      thing better and carries the button. Down (hidden, or nothing true to say), both come back as they were. */
-  const rhCard = rhythmCard();
-  const wwLine = rhCard ? '' : wakeWindowLine();
+  const chCard = changedCard();
+  const rhCard = chCard ? '' : rhythmCard();
+  const wwLine = rhCard ? '' : wakeWindowLine();   // a free line stays where it is on the days How Bo has changed is up
   const hoRow = rhCard ? '' : handoverRow();
   const w = {};
   w.coach = (gsCard || homeHidden('coach')) ? '' : td ? coachMark('home','How your baby is, right where you look first 👋','Log right below. Earlier days, rituals and stats open from the end of the day.')
@@ -5729,7 +5804,7 @@ function renderHome(){
   if(td){   // Today: the same pieces in a new order (app/today.js). The pills stand directly under the quick logs, above the day.
     const pills=w.alerts; w.alerts=''; w.away='';
     return todayHome({greet:greet, timers:timers, handoff:away, firstLine:firstLine, surfaceUp:surfaceUp, surfaceCard:surfaceCard, top:slot('top'), quick:quickBlock,
-      alerts:pills, rhythm:rhCard, wake:wwLine, handover:hoRow, feed:slot('feed'), feeds:feedCount, sleepMs:sleepMs, napNow:napNow, napStart:napNow?ts.start:0, nappies:diaperCount});
+      alerts:pills, changed:chCard, rhythm:rhCard, wake:wwLine, handover:hoRow, feed:slot('feed'), feeds:feedCount, sleepMs:sleepMs, napNow:napNow, napStart:napNow?ts.start:0, nappies:diaperCount});
   }
   return `<div class="fade-in home-today">
     <div class="greeting">${greet}</div>
@@ -5745,7 +5820,7 @@ function renderHome(){
     </div>
     ${firstLine}
     ${wwLine}
-    ${rhCard}
+    ${chCard}${rhCard}
     ${hoRow}
     ${surfaceUp ? surfaceCard : ''}
     ${slot('top')}
@@ -5965,6 +6040,83 @@ function handoverRow(){
   const who=bs.length>1?'the babies':escapeHtml(bs[0].name||'your baby');
   return `<button class="ho-row" type="button" onclick="openHandover()">${I.upload}<span><span class="ho-t">Hand over</span><span class="ho-s" style="display:block">A short note for whoever is with ${who}.</span></span></button>`;
 }
+/* One head for both cards (Today's rhythm and How Bo has changed): the kicker, the cub filling its circle, the
+   title. Where the column is too narrow for the title beside the cub (320px at large text), the cub goes above it. */
+function cardHead(kicker, art, h){
+  return `<div class="rh-head"><span class="rh-art"><img class="rh-cub rh-c-${art.split('_')[0]}" src="/app/spot-art/${art}.webp" alt="" width="72" height="72" loading="lazy"></span><div class="rh-ht"><div class="rh-k">${kicker}</div><div class="rh-h">${h}</div></div></div>`;
+}
+/* ---- How Bo has changed ----
+   Then and now, side by side, from her own logs (numbers from app/changed.js, built on the card's own ranges).
+   Never better or worse, no arrows, no advice. Today's rhythm is the daily card; this one takes its slot once a
+   week, on the weekday of her first log with Cubby (her own day, so no locale decides which day starts a week).
+   The month card comes first: if it is up that day, this one moves once, to the next day, then waits a week.
+   Its × puts it away until tomorrow. Silent after a loss, and silent while older entries are still loading:
+   half her history would make a six-month family read "nothing to compare yet". */
+/* The one Pro line both cards carry: never in the iPhone app (App Store 3.1.1), nor once she has joined the waitlist. */
+/* Two literal buttons, not one handler string with the function passed in: a handler built from a value is a
+   lever (tools/xss_leaf_static_check.js), and their number may only fall (tools/alert_pill_check.js). */
+function cardProLine(card){ if(proHidden() || proWaitlistJoined()) return '';
+  const words="This will be part of Cubby Pro. It's free until Pro opens.";
+  return card==='changed' ? `<button class="rh-pro" type="button" onclick="changedPro()">${words}</button>` : `<button class="rh-pro" type="button" onclick="rhythmPro()">${words}</button>`; }
+function changedKey(k){ return 'cubby-changed-'+k+'-'+quickUid(); }
+function changedDue(startTs){
+  const t=now(), d=new Date(t), today=dayKey(t);
+  try{ if(localStorage.getItem(changedKey('hidden'))===today) return false; }catch(e){}
+  let moved=null; try{ moved=localStorage.getItem(changedKey('moved')); }catch(e){}
+  const due=d.getDay()===new Date(startTs).getDay();
+  if(!due) return moved===today;
+  const mv=monthiversary(), clash=!!(mv && !homeHidden('month') && !hasSeen('tip_bday'+mv));
+  if(clash){ try{ const n=new Date(t); n.setDate(n.getDate()+1); localStorage.setItem(changedKey('moved'), dayKey(n.getTime())); }catch(e){} return false; }
+  return true;
+}
+function hideChanged(){ try{ localStorage.setItem(changedKey('hidden'), dayKey(now())); }catch(e){} render(); }
+// Only the people the viewer may see in the circle today; somebody who has left is not named.
+function changedNames(){ const info=(window.LL&&window.LL.memberInfo)||{}, out={};
+  Object.keys(info).forEach(u=>{ const m=info[u]||{}, n=m.relationship||((m.name||'').split(' ')[0]); if(n) out[u]=n; }); return out; }
+function changedCard(){
+  if(myLossHolding() || !window.CubbyChanged || !rhythmOpen() || historyPending()) return '';
+  const b=activeBaby(); if(!b || stageOf(b)!=='baby') return '';
+  const start=CubbyChanged.startOf(state.events, b.id, b.birth, now());
+  if(start==null || !changedDue(start)) return '';
+  const s=CubbyChanged.summary({ events: state.events, milestones: state.milestones, baby: b, now: now(), me: quickUid(), names: changedNames() });
+  if(!s) return '';
+  const nm=escapeHtml(b.name||'your baby'), R=CubbyRhythm;
+  const r5=ms=>R.dur(Math.round(ms/300000)*300000);   // a night to the nearest 5 minutes, as the board writes it
+  const x=`<button class="rh-x" type="button" onclick="hideChanged()" aria-label="Put How ${nm} has changed away for today">×</button>`;
+  const li=(c,t)=>`<div class="rh-li"><span class="rh-dot" style="background:var(--${c})"></span><span>${t}</span></div>`;
+  const proLine=cardProLine('changed');
+  const kicker=`How ${nm} has changed`;
+  const span=s.now==='week'?'this week':'this month', cap=s.now==='week'?'This week':'This month';
+  const main=s.wake?`<div class="rh-main">In ${s.thenLabel}, ${nm} was usually awake ${R.span(s.wake.then)} ${s.wake.then.kind==='first'?'before the first nap':'between naps'}. ${cap} it's been ${R.span(s.wake.now)}.</div>`:'';
+  const few=s.columns.length<=4, M3=m=>CubbyChanged.MONTHS[m].slice(0,3);
+  // Seven columns at most (app/changed.js keeps her first month, then the last six). Past a year the first says its year.
+  const shown=s.columns;
+  // Past a year (board Changed-12-months): the first column says its year, a dashed line marks the months left out,
+  // and the last says "now".
+  const cut=shown.length>1 && shown[1].k!==shown[0].k+1;
+  const W=s.kind==='weeks', D=c=>{ const d=new Date(c.from); return d.getDate()+' '+M3(d.getMonth()); };
+  const lab=(c,i)=>W ? (i===shown.length-1 ? 'This week' : D(c)) : c.first&&s.otherYear ? `${M3(c.month)}<small class="ch-sub">${c.year}</small>` : i===shown.length-1&&s.otherYear ? `${M3(c.month)}<small class="ch-sub">now</small>` : c.first&&few ? s.thenLabel.split(' ')[0].replace(/^./,ch=>ch.toUpperCase())+' '+M3(c.month) : M3(c.month);
+  const cols=shown.map((c,i)=>`<div class="ch-col${i===shown.length-1?' now':''}${i===0&&cut?' cut':''}">${c.naps?`<div class="ch-moons" aria-hidden="true">${Array.from({length:Math.min(c.naps,6)},()=>`<i>${I.moon}</i>`).join('')}</div>`:''}<span>${lab(c,i)}</span></div>`).join('');
+  const nl=CubbyChanged.napsLine(s.columns, (W||few||s.otherYear)?s.thenLabel:s.thenLabel.split(' ').slice(1).join(' '), W);
+  const L=[];
+  if(s.night) L.push(li('sleep',`Longest night stretch: about ${r5(s.night.then)} in ${s.thenLabel}, ${r5(s.night.now)} ${span}.`));
+  if(s.firsts.length) L.push(li('diaper',`Firsts in your logs: ${s.firsts.map(f=>f.what+' '+CubbyChanged.shortDate(f.at, s.otherYear && new Date(f.at).getFullYear()!==new Date(now()).getFullYear())).join(', ')}.`));
+  else if(s.feedsADay) L.push(li('feed',`Daytime feeds: usually ${s.feedsADay.then} a day in ${s.thenLabel}, ${s.feedsADay.now} a day ${span}.`));
+  const by=CubbyChanged.byLine(s.by);
+  changedSeen('compared');
+  return `<div class="rh-card">${x}${cardHead(kicker,'stats_cub',CubbyChanged.title(s,nm))}
+    ${main}
+    <div class="ch-chart${shown.length>6?' many':''}" role="img" aria-label="Naps a day, ${W?'week':'month'} by ${W?'week':'month'}">${cols}</div>
+    ${nl?`<div class="rh-main ch-naps">Naps a day: ${nl}.</div>`:''}
+    ${L.length?`<div class="rh-list">${L.join('')}</div>`:''}
+    <div class="rh-src">From ${s.logs.toLocaleString('en-GB')} logs since ${CubbyChanged.shortDate(s.start, s.otherYear)}${by?', by '+escapeHtml(by):''}. Just what happened.</div>${proLine}</div>`;
+}
+function changedPro(){ changedCount('pro_tapped'); openPro(null,false,'changed'); }
+function changedCount(outcome){ try{ if(window.cubbyTrack) window.cubbyTrack('changed.card',{outcome:outcome}); }catch(_ut){} }
+function changedSeen(outcome){
+  try{ const k=changedKey('seen-'+outcome), v=dayKey(now()); if(localStorage.getItem(k)===v) return; localStorage.setItem(k,v); }catch(e){ return; }
+  changedCount(outcome);
+}
 /* ---- Today's rhythm: the card (commit 2) ----
    THE ONE PLACE THAT DECIDES whether the ranges are shown. Today it says yes to everyone: Pro is a waitlist, and a
    clock that ends in nothing to buy only takes a feature away (founder, 24 Dec). A gate, when there is one, goes
@@ -6046,10 +6198,10 @@ function rhythmCard(){
   if(!evs.some(e=>bs.some(b=>b.id===e.babyId) && e.type==='sleep' && e.end && !e.deleted && e.time>=since)) return '';
   const twins=bs.length>1, many=bs.length>2;
   const rs=bs.map(b=>CubbyRhythm.rhythm(evs, b.id, now()));
-  const proLine=(!proHidden() && !proWaitlistJoined()) ? `<button class="rh-pro" type="button" onclick="rhythmPro()">This will be part of Cubby Pro. It's free until Pro opens.</button>` : '';
+  const proLine=cardProLine('rhythm');
   const btn=`<button class="btn-primary btn-calm" type="button" onclick="openHandover()">${I.upload}${many?'Hand over, the babies':twins?'Hand over, both babies':'Hand over'}</button>`;
   const x=`<button class="rh-x" type="button" onclick="hideRhythm()" aria-label="Hide Today's rhythm from home">×</button>`;
-  const head=(art,h)=>`<div class="rh-head"><span class="rh-art"><img class="rh-cub rh-c-${art.split('_')[0]}" src="/app/spot-art/${art}.webp" alt="" width="72" height="72" loading="lazy"></span><div style="min-width:0"><div class="rh-k">Today's rhythm</div><div class="rh-h">${h}</div></div></div>`;
+  const head=(art,h)=>cardHead("Today's rhythm",art,h);
   const li=(c,t)=>`<div class="rh-li"><span class="rh-dot" style="background:var(--${c})"></span><span>${t}</span></div>`;
   /* Not ready yet: one baby whose naps are still too few for either range, and no free line to say either. The bar
      counts the range that is furthest along, never the two added up: 4 and 4 is not "5 of 5" while the card
@@ -6216,7 +6368,9 @@ function migrateSeenOnce(){
    through to saveFile(), and in the wrapper saveFile() routes to the real iOS share sheet via the
    native bridge. So the button is always shown now, and named for what it will actually do, rather
    than promising "Share" to a desktop browser that can only download. */
-function shareVerb(){ return (navigator.share||window.cubbyNativeSaveFile)?'Share':'Save'; }
+function hasShare(){ return !!(navigator.share||window.cubbyNativeSaveFile); }
+/* Where nothing can share, a sheet with its own save button shows that one alone, never a second "Save". */
+function shareVerb(){ return hasShare()?'Share':'Save'; }
 
 /* ---- coach marks (one-time hints) & contextual nudges ---- */
 /* A tab introducing itself, once. It now asks the teaching ledger first, which is what stops four
@@ -7397,10 +7551,28 @@ function openSheet(html,accent){
      sheets are left exactly as they were. */
   var _h=(window.CubbyTeachUI&&CubbyTeachUI.sheetDot)?CubbyTeachUI.sheetDot(html):html;
   s.innerHTML='<div class="grab"></div>'+back+'<button class="sheet-x" type="button" onclick="closeSheet()" aria-label="Close">×</button>'+_h;
-  $('#scrim').classList.add('show'); s.classList.add('show');
+  $('#scrim').classList.add('show'); s.classList.add('show'); markSaving();
   refreshTickTargets();   // a sheet can hold a running timer, and the tick works off this list now
 }
-function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; refreshTickTargets(); }
+function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; markSaving(); refreshTickTargets(); }
+/* A sheet whose photo is still being saved shows it: its Save button says so, and nothing on it can be changed until
+   the answer is in. Drawn again after every redraw and on Back, so a sheet never comes back stuck. */
+const SAVE_BUTTONS={ 'saveMoment()':()=>momentDraft, 'saveJourneyMoment()':()=>glDraft, 'saveMilestone()':()=>msDraft, 'saveCustomMilestone()':()=>msDraft, 'saveRelMoment()':()=>relDraft, 'saveSolids()':()=>feedDraft, 'saveActivity()':()=>activityDraft };
+function markSaving(){
+  Object.keys(SAVE_BUTTONS).forEach(k=>{
+    const b=document.querySelector('#sheet [onclick="'+k+'"]'); if(!b) return;
+    const on=!!(SAVE_BUTTONS[k]()||{}).saving; if(on===b.disabled) return;
+    if(on) b.dataset.label=b.textContent;
+    b.textContent=on?'Saving…':b.dataset.label;
+    document.querySelectorAll('#sheet .rm,#sheet .btn-ghost,#sheet .btn-primary').forEach(x=>{ x.disabled=on; });
+  });
+}
+/* Is the sheet this save came from still the one on screen? A late answer closes only that one; one waiting behind
+   another sheet is let go, so Back does not lead to a moment that is already saved. */
+function saveSheetIsUp(k){
+  if(document.querySelector('#sheet.show [onclick="'+k+'"]')) return true;
+  _sheetStack=_sheetStack.filter(e=>e.html.indexOf('onclick="'+k+'"')<0); return false;
+}
 /* The first-run step opened Feed or Sleep and she closed it without logging: carry the wizard on now (who she
    is, then the invite), rather than leaving it to pop up over whatever she logs next. A save also closes the
    sheet, but render() has already cleared the flag by the time this looks. */
@@ -7436,7 +7608,8 @@ function confirmSheet(opts){
         +'<span style="flex:0 0 auto;color:var(--ink-soft,#6E635B)">'+escapeHtml(f&&f.label)+'</span>'
         +'<b style="color:var(--ink,#2C2521);overflow-wrap:anywhere;min-width:0">'+escapeHtml(f&&f.value)+'</b></div>'; }).join('')
       +'</div>'):'';
-  var bg=opts.danger?'var(--danger-ink)':'var(--feed)';
+  // On the red fill the ink is the page colour: cream in Day, deep in Night. --on-accent is dark in both.
+  var bg=opts.danger?'var(--danger-ink);--accent-ink:var(--bg)':'var(--feed)';
   openSheet('<h2>'+escapeHtml(opts.title||'Are you sure?')+'</h2>'+lead+facts+body
     +'<button class="btn-primary" style="background:'+bg+'" onclick="__confirmYes()">'+escapeHtml(opts.confirmLabel||'Confirm')+'</button>'
     +'<button class="btn-ghost" onclick="__confirmCancel()">'+escapeHtml(opts.cancelLabel||'Cancel')+'</button>','note');
@@ -7970,6 +8143,7 @@ function loadFoodPhoto(input){
 }
 function clearFoodPhoto(){ feedDraft.photoData=null; renderFeedSheet(); }
 async function saveSolids(){
+  if(feedDraft.saving) return;
   const extra=$('#solidNote')?$('#solidNote').value.trim():'';
   const foods=(feedDraft.foods||[]).slice();
   if(extra) foods.push(extra);
@@ -7983,9 +8157,7 @@ async function saveSolids(){
      a food Cubby knows: Cubby does not guess what is in a sentence somebody wrote. */
   payload.foods=notesToFoods(notes);
   if(!isNaN(amt)&&amt>0){ payload.amount=amt; payload.unit=feedDraft.solidUnit||'tbsp'; }
-  if(feedDraft.photoData){ const pid=uid(); await PhotoStore.set(pid,feedDraft.photoData); payload.photoId=pid; }
-  commitEvent(payload);
-  closeSheet(); render(); toast('Solids logged');
+  return saveEntry('saveSolids()',payload,'Solids logged');
 }
 // A photoId can be referenced from events, the gallery, milestones, journey moments (baby AND
 // owner-private pregnancy), relationship photos… A serialized-state scan catches every reference
@@ -8412,15 +8584,14 @@ function renderActivitySheet(){
     <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent))" onclick="saveActivity()">Log it</button>`,'note');
 }
 async function saveActivity(){
+  if(activityDraft.saving) return;
   const name=$('#actName')?$('#actName').value.trim():'';
   const act=name||activityDraft.activity||'';
   const mins=parseInt($('#actMins')?$('#actMins').value:'',10);
   const notes=$('#actNote')?$('#actNote').value.trim():'';
   if(!act && !notes && !activityDraft.photoData){ toast('Add a tag, a note or a photo'); return; }
   const payload={type:'activity',activity:act||null,mins:(mins>0?mins:null),notes,time:getWhen('when')};
-  if(activityDraft.photoData){ const pid=uid(); await PhotoStore.set(pid,activityDraft.photoData); payload.photoId=pid; }
-  commitEvent(payload);
-  closeSheet(); render(); toast((act||'Moment')+' logged');
+  return saveEntry('saveActivity()',payload,(act||'Moment')+' logged');
 }
 /* legacy free-text note still supported for old entries */
 
@@ -8818,6 +8989,7 @@ function sexWord(s){ return s==='M'?'Boy':(s==='F'?'Girl':(s==='male'?'Boy':(s==
    the caller persists. */
 function makeBabyRecord(o){
   const b={id:uid(),name:o.name,color:o.color||newBabyColor||AVATAR_COLORS[Math.floor(Math.random()*AVATAR_COLORS.length)],birth:o.bd?new Date(o.bd+'T08:00').getTime():null,country:(o.cc||'who')};
+  if(window.cubbyKeepBears) cubbyKeepBears(b);   // each child keeps the bear it is drawn with before a sibling joins (cubby-extras.js); twins one by one, so the second sees the first
   state.babies.push(b);
   if(!o.color) newBabyColor=AVATAR_COLORS[Math.floor(Math.random()*AVATAR_COLORS.length)];
   return b;
@@ -9026,7 +9198,7 @@ function obFirstLogDone(){
   const b=activeBaby(); if(!b) return;
   const t=timersFor(b.id)||{};
   if(!(babyEvents().some(e=>/^(feed|sleep|diaper|pump)$/.test(e.type)) || t.sleep || t.feed)) return;
-  obAwaitFirstLog=false; setTimeout(obAfterFirstLog,650);
+  obAwaitFirstLog=false; setTimeout(ifStillHere(obAfterFirstLog),650);   // hers only: 650 ms is time enough to leave, and the next person's story must not take her log
 }
 function obAfterFirstLog(){
   // The story's first-log step is waiting on this log: it carries on there, never into the sheets.
@@ -9135,14 +9307,18 @@ function renderRelCapture(){
 }
 function loadRelPhoto(input){ const f=input.files[0]; if(!f)return; input.value=''; openPhotoPrep(f,{aspect:0.8,maxDim:1200,q:0.8},(data)=>{ relDraft.photoData=data; renderRelCapture(); },()=>{ renderRelCapture(); }); }
 async function saveRelMoment(){
-  const b=activeBaby(); if(!b||!relDraft) return;
-  const d=relDraft; if(!d.photoData){ toast('Choose a photo first'); return; }
-  let photoId=uid(); await PhotoStore.set(photoId,d.photoData);
+  const b=activeBaby(), d=relDraft; if(!b||!d||d.saving) return;
+  if(!d.photoData){ toast('Choose a photo first'); return; }
+  const me=myUid(), r=await savePregPhotoDraft(d,{preg:false}), photoId=d.photoId;
+  if(r.status==='stale'){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // another account or family is up now: nothing of this one is written into it
+  // Not saved: the entry keeps the photo it has ("New photo together" replaces one), and the sheet is there for another try.
+  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }
   const arr=journeyRel(b.id);
   let oldPid=null;
   if(d.pendingId){ const e=arr.find(r=>r.id===d.pendingId); if(e){ oldPid=e.photoId||null; e.photoId=photoId; e.at=now(); } }
   else { arr.push({id:uid(), relation:d.relation, label:d.label, photoId:photoId, at:now()}); }
-  relDraft=null; persist(); closeSheet(); render(); toast('Saved to the journey 🤍');
+  const up=relDraft===d&&saveSheetIsUp('saveRelMoment()'); if(relDraft===d) relDraft=null;
+  persist(); if(up) closeSheet(); render(); toast(r.status==='pending'?pregPhotoSaveToast(r):'Saved to the journey 🤍');
   if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid);
 }
 // Tap a Together tile: view it, refresh the photo, make a keepsake, or remove it.
@@ -9410,7 +9586,7 @@ function openBirthDetails(){
     <div class="field"><label>Proud parents</label><input id="dParents" value="${escapeHtml(b.parents||'')}" placeholder="e.g. Aaron & Olivia"></div>
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="saveBabyDetails('${hArg(b.id)}')">Save details</button>`,'star');
 }
-let customAllergyDraft='';
+let customAllergyDraft={};   // what is half typed, by child: one child's allergy never waits in another's box
 function openFoodPrefs(){
   const b=activeBaby(); if(!b)return;
   openSheet(`${babyIdentity(b)}<div class="sub" style="margin:-8px 0 14px">How ${escapeHtml(b.name)} feeds, and anything to watch for.</div>
@@ -9436,7 +9612,7 @@ function openFoodPrefs(){
       <div class="chip-row" style="flex-wrap:wrap;gap:8px">${ALLERGENS.map(a=>{const t=a.toLowerCase();const on=(b.allergies||[]).includes(t);return `<div class="chip ${on?'sel':''}" onclick="toggleAllergy('${hArg(b.id)}','${hArg(t)}')">${a}</div>`;}).join('')}</div>
       ${(b.allergies||[]).filter(t=>!ALLERGENS.map(x=>x.toLowerCase()).includes(t)).map(t=>`<div class="chip sel" style="margin-top:8px" onclick="toggleAllergy('${hArg(b.id)}','${hArg(t)}')">${escapeHtml(capWord(t))} ✕</div>`).join('')}
       <div style="display:flex;gap:10px;margin-top:8px">
-        <input id="customAllergy" placeholder="Add another allergy" value="${escapeHtml(customAllergyDraft||'')}" oninput="customAllergyDraft=this.value" style="flex:1;border:2px solid var(--line);background:var(--surface-2);border-radius:14px;padding:12px 14px;font-weight:600;font-size:16px;font-family:var(--font-body);color:var(--ink)">
+        <input id="customAllergy" placeholder="Add another allergy" value="${escapeHtml(customAllergyDraft[b.id]||'')}" data-child="${escapeHtml(b.id)}" oninput="customAllergyDraft[this.dataset.child]=this.value" style="flex:1;border:2px solid var(--line);background:var(--surface-2);border-radius:14px;padding:12px 14px;font-weight:600;font-size:16px;font-family:var(--font-body);color:var(--ink)">
         <button class="btn-ghost" style="width:auto;padding:0 18px" onclick="addCustomAllergy('${hArg(b.id)}')">Add</button>
       </div>
       <div class="csub" style="margin-top:6px">So everyone caring for your baby can see what to watch for. Always follow your pediatrician's guidance on introducing allergens.</div>
@@ -9490,7 +9666,7 @@ function setFeedType(id,ft){ const b=state.babies.find(x=>x.id===id); if(b){ b.f
 function setSolids(id,on){ const b=state.babies.find(x=>x.id===id); if(b){ b.solidsStarted=!!on; persist(); } openFoodPrefs(); }
 function setDiet(id,d){ const b=state.babies.find(x=>x.id===id); if(b){ b.diet=d; persist(); } openFoodPrefs(); }
 function toggleAllergy(id,t){ const b=state.babies.find(x=>x.id===id); if(b){ if(!b.allergies)b.allergies=[]; const i=b.allergies.indexOf(t); if(i>=0)b.allergies.splice(i,1); else b.allergies.push(t); persist(); } openFoodPrefs(); }
-function addCustomAllergy(id){ const b=state.babies.find(x=>x.id===id); const v=$('#customAllergy')?$('#customAllergy').value.trim().toLowerCase():''; if(b&&v){ if(!b.allergies)b.allergies=[]; if(!b.allergies.includes(v))b.allergies.push(v); persist(); } customAllergyDraft=''; openFoodPrefs(); }
+function addCustomAllergy(id){ const b=state.babies.find(x=>x.id===id); const v=$('#customAllergy')?$('#customAllergy').value.trim().toLowerCase():''; if(b&&v){ if(!b.allergies)b.allergies=[]; if(!b.allergies.includes(v))b.allergies.push(v); persist(); } delete customAllergyDraft[id]; openFoodPrefs(); }
 
 /* ---- doctor & visits ---- */
 const VISIT_REASONS=['Checkup','Vaccination','Sick visit','Follow-up','Dentist'];
@@ -10196,7 +10372,15 @@ window.cubbyAdoptRemindPrefs=function(sp){
     return changed;
   }catch(e){ return false; }
 };
+/* Another account is just signing in over this page: Firebase already names the new person, and the page is still the one
+   before's (LL.holder, store-firebase.js). Reminder settings are written only for the person whose page it is, so the four
+   writers below ask this first. Nothing is parked for later: once the page has changed hands reminders are off on this phone
+   (releaseDevicePushNoWrite) until someone turns them on, which writes its key, and the app hands its key over at every launch
+   (native-bridge.js). Known limit: Off tapped in that very moment is off on this phone, not in the record.
+   No LL.holder (a store-firebase.js older than this file, or none): false, and the four write as they did before v551. */
+function pageTaken(){ const u=window.LL&&LL.auth&&LL.auth.currentUser; return !!(u&&LL.holder&&LL.holder()!==u.uid); }
 async function pushSyncPrefs(){
+  if(pageTaken()) return false;
   const cfg=pushCfg();
   const uid=(window.LL&&LL.auth&&LL.auth.currentUser&&LL.auth.currentUser.uid)||null;
   if(!(window.LL&&LL.db&&uid)) return false;
@@ -10298,7 +10482,7 @@ function openReminders(){
 var _pendingPushTok=null;
 const PUSH_TOKEN_KEY='cubby-push-token';   // the last token THIS device stored, device-scoped (see cubbyReleaseDevicePush)
 async function storePushToken(tok, explicit){
-  if(!tok) return false;
+  if(!tok||pageTaken()) return false;
   const cfg=pushCfg();
   if(explicit) cfg.enabled=true;
   else if(!cfg.enabled) return false;   // silent refresh, and the parent hasn't opted in: store nothing
@@ -10363,7 +10547,7 @@ function disablePush(){
   const cfg=pushCfg(); cfg.enabled=false;
   _pendingPushTok=null;                                   // don't let a parked token re-enable it
   const uid=(window.LL&&LL.auth&&LL.auth.currentUser&&LL.auth.currentUser.uid)||null;
-  if(window.LL&&LL.db&&uid){
+  if(window.LL&&LL.db&&uid&&!pageTaken()){
     /* `tokens:{}` under merge:true merges NOTHING, so every token survived an opt-out and the cron
        could still deliver to this device. An opt-out that leaves a live token is not an opt-out,
        under 4.5.4 or under any honest reading. Delete the map outright, and hand the web token back
@@ -10537,7 +10721,7 @@ function medFireTimes(m,fromTs,toTs){
 function medReminderBody(m, when){ return 'Time for '+(m.name||'medicine')+(m.dose?(' '+m.dose+(m.unit||'')):'')+' at '+when; }
 async function syncReminderIndex(){
   try{
-    if(!(window.LL&&LL.db&&myUid())) return;
+    if(!(window.LL&&LL.db&&myUid())||pageTaken()) return;
     var cfg=state.settings.push; if(!cfg||!cfg.enabled) return;
     // Medicine is the only CRITICAL push, in two kinds:
     //  (1) a per-medicine reminder ~30 min before each due dose, and
@@ -10789,6 +10973,12 @@ function exportData(){
   // fully in memory, so embed every image the family's record names.
   // The copy is never refused (it is theirs at any time): what this phone does not hold yet is named, in the file and here.
   const out=Object.assign({}, state), missing=[], early=historyPending();
+  /* What a person keeps to themselves goes only into their own copy: a private mark (myLossHolding), the cycle details behind a journey they
+     share, a note they have deleted. The record itself is not touched. */
+  const mark=myLossHolding(); delete out.lossHolding;
+  if(mark) out.lossHolding=mark===state.lossHolding?{at:mark.at}:{[myUid()]:mark};
+  if(out.pregnancy&&!viewerIsCarrier()){ out.pregnancy=Object.assign({}, out.pregnancy); ['periods','observations','tryingSince','lmp','cycleLen'].forEach(k=>{ delete out.pregnancy[k]; }); }
+  if(out.notes) out.notes=out.notes.filter(n=>!(n&&n.deleted&&n.createdBy!==myUid()));
   try{
     const photoData={}; familyPhotoIds().forEach(id=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; else missing.push(id); });
     out.photoData=photoData;
@@ -11088,8 +11278,8 @@ function importChoose(inp){
   const f=inp&&inp.files&&inp.files[0]; if(!f) return;
   if(f.size>4194304){ toast('That file is too big for Cubby to read'); return; }
   const r=new FileReader();
-  r.onerror=function(){ toast('Cubby could not read that file'); };
-  r.onload=function(){ try{ importShowPlan(String(r.result||''),f.name); }catch(err){ toast('Cubby could not read that file'); } };
+  r.onerror=ifStillHere(function(){ toast('Cubby could not read that file'); });
+  r.onload=ifStillHere(function(){ try{ importShowPlan(String(r.result||''),f.name); }catch(err){ toast('Cubby could not read that file'); } });
   r.readAsText(f);
 }
 /* The preview is the whole promise: a plain count of what is coming and a plain count of what is
@@ -11640,7 +11830,7 @@ function renderLossHolding(){
         ${hasMem?`<div class="prof-card" onclick="openKeptMemories()"><span class="lead" style="background:var(--preg-soft);font-size:20px">🤍</span><div class="cflex"><div class="a">${hasPhotos?'Your kept memories':'What you kept'}</div><div class="b">Yours to revisit, privately, whenever you like</div></div><span class="chev">${I.chev}</span></div>`:''}
         ${hasWeekIcs?`<div class="prof-card" onclick="openWeeksTakeBack()"><span class="lead" style="background:var(--preg-soft);font-size:20px">📅</span><div class="cflex"><div class="a">${pregStrandedTitle()}</div><div class="b">Take them off, whenever you want to</div></div><span class="chev">${I.chev}</span></div>`:''}
         ${hasApptIcs?`<div class="prof-card" onclick="openApptTakeBack()"><span class="lead" style="background:var(--preg-soft);font-size:20px">📅</span><div class="cflex"><div class="a">Appointments in your calendar</div><div class="b">Take them off, whenever you want to</div></div><span class="chev">${I.chev}</span></div>`:''}
-        <a class="prof-card" href="/articles/miscarriage-early-pregnancy-loss/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span class="lead" style="background:var(--feed-soft);font-size:20px">🫂</span><div class="cflex"><div class="a">If you need support</div><div class="b">Gentle reading, and helplines that are there day or night</div></div><span class="chev">${I.chev}</span></a>
+        <a class="prof-card" href="/articles/miscarriage-early-pregnancy-loss/#who-you-can-talk-to" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span class="lead" style="background:var(--feed-soft);font-size:20px">🫂</span><div class="cflex"><div class="a">If you need support</div><div class="b">Gentle reading, and who you can talk to</div></div><span class="chev">${I.chev}</span></a>
       </div>
       <button class="btn-ghost" onclick="endLossHolding()" style="color:var(--ink-soft);margin-top:10px">When you're ready, move on from this screen</button>
       <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
@@ -13069,7 +13259,7 @@ function openPlanningSetup(){
     <div class="toggle-row"><div style="padding-right:10px"><div class="tr-a">Show the rough fertile window</div><div class="tr-b">A wide range on your home, just for you. Even careful estimates pick the wrong day most of the time.</div></div>
       <div class="sw ${fertileCardHidden()?'':'on'}" role="switch" aria-checked="${fertileCardHidden()?'false':'true'}" aria-label="Show the rough fertile window" onclick="toggleFertileCard()"></div></div>`:''}
     <button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent))" onclick="savePlanning()">${ex?'Save':'Start'}</button>
-    ${ex?'':`<button class="btn-ghost" onclick="openExpectingSetup('due')">Already expecting? Set your due date →</button>
+    ${ex?'':`<button class="btn-ghost" onclick="openStartPregnancy()">Already expecting? Set your due date →</button>
     <button class="btn-ghost" onclick="openStartPregnancy()">Back</button>`}
     <div class="preg-disclaim">Fertile-window estimates are rough guides, every body is different. This is informational only, not fertility advice.</div>`,'diaper');
 }
@@ -13285,7 +13475,9 @@ function ttcCarrierName(){
     return (me&&me.name)?String(me.name).split(' ')[0]:''; }catch(e){ return ''; }
 }
 function ttcVisitSummary(rec){
-  const p=rec||state.pregnancy; if(!p) return '';
+  /* A kept pregnancy holds her whole record. This page may be handed to someone, so of a kept one it reads only what she
+     noted while trying: no condition, no medicine, no date of the pregnancy itself. */
+  const p=(rec&&rec!==state.pregnancy)?tryingRecord(rec):state.pregnancy; if(!p) return '';
   const fd=t=>new Date(t).toLocaleDateString();
   const L=[];
   const ts=p.tryingSince;
@@ -13706,15 +13898,66 @@ function renderAddMoment(){
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="saveMoment()">Save moment</button>`,'preg');
 }
 function loadMomentPhoto(input){ const f=input.files[0]; if(!f)return; input.value=''; openPhotoPrep(f,{aspect:0.8,maxDim:1200,q:0.8},(data)=>{ momentDraft.photoData=data; renderAddMoment(); },()=>{ renderAddMoment(); }); }
-function saveMoment(){
+/* 05: a pregnancy photo is linked, and "saved" said, only once its save says where the bytes are: the server, or
+   this phone's queue that survives a reload. Anything else keeps the sheet and its draft for another try, and the
+   draft keeps one photo id, so a retry writes the same image rather than a second one. The bytes go to her gated
+   journey subcollection and nowhere else, whatever happens to that write. */
+async function savePregPhotoDraft(d,opts){
+  if(!d.photoId) d.photoId=uid();
+  return saveDraftPhoto(d, d.photoId, opts||{preg:true});
+}
+/* An entry that may have a photo. The entry is logged whatever becomes of the photo, for the children chosen at the tap:
+   it names the photo only when that is saved, and else the toast says so (an entry cannot take one later). When another
+   account or family is up by the time it answers, nothing of this one is written into it. test/entry-photo-save.test.js */
+async function saveEntry(k,payload,said){
+  const d=SAVE_BUTTONS[k](), targets=targetsResolved().slice(), me=myUid();
+  if(d.photoData){
+    const pid=uid(), r=await saveDraftPhoto(d,pid);
+    if(r.status==='stale'){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // the entry stops here
+    if(pregPhotoSaved(r)) payload.photoId=pid; else said='Logged. The photo didn’t save.';
+  }
+  commitEvent(payload,targets);
+  if(SAVE_BUTTONS[k]()===d&&saveSheetIsUp(k)) closeSheet();
+  render(); toast(said);
+}
+/* A photo for the album, where the photo is the whole thing: true once it is saved, and only then does the caller write
+   its record. Else it says so and the caller stops, its screen as it was. The loader is up meanwhile, so nothing under it
+   can be tapped a second time. */
+async function putPhoto(id,data){
+  const me=myUid(), here=stillHere(); let r; showLoader(['Tucking it into the album']);
+  try{ r=await PhotoStore.set(id,data); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
+  if(here()) hideLoader();   // leaving took this one down; one that is up now is somebody else's
+  if(pregPhotoSaved(r)) return true;
+  if(r.status!=='stale'||myUid()===me) toast(pregPhotoSaveToast(r));
+  return false;
+}
+async function saveDraftPhoto(d,id,opts){
+  let r; d.saving=true; markSaving();
+  try{ r=await PhotoStore.set(id, d.photoData, opts); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
+  d.saving=false; markSaving();
+  return r||{status:'saved'};
+}
+/* Which pregnancy is up: whose, and when it was started. Its id is not saved, so a phone that loaded it has none. */
+function pregNow(){ const p=state.pregnancy; return p?[p.ownerUid,p.createdAt].join():null; }
+function pregPhotoSaved(r){ return r.status==='saved'||r.status==='pending'; }
+function pregPhotoSaveToast(r){
+  if(r.status==='pending') return 'You look offline. Cubby will pick this up when you’re back.';
+  if(r.reason==='too-large') return 'That photo is too big to save. Try a smaller one.';
+  return window.cubbyErrText ? window.cubbyErrText({code:r.code||''}, 'That photo didn’t save. Mind trying again?') : 'That photo didn’t save. Mind trying again?';
+}
+async function saveMoment(){
   const d=momentDraft;
+  if(!d||d.saving) return;
   if(!d.photoData){ toast('Choose a photo first'); return; }
   if(!pregJourneyCanWrite()) return;
   const week=Math.max(1,Math.min(42,parseInt(d.week)||pregWeek()));
-  const photoId=uid();
-  PhotoStore.set(photoId, d.photoData, {preg:true}); // bytes go to the owner-gated journey subcollection, never the circle album
-  state.pregnancy.moments.push({id:uid(), photoId, week, note:(d.note||'').trim(), at:now()});
-  persist(); closeSheet(); pregGo('moments'); toast('Moment saved 🤍');
+  const preg=pregNow(), me=myUid();
+  const r=await savePregPhotoDraft(d);
+  if(r.status==='stale' || pregNow()!==preg){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // another account or journey is up now
+  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }
+  state.pregnancy.moments.push({id:uid(), photoId:d.photoId, week, note:(d.note||'').trim(), at:now()});
+  const up=momentDraft===d&&saveSheetIsUp('saveMoment()'); if(momentDraft===d) momentDraft=null;
+  persist(); if(up){ closeSheet(); pregGo('moments'); } else render(); toast(r.status==='pending'?pregPhotoSaveToast(r):'Moment saved 🤍');
 }
 /* Two things were wrong with one bin. It was drawn for everybody, and it fired on the first tap.
    A scan photo is not a log line: there is one of it, the bytes go with it, and the day it was
@@ -13825,6 +14068,15 @@ function resetVisitQsDone(){ if(!pregJourneyCanWrite())return; const p=state.pre
    from it ("We're trying, not pregnant yet"). Each archives the born one first, through this one
    function. The trying door archived nothing, under the line "Your earlier pregnancy stays saved.", so
    her moments, cards, care team, birth plan and blood group went with it (T93). */
+/* What a kept pregnancy goes without, each for its reason. All else on her record goes with it, a field Cubby gets later
+   too: a list of what to keep misses whatever is added after it was written. */
+const KEPT_WITHOUT={
+  moodLog:'hers across pregnancies: it goes on in the next one',
+  gentle:'how the screens speak to her, nothing she wrote',
+  hubCode:'the link of a game that is over', hubGames:'the same link',
+  kickOpen:'a count still running', contractionOpen:'a timer still running'
+};
+const KEPT_ROOM=1000000;   // bytes as text, for all of them; see the end of archiveBornPregnancy
 function archiveBornPregnancy(prev){
   if(!(prev && prev.bornBabyId)) return;
   state.pregnancyArchive=state.pregnancyArchive||[];
@@ -13848,7 +14100,7 @@ function archiveBornPregnancy(prev){
   const bornAt=prev.birthAt||null;
   const gestDays=(bornAt&&prev.dueDate)?(280-((prev.dueDate-bornAt)/86400000)):0;
   const wksAtBirth=gestDays?Math.max(20,Math.min(43,Math.floor(gestDays/7))):40;
-  state.pregnancyArchive.unshift(Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
+  const entry=Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
     endedAt:bornAt||now(), weeks:wksAtBirth, loss:false,
     bornBabyId:prev.bornBabyId, moments:(prev.moments||[]).slice(),
     journey:Object.assign({}, (prev.journey&&prev.journey.saved)||{}) },
@@ -13861,7 +14113,17 @@ function archiveBornPregnancy(prev){
     /* The same hole as the loss path, through the other door. A second-time mother's first
        pregnancy took her whole trying record with it here, because this assignment replaces
        state.pregnancy wholesale and periods/observations/tryingSince lived nowhere else. */
-    mine?tryingRecord(prev):{}));
+    mine?tryingRecord(prev):{});
+  const more=mine?Object.keys(prev).filter(k=>!(k in entry)&&!(k in KEPT_WITHOUT)&&prev[k]!==undefined):[];
+  more.forEach(k=>{ entry[k]=prev[k]; });
+  /* They all live in her one users record, and the server takes 1 MiB of it at most: over that it saves nothing, and this
+     pregnancy would be on no server while the new one is already up. What is kept is always smaller there than as text, so
+     KEPT_ROOM leaves room for the rest of that record. Too much, and the longest of what was added here stays out, never an
+     older entry and never what the page above shows, and the entry says which. */
+  const len=v=>new Blob([JSON.stringify(v)]).size, before=len(state.pregnancyArchive);
+  more.sort((a,b)=>len(entry[b])-len(entry[a])).forEach(k=>{
+    if(before+len(entry)>KEPT_ROOM){ delete entry[k]; entry.leftOut=(entry.leftOut||[]).concat(k); } });
+  state.pregnancyArchive.unshift(entry);
 }
 function savePregnancy(){
   if(!pregSwapReady()) return;
@@ -15150,7 +15412,7 @@ function openMoodNote(){
     ${timeStrip('when','When')}
     <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent));margin-top:8px" onclick="saveMoodNote()">Save privately</button>
     ${list}
-    <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor can help, and a perinatal mental-health line is there day or night.</div>`,'preg');
+    <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor can help. If you ever feel unsafe, call your local emergency number.</div>`,'preg');
 }
 function pickMood(el,s){ document.querySelectorAll('#moodChips .tgt').forEach(b=>b.classList.remove('on')); el.classList.add('on'); window._moodSel=s; }
 function saveMoodNote(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; ensurePregFields(p); const mood=window._moodSel||''; const note=(($('#moodNote')||{}).value||'').trim(); if(!mood&&!note){ toast('Add a word or a note'); return; } p.moodLog.push({id:uid(),at:getWhen('when'),mood:mood,note:note}); window._moodSel=''; persist(); closeSheet(); render(); toast('Kept private 🤍'); }
@@ -15671,7 +15933,9 @@ function pregVisitSummary(){
   const bp=seeHealth?(p.bp||[]).slice().sort((a,b)=>b.at-a.at):[];
   if(bp.length){ L.push(''); L.push('Blood pressure ('+nRead(bp.length)+'): latest '+bp[0].sys+'/'+bp[0].dia+' on '+fd(bp[0].at)); bp.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+r.sys+'/'+r.dia)); }
   const gl=seeHealth?(p.glucose||[]).slice().sort((a,b)=>b.at-a.at):[];
-  if(gl.length){ L.push(''); L.push('Glucose ('+nRead(gl.length)+', '+(p.glucoseUnit||'mmol')+'): latest '+gl[0].val+' on '+fd(gl[0].at)); gl.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+r.val+(r.context?' ('+r.context+')':''))); }
+  /* Each reading with the unit it was taken in: p.glucoseUnit is only what the next one will be typed in, and it can be switched. */
+  const glv=r=>r.val+' '+glucoseUnitLabel(r.unit||p.glucoseUnit||'mmol');
+  if(gl.length){ L.push(''); L.push('Glucose ('+nRead(gl.length)+'): latest '+glv(gl[0])+' on '+fd(gl[0].at)); gl.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+glv(r)+(r.context?' ('+r.context+')':''))); }
   const wts=seeHealth?(p.weights||[]).slice().sort((a,b)=>b.at-a.at):[];
   if(wts.length){ L.push(''); L.push('Weight: latest '+wts[0].kg+' '+(wts[0].unit||'kg')+' on '+fd(wts[0].at)); }
   const sy=seeHealth?(p.symptoms||[]).slice().sort((a,b)=>b.at-a.at).slice(0,10):[];
@@ -16151,7 +16415,7 @@ function confirmEndPregnancy(){
     ${keepable?'':`<div class="sub" style="font-size:12px;color:var(--ink-faint);margin:2px 2px 6px">Closing clears everything you logged for this pregnancy. This can't be undone.</div>`}
     <button class="${keepable?'btn-ghost':'btn-primary'}" style="${keepable?'color:var(--ink-soft)':'background:var(--preg)'}" onclick="endPregnancy(false)">Close and clear everything</button>
     <button class="btn-ghost" onclick="closeSheet()">Not now</button>
-    <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor, or a pregnancy loss support line, can help, day or night. Informational only, not medical advice.</div>`,'preg');
+    <div class="preg-disclaim">If you're struggling, you're not alone. Your doctor, midwife or hospital can help. If you ever feel unsafe, call your local emergency number. Informational only, not medical advice.</div>`,'preg');
 }
 function endPregnancy(keep){
   const p=state.pregnancy; if(!p){ closeSheet(); return; }
@@ -16544,6 +16808,7 @@ function welcomeBaby(){
      is wrong for the mother who welcomes her baby a fortnight late from the wrong date, so if she
      never touched either box we re-derive it here against the birth she actually picked. */
   const ga=gestUntouched('wbGw') ? gestFromDue(p.dueDate, birth) : readGestAge('wbGw','wbGd');
+  if(window.cubbyKeepBears) cubbyKeepBears(b);
   state.babies.push(b); state.activeBabyId=b.id;
   if(bw) setBirthWeight(b, bw);
   setGestAge(b, ga);
@@ -16734,7 +16999,7 @@ function glucoseTarget(context,unit){ const cfg=condCfg('gdm'); const t=cfg&&cfg
 function glucoseOver(val,context,unit){ const t=glucoseTarget(context,unit); return t?(val>t.max):false; }
 function openGlucoseLog(){ if(!pregHealthCanWrite())return; ensurePregFields(state.pregnancy); glucoseDraft={context:'fasting',timing:'1'}; initLogWhen(); renderGlucoseLog(); }
 function renderGlucoseLog(){
-  const p=state.pregnancy; const unit=p.glucoseUnit, ul=glucoseUnitLabel(unit);
+  const p=state.pregnancy; const unit=glucoseDraft.unit=p.glucoseUnit, ul=glucoseUnitLabel(unit);   // the unit on the label is the one she types in
   const tm=glucoseDraft.timing||'1';
   const ctxs=[['fasting','Fasting'],['post'+tm+'-breakfast','After breakfast'],['post'+tm+'-lunch','After lunch'],['post'+tm+'-dinner','After dinner'],['other','Other']];
   const chips=ctxs.map(([k,l])=>`<button class="tgt ${glucoseDraft.context===k?'on':''}" onclick="setGlucoseCtx('${hArg(k)}')">${l}</button>`).join('');
@@ -16751,8 +17016,9 @@ function renderGlucoseLog(){
 }
 function toggleGlucoseUnit(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; p.glucoseUnit=(p.glucoseUnit==='mmol')?'mgdl':'mmol'; persist(); renderGlucoseLog(); }
 function saveGlucose(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; const v=parseFloat(($('#glVal')||{}).value); if(!v){toast('Enter a number');return;}
-  p.glucose.push({id:uid(),at:getWhen('when'),val:v,unit:p.glucoseUnit,context:glucoseDraft.context}); persist(); closeSheet(); render();
-  toast(glucoseOver(v,glucoseDraft.context,p.glucoseUnit)?'Saved. This looks above the common target, worth noting for your team.':'Saved'); }
+  const unit=glucoseDraft.unit||p.glucoseUnit;   // not p.glucoseUnit: her other phone may have switched it since the sheet was drawn
+  p.glucose.push({id:uid(),at:getWhen('when'),val:v,unit,context:glucoseDraft.context}); persist(); closeSheet(); render();
+  toast(glucoseOver(v,glucoseDraft.context,unit)?'Saved. This looks above the common target, worth noting for your team.':'Saved'); }
 function deleteGlucose(id){ if(!pregHealthCanWrite())return; state.pregnancy.glucose=(state.pregnancy.glucose||[]).filter(g=>g.id!==id); persist(); openGlucoseTracker(); }
 function openGlucoseTracker(){
   ensurePregFields(state.pregnancy);
@@ -16769,7 +17035,7 @@ function openGlucoseTracker(){
   const rows=list.length?list.map(g=>{ const over=glucoseOver(g.val,g.context,g.unit);
     return `<div class="log-list-item"><div class="lli-ico" style="${over?'background:var(--med-soft)':''}">🩸</div><div class="lli-body"><div class="lli-t">${escapeHtml(String(g.val))} ${glucoseUnitLabel(g.unit)}${over?' · above target':''}</div><div class="lli-s">${glucoseCtxLabel(g.context)} · ${dayLabel(g.at)} ${fmtClock(g.at)}</div></div>${mine?`<button class="lli-x" onclick="deleteGlucose('${hArg(g.id)}')">${I.trash}</button>`:''}</div>`; }).join(''):'<div class="csub">No readings yet.</div>';
   const t=(condCfg('gdm')||{}).targets&&condCfg('gdm').targets[unit];
-  openSheet(`<h2>Gestational diabetes</h2><div class="sub">Your blood glucose readings, in ${ul}.</div>
+  openSheet(`<h2>Gestational diabetes</h2><div class="sub">Your blood glucose readings${all.every(g=>g.unit===unit)?', in '+ul:''}.</div>
     ${pctIn!=null?`<div class="tool-stat"><div class="ts-cell"><div class="ts-big">${pctIn}%</div><div class="ts-cap">In target</div></div><div class="ts-cell"><div class="ts-big">${rated.length}</div><div class="ts-cap">Readings</div></div></div>`:''}
     ${t?`<div class="preg-card"><div class="pc-ico">🎯</div><div><div class="pc-t">Common targets (${ul})</div><div class="pc-b">Fasting under ${t.fasting}, one hour after meals under ${t.post1}${t.post2!=null?', two hours under '+t.post2:''}. Your own targets may differ, confirm with your team.</div></div></div>`:''}
     ${mine?`<button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent));margin-top:6px" onclick="openGlucoseLog()">🩸 Log a reading</button>`:`<div class="preg-disclaim">${own?pregHealthWaitLine():pregHealthReadOnlyLine()}</div>`}
@@ -19783,7 +20049,7 @@ function glNextUp(b){
   const monthly=open.find(c=>glMonthOf(c)===cm);
   const first=open.find(c=>c!==monthly&&c.section==='Firsts'&&cardAgeBand(c.timing)&&fits(c))||open.find(c=>c!==monthly&&c.section==='Firsts'&&fits(c));
   const out=[monthly,first].filter(Boolean);
-  for(const c of open){ if(out.length>=2) break; if(out.indexOf(c)<0&&fits(c)) out.push(c); }
+  for(const c of open){ if(out.length>=2) break; if(out.indexOf(c)<0&&glMonthOf(c)===null&&fits(c)) out.push(c); }   // another month's card is not next
   return out;
 }
 function momentWhen(c){ return glMonthOf(c)!=null?'This month · add a photo':'Whenever it comes'; }
@@ -19888,11 +20154,11 @@ function openPhotoPrep(file, opts, onDone, onCancel){
   opts=opts||{};
   const url=URL.createObjectURL(file);
   const img=new Image();
-  img.onerror=function(){ try{URL.revokeObjectURL(url);}catch(e){} toast('That photo didn’t open — try a different one.'); if(onCancel)onCancel(); };
-  img.onload=function(){
+  img.onerror=ifStillHere(function(){ try{URL.revokeObjectURL(url);}catch(e){} toast('That photo didn’t open — try a different one.'); if(onCancel)onCancel(); });
+  img.onload=ifStillHere(function(){
     prepState={img:img,url:url,aspect:opts.aspect||0.8,maxDim:opts.maxDim||1200,q:opts.q||0.8,preset:0,x:0,y:0,k:1,minK:1,done:onDone,cancel:onCancel};
     renderPhotoPrep();
-  };
+  });
   img.src=url;
 }
 function renderPhotoPrep(){
@@ -20071,16 +20337,31 @@ async function saveJourneyMoment(){
   const saved=(isPreg?pregJGet(d.cardId):glGetSaved(d.cardId))||{};
   const oldPid=saved.photoId||null;
   let photoId=saved.photoId||null; if(d.removePhoto) photoId=null;
-  if(d.photoData){ photoId=uid(); await PhotoStore.set(photoId,d.photoData,isPreg?{preg:true}:null); } // pregnancy-card bytes stay owner-gated
+  let photoSave=null;
+  if(d.photoData){
+    if(d.saving) return;
+    const preg=pregNow(), me=myUid();
+    photoSave=await savePregPhotoDraft(d,{preg:isPreg}); photoId=d.photoId; // pregnancy-card bytes stay owner-gated (05)
+    // another account or journey is up now: nothing of this one is written into it
+    if(photoSave.status==='stale' || (isPreg && pregNow()!==preg)){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; }
+    // Not saved: the card stays as it was, its old photo with it, and the sheet is still there for another try.
+    if(!pregPhotoSaved(photoSave)){ toast(pregPhotoSaveToast(photoSave)); return; }
+  }
   if(!photoId && !note && !(d.card.custom&&title)){ toast('Add a photo or a note'); return; }
   const rec={ photoId:photoId, note:note, date:date, who:d.who||'', at:saved.at||now(), updated:now() };
   if(d.card.custom){ rec.custom=true; rec.title=title||'A moment'; rec.section=isPreg?'Before you arrived':'Custom moments'; }
-  if(isPreg) pregJSaved()[d.cardId]=rec; else journeySaved()[d.cardId]=rec;
+  /* The card it was written for, even if another sheet or child is up now: a save that answered late is not
+     dropped (its note and photo would be lost, and the photo left with nothing naming it). */
+  if(isPreg) pregJSaved()[d.cardId]=rec;
+  else { const j=journeyState(); if(!j.saved) j.saved={}; if(!j.saved[b.id]) j.saved[b.id]={}; j.saved[b.id][d.cardId]=rec; }
   const cap=d.card.custom?(rec.title||'A moment'):(d.card.cap||'A moment');
-  glDraft=null; persist(); closeSheet(); render();
+  const ours=glDraft===d&&saveSheetIsUp('saveJourneyMoment()'); // is its sheet still the one on screen?
+  if(glDraft===d) glDraft=null;
+  persist(); if(!ours){ render(); toast(isPreg?'Saved to your pregnancy journey 🤍':'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍'); if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid); return; }
+  closeSheet(); render();
   // The capture->keepsake bridge lives at the moment of peak emotion, not buried behind a re-open.
   if(!isPreg && photoId) openKeepsakeNudge(cap, photoId, rec.date);
-  else toast(isPreg?'Saved to your pregnancy journey 🤍':'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍');
+  else toast(isPreg?(photoSave&&photoSave.status==='pending'?pregPhotoSaveToast(photoSave):'Saved to your pregnancy journey 🤍'):'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍');
   if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid);
 }
 function openKeepsakeNudge(cap, photoId, date){
@@ -20202,22 +20483,40 @@ function attachMsPhoto(input){
     toast('Photo added');
   });
 }
+/* 08: both milestone editors save a chosen photo the same way, and the milestone keeps its id. The custom editor
+   used to show the preview, say "Moment saved" and store no photo at all. The save is awaited (05's PhotoStore.set
+   answers within a bounded wait: saved, pending when the phone holds it for later, or failed), bound to the family
+   and child the sheet was opened for, and refused a second tap while it is out. A failed save keeps the sheet and its
+   photo for another try; the draft keeps one photo id, so a retry writes the same image. Another editor opening
+   meanwhile does not drop this one. Returns the photo id to store (the one already there when nothing new was
+   chosen), or false when the milestone must not be saved. */
+async function saveMsDraftPhoto(d){
+  if(!d.photoData) return d.photoId||null;
+  if(!d.newPhotoId) d.newPhotoId=uid();
+  const fam=(window.LL&&window.LL.householdId)||null, me=myUid();
+  const r=await saveDraftPhoto(d,d.newPhotoId);
+  if(r.status==='stale' || ((window.LL&&window.LL.householdId)||null)!==fam){ if(myUid()===me) toast(pregPhotoSaveToast({})); return false; } // another family is up now: nothing of this one is written into it
+  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return false; }
+  return d.newPhotoId;
+}
 async function saveMilestone(){
-  const key=msDraft.key, def=MILESTONES.find(m=>m.key===key);
+  const d=msDraft; if(!d||d.saving) return;
+  const key=d.key, def=MILESTONES.find(m=>m.key===key), baby=state.activeBabyId; // the child the sheet was opened on, kept if another is chosen meanwhile
   const date=$('#msDate').value, note=$('#msNote').value;
   const at=date?new Date(date+'T12:00').getTime():now();
-  let photoId=msDraft.photoId||null;
-  if(msDraft.photoData){ photoId=uid(); await PhotoStore.set(photoId,msDraft.photoData); }
-  let a=achievedOf(key);
+  const photoId=await saveMsDraftPhoto(d);
+  if(photoId===false) return;
+  let a=(state.milestones||[]).find(m=>m.babyId===baby&&m.key===key);
   const oldPid=a?a.photoId:null;
   if(a){ a.achievedAt=at; a.note=note; a.photoId=photoId; }
   else {
-    a={id:uid(),babyId:state.activeBabyId,key,title:def?def.title:key,cat:def?def.cat:'Custom',achievedAt:at,note,photoId:photoId};
+    a={id:uid(),babyId:baby,key,title:def?def.title:key,cat:def?def.cat:'Custom',achievedAt:at,note,photoId:photoId};
     state.milestones.push(a);
   }
   // mirror into timeline
-  addEvent({type:'milestone',title:a.title,time:at,notes:note});
-  persist(); closeSheet(); render(); toast('🎉 '+(def?def.title:'Moment')+'! What a star ⭐');
+  addEvent({type:'milestone',title:a.title,time:at,notes:note,babyId:baby});
+  const up=msDraft===d&&saveSheetIsUp('saveMilestone()'); if(msDraft===d) msDraft=null;
+  persist(); if(up) closeSheet(); render(); toast('🎉 '+(def?def.title:'Moment')+'! What a star ⭐');
   if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid);
 }
 function unMilestone(key){
@@ -20238,13 +20537,17 @@ function openCustomMilestone(){
     <input type="file" id="msPhotoInput" accept="image/*" style="display:none" onchange="attachMsPhoto(this)">
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="saveCustomMilestone()">Save moment</button>`,'star');
 }
-function saveCustomMilestone(){
+async function saveCustomMilestone(){
+  const d=msDraft; if(!d||d.saving) return;
   const title=$('#cmTitle').value.trim(); if(!title){toast('Give it a title');return;}
-  const date=$('#msDate').value, note=$('#msNote').value;
+  const date=$('#msDate').value, note=$('#msNote').value, baby=state.activeBabyId;
   const at=date?new Date(date+'T12:00').getTime():now();
-  state.milestones.push({id:uid(),babyId:state.activeBabyId,key:msDraft.key,title,cat:'Custom',achievedAt:at,note,photoId:msDraft.photoId});
-  addEvent({type:'milestone',title,time:at,notes:note});
-  persist(); closeSheet(); render(); toast('🌟 Moment saved');
+  const photoId=await saveMsDraftPhoto(d);
+  if(photoId===false) return;
+  const up=msDraft===d&&saveSheetIsUp('saveCustomMilestone()'); if(msDraft===d) msDraft=null;
+  state.milestones.push({id:uid(),babyId:baby,key:d.key,title,cat:'Custom',achievedAt:at,note,photoId:photoId});
+  addEvent({type:'milestone',title,time:at,notes:note,babyId:baby});
+  persist(); if(up) closeSheet(); render(); toast('🌟 Moment saved');
 }
 
 /* ============================================================
@@ -20255,7 +20558,7 @@ const PhotoStore={
   map:{},
   async load(){ try{ if(window.storage){ const r=await window.storage.get(PHOTOS_KEY); this.map=r&&r.value?JSON.parse(r.value):{}; } else if(typeof localStorage!=='undefined'){ const v=localStorage.getItem(PHOTOS_KEY); this.map=v?JSON.parse(v):{}; } }catch(e){ this.map=this.map||{}; } },
   async save(){ try{ if(window.storage){ await window.storage.set(PHOTOS_KEY, JSON.stringify(this.map)); } else if(typeof localStorage!=='undefined'){ localStorage.setItem(PHOTOS_KEY, JSON.stringify(this.map)); } }catch(e){} },
-  async set(id,data){ this.map[id]=data; await this.save(); },
+  async set(id,data){ this.map[id]=data; await this.save(); return {status:'saved'}; },
   async del(id){ delete this.map[id]; await this.save(); }
 };
 /* Every photo reaches the page through here, in a src or a style url(). The bytes were written by
@@ -20266,14 +20569,14 @@ function photoSrc(id){ const v=PhotoStore.map[id]; if(!v) return ''; if(_photoOk
 
 function downscaleToData(file,maxDim,q,cb){
   const img=new Image();
-  img.onload=()=>{
+  img.onload=ifStillHere(()=>{
     let{width:w,height:h}=img;
     if(w>h&&w>maxDim){ h=h*maxDim/w; w=maxDim; }
     else if(h>maxDim){ w=w*maxDim/h; h=maxDim; }
     const c=document.createElement('canvas'); c.width=w; c.height=h;
     c.getContext('2d').drawImage(img,0,0,w,h);
     cb(c.toDataURL('image/jpeg',q));
-  };
+  });
   img.src=URL.createObjectURL(file);
 }
 
@@ -20415,6 +20718,52 @@ function drawCubbyFooter(ctx,cx,y,fontPx,color,alpha){
   ctx.fillText(txt,x0+markW+gap,y);
   ctx.restore();
 }
+/* Words on a picture are placed by their own ink, so a name never lands on the date under it.
+   rows: {t, size, font(px), color, lines: wrap limit, gap: extra space above} or {rule:{h,draw(y)}}.
+   A two-line row (her title) gives up size first. Anchored to the top, middle or bottom of [top, bottom]. */
+function drawRows(ctx, rows, x, top, bottom, maxW, anchor, space, dry){
+  rows=rows.filter(r=>r.rule||r.t);
+  const base=rows.map(r=>r.size);
+  let total=0;
+  ctx.textBaseline='alphabetic';
+  for(let pass=0;pass<80;pass++){
+    total=0;
+    rows.forEach((r,i)=>{
+      if(r.rule) r.h=r.rule.h;
+      else{
+        ctx.font=r.font(r.size);
+        r.out=wrapLines(ctx,r.t,maxW,r.lines||1);
+        const m=r.out.map(l=>ctx.measureText(l));
+        r.m=m.map(k=>[k.actualBoundingBoxAscent,k.actualBoundingBoxDescent]);
+        r.h=r.m.reduce((n,[a,d])=>n+a+d,0)+space*0.9*(r.out.length-1);
+        r.wide=m.some(k=>k.width>maxW);
+      }
+      total+=r.h+(i?space+(r.gap||0):0);
+    });
+    const tall=total>bottom-top;
+    if(!tall&&!rows.some(r=>r.wide)) break;
+    rows.forEach((r,i)=>{ if(!r.rule&&(r.wide||(tall&&(pass>12||(r.lines>1&&r.size>base[i]*0.6))))) r.size*=0.94; });
+  }
+  if(dry) return total;
+  let y=anchor==='top'?top:anchor==='bottom'?bottom-total:top+(bottom-top-total)/2;
+  rows.forEach((r,i)=>{
+    if(i) y+=space+(r.gap||0);
+    if(r.rule){ r.rule.draw(y); y+=r.h; return; }
+    ctx.font=r.font(r.size); ctx.fillStyle=r.color;
+    r.out.forEach((l,j)=>{ if(j) y+=space*0.9; y+=r.m[j][0]; ctx.fillText(l,x,y); y+=r.m[j][1]; });
+  });
+}
+/* Up to two lines, split where the longer of the two is shortest. */
+function wrapLines(ctx, text, maxW, max){
+  if(max<2||ctx.measureText(text).width<=maxW) return [text];
+  const w=String(text).split(' '); let best=[text], least=Infinity;
+  for(let i=1;i<w.length;i++){
+    const a=w.slice(0,i).join(' '), b=w.slice(i).join(' '), n=Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
+    if(n<least){ least=n; best=[a,b]; }
+  }
+  return best;
+}
+const fontAt=(weight,fam)=>(px)=>`${weight} ${Math.max(1,Math.round(px))}px ${fam}`;
 function composeShareCard(canvas,maxW){
   const ed=photoEditor, cut=!!(ed.cutout&&ed.cutImg), img=cut?ed.cutImg:ed.img, a=ed.adj;
   const pal=MOMENT_PALETTES[ed.palette||'Cream'];
@@ -20435,7 +20784,45 @@ function composeShareCard(canvas,maxW){
   let capFrac = ed.format==='story'?0.24 : ed.format==='portrait'?0.20 : 0.17;
   if(tpl==='big'||tpl==='birthday') capFrac += 0.12;
   if(tpl==='stats') capFrac += 0.09;
-  const capH=Math.round(H*capFrac);
+  // caption block (template-aware)
+  const cx=W/2;
+  const fam=cssFont(ed.font||'Fraunces');
+  const NUN='"Nunito Sans",sans-serif';
+  const space=W*0.011;
+  ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  const cb=Math.round(H*capFrac);   // the strip the sizes are drawn from
+  let rows;
+  if(tpl==='big'||tpl==='birthday'){
+    const bday = tpl==='birthday';
+    const hero = ed.captionText || (bday ? 'Happy Birthday' : (age.big||''));
+    const heroUnit = ed.captionText ? '' : (bday ? b.name.toUpperCase() : (age.unit||''));
+    rows=[
+      {t:bday?'🎂':b.name.toUpperCase(), size:cb*0.12, font:fontAt(800,NUN), color:pal.sub},
+      {t:hero, size:ed.captionText?cb*0.32:cb*0.50, font:fontAt(700,fam), color:pal.ink, lines:2},
+      {t:heroUnit, size:cb*0.13, font:fontAt(800,NUN), color:pal.accent},
+      {t:dateStr, size:cb*0.095, font:fontAt(700,NUN), color:pal.sub}
+    ];
+  } else if(tpl==='stats'){
+    const i=b.birth?Math.max(0,window.CubbySince.monthsOld(b.birth, getWhen('when')||now())):0;
+    // Her moments and photo count, never averages.
+    const lines=cardLines(i);
+    rows=[
+      {t:ed.captionText||b.name, size:ed.font==='Caveat'?W*0.085:W*0.06, font:fontAt(700,fam), color:pal.ink, lines:2},
+      {t:ageLabel(i).toUpperCase()+'  ·  '+dateStr, size:W*0.028, font:fontAt(800,NUN), color:pal.sub},
+      ...(lines.length?lines:['Every quiet day counts too.']).map((l,j)=>({t:l.length>44?l.slice(0,43)+'…':l, size:W*0.032, font:fontAt(600,fam), color:pal.ink, gap:j?0:space}))
+    ];
+  } else {
+    // classic
+    rows=[
+      {t:'♡', size:W*0.03, font:fontAt(700,NUN), color:pal.accent},
+      {t:ed.captionText||b.name, size:ed.font==='Caveat'?W*0.105:W*0.078, font:fontAt(700,fam), color:pal.ink, lines:2},
+      {t:(age.full?age.full+'   ·   ':'')+dateStr, size:W*0.032, font:fontAt(700,NUN), color:pal.sub}
+    ];
+  }
+  // The strip is as tall as its words need; the photo gives up the height, so no line is squeezed.
+  const footH=Math.round(H*0.018)+(isPro()?0:Math.round(W*0.022)*1.15);
+  const need=drawRows(ctx,rows,cx,0,1e9,innerW,'top',space,true)+W*0.016+footH;
+  const capH=Math.min(Math.max(cb,Math.ceil(need)), Math.round(H*0.42));
   const photoX=margin, photoY=margin, photoW=innerW, photoH=H-margin*2-capH;
   const rad=Math.round(W*0.05);
   // photo card with soft shadow (skip the white card when using a cutout, so the baby sits on the palette)
@@ -20450,48 +20837,9 @@ function composeShareCard(canvas,maxW){
   } else {
     paintImage(ctx,img,photoX,photoY,photoW,photoH,a,false);
   }
-  // caption block (template-aware)
   const cTop=photoY+photoH;
-  const cx=W/2;
-  const fam=cssFont(ed.font||'Fraunces');
-  const NUN='"Nunito Sans",sans-serif';
-  ctx.textAlign='center'; ctx.textBaseline='alphabetic';
-
-  if(tpl==='big'||tpl==='birthday'){
-    const cb=capH;
-    const bday = tpl==='birthday';
-    const hero = ed.captionText || (bday ? 'Happy Birthday' : (age.big||''));
-    const heroUnit = ed.captionText ? '' : (bday ? b.name.toUpperCase() : (age.unit||''));
-    ctx.fillStyle=pal.sub; ctx.font=`800 ${Math.round(cb*0.12)}px ${NUN}`;
-    ctx.fillText(bday?'🎂':b.name.toUpperCase(), cx, cTop+cb*0.18);
-    ctx.fillStyle=pal.ink;
-    const hs = ed.captionText ? cb*0.32 : cb*0.50;
-    ctx.font=`700 ${Math.round(hs)}px ${fam}`;
-    ctx.fillText(hero, cx, cTop+cb*0.56);
-    if(heroUnit){ ctx.fillStyle=pal.accent; ctx.font=`800 ${Math.round(cb*0.13)}px ${NUN}`; ctx.fillText(heroUnit, cx, cTop+cb*0.72); }
-    ctx.fillStyle=pal.sub; ctx.font=`700 ${Math.round(cb*0.095)}px ${NUN}`;
-    ctx.fillText(dateStr, cx, cTop+cb*0.85);
-  } else if(tpl==='stats'){
-    const i=b.birth?Math.max(0,window.CubbySince.monthsOld(b.birth, getWhen('when')||now())):0;
-    ctx.fillStyle=pal.ink; ctx.font=`700 ${Math.round(ed.font==='Caveat'?W*0.085:W*0.06)}px ${fam}`;
-    ctx.fillText(ed.captionText||b.name, cx, cTop+capH*0.18);
-    ctx.fillStyle=pal.sub; ctx.font=`800 ${Math.round(W*0.028)}px ${NUN}`;
-    ctx.fillText(ageLabel(i).toUpperCase()+'  ·  '+dateStr, cx, cTop+capH*0.30);
-    // Her moments and photo count, never averages.
-    const lines=cardLines(i);
-    ctx.fillStyle=pal.ink; ctx.font=`600 ${Math.round(W*0.032)}px ${fam}`;
-    (lines.length?lines:['Every quiet day counts too.']).forEach((l,j)=>ctx.fillText(l.length>44?l.slice(0,43)+'…':l, cx, cTop+capH*(0.49+j*0.16)));
-  } else {
-    // classic
-    ctx.fillStyle=pal.accent; ctx.font=`700 ${Math.round(W*0.03)}px ${NUN}`;
-    ctx.fillText('♡', cx, cTop+capH*0.26);
-    ctx.fillStyle=pal.ink;
-    const nameSize = ed.font==='Caveat'? W*0.105 : W*0.078;
-    ctx.font=`700 ${Math.round(nameSize)}px ${fam}`;
-    ctx.fillText(ed.captionText||b.name, cx, cTop+capH*0.52);
-    ctx.fillStyle=pal.sub; ctx.font=`700 ${Math.round(W*0.032)}px ${NUN}`;
-    ctx.fillText((age.full?age.full+'   ·   ':'')+dateStr, cx, cTop+capH*0.70);
-  }
+  // The words sit between the photo and the footer mark.
+  drawRows(ctx,rows,cx,cTop+W*0.008,cTop+capH-footH,innerW,'middle',space);
   // tiny Cubby footer mark (free shares; Pro is watermark-free)
   if(!isPro()){
     drawCubbyFooter(ctx, cx, photoY+photoH+capH-Math.round(H*0.018), Math.round(W*0.022), pal.sub, 0.6);
@@ -21224,7 +21572,7 @@ function slider(label,key,min,max,val){
 function loadPhoto(input){
   const f=input.files[0]; if(!f)return;
   const img=new Image();
-  img.onload=()=>{
+  img.onload=ifStillHere(()=>{
     photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',
       stamp:'corner',stampPos:'bl',stampTone:'light',captionText:'',
       format:'orig',font:'Fraunces',palette:'Cream',template:'classic',
@@ -21232,7 +21580,7 @@ function loadPhoto(input){
     initLogWhen();
     render();
     if(document.fonts&&document.fonts.ready) document.fonts.ready.then(drawPhoto);
-  };
+  });
   img.src=URL.createObjectURL(f);
 }
 function applyPreset(k){ photoEditor.adj={...PRESETS[k]}; photoEditor.preset=k; render(); drawPhoto(); }
@@ -21266,8 +21614,9 @@ async function cutoutBackground(){
   if(photoEditor.cutImg){ photoEditor.cutout=true; render(); drawPhoto(); return; }
   if(!useTaste('cutout','Background cutout')) return;
   showLoader(['Finding your little one','Cutting out the background']);
+  const still=stillHere();
   try{
-    const seg=await getSegmenter();
+    const seg=await getSegmenter(); if(!still()) return;
     const img=photoEditor.img, W=img.naturalWidth, H=img.naturalHeight;
     const base=document.createElement('canvas'); base.width=W; base.height=H; base.getContext('2d').drawImage(img,0,0);
     const res=seg.segment(base);
@@ -21291,9 +21640,9 @@ async function cutoutBackground(){
     octx.putImageData(idata,0,0);
     try{ res.close&&res.close(); }catch(e){}
     const url=out.toDataURL('image/png');
-    await new Promise(r=>{ const im=new Image(); im.onload=()=>{ photoEditor.cutImg=im; photoEditor.cutout=true; r(); }; im.src=url; });
+    await new Promise(r=>{ const im=new Image(); im.onload=()=>{ if(!still()) return; photoEditor.cutImg=im; photoEditor.cutout=true; r(); }; im.src=url; });
     hideLoader(); render(); drawPhoto(); toast('✂️ Background removed');
-  }catch(e){ hideLoader(); refundTaste('cutout'); toast('Cutout unavailable here, try again on a stronger connection'); }
+  }catch(e){ if(!still()) return; hideLoader(); refundTaste('cutout'); toast('Cutout unavailable here, try again on a stronger connection'); }
 }
 function autoEnhance(){
   if(!photoEditor) return;
@@ -21401,10 +21750,10 @@ function composePhoto(canvas,maxW){
   const dateStr=new Date().toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'});
   if(frame==='Polaroid'){
     ctx.textAlign='center';
-    ctx.fillStyle='#3a2f28'; ctx.font=`600 ${Math.round(iw*0.058)}px Fraunces, serif`;
-    ctx.fillText(ed.captionText||b.name, W/2, iy+ih+bottom*0.46);
-    ctx.fillStyle='#8a7d72'; ctx.font=`700 ${Math.round(iw*0.03)}px "Nunito Sans",sans-serif`;
-    ctx.fillText((ed.captionText? b.name+' · ':'')+(age.full||'')+' · '+dateStr, W/2, iy+ih+bottom*0.76);
+    drawRows(ctx,[
+      {t:ed.captionText||b.name, size:iw*0.058, font:fontAt(600,'Fraunces, serif'), color:'#3a2f28', lines:2},
+      {t:(ed.captionText? b.name+' · ':'')+(age.full||'')+' · '+dateStr, size:iw*0.03, font:fontAt(700,'"Nunito Sans",sans-serif'), color:'#8a7d72'}
+    ], W/2, iy+ih+bottom*0.1, iy+ih+bottom*0.95, iw*0.94, 'middle', iw*0.011);
   } else if(ed.stamp!=='none'){
     drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr);
   }
@@ -21432,17 +21781,20 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
 
   // RIBBON: full-width soft band across the bottom
   if(s==='ribbon'){
-    const bh=Math.round(ih*0.16);
+    const bh=Math.round(Math.max(ih*0.16, iw*0.14));
     ctx.fillStyle = c.panel!=='rgba(0,0,0,0.0)' ? c.panel : 'rgba(0,0,0,0.34)';
     ctx.fillRect(ix, iy+ih-bh, iw, bh);
     const fg = c.panel!=='rgba(0,0,0,0.0)' ? c.fg : '#fff';
     const sub= c.panel!=='rgba(0,0,0,0.0)' ? c.sub : 'rgba(255,255,255,0.85)';
     const cy=iy+ih-bh/2;
-    ctx.textAlign='left'; ctx.textBaseline='middle';
-    ctx.fillStyle=fg; ctx.font=F(0.07); ctx.fillText(name, ix+iw*0.06, cy-bh*0.04);
-    ctx.fillStyle=sub; ctx.font=N(0.03,800);
-    ctx.fillText((label?label+'  ·  ':'')+(age.full||''), ix+iw*0.06, cy+bh*0.27);
-    ctx.textAlign='right'; ctx.fillStyle=sub; ctx.font=N(0.028,700);
+    ctx.font=N(0.028,700);
+    const dateW=ctx.measureText(dateStr).width;
+    ctx.textAlign='left';
+    drawRows(ctx,[
+      {t:name, size:iw*0.07, font:fontAt(400,'Fraunces, serif'), color:fg},
+      {t:(label?label+'  ·  ':'')+(age.full||''), size:iw*0.03, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub, lines:2}
+    ], ix+iw*0.06, iy+ih-bh+bh*0.08, iy+ih-bh*0.08, iw*0.84-dateW, 'middle', iw*0.01);
+    ctx.textAlign='right'; ctx.textBaseline='middle'; ctx.fillStyle=sub; ctx.font=N(0.028,700);
     ctx.fillText(dateStr, ix+iw-iw*0.06, cy);
     ctx.textAlign='left'; ctx.textBaseline='alphabetic'; return;
   }
@@ -21470,29 +21822,22 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
   // MINIMAL: single elegant line, no panel
   if(s==='minimal'){
     setShadow(true);
-    ctx.fillStyle = c.shadow? '#fff' : c.fg;
-    ctx.font=N(0.038,800);
     const txt=(label?label.toLowerCase()+'  ·  ':'')+name.toLowerCase()+'  ·  '+(age.full||'');
-    const y = va==='top' ? ay+iw*0.04 : ay;
-    ctx.fillText(txt, ax, y);
+    drawRows(ctx,[{t:txt, size:iw*0.038, font:fontAt(800,'"Nunito Sans", sans-serif'), color:c.shadow?'#fff':c.fg, lines:2}],
+      ax, iy+m, iy+ih-m, iw-m*2, va, iw*0.012);
     setShadow(false); ctx.textAlign='left'; return;
   }
 
   // CORNER: stacked serif name / big age / date (shadow only)
   if(s==='corner'){
-    const lines=[];
-    const dir = va==='top' ? 1 : -1;
     setShadow(true);
     const fg = c.shadow? '#fff' : c.fg;
     const sub= c.shadow? 'rgba(255,255,255,0.85)' : c.sub;
-    // layout top-to-bottom anchored
-    let y = va==='top' ? ay+iw*0.05 : ay - iw*0.18;
-    ctx.fillStyle=sub; ctx.font=N(0.032,800);
-    ctx.fillText((label||name).toUpperCase(), ax, y);
-    ctx.fillStyle=fg; ctx.font=`600 ${Math.round(iw*0.11)}px Fraunces, serif`;
-    ctx.fillText((age.big||'')+(age.big?' ':'')+ (age.unit? age.unit.toLowerCase():''), ax, y+iw*0.115);
-    ctx.fillStyle=sub; ctx.font=N(0.028,700);
-    ctx.fillText(dateStr, ax, y+iw*0.155);
+    drawRows(ctx,[
+      {t:(label||name).toUpperCase(), size:iw*0.032, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub, lines:2},
+      {t:(age.big||'')+(age.big?' ':'')+(age.unit?age.unit.toLowerCase():''), size:iw*0.11, font:fontAt(600,'Fraunces, serif'), color:fg},
+      {t:dateStr, size:iw*0.028, font:fontAt(700,'"Nunito Sans", sans-serif'), color:sub}
+    ], ax, iy+m, iy+ih-m, iw-m*2, va, iw*0.014);
     setShadow(false); ctx.textAlign='left'; return;
   }
 
@@ -21500,7 +21845,10 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
   if(s==='badge'){
     const pad=iw*0.045;
     ctx.font=`600 ${Math.round(iw*0.14)}px Fraunces, serif`;
-    const bw=Math.max(ctx.measureText(age.big||'•').width, iw*0.16)+pad*2;
+    const bigW=ctx.measureText(age.big||'•').width;
+    const tag=(label||name).toUpperCase();
+    ctx.font=N(0.026,800);
+    const bw=Math.max(bigW, iw*0.16, Math.min(ctx.measureText(tag).width, iw*0.46))+pad*2;
     const bh=iw*0.26;
     let bx = ha==='right'? ax-bw : (ha==='center'? ax-bw/2 : ax);
     let by = va==='bottom'? ay-bh : (va==='middle'? ay-bh/2 : ay);
@@ -21508,13 +21856,12 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
     const fg = c.panel!=='rgba(0,0,0,0.0)' ? c.fg : '#fff';
     const sub= c.panel!=='rgba(0,0,0,0.0)' ? c.sub : 'rgba(255,255,255,0.85)';
     ctx.fillStyle=panel; roundRect(ctx,bx,by,bw,bh,bh*0.18); ctx.fill();
-    ctx.textAlign='center'; ctx.fillStyle=fg;
-    ctx.font=`600 ${Math.round(iw*0.13)}px Fraunces, serif`;
-    ctx.fillText(age.big||'•', bx+bw/2, by+bh*0.5);
-    ctx.fillStyle=sub; ctx.font=N(0.03,800);
-    ctx.fillText(age.unit||'', bx+bw/2, by+bh*0.74);
-    ctx.fillStyle=sub; ctx.font=N(0.026,800);
-    ctx.fillText((label||name).toUpperCase(), bx+bw/2, by+bh*0.2);
+    ctx.textAlign='center';
+    drawRows(ctx,[
+      {t:tag, size:iw*0.026, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub, lines:2},
+      {t:age.big||'•', size:iw*0.13, font:fontAt(600,'Fraunces, serif'), color:fg},
+      {t:age.unit||'', size:iw*0.03, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub}
+    ], bx+bw/2, by+bh*0.08, by+bh*0.92, bw-pad, 'middle', iw*0.012);
     ctx.textAlign='left'; return;
   }
 
@@ -21524,14 +21871,13 @@ function drawStamp(ctx, ix, iy, iw, ih, b, age, dateStr){
     const cx=ix+iw/2, baseY=iy+ih*0.86;
     const fg=c.shadow?'#fff':c.fg, sub=c.shadow?'rgba(255,255,255,0.9)':c.sub, rule=c.shadow?'rgba(255,255,255,0.7)':c.rule;
     ctx.textAlign='center';
-    ctx.fillStyle=fg; ctx.font=`600 ${Math.round(iw*0.085)}px Fraunces, serif`;
-    ctx.fillText(label||name, cx, baseY);
-    setShadow(false);
-    ctx.strokeStyle=rule; ctx.lineWidth=Math.max(1,iw*0.0025);
-    ctx.beginPath(); ctx.moveTo(cx-iw*0.12, baseY+iw*0.03); ctx.lineTo(cx+iw*0.12, baseY+iw*0.03); ctx.stroke();
-    setShadow(true);
-    ctx.fillStyle=sub; ctx.font=N(0.032,800);
-    ctx.fillText((age.full||'')+'  ·  '+dateStr, cx, baseY+iw*0.075);
+    const rule_={h:Math.max(1,iw*0.0025), draw:(y)=>{ setShadow(false); ctx.strokeStyle=rule; ctx.lineWidth=Math.max(1,iw*0.0025);
+      ctx.beginPath(); ctx.moveTo(cx-iw*0.12, y); ctx.lineTo(cx+iw*0.12, y); ctx.stroke(); setShadow(true); }};
+    drawRows(ctx,[
+      {t:label||name, size:iw*0.085, font:fontAt(600,'Fraunces, serif'), color:fg, lines:2},
+      {rule:rule_},
+      {t:(age.full||'')+'  ·  '+dateStr, size:iw*0.032, font:fontAt(800,'"Nunito Sans", sans-serif'), color:sub}
+    ], cx, iy+m, baseY+iw*0.085, iw-m*2, 'bottom', iw*0.012);
     setShadow(false); ctx.textAlign='left'; return;
   }
 }
@@ -21672,7 +22018,7 @@ function recordVideo(){
   try{ rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000}); }
   catch(e){ try{ rec=new MediaRecorder(stream); mime=rec.mimeType||'video/webm'; }catch(e2){ _recording=false; photoEditor._recRes=0; toast('Could not record on this device'); return; } }
   rec.ondataavailable=function(e){ if(e.data&&e.data.size) chunks.push(e.data); };
-  rec.onstop=function(){
+  rec.onstop=ifStillHere(function(){
     _recording=false; photoEditor._recRes=0;
     if(!wasAnim){ photoEditor.anim=false; stopAnim(); drawPhoto(); }
     var ext=(mime.indexOf('mp4')>=0)?'mp4':'webm';
@@ -21680,7 +22026,7 @@ function recordVideo(){
     var fname='cubby-'+(((activeBaby()||{}).name||'moment').toLowerCase().replace(/[^a-z0-9]/g,''))+'.'+ext;
     try{ var file=new File([blob],fname,{type:mime}); if(navigator.canShare&&navigator.canShare({files:[file]})){ navigator.share({files:[file]}).catch(function(){}); toast('Video ready'); return; } }catch(e){}
     var url=URL.createObjectURL(blob); saveFile(url, fname, 'Video saved'); setTimeout(function(){URL.revokeObjectURL(url);},6000);
-  };
+  });
   toast('Recording a few seconds…');
   try{ rec.start(); }catch(e){ _recording=false; photoEditor._recRes=0; if(!wasAnim){photoEditor.anim=false;stopAnim();} toast('Could not record on this device'); return; }
   setTimeout(function(){ try{ rec.stop(); }catch(e){} }, 5000);
@@ -21700,13 +22046,13 @@ function exportGate(){
 let _doneShot=null;
 async function savePhoto(){
   const ed=photoEditor; if(!ed||ed._saving) return; ed._saving=true;
-  let b, at, pid, rec;
+  let b, at, pid, rec, shot;
   try{
     const small=document.createElement('canvas'); composeAny(small,900);
     const big=document.createElement('canvas'); composeAny(big,1600);
     b=activeBaby(); at=getWhen('when'); pid=uid();
-    _doneShot={data:big.toDataURL('image/jpeg',0.92), pid, babyId:b.id, pro:usesProStyles(), charged:!!ed._styleCharged, card:!!ed.format&&ed.format!=='orig'};
-    await PhotoStore.set(pid,small.toDataURL('image/jpeg',0.7));
+    shot=_doneShot={data:big.toDataURL('image/jpeg',0.92), pid, babyId:b.id, pro:usesProStyles(), charged:!!ed._styleCharged, card:!!ed.format&&ed.format!=='orig'};
+    if(!await putPhoto(pid,small.toDataURL('image/jpeg',0.7))){ ed._saving=false; if(_doneShot===shot) _doneShot=null; return; }   // it has said so
     rec={id:uid(),babyId:b.id,photoId:pid,caption:ed.captionText||'',createdAt:at};
     state.photos.push(rec);
     await persist();
@@ -21717,11 +22063,12 @@ async function savePhoto(){
     toast("That didn't save. Your photo is still here, tap Done to try again.");
     return;
   }
+  if(_doneShot!==shot){ render(); return; }   // she left meanwhile and is back: it is in her album, and no sheet opens by itself
   photoEditor=null; albumTab='photos'; render();
   openSheet(`<h2>Saved to ${escapeHtml(b.name)}'s album</h2><div class="sub">You'll find it under ${ageLabel(albumAge(at))} in Photos.</div>
     <img src="${photoSrc(pid)}" style="display:block;max-width:100%;max-height:36vh;margin:0 auto 16px;border-radius:16px">
-    <button class="btn-primary" onclick="doneShare()">${shareVerb()}</button>
-    <button class="btn-ghost" onclick="doneKeep()">Save to your phone</button>
+    ${hasShare()?`<button class="btn-primary" onclick="doneShare()">${shareVerb()}</button>`:''}
+    <button class="${hasShare()?'btn-ghost':'btn-primary'}" onclick="doneKeep()">Save to your phone</button>
     <button class="btn-ghost" onclick="doneBack()">Back to the album</button>
     ${(!isPro()&&_doneShot.card)?`<div class="csub" style="text-align:center;margin-top:8px">Free shares carry a small "made with Cubby" mark · Pro shares are clean ✨</div>`:''}`,'star');
 }
@@ -21767,7 +22114,7 @@ function viewPhoto(id){
     ${albumActions(p.photoId)}
     <button class="btn-ghost" onclick="setAvatarFromView('${hArg(id)}')">${I.star} Set as profile photo</button>
     <button class="btn-ghost" onclick="editPhotoCaption('${hArg(id)}')">${I.note} Edit caption</button>
-    <button class="btn-ghost" onclick="sharePhoto('${hArg(id)}')">${shareVerb()}</button>
+    ${hasShare()?`<button class="btn-ghost" onclick="sharePhoto('${hArg(id)}')">${shareVerb()}</button>`:''}
     <button class="btn-ghost" onclick="downloadSaved('${hArg(id)}')">${I.download} Download</button>
     <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(id)}')">${I.trash} Delete photo</button>`,'feed');
 }
@@ -21796,7 +22143,7 @@ function openActivityPhoto(id){
 }
 function makeMomentFromPhoto(dataUrl, caption, when){
   const img=new Image();
-  img.onload=()=>{
+  img.onload=ifStillHere(()=>{
     photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',stamp:'corner',stampPos:'bl',stampTone:'light',
       captionText:caption||'',format:'square',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13};
@@ -21804,7 +22151,7 @@ function makeMomentFromPhoto(dataUrl, caption, when){
     albumTab='photos'; go('album'); render();
     if(document.fonts&&document.fonts.ready) document.fonts.ready.then(drawPhoto);
     toast('Make it yours, then tap Done');
-  };
+  });
   img.src=dataUrl;
 }
 async function shareEventPhoto(id){
@@ -21849,7 +22196,7 @@ function deletePhoto(id){
 const MONTH_SLOTS=[0,1,2,3,4,5,6,7,8,9,10,11,12,15,18,24];
 function slotLabel(i){ return i===0?'Newborn':(i<12?i+' month'+(i>1?'s':''):(i===12?'1 year':(i%12===0?(i/12)+' years':i+' months'))); }
 function slotShort(i){ return i===0?'NB':(i<12?i+'mo':(i%12===0?(i/12)+'y':i+'mo')); }
-function monthlyMap(){ const m={}; (state.photos||[]).filter(p=>p.babyId===state.activeBabyId&&p.slot!==undefined&&!p.deleted).forEach(p=>m[p.slot]=p); return m; }
+function monthlyMap(baby){ const m={}; (state.photos||[]).filter(p=>p.babyId===(baby||state.activeBabyId)&&p.slot!==undefined&&!p.deleted).forEach(p=>m[p.slot]=p); return m; }
 
 function monthWindow(i){ const b=activeBaby(); const birth=b.birth||now(); return [window.CubbySince.monthMark(birth,i), window.CubbySince.monthMark(birth,i+1)]; }
 /* The birthday card's month: whole calendar months, unlike babyMonths(), whose fraction the guides read. */
@@ -21870,7 +22217,12 @@ function keepsakeReady(){
   const m=cardMonths();
   if(m>=1 && !memDismissed('m'+m)){
     const x=albumItems().find(i=>i.age===m&&photoSrc(i.photoId));
-    return {key:'m'+m, photoId:memCandPhoto(m)||(x&&x.photoId)||'', title:b.name+"'s "+cardName(m), sub:"Ready from this month's photos and moments.", act:uiAct('openMemoryCard',[m])};
+    // It says only what this month holds: a new family has nothing to make a card from yet.
+    const w=monthWindow(m), pics=!!memCandPhoto(m)||albumItems().some(i=>i.age===m), told=momentsJournal().some(j=>j.t>=w[0]&&j.t<w[1]);
+    const held=[pics&&'photos',told&&'moments'].filter(Boolean).join(' and ');
+    return {key:'m'+m, photoId:memCandPhoto(m)||(x&&x.photoId)||'', title:b.name+"'s "+cardName(m),
+      sub:held?`Ready from this month's ${held}.`:"Add a photo from this month and it's ready to make.",
+      btn:held?'Make it':'Add a photo', act:held?uiAct('openMemoryCard',[m]):uiAct('openAlbumAdd')};
   }
   var hasBump=(state.pregnancy&&(state.pregnancy.moments||[]).some(function(o){return o.photoId;})) || ((state.pregnancyArchive||[]).some(function(a){return !a.loss && (a.moments||[]).some(function(o){return o.photoId;});}));
   var x=albumItems().find(i=>photoSrc(i.photoId));
@@ -21884,7 +22236,7 @@ function renderMemories(){
   const cm=cardMonths();
   const current=MONTH_SLOTS.filter(i=>i<=cm).pop();
   const r=keepsakeReady();
-  const hero = r ? `<div class="kp-hero mem-ready"><button class="mem-x"${uiAct('memDismiss',[r.key])} aria-label="Not now">×</button>${r.photoId&&photoSrc(r.photoId)?`<img class="mr-ic" src="${photoSrc(r.photoId)}" alt="">`:`<div class="kp-ph mr-ic">${I.star}</div>`}<div class="kp-htext"><div class="mr-t">${escapeHtml(r.title)}</div><div class="mr-s">${escapeHtml(r.sub)}</div><button class="kp-btn"${r.act}>Make it</button></div></div>` : '';
+  const hero = r ? `<div class="kp-hero mem-ready"><button class="mem-x"${uiAct('memDismiss',[r.key])} aria-label="Not now">×</button>${r.photoId&&photoSrc(r.photoId)?`<img class="mr-ic" src="${photoSrc(r.photoId)}" alt="">`:`<div class="kp-ph mr-ic">${I.star}</div>`}<div class="kp-htext"><div class="mr-t">${escapeHtml(r.title)}</div><div class="mr-s">${escapeHtml(r.sub)}</div><button class="kp-btn"${r.act}>${r.btn||'Make it'}</button></div></div>` : '';
   const months=MONTH_SLOTS.filter(i=>mm[i]||i===current).map(i=>mm[i]
     ?`<button class="kp-m filled"${uiAct('viewMonthly',[i])}><img src="${photoSrc(mm[i].photoId)}" alt=""><span>${monthShort(i)}</span></button>`
     :`<button class="kp-m"${uiAct('pickMonthly',[i])} aria-label="Add the ${slotLabel(i)} photo"><i>+</i><span>${monthShort(i)}</span></button>`).join('');
@@ -22099,16 +22451,19 @@ function growEntry(mm){
 let pendingMonth=null;
 function pickMonthly(i){ pendingMonth=i; const el=$('#monthInput'); el.value=''; el.click(); }
 function handleMonthly(input){
-  const f=input.files[0]; if(!f)return; const i=pendingMonth; input.value='';
+  const f=input.files[0]; if(!f)return; const i=pendingMonth; input.value=''; frameMonthly(f,i,state.activeBabyId);
+}
+function frameMonthly(f,i,baby){
   // NON-DESTRUCTIVE since v168: store the CLEAN framed photo (1440px, print-worthy); the month
   // stamp is composed at view/download time. Old entries (pre-v168) keep their baked pixels.
   // Parent frames it through the same prep step as every other upload.
   openPhotoPrep(f,{aspect:1,maxDim:1440,q:0.8},async(data)=>{
-    const mm=monthlyMap();
+    const pid=uid(), me=myUid();
+    if(!await putPhoto(pid,data)){ if(myUid()===me&&(state.babies||[]).some(b=>b.id===baby)) frameMonthly(f,i,baby); return; } // the same photo, ready for another try, for the same person and child only
+    const mm=monthlyMap(baby);
     if(mm[i]){ mm[i].deleted=true; mm[i].deletedBy=myUid(); mm[i].deletedAt=now(); } // the replaced photo waits in Recently deleted, not gone
-    const pid=uid(); await PhotoStore.set(pid,data);
-    state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,slot:i,clean:true,caption:slotLabel(i),createdAt:now()});
-    await persist(); render(); toast(slotLabel(i)+' photo added');
+    state.photos.push({id:uid(),babyId:baby,photoId:pid,slot:i,clean:true,caption:slotLabel(i),createdAt:now()});
+    closeSheet(); await persist(); render(); toast(slotLabel(i)+' photo added');
   },()=>{});
 }
 function composeMonthly(canvas,img,i){
@@ -22138,7 +22493,7 @@ function viewMonthly(i){
     openSheet(`<h2>${slotLabel(i)}</h2><div class="sub">${new Date(p.createdAt).toLocaleDateString()}</div>
       <img src="${photoSrc(p.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">
       ${albumActions(p.photoId)}
-      <button class="btn-ghost" onclick="sharePhoto('${hArg(p.id)}')">${shareVerb()}</button>
+      ${hasShare()?`<button class="btn-ghost" onclick="sharePhoto('${hArg(p.id)}')">${shareVerb()}</button>`:''}
       <button class="btn-ghost" onclick="downloadSaved('${hArg(p.id)}')">${I.download} Download</button>
       <button class="btn-ghost" onclick="pickMonthly(${i});closeSheet()">Replace photo</button>
       <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(p.id)}')">${I.trash} Remove</button>`,'feed');
@@ -22146,7 +22501,7 @@ function viewMonthly(i){
   }
   // clean entry: compose the stamped keepsake on the fly (the stored photo stays pristine)
   const img=new Image();
-  img.onload=()=>{
+  img.onload=ifStillHere(()=>{
     const c=document.createElement('canvas'); composeMonthly(c,img,i);
     const data=c.toDataURL('image/jpeg',0.88); window._lastCard=data;
     openSheet(`<h2>${slotLabel(i)}</h2><div class="sub">${new Date(p.createdAt).toLocaleDateString()}</div>
@@ -22156,7 +22511,7 @@ function viewMonthly(i){
       <button class="btn-ghost" onclick="dlNamed('${hArg(slotShort(i))}-month')">${I.download} Download</button>
       <button class="btn-ghost" onclick="pickMonthly(${i});closeSheet()">Replace photo</button>
       <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(p.id)}')">${I.trash} Remove</button>`,'feed');
-  };
+  });
   img.src=photoSrc(p.photoId);
 }
 
@@ -22206,10 +22561,10 @@ function openMemoryCard(month, photoId){
   cardDraft={month:m,photo:null,photoData:null,photoId:pid};
   const src=pid?photoSrc(pid):'';
   if(!src){ genCard(); return; }
-  const img=new Image(); img.onload=()=>{ cardDraft.photoData=img; genCard(); }; img.onerror=()=>genCard(); img.src=src;
+  const img=new Image(); img.onload=ifStillHere(()=>{ cardDraft.photoData=img; genCard(); }); img.onerror=ifStillHere(()=>genCard()); img.src=src;
 }
 function openMemoryCardChooser(){
-  loadKsArt().then(()=>{ try{ drawCardPreview(); }catch(e){} });
+  loadKsArt().then(ifStillHere(()=>{ try{ drawCardPreview(); }catch(e){} }));
   cardDraft={month:cardMonths(),photo:null,photoData:null};
   renderMemoryCardSheet();
 }
@@ -22234,16 +22589,16 @@ function albumStrip(selId,pickFn,uploadOnclick){
   const thumbs=gal.map(p=>`<div class="ps-opt ${selId&&selId===p.photoId?'sel':''}" onclick="${pickFn}('${hArg(p.photoId)}')"><img src="${photoSrc(p.photoId)}"></div>`).join('');
   return `<div class="ps-strip">${up}${thumbs}</div>${gal.length?'':'<div class="csub" style="margin-top:2px">No saved photos yet. Upload one, or add photos in the Album.</div>'}`;
 }
-function cardPhotoFromId(pid){ const src=photoSrc(pid); if(!src)return; const img=new Image(); img.onload=()=>{ cardDraft.photoData=img; cardDraft.photoId=pid; renderMemoryCardSheet(); }; img.src=src; }
+function cardPhotoFromId(pid){ const src=photoSrc(pid); if(!src)return; const img=new Image(); img.onload=ifStillHere(()=>{ cardDraft.photoData=img; cardDraft.photoId=pid; renderMemoryCardSheet(); }); img.src=src; }
 function cardPhoto(input){
   const f=input.files[0]; if(!f)return;
-  const img=new Image(); img.onload=()=>{ cardDraft.photoData=img; cardDraft.photoId=null; renderMemoryCardSheet(); }; img.src=URL.createObjectURL(f);
+  const img=new Image(); img.onload=ifStillHere(()=>{ cardDraft.photoData=img; cardDraft.photoId=null; renderMemoryCardSheet(); }); img.src=URL.createObjectURL(f);
 }
 function drawCardPreview(){
   const slot=$('#cardPrevSlot'); if(!slot)return;
   const c=document.createElement('canvas');
   const draw=()=>composeMemoryCard(c,cardDraft.month,cardDraft.photoData);
-  draw(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ draw(); slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im); });
+  draw(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(ifStillHere(()=>{ draw(); slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im); }));
   slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im);
 }
 /* Up to three lines for a month's card: two of its moments, then how many photos it holds. */
@@ -22314,10 +22669,12 @@ function composeMemoryCard(canvas,month,img){
   }
 }
 async function genCard(){
+  const still=stillHere();
   showLoader(['Gathering this month\'s moments','Adding a little sparkle']);
   await paintYield();
   await loadKsArt();
   await loadPosterArt();
+  if(!still()) return;
   const c=document.createElement('canvas'); composeMemoryCard(c,cardDraft.month,cardDraft.photoData);
   const data=c.toDataURL('image/jpeg',0.92);
   hideLoader();
@@ -22325,7 +22682,7 @@ async function genCard(){
   openSheet(`<h2>${ageLabel(cardDraft.month)}</h2><div class="sub">${name}'s monthly card</div>
     <img src="${escapeHtml(data)}" class="card-prev">
     <button class="btn-primary" onclick="saveCardImg()">${I.check} Save to ${name}'s album</button>
-    <button class="btn-ghost" onclick="shareLastCard('memory-card')">${shareVerb()}</button>
+    ${hasShare()?`<button class="btn-ghost" onclick="shareLastCard('memory-card')">${shareVerb()}</button>`:''}
     <button class="btn-ghost" onclick="dlCard()">Save to your phone</button>
     <button class="btn-ghost" onclick="renderMemoryCardSheet()">Change photo or month</button>
     <button class="btn-ghost" onclick="closeSheet()">Close</button>`,'feed');
@@ -22333,17 +22690,17 @@ async function genCard(){
 }
 function dlCard(){ saveFile(window._lastCard, (activeBaby().name||'baby')+'-'+slotShort(cardDraft.month)+'-card.jpg', isNativeApp()?'Saved':'Downloaded'); }
 async function saveCardImg(){
-  showLoader(['Tucking it into the album']);
-  const small=document.createElement('canvas'); composeMemoryCard(small,cardDraft.month,cardDraft.photoData);
+  const b=activeBaby(), month=cardDraft.month; showLoader(['Tucking it into the album']);   // read before the wait: she may open another child meanwhile
+  const small=document.createElement('canvas'); composeMemoryCard(small,month,cardDraft.photoData);
   // store a downscaled version
   const tmp=new Image();
-  tmp.onload=async()=>{
+  tmp.onload=ifStillHere(async()=>{
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
-    const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
-    state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:slotLabel(cardDraft.month)+' card',createdAt:now()});
-    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to '+activeBaby().name+"'s album");
-  };
+    const pid=uid(); if(!await putPhoto(pid, sc.toDataURL('image/jpeg',0.6))) return;
+    state.photos.push({id:uid(),babyId:b.id,photoId:pid,caption:slotLabel(month)+' card',createdAt:now()});
+    closeSheet(); await persist(); albumTab='photos'; render(); toast('Saved to '+b.name+"'s album");
+  });
   tmp.src=window._lastCard;
 }
 
@@ -22372,10 +22729,10 @@ function genThenNow(){
   const imgs=pickSel.map(id=>{ const p=(state.photos||[]).find(x=>x.id===id); return {p,data:photoSrc(p.photoId)}; });
   // A photo that fails to load must never leave the loader up with the free try spent:
   // dismiss, give the taste back, and say so calmly.
-  let loaded=0, failed=false; const objs=[];
+  let loaded=0, failed=false; const objs=[], still=stillHere();
   imgs.forEach((it,idx)=>{ const im=new Image();
-    im.onload=()=>{ if(failed) return; objs[idx]={img:im,createdAt:it.p.createdAt}; if(++loaded===2) drawThenNow(objs); };
-    im.onerror=()=>{ if(failed) return; failed=true; hideLoader(); refundTaste('thennow'); toast('One of those photos would not load. Nothing was used, please try again.'); };
+    im.onload=()=>{ if(failed||!still()) return; objs[idx]={img:im,createdAt:it.p.createdAt}; if(++loaded===2) drawThenNow(objs); };
+    im.onerror=()=>{ if(failed||!still()) return; failed=true; hideLoader(); refundTaste('thennow'); toast('One of those photos would not load. Nothing was used, please try again.'); };
     im.src=it.data; });
 }
 function drawThenNow(objs){
@@ -22408,8 +22765,8 @@ function drawThenNow(objs){
   hideLoader();
   openSheet(`<h2>Then vs Now</h2><div class="sub">${escapeHtml(b.name)}, growing up.</div>
     <img src="${escapeHtml(data)}" class="card-prev">
-    <button class="btn-primary" onclick="shareLastCard('thenvsnow')">📤 ${shareVerb()} · Instagram-ready</button>
-    <button class="btn-ghost" onclick="dlNamed('thenvsnow')">${I.download} Download</button>
+    ${hasShare()?`<button class="btn-primary" onclick="shareLastCard('thenvsnow')">📤 ${shareVerb()} · Instagram-ready</button>`:''}
+    <button class="${hasShare()?'btn-ghost':'btn-primary'}" onclick="dlNamed('thenvsnow')">${I.download} Download</button>
     ${isPro()?'':'<div class="csub" style="text-align:center;margin-top:8px">Pro shares come without the Cubby mark ✨</div>'}`,'sleep');
 }
 function dlNamed(n){ saveFile(window._lastCard, (activeBaby().name||'baby')+'-'+n+'.jpg', isNativeApp()?'Saved':'Downloaded'); }
@@ -22429,10 +22786,10 @@ function makeCollage(){
   if(slots.length<2){ toast('Add at least 2 monthly photos first'); return; }
   const items=slots.map(i=>({i,data:photoSrc(mm[i].photoId)}));
   // Same rule as Then & Now: a broken photo says so instead of silently doing nothing.
-  let loaded=0, failed=false; const objs=[];
+  let loaded=0, failed=false; const objs=[], still=stillHere();
   items.forEach((it,idx)=>{ const im=new Image();
-    im.onload=()=>{ if(failed) return; objs[idx]={img:im,i:it.i}; if(++loaded===items.length) drawCollage(objs.filter(Boolean)); };
-    im.onerror=()=>{ if(failed) return; failed=true; toast('One of those photos would not load, please try again.'); };
+    im.onload=()=>{ if(failed||!still()) return; objs[idx]={img:im,i:it.i}; if(++loaded===items.length) drawCollage(objs.filter(Boolean)); };
+    im.onerror=()=>{ if(failed||!still()) return; failed=true; toast('One of those photos would not load, please try again.'); };
     im.src=it.data; });
 }
 function drawCollage(objs){
@@ -22555,12 +22912,12 @@ function togglePosterPhoto(hd){
 }
 function posterPhoto(input,hd){
   const f=input.files[0]; if(!f){ renderPosterSheet(hd); return; }
-  const img=new Image(); img.onload=()=>{ posterDraft.img=img; posterDraft.photoId=null; posterDraft.withPhoto=true; renderPosterSheet(hd); drawPosterPrev(); }; img.src=URL.createObjectURL(f);
+  const img=new Image(); img.onload=ifStillHere(()=>{ posterDraft.img=img; posterDraft.photoId=null; posterDraft.withPhoto=true; renderPosterSheet(hd); drawPosterPrev(); }); img.src=URL.createObjectURL(f);
 }
 function posterPhotoFromId(pid){
   const b=activeBaby(); const hd=b.place||b.birthWeight||b.parents||b.birthLength||b.town||b.headCirc;
   const src=photoSrc(pid); if(!src)return;
-  const img=new Image(); img.onload=()=>{ posterDraft.img=img; posterDraft.photoId=pid; posterDraft.withPhoto=true; renderPosterSheet(hd); drawPosterPrev(); }; img.src=src;
+  const img=new Image(); img.onload=ifStillHere(()=>{ posterDraft.img=img; posterDraft.photoId=pid; posterDraft.withPhoto=true; renderPosterSheet(hd); drawPosterPrev(); }); img.src=src;
 }
 function drawPosterPrev(){
   const slot=$('#posterPrevSlot'); if(!slot)return;
@@ -22568,8 +22925,8 @@ function drawPosterPrev(){
   const draw=()=>composePoster(c,0.5,true);   // preview only: placeholders never reach a saved file
   draw();
   const put=()=>{ slot.innerHTML=''; const im=new Image(); im.className='card-prev'; im.src=c.toDataURL('image/jpeg',0.9); slot.appendChild(im); };
-  put(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ draw(); put(); });
-  loadPosterArt().then(()=>{ draw(); put(); });   // furniture lands late on a cold cache; repaint when it does
+  put(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(ifStillHere(()=>{ draw(); put(); }));
+  loadPosterArt().then(ifStillHere(()=>{ draw(); put(); }));   // furniture lands late on a cold cache; repaint when it does
 }
 // decorative motifs
 function pStar(ctx,x,y,r,col){ ctx.fillStyle=col; ctx.beginPath(); for(let i=0;i<10;i++){ const ang=Math.PI/5*i-Math.PI/2, rad=i%2?r*0.45:r; ctx[i?'lineTo':'moveTo'](x+Math.cos(ang)*rad,y+Math.sin(ang)*rad); } ctx.closePath(); ctx.fill(); }
@@ -22812,9 +23169,11 @@ function composePoster(canvas,scale,preview){
   ctx.textAlign='left';
 }
 async function genPoster(){
+  const still=stillHere();
   showLoader(['Setting the stage','Placing every detail','Framing the announcement']);
   await paintYield();
   await loadKsArt();
+  if(!still()) return;
   // scale 2.8 = 3360x4704 (~213 DPI at 40x60cm, real print quality) while staying under iOS's
   // hard 16.7M-pixel canvas cap; fall back to the old size if a low-memory device balks.
   const c=document.createElement('canvas');
@@ -22830,15 +23189,15 @@ async function genPoster(){
     <button class="btn-ghost" onclick="shareLastCard('birth-poster')">↗ Share</button>`,'star');
 }
 async function savePosterImg(){
-  showLoader(['Tucking it into the album']);
+  const b=activeBaby(); showLoader(['Tucking it into the album']);
   const tmp=new Image();
-  tmp.onload=async()=>{
+  tmp.onload=ifStillHere(async()=>{
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
-    const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
-    state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:'Birth poster',createdAt:now()});
-    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to '+activeBaby().name+"'s album");
-  };
+    const pid=uid(); if(!await putPhoto(pid, sc.toDataURL('image/jpeg',0.6))) return;
+    state.photos.push({id:uid(),babyId:b.id,photoId:pid,caption:'Birth poster',createdAt:now()});
+    closeSheet(); await persist(); albumTab='photos'; render(); toast('Saved to '+b.name+"'s album");
+  });
   tmp.src=window._lastCard;
 }
 

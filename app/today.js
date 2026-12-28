@@ -159,7 +159,7 @@ function todayHome(p){
     ${movedLine(p.firstLine)}
     ${p.quick}
     ${p.alerts}
-    ${p.rhythm}${p.wake}${p.handover}
+    ${p.wake}${p.changed}${p.rhythm}${p.handover}
     ${bosDay(b, p)}
     ${p.feed}
     ${p.surfaceUp?'':p.surfaceCard}

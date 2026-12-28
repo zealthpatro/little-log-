@@ -348,8 +348,8 @@ function cardChecks(html, quiet) {
   ok('the card\'s block is found', blk.length > 1000);
   ok('no "should", "due", "soon", "will" or countdown in the card\'s words', !/\b(should|due|soon|will|countdown|in \d+ ?m)\b/i.test(words));
   ok('no em dash in the card\'s words', words.indexOf('\u2014') < 0);
-  ok('one function decides, and it says yes today', /function rhythmOpen\(\)\{ return true; \}/.test(html) && (html.match(/rhythmOpen\(\)/g) || []).length === 3);
-  ok('the Pro line never shows in the iPhone app, nor once she has joined', /const proLine=\(!proHidden\(\) && !proWaitlistJoined\(\)\)/.test(blk));
+  ok('one function decides, and it says yes today', /function rhythmOpen\(\)\{ return true; \}/.test(html) && (html.match(/rhythmOpen\(\)/g) || []).length === 4);
+  ok('the Pro line never shows in the iPhone app, nor once she has joined', /function cardProLine\(card\)\{ if\(proHidden\(\) \|\| proWaitlistJoined\(\)\) return '';/.test(html) && /const proLine=cardProLine\('rhythm'\);/.test(blk) && /: `<button class="rh-pro" type="button" onclick="rhythmPro\(\)">\$\{words\}<\/button>`; \}/.test(html));
   ok('the Pro line opens the sheet that exists, counted as the rhythm entry', /function rhythmPro\(\)\{ rhythmCount\('pro_tapped'\); openPro\(null,false,'rhythm'\); \}/.test(blk));
   ok('silent after a loss, and when she hid it', /if\(myLossHolding\(\) \|\| rhythmHidden\(\)/.test(blk));
   // The final board (Enough-afternoon): "Before later naps", the same word as the first nap's line.
@@ -357,7 +357,7 @@ function cardChecks(html, quiet) {
   return { fail, failed };
 }
 const CARD_MUTANTS = [
-  ['the Pro line shows in the iPhone app', 'const proLine=(!proHidden() && !proWaitlistJoined())', 'const proLine=(!proWaitlistJoined())'],
+  ['the Pro line shows in the iPhone app', 'function cardProLine(card){ if(proHidden() || proWaitlistJoined()) return', 'function cardProLine(card){ if(proWaitlistJoined()) return'],
   ['a "should" in the card', 'has usually been awake ${CubbyRhythm.span(r.firstNap)}.`', 'should be awake ${CubbyRhythm.span(r.firstNap)}.`'],
   ['the card speaks after a loss', 'if(myLossHolding() || rhythmHidden()', 'if(rhythmHidden()'],
   ['later naps back to "Between"', 'out.main=`Before later naps, ${nm}', 'out.main=`Between later naps, ${nm}'],

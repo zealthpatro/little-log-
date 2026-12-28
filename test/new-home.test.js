@@ -5,6 +5,7 @@
  *   who      a newborn, twins, a toddler, a loss with a child at home, a pregnancy
  *   rhythm   the rhythm card and the wake-window line under the answer: how long the baby has been awake is said once
  *   kept     everything today's Home can draw is on the new Today, and what she taps leads to the same place
+ *   changed  How Bo has changed: once a week in the rhythm's place, away until tomorrow with ×, never after a loss
  *   settings from the picture to Night and to Log out, by finger; the two pages left as they were keep their gear
  *   doors    Log is gone from the bar and whole behind Today; Bo's picture opens what the gear did
  *   side     a feed opens on the other side and says why; water and solids wait before six months
@@ -144,6 +145,27 @@ function runner(browser, broken) {
       await run(p, 'hideRhythm()'); r = await all(p); ok('(and so does its line)', /^Awake 1h 38m\. During the day/.test(r.ww) && now1(r.ww) === 1, r.ww); await p.done();
       p = await open({ state: two() }); r = await all(p); ok('two children: each is said once in the answer, and not again in the card', now1(r.ans) === 2 && /Bo/.test(r.card) && /Ada/.test(r.card) && now1(r.card) === 0, r); await p.done();
       p = await open({ off: true, state: two() }); r = await all(p); ok('(two children on the old home: the card says both)', now1(r.card) === 2, r.card); await p.done();
+    },
+    async changed() {
+      // Four naps a day in the first weeks, three since; logged for thirteen weeks to the day, so today is the card's weekday.
+      const long = (first) => { const o = []; for (let d = first; d >= 1; d--) { (d > 45 ? [9, 11, 13, 15] : [9, 12, 15]).forEach((h) => o.push(nap(at(h, d % 7, d), at(h + 1, 10, d)))); [7, 10, 13, 16, 19].forEach((h) => o.push(nurse(at(h, 5 + d % 9, d), d % 2 ? 'left' : 'right'))); o.push(nap(at(18, 30, d), at(d > 45 ? 0 : 3, 40, d - 1)), nap(at(4, 40, d), at(7, d % 9, d))); } return family({ events: day().concat(o) }); };
+      const hands = (p) => p.evaluate(() => [...document.querySelectorAll('#scroll button')].filter((b) => /^Hand over/.test(b.innerText.trim())).length);
+      const see = async (p) => ({ cards: await p.evaluate(() => [...document.querySelectorAll('#scroll .rh-card .rh-k')].map((e) => e.textContent.trim())), wake: await text(p, '.ww-line:not([data-tip])'), row: await text(p, '.ho-row'), hands: await hands(p) });
+      const seenMonth = `markSeen('tip_bday3');render()`;
+      let p = await open({ state: long(91) }); await run(p, seenMonth); let r = await see(p);
+      ok('on its weekday: How Bo has changed in the rhythm\'s place, and no second card', JSON.stringify(r.cards) === '["How Bo has changed"]', r.cards);
+      ok('that day the wake-window line and the hand-over row are there, hand over once', /^During the day, Bo has usually slept again/.test(r.wake) && /Hand over/.test(r.row) && r.hands === 1, r);
+      const y = await p.evaluate(() => ['.actions', '.rh-card', '.td-day'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))); ok('it stands between the quick logs and her day', y[0] < y[1] && y[1] < y[2], y);
+      await p.evaluate(() => document.querySelector('.rh-card .rh-x').scrollIntoView({ block: 'center' })); await sleep(150); await tapEl(p, '.rh-card .rh-x'); await sleep(250); r = await see(p);
+      ok('its × puts it away for the day, and the rhythm takes the place', JSON.stringify(r.cards) === '["Today\'s rhythm"]' && r.hands === 1 && !r.row, r);
+      const later = async (d) => { await p.evaluate((d) => { const R = window.__realDate || (window.__realDate = Date), w = d * 864e5; function F(...a) { return a.length ? new R(...a) : new R(R.now() + w); } F.prototype = R.prototype; F.now = () => R.now() + w; F.parse = R.parse; F.UTC = R.UTC; window.Date = F;
+        if (!window.__kept) window.__kept = state.events.slice(); const week = window.__kept.filter((e) => e.time > R.now() - 7 * 864e5 && e.time <= R.now()); state.events = window.__kept.concat(week.map((e) => Object.assign({}, e, { id: e.id + '-later', time: e.time + 7 * 864e5 }, e.end ? { end: e.end + 7 * 864e5 } : {}))).filter((e) => (e.end || e.time) <= F.now());
+        ['tip_bday3', 'tip_bday4'].forEach((k) => markSeen(k)); render(); }, d); await sleep(250); return see(p); };
+      const six = await later(6), seven = await later(7);
+      ok('put away with ×, it is back on the next week\'s day, and not the day before', JSON.stringify([six.cards, seven.cards]) === '[["Today\'s rhythm"],["How Bo has changed"]]', { six: six.cards, seven: seven.cards }); await p.done();
+      p = await open({ state: long(90) }); await run(p, seenMonth); r = await see(p); ok('any other day: Today\'s rhythm, not this card, no line and no row', JSON.stringify(r.cards) === '["Today\'s rhythm"]' && !r.wake && !r.row && r.hands === 1, r); await p.done();
+      p = await open({ state: Object.assign(long(91), { lossHolding: { at: NOW - D, by: 'local' } }) }); r = await see(p); ok('after a loss: neither card', !r.cards.length, r.cards); await p.done();
+      p = await open({ off: true, state: long(91) }); await run(p, seenMonth); r = await see(p); ok('(today\'s Home shows it the same day)', JSON.stringify(r.cards) === '["How Bo has changed"]', r.cards); await p.done();
     },
     async settings() {
       const row = async (p, name) => { const i = await p.evaluate((n) => { const a = [...document.querySelectorAll('#sheet .set-item')], k = a.findIndex((e) => e.querySelector('.si-body .a').innerText.trim().startsWith(n)); a.forEach((e, j) => e.toggleAttribute('data-t', j === k)); if (k >= 0) a[k].scrollIntoView({ block: 'center' }); return k; }, name); if (i < 0) return false; await sleep(150); await tapEl(p, '#sheet [data-t]'); await sleep(350); return true; };
@@ -309,6 +331,9 @@ const COPIES = [
   ['a toddler is shown feeds nobody logs', T, "stageOf(b)!=='child' || ", "true || ", 'who'],
   ['the rhythm card says the time awake again', I, "  if(todayOn()) return '';\n  const t=timersFor(b.id).sleep; if(t&&t.start)", "  const t=timersFor(b.id).sleep; if(t&&t.start)", 'rhythm'],
   ['the wake-window line says the time awake again', I, "${todayOn()?'':`Awake ${fmtDur(awake)}. `}", "Awake ${fmtDur(awake)}. ", 'rhythm'],
+  ['How Bo has changed is not drawn', T, '${p.changed}', '', 'changed'],
+  ['put away once, How Bo has changed never comes back', I, "if(localStorage.getItem(changedKey('hidden'))===today) return false;", "if(localStorage.getItem(changedKey('hidden'))) return false;", 'changed'],
+  ['both cards stand there on its day', I, "const rhCard = chCard ? '' : rhythmCard();", 'const rhCard = rhythmCard();', 'changed'],
   ['hand over stands there twice', I, "const hoRow = rhCard ? '' : handoverRow();", 'const hoRow = handoverRow();', 'rhythm'],
   ['the row does not name log out', T, 'Night, reminders, your data, log out', 'Appearance, reminders, your data', 'settings'],
   ['the picture has no way to Settings', T, "setItem({act:'openSettings'", "false&&setItem({act:'openSettings'", 'settings'],

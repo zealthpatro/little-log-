@@ -360,7 +360,7 @@
       art: 'loss', seg: false,
       title: function () { return "We're so sorry."; },
       sub: function () { return 'Take all the time you need. Here is only what might help.'; },
-      body: function () { return '<div class="obs-card obs-li-wrap">' + li(IC.leaf, 'diaper', 'A quiet page, just for you, with nothing to log') + li(IC.heart, 'preg', 'Support, when you want it, from people who understand') + '</div><p class="obs-note">Nothing else unless you ask. No reminders, and no prompts to log.</p>'; },
+      body: function () { return '<div class="obs-card obs-li-wrap">' + li(IC.leaf, 'diaper', 'A quiet page, just for you, with nothing to log') + li(IC.heart, 'preg', 'Who you can talk to, when you want it') + '</div><p class="obs-note">Nothing else unless you ask. No reminders, and no prompts to log.</p>'; },
       privacy: function () { return 'Private to you. Nobody else sees this space.'; },
       primary: function () { return 'Go to my quiet page'; },
       second: function () { return [['support', 'Read about support']]; },
@@ -547,7 +547,10 @@
     }
     try { pregDraft.mode = ctx.d.dueMode; pregDraft.date = dv; pregDraft.country = cc; } catch (e) {}
     ctx.waiting = 'pregnancy';
-    try { obFunnel = true; savePregnancy(); } catch (e) { ctx.waiting = null; return say('Something went wrong. Try again in a moment.'); }
+    var was = p && p.id;
+    ctx.saving = true;   // her own door is running: it may paint the pregnancy before saved() comes back (yieldToFamily)
+    try { obFunnel = true; savePregnancy(); } catch (e) { if (ctx) { ctx.saving = false; ctx.waiting = null; } return say('Something went wrong. Try again in a moment.'); }
+    madeBy(was);
     return false;   // savePregnancy calls saved('pregnancy') once its records are ready
   }
   function commitTrying() {
@@ -562,8 +565,20 @@
     }
     if (ctx.d.lmpUnsure) { var el = document.getElementById('plLmp'); if (el) el.value = ''; }
     ctx.waiting = 'trying';
-    try { obFunnel = true; savePlanning(); } catch (e) { ctx.waiting = null; return say('Something went wrong. Try again in a moment.'); }
+    var was = p && p.id;
+    ctx.saving = true;   // her own door is running: it may paint the pregnancy before saved() comes back (yieldToFamily)
+    try { obFunnel = true; savePlanning(); } catch (e) { if (ctx) { ctx.saving = false; ctx.waiting = null; } return say('Something went wrong. Try again in a moment.'); }
+    madeBy(was);
     return false;
+  }
+  /* After a save door returns: a new record means this run made it (kept by id, so a server copy of the same record
+     is still hers); none means the door refused (not ready yet, or a date it would not take) and nothing is waiting. */
+  function madeBy(was) {
+    if (!ctx) return;
+    ctx.saving = false;
+    var now = state.pregnancy && state.pregnancy.id;
+    if (now && now !== was) ctx.d.pregId = now;
+    else if (ctx.waiting === 'pregnancy' || ctx.waiting === 'trying') ctx.waiting = null;
   }
   function youBody(rels) {
     var rep = ctx.mode === 'replay', d = ctx.d;
@@ -585,9 +600,12 @@
     var rel = d.relOther ? (d.relText || '').slice(0, 24) : (d.rel || '');
     if (!window.LL || typeof window.LL.saveIdentity !== 'function') return true;
     busy = true; setBusy(true);
+    var mine = ctx;   // her answer can land after she has left and someone else's story is up: it goes on only with hers
     window.LL.saveIdentity(d.me, rel).then(function () {
+      if (ctx !== mine) return;
       busy = false; setBusy(false); next();
     }, function () {
+      if (ctx !== mine) return;
       busy = false; setBusy(false); say('Could not save just now. Check your connection and try again.');
     });
     return false;
@@ -622,19 +640,19 @@
   }
   function runSetup() {
     var items = ctx.setup = setupItems(); ctx.done = {};
-    var run = ctx.run = (ctx.run || 0) + 1;
+    var run = ctx.run = (ctx.run || 0) + 1, mine = ctx;   // a run belongs to this story, not to whichever is up when a timer fires
     paintBody();
     var i = 0;
     /* Each line ticks when its own check passes, read from the records, one after another so each can be
        read. Nothing is drawn as done that is not; the last line waits for the server's own answer. */
     var stepOn = function () {
-      if (!ctx || ctx.run !== run) return;
+      if (ctx !== mine || ctx.run !== run) return;
       var it = items[i]; if (!it) return;
       if (it.ok) { if (it.ok()) tick(it.k); i++; setTimeout(stepOn, 260); return; }
       var settle = (window.LL && typeof window.LL.waitSaved === 'function') ? window.LL.waitSaved() : Promise.resolve();
-      var off = setTimeout(function () { if (ctx && ctx.run === run && !(ctx.done || {}).saved) { ctx.offline = (navigator.onLine === false && window.LL && window.LL.fsPersist === true) ? 'phone' : 'slow'; paint(0); } }, navigator.onLine === false ? 600 : 8000);
+      var off = setTimeout(function () { if (ctx === mine && ctx.run === run && !(ctx.done || {}).saved) { ctx.offline = (navigator.onLine === false && window.LL && window.LL.fsPersist === true) ? 'phone' : 'slow'; paint(0); } }, navigator.onLine === false ? 600 : 8000);
       Promise.resolve(settle).then(function () {
-        clearTimeout(off); if (!ctx || ctx.run !== run) return;
+        clearTimeout(off); if (ctx !== mine || ctx.run !== run) return;
         if (ctx.offline) { ctx.offline = false; ctx.done = ctx.done || {}; ctx.done.saved = true; paint(0); return; }
         tick(it.k);
       }, function () {});
@@ -644,8 +662,10 @@
 
   /* ---------- CSS: tokens from the app, so night follows the app ---------- */
   var CSS = ''
-    + '#obStory{position:fixed;inset:0;z-index:45;background:var(--bg);color:var(--ink);font-family:var(--font-body);display:flex;justify-content:center;overflow:hidden;--obs-w:min(100vw,480px);--obs-sp:clamp(64px,calc(65.7vh - 270px),304px);}'
-    + '@supports (height:100dvh){#obStory{--obs-sp:clamp(64px,calc(65.7dvh - 270px),304px);}}'
+    + '#obStory{position:fixed;inset:0;z-index:45;background:var(--bg);color:var(--ink);font-family:var(--font-body);display:flex;justify-content:center;overflow:hidden;--obs-w:min(100vw,480px);--obs-it:env(safe-area-inset-top,0px);--obs-ib:env(safe-area-inset-bottom,0px);--obs-sp:clamp(64px,calc(65.7vh - 270px - var(--obs-it) - var(--obs-ib)),304px);}'
+    + '@supports (height:100dvh){#obStory{--obs-sp:clamp(64px,calc(65.7dvh - 270px - var(--obs-it) - var(--obs-ib)),304px);}}'
+    /* The status bar and the home bar take from the scene, not from the words: without that, "Something else" on the first
+       step lay wholly below the edge on every iPhone with a home bar. That step has the most to say, so its scene gives a little more. */
     + '#obStory .obs-frame{position:relative;width:var(--obs-w);height:100%;overflow:hidden;isolation:isolate;}'
     + '#obStory .obs-frame{--obs-up:max(calc(var(--obs-w)*-0.07),min(0px,calc(var(--obs-sp) - var(--obs-w)*0.728)));}'
     /* --obs-up: how far the scene rises on a short screen. Never more than 7% of its width, so the faces (from 12% of
@@ -656,7 +676,7 @@
        4.5:1 or more on every screen size: at 320 by 640 the scene runs on behind the words without it. */
     + '#obStory .obs-veil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,transparent 0,transparent calc(var(--obs-sp) - 30px),var(--bg) calc(var(--obs-sp) + 50px),var(--bg) 100%);}'
     + '#obStory .obs-bg.out{opacity:0;}'
-    + '#obStory .obs-panel{position:absolute;inset:0;display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top)) 22px calc(18px + env(safe-area-inset-bottom));box-sizing:border-box;}'
+    + '#obStory .obs-panel{position:absolute;inset:0;display:flex;flex-direction:column;padding:calc(14px + var(--obs-it)) 22px calc(18px + var(--obs-ib));box-sizing:border-box;}'
     + '#obStory .obs-panel.in-r{animation:obsInR var(--mo-settle) var(--ease-out) both;}#obStory .obs-panel.in-l{animation:obsInL var(--mo-settle) var(--ease-out) both;}'
     + '#obStory .obs-panel.gone{animation:obsOut var(--mo-quick) var(--ease-out) both;pointer-events:none;}'
     + '@keyframes obsInR{from{transform:translateX(28%);opacity:0}to{transform:none;opacity:1}}@keyframes obsInL{from{transform:translateX(-28%);opacity:0}to{transform:none;opacity:1}}@keyframes obsOut{from{opacity:1}to{opacity:0}}@keyframes obsFade{from{opacity:0}to{opacity:1}}'
@@ -666,10 +686,9 @@
     + '#obStory .obs-x{margin:-11px -11px -11px -6px;}'
     + '#obStory .obs-bar{flex:1;display:grid;gap:5px;}#obStory .obs-bar i{height:4px;border-radius:2px;background:var(--line);transition:background var(--mo-settle) var(--ease-out);}#obStory .obs-bar i.d{background:var(--ink);}'
     + '#obStory .obs-rep{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:4px 10px;font-size:var(--fs-small);font-weight:700;color:var(--ink-soft);}'
-    + '#obStory .obs-sp{height:var(--obs-sp);flex:none;}'
+    + '#obStory .obs-sp{height:var(--obs-sp);flex:none;}#obStory .obs-panel[data-step="stage"] .obs-sp{height:calc(var(--obs-sp) - 28px);}'
     + '#obStory .obs-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;margin:0 -22px;padding:0 22px 8px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent);}'
-    + '#obStory h1{font-family:var(--font-display);font-size:var(--fs-display);line-height:1.12;font-weight:600;margin:16px 0 8px;letter-spacing:-.01em;outline:none;}'
-    + '#obStory h1:focus,#obStory h1:focus-visible{outline:none;box-shadow:none;}'
+    + '#obStory h1{font-family:var(--font-display);font-size:var(--fs-display);line-height:1.12;font-weight:600;margin:16px 0 8px;letter-spacing:-.01em;}'
     + '#obStory .obs-sub{margin:0 0 18px;font-size:var(--fs-input);line-height:1.45;color:var(--ink-soft);}'
     + '#obStory .obs-big{font-family:var(--font-display);font-size:var(--fs-stat);font-weight:600;margin:0 0 6px;}'
     + '#obStory .obs-lbl{display:block;font-size:var(--fs-body);font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);margin:0 0 8px;}'
@@ -782,7 +801,10 @@
     if (old && dir) { old.classList.add('gone'); setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 200); }
     else if (old) { old.parentNode.removeChild(old); }
     f.appendChild(p);
-    var h1 = p.querySelector('h1'); if (h1 && dir) { try { h1.focus({ preventScroll: true }); } catch (e) {} }
+    /* Inline, on this one title, not a stylesheet rule: the title takes focus only so VoiceOver reads the new
+       screen, and a 2px ring with the global halo (index.html :focus-visible) round it looks like a mistake.
+       Every button, chip, row and field keeps its ring. */
+    var h1 = p.querySelector('h1'); if (h1 && dir) { h1.style.outline = 'none'; h1.style.boxShadow = 'none'; try { h1.focus({ preventScroll: true }); } catch (e) {} }
     root.setAttribute('data-step', id);
   }
   function paintBody() { var p = root && root.querySelector('.obs-panel:not(.gone) .obs-body'); var s = curStep(); if (p && s.body) p.innerHTML = s.body(); }
@@ -839,7 +861,7 @@
       var k = a.slice(4);
       if (k === 'later') { if (ctx.moment) { closeMoment(); return; } next(); return; }
       if (k === 'retry') { ctx.offline = false; enter(0); return; }
-      if (k === 'support') { try { window.open('/articles/miscarriage-early-pregnancy-loss/', '_blank', 'noopener'); } catch (er) {} return; }
+      if (k === 'support') { try { window.open('/articles/miscarriage-early-pregnancy-loss/#who-you-can-talk-to', '_blank', 'noopener'); } catch (er) {} return; }
       if (k === 'tostage') { ctx.extra = []; ctx.path = 'start'; ctx.i = 0; enter(-1); return; }
     }
   }
@@ -896,7 +918,7 @@
     var ro = v('obsRelOther'); if (ro !== null) ctx.d.relText = ro;
   }
   function moment(id, onYes) {
-    var startMoment = !ctx;
+    var startMoment = !onPage();
     capture();
     if (startMoment) { ctx = fresh('live', 'start'); ctx.solo = true; mount(); root.style.zIndex = '1100'; }   // over any sheet it was opened from
     ctx.saved = { path: ctx.path, extra: ctx.extra, i: ctx.i };
@@ -914,11 +936,20 @@
   }
 
   /* ---------- a run ---------- */
+  /* A run is up only while its screen is on the page. The page can take the screen away without asking: after somebody
+     leaves, index.html sweeps everything drawn until the next person's own first screen (cubbyEmptyPage, leftWatch), and a
+     render still on its way from the one who left can call start() into that sweep. Its run, with no screen, would then
+     answer start() for the next person, who would see nothing. So a run whose screen is gone is forgotten here, before
+     anything reads it. test/onboard-story-emulator.test.js G6. */
+  function onPage() {
+    if (ctx && !(root && root.isConnected)) { ctx = null; root = null; busy = false; }
+    return !!ctx;
+  }
   function fresh(mode, path) {
     var cc = 'who'; try { cc = (state.pregnancy && state.pregnancy.country) || detectCountry(); } catch (e) {}
     return { mode: mode, path: path, i: 0, extra: [], j: {},
       d: { babies: [''], born: '', bornDate: '', country: cc, feed: '', feedPicked: false, babyIds: [], me: '', rel: '', relOther: false, relText: '', logged: '', invited: false,
-        dueMode: 'due', dueDate: '', pcountry: '', pregDone: false, lmp: '', lmpUnsure: false, tryDone: false } };
+        dueMode: 'due', dueDate: '', pcountry: '', pregDone: false, pregId: '', lmp: '', lmpUnsure: false, tryDone: false } };
   }
   function finish() {
     var wasLive = ctx && ctx.mode === 'live';
@@ -940,12 +971,12 @@
   var api = {
     /* Live, unless config/app says rollout.onboardingStory is off: then the sheets run the first open. */
     on: function () { try { return typeof rolloutOn !== 'function' || rolloutOn('onboardingStory'); } catch (e) { return true; } },
-    active: function () { return !!ctx && !ctx.solo; },
-    live: function () { return !!ctx && ctx.mode === 'live' && !ctx.solo; },
-    replaying: function () { return !!ctx && ctx.mode === 'replay'; },
+    active: function () { return onPage() && !ctx.solo; },
+    live: function () { return onPage() && ctx.mode === 'live' && !ctx.solo; },
+    replaying: function () { return onPage() && ctx.mode === 'replay'; },
     /* renderOnboard: the stage screen. Idempotent: a re-render while the story is up changes nothing. */
     start: function () {
-      if (ctx && !ctx.solo) return true;
+      if (onPage() && !ctx.solo) return true;
       ctx = fresh('live', 'start'); mount(); enter(0); return true;
     },
     /* A partner who has just accepted an invite. onDone runs once they have said who they are. */
@@ -974,6 +1005,18 @@
       return api.on();
     },
     /* The reminder primer, before the phone's own permission prompt. onYes asks the phone. */
+    /* Called by _renderView just before it paints another page (Home, or the pregnancy): the family was set up
+       somewhere else while her first open was on the screen, by another phone on the same family. The story lived in #app once, and any paint replaced it;
+       on document.body it has to step aside itself, or the welcome stays over the home that arrived and a second
+       tap of "We have a baby" makes a second baby. Never while her own run has made something (committed, or the
+       pregnancy her save just made while its "ready to tell" sheet is open), never while one of its save doors is
+       running (saving: with nobody to tell, the door paints the pregnancy before it calls saved()), and never on the
+       join path, a replay or a solo moment. */
+    yieldToFamily: function () {
+      if (!onPage() || ctx.solo || ctx.mode !== 'live' || ctx.path === 'join' || ctx.saving || committed()) return false;
+      if (ctx.d.pregId && state.pregnancy && state.pregnancy.id === ctx.d.pregId) return false;   // her own, its sheet still open
+      api.leave(); return true;
+    },
     /* Another full-shell screen took #app (loss holding, a caregiver waiting): the story must never sit over it,
        or its Settings route is hidden. A quiet close: nothing written, the identity prompt left as it was. */
     leave: function () {
@@ -982,18 +1025,27 @@
       var r = root; root = null;
       if (r && r.parentNode) r.parentNode.removeChild(r);
     },
+    /* Somebody has left this page (index.html cubbyEmptyPage: a log out, a session ended elsewhere, taken out of the
+       family). Whatever was up, in any mode, is forgotten: nothing written, no onDone, no repaint, so the next person's
+       start() mounts a story of their own. Answers of hers still on their way find a different ctx and stop. */
+    forget: function () {
+      ctx = null; busy = false;
+      var r = root; root = null;
+      if (r && r.parentNode) r.parentNode.removeChild(r);
+      var left = document.getElementById('obStory'); if (left && left.parentNode) left.parentNode.removeChild(left);
+    },
     primer: function (onYes) { moment('primer', onYes); },
     privacy: function () { moment('privacyinfo'); },
     /* The save doors call back here once their records are ready. */
     saved: function (kind) {
-      if (!ctx || ctx.waiting !== kind) return;
+      if (!onPage() || ctx.waiting !== kind) return;
       ctx.waiting = null;
       if (kind === 'pregnancy') ctx.d.pregDone = true;
       if (kind === 'trying') ctx.d.tryDone = true;
       next();
     },
     firstLogged: function () {
-      if (!ctx || ctx.waiting !== 'firstlog') return false;
+      if (!onPage() || ctx.waiting !== 'firstlog') return false;
       ctx.waiting = null;
       var e = (typeof babyEvents === 'function') ? babyEvents()[0] : null;
       ctx.d.logged = e ? (e.type === 'feed' ? 'Feed logged' : (e.type === 'sleep' ? 'Sleep logged' : 'Logged')) + ', just now' : 'Timer started';

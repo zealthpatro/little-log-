@@ -89,7 +89,7 @@ const PASS_THROUGH = {
   openBirthPoster: 0, exportVaccineSchedule: 0, exportAntenatalSchedule: 0,
   // Album S2 (24 Dec 2026): new controls, or the old inline handler by name; each passes its arguments on
   setAlbumFilter: 1, openAlbumPhoto: 1, editInStudio: 1, makeCardFrom: 1, shareAlbumPhoto: 1, addAlbumPhoto: 0,
-  openAddMonthly: 0, openAlbumMomentAdd: 0, browseMoments: 0, openCreateMoment: 0, openMomentDetail: 1, openMilestone: 1,
+  openAddMonthly: 0, openAlbumMomentAdd: 0, openAlbumAdd: 0, browseMoments: 0, openCreateMoment: 0, openMomentDetail: 1, openMilestone: 1,
   openRelView: 1, openMemoryCard: 1, openMemoryCardChooser: 0, openThenNow: 0, makeCollage: 0, memDismiss: 1,
   viewMonthly: 1, pickMonthly: 1, applyPreset: 1, setStudioTool: 1,
   setCutout: 1, setDecor: 1, setDecorDensity: 1, toggleAnim: 0, setFrame: 1, setStamp: 1, setStampTone: 1, setStampPos: 1, setStickerSize: 1, setChar: 0, setCharArt: 1,
@@ -112,7 +112,7 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime', 'medPickHours',
   'openBirthPoster', 'exportVaccineSchedule', 'exportAntenatalSchedule', 'pregGo', 'openAddBaby', 'serverCardGo', 'markSeen', 'dismissCoach', 'pickSymptom', 'pickDocRole', 'pickVisitReason', 'pickVisitDoctor', 'toggleVisitNewDoctor', 'toggleObsChip', 'setLogTab', 'setAlbumTab', 'pickSex', 'setMedAlerts', 'setPushAllow', 'enablePush', 'disablePush', 'setGuardian', 'setMyGuess', 'revealSex', 'setGentle', 'setCondition', 'setGlucoseTiming', 'setNzFluids', 'setStageOverride', 'openStageSheet',
   'setAlbumFilter', 'openAlbumPhoto', 'editInStudio', 'makeCardFrom', 'shareAlbumPhoto', 'addAlbumPhoto', 'openAddMonthly',
-  'openAlbumMomentAdd', 'browseMoments', 'openCreateMoment', 'openMomentDetail', 'openMilestone', 'openRelView', 'openMemoryCardChooser',
+  'openAlbumMomentAdd', 'openAlbumAdd', 'browseMoments', 'openCreateMoment', 'openMomentDetail', 'openMilestone', 'openRelView', 'openMemoryCardChooser',
   'openThenNow', 'makeCollage', 'memDismiss', 'viewMonthly', 'pickMonthly', 'applyPreset', 'setStudioTool',
   'setCutout', 'setDecor', 'setDecorDensity', 'toggleAnim', 'setFrame', 'setStamp', 'setStampTone', 'setStampPos', 'setStickerSize', 'setChar', 'setCharArt'];
 // Attached to window by store-firebase.js (and the guide by log-guide.js), which can load after the inline script.

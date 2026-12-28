@@ -476,6 +476,8 @@ async function until(fn, ms) {
 
   console.log('R7. The widgets lane\'s staging: an SDK sign-out on Olga\'s phone, Cara\'s page reloaded, her members key removed');
   {
+    // R6's note clears her pointer after it is up. Until that write has landed it can still take her out again.
+    ok('(R7: the note from R6 has let go of her pointer)', !!(await until(async () => { const u = await adminGet('users/' + caraUid); return !!u && !u.householdId; }, 15000)));
     ok('(R7: Cara is put back into the family)', await addCaregiver(hid, caraUid));
     const E = await openPhone('cara-r7');
     await signIn(E.page, 'cara@accesslost.test');

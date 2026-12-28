@@ -419,6 +419,17 @@ window.CUBBY_USAGE_ALLOWLIST = {
      ]
     }
    }
+  },
+  "changed.card": {
+   "anon": false,
+   "props": {
+    "outcome": {
+     "enum": [
+      "compared",
+      "pro_tapped"
+     ]
+    }
+   }
   }
  },
  "formats": {

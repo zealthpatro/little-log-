@@ -299,8 +299,9 @@ async function until(fn, ms) {
     const b = activeBaby(); const list = ensureRoutines(b);
     list.push({ id: 'rR', title: 'Bottle', time: '07:00', evType: 'feed', done: {} });
     const before = new Set(state.events.map((x) => x.id));
-    const realAuth = window.LL.auth; window.LL.auth = null;   // the Firebase chain has not loaded yet
-    try { toggleRoutine('rR'); } finally { window.LL.auth = realAuth; }
+    // The Firebase chain has not loaded yet: nobody is known, and no family's page is up (LL.hhUid is set at the end of the family's boot).
+    const realAuth = window.LL.auth, realHh = window.LL.hhUid; window.LL.auth = null; window.LL.hhUid = null;
+    try { toggleRoutine('rR'); } finally { window.LL.auth = realAuth; window.LL.hhUid = realHh; }
     const e = state.events.find((x) => !before.has(x.id) && x.fromRoutine);   // found by its NEW id, so a missing authorId cannot hide the entry
     return e && e.id;
   });
@@ -309,6 +310,23 @@ async function until(fn, ms) {
   const sR = rId && await settle(hid, rId, () => true);
   ok('R the ritual entry reached the server', !!sR, { rId, toasts: await toasts(O) });
   ok('R and it is authored by Olive\'s uid', !!sR && sR.authorId === oliveUid, sR && sR.authorId);
+
+  /* ================================================================================================ */
+  console.log('\nRS. a ritual ticked on her page just after she was signed out in another tab (nobody signed in, the page still hers)');
+  await O.evaluate(() => { window.__toasts.length = 0; });
+  const rs = await O.evaluate(() => {
+    const b = activeBaby(); const list = ensureRoutines(b);
+    list.push({ id: 'rRS', title: 'Bottle', time: '07:15', evType: 'feed', done: {} });
+    const before = new Set(state.events.map((x) => x.id));
+    const realAuth = window.LL.auth, page = window.LL.hhUid; window.LL.auth = { currentUser: null };
+    try { toggleRoutine('rRS'); } finally { window.LL.auth = realAuth; }
+    const e = state.events.find((x) => !before.has(x.id) && x.fromRoutine);
+    return e && { id: e.id, page, author: e.authorId || 'none' };
+  });
+  ok('(the page is Olive\'s, and the tick made a new entry)', !!rs && rs.page === oliveUid, rs);
+  ok('RS the entry is Olive\'s at once, before anything is sent', !!rs && rs.author === oliveUid, rs);
+  const sRS = rs && await settle(hid, rs.id, () => true);
+  ok('RS and it is on the server as hers', !!sRS && sRS.authorId === oliveUid, { sRS, toasts: await toasts(O) });
 
   /* ================================================================================================ */
   console.log('\nRL. a ritual entry an older build left stamped local on the phone, signed in (the hotfix\'s own proof)');
