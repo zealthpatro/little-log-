@@ -284,6 +284,8 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     const fill = (P, room) => P.evaluate((r) => {
       const fits = (n) => { try { localStorage.setItem('zz-try', 'x'.repeat(n)); localStorage.removeItem('zz-try'); return true; } catch (e) { return false; } };
       let n = 0; for (const size of [1048576, 65536, 4096, 256, 16, 1]) for (;;) { try { localStorage.setItem('zz-full-' + n, 'x'.repeat(size)); n++; } catch (e) { break; } }
+      // The last one grows letter by letter: a new one needs room for its name too, and would leave a few letters free.
+      const last = 'zz-full-' + (n - 1); for (let v = localStorage.getItem(last); ;) { try { localStorage.setItem(last, v += 'x'); } catch (e) { break; } }
       if (r) { const k = Object.keys(localStorage).find((x) => /^zz-full-/.test(x) && localStorage.getItem(x).length === r); if (k) localStorage.removeItem(k); }
       return { filled: n, one: fits(1), some: fits(1500), copy: fits(JSON.stringify(state.vaccines).length) };
     }, room);
@@ -299,7 +301,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     if (want('VF')) {
       console.log('\nVF. the same with no room at all, not for one letter');
       const { F, Q } = await ready('VF', true), ctx = Q.browserContext(); await signal(Q, false, true); await sleep(1500);
-      const room = await fill(Q, 0); ok('(VF: nothing more fits)', room.filled > 0 && !room.one, room); await ROBIN[0](Q); await sleep(2500);
+      const room = await fill(Q, 0); console.log('     filled: ' + JSON.stringify(room)); ok('(VF: nothing more fits)', room.filled > 0 && !room.one, room); await ROBIN[0](Q); await sleep(2500);
       console.log('     waiting in the library\'s queue: ' + await waiting(Q) + '; the library gave up: ' + JSON.stringify(died(Q)) + '; the app said: ' + JSON.stringify(Q.__said.slice(-3)) + '; he was told: ' + JSON.stringify(await Q.evaluate(() => window.__toasts)));
       await leave(Q, false); const N = await again(ctx), h = await here(N); await sleep(4000); console.log('     OPEN, not judged: on his phone ' + ROBIN[1](h) + ', on the server ' + ROBIN[1](await there(F))); await N.browserContext().close();
     }
@@ -635,7 +637,7 @@ const ONLY = (process.env.SAVES_ONLY || '').split(',').filter(Boolean);
     ['a phone that knows it is offline sends a nap at once', ['N6'], [['soon = navigator.onLine === false ? [] : runs.filter', 'soon = runs.filter']]],
     ['every child counts as one the server has', ['N5'], [['there = listed(kids, id);', 'there = true;']]],
     ['she is not told of a refusal', ['SR'], [['if (denied) window.toast && window.toast(', 'if (denied) window.toast && String(']]],
-    ['her own documents go with the answer', ['HJ'], [['    if (!areasOnly) {\n      syncPregJourney(uidNow);', '    if (true) {\n      syncPregJourney(uidNow);']]],
+    ['her own documents go with the answer', ['HJ'], [['    if (!areasOnly) {\n      syncPregArchive(uidNow);', '    if (true) {\n      syncPregArchive(uidNow);']]],
     ['the entries go with the answer', ['HJ'], [['Object.keys(areasOnly ? {} : cur)', 'Object.keys(cur)'], ['Object.keys(areasOnly ? {} : knownEvents)', 'Object.keys(knownEvents)']]],
     ['the answer takes the timer of what she wrote', ['HJ'], [['if (pushTimer && !areasOnly)', 'if (pushTimer)']]],
     ['a refused question sends everything', ['HK'], [['function handOver() { pushNow(snapshotBlobBase()); }', 'function handOver() { pushNow(true); }']]],

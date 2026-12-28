@@ -38,7 +38,7 @@ function lift(src, name) {
   }
   return null;
 }
-const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow',
+const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow', 'saveFailed',
   'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'holder', 'saveOutbox', 'noteOwed', 'dropOutbox', 'outboxPlaces', 'readOutbox', 'parseOutbox', 'scheduledPush', 'claimOutbox', 'claimAgain', 'takeUpOutbox', 'mergeBlobValue', 'mergeIdList', 'idListOf', 'plainObj', 'ser3', 'reapplyPendingBlobEdits',
   'replayOutboxEvents', 'flushPendingPush', 'flushOnPageHide', 'timerMoves', 'timerPaths', 'timersLanded', 'plainCopy'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
