@@ -8580,7 +8580,7 @@ function renderActivitySheet(){
     <div class="field"><label>Photo (optional)</label>
       ${d.photoData?`<div class="food-preview"><img src="${escapeHtml(d.photoData)}"><button class="rm" onclick="clearActivityPhoto()">×</button></div>`:`<button class="btn-ghost" style="margin:0" onclick="document.getElementById('actPhoto').click()">${I.camera} Add a photo</button>`}
       <input type="file" id="actPhoto" accept="image/*" style="display:none" onchange="loadActivityPhoto(this)">
-      <div class="csub" style="margin-top:6px">Snap the play, the sun time, the cuddle. It lands in the Album, ready to turn into a shareable card.</div>
+      <div class="csub" style="margin-top:6px">Snap the play, the sun time, the cuddle. It lands in ${albumPlace()}, ready to turn into a shareable card.</div>
     </div>
     ${targetChips('renderActivitySheet')}
     ${timeStrip('when','Time')}
@@ -9546,7 +9546,7 @@ function openAvatarPicker(){
   const photos=(state.photos||[]).filter(p=>p.babyId===b.id && !p.deleted).slice().reverse();
   const grid = photos.length
     ? `<div class="av-grid">${photos.map(p=>{const sel=(b.avatarPhotoId?b.avatarPhotoId===p.photoId:false);return `<div class="av-opt ${sel?'sel':''}" onclick="setAvatar('${hArg(p.photoId)}')"><img src="${photoSrc(p.photoId)}"></div>`;}).join('')}</div>`
-    : `<div class="csub" style="margin:4px 0 14px">No photos yet. Add some in the Album, then come back to pick a profile photo.</div>`;
+    : `<div class="csub" style="margin:4px 0 14px">No photos yet. Add some in ${albumPlace()}, then come back to pick a profile photo.</div>`;
   openSheet(`<h2>Profile picture</h2><div class="sub">Use a photo, or customise ${escapeHtml(b.name)}'s bear avatar.</div>
     ${grid}
     <button class="btn-ghost" onclick="window.openBearPicker&&window.openBearPicker('baby','${hArg(b.id)}')">${I.star} Customise bear avatar</button>
@@ -10772,6 +10772,9 @@ async function syncReminderIndex(){
       nextAt: slice.length ? slice[0].at : firebase.firestore.FieldValue.delete()}},{merge:true});
   }catch(e){}
 }
+/* The photos' place by the name the bar gives it (app/today.js): Moments on Today's bar, the Album on the bar from before.
+   Every sentence that sends her there asks this, so no page names a tab the bar does not show. */
+function albumPlace(){ return todayOn() ? 'Moments' : 'the Album'; }
 /* The picture at the top left. On the new Today it opens the family and what the gear held (app/today.js); without it,
    what it always opened: the babies, or Care while expecting. */
 function tapPicture(){
@@ -20862,7 +20865,7 @@ function renderAlbum(){
   const seg=segRow([['photos','Photos'],['milestones','Moments'],['memories','Keepsakes']].map(([t,l])=>({label:l, on:albumTab===t, act:'setAlbumTab', args:[t]})),{full:true});
   const body = albumTab==='memories'?renderMemories() : albumTab==='milestones'?renderJourneyLibrary() : renderPhotos();
   const info=(window.CubbyGuide&&CubbyGuide.info)?`<div style="text-align:right;margin-bottom:var(--stack)">${(window.CubbyTeachUI)?CubbyTeachUI.dot('openMemoryCard','keepsakes'):CubbyGuide.info('album')}</div>`:'';
-  return `<div class="fade-in">${coachMark('album','This is your Album','Photos by age, moments and keepsakes. Tap the camera at the top to add one.')}${seg}${info}${body}
+  return `<div class="fade-in">${todayOn()?coachMark('album','This is Moments','Photos by age, moments and keepsakes. Tap the camera at the top to add one.'):coachMark('album','This is your Album','Photos by age, moments and keepsakes. Tap the camera at the top to add one.')}${seg}${info}${body}
     <input type="file" id="phInput" accept="image/*" style="display:none" onchange="loadPhoto(this)">
     <input type="file" id="monthInput" accept="image/*" style="display:none" onchange="handleMonthly(this)"></div>`;
 }
@@ -21565,7 +21568,7 @@ function renderLogTab(){
   if(logTab==='stats') body=renderStats();
   else if(logTab==='rituals') body=renderRitualsView();
   else body=yesterdayCard()+`<button class="btn-ghost" style="margin-bottom:var(--stack)" onclick="openDayRecap()">Today's recap</button>`+wakeWindowRecap()+tipLine('heat','These strips show your week at a glance, tap Week or Month to switch.')+renderHeatmap()+renderTimeline();
-  return `<div class="fade-in">${todayOn()?allDaysBack():''}${coachMark('log','Log, Rituals & Stats','Everything you log lands in this timeline. Flip to Rituals for your gentle daily rhythm, or Stats for charts and growth curves.')}${todayOn()?allDays:seg}${body}</div>`;
+  return `<div class="fade-in">${todayOn()?allDaysBack():''}${todayOn()?coachMark('log','All days, Rituals & Stats','Everything you log lands in this timeline. Flip to Rituals for your gentle daily rhythm, or Stats for charts and growth curves.'):coachMark('log','Log, Rituals & Stats','Everything you log lands in this timeline. Flip to Rituals for your gentle daily rhythm, or Stats for charts and growth curves.')}${todayOn()?allDays:seg}${body}</div>`;
 }
 
 function slider(label,key,min,max,val){
@@ -22590,7 +22593,7 @@ function albumStrip(selId,pickFn,uploadOnclick){
   gal=gal.slice(0,16);
   const up=`<div class="ps-up" onclick="${uploadOnclick}">${I.camera}<span>Upload</span></div>`;
   const thumbs=gal.map(p=>`<div class="ps-opt ${selId&&selId===p.photoId?'sel':''}" onclick="${pickFn}('${hArg(p.photoId)}')"><img src="${photoSrc(p.photoId)}"></div>`).join('');
-  return `<div class="ps-strip">${up}${thumbs}</div>${gal.length?'':'<div class="csub" style="margin-top:2px">No saved photos yet. Upload one, or add photos in the Album.</div>'}`;
+  return `<div class="ps-strip">${up}${thumbs}</div>${gal.length?'':'<div class="csub" style="margin-top:2px">No saved photos yet. Upload one, or add photos in '+albumPlace()+'.</div>'}`;
 }
 function cardPhotoFromId(pid){ const src=photoSrc(pid); if(!src)return; const img=new Image(); img.onload=ifStillHere(()=>{ cardDraft.photoData=img; cardDraft.photoId=pid; renderMemoryCardSheet(); }); img.src=src; }
 function cardPhoto(input){

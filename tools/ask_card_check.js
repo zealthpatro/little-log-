@@ -48,7 +48,7 @@ const EXPECTED_CALLS = 3;
 // Counted across every app/*.js, so a card hand-written in any other module is seen too.
 const MODULE_CEILING = 3;
 // The four tabs that open with a coach mark, and what each real call site must hand the card.
-const COACH_TABS = ['album', 'health', 'home', 'home', 'log'];   // home twice: today's Home and the new Today (homeAnswer) each have their own words
+const COACH_TABS = ['album', 'album', 'health', 'home', 'home', 'log', 'log'];   // three of them twice: the bar from before and Today's bar (homeAnswer) each have their own words for Home, the photos' place and the log's page
 const INSTALL_SPEC = { tint: 'feed', icon: 'addHome', btn: { act: 'addToHomeScreen', compact: true }, close: { label: 'Not now', act: 'dismissTip', args: ['install'] } };
 // What the team's card looks like when config names one (serverCard runs against this, check 13).
 const SERVER_CFG = { id: 'night-feeds', tint: 'sleep', icon: 'moon', title: 'Night feeds, shared', body: 'How two of you can split the nights.',

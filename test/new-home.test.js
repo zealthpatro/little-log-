@@ -11,6 +11,7 @@
  *   changed  How Bo has changed: once a week in the rhythm's place, away until tomorrow with ×, never after a loss
  *   settings from the picture to Night and to Log out, by finger; the two pages left as they were keep their gear
  *   doors    Log is gone from the bar and whole behind Today; Bo's picture opens what the gear did
+ *   words    six sentences that name the photos' place or the log's page say what the bar says: Moments and All days, or the Album and Log
  *   side     a feed opens on the other side and says why; water and solids wait before six months
  *   nap      one tap starts it, a real finger on Undo takes it back, the two corrections; links and twins still ask
  *   scene    a small painting beside the greeting, mornings and evenings only; never over a timer, a loss, or a gap where it did not load
@@ -267,6 +268,25 @@ function runner(browser, broken) {
       const seg = await p.evaluate(() => [...document.querySelectorAll('#scroll .seg-full')[0].querySelectorAll('button')].map((b) => { const g = document.createRange(); g.selectNodeContents(b); return [b.textContent, new Set([...g.getClientRects()].map((c) => Math.round(c.top))).size]; }));
       ok('inside Moments: Photos, Moments, Keepsakes, each on one line at 320', JSON.stringify(seg) === '[["Photos",1],["Moments",1],["Keepsakes",1]]', seg); await p.done();
     },
+    async words() {
+      // Six sentences send her to the photos' place or name the log's page. Each says what the bar says: Moments and All days on
+      // Today's bar, the Album and Log on the bar from before. The two first-visit hints are read as the page hands them over:
+      // whether a hint is drawn today is the teaching ledger's own question (app/teach.js), not this one.
+      const read = async (o) => { const p = await open(o);
+        const sheet = async (js) => { await run(p, js); await sleep(250); const t = await text(p, '#sheet.show'); await run(p, 'closeSheet()'); await sleep(150); return t; };
+        const r = { activity: await sheet('openActivity()'), picker: await sheet('openAvatarPicker()'), card: await sheet('openMemoryCard()') };
+        await run(p, "CubbyGuide.chapter('activity')"); await sleep(300); r.guide = await text(p, '.lg-get'); await run(p, 'CubbyGuide.close()'); await sleep(150);
+        r.marks = await p.evaluate(() => { const real = window.coachMark, got = {}; window.coachMark = function (tab, title) { got[tab] = title; return ''; };
+          try { go('album'); render(); go('log'); render(); } finally { window.coachMark = real; } go('home'); return got; });
+        await p.done(); return r; };
+      const A = /It lands in (Moments|the Album), ready to turn into a shareable card\./, P = /Add some in (Moments|the Album), then come back to pick a profile photo\./, C = /Upload one, or add photos in (Moments|the Album)\./, G = /^The photo lands in (Moments|your Album), ready to become something you keep\.$/;
+      const said = (r) => [(r.activity.match(A) || [])[1], (r.picker.match(P) || [])[1], (r.card.match(C) || [])[1], (r.guide.match(G) || [])[1], r.marks.album, r.marks.log];
+      const on = await read({}), off = await read({ off: true });
+      ok('on Today\'s bar: the activity sheet, both photo pickers and the guide say Moments, and the hints are headed Moments and All days',
+        JSON.stringify(said(on)) === JSON.stringify(['Moments', 'Moments', 'Moments', 'Moments', 'This is Moments', 'All days, Rituals & Stats']), said(on));
+      ok('on the bar from before they say the Album and Log, as they did',
+        JSON.stringify(said(off)) === JSON.stringify(['the Album', 'the Album', 'the Album', 'your Album', 'This is your Album', 'Log, Rituals & Stats']), said(off));
+    },
     async side() {
       const sheet = async (o) => { const p = await open(o); await run(p, 'openFeed();setFeedMethod("breast")'); return { p, on: () => p.evaluate(() => feedDraft.side), why: () => text(p, '.td-why') }; };
       let q = await sheet({}); ok('left last time: it opens on the right, and says why', (await q.on()) === 'right' && (await q.why()) === 'Left last time, 10:40 AM', [await q.on(), await q.why()]);
@@ -384,6 +404,13 @@ const COPIES = [
   ['there is no way back from All days', I, "${todayOn()?allDaysBack():''}", '', 'doors'],
   ['the picture opens only the children', I, 'if(todayOn()) return openPictureDoor();', '', 'doors'],
   ['a name inside Moments takes two lines', I, "['milestones','Moments']", "['milestones','Little moments']", 'doors'],
+  ['the activity sheet sends her to the Album', I, 'It lands in ${albumPlace()}, ready', 'It lands in the Album, ready', 'words'],
+  ['the profile picture sends her to the Album', I, 'Add some in ${albumPlace()}, then', 'Add some in the Album, then', 'words'],
+  ['the card\'s photo picker sends her to the Album', I, "or add photos in '+albumPlace()+'.</div>'", "or add photos in the Album.</div>'", 'words'],
+  ['the guide sends her to the Album', 'app/log-guide.js', "esc((CH[key].getToday && typeof window.todayOn === 'function' && window.todayOn()) ? CH[key].getToday : CH[key].get)", 'esc(CH[key].get)', 'words'],
+  ['Moments introduces itself as the Album', I, "coachMark('album','This is Moments',", "coachMark('album','This is your Album',", 'words'],
+  ['All days introduces itself as Log', I, "coachMark('log','All days, Rituals & Stats',", "coachMark('log','Log, Rituals & Stats',", 'words'],
+  ['the bar from before is told about Moments', I, "function albumPlace(){ return todayOn() ? 'Moments' : 'the Album'; }", "function albumPlace(){ return 'Moments'; }", 'words'],
   ['the feed opens on the same side again', T, "last.side==='left'?'right':last.side==='right'?'left':'both'", 'last.side', 'side'],
   ['the twin gets the other one\'s side', T, 'todayEvents(ids[0]).find', 'todayEvents(state.activeBabyId).find', 'side'],
   ['her own pick is turned back', T, "if(d.sideFor===key) return d.sideWhy||'';", '', 'side'],
