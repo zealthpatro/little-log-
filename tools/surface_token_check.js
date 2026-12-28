@@ -34,6 +34,7 @@
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { homeBefore, BEFORE } = require('../test/helpers/home-before.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const ROOT = path.dirname(__dirname);
 const BASE = (process.argv[2] || 'http://localhost:8123').replace(/\/$/, '');
@@ -44,8 +45,8 @@ const DAY = 86400000;
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + (typeof x === 'string' ? x : JSON.stringify(x)) : '')); } };
 
-/* Pinned clock, so a run at 02:00 and a run at 14:00 grade the same pixels. */
-const CLOCK = (() => { const d = new Date(); d.setHours(13, 0, 0, 0); return d.getTime(); })();
+/* Pinned clock, day and hour, so a run at 02:00 and a run at 14:00 grade the same pixels. */
+const CLOCK = new Date(2026, 11, 16, 13, 0, 0, 0).getTime();
 const OFFSET = CLOCK - Date.now();
 const now = CLOCK;
 
@@ -60,6 +61,23 @@ const seed = () => ({
   illnesses: [],
   settings: { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', seen: { home: 1, log: 1, album: 1, health: 1, welcome: 1 } },
   timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, pregnancy: null, notes: [],
+});
+
+/* The two homes, both measured: Today (what the code draws) and the Home from before (the way back, and the quiet home
+   after a loss). */
+const HOMES = [
+  { name: 'Today', before: false, bar: 'Today | Moments | Health' },
+  { name: 'the Home from before', before: true, bar: 'Home | Log | Album | Health' },
+];
+/* Today writes its answer on the page and lists the day in rows, so it needs entries the app can read (`time`, `end`).
+   The seed above dates its events with `at`, which the app does not read; it stays as it is for the Home from before,
+   whose floor was measured on it. These are today's, counted back from the pinned 13:00. */
+const todaySeed = () => Object.assign(seed(), {
+  events: [
+    { id: 'e1', babyId: 'b1', type: 'feed', time: now - 2 * 3600000, method: 'bottle', amount: 120, unit: 'ml', authorId: 'local' },
+    { id: 'e2', babyId: 'b1', type: 'diaper', time: now - 3600000, kind: 'wet', authorId: 'local' },
+    { id: 'e3', babyId: 'b1', type: 'sleep', time: now - 5 * 3600000, end: now - 3.5 * 3600000, authorId: 'local' },
+  ],
 });
 
 /* ------------------------------------------------------------------ the source half of the gate */
@@ -162,9 +180,10 @@ const GEO = (s) => {
   return n.length >= 3 ? n[1] + '/' + n[2] : '';
 };
 
-(async () => {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
+async function measured(browser, home) {
   const page = await browser.newPage();
+  if (home.before) await homeBefore(page);
+  const L = '[' + home.name + '] ';
   await page.evaluateOnNewDocument((shift) => {
     const R = Date;
     function D(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
@@ -175,16 +194,16 @@ const GEO = (s) => {
 
   const readTheme = async (theme) => {
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme === 'night' ? 'dark' : 'light' }]);
-    await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+    await page.goto(BASE + '/app/?e2e=1' + (home.before ? BEFORE : ''), { waitUntil: 'networkidle2', timeout: 40000 });
     await page.evaluate((s, t) => {
       localStorage.setItem('cubby-quick-uid', 'local');
       localStorage.setItem('little-log-v1', JSON.stringify(s));
       Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-theme') === 0) localStorage.removeItem(k); });
       localStorage.setItem('cubby-theme:local', t === 'night' ? 'night' : 'day');
-    }, seed(), theme);
+    }, home.before ? seed() : todaySeed(), theme);
     await page.reload({ waitUntil: 'networkidle2' });
     await sleep(1500);
-    return page.evaluate(() => {
+    return page.evaluate((before) => {
       const cs = getComputedStyle(document.documentElement);
       const tok = (n) => cs.getPropertyValue(n).trim();
       const out = { theme: document.documentElement.getAttribute('data-theme') || 'day', shadows: [], radii: [], tokens: {} };
@@ -203,38 +222,56 @@ const GEO = (s) => {
       });
       const sc = document.querySelector('.scroll') || document.querySelector('#scroll');
       out.inset = sc ? getComputedStyle(sc).paddingLeft : null;
-      out.homeReady = document.querySelectorAll('#scroll .since-card').length === 3
-        && document.querySelectorAll('#scroll .actions .action').length > 0;
+      /* "This home really drew its structure": the three answers as cards before; on Today the sentence, at least one
+         of the last-three rows under it, and the quick log tiles. */
+      const n = (q) => document.querySelectorAll(q).length;
+      out.built = before ? { sinceCards: n('#scroll .since-card'), tiles: n('#scroll .actions .action') }
+        : { answer: n('#scroll .home-answer .td-answer h2'), rows: n('#scroll .td-answer .td-row'),
+          tiles: n('#scroll .home-answer .actions .action'), dayRows: n('#scroll .home-answer .tl-item') };
+      out.homeReady = before ? out.built.sinceCards === 3 && out.built.tiles > 0
+        : out.built.answer === 1 && out.built.rows > 0 && out.built.tiles > 0;
+      out.bar = [...document.querySelectorAll('.nav .nav-btn')].map((b) => b.innerText.trim()).join(' | ');
+      out.todayOn = typeof todayOn === 'function' ? todayOn() : null;
       return out;
-    });
+    }, home.before);
   };
 
   const day = await readTheme('day');
   const night = await readTheme('night');
 
-  console.log('\n5. MEASURED at 390px: every rendered drop shadow is one of the six heights');
+  console.log('\n' + L + '5. MEASURED at 390px: every rendered drop shadow is one of the six heights');
+  for (const m of [day, night]) {
+    ok(L + '(' + m.theme + ') this is the home being graded, by its bar and its switch',
+      m.bar === home.bar && m.todayOn === !home.before, { bar: m.bar, todayOn: m.todayOn });
+  }
   /* The presence floor, recalibrated 2026-09-24. It used to be `m.shadows.length >= 15`, a number
-     that measured the PREVIOUS home screen's shadow density. The Today rework deliberately drops
-     box-shadow on the since-row, the cards, the actions and the strip and uses 1px borders instead,
-     so it renders 14 and the old floor failed a correct design for four weeks without anyone seeing
-     why. Two halves, because neither is sufficient alone:
+     that measured the PREVIOUS home screen's shadow density. The September rework (now the Home from
+     before) deliberately drops box-shadow on the since-row, the cards, the actions and the strip and
+     uses 1px borders instead, so it renders 14 and the old floor failed a correct design for four
+     weeks without anyone seeing why. Two halves, because neither is sufficient alone:
        homeReady   - the home actually rendered its structure (a count cannot tell a home from a stub)
        SHADOW_FLOOR- enough shadows survive that "every shadow is one of the six heights" below is a
                      real measurement and not a vacuous pass over an almost-empty set.
      Calibrated by measurement, not by taste: 14 on this screen, 1 on a control tree with the
      elevation scale collapsed to a single token shadow. Proven red on that control and green here
      BEFORE the number was committed. If you move this floor, re-run that pair; a floor of 1 (which
-     is where an earlier draft of this edit left it) lets a collapsed scale report itself healthy. */
+     is where an earlier draft of this edit left it) lets a collapsed scale report itself healthy.
+
+     One floor for both homes. The count is over the whole page, not just the first screen. On Today the answer and the
+     quick log tiles cast nothing (they are written on the page, or drawn with a 1px border), and each of the day's
+     rows (.tl-item, --elev-card) casts one. A run with no day rows counted 11; the three entries seeded here add three.
+     That is reckoned from the stylesheet and not yet measured in a browser. */
   const SHADOW_FLOOR = 12;
   const hasRenderedSurfaces = (m) => m.homeReady && m.shadows.length >= SHADOW_FLOOR;
   for (const m of [day, night]) {
     const label = m.theme === 'night' ? 'night' : 'day';
     /* Presence first. An absence assertion on a page that rendered nothing is a lie that passes. */
-    ok('[' + label + '] the app rendered and is casting shadows to measure', hasRenderedSurfaces(m),
-      { homeReady: m.homeReady, shadowedElements: m.shadows.length, floor: SHADOW_FLOOR });
+    ok(L + '[' + label + '] the app rendered and is casting shadows to measure', hasRenderedSurfaces(m),
+      { homeReady: m.homeReady, built: m.built, shadowedElements: m.shadows.length, floor: SHADOW_FLOOR,
+        which: m.shadows.map((s) => s.sel).join(' ') });
     const scaleGeo = new Set(['--elev-chip', '--elev-card', '--elev-lift', '--elev-float', '--elev-over', '--elev-modal']
       .map((n) => GEO(m.tokens[n])).filter(Boolean));
-    ok('[' + label + '] the six levels resolve to six distinct geometries', scaleGeo.size === 6, [...scaleGeo]);
+    ok(L + '[' + label + '] the six levels resolve to six distinct geometries', scaleGeo.size === 6, [...scaleGeo]);
     /* A ring is not a shadow. The pulse keyframes on the timer banner and the day-surface animate a
        0-offset 0-blur spread outward, and the selection rings do the same standing still; both are
        decoration drawn with box-shadow because CSS has no other way to draw a border that does not
@@ -242,40 +279,40 @@ const GEO = (s) => {
        checks the exemption cannot be abused: a ring has to actually BE a ring. */
     const rings = m.shadows.filter((s) => GEO(s.v) === '0/0');
     const drops = m.shadows.filter((s) => GEO(s.v) !== '0/0');
-    ok('[' + label + '] every box-shadow exempted as a ring really has no offset and no blur',
+    ok(L + '[' + label + '] every box-shadow exempted as a ring really has no offset and no blur',
       m.shadows.length > 0 && rings.every((s) => /^rgba?\([^)]*\)\s+0px\s+0px\s+0px/.test(s.v)), rings.map((s) => s.sel + ' ' + s.v).slice(0, 4));
     const strays = drops.filter((s) => !GEO(s.v) || !scaleGeo.has(GEO(s.v)));
-    ok('[' + label + '] no rendered element casts a shadow that is not on the scale', strays.length === 0,
+    ok(L + '[' + label + '] no rendered element casts a shadow that is not on the scale', strays.length === 0,
       strays.map((s) => s.sel + ' ' + s.v).slice(0, 6));
     const usedGeo = new Set(drops.map((s) => GEO(s.v)));
-    ok('[' + label + '] and more than one height is actually in use, so the app is not flat',
+    ok(L + '[' + label + '] and more than one height is actually in use, so the app is not flat',
       usedGeo.size >= 3, usedGeo.size + ' heights on screen');
   }
 
-  console.log('\n6. MEASURED: height is a constant, colour is a theme');
+  console.log('\n' + L + '6. MEASURED: height is a constant, colour is a theme');
   /* This is the property a real elevation scale has and twenty-one hand-written triples cannot: the
      same card sits the same distance off the page in both themes, and only the light changes. */
   const geoOf = (m) => [...new Set(m.shadows.map((s) => GEO(s.v)))].sort().join(' | ');
-  ok('the set of shadow geometries is byte-identical between day and night', geoOf(day) === geoOf(night),
+  ok(L + 'the set of shadow geometries is byte-identical between day and night', geoOf(day) === geoOf(night),
     'day: ' + geoOf(day) + '\n         night: ' + geoOf(night));
   const colOf = (m) => (/(rgba?\([^)]*\))/.exec(m.shadows.map((s) => s.v).join(' ')) || [])[1];
-  ok('and the shadow colour is NOT identical, because night casts a different light',
+  ok(L + 'and the shadow colour is NOT identical, because night casts a different light',
     colOf(day) !== colOf(night), 'day ' + colOf(day) + ' / night ' + colOf(night));
 
-  console.log('\n7. MEASURED: the card radius and the page inset');
-  ok('the card radius measures 16px on the element, not just in the token', day.tokens['--r-card'] === '16px', day.tokens['--r-card']);
+  console.log('\n' + L + '7. MEASURED: the card radius and the page inset');
+  ok(L + 'the card radius measures 16px on the element, not just in the token', day.tokens['--r-card'] === '16px', day.tokens['--r-card']);
   const cards = day.radii.filter((r) => r.v === '16px');
-  ok('and real elements are wearing it', cards.length >= 5, cards.length + ' elements at 16px: ' + cards.slice(0, 5).map((c) => c.sel).join(', '));
-  ok('the page inset measures the gutter the token claims', day.inset === day.tokens['--gutter'],
+  ok(L + 'and real elements are wearing it', cards.length >= 5, cards.length + ' elements at 16px: ' + cards.slice(0, 5).map((c) => c.sel).join(', '));
+  ok(L + 'the page inset measures the gutter the token claims', day.inset === day.tokens['--gutter'],
     'inset ' + day.inset + ' vs --gutter ' + day.tokens['--gutter']);
   /* A pill has to actually be a pill. --r-pill went onto .toast and .chip on the argument that their
      30px was already past half their height; if a taller element takes it that argument breaks. */
   const pills = day.radii.filter((r) => parseFloat(r.v) >= 999);
-  ok('every element on --r-pill is short enough that a pill is what it looks like',
+  ok(L + 'every element on --r-pill is short enough that a pill is what it looks like',
     pills.length > 0 && pills.every((p) => p.h <= 64), pills.filter((p) => p.h > 64).map((p) => p.sel + ' h=' + p.h));
-  ok('and something is actually using --r-pill', pills.length >= 1, pills.length + ' pills');
+  ok(L + 'and something is actually using --r-pill', pills.length >= 1, pills.length + ' pills');
 
-  console.log('\n8. MEASURED: the print path still erases every shadow');
+  console.log('\n' + L + '8. MEASURED: the print path still erases every shadow');
   /* The elevation tokens nest var(--shadow) inside themselves, and @media print sets
      --shadow:transparent to keep the doctor report from printing grey smears around every card.
      Custom-property substitution is lazy, so this still works, but "still works" is a claim and this
@@ -289,15 +326,21 @@ const GEO = (s) => {
     if (e) e.setAttribute('data-shadow-probe', '1');
     return e ? getComputedStyle(e).boxShadow : null;
   });
-  ok('a card is casting a real shadow on screen to begin with', !!shadowOn && shadowOn !== 'none' && !/rgba\([^)]*,\s*0\)/.test(shadowOn), shadowOn);
+  ok(L + 'a card is casting a real shadow on screen to begin with', !!shadowOn && shadowOn !== 'none' && !/rgba\([^)]*,\s*0\)/.test(shadowOn), shadowOn);
   await page.emulateMediaType('print');
   await sleep(300);
   const shadowPrint = await page.evaluate(() => {
     const e = document.querySelector('[data-shadow-probe]');
     return e ? getComputedStyle(e).boxShadow : null;
   });
-  ok('and printing turns that shadow fully transparent, through the new token', /rgba\([^)]*,\s*0\)/.test(String(shadowPrint)), shadowPrint);
+  ok(L + 'and printing turns that shadow fully transparent, through the new token', /rgba\([^)]*,\s*0\)/.test(String(shadowPrint)), shadowPrint);
   await page.emulateMediaType(null);
+  await page.close();
+}
+
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
+  for (const home of HOMES) await measured(browser, home);
 
   if (REPORT) {
     console.log('\nelevation: ' + elev.map((e) => e.name.replace('--elev-', '') + ' ' + e.y + '/' + e.blur).join(' · '));

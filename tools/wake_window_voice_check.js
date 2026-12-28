@@ -39,6 +39,11 @@
  *   TWO PARENTS, TWO BABIES. The allowance is per person AND per baby: one twin must not eat the
  *   other twin's promise, and a partner arriving later gets her own two turns. Sections 8 and 14.
  *
+ * BOTH HOMES. The line is the same code on Today and on the Home from before, so this file runs twice in
+ * tools/gates.js: as the code has it (Today), and with --home-before (the gate wake-window-before). Today has one
+ * more voice of this shape, the note that Settings moved behind the baby's picture. Sections 1 to 18 are for a
+ * parent who has answered it; section 19 is the two together.
+ *
  *   PORT=9657 node tools/serve.js &
  *   node tools/wake_window_voice_check.js http://localhost:9657
  *   node tools/wake_window_voice_check.js http://localhost:9657 --self-test
@@ -47,6 +52,7 @@
  * the probe that covers it to flip. A gate nobody has watched fail is not evidence.
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { homeAsAsked, homeIsAsAsked, ASKED, ASKED_NAME, BEFORE_ASKED } = require('../test/helpers/home-before.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const ARGS = process.argv.slice(2);
 const BASE = ARGS.filter((a) => a.indexOf('--') !== 0)[0] || 'http://localhost:9657';
@@ -116,10 +122,19 @@ async function pinnedPage(browser, hh, mm) {
     window.Date = D;
   }, clock - Date.now());
   await page.setViewport({ width: 390, height: 844 });
-  await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+  await homeAsAsked(page);
+  await page.goto(BASE + '/app/?e2e=1' + ASKED, { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
   return page;
 }
+/* The page's clock moved on by so many minutes, on top of where it stands; a repaint is asked for separately. A reload
+   puts the pinned hour back, so this never outlives the load it was used after. */
+const TICK = (mins) => {
+  const R = Date, sh = mins * 60000;
+  function D(...a) { return a.length === 0 ? new R(R.now() + sh) : new R(...a); }
+  D.prototype = R.prototype; D.now = () => R.now() + sh; D.parse = R.parse; D.UTC = R.UTC;
+  window.Date = D;
+};
 
 /* Every probe a page can answer, bound to one page. Reads the real rendered nodes. Never
    document.body.textContent: the inline script is IN the body and would happily match every string
@@ -144,8 +159,10 @@ function probes(page) {
          screen is the opposite of calm. Every section below is about the wake-window line on its
          own, so this person has already been told what home answers. Section 16 is the one that
          removes this and tests the collision. */
+      /* Today's note about the picture is the same again: one more voice of this shape on home, which this line and
+         the note take in turns. She has answered it. Section 19 is the one that has not. */
       if (!keep) { try { const m = JSON.parse(localStorage.getItem('cubby-seen-local') || '{}');
-        m.tip_firstentry = 1; localStorage.setItem('cubby-seen-local', JSON.stringify(m)); } catch (e) {} }
+        m.tip_firstentry = 1; m.tip_picturedoor = 1; localStorage.setItem('cubby-seen-local', JSON.stringify(m)); } catch (e) {} }
       if (!keep) Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-ww-') === 0) localStorage.removeItem(k); });
       Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-theme') === 0) localStorage.removeItem(k); });
     }, s, !!keepPrefs, !!cardUp);
@@ -158,7 +175,7 @@ function probes(page) {
      measuring the deference instead of the thing it names. */
   const knowsHome = (u) => page.evaluate((x) => {
     try { const k = 'cubby-seen-' + x; const m = JSON.parse(localStorage.getItem(k) || '{}');
-      m.tip_firstentry = 1; localStorage.setItem(k, JSON.stringify(m)); } catch (e) {}
+      m.tip_firstentry = 1; m.tip_picturedoor = 1; localStorage.setItem(k, JSON.stringify(m)); } catch (e) {}
   }, u || 'local');
   const lines = (uid) => page.evaluate((u) => {
     const els = Array.from(document.querySelectorAll('.ww-line'));
@@ -210,6 +227,14 @@ function probes(page) {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
   const page = await pinnedPage(browser, 13, 0);
   const { load, lines, stopANap, clickX, toLog, toHome, knowsHome, card } = probes(page);
+
+  console.log('\n0. the home this run was sent to grade');
+  {
+    await load(seed());
+    const bar = await page.evaluate(() => Array.from(document.querySelectorAll('.nav .nav-btn')).map((b) => b.innerText.trim()).join(' | '));
+    ok('it is ' + ASKED_NAME + ', by its switch and by its bar',
+      (await homeIsAsAsked(page)) && bar === (BEFORE_ASKED ? 'Home | Log | Album | Health' : 'Today | Moments | Health'), bar);
+  }
 
   console.log('\n1. the first nap of a baby\'s life gets an answer instead of an empty slot');
   {
@@ -697,6 +722,81 @@ function probes(page) {
     await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
   }
 
+  /* Section 19 and its two probes. She has NOT answered the note about the picture. */
+  const unanswered = async (s) => {
+    await load(s);
+    await page.evaluate(() => { try { const m = JSON.parse(localStorage.getItem('cubby-seen-local') || '{}');
+      delete m.tip_picturedoor; localStorage.setItem('cubby-seen-local', JSON.stringify(m)); } catch (e) {} });
+    await page.reload({ waitUntil: 'networkidle2' }); await sleep(1200);
+  };
+  // Every line of this shape on home, by what it is; whether the note is answered; and where the first tile stands.
+  const voices = () => page.evaluate(() => ({
+    said: Array.from(document.querySelectorAll('.ww-line')).map((e) => e.getAttribute('data-tip')
+      || (/slept again between/.test(e.textContent) ? 'range' : /usually stays awake/.test(e.textContent) ? 'promise' : 'another')),
+    answered: hasSeen('tip_picturedoor'),
+    feed: (() => { const t = document.querySelector('#scroll .actions .action'); return t ? Math.round(t.getBoundingClientRect().top) : null; })(),
+  }));
+  // ENOUGH, and she woke ten minutes ago: too soon for the range, which is due from twenty.
+  const WOKE_10 = ENOUGH.concat([{ id: 'today', babyId: 'b1', type: 'sleep', time: now - 100 * MIN, end: now - 10 * MIN }]);
+
+  console.log('\n19. the note about the picture and this line take turns, and neither moves under her thumb');
+  {
+    /* Today moved Settings behind the baby's picture and says so once, in a note of this shape above the quick log.
+       One voice at a time: the note stands aside while this line is up and for the rest of that visit, it is there the
+       next time she arrives, and while it is up a range the clock brings waits for her next arrival. The promise is
+       hers (she has just stopped a nap), so it does not wait. The Home from before has no such note, its gear is
+       where it was: there this section holds that none is drawn and that the line comes and goes as it always did. */
+    const arrive = async () => { await toLog(); await toHome(); };
+
+    // The range is already up when she arrives.
+    await unanswered(seed({ events: ENOUGH_AWAKE }));
+    let v = await voices();
+    if (BEFORE_ASKED) {
+      ok('the Home from before draws no note about the picture: the range is the one line', v.said.join() === 'range', v);
+    } else {
+      ok('the range is up when she arrives, and the note stands aside: one line, not two', v.said.join() === 'range', v);
+      ok('standing aside is not being answered', v.answered === false, v);
+      ok('the range has its × to close it', (await clickX('.ww-line .ww-x')) === true);
+      await sleep(300);
+      v = await voices();
+      ok('closed, and nothing steps into its place under her thumb', v.said.length === 0, v);
+      await arrive();
+      v = await voices();
+      ok('the next time she arrives the note is there: it stood aside, it was never lost', v.said.join() === 'picturedoor' && v.answered === false, v);
+    }
+
+    // The note is up first, and then the clock makes the range due.
+    await unanswered(seed({ events: WOKE_10 }));
+    const b0 = await voices();
+    await page.evaluate(TICK, 15); await page.evaluate(() => render()); await sleep(300);
+    const b1 = await voices();
+    if (BEFORE_ASKED) {
+      ok('the Home from before: ten minutes after waking it is quiet', b0.said.length === 0, b0);
+      ok('and a quarter of an hour on the clock brings the range, as it always did', b1.said.join() === 'range', b1);
+    } else {
+      ok('ten minutes after waking there is no range yet, and the note is up', b0.said.join() === 'picturedoor', b0);
+      ok('a quarter of an hour on the range is due, and it waits: the note is still the one line', b1.said.join() === 'picturedoor', b1);
+      ok('so the tiles are where they were', b0.feed !== null && Math.abs(b1.feed - b0.feed) <= 1, { before: b0.feed, after: b1.feed });
+      await arrive();
+      const b2 = await voices();
+      ok('it has its turn when she next arrives, the note aside and still not answered', b2.said.join() === 'range' && b2.answered === false, b2);
+    }
+
+    // The promise: she stops a nap herself while the note is up.
+    await unanswered(seed({ events: [{ id: 'f1', babyId: 'b1', type: 'feed', method: 'bottle', amount: 90, unit: 'ml', time: now - 30 * MIN }] }));
+    const c0 = await voices();
+    await stopANap(45);
+    const c1 = await voices(), cl = await lines();
+    if (BEFORE_ASKED) {
+      ok('the Home from before: quiet, then the promise after the nap she stopped', c0.said.length === 0 && c1.said.join() === 'promise', { c0, c1 });
+    } else {
+      ok('with one feed logged and nothing else to say, the note is up', c0.said.join() === 'picturedoor', c0);
+      ok('the nap she stops herself gets its promise at once and alone: the note stands aside for it', c1.said.join() === 'promise' && c1.answered === false, c1);
+      ok('and the turn is spent on a line she saw', cl.spent === 1, cl);
+    }
+    await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
+  }
+
   ok('no page errors throughout', errs.length === 0, errs.slice(0, 3));
 
   /* ---- --self-test: put the pre-fix behaviour back in a live page and require the probe to flip ----
@@ -771,11 +871,34 @@ function probes(page) {
     const hid = await lines();
     chk('with the line asked behind the card a turn is spent unseen, so section 18 can fail', hid.n === 0 && hid.spent === 1, hid);
     await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
+
+    if (!BEFORE_ASKED) {
+      /* (g) the one-voice rule gone altogether: the note is drawn whatever else is up, and nothing waits for it.
+         _todayNote is today.js's own record of this arrival; the note as it was before the rule had none. */
+      await unanswered(seed({ events: ENOUGH_AWAKE }));
+      await page.evaluate(() => {
+        const orig = window.movedLine;
+        window.todayNoteHolds = function () { return false; };
+        window.movedLine = function () { _todayNote = 0; return orig(false); };
+        render();
+      });
+      await sleep(300);
+      const two = await voices();
+      chk('with the rule gone the range and the note stand together, so section 19 can fail', two.said.length === 2, two.said);
+
+      // (h) the range no longer waits while the note is up: it comes by the clock and the note is gone from under her thumb.
+      await unanswered(seed({ events: WOKE_10 }));
+      await page.evaluate(() => { window.todayNoteHolds = function () { return false; }; });
+      await page.evaluate(TICK, 15); await page.evaluate(() => render()); await sleep(300);
+      const pushed = await voices();
+      chk('with the range no longer waiting it pushes the note out while she is looking, so section 19 can fail', pushed.said.join() === 'range', pushed.said);
+      await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
+    }
   }
 
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
-  if (SELF_TEST) console.log('self-test: ' + (selfBad ? selfBad + ' probe(s) could not go red' : 'all six rules proved failable'));
+  if (SELF_TEST) console.log('self-test: ' + (selfBad ? selfBad + ' probe(s) could not go red' : 'all ' + (BEFORE_ASKED ? 'six' : 'eight') + ' rules proved failable'));
   console.log((fail || selfBad) ? 'WAKE-WINDOW-VOICE: FAIL' : 'WAKE-WINDOW-VOICE: PASS');
   process.exit((fail || selfBad) ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

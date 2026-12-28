@@ -29,6 +29,15 @@
  *     removed, no banner, no "night mode";
  *   - the pregnancy home, an empty album, a single photo, a save and a reload are all untouched.
  *
+ * BOTH HOMES (29 Dec 2026). This file runs twice in tools/gates.js: on Today, as the code has it, and with
+ * --home-before on the Home from before (the gate night-home-before). Nearly every row is the same on both. Two differ,
+ * because Today has the answer above the tiles and the photo under the day:
+ *   - the tiles against the nav. Before: all five clear it. Today, in a parent's first days with it (the note that
+ *     Settings moved behind the picture still up): the first four whole, the fifth with a finger's height above the nav;
+ *     once she has answered the note, all five clear it;
+ *   - the photo. Before: its top is on the first screen. Today: it is whole one screen down.
+ * The day is pinned with the hour (Wednesday 16 December 2026), so no row is graded by the date it runs on.
+ *
  * Pass the base URL. There is no default, because a gate that quietly grades whatever is already
  * listening on a shared port has graded the wrong tree in this repo before.
  *
@@ -36,6 +45,7 @@
  *   node tools/night_home_check.js http://localhost:9317
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { homeAsAsked, homeIsAsAsked, ASKED, ASKED_NAME, BEFORE_ASKED } = require('../test/helpers/home-before.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv[2];
 if (!BASE) { console.error('usage: node tools/night_home_check.js http://localhost:<port>'); process.exit(2); }
@@ -48,10 +58,10 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { 
 /* One 1x1 jpeg, three ids. The bytes do not matter; what matters is that heroPhotos() returns more
    than one, because a single photo never had a timer to stop and would pass this gate by accident. */
 const PX = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
-const photoRows = (n) => Array.from({ length: n }, (_, i) => ({ id: 'ph' + i, babyId: 'b1', photoId: 'p' + i, at: Date.now() - i * DAY }));
+const photoRows = (n) => Array.from({ length: n }, (_, i) => ({ id: 'ph' + i, babyId: 'b1', photoId: 'p' + i, at: clockAt(3, 0) - i * DAY }));
 const photoBytes = (n) => Array.from({ length: n }, (_, i) => 'p' + i).reduce((m, k) => (m[k] = PX, m), {});
 
-const clockAt = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.getTime(); };
+function clockAt(h, m) { return new Date(2026, 11, 16, h, m, 0, 0).getTime(); }   // the hour, on a pinned day
 
 const seed = (now, over) => Object.assign({
   babies: [{ id: 'b1', name: 'Robin', birth: now - 60 * DAY, sex: 'F', routines: [], doctors: [], allergies: [] }],
@@ -140,19 +150,21 @@ const TICK = (mins) => {
       window.Date = D;
     }, shift);
     await page.setViewport({ width: 390, height: 844 });
-    await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+    await homeAsAsked(page);
+    await page.goto(BASE + '/app/?e2e=1' + ASKED, { waitUntil: 'networkidle2', timeout: 40000 });
     await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
     return page;
   };
-  const load = async (page, s, bytes) => {
-    await page.evaluate((x, b) => {
+  // `more`: what else she has already seen or answered, on top of the tabs' first-run marks.
+  const load = async (page, s, bytes, more) => {
+    await page.evaluate((x, b, more) => {
       localStorage.setItem('little-log-v1', JSON.stringify(x));
       localStorage.setItem('little-log-photos-v1', JSON.stringify(b || {}));
       /* seen moved to a per-person localStorage key; the copy in state.settings is inert now, so
          seeding only that one left every case below rendering a first-run screen. */
-      localStorage.setItem('cubby-seen-local', JSON.stringify({ home: 1, log: 1, album: 1, health: 1, welcome: 1 }));
+      localStorage.setItem('cubby-seen-local', JSON.stringify(Object.assign({ home: 1, log: 1, album: 1, health: 1, welcome: 1 }, more)));
       Object.keys(localStorage).forEach((k) => { if (k.indexOf('cubby-theme') === 0) localStorage.removeItem(k); });
-    }, s, bytes || {});
+    }, s, bytes || {}, more || {});
     await page.reload({ waitUntil: 'networkidle2' });
     await sleep(1400);
   };
@@ -165,6 +177,9 @@ const TICK = (mins) => {
   {
     await load(night, seed(clockAt(3, 12)), photoBytes(3));
     const r = await night.evaluate(READ);
+    const bar = await night.evaluate(() => Array.from(document.querySelectorAll('.nav .nav-btn')).map((b) => b.innerText.trim()).join(' | '));
+    ok('(this run is on ' + ASKED_NAME + ', by its switch and by its bar)',
+      (await homeIsAsAsked(night)) && bar === (BEFORE_ASKED ? 'Home | Log | Album | Health' : 'Today | Moments | Health'), bar);
     ok('the quick log heading is on the page at all', r.iTitle >= 0, r.sig);
     ok('the hero is on the page at all', r.iHero >= 0, r.sig);
     ok('the heading comes before the photo', r.iTitle >= 0 && r.iHero >= 0 && r.iTitle < r.iHero, { iTitle: r.iTitle, iHero: r.iHero });
@@ -181,7 +196,27 @@ const TICK = (mins) => {
     ok('and none of their subtitles is clipped by the nav', three.length === 3 && three.filter((t) => t.hintBottom !== null && t.hintBottom <= r.navTop).length === 3, { three, navTop: r.navTop });
     /* Not just the three. The last tile in the row was losing its bottom third to the nav, which is
        the same defect one seat along, and it is the tile a customised row can put Feed in. */
-    ok('every tile in the row clears the nav, not only the three', r.tiles.length > 0 && r.tiles.filter((t) => t.bottom <= r.navTop).length === r.tiles.length, { tiles: r.tiles, navTop: r.navTop });
+    const allClear = (x) => x.tiles.length === 5 && x.tiles.filter((t) => t.bottom <= x.navTop).length === 5;
+    const noteUp = (page) => page.evaluate(() => document.querySelectorAll('#scroll .ww-line[data-tip="picturedoor"]').length);
+    if (BEFORE_ASKED) {
+      ok('every tile in the row clears the nav, not only the three', allClear(r), { tiles: r.tiles, navTop: r.navTop });
+      ok('(the Home from before has no note about the picture above them)', (await noteUp(night)) === 0);
+    } else {
+      /* Today. Above the tiles stands the answer, and in her first days with it the note that Settings moved behind the
+         picture: this seed has answered nothing, so the note is up, which is the tallest this page starts out. Then the
+         fifth tile (the one she can put anything in) keeps a finger's height above the nav, its name with it; with the
+         note answered, as it is for good after one tap, the whole row clears the nav as it did before. */
+      const fifth = r.tiles[4];
+      ok('the note about the picture is up in this state, above the tiles', (await noteUp(night)) === 1);
+      ok('with it up the first four tiles are still whole above the nav', r.tiles.length === 5 && r.tiles.slice(0, 4).filter((t) => t.bottom <= r.navTop).length === 4, { tiles: r.tiles, navTop: r.navTop });
+      ok('and the fifth keeps at least 44 px above it', !!fifth && r.navTop - fifth.top >= 44, { fifth, navTop: r.navTop });
+      const answered = await openAt(3, 12);
+      await load(answered, seed(clockAt(3, 12)), photoBytes(3), { tip_picturedoor: 1 });
+      const a = await answered.evaluate(READ);
+      ok('once she has answered it the note is gone', (await noteUp(answered)) === 0);
+      ok('and every tile in the row clears the nav, not only the three', allClear(a), { tiles: a.tiles, navTop: a.navTop });
+      await answered.close();
+    }
     nightTiles = r.tiles; nightNav = r.navTop;
   }
 
@@ -219,7 +254,22 @@ const TICK = (mins) => {
        screen, which is exactly where this layout put it before the tips line moved down with it:
        heroTop 795 against a nav at 746, zero pixels of her baby's face, at scrollTop 0. Full size
        and undimmed is not the same claim as visible, so this asserts the pixels. */
-    ok('and the top of the photo is on screen, not parked behind the nav', before.heroTop !== null && before.navTop !== null && before.heroTop < before.navTop, { heroTop: before.heroTop, navTop: before.navTop });
+    if (BEFORE_ASKED) {
+      ok('and the top of the photo is on screen, not parked behind the nav', before.heroTop !== null && before.navTop !== null && before.heroTop < before.navTop, { heroTop: before.heroTop, navTop: before.navTop });
+    } else {
+      /* On Today the photo stands under the day, by design: the first screen is the answer and the tiles. So the claim
+         here is the one a thumb makes: one screen down (the height she can see, header to nav) it is there, whole. */
+      const one = await night.evaluate(() => {
+        const s = document.getElementById('scroll'), top = Math.round(s.getBoundingClientRect().top), nav = Math.round(document.querySelector('.nav').getBoundingClientRect().top);
+        s.scrollTo({ top: nav - top, behavior: 'instant' });
+        const h = document.querySelector('#scroll .hero').getBoundingClientRect();
+        const out = { screen: nav - top, scrolled: Math.round(s.scrollTop), heroTop: Math.round(h.top), heroBottom: Math.round(h.bottom), top: top, navTop: nav };
+        s.scrollTo({ top: 0, behavior: 'instant' });
+        return out;
+      });
+      ok('on Today the photo is not on the first screen', before.heroTop !== null && before.heroTop >= before.navTop, { heroTop: before.heroTop, navTop: before.navTop });
+      ok('and one screen down it is whole, between the header and the nav', one.scrolled === one.screen && one.heroTop >= one.top && one.heroBottom <= one.navTop, one);
+    }
     ok('no interval is armed', before.running === false, before.running);
     await sleep(10000);                       // two and a bit turns of the 4500ms carousel
     const after = await night.evaluate(READ);

@@ -57,6 +57,7 @@
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { homeBefore, BEFORE } = require('../test/helpers/home-before.js');
 
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -96,6 +97,10 @@ if (SELFTEST) {
     ['the distance from the AI-default cream is flattering', (s) => s.replace('**7/255**', '**3/255**'), false],
     ['the cited skill path is moved to a skill the sentence does not name', (s) => s.replace('/skills/frontend-design/SKILL.md', '/skills/frontend-designs/SKILL.md'), false],
     ['a measured component geometry is stale', (s) => s.replace('| `.icon-btn` | 44 x 44 |', '| `.icon-btn` | 48 x 48 |'), true],
+    ['the bar item is still the width it had with four tabs', (s) => s.replace('| `.nav-btn` | 114 x 58 |', '| `.nav-btn` | 85.5 x 58 |'), true],
+    ['the bar item of the Home from before is stale', (s) => s.replace('**85.5** wide', '**86** wide'), true],
+    ["Today's greeting drifts by 1px", (s) => s.replace('`.td-greet`: **14px**', '`.td-greet`: **15px**'), false],
+    ['the greeting beside the painted scene drifts by 1px', (s) => s.replace('`.td-top:has(.td-scene) .td-greet` **18px**', '`.td-top:has(.td-scene) .td-greet` **19px**'), false],
     ['a sentence around a number is REWORDED, and the number is untouched',
       (s) => s.replace(/They\s*\nare the smear between card and control/, 'They are the smear between a card corner and a control corner'), false, 'green'],
     ['a ratchet label is REWORDED and its number is untouched',
@@ -325,6 +330,13 @@ function checkScale(label, section, prefix, unit, docUnitStrip) {
   eq('the home greeting token is the size the doc says it is', dGreet, greetSrc ? +greetSrc[1] : null);
   ok('and the home greeting uses a declared step on the scale',
     dGreet !== undefined && Object.values(declared).includes(dGreet), dGreet + ' vs scale ' + JSON.stringify(Object.values(declared)));
+  /* Today has a greeting of its own (.td-greet), and a second size for it on the mornings and evenings when the painted
+     scene stands beside it. The .greeting above is the Home from before, which config can still bring back. */
+  const pxOf = (role) => { const m = role && MAIN.match(new RegExp(role[1] + ':\\s*(\\d+)px')); return m ? +m[1] : null; };
+  const dToday = D.after(sec(1), '.td-greet', 'px');
+  const dScene = D.after(sec(1), '.td-top:has(.td-scene) .td-greet', 'px');
+  eq('the greeting on Today is the size the doc says it is', dToday, pxOf(MAIN.match(/\n\.td-greet\{font-size:var\((--fs-[a-z]+)\)/)));
+  eq('and so is the greeting beside the painted scene', dScene, pxOf(MAIN.match(/\.td-top:has\(\.td-scene\) \.td-greet\{[^}]*?font-size:var\((--fs-[a-z]+)\)/)));
 
   console.log('\n2. the token census in the doc IS the token census in the code');
   const s2 = sec(2);
@@ -595,33 +607,50 @@ function checkScale(label, section, prefix, unit, docUnitStrip) {
     process.exit(fail ? 1 : 0);
   }
 
-  console.log('\n7. measured in a real browser at 390px, both themes');
+  console.log('\n7. measured in a real browser at 390px, both themes, on Today and on the Home from before');
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
-  const CLOCK = (() => { const d = new Date(); d.setHours(13, 0, 0, 0); return d.getTime(); })();
-  const OFFSET = CLOCK - Date.now(); const now = CLOCK; const DAY = 86400000;
-  const seed = () => ({
+  const CLOCK = new Date(2026, 11, 16, 13, 0, 0, 0).getTime();   // the hour and the day: Wednesday 16 December 2026
+  const DAY = 86400000;
+  const seed = (now) => ({
     babies: [{ id: 'b1', name: 'Robin', birth: now - 60 * DAY, sex: 'F', routines: [], doctors: [], allergies: [] }],
     activeBabyId: 'b1', events: [{ id: 'f1', type: 'feed', babyId: 'b1', method: 'bottle', ml: 120, time: now - 3600000 }],
     illnesses: [], settings: { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', seen: { home: 1, log: 1, album: 1, health: 1, welcome: 1 } },
     timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, pregnancy: null, notes: [],
   });
-  const measured = {};
-  for (const theme of ['light', 'night']) {
+  /* One page: the theme, the clock, and which home. As the code has it the home is Today; `before` plants the switch the
+     way a phone holds it (test/helpers/home-before.js) and the Home and the bar from before are drawn. */
+  const open = async (theme, at, before) => {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument((shift) => {
       const R = Date; function Dt(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
       Dt.prototype = R.prototype; Dt.now = () => R.now() + shift; Dt.parse = R.parse; Dt.UTC = R.UTC; window.Date = Dt;
-    }, OFFSET);
+    }, at - Date.now());
     await page.setViewport({ width: 390, height: 844 });
-    await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+    if (before) await homeBefore(page);
+    await page.goto(BASE + '/app/?e2e=1' + (before ? BEFORE : ''), { waitUntil: 'networkidle2', timeout: 40000 });
     await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
-    await page.evaluate((x, th) => { localStorage.setItem('little-log-v1', JSON.stringify(x)); localStorage.setItem('cubby-theme:local', th); }, seed(), theme);
+    await page.evaluate((x, th) => { localStorage.setItem('little-log-v1', JSON.stringify(x)); localStorage.setItem('cubby-theme:local', th); }, seed(at), theme);
     await page.reload({ waitUntil: 'networkidle2' }); await sleep(1700);
     await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme);
     await sleep(350);
+    return page;
+  };
+  // What only one of the two homes draws, or draws at a size of its own: the bar's items, the greeting, the quick-log tile.
+  const HOME = () => {
+    const box = (sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return { w: +r.width.toFixed(1), h: +r.height.toFixed(1), fs: getComputedStyle(e).fontSize }; };
+    return { today: typeof todayOn === 'function' && todayOn(), tabs: Array.from(document.querySelectorAll('.nav .nav-btn')).map((b) => b.innerText.trim()).join(' | '),
+      '.nav-btn': box('.nav-btn'), '.action': box('.action'), '.greeting': box('.greeting'), '.td-greet': box('.td-greet'), scene: !!document.querySelector('#scroll .td-scene') };
+  };
+  const measured = {}, home = {}, homeWas = {};
+  for (const theme of ['light', 'night']) {
+    const was = await open(theme, CLOCK, true);
+    homeWas[theme] = await was.evaluate(HOME);
+    await was.close();
+    const page = await open(theme, CLOCK, false);
+    home[theme] = await page.evaluate(HOME);
     measured[theme] = await page.evaluate(async () => {
       const box = (sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return { w: +r.width.toFixed(1), h: +r.height.toFixed(1), fs: c.fontSize, td: c.transitionDuration, br: c.borderRadius }; };
-      const before = { '.icon-btn': box('.icon-btn'), '.qadd': box('.qadd'), '.nav-btn': box('.nav-btn'), '.action': box('.action'), '.greeting': box('.greeting'), '.lg-i': box('.lg-i') };
+      const before = { '.icon-btn': box('.icon-btn'), '.qadd': box('.qadd'), '.nav-btn': box('.nav-btn'), '.action': box('.action'), '.lg-i': box('.lg-i') };
       try { openSymptom(); } catch (e) { /* the sheet is where the chips and the primary live */ }
       await new Promise((r) => setTimeout(r, 700));
       const sh = document.getElementById('sheet');
@@ -638,8 +667,16 @@ function checkScale(label, section, prefix, unit, docUnitStrip) {
     });
     await page.close();
   }
+  // The morning of the same day, for the greeting beside the painted scene (the scene is there from 5 to 10, and 18 to 23).
+  const early = await open('light', CLOCK - 5 * 3600000, false);
+  const morning = await early.evaluate(HOME);
+  await early.close();
   await browser.close();
 
+  ok('(the code draws Today and its three tabs, and the switch brings back the Home from before with its four)',
+    ['light', 'night'].every((t) => home[t].today === true && home[t].tabs === 'Today | Moments | Health' && !!home[t]['.td-greet'] && !home[t]['.greeting']
+      && homeWas[t].today === false && homeWas[t].tabs === 'Home | Log | Album | Health' && !!homeWas[t]['.greeting'] && !homeWas[t]['.td-greet']),
+    { today: home.light.tabs, before: homeWas.light.tabs });
   ok('both themes really did render as different themes', measured.light.theme === 'light' && measured.night.theme === 'night',
     [measured.light.theme, measured.night.theme]);
   const docBoxes = D.boxes(s3);
@@ -652,6 +689,15 @@ function checkScale(label, section, prefix, unit, docUnitStrip) {
       + ' night ' + (measured.night[k] ? measured.night[k].w + 'x' + measured.night[k].h : 'MISSING')));
   ok('and the doc measured at least six components, so the line above is not passing on an empty table',
     Object.keys(docBoxes).length >= 6, Object.keys(docBoxes));
+  /* The table's numbers are Today's, which is what the code draws. The bar item is the one whose box differs on the Home
+     from before (four tabs share the width three have on Today), and the doc says by how much in the same row. */
+  const dNavWas = D.num(s3, /\|\s*`\.nav-btn`\s*\|[^|\n]*\|[^|\n]*?\*\*([\d.]+)\*\* wide/);
+  ok('the bar item of the Home from before is as wide as the doc says, and as tall as Today\'s, in both themes',
+    ['light', 'night'].every((t) => !!homeWas[t]['.nav-btn'] && homeWas[t]['.nav-btn'].w === dNavWas && homeWas[t]['.nav-btn'].h === (docBoxes['.nav-btn'] || [])[1]),
+    { doc: dNavWas, light: homeWas.light['.nav-btn'], night: homeWas.night['.nav-btn'] });
+  ok('and its quick-log tile is the one in the table, in both themes',
+    ['light', 'night'].every((t) => !!homeWas[t]['.action'] && !!docBoxes['.action'] && homeWas[t]['.action'].w === docBoxes['.action'][0] && homeWas[t]['.action'].h === docBoxes['.action'][1]),
+    { doc: docBoxes['.action'], light: homeWas.light['.action'], night: homeWas.night['.action'] });
 
   const TOUCH = D.num(s3, /\|\s*Primary target[^|]*\|\s*\*\*(\d+) x \d+\*\*/);
   const MIN = D.num(s3, /\|\s*Absolute minimum[^|]*\|\s*\*\*(\d+) x \d+\*\*/);
@@ -680,7 +726,10 @@ function checkScale(label, section, prefix, unit, docUnitStrip) {
 
   eq('the input floor is honoured where it matters: the sheet field computes to 16px',
     '16px', measured.light['.field input'].fs);
-  eq('the home greeting renders at the size the doc says', dGreet + 'px', measured.light['.greeting'].fs);
+  eq('the greeting of the Home from before renders at the size the doc says', dGreet + 'px', (homeWas.light['.greeting'] || {}).fs);
+  eq('the greeting on Today renders at the size the doc says', dToday + 'px', (home.light['.td-greet'] || {}).fs);
+  ok('with no painted scene at one in the afternoon', home.light.scene === false, home.light);
+  ok('and beside the painted scene, in the morning, at the size the doc says for that', morning.scene === true && (morning['.td-greet'] || {}).fs === dScene + 'px', morning);
 
   const CEIL = D.num(s3, /\|\s*Ceiling on the logging path\s*\|\s*\*\*(\d+)ms\*\*/);
   const msOf = (td) => Math.max(...String(td).split(',').map((s) => parseFloat(s) * 1000));

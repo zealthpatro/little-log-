@@ -6,7 +6,10 @@
  * invisible to every audit until somebody said "scroll down". So this always renders into a viewport
  * tall enough that nothing is below any fold, and it walks every tab rather than the first one.
  *
- * It reports, it does not enforce. tools/grid_check.js is the blocking gate; this is the instrument
+ * The home tab is walked on BOTH homes: Today, and the Home from before (still the way back, and the
+ * quiet home after a loss). The other tabs and Settings are walked once.
+ *
+ * It reports padding, it does not enforce it (it does fail if a walk was not on the home it names). tools/grid_check.js is the blocking gate; this is the instrument
  * that tells you what to put in it.
  *
  *   node tools/serve.js &   &&   node tools/pad_audit.js [baseUrl]
@@ -97,13 +100,35 @@ const seed = () => ({
     return out;
   });
 
+  let wrong = 0;
+  const ok = (n, c, x) => { if (c) console.log('  ok   ' + n); else { wrong++; console.log('  FAIL ' + n + '\n         got: ' + JSON.stringify(x)); } };
+  // A walk that is on the other home grades the wrong page and prints a clean table, so each says first where it is.
+  const onHome = async (today) => {
+    const w = await p.evaluate(() => ({ today: todayOn(), bar: [...document.querySelectorAll('.nav .nav-btn')].map(b => b.innerText.trim()).join(' | '),
+      drawn: !!document.querySelector(todayOn() ? '.home-answer .td-answer' : '.home-today .today-strip') }));
+    ok('(on ' + (today ? 'Today' : 'the Home from before') + ')',
+      w.today === today && w.drawn && w.bar === (today ? 'Today | Moments | Health' : 'Home | Log | Album | Health'), w);
+  };
+  const turn = async (cfg) => {
+    await p.evaluate(c => { cubbyApplyConfig(c, true); go('home'); }, cfg);
+    await new Promise(r => setTimeout(r, 450));
+  };
+
   const TABS = ['home', 'log', 'album', 'health'];
   const all = {};
+  await onHome(true);
   for (const t of TABS) {
     await p.evaluate(v => go(v), t);
     await new Promise(r => setTimeout(r, 450));
     all[t] = await measure();
   }
+  await turn({ rollout: { homeAnswer: 'off' } });
+  await onHome(false);
+  all['home-before'] = await measure();
+  // The one card in the list below that only the Home from before draws.
+  ok('the Home from before still has its today-strip', all['home-before'].some(c => c.cls === 'today-strip'), all['home-before'].map(c => c.cls));
+  await turn(null);
+  await onHome(true);
   // Settings is a sheet, not a tab, and it is where half the app's rows live.
   await p.evaluate(() => { go('home'); openSettings(); });
   await new Promise(r => setTimeout(r, 500));
@@ -147,4 +172,5 @@ const seed = () => ({
   console.log('\n' + flagged + ' card(s) outside the family (inset 14 or 16, radius 16 or 26, not centred)');
   console.log('page errors: ' + (errs.length ? errs.join(' | ') : 'none'));
   await b.close();
+  if (wrong) process.exit(1);
 })();

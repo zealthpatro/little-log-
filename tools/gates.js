@@ -290,6 +290,7 @@ const TREE = [
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
   { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url', '--self-test'] },
+  { name: 'wake-window-before', cmd: ['node', 'tools/wake_window_voice_check.js', 'url', '--self-test', '--home-before'] }, // the same, on the Home from before
   /* Today's rhythm (spec 2026-12-24): the hand-over note is an allowlist, planted medicine, mood and pregnancy entries
      never reach it; midnight, a clock change and twins. Pure node, plus the sheet's and the card's own code from index.html
      run in node. Every broken copy listed in the file seen red. */
@@ -309,6 +310,7 @@ const TREE = [
   { name: 'wording',        cmd: ['node', 'tools/wording_check.js', 'url'] },
   { name: 'week-detail',     cmd: ['node', 'tools/week_detail_check.js', 'url'] },   // every week-detail line sourced and text-locked; partner heading; nothing after a loss
   { name: 'timer-banner',    cmd: ['node', 'tools/timer_banner_tap_check.js', 'url'] },
+  { name: 'timer-banner-before', cmd: ['node', 'tools/timer_banner_tap_check.js', 'url', '--home-before'] }, // the same, on the Home from before
   { name: 'jaundice',        cmd: ['node', 'tools/jaundice_symptom_check.js', 'url'] },
   /* The ask card, tapped for real: a coach mark's Got it and the install card's Not now remember what they
      should, and Add to home screen reaches the guided install. The static ask-card gate holds the markup.
@@ -327,6 +329,7 @@ const TREE = [
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },
+  { name: 'night-home-before', cmd: ['node', 'tools/night_home_check.js', 'url', '--home-before'] }, // the same, on the Home from before
   { name: 'yesterday-card',  cmd: ['node', 'tools/yesterday_card_check.js', 'url'] },
   { name: 'head-circ',       cmd: ['node', 'tools/head_circ_check.js', 'url'] },
   { name: 'preg-archive',    cmd: ['node', 'tools/preg_archive_check.js', 'url'] },
@@ -507,7 +510,7 @@ const TREE = [
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
   /* The new Today, its bar and logging that remembers, behind two switches that are off in the code: off means nothing of
      app/today.js runs on any screen. --self-test: every broken copy has to turn its own rows red. */
-  { name: 'new-home',       cmd: ['node', 'test/new-home.test.js', 'url', '--self-test'], mut: mutOf('test/new-home.test.js', MUT_APP) },
+  { name: 'new-home',       cmd: ['node', 'test/new-home.test.js', 'url', '--self-test'], mut: mutOf('test/new-home.test.js', MUT_APP, 'tools/stack_contract.js') },   // its gaps are read by the stack gate's own reader
   /* "The default config renders the same home as before, and a locked widget survives any config" (ADR-001 item 5,
      step C; steps A and B are tools/config_check.js and the markers in renderHome). 16 fictional households boot in a
      real browser under every document (none, the compiled defaults, broken, refused noise including own "__proto__"
@@ -520,6 +523,7 @@ const TREE = [
      mutants of the app (each served from its own temp copy), nine of the reader and three of the harness, each red
      on the assertion it names, after an unmutated control. Seen red on d366bcde with the markers taken out (3,213 of 7,268). */
   { name: 'home-same',      cmd: ['node', 'test/home-same.test.js', 'url', '--self-test'], mut: mutOf('test/home-same.test.js', MUT_APP, 'docs/config-app.json') },
+  { name: 'home-same-before', cmd: ['node', 'test/home-same.test.js', 'url', '--self-test', '--home-before'], mut: mutOf('test/home-same.test.js', MUT_APP, 'docs/config-app.json') },   // the same documents, on the Home from before
   /* iPhone 1.0 shows no Pro (founder via the CEO, 4 Dec 2026): every tab and the Settings, Reminders and visit
      summary sheets carry no Pro word in the iPhone app, the sheet never opens, and the same sweep finds Pro on
      the web and Android. Seen red on df7bf4d6 and on 2294bc83 (the Offers row). */

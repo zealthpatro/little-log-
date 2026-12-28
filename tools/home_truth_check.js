@@ -13,6 +13,10 @@
  * Asserts against the DOM the app actually paints, at 390 and 320. The app scrolls inside #scroll,
  * so everything here reads from that node.
  *
+ * The same truths are graded twice on every page: on Today (app/today.js, what the code has) and on the
+ * Home from before, which is still the way back and the quiet home after a loss. Each page boots as
+ * Today and is then turned in place, the way the switch in config/app would turn it.
+ *
  *   PORT=8123 node tools/serve.js &
  *   node tools/home_truth_check.js http://localhost:8123
  */
@@ -24,13 +28,15 @@ const DAY = 86400000;
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
 
-/* The page's clock is SHIFTED to 13:00 today, and the fixtures are written against that same clock.
+/* The page's clock is SHIFTED to 13:00 on a fixed day, Wednesday 16 December 2026, and the fixtures are
+ * written against that same clock.
  *
- * Without this the gate grades a different screen depending on the hour it is run at: "Sleep today"
- * and "Feeds today" bucket by dayKey, so an event placed "200 minutes ago" is today's at noon and
+ * Without this the gate grades a different screen depending on when it is run: "Sleep today" and
+ * "Feeds today" bucket by dayKey, so an event placed "200 minutes ago" is today's at noon and
  * yesterday's at 02:00, and the first run of this file reported the app failing to count events it
- * had itself pushed into yesterday. Shifted rather than frozen, so the one-second tick still runs. */
-const CLOCK = (() => { const d = new Date(); d.setHours(13, 0, 0, 0); return d.getTime(); })();
+ * had itself pushed into yesterday. Today's greeting and painted scene go by the hour too, and it
+ * draws no totals at all on an empty day. Shifted rather than frozen, so the one-second tick still runs. */
+const CLOCK = new Date(2026, 11, 16, 13, 0, 0, 0).getTime();
 const OFFSET = CLOCK - Date.now();
 const now = CLOCK;
 // Real shapes, read off commitEvent(): the type is `diaper`, a feed carries `method`, a finished
@@ -87,7 +93,7 @@ const STATES = {
       await page.evaluate(() => { try { go('home'); } catch (e) {} });
       await sleep(600);
 
-      const m = await page.evaluate(() => {
+      const measure = () => page.evaluate(() => {
         const sc = document.getElementById('scroll') || document.body;
         const chips = [].slice.call(sc.querySelectorAll('.since-card')).map((c) => ({
           k: (c.querySelector('.k') || {}).textContent || '', v: (c.querySelector('.v') || {}).textContent || '',
@@ -108,18 +114,91 @@ const STATES = {
           let n = el.parentElement; while (n && n !== document.body) { const ox = getComputedStyle(n).overflowX; if (ox === 'auto' || ox === 'scroll') return false; n = n.parentElement; }
           return true;
         }).map((el) => (el.className || el.tagName) + '');
-        return { chips, cells, banner, sinces, over: [...new Set(over)], text: sc.textContent || '' };
+        // Today's own elements (app/today.js). Kept as lists and nulls, so a missing one fails its row.
+        const one = (sel) => { const el = sc.querySelector(sel); return el ? el.textContent.trim() : null; };
+        const rows = [].slice.call(sc.querySelectorAll('.td-answer .td-row')).map((r) => ({
+          what: ((r.querySelector('.td-what') || {}).textContent || '').replace(/\u00a0/g, ' ').trim(),
+          when: ((r.querySelector('.td-when b') || {}).textContent || '').trim(),
+        }));
+        const sumPart = sc.querySelector('.td-day .day-sum [data-sum]');
+        const today = {
+          say: one('.td-answer h2'), start: one('.td-answer p'), answer: one('.td-answer'), rows,
+          daySum: one('.td-day .day-sum'),
+          sleep: sumPart ? { text: sumPart.textContent.trim(), sum: sumPart.getAttribute('data-sum') } : null,
+        };
+        const bar = [].slice.call(document.querySelectorAll('.nav .nav-btn')).map((n) => n.innerText.trim()).join(' | ');
+        return { bar, on: todayOn(), today, chips, cells, banner, sinces, over: [...new Set(over)], text: sc.textContent || '' };
       });
-      seen[name + '@' + width] = { ...m, errs };
+      // Today first, as the page booted. Then the same page is turned to the Home from before.
+      const onToday = await measure();
+      seen['today/' + name + '@' + width] = { ...onToday, errs: errs.slice() };
+      await page.evaluate(() => { cubbyApplyConfig({ rollout: { homeAnswer: 'off' } }, true); go('home'); });
+      await sleep(600);
+      const onBefore = await measure();
+      seen['before/' + name + '@' + width] = { ...onBefore, errs: errs.slice() };
       await page.close();
     }
   }
   await browser.close();
 
   const S = (k) => seen[k];
-  for (const w of [390, 320]) {
-    console.log('\n=== ' + w + 'px ===');
-    const nap = S('nap-running@' + w), one = S('one-of-each@' + w), emp = S('empty@' + w);
+  // The day line in the day's recap card, which both homes draw: it has its own filter on `e.end`.
+  const dayLineRow = (nap) => {
+    const dayLine = (nap.text.match(/\d+ feeds? · [\d.]+h sleep · \d+ nappy[a-z ]*/) || [])[0] || '';
+    ok('the day line at the foot agrees too (1.3h, not 0.5h)', /1\.3h sleep/.test(dayLine), dayLine || nap.text.slice(nap.text.indexOf('THE DAY'), nap.text.indexOf('THE DAY') + 90));
+  };
+  // Rows that read what either home paints. Run by both.
+  const agoRows = (nap, one) => {
+    const strays = [].concat(nap.sinces, one.sinces).filter((t) => !/(\bago$|^just now$)/.test(t));
+    ok('EVERY elapsed value on the screen says so', strays.length === 0, strays);
+    ok('and there are some to check', nap.sinces.length > 0, nap.sinces);
+  };
+
+  function todaySuite(w) {
+    const nap = S('today/nap-running@' + w), one = S('today/one-of-each@' + w), emp = S('today/empty@' + w);
+    console.log(' -- Today');
+    for (const m of [nap, one, emp]) ok('this is Today', m.on === true && m.bar === 'Today | Moments | Health', { on: m.on, bar: m.bar });
+
+    console.log(' a nap in progress');
+    ok('the banner is counting it', /\d+:\d\d/.test(nap.banner), nap.banner);
+    ok('the answer does NOT say awake, or that nothing is logged', !!nap.today.answer && !/awake|nothing (logged|new)/i.test(nap.today.answer), nap.today.answer);
+    ok('the answer says she is asleep', nap.today.say === 'Robin is asleep.', nap.today.say);
+    // todayAnswer leaves the earlier sleep out while a nap runs, so the two rows are the feed and the nappy.
+    ok('and no row is about the sleep before this one', nap.today.rows.length === 2 && !nap.today.rows.some((r) => /^Slept/.test(r.what)), nap.today.rows);
+    const sleepPart = nap.today.sleep;
+    ok("the day's sleep is not 0m while a nap runs", !!sleepPart && sleepPart.text !== '0m', { sleepPart, daySum: nap.today.daySum });
+    ok('it counts the running nap ON TOP of the finished one (~1h 17m)', !!sleepPart && /^1h 1[6-9]m$/.test(sleepPart.text), sleepPart);
+    // The ticker in app/index.html reads data-sum as "finished ms|start of the running nap".
+    ok('and it is wired to keep ticking', !!sleepPart && /^\d+\|\d+$/.test(sleepPart.sum), sleepPart);
+    dayLineRow(nap);
+    ok('no page errors', nap.errs.length === 0, nap.errs);
+
+    console.log(' elapsed time always reads as elapsed');
+    const feedRow = nap.today.rows.find((r) => /^Bottle/.test(r.what));
+    ok('an hours-old event says "ago"', !!feedRow && /\dh \d+m ago/.test(feedRow.when) && nap.today.rows.every((r) => / ago$/.test(r.when)), nap.today.rows);
+    agoRows(nap, one);
+
+    console.log(' one of each: the plural trap');
+    const parts = (one.today.daySum || '').split(' · ');
+    ok('"1 feed", not "1 feeds"', parts[0] === '1 feed', one.today.daySum);
+    ok('"1 nappy", not "1 nappies"', parts[2] === '1 nappy', one.today.daySum);
+    ok('no page errors', one.errs.length === 0, one.errs);
+
+    console.log(' one word for one thing');
+    ok('home never says "diaper"', !/diaper/i.test(one.text), (one.text.match(/[A-Za-z]*[Dd]iaper[a-z]*/g) || []).slice(0, 4));
+    // Today has no labelled chips: the nappy's own row has to say what it is.
+    ok('the nappy row says "Nappy, wet"', one.today.rows.some((r) => r.what === 'Nappy, wet'), one.today.rows);
+
+    console.log(' nothing logged yet');
+    ok('the answer uses words', emp.today.say === 'Nothing logged yet.' && emp.today.start === 'Start with whatever just happened.', { say: emp.today.say, start: emp.today.start });
+    // A kind never logged has no row and no totals, so there is no bare dot to read as a fault.
+    ok('and no empty row or total stands beside them', !!emp.today.answer && emp.today.rows.length === 0 && emp.today.daySum === null, { rows: emp.today.rows, daySum: emp.today.daySum });
+  }
+
+  function beforeSuite(w) {
+    const nap = S('before/nap-running@' + w), one = S('before/one-of-each@' + w), emp = S('before/empty@' + w);
+    console.log(' -- the Home from before');
+    for (const m of [nap, one, emp]) ok('this is the Home from before', m.on === false && m.bar === 'Home | Log | Album | Health', { on: m.on, bar: m.bar });
 
     console.log(' a nap in progress');
     ok('the banner is counting it', /\d+:\d\d/.test(nap.banner), nap.banner);
@@ -134,17 +213,14 @@ const STATES = {
     // The day line at the BOTTOM of home used the same `e.end` filter. Fixing only the strip would
     // have moved the contradiction one scroll further down instead of removing it: 1h 17m in the
     // middle of the screen and "0.5h sleep" at the foot of it.
-    const dayLine = (nap.text.match(/\d+ feeds? · [\d.]+h sleep · \d+ nappy[a-z ]*/) || [])[0] || '';
-    ok('the day line at the foot agrees too (1.3h, not 0.5h)', /1\.3h sleep/.test(dayLine), dayLine || nap.text.slice(nap.text.indexOf('THE DAY'), nap.text.indexOf('THE DAY') + 90));
+    dayLineRow(nap);
     ok('no page errors', nap.errs.length === 0, nap.errs);
 
     console.log(' elapsed time always reads as elapsed');
     // 90 min since the feed -> "1h 30m ago", not the bare "1h 30m" that reads as a duration.
     const feedChip = nap.chips.find((c) => /feed/i.test(c.k));
     ok('an hours-old event says "ago"', feedChip && /\dh \d+m ago/.test(feedChip.v), feedChip && feedChip.v);
-    const strays = [].concat(nap.sinces, one.sinces).filter((t) => !/(\bago$|^just now$)/.test(t));
-    ok('EVERY elapsed value on the screen says so', strays.length === 0, strays);
-    ok('and there are some to check', nap.sinces.length > 0, nap.sinces);
+    agoRows(nap, one);
 
     console.log(' one of each: the plural trap');
     const oneFeed = one.cells.find((c) => /feed/i.test(c.cap));
@@ -161,11 +237,17 @@ const STATES = {
     console.log(' nothing logged yet');
     const emptyChip = emp.chips.find((c) => /feed/i.test(c.k));
     ok('the empty chip uses words, not a bare dot', emptyChip && emptyChip.v.trim() === 'not yet', emptyChip && emptyChip.v);
+  }
+
+  for (const w of [390, 320]) {
+    console.log('\n=== ' + w + 'px ===');
+    todaySuite(w);
+    beforeSuite(w);
 
     console.log(' layout');
     for (const [k, v] of Object.entries(seen)) {
       if (!k.endsWith('@' + w)) continue;
-      ok('no horizontal overflow in ' + k.split('@')[0], v.over.length === 0, v.over);
+      ok('no horizontal overflow in ' + k.split('@')[0].replace('before/', 'the Home from before, ').replace('today/', 'Today, '), v.over.length === 0, v.over);
     }
   }
 

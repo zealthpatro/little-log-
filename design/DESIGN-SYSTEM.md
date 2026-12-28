@@ -85,7 +85,10 @@ eleven, **338** literals survive at **32** distinct values.
 | half-pixel literals anywhere | 29 | `tools/type_scale_check.js` |
 | off-scale sizes reachable on the Home screen at rest | 0 | this gate |
 
-The home `.greeting` now renders at **24px** through `--fs-stat`, scoped to `.home-today`.
+The `.greeting` of the Home from before renders at **24px** through `--fs-stat`, scoped to `.home-today`.
+On Today the greeting is `.td-greet`: **14px** through `--fs-base` in soft ink. On the mornings and
+evenings when the painted scene stands beside it, `.td-top:has(.td-scene) .td-greet` **18px** through
+`--fs-title`, in the display face.
 The injected 19px base rule still exists for other views; Home overrides it using the scale.
 The home summary uses 14px bold values and 12px labels. Quick-log action labels use the 16px
 input role, and the quick-log sheet uses a 24px title with a 15px subtitle.
@@ -214,7 +217,7 @@ Measured live at 390px, in both themes:
 |---|---|---|
 | `.icon-btn` | 44 x 44 | at the floor by design |
 | `.qadd` | 56 x 56 | |
-| `.nav-btn` | 85.5 x 58 | |
+| `.nav-btn` | 114 x 58 | Today's three tabs. The four of the Home from before are **85.5** wide each |
 | `.action` | 170 x 100 | the home quick-log tile at 390px |
 | `.btn-primary` | 346 x 56 | |
 | `.field input` | 346 x 52 | |
