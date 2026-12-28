@@ -618,6 +618,7 @@ TREE.push(
   { name: 'shard',          cmd: ['node', 'tools/shard.js', '--self-test'] },
   /* Every browser gate finds Chrome through CHROME_PATH, so it runs on CI's Linux as on the Mac (item 4). */
   { name: 'chrome-path',    cmd: ['node', 'tools/chrome_path_check.js', '--self-test'] },
+  { name: 'try-gates',      cmd: ['node', 'tools/try_gates.js', '--self-test'] },
   /* A real push from a LINKED worktree leaves the shared repository byte-identical (no gate inherits GIT_DIR). */
   { name: 'prepush-worktree', cmd: ['node', 'test/prepush-worktree.test.js'] },
   /* The nightly bug-bash's verdict, board line and open-findings ledger, over synthetic nights in a temp dir. */
