@@ -1033,7 +1033,7 @@ const FAULTS = `(() => {
       // One guard at a time: each door, then each act behind it.
       noExpectingDoor: mutateIndex("function openExpectingSetup(mode){\n  if(!pregSwapReady()) return;\n", "function openExpectingSetup(mode){\n"),
       noTryingDoor: mutateIndex("  if(!ex&&!pregSwapReady()) return;\n", ''),
-      noCloseDoor: mutateIndex("  if(!pregSwapReady()) return;\n  if(p.stage==='planning'){", "  if(p.stage==='planning'){"),
+      noCloseDoor: mutateIndex("  if(!pregSwapReady()) return;\n  endSheetFor=endSheetOf(p);", "  endSheetFor=endSheetOf(p);"),
       noExpectingSave: mutateIndex("function savePregnancy(){\n  if(!pregSwapReady()) return;\n", "function savePregnancy(){\n"),
       noTryingStart: mutateIndex("  if(!pregSwapReady()) return;\n  const _priorMood=", "  const _priorMood="),
       noCloseKeep: mutateIndex("  if(!pregSwapReady()){ closeSheet(); return; }\n", ''),
