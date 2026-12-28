@@ -493,10 +493,11 @@ const CHECKS = [
     return wrong.length ? wrong : true;
   }],
 
-  ['the new Today prints the same pieces: its block is written once as the spec writes it, off in the code, and no pill waits on anything', (src, raw, today) => {
+  ['the new Today prints the same pieces: its block is written once as the spec writes it, on in the code with logging that remembers off, and no pill waits on anything', (src, raw, today) => {
     const wrong = [];
     if (raw.split(TODAY_BLOCK).length !== 2) wrong.push('the block in renderHome is not there exactly once, as the spec writes it');
-    if (!/'homeAnswer':\s*'off'/.test(raw)) wrong.push("homeAnswer is not 'off' in ROLLOUT");
+    if (!/'homeAnswer':\s*'all'/.test(raw)) wrong.push("homeAnswer is not 'all' in ROLLOUT");
+    if (!/'logRemembers':\s*'off'/.test(raw)) wrong.push("logRemembers is not 'off' in ROLLOUT: it is a release of its own");
     if (raw.split('const td = todayOn() && !myLossHolding();').length !== 2) wrong.push('a loss is not asked before the new Today');
     const fn = slice(today, 'function todayHome(p){', '\n}\n', 'todayHome');
     TODAY_PRINTS.forEach((k) => { if (fn.split('\n    ${p.' + k + '}\n').length !== 2) wrong.push(`todayHome does not print p.${k} bare, once`); });
@@ -711,7 +712,8 @@ const MUTATIONS = [
   ['the new Today holds the pills back at night', 'the new Today', (s) => once(s, '      alerts:pills,', "      alerts:isNightHome()?'':pills,")],
   ['the new Today is drawn after a loss', 'the new Today', (s) => once(s, 'const td = todayOn() && !myLossHolding();', 'const td = todayOn();')],
   ['a card is added to today\'s home only', 'the new Today', (s) => once(s, '    ${hoRow}\n', '    ${hoRow}\n    ${newCard}\n')],
-  ['the new Today is on in the code', 'the new Today', (s) => once(s, "'homeAnswer': 'off'", "'homeAnswer': 'all'")],
+  ['the new Today is off in the code', 'the new Today', (s) => once(s, "'homeAnswer': 'all'", "'homeAnswer': 'off'")],
+  ['logging that remembers is on in the code', 'the new Today', (s) => once(s, "'logRemembers': 'off'", "'logRemembers': 'all'")],
   ['Quick log hidden at night', 'fixed lines', (s) => once(s, 'const quickBlock = `', "const quickBlock = isNightHome() ? '' : `")],
   ['a visit waits while Get started shows', 'locked pills', (s) => once(s, 'if(uv){', 'if(uv && !gsCard){')],
   ['a visit waits on the last paint\'s queue', 'locked pills', (s) => once(s, 'const uv=upcomingVisit();', 'const uv=(window.__homeOneCard&&window.__homeOneCard.kept)?null:upcomingVisit();')],

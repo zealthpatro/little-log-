@@ -1,6 +1,8 @@
-/* The new Today, its bar, and logging that remembers (app/today.js), behind two switches that are off in the code.
+/* The new Today, its bar, and logging that remembers (app/today.js), behind two switches. Today and its bar are on in the
+ * code, logging that remembers is off in it, and config/app can turn either (rollout.homeAnswer, rollout.logRemembers).
  *
- *   off      the switches as the code has them: nothing of today.js runs on any screen, the old bar and the gear are there
+ *   off      switched off through config/app, the way back: nothing of today.js runs on any screen, the old bar and the gear are there.
+ *            As the code has them: Today and its bar, and nothing of logging that remembers
  *   today    the answer, who logged, the hand-off line, Bo's day, and no medicine in any of them
  *   greet    the greeting, and no line under it: the count of feeds stays on today's Home only
  *   who      a newborn, twins, a toddler, a loss with a child at home, a pregnancy
@@ -29,11 +31,14 @@ const SELF_TEST = process.argv.includes('--self-test'), ONLY = (process.env.ONLY
 const H = 3600000, D = 86400000, M = 60000, ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const at = (h, m, d) => { const x = new Date(); x.setHours(h, m || 0, 0, 0); return x.getTime() - (d || 0) * D; };
-const NOW = at(14, 13), ON = { homeAnswer: 'all', logRemembers: 'all' };
+const NOW = at(14, 13), ON = { homeAnswer: 'all', logRemembers: 'all' }, OFF = { homeAnswer: 'off', logRemembers: 'off' };   // what config/app would say; { code: true } asks nothing of it
 
 /* What today.js may still be asked while it is off: the switches themselves. */
 const SWITCHES = ['todayOn', 'logRemembersOn'];
-const TODAY_FNS = [...fs.readFileSync(path.join(ROOT, 'app/today.js'), 'utf8').matchAll(/^function (\w+)\(/gm)].map((m) => m[1]).filter((f) => !SWITCHES.includes(f));
+const TODAY_SRC = fs.readFileSync(path.join(ROOT, 'app/today.js'), 'utf8'), fnsOf = (src) => [...src.matchAll(/^function (\w+)\(/gm)].map((m) => m[1]);
+const TODAY_FNS = fnsOf(TODAY_SRC).filter((f) => !SWITCHES.includes(f));
+/* The part of today.js that is logging that remembers: its own switch, and off in the code. */
+const REMEMBERS = fnsOf(TODAY_SRC.slice(TODAY_SRC.indexOf('/* ---- logging that remembers ---- */')));
 
 let n = 0;
 const ev = (type, time, x) => Object.assign({ id: 'e' + (n++), type, babyId: 'b1', time, authorId: 'local' }, x);
@@ -73,7 +78,7 @@ function runner(browser, broken) {
     await p.evaluate((cfg, away, one) => {
       window.LL = window.LL || {}; LL.members = one ? { local: 'owner' } : { local: 'owner', uidSam: 'caregiver' }; LL.memberInfo = { uidSam: { name: 'Sam' }, local: { name: 'Maya' } };
       if (cfg) cubbyApplyConfig({ rollout: cfg }, true); _awaySince = away; closeSheet(); render();
-    }, o.off ? null : (o.rollout || ON), (o.at || NOW) - 3 * H, !!o.one);
+    }, o.code ? null : o.off ? OFF : (o.rollout || ON), (o.at || NOW) - 3 * H, !!o.one);
     await sleep(250); p.done = () => ctx.close(); return p;
   };
   const text = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.innerText.replace(/\s+/g, ' ').trim()).join(' | '), sel);
@@ -93,6 +98,11 @@ function runner(browser, broken) {
         ok(`off, ${k}: the bar is ${nav}, with the gear`, b === nav && gear, { b, gear }); ok(`off, ${k}: nothing of the new screens runs`, !r.hit.length && !r.td, r); await p.done();
       }
       const p = await open({}), r = await walk(p, DOORS); ok('(the same wires do trip when the switches are on)', r.hit.includes('todayHome') && r.hit.includes('rememberSide') && r.td > 0, r); await p.done();
+      // As the code has the switches, with config/app saying nothing: Today and its bar for everyone, logging that remembers for nobody.
+      ok('(logging that remembers is a part of today.js this can tell apart)', REMEMBERS.length >= 5 && REMEMBERS.includes('rememberSide') && REMEMBERS.includes('tapSleep') && !REMEMBERS.includes('todayHome'), REMEMBERS);
+      const c = await open({ code: true, state: family({ timers: { b1: { sleep: { start: NOW - 3 * M } } } }) }), cb = await bar(c), gear = await c.evaluate(() => !!document.querySelector('.topbar [aria-label="settings"]')), cr = await walk(c, DOORS);
+      ok('as the code has it: the new Today and the bar Today | Moments | Health, without the gear', cb === 'Today | Moments | Health' && !gear && cr.hit.includes('todayHome') && cr.td > 0, { cb, gear, hit: cr.hit });
+      ok('as the code has it: nothing of logging that remembers runs', !cr.hit.some((f) => REMEMBERS.includes(f)), cr.hit.filter((f) => REMEMBERS.includes(f))); await c.done();
     },
     async today() {
       const p = await open({ state: family({ meds: [DUE] }) }), a = await text(p, '.td-answer');
@@ -333,7 +343,8 @@ function runner(browser, broken) {
 /* [what is broken, file, from, to, the section that has to see it] */
 const T = 'app/today.js', I = 'app/index.html';
 const COPIES = [
-  ['the home switch is on in the code', I, "'homeAnswer': 'off'", "'homeAnswer': 'all'", 'off'],
+  ['the new Today is off in the code', I, "'homeAnswer': 'all'", "'homeAnswer': 'off'", 'off'],
+  ['config/app can no longer switch it off', I, 'const stage = (key in CFG.rollout) ? CFG.rollout[key] : ROLLOUT[key];', 'const stage = ROLLOUT[key];', 'off'],
   ['the logging switch is on in the code', I, "'logRemembers': 'off'", "'logRemembers': 'all'", 'off'],
   ['the new bar comes without its switch', I, "${td?'':`<button class=\"nav-btn ${view==='log'", "${true?'':`<button class=\"nav-btn ${view==='log'", 'off'],
   ['a gap in the record is counted on as awake', T, 't-slept.end<=TODAY_AWAKE_MAX', 'true', 'today'],

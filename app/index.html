@@ -2731,7 +2731,9 @@ const FEATURES = { den: false };
    listed here. This is for NEW experiences you want app users to meet first. */
 const ROLLOUT = {
   // 'journeyBook': 'native',   ← example: app-only until you're happy, then flip to 'all'
-  'homeAnswer': 'off',    // Today and the bar (Today, Moments, Health), together: app/today.js
+  /* Today and the bar (Today, Moments, Health), together: app/today.js. On for everyone; config/app
+     rollout.homeAnswer = 'off' draws the Home and the bar from before on every signed-in phone, without a deploy. */
+  'homeAnswer': 'all',
   'logRemembers': 'off',  // the other side, the shorter feed choice, the one-tap nap: app/today.js
   /* The first open as full-screen story steps (app/onboard-story.js, founder 6 and 24 Dec 2026). On for
      everyone; config/app rollout.onboardingStory = 'off' hands the first open back to the sheets without
