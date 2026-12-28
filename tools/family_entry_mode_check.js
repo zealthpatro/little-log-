@@ -639,11 +639,12 @@ const SIGN_IN = (role, info, extra) => ({ role: role, info: info, extra: extra |
       }
       const cta = [].slice.call(document.querySelectorAll('.lg-try'))[0];
       if (cta) cta.click();
-      // `view` is a top-level `let`, so it is not on window: the nav says where the app went.
+      // `view` is a top-level `let`, so it is not on window: the nav says where the app went. The lit button is asked
+      // where it leads, not what it is called: the photos' place is Moments on Today's bar and Album on the bar from before.
       const on = document.querySelector('.nav-btn.active');
-      return { tab: on ? on.textContent.replace(/\s+/g, '').trim() : '' };
+      return { tab: on ? on.textContent.replace(/\s+/g, '').trim() : '', leads: on ? on.getAttribute('onclick') : '', today: todayOn() };
     });
-    ok('and the album story lands on the album rather than on view=undefined', alb.tab === 'Album', alb);
+    ok('and the album story lands on the album rather than on view=undefined', alb.leads === "go('album')" && alb.tab === (alb.today ? 'Moments' : 'Album'), alb);
   } catch (e) { ok('section 11 ran to the end', false, String((e && e.message) || e)); }
 
   console.log('\n12. night, where the fold puts three ghost buttons behind a tap');
