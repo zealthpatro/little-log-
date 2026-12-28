@@ -44,7 +44,7 @@ function rows(src) {
       localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }, state: { pregnancyArchive: [] }, PhotoStore: { map: {}, privIds: {} }, circlePhotoIds: {},
       hhRef: { collection: () => ({ doc: (owner) => ({ collection: () => photos(owner) }) }) } };
     vm.createContext(c);
-    vm.runInContext(`var otherPregPhotoIds = {}, pregPhotoUnsubOther = ${src.includes('pregPhotoUnsubOther = {}') ? '{}' : 'null'}, pregPhotoOtherOwner = null, pregPhotoOtherDoc = null, booted = true, applyingRemote = false, pushTimer = null,
+    vm.runInContext(`var otherPregPhotoIds = {}, pregPhotoUnsubOther = ${src.includes('pregPhotoUnsubOther = {}') ? '{}' : 'null'}, pregPhotoOtherOwner = null, pregPhotoOtherDoc = null, booted = true, applyingRemote = false, placeGone = false, pushTimer = null,
       knownPregArchive = null, pregArchiveLoaded = false, pregArchiveStamp = 0, pregArchCacheSig = null, pregArchOn = [], pregArchSent = [], pregArchGone = [], pregArchCh = null, pregArchFor = null;\n` + code, c);
     const settle = () => { while (waiting.length) waiting.shift()(); };
     P.c = c;

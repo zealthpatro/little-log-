@@ -1518,7 +1518,7 @@
     unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null; replayLater = null;
     blobHeld = 0; askTurn++; asking = false; askFails = 0; clearTimeout(askTimer); askTimer = null;
     hhOwnPending = true; hhAppSer = null; eventsIn = false; leavingNow = false;
-    outboxAt = null; outboxWatch = {}; letGoPlace(); placeGone = false;
+    outboxAt = null; outboxWatch = {}; letGoPlace(); letGoOutbox = null; takenFrom = {}; lastLooks = {}; outboxFrom = ''; placeGone = false;
     unsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
