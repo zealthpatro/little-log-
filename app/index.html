@@ -4747,9 +4747,9 @@ function openHouseholdName(back){
     <button class="btn-primary" style="background:var(--diaper)" onclick="setHouseholdName(document.getElementById('hhName').value);closeSheet()${ret}">Save</button>
     <button class="btn-ghost" onclick="closeSheet()${ret}">Cancel</button>`,'diaper');
 }
-function meGreeting(){
+function meGreeting(at){   // at: Today reads the hour she arrived at (todayAt), so the words do not change under her
   const name=myFirstName();
-  const h=new Date().getHours();
+  const h=(at?new Date(at):new Date()).getHours();
   const part = (h<5||h>=23)?'Still up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening'));
   return name ? `${part}, ${escapeHtml(name)}` : `${part}`;
 }
@@ -4967,9 +4967,11 @@ function lastOpenAt(){
 function stampLastOpen(){ try{ localStorage.setItem(lastOpenKey(), String(now())); }catch(e){} }
 function initAwayAnchor(){ _awaySince = lastOpenAt(); }
 function noteHidden(){ _hiddenAt = now(); stampLastOpen(); }
-function noteVisible(){
-  if(_hiddenAt && (now()-_hiddenAt) >= AWAY_MIN_GAP) _awaySince = _hiddenAt;
+function noteVisible(){   // true when she has really been away, which is arriving again
+  const back = !!_hiddenAt && (now()-_hiddenAt) >= AWAY_MIN_GAP;
+  if(back) _awaySince = _hiddenAt;
   _hiddenAt = 0;
+  return back;
 }
 function awaySince(){ return _awaySince; }
 function awayRecap(){
@@ -5123,10 +5125,13 @@ function surfaceIsToday(){ return dayKey(surfaceDay())===dayKey(now()); }
 try{ initAwayAnchor(); }catch(e){}
 document.addEventListener('visibilitychange', function(){
   if(document.hidden){ noteHidden(); return; }
-  noteVisible();
-  if(dayKey(surfaceDayTs)===dayKey(now())) return;
-  surfaceReset();
-  if(typeof renderSoon==='function') renderSoon();
+  /* Back after twenty minutes is arriving on Today again: its top is chosen afresh, now, while she is only just looking.
+     A glance at a message is not, and neither is any repaint after this one. */
+  const landed = noteVisible() && todayOn();
+  if(landed){ try{ window.CubbyToday.land(); }catch(e){} }
+  const newDay = dayKey(surfaceDayTs)!==dayKey(now());
+  if(newDay) surfaceReset();
+  if((newDay || (landed && view==='home')) && typeof renderSoon==='function') renderSoon();
 });
 
 /* ---- deterministic quote-of-the-day (same line for the whole circle that day) ----
@@ -5739,7 +5744,7 @@ function renderHome(){
     <div class="actions stagger">${quickLogActions(ts)}</div>`;
 
   /* Everything the old template called inline, called here in the same order (rule 2 above). */
-  const greet = meGreeting();
+  const greet = meGreeting(td ? todayAt() : 0);
   const subLine = myLossHolding() ? quietLossLine() : (away ? '' : `<div class="greeting-sub">${homeNudgeLine()}</div>`);
   const sinceFeed = sinceCard('feed','Last feed', lastFeed);
   const sinceSleep = sinceCard('sleep','Last sleep', lastSleep, ts?'Asleep now':'');
@@ -7375,7 +7380,7 @@ function startTick(){
 /* ============================================================
    NAV / THEME
    ============================================================ */
-function go(v){ clearUndo(); /* she moved on; undo must not reach back past a tab change */ retireFirstEntryLine(); if(typeof closeSheet==='function') closeSheet(); if(v==='home'){ surfaceReset(); } if(v!==view) tlResetReveal(); view=v; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
+function go(v){ clearUndo(); /* she moved on; undo must not reach back past a tab change */ retireFirstEntryLine(); if(typeof closeSheet==='function') closeSheet(); if(v==='home'){ surfaceReset(); if(view!=='home' && todayOn()){ try{ window.CubbyToday.land(); }catch(e){} } } if(v!==view) tlResetReveal(); view=v; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
 /* ---------------- APPEARANCE -------------------------------------------------
    Three modes, System by default, and stored PER PERSON.
 

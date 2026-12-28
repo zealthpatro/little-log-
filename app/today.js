@@ -16,8 +16,14 @@ const TODAY_AWAKE_MAX=12*3600000;      // past this the record has a gap in it, 
 const TODAY_CHILD_ROW_MAX=48*3600000;  // a toddler's feeds and nappies show only while somebody still logs them
 const TODAY_DAY_ROWS=5;
 var _todayAllRows=false;
+/* When she arrived on Today. What stands above the quick logs and goes by the hour (the greeting's words, the painted
+   scene, the 3am line, how far back the hand-off line looks) is read at this time and not again, so a repaint never
+   moves the tiles under her thumb. Arriving does: from another tab, or back after twenty minutes away (go and the
+   visibility listener in index.html). What the answer says of the baby is not held: it is true by the clock or it goes. */
+var _todayAt=0;
+function todayAt(){ return _todayAt || (_todayAt=now()); }
 /* Someone has left the page (app/index.html cubbyEmptyPage): her day opens on its first rows again for whoever is next. */
-window.CubbyToday = { forget: function () { _todayAllRows = false; } };
+window.CubbyToday = { forget: function () { _todayAllRows = false; _todayAt = 0; }, land: function () { _todayAt = 0; } };
 
 function todayName(b){ return escapeHtml((b&&b.name)||'Your baby'); }
 function todayEvents(babyId){
@@ -99,7 +105,7 @@ function todayCounted(evs){
   return todayJoin(out);
 }
 function handoffLine(){
-  const me=quickUid(), seen=awaySince(), t=now(), from=seen?Math.max(seen,t-86400000):dayStartMs(t);
+  const me=quickUid(), seen=awaySince(), t=now(), at=todayAt(), from=seen?Math.max(seen,at-86400000):dayStartMs(at);
   const theirs=state.babies.map(b=>({b:b, evs:todayEvents(b.id).filter(e=>e.time>=from && e.authorId && e.authorId!==me && !e.imported && (e.type!=='sleep'||e.end))})).filter(x=>x.evs.length);
   if(!theirs.length){   // something else was logged (a temperature, a walk, a dose): that it was, never what
     const other=state.babies.map(b=>({b:b, evs:state.events.filter(e=>e && !e.deleted && e.babyId===b.id && e.time>=from && e.time<=t && e.authorId && e.authorId!==me && !e.imported && !TODAY_TYPES[e.type])})).filter(x=>x.evs.length);
@@ -146,15 +152,15 @@ function allDaysBack(){ return `<button class="td-back" type="button" onclick="g
    A picture that does not load leaves no gap. The files are the welcome screens' own. */
 const SCENE_MORNING=[5,10], SCENE_EVENING_FROM=18;
 function todayScene(busy){
-  if(busy || isNightHome()) return '';
-  const h=new Date(now()).getHours();
+  if(busy || isNightHome(todayAt())) return '';
+  const h=new Date(todayAt()).getHours();
   const pic=(h>=SCENE_MORNING[0] && h<SCENE_MORNING[1]) ? 'morning' : (h>=SCENE_EVENING_FROM ? 'night' : '');
   return pic ? `<img class="td-scene td-scene-${pic}" src="/app/onboard-art/bg-${pic}.webp" alt="" width="780" height="1688" decoding="async" onerror="this.remove()">` : '';
 }
 function todayHome(p){
   const b=activeBaby();
   return `<div class="fade-in home-today home-answer">
-    <div class="td-top"><div class="td-greet">${isNightHome()?`${p.greet} · the 3am club`:p.greet}</div>${todayScene(p.timers)}</div>
+    <div class="td-top"><div class="td-greet">${isNightHome(todayAt())?`${p.greet} · the 3am club`:p.greet}</div>${todayScene(p.timers)}</div>
     ${p.timers}
     ${p.handoff}
     ${todayAnswer(b)}
