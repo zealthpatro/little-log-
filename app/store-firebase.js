@@ -7113,6 +7113,9 @@
         if (navigator.share) { navigator.share({ title: subject, text: bodyTxt }).catch(function () {}); return; }
         window.location.href = mailto;
       };
+      // The form above clears, and on a phone this button is below the fold: it read as "nothing happened"
+      // (customer test, 29 Dec 2026). Bring the answer to her.
+      try { (eb || msg).scrollIntoView({ block: 'nearest' }); } catch (e) {}
       btn.textContent = 'Create invite'; btn.disabled = false;
       document.getElementById('llInvName').value = ''; document.getElementById('llInvEmail').value = '';
     }
