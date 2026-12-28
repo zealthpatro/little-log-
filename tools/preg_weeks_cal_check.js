@@ -509,7 +509,7 @@ const seed = (p) => ({
     const r = await page.evaluate(() => ({
       wk: pregWeek(), ahead: pregWeeksAhead(), start: pregWeekStart(25),
       // Read the week itself either side of that start (29 Dec 2026: the week now turns at local midnight).
-      turn: (() => { const s = pregWeekStart(25); try { window.__clockPin = s - 1; const b = pregWeek(); window.__clockPin = s; return { before: b, at: pregWeek(), hour: new Date(s).getHours() }; } finally { window.__clockPin = null; } })(),
+      turn: (() => { const s = pregWeekStart(25), real = Date.now; try { Date.now = () => s - 1; const b = pregWeek(); Date.now = () => s; return { before: b, at: pregWeek(), hour: new Date(s).getHours() }; } finally { Date.now = real; } })(),
       ics: pregWeeksIcsText(pregWeeksAhead(), 1),
     }));
     ok('the week comes out of her last period', r.wk === 24, r.wk);
