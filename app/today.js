@@ -157,6 +157,10 @@ function todayScene(busy){
   const pic=(h>=SCENE_MORNING[0] && h<SCENE_MORNING[1]) ? 'morning' : (h>=SCENE_EVENING_FROM ? 'night' : '');
   return pic ? `<img class="td-scene td-scene-${pic}" src="/app/onboard-art/bg-${pic}.webp" alt="" width="780" height="1688" decoding="async" onerror="this.remove()">` : '';
 }
+/* The pills (a dose that is due, a fever, a visit) stand in a place of their own on Today, directly under the quick logs,
+   and that place is marked as the top and the feed are (app/index.html renderHome, "Markers"): one pair of comments,
+   always printed, so a reader can tell a day with no pill from a page that lost their place. Comments are not
+   elements: nothing she sees, and no selector, reads them. */
 function todayHome(p){
   const b=activeBaby();
   return `<div class="fade-in home-today home-answer">
@@ -169,7 +173,9 @@ function todayHome(p){
     ${p.top}
     ${movedLine(p.firstLine || p.wake)}
     ${p.quick}
+    <!--a:alerts-->
     ${p.alerts}
+    <!--/a:alerts-->
     ${p.wake}${p.changed}${p.rhythm}${p.handover}
     ${bosDay(b, p)}
     ${p.feed}

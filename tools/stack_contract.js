@@ -24,6 +24,7 @@ const PAIRS = [
   ['.preg-card', 'div', 'the good-read card and its own "More good reads" link belong to each other'],
   ['.prof-cards', '.csub', 'the two care cards and the caption that says "tap either to update" are one unit'],
   ['.kp-months', '.kp-how', 'the monthly photos row and the line saying how to add one are one unit'],
+  ['.td-back', '*', 'the way back to Today is the Log page\'s own link: a 44 px tap area with its words in the middle, so the room under the words is inside it'],
 ];
 
 const AUDIT = `(function(rows, heads, pairs){

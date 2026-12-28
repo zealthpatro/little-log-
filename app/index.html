@@ -1156,19 +1156,21 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 /* The gaps of this page are the stack contract's four (DESIGN.md A3.2, tools/stack_check.js): the greeting labels the
    screen, so 12 to what it introduces, and with the scene the top is a block, so 16. The margin is the wrapper's and not
    the greeting's, or the gap is inside the box and nothing outside can measure it. */
-.td-top{display:flex;align-items:center;gap:16px;margin:2px 0 12px;}
+.td-top{display:flex;align-items:center;gap:16px;margin:0 0 12px;}
 .td-top .td-greet{flex:1;min-width:0;}
-.td-top:has(.td-scene){margin:4px 0 var(--stack);}
+.td-top:has(.td-scene){margin:0 0 var(--stack);}
 .td-top:has(.td-scene) .td-greet{margin:0;font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;line-height:1.25;color:var(--ink);overflow-wrap:break-word;}
 .td-scene{flex:none;width:42%;max-width:180px;height:auto;aspect-ratio:6/5;object-fit:cover;object-position:50% 1%;border-radius:var(--r-card);}
 [data-theme="night"] .td-scene{filter:brightness(.72) saturate(.9);}
 .td-greet{font-size:var(--fs-base);font-weight:700;color:var(--ink-soft);margin:0;}
 .td-handoff{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:none;border-radius:var(--r-card);background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 var(--stack);font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;line-height:1.4;cursor:pointer;}
 .td-handoff svg{width:18px;height:18px;flex-shrink:0;color:var(--pump);}
-/* The answer is written on the page, not in a box: it is the one thing here that is read, not opened. */
-.td-answer{padding:4px 0 0;margin:0 0 var(--stack);}
-.td-answer h2{font-family:var(--font-display);font-size:var(--fs-display);font-weight:600;line-height:1.2;margin:0 0 14px;text-wrap:balance;}
-.td-answer p{font-size:var(--fs-lead);font-weight:600;color:var(--ink-soft);margin:-4px 0 10px;}
+/* The answer is written on the page, not in a box: it is the one thing here that is read, not opened. Its sentence is
+   its heading, so 12 to the rows; and it has no room of its own above it, the greeting's 12 is that room. At 3am every
+   pixel above the tiles is one the bar takes from the last of them (tools/night_home_check.js). */
+.td-answer{padding:0;margin:0 0 var(--stack);}
+.td-answer h2{font-family:var(--font-display);font-size:var(--fs-display);font-weight:600;line-height:1.2;margin:0 0 12px;text-wrap:balance;}
+.td-answer p{font-size:var(--fs-lead);font-weight:600;color:var(--ink-soft);margin:-2px 0 10px;}
 .td-row,.td-other{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 0;border:none;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font-family:var(--font-body);font-size:var(--fs-base);cursor:pointer;}
 .td-ico{width:34px;height:34px;border-radius:var(--r-ctl);display:grid;place-items:center;flex-shrink:0;}
 .td-ico svg{width:18px;height:18px;}
@@ -1193,6 +1195,8 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .tl-item + .td-none{margin-top:var(--stack);}
 .td-more{margin:0 0 var(--stack);}
 .home-answer > .ww-line{margin-top:0;}
+/* The timer's banner is a block like any other here: 16 to the answer under it (it kept 18 from the Home from before). */
+.home-answer > .active-banner{margin-bottom:var(--stack);}
 /* Two tiles a row while their words fit; a tile whose longest word would break takes the row for itself (large text). */
 .home-answer .actions{display:flex;flex-wrap:wrap;}
 .home-answer .action{flex:1 1 calc(50% - 5px);min-width:min-content;grid-template-columns:36px minmax(min-content,1fr);}
@@ -1212,7 +1216,9 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .td-doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:var(--stack) 0 var(--stack);}
 .td-doors button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:72px;padding:10px 4px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;cursor:pointer;}
 .td-doors svg{width:20px;height:20px;color:var(--ink-soft);}
-.td-back{border:none;background:none;min-height:44px;padding:0 12px 0 0;margin:0 0 4px;font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;color:var(--ink-soft);cursor:pointer;}
+/* A tap area of 44 with its words in the middle: the room under the words is inside it. So the page begins 2 under its
+   box, as a thing and its own link do (the pair is declared in tools/stack_contract.js), and reads as a block's gap. */
+.td-back{border:none;background:none;min-height:44px;padding:0 12px 0 0;margin:0 0 2px;font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;color:var(--ink-soft);cursor:pointer;}
 .td-nap{display:flex;gap:8px;margin:-6px 0 var(--stack);}
 .td-nap button{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;cursor:pointer;}
 .td-kid{width:100%;border:none;text-align:left;font-family:var(--font-body);color:var(--ink);}
