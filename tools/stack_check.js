@@ -27,22 +27,16 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const BASE = process.argv[2] || 'http://localhost:8080';
 const DAY = 86400000;
 
-const BLOCK = 16, HEAD = 12, ROW = 8, COUPLED = 2, SLOP = 1;
+/* The four values, the rows, the headings, the pairs and the reader are in tools/stack_contract.js, which
+   test/new-home.test.js reads too (section hours: Today through the four parts of the day). */
+const { BLOCK, HEAD, ROW, COUPLED, SLOP, code, want } = require('./stack_contract.js');
+const { OFF } = require('../test/helpers/home-before.js');
 
-// A row is a member of a list with its own rhythm. Row-to-row gets ROW; anything else gets BLOCK.
-const ROWS = ['.ms-row', '.note-card', '.set-item', '.add-row', '.prof-card', '.bag-row', '.si-row'];
-// A heading labels the thing under it.
-/* .greeting-sub is here because the greeting and its second line LABEL the screen: what follows them
-   is content being introduced, not a sibling block, so it takes the heading gap. */
-const HEADS = ['.sec-title', '.set-label', '.greeting-sub'];
-/* Pairs that are ONE unit, so they sit at COUPLED distance. Each needs a reason: without one this list
-   becomes the place violations go to be forgotten. */
-const PAIRS = [
-  ['.greeting', '.greeting-sub', 'a greeting and its own second line are one sentence'],
-  ['.preg-card', 'div', 'the good-read card and its own "More good reads" link belong to each other'],
-  ['.prof-cards', '.csub', 'the two care cards and the caption that says "tap either to update" are one unit'],
-  ['.kp-months', '.kp-how', 'the monthly photos row and the line saying how to add one are one unit'],
-];
+/* A fixed day and hour, Wednesday 16 December 2026 at 14:13. Today's top changes with the hour (a painted scene from 5
+   to 10 and from 18 to 23, a night line after that) and its day empties at midnight, so a run that read the machine's
+   clock graded a different page each time: the first one after Today was switched on saw the night home with an empty
+   day and nothing else. This gate reads the afternoon; the other parts of the day are section hours of new-home. */
+const NOW = new Date(2026, 11, 16, 14, 13, 0, 0).getTime();
 
 /* EMPTY, and it should stay that way. Every one of the eight original exceptions was closed on
    2026-08-11: five inline magic numbers became var(--stack) or a declared 2px pair, and two turned out
@@ -79,48 +73,24 @@ const TABS = [
 ];
 
 const SEED = {
-  babies: [{ id: 'b1', name: 'Aria', birth: Date.now() - 21 * DAY, sex: 'F', country: 'uk', routines: [] }],
+  babies: [{ id: 'b1', name: 'Aria', birth: NOW - 21 * DAY, sex: 'F', country: 'uk', routines: [] }],
   activeBabyId: 'b1',
-  events: [{ id: 'e1', type: 'feed', time: Date.now() - 2 * 3600000, babyId: 'b1', method: 'bottle', amount: 90 },
-  { id: 'e2', type: 'diaper', time: Date.now() - 3600000, babyId: 'b1', kind: 'wet' },
-  { id: 'e3', type: 'sleep', time: Date.now() - 6 * 3600000, end: Date.now() - 4 * 3600000, babyId: 'b1' }],
+  events: [{ id: 'e1', type: 'feed', time: NOW - 2 * 3600000, babyId: 'b1', method: 'bottle', amount: 90 },
+  { id: 'e2', type: 'diaper', time: NOW - 3600000, babyId: 'b1', kind: 'wet' },
+  { id: 'e3', type: 'sleep', time: NOW - 6 * 3600000, end: NOW - 4 * 3600000, babyId: 'b1' }],
   settings: { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', theme: 'light', seen: { install: 1, home: 1, leftnote: 1, gs: 1 } },
   timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, pregnancy: null, notes: [],
   /* One ACTIVE illness and one past one, because health/illness renders a completely different tree when
      an episode is open (the "Mark recovered" button, then the "Past illnesses" heading) and the empty
      state exercises none of it. An empty fixture made this surface look covered while measuring nothing. */
   illnesses: [
-    { id: 'i1', babyId: 'b1', name: 'Cold', startedAt: Date.now() - 2 * DAY, endedAt: null, notes: '' },
-    { id: 'i2', babyId: 'b1', name: 'Cough', startedAt: Date.now() - 20 * DAY, endedAt: Date.now() - 15 * DAY, notes: '' }
+    { id: 'i1', babyId: 'b1', name: 'Cold', startedAt: NOW - 2 * DAY, endedAt: null, notes: '' },
+    { id: 'i2', babyId: 'b1', name: 'Cough', startedAt: NOW - 20 * DAY, endedAt: NOW - 15 * DAY, notes: '' }
   ]
 };
 
 let fails = 0, passes = 0;
 const ck = (ok, what, d) => { ok ? (passes++, console.log('  ok   ' + what)) : (fails++, console.log('  FAIL ' + what + (d ? '\n         ' + d : ''))); };
-
-const AUDIT = `(function(rows, heads, pairs){
-  var sc=document.getElementById('scroll');
-  var wrap=sc.querySelector(':scope > .fade-in') || sc.firstElementChild;
-  if(!wrap) return [];
-  function name(n){ return n.tagName.toLowerCase()+(n.classList.length?'.'+[].slice.call(n.classList).join('.'):''); }
-  function is(n, sels){ for(var i=0;i<sels.length;i++){ try{ if(n.matches(sels[i])) return true; }catch(e){} } return false; }
-  var kids=[].slice.call(wrap.children).filter(function(n){ return n.getBoundingClientRect().height>2; });
-  var out=[];
-  for(var i=0;i<kids.length-1;i++){
-    var a=kids[i], b=kids[i+1];
-    var gap=Math.round(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom);
-    // Which of the four is this pair supposed to be?
-    var kind='block';
-    if(is(a,heads)) kind='head';
-    else if(is(a,rows) && is(b,rows)) kind='row';
-    for(var p=0;p<pairs.length;p++){
-      try{ if(a.matches(pairs[p][0]) && b.matches(pairs[p][1])) { kind='pair'; break; } }catch(e){}
-    }
-    out.push({ from:name(a).slice(0,30), to:name(b).slice(0,30), gap:gap, kind:kind,
-      inline: /margin/.test(a.getAttribute('style')||'') || /margin/.test(b.getAttribute('style')||'') });
-  }
-  return out;
-})(ROWS, HEADS, PAIRS)`;
 
 (async () => {
   /* protocolTimeout: the Moments sub-tab builds the 289-card journey library, and on a cold run that one
@@ -134,6 +104,12 @@ const AUDIT = `(function(rows, heads, pairs){
   // most of the page from any audit. Three earlier padding fixes were made against the top fifth of one
   // screen for exactly this reason.
   await p.setViewport({ width: 390, height: 3000, deviceScaleFactor: 1 });
+  await p.evaluateOnNewDocument((sh) => {
+    const R = Date;
+    function D(...a) { return a.length === 0 ? new R(R.now() + sh) : new R(...a); }
+    D.prototype = R.prototype; D.now = () => R.now() + sh; D.parse = R.parse; D.UTC = R.UTC;
+    window.Date = D;
+  }, NOW - Date.now());
   await p.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2' });
   await p.evaluate(s => {
     localStorage.setItem('little-log-v1', JSON.stringify(s));
@@ -143,21 +119,29 @@ const AUDIT = `(function(rows, heads, pairs){
   await p.reload({ waitUntil: 'networkidle2' });
   await new Promise(r => setTimeout(r, 2200));
 
-  const code = AUDIT
-    .replace('ROWS', JSON.stringify(ROWS)).replace('HEADS', JSON.stringify(HEADS))
-    .replace('PAIRS', JSON.stringify(PAIRS.map(x => [x[0], x[1]])));
-  const want = { block: BLOCK, head: HEAD, row: ROW, pair: COUPLED };
+  /* Both homes, on purpose. Today is the home the code has; the Home from before is the way back (config/app,
+     rollout.homeAnswer off) and it is what a family sees after a loss. Each walk says which bar it is on first, so a
+     walk that got the wrong home cannot pass as the right one. */
+  const bar = () => p.evaluate(() => [...document.querySelectorAll('.nav .nav-btn')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join(' | '));
+  const HOMES = [['Today', null, 'Today | Moments | Health'], ['the Home from before', OFF, 'Home | Log | Album | Health']];
 
   console.log('\nthe contract: block ' + BLOCK + ', heading ' + HEAD + ', row ' + ROW + ', coupled ' + COUPLED);
   console.log(KNOWN.length ? "  " + KNOWN.length + " known exception(s) still listed" : "  0 known exceptions: every gap below is asserted against the contract");
 
   const seen = [], hitKnown = new Set();
-  for (const theme of ['light', 'night']) {
+  for (const [home, cfg, nav] of HOMES) {
+   await p.evaluate((c) => { cubbyApplyConfig(c, true); go('home'); }, cfg);
+   await new Promise(r => setTimeout(r, 400));
+   const is = await bar();
+   ck(is === nav, '(' + home + ' is the home being walked: its bar is ' + nav + ')', is);
+   for (const theme of ['light', 'night']) {
     await p.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
-    for (const [tab, step] of TABS) {
+    for (const [tab0, step] of TABS) {
+      const tab = cfg ? tab0 + ', before' : tab0;
       try { await p.evaluate(s => { eval(s); }, step); } catch (e) { continue; }
       await new Promise(r => setTimeout(r, 500));
       const gaps = await p.evaluate(c => eval(c), code);
+      if (tab0 === 'home') ck(gaps.length >= 4, '(' + home + ', ' + theme + ': the home has blocks to measure)', gaps.length);
       for (const g of gaps) {
         /* The recorded gap is part of the key. It used to match on tab+from+to alone, which meant a
            listed exception went on matching after somebody FIXED it — the pair still occurred, so it
@@ -169,7 +153,10 @@ const AUDIT = `(function(rows, heads, pairs){
         if (Math.abs(g.gap - want[g.kind]) > SLOP) seen.push({ theme, tab, ...g });
       }
     }
+   }
   }
+  await p.evaluate(() => { cubbyApplyConfig(null, true); document.documentElement.setAttribute('data-theme', 'light'); go('home'); });
+  await new Promise(r => setTimeout(r, 400));
 
   // Same rule broken on both themes is one thing to fix.
   const uniq = new Map();
@@ -180,7 +167,7 @@ const AUDIT = `(function(rows, heads, pairs){
   }
 
   console.log('\nevery block gap is one of the four');
-  ck(uniq.size === 0, 'no off-system gap on any tab, in either theme',
+  ck(uniq.size === 0, 'no off-system gap on any tab, in either theme, on Today or the Home from before',
     [...uniq.values()].map(v => v.tab + ': ' + v.gap + 'px  ' + v.from + ' → ' + v.to
       + '  (a ' + v.kind + ' gap should be ' + want[v.kind] + ')' + (v.inline ? '  [inline margin]' : '')
       + '  [' + [...v.themes].join(',') + ']').join('\n         '));
