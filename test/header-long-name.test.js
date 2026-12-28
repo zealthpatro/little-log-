@@ -73,7 +73,7 @@ async function suite(browser, body, today) {
 
 /* [what is broken, from, to, the row that has to see it on the Home from before, and on Today (null: not asked there)] */
 const COPIES = [
-  ['the name may push the buttons', '.baby-pill,.baby-meta{min-width:0;}', '', /^320 px, light, one long word: the settings button/, /^Today, 320 px, light, one long word: settings are behind the picture/],
+  ['the name may push the buttons', '.baby-pill,.baby-meta{min-width:0;}', '', /^320 px, light, one long word: the settings button/, /^Today, 320 px, light, one long word: it stands where the last button always stands/],   // there it is moved, not cut
   ['a long word runs on under the buttons', 'overflow:hidden;text-overflow:ellipsis;padding-bottom:.2em;margin-bottom:-.2em;', '', /one long word: the name ends before them|one long word: so is the light button/, /^Today, .*one long word: (the name ends before them|settings are behind the picture)/],
   ['the letters are cut off below', 'padding-bottom:.2em;margin-bottom:-.2em;', '', /no letter is cut off below/, /^Today, .*no letter is cut off below/],
   // Today's header has one button fewer, so the narrow phone's smaller gaps are not what lets these words fit there.

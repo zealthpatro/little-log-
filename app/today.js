@@ -72,8 +72,11 @@ function todayAnswer(b){
     : child ? `Nothing new for ${nm} today.`
     : 'Nothing logged yet.';
   const start = (say==='Nothing logged yet.') ? '<p>Start with whatever just happened.</p>' : '';
-  const side=f.breast && f.feed && f.breast!==f.feed && now()-f.breast.time<86400000
-    ? `<div class="td-side">Last nursed ${f.breast.side==='both'?'on both sides':'on the '+escapeHtml(f.breast.side)}, ${fmtClock(f.breast.time)}</div>` : '';
+  /* When she came off, not when she began (sinceAnchor): the time this feed's own row gave while it was the last one, and
+     the one the feed sheet counts from. A day on from then, the line is no help with the next feed. */
+  const nursedAt=f.breast?sinceAnchor('feed',f.breast):0;
+  const side=f.breast && f.feed && f.breast!==f.feed && !(now()-nursedAt>86400000)
+    ? `<div class="td-side">Last nursed ${f.breast.side==='both'?'on both sides':'on the '+escapeHtml(f.breast.side)}, ${fmtClock(nursedAt)}</div>` : '';
   const others=(state.babies||[]).filter(x=>x&&x.id!==b.id).map(todayOther).join('');
   return `<section class="td-answer" aria-label="How ${nm} is"><h2>${say}</h2>${start}${rows.map(todayRow).join('')}${side}${others}</section>`;
 }
