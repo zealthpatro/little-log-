@@ -12203,12 +12203,26 @@ function blurCountry(id){ setTimeout(function(){ var s=document.getElementById(i
    own answer to "how many weeks along are you?" came back changed, because savePregnancy stores
    36w5d as a due date 23 days out. The archive was already fixed for exactly this trap. Count the
    days she has completed and floor them. */
+/* ...and count them as CALENDAR days, not 24-hour steps (customer test, 29 Dec 2026). A picked due date is
+   stored at 08:00 local, so that a clock change or a short hop of time zone cannot push it onto the day
+   before. Counting elapsed milliseconds from it made every week turn at 8 in the morning: from midnight to
+   08:00 on the day she reached 22 weeks, home said "Week 21" beside "18 weeks to go", and days-to-go, which
+   rounded, had already turned at 8 the evening before. Three numbers on one screen, three different moments.
+   Now there is one count, pregDaysDone(), in whole local days, and the week, days to go, pregWeekStart (the
+   calendar markers) and the 37-week card all read it, so they change together, at her local midnight.
+   Day 0 is 280 calendar days before the due DATE, never dueDate minus 280*24h: across a clock change that
+   instant can sit an hour over a midnight, and the week and the days left would then disagree by one. */
+function pregCalDays(a,b){ return Math.round((dayStartMs(b)-dayStartMs(a))/86400000); }
+function pregDayShift(t,days){ const d=new Date(dayStartMs(t)); d.setDate(d.getDate()+days); return d.getTime(); }
+function pregDaysDone(){
+  const p=state.pregnancy; if(!p) return null;
+  if(p.dueDate) return 280-pregCalDays(now(), p.dueDate);
+  if(p.lmp) return pregCalDays(p.lmp, now());
+  return null;
+}
 function pregWeek(){
-  const p=state.pregnancy; if(!p) return 1;
-  let wk;
-  if(p.dueDate) wk = Math.floor((PREG_TERM-(p.dueDate-now()))/PREG_MS_WEEK);
-  else if(p.lmp) wk = Math.floor((now()-p.lmp)/PREG_MS_WEEK);
-  else wk = 1;
+  const done=pregDaysDone();
+  const wk = done==null ? 1 : Math.floor(done/7);
   return Math.max(1, Math.min(42, wk));
 }
 function pregTri(){ return (window.PREG?PREG.tri(pregWeek()):1); }
@@ -12223,7 +12237,7 @@ function pregSizeLine(size,startsSentence){
   return (startsSentence?'About':'about')+' the size of '+article+size;
 }
 function pregDueLabel(){ const p=state.pregnancy; if(!p||!p.dueDate) return ''; return new Date(p.dueDate).toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'}); }
-function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return Math.round((p.dueDate-now())/86400000); }
+function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return pregCalDays(now(), p.dueDate); }
 function pregCountryKey(c){ c=c||(state.pregnancy&&state.pregnancy.country)||detectCountry(); return (window.PREG&&PREG.antenatal[c])?c:'generic'; }
 /* One gentle, week-appropriate "what's next" nudge so the mother never has to wonder if she's on track. */
 function pregNextAction(){
@@ -12527,8 +12541,9 @@ function pregWeeksStranded(){
    arithmetic pregApptDate has always used for the visits sitting beside these markers. */
 function pregWeekStart(n){
   const p=state.pregnancy; if(!p) return null;
-  if(p.dueDate) return p.dueDate - (40-n)*PREG_MS_WEEK;
-  if(p.lmp) return p.lmp + n*PREG_MS_WEEK;
+  // The local midnight week n begins on: the exact instant pregWeek() first answers n (pregDaysDone).
+  if(p.dueDate) return pregDayShift(p.dueDate, -(40-n)*7);
+  if(p.lmp) return pregDayShift(p.lmp, n*7);
   return null;
 }
 /* Weeks still ahead of her, and only the ones the book has words for: PREG.weeks starts at 4, so a
@@ -12620,7 +12635,8 @@ function pregWeeksIcsText(wks,seq){
   const stamp=_icsStamp(new Date()), pad=n=>String(n).padStart(2,'0');
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Cubby//Pregnancy//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH'];
   wks.forEach(function(n){
-    const s=new Date(pregWeekStart(n)), e=new Date(pregWeekStart(n)+86400000);
+    // The day after, by the calendar: midnight plus 24 hours is still the same date on the day the clocks go back.
+    const s=new Date(pregWeekStart(n)), e=new Date(pregDayShift(pregWeekStart(n),1));
     const w=PREG.weeks[n]||{}, title='Week '+n+(w.size?' · '+pregSizeLine(w.size):'');
     L.push('BEGIN:VEVENT',
       'UID:'+pregWeekUid(n),

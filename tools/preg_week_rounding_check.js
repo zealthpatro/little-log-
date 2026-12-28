@@ -1,4 +1,11 @@
 #!/usr/bin/env node
+/* 29 Dec 2026, read this first: the week now counts whole LOCAL CALENDAR DAYS (pregDaysDone), so it turns at
+ * her midnight together with days-to-go, pregWeekStart and the calendar markers. Before, it counted elapsed
+ * milliseconds from a date stored at 08:00, so it turned at 8 am. Section 4 was rewritten for that (the old
+ * "exact instant" inversion is now one of its staged breaks) and section 9 is new: both clock-change days in
+ * London, and a pregnancy saved in Dubai and opened in New York. Where the history below says "instant",
+ * read "local midnight of that day". The flooring rule it tells the story of is unchanged.
+ */
 /* pregWeek() rounded, so the preterm rule ended three days early.
  *
  * A gestation is spoken in COMPLETED weeks plus days: 36+4 is "thirty-six weeks", not "thirty-seven".
@@ -237,89 +244,70 @@ const contractions = (n, gapMin, durSec) => {
     ok('37+0 does not get the preterm card', !/Call now, whatever the timing says/i.test(t3), t3.slice(0, 300));
   }
 
-  console.log('\n4. pregWeekStart(n) inverts pregWeek() exactly, so the calendar matches the screen');
+  console.log('\n4. the week turns at her local midnight, and pregWeekStart(n) is that midnight (so the calendar matches the screen)');
   {
     await load(seed(preg(20, 0)));
     const r = await page.evaluate(() => {
-      /* The instants week n is made to begin on, built in the PAGE's own local time so "midnight" is
-         the page's midnight whatever TZ the runner has: a plain afternoon, then both sides of a local
-         midnight, of a month end and of a year end. */
-      const L = (y, mo, d, h, mi, s, ms) => new Date(y, mo, d, h, mi, s, ms).getTime();
-      const anchors = [
-        ['1 pm', L(2026, 10, 18, 13, 0, 0, 0)],
-        ['23:59:59.999', L(2026, 10, 18, 23, 59, 59, 999)],
-        ['midnight', L(2026, 10, 19, 0, 0, 0, 0)],
-        ['last ms of November', L(2026, 10, 30, 23, 59, 59, 999)],
-        ['first ms of December', L(2026, 11, 1, 0, 0, 0, 0)],
-        ['last ms of 2026', L(2026, 11, 31, 23, 59, 59, 999)],
-        ['first ms of 2027', L(2027, 0, 1, 0, 0, 0, 0)],
-      ];
-      const W = 7 * 86400000, p = state.pregnancy;
-      const saved = { lmp: p.lmp, dueDate: p.dueDate };
-      // One matcher grades the real pair and three staged breaks, one aimed at each of its halves.
-      const invert = (week, weekStart) => {
+      /* Customer test, 29 Dec 2026: a picked date is stored at 08:00 local, and the week used to count elapsed
+         milliseconds from it, so every week turned at 8 in the morning while "days to go", which rounded,
+         had turned at 8 the evening before. Week n is made to begin on day D here, stored the way the app
+         stores a picked date (08:00 on its day), and read at 23:59 the night before, 00:00, 00:01, 07:59,
+         08:01 and 23:59. All times are built in the PAGE's own local time. */
+      const L = (y, mo, d, h, mi) => new Date(y, mo, d, h || 0, mi || 0, 0, 0).getTime();
+      const days = [['a plain day', 2026, 10, 18], ['1 December', 2026, 11, 1], ['1 January', 2027, 0, 1], ['29 February', 2028, 1, 29]];
+      const p = state.pregnancy, saved = { lmp: p.lmp, dueDate: p.dueDate };
+      const pin = (t, f) => { window.__clockPin = t; try { return f(); } finally { window.__clockPin = null; } };
+      // One matcher grades the real functions and three staged breaks, one aimed at each thing it reads.
+      const turn = (week, weekStart, toGo) => {
         const bad = []; let checked = 0;
-        for (const [name, T] of anchors) {
+        for (const [name, y, mo, d] of days) {
+          const D = L(y, mo, d);
           for (const branch of ['due', 'lmp']) {
             for (let n = 5; n <= 40; n++) {
-              // Make week n begin at T in this branch, read the instant back out of weekStart(n), and
-              // pin the clock ON it and one ms before it. Nothing here reads a running clock.
-              if (branch === 'due') { p.lmp = null; p.dueDate = T + (40 - n) * W; }
-              else { p.dueDate = null; p.lmp = T - n * W; }
-              const start = weekStart(n);
-              window.__clockPin = start; const at = week();
-              window.__clockPin = start - 1; const before = week();
-              window.__clockPin = null;
+              if (branch === 'due') { p.lmp = null; p.dueDate = L(y, mo, d + (40 - n) * 7, 8, 0); }
+              else { p.dueDate = null; p.lmp = L(y, mo, d - n * 7, 8, 0); }
+              const g = { anchor: name, branch: branch, n: n, startOff: weekStart(n) - D,
+                eve: pin(D - 1, week), at: pin(D, week), m0001: pin(L(y, mo, d, 0, 1), week), m0759: pin(L(y, mo, d, 7, 59), week),
+                m0801: pin(L(y, mo, d, 8, 1), week), late: pin(L(y, mo, d, 23, 59), week),
+                goEve: branch === 'due' ? pin(D - 1, toGo) - (40 - n) * 7 : 1, goAt: branch === 'due' ? pin(D, toGo) - (40 - n) * 7 : 0 };
               checked++;
-              if (start !== T || at !== n || before !== n - 1) bad.push({ anchor: name, branch: branch, n: n, at: at, before: before, startMinusT: start - T });
+              if (g.startOff !== 0 || g.eve !== n - 1 || g.at !== n || g.m0001 !== n || g.m0759 !== n || g.m0801 !== n || g.late !== n || g.goEve !== 1 || g.goAt !== 0) bad.push(g);
             }
           }
         }
         return { bad: bad, checked: checked };
       };
       try {
-        const real = invert(pregWeek, pregWeekStart);
-        // Start half: the pre-fix pair, Math.round in the due branch and the 40.5-n offset that mirrored it.
-        const rounded = invert(
-          () => (p.dueDate ? Math.max(1, Math.min(42, 40 - Math.round((p.dueDate - now()) / W))) : pregWeek()),
-          (n) => (p.dueDate ? p.dueDate - (40.5 - n) * W : pregWeekStart(n)));
-        // "at" half: a week counted from the start of the local day instead of the instant. It agrees
-        // with pregWeekStart only at the three anchors that ARE a local midnight, which also proves those
-        // anchors are the page's own midnights and not the runner's.
-        const localDay = invert(() => {
-          const d = new Date(now()); d.setHours(0, 0, 0, 0); const t = d.getTime();
-          return Math.max(1, Math.min(42, p.dueDate ? Math.floor((PREG_TERM - (p.dueDate - t)) / W) : Math.floor((t - p.lmp) / W)));
-        }, pregWeekStart);
-        // "before" half: a week read one ms late, which is what a clock that ticked between two reads
-        // did to the old version of this section on 17 Nov 2026.
-        const late = invert(() => {
-          const c = window.__clockPin; window.__clockPin = c + 1;
-          try { return pregWeek(); } finally { window.__clockPin = c; }
-        }, pregWeekStart);
-        const sum = (x) => ({ checked: x.checked, bad: x.bad.length, anchors: Array.from(new Set(x.bad.map((b) => b.anchor))), branches: Array.from(new Set(x.bad.map((b) => b.branch))), sample: x.bad.slice(0, 2) });
+        const W = 7 * 86400000, T = 280 * 86400000;
+        const real = turn(pregWeek, pregWeekStart, pregDaysToGo);
+        // The code this replaced: elapsed milliseconds from the stored 08:00, and a week-start at that instant.
+        const instant = turn(
+          () => Math.max(1, Math.min(42, p.dueDate ? Math.floor((T - (p.dueDate - now())) / W) : Math.floor((now() - p.lmp) / W))),
+          (n) => (p.dueDate ? p.dueDate - (40 - n) * W : p.lmp + n * W), pregDaysToGo);
+        // Days to go that round, as before: already turned at 8 the evening before, so not one day more at 23:59.
+        const rounded = turn(pregWeek, pregWeekStart, () => Math.round((p.dueDate - now()) / 86400000));
+        // A week read one ms late, which is what a clock that ticked between two reads did on 17 Nov 2026.
+        const late = turn(() => { const c = window.__clockPin; window.__clockPin = c + 1; try { return pregWeek(); } finally { window.__clockPin = c; } }, pregWeekStart, pregDaysToGo);
+        const sum = (x) => ({ checked: x.checked, bad: x.bad.length, branches: Array.from(new Set(x.bad.map((b) => b.branch))), sample: x.bad.slice(0, 2) });
         return {
           real: real,
-          rounded: Object.assign(sum(rounded), { onStart: rounded.bad.every((b) => b.startMinusT === -W / 2) }),
-          localDay: Object.assign(sum(localDay), { onAt: localDay.bad.every((b) => b.startMinusT === 0 && b.at === b.n - 1 && b.before === b.n - 1) }),
-          late: Object.assign(sum(late), { onBefore: late.bad.every((b) => b.startMinusT === 0 && b.at === b.n && b.before === b.n) }),
+          instant: Object.assign(sum(instant), { at8: instant.bad.every((b) => b.startOff === 8 * 3600000 && b.at === b.n - 1 && b.m0001 === b.n - 1 && b.m0759 === b.n - 1 && b.m0801 === b.n) }),
+          rounded: Object.assign(sum(rounded), { onGo: rounded.bad.every((b) => b.goEve === 0 && b.startOff === 0 && b.at === b.n) }),
+          late: Object.assign(sum(late), { onEve: late.bad.every((b) => b.eve === b.n && b.startOff === 0) }),
         };
       } finally { window.__clockPin = null; p.lmp = saved.lmp; p.dueDate = saved.dueDate; }
     });
-    ok('504 week-starts checked (36 weeks, 7 pinned instants, both branches), not an empty loop', r.real.checked === 504, r.real.checked);
-    ok('every pregWeekStart(n) is the exact instant pregWeek() first answers n', r.real.bad.length === 0, r.real.bad.slice(0, 6));
-    ok('the same matcher catches the pre-fix rounding pair, every due-branch start half a week early',
-      r.rounded.bad === 252 && r.rounded.branches.join() === 'due' && r.rounded.onStart, r.rounded);
-    ok('it catches a week counted from the local day, on "at", at every anchor except the three local midnights',
-      r.localDay.bad === 288 && r.localDay.anchors.join() === '1 pm,23:59:59.999,last ms of November,last ms of 2026' && r.localDay.onAt, r.localDay);
-    ok('it catches a week read one ms late, the old race, on "before", at all 504',
-      r.late.bad === 504 && r.late.onBefore, r.late);
+    ok('288 week-starts checked (36 weeks, 4 days, both branches), not an empty loop', r.real.checked === 288, r.real.checked);
+    ok('every week begins at local midnight: n-1 at 23:59 the night before; n at 00:00, 00:01, 07:59, 08:01 and 23:59; days to go drop by one at the same instant', r.real.bad.length === 0, r.real.bad.slice(0, 4));
+    ok('the same matcher catches the week that turned at 8 am, at all 288, by name (07:59 the old week, 08:01 the new)', r.instant.bad === 288 && r.instant.at8, r.instant);
+    ok('it catches days-to-go that round (turned the evening before), on the due branch only', r.rounded.bad === 144 && r.rounded.branches.join() === 'due' && r.rounded.onGo, r.rounded);
+    ok('it catches a week read one ms late, the old race, at all 288', r.late.bad === 288 && r.late.onEve, r.late);
     const half = await page.evaluate(() => {
-      // The old code offset by 40.5-n, which is half a week (302400000 ms) away from pregApptDate's
-      // arithmetic for the very same week. If that offset came back, this catches it by name.
       state.pregnancy.dueDate = Date.now() + 20 * 7 * 86400000; state.pregnancy.lmp = null;
-      return { start: pregWeekStart(20), appt: pregApptDate({ week: 20 }, state.pregnancy) };
+      const s = pregWeekStart(20), a = pregApptDate({ week: 20 }, state.pregnancy);
+      return { start: s, appt: a, sameDay: new Date(s).toDateString() === new Date(a).toDateString(), midnight: new Date(s).getHours() === 0 };
     });
-    ok('pregWeekStart and pregApptDate name the same instant for week 20', Math.abs(half.start - half.appt) < 1000, half);
+    ok('pregWeekStart and pregApptDate name the same day for week 20, and the start is its midnight', half.sameDay && half.midnight, half);
   }
 
   console.log('\n5. the doctor report prints the week she is actually at');
@@ -419,6 +407,66 @@ const contractions = (n, gapMin, durSec) => {
     ok('the switcher does not say Week 28', !/Week 28\b/.test(c.txt), c.txt.slice(0, 200));
     ok('quickPregWeek agrees with pregWeek', c.quick === 27, c.quick);
     ok('pregWeekData still resolves for that week', c.data === true, c.data);
+  }
+
+  console.log('\n9. clock changes and another time zone: the week, days to go and the calendar file still move together');
+  {
+    const zone = async (tz) => { await page.emulateTimezone(tz); await load(seed(preg(20, 0))); };
+    /* London 2027: clocks go forward on Sunday 28 March (a 23-hour day) and back on Sunday 31 October (25 hours).
+       One pregnancy across both, due 08:00 on 1 December 2027, read at 00:01 and 23:59 of all 281 days. */
+    await zone('Europe/London');
+    const lon = await page.evaluate(() => {
+      const L = (y, mo, d, h, mi) => new Date(y, mo, d, h || 0, mi || 0, 0, 0).getTime();
+      const p = state.pregnancy, pin = (t, f) => { window.__clockPin = t; try { return f(); } finally { window.__clockPin = null; } };
+      p.lmp = null; p.dueDate = L(2027, 11, 1, 8, 0);
+      const zoneOk = new Date(L(2027, 2, 28, 12)).getTimezoneOffset() === -60 && new Date(L(2027, 0, 10, 12)).getTimezoneOffset() === 0;
+      const bad = []; let checked = 0;
+      for (let d = 0; d <= 280; d++) {
+        for (const [h, mi] of [[0, 1], [7, 59], [8, 1], [23, 59]]) {
+          const t = L(2027, 11, 1 - 280 + d, h, mi), wk = pin(t, pregWeek), go = pin(t, pregDaysToGo); checked++;
+          if (go !== 280 - d || wk !== Math.max(1, Math.min(42, Math.floor(d / 7)))) bad.push({ d: d, h: h, wk: wk, go: go });
+        }
+      }
+      // Which week begins on each clock-change Sunday, and its marker in the calendar file.
+      const ics = (y, mo, d) => { p.dueDate = L(y, mo, d + 140, 8, 0);   // week 20 begins on this day
+        const n = pin(L(y, mo, d, 12), pregWeek), s = pregWeekStart(n), txt = pregWeeksIcsText([n], 1);
+        return { n: n, isMidnightOfDay: n === 20 && s === L(y, mo, d), start: (/DTSTART;VALUE=DATE:(\d+)/.exec(txt) || [])[1], end: (/DTEND;VALUE=DATE:(\d+)/.exec(txt) || [])[1],
+          eve: pin(L(y, mo, d) - 1, pregWeek), at: pin(L(y, mo, d), pregWeek) }; };
+      return { zoneOk: zoneOk, bad: bad.slice(0, 6), nBad: bad.length, checked: checked, spring: ics(2027, 2, 28), autumn: ics(2027, 9, 31) };
+    });
+    ok('the page really is on London time (summer +1, winter 0)', lon.zoneOk, lon);
+    ok('1124 readings across both clock changes: days to go and the week never disagree (week = whole weeks of 280 minus days to go)', lon.checked === 1124 && lon.nBad === 0, lon);
+    ok('a week that begins the day the clocks go forward turns at that midnight', lon.spring.isMidnightOfDay && lon.spring.eve === lon.spring.n - 1 && lon.spring.at === lon.spring.n, lon.spring);
+    ok('a week that begins the day the clocks go back turns at that midnight', lon.autumn.isMidnightOfDay && lon.autumn.eve === lon.autumn.n - 1 && lon.autumn.at === lon.autumn.n, lon.autumn);
+    ok('its calendar marker is that one day: starts 31 October, ends 1 November (not a zero-day event on the 25-hour day)', lon.autumn.start === '20271031' && lon.autumn.end === '20271101', lon.autumn);
+    ok('and the spring one starts 28 March, ends 29 March', lon.spring.start === '20270328' && lon.spring.end === '20270329', lon.spring);
+
+    /* Saved in Dubai, opened in New York. The stored instant is 08:00 Dubai, which is the evening or midnight
+       before in New York, so the DATE itself can read a day earlier there (that is older than this change and
+       not cured by it). What must hold: on the New York phone the week, days to go and week-start agree with
+       each other and turn at New York's midnight. */
+    await zone('Asia/Dubai');
+    const due = await page.evaluate(() => new Date(2027, 1, 10, 8, 0, 0, 0).getTime());   // 10 Feb 2027, 08:00 Dubai
+    await zone('America/New_York');
+    const ny = await page.evaluate((due) => {
+      const p = state.pregnancy, pin = (t, f) => { window.__clockPin = t; try { return f(); } finally { window.__clockPin = null; } };
+      p.lmp = null; p.dueDate = due;
+      const dd = new Date(due), dueDay = new Date(dd.getFullYear(), dd.getMonth(), dd.getDate()).getTime();
+      const bad = [];
+      for (let n = 5; n <= 40; n++) {
+        const s = pregWeekStart(n), sd = new Date(s);
+        const g = { n: n, midnight: sd.getHours() === 0 && sd.getMinutes() === 0, eve: pin(s - 1, pregWeek), at: pin(s, pregWeek),
+          goEve: pin(s - 1, pregDaysToGo) - (40 - n) * 7, goAt: pin(s, pregDaysToGo) - (40 - n) * 7 };
+        if (!g.midnight || g.eve !== n - 1 || g.at !== n || g.goEve !== 1 || g.goAt !== 0) bad.push(g);
+      }
+      return { offsetHours: new Date(due).getTimezoneOffset() / 60, dueReadsAs: new Date(due).toDateString(), label: pregDueLabel(),
+        zeroOnDueDay: pin(dueDay + 60000, pregDaysToGo), bad: bad.slice(0, 4), nBad: bad.length };
+    }, due);
+    ok('the page really moved to New York (5 hours behind UTC in February)', ny.offsetHours === 5, ny);
+    ok('in New York every week still turns at local midnight, with days to go in step (36 weeks)', ny.nBad === 0, ny);
+    ok('and "0 days to go" is the day the due date reads as there (' + ny.dueReadsAs + ')', ny.zeroOnDueDay === 0, ny);
+    await page.emulateTimezone(null);
+    await load(seed(preg(20, 0)));
   }
 
   ok('no page errors throughout', errs.length === 0, errs.slice(0, 3));
