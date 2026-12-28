@@ -12213,7 +12213,12 @@ function blurCountry(id){ setTimeout(function(){ var s=document.getElementById(i
    Day 0 is 280 calendar days before the due DATE, never dueDate minus 280*24h: across a clock change that
    instant can sit an hour over a midnight, and the week and the days left would then disagree by one. */
 function pregCalDays(a,b){ return Math.round((dayStartMs(b)-dayStartMs(a))/86400000); }
-function pregDayShift(t,days){ const d=new Date(dayStartMs(t)); d.setDate(d.getDate()+days); return d.getTime(); }
+/* The start of the local day `days` calendar days from t's day. Through dayStartMs once more: where t's own
+   day has no midnight (Cairo, Beirut, Santiago on the night the clocks go forward) its start is 01:00, and
+   setDate would carry that 01:00 onto every other day. */
+function pregDayShift(t,days){ const d=new Date(dayStartMs(t)); d.setDate(d.getDate()+days); return dayStartMs(d.getTime()); }
+// 08:00 on that day: the hour every picked pregnancy date is stored at.
+function pregDayAt8(t,days){ const d=new Date(pregDayShift(t,days)); d.setHours(8,0,0,0); return d.getTime(); }
 function pregDaysDone(){
   const p=state.pregnancy; if(!p) return null;
   if(p.dueDate) return 280-pregCalDays(now(), p.dueDate);
@@ -14036,7 +14041,8 @@ function archiveBornPregnancy(prev){
      (36+5, preterm) into "37 weeks", which is the term threshold, so the rounding itself changed
      her birth story. Floor the days instead. */
   const bornAt=prev.birthAt||null;
-  const gestDays=(bornAt&&prev.dueDate)?(280-((prev.dueDate-bornAt)/86400000)):0;
+  // The same calendar days her screen counted (pregDaysDone): born at 02:00 on her 37-week day is 37, not 36.
+  const gestDays=(bornAt&&prev.dueDate)?(280-pregCalDays(bornAt, prev.dueDate)):0;
   const wksAtBirth=gestDays?Math.max(20,Math.min(43,Math.floor(gestDays/7))):40;
   const entry=Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
     endedAt:bornAt||now(), weeks:wksAtBirth, loss:false,
@@ -14072,7 +14078,9 @@ function savePregnancy(){
     const w=parseInt(($('#pgWeeks')||{}).value||pregDraft.weeks);
     if(!w||w<4||w>42){ toast('How many weeks along are you?'); return; }
     const dd=Math.max(0,Math.min(6,parseInt(($('#pgDays')||{}).value||pregDraft.days)||0));
-    lmp=now()-(w*7+dd)*86400000; dueDate=lmp+PREG_TERM;
+    /* Whole calendar days, at 08:00 like a picked date. now() minus so many 24-hour days landed an hour off
+       across a clock change, and typed near midnight that was another day: "22 weeks 0 days" came back 21w6d. */
+    lmp=pregDayAt8(now(), -(w*7+dd)); dueDate=pregDayAt8(now(), 280-(w*7+dd));
   } else {
     const dv=($('#pgDate')||{}).value;
     if(!dv){ toast('Pick a date first'); return; }
