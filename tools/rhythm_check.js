@@ -82,6 +82,9 @@ function suite(R, quiet) {
   ok('two days back names the day', has(R.note({ babies: [BO], events: tue, now: NOW }), 'Last nappy: Tuesday 9:10 PM, wet'));
   const old = [ev({ type: 'feed', method: 'bottle', time: at(2026, 12, 16, 9, 0) })];
   ok('older than a week says so rather than a stale time', has(R.note({ babies: [BO], events: old, now: NOW }), 'Last feed: none logged this week'));
+  const fresh = R.note({ babies: [BO], events: [ev({ type: 'feed', method: 'bottle', time: at(2026, 12, 24, 8, 30) })], now: NOW });
+  ok('a family that has never logged a sleep or nappy is not told "none this week"', has(fresh, 'Last sleep: nothing logged yet') && has(fresh, 'Last nappy: nothing logged yet') && fresh.indexOf('none logged this week') < 0, fresh);
+  ok('an old nappy is still "none this week", not "nothing yet"', has(R.note({ babies: [BO], events: [ev({ type: 'diaper', kind: 'wet', time: at(2026, 12, 10, 9, 0) })], now: NOW }), 'Last nappy: none logged this week'));
   // Sunday 29 March 2026: clocks go forward at 01:00 GMT. 00:30 GMT and 02:30 BST are one hour apart, same day.
   const dst = [ev({ type: 'feed', method: 'bottle', time: at(2026, 3, 29, 0, 30) })];
   ok('across the clock change, the same day and the wall-clock time', has(R.note({ babies: [BO], events: dst, now: at(2026, 3, 29, 2, 30) }), 'Last feed: 12:30 AM, bottle'));
@@ -92,7 +95,7 @@ function suite(R, quiet) {
   ok('one note for both, both named in the header', tw.split('\n')[0] === 'Bo and Robin, Thursday 8:40 AM', tw.split('\n')[0]);
   const robinAt = tw.split('\n').indexOf('Robin');
   ok('each twin has her own block, Robin\'s nappy under Robin', robinAt > 0 && tw.split('\n').slice(robinAt).indexOf('Last nappy: 8:38 AM, dirty') > 0, tw);
-  ok('Robin has no feed of Bo\'s', tw.split('\n').slice(robinAt).indexOf('Last feed: none logged this week') > 0, tw);
+  ok('Robin has no feed of Bo\'s', tw.split('\n').slice(robinAt).indexOf('Last feed: nothing logged yet') > 0, tw);
   const own = R.note({ babies: [BO], events: base, now: NOW, own: '  Bottles are\n in the fridge.  ' });
   ok('her line is one line, trimmed, just above the sign-off', own.split('\n').slice(-3)[0] === 'Bottles are in the fridge.', own);
   ok('her line is capped', R.ownLine('x'.repeat(900)).length === R.OWN_LINE_MAX);
@@ -224,6 +227,8 @@ function suite(R, quiet) {
 
 /* Broken copies. Each one is a plausible later edit, and each must turn the suite red. */
 const MUTANTS = [
+  ['a brand-new family is told "none this week" again', "nappy ? 'Last nappy: none logged this week' : 'Last nappy: nothing logged yet'", "'Last nappy: none logged this week'"],
+  ['an old feed reads as never logged', "feed ? 'Last feed: none logged this week' : 'Last feed: nothing logged yet'", "'Last feed: nothing logged yet'"],
   ['deleted entries come back to the note', "return e && NOTE_TYPES[e.type] === 1 && !e.deleted &&", "return e && NOTE_TYPES[e.type] === 1 &&"],
   ['deleted entries come back to the ranges', "return e && e.type === type && !e.deleted &&", "return e && e.type === type &&"],
   ['the other twin\'s entries come in', "(babyId == null || e.babyId === babyId)", 'true'],

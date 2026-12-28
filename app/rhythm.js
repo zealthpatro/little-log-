@@ -46,7 +46,8 @@
   var NAPPY_WORD = { wet: 'wet', dirty: 'dirty', both: 'wet and dirty', dry: 'dry' };
 
   /* One baby's three lines. `asleepSince` is a running sleep timer's start, or null. Each line is the plain
-     fact and the kind, nothing else: no amount, no side, no duration, no one's name. */
+     fact and the kind, nothing else: no amount, no side, no duration, no one's name. A family that has never
+     logged one says "nothing logged yet": "none this week" read as a reproach a minute after signing up. */
   function lastLines(events, babyId, now, asleepSince) {
     var evs = noteEvents(events, babyId), cutoff = now - NOTE_DAYS * 86400000, out = [];
     var feed = null, sleep = null, nappy = null;
@@ -59,14 +60,14 @@
     if (feed && feedAt(feed) >= cutoff) {
       var fw = FEED_WORD[feed.method];
       out.push('Last feed: ' + when(feedAt(feed), now) + (fw ? ', ' + fw : ''));
-    } else out.push('Last feed: none logged this week');
+    } else out.push(feed ? 'Last feed: none logged this week' : 'Last feed: nothing logged yet');
     if (asleepSince && isFinite(+asleepSince)) out.push('Sleep: asleep since ' + when(+asleepSince, now));
     else if (sleep && +sleep.end >= cutoff) out.push('Last sleep: woke ' + when(+sleep.end, now));
-    else out.push('Last sleep: none logged this week');
+    else out.push(sleep ? 'Last sleep: none logged this week' : 'Last sleep: nothing logged yet');
     if (nappy && +nappy.time >= cutoff) {
       var nw = NAPPY_WORD[nappy.kind];
       out.push('Last nappy: ' + when(+nappy.time, now) + (nw ? ', ' + nw : ''));
-    } else out.push('Last nappy: none logged this week');
+    } else out.push(nappy ? 'Last nappy: none logged this week' : 'Last nappy: nothing logged yet');
     return out;
   }
   // Her own line, as one line, trimmed and capped. Nothing she did not type.
