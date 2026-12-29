@@ -14,7 +14,8 @@
  *   words    six sentences that name the photos' place or the log's page say what the bar says: Moments and All days, or the Album and Log
  *   side     a feed opens on the other side and says why; water and solids wait before six months
  *   nap      one tap starts it, a real finger on Undo takes it back, the two corrections; links and twins still ask
- *   scene    a small painting beside the greeting, mornings and evenings only; never over a timer, a loss, or a gap where it did not load
+ *   scene    a small painting beside the greeting, mornings and evenings only; never over a timer, a loss, or a gap where it did not load;
+ *            none on a short page (under 720 high), by the height she arrived with
  *   hours    one pinned day, each of its four parts on purpose: what the top says, and every gap of every state on the contract
  *   arrive   the top is chosen when she arrives (the app opened, back from another tab, back after twenty minutes), never by a repaint
  *   note     one note at a time: the note about the picture stands aside for a line, is never lost, and holds a line back while it is up
@@ -68,7 +69,7 @@ function runner(browser, broken) {
   const open = async (o) => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: downloadBehavior() }), p = await ctx.newPage();
     p.on('pageerror', (e) => ok('no error on the page', false, e.message)); await p.setBypassServiceWorker(true);
-    await p.setViewport({ width: o.width || 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await p.setViewport({ width: o.width || 390, height: o.height || 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: o.night ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
     if (broken || o.block) { await p.setRequestInterception(true); p.on('request', (r) => { const u = new URL(r.url()).pathname, f = u === '/app/' ? 'app/index.html' : u.slice(1);
       if (o.block && u.includes(o.block)) r.abort(); else if (broken && f === broken.file) r.respond({ status: 200, contentType: f.endsWith('.js') ? 'text/javascript' : 'text/html', body: broken.body }); else r.continue(); }); }
@@ -353,6 +354,22 @@ function runner(browser, broken) {
       r = await see({ at: at(8, 20), off: true }); ok('scene: none with the switch off', r.any === 0, r);
       r = await see({ at: at(8, 20), block: '/onboard-art/' }); ok('scene: a picture that does not load leaves no gap', r.n === 0 && r.top < 40, r);
       r = await see({ at: at(19, 20), width: 320, night: true }); ok('scene: at 320 in Night it fits beside the greeting and is dimmed', r.n === 1 && r.at.r <= 320 && r.at.l >= r.greet.r && r.wide <= 0 && /brightness/.test(r.dim), r);
+      /* A short page has none: there the picture would push the first row of quick logs behind the bar. By the page's
+         height and not its width (the row above is 320 wide and 844 high, and has it), as high as it was when she arrived. */
+      r = await see({ at: at(8, 20), width: 375, height: 667 }); ok('scene: none on a short page in the morning (375 by 667), and the greeting is the quiet line', r.n === 0 && r.any === 0 && !!r.greet && r.greet.size < am.greet.size && r.top < 40, r);
+      r = await see({ at: at(19, 20), width: 320, height: 568 }); ok('scene: nor in the evening (320 by 568)', r.n === 0 && r.any === 0 && !!r.greet && r.top < 40, r);
+      r = await see({ at: at(8, 20), width: 844, height: 390 }); ok('scene: nor on a phone held on its side (844 by 390)', r.n === 0 && r.any === 0 && !!r.greet, r);
+      r = await see({ at: at(8, 20), width: 466, height: 678 }); const inner = await see({ at: at(8, 20), width: 626, height: 890 });
+      ok('scene: a phone that folds has none on its outer screen (466 by 678) and has it on the inner one (626 by 890)', r.n === 0 && r.any === 0 && !!r.greet && inner.n === 1 && inner.drawn, { outer: r, inner });
+      const low = await see({ at: at(8, 20), height: 719 }), high = await see({ at: at(8, 20), height: 720 });
+      ok('scene: short ends at 720: none at 719 high, there at 720', low.n === 0 && !!low.greet && high.n === 1 && high.drawn, { low, high });
+      // Chosen with the rest of the top when she arrives: a page whose height changes under her keeps what it had.
+      for (const [was, then, had] of [[844, 600, 1], [600, 844, 0]]) {
+        const p = await open({ at: at(8, 20), state: early(), height: was }); await sleep(300); const count = () => p.evaluate(() => document.querySelectorAll('#scroll .td-scene').length), first = await count();
+        await p.setViewport({ width: 390, height: then, deviceScaleFactor: 1, isMobile: true, hasTouch: true }); await sleep(200); await run(p, 'render()'); await sleep(250); const held = await count(), tall = await p.evaluate(() => innerHeight);
+        await run(p, "go('log')"); await run(p, "go('home')"); await sleep(300); const next = await count();
+        ok(`scene: the page goes from ${was} to ${then} high under her: it keeps what she arrived to, and her next arrival reads the height again`, tall === then && first === had && held === had && next === 1 - had, { tall, first, held, next }); await p.done();
+      }
     },
     /* One pinned day and each of its four parts on purpose (the night home, the morning with its window, the plain day,
        the evening with its moon), so none of them is only ever graded when a run happens to fall in it. In each: what the
@@ -547,14 +564,17 @@ const COPIES = [
   ['the last sleep is not told', T, 'f.asleepSince?null:f.sleptRow', 'null', 'today'],
   ['the scene stands there all day', T, "(h>=SCENE_EVENING_FROM ? 'night' : '')", "'night'", 'scene'],
   ['the evening has the morning\'s window', T, "(h>=SCENE_EVENING_FROM ? 'night' : '')", "(h>=SCENE_EVENING_FROM ? 'morning' : '')", 'scene'],
-  ['the scene is there on the night home', T, 'if(busy || isNightHome(todayAt())) return', 'if(busy) return', 'scene'],
-  ['the scene is there while a nap runs', T, 'if(busy || isNightHome(todayAt())) return', 'if(isNightHome(todayAt())) return', 'scene'],
+  ['the scene is there on the night home', T, 'if(busy || isNightHome(todayAt()) || todayShort()) return', 'if(busy || todayShort()) return', 'scene'],
+  ['the scene is there while a nap runs', T, 'if(busy || isNightHome(todayAt()) || todayShort()) return', 'if(isNightHome(todayAt()) || todayShort()) return', 'scene'],
+  ['a short page gets the scene', T, 'if(busy || isNightHome(todayAt()) || todayShort()) return', 'if(busy || isNightHome(todayAt())) return', 'scene'],
+  ['short is drawn at 700', T, 'const SCENE_MIN_HIGH=720;', 'const SCENE_MIN_HIGH=700;', 'scene'],
+  ['the height is read again at every repaint', T, 'function todayShort(){ todayAt(); return _todayHigh>0 && _todayHigh<SCENE_MIN_HIGH; }', 'function todayShort(){ return window.innerHeight<SCENE_MIN_HIGH; }', 'scene'],
   ['a picture that did not load keeps its place', T, ' onerror="this.remove()"', '', 'scene'],
   ['the night home greets like any other hour', T, '${isNightHome(todayAt())?`${p.greet} · the 3am club`:p.greet}', '${p.greet}', 'hours'],
   ['the line about what came in stands 12 above the answer', I, 'background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 var(--stack);', 'background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 12px;', 'hours'],
   ['the timer\'s banner keeps the 18 it had', I, '.home-answer > .active-banner{margin-bottom:var(--stack);}', '', 'hours'],
   ['the greeting stands 18 above what it introduces', I, '.td-top{display:flex;align-items:center;gap:16px;margin:0 0 12px;}', '.td-top{display:flex;align-items:center;gap:16px;margin:0 0 18px;}', 'hours'],
-  ['the top is chosen again at every repaint', T, 'function todayAt(){ return _todayAt || (_todayAt=now()); }', 'function todayAt(){ return now(); }', 'arrive'],
+  ['the top is chosen again at every repaint', T, 'function todayAt(){ if(!_todayAt){ _todayAt=now(); _todayHigh=window.innerHeight||0; } return _todayAt; }', 'function todayAt(){ _todayHigh=window.innerHeight||0; return now(); }', 'arrive'],
   ['the greeting follows the clock under her eyes', I, 'const greet = meGreeting(td ? todayAt() : 0);', 'const greet = meGreeting(0);', 'arrive'],
   ['arriving again leaves the top she last had', T, 'land: function () { _todayAt = 0; _todayNote = 0; }', 'land: function () {}', 'arrive'],
   ['coming back to the app is never arriving', I, 'const landed = noteVisible() && todayOn();', 'const landed = noteVisible() && false;', 'arrive'],

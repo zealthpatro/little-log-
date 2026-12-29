@@ -19,9 +19,10 @@ var _todayAllRows=false;
 /* When she arrived on Today. What stands above the quick logs and goes by the hour (the greeting's words, the painted
    scene, the 3am line, how far back the hand-off line looks) is read at this time and not again, so a repaint never
    moves the tiles under her thumb. Arriving does: from another tab, or back after twenty minutes away (go and the
-   visibility listener in index.html). What the answer says of the baby is not held: it is true by the clock or it goes. */
-var _todayAt=0, _todayNote=0;   // the note about the picture, on this arrival: 0 not decided yet, 1 up, 2 stepped aside
-function todayAt(){ return _todayAt || (_todayAt=now()); }
+   visibility listener in index.html). What the answer says of the baby is not held: it is true by the clock or it goes.
+   How high the page is belongs to the same reading (_todayHigh, for the painted scene). */
+var _todayAt=0, _todayHigh=0, _todayNote=0;   // _todayNote, the note about the picture on this arrival: 0 not decided yet, 1 up, 2 stepped aside
+function todayAt(){ if(!_todayAt){ _todayAt=now(); _todayHigh=window.innerHeight||0; } return _todayAt; }
 /* Someone has left the page (app/index.html cubbyEmptyPage): her day opens on its first rows again for whoever is next. */
 window.CubbyToday = { forget: function () { _todayAllRows = false; _todayAt = 0; _todayNote = 0; }, land: function () { _todayAt = 0; _todayNote = 0; } };
 
@@ -151,8 +152,14 @@ function allDaysBack(){ return `<button class="td-back" type="button" onclick="g
    night home. Not while something runs (the timer comes first), never on the quiet home, and no words on the picture.
    A picture that does not load leaves no gap. The files are the welcome screens' own. */
 const SCENE_MORNING=[5,10], SCENE_EVENING_FROM=18;
+/* On a short page there is none. Under 720 high the picture would push the first row of quick logs behind the bar: that
+   row ends about 620 down the page, and the bar begins 98 above its bottom. By the page's height and not its width, so
+   a phone held on its side and the outer screen of one that folds are short as well. The height is the one she arrived
+   with (todayAt), so the picture never comes or goes under her hand. 0 here draws it on every screen again. */
+const SCENE_MIN_HIGH=720;
+function todayShort(){ todayAt(); return _todayHigh>0 && _todayHigh<SCENE_MIN_HIGH; }
 function todayScene(busy){
-  if(busy || isNightHome(todayAt())) return '';
+  if(busy || isNightHome(todayAt()) || todayShort()) return '';
   const h=new Date(todayAt()).getHours();
   const pic=(h>=SCENE_MORNING[0] && h<SCENE_MORNING[1]) ? 'morning' : (h>=SCENE_EVENING_FROM ? 'night' : '');
   return pic ? `<img class="td-scene td-scene-${pic}" src="/app/onboard-art/bg-${pic}.webp" alt="" width="780" height="1688" decoding="async" onerror="this.remove()">` : '';
