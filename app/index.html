@@ -6419,7 +6419,8 @@ function quickTooEarly(a){
   if(!p||p.stage==='planning'||p.bornBabyId) return true;
   /* And the override is stamped with the pregnancy it was granted for, so "my midwife asked me to
      count from 26 weeks" cannot survive a loss and meet her again at seven weeks in the next one. */
-  if(p.id&&quickPrefs().early[a.k]===p.id) return false;
+  // Stamped by when the pregnancy began (pregStamp). An older stamp was an id no phone kept: not known, as before.
+  if(pregIsStamp(quickPrefs().early[a.k])) return false;
   return quickPregWeek()<a.minWeek;
 }
 function quickAvailable(stage){
@@ -10829,7 +10830,7 @@ function toggleQuickAction(k){
     }
     // Off only because it is early in THIS pregnancy: turning it on has to mean now, not in ten
     // weeks, and it is stamped so it does not mean now in the pregnancy after this one.
-    if(early&&state.pregnancy&&state.pregnancy.id) p.early[k]=state.pregnancy.id;
+    if(early&&pregStamp()) p.early[k]=pregStamp();
   }
   p.pick[stage]=cur; saveQuickPrefs(p);
   render(); openQuickSettings();
@@ -11940,7 +11941,30 @@ function pregApptIcsRec(){ try{ return JSON.parse(localStorage.getItem(pregApptI
 
 function pregApptIcsSet(r){ try{ if(r) localStorage.setItem(pregApptIcsKey(), JSON.stringify(r)); else localStorage.removeItem(pregApptIcsKey()); }catch(e){} }
 
-function pregApptIcsMine(){ const r=pregApptIcsRec(), p=state.pregnancy; return (r&&p&&r.pid&&r.pid===p.id)?r:null; }
+/* WHICH PREGNANCY a thing kept on this phone belongs to (customer test, 29 Dec 2026). The three keepers below
+   used to stamp and compare state.pregnancy.id. The id is never saved (store-firebase PREG_META_KEYS), so on a
+   signed-in phone it is gone at the next opening: her week markers and her visits read as somebody else's
+   ("Put my weeks in my calendar" beside "Take my week markers off my calendar"), and a quick tile she brought
+   forward was never stamped at all. A pregnancy is known by when it began (samePreg in the store goes by the
+   same thing) and whose it is. An owner of 'local' or none is the phone before sign-in and matches either way.
+   pregStamp(): what to keep. pregIsStamp(s): is that this pregnancy. pregRecMine(r): a calendar record. */
+function pregStamp(){ const p=state.pregnancy; return (p&&p.createdAt)?{c:String(p.createdAt), o:p.ownerUid||''}:null; }
+function pregIsStamp(s){
+  const n=pregStamp(); if(!n||!s||typeof s!=='object'||!s.c) return false;
+  if(s.c!==n.c) return false;
+  const loose=(x)=>!x||x==='local';
+  return loose(s.o)||loose(n.o)||s.o===n.o;
+}
+function pregRecMine(r){
+  const p=state.pregnancy; if(!r||!p) return false;
+  if(r.pk) return pregIsStamp(r.pk);
+  /* A record from before this fix carries only an id no phone kept. It is hers when it was written after
+     this pregnancy began, and the pregnancy on screen is her own: never another person's, and never the one
+     after (its beginning is later than the record). */
+  if(!r.pid||!p.createdAt||!(r.at>=p.createdAt)) return false;
+  return !p.ownerUid||p.ownerUid==='local'||p.ownerUid===myUid();
+}
+function pregApptIcsMine(){ const r=pregApptIcsRec(); return pregRecMine(r)?r:null; }
 
 function pregApptIcsText(rows,seq,gone){
   const stamp=_icsStamp(new Date());
@@ -12031,7 +12055,7 @@ function exportAntenatalSchedule(fromSheet){
     saveFile(url,'cubby-antenatal-appointments.ics', isNativeApp()?'Your appointments are ready 📅':'Saved. Open it to add the visits to your calendar 📅');
     /* Recorded only once the file is genuinely in her hands. Writing it first meant a native save
        that threw left Cubby believing a calendar held entries it had never seen. */
-    pregApptIcsSet({seq:seq, keys:keys.concat(held), until:Math.max((old&&old.until)||0, last+86400000), pid:p.id||null, at:now()});
+    pregApptIcsSet({seq:seq, keys:keys.concat(held), until:Math.max((old&&old.until)||0, last+86400000), pid:p.id||null, pk:pregStamp(), at:now()});
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     // Only when this was tapped from its own sheet. From the onboarding sheet a close would take the
     // rest of setup down with it, and a render would pull the sheet out from under her.
@@ -12534,7 +12558,7 @@ function pregWeeksStillArriving(){ const r=pregWeeksIcsRec(); return !!r && (r.u
 /* The record survives pregClear() on purpose, so it outlives the pregnancy that wrote it. That means
    it can also outlast it: without this check a brand new pregnancy was told "your weeks are in your
    calendar" when she had added nothing at all. */
-function pregWeeksIcsMine(){ const r=pregWeeksIcsRec(), p=state.pregnancy; return (r&&p&&r.pid&&r.pid===p.id)?r:null; }
+function pregWeeksIcsMine(){ const r=pregWeeksIcsRec(); return pregRecMine(r)?r:null; }
 /* Markers still to come that the sheet on the pregnancy Home can no longer reach: after a birth,
    after the week count ran out, after a loss, or when the record belongs to a pregnancy that is not
    this one. Exactly the cases where the take-back has to be a door of its own. */
@@ -12678,7 +12702,7 @@ function exportPregWeeks(){
     /* Recorded only once the file is actually in her hands. Writing it first meant a native save
        that threw left Cubby telling her the weeks were in a calendar that had never seen them. */
     pregWeeksIcsSet({seq:seq, wks:all, from:all[0], to:all[all.length-1],
-      until:Math.max((old&&old.until)||0, last+86400000), pid:(state.pregnancy||{}).id||null, at:now()});
+      until:Math.max((old&&old.until)||0, last+86400000), pid:(state.pregnancy||{}).id||null, pk:pregStamp(), at:now()});
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     closeSheet(); render();
   }catch(e){ toast('Could not add to calendar'); }

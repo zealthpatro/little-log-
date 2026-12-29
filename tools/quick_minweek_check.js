@@ -253,7 +253,8 @@ const baby = () => seed(null, {
     const p = await prefs();
     ok('the choice is recorded as "early", apart from the ordinary picks', !!(p.early && p.early.kicks), p);
     // Stamped with the pregnancy, not a bare 1: that stamp is what stops it crossing into the next.
-    ok('and it is stamped with the pregnancy it was granted in', p.early.kicks === 'p1', p.early);
+    // By when that pregnancy began (the id is never saved, so a signed-in phone has none after a reload).
+    ok('and it is stamped with the pregnancy it was granted in', !!p.early.kicks && p.early.kicks.c === String(now - 26 * 7 * DAY) && p.early.kicks.o === 'local', p.early);
     await closeSheet();
     const t = await fabTiles();
     ok('the kick counter is genuinely on the button now', t.fns.indexOf('openKickCounter()') >= 0, t.fns);
