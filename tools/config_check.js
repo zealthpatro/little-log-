@@ -55,7 +55,7 @@ const PRO_KEYS = ['checkoutUrl', 'launch', 'portalUrl', 'priceLine', 'taste'];
 const DEFAULT_HOME = {
   top: [['coach', 0], ['consent', 1]],
   feed: [['away', 0], ['hero', 0], ['tips', 0], ['get-started', 0], ['guide', 0], ['teach', 0], ['nudge', 0],
-    ['alerts', 1], ['server', 0], ['ask', 0], ['good-read', 0]],
+    ['alerts', 1], ['server', 0], ['terms', 0], ['ask', 0], ['good-read', 0]],
   alerts: [['dose', 1], ['vaccine', 1], ['illness', 1], ['fever', 1], ['visit', 1], ['month', 0], ['poster', 0],
     ['child', 0], ['preg-weeks', 1], ['install', 0]]
 };
@@ -116,7 +116,7 @@ const LOCKED_FILLS = ['dose', 'vaccine', 'illness', 'fever', 'visit'];
 /* What the one-card queue (board 6) may make wait: what waits() names and what homeWait empties. 'prompt'
    is the name a pending prompt takes in place of the teach cue. */
 const QUEUE = ['child', 'coach', 'get-started', 'good-read', 'guide', 'install', 'month', 'nudge', 'poster',
-  'prompt', 'server', 'teach', 'tips'];
+  'prompt', 'server', 'teach', 'terms', 'tips'];
 
 const sorted = (a) => a.slice().sort();
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

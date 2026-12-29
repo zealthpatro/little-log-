@@ -30,7 +30,7 @@ function lift(src, name) {
   return null;
 }
 // resolveHousehold is the subject; the two helpers exist only once the change is in, so they are optional.
-const SRC = ['sameAccount', 'resolveHousehold', 'readUserDoc', 'lookForOffers', 'stableStringify'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
+const SRC = ['sameAccount', 'resolveHousehold', 'readUserDoc', 'tellTerms', 'lookForOffers', 'stableStringify'].map((n) => lift(STORE, n)).filter(Boolean).join('\n');
 ok('app/store-firebase.js has resolveHousehold', /function resolveHousehold/.test(SRC));
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 const within = (p, ms) => Promise.race([p.then((v) => ({ v })), new Promise((r) => setTimeout(() => r(null), ms))]);
