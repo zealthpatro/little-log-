@@ -21,6 +21,8 @@
  *            a page drawn while nobody was looking has waited from then
  *   note     one note at a time, in one place: the note about the picture and the wake-window line take turns under the quick logs, and no tile moves
  *   tiles    what is whole above the bar when she opens it, at night and in the morning, on a 390 x 844 phone and a 375 x 667 one
+ *   preg     a pregnancy beside a child at home: begun or closed on another phone, another member's shared with her, and the door
+ *            that starts one with his on her screen: hers comes up and nothing is started, or a line says to wait
  *   fit      320 and 390, light and Night, large text: nothing runs off the side, every new button is a finger wide
  *
  *   node test/new-home.test.js [<base url of this tree's server>] [--self-test]     ONLY=side,nap
@@ -525,6 +527,61 @@ function runner(browser, broken) {
         ok(`tiles, ${name}: ${want === 5 ? 'all five are' : want === 4 ? 'the first four are' : 'Feed and Sleep are'} whole above the bar`, r.tiles.length === 5 && r.tiles.slice(0, want).every((t) => t[1] <= r.bar), r);
       }
     },
+    async preg() {
+      /* A pregnancy beside a child at home. Today never draws it: it is a row behind the picture, and a page of its own.
+         Its record comes and goes from other phones. And the door that starts one looks for hers first when another
+         member's is on her screen (LL.pregMayStart, app/store-firebase.js): one of hers still going comes up and nothing
+         is started, and while the server has not answered nothing is started and a line says to wait. The store is not
+         in this suite, so what it answers and what it puts in the phone are stood in for;
+         test/who-may-see-emulator.test.js has the real one. These rows are what Today does with each. */
+      const HERS = { createdAt: NOW - 100 * D, lmp: NOW - 168 * D, dueDate: NOW + 112 * D, stage: 'expecting', ownerUid: 'local' };
+      const HIS = { createdAt: NOW - 300 * D, lmp: NOW - 376 * D, dueDate: NOW - 96 * D, birthAt: NOW - 96 * D, bornBabyId: 'b1', stage: 'expecting', ownerUid: 'uidSam' };   // Sam's, which ended in Bo's birth
+      const key = (g, by) => [g.createdAt, by || g.ownerUid, g.bornBabyId || ''].join(), BO = /^Bo has been awake since 12:35 PM\./;
+      const see = (p) => p.evaluate(() => { const t = (q) => { const e = document.querySelector(q); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; }, z = (id) => +getComputedStyle(document.getElementById(id)).zIndex, g = state.pregnancy;
+        return { a: t('.home-answer .td-answer'), week: /Week 24/.test(t('.topbar') + ' ' + t('#scroll')), bar: [...document.querySelectorAll('.nav-btn')].map((e) => e.innerText.trim()).join(' | '), tiles: document.querySelectorAll('#scroll .home-answer .actions .action').length,
+          sheet: t('#sheet.show h2'), setup: !!document.querySelector('#sheet.show button[onclick="savePregnancy()"]'), toast: t('#toast.show'), over: z('toast') > z('sheet'), p: g ? [g.createdAt, g.ownerUid, g.bornBabyId || ''].join() : '' }; });
+      const here = (r) => BO.test(r.a) && r.bar === 'Today | Moments | Health' && r.tiles === 5, page = (r) => r.week && r.bar === 'Today | Moments | Care' && !r.a;   // Today for Bo, whole; the pregnancy's own page
+      // the picture, by finger, and the rows of the family behind it: name / line under it / showing
+      const door = async (p, pill) => { await tapEl(p, pill || '.baby-pill'); await sleep(350); return p.evaluate(() => [...document.querySelectorAll('#sheet.show .td-kid')].map((e) => [e.querySelector('.td-kt b').innerText.trim(), e.querySelector('.td-kt span').innerText.trim(), e.querySelector('.td-on') ? 'showing' : ''].join(' / '))); };
+      const item = async (p, name) => { const k = await p.evaluate((n) => { const a = [...document.querySelectorAll('#sheet.show .set-item')], i = a.findIndex((e) => ((e.querySelector('.si-body .a') || {}).innerText || '').trim().startsWith(n)); a.forEach((e, j) => e.toggleAttribute('data-t', j === i)); if (i >= 0) a[i].scrollIntoView({ block: 'center' }); return i; }, name);
+        if (k < 0) return false; await sleep(150); const t = await tapEl(p, '#sheet.show [data-t]'); await sleep(350); return !!t && t.own; };
+      const card = async (p) => { const t = await tapEl(p, '#sheet.show .prof-card[onclick*="openStartPregnancy"]'); await sleep(250); return !!t && t.own; };   // "We're expecting", by finger
+
+      // From another phone, while Today is up: the store puts her pregnancy in the phone, or takes it out, and asks for a repaint.
+      let p = await open({ seen: KNOWS }), r = await see(p); ok('(preg: Today for Bo, and no pregnancy in the phone)', here(r) && !r.p, r);
+      await p.evaluate((h) => { state.pregnancy = h; render(); }, HERS); await sleep(200); r = await see(p);
+      ok('begun on her other phone: Today stays as it was', here(r) && !r.sheet && r.p === key(HERS), r);
+      let d = await door(p); ok('begun on her other phone: it is behind the picture, week by week, and Bo is the one showing', d.length === 2 && d[0] === 'Your pregnancy / Week by week / ' && /^Bo \/ .+ \/ showing$/.test(d[1]), d);
+      await tapEl(p, '#sheet.show .td-kid'); await sleep(350); r = await see(p); ok('a tap on its row opens her pregnancy, a page of its own with its own bar', page(r) && !r.sheet, r);
+      d = await door(p, '.preg-pill'); ok('on that page the picture says the pregnancy is the one showing', d.length === 2 && d[0] === 'Your pregnancy / Week by week / showing' && /^Bo \/ /.test(d[1]) && !/showing$/.test(d[1]), d);
+      await run(p, 'closeSheet()'); await sleep(200); await p.evaluate(() => { state.pregnancy = null; render(); }); await sleep(200); r = await see(p);
+      ok('closed on her other phone while its page is up: Today takes its place, whole', here(r) && !r.sheet && !r.p, r);
+      d = await door(p); ok('closed on her other phone: its row has left the picture', d.length === 1 && /^Bo \/ .+ \/ showing$/.test(d[0]), d); await p.done();
+
+      // Another member's, shared with her: the same row, and the same page behind it.
+      p = await open({ state: family({ pregnancy: Object.assign({}, HERS, { ownerUid: 'uidSam' }) }), seen: KNOWS }); r = await see(p);
+      ok('his, shared with her: Today for Bo, whole', here(r) && r.p === key(HERS, 'uidSam'), r);
+      d = await door(p); ok('his, shared with her: it is behind the picture, and Bo is the one showing', d.length === 2 && /^Your pregnancy \/ Week by week \/ $/.test(d[0]) && /showing$/.test(d[1]), d);
+      await tapEl(p, '#sheet.show .td-kid'); await sleep(350); r = await see(p); ok('his, shared with her: a tap on its row opens its page', page(r) && !r.sheet, r); await p.done();
+
+      /* She starts one from Today, by finger all the way: the picture, Add to Cubby, We're expecting. His is on her screen, and
+         it ended in Bo's birth, so the card offers a new one. */
+      const walk = async (answer) => { const q = await open({ state: family({ pregnancy: HIS }), seen: KNOWS }); await run(q, 'window.LL.pregMayStart=' + answer); const r0 = await see(q), d0 = await door(q), add = await item(q, 'Add to Cubby'), r1 = await see(q);
+        ok('(preg: Today for Bo with his page in the phone, one to look back on behind the picture, and Add to Cubby opens from there)', here(r0) && r0.p === key(HIS) && d0.length === 2 && /Looking back/.test(d0[0]) && add && r1.sheet === 'Add to Cubby', { a: r0.a, p: r0.p, d0, add, sheet: r1.sheet }); return q; };
+      p = await walk(`function(){ state.pregnancy=${JSON.stringify(HERS)}; return 'hers'; }`); let t = await card(p); await sleep(200); r = await see(p);
+      ok('one of hers is still going: his page is let go and hers comes up, with its own bar', t && page(r) && !r.sheet, r);
+      ok('one of hers is still going: nothing is started, the one in the phone is hers as it was and no start is asked', t && r.p === key(HERS) && !r.setup && !r.toast, r);
+      d = await door(p, '.preg-pill'); ok('hers is the one showing behind the picture, week by week, and his is not there', d.length === 2 && d[0] === 'Your pregnancy / Week by week / showing' && /^Bo \/ /.test(d[1]), d);
+      t = await tapEl(p, '#sheet.show .td-kid + .td-kid'); await sleep(400); r = await see(p); ok('from hers, Bo\'s row brings Today back, whole', !!t && here(r) && !r.sheet && r.p === key(HERS), r); await p.done();
+
+      p = await walk('function(){ return false; }'); t = await card(p); r = await see(p);
+      ok('the server has not answered: a line says so, over the sheet', t && r.toast === 'Loading your health records…' && r.over, r);
+      ok('the server has not answered: nothing is started and nothing comes up, Today is still the page under the sheet', t && !r.setup && r.sheet === 'Add to Cubby' && here(r) && r.p === key(HIS), r);
+      await p.evaluate(() => Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true })); t = await card(p); r = await see(p);
+      ok('without a signal the line says when she can, and nothing is started', t && r.toast === 'You can do this once you’re back online.' && !r.setup && here(r) && r.p === key(HIS), r);
+      await p.evaluate(() => Object.defineProperty(navigator, 'onLine', { get: () => true, configurable: true })); await run(p, 'window.LL.pregMayStart=function(){ return true; }'); t = await card(p); await sleep(200); r = await see(p);
+      ok('(preg: once the answer is that she has none, the same tap opens the start)', t && r.setup, r); await p.done();
+    },
     async fit() {
       const year = []; for (let d = 0; d < 365; d++) for (const h of [2, 6, 9, 11, 12, 13]) year.push(nappy(at(h, d % 50, d), 'wet'));
       for (const [k, o] of [['320', { width: 320 }], ['320 in Night, large text', { width: 320, night: true, big: true }], ['390, large text', { big: true }]]) {
@@ -653,6 +710,14 @@ const COPIES = [
   ['a short page has the painting, and half of Feed is behind the bar', T, 'if(busy || isNightHome(todayAt()) || todayShort()) return', 'if(busy || isNightHome(todayAt())) return', 'tiles'],
   ['the painting is a fifth taller', I, 'aspect-ratio:6/5;object-fit:cover', 'aspect-ratio:1/1;object-fit:cover', 'tiles'],
   ['the same for both is said twice', T, 'said.length>1 && said.every(s=>s===said[0])', 'false', 'who'],
+  ['the door starts a new one though hers is still going', I, 'const may=!(window.LL&&window.LL.pregMayStart)||window.LL.pregMayStart();', 'const may=true;', 'preg'],
+  ['hers is found, and does not come up', I, '{ viewingPreg=true; closeSheet(); render(); return false; }', '{ return false; }', 'preg'],
+  ['the door does not wait for the answer', I, 'if(may&&pregHealthReady()) return true;', 'if(pregHealthReady()) return true;', 'preg'],
+  ['the wait is not said', I, "  toast(navigator.onLine===false?'You can do this once you’re back online.':'Loading your health records…');\n  return false;\n}\nfunction pregHealthCanWrite(){", "  return false;\n}\nfunction pregHealthCanWrite(){", 'preg'],
+  ['a pregnancy is not behind the picture', T, '    ${preg}${kids}\n', '    ${kids}\n', 'preg'],
+  ['a pregnancy that is still going is one to look back on', T, "born?'Looking back':'Week by week'", "born?'Week by week':'Looking back'", 'preg'],
+  ['with the pregnancy up, the picture says the child is showing', T, 'const inPreg=!!p && (viewingPreg || (!born && !state.babies.length));', 'const inPreg=!!p && !born && !state.babies.length;', 'preg'],
+  ['a child\'s row leaves the pregnancy up', I, 'function switchBaby(id){ viewingPreg=false; state.activeBabyId=id;', 'function switchBaby(id){ state.activeBabyId=id;', 'preg'],
   ['a row runs off the side', I, '.td-what{min-width:0;', '.td-what{min-width:300px;', 'fit'],
 ];
 
