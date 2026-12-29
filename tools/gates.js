@@ -404,6 +404,7 @@ const TREE = [
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'probe-today',    cmd: ['node', 'tools/probe_today.js', 'url'] },   // try branch only: measures, asserts nothing
+  { name: 'probe-pairs',    cmd: ['node', 'tools/probe_pairs.js', 'url'] },   // try branch only: before and after for the founder's list, asserts nothing
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
   { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
