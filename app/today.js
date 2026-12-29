@@ -24,7 +24,7 @@ var _todayAllRows=false;
 var _todayAt=0, _todayHigh=0;
 function todayAt(){ if(!_todayAt){ _todayAt=now(); _todayHigh=window.innerHeight||0; } return _todayAt; }
 /* Someone has left the page (app/index.html cubbyEmptyPage): her day opens on its first rows again for whoever is next. */
-window.CubbyToday = { forget: function () { _todayAllRows = false; _todayAt = 0; }, land: function () { _todayAt = 0; } };
+window.CubbyToday = { forget: function () { _todayAllRows = false; _todayAt = 0; _todayHigh = 0; }, land: function () { _todayAt = 0; } };
 
 function todayName(b){ return escapeHtml((b&&b.name)||'Your baby'); }
 function todayEvents(babyId){
