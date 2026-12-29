@@ -687,7 +687,15 @@ function probes(page) {
     // Enough logs for a real range, and she is awake now: the card carries it, the line does not repeat it.
     await load(seed({ events: ENOUGH_AWAKE }), false, true);
     const c4 = await card(), l4 = await lines();
-    ok('with a real range the card carries it', c4.n === 1 && /Awake/.test(c4.txt[0] || ''), c4);
+    /* How she is now ("Awake 40m") is the card's headline on the Home from before. On Today the answer above is the one
+       place that says how each child is now (rhythmNow), so the card keeps to what usually happens: said once, not twice. */
+    const range4 = /has usually been awake \d/.test(c4.txt[0] || '');
+    if (BEFORE_ASKED) ok('with a real range the card carries it', c4.n === 1 && /Awake \d/.test(c4.txt[0] || '') && range4, c4);
+    else {
+      const says = await page.evaluate(() => ((document.querySelector('#scroll .td-answer h2') || {}).textContent || '').replace(/\s+/g, ' ').trim());
+      ok('with a real range the card carries it', c4.n === 1 && range4, c4);
+      ok('and how long she has been awake is said once: by the answer above, not by the card as well', /has been awake since \d/.test(says) && c4.n === 1 && !/Awake/.test(c4.txt[0] || '') && /'s rhythm/.test(c4.txt[0] || ''), { answer: says, card: c4.txt });
+    }
     ok('and home paints no wake-window line beside it', l4.n === 0, l4);
     await load(seed({ events: ENOUGH_AWAKE }));
     const l4b = await lines(), c4b = await card();
@@ -893,12 +901,24 @@ function probes(page) {
       const pushed = await voices();
       chk('with the range no longer waiting it pushes the note out while she is looking, so section 19 can fail', pushed.said.join() === 'range', pushed.said);
       await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
+
+      // (i) the card says how she is now on Today as well, under an answer that has just said it.
+      await load(seed({ events: ENOUGH_AWAKE }), false, true);
+      await page.evaluate(() => {
+        const orig = window.rhythmNow, on = window.todayOn;
+        window.rhythmNow = function (b, evs) { window.todayOn = function () { return false; }; try { return orig(b, evs); } finally { window.todayOn = on; } };
+        render();
+      });
+      await sleep(300);
+      const twice = await card();
+      chk('with the card saying how she is now on Today too it is said twice, so section 18 can fail', twice.n === 1 && /Awake \d/.test(twice.txt[0] || ''), twice);
+      await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
     }
   }
 
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
-  if (SELF_TEST) console.log('self-test: ' + (selfBad ? selfBad + ' probe(s) could not go red' : 'all ' + (BEFORE_ASKED ? 'six' : 'eight') + ' rules proved failable'));
+  if (SELF_TEST) console.log('self-test: ' + (selfBad ? selfBad + ' probe(s) could not go red' : 'all ' + (BEFORE_ASKED ? 'six' : 'nine') + ' rules proved failable'));
   console.log((fail || selfBad) ? 'WAKE-WINDOW-VOICE: FAIL' : 'WAKE-WINDOW-VOICE: PASS');
   process.exit((fail || selfBad) ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

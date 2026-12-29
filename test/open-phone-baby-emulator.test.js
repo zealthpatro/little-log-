@@ -8,6 +8,10 @@
  *   H  a child added here a moment ago, not sent yet, stays chosen when an answer without it arrives.
  *   L  after a loss there is no child and none is chosen: the calm screen, on the other phone too.
  *
+ *   "The baby's day" is the home the code draws, Today: its sentence about the day, its quick logs and its bar. The Home
+ *   from before said "Last feed" in that place; the way back to it through config/app has a suite of its own
+ *   (test/home-way-back-emulator.test.js), and after a loss the calm screen is neither.
+ *
  *   node test/open-phone-baby-emulator.test.js [--self-test]     OPEN_ONLY=B1,K for some rows
  */
 'use strict';
@@ -147,10 +151,14 @@ const ONLY = (process.env.OPEN_ONLY || '').split(',').filter(Boolean);
         await P.evaluate(() => endPregnancy(true));
         await until(() => Q.evaluate(() => !state.pregnancy && !!myLossHolding()), 15000); await sleep(1200);
         const l = await look(Q);
-        ok('L no child is chosen, and no week, no baby and no day is on that phone', l.shown === null && !l.babies.length && !l.screen.includes('Week') && !/fresh day|Last feed|size of/.test(l.screen) && await Q.evaluate(() => !!myLossHolding()), l);
+        const noDay = await Q.evaluate(() => !document.querySelector('#scroll .home-answer') && !document.querySelector('#scroll .td-answer'));   // Today is not drawn for her either
+        ok('L no child is chosen, and no week, no baby and no day is on that phone', l.shown === null && !l.babies.length && !l.screen.includes('Week') && !/fresh day|Last feed|size of|Nothing logged yet/.test(l.screen) && noDay && await Q.evaluate(() => !!myLossHolding()), Object.assign({ noDay }, l));
       } else {
         const id = await welcome(P), s = await shows(Q, id, 'Robin');
-        ok(R + ' the other phone shows the baby\'s day, without being opened again', s.ok && s.l.screen.includes('Last feed'), s.l);
+        // Today, as the code has it: the sentence about a day with nothing in it yet, the quick logs under it, and Today's bar.
+        const day = await Q.evaluate(() => ({ today: typeof todayOn === 'function' && todayOn(), says: ((document.querySelector('#scroll .home-answer .td-answer h2') || {}).textContent || '').trim(),
+          tiles: document.querySelectorAll('#scroll .home-answer .actions .action').length, bar: [...document.querySelectorAll('.nav .nav-btn')].map((b) => b.innerText.trim()).join(' | ') }));
+        ok(R + ' the other phone shows the baby\'s day, without being opened again', s.ok && day.today === true && day.says === 'Nothing logged yet.' && day.tiles > 0 && day.bar === 'Today | Moments | Health', Object.assign({ day }, s.l));
         await Q.evaluate(() => { try { go('log'); } catch (e) { window.__went = String(e.message); } }); await sleep(400);
         ok(R + ' and a tap there works', await Q.evaluate(() => !window.__went && view === 'log'), await Q.evaluate(() => window.__went || view));
       }
