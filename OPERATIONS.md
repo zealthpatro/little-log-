@@ -201,6 +201,13 @@ names the tool that does it.
    that is, as its step 0. The native apps load the live site, so this fixes them too, unless the crash is
    in the native shell itself (a CRASHES.md row on a fresh build): no web rollback fixes that, so stop that
    build's rollout in App Store Connect (the founder's call) and ship a fixed build.
+   The same step as one command, on a Mac where `npx wrangler whoami` says it is logged in:
+   `npx wrangler rollback <version id>`, the id from `npx wrangler deployments list` (the last good one, not
+   the newest). It is production: the CEO session runs it or says go. What it takes back, from Cloudflare's
+   rollback page (read 27 Dec 2026): the Worker's code, its bindings and the site's files, how they were built
+   included. What it does NOT: anything stored (D1, KV, R2, and Firestore, which is not Cloudflare's). The page
+   does not say what happens to secrets or cron triggers, so if a release changed either, check and set them
+   by hand. It reaches the last 100 versions, and one over 30 days old may be gone.
    The dashboard rollback leaves main holding the bad release, and the next push ships it again. Step 3
    is not optional.
 3. **Make main match.** In a clean checkout: `node tools/rollback.js` to read the plan, then
