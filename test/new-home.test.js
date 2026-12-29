@@ -14,10 +14,15 @@
  *   words    six sentences that name the photos' place or the log's page say what the bar says: Moments and All days, or the Album and Log
  *   side     a feed opens on the other side and says why; water and solids wait before six months
  *   nap      one tap starts it, a real finger on Undo takes it back, the two corrections; links and twins still ask
- *   scene    a small painting beside the greeting, mornings and evenings only; never over a timer, a loss, or a gap where it did not load
+ *   scene    a small painting beside the greeting, mornings and evenings only; never over a timer, a loss, or a gap where it did not load;
+ *            none on a short page (under 720 high), by the height she arrived with
  *   hours    one pinned day, each of its four parts on purpose: what the top says, and every gap of every state on the contract
- *   arrive   the top is chosen when she arrives (the app opened, back from another tab, back after twenty minutes), never by a repaint
- *   note     one note at a time: the note about the picture stands aside for a line, is never lost, and holds a line back while it is up
+ *   arrive   the top is chosen when she arrives (the app opened, back from another tab, back after twenty minutes), never by a repaint;
+ *            a page drawn while nobody was looking has waited from then
+ *   note     one note at a time, in one place: the note about the picture and the wake-window line take turns under the quick logs, and no tile moves
+ *   tiles    what is whole above the bar when she opens it, at night and in the morning, on a 390 x 844 phone and a 375 x 667 one
+ *   preg     a pregnancy beside a child at home: begun or closed on another phone, another member's shared with her, and the door
+ *            that starts one with his on her screen: hers comes up and nothing is started, or a line says to wait
  *   fit      320 and 390, light and Night, large text: nothing runs off the side, every new button is a finger wide
  *
  *   node test/new-home.test.js [<base url of this tree's server>] [--self-test]     ONLY=side,nap
@@ -29,7 +34,7 @@
 const fs = require('fs'), path = require('path');
 const puppeteer = require('puppeteer-core');
 const { downloadBehavior } = require('../tools/gate_downloads.js');
-const { tapEl } = require('./helpers/real-tap.js');
+const { tapEl, tapAt } = require('./helpers/real-tap.js');
 const { code: GAPS, offContract } = require('../tools/stack_contract.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv.slice(2).find((a) => /^http/.test(a)) || 'http://localhost:8080';
@@ -68,10 +73,13 @@ function runner(browser, broken) {
   const open = async (o) => {
     const ctx = await browser.createBrowserContext({ downloadBehavior: downloadBehavior() }), p = await ctx.newPage();
     p.on('pageerror', (e) => ok('no error on the page', false, e.message)); await p.setBypassServiceWorker(true);
-    await p.setViewport({ width: o.width || 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await p.setViewport({ width: o.width || 390, height: o.height || 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: o.night ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
     if (broken || o.block) { await p.setRequestInterception(true); p.on('request', (r) => { const u = new URL(r.url()).pathname, f = u === '/app/' ? 'app/index.html' : u.slice(1);
       if (o.block && u.includes(o.block)) r.abort(); else if (broken && f === broken.file) r.respond({ status: 200, contentType: f.endsWith('.js') ? 'text/javascript' : 'text/html', body: broken.body }); else r.continue(); }); }
+    // hidden: the page is drawn while nobody is looking (a tab opened behind another); __look() is her first look at it
+    if (o.hidden) await p.evaluateOnNewDocument(() => { let h = true; Object.defineProperty(document, 'hidden', { get: () => h, configurable: true });
+      Object.defineProperty(document, 'visibilityState', { get: () => (h ? 'hidden' : 'visible'), configurable: true }); window.__look = () => { h = false; document.dispatchEvent(new Event('visibilitychange')); }; });
     // seeded before the app boots; the clock runs from 14:13
     await p.evaluateOnNewDocument((s, shift, seen, store) => {
       const R = Date; function F(...a) { return a.length ? new R(...a) : new R(R.now() + shift); } F.prototype = R.prototype; F.now = () => R.now() + shift; F.parse = R.parse; F.UTC = R.UTC; window.Date = F;
@@ -91,8 +99,8 @@ function runner(browser, broken) {
   const text = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.innerText.replace(/\s+/g, ' ').trim()).join(' | '), sel);
   const run = (p, js) => p.evaluate((j) => { (0, eval)(j); }, js);
   const bar = (p) => text(p, '.nav-btn');
-  /* She has answered the note about the picture. Until she has, it is up on every Today here (section note is about it),
-     and while it is up a wake-window line waits for her next arrival: the rows about that line are for her who has. */
+  /* She has answered the note about the picture. Until she has, it is up on every Today here that has no other line of its
+     shape (section note is about the two): the rows that count such lines are for her who has. */
   const KNOWS = { tip_picturedoor: 1 };
   // The page's clock moved on by so many minutes, on top of where it stands. A repaint is asked for separately.
   const TICK = (mins) => { const R = Date, sh = mins * 60000; function F(...a) { return a.length ? new R(...a) : new R(R.now() + sh); } F.prototype = R.prototype; F.now = () => R.now() + sh; F.parse = R.parse; F.UTC = R.UTC; window.Date = F; };
@@ -267,8 +275,13 @@ function runner(browser, broken) {
           sc.scrollTop += q(L + ' button').top + q(L + ' button').height / 2 - (f.top + f.height / 2); const b = q(L + ' button'); return { level: Math.abs(b.top + b.height / 2 - f.top - f.height / 2) < 30, apart: Math.round(f.left - b.right), tall: Math.round(b.height), wide: Math.round(b.width) }; });
         await sleep(150); const hit = await tapEl(p, '[data-tip="picturedoor"] button'); await sleep(250);
         ok(`${width}: beside the + button, "Got it" is free of it, a finger tall, and closes the line`, g.level && g.apart > 8 && g.tall >= 44 && hit && hit.own && !(await p.$('[data-tip="picturedoor"]')), { g, hit }); await p.done(); }
-      const p = await open({}); const o = await p.evaluate(() => { const y = (s) => { const e = document.querySelector(s); return e ? Math.round(e.getBoundingClientRect().top + document.querySelector('#scroll').scrollTop) : -1; }; return { line: y('[data-tip="picturedoor"]'), quick: y('.actions') }; });
-      ok('the line about Settings stands above the quick logs', o.line > 0 && o.line < o.quick, o);
+      /* Where the line about Settings stands. On 25 Dec (0a087383) it went above the quick logs, so that she met it on arriving.
+         There it cost her the tiles: with three rows in the answer, at night, the fifth went behind the bar on a 390 x 844 phone
+         and more than half of Feed and Sleep on a 375 x 667 one (section tiles measures both). So since 29 Dec it stands under
+         them, in the wake-window line's place: the tiles first at 3am, the note on her first scroll, until she answers it. */
+      const p = await open({}); const o = await p.evaluate(() => { const sc = document.querySelector('#scroll'), y = (s, end) => { const e = sc.querySelector(s); return e ? Math.round(e.getBoundingClientRect()[end] + sc.scrollTop) : -1; };
+        return { tiles: y('.actions', 'bottom'), line: y('[data-tip="picturedoor"]', 'top'), day: y('.td-day', 'top') }; });
+      ok('the line about Settings stands under the quick logs and above the day', o.tiles > 0 && o.line >= o.tiles && o.day > o.line, o);
       await run(p, `state.photos=[{id:'p1',photoId:'x1',babyId:'b1',createdAt:now()}];photoSrc=()=>'/app/icons/icon-192.png';render()`); ok('with a photo, the slideshow', !!(await p.$('.home-answer .hero .hero-slide'))); await p.done();
     },
     async doors() {
@@ -308,11 +321,15 @@ function runner(browser, broken) {
     },
     async side() {
       const sheet = async (o) => { const p = await open(o); await run(p, 'openFeed();setFeedMethod("breast")'); return { p, on: () => p.evaluate(() => feedDraft.side), why: () => text(p, '.td-why') }; };
-      let q = await sheet({}); ok('left last time: it opens on the right, and says why', (await q.on()) === 'right' && (await q.why()) === 'Left last time, 10:40 AM', [await q.on(), await q.why()]);
+      let q = await sheet({}); ok('left last time: it opens on the right, and says why', (await q.on()) === 'right' && (await q.why()) === 'Left last time, 10:55 AM', [await q.on(), await q.why()]);
+      // One feed, one time on both screens: Today's line under the answer is still there behind the sheet.
+      const today = await text(q.p, '.home-answer .td-side'), hhmm = (t) => (t.match(/\d+:\d\d [AP]M$/) || [''])[0];
+      ok('and it gives that feed the time Today gives it, when she came off (begun 10:40, 15 minutes)', today === 'Last nursed on the left, 10:55 AM' && hhmm(await q.why()) === hhmm(today), { why: await q.why(), today });
       await run(q.p, `feedDraft.side='left';renderFeedSheet()`); ok('what she picks herself stays picked', (await q.on()) === 'left'); await q.p.done();
-      q = await sheet({ state: family({ events: [nurse(at(22, 5, 1), 'both')] }) }); ok('both last time: both again, and it says it was yesterday', (await q.on()) === 'both' && (await q.why()) === 'Both sides last time, yesterday, 10:05 PM', await q.why()); await q.p.done();
+      q = await sheet({ state: family({ events: [nurse(at(22, 5, 1), 'both')] }) }); ok('both last time: both again, and it says it was yesterday', (await q.on()) === 'both' && (await q.why()) === 'Both sides last time, yesterday, 10:20 PM', await q.why()); await q.p.done();
+      q = await sheet({ state: family({ events: [nurse(at(23, 50, 1), 'left')] }) }); ok('begun before midnight and ended after it: that was today, at the time she came off', (await q.why()) === 'Left last time, 12:05 AM', await q.why()); await q.p.done();
       q = await sheet({ state: family({ babies: [family().babies[0], ada], events: day().concat(nurse(at(12), 'right', { babyId: 'b2' })) }) }); await run(q.p, `targetSetOne('b2');renderFeedSheet()`);
-      ok('turned to the twin: the twin\'s own other side', (await q.on()) === 'left' && (await q.why()) === 'Right last time, 12:00 PM', [await q.on(), await q.why()]); await run(q.p, `targetSetAll();renderFeedSheet()`); ok('for both babies it says nothing about a last side', (await q.why()) === '', await q.why()); await q.p.done();
+      ok('turned to the twin: the twin\'s own other side', (await q.on()) === 'left' && (await q.why()) === 'Right last time, 12:15 PM', [await q.on(), await q.why()]); await run(q.p, `targetSetAll();renderFeedSheet()`); ok('for both babies it says nothing about a last side', (await q.why()) === '', await q.why()); await q.p.done();
       const p = await open({}); await run(p, 'openFeed()'); const opts = () => text(p, '.opt-grid .opt'); ok('before six months: breast and bottle', /Breast/.test(await opts()) && /Bottle/.test(await opts()) && !/Water|Solids/.test(await opts()), await opts());
       await run(p, `[...document.querySelectorAll('#sheet button')].find((b)=>b.textContent.trim()==='Something else').click()`); ok('something else: water and solids', /Water/.test(await opts()) && /Solids/.test(await opts()), await opts()); await p.done();
       const z = await open({ rollout: { homeAnswer: 'all' } }); await run(z, 'openFeed()'); ok('Today on, remembering off: the feed sheet as it is today', (await z.evaluate(() => feedDraft.side)) === 'left' && /Water/.test(await text(z, '.opt-grid .opt')) && !(await text(z, '.td-why'))); await z.done();
@@ -353,6 +370,22 @@ function runner(browser, broken) {
       r = await see({ at: at(8, 20), off: true }); ok('scene: none with the switch off', r.any === 0, r);
       r = await see({ at: at(8, 20), block: '/onboard-art/' }); ok('scene: a picture that does not load leaves no gap', r.n === 0 && r.top < 40, r);
       r = await see({ at: at(19, 20), width: 320, night: true }); ok('scene: at 320 in Night it fits beside the greeting and is dimmed', r.n === 1 && r.at.r <= 320 && r.at.l >= r.greet.r && r.wide <= 0 && /brightness/.test(r.dim), r);
+      /* A short page has none: there the picture would push the first row of quick logs behind the bar. By the page's
+         height and not its width (the row above is 320 wide and 844 high, and has it), as high as it was when she arrived. */
+      r = await see({ at: at(8, 20), width: 375, height: 667 }); ok('scene: none on a short page in the morning (375 by 667), and the greeting is the quiet line', r.n === 0 && r.any === 0 && !!r.greet && r.greet.size < am.greet.size && r.top < 40, r);
+      r = await see({ at: at(19, 20), width: 320, height: 568 }); ok('scene: nor in the evening (320 by 568)', r.n === 0 && r.any === 0 && !!r.greet && r.top < 40, r);
+      r = await see({ at: at(8, 20), width: 844, height: 390 }); ok('scene: nor on a phone held on its side (844 by 390)', r.n === 0 && r.any === 0 && !!r.greet, r);
+      r = await see({ at: at(8, 20), width: 466, height: 678 }); const inner = await see({ at: at(8, 20), width: 626, height: 890 });
+      ok('scene: a phone that folds has none on its outer screen (466 by 678) and has it on the inner one (626 by 890)', r.n === 0 && r.any === 0 && !!r.greet && inner.n === 1 && inner.drawn, { outer: r, inner });
+      const low = await see({ at: at(8, 20), height: 719 }), high = await see({ at: at(8, 20), height: 720 });
+      ok('scene: short ends at 720: none at 719 high, there at 720', low.n === 0 && !!low.greet && high.n === 1 && high.drawn, { low, high });
+      // Chosen with the rest of the top when she arrives: a page whose height changes under her keeps what it had.
+      for (const [was, then, had] of [[844, 600, 1], [600, 844, 0]]) {
+        const p = await open({ at: at(8, 20), state: early(), height: was }); await sleep(300); const count = () => p.evaluate(() => document.querySelectorAll('#scroll .td-scene').length), first = await count();
+        await p.setViewport({ width: 390, height: then, deviceScaleFactor: 1, isMobile: true, hasTouch: true }); await sleep(200); await run(p, 'render()'); await sleep(250); const held = await count(), tall = await p.evaluate(() => innerHeight);
+        await run(p, "go('log')"); await run(p, "go('home')"); await sleep(300); const next = await count();
+        ok(`scene: the page goes from ${was} to ${then} high under her: it keeps what she arrived to, and her next arrival reads the height again`, tall === then && first === had && held === had && next === 1 - had, { tall, first, held, next }); await p.done();
+      }
     },
     /* One pinned day and each of its four parts on purpose (the night home, the morning with its window, the plain day,
        the evening with its moon), so none of them is only ever graded when a run happens to fall in it. In each: what the
@@ -364,18 +397,24 @@ function runner(browser, broken) {
         if (o.empty) evs = evs.map((e) => Object.assign({}, e, { time: e.time - D }, e.end ? { end: e.end - D } : {}));
         if (o.more) for (let i = 0; i < 5; i++) evs.push(nappy(T - (20 + i * 11) * M, 'wet'));
         if (o.rest) evs.push(ev('medicine', T - 30 * M, { medName: 'Vitamin D drops', dose: 1, unit: 'drop' }));
-        return family({ babies: [Object.assign({}, family().babies[0], { birth: T - 96 * D })], events: evs, timers: o.timer ? { b1: { sleep: { start: T - 12 * M } } } : {} });
+        const dk = (t) => { const d = new Date(t); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };   // the app's dayKey
+        return family({ babies: [Object.assign({}, family().babies[0], { birth: T - 96 * D })], events: evs, timers: o.timer ? { b1: { sleep: { start: T - (o.fresh ? 3 : 12) * M } } } : {},
+          notes: o.unread ? [{ id: 'n1', text: 'Slight cold today, extra cuddles', createdBy: 'uidSam', createdByName: 'Sam', audience: 'circle', at: T - 30 * M, day: dk(T - 30 * M), pinned: false }] : [] });
       };
       const read = (p) => p.evaluate((gaps) => {
         const q = (s) => document.querySelector('#scroll ' + s), txt = (e) => (e ? e.innerText.replace(/\s+/g, ' ').trim() : ''), pic = q('.td-scene');
-        return { greet: txt(q('.td-greet')), scene: pic ? pic.getAttribute('src').split('/').pop().replace(/^bg-|\.webp$/g, '') : '', note: !!q('.ww-line[data-tip="picturedoor"]'), hand: !!q('.td-handoff'), banner: !!q('.active-banner'),
+        return { greet: txt(q('.td-greet')), scene: pic ? pic.getAttribute('src').split('/').pop().replace(/^bg-|\.webp$/g, '') : '', note: !!q('.ww-line[data-tip="picturedoor"]'), hand: !!q('.td-handoff'), banner: !!q('.active-banner'), nap: !!q('.td-nap'),
+          raised: !!q('.day-surface') && !!q('.actions') && q('.day-surface').getBoundingClientRect().top < q('.actions').getBoundingClientRect().top,
           none: [...document.querySelectorAll('#scroll .td-none')].map(txt).join(' | '), more: !!q('.td-more'), rows: document.querySelectorAll('#scroll .tl-item').length, gaps: (0, eval)(gaps) };
       }, GAPS);
-      const STATES = [['nothing else to say', { seen: KNOWS }, (r) => !r.note && !r.hand && !r.banner], ['a hand-off and the note about the picture', { sam: 1 }, (r) => r.hand && r.note], ['a nap running', { timer: 1, seen: KNOWS }, (r) => r.banner && !r.scene],
+      const STATES = [['nothing else to say', { seen: KNOWS }, (r) => !r.note && !r.hand && !r.banner], ['a hand-off and the note about the picture', { sam: 1 }, (r) => r.hand && r.note], ['a nap running', { timer: 1, seen: KNOWS }, (r) => r.banner && !r.scene && !r.nap],
         ['the note about the picture', {}, (r) => r.note && !r.hand], ['a hand-off', { sam: 1, seen: KNOWS }, (r) => r.hand && !r.note], ['a day with nothing in it yet', { empty: 1, seen: KNOWS }, (r) => /gather here/.test(r.none)],
-        ['more than five entries', { more: 1, seen: KNOWS }, (r) => r.more], ['a medicine among the entries', { rest: 1, seen: KNOWS }, (r) => /rest of today/.test(r.none)]];
+        ['more than five entries', { more: 1, seen: KNOWS }, (r) => r.more], ['a medicine among the entries', { rest: 1, seen: KNOWS }, (r) => /rest of today/.test(r.none)],
+        // two that stand for ten minutes or a day: the one-tap nap's corrections under its banner, and the day's note card raised by a note she has not read
+        ['a nap begun three minutes ago, its two corrections under the banner', { timer: 1, fresh: 1, seen: KNOWS }, (r) => r.banner && r.nap],
+        ['a note from Sam she has not read, its card raised above the quick logs', { unread: 1, seen: KNOWS }, (r) => r.raised]];
       for (const [part, h, m, greet, scene] of [['the night', 3, 12, 'Still up · the 3am club', ''], ['the morning', 8, 0, 'Good morning', 'morning'], ['the day', 14, 13, 'Good afternoon', ''], ['the evening', 20, 0, 'Good evening', 'night']]) {
-        const T = clock(h, m), states = STATES.slice(0, scene ? 3 : 8), off = [], undrawn = []; let top = null;   // the two with a picture differ from the others at the top only
+        const T = clock(h, m), states = STATES.slice(0, scene ? 3 : STATES.length), off = [], undrawn = []; let top = null;   // the two with a picture differ from the others at the top only
         for (const [name, o, drawn] of states) {
           const p = await open({ at: T, state: fam(T, o), seen: o.seen }), r = await read(p);
           if (!drawn(r)) undrawn.push(name); if (!top) top = r;
@@ -414,6 +453,13 @@ function runner(browser, broken) {
       ok('arrive: five minutes in another app is not arriving', !wrong.glance.length, wrong.glance);
       ok('arrive: twenty-five minutes away is, and the top is the new hour\'s', !wrong.away.length, wrong.away);
       ok('arrive: so is coming back to Today from another tab', !wrong.tab.length, wrong.tab);
+      /* A page drawn while nobody was looking: a tab opened behind another, the app brought back in the background. It has
+         waited since it was drawn, so the same twenty minutes decide whether her first look at it is arriving. */
+      for (const [mins, want, what] of [[5, N + '/no picture', 'five minutes on, her first look is a glance like any other'], [25, 'Good morning/morning', 'twenty-five minutes on, her first look is arriving, and the top is the hour she looks in']]) {
+        const T = clock(4, 58), p = await open({ at: T, state: fam(T), seen: KNOWS, hidden: true }), a = await see(p);
+        await p.evaluate(TICK, mins); await run(p, '__look()'); await sleep(450); const r = await see(p); await p.done();
+        ok(`arrive: a page drawn at 4:58 before anybody looked: ${what}`, top(a) === N + '/no picture' && top(r) === want, { a, r });
+      }
       // Midnight, on a first look of the day (nothing kept of when she last looked): the line says "Today", and today is the day she arrived in.
       const T = clock(23, 58), p = await open({ at: T, state: fam(T), seen: KNOWS }); await run(p, '_awaySince=0;window.CubbyToday.land();render()'); await sleep(200); const a = await see(p);
       await p.evaluate(TICK, 4); await run(p, 'render()'); await sleep(250); const r = await see(p);
@@ -421,35 +467,120 @@ function runner(browser, broken) {
       await run(p, "go('log')"); await run(p, "go('home')"); await sleep(250); const next = await see(p);
       ok('arrive: the new day begins when she arrives in it', !next.hand, next); await p.done();
     },
-    /* One note on Today at a time. The note about the picture stands aside while the wake-window line is up, and for the rest
-       of that visit, so nothing steps in above the tiles under her thumb. Standing aside is not being seen: it is there the
-       next time she arrives, until she answers it. And while it is up, a wake-window line waits for her next arrival too. */
+    /* One note on Today at a time, in one place. The note about the picture stands under the quick logs, where the wake-window
+       line stands, and the two take turns: while that line is up the note is not drawn, and when it goes the note is back,
+       until she answers it. Nothing is kept of whose turn it was, and no tile moves when the turn changes. */
     async note() {
       const naps = () => { const o = []; for (let d = 1; d < 13; d++) [8, 11, 15].forEach((h) => o.push(nap(at(h, 40 + d % 9, d), at(h + 1, 20, d)))); return o; };
       const AWAY = { 'cubby-rhythm-hidden-local': '1' };   // the rhythm card put away earlier: the wake-window line has its place
-      const see = (p) => p.evaluate(() => ({ lines: [...document.querySelectorAll('#scroll .ww-line')].map((e) => e.dataset.tip || 'wake').join(), card: !!document.querySelector('#scroll .rh-card'),
-        feed: Math.round(document.querySelector('#scroll .actions .action').getBoundingClientRect().top), answered: hasSeen('tip_picturedoor') }));
+      const see = (p) => p.evaluate(() => { const tiles = document.querySelector('#scroll .actions').getBoundingClientRect().bottom, L = [...document.querySelectorAll('#scroll .ww-line')];
+        return { lines: L.map((e) => e.dataset.tip || 'wake').join(), under: L.every((e) => e.getBoundingClientRect().top >= tiles), card: !!document.querySelector('#scroll .rh-card'),
+          feed: Math.round(document.querySelector('#scroll .actions .action').getBoundingClientRect().top), answered: hasSeen('tip_picturedoor') }; });
       const again = async (p) => { await run(p, "go('log')"); await run(p, "go('home')"); await sleep(250); return see(p); };
-      let p = await open({ state: family({ events: day().concat(naps()) }), store: AWAY }), r = await see(p);
-      ok('note: where the wake-window line is up, the note about the picture stands aside: one line, not two', r.lines === 'wake' && !r.answered, r);
-      await run(p, 'hideWakeWindow()'); await sleep(200); r = await see(p);
-      ok('note: the line closed, nothing steps into its place under her thumb', r.lines === '' && !r.answered, r);
-      r = await again(p); const y = await p.evaluate(() => ['.ww-line', '.actions'].map((s) => Math.round(document.querySelector('#scroll ' + s).getBoundingClientRect().top)));
-      ok('note: the next time she arrives it is there, above the quick log: it stood aside, it was not lost', r.lines === 'picturedoor' && !r.answered && y[0] < y[1], { r, y });
-      await p.evaluate(() => document.querySelector('#scroll .ww-line .sec-act').scrollIntoView({ block: 'center' })); await sleep(150); await tapEl(p, '#scroll .ww-line .sec-act'); await sleep(250); r = await see(p); const later = await again(p);
+      const still = (a, r) => Math.abs(r.feed - a.feed) <= 1, show = (p, sel) => p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), sel).then(() => sleep(150));
+      let p = await open({ state: family({ events: day().concat(naps()) }), store: AWAY }), a = await see(p), r;
+      ok('note: where the wake-window line is up, the note about the picture stands aside: one line, not two, under the quick logs', a.lines === 'wake' && a.under && !a.answered, a);
+      // She closes the line by finger, and a tired thumb taps the same place once more.
+      await show(p, '#scroll .ww-line .ww-x'); a = await see(p); const x = await tapEl(p, '#scroll .ww-line .ww-x'); await sleep(250); r = await see(p);
+      ok('note: the line closed, the note has the place: it stood aside, it was not lost', !!x && x.own && r.lines === 'picturedoor' && r.under && !r.answered, { x, r });
+      ok('note: and no tile has moved', still(a, r), { a, r });
+      if (x) await tapAt(p, x.x, x.y); await sleep(250); r = await see(p);
+      ok('note: a second tap where the × was answers nothing: Got it stands at the other end', r.lines === 'picturedoor' && !r.answered, r);
+      r = await again(p); ok('note: it is there the next time she arrives too', r.lines === 'picturedoor' && r.under && !r.answered, r);
+      if (await p.$('#scroll .ww-line .sec-act')) { await show(p, '#scroll .ww-line .sec-act'); await tapEl(p, '#scroll .ww-line .sec-act'); await sleep(250); } r = await see(p); const later = await again(p);
       ok('note: Got it answers it, for good', r.lines === '' && r.answered && later.lines === '', { r, later }); await p.done();
       // The other way round: the note is up first (the rhythm card has the line's place), then she puts the card away.
-      p = await open({ state: family({ events: day().concat(naps()) }) }); let a = await see(p);
-      ok('(note: with the rhythm card up, the note is the one line there)', a.lines === 'picturedoor' && a.card, a);
+      p = await open({ state: family({ events: day().concat(naps()) }) }); a = await see(p);
+      ok('(note: with the rhythm card up, the note is the one line there, under the quick logs)', a.lines === 'picturedoor' && a.under && a.card, a);
       await run(p, 'hideRhythm()'); await sleep(200); r = await see(p);
-      ok('note: while it is up the wake-window line waits: the note stays, and the tiles stay where they were', r.lines === 'picturedoor' && !r.card && Math.abs(r.feed - a.feed) <= 1, { a, r });
-      r = await again(p); ok('note: the line has its turn when she next arrives, the note aside and still not answered', r.lines === 'wake' && !r.answered, r); await p.done();
+      ok('note: the card put away, the wake-window line has the place and the note stands aside, not answered', r.lines === 'wake' && r.under && !r.card && !r.answered, r);
+      ok('note: and the tiles are where they were', still(a, r), { a, r }); await p.done();
       // And by the clock alone: Bo woke ten minutes ago, which is too soon for the line. A quarter of an hour on it is due.
       p = await open({ state: family({ events: [nap(at(12, 45), at(14, 3))].concat(naps()) }), store: AWAY }); a = await see(p);
-      ok('(note: ten minutes after waking there is no line yet, and the note is up)', a.lines === 'picturedoor', a);
+      ok('(note: ten minutes after waking there is no line yet, and the note is up)', a.lines === 'picturedoor' && a.under, a);
       await p.evaluate(TICK, 15); await run(p, 'render()'); await sleep(200); r = await see(p);
-      ok('note: a line the clock brings waits as well: nothing moves above the tiles while she is looking', r.lines === 'picturedoor' && Math.abs(r.feed - a.feed) <= 1, { a, r });
-      r = await again(p); ok('note: and it is there when she next arrives', r.lines === 'wake' && !r.answered, r); await p.done();
+      ok('note: a line the clock brings takes the place as well, and nothing moves above it while she is looking', r.lines === 'wake' && r.under && !r.answered && still(a, r), { a, r }); await p.done();
+    },
+    /* What is whole above the bar when she opens Today, which at 3am is all she came for. Measured on GitHub on 29 Dec 2026
+       (try run 5, in ~/cubby-reports/design/new-home/night-tiles-29dec): the bar begins 746 down a 390 x 844 phone and 569 down
+       a 375 x 667 one; the tiles stand in rows of two, 100 high, the fifth alone and 76. With three rows in the answer the
+       fifth ends 34 above the bar on the tall phone, and Feed and Sleep 54 above it on the short one. The note about the
+       picture costs them nothing where it stands now; above them it was 111 (the fifth behind the bar, 43 of Feed's 100
+       left). In the morning the painting takes the fifth on the tall phone, which is accepted (CEO, 29 Dec): four whole.
+       The short one has no painting (SCENE_MIN_HIGH), so its morning is its night. */
+    async tiles() {
+      const PX = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+      const fam = (T) => family({ babies: [Object.assign({}, family().babies[0], { birth: T - 96 * D })], photos: [0, 1, 2].map((i) => ({ id: 'ph' + i, babyId: 'b1', photoId: 'p' + i, at: T - i * D })),
+        events: [bottle(T - 152 * M, 110), nappy(T - 137 * M, 'wet'), nap(T - 302 * M, T - 162 * M), nurse(T - 26 * H, 'left'), nappy(T - 27 * H, 'both')] });
+      /* The page as it was measured: one parent, nothing switched by config/app, every first-days card answered, so that only
+         the greeting and the answer stand above the quick logs. The note about the picture is NOT answered. */
+      const QUIET = { one: true, code: true, seen: { health: 1, welcome: 1, install: 1, leftnote: 1, gs: 1 },
+        store: { 'cubby-prompts:local': JSON.stringify({ first_log_invite: { done: 1, day: 'answered' } }), 'little-log-photos-v1': JSON.stringify({ p0: PX, p1: PX, p2: PX }) } };
+      const read = (p) => p.evaluate(() => { const q = (s) => document.querySelector('#scroll ' + s), all = (s) => [...document.querySelectorAll('#scroll ' + s)], head = q('.actions') && q('.actions').previousElementSibling;
+        return { bar: Math.round(document.querySelector('.nav').getBoundingClientRect().top), tiles: all('.actions .action').map((b) => [(b.querySelector('.label') || {}).textContent || '', Math.round(b.getBoundingClientRect().bottom)]),
+          rows: all('.td-answer .td-row').length, plain: !!head && head.previousElementSibling === q('.td-answer'), lines: all('.ww-line').map((e) => e.dataset.tip || 'wake').join(), scene: !!q('.td-scene'), greet: q('.td-greet').innerText.trim() }; });
+      for (const [name, width, height, h, m, want, scene] of [['390 x 844 at 03:12', 390, 844, 3, 12, 5, false], ['375 x 667 at 03:12', 375, 667, 3, 12, 2, false],
+        ['390 x 844 at 08:00', 390, 844, 8, 0, 4, true], ['375 x 667 at 08:00', 375, 667, 8, 0, 2, false]]) {
+        const T = clock(h, m), p = await open(Object.assign({ at: T, state: fam(T), width, height }, QUIET)), r = await read(p); await p.done();
+        ok(`(tiles, ${name}: the page that was measured: three rows in the answer, nothing between it and the quick logs, the note about the picture up, ${scene ? 'the painting beside the greeting' : 'no painting'})`,
+          r.rows === 3 && r.plain && r.lines === 'picturedoor' && r.scene === scene && r.tiles.length === 5, r);
+        ok(`tiles, ${name}: ${want === 5 ? 'all five are' : want === 4 ? 'the first four are' : 'Feed and Sleep are'} whole above the bar`, r.tiles.length === 5 && r.tiles.slice(0, want).every((t) => t[1] <= r.bar), r);
+      }
+    },
+    async preg() {
+      /* A pregnancy beside a child at home. Today never draws it: it is a row behind the picture, and a page of its own.
+         Its record comes and goes from other phones. And the door that starts one looks for hers first when another
+         member's is on her screen (LL.pregMayStart, app/store-firebase.js): one of hers still going comes up and nothing
+         is started, and while the server has not answered nothing is started and a line says to wait. The store is not
+         in this suite, so what it answers and what it puts in the phone are stood in for;
+         test/who-may-see-emulator.test.js has the real one. These rows are what Today does with each. */
+      const HERS = { createdAt: NOW - 100 * D, lmp: NOW - 168 * D, dueDate: NOW + 112 * D, stage: 'expecting', ownerUid: 'local' };
+      const HIS = { createdAt: NOW - 300 * D, lmp: NOW - 376 * D, dueDate: NOW - 96 * D, birthAt: NOW - 96 * D, bornBabyId: 'b1', stage: 'expecting', ownerUid: 'uidSam' };   // Sam's, which ended in Bo's birth
+      const key = (g, by) => [g.createdAt, by || g.ownerUid, g.bornBabyId || ''].join(), BO = /^Bo has been awake since 12:35 PM\./;
+      const see = (p) => p.evaluate(() => { const t = (q) => { const e = document.querySelector(q); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; }, z = (id) => +getComputedStyle(document.getElementById(id)).zIndex, g = state.pregnancy;
+        return { a: t('.home-answer .td-answer'), week: /Week 24/.test(t('.topbar') + ' ' + t('#scroll')), bar: [...document.querySelectorAll('.nav-btn')].map((e) => e.innerText.trim()).join(' | '), tiles: document.querySelectorAll('#scroll .home-answer .actions .action').length,
+          sheet: t('#sheet.show h2'), setup: !!document.querySelector('#sheet.show button[onclick="savePregnancy()"]'), toast: t('#toast.show'), over: z('toast') > z('sheet'), p: g ? [g.createdAt, g.ownerUid, g.bornBabyId || ''].join() : '' }; });
+      const here = (r) => BO.test(r.a) && r.bar === 'Today | Moments | Health' && r.tiles === 5, page = (r) => r.week && r.bar === 'Today | Moments | Care' && !r.a;   // Today for Bo, whole; the pregnancy's own page
+      // the picture, by finger, and the rows of the family behind it: name / line under it / showing
+      const door = async (p, pill) => { await tapEl(p, pill || '.baby-pill'); await sleep(350); return p.evaluate(() => [...document.querySelectorAll('#sheet.show .td-kid')].map((e) => [e.querySelector('.td-kt b').innerText.trim(), e.querySelector('.td-kt span').innerText.trim(), e.querySelector('.td-on') ? 'showing' : ''].join(' / '))); };
+      const item = async (p, name) => { const k = await p.evaluate((n) => { const a = [...document.querySelectorAll('#sheet.show .set-item')], i = a.findIndex((e) => ((e.querySelector('.si-body .a') || {}).innerText || '').trim().startsWith(n)); a.forEach((e, j) => e.toggleAttribute('data-t', j === i)); if (i >= 0) a[i].scrollIntoView({ block: 'center' }); return i; }, name);
+        if (k < 0) return false; await sleep(150); const t = await tapEl(p, '#sheet.show [data-t]'); await sleep(350); return !!t && t.own; };
+      const card = async (p) => { const t = await tapEl(p, '#sheet.show .prof-card[onclick*="openStartPregnancy"]'); await sleep(250); return !!t && t.own; };   // "We're expecting", by finger
+
+      // From another phone, while Today is up: the store puts her pregnancy in the phone, or takes it out, and asks for a repaint.
+      let p = await open({ seen: KNOWS }), r = await see(p); ok('(preg: Today for Bo, and no pregnancy in the phone)', here(r) && !r.p, r);
+      await p.evaluate((h) => { state.pregnancy = h; render(); }, HERS); await sleep(200); r = await see(p);
+      ok('begun on her other phone: Today stays as it was', here(r) && !r.sheet && r.p === key(HERS), r);
+      let d = await door(p); ok('begun on her other phone: it is behind the picture, week by week, and Bo is the one showing', d.length === 2 && d[0] === 'Your pregnancy / Week by week / ' && /^Bo \/ .+ \/ showing$/.test(d[1]), d);
+      await tapEl(p, '#sheet.show .td-kid'); await sleep(350); r = await see(p); ok('a tap on its row opens her pregnancy, a page of its own with its own bar', page(r) && !r.sheet, r);
+      d = await door(p, '.preg-pill'); ok('on that page the picture says the pregnancy is the one showing', d.length === 2 && d[0] === 'Your pregnancy / Week by week / showing' && /^Bo \/ /.test(d[1]) && !/showing$/.test(d[1]), d);
+      await run(p, 'closeSheet()'); await sleep(200); await p.evaluate(() => { state.pregnancy = null; render(); }); await sleep(200); r = await see(p);
+      ok('closed on her other phone while its page is up: Today takes its place, whole', here(r) && !r.sheet && !r.p, r);
+      d = await door(p); ok('closed on her other phone: its row has left the picture', d.length === 1 && /^Bo \/ .+ \/ showing$/.test(d[0]), d); await p.done();
+
+      // Another member's, shared with her: the same row, and the same page behind it.
+      p = await open({ state: family({ pregnancy: Object.assign({}, HERS, { ownerUid: 'uidSam' }) }), seen: KNOWS }); r = await see(p);
+      ok('his, shared with her: Today for Bo, whole', here(r) && r.p === key(HERS, 'uidSam'), r);
+      d = await door(p); ok('his, shared with her: it is behind the picture, and Bo is the one showing', d.length === 2 && /^Your pregnancy \/ Week by week \/ $/.test(d[0]) && /showing$/.test(d[1]), d);
+      await tapEl(p, '#sheet.show .td-kid'); await sleep(350); r = await see(p); ok('his, shared with her: a tap on its row opens its page', page(r) && !r.sheet, r); await p.done();
+
+      /* She starts one from Today, by finger all the way: the picture, Add to Cubby, We're expecting. His is on her screen, and
+         it ended in Bo's birth, so the card offers a new one. */
+      const walk = async (answer) => { const q = await open({ state: family({ pregnancy: HIS }), seen: KNOWS }); await run(q, 'window.LL.pregMayStart=' + answer); const r0 = await see(q), d0 = await door(q), add = await item(q, 'Add to Cubby'), r1 = await see(q);
+        ok('(preg: Today for Bo with his page in the phone, one to look back on behind the picture, and Add to Cubby opens from there)', here(r0) && r0.p === key(HIS) && d0.length === 2 && /Looking back/.test(d0[0]) && add && r1.sheet === 'Add to Cubby', { a: r0.a, p: r0.p, d0, add, sheet: r1.sheet }); return q; };
+      p = await walk(`function(){ state.pregnancy=${JSON.stringify(HERS)}; return 'hers'; }`); let t = await card(p); await sleep(200); r = await see(p);
+      ok('one of hers is still going: his page is let go and hers comes up, with its own bar', t && page(r) && !r.sheet, r);
+      ok('one of hers is still going: nothing is started, the one in the phone is hers as it was and no start is asked', t && r.p === key(HERS) && !r.setup && !r.toast, r);
+      d = await door(p, '.preg-pill'); ok('hers is the one showing behind the picture, week by week, and his is not there', d.length === 2 && d[0] === 'Your pregnancy / Week by week / showing' && /^Bo \/ /.test(d[1]), d);
+      t = await tapEl(p, '#sheet.show .td-kid + .td-kid'); await sleep(400); r = await see(p); ok('from hers, Bo\'s row brings Today back, whole', !!t && here(r) && !r.sheet && r.p === key(HERS), r); await p.done();
+
+      p = await walk('function(){ return false; }'); t = await card(p); r = await see(p);
+      ok('the server has not answered: a line says so, over the sheet', t && r.toast === 'Loading your health records…' && r.over, r);
+      ok('the server has not answered: nothing is started and nothing comes up, Today is still the page under the sheet', t && !r.setup && r.sheet === 'Add to Cubby' && here(r) && r.p === key(HIS), r);
+      await p.evaluate(() => Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true })); t = await card(p); r = await see(p);
+      ok('without a signal the line says when she can, and nothing is started', t && r.toast === 'You can do this once you’re back online.' && !r.setup && here(r) && r.p === key(HIS), r);
+      await p.evaluate(() => Object.defineProperty(navigator, 'onLine', { get: () => true, configurable: true })); await run(p, 'window.LL.pregMayStart=function(){ return true; }'); t = await card(p); await sleep(200); r = await see(p);
+      ok('(preg: once the answer is that she has none, the same tap opens the start)', t && r.setup, r); await p.done();
     },
     async fit() {
       const year = []; for (let d = 0; d < 365; d++) for (const h of [2, 6, 9, 11, 12, 13]) year.push(nappy(at(h, d % 50, d), 'wet'));
@@ -478,6 +609,9 @@ function runner(browser, broken) {
 
 /* [what is broken, file, from, to, the section that has to see it] */
 const T = 'app/today.js', I = 'app/index.html';
+/* Today's frame around the quick logs: the note about the picture under them, as it is, and above them, as it was from 25 Dec. */
+const NOTE_UNDER = '    ${p.quick}\n    <!--a:alerts-->\n    ${p.alerts}\n    <!--/a:alerts-->\n    ${p.wake}${movedLine(p.firstLine || p.wake)}${p.changed}';
+const NOTE_ABOVE = '    ${movedLine(p.firstLine || p.wake)}\n    ${p.quick}\n    <!--a:alerts-->\n    ${p.alerts}\n    <!--/a:alerts-->\n    ${p.wake}${p.changed}';
 const COPIES = [
   ['the new Today is off in the code', I, "'homeAnswer': 'all'", "'homeAnswer': 'off'", 'off'],
   ['config/app can no longer switch it off', I, 'const stage = (key in CFG.rollout) ? CFG.rollout[key] : ROLLOUT[key];', 'const stage = ROLLOUT[key];', 'off'],
@@ -487,7 +621,7 @@ const COPIES = [
   ['the hand-off line and the answer count every kind of entry', T, 'TODAY_TYPES[e.type] &&', '', 'today'],
   ['the hand-off line counts her own entries', T, 'todayEvents(b.id).filter(e=>e.time>=from && e.authorId && e.authorId!==me && ', 'todayEvents(b.id).filter(e=>e.time>=from && e.authorId && ', 'today'],
   ['her own dose is told to her as news', T, 'e.time<=t && e.authorId && e.authorId!==me && ', 'e.time<=t && e.authorId && ', 'today'],
-  ['the wake-window line stands beside the rhythm card', I, "const wwLine = rhCard ? '' : wakeWindowLine(td && todayNoteHolds());", 'const wwLine = wakeWindowLine(td && todayNoteHolds());', 'rhythm'],
+  ['the wake-window line stands beside the rhythm card', I, "const wwLine = rhCard ? '' : wakeWindowLine();", 'const wwLine = wakeWindowLine();', 'rhythm'],
   ['a medicine stands in her day', T, 'const TODAY_NOT_HERE={medicine:1,vaccine:1};', 'const TODAY_NOT_HERE={};', 'today'],
   ['nobody is told where the rest of the day is', T, 'all.length>evs.length?', 'false?', 'today'],
   ['the totals forget the sleep', T, "p.sleepMs?fmtDur(p.sleepMs):'0m'", "'0m'", 'today'],
@@ -514,7 +648,7 @@ const COPIES = [
   ['the consent and the coach mark are dropped', T, "    ${p.top}\n", '', 'kept'],
   ['the alerts are dropped', T, "    ${p.alerts}\n", '', 'kept'],
   ['notes are only there while one is unread', T, "    ${p.surfaceUp?'':p.surfaceCard}\n", '', 'kept'],
-  ['the line about Settings is under the quick logs', T, "    ${movedLine(p.firstLine || p.wake)}\n    ${p.quick}\n", "    ${p.quick}\n    ${movedLine(p.firstLine || p.wake)}\n", 'kept'],
+  ['the line about Settings stands above the quick logs again', T, NOTE_UNDER, NOTE_ABOVE, 'kept'],
   ['what else was logged goes unsaid', T, "if(!other.length) return '';", "return '';", 'today'],
   ['Today is not lit on its own pages', I, "||(td&&view==='log')", '', 'doors'],
   ['there is no way back from All days', I, "${todayOn()?allDaysBack():''}", '', 'doors'],
@@ -532,6 +666,8 @@ const COPIES = [
   ['the feed opens on the same side again', T, "last.side==='left'?'right':last.side==='right'?'left':'both'", 'last.side', 'side'],
   ['the twin gets the other one\'s side', T, 'todayEvents(ids[0]).find', 'todayEvents(state.activeBabyId).find', 'side'],
   ['her own pick is turned back', T, "if(d.sideFor===key) return d.sideWhy||'';", '', 'side'],
+  ['the feed sheet gives the time she began, and Today the time she came off', T, "const at=sinceAnchor('feed', last);", 'const at=last.time;', 'side'],
+  ['the feed sheet\'s day word goes by when she began', T, "const day=dayKey(at)===dayKey(now())?'':', '+dayLabel(at).toLowerCase();", "const day=dayKey(last.time)===dayKey(now())?'':', '+dayLabel(last.time).toLowerCase();", 'side'],
   ['Undo leaves the nap running', T, "  delete tt.sleep; persist(); render(); toast('Undone'", "  persist(); render(); toast('Undone'", 'nap'],
   ['Undo takes back a nap that was changed since', T, '!tt.sleep || tt.sleep.start!==at', '!tt.sleep', 'nap'],
   ['closing "Already finished" loses the nap', T, 'openPastSleep(true); logTimes.over=t?', 'delete timersFor(bid).sleep; openPastSleep(true); logTimes.over=t?', 'nap'],
@@ -547,22 +683,41 @@ const COPIES = [
   ['the last sleep is not told', T, 'f.asleepSince?null:f.sleptRow', 'null', 'today'],
   ['the scene stands there all day', T, "(h>=SCENE_EVENING_FROM ? 'night' : '')", "'night'", 'scene'],
   ['the evening has the morning\'s window', T, "(h>=SCENE_EVENING_FROM ? 'night' : '')", "(h>=SCENE_EVENING_FROM ? 'morning' : '')", 'scene'],
-  ['the scene is there on the night home', T, 'if(busy || isNightHome(todayAt())) return', 'if(busy) return', 'scene'],
-  ['the scene is there while a nap runs', T, 'if(busy || isNightHome(todayAt())) return', 'if(isNightHome(todayAt())) return', 'scene'],
+  ['the scene is there on the night home', T, 'if(busy || isNightHome(todayAt()) || todayShort()) return', 'if(busy || todayShort()) return', 'scene'],
+  ['the scene is there while a nap runs', T, 'if(busy || isNightHome(todayAt()) || todayShort()) return', 'if(isNightHome(todayAt()) || todayShort()) return', 'scene'],
+  ['a short page gets the scene', T, 'if(busy || isNightHome(todayAt()) || todayShort()) return', 'if(busy || isNightHome(todayAt())) return', 'scene'],
+  ['short is drawn at 700', T, 'const SCENE_MIN_HIGH=720;', 'const SCENE_MIN_HIGH=700;', 'scene'],
+  ['the height is read again at every repaint', T, 'function todayShort(){ todayAt(); return _todayHigh>0 && _todayHigh<SCENE_MIN_HIGH; }', 'function todayShort(){ return window.innerHeight<SCENE_MIN_HIGH; }', 'scene'],
   ['a picture that did not load keeps its place', T, ' onerror="this.remove()"', '', 'scene'],
   ['the night home greets like any other hour', T, '${isNightHome(todayAt())?`${p.greet} · the 3am club`:p.greet}', '${p.greet}', 'hours'],
   ['the line about what came in stands 12 above the answer', I, 'background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 var(--stack);', 'background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 12px;', 'hours'],
   ['the timer\'s banner keeps the 18 it had', I, '.home-answer > .active-banner{margin-bottom:var(--stack);}', '', 'hours'],
+  ['the nap\'s two corrections stand 10 under its banner', I, '.home-answer > .td-nap{margin-top:-4px;}', '', 'hours'],
+  ['the raised note card keeps the 18 it had', I, '.home-answer > .day-surface{margin-bottom:var(--stack);}', '', 'hours'],
   ['the greeting stands 18 above what it introduces', I, '.td-top{display:flex;align-items:center;gap:16px;margin:0 0 12px;}', '.td-top{display:flex;align-items:center;gap:16px;margin:0 0 18px;}', 'hours'],
-  ['the top is chosen again at every repaint', T, 'function todayAt(){ return _todayAt || (_todayAt=now()); }', 'function todayAt(){ return now(); }', 'arrive'],
+  ['the top is chosen again at every repaint', T, 'function todayAt(){ if(!_todayAt){ _todayAt=now(); _todayHigh=window.innerHeight||0; } return _todayAt; }', 'function todayAt(){ _todayHigh=window.innerHeight||0; return now(); }', 'arrive'],
   ['the greeting follows the clock under her eyes', I, 'const greet = meGreeting(td ? todayAt() : 0);', 'const greet = meGreeting(0);', 'arrive'],
-  ['arriving again leaves the top she last had', T, 'land: function () { _todayAt = 0; _todayNote = 0; }', 'land: function () {}', 'arrive'],
+  ['arriving again leaves the top she last had', T, 'land: function () { _todayAt = 0; }', 'land: function () {}', 'arrive'],
   ['coming back to the app is never arriving', I, 'const landed = noteVisible() && todayOn();', 'const landed = noteVisible() && false;', 'arrive'],
+  ['a page drawn before anybody looked keeps the hour it was drawn in', I, 'var _unseenSince = document.hidden ? now() : 0;', 'var _unseenSince = 0;', 'arrive'],
+  ['her first look at a page drawn unseen is always arriving', I, 'const late = !!_unseenSince && (now()-_unseenSince) >= AWAY_MIN_GAP;', 'const late = !!_unseenSince;', 'arrive'],
   ['the line about today empties at midnight under her eyes', T, 'from=seen?Math.max(seen,at-86400000):dayStartMs(at);', 'from=seen?Math.max(seen,at-86400000):dayStartMs(t);', 'arrive'],
-  ['the note and the wake-window line speak at once', T, '  if(busy) _todayNote=2;\n', '', 'note'],
-  ['the note steps in the moment the line goes', T, "  if(_todayNote===2) return '';\n", '', 'note'],
-  ['the wake-window line pushes the note out while she is looking', I, "  if(noteUp) return '';\n", '', 'note'],
+  ['the note and the wake-window line speak at once', T, "if(busy || hasSeen('tip_picturedoor') || !babyEvents().length) return '';", "if(hasSeen('tip_picturedoor') || !babyEvents().length) return '';", 'note'],
+  ['the note stays away once a line has stood in its place', T, 'function movedLine(busy){\n  if(busy || ', 'var _noteGone=0;\nfunction movedLine(busy){\n  if(busy) _noteGone=1;\n  if(_noteGone || ', 'note'],
+  ['the note closes at the right, where the wake-window line\'s × was', T, '<button class="sec-act" type="button" onclick="dismissTip(\'picturedoor\')">Got it</button>', '<button class="ww-x" type="button" onclick="dismissTip(\'picturedoor\')">×</button>', 'note'],
+  ['the note stands above the quick logs, so the tiles move when the line takes its turn', T, NOTE_UNDER, NOTE_ABOVE, 'note'],
+  ['the note stands above the quick logs and costs the tiles', T, NOTE_UNDER, NOTE_ABOVE, 'tiles'],
+  ['a short page has the painting, and half of Feed is behind the bar', T, 'if(busy || isNightHome(todayAt()) || todayShort()) return', 'if(busy || isNightHome(todayAt())) return', 'tiles'],
+  ['the painting is a fifth taller', I, 'aspect-ratio:6/5;object-fit:cover', 'aspect-ratio:1/1;object-fit:cover', 'tiles'],
   ['the same for both is said twice', T, 'said.length>1 && said.every(s=>s===said[0])', 'false', 'who'],
+  ['the door starts a new one though hers is still going', I, 'const may=!(window.LL&&window.LL.pregMayStart)||window.LL.pregMayStart();', 'const may=true;', 'preg'],
+  ['hers is found, and does not come up', I, '{ viewingPreg=true; closeSheet(); render(); return false; }', '{ return false; }', 'preg'],
+  ['the door does not wait for the answer', I, 'if(may&&pregHealthReady()) return true;', 'if(pregHealthReady()) return true;', 'preg'],
+  ['the wait is not said', I, "  toast(navigator.onLine===false?'You can do this once you’re back online.':'Loading your health records…');\n  return false;\n}\nfunction pregHealthCanWrite(){", "  return false;\n}\nfunction pregHealthCanWrite(){", 'preg'],
+  ['a pregnancy is not behind the picture', T, '    ${preg}${kids}\n', '    ${kids}\n', 'preg'],
+  ['a pregnancy that is still going is one to look back on', T, "born?'Looking back':'Week by week'", "born?'Week by week':'Looking back'", 'preg'],
+  ['with the pregnancy up, the picture says the child is showing', T, 'const inPreg=!!p && (viewingPreg || (!born && !state.babies.length));', 'const inPreg=!!p && !born && !state.babies.length;', 'preg'],
+  ['a child\'s row leaves the pregnancy up', I, 'function switchBaby(id){ viewingPreg=false; state.activeBabyId=id;', 'function switchBaby(id){ state.activeBabyId=id;', 'preg'],
   ['a row runs off the side', I, '.td-what{min-width:0;', '.td-what{min-width:300px;', 'fit'],
 ];
 

@@ -193,7 +193,7 @@ function cardChecks(html, quiet, changedSrc) {
   k = cardEnv(html, changedSrc); k.env.clock = SUN; k.env.events = family(SUN); k.env.stage = 'pregnancy';
   ok('it is a baby card: nothing in pregnancy', k.card() === '');
 
-  ok('it takes the rhythm card\'s slot, one card, and the free wake line stays where it always is (CEO)', /const rhCard = chCard \? '' : rhythmCard\(\);/.test(html) && /const wwLine = rhCard \? '' : wakeWindowLine\(td && todayNoteHolds\(\)\);/.test(html));
+  ok('it takes the rhythm card\'s slot, one card, and the free wake line stays where it always is (CEO)', /const rhCard = chCard \? '' : rhythmCard\(\);/.test(html) && /const wwLine = rhCard \? '' : wakeWindowLine\(\);/.test(html));
   const allow = fs.readFileSync(path.join(ROOT, 'app', 'usage-allowlist.js'), 'utf8'), m = allow.match(/"changed\.card":\s*\{[\s\S]*?"enum":\s*\[([^\]]*)\]/);
   const sent = [...new Set((html.match(/changed(?:Seen|Count)\('([a-z_]+)'\)/g) || []).map(x => x.match(/'([a-z_]+)'/)[1]))].sort().join();
   const listed = m ? m[1].replace(/[\s"]/g, '').split(',').sort().join() : '';
@@ -264,7 +264,7 @@ const CARD_MUTANTS = [
   ['no year under the first column', ": c.first&&s.otherYear ? `${M3(c.month)}<small", ": false ? `${M3(c.month)}<small"],
   ['weeks labelled as months', "const lab=(c,i)=>W ? (i===shown.length-1 ? 'This week' : D(c)) :", "const lab=(c,i)=>false ? 0 :"],
   ['both cards on one home', "const rhCard = chCard ? '' : rhythmCard();", 'const rhCard = rhythmCard();'],
-  ['the free wake line gone on its days', "const wwLine = rhCard ? '' : wakeWindowLine(td && todayNoteHolds());", "const wwLine = (rhCard || chCard) ? '' : wakeWindowLine(td && todayNoteHolds());"],
+  ['the free wake line gone on its days', "const wwLine = rhCard ? '' : wakeWindowLine();", "const wwLine = (rhCard || chCard) ? '' : wakeWindowLine();"],
   ['it shows in pregnancy', "if(!b || stageOf(b)!=='baby') return '';", "if(!b) return '';"]
 ];
 

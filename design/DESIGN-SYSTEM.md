@@ -88,7 +88,8 @@ eleven, **338** literals survive at **32** distinct values.
 The `.greeting` of the Home from before renders at **24px** through `--fs-stat`, scoped to `.home-today`.
 On Today the greeting is `.td-greet`: **14px** through `--fs-base` in soft ink. On the mornings and
 evenings when the painted scene stands beside it, `.td-top:has(.td-scene) .td-greet` **18px** through
-`--fs-title`, in the display face.
+`--fs-title`, in the display face. A page under 720 high has no scene (`SCENE_MIN_HIGH`, app/today.js), so its
+greeting is the 14px line at every hour.
 The injected 19px base rule still exists for other views; Home overrides it using the scale.
 The home summary uses 14px bold values and 12px labels. Quick-log action labels use the 16px
 input role, and the quick-log sheet uses a 24px title with a 15px subtitle.

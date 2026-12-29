@@ -687,7 +687,15 @@ function probes(page) {
     // Enough logs for a real range, and she is awake now: the card carries it, the line does not repeat it.
     await load(seed({ events: ENOUGH_AWAKE }), false, true);
     const c4 = await card(), l4 = await lines();
-    ok('with a real range the card carries it', c4.n === 1 && /Awake/.test(c4.txt[0] || ''), c4);
+    /* How she is now ("Awake 40m") is the card's headline on the Home from before. On Today the answer above is the one
+       place that says how each child is now (rhythmNow), so the card keeps to what usually happens: said once, not twice. */
+    const range4 = /has usually been awake \d/.test(c4.txt[0] || '');
+    if (BEFORE_ASKED) ok('with a real range the card carries it', c4.n === 1 && /Awake \d/.test(c4.txt[0] || '') && range4, c4);
+    else {
+      const says = await page.evaluate(() => ((document.querySelector('#scroll .td-answer h2') || {}).textContent || '').replace(/\s+/g, ' ').trim());
+      ok('with a real range the card carries it', c4.n === 1 && range4, c4);
+      ok('and how long she has been awake is said once: by the answer above, not by the card as well', /has been awake since \d/.test(says) && c4.n === 1 && !/Awake/.test(c4.txt[0] || '') && /'s rhythm/.test(c4.txt[0] || ''), { answer: says, card: c4.txt });
+    }
     ok('and home paints no wake-window line beside it', l4.n === 0, l4);
     await load(seed({ events: ENOUGH_AWAKE }));
     const l4b = await lines(), c4b = await card();
@@ -729,23 +737,26 @@ function probes(page) {
       delete m.tip_picturedoor; localStorage.setItem('cubby-seen-local', JSON.stringify(m)); } catch (e) {} });
     await page.reload({ waitUntil: 'networkidle2' }); await sleep(1200);
   };
-  // Every line of this shape on home, by what it is; whether the note is answered; and where the first tile stands.
+  // Every line of this shape on home, by what it is; whether each stands under the quick log; whether the note is answered;
+  // and where the first tile stands.
   const voices = () => page.evaluate(() => ({
     said: Array.from(document.querySelectorAll('.ww-line')).map((e) => e.getAttribute('data-tip')
       || (/slept again between/.test(e.textContent) ? 'range' : /usually stays awake/.test(e.textContent) ? 'promise' : 'another')),
     answered: hasSeen('tip_picturedoor'),
+    under: (() => { const a = document.querySelector('#scroll .actions'), l = Array.from(document.querySelectorAll('#scroll .ww-line'));
+      return a && l.length ? l.every((e) => e.getBoundingClientRect().top >= a.getBoundingClientRect().bottom) : null; })(),
     feed: (() => { const t = document.querySelector('#scroll .actions .action'); return t ? Math.round(t.getBoundingClientRect().top) : null; })(),
   }));
   // ENOUGH, and she woke ten minutes ago: too soon for the range, which is due from twenty.
   const WOKE_10 = ENOUGH.concat([{ id: 'today', babyId: 'b1', type: 'sleep', time: now - 100 * MIN, end: now - 10 * MIN }]);
 
-  console.log('\n19. the note about the picture and this line take turns, and neither moves under her thumb');
+  console.log('\n19. the note about the picture and this line take turns in one place, under the quick log, and no tile moves');
   {
-    /* Today moved Settings behind the baby's picture and says so once, in a note of this shape above the quick log.
-       One voice at a time: the note stands aside while this line is up and for the rest of that visit, it is there the
-       next time she arrives, and while it is up a range the clock brings waits for her next arrival. The promise is
-       hers (she has just stopped a nap), so it does not wait. The Home from before has no such note, its gear is
-       where it was: there this section holds that none is drawn and that the line comes and goes as it always did. */
+    /* Today moved Settings behind the baby's picture and says so once, in a note of this shape. On Today it stands where
+       this line stands, under the quick log, and one voice speaks at a time: while this line is up the note is not
+       drawn, and when this line goes the note is back until she answers it. Nothing is kept of whose turn it was, and
+       nothing above the tiles changes when the turn does. The Home from before has no such note, its gear is where it
+       was: there this section holds that none is drawn and that the line comes and goes as it always did. */
     const arrive = async () => { await toLog(); await toHome(); };
 
     // The range is already up when she arrives.
@@ -754,15 +765,17 @@ function probes(page) {
     if (BEFORE_ASKED) {
       ok('the Home from before draws no note about the picture: the range is the one line', v.said.join() === 'range', v);
     } else {
-      ok('the range is up when she arrives, and the note stands aside: one line, not two', v.said.join() === 'range', v);
+      ok('the range is up when she arrives, under the quick log, and the note stands aside: one line, not two', v.said.join() === 'range' && v.under === true, v);
       ok('standing aside is not being answered', v.answered === false, v);
+      const f0 = v.feed;
       ok('the range has its × to close it', (await clickX('.ww-line .ww-x')) === true);
       await sleep(300);
       v = await voices();
-      ok('closed, and nothing steps into its place under her thumb', v.said.length === 0, v);
+      ok('closed, the note has the place: it stood aside, it was never lost', v.said.join() === 'picturedoor' && v.under === true && v.answered === false, v);
+      ok('and no tile has moved', f0 !== null && Math.abs(v.feed - f0) <= 1, { before: f0, after: v.feed });
       await arrive();
       v = await voices();
-      ok('the next time she arrives the note is there: it stood aside, it was never lost', v.said.join() === 'picturedoor' && v.answered === false, v);
+      ok('it is there the next time she arrives too, until she answers it', v.said.join() === 'picturedoor' && v.answered === false, v);
     }
 
     // The note is up first, and then the clock makes the range due.
@@ -774,12 +787,9 @@ function probes(page) {
       ok('the Home from before: ten minutes after waking it is quiet', b0.said.length === 0, b0);
       ok('and a quarter of an hour on the clock brings the range, as it always did', b1.said.join() === 'range', b1);
     } else {
-      ok('ten minutes after waking there is no range yet, and the note is up', b0.said.join() === 'picturedoor', b0);
-      ok('a quarter of an hour on the range is due, and it waits: the note is still the one line', b1.said.join() === 'picturedoor', b1);
-      ok('so the tiles are where they were', b0.feed !== null && Math.abs(b1.feed - b0.feed) <= 1, { before: b0.feed, after: b1.feed });
-      await arrive();
-      const b2 = await voices();
-      ok('it has its turn when she next arrives, the note aside and still not answered', b2.said.join() === 'range' && b2.answered === false, b2);
+      ok('ten minutes after waking there is no range yet, and the note is up, under the quick log', b0.said.join() === 'picturedoor' && b0.under === true, b0);
+      ok('a quarter of an hour on the range is due and has the place: the note stands aside, not answered', b1.said.join() === 'range' && b1.under === true && b1.answered === false, b1);
+      ok('and the tiles are where they were', b0.feed !== null && Math.abs(b1.feed - b0.feed) <= 1, { before: b0.feed, after: b1.feed });
     }
 
     // The promise: she stops a nap herself while the note is up.
@@ -873,32 +883,45 @@ function probes(page) {
     await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
 
     if (!BEFORE_ASKED) {
-      /* (g) the one-voice rule gone altogether: the note is drawn whatever else is up, and nothing waits for it.
-         _todayNote is today.js's own record of this arrival; the note as it was before the rule had none. */
+      // (g) the one-voice rule gone: the note is drawn whatever else is up.
       await unanswered(seed({ events: ENOUGH_AWAKE }));
-      await page.evaluate(() => {
-        const orig = window.movedLine;
-        window.todayNoteHolds = function () { return false; };
-        window.movedLine = function () { _todayNote = 0; return orig(false); };
-        render();
-      });
+      await page.evaluate(() => { const orig = window.movedLine; window.movedLine = function () { return orig(false); }; render(); });
       await sleep(300);
       const two = await voices();
       chk('with the rule gone the range and the note stand together, so section 19 can fail', two.said.length === 2, two.said);
 
-      // (h) the range no longer waits while the note is up: it comes by the clock and the note is gone from under her thumb.
+      // (h) the note back above the quick log, where it stood until 29 Dec: the tiles move when the range takes its turn.
       await unanswered(seed({ events: WOKE_10 }));
-      await page.evaluate(() => { window.todayNoteHolds = function () { return false; }; });
+      await page.evaluate(() => {
+        const orig = window.todayHome;
+        window.todayHome = function (p) { const note = movedLine(p.firstLine || p.wake), html = orig(p); return note && p.quick ? html.replace(note, '').replace(p.quick, () => note + p.quick) : html; };
+        render();
+      });
+      await sleep(300);
+      const up0 = await voices();
       await page.evaluate(TICK, 15); await page.evaluate(() => render()); await sleep(300);
-      const pushed = await voices();
-      chk('with the range no longer waiting it pushes the note out while she is looking, so section 19 can fail', pushed.said.join() === 'range', pushed.said);
+      const up1 = await voices();
+      chk('with the note back above the quick log the tiles move when the range takes its turn, so section 19 can fail',
+        up0.under === false && up0.feed !== null && up1.said.join() === 'range' && Math.abs(up1.feed - up0.feed) > 1, { before: up0, after: up1 });
+      await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
+
+      // (i) the card says how she is now on Today as well, under an answer that has just said it.
+      await load(seed({ events: ENOUGH_AWAKE }), false, true);
+      await page.evaluate(() => {
+        const orig = window.rhythmNow, on = window.todayOn;
+        window.rhythmNow = function (b, evs) { window.todayOn = function () { return false; }; try { return orig(b, evs); } finally { window.todayOn = on; } };
+        render();
+      });
+      await sleep(300);
+      const twice = await card();
+      chk('with the card saying how she is now on Today too it is said twice, so section 18 can fail', twice.n === 1 && /Awake \d/.test(twice.txt[0] || ''), twice);
       await page.reload({ waitUntil: 'networkidle2' }); await sleep(800);
     }
   }
 
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
-  if (SELF_TEST) console.log('self-test: ' + (selfBad ? selfBad + ' probe(s) could not go red' : 'all ' + (BEFORE_ASKED ? 'six' : 'eight') + ' rules proved failable'));
+  if (SELF_TEST) console.log('self-test: ' + (selfBad ? selfBad + ' probe(s) could not go red' : 'all ' + (BEFORE_ASKED ? 'six' : 'nine') + ' rules proved failable'));
   console.log((fail || selfBad) ? 'WAKE-WINDOW-VOICE: FAIL' : 'WAKE-WINDOW-VOICE: PASS');
   process.exit((fail || selfBad) ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

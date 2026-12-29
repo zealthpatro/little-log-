@@ -19,11 +19,12 @@ var _todayAllRows=false;
 /* When she arrived on Today. What stands above the quick logs and goes by the hour (the greeting's words, the painted
    scene, the 3am line, how far back the hand-off line looks) is read at this time and not again, so a repaint never
    moves the tiles under her thumb. Arriving does: from another tab, or back after twenty minutes away (go and the
-   visibility listener in index.html). What the answer says of the baby is not held: it is true by the clock or it goes. */
-var _todayAt=0, _todayNote=0;   // the note about the picture, on this arrival: 0 not decided yet, 1 up, 2 stepped aside
-function todayAt(){ return _todayAt || (_todayAt=now()); }
+   visibility listener in index.html). What the answer says of the baby is not held: it is true by the clock or it goes.
+   How high the page is belongs to the same reading (_todayHigh, for the painted scene). */
+var _todayAt=0, _todayHigh=0;
+function todayAt(){ if(!_todayAt){ _todayAt=now(); _todayHigh=window.innerHeight||0; } return _todayAt; }
 /* Someone has left the page (app/index.html cubbyEmptyPage): her day opens on its first rows again for whoever is next. */
-window.CubbyToday = { forget: function () { _todayAllRows = false; _todayAt = 0; _todayNote = 0; }, land: function () { _todayAt = 0; _todayNote = 0; } };
+window.CubbyToday = { forget: function () { _todayAllRows = false; _todayAt = 0; _todayHigh = 0; }, land: function () { _todayAt = 0; } };
 
 function todayName(b){ return escapeHtml((b&&b.name)||'Your baby'); }
 function todayEvents(babyId){
@@ -151,8 +152,14 @@ function allDaysBack(){ return `<button class="td-back" type="button" onclick="g
    night home. Not while something runs (the timer comes first), never on the quiet home, and no words on the picture.
    A picture that does not load leaves no gap. The files are the welcome screens' own. */
 const SCENE_MORNING=[5,10], SCENE_EVENING_FROM=18;
+/* On a short page there is none. Under 720 high the picture would push the first row of quick logs behind the bar: that
+   row ends about 620 down the page, and the bar begins 98 above its bottom. By the page's height and not its width, so
+   a phone held on its side and the outer screen of one that folds are short as well. The height is the one she arrived
+   with (todayAt), so the picture never comes or goes under her hand. 0 here draws it on every screen again. */
+const SCENE_MIN_HIGH=720;
+function todayShort(){ todayAt(); return _todayHigh>0 && _todayHigh<SCENE_MIN_HIGH; }
 function todayScene(busy){
-  if(busy || isNightHome(todayAt())) return '';
+  if(busy || isNightHome(todayAt()) || todayShort()) return '';
   const h=new Date(todayAt()).getHours();
   const pic=(h>=SCENE_MORNING[0] && h<SCENE_MORNING[1]) ? 'morning' : (h>=SCENE_EVENING_FROM ? 'night' : '');
   return pic ? `<img class="td-scene td-scene-${pic}" src="/app/onboard-art/bg-${pic}.webp" alt="" width="780" height="1688" decoding="async" onerror="this.remove()">` : '';
@@ -171,12 +178,11 @@ function todayHome(p){
     ${p.firstLine}
     ${p.surfaceUp?p.surfaceCard:''}
     ${p.top}
-    ${movedLine(p.firstLine || p.wake)}
     ${p.quick}
     <!--a:alerts-->
     ${p.alerts}
     <!--/a:alerts-->
-    ${p.wake}${p.changed}${p.rhythm}${p.handover}
+    ${p.wake}${movedLine(p.firstLine || p.wake)}${p.changed}${p.rhythm}${p.handover}
     ${bosDay(b, p)}
     ${p.feed}
     ${p.surfaceUp?'':p.surfaceCard}
@@ -185,17 +191,14 @@ function todayHome(p){
 
 /* The gear went behind the picture, except on the two pages this change leaves as they were: expecting, and the quiet
    home after a loss. Said once, to somebody who has logged something, and gone the first time she opens the door by
-   herself. Its "Got it" stands at the left, where the round + button never is.
-   One note on a home at a time: while the first-entry line or the wake-window line is up, this one steps aside, and it
-   stays aside until she arrives again, so it never comes back above the tiles under her thumb. Stepping aside is not
-   being seen: it is there on a later arrival, until she answers it. And while it is up, a wake-window line that only
-   the clock would bring waits for her next arrival (todayNoteHolds, asked by renderHome). */
-function todayNoteHolds(){ return _todayNote===1 && !hasSeen('tip_picturedoor') && babyEvents().length>0; }
+   herself. Its "Got it" stands at the left, where the round + button never is, and where the wake-window line's × is not.
+   It stands under the quick logs, in the wake-window line's place, so it costs the tiles nothing. Above them it did: at
+   night the fifth tile went behind the bar on a 390 x 844 phone, and more than half of Feed and Sleep on a 375 x 667
+   one. Under them she meets it on her first scroll.
+   One note on a home at a time: while the first-entry line or the wake-window line is up, this one is not drawn. Nothing
+   is kept of that. When the line goes the note is back, in the same place, until she answers it. */
 function movedLine(busy){
-  if(hasSeen('tip_picturedoor') || !babyEvents().length) return '';
-  if(busy) _todayNote=2;
-  if(_todayNote===2) return '';
-  _todayNote=1;
+  if(busy || hasSeen('tip_picturedoor') || !babyEvents().length) return '';
   return `<div class="ww-line" data-tip="picturedoor"><div class="ww-t">Settings and your circle now open from ${todayName(activeBaby())}'s picture, at the top.</div><button class="sec-act" type="button" onclick="dismissTip('picturedoor')">Got it</button></div>`;
 }
 function openPictureDoor(){
@@ -229,8 +232,11 @@ function rememberSide(d){
   if(!last){ d.side='left'; return ''; }
   d.side=last.side==='left'?'right':last.side==='right'?'left':'both';
   const was=last.side==='both'?'Both sides':last.side==='left'?'Left':'Right';
-  const day=dayKey(last.time)===dayKey(now())?'':', '+dayLabel(last.time).toLowerCase();
-  return d.sideWhy=`${was} last time${day}, ${fmtClock(last.time)}`;
+  /* When she came off, not when she began: the one time Today gives this feed (its own row, and "Last nursed" in
+     todayAnswer). The day word goes by that time too. */
+  const at=sinceAnchor('feed', last);
+  const day=dayKey(at)===dayKey(now())?'':', '+dayLabel(at).toLowerCase();
+  return d.sideWhy=`${was} last time${day}, ${fmtClock(at)}`;
 }
 // Before solids, water and solids wait behind one button, unless that is what this sheet opened on.
 function feedChoices(order, solidsStage, d){

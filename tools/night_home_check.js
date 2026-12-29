@@ -30,12 +30,11 @@
  *   - the pregnancy home, an empty album, a single photo, a save and a reload are all untouched.
  *
  * BOTH HOMES (29 Dec 2026). This file runs twice in tools/gates.js: on Today, as the code has it, and with
- * --home-before on the Home from before (the gate night-home-before). Nearly every row is the same on both. Two differ,
- * because Today has the answer above the tiles and the photo under the day:
- *   - the tiles against the nav. Before: all five clear it. Today, in a parent's first days with it (the note that
- *     Settings moved behind the picture still up): the first four whole, the fifth with a finger's height above the nav;
- *     once she has answered the note, all five clear it;
+ * --home-before on the Home from before (the gate night-home-before). Nearly every row is the same on both. One differs,
+ * because Today has the photo under the day:
  *   - the photo. Before: its top is on the first screen. Today: it is whole one screen down.
+ * The tiles clear the nav on both, all five. On Today that holds in a parent's first days with it as well: the note that
+ * Settings moved behind the picture stands under the tiles (since 29 Dec; above them it cost the fifth).
  * The day is pinned with the hour (Wednesday 16 December 2026), so no row is graded by the date it runs on.
  *
  * Pass the base URL. There is no default, because a gate that quietly grades whatever is already
@@ -202,20 +201,14 @@ const TICK = (mins) => {
       ok('every tile in the row clears the nav, not only the three', allClear(r), { tiles: r.tiles, navTop: r.navTop });
       ok('(the Home from before has no note about the picture above them)', (await noteUp(night)) === 0);
     } else {
-      /* Today. Above the tiles stands the answer, and in her first days with it the note that Settings moved behind the
-         picture: this seed has answered nothing, so the note is up, which is the tallest this page starts out. Then the
-         fifth tile (the one she can put anything in) keeps a finger's height above the nav, its name with it; with the
-         note answered, as it is for good after one tap, the whole row clears the nav as it did before. */
-      const fifth = r.tiles[4];
-      ok('the note about the picture is up in this state, above the tiles', (await noteUp(night)) === 1);
-      ok('with it up the first four tiles are still whole above the nav', r.tiles.length === 5 && r.tiles.slice(0, 4).filter((t) => t.bottom <= r.navTop).length === 4, { tiles: r.tiles, navTop: r.navTop });
-      ok('and the fifth keeps at least 44 px above it', !!fifth && r.navTop - fifth.top >= 44, { fifth, navTop: r.navTop });
-      const answered = await openAt(3, 12);
-      await load(answered, seed(clockAt(3, 12)), photoBytes(3), { tip_picturedoor: 1 });
-      const a = await answered.evaluate(READ);
-      ok('once she has answered it the note is gone', (await noteUp(answered)) === 0);
-      ok('and every tile in the row clears the nav, not only the three', allClear(a), { tiles: a.tiles, navTop: a.navTop });
-      await answered.close();
+      /* Today. Above the tiles stands the answer and nothing else for her to read. The note that Settings moved behind the
+         picture stands under them (app/today.js movedLine): this seed has answered nothing, so the note is up, and the
+         whole row clears the nav as it does once she has answered it. test/new-home.test.js (tiles) holds the same with
+         three rows in the answer, and on a shorter phone. */
+      const under = await night.evaluate(() => { const n = document.querySelector('#scroll .ww-line[data-tip="picturedoor"]'), a = document.querySelector('#scroll .actions');
+        return !!n && !!a && n.getBoundingClientRect().top >= a.getBoundingClientRect().bottom; });
+      ok('the note about the picture is up in this state, under the tiles', (await noteUp(night)) === 1 && under === true, { under });
+      ok('and every tile in the row clears the nav, not only the three', allClear(r), { tiles: r.tiles, navTop: r.navTop });
     }
     nightTiles = r.tiles; nightNav = r.navTop;
   }
