@@ -5,6 +5,7 @@
  * test/terms-note-emulator.test.js).
  *
  *   T  the note's edition is the date on terms/, and section 12 still makes the promise
+ *   Y  what the app keeps about a cycle, the privacy page says it keeps
  *   A  someone who was here before sees it, once on the screen, in every stage, and at 320px it fits;
  *      up to the last second of the day the terms are dated, and when there is no sign-up date to read
  *   B  someone new never does; nor anyone whose answer from the server is not here yet
@@ -31,6 +32,13 @@ const SHOTS = (ARGS.find((a) => a.startsWith('--shots=')) || '').slice(8);
 const ROOT = path.join(__dirname, '..'), DAY = 86400000, H = 3600000;
 const PAGE = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
 const TERMS = fs.readFileSync(path.join(ROOT, 'terms', 'index.html'), 'utf8');
+const PRIVACY = fs.readFileSync(path.join(ROOT, 'privacy', 'index.html'), 'utf8');
+/* The app keeps a cycle length or period dates, and the privacy page says so, in its item on what she logs. Asked both ways:
+   a page that says it of an app that no longer does (or names them otherwise) is to be looked at too. */
+const CYCLE = 'If you are trying to conceive, we store your cycle dates, your usual cycle length and anything you choose to log about your cycle.';
+const cycle = (app, privacy) => ({
+  keeps: /\bcycleLen\s*[:=](?!=)/.test(app) || /\.periods\s*(=(?!=)|\.push\()/.test(app),
+  told: ((/<li><strong>The information you log<\/strong>[\s\S]*?<\/li>/.exec(privacy) || [''])[0]).replace(/\s+/g, ' ').includes(CYCLE) });
 const EDITION = (/const TERMS_EDITION='(\d{4}-\d\d-\d\d)'/.exec(PAGE) || [])[1] || '';
 // The moment that parts them: the end (UTC) of the day the terms are dated.
 const LINE = Date.parse(EDITION || '2026-12-27') + DAY, BEFORE = new Date(LINE - 1000).toUTCString(), AFTER = new Date(LINE).toUTCString();
@@ -115,6 +123,7 @@ async function run(browser, page, say, only) {
       ok('T the edition is the very date on terms/', !!EDITION && t === Date.parse(EDITION), { on, EDITION });
       ok('T section 12 still promises a word in the app or by email', /for material\s+changes, notify you in the app or by email/.test(TERMS));
     }],
+    ['Y', async () => { const c = cycle(PAGE, PRIVACY); ok('Y the app keeps her cycle, and the privacy page says so', c.keeps && c.told || !c.keeps && !c.told, c); }],
     ...['baby', 'pregnancy', 'trying'].map((stage) => ['A', async () => {
       const p = await phone({ stage }); const s = await p.see();
       ok('A ' + stage + ': said once, in the same words', s.n === 1 && s.text === WORDS, s); await p.done();
@@ -208,6 +217,11 @@ const MUTANTS = [
   let pass = base.filter((r) => r[1]).length, fail = base.length - pass;
   if (ARGS.includes('--self-test')) {
     console.log('\nbroken copies: each must turn its own row red');
+    const gone = cycle(PAGE, PRIVACY.replace(/If you are trying to conceive,[^<]*/, '')), none = cycle(PAGE.replace(/cycleLen|periods/g, 'x'), PRIVACY);
+    for (const [n, c, was] of [['the privacy page no longer says it', gone, gone.keeps && !gone.told], ['the app no longer keeps it, the page still says so', none, !none.keeps && none.told]]) {
+      if (was) pass++; else fail++;
+      console.log((was ? '  ok   ' : '  FAIL ') + n + ': row Y red  ' + JSON.stringify(c));
+    }
     for (const [n, a, b, want] of MUTANTS) {
       if (PAGE.split(a).length !== 2) { fail++; console.log('  FAIL ' + n + ': the line to break is not there once'); continue; }
       const red = (await run(browser, PAGE.replace(a, () => b), false, want.source[1])).filter((r) => !r[1]).map((r) => r[0]);
