@@ -250,6 +250,7 @@ keeps a future backend swap (e.g. to Cloudflare D1) a contained job rather than 
 - `tools/serve.js` — local static server (:8080)
 - `tools/shot.js` — headless screenshots (the mcp preview tool is broken here; uses the system Chrome)
 - `tools/smoke.js` — app load smoke test
+- `tools/built_boot_check.js` — before a merge: this PR's BUILT site (what ships) opened in WebKit, fresh and after an update from main's build, sign-in drawn, no uncaught error; the same check held red on three broken builds. `live-boot.yml` runs it on a PR; a red one does not block the merge button until the `boot` check is required in branch protection.
 - `tools/live_boot_check.js` — production boot in Chromium and WebKit at 390/320 px, signed out and in the signed-in shell (production's files through a local mirror, `?e2e=1`), live CACHE, every precached url 2xx and the worker really installed, health, AASA (the Live boot workflow, and `nav-links(live)`); a browser that cannot start is reported as the runner's problem, never as prod-down
 - `tools/rollback.js` — dry-run rollback plan; `--go` opens the rollback PR (see "If the app crashes after a release")
 - `tools/ios_sim_pick.js`, `tools/launch_smoke_record.js` — the iOS launch smoke's newest-runtime pick, and its per-tree, per-toolchain pass record that the pre-push launch gate and `tools/train.js --go` require

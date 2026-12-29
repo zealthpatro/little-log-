@@ -23,6 +23,10 @@ on:
     paths:
       - 'app/**'
       - 'tools/live_boot_check.js'
+      - 'tools/built_boot_check.js'
+      - 'tools/build_site.js'
+      - 'tools/vendor/acorn.js'
+      - '.assetsignore'
       - '.github/workflows/live-boot.yml'
   workflow_dispatch:
     inputs:
@@ -47,6 +51,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # the version a PR replaces, for the built site below
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
@@ -59,6 +65,10 @@ jobs:
       - name: The check can go red (staged boot crashes against this commit)
         id: selftest
         run: node tools/live_boot_check.js --self-test-browser --proven=proven-engines.txt
+      # What ships is the built copy. Until 29 Dec 2026 nothing opened it in WebKit before a merge, only after.
+      - name: The built site opens in WebKit, fresh and after an update
+        if: github.event_name == 'pull_request'
+        run: node tools/built_boot_check.js
       # Production is judged only when the browsers installed (a failed install is the runner, not a prod-down)
       # and only in the engines that proved themselves above: an engine that falsely reds this tree would
       # otherwise open a prod-down issue on every push. A red self-test still fails the job.
