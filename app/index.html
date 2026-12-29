@@ -3507,7 +3507,7 @@ window.cubbyEmptyPage=function(){
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
   _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
   photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft={};
-  momentsBrowseOpen=false; albumFilter='all'; _doneShot=null;   // her Album as she left it, and the photo she just finished
+  momentsBrowseOpen=false; albumFilter='all'; _doneShot=null; endSheetFor=null;   // her Album as she left it, and the photo she just finished
   // And what the other files keep: each has its own forget().
   try{ window.CubbyVaxCard.forget(); }catch(e){}
   try{ window.CubbyVoice.forget(); }catch(e){}
@@ -5667,7 +5667,7 @@ function renderHome(){
   /* Everything the old template called inline, called here in the same order (rule 2 above). */
   const greet = meGreeting();
   const subLine = myLossHolding() ? quietLossLine() : (away ? '' : `<div class="greeting-sub">${homeNudgeLine()}</div>`);
-  const sinceFeed = sinceCard('feed','Last feed', lastFeed, '', feedSideWord(lastFeed));
+  const sinceFeed = sinceCard('feed','Last feed', lastFeed);
   const sinceSleep = sinceCard('sleep','Last sleep', lastSleep, ts?'Asleep now':'');
   const sinceNappy = sinceCard('diaper','Last nappy', lastDiaper);
   const firstLine = firstEntryLine();
@@ -5948,7 +5948,7 @@ function handoverBabies(){
 }
 function handoverInput(own){
   const bs=handoverBabies();
-  return { now: now(), events: state.events, own: own, historyPending: historyPending(),
+  return { now: now(), events: state.events, own: own,
     babies: bs.map(x=>{ const t=timersFor(x.id).sleep;
       // What usually happens rides along only where the card itself would say it (rhythmOpen decides, once).
       // A hidden card says nothing here either: she put it away, so the note does not bring it back.
@@ -6419,8 +6419,7 @@ function quickTooEarly(a){
   if(!p||p.stage==='planning'||p.bornBabyId) return true;
   /* And the override is stamped with the pregnancy it was granted for, so "my midwife asked me to
      count from 26 weeks" cannot survive a loss and meet her again at seven weeks in the next one. */
-  // Stamped by when the pregnancy began (pregStamp). An older stamp was an id no phone kept: not known, as before.
-  if(pregIsStamp(quickPrefs().early[a.k])) return false;
+  if(p.id&&quickPrefs().early[a.k]===p.id) return false;
   return quickPregWeek()<a.minWeek;
 }
 function quickAvailable(stage){
@@ -6979,7 +6978,7 @@ function sinceAnchor(type, ev){
   if(type==='feed' && ev.dur>0) return ev.time + ev.dur;
   return ev.time;
 }
-function sinceCard(type,label,ev,nowText,extra){
+function sinceCard(type,label,ev,nowText){
   const m=TYPE_META[type];
   const at = sinceAnchor(type, ev);
   const since = nowText || (at ? fmtSince(at) : null);
@@ -6992,7 +6991,7 @@ function sinceCard(type,label,ev,nowText,extra){
     <div class="dot" style="background:var(--${m.c})"></div>
     <div class="k">${label}</div>
     <div class="v ${since?'':'empty'}" ${live?`data-since="${at}"`:''}>${since||'not yet'}</div>
-    ${clock?`<div class="w">${clock}${extra?' · '+escapeHtml(extra):''}</div>`:''}
+    ${clock?`<div class="w">${clock}</div>`:''}
   </div>`;
 }
 /* ---------- TIMELINE ---------- */
@@ -7626,10 +7625,7 @@ function openFeed(){
      half the time and cost a correcting tap at the worst hour. openPump has done this correctly
      for a while. */
   const lastBreast=feeds.find(e=>e.method==='breast'&&e.side);
-  // The "Last time" line names the last nursing that is not after now: an entry dated ahead has not happened yet.
-  // Which side is lit is unchanged (lastBreast).
-  const lastDone=feeds.find(e=>e.method==='breast'&&e.side&&!(e.time>now()));
-  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', lastSide:(lastDone&&lastDone.side)||'', lastSideAt:lastDone?sinceAnchor('feed',lastDone):0, amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
+  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
   initTargets();
   initLogWhen();
   renderFeedSheet();
@@ -7646,17 +7642,6 @@ function setFeedUnit(kind,u){
   const o=feedDraft[k.o]||{v:+feedDraft[k.a]||0,u:was};
   feedDraft[k.a]=o.u===u?o.v:(u==='oz'?Math.round(o.v/ML_PER_OZ*10)/10:Math.round(o.v*ML_PER_OZ));
   feedDraft[k.u]=u; feedDraft[k.o]=o; renderFeedSheet();
-}
-/* The side buttons open on the side she used last (openFeed), and until now nothing said so. A
-   customer test (29 Dec 2026) read the lit button as "this side next", which for a mother who
-   alternates is the wrong one every time. Say what the highlight means and leave the choice hers:
-   a fact about the last feed, never advice about this one. */
-function feedSideWord(e){ return (e&&e.method==='breast'&&e.side)?(e.side==='both'?'both':e.side):''; }
-function feedLastSideLine(){
-  const d=feedDraft; if(!d||!d.lastSide) return '';
-  if(!(d.lastSideAt>0) || now()-d.lastSideAt>86400000) return '';   // a day on it is no help with this feed
-  const w=d.lastSide==='both'?'both sides':escapeHtml(d.lastSide)+' side';
-  return `<div class="feed-last-side" id="feedLastSide" style="font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;margin-top:8px">Last time: ${w}${d.lastSideAt?', '+escapeHtml(fmtSince(d.lastSideAt)):''}</div>`;
 }
 function renderFeedSheet(){
   const d=feedDraft;
@@ -7686,7 +7671,7 @@ function renderFeedSheet(){
       <button class="${d.side==='left'?'on':''}" onclick="feedDraft.side='left';renderFeedSheet()">Left</button>
       <button class="${d.side==='right'?'on':''}" onclick="feedDraft.side='right';renderFeedSheet()">Right</button>
       <button class="${d.side==='both'?'on':''}" onclick="feedDraft.side='both';renderFeedSheet()">Both</button>
-    </div>${feedLastSideLine()}</div>
+    </div></div>
     <button class="btn-primary" onclick="startFeedTimer()">Start nursing timer</button>
     <button class="btn-ghost" onclick="openPastFeed()">Or log a past feed</button>`;
   } else if(d.method==='bottle'){
@@ -7886,7 +7871,7 @@ function openPastFeed(){
       <button class="${feedDraft.side==='left'?'on':''}" onclick="feedDraft.side='left';openPastFeed()">Left</button>
       <button class="${feedDraft.side==='right'?'on':''}" onclick="feedDraft.side='right';openPastFeed()">Right</button>
       <button class="${feedDraft.side==='both'?'on':''}" onclick="feedDraft.side='both';openPastFeed()">Both</button>
-    </div>${feedLastSideLine()}</div>
+    </div></div>
     ${timeStrip('when','Time')}
     <div class="field"><label>How long?</label>
       <div class="chip-row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
@@ -10830,7 +10815,7 @@ function toggleQuickAction(k){
     }
     // Off only because it is early in THIS pregnancy: turning it on has to mean now, not in ten
     // weeks, and it is stamped so it does not mean now in the pregnancy after this one.
-    if(early&&pregStamp()) p.early[k]=pregStamp();
+    if(early&&state.pregnancy&&state.pregnancy.id) p.early[k]=state.pregnancy.id;
   }
   p.pick[stage]=cur; saveQuickPrefs(p);
   render(); openQuickSettings();
@@ -11941,30 +11926,7 @@ function pregApptIcsRec(){ try{ return JSON.parse(localStorage.getItem(pregApptI
 
 function pregApptIcsSet(r){ try{ if(r) localStorage.setItem(pregApptIcsKey(), JSON.stringify(r)); else localStorage.removeItem(pregApptIcsKey()); }catch(e){} }
 
-/* WHICH PREGNANCY a thing kept on this phone belongs to (customer test, 29 Dec 2026). The three keepers below
-   used to stamp and compare state.pregnancy.id. The id is never saved (store-firebase PREG_META_KEYS), so on a
-   signed-in phone it is gone at the next opening: her week markers and her visits read as somebody else's
-   ("Put my weeks in my calendar" beside "Take my week markers off my calendar"), and a quick tile she brought
-   forward was never stamped at all. A pregnancy is known by when it began (samePreg in the store goes by the
-   same thing) and whose it is. An owner of 'local' or none is the phone before sign-in and matches either way.
-   pregStamp(): what to keep. pregIsStamp(s): is that this pregnancy. pregRecMine(r): a calendar record. */
-function pregStamp(){ const p=state.pregnancy; return (p&&p.createdAt)?{c:String(p.createdAt), o:p.ownerUid||''}:null; }
-function pregIsStamp(s){
-  const n=pregStamp(); if(!n||!s||typeof s!=='object'||!s.c) return false;
-  if(s.c!==n.c) return false;
-  const loose=(x)=>!x||x==='local';
-  return loose(s.o)||loose(n.o)||s.o===n.o;
-}
-function pregRecMine(r){
-  const p=state.pregnancy; if(!r||!p) return false;
-  if(r.pk) return pregIsStamp(r.pk);
-  /* A record from before this fix carries only an id no phone kept. It is hers when it was written after
-     this pregnancy began, and the pregnancy on screen is her own: never another person's, and never the one
-     after (its beginning is later than the record). */
-  if(!r.pid||!p.createdAt||!(r.at>=p.createdAt)) return false;
-  return !p.ownerUid||p.ownerUid==='local'||p.ownerUid===myUid();
-}
-function pregApptIcsMine(){ const r=pregApptIcsRec(); return pregRecMine(r)?r:null; }
+function pregApptIcsMine(){ const r=pregApptIcsRec(), p=state.pregnancy; return (r&&p&&r.pid&&r.pid===p.id)?r:null; }
 
 function pregApptIcsText(rows,seq,gone){
   const stamp=_icsStamp(new Date());
@@ -12055,7 +12017,7 @@ function exportAntenatalSchedule(fromSheet){
     saveFile(url,'cubby-antenatal-appointments.ics', isNativeApp()?'Your appointments are ready 📅':'Saved. Open it to add the visits to your calendar 📅');
     /* Recorded only once the file is genuinely in her hands. Writing it first meant a native save
        that threw left Cubby believing a calendar held entries it had never seen. */
-    pregApptIcsSet({seq:seq, keys:keys.concat(held), until:Math.max((old&&old.until)||0, last+86400000), pid:p.id||null, pk:pregStamp(), at:now()});
+    pregApptIcsSet({seq:seq, keys:keys.concat(held), until:Math.max((old&&old.until)||0, last+86400000), pid:p.id||null, at:now()});
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     // Only when this was tapped from its own sheet. From the onboarding sheet a close would take the
     // rest of setup down with it, and a render would pull the sheet out from under her.
@@ -12230,31 +12192,12 @@ function blurCountry(id){ setTimeout(function(){ var s=document.getElementById(i
    own answer to "how many weeks along are you?" came back changed, because savePregnancy stores
    36w5d as a due date 23 days out. The archive was already fixed for exactly this trap. Count the
    days she has completed and floor them. */
-/* ...and count them as CALENDAR days, not 24-hour steps (customer test, 29 Dec 2026). A picked due date is
-   stored at 08:00 local, so that a clock change or a short hop of time zone cannot push it onto the day
-   before. Counting elapsed milliseconds from it made every week turn at 8 in the morning: from midnight to
-   08:00 on the day she reached 22 weeks, home said "Week 21" beside "18 weeks to go", and days-to-go, which
-   rounded, had already turned at 8 the evening before. Three numbers on one screen, three different moments.
-   Now there is one count, pregDaysDone(), in whole local days, and the week, days to go, pregWeekStart (the
-   calendar markers) and the 37-week card all read it, so they change together, at her local midnight.
-   Day 0 is 280 calendar days before the due DATE, never dueDate minus 280*24h: across a clock change that
-   instant can sit an hour over a midnight, and the week and the days left would then disagree by one. */
-function pregCalDays(a,b){ return Math.round((dayStartMs(b)-dayStartMs(a))/86400000); }
-/* The start of the local day `days` calendar days from t's day. Through dayStartMs once more: where t's own
-   day has no midnight (Cairo, Beirut, Santiago on the night the clocks go forward) its start is 01:00, and
-   setDate would carry that 01:00 onto every other day. */
-function pregDayShift(t,days){ const d=new Date(dayStartMs(t)); d.setDate(d.getDate()+days); return dayStartMs(d.getTime()); }
-// 08:00 on that day: the hour every picked pregnancy date is stored at.
-function pregDayAt8(t,days){ const d=new Date(pregDayShift(t,days)); d.setHours(8,0,0,0); return d.getTime(); }
-function pregDaysDone(){
-  const p=state.pregnancy; if(!p) return null;
-  if(p.dueDate) return 280-pregCalDays(now(), p.dueDate);
-  if(p.lmp) return pregCalDays(p.lmp, now());
-  return null;
-}
 function pregWeek(){
-  const done=pregDaysDone();
-  const wk = done==null ? 1 : Math.floor(done/7);
+  const p=state.pregnancy; if(!p) return 1;
+  let wk;
+  if(p.dueDate) wk = Math.floor((PREG_TERM-(p.dueDate-now()))/PREG_MS_WEEK);
+  else if(p.lmp) wk = Math.floor((now()-p.lmp)/PREG_MS_WEEK);
+  else wk = 1;
   return Math.max(1, Math.min(42, wk));
 }
 function pregTri(){ return (window.PREG?PREG.tri(pregWeek()):1); }
@@ -12269,7 +12212,7 @@ function pregSizeLine(size,startsSentence){
   return (startsSentence?'About':'about')+' the size of '+article+size;
 }
 function pregDueLabel(){ const p=state.pregnancy; if(!p||!p.dueDate) return ''; return new Date(p.dueDate).toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'}); }
-function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return pregCalDays(now(), p.dueDate); }
+function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return Math.round((p.dueDate-now())/86400000); }
 function pregCountryKey(c){ c=c||(state.pregnancy&&state.pregnancy.country)||detectCountry(); return (window.PREG&&PREG.antenatal[c])?c:'generic'; }
 /* One gentle, week-appropriate "what's next" nudge so the mother never has to wonder if she's on track. */
 function pregNextAction(){
@@ -12558,7 +12501,7 @@ function pregWeeksStillArriving(){ const r=pregWeeksIcsRec(); return !!r && (r.u
 /* The record survives pregClear() on purpose, so it outlives the pregnancy that wrote it. That means
    it can also outlast it: without this check a brand new pregnancy was told "your weeks are in your
    calendar" when she had added nothing at all. */
-function pregWeeksIcsMine(){ const r=pregWeeksIcsRec(); return pregRecMine(r)?r:null; }
+function pregWeeksIcsMine(){ const r=pregWeeksIcsRec(), p=state.pregnancy; return (r&&p&&r.pid&&r.pid===p.id)?r:null; }
 /* Markers still to come that the sheet on the pregnancy Home can no longer reach: after a birth,
    after the week count ran out, after a loss, or when the record belongs to a pregnancy that is not
    this one. Exactly the cases where the take-back has to be a door of its own. */
@@ -12573,9 +12516,8 @@ function pregWeeksStranded(){
    arithmetic pregApptDate has always used for the visits sitting beside these markers. */
 function pregWeekStart(n){
   const p=state.pregnancy; if(!p) return null;
-  // The local midnight week n begins on: the exact instant pregWeek() first answers n (pregDaysDone).
-  if(p.dueDate) return pregDayShift(p.dueDate, -(40-n)*7);
-  if(p.lmp) return pregDayShift(p.lmp, n*7);
+  if(p.dueDate) return p.dueDate - (40-n)*PREG_MS_WEEK;
+  if(p.lmp) return p.lmp + n*PREG_MS_WEEK;
   return null;
 }
 /* Weeks still ahead of her, and only the ones the book has words for: PREG.weeks starts at 4, so a
@@ -12667,8 +12609,7 @@ function pregWeeksIcsText(wks,seq){
   const stamp=_icsStamp(new Date()), pad=n=>String(n).padStart(2,'0');
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Cubby//Pregnancy//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH'];
   wks.forEach(function(n){
-    // The day after, by the calendar: midnight plus 24 hours is still the same date on the day the clocks go back.
-    const s=new Date(pregWeekStart(n)), e=new Date(pregDayShift(pregWeekStart(n),1));
+    const s=new Date(pregWeekStart(n)), e=new Date(pregWeekStart(n)+86400000);
     const w=PREG.weeks[n]||{}, title='Week '+n+(w.size?' · '+pregSizeLine(w.size):'');
     L.push('BEGIN:VEVENT',
       'UID:'+pregWeekUid(n),
@@ -12702,7 +12643,7 @@ function exportPregWeeks(){
     /* Recorded only once the file is actually in her hands. Writing it first meant a native save
        that threw left Cubby telling her the weeks were in a calendar that had never seen them. */
     pregWeeksIcsSet({seq:seq, wks:all, from:all[0], to:all[all.length-1],
-      until:Math.max((old&&old.until)||0, last+86400000), pid:(state.pregnancy||{}).id||null, pk:pregStamp(), at:now()});
+      until:Math.max((old&&old.until)||0, last+86400000), pid:(state.pregnancy||{}).id||null, at:now()});
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     closeSheet(); render();
   }catch(e){ toast('Could not add to calendar'); }
@@ -13253,7 +13194,7 @@ function savePlanning(){
     return;
   }
   if(!pregSwapReady()) return;
-  const _priorMood=(state.pregnancy&&state.pregnancy.moodLog&&state.pregnancy.moodLog.length)?state.pregnancy.moodLog.slice():keptMoodLog();
+  const _priorMood=(state.pregnancy&&pregHealthIsOwner()&&state.pregnancy.moodLog&&state.pregnancy.moodLog.length)?state.pregnancy.moodLog.slice():keptMoodLog();
   archiveBornPregnancy(state.pregnancy); // the same archive the expecting door writes
   state.pregnancy={ id:uid(), ownerUid:myUid(), stage:'planning', dueDate:null, lmp:lmpMs, cycleLen:cyc,
     periods:lmpMs?[lmpMs]:[], tryingSince:since,
@@ -14004,9 +13945,12 @@ function pregHealthLoaded(){ if(pregHealthReady()) return true; toast(pregHealth
    clear them; one closed before it was archived without her mood notes, which the close then deleted. So
    every door that replaces or ends state.pregnancy waits here: the expecting and trying setups and the close
    sheet, and the acts behind them for a sheet already open. Reopening the trying setup, a positive test and
-   the birth keep the same pregnancy and its health, so none of them waits. */
+   the birth keep the same pregnancy and its health, so none of them waits. With another member's on the screen,
+   hers is looked for first (LL.pregMayStart): one that is still going comes up, and nothing is started. */
 function pregSwapReady(){
-  if(pregHealthReady()) return true;
+  const may=!(window.LL&&window.LL.pregMayStart)||window.LL.pregMayStart();
+  if(may==='hers'&&!state.pregnancy.bornBabyId){ viewingPreg=true; closeSheet(); render(); return false; }
+  if(may&&pregHealthReady()) return true;
   toast(navigator.onLine===false?'You can do this once you’re back online.':'Loading your health records…');
   return false;
 }
@@ -14068,8 +14012,7 @@ function archiveBornPregnancy(prev){
      (36+5, preterm) into "37 weeks", which is the term threshold, so the rounding itself changed
      her birth story. Floor the days instead. */
   const bornAt=prev.birthAt||null;
-  // The same calendar days her screen counted (pregDaysDone): born at 02:00 on her 37-week day is 37, not 36.
-  const gestDays=(bornAt&&prev.dueDate)?(280-pregCalDays(bornAt, prev.dueDate)):0;
+  const gestDays=(bornAt&&prev.dueDate)?(280-((prev.dueDate-bornAt)/86400000)):0;
   const wksAtBirth=gestDays?Math.max(20,Math.min(43,Math.floor(gestDays/7))):40;
   const entry=Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
     endedAt:bornAt||now(), weeks:wksAtBirth, loss:false,
@@ -14105,9 +14048,7 @@ function savePregnancy(){
     const w=parseInt(($('#pgWeeks')||{}).value||pregDraft.weeks);
     if(!w||w<4||w>42){ toast('How many weeks along are you?'); return; }
     const dd=Math.max(0,Math.min(6,parseInt(($('#pgDays')||{}).value||pregDraft.days)||0));
-    /* Whole calendar days, at 08:00 like a picked date. now() minus so many 24-hour days landed an hour off
-       across a clock change, and typed near midnight that was another day: "22 weeks 0 days" came back 21w6d. */
-    lmp=pregDayAt8(now(), -(w*7+dd)); dueDate=pregDayAt8(now(), 280-(w*7+dd));
+    lmp=now()-(w*7+dd)*86400000; dueDate=lmp+PREG_TERM;
   } else {
     const dv=($('#pgDate')||{}).value;
     if(!dv){ toast('Pick a date first'); return; }
@@ -14131,7 +14072,7 @@ function savePregnancy(){
      why the document is keyed by owner. Carry it forward. */
   // ...and after a loss there is no `prev` at all, so the copy endPregnancy(true) kept on the
   // archive entry is the only place it still exists. Same rule, one gap further back.
-  const keepMood=(prev&&prev.moodLog&&prev.moodLog.length)?prev.moodLog.slice():keptMoodLog();
+  const keepMood=(prev&&pregHealthIsOwner()&&prev.moodLog&&prev.moodLog.length)?prev.moodLog.slice():keptMoodLog();
   archiveBornPregnancy(prev);
   /* Blood group and Rh do not change between pregnancies, and asking for them again is the app
      telling her the last one did not happen. Seed from the record just archived. GBS is a swab
@@ -16150,7 +16091,7 @@ function openAddCareTeam(){
     <div class="field"><label>Phone (optional)</label><input id="ctPhone" inputmode="tel" placeholder="Phone number">${wwa('preg.careteam')}</div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="addCareTeam()">Add</button>`,'preg');
 }
-function addCareTeam(){ const n=$('#ctName').value.trim(); if(!n){toast('Add a name');return;} if(!pregJourneyCanWrite()||!pregHealthLoaded())return; state.pregnancy.careTeam.push({id:uid(),name:n,role:$('#ctRole').value,phone:$('#ctPhone').value.trim()}); persist(); closeSheet(); render(); toast('Added'); }
+function addCareTeam(){ const n=$('#ctName').value.trim(); if(!n){toast('Add a name');return;} if(!pregJourneyCanWrite()||!pregHealthLoaded())return; (state.pregnancy.careTeam=state.pregnancy.careTeam||[]).push({id:uid(),name:n,role:$('#ctRole').value,phone:$('#ctPhone').value.trim()}); persist(); closeSheet(); render(); toast('Added'); }
 function removeCareTeam(id){ if(!pregJourneyCanWrite()||!pregHealthLoaded())return; state.pregnancy.careTeam=(state.pregnancy.careTeam||[]).filter(m=>m.id!==id); persist(); render(); }
 
 /* ---- Maternal privacy: your health is yours, shared only by your consent (gate G1) ---- */
@@ -16317,6 +16258,10 @@ function saveEditPregnancy(){
   }
   persist(); closeSheet(); render(); toast('Updated');
 }
+/* The closing sheet is for the pregnancy it was opened on, as it stood then: not one started since on her other phone, nor
+   the same one once a test was positive or the baby was born there. This phone takes that in while the sheet is up. */
+let endSheetFor=null;
+function endSheetOf(p){ return [p.createdAt,p.stage,p.bornBabyId].join(); }
 function confirmEndPregnancy(){
   const p=state.pregnancy; if(!p){ closeSheet(); return; }
   // Owner-only, and gated HERE rather than only inside endPregnancy(). This sheet is written for
@@ -16325,6 +16270,7 @@ function confirmEndPregnancy(){
   // that is fine. The buttons are hidden for non-owners now; this stops a stale render reaching it.
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
   if(!pregSwapReady()) return;
+  endSheetFor=endSheetOf(p);
   if(p.stage==='planning'){
     /* "your planning checklist and notes" undersold this button by a mile: it also deletes every
        period start date and every observation she has kept, sometimes a year of them, and the
@@ -16395,6 +16341,7 @@ function endPregnancy(keep){
   // their local state while the cloud delete silently no-op'd, leaving them confused).
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
   if(!pregSwapReady()){ closeSheet(); return; }
+  if(endSheetFor!==null && endSheetFor!==endSheetOf(p)){ closeSheet(); render(); return; }   // nothing is cleared or kept: she sees what is there now
   widgetWipe('endPregnancy');   // the press-and-hold menu and the widget empty before anything else happens
   // Capture who was sharing this journey BEFORE pregClear() wipes the sharing state. They are the
   // people whose home was showing the cheerful week hero; each must land on the calm holding screen,
@@ -20821,7 +20768,15 @@ function composeShareCard(canvas,maxW){
   drawDecor(ctx, W, H, (photoEditor&&photoEditor._t)||0);
   drawCharacter(ctx, W, H, photoX, photoY, photoW, photoH);
 }
-function composeAny(canvas,maxW){ if(photoEditor&&photoEditor.format&&photoEditor.format!=='orig') composeShareCard(canvas,maxW); else composePhoto(canvas,maxW); }
+/* The studio's photo belongs to the child it was opened for. A widget tap for another child makes that one
+   active underneath it without a reload, so the studio asks draftBaby(), and draws with that child in place:
+   the stamp, the card and the lines it counts all read the active one. */
+function draftBaby(){ return (photoEditor&&(state.babies||[]).find(b=>b.id===photoEditor.babyId))||activeBaby(); }
+function composeAny(canvas,maxW){
+  const was=state.activeBabyId, b=draftBaby(); if(b) state.activeBabyId=b.id;
+  try{ if(photoEditor&&photoEditor.format&&photoEditor.format!=='orig') composeShareCard(canvas,maxW); else composePhoto(canvas,maxW); }
+  finally{ state.activeBabyId=was; }
+}
 let photoEditor=null, noiseTile=null, albumTab='photos';
 function setAlbumTab(t){ albumTab=t; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
 /* Album = Photos / Moments / Keepsakes (structure S2 and boards 1A to 5A, founder 24 Dec 2026). The tab keys
@@ -20985,7 +20940,7 @@ function renderStudio(){
     const ssz=ed.stickerSize||0.13, nSt=(ed.stickers||[]).length;
     panel=sec('Stickers'+(ed.activeSticker?' · tap the photo to place':''),STICKERS.map(e=>{const lk=proLocked('stickers',e);return `<div class="chip ${ed.activeSticker===e?'sel':''}${lk?' lk':''}" onclick="selectSticker('${hArg(e)}')" style="font-size:18px;padding:6px 11px">${e}</div>`;}).join(''))
       +row([['S',0.09],['M',0.13],['L',0.2]].map(([l,v])=>stChip(Math.abs(ssz-v)<0.001,l,uiAct('setStickerSize',[v]))).join('')+(nSt?`<div class="chip" onclick="undoSticker()">↶ Undo</div><div class="chip" onclick="clearStickers()">Clear (${nSt})</div>`:''));
-    if(isCard) panel+=sec('Bear art',stChip(ed.character,`${escapeHtml((activeBaby()||{}).name||'Baby')}&rsquo;s bear`,uiAct('setChar'))+CHAR_ART.map(c=>stChip(ed.charArt===c[0],c[1],uiAct('setCharArt',[c[0]]))).join(''));
+    if(isCard) panel+=sec('Bear art',stChip(ed.character,`${escapeHtml((draftBaby()||{}).name||'Baby')}&rsquo;s bear`,uiAct('setChar'))+CHAR_ART.map(c=>stChip(ed.charArt===c[0],c[1],uiAct('setCharArt',[c[0]]))).join(''));
   }
   const pill=(!isPro()&&usesProStyles())?`<div class="st-pill">✨ ${ed._styleCharged?'Pro styles unlocked for this card, share away':`Pro styles on this card · ${tasteLeft('styles')} free share${tasteLeft('styles')===1?'':'s'} left`}</div>`:'';
   return `<div class="st-top"><button class="st-cancel" onclick="discardPhoto()">Cancel</button><button class="st-done" onclick="savePhoto()">Done</button></div>
@@ -21542,9 +21497,9 @@ function slider(label,key,min,max,val){
 }
 function loadPhoto(input){
   const f=input.files[0]; if(!f)return;
-  const img=new Image();
+  const img=new Image(), babyId=state.activeBabyId;
   img.onload=ifStillHere(()=>{
-    photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',
+    photoEditor={img,babyId,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',
       stamp:'corner',stampPos:'bl',stampTone:'light',captionText:'',
       format:'orig',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13,decor:'none',decorDensity:'low',decorSeed:7,anim:false};
@@ -21912,7 +21867,7 @@ function toggleAnim(){ if(!photoEditor)return; photoEditor.anim=!photoEditor.ani
    keepsake download stops working with no error anyone would see. ---- */
 function ensureCharImg(){
   var ed=photoEditor; if(!ed||ed._charImg||ed._charLoading) return;
-  var b=activeBaby(); if(!b||typeof window.cubbyBabyArtSrc!=='function') return;
+  var b=draftBaby(); if(!b||typeof window.cubbyBabyArtSrc!=='function') return;
   var src; try{ src=window.cubbyBabyArtSrc(b); }catch(e){ return; } if(!src) return;
   ed._charLoading=true;
   var im=new Image();
@@ -21994,7 +21949,7 @@ function recordVideo(){
     if(!wasAnim){ photoEditor.anim=false; stopAnim(); drawPhoto(); }
     var ext=(mime.indexOf('mp4')>=0)?'mp4':'webm';
     var blob=new Blob(chunks,{type:mime});
-    var fname='cubby-'+(((activeBaby()||{}).name||'moment').toLowerCase().replace(/[^a-z0-9]/g,''))+'.'+ext;
+    var fname='cubby-'+(((draftBaby()||{}).name||'moment').toLowerCase().replace(/[^a-z0-9]/g,''))+'.'+ext;
     try{ var file=new File([blob],fname,{type:mime}); if(navigator.canShare&&navigator.canShare({files:[file]})){ navigator.share({files:[file]}).catch(function(){}); toast('Video ready'); return; } }catch(e){}
     var url=URL.createObjectURL(blob); saveFile(url, fname, 'Video saved'); setTimeout(function(){URL.revokeObjectURL(url);},6000);
   });
@@ -22016,12 +21971,14 @@ function exportGate(){
    held for Share and Save to your phone, which still cost the one Pro-style taste they always did. */
 let _doneShot=null;
 async function savePhoto(){
-  const ed=photoEditor; if(!ed||ed._saving) return; ed._saving=true;
+  const ed=photoEditor; if(!ed||ed._saving) return;
+  if(ed.babyId&&!(state.babies||[]).some(x=>x.id===ed.babyId)){ toast("That profile was removed, so this photo wasn't saved."); return; }
+  ed._saving=true;
   let b, at, pid, rec, shot;
   try{
     const small=document.createElement('canvas'); composeAny(small,900);
     const big=document.createElement('canvas'); composeAny(big,1600);
-    b=activeBaby(); at=getWhen('when'); pid=uid();
+    b=draftBaby(); at=getWhen('when'); pid=uid();
     shot=_doneShot={data:big.toDataURL('image/jpeg',0.92), pid, babyId:b.id, pro:usesProStyles(), charged:!!ed._styleCharged, card:!!ed.format&&ed.format!=='orig'};
     if(!await putPhoto(pid,small.toDataURL('image/jpeg',0.7))){ ed._saving=false; if(_doneShot===shot) _doneShot=null; return; }   // it has said so
     rec={id:uid(),babyId:b.id,photoId:pid,caption:ed.captionText||'',createdAt:at};
@@ -22035,6 +21992,7 @@ async function savePhoto(){
     return;
   }
   if(_doneShot!==shot){ render(); return; }   // she left meanwhile and is back: it is in her album, and no sheet opens by itself
+  if(state.activeBabyId!==b.id){ state.activeBabyId=b.id; persist(); }   // the album behind the sheet is the one that has it
   photoEditor=null; albumTab='photos'; render();
   openSheet(`<h2>Saved to ${escapeHtml(b.name)}'s album</h2><div class="sub">You'll find it under ${ageLabel(albumAge(at))} in Photos.</div>
     <img src="${photoSrc(pid)}" style="display:block;max-width:100%;max-height:36vh;margin:0 auto 16px;border-radius:16px">
@@ -22049,7 +22007,7 @@ function doneGate(){
   if(!useTaste('styles','Premium styles')) return false;
   _doneShot.charged=true; return true;
 }
-function doneName(){ return ((activeBaby()||{}).name||'baby')+'-moment.jpg'; }
+function doneName(){ const b=(state.babies||[]).find(x=>x.id===(_doneShot||{}).babyId)||activeBaby(); return ((b||{}).name||'baby')+'-moment.jpg'; }
 function doneKeep(){ if(!doneGate()) return; saveFile(_doneShot.data, doneName(), isNativeApp()?'Saved':'Downloaded'); }
 /* Share straight to the OS share sheet (Instagram, WhatsApp, anywhere) as a real
    image file; falls back to a download where file-sharing isn't supported. */
@@ -22113,9 +22071,9 @@ function openActivityPhoto(id){
     <button class="btn-ghost" onclick="openEdit('${hArg(id)}')">Edit this log</button>`,'star');
 }
 function makeMomentFromPhoto(dataUrl, caption, when){
-  const img=new Image();
+  const img=new Image(), babyId=state.activeBabyId;
   img.onload=ifStillHere(()=>{
-    photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',stamp:'corner',stampPos:'bl',stampTone:'light',
+    photoEditor={img,babyId,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',stamp:'corner',stampPos:'bl',stampTone:'light',
       captionText:caption||'',format:'square',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13};
     initLogWhen(); if(when){ setWhen('when', when); }
