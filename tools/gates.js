@@ -124,6 +124,9 @@ const TREE = [
   /* The iOS launch smoke grades the NEWEST installed iOS runtime, never an older one with an iPhone on it. */
   { name: 'ios-sim-pick',   cmd: ['node', 'tools/ios_sim_pick.js', '--self-test'] },
   { name: 'deploy-excl',    cmd: ['node', 'tools/deploy_exclusion_check.js', '--self-test'] },
+  /* What ships is a built copy of this tree (tools/build_site.js): our comments out, nothing else changed. Every
+     other gate grades the source, so this one holds the two together. */
+  { name: 'build-site',     cmd: ['node', 'tools/build_site_check.js', '--self-test'] },
   /* The guard that keeps gates out of ~/Downloads, and the helper that sends their files elsewhere. */
   { name: 'downloads-guard', cmd: ['node', 'tools/gates.js', '--self-test-downloads'] },
   { name: 'gate-downloads',  cmd: ['node', 'tools/gate_downloads.js', '--self-test', 'url'] },
@@ -357,6 +360,10 @@ const TREE = [
   { name: 'vax-calendar',   cmd: ['node', 'tools/vax_calendar_check.js', 'url'] },
   { name: 'homelogs',       cmd: ['node', 'tools/homelogs_gate.js', 'url'] },
   { name: 'offline',        cmd: ['node', 'tools/offline_gate.js', 'url'] },
+  /* The built copy (what ships) in Chrome: every page the same document as its source, and the app boots the same.
+     It serves both trees itself, so it ignores the url, which marks it as a browser gate. */
+  { name: 'built-file',     cmd: ['node', 'tools/built_file.js', '--self-test'] },   // "is this commit live?" asks what it serves, on both sides of the built deploy
+  { name: 'built-app',      cmd: ['node', 'tools/build_site_check.js', '--browser', 'url'] },
   /* Nunito Sans and Fraunces are kept from the first open and after every release, in a real Chrome with the server
      gone; a font answering 500 or never answering does not hold up a new version. Seen red on bd7284b3 (#130), and
      on four breaks: the fonts put in ASSETS, no time limit, a cached fonts.css trusted, a 500 kept. Its own
@@ -504,6 +511,9 @@ const TREE = [
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
+  /* "We've updated our terms": once, for whoever was here before; and the note's date is the date on terms/. */
+  { name: 'terms-note',     cmd: ['node', 'test/terms-note.test.js', 'url'] },
+  { name: 'terms-note-mut', cmd: ['node', 'test/terms-note.test.js', 'url', '--self-test'], mut: mutOf('test/terms-note.test.js', MUT_APP, 'terms/index.html', 'privacy/index.html'), mutOnly: true },
   /* "The default config renders the same home as before, and a locked widget survives any config" (ADR-001 item 5,
      step C; steps A and B are tools/config_check.js and the markers in renderHome). 16 fictional households boot in a
      real browser under every document (none, the compiled defaults, broken, refused noise including own "__proto__"
@@ -820,6 +830,8 @@ const EMU_GATES = [
   { name: 'links-tidy-mut', self: ['node', 'test/links-tidy-emulator.test.js', '--self-test'], mut: mutOf('test/links-tidy-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
   { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'terms-note-emu', self: ['node', 'test/terms-note-emulator.test.js'] }, // closed on one phone, the word about our terms is not said on her other one (real SDK, real rules, real sign-up dates)
+  { name: 'terms-note-emu-mut', self: ['node', 'test/terms-note-emulator.test.js', '--self-test'], mut: mutOf('test/terms-note-emulator.test.js', MUT_APP, 'terms/index.html'), mutOnly: true },
   { name: 'second-tab-emu', self: ['node', 'test/second-tab-emulator.test.js'] }, // her health and her journey open in a second Cubby tab, and stay shut there on a copy older than the server's (real SDK, real rules, real tabs)
   { name: 'second-tab-mut', self: ['node', 'test/second-tab-emulator.test.js', '--self-test'], mut: mutOf('test/second-tab-emulator.test.js', MUT_APP), mutOnly: true },
   /* Lane B (Nov 2026 review D1, D4, P4): no caregiver can read a live link token; two deletions at

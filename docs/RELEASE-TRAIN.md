@@ -72,7 +72,7 @@ carries native changes and keeps the store build fresh.
 2. `node tools/asc.js builds`: know the last build number before you make one.
 3. **The matching web is live before the build.** A build that needs something new from the web (a field, an owner
    tag, a route) is uploaded only after that web is deployed. `bash tools/cap_ios_build.sh` enforces it with
-   `tools/ios_live_web_check.sh`: the live files must be `origin/main`, byte for byte, and this checkout's native code
+   `tools/ios_live_web_check.sh`: the live files must be what `origin/main` builds to (`tools/built_file.js`), byte for byte, and this checkout's native code
    must put a signed-in family on the widget with them. Red means no upload. Run it by hand any time. Why: 2026.49.1
    needed an owner tag that no live page sent for eight days, so every widget and long-press stayed empty.
 4. `bash tools/cap_ios_build.sh`. It stamps the CalVer `year.week.release` and runs
