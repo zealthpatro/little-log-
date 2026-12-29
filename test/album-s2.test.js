@@ -9,6 +9,7 @@
  *   F. cards (5A): no sparse averages, one primary button, a red delete confirm
  *   G. after a loss, Keepsakes and Next up stay quiet
  *   H. 320px, and no page errors
+ *   I. the studio keeps the child it was opened for, when a widget tap makes another child active
  *
  *   node test/album-s2.test.js <base-url>      e.g. http://localhost:7812
  *
@@ -581,6 +582,83 @@ function STAGE_SHARE(on) {
     return { n: names.length, twice: names.filter((x, i) => names.indexOf(x) !== i) };
   });
   ok('no two functions in the app share a name', dup.n > 500 && dup.twice.length === 0, dup);
+
+  /* The studio has no child switcher, but a widget or shortcut tap for another child switches underneath it
+     without a reload. Done once saved Bo's photo in Pip's album, stamped with Pip's age. */
+  console.log('I. the studio keeps the child it was opened for');
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const TWO = JSON.parse(JSON.stringify(SEED));
+  TWO.babies.push({ id: 'b2', name: 'Pip', birth: at(10, 25), sex: 'F', routines: [], allergies: [], country: 'gb' });
+  const fresh = async () => {
+    await page.evaluate((s) => { localStorage.setItem('little-log-v1', JSON.stringify(s)); }, TWO);
+    await page.reload({ waitUntil: 'networkidle2', timeout: 60000 });
+    await sleep(1200);
+    await page.evaluate(() => {
+      window.__files = [];
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { window.__files.push(d.files[0].name); } });
+    });
+  };
+  /* What a widget tap does, as the app's own link runner does it. */
+  const widgetTap = () => page.evaluate(async () => { runDeepLink({ go: 'feed', baby: 'b2' }); await new Promise((r) => setTimeout(r, 500)); closeSheet(); await new Promise((r) => setTimeout(r, 300)); });
+  const pick = (then) => page.evaluate(async (t) => {
+    go('album'); render();
+    const c = document.createElement('canvas'); c.width = 480; c.height = 600; c.getContext('2d').fillRect(0, 0, 480, 600);
+    const url = c.toDataURL('image/jpeg', 0.8), blob = await (await fetch(url)).blob();
+    if (t === 'card') makeMomentFromPhoto(url, 'Look at you'); else loadPhoto({ files: [new File([blob], 'x.jpg', { type: 'image/jpeg' })] });
+    if (t === 'tapAtOnce') runDeepLink({ go: 'feed', baby: 'b2' });   // before the picture has loaded
+    for (let i = 0; i < 50 && !(photoEditor && document.getElementById('photoCanvas')); i++) await new Promise((r) => setTimeout(r, 100));
+    closeSheet(); await new Promise((r) => setTimeout(r, 300));
+  }, then || '');
+  const done = async () => {
+    const before = await page.evaluate(() => { window.__drawn.length = 0; const n = state.photos.length; savePhoto(); return n; });
+    await sleep(1500);
+    return page.evaluate((n) => ({ saved: state.photos.slice(n).map((p) => p.babyId), drawn: window.__drawn.join(' | '), studio: !!photoEditor,
+      sheet: document.getElementById('sheet').classList.contains('show') ? document.getElementById('sheet').innerText : '',
+      toast: (document.getElementById('toast') || {}).innerText || '', active: state.activeBabyId }), before);
+  };
+  const bos = (d) => /7 months/i.test(d) && !/5 weeks|\bPip\b/i.test(d);
+
+  await fresh(); await pick(); await widgetTap();
+  ok('the widget tap really switched the child under the open photo', await page.evaluate(() => state.activeBabyId === 'b2' && !!photoEditor));
+  const preview = await page.evaluate(() => { window.__drawn.length = 0; drawPhoto(); return window.__drawn.join(' | '); });
+  ok('the photo on screen still carries Bo\'s age', bos(preview), preview);
+  let r = await done();
+  ok('Done saves it in Bo\'s album', r.saved.join() === 'b1', r.saved);
+  ok('stamped with Bo\'s age', bos(r.drawn), r.drawn);
+  ok('the sheet names Bo', /Saved to Bo's album/.test(r.sheet), r.sheet.slice(0, 80));
+  ok('and the album behind it is Bo\'s, where the photo is', r.active === 'b1', r.active);
+  const shared = await page.evaluate(async () => { state.activeBabyId = 'b2'; await doneShare(); return window.__files.join(); });
+  ok('the shared file is named for Bo even if the child changes under the sheet', shared === 'Bo-moment.jpg', shared);
+
+  await fresh(); await pick('card'); await widgetTap();
+  const chip = await page.evaluate(() => { setStudioTool('Stickers'); const t = document.getElementById('scroll').innerText;
+    window.__art = []; const art = window.cubbyBabyArtSrc; window.cubbyBabyArtSrc = (b) => { window.__art.push(b.id); return art(b); };
+    photoEditor._charImg = null; photoEditor._charLoading = false; if (!photoEditor.character) setChar();
+    return { own: /Bo.s bear/.test(t), other: /Pip.s bear/.test(t), art: window.__art.join() }; });
+  ok('the card offers Bo\'s bear', chip.own && !chip.other, chip);
+  ok('and draws Bo\'s', chip.art === 'b1', chip);
+  const counted = await page.evaluate(() => { photoEditor.template = 'stats'; window.__drawn.length = 0; drawPhoto(); photoEditor.template = 'classic'; return window.__drawn.join(' | '); });
+  ok('a card that counts the month counts Bo\'s photos', /3 photos this month/.test(counted) && !/Every quiet day/.test(counted), counted);
+  r = await done();
+  ok('a card made from a log photo is saved for Bo, with Bo\'s age', r.saved.join() === 'b1' && bos(r.drawn), { saved: r.saved, drawn: r.drawn });
+
+  await fresh(); await pick('tapAtOnce');
+  r = await done();
+  ok('a tap that lands while the picture is still loading changes nothing either', r.saved.join() === 'b1' && bos(r.drawn), { saved: r.saved, drawn: r.drawn });
+
+  await fresh(); await pick(); await widgetTap();
+  await page.evaluate(() => { window.__files.length = 0; recordVideo(); });
+  await sleep(6500);
+  const video = await page.evaluate(() => window.__files.join());
+  ok('a video of it is named for Bo', /^cubby-bo\.(mp4|webm)$/.test(video), video);
+
+  await fresh(); await pick();
+  await page.evaluate(() => { state.babies = state.babies.filter((b) => b.id !== 'b1'); state.activeBabyId = 'b2'; render(); });
+  r = await done();
+  ok('a child removed meanwhile: it is saved for nobody else', r.saved.length === 0, r.saved);
+  ok('and it says so, with the photo still open', r.studio && /removed/.test(r.toast), { studio: r.studio, toast: r.toast });
+
   ok('no page errors', errs.length === 0, errs);
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

@@ -768,7 +768,7 @@ function pageSetup(tags) {
   ok('store-firebase: the household blob and the shared journey run the ingest check', /function applyAppBlob\(app\) \{\s*if \(!app\) return;\s*ing\(\)\.blob\(app\)/.test(sf) && /ing\(\)\.blob\(d\.data/.test(sf));
   ok('store-firebase: ing() really is window.cubbyIngest', /function ing\(\) \{ return window\.cubbyIngest \|\| PASS; \}/.test(sf));
   // Her readings reach her partner through applyMatDoc, not the journey doc, so it needs its own call.
-  const matFold = (sf.match(/function applyMatDoc\(cat, d\) \{[^]*?\n  \}/) || [''])[0];
+  const matFold = (sf.match(/function applyMatDoc\(cat, d, its\) \{[^]*?\n  \}/) || [''])[0];
   ok('store-firebase: her health readings (applyMatDoc) run the ingest check before they reach state', /var I = ing\(\), data = \('mat' in I \? I : PASS\)\.mat\(d\.data/.test(matFold) && !/Object\.keys\(d\.data/.test(matFold), matFold.slice(-400));
   const idx = fs.readFileSync(path.join(ROOT, 'app/index.html'), 'utf8');
   const load = (idx.match(/async load\(\)\{[^]*?\n  \},/) || [''])[0];
