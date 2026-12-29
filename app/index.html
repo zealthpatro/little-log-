@@ -1197,6 +1197,8 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .home-answer > .ww-line{margin-top:0;}
 /* The timer's banner is a block like any other here: 16 to the answer under it (it kept 18 from the Home from before). */
 .home-answer > .active-banner{margin-bottom:var(--stack);}
+/* So is the day's note card, the days an unread note raises it above the quick logs (it kept 18 as well). */
+.home-answer > .day-surface{margin-bottom:var(--stack);}
 /* Two tiles a row while their words fit; a tile whose longest word would break takes the row for itself (large text). */
 .home-answer .actions{display:flex;flex-wrap:wrap;}
 .home-answer .action{flex:1 1 calc(50% - 5px);min-width:min-content;grid-template-columns:36px minmax(min-content,1fr);}
@@ -1220,6 +1222,9 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
    box, as a thing and its own link do (the pair is declared in tools/stack_contract.js), and reads as a block's gap. */
 .td-back{border:none;background:none;min-height:44px;padding:0 12px 0 0;margin:0 0 2px;font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;color:var(--ink-soft);cursor:pointer;}
 .td-nap{display:flex;gap:8px;margin:-6px 0 var(--stack);}
+/* 12 under the banner on both homes: the banner names what the two correct, so it takes a heading's gap (declared in
+   tools/stack_contract.js). Today's banner ends 16 above what follows it, the one from before 18. */
+.home-answer > .td-nap{margin-top:-4px;}
 .td-nap button{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;cursor:pointer;}
 .td-kid{width:100%;border:none;text-align:left;font-family:var(--font-body);color:var(--ink);}
 .td-kt{flex:1;min-width:0;}

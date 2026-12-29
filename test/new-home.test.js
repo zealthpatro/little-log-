@@ -395,18 +395,24 @@ function runner(browser, broken) {
         if (o.empty) evs = evs.map((e) => Object.assign({}, e, { time: e.time - D }, e.end ? { end: e.end - D } : {}));
         if (o.more) for (let i = 0; i < 5; i++) evs.push(nappy(T - (20 + i * 11) * M, 'wet'));
         if (o.rest) evs.push(ev('medicine', T - 30 * M, { medName: 'Vitamin D drops', dose: 1, unit: 'drop' }));
-        return family({ babies: [Object.assign({}, family().babies[0], { birth: T - 96 * D })], events: evs, timers: o.timer ? { b1: { sleep: { start: T - 12 * M } } } : {} });
+        const dk = (t) => { const d = new Date(t); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };   // the app's dayKey
+        return family({ babies: [Object.assign({}, family().babies[0], { birth: T - 96 * D })], events: evs, timers: o.timer ? { b1: { sleep: { start: T - (o.fresh ? 3 : 12) * M } } } : {},
+          notes: o.unread ? [{ id: 'n1', text: 'Slight cold today, extra cuddles', createdBy: 'uidSam', createdByName: 'Sam', audience: 'circle', at: T - 30 * M, day: dk(T - 30 * M), pinned: false }] : [] });
       };
       const read = (p) => p.evaluate((gaps) => {
         const q = (s) => document.querySelector('#scroll ' + s), txt = (e) => (e ? e.innerText.replace(/\s+/g, ' ').trim() : ''), pic = q('.td-scene');
-        return { greet: txt(q('.td-greet')), scene: pic ? pic.getAttribute('src').split('/').pop().replace(/^bg-|\.webp$/g, '') : '', note: !!q('.ww-line[data-tip="picturedoor"]'), hand: !!q('.td-handoff'), banner: !!q('.active-banner'),
+        return { greet: txt(q('.td-greet')), scene: pic ? pic.getAttribute('src').split('/').pop().replace(/^bg-|\.webp$/g, '') : '', note: !!q('.ww-line[data-tip="picturedoor"]'), hand: !!q('.td-handoff'), banner: !!q('.active-banner'), nap: !!q('.td-nap'),
+          raised: !!q('.day-surface') && !!q('.actions') && q('.day-surface').getBoundingClientRect().top < q('.actions').getBoundingClientRect().top,
           none: [...document.querySelectorAll('#scroll .td-none')].map(txt).join(' | '), more: !!q('.td-more'), rows: document.querySelectorAll('#scroll .tl-item').length, gaps: (0, eval)(gaps) };
       }, GAPS);
-      const STATES = [['nothing else to say', { seen: KNOWS }, (r) => !r.note && !r.hand && !r.banner], ['a hand-off and the note about the picture', { sam: 1 }, (r) => r.hand && r.note], ['a nap running', { timer: 1, seen: KNOWS }, (r) => r.banner && !r.scene],
+      const STATES = [['nothing else to say', { seen: KNOWS }, (r) => !r.note && !r.hand && !r.banner], ['a hand-off and the note about the picture', { sam: 1 }, (r) => r.hand && r.note], ['a nap running', { timer: 1, seen: KNOWS }, (r) => r.banner && !r.scene && !r.nap],
         ['the note about the picture', {}, (r) => r.note && !r.hand], ['a hand-off', { sam: 1, seen: KNOWS }, (r) => r.hand && !r.note], ['a day with nothing in it yet', { empty: 1, seen: KNOWS }, (r) => /gather here/.test(r.none)],
-        ['more than five entries', { more: 1, seen: KNOWS }, (r) => r.more], ['a medicine among the entries', { rest: 1, seen: KNOWS }, (r) => /rest of today/.test(r.none)]];
+        ['more than five entries', { more: 1, seen: KNOWS }, (r) => r.more], ['a medicine among the entries', { rest: 1, seen: KNOWS }, (r) => /rest of today/.test(r.none)],
+        // two that stand for ten minutes or a day: the one-tap nap's corrections under its banner, and the day's note card raised by a note she has not read
+        ['a nap begun three minutes ago, its two corrections under the banner', { timer: 1, fresh: 1, seen: KNOWS }, (r) => r.banner && r.nap],
+        ['a note from Sam she has not read, its card raised above the quick logs', { unread: 1, seen: KNOWS }, (r) => r.raised]];
       for (const [part, h, m, greet, scene] of [['the night', 3, 12, 'Still up · the 3am club', ''], ['the morning', 8, 0, 'Good morning', 'morning'], ['the day', 14, 13, 'Good afternoon', ''], ['the evening', 20, 0, 'Good evening', 'night']]) {
-        const T = clock(h, m), states = STATES.slice(0, scene ? 3 : 8), off = [], undrawn = []; let top = null;   // the two with a picture differ from the others at the top only
+        const T = clock(h, m), states = STATES.slice(0, scene ? 3 : STATES.length), off = [], undrawn = []; let top = null;   // the two with a picture differ from the others at the top only
         for (const [name, o, drawn] of states) {
           const p = await open({ at: T, state: fam(T, o), seen: o.seen }), r = await read(p);
           if (!drawn(r)) undrawn.push(name); if (!top) top = r;
@@ -629,6 +635,8 @@ const COPIES = [
   ['the night home greets like any other hour', T, '${isNightHome(todayAt())?`${p.greet} · the 3am club`:p.greet}', '${p.greet}', 'hours'],
   ['the line about what came in stands 12 above the answer', I, 'background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 var(--stack);', 'background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 12px;', 'hours'],
   ['the timer\'s banner keeps the 18 it had', I, '.home-answer > .active-banner{margin-bottom:var(--stack);}', '', 'hours'],
+  ['the nap\'s two corrections stand 10 under its banner', I, '.home-answer > .td-nap{margin-top:-4px;}', '', 'hours'],
+  ['the raised note card keeps the 18 it had', I, '.home-answer > .day-surface{margin-bottom:var(--stack);}', '', 'hours'],
   ['the greeting stands 18 above what it introduces', I, '.td-top{display:flex;align-items:center;gap:16px;margin:0 0 12px;}', '.td-top{display:flex;align-items:center;gap:16px;margin:0 0 18px;}', 'hours'],
   ['the top is chosen again at every repaint', T, 'function todayAt(){ if(!_todayAt){ _todayAt=now(); _todayHigh=window.innerHeight||0; } return _todayAt; }', 'function todayAt(){ _todayHigh=window.innerHeight||0; return now(); }', 'arrive'],
   ['the greeting follows the clock under her eyes', I, 'const greet = meGreeting(td ? todayAt() : 0);', 'const greet = meGreeting(0);', 'arrive'],

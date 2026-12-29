@@ -16,7 +16,9 @@ const ROWS = ['.ms-row', '.note-card', '.set-item', '.add-row', '.prof-card', '.
    is content being introduced, not a sibling block, so it takes the heading gap. */
 /* Today's two: its greeting labels the screen as the old second line did (with the painted scene beside it the top is
    a block and takes 16), and .td-day is the day's title with the day's totals beside it. */
-const HEADS = ['.sec-title', '.set-label', '.greeting-sub', '.td-top:not(:has(.td-scene))', '.td-day'];
+/* A running nap's banner, the ten minutes its two corrections stand under it ("Fell asleep earlier", "Already finished"):
+   the banner says what they correct, so it labels them. With nothing of its own under it the banner is a block. */
+const HEADS = ['.sec-title', '.set-label', '.greeting-sub', '.td-top:not(:has(.td-scene))', '.td-day', '.active-banner:has(+ .td-nap)'];
 /* Pairs that are ONE unit, so they sit at COUPLED distance. Each needs a reason: without one this list
    becomes the place violations go to be forgotten. */
 const PAIRS = [
