@@ -407,6 +407,7 @@ const TREE = [
   { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
   { name: 'glucose-unit',   cmd: ['node', 'test/glucose-unit.test.js', '--self-test'] }, // a glucose reading keeps the unit it was taken in: the visit report, the list of readings, and as it is saved
+  { name: 'end-sheet',      cmd: ['node', 'test/end-sheet.test.js', '--self-test'] }, // the closing sheet closes the pregnancy it was opened on, never one that took its place while it was up
   { name: 'half-typed',     cmd: ['node', 'test/half-typed.test.js', '--self-test'] }, // an allergy half typed for one child is never in another child's box, nor a due date typed earlier in a form opened now
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
   { name: 'kept-list',      cmd: ['node', 'test/kept-list.test.js'] },      // what she keeps after a pregnancy, on more than one device: each sends its own changes, entry by entry (with its broken copies)
@@ -799,6 +800,16 @@ const EMU_GATES = [
   { name: 'archive-whole-record-emu', self: ['node', 'test/archive-whole-record-emulator.test.js'] }, // a pregnancy that ended in a birth is kept whole when the next one starts, on the server and on her phone (real client, real rules)
   { name: 'archive-whole-record-mut1', self: ['node', 'test/archive-whole-record-emulator.test.js', '--self-test', '--part=1/2'], mut: mutOf('test/archive-whole-record-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'archive-whole-record-mut2', self: ['node', 'test/archive-whole-record-emulator.test.js', '--self-test', '--part=2/2'], mut: mutOf('test/archive-whole-record-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-emu', self: ['node', 'test/who-may-see-emulator.test.js', '--part=1'] }, // who may see her pregnancy and each part of her health is what she tapped last, on any of her phones, and what she closed stays closed (real client, real rules)
+  { name: 'who-may-see-emu2', self: ['node', 'test/who-may-see-emulator.test.js', '--part=2'] },
+  { name: 'who-may-see-emu3', self: ['node', 'test/who-may-see-emulator.test.js', '--part=3'] },
+  { name: 'who-may-see-emu4', self: ['node', 'test/who-may-see-emulator.test.js', '--part=4'] }, // she starts a new one, by any door, on any of her phones: it is made whole, and nothing she has is written over (parts 4 and 5)
+  { name: 'who-may-see-emu5', self: ['node', 'test/who-may-see-emulator.test.js', '--part=5'] },
+  { name: 'who-may-see-mut', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=1'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut2', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=2'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut3', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=3'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut4', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=4'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut5', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=5'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'children-list-emu', self: ['node', 'test/children-list-emulator.test.js'] }, // two phones open: a change to the children list stays, with and without signal, and no phone sends the list by itself; every child keeps its bear (real client, real rules)
   { name: 'children-list-mut', self: ['node', 'test/children-list-emulator.test.js', '--self-test'], mut: mutOf('test/children-list-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=1/5'] }, // two phones change the same part of the family's record: both changes stay, with and without signal, with a second tab, and when the page dies (real client, real rules)
@@ -811,6 +822,8 @@ const EMU_GATES = [
   { name: 'saves-ask-first-mut3', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=3/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-mut4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=4/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-mut5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=5/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'closed-tab-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=closed'] }, // what a closed tab left is taken up once, whole, by one of the others, whatever they read late and whoever dies in between (real client, real rules, real tabs)
+  { name: 'closed-tab-mut', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=closed'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'links-tidy-emu', self: ['node', 'test/links-tidy-emulator.test.js'] }, // tidying her invite links holds nothing up, and a used link is still tidied away (real client, real rules)
   { name: 'links-tidy-mut', self: ['node', 'test/links-tidy-emulator.test.js', '--self-test'], mut: mutOf('test/links-tidy-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'home-way-back', self: ['node', 'test/home-way-back-emulator.test.js'] }, // config/app switches Today and its bar off again: a signed-in phone may read it, an open phone turns, one with no connection keeps what it had (real client, real rules)
